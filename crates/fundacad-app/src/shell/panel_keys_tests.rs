@@ -31,6 +31,7 @@ fn rig<'a>(app: &'a mut TestAppContext, features: Value) -> Option<Rig<'a>> {
     Some(r)
 }
 
+/// With the bodies in, as their rows push the Items rows below them down.
 fn built(app: &mut TestAppContext) -> Option<Rig<'_>> {
     let mut r = rig(app, features())?;
     r.wait_built();
@@ -215,7 +216,7 @@ fn delete_takes_the_items_rows_that_have_the_keys(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn delete_takes_the_light_picked_last_then_the_step(app: &mut TestAppContext) {
-    let Some(mut r) = rig(app, features()) else { return };
+    let Some(mut r) = built(app) else { return };
     r.click("step-f4");
     r.click("row-l:l2");
     r.keys("backspace");
@@ -259,9 +260,7 @@ fn escape_in_a_number_puts_the_stored_value_back(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn escape_puts_back_text_rows_parameters_and_lights(app: &mut TestAppContext) {
-    let steps = json!([{"id": "f1", "type": "box", "length": 30.0, "width": 18.0, "height": 12.0},
-        {"id": "f2", "type": "textOnFace", "text": "Hi", "height": 8.0}]);
-    let Some(mut r) = rig(app, steps) else { return };
+    let Some(mut r) = built(app) else { return };
     r.click("row-l:l1");
     r.redraw();
     let light = r.cx.update(|_, cx| {
@@ -271,6 +270,8 @@ fn escape_puts_back_text_rows_parameters_and_lights(app: &mut TestAppContext) {
     let light = light.expect("the light's power is a field");
     escapes(&mut r, &light);
     escapes(&mut r, "param:wall");
+    r.open(json!([{"id": "f1", "type": "box", "length": 30.0, "width": 18.0, "height": 12.0},
+        {"id": "f2", "type": "textOnFace", "text": "Hi", "height": 8.0}]));
     r.click("step-f2");
     escapes(&mut r, "text:f2:text");
 }
