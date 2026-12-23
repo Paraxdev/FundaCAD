@@ -205,10 +205,16 @@ impl RenderOnce for Select {
                     cx.notify();
                 })
             };
+            let mut context = KeyContext::default();
+            context.add(crate::commands::TYPES_AHEAD);
+            if really_open {
+                context.add("Input");
+            }
             let keys = keys(open_keys, nav_keys, disabled.clone(), &options, selected, pick.clone());
             el = el
                 .cursor_pointer()
                 .track_focus(&focus)
+                .key_context(context)
                 .on_click(move |e, _, cx| {
                     // Enter and Space reach the trigger as keys, which `keys` takes, not as a click.
                     if !e.is_keyboard() {
