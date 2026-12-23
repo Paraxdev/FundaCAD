@@ -279,3 +279,37 @@ fn a_press_on_the_open_fields_own_label_keeps_the_dimension_and_its_number_one_s
         assert_eq!(features(&v, cx), drawn, "{before:?} {after:?}");
     }
 }
+
+#[gpui::test]
+fn dragging_the_open_fields_own_label_after_typing_stays_one_step(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let drawn = features(&v, cx);
+    keys(cx, "escape d");
+    let drag_label = |cx: &mut VisualTestContext| {
+        let c = read(&v, cx, |v| v.placed_dims()[0].pill.c);
+        let at = point(px(c.x as f32), px(c.y as f32));
+        let to = at - point(px(30.), px(40.));
+        left(cx, at, to);
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+    };
+    click_on(&v, cx, -14.0, -1.5);
+    keys(cx, "4 5");
+    drag_label(cx);
+    assert_eq!(field(&v, cx), Some(("45".into(), false)));
+    let placed = |cx: &mut VisualTestContext| editor(&v, cx, |e| e.entities[0].get("dimPlace").is_some());
+    assert!(placed(cx));
+    keys(cx, "enter");
+    assert_eq!(values(&v, cx).last(), Some(&Some(45.0)));
+    assert!(placed(cx));
+    let set = features(&v, cx);
+
+    drag_label(cx);
+    assert_ne!(features(&v, cx), set);
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), set, "a settled dimension's label moves in a step of its own");
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn);
+}

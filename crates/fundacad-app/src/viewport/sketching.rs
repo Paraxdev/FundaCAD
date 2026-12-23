@@ -598,9 +598,16 @@ impl Viewport {
         if self.sketch_gizmo_release(cx) {
             return;
         }
+        // Moving the label of a new dimension with its number still open belongs to that dimension's step.
+        let own = self.sketch.as_ref().is_some_and(|e| {
+            let key = e.label_drag.as_ref().map(|d| d.key.as_str());
+            key.is_some() && key == self.typed_key() && key == e.dim_fresh.as_ref().map(|f| f.key.as_str())
+        });
         if let Some(end) = self.sketch.as_mut().and_then(Editor::label_release) {
             match end {
-                place::LabelEnd::Placed => self.commit_sketch(i18n::t("sketch.step.placeDim"), cx),
+                place::LabelEnd::Placed => {
+                    self.commit_sketch_as(own.then(|| DIM_STEP.into()), i18n::t("sketch.step.placeDim"), cx);
+                }
                 place::LabelEnd::Click(key) if self.typed_key() == Some(&key) => {}
                 place::LabelEnd::Click(key) => self.open_dim(key),
                 place::LabelEnd::Unchanged => {}
