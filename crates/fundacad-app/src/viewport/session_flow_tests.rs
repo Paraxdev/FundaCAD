@@ -182,3 +182,42 @@ fn a_revolve_a_datum_plane_and_a_hole_open_their_tools_again(app: &mut TestAppCo
     assert!(open_step(&v, cx, "d1"));
     other_document_ends_the_tool(&v, cx);
 }
+
+#[gpui::test]
+fn an_extrude_accepted_with_no_depth_records_nothing(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, doc(&[]));
+    let was = features(&v, cx);
+    // (15, 5) in the slanted sketch, inside its rectangle.
+    let inside = Vec3::new(25.0, -16.0, 33.0);
+    let at = cx.update(|_, cx| v.read(cx).to_screen(inside).unwrap());
+    let area = |v: &Entity<Viewport>, cx: &mut VisualTestContext| {
+        start(v, cx, "extrude");
+        click(v, cx, at);
+        let id = running(v, cx).unwrap().0;
+        assert_eq!(step(v, cx, &id)["regions"].as_array().map(Vec::len), Some(1));
+        id
+    };
+    let id = area(&v, cx);
+    keys(&v, cx, "enter");
+    assert_eq!(running(&v, cx).map(|r| r.0), Some(id));
+    keys(&v, cx, "escape");
+    assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()));
+
+    load(&v, cx, doc(&[]));
+    area(&v, cx);
+    assert!(cx.update(|_, cx| v.update(cx, |v, cx| v.end_editing(cx))));
+    settled(&v, cx);
+    assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()));
+
+    load(&v, cx, doc(&[]));
+    area(&v, cx);
+    keys(&v, cx, "4 enter");
+    assert_eq!(running(&v, cx), None);
+    assert_eq!(features(&v, cx).as_array().unwrap().len(), 4);
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+    load(&v, cx, doc(&[]));
+    area(&v, cx);
+    other_document_ends_the_tool(&v, cx);
+}

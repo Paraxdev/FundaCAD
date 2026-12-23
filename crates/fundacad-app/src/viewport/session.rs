@@ -104,10 +104,11 @@ impl Viewport {
         }
         if self.tool.is_some() {
             let missing = self.tool.as_ref().zip(self.doc()).is_some_and(|(t, d)| t.missing(d).is_some());
-            if missing {
+            let ok = !missing && !self.zero_depth();
+            if !ok {
                 self.keep_lent();
             }
-            self.finish(!missing, cx);
+            self.finish(ok, cx);
             if self.tool.is_some() {
                 return false;
             }
@@ -229,6 +230,19 @@ impl Viewport {
         self.lend_selection(cx);
         self.set_arm(arm, cx);
         true
+    }
+
+    /// Whether the running tool is a push or an extrude by a plain distance that is still zero, which builds nothing.
+    fn zero_depth(&self) -> bool {
+        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return false };
+        let Some(f) = tools::feature(doc, &tool.feature) else { return false };
+        let plain = match f["type"].as_str() {
+            Some("extrude") => f["endType"].as_str().is_none_or(|e| e == "distance"),
+            Some("press-pull") => ["upTo", "upToPlane", "upToPoint"].iter().all(|k| f[*k].is_null()),
+            _ => false,
+        };
+        let zero = f["distance"].as_f64().is_some_and(|d| d.abs() < 1e-3);
+        plain && zero && tool.missing(doc).is_none()
     }
 
     /// Runs `f` on the tool and a copy of the document, and sends the copy on when it changed.
@@ -387,8 +401,12 @@ impl Viewport {
         }
     }
 
-    /// OK records what the tool did as one undo step, Cancel puts the document back. OK waits for the needed targets.
+    /// OK records what the tool did as one undo step, Cancel puts the document back. OK waits for the needed targets,
+    /// and for a depth.
     pub fn finish(&mut self, ok: bool, cx: &mut Context<Self>) {
+        if ok && self.zero_depth() {
+            return;
+        }
         self.hook_finishing(cx);
         self.move_preview_release(ok, cx);
         self.reach = None;
