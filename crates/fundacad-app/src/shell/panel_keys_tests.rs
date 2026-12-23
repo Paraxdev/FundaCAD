@@ -588,5 +588,36 @@ fn steps_the_related_filter_hides_are_left_alone(app: &mut TestAppContext) {
     assert_eq!(r.steps(), ["f1", "f2", "f3"], "drawn again, it goes");
 }
 
+#[gpui::test]
+fn a_panel_hidden_with_the_caret_in_it_gives_the_keys_back(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    let held = |r: &mut Rig| r.cx.update(|window, cx| r.s.read(cx).focus.is_focused(window));
+    r.click("param-box-wall");
+    r.keys("ctrl-a");
+    r.keys("9");
+    r.keys("ctrl-shift-1");
+    assert!(r.cx.debug_bounds("param-box-wall").is_none() && held(&mut r));
+    assert_eq!(r.doc()["paramDefs"]["wall"]["value"].as_f64(), Some(9.0), "what was typed is entered as by any blur");
+    r.keys("ctrl-shift-1");
+    assert!(r.cx.debug_bounds("param-box-wall").is_some());
+
+    r.click("row-b:body2");
+    r.keys("ctrl-shift-1");
+    assert!(r.cx.debug_bounds("row-b:body2").is_none() && held(&mut r));
+    r.keys("delete");
+    assert_eq!(r.steps(), ["f1", "f2", "f3", "f4"], "a hidden row is not deleted");
+    r.keys("ctrl-shift-1");
+    assert!(r.cx.debug_bounds("row-b:body2").is_some());
+
+    r.keys("escape");
+    r.click("step-f1");
+    r.click("inspector-field:length");
+    assert!(!held(&mut r));
+    r.keys("ctrl-shift-2");
+    assert!(r.cx.debug_bounds("step-f1").is_none() && held(&mut r));
+    r.keys("ctrl-shift-2");
+    assert!(r.cx.debug_bounds("step-f1").is_some());
+}
+
 #[path = "panel_polish_tests.rs"]
 mod polish;

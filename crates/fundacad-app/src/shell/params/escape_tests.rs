@@ -77,3 +77,15 @@ fn escape_drops_half_typed_row_text(app: &mut TestAppContext) {
     cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
     assert_eq!(doc(&v, cx), before);
 }
+
+#[gpui::test]
+fn closing_with_the_caret_in_a_row_gives_the_keys_back(app: &mut TestAppContext) {
+    let Some((_v, panel, cx)) = opened(app) else { return };
+    type_in(cx, "7 1");
+    cx.update(|_, cx| panel.update(cx, |p, cx| p.toggle(cx)));
+    fade(cx);
+    assert!(cx.debug_bounds(EXPR).is_none() && cx.debug_bounds("param-box-wall").is_some());
+    cx.simulate_keystrokes("ctrl-shift-1");
+    redraw(cx);
+    assert!(cx.debug_bounds("param-box-wall").is_none(), "the key hides Items");
+}

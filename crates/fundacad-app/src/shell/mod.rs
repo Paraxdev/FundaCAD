@@ -133,6 +133,8 @@ impl Shell {
             cx.notify();
         })
         .detach();
+        // A hidden panel takes its focused field or list out of the window, and no key reaches the bindings from there.
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.rail_cancel(cx);
