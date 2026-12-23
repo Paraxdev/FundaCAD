@@ -1277,9 +1277,7 @@ impl Viewport {
                     .cursor_pointer()
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .child(crate::ui::icon(g.icon, 12., ink))
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    }),
+                    .tooltip(crate::ui::tooltip::text(tip)),
             );
         }
         let hint = self.sketch.as_ref().and_then(|e| Some((e.line_axis_hint()?, e.cursor.as_ref()?.p, &e.plane)));
@@ -1350,9 +1348,7 @@ impl Viewport {
                     .cursor_pointer()
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .child(crate::ui::icon(icon, 12., hot))
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    }),
+                    .tooltip(crate::ui::tooltip::text(tip)),
             );
         }
         Some(layer.into_any_element())

@@ -49,7 +49,7 @@ fn item_tone(t: &Theme, mut l: Look, danger: bool, s: Status) -> Look {
         l.bg = lerp(Rgb::TRANSPARENT, t.error_tint, hot);
     } else {
         l.fg = lerp(t.text, t.accent_hot, hot);
-        l.bg = lerp(Rgb::TRANSPARENT, t.accent_mix(0.16), hot);
+        l.bg = lerp(lerp(Rgb::TRANSPARENT, t.accent_mix(0.16), hot), t.accent_mix(0.24), s.pressed());
     }
     if s.disabled {
         l.opacity = DISABLED;

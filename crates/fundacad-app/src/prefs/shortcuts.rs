@@ -4,7 +4,6 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::view::{foot, frame, nav_column};
 use crate::commands::keymap::{self, Clash, Problem};
@@ -296,7 +295,7 @@ impl ShortcutsWindow {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(crate::ui::tooltip::text(tip))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         (this.capturing, this.pending) = (Some(pick.clone()), None);
                         window.focus(&this.focus, cx);

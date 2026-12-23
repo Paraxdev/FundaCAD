@@ -123,6 +123,10 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
     if s.focus && v != Variant::Plain {
         l.shadow.clear();
     }
+    // `.btn-sm:active` and `.btn-md:active`, a link is not a `.btn`.
+    if v != Variant::Link {
+        l = l.press(0.97, s);
+    }
     l.focus_ring(t, s.focus)
 }
 

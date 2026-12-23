@@ -43,7 +43,6 @@ use crate::viewport::studio::{LAYER_HEIGHT_STEP, MAX_LAYER_HEIGHT, MIN_LAYER_HEI
 use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
 
 struct Search(Entity<InputState>, #[allow(dead_code)] Subscription, String);
 
@@ -412,7 +411,7 @@ impl Shell {
                         )))
                     })
                     .on_drag(carried, |c, _, _, cx| material_drop::ghost(c, cx))
-                    .tooltip(|window, cx| Tooltip::new(t_("render.mat.tileDrag")).build(window, cx))
+                    .tooltip(crate::ui::tooltip::text(t_("render.mat.tileDrag")))
                     .on_mouse_down(MouseButton::Right, move |e, window, cx| {
                         cx.stop_propagation();
                         mat_library::tile_menu(&menu_vp, &menu_id, e.position, window, cx)
@@ -434,7 +433,7 @@ impl Shell {
             Some((id.clone(), material::name_of(m).to_string()))
         });
         let new = chip(t, "rd-mat-new", format!("+ {}", t_("render.mat.new")), false, true)
-            .tooltip(|window, cx| Tooltip::new(t_("render.mat.newTitle")).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(t_("render.mat.newTitle")))
             .on_click(move |e, window, cx| mat_library::new_menu(&vp, like.clone(), e.position(), window, cx));
         let lib_head = div()
             .flex()
@@ -807,7 +806,7 @@ impl Shell {
         }
         let (vp, mid, to) = (self.viewport.clone(), material.to_string(), bsdf.to_string());
         chip(t, static_id(format!("rd-plug-{key}")), "+".into(), false, true)
-            .tooltip(|window, cx| Tooltip::new(t_("shader.plug")).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(t_("shader.plug")))
             .on_click(move |e, window, cx| {
                 let rows = shader_graph::pluggable(socket)
                     .into_iter()
@@ -859,7 +858,7 @@ impl Shell {
         let (vp, mid, to, key) =
             (self.viewport.clone(), material.to_string(), g.principled().map(|p| p.id.clone()), input.to_string());
         let unplug = chip(t, static_id(format!("rd-unplug-{input}")), "\u{00d7}".into(), false, true)
-            .tooltip(|window, cx| Tooltip::new(t_("shader.unplug")).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(t_("shader.unplug")))
             .on_click(move |_, _, cx| {
                 if let Some(to) = to.clone() {
                     shader_editor::edit(&vp, &mid, Edit::Unlink { to, input: key.clone() }, None, cx);

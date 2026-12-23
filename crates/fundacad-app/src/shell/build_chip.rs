@@ -4,7 +4,6 @@
 use std::time::{Duration, Instant};
 
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::Shell;
 use crate::i18n;
@@ -96,13 +95,13 @@ impl Shell {
             .id("history-build-stage")
             .truncate()
             .text_color(t.text_dim)
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(tip))
             .child(what);
         let bar = super::transfer::busy_bar(t, pct);
         let foot = div().flex().items_center().gap(px(S_2)).child(div().flex_1().min_w_0().child(bar)).child(
             div()
                 .id("history-build-stop")
-                .tooltip(|window, cx| Tooltip::new(i18n::t("history.busy.stop")).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(i18n::t("history.busy.stop")))
                 .child(cancel),
         );
         Some(

@@ -12,6 +12,7 @@ use gpui::*;
 
 use super::Viewport;
 use crate::i18n::{self, tr};
+use crate::motion::{self, Wash};
 use crate::plastic::{pin, Driver, Grip};
 use crate::theme::{ActiveTheme, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::timeline::labels::name_of;
@@ -174,7 +175,8 @@ impl Viewport {
         let t = cx.theme().clone();
         let flip = c.alt.as_ref().map(|_| {
             let label = i18n::t(if c.flipped { "viewport.chip.toOriginal" } else { "viewport.chip.toDirect" });
-            button(&t, "drag-chip-flip", label).on_click(cx.listener(|this, _, _, cx| this.flip_chip(cx)))
+            let b = button(&t, "drag-chip-flip", label).on_click(cx.listener(|this, _, _, cx| this.flip_chip(cx)));
+            motion::hover_wash("drag-chip-flip-wash", b, Wash::bg(t.control_edge))
         });
         let win = window.viewport_size();
         let b = self.bounds;
@@ -222,7 +224,6 @@ fn button(t: &Theme, id: &'static str, label: String) -> Stateful<Div> {
         .text_color(t.accent)
         .font_weight(W_SEMIBOLD)
         .cursor_pointer()
-        .hover(|d| d.bg(t.control_edge))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(label)
 }

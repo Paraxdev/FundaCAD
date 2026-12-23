@@ -121,7 +121,7 @@ fn act(t: &Theme, id: impl Into<ElementId>, label: String, tip: String) -> crate
         .whitespace_nowrap()
         .cursor_pointer()
         .child(label)
-        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
+        .tooltip(crate::ui::tooltip::text(tip));
     hover_bg(id, el, t.hover_wash, t.raised)
 }
 
@@ -160,9 +160,7 @@ pub(super) fn view(t: &Theme, cx: &App, now: u64) -> Option<Stateful<Div>> {
                 .child(text(t, FS_BODY).flex_1().min_w_0().truncate().font_weight(W_SEMIBOLD).child(d.name.clone()))
                 .child(
                     icon_button(t, "home-drawer-close", "close", 24., 13., t.text_dim)
-                        .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(i18n::t("home.versions.close")).build(window, cx)
-                        })
+                        .tooltip(crate::ui::tooltip::text(i18n::t("home.versions.close")))
                         .on_click(|_, _, cx| close(cx)),
                 ),
         );
@@ -195,9 +193,7 @@ pub(super) fn view(t: &Theme, cx: &App, now: u64) -> Option<Stateful<Div>> {
                         .when(b == s.current, |r| {
                             r.child(text(t, 10.).text_color(t.text_dim).child(i18n::t("home.versions.current")))
                         })
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(show_tip.clone()).build(window, cx)
-                        })
+                        .tooltip(crate::ui::tooltip::text(show_tip))
                         .on_click(move |_, _, cx| pick(cx, pick_b.clone())),
                 )
                 .child(

@@ -19,6 +19,7 @@ use super::ramp_editor;
 use super::value_field;
 use super::Shell;
 use crate::i18n::t as t_;
+use crate::motion;
 use crate::theme::{Rgb, Theme, FLOAT_RADIUS, R_SM, S_0, S_1, S_2, S_3};
 use crate::ui::button::Size as ButtonSize;
 use crate::ui::choice_list::{Choice, ChoiceList};
@@ -1373,17 +1374,16 @@ fn preview_band(t: &Theme, z: f32, n: &Node, pic: Option<std::sync::Arc<RenderIm
 }
 
 /// The header's preview switch, open eye while the picture shows.
-fn eye(t: &Theme, z: f32, n: &Node, shown: bool) -> Stateful<Div> {
+fn eye(t: &Theme, z: f32, n: &Node, shown: bool) -> motion::Transition<Stateful<Div>> {
     let tip = t_(if shown { "shader.preview.hide" } else { "shader.preview.show" });
-    div()
-        .id(SharedString::from(format!("sh-eye-{}", n.id)))
+    let id = SharedString::from(format!("sh-eye-{}", n.id));
+    motion::hover_wash(id.clone(), div().id(id), motion::Wash::bg(t.float_line()))
         .flex_none()
         .size(px((layout::EYE - 4.0) * z))
         .flex()
         .items_center()
         .justify_center()
         .rounded(px(R_SM * z))
-        .hover(|d| d.bg(t.float_line()))
         .tooltip(tooltip::text(tip))
         .child(crate::ui::icon(if shown { "visible" } else { "hidden" }, (12.0 * z).max(4.0), t.text_mute))
 }

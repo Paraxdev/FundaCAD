@@ -25,6 +25,7 @@ use gpui_kit::component::input::{Input, InputState};
 use super::Native;
 use crate::commands::Group;
 use crate::i18n::{self, tr};
+use crate::motion::{hover_wash, Wash};
 use crate::overlay::{self, Toast};
 use crate::shell::modal::{button, choice, modal, note, row};
 use crate::theme::{
@@ -975,15 +976,13 @@ impl Printing {
 
     fn render_pill(&self, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let line = self.pill.clone()?;
-        let show = text(t, FS_SMALL)
-            .id("print-show-camera")
+        let show = hover_wash("print-show-camera-wash", text(t, FS_SMALL).id("print-show-camera"), Wash::bg(t.raised))
             .px(px(S_2))
             .py(px(S_0))
             .rounded(px(R_MD))
             .squircle()
             .cursor_pointer()
             .text_color(t.accent)
-            .hover(|d| d.bg(t.raised))
             .child(i18n::t("printing.camera.show"))
             .on_click(cx.listener(|this, _, window, cx| this.show_camera(window, cx)));
         Some(

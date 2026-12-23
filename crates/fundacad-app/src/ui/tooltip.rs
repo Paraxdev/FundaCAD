@@ -30,7 +30,10 @@ impl Tooltip {
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
-        look(&t).apply(div()).child(self.0.clone())
+        // The box sits in an outer div, GPUI ignores a margin on the root and would draw the hint under the pointer.
+        let tip =
+            div().child(look(&t).apply(div()).m_3().debug_selector(|| "tooltip-box".into()).child(self.0.clone()));
+        crate::motion::tip_in("tooltip-in", tip)
     }
 }
 
@@ -45,8 +48,12 @@ impl RenderOnce for Tip {
 #[derive(IntoElement)]
 pub struct Tip(pub SharedString);
 
-/// For `.tooltip(text("..."))` on any stateful element.
+/// For `.tooltip(text("..."))` on any stateful element, the one way screens build a tooltip.
 pub fn text(tip: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let tip = tip.into();
     move |_, cx| cx.new(|_| Tooltip(tip.clone())).into()
 }
+
+#[cfg(test)]
+#[path = "tooltip_tests.rs"]
+mod tests;

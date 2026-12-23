@@ -3,11 +3,10 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::Shell;
 use crate::i18n;
-use crate::motion::Transition;
+use crate::motion::{hover_wash, Transition, Wash};
 use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_SM, S_0, S_1, S_2};
 use crate::ui::{clear_button, remove_button, text};
 
@@ -24,7 +23,7 @@ impl Shell {
             .map(|d| match has {
                 true => d
                     .cursor_pointer()
-                    .tooltip(|window, cx| Tooltip::new(i18n::t("ui.pickList.clearAllTip")).build(window, cx))
+                    .tooltip(crate::ui::tooltip::text(i18n::t("ui.pickList.clearAllTip")))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.viewport.update(cx, |v, cx| v.clear_target(cx));
                     })),
@@ -46,14 +45,14 @@ impl Shell {
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .tooltip(|window, cx| Tooltip::new(i18n::t("ui.pickList.removeOne")).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(i18n::t("ui.pickList.removeOne")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.viewport.update(cx, |v, cx| v.remove_target(i, cx));
                     cx.stop_propagation();
                 }));
             let remove = remove_button(remove_id, t, remove);
-            text(t, FS_SMALL)
-                .id(("tool-pick", i))
+            let row = text(t, FS_SMALL).id(("tool-pick", i));
+            hover_wash(("tool-pick-wash", i), row, Wash::bg(t.accent_tint).edge(t.accent))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -65,7 +64,6 @@ impl Shell {
                 .border_color(transparent_black())
                 .cursor_pointer()
                 .when(held == Some(i), |d| d.bg(t.accent_tint).border_color(t.accent))
-                .hover(|s| s.bg(t.accent_tint).border_color(t.accent))
                 .child(div().min_w_0().truncate().when(!resolved, |d| d.italic().text_color(t.text_mute)).child(label))
                 .child(remove)
                 .on_hover(cx.listener(move |this, on: &bool, _, cx| {
