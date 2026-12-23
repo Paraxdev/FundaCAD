@@ -288,6 +288,10 @@ fn a_web_drawn_the_other_way_up_still_finds_the_floor_and_a_depth_stops_it() {
         70.0 * 4.0 * 26.0,
     );
     near(added(json!({}), plus(open_box(&p), vec![sketch("s2", &p, l), web(json!({"depth": 10}))])), 70.0 * 4.0 * 10.0);
+    for p in [p, turned()] {
+        let f = plus(open_box(&p), vec![sketch("s2", &p, cross(34.0)), web(json!({"depth": 10}))]);
+        near(added(json!({}), f), (70.0 * 4.0 + 50.0 * 4.0 - 16.0) * 10.0);
+    }
 }
 
 #[test]
