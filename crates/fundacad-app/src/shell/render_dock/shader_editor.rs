@@ -53,6 +53,8 @@ const TRACK_W: f32 = 44.0;
 /// The kit slider's track and knob, `.sm-slider`.
 const TRACK_H: f32 = 4.0;
 const KNOB: f32 = 12.0;
+/// How far a press on a node moves, in pixels, before it drags the node instead of only picking it.
+const NODE_SLOP: f32 = 3.0;
 /// How far a press on a value field moves, in graph units, before it scrubs instead of typing.
 const SCRUB_SLOP: f32 = 3.0;
 /// The drag across a number field, in graph units, that scrubs it over its whole range.
@@ -683,7 +685,8 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
         }
         Drag::Nodes { start, from } => {
             let by = (p.0 - start.0, p.1 - start.1);
-            if !from.is_empty() {
+            let moved = !e.live.is_empty() || by.0.hypot(by.1) * e.zoom > NODE_SLOP;
+            if moved && !from.is_empty() {
                 let mut at: Vec<_> = from.iter().map(|(id, (x, y))| (id.clone(), (x + by.0, y + by.1))).collect();
                 let still = next.placed.iter().filter(|(id, _)| !from.iter().any(|f| f.0 == *id));
                 at.extend(still.cloned());

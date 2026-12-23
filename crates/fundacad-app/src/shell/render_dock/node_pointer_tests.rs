@@ -299,6 +299,23 @@ fn esc_ends_a_drag_whose_pointer_left_the_editor(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_click_that_jitters_on_a_node_over_a_wire_only_picks_it(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let (math, by, vp) = (r.id("math"), r.off_wire(), r.vp.clone());
+    let pos = r.graph().node(&math).unwrap().pos;
+    let put = Edit::Place(vec![(math.clone(), (pos.0 + by.0, pos.1 + by.1))]);
+    r.cx.update(|_, cx| super::edit(&vp, MATERIAL, put, None, cx));
+    r.redraw();
+    let before = r.doc();
+    let h = r.header("math");
+    r.drag(h, h + point(px(1.), px(-1.)));
+    assert_eq!(r.doc(), before);
+    assert_eq!(r.ed().selected, vec![math]);
+    r.drag(h, h + point(px(6.), px(-2.)));
+    assert_ne!(r.doc(), before, "a real drag still moves it");
+}
+
+#[gpui::test]
 fn stops_are_added_dragged_and_removed_on_the_node_each_as_one_step(app: &mut TestAppContext) {
     let Some(mut r) = rig(app) else { return };
     let c = r.node_control();
