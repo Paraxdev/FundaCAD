@@ -199,3 +199,18 @@ fn an_edit_after_the_first_dimension_click_outlives_the_second(app: &mut TestApp
     assert!(editor(&v, cx, |e| e.is_construction(&id)));
     assert_eq!(kinds(&v, cx), ["coincident", "distance", "distance"]);
 }
+
+#[gpui::test]
+fn reference_lengths_are_measured_one_after_the_other(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    keys(cx, "escape d");
+    toggle(&v, cx, crate::sketch::palette::Toggle::Reference, true);
+    click_on(&v, cx, -14.0, -1.5);
+    assert_eq!((kinds(&v, cx), field(&v, cx)), (vec!["coincident".to_string(), "distance".into()], None));
+    click_on(&v, cx, 15.0, -3.5);
+    assert_eq!(kinds(&v, cx), ["coincident", "distance", "distance"]);
+    assert!(editor(&v, cx, |e| e.constraints[1..].iter().all(|c| c["driven"] == true)));
+    toggle(&v, cx, crate::sketch::palette::Toggle::Reference, false);
+}

@@ -492,6 +492,12 @@ impl Viewport {
         if self.display.sketch.dimensions {
             self.open_dim(ask.key);
         }
+        // Without a field nothing else would settle it, and the next click would replace it.
+        if ask.step != DimStep::Same && self.sketch_ui.typing.is_none() {
+            if let Some(e) = &mut self.sketch {
+                e.end_dim();
+            }
+        }
         label
     }
 
