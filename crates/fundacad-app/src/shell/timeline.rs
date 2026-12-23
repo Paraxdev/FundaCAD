@@ -40,6 +40,15 @@ pub(super) struct Timeline {
     pub build_ticking: bool,
 }
 
+impl Timeline {
+    /// Step ids repeat across documents, so nothing picked or half typed may reach the next one.
+    pub fn opened_other(&mut self) {
+        self.rows = Rows::default();
+        self.menu = None;
+        self.field = None;
+    }
+}
+
 type RelatedMemo = (Rc<Doc>, Vec<String>, Option<Vec<String>>);
 
 pub(super) struct Menu {
@@ -499,6 +508,12 @@ impl Shell {
                 let order = self.shown_rows(&self.selection_seeds(cx).all());
                 let order = if self.source.is_some() { order } else { self.row_ids() };
                 self.timeline.rows = pick(&self.timeline.rows, &order, id, toggle, range);
+                // Delete takes a selected light before the rows, so the light must be the later pick of the two.
+                self.viewport.update(cx, |v, cx| {
+                    if v.selected_light().is_some() {
+                        v.select_light(None, cx);
+                    }
+                });
             }
         }
         self.timeline.menu = None;
@@ -680,7 +695,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// Escape in the rename or note field, F2 and Delete on the History selection.
+    /// Escape in the rename or note field, and F2 on the History selection.
     pub(super) fn history_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
         if self.timeline.field.is_some() {
@@ -693,17 +708,11 @@ impl Shell {
         if !self.focus.is_focused(window) || self.source.is_none() {
             return;
         }
-        match key {
-            "f2" => match self.timeline.rows.sole().map(str::to_owned) {
-                Some(id) => self.open_field(id, FieldKind::Rename, window, cx),
-                None => return,
-            },
-            "delete" if !self.timeline.rows.keys.is_empty() => {
-                let picked = self.timeline.rows.keys.clone();
-                self.delete_rows(picked, cx);
-            }
-            _ => return,
+        if key != "f2" {
+            return;
         }
+        let Some(id) = self.timeline.rows.sole().map(str::to_owned) else { return };
+        self.open_field(id, FieldKind::Rename, window, cx);
         cx.stop_propagation();
         cx.notify();
     }

@@ -927,6 +927,15 @@ impl Viewport {
         true
     }
 
+    /// Delete in an open sketch or on what a plugin's view holds, false when neither takes it.
+    pub(crate) fn delete_in_editor(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.sketch.is_none() {
+            return self.hook_delete(cx);
+        }
+        self.sketch_do(cx, Editor::delete_selected);
+        true
+    }
+
     pub(super) fn sketch_do(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Editor) -> Option<String>) {
         let Some(e) = &mut self.sketch else { return };
         let label = f(e);
@@ -1685,15 +1694,4 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         |v, cx| v.sketch_do(cx, Editor::break_link),
         cx,
     );
-    let v = viewport.clone();
-    commands::register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |_, cx| {
-        v.update(cx, |v, cx| {
-            if v.sketch.is_none() && v.hook_delete(cx) {
-                return;
-            }
-            if v.sketch.is_some() || !v.delete_selected_light(cx) {
-                v.sketch_do(cx, Editor::delete_selected)
-            }
-        });
-    });
 }

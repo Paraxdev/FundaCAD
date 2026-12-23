@@ -230,9 +230,20 @@ impl ItemsState {
         }
     }
 
+    pub(super) fn has_keys(&self, window: &Window) -> bool {
+        self.focus.is_focused(window)
+    }
+
     /// Closes the open dropdown of the shown tab, true when there was one.
     pub(super) fn close_menu(&mut self) -> bool {
         self.menu.take().is_some() | self.geo.menu.take().is_some()
+    }
+
+    /// Row keys such as b:body1 repeat across documents, so none may carry over.
+    pub(super) fn opened_other(&mut self) {
+        self.selection = Selection::default();
+        self.renaming = None;
+        self.close_menu();
     }
 }
 
@@ -802,25 +813,12 @@ impl Shell {
     }
 
     fn key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match ev.keystroke.key.as_str() {
-            "f2" if self.items.renaming.is_none() => {
-                let nodes = self.item_nodes(cx);
-                let Some(key) = items::f2_rename(&self.items.selection, &nodes).map(|n| n.k.clone()) else { return };
-                self.start_rename(&key, window, cx);
-            }
-            "delete" | "backspace" if self.items.renaming.is_none() && self.items.focus.is_focused(window) => {
-                let keys = self.items.selection.keys.clone();
-                if !items::light_targets(&keys, None).is_empty() {
-                    self.act(Act::DeleteLights(None), window, cx);
-                }
-                let (steps, bodies, elements) = items::delete_targets(&keys);
-                if !(steps.is_empty() && bodies.is_empty() && elements.is_empty()) {
-                    cx.stop_propagation();
-                    self.act(Act::Delete(keys), window, cx);
-                }
-            }
-            _ => {}
+        if ev.keystroke.key != "f2" || self.items.renaming.is_some() {
+            return;
         }
+        let nodes = self.item_nodes(cx);
+        let Some(key) = items::f2_rename(&self.items.selection, &nodes).map(|n| n.k.clone()) else { return };
+        self.start_rename(&key, window, cx);
     }
 
     /// The name box on row `key` while it is being renamed.

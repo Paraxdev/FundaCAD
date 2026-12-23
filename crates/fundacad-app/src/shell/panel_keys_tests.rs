@@ -95,6 +95,13 @@ impl Rig<'_> {
     fn doc(&mut self) -> Value {
         self.cx.update(|_, cx| Value::Object(self.v.read(cx).doc().unwrap().clone()))
     }
+    fn steps(&mut self) -> Vec<String> {
+        let doc = self.doc();
+        doc["features"].as_array().unwrap().iter().map(|f| f["id"].as_str().unwrap().to_owned()).collect()
+    }
+    fn lights(&mut self) -> Vec<String> {
+        self.doc()["renderLights"].as_array().unwrap().iter().map(|l| l["id"].as_str().unwrap().to_owned()).collect()
+    }
     fn undo(&mut self) {
         self.cx.update(|_, cx| self.v.update(cx, |v, cx| v.undo(cx)));
         self.redraw();
@@ -126,6 +133,83 @@ impl Rig<'_> {
         use gpui::Focusable as _;
         self.cx.update(|window, cx| self.s.read(cx).fields[key].input.focus_handle(cx).is_focused(window))
     }
+}
+
+#[gpui::test]
+fn delete_takes_the_picked_history_steps(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, features()) else { return };
+    for key in ["delete", "backspace"] {
+        r.click("step-f2");
+        r.ctrl_click("step-f4");
+        assert_eq!(r.rows(), ["f2", "f4"]);
+        r.keys(key);
+        assert_eq!(r.steps(), ["f1", "f3"], "{key}");
+        r.undo();
+        assert_eq!(r.steps(), ["f1", "f2", "f3", "f4"], "one undo step for {key}");
+        r.keys("escape");
+        assert_eq!(r.rows(), Vec::<String>::new());
+    }
+    r.keys("delete");
+    assert_eq!(r.steps(), ["f1", "f2", "f3", "f4"], "nothing picked, nothing deleted");
+}
+
+#[gpui::test]
+fn the_edit_menus_delete_takes_the_picked_history_step(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, features()) else { return };
+    r.click("step-f4");
+    r.cx.update(|window, cx| crate::commands::run("delete", window, cx));
+    assert_eq!(r.steps(), ["f1", "f2", "f3"]);
+}
+
+#[gpui::test]
+fn delete_in_a_field_leaves_the_picked_step(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, features()) else { return };
+    r.click("step-f1");
+    r.click("inspector-field:length");
+    r.keys("backspace delete");
+    assert_eq!(r.steps(), ["f1", "f2", "f3", "f4"]);
+}
+
+#[gpui::test]
+fn delete_waits_while_a_tool_runs(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.click("step-f4");
+    let v = r.v.clone();
+    r.cx.update(|_, cx| crate::shell::start_tool(&v, crate::tools::tool("fillet").unwrap(), cx));
+    r.redraw();
+    let before = r.steps();
+    r.keys("delete");
+    assert_eq!(r.steps(), before);
+}
+
+#[gpui::test]
+fn delete_takes_the_items_rows_that_have_the_keys(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.click("step-f2");
+    r.click("row-b:body2");
+    assert_eq!((r.rows(), r.items()), (vec!["f2".to_string()], vec!["b:body2".to_string()]));
+    r.keys("delete");
+    let doc = r.doc();
+    let now = r.steps();
+    assert!(now.contains(&"f2".to_string()), "the step picked before stays: {now:?}");
+    assert_ne!(doc["features"], features(), "the body went");
+    r.undo();
+    assert_eq!(r.doc()["features"], features());
+}
+
+#[gpui::test]
+fn delete_takes_the_light_picked_last_then_the_step(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, features()) else { return };
+    r.click("step-f4");
+    r.click("row-l:l2");
+    r.keys("backspace");
+    assert_eq!((r.lights(), r.steps().len()), (vec!["l1".to_string()], 4));
+    r.undo();
+    assert_eq!(r.lights(), ["l1", "l2"]);
+    r.click("row-l:l1");
+    r.click("step-f2");
+    r.keys("delete");
+    assert_eq!((r.lights().len(), r.steps()), (2, vec!["f1".to_string(), "f3".into(), "f4".into()]));
 }
 
 #[gpui::test]
@@ -188,6 +272,23 @@ fn escapes(r: &mut Rig, key: &str) {
     assert_ne!(r.doc(), before, "Enter still writes {key}");
     r.undo();
     assert_eq!(r.doc(), before, "{key}");
+}
+
+#[gpui::test]
+fn another_document_starts_with_nothing_picked(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.click("step-f2");
+    r.click("row-b:body1");
+    assert_eq!((r.rows().len(), r.items().len()), (1, 1));
+    r.right_click("step-f2");
+    r.open(features());
+    assert_eq!((r.rows(), r.items()), (vec![], vec![]));
+    assert!(r.cx.update(|_, cx| r.s.read(cx).timeline.menu.is_none()));
+    r.wait_built();
+    r.keys("delete");
+    assert_eq!(r.steps(), ["f1", "f2", "f3", "f4"]);
+    r.click("row-b:body2");
+    assert_eq!(r.items(), ["b:body2"]);
 }
 
 fn panels(r: &mut Rig) -> (bool, bool) {

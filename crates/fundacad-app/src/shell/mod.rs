@@ -194,6 +194,7 @@ impl Shell {
         let on = suppressible.clone();
         crate::commands::set_enabled(cx, "suppress", move |_| on.get());
         tool_card::install(&viewport, cx.weak_entity(), cx);
+        panel_keys::install(&viewport, cx.weak_entity(), cx);
         blend_panel::install(cx);
         let v = viewport.clone();
         cx.intercept_keystrokes(move |e, window, cx| {
@@ -254,7 +255,8 @@ impl Shell {
         let opened = self.viewport.read(cx).opened();
         if opened != self.opened {
             self.opened = opened;
-            self.timeline.rows = Default::default();
+            self.timeline.opened_other();
+            self.items.opened_other();
             self.close_choice_list();
             cx.defer_in(window, |this, window, cx| this.check_links(true, window, cx));
         }

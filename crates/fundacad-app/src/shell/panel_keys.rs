@@ -1,12 +1,15 @@
-//! Escape for what the panels hold: the picked History and Items rows, their menus and a value being typed.
-//! It is a binding, which runs before any key listener, so a panel's own listener never hears it.
+//! Delete and Escape for what the panels hold: the picked History and Items rows, their menus and a value being typed.
+//! Both keys are bindings, which run before any key listener, so a panel's own listener never hears them.
 
 use std::cell::Cell;
 
 use gpui::*;
 
+use super::items::Act;
 use super::Shell;
-use crate::commands::MODAL;
+use crate::commands::{register, Group, MODAL};
+use crate::i18n::Label;
+use crate::viewport::Viewport;
 
 thread_local! {
     static ESC_KEPT: Cell<bool> = const { Cell::new(false) };
@@ -27,7 +30,49 @@ fn plain_escape(k: &Keystroke) -> bool {
     k.key == "escape" && !k.modifiers.modified()
 }
 
+/// Replaces the viewport's delete, which knows nothing of the panels.
+pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx: &mut App) {
+    let v = viewport.clone();
+    register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |window, cx| {
+        if v.update(cx, |v, cx| v.delete_in_editor(cx)) {
+            return;
+        }
+        let done = shell.update(cx, |s, cx| s.delete_items_picked(window, cx)).unwrap_or(false);
+        if done || v.update(cx, |v, cx| v.delete_selected_light(cx)) {
+            return;
+        }
+        let _ = shell.update(cx, |s, cx| s.delete_history_picked(cx));
+    });
+}
+
 impl Shell {
+    /// A running tool keeps the panels' rows from Delete, as FundaCAD 1's toolBusy, and the home page covers them.
+    fn delete_waits(&self, cx: &App) -> bool {
+        crate::home::is_shown(cx) || self.viewport.read(cx).running().is_some_and(|r| !r.ambient)
+    }
+
+    /// True when the Items tree has the keys and a picked row, whether or not that row can be deleted.
+    fn delete_items_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let keys = self.items.selection.keys.clone();
+        if keys.is_empty() || !self.items.has_keys(window) || self.delete_waits(cx) {
+            return false;
+        }
+        if !crate::items::light_targets(&keys, None).is_empty() {
+            self.act(Act::DeleteLights(None), window, cx);
+        }
+        self.act(Act::Delete(keys), window, cx);
+        true
+    }
+
+    fn delete_history_picked(&mut self, cx: &mut Context<Self>) {
+        let picked = self.timeline.rows.keys.clone();
+        if picked.is_empty() || self.source.is_none() || self.delete_waits(cx) {
+            return;
+        }
+        self.delete_rows(picked, cx);
+        cx.notify();
+    }
+
     /// Closes the topmost open menu or list of the panels, true when there was one.
     pub(super) fn escape_menu(&mut self, stack: &[KeyContext], typing: bool, cx: &mut Context<Self>) -> bool {
         if stack.iter().any(|c| c.contains(MODAL)) {
