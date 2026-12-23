@@ -9,17 +9,23 @@ use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
 use fundacad_geom::cache::RebuildCache;
 use fundacad_geom::kernel;
-use fundacad_geom::mesh::{mesh_result, DRAFT};
+use fundacad_geom::mesh::{mesh_result, mesh_result_full, MeshBody, NoPayloadCache, DRAFT};
 use fundacad_geom::reply::mesh_body;
 use serde_json::{json, Value};
 
 fn built() -> bool {
     fundacad_geom::plugins::load();
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.Organic/geometry.wasm");
-    if !p.is_file() {
+    let Ok(made) = p.metadata().and_then(|m| m.modified()) else {
         eprintln!("skipped: build FundaCAD.Organic with scripts/build-plugin-wasm.py");
+        return false;
+    };
+    for f in std::fs::read_dir(p.with_file_name("geometry-rs").join("src")).expect("the sources") {
+        let f = f.expect("a source");
+        let edited = f.metadata().and_then(|m| m.modified()).expect("a time");
+        assert!(edited <= made, "{:?} is newer than geometry.wasm, run scripts/build-plugin-wasm.py", f.file_name());
     }
-    p.is_file()
+    true
 }
 
 fn build_with(parameters: Value, features: Vec<Value>) -> Rebuild {
@@ -213,6 +219,41 @@ fn a_saved_body_keeps_its_volume_and_bounds() {
             }
         }
     }
+}
+
+/// The volume a closed mesh holds.
+fn held(m: &fundacad_protocol::MeshResult) -> f64 {
+    let fundacad_protocol::WireBody::Full(b) = &m.bodies[0] else { panic!("a stub") };
+    let p = |i: u32| {
+        let k = i as usize * 3;
+        glam::DVec3::new(b.positions[k].into(), b.positions[k + 1].into(), b.positions[k + 2].into())
+    };
+    b.indices.chunks_exact(3).map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2])))).sum::<f64>() / 6.0
+}
+
+#[test]
+fn a_draft_shows_the_whole_limb() {
+    if !built() {
+        return;
+    }
+    let mut short = Vec::new();
+    for (n, dy) in
+        [(4, 0.0), (10, -6.0), (12, 12.0), (16, 0.0), (20, 0.0), (20, 6.0), (30, 0.0), (30, -12.0), (30, 12.0)]
+    {
+        let mut f = winding(n);
+        let y = f["nodes"][n / 2]["y"].as_f64().expect("a number");
+        f["nodes"][n / 2]["y"] = json!(y + dy);
+        let r = build(vec![f]);
+        let brep = one_solid(&r);
+        let bodies = [MeshBody { draft: true, ..mesh_body(&r.bodies[0]) }];
+        let m = mesh_result_full(&bodies, 0.1, &serde_json::Map::new(), &mut NoPayloadCache, &mut |_, _| {});
+        assert_eq!(m.fields.get(DRAFT), Some(&json!(true)), "{n} nodes at {dy} are not drafted");
+        let off = 1.0 - held(&m) / brep;
+        if off.abs() > 0.05 {
+            short.push(format!("{n} nodes at {dy}: {:.1} % short", 100.0 * off));
+        }
+    }
+    assert!(short.is_empty(), "{short:#?}");
 }
 
 fn triangles(m: &fundacad_protocol::MeshResult) -> usize {
