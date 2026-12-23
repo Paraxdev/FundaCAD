@@ -135,3 +135,18 @@ impl Rig<'_> {
         self.cx.update(|_, cx| self.s.read(cx).items.is_renaming())
     }
 }
+
+#[gpui::test]
+fn history_scrolls_to_a_step_as_it_is_added(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, sketches(30)) else { return };
+    r.cx.simulate_resize(size(px(1600.), px(600.)));
+    r.redraw();
+    assert!(!r.within("step-s30", "history-steps"), "too many to show");
+    r.add_step(sketch(31), None);
+    assert!(r.within("step-s31", "history-steps"));
+    r.add_step(sketch(32), Some(2));
+    assert!(r.within("step-s32", "history-steps"), "added at the marker, not at the end");
+    r.open(sketches(33));
+    r.redraw();
+    assert!(!r.within("step-s33", "history-steps"), "another document's steps are not new ones");
+}

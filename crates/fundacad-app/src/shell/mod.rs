@@ -253,7 +253,8 @@ impl Shell {
     /// Reads the shown document again when the viewport's has changed.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let opened = self.viewport.read(cx).opened();
-        if opened != self.opened {
+        let same_document = opened == self.opened;
+        if !same_document {
             self.opened = opened;
             self.timeline.opened_other();
             self.items.opened_other(self.viewport.read(cx));
@@ -273,7 +274,7 @@ impl Shell {
         self.source = Some(doc.clone());
         self.source_gen += 1;
         self.based = viewport.move_based();
-        self.timeline_synced(doc);
+        self.timeline_synced(doc, same_document);
         let mut texts: HashMap<String, String> = self.texts();
         texts.extend(self.factor_texts(cx));
         texts.extend(self.param_texts(cx));

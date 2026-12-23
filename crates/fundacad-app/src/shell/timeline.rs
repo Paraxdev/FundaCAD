@@ -386,9 +386,15 @@ impl Shell {
     }
 
     /// Called from sync once the document changed.
-    pub(super) fn timeline_synced(&mut self, doc: &Doc) {
-        self.timeline.doc = Rc::new(doc.clone());
+    pub(super) fn timeline_synced(&mut self, doc: &Doc, same_document: bool) {
         let have = steps::ids(doc);
+        if same_document {
+            let had: std::collections::HashSet<String> = steps::ids(&self.timeline.doc).into_iter().collect();
+            if let Some(added) = have.iter().rev().find(|id| !had.contains(*id)) {
+                self.timeline.reveal.set(Some(added.clone()));
+            }
+        }
+        self.timeline.doc = Rc::new(doc.clone());
         self.timeline.rows.keep(&have);
         if self.timeline.menu.as_ref().is_some_and(|m| m.targets.iter().any(|id| !have.contains(id))) {
             self.timeline.menu = None;

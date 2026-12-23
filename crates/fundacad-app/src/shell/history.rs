@@ -83,8 +83,15 @@ impl Shell {
         let building = if fc { self.building_step(cx) } else { None };
         // The card's squircle corner spreads over 1.85 times FLOAT_RADIUS, a marker at the end needs this much
         // room under it to clear the curve.
-        let mut list =
-            div().id("history-steps").flex().flex_col().min_h_0().overflow_y_scroll().px(px(S_2)).pb(px(S_4));
+        let mut list = div()
+            .id("history-steps")
+            .debug_selector(|| "history-steps".into())
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(S_2))
+            .pb(px(S_4));
         let reveal = self.timeline.reveal.take();
         let mut drawn = 0;
         for (i, f) in self.doc.features.iter().enumerate() {
