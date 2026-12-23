@@ -7,6 +7,7 @@ pub mod areas;
 pub mod arrange;
 pub mod curves;
 pub mod dim_fields;
+pub mod dim_flow;
 pub mod dim_seed;
 pub mod dims;
 pub mod draw;
@@ -45,7 +46,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use fundacad_sketch::Entity;
+use fundacad_sketch::{DragRefused, Entity};
 use glam::DVec2;
 use serde_json::{json, Map, Value};
 
@@ -214,6 +215,8 @@ pub struct Drag {
     pub constraints: Vec<Value>,
     pub from: DVec2,
     pub moved: bool,
+    /// Whether this drag already said that its point is fixed.
+    pub told: bool,
     /// Snap anchors less those on shapes holding the grabbed point, which move with it.
     pub anchors: Vec<snap::Cand>,
 }
@@ -229,6 +232,8 @@ pub struct Editor {
     /// The next shape is drawn as construction.
     pub construction: bool,
     pub clicks: Vec<Snap>,
+    /// Where the line chain began, the only landing that ends it.
+    chain_start: DVec2,
     pub cursor: Option<Snap>,
     pub solved: Solved,
     /// The selected shapes, a rectangle side as `rect~k`.
@@ -244,8 +249,11 @@ pub struct Editor {
     pub snap_grid: bool,
     /// New dimensions measure instead of drive.
     pub reference: bool,
-    /// A constraint tool's or Fillet's first pick.
+    /// A constraint tool's, Fillet's or Dimension's first pick.
     pub first: Option<String>,
+    /// The field the view is to open, taken by it.
+    pub dim_ask: Option<dim_flow::DimAsk>,
+    pub dim_fresh: Option<dim_flow::DimFresh>,
     /// The point picks of Coincident, Midpoint and Symmetric so far, as (shape, point index).
     pub points: Vec<(String, i64)>,
     /// The number a modify tool is waiting for, as typed so far.
@@ -445,6 +453,7 @@ impl Editor {
             tool: Tool::Select,
             construction: false,
             clicks: Vec::new(),
+            chain_start: DVec2::ZERO,
             cursor: None,
             solved: Solved::default(),
             selected: Vec::new(),
@@ -455,6 +464,8 @@ impl Editor {
             snap_grid: true,
             reference: false,
             first: None,
+            dim_ask: None,
+            dim_fresh: None,
             points: Vec::new(),
             entry: None,
             point_box: None,
@@ -509,6 +520,7 @@ impl Editor {
             (self.entities, self.constraints, self.params) = (es, cs, params);
             self.clicks.clear();
             self.pole = None;
+            self.end_dim();
             let ids: Vec<&str> = self.entities.iter().filter_map(|e| e.get("id").and_then(Value::as_str)).collect();
             self.selected.retain(|s| ids.contains(&selection::base(s)));
             self.resolve(false);
@@ -519,7 +531,11 @@ impl Editor {
 
     /// Solves the sketch, keeping the solved positions when `keep`.
     pub fn resolve(&mut self, keep: bool) {
-        let (out, mut solved) = solve::solve(&self.entities, &self.constraints, &self.params, How::Plain, true);
+        self.resolve_how(keep, How::Plain);
+    }
+
+    fn resolve_how(&mut self, keep: bool, how: How) {
+        let (out, mut solved) = solve::solve(&self.entities, &self.constraints, &self.params, how, true);
         if keep && solved.ok {
             self.entities = out;
         }
@@ -657,6 +673,7 @@ impl Editor {
         self.clicks.clear();
         self.dims_in = None;
         self.first = None;
+        self.dim_fresh = None;
         self.points.clear();
         self.selected.clear();
         self.hot = None;
@@ -700,6 +717,7 @@ impl Editor {
             escape::Action::CancelPending => {
                 self.clicks.clear();
                 self.first = None;
+                self.dim_fresh = None;
                 self.points.clear();
                 self.cancel_modify();
                 self.dims_in = None;
@@ -751,13 +769,24 @@ impl Editor {
         }
     }
 
+    /// The axis a line from `a` to `end` is drawn along, and its end squared to it. As in FundaCAD 1 the side that
+    /// closes a chain takes only an axis it already runs on, squaring it would pull it off the start.
+    fn line_axis(&self, a: DVec2, end: DVec2, step: f64) -> Option<(&'static str, DVec2)> {
+        let tol = if self.closes_chain(end) { 0.0 } else { infer_line::INFER_TOL_DEG };
+        snap::axis_of(a, end, step, tol)
+    }
+
+    fn closes_chain(&self, end: DVec2) -> bool {
+        end.distance(self.chain_start) < 1e-3
+    }
+
     /// The axis the line being drawn would be constrained to, for the H or V tag by the cursor.
     pub fn line_axis_hint(&self) -> Option<&'static str> {
         if self.tool != Tool::Line || self.dims_end().is_some() {
             return None;
         }
         let (a, end) = (self.clicks.first()?.p, self.cursor.as_ref()?);
-        let (k, b) = snap::axis_of(a, end.p, self.infer_step(), infer_line::INFER_TOL_DEG)?;
+        let (k, b) = self.line_axis(a, end.p, self.infer_step())?;
         (!self.exact || b == end.p).then_some(k)
     }
 
@@ -830,7 +859,7 @@ impl Editor {
         }
         Some(match (self.tool, self.clicks.len()) {
             (Tool::Line, _) => {
-                let b = snap::axis_of(a, end, self.infer_step(), infer_line::INFER_TOL_DEG).map_or(end, |(_, b)| b);
+                let b = self.line_axis(a, end, self.infer_step()).map_or(end, |(_, b)| b);
                 json!({"type": "line", "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y})
             }
             (Tool::Rectangle, _) => {
@@ -884,10 +913,7 @@ impl Editor {
                 self.select_click(hit, shift);
                 None
             }
-            Tool::Dimension => {
-                let id = self.nearest(raw, snap::PIXEL_TOL / px_per_mm)?;
-                self.dimension(&id)
-            }
+            Tool::Dimension => self.dim_click(raw, snap::PIXEL_TOL / px_per_mm),
             Tool::Pattern(_) => self.pattern_click(raw, at.p, snap::PIXEL_TOL / px_per_mm),
             Tool::Project | Tool::Text => None,
             Tool::Constrain(kind) if picks::KINDS.contains(&kind) => {
@@ -913,16 +939,19 @@ impl Editor {
                 self.modify_click(raw, hit, tol)
             }
             _ if self.clicks.is_empty() => {
+                self.chain_start = at.p;
                 self.clicks.push(at);
                 None
             }
             Tool::Line => {
                 let a = self.clicks[0].clone();
                 let step = if self.snap_grid { snap::grid_step(px_per_mm) } else { 0.0 };
-                let (axis, b) = snap::axis_of(a.p, at.p, step, infer_line::INFER_TOL_DEG)
+                let (axis, b) = self
+                    .line_axis(a.p, at.p, step)
                     .filter(|(_, b)| !self.exact || *b == at.p)
                     .map_or((None, at.p), |(k, b)| (Some(k), b));
-                if a.p.distance(b) < 1e-6 {
+                if a.p.distance(b) < draw::SMALLEST {
+                    self.too_small();
                     return None;
                 }
                 let r = |v: f64| r3(v);
@@ -937,7 +966,7 @@ impl Editor {
                 if let Some(k) = axis {
                     self.push_soft(json!({"type": k, "line": id}));
                 }
-                let closes = at.r.is_some();
+                let closes = self.closes_chain(b);
                 self.clicks = if closes {
                     Vec::new()
                 } else {
@@ -952,11 +981,13 @@ impl Editor {
                 self.finish(&id)
             }
             Tool::Rectangle => {
-                let a = self.clicks.remove(0);
+                let a = self.clicks[0].clone();
                 let (c, s) = ((a.p + at.p) / 2.0, (at.p - a.p).abs());
-                if s.x < 1e-6 || s.y < 1e-6 {
+                if s.x < draw::SMALLEST || s.y < draw::SMALLEST {
+                    self.too_small();
                     return None;
                 }
+                self.clicks.clear();
                 let id = self.add_entity(
                     "rect",
                     json!({"type": "rectangle", "x": r3(c.x), "y": r3(c.y), "width": r3(s.x), "height": r3(s.y)}),
@@ -975,11 +1006,13 @@ impl Editor {
                 self.finish(&id)
             }
             Tool::Circle | Tool::Polygon => {
-                let a = self.clicks.remove(0);
+                let a = self.clicks[0].clone();
                 let rad = a.p.distance(at.p);
-                if rad < 1e-6 {
+                if rad < draw::SMALLEST {
+                    self.too_small();
                     return None;
                 }
+                self.clicks.clear();
                 let id = if self.tool == Tool::Circle {
                     let id = self.add_entity(
                         "circle",
@@ -996,13 +1029,19 @@ impl Editor {
                 self.finish(&id)
             }
             Tool::Arc if self.clicks.len() == 1 => {
-                (self.clicks[0].p.distance(at.p) > 1e-6).then(|| self.clicks.push(at));
+                if self.clicks[0].p.distance(at.p) >= draw::SMALLEST {
+                    self.clicks.push(at);
+                } else {
+                    self.too_small();
+                }
                 None
             }
             Tool::Arc => {
                 let (a, b) = (self.clicks[0].clone(), self.clicks[1].clone());
-                let v = |p: DVec2| fundacad_sketch::geom::v(p.x, p.y);
-                fundacad_sketch::geom::circumcenter(v(a.p), v(b.p), v(at.p))?;
+                if draw::circle3(a.p, b.p, at.p).is_none() {
+                    self.notice = Some(t("sketch.keys.straight"));
+                    return None;
+                }
                 self.clicks.clear();
                 let r = r3;
                 let e = json!({"type": "arc", "x1": r(a.p.x), "y1": r(a.p.y), "x2": r(b.p.x), "y2": r(b.p.y), "mx": r(at.p.x), "my": r(at.p.y)});
@@ -1014,6 +1053,10 @@ impl Editor {
             }
             _ => None,
         }
+    }
+
+    fn too_small(&mut self) {
+        self.notice = Some(t("sketch.keys.tooSmall"));
     }
 
     /// FC1 lockTypedDims: a size typed or Tab locked while drawing `id` from `from` stays on it as a dimension.
@@ -1123,17 +1166,17 @@ impl Editor {
         };
         let key = c.get("line").or(c.get("circle")).or(c.get("e")).cloned();
         let ty = c["type"].clone();
-        if self
-            .constraints
-            .iter()
-            .any(|o| o["type"] == ty && (o.get("line").or(o.get("circle")).or(o.get("e")).cloned() == key))
-        {
+        let same = |o: &Value| o["type"] == ty && o.get("line").or(o.get("circle")).or(o.get("e")).cloned() == key;
+        if let Some(i) = self.constraints.iter().position(same) {
+            self.dim_round = None;
+            self.ask_same(i);
             return None;
         }
         if self.reference {
             c["driven"] = json!(true);
         }
         self.constraints.push(c);
+        self.ask_new();
         self.dim_round = None;
         self.resolve(true);
         Some(tr!("sketch.step.dimension", name = dims::shape_name(&self.entities, base)))
@@ -1322,7 +1365,7 @@ impl Editor {
             .collect();
         let anchors = snap::candidates(&still, &self.plane);
         let (entities, constraints) = (self.entities.clone(), self.constraints.clone());
-        self.drag = Some(Drag { entities, constraints, from, moved: false, anchors });
+        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors });
         true
     }
 
@@ -1341,6 +1384,13 @@ impl Editor {
         d.moved = true;
         let how = How::Drag(d.from, p, self.pick_tol);
         let (out, mut solved) = solve::solve(&d.entities, &self.constraints, &self.params, how, false);
+        if let (Some(why), false) = (solved.refused, d.told) {
+            d.told = true;
+            self.notice = Some(match why {
+                DragRefused::Fix => t("sketch.mode.pointFixed"),
+                DragRefused::Projected => t("sketch.projectedFixed"),
+            });
+        }
         if solved.ok {
             self.entities = out;
             self.let_go(&mut solved);

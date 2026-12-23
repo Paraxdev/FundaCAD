@@ -94,6 +94,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.sketch = crate::sketch::Editor::open(&sketched(), "sketch1");
     assert!(v.sketch.is_some());
     v.sketch_ui.picking = true;
+    v.sketch_ui.armed = Some(crate::sketch::Tool::Line);
     v.sketch_project.filter = crate::sketch::project::Filter::default();
     v.sketch_chrome = true;
     v.profiles.hover = Some(("sketch1".into(), [1.5, -2.0, 0.5]));
@@ -264,7 +265,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("stream", stream.is_some()),
         ("highlight", highlight.is_some()),
         ("sketch", sketch.is_some()),
-        ("sketch_ui", sketch_ui.picking),
+        ("sketch_ui", sketch_ui.picking || sketch_ui.armed.is_some()),
         ("sketch_chrome", *sketch_chrome),
         ("profiles", profiles.hover.is_some() || !profiles.shown.is_empty()),
         ("datums", datums.mesh.is_some()),

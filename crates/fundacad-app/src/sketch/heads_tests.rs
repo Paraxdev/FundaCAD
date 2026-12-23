@@ -164,7 +164,8 @@ fn a_circle_shows_its_diameter_and_a_refused_one_hangs_the_reason() {
     let dia = |text: &str, held| size(&crate::i18n::t("field.diameter"), Some("diameter"), "mm", text, true, held);
     assert_eq!(heads(&e, Unit::Mm, '.'), sizes("circle", to, vec![dia("10|", false)], None));
     dims(&mut e, "0\n");
-    let why = Some(crate::i18n::t("field.problem.notPositive"));
+    let why = Some(crate::i18n::tr!("sketch.problem.notSize", value = 0));
+    assert_eq!(e.notice, why);
     assert_eq!(heads(&e, Unit::Mm, '.'), sizes("circle", to, vec![dia("0|", true)], why));
     assert_eq!(e.entities.len(), 0);
 }
