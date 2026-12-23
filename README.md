@@ -41,9 +41,8 @@ change the day it lands. It is the bleeding edge and can be broken.
 
 ## Build from source
 
-The desktop app is being rebuilt as FundaCAD 2, a native app (see [docs/dev/NATIVE-DIRECTION.md](docs/dev/NATIVE-DIRECTION.md)).
-Until it lands, this branch builds the engine, the CLI and the MCP server. The first build compiles the
-Open CASCADE kernel and takes about twenty minutes.
+FundaCAD 2 is a native app. The first build compiles the Open CASCADE kernel and takes about twenty minutes.
+These commands make one executable that holds the app, the engine and the MCP server.
 
 ```
 # Windows (PowerShell), open a new terminal after the installs
@@ -51,20 +50,22 @@ winget install Kitware.CMake Rustlang.Rustup Git.Git
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 git clone https://github.com/Paraxdev/fundacad.git C:\src\fundacad
 cd C:\src\fundacad
-cargo build --release -p fundacad-cli -p fundacad-mcp
+cargo build --release --features portable --manifest-path crates/fundacad-app/Cargo.toml
 
 # macOS
 xcode-select --install
 brew install cmake
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && . "$HOME/.cargo/env"
 git clone https://github.com/Paraxdev/fundacad.git && cd fundacad
-cargo build --release -p fundacad-cli -p fundacad-mcp
+cargo build --release --features portable --manifest-path crates/fundacad-app/Cargo.toml
 
 # Linux (Debian, Ubuntu)
-sudo apt-get install -y build-essential cmake git
+sudo apt-get install -y build-essential cmake git curl pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+  libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libxcursor-dev \
+  libxi-dev libudev-dev libdbus-1-dev
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && . "$HOME/.cargo/env"
 git clone https://github.com/Paraxdev/fundacad.git && cd fundacad
-cargo build --release -p fundacad-cli -p fundacad-mcp
+cargo build --release --features portable --manifest-path crates/fundacad-app/Cargo.toml
 ```
 
 ## What you can do
