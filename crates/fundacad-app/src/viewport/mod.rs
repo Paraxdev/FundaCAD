@@ -113,7 +113,9 @@ mod screw;
 mod select;
 mod session;
 pub mod shader_graph;
+pub mod shader_guide;
 pub mod shader_program;
+pub mod shader_ramp;
 mod shadow;
 #[cfg(test)]
 #[path = "shadow_tests.rs"]

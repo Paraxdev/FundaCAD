@@ -1096,6 +1096,13 @@ pub enum Edit {
         key: String,
         value: Value,
     },
+    /// A dragged node let go over a wire: the nodes placed as [`Edit::Place`] does and `node` put into the wire.
+    Splice {
+        at: Vec<(String, (f32, f32))>,
+        node: String,
+        to: String,
+        input: String,
+    },
     /// A new `kind` node in the column left of `to`, level with its `input` or in the first free place below, linked
     /// into that input, the Material tab's way to plug a source.
     Plug {
@@ -1128,6 +1135,10 @@ impl Graph {
             }
             Edit::Mute(ids) => self.toggle_mute(ids),
             Edit::Place(at) => self.place(at),
+            Edit::Splice { at, node, to, input } => {
+                self.place(at);
+                super::shader_guide::splice(self, node, to, input)?;
+            }
             Edit::Param { id, key, value } => {
                 self.set_param(id, key, value.clone());
             }
@@ -1154,8 +1165,7 @@ impl Graph {
 
 /// The graph of the library's `material`.
 pub fn of_doc(doc: Option<&super::material::Doc>, material: &str) -> Option<Graph> {
-    let lib = super::material::library(doc);
-    lib.iter().find(|m| super::material::id_of(m) == Some(material)).map(Graph::of_material)
+    super::material::entry(doc, material).map(|m| Graph::of_material(&m))
 }
 
 pub fn apply(doc: &mut super::material::Doc, material: &str, edit: &Edit) -> Result<(), String> {

@@ -1,0 +1,85 @@
+//! What guides the hand in the node editor: the wire a dragged node goes into, the sockets a dragged wire fits, and
+//! the names nodes are shown by.
+
+#[cfg(test)]
+#[path = "shader_guide_tests.rs"]
+mod tests;
+
+use super::shader_graph::{conversion, layout, Convert, Graph, Socket};
+
+/// The input a value of `from` goes into when its wire is dropped on the node: one that takes it as it is before one
+/// that converts it, and a blend's first value before its amount.
+pub fn best_input(g: &Graph, node: &str, from: Socket) -> Option<&'static str> {
+    let n = g.node(node)?;
+    let rank = |key: &str, socket: Socket| match conversion(from, socket)? {
+        Convert::Same => Some((0, n.kind == "mix" && key != "a")),
+        _ => Some((1, n.kind == "mix" && key != "a")),
+    };
+    n.inputs().iter().filter_map(|i| Some((rank(i.key, i.socket)?, i.key))).min_by_key(|(r, _)| *r).map(|(_, k)| k)
+}
+
+/// Puts `node` into the wire that feeds `to`'s `input`. A node that already has a wire is left alone, taking it over
+/// could change what else the material draws.
+pub fn splice(g: &mut Graph, node: &str, to: &str, input: &str) -> Result<(), String> {
+    let from = g.node(to).and_then(|n| n.links.get(input)).cloned().ok_or("no such wire")?;
+    if from == node || to == node {
+        return Err("the node is an end of the wire".into());
+    }
+    if g.links().iter().any(|(a, b, _)| a == node || b == node) {
+        return Err("the node is wired already".into());
+    }
+    let gives = g.node(&from).and_then(|n| n.output()).ok_or("the wire carries nothing")?;
+    let into = best_input(g, node, gives).ok_or("no input takes the wire")?;
+    let mut next = g.clone();
+    next.link(&from, node, into).map_err(|e| format!("{e:?}"))?;
+    next.link(node, to, input).map_err(|e| format!("{e:?}"))?;
+    *g = next;
+    Ok(())
+}
+
+/// The (to, input) wire a dropped `node` goes into: of those running under its card and accepting it, the one nearest
+/// the card's middle.
+pub fn wire_under(g: &Graph, node: &str) -> Option<(String, String)> {
+    let (x, y, w, h) = layout::rect(g.node(node)?);
+    let mid = (x + w / 2.0, y + h / 2.0);
+    let mut best: Option<(f32, (String, String))> = None;
+    for (from, to, input) in g.links() {
+        let ends =
+            (g.node(&from).and_then(layout::output_socket), g.node(&to).and_then(|n| layout::input_socket(n, &input)));
+        let (Some(a), Some(b)) = ends else { continue };
+        let near = layout::curve(a, b, 48)
+            .into_iter()
+            .filter(|p| p.0 >= x && p.0 <= x + w && p.1 >= y && p.1 <= y + h)
+            .map(|p| (p.0 - mid.0).hypot(p.1 - mid.1))
+            .min_by(f32::total_cmp);
+        let Some(d) = near.filter(|d| best.as_ref().is_none_or(|b| *d < b.0)) else { continue };
+        if splice(&mut g.clone(), node, &to, &input).is_ok() {
+            best = Some((d, (to, input)));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// Whether the wire dragged off `from`'s output, or off the `to` input, may end at `node`'s socket, its output when
+/// `input` is None.
+pub fn fits(g: &Graph, from: Option<&str>, to: Option<(&str, &str)>, node: &str, input: Option<&str>) -> bool {
+    match (from, to, input) {
+        (Some(from), _, Some(input)) => g.can_link(from, node, input).is_ok(),
+        (None, Some((to, key)), None) => g.can_link(node, to, key).is_ok(),
+        _ => false,
+    }
+}
+
+/// Each node's name in the graph's stored order: its type's name, numbered from the second of a type on.
+pub fn names(g: &Graph, of_kind: impl Fn(&str) -> String) -> Vec<(String, String)> {
+    let nth = |k: usize| g.nodes[..k].iter().filter(|n| n.kind == g.nodes[k].kind).count() + 1;
+    let name = |k: usize| match nth(k) {
+        1 => of_kind(&g.nodes[k].kind),
+        n => format!("{} {n}", of_kind(&g.nodes[k].kind)),
+    };
+    (0..g.nodes.len()).map(|k| (g.nodes[k].id.clone(), name(k))).collect()
+}
+
+pub fn name_of(g: &Graph, id: &str, of_kind: impl Fn(&str) -> String) -> String {
+    names(g, of_kind).into_iter().find(|n| n.0 == id).map(|n| n.1).unwrap_or_default()
+}
