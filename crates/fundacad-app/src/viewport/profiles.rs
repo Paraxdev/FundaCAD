@@ -186,7 +186,7 @@ impl Viewport {
     pub(super) fn ask_profile_cuts(&mut self, cx: &mut Context<Self>) {
         self.refresh_profiles();
         let Some(session) = self.session.as_ref() else { return };
-        let built = self.profiles.built;
+        let (built, opened) = (self.profiles.built, self.win.opened);
         for s in &self.profiles.shown {
             if self.profiles.asking.contains(&s.sketch)
                 || self.profiles.cuts.get(&s.sketch).is_some_and(|(at, _)| *at == built)
@@ -218,7 +218,7 @@ impl Viewport {
                 let answer = cx.background_spawn(async move { client.request("profileCuts", fields) }).await;
                 // Not ready means no build in the engine holds this model yet, the next build asks again.
                 let Some(cuts) = answer.ok().and_then(|m| m.get("cuts")?.as_array().cloned()) else {
-                    let _ = this.update(cx, |v, _| v.profiles.asking.remove(&sketch));
+                    Self::while_open(&this, opened, cx, |v, _| v.profiles.asking.remove(&sketch));
                     return;
                 };
                 let lines: Vec<Vec<DVec2>> = cuts
@@ -235,7 +235,7 @@ impl Viewport {
                             .collect()
                     })
                     .collect();
-                let _ = this.update(cx, |v, cx| {
+                Self::while_open(&this, opened, cx, |v, cx| {
                     v.profiles.asking.remove(&sketch);
                     if v.profiles.built == built {
                         v.profiles.cuts.insert(sketch, (built, Some(lines)));

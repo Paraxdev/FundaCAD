@@ -86,9 +86,14 @@ pub(super) fn import(viewport: &Entity<Viewport>, cx: &mut App) {
         .set_title(t_("render.hdr.pick"))
         .add_filter(t_("render.hdr.filter"), &panorama::EXTENSIONS);
     let viewport = viewport.clone();
+    let opened = viewport.read(cx).opened();
     cx.spawn(async move |cx| {
         let Some(picked) = dialog.pick_file().await else { return };
-        let _ = cx.update(|cx| use_file(&viewport, picked.path().to_path_buf(), cx));
+        let _ = cx.update(|cx| {
+            if viewport.read(cx).opened() == opened {
+                use_file(&viewport, picked.path().to_path_buf(), cx);
+            }
+        });
     })
     .detach();
 }
@@ -100,6 +105,7 @@ pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx:
         return;
     };
     let viewport = viewport.clone();
+    let opened = viewport.read(cx).opened();
     cx.spawn(async move |cx| {
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let got = cx
@@ -110,6 +116,7 @@ pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx:
             })
             .await;
         let _ = cx.update(|cx| match got {
+            _ if viewport.read(cx).opened() != opened => {}
             Ok((hash, shrunk, size)) => {
                 let env = DocEnv { hash, name: name.clone(), turn: 0., exposure: 0., saved: None, behind: None };
                 if let Err(why) = viewport.update(cx, |v, cx| v.set_env(Some(env), Some(size), None, cx)) {

@@ -620,11 +620,15 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
     };
     let fields = generate_request(&ins);
     let plugin = r.id.clone();
+    let opened = v.read(cx).opened();
     cx.spawn(async move |cx| {
         let client = link.client.clone();
         let answer = cx.background_spawn(async move { client.request("generateShape", fields) }).await;
         let _ = cx.update(|cx| {
             let request = ins.request;
+            if v.read(cx).opened() != opened {
+                return reply(request, Err(NO_DOCUMENT.into()), cx);
+            }
             let made = match answer {
                 Ok(m) => m,
                 Err(e) => {

@@ -27,6 +27,9 @@ mod datums;
 mod demo;
 pub mod device;
 mod display;
+#[cfg(test)]
+#[path = "dispose_tests.rs"]
+mod dispose_tests;
 mod drag;
 mod drag_chip;
 pub(crate) mod dwell;
@@ -305,7 +308,34 @@ pub(crate) struct ViewWindow {
     trace_scale: f32,
 }
 
-/// The view of the open document. Everything outside `win` is that document's own.
+impl ViewWindow {
+    fn new(display: Display) -> Self {
+        Self {
+            camera: Camera::default(),
+            hooks: Vec::new(),
+            motion: Default::default(),
+            lowered: Default::default(),
+            renderer: None,
+            bounds: Bounds::default(),
+            backend: None,
+            pointer: None,
+            mask_revision: 0,
+            changes: 0,
+            scene_revision: 0,
+            opened: 0,
+            background: [23, 26, 31],
+            frosted: Vec::new(),
+            fps: fps::FpsMeter::default(),
+            fps_drew: None,
+            stream_token: 0,
+            display,
+            trace: trace::Host::new(MAIN_TEXTURE + 1),
+            trace_scale: 1.0,
+        }
+    }
+}
+
+/// The view of the open document. Everything outside `win` is that document's own, and the next one starts it anew.
 pub struct Viewport {
     pub(crate) win: ViewWindow,
     hover_fade: motion::Fade<(usize, u32, bool)>,
@@ -416,29 +446,12 @@ impl Viewport {
 
     pub fn new() -> Self {
         camera::set_fov(stored_fov());
+        Self::showing(ViewWindow::new(Self::load_display()))
+    }
+
+    fn showing(win: ViewWindow) -> Self {
         Self {
-            win: ViewWindow {
-                camera: Camera::default(),
-                hooks: Vec::new(),
-                motion: Default::default(),
-                lowered: Default::default(),
-                renderer: None,
-                bounds: Bounds::default(),
-                backend: None,
-                pointer: None,
-                mask_revision: 0,
-                changes: 0,
-                scene_revision: 0,
-                opened: 0,
-                background: [23, 26, 31],
-                frosted: Vec::new(),
-                fps: fps::FpsMeter::default(),
-                fps_drew: None,
-                stream_token: 0,
-                display: Self::load_display(),
-                trace: trace::Host::new(MAIN_TEXTURE + 1),
-                trace_scale: 1.0,
-            },
+            win,
             hover_fade: Default::default(),
             select_fade: Default::default(),
             scene: Scene::default(),
@@ -512,7 +525,10 @@ impl Viewport {
 
     /// Shows a document that is in no file, such as a new one.
     pub fn open_doc(&mut self, doc: Doc, cx: &mut Context<Self>) -> Result<(), String> {
-        self.load(|wake| engine::start(doc, wake).map(Opened::Doc), cx)
+        self.load(|wake| engine::start(doc, wake).map(Opened::Doc), cx)?;
+        // As FundaCAD 1's New: no file to come back to, so the view starts at home.
+        self.win.camera = Camera::default();
+        Ok(())
     }
 
     fn load(
@@ -535,37 +551,7 @@ impl Viewport {
         };
         self.win.changes += 1;
         self.win.opened += 1;
-        self.build_seen = build_wait::BuildSeen { opened: self.win.opened, ..Default::default() };
-        (self.computing, self.stop_asked) = (None, None);
-        self.stream = None;
-        self.issues.clear();
-        self.undo = UndoStack::default();
-        self.push = None;
-        self.free_picks.clear();
-        self.blend_drop();
-        self.hover = None;
-        self.tool = None;
-        self.move_forget_entered();
-        crate::shell::tool_chrome::clear(cx);
-        self.sketch_chrome = false;
-        self.picking = Default::default();
-        self.light = None;
-        self.light_drag = None;
-        self.key_aim = None;
-        self.ref_images_state = Default::default();
-        self.env_state = Default::default();
-        self.stress = Default::default();
-        self.carry = Default::default();
-        self.move_preview = None;
-        self.reach = None;
-        self.message = None;
-        self.rebuild_ms = None;
-        self.fitted = false;
-        self.win.motion.halt_orbit(&self.win.camera);
-        // FundaCAD 1's documentSwap.ts: the workspace belongs to the sitting with a document, the next starts in Model.
-        self.win.display.workspace = studio::Workspace::Model;
-        self._wake = None;
-        self._demo = None;
+        self.forget_document(cx);
         self.inspect = inspecting::Inspecting::opened(match &opened {
             Opened::Doc(session) => Some(&session.doc),
             Opened::Stl(_) => None,
@@ -573,7 +559,6 @@ impl Viewport {
         self.show(&[]);
         match opened {
             Opened::Stl(body) => {
-                self.session = None;
                 self.show(&[Arc::new(body)]);
             }
             Opened::Doc(session) => {
@@ -595,6 +580,46 @@ impl Viewport {
         }
         cx.notify();
         Ok(())
+    }
+
+    /// Ends all that belongs to the document shown, which lets go of its engine, bodies and tasks.
+    fn forget_document(&mut self, cx: &mut Context<Self>) {
+        let w = &mut self.win;
+        if let Some(heading) = w.motion.heading().cloned() {
+            w.camera = heading;
+        }
+        if let Some((yaw, pitch)) = self.pre_sketch.filter(|_| self.sketch.is_some() && !self.sketch_navigated) {
+            (w.camera.yaw, w.camera.pitch) = (yaw, pitch);
+        }
+        let smooth = w.motion.smooth;
+        w.motion = Default::default();
+        w.motion.smooth = smooth;
+        w.trace.forget();
+        // FundaCAD 1's documentSwap.ts: the workspace belongs to the sitting with a document, the next starts in Model.
+        w.display.workspace = studio::Workspace::Model;
+        w.display.trace.pano = None;
+        display::set_sketch_flat(false);
+        display::set_orbiting(false);
+        thickness::forget();
+        let win = std::mem::replace(&mut self.win, ViewWindow::new(Display::default()));
+        // The renderer and the tracer compare these to tell a change, so they never go back.
+        let (scene, picks) = (self.scene.revision, self.picking.revision);
+        *self = Self::showing(win);
+        self.scene.revision = scene;
+        self.picking.revision = picks + 1;
+        self.build_seen.opened = self.win.opened;
+        crate::commands::set_mode(cx, crate::commands::Mode::Model);
+        crate::shell::forget_document(cx);
+    }
+
+    /// `f` on the view while it still shows the document `opened` counted, None once another is open.
+    pub(super) fn while_open<R>(
+        this: &gpui::WeakEntity<Self>,
+        opened: u64,
+        cx: &mut gpui::AsyncApp,
+        f: impl FnOnce(&mut Self, &mut Context<Self>) -> R,
+    ) -> Option<R> {
+        this.update(cx, |v, cx| (v.win.opened == opened).then(|| f(v, cx))).ok().flatten()
     }
 
     /// The folder the open document's imported geometry is published to, which a save embeds from.

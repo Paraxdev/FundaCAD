@@ -44,6 +44,8 @@ pub struct ParamsPanel {
     leave: Leave,
     /// The document `rows` were read from.
     source: Option<Doc>,
+    /// The viewport's count of documents opened when they were.
+    opened: u64,
     rows: Rows,
     fields: HashMap<Key, Field>,
     notes: Notes,
@@ -76,6 +78,7 @@ impl ParamsPanel {
             open: std::env::var("FUNDA_PANEL").is_ok_and(|p| p == "params"),
             leave: Leave::default(),
             source: None,
+            opened: 0,
             rows: Rows::default(),
             fields: HashMap::new(),
             notes: Notes::default(),
@@ -98,7 +101,15 @@ impl ParamsPanel {
     /// Reads the rows again when the document changed, true when it did.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let viewport = self.viewport.read(cx);
-        let Some(doc) = viewport.doc() else { return false };
+        let empty = Doc::new();
+        let doc = viewport.doc().unwrap_or(&empty);
+        let opened = viewport.opened();
+        if opened != self.opened {
+            self.opened = opened;
+            self.source = None;
+            self.fields.clear();
+            self.notes = Notes::default();
+        }
         if self.source.as_ref() == Some(doc) {
             return false;
         }

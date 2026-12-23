@@ -1044,11 +1044,6 @@ impl Viewport {
     }
 
     /// Forgets a blend when the document is replaced under it.
-    pub(super) fn blend_drop(&mut self) {
-        self.blend = None;
-        self.blend_ask = None;
-    }
-
     pub(super) fn blend_status(&self) -> Option<String> {
         if let Some(b) = &self.blend {
             if b.edit.as_ref().is_some_and(|e| e.rollback.is_some()) {

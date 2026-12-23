@@ -267,9 +267,10 @@ impl Viewport {
         let Some(client) = self.session.as_ref().map(|s| s.client.clone()) else { return };
         let sketch = e.feature.clone();
         let Some(req) = self.sketch.as_mut().map(|e| e.begin_edge_request()) else { return };
+        let opened = self.win.opened;
         cx.spawn(async move |this, cx| {
             let answer = cx.background_spawn(async move { client.request("projectGeometry", fields) }).await;
-            let _ = this.update(cx, |v, cx| {
+            Self::while_open(&this, opened, cx, |v, cx| {
                 let Some(e) = v.sketch.as_mut().filter(|e| e.feature == sketch) else { return };
                 match projected_curves(answer.map_err(|r| r.message), sources.len()) {
                     Ok(curves) => {
@@ -295,9 +296,10 @@ impl Viewport {
         let client = session.client.clone();
         let sketch = e.feature.clone();
         self.sketch_project.busy = true;
+        let opened = self.win.opened;
         cx.spawn(async move |this, cx| {
             let answer = cx.background_spawn(async move { client.request("projectGeometry", fields) }).await;
-            let _ = this.update(cx, |v, cx| {
+            Self::while_open(&this, opened, cx, |v, cx| {
                 v.sketch_project.busy = false;
                 // A reply that lands after the sketch closed or the tool changed is dropped, as FC1 does.
                 if !v.sketch.as_ref().is_some_and(|e| e.feature == sketch && e.tool == Tool::Project) {

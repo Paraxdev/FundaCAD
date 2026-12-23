@@ -108,6 +108,7 @@ impl Shell {
             many => tr!("import.busyMany", n = many.len()),
         };
         let (token, stop) = self.set_busy(label, link.client.clone(), window, cx);
+        let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let (mut added, mut failed, mut revision, mut changes_after) = (0, Vec::new(), None, 0);
             let names: Vec<String> = paths.iter().map(|p| base_name(p).to_owned()).collect();
@@ -144,6 +145,10 @@ impl Shell {
                         continue;
                     }
                 };
+                if !this.update(cx, |s, cx| s.viewport.read(cx).opened() == opened).unwrap_or(false) {
+                    stop.set();
+                    break;
+                }
                 match this.update(cx, |s, cx| s.add_imported(&reply, format, &path, cx)) {
                     Ok(Ok(r)) => {
                         added += 1;
@@ -259,13 +264,15 @@ impl Shell {
         let Some(link) = self.transfer_link(cx) else { return };
         let (token, stop) =
             self.set_busy(tr!("insert.busy.inserting", name = base_name(&path)), link.client.clone(), window, cx);
+        let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let (client, blob_dir, read, task) =
                 (link.client.clone(), link.blob_dir.clone(), path.clone(), stop.clone());
             let baked = cx.background_spawn(async move { read_and_bake(&client, &read, &blob_dir, &task) }).await;
             let _ = this.update_in(cx, |s, w, cx| {
                 s.end_busy(token, w, cx);
-                let baked = baked.and_then(|b| if stop.is_set() { Err(stopped()) } else { Ok(b) });
+                let gone = stop.is_set() || s.viewport.read(cx).opened() != opened;
+                let baked = baked.and_then(|b| if gone { Err(stopped()) } else { Ok(b) });
                 let added = baked.map_err(|e| insert_error_text(&e)).and_then(|(text, stat, baked)| {
                     let feature = {
                         let doc = s.viewport.read(cx).doc().ok_or_else(|| Some(tr!("field.problem.noDocument")))?;
@@ -311,9 +318,11 @@ impl Shell {
         choices.push(Choice::plain(tr!("updates.later")));
         let unlink_at = choices.len() - 2;
         let asked = overlay::confirm(window, cx, stale_summary(&stale), choices);
+        let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let pick = asked.recv().await.ok().flatten();
             let _ = this.update_in(cx, |s, window, cx| match pick {
+                _ if s.viewport.read(cx).opened() != opened => {}
                 Some(i) if i == unlink_at => s.unlink_links(stale, cx),
                 Some(0) if !refresh.is_empty() => s.refresh_links(refresh, window, cx),
                 _ => {}
@@ -344,6 +353,7 @@ impl Shell {
         let targets: Vec<(String, String)> =
             ids.into_iter().filter_map(|id| Some((link_path(doc, &id)?, id))).collect();
         let (token, stop) = self.set_busy(tr!("insert.busy.refreshing"), link.client.clone(), window, cx);
+        let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let (mut done, mut failed) = (0, Vec::new());
             for (path, id) in targets {
@@ -363,9 +373,16 @@ impl Shell {
                     let source = Source { path: &path, text: &text, stat };
                     refresh_link(d, &id, &source, &baked).map_err(|e| insert_error_text(&e).unwrap_or_default())
                 };
-                match this.update(cx, |s, cx| s.viewport.update(cx, |v, cx| v.edit(edit, cx))) {
-                    Ok(Ok(_)) => done += 1,
-                    Ok(Err(e)) => failed.push(e),
+                let edited = this.update(cx, |s, cx| {
+                    s.viewport.update(cx, |v, cx| (v.opened() == opened).then(|| v.edit(edit, cx)))
+                });
+                match edited {
+                    Ok(Some(Ok(_))) => done += 1,
+                    Ok(Some(Err(e))) => failed.push(e),
+                    Ok(None) => {
+                        stop.set();
+                        break;
+                    }
                     Err(_) => return,
                 }
             }

@@ -178,6 +178,7 @@ impl Viewport {
         let list = self.ref_images();
         self.ref_images_state.forget_gone(&list);
         let Some(dir) = self.blob_dir().map(|d| d.to_path_buf()) else { return };
+        let opened = self.win.opened;
         for r in list {
             if r.hidden || self.ref_images_state.pixels.contains_key(&r.image) {
                 continue;
@@ -191,7 +192,7 @@ impl Viewport {
                         std::fs::read(&path).ok().and_then(|b| refimage::decode::pixels(&b).ok())
                     })
                     .await;
-                let _ = this.update(cx, |v, cx| {
+                Self::while_open(&this, opened, cx, |v, cx| {
                     let slot = decoded.map_or(Slot::Missing, |p| Slot::Ready(Arc::new(p)));
                     v.ref_images_state.pixels.insert(hash, slot);
                     cx.notify();

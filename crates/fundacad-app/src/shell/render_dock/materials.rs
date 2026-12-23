@@ -5,6 +5,9 @@
 #[path = "materials_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "dispose_tests.rs"]
+mod dispose_tests;
 #[path = "mat_library.rs"]
 mod mat_library;
 
@@ -74,6 +77,10 @@ pub(in crate::shell) fn ensure_search(viewport: &Entity<Viewport>, window: &mut 
         }
     });
     cx.set_global(Search(input, sub, language));
+}
+
+pub(super) fn forget_document(cx: &mut App) {
+    mat_library::forget_document(cx);
 }
 
 fn query(cx: &App) -> String {

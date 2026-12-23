@@ -497,6 +497,13 @@ thread_local! {
     static RESERVED: Cell<f32> = const { Cell::new(0.) };
 }
 
+/// Closes what the dock has open on a document: a value being typed, the shader editor, the materials picked.
+pub(super) fn forget_document(cx: &mut App) {
+    value_field::cancel(cx);
+    shader_editor::forget_document(cx);
+    materials::forget_document(cx);
+}
+
 /// The width the open dock takes off the right of the window, 0 while it is put away.
 pub fn reserved() -> f32 {
     RESERVED.get()

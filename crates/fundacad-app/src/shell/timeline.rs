@@ -40,6 +40,19 @@ pub(super) struct Timeline {
     pub build_ticking: bool,
 }
 
+impl Timeline {
+    /// The related filter and the busy clock are the window's, the rest starts anew with a document.
+    pub fn forget(&mut self) {
+        *self = Self {
+            related_off: self.related_off,
+            list: self.list.clone(),
+            build: std::mem::take(&mut self.build),
+            build_ticking: self.build_ticking,
+            ..Self::default()
+        };
+    }
+}
+
 type RelatedMemo = (Rc<Doc>, Vec<String>, Option<Vec<String>>);
 
 pub(super) struct Menu {

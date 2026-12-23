@@ -226,6 +226,9 @@ impl StressPanel {
                 this.load(cx);
                 this.sync_view(cx);
                 cx.notify();
+            } else if this.setup.is_some() && this.viewport.read(cx).opened() != this.opened {
+                this.setup = None;
+                this.forget_results();
             }
         })
         .detach();
@@ -337,20 +340,26 @@ impl StressPanel {
         self.arrow = None;
         self.placing = None;
         if other_doc {
-            self.pins.clear();
-            self.probe = false;
-            self.ticket += 1;
-            self.running = false;
-            self.task = None;
-            self.result = None;
-            self.ran = None;
-            self.drawn = Default::default();
-            self.error = None;
-            self.step = Step::Setup;
+            self.forget_results();
         }
         self.loaded = saved;
         self.opened = opened;
         self.fields.clear();
+    }
+
+    /// What a run of the last document left, which holds its model.
+    fn forget_results(&mut self) {
+        self.pins.clear();
+        self.probe = false;
+        self.ticket += 1;
+        self.running = false;
+        self.task = None;
+        self.result = None;
+        self.ran = None;
+        self.drawn = Default::default();
+        self.glyphs_for = None;
+        self.error = None;
+        self.step = Step::Setup;
     }
 
     fn edit(&mut self, f: impl FnOnce(&mut Setup), cx: &mut Context<Self>) {

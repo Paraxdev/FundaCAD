@@ -258,6 +258,14 @@ pub fn close(cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// Closes the editor and forgets every graph's view state, for a document whose ids mean other nodes.
+pub fn forget_document(cx: &mut App) {
+    if let Some(e) = cx.try_global::<Editor>() {
+        let hide_previews = e.hide_previews;
+        cx.set_global(Editor { hide_previews, ..Default::default() });
+    }
+}
+
 /// Forgets view state of nodes `g` no longer has, so a new node that reuses a deleted one's id starts fresh. True
 /// when a hidden preview or an open group went, which `g` was already built with.
 pub fn prune(e: &mut Editor, material: &str, g: &Graph) -> bool {

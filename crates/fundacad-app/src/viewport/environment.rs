@@ -76,6 +76,7 @@ impl Viewport {
             entry.insert(panorama::KEY.into(), e.clone());
         }
         let dir: Option<PathBuf> = self.blob_dir().map(Into::into);
+        let opened = self.win.opened;
         cx.spawn(async move |this, cx| {
             let decoded = cx
                 .background_spawn(async move {
@@ -84,7 +85,7 @@ impl Viewport {
                     Some(panorama::hold(id, pano))
                 })
                 .await;
-            let _ = this.update(cx, |v, cx| {
+            Self::while_open(&this, opened, cx, |v, cx| {
                 if v.env_state.loading == Some(id) {
                     v.env_state.loading = None;
                 }
