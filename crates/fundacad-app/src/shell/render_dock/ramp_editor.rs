@@ -46,6 +46,8 @@ pub struct Pick {
     pub control: SharedString,
     pub stop: usize,
     pub dragging: bool,
+    /// The stops as the drag last left them, so it ends when an undo or another edit changes them.
+    seen: Stops,
     /// Whether Delete goes to the picked stop: from a press on the control until one anywhere else.
     pub keys: bool,
     /// Whether the control was drawn since the last [`sweep`], a closed panel's must not keep the keys.
@@ -135,7 +137,9 @@ fn press(vp: &Entity<Viewport>, at: &At, control: &str, (x, reach): (f32, f32), 
             None => return,
         },
     };
+    let seen = stops_of(vp, at, cx).unwrap_or_default();
     let p = cx.default_global::<Pick>();
+    p.seen = seen;
     (p.at, p.control, p.stop, p.dragging, p.keys) = (at.clone(), control.to_string().into(), stop, true, true);
     p.drawn.set(true);
     cx.refresh_windows();
@@ -156,10 +160,18 @@ fn press_row(at: &At, control: &str, stop: usize, cx: &mut App) {
 }
 
 fn drag(vp: &Entity<Viewport>, at: &At, x: f32, cx: &mut App) {
-    let Some(stop) = cx.try_global::<Pick>().filter(|p| p.dragging && p.at == *at).map(|p| p.stop) else { return };
-    let Some((stops, k)) = stops_of(vp, at, cx).and_then(|s| shader_ramp::shift(&s, stop, x)) else { return };
+    let Some(pick) = cx.try_global::<Pick>().filter(|p| p.dragging && p.at == *at).cloned() else { return };
+    let Some(now) = stops_of(vp, at, cx) else { return };
+    if now != pick.seen {
+        cx.global_mut::<Pick>().dragging = false;
+        cx.refresh_windows();
+        return;
+    }
+    let Some((stops, k)) = shader_ramp::shift(&now, pick.stop, x) else { return };
     write(vp, at, &stops, cx);
-    cx.global_mut::<Pick>().stop = k;
+    let seen = stops_of(vp, at, cx).unwrap_or_default();
+    let p = cx.global_mut::<Pick>();
+    (p.stop, p.seen) = (k, seen);
 }
 
 fn release(vp: &Entity<Viewport>, cx: &mut App) {

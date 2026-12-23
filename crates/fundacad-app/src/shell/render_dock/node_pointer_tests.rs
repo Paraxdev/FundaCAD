@@ -559,6 +559,32 @@ fn delete_after_a_node_was_added_by_keyboard_takes_that_node(app: &mut TestAppCo
 }
 
 #[gpui::test]
+fn an_undo_during_a_stop_drag_ends_the_drag(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    // With the drag's last write in the document already, then with it still waiting for the next frame.
+    for (landed, places) in [(true, vec![0, 50, 100]), (false, vec![0, 100])] {
+        let (c, half) = r.pick_half();
+        let right = r.on(&c, "bar", 0.7);
+        r.down(half);
+        r.held(right);
+        if landed {
+            r.cx.update(|_, cx| super::flush(cx));
+            assert_eq!(r.places(), [0, 70, 100]);
+        }
+        r.keys("ctrl-z");
+        assert_eq!(r.places(), places);
+        let undone = r.doc();
+        r.held(right + point(px(3.), px(0.)));
+        r.held(right + point(px(-20.), px(0.)));
+        r.up(right);
+        assert_eq!(r.doc(), undone);
+        if landed {
+            r.undo();
+        }
+    }
+}
+
+#[gpui::test]
 fn a_dialog_keeps_its_keys_from_the_picked_stop(app: &mut TestAppContext) {
     let Some(mut r) = rig(app) else { return };
     r.pick_half();
