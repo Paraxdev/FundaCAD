@@ -70,9 +70,7 @@ pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
     PROMPTING.store(r.prompt.is_some(), Ordering::Relaxed);
     let info = r.render_info.clone();
     let dim: Hsla = t.text_dim.into();
-    let render = pill(t, dim, r.render)
-        .id("render-readout")
-        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(info.clone()).build(window, cx));
+    let render = pill(t, dim, r.render).id("render-readout").tooltip(crate::ui::tooltip::text(info));
     let middle = left + (width - left - right) / 2.;
     div()
         .absolute()

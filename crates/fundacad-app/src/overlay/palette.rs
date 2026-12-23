@@ -6,7 +6,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::{score, Overlay};
 use crate::commands;
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, S_5};
+use crate::motion::{self, Paint};
+use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, S_5};
 use crate::ui::text;
 use crate::ui::tokens::Z_MODAL;
 
@@ -14,6 +15,8 @@ actions!(palette, [Up, Down, Pick, Close]);
 
 const CONTEXT: &str = "Palette";
 const SHOWN: usize = 40;
+/// `.cmdk-backdrop`, the same in every theme.
+pub const SCRIM: Rgb = Rgb::rgba(0, 0, 0, 0.45);
 
 /// After gpui_kit::init, so these beat the text field's own up, down and escape.
 pub fn bind(cx: &mut App) {
@@ -70,6 +73,16 @@ pub fn leads(group: commands::Group) -> bool {
     matches!(group, commands::Group::Tools | commands::Group::Sketch)
 }
 
+/// A row at rest, under the pointer and active, `.opt-row` and `.cmdk-item.is-active`.
+pub fn row_paints(t: &Theme) -> [Paint; 3] {
+    let clear = Rgb::TRANSPARENT;
+    [
+        Paint::new(clear, t.text, clear),
+        Paint::new(t.hover_wash, t.text, clear),
+        Paint::new(t.accent_wash, t.accent_hot, clear),
+    ]
+}
+
 impl Overlay {
     pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.take().is_some() {
@@ -109,23 +122,23 @@ impl Overlay {
             list =
                 list.child(text(t, FS_SMALL).text_color(t.text_mute).p(px(S_3)).child(crate::i18n::t("palette.empty")));
         }
+        let [rest, hover, lit] = row_paints(t);
         for (i, hit) in hits.into_iter().enumerate() {
             let id = hit.id;
-            let wash = t.accent_wash;
+            let row = text(t, FS_BODY)
+                .id(("hit", i))
+                .flex()
+                .items_center()
+                .gap(px(S_3))
+                .px(px(S_4))
+                .py(px(S_3))
+                .rounded(px(FLOAT_CHIP_RADIUS))
+                .cursor_pointer()
+                .child(div().flex_1().child(hit.label))
+                .child(text(t, 11.).text_color(t.text_mute).child(hit.group.to_uppercase()))
+                .when_some(commands::hint(cx, id), |d, k| d.child(text(t, 11.).text_color(t.text_mute).child(k)));
             list = list.child(
-                text(t, FS_BODY)
-                    .id(("hit", i))
-                    .flex()
-                    .items_center()
-                    .gap(px(S_3))
-                    .px(px(S_4))
-                    .py(px(S_3))
-                    .rounded(px(FLOAT_CHIP_RADIUS))
-                    .cursor_pointer()
-                    .when(i == active, |d| d.bg(wash).text_color(t.accent_hot))
-                    .child(div().flex_1().child(hit.label))
-                    .child(text(t, 11.).text_color(t.text_mute).child(hit.group.to_uppercase()))
-                    .when_some(commands::hint(cx, id), |d, k| d.child(text(t, 11.).text_color(t.text_mute).child(k)))
+                motion::tinted(("hit-bg", i), row, i == active, rest, hover, lit)
                     .on_click(cx.listener(move |this, _, window, cx| this.run_hit(id, window, cx))),
             );
         }
@@ -166,10 +179,11 @@ impl Overlay {
             .items_center()
             .occlude()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_palette(window, cx)))
-            .child(crate::motion::pop_in(
+            .child(motion::pop_in(
                 "palette-in",
                 card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             ));
-        Some(deferred(scrim).with_priority(Z_MODAL).into_any_element())
+        // GPUI has no backdrop-filter, so FC1's 2px blur under the scrim is left out.
+        Some(deferred(motion::scrim_in("palette-scrim-in", scrim, SCRIM)).with_priority(Z_MODAL).into_any_element())
     }
 }

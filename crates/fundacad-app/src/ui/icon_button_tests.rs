@@ -16,3 +16,16 @@ fn icon_button_states_use_the_tokens() {
     assert_eq!(look(&t, true, Status::REST).w, Some(CARD_BTN));
     assert!(look(&t, false, Status::DISABLED).opacity < 1.);
 }
+
+#[test]
+fn a_pressed_icon_button_and_card_button_shrink_to_0_94() {
+    let t = theme(NOIR_ID);
+    let near = |a: Option<f32>, b: f32| (a.unwrap() - b).abs() < 1e-4;
+    let icon = look(&t, false, Status::ACTIVE);
+    assert!(near(icon.w, ICON_BTN * 0.94) && near(icon.h, ICON_BTN * 0.94), "{:?}", (icon.w, icon.h));
+    let card = look(&t, true, Status::ACTIVE);
+    assert!(near(card.w, CARD_BTN * 0.94), "{:?}", card.w);
+    assert!((card.inset.0 - CARD_BTN * 0.03).abs() < 1e-4);
+    let off = Status { disabled: true, ..Status::ACTIVE };
+    assert_eq!(look(&t, false, off), look(&t, false, Status::DISABLED));
+}

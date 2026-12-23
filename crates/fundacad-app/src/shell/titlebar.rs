@@ -77,9 +77,7 @@ fn wip_chip() -> Stateful<Div> {
         .id("wip-chip")
         .flex_none()
         .child(crate::ui::chip::Chip::badge(crate::i18n::t("shell.wip.label")).tone(crate::ui::chip::Tone::Error))
-        .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t("shell.wip.tip")).build(window, cx)
-        })
+        .tooltip(crate::ui::tooltip::text(crate::i18n::t("shell.wip.tip")))
 }
 
 /// Who is connected to the shared document. Clicking it opens the AI assistants preferences.
@@ -103,7 +101,7 @@ fn assistant_chip(cx: &App) -> Option<Stateful<Div>> {
             .cursor_pointer()
             .child(chip)
             .on_click(|_, window, cx| crate::prefs::open_at(crate::prefs::Page::Mcp, window, cx))
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)),
+            .tooltip(crate::ui::tooltip::text(tip)),
     )
 }
 

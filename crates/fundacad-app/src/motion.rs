@@ -15,6 +15,11 @@ pub fn pop_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: E
     el.with_animation(id, eased(T_FAST), |el, p| el.opacity(p).top(px(-4. * (1. - p))))
 }
 
+/// A tooltip fading in over --t-fast once GPUI's 500 ms hover delay has run, as the OS tooltip of a `title` does.
+pub fn tip_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: E) -> AnimationElement<E> {
+    el.with_animation(id, eased(T_FAST), |el, p| el.opacity(p))
+}
+
 /// `glass-in`: glass popovers and cards, a 4px slide from the left and a fade over --t-med.
 pub fn glass_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: E) -> AnimationElement<E> {
     glass_in_after(id, Duration::ZERO, el)
@@ -37,6 +42,11 @@ pub fn prompt_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el
     el.with_animation(id, eased(T_MED), |el, p| el.opacity(p).top(px(-6. * (1. - p))))
 }
 
+/// A scrim easing in to `to` over --t-fast, alongside the `pop_in` of the card it sits behind.
+pub fn scrim_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: E, to: Rgb) -> AnimationElement<E> {
+    el.with_animation(id, eased(T_FAST), move |el, p| el.bg(to.fade(p)))
+}
+
 /// `color-mix` of `from` toward `to` by `p`, premultiplied as a CSS transition blends.
 pub fn mix(from: impl Into<Rgb>, to: impl Into<Rgb>, p: f32) -> Hsla {
     let (from, to) = (from.into(), to.into());
@@ -57,6 +67,18 @@ pub fn layer(top: Rgb, base: Rgb) -> Rgb {
     }
     let ch = |t: f32, b: f32| (t * top.a + b * base.a * (1. - top.a)) / a;
     Rgb { r: ch(top.r, base.r), g: ch(top.g, base.g), b: ch(top.b, base.b), a }
+}
+
+/// `:active { transform: scale(scale) }` eased by `press`.
+pub fn press_scale(scale: f32, press: f32) -> f32 {
+    1. - (1. - scale) * press.clamp(0., 1.)
+}
+
+/// The margin each side of a `w` by `h` box takes when shrunk to `scale` about its centre, so the layout keeps the
+/// box's place as a CSS transform does.
+pub fn press_inset(w: f32, h: f32, scale: f32) -> (f32, f32) {
+    let k = (1. - scale.clamp(0., 1.)) / 2.;
+    (w * k, h * k)
 }
 
 /// Where each eased state of a [`Transition`] is, 0 at rest and 1 fully on.
@@ -353,6 +375,61 @@ pub fn tinted<E: Styled + IntoElement + 'static>(
     .on(on)
 }
 
+/// The colours a native `.hover()` would set. [`hover_wash`] eases each from what the element was given.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wash {
+    pub bg: Option<Rgb>,
+    pub fg: Option<Rgb>,
+    pub edge: Option<Rgb>,
+}
+
+impl Wash {
+    pub fn bg(bg: impl Into<Rgb>) -> Self {
+        Self { bg: Some(bg.into()), ..Self::default() }
+    }
+
+    pub fn fg(self, fg: impl Into<Rgb>) -> Self {
+        Self { fg: Some(fg.into()), ..self }
+    }
+
+    pub fn edge(self, edge: impl Into<Rgb>) -> Self {
+        Self { edge: Some(edge.into()), ..self }
+    }
+}
+
+/// GPUI's native hover style eased over --t-fast: the background, text and border run from their rest colours to `to`.
+pub fn hover_wash<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: E, to: Wash) -> Transition<E> {
+    hover(id, el, move |mut d, m| {
+        wash(&mut d, to, m.hover);
+        d
+    })
+}
+
+/// At rest `d` is left untouched. An unset background or border rests transparent, an inherited text colour is
+/// unknown here, so it switches halfway.
+pub fn wash(d: &mut impl Styled, to: Wash, p: f32) {
+    if p <= 0. {
+        return;
+    }
+    if let Some(bg) = to.bg {
+        let from = base_bg(d);
+        d.style().background = Some(mix(from, bg, p).into());
+    }
+    if let Some(fg) = to.fg {
+        let at = match d.style().text.color {
+            Some(from) => Some(mix(from, fg, p)),
+            None => (p >= 0.5).then(|| fg.into()),
+        };
+        if at.is_some() {
+            d.style().text.color = at;
+        }
+    }
+    if let Some(edge) = to.edge {
+        let from = d.style().border_color.map_or(Rgb::TRANSPARENT, Rgb::from);
+        d.style().border_color = Some(mix(from, edge, p));
+    }
+}
+
 /// The solid background `d` was given before the animator runs, transparent without one.
 pub fn base_bg(d: &mut impl Styled) -> Rgb {
     d.style().background.as_ref().and_then(|f| f.color()).and_then(|b| b.as_solid()).map_or(Rgb::TRANSPARENT, Rgb::from)
@@ -389,3 +466,7 @@ impl Leave {
         Some(1. - ease(t))
     }
 }
+
+#[cfg(test)]
+#[path = "motion_tests.rs"]
+mod tests;

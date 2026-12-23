@@ -232,15 +232,9 @@ impl Overlay {
         }
         let hold = toast.hold();
         let (id, generation) = self.toasts.push_at(toast, Some(cx.background_executor().now()));
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(hold).await;
-            let _ = this.update(cx, |o, cx| {
-                if o.toasts.expire(id, generation, Some(&**cx)) {
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        let mut arms = self.toasts.resume_due();
+        arms.push((id, generation, hold));
+        self.arm_toasts(arms, cx);
         cx.notify();
     }
 

@@ -11,6 +11,7 @@ use gpui_kit::component::input::Input;
 use super::Shell;
 use crate::commands::{register, Group};
 use crate::i18n::{t as tx, Label};
+use crate::motion::{hover_wash, Wash};
 use crate::theme::{Theme, FS_BODY, FS_MICRO, FS_SMALL, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::{chip, icon, text};
@@ -255,8 +256,8 @@ impl Shell {
                 Kind::Area => "lightArea",
                 Kind::Sun => "lightSun",
             };
-            div()
-                .id(SharedString::from(format!("light-kind-{}", kind.key())))
+            let tile = div().id(SharedString::from(format!("light-kind-{}", kind.key())));
+            hover_wash(SharedString::from(format!("light-kind-wash-{}", kind.key())), tile, Wash::bg(t.hover_wash))
                 .size(px(28.))
                 .flex()
                 .items_center()
@@ -265,7 +266,6 @@ impl Shell {
                 .squircle()
                 .cursor_pointer()
                 .when(on, |d| d.bg(t.accent_wash))
-                .hover(|d| d.bg(t.hover_wash))
                 .child(icon(glyph, 16., if on { t.accent } else { t.text_dim }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if on {

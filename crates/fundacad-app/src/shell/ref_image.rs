@@ -527,7 +527,7 @@ impl Shell {
                 .rounded(px(FLOAT_CHIP_RADIUS))
                 .squircle()
                 .cursor_pointer()
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(tip))
                 .child(icon(name, 13., t.text_mute));
             hover_bg(SharedString::from(format!("{id}-bg")), b, Rgb::TRANSPARENT, raised)
         };
@@ -580,7 +580,7 @@ impl Shell {
             .squircle()
             .when(missing, |d| {
                 let tip = t_("refImage.missingTip");
-                d.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                d.tooltip(crate::ui::tooltip::text(tip))
             })
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 if ev.click_count() >= 2 {

@@ -99,6 +99,8 @@ pub struct Look {
     pub weight: FontWeight,
     pub opacity: f32,
     pub shadow: Vec<BoxShadow>,
+    /// The margin a pressed box takes each side, x then y, see [`Look::press`].
+    pub inset: (f32, f32),
 }
 
 impl Look {
@@ -119,7 +121,40 @@ impl Look {
             weight: W_REGULAR,
             opacity: 1.,
             shadow: vec![],
+            inset: (0., 0.),
         }
+    }
+
+    /// `:active:not(:disabled) { transform: scale(scale) }`. GPUI has no transform on a div, so the box shrinks inside
+    /// a margin that keeps its footprint; an auto sized side gives the inset up from its padding, its content keeps
+    /// its size, and an auto width is taken as the height.
+    pub fn press(mut self, scale: f32, s: Status) -> Look {
+        let k = motion::press_scale(scale, s.pressed());
+        if k >= 1. {
+            return self;
+        }
+        let auto_h = self.pad.0 + self.pad.2 + f32::from(line_normal(self.text)) + 2. * self.edge_w;
+        let h = self.h.or(self.min_h).unwrap_or(auto_h);
+        let (mut dx, mut dy) = motion::press_inset(self.w.unwrap_or(h), h, k);
+        match self.w {
+            Some(w) => self.w = Some(w - 2. * dx),
+            None => {
+                dx = dx.min(self.pad.1).min(self.pad.3);
+                self.pad.1 -= dx;
+                self.pad.3 -= dx;
+            }
+        }
+        match self.h {
+            Some(h) => self.h = Some(h - 2. * dy),
+            None => {
+                dy = dy.min(self.pad.0).min(self.pad.2);
+                self.pad.0 -= dy;
+                self.pad.2 -= dy;
+                self.min_h = self.min_h.map(|h| h - 2. * dy);
+            }
+        }
+        self.inset = (dx, dy);
+        self
     }
 
     /// The `:focus-visible` ring of _base.scss, outside the box.
@@ -162,6 +197,9 @@ impl Look {
         }
         if let Some(h) = self.min_h {
             e = e.min_h(px(h));
+        }
+        if self.inset != (0., 0.) {
+            e = e.mx(px(self.inset.0)).my(px(self.inset.1));
         }
         e
     }

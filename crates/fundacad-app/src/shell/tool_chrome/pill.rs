@@ -4,6 +4,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::ToolChrome;
+use crate::motion::prompt_in;
 use crate::shell::status;
 use crate::theme::{Theme, FLOAT_GAP, FS_SMALL, MONO_FONT, R_PILL, R_SM, S_1, S_2, S_3, S_5, W_MEDIUM, W_SEMIBOLD};
 use crate::ui::{frost, text};
@@ -68,20 +69,32 @@ pub fn pill(t: &Theme, c: &ToolChrome, stage_w: f32) -> Div {
         .child(frost(R_PILL, 0.))
         .child(dot)
         .child(title)
-        .when(!c.prompt.is_empty(), |d| d.child(div().min_w_0().child(c.prompt.line())))
-        .child(
-            canvas(
-                |bounds, window, _| {
-                    if set_top(Some(bounds.top() / px(1.))) {
-                        window.on_next_frame(|window, _| window.refresh());
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .size_full(),
-        );
-    div().absolute().left(px(left)).right(px(right)).bottom(status::reach()).flex().justify_center().child(body)
+        .when(!c.prompt.is_empty(), |d| d.child(div().min_w_0().child(c.prompt.line())));
+    // Measured on the still wrapper, so the toasts above do not ride the 6px slide.
+    let measure = canvas(
+        |bounds, window, _| {
+            if set_top(Some(bounds.top() / px(1.))) {
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full();
+    div()
+        .absolute()
+        .left(px(left))
+        .right(px(right))
+        .bottom(status::reach())
+        .flex()
+        .justify_center()
+        .child(prompt_in(entrance_id(c), body))
+        .child(measure)
+}
+
+/// `prompt-in` plays again for a new tool or a new step of its prompt.
+pub(in crate::shell) fn entrance_id(c: &ToolChrome) -> SharedString {
+    format!("tool-pill:{}:{}", c.name, c.prompt.line()).into()
 }
 
 thread_local! {

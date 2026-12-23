@@ -804,7 +804,7 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
     let folder_rows = saved.iter().enumerate().map(|(i, f)| {
         let (open, menu, tip) = (f.path.clone(), f.path.clone(), f.path.display().to_string());
         nav_row(t, ("home-nav-folder", i), "open", folders::folder_name(&f.path), shown == Some(f.path.as_path()))
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(tip))
             .on_click(move |_, _, cx| show_folder(cx, Some(open.clone())))
             .on_mouse_down(MouseButton::Right, move |e, window, cx| {
                 use crate::overlay::{MenuItem, MenuRow};
@@ -970,7 +970,7 @@ fn doc_card(
     card(t, ("home-doc", i))
         .w(px(CARD_W))
         .when(missing, |d| d.opacity(0.55))
-        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+        .tooltip(crate::ui::tooltip::text(tip))
         .child(doc_picture(t, pic))
         .when_some(badge, |d, key| {
             d.relative().child(
@@ -1010,10 +1010,7 @@ fn doc_card(
                         icon_button(t, ("home-doc-versions", i), "versions", 26., 14., t.text)
                             .bg(t.float_bg_solid)
                             .rounded(px(R_LG))
-                            .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(i18n::t("home.card.versions"))
-                                    .build(window, cx)
-                            })
+                            .tooltip(crate::ui::tooltip::text(i18n::t("home.card.versions")))
                             .on_click(move |_, _, cx| {
                                 cx.stop_propagation();
                                 drawer::show(cx, drawer_path.clone(), drawer_name.clone(), false);
@@ -1064,7 +1061,7 @@ fn examples(t: &Theme, shown: &[usize]) -> Div {
         card(t, ex.id)
             .w(px(CARD_W))
             .when(!ready, |d| d.opacity(0.55).cursor_default())
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(hint))
             .child(picture(t, ex.icon))
             .child(card_line(t, FS_BODY).child(ex.line("name")))
             .child(card_line(t, FS_MICRO).child(ex.line("caption")))

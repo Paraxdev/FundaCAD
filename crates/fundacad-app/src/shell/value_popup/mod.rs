@@ -23,8 +23,8 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::tooltip::Tooltip;
 
+use crate::motion::{hover_wash, Transition, Wash};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, R_SM, R_XS, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{icon, text};
 
@@ -134,7 +134,7 @@ pub struct Chip {
     pub tip: Option<SharedString>,
     click: Handler,
     /// Takes the styled chip in place of the click, for one that handles its own presses.
-    wrap: Option<Rc<dyn Fn(Stateful<Div>) -> AnyElement>>,
+    wrap: Option<Rc<dyn Fn(Transition<Stateful<Div>>) -> AnyElement>>,
 }
 
 /// What a key did to the popup, for the host to act on.
@@ -221,7 +221,7 @@ impl ValuePopup {
         mut self,
         label: impl Into<SharedString>,
         on: bool,
-        wrap: impl Fn(Stateful<Div>) -> AnyElement + 'static,
+        wrap: impl Fn(Transition<Stateful<Div>>) -> AnyElement + 'static,
     ) -> Self {
         let click: Handler = Rc::new(|_, _| {});
         self.chips.push(Chip { label: label.into(), icon: None, on, tip: None, click, wrap: Some(Rc::new(wrap)) });
@@ -290,14 +290,16 @@ impl ValuePopup {
         let fields: Vec<Div> = self.fields.iter().map(|f| field(t, f, window, cx)).collect();
         let chips = self.chips.iter().enumerate().map(|(n, c)| {
             let click = c.click.clone();
-            let chip = button(t, ElementId::Name(format!("{}:chip:{n}", self.id).into()))
+            let wash = if c.on { Wash::default() } else { Wash::bg(t.hover_wash).fg(t.text) };
+            let chip = button(t, ElementId::Name(format!("{}:chip:{n}", self.id).into()));
+            let chip = hover_wash(ElementId::Name(format!("{}:chip-wash:{n}", self.id).into()), chip, wash)
                 .map(|d| match c.icon {
                     Some(_) => d.w(px(BTN_W)).justify_center(),
                     None => d.px(px(S_2)).text_size(px(OPT_TEXT)).font_weight(W_SEMIBOLD),
                 })
                 .map(|d| match c.on {
                     true => d.text_color(t.accent_hot).bg(t.accent.mix(0.24, t.panel)),
-                    false => d.text_color(t.text_dim).hover(|s| s.text_color(t.text).bg(t.hover_wash)),
+                    false => d.text_color(t.text_dim),
                 })
                 .map(|d| match c.icon {
                     Some(name) => d.child(icon(name, 16., if c.on { t.accent_hot } else { t.text_dim })),
@@ -307,7 +309,7 @@ impl ValuePopup {
                 .map(|d| {
                     let tip = c.tip.clone().or_else(|| c.icon.map(|_| c.label.clone()));
                     match tip {
-                        Some(tip) => d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+                        Some(tip) => d.tooltip(crate::ui::tooltip::text(tip)),
                         None => d,
                     }
                 });
@@ -323,27 +325,32 @@ impl ValuePopup {
         });
         let opts = (!self.chips.is_empty())
             .then(|| div().flex().items_center().gap(px(S_0)).ml(px(GROUP_GAP)).children(chips));
-        let tick = button(t, ElementId::Name(format!("{}:ok", self.id).into()))
-            .w(px(BTN_W))
-            .ml(px(GROUP_GAP))
-            .justify_center()
-            .hover(|s| s.bg(Hsla::from(t.ok).opacity(0.18)))
-            .tooltip(|window, cx| Tooltip::new(crate::i18n::t("dim.confirm")).build(window, cx))
-            .child(icon("check", 15., t.ok))
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                cx.stop_propagation();
-                ok(window, cx)
-            });
-        let cross = button(t, ElementId::Name(format!("{}:cancel", self.id).into()))
-            .w(px(BTN_W))
-            .justify_center()
-            .hover(|s| s.bg(t.error_tint))
-            .tooltip(|window, cx| Tooltip::new(crate::i18n::t("common.cancel")).build(window, cx))
-            .child(icon("close", 15., t.error))
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                cx.stop_propagation();
-                cancel(window, cx)
-            });
+        let tick = button(t, ElementId::Name(format!("{}:ok", self.id).into()));
+        let tick = hover_wash(
+            ElementId::Name(format!("{}:ok-wash", self.id).into()),
+            tick,
+            Wash::bg(Hsla::from(t.ok).opacity(0.18)),
+        )
+        .w(px(BTN_W))
+        .ml(px(GROUP_GAP))
+        .justify_center()
+        .tooltip(crate::ui::tooltip::text(crate::i18n::t("dim.confirm")))
+        .child(icon("check", 15., t.ok))
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            ok(window, cx)
+        });
+        let cross = button(t, ElementId::Name(format!("{}:cancel", self.id).into()));
+        let cross =
+            hover_wash(ElementId::Name(format!("{}:cancel-wash", self.id).into()), cross, Wash::bg(t.error_tint))
+                .w(px(BTN_W))
+                .justify_center()
+                .tooltip(crate::ui::tooltip::text(crate::i18n::t("common.cancel")))
+                .child(icon("close", 15., t.error))
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    cx.stop_propagation();
+                    cancel(window, cx)
+                });
         let (at, cap) = room::fit(self.at.unwrap_or(FALLBACK), self.beside, S_3);
         // `.dim-input`: one glass chip holding the flat fields, the options and the two ends.
         let row = div()

@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 use serde_json::{Map, Value};
 
 use super::StressPanel;
@@ -243,7 +242,7 @@ impl StressPanel {
                 .child(
                     button(t, "stress-probe", tx("stress.results.probe"), false)
                         .when(probing, |b| b.border_color(t.accent).bg(t.accent_wash))
-                        .tooltip(|window, cx| Tooltip::new(tx("stress.results.probeTip")).build(window, cx))
+                        .tooltip(crate::ui::tooltip::text(tx("stress.results.probeTip")))
                         .on_click(cx.listener(move |this, _, _, cx| this.set_probe(!probing, cx))),
                 ),
         );

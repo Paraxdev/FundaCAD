@@ -6,7 +6,6 @@ use glam::DVec2;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::tooltip::Tooltip;
 use serde_json::Value;
 
 use super::gizmo::feel;
@@ -480,7 +479,7 @@ impl Viewport {
                 Some(i) => d.child(crate::ui::icon(i, 11., color)),
                 None => d.child(i18n::t(label)),
             })
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(tip))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, e: &MouseDownEvent, _, cx| {

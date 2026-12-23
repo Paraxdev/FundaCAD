@@ -216,10 +216,7 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
                     .opacity(0.)
                     .group_hover(group.clone(), |s| s.opacity(1.))
                     .child(icon("fix", 12., t.text_mute))
-                    .tooltip(|window, cx| {
-                        let tip = crate::i18n::t("sketchPalette.rel.keep");
-                        gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
-                    })
+                    .tooltip(crate::ui::tooltip::text(crate::i18n::t("sketchPalette.rel.keep")))
                     .on_click(move |_, _, cx| {
                         cx.stop_propagation();
                         v4.update(cx, |v, cx| v.keep_sketch_constraint(index, cx));
