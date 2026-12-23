@@ -10,7 +10,7 @@ The Material nodes editor shows a material as a graph of small blocks called nod
 2. Press Edit nodes beside its name.
 3. Close puts it away. Every change is an undo step.
 
-A new graph has a Material node wired into Surface out. The Material node holds the material's Colour, Metalness, Roughness, IOR, Glass, Translucency, Emission and Clearcoat.
+A new graph has a Material node wired into Surface out. The Material node holds the material's Color, Metalness, Roughness, IOR, Glass, Translucency, Emission and Clearcoat.
 
 ## Add and wire nodes
 
@@ -21,7 +21,7 @@ A new graph has a Material node wired into Surface out. The Material node holds 
 | Kind | Nodes |
 | --- | --- |
 | Pattern | Noise pattern, Cell pattern, Wave pattern, Scratch pattern, Brushed pattern |
-| Colour | Gradient, Two colour blend, Blend, Colour |
+| Color | Gradient, Two color blend, Blend, Color |
 | Convert | Edge angle, Calculate, Bump |
 | Input | Number |
 

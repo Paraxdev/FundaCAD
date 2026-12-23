@@ -7,7 +7,7 @@ node editor planned later can compile a graph to WGSL that feeds them by socket 
 
 - Document: the `materials` library (a list of entries with an `id`) and `bodyMaterial` (body id to material id).
   `crates/fundacad-app/src/viewport/material.rs` reads an entry into `Finish`, holds the starter presets (`STARTER`)
-  and writes edits (`set_field`). Paint slots override the colour only (`viewport/paint.rs`).
+  and writes edits (`set_field`). Paint slots override the color only (`viewport/paint.rs`).
 - Editor: the Render dock's Material tab, `shell/render_dock/materials.rs`, one slider per `Field`.
 - Raster: `material::gpu` packs three rows into the body uniform (`paint`, `finish`, `optics` in `viewport/shader.wgsl`),
   lit by `viewport/studio.wgsl` in the Realtime look.
@@ -32,10 +32,10 @@ node editor planned later can compile a graph to WGSL that feeds them by socket 
 | Subsurface Scale    | `subsurface_scale` (model units, mm)                                 | `subsurfaceScale`                         |
 | Coat Weight         | `coat_weight`                                                        | `clearcoat`                               |
 | Coat Roughness      | `coat_roughness`                                                     | `clearcoatRoughness`                      |
-| Emission Strength   | `emission_strength` (Emission Color is the base colour)              | `emissive` (0 to 1, times 4)              |
+| Emission Strength   | `emission_strength` (Emission Color is the base color)              | `emissive` (0 to 1, times 4)              |
 | Alpha               | `alpha`                                                              | `opacity`                                 |
 
-The Material tab edits `subsurfaceRadius` through the Subsurface colour row, shown once Subsurface Weight is above 0:
+The Material tab edits `subsurfaceRadius` through the Subsurface color row, shown once Subsurface Weight is above 0:
 one slider per channel from 0.01 to 1, and a swatch of the radius over its largest channel, the tint the realtime view
 wraps past the terminator.
 
@@ -51,8 +51,8 @@ missing field takes its default.
 
 - Glass: GGX microfacet reflection and refraction with the exact dielectric Fresnel, a visible normal sample whose
   weight is Smith's G1 of the outgoing direction, total internal reflection, Beer absorption inside a solid from the
-  absorption colour at its distance, and dispersion as before. `thinWalled` passes light straight through a sheet,
-  tinted by the base colour, with no bending or absorption.
+  absorption color at its distance, and dispersion as before. `thinWalled` passes light straight through a sheet,
+  tinted by the base color, with no bending or absorption.
 - Subsurface: a random walk inside the mesh (Chiang et al. 2016, the coefficients Cycles uses), isotropic scattering,
   the distance drawn from one channel and weighted over all three, up to 256 steps with Russian roulette after 16.
   The path enters through a cosine lobe with the chance the specular lets in and leaves through a white Lambertian
@@ -65,7 +65,7 @@ missing field takes its default.
 
 - A body with transmission or alpha below 1 draws after the opaque ones, blended, without depth writes: its
   reflections and frost at the Fresnel's share, the rest of what is behind it showing through.
-- Subsurface wraps the diffuse light past the terminator, deepening the colour there, like the printed look's plastic.
+- Subsurface wraps the diffuse light past the terminator, deepening the color there, like the printed look's plastic.
 
 ## Presets
 

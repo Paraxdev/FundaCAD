@@ -24,7 +24,7 @@ Two transports carry the same messages:
   server's private engine, and by the app's own engine for a live session.
 
 The sidecar this protocol was first written for lives on the `legacy` branch.
-Where its behaviour differed from this engine's, the difference is recorded there.
+Where its behavior differed from this engine's, the difference is recorded there.
 
 ## Connecting
 
@@ -179,8 +179,8 @@ Reply `result` is one of:
   cavity inside a body instead of reaching its surface) and `partialCut` (a Cut the
   kernel only made with its tool in slices, where no second slicing confirmed how much
   it removed, so part of the tool may be left uncut). Adding a code is a pure addition,
-  an unrecognised one must read as "unclassified", and the prose match on `ambiguous
-  nearest pick` is still honoured, so an engine older than the field keeps its repair
+  an unrecognized one must read as "unclassified", and the prose match on `ambiguous
+  nearest pick` is still honored, so an engine older than the field keeps its repair
   affordance. The first two are repairable by picking a face; `planeTilted` is not,
   because the candidate filter is taken against the cached normal and re-picking the
   same tilted face reproduces the same diagnostic; neither is `sealedVoid`, which
@@ -237,9 +237,9 @@ faces point into the material"`, which inspect turns over to answer instead). Th
 shows it in place of the body's volume and mass. A sound body's payload has no such key.
 
 `nodeRef` (an imported part's `"<import feature id>/<manifest node index>"`),
-`faceColors` (a packed per-face colour string) and `partColor` (a whole-body hex
-colour) are optional envelope fields that can appear on EITHER shape, stub or full,
-since a body's own mesh not changing does not mean its colouring didn't; they are
+`faceColors` (a packed per-face color string) and `partColor` (a whole-body hex
+color) are optional envelope fields that can appear on EITHER shape, stub or full,
+since a body's own mesh not changing does not mean its coloring didn't; they are
 kept out of the etag below for the same reason.
 
 The client (`Geometry.assemble()` in `src/geometry/client.ts`) keeps the last full
@@ -253,7 +253,7 @@ client resyncs with one full request.
 The engine hashes the payload itself (blake2b-128 of
 `positions`/`normals`/`indices`/`faceIds`/`edges` and every other payload field, such as
 `faceOwners`, `bbox` and `fault`, 32 hex digits, envelope fields like
-`id`/`name`/colours excluded), so identical geometry gets the same etag even across a
+`id`/`name`/colors excluded), so identical geometry gets the same etag even across a
 worker restart that emptied every cache, not just within one running worker's.
 
 ### `computeAll`
@@ -277,7 +277,7 @@ Rebuilds (from the warm in-worker cache, not a cold rebuild) and writes one file
 { "op": "export", "id": "...", "document": { /* CadDocument */ },
   "format": "step" | "stl" | "3mf" | "glb",
   "path": "/abs/path/out.step", "body": "<bodyId>", "separate": false,
-  "palette": [ { "color": "#rrggbb" }, ... ],    // optional, GLB per-body colour slots
+  "palette": [ { "color": "#rrggbb" }, ... ],    // optional, GLB per-body color slots
   "bodyColors": { "<bodyId>": 0 },               // optional, body id -> palette index, GLB only
   "mesh": { "surfaceDeviation": 0.02, "normalDeviation": 17.2,
             "maxEdgeLength": 0, "unit": "mm", "binary": true } }   // optional
@@ -287,15 +287,15 @@ Rebuilds (from the warm in-worker cache, not a cold rebuild) and writes one file
 a NEW SIBLING FOLDER named after `path`'s own stem, not `<base>-<name>.<ext>`) are
 optional. `palette`/`bodyColors` matter only for `glb`: a body absent from
 `bodyColors`, or given an out-of-range index, falls back to palette slot `0` if one
-exists, else no colour override. `mesh` fields are each independently clamped rather
+exists, else no color override. `mesh` fields are each independently clamped rather
 than rejected: `surfaceDeviation` mm in `[1e-4, 10]` (default `0.02`, the largest gap
 between the body and a facet), `normalDeviation` degrees in `[0.5, 90]` (default about
-`17.2`, i.e. `0.3` rad, the largest angle between neighbouring facets), `maxEdgeLength`
+`17.2`, i.e. `0.3` rad, the largest angle between neighboring facets), `maxEdgeLength`
 mm in `[0, 1e6]` (`0` disables the post-pass), `unit` one of `mm|cm|m|in|ft` (default
-`mm`, divides mesh-format positions only, STEP always writes native millimetres), and
+`mm`, divides mesh-format positions only, STEP always writes native millimeters), and
 `binary` (default `true`, STL only, 3MF and GLB have no ASCII form). STL, 3MF and GLB
 are all hand-rolled writers, not an OCCT exporter, so a
-plugin-textured body's per-face colour survives on those three formats; STEP goes
+plugin-textured body's per-face color survives on those three formats; STEP goes
 through XCAF (`STEPCAFControl_Writer`), which is why textured bodies lose their surface
 detail there (see the warning below). The STEP writer additionally stamps the file's
 `FILE_NAME` originating-system field as `"FundaCAD"`.
@@ -342,7 +342,7 @@ engine's plugin host (`docs/ENGINE.md` section 2.3).
 ### `topology`
 
 One body's faces in plain numbers and which faces each wire edge joins, for a list that
-describes them in words. It is `inspect` without selectors, neighbours and whole body
+describes them in words. It is `inspect` without selectors, neighbors and whole body
 measures, so it costs much less, and it adds a flat face's size, a round face's length
 and hole or boss. Rebuilds through the same warm cache. It beats the job's heartbeat and
 stops on `cancel` between faces.
@@ -387,7 +387,7 @@ Reply:
   face's plane, so a rectangle turned in its plane or a slanted face reads its true sides.
   A curved outline can read up to about 0.0002 mm small.
 - `length` is how far the boundary spreads along `axis`.
-- `concave` is true where the material lies away from the axis or centre, a bore or a
+- `concave` is true where the material lies away from the axis or center, a bore or a
   pocket. `radius` on a torus is its tube, `major` its ring.
 - `edgeFaces` lists a seam's one face once, and holds every wire edge whatever `maxFaces`
   says. It can name a face past the cap.
@@ -496,7 +496,7 @@ offer Tangent faces follow from:
   "concave": true,             // the outward normal looks at the axis: a bore, a slot end
   "axis": { "origin": [x,y,z], "dir": [x,y,z] },   // absent on a sphere
   "centre": [x,y,z],           // a sphere only
-  "contact": 2.0,              // the size where a neighbour would first be left behind, or null
+  "contact": 2.0,              // the size where a neighbor would first be left behind, or null
   "tangent": {
     "faces": 2,                // faces that run smoothly into it
     "lostWhen": "shrink",      // "shrink" | "grow" | null: which way leaves them behind
@@ -540,7 +540,7 @@ same request gives the same answer every time.
 
 - `fixed` and each load's `faces` take one face selector or a list (the same forms
   `inspect` hands back in each face's `selector`). A selector that picks no face of the
-  body, or carries a `body` other than the one analysed, is refused.
+  body, or carries a `body` other than the one analyzed, is refused.
 - At least one face is held, by `fixed`, `supports` or both. A support's `type` is
   `fixed` when left out, and an unknown one is refused. A `pinned` support takes only
   faces on a cylinder (a hole or a pin), each with its own axis read from the model, and
@@ -548,7 +548,7 @@ same request gives the same answer every time.
   normal of each of its faces they lie on: the exact normal of a plane, cylinder, cone,
   sphere, torus or other surface turned about an axis, read from the model, so a slider on
   a hole or a shaft leaves the slide along its axis and the turn about it free and one on a
-  ball leaves the turns about its centre free; for a free-form face, the area weighted
+  ball leaves the turns about its center free; for a free-form face, the area weighted
   normal of the boundary triangles lying on that face around the node. A node where two
   faces of one slider meet at an angle is held along both normals, as with two sliders. A
   support holds the nodes lying on its faces, and not the corners of the volume mesh's
@@ -565,7 +565,7 @@ same request gives the same answer every time.
 - A load, or a fixed support, may give `spots` in place of `faces` or beside them, each
   `{at, radius}`: the part of the body's surface within `radius` mm of the point `at`. A
   spot is found on the boundary of the volume mesh: the triangle `at` lies on, then every
-  triangle reached across shared edges whose centre is within the radius, so a spot on one
+  triangle reached across shared edges whose center is within the radius, so a spot on one
   side of a thin wall does not take the other side. A force is one total over a load's
   faces and spots together, a pressure pushes into each. A face a spot takes part of is
   still loaded and held whole by whatever names the face. A spot on a `pinned` or `slider`
@@ -586,9 +586,9 @@ same request gives the same answer every time.
 - Material presets, names case-insensitive (E and yield in MPa): `PLA` (3500, 0.36,
   50), `PETG` (2100, 0.38, 50), `ABS` (2200, 0.35, 40), `ASA` (2200, 0.35, 45),
   `PA12 nylon` (also `PA12`, `nylon`; 1700, 0.40, 45), `PC` (2400, 0.37, 60),
-  `aluminium 6061-T6` (also `aluminium`, `aluminum`; 69000, 0.33, 275) and
+  `aluminum 6061-T6` (also `aluminum`, `aluminium`, `aluminium 6061-T6`; 69000, 0.33, 275) and
   `steel S235` (also `steel`; 210000, 0.30, 235). Their densities in g/cm3: PLA 1.24,
-  PETG 1.27, ABS 1.04, ASA 1.07, PA12 nylon 1.01, PC 1.20, aluminium 2.70, steel 7.85.
+  PETG 1.27, ABS 1.04, ASA 1.07, PA12 nylon 1.01, PC 1.20, aluminum 2.70, steel 7.85.
   A custom material needs `E` and `nu`; without `yield` the reply's `safetyFactor` is
   null, and without `density` there is no gravity.
 - `refine`: every mode first solves the mesh `off` solves. `standard` then estimates the
@@ -603,7 +603,7 @@ same request gives the same answer every time.
 - `size` defaults to about 70% of `maxElements` for the body's volume, and at most
   half its typical thickness `2 V / A`. A size smaller than `maxElements` allows is
   grown to fit before anything is meshed (a warning says so). `maxElements` above
-  80000 is capped there with a warning. The factorisation may take at most 3 GB, and
+  80000 is capped there with a warning. The factorization may take at most 3 GB, and
   less when the machine has less free, which a compact part usually passes above
   about 50000 elements (a slender or thin walled one goes further). A mesh that would
   not fit is refused with the `maxElements` that would.
@@ -686,7 +686,7 @@ Reply:
   but its face is flat, pick the round face of the hole or the pin`; a face is told by what
   it is, never by an index. When a feature of the document failed, the message
   names the first failure and the error carries its `feature_id`. The analysis beats the job's heartbeat throughout and stops
-  on `cancel`; the factorisation, one long call, finishes before a cancel takes effect.
+  on `cancel`; the factorization, one long call, finishes before a cancel takes effect.
 
 ### `printability`
 
@@ -711,17 +711,17 @@ this op with its `report` printed.
   "all": false }                     // the report lists every finding, not five a kind
 ```
 
-- As modelled (no `layFlat`) the bodies print as one object on one bed at the lowest
+- As modeled (no `layFlat`) the bodies print as one object on one bed at the lowest
   point of any of them along `up`, so a body can stand on another and two bodies
   closer than `minGap` print fused. `layFlat` puts each body on its own bed on the face
   `export {layFlat}` would: the face given, else its largest flat face, else as
-  modelled; then no gap between bodies counts.
+  modeled; then no gap between bodies counts.
 - Keys it does not know are passed over, as by every op.
 
 Reply:
 ```jsonc
-{ "header": "+Z up as modelled, bed at z = 0",
-  "report": "Printability, +Z up as modelled, ...",   // the text the MCP tool prints
+{ "header": "+Z up as modeled, bed at z = 0",
+  "report": "Printability, +Z up as modeled, ...",   // the text the MCP tool prints
   "settings": { "nozzle": 0.4, "layer": 0.2, "overhang": 45, "minGap": 0.2,
                 "maxBridge": 10, "up": "+Z", "layFlat": false },  // up null when laid flat
   "bodies": [ { "id": "body1", "name": "Box", "up": [0, 0, 1], "bed": 0,
@@ -876,7 +876,7 @@ Reply:
   "solid": true,
   "faces": 6,
   "name": "MyPart",
-  "color": "#rrggbb",          // omitted, not null, when the file carries no colour
+  "color": "#rrggbb",          // omitted, not null, when the file carries no color
   "nodes": [ { "name": "...", "parent": 0, "color": "#rrggbb" }, ... ],  // STEP assemblies only
   "parts": [ { "node": 0, "faces": 12, "faceColors": "<packed>", "color": "#rrggbb" }, ... ],  // STEP assemblies only
   "notes": [ "Housing 4: 5 faces did not close into a solid and stay a surface, 4 open edges" ]  // omitted when there is nothing to say
@@ -975,7 +975,7 @@ Reply: `{ "solid": true, "solids": 1, "valid": true, "faces": 20, "volume": 132.
 "bbox": { "min": [...], "max": [...] } }` plus, for `mesh`, `"mesh": { "positions", "indices",
 "normals" }` (flat arrays, one normal per position) and, for `store`, `"geom"`: the blob store hash
 an `import` feature carries. An unknown generator, a generator's refusal, a bad placement or a
-result with no solid is `{ "error": { "message": "..." } }`. Budget 180 s, a modelled thread on a
+result with no solid is `{ "error": { "message": "..." } }`. Budget 180 s, a modeled thread on a
 long bolt is thousands of helical faces. Like `exportWith`, this is plugin geometry, run by
 the engine's WebAssembly plugin host (`docs/ENGINE.md` section 2.3).
 
@@ -1119,7 +1119,7 @@ up, read again, or wait.
 `status` is opaque to the engine and is passed through verbatim. The window puts
 `canEdit` in it (so a guest refuses an edit up front instead of waiting out its
 own timeout) and `applied`, the ids of the proposals it has taken, which is the
-acknowledgement a guest waits on. Not "the revision moved", which also moves for
+acknowledgment a guest waits on. Not "the revision moved", which also moves for
 the user's own edits, and not "the published document equals what I offered",
 which is never true: the window migrates a document on the way in and adds
 `version`, `suppressed` and the visibility overlays on the way back out.
@@ -1128,7 +1128,7 @@ which is never true: the window migrates a document on the way in and adds
 
 Answered on the read path, ahead of any op queued behind the heavy-op lock, so it is
 heard WHILE a job runs rather than queued after it, the entire point (a slow import or
-rebuild can hold the worker a long time, and cancelling it has to interrupt that, not
+rebuild can hold the worker a long time, and canceling it has to interrupt that, not
 wait for it).
 
 ```jsonc
@@ -1143,7 +1143,7 @@ A cancel only ever reaches the connection's own requests: another client's job o
 same engine is never stopped by it. A `target` still waiting in the queue is withdrawn
 and answered `{ "ok": false, "cancelled": true, ... }` at once, before the ack.
 The engine cannot interrupt a running kernel call any other way, so a cancel not
-honoured within a grace period makes the app's supervisor kill and respawn the worker
+honored within a grace period makes the app's supervisor kill and respawn the worker
 process (an engine on `--ws`, which nothing supervises, abandons its job thread instead); the operation it
 was running then answers `{ "ok": false, "cancelled": true, ... }` rather than the
 generic "the geometry kernel crashed on this operation" reply, so the caller can tell a
@@ -1159,8 +1159,8 @@ Answered on the read path, like `cancel`. Ends one document of this connection, 
 ```
 
 Every queued request of that document is withdrawn and answered `{ "ok": false, "cancelled": true, ... }` before
-the ack, its running job is cancelled (and answers cancelled when it stops), and a later request naming that `doc`
-is answered cancelled without running. After the running job, the engine drops the held document of the ended `doc`
+the ack, its running job is canceled (and answers canceled when it stops), and a later request naming that `doc`
+is answered canceled without running. After the running job, the engine drops the held document of the ended `doc`
 and, when no document holds one any more, the rebuild cache's snapshots and mesh payloads (disk checkpoints stay).
 Reply: `{ "ended": <jobs ended, running and queued> }`. A `doc_end` with neither field is an error. Closing a
 connection ends all of its documents the same way. The desktop relay gives an ended document's running job the hard
@@ -1224,7 +1224,7 @@ A client must route **any** frame carrying a `status` string to its progress lis
 and never treat one as the terminal reply, the real `{ "ok": ... }` reply always
 follows once the rebuild finishes (or the worker is judged stalled/crashed, per the
 `rebuild` error cases above). Guarding on `status === "building"` alone is a trap: an
-unrecognised status then falls through to the pending-request map and resolves the
+unrecognized status then falls through to the pending-request map and resolves the
 caller with a frame carrying no `ok`, so the caller reports failure while the engine
 happily keeps working.
 

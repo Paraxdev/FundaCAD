@@ -23,7 +23,7 @@ Phase meaning:
 |---|---|
 | ReadFile | STEP text parse (OCCT, one thread) |
 | Transfer | STEP entities to shapes and the XCAF document (OCCT, one thread) |
-| Walk | assembly walk: colours, names, placements, sewing and healing of loose faces |
+| Walk | assembly walk: colors, names, placements, sewing and healing of loose faces |
 | Rest of import | canonicalize products, write the blob |
 | Rebuild | bind the assembly, tessellate, edges, face owners, soundness, checkpoint save |
 | Decode | client side reply decode |
@@ -56,7 +56,7 @@ ReadFile and Transfer did not change, they swing by up to 20% between runs on th
 
 | Fix | Where | Effect |
 |---|---|---|
-| Face and solid colours come from one map of the product's sub-shape labels | `xcaf.hxx` | `ColorTool::GetColor(shape)` searched every label and added a label per miss, quadratic in the faces of the file. Walk: A 46 s to 2 s, C 35 s to 0 |
+| Face and solid colors come from one map of the product's sub-shape labels | `xcaf.hxx` | `ColorTool::GetColor(shape)` searched every label and added a label per miss, quadratic in the faces of the file. Walk: A 46 s to 2 s, C 35 s to 0 |
 | A loose product heals only when every sewn shell closes, the closed shells heal on all cores | `step_loose.hxx` | A spent 30 s healing shells it then threw away |
 | The per face area and validity checks before sewing run on all cores | `step_loose.hxx` | D walk 71 s to 13 s |
 | Face owners computed at import travel with the built body when its shape is unchanged | `builder`, `mesh`, `reply` | rebuild no longer recomputes `owner_keys`, which took 20 to 165 s of CPU |

@@ -51,7 +51,7 @@
 - An assistant that inspects a large body or checks its printability again gets its answer at once.
 
 **Help**
-- The manual has an Accessibility page and a page on modelling without sight, and Help opens them.
+- The manual has an Accessibility page and a page on modeling without sight, and Help opens them.
 - The manual starts dark, keeps your light or dark choice across the beta and dev manuals, and its animations rest when you ask for reduced motion.
 - On Linux, a problem report says whether a screen reader can reach FundaCAD.
 
@@ -63,7 +63,7 @@
 
 - Only some parts of FundaCAD are translated so far, the rest stays English, and a machine translated line may read oddly.
 - If flashing light affects you, stay in Realtime or Matcap. Path traced can still change the whole picture quickly while you move the camera.
-- On low powered or software graphics, Path traced is greyed out with the reason.
+- On low powered or software graphics, Path traced is grayed out with the reason.
 - With Realtime while moving off, the traced picture can trail the edges for a moment while you drag.
 - While you zoom in Path traced, the picture can restart a few times before it settles and show a single brighter frame.
 - With the camera inside a solid wall, also while it passes through one, Path traced shows a black picture.

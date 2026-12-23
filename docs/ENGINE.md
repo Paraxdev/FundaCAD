@@ -7,7 +7,7 @@ statically linked, built into the same executable as the app. It ships as
 `legacy` branch, which publishes nothing.
 
 Related: [ARCHITECTURE.md](ARCHITECTURE.md) (what exists today),
-[PROTOCOL.md](PROTOCOL.md) (the wire contract the engine honours),
+[PROTOCOL.md](PROTOCOL.md) (the wire contract the engine honors),
 [FUNDA-FORMAT.md](FUNDA-FORMAT.md), the document format, [PLUGINS.md](PLUGINS.md).
 
 ## 2. Target architecture
@@ -28,7 +28,7 @@ fundacad (Tauri main process)          fundacad --engine (worker process)
   degenerate booleans) and some of its algorithms cannot be interrupted. In
   the Tauri process that would take the window and the unsaved document with
   it. A worker keeps that isolated: a crash restarts the engine and the app
-  reports it, a cancel that the kernel does not honour within a grace
+  reports it, a cancel that the kernel does not honor within a grace
   period kills and respawns the worker. No extra port or token for the
   app's own traffic, it is the same executable, and only the external
   transports below need one, one binary to sign and ship.
@@ -176,9 +176,9 @@ use for them).
   (section 5.1):
   - PrintToolbox, eight feature types: `tests/golden/corpus/corpus_plugins.json`,
     40 documents, volumes and refusals alike.
-  - Screws, the `fastener` generator with its modelled threads on the kernel's
+  - Screws, the `fastener` generator with its modeled threads on the kernel's
     helical sweep: `corpus_screws_ops.json`, 127 `generateShape` cases (every
-    catalogue family at both ends of its table, the threads, drives and
+    catalog family at both ends of its table, the threads, drives and
     refusals): solids, validity and face counts exact, volumes to 1e-6, the
     preview mesh vertex for vertex, and a stored blob rebuilt as an import.
   - Printing, the slicer project exporter, with the person's slicer presets
@@ -255,7 +255,7 @@ use for them).
   target when the test needs different binary-wide setup, such as a custom
   global allocator.
 - **Shared vectors.** A TypeScript mirror and its Rust twin both read one file
-  under `tests/vectors/` (body ids, face colours, hole standards, parameters),
+  under `tests/vectors/` (body ids, face colors, hole standards, parameters),
   recorded from the sidecar before it was deleted.
 - **CI.** The `rust-geom` job caches `target/OCCT`, runs
   `cargo test --workspace --features fundacad-engine/ws`, every golden check,
@@ -279,7 +279,7 @@ printing the diff tool's table and exiting 1 on any mismatch;
 MCP server and wants the recorded transcript word for word. CI runs both
 in the `rust-geom` job.
 
-- **A deliberate behaviour change** in the Funda Engine that moves a golden
+- **A deliberate behavior change** in the Funda Engine that moves a golden
   answer updates that golden in the same commit, with the reason in the commit
   message. There is no sidecar left to ask: re-record the named case
   with `golden-check <golden> --record <case>` (or edit the value by hand),
@@ -303,7 +303,7 @@ in the `rust-geom` job.
   then run `golden-check <golden> --record <name>`, which writes this engine's
   answer in the same shape, updates `corpusSha256` and lists the case under
   `rustRecorded` in the header. That case is a regression check against a
-  human judgement, not parity with the old engine, and the commit says so. The
+  human judgment, not parity with the old engine, and the commit says so. The
   coverage golden's constants are the tool's own arithmetic, not answers, and
   are edited by hand.
 - **Another platform's C math library.** The answers were frozen on Windows.

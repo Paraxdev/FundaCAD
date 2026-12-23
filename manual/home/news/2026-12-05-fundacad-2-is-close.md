@@ -21,7 +21,7 @@ and when you pulled a face you can still decide afterwards if it should edit the
 
 rendering got a studio look with proper materials
 
-![A capsule holder in the studio render with red car paint and an aluminium cap](../img/fc2-render.jpg)
+![A capsule holder in the studio render with red car paint and an aluminum cap](../img/fc2-render.jpg)
 
 and plugins now come from a browser right in the app. you pick what you want, see what it asks for, and nothing gets installed without you saying yes
 

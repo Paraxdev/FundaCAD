@@ -7,20 +7,20 @@ The Pattern button on the rail repeats shapes you drew. It also holds the [hole 
 | Tool | Lays copies out | Boxes | Starts at |
 | --- | --- | --- | --- |
 | Rect Pattern | In a row, or a grid of rows and columns | Nx, Ny | 3 in a row |
-| Circular Pat. | Around a centre | N, Angle | 6 copies over 360 degrees |
+| Circular Pat. | Around a center | N, Angle | 6 copies over 360 degrees |
 
 The original counts as one copy, so a count of 3 makes two more.
 
 ## Make a pattern
 
 1. Pick the tool, then click the curves to repeat, or inside a closed shape to take its outline. What you selected before is already picked.
-2. Click where the pattern starts. For Circular Pat., click the centre.
+2. Click where the pattern starts. For Circular Pat., click the center.
 3. Move the mouse to set the spacing, or the sweep for Circular Pat., and type the counts in the boxes.
 4. Click again to place it.
 
 For a single row, leave Ny at 1.
 
-With shapes already selected, Circular Pat. starts at once around them. Drag the centre dot to where the centre should be.
+With shapes already selected, Circular Pat. starts at once around them. Drag the center dot to where the center should be.
 
 ## Change a pattern
 

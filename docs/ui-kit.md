@@ -1,7 +1,7 @@
 # FundaCAD 2 UI kit
 
 The kit lives in `crates/fundacad-app/src/ui/`. Each component sits in its own module, follows one FC1 Vue
-component or SCSS class, and takes every size, padding, colour and timing from `ui/tokens.rs` and the theme.
+component or SCSS class, and takes every size, padding, color and timing from `ui/tokens.rs` and the theme.
 
 ## How a component is built
 
@@ -17,7 +17,7 @@ component or SCSS class, and takes every size, padding, colour and timing from `
 
 | Component | Module | FC1 source |
 |---|---|---|
-| `Button` (Plain, Secondary, Primary, Ghost, Accent, Danger, Link; Default and Pref size) | button.rs | _layout.scss `button`, _modals.scss `.btn`, `.btn-primary`, _prefs.scss `.sc-reset` as Link, _float.scss `.pop-wide`, `.pop-wide.ghost`, `.ctx-item.danger` colours, under the _glass.scss finish |
+| `Button` (Plain, Secondary, Primary, Ghost, Accent, Danger, Link; Default and Pref size) | button.rs | _layout.scss `button`, _modals.scss `.btn`, `.btn-primary`, _prefs.scss `.sc-reset` as Link, _float.scss `.pop-wide`, `.pop-wide.ghost`, `.ctx-item.danger` colors, under the _glass.scss finish |
 | `IconButton`, `badge` | icon_button.rs | IconButton.vue, `.icon-btn`, `.icon-btn-badge`, `.float-card-close` / `.float-card-more` as the card size |
 | `RailButton` | rail_button.rs | RailButton.vue, `.rail-btn`, `.rail-tile`, `.rail-pill`, `.rail-label`, `.rail-sub` |
 | `KeyChip`, `kbd`, `sc_kbd`, `sc_key_look` | key_chip.rs | KeyChip.vue, `.key-chip`, `.key-chip kbd`; _prefs.scss `.sc-key`, `.sc-key kbd` |
@@ -42,9 +42,9 @@ component or SCSS class, and takes every size, padding, colour and timing from `
 The older helpers in `ui/mod.rs` (`float_card`, `chip`, `icon_button`, `tile`) stay until phase 2 moves their
 callers onto the components above.
 
-## Colour tokens
+## Color tokens
 
-Colours live in the theme. FC1 names map to these fields:
+Colors live in the theme. FC1 names map to these fields:
 
 | FC1 | FC2 |
 |---|---|
