@@ -3694,6 +3694,7 @@
   "tool.hole.insertDepth": "深度：嵌件孔不能贯穿",
   "tool.hole.pick": "点击要放置孔的平面 · Esc",
   "tool.hole.placeFirst": "请先点击面以放置孔 · Esc",
+  "tool.hole.points": "点击面添加孔，拖动孔可移动，点击孔可移除 · Esc",
   "tool.hole.prompt": "{type} {what} · {n, plural, =1 {1 个孔} other {# 个孔}} · 点击面可添加，点击孔可移除 · 深度或 \"through\" · 按 Enter 确认 · Esc",
   "tool.hole.refused": "孔被拒绝：{reason} · 请修改或按 Esc",
   "tool.hole.typeTip": "孔类型：简单孔、沉头孔、锥形沉孔或热熔嵌件",

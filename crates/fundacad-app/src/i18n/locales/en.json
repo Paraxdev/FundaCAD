@@ -3694,6 +3694,7 @@
   "tool.hole.insertDepth": "Depth: an insert hole cannot go through",
   "tool.hole.pick": "Click a flat face where the hole goes · Esc",
   "tool.hole.placeFirst": "Click the face to place a hole first · Esc",
+  "tool.hole.points": "Click the face to add a hole, drag a hole to move it, click it to remove it · Esc",
   "tool.hole.prompt": "{type} {what} · {n, plural, one {# hole} other {# holes}} · click the face to add, click a hole to remove · depth or \"through\" · Enter to commit · Esc",
   "tool.hole.refused": "Hole refused: {reason} · change it or Esc",
   "tool.hole.typeTip": "Hole type: simple, counterbore, countersink or heat-set insert",

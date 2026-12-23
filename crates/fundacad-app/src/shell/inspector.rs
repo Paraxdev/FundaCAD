@@ -275,7 +275,9 @@ impl Shell {
         let typed = super::move_scale::typed_of(&target);
         let let_go = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let noted = let_go.clone();
+        let hole = super::hole_offset::axis_of(&target);
         let edited = self.viewport.update(cx, |v, cx| match (typed, super::move_scale::axis_of(&target)) {
+            _ if hole.is_some() => v.set_hole_offset(hole.unwrap_or_default(), value, cx),
             (Some(which), _) => v.set_move_typed(which, value, cx),
             (_, Some(k)) => v.set_move_factor(k, value, cx),
             _ => {
@@ -579,6 +581,7 @@ impl Shell {
         let field_id = SharedString::from(format!("inspector-field:{}", n.field));
         let field = text(t, FS_SMALL)
             .id(field_id.clone())
+            .debug_selector(|| field_id.to_string())
             .w(px(120.))
             .h(px(32.))
             .flex_none()

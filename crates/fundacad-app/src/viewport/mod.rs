@@ -64,6 +64,7 @@ mod env_backdrop;
 mod face_tools_tests;
 mod ground;
 mod highlight;
+mod hole_spots;
 pub mod inertia;
 pub mod inspecting;
 mod issues;
@@ -351,6 +352,7 @@ pub struct Viewport {
     /// The selected scene light, and the drag that moves it.
     light: Option<String>,
     light_drag: Option<light_gizmo::LightDrag>,
+    hole: hole_spots::HoleSpots,
     key_aim: Option<key_aim::KeyAim>,
     point_pick: Option<point_pick::PointPick>,
     /// The latest mesh's bodies, hidden ones included.
@@ -478,6 +480,7 @@ impl Viewport {
             fps_drew: None,
             light: None,
             light_drag: None,
+            hole: Default::default(),
             key_aim: None,
             point_pick: None,
             built: Vec::new(),
@@ -578,6 +581,7 @@ impl Viewport {
         self.picking = Default::default();
         self.light = None;
         self.light_drag = None;
+        self.hole = Default::default();
         self.key_aim = None;
         self.point_pick = None;
         self.ref_images_state = Default::default();
@@ -1741,6 +1745,7 @@ impl Render for Viewport {
                         && !this.area_knob_press(e.position, cx)
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
+                        this.hole_press(e.position);
                         let mods = select::mods(&e.modifiers);
                         this.picking.pressed = Some((e.position, mods));
                         this.picking.double =
@@ -1774,6 +1779,7 @@ impl Render for Viewport {
                         || this.carry_release(w, cx)
                         || this.revolve_release(cx)
                         || this.radial_release(cx)
+                        || this.hole_release(cx)
                     {
                         return;
                     }
@@ -1834,6 +1840,7 @@ impl Render for Viewport {
                     this.light_release();
                     this.revolve_release(cx);
                     this.radial_release(cx);
+                    this.hole_release(cx);
                     this.gizmo_release(cx);
                     this.sketch_box_end();
                     this.area_end(cx);
@@ -1852,6 +1859,7 @@ impl Render for Viewport {
                     || this.gesture_move(e, cx)
                     || this.revolve_move(e.position, e.modifiers.shift, cx)
                     || this.radial_move(e.position, e.modifiers.shift, cx)
+                    || this.hole_move(e, cx)
                 {
                     return;
                 }
@@ -1878,6 +1886,7 @@ impl Render for Viewport {
             .when_some(self.stress_arrow_cursor(), |d, c| d.cursor(c))
             .when_some(self.revolve_cursor(), |d, c| d.cursor(c))
             .when_some(self.radial_cursor(), |d, c| d.cursor(c))
+            .when_some(self.hole_cursor(), |d, c| d.cursor(c))
             .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
             .when_some(self.section_cursor(), |d, c| d.cursor(c))
@@ -1942,6 +1951,7 @@ impl Render for Viewport {
                             this.paint_gizmo([picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_revolve(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_radial(bounds, [picked, hover, Hsla::from(t_error), bg], window);
+                            this.paint_holes([picked, hover, bg], window);
                             this.paint_inspect(bounds, hover, window);
                             this.paint_stress(bounds, window);
                             this.paint_stress_rims(bounds, window);

@@ -269,6 +269,7 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
     match (f.get("type").and_then(Value::as_str), arm.field) {
         (Some("sweep"), "profile") => Some(t("tool.sweep.pickProfile")),
         (Some("sweep"), "path") => Some(t("tool.sweep.pickPath")),
+        (Some("hole"), "points") => Some(t("tool.hole.points")),
         _ => None,
     }
 }
@@ -285,7 +286,7 @@ pub fn hole(_: &Doc, s: &Selection) -> Result<Start, String> {
 }
 
 const HOLE_FACE: Target = Target { field: "face", kind: PickKind::Face, many: false };
-const HOLE_POINTS: Target = Target { field: "points", kind: PickKind::Point, many: true };
+pub const HOLE_POINTS: Target = Target { field: "points", kind: PickKind::Point, many: true };
 
 /// The tool a History step opens again: its title, what OK waits for and the pick it arms. None for a step without
 /// one, or one the tool cannot hold, as FundaCAD 1's startEdit refuses them.

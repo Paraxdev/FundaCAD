@@ -52,7 +52,7 @@ impl Viewport {
         }
     }
 
-    fn face_rings(&self, selector: &Value, push: Vec3) -> Option<Vec<Ring>> {
+    pub(in crate::viewport) fn face_rings(&self, selector: &Value, push: Vec3) -> Option<Vec<Ring>> {
         let Some(Pick::Face { body, face, .. }) = crate::viewport::resolve::resolve(&self.scene, &[], selector) else {
             return None;
         };

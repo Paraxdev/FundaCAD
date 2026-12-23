@@ -357,9 +357,8 @@ impl Viewport {
         let had = self.doc().and_then(|d| {
             let held = tools::entries(d, &tool.feature, arm.field);
             if let (PickKind::Point, Pick::Face { point, .. }) = (arm.kind, &pick) {
-                // At least 8 pixels, so a small hole is still a target, and about an M3 hole's radius.
-                let reach = (self.camera.per_pixel(self.bounds.size.height.as_f32()) * 8.0).max(1.7);
-                return tools::build::point_near(&held, *point, reach as f64);
+                let reach = self.hole_reach(tools::feature(d, &tool.feature)?);
+                return tools::build::point_near(&held, *point, reach);
             }
             held.into_iter().find(|e| {
                 resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| p.same(&pick))

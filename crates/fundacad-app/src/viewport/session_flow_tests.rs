@@ -10,6 +10,9 @@ use crate::shell::test_app::{open, wait};
 use crate::viewport::gizmo::Handle;
 use crate::viewport::Viewport;
 
+#[path = "hole_flow_tests.rs"]
+mod hole;
+
 const ORIGIN: [f64; 3] = [10.0, -20.0, 30.0];
 
 fn plane() -> Value {

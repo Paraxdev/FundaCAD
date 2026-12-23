@@ -3694,6 +3694,7 @@
   "tool.hole.insertDepth": "深さ: インサート用の穴は貫通にできません",
   "tool.hole.pick": "穴を開ける平らな面をクリック · Esc",
   "tool.hole.placeFirst": "先に面をクリックして穴を配置してください · Esc",
+  "tool.hole.points": "面をクリックして穴を追加、穴をドラッグして移動、穴をクリックして削除 · Esc",
   "tool.hole.prompt": "{type} {what} · 穴 {n, plural, =1 {1 個} other {# 個}} · 面をクリックで追加、穴をクリックで削除 · 深さまたは \"through\" · Enter で確定 · Esc",
   "tool.hole.refused": "穴が拒否されました: {reason} · 値を変更するか Esc",
   "tool.hole.typeTip": "穴の種類: シンプル、ザグリ、皿穴、ヒートセットインサート",

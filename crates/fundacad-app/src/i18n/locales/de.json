@@ -3694,6 +3694,7 @@
   "tool.hole.insertDepth": "Tiefe: Eine Einsatzbohrung kann nicht durchgehen",
   "tool.hole.pick": "Klicken Sie auf eine ebene Fläche, wo die Bohrung hin soll · Esc",
   "tool.hole.placeFirst": "Klicken Sie zuerst auf die Fläche, um eine Bohrung zu setzen · Esc",
+  "tool.hole.points": "Klicken Sie auf die Fläche, um eine Bohrung hinzuzufügen, ziehen Sie eine Bohrung, um sie zu verschieben, klicken Sie sie an, um sie zu entfernen · Esc",
   "tool.hole.prompt": "{type} {what} · {n, plural, one {# Bohrung} other {# Bohrungen}} · Klick auf die Fläche fügt hinzu, Klick auf eine Bohrung entfernt sie · Tiefe oder \"through\" · Enter bestätigt · Esc",
   "tool.hole.refused": "Bohrung abgelehnt: {reason} · ändern Sie sie oder drücken Sie Esc",
   "tool.hole.typeTip": "Bohrungstyp: einfach, Senkung, Kegelsenkung oder Gewindeeinsatz",

@@ -11,6 +11,7 @@ mod targets;
 use serde_json::{Map, Value};
 
 pub use fields::{num_fields, value_problem, Kind, Rule};
+pub use hole::diameter as hole_diameter;
 pub use options::{Choice, ChoiceField, Opt, ToggleField};
 pub use parse::{parse, parse_in};
 pub use targets::{TargetField, TargetKind};

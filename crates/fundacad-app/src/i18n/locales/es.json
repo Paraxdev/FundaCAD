@@ -3694,6 +3694,7 @@
   "tool.hole.insertDepth": "Profundidad: un agujero de inserto no puede ser pasante",
   "tool.hole.pick": "Haga clic en una cara plana donde va el agujero · Esc",
   "tool.hole.placeFirst": "Haga clic primero en la cara para colocar un agujero · Esc",
+  "tool.hole.points": "Haga clic en la cara para añadir un agujero, arrástrelo para moverlo, haga clic en él para quitarlo · Esc",
   "tool.hole.prompt": "{type} {what} · {n, plural, one {# agujero} other {# agujeros}} · haga clic en la cara para añadir, en un agujero para quitarlo · profundidad o \"through\" · Intro para confirmar · Esc",
   "tool.hole.refused": "Agujero rechazado: {reason} · cámbielo o pulse Esc",
   "tool.hole.typeTip": "Tipo de agujero: simple, avellanado cilíndrico, avellanado cónico o inserto térmico",

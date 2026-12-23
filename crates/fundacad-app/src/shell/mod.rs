@@ -6,6 +6,7 @@ mod canvas_menu;
 mod geometry;
 mod history;
 mod history_menu;
+mod hole_offset;
 mod inspect;
 mod inspector;
 #[cfg(test)]

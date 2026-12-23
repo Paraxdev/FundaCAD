@@ -3694,6 +3694,7 @@
   "tool.hole.insertDepth": "Profondeur : un trou d'insert ne peut pas être débouchant",
   "tool.hole.pick": "Cliquez sur une face plane où placer le trou · Échap",
   "tool.hole.placeFirst": "Cliquez d'abord sur la face pour placer un trou · Échap",
+  "tool.hole.points": "Cliquez sur la face pour ajouter un trou, faites-le glisser pour le déplacer, cliquez dessus pour le supprimer · Échap",
   "tool.hole.prompt": "{type} {what} · {n, plural, one {# trou} other {# trous}} · cliquez sur la face pour en ajouter, sur un trou pour le retirer · profondeur ou \"through\" · Entrée pour valider · Échap",
   "tool.hole.refused": "Trou refusé : {reason} · modifiez-le ou Échap",
   "tool.hole.typeTip": "Type de trou : simple, lamage, fraisurage ou insert à chaud",
