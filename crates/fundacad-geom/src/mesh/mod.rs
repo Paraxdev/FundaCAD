@@ -52,6 +52,12 @@ pub struct MeshBody<'a> {
 /// Set on a reply that holds a draft, so the client asks again for the full mesh.
 pub const DRAFT: &str = "draft";
 
+/// Whether `shape` holds the mesh of a draft.
+pub fn is_drafted(shape: &Shape) -> bool {
+    opencascade::mesh_access::spline_spans(shape) >= profile::DRAFT_SPANS
+        && MeshAccess::new(shape).stored_angle() >= profile::DRAFT_ANG_TOL
+}
+
 /// A store of built payloads, consulted before a body is meshed. What it
 /// returns and stores has the envelope keys stripped.
 pub trait PayloadCache {

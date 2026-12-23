@@ -7,6 +7,7 @@ use std::path::Path;
 
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
+use fundacad_geom::cache::store::GeomStore;
 use fundacad_geom::cache::RebuildCache;
 use fundacad_geom::kernel;
 use fundacad_geom::mesh::{mesh_result, mesh_result_full, MeshBody, NoPayloadCache, DRAFT};
@@ -292,6 +293,28 @@ fn a_heavy_body_is_drafted_only_when_asked_and_then_meshed_as_if_never_drafted()
         build(&mut cache, json!({"id": "b1", "type": "box", "width": 7, "height": 5, "depth": 9, "operation": "new"}));
     cache.draft = true;
     assert_eq!(cache.mesh(&r, 0.1, &known, &mut |_, _| {}).fields.get(DRAFT), None, "a light body needs none");
+}
+
+/// The stored bytes keep a mesh but not the angle it was made at.
+#[test]
+fn a_body_stored_while_it_shows_a_draft_is_meshed_in_full_after_a_restore() {
+    if !built() {
+        return;
+    }
+    let known = serde_json::Map::new();
+    let root = std::env::temp_dir().join(format!("fundacad-draft-blob-{}", std::process::id()));
+    let store = GeomStore::open(&root).expect("a store");
+    let r = build(vec![winding(4)]);
+    let bodies = [MeshBody { draft: true, ..mesh_body(&r.bodies[0]) }];
+    let draft = mesh_result_full(&bodies, 0.1, &known, &mut NoPayloadCache, &mut |_, _| {});
+    let key = "5c".repeat(16);
+    store.put_blob(&key, &r.bodies[0].shape).expect("stored");
+    let restored = store.get_blob(&key).expect("restored");
+    let again = mesh_result(&[MeshBody { shape: Some(&restored), ..mesh_body(&r.bodies[0]) }], 0.1, &known);
+    let fresh = mesh_result(&[mesh_body(&build(vec![winding(4)]).bodies[0])], 0.1, &known);
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(triangles(&draft) < triangles(&fresh));
+    assert_eq!(triangles(&again), triangles(&fresh));
 }
 
 #[test]
