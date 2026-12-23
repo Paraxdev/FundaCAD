@@ -1729,3 +1729,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
 #[cfg(test)]
 #[path = "sketch_polish_tests.rs"]
 mod polish_tests;
+
+#[cfg(test)]
+#[path = "sketch_typed_tests.rs"]
+mod typed_tests;

@@ -62,6 +62,18 @@ fn prefix(ty: &str) -> &str {
     }
 }
 
+/// What a key adds to a number: nothing for a letter, and a comma stays one only where `mark` is the comma.
+fn number_typed(ch: &str, mark: char) -> String {
+    if !ch.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-')) {
+        return String::new();
+    }
+    if mark == ',' {
+        ch.to_string()
+    } else {
+        ch.replace(',', ".")
+    }
+}
+
 fn curve_json(c: &Curve) -> Option<Value> {
     Some(match c {
         Curve::Line { x1, y1, x2, y2 } => json!({"type": "line", "x1": x1, "y1": y1, "x2": x2, "y2": y2}),
@@ -424,11 +436,24 @@ impl Editor {
         }
     }
 
+    /// The number being typed, in mm, degrees or as a factor, or why it is none. None while nothing is typed.
+    pub(super) fn typed(&self) -> Option<Result<f64, String>> {
+        use crate::inspector::{parse_in, Kind};
+        let text = self.entry.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+        let (kind, bare) = match self.tool {
+            Tool::Rotate => (Kind::Angle, 1.0),
+            Tool::Scale => (Kind::Count, 1.0),
+            _ => (Kind::Length, crate::prefs::units::current().to_mm(1.0)),
+        };
+        // A comma still waiting for its digits counts as the point it stands for.
+        Some(parse_in(kind, text.strip_suffix(',').unwrap_or(text), bare))
+    }
+
     /// The Rotate angle in degrees or the Scale factor: the typed value, else for Rotate the cursor's bearing from
     /// the centre. None while nothing usable is there.
     fn transform_value(&self) -> Option<f64> {
         let c = self.clicks.first()?.p;
-        let typed = self.entry.as_deref().and_then(|s| s.trim().parse::<f64>().ok());
+        let typed = self.typed().and_then(Result::ok);
         match self.tool {
             Tool::Rotate => typed.or_else(|| {
                 let d = self.cursor.as_ref()?.p - c;
@@ -447,6 +472,15 @@ impl Editor {
 
     /// Rotate or Scale applied to the selection, writing only its geometry keys so parameter links elsewhere survive.
     fn commit_transform(&mut self) -> Option<String> {
+        let refused = match self.typed() {
+            Some(Err(why)) => Some(why),
+            Some(Ok(f)) if self.tool == Tool::Scale && f <= 0.0 => Some(t("sketch.keys.needSize")),
+            _ => None,
+        };
+        if refused.is_some() {
+            self.notice = refused;
+            return None;
+        }
         self.transform_value()?;
         let ids = self.movable();
         let keys: &[&str] = if self.tool == Tool::Rotate { &["angle"] } else { &["radius", "width", "height"] };
@@ -544,7 +578,7 @@ impl Editor {
 
     /// The live offset side and distance under the cursor, unless a typed value owns them.
     pub(super) fn offset_follow(&mut self, p: DVec2) {
-        let typed = self.entry.as_deref().and_then(|s| s.trim().parse::<f64>().ok());
+        let typed = self.typed().and_then(Result::ok);
         let Some(src) = self.offset.as_ref().and_then(|o| self.shape(&o.id)) else { return };
         let signed = modify::signed_offset_at(&src, p);
         let Some(o) = &mut self.offset else { return };
@@ -606,11 +640,13 @@ impl Editor {
     }
 
     pub(super) fn commit_offset(&mut self) -> Option<String> {
-        let typed = self.entry.as_deref().filter(|s| !s.trim().is_empty());
-        if let Some(s) = typed {
-            let Ok(v) = s.trim().parse::<f64>() else {
-                self.notice = Some(t("sketch.offset.typeDistance"));
-                return None;
+        if let Some(typed) = self.typed() {
+            let v = match typed {
+                Ok(v) => v,
+                Err(why) => {
+                    self.notice = Some(why);
+                    return None;
+                }
             };
             let o = self.offset.as_mut()?;
             o.mag = v.abs();
@@ -831,7 +867,7 @@ impl Editor {
 
     /// A key while a number is being typed, the undo label when Enter applied it.
     pub fn entry_key(&mut self, key: &str, ch: Option<&str>) -> Option<String> {
-        let text = self.entry.as_mut()?;
+        self.entry.as_ref()?;
         match key {
             "enter" => {
                 if self.offset.is_some() {
@@ -841,13 +877,17 @@ impl Editor {
                     return self.commit_transform();
                 }
                 let chamfer = self.tool == Tool::Chamfer;
-                let typed = match text.trim() {
-                    "" => Some(if chamfer { CHAMFER_DISTANCE } else { FILLET_RADIUS }),
-                    s => s.parse::<f64>().ok().filter(|r| *r > 0.0 && r.is_finite()),
+                let size = match self.typed() {
+                    None => Ok(if chamfer { CHAMFER_DISTANCE } else { FILLET_RADIUS }),
+                    Some(Ok(r)) if r <= 0.0 => Err(t("sketch.keys.needSize")),
+                    Some(typed) => typed,
                 };
-                let Some(size) = typed else {
-                    self.notice = Some(t("sketch.keys.needSize"));
-                    return None;
+                let size = match size {
+                    Ok(size) => size,
+                    Err(why) => {
+                        self.notice = Some(why);
+                        return None;
+                    }
                 };
                 return if chamfer { self.apply_chamfer(size) } else { self.apply_fillet(size) };
             }
@@ -857,11 +897,11 @@ impl Editor {
                     self.clicks.clear();
                 }
             }
-            "backspace" => drop(text.pop()),
+            "backspace" => drop(self.entry.as_mut().and_then(String::pop)),
             "c" if self.offset.is_some() => self.toggle_offset_chain(),
             _ => {
-                if let Some(c) = ch.filter(|c| c.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-'))) {
-                    text.push_str(&c.replace(',', "."));
+                if let (Some(c), Some(text)) = (ch, self.entry.as_mut()) {
+                    text.push_str(&number_typed(c, crate::i18n::decimal_mark()));
                 }
             }
         }

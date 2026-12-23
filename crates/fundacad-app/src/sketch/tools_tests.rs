@@ -722,3 +722,104 @@ fn a_projected_tessellated_edge_offsets_as_the_spline_through_its_points() {
     assert_eq!(preview[0]["type"], "spline");
     assert_eq!(preview[0]["points"].as_array().unwrap().len(), 7);
 }
+
+fn type_in(e: &mut Editor, text: &str) {
+    for c in text.chars() {
+        let c = c.to_string();
+        e.entry_key(&c, Some(&c));
+    }
+}
+
+fn num(e: &Editor, i: usize, k: &str) -> f64 {
+    e.entities[i][k].as_f64().unwrap()
+}
+
+/// A corner at (13, 7) with a level and an upright arm of 40.
+fn elbow() -> Value {
+    json!([
+        {"id": "a", "type": "line", "x1": -27, "y1": 7, "x2": 13, "y2": 7},
+        {"id": "b", "type": "line", "x1": 13, "y1": 7, "x2": 13, "y2": 47}
+    ])
+}
+
+#[test]
+fn a_typed_offset_fillet_and_chamfer_are_in_the_display_unit() {
+    for (unit, mm) in [("mm", 1.0), ("in", 25.4), ("cm", 10.0)] {
+        crate::settings::write("unit", &unit);
+        for (tool, typed) in [(Tool::Fillet, "0,5"), (Tool::Chamfer, "0.5")] {
+            let mut e = editor(elbow());
+            e.arm(tool);
+            e.click(p(-10.0, 7.0), PPM);
+            e.click(p(13.0, 30.0), PPM);
+            type_in(&mut e, typed);
+            assert!(e.entry_key("enter", None).is_some(), "{tool:?} {unit}");
+            let (x, y) = (num(&e, 0, "x2"), num(&e, 1, "y1"));
+            assert!((x - (13.0 - 0.5 * mm)).abs() < 1e-6 && (y - (7.0 + 0.5 * mm)).abs() < 1e-6, "{tool:?} {unit}");
+        }
+        let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 3, "y": -4, "radius": 30}]));
+        e.arm(Tool::Offset);
+        e.click(p(33.0, -4.0), PPM);
+        type_in(&mut e, "-0,5");
+        e.hover(p(50.0, -4.0), PPM);
+        assert!((e.modify_preview()[0]["radius"].as_f64().unwrap() - (30.0 - 0.5 * mm)).abs() < 1e-9, "{unit}");
+        e.flip_offset();
+        assert_eq!(e.entry.as_deref(), Some("0.5"));
+        assert!(e.entry_key("enter", None).is_some());
+        assert!((e.constraints[0]["value"].as_f64().unwrap() - 0.5 * mm).abs() < 1e-9, "{unit}");
+    }
+    crate::settings::write("unit", &"mm");
+}
+
+#[test]
+fn a_typed_angle_and_factor_ignore_the_display_unit() {
+    crate::settings::write("unit", &"in");
+    let circle = json!([{"id": "c1", "type": "circle", "x": 12, "y": 5, "radius": 4}]);
+    let mut e = editor(circle.clone());
+    e.selected = vec!["c1".into()];
+    e.arm(Tool::Scale);
+    e.click(p(2.0, -5.0), PPM);
+    type_in(&mut e, "0,5");
+    assert!(e.entry_key("enter", None).is_some());
+    assert_eq!([num(&e, 0, "x"), num(&e, 0, "y"), num(&e, 0, "radius")], [7.0, 0.0, 2.0]);
+    let mut e = editor(circle);
+    e.selected = vec!["c1".into()];
+    e.arm(Tool::Rotate);
+    e.click(p(2.0, -5.0), PPM);
+    type_in(&mut e, "22,5");
+    assert!(e.entry_key("enter", None).is_some());
+    let want = p(2.0, -5.0) + DVec2::from_angle(22.5_f64.to_radians()).rotate(p(10.0, 10.0));
+    assert!(p(num(&e, 0, "x"), num(&e, 0, "y")).distance(want) < 1e-6);
+    crate::settings::write("unit", &"mm");
+}
+
+#[test]
+fn a_number_that_does_not_read_says_why_and_stays_open() {
+    let start = |tool: Tool| {
+        let mut e = editor(elbow());
+        e.selected = vec!["a".into()];
+        e.arm(tool);
+        e.click(p(-10.0, 7.0), PPM);
+        if matches!(tool, Tool::Fillet | Tool::Chamfer) {
+            e.click(p(13.0, 30.0), PPM);
+        }
+        e
+    };
+    for tool in [Tool::Fillet, Tool::Chamfer, Tool::Offset, Tool::Rotate, Tool::Scale] {
+        let mut e = start(tool);
+        let before = e.entities.clone();
+        type_in(&mut e, "1.2.3");
+        assert_eq!(e.entry_key("enter", None), None, "{tool:?}");
+        assert_eq!(e.notice.take(), Some(crate::i18n::t("field.problem.notMeasurement")), "{tool:?}");
+        assert_eq!((e.entry.as_deref(), &e.entities), (Some("1.2.3"), &before), "{tool:?}");
+    }
+    let mut e = start(Tool::Scale);
+    type_in(&mut e, "0");
+    assert_eq!(e.entry_key("enter", None), None);
+    assert_eq!((e.notice.take(), e.entry.as_deref()), (Some(crate::i18n::t("sketch.keys.needSize")), Some("0")));
+}
+
+#[test]
+fn a_comma_key_stays_a_comma_only_where_the_language_writes_one() {
+    assert_eq!([super::number_typed(",", ','), super::number_typed(",", '.')], [",", "."]);
+    assert_eq!([super::number_typed("7", ','), super::number_typed("m", '.')], ["7", ""]);
+}

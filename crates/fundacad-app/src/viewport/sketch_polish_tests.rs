@@ -9,10 +9,10 @@ use crate::i18n;
 use crate::shell::test_app::{open, wait};
 use crate::sketch::{Editor, Tool};
 
-type View = Entity<Viewport>;
+pub(super) type View = Entity<Viewport>;
 
 /// A flight moves only as frames are drawn.
-fn settle(v: &View, cx: &mut VisualTestContext) {
+pub(super) fn settle(v: &View, cx: &mut VisualTestContext) {
     for _ in 0..200 {
         cx.update(|window, _| window.refresh());
         cx.executor().advance_clock(std::time::Duration::from_millis(120));
@@ -25,12 +25,12 @@ fn settle(v: &View, cx: &mut VisualTestContext) {
     panic!("the camera never came to rest");
 }
 
-fn sketch_on_xy(v: &View, cx: &mut VisualTestContext) {
+pub(super) fn sketch_on_xy(v: &View, cx: &mut VisualTestContext) {
     cx.update(|_, cx| v.update(cx, |v, cx| v.new_sketch(json!("XY"), cx)));
     settle(v, cx);
 }
 
-fn spot(v: &View, cx: &mut VisualTestContext, x: f64, y: f64) -> Point<Pixels> {
+pub(super) fn spot(v: &View, cx: &mut VisualTestContext, x: f64, y: f64) -> Point<Pixels> {
     cx.update(|_, cx| {
         let v = v.read(cx);
         let plane = v.sketch.as_ref().expect("a sketch is open").plane;
@@ -38,46 +38,46 @@ fn spot(v: &View, cx: &mut VisualTestContext, x: f64, y: f64) -> Point<Pixels> {
     })
 }
 
-fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
+pub(super) fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.simulate_mouse_move(at, None, Modifiers::none());
     cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
 }
 
-fn click_on(v: &View, cx: &mut VisualTestContext, x: f64, y: f64) {
+pub(super) fn click_on(v: &View, cx: &mut VisualTestContext, x: f64, y: f64) {
     let at = spot(v, cx, x, y);
     click(cx, at);
 }
 
-fn keys(cx: &mut VisualTestContext, keys: &str) {
+pub(super) fn keys(cx: &mut VisualTestContext, keys: &str) {
     cx.simulate_keystrokes(keys);
     cx.run_until_parked();
 }
 
-fn run(cx: &mut VisualTestContext, id: &'static str) {
+pub(super) fn run(cx: &mut VisualTestContext, id: &'static str) {
     cx.update(|window, cx| commands::run(id, window, cx));
     cx.run_until_parked();
 }
 
-fn read<R>(v: &View, cx: &mut VisualTestContext, f: impl FnOnce(&Viewport) -> R) -> R {
+pub(super) fn read<R>(v: &View, cx: &mut VisualTestContext, f: impl FnOnce(&Viewport) -> R) -> R {
     cx.update(|_, cx| f(v.read(cx)))
 }
 
-fn editor<R>(v: &View, cx: &mut VisualTestContext, f: impl FnOnce(&Editor) -> R) -> R {
+pub(super) fn editor<R>(v: &View, cx: &mut VisualTestContext, f: impl FnOnce(&Editor) -> R) -> R {
     read(v, cx, |v| f(v.sketch.as_ref().expect("a sketch is open")))
 }
 
-fn features(v: &View, cx: &mut VisualTestContext) -> Vec<Value> {
+pub(super) fn features(v: &View, cx: &mut VisualTestContext) -> Vec<Value> {
     read(v, cx, |v| v.session.as_ref().unwrap().doc["features"].as_array().unwrap().clone())
 }
 
-fn shapes(v: &View, cx: &mut VisualTestContext) -> usize {
+pub(super) fn shapes(v: &View, cx: &mut VisualTestContext) -> usize {
     editor(v, cx, |e| e.entities.len())
 }
 
 /// Two joined lines, the chain then dropped with the Line tool still armed.
-fn corner(v: &View, cx: &mut VisualTestContext) {
+pub(super) fn corner(v: &View, cx: &mut VisualTestContext) {
     keys(cx, "l");
     click_on(v, cx, -31.0, -12.0);
     click_on(v, cx, 3.0, 9.0);
@@ -243,7 +243,7 @@ fn a_tool_key_with_a_face_selected_sketches_on_that_face(app: &mut TestAppContex
     assert_eq!(editor(&v, cx, |e| e.tool), Tool::Rectangle);
 }
 
-fn type_size(cx: &mut VisualTestContext, size: &str) {
+pub(super) fn type_size(cx: &mut VisualTestContext, size: &str) {
     for c in size.chars() {
         keys(cx, &c.to_string());
     }
