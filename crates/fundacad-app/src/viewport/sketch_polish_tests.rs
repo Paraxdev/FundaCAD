@@ -378,3 +378,21 @@ fn a_comma_typed_in_a_fillet_size_is_a_decimal_mark(app: &mut TestAppContext) {
     }
     assert_eq!(arcs[0], arcs[1]);
 }
+
+#[gpui::test]
+fn a_lit_badge_goes_dark_as_a_tool_is_armed(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let at = spot(&v, cx, 3.0, 9.0);
+    for key in ["l", "r"] {
+        keys(cx, "escape");
+        assert_eq!(editor(&v, cx, |e| e.tool), Tool::Select);
+        cx.simulate_mouse_move(at + point(px(90.), px(70.)), None, Modifiers::none());
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        cx.run_until_parked();
+        assert!(read(&v, cx, |v| v.sketch_ui.glyph_hover.is_some() && !v.sketch_ui.lit.is_empty()));
+        keys(cx, key);
+        assert!(read(&v, cx, |v| v.sketch_ui.glyph_hover.is_none() && v.sketch_ui.lit.is_empty()), "{key}");
+    }
+}
