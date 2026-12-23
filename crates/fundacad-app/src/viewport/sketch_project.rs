@@ -322,12 +322,14 @@ impl Viewport {
             Valve::Paused => return self.say(i18n::t("sketch.project.paused"), cx),
         }
         let Some(session) = self.session.as_mut() else { return };
+        let mut lost = false;
         for sid in project::went_stale(&updates) {
             let name = crate::sketch::feature(&session.doc, &sid)
                 .and_then(|f| f.get("name").and_then(Value::as_str))
                 .unwrap_or(&sid)
                 .to_string();
             self.said = Some(tr!("sketch.project.lostSource", sketch = name));
+            lost = true;
         }
         let edited = session.edit(move |d| {
             let Some(fs) = d.get_mut("features").and_then(Value::as_array_mut) else { return Ok(()) };
@@ -342,6 +344,9 @@ impl Viewport {
         if let Ok(Some(_)) = edited {
             self.sketch_project.streak += 1;
             self.sketch_sync(cx);
+        }
+        if lost {
+            self.fade_said(cx);
         }
     }
 }

@@ -177,6 +177,7 @@ impl Viewport {
         self.changes += 1;
         self.undo.close();
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
+        self.point_pick = None;
         self.gizmo_reset();
         self.blend_handle_reset();
         self.hover = None;
@@ -193,6 +194,7 @@ impl Viewport {
         f: impl FnOnce(&mut ToolRun, &mut tools::Doc) -> R,
         cx: &mut Context<Self>,
     ) -> Option<R> {
+        self.drop_hint();
         let (tool, session) = (self.tool.as_mut()?, self.session.as_mut()?);
         let mut doc = session.doc.clone();
         let out = f(tool, &mut doc);
@@ -204,7 +206,7 @@ impl Viewport {
             }) {
                 Ok(Some(_)) => self.changes += 1,
                 Ok(None) => {}
-                Err(e) => self.message = Some(e),
+                Err(e) => self.refuse(e, cx),
             }
         }
         self.picking.revision += 1;

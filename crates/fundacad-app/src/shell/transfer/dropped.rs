@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use gpui::*;
 use serde_json::Value;
 
+use super::import::ImportInto;
 use super::Shell;
 use crate::files::drop::Plan;
 use crate::i18n::{t, tr};
@@ -19,6 +20,13 @@ impl Global for DropTarget {}
 pub fn take_drop(plan: Plan, note: Option<String>, window: &mut Window, cx: &mut App) {
     let Some(shell) = cx.try_global::<DropTarget>().and_then(|d| d.0.upgrade()) else { return };
     shell.update(cx, |s, cx| s.take_drop(plan, note, window, cx));
+}
+
+/// Imports `path` into a new document, which takes the open one's place once the file is read.
+pub fn import_as_new(path: PathBuf, window: &mut Window, cx: &mut App) {
+    let Some(shell) = cx.try_global::<DropTarget>().and_then(|d| d.0.upgrade()) else { return };
+    let paths = vec![path.to_string_lossy().into_owned()];
+    shell.update(cx, |s, cx| s.import_paths(paths, ImportInto::New { light: None }, window, cx));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,18 +75,27 @@ impl Shell {
             }) else {
                 return;
             };
-            if ask == HomeImport::Ask && !ask_where(&files, &plan.imports, cx).await {
-                return;
+            let mut into = ImportInto::Open;
+            if ask == HomeImport::Ask {
+                match ask_where(&files, &plan.imports, cx).await {
+                    Some(answer) => into = answer,
+                    None => return,
+                }
             }
             let _ = cx.update(|window, cx| {
-                if !imports.is_empty() || !plan.environments.is_empty() {
-                    crate::home::set(cx, false);
-                }
-                if let Some(env) = plan.environments.last() {
-                    super::super::render_dock::custom_env::use_file(&viewport, env.clone(), cx);
+                let env = plan.environments.last().cloned();
+                if let ImportInto::New { light } = &mut into {
+                    *light = env;
+                } else {
+                    if !imports.is_empty() || env.is_some() {
+                        crate::home::set(cx, false);
+                    }
+                    if let Some(env) = env {
+                        super::super::render_dock::custom_env::use_file(&viewport, env, cx);
+                    }
                 }
                 if !imports.is_empty() {
-                    let _ = this.update(cx, |s, cx| s.import_paths(imports, window, cx));
+                    let _ = this.update(cx, |s, cx| s.import_paths(imports, into, window, cx));
                 }
                 if let Some(note) = note {
                     overlay::toast(cx, Toast::warning(note));
@@ -89,8 +106,12 @@ impl Shell {
     }
 }
 
-/// FundaCAD 1's importFromHome question. True when the imports may go ahead, into a new document if that was picked.
-async fn ask_where(files: &Entity<crate::files::Files>, imports: &[PathBuf], cx: &mut AsyncWindowContext) -> bool {
+/// FundaCAD 1's importFromHome question, None when the imports may not go ahead.
+async fn ask_where(
+    files: &Entity<crate::files::Files>,
+    imports: &[PathBuf],
+    cx: &mut AsyncWindowContext,
+) -> Option<ImportInto> {
     let first =
         imports.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let Ok(asked) = cx.update(|window, cx| {
@@ -103,11 +124,11 @@ async fn ask_where(files: &Entity<crate::files::Files>, imports: &[PathBuf], cx:
         ];
         overlay::confirm(window, cx, question, choices)
     }) else {
-        return false;
+        return None;
     };
     match asked.recv().await.ok().flatten() {
-        Some(0) => true,
-        Some(1) => crate::files::new_guarded(files, cx).await,
-        _ => false,
+        Some(0) => Some(ImportInto::Open),
+        Some(1) => crate::files::may_start_new(files, cx).await.then_some(ImportInto::New { light: None }),
+        _ => None,
     }
 }

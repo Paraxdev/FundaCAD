@@ -119,6 +119,20 @@ pub fn start(doc: Doc, wake: impl Fn() + Send + Sync + 'static) -> Result<Sessio
     start_in(doc, session_blob_dir(), wake)
 }
 
+/// A session the view does not show yet, for a file that may still be refused, and the channel its events wake it on.
+pub struct Waiting {
+    pub session: Session,
+    pub woken: async_channel::Receiver<()>,
+}
+
+pub fn start_waiting(doc: Doc) -> Result<Waiting, String> {
+    let (tx, woken) = async_channel::bounded::<()>(1);
+    let session = start(doc, move || {
+        let _ = tx.try_send(());
+    })?;
+    Ok(Waiting { session, woken })
+}
+
 /// Each session has its own folder: the one it replaces removes its folder as it drops.
 fn session_blob_dir() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);

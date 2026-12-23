@@ -1,6 +1,6 @@
 //! Import, Insert FundaCAD document, and the linked files check.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use fundacad_client::transfer::files::{base_name, import_format, DOC_EXTS, IMPORT_EXTS};
@@ -11,7 +11,7 @@ use fundacad_client::transfer::insert::{
     bake, insert_feature, refresh_link, same_path, stale_links, stat_file, unlink, InsertError, InsertMode, LinkStat,
     Source, StaleLinks,
 };
-use fundacad_client::{Client, Refused};
+use fundacad_client::{Client, Event, Refused};
 use gpui::*;
 use serde_json::{Map, Value};
 
@@ -20,6 +20,7 @@ use super::logic::{
     stale_summary, ImportCancel,
 };
 use super::{picker, prefs, Shell, Stop};
+use crate::engine::{start_waiting, Waiting};
 use crate::i18n::tr;
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::build_wait::{build_progress, BuildWait, Waited};
@@ -51,22 +52,82 @@ fn read_and_bake(client: &Client, path: &str, blob_dir: &Path, stop: &Stop) -> R
 
 const BUILD_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
+/// Where an import goes.
+pub(super) enum ImportInto {
+    Open,
+    /// A new document, lit by `light`, which takes the open one's place only once a file was read.
+    New {
+        light: Option<PathBuf>,
+    },
+}
+
+/// A file the engine read, not in a document yet.
+struct Read {
+    reply: Map<String, Value>,
+    format: &'static str,
+    path: String,
+}
+
+#[derive(Default)]
+struct Landed {
+    added: u64,
+    failed: Vec<String>,
+    /// The latest rebuild that holds an import.
+    revision: Option<u64>,
+    changes_after: u64,
+}
+
+fn import_failed(path: &str, why: String) -> String {
+    tr!("import.failed", name = base_name(path), error = why)
+}
+
+/// The latest `importing` frame of a session no view reads the events of.
+fn waiting_stage(w: &Waiting) -> Option<(String, i64)> {
+    let stages = w.session.events.try_iter().filter_map(|e| match e {
+        Event::Stage { label, pct } => Some((label, pct)),
+        _ => None,
+    });
+    stages.last()
+}
+
 impl Shell {
     pub(super) fn start_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.transfer_link(cx).is_none() {
+        let fresh = self.nothing_to_import_into(cx);
+        if !fresh && self.transfer_link(cx).is_none() {
             return;
         }
+        let files = self.bench.files.clone();
         let pick = picker::pick_open_paths(&IMPORT_EXTS, true);
         cx.spawn_in(window, async move |this, cx| {
             let paths = pick.await;
-            let _ = this.update_in(cx, |s, window, cx| s.import_paths(paths, window, cx));
+            if paths.is_empty() || (fresh && !crate::files::may_start_new(&files, cx).await) {
+                return;
+            }
+            let _ = this.update_in(cx, |s, window, cx| {
+                let into = if fresh { ImportInto::New { light: None } } else { ImportInto::Open };
+                if !fresh {
+                    crate::home::set(cx, false);
+                }
+                s.import_paths(paths, into, window, cx);
+            });
         })
         .detach();
     }
 
     /// Imports `paths` in order, after asking the unit of the formats that carry none.
-    pub(super) fn import_paths(&mut self, paths: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
-        if paths.is_empty() || self.transfer_link(cx).is_none() {
+    pub(super) fn import_paths(
+        &mut self,
+        paths: Vec<String>,
+        into: ImportInto,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ready = match into {
+            _ if paths.is_empty() => false,
+            ImportInto::Open => self.transfer_link(cx).is_some(),
+            ImportInto::New { .. } => self.transfer_free(cx),
+        };
+        if !ready {
             return;
         }
         cx.spawn_in(window, async move |this, cx| {
@@ -90,7 +151,7 @@ impl Shell {
                 prefs().import_unit = unit;
                 Some(unit)
             };
-            let _ = this.update_in(cx, |s, window, cx| s.run_import(paths, unit, window, cx));
+            let _ = this.update_in(cx, |s, window, cx| s.run_import(paths, unit, into, window, cx));
         })
         .detach();
     }
@@ -99,17 +160,33 @@ impl Shell {
         &mut self,
         paths: Vec<String>,
         unit: Option<&'static str>,
+        into: ImportInto,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(link) = self.transfer_link(cx) else { return };
+        let (link, mut fresh) = match into {
+            ImportInto::Open => {
+                let Some(link) = self.transfer_link(cx) else { return };
+                (link, None)
+            }
+            ImportInto::New { .. } if !self.transfer_free(cx) => return,
+            ImportInto::New { light } => match start_waiting(crate::files::new_document()) {
+                Ok(w) => (w.session.link(None), Some((w, light))),
+                Err(e) => {
+                    overlay::toast(cx, Toast::error(tr!("files.newFailed", error = e)));
+                    return;
+                }
+            },
+        };
+        let into_new = fresh.is_some();
         let label = match paths.as_slice() {
             [one] => tr!("import.busy", name = base_name(one)),
             many => tr!("import.busyMany", n = many.len()),
         };
         let (token, stop) = self.set_busy(label, link.client.clone(), window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let (mut added, mut failed, mut revision, mut changes_after) = (0, Vec::new(), None, 0);
+            let mut landed = Landed::default();
+            let mut read = Vec::new();
             let names: Vec<String> = paths.iter().map(|p| base_name(p).to_owned()).collect();
             for path in paths {
                 if stop.is_set() {
@@ -127,7 +204,13 @@ impl Shell {
                         break a;
                     }
                     let shown = this.update(cx, |s, cx| {
-                        let stage = s.viewport.read(cx).build_seen().stage.clone();
+                        let stage = match &fresh {
+                            Some((w, _)) => match waiting_stage(w) {
+                                Some(stage) => Some(stage),
+                                None => return,
+                            },
+                            None => s.viewport.read(cx).build_seen().stage.clone(),
+                        };
                         s.busy_stage(token, stage.and_then(|(label, pct)| import_stage(&label, pct)), cx);
                     });
                     if shown.is_err() {
@@ -140,20 +223,34 @@ impl Shell {
                     Ok(reply) => reply,
                     Err(r) if r.cancelled => break,
                     Err(r) => {
-                        failed.push(tr!("import.failed", name = base_name(&path), error = r.message));
+                        landed.failed.push(import_failed(&path, r.message));
                         continue;
                     }
                 };
-                match this.update(cx, |s, cx| s.add_imported(&reply, format, &path, cx)) {
-                    Ok(Ok(r)) => {
-                        added += 1;
-                        changes_after = this.update(cx, |s, cx| s.viewport.read(cx).changes()).unwrap_or(0);
-                        revision = r.or(revision);
+                let file = Read { reply, format, path };
+                if !into_new {
+                    if this.update(cx, |s, cx| s.land(&file, &mut landed, cx)).is_err() {
+                        return;
                     }
-                    Ok(Err(e)) => failed.push(tr!("import.failed", name = base_name(&path), error = e)),
-                    Err(_) => return,
+                } else if import_features(&file.reply, format, &file.path, &[]).is_empty() {
+                    landed.failed.push(import_failed(&file.path, tr!("import.noGeometry")));
+                } else {
+                    read.push(file);
                 }
             }
+            if let Some((waiting, light)) = fresh.take().filter(|_| !stop.is_set() && !read.is_empty()) {
+                let shown = this.update_in(cx, |s, window, cx| {
+                    s.bench.files.clone().update(cx, |f, cx| f.show_new(waiting, window, cx));
+                    if let Some(light) = light {
+                        super::super::render_dock::custom_env::use_file(&s.viewport, light, cx);
+                    }
+                    read.iter().for_each(|file| s.land(file, &mut landed, cx));
+                });
+                if shown.is_err() {
+                    return;
+                }
+            }
+            let Landed { added, mut failed, revision, changes_after } = landed;
             let stopped = stop.is_set();
             // FundaCAD 1 kept an import busy until the rebuild holding it landed, or the view sat empty meanwhile.
             let wait = revision.filter(|_| !stopped).and_then(|revision| {
@@ -189,6 +286,8 @@ impl Shell {
                 if cancelled_build {
                     link.client.cancel_build();
                     let toast = match import_cancel(added, changes_after, s.viewport.read(cx).changes()) {
+                        // The document it took the place of is gone, so the import stays rather than an empty one.
+                        _ if into_new => tr!("import.rebuildCancelled"),
                         ImportCancel::Undo(n) => {
                             s.viewport.update(cx, |v, cx| (0..n).for_each(|_| v.undo(cx)));
                             tr!("import.cancelled", name = names.join(", "))
@@ -210,6 +309,18 @@ impl Shell {
             });
         })
         .detach();
+    }
+
+    /// Adds what one file gave to the open document.
+    fn land(&mut self, file: &Read, landed: &mut Landed, cx: &mut Context<Self>) {
+        match self.add_imported(&file.reply, file.format, &file.path, cx) {
+            Ok(r) => {
+                landed.added += 1;
+                landed.changes_after = self.viewport.read(cx).changes();
+                landed.revision = r.or(landed.revision);
+            }
+            Err(e) => landed.failed.push(import_failed(&file.path, e)),
+        }
     }
 
     fn add_imported(

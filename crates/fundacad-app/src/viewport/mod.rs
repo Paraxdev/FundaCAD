@@ -55,6 +55,9 @@ pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
 mod bounce;
 mod bvh;
+#[cfg(test)]
+#[path = "empty_click_tests.rs"]
+mod empty_click_tests;
 mod env_backdrop;
 mod ground;
 mod highlight;
@@ -83,6 +86,7 @@ mod pick_color;
 mod pick_scope;
 pub mod placing;
 pub mod plugin_view;
+pub mod point_pick;
 mod popup_spot;
 pub mod power;
 mod profile_walk;
@@ -111,6 +115,7 @@ mod scene_index_tests;
 #[path = "scene_set_tests.rs"]
 mod scene_set_tests;
 mod screw;
+pub mod section_tool;
 mod select;
 mod session;
 pub mod shader_graph;
@@ -128,6 +133,9 @@ mod sketch_project;
 mod sketch_start;
 mod sketch_text;
 mod sketching;
+#[cfg(test)]
+#[path = "status_tests.rs"]
+mod status_tests;
 mod stream;
 #[cfg(test)]
 #[path = "stream_tests.rs"]
@@ -187,6 +195,7 @@ pub use gesture::CanvasGesture;
 pub use issues::FeatureIssue;
 use motion::ease;
 use pick::Hit;
+pub use point_pick::PointsPicked;
 pub use popup_spot::{fit_x, PopupCommit};
 pub use refimages::Calibrating;
 pub use renderer::Picture;
@@ -195,6 +204,8 @@ use scene::Scene;
 
 /// A UI thread step over this is logged, the stream's frame target.
 const SLOW_MS: u128 = 50;
+/// How long the status keeps a line that nothing later would clear.
+const STATUS_HOLD: std::time::Duration = std::time::Duration::from_secs(6);
 pub use session::ToolRun;
 pub(crate) use undo::UndoStack;
 pub use view_step::StepDir;
@@ -320,6 +331,8 @@ pub struct Viewport {
     message: Option<String>,
     /// What the last undo, redo or panel edit said, kept past the rebuild it starts.
     said: Option<String>,
+    /// `said` tells what the running tool waits for, so it holds until the tool changes or ends.
+    hinted: bool,
     rebuild_ms: Option<f64>,
     build_seen: build_wait::BuildSeen,
     /// The revision Compute All builds again, which takes no new revision, until its result or its stop is in.
@@ -334,6 +347,7 @@ pub struct Viewport {
     light: Option<String>,
     light_drag: Option<light_gizmo::LightDrag>,
     key_aim: Option<key_aim::KeyAim>,
+    point_pick: Option<point_pick::PointPick>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
     faces: face_follow::FaceFollow,
@@ -374,6 +388,8 @@ pub struct Viewport {
     trace_scale: f32,
     _wake: Option<Task<()>>,
     _demo: Option<Task<()>>,
+    _refused: Option<Task<()>>,
+    _said: Option<Task<()>>,
 }
 
 impl Viewport {
@@ -446,6 +462,7 @@ impl Viewport {
             undo: UndoStack::default(),
             message: None,
             said: None,
+            hinted: false,
             rebuild_ms: None,
             build_seen: Default::default(),
             computing: None,
@@ -455,6 +472,7 @@ impl Viewport {
             light: None,
             light_drag: None,
             key_aim: None,
+            point_pick: None,
             built: Vec::new(),
             faces: Default::default(),
             stream: None,
@@ -490,6 +508,8 @@ impl Viewport {
             trace_scale: 1.0,
             _wake: None,
             _demo: None,
+            _refused: None,
+            _said: None,
         }
     }
 
@@ -501,6 +521,11 @@ impl Viewport {
     /// Shows a document that is in no file, such as a new one.
     pub fn open_doc(&mut self, doc: Doc, cx: &mut Context<Self>) -> Result<(), String> {
         self.load(|wake| engine::start(doc, wake).map(Opened::Doc), cx)
+    }
+
+    /// Shows the document of a session that was started beside the open one.
+    pub fn open_waiting(&mut self, waiting: engine::Waiting, cx: &mut Context<Self>) {
+        self.show_opened(Opened::Doc(waiting.session), waiting.woken, cx);
     }
 
     fn load(
@@ -516,13 +541,18 @@ impl Viewport {
             Ok(opened) => opened,
             Err(e) => {
                 log::error!("{e}");
-                self.message = Some(e.clone());
-                cx.notify();
+                self.refuse(e.clone(), cx);
                 return Err(e);
             }
         };
+        self.show_opened(opened, rx, cx);
+        Ok(())
+    }
+
+    fn show_opened(&mut self, opened: Opened, rx: async_channel::Receiver<()>, cx: &mut Context<Self>) {
         self.changes += 1;
         self.opened += 1;
+        self.drop_hint();
         self.build_seen = build_wait::BuildSeen { opened: self.opened, ..Default::default() };
         (self.computing, self.stop_asked) = (None, None);
         self.stream = None;
@@ -540,6 +570,7 @@ impl Viewport {
         self.light = None;
         self.light_drag = None;
         self.key_aim = None;
+        self.point_pick = None;
         self.ref_images_state = Default::default();
         self.env_state = Default::default();
         self.stress = Default::default();
@@ -582,7 +613,6 @@ impl Viewport {
             }
         }
         cx.notify();
-        Ok(())
     }
 
     /// The folder the open document's imported geometry is published to, which a save embeds from.
@@ -708,9 +738,52 @@ impl Viewport {
         true
     }
 
-    /// Puts a line in the status until the next change, for what a panel refused or warned of.
+    /// Puts a line in the status until the next change or a few seconds pass, for what a panel refused or warned of.
     pub fn say(&mut self, line: String, cx: &mut Context<Self>) {
         self.said = Some(line);
+        self.fade_said(cx);
+    }
+
+    /// Puts what the running tool waits for in the status until the tool takes something or ends.
+    fn hint(&mut self, line: String, cx: &mut Context<Self>) {
+        self.said = Some(line);
+        self.hinted = true;
+        self._said = None;
+        cx.notify();
+    }
+
+    fn drop_hint(&mut self) {
+        if std::mem::take(&mut self.hinted) {
+            self.said = None;
+        }
+    }
+
+    /// Why an edit was not taken, in the status for a few seconds.
+    fn refuse(&mut self, why: String, cx: &mut Context<Self>) {
+        self.message = Some(why.clone());
+        self._refused = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(STATUS_HOLD).await;
+            let _ = this.update(cx, |v, cx| {
+                v.message.take_if(|m| *m == why);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Clears what `said` holds now after a few seconds, unless it changed since.
+    fn fade_said(&mut self, cx: &mut Context<Self>) {
+        self.hinted = false;
+        let line = self.said.clone();
+        self._said = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(STATUS_HOLD).await;
+            let _ = this.update(cx, |v, cx| {
+                if v.said == line {
+                    v.said = None;
+                    cx.notify();
+                }
+            });
+        }));
         cx.notify();
     }
 
@@ -763,8 +836,10 @@ impl Viewport {
         }) {
             self.message = Some(e);
         }
+        self.fade_said(cx);
         self.changes += 1;
         self.follow_edited_faces();
+        self.point_pick_stepped();
         self.push = None;
         self.reach = None;
         self.hover = None;
@@ -796,6 +871,10 @@ impl Viewport {
 
     /// FundaCAD 1's prompt banner: what the armed tool or the face under the pointer wants next.
     pub fn prompt(&self) -> Option<String> {
+        if let Some(section) = self.section_prompt() {
+            let said = self.message.iter().chain(&self.said).cloned();
+            return Some([section].into_iter().chain(said).collect::<Vec<_>>().join(" · "));
+        }
         let mut parts = Vec::new();
         match (&self.push, &self.hover) {
             (Some(p), _) => parts.push(push_drag::readout(p, self.doc())),
@@ -816,6 +895,7 @@ impl Viewport {
         parts.extend(self.ref_status());
         parts.extend(self.cube_pick_status());
         parts.extend(self.key_aim_prompt());
+        parts.extend(self.point_pick_prompt());
         parts.extend(self.message.clone());
         parts.extend(self.said.clone());
         (!parts.is_empty()).then(|| parts.join(" · "))
@@ -895,7 +975,7 @@ impl Viewport {
                 }
                 Event::WorkerRestarted { cause, .. } => {
                     self.stop_asked = None;
-                    self.message = Some(tr!("viewport.engineRestarted", cause = cause))
+                    self.refuse(tr!("viewport.engineRestarted", cause = cause), cx)
                 }
                 Event::WorkerStartFailed(e) => {
                     (self.stop_asked, self.computing) = (None, None);
@@ -910,7 +990,7 @@ impl Viewport {
                 Event::Stopped { revision } => {
                     log::info!("rebuild r{revision} stopped");
                     self.build_seen.stopped = self.build_seen.stopped.max(revision);
-                    self.build_stopped(revision);
+                    self.build_stopped(revision, cx);
                     self.reach_stopped(revision);
                     self.stream_drop(Some(revision));
                 }
@@ -969,6 +1049,9 @@ impl Viewport {
         let busy = self.nav.is_some() || self.push.is_some() || self.picking.pressed.is_some();
         if busy || self.picking.area.is_some() || self.blend_held() {
             return;
+        }
+        if self.section_aiming() {
+            return self.section_aim_hover(at, cx);
         }
         self.hover_all(at, self.picking.mirror_keep, cx);
     }
@@ -1043,6 +1126,7 @@ impl Viewport {
             selection_revision: self.picking.revision.wrapping_mul(2) | u64::from(!highlight),
             selection_fade: ease(self.select_fade.t),
             clip: self.clip_plane(),
+            ghost: self.inspect.section.map_or(0.0, |s| s.ghost_alpha()),
             shade: self.shade_uniform(),
             datums,
             datum_planes,
@@ -1347,6 +1431,7 @@ impl Viewport {
         let lost = mask.is_empty();
         let snaps = self.push_snaps(&grip, hit.point, axis);
         let Some(before) = self.session.as_ref().map(|s| s.doc.clone()) else { return false };
+        self.point_pick = None;
         // Adding 0.0 turns -0.0 into 0.0, so a face hit from the other side keys the same.
         let r = |v: f32| (v * 100.0).round() / 100.0 + 0.0;
         let key = format!("{} {} {} {}", grip.label(), r(axis.x), r(axis.y), r(axis.z));
@@ -1415,7 +1500,7 @@ impl Viewport {
                     self.changes += 1;
                 }
                 Ok(None) => {}
-                Err(e) => self.message = Some(e),
+                Err(e) => self.refuse(e, cx),
             }
         }
         cx.notify();
@@ -1580,6 +1665,10 @@ impl Render for Viewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
         self.sync_sketch_chrome(cx);
+        if self.section_watch() {
+            let id = cx.entity_id();
+            cx.defer(move |cx| cx.notify(id));
+        }
         self.project_unlight(cx);
         let focus = self.sketch_focus(cx);
         let layer = self.sketch_layer(cx);
@@ -1619,7 +1708,10 @@ impl Render for Viewport {
                     if e.modifiers.alt && this.nav_down(MouseButton::Left, e) {
                         return;
                     }
-                    if this.key_aim_press(e.position, cx) {
+                    if this.key_aim_press(e.position, cx)
+                        || this.point_pick_press(e.position)
+                        || this.section_press(e.position, cx)
+                    {
                         return;
                     }
                     if !this.arrow_press(e.position, cx)
@@ -1657,6 +1749,8 @@ impl Render for Viewport {
                         return;
                     }
                     if this.key_aim_release(e.position, cx)
+                        || this.point_pick_release(e.position, cx)
+                        || this.section_release(cx)
                         || this.arrow_release(cx)
                         || this.rim_release(cx)
                         || this.light_release()
@@ -1717,6 +1811,8 @@ impl Render for Viewport {
                     this.hurry_build();
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.key_aim_release(e.position, cx);
+                    this.point_pick_up_out();
+                    this.section_release(cx);
                     this.arrow_release(cx);
                     this.rim_release(cx);
                     this.light_release();
@@ -1731,6 +1827,8 @@ impl Render for Viewport {
                 this.area_grab_resume(e, cx);
                 if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.key_aim_move(e, cx)
+                    || this.point_pick_move(e, cx)
+                    || this.section_move(e, cx)
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
                     || this.light_move(e, cx)
@@ -1756,6 +1854,8 @@ impl Render for Viewport {
                     this.pointer = None;
                     this.stress_left(cx);
                     this.blend_left(cx);
+                    this.point_pick_left(cx);
+                    this.section_left(cx);
                 }
             }))
             .when(self.stress_rim_cursor(), |d| d.cursor(CursorStyle::ResizeLeftRight))
@@ -1764,6 +1864,8 @@ impl Render for Viewport {
             .when_some(self.radial_cursor(), |d, c| d.cursor(c))
             .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
+            .when_some(self.section_cursor(), |d, c| d.cursor(c))
+            .when(self.point_picking(), |d| d.cursor(CursorStyle::Crosshair))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
                 cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)),
@@ -1830,6 +1932,8 @@ impl Render for Viewport {
                             this.paint_blend(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
+                            this.paint_point_pick([picked, hover, bg], window);
+                            this.paint_section([picked, hover, bg], window);
                             this.paint_hooks(window);
                             this.motion.painted(began.elapsed());
                             if began.elapsed().as_millis() >= SLOW_MS {

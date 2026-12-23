@@ -22,6 +22,7 @@ pub use starters::thread;
 pub use starters::tool;
 pub use starters::whole;
 pub use starters::TOOLS;
+pub use starters::{edge_at, from_points, points_needed, points_plane, Spot};
 pub use starters::{fit, sources_extent, Fitted};
 pub use starters::{offer, place, places, MIRROR_BODIES, PLANE_PICK};
 pub use starters::{press, replace};
@@ -193,14 +194,19 @@ pub fn bodies(sel: &Selection) -> Vec<String> {
 
 /// The feature `start` makes, given its id, and the field to pick into.
 pub fn started(tool: &Tool, doc: &Doc, sel: &Selection) -> Result<(String, Start), String> {
-    let id = next_id(doc);
-    let mut start = match crate::plugins::forms::form(tool.id) {
+    let start = match crate::plugins::forms::form(tool.id) {
         Some(f) => f.start(sel),
         None => (tool.start)(doc, sel)?,
     };
+    Ok(stamped(doc, start))
+}
+
+/// `start` with the next free id on its feature.
+pub fn stamped(doc: &Doc, mut start: Start) -> (String, Start) {
+    let id = next_id(doc);
     let mut f = Map::new();
     f.insert("id".into(), json!(id));
     f.extend(start.feature.as_object().cloned().unwrap_or_default());
     start.feature = Value::Object(f);
-    Ok((id, start))
+    (id, start)
 }

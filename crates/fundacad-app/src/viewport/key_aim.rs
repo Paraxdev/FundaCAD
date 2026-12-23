@@ -90,7 +90,7 @@ fn vec2(p: Point<Pixels>) -> Vec2 {
     Vec2::new(p.x.as_f32(), p.y.as_f32())
 }
 
-fn stroke(window: &mut Window, pts: &[Vec2], width: f32, color: Hsla) {
+pub(super) fn stroke(window: &mut Window, pts: &[Vec2], width: f32, color: Hsla) {
     let mut b = PathBuilder::stroke(px(width));
     b.move_to(point(px(pts[0].x), px(pts[0].y)));
     for v in &pts[1..] {

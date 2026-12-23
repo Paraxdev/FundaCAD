@@ -35,6 +35,8 @@ mod sketch;
 mod sketch_tab_tests;
 pub(crate) mod status;
 mod stress;
+#[cfg(test)]
+pub(crate) mod test_app;
 mod timeline;
 mod titlebar;
 mod tool_card;
@@ -58,7 +60,7 @@ use crate::theme::{self, ActiveTheme as _, FLOAT_GAP, UI_FONT};
 use crate::ui::frost_flush;
 use crate::viewport::Viewport;
 pub use params::OpenParameters;
-pub use transfer::take_drop;
+pub use transfer::{import_as_new, take_drop};
 use value_popup::room::Side;
 
 /// A History value being typed, keyed by its `Target::key`.

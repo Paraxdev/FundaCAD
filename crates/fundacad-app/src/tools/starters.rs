@@ -20,6 +20,81 @@ const fn t(id: &'static str, label: &'static str, start: fn(&Doc, &Selection) ->
     Tool { id, label, start }
 }
 
+/// A point a datum goes through, and the model reference it follows, None for a baked place.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spot {
+    pub at: glam::Vec3,
+    pub by: Option<Value>,
+}
+
+/// An edge end or middle as a PointAt, `point` telling the end again should the edge come back reversed.
+pub fn edge_at(edge: Value, end: &str, point: [f32; 3]) -> Value {
+    json!({"edge": edge, "end": end, "point": round(point)})
+}
+
+/// The plane through three points, None when they are in a line.
+pub fn points_plane([a, b, c]: [glam::Vec3; 3]) -> Option<Value> {
+    let (u, v) = (b - a, c - a);
+    let n = u.cross(v);
+    if n.length() <= 1e-5 * u.length() * v.length() {
+        return None;
+    }
+    let n = n.normalize();
+    Some(plane_def((n * n.dot(a)).to_array(), n.to_array()))
+}
+
+/// How many points `id` asks for with this selection, None when the selection already gives them.
+pub fn points_needed(id: &str, s: &Selection) -> Option<usize> {
+    let edges = s.of(PickKind::Edge).len();
+    match id {
+        "plane-points" => (edges < 3).then_some(3),
+        "datum-axis" => (edges < 2).then_some(2),
+        "datum-point" => s.picks.is_empty().then_some(1),
+        _ => None,
+    }
+}
+
+/// The Plane Through Points, Datum Axis or Datum Point on `spots`, a reference written only when each point has one.
+pub fn from_points(id: &str, spots: &[Spot]) -> Result<Start, String> {
+    let by: Option<Vec<Value>> = spots.iter().map(|s| s.by.clone()).collect();
+    let feature = match (id, spots) {
+        ("plane-points", [a, b, c]) => {
+            let plane = points_plane([a.at, b.at, c.at]).ok_or_else(|| i18n::t("tool.datum.need.pointsInLine"))?;
+            let mut f = json!({"type": "datumPlane", "plane": plane, "name": "Plane"});
+            if let Some(points) = by {
+                f["through"] = json!({"kind": "points", "points": points});
+            }
+            f
+        }
+        ("datum-axis", [a, b]) => {
+            let (pa, pb) = (a.at.to_array(), b.at.to_array());
+            let dir = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
+            if dir.iter().all(|c| c.abs() < 1e-6) {
+                return Err(i18n::t("tool.datum.need.differentSpots"));
+            }
+            let mut f = json!({"type": "datumAxis", "origin": round(pa), "dir": round(dir), "name": "Axis"});
+            if let Some([a, b]) = by.as_deref() {
+                f["through"] = json!({"kind": "points", "a": a, "b": b});
+            }
+            f
+        }
+        ("datum-point", [p]) => {
+            let mut f = json!({"type": "datumPoint", "point": round(p.at.to_array()), "name": "Point"});
+            if let Some(at) = &p.by {
+                f["at"] = at.clone();
+            }
+            f
+        }
+        _ => return Err(format!("{id} takes no points")),
+    };
+    Ok(Start { feature, need: Vec::new() })
+}
+
+fn picked_spots(picks: &[&Pick]) -> Vec<Spot> {
+    let spot_of = |p: &&Pick| Spot { at: spot(p).into(), by: point_refs(&[p]).pop() };
+    picks.iter().map(spot_of).collect()
+}
+
 pub const TOOLS: &[Tool] = &[
     t("primitive", "feature.box", |_, _| plain(json!({"type": "box", "length": 20, "width": 20, "height": 20}))),
     t("primitive-box", "feature.box", |_, _| plain(json!({"type": "box", "length": 20, "width": 20, "height": 20}))),
@@ -97,50 +172,29 @@ pub const TOOLS: &[Tool] = &[
     }),
     t("plane-points", "tool.planePoints", |_, s| {
         // The engine takes a face's centre, not the spot clicked, so only edge middles can be checked for a line.
-        let words = &i18n::t("tool.datum.need.pointEdges");
         let edges: Vec<&Pick> = s.of(PickKind::Edge).into_iter().take(3).collect();
         if edges.len() < 3 {
-            return Err(words.into());
+            return Err(i18n::t("tool.datum.need.pointEdges"));
         }
-        let points = point_refs(&edges);
-        let spots: Vec<glam::Vec3> = edges.iter().map(|p| spot(p).into()).collect();
-        let n = (spots[1] - spots[0]).cross(spots[2] - spots[0]);
-        if n.length() < 1e-6 {
-            return Err(i18n::t("tool.datum.need.pointsInLine"));
-        }
-        let n = n.normalize();
-        Ok(Start {
-            feature: json!({"type": "datumPlane", "plane": plane_def((n * n.dot(spots[0])).to_array(), n.to_array()),
-                "name": "Plane", "through": {"kind": "points", "points": points}}),
-            need: Vec::new(),
-        })
+        from_points("plane-points", &picked_spots(&edges))
     }),
     t("datum-point", "tool.datumPoint", |_, s| {
-        let (point, at) = match s.picks.first() {
-            Some(p @ Pick::Face { point, .. }) => (*point, Some(json!({"face": p.selector()}))),
-            Some(p @ Pick::Edge { mid, .. }) => (*mid, Some(json!({"edge": p.selector(), "t": 0.5}))),
-            _ => ([0.0; 3], None),
+        let spot = match s.picks.first() {
+            Some(p @ Pick::Face { point, .. }) => Spot { at: (*point).into(), by: Some(json!({"face": p.selector()})) },
+            Some(p @ Pick::Edge { mid, .. }) => {
+                Spot { at: (*mid).into(), by: Some(json!({"edge": p.selector(), "t": 0.5})) }
+            }
+            _ => Spot { at: glam::Vec3::ZERO, by: None },
         };
-        let mut f = json!({"type": "datumPoint", "point": round(point), "name": "Point"});
-        if let Some(at) = at {
-            f["at"] = at;
-        }
-        Ok(Start { feature: f, need: Vec::new() })
+        from_points("datum-point", &[spot])
     }),
     t("datum-axis", "tool.datumAxis", |_, s| {
         // The engine takes a face's centre, not the spot clicked, as for Plane Through Points.
         let on: Vec<&Pick> = s.of(PickKind::Edge).into_iter().take(2).collect();
-        let [a, b] = two(point_refs(&on), &i18n::t("tool.datum.need.axisEdges"))?;
-        let (pa, pb) = (spot(on[0]), spot(on[1]));
-        let dir = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
-        if dir.iter().all(|c| c.abs() < 1e-6) {
-            return Err(i18n::t("tool.datum.need.differentSpots"));
+        if on.len() < 2 {
+            return Err(i18n::t("tool.datum.need.axisEdges"));
         }
-        Ok(Start {
-            feature: json!({"type": "datumAxis", "origin": round(pa), "dir": round(dir), "name": "Axis",
-                "through": {"kind": "points", "a": a, "b": b}}),
-            need: Vec::new(),
-        })
+        from_points("datum-axis", &picked_spots(&on))
     }),
     t("datum-axis-edge", "tool.axisOnEdge", |_, s| {
         let words = &i18n::t("tool.datum.need.axisEdge");

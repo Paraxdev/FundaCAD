@@ -124,7 +124,7 @@ impl Viewport {
         let doc = match c.flip_doc() {
             Ok(doc) => doc,
             Err(e) => {
-                self.message = Some(e);
+                self.refuse(e, cx);
                 cx.notify();
                 return;
             }
@@ -142,7 +142,7 @@ impl Viewport {
             }
             Ok(None) => {}
             Err(e) => {
-                self.message = Some(e);
+                self.refuse(e, cx);
                 cx.notify();
                 return;
             }

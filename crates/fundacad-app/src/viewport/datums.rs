@@ -99,8 +99,9 @@ impl Viewport {
         let mut out = Vec::new();
         let mut rest = Vec::new();
         let marks = self.datum_marks();
-        let on_top =
-            self.sketch_ui.picking || self.tool.as_ref().and_then(|t| t.arm).is_some_and(|a| a.kind == PickKind::Plane);
+        let on_top = self.sketch_ui.picking
+            || self.section_aiming()
+            || self.tool.as_ref().and_then(|t| t.arm).is_some_and(|a| a.kind == PickKind::Plane);
         if marks.is_empty() {
             return (out, 0, on_top);
         }

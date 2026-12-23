@@ -1074,7 +1074,6 @@
   "inspect.print.summary": "{n, plural, =0 {Nichts zu beachten} one {# Punkt zu beachten} other {# Punkte zu beachten}}",
   "inspect.printEstimate": "Druckschätzung",
   "inspect.printability": "Druckbarkeit",
-  "inspect.section.pickFace": "Klicken Sie auf die Fläche, entlang der geschnitten wird",
   "interference.apart": "{distance} Abstand",
   "interference.apartSaid": "{pair}, {apart}",
   "interference.clashes": "Kollisionen",

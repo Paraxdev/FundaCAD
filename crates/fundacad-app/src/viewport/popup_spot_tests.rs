@@ -34,7 +34,16 @@ fn a_click_commits_the_popup_tools_and_a_circular_pattern_keeps_the_part_for_its
     assert!(click_commits("shell", true));
     assert!(click_commits("patternCircular", false));
     assert!(!click_commits("patternCircular", true));
-    assert!(!click_commits("fillet", false));
+    assert!(!click_commits("fillet", true));
+}
+
+#[test]
+fn a_click_on_nothing_commits_a_primitive_or_a_plugins_part_and_one_on_the_model_does_not() {
+    use super::click_commits;
+    for ty in ["box", "cylinder", "sphere", "boss", "fastener"] {
+        assert!(click_commits(ty, false), "{ty}");
+        assert!(!click_commits(ty, true), "{ty}");
+    }
 }
 
 fn block(id: &str, min: Vec3, max: Vec3) -> std::sync::Arc<crate::viewport::scene::Body> {

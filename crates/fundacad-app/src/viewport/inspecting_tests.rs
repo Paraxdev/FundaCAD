@@ -30,7 +30,10 @@ fn an_opened_document_starts_a_fresh_view_with_its_saved_cut() {
         serde_json::json!({ "origin": [3.0, -2.0, 5.0], "normal": [0.0, 1.0, 0.0], "side": -1 }),
     );
     let i = Inspecting::opened(Some(&doc));
-    assert_eq!(i.section, Some(Section { normal: Vec3::Y, offset: -2.0, anchor: -2.0, flip: false }));
+    assert_eq!(
+        i.section,
+        Some(Section { at: Vec3::new(3.0, -2.0, 5.0), normal: Vec3::Y, slide: 0.0, flip: false, ghost: 2 })
+    );
     assert_eq!((i.card, i.probes.len(), i.isolate.is_none()), (None, 0, true));
     assert_eq!(Inspecting::opened(Some(&serde_json::Map::new())).section, None);
     assert_eq!(Inspecting::opened(None).section, None);

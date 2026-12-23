@@ -391,14 +391,15 @@ impl Viewport {
                 }
                 return;
             }
+            let on_model = face.is_some() || edge.is_some();
             let pick = match arm.kind {
-                PickKind::Edge if arm.field == "axisRef" => edge.or(face),
+                PickKind::Edge if arm.field == "axisRef" => edge.or_else(|| face.clone()),
                 PickKind::Edge => edge,
-                PickKind::Face if self.arm_takes_plane() => self.plane_pick(position).or(face),
-                PickKind::Face | PickKind::Point => face,
+                PickKind::Face if self.arm_takes_plane() => self.plane_pick(position).or_else(|| face.clone()),
+                PickKind::Face | PickKind::Point => face.clone(),
                 PickKind::Body => body,
                 PickKind::Area => self.area_pick(position),
-                PickKind::Plane => self.plane_pick(position).or(face),
+                PickKind::Plane => self.plane_pick(position).or_else(|| face.clone()),
                 PickKind::Sketch => self.sketch_curve_pick(position),
             };
             match pick {
@@ -415,8 +416,8 @@ impl Viewport {
                         self.set_arm(None, cx);
                     }
                 }
-                None if arm.kind == PickKind::Area => {
-                    self.popup_click(false, cx);
+                None if arm.kind == PickKind::Area || (!on_model && self.holds_targets()) => {
+                    self.popup_click(on_model, cx);
                 }
                 None => {}
             }
@@ -428,7 +429,8 @@ impl Viewport {
         if (mods.ctrl || mods.shift) && self.regather_area(position, cx) {
             return;
         }
-        if self.blend_click(position, ranked.as_ref(), mods.shift, cx) {
+        let on_model = face.is_some() || edge.is_some();
+        if self.blend_click(position, ranked.as_ref(), on_model, mods.shift, cx) {
             return;
         }
         if self.carry_click(position, face.as_ref(), edge.is_some(), cx) {
@@ -442,7 +444,7 @@ impl Viewport {
                 cx.notify();
             }
         }
-        if self.popup_click(face.is_some() || edge.is_some(), cx) {
+        if self.popup_click(on_model, cx) {
             return;
         }
         let additive = mods.ctrl || mods.shift;

@@ -3,7 +3,6 @@ use gpui::*;
 
 use super::{button, choice, frame, line, rows, stepper, swatch, Prefs};
 use crate::i18n::{self, tr};
-use crate::inspect::section::{self, Section};
 use crate::inspect::{bedfit, clash, filament, measure, overhang, printcheck, props, spell};
 use crate::selection::Pick;
 use crate::shell::Shell;
@@ -53,7 +52,6 @@ impl Shell {
     pub(super) fn card(&self, t: &Theme, card: Card, cx: &mut Context<Self>) -> Stateful<Div> {
         match card {
             Card::Measure => self.measure_card(t, cx),
-            Card::Section => self.section_card(t, cx),
             Card::Properties => self.properties_card(t, cx),
             Card::Overhang => self.overhang_card(t, cx),
             Card::Interference => self.interference_card(t, cx),
@@ -94,63 +92,6 @@ impl Shell {
                         ))),
                 )
             })
-    }
-
-    fn section_card(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let v = self.viewport.read(cx);
-        let (centre, radius) = v.extent().unwrap_or((glam::Vec3::ZERO, 10.0));
-        let s = v.inspecting().section;
-        let picking = v.inspecting().section_face;
-        let step = section::step(radius);
-        let axis = s.map(|s| s.axis());
-        let mut axes = div().flex().gap(px(S_1));
-        for (i, name) in ["X", "Y", "Z"].into_iter().enumerate() {
-            axes = axes.child(choice(t, format!("section:{name}"), name, axis == Some(name)).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.viewport.update(cx, |v, cx| v.set_section(Some(Section::along(i, centre)), cx))
-                },
-            )));
-        }
-        axes = axes.child(
-            choice(t, "section:face", i18n::t("field.option.face"), picking || axis == Some("Face")).on_click(
-                cx.listener(move |this, _, _, cx| this.viewport.update(cx, |v, cx| v.pick_section_face(!picking, cx))),
-            ),
-        );
-        let vp = self.viewport.clone();
-        let offset = s.map_or(i18n::t("shell.section.off"), |s| format!("{} mm", spell(s.slide() as f64)));
-        frame(t, &i18n::t("rail.sectionView"), "inspect-section", cx)
-            .child(axes)
-            .when(picking, |d| {
-                d.child(text(t, FS_SMALL).text_color(t.accent).child(i18n::t("inspect.section.pickFace")))
-            })
-            .child(stepper(t, "section:offset", i18n::t("field.offset"), offset, move |dir, cx| {
-                vp.update(cx, |v, cx| {
-                    let s = v.inspecting().section.map(|s| Section { offset: s.offset + step * dir as f32, ..s });
-                    v.set_section(s, cx);
-                })
-            }))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(S_2))
-                    .child(button(t, "section:flip2", i18n::t("shell.section.flip"), false).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.viewport.update(cx, |v, cx| {
-                                let s = v.inspecting().section.map(|s| Section { flip: !s.flip, ..s });
-                                v.set_section(s, cx);
-                            })
-                        },
-                    )))
-                    .child(button(t, "section:off2", i18n::t("shell.section.off"), false).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.viewport.update(cx, |v, cx| {
-                                v.set_section(None, cx);
-                                v.open_card(None, cx);
-                            })
-                        },
-                    ))),
-            )
     }
 
     fn properties_card(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {

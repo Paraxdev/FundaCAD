@@ -1,0 +1,117 @@
+use gpui::{point, px, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
+use serde_json::json;
+
+use super::{Viewport, STATUS_HOLD};
+use crate::selection::Pick;
+use crate::shell::test_app::{open, wait};
+
+fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn slanted_box(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    let mut doc = crate::files::new_document();
+    doc.insert(
+        "features".into(),
+        json!([{"id": "f1", "type": "box", "length": 30.0, "width": 18.0, "height": 12.0},
+            {"id": "f2", "type": "move", "bodies": ["body1"], "dx": 7.0, "dy": -4.0, "dz": 3.0,
+             "rx": 10.0, "ry": 20.0, "rz": 35.0}]),
+    );
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    wait("the box", cx, |cx| v.read(cx).shows_model() && v.read(cx).message.is_none());
+}
+
+type Want<'a> = dyn Fn(Point<Pixels>, &Option<Pick>, bool) -> bool + 'a;
+
+/// A spot on the view for each of an edge and a flat face well inside it, and one off the model.
+fn spots(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> [Point<Pixels>; 3] {
+    cx.update(|_, cx| {
+        let v = v.read(cx);
+        let b = v.bounds;
+        let grid = |i: usize, j: usize| {
+            point(b.origin.x + b.size.width * (i as f32 / 200.), b.origin.y + b.size.height * (j as f32 / 200.))
+        };
+        let inside = |at: Point<Pixels>| {
+            [(-40., 0.), (40., 0.), (0., -40.), (0., 40.)]
+                .iter()
+                .all(|(x, y)| v.surface_hit(at + point(px(*x), px(*y))).is_some())
+        };
+        let at = |want: &Want| {
+            (50..150)
+                .flat_map(|j| (50..150).map(move |i| (i, j)))
+                .map(|(i, j)| grid(i, j))
+                .find(|at| {
+                    let (face, edge) = v.picks_ranked(*at, v.edge_reach());
+                    want(*at, &face, edge.is_some())
+                })
+                .unwrap()
+        };
+        [
+            at(&|_, f, e| f.is_some() && e),
+            at(&|p, f, e| f.is_some() && !e && inside(p)),
+            at(&|_, f, e| f.is_none() && !e),
+        ]
+    })
+}
+
+fn edges(v: &Entity<Viewport>, cx: &mut VisualTestContext, ty: &str) -> Vec<usize> {
+    cx.update(|_, cx| {
+        let list = v.read(cx).doc().unwrap()["features"].as_array().unwrap().clone();
+        list.iter().filter(|f| f["type"] == json!(ty)).map(|f| f["edges"].as_array().unwrap().len()).collect()
+    })
+}
+
+fn confirms(app: &mut TestAppContext, ty: &'static str) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    slanted_box(&v, cx);
+    let [edge, face, off] = spots(&v, cx);
+    cx.update(|_, cx| crate::shell::start_tool(&v, crate::tools::tool(ty).unwrap(), cx));
+    cx.run_until_parked();
+
+    click(cx, off);
+    assert!(cx.update(|_, cx| v.read(cx).running().is_some()), "nothing picked yet, so nothing to confirm");
+    click(cx, edge);
+    click(cx, face);
+    assert!(cx.update(|_, cx| v.read(cx).running().is_some()), "a click on the part is a miss, not a yes");
+    assert_eq!(edges(&v, cx, ty), [1]);
+    let kept = cx.update(|_, cx| v.read(cx).said.clone());
+    assert!(kept.as_ref().is_some_and(|s| s.contains("1 edge kept")), "{kept:?}");
+    cx.executor().advance_clock(STATUS_HOLD * 2);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| v.read(cx).said.clone()), kept, "it holds while the tool runs");
+
+    click(cx, off);
+    assert!(cx.update(|_, cx| v.read(cx).running().is_none()));
+    assert_eq!(edges(&v, cx, ty), [1]);
+    assert_eq!(cx.update(|_, cx| v.read(cx).said.clone()), None);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(edges(&v, cx, ty), Vec::<usize>::new(), "one undo step");
+}
+
+#[gpui::test]
+fn a_click_beside_the_model_confirms_a_fillet(app: &mut TestAppContext) {
+    confirms(app, "fillet");
+}
+
+#[gpui::test]
+fn a_click_beside_the_model_confirms_a_chamfer(app: &mut TestAppContext) {
+    confirms(app, "chamfer");
+}
+
+#[gpui::test]
+fn the_add_edge_hint_holds_until_the_tool_ends(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    slanted_box(&v, cx);
+    cx.update(|_, cx| crate::shell::start_tool(&v, crate::tools::tool("fillet").unwrap(), cx));
+    cx.run_until_parked();
+    cx.update(|_, cx| v.update(cx, |v, cx| v.add_blend_edge(cx)));
+    cx.executor().advance_clock(STATUS_HOLD * 2);
+    cx.run_until_parked();
+    let said = cx.update(|_, cx| v.read(cx).said.clone());
+    assert_eq!(said.as_deref(), Some("Click an edge in the view to add it to the fillet"));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.finish(false, cx)));
+    assert_eq!(cx.update(|_, cx| v.read(cx).said.clone()), None);
+}

@@ -157,7 +157,7 @@ impl super::Viewport {
             .display
             .shows(OverlayKind::Grid)
             .then(|| Grid::at(self.camera.target, self.camera.per_pixel(h), w.hypot(h), accent));
-        let picking = self.sketch_ui.picking;
+        let picking = self.sketch_ui.picking || self.section_aiming();
         let mut triad = if self.display.shows(OverlayKind::Origin) {
             let diagonal = (!self.scene.bodies.is_empty()).then_some(self.radius * 2.0);
             triad(&View::new(&self.camera, h), diagonal, super::origin_tiles::triad_min_scale(picking))

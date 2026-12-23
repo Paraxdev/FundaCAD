@@ -313,7 +313,7 @@ impl Viewport {
     /// A Shift press on the selected image starts a drag, true when it took the press. Asked after the sketch and the
     /// gizmo, and never while a tool runs, as FundaCAD 1's toolBusy.
     pub(super) fn ref_drag_press(&mut self, position: Point<Pixels>, shift: bool) -> bool {
-        let busy = self.tool.is_some() || self.sketch.is_some() || self.sketch_ui.picking;
+        let busy = self.tool.is_some() || self.sketch.is_some() || self.sketch_ui.picking || self.section_aiming();
         if !shift || busy || !self.display.shows(OverlayKind::References) {
             return false;
         }

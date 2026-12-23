@@ -113,6 +113,7 @@ impl Viewport {
             return;
         }
         self.end_plane_pick();
+        self.point_pick = None;
         match self.sketch_route() {
             Route::Selected(spec) => {
                 // FC1 drops the selection so no stale press/pull offer sits behind the sketch.
@@ -129,6 +130,7 @@ impl Viewport {
 
     /// Starts a new sketch on `plane`, a named plane or a plane def, and opens it.
     pub fn new_sketch(&mut self, plane: Value, cx: &mut Context<Self>) {
+        self.point_pick = None;
         let made = std::sync::Arc::new(std::sync::Mutex::new(None));
         let out = made.clone();
         let r = self.edit_step(
@@ -157,6 +159,7 @@ impl Viewport {
             return;
         };
         self.blend_before_step(cx);
+        self.point_pick = None;
         if self.sketch.is_none() {
             let heading = self.motion.heading().unwrap_or(&self.camera);
             self.pre_sketch = Some((heading.yaw, heading.pitch));
@@ -271,14 +274,22 @@ impl Viewport {
     }
 
     pub(super) fn to_screen(&self, w: Vec3) -> Option<Point<Pixels>> {
+        self.projector()(w)
+    }
+
+    /// `to_screen` for many points of one frame, with the camera's matrix worked out once.
+    pub(super) fn projector(&self) -> impl Fn(Vec3) -> Option<Point<Pixels>> {
         let b = self.bounds;
         let (wd, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
-        let clip = self.camera.projection(wd / h) * self.camera.view() * w.extend(1.0);
-        if clip.w <= 1e-6 {
-            return None;
+        let matrix = self.camera.projection(wd / h) * self.camera.view();
+        move |w| {
+            let clip = matrix * w.extend(1.0);
+            if clip.w <= 1e-6 {
+                return None;
+            }
+            let ndc = Vec2::new(clip.x / clip.w, clip.y / clip.w);
+            Some(point(b.origin.x + px((ndc.x + 1.0) * 0.5 * wd), b.origin.y + px((1.0 - ndc.y) * 0.5 * h)))
         }
-        let ndc = Vec2::new(clip.x / clip.w, clip.y / clip.w);
-        Some(point(b.origin.x + px((ndc.x + 1.0) * 0.5 * wd), b.origin.y + px((1.0 - ndc.y) * 0.5 * h)))
     }
 
     pub(super) fn sketch_point(&self, position: Point<Pixels>) -> Option<DVec2> {
@@ -830,8 +841,10 @@ impl Viewport {
 
     /// Esc's carried part and sketch layers, true when one took the press. The shell's escape command asks this first.
     pub fn escape_local(&mut self, cx: &mut Context<Self>) -> bool {
-        self.gizmo_escape(cx)
+        self.point_pick_escape(cx)
+            || self.gizmo_escape(cx)
             || self.push_escape(cx)
+            || self.section_escape(cx)
             || self.ref_escape(cx)
             || self.stop_pick_escape(cx)
             || self.carry_cancel(cx)
@@ -1151,7 +1164,7 @@ impl Viewport {
     pub(super) fn sketch_layer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sketch_sync(cx);
         let t = crate::theme::ActiveTheme::theme(&**cx).clone();
-        if self.sketch_ui.picking {
+        if self.sketch_ui.picking || self.section_aiming() {
             let hex = |c: crate::theme::color::Rgb| {
                 let ch = |v: f32| ((v * 255.0).round() as u32).min(255);
                 (ch(c.r) << 16) | (ch(c.g) << 8) | ch(c.b)

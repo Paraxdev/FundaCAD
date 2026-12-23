@@ -3,9 +3,11 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
+use crate::i18n::t;
+
 /// A path to save to, None when the user backed out.
 pub fn pick_save_path(dir: &Path, suggested: &str) -> impl Future<Output = Option<PathBuf>> + 'static {
-    let dialog = rfd::AsyncFileDialog::new().set_title("Export").set_directory(dir).set_file_name(suggested);
+    let dialog = rfd::AsyncFileDialog::new().set_title(t("export.title")).set_directory(dir).set_file_name(suggested);
     async move { dialog.save_file().await.map(|f| f.path().to_path_buf()) }
 }
 
@@ -16,7 +18,7 @@ pub fn pick_open_paths(exts: &'static [&'static str], multiple: bool) -> impl Fu
     let scripted = std::env::var("FUNDA_SHOT_OPEN").ok();
     #[cfg(not(feature = "shot"))]
     let scripted: Option<String> = None;
-    let dialog = rfd::AsyncFileDialog::new().add_filter("Supported files", exts);
+    let dialog = rfd::AsyncFileDialog::new().add_filter(t("files.filter.allSupported"), exts);
     async move {
         if let Some(path) = scripted {
             return keep_exts(vec![PathBuf::from(path)], exts);

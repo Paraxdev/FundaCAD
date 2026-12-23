@@ -1,6 +1,9 @@
 //! The document's file: New, Open, Save and Save As, the unsaved changes guard, the window title and recent files.
 
 pub mod drop;
+#[cfg(test)]
+#[path = "import_as_new_tests.rs"]
+mod import_as_new_tests;
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -13,6 +16,7 @@ mod thumbnail_tests;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use fundacad_client::transfer::files::{route_dropped_name, DropAction, IMPORT_EXTS};
 use fundacad_client::Doc;
 use gpui::*;
 use serde_json::{json, Value};
@@ -390,6 +394,13 @@ impl Files {
         }
     }
 
+    /// Shows a new document whose session was started beside the open one, once it has something to hold.
+    pub fn show_new(&mut self, waiting: crate::engine::Waiting, window: &mut Window, cx: &mut Context<Self>) {
+        self.viewport.update(cx, |v, cx| v.open_waiting(waiting, cx));
+        self.mark_saved(None, window, cx);
+        opened(true, cx);
+    }
+
     fn write_now(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let viewport = self.viewport.read(cx);
         let Some(doc) = viewport.doc_for_save() else {
@@ -411,15 +422,22 @@ impl Files {
     }
 }
 
-/// Opens the command line's file, or an empty untitled document.
+fn imports(path: &Path) -> bool {
+    route_dropped_name(&path.to_string_lossy()) == DropAction::Import
+}
+
+/// Opens the command line's file, or an empty untitled document, which a mesh or CAD file is imported into.
 pub fn start(files: &Entity<Files>, window: &mut Window, cx: &mut App) {
     let path = cx.try_global::<Startup>().and_then(|s| s.0.clone());
     files.update(cx, |f, cx| {
-        let opened = path.is_some_and(|p| f.open_now(&p, window, cx));
+        let opened = path.as_ref().is_some_and(|p| !imports(p) && f.open_now(p, window, cx));
         if !opened {
             f.new_now(None, window, cx);
         }
     });
+    if let Some(p) = path.filter(|p| imports(p)) {
+        drop::open_paths(vec![p], window, cx);
+    }
 }
 
 /// Any New or Open the person asked for closes Home, once it went through, as in FC1.
@@ -480,8 +498,9 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
             }
             let mut dialog = rfd::AsyncFileDialog::new()
                 .set_title(Label::Command("command.open").text().to_string())
+                .add_filter(t("files.filter.allSupported"), &openable())
                 .add_filter(t("files.filter.document"), &DOC_EXTS)
-                .add_filter(t("files.filter.stl"), &["stl"])
+                .add_filter(t("files.filter.meshCad"), &IMPORT_EXTS)
                 .add_filter(t("plugins.bundleFilter"), &[crate::plugins::package::EXT]);
             if let Some(dir) = dir {
                 dialog = dialog.set_directory(dir);
@@ -492,9 +511,23 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
                 let _ = cx.update(|window, cx| crate::plugins::open_package(&path, window, cx));
                 return;
             }
+            if imports(&path) {
+                import_as_new(path, cx);
+                return;
+            }
             let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.open_now(&path, window, cx)), cx));
         })
         .detach();
+}
+
+/// Every extension Open takes, the first filter of its dialog.
+fn openable() -> Vec<&'static str> {
+    DOC_EXTS.iter().chain(&IMPORT_EXTS).copied().chain([crate::plugins::package::EXT]).collect()
+}
+
+/// A mesh or CAD file as a new document of its own, once unsaved changes may go.
+fn import_as_new(path: PathBuf, cx: &mut AsyncWindowContext) {
+    let _ = cx.update(|window, cx| crate::shell::import_as_new(path, window, cx));
 }
 
 /// Opens a recent file. One that is gone stays in the list until the person removes it, it may be on a drive that is
@@ -526,17 +559,9 @@ pub async fn open_guarded(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWi
     .unwrap_or(false)
 }
 
-/// A new empty document once unsaved changes may go. True when it is on screen.
-pub async fn new_guarded(files: &Entity<Files>, cx: &mut AsyncWindowContext) -> bool {
-    if !may_discard(files, t("document.discard.newDocument"), cx).await {
-        return false;
-    }
-    cx.update(|window, cx| {
-        let ok = files.update(cx, |f, cx| f.new_now(None, window, cx));
-        opened(ok, cx);
-        ok
-    })
-    .unwrap_or(false)
+/// Whether a new document may take the open one's place, asked before unsaved changes are lost.
+pub async fn may_start_new(files: &Entity<Files>, cx: &mut AsyncWindowContext) -> bool {
+    may_discard(files, t("document.discard.newDocument"), cx).await
 }
 
 /// The document at `path` on screen for a version to come back into: the open one as it is, unsaved versions and

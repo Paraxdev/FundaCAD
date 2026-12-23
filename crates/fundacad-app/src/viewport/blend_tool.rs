@@ -205,7 +205,7 @@ impl Viewport {
     /// Add edge, FC1's promptAddMember: a click on an edge already adds it, so this only says so.
     pub fn add_blend_edge(&mut self, cx: &mut Context<Self>) {
         let Some(m) = self.blend_members() else { return };
-        self.say(tr!("fillet.addPrompt", kind = m.kind), cx);
+        self.hint(tr!("fillet.addPrompt", kind = m.kind), cx);
     }
 
     /// The running blend's saved edges, None when no fillet or chamfer runs.
@@ -354,20 +354,22 @@ impl Viewport {
     }
 
     /// A click on the view while a fillet or chamfer runs with no pick armed, see `toggle`. A member drops with its
-    /// tangent chain, an edge joins with its own unless `single`. False with no blend, true when the click goes no
-    /// further, as a miss neither selects nor commits.
+    /// tangent chain, an edge joins with its own unless `single`. A miss on the part changes nothing, one beside it
+    /// confirms. False with no blend, true when the click goes no further.
     pub(super) fn blend_click(
         &mut self,
         position: gpui::Point<Pixels>,
         edge: Option<&EdgeHit>,
+        on_model: bool,
         single: bool,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some((entries, t)) = self.blend_toggle(position, edge) else { return false };
         let change = match t {
+            Toggle::Keep if !on_model && self.popup_click(false, cx) => return true,
             Toggle::Keep => {
                 let kind = self.blend_members().map(|m| m.kind).unwrap_or_default();
-                self.say(tr!("tool.fillet.miss", n = entries.len(), kind = kind), cx);
+                self.hint(tr!("tool.fillet.miss", n = entries.len(), kind = kind), cx);
                 return true;
             }
             Toggle::Drop(i) => Change::Drop(self.picking.ghosts.chains.mates(&entries, i)),

@@ -327,7 +327,7 @@ pub fn compose(f: &mut Value, pivot: DVec3, rot: DQuat, travel: DVec3) {
     }
 }
 
-fn snap(v: f64, step: f64) -> f64 {
+pub(super) fn snap(v: f64, step: f64) -> f64 {
     clean((v / step).round() * step)
 }
 
@@ -398,7 +398,7 @@ pub fn outline(kind: Kind, at: Vec3, world_per_px: f32) -> Vec<(Handle, Vec<Vec3
         .collect()
 }
 
-fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+pub(super) fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let ab = b - a;
     let t = if ab.length_squared() < 1e-6 { 0.0 } else { ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) };
     p.distance(a + ab * t)
@@ -1213,7 +1213,7 @@ impl Viewport {
             return;
         }
         if let Err(e) = self.edit(move |d| parts::set_companion(d, &id, &sid, s, about), cx) {
-            self.message = Some(e);
+            self.refuse(e, cx);
         }
     }
 
@@ -1262,18 +1262,8 @@ impl Viewport {
             cands.extend(parts::edge_points(&super::edges::polylines(&b.source)));
         }
         if let Some(h) = self.pick_ray(o, d) {
-            if let Some(b) = self.scene.bodies.get(h.body) {
-                let at = |i: u32| b.vertices.get(i as usize).map(|v| (v.face, Vec3::from(v.position)));
-                let tris: Vec<[Vec3; 3]> = b
-                    .indices
-                    .chunks_exact(3)
-                    .filter_map(|t| {
-                        let [(fa, p0), (_, p1), (_, p2)] = [at(t[0])?, at(t[1])?, at(t[2])?];
-                        (fa == h.face).then_some([p0, p1, p2])
-                    })
-                    .collect();
-                cands.extend(parts::centre(&tris).map(|c| (c, parts::PointKind::Centre)));
-            }
+            let centre = self.scene.bodies.get(h.body).and_then(|b| face_centre(b, h.face));
+            cands.extend(centre.map(|c| (c, parts::PointKind::Centre)));
             cands.push((h.point, parts::PointKind::Surface));
         }
         let to = |p: Vec3| self.to_screen(p).map(|s| Vec2::new(s.x.as_f32(), s.y.as_f32()));
@@ -1299,7 +1289,7 @@ impl Viewport {
         }
         let f = f.clone();
         self.edit(move |d| tools::replace(d, &id, f.clone()), cx).unwrap_or_else(|e| {
-            self.message = Some(e);
+            self.refuse(e, cx);
             None
         })
     }
@@ -1325,7 +1315,7 @@ impl Viewport {
         match session.edit(move |d| parts::set_companion(d, &id, &sid, [1.0; 3], Vec3::ZERO)) {
             Ok(Some(_)) => self.changes += 1,
             Ok(None) => {}
-            Err(e) => self.message = Some(e),
+            Err(e) => self.refuse(e, cx),
         }
         cx.notify();
     }
@@ -1402,6 +1392,20 @@ impl Viewport {
         let copy = f.get("type").and_then(Value::as_str) == Some("duplicate");
         (kind(f)? == Kind::Move).then(|| crate::i18n::tr!("tool.move.bodyIdle", resize = !copy))
     }
+}
+
+/// The area weighted centre of face `face` of `b`.
+pub(super) fn face_centre(b: &super::scene::SceneBody, face: u32) -> Option<Vec3> {
+    let at = |i: u32| b.vertices.get(i as usize).map(|v| (v.face, Vec3::from(v.position)));
+    let tris: Vec<[Vec3; 3]> = b
+        .indices
+        .chunks_exact(3)
+        .filter_map(|t| {
+            let [(fa, p0), (_, p1), (_, p2)] = [at(t[0])?, at(t[1])?, at(t[2])?];
+            (fa == face).then_some([p0, p1, p2])
+        })
+        .collect();
+    parts::centre(&tris)
 }
 
 impl Gizmo {
