@@ -3,6 +3,8 @@
 
 pub(in crate::shell) mod custom_env;
 mod materials;
+#[cfg(test)]
+mod node_perf_tests;
 mod node_previews;
 pub(super) mod previews;
 pub(crate) mod ramp_editor;
