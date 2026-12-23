@@ -1107,6 +1107,7 @@
   "items.empty.sketches": "Aún no hay bocetos",
   "items.eye.help": "Mostrar u ocultar · arrastre sobre los ojos para mostrar u ocultar varios · Alt+clic muestra solo este",
   "items.eye.name": "{hidden, select, yes {Mostrar {label}} other {Ocultar {label}}}",
+  "items.eye.tip": "Clic para mostrar u ocultar · Alt+clic muestra solo este",
   "items.filter.all": "Todos los elementos",
   "items.filter.bodies": "Cuerpos",
   "items.filter.label": "Mostrar solo un tipo de elemento",

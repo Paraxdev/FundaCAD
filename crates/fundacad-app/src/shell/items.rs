@@ -977,12 +977,15 @@ impl Shell {
         let label: AnyElement = match self.rename_box(t, &node.k, cx) {
             Some(b) => b,
             None => text(t, FS_BODY)
+                .id(SharedString::from(format!("name-{}", node.k)))
+                .debug_selector(|| format!("name-{}", node.k))
                 .flex_1()
                 .min_w_0()
                 .truncate()
                 .text_color(color)
                 .when(folder, |d| d.font_weight(W_SEMIBOLD))
                 .when(node.suppressed, |d| d.line_through())
+                .tooltip(crate::ui::tooltip::text(node.label.clone()))
                 .child(node.label.clone())
                 .into_any_element(),
         };
@@ -1034,6 +1037,7 @@ impl Shell {
                 .items_center()
                 .justify_center()
                 .rounded(px(FLOAT_CHIP_RADIUS))
+                .tooltip(crate::ui::tooltip::text(i18n::t("items.eye.tip")))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, _, cx| {

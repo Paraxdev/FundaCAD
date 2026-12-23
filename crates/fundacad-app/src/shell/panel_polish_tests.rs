@@ -182,3 +182,11 @@ fn a_parameter_box_evaluates_units_and_keeps_what_it_refuses(app: &mut TestAppCo
     assert_eq!((r.text(key).as_str(), r.problem(key)), ("2.5", None), "another document");
     r.keys("escape");
 }
+
+#[gpui::test]
+fn long_names_and_eyes_have_tooltips(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    assert!(r.tip("name-b:body1"));
+    assert!(r.tip("eye-b:body1"));
+    assert!(r.tip("param-name-wall"));
+}

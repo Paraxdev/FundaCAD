@@ -167,7 +167,16 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name_ink: Hsla = if r.problem.is_some() { t.error.into() } else { t.text_dim.into() };
-        let name = div().flex_none().w(relative(0.38)).min_w_0().truncate().text_color(name_ink).child(r.name.clone());
+        let name = div()
+            .id(SharedString::from(format!("param-name-{}", r.name)))
+            .debug_selector(|| format!("param-name-{}", r.name))
+            .flex_none()
+            .w(relative(0.38))
+            .min_w_0()
+            .truncate()
+            .text_color(name_ink)
+            .tooltip(crate::ui::tooltip::text(r.name.clone()))
+            .child(r.name.clone());
         let value: AnyElement = if !r.editable {
             div()
                 .flex_1()

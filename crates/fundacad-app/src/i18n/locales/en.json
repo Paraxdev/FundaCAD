@@ -1107,6 +1107,7 @@
   "items.empty.sketches": "No sketches yet",
   "items.eye.help": "Show/hide · drag across eyes to show or hide many · Alt+click to show only this",
   "items.eye.name": "{hidden, select, yes {Show {label}} other {Hide {label}}}",
+  "items.eye.tip": "Click to show or hide · Alt+click to show only this",
   "items.filter.all": "All items",
   "items.filter.bodies": "Bodies",
   "items.filter.label": "Show only one kind of item",

@@ -1107,6 +1107,7 @@
   "items.empty.sketches": "暂无草图",
   "items.eye.help": "显示或隐藏 · 拖过多个眼睛图标可一次显示或隐藏多个 · Alt+单击仅显示此项",
   "items.eye.name": "{hidden, select, yes {显示{label}} other {隐藏{label}}}",
+  "items.eye.tip": "单击显示或隐藏 · Alt+单击仅显示此项",
   "items.filter.all": "所有项目",
   "items.filter.bodies": "实体",
   "items.filter.label": "仅显示一类项目",

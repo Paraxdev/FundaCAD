@@ -1107,6 +1107,7 @@
   "items.empty.sketches": "Noch keine Skizzen",
   "items.eye.help": "Ein- und ausblenden · über die Augen ziehen, um viele ein- oder auszublenden · Alt+Klick zeigt nur dieses",
   "items.eye.name": "{hidden, select, yes {{label} einblenden} other {{label} ausblenden}}",
+  "items.eye.tip": "Klick blendet ein oder aus · Alt+Klick zeigt nur dieses",
   "items.filter.all": "Alle Elemente",
   "items.filter.bodies": "Körper",
   "items.filter.label": "Nur eine Art von Elementen anzeigen",
