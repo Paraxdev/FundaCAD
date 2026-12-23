@@ -227,3 +227,16 @@ fn a_rename_finished_by_clicking_a_field_leaves_focus_there(app: &mut TestAppCon
     let has_keys = |r: &mut Rig| r.cx.update(|window, cx| r.s.read(cx).items.has_keys(window));
     assert!(has_keys(&mut r), "Enter gives the keys back to the panel");
 }
+
+#[gpui::test]
+fn the_small_buttons_have_tooltips_and_disabled_ones_are_plain(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, features()) else { return };
+    for name in ["skipStart", "stepBack"] {
+        assert!(r.tip(format!("transport-{name}").leak()), "{name}");
+    }
+    for name in ["stepForward", "skipEnd"] {
+        assert!(r.tip(format!("transport-{name}-off").leak()), "{name} at the end");
+    }
+    assert!(r.tip("items-more"));
+    assert!(r.tip("params-setup"));
+}

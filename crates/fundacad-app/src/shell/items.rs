@@ -1206,12 +1206,13 @@ impl Shell {
         }
         rows.splice(at..at, params);
         rows.extend(self.ref_image_rows(t, cx));
-        let more = icon_button(t, "items-more", "more", 24., 15., t.text_mute).on_click(cx.listener(
-            |this, ev: &ClickEvent, _, cx| {
+        let more = icon_button(t, "items-more", "more", 24., 15., t.text_mute)
+            .debug_selector(|| "items-more".into())
+            .tooltip(crate::ui::tooltip::text(i18n::t("items.more.tip")))
+            .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
                 this.items.menu = Some(Menu::More(ev.position()));
                 cx.notify();
-            },
-        ));
+            }));
         let menu = self.items_menu(t, cx);
         card.track_focus(&self.items.focus)
             .on_key_down(cx.listener(Self::key_down))

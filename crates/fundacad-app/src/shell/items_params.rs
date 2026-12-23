@@ -90,10 +90,13 @@ impl Shell {
     }
 
     fn param_head(&self, t: &Theme, collapsed: bool, warn: bool, count: usize, cx: &mut Context<Self>) -> AnyElement {
-        let setup = icon_button(t, "params-setup", "properties", 22., 14., t.text_mute).on_click(|_, window, cx| {
-            cx.stop_propagation();
-            crate::commands::run("parameter-setup", window, cx);
-        });
+        let setup = icon_button(t, "params-setup", "properties", 22., 14., t.text_mute)
+            .debug_selector(|| "params-setup".into())
+            .tooltip(crate::ui::tooltip::text(i18n::t("extraParams.title.setup")))
+            .on_click(|_, window, cx| {
+                cx.stop_propagation();
+                crate::commands::run("parameter-setup", window, cx);
+            });
         div()
             .id("row-f:Parameters")
             .flex_none()

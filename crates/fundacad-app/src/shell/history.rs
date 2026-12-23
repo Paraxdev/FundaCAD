@@ -42,19 +42,35 @@ impl Shell {
         let m = doc.marker;
         let transport = div().flex().gap(px(S_0)).px(px(S_3)).pb(px(S_2)).children(
             [
-                ("skipStart", back, 0),
-                ("stepBack", back, m.saturating_sub(1)),
-                ("stepForward", forward, m + 1),
-                ("skipEnd", forward, doc.features.len()),
+                ("skipStart", "history.transport.start", back, 0),
+                ("stepBack", "history.transport.back", back, m.saturating_sub(1)),
+                ("stepForward", "history.transport.forward", forward, m + 1),
+                ("skipEnd", "history.transport.end", forward, doc.features.len()),
             ]
-            .map(|(name, on, to)| {
-                icon_button(t, name, name, 24., 12., t.text_mute).rounded(px(R_MD)).map(|d| {
-                    if on {
-                        d.bg(t.float_chip_bg).on_click(cx.listener(move |this, _, _, cx| this.roll_to(to, cx)))
-                    } else {
-                        d.opacity(0.4)
-                    }
-                })
+            .map(|(name, tip, on, to)| {
+                let tip = crate::ui::tooltip::text(i18n::t(tip));
+                if on {
+                    return icon_button(t, name, name, 24., 12., t.text_mute)
+                        .debug_selector(|| format!("transport-{name}"))
+                        .rounded(px(R_MD))
+                        .bg(t.float_chip_bg)
+                        .tooltip(tip)
+                        .on_click(cx.listener(move |this, _, _, cx| this.roll_to(to, cx)))
+                        .into_any_element();
+                }
+                // Not an icon_button, whose hover wash would promise a click.
+                div()
+                    .id(name)
+                    .debug_selector(|| format!("transport-{name}-off"))
+                    .size(px(t.hit(24.)))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.4)
+                    .tooltip(tip)
+                    .child(icon(name, 12., t.text_mute))
+                    .into_any_element()
             }),
         );
         let ids = self.row_ids();
