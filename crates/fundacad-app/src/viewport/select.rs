@@ -162,6 +162,11 @@ impl Viewport {
         &self.picking.selection
     }
 
+    /// Bumped by every change of the selection, and by a click on nothing.
+    pub fn selection_revision(&self) -> u64 {
+        self.picking.revision
+    }
+
     pub fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.picking.filter = filter;
         self.say(tr!("viewport.filterSaid", filter = filter.label()), cx);
@@ -459,8 +464,10 @@ impl Viewport {
             return;
         }
         let before = self.picking.selection.clone();
+        // Counted even with nothing picked, as an Items row the view cannot show clears by it too.
+        let cleared = pick.is_none() && !additive;
         self.picking.selection.click(pick, mods);
-        if before != self.picking.selection {
+        if cleared || before != self.picking.selection {
             self.picking.revision += 1;
             cx.notify();
         }

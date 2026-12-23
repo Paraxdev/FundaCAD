@@ -115,6 +115,22 @@ impl Rig<'_> {
     fn picks(&mut self) -> Vec<Pick> {
         self.cx.update(|_, cx| self.v.read(cx).selection().picks.clone())
     }
+    /// A spot on `body`, or off every body, clear of the panels.
+    fn spot(&mut self, body: Option<&str>) -> Point<Pixels> {
+        self.cx.update(|_, cx| {
+            let v = self.v.read(cx);
+            let on = |at: Point<Pixels>| v.surface_hit(at).map(|(_, _, body)| body);
+            // From the bottom, clear of the move arrows a picked body stands under.
+            (40..190)
+                .rev()
+                .flat_map(|j| (90..230).map(move |i| point(px(i as f32 * 5.), px(j as f32 * 5.))))
+                .find(|at| {
+                    let around = [(-8., 0.), (8., 0.), (0., -8.), (0., 8.), (0., 0.)];
+                    around.iter().all(|(x, y)| on(*at + point(px(*x), px(*y))).as_deref() == body)
+                })
+                .expect("a spot")
+        })
+    }
     /// Puts the caret in the field `key` with its text marked, as a click and Ctrl A do.
     fn enter(&mut self, key: &str) {
         self.cx.update(|window, cx| {
@@ -272,6 +288,47 @@ fn escapes(r: &mut Rig, key: &str) {
     assert_ne!(r.doc(), before, "Enter still writes {key}");
     r.undo();
     assert_eq!(r.doc(), before, "{key}");
+}
+
+#[gpui::test]
+fn items_rows_light_for_what_the_view_has_picked(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    let (box_, cylinder, off) = (r.spot(Some("body1")), r.spot(Some("body2")), r.spot(None));
+    r.press(box_, MouseButton::Left, Modifiers::none());
+    assert_eq!((r.picks(), r.items()), (vec![Pick::Body { body: "body1".into() }], vec!["b:body1".to_string()]));
+    let filter = r.cx.update(|_, cx| r.s.read(cx).selection_seeds(cx).all());
+    assert_eq!(filter, ["f1"], "History follows the body");
+    r.press(cylinder, MouseButton::Left, Modifiers::control());
+    assert_eq!(r.items(), ["b:body1", "b:body2"]);
+    r.press(off, MouseButton::Left, Modifiers::none());
+    assert_eq!((r.picks(), r.items()), (vec![], vec![]));
+
+    r.click("row-b:body2");
+    r.press(box_, MouseButton::Left, Modifiers::none());
+    assert_eq!(r.items(), ["b:body1"], "the row picked before goes out");
+    r.keys("escape");
+    assert_eq!((r.picks(), r.items()), (vec![], vec![]));
+
+    r.click("row-o:XZ");
+    assert_eq!(r.items(), ["o:XZ"], "a row picked here stands");
+    r.press(off, MouseButton::Left, Modifiers::none());
+    assert_eq!(r.items(), Vec::<String>::new());
+}
+
+#[gpui::test]
+fn a_selected_light_lights_its_row_alone(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.click("row-b:body1");
+    let v = r.v.clone();
+    r.cx.update(|_, cx| v.update(cx, |v, cx| v.select_light(Some("l2".into()), cx)));
+    r.redraw();
+    assert_eq!(r.items(), ["l:l2"]);
+    r.cx.update(|_, cx| v.update(cx, |v, cx| v.select_light(None, cx)));
+    r.redraw();
+    assert_eq!(r.items(), Vec::<String>::new());
+    r.click("row-l:l1");
+    r.ctrl_click("row-l:l2");
+    assert_eq!(r.items(), ["l:l1", "l:l2"], "several lights picked here stand");
 }
 
 #[gpui::test]

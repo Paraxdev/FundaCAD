@@ -256,11 +256,12 @@ impl Shell {
         if opened != self.opened {
             self.opened = opened;
             self.timeline.opened_other();
-            self.items.opened_other();
+            self.items.opened_other(self.viewport.read(cx));
             self.close_choice_list();
             cx.defer_in(window, |this, window, cx| this.check_links(true, window, cx));
         }
         self.select_committed(cx);
+        self.items_follow_view(cx);
         let viewport = self.viewport.read(cx);
         // An STL has no steps, so History empties instead of keeping the last document's.
         let empty = Doc::new();

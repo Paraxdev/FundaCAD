@@ -23,6 +23,7 @@ use crate::theme::{
 };
 use crate::ui::{float_card, icon, icon_button, solid_card, text};
 use crate::viewport::scene::Body;
+use crate::viewport::Viewport;
 
 pub(super) const WIDTH: f32 = 264.;
 const ROW: f32 = 33.;
@@ -213,6 +214,8 @@ pub(super) struct ItemsState {
     renaming: Option<Renaming>,
     focus: FocusHandle,
     pub(super) geo: GeoState,
+    /// The view's picks the rows last followed, its selection's revision and its light.
+    followed: (u64, Option<String>),
 }
 
 impl ItemsState {
@@ -227,6 +230,7 @@ impl ItemsState {
             renaming: None,
             focus: cx.focus_handle(),
             geo: GeoState::default(),
+            followed: Default::default(),
         }
     }
 
@@ -240,11 +244,30 @@ impl ItemsState {
     }
 
     /// Row keys such as b:body1 repeat across documents, so none may carry over.
-    pub(super) fn opened_other(&mut self) {
+    pub(super) fn opened_other(&mut self, v: &Viewport) {
         self.selection = Selection::default();
         self.renaming = None;
         self.close_menu();
+        self.followed = view_picks(v);
     }
+}
+
+fn view_picks(v: &Viewport) -> (u64, Option<String>) {
+    (v.selection_revision(), v.selected_light().map(str::to_owned))
+}
+
+/// The row of each pick that has one. A face, an edge or a sketch's area has none.
+pub(super) fn pick_keys(picks: &[Pick]) -> Vec<String> {
+    picks
+        .iter()
+        .filter_map(|p| match p {
+            Pick::Body { body } => Some(format!("b:{body}")),
+            Pick::Sketch { feature } => Some(format!("s:{feature}")),
+            Pick::Plane { id } if matches!(id.as_str(), "XY" | "XZ" | "YZ") => Some(format!("o:{id}")),
+            Pick::Plane { id } => Some(format!("p:{id}")),
+            Pick::Face { .. } | Pick::Edge { .. } | Pick::Area { .. } => None,
+        })
+        .collect()
 }
 
 fn mods(m: &Modifiers) -> Mods {
@@ -332,6 +355,32 @@ pub(crate) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<Share
 }
 
 impl Shell {
+    /// Lights the rows of what the view has picked once that changed. Rows picked here stand while they still say what
+    /// the view does, and while a tool runs the view's picks are the tool's.
+    pub(super) fn items_follow_view(&mut self, cx: &App) {
+        let v = self.viewport.read(cx);
+        let now = view_picks(v);
+        if now == self.items.followed || v.running().is_some_and(|r| !r.ambient) {
+            return;
+        }
+        let picks = &v.selection().picks;
+        let sel = &self.items.selection;
+        let light = now.1.as_ref().map(|id| format!("l:{id}"));
+        let stands = match &light {
+            Some(key) => sel.has(key),
+            None => {
+                let doc = self.source.as_ref();
+                !picks.is_empty() && doc.is_some_and(|d| super::tool_card::item_picks(d, &sel.keys) == *picks)
+            }
+        };
+        if !stands {
+            let keys = light.map_or_else(|| pick_keys(picks), |key| vec![key]);
+            let anchor = keys.last().cloned();
+            self.items.selection = Selection { keys, anchor };
+        }
+        self.items.followed = now;
+    }
+
     pub(super) fn built(&self, cx: &App) -> Vec<BodyRef> {
         self.viewport.read(cx).bodies().iter().map(|b| BodyRef::of(b)).collect()
     }
@@ -619,9 +668,19 @@ impl Shell {
             Kind::Empty => {}
         }
         self.picks_from_items(cx);
-        if let Some(id) = node.k.strip_prefix("l:") {
-            let id = id.to_string();
-            self.viewport.update(cx, |v, cx| v.select_light(Some(id), cx));
+        // The view shows one light, so a light clicked out of several hands over to the last one still picked.
+        let mut lights = items::light_targets(&self.items.selection.keys, None);
+        let light = node.k.strip_prefix("l:").and_then(|id| match lights.iter().position(|l| l == id) {
+            Some(at) => Some(lights.swap_remove(at)),
+            None => lights.pop(),
+        });
+        self.viewport.update(cx, |v, cx| {
+            if v.selected_light() != light.as_deref() {
+                v.select_light(light, cx);
+            }
+        });
+        if self.viewport.read(cx).running().is_none() {
+            self.items.followed = view_picks(self.viewport.read(cx));
         }
         cx.notify();
     }
