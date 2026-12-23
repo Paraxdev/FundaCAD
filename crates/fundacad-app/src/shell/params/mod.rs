@@ -64,7 +64,7 @@ impl ParamsPanel {
         // Before dispatch and without stopping it, as FundaCAD 1's panels did: Esc closes whatever has focus.
         let panel = cx.entity().downgrade();
         let escape = cx.intercept_keystrokes(move |e, _, cx| {
-            if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
+            if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() && !crate::ui::select::is_open(cx) {
                 let _ = panel.update(cx, |p, cx| {
                     if p.open {
                         p.toggle(cx);

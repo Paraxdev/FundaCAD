@@ -147,6 +147,11 @@ pub fn close_open(cx: &mut App) -> bool {
     was
 }
 
+/// Whether a list is open, whose Esc then closes it and nothing under it.
+pub fn is_open(cx: &App) -> bool {
+    OPEN.with(|o| o.borrow().clone()).and_then(|w| w.upgrade()).is_some_and(|o| *o.read(cx))
+}
+
 /// `<Select v-model :options :disabled />`. The open state is kept per id.
 #[derive(IntoElement)]
 pub struct Select {

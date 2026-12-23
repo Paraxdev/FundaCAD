@@ -238,7 +238,7 @@ impl StressPanel {
         .detach();
         let panel = cx.entity().downgrade();
         let escape = cx.intercept_keystrokes(move |e, _, cx| {
-            if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
+            if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() && !crate::ui::select::is_open(cx) {
                 let _ = panel.update(cx, |p, cx| {
                     if p.viewport.read(cx).stress_rim_dragging() {
                         p.viewport.update(cx, |v, cx| v.stress_rim_cancel(cx));

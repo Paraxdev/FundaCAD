@@ -125,3 +125,18 @@ fn the_colour_map_keeps_the_keys_it_answers_from_the_shortcuts() {
     key(cx, "r");
     assert_eq!(*ran.borrow(), ["undo", "rectangle"], "off the select the letter is a shortcut again");
 }
+
+#[test]
+fn escape_closes_the_colour_map_list_before_the_panel() {
+    let mut app = TestAppContext::single();
+    let (panel, _, cx) = results(&mut app);
+    let open = |cx: &mut VisualTestContext| cx.update(|_, cx| panel.read(cx).open);
+    key(cx, "tab");
+    key(cx, "enter");
+    key(cx, "end");
+    key(cx, "escape");
+    assert!(open(cx));
+    assert_eq!(Colouring::saved().ramp, Ramp::Perceptual);
+    key(cx, "escape");
+    assert!(!open(cx));
+}
