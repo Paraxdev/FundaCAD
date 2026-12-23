@@ -359,6 +359,48 @@ fn a_stop_drag_follows_the_bar_it_was_pressed_on_while_both_are_shown(app: &mut 
 }
 
 #[gpui::test]
+fn delete_after_a_press_in_the_stop_row_removes_the_stop_and_keeps_the_node(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.show_panel();
+    for control in [r.node_control(), PANEL.to_string()] {
+        // The label, then the swatch, whose picker closes with Esc.
+        for (f, esc) in [(0.4, false), (0.05, true)] {
+            let half = r.on(&control, "bar", 0.5);
+            r.click(half);
+            assert_eq!(r.places(), [0, 50, 100]);
+            let row = r.on(&control, "row", f);
+            r.click(row);
+            assert_eq!(r.cx.update(|_, cx| crate::ui::colour_picker::any_open(cx)), esc);
+            if esc {
+                r.cx.update(|_, cx| crate::ui::colour_picker::close_open(cx));
+                r.redraw();
+            }
+            // Over the editor, where a Delete of its own would take the picked node.
+            let over = r.header("math");
+            r.bare(over);
+            r.keys("delete");
+            assert!(r.has("colorramp"), "{control} at {f}");
+            assert_eq!(r.places(), [0, 100], "{control} at {f}");
+        }
+    }
+}
+
+#[gpui::test]
+fn the_remove_button_takes_the_picked_stop_and_delete_after_it_spares_the_node(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let c = r.node_control();
+    let half = r.on(&c, "bar", 0.5);
+    r.click(half);
+    let remove = r.on(&c, "remove", 0.5);
+    r.click(remove);
+    assert_eq!(r.places(), [0, 100]);
+    r.keys("delete");
+    assert!(r.has("colorramp"));
+    r.undo();
+    assert_eq!(r.places(), [0, 50, 100]);
+}
+
+#[gpui::test]
 fn delete_goes_back_to_the_nodes_after_a_press_on_another_one(app: &mut TestAppContext) {
     let Some(mut r) = rig(app) else { return };
     let c = r.node_control();

@@ -128,6 +128,19 @@ fn press(vp: &Entity<Viewport>, at: &At, control: &str, (x, reach): (f32, f32), 
     cx.refresh_windows();
 }
 
+/// A press in the row of stop `stop`, which keeps Delete on that stop.
+fn press_row(at: &At, control: &str, stop: usize, cx: &mut App) {
+    if colour_picker::any_open(cx) {
+        return;
+    }
+    let p = cx.default_global::<Pick>();
+    if p.at != *at {
+        (p.at, p.stop) = (at.clone(), stop);
+    }
+    (p.control, p.keys) = (control.to_string().into(), true);
+    p.drawn.set(true);
+}
+
 fn drag(vp: &Entity<Viewport>, at: &At, x: f32, cx: &mut App) {
     let Some(stop) = cx.try_global::<Pick>().filter(|p| p.dragging && p.at == *at).map(|p| p.stop) else { return };
     let Some((stops, k)) = stops_of(vp, at, cx).and_then(|s| shader_ramp::shift(&s, stop, x)) else { return };
@@ -256,9 +269,10 @@ pub fn bar(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, n
         .tooltip(tooltip::text(tip))
         .on_mouse_down_out({
             let (at, id) = (at.clone(), id.to_string());
+            // Note: while a colour picker is open a press goes to it or only closes it.
             move |_, _, cx| {
                 let mine = cx.try_global::<Pick>().is_some_and(|p| p.keys && !p.dragging && p.is_on(&at, &id));
-                if mine {
+                if mine && !colour_picker::any_open(cx) {
                     cx.global_mut::<Pick>().keys = false;
                 }
             }
@@ -331,9 +345,10 @@ pub fn stop_row(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &s
             value_field::begin(value_field::Entry::new(field_id.clone(), format!("{pos:.2}"), (0.0, 1.0), commit), cx);
         });
     let can = stops.len() > shader_ramp::MIN_STOPS;
-    let (vr, ar) = (vp.clone(), at);
+    let (vr, ar, row_id) = (vp.clone(), at.clone(), id.to_string());
     let remove = div()
         .id(SharedString::from(format!("{id}-remove")))
+        .debug_selector(|| format!("{id}-remove"))
         .flex_none()
         .size(px(height * z))
         .flex()
@@ -352,6 +367,8 @@ pub fn stop_row(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &s
             false => d.opacity(DISABLED),
         });
     div()
+        .debug_selector(|| format!("{id}-row"))
+        .capture_any_mouse_down(move |_, _, cx| press_row(&at, &row_id, k, cx))
         .flex_1()
         .h(px(ROW * z))
         .flex()
