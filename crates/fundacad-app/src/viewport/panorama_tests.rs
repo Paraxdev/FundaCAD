@@ -105,6 +105,11 @@ fn the_document_round_trips_its_panorama_and_keeps_unknown_fields() {
 }
 
 #[test]
+fn a_turn_keeps_both_ends_and_wraps_past_them() {
+    assert_eq!([0.0, 45.0, 360.0, 365.0, -90.0, -360.0].map(turn_of), [0.0, 45.0, 360.0, 5.0, 270.0, 0.0]);
+}
+
+#[test]
 fn a_fundacad_1_inline_panorama_is_read() {
     use base64::Engine;
     use std::io::Write;

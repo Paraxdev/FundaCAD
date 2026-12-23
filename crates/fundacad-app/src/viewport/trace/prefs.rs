@@ -128,7 +128,7 @@ impl TracePrefs {
             pano: None,
             turn: settings::read::<f64>(TURN_KEY)
                 .filter(|t| t.is_finite())
-                .map_or(d.turn, |t| (t as f32).rem_euclid(360.0)),
+                .map_or(d.turn, |t| crate::viewport::panorama::turn_of(t as f32)),
             behind: crate::prefs::background() == crate::prefs::Background::Environment,
         }
     }

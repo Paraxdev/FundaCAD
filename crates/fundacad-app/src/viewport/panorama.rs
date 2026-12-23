@@ -308,6 +308,15 @@ impl DocEnv {
     }
 }
 
+/// A turn brought into 0 to 360, the far end kept so a slider left there does not jump to the near one.
+pub fn turn_of(deg: f32) -> f32 {
+    if (0.0..=360.0).contains(&deg) {
+        deg
+    } else {
+        deg.rem_euclid(360.0)
+    }
+}
+
 fn finite(v: Option<&Value>) -> Option<f32> {
     v.and_then(Value::as_f64).filter(|f| f.is_finite()).map(|f| f as f32)
 }
@@ -324,7 +333,7 @@ pub fn read(doc: &Doc) -> Option<DocEnv> {
     Some(DocEnv {
         hash: hash.to_ascii_lowercase(),
         name: name.to_string(),
-        turn: finite(s.get("envRotation")).unwrap_or(0.0).rem_euclid(360.0),
+        turn: turn_of(finite(s.get("envRotation")).unwrap_or(0.0)),
         exposure: finite(s.get("envExposure")).unwrap_or(0.0).clamp(MIN_EXPOSURE, MAX_EXPOSURE),
         saved: e.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).map(str::to_string),
     })

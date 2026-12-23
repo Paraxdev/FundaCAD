@@ -278,7 +278,7 @@ pub(super) fn env_turn_row(viewport: &Entity<Viewport>, t: &Theme, cx: &App) -> 
     let turn = vp.doc_env().filter(|_| !vp.env_missing()).map_or(vp.display().trace.turn, |e| e.turn);
     let v = viewport.clone();
     let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
-        let turn = slider_value(0., 360., TURN_STEP, f) % 360.;
+        let turn = slider_value(0., 360., TURN_STEP, f);
         v.update(cx, |v, cx| set_turn(v, turn, cx));
     });
     let track = slider(t, "rd-env-turn", slider_frac(0., 360., turn), Some(set));
