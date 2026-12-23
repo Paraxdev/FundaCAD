@@ -428,3 +428,22 @@ fn tab_after_a_typed_value_goes_on_to_the_next_field(app: &mut TestAppContext) {
     assert_eq!((running(&v, cx), f["text"].as_str()), (None, Some("Ok")));
     assert_eq!(["height", "depth", "angle"].map(|k| f[k].as_f64()), [Some(5.0), Some(2.0), Some(30.0)]);
 }
+
+#[gpui::test]
+fn a_reopened_revolve_of_a_whole_sketch_has_its_handles(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let revolve = json!({"id": "r1", "type": "revolve", "sketch": "s1", "angle": 200.0, "operation": "new",
+        "axis": {"origin": ORIGIN, "dir": [1.0, 0.0, 0.0]}});
+    load(&v, cx, doc(&[revolve]));
+    assert!(open_step(&v, cx, "r1"));
+    let grabbed = cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let b = v.bounds;
+            (0..150).flat_map(|j| (0..200).map(move |i| (i, j))).any(|(i, j)| {
+                let k = (i as f32 / 200., j as f32 / 150.);
+                v.revolve_press(b.origin + point(b.size.width * k.0, b.size.height * k.1), cx)
+            })
+        })
+    });
+    assert!(grabbed);
+}
