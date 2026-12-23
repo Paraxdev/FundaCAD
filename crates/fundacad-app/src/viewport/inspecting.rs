@@ -138,7 +138,7 @@ impl Viewport {
     pub fn set_section(&mut self, section: Option<Section>, cx: &mut Context<Self>) {
         if self.inspect.section != section {
             // Saved with the document, so Files looks again at whether it differs from the file.
-            self.changes += 1;
+            self.win.changes += 1;
         }
         self.inspect.section = section;
         self.inspect.section_face = false;
@@ -213,7 +213,7 @@ impl Viewport {
 
     /// As FundaCAD 1's isolateCamera: Isolate frames what it keeps, remembering the view it came from.
     fn frame_isolated(&mut self, b: (Vec3, Vec3), cx: &mut Context<Self>) {
-        let from = self.motion.heading().unwrap_or(&self.camera).clone();
+        let from = self.win.motion.heading().unwrap_or(&self.win.camera).clone();
         let framed = self.framing(from.clone(), b);
         let before = self.inspect.isolate_view.take().map_or(from, |(before, _)| before);
         self.inspect.isolate_view = Some((before, framed.clone()));
@@ -223,8 +223,8 @@ impl Viewport {
     /// Ending Isolate puts the view back, unless it was moved since Isolate framed it.
     fn isolate_ended(&mut self, reduce: bool) {
         let Some((before, framed)) = self.inspect.isolate_view.take() else { return };
-        if same_view(self.motion.heading().unwrap_or(&self.camera), &framed) {
-            self.motion.fly(&mut self.camera, before, reduce);
+        if same_view(self.win.motion.heading().unwrap_or(&self.win.camera), &framed) {
+            self.win.motion.fly(&mut self.win.camera, before, reduce);
         }
     }
 

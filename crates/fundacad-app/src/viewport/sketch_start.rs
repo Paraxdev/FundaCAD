@@ -62,7 +62,7 @@ impl Viewport {
 
     /// World units per tile pixel at the origin, None when the view gives no usable size.
     fn tile_unit(&self) -> Option<f32> {
-        let view = View::new(&self.camera, self.bounds.size.height.as_f32());
+        let view = View::new(&self.win.camera, self.win.bounds.size.height.as_f32());
         let per_px = view.px(Vec3::ZERO);
         (per_px.is_finite() && per_px > 0.0).then(|| {
             per_px * glyph_scale(tiles::TILE_SIZE_PX as f32, self.model_diagonal(), per_px, tiles::MIN_TILE_SCALE)
@@ -106,9 +106,9 @@ impl Viewport {
 
     fn tiles_on_screen(&self) -> Option<(Vec<PlaneOnScreen>, [Option<DVec2>; 3])> {
         let unit = self.tile_unit()? as f64;
-        let parallel = self.camera.ortho_now();
-        let eye = self.camera.eye().as_dvec3();
-        let eye = if parallel { eye - self.camera.target.as_dvec3() } else { eye };
+        let parallel = self.win.camera.ortho_now();
+        let eye = self.win.camera.eye().as_dvec3();
+        let eye = if parallel { eye - self.win.camera.target.as_dvec3() } else { eye };
         let project = |p: DVec3| {
             let s = self.to_screen(p.as_vec3())?;
             Some(DVec2::new(s.x.as_f32() as f64, s.y.as_f32() as f64))
@@ -191,7 +191,7 @@ impl Viewport {
 
     /// The origin plane a view square to a side sketches on, the normal toward the eye.
     pub(super) fn snapped_sketch_plane(&self) -> Option<Value> {
-        let cam = self.motion.heading().unwrap_or(&self.camera);
+        let cam = self.win.motion.heading().unwrap_or(&self.win.camera);
         let normal = tiles::snapped_normal((cam.eye() - cam.target).as_dvec3())?;
         let right = cam.view().row(0).truncate().as_dvec3();
         Some(tiles::snapped_spec(normal, right))
@@ -201,7 +201,7 @@ impl Viewport {
     pub(super) fn tile_labels(&self, ink: Hsla) -> Option<AnyElement> {
         let (on, labels) = self.tiles_on_screen()?;
         let states = tiles::tile_states(self.tile_hovered());
-        let origin = self.bounds.origin;
+        let origin = self.win.bounds.origin;
         let tile_ink = self.sketch_ui.tile_ink.unwrap_or(tiles::NOIR_TEXT);
         let mut layer = div().absolute().top_0().left_0().size_full();
         for t in &on {

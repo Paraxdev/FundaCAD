@@ -63,14 +63,14 @@ impl Viewport {
             && self.inspect.card.is_none()
             && !self.inspect.section_face
             && self.stress_body().is_none()
-            && self.display.shows(OverlayKind::Handles)
+            && self.win.display.shows(OverlayKind::Handles)
     }
 
     pub(super) fn ambient_target(&mut self) -> Option<(Kind, Value, Vec3)> {
         if !self.ambient_allowed() {
             return None;
         }
-        let key = (self.picking.revision, self.scene_revision);
+        let key = (self.picking.revision, self.win.scene_revision);
         if self.ambient.key != Some(key) {
             self.ambient.key = Some(key);
             self.ambient.computed += 1;

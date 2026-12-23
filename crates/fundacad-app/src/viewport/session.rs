@@ -174,7 +174,7 @@ impl Viewport {
         f(&mut opened)?;
         session.edit_as(f, opens_still(&before, &opened, &feature))?;
         session.signed = tools::build::SignedOp::for_run(&before, &opened, &feature);
-        self.changes += 1;
+        self.win.changes += 1;
         self.undo.close();
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
         self.gizmo_reset();
@@ -202,7 +202,7 @@ impl Viewport {
                 d.clone_from(&doc);
                 Ok(())
             }) {
-                Ok(Some(_)) => self.changes += 1,
+                Ok(Some(_)) => self.win.changes += 1,
                 Ok(None) => {}
                 Err(e) => self.message = Some(e),
             }
@@ -280,7 +280,7 @@ impl Viewport {
             let held = tools::entries(d, &tool.feature, arm.field);
             if let (PickKind::Point, Pick::Face { point, .. }) = (arm.kind, &pick) {
                 // At least 8 pixels, so a small hole is still a target, and about an M3 hole's radius.
-                let reach = (self.camera.per_pixel(self.bounds.size.height.as_f32()) * 8.0).max(1.7);
+                let reach = (self.win.camera.per_pixel(self.win.bounds.size.height.as_f32()) * 8.0).max(1.7);
                 return tools::build::point_near(&held, *point, reach as f64);
             }
             held.into_iter().find(|e| {

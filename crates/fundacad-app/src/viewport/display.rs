@@ -343,16 +343,16 @@ impl Viewport {
     }
 
     pub fn display(&self) -> &Display {
-        &self.display
+        &self.win.display
     }
 
     pub fn set_display(&mut self, d: Display, cx: &mut Context<Self>) {
-        if d == self.display {
+        if d == self.win.display {
             return;
         }
         d.save();
         publish(d.projection);
-        self.display = d;
+        self.win.display = d;
         self.apply_sketch_switches();
         cx.notify();
     }
@@ -363,6 +363,6 @@ impl Viewport {
 
     /// One square of the ground grid at the orbit target in millimetres, as FundaCAD 1's readout shows it.
     pub fn grid_step_mm(&self) -> f64 {
-        super::ground::cell(self.camera.per_pixel(self.bounds.size.height.as_f32())) as f64
+        super::ground::cell(self.win.camera.per_pixel(self.win.bounds.size.height.as_f32())) as f64
     }
 }

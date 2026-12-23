@@ -32,7 +32,7 @@ const W: Vec3 = Vec3::new(-50.0, 260.0, 120.0);
 
 fn view(bodies: Vec<Body>) -> Viewport {
     let mut v = Viewport::new();
-    v.bounds = Bounds::new(point(px(13.0), px(27.0)), size(px(900.0), px(640.0)));
+    v.win.bounds = Bounds::new(point(px(13.0), px(27.0)), size(px(900.0), px(640.0)));
     v.show(&bodies.into_iter().map(Arc::new).collect::<Vec<_>>());
     v
 }
@@ -45,11 +45,11 @@ fn reshow(mut v: Viewport, bodies: Vec<Body>) -> Viewport {
 
 fn at(v: &Viewport, p: Vec3) -> Point<Pixels> {
     let s = v.screen()(p).expect("in front of the camera");
-    v.bounds.origin + point(px(s.x), px(s.y))
+    v.win.bounds.origin + point(px(s.x), px(s.y))
 }
 
 fn screen_px(v: &Viewport, cursor: Point<Pixels>, line: &[Vec3]) -> f32 {
-    let local = cursor - v.bounds.origin;
+    let local = cursor - v.win.bounds.origin;
     let c = Vec2::new(local.x.as_f32(), local.y.as_f32());
     edges::within(&[line.to_vec()], v.screen(), c, 1000.0)[0].distance
 }
@@ -203,7 +203,7 @@ fn the_selected_edges_knob_still_starts_a_fillet() {
     v.picking.selection.picks = vec![pick];
     let t = v.blend_target().expect("a selected edge shows its handle");
     let (_, tip) = v.handle_px(t.anchor, v.handle_axis(t.anchor, t.tangent)).unwrap();
-    let knob = v.bounds.origin + point(px(tip.x), px(tip.y));
+    let knob = v.win.bounds.origin + point(px(tip.x), px(tip.y));
     assert_eq!(v.press_target(knob).map(|t| t.edges.len()), Some(1));
     let along = at(&v, lines[0][0].lerp(lines[0][1], 0.85));
     assert!(v.press_target(along).is_none(), "the selected edge itself, off its handle");
@@ -211,7 +211,7 @@ fn the_selected_edges_knob_still_starts_a_fillet() {
 
 /// Every edge pick across a grid of cursors, the face too.
 fn sweep(v: &Viewport) -> Vec<(Option<Pick>, Option<(usize, usize)>)> {
-    let b = v.bounds;
+    let b = v.win.bounds;
     (0..24)
         .flat_map(|i| (0..16).map(move |j| (i, j)))
         .map(|(i, j)| {
@@ -227,18 +227,18 @@ fn edges_kept_on_screen_follow_the_camera_and_the_rebuild() {
     let (v, _, lines) = dense(4.5);
     let fresh = |cam: &crate::viewport::camera::Camera, lines: &[Vec<Vec3>]| {
         let mut f = view(vec![plate("a", CENTRE, U, W, lines, &[2])]);
-        f.camera = cam.clone();
+        f.win.camera = cam.clone();
         sweep(&f)
     };
     let mut v = v;
-    assert_eq!(sweep(&v), fresh(&v.camera, &lines));
+    assert_eq!(sweep(&v), fresh(&v.win.camera, &lines));
     let before = sweep(&v);
-    v.camera.orbit(Vec2::new(60.0, -25.0), 640.0);
+    v.win.camera.orbit(Vec2::new(60.0, -25.0), 640.0);
     let turned = sweep(&v);
     assert_ne!(turned, before, "the orbit moves what lies under the cursors");
-    assert_eq!(turned, fresh(&v.camera.clone(), &lines));
+    assert_eq!(turned, fresh(&v.win.camera.clone(), &lines));
     let moved: Vec<Vec<Vec3>> = lines.iter().map(|l| l.iter().map(|p| *p + U * 0.05).collect()).collect();
-    let cam = v.camera.clone();
+    let cam = v.win.camera.clone();
     let v = reshow(v, vec![plate("a", CENTRE, U, W, &moved, &[2])]);
     assert_eq!(sweep(&v), fresh(&cam, &moved));
 }
@@ -251,7 +251,7 @@ fn the_hover_comes_back_where_the_pointer_rests_after_a_rebuild() {
     let v = cx.update(|_, cx| cx.new(|_| v));
     let hovered = cx.update(|_, cx| {
         v.update(cx, |v, cx| {
-            v.pointer = Some(cursor);
+            v.win.pointer = Some(cursor);
             v.hover_at(cursor, cx);
             assert!(v.hover.is_some());
             v.hover = None;
@@ -271,7 +271,7 @@ fn no_hover_comes_back_for_a_pointer_that_left_or_holds_a_button() {
     let v = cx.update(|_, cx| cx.new(|_| v));
     cx.update(|_, cx| {
         v.update(cx, |v, cx| {
-            v.pointer = None;
+            v.win.pointer = None;
             v.hover_again(cursor, cx);
             assert!(v.hover.is_none(), "the pointer left the view");
             let held =
@@ -288,13 +288,13 @@ fn no_hover_comes_back_for_a_pointer_that_left_or_holds_a_button() {
 fn a_mesh_swapped_in_place_is_picked_by_its_own_edges() {
     let (mut v, _, lines) = dense(4.5);
     let moved: Vec<Vec<Vec3>> = lines.iter().map(|l| l.iter().map(|p| *p + U * 0.05).collect()).collect();
-    let cam = v.camera.clone();
+    let cam = v.win.camera.clone();
     sweep(&v);
     v.scene.bodies[0] = crate::viewport::scene::SceneBody::new(Arc::new(plate("a", CENTRE, U, W, &moved, &[2])));
     v.scene.revision += 1;
     v.picking.rescan_body(&v.scene, 0);
     let mut fresh = view(vec![plate("a", CENTRE, U, W, &moved, &[2])]);
-    fresh.camera = cam;
+    fresh.win.camera = cam;
     assert_eq!(sweep(&v), sweep(&fresh));
 }
 

@@ -61,7 +61,7 @@ impl Viewport {
         Snaps {
             step,
             planes: snap::planes(offsets),
-            grid: (self.display.shows(OverlayKind::Grid) && self.sketch.is_none())
+            grid: (self.win.display.shows(OverlayKind::Grid) && self.sketch.is_none())
                 .then(|| snap::grid_along(axis, self.grid_step_mm() as f32))
                 .flatten(),
             reach: per_px * SNAP_REACH_PX,
@@ -103,9 +103,9 @@ impl Viewport {
                 log::info!("the cancelled face drag did not go back: {why}");
                 failed = Some(why);
             }
-            self.changes += 1;
+            self.win.changes += 1;
         }
-        self.mask_revision += 1;
+        self.win.mask_revision += 1;
         self.hover = None;
         self.show_built();
         let line = match failed {

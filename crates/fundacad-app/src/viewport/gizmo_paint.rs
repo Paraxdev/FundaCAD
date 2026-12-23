@@ -258,7 +258,7 @@ impl Viewport {
         let a = (d.first + d.turned).to_radians() as f32;
         let p =
             self.to_screen(d.at + (u * a.cos() + v * a.sin()) * (feel::DIAL_RADIUS + feel::DIAL_LABEL_OUT) * wpp)?;
-        Some(readout(p - self.bounds.origin, feel::format_turn(d.turned), cx))
+        Some(readout(p - self.win.bounds.origin, feel::format_turn(d.turned), cx))
     }
 }
 

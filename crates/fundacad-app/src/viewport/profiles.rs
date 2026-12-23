@@ -154,7 +154,7 @@ impl Viewport {
             .as_ref()
             .zip(self.doc())
             .and_then(|(t, d)| tools::feature(d, &t.feature)?.get("sketch")?.as_str().map(String::from));
-        let key = Some((self.changes, self.opened, open.clone(), forced.clone()));
+        let key = Some((self.win.changes, self.win.opened, open.clone(), forced.clone()));
         if self.profiles.key == key {
             return;
         }
@@ -351,14 +351,14 @@ impl Viewport {
     pub(super) fn profile_triangles(&mut self, accent: u32) -> Vec<DatumVertex> {
         use super::datums::draw;
         let mut out = Vec::new();
-        if !self.display.shows(super::display::OverlayKind::Sketches) {
+        if !self.win.display.shows(super::display::OverlayKind::Sketches) {
             return out;
         }
         self.refresh_profiles();
         if self.profiles.shown.is_empty() {
             return out;
         }
-        let view = draw::View::new(&self.camera, self.bounds.size.height.as_f32());
+        let view = draw::View::new(&self.win.camera, self.win.bounds.size.height.as_f32());
         let held = self.held_areas();
         let chosen: Vec<(&str, [f64; 3])> = self
             .picking

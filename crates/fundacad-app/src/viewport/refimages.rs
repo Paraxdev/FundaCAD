@@ -203,12 +203,12 @@ impl Viewport {
 
     /// The visible images as the renderer draws them.
     pub(super) fn ref_quads(&self, accent: u32) -> Vec<RefQuad> {
-        if !self.display.shows(OverlayKind::References) {
+        if !self.win.display.shows(OverlayKind::References) {
             return Vec::new();
         }
         let empty = Map::new();
         let result = self.datums.mesh.as_ref().map_or(&empty, |m| &m.result);
-        let lit = self.ref_images_state.selected.as_deref().filter(|_| self.display.shows(OverlayKind::Highlight));
+        let lit = self.ref_images_state.selected.as_deref().filter(|_| self.win.display.shows(OverlayKind::Highlight));
         self.ref_images()
             .into_iter()
             .filter(|r| !r.hidden)
@@ -314,7 +314,7 @@ impl Viewport {
     /// gizmo, and never while a tool runs, as FundaCAD 1's toolBusy.
     pub(super) fn ref_drag_press(&mut self, position: Point<Pixels>, shift: bool) -> bool {
         let busy = self.tool.is_some() || self.sketch.is_some() || self.sketch_ui.picking;
-        if !shift || busy || !self.display.shows(OverlayKind::References) {
+        if !shift || busy || !self.win.display.shows(OverlayKind::References) {
             return false;
         }
         let Some(r) = self.ref_selected().filter(|r| !r.locked && !r.hidden) else { return false };
@@ -383,7 +383,7 @@ impl Viewport {
         }) {
             log::info!("the reference image did not go back: {why}");
         }
-        self.changes += 1;
+        self.win.changes += 1;
         self.show_built();
         cx.notify();
     }

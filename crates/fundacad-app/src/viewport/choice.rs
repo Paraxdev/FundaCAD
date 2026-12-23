@@ -86,7 +86,7 @@ pub fn distinguish(labels: &[String]) -> Vec<String> {
 impl Viewport {
     /// The edges tied under `position`, labelled, or None when the click is not ambiguous.
     pub(super) fn edge_ties(&self, position: Point<Pixels>) -> Option<Vec<(String, Pick)>> {
-        let local = position - self.bounds.origin;
+        let local = position - self.win.bounds.origin;
         let cursor = glam::Vec2::new(local.x.as_f32(), local.y.as_f32());
         let project = self.screen();
         let mut near: Vec<(usize, edges::Near)> = Vec::new();

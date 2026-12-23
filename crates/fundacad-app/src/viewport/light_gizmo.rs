@@ -224,7 +224,7 @@ impl Viewport {
         let Some(id) = pick(&self.light_glyphs(), at) else { return false };
         let Some(light) = lights::lights(self.doc()).into_iter().find(|l| l.id == id) else { return false };
         let p = world(light.position);
-        let forward = -self.camera.view().inverse().z_axis.truncate().normalize();
+        let forward = -self.win.camera.view().inverse().z_axis.truncate().normalize();
         let grab = self.to_screen(p).map_or(Vec2::ZERO, |s| at - vec2(s));
         self.light_drag = Some(LightDrag { id: id.clone(), grab, plane: (p, forward) });
         self.undo.close();
@@ -245,7 +245,7 @@ impl Viewport {
         // As a body's free drag: on whole steps, Ctrl exactly under the cursor.
         let step = (!free::loose(&e.modifiers))
             .then(|| feel::step(gizmo::Kind::Move, self.world_per_px(origin).unwrap_or(0.1), false));
-        let view = self.camera.view();
+        let view = self.win.camera.view();
         let (right, up) = (view.row(0).truncate().normalize(), view.row(1).truncate().normalize());
         let now = origin + free::snapped_in_plane(now - origin, right, up, step);
         let (centre, _) = self.model_centre();

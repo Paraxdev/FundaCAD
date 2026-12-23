@@ -188,7 +188,7 @@ impl Viewport {
         if !self.projecting() {
             return None;
         }
-        let at = chips_at(self.bounds, crate::shell::value_popup::room::size().0);
+        let at = chips_at(self.win.bounds, crate::shell::value_popup::room::size().0);
         let mut popup = crate::shell::value_popup::ValuePopup::new("project-filter").at(Some(at));
         for (filter, key) in project::Filter::CHIPS {
             let me = cx.entity().downgrade();
@@ -237,7 +237,7 @@ impl Viewport {
         let Some(e) = self.sketch.as_ref() else { return };
         let ptrs: Vec<usize> = self.scene.bodies.iter().map(|b| std::sync::Arc::as_ptr(&b.lines) as usize).collect();
         let (o, n) = (e.plane.origin, e.plane.n);
-        let key = (ptrs, [o.x, o.y, o.z, n.x, n.y, n.z], self.scene_revision);
+        let key = (ptrs, [o.x, o.y, o.z, n.x, n.y, n.z], self.win.scene_revision);
         if e.edges_key.as_ref() == Some(&key) {
             return;
         }
@@ -316,7 +316,7 @@ impl Viewport {
     /// Patches projected curves from a rebuild's `projectionUpdates`, out of undo as FC1's derived commit is.
     pub(super) fn apply_projection_updates(&mut self, result: &Map<String, Value>, cx: &mut Context<Self>) {
         let updates = result.get("projectionUpdates").and_then(Value::as_array).cloned().unwrap_or_default();
-        match self.sketch_project.valve(self.changes, !updates.is_empty()) {
+        match self.sketch_project.valve(self.win.changes, !updates.is_empty()) {
             Valve::Apply => {}
             Valve::Skip => return,
             Valve::Paused => return self.say(i18n::t("sketch.project.paused"), cx),

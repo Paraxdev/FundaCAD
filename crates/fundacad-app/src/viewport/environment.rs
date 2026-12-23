@@ -60,8 +60,8 @@ impl Viewport {
     pub(super) fn env_load(&mut self, cx: &mut Context<Self>) {
         let env = self.doc_env();
         let want = env.as_ref().map(DocEnv::look).filter(|l| panorama::held(l.id).is_some());
-        if self.display.trace.pano != want {
-            self.display.trace.pano = want;
+        if self.win.display.trace.pano != want {
+            self.win.display.trace.pano = want;
             cx.notify();
         }
         self.env_state.missing.retain(|m| panorama::held(*m).is_none());

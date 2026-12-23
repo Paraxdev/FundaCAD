@@ -44,8 +44,8 @@ fn moved(at: gpui::Point<gpui::Pixels>, held: bool) -> MouseMoveEvent {
 
 /// A spot of radius 5 at the origin, seen from straight above.
 fn setup(v: &mut Viewport, cx: &mut gpui::Context<Viewport>) -> gpui::Point<gpui::Pixels> {
-    v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
-    v.camera = Camera { target: Vec3::ZERO, yaw: 0.3, pitch: 1.5, distance: 60.0 };
+    v.win.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+    v.win.camera = Camera { target: Vec3::ZERO, yaw: 0.3, pitch: 1.5, distance: 60.0 };
     v.set_stress_spots(vec![spot([0., 0., 0.], 5.)], cx);
     let h = v.rim_handles()[0].unwrap();
     point(px(h.x), px(h.y))
@@ -68,7 +68,7 @@ fn dragging_a_rim_hands_the_panel_each_radius_and_the_end() {
             assert!(v.rim_press(at, cx));
             assert!(v.rim_move(&moved(point(at.x + px(2.), at.y), true), cx));
             assert!(v.take_stress_rim_events().is_empty(), "a tremble leaves the spot as it is");
-            let right = v.camera.view().row(0).truncate();
+            let right = v.win.camera.view().row(0).truncate();
             let far = v.screen()(right * 8.).unwrap();
             v.rim_move(&moved(point(px(far.x), px(far.y)), true), cx);
             assert_eq!(v.take_stress_rim_events(), vec![RimEvent::Radius { spot: 0, radius: 8. }]);

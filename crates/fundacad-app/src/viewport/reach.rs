@@ -136,7 +136,7 @@ impl super::Viewport {
             return;
         }
         r.retarget(&self.scene.bodies, self.radius * 1e-4);
-        self.mask_revision += 1;
+        self.win.mask_revision += 1;
     }
 
     /// The extrude depth drag's step from the feature as the document held it, `shown`, to `next`, written as
@@ -153,7 +153,7 @@ impl super::Viewport {
             let mut r = Reach::new(shown, pivot, normal);
             r.retarget(&self.scene.bodies, self.radius * 1e-4);
             self.reach = Some(r);
-            self.mask_revision += 1;
+            self.win.mask_revision += 1;
         }
         // Held only while a write is on its way, so a depth typed or stepped later never meets a stale stretch.
         self.reach = self.reach.take().and_then(|mut r| {

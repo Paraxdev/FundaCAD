@@ -158,7 +158,7 @@ impl Viewport {
         };
         self.blend_before_step(cx);
         if self.sketch.is_none() {
-            let heading = self.motion.heading().unwrap_or(&self.camera);
+            let heading = self.win.motion.heading().unwrap_or(&self.win.camera);
             self.pre_sketch = Some((heading.yaw, heading.pitch));
             self.sketch_navigated = false;
         }
@@ -232,7 +232,7 @@ impl Viewport {
         }
         let was_open = self.sketch.take().is_some();
         self.flat_pending = false;
-        self.motion.unlock();
+        self.win.motion.unlock();
         super::display::set_sketch_flat(false);
         if let Some((yaw, pitch)) = self.pre_sketch.take().filter(|_| was_open && !self.sketch_navigated) {
             self.turn_to(yaw, pitch, cx);
@@ -244,7 +244,7 @@ impl Viewport {
 
     fn look_at_plane(&mut self, plane: &Plane, reduce: bool) {
         let n = plane.n.as_vec3();
-        let mut to = self.camera.clone();
+        let mut to = self.win.camera.clone();
         to.pitch = n.z.clamp(-1.0, 1.0).asin();
         to.yaw = if n.z.abs() > 0.99 { -std::f32::consts::FRAC_PI_2 } else { n.y.atan2(n.x) };
         let centre = self.scene.bounds().map_or(Vec3::ZERO, |(c, _)| c);
@@ -252,7 +252,7 @@ impl Viewport {
         if self.scene.bounds().is_none() {
             to.distance = 200.0;
         }
-        self.motion.fly_hard(&mut self.camera, to, reduce);
+        self.win.motion.fly_hard(&mut self.win.camera, to, reduce);
     }
 
     pub(super) fn commit_sketch(&mut self, label: String, cx: &mut Context<Self>) {
@@ -271,9 +271,9 @@ impl Viewport {
     }
 
     pub(super) fn to_screen(&self, w: Vec3) -> Option<Point<Pixels>> {
-        let b = self.bounds;
+        let b = self.win.bounds;
         let (wd, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
-        let clip = self.camera.projection(wd / h) * self.camera.view() * w.extend(1.0);
+        let clip = self.win.camera.projection(wd / h) * self.win.camera.view() * w.extend(1.0);
         if clip.w <= 1e-6 {
             return None;
         }
@@ -284,19 +284,19 @@ impl Viewport {
     pub(super) fn sketch_point(&self, position: Point<Pixels>) -> Option<DVec2> {
         let plane = self.sketch.as_ref()?.plane;
         let (o, d) = self.ray_at(position);
-        let view = (self.camera.target - self.camera.eye()).as_dvec3();
+        let view = (self.win.camera.target - self.win.camera.eye()).as_dvec3();
         crate::sketch::graze::click_on(&plane, o, d, view)
     }
 
     pub(super) fn sketch_edge_on(&self) -> bool {
-        let view = (self.camera.target - self.camera.eye()).as_dvec3();
+        let view = (self.win.camera.target - self.win.camera.eye()).as_dvec3();
         self.sketch.as_ref().is_some_and(|e| crate::sketch::graze::edge_on(&e.plane, view))
     }
 
     /// Screen pixels per sketch millimetre near the plane's centre of view.
     pub(super) fn px_per_mm(&self) -> f64 {
         let Some(e) = &self.sketch else { return 1.0 };
-        let c = e.plane.to_2d(self.camera.target.as_dvec3());
+        let c = e.plane.to_2d(self.win.camera.target.as_dvec3());
         let a = self.to_screen(e.plane.to_3d(c).as_vec3());
         let b = self.to_screen(e.plane.to_3d(c + DVec2::X).as_vec3());
         match (a, b) {
@@ -682,7 +682,7 @@ impl Viewport {
 
     /// The constraint glyphs the palette shows, each with its place in the window.
     fn glyphs_on_screen(&self) -> Vec<(Glyph, Point<Pixels>)> {
-        let Some(e) = self.sketch.as_ref().filter(|_| self.display.sketch.constraints) else { return Vec::new() };
+        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.constraints) else { return Vec::new() };
         glyphs::constraint_glyphs(&e.solved.entities, &e.constraints, &e.solved.conflicts, &e.solved.over)
             .into_iter()
             .filter_map(|g| self.to_screen(e.plane.to_3d(g.pos).as_vec3()).map(|s| (g, s)))
@@ -728,7 +728,7 @@ impl Viewport {
     /// stretch FundaCAD 1's labels kept to.
     fn label_area(&self) -> (DVec2, DVec2, annot::Cards) {
         use crate::shell::value_popup::room::{boxes, Side};
-        let (o, s) = (window_px(self.bounds.origin), window_px(self.bounds.size.into()));
+        let (o, s) = (window_px(self.win.bounds.origin), window_px(self.win.bounds.size.into()));
         let bottom = f32::from(crate::shell::status::reach()) as f64;
         let corners = |side| {
             boxes(side).into_iter().map(|b| (window_px(b.origin), window_px(b.bottom_right()))).collect::<Vec<_>>()
@@ -740,7 +740,7 @@ impl Viewport {
     /// The open sketch's dimensions, each label moved along its dimension until it clears the constraint badges
     /// and the labels placed before it.
     fn placed_dims(&self) -> Vec<Placed> {
-        let Some(e) = self.sketch.as_ref().filter(|_| self.display.sketch.dimensions) else { return Vec::new() };
+        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.dimensions) else { return Vec::new() };
         let mm_per_px = 1.0 / self.px_per_mm();
         let unit = crate::prefs::units::current();
         let glyph = DVec2::new(GLYPH.0 as f64, GLYPH.1 as f64) / 2.;
@@ -855,7 +855,7 @@ impl Viewport {
         let s = self.to_screen(e.plane.to_3d(h.at).as_vec3())?;
         let gap = super::popup_spot::CURSOR;
         let at = point(s.x + px(gap), s.y + px(gap));
-        Some((h, at, (s.x.as_f32(), gap, self.bounds.origin.x.as_f32())))
+        Some((h, at, (s.x.as_f32(), gap, self.win.bounds.origin.x.as_f32())))
     }
 
     /// The box's tick, as Enter.
@@ -1004,18 +1004,18 @@ impl Viewport {
     pub(super) fn sketch_grid(&self) -> Vec<super::renderer::DatumVertex> {
         use super::datums::draw;
         let mut out = Vec::new();
-        let on = self.display.sketch.grid && self.display.shows(super::display::OverlayKind::Grid);
+        let on = self.win.display.sketch.grid && self.win.display.shows(super::display::OverlayKind::Grid);
         let Some(e) = self.sketch.as_ref().filter(|_| on) else { return out };
         let mm_per_px = 1.0 / self.px_per_mm();
-        let size = self.bounds.size;
+        let size = self.win.bounds.size;
         let diagonal = (size.width.as_f32() as f64).hypot(size.height.as_f32() as f64);
         let step = sketch::grid::step(mm_per_px);
         let lines = sketch::grid::lines(
-            e.plane.to_2d(self.camera.target.as_dvec3()),
+            e.plane.to_2d(self.win.camera.target.as_dvec3()),
             step,
             sketch::grid::reach(mm_per_px, diagonal),
         );
-        let view = draw::View::new(&self.camera, size.height.as_f32());
+        let view = draw::View::new(&self.win.camera, size.height.as_f32());
         let lift = e.plane.n * sketch::grid::lift(mm_per_px);
         let at = |p: DVec2| (e.plane.to_3d(p) + lift).as_vec3();
         for (segs, hex) in [(&lines.minor, sketch::grid::MINOR), (&lines.major, sketch::grid::MAJOR)] {
@@ -1032,16 +1032,16 @@ impl Viewport {
     }
 
     pub fn sketch_palette(&self) -> Palette {
-        self.display.sketch
+        self.win.display.sketch
     }
 
     pub(super) fn sketch_locked(&self) -> bool {
-        self.sketch.is_some() && self.display.sketch.lock_view
+        self.sketch.is_some() && self.win.display.sketch.lock_view
     }
 
     /// Carries the palette's switches the editor reads into the open sketch.
     pub(super) fn apply_sketch_switches(&mut self) {
-        let p = self.display.sketch;
+        let p = self.win.display.sketch;
         if let Some(e) = &mut self.sketch {
             (e.snap_grid, e.reference) = (p.snap, p.reference);
         }
@@ -1059,7 +1059,7 @@ impl Viewport {
             self.sketch_do(cx, Editor::toggle_construction);
             return;
         }
-        let mut d = self.display.clone();
+        let mut d = self.win.display.clone();
         d.sketch.set(t, on);
         self.set_display(d, cx);
     }
@@ -1162,7 +1162,7 @@ impl Viewport {
         }
         let placed = self.placed_dims();
         let e = self.sketch.as_ref()?;
-        let origin = self.bounds.origin;
+        let origin = self.win.bounds.origin;
         let mut layer = div().absolute().top_0().left_0().size_full();
         for (i, p) in placed.into_iter().enumerate() {
             let d = &p.dim;
@@ -1347,7 +1347,7 @@ impl Viewport {
 
     /// The pattern badges with their place in the window, glyphs.ts patternGlyphs.
     fn pattern_badges_on_screen(&self) -> Vec<(String, Point<Pixels>, &'static str)> {
-        let Some(e) = self.sketch.as_ref().filter(|_| self.display.sketch.constraints) else { return Vec::new() };
+        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.constraints) else { return Vec::new() };
         e.pattern_badges()
             .into_iter()
             .filter_map(|(id, at, icon)| Some((id, self.to_screen(e.plane.to_3d(at).as_vec3())?, icon)))
@@ -1426,7 +1426,7 @@ impl Viewport {
         for x in e.edge_hot.iter().filter_map(|&k| e.plane_edges.get(k)) {
             line(&x.poly, &plane, 3.0, rgb(PROJECT_HOVER).into(), false, window);
         }
-        if self.display.sketch.profile {
+        if self.win.display.sketch.profile {
             for r in e.regions() {
                 fill(&r, &plane, rgb_a(FILL, 0.18), window);
             }

@@ -314,11 +314,18 @@ impl Viewport {
     }
 
     fn area_shot(&self) -> Shot {
-        let eye = self.camera.eye();
-        let look = (self.camera.target - eye).normalize_or_zero();
-        let ortho = super::display::projection().ortho_for(&self.camera);
+        let eye = self.win.camera.eye();
+        let look = (self.win.camera.target - eye).normalize_or_zero();
+        let ortho = super::display::projection().ortho_for(&self.win.camera);
         let facing = |p: Vec3, n: Vec3| n.dot(if ortho { look } else { p - eye }) < 0.0;
-        shoot(&self.scene.bodies, self.picking.lines(), self.screen(), facing, |p| !self.clipped(p), self.display.xray)
+        shoot(
+            &self.scene.bodies,
+            self.picking.lines(),
+            self.screen(),
+            facing,
+            |p| !self.clipped(p),
+            self.win.display.xray,
+        )
     }
 
     /// A build landing mid drag replaces the scene the box was taken of, so it is taken again.
@@ -333,7 +340,7 @@ impl Viewport {
 
     pub(super) fn area_begin(&mut self, from: Point<Pixels>, mods: Mods) {
         let shot = self.area_shot();
-        let local = from - self.bounds.origin;
+        let local = from - self.win.bounds.origin;
         let from = Vec2::new(local.x.as_f32(), local.y.as_f32());
         let additive = mods.shift;
         let preview = if additive { self.picking.selection.picks.clone() } else { Vec::new() };
@@ -341,7 +348,7 @@ impl Viewport {
     }
 
     pub(super) fn area_to(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let local = at - self.bounds.origin;
+        let local = at - self.win.bounds.origin;
         if let Some(d) = &mut self.picking.area {
             d.at = Vec2::new(local.x.as_f32(), local.y.as_f32());
         }

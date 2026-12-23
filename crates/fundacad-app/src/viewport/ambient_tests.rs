@@ -54,7 +54,7 @@ fn viewport(app: &mut TestAppContext) -> (&mut VisualTestContext, Entity<Viewpor
     let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
     cx.update(|_, cx| {
         v.update(cx, |v, _| {
-            v.display.overlays = Overlays::default();
+            v.win.display.overlays = Overlays::default();
             load(v, three(Vec3::ZERO));
         })
     });
@@ -133,14 +133,14 @@ fn handles_off_or_clean_view_hides_it_and_turning_them_on_brings_it_back() {
             v.set_selection(vec![body("b2")], cx);
             let on = moved(Vec3::new(-9.25, 3.625, 2.375));
             assert_eq!(v.ambient_target(), on);
-            v.display.overlays.set(OverlayKind::Handles, false);
+            v.win.display.overlays.set(OverlayKind::Handles, false);
             assert_eq!(v.ambient_target(), None);
-            v.display.overlays.set(OverlayKind::Handles, true);
-            v.display.overlays.on = false;
+            v.win.display.overlays.set(OverlayKind::Handles, true);
+            v.win.display.overlays.on = false;
             assert_eq!(v.ambient_target(), None);
-            v.display.overlays.set(OverlayKind::Edges, false);
+            v.win.display.overlays.set(OverlayKind::Edges, false);
             assert_eq!(v.ambient_target(), None);
-            v.display.overlays.on = true;
+            v.win.display.overlays.on = true;
             assert_eq!(v.ambient_target(), on);
         })
     });
@@ -284,7 +284,7 @@ fn a_press_on_a_handle_of_the_selection_asks_once_for_a_move_and_keeps_the_selec
     let shift = Modifiers { shift: true, ..Default::default() };
     let at = cx.update(|_, cx| {
         v.update(cx, |v, cx| {
-            v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+            v.win.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
             v.set_selection(vec![body("b2"), body("b1")], cx);
             let at = on_arrow(v);
             assert!(v.gizmo_press(at, &shift, cx));
@@ -300,9 +300,9 @@ fn a_press_on_a_handle_of_the_selection_asks_once_for_a_move_and_keeps_the_selec
             v.set_selection(vec![face("b1")], cx);
             assert!(!v.gizmo_press(at, &shift, cx));
             v.set_selection(vec![body("b2"), body("b1")], cx);
-            v.display.overlays.set(OverlayKind::Handles, false);
+            v.win.display.overlays.set(OverlayKind::Handles, false);
             assert!(!v.gizmo_press(at, &shift, cx));
-            v.display.overlays.set(OverlayKind::Handles, true);
+            v.win.display.overlays.set(OverlayKind::Handles, true);
             v.tool = Some(ToolRun::new(Default::default(), "Move".into(), "Add Move 3".into(), "move3".into(), vec![]));
             assert!(!v.gizmo_press(at, &shift, cx));
             assert!(!v.grab_gizmo(&GizmoGrab { at, mods: shift }, cx));
