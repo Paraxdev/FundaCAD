@@ -1,4 +1,4 @@
-use super::{picked, place, At, Pick};
+use super::{holds_keys, picked, place, At, Pick};
 use gpui::{point, px, size, Bounds};
 
 #[test]
@@ -9,6 +9,17 @@ fn the_picked_stop_is_this_gradients_and_inside_it() {
     assert_eq!(picked(Some(&pick), &at, 3), 2, "an undo took stops away");
     assert_eq!(picked(Some(&pick), &At { node: "other".into(), ..at.clone() }, 6), 0);
     assert_eq!(picked(None, &at, 2), 0);
+}
+
+#[test]
+fn only_the_stop_delete_goes_to_is_drawn_with_the_halo() {
+    let at = At { material: "m".into(), node: "ramp".into() };
+    let mut pick = Pick { at: at.clone(), stop: 1, keys: true, ..Pick::default() };
+    assert!(holds_keys(Some(&pick), &at));
+    assert!(!holds_keys(Some(&pick), &At { node: "other".into(), ..at.clone() }));
+    pick.keys = false;
+    assert!(!holds_keys(Some(&pick), &at), "let go, though still picked");
+    assert!(!holds_keys(None, &at));
 }
 
 #[test]

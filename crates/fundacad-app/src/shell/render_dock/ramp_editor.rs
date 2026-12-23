@@ -65,6 +65,19 @@ pub fn picked(pick: Option<&Pick>, at: &At, count: usize) -> usize {
     pick.filter(|p| p.at == *at).map_or(0, |p| p.stop).min(count.saturating_sub(1))
 }
 
+/// Whether Delete goes to a stop of `at`, which its handle then shows.
+fn holds_keys(pick: Option<&Pick>, at: &At) -> bool {
+    pick.is_some_and(|p| p.keys && p.at == *at)
+}
+
+/// Gives Delete back to the nodes.
+pub fn let_go(cx: &mut App) {
+    if cx.try_global::<Pick>().is_some_and(|p| p.keys) {
+        cx.global_mut::<Pick>().keys = false;
+        cx.refresh_windows();
+    }
+}
+
 fn stops_of(vp: &Entity<Viewport>, at: &At, cx: &App) -> Option<Stops> {
     let g = shader_graph::of_doc(vp.read(cx).doc(), &at.material)?;
     Some(shader_graph::stops(g.node(&at.node)?.text(KEY)))
@@ -139,6 +152,7 @@ fn press_row(at: &At, control: &str, stop: usize, cx: &mut App) {
     }
     (p.control, p.keys) = (control.to_string().into(), true);
     p.drawn.set(true);
+    cx.refresh_windows();
 }
 
 fn drag(vp: &Entity<Viewport>, at: &At, x: f32, cx: &mut App) {
@@ -168,24 +182,25 @@ pub fn sweep(cx: &mut App) {
     }
 }
 
-pub fn key(ks: &Keystroke, vp: &Entity<Viewport>, cx: &mut App) -> bool {
-    if !wants_keys(cx) || colour_picker::any_open(cx) || shader_editor::menu_open(cx) || ks.modifiers.modified() {
+pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut App) -> bool {
+    let m = &ks.modifiers;
+    if !wants_keys(cx) || shader_editor::typed_elsewhere(stack) || shader_editor::menu_open(cx) {
         return false;
     }
     let pick = cx.global::<Pick>().clone();
     match ks.key.as_str() {
+        _ if m.control || m.alt || m.platform => return false,
         "escape" if pick.dragging => {
             shader_editor::drop_pending();
             vp.update(cx, |v, cx| v.revert_step("graph:", cx));
             release(vp, cx);
         }
-        "escape" => {
-            cx.global_mut::<Pick>().keys = false;
-            cx.refresh_windows();
-        }
-        // Used up during a drag too, or the node editor would delete the node.
-        "delete" | "backspace" if pick.dragging => {}
-        "delete" | "backspace" => remove_picked(vp, &pick.at, cx),
+        // Used up, or the node editor would act on the node under the drag.
+        _ if pick.dragging => {}
+        _ if m.modified() => return false,
+        "delete" | "backspace" | "x" if colour_picker::any_open(cx) => {}
+        "escape" if !colour_picker::any_open(cx) => let_go(cx),
+        "delete" | "backspace" | "x" => remove_picked(vp, &pick.at, cx),
         _ => return false,
     }
     true
@@ -199,7 +214,7 @@ fn strips(stops: &[(f32, u32)]) -> impl Iterator<Item = Div> + '_ {
     })
 }
 
-fn handle(t: &Theme, z: f32, id: &str, k: usize, (at, rgb): (f32, u32), on: bool) -> Stateful<Div> {
+fn handle(t: &Theme, z: f32, id: &str, k: usize, (at, rgb): (f32, u32), on: bool, keys: bool) -> Stateful<Div> {
     let ring = if on { t.accent } else { t.text };
     div()
         .id(SharedString::from(format!("{id}-handle-{k}")))
@@ -214,7 +229,7 @@ fn handle(t: &Theme, z: f32, id: &str, k: usize, (at, rgb): (f32, u32), on: bool
         .border(px((HANDLE_RING * z).max(BORDER)))
         .border_color(ring)
         .shadow(vec![crate::ui::tokens::css_shadow(0., 0., 0., BORDER, t.viewport_bg)])
-        .when(on, |d| d.shadow(vec![crate::ui::tokens::css_shadow(0., 0., 0., FIELD_RING, t.accent_mix(0.3))]))
+        .when(on && keys, |d| d.shadow(vec![crate::ui::tokens::css_shadow(0., 0., 0., FIELD_RING, t.accent_mix(0.3))]))
         .cursor_ew_resize()
         .hover(|d| d.border_color(t.accent_hot))
 }
@@ -228,6 +243,7 @@ pub fn bar(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, n
         p.drawn.set(true);
     }
     let on = picked(pick, &at, stops.len());
+    let keys = holds_keys(pick, &at);
     let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
     let track = canvas(
         {
@@ -279,7 +295,7 @@ pub fn bar(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, n
             move |_, _, cx| {
                 let mine = cx.try_global::<Pick>().is_some_and(|p| p.keys && !p.dragging && p.is_on(&at, &id));
                 if mine && !colour_picker::any_open(cx) {
-                    cx.global_mut::<Pick>().keys = false;
+                    let_go(cx);
                 }
             }
         })
@@ -316,7 +332,7 @@ pub fn bar(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, n
                         .children(strips(&stops)),
                 )
                 .child(track)
-                .children(handles.map(|(k, s)| handle(t, z, id, k, *s, k == on))),
+                .children(handles.map(|(k, s)| handle(t, z, id, k, *s, k == on, keys))),
         )
 }
 

@@ -841,6 +841,7 @@ fn add_from_menu(vp: &Entity<Viewport>, kind: &str, cx: &mut App) {
     let e = cx.global_mut::<Editor>();
     e.menu = None;
     e.selected = vec![id];
+    ramp_editor::let_go(cx);
     cx.refresh_windows();
 }
 
@@ -991,6 +992,8 @@ pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut
         return false;
     }
     match (ks.key.as_str(), m.shift) {
+        // The graph waits for an open colour picker.
+        ("a", true) | ("x" | "delete" | "m" | "home", false) if crate::ui::colour_picker::any_open(cx) => {}
         ("a", true) => {
             let at = e.to_graph(e.mouse);
             e.menu_scroll.set_offset(Point::default());

@@ -485,3 +485,89 @@ fn another_document_opened_in_the_middle_of_a_drag_is_left_alone(app: &mut TestA
         assert_eq!((r.ed().drag, r.doc()), (Drag::None, fresh), "drag {what}");
     }
 }
+
+impl Rig<'_> {
+    /// A stop added in the middle of the node's bar and picked.
+    fn pick_half(&mut self) -> (String, Point<Pixels>) {
+        let c = self.node_control();
+        let half = self.on(&c, "bar", 0.5);
+        self.click(half);
+        assert_eq!(self.places(), [0, 50, 100]);
+        (c, half)
+    }
+    fn dialog_open(&mut self) -> bool {
+        self.cx.update(|window, _| window.context_stack().iter().any(|c| c.contains(crate::commands::MODAL)))
+    }
+}
+
+#[gpui::test]
+fn no_plain_key_reaches_the_node_while_a_stop_is_dragged(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let (c, half) = r.pick_half();
+    let right = r.on(&c, "bar", 0.7);
+    for k in ["x", "m", "shift-a"] {
+        let before = r.doc();
+        r.down(half);
+        r.held(right);
+        r.keys(k);
+        assert!(r.has("colorramp") && r.ed().menu.is_none(), "{k}");
+        r.up(right);
+        assert_eq!(r.places(), [0, 70, 100], "{k}, let go");
+        r.undo();
+        assert_eq!(r.doc(), before, "{k}, the drag is one step");
+    }
+}
+
+#[gpui::test]
+fn x_removes_the_picked_stop_as_delete_does(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.pick_half();
+    r.keys("x");
+    assert!(r.has("colorramp"));
+    assert_eq!(r.places(), [0, 100]);
+}
+
+#[gpui::test]
+fn delete_and_x_leave_the_graph_alone_while_a_colour_picker_is_open(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let (c, _) = r.pick_half();
+    let swatch = r.on(&c, "row", 0.05);
+    r.click(swatch);
+    let before = r.doc();
+    for keys in [true, false] {
+        for k in ["delete", "x", "backspace"] {
+            r.keys(k);
+            assert!(r.cx.update(|_, cx| crate::ui::colour_picker::any_open(cx)), "{k}");
+            assert!(r.ed().hovered && r.doc() == before, "{k}, the stop has the keys: {keys}");
+        }
+        r.cx.update(|_, cx| super::super::ramp_editor::let_go(cx));
+    }
+}
+
+#[gpui::test]
+fn delete_after_a_node_was_added_by_keyboard_takes_that_node(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.pick_half();
+    let before = r.doc();
+    let count = r.graph().nodes.len();
+    for k in ["shift-a", "m", "a", "t", "h", "enter"] {
+        r.keys(k);
+    }
+    assert_eq!(r.graph().nodes.len(), count + 1);
+    r.keys("delete");
+    assert_eq!(r.doc(), before);
+}
+
+#[gpui::test]
+fn a_dialog_keeps_its_keys_from_the_picked_stop(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.pick_half();
+    r.run("export");
+    assert!(r.dialog_open());
+    for k in ["delete", "x"] {
+        r.keys(k);
+        assert_eq!((r.has("colorramp"), r.places()), (true, vec![0, 50, 100]), "{k}");
+    }
+    r.keys("escape");
+    assert!(!r.dialog_open());
+}
