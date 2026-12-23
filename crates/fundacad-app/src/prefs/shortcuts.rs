@@ -1,6 +1,10 @@
 //! FundaCAD 1's ShortcutsDialog, opened by `?` and Help > Keyboard Shortcuts: laid out like Preferences, a card per
 //! group, a search over every row. A key is changed by clicking it and pressing the new one.
 
+#[cfg(test)]
+#[path = "shortcuts_tests.rs"]
+mod tests;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -163,10 +167,13 @@ pub fn toggle(window: &mut Window, cx: &mut App) {
     let restore = window.focused(cx);
     let entity = cx.new(|cx| {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t("shortcuts.search")));
-        let events = cx.subscribe(&search, |_, _, e: &InputEvent, cx| {
-            if matches!(e, InputEvent::Change) {
+        let events = cx.subscribe(&search, |this: &mut ShortcutsWindow, _, e: &InputEvent, cx| match e {
+            InputEvent::Change => cx.notify(),
+            InputEvent::Focus => {
+                this.capturing = None;
                 cx.notify();
             }
+            _ => {}
         });
         ShortcutsWindow { focus: cx.focus_handle(), restore, search, capturing: None, pending: None, _events: events }
     });
@@ -194,6 +201,9 @@ impl ShortcutsWindow {
         let k = &e.keystroke;
         let m = k.modifiers;
         let bare = !(m.control || m.platform || m.shift || m.alt);
+        if !self.focus.is_focused(window) {
+            self.capturing = None;
+        }
         if let Some(id) = self.capturing.clone() {
             cx.stop_propagation();
             if k.key == "escape" && bare {
@@ -291,6 +301,10 @@ impl ShortcutsWindow {
                 let tip = t(if capturing { "shortcuts.captureTip" } else { "shortcuts.changeTip" });
                 let el = div()
                     .id(key_id.clone())
+                    .debug_selector({
+                        let key_id = key_id.clone();
+                        move || key_id.to_string()
+                    })
                     .flex()
                     .items_center()
                     .justify_center()
@@ -299,6 +313,8 @@ impl ShortcutsWindow {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         (this.capturing, this.pending) = (Some(pick.clone()), None);
                         window.focus(&this.focus, cx);
+                        // The frame ends a capture on any click that reaches it.
+                        cx.stop_propagation();
                         cx.notify();
                     }));
                 let tk = t_.clone();
@@ -417,11 +433,17 @@ impl Render for ShortcutsWindow {
             });
         let pane = div()
             .id("sc-pane")
+            .debug_selector(|| "sc-pane".into())
             .flex_1()
             .min_w_0()
             .overflow_y_scroll()
             .p(px(S_5))
-            .child(div().my(px(S_2)).child(Field::new("sc-search").input(self.search.clone())))
+            .child(
+                div()
+                    .my(px(S_2))
+                    .debug_selector(|| "sc-search".into())
+                    .child(Field::new("sc-search").input(self.search.clone())),
+            )
             .when(shown.is_empty(), |d| d.child(text(t_, FS_12_5).text_color(t_.text_mute).child(t("shortcuts.empty"))))
             .when(!shown.is_empty(), |d| d.child(head).child(div().flex().flex_wrap().gap(px(S_3)).children(cards)));
 
@@ -440,7 +462,12 @@ impl Render for ShortcutsWindow {
                     .track_focus(&self.focus)
                     .key_context(context)
                     .on_key_down(cx.listener(Self::on_key))
-                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        if this.capturing.take().is_some() {
+                            cx.notify();
+                        }
+                    }))
                     .child(div().flex().flex_1().min_h_0().child(nav_column("sc-nav", t_).child(nav)).child(pane))
                     .child(
                         foot(t_).child(
