@@ -166,6 +166,10 @@ fn toggle(v: &super::polish_tests::View, cx: &mut VisualTestContext, which: crat
     cx.run_until_parked();
 }
 
+fn values(v: &super::polish_tests::View, cx: &mut VisualTestContext) -> Vec<Option<f64>> {
+    editor(v, cx, |e| e.constraints.iter().map(|c| c["value"].as_f64()).collect())
+}
+
 #[gpui::test]
 fn an_edit_after_the_first_dimension_click_outlives_the_second(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
@@ -213,4 +217,40 @@ fn reference_lengths_are_measured_one_after_the_other(app: &mut TestAppContext) 
     assert_eq!(kinds(&v, cx), ["coincident", "distance", "distance"]);
     assert!(editor(&v, cx, |e| e.constraints[1..].iter().all(|c| c["driven"] == true)));
     toggle(&v, cx, crate::sketch::palette::Toggle::Reference, false);
+}
+
+#[gpui::test]
+fn a_click_elsewhere_sets_the_typed_number(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let drawn = features(&v, cx);
+    keys(cx, "escape d");
+    click_on(&v, cx, -14.0, -1.5);
+    keys(cx, "4 5");
+    click_on(&v, cx, -30.0, 18.0);
+    assert_eq!((field(&v, cx), values(&v, cx)), (None, vec![None, Some(45.0)]));
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn, "the dimension and its value are one step");
+
+    click_on(&v, cx, -14.0, -1.5);
+    keys(cx, "4 5");
+    click_on(&v, cx, 15.0, -3.5);
+    assert_eq!(kinds(&v, cx), ["coincident", "distance", "distance"], "the clicked shape is next");
+    assert_eq!(values(&v, cx)[1], Some(45.0));
+    assert!(field(&v, cx).is_some_and(|(_, all)| all));
+    keys(cx, "ctrl-z ctrl-z");
+    assert_eq!(features(&v, cx), drawn);
+
+    click_on(&v, cx, -14.0, -1.5);
+    let held = features(&v, cx);
+    keys(cx, "1 . 2 . 3");
+    click_on(&v, cx, 15.0, -3.5);
+    assert_eq!(read(&v, cx, |v| v.said.clone()), Some(i18n::t("field.problem.notMeasurement")));
+    assert_eq!((field(&v, cx), features(&v, cx)), (None, held.clone()));
+
+    click_on(&v, cx, -14.0, -1.5);
+    keys(cx, "backspace");
+    click_on(&v, cx, -30.0, 18.0);
+    assert_eq!((field(&v, cx), features(&v, cx)), (None, held), "an emptied field sets nothing");
 }

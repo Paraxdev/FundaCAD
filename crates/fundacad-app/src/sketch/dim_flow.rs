@@ -52,7 +52,7 @@ impl Editor {
         self.dim_one(&id)
     }
 
-    fn dim_hit(&self, p: DVec2, tol: f64) -> Option<String> {
+    pub fn dim_hit(&self, p: DVec2, tol: f64) -> Option<String> {
         let point = self.solved.entities.iter().filter_map(|e| match e {
             Entity::Point { id, x, y } => Some((id, DVec2::new(*x, *y).distance(p))),
             _ => None,
@@ -62,7 +62,7 @@ impl Editor {
     }
 
     /// Dimensions one shape and keeps it as the first of a pair.
-    pub(super) fn dim_one(&mut self, id: &str) -> Option<String> {
+    pub fn dim_one(&mut self, id: &str) -> Option<String> {
         let before = (self.entities.clone(), self.constraints.clone());
         self.dim_ask = None;
         let label = self.dimension(id);

@@ -374,6 +374,9 @@ impl Viewport {
         if let Some(f) = &self.sketch_ui.focus {
             window.focus(f, cx);
         }
+        if self.typed_press(position, cx) {
+            return true;
+        }
         let m = window.modifiers();
         if self.project_press(position, cx)
             || self.sketch_gizmo_press(position, m.control || m.platform, cx)
@@ -501,6 +504,58 @@ impl Viewport {
         label
     }
 
+    /// Sets the open field's number and closes it, false when the number was refused.
+    fn set_typed(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((key, text)) = self.sketch_ui.typing.take() else { return false };
+        let Some(e) = &mut self.sketch else { return false };
+        let fresh = e.dim_fresh.as_ref().is_some_and(|f| f.key == key);
+        e.end_dim();
+        let unit = crate::prefs::units::current();
+        let Some(dim) = e.dims(0.0).into_iter().find(|d| d.key == key) else { return false };
+        if text.trim() == annot::typing_text(dim.value, dim.angle, unit) {
+            return true;
+        }
+        match annot::typed_value(&text, dim.angle, unit).and_then(|v| e.set_dim(&key, v)) {
+            Ok(label) => {
+                self.commit_sketch_as(fresh.then(|| DIM_STEP.into()), label, cx);
+                true
+            }
+            Err(why) => {
+                self.say(why, cx);
+                false
+            }
+        }
+    }
+
+    /// The field that holds a number typed by hand and not set yet, by its `Dim::key`.
+    fn typed_key(&self) -> Option<&str> {
+        let (key, text) = self.sketch_ui.typing.as_ref().filter(|_| !self.sketch_ui.typing_all)?;
+        (!text.trim().is_empty()).then_some(key)
+    }
+
+    /// A press beside a field with a typed number sets it as Enter does, true when it took the press.
+    fn typed_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let Some(key) = self.typed_key() else { return false };
+        let label = self.dim_at(position);
+        if label.as_deref() == Some(key) {
+            return false;
+        }
+        // Looked up first, the number can move the shape away from the pointer.
+        let tol = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
+        let shape = self.sketch_point(position).and_then(|p| {
+            self.sketch.as_ref().filter(|e| e.tool == Tool::Dimension && label.is_none())?.dim_hit(p, tol)
+        });
+        if self.set_typed(cx) {
+            if let Some(label) = label {
+                self.open_dim(label);
+            } else if let Some(id) = shape {
+                self.sketch_do(cx, |e| e.dim_one(&id));
+            }
+        }
+        cx.notify();
+        true
+    }
+
     /// A click on a label opens its number for typing. A driven label is measured, it does not open.
     fn open_dim(&mut self, key: String) {
         let unit = crate::prefs::units::current();
@@ -542,6 +597,7 @@ impl Viewport {
         if let Some(end) = self.sketch.as_mut().and_then(Editor::label_release) {
             match end {
                 place::LabelEnd::Placed => self.commit_sketch(i18n::t("sketch.step.placeDim"), cx),
+                place::LabelEnd::Click(key) if self.typed_key() == Some(&key) => {}
                 place::LabelEnd::Click(key) => self.open_dim(key),
                 place::LabelEnd::Unchanged => {}
             }
@@ -720,32 +776,10 @@ impl Viewport {
             cx.notify();
             return;
         }
-        let Some((key, text)) = &mut self.sketch_ui.typing else { return };
+        let Some((_, text)) = &mut self.sketch_ui.typing else { return };
         match event.keystroke.key.as_str() {
             "enter" => {
-                let (key, text) = (key.clone(), text.clone());
-                self.sketch_ui.typing = None;
-                let fresh = self.sketch.as_ref().and_then(|e| e.dim_fresh.as_ref()).is_some_and(|f| f.key == key);
-                if let Some(e) = &mut self.sketch {
-                    e.end_dim();
-                }
-                let unit = crate::prefs::units::current();
-                let Some(dim) = self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key))
-                else {
-                    cx.notify();
-                    return;
-                };
-                if text.trim() == annot::typing_text(dim.value, dim.angle, unit) {
-                    cx.stop_propagation();
-                    cx.notify();
-                    return;
-                }
-                let r = annot::typed_value(&text, dim.angle, unit)
-                    .and_then(|v| self.sketch.as_mut().ok_or_else(|| "no sketch".to_string())?.set_dim(&key, v));
-                match r {
-                    Ok(label) => self.commit_sketch_as(fresh.then(|| DIM_STEP.into()), label, cx),
-                    Err(e) => self.say(e, cx),
-                }
+                self.set_typed(cx);
             }
             "escape" => {
                 self.sketch_ui.typing = None;
