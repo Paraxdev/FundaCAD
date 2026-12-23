@@ -754,13 +754,24 @@ impl Editor {
         }
     }
 
+    /// The axis a line from `a` to `end` is drawn along, and its end squared to it. As in FundaCAD 1 the side that
+    /// closes a chain takes only an axis it already runs on, squaring it would pull it off the start.
+    fn line_axis(&self, a: DVec2, end: DVec2, step: f64) -> Option<(&'static str, DVec2)> {
+        let tol = if self.closes_chain(end) { 0.0 } else { infer_line::INFER_TOL_DEG };
+        snap::axis_of(a, end, step, tol)
+    }
+
+    fn closes_chain(&self, end: DVec2) -> bool {
+        end.distance(self.chain_start) < 1e-3
+    }
+
     /// The axis the line being drawn would be constrained to, for the H or V tag by the cursor.
     pub fn line_axis_hint(&self) -> Option<&'static str> {
         if self.tool != Tool::Line || self.dims_end().is_some() {
             return None;
         }
         let (a, end) = (self.clicks.first()?.p, self.cursor.as_ref()?);
-        let (k, b) = snap::axis_of(a, end.p, self.infer_step(), infer_line::INFER_TOL_DEG)?;
+        let (k, b) = self.line_axis(a, end.p, self.infer_step())?;
         (!self.exact || b == end.p).then_some(k)
     }
 
@@ -833,7 +844,7 @@ impl Editor {
         }
         Some(match (self.tool, self.clicks.len()) {
             (Tool::Line, _) => {
-                let b = snap::axis_of(a, end, self.infer_step(), infer_line::INFER_TOL_DEG).map_or(end, |(_, b)| b);
+                let b = self.line_axis(a, end, self.infer_step()).map_or(end, |(_, b)| b);
                 json!({"type": "line", "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y})
             }
             (Tool::Rectangle, _) => {
@@ -923,7 +934,8 @@ impl Editor {
             Tool::Line => {
                 let a = self.clicks[0].clone();
                 let step = if self.snap_grid { snap::grid_step(px_per_mm) } else { 0.0 };
-                let (axis, b) = snap::axis_of(a.p, at.p, step, infer_line::INFER_TOL_DEG)
+                let (axis, b) = self
+                    .line_axis(a.p, at.p, step)
                     .filter(|(_, b)| !self.exact || *b == at.p)
                     .map_or((None, at.p), |(k, b)| (Some(k), b));
                 if a.p.distance(b) < 1e-6 {
@@ -942,7 +954,7 @@ impl Editor {
                 if let Some(k) = axis {
                     self.push_soft(json!({"type": k, "line": id}));
                 }
-                let closes = b.distance(self.chain_start) < 1e-3;
+                let closes = self.closes_chain(b);
                 self.clicks = if closes {
                     Vec::new()
                 } else {

@@ -291,3 +291,57 @@ fn a_size_too_small_says_so_and_keeps_the_first_click(app: &mut TestAppContext) 
     keys(cx, "escape ctrl-z");
     assert_eq!(shapes(&v, cx), 0);
 }
+
+/// The last side back to the start runs within 3 degrees of an axis, which squaring would pull off the start.
+#[gpui::test]
+fn a_chain_clicked_back_on_its_start_closes_beside_an_axis(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let start = (-31.3, -12.2);
+    for (grid, corners) in [
+        (false, [(3.1, 19.4), (27.7, -10.3)]),
+        (false, [(24.4, 6.1), (-29.4, 28.3)]),
+        (true, [(3.0, 20.0), (28.0, -10.0)]),
+    ] {
+        sketch_on_xy(&v, cx);
+        let snap = |v: &View, cx: &mut VisualTestContext, on| {
+            cx.update(|_, cx| v.update(cx, |v, _| v.sketch.as_mut().unwrap().snap_grid = on));
+        };
+        snap(&v, cx, false);
+        keys(cx, "l");
+        click_on(&v, cx, -45.4, 21.6);
+        click_on(&v, cx, start.0, start.1);
+        keys(cx, "escape");
+        snap(&v, cx, grid);
+        for (x, y) in [start, corners[0], corners[1]] {
+            click_on(&v, cx, x, y);
+        }
+        let at = spot(&v, cx, start.0, start.1);
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        let (shown, hint) = editor(&v, cx, |e| (e.preview().unwrap(), e.line_axis_hint()));
+        click(cx, at);
+        let (clicks, all, rules) = editor(&v, cx, |e| (e.clicks.len(), e.entities.clone(), e.constraints.clone()));
+        assert_eq!((clicks, all.len(), hint), (0, 4, None), "{corners:?}");
+        let last = &all[3];
+        assert_eq!([&last["x2"], &last["y2"]], [&all[0]["x2"], &all[0]["y2"]], "{corners:?}");
+        assert_eq!([&shown["x2"], &shown["y2"]], [&last["x2"], &last["y2"]], "the preview shows the same end");
+        assert!(rules.iter().any(|c| c["type"] == "coincident" && c["e1"] == last["id"] && c["p1"] == 1), "{rules:?}");
+        assert!(!rules.iter().any(|c| c["line"] == last["id"]), "{rules:?}");
+        keys(cx, "escape");
+        run(cx, "finish-sketch");
+    }
+}
+
+#[gpui::test]
+fn a_chain_closed_exactly_on_an_axis_keeps_it(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    keys(cx, "l");
+    for (x, y) in [(-31.0, -12.0), (3.0, 19.0), (27.0, -12.0), (-31.0, -12.0)] {
+        click_on(&v, cx, x, y);
+    }
+    let (clicks, last, rules) =
+        editor(&v, cx, |e| (e.clicks.len(), e.entities[2]["id"].clone(), e.constraints.clone()));
+    assert_eq!(clicks, 0);
+    assert!(rules.iter().any(|c| c["type"] == "horizontal" && c["line"] == last), "{rules:?}");
+    assert!(rules.iter().any(|c| c["type"] == "coincident" && c["e1"] == last && c["p1"] == 1), "{rules:?}");
+}
