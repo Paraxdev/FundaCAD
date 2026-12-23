@@ -86,6 +86,17 @@ impl Shell {
         })
     }
 
+    pub(super) fn set_problem(&mut self, key: &str, why: String) {
+        self.inspector.problems.insert(key.to_string(), why);
+    }
+
+    /// A parameter box's refused text goes once the document changes under it, and its reason with it. A box still
+    /// being typed in keeps both.
+    pub(super) fn forget_param_problems(&mut self, window: &Window, cx: &App) {
+        let typing = |k: &str| self.fields.get(k).is_some_and(|f| f.input.focus_handle(cx).is_focused(window));
+        self.inspector.problems.retain(|k, _| !super::items_params::is_param(k) || typing(k));
+    }
+
     pub(super) fn forget_problem(&mut self, key: &str) {
         self.inspector.problems.remove(key);
     }
@@ -141,7 +152,7 @@ impl Shell {
             }
             keys.insert(key);
         }
-        self.inspector.problems.retain(|k, _| keys.contains(k));
+        self.inspector.problems.retain(|k, _| keys.contains(k) || super::items_params::is_param(k));
     }
 
     /// Checks what was typed into an open step's number, false when the row is not the inspector's.

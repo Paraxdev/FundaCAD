@@ -150,3 +150,35 @@ fn history_scrolls_to_a_step_as_it_is_added(app: &mut TestAppContext) {
     r.redraw();
     assert!(!r.within("step-s33", "history-steps"), "another document's steps are not new ones");
 }
+
+#[gpui::test]
+fn a_parameter_box_evaluates_units_and_keeps_what_it_refuses(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, features()) else { return };
+    let before = r.doc();
+    let key = "param:wall";
+    r.set_text(key, "10+2");
+    assert_eq!(r.text(key), "10+2");
+    assert!(r.problem(key).is_some());
+    assert!(r.drawn("param-problem"));
+    assert_eq!(r.doc(), before);
+    r.redraw();
+    assert_eq!(r.text(key), "10+2", "still there after the next draw");
+
+    r.set_text(key, "1 in");
+    assert_eq!(r.doc()["paramDefs"]["wall"]["value"], json!(25.4));
+    assert_eq!((r.text(key).as_str(), r.problem(key)), ("25.4", None));
+    r.undo();
+    assert_eq!(r.doc(), before);
+
+    r.set_text(key, "abc");
+    r.enter(key);
+    r.keys("escape");
+    r.redraw();
+    assert_eq!((r.text(key).as_str(), r.problem(key)), ("2.5", None));
+
+    r.set_text(key, "abc");
+    r.open(features());
+    r.redraw();
+    assert_eq!((r.text(key).as_str(), r.problem(key)), ("2.5", None), "another document");
+    r.keys("escape");
+}

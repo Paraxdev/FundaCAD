@@ -7,14 +7,19 @@ use gpui_kit::component::input::Input;
 
 use super::Shell;
 use crate::i18n::{self, tr};
+use crate::inspector::Kind;
 use crate::items;
 use crate::plugins::extra_params::{self, model};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::{icon, icon_button, text};
 
 const KEY: &str = "Parameters";
 const FIELD: &str = "param:";
 const ROW: f32 = 33.;
+
+pub(super) fn is_param(key: &str) -> bool {
+    key.starts_with(FIELD)
+}
 
 /// Where the section goes among the Items rows: after the Origin folder and its planes, as FundaCAD 1 lists it.
 pub(super) fn insert_at(nodes: &[items::Node]) -> usize {
@@ -181,7 +186,8 @@ impl Shell {
             let shown = model::spell(r.value);
             let input = self.field(&key, &shown, window, cx);
             let focused = input.read(cx).focus_handle(cx).is_focused(window);
-            if !focused && input.read(cx).value() != shown {
+            let problem = self.inspector_problem(&key);
+            if !focused && problem.is_none() && input.read(cx).value() != shown {
                 input.update(cx, |i, cx| i.set_value(shown, window, cx));
             }
             div()
@@ -190,11 +196,18 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(div().flex_1().min_w_0().child(Input::new(&input).text_size(px(FS_SMALL))))
+                .child(
+                    div().flex_1().min_w_0().child(
+                        Input::new(&input)
+                            .text_size(px(FS_SMALL))
+                            .when(problem.is_some(), |i| i.border_color(t.error).focus_bordered(false)),
+                    ),
+                )
                 .when(!r.unit.is_empty(), |d| d.child(text(t, FS_SMALL).text_color(t.text_mute).child(r.unit)))
                 .into_any_element()
         };
-        text(t, FS_BODY)
+        let problem = self.inspector_problem(&format!("{FIELD}{}", r.name));
+        let row = text(t, FS_BODY)
             .flex_none()
             .h(px(ROW))
             .flex()
@@ -203,8 +216,16 @@ impl Shell {
             .pl(px(items::row_indent(depth)))
             .pr(px(8.))
             .child(name)
-            .child(value)
-            .into_any_element()
+            .child(value);
+        let Some(why) = problem else { return row.into_any_element() };
+        let why = text(t, FS_SMALL)
+            .debug_selector(|| "param-problem".into())
+            .pl(px(items::row_indent(depth)))
+            .pr(px(S_2))
+            .pb(px(S_1))
+            .text_color(t.error)
+            .child(why);
+        div().flex_none().flex().flex_col().child(row).child(why).into_any_element()
     }
 
     fn param_set(&mut self, name: String, value: f64, cx: &mut Context<Self>) {
@@ -215,6 +236,17 @@ impl Shell {
             .update(cx, |v, cx| v.edit_step(None, Some(label), move |d| model::set_value(d, &n, value), cx));
         if let Err(why) = done {
             crate::overlay::toast(cx, crate::overlay::Toast::error(format!("{name}: {why}")));
+        }
+    }
+
+    /// Another document's parameters may share names, so no box carries over, nor what was typed in it.
+    pub(super) fn drop_param_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keys: Vec<String> = self.fields.keys().filter(|k| is_param(k)).cloned().collect();
+        for key in keys {
+            if self.fields.remove(&key).is_some_and(|f| f.input.focus_handle(cx).is_focused(window)) {
+                window.focus(&self.focus, cx);
+            }
+            self.forget_problem(&key);
         }
     }
 
@@ -232,7 +264,7 @@ impl Shell {
             .collect()
     }
 
-    /// Sets what was typed in a parameter's box, or puts the value back when it is not a number.
+    /// Sets what was typed in a parameter's box, or keeps it with the reason it was refused.
     pub(super) fn param_commit(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(name) = key.strip_prefix(FIELD) else { return false };
         let Some(field) = self.fields.get(key) else { return true };
@@ -241,10 +273,24 @@ impl Shell {
         let Some(row) = model::tune_groups(&doc).into_iter().flat_map(|g| g.rows).find(|r| r.name == name) else {
             return true;
         };
-        match crate::document::parse_value(&typed) {
-            Some(v) if v != row.value => self.param_set(name.to_owned(), v, cx),
-            _ => {}
+        let kind = match row.unit {
+            "mm" => Kind::Length,
+            "°" => Kind::Angle,
+            _ => Kind::Count,
+        };
+        // The box's own spelling is not typing, a comma decimal mark would read its point another way.
+        let parsed =
+            if typed == model::spell(row.value) { Ok(row.value) } else { crate::inspector::parse(kind, &typed) };
+        match parsed {
+            Ok(v) if v != row.value => self.param_set(name.to_owned(), v, cx),
+            Ok(_) => {}
+            Err(why) => {
+                self.set_problem(key, why);
+                cx.notify();
+                return true;
+            }
         }
+        self.forget_problem(key);
         let doc = self.viewport.read(cx).doc().cloned().unwrap_or_default();
         let now = model::tune_groups(&doc)
             .into_iter()

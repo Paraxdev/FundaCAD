@@ -258,6 +258,7 @@ impl Shell {
             self.opened = opened;
             self.timeline.opened_other();
             self.items.opened_other(self.viewport.read(cx));
+            self.drop_param_fields(window, cx);
             self.close_choice_list();
             cx.defer_in(window, |this, window, cx| this.check_links(true, window, cx));
         }
@@ -275,6 +276,7 @@ impl Shell {
         self.source_gen += 1;
         self.based = viewport.move_based();
         self.timeline_synced(doc, same_document);
+        self.forget_param_problems(window, cx);
         let mut texts: HashMap<String, String> = self.texts();
         texts.extend(self.factor_texts(cx));
         texts.extend(self.param_texts(cx));
