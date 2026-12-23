@@ -224,8 +224,17 @@ impl Viewport {
         let Some(doc) = self.doc().filter(|d| super::canvas_open::openable(d, id)) else { return false };
         let Some(f) = tools::feature(doc, id) else { return false };
         let Some((title, need, arm)) = tools::build::reopen(f) else { return false };
-        // A depth a parameter drives stays with the value rows.
-        if f["type"] == "extrude" && crate::inspector::binding(doc, id, "distance").is_some() {
+        // What a parameter drives stays with the value rows. A datum and an extrude's taper lock the one handle.
+        let driven = crate::inspector::driven_fields(doc, id);
+        let is = |k: &str| driven.iter().any(|d| d == k);
+        let held = match f["type"].as_str() {
+            Some("extrude") => is("distance"),
+            Some("revolve") => is("angle") || is("pitch"),
+            Some("hole") => !driven.is_empty(),
+            Some("datumPlane") => ["offset", "tiltX", "tiltY", "spin"].iter().all(|k| is(k)),
+            _ => false,
+        };
+        if held {
             return false;
         }
         let label = tr!("step.label.editStep", step = crate::timeline::labels::name_of(doc, id));

@@ -756,6 +756,16 @@ pub fn push_scale(model_diagonal: Option<f32>, world_per_px: f32) -> f32 {
     super::ground::glyph_scale(feel::SHORT_ARROW, model_diagonal, world_per_px, feel::MIN_PUSH_SCALE)
 }
 
+/// The field a handle of a step opened again writes alone, None for the kinds only a new step opens.
+fn handle_field(kind: Kind, handle: Handle) -> Option<&'static str> {
+    match (kind, handle) {
+        (Kind::Datum, Handle::Push(_)) => Some("offset"),
+        (Kind::Datum, Handle::Ring(k)) => Some(datum::TURNS[k]),
+        (Kind::Extrude, Handle::Taper) => Some("taper"),
+        _ => None,
+    }
+}
+
 impl Viewport {
     /// The running tool's feature when it has handles, with its kind and where they sit.
     pub(super) fn gizmo_target(&mut self) -> Option<(Kind, Value, Vec3)> {
@@ -897,8 +907,14 @@ impl Viewport {
         };
         // A copy cannot carry a resize, FundaCAD 1 hides its cubes too.
         let copy = f.get("type").and_then(Value::as_str) == Some("duplicate");
+        let id = f.get("id").and_then(Value::as_str).unwrap_or_default();
+        let driven = |h: Handle| {
+            let field = handle_field(kind, h);
+            field.zip(self.doc()).is_some_and(|(k, d)| crate::inspector::binding(d, id, k).is_some())
+        };
         lines
             .iter()
+            .filter(|(h, _)| !driven(*h))
             .filter(|(h, _)| !(copy && matches!(h, Handle::Cube(_))))
             .map(|(h, line)| {
                 let l = line.iter().map(screen).collect::<Option<Vec<_>>>()?;

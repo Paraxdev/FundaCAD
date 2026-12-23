@@ -102,6 +102,17 @@ pub(crate) fn binding<'a>(doc: &'a Map<String, Value>, id: &str, key: &str) -> O
     })
 }
 
+/// The number fields of step `id` a parameter drives, which a handle must not write over.
+pub(crate) fn driven_fields(doc: &Map<String, Value>, id: &str) -> Vec<String> {
+    rows(doc, id, &[])
+        .into_iter()
+        .filter_map(|r| match r {
+            Row::Number(n) if !matches!(n.target, Some(Target::Field { .. })) => Some(n.field),
+            _ => None,
+        })
+        .collect()
+}
+
 fn is_plain_number(expr: &str) -> bool {
     expr.trim().parse::<f64>().is_ok_and(f64::is_finite)
 }

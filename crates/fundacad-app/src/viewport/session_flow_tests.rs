@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::selection::{Pick, PickKind};
 use crate::shell::test_app::{open, wait};
+use crate::viewport::gizmo::Handle;
 use crate::viewport::Viewport;
 
 const ORIGIN: [f64; 3] = [10.0, -20.0, 30.0];
@@ -300,6 +301,25 @@ fn undo_label(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Option<String
     })
 }
 
+fn handles(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Vec<Handle> {
+    cx.update(|_, cx| {
+        v.update(cx, |v, _| {
+            let Some((kind, f, at)) = v.gizmo_target() else { return Vec::new() };
+            v.gizmo_shapes(kind, &f, at).unwrap().into_iter().map(|(h, _)| h).collect()
+        })
+    })
+}
+
+/// `doc` with the number `field` of step `id` driven by a parameter that names another one.
+fn driven(mut doc: crate::tools::Doc, id: &str, field: &str, value: f64) -> crate::tools::Doc {
+    doc.insert("parameters".into(), json!({"p": value, "q": value}));
+    let def = |expr: String| json!({"expr": expr, "value": value, "unit": "mm"});
+    let mut q = def("p".into());
+    q["target"] = json!({"kind": "feature", "feature": id, "field": field});
+    doc.insert("paramDefs".into(), json!({"p": def(value.to_string()), "q": q}));
+    doc
+}
+
 fn datum() -> Value {
     json!({"id": "d1", "type": "datumPlane", "plane": plane(), "offset": 5.0, "name": "P"})
 }
@@ -322,4 +342,54 @@ fn esc_on_a_step_opened_from_items_throws_the_typed_value_away(app: &mut TestApp
     assert_eq!((running(&v, cx), step(&v, cx, "d1")["offset"].as_f64()), (None, Some(9.0)));
     undo(&v, cx);
     assert_eq!(features(&v, cx), was);
+}
+
+#[gpui::test]
+fn no_handle_drags_a_value_a_parameter_drives(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, doc(&[]));
+    let (_, face) = spot(&v, cx, top_of("body1"));
+    let Pick::Face { point: on, .. } = face else { unreachable!() };
+    let extrude = json!({"id": "e1", "type": "extrude", "sketch": "s1", "distance": 6.0, "taper": 4.0,
+        "operation": "new"});
+    let revolve = json!({"id": "r1", "type": "revolve", "sketch": "s1", "angle": 200.0, "pitch": 30.0,
+        "operation": "new", "axis": {"origin": ORIGIN, "dir": [1.0, 0.0, 0.0]}});
+    let hole = json!({"id": "h1", "type": "hole", "holeType": "simple", "standard": "clearance", "size": "M3",
+        "fit": "normal", "extent": "blind", "depth": 10.0, "face": face.selector().unwrap(), "points": [on]});
+    let (rings, all) = ([0, 1, 2].map(Handle::Ring), |h: &[Handle]| h.to_vec());
+
+    load(&v, cx, doc(&[datum()]));
+    assert!(open_step(&v, cx, "d1"));
+    let free = handles(&v, cx);
+    assert!(matches!(free[..], [Handle::Push(_), Handle::Ring(0), Handle::Ring(1), Handle::Ring(2)]), "{free:?}");
+    load(&v, cx, driven(doc(&[datum()]), "d1", "offset", 5.0));
+    assert!(open_step(&v, cx, "d1"));
+    assert_eq!(handles(&v, cx), all(&rings));
+    let mut tilted = datum();
+    tilted["tiltY"] = json!(12.0);
+    load(&v, cx, driven(doc(&[tilted]), "d1", "tiltY", 12.0));
+    assert!(open_step(&v, cx, "d1"));
+    assert_eq!(handles(&v, cx), [free[0], rings[0], rings[2]]);
+
+    load(&v, cx, doc(std::slice::from_ref(&extrude)));
+    assert!(open_step(&v, cx, "e1"));
+    let free = handles(&v, cx);
+    assert!(matches!(free[..], [Handle::Push(_), Handle::Taper]), "{free:?}");
+    load(&v, cx, driven(doc(std::slice::from_ref(&extrude)), "e1", "taper", 4.0));
+    assert!(open_step(&v, cx, "e1"));
+    assert_eq!(handles(&v, cx), all(&free[..1]));
+
+    for (step, id, field, value) in [
+        (&extrude, "e1", "distance", 6.0),
+        (&revolve, "r1", "angle", 200.0),
+        (&revolve, "r1", "pitch", 30.0),
+        (&hole, "h1", "depth", 10.0),
+    ] {
+        load(&v, cx, doc(std::slice::from_ref(step)));
+        assert!(open_step(&v, cx, id), "{id} {field}");
+        load(&v, cx, driven(doc(std::slice::from_ref(step)), id, field, value));
+        let was = features(&v, cx);
+        assert!(!open_step(&v, cx, id), "{id} {field}");
+        assert_eq!((running(&v, cx), features(&v, cx)), (None, was), "{id} {field}");
+    }
 }
