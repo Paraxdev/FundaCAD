@@ -20,7 +20,7 @@ use crate::ui::{icon, text};
 #[derive(Default)]
 pub(super) struct Ui {
     /// The choice whose options are listed, as `feature:field`.
-    open_choice: Option<String>,
+    pub(super) open_choice: Option<String>,
     /// Why a typed value was refused, by `Target::key`.
     problems: HashMap<String, String>,
     /// The decimal mark the fields were last written with.
@@ -84,6 +84,24 @@ impl Shell {
             Row::Number(n) if typed_key(&n).as_deref() == Some(key) => Some(n),
             _ => None,
         })
+    }
+
+    pub(super) fn close_choice_list(&mut self) {
+        self.inspector.open_choice = None;
+    }
+
+    /// Closes the choice list drawn now, false when none is: one left open on a folded step shows nothing.
+    pub(super) fn close_choice(&mut self, cx: &App) -> bool {
+        let Some(key) = self.inspector.open_choice.as_deref() else { return false };
+        let history = !self.view_ctl.history_hidden && self.viewport.read(cx).sketch_rail().is_none();
+        let shown = (history || self.tool_feature(cx).is_some())
+            && self.open_rows(cx).is_some_and(|(id, rows)| {
+                rows.iter().any(|r| matches!(r, Row::Choice(c) if format!("{id}:{}", c.field) == key))
+            });
+        if shown {
+            self.inspector.open_choice = None;
+        }
+        shown
     }
 
     pub(super) fn ensure_inspector_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -481,6 +499,7 @@ impl Shell {
         let flip = key.clone();
         let button = text(t, FS_SMALL)
             .id(ElementId::Name(format!("choice:{key}").into()))
+            .debug_selector(|| format!("choice:{key}"))
             .w(px(120.))
             .h(px(32.))
             .flex_none()
@@ -568,6 +587,7 @@ impl Shell {
         let field_id = SharedString::from(format!("inspector-field:{}", n.field));
         let field = text(t, FS_SMALL)
             .id(field_id.clone())
+            .debug_selector(|| field_id.to_string())
             .w(px(120.))
             .h(px(32.))
             .flex_none()

@@ -239,6 +239,7 @@ impl Shell {
         };
         let el = div()
             .id(("step", i))
+            .debug_selector(|| format!("step-{id}"))
             .relative()
             .h(px(ROW))
             .flex_none()

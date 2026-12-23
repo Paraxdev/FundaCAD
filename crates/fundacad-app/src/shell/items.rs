@@ -229,6 +229,11 @@ impl ItemsState {
             geo: GeoState::default(),
         }
     }
+
+    /// Closes the open dropdown of the shown tab, true when there was one.
+    pub(super) fn close_menu(&mut self) -> bool {
+        self.menu.take().is_some() | self.geo.menu.take().is_some()
+    }
 }
 
 fn mods(m: &Modifiers) -> Mods {
@@ -296,7 +301,9 @@ pub(crate) fn menu_row(
 
 /// A field-like chip that opens a dropdown, used by the filter and the Geometry pickers.
 pub(crate) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    let id = id.into();
     text(t, FS_MICRO)
+        .debug_selector(|| id.to_string())
         .id(id)
         .font_weight(W_SEMIBOLD)
         .h(px(30.))
@@ -812,14 +819,6 @@ impl Shell {
                     self.act(Act::Delete(keys), window, cx);
                 }
             }
-            "escape" if self.items.menu.is_some() => {
-                self.items.menu = None;
-                cx.notify();
-            }
-            "escape" => {
-                self.items.selection = Selection::default();
-                cx.notify();
-            }
             _ => {}
         }
     }
@@ -965,6 +964,7 @@ impl Shell {
         let (click_nodes, menu_nodes) = (nodes.clone(), nodes.clone());
         let row = div()
             .id(SharedString::from(format!("row-{}", node.k)))
+            .debug_selector(|| format!("row-{}", node.k))
             .flex_none()
             .h(px(ROW))
             .flex()

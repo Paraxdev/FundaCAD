@@ -83,7 +83,7 @@ struct Ran {
 
 pub struct StressPanel {
     viewport: Entity<Viewport>,
-    open: bool,
+    pub(super) open: bool,
     step: Step,
     setup: Option<Setup>,
     /// The document's `stress` value the setup was last read from or saved as.
@@ -231,7 +231,7 @@ impl StressPanel {
         .detach();
         let panel = cx.entity().downgrade();
         let escape = cx.intercept_keystrokes(move |e, _, cx| {
-            if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
+            if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() && !super::panel_keys::escape_kept() {
                 let _ = panel.update(cx, |p, cx| {
                     if p.viewport.read(cx).stress_rim_dragging() {
                         p.viewport.update(cx, |v, cx| v.stress_rim_cancel(cx));

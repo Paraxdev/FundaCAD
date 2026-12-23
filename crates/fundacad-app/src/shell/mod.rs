@@ -21,6 +21,7 @@ mod mirror_panel;
 pub mod modal;
 mod move_scale;
 pub(crate) mod offset_total;
+mod panel_keys;
 pub(crate) mod params;
 mod pick_list;
 pub(crate) mod radial;
@@ -129,16 +130,19 @@ impl Shell {
             }
         })
         .detach();
-        // Note: Esc is bound to the escape command, and a binding runs before any key listener, so the flyout hears
-        // it here, ahead of the keymap.
+        // Note: Esc is bound to the escape command, and a binding runs before any key listener, so the flyout and
+        // the panels' menus hear it here, ahead of the keymap.
         let (me, home) = (cx.weak_entity(), window.window_handle());
         cx.intercept_keystrokes(move |e, window, cx| {
             let k = &e.keystroke;
             if window.window_handle() != home || k.key != "escape" || k.modifiers.modified() {
                 return;
             }
-            let typing = tool_card::typed_elsewhere(&window.context_stack());
-            if me.update(cx, |s, cx| s.rail_escape(typing, cx)).unwrap_or(false) {
+            let stack = window.context_stack();
+            let typing = tool_card::typed_elsewhere(&stack);
+            let kept = me.update(cx, |s, cx| s.escape_menu(&stack, typing, cx) || s.rail_escape(typing, cx));
+            if kept.unwrap_or(false) {
+                panel_keys::keep_escape(cx);
                 cx.stop_propagation();
             }
         })
@@ -189,7 +193,7 @@ impl Shell {
         let suppressible = std::rc::Rc::new(std::cell::Cell::new(false));
         let on = suppressible.clone();
         crate::commands::set_enabled(cx, "suppress", move |_| on.get());
-        tool_card::install(&viewport, cx);
+        tool_card::install(&viewport, cx.weak_entity(), cx);
         blend_panel::install(cx);
         let v = viewport.clone();
         cx.intercept_keystrokes(move |e, window, cx| {
@@ -251,6 +255,7 @@ impl Shell {
         if opened != self.opened {
             self.opened = opened;
             self.timeline.rows = Default::default();
+            self.close_choice_list();
             cx.defer_in(window, |this, window, cx| this.check_links(true, window, cx));
         }
         self.select_committed(cx);

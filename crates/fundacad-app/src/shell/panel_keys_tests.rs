@@ -1,0 +1,175 @@
+use gpui::{point, px, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
+use serde_json::{json, Value};
+
+use super::super::test_app::{open_shell, wait};
+use super::super::Shell;
+use crate::selection::Pick;
+use crate::viewport::Viewport;
+
+struct Rig<'a> {
+    v: Entity<Viewport>,
+    s: Entity<Shell>,
+    cx: &'a mut VisualTestContext,
+}
+
+fn features() -> Value {
+    json!([
+        {"id": "f1", "type": "box", "length": 30.0, "width": 18.0, "height": 12.0},
+        {"id": "f2", "type": "move", "bodies": ["body1"], "dx": 7.0, "dy": -4.0, "dz": 3.0,
+         "rx": 10.0, "ry": 20.0, "rz": 35.0},
+        {"id": "f3", "type": "cylinder", "radius": 6.0, "height": 9.0},
+        {"id": "f4", "type": "move", "bodies": ["body2"], "dx": -41.0, "dy": 22.0, "dz": 5.0,
+         "rx": 15.0, "ry": -25.0, "rz": 0.0}
+    ])
+}
+
+fn rig<'a>(app: &'a mut TestAppContext, features: Value) -> Option<Rig<'a>> {
+    let (_files, v, s, cx) = open_shell(app, None)?;
+    cx.simulate_resize(gpui::size(px(1600.), px(1100.)));
+    let mut r = Rig { v, s, cx };
+    r.open(features);
+    Some(r)
+}
+
+fn built(app: &mut TestAppContext) -> Option<Rig<'_>> {
+    let mut r = rig(app, features())?;
+    r.wait_built();
+    Some(r)
+}
+
+impl Rig<'_> {
+    fn open(&mut self, features: Value) {
+        let mut doc = crate::files::new_document();
+        doc.insert("features".into(), features);
+        doc.insert(
+            crate::viewport::lights::LIGHTS_KEY.into(),
+            json!([{"id": "l1", "name": "Key", "kind": "point", "position": [40.0, -35.0, 60.0], "power": 12.0},
+                {"id": "l2", "name": "Rim", "kind": "point", "position": [-45.0, 30.0, 50.0], "power": 7.0}]),
+        );
+        doc.insert("bodyIds".into(), json!({"f1:0": "body1", "f3:0": "body2"}));
+        doc.insert(
+            "paramDefs".into(),
+            json!({"wall": {"expr": "2.5", "value": 2.5, "unit": "mm"}, "gap": {"expr": "4", "value": 4.0, "unit": "mm"}}),
+        );
+        let v = self.v.clone();
+        self.cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+        self.redraw();
+    }
+    fn wait_built(&mut self) {
+        let v = self.v.clone();
+        wait("the bodies", self.cx, |cx| {
+            let v = v.read(cx);
+            v.shows_model() && v.bodies().len() == 2
+        });
+        self.redraw();
+    }
+    fn redraw(&mut self) {
+        self.cx.update(|window, _| window.refresh());
+        self.cx.run_until_parked();
+    }
+    fn press(&mut self, at: Point<Pixels>, button: MouseButton, held: Modifiers) {
+        self.cx.simulate_mouse_move(at, None, held);
+        self.cx.simulate_mouse_down(at, button, held);
+        self.cx.simulate_mouse_up(at, button, held);
+        self.redraw();
+    }
+    fn at(&mut self, selector: &'static str) -> Point<Pixels> {
+        self.cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn")).center()
+    }
+    fn click(&mut self, selector: &'static str) {
+        let at = self.at(selector);
+        self.press(at, MouseButton::Left, Modifiers::none());
+    }
+    fn ctrl_click(&mut self, selector: &'static str) {
+        let at = self.at(selector);
+        self.press(at, MouseButton::Left, Modifiers::control());
+    }
+    fn right_click(&mut self, selector: &'static str) {
+        let at = self.at(selector);
+        self.press(at, MouseButton::Right, Modifiers::none());
+    }
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.redraw();
+    }
+    fn doc(&mut self) -> Value {
+        self.cx.update(|_, cx| Value::Object(self.v.read(cx).doc().unwrap().clone()))
+    }
+    fn rows(&mut self) -> Vec<String> {
+        self.cx.update(|_, cx| self.s.read(cx).timeline.rows.keys.clone())
+    }
+    fn items(&mut self) -> Vec<String> {
+        self.cx.update(|_, cx| self.s.read(cx).items.selection.keys.clone())
+    }
+    fn picks(&mut self) -> Vec<Pick> {
+        self.cx.update(|_, cx| self.v.read(cx).selection().picks.clone())
+    }
+}
+
+fn panels(r: &mut Rig) -> (bool, bool) {
+    r.cx.update(|_, cx| {
+        let stress = crate::shell::stress::view(cx).unwrap().downcast::<crate::shell::stress::StressPanel>().unwrap();
+        (r.s.read(cx).params.read(cx).open, stress.read(cx).open)
+    })
+}
+
+#[gpui::test]
+fn escape_closes_the_history_menu_and_nothing_else(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.cx.dispatch_action(crate::shell::OpenParameters);
+    r.cx.update(|window, cx| crate::commands::run("stress", window, cx));
+    r.redraw();
+    assert_eq!(panels(&mut r), (true, true));
+    r.click("row-b:body1");
+    r.click("step-f2");
+    r.right_click("step-f2");
+    let menu = |r: &mut Rig| r.cx.update(|_, cx| r.s.read(cx).timeline.menu.is_some());
+    assert!(menu(&mut r));
+    r.keys("escape");
+    assert!(!menu(&mut r));
+    assert_eq!(panels(&mut r), (true, true));
+    assert_eq!((r.rows(), r.items()), (vec!["f2".to_string()], vec!["b:body1".to_string()]));
+    r.keys("escape");
+    assert_eq!(panels(&mut r), (false, false), "the next press reaches the panels");
+}
+
+#[gpui::test]
+fn escape_closes_the_items_and_geometry_lists_first(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.click("row-b:body2");
+    r.click("items-filter");
+    r.keys("escape");
+    assert_eq!(r.items(), ["b:body2"], "that press went to the list");
+    r.keys("escape");
+    assert_eq!((r.picks(), r.items()), (vec![], vec![]));
+
+    r.click("row-b:body2");
+    r.cx.update(|_, cx| {
+        r.s.update(cx, |s, cx| {
+            s.items_tab = 1;
+            s.items.geo.menu = Some((crate::shell::geometry::GeoMenu::Type, point(px(200.), px(240.))));
+            cx.notify();
+        })
+    });
+    r.redraw();
+    r.keys("escape");
+    assert!(r.cx.update(|_, cx| r.s.read(cx).items.geo.menu.is_none()));
+    assert_eq!(r.items(), ["b:body2"]);
+}
+
+#[gpui::test]
+fn escape_closes_a_choice_list_first(app: &mut TestAppContext) {
+    let steps = json!([{"id": "f1", "type": "box", "length": 30.0, "width": 18.0, "height": 12.0},
+        {"id": "f2", "type": "textOnFace", "text": "Hi", "height": 8.0}]);
+    let Some(mut r) = rig(app, steps) else { return };
+    let listed = |r: &mut Rig| r.cx.update(|_, cx| r.s.read(cx).inspector.open_choice.is_some());
+    r.click("step-f2");
+    r.click("choice:f2:operation");
+    assert!(listed(&mut r));
+    let before = r.doc();
+    r.keys("escape");
+    assert!(!listed(&mut r));
+    assert_eq!((r.rows(), r.doc()), (vec!["f2".to_string()], before));
+    r.keys("escape");
+    assert_eq!(r.rows(), Vec::<String>::new());
+}

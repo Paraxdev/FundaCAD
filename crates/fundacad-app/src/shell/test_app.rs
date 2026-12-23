@@ -13,6 +13,13 @@ pub(crate) fn open(
     app: &mut TestAppContext,
     startup: Option<std::path::PathBuf>,
 ) -> Option<(Entity<Files>, Entity<Viewport>, &mut VisualTestContext)> {
+    open_shell(app, startup).map(|(files, viewport, _, cx)| (files, viewport, cx))
+}
+
+type Opened<'a> = (Entity<Files>, Entity<Viewport>, Entity<Shell>, &'a mut VisualTestContext);
+
+/// As `open`, with the shell itself.
+pub(crate) fn open_shell(app: &mut TestAppContext, startup: Option<std::path::PathBuf>) -> Option<Opened<'_>> {
     if fundacad_client::WorkerCommand::locate().is_err() {
         eprintln!("skipped: no fundacad-engine");
         return None;
@@ -34,13 +41,14 @@ pub(crate) fn open(
         let v = cx.new(|_| Viewport::new());
         let doc = crate::document::Document::named(crate::files::shown_name(None));
         let shell = cx.new(|cx| Shell::new(v.clone(), doc, window, cx));
-        made = Some(v);
+        made = Some((v, shell.clone()));
         gpui_kit::base::Root::new(shell, window, cx)
     });
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     let files = cx.update(|_, cx| crate::files::current(cx)).unwrap();
-    Some((files, made.unwrap(), cx))
+    let (viewport, shell) = made.unwrap();
+    Some((files, viewport, shell, cx))
 }
 
 /// Runs the app until `done`, the engine being a process of its own.

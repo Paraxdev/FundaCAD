@@ -680,7 +680,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// F2, Delete and Escape on the History selection, while no field has the keys.
+    /// Escape in the rename or note field, F2 and Delete on the History selection.
     pub(super) fn history_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
         if self.timeline.field.is_some() {
@@ -694,8 +694,6 @@ impl Shell {
             return;
         }
         match key {
-            "escape" if self.timeline.menu.is_some() => self.timeline.menu = None,
-            "escape" if !self.timeline.rows.keys.is_empty() => self.timeline.rows = Rows::default(),
             "f2" => match self.timeline.rows.sole().map(str::to_owned) {
                 Some(id) => self.open_field(id, FieldKind::Rename, window, cx),
                 None => return,
