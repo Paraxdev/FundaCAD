@@ -67,9 +67,9 @@ fn a_click_on_the_search_box_or_beside_the_row_ends_the_key_capture() {
     assert_eq!(capturing(cx), None);
 
     click(key, cx);
-    cx.simulate_keystrokes("ctrl-alt-shift-y");
+    cx.simulate_keystrokes("ctrl-shift-y");
     cx.run_until_parked();
-    assert_eq!(capturing(cx), None, "a chip still takes the next key");
+    assert_eq!((capturing(cx), changed(cx)), (None, 1), "a chip still takes the next key");
 }
 
 #[test]
@@ -84,4 +84,32 @@ fn the_window_opens_ready_to_search_and_escape_clears_then_closes() {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(cx.read(|cx| super::view(cx).is_none()));
+}
+
+#[test]
+fn reset_all_asks_first_and_says_it_was_done() {
+    let mut app = TestAppContext::single();
+    let cx = shortcuts(&mut app);
+    let (key, _) = chip(cx);
+    click(key, cx);
+    cx.simulate_keystrokes("ctrl-shift-y");
+    cx.run_until_parked();
+    let before = cx.read(crate::commands::user_keys);
+    assert!(!before.is_empty());
+    click("sc-reset-all", cx);
+    let (_, choices) = cx.read(crate::overlay::asking).expect("a question");
+    assert_eq!(choices.len(), 2);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(cx.read(crate::commands::user_keys), before);
+    assert!(cx.read(|cx| super::view(cx).is_some()), "Escape answered the question only");
+    click("sc-reset-all", cx);
+    cx.update(|window, cx| {
+        crate::overlay::press(window, cx, "left");
+        crate::overlay::press(window, cx, "enter");
+    });
+    cx.run_until_parked();
+    assert_eq!(changed(cx), 0);
+    let said = crate::i18n::t("shortcuts.resetPage.done");
+    assert!(cx.read(crate::overlay::toasts).iter().any(|m| m.as_ref() == said));
 }

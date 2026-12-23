@@ -14,6 +14,7 @@ use crate::commands::keymap::{self, Clash, Problem};
 use crate::commands::keys::{self, Combo, Ctx, Shortcut};
 use crate::commands::{self, MODAL};
 use crate::i18n::{t, tr};
+use crate::overlay::{self, Choice, Toast};
 use crate::theme::{ActiveTheme as _, Theme};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::key_chip::{sc_kbd, sc_key_look};
@@ -374,6 +375,24 @@ impl ShortcutsWindow {
     }
 }
 
+/// Every rebinding goes at once and nothing brings them back, so it asks first.
+fn ask_reset_all(ids: Vec<String>, window: &mut Window, cx: &mut Context<ShortcutsWindow>) {
+    let choices = vec![
+        Choice::danger(t("shortcuts.reset")).hint(t("shortcuts.resetPage.body")),
+        Choice::plain(t("shortcuts.cancel")),
+    ];
+    let answer = overlay::confirm(window, cx, t("shortcuts.resetPage.title"), choices);
+    cx.spawn_in(window, async move |this, cx| {
+        if answer.recv().await.ok().flatten() == Some(0) {
+            let _ = this.update(cx, |this, cx| {
+                this.reset(&ids, cx);
+                overlay::toast(cx, Toast::info(t("shortcuts.resetPage.done")));
+            });
+        }
+    })
+    .detach();
+}
+
 /// `.sc-reset`.
 fn link(id: impl Into<ElementId>, label: String) -> Button {
     Button::new(id, label).variant(Variant::Link)
@@ -429,7 +448,7 @@ impl Render for ShortcutsWindow {
             .when(!searching && !resettable.is_empty(), |d| {
                 d.child(
                     button("sc-reset-all", t("shortcuts.resetAll"))
-                        .on_click(cx.listener(move |this, _, _, cx| this.reset(&resettable, cx))),
+                        .on_click(cx.listener(move |_, _, window, cx| ask_reset_all(resettable.clone(), window, cx))),
                 )
             });
         let pane = div()
