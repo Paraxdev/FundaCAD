@@ -89,7 +89,7 @@ pub fn nav_look(t: &Theme, s: Status) -> Look {
         l.weight = W_600;
     }
     if s.focus {
-        l.shadow.push(css_shadow(0., 0., 0., BAR, t.accent));
+        l.shadow.push(focus_inset(t));
     }
     l
 }
@@ -140,10 +140,10 @@ impl Control for NavButton {
 }
 
 impl RenderOnce for NavButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let NavButton { ctl, label } = self;
-        let el = ctl.root().flex().items_center();
+        let NavButton { mut ctl, label } = self;
+        let el = ctl.stop(window, cx).flex().items_center();
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| nav_look(&t, s).apply(d).child(label.clone()))
     }
 }

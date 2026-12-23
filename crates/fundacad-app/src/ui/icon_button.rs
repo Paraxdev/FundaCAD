@@ -119,10 +119,10 @@ pub fn badge(t: &Theme, text: SharedString) -> Div {
 }
 
 impl RenderOnce for IconButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let IconButton { ctl, icon, title, size, badge: count, card } = self;
-        let mut el = ctl.root().relative().flex().items_center().justify_center();
+        let IconButton { mut ctl, icon, title, size, badge: count, card } = self;
+        let mut el = ctl.stop(window, cx).relative().flex().items_center().justify_center();
         if let Some(tip) = title {
             el = el.tooltip(super::tooltip::text(tip));
         }

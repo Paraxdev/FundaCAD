@@ -44,9 +44,7 @@ pub fn switch_look(t: &Theme, kind: SwitchKind, s: Status) -> (Look, Look, f32) 
             knob.w = Some(PARAM_KNOB);
             knob.h = Some(PARAM_KNOB);
             knob.bg = lerp(t.text_dim, Rgb::WHITE, s.on);
-            if s.focus {
-                track.shadow.push(css_shadow(0., 0., 0., FIELD_RING, t.accent_tint));
-            }
+            track = track.focus_ring(t, s.focus);
             (PARAM_SWITCH_H - PARAM_KNOB) / 2. - BORDER + PARAM_KNOB * s.on
         }
     };
@@ -86,12 +84,11 @@ impl Control for Switch {
 }
 
 impl RenderOnce for Switch {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Switch { ctl, kind } = self;
-        stateful(ctl.id.clone(), ctl.root().flex_none(), ctl.status, ctl.forced, move |d, s| {
-            d.child(draw_switch(&t, kind, s))
-        })
+        let Switch { mut ctl, kind } = self;
+        let el = ctl.stop(window, cx).flex_none();
+        stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| d.child(draw_switch(&t, kind, s)))
     }
 }
 
@@ -138,10 +135,10 @@ impl Control for Toggle {
 }
 
 impl RenderOnce for Toggle {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Toggle { ctl, label, icon, states } = self;
-        let el = ctl.root().w_full().flex().items_center().gap(px(S_2_5));
+        let Toggle { mut ctl, label, icon, states } = self;
+        let el = ctl.stop(window, cx).w_full().flex().items_center().gap(px(S_2_5));
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
             let word = if s.on > 0.5 { states.0.clone() } else { states.1.clone() };
             let name = div()

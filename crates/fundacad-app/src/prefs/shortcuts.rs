@@ -17,11 +17,10 @@ use crate::i18n::{t, tr};
 use crate::overlay::{self, Choice, Toast};
 use crate::theme::{ActiveTheme as _, Theme};
 use crate::ui::button::{Button, Size, Variant};
-use crate::ui::key_chip::{sc_kbd, sc_key_look};
-use crate::ui::look::stateful;
+use crate::ui::key_chip::{sc_kbd, ScKey};
 use crate::ui::prefs_card::{self, NavButton};
 use crate::ui::tokens::*;
-use crate::ui::{text, Control as _, Field, PrefsCard, Status};
+use crate::ui::{reach, text, Control as _, Field, PrefsCard};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
@@ -149,7 +148,10 @@ pub struct ShortcutsWindow {
     /// The row whose new key the next press sets.
     capturing: Option<String>,
     pending: Option<Pending>,
-    _events: Subscription,
+    /// The key button a capture took the focus from.
+    back: Option<FocusHandle>,
+    scroll: ScrollHandle,
+    _events: [Subscription; 2],
 }
 
 #[derive(Default)]
@@ -176,7 +178,18 @@ pub fn toggle(window: &mut Window, cx: &mut App) {
             }
             _ => {}
         });
-        ShortcutsWindow { focus: cx.focus_handle(), restore, search, capturing: None, pending: None, _events: events }
+        // A focused control can go away under the keys, which the shell behind would then take.
+        let lost = cx.on_focus_lost(window, |this: &mut ShortcutsWindow, window, cx| window.focus(&this.focus, cx));
+        ShortcutsWindow {
+            focus: cx.focus_handle(),
+            restore,
+            search,
+            capturing: None,
+            pending: None,
+            back: None,
+            scroll: ScrollHandle::new(),
+            _events: [events, lost],
+        }
     });
     let search = entity.read(cx).search.clone();
     cx.set_global(Open(Some(entity)));
@@ -196,6 +209,12 @@ fn close(window: &mut Window, cx: &mut App) {
 impl ShortcutsWindow {
     fn query(&self, cx: &App) -> String {
         self.search.read(cx).value().to_string()
+    }
+
+    fn go_back(&self, window: &mut Window, cx: &mut App) {
+        if let Some(back) = &self.back {
+            window.focus(back, cx);
+        }
     }
 
     fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -219,10 +238,15 @@ impl ShortcutsWindow {
                     }
                 }
             }
+            self.go_back(window, cx);
             cx.notify();
+        } else if let Some(back) = reach::tab(e) {
+            cx.stop_propagation();
+            reach::step(Some(&self.focus), back, window, cx);
         } else if k.key == "escape" && bare {
             cx.stop_propagation();
             if self.pending.take().is_some() {
+                self.go_back(window, cx);
             } else if !self.query(cx).is_empty() {
                 self.search.update(cx, |s, cx| s.set_value("", window, cx));
             } else {
@@ -300,32 +324,15 @@ impl ShortcutsWindow {
                 let key_id = SharedString::from(format!("sc-key:{id}"));
                 let pick = id.clone();
                 let tip = t(if capturing { "shortcuts.captureTip" } else { "shortcuts.changeTip" });
-                let el = div()
-                    .id(key_id.clone())
-                    .debug_selector({
-                        let key_id = key_id.clone();
-                        move || key_id.to_string()
-                    })
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .tooltip(crate::ui::tooltip::text(tip))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        (this.capturing, this.pending) = (Some(pick.clone()), None);
-                        window.focus(&this.focus, cx);
-                        // The frame ends a capture on any click that reaches it.
-                        cx.stop_propagation();
-                        cx.notify();
-                    }));
-                let tk = t_.clone();
-                row = row.child(stateful(
-                    ElementId::from(key_id),
-                    el,
-                    Status::REST.with_on(capturing),
-                    None,
-                    move |d, s| sc_key_look(&tk, unset, s).apply(d).border_b(px(BAR)).child(shown.clone()),
-                ));
+                let key = ScKey::new(key_id, shown, tip).unset(unset).selected(capturing);
+                row = row.child(key.on_click(cx.listener(move |this, _, window, cx| {
+                    this.back = window.focused(cx).filter(|f| *f != this.focus);
+                    (this.capturing, this.pending) = (Some(pick.clone()), None);
+                    window.focus(&this.focus, cx);
+                    // The frame ends a capture on any click that reaches it.
+                    cx.stop_propagation();
+                    cx.notify();
+                })));
                 if capturing {
                     let clear = id.clone();
                     row = row.child(
@@ -357,14 +364,16 @@ impl ShortcutsWindow {
                     .child(text(t_, FS_13).flex_1().text_color(t_.text).child(p.words.clone()))
                     .when(replace, |d| {
                         d.child(button("sc-replace", t("shortcuts.replace")).primary().on_click(cx.listener(
-                            |this, _, _, cx| {
+                            |this, _, window, cx| {
+                                this.go_back(window, cx);
                                 if let Some(Pending { id, replace: Some((combo, other)), .. }) = this.pending.take() {
                                     this.commit(&id, Some(&combo), Some(&other), cx);
                                 }
                             },
                         )))
                     })
-                    .child(button("sc-cancel", t("shortcuts.cancel")).on_click(cx.listener(|this, _, _, cx| {
+                    .child(button("sc-cancel", t("shortcuts.cancel")).on_click(cx.listener(|this, _, window, cx| {
+                        this.go_back(window, cx);
                         this.pending = None;
                         cx.notify();
                     }))),
@@ -456,6 +465,7 @@ impl Render for ShortcutsWindow {
             .flex_1()
             .min_w_0()
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .p(px(S_5))
             .child(
                 div()
@@ -476,7 +486,8 @@ impl Render for ShortcutsWindow {
             .occlude()
             .id("sc-scrim")
             .on_click(|_, w, cx| close(w, cx))
-            .child(
+            .child(reach::dialog(
+                &self.focus,
                 frame(t_, "shortcuts", t("shortcuts.title"), |w, cx| close(w, cx))
                     .track_focus(&self.focus)
                     .key_context(context)
@@ -487,7 +498,14 @@ impl Render for ShortcutsWindow {
                             cx.notify();
                         }
                     }))
-                    .child(div().flex().flex_1().min_h_0().child(nav_column("sc-nav", t_).child(nav)).child(pane))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_h_0()
+                            .child(nav_column("sc-nav", t_).child(nav))
+                            .child(reach::pane(&self.scroll, pane)),
+                    )
                     .child(
                         foot(t_).child(
                             Button::new("sc-done", t("shortcuts.done"))
@@ -496,6 +514,6 @@ impl Render for ShortcutsWindow {
                                 .on_click(|_, w, cx| close(w, cx)),
                         ),
                     ),
-            )
+            ))
     }
 }

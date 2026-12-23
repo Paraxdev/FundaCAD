@@ -212,7 +212,7 @@ fn percent(
     unit: &'static str,
     set: fn(&mut Config, f32),
 ) -> AnyElement {
-    use crate::shell::render_dock::{slider, slider_frac, slider_value};
+    use crate::shell::render_dock::{slider_frac, slider_value};
     let on_set: std::rc::Rc<dyn Fn(f32, &mut App)> =
         std::rc::Rc::new(move |f, cx| set_config(cx, |c| set(c, slider_value(0.0, max, step, f))));
     div()
@@ -220,7 +220,7 @@ fn percent(
         .items_center()
         .gap(px(S_2))
         .child(text(t_, FS_SMALL).w(px(130.)).child(label))
-        .child(div().flex_1().child(slider(t_, id, slider_frac(0.0, max, now), Some(on_set))))
+        .child(div().flex_1().child(crate::prefs::key_slider(t_, id, slider_frac(0.0, max, now), step / max, on_set)))
         .child(text(t_, FS_MICRO).w(px(44.)).text_color(t_.text_dim).child(format!("{now:.0}{unit}")))
         .into_any_element()
 }

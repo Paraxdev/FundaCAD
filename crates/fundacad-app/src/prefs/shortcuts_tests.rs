@@ -1,6 +1,7 @@
 use gpui::{point, px, AppContext as _, Modifiers, TestAppContext, VisualTestContext};
 
 use crate::shell::Shell;
+use crate::ui::reach::focused_is;
 use crate::viewport::Viewport;
 
 fn shortcuts(app: &mut TestAppContext) -> &mut VisualTestContext {
@@ -115,4 +116,39 @@ fn reset_all_asks_first_and_says_it_was_done() {
     assert_eq!(changed(cx), 0);
     let said = crate::i18n::t("shortcuts.resetPage.done");
     assert!(cx.read(crate::overlay::toasts).iter().any(|m| m.as_ref() == said));
+}
+
+fn key(cx: &mut VisualTestContext, name: &'static str) {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_keystrokes(name);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(name).unwrap() });
+    cx.run_until_parked();
+}
+
+#[test]
+fn a_key_is_changed_without_the_mouse_and_the_focus_returns_to_it() {
+    let mut app = TestAppContext::single();
+    let cx = shortcuts(&mut app);
+    cx.update(|window, _| window.activate_window());
+    let (chip, id) = chip(cx);
+    let panel = cx.read(|cx| super::view(cx).unwrap().read(cx).focus.clone());
+    let reached = (0..200).any(|_| {
+        key(cx, "tab");
+        assert!(cx.update(|window, cx| panel.contains_focused(window, cx)));
+        focused_is(cx, chip)
+    });
+    assert!(reached);
+    key(cx, "enter");
+    assert_eq!(capturing(cx).as_deref(), Some(id.as_str()));
+    key(cx, "ctrl-shift-y");
+    assert_eq!((capturing(cx), changed(cx)), (None, 1));
+    assert!(focused_is(cx, chip));
+    key(cx, "space");
+    assert_eq!(capturing(cx).as_deref(), Some(id.as_str()));
+    key(cx, "escape");
+    assert_eq!((capturing(cx), changed(cx)), (None, 1));
+    assert!(focused_is(cx, chip));
 }

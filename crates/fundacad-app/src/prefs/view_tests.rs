@@ -3,6 +3,7 @@ use gpui::{TestAppContext, VisualTestContext};
 use super::{open_at, view, Page};
 use crate::i18n::tr;
 use crate::theme::custom;
+use crate::ui::reach::focused_is;
 
 const ID: &str = "custom-prefs-view-test-ember";
 
@@ -239,11 +240,180 @@ fn the_notification_time_row_is_picked_by_keyboard_and_kept() {
         cx.simulate_keystrokes(name);
         cx.run_until_parked();
     };
-    // The contrast and switch rows take no focus, so the first Tab lands on the select.
-    key(cx, "tab");
+    assert!(tab_to(cx, "prefs-notice-time"));
     key(cx, "enter");
     key(cx, "end");
     key(cx, "enter");
     assert_eq!(NoticeTime::saved(), NoticeTime::UntilDismissed);
     assert!(shows(cx, "prefs-notice-time=2"));
+}
+
+/// The prefs panel over a control of the window behind it.
+struct Over(gpui::FocusHandle);
+
+impl gpui::Render for Over {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _};
+        gpui::div().size_full().child(gpui::div().size(gpui::px(9.)).track_focus(&self.0)).children(view(cx))
+    }
+}
+
+fn key_prefs(app: &mut TestAppContext, page: Page) -> &mut VisualTestContext {
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        crate::commands::bind(cx);
+    });
+    let (_, cx) = app.add_window_view(|_, cx| Over(cx.focus_handle().tab_stop(true)));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
+    cx.update(|window, cx| {
+        window.activate_window();
+        open_at(page, window, cx);
+    });
+    cx.run_until_parked();
+    cx
+}
+
+/// A key pressed and let go, with a painted frame before each.
+fn key(cx: &mut VisualTestContext, name: &'static str) {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_keystrokes(name);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(name).unwrap() });
+    cx.run_until_parked();
+}
+
+/// Presses Tab until the control drawn as `selector` has the focus.
+fn tab_to(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+    (0..60).any(|_| {
+        key(cx, "tab");
+        focused_is(cx, selector)
+    })
+}
+
+fn page(cx: &mut VisualTestContext) -> Page {
+    cx.read(|cx| view(cx).expect("open").read(cx).page)
+}
+
+#[test]
+fn tab_reaches_the_page_list_and_enter_or_space_turns_the_page() {
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Appearance);
+    assert!(tab_to(cx, "tab-1"));
+    key(cx, "enter");
+    assert_eq!(page(cx), Page::Viewport);
+    key(cx, "tab");
+    key(cx, "space");
+    assert_eq!(page(cx), Page::Navigation);
+}
+
+#[test]
+fn a_switch_flips_once_for_a_key_and_once_for_a_click() {
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Access);
+    let on = |cx: &mut VisualTestContext| cx.read(|cx| crate::theme::state(cx).settings().large_targets);
+    let was = on(cx);
+    assert!(tab_to(cx, "targets"));
+    key(cx, "space");
+    assert_eq!(on(cx), !was);
+    key(cx, "enter");
+    assert_eq!(on(cx), was);
+    assert!(shows(cx, "targets"));
+    press(cx, "targets");
+    assert_eq!(on(cx), !was);
+}
+
+#[test]
+fn a_segmented_row_is_one_stop_and_its_arrows_pick() {
+    use crate::theme::Contrast;
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Access);
+    let now = |cx: &mut VisualTestContext| cx.read(|cx| crate::theme::state(cx).settings().contrast);
+    assert!(tab_to(cx, "prefs-contrast-0"));
+    key(cx, "right");
+    assert_eq!(now(cx), Contrast::More);
+    key(cx, "end");
+    assert_eq!(now(cx), Contrast::Maximum);
+    assert!(focused_is(cx, "prefs-contrast-2"), "the focus goes along");
+    key(cx, "right");
+    assert_eq!(now(cx), Contrast::Standard);
+    key(cx, "tab");
+    assert!(focused_is(cx, "motion"));
+}
+
+#[test]
+fn arrows_on_the_home_background_only_move_until_a_press() {
+    use crate::home::background::{self, Background};
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Appearance);
+    background::set(Background::ALL[0]);
+    assert!(tab_to(cx, "prefs-home-background-0"));
+    key(cx, "right");
+    assert_eq!(background::get(), Background::ALL[0]);
+    assert!(focused_is(cx, "prefs-home-background-1"));
+    key(cx, "enter");
+    assert_eq!(background::get(), Background::ALL[1]);
+}
+
+#[test]
+fn arrows_move_the_hover_delay() {
+    use crate::viewport::dwell;
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Access);
+    dwell::set_dwell_ms(600);
+    assert!(tab_to(cx, "motion"));
+    key(cx, "tab");
+    key(cx, "right");
+    assert_eq!(dwell::hover_dwell().as_millis(), 800);
+    key(cx, "home");
+    assert_eq!(dwell::hover_dwell().as_millis(), dwell::MIN_DWELL_MS as u128);
+    key(cx, "left");
+    assert_eq!(dwell::hover_dwell().as_millis(), dwell::MIN_DWELL_MS as u128);
+}
+
+#[test]
+fn tab_goes_round_inside_preferences_both_ways() {
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Updates);
+    assert!(tab_to(cx, "done"));
+    key(cx, "tab");
+    assert!(focused_is(cx, "prefs-close"));
+    key(cx, "shift-tab");
+    assert!(focused_is(cx, "done"));
+    let panel = cx.update(|_, cx| view(cx).expect("open").read(cx).focus.clone());
+    for _ in 0..40 {
+        key(cx, "tab");
+        assert!(cx.update(|window, cx| panel.contains_focused(window, cx)));
+    }
+}
+
+#[test]
+fn the_pane_scrolls_to_what_tab_reaches() {
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Experimental);
+    crate::viewport::trace::limits::set_guides(!crate::viewport::trace::limits::DEFAULT.denoise_guides);
+    let pane = cx.read(|cx| view(cx).expect("open").read(cx).scroll.clone());
+    assert_eq!(pane.offset().y, gpui::px(0.));
+    assert!(tab_to(cx, "prefs-experimental-reset"));
+    let at = cx.debug_bounds("prefs-experimental-reset").expect("drawn");
+    assert!(pane.offset().y < gpui::px(0.));
+    assert!(at.top() >= pane.bounds().top() && at.bottom() <= pane.bounds().bottom(), "{at:?} in {:?}", pane.bounds());
+}
+
+#[test]
+fn the_keys_stay_in_preferences_when_the_focused_control_goes_away() {
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Access);
+    assert!(tab_to(cx, "targets"));
+    cx.update(|_, cx| {
+        view(cx).expect("open").update(cx, |p, cx| {
+            p.page = Page::Mcp;
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| view(cx).expect("open").read(cx).focus.clone());
+    assert!(cx.update(|window, _| panel.is_focused(window)));
 }

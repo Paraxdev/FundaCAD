@@ -32,6 +32,7 @@ pub mod popover;
 pub mod prefs_card;
 #[allow(dead_code)]
 pub mod rail_button;
+pub mod reach;
 #[allow(dead_code)]
 pub mod rows;
 #[allow(dead_code)]

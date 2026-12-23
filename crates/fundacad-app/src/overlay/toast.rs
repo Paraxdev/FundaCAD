@@ -330,7 +330,7 @@ fn toast_card(
     cx: &mut gpui::Context<super::Overlay>,
 ) -> gpui::Stateful<gpui::Div> {
     use crate::theme::{FS_BODY, R_LG, R_MD, S_2, S_3, S_4};
-    use crate::ui::tokens::{css_shadow, Fc1Colors as _, FOCUS_GAP, FOCUS_RING};
+    use crate::ui::tokens::focus_outline;
     use gpui::prelude::FluentBuilder as _;
     use gpui::*;
     let id = item.id;
@@ -377,8 +377,7 @@ fn toast_card(
             d.child(crate::motion::hover_bg(("toast-action-bg", id), link, crate::theme::Rgb::TRANSPARENT, wash))
         })
         .when(item.toast.hold().is_none(), |d| {
-            let ring =
-                vec![css_shadow(0., 0., 0., FOCUS_GAP, t.panel_2), css_shadow(0., 0., 0., FOCUS_RING, t.accent_glow())];
+            let ring = focus_outline(t);
             let close = crate::ui::icon_button(t, ("toast-dismiss", id), "close", 24., 12., t.text_dim)
                 .debug_selector(|| "toast-dismiss".into());
             d.child(close.when(live, |b| {
