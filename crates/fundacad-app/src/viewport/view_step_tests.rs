@@ -213,15 +213,15 @@ mod in_the_view {
         let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
         cx.update(|_, cx| {
             v.update(cx, |v, cx| {
-                v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
-                let before = v.camera.clone();
+                v.win.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+                let before = v.win.camera.clone();
                 v.picking.choice =
                     Some(EdgeChoice { at: point(px(10.), px(10.)), rows: Vec::new(), mods: Mods::default() });
                 v.step_view(StepDir::Left, false, cx);
-                assert_eq!(v.camera, before, "the menu has the keys");
+                assert_eq!(v.win.camera, before, "the menu has the keys");
                 v.picking.choice = None;
                 v.step_view(StepDir::Left, false, cx);
-                assert!(close(v.camera.yaw, before.yaw + 15f32.to_radians()));
+                assert!(close(v.win.camera.yaw, before.yaw + 15f32.to_radians()));
             })
         });
     }

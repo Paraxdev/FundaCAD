@@ -63,8 +63,8 @@ fn slab(v: &mut Viewport, bent: bool) {
         }
     }
     v.show(&[Arc::new(b)]);
-    v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
-    v.camera = Camera { target: Vec3::new(5.0, 5.0, 0.0), yaw: 0.6, pitch: 0.5, distance: 150.0 };
+    v.win.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+    v.win.camera = Camera { target: Vec3::new(5.0, 5.0, 0.0), yaw: 0.6, pitch: 0.5, distance: 150.0 };
 }
 
 fn at(v: &Viewport, p: Vec3) -> Point<Pixels> {
@@ -164,7 +164,7 @@ fn a_view_square_to_each_side_sketches_on_the_plane_facing_the_eye() {
         slab(v, false);
         for (side, normal) in sides {
             let (yaw, pitch) = side.angles();
-            v.camera = Camera { target: Vec3::new(7.0, -3.0, 2.0), yaw, pitch, distance: 120.0 };
+            v.win.camera = Camera { target: Vec3::new(7.0, -3.0, 2.0), yaw, pitch, distance: 120.0 };
             let Route::Snapped(spec) = v.sketch_route() else { panic!("{side:?} snaps") };
             let plane = Plane::from_spec(&spec).unwrap();
             assert!(close(plane.n, normal) && close(plane.origin, DVec3::ZERO), "{side:?}: {spec}");
@@ -177,8 +177,8 @@ fn a_selected_flat_face_is_preferred_over_a_snapped_view() {
     with_view(|v, _| {
         slab(v, false);
         let (yaw, pitch) = View::Top.angles();
-        v.camera.yaw = yaw;
-        v.camera.pitch = pitch;
+        v.win.camera.yaw = yaw;
+        v.win.camera.pitch = pitch;
         v.picking.selection.picks =
             vec![Pick::Face { body: "body1".into(), face: 5, point: [12.5, -4.0, 8.0], normal: [0.0, 0.0, 1.0] }];
         let want = v.selected_face_plane().expect("a flat face");

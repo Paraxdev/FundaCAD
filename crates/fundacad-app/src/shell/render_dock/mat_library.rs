@@ -24,14 +24,44 @@ struct Picked(Rows);
 
 impl Global for Picked {}
 
+/// What the library's part of the Material tab keeps between frames.
+pub(super) struct Pane {
+    pub scroll: ScrollHandle,
+    /// A click in the library focuses it, which gives Delete to the materials picked.
+    pub focus: FocusHandle,
+}
+
+impl Global for Pane {}
+
+pub(super) fn ensure_pane(cx: &mut App) {
+    if !cx.has_global::<Pane>() {
+        let pane = Pane { scroll: ScrollHandle::new(), focus: cx.focus_handle() };
+        cx.set_global(pane);
+    }
+}
+
+pub(in crate::shell::render_dock) fn has_focus(window: &Window, cx: &App) -> bool {
+    cx.try_global::<Pane>().is_some_and(|p| p.focus.is_focused(window))
+}
+
 /// The tiles picked, as FundaCAD 1's selectedIds and anchorId.
-pub(super) fn picks(cx: &App) -> Rows {
+pub(in crate::shell::render_dock) fn picks(cx: &App) -> Rows {
     cx.try_global::<Picked>().map(|p| p.0.clone()).unwrap_or_default()
 }
 
 pub(in crate::shell::render_dock) fn set_picks(rows: Rows, cx: &mut App) {
     cx.set_global(Picked(rows));
     cx.refresh_windows();
+}
+
+/// The library belongs to the document, so its picks and the name being typed go with it.
+pub(super) fn forget_document(cx: &mut App) {
+    if cx.has_global::<Picked>() {
+        cx.set_global(Picked(Rows::default()));
+    }
+    if cx.has_global::<NameField>() {
+        cx.remove_global::<NameField>();
+    }
 }
 
 pub fn only(id: &str) -> Rows {
@@ -92,11 +122,15 @@ fn add(vp: &Entity<Viewport>, seed: Option<&Value>, name: &str, label: &str, cx:
     let Some(id) = material::id_of(&entry).map(str::to_string) else { return };
     if edit(vp, label, move |d| material::add(d, &entry), cx) {
         set_picks(only(&id), cx);
+        // The new tile is the library's last.
+        if let Some(p) = cx.try_global::<Pane>() {
+            p.scroll.scroll_to_bottom();
+        }
     }
 }
 
 /// store.ts addMaterial with nothing to start from.
-pub(super) fn add_blank(vp: &Entity<Viewport>, cx: &mut App) {
+pub(in crate::shell::render_dock) fn add_blank(vp: &Entity<Viewport>, cx: &mut App) {
     let name = material::fresh_name(&material::library(vp.read(cx).doc()), &t_("render.mat.newName"));
     add(vp, None, &name, "render.mat.newTitle", cx);
 }
@@ -129,14 +163,33 @@ pub(super) fn delete(vp: &Entity<Viewport>, ids: Vec<String>, window: &mut Windo
     }
     let choices = vec![Choice::danger(t_("render.mat.delete")), Choice::plain(t_("common.cancel"))];
     let answer = overlay::confirm(window, cx, tr!("render.mat.deleteAsk", n = ids.len()), choices);
+    let opened = vp.read(cx).opened();
     let vp = vp.clone();
     window
         .spawn(cx, async move |cx| {
             if answer.recv().await.ok().flatten() == Some(0) {
-                let _ = cx.update(|_, cx| remove_now(&vp, ids, cx));
+                let _ = cx.update(|_, cx| {
+                    if vp.read(cx).opened() == opened {
+                        remove_now(&vp, ids, cx);
+                    }
+                });
             }
         })
         .detach();
+}
+
+/// Delete on the materials picked, false when none are or the library was not the last thing clicked.
+pub(in crate::shell::render_dock) fn delete_picked(vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
+    if !has_focus(window, cx) {
+        return false;
+    }
+    let have: Vec<String> =
+        material::library(vp.read(cx).doc()).iter().filter_map(material::id_of).map(str::to_string).collect();
+    let mut now = picks(cx);
+    now.keep(&have);
+    let any = !now.keys.is_empty();
+    delete(vp, now.keys, window, cx);
+    any
 }
 
 pub(super) fn unassign(vp: &Entity<Viewport>, ids: Vec<String>, cx: &mut App) {
@@ -173,6 +226,10 @@ pub(super) fn new_menu(
 
 /// RenderMaterials.vue openMenu: a right click on a material not picked picks it alone first.
 pub(super) fn tile_menu(vp: &Entity<Viewport>, id: &str, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    // The right press stops short of the pane, which would take the focus.
+    if let Some(focus) = cx.try_global::<Pane>().map(|p| p.focus.clone()) {
+        focus.focus(window, cx);
+    }
     let mut now = picks(cx);
     if !now.has(id) {
         now = only(id);
@@ -342,12 +399,16 @@ pub(super) fn import(vp: &Entity<Viewport>, cx: &mut App) {
         .set_title(t_("render.mat.importTitle"))
         .add_filter(t_("files.filter.materials"), &["json"]);
     let vp = vp.clone();
+    let opened = vp.read(cx).opened();
     cx.spawn(async move |cx| {
         let Some(picked) = dialog.pick_file().await else { return };
         let path: PathBuf = picked.path().to_path_buf();
         let at = path.clone();
         let read = cx.background_spawn(async move { std::fs::read(&at) }).await;
         let _ = cx.update(|cx| {
+            if vp.read(cx).opened() != opened {
+                return;
+            }
             let text = match read {
                 Ok(b) => String::from_utf8_lossy(&b).into_owned(),
                 Err(e) => {

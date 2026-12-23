@@ -17,7 +17,7 @@ pub(super) fn settle(v: &View, cx: &mut VisualTestContext) {
         cx.update(|window, _| window.refresh());
         cx.executor().advance_clock(std::time::Duration::from_millis(120));
         cx.run_until_parked();
-        if !cx.update(|_, cx| v.read(cx).motion.moving()) {
+        if !cx.update(|_, cx| v.read(cx).win.motion.moving()) {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(30));
@@ -173,7 +173,7 @@ fn xy_tile(v: &View, cx: &mut VisualTestContext) -> Point<Pixels> {
 fn a_tool_key_outside_a_sketch_asks_for_the_plane_and_arms_after_it(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     // Slanted, so no side is square to the eye and the pick has to run.
-    cx.update(|_, cx| v.update(cx, |v, _| (v.camera.yaw, v.camera.pitch) = (0.6, 0.5)));
+    cx.update(|_, cx| v.update(cx, |v, _| (v.win.camera.yaw, v.win.camera.pitch) = (0.6, 0.5)));
     for first in ["l", "s l"] {
         keys(cx, first);
         assert!(read(&v, cx, |v| v.sketch.is_none() && v.sketch_ui.picking), "{first}");
@@ -186,7 +186,7 @@ fn a_tool_key_outside_a_sketch_asks_for_the_plane_and_arms_after_it(app: &mut Te
         run(cx, "finish-sketch");
         keys(cx, "ctrl-z");
         assert!(features(&v, cx).is_empty());
-        cx.update(|_, cx| v.update(cx, |v, _| (v.camera.yaw, v.camera.pitch) = (0.6, 0.5)));
+        cx.update(|_, cx| v.update(cx, |v, _| (v.win.camera.yaw, v.win.camera.pitch) = (0.6, 0.5)));
         settle(&v, cx);
     }
     // Esc and a plain S both forget the tool.
@@ -198,7 +198,7 @@ fn a_tool_key_outside_a_sketch_asks_for_the_plane_and_arms_after_it(app: &mut Te
         assert_eq!(editor(&v, cx, |e| e.tool), Tool::Select, "{forget}");
         run(cx, "finish-sketch");
         keys(cx, "ctrl-z");
-        cx.update(|_, cx| v.update(cx, |v, _| (v.camera.yaw, v.camera.pitch) = (0.6, 0.5)));
+        cx.update(|_, cx| v.update(cx, |v, _| (v.win.camera.yaw, v.win.camera.pitch) = (0.6, 0.5)));
         settle(&v, cx);
     }
 }
@@ -217,7 +217,7 @@ fn a_tool_key_with_a_face_selected_sketches_on_that_face(app: &mut TestAppContex
     wait("the box", cx, |cx| v.read(cx).shows_model() && v.read(cx).message.is_none());
     settle(&v, cx);
     let face = read(&v, cx, |v| {
-        let b = v.bounds;
+        let b = v.win.bounds;
         (50..150)
             .flat_map(|j| (50..150).map(move |i| (i, j)))
             .map(|(i, j)| b.origin + point(b.size.width * (i as f32 / 200.), b.size.height * (j as f32 / 200.)))
@@ -349,7 +349,7 @@ fn a_chain_closed_exactly_on_an_axis_keeps_it(app: &mut TestAppContext) {
 #[gpui::test]
 fn opening_a_document_ends_the_plane_pick_and_forgets_its_tool(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
-    cx.update(|_, cx| v.update(cx, |v, _| (v.camera.yaw, v.camera.pitch) = (0.6, 0.5)));
+    cx.update(|_, cx| v.update(cx, |v, _| (v.win.camera.yaw, v.win.camera.pitch) = (0.6, 0.5)));
     keys(cx, "l");
     assert!(read(&v, cx, |v| v.sketch_ui.picking && v.sketch_ui.armed == Some(Tool::Line)));
     cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());

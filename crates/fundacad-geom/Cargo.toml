@@ -79,3 +79,7 @@ required-features = ["research-tests"]
 name = "g3_probe"
 path = "tests/g3_probe.rs"
 required-features = ["research-tests"]
+
+[[example]]
+name = "bench_node_body"
+required-features = ["plugins"]

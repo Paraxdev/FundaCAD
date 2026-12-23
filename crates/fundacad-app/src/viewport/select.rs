@@ -183,9 +183,9 @@ impl Viewport {
     }
 
     fn screen_camera(&self) -> (Mat4, Vec2) {
-        let b = self.bounds;
+        let b = self.win.bounds;
         let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
-        (self.camera.projection(w / h) * self.camera.view(), Vec2::new(w, h))
+        (self.win.camera.projection(w / h) * self.win.camera.view(), Vec2::new(w, h))
     }
 
     pub(super) fn screen(&self) -> impl Fn(Vec3) -> Option<Vec2> + '_ {
@@ -227,7 +227,7 @@ impl Viewport {
             let body = self.scene.bodies[h.body].source.id.clone();
             Pick::Face { body, face: h.face, point: h.point.to_array(), normal: h.normal.to_array() }
         });
-        let local = position - self.bounds.origin;
+        let local = position - self.win.bounds.origin;
         let cursor = Vec2::new(local.x.as_f32(), local.y.as_f32());
         let project = self.screen();
         let mut cands: Vec<(usize, edges::Near, f32)> = Vec::new();
@@ -288,7 +288,7 @@ impl Viewport {
     /// Whether nothing on the sight line from the eye to `p` lies in front of it, FC1's pointVisible.
     pub(super) fn sees(&self, p: Vec3) -> bool {
         let Some(s) = self.screen()(p) else { return false };
-        let (origin, dir) = self.ray_at(self.bounds.origin + point(px(s.x), px(s.y)));
+        let (origin, dir) = self.ray_at(self.win.bounds.origin + point(px(s.x), px(s.y)));
         let surface = self.pick_ray(origin, dir).map(|h| (h.point - origin).dot(dir));
         !edges::occluded((p - origin).dot(dir), surface, self.radius * 2.0)
     }

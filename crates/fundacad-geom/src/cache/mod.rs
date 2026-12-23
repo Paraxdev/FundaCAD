@@ -61,6 +61,8 @@ pub struct RebuildCache {
     pub window: usize,
     /// Replay time between two disk checkpoints.
     pub budget_ms: f64,
+    /// The next mesh may draft its heavy bodies, see [`mesh::DRAFT`].
+    pub draft: bool,
     /// A build at least this slow leaves a checkpoint at its tip.
     pub tip_after: Duration,
     /// A payload at least this slow to build is written to disk.
@@ -111,6 +113,7 @@ impl RebuildCache {
             window: 300,
             budget_ms: 1000.0,
             tip_after: Duration::from_millis(500),
+            draft: false,
             mesh_persist_after: meshes::PERSIST_MIN,
             brep_sigs: HashMap::new(),
             proj_quiet: false,
@@ -406,6 +409,7 @@ impl RebuildCache {
             .iter()
             .map(|b| {
                 let mut m = crate::reply::mesh_body(b);
+                m.draft = self.draft;
                 m.identity = Some(b.identity);
                 m.mesh_key = self.stored.get(&b.id).map(|(_, key)| key.clone());
                 m

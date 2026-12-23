@@ -238,8 +238,8 @@ mod viewport {
         b.edges.points = vec![0., 5., 5., 5., 5., 5., 5., 5., 5., 10., 5., 5., 10., 5., 5., 10., 0., 5.];
         b.edges.counts = vec![2, 2, 2];
         v.show(&[Arc::new(b)]);
-        v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
-        v.camera = Camera { target: Vec3::new(2.5, 5.0, 5.0), yaw: 0.0, pitch: 1.55, distance };
+        v.win.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+        v.win.camera = Camera { target: Vec3::new(2.5, 5.0, 5.0), yaw: 0.0, pitch: 1.55, distance };
     }
 
     fn first_edge(v: &Viewport) -> serde_json::Value {

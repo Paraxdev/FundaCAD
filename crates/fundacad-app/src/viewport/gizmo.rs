@@ -856,7 +856,7 @@ impl Viewport {
     }
 
     pub(in crate::viewport) fn world_per_px(&self, at: Vec3) -> Option<f32> {
-        let right = self.camera.view().row(0).truncate().normalize();
+        let right = self.win.camera.view().row(0).truncate().normalize();
         let (a, b) = (self.to_screen(at)?, self.to_screen(at + right)?);
         let d = ((b.x - a.x).as_f32().powi(2) + (b.y - a.y).as_f32().powi(2)).sqrt();
         (d > 1e-6).then(|| 1.0 / d)
@@ -1270,7 +1270,7 @@ impl Viewport {
         let (p, snapped) = match parts::pick_point(&cands, to, cursor, super::placing::SNAP_PX) {
             Some((p, kind)) => (p, kind != parts::PointKind::Surface),
             None => {
-                let facing = self.camera.view().row(2).truncate().normalize();
+                let facing = self.win.camera.view().row(2).truncate().normalize();
                 let Some(p) = self.plane_point(anchor(Kind::Move, &f, self.gizmo.pivot), facing, position) else {
                     return;
                 };
@@ -1313,7 +1313,7 @@ impl Viewport {
         }
         let Some(session) = self.session.as_mut() else { return };
         match session.edit(move |d| parts::set_companion(d, &id, &sid, [1.0; 3], Vec3::ZERO)) {
-            Ok(Some(_)) => self.changes += 1,
+            Ok(Some(_)) => self.win.changes += 1,
             Ok(None) => {}
             Err(e) => self.refuse(e, cx),
         }
@@ -1376,7 +1376,7 @@ impl Viewport {
     /// The cursor while a body move's handle is dragged, which its value chip follows, and the view it stays inside.
     pub fn move_drag_cursor(&self) -> Option<(Vec2, gpui::Bounds<Pixels>)> {
         let d = self.gizmo.drag.as_ref().filter(|d| d.moved && kind(&d.start) == Some(Kind::Move))?;
-        Some((d.cursor, self.bounds))
+        Some((d.cursor, self.win.bounds))
     }
 
     /// The tool card's line for the gizmo: the step a drag snaps to, or what Move's handles do.

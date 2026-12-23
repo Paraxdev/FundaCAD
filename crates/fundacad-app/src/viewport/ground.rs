@@ -151,16 +151,17 @@ impl super::Viewport {
     /// The grid and the triad this frame draws, each under its overlay switch.
     pub(super) fn ground(&self, accent: u32) -> (Option<Grid>, [Vec<DatumVertex>; 2]) {
         use super::display::OverlayKind;
-        let size = self.bounds.size;
+        let size = self.win.bounds.size;
         let (w, h) = (size.width.as_f32(), size.height.as_f32());
         let grid = self
+            .win
             .display
             .shows(OverlayKind::Grid)
-            .then(|| Grid::at(self.camera.target, self.camera.per_pixel(h), w.hypot(h), accent));
+            .then(|| Grid::at(self.win.camera.target, self.win.camera.per_pixel(h), w.hypot(h), accent));
         let picking = self.sketch_ui.picking || self.section_aiming();
-        let mut triad = if self.display.shows(OverlayKind::Origin) {
+        let mut triad = if self.win.display.shows(OverlayKind::Origin) {
             let diagonal = (!self.scene.bodies.is_empty()).then_some(self.radius * 2.0);
-            triad(&View::new(&self.camera, h), diagonal, super::origin_tiles::triad_min_scale(picking))
+            triad(&View::new(&self.win.camera, h), diagonal, super::origin_tiles::triad_min_scale(picking))
         } else {
             Default::default()
         };

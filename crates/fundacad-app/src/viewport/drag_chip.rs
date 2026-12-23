@@ -138,7 +138,7 @@ impl Viewport {
             Ok(())
         }) {
             Ok(Some(_)) => {
-                self.changes += 1;
+                self.win.changes += 1;
                 self.undo.record(before, Some(key), None);
             }
             Ok(None) => {}
@@ -179,7 +179,7 @@ impl Viewport {
             motion::hover_wash("drag-chip-flip-wash", b, Wash::bg(t.control_edge))
         });
         let win = window.viewport_size();
-        let b = self.bounds;
+        let b = self.win.bounds;
         let (left, right) = crate::shell::status::span(crate::shell::stage_w(window));
         let right = right + crate::shell::dock_reserved();
         let clear = crate::shell::tool_chrome::pill::prompt_clear(win.height / px(1.));

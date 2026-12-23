@@ -57,13 +57,13 @@ impl View {
 impl Viewport {
     pub(super) fn fly_to(&mut self, to: Camera, cx: &mut Context<Self>) {
         let reduce = super::power::snap(cx);
-        self.motion.fly(&mut self.camera, to, reduce);
+        self.win.motion.fly(&mut self.win.camera, to, reduce);
         self.unsettled = false;
         cx.notify();
     }
 
     pub(super) fn aspect(&self) -> f32 {
-        let s = self.bounds.size;
+        let s = self.win.bounds.size;
         let (w, h) = (s.width.as_f32(), s.height.as_f32());
         if w > 0.0 && h > 0.0 {
             w / h
@@ -95,7 +95,7 @@ impl Viewport {
 
     /// Frames everything shown, keeping the direction the camera looks from.
     pub fn fit_view(&mut self, cx: &mut Context<Self>) {
-        let to = self.framed(self.camera.clone());
+        let to = self.framed(self.win.camera.clone());
         self.fly_to(to, cx);
     }
 
@@ -116,7 +116,7 @@ impl Viewport {
     }
 
     pub fn camera(&self) -> &Camera {
-        &self.camera
+        &self.win.camera
     }
 
     /// Turns to look at the target from `dir`, the view cube's edges and corners.
@@ -131,7 +131,7 @@ impl Viewport {
 
     pub(super) fn turn_to(&mut self, yaw: f32, pitch: f32, cx: &mut Context<Self>) {
         let mut to = self.heading_camera();
-        if !self.motion.moving() && self.unsettled {
+        if !self.win.motion.moving() && self.unsettled {
             let seated = self.centre_depth().is_some_and(|depth| to.reseat(depth));
             if !seated {
                 if let Some((centre, radius)) = self.scene.bounds() {
@@ -149,6 +149,6 @@ impl Viewport {
     }
 
     fn heading_camera(&self) -> Camera {
-        self.motion.heading().unwrap_or(&self.camera).clone()
+        self.win.motion.heading().unwrap_or(&self.win.camera).clone()
     }
 }

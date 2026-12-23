@@ -3,6 +3,7 @@
 //! `TopExp::MapShapesAndAncestors` index them.
 
 use crate::primitives::Shape;
+use crate::progress::ProgressRange;
 use cxx::UniquePtr;
 use opencascade_sys::mesh_access as ffi;
 
@@ -24,6 +25,11 @@ pub fn bnd_box(shape: &Shape) -> Option<[f64; 6]> {
     } else {
         None
     }
+}
+
+/// The knot spans of `shape`'s spline faces, all together.
+pub fn spline_spans(shape: &Shape) -> usize {
+    ffi::mesh_access_spline_spans(&shape.inner).max(0) as usize
 }
 
 /// One face's triangulation: world-space nodes, 0-based triangles as stored
@@ -81,15 +87,35 @@ impl MeshAccess {
     /// on its faces. `clean_first` drops a stored triangulation, which is
     /// otherwise kept whenever it is finer than the request.
     pub fn mesh(&self, linear: f64, relative: bool, angular: f64, clean_first: bool) -> bool {
-        self.inner
-            .as_ref()
-            .is_some_and(|m| ffi::mesh_access_mesh(m, linear, relative, angular, true, clean_first))
+        self.mesh_watched(linear, relative, angular, 1.0, clean_first, &ProgressRange::detached())
+    }
+
+    /// [`MeshAccess::mesh`] that a cancelled `progress` stops, which leaves the shape without a mesh.
+    /// `interior` scales the deflection allowed inside the faces over that along their edges.
+    pub fn mesh_watched(
+        &self,
+        linear: f64,
+        relative: bool,
+        angular: f64,
+        interior: f64,
+        clean_first: bool,
+        progress: &ProgressRange,
+    ) -> bool {
+        self.inner.as_ref().is_some_and(|m| {
+            ffi::mesh_access_mesh(m, linear, relative, angular, true, interior, clean_first, &progress.inner)
+        })
     }
 
     /// Whether any face holds a triangulation, one kept from an earlier run
     /// until `mesh` is called here.
     pub fn has_mesh(&self) -> bool {
         self.inner.as_ref().is_some_and(ffi::mesh_access_has_mesh)
+    }
+
+    /// The coarsest angle a stored face mesh was made at. `mesh` keeps such a face for a finer angle as well, unless
+    /// it is asked to clean first.
+    pub fn stored_angle(&self) -> f64 {
+        self.inner.as_ref().map_or(0.0, ffi::mesh_access_stored_angle)
     }
 
     pub fn face_count(&self) -> usize {

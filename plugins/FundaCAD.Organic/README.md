@@ -21,9 +21,10 @@ With "Link new nodes" on, each new node extends the chain from the picked one,
 so a limb is drawn by clicking along it. The picked node shows its size next to
 it, and a dashed frame around all the nodes keeps the whole shape in view.
 
-Every position, radius and turn is a row of the feature (`n3 Radius X`), so any
-of them can be bound to a parameter from the properties panel. A binding names
-the node by its id, never by its place in the list. A blend above 0 rounds the
+Every position, radius and turn is a row of the feature (`Node 3 Radius X`), so
+any of them can be bound to a parameter from the properties panel. A node is
+called by its place in the list; a binding follows the node itself, so it stays
+right when an earlier node is removed. A blend above 0 rounds the
 junctions where limbs meet; when the kernel cannot round one, the body is kept
 as it is and the feature says so.
 

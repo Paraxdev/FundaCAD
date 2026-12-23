@@ -927,6 +927,8 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
   // Its light samples skip the shadow test.
   var unshadowed = false;
   var via_diffuse = false;
+  // Where the camera's own view went down through the ground, w 1 once it did.
+  var crossed = vec4f(0.0);
   for (var b = 0u; b < u.bounces; b++) {
     // Light found through glass after an opaque scatter that a light sample or the photons already gave: through
     // smooth glass only by transmission the light sample passes it, and the photons take the discs and lamps past
@@ -957,8 +959,13 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     let view = last_pdf == 0.0 || (seen && last_pdf < 0.0);
     let gt = (u.ground0.z - go.z) / d.z;
     let gq = go + d * gt;
-    let on_ground = view && u.ground1.x > 0.0 && d.z < 0.0 && gt > 0.0
-      && all(abs(gq.xy - u.ground0.xy) <= vec2f(u.ground0.w)) && (!h.ok || gt < h.t);
+    let flush = 1e-4 * max(1.0, max(abs(gq.x), max(abs(gq.y), abs(gq.z))));
+    if (view && u.ground1.x > 0.0 && d.z < 0.0 && gt > 0.0
+      && all(abs(gq.xy - u.ground0.xy) <= vec2f(u.ground0.w)) && (!h.ok || gt < h.t + flush)) {
+      crossed = vec4f(gq, 1.0);
+    }
+    // The ground shades only the backdrop: a body under it shows, and a clear one flush with it does not lose it.
+    let on_ground = view && !h.ok && d.z < 0.0 && crossed.w > 0.0;
     if (!h.ok || on_ground) {
       if (view) {
         let bg = backdrop(normalize(d + fan));
@@ -967,12 +974,12 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
         // The discs are not in the backdrop; seen in or through glass they are its highlights.
         if (!raw && !on_ground) { col += add(thr * discs(d).rgb, b >= 2u || lone, clamp_on, channel); }
         if (on_ground) {
-          let edge = max(abs(gq.x - u.ground0.x), abs(gq.y - u.ground0.y)) / u.ground0.w;
+          let edge = max(abs(crossed.x - u.ground0.x), abs(crossed.y - u.ground0.y)) / u.ground0.w;
           // 1 - f (1 - lit) keeps an open plane exactly the background.
-          let gc = thr * bg * (1.0 - (1.0 - smoothstep(GROUND_FADE, 1.0, edge)) * (1.0 - ground_lit(gq)));
+          let gc = thr * bg * (1.0 - (1.0 - smoothstep(GROUND_FADE, 1.0, edge)) * (1.0 - ground_lit(crossed.xyz)));
           col += select(add(gc, b >= 2u || lone, clamp_on, channel), gc, raw);
           if (raw && b == 0u) {
-            g_a = vec4f(bg, dot(gq - plane, u.fwd.xyz));
+            g_a = vec4f(bg, dot(crossed.xyz - plane, u.fwd.xyz));
             g_n = vec4f(0.0, 0.0, 1.0, 1.0);
             g_id = 1.0;
           }

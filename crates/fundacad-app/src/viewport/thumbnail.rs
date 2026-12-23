@@ -84,11 +84,11 @@ impl Viewport {
     pub fn thumbnail(&mut self) -> Option<Picture> {
         let cam = camera(self.scene.aabb()?)?;
         // Home cards and versions show the model, not the analysis on screen when it was saved.
-        let look = super::look::Look { zebra: false, body_colors: false, ..super::look::Look::of(&self.display) };
+        let look = super::look::Look { zebra: false, body_colors: false, ..super::look::Look::of(&self.win.display) };
         let overlay = Overlay { look, edges: true, ..Default::default() };
-        let background = self.background;
+        let background = self.win.background;
         self.renderer()?;
-        let renderer = self.renderer.as_mut()?;
+        let renderer = self.win.renderer.as_mut()?;
         renderer.set_background(background);
         let px: Size<DevicePixels> = size(DevicePixels(WIDTH as i32), DevicePixels(HEIGHT as i32));
         Some(renderer.picture(&self.scene, &cam, &overlay, px))
@@ -97,7 +97,7 @@ impl Viewport {
     /// The view as shown, at `scale` device pixels per pixel, with edges and no hover: FundaCAD 1's
     /// renderStill(1, { edges: true }) behind the Screenshot button. None with no GPU or before the first frame.
     pub fn still(&mut self, scale: f32, accent: u32) -> Option<Picture> {
-        let s = self.bounds.size;
+        let s = self.win.bounds.size;
         let (w, h) = ((s.width.as_f32() * scale).round() as i32, (s.height.as_f32() * scale).round() as i32);
         if w <= 0 || h <= 0 {
             return None;
@@ -106,45 +106,45 @@ impl Viewport {
         overlay.sketches = self.profile_triangles(accent);
         overlay.hover = Default::default();
         overlay.edges = true;
-        let background = self.background;
+        let background = self.win.background;
         self.renderer()?;
-        let renderer = self.renderer.as_mut()?;
+        let renderer = self.win.renderer.as_mut()?;
         renderer.set_background(background);
-        Some(renderer.picture(&self.scene, &self.camera, &overlay, size(DevicePixels(w), DevicePixels(h))))
+        Some(renderer.picture(&self.scene, &self.win.camera, &overlay, size(DevicePixels(w), DevicePixels(h))))
     }
 
     /// Render's Save picture: the view at `scale` times its size, as large as the GPU allows, without the grid, the
     /// origin, the sketches and the hover, as FundaCAD 1's renderStill. None with no GPU or before the first frame.
     pub fn render_still(&mut self, scale: f32, accent: u32, edges: bool, references: bool) -> Option<Picture> {
-        let s = self.bounds.size;
+        let s = self.win.bounds.size;
         let (w, h) = (s.width.as_f32(), s.height.as_f32());
         if w < 1. || h < 1. {
             return None;
         }
         let overlay = self.overlay(accent).for_render(edges, references);
-        let background = self.background;
+        let background = self.win.background;
         self.renderer()?;
-        let renderer = self.renderer.as_mut()?;
+        let renderer = self.win.renderer.as_mut()?;
         let (pw, ph) = still_size(w, h, scale, renderer.picture_limits())?;
         renderer.set_background(background);
         let px = size(DevicePixels(pw as i32), DevicePixels(ph as i32));
-        Some(renderer.picture(&self.scene, &self.camera, &overlay, px))
+        Some(renderer.picture(&self.scene, &self.win.camera, &overlay, px))
     }
 
     /// The size Save picture writes at `scale`, as the GPU will allow once it is known.
     pub fn still_size(&self, scale: f32) -> Option<(u32, u32)> {
-        let s = self.bounds.size;
-        let limits = self.renderer.as_ref().map_or((u32::MAX, u64::MAX), |r| r.picture_limits());
+        let s = self.win.bounds.size;
+        let limits = self.win.renderer.as_ref().map_or((u32::MAX, u64::MAX), |r| r.picture_limits());
         still_size(s.width.as_f32(), s.height.as_f32(), scale, limits)
     }
 
     /// The size a path traced Save picture comes out at `scale`, None while Path traced is not running.
     pub fn traced_size(&self, scale: f32) -> Option<(u32, u32)> {
-        if self.display.view_mode != super::ViewMode::Pathtraced || !self.trace.picture_ready() {
+        if self.win.display.view_mode != super::ViewMode::Pathtraced || !self.win.trace.picture_ready() {
             return None;
         }
         let limit = super::trace::worker::worker().status().buffer_limit;
-        let s = self.bounds.size;
+        let s = self.win.bounds.size;
         (limit > 0).then(|| super::trace::picture::traced_size(s.width.as_f32(), s.height.as_f32(), scale, limit))?
     }
 

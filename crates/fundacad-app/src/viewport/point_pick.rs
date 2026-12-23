@@ -191,7 +191,7 @@ impl Viewport {
     fn behind_model(&self, p: Vec3) -> bool {
         let Some(s) = self.to_screen(p) else { return true };
         let (o, d) = self.ray_at(s);
-        let slack = 2.0 * self.camera.per_pixel(self.bounds.size.height.as_f32());
+        let slack = 2.0 * self.win.camera.per_pixel(self.win.bounds.size.height.as_f32());
         self.pick_ray(o, d).is_some_and(|h| (h.point - o).dot(d) < (p - o).dot(d) - slack)
     }
 

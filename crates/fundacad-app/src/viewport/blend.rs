@@ -307,14 +307,14 @@ fn tab_switch(
 
 impl Viewport {
     pub(super) fn project(&self, p: Vec3) -> Option<Vec2> {
-        let b = self.bounds;
+        let b = self.win.bounds;
         let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
-        let c = self.camera.projection(w / h) * self.camera.view() * p.extend(1.0);
+        let c = self.win.camera.projection(w / h) * self.win.camera.view() * p.extend(1.0);
         (c.w > 1e-6).then(|| Vec2::new((c.x / c.w + 1.0) * 0.5 * w, (1.0 - c.y / c.w) * 0.5 * h))
     }
 
     pub(super) fn local(&self, position: Point<Pixels>) -> Vec2 {
-        let l = position - self.bounds.origin;
+        let l = position - self.win.bounds.origin;
         Vec2::new(l.x.as_f32(), l.y.as_f32())
     }
 
@@ -326,7 +326,7 @@ impl Viewport {
     /// Millimetres per screen pixel at `p`, None where `p` does not project.
     pub(super) fn px_size(&self, p: Vec3) -> Option<f64> {
         let step = self.radius.max(1e-3) * 0.01;
-        let right = self.camera.view().row(0).truncate().normalize_or_zero();
+        let right = self.win.camera.view().row(0).truncate().normalize_or_zero();
         match (self.project(p), self.project(p + right * step)) {
             (Some(a), Some(b)) if a.distance(b) > 1e-6 => Some((step / a.distance(b)) as f64),
             _ => None,
@@ -335,9 +335,9 @@ impl Viewport {
 
     /// Across the edge and the view, away from the model's centre, as FundaCAD 1's edgeHandleAxis.
     pub(super) fn handle_axis(&self, anchor: Vec3, tangent: Option<Vec3>) -> Vec3 {
-        let forward = (self.camera.target - self.camera.eye()).normalize_or_zero();
+        let forward = (self.win.camera.target - self.win.camera.eye()).normalize_or_zero();
         let across = tangent.map(|t| t.cross(forward)).filter(|a| a.length_squared() > 1e-6);
-        let axis = across.unwrap_or_else(|| self.camera.view().row(0).truncate()).normalize_or_zero();
+        let axis = across.unwrap_or_else(|| self.win.camera.view().row(0).truncate()).normalize_or_zero();
         let centre = self.scene.bounds().map_or(Vec3::ZERO, |(c, _)| c);
         if (anchor - centre).dot(axis) < 0.0 {
             -axis
@@ -746,7 +746,7 @@ impl Viewport {
         }) {
             Ok(Some(revision)) => {
                 b.sent.push((revision, preview));
-                self.changes += 1;
+                self.win.changes += 1;
             }
             Ok(None) => {}
             Err(e) => self.refuse(e, cx),
@@ -1043,12 +1043,6 @@ impl Viewport {
         self.blend.as_ref().filter(|b| b.edit.is_some() && !b.released).map(|b| &b.before)
     }
 
-    /// Forgets a blend when the document is replaced under it.
-    pub(super) fn blend_drop(&mut self) {
-        self.blend = None;
-        self.blend_ask = None;
-    }
-
     pub(super) fn blend_status(&self) -> Option<String> {
         if let Some(b) = &self.blend {
             if b.edit.as_ref().is_some_and(|e| e.rollback.is_some()) {
@@ -1141,7 +1135,7 @@ impl Viewport {
             value,
             feature: b.feature(b.kind, b.value().max(ed::MIN_EDGE_VALUE)),
             at: point(s.x + px(READOUT_GAP), s.y + px(READOUT_GAP)),
-            beside: (s.x.as_f32(), READOUT_GAP, self.bounds.origin.x.as_f32()),
+            beside: (s.x.as_f32(), READOUT_GAP, self.win.bounds.origin.x.as_f32()),
             refusal: b.outcomes.refusal.clone(),
         })
     }

@@ -54,7 +54,7 @@ fn viewport(app: &mut TestAppContext) -> (&mut VisualTestContext, Entity<Viewpor
     let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
     cx.update(|_, cx| {
         v.update(cx, |v, _| {
-            v.bounds = Bounds { origin: point(px(30.0), px(20.0)), size: size(px(800.0), px(600.0)) };
+            v.win.bounds = Bounds { origin: point(px(30.0), px(20.0)), size: size(px(800.0), px(600.0)) };
             v.built = vec![slanted()];
             v.show(&[slanted()]);
         })
@@ -141,7 +141,7 @@ fn the_snap_takes_a_face_centre_a_bare_spot_and_nothing_off_the_model(app: &mut 
             assert!(spot.at.distance(place(bare)) < 1e-3, "{spot:?}");
             assert_eq!(spot.by, None);
 
-            assert_eq!(v.point_snap(v.bounds.origin + point(px(2.0), px(2.0))), None);
+            assert_eq!(v.point_snap(v.win.bounds.origin + point(px(2.0), px(2.0))), None);
         })
     });
 }
@@ -235,7 +235,7 @@ fn clicks_take_points_esc_steps_back_and_the_third_finishes(app: &mut TestAppCon
 
             assert!(v.point_pick_press(a));
             assert!(v.point_pick_release(a + point(px(40.0), px(0.0)), cx), "a drag takes nothing");
-            click(v, v.bounds.origin + point(px(2.0), px(2.0)), cx);
+            click(v, v.win.bounds.origin + point(px(2.0), px(2.0)), cx);
             assert_eq!(v.point_pick.as_ref().map(|p| p.taken.len()), Some(0));
 
             click(v, a, cx);
@@ -289,6 +289,7 @@ fn undo_and_redo_drop_the_taken_points_and_keep_the_pick(app: &mut TestAppContex
     cx.update(|_, cx| {
         v.update(cx, |v, cx| {
             v.open_doc(crate::files::new_document(), cx).unwrap();
+            v.built = vec![slanted()];
             v.show(&[slanted()]);
             v.start_point_pick("plane-points", 3, cx).unwrap();
             let taken = |v: &Viewport| v.point_pick.as_ref().map(|p| p.taken.len());

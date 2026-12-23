@@ -8,6 +8,7 @@ use gpui::*;
 use serde_json::{json, Map, Value};
 
 use super::{ButtonStyle, ChoiceStyle, Kind, Node, Strings, Tone};
+use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::ui::button::{Button, Variant};
 use crate::ui::controls::{Segmented, Slider, SLIDER_TRACK};
@@ -201,8 +202,8 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
             .children(items.iter().map(|it| {
                 let on = selected.as_deref() == Some(it.id.as_str());
                 let f = send("select", json!(it.id));
-                let text = s.strings.t(&it.label).to_owned();
-                let detail = it.detail.as_deref().map(|d| s.strings.t(d).to_owned());
+                let text = s.strings.fill(&it.label, &it.label_args);
+                let detail = it.detail.as_deref().map(|d| s.strings.fill(d, &it.label_args));
                 let row = Button::new(eid(s, node, &format!("item-{}", it.id)), text.clone())
                     .variant(if on { Variant::Primary } else { Variant::Plain })
                     .full_width()
@@ -211,6 +212,7 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                     .into_any_element()
                     .pipe_detail(detail, t);
                 let at = eid(s, node, &format!("drag-{}", it.id));
+                let tip = SharedString::from(tr!("ui.removeNamed", name = &text));
                 let row = draggable(row, *drag && node.enabled, at, text, &s.emit, &node.id, Some(&it.id));
                 if !*remove {
                     return row;
@@ -224,6 +226,7 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                     12.,
                     t.text_mute,
                 )
+                .tooltip(crate::ui::tooltip::text(tip))
                 .on_click(move |_, w, cx| {
                     cx.stop_propagation();
                     gone(w, cx)

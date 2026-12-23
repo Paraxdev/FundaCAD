@@ -122,6 +122,9 @@ fn a_file_that_cannot_be_read_keeps_the_open_document(app: &mut TestAppContext) 
 fn a_file_that_reads_becomes_the_document_with_its_geometry(app: &mut TestAppContext) {
     let Some((files, v, cx)) = open(app, None) else { return };
     unsaved_work(&v, cx);
+    let turn = |v: &Viewport| (v.camera().yaw, v.camera().pitch);
+    let home = cx.update(|_, cx| turn(v.read(cx)));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.look_along(glam::Vec3::new(-2.0, 1.0, -3.0), cx)));
     import(file("reads", "Part.STL", STL), cx);
     wait("the import", cx, |cx| !v.read(cx).doc().unwrap()["features"].as_array().unwrap().is_empty());
     assert_eq!(shown(&files, &v, cx), (json!({}), vec![json!("import")], None, true));
@@ -131,6 +134,7 @@ fn a_file_that_reads_becomes_the_document_with_its_geometry(app: &mut TestAppCon
         assert!(v.blob_dir().unwrap().join(format!("{geom}.bbrep")).is_file());
     });
     wait("the body", cx, |cx| v.read(cx).body_count() == 1);
+    assert_eq!(cx.update(|_, cx| turn(v.read(cx))), home, "a new document starts at the home view");
     cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
     cx.run_until_parked();
     assert_eq!(

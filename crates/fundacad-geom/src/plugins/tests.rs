@@ -247,7 +247,14 @@ fn a_face_reads_its_surface_and_stored_triangulation() {
     crate::mesh::tessellate(
         &cyl,
         &access,
-        crate::mesh::MeshParams { linear: 0.1, angular: 0.5, relative: false, display: false, force_remesh: false },
+        crate::mesh::MeshParams {
+            linear: 0.1,
+            angular: 0.5,
+            interior: 1.0,
+            relative: false,
+            display: false,
+            force_remesh: false,
+        },
     );
     let t = kx::triangulation(side).expect("meshed now");
     assert_eq!(t.uvs.len() / 2, t.positions.len() / 3);

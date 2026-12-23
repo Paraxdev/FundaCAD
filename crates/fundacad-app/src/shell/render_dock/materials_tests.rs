@@ -1,4 +1,6 @@
-use super::{depth_write, matches, material, selected_bodies, selected_faces, usage, worn_by, worn_by_faces, Pick};
+use super::{
+    apply_reason, depth_write, matches, material, selected_bodies, selected_faces, usage, worn_by, worn_by_faces, Pick,
+};
 use serde_json::json;
 
 #[test]
@@ -66,4 +68,12 @@ fn the_search_finds_a_material_by_name_finish_or_colour_in_any_case() {
     assert!(matches("metal", "Steel", "Glossy metallic", 0));
     assert!(matches("#ff0000", "Red", "Matte", 0xff0000));
     assert!(!matches("brass", "Steel", "Glossy metallic", 0));
+}
+
+#[test]
+fn a_greyed_apply_says_what_is_missing() {
+    assert_eq!(apply_reason(0, true), Some("render.mat.applyReason"));
+    assert_eq!(apply_reason(0, false), Some("render.mat.applyReason"));
+    assert_eq!(apply_reason(2, false), Some("render.mat.applyPick"));
+    assert_eq!(apply_reason(2, true), None);
 }

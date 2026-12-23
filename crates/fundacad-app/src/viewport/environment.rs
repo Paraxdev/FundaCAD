@@ -31,6 +31,11 @@ impl Viewport {
         })
     }
 
+    /// An imported panorama lights the model on its own, with no key light to aim.
+    pub fn lit_by_panorama(&self) -> bool {
+        self.win.display.trace.pano.is_some_and(|p| panorama::held(p.id).is_some())
+    }
+
     /// What stands behind the model in the Render workspace: a panorama's document says it for itself once it has a
     /// choice, a built in room goes by the setting.
     pub fn backdrop(&self) -> Background {
@@ -60,8 +65,11 @@ impl Viewport {
     pub(super) fn env_load(&mut self, cx: &mut Context<Self>) {
         let env = self.doc_env();
         let want = env.as_ref().map(DocEnv::look).filter(|l| panorama::held(l.id).is_some());
-        if self.display.trace.pano != want {
-            self.display.trace.pano = want;
+        if self.win.display.trace.pano != want {
+            self.win.display.trace.pano = want;
+            if want.is_some() {
+                self.cancel_key_aim(cx);
+            }
             cx.notify();
         }
         self.env_state.missing.retain(|m| panorama::held(*m).is_none());
@@ -76,6 +84,7 @@ impl Viewport {
             entry.insert(panorama::KEY.into(), e.clone());
         }
         let dir: Option<PathBuf> = self.blob_dir().map(Into::into);
+        let opened = self.win.opened;
         cx.spawn(async move |this, cx| {
             let decoded = cx
                 .background_spawn(async move {
@@ -84,7 +93,7 @@ impl Viewport {
                     Some(panorama::hold(id, pano))
                 })
                 .await;
-            let _ = this.update(cx, |v, cx| {
+            Self::while_open(&this, opened, cx, |v, cx| {
                 if v.env_state.loading == Some(id) {
                     v.env_state.loading = None;
                 }

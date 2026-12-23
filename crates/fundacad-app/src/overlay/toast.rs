@@ -305,17 +305,16 @@ fn toast_card(
                 .rounded(px(R_MD))
                 .text_color(t.accent)
                 .child(a.label.clone());
-            if !live {
-                return d.child(link);
-            }
-            let link = link.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
-                this.toasts.dismiss_fading(id, Some(&**cx));
-                let arms = this.toasts.resume_due();
-                this.arm_toasts(arms, cx);
-                cx.notify();
-                let run = a.run.clone();
-                window.defer(cx, move |window, cx| run(window, cx));
-            }));
+            let link = link.when(live, |l| {
+                l.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
+                    this.toasts.dismiss_fading(id, Some(&**cx));
+                    let arms = this.toasts.resume_due();
+                    this.arm_toasts(arms, cx);
+                    cx.notify();
+                    let run = a.run.clone();
+                    window.defer(cx, move |window, cx| run(window, cx));
+                }))
+            });
             d.child(crate::motion::hover_bg(("toast-action-bg", id), link, crate::theme::Rgb::TRANSPARENT, wash))
         })
         .when(live, |d| {

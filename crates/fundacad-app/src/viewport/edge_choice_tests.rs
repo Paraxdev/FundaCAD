@@ -67,8 +67,8 @@ mod viewport {
             body.edges.counts = vec![2];
         }
         v.show(&[Arc::new(a), Arc::new(b)]);
-        v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
-        v.camera = Camera { target: Vec3::new(10.0, 5.0, 2.5), yaw: 0.0, pitch: 1.55, distance: 60.0 };
+        v.win.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+        v.win.camera = Camera { target: Vec3::new(10.0, 5.0, 2.5), yaw: 0.0, pitch: 1.55, distance: 60.0 };
     }
 
     fn on_edge(v: &Viewport) -> gpui::Point<gpui::Pixels> {
@@ -134,9 +134,9 @@ mod viewport {
                 b.edges.points = vec![0.0, 0.0, 5.0, 10.0, 0.0, 5.0, 0.0, 10.0, 5.0, 10.0, 10.0, 5.0];
                 b.edges.counts = vec![2, 2];
                 v.show(&[Arc::new(b)]);
-                v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+                v.win.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
                 let yaw = -std::f32::consts::FRAC_PI_2;
-                v.camera = Camera { target: Vec3::new(5.0, 5.0, 4.8), yaw, pitch: -0.01, distance: 60.0 };
+                v.win.camera = Camera { target: Vec3::new(5.0, 5.0, 4.8), yaw, pitch: -0.01, distance: 60.0 };
                 let front = v.screen()(Vec3::new(5.0, 0.0, 5.0)).unwrap();
                 let back = v.screen()(Vec3::new(5.0, 10.0, 5.0)).unwrap();
                 assert!(

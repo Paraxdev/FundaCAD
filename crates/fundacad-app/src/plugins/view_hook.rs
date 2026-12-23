@@ -69,6 +69,7 @@ pub struct Tag {
     pub at: [f64; 3],
     /// A key into the package's locales, or data shown as it is.
     pub text: String,
+    pub args: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -168,12 +169,13 @@ pub fn parse(json: &str) -> Result<Overlay, String> {
     for (i, t) in list(o, "labels", MAX_LABELS)?.iter().enumerate() {
         let at = format!("labels[{i}]");
         let to = t.as_object().ok_or_else(|| format!("{at} is not an object"))?;
-        keys(to, &["at", "text"], &at)?;
+        keys(to, &["at", "text", "labelArgs"], &at)?;
         let text = to.get("text").and_then(Value::as_str).ok_or_else(|| format!("{at}.text is not a text"))?;
         if text.len() > MAX_LABEL_TEXT {
             return Err(format!("{at}.text is longer than {MAX_LABEL_TEXT} bytes"));
         }
-        out.labels.push(Tag { at: point3(to.get("at"), &format!("{at}.at"))?, text: text.to_owned() });
+        let args = super::ui_tree::label_args(to, &at)?;
+        out.labels.push(Tag { at: point3(to.get("at"), &format!("{at}.at"))?, text: text.to_owned(), args });
     }
     Ok(out)
 }
@@ -893,7 +895,7 @@ impl ViewHook for PackageView {
                     .text_size(px(12.))
                     .text_color(rgb(0xf2f0f7))
                     .whitespace_nowrap()
-                    .child(r.text(&l.text)),
+                    .child(r.filled(&l.text, &l.args)),
             )
         });
         Some(div().absolute().size_full().children(tags).into_any_element())

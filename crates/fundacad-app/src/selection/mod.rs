@@ -5,6 +5,7 @@
 #[path = "click_rules_tests.rs"]
 mod tests;
 
+use crate::i18n::tr;
 use serde_json::{json, Value};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -97,16 +98,16 @@ pub enum PickKind {
 
 impl PickKind {
     pub fn words(self, n: usize) -> String {
-        let (one, many) = match self {
-            PickKind::Face => ("face", "faces"),
-            PickKind::Edge => ("edge", "edges"),
-            PickKind::Body => ("body", "bodies"),
-            PickKind::Sketch => ("sketch", "sketches"),
-            PickKind::Plane => ("plane", "planes"),
-            PickKind::Area => ("profile", "profiles"),
-            PickKind::Point => ("point", "points"),
+        let key = match self {
+            PickKind::Face => "rail.count.face",
+            PickKind::Edge => "rail.count.edge",
+            PickKind::Body => "rail.count.body",
+            PickKind::Sketch => "rail.count.sketch",
+            PickKind::Plane => "readout.planes",
+            PickKind::Area => "rail.count.profile",
+            PickKind::Point => "rail.count.point",
         };
-        format!("{n} {}", if n == 1 { one } else { many })
+        tr!(key, n = n)
     }
 }
 

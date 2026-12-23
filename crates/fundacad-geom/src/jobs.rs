@@ -35,6 +35,10 @@ impl Watch for EngineWatch<'_> {
         Some(self.0.cancel.clone())
     }
 
+    fn draft(&self) -> bool {
+        self.0.progress.draft.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     fn heartbeat(&self) -> Option<crate::heartbeat::Beat> {
         let progress = self.0.progress.clone();
         Some(std::sync::Arc::new(move || progress.tick()))
@@ -89,6 +93,7 @@ fn rebuild_with(
     let mut timing = None;
     let meshed = match cache {
         Some(c) => {
+            c.draft = watch.draft();
             let m = c.mesh(&r, tolerance, known, &mut |done, total| watch.meshing(done, total));
             timing = Some(crate::cache::timing::wire(&c.stats, doc, started.elapsed()));
             JobResult::Mesh(m)
@@ -169,8 +174,9 @@ mod tests {
             panic!("expected a mesh result");
         };
         assert_eq!(m.bodies.len(), 3);
-        // 3 features, the two phase changes around meshing, the meshing start, 3 bodies and their 18 faces
-        assert_eq!(ctx.progress.beats(), 27, "a beat per feature start, phase change, meshed body and face");
+        // 3 features, the two phase changes around meshing, the meshing start, 3 bodies and their 18 faces, and the
+        // mesher's own steps, whose count is OCCT's business.
+        assert!(ctx.progress.beats() > 27, "{} beats", ctx.progress.beats());
     }
 
     /// The field report's fillet: three edges at a corner, a radius the kernel's filleter refuses, so it

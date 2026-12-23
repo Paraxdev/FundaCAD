@@ -206,7 +206,7 @@ impl Viewport {
     /// of it the popup starts and the view's left, for the shell to flip it left when the view controls are in the way.
     pub fn popup_place(&self) -> Option<(Point<Pixels>, (f32, f32, f32))> {
         let (s, [dx, dy]) = self.popup_anchor()?;
-        Some((point(s.x + px(dx), s.y + px(dy)), (s.x.as_f32(), dx, self.bounds.origin.x.as_f32())))
+        Some((point(s.x + px(dx), s.y + px(dy)), (s.x.as_f32(), dx, self.win.bounds.origin.x.as_f32())))
     }
 
     fn popup_anchor(&self) -> Option<(Point<Pixels>, [f32; 2])> {

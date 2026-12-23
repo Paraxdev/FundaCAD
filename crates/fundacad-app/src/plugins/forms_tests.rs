@@ -242,7 +242,13 @@ fn the_organic_form_repeats_nine_rows_for_every_node_with_the_geometrys_rules() 
     let f = f.as_object().unwrap();
     let rows = form.more(f);
     assert_eq!(rows.len(), 27);
-    assert_eq!((rows[0].0.as_str(), rows[0].1.as_str(), rows[0].2), ("nodes.n1.x", "n1 X", Kind::Length));
+    assert_eq!((rows[0].0.as_str(), rows[0].1.as_str(), rows[0].2), ("nodes.n1.x", "Node 1 X", Kind::Length));
+    assert_eq!((rows[12].0.as_str(), rows[12].1.as_str()), ("nodes.n7.sx", "Node 2 Radius X"));
+    assert_eq!(
+        (rows[26].0.as_str(), rows[26].1.as_str()),
+        ("nodes.n2.rz", "Node 5 Turn Z"),
+        "the place counts every item"
+    );
     assert!(rows.iter().all(|r| !r.0.starts_with("nodes.a.b")));
     assert!(form.more(&Map::new()).is_empty());
     assert_eq!(form.rule("blend"), Rule { at_least: Some(0.), ..Rule::default() });
@@ -297,7 +303,7 @@ fn the_organic_form_refuses_ok_with_no_node_or_a_flat_one() {
     assert_eq!(short(json!({"type": "organic", "nodes": []})).as_deref(), Some("Add at least one node"));
     let n = |sx: serde_json::Value| json!({"type": "organic", "nodes": [{"id": "n1", "x": 0, "y": 0, "z": 0, "sx": sx, "sy": 2, "sz": 2}]});
     let flat = short(n(json!(0))).expect("a radius of 0 is refused");
-    assert!(flat.contains("n1 Radius X"), "{flat}");
+    assert!(flat.contains("Node 1 Radius X"), "{flat}");
     assert!(short(n(json!(-1))).is_some());
     assert_eq!(short(n(json!(3))), None);
     assert_eq!(short(n(json!("r * 2"))), None, "a bound radius is the engine's to judge");

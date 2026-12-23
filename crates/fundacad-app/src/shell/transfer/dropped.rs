@@ -11,6 +11,7 @@ use super::Shell;
 use crate::files::drop::Plan;
 use crate::i18n::{t, tr};
 use crate::overlay::{self, Choice, Toast};
+use crate::viewport::Viewport;
 
 /// The shell that takes the files handed to the window.
 pub(super) struct DropTarget(pub(super) WeakEntity<Shell>);
@@ -77,7 +78,7 @@ impl Shell {
             };
             let mut into = ImportInto::Open;
             if ask == HomeImport::Ask {
-                match ask_where(&files, &plan.imports, cx).await {
+                match ask_where(&files, &viewport, &plan.imports, cx).await {
                     Some(answer) => into = answer,
                     None => return,
                 }
@@ -109,12 +110,13 @@ impl Shell {
 /// FundaCAD 1's importFromHome question, None when the imports may not go ahead.
 async fn ask_where(
     files: &Entity<crate::files::Files>,
+    viewport: &Entity<Viewport>,
     imports: &[PathBuf],
     cx: &mut AsyncWindowContext,
 ) -> Option<ImportInto> {
     let first =
         imports.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let Ok(asked) = cx.update(|window, cx| {
+    let Ok((asked, opened)) = cx.update(|window, cx| {
         let doc = files.read(cx).name().to_string();
         let question = tr!("document.import.ask", first = &first, more = imports.len() - 1, doc = &doc);
         let choices = vec![
@@ -122,12 +124,21 @@ async fn ask_where(
             Choice::plain(t("document.import.newDocument")),
             Choice::plain(t("common.cancel")),
         ];
-        overlay::confirm(window, cx, question, choices)
+        (overlay::confirm(window, cx, question, choices), viewport.read(cx).opened())
     }) else {
         return None;
     };
     match asked.recv().await.ok().flatten() {
-        Some(0) => Some(ImportInto::Open),
+        Some(0) => {
+            let same = cx.update(|_, cx| {
+                let same = viewport.read(cx).opened() == opened;
+                if !same {
+                    overlay::toast(cx, Toast::info(t("import.stopped")));
+                }
+                same
+            });
+            same.unwrap_or(false).then_some(ImportInto::Open)
+        }
         Some(1) => crate::files::may_start_new(files, cx).await.then_some(ImportInto::New { light: None }),
         _ => None,
     }
