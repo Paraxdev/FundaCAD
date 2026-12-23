@@ -19,7 +19,7 @@ fn rows(keys: &[&str]) -> Rows {
 fn one_plain_step_gets_the_full_menu_without_reset_or_remove() {
     let d = doc();
     assert_eq!(
-        menu(&d, &strings(&["bore"])),
+        menu(&d, &strings(&["bore"]), |_| false),
         vec![
             on(Act::Edit, "Edit"),
             Entry::Item { act: Some(Act::Rename), label: "Rename".into(), keys: "F2", danger: false },
@@ -38,7 +38,7 @@ fn a_named_suppressed_step_with_a_note_offers_reset_unsuppress_and_remove() {
     let mut d = doc();
     d["suppressed"] = json!(["base", "lone"]);
     d.insert("featureNotes".into(), json!({"base": "check the fillet"}));
-    let labels: Vec<String> = menu(&d, &strings(&["base"]))
+    let labels: Vec<String> = menu(&d, &strings(&["base"]), |_| false)
         .into_iter()
         .map(|e| match e {
             Entry::Item { label, .. } => label,
@@ -60,14 +60,14 @@ fn a_named_suppressed_step_with_a_note_offers_reset_unsuppress_and_remove() {
             "Delete"
         ])
     );
-    assert!(menu(&d, &strings(&["base"])).contains(&on(Act::Suppress(false), "Unsuppress")));
+    assert!(menu(&d, &strings(&["base"]), |_| false).contains(&on(Act::Suppress(false), "Unsuppress")));
 }
 
 #[test]
 fn several_steps_get_the_shared_items_and_the_single_ones_off() {
     let d = doc();
     let off = |label: &str| Entry::Item { act: None, label: label.into(), keys: "", danger: false };
-    let three = menu(&d, &strings(&["pad", "round", "lone"]));
+    let three = menu(&d, &strings(&["pad", "round", "lone"]), |_| false);
     assert_eq!(
         three,
         vec![
@@ -80,8 +80,8 @@ fn several_steps_get_the_shared_items_and_the_single_ones_off() {
     );
     let mut all = doc();
     all["suppressed"] = json!(["lone", "round"]);
-    assert_eq!(menu(&all, &strings(&["round", "lone"]))[1], on(Act::Suppress(false), "Unsuppress these 2"));
-    assert!(menu(&d, &[]).is_empty());
+    assert_eq!(menu(&all, &strings(&["round", "lone"]), |_| false)[1], on(Act::Suppress(false), "Unsuppress these 2"));
+    assert!(menu(&d, &[], |_| false).is_empty());
 }
 
 #[test]
@@ -133,11 +133,16 @@ fn a_field_left_as_it_was_writes_nothing() {
 }
 
 #[test]
-fn a_node_body_step_offers_edit_only_while_its_package_runs() {
+fn a_plugins_step_offers_edit_only_while_its_package_runs() {
     let d = json!({"features": [{"id": "nb", "type": "organic", "nodes": [], "chains": []}]});
-    let m = menu(d.as_object().unwrap(), &strings(&["nb"]));
+    let m = menu(d.as_object().unwrap(), &strings(&["nb"]), |_| false);
     assert!(!m.contains(&on(Act::Edit, "Edit")));
-    assert!(menu(&doc(), &strings(&["bore"])).contains(&on(Act::Edit, "Edit")), "the app's own step always does");
+    let m = menu(d.as_object().unwrap(), &strings(&["nb"]), |ty| ty == "organic");
+    assert_eq!(m[0], on(Act::Edit, "Edit"));
+    assert!(
+        menu(&doc(), &strings(&["bore"]), |_| false).contains(&on(Act::Edit, "Edit")),
+        "the app's own step always does"
+    );
 }
 
 /// One click as gpui delivers it: the press reaches the card's capture first and stops there when it opens a row,

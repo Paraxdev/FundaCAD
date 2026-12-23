@@ -14,7 +14,7 @@ use crate::ui::{icon, text};
 impl Shell {
     pub(super) fn history_menu(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.timeline.menu.as_ref()?;
-        let entries = super::timeline::menu(&self.timeline.doc, &menu.targets);
+        let entries = super::timeline::menu(&self.timeline.doc, &menu.targets, |ty| crate::plugins::edits(cx, ty));
         let key = SharedString::from(format!(
             "history-menu-in:{}:{}",
             f32::from(menu.at.x) as i32,
