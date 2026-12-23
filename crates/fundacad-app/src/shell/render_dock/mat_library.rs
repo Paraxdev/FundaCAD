@@ -24,8 +24,16 @@ struct Picked(Rows);
 
 impl Global for Picked {}
 
+/// What the library's part of the Material tab keeps between frames.
+#[derive(Default)]
+pub(super) struct Pane {
+    pub scroll: ScrollHandle,
+}
+
+impl Global for Pane {}
+
 /// The tiles picked, as FundaCAD 1's selectedIds and anchorId.
-pub(super) fn picks(cx: &App) -> Rows {
+pub(in crate::shell::render_dock) fn picks(cx: &App) -> Rows {
     cx.try_global::<Picked>().map(|p| p.0.clone()).unwrap_or_default()
 }
 
@@ -102,11 +110,13 @@ fn add(vp: &Entity<Viewport>, seed: Option<&Value>, name: &str, label: &str, cx:
     let Some(id) = material::id_of(&entry).map(str::to_string) else { return };
     if edit(vp, label, move |d| material::add(d, &entry), cx) {
         set_picks(only(&id), cx);
+        // The new tile is the library's last.
+        cx.default_global::<Pane>().scroll.scroll_to_bottom();
     }
 }
 
 /// store.ts addMaterial with nothing to start from.
-pub(super) fn add_blank(vp: &Entity<Viewport>, cx: &mut App) {
+pub(in crate::shell::render_dock) fn add_blank(vp: &Entity<Viewport>, cx: &mut App) {
     let name = material::fresh_name(&material::library(vp.read(cx).doc()), &t_("render.mat.newName"));
     add(vp, None, &name, "render.mat.newTitle", cx);
 }

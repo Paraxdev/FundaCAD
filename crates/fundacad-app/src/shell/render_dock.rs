@@ -441,6 +441,24 @@ fn head(t: &Theme, label: String) -> Div {
     text(t, 10.5).mb(px(S_2)).font_weight(W_BOLD).text_color(t.text_mute).child(label.to_uppercase())
 }
 
+/// A part of the dock that scrolls on its own.
+fn pane(id: impl Into<SharedString>) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let name = id.to_string();
+    div()
+        .id(id)
+        .debug_selector(move || name)
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .pt(px(S_3))
+        .px(px(S_3))
+        .pb(px(S_6))
+        .flex()
+        .flex_col()
+        .gap(px(S_4))
+}
+
 fn hint(t: &Theme, body: String) -> Div {
     text(t, 11.).text_color(t.text_dim).child(body)
 }
@@ -668,8 +686,8 @@ impl Shell {
         });
         let body = match now {
             Tab::Material => self.material_tab(t, cx),
-            Tab::Environment => self.environment_tab(t, cx),
-            Tab::Camera => self.camera_tab(t, cx),
+            Tab::Environment => vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()],
+            Tab::Camera => vec![pane("rd-scroll").children(self.camera_tab(t, cx)).into_any_element()],
         };
         Some(
             solid_card(t)
@@ -682,20 +700,7 @@ impl Shell {
                 .border_color(t.line)
                 .text_color(t.text)
                 .child(div().flex().flex_none().border_b_1().border_color(t.line).children(tabs))
-                .child(
-                    div()
-                        .id("rd-scroll")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .pt(px(S_3))
-                        .px(px(S_3))
-                        .pb(px(S_6))
-                        .flex()
-                        .flex_col()
-                        .gap(px(S_4))
-                        .children(body),
-                )
+                .children(body)
                 .into_any_element(),
         )
     }

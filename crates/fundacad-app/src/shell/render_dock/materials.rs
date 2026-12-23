@@ -24,14 +24,14 @@ use serde_json::Value;
 use super::previews::{self, key::appearance_key, Scope, Shown};
 use super::ramp_editor;
 use super::{
-    chip, edit, field_row, head, hint, row, shader_editor, slider, slider_frac, slider_value, value_field, Shell,
+    chip, edit, field_row, head, hint, pane, row, shader_editor, slider, slider_frac, slider_value, value_field, Shell,
 };
 use crate::i18n::{t as t_, t_with};
 use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::shell::view_controls::widgets;
 use crate::theme::{
-    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_0, S_1, S_2, S_4, S_6, S_7,
+    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_6, S_7,
 };
 use crate::timeline::rows::Rows;
 use crate::ui::colour_picker::ColourPicker;
@@ -62,6 +62,7 @@ pub(in crate::shell) fn ensure_search(viewport: &Entity<Viewport>, window: &mut 
         m.and_then(|m| Some((material::id_of(m)?.to_string(), material::name_of(m).to_string())))
     };
     mat_library::ensure_name(viewport, shown, window, cx);
+    cx.default_global::<mat_library::Pane>();
     let language = crate::i18n::language();
     if let Some(s) = cx.try_global::<Search>() {
         if s.2 != language {
@@ -342,6 +343,7 @@ fn tile_preview(shown: Shown<Arc<RenderImage>>, color: u32, t: &Theme) -> Div {
 const BALL_BACKDROP: u32 = 0x24272b;
 
 impl Shell {
+    /// The library and the picked material's fields scroll apart, so a pick deep in the library shows its fields.
     pub(super) fn material_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
         let v = self.viewport.read(cx);
         let doc = v.doc();
@@ -405,6 +407,7 @@ impl Shell {
             Some(
                 div()
                     .id(SharedString::from(format!("rd-mat-{id}")))
+                    .debug_selector(|| format!("rd-mat-{id}"))
                     .relative()
                     .flex()
                     .flex_col()
@@ -521,10 +524,16 @@ impl Shell {
             let empty = if q.trim().is_empty() { "render.mat.none" } else { "render.mat.noMatch" };
             out.push(hint(t, t_(empty)).into_any_element());
         }
-        out.push(hint(t, t_("render.mat.howto")).into_any_element());
+        let library_pane = pane("rd-library")
+            .when_some(cx.try_global::<mat_library::Pane>(), |d, p| d.track_scroll(&p.scroll))
+            .children(out)
+            .into_any_element();
 
+        let mut out = Vec::new();
         if many {
             out.push(self.picked_section(&picks.keys, &usage, t).into_any_element());
+        } else if picked.is_none() {
+            out.push(hint(t, t_("render.mat.howto")).into_any_element());
         }
         if let Some((m, f)) = picked.as_ref().and_then(|id| {
             let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
@@ -568,17 +577,17 @@ impl Shell {
             Button::new("rd-mat-delete", t_("render.mat.delete"))
                 .on_click(move |_, window, cx| mat_library::delete(&vp, vec![id.clone()], window, cx))
         });
-        out.push(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(S_1))
-                .child(
-                    div().flex().gap(px(S_1)).child(div().flex_1().child(apply_button)).child(clear).children(delete),
-                )
-                .children(apply_reason(n, picked.is_some()).map(|key| hint(t, t_(key))))
-                .into_any_element(),
-        );
+        let apply_row = div()
+            .debug_selector(|| "rd-apply".into())
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(S_1))
+            .p(px(S_3))
+            .border_t_1()
+            .border_color(t.line)
+            .child(div().flex().gap(px(S_1)).child(div().flex_1().child(apply_button)).child(clear).children(delete))
+            .children(apply_reason(n, picked.is_some()).map(|key| hint(t, t_(key))));
         let (vp_in, vp_out) = (self.viewport.clone(), self.viewport.clone());
         out.push(
             div()
@@ -595,7 +604,13 @@ impl Shell {
                 .into_any_element(),
         );
         out.push(self.printed_section(t, cx));
-        out
+        // Named by the material, so another one's fields start at their top.
+        let details = pane(format!("rd-details-{}", picked.as_deref().unwrap_or_default()))
+            .debug_selector(|| "rd-details".into())
+            .border_t_1()
+            .border_color(t.line)
+            .children(out);
+        vec![library_pane, details.into_any_element(), apply_row.into_any_element()]
     }
 
     /// RenderMaterials.vue's "N materials picked": what can be done to several at once.
