@@ -27,7 +27,7 @@ pub use confirm::Choice;
 pub use menu::{MenuItem, MenuRow};
 pub use menubar::menubar;
 pub use notice::notice_slot;
-pub use toast::Toast;
+pub use toast::{NoticeTime, Toast, NOTICE_TIME_KEY};
 
 use crate::commands::MODAL;
 use crate::theme::ActiveTheme as _;
@@ -247,7 +247,7 @@ impl Overlay {
         let hold = toast.hold();
         let (id, generation) = self.toasts.push_at(toast, Some(cx.background_executor().now()));
         let mut arms = self.toasts.resume_due();
-        arms.push((id, generation, hold));
+        arms.extend(hold.map(|hold| (id, generation, hold)));
         self.arm_toasts(arms, cx);
         cx.notify();
     }

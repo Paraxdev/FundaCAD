@@ -2,7 +2,7 @@ use super::confirm::{first_active, Choice};
 use super::menu::{step, MenuItem, MenuRow};
 use super::palette::{leads, rank, row_paints, Hit, SCRIM};
 use super::score::score;
-use super::toast::{Kind, Stack, Toast, MAX};
+use super::toast::{Kind, Stack, Toast, MAX, NOTICE_TIME_KEY};
 
 #[test]
 fn score_prefers_a_start_and_a_run() {
@@ -67,11 +67,37 @@ fn the_same_toast_again_starts_its_time_again() {
 
 #[test]
 fn toast_hold_times_follow_kind_and_button() {
-    let ms = |t: Toast| t.hold().as_millis();
+    let ms = |t: Toast| t.hold().unwrap().as_millis();
     assert_eq!(ms(Toast::info("a")), 5000);
     assert_eq!(ms(Toast::warning("a")), 8000);
     assert_eq!(ms(Toast::info("a").with_action("Undo", |_, _| {})), 15000);
     assert_eq!(ms(Toast::warning("a").with_action("Undo", |_, _| {})), 15000);
+}
+
+#[test]
+fn the_notice_time_stretches_every_hold_or_drops_it() {
+    use std::time::Duration;
+    let toasts = || {
+        [
+            Toast::info("a"),
+            Toast::warning("a").with_action("Undo", |_, _| {}),
+            Toast::info("a").lasting(Duration::from_secs(12)),
+            Toast::warning("a").lasting(Duration::from_secs(2)),
+        ]
+    };
+    let holds = || toasts().map(|t| t.hold().map(|d| d.as_secs()));
+    assert_eq!(holds(), [Some(5), Some(15), Some(12), Some(8)]);
+    for (stored, want) in [
+        ("longer", [Some(15), Some(45), Some(36), Some(24)]),
+        ("until-dismissed", [None; 4]),
+        ("normal", [Some(5), Some(15), Some(12), Some(8)]),
+        ("forever", [Some(5), Some(15), Some(12), Some(8)]),
+    ] {
+        crate::settings::write(NOTICE_TIME_KEY, &stored);
+        assert_eq!(holds(), want, "{stored}");
+    }
+    crate::settings::write(NOTICE_TIME_KEY, &3);
+    assert_eq!(holds(), [Some(5), Some(15), Some(12), Some(8)]);
 }
 
 fn hold_ms(arms: Vec<(u64, u64, std::time::Duration)>) -> Vec<(u64, u64, u128)> {

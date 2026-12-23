@@ -63,8 +63,9 @@ impl super::Overlay {
     }
 
     fn time_notice(&mut self, seq: u64, cx: &mut gpui::Context<Self>) {
+        let Some(hold) = super::toast::NoticeTime::saved().stretch(HOLD) else { return };
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(HOLD).await;
+            cx.background_executor().timer(hold).await;
             let _ = this.update(cx, |o, cx| {
                 if o.notice.expire(seq) {
                     cx.notify();

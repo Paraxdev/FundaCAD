@@ -23,24 +23,67 @@ pub struct ToastAction {
     pub run: Rc<dyn Fn(&mut Window, &mut App)>,
 }
 
+pub const NOTICE_TIME_KEY: &str = "a11y.noticeTime";
+const LONGER: u32 = 3;
+
+/// How long a toast or the title bar notice stays, FundaCAD 1's ui/noticeTime.ts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NoticeTime {
+    #[default]
+    Normal,
+    Longer,
+    UntilDismissed,
+}
+
+impl NoticeTime {
+    pub const ALL: [NoticeTime; 3] = [NoticeTime::Normal, NoticeTime::Longer, NoticeTime::UntilDismissed];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            NoticeTime::Normal => "normal",
+            NoticeTime::Longer => "longer",
+            NoticeTime::UntilDismissed => "until-dismissed",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.id() == id)
+    }
+
+    pub fn saved() -> Self {
+        crate::settings::read::<String>(NOTICE_TIME_KEY).and_then(|id| Self::parse(&id)).unwrap_or_default()
+    }
+
+    /// `normal` as chosen, None for no timer.
+    pub fn stretch(self, normal: Duration) -> Option<Duration> {
+        match self {
+            NoticeTime::Normal => Some(normal),
+            NoticeTime::Longer => Some(normal * LONGER),
+            NoticeTime::UntilDismissed => None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Toast {
     pub message: SharedString,
     pub kind: Kind,
     pub action: Option<ToastAction>,
+    /// A time of its own, which only ever lengthens the kind's.
+    pub own: Option<Duration>,
 }
 
 impl Toast {
     pub fn info(message: impl Into<SharedString>) -> Self {
-        Self { message: message.into(), kind: Kind::Info, action: None }
+        Self { message: message.into(), kind: Kind::Info, action: None, own: None }
     }
 
     pub fn warning(message: impl Into<SharedString>) -> Self {
-        Self { message: message.into(), kind: Kind::Warning, action: None }
+        Self { message: message.into(), kind: Kind::Warning, action: None, own: None }
     }
 
     pub fn error(message: impl Into<SharedString>) -> Self {
-        Self { message: message.into(), kind: Kind::Error, action: None }
+        Self { message: message.into(), kind: Kind::Error, action: None, own: None }
     }
 
     /// A button, such as Undo, that runs `run` and closes the toast.
@@ -53,15 +96,21 @@ impl Toast {
         self
     }
 
-    /// FundaCAD 1's ui/noticeTime.ts at its normal notice time. An error is the title bar notice instead.
-    pub fn hold(&self) -> Duration {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn lasting(mut self, time: Duration) -> Self {
+        self.own = Some(time);
+        self
+    }
+
+    /// None stays until dismissed. An error is the title bar notice instead.
+    pub fn hold(&self) -> Option<Duration> {
         let ms = match (self.action.is_some(), self.kind) {
             (true, _) => 15000,
             (false, Kind::Warning) => 8000,
             (false, Kind::Info) => 5000,
             (false, Kind::Error) => super::notice::HOLD.as_millis() as u64,
         };
-        Duration::from_millis(ms)
+        NoticeTime::saved().stretch(Duration::from_millis(ms).max(self.own.unwrap_or_default()))
     }
 
     fn same(&self, other: &Toast) -> bool {
@@ -186,9 +235,9 @@ impl Stack {
         }
         self.items
             .iter_mut()
-            .map(|i| {
+            .filter_map(|i| {
                 i.generation += 1;
-                (i.id, i.generation, i.toast.hold())
+                Some((i.id, i.generation, i.toast.hold()?))
             })
             .collect()
     }

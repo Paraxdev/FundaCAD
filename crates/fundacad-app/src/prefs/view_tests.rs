@@ -216,3 +216,34 @@ fn the_experimental_limits_show_what_is_stored() {
         "with nothing changed Reset does nothing"
     );
 }
+
+#[test]
+fn the_notification_time_row_is_picked_by_keyboard_and_kept() {
+    use crate::overlay::NoticeTime;
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        crate::commands::bind(cx);
+    });
+    let (_host, cx) = app.add_window_view(|_, _| Host);
+    cx.update(|window, cx| {
+        window.activate_window();
+        open_at(Page::Access, window, cx);
+    });
+    cx.run_until_parked();
+    assert!(shows(cx, "prefs-notice-time=0"));
+    let key = |cx: &mut VisualTestContext, name: &str| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.simulate_keystrokes(name);
+        cx.run_until_parked();
+    };
+    // The contrast and switch rows take no focus, so the first Tab lands on the select.
+    key(cx, "tab");
+    key(cx, "enter");
+    key(cx, "end");
+    key(cx, "enter");
+    assert_eq!(NoticeTime::saved(), NoticeTime::UntilDismissed);
+    assert!(shows(cx, "prefs-notice-time=2"));
+}
