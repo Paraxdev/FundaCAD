@@ -583,6 +583,30 @@ fn a_picked_row_lights_its_node_or_its_chain_in_the_view() {
 }
 
 #[test]
+fn a_node_removed_or_clicked_lets_go_of_the_picked_chain_so_delete_takes_no_other_one() {
+    let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
+    let f = shuffled();
+    let chains = |f: &Map<String, Value>| f["chains"].clone();
+    view_event(&mut l, &s, "start", &f, json!({}));
+    press(&mut l, "chains", "select", json!("c0"));
+    let left = press(&mut l, "nodes", "remove", json!("n11")).tool_edit.unwrap();
+    assert_eq!(chains(&left), json!([["n7", "n2"]]));
+    let out = view_event(&mut l, &s, "key", &left, json!({"key": "delete"}));
+    assert!(out.tool_edit.is_none(), "the chain that moved up was never picked");
+
+    let at = s.screen(form::centre(form::node(&f, "n2").unwrap()));
+    view_event(&mut l, &s, "start", &f, json!({}));
+    press(&mut l, "nodes", "select", json!("n2"));
+    press(&mut l, "chains", "select", json!("c0"));
+    send(&mut l, &s, "down", at, None, (false, false), &f);
+    let out = send(&mut l, &s, "up", at, None, (false, false), &f);
+    assert!(out.tool_edit.is_none() && out.invalidated.contains("nodes"));
+    let cut = view_event(&mut l, &s, "key", &f, json!({"key": "delete"})).tool_edit.unwrap();
+    assert_eq!(form::nodes(&cut).iter().filter_map(form::id_of).collect::<Vec<_>>(), ["n7", "n11"]);
+    assert_eq!(chains(&cut), json!([["n11", "n7"]]));
+}
+
+#[test]
 fn a_failed_build_is_said_until_the_edit_that_mends_it() {
     let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
     let f = shuffled();

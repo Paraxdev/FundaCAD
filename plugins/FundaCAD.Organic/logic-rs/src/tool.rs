@@ -431,6 +431,7 @@ impl Tool {
             ("nodes", "remove") => {
                 let Some(id) = value.as_str() else { return out };
                 form::remove_node(&mut f, id);
+                self.chain = None;
                 if self.session.selected.as_deref() == Some(id) {
                     self.session.selected = None;
                     if self.last.take().is_some() {
@@ -695,6 +696,7 @@ impl Tool {
             }
         };
         self.session.selected = Some(picked);
+        out.invalidate |= self.chain.take().is_some();
     }
 
     /// The nodes, their chains and the box about them, the picked node lit with its handles.
