@@ -243,7 +243,7 @@ pub(super) fn focus_lost(viewport: &Entity<Viewport>, window: &Window, cx: &App)
     materials::mat_library::has_focus(window, cx) && !library_shown(viewport, cx)
 }
 
-/// The delete command's first taker, true when it took the materials picked in the library.
+/// The delete command's first taker, true while the material library has the keys.
 pub(crate) fn delete_picked(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
     library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx)
 }

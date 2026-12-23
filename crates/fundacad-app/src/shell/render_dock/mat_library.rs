@@ -178,7 +178,8 @@ pub(super) fn delete(vp: &Entity<Viewport>, ids: Vec<String>, window: &mut Windo
         .detach();
 }
 
-/// Delete on the materials picked, false when none are or the library was not the last thing clicked.
+/// Delete on the materials picked, false when the library was not the last thing clicked. With none picked it still
+/// takes the key: a held one repeats, and must not go on to a light, a face or a History step picked earlier.
 pub(in crate::shell::render_dock) fn delete_picked(vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
     if !has_focus(window, cx) {
         return false;
@@ -187,9 +188,8 @@ pub(in crate::shell::render_dock) fn delete_picked(vp: &Entity<Viewport>, window
         material::library(vp.read(cx).doc()).iter().filter_map(material::id_of).map(str::to_string).collect();
     let mut now = picks(cx);
     now.keep(&have);
-    let any = !now.keys.is_empty();
     delete(vp, now.keys, window, cx);
-    any
+    true
 }
 
 pub(super) fn unassign(vp: &Entity<Viewport>, ids: Vec<String>, cx: &mut App) {
