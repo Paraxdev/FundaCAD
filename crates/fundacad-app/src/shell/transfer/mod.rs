@@ -36,7 +36,7 @@ use crate::overlay::{self, Toast};
 use crate::settings;
 use crate::theme::Theme;
 use busy::Stop;
-pub use dropped::take_drop;
+pub use dropped::{import_as_new, take_drop};
 
 /// What the transfer dialogs remember between uses.
 #[derive(Clone, Debug, PartialEq)]
@@ -263,10 +263,18 @@ impl Shell {
         self.transfer.modal.is_none() && self.viewport.read(cx).session_link(path).is_none()
     }
 
-    /// The open document's engine link, or a toast saying there is none. Nothing starts while a dialog is open.
-    fn transfer_link(&mut self, cx: &mut Context<Self>) -> Option<Link> {
-        if self.transfer.modal.is_some() {
+    /// Nothing starts while a dialog is open, a toast says so.
+    fn transfer_free(&self, cx: &mut Context<Self>) -> bool {
+        let free = self.transfer.modal.is_none();
+        if !free {
             overlay::toast(cx, Toast::warning(tr!("files.drop.busy")));
+        }
+        free
+    }
+
+    /// The open document's engine link, or a toast saying there is none.
+    fn transfer_link(&mut self, cx: &mut Context<Self>) -> Option<Link> {
+        if !self.transfer_free(cx) {
             return None;
         }
         let path = self.bench.files.read(cx).path().map(std::path::Path::to_path_buf);

@@ -508,6 +508,11 @@ impl Viewport {
         self.load(|wake| engine::start(doc, wake).map(Opened::Doc), cx)
     }
 
+    /// Shows the document of a session that was started beside the open one.
+    pub fn open_waiting(&mut self, waiting: engine::Waiting, cx: &mut Context<Self>) {
+        self.show_opened(Opened::Doc(waiting.session), waiting.woken, cx);
+    }
+
     fn load(
         &mut self,
         open: impl FnOnce(Box<dyn Fn() + Send + Sync>) -> Result<Opened, String>,
@@ -525,6 +530,11 @@ impl Viewport {
                 return Err(e);
             }
         };
+        self.show_opened(opened, rx, cx);
+        Ok(())
+    }
+
+    fn show_opened(&mut self, opened: Opened, rx: async_channel::Receiver<()>, cx: &mut Context<Self>) {
         self.changes += 1;
         self.opened += 1;
         self.build_seen = build_wait::BuildSeen { opened: self.opened, ..Default::default() };
@@ -587,7 +597,6 @@ impl Viewport {
             }
         }
         cx.notify();
-        Ok(())
     }
 
     /// The folder the open document's imported geometry is published to, which a save embeds from.
