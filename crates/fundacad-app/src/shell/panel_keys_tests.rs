@@ -211,6 +211,18 @@ fn delete_takes_the_face_picked_in_the_view_before_an_older_history_step(app: &m
 }
 
 #[gpui::test]
+fn delete_leaves_a_picked_step_while_history_is_hidden(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, features()) else { return };
+    r.click("step-f4");
+    r.keys("ctrl-shift-2");
+    assert!(r.cx.debug_bounds("step-f4").is_none());
+    r.keys("delete");
+    assert_eq!(r.steps(), ["f1", "f2", "f3", "f4"]);
+    r.keys("ctrl-shift-2 delete");
+    assert_eq!(r.steps(), ["f1", "f2", "f3"], "shown again, it goes");
+}
+
+#[gpui::test]
 fn delete_waits_while_a_tool_runs(app: &mut TestAppContext) {
     let Some(mut r) = built(app) else { return };
     r.click("step-f4");
