@@ -293,8 +293,17 @@ const BIN_V3_HEADER: &[u8] = b"\nOpen CASCADE Topology V3 (c)\n";
 
 /// Binary BREP, BinTools format V3 with triangles.
 pub fn to_bin_v3(shape: &Shape) -> Result<Vec<u8>, Error> {
+    bin_v3(shape, true)
+}
+
+/// [`to_bin_v3`] without the triangles.
+pub fn to_bin_v3_bare(shape: &Shape) -> Result<Vec<u8>, Error> {
+    bin_v3(shape, false)
+}
+
+fn bin_v3(shape: &Shape, with_triangles: bool) -> Result<Vec<u8>, Error> {
     shape.to_brep_bytes(
-        BrepWriteOptions { with_triangles: true, with_normals: false, version: 3 },
+        BrepWriteOptions { with_triangles, with_normals: false, version: 3 },
         &ProgressRange::detached(),
     )
 }

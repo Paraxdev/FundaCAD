@@ -41,7 +41,22 @@ fn number(v: Option<&Value>, default: f64, what: &str) -> Result<f64, String> {
     }
 }
 
-/// Every node, in document order, ids unique.
+fn said(field: &str) -> &str {
+    match field {
+        "x" => "X",
+        "y" => "Y",
+        "z" => "Z",
+        "sx" => "radius X",
+        "sy" => "radius Y",
+        "sz" => "radius Z",
+        "rx" => "turn X",
+        "ry" => "turn Y",
+        "rz" => "turn Z",
+        _ => field,
+    }
+}
+
+/// Every node, in document order, ids unique. An error names a node by its place from 1, as the app's list does.
 pub fn read_nodes(raw: &Value) -> Result<Vec<Node>, String> {
     let list = raw.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut out: Vec<Node> = Vec::with_capacity(list.len());
@@ -52,21 +67,22 @@ pub fn read_nodes(raw: &Value) -> Result<Vec<Node>, String> {
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| format!("#{}", i + 1));
-        if out.iter().any(|o| o.id == id) {
-            return Err(format!("two nodes are both called {id}"));
+        let place = i + 1;
+        if let Some(first) = out.iter().position(|o| o.id == id) {
+            return Err(format!("nodes {} and {place} have the same id", first + 1));
         }
-        let at = |k: &str, d: f64| number(n.get(k), d, &format!("node {id} {k}"));
+        let at = |k: &str, d: f64| number(n.get(k), d, &format!("node {place} {}", said(k)));
         let center = [at("x", 0.0)?, at("y", 0.0)?, at("z", 0.0)?];
         let sx = at("sx", 5.0)?;
         let sy = at("sy", sx)?;
         let sz = at("sz", sx)?;
         for (k, s) in [("sx", sx), ("sy", sy), ("sz", sz)] {
             if !(s > 1e-4) || !s.is_finite() {
-                return Err(format!("node {id} {k} must be greater than 0"));
+                return Err(format!("node {place} {} must be greater than 0", said(k)));
             }
         }
         if !center.iter().all(|c| c.is_finite()) {
-            return Err(format!("node {id} has a position that is not a number"));
+            return Err(format!("node {place} has a position that is not a number"));
         }
         let r = math::rotation(at("rx", 0.0)?, at("ry", 0.0)?, at("rz", 0.0)?);
         let scale = [[sx, 0.0, 0.0], [0.0, sy, 0.0], [0.0, 0.0, sz]];
@@ -92,7 +108,7 @@ pub fn read_chains(raw: &Value, nodes: &[Node]) -> Result<Vec<Vec<usize>>, Strin
             let i = nodes
                 .iter()
                 .position(|n| n.id == id)
-                .ok_or_else(|| format!("chain {} names node {id}, which does not exist", ci + 1))?;
+                .ok_or_else(|| format!("chain {} runs through a node that is not in the list", ci + 1))?;
             if idx.last() != Some(&i) {
                 idx.push(i);
             }
@@ -102,7 +118,8 @@ pub fn read_chains(raw: &Value, nodes: &[Node]) -> Result<Vec<Vec<usize>>, Strin
             if math::norm(math::sub(a.center, b.center)) < 1e-6 {
                 return Err(format!(
                     "nodes {} and {} sit on the same point, a chain cannot run between them",
-                    a.id, b.id
+                    w[0] + 1,
+                    w[1] + 1
                 ));
             }
         }

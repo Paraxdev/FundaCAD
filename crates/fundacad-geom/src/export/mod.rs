@@ -95,7 +95,14 @@ pub fn export_mesh_with(shape: &Shape, opts: &MeshOptions, passes: &[Value]) -> 
     let t = claims.tessellate(
         shape,
         &access,
-        MeshParams { linear: opts.tol, angular: opts.ang, relative: false, display: false, force_remesh: false },
+        MeshParams {
+            linear: opts.tol,
+            angular: opts.ang,
+            interior: 1.0,
+            relative: false,
+            display: false,
+            force_remesh: false,
+        },
         EXPORT_DENSITY_CAP_PER_FACE as u32,
     );
     if opts.max_edge > 0.0 {

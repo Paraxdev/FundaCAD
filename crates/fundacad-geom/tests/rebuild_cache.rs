@@ -763,7 +763,8 @@ fn surface_of(r: &Rebuild) -> Vec<f64> {
     use fundacad_geom::mesh::{tessellate, MeshParams};
     let shape = &r.bodies[0].shape;
     let access = opencascade::mesh_access::MeshAccess::new(shape);
-    let params = MeshParams { linear: 0.05, angular: 0.25, relative: false, display: false, force_remesh: true };
+    let params =
+        MeshParams { linear: 0.05, angular: 0.25, interior: 1.0, relative: false, display: false, force_remesh: true };
     tessellate(shape, &access, params).positions
 }
 

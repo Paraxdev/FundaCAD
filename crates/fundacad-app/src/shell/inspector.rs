@@ -94,10 +94,6 @@ impl Shell {
         self.inspector.problems.remove(key);
     }
 
-    pub(super) fn close_choice_list(&mut self) {
-        self.inspector.open_choice = None;
-    }
-
     /// Closes the choice list drawn now, false when none is: one left open on a folded step shows nothing.
     pub(super) fn close_choice(&mut self, cx: &App) -> bool {
         let Some(key) = self.inspector.open_choice.as_deref() else { return false };
@@ -439,13 +435,19 @@ impl Shell {
                     .cursor_pointer()
                     .text_color(if path.is_some() { t.text } else { t.text_mute })
                     .child(div().truncate().child(shown))
-                    .on_click(cx.listener(move |_, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         let dialog = rfd::AsyncFileDialog::new().add_filter(i18n::t(filter.0), filter.1);
                         let id = id.clone();
+                        let viewport = this.viewport.clone();
+                        let opened = viewport.read(cx).opened();
                         cx.spawn(async move |this, cx| {
                             let Some(picked) = dialog.pick_file().await else { return };
                             let path = Value::String(picked.path().to_string_lossy().into_owned());
-                            let _ = this.update(cx, |this, cx| this.apply_option(id, field, path, cx));
+                            let _ = this.update(cx, |this, cx| {
+                                if viewport.read(cx).opened() == opened {
+                                    this.apply_option(id, field, path, cx);
+                                }
+                            });
                         })
                         .detach();
                     }));

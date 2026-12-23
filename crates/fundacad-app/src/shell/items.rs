@@ -226,17 +226,21 @@ pub(super) struct ItemsState {
 
 impl ItemsState {
     pub(super) fn new(cx: &mut Context<Shell>) -> Self {
+        Self::showing(Filter::All, cx.focus_handle())
+    }
+
+    fn showing(filter: Filter, focus: FocusHandle) -> Self {
         Self {
             nodes: Memo::default(),
             collapse: items::Collapse::default(),
-            filter: Filter::All,
+            filter,
             selection: Selection::default(),
             solo: items::Solo::default(),
             menu: None,
             renaming: None,
             list: ScrollHandle::new(),
             reveal: Cell::new(None),
-            focus: cx.focus_handle(),
+            focus,
             geo: GeoState::default(),
             followed: Default::default(),
             dropped: 0,
@@ -257,13 +261,13 @@ impl ItemsState {
         self.menu.take().is_some() | self.geo.menu.take().is_some()
     }
 
-    /// Row keys such as b:body1 repeat across documents, so none may carry over.
-    pub(super) fn opened_other(&mut self, v: &Viewport) {
-        self.selection = Selection::default();
-        self.renaming = None;
-        self.close_menu();
-        self.followed = view_picks(v);
-        self.dropped = v.dropped_revision();
+    /// Row keys such as b:body1 repeat across documents, so all but the filter starts anew with one.
+    pub(super) fn forget(&mut self, v: &Viewport) {
+        *self = Self {
+            followed: view_picks(v),
+            dropped: v.dropped_revision(),
+            ..Self::showing(self.filter, self.focus.clone())
+        };
     }
 }
 

@@ -84,7 +84,7 @@ pub fn radius_label(radius: f64) -> String {
 
 impl Viewport {
     fn rim_handles(&self) -> Vec<Option<Vec2>> {
-        let right = self.camera.view().row(0).truncate();
+        let right = self.win.camera.view().row(0).truncate();
         let project = self.screen();
         self.stress.probe.spots().iter().map(|s| project(rim_point(s, right))).collect()
     }
@@ -133,7 +133,7 @@ impl Viewport {
         }
         let cursor = self.local(e.position);
         let (origin, dir) = self.ray_at(e.position);
-        let view = (self.camera.target - self.camera.eye()).normalize_or_zero();
+        let view = (self.win.camera.target - self.win.camera.eye()).normalize_or_zero();
         let Some(d) = self.stress.rims.drag.as_mut() else { return };
         if !d.moved && cursor.distance(d.from) <= DRAG_SLOP_PX {
             return;

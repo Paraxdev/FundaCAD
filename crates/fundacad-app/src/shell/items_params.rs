@@ -253,17 +253,6 @@ impl Shell {
         }
     }
 
-    /// Another document's parameters may share names, so no box carries over, nor what was typed in it.
-    pub(super) fn drop_param_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let keys: Vec<String> = self.fields.keys().filter(|k| is_param(k)).cloned().collect();
-        for key in keys {
-            if self.fields.remove(&key).is_some_and(|f| f.input.focus_handle(cx).is_focused(window)) {
-                window.focus(&self.focus, cx);
-            }
-            self.forget_problem(&key);
-        }
-    }
-
     /// Shows the values a document change made in their boxes. What was typed or refused stays while its own value is
     /// the same: a click can change the document, or draw again, before the box it left hears its blur.
     pub(super) fn sync_param_boxes(

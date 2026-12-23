@@ -35,7 +35,7 @@ fn plain_escape(k: &Keystroke) -> bool {
 pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx: &mut App) {
     let v = viewport.clone();
     register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |window, cx| {
-        if v.update(cx, |v, cx| v.delete_in_editor(cx)) {
+        if super::render_dock::delete_picked(&v, window, cx) || v.update(cx, |v, cx| v.delete_in_editor(cx)) {
             return;
         }
         let done = shell.update(cx, |s, cx| s.delete_items_picked(window, cx)).unwrap_or(false);

@@ -86,7 +86,7 @@ pub fn measure_mode() -> Option<String> {
 pub async fn measure(this: WeakEntity<Viewport>, cx: &mut AsyncApp, mode: String) {
     loop {
         cx.background_executor().timer(FRAME).await;
-        match this.update(cx, |v, _| v.rebuild_ms.is_some() && v.bounds.size.width.as_f32() > 0.0) {
+        match this.update(cx, |v, _| v.rebuild_ms.is_some() && v.win.bounds.size.width.as_f32() > 0.0) {
             Ok(true) => break,
             Ok(false) => {}
             Err(_) => return,
@@ -138,7 +138,7 @@ async fn push(
     let found = loop {
         cx.background_executor().timer(FRAME).await;
         let Ok(state) = this.update(cx, |v, _| {
-            (v.rebuild_ms.is_some() && v.push.is_none() && v.bounds.size.width.as_f32() > 0.0)
+            (v.rebuild_ms.is_some() && v.push.is_none() && v.win.bounds.size.width.as_f32() > 0.0)
                 .then(|| v.candidate(wanted, press))
         }) else {
             return None;

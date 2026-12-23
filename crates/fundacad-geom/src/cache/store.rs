@@ -158,7 +158,9 @@ impl GeomStore {
         if let Ok(m) = fs::metadata(&dest) {
             return Ok(m.len());
         }
-        let data = xcaf::to_bin_v3(shape).map_err(|e| std::io::Error::other(e.to_string()))?;
+        // The format drops the angle a mesh was made at, so a draft would come back as a full mesh.
+        let write = if crate::mesh::is_drafted(shape) { xcaf::to_bin_v3_bare } else { xcaf::to_bin_v3 };
+        let data = write(shape).map_err(|e| std::io::Error::other(e.to_string()))?;
         self.atomic_write(&dest, &data)?;
         Ok(data.len() as u64)
     }

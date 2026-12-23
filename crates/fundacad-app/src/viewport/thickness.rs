@@ -59,6 +59,10 @@ thread_local! {
     static LAST: RefCell<Option<(String, usize, Option<f32>)>> = const { RefCell::new(None) };
 }
 
+pub(super) fn forget() {
+    LAST.set(None);
+}
+
 impl Viewport {
     /// The thickness behind the running Offset Face's one flat face, None for a round face, several faces, another
     /// tool or no hit.

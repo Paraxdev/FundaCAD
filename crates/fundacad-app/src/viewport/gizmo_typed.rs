@@ -181,7 +181,7 @@ impl Viewport {
             d.clone_from(&doc);
             Ok(())
         }) {
-            Ok(Some(_)) => self.changes += 1,
+            Ok(Some(_)) => self.win.changes += 1,
             Ok(None) => {}
             Err(e) => self.message = Some(e),
         }

@@ -1,7 +1,9 @@
 //! Face triangulations joined into one body mesh.
 
+use super::profile::DRAFT_ANG_TOL;
 use opencascade::mesh_access::{self, EdgeSplits, MeshAccess};
 use opencascade::primitives::Shape;
+use opencascade::progress::Progress;
 use std::collections::HashMap;
 
 /// One body's triangles. `face_ids` holds one face index per triangle, the
@@ -19,6 +21,8 @@ pub struct Tessellation {
 pub struct MeshParams {
     pub linear: f64,
     pub angular: f64,
+    /// The deflection allowed inside a face, over that along its edges.
+    pub interior: f64,
     pub relative: bool,
     /// True surface normals and the seam weld, for the viewport payload. Export leaves them off, its mesh
     /// is the kernel's with split edges joined.
@@ -47,11 +51,18 @@ pub fn tessellate_with(
     displace: Option<Displacer<'_>>,
 ) -> Tessellation {
     let mesh = |clean: bool| {
-        crate::bench::phase("brep_mesh", || access.mesh(params.linear, params.relative, params.angular, clean));
+        crate::bench::phase("brep_mesh", || {
+            // An export has no place for half a mesh, so only the viewport's stops.
+            let progress = if params.display { crate::cancel::progress_beating() } else { Progress::new(|| false) };
+            let (linear, interior) = (params.linear, params.interior);
+            access.mesh_watched(linear, params.relative, params.angular, interior, clean, &progress.start())
+        });
         crate::bench::phase("edge_splits", || access.edge_splits())
     };
-    let kept = !params.force_remesh && access.has_mesh();
-    let mut edges = mesh(params.force_remesh);
+    let drafted = params.angular < DRAFT_ANG_TOL && access.stored_angle() >= DRAFT_ANG_TOL;
+    let clean = params.force_remesh || drafted;
+    let kept = !clean && access.has_mesh();
+    let mut edges = mesh(clean);
     let mut reach = split_reach(shape, &edges);
     // BRepMesh keeps a stored face mesh that is fine enough, but a face shared with another body may have
     // been remeshed for it since. Only a whole body meshed in one run surely meets its neighbours.

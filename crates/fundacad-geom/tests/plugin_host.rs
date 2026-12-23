@@ -186,6 +186,7 @@ fn a_cancel_stops_a_texture_displacing() {
     let params = fundacad_geom::mesh::MeshParams {
         linear: 0.1,
         angular: 0.5,
+        interior: 1.0,
         relative: true,
         display: true,
         force_remesh: true,

@@ -5,6 +5,9 @@
 #[path = "materials_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "dispose_tests.rs"]
+mod dispose_tests;
 #[path = "mat_library.rs"]
 pub(super) mod mat_library;
 
@@ -21,14 +24,16 @@ use serde_json::Value;
 use super::previews::{self, key::appearance_key, Scope, Shown};
 use super::ramp_editor;
 use super::{
-    chip, edit, field_row, head, hint, row, shader_editor, slider, slider_frac, slider_value, value_field, Shell,
+    chip, edit, field_row, head, hint, pane, row, shader_editor, slider, slider_frac, slider_value, tile_wash,
+    value_field, Shell,
 };
 use crate::i18n::{t as t_, t_with};
+use crate::motion;
 use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::shell::view_controls::widgets;
 use crate::theme::{
-    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_0, S_1, S_2, S_4, S_6, S_7,
+    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_6, S_7,
 };
 use crate::timeline::rows::Rows;
 use crate::ui::colour_picker::ColourPicker;
@@ -59,6 +64,7 @@ pub(in crate::shell) fn ensure_search(viewport: &Entity<Viewport>, window: &mut 
         m.and_then(|m| Some((material::id_of(m)?.to_string(), material::name_of(m).to_string())))
     };
     mat_library::ensure_name(viewport, shown, window, cx);
+    mat_library::ensure_pane(cx);
     let language = crate::i18n::language();
     if let Some(s) = cx.try_global::<Search>() {
         if s.2 != language {
@@ -75,6 +81,10 @@ pub(in crate::shell) fn ensure_search(viewport: &Entity<Viewport>, window: &mut 
         }
     });
     cx.set_global(Search(input, sub, language));
+}
+
+pub(super) fn forget_document(cx: &mut App) {
+    mat_library::forget_document(cx);
 }
 
 fn query(cx: &App) -> String {
@@ -231,6 +241,15 @@ fn apply_picks(
     }
 }
 
+/// Why Apply cannot be pressed, None while it can.
+pub fn apply_reason(targets: usize, picked: bool) -> Option<&'static str> {
+    match (targets, picked) {
+        (0, _) => Some("render.mat.applyReason"),
+        (_, false) => Some("render.mat.applyPick"),
+        _ => None,
+    }
+}
+
 /// The material every selected body wears, None when they differ or wear none.
 pub fn worn_by(doc: Option<&material::Doc>, bodies: &[String]) -> Option<String> {
     let doc = doc?;
@@ -326,6 +345,7 @@ fn tile_preview(shown: Shown<Arc<RenderImage>>, color: u32, t: &Theme) -> Div {
 const BALL_BACKDROP: u32 = 0x24272b;
 
 impl Shell {
+    /// The library and the picked material's fields scroll apart, so a pick deep in the library shows its fields.
     pub(super) fn material_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
         let v = self.viewport.read(cx);
         let doc = v.doc();
@@ -386,9 +406,12 @@ impl Shell {
             let (vp, apply_to, apply_faces_to) = (self.viewport.clone(), target.bodies.clone(), target.faces.clone());
             let carried = MaterialCarried { id: id.clone(), name: name.clone().into(), color: f.base_color };
             let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), shown_ids.clone());
-            Some(
+            let tile_id = SharedString::from(format!("rd-mat-{id}"));
+            Some(motion::hover_wash(
+                tile_id.clone(),
                 div()
-                    .id(SharedString::from(format!("rd-mat-{id}")))
+                    .id(tile_id)
+                    .debug_selector(|| format!("rd-mat-{id}"))
                     .relative()
                     .flex()
                     .flex_col()
@@ -424,7 +447,8 @@ impl Shell {
                             mat_library::click(&order, &id, e, cx);
                         }
                     }),
-            )
+                tile_wash(t, on),
+            ))
         });
         let grid = div().grid().grid_cols(2).gap(px(S_2)).children(tiles);
         let vp = self.viewport.clone();
@@ -470,28 +494,33 @@ impl Shell {
                     .child(text(t, FS_SMALL).truncate().child(material::name_of(m).to_string()))
                     .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).child(finish_words(&f)));
                 let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), used_ids.clone());
+                let row_id = SharedString::from(format!("rd-used-{id}"));
                 Some(
-                    div()
-                        .id(SharedString::from(format!("rd-used-{id}")))
-                        .flex()
-                        .items_center()
-                        .gap(px(S_2))
-                        .px(px(S_1))
-                        .py(px(S_0))
-                        .rounded(px(FLOAT_CHIP_RADIUS))
-                        .squircle()
-                        .when(on, |d| d.bg(t.accent_tint_2))
-                        .cursor_pointer()
-                        .child(preview(shown, f.base_color, S_7, S_4))
-                        .child(text_col)
-                        .child(text(t, FS_MICRO).child(counts))
-                        .on_drag(carried, |c, _, _, cx| material_drop::ghost(c, cx))
-                        .on_mouse_down(MouseButton::Right, move |e, window, cx| {
-                            cx.stop_propagation();
-                            mat_library::tile_menu(&menu_vp, &menu_id, e.position, window, cx)
-                        })
-                        .on_click(move |e, _, cx| mat_library::click(&order, &id, e, cx))
-                        .into_any_element(),
+                    motion::hover_wash(
+                        row_id.clone(),
+                        div()
+                            .id(row_id)
+                            .flex()
+                            .items_center()
+                            .gap(px(S_2))
+                            .px(px(S_1))
+                            .py(px(S_0))
+                            .rounded(px(FLOAT_CHIP_RADIUS))
+                            .squircle()
+                            .when(on, |d| d.bg(t.accent_tint_2))
+                            .cursor_pointer()
+                            .child(preview(shown, f.base_color, S_7, S_4))
+                            .child(text_col)
+                            .child(text(t, FS_MICRO).child(counts))
+                            .on_drag(carried, |c, _, _, cx| material_drop::ghost(c, cx))
+                            .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                                cx.stop_propagation();
+                                mat_library::tile_menu(&menu_vp, &menu_id, e.position, window, cx)
+                            })
+                            .on_click(move |e, _, cx| mat_library::click(&order, &id, e, cx)),
+                        tile_wash(t, on),
+                    )
+                    .into_any_element(),
                 )
             })
             .collect();
@@ -505,10 +534,16 @@ impl Shell {
             let empty = if q.trim().is_empty() { "render.mat.none" } else { "render.mat.noMatch" };
             out.push(hint(t, t_(empty)).into_any_element());
         }
-        out.push(hint(t, t_("render.mat.howto")).into_any_element());
+        let library_pane = pane("rd-library")
+            .when_some(cx.try_global::<mat_library::Pane>(), |d, p| d.track_scroll(&p.scroll).track_focus(&p.focus))
+            .children(out)
+            .into_any_element();
 
+        let mut out = Vec::new();
         if many {
             out.push(self.picked_section(&picks.keys, &usage, t).into_any_element());
+        } else if picked.is_none() {
+            out.push(hint(t, t_("render.mat.howto")).into_any_element());
         }
         if let Some((m, f)) = picked.as_ref().and_then(|id| {
             let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
@@ -552,17 +587,25 @@ impl Shell {
             Button::new("rd-mat-delete", t_("render.mat.delete"))
                 .on_click(move |_, window, cx| mat_library::delete(&vp, vec![id.clone()], window, cx))
         });
-        out.push(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(S_1))
-                .child(
-                    div().flex().gap(px(S_1)).child(div().flex_1().child(apply_button)).child(clear).children(delete),
-                )
-                .when(n == 0, |d| d.child(hint(t, t_("render.mat.applyReason"))))
-                .into_any_element(),
-        );
+        let apply_row = div()
+            .debug_selector(|| "rd-apply".into())
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(S_1))
+            .p(px(S_3))
+            .border_t_1()
+            .border_color(t.line)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(S_1))
+                    .child(div().flex_auto().child(apply_button))
+                    .child(clear)
+                    .children(delete.map(|b| div().debug_selector(|| "rd-mat-delete".into()).child(b))),
+            )
+            .children(apply_reason(n, picked.is_some()).map(|key| hint(t, t_(key))));
         let (vp_in, vp_out) = (self.viewport.clone(), self.viewport.clone());
         out.push(
             div()
@@ -579,7 +622,15 @@ impl Shell {
                 .into_any_element(),
         );
         out.push(self.printed_section(t, cx));
-        out
+        // Named by the material, so another one's fields start at their top.
+        let details = pane(format!("rd-details-{}", picked.as_deref().unwrap_or_default()))
+            .debug_selector(|| "rd-details".into())
+            .border_t_1()
+            .border_color(t.line)
+            // With nothing to edit the library gets the room.
+            .when(picked.is_none(), |d| d.flex_none().max_h(relative(0.5)))
+            .children(out);
+        vec![library_pane, details.into_any_element(), apply_row.into_any_element()]
     }
 
     /// RenderMaterials.vue's "N materials picked": what can be done to several at once.

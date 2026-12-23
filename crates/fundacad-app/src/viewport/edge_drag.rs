@@ -76,7 +76,7 @@ impl Viewport {
     }
 
     pub(super) fn edge_drag_cursor(&self) -> Option<CursorStyle> {
-        let shown = self.picking.drag_edge.is_some() && self.pointer.is_some() && self.edge_drag_open();
+        let shown = self.picking.drag_edge.is_some() && self.win.pointer.is_some() && self.edge_drag_open();
         shown.then_some(CursorStyle::OpenHand)
     }
 

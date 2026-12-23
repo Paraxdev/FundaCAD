@@ -113,6 +113,15 @@ pub fn dock_reserved() -> f32 {
     render_dock::reserved()
 }
 
+/// Ends what the panels keep beside the Shell of the document that closes: open entries, chips and picks.
+pub fn forget_document(cx: &mut App) {
+    tool_chrome::clear(cx);
+    value_popup::continuity_chip::forget();
+    value_popup::profile_chip::forget();
+    tool_card::forget_committing();
+    render_dock::forget_document(cx);
+}
+
 impl Shell {
     pub fn new(viewport: Entity<Viewport>, doc: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&viewport, window, |this, _, window, cx| {
@@ -256,10 +265,7 @@ impl Shell {
         let same_document = opened == self.opened;
         if !same_document {
             self.opened = opened;
-            self.timeline.opened_other();
-            self.items.opened_other(self.viewport.read(cx));
-            self.drop_param_fields(window, cx);
-            self.close_choice_list();
+            self.forget_opened(window, cx);
             cx.defer_in(window, |this, window, cx| this.check_links(true, window, cx));
         }
         self.select_committed(cx);
@@ -305,6 +311,21 @@ impl Shell {
                     }
                 });
             }
+        }
+    }
+
+    /// Starts the panels anew for a document just opened, before anything of the last one can commit into it.
+    fn forget_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::overlay::close_menus(window, cx);
+        self.source = None;
+        let typing = self.fields.values().any(|f| f.input.focus_handle(cx).is_focused(window));
+        self.fields.clear();
+        self.inspector = Default::default();
+        self.items.forget(self.viewport.read(cx));
+        self.timeline.forget();
+        self.ref_ui = Default::default();
+        if self.transfer.forget() || typing || window.focused(cx).is_none() {
+            window.focus(&self.focus, cx);
         }
     }
 
@@ -538,7 +559,7 @@ impl Render for Shell {
         };
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
-        if window.focused(cx).is_none() {
+        if window.focused(cx).is_none() || render_dock::focus_lost(&self.viewport, window, cx) {
             window.focus(&self.focus, cx);
         }
         let params = self.params.clone();

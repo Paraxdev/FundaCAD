@@ -41,11 +41,15 @@ pub(super) struct Timeline {
 }
 
 impl Timeline {
-    /// Step ids repeat across documents, so nothing picked or half typed may reach the next one.
-    pub fn opened_other(&mut self) {
-        self.rows = Rows::default();
-        self.menu = None;
-        self.field = None;
+    /// The related filter and the busy clock are the window's, the rest starts anew with a document.
+    pub fn forget(&mut self) {
+        *self = Self {
+            related_off: self.related_off,
+            list: self.list.clone(),
+            build: std::mem::take(&mut self.build),
+            build_ticking: self.build_ticking,
+            ..Self::default()
+        };
     }
 }
 

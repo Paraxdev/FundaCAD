@@ -155,7 +155,7 @@ impl Viewport {
         });
         let marks = self.datum_marks();
         let (cursor, size, half) = (self.local(position), self.view_size(), self.datum_half());
-        let marker = marker_at(&marks, half, cursor, |p| self.camera.pixel(p, size)).map(str::to_string);
+        let marker = marker_at(&marks, half, cursor, |p| self.win.camera.pixel(p, size)).map(str::to_string);
         let plane = geom::plane_under(&marks, half, o, d).map(|(id, t)| (id.to_string(), t));
         let doc = self.doc()?;
         step_to_open(Under { area, marker, plane, face }).filter(|id| openable(doc, id))

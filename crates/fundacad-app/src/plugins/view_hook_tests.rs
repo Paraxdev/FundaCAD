@@ -9,13 +9,13 @@ fn an_overlay_reads_points_lines_and_labels() {
     let o = parse(
         r#"{"points": [{"at": [1, 2, 3]}, {"at": [0, 0, 0], "radius": 8, "tone": "accent"}],
             "lines": [{"points": [[0, 0, 0], [1, 1, 1]], "dashed": true, "tone": "dim"}],
-            "labels": [{"at": [0, 0, 1], "text": "n1"}]}"#,
+            "labels": [{"at": [0, 0, 1], "text": "k.tag", "labelArgs": {"place": "2"}}]}"#,
     )
     .unwrap();
     assert_eq!(o.points[0], Dot { at: [1., 2., 3.], radius: 4., tone: Tone::Normal, square: false });
     assert_eq!((o.points[1].radius, o.points[1].tone), (8., Tone::Accent));
     assert_eq!(o.lines[0], Line { points: vec![[0.; 3], [1.; 3]], dashed: true, tone: Tone::Dim, width: 1.5 });
-    assert_eq!(o.labels[0], Tag { at: [0., 0., 1.], text: "n1".into() });
+    assert_eq!(o.labels[0], Tag { at: [0., 0., 1.], text: "k.tag".into(), args: vec![("place".into(), "2".into())] });
     assert_eq!(parse("{}").unwrap(), Overlay::default());
 }
 
@@ -34,6 +34,7 @@ fn an_overlay_the_host_does_not_know_or_too_large_is_refused_whole() {
         r#"{"lines": [{"points": [[0, 0, 0]]}]}"#,
         r#"{"lines": [{"points": [[0, 0, 0], [1, 1, 1]], "dashed": 1}]}"#,
         r#"{"labels": [{"at": [0, 0, 0]}]}"#,
+        r#"{"labels": [{"at": [0, 0, 0], "text": "k", "labelArgs": {"place": 2}}]}"#,
     ] {
         assert!(parse(bad).is_err(), "{bad}");
     }

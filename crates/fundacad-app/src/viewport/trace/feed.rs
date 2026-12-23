@@ -21,10 +21,6 @@ fn unit(v: [f32; 3]) -> [f32; 3] {
     v.map(|x| x / n)
 }
 
-pub fn key_direction() -> [f32; 3] {
-    unit([40.0, -60.0, 80.0])
-}
-
 pub fn fill_direction() -> [f32; 3] {
     unit([-50.0, 40.0, 20.0])
 }
@@ -226,9 +222,11 @@ impl Env {
     }
 }
 
-/// FundaCAD 1's light rig at `brightness`: key and fill, the hemisphere folded into the environment.
+/// FundaCAD 1's light rig at `brightness`: the key light toward `key` and the fill, the hemisphere folded into the
+/// environment.
 pub fn look_of(
     brightness: f32,
+    key: [f32; 3],
     background: [f32; 3],
     floor: Option<crate::viewport::studio_look::Floor>,
     lamps: fundacad_tracer::Lamps,
@@ -236,7 +234,7 @@ pub fn look_of(
 ) -> Look {
     let light =
         |direction, k: f32| LightDesc { direction, color: [k * brightness; 3], angular_radius: SUN_ANGULAR_RADIUS };
-    let key = light(key_direction(), KEY_INTENSITY);
+    let key = light(key, KEY_INTENSITY);
     Look {
         sky_top: background,
         sky_bottom: background,

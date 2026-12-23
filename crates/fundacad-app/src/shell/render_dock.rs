@@ -6,6 +6,8 @@ mod materials;
 #[cfg(test)]
 mod node_perf_tests;
 mod node_previews;
+#[cfg(test)]
+mod panel_tests;
 pub(super) mod previews;
 pub(crate) mod ramp_editor;
 pub(crate) mod shader_editor;
@@ -34,7 +36,7 @@ use crate::theme::{
     Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3,
     S_4, S_6, W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
-use crate::ui::{icon, solid_card, text};
+use crate::ui::{icon, solid_card, text, Button, Control as _};
 use crate::viewport::studio::{
     Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
@@ -93,7 +95,8 @@ impl Tab {
 pub fn command_target(id: &str) -> Option<(Workspace, Option<Tab>)> {
     match id {
         "workspace-model" => Some((Workspace::Model, None)),
-        "workspace-render" | "materials" => Some((Workspace::Render, None)),
+        "workspace-render" => Some((Workspace::Render, None)),
+        "materials" => Some((Workspace::Render, Some(Tab::Material))),
         _ => Tab::ALL.into_iter().find(|t| t.command() == id).map(|t| (Workspace::Render, Some(t))),
     }
 }
@@ -228,6 +231,21 @@ pub(super) fn ensure_search(viewport: &Entity<Viewport>, window: &mut Window, cx
     if tab_now(cx) == Tab::Material {
         materials::ensure_search(viewport, window, cx);
     }
+}
+
+fn library_shown(viewport: &Entity<Viewport>, cx: &App) -> bool {
+    let v = viewport.read(cx);
+    tab_now(cx) == Tab::Material && dock_open(v.display().workspace, crate::home::is_shown(cx), v.sketching())
+}
+
+/// The library kept the focus after it left the window, where no key reaches the shell's bindings.
+pub(super) fn focus_lost(viewport: &Entity<Viewport>, window: &Window, cx: &App) -> bool {
+    materials::mat_library::has_focus(window, cx) && !library_shown(viewport, cx)
+}
+
+/// The delete command's first taker, true when it took the materials picked in the library.
+pub(crate) fn delete_picked(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
+    library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx)
 }
 
 fn dock_state(cx: &mut App) -> &mut DockState {
@@ -419,8 +437,8 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         let Some((workspace, tab)) = command_target(id) else { continue };
         let label = match (workspace, tab) {
             (Workspace::Model, _) => Label::Key("shell.main"),
-            (_, Some(t)) => t.command_label(),
             _ if id == "materials" => Label::Key("tool.materials"),
+            (_, Some(t)) => t.command_label(),
             _ => Label::Key("render.dock.label"),
         };
         let v = viewport.clone();
@@ -436,6 +454,24 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
 
 fn head(t: &Theme, label: String) -> Div {
     text(t, 10.5).mb(px(S_2)).font_weight(W_BOLD).text_color(t.text_mute).child(label.to_uppercase())
+}
+
+/// A part of the dock that scrolls on its own.
+fn pane(id: impl Into<SharedString>) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let name = id.to_string();
+    div()
+        .id(id)
+        .debug_selector(move || name)
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .pt(px(S_3))
+        .px(px(S_3))
+        .pb(px(S_6))
+        .flex()
+        .flex_col()
+        .gap(px(S_4))
 }
 
 fn hint(t: &Theme, body: String) -> Div {
@@ -499,6 +535,13 @@ thread_local! {
     static DRAG: Cell<Option<&'static str>> = const { Cell::new(None) };
     /// The width the open dock takes from the stage, its margin included.
     static RESERVED: Cell<f32> = const { Cell::new(0.) };
+}
+
+/// Closes what the dock has open on a document: a value being typed, the shader editor, the materials picked.
+pub(super) fn forget_document(cx: &mut App) {
+    value_field::cancel(cx);
+    shader_editor::forget_document(cx);
+    materials::forget_document(cx);
 }
 
 /// The width the open dock takes off the right of the window, 0 while it is put away.
@@ -583,10 +626,11 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
 }
 
 /// `.rd-tile` with its `.rd-ball`.
-fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), selected: bool) -> Stateful<Div> {
+fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), selected: bool) -> Transition<Stateful<Div>> {
     let fill = linear_gradient(angle, linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
-    div()
-        .id(SharedString::from(format!("rd-env-{id}")))
+    let name = SharedString::from(format!("rd-env-{id}"));
+    let el = div()
+        .id(name.clone())
         .debug_selector(move || format!("rd-env-{id}"))
         .flex()
         .flex_col()
@@ -600,7 +644,17 @@ fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), select
         .cursor_pointer()
         .child(div().w_full().aspect_square().rounded(px(FLOAT_TILE_RADIUS - S_2)).squircle().bg(fill))
         .child(text(t, 11.5).px(px(S_1)).truncate().child(t_(&format!("prefs.env.{id}"))))
-        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(t_(&format!("prefs.env.{id}.note"))))
+        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(t_(&format!("prefs.env.{id}.note"))));
+    motion::hover_wash(name, el, tile_wash(t, selected))
+}
+
+/// `.rd-tile:hover`, which a selected tile does not take.
+fn tile_wash(t: &Theme, selected: bool) -> motion::Wash {
+    if selected {
+        motion::Wash::default()
+    } else {
+        motion::Wash::bg(t.raised)
+    }
 }
 
 impl Shell {
@@ -658,8 +712,8 @@ impl Shell {
         });
         let body = match now {
             Tab::Material => self.material_tab(t, cx),
-            Tab::Environment => self.environment_tab(t, cx),
-            Tab::Camera => self.camera_tab(t, cx),
+            Tab::Environment => vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()],
+            Tab::Camera => vec![pane("rd-scroll").children(self.camera_tab(t, cx)).into_any_element()],
         };
         Some(
             solid_card(t)
@@ -672,20 +726,7 @@ impl Shell {
                 .border_color(t.line)
                 .text_color(t.text)
                 .child(div().flex().flex_none().border_b_1().border_color(t.line).children(tabs))
-                .child(
-                    div()
-                        .id("rd-scroll")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .pt(px(S_3))
-                        .px(px(S_3))
-                        .pb(px(S_6))
-                        .flex()
-                        .flex_col()
-                        .gap(px(S_4))
-                        .children(body),
-                )
+                .children(body)
                 .into_any_element(),
         )
     }
@@ -747,6 +788,7 @@ impl Shell {
         });
         let v = self.viewport.clone();
         let shadows = chip(t, "rd-shadows", t_(shadows_key(studio.shadows)), studio.shadows, true)
+            .debug_selector(|| "rd-shadows".into())
             .on_click(move |_, _, cx| edit(&v, cx, |d| d.studio.shadows = !d.studio.shadows));
         let v = self.viewport.clone();
         let reset = chip(t, "rd-key-reset", t_("render.keyLight.reset"), false, !studio.key_is_default()).when(
@@ -761,14 +803,22 @@ impl Shell {
         );
         let aiming = self.viewport.read(cx).key_aiming();
         let v = self.viewport.clone();
-        let aim = chip(t, "rd-key-aim", t_("render.keyLight.aim"), aiming, true).on_click(move |_, _, cx| {
-            v.update(cx, |v, cx| if v.key_aiming() { v.finish_key_aim(cx) } else { v.start_key_aim(cx) })
-        });
+        let aim = chip(t, "rd-key-aim", t_("render.keyLight.aim"), aiming, true)
+            .debug_selector(|| "rd-key-aim".into())
+            .on_click(move |_, _, cx| {
+                v.update(cx, |v, cx| if v.key_aiming() { v.finish_key_aim(cx) } else { v.start_key_aim(cx) })
+            });
         let (azimuth, elevation) = key_angles_text(studio.key_azimuth, studio.key_elevation);
         let angles = crate::i18n::t_with(
             "render.keyLight.angles",
             &[("azimuth", crate::i18n::Arg::Text(azimuth)), ("elevation", crate::i18n::Arg::Text(elevation))],
         );
+        let (key_rows, shadows_hint) = if self.viewport.read(cx).lit_by_panorama() {
+            (vec![hint(t, t_("render.keyLight.hdr")).into_any_element()], "render.shadows.hintHdr")
+        } else {
+            let rows = vec![chips([aim, reset]).into_any_element(), hint(t, angles).into_any_element()];
+            (rows, "render.shadows.hint")
+        };
         vec![
             section(
                 t,
@@ -807,11 +857,7 @@ impl Shell {
                     hint(t, t_("render.ground.hint")).into_any_element(),
                 ],
             ),
-            section(
-                t,
-                "render.keyLight.title",
-                vec![chips([aim, reset]).into_any_element(), hint(t, angles).into_any_element()],
-            ),
+            section(t, "render.keyLight.title", key_rows),
             section(
                 t,
                 "prefs.bloom.title",
@@ -833,7 +879,7 @@ impl Shell {
             section(
                 t,
                 "render.shadows.title",
-                vec![chips([shadows]).into_any_element(), hint(t, t_("render.shadows.hint")).into_any_element()],
+                vec![chips([shadows]).into_any_element(), hint(t, t_(shadows_hint)).into_any_element()],
             ),
         ]
     }
@@ -919,22 +965,8 @@ impl Shell {
                 .child(text(t, 11.).flex_none().text_color(t.text_mute).child(progress_text(&j)))
         });
         let v = self.viewport.clone();
-        let save = text(t, FS_SMALL)
-            .id("rd-take-picture")
-            .mt(px(S_3))
-            .h(px(28.))
-            .px(px(S_4))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(R_MD))
-            .squircle()
-            .bg(t.accent)
-            .text_color(t.on_accent)
-            .font_weight(W_MEDIUM)
-            .when(saving && idle, |d| d.opacity(DISABLED))
-            .when(!saving || !idle, |d| d.cursor_pointer().on_click(move |_, _, cx| save_picture(&v, cx)))
-            .child(t_(button_key(saving, !idle)));
+        let mut save = Button::new("rd-take-picture", t_(button_key(saving, !idle))).primary();
+        save = if saving && idle { save.disabled(true) } else { save.on_click(move |_, _, cx| save_picture(&v, cx)) };
         let mut picture =
             vec![chips(scales).mb(px(S_1)).into_any_element(), hint(t, pixels).mb(px(S_2)).into_any_element()];
         picture.extend(traced_toggle.map(IntoElement::into_any_element));
@@ -943,7 +975,7 @@ impl Shell {
             picture.push(edge_toggle.into_any_element());
             picture.extend(references.map(IntoElement::into_any_element));
         }
-        picture.push(div().flex().child(save).into_any_element());
+        picture.push(div().flex().mt(px(S_3)).child(save).into_any_element());
         picture.extend(progress.map(IntoElement::into_any_element));
         if traced {
             picture.push(hint(t, t_("render.camera.tracedHint")).mt(px(S_2)).into_any_element());

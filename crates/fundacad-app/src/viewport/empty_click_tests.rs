@@ -30,7 +30,7 @@ type Want<'a> = dyn Fn(Point<Pixels>, &Option<Pick>, bool) -> bool + 'a;
 fn spots(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> [Point<Pixels>; 3] {
     cx.update(|_, cx| {
         let v = v.read(cx);
-        let b = v.bounds;
+        let b = v.win.bounds;
         let grid = |i: usize, j: usize| {
             point(b.origin.x + b.size.width * (i as f32 / 200.), b.origin.y + b.size.height * (j as f32 / 200.))
         };

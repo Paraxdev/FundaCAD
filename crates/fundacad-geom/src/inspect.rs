@@ -693,7 +693,14 @@ fn clash(a: &BuiltBody, b: &BuiltBody, material: (&Shape, &Shape), threshold: Op
             let t = tessellate(
                 &c,
                 &access,
-                MeshParams { linear: 0.25, angular: 0.6, relative: false, display: false, force_remesh: false },
+                MeshParams {
+                    linear: 0.25,
+                    angular: 0.6,
+                    interior: 1.0,
+                    relative: false,
+                    display: false,
+                    force_remesh: false,
+                },
             );
             if let Value::Object(m) = &mut entry {
                 m.insert("positions".into(), json!(t.positions));

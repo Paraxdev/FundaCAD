@@ -126,7 +126,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
 
 impl Viewport {
     fn material_aim_at(&self, position: Point<Pixels>, m: &Modifiers) -> Option<(usize, u32)> {
-        if !self.bounds.contains(&position) {
+        if !self.win.bounds.contains(&position) {
             return None;
         }
         let (origin, dir) = self.ray_at(position);

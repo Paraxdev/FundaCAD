@@ -101,7 +101,7 @@ pub fn watch_render(cx: &mut Context<super::Shell>) {
         cx.background_executor().timer(REFRESH).await;
         let alive = this.update(cx, |shell, cx| {
             let now = std::time::Instant::now();
-            let line: SharedString = match shell.viewport.read(cx).fps.reading(now) {
+            let line: SharedString = match shell.viewport.read(cx).win.fps.reading(now) {
                 None => return,
                 Some(Reading::Idle) => crate::i18n::t("viewport.status.renderIdle").into(),
                 Some(Reading::Rate { fps, ms }) => {

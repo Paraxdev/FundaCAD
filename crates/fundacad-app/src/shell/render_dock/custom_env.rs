@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{chip, chips, hint, row, slider, slider_frac, slider_value, Shell};
+use super::{chip, chips, hint, row, slider, slider_frac, slider_value, tile_wash, Shell};
 use crate::i18n::{t as t_, tr};
+use crate::motion::{self, Transition};
 use crate::overlay::{self, Toast};
 use crate::theme::{Theme, FLOAT_TILE_RADIUS, S_1, S_2};
 use crate::ui::text;
@@ -36,10 +37,10 @@ pub(super) fn pano_tile(
     label: String,
     note: String,
     selected: bool,
-) -> Stateful<Div> {
+) -> Transition<Stateful<Div>> {
     let fill = linear_gradient(180., linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
-    div()
-        .id(id)
+    let el = div()
+        .id(id.clone())
         .flex()
         .flex_col()
         .gap(px(2.))
@@ -64,7 +65,8 @@ pub(super) fn pano_tile(
                 ),
         )
         .child(text(t, 11.5).px(px(S_1)).truncate().child(label))
-        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(note))
+        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(note));
+    motion::hover_wash(id, el, tile_wash(t, selected))
 }
 
 pub fn turn_text(deg: f32) -> String {
@@ -86,9 +88,14 @@ pub(super) fn import(viewport: &Entity<Viewport>, cx: &mut App) {
         .set_title(t_("render.hdr.pick"))
         .add_filter(t_("render.hdr.filter"), &panorama::EXTENSIONS);
     let viewport = viewport.clone();
+    let opened = viewport.read(cx).opened();
     cx.spawn(async move |cx| {
         let Some(picked) = dialog.pick_file().await else { return };
-        let _ = cx.update(|cx| use_file(&viewport, picked.path().to_path_buf(), cx));
+        let _ = cx.update(|cx| {
+            if viewport.read(cx).opened() == opened {
+                use_file(&viewport, picked.path().to_path_buf(), cx);
+            }
+        });
     })
     .detach();
 }
@@ -100,6 +107,7 @@ pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx:
         return;
     };
     let viewport = viewport.clone();
+    let opened = viewport.read(cx).opened();
     cx.spawn(async move |cx| {
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let got = cx
@@ -110,6 +118,7 @@ pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx:
             })
             .await;
         let _ = cx.update(|cx| match got {
+            _ if viewport.read(cx).opened() != opened => {}
             Ok((hash, shrunk, size)) => {
                 let env = DocEnv { hash, name: name.clone(), turn: 0., exposure: 0., saved: None, behind: None };
                 if let Err(why) = viewport.update(cx, |v, cx| v.set_env(Some(env), Some(size), None, cx)) {

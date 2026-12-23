@@ -529,16 +529,30 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
   return c * u.light.x + lamps + emission();
 }
 
+fn studio_colour(in: Varying, foot: vec3<f32>) -> vec4<f32> {
+  if (body.selected.w > 0.5) {
+    return vec4<f32>(encode(behind_pixel(in.world)), 1.0);
+  }
+  return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy), ssr_at(in.clip.xy), bounce_at(in.clip.xy)))), 1.0);
+}
+
+// reflect.rs: the floor's mirror. A part under the floor would show in it as a copy standing above.
+@fragment
+fn fs_mirror(in: Varying) -> @location(0) vec4<f32> {
+  let foot = print_foot(in.world);
+  if (in.world.z < studio.floor.z - 1e-4 * studio.floor.w || (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world))) {
+    discard;
+  }
+  return studio_colour(in, foot);
+}
+
 @fragment
 fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
-  if (body.selected.w > 0.5) {
-    return vec4<f32>(encode(behind_pixel(in.world)), 1.0);
-  }
-  return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy), ssr_at(in.clip.xy), bounce_at(in.clip.xy)))), 1.0);
+  return studio_colour(in, foot);
 }
 
 // The brightest luminance a captured texel keeps, pre gain, so a hot spot or a NaN does not spread through the volume.
@@ -849,7 +863,7 @@ const FLOOR_BLUR: f32 = 0.003;
 // contactShadow.ts: the catcher shows only the light it does not get, black over whatever is behind.
 @fragment
 fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
-  if (u.eye.z < studio.floor.z) {
+  if (to_eye(in.world).z <= 0.0) {
     discard;
   }
   let p = studio.contact_view_proj * vec4<f32>(in.world, 1.0);

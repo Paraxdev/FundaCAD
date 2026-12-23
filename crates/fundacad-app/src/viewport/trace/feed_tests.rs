@@ -1,7 +1,10 @@
 use super::feed::*;
 use crate::viewport::camera::Camera as ViewCamera;
 use crate::viewport::scene::Body;
+use crate::viewport::studio::key_direction;
 use glam::Vec3;
+
+const KEY: [f32; 3] = [0.6, 0.0, 0.8];
 
 fn triangle(normals: bool) -> Body {
     Body {
@@ -57,7 +60,7 @@ fn the_background_round_trips_through_the_neutral_tone_map() {
 
 #[test]
 fn the_rig_is_key_and_fill_at_the_brightness() {
-    let l = look_of(1.5, [0.1; 3], None, Default::default(), Default::default());
+    let l = look_of(1.5, KEY, [0.1; 3], None, Default::default(), Default::default());
     let lights = l.lights.unwrap();
     let s = lights.as_slice();
     assert_eq!(s.len(), 2);
@@ -65,6 +68,19 @@ fn the_rig_is_key_and_fill_at_the_brightness() {
     assert_eq!(s[1].color, [FILL_INTENSITY * 1.5; 3]);
     assert_eq!(l.env_intensity, 1.5);
     assert_eq!(l.background, Some([0.1; 3]));
+}
+
+#[test]
+fn the_key_light_shines_from_where_it_is_aimed() {
+    let at = |azimuth, elevation| {
+        let l = look_of(1.0, key_direction(azimuth, elevation), [0.1; 3], None, Default::default(), Env::default());
+        (l, l.lights.unwrap().as_slice().iter().map(|l| l.direction).collect::<Vec<_>>())
+    };
+    let ((a, lit_a), (b, lit_b)) = (at(-35.0, 25.0), at(110.0, 62.5));
+    assert_eq!((a.sun_dir, b.sun_dir), (key_direction(-35.0, 25.0), key_direction(110.0, 62.5)));
+    assert_eq!(lit_a, [key_direction(-35.0, 25.0), fill_direction()]);
+    assert_eq!(lit_b, [key_direction(110.0, 62.5), fill_direction()]);
+    assert!(a != b, "a changed look restarts the trace");
 }
 
 #[test]
@@ -87,14 +103,14 @@ fn brightness_zero_leaves_the_scene_lamps_alone_to_light_the_model() {
         },
     ]);
     let ground = [0.21, 0.23, 0.26];
-    let off = look_of(0.0, ground, None, lamps, Default::default());
+    let off = look_of(0.0, KEY, ground, None, lamps, Default::default());
     assert!(off.lights.unwrap().as_slice().is_empty());
     assert!(off.light_list().as_slice().is_empty());
     assert_eq!((off.env_intensity, off.sun_color), (0.0, [0.0; 3]));
     assert_eq!(off.lamps, lamps);
     assert_eq!(off.lamps.as_slice().len(), 2);
     assert_eq!((off.background, off.sky_top, off.sky_bottom), (Some(ground), ground, ground));
-    let on = look_of(1.25, ground, None, lamps, Default::default());
+    let on = look_of(1.25, KEY, ground, None, lamps, Default::default());
     let colours: Vec<[f32; 3]> = on.lights.unwrap().as_slice().iter().map(|l| l.color).collect();
     assert_eq!(colours, vec![[KEY_INTENSITY * 1.25; 3], [FILL_INTENSITY * 1.25; 3]]);
     assert_eq!((on.env_intensity, on.lamps, on.background), (1.25, lamps, Some(ground)));
@@ -223,9 +239,9 @@ fn an_imported_panorama_is_the_only_light_and_turns_with_its_own_field() {
     hold(id, Pano { width: 2, height: 1, rgb: vec![[1.0; 3]; 2] });
     use crate::viewport::trace::TracePrefs;
     let room = TracePrefs { turn: 30.0, behind: true, ..Default::default() };
-    let lit = look_of(1.0, [0.1; 3], None, Default::default(), Env::of(&room));
+    let lit = look_of(1.0, KEY, [0.1; 3], None, Default::default(), Env::of(&room));
     assert_eq!((lit.env_turn, lit.environment_behind, lit.lights.unwrap().as_slice().len()), (30.0, true, 2));
     let hdr = TracePrefs { pano: Some(PanoLook { id, turn: 75.0, exposure: 0.0 }), ..room };
-    let alone = look_of(1.0, [0.1; 3], None, Default::default(), Env::of(&hdr));
+    let alone = look_of(1.0, KEY, [0.1; 3], None, Default::default(), Env::of(&hdr));
     assert_eq!((alone.env_turn, alone.lights.unwrap().as_slice().len()), (75.0, 0));
 }

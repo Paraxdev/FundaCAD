@@ -51,9 +51,13 @@ pub(super) fn on_mesh(streaming: Option<(u64, usize)>, revision: u64, fresh: Vec
 impl Viewport {
     fn stream_for(&mut self, revision: u64) -> &mut Stream {
         if self.stream.as_ref().is_none_or(|s| s.revision != revision) {
-            self.stream_token += 1;
-            self.stream =
-                Some(Stream { token: self.stream_token, revision, began: Some(Instant::now()), ..Default::default() });
+            self.win.stream_token += 1;
+            self.stream = Some(Stream {
+                token: self.win.stream_token,
+                revision,
+                began: Some(Instant::now()),
+                ..Default::default()
+            });
         }
         self.stream.as_mut().expect("set above")
     }

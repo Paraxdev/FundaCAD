@@ -47,55 +47,55 @@ pub trait ViewHook {
 
 impl Viewport {
     pub fn add_hook(&mut self, hook: Rc<dyn ViewHook>) {
-        self.hooks.push(hook);
+        self.win.hooks.push(hook);
     }
 
     pub(super) fn hook_pointer(&mut self, e: Pointer, at: Point<Pixels>, cx: &mut Context<Self>) -> bool {
-        let hooks = self.hooks.clone();
+        let hooks = self.win.hooks.clone();
         hooks.iter().any(|h| h.pointer(e, at, self, cx))
     }
 
     /// A double click or Edit on a History step a plugin's tool edits, true when one opened it.
     pub fn open_hook_step(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
-        let hooks = self.hooks.clone();
+        let hooks = self.win.hooks.clone();
         hooks.iter().any(|h| h.open_step(id, self, cx))
     }
 
     pub(super) fn hook_popups(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let hooks = self.hooks.clone();
+        let hooks = self.win.hooks.clone();
         hooks.iter().filter_map(|h| h.popup(self, window, cx)).collect()
     }
 
     pub(super) fn hook_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let hooks = self.hooks.clone();
+        let hooks = self.win.hooks.clone();
         hooks.iter().any(|h| h.key(ks, self, window, cx))
     }
 
     pub(super) fn hook_finishing(&mut self, cx: &mut Context<Self>) {
-        let hooks = self.hooks.clone();
+        let hooks = self.win.hooks.clone();
         for h in &hooks {
             h.finishing(self, cx);
         }
     }
 
     pub(super) fn hook_escape(&mut self, cx: &mut Context<Self>) -> bool {
-        let hooks = self.hooks.clone();
+        let hooks = self.win.hooks.clone();
         hooks.iter().any(|h| h.escape(self, cx))
     }
 
     pub(crate) fn hook_delete(&mut self, cx: &mut Context<Self>) -> bool {
-        let hooks = self.hooks.clone();
+        let hooks = self.win.hooks.clone();
         hooks.iter().any(|h| h.delete(self, cx))
     }
 
     pub(super) fn paint_hooks(&self, window: &mut Window) {
-        for h in &self.hooks {
+        for h in &self.win.hooks {
             h.paint(self, window);
         }
     }
 
     pub(super) fn hook_layers(&self, _cx: &Context<Self>) -> Vec<AnyElement> {
-        self.hooks.iter().filter_map(|h| h.layer(self)).collect()
+        self.win.hooks.iter().filter_map(|h| h.layer(self)).collect()
     }
 
     pub fn ray_through(&self, at: Point<Pixels>) -> (Vec3, Vec3) {
@@ -115,22 +115,22 @@ impl Viewport {
 
     /// The view's left edge in window pixels, where a value popup may flip to.
     pub fn view_left(&self) -> f32 {
-        self.bounds.origin.x.as_f32()
+        self.win.bounds.origin.x.as_f32()
     }
 
     /// What a plugin projects with: clip from world, the view's size in pixels, the eye and the orbit target.
     pub fn view_camera(&self) -> crate::plugins::view_hook::ViewCamera {
-        let b = self.bounds;
+        let b = self.win.bounds;
         let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
         crate::plugins::view_hook::ViewCamera {
-            clip: (self.camera.projection(w / h) * self.camera.view()).to_cols_array(),
+            clip: (self.win.camera.projection(w / h) * self.win.camera.view()).to_cols_array(),
             size: [w, h],
-            eye: self.camera.eye(),
-            target: self.camera.target,
+            eye: self.win.camera.eye(),
+            target: self.win.camera.target,
         }
     }
 
     pub fn view_origin(&self) -> Point<Pixels> {
-        self.bounds.origin
+        self.win.bounds.origin
     }
 }

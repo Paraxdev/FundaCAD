@@ -13,6 +13,16 @@ pub const DEFAULT_RELATIVE_DEFLECTION: f64 = 0.002;
 /// 20 mm cube still read as facets up close.
 pub const VIEWPORT_ANG_TOL: f64 = 0.1;
 
+/// The angle of a draft, see [`ViewportProfile::draft`].
+pub const DRAFT_ANG_TOL: f64 = 0.35;
+
+/// The deflection a draft allows inside a face over that along its edges. At 2 a 30 node limb lost visible bulges.
+const DRAFT_INTERIOR: f64 = 1.5;
+
+/// A body whose spline faces hold this many knot spans is drafted first. OCCT refines such a face by inserting points
+/// one by one, and its time grows far faster than the face.
+pub const DRAFT_SPANS: usize = 8;
+
 /// Triangle budget of one displaced face in the viewport, for mesh passes.
 pub const VIEWPORT_DENSITY_CAP: usize = 80_000;
 
@@ -93,6 +103,19 @@ impl ViewportProfile {
     /// payload; the coarse tiers exist to fit the frame cap.
     pub fn display_normals(&self) -> bool {
         self.size_scale == 1.0
+    }
+
+    /// The profile a body with heavy spline faces is shown at first, `None` when it would be no coarser.
+    pub fn draft(self) -> Option<ViewportProfile> {
+        (self.angular < DRAFT_ANG_TOL).then_some(ViewportProfile { angular: DRAFT_ANG_TOL, ..self })
+    }
+
+    pub fn interior(&self) -> f64 {
+        if self.size_scale == 1.0 && self.angular == DRAFT_ANG_TOL {
+            DRAFT_INTERIOR
+        } else {
+            1.0
+        }
     }
 
     /// The profile of one body of `faces` faces, never finer than the reply's.

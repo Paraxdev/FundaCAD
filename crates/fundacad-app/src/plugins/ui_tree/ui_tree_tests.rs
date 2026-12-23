@@ -100,6 +100,26 @@ fn a_choice_needs_options() {
 }
 
 #[test]
+fn a_list_items_label_and_detail_take_data_from_its_label_args() {
+    let tree = |args: Value| {
+        json!({"type": "list", "id": "l", "items": [
+            {"id": "n7", "label": "k.node", "detail": "k.size", "labelArgs": args}, {"id": "n2", "label": "k.node"}]})
+        .to_string()
+    };
+    let n = parse(&tree(json!({"place": "3", "size": "{place}"}))).unwrap();
+    let Kind::List { items, .. } = &n.kind else { panic!("{n:?}") };
+    let s = Strings::from_maps(
+        BTreeMap::new(),
+        BTreeMap::from([("k.node".into(), "Node {place}".into()), ("k.size".into(), "{size} mm".into())]),
+    );
+    assert_eq!(s.fill(&items[0].label, &items[0].label_args), "Node 3");
+    assert_eq!(s.fill(items[0].detail.as_deref().unwrap(), &items[0].label_args), "{place} mm", "data is never filled");
+    assert!(items[1].label_args.is_empty());
+    assert!(parse(&tree(json!({"place": 3}))).unwrap_err().contains("not a string"));
+    assert!(parse(&tree(json!(["3"]))).unwrap_err().contains("not an object"));
+}
+
+#[test]
 fn size_depth_and_count_are_capped() {
     let mut deep = json!({"type": "column", "id": "leaf"});
     for i in 0..MAX_DEPTH {

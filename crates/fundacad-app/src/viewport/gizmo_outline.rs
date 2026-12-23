@@ -103,7 +103,7 @@ impl Viewport {
     /// The depth tested pass, for the renderer's sketch triangles. Keeps what it drew for the through pass.
     pub(in crate::viewport) fn outline_triangles(&mut self, accent: u32, error: u32) -> Vec<DatumVertex> {
         let mut out = Vec::new();
-        let [r, g, b] = self.background;
+        let [r, g, b] = self.win.background;
         let ground = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
         self.gizmo.outline = self.tool_outline().map(|(lines, cut)| Drawn {
             lines,
@@ -111,7 +111,7 @@ impl Viewport {
             cut,
         });
         let Some(drawn) = self.gizmo.outline.as_ref() else { return out };
-        let view = draw::View::new(&self.camera, self.bounds.size.height.as_f32());
+        let view = draw::View::new(&self.win.camera, self.win.bounds.size.height.as_f32());
         let color = draw::linear(drawn.color, 1.0);
         for l in &drawn.lines {
             for w in l.windows(2) {
@@ -128,7 +128,7 @@ impl Viewport {
         let Some(hit) = self.pick_ray(o, d) else { return false };
         // A few pixels too, so a point on a tessellated curved face is not hidden by its own facet.
         let slack = (self.radius.max(1.0) * 1e-3).max(self.world_per_px(p).unwrap_or(0.0) * 3.0);
-        self.camera.depth(hit.point) < self.camera.depth(p) - slack
+        self.win.camera.depth(hit.point) < self.win.camera.depth(p) - slack
     }
 
     /// The faint dashed pass through the body, painted over the frame without a depth test. Over the solid front pass
