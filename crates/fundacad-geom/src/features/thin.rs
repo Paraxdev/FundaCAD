@@ -26,27 +26,27 @@ pub struct Curve {
     pub pieces: Result<Vec<Piece>, &'static str>,
 }
 
-type P = [f64; 2];
+pub(super) type P = [f64; 2];
 
-fn sub(a: P, b: P) -> P {
+pub(super) fn sub(a: P, b: P) -> P {
     [a[0] - b[0], a[1] - b[1]]
 }
-fn add(a: P, b: P) -> P {
+pub(super) fn add(a: P, b: P) -> P {
     [a[0] + b[0], a[1] + b[1]]
 }
-fn mul(a: P, s: f64) -> P {
+pub(super) fn mul(a: P, s: f64) -> P {
     [a[0] * s, a[1] * s]
 }
-fn dot(a: P, b: P) -> f64 {
+pub(super) fn dot(a: P, b: P) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
-fn cross(a: P, b: P) -> f64 {
+pub(super) fn cross(a: P, b: P) -> f64 {
     a[0] * b[1] - a[1] * b[0]
 }
-fn len(a: P) -> f64 {
+pub(super) fn len(a: P) -> f64 {
     a[0].hypot(a[1])
 }
-fn unit(a: P) -> P {
+pub(super) fn unit(a: P) -> P {
     let l = len(a);
     if l > 0.0 {
         mul(a, 1.0 / l)
@@ -54,7 +54,7 @@ fn unit(a: P) -> P {
         a
     }
 }
-fn left(t: P) -> P {
+pub(super) fn left(t: P) -> P {
     [-t[1], t[0]]
 }
 fn ang(p: P, c: P) -> f64 {
@@ -63,33 +63,33 @@ fn ang(p: P, c: P) -> f64 {
 
 /// A line or circular arc of a chain, or its offset.
 #[derive(Debug, Clone, Copy)]
-enum El {
+pub(super) enum El {
     Line { a: P, b: P },
     Arc { a: P, b: P, c: P, r: f64, ccw: bool },
 }
 
 impl El {
-    fn a(&self) -> P {
+    pub(super) fn a(&self) -> P {
         match *self {
             El::Line { a, .. } | El::Arc { a, .. } => a,
         }
     }
-    fn b(&self) -> P {
+    pub(super) fn b(&self) -> P {
         match *self {
             El::Line { b, .. } | El::Arc { b, .. } => b,
         }
     }
-    fn set_a(&mut self, p: P) {
+    pub(super) fn set_a(&mut self, p: P) {
         match self {
             El::Line { a, .. } | El::Arc { a, .. } => *a = p,
         }
     }
-    fn set_b(&mut self, p: P) {
+    pub(super) fn set_b(&mut self, p: P) {
         match self {
             El::Line { b, .. } | El::Arc { b, .. } => *b = p,
         }
     }
-    fn tangent_at(&self, p: P) -> P {
+    pub(super) fn tangent_at(&self, p: P) -> P {
         match *self {
             El::Line { a, b } => unit(sub(b, a)),
             El::Arc { c, ccw, .. } => {
@@ -102,13 +102,13 @@ impl El {
             }
         }
     }
-    fn reversed(&self) -> El {
+    pub(super) fn reversed(&self) -> El {
         match *self {
             El::Line { a, b } => El::Line { a: b, b: a },
             El::Arc { a, b, c, r, ccw } => El::Arc { a: b, b: a, c, r, ccw: !ccw },
         }
     }
-    fn sweep(&self) -> f64 {
+    pub(super) fn sweep(&self) -> f64 {
         match *self {
             El::Line { .. } => 0.0,
             El::Arc { a, b, c, ccw, .. } => {
@@ -122,7 +122,7 @@ impl El {
             }
         }
     }
-    fn mid(&self) -> P {
+    pub(super) fn mid(&self) -> P {
         match *self {
             El::Line { a, b } => mul(add(a, b), 0.5),
             El::Arc { a, c, r, ccw, .. } => {
@@ -130,6 +130,41 @@ impl El {
                 let t = ang(a, c) + if ccw { s } else { -s };
                 [c[0] + r * t.cos(), c[1] + r * t.sin()]
             }
+        }
+    }
+    /// The point `s` of the way along it, 0 to 1.
+    pub(super) fn along(&self, s: f64) -> P {
+        match *self {
+            El::Line { a, b } => add(a, mul(sub(b, a), s)),
+            El::Arc { a, c, r, ccw, .. } => {
+                let turned = self.sweep() * s;
+                let t = ang(a, c) + if ccw { turned } else { -turned };
+                [c[0] + r * t.cos(), c[1] + r * t.sin()]
+            }
+        }
+    }
+    pub(super) fn distance(&self, p: P) -> f64 {
+        let ends = len(sub(p, self.a())).min(len(sub(p, self.b())));
+        match *self {
+            El::Line { a, b } => {
+                let d = sub(b, a);
+                let s = (dot(sub(p, a), d) / dot(d, d)).clamp(0.0, 1.0);
+                len(sub(p, add(a, mul(d, s))))
+            }
+            El::Arc { a, c, r, ccw, .. } => {
+                let turned = if ccw { ang(p, c) - ang(a, c) } else { ang(a, c) - ang(p, c) };
+                if turned.rem_euclid(TAU) <= self.sweep() {
+                    (len(sub(p, c)) - r).abs()
+                } else {
+                    ends
+                }
+            }
+        }
+    }
+    pub(super) fn moved(&self, d: P) -> El {
+        match *self {
+            El::Line { a, b } => El::Line { a: add(a, d), b: add(b, d) },
+            El::Arc { a, b, c, r, ccw } => El::Arc { a: add(a, d), b: add(b, d), c: add(c, d), r, ccw },
         }
     }
     /// Points along it, for the sign of a loop's area.
@@ -177,16 +212,45 @@ fn arc_el(a: P, m: P, b: P) -> Option<El> {
 
 /// An element of a chain with the curve it came from, for messages.
 #[derive(Clone, Copy)]
-struct Link<'a> {
-    el: El,
-    curve: &'a str,
+pub(super) struct Link<'a> {
+    pub el: El,
+    pub curve: &'a str,
     order: usize,
     flipped: bool,
 }
 
-struct Chain<'a> {
-    links: Vec<Link<'a>>,
-    closed: bool,
+pub(super) struct Chain<'a> {
+    pub links: Vec<Link<'a>>,
+    pub closed: bool,
+}
+
+impl<'a> Chain<'a> {
+    /// The open chain with a straight run along the tangent added at its start and end, a line made longer instead.
+    pub(super) fn longer(&self, by: [f64; 2]) -> Chain<'a> {
+        let mut links = self.links.clone();
+        let first = links[0];
+        let last = links[links.len() - 1];
+        if by[0] > 0.0 {
+            let a = first.el.a();
+            let far = sub(a, mul(first.el.tangent_at(a), by[0]));
+            if matches!(first.el, El::Line { .. }) {
+                links[0].el.set_a(far);
+            } else {
+                links.insert(0, Link { el: El::Line { a: far, b: a }, ..first });
+            }
+        }
+        if by[1] > 0.0 {
+            let b = last.el.b();
+            let far = add(b, mul(last.el.tangent_at(b), by[1]));
+            if matches!(last.el, El::Line { .. }) {
+                let n = links.len();
+                links[n - 1].el.set_b(far);
+            } else {
+                links.push(Link { el: El::Line { a: b, b: far }, ..last });
+            }
+        }
+        Chain { links, closed: false }
+    }
 }
 
 /// The sharpest angle between two curves that a wall still mitres.
@@ -195,7 +259,7 @@ const SHARPEST_MITRE_DEG: f64 = 20.0;
 /// The links joined end to end, a chain stopping where curves end or branch. A branch whose curves all leave into
 /// one half plane passes the two bounding the empty side through, so that outer corner is mitred, not notched,
 /// unless too sharp. Its other curves still end at the branch.
-fn chains<'a>(links: Vec<Link<'a>>, tol: f64) -> Vec<Chain<'a>> {
+pub(super) fn chains<'a>(links: Vec<Link<'a>>, tol: f64) -> Vec<Chain<'a>> {
     let mut nodes: Vec<P> = Vec::new();
     let mut node = |p: P| -> usize {
         if let Some(i) = nodes.iter().position(|q| len(sub(*q, p)) <= tol) {
@@ -423,7 +487,7 @@ fn side_path(chain: &Chain, d: f64) -> FResult<Vec<El>> {
     Ok(out)
 }
 
-fn face_of(els: &[El], tol: f64, what: &str) -> FResult<Shape> {
+pub(super) fn face_of(els: &[El], tol: f64, what: &str) -> FResult<Shape> {
     let mut edges = Vec::with_capacity(els.len());
     for e in els {
         if len(sub(e.b(), e.a())) <= tol {
@@ -456,16 +520,26 @@ fn loop_area(els: &[El]) -> f64 {
     (0..pts.len()).map(|i| cross(pts[i], pts[(i + 1) % pts.len()])).sum::<f64>() / 2.0
 }
 
+/// `t` split over the inside and outside of a wall set to one of the sides that take one thickness.
+pub(super) fn one_width(t: f64, side: Option<&str>) -> Option<(f64, f64)> {
+    match side.filter(|s| !s.is_empty()).unwrap_or("center") {
+        "center" => Some((t / 2.0, t / 2.0)),
+        "inside" => Some((t, 0.0)),
+        "outside" => Some((0.0, t)),
+        _ => None,
+    }
+}
+
 /// Inside and outside widths of the wall.
 fn widths(ctx: &Ctx, f: &Extrude) -> FResult<(f64, f64)> {
     let t = ctx.val_or(f.thickness.as_ref(), 0.0)?;
     if !(t.is_finite() && t > 0.0) {
         return Err(Fail::msg(format!("a thin extrude needs a thickness greater than 0, it has {}", py_g(t))));
     }
-    Ok(match f.side.as_deref().filter(|s| !s.is_empty()).unwrap_or("center") {
-        "center" => (t / 2.0, t / 2.0),
-        "inside" => (t, 0.0),
-        "outside" => (0.0, t),
+    if let Some(w) = one_width(t, f.side.as_deref()) {
+        return Ok(w);
+    }
+    Ok(match f.side.as_deref().unwrap_or_default() {
         "twoSides" => {
             let t2 = ctx.val_or(f.thickness2.as_ref(), 0.0)?;
             if !(t2.is_finite() && t2 > 0.0) {
@@ -484,18 +558,14 @@ fn widths(ctx: &Ctx, f: &Extrude) -> FResult<(f64, f64)> {
     })
 }
 
-/// The located wall faces of a thin extrude. `regions` are left for when thin is
-/// turned off again, the wall follows `curves`.
-pub fn wall_faces(ctx: &Ctx, f: &Extrude, entry: &SketchEntry) -> FResult<Shape> {
-    let (inside, outside) = widths(ctx, f)?;
-    let names: Vec<String> =
-        entry.curves.iter().enumerate().map(|(i, c)| c.id.clone().unwrap_or_else(|| format!("#{}", i + 1))).collect();
-    let chosen: Vec<usize> = match &f.curves {
+/// The curves `ids` names, or every normal one, by index.
+pub(super) fn chosen(entry: &SketchEntry, sketch: &str, ids: Option<&[String]>) -> FResult<Vec<usize>> {
+    let chosen: Vec<usize> = match ids {
         Some(ids) if !ids.is_empty() => {
             let mut out = Vec::new();
             for id in ids {
                 let Some(i) = entry.curves.iter().position(|c| c.id.as_deref() == Some(id.as_str())) else {
-                    return Err(Fail::msg(format!("curve {id} is not in sketch {}", f.sketch)));
+                    return Err(Fail::msg(format!("curve {id} is not in sketch {sketch}")));
                 };
                 if entry.curves[i].construction {
                     return Err(Fail::msg(format!(
@@ -511,13 +581,28 @@ pub fn wall_faces(ctx: &Ctx, f: &Extrude, entry: &SketchEntry) -> FResult<Shape>
         _ => (0..entry.curves.len()).filter(|&i| !entry.curves[i].construction).collect(),
     };
     if chosen.is_empty() {
-        return Err(Fail::msg(format!("sketch {} has no curves for a thin wall", f.sketch)));
+        return Err(Fail::msg(format!("sketch {sketch} has no curves for a thin wall")));
     }
+    Ok(chosen)
+}
 
+/// Each curve's name for messages, its id or its place in the sketch.
+pub(super) fn names(entry: &SketchEntry) -> Vec<String> {
+    entry.curves.iter().enumerate().map(|(i, c)| c.id.clone().unwrap_or_else(|| format!("#{}", i + 1))).collect()
+}
+
+/// The chosen curves as links, the circles apart, and the size the tolerance scales by.
+pub(super) struct Links<'a> {
+    pub links: Vec<Link<'a>>,
+    pub circles: Vec<(&'a str, P, f64)>,
+    pub tol: f64,
+}
+
+pub(super) fn links<'a>(entry: &SketchEntry, names: &'a [String], chosen: &[usize]) -> FResult<Links<'a>> {
     let mut links: Vec<Link> = Vec::new();
-    let mut walls: Vec<Shape> = Vec::new();
+    let mut circles = Vec::new();
     let mut scale: f64 = 1.0;
-    for &i in &chosen {
+    for &i in chosen {
         let pieces = entry.curves[i].pieces.as_ref().map_err(|kind| {
             Fail::msg(format!(
                 "curve {} is a {kind}, a thin wall follows lines, arcs, circles, rectangles, polygons and slots",
@@ -542,79 +627,107 @@ pub fn wall_faces(ctx: &Ctx, f: &Extrude, entry: &SketchEntry) -> FResult<Shape>
                     let el = arc_el(a, m, b).unwrap_or(El::Line { a, b });
                     links.push(Link { el, curve: &names[i], order: links.len(), flipped: false });
                 }
-                Piece::Circle { c, r } => {
-                    if r - inside <= 1e-9 * r.max(1.0) {
-                        return Err(Fail::msg(format!(
-                            "the wall is thicker than the radius of circle {} ({} mm), make it thinner",
-                            names[i],
-                            py_g(r)
-                        )));
-                    }
-                    let disc = |rr: f64| -> FResult<Shape> {
-                        let e = kernel::edge_circle(c, rr)?;
-                        up(kernel::face_from_wire(&kernel::wire_from_edge(&e)?)?)
-                    };
-                    walls.push(kernel::boolean_op(&disc(r + outside)?, &[&disc(r - inside)?], BoolKind::Cut)?);
-                }
+                Piece::Circle { c, r } => circles.push((names[i].as_str(), c, r)),
             }
         }
     }
-    let tol = 1e-7 * scale;
-    for chain in chains(links, tol * 10.0) {
-        let mut chain = chain;
-        let what = chain.links[0].curve.to_owned();
-        let inside_left = if chain.closed {
-            let els: Vec<El> = chain.links.iter().map(|l| l.el).collect();
-            if loop_area(&els) < 0.0 {
-                chain.links.reverse();
-                for l in &mut chain.links {
-                    l.el = l.el.reversed();
-                    l.flipped = !l.flipped;
-                }
-            }
-            true
-        } else {
-            let mut turn: f64 = chain.links.iter().map(|l| l.el.turn()).sum();
-            for w in chain.links.windows(2) {
-                let p = w[0].el.b();
-                turn += cross(w[0].el.tangent_at(p), w[1].el.tangent_at(p))
-                    .atan2(dot(w[0].el.tangent_at(p), w[1].el.tangent_at(p)));
-            }
-            if turn.abs() < 1e-9 {
-                // A straight chain has no inside, so it is the left of its first curve as drawn.
-                !chain.links.iter().min_by_key(|l| l.order).is_some_and(|l| l.flipped)
-            } else {
-                turn > 0.0
-            }
-        };
-        let (dl, dr) = if inside_left { (inside, outside) } else { (outside, inside) };
-        let lp = side_path(&chain, dl)?;
-        let rp = side_path(&chain, -dr)?;
-        if chain.closed {
-            let inner = face_of(&lp, tol, &what)?;
-            let outer = face_of(&rp, tol, &what)?;
-            let inner_area = loop_area(&lp);
-            if inner_area <= 0.0 || inner_area >= loop_area(&rp) {
-                return Err(too_thick(&what, inside));
-            }
-            walls.push(kernel::boolean_op(&outer, &[&inner], BoolKind::Cut)?);
-        } else {
-            let mut outline = lp.clone();
-            let (le, re) = (lp[lp.len() - 1].b(), rp[rp.len() - 1].b());
-            outline.push(El::Line { a: le, b: re });
-            outline.extend(rp.iter().rev().map(El::reversed));
-            outline.push(El::Line { a: rp[0].a(), b: lp[0].a() });
-            walls.push(face_of(&outline, tol, &what)?);
-        }
+    Ok(Links { links, circles, tol: 1e-7 * scale })
+}
+
+/// Whether an open chain's inside lies left of its travel.
+fn inside_left(chain: &Chain) -> bool {
+    let mut turn: f64 = chain.links.iter().map(|l| l.el.turn()).sum();
+    for w in chain.links.windows(2) {
+        let p = w[0].el.b();
+        turn += cross(w[0].el.tangent_at(p), w[1].el.tangent_at(p))
+            .atan2(dot(w[0].el.tangent_at(p), w[1].el.tangent_at(p)));
     }
+    if turn.abs() < 1e-9 {
+        // A straight chain has no inside, so it is the left of its first curve as drawn.
+        !chain.links.iter().min_by_key(|l| l.order).is_some_and(|l| l.flipped)
+    } else {
+        turn > 0.0
+    }
+}
+
+/// The widths left and right of an open chain's travel.
+pub(super) fn sides_of(chain: &Chain, inside: f64, outside: f64) -> (f64, f64) {
+    if inside_left(chain) {
+        (inside, outside)
+    } else {
+        (outside, inside)
+    }
+}
+
+/// The flat wall along an open chain, `dl` left and `dr` right of its travel, and the short edge closing each end.
+pub(super) fn open_wall(chain: &Chain, dl: f64, dr: f64, tol: f64) -> FResult<(Shape, [[P; 2]; 2])> {
+    let lp = side_path(chain, dl)?;
+    let rp = side_path(chain, -dr)?;
+    let caps = [[rp[0].a(), lp[0].a()], [lp[lp.len() - 1].b(), rp[rp.len() - 1].b()]];
+    let mut outline = lp;
+    outline.push(El::Line { a: caps[1][0], b: caps[1][1] });
+    outline.extend(rp.iter().rev().map(El::reversed));
+    outline.push(El::Line { a: caps[0][0], b: caps[0][1] });
+    Ok((face_of(&outline, tol, chain.links[0].curve)?, caps))
+}
+
+/// Walls that touch or cross as one flat shape.
+pub(super) fn fused(walls: &[Shape], sketch: &str) -> FResult<Shape> {
     let faces: Vec<Shape> = walls.iter().flat_map(|w| kernel::subshapes(w, Kind::Face)).collect();
-    let fused = match faces.as_slice() {
-        [] => return Err(Fail::msg(format!("sketch {} has no curves for a thin wall", f.sketch))),
+    Ok(match faces.as_slice() {
+        [] => return Err(Fail::msg(format!("sketch {sketch} has no curves for a thin wall"))),
         [one] => one.clone(),
         [first, rest @ ..] => {
             let tools: Vec<&Shape> = rest.iter().collect();
             kernel::clean(&kernel::boolean_op(first, &tools, BoolKind::Fuse)?)?
         }
-    };
-    Ok(entry.plane.locate(&fused)?)
+    })
+}
+
+/// The located wall faces of a thin extrude. `regions` are left for when thin is
+/// turned off again, the wall follows `curves`.
+pub fn wall_faces(ctx: &Ctx, f: &Extrude, entry: &SketchEntry) -> FResult<Shape> {
+    let (inside, outside) = widths(ctx, f)?;
+    let names = names(entry);
+    let Links { links, circles, tol } = links(entry, &names, &chosen(entry, &f.sketch, f.curves.as_deref())?)?;
+    let mut walls: Vec<Shape> = Vec::new();
+    for (name, c, r) in circles {
+        if r - inside <= 1e-9 * r.max(1.0) {
+            return Err(Fail::msg(format!(
+                "the wall is thicker than the radius of circle {name} ({} mm), make it thinner",
+                py_g(r)
+            )));
+        }
+        let disc = |rr: f64| -> FResult<Shape> {
+            let e = kernel::edge_circle(c, rr)?;
+            up(kernel::face_from_wire(&kernel::wire_from_edge(&e)?)?)
+        };
+        walls.push(kernel::boolean_op(&disc(r + outside)?, &[&disc(r - inside)?], BoolKind::Cut)?);
+    }
+    for mut chain in chains(links, tol * 10.0) {
+        if !chain.closed {
+            let (dl, dr) = sides_of(&chain, inside, outside);
+            walls.push(open_wall(&chain, dl, dr, tol)?.0);
+            continue;
+        }
+        let what = chain.links[0].curve;
+        let els: Vec<El> = chain.links.iter().map(|l| l.el).collect();
+        if loop_area(&els) < 0.0 {
+            chain.links.reverse();
+            for l in &mut chain.links {
+                l.el = l.el.reversed();
+                l.flipped = !l.flipped;
+            }
+        }
+        let lp = side_path(&chain, inside)?;
+        let rp = side_path(&chain, -outside)?;
+        let inner = face_of(&lp, tol, what)?;
+        let outer = face_of(&rp, tol, what)?;
+        let inner_area = loop_area(&lp);
+        if inner_area <= 0.0 || inner_area >= loop_area(&rp) {
+            return Err(too_thick(what, inside));
+        }
+        walls.push(kernel::boolean_op(&outer, &[&inner], BoolKind::Cut)?);
+    }
+    Ok(entry.plane.locate(&fused(&walls, &f.sketch)?)?)
 }

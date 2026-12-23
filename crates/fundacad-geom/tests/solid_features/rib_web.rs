@@ -1,0 +1,438 @@
+//! Rib and web: exact volumes against walls worked out by hand, off the origin and turned in space, and every refusal.
+
+use fundacad_core::CadDocument;
+use fundacad_geom::builder::{self, NoWatch, Rebuild};
+use fundacad_geom::kernel;
+use fundacad_isolated_test::isolated_test as test;
+use serde_json::{json, Value};
+
+fn build(params: Value, features: Vec<Value>) -> Rebuild {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let doc = json!({ "parameters": params, "features": features });
+    let typed: CadDocument = serde_json::from_value(doc.clone()).expect("document parses");
+    builder::rebuild(&typed, &doc, &NoWatch).expect("not cancelled")
+}
+
+fn ok(r: &Rebuild) {
+    let errors: Vec<&String> = r.errors.iter().map(|e| &e.message).collect();
+    assert!(errors.is_empty(), "errors: {errors:?}");
+}
+
+fn vol(r: &Rebuild, i: usize) -> f64 {
+    kernel::volume_precise(&r.bodies[i].shape)
+}
+
+/// The volume a feature list's last step adds, with the body checked to be one sound solid under its old id.
+#[track_caller]
+fn added(params: Value, features: Vec<Value>) -> f64 {
+    let before = build(params.clone(), features[..features.len() - 1].to_vec());
+    ok(&before);
+    let after = build(params, features);
+    ok(&after);
+    assert_eq!(after.bodies.len(), before.bodies.len());
+    let ids = |r: &Rebuild| r.bodies.iter().map(|b| b.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&after), ids(&before));
+    for (a, b) in after.bodies.iter().zip(&before.bodies) {
+        assert_eq!(kernel::count(&a.shape, kernel::Kind::Solid), kernel::count(&b.shape, kernel::Kind::Solid));
+        assert_eq!(kernel::open_edge_count(&a.shape), 0);
+    }
+    (0..after.bodies.len()).map(|i| vol(&after, i) - vol(&before, i)).sum()
+}
+
+#[track_caller]
+fn near(a: f64, b: f64) {
+    assert!((a - b).abs() < 2e-3, "{a} != {b}");
+}
+
+#[track_caller]
+fn refused(features: Vec<Value>, part: &str) {
+    let r = build(json!({}), features);
+    assert!(
+        r.errors.iter().any(|e| e.message.contains(part)),
+        "wanted {part:?}, got {:?}",
+        r.errors.iter().map(|e| &e.message).collect::<Vec<_>>()
+    );
+}
+
+fn line(id: &str, a: [f64; 2], b: [f64; 2]) -> Value {
+    json!({"id": id, "type": "line", "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1]})
+}
+
+fn rect(id: &str, x: f64, y: f64, w: f64, h: f64) -> Value {
+    json!({"id": id, "type": "rectangle", "x": x, "y": y, "width": w, "height": h})
+}
+
+fn sketch(id: &str, plane: &Value, ents: Vec<Value>) -> Value {
+    json!({"id": id, "type": "sketch", "plane": plane, "entities": ents})
+}
+
+fn plane(o: [f64; 3], n: [f64; 3], x: [f64; 3]) -> Value {
+    json!({"origin": o, "normal": n, "xdir": x})
+}
+
+/// A plane standing on edge off the origin, and one turned out of every world plane.
+fn upright() -> Value {
+    plane([40.0, -15.0, 7.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0])
+}
+fn turned() -> Value {
+    plane([-21.0, 33.0, 12.0], [2.0 / 3.0, -2.0 / 3.0, 1.0 / 3.0], [1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0])
+}
+
+/// An L bracket with 5 mm flanges and its inner corner at the sketch's origin, 40 wide across the sketch.
+fn bracket(p: &Value) -> Vec<Value> {
+    let pts = [[-5., -5.], [50., -5.], [50., 0.], [0., 0.], [0., 45.], [-5., 45.]];
+    let ents = (0..6).map(|i| line(&format!("e{i}"), pts[i], pts[(i + 1) % 6])).collect();
+    vec![
+        sketch("s1", p, ents),
+        json!({"id": "x1", "type": "extrude", "sketch": "s1", "distance": 20, "symmetric": true, "operation": "new"}),
+    ]
+}
+
+fn rib(extra: Value) -> Value {
+    let mut f = json!({"id": "r1", "type": "rib", "sketch": "s2", "kind": "rib", "thickness": 4});
+    for (k, v) in extra.as_object().unwrap() {
+        f[k] = v.clone();
+    }
+    f
+}
+
+fn web(extra: Value) -> Value {
+    let mut f = rib(extra);
+    f["kind"] = json!("web");
+    f
+}
+
+fn plus(mut base: Vec<Value>, more: Vec<Value>) -> Vec<Value> {
+    base.extend(more);
+    base
+}
+
+fn gusset(p: &Value, ends: [[f64; 2]; 2], extra: Value) -> Vec<Value> {
+    plus(bracket(p), vec![sketch("s2", p, vec![line("g", ends[0], ends[1])]), rib(extra)])
+}
+
+#[test]
+fn a_gusset_is_the_triangle_times_its_thickness_wherever_the_bracket_stands() {
+    for p in [upright(), turned()] {
+        near(added(json!({}), gusset(&p, [[0., 30.], [24., 0.]], json!({}))), 30.0 * 24.0 / 2.0 * 4.0);
+        near(added(json!({}), gusset(&p, [[24., 0.], [0., 30.]], json!({}))), 30.0 * 24.0 / 2.0 * 4.0);
+    }
+}
+
+#[test]
+fn ends_a_millimetre_short_or_inside_the_part_give_the_same_gusset() {
+    let (u, v) = (24.0 / 1476f64.sqrt(), -30.0 / 1476f64.sqrt());
+    let short = [[u, 30.0 + v], [24.0 - u, -v]];
+    let inside = [[-u, 30.0 - v], [24.0 + u, v]];
+    for ends in [short, inside] {
+        near(added(json!({}), gusset(&turned(), ends, json!({}))), 1440.0);
+    }
+}
+
+#[test]
+fn each_side_of_a_rib_lies_on_its_side_of_the_sketch() {
+    for (side, lo, hi) in [("center", -2.0, 2.0), ("inside", 0.0, 4.0), ("outside", -4.0, 0.0)] {
+        let p = upright();
+        let f = gusset(&p, [[0., 30.], [24., 0.]], json!({"side": side}));
+        near(added(json!({}), f.clone()), 1440.0);
+        let r = build(json!({}), f);
+        // The middle of the triangle, across the sketch along its normal, which points to -y.
+        for w in [-3.0, -1.0, 1.0, 3.0] {
+            let got = kernel::point_inside(&r.bodies[0].shape, [40.0 + 8.0, -15.0 - w, 7.0 + 10.0], 1e-6);
+            assert_eq!(got, lo < w && w < hi, "{side} at {w}");
+        }
+    }
+}
+
+#[test]
+fn a_rib_flush_with_the_side_of_the_part_builds() {
+    let p = plane([40.0, 5.0, 7.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]);
+    let f = plus(
+        bracket(&upright()),
+        vec![sketch("s2", &p, vec![line("g", [0., 30.], [24., 0.])]), rib(json!({"side": "inside"}))],
+    );
+    near(added(json!({}), f), 1440.0);
+}
+
+#[test]
+fn a_bolt_hole_under_a_gusset_stays_empty() {
+    for d in [3.0, 9.0] {
+        let hole = plus(
+            bracket(&upright()),
+            vec![
+                sketch(
+                    "s3",
+                    &plane([0., 0., 7.0], [0., 0., 1.], [1., 0., 0.]),
+                    vec![json!({"id": "c", "type": "circle", "x": 51, "y": -15, "radius": d / 2.0})],
+                ),
+                json!({"id": "x3", "type": "extrude", "sketch": "s3", "distance": 6, "symmetric": true, "operation": "cut"}),
+                sketch("s2", &upright(), vec![line("g", [0., 30.], [24., 0.])]),
+                rib(json!({})),
+            ],
+        );
+        near(added(json!({}), hole), 1440.0);
+    }
+}
+
+#[test]
+fn a_rib_meets_a_round_wall_without_a_gap() {
+    // A post of radius 10 on a plate, its axis at the sketch's x = 0. The room is under the line from (10, 20) to
+    // (30, 0), less what the round wall gives back at each z across the 4 mm thickness.
+    let p = plane([12.0, -9.0, 3.0], [0., 0., 1.], [1., 0., 0.]);
+    let up = plane([12.0, -9.0, 3.0], [0., -1., 0.], [1., 0., 0.]);
+    let f = vec![
+        sketch("s1", &p, vec![rect("a", 0., 0., 80., 60.)]),
+        json!({"id": "x1", "type": "extrude", "sketch": "s1", "distance": -5, "operation": "new"}),
+        sketch("s4", &p, vec![json!({"id": "c", "type": "circle", "x": 0, "y": 0, "radius": 10})]),
+        json!({"id": "x4", "type": "extrude", "sketch": "s4", "distance": 40, "operation": "join"}),
+        sketch("s2", &up, vec![line("g", [11., 19.], [29., 1.])]),
+        rib(json!({})),
+    ];
+    let steps = 20000;
+    let want: f64 = (0..steps)
+        .map(|i| {
+            let y = -2.0 + 4.0 * (f64::from(i) + 0.5) / f64::from(steps);
+            let run = 30.0 - (100.0 - y * y).sqrt();
+            run * run / 2.0
+        })
+        .sum::<f64>()
+        * 4.0
+        / f64::from(steps);
+    near(added(json!({}), f.clone()), want);
+    // A hole through the post, its mouth behind the wall.
+    let side = plane([12.0, -9.0, 9.0], [1., 0., 0.], [0., 1., 0.]);
+    for r in [1.0, 3.0] {
+        let mut drilled = f[..4].to_vec();
+        drilled.push(sketch("s5", &side, vec![json!({"id": "c", "type": "circle", "x": 0, "y": 0, "radius": r})]));
+        drilled.push(json!({"id": "x5", "type": "extrude", "sketch": "s5", "distance": 20, "symmetric": true, "operation": "cut"}));
+        drilled.extend(f[4..].to_vec());
+        near(added(json!({}), drilled), want);
+    }
+}
+
+#[test]
+fn a_rib_along_an_arc_fills_under_the_arc() {
+    // A quarter round from (0, 30) to (30, 0) bulging to the corner, its centre at (30, 30).
+    let k = 30.0 - 30.0 / 2f64.sqrt();
+    let arc = json!({"id": "g", "type": "arc", "x1": 0, "y1": 30, "mx": k, "my": k, "x2": 30, "y2": 0});
+    let f = plus(bracket(&turned()), vec![sketch("s2", &turned(), vec![arc]), rib(json!({}))]);
+    near(added(json!({}), f), 900.0 * (1.0 - std::f64::consts::FRAC_PI_4) * 4.0);
+}
+
+#[test]
+fn a_part_that_falls_away_under_the_line_leaves_no_gap() {
+    // A dovetail groove, 20 wide at the mouth, 40 at its floor 10 down, and a line across just below the mouth.
+    let p = turned();
+    let pts = [[-40., -20.], [40., -20.], [40., 0.], [10., 0.], [20., -10.], [-20., -10.], [-10., 0.], [-40., 0.]];
+    let ents = (0..8).map(|i| line(&format!("e{i}"), pts[i], pts[(i + 1) % 8])).collect();
+    let f = vec![
+        sketch("s1", &p, ents),
+        json!({"id": "x1", "type": "extrude", "sketch": "s1", "distance": 20, "symmetric": true, "operation": "new"}),
+        sketch("s2", &p, vec![line("m", [-10., -1.], [10., -1.])]),
+        rib(json!({})),
+    ];
+    near(added(json!({}), f), (22.0 + 40.0) / 2.0 * 9.0 * 4.0);
+}
+
+/// A box 80 by 60 outside, walls 5, floor 4 and rim at height 30, open at the top, placed by `p` at its middle.
+fn open_box(p: &Value) -> Vec<Value> {
+    vec![
+        sketch("s1", p, vec![rect("a", 0., 0., 80., 60.)]),
+        json!({"id": "x1", "type": "extrude", "sketch": "s1", "distance": -30, "operation": "new"}),
+        sketch("s4", p, vec![rect("b", 0., 0., 70., 50.)]),
+        json!({"id": "x4", "type": "extrude", "sketch": "s4", "distance": -26, "operation": "cut"}),
+    ]
+}
+
+fn cross(reach: f64) -> Vec<Value> {
+    vec![line("h", [-reach, 3.], [reach, 3.]), line("v", [6., 10.0 - reach], [6., reach - 10.0])]
+}
+
+#[test]
+fn a_web_cross_runs_down_to_the_floor_of_an_open_box() {
+    // Walls 70 and 50 long and 4 thick, sharing one 4 by 4 square, 26 deep.
+    let want = (70.0 * 4.0 + 50.0 * 4.0 - 16.0) * 26.0;
+    for p in [plane([5., 60., 31.], [0., 0., 1.], [0.6, 0.8, 0.]), turned()] {
+        for reach in [35.0, 34.0, 37.0] {
+            near(added(json!({}), plus(open_box(&p), vec![sketch("s2", &p, cross(reach)), web(json!({}))])), want);
+        }
+    }
+}
+
+#[test]
+fn a_slanted_web_meets_flat_and_round_walls_over_its_whole_width() {
+    let p = turned();
+    let f = plus(open_box(&p), vec![sketch("s2", &p, vec![line("h", [-33., -10.], [34., 10.])]), web(json!({}))]);
+    near(added(json!({}), f), 70.0 * 4.0 * (1.0 + (20f64 / 67.0).powi(2)).sqrt() * 26.0);
+
+    let bore = vec![
+        sketch("s1", &p, vec![rect("a", 0., 0., 80., 60.)]),
+        json!({"id": "x1", "type": "extrude", "sketch": "s1", "distance": -30, "operation": "new"}),
+        sketch("s4", &p, vec![json!({"id": "b", "type": "circle", "x": 3, "y": 2, "radius": 20})]),
+        json!({"id": "x4", "type": "extrude", "sketch": "s4", "distance": -26, "operation": "cut"}),
+        sketch("s2", &p, vec![line("h", [-16., 2.], [22., 2.])]),
+        web(json!({})),
+    ];
+    let half = 2.0 * 396f64.sqrt() + 400.0 * (0.1f64).asin();
+    near(added(json!({}), bore), 2.0 * half * 26.0);
+}
+
+#[test]
+fn a_web_drawn_the_other_way_up_still_finds_the_floor_and_a_depth_stops_it() {
+    let p = plane([5., 60., 31.], [0., 0., 1.], [0.6, 0.8, 0.]);
+    let mirrored = plane([5., 60., 31.], [0., 0., -1.], [0.6, 0.8, 0.]);
+    let l = vec![line("h", [-34., 3.], [34., 3.])];
+    near(
+        added(json!({}), plus(open_box(&p), vec![sketch("s2", &mirrored, l.clone()), web(json!({}))])),
+        70.0 * 4.0 * 26.0,
+    );
+    near(added(json!({}), plus(open_box(&p), vec![sketch("s2", &p, l), web(json!({"depth": 10}))])), 70.0 * 4.0 * 10.0);
+}
+
+#[test]
+fn a_web_over_a_hole_or_a_pocket_stops_at_the_floor() {
+    let p = turned();
+    let want = (70.0 * 4.0 + 50.0 * 4.0 - 16.0) * 26.0;
+    // One under the crossing, one under the end of nothing, wider and narrower than the wall, through and blind.
+    for (x, y, r, d) in [(6.0, 3.0, 5.0, -40), (-20.0, 4.0, 1.0, -40), (-20.0, 4.0, 6.0, -28), (6.0, 3.0, 1.2, -28)] {
+        let f = plus(
+            open_box(&p),
+            vec![
+                sketch("s3", &p, vec![json!({"id": "c", "type": "circle", "x": x, "y": y, "radius": r})]),
+                json!({"id": "x3", "type": "extrude", "sketch": "s3", "distance": d, "operation": "cut"}),
+                sketch("s2", &p, cross(34.0)),
+                web(json!({})),
+            ],
+        );
+        near(added(json!({}), f), want);
+    }
+}
+
+#[test]
+fn a_web_steps_down_with_the_floor() {
+    let p = plane([5., 60., 31.], [0., 0., 1.], [0.6, 0.8, 0.]);
+    // A 20 wide step 6 high against the wall at x = -35.
+    let f = plus(
+        open_box(&p),
+        vec![
+            sketch("s3", &p, vec![rect("c", -25., 0., 20., 50.)]),
+            json!({"id": "x3", "type": "extrude", "sketch": "s3", "distance": -10, "startType": "offset", "startOffset": -20, "operation": "join"}),
+            sketch("s2", &p, vec![line("h", [-34., 3.], [34., 3.])]),
+            web(json!({})),
+        ],
+    );
+    near(added(json!({}), f), (20.0 * 20.0 + 50.0 * 26.0) * 4.0);
+}
+
+#[test]
+fn a_free_standing_web_keeps_its_ends_and_each_side_moves_it() {
+    let p = plane([5., 60., 31.], [0., 0., 1.], [1., 0., 0.]);
+    let q = plane([5., 60., 43.], [0., 0., 1.], [1., 0., 0.]);
+    for (side, y0) in [("center", -2.0), ("inside", 0.0), ("outside", -4.0)] {
+        let f = vec![
+            sketch("s1", &p, vec![rect("a", 0., 0., 80., 60.)]),
+            json!({"id": "x1", "type": "extrude", "sketch": "s1", "distance": -5, "operation": "new"}),
+            sketch("s2", &q, vec![line("h", [-10., 3.], [20., 3.])]),
+            web(json!({"side": side})),
+        ];
+        near(added(json!({}), f.clone()), 30.0 * 4.0 * 12.0);
+        let r = build(json!({}), f);
+        for w in [-3.0, -1.0, 1.0, 3.0] {
+            let got = kernel::point_inside(&r.bodies[0].shape, [5.0, 63.0 + w, 37.0], 1e-6);
+            assert_eq!(got, y0 < w && w < y0 + 4.0, "{side} at {w}");
+        }
+    }
+}
+
+#[test]
+fn flip_fills_the_other_way() {
+    // A tube 40 by 40 outside with 5 walls, a line across its middle has a closed room on both sides.
+    let p = turned();
+    let tube = vec![
+        sketch("s1", &p, vec![rect("a", 0., 0., 40., 40.)]),
+        json!({"id": "x1", "type": "extrude", "sketch": "s1", "distance": 20, "symmetric": true, "operation": "new"}),
+        sketch("s4", &p, vec![rect("b", 0., 0., 30., 30.)]),
+        json!({"id": "x4", "type": "extrude", "sketch": "s4", "distance": 30, "symmetric": true, "operation": "cut"}),
+    ];
+    let l = sketch("s2", &p, vec![line("m", [-15., 5.], [15., 5.])]);
+    let a = added(json!({}), plus(tube.clone(), vec![l.clone(), rib(json!({}))]));
+    let b = added(json!({}), plus(tube, vec![l, rib(json!({"flip": true}))]));
+    near(a, 30.0 * 10.0 * 4.0);
+    near(b, 30.0 * 20.0 * 4.0);
+}
+
+#[test]
+fn the_named_body_gets_the_rib_and_a_parameter_drives_it() {
+    let far = json!({"id": "bx", "type": "box", "length": 5, "width": 5, "height": 5});
+    let f = plus(vec![far], gusset(&upright(), [[0., 30.], [24., 0.]], json!({"thickness": "t"})));
+    for t in [2.5, 6.0] {
+        near(added(json!({"t": t}), f.clone()), 360.0 * t);
+    }
+}
+
+#[test]
+fn a_fillet_on_the_ribs_edge_survives_a_new_thickness() {
+    let mut f = gusset(&upright(), [[0., 30.], [24., 0.]], json!({"thickness": "t"}));
+    // The long edge of the sloped face on the +y side.
+    let probe = build(json!({"t": 4}), f.clone());
+    ok(&probe);
+    f.push(json!({"id": "fl", "type": "fillet", "radius": 0.5,
+        "edges": [{"kind": "edge", "by": "nearest", "point": [52.0, -13.0, 22.0], "body": probe.bodies[0].id}]}));
+    let mut cut = Vec::new();
+    for t in [4.0, 5.0] {
+        let mut plain = f.clone();
+        plain.pop();
+        let (a, b) = (build(json!({"t": t}), plain), build(json!({"t": t}), f.clone()));
+        ok(&b);
+        cut.push(vol(&a, 0) - vol(&b, 0));
+    }
+    // (1 - pi / 4) r^2 along a 38.4 mm edge, the ends run into the flanges.
+    for c in &cut {
+        assert!((c - 0.0536505 * 38.42).abs() < 0.1, "{cut:?}");
+    }
+}
+
+#[test]
+fn a_rib_can_be_patterned() {
+    let mut f = gusset(&upright(), [[0., 30.], [24., 0.]], json!({}));
+    f.push(json!({"id": "p1", "type": "patternLinear", "features": ["r1"], "axis": "Y", "count": 2, "spacing": 10}));
+    near(added(json!({}), f), 1440.0);
+}
+
+#[test]
+fn a_rib_that_cannot_be_built_says_why() {
+    let p = upright();
+    let ends = [[0., 30.], [24., 0.]];
+    refused(gusset(&p, [[30., 30.], [40., 30.]], json!({})), "never meets the part");
+    refused(gusset(&p, ends, json!({"flip": true})), "no closed room");
+    refused(gusset(&p, ends, json!({"thickness": 0})), "a rib needs a thickness greater than 0, it has 0");
+    refused(gusset(&p, ends, json!({"thickness": -2})), "a rib needs a thickness greater than 0, it has -2");
+    refused(gusset(&p, ends, json!({"thickness": 44})), "no closed room");
+    refused(gusset(&p, ends, json!({"depth": 0})), "a rib needs a depth greater than 0");
+    refused(gusset(&p, ends, json!({"side": "twoSides"})), "is not one of center, inside or outside");
+    refused(gusset(&p, ends, json!({"kind": "fin"})), "is not rib or web");
+    refused(gusset(&p, ends, json!({"body": "body9"})), "no body called body9");
+    refused(
+        plus(bracket(&p), vec![sketch("s2", &p, vec![rect("q", 20., 20., 5., 5.)]), rib(json!({}))]),
+        "only closed areas",
+    );
+}
+
+#[test]
+fn a_web_that_cannot_be_built_says_why() {
+    let p = turned();
+    let at = |ents: Vec<Value>, extra: Value| plus(open_box(&p), vec![sketch("s2", &p, ents), web(extra)]);
+    refused(at(vec![line("h", [60., 0.], [70., 10.])], json!({})), "never meets the part");
+    refused(at(vec![line("h", [-34., 0.], [34., 0.])], json!({"flip": true})), "never meets the part");
+    refused(
+        at(vec![line("h", [-34., 0.], [34., 0.])], json!({"thickness": 0})),
+        "a web needs a thickness greater than 0, it has 0",
+    );
+    refused(
+        at(vec![json!({"id": "c", "type": "circle", "x": 0, "y": 0, "radius": 9})], json!({})),
+        "only closed areas",
+    );
+    // Past the edge of the box the wall would fall for ever.
+    refused(at(vec![line("h", [38., 0.], [60., 0.])], json!({})), "no closed room");
+}

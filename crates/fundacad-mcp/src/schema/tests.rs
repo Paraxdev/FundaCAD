@@ -236,7 +236,12 @@ fn a_type_quotes_a_shared_note_by_its_first_line_and_the_lines_naming_it() {
     assert!(!one.contains("bounding boxes"), "a line that only says boxes was kept for box: {one}");
     let extrude = s::schema_text(Some("extrude"));
     assert!(extrude.contains("On extrude and sweep `operation` is REQUIRED"), "{extrude}");
+    let rib = s::schema_text(Some("rib"));
+    for said in ["  kind:", "  thickness:", "  depth:", "  flip:", "  side:", "  body:", "  curves:"] {
+        assert!(rib.contains(said), "{said} is not in {rib}");
+    }
     let overview = s::schema_text(None);
+    assert!(overview.contains("rib"));
     assert!(overview.contains(operation) && overview.contains(s::common()["targets"].as_str().expect("shared")));
     assert!(one.len() < 1100, "schema box is {} bytes", one.len());
 }

@@ -144,6 +144,8 @@ fn a_boolean_without_its_own_hidden_set_reads_visibility() {
     assert!(!reads(json!({"id": "b", "type": "box", "operation": "new"})));
     assert!(!reads(json!({"id": "b", "type": "box"})));
     assert!(!reads(json!({"id": "e", "type": "extrude", "operation": "cut", "hiddenBodies": []})));
+    assert!(reads(json!({"id": "r", "type": "rib", "kind": "web"})));
+    assert!(!reads(json!({"id": "r", "type": "rib", "kind": "web", "body": "body1"})));
     let plugins = HashMap::from([("texture".into(), "v1".into())]);
     let doc = |vis: Value| json!({"bodyVisibility": vis, "features": [{"id": "t", "type": "texture"}]});
     let mut memo = HashMap::new();

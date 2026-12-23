@@ -26,6 +26,21 @@ fn leaves(shape: &Shape, out: &mut Vec<Shape>) {
     }
 }
 
+/// The pieces of `shape` the tool's surface parts it into, uncleaned, so two pieces share the face between them.
+pub(crate) fn split_by(shape: &Shape, tool: &Shape) -> FResult<Vec<Shape>> {
+    raw_boolean(BooleanKind::Split, shape, tool)
+}
+
+/// What `kind` leaves of `shape`, with no clean and no check of the volume, so an edge can be the shape.
+pub(crate) fn raw_boolean(kind: BooleanKind, shape: &Shape, tool: &Shape) -> FResult<Vec<Shape>> {
+    let internal = |e: opencascade::Error| Fail::Internal(super::solid_ops::occt_class(&e));
+    let op = BooleanOp::run(kind, [shape], [tool], BooleanOptions::default(), &ProgressRange::detached())
+        .map_err(internal)?;
+    let mut parts = Vec::new();
+    leaves(&op.shape().map_err(internal)?, &mut parts);
+    Ok(parts)
+}
+
 /// build123d `Shape.split(Plane)`: the pieces on the plane's normal side, and the rest.
 pub(crate) fn split_by_plane(
     shape: &Shape,
@@ -33,13 +48,8 @@ pub(crate) fn split_by_plane(
     normal: DVec3,
     xdir: DVec3,
 ) -> FResult<(Vec<Shape>, Vec<Shape>)> {
-    let internal = |e: opencascade::Error| Fail::Internal(super::solid_ops::occt_class(&e));
-    let tool = Shape::plane_face(origin, normal, xdir).map_err(internal)?;
-    let op =
-        BooleanOp::run(BooleanKind::Split, [shape], [&tool], BooleanOptions::default(), &ProgressRange::detached())
-            .map_err(internal)?;
-    let mut parts = Vec::new();
-    leaves(&op.shape().map_err(internal)?, &mut parts);
+    let tool = Shape::plane_face(origin, normal, xdir).map_err(|e| Fail::Internal(super::solid_ops::occt_class(&e)))?;
+    let parts = split_by(shape, &tool)?;
     let (mut tops, mut bottoms) = (Vec::new(), Vec::new());
     for p in parts {
         let c = kernel::center_of_mass(&p).map_or(DVec3::ZERO, DVec3::from);

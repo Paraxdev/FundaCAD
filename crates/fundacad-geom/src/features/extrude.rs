@@ -122,15 +122,8 @@ impl End<'_> {
 /// How far the farthest corner of the target bodies lies from `o` along `dir`.
 fn reach(ctx: &Ctx, f: &Extrude, o: DVec3, dir: DVec3) -> f64 {
     let wanted: Option<HashSet<&str>> = f.targets.as_ref().map(|t| t.iter().map(String::as_str).collect());
-    ctx.bodies
-        .iter()
-        .filter(|b| wanted.as_ref().map_or(true, |w| w.contains(b.id.as_str())))
-        .filter_map(|b| kernel::bbox(b.shape()))
-        .flat_map(|b| {
-            (0..8usize).map(move |i| dvec3(b[(i & 1) * 3], b[1 + ((i >> 1) & 1) * 3], b[2 + ((i >> 2) & 1) * 3]))
-        })
-        .map(|c| (c - o).dot(dir))
-        .fold(f64::NEG_INFINITY, f64::max)
+    let bodies = ctx.bodies.iter().filter(|b| wanted.as_ref().map_or(true, |w| w.contains(b.id.as_str())));
+    extent::reach(bodies.map(|b| b.shape()), o, dir)
 }
 
 /// A distance along the faces, or the travel from `o` along `n` to a target.

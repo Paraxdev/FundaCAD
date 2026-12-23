@@ -281,6 +281,7 @@
     "shell": [["thickness", "length"]],
     "offsetFace": [["distance", "length"]],
     "thicken": [["thickness", "length"]],
+    "rib": [["thickness", "length"], ["depth", "length"]],
     "draft": [["angle", "angle"]],
     "textOnFace": [["height", "length"], ["depth", "length"], ["angle", "angle"]],
     "thread": [["pitch", "length"], ["starts", "count"], ["offset", "length"], ["length", "length"], ["clearance", "length"]],
