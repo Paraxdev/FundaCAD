@@ -191,7 +191,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
   var o = ph.o;
   var d = ph.d;
   var bent = false;
-  var channel = 3u;
+  var hue = -1.0;
   var touch_o = vec3f(0.0);
   var touch_inst = 0u;
   var touch_t = 0.0;
@@ -248,11 +248,11 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
     }
     var ior = m.pbr.w;
     if (m.coat.z > 0.0) {
-      if (channel == 3u) {
-        channel = min(u32(rnd() * 3.0), 2u);
-        thr *= select(vec3f(0.0), vec3f(3.0), vec3u(channel) == vec3u(0u, 1u, 2u));
+      if (hue < 0.0) {
+        hue = rnd();
+        thr *= hue_rgb(hue);
       }
-      ior += (f32(channel) - 1.0) * (ior - 1.0) * 0.025 * m.coat.z;
+      ior = hue_ior(ior, m.coat.z, hue);
     }
     let thin = (flags & THIN) != 0u;
     let eta = select(select(ior, 1.0 / ior, sf.front), 1.0 / ior, thin);

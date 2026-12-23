@@ -378,12 +378,22 @@ fn backdrop(d: vec3f) -> vec3f {
   return select(sky, u.background.rgb, u.background.w > 0.0 && u.n_lights.w == 0u);
 }
 fn mis(a: f32, b: f32) -> f32 { return a * a / (a * a + b * b); }
-// A dispersed path carries one channel at three times its weight, so it is held to the
-// light it stands for, else green, the brightest by luminance, is clamped most and glass turns purple.
+// The colour a path at `hue`, 0 the red end and 1 the blue, carries for white light: each channel's mean over the
+// range is 1.
+fn hue_rgb(hue: f32) -> vec3f {
+  let c = cos(PI * hue);
+  let c2 = c * c;
+  return vec3f(select(0.0, 4.0 * c2, hue < 0.5), 2.0 - 2.0 * c2, select(4.0 * c2, 0.0, hue < 0.5));
+}
+// A colour's index of refraction, `ior` in the middle of the range.
+fn hue_ior(ior: f32, dispersion: f32, hue: f32) -> f32 {
+  return ior + (2.0 * hue - 1.0) * (ior - 1.0) * 0.025 * dispersion;
+}
+// `white` is the luminance white light has on this path, 1 unless it is dispersed: a dispersed path is held to the
+// light it stands for, else the hues bright by luminance are clamped most and glass turns purple.
 // indirect picks the clamp: tone.w for light that took a bounce, clamps.x for direct light.
-fn add(c: vec3f, indirect: bool, clamp_on: bool, channel: u32) -> vec3f {
-  var l = lum(c);
-  if (channel < 3u) { l = c[channel] / 3.0; }
+fn add(c: vec3f, indirect: bool, clamp_on: bool, white: f32) -> vec3f {
+  let l = lum(c) / white;
   let k = select(u.clamps.x, u.tone.w, indirect);
   if (clamp_on && l > k) { return c * (k / l); }
   return c;
@@ -898,7 +908,9 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
   }
   var thr = vec3f(1.0);
   var col = vec3f(0.0);
-  var channel = 3u;
+  // The path's place in the spectrum once glass dispersed it, below 0 before.
+  var hue = -1.0;
+  var white = 1.0;
   let est = (u.flags >> 1u) & 3u;
   let clamp_on = est == 0u;
   // 0 from the camera, below 0 from a scatter with no light sample, else the
@@ -951,7 +963,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     if (!h.ok) { h = trace(o, d, 1e30, false, mask); }
     // Lamps are not seen by the camera and block nothing.
     if (last_pdf != 0.0 && u.lamp_n.x > 0u && !skip_p) {
-      col += add(thr * lamps_along(o, d, select(1e30, h.t, h.ok), last_pdf, est), b >= 2u || lone, clamp_on, channel);
+      col += add(thr * lamps_along(o, d, select(1e30, h.t, h.ok), last_pdf, est), b >= 2u || lone, clamp_on, white);
     }
     // Through glass the camera still sees what it sees around it: the ground, from above only, and the backdrop,
     // else a clear body looking down shows the lower sky instead of the floor beside it. last_pdf stays 0 past a
@@ -972,12 +984,12 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
         // Straight from the camera the backdrop is exact, through glass it is light like any other.
         let raw = last_pdf == 0.0;
         // The discs are not in the backdrop; seen in or through glass they are its highlights.
-        if (!raw && !on_ground) { col += add(thr * discs(d).rgb, b >= 2u || lone, clamp_on, channel); }
+        if (!raw && !on_ground) { col += add(thr * discs(d).rgb, b >= 2u || lone, clamp_on, white); }
         if (on_ground) {
           let edge = max(abs(crossed.x - u.ground0.x), abs(crossed.y - u.ground0.y)) / u.ground0.w;
           // 1 - f (1 - lit) keeps an open plane exactly the background.
           let gc = thr * bg * (1.0 - (1.0 - smoothstep(GROUND_FADE, 1.0, edge)) * (1.0 - ground_lit(crossed.xyz)));
-          col += select(add(gc, b >= 2u || lone, clamp_on, channel), gc, raw);
+          col += select(add(gc, b >= 2u || lone, clamp_on, white), gc, raw);
           if (raw && b == 0u) {
             g_a = vec4f(bg, dot(crossed.xyz - plane, u.fwd.xyz));
             g_n = vec4f(0.0, 0.0, 1.0, 1.0);
@@ -985,7 +997,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
           }
           break;
         }
-        col += select(add(thr * bg, b >= 2u || lone, clamp_on, channel), thr * bg, raw);
+        col += select(add(thr * bg, b >= 2u || lone, clamp_on, white), thr * bg, raw);
         if (raw && b == 0u) {
           g_a = vec4f(bg, 0.0);
         }
@@ -1002,7 +1014,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
         let dl = discs(d).rgb;
         c += (select(lc.rgb - dl, vec3f(0.0), skip_np) + select(dl, vec3f(0.0), skip_p)) * w;
       }
-      col += add(thr * c, b >= 2u || lone, clamp_on, channel);
+      col += add(thr * c, b >= 2u || lone, clamp_on, white);
       break;
     }
     let it = insts[h.inst];
@@ -1057,7 +1069,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
         if (est == EST_NEE) { we = 0.0; } else if (est != EST_BSDF) { we = mis(last_pdf, n_samples() * em_pdf(m, h.t, abs(dot(ng, d)))); }
       }
       if (skip_np && (it.extra.z & 2u) != 0u) { we = 0.0; }
-      col += add(thr * m.emission.rgb * we, b >= 2u, clamp_on, channel);
+      col += add(thr * m.emission.rgb * we, b >= 2u, clamp_on, white);
     }
     if (rnd() > m.base.a) {
       // shadow() passes this share of glass too.
@@ -1085,13 +1097,13 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       }
       var ior = m.pbr.w;
       if (m.coat.z > 0.0) {
-        if (channel == 3u) {
-          channel = min(u32(rnd() * 3.0), 2u);
-          // FXC rejects a vector component written through a runtime index.
-          thr *= select(vec3f(0.0), vec3f(3.0), vec3u(channel) == vec3u(0u, 1u, 2u));
+        if (hue < 0.0) {
+          hue = rnd();
+          let c = hue_rgb(hue);
+          white = lum(c);
+          thr *= c;
         }
-        let half = (ior - 1.0) * 0.025 * m.coat.z;
-        ior += (f32(channel) - 1.0) * half;
+        ior = hue_ior(ior, m.coat.z, hue);
       }
       let thin = (flags & THIN) != 0u;
       let eta = select(select(ior, 1.0 / ior, front), 1.0 / ior, thin);
@@ -1211,13 +1223,13 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
             }
             var w = 1.0;
             if (ls.pdf > 0.0 && est != EST_NEE && reach) { w = mis(n * ls.pdf, f.w); }
-            col += add(thr * f.rgb * e * (w / n), b >= 1u, clamp_on, channel);
+            col += add(thr * f.rgb * e * (w / n), b >= 1u, clamp_on, white);
           }
         }
       }
       if (gathered) {
         let lc = thr * s.base * s.diffuse / PI * caustic_gather(p, ng);
-        col += add(lc, b >= 1u || lone, clamp_on, channel);
+        col += add(lc, b >= 1u || lone, clamp_on, white);
       }
       var l: vec3f;
       var diffuse = false;
