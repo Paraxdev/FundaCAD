@@ -15,6 +15,7 @@ use serde_json::json;
 use super::transfer::logic::face_source;
 
 use super::items::Act;
+use super::render_dock::selected_bodies;
 use super::Shell;
 use crate::commands::{self, register, Group};
 use crate::i18n::{self, tr, Label};
@@ -46,9 +47,25 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     })
     .detach();
     let shell = cx.weak_entity();
+    let to_all = shell.clone();
     register(cx, "show-all-bodies", Label::Command("command.showAllBodies"), Group::View, move |w, cx| {
-        let _ = shell.update(cx, |s, cx| s.act(Act::ShowAll(Category::Bodies), w, cx));
+        let _ = to_all.update(cx, |s, cx| s.act(Act::ShowAll(Category::Bodies), w, cx));
     });
+    register(cx, "hide-selected", Label::Key("items.more.hideSelected"), Group::View, move |w, cx| {
+        let _ = shell.update(cx, |s, cx| s.hide_selected_bodies(w, cx));
+    });
+}
+
+impl Shell {
+    fn hide_selected_bodies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let bodies = selected_bodies(&self.viewport.read(cx).selection().picks);
+        if bodies.is_empty() {
+            overlay::toast(cx, overlay::Toast::info(i18n::t("tool.hide.selectBodies")));
+            return;
+        }
+        let changes = bodies.into_iter().map(|b| (b, false)).collect();
+        self.act(Act::Vis(vec![(Category::Bodies, changes, HashMap::new())]), window, cx);
+    }
 }
 
 /// The tied edges' menu, the edge a row names lit while the row is.
