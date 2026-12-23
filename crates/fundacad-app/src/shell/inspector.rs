@@ -86,6 +86,10 @@ impl Shell {
         })
     }
 
+    pub(super) fn forget_problem(&mut self, key: &str) {
+        self.inspector.problems.remove(key);
+    }
+
     pub(super) fn close_choice_list(&mut self) {
         self.inspector.open_choice = None;
     }

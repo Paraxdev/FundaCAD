@@ -547,6 +547,7 @@ impl Render for Shell {
                     || render_dock::shader_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || this.walk_key(&ev.keystroke, window, cx)
                     || this.popup_key(&ev.keystroke, window, cx)
+                    || this.field_escape(&ev.keystroke, window, cx)
                 {
                     cx.stop_propagation();
                 }

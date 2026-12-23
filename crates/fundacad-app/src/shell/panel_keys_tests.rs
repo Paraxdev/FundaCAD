@@ -95,6 +95,10 @@ impl Rig<'_> {
     fn doc(&mut self) -> Value {
         self.cx.update(|_, cx| Value::Object(self.v.read(cx).doc().unwrap().clone()))
     }
+    fn undo(&mut self) {
+        self.cx.update(|_, cx| self.v.update(cx, |v, cx| v.undo(cx)));
+        self.redraw();
+    }
     fn rows(&mut self) -> Vec<String> {
         self.cx.update(|_, cx| self.s.read(cx).timeline.rows.keys.clone())
     }
@@ -104,6 +108,86 @@ impl Rig<'_> {
     fn picks(&mut self) -> Vec<Pick> {
         self.cx.update(|_, cx| self.v.read(cx).selection().picks.clone())
     }
+    /// Puts the caret in the field `key` with its text marked, as a click and Ctrl A do.
+    fn enter(&mut self, key: &str) {
+        self.cx.update(|window, cx| {
+            let input = self.s.read(cx).fields.get(key).unwrap_or_else(|| panic!("{key} is a field")).input.clone();
+            input.update(cx, |i, cx| {
+                i.focus(window, cx);
+                i.select_all(window, cx);
+            });
+        });
+        self.redraw();
+    }
+    fn text(&mut self, key: &str) -> String {
+        self.cx.update(|_, cx| self.s.read(cx).fields[key].input.read(cx).value().to_string())
+    }
+    fn typing(&mut self, key: &str) -> bool {
+        use gpui::Focusable as _;
+        self.cx.update(|window, cx| self.s.read(cx).fields[key].input.focus_handle(cx).is_focused(window))
+    }
+}
+
+#[gpui::test]
+fn escape_in_a_number_puts_the_stored_value_back(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, features()) else { return };
+    r.click("step-f1");
+    let before = r.doc();
+    r.click("inspector-field:length");
+    let key = r.cx.update(|window, cx| {
+        use gpui::Focusable as _;
+        let s = r.s.read(cx);
+        s.fields.iter().find(|(_, f)| f.input.focus_handle(cx).is_focused(window)).map(|(k, _)| k.clone())
+    });
+    let key = key.expect("the click entered the field");
+    r.enter(&key);
+    r.keys("7 7");
+    assert_eq!(r.text(&key), "77");
+    r.keys("escape");
+    assert_eq!((r.text(&key).as_str(), r.typing(&key)), ("30", false));
+    assert_eq!(r.doc(), before);
+    assert_eq!(r.rows(), ["f1"], "the first Escape only leaves the field");
+
+    r.enter(&key);
+    r.keys("4 2 enter");
+    assert_eq!(r.doc()["features"][0]["length"], json!(42), "Enter still writes");
+    r.undo();
+    assert_eq!(r.doc(), before);
+    r.keys("escape escape");
+    assert_eq!(r.rows(), Vec::<String>::new());
+}
+
+#[gpui::test]
+fn escape_puts_back_text_rows_parameters_and_lights(app: &mut TestAppContext) {
+    let steps = json!([{"id": "f1", "type": "box", "length": 30.0, "width": 18.0, "height": 12.0},
+        {"id": "f2", "type": "textOnFace", "text": "Hi", "height": 8.0}]);
+    let Some(mut r) = rig(app, steps) else { return };
+    r.click("row-l:l1");
+    r.redraw();
+    let light = r.cx.update(|_, cx| {
+        let s = r.s.read(cx);
+        s.fields.keys().find(|k| k.starts_with("li:l1:") && k.ends_with("power")).cloned()
+    });
+    let light = light.expect("the light's power is a field");
+    escapes(&mut r, &light);
+    escapes(&mut r, "param:wall");
+    r.click("step-f2");
+    escapes(&mut r, "text:f2:text");
+}
+
+fn escapes(r: &mut Rig, key: &str) {
+    let (before, shown) = (r.doc(), r.text(key));
+    r.enter(key);
+    r.keys("9 1");
+    assert_eq!(r.text(key), "91", "{key} takes the typing");
+    r.keys("escape");
+    assert_eq!((r.text(key), r.typing(key)), (shown, false), "{key}");
+    assert_eq!(r.doc(), before, "{key}");
+    r.enter(key);
+    r.keys("9 1 enter");
+    assert_ne!(r.doc(), before, "Enter still writes {key}");
+    r.undo();
+    assert_eq!(r.doc(), before, "{key}");
 }
 
 fn panels(r: &mut Rig) -> (bool, bool) {

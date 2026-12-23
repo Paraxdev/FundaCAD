@@ -23,6 +23,10 @@ pub(super) fn keep_escape(cx: &mut App) {
     cx.defer(|_| ESC_KEPT.set(false));
 }
 
+fn plain_escape(k: &Keystroke) -> bool {
+    k.key == "escape" && !k.modifiers.modified()
+}
+
 impl Shell {
     /// Closes the topmost open menu or list of the panels, true when there was one.
     pub(super) fn escape_menu(&mut self, stack: &[KeyContext], typing: bool, cx: &mut Context<Self>) -> bool {
@@ -49,6 +53,24 @@ impl Shell {
             }
         });
         cx.notify();
+    }
+
+    /// Escape in a value field: the field is dropped, so the blur that follows enters nothing, and the next draw makes
+    /// it again with the stored value.
+    pub(super) fn field_escape(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !plain_escape(k) {
+            return false;
+        }
+        let held = self.fields.iter().find(|(_, f)| f.input.focus_handle(cx).is_focused(window));
+        let Some(key) = held.map(|(k, _)| k.clone()) else { return false };
+        self.fields.remove(&key);
+        self.forget_problem(&key);
+        if super::ref_image::calibrates(&key) {
+            self.viewport.update(cx, |v, cx| v.cancel_calibrate(cx));
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+        true
     }
 }
 
