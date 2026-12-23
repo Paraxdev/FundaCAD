@@ -169,6 +169,10 @@ impl Running {
         self.strings.t(key).to_owned()
     }
 
+    pub(super) fn filled(&self, key: &str, args: &[(String, String)]) -> String {
+        self.strings.fill(key, args)
+    }
+
     pub(super) fn stopped(&self) -> bool {
         self.logic.borrow().as_ref().is_none_or(|l| l.dead().is_some())
     }

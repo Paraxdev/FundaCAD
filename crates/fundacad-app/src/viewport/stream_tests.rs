@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glam::Vec3;
+use gpui::AppContext as _;
 
 use super::renderer::{upload_more, UPLOAD_BUDGET};
 use super::scene::tests::block;
@@ -33,6 +34,38 @@ fn a_mesh_builds_off_the_ui_thread_from_the_parallel_size_and_applies_below_it()
     assert_eq!(on_mesh(None, 7, vec![]), OnMesh::Apply);
     let many: Vec<_> = (0..3).map(|_| of_triangles(66_667)).collect();
     assert_eq!(on_mesh(None, 7, many.clone()), OnMesh::Build(many));
+}
+
+#[test]
+fn the_full_mesh_of_a_draft_keeps_what_was_said_since_and_any_other_mesh_clears_it() {
+    let mut app = gpui::TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| crate::viewport::Viewport::new()));
+    let mesh = |revision, draft: bool| {
+        let result = if draft { serde_json::json!({"draft": true}) } else { serde_json::json!({}) };
+        Arc::new(fundacad_client::Mesh {
+            revision,
+            bodies: vec![],
+            fresh: 0,
+            computed_all: false,
+            result: result.as_object().unwrap().clone(),
+            timing: Default::default(),
+        })
+    };
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let mut said_after = |m| {
+                v.message = Some("a hint".into());
+                v.apply_mesh(m, cx);
+                v.message.is_some()
+            };
+            assert!(!said_after(mesh(7, true)));
+            assert!(said_after(mesh(7, false)));
+            assert!(!said_after(mesh(7, false)));
+            assert!(!said_after(mesh(8, true)));
+            assert!(!said_after(mesh(9, false)));
+        })
+    });
 }
 
 #[test]
@@ -132,4 +165,37 @@ fn a_built_body_carries_its_edges_and_closedness_so_the_upload_does_not_work_the
             (false, vec![])
         ]
     );
+}
+
+#[test]
+fn the_full_mesh_of_a_draft_keeps_picks_and_check_results_and_an_edit_drops_them() {
+    use super::inspecting::{Asked, Card};
+    let mut app = gpui::TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| crate::viewport::Viewport::new()));
+    let mesh = |revision: u64, draft: bool| {
+        let result = if draft { serde_json::json!({"draft": true}) } else { serde_json::json!({}) };
+        Arc::new(fundacad_client::Mesh {
+            revision,
+            bodies: vec![],
+            fresh: 0,
+            computed_all: false,
+            result: result.as_object().unwrap().clone(),
+            timing: Default::default(),
+        })
+    };
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.apply_mesh(mesh(7, true), cx);
+            let answered = Some((Card::Printability, Asked::Done(serde_json::Map::new())));
+            v.inspect.asked = answered.clone();
+            v.inspect.probe_faces.push(Some(("b1".into(), 3)));
+            v.apply_mesh(mesh(7, false), cx);
+            assert_eq!(v.inspect.asked, answered);
+            assert_eq!(v.inspect.probe_faces.len(), 1);
+            v.apply_mesh(mesh(8, true), cx);
+            assert_eq!(v.inspect.asked, None);
+            assert!(v.inspect.probe_faces.is_empty());
+        })
+    });
 }

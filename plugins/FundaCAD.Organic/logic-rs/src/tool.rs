@@ -148,6 +148,7 @@ pub struct Tool {
     pressed_ray: Option<(DVec3, DVec3)>,
     last: Option<Last>,
     params: HashMap<String, f64>,
+    camera: Option<Camera>,
     /// The running feature's values as last seen, what the panel lists.
     values: Map<String, Value>,
     chain: Option<usize>,
@@ -327,6 +328,7 @@ impl Tool {
         if let Some(p) = v.get("params") {
             self.params = params(p);
         }
+        self.camera = Some(cam);
         let mut f = f.clone();
         if self.session.selected.as_deref().is_some_and(|id| form::node(&f, id).is_none()) {
             self.session.selected = None;
@@ -418,6 +420,7 @@ impl Tool {
         match (node, action) {
             ("nodes", "select") => {
                 self.session.selected = value.as_str().map(str::to_owned);
+                self.chain = None;
                 if self.last.take().is_some() {
                     out.popup = Some(None);
                 }
@@ -428,6 +431,7 @@ impl Tool {
             ("nodes", "remove") => {
                 let Some(id) = value.as_str() else { return out };
                 form::remove_node(&mut f, id);
+                self.chain = None;
                 if self.session.selected.as_deref() == Some(id) {
                     self.session.selected = None;
                     if self.last.take().is_some() {
@@ -446,6 +450,7 @@ impl Tool {
             _ => return out,
         }
         out.invalidate = true;
+        out.overlay = self.camera.as_ref().map(|cam| self.overlay(cam, &f));
         self.values = f;
         out
     }
@@ -460,8 +465,10 @@ impl Tool {
         } else {
             let items: Vec<Value> = nodes
                 .iter()
-                .filter_map(|n| {
-                    Some(json!({"id": form::id_of(n)?, "label": form::id_of(n)?, "detail": form::size_text(n)}))
+                .enumerate()
+                .filter_map(|(i, n)| {
+                    Some(json!({"id": form::id_of(n)?, "label": "panel.node", "detail": form::size_text(n),
+                        "labelArgs": {"place": (i + 1).to_string()}}))
                 })
                 .collect();
             kids.push(json!({"type": "label", "id": "nodes-title", "text": "panel.nodes"}));
@@ -473,7 +480,12 @@ impl Tool {
             let items: Vec<Value> = chains
                 .iter()
                 .enumerate()
-                .map(|(i, c)| json!({"id": format!("c{i}"), "label": c.join(" \u{2192} ")}))
+                .map(|(i, c)| {
+                    let places: Vec<String> =
+                        c.iter().filter_map(|id| form::place(f, id)).map(|p| p.to_string()).collect();
+                    json!({"id": format!("c{i}"), "label": "panel.chain", "detail": "panel.chainNodes",
+                        "labelArgs": {"place": (i + 1).to_string(), "nodes": places.join(" \u{2192} ")}})
+                })
                 .collect();
             kids.push(json!({"type": "label", "id": "chains-title", "text": "panel.chains"}));
             kids.push(list("chains", items, self.chain.map(|i| format!("c{i}"))));
@@ -684,6 +696,7 @@ impl Tool {
             }
         };
         self.session.selected = Some(picked);
+        out.invalidate |= self.chain.take().is_some();
     }
 
     /// The nodes, their chains and the box about them, the picked node lit with its handles.
@@ -702,14 +715,19 @@ impl Tool {
                 lines.push(json!({"points": [p(corner(a)), p(corner(b))], "dashed": true, "tone": "dim", "width": 1}));
             }
         }
-        for chain in form::chains(f) {
+        let picked_chain = self.chain.and_then(|i| form::chains(f).into_iter().nth(i)).unwrap_or_default();
+        for (i, chain) in form::chains(f).into_iter().enumerate() {
             let pts: Vec<Value> = chain
                 .iter()
                 .filter_map(|id| nodes.iter().find(|n| form::id_of(n) == Some(id.as_str())))
                 .map(|n| p(form::centre(n)))
                 .collect();
             if pts.len() >= 2 {
-                lines.push(json!({"points": pts, "tone": "normal", "width": 2}));
+                lines.push(if self.chain == Some(i) {
+                    json!({"points": pts, "tone": "accent", "width": 3})
+                } else {
+                    json!({"points": pts, "tone": "normal", "width": 2})
+                });
             }
         }
         if let Some(n) = nodes.iter().find(|n| selected.is_some() && form::id_of(n) == selected) {
@@ -735,12 +753,13 @@ impl Tool {
                 lines.push(json!({"points": [p(a), p(b)], "tone": tone, "width": 2.5}));
                 points.push(json!({"at": p(b), "radius": 3.5, "tone": tone}));
             }
-            if let Some(raw) = selected.and_then(|id| form::node(f, id)) {
-                labels.push(json!({"at": p(c), "text": form::size_text(raw)}));
+            if let Some((raw, at)) = selected.and_then(|id| Some((form::node(f, id)?, form::place(f, id)?))) {
+                labels.push(json!({"at": p(c), "text": "panel.nodeSize",
+                    "labelArgs": {"place": at.to_string(), "size": form::size_text(raw)}}));
             }
         }
         for n in &nodes {
-            let lit = form::id_of(n).is_some() && form::id_of(n) == selected;
+            let lit = form::id_of(n).is_some_and(|id| Some(id) == selected || picked_chain.iter().any(|c| c == id));
             points.push(
                 json!({"at": p(form::centre(n)), "radius": DOT_PX, "tone": if lit { "accent" } else { "normal" }}),
             );

@@ -813,7 +813,7 @@ fn rebuild_planar(shape: &Shape, facts: &FaceFacts, tol: f64) -> Result<Option<S
     let t = mesh::tessellate(
         shape,
         &access,
-        MeshParams { linear: 0.5, angular: 0.5, relative: false, display: false, force_remesh: false },
+        MeshParams { linear: 0.5, angular: 0.5, interior: 1.0, relative: false, display: false, force_remesh: false },
     );
     let mut weld: HashMap<[i64; 3], usize> = HashMap::new();
     let mut wpos: Vec<[f64; 3]> = Vec::new();

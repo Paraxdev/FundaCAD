@@ -189,7 +189,10 @@ impl Form {
         let mut out = Vec::new();
         for r in &self.repeats {
             let items = v.get(r.field).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-            for key in items.iter().filter_map(|i| i.get(&r.key)?.as_str()).filter(|k| ui_tree::plain(k)) {
+            for (at, item) in items.iter().enumerate() {
+                let Some(key) = item.get(&r.key).and_then(Value::as_str).filter(|k| ui_tree::plain(k)) else {
+                    continue;
+                };
                 for row in &r.rows {
                     let (Some(f), Node::Number { kind, .. } | Node::Slider { kind, .. }) = (row.field(), &row.kind)
                     else {
@@ -197,6 +200,7 @@ impl Form {
                     };
                     let mut args = row.label_args.clone();
                     args.push((r.key.clone(), key.to_owned()));
+                    args.push(("place".into(), (at + 1).to_string()));
                     let label = row.label.as_deref().map_or_else(String::new, |l| self.strings.fill(l, &args));
                     out.push((format!("{}.{key}.{f}", r.field), label, num_kind(*kind)));
                 }

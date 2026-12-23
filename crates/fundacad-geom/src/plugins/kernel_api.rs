@@ -162,7 +162,7 @@ pub fn triangulate(face: &Shape, deflection: f64) -> Result<Mesh, String> {
     let t = mesh::tessellate(
         face,
         &access,
-        MeshParams { linear, angular: 0.5, relative: false, display: true, force_remesh: false },
+        MeshParams { linear, angular: 0.5, interior: 1.0, relative: false, display: true, force_remesh: false },
     );
     Ok(Mesh {
         positions: t.positions,
@@ -443,6 +443,7 @@ pub fn generated_reply(s: &Shape, output: &str) -> Result<Map<String, Value>, St
             MeshParams {
                 linear: (size * 0.0015).max(0.002),
                 angular: 0.3,
+                interior: 1.0,
                 relative: false,
                 display: true,
                 force_remesh: false,

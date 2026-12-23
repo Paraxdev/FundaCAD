@@ -729,6 +729,10 @@ pub trait Watch {
     fn cancel_token(&self) -> Option<fundacad_protocol::CancelToken> {
         None
     }
+    /// The client shows a coarse mesh of a heavy body first and asks for the full one after.
+    fn draft(&self) -> bool {
+        false
+    }
     /// Proof of life a feature can give from inside one long kernel call.
     fn heartbeat(&self) -> Option<crate::heartbeat::Beat> {
         None

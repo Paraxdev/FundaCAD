@@ -40,12 +40,12 @@ pub fn node_solid(raw: &Value) -> Result<Shape, String> {
     let chains = nodes::read_chains(raw, &nodes)?;
     let mut parts: Vec<Shape> = Vec::new();
     for chain in &chains {
-        let ids: Vec<&str> = chain.iter().map(|&i| nodes[i].id.as_str()).collect();
-        parts.push(limb::limb(&nodes, chain).map_err(|e| format!("the chain {}: {e}", ids.join(" > ")))?);
+        let places: Vec<String> = chain.iter().map(|&i| (i + 1).to_string()).collect();
+        parts.push(limb::limb(&nodes, chain).map_err(|e| format!("the chain of nodes {}: {e}", places.join(", ")))?);
     }
     for (i, node) in nodes.iter().enumerate() {
         if !chains.iter().any(|c| c.contains(&i)) {
-            parts.push(ellipsoid(node).map_err(|e| format!("node {}: {e}", node.id))?);
+            parts.push(ellipsoid(node).map_err(|e| format!("node {}: {e}", i + 1))?);
         }
     }
     let first = parts.remove(0);
