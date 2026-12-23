@@ -278,6 +278,42 @@ fn esc_with_nothing_taken_ends_the_pick_and_a_running_tool_refuses_one(app: &mut
     });
 }
 
+#[gpui::test]
+fn undo_and_redo_drop_the_taken_points_and_keep_the_pick(app: &mut TestAppContext) {
+    if fundacad_client::WorkerCommand::locate().is_err() {
+        eprintln!("skipped: no fundacad-engine to undo in");
+        return;
+    }
+    app.executor().allow_parking();
+    let (cx, v) = viewport(app);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.open_doc(crate::files::new_document(), cx).unwrap();
+            v.show(&[slanted()]);
+            v.start_point_pick("plane-points", 3, cx).unwrap();
+            let taken = |v: &Viewport| v.point_pick.as_ref().map(|p| p.taken.len());
+            let at = screen(v, place(front_and_back(v).0));
+            click(v, at, cx);
+            v.undo(cx);
+            assert_eq!(taken(v), Some(1), "nothing to undo changes nothing");
+            v.edit(
+                |d| {
+                    d.insert("name".into(), json!("Bracket"));
+                    Ok(())
+                },
+                cx,
+            )
+            .unwrap();
+            v.undo(cx);
+            assert_eq!(taken(v), Some(0));
+            click(v, at, cx);
+            assert_eq!(taken(v), Some(1));
+            v.redo(cx);
+            assert_eq!(taken(v), Some(0));
+        })
+    });
+}
+
 #[test]
 fn a_pick_starts_only_when_the_selection_does_not_give_the_points() {
     let edge = |i| Pick::Edge { body: "b1".into(), edge: i, mid: [1.0, 2.0, 3.0], dir: None };

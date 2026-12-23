@@ -154,6 +154,14 @@ impl Viewport {
         }
     }
 
+    /// Undo and redo may take away what the taken points sit on, so the pick starts over.
+    pub(super) fn point_pick_stepped(&mut self) {
+        if let Some(pick) = self.point_pick.as_mut() {
+            pick.taken.clear();
+            pick.live = None;
+        }
+    }
+
     fn take_spot(&mut self, spot: Spot, cx: &mut Context<Self>) {
         let Some(pick) = self.point_pick.as_ref() else { return };
         let why = if pick.taken.iter().any(|s| s.at.distance(spot.at) < 1e-4) {

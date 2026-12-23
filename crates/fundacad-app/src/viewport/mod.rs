@@ -798,6 +798,7 @@ impl Viewport {
         self.fade_said(cx);
         self.changes += 1;
         self.follow_edited_faces();
+        self.point_pick_stepped();
         self.push = None;
         self.reach = None;
         self.hover = None;
