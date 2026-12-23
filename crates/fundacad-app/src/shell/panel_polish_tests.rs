@@ -94,3 +94,44 @@ fn history_edit_opens_a_sketch_and_shows_a_plain_steps_values(app: &mut TestAppC
     r.keys("escape");
     assert_eq!(editing(&mut r), None);
 }
+
+#[gpui::test]
+fn rename_from_the_body_menu_shows_items_and_scrolls_to_the_row(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.cx.simulate_resize(size(px(1600.), px(520.)));
+    let params: serde_json::Map<String, Value> =
+        (0..14).map(|i| (format!("p{i:02}"), json!({"expr": "2.5", "value": 2.5, "unit": "mm"}))).collect();
+    let before = r.doc();
+    r.cx.update(|_, cx| {
+        r.v.update(cx, |v, cx| {
+            let params = params.clone();
+            let add = move |d: &mut serde_json::Map<String, Value>| {
+                d.insert("paramDefs".into(), Value::Object(params.clone()));
+                Ok(())
+            };
+            v.edit_step(None, None, add, cx).map(|_| ())
+        })
+        .unwrap()
+    });
+    r.wait_built();
+    r.keys("ctrl-shift-1");
+    assert!(!r.drawn("items-groups"));
+    let at = r.spot(Some("body1"));
+    r.press(at, MouseButton::Right, Modifiers::none());
+    r.click("menu-Rename…");
+    r.redraw();
+    assert!(r.within("row-b:body1", "items-groups"), "the row is shown");
+    assert!(r.renaming());
+    r.keys("l i d enter");
+    assert!(!r.renaming());
+    assert!(r.doc().to_string().contains("\"lid\""));
+    r.undo();
+    r.undo();
+    assert_eq!(r.doc(), before);
+}
+
+impl Rig<'_> {
+    fn renaming(&mut self) -> bool {
+        self.cx.update(|_, cx| self.s.read(cx).items.is_renaming())
+    }
+}

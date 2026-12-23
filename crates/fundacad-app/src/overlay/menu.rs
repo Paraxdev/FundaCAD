@@ -296,6 +296,7 @@ impl Overlay {
                     let item2 = item.clone();
                     let el = row_element(t, ("row", i), &item.label, item.hint.clone(), item.checked, item.disabled);
                     let el = bar_row(el, bar)
+                        .debug_selector(|| format!("menu-{}", item.label))
                         .when(!item.disabled, |el| {
                             el.on_mouse_move(
                                 cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover_row(i, None, cx)),

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -212,6 +213,9 @@ pub(super) struct ItemsState {
     solo: items::Solo,
     menu: Option<Menu>,
     renaming: Option<Renaming>,
+    list: ScrollHandle,
+    /// The row the list scrolls to when it next draws.
+    reveal: Cell<Option<String>>,
     focus: FocusHandle,
     pub(super) geo: GeoState,
     /// The view's picks the rows last followed, its selection's revision and its light.
@@ -230,11 +234,18 @@ impl ItemsState {
             solo: items::Solo::default(),
             menu: None,
             renaming: None,
+            list: ScrollHandle::new(),
+            reveal: Cell::new(None),
             focus: cx.focus_handle(),
             geo: GeoState::default(),
             followed: Default::default(),
             dropped: 0,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_renaming(&self) -> bool {
+        self.renaming.is_some()
     }
 
     pub(super) fn has_keys(&self, window: &Window) -> bool {
@@ -815,6 +826,7 @@ impl Shell {
             self.items.filter = Filter::All;
         }
         let key = format!("b:{body}");
+        self.items.reveal.set(Some(key.clone()));
         loop {
             let nodes = self.item_nodes(cx);
             if nodes.iter().any(|n| n.k == key) {
@@ -1015,6 +1027,7 @@ impl Shell {
             let eye_nodes = nodes.clone();
             let eye = div()
                 .id(SharedString::from(format!("eye-{}", node.k)))
+                .debug_selector(|| format!("eye-{}", node.k))
                 .size(px(20.))
                 .flex_none()
                 .flex()
@@ -1180,6 +1193,9 @@ impl Shell {
             (0..nodes.len()).map(|i| self.item_row(t, &nodes, i, &picked, &elements, cx)).collect();
         let params = self.param_section(t, window, cx);
         let at = super::items_params::insert_at(&nodes);
+        if let Some(i) = self.items.reveal.take().and_then(|key| nodes.iter().position(|n| n.k == key)) {
+            self.items.list.scroll_to_item(if i < at { i } else { i + params.len() });
+        }
         rows.splice(at..at, params);
         rows.extend(self.ref_image_rows(t, cx));
         let more = icon_button(t, "items-more", "more", 24., 15., t.text_mute).on_click(cx.listener(
@@ -1195,9 +1211,11 @@ impl Shell {
             .child(
                 div()
                     .id("items-groups")
+                    .debug_selector(|| "items-groups".into())
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.items.list)
                     .pt(px(14.))
                     .px(px(S_2))
                     .flex()
