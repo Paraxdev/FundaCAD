@@ -83,6 +83,12 @@ fn double_click(v: &Entity<Viewport>, cx: &mut VisualTestContext, at: Point<Pixe
     settled(v, cx);
 }
 
+fn chip(v: &Entity<Viewport>, cx: &mut VisualTestContext, n: &'static str) {
+    let at = cx.debug_bounds(n).expect(n).center();
+    cx.simulate_click(at, Modifiers::default());
+    settled(v, cx);
+}
+
 /// A spot whose pick passes `want`, away from the edges of what it names.
 fn spot(v: &Entity<Viewport>, cx: &mut VisualTestContext, want: impl Fn(&Pick) -> bool) -> (Point<Pixels>, Pick) {
     cx.update(|_, cx| {
@@ -241,5 +247,27 @@ fn a_move_accepted_where_it_began_records_nothing(app: &mut TestAppContext) {
     keys(&v, cx, "escape");
     assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()));
     start(&v, cx, "move");
+    other_document_ends_the_tool(&v, cx);
+}
+
+#[gpui::test]
+fn the_split_chip_picks_the_side_to_keep(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, doc(&[]));
+    let was = features(&v, cx);
+    start(&v, cx, "split");
+    let id = running(&v, cx).unwrap().0;
+    for keep in ["top", "bottom", "both", "top"] {
+        chip(&v, cx, "popup-chip-0");
+        assert_eq!(step(&v, cx, &id)["keep"], keep);
+    }
+    keys(&v, cx, "enter");
+    assert_eq!((running(&v, cx), &step(&v, cx, &id)["keep"]), (None, &json!("top")));
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+    start(&v, cx, "split");
+    keys(&v, cx, "escape");
+    assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()));
+    start(&v, cx, "split");
     other_document_ends_the_tool(&v, cx);
 }

@@ -21,10 +21,13 @@ use crate::viewport::{CarryOn, PopupCommit, Viewport};
 #[path = "host_tests.rs"]
 mod tests;
 
+/// A popup's id, field keys and inputs.
+type Shown = (SharedString, Vec<String>, Vec<EntityId>);
+
 thread_local! {
-    /// The showing that last took focus and its field keys, so a popup takes focus once and not on every frame, and
-    /// gives it back when it goes.
-    static SHOWN: RefCell<Option<(SharedString, Vec<String>)>> = const { RefCell::new(None) };
+    /// The showing that last took focus, its field keys and inputs, so a popup takes focus once and not on every
+    /// frame, and gives it back when it goes.
+    static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
     /// The edge drag's popup last shown, so its profile panel is dropped when another takes its place.
     static EDGE_SHOWN: RefCell<Option<SharedString>> = const { RefCell::new(None) };
 }
@@ -171,15 +174,18 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let Some((popup, keys)) = self.popup_parts(cx) else {
-            if let Some((_, keys)) = SHOWN.take() {
+            if let Some((_, keys, _)) = SHOWN.take() {
                 cx.defer_in(window, move |this, window, cx| this.popup_release(&keys, window, cx));
             }
             return self.edge_popup_card(t, window, cx);
         };
-        let was = SHOWN.replace(Some((popup.id().clone(), keys)));
+        let inputs: Vec<EntityId> = popup.inputs().iter().map(|i| i.entity_id()).collect();
+        let was = SHOWN.replace(Some((popup.id().clone(), keys, inputs.clone())));
+        // A rebuild that adds a body replaces the inputs, which would leave focus on one that is gone.
+        let lost = was.as_ref().is_some_and(|(.., old)| *old != inputs) && popup.focused(window, cx).is_none();
         // The edge popup's id repeats for the same edge, so one shown again after this one starts afresh.
         let edge_was = EDGE_SHOWN.take().is_some();
-        if edge_was || was.is_none_or(|(id, _)| &id != popup.id()) {
+        if edge_was || lost || was.is_none_or(|(id, ..)| &id != popup.id()) {
             super::profile_chip::forget();
             super::continuity_chip::forget();
             let first = popup.clone();

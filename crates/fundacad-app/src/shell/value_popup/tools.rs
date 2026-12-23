@@ -55,6 +55,8 @@ pub enum ChipSpec {
     Hand,
     /// Text on Face's Engrave, cutting the letters in instead of standing them up.
     Engrave,
+    /// Split's side to keep, a press walks both, top and bottom.
+    Keep,
 }
 
 const fn f(field: &'static str, label: Label, icon: Option<&'static str>) -> FieldSpec {
@@ -103,7 +105,7 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
             Some(ChipSpec::Copy),
         ),
         // planeOffsetTool.ts, the cutting plane's offset.
-        "split" => (const { &[f("offset", Key("field.offset"), None)] }, None),
+        "split" => (const { &[f("offset", Key("field.offset"), None)] }, Some(ChipSpec::Keep)),
         // datumPoseTool.ts, Shift X and Y stay with the History inspector.
         "datumPlane" => (
             const {
@@ -135,6 +137,12 @@ fn ty(f: &Value) -> &str {
 
 /// pressPullTool.ts MODES, the order a press of the switch walks.
 const MODES: [&str; 5] = ["auto", "join", "cut", "new", "intersect"];
+const KEEPS: [&str; 3] = ["both", "top", "bottom"];
+
+fn after(f: &Value, key: &str, all: &[&'static str], absent: &str) -> &'static str {
+    let now = f.get(key).and_then(Value::as_str).unwrap_or(absent);
+    all[(all.iter().position(|v| *v == now).unwrap_or(0) + 1) % all.len()]
+}
 
 fn mode_word(mode: &str) -> String {
     i18n::t(match mode {
@@ -166,6 +174,15 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             (i18n::t(if left { "field.option.left" } else { "field.option.right" }), left)
         }
         ChipSpec::Engrave => (i18n::t("field.option.engrave"), engraved(f)),
+        ChipSpec::Keep => {
+            let keep = f.get("keep").and_then(Value::as_str).unwrap_or("both");
+            let word = match keep {
+                "top" => "tool.split.top",
+                "bottom" => "tool.split.bottom",
+                _ => "tool.split.both",
+            };
+            (i18n::t(word), keep != "both")
+        }
     }
 }
 
@@ -179,6 +196,7 @@ pub fn chip_tip(chip: ChipSpec, ty: &str) -> Option<String> {
         ChipSpec::Total => Some(i18n::t("field.total.tip")),
         ChipSpec::Symmetric if ty == "extrude" => Some(i18n::t("tool.extrude.symmetricTip")),
         ChipSpec::Engrave => Some(i18n::t("tool.textOnFace.engraveTip")),
+        ChipSpec::Keep => Some(i18n::t("field.keep")),
         _ => None,
     }
 }
@@ -229,6 +247,7 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
             ("hand", json!(if left { "right" } else { "left" }))
         }
         ChipSpec::Engrave => ("operation", json!(if engraved(f) { "join" } else { "cut" })),
+        ChipSpec::Keep => ("keep", json!(after(f, "keep", &KEEPS, "both"))),
     })
 }
 
