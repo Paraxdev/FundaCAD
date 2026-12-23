@@ -138,6 +138,11 @@ pub fn open_console(cx: &mut App) {
     }
 }
 
+#[cfg(test)]
+pub fn console_open(cx: &App) -> bool {
+    view(cx).is_some_and(|d| d.read(cx).console)
+}
+
 /// Drawn by the shell over everything but the toasts.
 pub fn view(cx: &App) -> Option<Entity<Diag>> {
     cx.try_global::<Handle>().map(|h| h.0.clone())
