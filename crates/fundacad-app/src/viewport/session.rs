@@ -177,6 +177,7 @@ impl Viewport {
         self.changes += 1;
         self.undo.close();
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
+        self.point_pick = None;
         self.gizmo_reset();
         self.blend_handle_reset();
         self.hover = None;

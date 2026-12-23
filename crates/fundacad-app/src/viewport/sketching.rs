@@ -113,6 +113,7 @@ impl Viewport {
             return;
         }
         self.end_plane_pick();
+        self.point_pick = None;
         match self.sketch_route() {
             Route::Selected(spec) => {
                 // FC1 drops the selection so no stale press/pull offer sits behind the sketch.
@@ -129,6 +130,7 @@ impl Viewport {
 
     /// Starts a new sketch on `plane`, a named plane or a plane def, and opens it.
     pub fn new_sketch(&mut self, plane: Value, cx: &mut Context<Self>) {
+        self.point_pick = None;
         let made = std::sync::Arc::new(std::sync::Mutex::new(None));
         let out = made.clone();
         let r = self.edit_step(
@@ -157,6 +159,7 @@ impl Viewport {
             return;
         };
         self.blend_before_step(cx);
+        self.point_pick = None;
         if self.sketch.is_none() {
             let heading = self.motion.heading().unwrap_or(&self.camera);
             self.pre_sketch = Some((heading.yaw, heading.pitch));
@@ -830,7 +833,8 @@ impl Viewport {
 
     /// Esc's carried part and sketch layers, true when one took the press. The shell's escape command asks this first.
     pub fn escape_local(&mut self, cx: &mut Context<Self>) -> bool {
-        self.gizmo_escape(cx)
+        self.point_pick_escape(cx)
+            || self.gizmo_escape(cx)
             || self.push_escape(cx)
             || self.ref_escape(cx)
             || self.stop_pick_escape(cx)

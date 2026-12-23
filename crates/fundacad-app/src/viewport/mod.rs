@@ -82,6 +82,7 @@ mod pick_color;
 mod pick_scope;
 pub mod placing;
 pub mod plugin_view;
+pub mod point_pick;
 mod popup_spot;
 pub mod power;
 mod profile_walk;
@@ -189,6 +190,7 @@ pub use gesture::CanvasGesture;
 pub use issues::FeatureIssue;
 use motion::ease;
 use pick::Hit;
+pub use point_pick::PointsPicked;
 pub use popup_spot::{fit_x, PopupCommit};
 pub use refimages::Calibrating;
 pub use renderer::Picture;
@@ -338,6 +340,7 @@ pub struct Viewport {
     light: Option<String>,
     light_drag: Option<light_gizmo::LightDrag>,
     key_aim: Option<key_aim::KeyAim>,
+    point_pick: Option<point_pick::PointPick>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
     faces: face_follow::FaceFollow,
@@ -453,6 +456,7 @@ impl Viewport {
             light: None,
             light_drag: None,
             key_aim: None,
+            point_pick: None,
             built: Vec::new(),
             faces: Default::default(),
             stream: None,
@@ -539,6 +543,7 @@ impl Viewport {
         self.light = None;
         self.light_drag = None;
         self.key_aim = None;
+        self.point_pick = None;
         self.ref_images_state = Default::default();
         self.env_state = Default::default();
         self.stress = Default::default();
@@ -844,6 +849,7 @@ impl Viewport {
         parts.extend(self.ref_status());
         parts.extend(self.cube_pick_status());
         parts.extend(self.key_aim_prompt());
+        parts.extend(self.point_pick_prompt());
         parts.extend(self.message.clone());
         parts.extend(self.said.clone());
         (!parts.is_empty()).then(|| parts.join(" · "))
@@ -1375,6 +1381,7 @@ impl Viewport {
         let lost = mask.is_empty();
         let snaps = self.push_snaps(&grip, hit.point, axis);
         let Some(before) = self.session.as_ref().map(|s| s.doc.clone()) else { return false };
+        self.point_pick = None;
         // Adding 0.0 turns -0.0 into 0.0, so a face hit from the other side keys the same.
         let r = |v: f32| (v * 100.0).round() / 100.0 + 0.0;
         let key = format!("{} {} {} {}", grip.label(), r(axis.x), r(axis.y), r(axis.z));
@@ -1647,7 +1654,7 @@ impl Render for Viewport {
                     if e.modifiers.alt && this.nav_down(MouseButton::Left, e) {
                         return;
                     }
-                    if this.key_aim_press(e.position, cx) {
+                    if this.key_aim_press(e.position, cx) || this.point_pick_press(e.position) {
                         return;
                     }
                     if !this.arrow_press(e.position, cx)
@@ -1685,6 +1692,7 @@ impl Render for Viewport {
                         return;
                     }
                     if this.key_aim_release(e.position, cx)
+                        || this.point_pick_release(e.position, cx)
                         || this.arrow_release(cx)
                         || this.rim_release(cx)
                         || this.light_release()
@@ -1745,6 +1753,7 @@ impl Render for Viewport {
                     this.hurry_build();
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.key_aim_release(e.position, cx);
+                    this.point_pick_up_out();
                     this.arrow_release(cx);
                     this.rim_release(cx);
                     this.light_release();
@@ -1759,6 +1768,7 @@ impl Render for Viewport {
                 this.area_grab_resume(e, cx);
                 if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.key_aim_move(e, cx)
+                    || this.point_pick_move(e, cx)
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
                     || this.light_move(e, cx)
@@ -1784,6 +1794,7 @@ impl Render for Viewport {
                     this.pointer = None;
                     this.stress_left(cx);
                     this.blend_left(cx);
+                    this.point_pick_left(cx);
                 }
             }))
             .when(self.stress_rim_cursor(), |d| d.cursor(CursorStyle::ResizeLeftRight))
@@ -1792,6 +1803,7 @@ impl Render for Viewport {
             .when_some(self.radial_cursor(), |d, c| d.cursor(c))
             .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
+            .when(self.point_picking(), |d| d.cursor(CursorStyle::Crosshair))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
                 cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)),
@@ -1858,6 +1870,7 @@ impl Render for Viewport {
                             this.paint_blend(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
+                            this.paint_point_pick([picked, hover, bg], window);
                             this.paint_hooks(window);
                             this.motion.painted(began.elapsed());
                             if began.elapsed().as_millis() >= SLOW_MS {

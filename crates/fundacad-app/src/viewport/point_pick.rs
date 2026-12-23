@@ -1,0 +1,273 @@
+//! FundaCAD 1's pickPointsInteractive: Plane Through Points, Datum Axis and Datum Point take points anywhere on the
+//! model, snapped as the Move pivot is, and keep the edge, face or datum each one sits on.
+
+#[cfg(test)]
+#[path = "point_pick_tests.rs"]
+mod tests;
+
+use glam::{Vec2, Vec3};
+use gpui::{
+    fill, point, px, size, Bounds, Context, EventEmitter, Hsla, MouseButton, MouseMoveEvent, Pixels, Point, Window,
+};
+use serde_json::json;
+
+use super::datums::geom::Mark;
+use super::gizmo::parts::{pick_point, PointKind};
+use super::key_aim::stroke;
+use super::Viewport;
+use crate::i18n;
+use crate::selection::Pick;
+use crate::tools::{edge_at, points_plane, Spot};
+
+/// The last point of a pick was taken, for the shell to start the tool on them.
+pub struct PointsPicked {
+    pub tool: &'static str,
+    pub spots: Vec<Spot>,
+}
+
+impl EventEmitter<PointsPicked> for Viewport {}
+
+#[derive(Clone, Debug)]
+pub(super) struct PointPick {
+    tool: &'static str,
+    need: usize,
+    taken: Vec<Spot>,
+    live: Option<Spot>,
+    down: Option<Point<Pixels>>,
+}
+
+/// Where a snap candidate came from.
+enum Source {
+    Edge(usize, usize, &'static str),
+    Face(usize, u32, Vec3, Vec3),
+    Datum(String),
+    Surface,
+}
+
+fn vec2(p: Point<Pixels>) -> Vec2 {
+    Vec2::new(p.x.as_f32(), p.y.as_f32())
+}
+
+fn dot(window: &mut Window, at: Vec2, r: f32, color: Hsla) {
+    let bounds = Bounds::new(point(px(at.x - r), px(at.y - r)), size(px(r + r), px(r + r)));
+    window.paint_quad(fill(bounds, color).corner_radii(px(r)));
+}
+
+fn ring(window: &mut Window, at: Vec2, r: f32, width: f32, color: Hsla) {
+    let pts: Vec<Vec2> = (0..=24).map(|i| at + Vec2::from_angle(i as f32 / 24.0 * std::f32::consts::TAU) * r).collect();
+    stroke(window, &pts, width, color);
+}
+
+impl Viewport {
+    pub fn point_picking(&self) -> bool {
+        self.point_pick.is_some()
+    }
+
+    /// Starts the pick of `need` points for `tool`, replacing any running one.
+    pub fn start_point_pick(&mut self, tool: &'static str, need: usize, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.tool.is_some() {
+            return Err(i18n::t("ctx.busy"));
+        }
+        if self.push.is_some() {
+            return Err(i18n::t("viewport.pushing"));
+        }
+        self.blend_before_step(cx);
+        self.finish_key_aim(cx);
+        self.end_plane_pick();
+        self.light = None;
+        self.hover = None;
+        self.picking.hover_edge = None;
+        self.set_highlight(None, cx);
+        self.point_pick = Some(PointPick { tool, need, taken: Vec::new(), live: None, down: None });
+        cx.notify();
+        Ok(())
+    }
+
+    /// Esc drops the last point, or ends the pick when none is taken.
+    pub(super) fn point_pick_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(pick) = self.point_pick.as_mut() else { return false };
+        if pick.taken.pop().is_none() {
+            self.point_pick = None;
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn point_pick_press(&mut self, position: Point<Pixels>) -> bool {
+        let Some(pick) = self.point_pick.as_mut() else { return false };
+        pick.down = Some(position);
+        true
+    }
+
+    pub(super) fn point_pick_release(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let Some(down) = self.point_pick.as_mut().and_then(|p| p.down.take()) else { return false };
+        if !Self::dragged(down, position) {
+            if let Some(spot) = self.point_snap(position) {
+                self.take_spot(spot, cx);
+            }
+        }
+        true
+    }
+
+    pub(super) fn point_pick_up_out(&mut self) {
+        if let Some(pick) = self.point_pick.as_mut() {
+            pick.down = None;
+        }
+    }
+
+    /// False while the view is being turned or panned, so navigation keeps its own handling.
+    pub(super) fn point_pick_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        if self.point_pick.is_none() {
+            return false;
+        }
+        let navigating = self.nav.is_some() || e.pressed_button.is_some_and(|b| b != MouseButton::Left);
+        let live = if navigating { None } else { self.point_snap(e.position) };
+        self.point_pick_show(live, cx);
+        !navigating
+    }
+
+    pub(super) fn point_pick_left(&mut self, cx: &mut Context<Self>) {
+        self.point_pick_show(None, cx);
+    }
+
+    fn point_pick_show(&mut self, live: Option<Spot>, cx: &mut Context<Self>) {
+        if let Some(pick) = self.point_pick.as_mut().filter(|p| p.live != live) {
+            pick.live = live;
+            cx.notify();
+        }
+    }
+
+    fn take_spot(&mut self, spot: Spot, cx: &mut Context<Self>) {
+        let Some(pick) = self.point_pick.as_ref() else { return };
+        let why = if pick.taken.iter().any(|s| s.at.distance(spot.at) < 1e-4) {
+            Some("tool.datum.need.differentSpots")
+        } else if pick.need == 3 && pick.taken.len() == 2 {
+            points_plane([pick.taken[0].at, pick.taken[1].at, spot.at])
+                .is_none()
+                .then_some("tool.datum.need.pointsInLine")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            return self.say(i18n::t(why), cx);
+        }
+        let Some(pick) = self.point_pick.as_mut() else { return };
+        pick.taken.push(spot);
+        pick.live = None;
+        if pick.taken.len() == pick.need {
+            if let Some(done) = self.point_pick.take() {
+                cx.emit(PointsPicked { tool: done.tool, spots: done.taken });
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether the model stands clearly in front of `p` on its sight line.
+    fn behind_model(&self, p: Vec3) -> bool {
+        let Some(s) = self.to_screen(p) else { return true };
+        let (o, d) = self.ray_at(s);
+        let slack = 2.0 * self.camera.per_pixel(self.bounds.size.height.as_f32());
+        self.pick_ray(o, d).is_some_and(|h| (h.point - o).dot(d) < (p - o).dot(d) - slack)
+    }
+
+    /// pointSnap.ts: a corner, edge middle, datum point or face centre near the cursor, else the surface under it.
+    pub(super) fn point_snap(&self, position: Point<Pixels>) -> Option<Spot> {
+        let reach = super::placing::SNAP_PX;
+        let cursor = vec2(position);
+        let to = |p: Vec3| self.to_screen(p).map(vec2);
+        let near = |p: Vec3| to(p).is_some_and(|s| s.distance(cursor) <= reach) && !self.clipped(p);
+        let mut found: Vec<((Vec3, PointKind), Source)> = Vec::new();
+        for (bi, lines) in self.picking.lines().iter().enumerate() {
+            for (ei, line) in lines.iter().enumerate() {
+                let (Some(a), Some(b)) = (line.first(), line.last()) else { continue };
+                let mid = super::edges::midpoint(line).filter(|_| line.len() >= 2);
+                let ends = [(Some(*a), PointKind::Corner, "start"), (Some(*b), PointKind::Corner, "end")];
+                for (p, kind, end) in ends.into_iter().chain([(mid, PointKind::Middle, "mid")]) {
+                    if let Some(p) = p.filter(|p| near(*p) && !self.behind_model(*p)) {
+                        found.push(((p, kind), Source::Edge(bi, ei, end)));
+                    }
+                }
+            }
+        }
+        for m in self.datum_marks() {
+            if let Mark::Point { id, at } = m {
+                let p = at.as_vec3();
+                if near(p) && !self.behind_model(p) {
+                    found.push(((p, PointKind::Corner), Source::Datum(id)));
+                }
+            }
+        }
+        let (o, d) = self.ray_at(position);
+        if let Some(h) = self.pick_ray(o, d) {
+            // A round face's centre lies inside the body, so it is not held to the sight test.
+            let centre = self.scene.bodies.get(h.body).and_then(|b| super::gizmo::face_centre(b, h.face));
+            if let Some(c) = centre.filter(|c| near(*c)) {
+                found.push(((c, PointKind::Centre), Source::Face(h.body, h.face, h.point, h.normal)));
+            }
+            found.push(((h.point, PointKind::Surface), Source::Surface));
+        }
+        let cands: Vec<(Vec3, PointKind)> = found.iter().map(|f| f.0).collect();
+        let best = pick_point(&cands, to, cursor, reach)?;
+        let (_, source) = found.into_iter().find(|f| f.0 == best)?;
+        let at = best.0;
+        let by = match source {
+            Source::Edge(bi, ei, end) => {
+                self.edge_pick(bi, ei).and_then(|p| p.selector()).map(|edge| edge_at(edge, end, at.to_array()))
+            }
+            Source::Face(bi, face, on, normal) => {
+                let body = self.scene.bodies.get(bi)?.source.id.clone();
+                let pick = Pick::Face { body, face, point: on.to_array(), normal: normal.to_array() };
+                pick.selector().map(|face| json!({ "face": face }))
+            }
+            Source::Datum(id) => Some(json!({ "datum": id })),
+            Source::Surface => None,
+        };
+        Some(Spot { at, by })
+    }
+
+    pub(super) fn point_pick_prompt(&self) -> Option<String> {
+        let pick = self.point_pick.as_ref()?;
+        let key = match pick.need {
+            3 => "tool.datum.threePoints",
+            2 => "tool.datum.axisPoints",
+            _ => "tool.datum.point",
+        };
+        let prompt = i18n::t(key);
+        Some(i18n::tr!("tool.datum.pointsTaken", prompt = prompt, taken = pick.taken.len(), n = pick.need))
+    }
+
+    pub(super) fn paint_point_pick(&self, [accent, hover, bg]: [Hsla; 3], window: &mut Window) {
+        let Some(pick) = &self.point_pick else { return };
+        let on = |s: &Spot| self.to_screen(s.at).map(vec2);
+        let taken: Vec<Vec2> = pick.taken.iter().filter_map(on).collect();
+        let live = pick.live.as_ref().and_then(|s| Some((on(s)?, s.by.is_some())));
+        let line = |window: &mut Window, a: Vec2, b: Vec2, color: Hsla| {
+            stroke(window, &[a, b], 3.5, bg.opacity(0.7));
+            stroke(window, &[a, b], 1.5, color);
+        };
+        for w in taken.windows(2) {
+            line(window, w[0], w[1], accent);
+        }
+        if let (Some(a), Some((b, _))) = (taken.last(), live) {
+            line(window, *a, b, hover);
+        }
+        if pick.need == 3 && taken.len() + usize::from(live.is_some()) >= 3 {
+            let last = live.map_or(taken[taken.len() - 1], |l| l.0);
+            line(window, last, taken[0], if live.is_some() { hover } else { accent });
+        }
+        for p in &taken {
+            dot(window, *p, 6.0, bg);
+            dot(window, *p, 4.5, accent);
+        }
+        if let Some((p, snapped)) = live {
+            if snapped {
+                dot(window, p, 6.0, bg);
+                dot(window, p, 4.5, hover);
+                ring(window, p, 9.0, 1.5, hover);
+            } else {
+                ring(window, p, 5.0, 3.5, bg);
+                ring(window, p, 5.0, 1.5, hover);
+            }
+        }
+    }
+}

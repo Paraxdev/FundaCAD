@@ -59,6 +59,7 @@ impl Viewport {
     fn ambient_allowed(&self) -> bool {
         self.tool.is_none()
             && !self.sketching()
+            && !self.point_picking()
             && self.push.is_none()
             && self.inspect.card.is_none()
             && !self.inspect.section_face

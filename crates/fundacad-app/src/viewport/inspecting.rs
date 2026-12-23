@@ -118,6 +118,9 @@ impl Viewport {
         // As FundaCAD 1's measureTool, Measure starts and ends with nothing selected.
         let measure = i.card == Some(Card::Measure) || card == Some(Card::Measure);
         i.card = card;
+        if card == Some(Card::Measure) {
+            self.point_pick = None;
+        }
         i.probes.clear();
         i.probe_faces.clear();
         i.section_face = false;
@@ -161,6 +164,9 @@ impl Viewport {
 
     pub fn pick_section_face(&mut self, on: bool, cx: &mut Context<Self>) {
         self.inspect.section_face = on;
+        if on {
+            self.point_pick = None;
+        }
         cx.notify();
     }
 

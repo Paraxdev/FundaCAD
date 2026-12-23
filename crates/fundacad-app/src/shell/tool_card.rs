@@ -20,7 +20,7 @@ use crate::selection::{Filter, Pick, PickKind, Selection};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
 use crate::ui::{chip, text};
-use crate::viewport::{GizmoGrab, Viewport};
+use crate::viewport::{GizmoGrab, PointsPicked, Viewport};
 
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     for tool in tools::TOOLS.iter().filter(|t| !tools::HELD.contains(&t.id)) {
@@ -55,6 +55,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         v.update(cx, |v, cx| v.grab_gizmo(grab, cx));
     })
     .detach();
+    cx.subscribe(viewport, |v, done: &PointsPicked, cx| points_picked(&v, done, cx)).detach();
     let v = viewport.clone();
     register(cx, "compute-all", Label::Key("tool.computeAll"), Group::Tools, move |_, cx| {
         let words =
@@ -184,7 +185,27 @@ pub(crate) fn done_at_once(boolean: bool, at_once: bool, start: &tools::Start) -
     (boolean || at_once) && start.arm().is_none()
 }
 
+/// The point tools' start once the last point is clicked, the selection no longer mattering.
+fn points_picked(viewport: &Entity<Viewport>, done: &PointsPicked, cx: &mut App) {
+    let Some(tool) = tools::tool(done.tool) else { return };
+    match tools::from_points(done.tool, &done.spots) {
+        Ok(start) => begin_with(viewport, tool, Some(start), false, false, cx),
+        Err(why) => toast(cx, why),
+    }
+}
+
 fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool, keep_selection: bool, cx: &mut App) {
+    begin_with(viewport, tool, None, at_once, keep_selection, cx)
+}
+
+fn begin_with(
+    viewport: &Entity<Viewport>,
+    tool: &'static tools::Tool,
+    ready: Option<tools::Start>,
+    at_once: bool,
+    keep_selection: bool,
+    cx: &mut App,
+) {
     if settle_ambient(viewport, Some(tool.id), cx) == Step::Claim {
         return;
     }
@@ -213,7 +234,17 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
     }
     let at_once = at_once || tools::whole::adds_at_once(tool.id);
     let sel = plane_picks(tool.id, v.selection(), |p| v.flat_face(p));
-    let (id, start) = match tools::started(tool, doc, &sel) {
+    if let Some(need) = ready.is_none().then(|| tools::points_needed(tool.id, &sel)).flatten() {
+        if let Err(why) = viewport.update(cx, |v, cx| v.start_point_pick(tool.id, need, cx)) {
+            toast(cx, why);
+        }
+        return;
+    }
+    let started = match ready {
+        Some(start) => Ok(tools::stamped(doc, start)),
+        None => tools::started(tool, doc, &sel),
+    };
+    let (id, start) = match started {
         Ok(s) => s,
         Err(why) => return toast(cx, why),
     };
