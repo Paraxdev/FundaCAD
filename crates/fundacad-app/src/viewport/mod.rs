@@ -556,6 +556,7 @@ impl Viewport {
     /// Shows the document of a session that was started beside the open one.
     pub fn open_waiting(&mut self, waiting: engine::Waiting, cx: &mut Context<Self>) {
         self.show_opened(Opened::Doc(waiting.session), waiting.woken, cx);
+        self.win.camera = Camera::default();
     }
 
     fn load(

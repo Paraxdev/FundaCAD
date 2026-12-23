@@ -114,7 +114,7 @@ impl Shell {
                 return;
             }
             let _ = this.update_in(cx, |s, window, cx| {
-                if !fresh && s.left_behind(opened, tr!("import.stopped"), cx) {
+                if s.left_behind(opened, tr!("import.stopped"), cx) {
                     return;
                 }
                 let into = if fresh { ImportInto::New { light: None } } else { ImportInto::Open };

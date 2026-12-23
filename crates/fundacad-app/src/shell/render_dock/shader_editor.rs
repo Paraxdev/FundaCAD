@@ -280,6 +280,7 @@ pub fn close(cx: &mut App) {
 
 /// Closes the editor and forgets every graph's view state, for a document whose ids mean other nodes.
 pub fn forget_document(cx: &mut App) {
+    drop_pending();
     if let Some(e) = cx.try_global::<Editor>() {
         let hide_previews = e.hide_previews;
         cx.set_global(Editor { hide_previews, ..Default::default() });
