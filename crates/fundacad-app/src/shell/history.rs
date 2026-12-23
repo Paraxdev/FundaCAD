@@ -164,7 +164,7 @@ impl Shell {
                 })
                 .tooltip(crate::ui::tooltip::text(tip))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.timeline.related_off = !this.timeline.related_off;
+                    this.timeline.toggle_related();
                     cx.notify();
                 }))
                 .child(tr!("history.related.chip", n = n))
