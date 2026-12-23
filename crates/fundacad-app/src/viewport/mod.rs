@@ -928,7 +928,13 @@ impl Viewport {
             log::warn!("{}: {}", i.feature_id, i.message);
         }
         self.rebuild_ms = Some(mesh.timing.total.as_secs_f64() * 1000.0);
-        self.message = None;
+        let drafted = |m: &EngineMesh| m.result.contains_key("draft");
+        // The full mesh of a draft comes unasked, so it keeps what was said since.
+        let refined =
+            self.datums.mesh.as_ref().is_some_and(|m| m.revision == mesh.revision && drafted(m) && !drafted(&mesh));
+        if !refined {
+            self.message = None;
+        }
         self.hover = None;
         self.follow_edited_faces();
         let before = build_log::on().then(|| std::mem::take(&mut self.built));
