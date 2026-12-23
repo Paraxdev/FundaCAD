@@ -111,7 +111,7 @@ pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx:
             .await;
         let _ = cx.update(|cx| match got {
             Ok((hash, shrunk, size)) => {
-                let env = DocEnv { hash, name: name.clone(), turn: 0., exposure: 0., saved: None };
+                let env = DocEnv { hash, name: name.clone(), turn: 0., exposure: 0., saved: None, behind: None };
                 if let Err(why) = viewport.update(cx, |v, cx| v.set_env(Some(env), Some(size), None, cx)) {
                     overlay::toast(cx, Toast::error(why));
                 } else if let Some((sw, sh)) = shrunk {

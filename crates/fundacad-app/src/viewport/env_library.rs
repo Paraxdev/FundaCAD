@@ -36,6 +36,7 @@ impl Saved {
             turn: self.turn,
             exposure: self.exposure,
             saved: Some(self.name.clone()),
+            behind: None,
         }
     }
 

@@ -111,15 +111,22 @@ pub fn background() -> Background {
 }
 
 /// The colour chosen last, which still stands behind the model outside the Render workspace.
-fn backdrop_colour() -> Background {
+pub fn backdrop_colour() -> Background {
     Background::parse(settings::read::<String>(BACKGROUND_KEY).as_deref())
 }
 
 pub fn set_background(b: Background, cx: &mut App) {
     settings::write(ENV_BACKGROUND_KEY, &(b == Background::Environment));
-    if b != Background::Environment {
-        settings::write(BACKGROUND_KEY, &b.id());
+    if b == Background::Environment {
+        cx.refresh_windows();
+    } else {
+        set_backdrop_colour(b, cx);
     }
+}
+
+/// Sets the colour alone, the environment stays in front of it in the Render workspace while it is shown.
+pub fn set_backdrop_colour(b: Background, cx: &mut App) {
+    settings::write(BACKGROUND_KEY, &b.id());
     cx.refresh_windows();
 }
 

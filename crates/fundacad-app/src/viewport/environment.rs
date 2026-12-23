@@ -9,6 +9,7 @@ use gpui::*;
 use super::panorama::{self, DocEnv};
 use super::Viewport;
 use crate::i18n::t;
+use crate::prefs::{self, Background};
 
 #[derive(Default)]
 pub struct EnvState {
@@ -28,6 +29,32 @@ impl Viewport {
             let id = e.look().id;
             self.env_state.missing.contains(&id) && panorama::held(id).is_none()
         })
+    }
+
+    /// What stands behind the model in the Render workspace: a panorama's document says it for itself once it has a
+    /// choice, a built in room goes by the setting.
+    pub fn backdrop(&self) -> Background {
+        match self.doc_env().filter(|_| !self.env_missing()).and_then(|e| e.behind) {
+            Some(true) => Background::Environment,
+            Some(false) => prefs::backdrop_colour(),
+            None => prefs::background(),
+        }
+    }
+
+    pub fn choose_backdrop(&mut self, b: Background, cx: &mut Context<Self>) {
+        let behind = b == Background::Environment;
+        let Some(env) = self.doc_env().filter(|_| !self.env_missing()) else {
+            return prefs::set_background(b, cx);
+        };
+        if (self.backdrop() == Background::Environment) != behind {
+            if let Err(why) = self.set_env(Some(DocEnv { behind: Some(behind), ..env }), None, None, cx) {
+                log::info!("the backdrop was not changed: {why}");
+                return;
+            }
+        }
+        if !behind {
+            prefs::set_backdrop_colour(b, cx);
+        }
     }
 
     pub(super) fn env_load(&mut self, cx: &mut Context<Self>) {

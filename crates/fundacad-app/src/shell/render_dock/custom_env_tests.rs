@@ -63,7 +63,7 @@ fn doc_turn(vp: &Entity<Viewport>, cx: &VisualTestContext) -> Option<f32> {
 
 /// A new document lit by a panorama of its own `id`.
 fn light_with_a_panorama(vp: &Entity<Viewport>, id: &str, cx: &mut VisualTestContext) {
-    let env = DocEnv { hash: id.repeat(2), name: "sky.hdr".into(), turn: 0.0, exposure: 0.0, saved: None };
+    let env = DocEnv { hash: id.repeat(2), name: "sky.hdr".into(), turn: 0.0, exposure: 0.0, saved: None, behind: None };
     hold(env.look().id, Pano { width: 2, height: 1, rgb: vec![[1.0; 3]; 2] });
     cx.update(|_, cx| {
         vp.update(cx, |v, cx| {

@@ -300,6 +300,9 @@ pub struct DocEnv {
     pub exposure: f32,
     /// The saved environment's name, when it came from the library.
     pub saved: Option<String>,
+    /// Whether it shows behind the model, FundaCAD 1's envBackground. None follows the setting, and [`write`] leaves
+    /// what the document has.
+    pub behind: Option<bool>,
 }
 
 impl DocEnv {
@@ -336,6 +339,7 @@ pub fn read(doc: &Doc) -> Option<DocEnv> {
         turn: turn_of(finite(s.get("envRotation")).unwrap_or(0.0)),
         exposure: finite(s.get("envExposure")).unwrap_or(0.0).clamp(MIN_EXPOSURE, MAX_EXPOSURE),
         saved: e.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).map(str::to_string),
+        behind: s.get("envBackground").and_then(Value::as_bool),
     })
 }
 
@@ -363,6 +367,9 @@ pub fn write(doc: &mut Doc, env: Option<&DocEnv>, size: Option<(u32, u32)>) {
     s.insert("environment".into(), json!(format!("{PREFIX}{}", env.hash)));
     s.insert("envRotation".into(), json!(env.turn));
     s.insert("envExposure".into(), json!(env.exposure));
+    if let Some(behind) = env.behind {
+        s.insert("envBackground".into(), json!(behind));
+    }
     match &env.saved {
         Some(n) => e.insert("name".into(), json!(n)),
         None => e.remove("name"),

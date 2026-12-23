@@ -692,7 +692,12 @@ impl Shell {
             let v = self.viewport.clone();
             tile(t, e, r == trace.room && !own).on_click(move |_, _, cx| {
                 edit(&v, cx, |d| d.trace.room = r);
-                let _ = v.update(cx, |v, cx| v.set_env(None, None, None, cx));
+                v.update(cx, |v, cx| {
+                    let shown = v.backdrop();
+                    if v.set_env(None, None, None, cx).is_ok() {
+                        v.choose_backdrop(shown, cx);
+                    }
+                });
             })
         });
         let v = self.viewport.clone();
@@ -714,10 +719,11 @@ impl Shell {
                 edit(&v, cx, |d| d.studio.brightness = b);
             }
         });
-        let now = crate::prefs::background();
+        let now = self.viewport.read(cx).backdrop();
         let backdrops = Background::ALL.map(|b| {
+            let v = self.viewport.clone();
             chip(t, ("rd-bg", b as usize), t_(backdrop_key(b)), b == now, true)
-                .on_click(move |_, _, cx| crate::prefs::set_background(b, cx))
+                .on_click(move |_, _, cx| v.update(cx, |v, cx| v.choose_backdrop(b, cx)))
         });
         let floors = Ground::ALL.map(|g| {
             let v = self.viewport.clone();
