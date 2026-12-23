@@ -55,6 +55,9 @@ pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
 mod bounce;
 mod bvh;
+#[cfg(test)]
+#[path = "empty_click_tests.rs"]
+mod empty_click_tests;
 mod ground;
 mod highlight;
 pub mod inertia;
@@ -327,6 +330,8 @@ pub struct Viewport {
     message: Option<String>,
     /// What the last undo, redo or panel edit said, kept past the rebuild it starts.
     said: Option<String>,
+    /// `said` tells what the running tool waits for, so it holds until the tool changes or ends.
+    hinted: bool,
     rebuild_ms: Option<f64>,
     build_seen: build_wait::BuildSeen,
     /// The revision Compute All builds again, which takes no new revision, until its result or its stop is in.
@@ -448,6 +453,7 @@ impl Viewport {
             undo: UndoStack::default(),
             message: None,
             said: None,
+            hinted: false,
             rebuild_ms: None,
             build_seen: Default::default(),
             computing: None,
@@ -537,6 +543,7 @@ impl Viewport {
     fn show_opened(&mut self, opened: Opened, rx: async_channel::Receiver<()>, cx: &mut Context<Self>) {
         self.changes += 1;
         self.opened += 1;
+        self.drop_hint();
         self.build_seen = build_wait::BuildSeen { opened: self.opened, ..Default::default() };
         (self.computing, self.stop_asked) = (None, None);
         self.stream = None;
@@ -728,6 +735,20 @@ impl Viewport {
         self.fade_said(cx);
     }
 
+    /// Puts what the running tool waits for in the status until the tool takes something or ends.
+    fn hint(&mut self, line: String, cx: &mut Context<Self>) {
+        self.said = Some(line);
+        self.hinted = true;
+        self._said = None;
+        cx.notify();
+    }
+
+    fn drop_hint(&mut self) {
+        if std::mem::take(&mut self.hinted) {
+            self.said = None;
+        }
+    }
+
     /// Why an edit was not taken, in the status for a few seconds.
     fn refuse(&mut self, why: String, cx: &mut Context<Self>) {
         self.message = Some(why.clone());
@@ -743,6 +764,7 @@ impl Viewport {
 
     /// Clears what `said` holds now after a few seconds, unless it changed since.
     fn fade_said(&mut self, cx: &mut Context<Self>) {
+        self.hinted = false;
         let line = self.said.clone();
         self._said = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(STATUS_HOLD).await;

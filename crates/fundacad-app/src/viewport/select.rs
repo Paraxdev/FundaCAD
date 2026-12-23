@@ -429,7 +429,8 @@ impl Viewport {
         if (mods.ctrl || mods.shift) && self.regather_area(position, cx) {
             return;
         }
-        if self.blend_click(position, ranked.as_ref(), mods.shift, cx) {
+        let on_model = face.is_some() || edge.is_some();
+        if self.blend_click(position, ranked.as_ref(), on_model, mods.shift, cx) {
             return;
         }
         if self.carry_click(position, face.as_ref(), edge.is_some(), cx) {
@@ -443,7 +444,7 @@ impl Viewport {
                 cx.notify();
             }
         }
-        if self.popup_click(face.is_some() || edge.is_some(), cx) {
+        if self.popup_click(on_model, cx) {
             return;
         }
         let additive = mods.ctrl || mods.shift;

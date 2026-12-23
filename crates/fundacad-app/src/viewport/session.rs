@@ -194,6 +194,7 @@ impl Viewport {
         f: impl FnOnce(&mut ToolRun, &mut tools::Doc) -> R,
         cx: &mut Context<Self>,
     ) -> Option<R> {
+        self.drop_hint();
         let (tool, session) = (self.tool.as_mut()?, self.session.as_mut()?);
         let mut doc = session.doc.clone();
         let out = f(tool, &mut doc);
