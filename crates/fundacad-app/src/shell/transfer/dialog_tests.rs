@@ -1,7 +1,10 @@
+use std::path::{Path, PathBuf};
+
 use fundacad_client::transfer::export::BodyScope;
 use gpui::{px, AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::json;
 
+use super::export::start_dir;
 use super::Modal;
 use crate::selection::Pick;
 use crate::shell::Shell;
@@ -74,4 +77,17 @@ fn export_starts_on_the_selected_bodies() {
     assert_eq!(pick(&["body2"], cx), (BodyScope::Body("body2".into()), vec!["body2".into()]));
     cx.simulate_keystrokes("escape");
     assert_eq!(pick(&["body2", "body1"], cx), (BodyScope::Selected, vec!["body1".into(), "body2".into()]));
+}
+
+#[test]
+fn a_first_export_starts_where_save_would_never_in_the_temp_folder() {
+    let p = Path::new;
+    let documents = || Some(PathBuf::from("D:/Users/me/Documents"));
+    let dir =
+        |stored, doc: Option<&str>, folder: Option<&str>| start_dir(stored, doc.map(p), folder.map(p), documents());
+    assert_eq!(dir(Some("E:/out"), Some("D:/a/part.funda"), Some("D:/home")), Some("E:/out".into()));
+    assert_eq!(dir(None, Some("D:/a/part.funda"), Some("D:/home")), Some("D:/a".into()));
+    assert_eq!(dir(None, None, Some("D:/home")), Some("D:/home".into()));
+    assert_eq!(dir(None, None, None), documents());
+    assert_eq!(start_dir(None, None, None, None), None);
 }

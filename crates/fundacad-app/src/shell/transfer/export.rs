@@ -280,13 +280,10 @@ impl Shell {
         let base = flat.as_ref().map_or(start.base.as_str(), FlatSource::label);
         let name = export_file_name(base, settings.format.ext(), stamp_now());
         let base_name = name.clone();
-        let dir = prefs()
-            .export_dir
-            .clone()
-            .map(PathBuf::from)
-            .or_else(|| link.path.as_deref().and_then(Path::parent).map(Path::to_path_buf))
-            .unwrap_or_else(std::env::temp_dir);
-        let pick = picker::pick_save_path(&dir, &name);
+        let stored = prefs().export_dir.clone();
+        let folder = self.bench.files.read(cx).save_folder();
+        let dir = start_dir(stored.as_deref(), link.path.as_deref(), folder, dirs::document_dir());
+        let pick = picker::pick_save_path(dir.as_deref(), &name);
         self.transfer.modal = None;
         window.focus(&self.focus, cx);
         cx.notify();
@@ -333,6 +330,16 @@ impl Shell {
         })
         .detach();
     }
+}
+
+/// Where the save dialog opens: the last export's folder, else where Save would, else Documents.
+pub(super) fn start_dir(
+    stored: Option<&str>,
+    doc: Option<&Path>,
+    folder: Option<&Path>,
+    documents: Option<PathBuf>,
+) -> Option<PathBuf> {
+    stored.map(PathBuf::from).or_else(|| crate::files::save_dir(doc, folder)).or(documents)
 }
 
 fn export_group(g: &items::TreeGroup) -> TreeGroup {
