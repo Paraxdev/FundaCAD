@@ -93,6 +93,13 @@ pub fn pictures_in(program: &[[f32; 4]]) -> impl Iterator<Item = u32> + '_ {
     program.iter().skip(1).step_by(2).filter(|h| h[0] == PICTURE && h[3] > 0.0).map(|h| h[3] as u32)
 }
 
+/// Takes the pictures' numbers out of a program, which hold for this session only, in the order they are sampled.
+pub fn take_pictures(program: &mut [[f32; 4]]) -> Vec<u32> {
+    let numbers = pictures_in(program).collect();
+    program.iter_mut().skip(1).step_by(2).filter(|h| h[0] == PICTURE).for_each(|h| h[3] = 0.0);
+    numbers
+}
+
 /// The settings of a Picture node as picture.wgsl unpacks them, `bends` for its normal map output.
 fn picture_settings(n: &Node, bends: bool) -> f32 {
     let at = |key: &str, options: &[&str]| options.iter().position(|o| *o == n.choice(key)).unwrap_or(0);

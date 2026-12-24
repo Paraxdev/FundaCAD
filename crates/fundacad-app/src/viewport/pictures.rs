@@ -55,7 +55,8 @@ struct Slot {
     load: Load,
 }
 
-/// The atlas kept from the last asks, one for the studio view, the tracer and the node previews each.
+/// The atlas kept from the last asks, one for the studio view, the tracer, the node previews and the material
+/// swatches each.
 const KEPT: usize = 4;
 
 #[derive(Default)]
@@ -98,6 +99,12 @@ pub fn number(hash: &str, how: Use) -> u32 {
         Load::Ready(..) => i as u32 + 1,
         _ => 0,
     }
+}
+
+/// The hashes of the pictures with these numbers, which say what a program draws in any session.
+pub fn hashes(numbers: &[u32]) -> Vec<String> {
+    let b = book();
+    numbers.iter().filter_map(|n| Some(b.slots.get((*n as usize).checked_sub(1)?)?.hash.clone())).collect()
 }
 
 /// How the picture stands. The first ask has it loaded, so a node wired to nothing tells of a missing file too.
@@ -284,6 +291,15 @@ fn look_again() {
 /// Held by a test that loads pictures, since the book is shared and another test's store has none of its files.
 #[cfg(test)]
 pub static TURN: Mutex<()> = Mutex::new(());
+
+/// Gives two pictures each other's number, as another order of loading in a later session would.
+#[cfg(test)]
+pub fn swap_numbers(a: &str, b: &str) {
+    let mut held = book();
+    let at = [a, b].map(|h| held.slots.iter().position(|s| s.hash == h).unwrap());
+    held.slots.swap(at[0], at[1]);
+    held.packed.clear();
+}
 
 /// Loads what is asked for from `dir` on this thread, for tests and still pictures.
 #[cfg(any(test, feature = "shot"))]

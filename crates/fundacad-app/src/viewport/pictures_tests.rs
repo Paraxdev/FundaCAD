@@ -154,3 +154,55 @@ fn a_library_file_carries_its_pictures_to_another_store() {
     take_files(&wrong, &other.0);
     assert_eq!(at(&other, gone), None, "a file that is not what its name says is not kept");
 }
+
+fn material_of(hash: &str) -> fundacad_tracer::PageMaterial {
+    let mut f = crate::viewport::material::Finish::plain(0x3060c0);
+    f.graph = program(hash);
+    crate::viewport::trace::feed::page_material(Some(&f))
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_material_swatch_shows_its_picture() {
+    use crate::viewport::trace::studio_ball::{stage, SIDE};
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = Scratch::new();
+    let path = dir.0.join("red.png");
+    RgbaImage::from_pixel(61, 43, Rgba([230, 20, 20, 255])).save(&path).unwrap();
+    let hash = store(&path, &dir.0).unwrap().hash;
+    program(&hash);
+    load_now(&dir.0);
+    let mut t = fundacad_tracer::Tracer::new(Default::default()).expect("a tracer");
+    let middle = |t: &mut fundacad_tracer::Tracer, m| {
+        stage(t, m);
+        t.render_samples(16);
+        let at = ((SIDE / 2 * SIDE + SIDE / 2) * 4) as usize;
+        let px = t.resolve();
+        [px[at], px[at + 1], px[at + 2]].map(i32::from)
+    };
+    let red = middle(&mut t, material_of(&hash));
+    assert!(red[0] > 2 * red[1] && red[0] > 2 * red[2], "the ball wears the red picture: {red:?}");
+    let gray = middle(&mut t, material_of("0123456789abcdef0123456789abcd77"));
+    assert!((gray[0] - gray[1]).abs() < 25, "a picture that is not there leaves the checker: {gray:?}");
+}
+
+#[test]
+fn asking_how_a_picture_stands_has_it_loaded() {
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let (dir, path) = file("unwired.png", 13, 6, 153, ImageFormat::Png);
+    let hash = store(&path, &dir.0).unwrap().hash;
+    let gone = "0123456789abcdef0123456789abcd79";
+    assert_eq!([status(&hash, Use::Data), status(gone, Use::Data)], [Status::Loading; 2]);
+    load_now(&dir.0);
+    assert_eq!(status(&hash, Use::Data), Status::Ready { size: [13, 6], smaller: false });
+    assert_eq!(status(gone, Use::Data), Status::Missing);
+}
+
+#[test]
+fn storing_a_picture_past_the_largest_texture_says_it_is_drawn_smaller() {
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    for (w, smaller) in [(4096, false), (4097, true)] {
+        let (dir, path) = file("wide.png", w, 3, 154, ImageFormat::Png);
+        assert_eq!(store(&path, &dir.0).unwrap().smaller, smaller, "{w}");
+    }
+}
