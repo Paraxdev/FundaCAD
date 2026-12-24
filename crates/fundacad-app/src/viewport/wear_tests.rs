@@ -47,7 +47,8 @@ fn wear_and_dirt_each_draw_their_own_side() {
     let w = wear(json!({"wearAmount": 0.5, "wearWidth": 2, "wearBreakup": 0}));
     let p = w.over(Program::default());
     assert_eq!(codes(&p), [NEAR, CONST, EDGE, OVER, OVER_FINISH]);
-    assert_eq!(fundacad_tracer::wear::reach(&p.0), [1.0, 0.0]);
+    assert_eq!((p.0[5][3], p.0[6]), (0.5, [2.0, 0.35, 0.0, 0.0]), "half as wide, a round counts by the full width");
+    assert_eq!(fundacad_tracer::wear::reach(&p.0), [2.0, 0.0]);
     let w = wear(json!({"dirtAmount": 1, "wearWidth": 2, "wearBreakup": 0.5}));
     let p = w.over(Program::default());
     assert_eq!(codes(&p), [NEAR, NOISE, CONST, SEGMENT, EDGE, OVER]);

@@ -56,8 +56,8 @@ fn gear(teeth: usize, size: f32) -> Body {
     pulled("gear", &sharp(&points), [5.0, -4.0], 14.0)
 }
 
-fn soft_box() -> Body {
-    let m = crate::viewport::trace::studio_ball::soft_box([22.0, 16.0, 11.0], 1.0);
+fn soft_box(round: f32) -> Body {
+    let m = crate::viewport::trace::studio_ball::soft_box([22.0, 16.0, 11.0], round);
     let at = Vec3::new(9.0, -6.0, 11.0);
     let p = m.positions.iter().map(|p| Vec3::from(*p) + at).collect();
     let faces = m.faces.clone();
@@ -113,7 +113,7 @@ fn worn_cases(aspect: f32) -> Vec<Case> {
         one("bracket", bracket(), painted(), aspect),
         one("gear", gear(14, 30.0), painted(), aspect),
         one("fine", gear(416, 30.0), painted(), aspect),
-        one("box", soft_box(), painted(), aspect),
+        one("box", soft_box(1.0), painted(), aspect),
         one("occlusion", bracket(), occluded(), aspect),
     ]
 }
@@ -155,6 +155,29 @@ fn wear_and_occlusion_lie_where_the_tracer_puts_them() {
         let alike = dot / (aa * bb).sqrt();
         println!("{}: alike {alike:.3}, strength {:.2}", c.name, (aa / bb).sqrt());
         assert!(alike > 0.85, "{}: {alike}", c.name);
+    }
+    set_sketch_flat(false);
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_fillet_up_to_about_the_width_wears_at_any_amount() {
+    set_sketch_flat(true);
+    let at = (900, 540);
+    let mut r = renderer();
+    let mut scene = Scene::default();
+    let cases =
+        [(0.8, 0.5, true), (0.8, 1.0, true), (1.0, 0.3, true), (1.0, 1.0, true), (1.5, 0.5, false), (3.0, 1.0, false)];
+    for (round, amount, wears) in cases {
+        let f = finish(serde_json::json!({"id": "m", "color": "#2f5f8f", "metalness": 0, "roughness": 0.45,
+            "wearAmount": amount, "wearWidth": 1.0}));
+        let c = one("fillet", soft_box(round), f, at.0 as f32 / at.1 as f32);
+        let mut bare = one("fillet", soft_box(round), Finish { graph: Default::default(), ..f }, 1.0);
+        bare.cam = c.cam.clone();
+        let (a, z) = (shown((&mut r, &mut scene), &c, at), shown((&mut r, &mut scene), &bare, at));
+        let n = a.chunks(4).zip(z.chunks(4)).filter(|(a, z)| (0..3).any(|k| a[k].abs_diff(z[k]) > 8)).count();
+        println!("radius {round}, amount {amount}: {n} pixels changed");
+        assert!(if wears { n > 5000 } else { n == 0 }, "radius {round}, amount {amount}: {n} pixels changed");
     }
     set_sketch_flat(false);
 }

@@ -137,7 +137,9 @@ impl Wear {
         if self.worn() {
             let [r, g, b, _] = look::linear(self.under, 1.0);
             let shown = (4.0 * amount).min(1.0);
-            op([EDGE, mask, chips, 0.0], [width * (amount + (1.0 - amount) * breakup), 0.35, 0.0, breakup]);
+            // Less wear is narrower, and a round still counts by the full width.
+            let less = (1.0 - amount) * (1.0 - breakup);
+            op([EDGE, mask, chips, less], [width, 0.35, 0.0, breakup]);
             op([OVER, 0.0, mask, 0.0], [r, g, b, shown]);
             op([OVER_FINISH, 0.0, mask, 0.0], [rough, metal, 0.0, shown]);
         }

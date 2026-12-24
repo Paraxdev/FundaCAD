@@ -267,6 +267,9 @@ var<private> g_outer_b: vec3f;
 var<private> g_inner_a: vec4f;
 var<private> g_inner_b: vec3f;
 
+// A round wears whole up to the reach and fades out to this many times it.
+const G_ROUND: f32 = 1.3;
+
 // How far `p` lies from where the flats beside a stretch end, 0 all across a round. A stretch off the surface, as on
 // the other side of a thin wall, counts as further away.
 fn g_gap(p: vec3f, n: vec3f, a: vec3f, b: vec3f, r: f32) -> f32 {
@@ -287,6 +290,7 @@ fn graph_wear(p: vec3f, n: vec3f, base: u32, reach: vec2f) {
   for (var side = 0u; side < 2u; side++) {
     let far = select(reach.x, reach.y, side == 1u);
     if (far <= 0.0) { continue; }
+    let most = G_ROUND * far;
     let span = select(ends.xy, ends.zw, side == 1u);
     var best = far;
     var i = u32(span.x);
@@ -299,7 +303,7 @@ fn graph_wear(p: vec3f, n: vec3f, base: u32, reach: vec2f) {
       let other = u32(a.w);
       let here = g_box(p, a.xyz, graph_edge(base + i + 3u).xyz);
       let there = g_box(p, graph_edge(base + other).xyz, graph_edge(base + other + 1u).xyz);
-      if (min(here, there) > 2.0 * far * far) { break; }
+      if (min(here, there) > far * far + most * most) { break; }
       i = select(i + 2u, other, there < here);
     }
     end = min(u32(graph_edge(base + i).w), i + 8u);
@@ -316,9 +320,9 @@ fn graph_wear(p: vec3f, n: vec3f, base: u32, reach: vec2f) {
       let b = graph_edge(base + i + 1u);
       i += 2u;
       if (a.w > 0.5) {
-        let r = min(b.w, far);
+        let r = min(b.w, most);
         if (g_box(p, a.xyz, b.xyz) > best * best + r * r) { i = u32(a.w); }
-      } else if (b.w <= far) {
+      } else if (b.w < most) {
         let d = g_gap(p, n, a.xyz, b.xyz, b.w);
         if (d < best) {
           best = d;
@@ -334,20 +338,21 @@ fn graph_wear(p: vec3f, n: vec3f, base: u32, reach: vec2f) {
     }
   }
 }
-// 1 at an edge to 0 at k.x mm from it, k.y the share of that the fade takes. `a` breaks it up: where it is 0 the
-// width loses k.w of itself. Occlusion is the share of the sky a wall k.x high hides at that distance from it.
-fn g_worn(p: vec3f, n: vec3f, k: vec4f, a: f32, occlusion: bool) -> f32 {
+// 1 at an edge to 0 at k.x mm from it less the share `less`, k.y the share of that the fade takes. `a` breaks it up:
+// where it is 0 the width loses k.w of itself. Occlusion is the share of the sky a wall k.x high hides at that distance
+// from it.
+fn g_worn(p: vec3f, n: vec3f, k: vec4f, a: f32, less: f32, occlusion: bool) -> f32 {
   let inner = occlusion || k.z > 0.5;
   let ea = select(g_outer_a, g_inner_a, inner);
   let eb = select(g_outer_b, g_inner_b, inner);
   if (ea.w < 0.0 || k.x <= 0.0) { return 0.0; }
   let d = g_gap(p, n, ea.xyz, eb, ea.w);
-  let small = 1.0 - smoothstep(0.7 * k.x, k.x, ea.w);
+  let small = 1.0 - smoothstep(k.x * select(1.0, 0.7, occlusion), k.x * select(G_ROUND, 1.0, occlusion), ea.w);
   if (occlusion) {
     let x = min(d / k.x, 1.0);
     return small * (0.70710678 - x / sqrt(x * x + 1.0)) / 0.70710678;
   }
-  let w = k.x * (1.0 - clamp(k.w, 0.0, 1.0) * (1.0 - clamp(a, 0.0, 1.0)));
+  let w = k.x * (1.0 - clamp(less, 0.0, 1.0)) * (1.0 - clamp(k.w, 0.0, 1.0) * (1.0 - clamp(a, 0.0, 1.0)));
   if (w < 1e-3 * k.x) { return 0.0; }
   return small * (1.0 - smoothstep(w * (1.0 - clamp(k.y, 0.01, 1.0)), w, d));
 }
@@ -391,8 +396,8 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 21u: { o.rough = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 22u: { o.metal = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 23u: { o.height = vec2f(a.x * k.y, k.x); }
-      case 40u: { if (G_EDGES) { x = vec4f(g_worn(p, n, k, a.x, false)); } }
-      case 41u: { if (G_EDGES) { x = vec4f(g_worn(p, n, k, a.x, true)); } }
+      case 40u: { if (G_EDGES) { x = vec4f(g_worn(p, n, k, a.x, h.w, false)); } }
+      case 41u: { if (G_EDGES) { x = vec4f(g_worn(p, n, k, a.x, 0.0, true)); } }
       // A layer over what the graph has set so far, a times k.w of it: k's color, then its roughness and metal.
       case 42u: {
         if (G_EDGES) {
