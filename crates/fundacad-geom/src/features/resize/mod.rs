@@ -41,6 +41,7 @@ impl From<Result<Shape, Bad>> for Resize {
     }
 }
 
+pub(crate) use band::whole_surface;
 #[doc(hidden)]
 pub use check::checked_solid;
 #[doc(hidden)]

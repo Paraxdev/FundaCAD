@@ -87,7 +87,7 @@ impl Surf {
     }
 
     /// Unit direction at `p` away from the axis, centre or tube circle.
-    pub(super) fn away(&self, p: DVec3) -> DVec3 {
+    pub(crate) fn away(&self, p: DVec3) -> DVec3 {
         match *self {
             Surf::Cyl { dir, loc, .. } => radial(dir, loc, p).normalize_or_zero(),
             Surf::Sphere { c, .. } => (p - c).normalize_or_zero(),
@@ -144,7 +144,7 @@ impl Surf {
 }
 
 /// A point inside the face's trimmed boundary and the outward normal there.
-pub(super) fn inner_point(face: &Shape) -> Option<(DVec3, DVec3)> {
+pub(crate) fn inner_point(face: &Shape) -> Option<(DVec3, DVec3)> {
     let f = face.as_face()?;
     let b = f.uv_bounds().ok()?;
     let at = |s: f64, t: f64| (b.u_min + s * (b.u_max - b.u_min), b.v_min + t * (b.v_max - b.v_min));

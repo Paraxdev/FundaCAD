@@ -252,3 +252,113 @@ fn a_web_cross_waits_for_its_line_and_its_rows_change_it(app: &mut TestAppContex
     let v = b.v.clone();
     wait("the refusal of a rib from two crossing lines", b.cx, |cx| !v.read(cx).feature_issues().is_empty());
 }
+
+#[gpui::test]
+fn a_typed_depth_fills_toward_the_corner_from_either_end_of_the_line(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, false, json!({})) else { return };
+    let high = 30.0 / 2f64.sqrt();
+    for ends in [[[1.0, 29.0], [29.0, 1.0]], [[29.0, 1.0], [1.0, 29.0]]] {
+        for depth in [3.0, 10.0] {
+            let v = b.v.clone();
+            b.cx.update(|_, cx| {
+                v.update(cx, |v, cx| {
+                    v.edit(
+                        move |d| {
+                            let list = d["features"].as_array_mut().unwrap();
+                            list.truncate(2);
+                            list.push(sketch("s2", json!([line("g", ends[0], ends[1])])));
+                            list.push(
+                                json!({"id": "r1", "type": "rib", "kind": "rib", "sketch": "s2", "thickness": 2}),
+                            );
+                            let t = crate::document::Target::Field { feature: "r1".into(), key: "depth".into() };
+                            crate::inspector::set_number(d, &t, depth)
+                        },
+                        cx,
+                    )
+                })
+                .unwrap()
+            });
+            b.cx.run_until_parked();
+            b.adds(GUSSET * 2.0 * (1.0 - (1.0 - depth / high).powi(2)));
+        }
+    }
+}
+
+#[gpui::test]
+fn esc_and_another_document_drop_a_rib_at_every_stage(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, false, json!({})) else { return };
+    let before = b.read(|v| v.doc().unwrap()["features"].clone());
+    b.run("rib", Some("s2"));
+    b.adds(GUSSET * 2.0);
+    let (from, to) = b.v.clone().update(b.cx, |v, _| {
+        let (kind, f, at) = v.gizmo_target().expect("the thickness arrow");
+        let shapes = v.gizmo_shapes(kind, &f, at).unwrap();
+        let mid = shapes[0].1.iter().sum::<glam::Vec2>() / shapes[0].1.len() as f32;
+        let n = crate::tools::rib::frame(v.doc().unwrap(), &f).unwrap().1;
+        let d = v.to_screen(at + n * 4.0).unwrap() - v.to_screen(at).unwrap();
+        let from = gpui::point(px(mid.x), px(mid.y));
+        (from, from + d)
+    });
+    b.cx.simulate_mouse_move(from, None, Modifiers::none());
+    b.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    b.cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    b.cx.simulate_keystrokes("escape");
+    b.cx.run_until_parked();
+    b.cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    b.cx.run_until_parked();
+    assert!(!b.read(|v| v.gizmo_dragging()));
+    if b.read(|v| v.running().is_some()) {
+        b.cx.simulate_keystrokes("escape");
+        b.cx.run_until_parked();
+    }
+    assert!(b.read(|v| v.running().is_none()));
+    assert_eq!(b.read(|v| v.doc().unwrap()["features"].clone()), before);
+
+    b.run("web", None);
+    assert_eq!(b.read(|v| v.arm()), Some(crate::tools::rib::LINE));
+    b.cx.simulate_keystrokes("escape");
+    b.cx.run_until_parked();
+    assert_eq!(b.read(|v| (v.arm(), v.running().is_some())), (None, false));
+    assert_eq!(b.read(|v| v.doc().unwrap()["features"].clone()), before);
+
+    b.run("rib", Some("s2"));
+    let v = b.v.clone();
+    b.cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());
+    b.cx.run_until_parked();
+    assert_eq!(b.read(|v| (v.arm(), v.running().is_some())), (None, false));
+    assert_eq!(b.v.clone().update(b.cx, |v, _| v.gizmo_target().is_some()), false);
+    assert_eq!(b.read(|v| v.doc().unwrap()["features"].clone()), json!([]));
+}
+
+#[gpui::test]
+fn the_arrow_of_a_one_sided_web_points_into_its_wall_on_either_turn(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    for end in [[20.0, -20.0], [20.0, 20.0]] {
+        let plane = |z: i32| json!({"origin": [0, 0, z], "normal": [0, 0, 1], "xdir": [1, 0, 0]});
+        let mut doc = crate::files::new_document();
+        doc.insert(
+            "features".into(),
+            json!([
+                {"id": "s1", "type": "sketch", "plane": plane(0),
+                    "entities": [{"id": "a", "type": "rectangle", "x": 0, "y": 0, "width": 90, "height": 90}]},
+                {"id": "x1", "type": "extrude", "sketch": "s1", "distance": -5, "operation": "new"},
+                {"id": "s2", "type": "sketch", "plane": plane(10),
+                    "entities": [line("g", [-30.0, 0.0], [0.0, 0.0]), line("h", [0.0, 0.0], end)]},
+                {"id": "r1", "type": "rib", "kind": "web", "sketch": "s2", "thickness": 6, "side": "inside"},
+            ]),
+        );
+        cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+        wait("the web", cx, |cx| volume(v.read(cx)) > 90.0 * 90.0 * 5.0 + 1000.0);
+        let (at, way) = cx.read(|cx| {
+            let d = v.read(cx).doc().unwrap();
+            crate::tools::rib::frame(d, &d["features"].as_array().unwrap()[3]).unwrap()
+        });
+        let ends: Vec<f32> = cx.read(|cx| {
+            let bodies = v.read(cx).shown_bodies();
+            let points = bodies.iter().flat_map(|b| b.positions.chunks_exact(3).map(glam::Vec3::from_slice));
+            points.filter(|p| p.z > 9.0 && p.x < -29.0).map(|p| (p - at).dot(way)).collect()
+        });
+        let (low, high) = ends.iter().fold((f32::MAX, f32::MIN), |(l, h), d| (l.min(*d), h.max(*d)));
+        assert!(low.abs() < 1e-3 && (high - 6.0).abs() < 1e-3, "{end:?}: {ends:?}");
+    }
+}

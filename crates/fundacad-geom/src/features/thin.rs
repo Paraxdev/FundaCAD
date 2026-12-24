@@ -641,19 +641,29 @@ pub(super) fn links<'a>(
     Ok(Links { links, circles, tol: 1e-7 * scale })
 }
 
-/// Whether an open chain's inside lies left of its travel.
-fn inside_left(chain: &Chain) -> bool {
+/// How far an open chain turns left on its travel in all, in radians.
+fn turn(chain: &Chain) -> f64 {
     let mut turn: f64 = chain.links.iter().map(|l| l.el.turn()).sum();
     for w in chain.links.windows(2) {
         let p = w[0].el.b();
         turn += cross(w[0].el.tangent_at(p), w[1].el.tangent_at(p))
             .atan2(dot(w[0].el.tangent_at(p), w[1].el.tangent_at(p)));
     }
-    if turn.abs() < 1e-9 {
+    turn
+}
+
+/// Whether an open chain ends the way it set out, so neither side of it is the hollow one.
+pub(super) fn runs_straight(chain: &Chain) -> bool {
+    turn(chain).abs() < 1e-9
+}
+
+/// Whether an open chain's inside lies left of its travel.
+fn inside_left(chain: &Chain) -> bool {
+    if runs_straight(chain) {
         // A straight chain has no inside, so it is the left of its first curve as drawn.
         !chain.links.iter().min_by_key(|l| l.order).is_some_and(|l| l.flipped)
     } else {
-        turn > 0.0
+        turn(chain) > 0.0
     }
 }
 
