@@ -218,7 +218,6 @@ pub fn t_with(key: &str, args: &[(&str, Arg)]) -> String {
 }
 
 /// The English line whatever the language, for a name a person may also type.
-#[allow(dead_code, reason = "the parameters and preferences lanes read it")]
 pub fn english(key: &str, args: &[(&str, Arg)]) -> String {
     Catalog::english().text(key, args)
 }
@@ -403,17 +402,26 @@ pub enum Label {
 
 impl Label {
     pub fn text(&self) -> SharedString {
+        self.read(&current())
+    }
+
+    /// The English line whatever the language, for a name a person may also type.
+    pub fn english(&self) -> SharedString {
+        self.read(&Catalog::english())
+    }
+
+    fn read(&self, catalog: &Catalog) -> SharedString {
         match self {
             Label::Text(s) => s.clone(),
-            Label::Key(key) => t(key).into(),
+            Label::Key(key) => catalog.text(key, &[]).into(),
             Label::Command(key) => {
-                let line = t(key);
+                let line = catalog.text(key, &[]);
                 let (body, close) = line.strip_suffix(']').map_or((line.as_str(), ""), |b| (b, "]"));
                 format!("{}{close}", body.trim_end_matches(['…', '.']).trim_end()).into()
             }
             Label::With(key, args) => {
                 let args: Vec<(&str, Arg)> = args.iter().map(|(n, v)| (*n, Arg::from(*v))).collect();
-                t_with(key, &args).into()
+                catalog.text(key, &args).into()
             }
         }
     }

@@ -101,3 +101,14 @@ fn the_open_badge_wins_over_not_found_and_unreadable() {
     assert_eq!(badge(false, false, true), Some("home.card.unreadable"));
     assert_eq!(badge(false, false, false), None);
 }
+
+#[test]
+fn an_examples_english_name_finds_it_in_another_language() {
+    let german = crate::i18n::Catalog::new("de", None);
+    let ids = |q: &str| super::examples_named(&german, q).iter().map(|&i| EXAMPLES[i].id).collect::<Vec<_>>();
+    let name = german.text("home.example.plate.name", &[]);
+    assert_ne!(name, "Plate");
+    assert!(ids("plate").contains(&"plate"));
+    assert!(ids(&name).contains(&"plate"));
+    assert!(ids("nothing like this").is_empty());
+}

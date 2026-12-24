@@ -618,7 +618,16 @@ pub fn shows_tools(has_docs: bool, has_folders: bool) -> bool {
 
 /// The indexes of the examples whose name matches the search.
 pub fn matching_examples(query: &str) -> Vec<usize> {
-    (0..EXAMPLES.len()).filter(|&i| list::matches_query(&EXAMPLES[i].line("name"), query)).collect()
+    examples_named(&i18n::current(), query)
+}
+
+/// Matched by the name in `catalog`'s language or the English one.
+fn examples_named(catalog: &i18n::Catalog, query: &str) -> Vec<usize> {
+    let hit = |i: &usize| {
+        let key = format!("home.example.{}.name", EXAMPLES[*i].key);
+        list::matches_query(&catalog.text(&key, &[]), query) || list::matches_query(&i18n::english(&key, &[]), query)
+    };
+    (0..EXAMPLES.len()).filter(hit).collect()
 }
 
 fn field(t: &Theme) -> Div {

@@ -62,14 +62,17 @@ impl Palette {
 pub struct Hit {
     pub id: &'static str,
     pub label: SharedString,
+    /// Also searched, so a tool's English name finds it in any language.
+    pub english: SharedString,
     pub group: SharedString,
 }
 
 /// The best `SHOWN` of `rows` for `query`, best first, the order given kept between equals.
 pub fn rank(rows: Vec<Hit>, query: &str) -> Vec<Hit> {
     let query = query.to_lowercase();
+    let of = |name: &str| score::score(&query, &name.to_lowercase());
     let mut scored: Vec<(f32, Hit)> =
-        rows.into_iter().map(|h| (score::score(&query, &h.label.to_lowercase()), h)).filter(|(s, _)| *s > 0.).collect();
+        rows.into_iter().map(|h| (of(&h.label).max(of(&h.english)), h)).filter(|(s, _)| *s > 0.).collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
     scored.into_iter().take(SHOWN).map(|(_, h)| h).collect()
 }
@@ -102,7 +105,10 @@ impl Overlay {
         let query = p.input.read(cx).value();
         let mut cmds = commands::available(cx);
         cmds.sort_by_key(|c| !leads(c.group));
-        let rows = cmds.into_iter().map(|c| Hit { id: c.id, label: c.label, group: c.group.label() }).collect();
+        let rows = cmds
+            .into_iter()
+            .map(|c| Hit { id: c.id, english: c.english(), label: c.label, group: c.group.label() })
+            .collect();
         rank(rows, query.trim())
     }
 
