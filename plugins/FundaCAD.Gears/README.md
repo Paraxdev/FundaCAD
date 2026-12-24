@@ -14,6 +14,8 @@ The `gear` feature's fields and their defaults are listed for agents in
 - A herringbone has at most 60 teeth and a width of 9.4 modules divided by the
   sine of the helix angle, since joining its halves takes long. Helical goes to
   200 teeth.
+- A ring needs at least 12 teeth more than the gear inside it. At a pressure
+  angle under 17 degrees it can need more, or their teeth would catch.
 - The gear is always the first body, with or without its mate, so its body id
   never changes.
 

@@ -1311,7 +1311,7 @@
     "boreClearance": "optional Num, mm added to the bore's diameter, default 0.2",
     "flatDepth": "optional Num, mm cut off the shaft for a D shape, default 0 for a round one",
     "mate": "optional bool, default false: also make the gear that runs with it, as a second body. In a ring it is the small gear inside",
-    "mateTeeth": "optional Num, a whole number 5 to 200, at most 60 for a herringbone, default 30. A ring needs at least 12 teeth more than this",
+    "mateTeeth": "optional Num, a whole number 5 to 200, at most 60 for a herringbone, default 30. A ring needs at least 12 teeth more than this, more at a pressureAngle under 17",
     "mateAngle": "optional Num, degrees around the gear's axis to where the mate stands, default 0",
     "face": "optional Selector, ONE face to stand on: a flat face (its centre, along its normal) or a round one (its axis, from its lower end). Absent: the origin, along +Z",
     "offsetX": "optional Num, mm sideways, default 0",

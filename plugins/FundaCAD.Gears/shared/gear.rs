@@ -283,6 +283,15 @@ fn refused(whose: &str, teeth: u32, bad: Bad, works: impl Fn(u32) -> bool) -> St
     }
 }
 
+/// Whether the corner of a pinion's tooth is still inside the ring's tooth where the two tip circles cross.
+fn catches(ring: &Wheel, pinion: &Wheel, module: f64) -> bool {
+    let (a, r, p) = (ring.pitch_radius - pinion.pitch_radius, ring.root, pinion.tip);
+    let at_pinion = ((r * r - p * p - a * a) / (2.0 * a * p)).clamp(-1.0, 1.0).acos();
+    let at_ring = ((r * r + a * a - p * p) / (2.0 * a * r)).clamp(-1.0, 1.0).acos();
+    let gap = (at_pinion - pinion.half_angle(p)) * f64::from(pinion.teeth) / f64::from(ring.teeth);
+    r * (at_ring - gap - ring.half_angle(r)) > 1e-3 * module
+}
+
 /// The working pressure angle, from its involute.
 fn angle_of(involute_of: f64) -> f64 {
     // inv(a) > a^3 / 3, so this start is above the answer and Newton comes down to it without overshooting.
@@ -355,6 +364,16 @@ pub fn pair(o: &Options) -> Result<Pair, String> {
         let shift = pinion.as_ref().map_or(o.shift, |(w, _)| w.shift);
         let make = |n: u32| b.wheel(true, n, shift, turn);
         let gear = make(teeth).map_err(|bad| refused("the ring's", teeth, bad, |k| make(k).is_ok()))?;
+        if let Some((w, _)) = &pinion {
+            if catches(&gear, w, o.module) {
+                let clear = |n: &u32| make(*n).is_ok_and(|ring| !catches(&ring, w, o.module));
+                let what = "the mate's teeth would catch on the ring's, use";
+                return Err(match (teeth + 1..=MAX_TEETH).find(clear) {
+                    Some(n) => format!("{what} {n} teeth or more for the ring or a higher pressure angle"),
+                    None => format!("{what} a higher pressure angle or fewer teeth for the mate"),
+                });
+            }
+        }
         let mate = pinion.map(|(wheel, direction)| Mate {
             distance: gear.pitch_radius - wheel.pitch_radius,
             phase: direction * (1.0 - f64::from(gear.teeth) / f64::from(wheel.teeth)),

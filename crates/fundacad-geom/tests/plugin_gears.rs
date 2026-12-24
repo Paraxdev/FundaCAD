@@ -362,6 +362,40 @@ fn a_gear_stands_outside_every_flat_face_of_a_mirrored_body() {
 }
 
 #[test]
+fn a_ring_and_its_pinion_never_share_space() {
+    if !built() {
+        return;
+    }
+    let pair = |ring: u32, pinion: u32, pressure: f64| {
+        gear(json!({"gear": "ring", "teeth": ring, "mate": true, "mateTeeth": pinion, "pressureAngle": pressure,
+                    "width": 6, "backlash": 0.2, "mateAngle": 23}))
+    };
+    for (ring, pinion, pressure, least) in [(100, 88, 12.0, 106), (60, 48, 14.5, 61)] {
+        refuses(
+            &build(vec![pair(ring, pinion, pressure)]),
+            &format!(
+                "the mate's teeth would catch on the ring's, use {least} teeth or more for the ring or a higher pressure angle"
+            ),
+        );
+    }
+    refuses(
+        &build(vec![pair(200, 188, 14.5)]),
+        "the mate's teeth would catch on the ring's, use a higher pressure angle or fewer teeth for the mate",
+    );
+    for (ring, pinion, pressure) in [(106, 88, 12.0), (61, 48, 14.5), (60, 48, 20.0), (24, 12, 14.5)] {
+        let r = build(vec![pair(ring, pinion, pressure)]);
+        sound(&r, 2);
+        let (g, m) = (&r.bodies[0].shape, &r.bodies[1].shape);
+        let c = kernel::center_of_mass(m).expect("a center");
+        for i in 0..6 {
+            let t = f64::from(i) / 6.0 * 2.0 * PI / f64::from(ring);
+            let v = shared(&turned(g, [0.0; 3], t), &turned(m, c, t * f64::from(ring) / f64::from(pinion)));
+            assert!(v < 1e-6, "{ring}/{pinion} at {pressure}: {v} mm3 shared");
+        }
+    }
+}
+
+#[test]
 fn a_tooth_count_bound_to_a_parameter_follows_it() {
     if !built() {
         return;
