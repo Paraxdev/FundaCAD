@@ -270,6 +270,7 @@ struct NameField {
     input: Entity<InputState>,
     _events: Subscription,
     id: Option<String>,
+    typing: bool,
 }
 
 impl Global for NameField {}
@@ -290,7 +291,7 @@ pub(super) fn ensure_name(vp: &Entity<Viewport>, shown: Option<(String, String)>
                 commit_name(&viewport, &input, cx);
             }
         });
-        cx.set_global(NameField { input, _events: events, id: None });
+        cx.set_global(NameField { input, _events: events, id: None, typing: false });
     }
     let Some((id, name)) = shown else {
         cx.global_mut::<NameField>().id = None;
@@ -303,7 +304,14 @@ pub(super) fn ensure_name(vp: &Entity<Viewport>, shown: Option<(String, String)>
     if !same || (!typing && input.read(cx).value() != name.as_str()) {
         input.update(cx, |s, cx| s.set_value(name, window, cx));
     }
-    cx.global_mut::<NameField>().id = Some(id);
+    let field = cx.global_mut::<NameField>();
+    field.id = Some(id);
+    field.typing = typing;
+}
+
+/// Whether the Name field has the caret.
+pub(super) fn typing_name(cx: &App) -> bool {
+    cx.try_global::<NameField>().is_some_and(|f| f.typing)
 }
 
 /// RenderMaterials.vue set('name'): a blank name is not taken, the field shows the old one again once left.

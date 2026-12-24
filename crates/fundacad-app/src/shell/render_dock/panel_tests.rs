@@ -315,7 +315,7 @@ fn every_part_of_the_material_tab_keeps_inside_the_dock(app: &mut TestAppContext
         assert!(at("rd-mat-search", cx).right() <= at("rd-mat-new", cx).left(), "{}", why("search and new"));
         let (name, nodes) = (at("rd-mat-name", cx), at("rd-mat-edit-nodes", cx));
         within(nodes, at("rd-mat-look", cx), &why("nodes"));
-        assert!(name.size.width > gpui::px(90.) && name.right() <= nodes.left(), "{}", why("name"));
+        assert!(name.size.width > gpui::px(170.) && name.right() <= nodes.left(), "{}", why("name"));
         assert!(at("rd-mat-used", cx).right() < at("rd-mat-look", cx).right(), "{}", why("used on"));
         let (apply, clear, more) = (at("rd-mat-apply", cx), at("rd-mat-clear", cx), at("rd-mat-more", cx));
         assert_eq!((apply.top(), apply.bottom()), (clear.top(), clear.bottom()), "{}", why("one line"));
@@ -497,6 +497,23 @@ fn esc_closes_a_colour_picker_opened_by_a_key_and_keeps_the_selection(app: &mut 
     assert_eq!(state(cx), (false, 1));
     press("escape", cx);
     assert_eq!(state(cx), (false, 0), "the next Esc is the selection's");
+}
+
+#[gpui::test]
+fn a_long_name_ends_in_dots_until_it_is_typed_in(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    dressed(&vp, cx);
+    assert_eq!(cx.debug_bounds("rd-mat-name-shown"), cx.debug_bounds("rd-mat-name"));
+    click("rd-mat-name", cx);
+    assert!(cx.debug_bounds("rd-mat-name-shown").is_none(), "a click gives the caret to the name under it");
+    cx.simulate_keystrokes("end x enter");
+    cx.run_until_parked();
+    let named =
+        |cx: &VisualTestContext| cx.read(|cx| material::name_of(&material::library(vp.read(cx).doc())[0]).to_string());
+    assert_eq!(named(cx), "Brushed anodised aluminium with a long namex");
+    click("rd-mat-m-b", cx);
+    redraw(cx);
+    assert!(cx.debug_bounds("rd-mat-name-shown").is_some());
 }
 
 #[gpui::test]

@@ -11,7 +11,7 @@ use super::mat_foot::counts;
 use super::mat_library;
 use super::mat_tiles::{picture, BALL_BACKDROP};
 use super::previews::{self, key::wide, Shown};
-use super::{Finish, Tab};
+use super::{material, Finish, Tab};
 use crate::i18n::{t as t_, t_with};
 use crate::motion;
 use crate::shell::render_dock::{head, shader_editor, Shell};
@@ -26,6 +26,8 @@ use gpui_kit::component::input::Input;
 
 pub(super) const PICTURE_H: f32 = 120.;
 const NAME_H: f32 = 32.;
+/// The kit input's own side padding.
+const INPUT_PAD: f32 = 10.;
 
 impl Shell {
     pub(super) fn editor_head(&self, t: &Theme, tab: &Tab, id: &str, m: &Value, f: &Finish, cx: &App) -> AnyElement {
@@ -70,7 +72,10 @@ impl Shell {
             .child(used);
         let name = mat_library::name_input(id, cx).map(|input| {
             div()
+                .id("rd-mat-name")
                 .debug_selector(|| "rd-mat-name".into())
+                .relative()
+                .tooltip(crate::ui::tooltip::text(material::name_of(m).to_string()))
                 .flex_1()
                 .min_w_0()
                 .h(px(NAME_H))
@@ -82,8 +87,22 @@ impl Shell {
                 .child(
                     Input::new(&input).appearance(false).bordered(false).focus_bordered(false).text_size(px(FS_SMALL)),
                 )
+                // The input cuts a long name inside a letter, so this covers it until it is typed in.
+                .children((!mat_library::typing_name(cx)).then(|| {
+                    div()
+                        .debug_selector(|| "rd-mat-name-shown".into())
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .px(px(INPUT_PAD))
+                        .rounded(px(R_MD))
+                        .squircle()
+                        .bg(t.field_bg)
+                        .child(text(t, FS_SMALL).w_full().truncate().child(material::name_of(m).to_string()))
+                }))
         });
-        let open = Button::new("rd-mat-edit-nodes", t_("render.mat.editNodes"))
+        let open = Button::new("rd-mat-edit-nodes", t_("render.mat.nodes"))
             .size(Size::Row)
             .tab_stop()
             .icon("node-mix")
@@ -91,6 +110,11 @@ impl Shell {
                 let id = material_id(m);
                 move |_, _, cx| shader_editor::open(id.clone(), cx)
             });
+        let open = div()
+            .id("rd-mat-edit-nodes-tip")
+            .flex_none()
+            .tooltip(crate::ui::tooltip::text(t_("render.mat.editNodes")))
+            .child(open);
         let body = div()
             .debug_selector(|| "rd-mat-head".into())
             .flex_none()
@@ -129,7 +153,7 @@ impl Shell {
 }
 
 fn material_id(m: &Value) -> String {
-    super::material::id_of(m).unwrap_or_default().to_string()
+    material::id_of(m).unwrap_or_default().to_string()
 }
 
 fn square_in_wide(image: Arc<RenderImage>) -> Div {

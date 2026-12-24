@@ -2284,6 +2284,7 @@
   "render.mat.duplicate": "Dupliquer",
   "render.mat.editGraph": "Modifier le graphe…",
   "render.mat.editNodes": "Modifier les nœuds",
+  "render.mat.nodes": "Nœuds",
   "render.mat.noneUsed": "Aucun corps ni aucune face n'a encore de matériau.",
   "shader.title": "Nœuds de matériau",
   "shader.keys": "Maj+A ajouter, X supprimer, M rendre muet, Ctrl+glisser droit couper, Début tout cadrer",
