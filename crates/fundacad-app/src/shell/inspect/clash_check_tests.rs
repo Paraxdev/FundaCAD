@@ -55,3 +55,12 @@ fn changing_the_clearance_mode_or_gap_checks_again(app: &mut TestAppContext) {
     press(cx, "clearance");
     assert_eq!(asked(&v, cx), Some(json!({})));
 }
+
+#[gpui::test]
+fn check_looks_at_every_body_after_a_clash_row_selected_two(app: &mut TestAppContext) {
+    let (v, cx) = card(app);
+    let pair = ["body1", "body3"].map(|b| Pick::Body { body: b.into() }).to_vec();
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(pair, cx)));
+    press(cx, "interference:check");
+    assert_eq!(asked(&v, cx), Some(json!({})));
+}

@@ -22,13 +22,9 @@ fn prefs(cx: &mut App, f: impl FnOnce(&mut Prefs)) {
 
 pub(super) fn check_interference(viewport: &Entity<Viewport>, cx: &mut App) {
     let clearance = cx.global::<Prefs>().clearance;
-    let picked = selected_bodies(viewport.read(cx));
     let mut fields = serde_json::Map::new();
     if let Some(gap) = clearance {
         fields.insert("clearance".into(), gap.into());
-    }
-    if picked.len() >= 2 {
-        fields.insert("bodies".into(), picked.into());
     }
     viewport.update(cx, |v, cx| v.ask(Card::Interference, "interference", fields, cx));
 }
