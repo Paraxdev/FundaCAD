@@ -135,7 +135,7 @@ pub struct Editor {
     pub shown: bool,
     pub frame_next: bool,
     pub area: Bounds<Pixels>,
-    /// The (material, node, lead input) row groups shown open, see [`layout::GROUPS`].
+    /// The (material, node, lead input) row groups shown open, see [`layout::groups`].
     pub open: Vec<(String, String, String)>,
     /// Where the nodes of a graph whose stored cards overlap are shown, laid out when the editor opened. The first
     /// node drag writes them, so the layout the user then sees is the one kept.
@@ -1524,7 +1524,7 @@ fn node_box(
                 t.text_dim,
             ))
         });
-        let inner = layout::GROUPS.iter().any(|(_, rest)| rest.contains(&key));
+        let inner = layout::groups().any(|(_, rest)| rest.iter().any(|i| i.key == key));
         div()
             .h(px(layout::ROW * z))
             .px(px(ROW_PAD * z))

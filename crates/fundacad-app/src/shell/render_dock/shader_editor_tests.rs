@@ -138,8 +138,8 @@ fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_ro
     for k in ["transmission", "subsurface", "baseColor", "normal"] {
         assert!(shut.contains(&k), "{k} shows while folded");
     }
-    for (_, rest) in layout::GROUPS {
-        assert!(rest.iter().all(|k| !shut.contains(k) && layout::input_socket(&n, k).is_none()));
+    for (_, rest) in layout::groups() {
+        assert!(rest.iter().all(|i| !shut.contains(&i.key) && layout::input_socket(&n, i.key).is_none()));
     }
     let row = Row::Input("transmission");
     let y = layout::row_y(&n, layout::rows(&n).iter().position(|r| *r == row).unwrap()) + 1.0;
@@ -153,9 +153,10 @@ fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_ro
     g.nodes.iter_mut().find(|n| n.id == "bsdf").unwrap().open = vec!["transmission".into()];
     let open = g.node("bsdf").unwrap();
     let shown = inputs(open);
-    assert_eq!(shown.len(), shut.len() + layout::GROUPS[0].1.len());
+    let detail: Vec<&str> = layout::groups().next().unwrap().1.iter().map(|i| i.key).collect();
+    assert_eq!(shown.len(), shut.len() + detail.len());
     let at = shown.iter().position(|k| *k == "transmission").unwrap();
-    assert_eq!(&shown[at + 1..at + 5], layout::GROUPS[0].1, "the detail sits right under its lead");
+    assert_eq!(shown[at + 1..at + 5], detail, "the detail sits right under its lead");
     assert!(layout::height(open) > layout::height(&n));
     toggle_group(&mut e, "m", "bsdf", "transmission");
     assert!(e.open.is_empty());
@@ -184,7 +185,7 @@ fn fixture() -> Graph {
 
 fn opened(n: &crate::viewport::shader_graph::Node) -> crate::viewport::shader_graph::Node {
     let mut n = n.clone();
-    n.open = layout::GROUPS.iter().map(|(lead, _)| lead.to_string()).collect();
+    n.open = layout::groups().map(|(lead, _)| lead.to_string()).collect();
     n
 }
 

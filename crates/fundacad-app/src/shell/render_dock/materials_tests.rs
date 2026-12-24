@@ -1,6 +1,5 @@
-use super::{
-    apply_reason, depth_write, matches, material, selected_bodies, selected_faces, usage, worn_by, worn_by_faces, Pick,
-};
+use super::mat_fields::depth_write;
+use super::{apply_reason, matches, material, selected_bodies, selected_faces, usage, worn_by, worn_by_faces, Pick};
 use serde_json::json;
 
 #[test]

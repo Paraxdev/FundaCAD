@@ -49,13 +49,20 @@ pub struct Entry {
     pub lo: f32,
     pub hi: f32,
     commit: Rc<dyn Fn(f32, &mut App)>,
+    /// Whether Tab, once it set the value, goes on to the next stop.
+    onward: bool,
     /// Whether the field was drawn since the last [`sweep`], true at first so the frame that begins it counts.
     drawn: Cell<bool>,
 }
 
 impl Entry {
     pub fn new(id: impl Into<String>, shown: String, (lo, hi): (f32, f32), commit: Rc<dyn Fn(f32, &mut App)>) -> Self {
-        Entry { id: id.into(), text: shown, fresh: true, lo, hi, commit, drawn: Cell::new(true) }
+        Entry { id: id.into(), text: shown, fresh: true, lo, hi, commit, onward: false, drawn: Cell::new(true) }
+    }
+
+    pub fn tab_goes_on(mut self) -> Self {
+        self.onward = true;
+        self
     }
 
     pub fn put(&mut self, s: &str) {
@@ -143,7 +150,12 @@ pub fn key(ks: &Keystroke, cx: &mut App) -> bool {
     if m.control || m.platform {
         return false;
     }
+    let onward = active(cx).is_some_and(|e| e.onward);
     match ks.key.as_str() {
+        "tab" if onward => {
+            commit(cx);
+            return false;
+        }
         "enter" | "tab" => commit(cx),
         "escape" => cancel(cx),
         "backspace" => edit_entry(cx, Entry::back),

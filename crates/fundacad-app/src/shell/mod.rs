@@ -213,7 +213,8 @@ impl Shell {
         cx.intercept_keystrokes(move |e, window, cx| {
             let m = e.keystroke.modifiers;
             if e.keystroke.key == "tab" && !(m.control || m.alt || m.platform || m.function) {
-                if v.update(cx, |v, cx| v.area_tab(cx)) {
+                // The root binds Tab to walk the focus, so the capture hook never sees it.
+                if render_dock::value_field::key(&e.keystroke, cx) || v.update(cx, |v, cx| v.area_tab(cx)) {
                     cx.stop_propagation();
                     return;
                 }

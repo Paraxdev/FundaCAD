@@ -9,6 +9,7 @@ mod node_previews;
 #[cfg(test)]
 mod panel_tests;
 pub(super) mod previews;
+mod printed;
 pub(crate) mod ramp_editor;
 pub(crate) mod shader_editor;
 #[cfg(test)]
@@ -503,19 +504,6 @@ fn row(t: &Theme, label: String, control: impl IntoElement, value: Option<String
         .into_any_element()
 }
 
-/// A [`row`] whose readout is the value field, typed into on a click.
-fn field_row(t: &Theme, label: String, control: impl IntoElement, value: impl IntoElement) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(S_2))
-        .mb(px(S_1))
-        .child(text(t, FS_SMALL).w(px(DOCK_LABEL_W)).flex_none().text_color(t.text_dim).child(label))
-        .child(div().flex_1().min_w_0().child(control))
-        .child(value)
-        .into_any_element()
-}
-
 /// `.rd-chip`.
 fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: bool) -> Transition<Stateful<Div>> {
     let id = id.into();
@@ -889,6 +877,7 @@ impl Shell {
                 "render.shadows.title",
                 vec![chips([shadows]).into_any_element(), hint(t, t_(shadows_hint)).into_any_element()],
             ),
+            self.printed_section(t, cx),
         ]
     }
 

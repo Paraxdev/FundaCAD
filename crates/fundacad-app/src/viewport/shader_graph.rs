@@ -184,26 +184,79 @@ pub const SPECS: [Spec; 15] = [
     },
 ];
 
-/// The material's public inputs in the order the node and the Material tab both show them. Each unlinked one is a
-/// field of the material, see [`principled_store`], and its range is the field's.
-const PRINCIPLED_INPUTS: [Input; 13] = {
+/// A named part of the material's inputs. The Material tab folds it, the node folds what stands under its amount.
+pub struct Section {
+    pub key: &'static str,
+    /// Whether the first input is the amount of the effect, so at 0 the rest does nothing.
+    pub amount: bool,
+    pub inputs: &'static [Input],
+}
+
+impl Section {
+    pub fn lead(&self) -> Option<&'static str> {
+        self.amount.then(|| self.inputs[0].key)
+    }
+}
+
+/// The material's public inputs in the order the node and the Material tab both show them, a new part of the
+/// material is one entry here. Each unlinked input is a field of the material, see [`principled_store`], and its
+/// range is the field's.
+pub const SECTIONS: &[Section] = {
     use super::material::{IOR, METALNESS, ROUGHNESS, TINT_DEPTH, TINT_DEPTH_RANGE};
-    let (dlo, dhi) = TINT_DEPTH_RANGE;
-    [
-        typed("baseColor", Socket::Color),
-        float("metallic", 0.0, 1.0, METALNESS),
-        float("roughness", 0.0, 1.0, ROUGHNESS),
-        float("transmission", 0.0, 1.0, 0.0),
-        float("ior", 1.0, 2.5, IOR),
-        float("dispersion", 0.0, 10.0, 0.0),
-        typed("tint", Socket::Color),
-        float("tintDepth", dlo, dhi, TINT_DEPTH as f32),
-        float("subsurface", 0.0, 1.0, 0.0),
-        typed("subsurfaceRadius", Socket::Color),
-        float("emission", 0.0, 1.0, 0.0),
-        float("coat", 0.0, 1.0, 0.0),
-        typed("normal", Socket::Vector),
+    &[
+        Section {
+            key: "surface",
+            amount: false,
+            inputs: &[
+                typed("baseColor", Socket::Color),
+                float("metallic", 0.0, 1.0, METALNESS),
+                float("roughness", 0.0, 1.0, ROUGHNESS),
+                typed("normal", Socket::Vector),
+            ],
+        },
+        Section {
+            key: "glass",
+            amount: true,
+            inputs: &[
+                float("transmission", 0.0, 1.0, 0.0),
+                float("ior", 1.0, 2.5, IOR),
+                float("dispersion", 0.0, 10.0, 0.0),
+                typed("tint", Socket::Color),
+                float("tintDepth", TINT_DEPTH_RANGE.0, TINT_DEPTH_RANGE.1, TINT_DEPTH as f32),
+            ],
+        },
+        Section {
+            key: "subsurface",
+            amount: true,
+            inputs: &[float("subsurface", 0.0, 1.0, 0.0), typed("subsurfaceRadius", Socket::Color)],
+        },
+        Section { key: "coat", amount: true, inputs: &[float("coat", 0.0, 1.0, 0.0)] },
+        Section { key: "glow", amount: true, inputs: &[float("emission", 0.0, 1.0, 0.0)] },
     ]
+};
+
+const fn input_count() -> usize {
+    let (mut n, mut s) = (0, 0);
+    while s < SECTIONS.len() {
+        n += SECTIONS[s].inputs.len();
+        s += 1;
+    }
+    n
+}
+
+const PRINCIPLED_INPUTS: [Input; input_count()] = {
+    let mut out = [typed("", Socket::Float); input_count()];
+    let (mut n, mut s) = (0, 0);
+    while s < SECTIONS.len() {
+        let mut k = 0;
+        while k < SECTIONS[s].inputs.len() {
+            out[n] = SECTIONS[s].inputs[k];
+            n += 1;
+            k += 1;
+        }
+        s += 1;
+    }
+    out
 };
 
 /// Where an unlinked Material node input keeps its value in the material entry.
@@ -303,7 +356,7 @@ pub struct Node {
     pub muted: bool,
     /// Keys this version does not know, written back as they came.
     pub extra: Map<String, Value>,
-    /// The row groups the editor shows open, see [`layout::GROUPS`]. View state, never saved.
+    /// The row groups the editor shows open, see [`layout::groups`]. View state, never saved.
     pub open: Vec<String>,
     /// The editor hides this node's preview, view state, never saved.
     pub no_preview: bool,
@@ -840,24 +893,25 @@ pub mod layout {
         }
     }
 
-    /// Input groups that fold under their lead row: the lead stays, the rest show only when open.
-    pub const GROUPS: &[(&str, &[&str])] =
-        &[("transmission", &["ior", "dispersion", "tint", "tintDepth"]), ("subsurface", &["subsurfaceRadius"])];
+    /// The input groups that fold under their lead row: the lead stays, the rest show only when open.
+    pub fn groups() -> impl Iterator<Item = (&'static str, &'static [Input])> {
+        SECTIONS.iter().filter(|s| s.inputs.len() > 1).filter_map(|s| Some((s.lead()?, &s.inputs[1..])))
+    }
 
     /// The group `key` leads, if it leads one this node has.
-    pub fn group(n: &Node, key: &str) -> Option<&'static [&'static str]> {
-        let (_, rest) = GROUPS.iter().find(|(lead, _)| *lead == key)?;
-        n.inputs().iter().any(|i| rest.contains(&i.key)).then_some(*rest)
+    pub fn group(n: &Node, key: &str) -> Option<&'static [Input]> {
+        let (_, rest) = groups().find(|(lead, _)| *lead == key)?;
+        n.inputs().iter().any(|i| rest.iter().any(|r| r.key == i.key)).then_some(rest)
     }
 
     /// Open by choice, or held open because a hidden row has a link whose wire needs its socket.
     pub fn is_open(n: &Node, lead: &str) -> bool {
         n.open.iter().any(|o| o == lead)
-            || group(n, lead).is_some_and(|rest| rest.iter().any(|k| n.links.contains_key(*k)))
+            || group(n, lead).is_some_and(|rest| rest.iter().any(|i| n.links.contains_key(i.key)))
     }
 
     fn folded(n: &Node, key: &str) -> bool {
-        GROUPS.iter().any(|(lead, rest)| rest.contains(&key) && !is_open(n, lead))
+        groups().any(|(lead, rest)| rest.iter().any(|i| i.key == key) && !is_open(n, lead))
     }
 
     pub fn rows(n: &Node) -> Vec<Row> {
@@ -903,7 +957,7 @@ pub mod layout {
     /// The height with every row group open, the room a card is given so opening one never overlaps.
     pub fn full_height(n: &Node) -> f32 {
         let mut n = n.clone();
-        n.open = GROUPS.iter().map(|(lead, _)| lead.to_string()).collect();
+        n.open = groups().map(|(lead, _)| lead.to_string()).collect();
         height(&n)
     }
 

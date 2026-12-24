@@ -1,0 +1,261 @@
+//! The library's part of the Material tab: the search, the materials on the model and the tiles.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use serde_json::Value;
+
+use super::mat_foot::counts;
+use super::previews::{self, Shown};
+use super::{apply_picks, finish_words, mat_library, mat_state, matches, material, query, Search, Tab};
+use crate::i18n::{t as t_, t_with};
+use crate::motion;
+use crate::shell::render_dock::{hint, pane, tile_wash, Shell};
+use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_LG, R_MD, R_SM, S_0, S_1, S_2, S_3, S_4, S_6};
+use crate::ui::look::Control as _;
+use crate::ui::{
+    button::{Button, Size},
+    icon, text,
+};
+use crate::viewport::material_drop::{self, MaterialCarried};
+use gpui_kit::component::input::Input;
+
+pub(super) const BALL_BACKDROP: u32 = 0x24272b;
+pub(super) const TILE_H: f32 = 142.;
+pub(super) const TILE_PICTURE: f32 = 94.;
+pub(super) const TILE_GAP: f32 = S_2;
+const SEARCH_H: f32 = 32.;
+const HEAD_H: f32 = 28.;
+const USED_H: f32 = 40.;
+const EDGE: f32 = 1.;
+
+/// The preview filling its box, rounded itself as a clip only cuts straight. Without a render it is a flat colour,
+/// not an empty box that reads as a failed image.
+pub(super) fn picture(shown: Shown<Arc<RenderImage>>, color: u32, radius: f32, t: &Theme) -> Div {
+    let frame = div().relative().flex_none().overflow_hidden().rounded(px(radius)).squircle();
+    match shown {
+        Shown::Image(i) | Shown::Held(i) => {
+            // Note: in the flow an image takes the height of its own ratio, not the frame's.
+            frame
+                .bg(rgb(BALL_BACKDROP))
+                .child(img(i).absolute().inset_0().size_full().rounded(px(radius)).object_fit(ObjectFit::Cover))
+        }
+        Shown::Dot => frame.border_1().border_color(t.line).bg(rgb(color)),
+    }
+}
+
+/// The caption over a list and what stands at its right end, a fixed height so the library's edge can be placed.
+fn part_head(t: &Theme, label: String) -> Div {
+    div()
+        .h(px(HEAD_H))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(text(t, 10.5).font_weight(crate::theme::W_BOLD).text_color(t.text_mute).child(label.to_uppercase()))
+}
+
+impl Shell {
+    pub(super) fn library_part(&self, t: &Theme, tab: &Tab, cx: &App) -> AnyElement {
+        let q = query(cx);
+        let shows = |m: &&Value| {
+            material::finish_of(m).is_some_and(|f| matches(&q, material::name_of(m), &finish_words(&f), f.base_color))
+        };
+        let shown: Vec<&Value> = tab.library.iter().filter(shows).collect();
+        let used: Vec<&Value> =
+            shown.iter().filter(|m| material::id_of(m).is_some_and(|id| tab.usage.contains_key(id))).copied().collect();
+        let ids = |of: &[&Value]| -> Rc<Vec<String>> {
+            Rc::new(of.iter().filter_map(|m| material::id_of(m)).map(str::to_string).collect())
+        };
+        let (shown_ids, used_ids) = (ids(&shown), ids(&used));
+
+        let search = div()
+            .debug_selector(|| "rd-mat-search".into())
+            .h(px(SEARCH_H))
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(S_1))
+            .px(px(S_2))
+            .rounded(px(R_MD))
+            .squircle()
+            .bg(t.field_bg)
+            .child(icon("search", S_4, t.text_mute))
+            .children(cx.try_global::<Search>().map(|s| {
+                div().flex_1().min_w_0().child(
+                    Input::new(&s.0).appearance(false).bordered(false).focus_bordered(false).text_size(px(FS_SMALL)),
+                )
+            }));
+        let vp = self.viewport.clone();
+        let like = tab.picked.as_ref().filter(|_| !tab.many()).and_then(|id| {
+            let m = tab.library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
+            Some((id.clone(), material::name_of(m).to_string()))
+        });
+        let new = Button::new("rd-mat-new", t_("render.mat.new"))
+            .size(Size::Row)
+            .tab_stop()
+            .icon("plus")
+            .on_click(move |e, window, cx| mat_library::new_menu(&vp, like.clone(), e.position(), window, cx));
+
+        let mut list = div().flex().flex_col();
+        let mut above = S_1 + HEAD_H;
+        if !used.is_empty() {
+            above += HEAD_H + used.len() as f32 * USED_H + S_2;
+            let rows: Vec<AnyElement> = used.iter().filter_map(|m| self.used_row(t, tab, m, &used_ids, cx)).collect();
+            list = list
+                .child(part_head(t, format!("{} {}", t_("render.mat.inDocument"), used.len())))
+                .children(rows)
+                .child(div().h(px(S_2)).flex_none());
+        }
+        list = list.child(part_head(t, format!("{} {}", t_("render.mat.library"), tab.library.len())));
+        list = if shown.is_empty() {
+            let empty = if q.trim().is_empty() { "render.mat.none" } else { "render.mat.noMatch" };
+            list.child(hint(t, t_(empty)))
+        } else {
+            let tiles: Vec<AnyElement> = shown.iter().filter_map(|m| self.tile_of(t, tab, m, &shown_ids, cx)).collect();
+            list.child(div().grid().grid_cols(2).gap(px(TILE_GAP)).children(tiles))
+        };
+        let top = S_3 + SEARCH_H + S_1;
+        div()
+            .debug_selector(|| "rd-mat-library".into())
+            .relative()
+            .h(px(mat_state::library_height(top + above, cx)))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .bg(t.panel)
+            .border_b_1()
+            .border_color(t.line)
+            .child(mat_state::library_top())
+            .child(div().flex_none().flex().gap(px(S_1)).px(px(S_3)).pt(px(S_3)).pb(px(S_1)).child(search).child(new))
+            .child(
+                pane("rd-library")
+                    .pt(px(S_1))
+                    .pb(px(S_3))
+                    .when_some(cx.try_global::<mat_library::Pane>(), |d, p| {
+                        d.track_scroll(&p.scroll).track_focus(&p.focus)
+                    })
+                    .child(list),
+            )
+            .into_any_element()
+    }
+
+    fn carried(id: &str, m: &Value, color: u32) -> MaterialCarried {
+        MaterialCarried { id: id.to_string(), name: material::name_of(m).to_string().into(), color }
+    }
+
+    fn tile_of(&self, t: &Theme, tab: &Tab, m: &Value, order: &Rc<Vec<String>>, cx: &App) -> Option<AnyElement> {
+        let id = material::id_of(m)?.to_string();
+        let f = material::finish_of(m)?;
+        let shown = previews::shown(tab.scope, &id, tab.key_of(&id), cx);
+        let on = tab.lit(&id);
+        let is_worn = tab.worn.as_deref() == Some(id.as_str());
+        let (vp, bodies, faces) = (self.viewport.clone(), tab.target.bodies.clone(), tab.target.faces.clone());
+        let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), order.clone());
+        let tile_id = SharedString::from(format!("rd-mat-{id}"));
+        let name = tile_id.to_string();
+        let inner = R_LG - S_1 - EDGE;
+        let el = div()
+            .id(tile_id.clone())
+            .debug_selector(move || name)
+            .relative()
+            .h(px(TILE_H))
+            .flex()
+            .flex_col()
+            .gap(px(S_0))
+            .p(px(S_1))
+            .border_1()
+            .rounded(px(R_LG))
+            .squircle()
+            .border_color(if on { t.accent } else { crate::theme::Rgb::TRANSPARENT })
+            .bg(if on { t.accent_tint_2 } else { t.panel_2 })
+            .cursor_pointer()
+            .child(picture(shown, f.base_color, inner, t).w_full().h(px(TILE_PICTURE)))
+            .child(text(t, FS_SMALL).px(px(S_1)).w_full().truncate().child(material::name_of(m).to_string()))
+            .child(text(t, FS_MICRO).px(px(S_1)).w_full().truncate().text_color(t.text_mute).child(finish_words(&f)))
+            .when(is_worn, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(S_2))
+                        .right(px(S_2))
+                        .p(px(S_0))
+                        .rounded(px(inner - S_1))
+                        .bg(t.float_bg_solid)
+                        .child(icon("check", 14., t.accent_hot)),
+                )
+            })
+            .on_drag(Self::carried(&id, m, f.base_color), |c, _, _, cx| material_drop::ghost(c, cx))
+            .tooltip(crate::ui::tooltip::text(t_("render.mat.tileDrag")))
+            .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                cx.stop_propagation();
+                mat_library::tile_menu(&menu_vp, &menu_id, e.position, window, cx)
+            })
+            .on_click(move |e, _, cx| {
+                if e.click_count() >= 2 {
+                    mat_library::set_picks(mat_library::only(&id), cx);
+                    apply_picks(&vp, faces.clone(), bodies.clone(), Some(id.clone()), cx);
+                } else {
+                    mat_library::click(&order, &id, e, cx);
+                }
+            });
+        Some(motion::hover_wash(tile_id, el, tile_wash(t, on)).into_any_element())
+    }
+
+    fn used_row(&self, t: &Theme, tab: &Tab, m: &Value, order: &Rc<Vec<String>>, cx: &App) -> Option<AnyElement> {
+        let id = material::id_of(m)?.to_string();
+        let &(bodies, faces) = tab.usage.get(&id)?;
+        let f = material::finish_of(m)?;
+        let on = tab.lit(&id);
+        let shown = previews::shown(tab.scope, &id, tab.key_of(&id), cx);
+        let words = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .child(text(t, FS_SMALL).truncate().child(material::name_of(m).to_string()))
+            .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).child(finish_words(&f)));
+        let one = |n: (usize, usize)| counts(n).map(|c| div().child(c));
+        let count = text(t, FS_MICRO)
+            .flex()
+            .flex_col()
+            .items_end()
+            .flex_none()
+            .text_color(t.text_mute)
+            .children(one((bodies, 0)))
+            .children(one((0, faces)));
+        let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), order.clone());
+        let row_id = SharedString::from(format!("rd-used-{id}"));
+        let name = row_id.to_string();
+        let el = div()
+            .id(row_id.clone())
+            .debug_selector(move || name)
+            .h(px(USED_H))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(S_2))
+            .px(px(S_1))
+            .rounded(px(R_MD))
+            .squircle()
+            .when(on, |d| d.bg(t.accent_tint_2))
+            .cursor_pointer()
+            .child(picture(shown, f.base_color, R_SM, t).size(px(S_6 + S_1)))
+            .child(words)
+            .child(count)
+            .on_drag(Self::carried(&id, m, f.base_color), |c, _, _, cx| material_drop::ghost(c, cx))
+            .tooltip(crate::ui::tooltip::text(t_with(
+                "render.mat.usedTitle",
+                &[("name", material::name_of(m).to_string().into()), ("finish", finish_words(&f).into())],
+            )))
+            .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                cx.stop_propagation();
+                mat_library::tile_menu(&menu_vp, &menu_id, e.position, window, cx)
+            })
+            .on_click(move |e, _, cx| mat_library::click(&order, &id, e, cx));
+        Some(motion::hover_wash(row_id, el, tile_wash(t, on)).into_any_element())
+    }
+}

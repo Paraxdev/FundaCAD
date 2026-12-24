@@ -183,3 +183,248 @@ fn the_keys_come_back_when_the_library_leaves_with_the_focus(app: &mut TestAppCo
     run("materials", cx);
     assert_eq!(cx.read(tab_now), Tab::Material);
 }
+
+#[gpui::test]
+fn another_material_starts_its_fields_at_the_top(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    let mut doc = crate::files::new_document();
+    let own = |id: &str| serde_json::json!({"id": id, "name": id, "color": "#336699", "transmissionWeight": 0.6, "subsurfaceWeight": 0.4});
+    doc.insert("materials".into(), serde_json::json!([own("m-a"), own("m-b")]));
+    doc.insert("bodyMaterial".into(), serde_json::json!({"b1": "m-a", "b2": "m-b"}));
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    run("materials", cx);
+    let offset = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.debug_bounds("rd-fields").unwrap().top() - cx.debug_bounds("rd-details").unwrap().top()
+    };
+    let scroll = |cx: &mut VisualTestContext| {
+        let at = cx.debug_bounds("rd-details").unwrap().center();
+        cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-90.))),
+            ..Default::default()
+        });
+    };
+    let body = |b: &str, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            vp.update(cx, |v, cx| v.set_selection(vec![crate::selection::Pick::Body { body: b.into() }], cx))
+        });
+    };
+    click("rd-mat-m-a", cx);
+    let top = offset(cx);
+    scroll(cx);
+    assert!(offset(cx) < top, "the fields scroll");
+    click("rd-mat-m-b", cx);
+    assert_eq!(offset(cx), top, "picked in the library");
+    scroll(cx);
+    assert!(offset(cx) < top);
+    click("rd-mat-m-b", cx);
+    body("b1", cx);
+    assert_eq!(offset(cx), top, "picked through a body");
+    scroll(cx);
+    let held = offset(cx);
+    body("b2", cx);
+    assert_eq!(offset(cx), top, "and through the next body, from {held:?}");
+}
+
+const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ja", "zh-CN"];
+
+/// A document whose first material has every section open, worn by a body that is selected.
+fn dressed(vp: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    let mut doc = crate::files::new_document();
+    let full = serde_json::json!({
+        "id": "m-a", "name": "Brushed anodised aluminium with a long name", "color": "#336699",
+        "transmissionWeight": 0.6, "subsurfaceWeight": 0.4, "clearcoat": 0.5, "emissive": 0.3, "attenuationColor": "#88aacc", "attenuationDistance": 120.0,
+        "surfaceGraph": {"nodes": [
+            {"id": "n", "type": "noise"},
+            {"id": "bsdf", "type": "principled", "in": {"roughness": "n"}},
+            {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+        ], "output": "out"}
+    });
+    doc.insert("materials".into(), serde_json::json!([full, {"id": "m-b", "name": "b", "color": "#336699"}]));
+    doc.insert("bodyMaterial".into(), serde_json::json!({"b1": "m-a"}));
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    run("materials", cx);
+    click("rd-mat-m-a", cx);
+    cx.update(|_, cx| {
+        vp.update(cx, |v, cx| v.set_selection(vec![crate::selection::Pick::Body { body: "b1".into() }], cx))
+    });
+    redraw(cx);
+}
+
+fn redraw(cx: &mut VisualTestContext) {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
+/// A key pressed and let go, a focused button acts on the release.
+fn press(key: &'static str, cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes(key);
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+}
+
+fn within(child: gpui::Bounds<gpui::Pixels>, parent: gpui::Bounds<gpui::Pixels>, why: &str) {
+    let slack = gpui::px(0.6);
+    assert!(
+        child.left() >= parent.left() - slack && child.right() <= parent.right() + slack,
+        "{why}: {child:?} {parent:?}"
+    );
+}
+
+#[gpui::test]
+fn every_part_of_the_material_tab_keeps_inside_the_dock(app: &mut TestAppContext) {
+    // The language is one for the process, so the other tests must not see it change.
+    const ALONE: &str = "FUNDA_TEST_LANGUAGES";
+    if std::env::var_os(ALONE).is_none() {
+        let name = "shell::render_dock::panel_tests::every_part_of_the_material_tab_keeps_inside_the_dock";
+        let ran = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+        assert!(ran.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&ran.stderr));
+        return;
+    }
+    let Some((vp, cx)) = open(app) else { return };
+    dressed(&vp, cx);
+    for (language, height) in LANGUAGES.into_iter().flat_map(|l| [(l, 1000.), (l, 900.)]) {
+        cx.update(|_, _| crate::i18n::set_language(language));
+        cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(height)));
+        redraw(cx);
+        let at = |name: &'static str, cx: &mut VisualTestContext| {
+            cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} in {language}"))
+        };
+        let why = |name: &str| format!("{name} in {language} at {height}");
+        let (library, head) = (at("rd-mat-library", cx), at("rd-mat-head", cx));
+        let (fields, foot, band) = (at("rd-details", cx), at("rd-apply", cx), at("rd-mat-divider", cx));
+        assert!(library.bottom() <= band.top() && band.bottom() <= head.top(), "{}", why("divider"));
+        assert!(head.bottom() <= fields.top() && fields.bottom() <= foot.top(), "{}", why("fields"));
+        assert!(fields.size.height > gpui::px(110.) && foot.bottom() <= gpui::px(height), "{}", why("foot"));
+        within(at("rd-mat-search", cx), library, &why("search"));
+        within(at("rd-mat-new", cx), library, &why("new"));
+        assert!(at("rd-mat-search", cx).right() <= at("rd-mat-new", cx).left(), "{}", why("search and new"));
+        let (name, nodes) = (at("rd-mat-name", cx), at("rd-mat-edit-nodes", cx));
+        within(nodes, at("rd-mat-look", cx), &why("nodes"));
+        assert!(name.size.width > gpui::px(90.) && name.right() <= nodes.left(), "{}", why("name"));
+        assert!(at("rd-mat-used", cx).right() < at("rd-mat-look", cx).right(), "{}", why("used on"));
+        let (apply, clear, more) = (at("rd-mat-apply", cx), at("rd-mat-clear", cx), at("rd-mat-more", cx));
+        assert_eq!((apply.top(), apply.bottom()), (clear.top(), clear.bottom()), "{}", why("one line"));
+        assert_eq!((apply.top(), apply.bottom()), (more.top(), more.bottom()), "{}", why("one line"));
+        assert!(apply.right() <= clear.left() && clear.right() <= more.left(), "{}", why("foot"));
+        assert!(apply.size.width > gpui::px(90.), "{}", why("apply"));
+        assert!((more.right() - head.right() + gpui::px(12.)).abs() < gpui::px(1.), "{}", why("more"));
+        let right = at("rd-val-metallic", cx).right();
+        for key in ["metallic", "ior", "dispersion", "tintDepth", "transmission", "subsurface", "coat", "emission"] {
+            let row = at(format!("rd-row-{key}").leak(), cx);
+            let value = at(format!("rd-val-{key}").leak(), cx);
+            assert_eq!(value.right(), right, "{}", why(key));
+            within(value, row, &why(key));
+            assert!(row.size.height < gpui::px(48.), "{} is {:?}", why(key), row.size);
+        }
+        for key in ["rd-unplug-roughness", "rd-mat-tint-clear"] {
+            assert_eq!(at(key, cx).right(), right, "{}", why(key));
+        }
+        assert_eq!(at("rd-row-roughness-scale", cx).right(), right, "{}", why("a source's settings"));
+        assert_eq!(at("rd-plug-roughness", cx).left(), at("rd-plug-metallic", cx).left(), "{}", why("sockets"));
+    }
+}
+
+#[gpui::test]
+fn tab_walks_the_fields_and_enter_opens_them(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    dressed(&vp, cx);
+    let metallic = |cx: &VisualTestContext| {
+        let lib = cx.read(|cx| material::library(vp.read(cx).doc()));
+        lib.iter()
+            .find(|m| material::id_of(m) == Some("m-a"))
+            .unwrap()
+            .get("metalness")
+            .and_then(|v| v.as_f64())
+            .unwrap_or_default()
+    };
+    click("rd-val-metallic", cx);
+    cx.simulate_keystrokes("0 . 2 5 tab");
+    cx.run_until_parked();
+    assert!((metallic(cx) - 0.25).abs() < 1e-6, "Tab sets the value");
+    assert!(cx.read(|cx| super::value_field::active(cx).is_none()));
+
+    cx.simulate_keystrokes("shift-tab");
+    press("enter", cx);
+    cx.run_until_parked();
+    assert!(cx.read(|cx| super::value_field::active(cx).is_some()), "the field left has the focus again and opens");
+    cx.simulate_keystrokes("0 . 5 enter");
+    cx.run_until_parked();
+    assert!((metallic(cx) - 0.5).abs() < 1e-6);
+
+    // From a section's title to the next stop inside it, and back to fold it.
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(2600.)));
+    redraw(cx);
+    click("rd-sec-coat", cx);
+    redraw(cx);
+    assert!(cx.debug_bounds("rd-row-coat").is_none(), "folded by a click");
+    press("space", cx);
+    redraw(cx);
+    assert!(cx.debug_bounds("rd-row-coat").is_some(), "opened by a key");
+}
+
+#[gpui::test]
+fn a_folded_section_stays_as_it_was_left_and_a_plain_material_shows_only_its_surface(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    dressed(&vp, cx);
+    assert!(cx.debug_bounds("rd-row-ior").is_some());
+    click("rd-mat-m-b", cx);
+    redraw(cx);
+    assert!(cx.debug_bounds("rd-row-baseColor").is_some());
+    for key in ["rd-row-transmission", "rd-row-subsurface", "rd-row-coat", "rd-row-emission"] {
+        assert!(cx.debug_bounds(key).is_none(), "{key} at 0 is folded");
+    }
+    click("rd-sec-glass", cx);
+    redraw(cx);
+    assert!(cx.debug_bounds("rd-row-ior").is_some());
+}
+
+#[gpui::test]
+fn the_divider_gives_the_library_more_room_and_a_double_click_takes_it_back(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    dressed(&vp, cx);
+    let height = |cx: &mut VisualTestContext| cx.debug_bounds("rd-mat-library").unwrap().size.height;
+    let (from, before) = (cx.debug_bounds("rd-mat-divider").unwrap().center(), height(cx));
+    let to = from + gpui::point(gpui::px(0.), gpui::px(60.));
+    cx.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
+    redraw(cx);
+    assert!((height(cx) - before - gpui::px(60.)).abs() < gpui::px(1.6), "{before:?} to {:?}", height(cx));
+    let kept: serde_json::Value = cx.read(|cx| crate::settings::get(cx, "materialPanel")).unwrap();
+    assert!((kept["library"].as_f64().unwrap() as f32 - f32::from(height(cx))).abs() < 1.6);
+}
+
+#[gpui::test]
+fn the_foots_menu_acts_on_the_picked_material(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    dressed(&vp, cx);
+    let names = |cx: &VisualTestContext| cx.read(|cx| material::library(vp.read(cx).doc()).len());
+    assert_eq!(names(cx), 2);
+    click("rd-mat-more", cx);
+    click("menu-Duplicate", cx);
+    assert_eq!(names(cx), 3);
+    click("rd-mat-more", cx);
+    for row in ["menu-Import\u{2026}", "menu-Export\u{2026}", "menu-Delete"] {
+        assert!(cx.debug_bounds(row).is_some(), "{row}");
+    }
+}
+
+#[gpui::test]
+fn the_printed_look_stands_with_the_environment(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(2600.)));
+    run("materials", cx);
+    assert!(cx.debug_bounds("rd-printed").is_none());
+    run("render-tab-environment", cx);
+    redraw(cx);
+    let before = cx.read(|cx| vp.read(cx).display().studio.printed);
+    click("rd-printed", cx);
+    assert_eq!(cx.read(|cx| vp.read(cx).display().studio.printed), !before);
+}

@@ -507,3 +507,16 @@ fn a_plugged_in_node_lands_level_with_the_input_it_feeds() {
     let n = g.nodes.iter().find(|n| n.kind == "noise").unwrap();
     assert_eq!(layout::output_socket(n).unwrap().1, layout::input_socket(bsdf, "roughness").unwrap().1);
 }
+
+#[test]
+fn every_input_of_the_material_stands_in_one_section_after_the_amount_it_needs() {
+    let spec: Vec<&str> = spec(PRINCIPLED).unwrap().inputs.iter().map(|i| i.key).collect();
+    let listed: Vec<&str> = SECTIONS.iter().flat_map(|s| s.inputs.iter().map(|i| i.key)).collect();
+    assert_eq!(spec, listed);
+    let once: std::collections::BTreeSet<&str> = listed.iter().copied().collect();
+    assert_eq!(once.len(), listed.len());
+    for s in SECTIONS.iter().filter(|s| s.amount) {
+        let lead = &s.inputs[0];
+        assert!(lead.socket == Socket::Float && lead.lo == 0.0, "{} is no amount", lead.key);
+    }
+}
