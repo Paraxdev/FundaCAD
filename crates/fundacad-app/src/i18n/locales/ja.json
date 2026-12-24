@@ -1236,6 +1236,7 @@
   "light.sun": "サンライト",
   "light.width": "幅",
   "measure.escExit": "Esc で終了",
+  "menu.app.quit": "{name}を終了",
   "menu.bar": "メニュー",
   "menu.edit": "編集",
   "menu.edit.delete": "削除",
