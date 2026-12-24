@@ -17,7 +17,9 @@ fn d2(x: f64, y: f64) -> DVec2 {
 /// The pick polyline of `e`, None for shapes `nearest` measures another way.
 pub fn pick_path(e: &Entity) -> Option<Vec<DVec2>> {
     match e {
-        Entity::Spline { points, .. } => Some(points.iter().map(|p| d2(p.x, p.y)).collect()),
+        Entity::Spline { points, .. } => {
+            Some(super::draw::spline_polyline(&points.iter().map(|p| d2(p.x, p.y)).collect::<Vec<_>>()))
+        }
         Entity::Bspline { .. } => Bspline::of(e).map(|b| bspline(&b)),
         Entity::Projected { curve, .. } => match curve {
             Curve::Circle { x, y, r } => {
