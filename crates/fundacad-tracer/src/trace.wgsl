@@ -735,6 +735,7 @@ fn graph_op(i: u32) -> vec4f {
     default: { return mats[k].graph; }
   }
 }
+fn graph_edge(i: u32) -> vec4f { return pos[i]; }
 fn tri_mat(it: Inst, tri: u32) -> Mat {
   var slot = slots[it.base.w + tri] & 0xffffu;
   if (slot >= it.extra.y) { slot = 0u; }
@@ -1033,6 +1034,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     if (m.graph.y > 0.0) {
       g_base = bitcast<u32>(m.graph.x);
       let q = w2o(it, p);
+      if (m.graph.z + m.graph.w > 0.0) { graph_wear(q, ns, u32(m.graph.y) - 1u, m.graph.zw); }
       let go = graph_run(q, ns, -d);
       albedo = mix(albedo, go.base.rgb, go.base.w);
       roughness = mix(roughness, go.rough.x, go.rough.y);

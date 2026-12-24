@@ -179,6 +179,7 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
         ("absorb", offset_of!(BodyUniforms, absorb)),
         ("place", offset_of!(BodyUniforms, place)),
         ("graph", offset_of!(BodyUniforms, graph)),
+        ("wear", offset_of!(BodyUniforms, wear)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
     assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());
@@ -383,6 +384,9 @@ fn the_occlusion_restarts_when_a_slot_turns_rougher_but_not_when_it_is_hovered()
     let mut graphed = body;
     graphed.graph[0][0] = 1.0;
     assert_ne!(key(&graphed, &u), before);
+    let mut worn = body;
+    worn.wear = [0.0, 0.0, 0.0, 2.0];
+    assert_ne!(key(&worn, &u), before, "the edges arrived");
     let mut shaded = u;
     shaded.shade = [1.0, 0.0, 0.0, 0.0];
     assert_ne!(key(&body, &shaded), before);
@@ -414,6 +418,9 @@ fn the_bounce_key_ignores_the_view_but_not_the_material() {
     let mut red = body;
     red.paint = [0.8, 0.1, 0.1, 1.0];
     assert_ne!(key(&red, &u), before);
+    let mut worn = body;
+    worn.wear = [0.0, 0.0, 0.0, 2.0];
+    assert_ne!(key(&worn, &u), before);
 }
 
 fn drawn(camera: super::super::camera::Camera, overlay: Overlay) -> super::Drawn {

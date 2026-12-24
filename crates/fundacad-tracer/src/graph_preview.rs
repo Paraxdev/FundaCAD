@@ -9,7 +9,7 @@ use std::time::Duration;
 mod tests;
 
 /// The vec4s of a program the preview takes, as the app's shader_program.rs lays them out.
-pub const PROGRAM_LEN: usize = 48;
+pub const PROGRAM_LEN: usize = 66;
 
 const WORKGROUP: u32 = 8;
 
@@ -23,17 +23,22 @@ pub fn span(program: &[[f32; 4]], least: f32) -> f32 {
         .filter_map(|i| Some((program.get(1 + 2 * i)?, program.get(2 + 2 * i)?)))
         .filter(|(h, _)| PATTERNS.contains(&h[0]))
         .map(|(_, k)| k[0] * 10.0)
+        .chain(crate::wear::reach(program).map(|r| r * 2.0))
         .fold(least, f32::max)
 }
 
 const MAIN: &str = r#"
 struct Params { side: u32, span: f32, pad0: u32, pad1: u32 }
 @group(0) @binding(0) var<uniform> params: Params;
-@group(0) @binding(1) var<storage, read> program: array<vec4f, 48>;
+@group(0) @binding(1) var<storage, read> program: array<vec4f, 66>;
 @group(0) @binding(2) var<storage, read_write> pixels: array<u32>;
 
 fn graph_op(i: u32) -> vec4f {
-  return program[min(i, 47u)];
+  return program[min(i, 65u)];
+}
+
+fn graph_edge(i: u32) -> vec4f {
+  return vec4f(0.0);
 }
 
 fn to_srgb(c: f32) -> f32 {
@@ -57,6 +62,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let mid = vec3f(0.0, 0.0, 0.37 * params.span + 1.3);
   let p = mid + vec3f(s.x, 0.0, 0.0) + along * s.y;
   let v = normalize(mid + n * (0.3 * params.span) - p);
+  // The tile's left side is an outer edge and its right side an inner one, a touch slanted.
+  let left = mid - vec3f(0.5 * params.span, 0.0, 0.0);
+  let right = mid + vec3f(0.5 * params.span, 0.0, 0.0);
+  g_outer_a = vec4f(left - along * params.span, 0.0);
+  g_outer_b = left + along * params.span;
+  g_inner_a = vec4f(right - along * params.span, 0.0);
+  g_inner_b = right + along * params.span;
   let o = graph_run(p, n, v);
   let c = vec3f(to_srgb(o.base.r), to_srgb(o.base.g), to_srgb(o.base.b));
   let b = vec3u(round(c * 255.0));
@@ -136,7 +148,10 @@ impl GraphPreview {
             .collect();
         adapters.sort_by_key(|a| {
             let i = a.get_info();
-            (prefer != Some(crate::gpu::adapter_label(&i.name, i.backend, i.device_type).as_str()), i.backend != wgpu::Backend::Vulkan)
+            (
+                prefer != Some(crate::gpu::adapter_label(&i.name, i.backend, i.device_type).as_str()),
+                i.backend != wgpu::Backend::Vulkan,
+            )
         });
         let adapter = adapters.into_iter().next().ok_or("no GPU adapter for node previews")?;
         let (device, queue) = futures_executor::block_on(

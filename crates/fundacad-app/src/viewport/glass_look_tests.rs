@@ -17,6 +17,9 @@ use super::scene::{tests::block, Body, Scene};
 use super::studio_look::{floor_of, StudioLook};
 use super::trace::{feed, rooms::Room, TracePrefs};
 
+#[path = "wear_look_tests.rs"]
+mod wear_look_tests;
+
 const DARK: [u8; 3] = [23, 26, 31];
 const LIGHT: [u8; 3] = [0xd8, 0xdb, 0xe0];
 const BRIGHTNESS: f32 = 1.65;

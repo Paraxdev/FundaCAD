@@ -67,3 +67,23 @@ fn the_noise_kinds_inline_the_noise_in_few_places() {
     let src = crate::GRAPH_WGSL;
     assert!(src.matches("g_noise_d(").count() <= 3, "g_noise_d is defined once and called from two places");
 }
+
+#[test]
+fn an_edge_preview_is_lit_on_its_own_side() {
+    let Ok(p) = GraphPreview::new(None) else {
+        eprintln!("no GPU, the preview render is not checked");
+        return;
+    };
+    let show = |code: f32, inner: f32| {
+        let k = [2.0, 0.5, inner, 0.0];
+        let prog = [[2.0, 0.0, 0.0, 0.0], [code, 0.0, 11.0, 0.0], k, [20.0, 0.0, 0.0, 0.0], [1.0; 4]];
+        let px = p.render(&prog, 16, 20.0).expect("renders");
+        (px[8 * 16 * 4], px[(8 * 16 + 15) * 4])
+    };
+    let (left, right) = show(40.0, 0.0);
+    assert!(left > right + 60, "outer: {left} {right}");
+    for (code, inner) in [(40.0, 1.0), (41.0, 0.0)] {
+        let (left, right) = show(code, inner);
+        assert!(right > left + 60, "{code}: {left} {right}");
+    }
+}

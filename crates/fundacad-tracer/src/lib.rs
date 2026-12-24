@@ -17,6 +17,7 @@ pub mod material;
 pub mod oidn;
 pub mod scene;
 pub mod selfcheck;
+pub mod wear;
 pub mod wire;
 
 /// The material graph interpreter, which the viewport's studio shader shares.

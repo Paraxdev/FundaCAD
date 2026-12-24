@@ -429,7 +429,43 @@ fn spec_occlusion(nv: f32, ao: f32, rough: f32) -> f32 {
 }
 
 fn graph_op(i: u32) -> vec4<f32> {
-  return body.graph[min(i, 47u)];
+  return body.graph[min(i, 65u)];
+}
+
+// edge_rows.rs's texture.
+@group(1) @binding(1) var edge_map: texture_2d<f32>;
+
+fn graph_edge(i: u32) -> vec4<f32> {
+  return textureLoad(edge_map, vec2<u32>(i % 2048u, i / 2048u), 0);
+}
+
+// The surface as the material graph sees it. A body that wears is seen in its own place, so the wear goes along with
+// a Move drag; `back` is the inverse of the matrix that carries the body, by columns.
+struct GraphAt {
+  p: vec3<f32>,
+  n: vec3<f32>,
+  v: vec3<f32>,
+  back: mat3x3<f32>,
+}
+
+fn graph_at(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, edges: bool) -> GraphAt {
+  var at = GraphAt(world, n, v, mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0));
+  if (body.wear.y + body.wear.z > 0.0) {
+    let a = body.place[0].xyz;
+    let b = body.place[1].xyz;
+    let c = body.place[2].xyz;
+    at.back = mat3x3<f32>(cross(b, c), cross(c, a), cross(a, b)) * (1.0 / dot(a, cross(b, c)));
+    at.p = at.back * (world - vec3<f32>(body.place[0].w, body.place[1].w, body.place[2].w));
+    at.n = normalize(a * n.x + b * n.y + c * n.z);
+    at.v = normalize(at.back * v);
+    if (edges) {
+      graph_wear(at.p, at.n, u32(body.wear.x), body.wear.yz);
+    } else {
+      g_outer_a.w = -1.0;
+      g_inner_a.w = -1.0;
+    }
+  }
+  return at;
 }
 
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
@@ -458,11 +494,13 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
     rough = body.finish.y;
     coat = body.finish.w;
     if (body.graph[0].x > 0.0) {
-      let go = graph_run(in.world, n, v);
+      let at = graph_at(in.world, n, v, true);
+      let go = graph_run(at.p, at.n, at.v);
       base = mix(base, go.base.rgb, go.base.w);
       rough = mix(rough, go.rough.x, go.rough.y);
       metal = mix(metal, go.metal.x, go.metal.y);
-      n = graph_normal(in.world, n, v, go);
+      let gn = graph_normal(at.p, at.n, at.v, go);
+      n = select(gn, normalize(gn * at.back), body.wear.y + body.wear.z > 0.0);
     }
     rough = max(rough, 0.0525);
   }
@@ -620,7 +658,9 @@ fn fs_ao_prepass(in: Varying) -> AoPrepass {
   if (REFLECT_ROUGH && worn() && body.selected.w < 0.5) {
     rough = body.finish.y;
     if (body.graph[0].x > 0.0) {
-      let go = graph_run(in.world, n, v);
+      // Edges cost too much to look for twice, so reflections take the roughness without wear.
+      let at = graph_at(in.world, n, v, false);
+      let go = graph_run(at.p, at.n, at.v);
       rough = mix(rough, go.rough.x, go.rough.y);
     }
     rough = max(rough, 0.0525);

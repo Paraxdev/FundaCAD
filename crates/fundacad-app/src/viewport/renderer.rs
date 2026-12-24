@@ -74,7 +74,7 @@ fn rough_key(bytes: &[u8], stride: usize, u: &Uniforms) -> [u32; 2] {
     for slot in bytes.chunks_exact(stride.max(1)) {
         let b: BodyUniforms = bytemuck::pod_read_unaligned(&slot[..std::mem::size_of::<BodyUniforms>()]);
         [b.paint[3], b.finish[1], b.selected[3]].map(f32::to_bits).hash(&mut h);
-        b.graph.as_flattened().iter().map(|v| v.to_bits()).for_each(|v| v.hash(&mut h));
+        b.graph.as_flattened().iter().chain(&b.wear).map(|v| v.to_bits()).for_each(|v| v.hash(&mut h));
     }
     let h = h.finish();
     [h as u32, (h >> 32) as u32]
@@ -100,7 +100,7 @@ fn bounce_key(bytes: &[u8], stride: usize, u: &Uniforms, extra: &[u32]) -> u64 {
             [0.0, 0.0, b.selected[2], b.selected[3]],
         ];
         parts.as_flattened().iter().chain(b.place.as_flattened()).for_each(|v| v.to_bits().hash(&mut h));
-        b.graph.as_flattened().iter().for_each(|v| v.to_bits().hash(&mut h));
+        b.graph.as_flattened().iter().chain(&b.wear).for_each(|v| v.to_bits().hash(&mut h));
     }
     h.finish()
 }
@@ -319,6 +319,9 @@ struct BodyUniforms {
     place: [[f32; 4]; 3],
     /// The material graph's program, [`super::shader_program`].
     graph: [[f32; 4]; super::shader_program::LEN],
+    /// x: where the body's edges start in [`super::edge_rows`], y and z: how far the program looks for outer and inner
+    /// ones, 0 without them, w: the revision of the rows.
+    wear: [f32; 4],
 }
 
 fn pack_body_uniform(bytes: &mut [u8], stride: usize, index: usize, uniform: &BodyUniforms) {
@@ -955,6 +958,7 @@ pub struct Renderer {
     body_stride: u64,
     body_uniforms: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
     body_uniform_bytes: Vec<u8>,
+    edge_rows: super::edge_rows::EdgeRows,
     bodies: Vec<GpuBody>,
     scene_revision: u64,
     /// Uploaded bodies the scene no longer leads with while a budgeted upload is part way.
@@ -1036,13 +1040,14 @@ impl Renderer {
         });
         let body_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("viewport body"),
-            entries: &[uniform_entry(true)],
+            entries: &[uniform_entry(true), super::edge_rows::EdgeRows::entry()],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("viewport"),
             layout: &layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() }],
         });
+        let edge_rows = super::edge_rows::EdgeRows::new(&device);
         let ref_images = super::refimages::gpu::RefGpu::new(&device);
         let stress = super::stress_overlay::gpu::StressGpu::new(&device);
         let full = Pipelines::new(&device, &layout, &body_layout, &ref_images, &stress, format, SAMPLES);
@@ -1064,6 +1069,7 @@ impl Renderer {
             body_stride,
             body_uniforms: None,
             body_uniform_bytes: Vec::new(),
+            edge_rows,
             bodies: Vec::new(),
             scene_revision: u64::MAX,
             spare: Vec::new(),
@@ -1198,14 +1204,20 @@ impl Renderer {
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("viewport bodies"),
                 layout: &self.body_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &buffer,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(std::mem::size_of::<BodyUniforms>() as u64),
-                    }),
-                }],
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &buffer,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(std::mem::size_of::<BodyUniforms>() as u64),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(self.edge_rows.view()),
+                    },
+                ],
             });
             self.body_uniforms = Some((buffer, group, n));
         }
@@ -1654,6 +1666,17 @@ impl Renderer {
         let mut glowing = vec![false; self.bodies.len()];
         let face_slots = face_slots(self.bodies.len(), &overlay.face_materials);
         let slots = face_slots.iter().flatten().map(|(_, s)| s + 1).max().unwrap_or(0);
+        let studio = overlay.look.studio.is_some();
+        let reaches = |i: usize| {
+            let faces = overlay.face_graphs.get(i).into_iter().flatten();
+            let of = |p: &super::shader_program::Program| fundacad_tracer::wear::reach(p.used());
+            overlay.graphs.get(i).into_iter().chain(faces).map(of).any(|r| r != [0.0; 2])
+        };
+        let wearing: Vec<_> =
+            (0..self.bodies.len()).filter(|i| studio && reaches(*i)).map(|i| self.bodies[i].source.clone()).collect();
+        if self.edge_rows.prepare(&self.device, &self.queue, &wearing, self.still) {
+            self.body_uniforms = None;
+        }
         self.ensure_body_slots(slots.max(self.bodies.len()));
         if let Some((buffer, _, _)) = &self.body_uniforms {
             let stride = self.body_stride as usize;
@@ -1697,6 +1720,15 @@ impl Renderer {
                 let [paint, finish, optics, scatter, absorb] =
                     overlay.materials.get(i).copied().unwrap_or([[0.0; 4]; 5]);
                 let offset = moved.extend(i as f32).into();
+                let edge_base = self.edge_rows.base(&gpu.source).filter(|_| studio);
+                let revision = self.edge_rows.revision as f32;
+                let wear = |p: &super::shader_program::Program| match edge_base
+                    .map(|b| (b, fundacad_tracer::wear::reach(p.used())))
+                {
+                    Some((b, [outer, inner])) if outer + inner > 0.0 => [b as f32, outer, inner, revision],
+                    _ => [0.0; 4],
+                };
+                let graph = overlay.graphs.get(i).copied().unwrap_or_default();
                 let u = BodyUniforms {
                     offset,
                     hover,
@@ -1710,7 +1742,8 @@ impl Renderer {
                     scatter,
                     absorb,
                     place,
-                    graph: overlay.graphs.get(i).copied().unwrap_or_default().0,
+                    graph: graph.0,
+                    wear: wear(&graph),
                 };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();
@@ -1718,8 +1751,10 @@ impl Renderer {
                 for (k, ((_, [paint, finish, optics, scatter, absorb]), (_, slot))) in
                     worn.zip(&face_slots[i]).enumerate()
                 {
+                    let graph = graphs.get(k).copied().unwrap_or_default();
                     let u = BodyUniforms {
-                        graph: graphs.get(k).copied().unwrap_or_default().0,
+                        graph: graph.0,
+                        wear: wear(&graph),
                         paint: *paint,
                         finish: *finish,
                         optics: *optics,
@@ -2707,9 +2742,9 @@ impl Renderer {
     }
 
     /// The last frame drew the Realtime room without its env map, which lands on a later frame.
-    /// Bodies wait for a later frame's upload budget.
+    /// Bodies wait for a later frame's upload budget, or their edges for the thread that reads them.
     pub fn uploading(&self) -> bool {
-        self.behind
+        self.behind || self.edge_rows.pending()
     }
 
     pub fn env_pending(&self) -> bool {

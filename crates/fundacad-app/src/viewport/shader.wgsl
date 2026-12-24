@@ -42,7 +42,10 @@ struct Body {
   // rows of the affine a Move drag carries the body by, identity otherwise
   place: array<vec4<f32>, 3>,
   // the material graph's program, graph.wgsl
-  graph: array<vec4<f32>, 48>,
+  graph: array<vec4<f32>, 66>,
+  // x: where the body's edges start in edge_map, y and z: how far the program looks for outer and inner ones, w: the
+  // map's revision
+  wear: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;

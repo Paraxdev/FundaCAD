@@ -295,3 +295,29 @@ fn a_wave_carries_its_warp_and_an_old_one_has_none() {
     assert_eq!(wave(json!({"scale": 5, "profile": "rings"})), [5.0, 0.0, 0.0, 1.0]);
     assert_eq!(wave(json!({"scale": 5, "profile": "bands"})), [5.0, 0.0, 0.0, 0.0]);
 }
+
+#[test]
+fn an_edge_keeps_its_side_width_and_breakup_and_an_occlusion_its_distance() {
+    let g = principled(
+        vec![
+            json!({"id": "n", "type": "noise"}),
+            json!({"id": "e", "type": "edge", "in": {"breakup": "n"},
+                "params": {"side": "inner", "width": 3.5, "softness": 0.25}}),
+            json!({"id": "a", "type": "occlusion", "params": {"reach": 12}}),
+        ],
+        json!({"roughness": "e", "metallic": "a"}),
+    );
+    let p = compile(&g);
+    let at = |code: f32| (0..p.ops()).find(|i| p.0[1 + 2 * i][0] == code).unwrap();
+    let noise = p.0[1 + 2 * at(2.0)][1];
+    assert_eq!(p.0[1 + 2 * at(super::EDGE)][2], noise);
+    assert_eq!(p.0[2 + 2 * at(super::EDGE)], [3.5, 0.25, 1.0, 1.0]);
+    assert_eq!(p.0[2 + 2 * at(super::OCCLUSION)][0], 12.0);
+    assert_eq!(fundacad_tracer::wear::reach(&p.0), [0.0, 12.0]);
+}
+
+#[test]
+fn an_edge_that_feeds_nothing_costs_nothing() {
+    let g = principled(vec![json!({"id": "e", "type": "edge"})], json!({}));
+    assert!(compile(&g).is_empty());
+}

@@ -1,7 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::material::{pack_material, tri_slots, GpuMaterial, FLAG_SOLID};
-use crate::scene::{pack_inst, GpuInst, Mesh, INST_EMITTERS};
+use crate::scene::{pack_inst, BodyDesc, GpuInst, Mesh, INST_EMITTERS};
+
+use crate::wear;
 
 use super::accel::GpuBlas;
 use super::{buffer, bytes, storage, Tracer};
@@ -16,9 +18,12 @@ pub(super) struct Emitters {
     pub(super) total: f32,
 }
 
+/// A material's place, its program and where its body's edges start.
+type Graph<'a> = (usize, &'a [[f32; 4]], Option<u32>);
+
 /// The graph programs after the materials, a material's ten rows at a time, each material told where its own starts.
-fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[(usize, &[[f32; 4]])]) {
-    for (at, program) in graphs {
+fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
+    for (at, program, edges) in graphs {
         let first = mats.len() as u32;
         for chunk in program.chunks(10) {
             let mut r = [[0.0f32; 4]; 10];
@@ -36,7 +41,8 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[(usize, &[[f32; 4]])]) {
                 graph: r[9],
             });
         }
-        mats[*at].graph = [f32::from_bits(first), 1.0, 0.0, 0.0];
+        let [outer, inner] = edges.map_or([0.0; 2], |_| wear::reach(program));
+        mats[*at].graph = [f32::from_bits(first), 1.0 + edges.unwrap_or(0) as f32, outer, inner];
     }
 }
 
@@ -108,13 +114,30 @@ pub(super) struct Shading {
     pub(super) order: wgpu::Buffer,
     /// vertex base, index base, triangle base, node base per mesh key
     pub(super) offsets: HashMap<String, [u32; 4]>,
+    /// Where the edges of each mesh whose material wears start in `pos`, ahead of the vertices.
+    pub(super) worn: BTreeMap<String, u32>,
 }
 
 impl Tracer {
+    /// The meshes of the bodies whose material measures to their edges.
+    pub(super) fn wearing(&self) -> BTreeSet<String> {
+        let wears = |b: &BodyDesc| b.materials.iter().any(|m| wear::reach(&m.graph) != [0.0; 2]);
+        self.scene.instances().iter().filter(|i| wears(i.body)).map(|i| i.body.key.clone()).collect()
+    }
+
     pub(super) fn upload_geometry(&mut self) {
         let (mut pos, mut nrm, mut idx, mut slots, mut cols, mut nodes, mut order) =
             (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
         let mut offsets = HashMap::new();
+        let mut worn = BTreeMap::new();
+        for key in self.wearing() {
+            let Some(m) = self.scene.mesh(&key) else { continue };
+            let rows = wear::field(m);
+            worn.insert(key, (pos.len() / 4) as u32);
+            pos.extend(rows.into_iter().flatten());
+            nrm.resize(pos.len(), 0.0);
+            cols.resize(pos.len() / 4, u32::MAX);
+        }
         for (key, m, blas) in self.scene.meshes() {
             let vb = (pos.len() / 4) as u32;
             let ib = idx.len() as u32;
@@ -163,6 +186,7 @@ impl Tracer {
             nodes: buffer(d, q, bytes(&nodes), u),
             order: buffer(d, q, bytes(&order), u),
             offsets,
+            worn,
         };
         self.bind = None;
     }
@@ -171,7 +195,7 @@ impl Tracer {
         let mut rows: Vec<GpuInst> = vec![];
         let mut mats: Vec<GpuMaterial> = vec![];
         let mut emitting: Vec<(u32, u32, f32)> = vec![];
-        let mut graphs: Vec<(usize, &[[f32; 4]])> = vec![];
+        let mut graphs: Vec<Graph> = vec![];
         let insts = self.scene.instances();
         let mut bounds: Option<[[f32; 3]; 2]> = None;
         let mut glass = vec![];
@@ -219,13 +243,14 @@ impl Tracer {
             }
             rows.push(row);
             let at = mats.len();
+            let edges = self.shading.worn.get(&inst.body.key).copied();
             graphs.extend(
                 inst.body
                     .materials
                     .iter()
                     .enumerate()
                     .filter(|m| !m.1.graph.is_empty())
-                    .map(|(k, m)| (at + k, m.graph.as_slice())),
+                    .map(|(k, m)| (at + k, m.graph.as_slice(), edges)),
             );
             mats.extend(body);
         }

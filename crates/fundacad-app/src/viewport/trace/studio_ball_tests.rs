@@ -149,3 +149,40 @@ fn the_material_reaches_the_ball_unchanged() {
 fn the_render_is_version_three_at_160_px_and_256_samples() {
     assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (3, 160, 256));
 }
+
+#[test]
+fn a_material_that_reads_edges_is_shown_on_the_box_and_any_other_on_the_ball() {
+    let plain = PageMaterial {
+        graph: vec![[1.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0], [3.0, 2.0, 0.5, 0.0]],
+        ..Default::default()
+    };
+    let worn = PageMaterial {
+        graph: vec![[1.0, 0.0, 0.0, 0.0], [40.0, 0.0, 0.0, 0.0], [1.5, 0.5, 0.0, 1.0]],
+        ..Default::default()
+    };
+    assert_eq!(bodies(plain)[0].key, "studio-ball");
+    assert_eq!(bodies(worn)[0].key, "studio-box");
+}
+
+#[test]
+fn the_soft_box_is_closed_faces_out_and_has_its_rounds_for_edges() {
+    let half = [7.0, 5.0, 3.0];
+    let m = soft_box(half, 0.75);
+    assert_eq!(m.faces.len(), m.indices.len() / 3);
+    let mut volume = 0.0;
+    for t in m.indices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|k| m.positions[t[k] as usize]);
+        let (u, v) = (sub(b, a), sub(c, a));
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        assert!(dot(n, m.normals[t[0] as usize]) > 0.0, "{a:?} {b:?} {c:?}");
+        volume += dot(a, n) / 6.0;
+    }
+    assert!((volume - 8.0 * 7.0 * 5.0 * 3.0 + 20.0).abs() < 20.0, "{volume}");
+    for k in 0..3 {
+        assert!(near(m.positions.iter().fold(0.0f32, |s, p| s.max(p[k])), half[k]));
+    }
+    let [outer, inner] = fundacad_tracer::wear::stretches(&m);
+    let long = |s: &&fundacad_tracer::wear::Stretch| s.a.distance(s.b) > 1.0;
+    assert_eq!(outer.iter().filter(long).count(), 12, "{outer:?}");
+    assert!(inner.is_empty() && outer.iter().all(|s| near(s.radius, 0.75)));
+}
