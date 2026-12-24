@@ -20,8 +20,7 @@ A new graph has a Material node wired into Surface out. The Material node holds 
 
 | Kind | Nodes |
 | --- | --- |
-| Pattern | Noise pattern, Cell pattern, Wave pattern, Scratch pattern, Brushed pattern |
-| Image | Picture |
+| Pattern | Picture, Noise pattern, Cell pattern, Wave pattern, Scratch pattern, Brushed pattern |
 | Colour | Gradient, Two colour blend, Blend, Colour |
 | Convert | Edge angle, Calculate, Bump |
 | Input | Number |
