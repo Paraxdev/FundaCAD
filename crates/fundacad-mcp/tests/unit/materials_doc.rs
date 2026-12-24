@@ -464,3 +464,56 @@ fn a_wire_names_an_output_of_a_picture() {
         assert!(why.contains(word), "{word}: {why}");
     }
 }
+
+fn mixed_of(id: &str, a: &str, b: &str) -> serde_json::Map<String, Value> {
+    let library = |id: &str, m: &str| json!({"id": id, "type": "librarymaterial", "params": {"material": m}});
+    let graph = json!({"nodes": [
+        library("la", a),
+        library("lb", b),
+        {"id": "n", "type": "noise"},
+        {"id": "x", "type": "mixmaterials", "in": {"a": "la", "b": "lb", "t": "n"}},
+        {"id": "o", "type": "output", "in": {"surface": "x"}}
+    ], "output": "o"});
+    args(json!({"id": id, "name": id, "surfaceGraph": graph}))
+}
+
+#[test]
+fn a_mix_brings_in_materials_of_the_document_but_never_itself() {
+    let mut doc = new_document();
+    set(&mut doc, &mixed_of("m-worn", "m-steel", "m-rubber")).unwrap();
+    set(&mut doc, &mixed_of("m-outer", "m-worn", "m-gold")).unwrap();
+    for (id, a, word) in [
+        ("m-worn", "m-worn", "itself"),
+        ("m-worn", "m-outer", "itself"),
+        ("m-new", "m-nowhere", "not in this document"),
+        ("m-new", "", "needs material"),
+    ] {
+        let before = doc.clone();
+        let why = set(&mut doc, &mixed_of(id, a, "m-steel")).unwrap_err().0;
+        assert!(why.contains(word), "{why}");
+        assert_eq!(doc, before);
+    }
+    let bad = json!({"nodes": [
+        {"id": "n", "type": "noise"},
+        {"id": "x", "type": "mixmaterials", "in": {"a": "n"}},
+        {"id": "o", "type": "output", "in": {"surface": "x"}}
+    ], "output": "o"});
+    let why = set(&mut doc, &args(json!({"name": "A", "surfaceGraph": bad}))).unwrap_err().0;
+    assert!(why.contains("takes a shader"), "{why}");
+}
+
+#[test]
+fn a_removed_material_stays_as_the_last_look_where_it_was_brought_in() {
+    let mut doc = new_document();
+    set(&mut doc, &mixed_of("m-worn", "m-steel", "m-rubber")).unwrap();
+    set(&mut doc, &mixed_of("m-outer", "m-worn", "m-gold")).unwrap();
+    remove(&mut doc, &["m-worn".into(), "m-steel".into()]).unwrap();
+    let outer = find(&doc, "m-outer");
+    let kept = &outer["surfaceGraph"]["nodes"][0]["params"]["last"];
+    assert_eq!((&kept["id"], &kept["color"]), (&json!("m-worn"), &json!("#9aa7b4")));
+    let inner = &kept["surfaceGraph"]["nodes"];
+    assert_eq!(inner[0]["params"]["last"]["id"], "m-steel");
+    assert_eq!(inner[1]["params"].get("last"), None, "rubber is still there");
+    assert_eq!(outer["surfaceGraph"]["nodes"][1]["params"].get("last"), None);
+    set(&mut doc, &args(json!({"id": "m-outer", "roughness": 0.2}))).unwrap();
+}

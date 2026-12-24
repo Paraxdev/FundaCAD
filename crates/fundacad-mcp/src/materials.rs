@@ -101,7 +101,7 @@ pub const KNOWN_KEYS: [&str; 25] = [
 
 pub const SURFACE_KINDS: [&str; 5] = ["noise", "scratches", "brushed", "voronoi", "wave"];
 
-pub const NODE_TYPES: [&str; 16] = [
+pub const NODE_TYPES: [&str; 18] = [
     "noise",
     "scratches",
     "brushed",
@@ -118,6 +118,8 @@ pub const NODE_TYPES: [&str; 16] = [
     "value",
     "bump",
     "picture",
+    "mixmaterials",
+    "librarymaterial",
 ];
 
 /// JavaScript's String.prototype.trim set, which differs from char::is_whitespace on U+0085 and U+FEFF.

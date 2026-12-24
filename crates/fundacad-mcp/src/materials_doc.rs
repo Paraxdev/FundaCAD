@@ -198,15 +198,16 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
     }
 }
 
-/// What each port takes: a number, a colour, a vector (from bump) or a shader (from principled).
+/// What each port takes: a number, a color, a vector (from bump) or a shader (from principled or another material).
 fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
     Some(match (kind, port) {
         ("output", "color") | ("principled", "baseColor" | "tint" | "subsurfaceRadius") => "colour",
-        ("output", "surface") => "shader",
+        ("output", "surface") | ("mixmaterials", "a" | "b") => "shader",
         ("principled", "normal") => "vector",
         ("output", "roughness" | "bump")
         | ("ramp" | "colorramp", "t")
         | ("mix", "a" | "b" | "t")
+        | ("mixmaterials", "t")
         | ("math", "a" | "b")
         | ("bump", "height")
         | (
@@ -231,7 +232,7 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
     }
     let first = match kind {
         "ramp" | "colorramp" | "rgb" => "colour",
-        "principled" => "shader",
+        "principled" | "mixmaterials" | "librarymaterial" => "shader",
         "bump" => "vector",
         _ => "number",
     };
@@ -450,6 +451,10 @@ pub fn set(doc: &mut Doc, args: &Map<String, Value>) -> Result<SetOutcome, Docum
         Some(i) => lib[i] = material.clone(),
         None => lib.push(material.clone()),
     }
+    let graph_given = args.contains_key("surfaceGraph") || from.is_some();
+    if let Some(why) = crate::material_mixes::fault(&material, &lib).filter(|_| graph_given) {
+        return err(format!("`surfaceGraph` is refused: {why}."));
+    }
     write_library(doc, lib);
     Ok(SetOutcome { id, created: at.is_none(), material, notes })
 }
@@ -492,7 +497,9 @@ pub fn remove(doc: &mut Doc, ids: &[String]) -> Result<Uses, DocumentError> {
         })
     });
     edit_map(doc, "facePrints", |m| m.retain(|key, _| !keys.contains(key)));
-    let lib = library(doc).into_iter().filter(|m| !m["id"].as_str().is_some_and(|id| gone.contains(id))).collect();
+    let mut lib = library(doc);
+    crate::material_mixes::keep_last(&mut lib, &gone);
+    let lib = lib.into_iter().filter(|m| !m["id"].as_str().is_some_and(|id| gone.contains(id))).collect();
     write_library(doc, lib);
     Ok(dropped)
 }
