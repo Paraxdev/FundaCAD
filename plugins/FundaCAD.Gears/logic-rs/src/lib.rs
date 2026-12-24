@@ -10,7 +10,6 @@ mod panel;
 mod values;
 
 use std::cell::RefCell;
-use std::collections::HashSet;
 
 use fundacad::app::host;
 use serde_json::{json, Value};
@@ -27,12 +26,9 @@ const SAVED: [(&str, f64, &[&str]); 2] = [("backlash", 0.2, &["gear"]), ("boreCl
 #[derive(Default)]
 struct State {
     locale: String,
-    /// The steps the document held when a command of ours ran, until its tool starts: a step not among them is new.
-    before: Option<HashSet<String>>,
     running: Option<Values>,
-    step: String,
-    /// The step whose panel the person closed: arming a pick starts its view again and would bring it back.
-    closed: Option<String>,
+    /// The person closed the running tool's panel: arming a pick starts its view again and would bring it back.
+    closed: bool,
 }
 
 thread_local! {
@@ -44,12 +40,6 @@ fn saved(key: &str, default: f64) -> f64 {
         .and_then(|s| serde_json::from_str::<f64>(&s).ok())
         .filter(|v| v.is_finite() && *v >= 0.0)
         .unwrap_or(default)
-}
-
-fn step_ids() -> HashSet<String> {
-    let doc: Value = host::doc_read().ok().and_then(|d| serde_json::from_str(&d).ok()).unwrap_or_default();
-    let steps = doc["features"].as_array().into_iter().flatten();
-    steps.filter_map(|f| f["id"].as_str().map(str::to_owned)).collect()
 }
 
 fn settings() -> Value {
@@ -64,7 +54,7 @@ fn settings() -> Value {
     json!({"type": "column", "id": "settings", "children": rows})
 }
 
-/// Writes the saved clearances into a step our command just made.
+/// Writes the saved clearances into a step the tool just made.
 fn fill(ty: &str, values: &mut Values) {
     let mut changed = false;
     for (key, default, types) in SAVED {
@@ -99,13 +89,15 @@ fn on_view(action: &str, value: &str) {
         return;
     };
     if action == "start" {
-        let before = STATE.with_borrow_mut(|s| s.before.take());
-        let id = value["feature"]["id"].as_str().unwrap_or_default();
-        if before.is_some_and(|b| !b.contains(id)) {
+        let first = value["first"] == true;
+        if first && value["new"] == true {
             fill(ty, &mut now);
         }
-        STATE.with_borrow_mut(|s| s.step = id.to_owned());
-        if STATE.with_borrow(|s| s.closed.as_deref() != Some(id)) {
+        let shows = STATE.with_borrow_mut(|s| {
+            s.closed &= !first;
+            !s.closed
+        });
+        if shows {
             if let Err(e) = host::panel_open(surface) {
                 host::log(&format!("the sizes are not shown: {e:?}"));
             }
@@ -139,11 +131,6 @@ impl Guest for Gears {
         match e {
             Event::Command(c) => {
                 let Some((_, _, ty, _)) = TOOLS.iter().find(|t| t.0 == c) else { return };
-                let before = step_ids();
-                STATE.with_borrow_mut(|s| {
-                    s.before = Some(before);
-                    s.closed = None;
-                });
                 if let Err(e) = host::tool_start(ty) {
                     host::log(&format!("the {ty} tool did not start: {e:?}"));
                 }
@@ -156,7 +143,7 @@ impl Guest for Gears {
                     host::log(&format!("the setting was not kept: {e:?}"));
                 }
             }
-            Event::Ui(u) if u.action == "close" => STATE.with_borrow_mut(|s| s.closed = Some(s.step.clone())),
+            Event::Ui(u) if u.action == "close" => STATE.with_borrow_mut(|s| s.closed = true),
             Event::LocaleChanged(l) => STATE.with_borrow_mut(|s| s.locale = l),
             _ => {}
         }

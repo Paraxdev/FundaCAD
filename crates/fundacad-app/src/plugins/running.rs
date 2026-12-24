@@ -693,6 +693,16 @@ pub fn panel_place(stage_w: f32) -> (f32, f32, f32) {
     (MARGIN + SIZE + FLOAT_GAP, right, width)
 }
 
+/// The panel's X: takes it off the screen and tells its plugin.
+pub(super) fn dismiss_panel(cx: &mut App) {
+    let Some((id, surface)) = cx.default_global::<OpenPanel>().0.take() else { return };
+    if let Some(r) = running(cx, &id) {
+        let e = UiEvent { surface, node: String::new(), action: "close".into(), value: "null".into() };
+        send(&r, Event::Ui(e), cx);
+    }
+    cx.refresh_windows();
+}
+
 fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
     use crate::theme::{ActiveTheme as _, FLOAT_GAP, FS_BODY, S_2, S_4, W_SEMIBOLD};
     let (id, surface) = cx.try_global::<OpenPanel>()?.0.clone()?;
@@ -702,7 +712,6 @@ fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
     let (top, right, width) = panel_place(stage_w);
     let title = tree.label.as_deref().map_or_else(|| r.name.clone(), |k| r.strings.t(k).to_owned());
     let body = surface_element(&r, &surface, &tree, &t);
-    let rr = r.clone();
     let close = crate::ui::icon_button(
         &t,
         ElementId::Name(format!("plugin-panel:{id}:close").into()),
@@ -711,12 +720,7 @@ fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
         14.,
         t.text_mute,
     )
-    .on_click(move |_, _, cx| {
-        cx.default_global::<OpenPanel>().0 = None;
-        let e = UiEvent { surface: surface.clone(), node: String::new(), action: "close".into(), value: "null".into() };
-        send(&rr, Event::Ui(e), cx);
-        cx.refresh_windows();
-    });
+    .on_click(move |_, _, cx| dismiss_panel(cx));
     let head = div()
         .flex()
         .items_center()

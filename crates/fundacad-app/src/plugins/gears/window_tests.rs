@@ -5,8 +5,9 @@ use serde_json::{json, Map, Value};
 
 use super::guest_tests::shown;
 use crate::plugins::{self, running};
-use crate::selection::Pick;
+use crate::selection::{Pick, PickKind};
 use crate::shell::test_app::{self, wait};
+use crate::tools::Target;
 use crate::viewport::Viewport;
 
 const ID: &str = "FundaCAD.Gears";
@@ -173,6 +174,61 @@ fn a_saved_backlash_goes_into_a_new_step_and_never_into_a_reopened_one(app: &mut
     want.insert("backlash".into(), json!(0.3));
     want.insert("id".into(), now[1]["id"].clone());
     assert_eq!(now[1], Value::Object(want));
+}
+
+#[gpui::test]
+fn a_gear_command_refused_by_a_running_tool_leaves_a_step_reopened_later_alone(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    let set = |features: Value| {
+        move |d: &mut Map<String, Value>| {
+            d.insert("features".into(), features.clone());
+            Ok(())
+        }
+    };
+    let block = json!({"type": "box", "id": "f1", "length": 31, "width": 17, "height": 9});
+    cx.update(|_, cx| {
+        vp.update(cx, |v, cx| v.edit(set(json!([block])), cx)).unwrap();
+        running::change_setting(ID, "backlash", json!(0.3), cx);
+    });
+    built(&vp, 1, cx);
+    run("shell", cx);
+    let shell = cx.read(|cx| vp.read(cx).running().unwrap().feature.clone());
+    run("gear", cx);
+    assert_eq!(cx.read(|cx| vp.read(cx).running().unwrap().feature.clone()), shell, "the gear is refused");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    let gear = json!({"type": "gear", "id": "f3", "teeth": 17, "backlash": 0.05, "boreClearance": 0.4});
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.edit(set(json!([block, gear])), cx)).unwrap());
+    cx.run_until_parked();
+    assert!(cx.update(|window, cx| vp.update(cx, |v, cx| v.open_step("f3", window, cx))));
+    wait("the reopened step's panel", cx, |cx| !panel(cx).is_empty());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(steps(&vp, cx), [block, gear]);
+}
+
+#[gpui::test]
+fn a_closed_panel_and_a_typed_backlash_outlast_a_pick_and_the_panel_is_back_when_reopened(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    run("gear", cx);
+    wait("the panel", cx, |cx| !panel(cx).is_empty());
+    let id = steps(&vp, cx)[0]["id"].as_str().unwrap().to_owned();
+    put(&vp, json!({"backlash": 0.07}), cx);
+    cx.update(|_, cx| running::dismiss_panel(cx));
+    let face = Target { field: "face", kind: PickKind::Face, many: false };
+    for arm in [Some(face), None] {
+        cx.update(|_, cx| vp.update(cx, |v, cx| v.set_arm(arm, cx)));
+        built(&vp, arm.is_none() as usize, cx);
+    }
+    assert!(cx.read(panel).is_empty(), "the pick does not bring it back");
+    assert_eq!(steps(&vp, cx)[0]["backlash"], json!(0.07));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert!(cx.update(|window, cx| vp.update(cx, |v, cx| v.open_step(&id, window, cx))));
+    wait("the panel of the reopened step", cx, |cx| !panel(cx).is_empty());
+    assert_eq!(steps(&vp, cx)[0]["backlash"], json!(0.07));
 }
 
 #[gpui::test]

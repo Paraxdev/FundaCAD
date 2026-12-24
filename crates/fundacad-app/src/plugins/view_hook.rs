@@ -647,11 +647,13 @@ impl PackageView {
         Some(value_json(phase, [0., 0.], (Vec3::ZERO, Vec3::ZERO), None, false, false, &v.view_camera(), &id, &values))
     }
 
-    /// Tells the plugin when its tool started or ended since the last frame.
+    /// Tells the plugin when its tool started or ended since the last frame. A pick ends and starts it again within
+    /// one run, only the first start of a run says so.
     fn lifecycle(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
         let now = self.live(v).map(|(_, id, _)| id);
         let was = self.seen.replace(now.clone());
-        if now == was {
+        let first = now.is_some() && v.running().is_some_and(|r| !r.told.get());
+        if now == was && !first {
             return;
         }
         self.flush(v, cx);
@@ -660,7 +662,12 @@ impl PackageView {
         if let Some(old) = was {
             self.send("end", json!({"phase": "end", "feature": {"id": old}}), v, cx);
         }
-        if let Some(e) = self.event("start", v) {
+        if let Some(mut e) = self.event("start", v) {
+            if let Some(r) = v.running() {
+                r.told.set(true);
+                e["first"] = json!(first);
+                e["new"] = json!(crate::tools::feature(&r.before, &r.feature).is_none());
+            }
             self.send("start", e, v, cx);
         }
     }

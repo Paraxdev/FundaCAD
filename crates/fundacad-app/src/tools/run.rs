@@ -30,6 +30,8 @@ pub struct Run {
     pub pinned: bool,
     /// Begun from the selection gizmo, so an OK that moved nothing writes nothing. Runtime only, never saved.
     pub ambient: bool,
+    /// A plugin that holds the view was told of this run.
+    pub told: std::cell::Cell<bool>,
     /// The user's rollback marker while arming rolls the build back, put back when it disarms.
     held: Option<Option<Value>>,
     /// The user's rollback marker while the blend handle sits on the origin and the build stops before the blend.
@@ -82,6 +84,7 @@ impl Run {
             aside: None,
             pinned: false,
             ambient: false,
+            told: Default::default(),
             held: None,
             origin: None,
             offered: None,

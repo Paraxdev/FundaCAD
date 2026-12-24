@@ -77,6 +77,12 @@ fn view(l: &mut Logic, action: &str, id: &str, values: &Value, params: Value) ->
     ui(l, "view", "", action, json!({"feature": {"id": id, "values": values}, "params": params}))
 }
 
+/// The host's `start`: `first` for each run of the tool, `new` when it made the step.
+fn start(l: &mut Logic, id: &str, first: bool, new: bool) -> Outbox {
+    let feature = json!({"id": id, "values": values(json!({"teeth": 17}))});
+    ui(l, "view", "", "start", json!({"feature": feature, "params": {}, "first": first, "new": new}))
+}
+
 fn command(l: &mut Logic) -> Outbox {
     l.on_event(&Event::Command("gear".into())).unwrap();
     l.take_outbox()
@@ -163,32 +169,28 @@ fn sizes_that_cannot_be_built_are_said_and_come_back() {
 }
 
 #[test]
-fn saved_clearances_go_into_the_step_its_command_made_once() {
-    let (mut l, _) = load(&["old"], "en");
+fn saved_clearances_go_into_a_new_step_once_and_never_into_a_reopened_one() {
+    let (mut l, _) = load(&[], "en");
     ui(&mut l, "settings", "backlash", "change", json!(0.3));
-    let start = |l: &mut Logic, id: &str| view(l, "start", id, &values(json!({"teeth": 17})), json!({})).tool_edit;
-    assert_eq!(start(&mut l, "old"), None, "reopened");
     command(&mut l);
+    assert_eq!(start(&mut l, "old", true, false).tool_edit, None, "reopened after a command that was refused");
     let mut want: Map<String, Value> = values(json!({"teeth": 17})).as_object().unwrap().clone();
     want.insert("backlash".into(), json!(0.3));
-    assert_eq!(start(&mut l, "new"), Some(want), "every other value kept");
+    assert_eq!(start(&mut l, "new", true, true).tool_edit, Some(want), "every other value kept");
     assert_eq!(view(&mut l, "end", "new", &json!({}), json!({})).panel, Some(("gear".to_owned(), false)));
-    assert_eq!(start(&mut l, "new"), None, "started again after a pick");
-    command(&mut l);
-    assert_eq!(start(&mut l, "old"), None, "a tool that failed to start leaves a reopened step alone");
+    assert_eq!(start(&mut l, "new", false, true).tool_edit, None, "started again after a pick");
 }
 
 #[test]
-fn a_closed_panel_stays_closed_for_its_step() {
+fn a_closed_panel_stays_closed_until_its_tool_runs_again() {
     let (mut l, _) = load(&[], "en");
-    let opens = |l: &mut Logic, id: &str| view(l, "start", id, &values(json!({})), json!({})).panel.is_some();
-    assert!(opens(&mut l, "g1"));
+    let opens = |l: &mut Logic, first: bool| start(l, "g1", first, false).panel.is_some();
+    assert!(opens(&mut l, true));
+    assert!(opens(&mut l, false));
     ui(&mut l, "gear", "", "close", Value::Null);
-    assert!(!opens(&mut l, "g1"));
-    assert!(opens(&mut l, "g2"));
-    assert!(!opens(&mut l, "g1"));
-    command(&mut l);
-    assert!(opens(&mut l, "g1"));
+    assert!(!opens(&mut l, false));
+    assert!(opens(&mut l, true), "the same step reopened");
+    assert!(opens(&mut l, false));
 }
 
 #[test]
