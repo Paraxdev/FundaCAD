@@ -27,7 +27,7 @@ pub fn take_drop(plan: Plan, note: Option<String>, window: &mut Window, cx: &mut
 pub fn import_as_new(path: PathBuf, window: &mut Window, cx: &mut App) {
     let Some(shell) = cx.try_global::<DropTarget>().and_then(|d| d.0.upgrade()) else { return };
     let paths = vec![path.to_string_lossy().into_owned()];
-    shell.update(cx, |s, cx| s.import_paths(paths, ImportInto::New { light: None }, window, cx));
+    shell.update(cx, |s, cx| s.import_paths(paths, ImportInto::New { light: None }, window, cx).detach());
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +50,8 @@ impl Shell {
     /// What dropping the files over the window will do, None while there are none.
     pub(in crate::shell) fn drop_says(&self, cx: &App) -> Option<Says> {
         let paths = drop::dragged(cx)?;
-        Some(drop::says(paths, self.transfer.modal.is_some(), self.has_document(cx), |plan| self.imports_go(plan, cx)))
+        let waits = self.transfer.modal.is_some() || self.transfer.dropping > 0;
+        Some(drop::says(paths, waits, self.has_document(cx), |plan| self.imports_go(plan, cx)))
     }
 
     /// False beside a mesh opened only to look at.
@@ -76,64 +77,81 @@ impl Shell {
     }
 
     pub(super) fn take_drop(&mut self, plan: Plan, note: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.transfer.modal.is_some() {
+        if self.transfer.modal.is_some() || self.transfer.dropping > 0 {
             overlay::toast(cx, Toast::info(t("files.drop.queued")));
         }
-        let files = self.bench.files.clone();
-        let viewport = self.viewport.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            while this.read_with(cx, |s, _| s.transfer.modal.is_some()).unwrap_or(false) {
-                cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+        self.transfer.dropping += 1;
+        let before = self.transfer.drops.take();
+        self.transfer.drops = Some(cx.spawn_in(window, async move |this, cx| {
+            if let Some(before) = before {
+                before.await;
             }
-            if let Some(doc) = plan.open.clone() {
-                // Cancelled or unreadable drops the rest too: the imports were meant for that document.
-                if !crate::files::open_guarded(&files, doc, cx).await {
-                    return;
-                }
+            land_drop(&this, plan, note, cx).await;
+            let _ = this.update(cx, |s, _| s.transfer.dropping -= 1);
+        }));
+    }
+}
+
+/// Returns once everything the drop brought is in.
+async fn land_drop(this: &WeakEntity<Shell>, plan: Plan, note: Option<String>, cx: &mut AsyncWindowContext) {
+    while this.read_with(cx, |s, _| s.transfer.modal.is_some()).unwrap_or(false) {
+        cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+    }
+    let Ok((files, viewport)) = this.read_with(cx, |s, _| (s.bench.files.clone(), s.viewport.clone())) else {
+        return;
+    };
+    if let Some(doc) = plan.open.clone() {
+        // Cancelled or unreadable drops the rest too: the imports were meant for that document.
+        if !crate::files::open_guarded(&files, doc, cx).await {
+            return;
+        }
+    }
+    let imports: Vec<String> = plan.imports.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    let mut into = if imports.is_empty() {
+        ImportInto::Open
+    } else {
+        match this.read_with(cx, |s, cx| s.imports_go(&plan, cx)) {
+            Ok(Goes::Into(_)) => ImportInto::Open,
+            Ok(Goes::Ask) => match ask_where(&files, &viewport, &plan.imports, cx).await {
+                Some(answer) => answer,
+                None => return,
+            },
+            Ok(Goes::New) if crate::files::may_start_new(&files, cx).await => ImportInto::New { light: None },
+            _ => return,
+        }
+    };
+    let landing = cx.update(|window, cx| {
+        let Some(shell) = this.upgrade() else { return Vec::new() };
+        let mut landing = Vec::new();
+        let light = drop::light(&plan, shell.read(cx).has_document(cx));
+        let env = match light {
+            Some(Light::With(env)) => Some(env),
+            Some(Light::NeedsDocument) => {
+                overlay::toast(cx, Toast::error(t("files.openDocumentFirst")));
+                None
             }
-            let imports: Vec<String> = plan.imports.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-            let mut into = if imports.is_empty() {
-                ImportInto::Open
-            } else {
-                match this.read_with(cx, |s, cx| s.imports_go(&plan, cx)) {
-                    Ok(Goes::Into(_)) => ImportInto::Open,
-                    Ok(Goes::Ask) => match ask_where(&files, &viewport, &plan.imports, cx).await {
-                        Some(answer) => answer,
-                        None => return,
-                    },
-                    Ok(Goes::New) if crate::files::may_start_new(&files, cx).await => ImportInto::New { light: None },
-                    _ => return,
-                }
-            };
-            let _ = cx.update(|window, cx| {
-                let Some(shell) = this.upgrade() else { return };
-                let env = match drop::light(&plan, shell.read(cx).has_document(cx)) {
-                    Some(Light::With(env)) => Some(env),
-                    Some(Light::NeedsDocument) => {
-                        overlay::toast(cx, Toast::error(t("files.openDocumentFirst")));
-                        None
-                    }
-                    None => None,
-                };
-                if let ImportInto::New { light } = &mut into {
-                    *light = env;
-                } else {
-                    if !imports.is_empty() || env.is_some() {
-                        crate::home::set(cx, false);
-                    }
-                    if let Some(env) = env {
-                        super::super::render_dock::custom_env::use_file(&viewport, env, cx);
-                    }
-                }
-                if !imports.is_empty() {
-                    let _ = this.update(cx, |s, cx| s.import_paths(imports, into, window, cx));
-                }
-                if let Some(note) = note {
-                    overlay::toast(cx, Toast::warning(note));
-                }
-            });
-        })
-        .detach();
+            None => None,
+        };
+        if let ImportInto::New { light } = &mut into {
+            *light = env;
+        } else {
+            if !imports.is_empty() || env.is_some() {
+                crate::home::set(cx, false);
+            }
+            if let Some(env) = env {
+                landing.push(super::super::render_dock::custom_env::use_file(&viewport, env, cx));
+            }
+        }
+        if !imports.is_empty() {
+            landing.push(shell.update(cx, |s, cx| s.import_paths(imports, into, window, cx)));
+        }
+        if let Some(note) = note {
+            overlay::toast(cx, Toast::warning(note));
+        }
+        landing
+    });
+    for task in landing.unwrap_or_default() {
+        task.await;
     }
 }
 

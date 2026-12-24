@@ -97,7 +97,7 @@ pub(super) fn import(viewport: &Entity<Viewport>, cx: &mut App) {
         let Some(picked) = dialog.pick_file().await else { return };
         let _ = cx.update(|cx| {
             if viewport.read(cx).opened() == opened {
-                use_file(&viewport, picked.path().to_path_buf(), cx);
+                use_file(&viewport, picked.path().to_path_buf(), cx).detach();
             }
         });
     })
@@ -105,10 +105,10 @@ pub(super) fn import(viewport: &Entity<Viewport>, cx: &mut App) {
 }
 
 /// Lights the document with the .hdr or .exr at `path`, stored in the document.
-pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx: &mut App) {
+pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx: &mut App) -> Task<()> {
     let Some(dir) = viewport.read(cx).blob_dir().map(PathBuf::from) else {
         overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
-        return;
+        return Task::ready(());
     };
     let viewport = viewport.clone();
     let opened = viewport.read(cx).opened();
@@ -138,7 +138,6 @@ pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx:
             }
         });
     })
-    .detach();
 }
 
 /// Lights the document with a saved look, its panorama copied into the document's blob store.

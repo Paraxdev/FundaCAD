@@ -338,6 +338,20 @@ fn a_panorama_beside_a_looked_at_mesh_says_it_needs_a_document(app: &mut TestApp
     assert_eq!(cx.update(|_, cx| v.read(cx).doc_env()), None);
 }
 
+#[gpui::test]
+fn every_drop_waiting_behind_an_import_lands_in_the_order_it_came(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    for name in ["a.stl", "b.stl", "c.stl"] {
+        drop_files(&[temp("queue", name, &stl())], cx);
+    }
+    wait("the imports", cx, |cx| {
+        let said = overlay::toasts(cx);
+        assert!(said.iter().all(|m| !m.starts_with("FundaCAD is busy")), "{said:?}");
+        v.read(cx).doc().is_some_and(|d| d["features"].as_array().unwrap().len() == 3) && !v.read(cx).busy()
+    });
+    assert_eq!(names(&v, cx), steps("import", &["a", "b", "c"]));
+}
+
 /// Whether the hint is built again while a history row is dragged, after the files are gone by `ends`.
 fn hint_under_a_row_drag(
     app: &mut TestAppContext,
