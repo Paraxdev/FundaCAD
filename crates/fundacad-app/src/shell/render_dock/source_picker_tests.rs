@@ -375,6 +375,20 @@ fn the_wire_into_the_surface_cannot_lose_the_material_and_a_click_plugs_it_back(
     assert_eq!(links(r.graph()), links(graph()));
 }
 
+#[gpui::test]
+fn a_wire_let_go_off_an_unfed_input_offers_only_what_can_feed_it(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.open(doc());
+    r.show_editor();
+    let at = layout::input_socket(r.graph().principled().unwrap(), "coat").unwrap();
+    let at = r.at(at);
+    let free = r.at((-150.0, 380.0));
+    r.drag(at, free);
+    assert!(r.picker() && r.cx.debug_bounds("sp-tile-plain").is_none());
+    enter(&mut r);
+    assert_eq!(fed(&mut r, "coat").as_deref(), Some("w"), "Enter takes the first tile");
+}
+
 fn in_view(r: &mut Rig, tile: &Tile) -> bool {
     let list = r.cx.debug_bounds("sp-list").unwrap();
     let b = r.cx.debug_bounds(format!("sp-tile-{}", tile.key()).leak()).unwrap();
@@ -415,4 +429,46 @@ fn the_tile_the_arrows_reach_is_always_in_view(app: &mut TestAppContext) {
     }
     assert!(seen.iter().max() > Some(&12), "{seen:?}");
     assert_eq!(seen.last(), Some(&0));
+}
+
+#[gpui::test]
+fn a_click_on_a_fed_socket_keeps_the_redo_history(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.open(doc());
+    r.show_editor();
+    let vp = r.vp.clone();
+    let off = Edit::Unlink { to: "n".into(), input: "w".into() };
+    r.cx.update(|_, cx| super::shader_editor::edit(&vp, MATERIAL, off, None, cx));
+    r.undo();
+    let before = r.doc();
+    click_input(&mut r, "bsdf", "roughness");
+    assert!(r.picker());
+    r.keys("escape");
+    assert_eq!(r.doc(), before);
+    assert!(r.cx.update(|_, cx| r.vp.read(cx).can_redo()));
+}
+
+#[gpui::test]
+fn a_wire_comes_off_its_input_once_the_pointer_has_moved(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.open(doc());
+    r.show_editor();
+    let before = r.doc();
+    let at = layout::input_socket(r.graph().principled().unwrap(), "roughness").unwrap();
+    let at = r.at(at);
+    r.down(at);
+    r.held(at + point(px(-1.), px(2.)));
+    assert_eq!(r.doc(), before, "still a click");
+    r.held(at + point(px(-17.), px(44.)));
+    assert_eq!(fed(&mut r, "roughness"), None);
+    r.held(at + point(px(-1.), px(1.)));
+    r.up(at + point(px(-1.), px(1.)));
+    assert_eq!((r.picker(), r.doc() == before), (true, true), "brought back it is a click again");
+    r.keys("escape");
+    // The release may be the first the editor hears of the move.
+    r.down(at);
+    r.up(at + point(px(-37.), px(91.)));
+    assert_eq!((r.picker(), fed(&mut r, "roughness")), (false, None));
+    r.undo();
+    assert_eq!(r.doc(), before, "one step");
 }

@@ -227,6 +227,11 @@ impl Editor {
         self.press = None;
     }
 
+    /// Whether a press at `from` that is now at `to` is still a click.
+    fn still(&self, from: (f32, f32), to: (f32, f32)) -> bool {
+        (to.0 - from.0).hypot(to.1 - from.1) * self.zoom <= NODE_SLOP
+    }
+
     fn local(&self, p: Point<Pixels>) -> (f32, f32) {
         ((p.x - self.area.origin.x).as_f32(), (p.y - self.area.origin.y).as_f32())
     }
@@ -606,7 +611,6 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                 let n = g.node(&id);
                 let fed = n.filter(|n| !n.legacy(&input)).and_then(|n| n.links.get(&input)).cloned();
                 if let Some(from) = fed {
-                    edit(vp, &material, Edit::Unlink { to: id, input }, Some("relink".into()), cx);
                     next.drag = Drag::Link { from: Some(from), to: None, at: p };
                 } else {
                     next.drag = Drag::Link { from: None, to: Some((id, input)), at: p };
@@ -712,7 +716,10 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
                 });
             }
         }
-        Drag::Link { from, to, .. } => next.drag = Drag::Link { from: from.clone(), to: to.clone(), at: p },
+        Drag::Link { from, to, .. } => {
+            take_off(vp, &material, &e, p, cx);
+            next.drag = Drag::Link { from: from.clone(), to: to.clone(), at: p };
+        }
         Drag::Cut(points) => {
             let mut points = points.clone();
             points.push(p);
@@ -740,6 +747,20 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
     }
     *cx.global_mut::<Editor>() = next;
     cx.refresh_windows();
+}
+
+/// Takes a wire off the input it was pressed on as the pointer leaves the socket for `p`. A click never gets here, a
+/// write would end the redo history.
+fn take_off(vp: &Entity<Viewport>, material: &str, e: &Editor, p: (f32, f32), cx: &mut App) {
+    let Drag::Link { from: Some(from), at, .. } = &e.drag else { return };
+    let Some((End::Into(to, input), start)) = &e.press else { return };
+    if !e.still(*start, *at) || e.still(*start, p) {
+        return;
+    }
+    let on = graph_of(vp, material, cx).is_some_and(|(g, _)| g.node(to).and_then(|n| n.links.get(input)) == Some(from));
+    if on {
+        edit(vp, material, Edit::Unlink { to: to.clone(), input: input.clone() }, Some("relink".into()), cx);
+    }
 }
 
 /// Takes back what the drag wrote and ends it.
@@ -782,11 +803,7 @@ fn let_go(p: (f32, f32), vp: &Entity<Viewport>, window: &mut Window, cx: &mut Ap
     }
     flush(cx);
     // A click on a socket, which leaves its wire alone and asks what to plug in.
-    if let Some((end, at)) = e
-        .press
-        .as_ref()
-        .filter(|(_, at)| matches!(e.drag, Drag::Link { .. }) && (p.0 - at.0).hypot(p.1 - at.1) * e.zoom <= NODE_SLOP)
-    {
+    if let Some((end, at)) = e.press.as_ref().filter(|(_, at)| matches!(e.drag, Drag::Link { .. }) && e.still(*at, p)) {
         cancel_drag(vp, cx);
         let what = match end {
             End::Into(to, input) => For::Input { to: to.clone(), input: input.clone(), panel: false },
@@ -810,6 +827,7 @@ fn let_go(p: (f32, f32), vp: &Entity<Viewport>, window: &mut Window, cx: &mut Ap
             cx.global_mut::<Editor>().placed.clear();
         }
         Drag::Link { from, to, .. } => {
+            take_off(vp, &material, &e, p, cx);
             if let Some((g, _)) = graph_of(vp, &material, cx) {
                 let link = match (from, to, layout::hit(&stacked(&g, &e.selected), p)) {
                     (Some(from), None, Hit::Input(to, input)) => Some((from.clone(), to, input)),
