@@ -115,3 +115,36 @@ fn the_arrow_stands_on_the_line_and_points_where_the_wall_grows() {
     assert_eq!(frame(&d, &json!({"type": "rib", "sketch": "closed"})), None);
     assert_eq!(frame(&d, &json!({"type": "rib"})), None);
 }
+
+/// Where a web's arrow points inside, in the sketch, for lines `a`, `b`, ... drawn as given.
+fn inside_way(lines: &[Value], curves: Value) -> [f64; 2] {
+    let d = json!({"features": [{"id": "s", "type": "sketch", "plane": slanted(), "entities": lines}]});
+    let f = json!({"type": "rib", "kind": "web", "side": "inside", "sketch": "s", "curves": curves});
+    let way = frame(d.as_object().unwrap(), &f).unwrap().1;
+    let (x, n) = (Vec3::new(1.0, 2.0, 2.0) / 3.0, Vec3::new(2.0, -2.0, 1.0) / 3.0);
+    [way.dot(x), way.dot(n.cross(x))].map(|c| (f64::from(c) * 1e4).round() / 1e4 + 0.0)
+}
+
+#[test]
+fn a_webs_inside_is_the_hollow_side_of_its_lines_however_they_are_drawn() {
+    let (up, down) = ([0.0, 1.0], [0.0, -1.0]);
+    let (p, q) = ([-30.0, 0.0], [0.0, 0.0]);
+    let all = json!([]);
+    for (end, want) in [([20.0, -20.0], down), ([20.0, 20.0], up)] {
+        assert_eq!(inside_way(&[line("a", p, q), line("b", q, end)], all.clone()), want);
+        assert_eq!(inside_way(&[line("a", q, p), line("b", end, q)], all.clone()), want);
+        assert_eq!(inside_way(&[line("a", p, q), line("b", end, q)], json!(["a", "b"])), want);
+        let arc = json!({"id": "b", "type": "arc", "x1": 0, "y1": 0, "mx": 7.0710678 , "my": want[1] * 2.9289322,
+            "x2": 10, "y2": want[1] * 10.0});
+        assert_eq!(inside_way(&[line("a", p, q), arc], all.clone()), want);
+    }
+    // Alone, or straight on, it is the left of the first one as drawn.
+    let bent = [line("a", p, q), line("b", q, [20.0, -20.0])];
+    assert_eq!(inside_way(&bent, json!(["a"])), up);
+    assert_eq!(inside_way(&[line("a", q, p)], all.clone()), down);
+    assert_eq!(inside_way(&[line("a", p, q), line("b", [9.0, 0.0], q)], all.clone()), up);
+    // A third line inside the bend leaves it one wall, one on its outside ends all three there.
+    let third = |to: [f64; 2]| [line("a", p, q), line("b", q, [0.0, -20.0]), line("c", q, to)];
+    assert_eq!(inside_way(&third([-10.0, -10.0]), all.clone()), down);
+    assert_eq!(inside_way(&third([10.0, 10.0]), all), up);
+}
