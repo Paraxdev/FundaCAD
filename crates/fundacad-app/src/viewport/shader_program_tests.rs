@@ -295,3 +295,69 @@ fn a_wave_carries_its_warp_and_an_old_one_has_none() {
     assert_eq!(wave(json!({"scale": 5, "profile": "rings"})), [5.0, 0.0, 0.0, 1.0]);
     assert_eq!(wave(json!({"scale": 5, "profile": "bands"})), [5.0, 0.0, 0.0, 0.0]);
 }
+
+fn pictured(params: serde_json::Value, links: serde_json::Value) -> super::Program {
+    compile(
+        &Graph::of_json(&json!({"nodes": [
+            {"id": "p", "type": "picture", "params": params},
+            {"id": "bsdf", "type": "principled", "in": links},
+            {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+        ], "output": "out"}))
+        .unwrap(),
+    )
+}
+
+/// The header and settings rows of the first op `code`.
+fn op(p: &super::Program, code: u32) -> ([f32; 4], [f32; 4]) {
+    let i = (0..p.ops()).find(|i| p.0[1 + 2 * i][0] as u32 == code).unwrap_or_else(|| panic!("no op {code}"));
+    (p.0[1 + 2 * i], p.0[2 + 2 * i])
+}
+
+#[test]
+fn a_picture_carries_its_place_and_its_settings() {
+    let p = pictured(
+        json!({"width": 42.5, "turn": 0.7, "offsetX": -3, "offsetY": 8, "projection": "cylinder", "axis": "alongX",
+               "repeat": "once", "pixels": "sharp", "use": "asData"}),
+        json!({"baseColor": "p"}),
+    );
+    let (head, k) = op(&p, 14);
+    assert_eq!(k, [42.5, 0.7, -3.0, 8.0]);
+    assert_eq!(head[3], 0.0, "no file yet draws the checker");
+    let settings = (0..p.ops()).map(|i| (p.0[1 + 2 * i], p.0[2 + 2 * i])).find(|(h, _)| h[1] == head[2]).unwrap().1;
+    assert_eq!(settings[0], (2 | (2 << 4) | (1 << 6) | (1 << 7)) as f32);
+}
+
+#[test]
+fn only_a_picture_straight_into_the_color_lets_it_through() {
+    assert_eq!(op(&pictured(json!({}), json!({"baseColor": "p"})), 20).1[1], 2.0);
+    assert_eq!(op(&pictured(json!({}), json!({"baseColor": "p:alpha"})), 20).1[1], 0.0);
+}
+
+#[test]
+fn the_outputs_of_one_picture_sample_it_once() {
+    let p = pictured(json!({}), json!({"baseColor": "p", "roughness": "p:value", "metallic": "p:alpha"}));
+    let got = ops(&p);
+    assert_eq!(got.iter().filter(|o| **o == 14).count(), 1, "{got:?}");
+    assert_eq!(op(&p, 15).1, [0.0, 0.0, 0.0, 1.0]);
+    assert!(got.contains(&20) && got.contains(&21) && got.contains(&22), "{got:?}");
+}
+
+#[test]
+fn a_normal_map_bends_the_surface_only_as_one() {
+    let bends = |use_as: &str| ops(&pictured(json!({"use": use_as}), json!({"normal": "p:normal"})));
+    assert!(bends("asNormal").contains(&24));
+    assert!(!bends("asColor").contains(&24));
+    let height = ops(&pictured(json!({}), json!({"normal": "p:value"})));
+    assert!(height.contains(&23) && !height.contains(&24), "a value there is a height: {height:?}");
+}
+
+#[test]
+fn a_placed_program_ends_in_the_body_box() {
+    let p = pictured(json!({}), json!({"baseColor": "p"}));
+    let n = p.ops();
+    let at = p.placed((glam::vec3(-1.0, 2.0, 3.0), glam::vec3(5.0, 4.0, 13.0)));
+    assert_eq!(at.0[0], [n as f32, 2.0, 3.0, 8.0]);
+    assert_eq!(at.0[1 + 2 * n], [3.0, 1.0, 5.0, 0.0]);
+    assert_eq!(at.used().len(), 1 + 2 * n);
+    assert!(compile(&Graph::implicit()).placed((glam::Vec3::ZERO, glam::Vec3::ONE)).is_empty());
+}

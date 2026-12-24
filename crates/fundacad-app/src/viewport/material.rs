@@ -395,19 +395,20 @@ const LEGACY_GLASS: [&str; 5] = ["m-glass", "m-glass-frosted", "m-glass-tinted",
 /// The program of `id`'s stored graph, compiled again only when the graph is another one than at the last call, as
 /// the panel reads every finish of the library several times a frame.
 fn program_of(id: &str, graph: &Value) -> super::shader_program::Program {
-    type Seen = HashMap<String, (Value, super::shader_program::Program)>;
+    type Seen = HashMap<String, (Value, u64, super::shader_program::Program)>;
+    let pictures = super::pictures::revision();
     thread_local! {
         static SEEN: std::cell::RefCell<Seen> = Default::default();
     }
     SEEN.with_borrow_mut(|seen| {
-        if let Some((g, p)) = seen.get(id) {
-            if g == graph {
+        if let Some((g, at, p)) = seen.get(id) {
+            if g == graph && *at == pictures {
                 return *p;
             }
         }
         let p = super::shader_graph::Graph::of_json(graph).map(|g| super::shader_program::compile(&g));
         let p = p.unwrap_or_default();
-        seen.insert(id.to_string(), (graph.clone(), p));
+        seen.insert(id.to_string(), (graph.clone(), pictures, p));
         p
     })
 }

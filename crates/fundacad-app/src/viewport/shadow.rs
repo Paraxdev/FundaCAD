@@ -169,6 +169,8 @@ pub struct StudioGpu {
     mirror_group: wgpu::BindGroup,
     area_uniforms: wgpu::Buffer,
     ltc: wgpu::TextureView,
+    /// The material graphs' pictures and the atlas they came from.
+    pictures: (u64, wgpu::TextureView),
     /// The shader and the tables built with the area lights.
     area_lit: bool,
     area_written: Option<AreaUniforms>,
@@ -440,6 +442,7 @@ impl StudioGpu {
                     },
                 ),
                 entry(18, uniform),
+                fundacad_tracer::pictures_entry(19, wgpu::ShaderStages::FRAGMENT),
             ],
         });
         let maps = map_format(targets.float);
@@ -802,6 +805,7 @@ impl StudioGpu {
         queue.write_buffer(&area_uniforms, 0, bytemuck::bytes_of(&AreaUniforms::default()));
         let (ltc, tables) = ltc_tables(device, queue, area_lit);
         let area_lit = area_lit && tables;
+        let pictures = (0, fundacad_tracer::pictures::upload(device, queue, &Default::default()));
         let group = |ao, reflections| {
             Self::group(
                 device,
@@ -816,6 +820,7 @@ impl StudioGpu {
                 (&lamp_uniforms, &lamp_none),
                 (&area_uniforms, &ltc),
                 (&reflect_none, &reflect_none, &probe_grid),
+                &pictures.1,
             )
         };
         let bind_group = group(ao.as_ref().and_then(|a| a.view()).unwrap_or(&ao_open), (&reflect_none, &reflect_none));
@@ -863,6 +868,7 @@ impl StudioGpu {
             mirror_group,
             area_uniforms,
             ltc,
+            pictures,
             area_lit,
             area_written: None,
             area_lamps: None,
@@ -884,6 +890,7 @@ impl StudioGpu {
         (lamp_uniforms, lamp_maps): (&wgpu::Buffer, &wgpu::TextureView),
         (area_uniforms, ltc): (&wgpu::Buffer, &wgpu::TextureView),
         (bounce, probes, grid): (&wgpu::TextureView, &wgpu::TextureView, &wgpu::Buffer),
+        pictures: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("studio"),
@@ -908,6 +915,7 @@ impl StudioGpu {
                 wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(bounce) },
                 wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(probes) },
                 wgpu::BindGroupEntry { binding: 18, resource: grid.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(pictures) },
             ],
         })
     }
@@ -1133,6 +1141,21 @@ impl StudioGpu {
         true
     }
 
+    /// The pictures the material graphs sample. True when they are another set than the last.
+    pub fn set_pictures(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        atlas: &fundacad_tracer::pictures::Atlas,
+    ) -> bool {
+        if self.pictures.0 == atlas.key {
+            return false;
+        }
+        self.pictures = (atlas.key, fundacad_tracer::pictures::upload(device, queue, atlas));
+        self.regroup(device);
+        true
+    }
+
     fn regroup(&mut self, device: &wgpu::Device) {
         let none = &self.reflect_none;
         let b = self.bounce.as_ref();
@@ -1151,6 +1174,7 @@ impl StudioGpu {
                 (&self.lamp_uniforms, self.lamp_maps.as_ref().map_or(&self.lamp_none, |m| &m.array)),
                 (&self.area_uniforms, &self.ltc),
                 (screen, probes, &self.probe_grid),
+                &self.pictures.1,
             )
         };
         let r = self.reflect.as_ref();

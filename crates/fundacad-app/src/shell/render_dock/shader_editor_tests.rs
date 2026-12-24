@@ -44,7 +44,7 @@ fn slider_rows_map_the_press_across_their_track() {
     assert_eq!(slider_value(p, x1 + 5.0, lo, hi), 1.0);
     assert_eq!(slider_value(p, (x0 + x1) / 2.0, lo, hi), 0.5);
     assert_eq!(slider_range(p, &Row::Input("baseColor")), None);
-    assert_eq!(slider_range(p, &Row::Output), None);
+    assert_eq!(slider_range(p, &Row::Output("surface")), None);
 }
 
 #[test]

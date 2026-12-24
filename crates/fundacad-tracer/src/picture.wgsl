@@ -1,0 +1,204 @@
+// The material graph's Picture op, in both renderers and the node previews. pictures.rs packs every picture of the
+// document into the layers of graph_pictures, which the host binds, with a table of where each lies in the first rows.
+// CAD bodies carry no texture coordinates, so a picture is projected on from the body's own box center, in mm.
+
+// How many mm of surface the shaded sample covers, set by the host before graph_run; picks the smaller copies.
+var<private> g_foot: f32 = 0.0;
+// The node preview's flat square, every projection laid out on it.
+var<private> g_flat: bool = false;
+
+const G_SQUARE: vec2f = vec2f(0.8253356, 0.5646425);
+
+struct GPic { base: vec2i, size: vec2i, tail: vec2i, layer: vec2i, levels: i32 }
+struct GFace { u: vec3f, v: vec3f, at: vec2f }
+
+fn g_pair(at: vec2i) -> vec2i {
+  let b = vec4i(round(textureLoad(graph_pictures, at, 0, 0) * 255.0));
+  return vec2i(b.x + 256 * b.y, b.z + 256 * b.w);
+}
+fn g_pic(id: i32) -> GPic {
+  var o: GPic;
+  if (id < 1 || id > g_pair(vec2i(0)).x) {
+    return o;
+  }
+  let wide = i32(textureDimensions(graph_pictures).x);
+  let at = vec2i((id * 4) % wide, (id * 4) / wide);
+  o.base = g_pair(at);
+  o.size = g_pair(at + vec2i(1, 0));
+  o.tail = g_pair(at + vec2i(2, 0));
+  let last = g_pair(at + vec2i(3, 0));
+  o.layer = vec2i(last.x % 256, last.x / 256);
+  o.levels = last.y;
+  return o;
+}
+fn g_linear(c: vec3f) -> vec3f {
+  return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
+}
+// The picture at uv, a picture a unit with v down. A color picture comes back premultiplied and linear, data as
+// stored. Outside a picture shown once the alpha is 0.
+fn g_sample(pic: GPic, uv: vec2f, lod: f32, repeat: u32, sharp: bool, data: bool) -> vec4f {
+  let first = i32(floor(lod));
+  let between = fract(lod) > 0.0;
+  let taps = select(select(4, 8, between), 1, sharp && first == 0 && !between);
+  var sum = vec4f(0.0);
+  // Note: a loop count only known at run time, FXC unrolls the others and takes minutes over it.
+  for (var k = 0; k < taps; k++) {
+    let level = min(first + (k >> 2u), pic.levels - 1);
+    let part = select(1.0 - fract(lod), fract(lod), k >= 4);
+    let size = max(pic.size >> vec2u(u32(level)), vec2i(1));
+    let nearest = sharp && level == 0;
+    let x = uv * vec2f(size) - select(0.5, 0.0, nearest);
+    let f = select(fract(x), vec2f(0.0), nearest);
+    let c = vec2i(k & 1, (k >> 1u) & 1);
+    let w = part * abs(1.0 - f32(c.x) - f.x) * abs(1.0 - f32(c.y) - f.y);
+    if (w <= 0.0) {
+      continue;
+    }
+    // In floats, exact this small, as whole number remainders are slow on the GPU and to compile.
+    let i = floor(x) + vec2f(c);
+    let s0 = vec2f(size);
+    let own = clamp(i, vec2f(0.0), s0 - 1.0);
+    var q = own;
+    if (repeat < 2u) {
+      let cycle = s0 * f32(1u + repeat);
+      q = i - cycle * floor((i + 0.5) / cycle);
+      q = min(q, 2.0 * s0 - 1.0 - q);
+    }
+    let t = vec2i(q);
+    var at = pic.base + t;
+    if (level > 0) {
+      let two = max(pic.size >> vec2u(2u), vec2i(1));
+      at = pic.tail + t;
+      if (level > 1) {
+        at.y += max(pic.size.y >> 1u, 1);
+      }
+      if (level > 2) {
+        at += vec2i(two.x, two.y - (two.y >> u32(level - 3)) + level - 3);
+      }
+    }
+    var s = textureLoad(graph_pictures, at, select(pic.layer.x, pic.layer.y, level > 0), 0);
+    if (repeat == 2u && any(i != own)) {
+      s.a = 0.0;
+    }
+    if (!data) {
+      s = vec4f(g_linear(s.rgb) * s.a, s.a);
+    }
+    sum += w * s;
+  }
+  return sum;
+}
+fn g_unit(axis: u32) -> vec3f {
+  return vec3f(f32(axis == 0u), f32(axis == 1u), f32(axis == 2u));
+}
+// The side of the box a surface facing `n` along `axis` shows, u to the right and v up as seen from outside.
+fn g_side(p: vec3f, axis: u32, back: bool) -> GFace {
+  var u = vec3f(select(1.0, -1.0, back), 0.0, 0.0);
+  var v = vec3f(0.0, 0.0, 1.0);
+  if (axis == 0u) {
+    u = vec3f(0.0, select(1.0, -1.0, back), 0.0);
+  } else if (axis == 1u) {
+    u = vec3f(select(-1.0, 1.0, back), 0.0, 0.0);
+  } else {
+    v = vec3f(0.0, 1.0, 0.0);
+  }
+  return GFace(u, v, vec2f(dot(p, u), dot(p, v)));
+}
+// Around `axis`, the middle of the picture to the front (the top for y). A repeated picture is stretched to a whole
+// number of turns so it meets itself.
+fn g_round(p: vec3f, axis: u32, half: vec3f, width: f32, repeat: u32, ball: bool) -> GFace {
+  let a = g_unit(axis);
+  let front = select(vec3f(0.0, -1.0, 0.0), vec3f(0.0, 0.0, 1.0), axis == 1u);
+  let side = cross(a, front);
+  let up = dot(p, a);
+  let out = p - a * up;
+  let angle = atan2(dot(out, side), dot(out, front));
+  let wide = half * (1.0 - a);
+  var r = max(max(wide.x, max(wide.y, wide.z)), 1e-3);
+  let u = normalize(-front * sin(angle) + side * cos(angle));
+  var v = a;
+  var y = up;
+  if (ball) {
+    r = max(r, dot(half, a));
+    let l = max(length(p), 1e-6);
+    y = r * asin(clamp(up / l, -1.0, 1.0));
+    v = cross(p / l, u);
+  }
+  var x = angle * r;
+  if (repeat < 2u) {
+    let step = 1.0 + f32(repeat);
+    let turns = max(step * round(G_TAU * r / (width * step)), step);
+    x = angle / G_TAU * turns * width;
+  }
+  return GFace(u, v, vec2f(x, y));
+}
+// `k` is (width, turn, offset x, offset y) and `s` (settings, blend, normal strength), the settings packed as
+// shader_program.rs picture_settings does. Gives the color with its alpha, or the bent normal of a normal map.
+fn g_picture(p0: vec3f, n: vec3f, k: vec4f, id: i32, s: vec4f, center: vec3f, half: vec3f) -> vec4f {
+  let bits = u32(s.x);
+  let way = bits & 3u;
+  let axis = min((bits >> 2u) & 3u, 2u);
+  let repeat = (bits >> 4u) & 3u;
+  let sharp = (bits & 64u) != 0u;
+  let data = (bits & 128u) != 0u;
+  let bends = (bits & 256u) != 0u;
+  let width = max(k.x, 0.01);
+  let pic = g_pic(id);
+  let tall = width * f32(max(pic.size.y, 1)) / f32(max(pic.size.x, 1));
+  let p = p0 - center;
+  // How squarely the surface faces each side, cut off past the blend. A cylinder has its wall and its ends.
+  let a = g_unit(axis);
+  let cap = abs(dot(n, a));
+  var w = abs(n);
+  if (way == 2u) {
+    w = vec3f(sqrt(max(1.0 - cap * cap, 0.0)), cap, 0.0);
+  }
+  w = max(w - max(w.x, max(w.y, w.z)) + max(s.y, 2e-3), vec3f(0.0));
+  if ((way & 1u) == 1u || g_flat) {
+    w = vec3f(1.0, 0.0, 0.0);
+  }
+  w /= w.x + w.y + w.z;
+  let turn = g_dir(k.y);
+  let sides = select(select(3u, 2u, way == 2u), 1u, w.x >= 1.0);
+  let lod = clamp(log2(max(g_foot * f32(pic.size.x) / width, 1e-6)), 0.0, f32(max(pic.levels - 1, 0)));
+  var sum = vec4f(0.0);
+  var bend = vec3f(0.0);
+  for (var j = 0u; j < sides; j++) {
+    let part = w[j];
+    if (part <= 0.0) {
+      continue;
+    }
+    var f: GFace;
+    if (g_flat) {
+      f = GFace(vec3f(1.0, 0.0, 0.0), vec3f(0.0, G_SQUARE), vec2f(p.x, p.y / G_SQUARE.x));
+    } else if (way >= 2u && j == 0u) {
+      f = g_round(p, axis, half, width, repeat, way == 3u);
+    } else {
+      let along = select(j, axis, way > 0u);
+      f = g_side(p, along, dot(n, g_unit(along)) < 0.0);
+    }
+    let q = f.at - k.zw;
+    let uv = vec2f(dot(q, turn) / width + 0.5, 0.5 - (q.y * turn.x - q.x * turn.y) / tall);
+    if (pic.levels == 0) {
+      let c = vec2i(floor(uv * 8.0));
+      sum += part * vec4f(vec3f(select(0.18, 0.42, ((c.x + c.y) & 1) == 0)), 1.0);
+      continue;
+    }
+    let t = g_sample(pic, uv, lod, repeat, sharp, data);
+    sum += part * t;
+    if (bends) {
+      var slope = (t.xy * 2.0 - 1.0) / max(t.z * 2.0 - 1.0, 0.1) * s.z * t.a;
+      if (repeat == 1u) {
+        slope *= select(vec2f(1.0), vec2f(-1.0), (vec2i(floor(uv)) & vec2i(1)) == vec2i(1));
+      }
+      let along = (f.u * turn.x + f.v * turn.y) * slope.x + (f.v * turn.x - f.u * turn.y) * slope.y;
+      bend += part * (along - n * dot(n, along));
+    }
+  }
+  if (bends) {
+    return vec4f(normalize(n + bend), 1.0);
+  }
+  if (data) {
+    return sum;
+  }
+  return vec4f(sum.rgb / max(sum.a, 1e-5), sum.a);
+}

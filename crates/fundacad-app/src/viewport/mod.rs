@@ -90,6 +90,7 @@ pub mod panorama;
 mod pick;
 mod pick_color;
 mod pick_scope;
+pub mod pictures;
 pub mod placing;
 pub mod plugin_view;
 pub mod point_pick;
@@ -126,6 +127,7 @@ mod select;
 mod session;
 pub mod shader_graph;
 pub mod shader_guide;
+pub mod shader_outputs;
 pub mod shader_program;
 pub mod shader_ramp;
 mod shadow;
@@ -409,6 +411,8 @@ pub struct Viewport {
     profiles: profiles::Profiles,
     datums: datums::Datums,
     ref_images_state: refimages::RefImages,
+    /// The blob store the material pictures were last looked for in.
+    pictures_from: Option<std::path::PathBuf>,
     env_state: environment::EnvState,
     stress: stress_overlay::StressView,
     picking: select::Picking,
@@ -516,6 +520,7 @@ impl Viewport {
             profiles: Default::default(),
             datums: Default::default(),
             ref_images_state: Default::default(),
+            pictures_from: None,
             env_state: Default::default(),
             stress: Default::default(),
             picking: Default::default(),
@@ -1957,6 +1962,7 @@ impl Render for Viewport {
                             }
                             this.ref_load(cx);
                             this.env_load(cx);
+                            this.picture_load(cx);
                             if !dragging {
                                 this.material_aim_clear(cx);
                             }

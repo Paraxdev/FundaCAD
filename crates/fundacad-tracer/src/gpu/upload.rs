@@ -17,8 +17,14 @@ pub(super) struct Emitters {
 }
 
 /// The graph programs after the materials, a material's ten rows at a time, each material told where its own starts.
-fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[(usize, &[[f32; 4]])]) {
-    for (at, program) in graphs {
+/// A program is stored per body, with the box its pictures are projected from.
+fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[(usize, &[[f32; 4]], [[f32; 3]; 2])]) {
+    for (at, program, [lo, hi]) in graphs {
+        let mut program = program.to_vec();
+        for k in 0..3 {
+            program[0][k + 1] = 0.5 * (lo[k] + hi[k]);
+        }
+        program.push([0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1]), 0.5 * (hi[2] - lo[2]), 0.0]);
         let first = mats.len() as u32;
         for chunk in program.chunks(10) {
             let mut r = [[0.0f32; 4]; 10];
@@ -38,6 +44,13 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[(usize, &[[f32; 4]])]) {
         }
         mats[*at].graph = [f32::from_bits(first), 1.0, 0.0, 0.0];
     }
+}
+
+fn own_box(points: &[[f32; 3]]) -> [[f32; 3]; 2] {
+    let Some(first) = points.first() else { return [[0.0; 3]; 2] };
+    points
+        .iter()
+        .fold([*first; 2], |[lo, hi], p| [[0, 1, 2].map(|k| lo[k].min(p[k])), [0, 1, 2].map(|k| hi[k].max(p[k]))])
 }
 
 fn world(xf: &[f32; 12], p: [f32; 3]) -> [f32; 3] {
@@ -171,7 +184,7 @@ impl Tracer {
         let mut rows: Vec<GpuInst> = vec![];
         let mut mats: Vec<GpuMaterial> = vec![];
         let mut emitting: Vec<(u32, u32, f32)> = vec![];
-        let mut graphs: Vec<(usize, &[[f32; 4]])> = vec![];
+        let mut graphs: Vec<(usize, &[[f32; 4]], [[f32; 3]; 2])> = vec![];
         let insts = self.scene.instances();
         let mut bounds: Option<[[f32; 3]; 2]> = None;
         let mut glass = vec![];
@@ -219,13 +232,16 @@ impl Tracer {
             }
             rows.push(row);
             let at = mats.len();
+            // In the mesh's own space, where the graph is evaluated.
+            let own = inst.body.materials.iter().any(|m| !m.graph.is_empty()).then(|| self.scene.mesh(&inst.body.key));
+            let own = own.flatten().map_or([[0.0; 3]; 2], |m| own_box(&m.positions));
             graphs.extend(
                 inst.body
                     .materials
                     .iter()
                     .enumerate()
                     .filter(|m| !m.1.graph.is_empty())
-                    .map(|(k, m)| (at + k, m.graph.as_slice())),
+                    .map(|(k, m)| (at + k, m.graph.as_slice(), own)),
             );
             mats.extend(body);
         }

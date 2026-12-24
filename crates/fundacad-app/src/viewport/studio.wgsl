@@ -418,6 +418,13 @@ fn spec_occlusion(nv: f32, ao: f32, rough: f32) -> f32 {
   return clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
 }
 
+@group(2) @binding(19) var graph_pictures: texture_2d_array<f32>;
+
+// The mm a pixel covers, taken at the top of the entry point like print_foot.
+fn graph_foot(world: vec3<f32>) -> f32 {
+  return max(length(dpdx(world)), length(dpdy(world)));
+}
+
 fn graph_op(i: u32) -> vec4<f32> {
   return body.graph[min(i, 47u)];
 }
@@ -448,11 +455,11 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
     rough = body.finish.y;
     coat = body.finish.w;
     if (body.graph[0].x > 0.0) {
-      let go = graph_run(in.world, n, v);
+      let go = graph_surface(in.world, n, v);
       base = mix(base, go.base.rgb, go.base.w);
       rough = mix(rough, go.rough.x, go.rough.y);
       metal = mix(metal, go.metal.x, go.metal.y);
-      n = graph_normal(in.world, n, v, go);
+      n = go.normal.xyz;
     }
     rough = max(rough, 0.0525);
   }
@@ -540,6 +547,7 @@ fn studio_colour(in: Varying, foot: vec3<f32>) -> vec4<f32> {
 @fragment
 fn fs_mirror(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   if (in.world.z < studio.floor.z - 1e-4 * studio.floor.w || (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world))) {
     discard;
   }
@@ -549,6 +557,7 @@ fn fs_mirror(in: Varying) -> @location(0) vec4<f32> {
 @fragment
 fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -583,6 +592,7 @@ fn fs_bounce_capture(in: Varying) -> Capture {
   let back = dot(in.normal, to_eye(in.world)) < 0.0;
   let gain = max(u.light.x, 1e-3);
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   let open = capture_cap(studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) / gain);
   let shut = min(capture_cap(studio_light(in, foot, 0.0, vec4<f32>(0.0), vec3<f32>(0.0)) / gain), open);
   return Capture(vec4<f32>(shut, select(1.0, 2.0, back)), vec4<f32>(open - shut, 1.0));
@@ -600,6 +610,7 @@ override REFLECT_ROUGH: bool = true;
 
 @fragment
 fn fs_ao_prepass(in: Varying) -> AoPrepass {
+  g_foot = graph_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -651,6 +662,7 @@ fn fs_studio_glass_tint(in: Varying) -> @location(0) vec4<f32> {
 @fragment
 fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -725,6 +737,7 @@ fn back_at(uv: vec2<f32>) -> vec4<f32> {
 @fragment
 fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   let clipping = dot(u.clip.xyz, u.clip.xyz) > 0.0;
   if (clipping && cut(in.world)) {
     discard;
@@ -821,6 +834,7 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
 @fragment
 fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }

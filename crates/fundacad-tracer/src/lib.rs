@@ -15,12 +15,15 @@ pub mod graph_preview;
 pub mod lamps;
 pub mod material;
 pub mod oidn;
+pub use gpu::pictures_entry;
+pub mod pictures;
 pub mod scene;
 pub mod selfcheck;
 pub mod wire;
 
 /// The material graph interpreter, which the viewport's studio shader shares.
-pub const GRAPH_WGSL: &str = include_str!("graph.wgsl");
+/// The host declares `graph_pictures`, a `texture_2d_array<f32>` of [`pictures::upload`].
+pub const GRAPH_WGSL: &str = concat!(include_str!("graph.wgsl"), "\n", include_str!("picture.wgsl"));
 
 pub use bloom::Bloom;
 pub use denoise::{Denoiser, Engine, Quality, Tuning};

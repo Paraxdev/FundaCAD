@@ -8,6 +8,7 @@ mod node_perf_tests;
 mod node_previews;
 #[cfg(test)]
 mod panel_tests;
+pub(crate) mod picture_node;
 pub(super) mod previews;
 pub(crate) mod ramp_editor;
 pub(crate) mod shader_editor;

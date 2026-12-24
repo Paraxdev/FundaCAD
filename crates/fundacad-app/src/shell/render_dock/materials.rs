@@ -963,6 +963,13 @@ impl Shell {
                         });
                         row(t, label, c, None)
                     }
+                    Param::Picture => {
+                        let file = super::picture_node::file_row(src);
+                        let c = chip(t, static_id(format!("rd-sub-{input}-{key}")), file.text, file.warns, true)
+                            .when_some(file.note, |d, note| d.tooltip(crate::ui::tooltip::text(note)))
+                            .on_click(move |_, _, cx| super::picture_node::choose(&vp, &mid, &nid, cx));
+                        row(t, label, c, None)
+                    }
                     Param::Stops => {
                         let id = format!("rd-sub-{input}-{key}");
                         let bar = ramp_editor::bar(t, 1.0, &id, &self.viewport, material, src, cx);
@@ -979,7 +986,7 @@ impl Shell {
                 body = body.child(el);
             }
             for (k, from) in &src.links {
-                let Some(from) = g.node(from) else { continue };
+                let Some(from) = g.source_node(from) else { continue };
                 let line = format!(
                     "{}: {}",
                     shader_editor::input_label(k),
