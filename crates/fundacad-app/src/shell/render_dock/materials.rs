@@ -37,7 +37,7 @@ use super::previews::{
     key::{appearance_key, wide},
     Scope,
 };
-use super::{hint, pane, source_picker, Shell};
+use super::{faded, hint, pane, source_picker, Shell};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
 use crate::theme::{Theme, S_0};
@@ -352,13 +352,11 @@ impl Shell {
         } else {
             rows.push(hint(t, t_("render.mat.howto")).into_any_element());
         }
-        out.push(
-            pane("rd-details")
-                .pt(px(S_0))
-                .when_some(cx.try_global::<mat_state::Fields>(), |d, f| d.track_scroll(&f.scroll))
-                .children(rows)
-                .into_any_element(),
-        );
+        let details = pane("rd-details")
+            .pt(px(S_0))
+            .when_some(cx.try_global::<mat_state::Fields>(), |d, f| d.track_scroll(&f.scroll))
+            .children(rows);
+        out.push(faded(t.float_bg_solid, [details.into_any_element()]).into_any_element());
         out.push(self.foot(t, &tab, cx));
         out
     }

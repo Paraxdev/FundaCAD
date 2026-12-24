@@ -12,8 +12,8 @@ use super::previews::{self, Shown};
 use super::{apply_picks, finish_words, mat_library, mat_state, matches, material, query, Search, Tab};
 use crate::i18n::{t as t_, t_with};
 use crate::motion;
-use crate::shell::render_dock::{hint, pane, tile_wash, Shell};
-use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_LG, R_MD, R_SM, S_0, S_1, S_2, S_3, S_4, S_6};
+use crate::shell::render_dock::{faded, hint, pane, tile_frame, tile_wash, Shell, CONTROL_R, FADE_H, PICTURE_R};
+use crate::theme::{inner_radius, Theme, FS_MICRO, FS_SMALL, S_0, S_1, S_2, S_3, S_4, S_6};
 use crate::ui::look::Control as _;
 use crate::ui::{
     button::{Button, Size},
@@ -31,7 +31,6 @@ const HEAD_H: f32 = 28.;
 const USED_H: f32 = 40.;
 /// Two beside each other in the dock.
 const USED_W: f32 = 135.;
-const EDGE: f32 = 1.;
 /// What stands over the first row of tiles, the same whatever is used or searched for.
 pub(super) const ABOVE_TILES: f32 = S_3 + SEARCH_H + S_1 + HEAD_H + USED_H + S_2 + S_1 + HEAD_H;
 
@@ -84,7 +83,7 @@ impl Shell {
             .items_center()
             .gap(px(S_1))
             .px(px(S_2))
-            .rounded(px(R_MD))
+            .rounded(px(CONTROL_R))
             .squircle()
             .bg(t.field_bg)
             .child(icon("search", S_4, t.text_mute))
@@ -156,13 +155,15 @@ impl Shell {
                     .flex_col()
                     .when_some(pane_state, |d, p| d.track_focus(&p.focus))
                     .child(strip)
-                    .child(
-                        pane("rd-library")
+                    .child(faded(
+                        t.panel,
+                        [pane("rd-library")
                             .pt(px(S_1))
-                            .pb(px(S_3))
+                            .pb(px(FADE_H))
                             .when_some(pane_state, |d, p| d.track_scroll(&p.scroll))
-                            .child(list),
-                    ),
+                            .child(list)
+                            .into_any_element()],
+                    )),
             )
             .into_any_element()
     }
@@ -180,24 +181,10 @@ impl Shell {
         let (vp, bodies, faces) = (self.viewport.clone(), tab.target.bodies.clone(), tab.target.faces.clone());
         let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), order.clone());
         let tile_id = SharedString::from(format!("rd-mat-{id}"));
-        let name = tile_id.to_string();
-        let inner = R_LG - S_1 - EDGE;
-        let el = div()
-            .id(tile_id.clone())
-            .debug_selector(move || name)
+        let el = tile_frame(t, tile_id.clone(), on)
             .relative()
             .h(px(TILE_H))
-            .flex()
-            .flex_col()
-            .gap(px(S_0))
-            .p(px(S_1))
-            .border_1()
-            .rounded(px(R_LG))
-            .squircle()
-            .border_color(if on { t.accent } else { crate::theme::Rgb::TRANSPARENT })
-            .bg(if on { t.accent_tint_2 } else { t.panel_2 })
-            .cursor_pointer()
-            .child(picture(shown, f.base_color, inner, t).w_full().h(px(TILE_PICTURE)))
+            .child(picture(shown, f.base_color, PICTURE_R, t).w_full().h(px(TILE_PICTURE)))
             .child(text(t, FS_SMALL).px(px(S_1)).w_full().truncate().child(material::name_of(m).to_string()))
             .child(text(t, FS_MICRO).px(px(S_1)).w_full().truncate().text_color(t.text_mute).child(finish_words(&f)))
             .when(is_worn, |d| {
@@ -207,7 +194,8 @@ impl Shell {
                         .top(px(S_2))
                         .right(px(S_2))
                         .p(px(S_0))
-                        .rounded(px(inner - S_1))
+                        .rounded(px(inner_radius(PICTURE_R, S_1)))
+                        .squircle()
                         .bg(t.float_bg_solid)
                         .child(icon("check", 14., t.accent_hot)),
                 )
@@ -256,11 +244,11 @@ impl Shell {
             .gap(px(S_2))
             .pl(px(S_1))
             .pr(px(S_2))
-            .rounded(px(R_MD))
+            .rounded(px(CONTROL_R))
             .squircle()
             .bg(if on { t.accent_tint_2 } else { t.panel_2 })
             .cursor_pointer()
-            .child(picture(shown, f.base_color, R_SM, t).size(px(S_6 + S_1)))
+            .child(picture(shown, f.base_color, inner_radius(CONTROL_R, S_1), t).size(px(S_6 + S_1)))
             .child(words)
             .on_drag(Self::carried(&id, m, f.base_color), |c, _, _, cx| material_drop::ghost(c, cx))
             .tooltip(crate::ui::tooltip::text(t_with(

@@ -50,6 +50,15 @@ pub const R_LG: f32 = 16.;
 #[allow(dead_code)]
 pub const R_PILL: f32 = 999.;
 
+/// The corner that nests in an `outer` one, `inset` in from its outer edge, a border counted.
+pub const fn inner_radius(outer: f32, inset: f32) -> f32 {
+    if outer > inset {
+        outer - inset
+    } else {
+        0.
+    }
+}
+
 #[allow(dead_code)]
 pub const S_0: f32 = 2.;
 #[allow(dead_code)]

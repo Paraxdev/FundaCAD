@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use super::shader_editor::{self, node_name, Editor};
 use super::{node_previews, ramp_editor};
 use crate::i18n::{t as t_, t_with};
-use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, R_SM, S_0, S_1, S_2, S_3};
+use crate::theme::{inner_radius, Theme, FS_MICRO, FS_SMALL, R_MD, S_0, S_1, S_2, S_3};
 use crate::ui::button::Size as ButtonSize;
 use crate::ui::look::Control as _;
 use crate::ui::popover::Popover;
@@ -549,6 +549,9 @@ struct Look {
     held: Option<Held>,
 }
 
+/// Nested in a tile's own corner.
+const PIC_R: f32 = inner_radius(R_MD, S_1 + BORDER);
+
 fn tile(t: &Theme, l: Look, tile: &Tile, k: usize, vp: &Entity<Viewport>) -> AnyElement {
     let id = format!("sp-tile-{}", tile.key());
     let selector = id.clone();
@@ -557,7 +560,7 @@ fn tile(t: &Theme, l: Look, tile: &Tile, k: usize, vp: &Entity<Viewport>) -> Any
         .top(px(S_0))
         .right(px(S_0))
         .p(px(S_0))
-        .rounded(px(R_SM))
+        .rounded(px(inner_radius(PIC_R, S_0)))
         .squircle()
         .bg(t.panel_2)
         .child(icon("check", 12., t.accent));
@@ -569,11 +572,11 @@ fn tile(t: &Theme, l: Look, tile: &Tile, k: usize, vp: &Entity<Viewport>) -> Any
         .items_center()
         .justify_center()
         .overflow_hidden()
-        .rounded(px(R_SM))
+        .rounded(px(PIC_R))
         .squircle()
         .bg(t.field_bg)
         .map(|d| match (l.pic, l.held) {
-            (Some(pic), _) => d.child(img(pic).size_full().rounded(px(R_SM)).object_fit(ObjectFit::Cover)),
+            (Some(pic), _) => d.child(img(pic).size_full().rounded(px(PIC_R)).object_fit(ObjectFit::Cover)),
             (_, Some(Held::Colour(c))) => d.bg(rgb(c)),
             (_, Some(Held::Number(v))) => d.child(text(t, FS_SMALL).text_color(t.text_dim).child(format!("{v:.2}"))),
             _ => d.child(icon(&l.mark, 20., t.text_mute)),

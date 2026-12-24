@@ -13,8 +13,8 @@ use super::mat_state;
 use crate::i18n::t as t_;
 use crate::motion::{self, Paint};
 use crate::shell::render_dock::source_picker::{self, For};
-use crate::shell::render_dock::{hint, ramp_editor, shader_editor, slider_frac, Shell};
-use crate::theme::{Theme, DOCK_LABEL_W, FS_SMALL, R_SM, S_1, S_2};
+use crate::shell::render_dock::{hint, ramp_editor, shader_editor, slider_frac, Shell, CONTROL_R};
+use crate::theme::{Theme, DOCK_LABEL_W, FS_SMALL, S_1, S_2};
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::{icon, text, tooltip};
 use crate::viewport::material::Finish;
@@ -43,7 +43,7 @@ fn word_button(t: &Theme, id: &str, tip: Option<String>) -> Stateful<Div> {
         .gap(px(S_1))
         .px(px(S_2 - 2.))
         .border_1()
-        .rounded(px(R_SM))
+        .rounded(px(CONTROL_R))
         .squircle()
         .cursor_pointer()
         .when_some(tip, |d, tip| d.tooltip(tooltip::text(tip)))
@@ -141,14 +141,14 @@ impl Shell {
                 }
                 Param::Colour(default) => {
                     let now = shader_graph::colour_param(src, key, default);
-                    let picker = ColourPicker::new(SharedString::from(id), now).swatch(VALUE_W, BOX, R_SM).on_change(
-                        move |rgb, done, cx| {
+                    let picker = ColourPicker::new(SharedString::from(id), now)
+                        .swatch(VALUE_W, BOX, CONTROL_R)
+                        .on_change(move |rgb, done, cx| {
                             shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::hex(rgb), cx);
                             if done {
                                 vp.update(cx, |v, _| v.close_step());
                             }
-                        },
-                    );
+                        });
                     line(super::mat_fields::swatch(t, picker, now).into_any_element(), None)
                 }
                 Param::Choice(options) => {

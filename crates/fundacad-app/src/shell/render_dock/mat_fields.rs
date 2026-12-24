@@ -10,8 +10,10 @@ use super::material::{self, Colour, Finish, TINT_DEPTH_RANGE};
 use super::{mat_state, set_colour};
 use crate::i18n::t as t_;
 use crate::motion::{self, Paint, Transition};
-use crate::shell::render_dock::{hint, shader_editor, slider, slider_frac, slider_value, value_field, Shell};
-use crate::theme::{Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, R_SM, S_1, S_2, W_SEMIBOLD};
+use crate::shell::render_dock::{
+    hint, shader_editor, slider, slider_frac, slider_value, value_field, Shell, CONTROL_R,
+};
+use crate::theme::{Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::{icon, text, tooltip};
 use crate::viewport::shader_graph::{self, Graph, Section, Socket, Store};
@@ -72,7 +74,7 @@ pub(super) fn icon_button(
         .items_center()
         .justify_center()
         .border_1()
-        .rounded(px(R_SM))
+        .rounded(px(CONTROL_R))
         .squircle()
         .cursor_pointer()
         .tooltip(tooltip::text(tip));
@@ -178,7 +180,7 @@ impl Shell {
             .flex()
             .items_center()
             .gap(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(CONTROL_R))
             .squircle()
             .cursor_pointer()
             .child(icon(if open { "caretDown" } else { "caretRight" }, 12., t.text_mute))
@@ -272,7 +274,7 @@ impl Shell {
                 };
                 let (vp, id) = (self.viewport.clone(), e.id.clone());
                 let picker = ColourPicker::new(SharedString::from(format!("rd-mat-{}-{id}", which.key())), now)
-                    .swatch(VALUE_W, BOX, R_SM)
+                    .swatch(VALUE_W, BOX, CONTROL_R)
                     .on_change(move |rgb, done, cx| set_colour(&vp, id.clone(), which, Some(rgb), done, cx));
                 let clear = (which == Colour::Tint && material::has_tint(e.m)).then(|| {
                     let (vp, mid) = (self.viewport.clone(), e.id.clone());

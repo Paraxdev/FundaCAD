@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::*;
 
-use super::{edit, head, hint, row, slider, slider_frac, slider_value, Shell};
+use super::{edit, hint, row, section, slider, slider_frac, slider_value, Shell};
 use crate::i18n::t as t_;
 use crate::shell::view_controls::widgets;
 use crate::theme::{Theme, S_2};
@@ -33,13 +33,7 @@ impl Shell {
             slider(t, "rd-layer-height", frac, studio.printed.then_some(set_height)),
             Some(format!("{:.2} mm", studio.layer_height)),
         );
-        div()
-            .flex()
-            .flex_col()
-            .child(head(t, t_("render.printed.title")))
-            .child(toggle)
-            .child(height)
-            .child(hint(t, t_("render.printed.hint")))
-            .into_any_element()
+        let rows = vec![toggle.into_any_element(), height, hint(t, t_("render.printed.hint")).into_any_element()];
+        section(t, "render.printed.title", rows)
     }
 }

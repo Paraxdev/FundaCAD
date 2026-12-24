@@ -14,8 +14,8 @@ use super::previews::{self, key::wide, Shown};
 use super::{material, Finish, Tab};
 use crate::i18n::{t as t_, t_with};
 use crate::motion;
-use crate::shell::render_dock::{head, shader_editor, Shell};
-use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_LG, R_MD, S_0, S_1, S_2, S_3};
+use crate::shell::render_dock::{head, shader_editor, Shell, CONTROL_R, TILE_R};
+use crate::theme::{inner_radius, Theme, FS_MICRO, FS_SMALL, S_0, S_1, S_2, S_3};
 use crate::timeline::rows::Rows;
 use crate::ui::look::Control as _;
 use crate::ui::{
@@ -39,8 +39,8 @@ impl Shell {
         let shown = match (big, small) {
             // Until the wide one is rendered the tile's square stands in its middle.
             (Shown::Dot, Shown::Image(i) | Shown::Held(i)) => square_in_wide(i),
-            (Shown::Image(i) | Shown::Held(i), _) => picture(Shown::Image(i), f.base_color, R_LG, t).size_full(),
-            (Shown::Dot, Shown::Dot) => picture(Shown::Dot, f.base_color, R_LG, t).size_full(),
+            (Shown::Image(i) | Shown::Held(i), _) => picture(Shown::Image(i), f.base_color, TILE_R, t).size_full(),
+            (Shown::Dot, Shown::Dot) => picture(Shown::Dot, f.base_color, TILE_R, t).size_full(),
         };
         let used = tab.usage.get(id).and_then(|n| counts(*n));
         let used = match used {
@@ -56,7 +56,7 @@ impl Shell {
             .truncate()
             .px(px(S_2))
             .py(px(S_0))
-            .rounded(px(R_LG - S_1))
+            .rounded(px(inner_radius(TILE_R, S_1)))
             .squircle()
             .bg(t.float_bg_solid)
             .child(used);
@@ -66,7 +66,7 @@ impl Shell {
             .w_full()
             .h(px(PICTURE_H))
             .flex_none()
-            .rounded(px(R_LG))
+            .rounded(px(TILE_R))
             .squircle()
             .overflow_hidden()
             .bg(rgb(BALL_BACKDROP))
@@ -83,7 +83,7 @@ impl Shell {
                 .h(px(NAME_H))
                 .flex()
                 .items_center()
-                .rounded(px(R_MD))
+                .rounded(px(CONTROL_R))
                 .squircle()
                 .bg(t.field_bg)
                 .child(
@@ -98,7 +98,7 @@ impl Shell {
                         .flex()
                         .items_center()
                         .px(px(INPUT_PAD))
-                        .rounded(px(R_MD))
+                        .rounded(px(CONTROL_R))
                         .squircle()
                         .bg(t.field_bg)
                         .child(text(t, FS_SMALL).w_full().truncate().child(material::name_of(m).to_string()))
