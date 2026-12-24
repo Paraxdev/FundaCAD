@@ -217,9 +217,9 @@ impl Viewport {
         if let Some(h) = self.blend_handle_frame() {
             return Some((self.to_screen(h.anchor)?, [CURSOR, CURSOR]));
         }
-        if let Some((o, n)) =
-            (f.get("type").and_then(Value::as_str) == Some("rib")).then(|| tools::rib::frame(self.doc()?, f)).flatten()
-        {
+        let rib = f.get("type").and_then(Value::as_str) == Some("rib");
+        let root = || self.gizmo.root(gizmo::Kind::Rib, &run.feature, f).or_else(|| tools::rib::frame(self.doc()?, f));
+        if let Some((o, n)) = rib.then(root).flatten() {
             let at = o + n * gizmo::along(gizmo::Kind::Rib, f, 0.0) as f32;
             return Some((self.to_screen(at)?, [28., 28.]));
         }

@@ -151,6 +151,19 @@ fn a_gusset_is_dragged_flipped_kept_in_one_step_and_undone(app: &mut TestAppCont
     b.adds(GUSSET * t);
     assert!(b.read(|v| v.running().is_some()), "letting go only ends the drag");
 
+    let popup = |b: &mut Bench, by: glam::Vec3| {
+        b.v.clone().update(b.cx, |v, _| {
+            v.gizmo_target().unwrap();
+            v.gizmo.shift_root(by);
+            v.popup_place().unwrap().0
+        })
+    };
+    let placed = popup(&mut b, glam::Vec3::ZERO);
+    assert_ne!(popup(&mut b, glam::Vec3::splat(9.0)), placed, "the popup takes the arrow's place, not a new solve");
+    b.set("side", json!("inside"));
+    b.set("side", json!("center"));
+    assert_eq!(popup(&mut b, glam::Vec3::ZERO), placed);
+
     for side in ["inside", "outside"] {
         b.set("side", json!(side));
         b.adds(GUSSET * t);

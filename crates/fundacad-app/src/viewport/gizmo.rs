@@ -161,6 +161,22 @@ pub struct Gizmo {
     outline: Option<outline::Drawn>,
 }
 
+impl Gizmo {
+    /// Where the arrow of `kind` stands and its way, None until it was placed for `f` as it is.
+    pub(super) fn root(&self, kind: Kind, feature: &str, f: &Value) -> Option<(Vec3, Vec3)> {
+        (self.key == arrow_key(kind, feature, f)).then_some((self.pivot, self.normal))
+    }
+
+    #[cfg(test)]
+    pub(super) fn shift_root(&mut self, by: Vec3) {
+        self.pivot += by;
+    }
+}
+
+fn arrow_key(kind: Kind, feature: &str, f: &Value) -> String {
+    format!("{feature} {}", frame_key(kind, f))
+}
+
 struct Drag {
     handle: Handle,
     start: Value,
@@ -784,7 +800,7 @@ impl Viewport {
         let f = self.live_feature(&tool.feature)?;
         let kind = arrow_kind(&f, self.round_push())?;
         if kind.along_normal() {
-            let key = format!("{} {}", tool.feature, frame_key(kind, &f));
+            let key = arrow_key(kind, &tool.feature, &f);
             let axis = f.get("axis").and_then(Value::as_str).unwrap_or("Z").to_string();
             if self.gizmo.drag.is_none() {
                 if key != self.gizmo.key {
