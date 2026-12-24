@@ -74,3 +74,86 @@ fn a_ctrl_click_is_taken_by_any_press_pull_and_adds_only_a_face_of_its_body() {
     extrude["type"] = json!("extrude");
     assert_eq!(ctrl_push(&extrude, Some(&face("b2", 5, [20.5, 4.25, -1.5], [0.0, -1.0, 0.0]))), None);
 }
+
+/// Two square plates on one plane slanted like `N`, face 0 and face 1, and a wall under the first, face 2.
+fn steps() -> Vec<Arc<Body>> {
+    let (o, u, w, n) = (Vec3::new(12.0, -3.0, 7.0), Vec3::new(0.8, 0.0, -0.6), Vec3::Y, Vec3::from(N));
+    let quads = [
+        [o, o + u * 10.0, o + u * 10.0 + w * 10.0, o + w * 10.0],
+        [o + u * 20.0, o + u * 30.0, o + u * 30.0 + w * 10.0, o + u * 20.0 + w * 10.0],
+        [o - n * 8.0, o - n * 8.0 + u * 10.0, o + u * 10.0, o],
+    ];
+    let mut b = Body { id: "b2".into(), ..Default::default() };
+    for (i, q) in quads.iter().enumerate() {
+        let k = i as u32 * 4;
+        b.positions.extend(q.iter().flat_map(|p| p.to_array()));
+        b.indices.extend([k, k + 1, k + 2, k, k + 2, k + 3]);
+        b.face_ids.extend([i as u32; 2]);
+    }
+    vec![Arc::new(b)]
+}
+
+/// The point `along` and `across` the first plate's corner, `up` off its plane.
+fn on(along: f32, across: f32, up: f32) -> [f32; 3] {
+    (Vec3::new(12.0, -3.0, 7.0) + Vec3::new(0.8, 0.0, -0.6) * along + Vec3::Y * across + Vec3::from(N) * up).to_array()
+}
+
+fn picked(at: [f32; 3], n: [f32; 3]) -> Value {
+    face("b2", 0, at, n).selector().unwrap()
+}
+
+#[test]
+fn a_moved_face_is_known_at_its_new_place_and_one_level_with_it_is_another() {
+    let (first, wall) = (picked(on(3.0, 4.0, 0.0), N), picked(on(5.0, 0.0, -4.0), [0.0, -1.0, 0.0]));
+    for (ty, key) in [("offsetFace", "distance"), ("thicken", "thickness")] {
+        let f = |faces: Value| json!({"id": "t1", "type": ty, "faces": faces, key: 2.5, "body": "b2"});
+        let tap = |f: &Value, at, n| tap_face(f, &steps(), Some(&face("b2", 7, at, n)));
+        let one = f(json!([first]));
+        let two = f(json!([first, wall]));
+        assert_eq!(tap(&one, on(5.0, 0.0, -4.0), [0.0, -1.0, 0.0]), Some(Tap::Set(two.clone())), "{ty}");
+        assert_eq!(tap(&two, on(8.0, 6.0, 2.5), N), Some(Tap::Set(f(json!([wall])))), "{ty}");
+        assert_eq!(tap(&one, on(8.0, 6.0, 2.5), N), Some(Tap::Nothing), "{ty} keeps its last face");
+        let level = f(json!([first, picked(on(24.0, 6.0, 0.0), N)]));
+        assert_eq!(tap(&one, on(24.0, 6.0, 0.0), N), Some(Tap::Set(level)), "{ty}");
+    }
+}
+
+#[test]
+fn a_face_tool_takes_every_ctrl_click_and_press_pull_is_not_one() {
+    let shell = json!({"type": "shell", "thickness": 2, "faces": [picked(on(3.0, 4.0, 0.0), N)]});
+    assert_eq!(tap_face(&shell, &steps(), None), Some(Tap::Nothing));
+    let wall = face("b2", 9, on(5.0, 2.0, -4.0), [0.0, -1.0, 0.0]);
+    assert_eq!(tap_face(&shell, &steps(), Some(&wall)), Some(Tap::Say("tool.offsetFace.inside")));
+    let draft = json!({"type": "draft", "angle": 3, "axis": "Y", "faces": [picked(on(3.0, 4.0, 0.0), N)]});
+    let other = face("b5", 0, on(5.0, 0.0, -4.0), [0.0, -1.0, 0.0]);
+    let mut bodies = steps();
+    bodies.push(Arc::new(Body { id: "b5".into(), ..(*bodies[0]).clone() }));
+    assert_eq!(tap_face(&draft, &bodies, Some(&other)), Some(Tap::Say("tool.offsetFace.oneBody")));
+    let mut both = shell.clone();
+    both["faces"].as_array_mut().unwrap().extend(other.selector());
+    assert_eq!(tap_face(&shell, &bodies, Some(&other)), Some(Tap::Set(both)));
+    assert_eq!(tap_face(&push(sel([12.4, -3.1, 7.2], "b2")), &steps(), Some(&wall)), None);
+}
+
+#[test]
+fn the_first_face_sets_what_the_starter_reads_off_a_picked_one() {
+    let arm = tools::Target { field: "faces", kind: PickKind::Face, many: true };
+    let took = |ty: &str| {
+        let doc = |f: Value| json!({"features": [{"id": "b", "type": "box"}, f]}).as_object().unwrap().clone();
+        let mut d = doc(json!({"id": "t", "type": ty, "faces": [], "axis": "Z"}));
+        let mut r = tools::run::Run::new(d.clone(), String::new(), String::new(), "t".into(), vec![arm]);
+        r.set_arm(&mut d, Some(arm));
+        assert_eq!(awaits_first(&r, &d), FACE_TOOLS.contains(&ty));
+        let pick = face("b2", 0, on(3.0, 4.0, 0.0), N);
+        r.pick(&mut d, pick.selector().unwrap(), None).unwrap();
+        assert!(!awaits_first(&r, &d), "a second face leaves the pick armed");
+        first_face_picked(&mut r, &mut d, &pick);
+        assert_eq!((r.arm, d.get("rollback")), (None, None));
+        let f = tools::feature(&d, "t").unwrap();
+        (f["body"].clone(), f["axis"].clone())
+    };
+    assert_eq!(took("offsetFace"), (json!("b2"), json!("Z")));
+    assert_eq!(took("thicken"), (json!("b2"), json!("Z")));
+    assert_eq!(took("draft"), (Value::Null, json!("Y")));
+    assert_eq!(took("shell"), (Value::Null, json!("Z")));
+}

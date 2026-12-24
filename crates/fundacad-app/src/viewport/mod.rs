@@ -2,6 +2,9 @@ mod ambient;
 mod anchor;
 mod ao;
 mod area;
+#[cfg(test)]
+#[path = "area_escape_tests.rs"]
+mod area_escape_tests;
 mod area_lights;
 mod blend;
 mod blend_chain;
@@ -51,6 +54,15 @@ mod fps_tests;
 mod gesture;
 mod gizmo;
 mod gizmo_revolve;
+#[cfg(test)]
+#[path = "leave_hover_tests.rs"]
+mod leave_hover_tests;
+#[cfg(test)]
+#[path = "lit_takes_tests.rs"]
+mod lit_takes_tests;
+#[cfg(test)]
+#[path = "lit_whole_tests.rs"]
+mod lit_whole_tests;
 mod move_preview;
 mod pin;
 mod push_drag;
@@ -65,8 +77,12 @@ mod bvh;
 #[path = "empty_click_tests.rs"]
 mod empty_click_tests;
 mod env_backdrop;
+#[cfg(test)]
+#[path = "face_tools_tests.rs"]
+mod face_tools_tests;
 mod ground;
 mod highlight;
+mod hole_spots;
 pub mod inertia;
 pub mod inspecting;
 mod issues;
@@ -393,10 +409,13 @@ pub struct Viewport {
     /// The selected scene light, and the drag that moves it.
     light: Option<String>,
     light_drag: Option<light_gizmo::LightDrag>,
+    hole: hole_spots::HoleSpots,
     key_aim: Option<key_aim::KeyAim>,
     point_pick: Option<point_pick::PointPick>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
+    /// The bodies as they stood before the running tool's feature, which its picks name.
+    before_model: Option<Vec<Arc<scene::Body>>>,
     faces: face_follow::FaceFollow,
     stream: Option<stream::Stream>,
     highlight: Option<(String, u32)>,
@@ -502,9 +521,11 @@ impl Viewport {
             stop_asked: None,
             light: None,
             light_drag: None,
+            hole: Default::default(),
             key_aim: None,
             point_pick: None,
             built: Vec::new(),
+            before_model: None,
             faces: Default::default(),
             stream: None,
             highlight: None,
@@ -1118,6 +1139,22 @@ impl Viewport {
         self.hover_all(at, self.picking.mirror_keep, cx);
     }
 
+    /// The pointer left the view with nothing held, so what it lit goes out and a list row can light its own.
+    fn drop_hover(&mut self, cx: &mut Context<Self>) {
+        let held = self.picking.pressed.is_some() || self.picking.area.is_some() || self.blend_held();
+        if held || self.nav.is_some() || self.push.as_ref().is_some_and(|p| !p.released) {
+            return;
+        }
+        self.hover = None;
+        self.picking.hover_edge = None;
+        self.picking.drag_edge = None;
+        self.picking.hover_plane = None;
+        self.profiles.hover = None;
+        self.stop_dwell();
+        self.project_forget(cx);
+        cx.notify();
+    }
+
     fn hover_all(&mut self, at: Point<Pixels>, keep: bool, cx: &mut Context<Self>) {
         if self.stress_hover(at, cx) {
             return;
@@ -1254,19 +1291,32 @@ impl Viewport {
             return lit;
         }
         let face = (hit.body, hit.face, pushable);
-        if self.picking.filter != crate::selection::Filter::Auto
-            || self.arm().is_some()
-            || self.inspect_takes_click()
-            || self.sketch_ui.picking
-        {
+        let whole_body = (hit.body, renderer::WHOLE, false);
+        // The face, unless the click would take the edge in reach instead.
+        let bare = self.picking.hover_edge.is_none().then_some(face);
+        if self.section_aiming() || self.sketch_ui.picking {
             return Some(face);
         }
-        if self.picking.hover_edge.is_some() {
-            return None;
+        if self.inspect_takes_click() {
+            return bare;
         }
+        if let Some(arm) = self.arm() {
+            return match arm.kind {
+                crate::selection::PickKind::Body => Some(whole_body),
+                crate::selection::PickKind::Edge if arm.field == "axisRef" => bare,
+                crate::selection::PickKind::Edge => None,
+                _ => Some(face),
+            };
+        }
+        match self.picking.filter {
+            crate::selection::Filter::Bodies => return Some(whole_body),
+            crate::selection::Filter::Faces => return bare,
+            crate::selection::Filter::Auto => {}
+        }
+        bare?;
         let id = &self.scene.bodies[hit.body].source.id;
         let whole = crate::selection::takes_body(&self.picking.selection, id, false) && !self.dwelt_on(id);
-        Some(if whole { (hit.body, renderer::WHOLE, false) } else { face })
+        Some(if whole { whole_body } else { face })
     }
 
     /// Advances the camera and the fades by one frame, true while any of them has more to show.
@@ -1788,6 +1838,7 @@ impl Render for Viewport {
                         && !this.area_knob_press(e.position, cx)
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
+                        this.hole_press(e.position);
                         let mods = select::mods(&e.modifiers);
                         this.picking.pressed = Some((e.position, mods));
                         this.picking.double =
@@ -1821,6 +1872,7 @@ impl Render for Viewport {
                         || this.carry_release(w, cx)
                         || this.revolve_release(cx)
                         || this.radial_release(cx)
+                        || this.hole_release(cx)
                     {
                         return;
                     }
@@ -1881,6 +1933,7 @@ impl Render for Viewport {
                     this.light_release();
                     this.revolve_release(cx);
                     this.radial_release(cx);
+                    this.hole_release(cx);
                     this.gizmo_release(cx);
                     this.sketch_box_end();
                     this.area_end(cx);
@@ -1899,6 +1952,7 @@ impl Render for Viewport {
                     || this.gesture_move(e, cx)
                     || this.revolve_move(e.position, e.modifiers.shift, cx)
                     || this.radial_move(e.position, e.modifiers.shift, cx)
+                    || this.hole_move(e, cx)
                 {
                     return;
                 }
@@ -1915,6 +1969,7 @@ impl Render for Viewport {
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
                 if !*over {
                     this.win.pointer = None;
+                    this.drop_hover(cx);
                     this.stress_left(cx);
                     this.blend_left(cx);
                     this.point_pick_left(cx);
@@ -1925,6 +1980,7 @@ impl Render for Viewport {
             .when_some(self.stress_arrow_cursor(), |d, c| d.cursor(c))
             .when_some(self.revolve_cursor(), |d, c| d.cursor(c))
             .when_some(self.radial_cursor(), |d, c| d.cursor(c))
+            .when_some(self.hole_cursor(), |d, c| d.cursor(c))
             .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
             .when_some(self.section_cursor(), |d, c| d.cursor(c))
@@ -1990,6 +2046,7 @@ impl Render for Viewport {
                             this.paint_gizmo([picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_revolve(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_radial(bounds, [picked, hover, Hsla::from(t_error), bg], window);
+                            this.paint_holes([picked, hover, bg], window);
                             this.paint_inspect(bounds, hover, window);
                             this.paint_stress(bounds, window);
                             this.paint_stress_rims(bounds, window);

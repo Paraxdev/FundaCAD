@@ -216,7 +216,10 @@ impl Viewport {
             StepOpen::EndThenOpen if !self.end_editing(cx) => return false,
             StepOpen::EndThenOpen | StepOpen::Open => {}
         }
-        self.open_sketch_step(id, cx) || self.open_blend_step(id, window, cx) || self.open_hook_step(id, cx)
+        self.open_sketch_step(id, cx)
+            || self.open_blend_step(id, window, cx)
+            || self.open_hook_step(id, cx)
+            || self.open_tool_step(id, cx)
     }
 
     /// The last sketch in the document, for Edit Sketch until History opens one by double click.
@@ -968,11 +971,13 @@ impl Viewport {
 
     /// Esc's carried part and sketch layers, true when one took the press. The shell's escape command asks this first.
     pub fn escape_local(&mut self, cx: &mut Context<Self>) -> bool {
-        self.aim_escape(cx)
+        self.area_cancel(cx)
+            || self.aim_escape(cx)
             || self.cancel_cube_pick(cx)
             || self.point_pick_escape(cx)
             || self.gizmo_escape(cx)
             || self.push_escape(cx)
+            || self.hole_escape(cx)
             || self.section_escape(cx)
             || self.ref_escape(cx)
             || self.stop_pick_escape(cx)

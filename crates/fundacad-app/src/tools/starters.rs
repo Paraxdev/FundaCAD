@@ -9,6 +9,7 @@ pub mod whole;
 pub use modify::fit::{fit, sources_extent, Fitted};
 pub use modify::keys::{press, replace};
 pub use modify::place::{offer, place, places, MIRROR_BODIES, PLANE as PLANE_PICK};
+pub use modify::pull_axis;
 
 use serde_json::{json, Value};
 
@@ -311,10 +312,15 @@ fn ref_plane(p: &Pick) -> Option<([f32; 3], [f32; 3])> {
     }
 }
 
+/// The x direction of a face or plane with the unit normal `n`: level, or world X on a level face.
+pub fn face_x(n: glam::DVec3) -> glam::DVec3 {
+    if n.z.abs() < 0.9 { glam::DVec3::Z.cross(n) } else { glam::DVec3::X - n * n.x }.normalize()
+}
+
 /// `{origin, normal, xdir}` with an x direction square to the normal.
 pub(super) fn plane_def(origin: [f32; 3], normal: [f32; 3]) -> Value {
     let n = glam::Vec3::from(normal).normalize_or(glam::Vec3::Z);
-    let x = if n.z.abs() < 0.9 { glam::Vec3::Z.cross(n) } else { glam::Vec3::X - n * n.x }.normalize();
+    let x = face_x(n.as_dvec3()).as_vec3();
     json!({"origin": round(origin), "normal": round(n.to_array()), "xdir": round(x.to_array())})
 }
 

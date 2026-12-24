@@ -105,8 +105,8 @@ impl SignedOp {
 /// Extrude on a sketch or its areas, a thin wall on a sketch with no closed area, Press/Pull on a face, else an
 /// extrude that waits for areas, refused when no sketch has one.
 pub fn extrude(doc: &Doc, s: &Selection) -> Result<Start, String> {
-    if let Some(face) = s.of(PickKind::Face).first() {
-        return press_pull(doc, &Selection { picks: vec![(*face).clone()] });
+    if !s.of(PickKind::Face).is_empty() {
+        return press_pull(doc, s);
     }
     let mut f = json!({"type": "extrude", "distance": 0, "operation": operation(doc), "regions": []});
     if let Some((sketch, regions)) = picked_areas(s) {
@@ -129,11 +129,20 @@ pub fn extrude(doc: &Doc, s: &Selection) -> Result<Start, String> {
 pub fn press_pull(_: &Doc, s: &Selection) -> Result<Start, String> {
     let need = vec![Target { field: "face", kind: PickKind::Face, many: false }];
     let mut f = json!({"type": "press-pull", "distance": 0, "mode": "auto"});
-    if let Some(p) = s.of(PickKind::Face).first() {
-        f["face"] = p.selector().unwrap_or_default();
-        f["body"] = json!(p.body());
+    let faces = s.of(PickKind::Face);
+    if let Some(first) = faces.first() {
+        let mut pushed: Vec<Value> =
+            faces.iter().filter(|p| p.body() == first.body()).filter_map(|p| p.selector()).collect();
+        f["face"] = if pushed.len() == 1 { pushed.remove(0) } else { json!(pushed) };
+        f["body"] = json!(first.body());
     }
     Ok(Start { feature: f, need })
+}
+
+/// Whether a Press/Pull started on `s` leaves faces out, one push moving faces of one body.
+pub fn leaves_faces_out(s: &Selection) -> bool {
+    let faces = s.of(PickKind::Face);
+    faces.iter().any(|p| p.body() != faces[0].body())
 }
 
 /// The sketch's first construction line as a revolve axis in world mm, else the sketch's own Y axis, as Finish &
@@ -260,6 +269,7 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
     match (f.get("type").and_then(Value::as_str), arm.field) {
         (Some("sweep"), "profile") => Some(t("tool.sweep.pickProfile")),
         (Some("sweep"), "path") => Some(t("tool.sweep.pickPath")),
+        (Some("hole"), "points") => Some(t("tool.hole.points")),
         _ => None,
     }
 }
@@ -272,11 +282,24 @@ pub fn hole(_: &Doc, s: &Selection) -> Result<Start, String> {
         f["face"] = p.selector().unwrap_or_default();
         f["points"] = json!([round(*point)]);
     }
-    let need = vec![
-        Target { field: "face", kind: PickKind::Face, many: false },
-        Target { field: "points", kind: PickKind::Point, many: true },
-    ];
-    Ok(Start { feature: f, need })
+    Ok(Start { feature: f, need: vec![HOLE_FACE, HOLE_POINTS] })
+}
+
+const HOLE_FACE: Target = Target { field: "face", kind: PickKind::Face, many: false };
+pub const HOLE_POINTS: Target = Target { field: "points", kind: PickKind::Point, many: true };
+
+/// The tool a History step opens again: its title, what OK waits for and the pick it arms. None for a step without
+/// one, or one the tool cannot hold, as FundaCAD 1's startEdit refuses them.
+pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> {
+    let has = |k: &str| f.get(k).is_some_and(|v| !v.is_null());
+    let areas = || if has("regions") { vec![REGIONS] } else { Vec::new() };
+    Some(match f.get("type").and_then(Value::as_str)? {
+        "extrude" if f.get("distance").is_some_and(Value::is_number) => ("tool.extrude", areas(), None),
+        "revolve" => ("tool.revolve", areas(), None),
+        "hole" if has("face") && !has("sketch") => ("tool.hole", vec![HOLE_FACE, HOLE_POINTS], Some(HOLE_POINTS)),
+        "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
+        _ => return None,
+    })
 }
 
 /// The point of `held` nearest `at` within `reach`, which a click there drops, as FundaCAD 1's hole pointNear.

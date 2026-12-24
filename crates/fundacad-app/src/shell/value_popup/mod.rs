@@ -297,6 +297,7 @@ impl ValuePopup {
                     Some(_) => d.w(px(BTN_W)).justify_center(),
                     None => d.px(px(S_2)).text_size(px(OPT_TEXT)).font_weight(W_SEMIBOLD),
                 })
+                .map(|d| d.debug_selector(move || format!("popup-chip-{n}")))
                 .map(|d| match c.on {
                     true => d.text_color(t.accent_hot).bg(t.accent.mix(0.24, t.panel)),
                     false => d.text_color(t.text_dim),

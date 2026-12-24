@@ -221,6 +221,17 @@ impl Shell {
         true
     }
 
+    /// What each number row of the open step or running tool that takes typing shows, by its field key.
+    pub(super) fn number_row_texts(&self, cx: &App) -> Vec<(String, String)> {
+        let rows = self.open_rows(cx).map(|(_, rows)| rows).unwrap_or_default();
+        rows.iter()
+            .filter_map(|r| match r {
+                Row::Number(n) => Some((typed_key(n)?, shown(n))),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// What each text row of the open step or running tool holds, by its field key.
     pub(super) fn text_row_texts(&self, cx: &App) -> Vec<(String, String)> {
         let Some((id, rows)) = self.open_rows(cx) else { return Vec::new() };
@@ -294,7 +305,9 @@ impl Shell {
         let typed = super::move_scale::typed_of(&target);
         let let_go = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let noted = let_go.clone();
+        let hole = super::hole_offset::axis_of(&target);
         let edited = self.viewport.update(cx, |v, cx| match (typed, super::move_scale::axis_of(&target)) {
+            _ if hole.is_some() => v.set_hole_offset(hole.unwrap_or_default(), value, cx),
             (Some(which), _) => v.set_move_typed(which, value, cx),
             (_, Some(k)) => v.set_move_factor(k, value, cx),
             _ => {

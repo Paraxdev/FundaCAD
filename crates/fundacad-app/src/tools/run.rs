@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use super::{empty, feature, index_of, set_target, Doc, Target};
 use crate::i18n;
-use crate::selection::PickKind;
+use crate::selection::{Pick, PickKind};
 
 pub struct Run {
     pub before: Doc,
@@ -30,6 +30,8 @@ pub struct Run {
     pub pinned: bool,
     /// Begun from the selection gizmo, so an OK that moved nothing writes nothing. Runtime only, never saved.
     pub ambient: bool,
+    /// The selection the tool was started on, which Cancel puts back. Runtime only, never saved.
+    pub lent: Vec<Pick>,
     /// The user's rollback marker while arming rolls the build back, put back when it disarms.
     held: Option<Option<Value>>,
     /// The user's rollback marker while the blend handle sits on the origin and the build stops before the blend.
@@ -82,6 +84,7 @@ impl Run {
             aside: None,
             pinned: false,
             ambient: false,
+            lent: Vec::new(),
             held: None,
             origin: None,
             offered: None,

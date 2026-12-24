@@ -680,14 +680,16 @@ impl Shell {
         let m = mods(&ev.modifiers());
         if ev.click_count() >= 2 && !m.toggle && !m.range {
             match items::double_click(node) {
-                DoubleClick::Open(id) if self.open_step_after_edit(&id, window, cx) != Some(false) => {
-                    cx.notify();
-                    return;
+                DoubleClick::Open(id) => {
+                    let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
+                    match (self.open_step_after_edit(&id, window, cx), editing) {
+                        (Some(false), _) => self.start_rename(&node.k, window, cx),
+                        (Some(true), _) | (None, None) => self.pick_opened(id),
+                        (None, Some(editing)) => self.pick_opened(editing),
+                    }
+                    return cx.notify();
                 }
-                DoubleClick::Open(_) | DoubleClick::Rename => {
-                    self.start_rename(&node.k, window, cx);
-                    return;
-                }
+                DoubleClick::Rename => return self.start_rename(&node.k, window, cx),
                 DoubleClick::Nothing => {}
             }
         }

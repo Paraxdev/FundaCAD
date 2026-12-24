@@ -6,6 +6,7 @@ mod canvas_menu;
 mod geometry;
 mod history;
 mod history_menu;
+mod hole_offset;
 mod inspect;
 mod inspector;
 #[cfg(test)]
@@ -293,6 +294,10 @@ impl Shell {
         texts.extend(self.total_texts(cx));
         texts.extend(self.radial_texts(cx));
         texts.extend(self.text_row_texts(cx));
+        // A field the step leaves out keeps its input too, or a typed value next to it would take the focus from it.
+        for (key, text) in self.number_row_texts(cx) {
+            texts.entry(key).or_insert(text);
+        }
         let stale: Vec<String> =
             self.fields.keys().filter(|k| !texts.contains_key(*k) && !params.contains_key(*k)).cloned().collect();
         for key in stale {

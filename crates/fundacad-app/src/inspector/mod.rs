@@ -11,6 +11,7 @@ mod targets;
 use serde_json::{Map, Value};
 
 pub use fields::{num_fields, value_problem, Kind, Rule};
+pub use hole::diameter as hole_diameter;
 pub use options::{Choice, ChoiceField, Opt, ToggleField};
 pub use parse::{parse, parse_in};
 pub use targets::{TargetField, TargetKind};
@@ -94,12 +95,23 @@ fn type_of(f: &Feature) -> &str {
 }
 
 /// The parameter that drives `features[id].key`, by name.
-fn binding<'a>(doc: &'a Map<String, Value>, id: &str, key: &str) -> Option<(&'a String, &'a Value)> {
+pub(crate) fn binding<'a>(doc: &'a Map<String, Value>, id: &str, key: &str) -> Option<(&'a String, &'a Value)> {
     doc.get("paramDefs")?.as_object()?.iter().find(|(_, d)| {
         let t = d.get("target");
         let s = |k: &str| t.and_then(|t| t.get(k)).and_then(Value::as_str);
         s("kind") == Some("feature") && s("feature") == Some(id) && s("field") == Some(key)
     })
+}
+
+/// The number fields of step `id` a parameter drives, which a handle must not write over.
+pub(crate) fn driven_fields(doc: &Map<String, Value>, id: &str) -> Vec<String> {
+    rows(doc, id, &[])
+        .into_iter()
+        .filter_map(|r| match r {
+            Row::Number(n) if !matches!(n.target, Some(Target::Field { .. })) => Some(n.field),
+            _ => None,
+        })
+        .collect()
 }
 
 fn is_plain_number(expr: &str) -> bool {

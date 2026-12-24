@@ -534,10 +534,15 @@ impl Shell {
             None => editing,
         };
         if let Some(id) = open {
-            self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
-            self.timeline.reveal.set(Some(id));
+            self.pick_opened(id);
         }
         cx.notify();
+    }
+
+    /// Picks the History row of the step an edit opened. Esc puts back what its fields held through that row.
+    pub(super) fn pick_opened(&mut self, id: String) {
+        self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
+        self.timeline.reveal.set(Some(id));
     }
 
     pub(super) fn click_row(&mut self, id: &str, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {

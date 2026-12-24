@@ -264,6 +264,7 @@ fn begin_with(
     let _ = tools::insert(&mut shown, start.feature.clone());
     let label = tr!("step.label.add", step = crate::timeline::labels::name_of(&shown, &id));
     let feature = start.feature.clone();
+    let pushes = feature["type"] == "press-pull";
     let offered = tools::offer(tool.id, &sel);
     let begun = viewport.update(cx, |v, cx| {
         let need = start.need.clone();
@@ -279,7 +280,7 @@ fn begin_with(
             cx,
         )?;
         if !keep_selection {
-            v.clear_selection(cx);
+            v.lend_selection(cx);
         }
         if at_once {
             COMMITTING.set(Some(id.clone()));
@@ -295,8 +296,12 @@ fn begin_with(
         }
         Ok::<(), String>(())
     });
-    if let Err(why) = begun {
-        toast(cx, why);
+    match begun {
+        Err(why) => toast(cx, why),
+        Ok(()) if pushes && tools::build::leaves_faces_out(&sel) => {
+            viewport.update(cx, |v, cx| v.say(i18n::t("tool.pressPull.leftOut"), cx))
+        }
+        Ok(()) => {}
     }
 }
 
@@ -436,7 +441,8 @@ impl Shell {
         let missing = v.doc().and_then(|d| s.missing(d));
         let (listed, has) = (v.target_rows(), v.holds_targets());
         let rows = self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
-        let rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
+        let centre = rows.iter().position(super::hole_offset::ends);
+        let mut rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
         let button = |label: &'static str, primary: bool| {
             let (rest, lit) = match primary {
                 true => (t.accent, t.accent_hot),
@@ -458,6 +464,13 @@ impl Shell {
                 .child(i18n::t(label));
             hover_bg(ElementId::Name(format!("tool-bg:{label}").into()), el, rest, lit)
         };
+        if let Some(i) = centre {
+            let el = button("field.option.centre", false)
+                .debug_selector(|| "hole-centre".into())
+                .tooltip(crate::ui::tooltip::text(i18n::t("tool.hole.centre")))
+                .on_click(cx.listener(|this, _, window, cx| this.centre_hole(window, cx)));
+            rows.insert(i + 1, div().flex().justify_end().child(el).into_any_element());
+        }
         let head = div()
             .flex()
             .items_center()

@@ -242,6 +242,8 @@ impl Viewport {
 
     pub(super) fn section_aim_hover(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         self.pick_hover(position, cx);
+        // Only the face is taken, so an edge lit before the aim goes out.
+        (self.picking.hover_edge, self.picking.drag_edge) = (None, None);
         if matches!(self.section_target(position), Some(Err(()))) {
             self.hover = None;
         }

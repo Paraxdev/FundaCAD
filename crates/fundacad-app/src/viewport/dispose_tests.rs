@@ -104,6 +104,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.tool = Some(ToolRun::new(Default::default(), "Move".into(), "Add Move 3".into(), "move3".into(), vec![]));
     v.inspect.card = Some(inspecting::Card::Measure);
     v.inspect.isolate = Some(vec!["old".into()]);
+    v.before_model = Some(Vec::new());
     v.blend_hot = true;
     v.carry.landing = Some((old.clone(), old));
     v.carry_on = Some(carry_on::CarryOn { tool: "extrude", land: carry_on::Land::Command });
@@ -193,9 +194,11 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         stop_asked,
         light,
         light_drag,
+        hole: _,
         key_aim,
         point_pick,
         built,
+        before_model,
         faces,
         stream,
         highlight,
@@ -261,6 +264,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("key_aim", key_aim.is_some()),
         ("point_pick", point_pick.is_some()),
         ("built", !built.is_empty()),
+        ("before_model", before_model.is_some()),
         ("faces", faces.builds != 0),
         ("stream", stream.is_some()),
         ("highlight", highlight.is_some()),
