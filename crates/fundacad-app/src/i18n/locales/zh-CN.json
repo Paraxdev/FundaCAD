@@ -2143,7 +2143,7 @@
   "render.camera.samples": "采样数",
   "render.camera.saved": "已保存 {path}",
   "render.camera.size": "渲染尺寸",
-  "render.camera.tracedHint": "追踪到所选采样数后降噪。采样越多耗时越长，细节越多。",
+  "render.camera.tracedHint": "采样数和降噪在下方“路径追踪器”的“图片”一侧设置。采样越多耗时越长，细节越多。",
   "render.custom.hint": "导入 .hdr 或 .exr 全景图，或拖到窗口上。另存为可用一个名称保存外观。",
   "render.custom.title": "自定义环境",
   "render.delete.action": "删除",

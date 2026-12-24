@@ -2143,7 +2143,7 @@
   "render.camera.samples": "Samples",
   "render.camera.saved": "Saved {path}",
   "render.camera.size": "Render size",
-  "render.camera.tracedHint": "Traced to the chosen samples, then denoised. More samples take longer but keep finer detail.",
+  "render.camera.tracedHint": "Samples and denoise are set under Path tracer below, on its Picture side. More samples take longer but keep finer detail.",
   "render.custom.hint": "Import an .hdr or .exr panorama, or drop one on the window. Save as keeps the look under a name.",
   "render.custom.title": "Your environments",
   "render.delete.action": "Delete",

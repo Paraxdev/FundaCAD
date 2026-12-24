@@ -2143,7 +2143,7 @@
   "render.camera.samples": "Échantillons",
   "render.camera.saved": "{path} enregistré",
   "render.camera.size": "Taille du rendu",
-  "render.camera.tracedHint": "Tracé jusqu'aux échantillons choisis, puis débruité. Plus d'échantillons prennent plus de temps mais gardent plus de détails.",
+  "render.camera.tracedHint": "Les échantillons et le débruitage se règlent plus bas, dans Traceur de chemins, côté Image. Plus d'échantillons prennent plus de temps mais gardent plus de détails.",
   "render.custom.hint": "Importez un panorama .hdr ou .exr, ou déposez-le sur la fenêtre. Enregistrer sous garde le rendu sous un nom.",
   "render.custom.title": "Vos environnements",
   "render.delete.action": "Supprimer",

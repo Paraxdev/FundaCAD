@@ -2143,7 +2143,7 @@
   "render.camera.samples": "サンプル数",
   "render.camera.saved": "{path} を保存しました",
   "render.camera.size": "レンダリングサイズ",
-  "render.camera.tracedHint": "選んだサンプル数までトレースし、ノイズを除去します。サンプルが多いほど時間がかかり、細部が残ります。",
+  "render.camera.tracedHint": "サンプル数とノイズ除去は、下のパストレーサーの「画像」側で設定します。サンプルが多いほど時間がかかり、細部が残ります。",
   "render.custom.hint": ".hdr または .exr のパノラマを読み込むか、ウィンドウにドロップします。「名前を付けて保存」で見た目を保存します。",
   "render.custom.title": "カスタム環境",
   "render.delete.action": "削除",

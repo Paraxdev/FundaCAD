@@ -2143,7 +2143,7 @@
   "render.camera.samples": "Samples",
   "render.camera.saved": "{path} gespeichert",
   "render.camera.size": "Rendergröße",
-  "render.camera.tracedHint": "Bis zur gewählten Probenzahl berechnet, dann entrauscht. Mehr Proben dauern länger, halten aber feinere Details.",
+  "render.camera.tracedHint": "Samples und Rauschunterdrückung stehen unten unter Pfadverfolgung, Seite Bild. Mehr Samples dauern länger, halten aber feinere Details.",
   "render.custom.hint": "Importieren Sie ein .hdr- oder .exr-Panorama oder ziehen Sie es ins Fenster. Speichern unter sichert den Look unter einem Namen.",
   "render.custom.title": "Eigene Umgebungen",
   "render.delete.action": "Löschen",

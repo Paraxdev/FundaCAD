@@ -2143,7 +2143,7 @@
   "render.camera.samples": "Muestras",
   "render.camera.saved": "Se guardó {path}",
   "render.camera.size": "Tamaño del renderizado",
-  "render.camera.tracedHint": "Trazado hasta las muestras elegidas y luego sin ruido. Más muestras tardan más pero guardan más detalle.",
+  "render.camera.tracedHint": "Las muestras y la reducción de ruido se ajustan abajo, en Trazador de trayectorias, lado Imagen. Más muestras tardan más pero guardan más detalle.",
   "render.custom.hint": "Importe un panorama .hdr o .exr, o suéltelo en la ventana. Guardar como guarda el aspecto con un nombre.",
   "render.custom.title": "Sus entornos",
   "render.delete.action": "Eliminar",
