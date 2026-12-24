@@ -1,0 +1,95 @@
+use std::path::PathBuf;
+
+use gpui::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
+use serde_json::{json, Value};
+
+use crate::files::Files;
+use crate::shell::test_app::{open, wait};
+use crate::ui::reach::focused_is;
+use crate::viewport::Viewport;
+
+fn saved(dir: &str, name: &str, width: f64) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-{dir}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    let version = fundacad_core::schema::DOCUMENT_VERSION;
+    let doc =
+        json!({"version": version, "parameters": {"width": width}, "paramDefs": {}, "features": [], "bodyIds": {}});
+    std::fs::write(&path, doc.to_string()).unwrap();
+    path
+}
+
+type Home<'a> = (Entity<Files>, Entity<Viewport>, PathBuf, PathBuf, &'a mut VisualTestContext);
+
+/// Home over a new document, with Bracket opened last and Lid before it.
+fn home<'a>(app: &'a mut TestAppContext, dir: &str) -> Option<Home<'a>> {
+    let (lid, bracket) = (saved(dir, "Lid.funda", 37.5), saved(dir, "Bracket.funda", -12.25));
+    let (files, v, cx) = open(app, None)?;
+    cx.update(|window, cx| {
+        window.activate_window();
+        crate::files::recent::note(cx, &lid);
+        crate::files::recent::note(cx, &bracket);
+        crate::home::set(cx, true);
+    });
+    settle(cx);
+    Some((files, v, lid, bracket, cx))
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..2 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
+fn key(cx: &mut VisualTestContext, name: &'static str) {
+    cx.simulate_keystrokes(name);
+    settle(cx);
+    cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse(name).unwrap() });
+    settle(cx);
+}
+
+fn tab_to(cx: &mut VisualTestContext, name: &'static str, selector: &'static str) {
+    assert!(
+        (0..40).any(|_| {
+            key(cx, name);
+            focused_is(cx, selector)
+        }),
+        "{name} never reached {selector}"
+    );
+}
+
+fn at(files: &Entity<Files>, v: &Entity<Viewport>, cx: &mut VisualTestContext) -> (Option<PathBuf>, Value, bool) {
+    cx.update(|_, cx| {
+        let width = v.read(cx).doc().map_or(Value::Null, |d| d["parameters"]["width"].clone());
+        (files.read(cx).path().map(PathBuf::from), width, crate::home::is_shown(cx))
+    })
+}
+
+#[gpui::test]
+fn enter_in_the_search_opens_the_first_match(app: &mut TestAppContext) {
+    let Some((files, v, lid, _, cx)) = home(app, "keys-enter") else { return };
+    key(cx, "enter");
+    assert_eq!(at(&files, &v, cx), (None, Value::Null, true), "an empty search opens nothing");
+    cx.simulate_input("li");
+    settle(cx);
+    key(cx, "enter");
+    wait("the file", cx, |cx| files.read(cx).path().is_some());
+    assert_eq!(at(&files, &v, cx), (Some(lid), json!(37.5), false));
+}
+
+#[gpui::test]
+fn tab_reaches_the_tiles_and_cards_and_enter_opens_one(app: &mut TestAppContext) {
+    let Some((files, v, lid, _, cx)) = home(app, "keys-tab") else { return };
+    tab_to(cx, "tab", "home-new");
+    tab_to(cx, "tab", "home-open");
+    tab_to(cx, "tab", "home-doc-0");
+    tab_to(cx, "tab", "home-doc-1");
+    tab_to(cx, "tab", "plate");
+    tab_to(cx, "tab", "home-nav-recent");
+    tab_to(cx, "shift-tab", "plate");
+    tab_to(cx, "shift-tab", "home-doc-1");
+    key(cx, "enter");
+    wait("the file", cx, |cx| files.read(cx).path().is_some());
+    assert_eq!(at(&files, &v, cx), (Some(lid), json!(37.5), false));
+}
