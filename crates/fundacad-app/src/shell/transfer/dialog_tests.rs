@@ -11,7 +11,7 @@ use crate::selection::Pick;
 use crate::shell::Shell;
 use crate::viewport::Viewport;
 
-fn shell(app: &mut TestAppContext) -> (Entity<Viewport>, Entity<Shell>, &mut VisualTestContext) {
+pub(super) fn shell(app: &mut TestAppContext) -> (Entity<Viewport>, Entity<Shell>, &mut VisualTestContext) {
     app.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(crate::theme::Settings::default(), vec![], cx);
@@ -29,7 +29,7 @@ fn shell(app: &mut TestAppContext) -> (Entity<Viewport>, Entity<Shell>, &mut Vis
 }
 
 /// A document runs in the engine process, which the app's CI job does not build.
-fn no_engine() -> bool {
+pub(super) fn no_engine() -> bool {
     let missing = fundacad_client::WorkerCommand::locate().is_err();
     if missing {
         eprintln!("skipped: no fundacad-engine to open a document in");
@@ -37,7 +37,7 @@ fn no_engine() -> bool {
     missing
 }
 
-fn open(vp: &Entity<Viewport>, cx: &mut VisualTestContext) {
+pub(super) fn open(vp: &Entity<Viewport>, cx: &mut VisualTestContext) {
     let doc = json!({"bodyIds": {"a": "body1", "b": "body2"}, "bodyNames": {"body2": "Lid"}, "features": [
         {"id": "ex1", "type": "sphere", "radius": 4.5},
     ]});
@@ -133,7 +133,7 @@ fn enter_runs_export_once_it_can() {
     cx.update(|window, cx| {
         shell.update(cx, |s, cx| {
             let Some(Modal::Export(d)) = &mut s.transfer.modal else { panic!("Export is open") };
-            d.show_advanced();
+            d.toggle_more();
             d.focus_deviation(window, cx);
             cx.notify();
         })

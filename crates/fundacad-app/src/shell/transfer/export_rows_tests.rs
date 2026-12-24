@@ -1,0 +1,93 @@
+use fundacad_client::transfer::export::{ExportFormat::*, Faceting, FORMATS};
+
+use super::*;
+
+fn start(selected: &[&str]) -> ExportStart {
+    let selected = selected.iter().map(|s| s.to_string()).collect();
+    ExportStart { scope: BodyScope::All, selected, base: "Lid".into() }
+}
+
+#[test]
+fn every_format_has_one_tile() {
+    let tiles: Vec<_> = PRINT.iter().chain(&CAD).chain(&VIEW).chain(&FLAT).map(|t| t.format).collect();
+    assert_eq!(tiles, FORMATS.iter().map(|f| f.format).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_format_asks_only_what_it_uses() {
+    let rows = |f, scope: BodyScope, selected: &[&str], bodies| asks(f, &scope, &start(selected), bodies);
+    for f in [Stl, ThreeMf, ThreeMfProject, Glb] {
+        assert_eq!(rows(f, BodyScope::All, &[], 1), [Ask::Quality], "{f:?}");
+        assert_eq!(rows(f, BodyScope::All, &[], 2), [Ask::Quality, Ask::Files], "{f:?}");
+    }
+    assert_eq!(rows(Step, BodyScope::All, &[], 1), []);
+    assert_eq!(rows(Step, BodyScope::Separate, &[], 3), [Ask::Files]);
+    assert_eq!(rows(Step, BodyScope::Selected, &["body1", "body3"], 3), [Ask::Bodies, Ask::Files]);
+    assert_eq!(rows(Step, BodyScope::Body("body2".into()), &["body2"], 3), [Ask::Bodies], "one body is one file");
+    assert_eq!(rows(Step, BodyScope::Body("body2".into()), &["body2"], 1), []);
+    for f in [Dxf, Svg] {
+        assert_eq!(rows(f, BodyScope::All, &["body1", "body2"], 3), [Ask::Source], "{f:?}");
+    }
+}
+
+#[test]
+fn the_fold_holds_what_the_format_takes() {
+    assert_eq!(more(Stl), [More::Unit, More::Encoding, More::Facets]);
+    assert_eq!(more(ThreeMf), [More::Unit, More::Facets]);
+    assert_eq!((more(ThreeMfProject), more(Glb)), (vec![More::Facets], vec![More::Facets]));
+    assert_eq!(more(Step), []);
+    assert_eq!((more(Dxf), more(Svg)), (vec![More::Tolerance], vec![More::Tolerance]));
+}
+
+#[test]
+fn the_folded_line_sums_up_its_values() {
+    let of = |format| ExportSettings { format, ..Default::default() };
+    assert_eq!(
+        FORMATS.map(|f| more_summary(&of(f.format))),
+        ["mm, binary", "mm", "0.02 mm / 15°", "", "0.02 mm / 15°", "0.01 mm", "0.01 mm"]
+    );
+    let mut s = ExportSettings { unit: "in", binary: false, tolerance: 0.25, ..of(Stl) };
+    s.pick_refinement(Refinement::Low);
+    assert_eq!(more_summary(&s), "in, ASCII", "a preset is the Quality row's to say");
+    s.faceting = Faceting { surface_deviation: 0.35, normal_deviation: 12.5, max_edge_length: 0.0 };
+    s.refinement = Refinement::Custom;
+    assert_eq!(more_summary(&s), "in, ASCII, 0.35 mm / 12.5°");
+    assert_eq!(more_summary(&ExportSettings { format: Svg, ..s }), "0.25 mm");
+}
+
+#[test]
+fn the_fold_opens_on_a_value_the_format_uses_and_only_then() {
+    let d = ExportSettings::default;
+    let changed = |s: ExportSettings| FORMATS.map(|f| more_changed(&ExportSettings { format: f.format, ..s.clone() }));
+    let (y, n) = (true, false);
+    assert_eq!(changed(d()), [n; 7]);
+    assert_eq!(changed(ExportSettings { unit: "cm", ..d() }), [y, y, n, n, n, n, n]);
+    assert_eq!(changed(ExportSettings { binary: false, ..d() }), [y, n, n, n, n, n, n]);
+    assert_eq!(changed(ExportSettings { refinement: Refinement::Custom, ..d() }), [y, y, y, n, y, n, n]);
+    assert_eq!(changed(ExportSettings { refinement: Refinement::High, ..d() }), [n; 7]);
+    assert_eq!(changed(ExportSettings { tolerance: 0.02, ..d() }), [n, n, n, n, n, y, y]);
+}
+
+#[test]
+fn both_body_rows_reach_every_scope() {
+    use BodyScope::*;
+    let (one, two) = (start(&["body2"]), start(&["body2", "body5"]));
+    assert_eq!(with_selected(&All, &two, true), Selected);
+    assert_eq!(with_selected(&Separate, &two, true), SelectedSeparate);
+    assert_eq!(with_selected(&SelectedSeparate, &two, false), Separate);
+    assert_eq!(with_selected(&Selected, &two, false), All);
+    assert_eq!(with_selected(&Separate, &one, true), Body("body2".into()));
+    assert_eq!(with_selected(&Body("body2".into()), &one, false), All);
+    assert_eq!((with_files(&All, true), with_files(&Separate, false)), (Separate, All));
+    assert_eq!((with_files(&Selected, true), with_files(&SelectedSeparate, false)), (SelectedSeparate, Selected));
+    assert_eq!(with_files(&Body("body2".into()), true), Body("body2".into()));
+}
+
+#[test]
+fn the_quality_line_says_how_far_off_the_shape_is() {
+    let mut s = ExportSettings::default();
+    s.pick_refinement(Refinement::High);
+    assert_eq!(quality_note(&s), "Up to 0.005 mm off the true shape");
+    s.set_faceting(0.0, |f| &mut f.surface_deviation);
+    assert_eq!(quality_note(&s), "Your own values, up to 0.0001 mm off the true shape", "as the engine gets it");
+}

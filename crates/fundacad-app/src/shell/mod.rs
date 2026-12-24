@@ -622,7 +622,7 @@ impl Render for Shell {
                     .children(dock),
             )
             .children(self.history_menu(t, cx))
-            .children(self.transfer_modal(t, cx))
+            .children(self.transfer_modal(t, window, cx))
             .children(crate::prefs::view(cx))
             .children(crate::prefs::shortcuts::view(cx))
             .child(frost_flush(self.viewport.clone()))

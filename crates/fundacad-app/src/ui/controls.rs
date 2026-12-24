@@ -160,6 +160,7 @@ type Pick = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 pub struct Segmented {
     id: ElementId,
     options: Vec<(SharedString, SharedString)>,
+    icons: Vec<Option<SharedString>>,
     value: SharedString,
     forced: Vec<Option<Status>>,
     off: Vec<bool>,
@@ -168,12 +169,28 @@ pub struct Segmented {
 
 impl Segmented {
     pub fn new(id: impl Into<ElementId>, value: impl Into<SharedString>) -> Self {
-        Segmented { id: id.into(), options: vec![], value: value.into(), forced: vec![], off: vec![], pick: None }
+        Segmented {
+            id: id.into(),
+            options: vec![],
+            icons: vec![],
+            value: value.into(),
+            forced: vec![],
+            off: vec![],
+            pick: None,
+        }
     }
     pub fn option(mut self, value: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         self.options.push((value.into(), label.into()));
+        self.icons.push(None);
         self.forced.push(None);
         self.off.push(false);
+        self
+    }
+    /// An icon ahead of the last added segment's label.
+    pub fn icon_last(mut self, name: impl Into<SharedString>) -> Self {
+        if let Some(i) = self.icons.last_mut() {
+            *i = Some(name.into());
+        }
         self
     }
     /// The last added segment as `:disabled`.
@@ -204,21 +221,26 @@ impl Segmented {
 impl RenderOnce for Segmented {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Segmented { id, options, value, forced, off, pick } = self;
-        let segs = options.into_iter().zip(forced).zip(off).enumerate().map(|(i, (((v, label), f), off))| {
-            let mut ctl = Ctl::new(child_id(&id, i));
-            ctl.status = ctl.status.with_on(v == value);
-            ctl.status.disabled = off;
-            ctl.forced = f.map(|s| s.with_on(v == value || s.on > 0.));
-            if let Some(p) = pick.clone() {
-                ctl.click = Some(Rc::new(move |_: &ClickEvent, w: &mut Window, cx: &mut App| p(&v, w, cx)));
-            }
-            let el = ctl.root().flex().items_center().justify_center();
-            let t = t.clone();
-            stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
-                seg_look(&t, s).apply(d).child(label.clone())
-            })
-        });
+        let Segmented { id, options, icons, value, forced, off, pick } = self;
+        let segs = options.into_iter().zip(icons).zip(forced).zip(off).enumerate().map(
+            |(i, ((((v, label), icon), f), off))| {
+                let mut ctl = Ctl::new(child_id(&id, i));
+                ctl.status = ctl.status.with_on(v == value);
+                ctl.status.disabled = off;
+                ctl.forced = f.map(|s| s.with_on(v == value || s.on > 0.));
+                if let Some(p) = pick.clone() {
+                    ctl.click = Some(Rc::new(move |_: &ClickEvent, w: &mut Window, cx: &mut App| p(&v, w, cx)));
+                }
+                let el = ctl.root().flex().items_center().justify_center().gap(px(S_1_5));
+                let t = t.clone();
+                stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
+                    let l = seg_look(&t, s);
+                    l.apply(d)
+                        .when_some(icon.clone(), |d, i| d.child(super::icon(&i, FS_14, l.fg)))
+                        .child(label.clone())
+                })
+            },
+        );
         div()
             .flex()
             .flex_none()
