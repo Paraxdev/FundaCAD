@@ -1,6 +1,6 @@
 use std::prelude::v1::test;
 
-use gpui::{point, px, AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{point, px, AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
 use super::*;
@@ -199,4 +199,54 @@ fn the_keys_pick_from_the_menu_the_mix_chip_opens() {
     r.keys(&["down", "enter"]);
     assert!(!r.cx.read(overlay::menu_open));
     assert!(made_of(&r.graph("steel")).is_some());
+}
+
+#[test]
+fn two_drags_of_the_amount_undo_one_at_a_time() {
+    let mut app = TestAppContext::single();
+    let lib = json!([entry("steel", "Steel", "#8f959b"), entry("paint", "Paint", "#e0b020")]);
+    let Some(mut r) = rig(&mut app, lib) else { return };
+    r.pick("steel");
+    r.click("rd-mat-mix");
+    r.click("menu-Paint");
+    let amount = |r: &mut Rig| {
+        r.graph("steel").nodes.iter().find(|n| n.kind == MIX_MATERIALS).map(|n| n.number("t", 0.5)).unwrap()
+    };
+    let drag = |r: &mut Rig, to: f32| {
+        let b = r.cx.debug_bounds("rd-mat-mix-amount").expect("the amount's slider");
+        let at = |f: f32| point(b.origin.x + b.size.width * f, b.center().y);
+        r.cx.simulate_mouse_down(at(0.5), MouseButton::Left, Modifiers::default());
+        for f in [0.5 + (to - 0.5) * 0.5, to] {
+            r.cx.simulate_mouse_move(at(f), MouseButton::Left, Modifiers::default());
+        }
+        r.cx.simulate_mouse_up(at(to), MouseButton::Left, Modifiers::default());
+        r.redraw();
+    };
+    let undo = |r: &mut Rig| {
+        let vp = r.vp.clone();
+        r.cx.update(|_, cx| vp.update(cx, |v, cx| v.undo(cx)));
+        r.redraw();
+    };
+    let near = |a: f32, b: f32| (a - b).abs() < 0.02;
+    drag(&mut r, 0.8);
+    drag(&mut r, 0.2);
+    assert!(near(amount(&mut r), 0.2));
+    undo(&mut r);
+    assert!(near(amount(&mut r), 0.8), "the first drag stays: {}", amount(&mut r));
+    undo(&mut r);
+    assert!(near(amount(&mut r), 0.5), "a whole drag is one step");
+}
+
+#[test]
+fn a_sides_name_has_the_row_above_its_buttons_to_itself() {
+    let mut app = TestAppContext::single();
+    let lib = json!([entry("steel", "Steel", "#8f959b"), entry("paint", "Chipped paint on steel", "#e0b020")]);
+    let Some(mut r) = rig(&mut app, lib) else { return };
+    r.pick("steel");
+    r.click("rd-mat-mix");
+    r.click("menu-Chipped paint on steel");
+    let mut at = |name| r.cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} drawn"));
+    let (name, change, open) = (at("rd-part-name-b"), at("rd-part-change-b"), at("rd-part-open-b"));
+    assert!(name.bottom() <= change.top() && name.bottom() <= open.top(), "{name:?} {change:?} {open:?}");
+    assert!(name.size.width > change.size.width + open.size.width, "{name:?}");
 }

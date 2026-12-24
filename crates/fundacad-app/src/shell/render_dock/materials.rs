@@ -21,6 +21,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::Value;
 
+use super::custom_env::own_step;
 use super::previews::{self, key::appearance_key, Scope, Shown};
 use super::ramp_editor;
 use super::{
@@ -753,7 +754,8 @@ impl Shell {
                         shader_editor::set_param(&vp, &mid, &nid, "t", shader_graph::rounded(v), cx);
                     });
                     let value = self.value_field(t, (&id, &mix.id, "t"), (0., 1.), now, format!("{now:.2}"), cx);
-                    let bar = div().flex_1().min_w_0().child(slider(t, "rd-mat-mix-amount", now, Some(set)));
+                    let bar = own_step(&self.viewport, slider(t, "rd-mat-mix-amount", now, Some(set)));
+                    let bar = div().flex_1().min_w_0().child(bar);
                     field_row(t, label, div().flex().items_center().gap(px(S_1)).child(bar).child(plug), value)
                 }
             });
@@ -834,7 +836,7 @@ impl Shell {
                 let frac = slider_frac(lo, hi, now);
                 let sid = static_id(format!("rd-mat-{key}"));
                 let value = self.value_field(t, (id, bsdf, key), (lo, hi), now, readout, cx);
-                (slider(t, sid, frac, Some(set)).into_any_element(), Some(value))
+                (own_step(&self.viewport, slider(t, sid, frac, Some(set))).into_any_element(), Some(value))
             }
             (Socket::Color, Some(Store::Colour(Colour::Base))) => {
                 let el = div()
@@ -981,7 +983,8 @@ impl Shell {
                         let sid = static_id(format!("rd-sub-{input}-{key}"));
                         let value =
                             self.value_field(t, (material, &src.id, key), (lo, hi), now, format!("{now:.2}"), cx);
-                        field_row(t, label, slider(t, sid, slider_frac(lo, hi, now), Some(set)), value)
+                        let track = slider(t, sid, slider_frac(lo, hi, now), Some(set));
+                        field_row(t, label, own_step(&self.viewport, track), value)
                     }
                     Param::Colour(default) => {
                         let now = shader_graph::colour_param(src, key, default);

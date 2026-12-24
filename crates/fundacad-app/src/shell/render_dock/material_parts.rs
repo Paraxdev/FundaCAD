@@ -229,7 +229,13 @@ pub(super) fn side_row(
         action(t, format!("rd-part-change-{key}"), "material", t_("shader.picture.choose"))
             .on_click(move |e, window, cx| choose(&vp, &id, &node, e.position(), window, cx))
     });
-    let title = crate::ui::text(t, FS_SMALL).flex_1().min_w_0().truncate().text_color(ink).child(name);
+    let title = crate::ui::text(t, FS_SMALL)
+        .debug_selector(move || format!("rd-part-name-{key}"))
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_color(ink)
+        .child(name);
     let title = div().flex().items_center().gap(px(S_1)).child(title);
     let title = title.children(warns.then(|| crate::ui::icon("warning", S_4, t.warn)));
     let ways = div().flex().gap(px(S_1)).children(change).child(open);

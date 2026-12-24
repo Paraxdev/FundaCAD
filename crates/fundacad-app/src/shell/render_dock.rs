@@ -598,6 +598,7 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
     .size_full();
     let el = div()
         .id(id)
+        .debug_selector(move || id.into())
         .relative()
         .h(px(16.))
         .w_full()
