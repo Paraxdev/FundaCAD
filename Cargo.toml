@@ -59,6 +59,11 @@ opt-level = 2
 [profile.dev.package.fundacad-cli]
 opt-level = 2
 
+# The stress analysis meshes and assembles in fundacad-geom's own Rust. Level 1
+# and not 2, which about doubles the time of every rebuild of this crate again.
+[profile.dev.package.fundacad-geom]
+opt-level = 1
+
 # faer (the stress analysis's sparse Cholesky) is generic SIMD code that crawls
 # at opt-level 0, so the debug tests that solve a small part would take minutes.
 [profile.dev.package.faer]
