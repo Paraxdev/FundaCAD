@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use fundacad_core::qos;
 use fundacad_tracer::{PageMaterial, Quality, Tracer};
 use image::Frame;
 
@@ -127,6 +128,7 @@ struct Worker {
 }
 
 fn run(rx: Receiver<Vec<(String, PageMaterial)>>, out: async_channel::Sender<Out>) {
+    qos::set(qos::Class::Background);
     let mut w = Worker {
         rx,
         out,
