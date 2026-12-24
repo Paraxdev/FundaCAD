@@ -12,6 +12,12 @@ const MAX_HERRINGBONE_WIND: f64 = 1.5;
 const RING_LEAD: u32 = 12;
 const MIN_WALL: f64 = 0.8;
 const NARROWEST_TIP: f64 = 0.1;
+/// A twisted gear gets a section at least this often.
+pub const STEP_DEGREES: f64 = 10.0;
+/// The kernel's time for a twisted gear grows with teeth * sections * (this + sections).
+const LOFT_FIXED: f64 = 250.0;
+/// Keeps a gear and its mate to about 20 s of the 60 s a feature has.
+const MOST_LOFT: f64 = 2.2e6;
 /// Points along one flank.
 const FLANK: u32 = 7;
 
@@ -292,6 +298,18 @@ fn catches(ring: &Wheel, pinion: &Wheel, module: f64) -> bool {
     r * (at_ring - gap - ring.half_angle(r)) > 1e-3 * module
 }
 
+/// The greatest width at which these twisted wheels still build in time. A ring counts double for its cut.
+fn widest(wheels: &[(f64, &Wheel)]) -> f64 {
+    let (mut square, mut plain) = (0.0, 0.0);
+    for (weight, w) in wheels {
+        let per_mm = w.turn_per_mm.abs().to_degrees() / STEP_DEGREES;
+        let teeth = weight * f64::from(w.teeth);
+        square += teeth * per_mm * per_mm;
+        plain += teeth * LOFT_FIXED * per_mm;
+    }
+    ((plain * plain + 4.0 * square * MOST_LOFT).sqrt() - plain) / (2.0 * square)
+}
+
 /// The working pressure angle, from its involute.
 fn angle_of(involute_of: f64) -> f64 {
     // inv(a) > a^3 / 3, so this start is above the answer and Newton comes down to it without overshooting.
@@ -307,6 +325,20 @@ fn angle_of(involute_of: f64) -> f64 {
 }
 
 pub fn pair(o: &Options) -> Result<Pair, String> {
+    let pair = shaped(o)?;
+    if o.tooth == Tooth::Helical {
+        let mut wheels = vec![(if o.ring { 2.0 } else { 1.0 }, &pair.gear)];
+        wheels.extend(pair.mate.iter().map(|m| (1.0, &m.wheel)));
+        let most = (widest(&wheels) * 10.0).floor() / 10.0;
+        if o.width > most {
+            let what = if pair.mate.is_some() { "this helical pair" } else { "this helical gear" };
+            return Err(format!("{what} can be at most {most} mm wide, make it narrower or lower the helix angle"));
+        }
+    }
+    Ok(pair)
+}
+
+fn shaped(o: &Options) -> Result<Pair, String> {
     above_zero("module", o.module)?;
     above_zero("width", o.width)?;
     not_below_zero("backlash", o.backlash)?;

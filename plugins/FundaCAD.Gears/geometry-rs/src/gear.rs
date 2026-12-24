@@ -3,11 +3,9 @@
 use crate::fields::Fields;
 use crate::fundacad::plugin::types::{BooleanOp, Vec3};
 use crate::kernel::LoftOptions;
-use crate::maths::{self, Edge, Options, Tooth, Wheel, P2};
+use crate::maths::{self, Edge, Options, Tooth, Wheel, P2, STEP_DEGREES};
 use crate::stand::{one_solid, Shaft, Stand};
 use crate::{feature, host, kernel, Shape};
-
-const STEP_DEGREES: f64 = 10.0;
 
 const Z: Vec3 = (0.0, 0.0, 1.0);
 

@@ -1298,7 +1298,7 @@
     "gear": "optional \"outer\" (default) or \"ring\", teeth on the inside of a rim",
     "module": "optional Num, mm of pitch diameter per tooth, measured across the tooth, default 2. Two gears mesh only with the same module and pressureAngle",
     "teeth": "optional Num, a whole number 5 to 200, at most 60 for a herringbone, default 20",
-    "width": "optional Num, mm along the axis, default 10. A herringbone is at most 9.4 * module / sin(helixAngle) wide",
+    "width": "optional Num, mm along the axis, default 10. A herringbone is at most 9.4 * module / sin(helixAngle) wide, a helical gear with few teeth and a steep angle a few hundred mm, the refusal names the limit",
     "pressureAngle": "optional Num, degrees 10 to 35, default 20",
     "tooth": "optional \"straight\" (default), \"helical\" or \"herringbone\"",
     "helixAngle": "optional Num, degrees above 0 to 45, default 20, read by helical and herringbone",

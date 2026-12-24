@@ -534,6 +534,15 @@ fn what_cannot_be_made_is_refused_in_plain_words() {
             json!({"tooth": "herringbone", "width": 55.2}),
             "a herringbone of this helix angle can be at most 55.1 mm wide, make it narrower or lower the angle",
         ),
+        (
+            json!({"tooth": "helical", "helixAngle": 45, "teeth": 10, "module": 1, "bore": 0, "width": 1500}),
+            "this helical gear can be at most 444.7 mm wide, make it narrower or lower the helix angle",
+        ),
+        (
+            json!({"tooth": "helical", "helixAngle": 45, "teeth": 10, "module": 1, "bore": 0, "width": 444,
+                   "mate": true, "mateTeeth": 10}),
+            "this helical pair can be at most 283.1 mm wide, make it narrower or lower the helix angle",
+        ),
         (json!({"tooth": "spiral"}), "tooth must be one of straight, helical, herringbone"),
     ];
     for (with, said) in cases {
@@ -547,6 +556,7 @@ fn what_cannot_be_made_is_refused_in_plain_words() {
         json!({"tooth": "helical", "helixAngle": 45}),
         json!({"flatDepth": 2.4}),
         json!({"tooth": "herringbone", "width": 55.1}),
+        json!({"width": 1500}),
     ] {
         sound(&build(vec![gear(with)]), 1);
     }
@@ -558,16 +568,31 @@ fn the_largest_gear_builds_well_inside_its_time() {
     if !built() {
         return;
     }
+    let timed = |with: Value| {
+        let f = gear(with);
+        let from = Instant::now();
+        let r = build(vec![f.clone()]);
+        let took = from.elapsed();
+        eprintln!("{f}: {took:?}");
+        sound(&r, if f["mate"] == true { 2 } else { 1 });
+        assert!(took < Duration::from_secs(40), "{f}: {took:?}");
+    };
     for (tooth, teeth, width) in
         [("helical", 200, 10), ("helical", 200, 200), ("herringbone", 60, 10), ("herringbone", 60, 55)]
     {
         for kind in ["outer", "ring"] {
-            let from = Instant::now();
-            let r = build(vec![gear(json!({"gear": kind, "teeth": teeth, "tooth": tooth, "width": width}))]);
-            sound(&r, 1);
-            let took = from.elapsed();
-            eprintln!("{teeth} {tooth} teeth, {kind}, {width} wide: {took:?}");
-            assert!(took < Duration::from_secs(40), "{kind} {tooth} {width}: {took:?}");
+            timed(json!({"gear": kind, "teeth": teeth, "tooth": tooth, "width": width}));
         }
     }
+    // The widest a helical one may be, few turns of many teeth and many turns of few.
+    let widest = |with: Value| {
+        let mut f = json!({"tooth": "helical", "helixAngle": 45, "module": 1, "bore": 0});
+        for (k, v) in with.as_object().expect("an object") {
+            f[k] = v.clone();
+        }
+        timed(f);
+    };
+    widest(json!({"teeth": 10, "width": 444}));
+    widest(json!({"teeth": 200, "width": 502, "mate": true, "mateTeeth": 200}));
+    widest(json!({"gear": "ring", "teeth": 60, "width": 306, "mate": true, "mateTeeth": 48}));
 }
