@@ -32,6 +32,9 @@ struct Lit {
 #[derive(Default)]
 pub(super) struct Step {
     lit: Option<Lit>,
+    /// Whether the keystroke being dispatched was the stepping's. GPUI runs the first capture listener even after an
+    /// interceptor stopped the key.
+    spent: bool,
 }
 
 /// The bracket of a keystroke: next or previous, and whether Shift asks for the next kind instead.
@@ -108,8 +111,18 @@ impl Shell {
             && self.viewport.read(cx).picks_blocked().is_none()
     }
 
+    /// Whether the stepping used up the key being dispatched.
+    pub(super) fn step_spent(&self) -> bool {
+        self.step.spent
+    }
+
     /// Enter and Space on a lit row, ahead of the running tool, whose own Enter would apply it.
     pub(super) fn step_take_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.step.spent = self.take_lit(k, window, cx);
+        self.step.spent
+    }
+
+    fn take_lit(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let add = match k.key.as_str() {
             "enter" => false,
             "space" => true,
@@ -134,6 +147,11 @@ impl Shell {
 
     /// The brackets. Esc puts the light out and goes on to do what it does.
     pub(super) fn step_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.step.spent = self.step_by(k, window, cx);
+        self.step.spent
+    }
+
+    fn step_by(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if k.key == "escape" {
             self.step_out(cx);
             return false;

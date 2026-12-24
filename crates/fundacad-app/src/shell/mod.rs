@@ -636,7 +636,8 @@ impl Render for Shell {
             }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.step_pointer(ev.position, false, cx)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                if render_dock::value_field::key(&ev.keystroke, cx)
+                if this.step_spent()
+                    || render_dock::value_field::key(&ev.keystroke, cx)
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || render_dock::shader_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || this.walk_key(&ev.keystroke, window, cx)

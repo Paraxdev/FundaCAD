@@ -11,6 +11,7 @@ use crate::selection::Pick;
 use crate::shell::regions::tests::{bare, with_bodies, Opened};
 use crate::shell::Shell;
 use crate::viewport::scene::tests::block;
+use crate::viewport::Viewport;
 
 /// `n` slanted edges of their own length.
 fn edges(n: usize) -> fundacad_client::Edges {
@@ -231,4 +232,30 @@ fn with_no_body_the_commands_say_so() {
     run_id(cx, "next-face");
     assert_eq!(cx.read(crate::overlay::toasts), ["No body to step through"]);
     assert_eq!(picks(&shell, cx), Vec::<String>::new());
+}
+
+/// Whether the tool still runs, the edges of its step, and whether its value box has the keyboard.
+fn fillet_state(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> (bool, usize, bool) {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let typing = cx.update(|window, _| window.context_stack().iter().any(|c| c.contains("Input")));
+    cx.read(|cx| {
+        let v = v.read(cx);
+        let edges = v.doc().unwrap()["features"][0]["edges"].as_array().map_or(0, |a| a.len());
+        (v.running().is_some(), edges, typing)
+    })
+}
+
+#[test]
+fn enter_on_a_lit_edge_gives_it_to_fillet_and_leaves_it_running() {
+    for take in ["enter", "space"] {
+        let mut app = TestAppContext::single();
+        let Some((v, _, cx)) = open(&mut app) else { return };
+        run_id(cx, "fillet");
+        keys(cx, "shift-] ]");
+        keys(cx, take);
+        assert_eq!(fillet_state(&v, cx), (true, 1, true), "{take}");
+        keys(cx, "enter");
+        assert_eq!(fillet_state(&v, cx).0, false, "the next Enter applies it");
+    }
 }
