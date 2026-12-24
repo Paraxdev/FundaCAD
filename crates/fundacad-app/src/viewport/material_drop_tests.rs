@@ -291,6 +291,7 @@ mod shell {
     use crate::viewport::material;
     use crate::viewport::renderer::WHOLE;
     use crate::viewport::Viewport;
+    use fundacad_client::Doc;
 
     fn show(v: &Entity<Viewport>, feature: Value, cx: &mut VisualTestContext) {
         let mut doc = crate::files::new_document();
@@ -454,6 +455,53 @@ mod shell {
         pick_face(&v, 3, cx);
         apply_tile(&c, cx);
         assert_eq!(wears(&v, cx), (Some(a), json!({"body1#2": b, "body1#3": c, "body1#4": b})), "a new pick is faces");
+    }
+
+    fn write(v: &Entity<Viewport>, f: impl Fn(&mut Doc) + Send + Sync + 'static, cx: &mut VisualTestContext) {
+        let write = move |d: &mut Doc| {
+            f(d);
+            Ok(())
+        };
+        cx.update(|_, cx| v.update(cx, |v, cx| v.edit(write, cx).unwrap()));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn after_an_undo_whole_body_still_puts_on_the_material_the_message_names(app: &mut TestAppContext) {
+        let Some((_files, v, cx)) = open(app, None) else { return };
+        let (a, b) = (starter(3), starter(5));
+        for on_face in [true, false] {
+            show(&v, slanted_box(), cx);
+            let own = b.clone();
+            write(
+                &v,
+                move |d| match on_face {
+                    true => material::assign_faces(d, &[("body1".into(), 2)], Some(&own)),
+                    false => material::assign(d, &["body1".into()], Some(&own)),
+                },
+                cx,
+            );
+            let before = wears(&v, cx);
+            drop_on(&v, 2, &a, cx);
+            undo(cx);
+            assert_eq!(wears(&v, cx), before);
+            click("toast-action", cx);
+            assert_eq!(wears(&v, cx), (Some(a.clone()), json!({})), "older one on the face: {on_face}");
+        }
+    }
+
+    #[gpui::test]
+    fn whole_body_writes_nothing_once_the_body_is_gone(app: &mut TestAppContext) {
+        let Some((_files, v, cx)) = open(app, None) else { return };
+        show(&v, slanted_box(), cx);
+        let a = starter(3);
+        drop_on(&v, 2, &a, cx);
+        write(&v, |d| drop(d.insert("features".into(), json!([]))), cx);
+        wait("no body", cx, |cx| v.read(cx).bodies().is_empty());
+        click("toast-action", cx);
+        assert_eq!(wears(&v, cx), (None, json!({"body1#2": a})));
+        undo(cx);
+        wait("the body", cx, |cx| !v.read(cx).bodies().is_empty());
     }
 
     #[gpui::test]

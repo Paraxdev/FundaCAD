@@ -244,6 +244,10 @@ impl Viewport {
         }
     }
 
+    fn face_count(&self, body: &str) -> Option<u64> {
+        self.bodies().iter().find(|b| b.id == body)?.fields.get("faceCount")?.as_u64()
+    }
+
     /// Says a material went on part of a body, with the way to the whole body. False when no body was only partly
     /// dressed, so nothing was said.
     pub fn say_on_faces(&mut self, faces: &[(String, u32)], id: &str, cx: &mut Context<Self>) -> bool {
@@ -254,22 +258,19 @@ impl Viewport {
             }
         }
         let part = bodies.iter().any(|body| {
-            let count = self.bodies().iter().find(|b| &b.id == body);
-            let count = count.and_then(|b| b.fields.get("faceCount")).and_then(serde_json::Value::as_u64);
-            count.is_none_or(|n| (faces.iter().filter(|f| &f.0 == body).count() as u64) < n)
+            self.face_count(body).is_none_or(|n| (faces.iter().filter(|f| &f.0 == body).count() as u64) < n)
         });
         let Some(entry) = material::entry(self.doc(), id).filter(|_| part) else { return false };
         let name = material::name_of(&entry).to_string();
         let message = t_with("render.mat.wentOn", &[("n", faces.len().into()), ("name", name.into())]);
         let label = t_with("render.mat.wholeBody", &[("n", bodies.len().into())]);
-        let (view, opened, faces, id) = (cx.weak_entity(), self.opened(), faces.to_vec(), id.to_string());
+        let (view, opened, id) = (cx.weak_entity(), self.opened(), id.to_string());
         let toast = Toast::info(message).with_action(label, move |_, cx| {
             view.update(cx, |v, cx| {
                 if v.opened() != opened {
                     return;
                 }
-                // The faces may wear a later pick by now, the body takes what they show.
-                let id = v.doc().and_then(|d| worn(d, &faces)).unwrap_or_else(|| id.clone());
+                let id = id.clone();
                 v.material_step(bodies.clone(), move |d, bodies| whole_body(d, bodies, &id), cx);
             })
             .ok();
@@ -297,10 +298,14 @@ impl Viewport {
 
     fn material_step(
         &mut self,
-        bodies: Vec<String>,
+        mut bodies: Vec<String>,
         f: impl Fn(&mut Doc, &[String]) + Send + Sync + 'static,
         cx: &mut Context<Self>,
     ) {
+        bodies.retain(|id| self.bodies().iter().any(|b| &b.id == id));
+        if bodies.is_empty() {
+            return;
+        }
         let edited = self.edit_step(
             None,
             Some(t_("render.tab.material")),
@@ -314,10 +319,4 @@ impl Viewport {
             log::warn!("material: not applied to the body: {e}");
         }
     }
-}
-
-/// The material the first of `faces` wears, its own or else its body's.
-fn worn(doc: &Doc, faces: &[(String, u32)]) -> Option<String> {
-    let (b, f) = faces.first()?;
-    material::face_material(doc, b, *f).or_else(|| material::body_material(doc, b))
 }
