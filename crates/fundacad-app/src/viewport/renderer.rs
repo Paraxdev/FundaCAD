@@ -1290,7 +1290,10 @@ impl Renderer {
         if self.targets.as_ref().is_some_and(|t| t.size == size && t.samples == self.samples) {
             return;
         }
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        if cfg!(test) {
+            usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         let resolve = self.texture("viewport resolve", size, usage).create_view(&Default::default());
         let targets = self.targets_around(size, resolve, self.samples);
         self.texture_generation += 1;
@@ -1378,8 +1381,17 @@ impl Renderer {
         self.selection = selection;
         self.drawn = None;
         self.selected_stale = true;
+        self.read_out(&texture)
+    }
 
-        let extent = extent(size);
+    /// The live frame as it stands.
+    #[cfg(test)]
+    pub(crate) fn shown(&self) -> Picture {
+        self.read_out(self.targets.as_ref().expect("a frame was drawn").resolve.texture())
+    }
+
+    fn read_out(&self, texture: &wgpu::Texture) -> Picture {
+        let extent = texture.size();
         let row = super::thumbnail::padded_row(extent.width);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("picture readback"),
@@ -1390,7 +1402,7 @@ impl Renderer {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &texture,
+                texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -2013,6 +2025,7 @@ impl Renderer {
         {
             taa.keep_prepass(&mut encoder, position);
         }
+        super::pass_time::mark(&mut encoder, "bakes and prepass copy");
         let prepassed =
             !ao_step.is_empty() && self.studio.as_ref().and_then(|s| s.ao()).is_some() && self.body_uniforms.is_some();
         if let (false, Some(ao), Some(_)) =
@@ -2073,6 +2086,7 @@ impl Renderer {
                         }
                         _ => accum.blend(&self.device, &mut encoder, scene_target, history, n),
                     }
+                    super::pass_time::mark(&mut encoder, "history");
                     seen = Some(view_proj);
                 }
                 targets.history_view.set(seen);
@@ -2087,8 +2101,10 @@ impl Renderer {
                 }
                 if depth && !plain {
                     self.draw_depth(&mut encoder, overlay, &frame);
+                    super::pass_time::mark(&mut encoder, "overlay depth");
                 }
                 self.draw_overlays(&mut encoder, overlay, &frame, refracts, scene_target, accum, history);
+                super::pass_time::mark(&mut encoder, "overlays");
             }
             _ => {
                 self.reflections(&mut encoder, overlay, &frame, &reflections, &uniforms, 0, None);
@@ -2114,11 +2130,13 @@ impl Renderer {
                 }
             });
         }
+        super::pass_time::mark(&mut encoder, "bloom");
         if self.traced {
             self.over_trace(&mut encoder, overlay, &frame, size);
         }
         let targets = self.targets.as_ref().expect("targets were just ensured");
         self.blur.run(&mut encoder, &targets.blur, &targets.resolve, size, &self.frost, self.scale);
+        super::pass_time::mark(&mut encoder, "panel blur");
         self.queue.submit(Some(encoder.finish()));
         self.drawn = Some(drawn);
         self.texture_index
@@ -2146,6 +2164,7 @@ impl Renderer {
                 if let Some(mut pass) = refract.begin_back(encoder) {
                     self.record_back(&mut pass, overlay, frame);
                 }
+                super::pass_time::mark(encoder, "glass copy and back faces");
             }
             let load = if k == 0 { wgpu::LoadOp::Clear(clear) } else { wgpu::LoadOp::Load };
             let last = k + 1 == stages.len();
@@ -2181,6 +2200,8 @@ impl Renderer {
                 ..Default::default()
             });
             self.record(&mut pass, overlay, frame, false, *stage, part);
+            drop(pass);
+            super::pass_time::mark(encoder, if *stage == Stage::Glass { "glass" } else { "scene" });
         }
     }
 
@@ -2399,6 +2420,7 @@ impl Renderer {
             }
             _ => r.clear(encoder, true, false),
         }
+        super::pass_time::mark(encoder, "reflections");
         match plan.mirror {
             Some(z) => {
                 let main = mirrored(scene, z);
@@ -2408,6 +2430,7 @@ impl Renderer {
             }
             None => r.clear(encoder, false, true),
         }
+        super::pass_time::mark(encoder, "floor mirror");
     }
 
     /// A frame's bounce gather ahead of its scene, given the view and the history with the view it was blended from,
@@ -2436,6 +2459,7 @@ impl Renderer {
             }
             _ => b.clear(encoder),
         }
+        super::pass_time::mark(encoder, "bounce");
     }
 
     /// The glass bodies' nearest back faces, for the refracting glass to find its thickness.

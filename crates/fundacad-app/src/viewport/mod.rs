@@ -48,6 +48,9 @@ pub mod fps;
 #[cfg(test)]
 #[path = "fps_tests.rs"]
 mod fps_tests;
+#[cfg(test)]
+#[path = "frame_cost_tests.rs"]
+mod frame_cost_tests;
 mod gesture;
 mod gizmo;
 mod gizmo_revolve;
@@ -87,6 +90,7 @@ mod origin_tiles;
 mod over_trace;
 pub mod paint;
 pub mod panorama;
+mod pass_time;
 mod pick;
 mod pick_color;
 mod pick_scope;
