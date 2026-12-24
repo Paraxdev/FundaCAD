@@ -24,6 +24,10 @@ pub mod wire;
 /// The material graph interpreter, which the viewport's studio shader shares.
 /// The host declares `graph_pictures`, a `texture_2d_array<f32>` of [`pictures::upload`].
 pub const GRAPH_WGSL: &str = concat!(include_str!("graph.wgsl"), "\n", include_str!("picture.wgsl"));
+/// The same without the Picture op, for a kernel that draws none.
+pub(crate) const GRAPH_PLAIN_WGSL: &str = concat!(include_str!("graph.wgsl"), "\n", include_str!("no_picture.wgsl"));
+/// The op of a program's Picture node.
+pub const GRAPH_PICTURE_OP: f32 = 14.0;
 
 pub use bloom::Bloom;
 pub use denoise::{Denoiser, Engine, Quality, Tuning};

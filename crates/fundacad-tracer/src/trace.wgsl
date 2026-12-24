@@ -897,9 +897,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     o += r * (cos(a) * normalize(u.right.xyz) + sin(a) * normalize(u.up.xyz));
     d = normalize(focus - o);
   }
-  // The width a pixel covers a unit ahead of the eye, and how far the path has gone, for the pictures' sizes.
-  let spread = 2.0 * length(u.right.xyz) / f32(u.w);
-  var gone = 0.0;
+  graph_start();
   var thr = vec3f(1.0);
   var col = vec3f(0.0);
   var channel = 3u;
@@ -1034,11 +1032,10 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     }
     var metal = m.pbr.x;
     var roughness = m.pbr.y;
-    gone += h.t;
+    graph_went(h.t);
     if (m.graph.y > 0.0) {
       g_base = bitcast<u32>(m.graph.x);
       let q = w2o(it, p);
-      g_foot = spread * select(gone, 1.0, u.tone.y > 0.0);
       let go = graph_surface(q, ns, -d);
       albedo = mix(albedo, go.base.rgb, go.base.w);
       roughness = mix(roughness, go.rough.x, go.rough.y);

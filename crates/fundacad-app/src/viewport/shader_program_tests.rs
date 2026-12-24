@@ -257,6 +257,7 @@ fn every_emitted_op_is_interpreted_by_the_shared_interpreter() {
     for code in super::CODES {
         assert!(wgsl.contains(&format!("case {}u:", code as u32)), "graph.wgsl has no case for op {code}");
     }
+    assert_eq!(super::PICTURE, fundacad_tracer::GRAPH_PICTURE_OP, "the tracer looks for it to pick its kernel");
 }
 
 #[test]

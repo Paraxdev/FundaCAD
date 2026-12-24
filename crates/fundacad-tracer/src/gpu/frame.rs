@@ -237,7 +237,7 @@ impl Tracer {
         {
             let timestamp_writes = self.prof.as_mut().and_then(|p| p.writes(Pass::Trace));
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes });
-            pass.set_pipeline(&self.pipes.trace);
+            pass.set_pipeline(self.pipes.trace(self.pictured));
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(self.w.div_ceil(block).div_ceil(8), rows.div_ceil(8), 1);
         }
@@ -420,7 +420,7 @@ impl Tracer {
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
-            pass.set_pipeline(&self.pipes.trace);
+            pass.set_pipeline(self.pipes.trace(self.pictured));
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(1, 1, 1);
             // No glass, so every photon returns at once.

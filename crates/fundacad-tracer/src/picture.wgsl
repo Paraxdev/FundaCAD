@@ -202,3 +202,30 @@ fn g_picture(p0: vec3f, n: vec3f, k: vec4f, id: i32, s: vec4f, center: vec3f, ha
   }
   return vec4f(sum.rgb / max(sum.a, 1e-5), sum.a);
 }
+
+// The outputs with `normal` the one to shade with: a normal map's, or `n`, tilted by the bump from the height a step
+// to either side along the surface. One call site in a loop of a length only known at run time, see g_sample.
+fn graph_surface(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
+  let t1 = normalize(select(cross(n, vec3f(0.0, 0.0, 1.0)), cross(n, vec3f(0.0, 1.0, 0.0)), abs(n.z) > 0.9));
+  let t2 = cross(n, t1);
+  let e = 0.01;
+  var o: GraphOut;
+  var g = vec3f(0.0);
+  var steps = 1u;
+  for (var i = 0u; i < steps; i++) {
+    let s = graph_run(p + select(vec3f(0.0), select(t2, t1, i == 1u), i > 0u) * e, n, v);
+    if (i > 0u) {
+      g += (s.height.x - o.height.x) / e * select(t2, t1, i == 1u);
+      continue;
+    }
+    o = s;
+    if (o.normal.w <= 0.0) {
+      o.normal = vec4f(n, 1.0);
+    }
+    steps = select(1u, 3u, o.height.y > 0.0);
+  }
+  if (steps > 1u) {
+    o.normal = vec4f(normalize(o.normal.xyz - o.height.y * g), 1.0);
+  }
+  return o;
+}

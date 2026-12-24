@@ -337,6 +337,8 @@ pub struct Tracer {
     blue: wgpu::TextureView,
     /// The material graphs' pictures and the atlas they came from.
     pictures: (u64, wgpu::TextureView),
+    /// A material shows a picture, so the kernel that can draws.
+    pictured: bool,
     adaptive: bool,
     emitters: upload::Emitters,
     caustics: photons::Caustics,
@@ -511,7 +513,7 @@ pub(crate) fn check_key(adapter: &str, driver: &str, path: Path, cpu: bool) -> S
         adapter,
         driver,
         env!("CARGO_PKG_VERSION"),
-        &pipelines::trace_source(path, cpu),
+        &pipelines::trace_source(path, cpu, false),
         include_str!("../resolve.wgsl"),
         include_str!("../resolve_bloom.wgsl"),
         &format!("{} {} {}", crate::selfcheck::W, crate::selfcheck::H, crate::selfcheck::CPU_SPP),
@@ -669,6 +671,7 @@ impl Tracer {
             funda: std::sync::OnceLock::new(),
             blue,
             pictures,
+            pictured: false,
             adaptive: false,
         };
         t.resize(64, 64);
@@ -791,7 +794,6 @@ impl Tracer {
         }
     }
 
-    #[doc(hidden)]
     /// The pictures the material graphs sample. A new set starts the picture over.
     pub fn set_pictures(&mut self, atlas: &crate::pictures::Atlas) {
         if self.pictures.0 != atlas.key {
@@ -801,6 +803,7 @@ impl Tracer {
         }
     }
 
+    #[doc(hidden)]
     pub fn set_estimator(&mut self, e: Estimator) {
         if e != self.estimator {
             self.estimator = e;

@@ -16,9 +16,12 @@ pub(super) struct Emitters {
     pub(super) total: f32,
 }
 
+/// A material's place, its program and the box its pictures are projected from.
+type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2]);
+
 /// The graph programs after the materials, a material's ten rows at a time, each material told where its own starts.
 /// A program is stored per body, with the box its pictures are projected from.
-fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[(usize, &[[f32; 4]], [[f32; 3]; 2])]) {
+fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
     for (at, program, [lo, hi]) in graphs {
         let mut program = program.to_vec();
         for k in 0..3 {
@@ -44,6 +47,11 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[(usize, &[[f32; 4]], [[f
         }
         mats[*at].graph = [f32::from_bits(first), 1.0, 0.0, 0.0];
     }
+}
+
+/// Whether a graph program has a Picture op: after its header each instruction's first row starts with its op.
+fn shows_picture(program: &[[f32; 4]]) -> bool {
+    program.iter().skip(1).step_by(2).any(|r| r[0] == crate::GRAPH_PICTURE_OP)
 }
 
 fn own_box(points: &[[f32; 3]]) -> [[f32; 3]; 2] {
@@ -184,7 +192,7 @@ impl Tracer {
         let mut rows: Vec<GpuInst> = vec![];
         let mut mats: Vec<GpuMaterial> = vec![];
         let mut emitting: Vec<(u32, u32, f32)> = vec![];
-        let mut graphs: Vec<(usize, &[[f32; 4]], [[f32; 3]; 2])> = vec![];
+        let mut graphs: Vec<Graph> = vec![];
         let insts = self.scene.instances();
         let mut bounds: Option<[[f32; 3]; 2]> = None;
         let mut glass = vec![];
@@ -244,6 +252,10 @@ impl Tracer {
                     .map(|(k, m)| (at + k, m.graph.as_slice(), own)),
             );
             mats.extend(body);
+        }
+        self.pictured = graphs.iter().any(|g| shows_picture(g.1));
+        if self.pictured {
+            self.pipes.need_pictures(&self.device, self.path, self.cpu);
         }
         append_graphs(&mut mats, &graphs);
         self.bounds = bounds;
