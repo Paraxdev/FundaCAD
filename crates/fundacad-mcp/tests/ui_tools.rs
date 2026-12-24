@@ -173,6 +173,22 @@ fn a_server_whose_client_left_lets_the_app_copy_close_itself() {
     assert!(closed.is_file(), "the harness was killed while it closed");
 }
 
+#[test]
+fn the_app_copy_saves_every_file_asked_for_before_the_client_left() {
+    let work = tempfile::tempdir().unwrap();
+    let files = ["one", "two", "three"].map(|n| work.path().join(format!("{n}.funda")));
+    let mut mcp = standalone(&[("FAKE_HARNESS_SAVES", "1")]);
+    assert!(!mcp.call("ui_open", json!({})).is_error);
+    for file in &files {
+        mcp.ask("ui_do", json!({"steps": [{"do": "save_as", "path": file.to_string_lossy()}]}));
+    }
+    mcp.hang_up();
+    assert!(mcp.exited_within(Duration::from_secs(40)), "{}", mcp.log());
+    for file in &files {
+        assert!(file.is_file(), "{} was lost\n{}", file.display(), mcp.log());
+    }
+}
+
 fn wait_gone(pid: u32) -> bool {
     let deadline = Instant::now() + Duration::from_secs(20);
     while Instant::now() < deadline {
