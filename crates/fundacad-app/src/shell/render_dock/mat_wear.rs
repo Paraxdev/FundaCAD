@@ -110,6 +110,7 @@ fn slide_row(t: &Theme, vp: &Entity<Viewport>, id: &str, s: Slide, now: f32, cx:
             let (vp, id, step) = (vp.clone(), id.clone(), step.clone());
             let commit = Rc::new(move |v, cx: &mut App| {
                 let id = id.clone();
+                vp.update(cx, |v, _| v.close_step());
                 write(&vp, step.clone(), true, move |d| wear::set(d, &id, s, v), cx)
             });
             value_field::begin(value_field::Entry::new(field_id.clone(), format!("{now:.2}"), (lo, hi), commit), cx);

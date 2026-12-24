@@ -98,3 +98,31 @@ fn each_drag_of_a_wear_slider_is_one_undo_step(app: &mut TestAppContext) {
         }
     }
 }
+
+#[gpui::test]
+fn a_typed_value_after_a_drag_is_an_undo_step_of_its_own(app: &mut TestAppContext) {
+    let Some((_files, vp, cx)) = test_app::open(app, None) else { return };
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(2400.)));
+    let start = json!({"id": "m-a", "name": "A", "color": "#336699", "wearAmount": 0.05});
+    let mut doc = crate::files::new_document();
+    doc.insert("materials".into(), json!([start.clone()]));
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    cx.update(|window, cx| crate::commands::run("materials", window, cx));
+    cx.run_until_parked();
+    click("rd-mat-m-a", cx);
+    let undo = if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" };
+    for name in ["rd-val-wear-wearAmount", "rd-val-bsdf-roughness"] {
+        drag(name, 110.0, 80.0, cx);
+        let dragged = entry(&vp, cx);
+        drag(name, 60.0, 40.0, cx);
+        let again = entry(&vp, cx);
+        typed(name, "0.93", cx);
+        let last = entry(&vp, cx);
+        assert!(dragged != start && again != dragged && last != again, "{name}: {dragged}, {again}, {last}");
+        for want in [&again, &dragged, &start] {
+            cx.simulate_keystrokes(undo);
+            cx.run_until_parked();
+            assert_eq!(&entry(&vp, cx), want, "{name}");
+        }
+    }
+}
