@@ -360,6 +360,7 @@ fn toast_card(
             let wash = t.accent_wash;
             let link = div()
                 .id(("toast-action", id))
+                .debug_selector(|| "toast-action".into())
                 .flex_none()
                 .px(px(S_2))
                 .rounded(px(R_MD))

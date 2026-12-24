@@ -191,7 +191,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
   var o = ph.o;
   var d = ph.d;
   var bent = false;
-  var channel = 3u;
+  var hue = -1.0;
   var touch_o = vec3f(0.0);
   var touch_inst = 0u;
   var touch_t = 0.0;
@@ -243,22 +243,27 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
     if (m.coat.x > 0.0 && rnd() < m.coat.x * schlick(vec3f(0.04), 1.0, nv).x) {
       d = reflect(d, vndf(ns, v, max(m.coat.y * m.coat.y, 1e-4)));
       if (dot(d, ng) <= 0.0) { return; }
+      thr *= g1(dot(ns, d), max(m.coat.y * m.coat.y, 1e-4));
       o = p + ng * eps;
       continue;
     }
     var ior = m.pbr.w;
     if (m.coat.z > 0.0) {
-      if (channel == 3u) {
-        channel = min(u32(rnd() * 3.0), 2u);
-        thr *= select(vec3f(0.0), vec3f(3.0), vec3u(channel) == vec3u(0u, 1u, 2u));
+      if (hue < 0.0) {
+        hue = rnd();
+        thr *= hue_rgb(hue);
       }
-      ior += (f32(channel) - 1.0) * (ior - 1.0) * 0.025 * m.coat.z;
+      ior = hue_iors(ior, m.coat.z, vec4f(hue)).x;
     }
     let thin = (flags & THIN) != 0u;
     let eta = select(select(ior, 1.0 / ior, sf.front), 1.0 / ior, thin);
     let rough = alpha >= 1e-3;
     let hm = select(vndf(ns, v, alpha), ns, !rough);
-    if (rnd() < fresnel(dot(v, hm), eta)) {
+    let gain = film_gain(m.film.xy, m.pbr.w);
+    let ci = dot(v, hm);
+    let reflects = rnd() < glass_chance(ci, eta, gain);
+    if (m.film.x > 0.0) { thr *= film_share(m.film.xy, gain, ci, eta, !reflects); }
+    if (reflects) {
       d = reflect(d, hm);
       o = p + ng * eps;
     } else if (thin) {
@@ -268,7 +273,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
       thr *= albedo;
       touch_o = p + ng * eps;
       touch_inst = h.inst;
-      touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
+      touch_t = touch_reach(d, ng, eps);
     } else {
       d = refract(d, hm, eta);
       if (dot(d, d) < 1e-8) {
@@ -279,7 +284,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
         if (sf.front) { thr *= albedo; } else {
           touch_o = p + ng * eps;
           touch_inst = h.inst;
-          touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
+          touch_t = touch_reach(d, ng, eps);
         }
       }
     }

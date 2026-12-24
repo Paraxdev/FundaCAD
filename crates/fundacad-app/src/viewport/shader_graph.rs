@@ -186,8 +186,8 @@ pub const SPECS: [Spec; 15] = [
 
 /// The material's public inputs in the order the node and the Material tab both show them. Each unlinked one is a
 /// field of the material, see [`principled_store`], and its range is the field's.
-const PRINCIPLED_INPUTS: [Input; 13] = {
-    use super::material::{IOR, METALNESS, ROUGHNESS, TINT_DEPTH, TINT_DEPTH_RANGE};
+const PRINCIPLED_INPUTS: [Input; 16] = {
+    use super::material::{FILM_IOR, IOR, METALNESS, ROUGHNESS, TINT_DEPTH, TINT_DEPTH_RANGE};
     let (dlo, dhi) = TINT_DEPTH_RANGE;
     [
         typed("baseColor", Socket::Color),
@@ -202,6 +202,9 @@ const PRINCIPLED_INPUTS: [Input; 13] = {
         typed("subsurfaceRadius", Socket::Color),
         float("emission", 0.0, 1.0, 0.0),
         float("coat", 0.0, 1.0, 0.0),
+        float("coatRoughness", 0.0, 1.0, 0.0),
+        float("film", 0.0, 1000.0, 0.0),
+        float("filmIor", 1.0, 2.5, FILM_IOR),
         typed("normal", Socket::Vector),
     ]
 };
@@ -288,6 +291,9 @@ pub fn principled_field(key: &str) -> Option<Field> {
         "subsurface" => Field::Subsurface,
         "emission" => Field::Emission,
         "coat" => Field::Coat,
+        "coatRoughness" => Field::CoatRoughness,
+        "film" => Field::Film,
+        "filmIor" => Field::FilmIor,
         "dispersion" => Field::Dispersion,
         _ => return None,
     })
@@ -841,8 +847,12 @@ pub mod layout {
     }
 
     /// Input groups that fold under their lead row: the lead stays, the rest show only when open.
-    pub const GROUPS: &[(&str, &[&str])] =
-        &[("transmission", &["ior", "dispersion", "tint", "tintDepth"]), ("subsurface", &["subsurfaceRadius"])];
+    pub const GROUPS: &[(&str, &[&str])] = &[
+        ("transmission", &["ior", "dispersion", "tint", "tintDepth"]),
+        ("subsurface", &["subsurfaceRadius"]),
+        ("coat", &["coatRoughness"]),
+        ("film", &["filmIor"]),
+    ];
 
     /// The group `key` leads, if it leads one this node has.
     pub fn group(n: &Node, key: &str) -> Option<&'static [&'static str]> {

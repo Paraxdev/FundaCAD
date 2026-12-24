@@ -61,18 +61,21 @@ const fn num_field(key: &'static str, lo: f64, hi: f64, default: f64) -> Field {
     Field::Num { key, lo, hi, default: Some(default) }
 }
 
-pub const FIELDS: [Field; 17] = [
+pub const FIELDS: [Field; 20] = [
     num_field("metalness", 0.0, 1.0, 0.1),
     num_field("roughness", 0.0, 1.0, 0.55),
     num_field("opacity", 0.0, 1.0, 1.0),
     num_field("emissive", 0.0, 1.0, 0.0),
     num_field("clearcoat", 0.0, 1.0, 0.0),
+    num_field("clearcoatRoughness", 0.0, 1.0, 0.0),
     num_field("ior", 1.0, 2.5, 1.5),
     Field::Num { key: "thickness", lo: 0.0, hi: 200.0, default: None },
     Field::Hex("attenuationColor"),
     num_field("attenuationDistance", 0.0, 1000.0, 0.0),
     num_field("dispersion", 0.0, 10.0, 0.0),
     num_field("iridescence", 0.0, 1.0, 0.0),
+    num_field("iridescenceThickness", 0.0, 1000.0, 0.0),
+    num_field("iridescenceIor", 1.0, 2.5, 1.33),
     Field::Hex("specularColor"),
     num_field("sheen", 0.0, 1.0, 0.0),
     num_field("anisotropy", 0.0, 1.0, 0.0),
@@ -82,7 +85,7 @@ pub const FIELDS: [Field; 17] = [
 ];
 
 /// Every key normalizeMaterial reads; any other key in a stored material rides through untouched.
-pub const KNOWN_KEYS: [&str; 25] = [
+pub const KNOWN_KEYS: [&str; 28] = [
     "id",
     "name",
     "color",
@@ -93,12 +96,15 @@ pub const KNOWN_KEYS: [&str; 25] = [
     "opacity",
     "emissive",
     "clearcoat",
+    "clearcoatRoughness",
     "ior",
     "thickness",
     "attenuationColor",
     "attenuationDistance",
     "dispersion",
     "iridescence",
+    "iridescenceThickness",
+    "iridescenceIor",
     "specularColor",
     "surface",
     "surfaceGraph",

@@ -404,6 +404,8 @@ pub struct Viewport {
     /// A new mesh landed, the next paint picks again under a resting pointer.
     repick: bool,
     material_aim: Option<(usize, u32)>,
+    /// The document and selection the panel last said "went on faces" for, once per selection.
+    pub material_told: Option<(u64, u64)>,
     push: Option<Push>,
     /// The parameter a face drag changes, by the parameter whose expression rests on more than one, as last asked.
     free_picks: std::collections::HashMap<String, String>,
@@ -525,6 +527,7 @@ impl Viewport {
             hover: None,
             repick: false,
             material_aim: None,
+            material_told: None,
             push: None,
             free_picks: Default::default(),
             move_preview: None,
@@ -2077,6 +2080,8 @@ impl Render for Viewport {
                             this.env_load(cx);
                             if !dragging {
                                 this.material_aim_clear(cx);
+                            } else {
+                                this.material_reaim(window.mouse_position(), &window.modifiers(), cx);
                             }
                             if this.tick(reduce) {
                                 let id = cx.entity_id();

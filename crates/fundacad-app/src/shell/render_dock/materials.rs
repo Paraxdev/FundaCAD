@@ -10,8 +10,10 @@ mod tests;
 mod dispose_tests;
 #[path = "mat_library.rs"]
 pub(super) mod mat_library;
+#[path = "mat_target.rs"]
+mod mat_target;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -111,7 +113,7 @@ fn focus(v: &Viewport, library: &[Value], cx: &App) -> (Rows, Option<String>, Op
     let have: Vec<String> = library.iter().filter_map(material::id_of).map(str::to_string).collect();
     let mut picks = mat_library::picks(cx);
     picks.keep(&have);
-    let (bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
+    let (bodies, faces) = picked(v, cx);
     let worn = if faces.is_empty() { worn_by(v.doc(), &bodies) } else { worn_by_faces(v.doc(), &faces) };
     let one = match picks.keys.len() {
         0 => worn.clone(),
@@ -120,7 +122,14 @@ fn focus(v: &Viewport, library: &[Value], cx: &App) -> (Rows, Option<String>, Op
     (picks, one, worn)
 }
 
-/// What Apply dresses: the picked faces when there are any, else the picked bodies, with the words its label takes.
+/// The bodies and faces selected, as the switch over the tab takes them.
+fn picked(v: &Viewport, cx: &App) -> (Vec<String>, Vec<(String, u32)>) {
+    let (bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
+    mat_target::redirect(bodies, faces, v, cx)
+}
+
+/// What Apply dresses: the picked faces with their bands when there are any, else the picked bodies, with the words
+/// its label takes.
 pub(super) struct Targets {
     pub faces: Vec<(String, u32)>,
     pub bodies: Vec<String>,
@@ -128,12 +137,13 @@ pub(super) struct Targets {
     pub n: usize,
 }
 
-pub(super) fn targets(v: &Viewport) -> Targets {
-    let (bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
+pub(super) fn targets(v: &Viewport, cx: &App) -> Targets {
+    let (bodies, faces) = picked(v, cx);
+    let faces = face_targets(v, &faces);
     let (what, n) = match (faces.len(), bodies.len()) {
         (0, 0) => ("selection", 0),
         (0, n) => ("body", n),
-        (_, _) => ("face", face_targets(v, &faces).len()),
+        (n, _) => ("face", n),
     };
     Targets { faces, bodies, what, n }
 }
@@ -154,9 +164,10 @@ pub fn selected_bodies(picks: &[Pick]) -> Vec<String> {
 /// The faces the selection holds, once each, as FundaCAD 1's viewport.getSelectedFaceIds.
 pub fn selected_faces(picks: &[Pick]) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = Vec::new();
+    let mut seen = HashSet::new();
     for p in picks {
         if let Pick::Face { body, face, .. } = p {
-            if !out.iter().any(|(b, f)| b == body && f == face) {
+            if seen.insert((body.as_str(), *face)) {
                 out.push((body.clone(), *face));
             }
         }
@@ -199,13 +210,14 @@ pub fn usage<'a>(
 /// cylinder the kernel split in two is dressed whole.
 fn face_targets(v: &Viewport, faces: &[(String, u32)]) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = Vec::new();
+    let mut seen = HashSet::new();
     for (body, face) in faces {
         let band = match v.bodies().iter().find(|b| &b.id == body) {
             Some(b) => material_drop::face_band(&b.fields, *face),
             None => vec![*face],
         };
         for f in band {
-            if !out.iter().any(|(b, x)| b == body && *x == f) {
+            if seen.insert((body.as_str(), f)) {
                 out.push((body.clone(), f));
             }
         }
@@ -219,17 +231,25 @@ fn apply_faces(viewport: &Entity<Viewport>, faces: Vec<(String, u32)>, id: Optio
     }
     viewport.update(cx, |v, cx| {
         let faces = face_targets(v, &faces);
+        let (on, put) = (faces.clone(), id.clone());
         let edited = v.edit_step(
             None,
             Some(t_("render.tab.material")),
             move |d| {
-                material::assign_faces(d, &faces, id.as_deref());
+                material::assign_faces(d, &on, put.as_deref());
                 Ok(())
             },
             cx,
         );
-        if let Err(e) = edited {
-            log::warn!("material: not applied to faces: {e}");
+        match (edited, id) {
+            (Err(e), _) => log::warn!("material: not applied to faces: {e}"),
+            (Ok(_), Some(id)) => {
+                let selection = Some((v.opened(), v.selection_revision()));
+                if v.material_told != selection && v.say_on_faces(&faces, &id, cx) {
+                    v.material_told = selection;
+                }
+            }
+            (Ok(_), None) => {}
         }
     });
 }
@@ -282,17 +302,20 @@ fn apply(viewport: &Entity<Viewport>, bodies: Vec<String>, id: Option<String>, c
         return;
     }
     viewport.update(cx, |v, cx| {
+        let (on, put) = (bodies.clone(), id.clone());
         let edited = v.edit_step(
             None,
             Some(t_("render.tab.material")),
             move |d| {
-                material::assign(d, &bodies, id.as_deref());
+                material::assign(d, &on, put.as_deref());
                 Ok(())
             },
             cx,
         );
-        if let Err(e) = edited {
-            log::warn!("material: not applied: {e}");
+        match (edited, id) {
+            (Err(e), _) => log::warn!("material: not applied: {e}"),
+            (Ok(_), Some(id)) => v.say_faces_kept(&bodies, &id, cx),
+            (Ok(_), None) => {}
         }
     });
 }
@@ -416,7 +439,8 @@ impl Shell {
             Rc::new(library.iter().filter(|m| shows(m)).filter_map(material::id_of).map(str::to_string).collect());
         let used_ids: Rc<Vec<String>> =
             Rc::new(shown_ids.iter().filter(|id| usage.contains_key(*id)).cloned().collect());
-        let target = targets(v);
+        let target = targets(v, cx);
+        let target_line = mat_target::line(&self.viewport, v, t, &target);
         let tiles = library.iter().filter(|m| shows(m)).filter_map(|m| {
             let id = material::id_of(m)?.to_string();
             let f = material::finish_of(m)?;
@@ -573,6 +597,7 @@ impl Shell {
         }) {
             let id = material::id_of(m).unwrap_or_default();
             let shown = previews::shown(scope, id, key_of(id), cx);
+            out.extend(mat_target::reach_line(v, t, &target, id, material::name_of(m)));
             out.push(self.material_fields(t, m, &f, shown, bloom_on, cx).into_any_element());
         }
 
@@ -654,7 +679,10 @@ impl Shell {
             .border_t_1()
             .border_color(t.line)
             .children(out);
-        vec![library_pane, details.into_any_element(), apply_row.into_any_element()]
+        target_line
+            .into_iter()
+            .chain([library_pane, details.into_any_element(), apply_row.into_any_element()])
+            .collect()
     }
 
     /// RenderMaterials.vue's "N materials picked": what can be done to several at once.

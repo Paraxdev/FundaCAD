@@ -97,6 +97,7 @@ fn bounce_key(bytes: &[u8], stride: usize, u: &Uniforms, extra: &[u32]) -> u64 {
             b.optics,
             b.scatter,
             b.absorb,
+            b.film,
             [0.0, 0.0, b.selected[2], b.selected[3]],
         ];
         parts.as_flattened().iter().chain(b.place.as_flattened()).for_each(|v| v.to_bits().hash(&mut h));
@@ -295,6 +296,7 @@ pub(crate) fn studio_source_with(area_lights: bool) -> String {
         area,
         include_str!("hdr.wgsl"),
         fundacad_tracer::GRAPH_WGSL,
+        fundacad_tracer::FILM_WGSL,
     ];
     parts.join("\n")
 }
@@ -323,6 +325,7 @@ struct BodyUniforms {
     optics: [f32; 4],
     scatter: [f32; 4],
     absorb: [f32; 4],
+    film: [f32; 4],
     /// The rows of the affine that carries the body during a Move drag, identity otherwise.
     place: [[f32; 4]; 3],
     /// The material graph's program, [`super::shader_program`].
@@ -1769,8 +1772,8 @@ impl Renderer {
                 };
                 glowing[i] = dim > 0.0 && gpu.index_count > 0;
                 let glow = [lit.fill * dim, lit.rim * dim, f32::from(u8::from(gpu.closed)), gpu.thickness];
-                let [paint, finish, optics, scatter, absorb] =
-                    overlay.materials.get(i).copied().unwrap_or([[0.0; 4]; 5]);
+                let [paint, finish, optics, scatter, absorb, film] =
+                    overlay.materials.get(i).copied().unwrap_or([[0.0; 4]; 6]);
                 let offset = moved.extend(i as f32).into();
                 let u = BodyUniforms {
                     offset,
@@ -1784,13 +1787,14 @@ impl Renderer {
                     optics,
                     scatter,
                     absorb,
+                    film,
                     place,
                     graph: overlay.graphs.get(i).copied().unwrap_or_default().0,
                 };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();
                 let graphs = overlay.face_graphs.get(i).map_or(&[][..], Vec::as_slice);
-                for (k, ((_, [paint, finish, optics, scatter, absorb]), (_, slot))) in
+                for (k, ((_, [paint, finish, optics, scatter, absorb, film]), (_, slot))) in
                     worn.zip(&face_slots[i]).enumerate()
                 {
                     let u = BodyUniforms {
@@ -1800,6 +1804,7 @@ impl Renderer {
                         optics: *optics,
                         scatter: *scatter,
                         absorb: *absorb,
+                        film: *film,
                         ..u
                     };
                     pack_body_uniform(&mut self.body_uniform_bytes, stride, *slot, &u);

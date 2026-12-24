@@ -177,6 +177,7 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
         ("optics", offset_of!(BodyUniforms, optics)),
         ("scatter", offset_of!(BodyUniforms, scatter)),
         ("absorb", offset_of!(BodyUniforms, absorb)),
+        ("film", offset_of!(BodyUniforms, film)),
         ("place", offset_of!(BodyUniforms, place)),
         ("graph", offset_of!(BodyUniforms, graph)),
     ];
@@ -282,7 +283,7 @@ fn face_runs_follow_the_triangles_of_each_face_in_index_order() {
 
 #[test]
 fn dressed_faces_take_slots_after_the_bodies() {
-    let rows = [[0.25; 4]; 5];
+    let rows = [[0.25; 4]; 6];
     let worn = vec![vec![], vec![(5, rows), (9, rows)], vec![], vec![(2, rows)]];
     assert_eq!(face_slots(4, &worn), vec![vec![], vec![(5, 4), (9, 5)], vec![], vec![(2, 6)]]);
     assert_eq!(face_slots(3, &[]), vec![vec![], vec![], vec![]]);
@@ -351,7 +352,7 @@ fn a_rendered_picture_keeps_the_scene_and_its_analysis_and_drops_every_editing_o
         triad: [mark.clone(), mark.clone()],
         sketches: mark.clone(),
         clip: Some([0.0, 0.0, 1.0, 2.0]),
-        materials: vec![[[0.5; 4]; 5]],
+        materials: vec![[[0.5; 4]; 6]],
         accent: 7,
         stress: Some(stress.clone()),
         ref_images: vec![image.clone()],
@@ -488,7 +489,7 @@ fn only_the_camera_a_move_drag_and_the_overlays_over_the_history_count_as_motion
             false,
             false,
         ),
-        ("materials", Camera::default(), overlay(&|o| o.materials = vec![[[0.5; 4]; 5]]), false, false),
+        ("materials", Camera::default(), overlay(&|o| o.materials = vec![[[0.5; 4]; 6]]), false, false),
         ("hover", Camera::default(), overlay(&|o| o.hover[0] = Some((0, 1, false, 1.0))), false, false),
         ("stretch", Camera::default(), overlay(&|o| o.stretch = Some((0, Vec3::Z))), false, false),
         ("shade", Camera::default(), overlay(&|o| o.shade = Some([1.0; 4])), false, false),

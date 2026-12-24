@@ -243,7 +243,7 @@ pub(super) fn tile_menu(vp: &Entity<Viewport>, id: &str, at: Point<Pixels>, wind
     let n = ids.len();
     let mut rows: Vec<MenuRow> = Vec::new();
     if n == 1 {
-        let tg = targets(vp.read(cx));
+        let tg = targets(vp.read(cx), cx);
         let (v, mid) = (vp.clone(), id.to_string());
         let (faces, bodies) = (tg.faces.clone(), tg.bodies.clone());
         let apply = MenuItem::call(tr!("render.mat.applyTo", what = tg.what, n = tg.n), move |_, cx| {

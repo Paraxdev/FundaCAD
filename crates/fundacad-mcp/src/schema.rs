@@ -76,7 +76,10 @@ Fields:
   attenuationDistance: mm until light has fully taken that color, 0 is never
   dispersion: 0 to 10, the rainbow fire of a cut gem, needs some thickness
   scatterDistance: mm until light inside has scattered, for frosted or milky material, 0 is clear
-  iridescence: 0 to 1, thin film rainbow like an oil slick
+  clearcoatRoughness: 0 to 1, how matte the clearcoat is, 0 is a gloss
+  iridescenceThickness: 0 to 1000, nm of a thin film whose colors shift with the angle, 0 is none. About 300 to 500 for a soap film or an oil slick, 20 to 60 with iridescenceIor 2.4 for heat tinted steel
+  iridescenceIor: 1 to 2.5, how much that film bends light, 1.33 when left out
+  iridescence: 0 to 1, the film's strength in FundaCAD 1, not drawn by this version
   specularColor: "#rrggbb" tint of a non-metal's highlight, white when left out
   sheen: 0 to 1, soft rim at grazing angles, velvet or cloth
   anisotropy: 0 to 1, highlights stretched one way, brushed metal or print layer lines
@@ -90,7 +93,7 @@ Node types:
   ramp (params colorA, colorB, input t), colorramp (param stops "0:#000000;1:#ffffff", input t) turn a number into a color.
   mix (inputs a, b, t), math (inputs a, b, param op: add, subtract, multiply, min, max, pow) combine numbers.
   rgb (param color) gives a color, value (param value) gives a number, bump (input height; params strength, distance) gives a normal.
-  principled is the Material node: its unlinked inputs are the material's own fields, a link replaces one (baseColor takes a color; metallic, roughness, ior, transmission, subsurface, emission and coat take numbers; normal takes bump).
+  principled is the Material node: its unlinked inputs are the material's own fields, a link replaces one (baseColor takes a color; metallic, roughness, ior, transmission, subsurface, emission, coat, coatRoughness, film and filmIor take numbers; normal takes bump).
   output (input surface from principled; older graphs also roughness, bump, color with params roughAmount, bumpAmount, colorAmount, 0 to 1) is the one sink, shown as Surface out.
   A node may carry x, y (its place in the node editor) and muted: true.
 

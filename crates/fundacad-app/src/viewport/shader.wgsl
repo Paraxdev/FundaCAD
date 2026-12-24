@@ -39,6 +39,8 @@ struct Body {
   scatter: vec4<f32>,
   // the glass's linear absorption colour, w the distance it takes, 0 for none
   absorb: vec4<f32>,
+  // the thin film's thickness in nm, 0 for none, and its index, the coat's roughness
+  film: vec4<f32>,
   // rows of the affine a Move drag carries the body by, identity otherwise
   place: array<vec4<f32>, 3>,
   // the material graph's program, graph.wgsl
