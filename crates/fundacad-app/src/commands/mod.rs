@@ -184,7 +184,7 @@ pub fn run_later(id: impl Into<SharedString>, window: &Window, cx: &mut App) {
 
 /// FC1 actionTables.ts NON_REPEATABLE plus FC2's own ids: file, view, navigation and step commands.
 #[rustfmt::skip]
-const NOT_REPEATED: &[&str] = &[
+pub(crate) const NOT_REPEATED: &[&str] = &[
     "save-as", "about", "check-updates", "console", "escape", "home", "issues", "plugins",
     "new", "open", "save", "saveas", "export", "import", "insert-document", "welcome", "ta-publish", "undo", "redo",
     "compute-all", "shortcut-help", "preferences", "accessibility-settings", "interface-size-up",

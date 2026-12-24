@@ -42,6 +42,7 @@ mod sketch;
 #[cfg(test)]
 mod sketch_tab_tests;
 pub(crate) mod status;
+mod step;
 mod stress;
 #[cfg(test)]
 pub(crate) mod test_app;
@@ -99,6 +100,7 @@ pub struct Shell {
     focus: FocusHandle,
     /// The Geometry tab's, so Delete and F2 leave the Items tree alone from there.
     geo_focus: FocusHandle,
+    step: step::Step,
     described: Option<describe::Dialog>,
     bench: crate::workbench::Bench,
     params: Entity<params::ParamsPanel>,
@@ -231,6 +233,7 @@ impl Shell {
         .detach();
         view_controls::install(&viewport, cx);
         regions::install(cx.weak_entity(), cx);
+        step::install(&cx.weak_entity(), cx);
         describe::install(&viewport, cx.weak_entity(), cx);
         render_dock::install(&viewport, cx);
         canvas_menu::install(&viewport, window, cx);
@@ -258,6 +261,7 @@ impl Shell {
             timeline: timeline::Timeline::restored(),
             focus: cx.focus_handle(),
             geo_focus: cx.focus_handle(),
+            step: Default::default(),
             described: None,
             bench,
             params,
@@ -439,6 +443,7 @@ impl Render for Shell {
         render_dock::ramp_editor::sweep(cx);
         regions::begin_frame(cx);
         self.ensure_fields(window, cx);
+        self.step_follow(window, cx);
         self.suppressible.set(!self.picked_steps(cx).is_empty());
         self.viewport.update(cx, |v, cx| {
             v.set_background(crate::prefs::viewport_bg(t), cx);
@@ -617,7 +622,11 @@ impl Render for Shell {
             .key_context(crate::commands::key_context(cx))
             .on_action(crate::commands::on_run)
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
-            .capture_any_mouse_down(|_, _, cx| regions::pressed(cx))
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                regions::pressed(cx);
+                this.step_pointer(ev.position, true, cx);
+            }))
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.step_pointer(ev.position, false, cx)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if render_dock::value_field::key(&ev.keystroke, cx)
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)

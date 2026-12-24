@@ -176,3 +176,22 @@ fn home_leaves_only_the_menu_bar_and_itself() {
     go(cx, "go-items");
     assert_eq!(said(cx), ["Items is not on screen"]);
 }
+
+/// FC1 ids FundaCAD 2 runs under another id, and the browser app's publish, which it does not have.
+#[rustfmt::skip]
+const RENAMED: &[&str] = &[
+    "welcome", "show-console", "saveas", "finish", "interface-size-up", "interface-size-down", "interface-size-reset",
+    "ta-publish",
+];
+
+#[test]
+fn every_command_of_the_table_runs() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    let mut ids: Vec<&str> = commands::keys::table().iter().map(|r| r.action).collect();
+    ids.extend(commands::NOT_REPEATED.iter().filter(|id| !RENAMED.contains(id)));
+    ids.sort();
+    ids.dedup();
+    let missing: Vec<_> = cx.update(|_, cx| ids.into_iter().filter(|id| !commands::registered(cx, id)).collect());
+    assert_eq!(missing, Vec::<&str>::new());
+}

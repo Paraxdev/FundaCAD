@@ -49,6 +49,8 @@ pub struct Picking {
     pub choice: Option<super::choice::EdgeChoice>,
     /// The edge a menu or pick list row names, drawn over everything.
     pub lit_edge: Option<(usize, usize)>,
+    /// The plane the bracket keys light.
+    pub lit_plane: Option<String>,
     /// Whether the face highlight is a row's, so clearing a row leaves another owner's highlight alone.
     lit_face: bool,
     /// The tool card's pick list row a click pinned lit.
@@ -351,11 +353,19 @@ impl Viewport {
             Some(Pick::Edge { body, edge, .. }) => self.scene.body_index(body).map(|b| (b, *edge as usize)),
             _ => None,
         };
+        let plane = match &pick {
+            Some(Pick::Plane { id }) => Some(id.clone()),
+            _ => None,
+        };
         let face = match pick {
             Some(Pick::Face { body, face, .. }) => Some((body, face)),
             Some(Pick::Body { body }) => Some((body, super::renderer::WHOLE)),
             _ => None,
         };
+        if plane != self.picking.lit_plane {
+            self.picking.lit_plane = plane;
+            cx.notify();
+        }
         if edge != self.picking.lit_edge {
             self.picking.lit_edge = edge;
             cx.notify();

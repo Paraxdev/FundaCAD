@@ -52,8 +52,37 @@ fn feature_names(doc: &Doc) -> std::collections::HashMap<String, String> {
         .collect()
 }
 
+impl GeoState {
+    pub(super) fn kind(&self) -> GeomKind {
+        self.kind
+    }
+
+    pub(super) fn filters(&self) -> Filters {
+        self.filters
+    }
+
+    pub(super) fn body(&self) -> Option<&str> {
+        self.body.as_deref()
+    }
+
+    pub(super) fn set_kind(&mut self, kind: GeomKind) {
+        if self.kind != kind {
+            *self = GeoState { kind, body: self.body.take(), cache: self.cache.take(), ..GeoState::default() };
+        }
+    }
+
+    /// Marks the row `key`, the `i`th the filter leaves, and turns to its page.
+    pub(super) fn show_row(&mut self, body: Option<&str>, key: &str, i: usize) {
+        if let Some(body) = body {
+            self.body = Some(body.to_string());
+        }
+        self.selected = Some(key.to_string());
+        self.page = i / PAGE_SIZE;
+    }
+}
+
 impl Shell {
-    fn geo_rows(&mut self, body: Option<&Arc<Body>>) -> Rc<Vec<GeomRow>> {
+    pub(super) fn geo_rows(&mut self, body: Option<&Arc<Body>>) -> Rc<Vec<GeomRow>> {
         let empty = Doc::new();
         let doc = self.source.as_ref().unwrap_or(&empty);
         let kind = self.items.geo.kind;
@@ -171,11 +200,7 @@ impl Shell {
                     .font_weight(W_SEMIBOLD)
                     .text_color(if on { t.text } else { t.text_dim })
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let g = &mut this.items.geo;
-                        if g.kind != k {
-                            *g =
-                                GeoState { kind: k, body: g.body.take(), cache: g.cache.take(), ..GeoState::default() };
-                        }
+                        this.items.geo.set_kind(k);
                         cx.notify();
                     }))
                     .child(k.label());

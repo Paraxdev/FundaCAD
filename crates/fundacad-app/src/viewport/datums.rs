@@ -36,6 +36,11 @@ impl Viewport {
         if self.mirror_shows_all_planes() {
             return super::mirror::with_origin_planes(marks);
         }
+        if let Some(lit) = self.picking.lit_plane.as_deref() {
+            if !marks.iter().any(|m| m.id() == lit) {
+                marks.extend(super::mirror::with_origin_planes(Vec::new()).into_iter().filter(|m| m.id() == lit));
+            }
+        }
         marks
     }
 
@@ -71,6 +76,7 @@ impl Viewport {
             || self.arm_planes().iter().any(|q| q == id)
             || self.mirror_picked_plane() == Some(id)
             || self.mirror_hover_plane() == Some(id)
+            || self.picking.lit_plane.as_deref() == Some(id)
             || self.sketch_ui.datum_hover.as_deref() == Some(id)
     }
 

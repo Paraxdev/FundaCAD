@@ -116,3 +116,18 @@ fn reset_all_asks_first_and_says_it_was_done() {
     let said = crate::i18n::t("shortcuts.resetPage.done");
     assert!(cx.read(crate::overlay::toasts).iter().any(|m| m.as_ref() == said));
 }
+
+#[test]
+fn the_sheet_lists_the_keys_of_the_focused_view_between_the_mouse_and_the_fixed_ones() {
+    let mut app = TestAppContext::single();
+    let cx = shortcuts(&mut app);
+    let groups = cx.read(|cx| {
+        let (rows, problems) = crate::commands::rows(cx);
+        super::groups(&rows, &problems, &[])
+    });
+    let names: Vec<_> = groups.iter().map(|g| g.name).collect();
+    let at = names.iter().position(|n| *n == "shortcuts.group.focus").expect("the group is there");
+    assert_eq!((names[at - 1], names[at + 1]), ("shortcuts.group.mouse", "shortcuts.group.always"));
+    let keys: Vec<_> = groups[at].rows.iter().map(|r| r.key.to_string()).collect();
+    assert_eq!(keys, ["] / [", "Shift+] / Shift+[", "Enter", "Space", "Esc"]);
+}

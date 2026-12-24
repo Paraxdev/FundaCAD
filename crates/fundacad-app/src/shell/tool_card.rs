@@ -40,16 +40,19 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
         v.update(cx, |v, cx| v.set_filter(v.filter().next(), cx))
     });
     let v = viewport.clone();
+    let steps = shell.clone();
     cx.intercept_keystrokes(move |e, window, cx| {
         let k = &e.keystroke;
+        if steps.update(cx, |s, cx| s.step_take_key(k, window, cx)).unwrap_or(false) {
+            return cx.stop_propagation();
+        }
         let m = k.modifiers;
         // Shift = types + on most layouts.
         let key = if m.shift && (k.key == "=" || k.key_char.as_deref() == Some("+")) { "+" } else { k.key.as_str() };
         let held = m.control || m.alt || m.platform || m.function || (m.shift && key != "+");
-        if held || typed_elsewhere(&window.context_stack()) {
-            return;
-        }
-        if v.update(cx, |v, cx| tool_key(v, key, cx)) {
+        let typing = typed_elsewhere(&window.context_stack());
+        let taken = !held && !typing && v.update(cx, |v, cx| tool_key(v, key, cx));
+        if taken || (!typing && steps.update(cx, |s, cx| s.step_key(k, window, cx)).unwrap_or(false)) {
             cx.stop_propagation();
         }
     })
