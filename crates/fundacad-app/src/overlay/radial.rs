@@ -266,9 +266,7 @@ impl Overlay {
             }))
             .on_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
                 let Some(r) = this.radial.as_mut().filter(|r| r.gesture.is_none()) else { return };
-                if r.hit(e.position).is_some() {
-                    cx.stop_propagation();
-                }
+                cx.stop_propagation();
                 let o = r.click(e.position);
                 this.radial_outcome(o, window, cx);
             }));
@@ -280,7 +278,7 @@ impl Overlay {
                 }),
             )
         });
-        Some(div().child(layer).child(deferred(ring(t, r)).with_priority(2)).into_any_element())
+        Some(div().absolute().inset_0().child(layer).child(deferred(ring(t, r)).with_priority(2)).into_any_element())
     }
 }
 
