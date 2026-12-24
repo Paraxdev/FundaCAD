@@ -140,7 +140,11 @@ impl Editor {
             return t("sketch.mode.tangentArc");
         }
         if self.gizmo.is_some() || self.gizmo_shows() {
-            return tr!("tool.move.idle", resize = true);
+            return t(match self.tool {
+                Tool::Rotate => "sketch.modify.rotateIdle",
+                Tool::Scale => "sketch.modify.scaleIdle",
+                _ => "sketch.modify.moveIdle",
+            });
         }
         if !self.clicks.is_empty() {
             match self.tool {

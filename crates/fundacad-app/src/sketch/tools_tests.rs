@@ -498,10 +498,18 @@ fn a_ctrl_gizmo_drag_adds_moved_copies_and_selects_them() {
 }
 
 #[test]
-fn the_gizmo_prompt_is_fundacad_1s() {
-    let e = gizmo_circle();
-    assert!(e.gizmo_shows());
-    assert_eq!(e.prompt(), crate::i18n::tr!("tool.move.idle", resize = true));
+fn each_gizmo_tool_says_what_works_in_a_sketch() {
+    let mut e = gizmo_circle();
+    for (tool, key) in [
+        (Tool::Move, "sketch.modify.moveIdle"),
+        (Tool::Rotate, "sketch.modify.rotateIdle"),
+        (Tool::Scale, "sketch.modify.scaleIdle"),
+    ] {
+        e.arm(tool);
+        assert!(e.gizmo_shows());
+        assert_eq!(e.prompt(), crate::i18n::t(key));
+        assert_ne!(e.prompt(), key);
+    }
 }
 
 /// A host face's outline off the origin, a 20 by 10 rectangle from (3.5, -2.25), as the view reads it from the scene.
