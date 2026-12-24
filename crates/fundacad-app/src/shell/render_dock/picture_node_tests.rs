@@ -22,7 +22,7 @@ fn the_file_row_asks_then_warns_about_a_picture_that_is_gone() {
     assert_eq!((row.text, row.warns, row.note), (t_("shader.picture.choose"), false, None));
     let hash = "0123456789abcdef0123456789abcde1";
     let g = graph(json!({"image": hash, "name": "brick wall.png"}));
-    pictures::number(hash, pictures::Use::Color);
+    assert_eq!(file_row(g.node("p").unwrap()).text, t_("shader.picture.loading"));
     pictures::load_now(&std::env::temp_dir().join("fundacad-app-test-no-such-store"));
     let row = file_row(g.node("p").unwrap());
     assert_eq!((row.text, row.warns), (t_("shader.picture.missing"), true));

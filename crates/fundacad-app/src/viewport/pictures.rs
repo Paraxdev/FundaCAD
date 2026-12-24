@@ -66,6 +66,16 @@ struct Book {
     packed: Vec<(Vec<u32>, Arc<Atlas>)>,
 }
 
+impl Book {
+    /// The picture's place, asked for when it has none yet.
+    fn slot(&mut self, hash: &str, how: Use) -> usize {
+        self.slots.iter().position(|s| s.hash == hash && s.how == how).unwrap_or_else(|| {
+            self.slots.push(Slot { hash: hash.into(), how, load: Load::Asked });
+            self.slots.len() - 1
+        })
+    }
+}
+
 static BOOK: Mutex<Book> = Mutex::new(Book { slots: vec![], revision: 0, packed: vec![] });
 
 fn book() -> MutexGuard<'static, Book> {
@@ -83,21 +93,20 @@ pub fn number(hash: &str, how: Use) -> u32 {
         return 0;
     }
     let mut b = book();
-    match b.slots.iter().position(|s| s.hash == hash && s.how == how) {
-        Some(i) if matches!(b.slots[i].load, Load::Ready(..)) => i as u32 + 1,
-        Some(_) => 0,
-        None => {
-            b.slots.push(Slot { hash: hash.into(), how, load: Load::Asked });
-            0
-        }
+    let i = b.slot(hash, how);
+    match b.slots[i].load {
+        Load::Ready(..) => i as u32 + 1,
+        _ => 0,
     }
 }
 
+/// How the picture stands. The first ask has it loaded, so a node wired to nothing tells of a missing file too.
 pub fn status(hash: &str, how: Use) -> Status {
-    let b = book();
-    let Some(i) = b.slots.iter().position(|s| s.hash == hash && s.how == how) else {
-        return if refimage::is_hash(hash) { Status::Loading } else { Status::Broken };
-    };
+    if !refimage::is_hash(hash) {
+        return Status::Broken;
+    }
+    let mut b = book();
+    let i = b.slot(hash, how);
     match &b.slots[i].load {
         Load::Asked | Load::Loading => Status::Loading,
         Load::Missing => Status::Missing,
