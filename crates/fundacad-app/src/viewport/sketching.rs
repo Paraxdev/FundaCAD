@@ -1193,6 +1193,16 @@ impl Viewport {
         out
     }
 
+    #[cfg(test)]
+    pub fn picking_plane(&self) -> bool {
+        self.sketch_ui.picking
+    }
+
+    #[cfg(test)]
+    pub fn resting(&self) -> bool {
+        !self.win.motion.moving()
+    }
+
     pub fn sketching(&self) -> bool {
         self.sketch.is_some()
     }

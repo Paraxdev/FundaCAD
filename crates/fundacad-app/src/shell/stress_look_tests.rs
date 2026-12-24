@@ -167,5 +167,5 @@ fn the_shortcuts_work_again_once_the_panel_closes_with_bands_focused() {
     key(cx, "escape");
     assert!(!cx.update(|_, cx| panel.read(cx).open));
     key(cx, "r");
-    assert!(cx.update(|_, cx| viewport.read(cx).sketching()), "R starts a sketch");
+    assert!(cx.update(|_, cx| viewport.read(cx).picking_plane()), "R asks for a plane");
 }
