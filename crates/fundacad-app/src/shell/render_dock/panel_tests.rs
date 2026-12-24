@@ -512,6 +512,9 @@ fn the_library_keeps_its_height_and_a_whole_row_of_tiles_whatever_is_used(app: &
             assert!(tile.top() >= pane.top() && tile.bottom() <= pane.bottom(), "{why}");
             assert_eq!(cx.debug_bounds("rd-used-m-a").is_some(), used > 0, "{why}");
         }
+        let (next, pane) = (cx.debug_bounds("rd-mat-m-c").unwrap(), cx.debug_bounds("rd-library").unwrap());
+        let clear = f32::from(pane.bottom() - next.top()) - super::materials::mat_tiles::LIBRARY_FADE;
+        assert!((14.0..60.0).contains(&clear), "{clear} px of the next row show over the fade at {height}");
         click("rd-mat-search", cx);
         cx.simulate_keystrokes("z z");
         redraw(cx);

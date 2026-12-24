@@ -15,9 +15,11 @@ use crate::theme::{Theme, R_PILL, S_1, S_3, S_6};
 
 const SETTING: &str = "materialPanel";
 /// The first row of tiles shows at least a part of its pictures.
-const MIN_LIBRARY: f32 = ABOVE_TILES + S_1 + TILE_PICTURE * PEEK;
-/// The least of a picture that is shown, as a share of its height.
-const PEEK: f32 = 0.1;
+const MIN_LIBRARY: f32 = ABOVE_TILES + S_1 + TILE_PICTURE * LEAST_PEEK;
+/// How much of the next row's pictures says that there is more, as a share of their height, and the least where the
+/// window is low.
+const PEEK: f32 = 0.3;
+const LEAST_PEEK: f32 = 0.1;
 /// What the title bar, the tabs, the head, a few fields and the foot need under the library.
 const BELOW_LIBRARY: f32 = 470.;
 const DIVIDER_H: f32 = 12.;
@@ -126,8 +128,8 @@ pub(super) fn library_height(cx: &App) -> f32 {
     match cx.try_global::<Kept>().and_then(|k| k.library) {
         Some(h) => h.clamp(MIN_LIBRARY, most),
         None => {
-            let row = ABOVE_TILES + TILE_H + TILE_GAP + S_1 + TILE_PICTURE * PEEK;
-            let least = if row <= most { row } else { MIN_LIBRARY };
+            let row = |peek: f32| ABOVE_TILES + TILE_H + TILE_GAP + S_1 + TILE_PICTURE * peek;
+            let least = if row(LEAST_PEEK) <= most { row(PEEK).min(most) } else { MIN_LIBRARY };
             whole_labels((window * 0.33).clamp(least, most), ABOVE_TILES).min(most)
         }
     }

@@ -23,7 +23,7 @@ pub(super) mod mat_state;
 #[path = "mat_target.rs"]
 mod mat_target;
 #[path = "mat_tiles.rs"]
-mod mat_tiles;
+pub(super) mod mat_tiles;
 
 use std::collections::{HashMap, HashSet};
 
@@ -37,7 +37,7 @@ use super::previews::{
     key::{appearance_key, wide},
     Scope,
 };
-use super::{faded, hint, pane, source_picker, Shell};
+use super::{faded, hint, pane, source_picker, Shell, FADE_H};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
 use crate::theme::{Theme, S_0};
@@ -384,7 +384,7 @@ impl Shell {
             .pt(px(S_0))
             .when_some(cx.try_global::<mat_state::Fields>(), |d, f| d.track_scroll(&f.scroll))
             .children(rows);
-        out.push(faded(t.float_bg_solid, [details.into_any_element()]).into_any_element());
+        out.push(faded(t.float_bg_solid, FADE_H, [details.into_any_element()]).into_any_element());
         out.push(self.foot(t, &tab, cx));
         out
     }

@@ -505,8 +505,8 @@ fn pane(id: impl Into<SharedString>) -> Stateful<Div> {
         .gap(px(SECTION_GAP))
 }
 
-/// A `pane` whose content fades into `bg` at the lower edge.
-fn faded(bg: Rgb, panes: impl IntoIterator<Item = AnyElement>) -> Div {
+/// A `pane` whose content fades into `bg` over the last `h` at the lower edge.
+fn faded(bg: Rgb, h: f32, panes: impl IntoIterator<Item = AnyElement>) -> Div {
     let fade = linear_gradient(180., linear_color_stop(bg.alpha(0.), 0.), linear_color_stop(bg, 1.));
     div()
         .relative()
@@ -515,7 +515,7 @@ fn faded(bg: Rgb, panes: impl IntoIterator<Item = AnyElement>) -> Div {
         .flex()
         .flex_col()
         .children(panes)
-        .child(div().absolute().left(px(S_1)).right(px(S_1)).bottom_0().h(px(FADE_H)).bg(fade))
+        .child(div().absolute().left(px(S_1)).right(px(S_1)).bottom_0().h(px(h)).bg(fade))
 }
 
 fn hint(t: &Theme, body: String) -> Div {
@@ -805,7 +805,7 @@ impl Shell {
         let body = match now {
             Tab::Material => body,
             // The id keeps one tab's scroll from the next.
-            _ => vec![faded(t.float_bg_solid, body).id(now.id()).mb(px(FOOT_GAP)).into_any_element()],
+            _ => vec![faded(t.float_bg_solid, FADE_H, body).id(now.id()).mb(px(FOOT_GAP)).into_any_element()],
         };
         Some(
             solid_card(t)

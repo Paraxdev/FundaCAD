@@ -31,6 +31,8 @@ const SEARCH_H: f32 = 32.;
 const HEAD_H: f32 = 28.;
 const USED_H: f32 = 40.;
 const USED_PICTURE: f32 = USED_H - 2. * (S_1 + BORDER);
+/// Shorter than the peek of the next row, which would vanish in it.
+pub(in crate::shell::render_dock) const LIBRARY_FADE: f32 = S_3;
 /// The longest a used material's name gets, its count is shown whole.
 const USED_NAME_W: f32 = 83.;
 /// What stands over the first row of tiles, the same whatever is used or searched for.
@@ -161,6 +163,7 @@ impl Shell {
                     .child(strip)
                     .child(faded(
                         t.panel,
+                        LIBRARY_FADE,
                         [pane("rd-library")
                             .pt(px(S_1))
                             .pb(px(FADE_H))
