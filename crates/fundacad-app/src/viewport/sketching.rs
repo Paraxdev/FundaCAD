@@ -119,6 +119,9 @@ impl Viewport {
             self.say(i18n::t("sketch.needDocument"), cx);
             return;
         }
+        if self.tool_blocks_sketch(cx) {
+            return;
+        }
         self.end_plane_pick();
         self.point_pick = None;
         match self.sketch_route() {
@@ -135,8 +138,23 @@ impl Viewport {
         }
     }
 
+    /// An ambient Move is kept and ended, any other running tool refuses the sketch with its notice.
+    fn tool_blocks_sketch(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.tool.as_ref().is_some_and(|t| t.ambient) {
+            self.finish(true, cx);
+        }
+        let blocked = self.tool.is_some();
+        if blocked {
+            self.say(i18n::t("ctx.busy"), cx);
+        }
+        blocked
+    }
+
     /// Starts a new sketch on `plane`, a named plane or a plane def, and opens it.
     pub fn new_sketch(&mut self, plane: Value, cx: &mut Context<Self>) {
+        if self.tool_blocks_sketch(cx) {
+            return;
+        }
         self.point_pick = None;
         let made = std::sync::Arc::new(std::sync::Mutex::new(None));
         let out = made.clone();
@@ -232,6 +250,9 @@ impl Viewport {
                 .as_str()
                 .map(String::from)
         });
+        if self.tool_blocks_sketch(cx) {
+            return;
+        }
         match id {
             Some(id) => self.edit_sketch(&id, cx),
             None => self.say("the document has no sketch".into(), cx),
