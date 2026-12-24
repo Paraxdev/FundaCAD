@@ -793,6 +793,7 @@ impl PrefsWindow {
                 .flex()
                 .items_center()
                 .gap(px(S_2))
+                .debug_selector(|| format!("prefs-x-{key}-control"))
                 .child(field)
                 .when(!auto, |d| d.child(prefs_card::readout(t_, t(&format!("prefs.experimental.{key}.unit")))));
             let default = match k.text(&limits::DEFAULT) {

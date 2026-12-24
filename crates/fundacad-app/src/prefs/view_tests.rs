@@ -500,3 +500,45 @@ fn a_typed_limit_is_kept_however_the_field_is_left() {
         assert_eq!(shown(cx).as_deref(), (way != "done").then_some(if way == "enter" { kept } else { "256" }));
     }
 }
+
+struct Lettered;
+
+impl gpui::Render for Lettered {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div().size_full().font_family(crate::theme::UI_FONT).children(view(cx))
+    }
+}
+
+#[test]
+fn every_experimental_control_stays_in_its_card_in_the_smallest_window() {
+    use crate::viewport::trace::limits::Limit;
+    let mut out = vec![];
+    for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
+        crate::i18n::use_on_this_thread(code);
+        // The test platform's own letters are all one width.
+        let letters = std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new("Space Grotesk"));
+        let mut app = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, letters);
+        app.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        });
+        let (_host, cx) = app.add_window_view(|_, _| Lettered);
+        cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(640.)));
+        cx.update(|window, cx| open_at(Page::Experimental, window, cx));
+        let limits =
+            Limit::ALL.into_iter().map(|k| (format!("pc-x-{}", k.id()), format!("prefs-x-{}-control", k.id())));
+        let quality = (0..3).map(|i| ("pc-x-denoise-quality".into(), format!("prefs-x-denoise-quality-{i}")));
+        let guides = (0..2).map(|i| ("pc-x-denoise-guides".into(), format!("prefs-x-denoise-guides-{i}")));
+        for (card, control) in limits.chain(quality).chain(guides) {
+            let (card, control): (&'static str, &'static str) = (card.leak(), control.leak());
+            assert!(shows(cx, card), "{card}");
+            let (c, b) = (cx.debug_bounds(card).unwrap(), cx.debug_bounds(control).expect(control));
+            let pad = gpui::px(crate::theme::S_4 - 1.);
+            if b.left() < c.left() + pad || b.right() > c.right() - pad || b.bottom() > c.bottom() - pad {
+                out.push(format!("{code} {control} {b:?} in {c:?}"));
+            }
+        }
+    }
+    assert!(out.is_empty(), "{out:#?}");
+}

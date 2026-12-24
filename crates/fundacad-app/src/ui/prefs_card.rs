@@ -193,11 +193,13 @@ impl ParentElement for PrefsCard {
     }
 }
 
-/// `.pref-head`, and with `sub` the `.pref-sub` rule above a second setting in one card.
+/// `.pref-head`, and with `sub` the `.pref-sub` rule above a second setting in one card. A control that does not
+/// fit beside its title goes under it.
 pub fn head(t: &Theme, title: impl Into<SharedString>, sub: bool) -> Div {
-    let d = div().flex().items_center().justify_between().gap(px(S_3)).min_h(px(HEAD_MIN_H));
+    let d =
+        div().flex().flex_wrap().items_center().justify_between().gap_x(px(S_3)).gap_y(px(S_2)).min_h(px(HEAD_MIN_H));
     let d = if sub { d.mt(px(S_1)).pt(px(S_3)).border_t(px(BORDER)).border_color(t.line) } else { d };
-    d.child(title_look(t).apply(div()).child(title.into()))
+    d.child(title_look(t).apply(div()).min_w_0().child(title.into()))
 }
 
 impl RenderOnce for PrefsCard {
