@@ -94,6 +94,38 @@ fn the_model_is_told_in_words_and_copied_as_text() {
 }
 
 #[test]
+fn keys_scroll_a_description_longer_than_the_dialog() {
+    let mut app = TestAppContext::single();
+    let mut doc = crate::files::new_document();
+    let steps: Vec<_> = (0..60)
+        .map(|i| {
+            json!({"id": format!("s{i}"), "type": "sketch", "name": format!("Rib {i}"), "plane": "XZ", "entities": [], "constraints": []})
+        })
+        .collect();
+    doc.insert("features".into(), json!(steps));
+    let Some((_, shell, cx)) = with_bodies(&mut app, doc, vec![]) else { return };
+    run_id(cx, "describe-model");
+    let after = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        cx.read(|cx| shell.read(cx).described.as_ref().unwrap().scroll.offset().y.as_f32())
+    };
+    let (end, page) = cx.read(|cx| {
+        let scroll = &shell.read(cx).described.as_ref().unwrap().scroll;
+        (scroll.max_offset().y.as_f32(), scroll.bounds().size.height.as_f32() - 40.)
+    });
+    assert!(end > 2. * page && page > 300., "{end} {page}");
+    assert_eq!(after(cx, "up"), 0., "already at the top");
+    assert_eq!(after(cx, "down down down up"), -80.);
+    assert_eq!(after(cx, "pagedown"), -80. - page);
+    assert_eq!(after(cx, "pageup"), -80.);
+    assert_eq!(after(cx, "end"), -end);
+    assert_eq!(after(cx, "down"), -end, "already at the end");
+    assert_eq!(after(cx, "ctrl-up"), -end, "a chord is not a scroll");
+    assert_eq!(after(cx, "home"), 0.);
+}
+
+#[test]
 fn an_empty_model_says_there_is_nothing() {
     let mut app = TestAppContext::single();
     let (v, _, cx) = bare(&mut app);

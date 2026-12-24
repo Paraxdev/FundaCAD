@@ -25,6 +25,8 @@ use crate::viewport::Viewport;
 
 const WIDTH: f32 = 560.;
 const MAX_H: f32 = 480.;
+/// What an arrow key scrolls.
+const LINE: f32 = 40.;
 /// More bodies than this are said as one count and one box.
 const ONE_BY_ONE: usize = 3;
 
@@ -46,6 +48,7 @@ struct Description {
 pub(super) struct Dialog {
     said: Description,
     focus: FocusHandle,
+    scroll: ScrollHandle,
     /// Where the keyboard goes back to.
     restore: Option<FocusHandle>,
 }
@@ -313,7 +316,7 @@ impl Shell {
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.described = Some(Dialog { said, focus, restore });
+        self.described = Some(Dialog { said, focus, scroll: ScrollHandle::new(), restore });
         cx.notify();
     }
 
@@ -321,6 +324,26 @@ impl Shell {
         let Some(d) = self.described.take() else { return };
         window.focus(d.restore.as_ref().unwrap_or(&self.focus), cx);
         cx.notify();
+    }
+
+    /// The arrows, Page Up, Page Down, Home and End over the text. True when the key is one of them.
+    fn scroll_description(&mut self, k: &Keystroke, cx: &mut Context<Self>) -> bool {
+        let Some(d) = self.described.as_ref().filter(|_| !k.modifiers.modified()) else { return false };
+        let (at, end) = (d.scroll.offset(), d.scroll.max_offset().y);
+        // A page keeps one line of the last one in view.
+        let page = (d.scroll.bounds().size.height - px(LINE)).max(px(LINE));
+        let y = match k.key.as_str() {
+            "up" => at.y + px(LINE),
+            "down" => at.y - px(LINE),
+            "pageup" => at.y + page,
+            "pagedown" => at.y - page,
+            "home" => Pixels::ZERO,
+            "end" => -end,
+            _ => return false,
+        };
+        d.scroll.set_offset(point(at.x, y.clamp(-end, Pixels::ZERO)));
+        cx.notify();
+        true
     }
 
     fn copy_description(&mut self, cx: &mut Context<Self>) {
@@ -355,6 +378,7 @@ impl Shell {
             .min_h_0()
             .max_h(px(MAX_H))
             .overflow_y_scroll()
+            .track_scroll(&d.scroll)
             .gap(px(S_3))
             .children(sections);
         let close = modal::button(t_, "describe-close", t("common.close"), false, true)
@@ -378,6 +402,8 @@ impl Shell {
             let copies = (k.key == "c" && k.modifiers.secondary(cx)) || (k.key == "enter" && !k.modifiers.modified());
             if copies && !e.is_held {
                 this.copy_description(cx);
+                cx.stop_propagation();
+            } else if this.scroll_description(k, cx) {
                 cx.stop_propagation();
             }
         })))
