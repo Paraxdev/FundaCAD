@@ -156,3 +156,26 @@ fn a_drawer_closing_leaves_the_keys_in_the_search(app: &mut TestAppContext) {
         gpui::Focusable::focus_handle(&search, cx).is_focused(window)
     }));
 }
+
+#[gpui::test]
+fn hiding_the_news_or_the_welcome_keeps_the_keys_on_home(app: &mut TestAppContext) {
+    let Some((_, _, _, _, cx)) = home(app, "keys-hide") else { return };
+    cx.update(|_, cx| cx.global_mut::<super::State>().news = true);
+    tab_to(cx, "tab", "home-news-hide");
+    key(cx, "enter");
+    assert!(!cx.update(|_, cx| cx.global::<super::State>().news));
+    key(cx, "escape");
+    assert_eq!(open_now(cx), (false, false));
+
+    cx.update(|_, cx| {
+        crate::files::recent::clear(cx);
+        cx.global_mut::<super::State>().welcome_hidden = false;
+        super::set(cx, true);
+    });
+    settle(cx);
+    tab_to(cx, "tab", "home-welcome-hide");
+    key(cx, "enter");
+    assert!(cx.update(|_, cx| cx.global::<super::State>().welcome_hidden));
+    key(cx, "escape");
+    assert_eq!(open_now(cx), (false, false));
+}

@@ -173,6 +173,11 @@ pub fn is_shown(cx: &App) -> bool {
     cx.try_global::<State>().is_some_and(|s| s.shown)
 }
 
+/// What takes the keys when the focused control goes away, None while Home is closed.
+pub fn focus(cx: &App) -> Option<FocusHandle> {
+    cx.try_global::<State>().filter(|s| s.shown).map(|s| s.focus.clone())
+}
+
 /// The folder Home shows, None while Home is closed or shows the recent files.
 pub fn shown_folder(cx: &App) -> Option<PathBuf> {
     cx.try_global::<State>().filter(|s| s.shown).and_then(|s| s.folder.clone())
@@ -742,11 +747,13 @@ fn welcome_block(t: &Theme) -> Div {
                 ))
                 .child(reach::reached(
                     "home-welcome-hide",
-                    button(t, "home-welcome-hide", i18n::t("home.welcome.hide"), false, true).on_click(|_, _, cx| {
-                        welcome::close();
-                        cx.global_mut::<State>().welcome_hidden = true;
-                        cx.refresh_windows();
-                    }),
+                    button(t, "home-welcome-hide", i18n::t("home.welcome.hide"), false, true)
+                        .debug_selector(|| "home-welcome-hide".into())
+                        .on_click(|_, _, cx| {
+                            welcome::close();
+                            cx.global_mut::<State>().welcome_hidden = true;
+                            cx.refresh_windows();
+                        }),
                 )),
         )
 }
@@ -786,6 +793,7 @@ fn news_card(t: &Theme) -> Div {
                 .child(reach::reached(
                     "home-news-hide",
                     button(t, "home-news-hide", i18n::t("home.news.hide"), false, true)
+                        .debug_selector(|| "home-news-hide".into())
                         .on_click(|_, _, cx| hide_news(cx)),
                 )),
         )
