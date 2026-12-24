@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::import::ImportInto;
 use super::Shell;
-use crate::files::drop::{self, Goes, Plan, Says};
+use crate::files::drop::{self, Goes, Light, Plan, Says};
 use crate::i18n::{t, tr};
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
@@ -50,7 +50,12 @@ impl Shell {
     /// What dropping the files over the window will do, None while there are none.
     pub(in crate::shell) fn drop_says(&self, cx: &App) -> Option<Says> {
         let paths = drop::dragged(cx)?;
-        Some(drop::says(paths, self.transfer.modal.is_some(), |plan| self.imports_go(plan, cx)))
+        Some(drop::says(paths, self.transfer.modal.is_some(), self.has_document(cx), |plan| self.imports_go(plan, cx)))
+    }
+
+    /// False beside a mesh opened only to look at.
+    fn has_document(&self, cx: &App) -> bool {
+        self.viewport.read(cx).session_link(self.bench.files.read(cx).path()).is_some()
     }
 
     fn imports_go(&self, plan: &Plan, cx: &App) -> Goes {
@@ -59,8 +64,7 @@ impl Shell {
         }
         let f = self.bench.files.read(cx);
         let v = self.viewport.read(cx);
-        // A mesh opened only to look at holds no document to add to.
-        if v.session_link(f.path()).is_none() {
+        if !self.has_document(cx) {
             return Goes::New;
         }
         let no_steps = |d: &fundacad_client::Doc| d.get("features").and_then(Value::as_array).is_none_or(Vec::is_empty);
@@ -102,7 +106,15 @@ impl Shell {
                 }
             };
             let _ = cx.update(|window, cx| {
-                let env = plan.environments.last().cloned();
+                let Some(shell) = this.upgrade() else { return };
+                let env = match drop::light(&plan, shell.read(cx).has_document(cx)) {
+                    Some(Light::With(env)) => Some(env),
+                    Some(Light::NeedsDocument) => {
+                        overlay::toast(cx, Toast::error(t("files.openDocumentFirst")));
+                        None
+                    }
+                    None => None,
+                };
                 if let ImportInto::New { light } = &mut into {
                     *light = env;
                 } else {

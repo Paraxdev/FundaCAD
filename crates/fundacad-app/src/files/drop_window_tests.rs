@@ -321,6 +321,23 @@ fn the_hint_follows_the_files_over_the_window_and_goes_with_them(app: &mut TestA
     assert_eq!(shown(cx), [false, false]);
 }
 
+#[gpui::test]
+fn a_panorama_beside_a_looked_at_mesh_says_it_needs_a_document(app: &mut TestAppContext) {
+    let Some((files, v, cx)) = open(app, None) else { return };
+    let look = temp("unlit", "look.stl", &stl());
+    assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.open_now(&look, window, cx))));
+    let sky = temp("unlit", "dusk.hdr", &hdr());
+    enter(std::slice::from_ref(&sky), cx);
+    let shown = ["drop-line Lights the view with dusk.hdr", "drop-title Open a FundaCAD document first."]
+        .map(|s| cx.debug_bounds(s).is_some());
+    assert_eq!(shown, [false, true]);
+    cx.simulate_event(FileDropEvent::Exited);
+    drop_files(&[sky], cx);
+    let said = cx.update(|_, cx| overlay::notice(cx)).map(|n| n.0.to_string());
+    assert_eq!(said.as_deref(), Some("Open a FundaCAD document first."));
+    assert_eq!(cx.update(|_, cx| v.read(cx).doc_env()), None);
+}
+
 /// Whether the hint is built again while a history row is dragged, after the files are gone by `ends`.
 fn hint_under_a_row_drag(
     app: &mut TestAppContext,
