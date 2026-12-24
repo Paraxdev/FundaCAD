@@ -313,6 +313,66 @@ fn a_web_over_a_hole_or_a_pocket_stops_at_the_floor() {
     }
 }
 
+/// The open box with its four floor edges rounded, or the ones along the sketch's y at one or both ends.
+fn round_floor(p: &Value, r: f64, at: &[[f64; 2]]) -> Vec<Value> {
+    let v = |k: &str| [0, 1, 2].map(|i| p[k][i].as_f64().unwrap());
+    let (o, n, x) = (v("origin"), v("normal"), v("xdir"));
+    let y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+    let edges: Vec<Value> = at
+        .iter()
+        .map(|q| {
+            let p = [0, 1, 2].map(|i| o[i] + x[i] * q[0] + y[i] * q[1] - n[i] * 26.0);
+            json!({"kind": "edge", "by": "nearest", "point": p, "body": "body1"})
+        })
+        .collect();
+    plus(open_box(p), vec![json!({"id": "fl", "type": "fillet", "radius": r, "edges": edges})])
+}
+
+#[test]
+fn a_web_over_a_filleted_floor_edge_fills_down_to_the_round() {
+    let corner = |r: f64| (1.0 - std::f64::consts::FRAC_PI_4) * r * r;
+    let (right, left) = ([35.0, 0.0], [-35.0, 0.0]);
+    let all = [right, left, [0.0, 25.0], [0.0, -25.0]];
+    for p in [plane([5., 60., 31.], [0., 0., 1.], [0.6, 0.8, 0.]), turned()] {
+        // The last round reaches past the sketch plane.
+        for (at, r, t) in [
+            (vec![right], 6.0, 4.0),
+            (vec![right], 3.0, 4.0),
+            (vec![left], 6.0, 3.0),
+            (vec![left, right], 2.0, 5.0),
+            (vec![left, right], 14.0, 4.0),
+            (all.to_vec(), 5.0, 4.0),
+        ] {
+            let f = plus(
+                round_floor(&p, r, &at),
+                vec![sketch("s2", &p, vec![line("h", [-34., 3.], [34., 3.])]), web(json!({"thickness": t}))],
+            );
+            near(added(json!({}), f), (70.0 * 26.0 - corner(r) * at.len().min(2) as f64) * t);
+        }
+        let f = plus(round_floor(&p, 5.0, &all), vec![sketch("s2", &p, cross(34.0)), web(json!({}))]);
+        near(added(json!({}), f), (70.0 * 4.0 + 50.0 * 4.0 - 16.0) * 26.0 - corner(5.0) * 4.0 * 4.0);
+    }
+}
+
+#[test]
+fn a_hole_through_a_round_floor_edge_stays_empty_under_a_web() {
+    // Straight down through the middle of the round, wider and narrower than the wall.
+    let p = turned();
+    let want = (70.0 * 26.0 - (1.0 - std::f64::consts::FRAC_PI_4) * 100.0) * 4.0;
+    for r in [1.0, 3.0] {
+        let f = plus(
+            round_floor(&p, 10.0, &[[35.0, 0.0]]),
+            vec![
+                sketch("s3", &p, vec![json!({"id": "c", "type": "circle", "x": 30, "y": 3, "radius": r})]),
+                json!({"id": "x3", "type": "extrude", "sketch": "s3", "distance": -40, "operation": "cut"}),
+                sketch("s2", &p, vec![line("h", [-34., 3.], [34., 3.])]),
+                web(json!({})),
+            ],
+        );
+        near(added(json!({}), f), want);
+    }
+}
+
 #[test]
 fn a_web_steps_down_with_the_floor() {
     let p = plane([5., 60., 31.], [0., 0., 1.], [0.6, 0.8, 0.]);

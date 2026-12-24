@@ -258,13 +258,27 @@ fn parted(room: &Shape, face: &FaceEnt, far: f64) -> FResult<Option<Vec<Shape>>>
     Ok((pieces.len() > 1).then_some(pieces))
 }
 
+/// Whether the piece that `f` bounds, on the surface of `front`, lies on the part's side of it.
+fn behind(front: &FaceEnt, f: &FaceEnt) -> bool {
+    let axis = cylinder_axis(&front.shape);
+    let out = |f: &FaceEnt| match axis {
+        Some((o, axis, _)) => {
+            let (from, axis) = (f.centroid() - o, axis.normalize_or_zero());
+            f.normal().dot(from - axis * from.dot(axis))
+        }
+        None => f.normal().dot(front.normal()),
+    };
+    out(front) * out(f) > 0.0
+}
+
 /// A face two pieces share, by where it is.
 fn same_face(a: &FaceEnt, b: &FaceEnt) -> bool {
     a.centroid().distance(b.centroid()) <= TOUCH && (a.area - b.area).abs() <= TOUCH * a.area.max(1.0)
 }
 
 /// `room` without what lies behind the mouth of a hole or pocket in `front`, a face of the part the wall lands on. A
-/// mouth is a stretch of `front`'s surface with the face itself on every edge the wall's long sides do not cut.
+/// mouth is a stretch of `front`'s surface with the face itself on every edge the wall's long sides do not cut, and the
+/// part's side behind it: the round of a filleted corner runs on through the open room, which is no mouth.
 fn without_holes(
     room: Shape,
     front: &FaceEnt,
@@ -300,11 +314,9 @@ fn without_holes(
                 continue;
             }
             for f in &shared[i] {
-                if !shared[k].iter().any(|g| same_face(f, g)) {
-                    continue;
-                }
+                let Some(g) = shared[k].iter().find(|g| same_face(f, g)) else { continue };
                 let mut rims = 0;
-                let mut mouth = true;
+                let mut mouth = behind(front, g);
                 for e in edges_of(&f.shape)? {
                     let m = e.mid;
                     if on(&front.shape, m) {
