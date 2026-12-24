@@ -478,13 +478,57 @@ fn how_far(spec: &Spec, body: &Shape, dirs: [DVec3; 2]) -> FResult<Option<f64>> 
         }
         return Ok(best);
     }
-    let mut most: f64 = 0.0;
-    let chain = &spec.chains[0];
-    for hit in rib_ends(spec, chain, body, far)? {
-        let Some(d) = hit else { return Ok(None) };
-        most = most.max(d);
+    Ok(rib_line(spec, &spec.chains[0], body, far)?.map(|(_, d)| d))
+}
+
+/// The middle of each stretch of a rib's line that runs inside `body`, in order, with the element it is on.
+fn crossings(spec: &Spec, chain: &Chain, body: &Shape) -> FResult<Vec<(usize, P)>> {
+    let lift = (spec.normal() * ((spec.inside - spec.outside) / 2.0)).to_array();
+    let mut out = Vec::new();
+    for (i, l) in chain.links.iter().enumerate() {
+        let edge = kernel::translated(&spec.plane.locate(&l.el.edge()?)?, lift)?;
+        let mut on: Vec<(f64, P)> = Vec::new();
+        for e in raw_boolean(BooleanKind::Common, &edge, body)? {
+            let Some((_, [t0, t1])) = kernel::edge_eval(&e, 0.0) else { continue };
+            let Some((p, _)) = kernel::edge_eval(&e, (t0 + t1) / 2.0) else { continue };
+            let from = v(p) - v(spec.plane.origin);
+            let p = [from.dot(v(spec.plane.x)), from.dot(v(spec.plane.y))];
+            let mut run = l.el;
+            run.set_b(p);
+            on.push((if let El::Arc { .. } = run { run.sweep() } else { thin::len(thin::sub(p, run.a())) }, p));
+        }
+        on.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.extend(on.into_iter().map(|(_, p)| (i, p)));
     }
-    Ok(Some(most))
+    Ok(out)
+}
+
+/// A rib's line as it meets `body` and how far its ends are from it. An end with nothing ahead has run past the part
+/// and is brought back into the last stretch of it the line crosses. `None` when the line does not meet it.
+fn rib_line<'a>(spec: &Spec, chain: &Chain<'a>, body: &Shape, far: f64) -> FResult<Option<(Chain<'a>, f64)>> {
+    let ahead = rib_ends(spec, chain, body, far)?;
+    let mut most = ahead.iter().flatten().fold(0.0, |a: f64, b| a.max(*b));
+    let mut line = chain.longer([0.0; 2]);
+    if ahead.iter().all(Option::is_some) {
+        return Ok(Some((line, most)));
+    }
+    let on = crossings(spec, chain, body)?;
+    let (Some(&(i, first)), Some(&(j, last))) = (on.first(), on.last()) else { return Ok(None) };
+    if ahead[0].is_none() && ahead[1].is_none() && on.len() == 1 {
+        return Ok(None);
+    }
+    if ahead[1].is_none() {
+        most = most.max(thin::len(thin::sub(line.links[line.links.len() - 1].el.b(), last)));
+        line.links.truncate(j + 1);
+        line.links[j].el.set_b(last);
+    }
+    if ahead[0].is_none() {
+        most = most.max(thin::len(thin::sub(line.links[0].el.a(), first)));
+        line.links.drain(..i);
+        line.links[0].el.set_a(first);
+    }
+    let buried = spec.samples(&line).iter().all(|p| inside(body, *p, 1e-6));
+    Ok((!buried).then_some((line, most)))
 }
 
 /// How far each end of a rib's line is from the part along the line.
@@ -557,14 +601,14 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
     } else {
         let mut rooms = Vec::new();
         for chain in &spec.chains {
-            if rib_ends(&spec, chain, &body, far)?.iter().any(Option::is_none) {
+            let Some((chain, _)) = rib_line(&spec, chain, &body, far)? else {
                 return Err(Fail::msg(NEVER_MEETS));
-            }
-            let ways = rib_ways(chain)?;
-            let starts = [(chain.links[0].curve, spec.samples(chain))];
+            };
+            let ways = rib_ways(&chain)?;
+            let starts = [(chain.links[0].curve, spec.samples(&chain))];
             rooms.extend(either_way(flip, &|k| {
                 let dir = spec.vector(ways[k]);
-                filled(&spec, &grown_rib(&spec, chain, ways[k], far)?, &body, dir, &starts, far)
+                filled(&spec, &grown_rib(&spec, &chain, ways[k], far)?, &body, dir, &starts, far)
             })?);
         }
         rooms

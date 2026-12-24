@@ -161,6 +161,12 @@ impl El {
             }
         }
     }
+    pub(super) fn edge(&self) -> FResult<Shape> {
+        Ok(match *self {
+            El::Line { a, b } => kernel::edge_line(a, b)?,
+            El::Arc { a, b, .. } => kernel::edge_arc3(a, self.mid(), b)?,
+        })
+    }
     pub(super) fn moved(&self, d: P) -> El {
         match *self {
             El::Line { a, b } => El::Line { a: add(a, d), b: add(b, d) },
@@ -493,10 +499,7 @@ pub(super) fn face_of(els: &[El], tol: f64, what: &str) -> FResult<Shape> {
         if len(sub(e.b(), e.a())) <= tol {
             continue;
         }
-        edges.push(match *e {
-            El::Line { a, b } => kernel::edge_line(a, b)?,
-            El::Arc { a, b, .. } => kernel::edge_arc3(a, e.mid(), b)?,
-        });
+        edges.push(e.edge()?);
     }
     let wires = kernel::wires_from_edges(&edges, tol)?;
     let [w] = wires.as_slice() else {

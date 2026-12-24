@@ -131,6 +131,23 @@ fn ends_a_millimetre_short_or_inside_the_part_give_the_same_gusset() {
 }
 
 #[test]
+fn a_line_that_runs_on_past_the_part_gives_the_gusset_between_its_walls() {
+    let at = |s: f64| [24.0 * s, 30.0 - 30.0 * s];
+    for p in [upright(), turned()] {
+        for (a, b) in [(-0.2, 1.0), (-0.22, 1.0), (0.0, 1.5), (-0.5, 1.4), (1.4, -0.5), (0.05, 1.5)] {
+            near(added(json!({}), gusset(&p, [at(a), at(b)], json!({}))), 1440.0);
+        }
+        near(added(json!({}), gusset(&p, [at(-0.5), at(1.4)], json!({"side": "inside", "depth": 40}))), 1440.0);
+        // A quarter round and straight runs on past both flanges.
+        let k = 30.0 - 30.0 / 2f64.sqrt();
+        let arc = json!({"id": "g", "type": "arc", "x1": 0, "y1": 30, "mx": k, "my": k, "x2": 30, "y2": 0});
+        let past = vec![line("a", [-9., 30.], [0., 30.]), arc, line("b", [30., 0.], [30., -9.])];
+        let f = plus(bracket(&p), vec![sketch("s2", &p, past), rib(json!({}))]);
+        near(added(json!({}), f), 900.0 * (1.0 - std::f64::consts::FRAC_PI_4) * 4.0);
+    }
+}
+
+#[test]
 fn each_side_of_a_rib_lies_on_its_side_of_the_sketch() {
     for (side, lo, hi) in [("center", -2.0, 2.0), ("inside", 0.0, 4.0), ("outside", -4.0, 0.0)] {
         let p = upright();

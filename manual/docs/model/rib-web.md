@@ -4,7 +4,7 @@ Rib and Web turn an open sketch line into a wall that stiffens the part. Both ar
 
 ## Rib
 
-1. Start a sketch on a plane that cuts through the part, and draw a line from one wall to the other. The ends may stop a little short.
+1. Start a sketch on a plane that cuts through the part, and draw a line from one wall to the other. The ends may stop a little short or run on past the walls.
 2. Pick the sketch, choose Rib, and drag the arrow or type the thickness.
 3. Press Enter or click to apply, or Esc to cancel.
 
