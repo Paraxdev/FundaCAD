@@ -58,6 +58,9 @@ mod move_preview;
 mod pin;
 mod push_drag;
 #[cfg(test)]
+#[path = "studio_build_tests.rs"]
+mod studio_build_tests;
+#[cfg(test)]
 pub use gizmo::feel::move_step;
 #[cfg(test)]
 pub use gizmo::parts::snap_scale_factor;
@@ -1349,7 +1352,10 @@ impl Viewport {
             let backend = format!("{:?} on {}", info.backend, info.name);
             log::info!("viewport on {backend}");
             self.win.backend = Some(backend);
-            self.win.renderer = Some(Renderer::new(&context, generation, MAIN_TEXTURE));
+            let mut renderer = Renderer::new(&context, generation, MAIN_TEXTURE);
+            // Note: a tracer device made while pipelines compile can stall in the driver, so the build waits for it.
+            renderer.build_aside(|| trace::avail::get() == trace::avail::Avail::Probing);
+            self.win.renderer = Some(renderer);
         }
         self.win.renderer.as_mut()
     }

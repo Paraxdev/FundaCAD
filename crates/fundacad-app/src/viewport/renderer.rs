@@ -255,6 +255,11 @@ pub(crate) fn draw_list(
     let opaque = order.iter().filter(|&&i| solid(i)).map(|&i| (i, Draw::Shaded));
     let glass = order.iter().filter(|&&i| clear(i)).flat_map(|&i| [(i, Draw::GlassTint), (i, Draw::GlassLight)]);
     opaque.chain(glass).collect()
+}
+
+/// How long the studio's pipelines wait for the tracer to have its device.
+const HOLD_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Turns the solid bodies round. The studio's test lets an equal depth through, so of two faces in one place the body
 /// drawn last shows, which stays the one that comes first in the order.
 fn last_wins(list: &mut [(usize, Draw)]) {
@@ -1000,6 +1005,9 @@ pub struct Renderer {
     bounce_epoch: u64,
     bounce_settle: super::bounce::Settle,
     taa: super::taa::State,
+    building: Option<std::sync::mpsc::Receiver<(super::shadow::StudioGpu, super::taa::State)>>,
+    /// The frame drawn last is a stand-in until the studio is built.
+    waiting: bool,
 }
 
 impl Renderer {
@@ -1101,7 +1109,54 @@ impl Renderer {
             bounce_epoch: 0,
             bounce_settle: Default::default(),
             taa: Default::default(),
+            building: None,
+            waiting: false,
         }
+    }
+
+    /// Builds the studio's pipelines on a thread of their own, which takes many seconds the first time a driver sees
+    /// them, once `hold` says no more. A frame that needs them before draws the plain look.
+    pub fn build_aside(&mut self, hold: impl Fn() -> bool + Send + 'static) {
+        if self.studio.is_some() || self.building.is_some() {
+            return;
+        }
+        let (device, queue) = (self.device.clone(), self.queue.clone());
+        let (layout, body) = (self.layout.clone(), self.body_layout.clone());
+        let targets = self.studio_targets();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let made = std::thread::Builder::new().name("studio pipelines".into()).spawn(move || {
+            let asked = std::time::Instant::now();
+            while hold() && asked.elapsed() < HOLD_LIMIT {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            let began = std::time::Instant::now();
+            let mut taa = super::taa::State::default();
+            if targets.float {
+                taa.ready(&device);
+            }
+            let studio = super::shadow::StudioGpu::new(&device, &queue, &layout, &body, targets);
+            log::info!("realtime pipelines built in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
+            let _ = tx.send((studio, taa));
+        });
+        self.building = made.is_ok().then_some(rx);
+    }
+
+    /// Takes over what `build_aside` made, false while it still builds. A picture waits for it.
+    pub fn studio_built(&mut self) -> bool {
+        use std::sync::mpsc::TryRecvError;
+        let Some(rx) = &self.building else { return true };
+        let made = if self.still { rx.recv().map_err(|_| TryRecvError::Disconnected) } else { rx.try_recv() };
+        match made {
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {}
+            Ok((studio, taa)) => (self.studio, self.taa) = (Some(studio), taa),
+        }
+        self.building = None;
+        true
+    }
+
+    fn studio_targets(&self) -> super::shadow::Targets {
+        super::shadow::Targets { format: self.format, depth: DEPTH, samples: SAMPLES, float: self.float_targets }
     }
 
     pub fn context_generation(&self) -> u64 {
@@ -1365,6 +1420,9 @@ impl Renderer {
         let scale = std::mem::replace(&mut self.scale, 1.0);
         let traced = std::mem::replace(&mut self.traced, false);
         self.still = true;
+        if overlay.look.studio.is_some() {
+            self.studio_built();
+        }
         // The bodies' selection buffers hold the live fade's `from` levels, which show at a fade of 0, so the picture
         // writes them from no selection and the live frame writes them back after.
         let selection = std::mem::take(&mut self.selection);
@@ -1492,6 +1550,13 @@ impl Renderer {
         selected: &[Selected],
         size: Size<DevicePixels>,
     ) -> u32 {
+        let waiting = overlay.look.studio.is_some() && !self.studio_built();
+        // A picture made in between leaves the live view waiting.
+        if !self.still {
+            self.waiting = waiting;
+        }
+        let plain = waiting.then(|| Overlay { look: look::Look { studio: None, ..overlay.look }, ..overlay.clone() });
+        let overlay = plain.as_ref().unwrap_or(overlay);
         self.set_samples(overlay.aliased && !self.traced);
         self.ensure_targets(size);
         self.sync(scene);
@@ -1602,12 +1667,7 @@ impl Renderer {
                 .collect();
             let key = caster_key(tagged.iter().map(|(i, c)| (*i, c.first, c.count, c.glass)));
             let casters: Vec<_> = tagged.into_iter().map(|(_, c)| c).collect();
-            let targets = super::shadow::Targets {
-                format: self.format,
-                depth: DEPTH,
-                samples: SAMPLES,
-                float: self.float_targets,
-            };
+            let targets = self.studio_targets();
             if self.studio.is_none() && self.float_targets {
                 // Built with the studio, so the first orbit does not wait on its compile.
                 self.taa.ready(&self.device);
@@ -2708,7 +2768,7 @@ impl Renderer {
     }
 
     pub fn env_pending(&self) -> bool {
-        self.env_pending
+        self.env_pending || self.waiting
     }
 
     /// The Realtime occlusion or history still blends frames of a view that holds still, so the caller draws again.
