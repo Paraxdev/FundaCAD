@@ -190,22 +190,29 @@ fn size_turned(resolved: &mut [Entity], doc: &[Value], cs: &[Constraint]) {
     }
 }
 
-/// Rectangle corners that lie on a fixed point or an end of projected geometry, the solver merges those by position.
-fn pinned_corners(resolved: &[Entity], cs: &[Constraint]) -> HashSet<(String, usize)> {
-    let mut at: HashSet<(i64, i64)> = HashSet::new();
+/// Where a fixed point or an end of projected geometry holds everything there, the solver merges points by position.
+pub(super) fn pinned_at(resolved: &[Entity], cs: &[Constraint]) -> HashMap<(i64, i64), DragRefused> {
+    let mut at = HashMap::new();
     for c in cs {
         let Constraint::Fix { e, p } = c else { continue };
         let points = resolved.iter().find(|r| r.id() == e).map(Entity::dim_ref_points).unwrap_or_default();
-        at.extend(points.iter().filter(|(k, _)| *k as f64 == *p).map(|(_, q)| coinc_key(q.x, q.y)));
+        at.extend(points.iter().filter(|(k, _)| *k as f64 == *p).map(|(_, q)| (coinc_key(q.x, q.y), DragRefused::Fix)));
     }
     for e in resolved.iter().filter(|e| matches!(e, Entity::Projected { .. })) {
-        at.extend(e.dim_ref_points().iter().map(|(_, q)| coinc_key(q.x, q.y)));
+        at.extend(e.dim_ref_points().iter().map(|(_, q)| (coinc_key(q.x, q.y), DragRefused::Projected)));
     }
+    at
+}
+
+fn pinned_corners(resolved: &[Entity], cs: &[Constraint]) -> HashSet<(String, usize)> {
+    let at = pinned_at(resolved, cs);
     let mut out = HashSet::new();
     for e in resolved {
         let Entity::Rectangle { id, x, y, width, height, angle } = e else { continue };
         let corners = rect_corners(*x, *y, *width, *height, *angle);
-        out.extend((0..4).filter(|k| at.contains(&coinc_key(corners[*k].x, corners[*k].y))).map(|k| (id.clone(), k)));
+        out.extend(
+            (0..4).filter(|k| at.contains_key(&coinc_key(corners[*k].x, corners[*k].y))).map(|k| (id.clone(), k)),
+        );
     }
     out
 }

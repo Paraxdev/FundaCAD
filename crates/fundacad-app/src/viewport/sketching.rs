@@ -471,6 +471,9 @@ impl Viewport {
         self.sketch_box_arm(position, p, &mods);
         let e = self.sketch.as_mut().expect("checked above");
         let label = e.click_with(p, ppm, mods.shift);
+        if !mods.shift {
+            e.body_start(p, tol);
+        }
         if let Some(chain) = e.edge_ask.take() {
             self.offset_edges_request(chain, cx);
         }

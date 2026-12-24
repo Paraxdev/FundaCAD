@@ -63,3 +63,38 @@ fn a_box_round_a_text_selects_it_and_one_over_half_only_leftward(app: &mut TestA
     assert!(boxed((lo.x, hi.y), (mid.x, lo.y)).is_empty());
     assert_eq!(boxed((mid.x, lo.y), (lo.x, hi.y)), ["text1"]);
 }
+
+#[gpui::test]
+fn a_line_and_a_text_follow_a_drag_by_their_body_as_one_step_each(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mid = placed(&v, cx);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.sketch_do(cx, |e| {
+                e.entities.push(json!({"type": "line", "id": "line1", "x1": -34, "y1": -13, "x2": -10, "y2": 19}));
+                e.resolve(false);
+                Some("line".into())
+            })
+        })
+    });
+    let was = editor(&v, cx, |e| e.entities.clone());
+    for (i, from, keys_of) in [(1, glam::DVec2::new(-22.0, 3.0), ["x2", "y2"]), (0, mid, ["x", "y"])] {
+        let by = glam::DVec2::new(4.5, -6.25);
+        let (a, b) = (spot(&v, cx, from.x, from.y), spot(&v, cx, from.x + by.x, from.y + by.y));
+        cx.simulate_mouse_move(a, None, Modifiers::none());
+        cx.simulate_mouse_down(a, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(b, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(b, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        let now = editor(&v, cx, |e| e.entities.clone());
+        for (k, d) in keys_of.into_iter().zip([by.x, by.y]) {
+            let gone = now[i][k].as_f64().unwrap() - was[i][k].as_f64().unwrap();
+            assert!((gone - d).abs() < 0.02, "{k} went {gone}, not {d}");
+        }
+        assert_eq!(now[1 - i], was[1 - i]);
+        assert_eq!(editor(&v, cx, |e| e.selected.clone()), [was[i]["id"].as_str().unwrap()]);
+        keys(cx, "ctrl-z");
+        assert_eq!(editor(&v, cx, |e| e.entities.clone()), was);
+    }
+}

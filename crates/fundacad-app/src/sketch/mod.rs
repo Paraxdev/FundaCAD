@@ -5,6 +5,7 @@
 pub mod annot;
 pub mod areas;
 pub mod arrange;
+pub mod body_drag;
 pub mod curves;
 pub mod dim_fields;
 pub mod dim_flow;
@@ -207,7 +208,7 @@ impl Tool {
     }
 }
 
-/// A point being dragged: the sketch as it was and the point grabbed.
+/// A point or a whole shape being dragged: the sketch as it was and the point grabbed.
 #[derive(Clone, Debug)]
 pub struct Drag {
     pub entities: Vec<Value>,
@@ -219,6 +220,8 @@ pub struct Drag {
     pub told: bool,
     /// Snap anchors less those on shapes holding the grabbed point, which move with it.
     pub anchors: Vec<snap::Cand>,
+    /// The shape held by its body, None for a point.
+    pub body: Option<body_drag::Body>,
 }
 
 pub struct Editor {
@@ -1363,7 +1366,7 @@ impl Editor {
             .collect();
         let anchors = snap::candidates(&still, &self.plane);
         let (entities, constraints) = (self.entities.clone(), self.constraints.clone());
-        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors });
+        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors, body: None });
         true
     }
 
@@ -1381,6 +1384,9 @@ impl Editor {
     /// A Select drag to `raw`, pulled onto an anchor it is near unless `free` (Ctrl held).
     pub fn drag_snapped(&mut self, raw: DVec2, px_per_mm: f64, free: bool) {
         let Some(d) = &self.drag else { return };
+        if d.body.is_some() {
+            return self.body_to(raw, px_per_mm);
+        }
         let s = (!free).then(|| snap::drag_snap(raw, &d.anchors, px_per_mm)).flatten();
         let to = s.as_ref().map_or(raw, |s| s.p);
         self.cursor = Some(s.unwrap_or_else(|| Snap::free(raw)));
@@ -1410,9 +1416,10 @@ impl Editor {
 
     /// Ends a drag, the undo label when it moved anything.
     pub fn drag_end(&mut self) -> Option<String> {
-        let d = self.drag.take()?;
+        let d = self.drag.take().filter(|d| d.moved)?;
         self.resolve(false);
-        (d.moved && (d.entities != self.entities || d.constraints != self.constraints)).then(|| t("sketch.step.drag"))
+        let label = if d.body.is_some() { "tool.move" } else { "sketch.step.drag" };
+        (d.entities != self.entities || d.constraints != self.constraints).then(|| t(label))
     }
 }
 
