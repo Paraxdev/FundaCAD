@@ -1,0 +1,122 @@
+use fundacad_client::Body;
+use glam::Vec3;
+use gpui::{TestAppContext, VisualTestContext};
+use serde_json::json;
+use std::prelude::v1::test;
+
+use super::describe;
+use crate::commands::run;
+use crate::selection::Pick;
+use crate::shell::regions::tests::{bare, with_bodies, Opened};
+use crate::viewport::scene::tests::block;
+
+/// `block` with every face wound outward, as the engine winds them, so its volume is right.
+fn solid(min: Vec3, max: Vec3) -> Body {
+    let mut b = block(min, max, "ex1");
+    for (tri, face) in b.indices.chunks_exact_mut(3).zip(&b.face_ids) {
+        if face % 2 == 0 {
+            tri.swap(1, 2);
+        }
+    }
+    b
+}
+
+fn open(app: &mut TestAppContext) -> Option<Opened<'_>> {
+    let mut doc = crate::files::new_document();
+    doc.insert(
+        "features".into(),
+        json!([
+            {"id": "sketch1", "type": "sketch", "name": "Rib", "plane": "XZ", "entities": [], "constraints": []},
+            {"id": "sketch2", "type": "sketch", "name": "Web", "plane": "YZ", "entities": [], "constraints": []},
+        ]),
+    );
+    doc.insert("rollback".into(), json!(1));
+    doc.insert("bodyVisibility".into(), json!({"b": false}));
+    let part = |id: &str, name: &str, min, max| Body { id: id.into(), name: name.into(), ..solid(min, max) };
+    let bodies = vec![
+        part("a", "Lid", Vec3::new(3.5, -7.25, 1.5), Vec3::new(9., 4., 2.5)),
+        part("b", "Tray", Vec3::new(-21., 2.25, -4.), Vec3::new(-6.5, 5., 8.75)),
+    ];
+    with_bodies(app, doc, bodies)
+}
+
+fn run_id(cx: &mut VisualTestContext, id: &'static str) {
+    cx.update(|window, cx| run(id, window, cx));
+    cx.run_until_parked();
+}
+
+fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()))
+}
+
+const WORDS: &str = "Model description
+
+Overview
+- File: Bracket
+- 2 bodies (1 hidden), 2 features
+- Sizes are X by Y by Z in mm, Z points up
+
+Bodies
+- Lid: 5.5 × 11.25 × 1 mm, center at 6.25, -1.625, 2 mm, volume 61.875 mm³
+- Tray: 14.5 × 2.75 × 12.75 mm, center at -13.75, 3.625, 2.375 mm, volume 508.41 mm³, hidden
+
+Features
+1. Rib
+2. Web, rolled back
+
+View
+- Custom view, perspective
+- Section off
+- Selected: Lid, 1 face
+";
+
+#[test]
+fn the_model_is_told_in_words_and_copied_as_text() {
+    let mut app = TestAppContext::single();
+    let Some((v, shell, cx)) = open(&mut app) else { return };
+    let picks = vec![
+        Pick::Body { body: "a".into() },
+        Pick::Face { body: "a".into(), face: 3, point: [6., 4., 2.], normal: [0., 1., 0.] },
+    ];
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(picks, cx)));
+    assert_eq!(cx.read(|cx| describe(v.read(cx), "Bracket").text()), WORDS);
+
+    run_id(cx, "describe-model");
+    assert!(cx.read(|cx| shell.read(cx).described.is_some()));
+    cx.simulate_keystrokes("ctrl-c");
+    cx.run_until_parked();
+    let copied = clipboard(cx).expect("Ctrl+C copies");
+    assert!(copied.contains("- Lid: 5.5 × 11.25 × 1 mm"), "{copied}");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.read(|cx| shell.read(cx).described.is_none()));
+    assert_eq!(cx.read(|cx| v.read(cx).selection().picks.len()), 2, "Esc closed the dialog alone");
+}
+
+#[test]
+fn an_empty_model_says_there_is_nothing() {
+    let mut app = TestAppContext::single();
+    let (v, _, cx) = bare(&mut app);
+    let text = cx.read(|cx| describe(v.read(cx), "Bracket").text());
+    assert!(text.contains("- No bodies, no features\n"), "{text}");
+    assert!(text.contains("Bodies\n- No bodies\n\nFeatures\n- No features\n"), "{text}");
+    run_id(cx, "describe-selection");
+    assert_eq!(cx.read(crate::overlay::toasts), ["Nothing selected"]);
+}
+
+#[test]
+fn the_selection_is_told_with_sizes_and_centers() {
+    let mut app = TestAppContext::single();
+    let Some((v, _, cx)) = open(&mut app) else { return };
+    let face = |body: &str, face| Pick::Face { body: body.into(), face, point: [0.; 3], normal: [0., 0., 1.] };
+    let said = |picks: Vec<Pick>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(picks, cx)));
+        cx.read(|cx| super::describe_selection(v.read(cx)))
+    };
+    assert_eq!(
+        said(vec![Pick::Body { body: "b".into() }, face("a", 0), face("a", 1)], cx),
+        "Tray, 14.5 by 2.75 by 12.75 millimeters, center at minus 13.75, 3.625, 2.375 millimeters. \
+         2 faces on Lid, 5.5 by 11.25 by 1 millimeters, center at 6.25, minus 1.625, 2 millimeters"
+    );
+    assert!(said(vec![face("a", 0), face("b", 1)], cx).starts_with("2 faces, "));
+}
