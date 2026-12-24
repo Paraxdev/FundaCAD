@@ -13,6 +13,10 @@ use crate::ui::tokens::Z_MODAL;
 
 actions!(palette, [Up, Down, Pick, Close]);
 
+#[cfg(test)]
+#[path = "palette_tests.rs"]
+mod tests;
+
 const CONTEXT: &str = "Palette";
 const SHOWN: usize = 40;
 /// `.cmdk-backdrop`, the same in every theme.
@@ -32,6 +36,7 @@ pub fn bind(cx: &mut App) {
 pub struct Palette {
     input: Entity<InputState>,
     active: usize,
+    scroll: ScrollHandle,
     _events: Subscription,
 }
 
@@ -43,11 +48,12 @@ impl Palette {
             if matches!(e, InputEvent::Change) {
                 if let Some(p) = &mut this.palette {
                     p.active = 0;
+                    p.scroll.scroll_to_item(0);
                 }
                 cx.notify();
             }
         });
-        Self { input, active: 0, _events: events }
+        Self { input, active: 0, scroll: ScrollHandle::new(), _events: events }
     }
 }
 
@@ -109,6 +115,7 @@ impl Overlay {
         let n = self.hits(cx).len() as isize;
         if let (Some(p), true) = (&mut self.palette, n > 0) {
             p.active = (p.active as isize + by).rem_euclid(n) as usize;
+            p.scroll.scroll_to_item(p.active);
             cx.notify();
         }
     }
@@ -117,7 +124,15 @@ impl Overlay {
         let p = self.palette.as_ref()?;
         let hits = self.hits(cx);
         let active = p.active.min(hits.len().saturating_sub(1));
-        let mut list = div().id("palette-list").flex().flex_col().max_h(px(360.)).overflow_y_scroll().p(px(S_1));
+        let mut list = div()
+            .id("palette-list")
+            .debug_selector(|| "palette-list".into())
+            .flex()
+            .flex_col()
+            .max_h(px(360.))
+            .overflow_y_scroll()
+            .track_scroll(&p.scroll)
+            .p(px(S_1));
         if hits.is_empty() {
             list =
                 list.child(text(t, FS_SMALL).text_color(t.text_mute).p(px(S_3)).child(crate::i18n::t("palette.empty")));
@@ -127,6 +142,7 @@ impl Overlay {
             let id = hit.id;
             let row = text(t, FS_BODY)
                 .id(("hit", i))
+                .debug_selector(move || format!("hit-{i}"))
                 .flex()
                 .items_center()
                 .gap(px(S_3))
