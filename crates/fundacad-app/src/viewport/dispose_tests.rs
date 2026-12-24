@@ -219,6 +219,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         blend_ask,
         blend_handle: _,
         revolve: _,
+        joint: _,
         radial: _,
         carry,
         carry_on,

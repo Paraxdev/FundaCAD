@@ -102,6 +102,11 @@ fn binding<'a>(doc: &'a Map<String, Value>, id: &str, key: &str) -> Option<(&'a 
     })
 }
 
+/// Whether a parameter drives `key` of the step `id`.
+pub fn bound(doc: &Map<String, Value>, id: &str, key: &str) -> bool {
+    binding(doc, id, key).is_some()
+}
+
 fn is_plain_number(expr: &str) -> bool {
     expr.trim().parse::<f64>().is_ok_and(f64::is_finite)
 }

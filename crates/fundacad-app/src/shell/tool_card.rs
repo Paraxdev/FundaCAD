@@ -233,7 +233,10 @@ fn begin_with(
     let v = viewport.read(cx);
     let Some(doc) = v.doc() else { return toast(cx, i18n::t("tool.openDocumentFirst")) };
     let boolean = tool.id.starts_with("boolean-");
-    if boolean && v.body_count() < 2 {
+    if tool.id == "joint" && v.body_count() == 0 {
+        return toast(cx, i18n::t("tool.needBody"));
+    }
+    if (boolean || tool.id == "joint") && v.body_count() < 2 {
         return toast(cx, tr!("tool.boolean.needTwo", tool = i18n::t(tool.label)));
     }
     if let Some(why) = tools::whole::refusal(tool.id, v.body_count()) {

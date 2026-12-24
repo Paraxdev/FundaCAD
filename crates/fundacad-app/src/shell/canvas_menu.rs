@@ -478,7 +478,7 @@ impl Shell {
     }
 
     /// Picks the feature's History step alone and scrolls to it, which shows its values for editing.
-    fn open_feature(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn open_feature(&mut self, id: &str, cx: &mut Context<Self>) {
         self.timeline.rows = Rows { keys: vec![id.to_string()], anchor: Some(id.to_string()) };
         self.timeline.reveal.set(Some(id.to_string()));
         cx.notify();

@@ -318,6 +318,9 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
     if takes_plane(doc, id, target.field) {
         return Ok(plane_placed(doc, id, value));
     }
+    if ty(doc, id) == "joint" {
+        return super::joint::side(doc, id, target.field, value);
+    }
     if let Some(k) = crate::plugins::features::kind(ty(doc, id)) {
         k.placed(super::feature_mut(doc, id)?, target.field, &value).map_err(t)?;
     }

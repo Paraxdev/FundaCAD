@@ -677,6 +677,7 @@ impl Shell {
                     cx.notify();
                     return;
                 }
+                DoubleClick::Open(id) if node.k.starts_with("j:") => return self.open_feature(&id, cx),
                 DoubleClick::Open(_) | DoubleClick::Rename => {
                     self.start_rename(&node.k, window, cx);
                     return;
@@ -702,6 +703,9 @@ impl Shell {
             }
             Kind::Empty => {}
         }
+        if !m.toggle && !m.range && self.joint_row_opens(&node.k, window, cx) {
+            return;
+        }
         self.picks_from_items(cx);
         // The view shows one light, so a light clicked out of several hands over to the last one still picked.
         let mut lights = items::light_targets(&self.items.selection.keys, None);
@@ -718,6 +722,32 @@ impl Shell {
             self.items.followed = view_picks(self.viewport.read(cx));
         }
         cx.notify();
+    }
+
+    /// A plain click on a joint's row brings up its handles, or its value rows in History where it has none. False
+    /// for any other row, and while an edit the click must not end runs.
+    fn joint_row_opens(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(id) = key.strip_prefix("j:") else { return false };
+        let v = self.viewport.read(cx);
+        if v.editing_step().is_some() && !v.running().is_some_and(|r| r.ambient) {
+            return false;
+        }
+        match self.open_step_after_edit(id, window, cx) {
+            Some(true) => {
+                self.viewport.update(cx, |v, cx| {
+                    v.clear_selection(cx);
+                    v.select_light(None, cx);
+                });
+                self.items.followed = view_picks(self.viewport.read(cx));
+            }
+            Some(false) => {
+                self.picks_from_items(cx);
+                self.open_feature(id, cx);
+            }
+            None => {}
+        }
+        cx.notify();
+        true
     }
 
     fn row_menu(
@@ -1255,3 +1285,7 @@ impl Shell {
 #[cfg(test)]
 #[path = "items_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "joint_tool_tests.rs"]
+mod joint_tool_tests;

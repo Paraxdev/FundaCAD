@@ -9,7 +9,11 @@ Joint fits one body against another, and Mechanism builds a linkage of moving pa
 1. Click Joint, then click a face on the body that moves.
 2. Click the face on another body that it mates to.
 
-Both faces are remembered, so changing either part carries the joined body along. Double-click the joint in the history to place it: the arrow slides the body, the dial turns it, and either can be typed. Enter applies both.
+The moving body lands on the second face and the handles come up. Drag the arrow to slide it off the face, drag the dial to turn it, or type Offset and Angle. The offset snaps to the grid step and the angle to 15 degrees, with Shift held the offset takes finer steps and the angle turns freely. Enter keeps the values, Esc puts them back.
+
+Both faces are remembered, so changing either part carries the joined body along.
+
+To place a joint again, double-click it in History, or click it in Items. A joint whose offset or angle is bound to a parameter opens its values in History instead.
 
 ## Mechanism
 

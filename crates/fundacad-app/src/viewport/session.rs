@@ -324,6 +324,7 @@ impl Viewport {
                 if let Some(c) = &chain {
                     self.picking.ghosts.note(c);
                 }
+                self.joint_picked(cx);
             }
             None => {}
         }
@@ -375,7 +376,7 @@ impl Viewport {
         fields
             .into_iter()
             .flat_map(|f| tools::entries(doc, &tool.feature, f))
-            .filter_map(|e| resolve(&self.scene, self.picking.lines(), &e))
+            .filter_map(|e| resolve(&self.scene, self.picking.lines(), tools::joint::face_of(&e)))
             .collect()
     }
 

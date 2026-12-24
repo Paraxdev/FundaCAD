@@ -9,6 +9,7 @@ pub mod carry;
 #[cfg(test)]
 #[path = "carry_tests.rs"]
 mod carry_tests;
+pub mod joint;
 pub mod run;
 mod starters;
 #[cfg(test)]

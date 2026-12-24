@@ -199,7 +199,10 @@ impl Viewport {
             StepOpen::EndThenOpen if !self.end_editing(cx) => return false,
             StepOpen::EndThenOpen | StepOpen::Open => {}
         }
-        self.open_sketch_step(id, cx) || self.open_blend_step(id, window, cx) || self.open_hook_step(id, cx)
+        self.open_sketch_step(id, cx)
+            || self.open_blend_step(id, window, cx)
+            || self.open_joint_step(id, cx)
+            || self.open_hook_step(id, cx)
     }
 
     /// The last sketch in the document, for Edit Sketch until History opens one by double click.

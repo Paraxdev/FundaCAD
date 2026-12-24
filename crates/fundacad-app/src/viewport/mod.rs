@@ -3,6 +3,7 @@ mod anchor;
 mod ao;
 mod area;
 mod area_lights;
+mod axis_handles;
 mod blend;
 mod blend_chain;
 mod blend_faces;
@@ -50,6 +51,7 @@ pub mod fps;
 mod fps_tests;
 mod gesture;
 mod gizmo;
+mod gizmo_joint;
 mod gizmo_revolve;
 mod move_preview;
 mod pin;
@@ -424,6 +426,7 @@ pub struct Viewport {
     /// The Fillet / Chamfer tool's own size handle.
     blend_handle: blend_handle::Handle,
     revolve: gizmo_revolve::Handles,
+    joint: gizmo_joint::Handles,
     radial: radial_drag::Radial,
     carry: placing::Carry,
     carry_on: Option<carry_on::CarryOn>,
@@ -529,6 +532,7 @@ impl Viewport {
             blend_ask: None,
             blend_handle: Default::default(),
             revolve: Default::default(),
+            joint: Default::default(),
             radial: Default::default(),
             carry: Default::default(),
             carry_on: None,
@@ -1092,6 +1096,7 @@ impl Viewport {
         self.blend_reply(mesh.revision, Some(&mesh.result), cx);
         self.apply_projection_updates(&mesh.result, cx);
         self.profiles_built(cx);
+        self.joint_built(&mesh, cx);
         self.repick = true;
         cx.notify();
     }
@@ -1316,6 +1321,7 @@ impl Viewport {
                 || self.push.is_some()
                 || self.gizmo_dragging()
                 || self.revolve_held()
+                || self.joint_held()
                 || self.radial_held(),
             size: size(
                 DevicePixels((b.size.width.as_f32() * scale).round() as i32),
@@ -1776,6 +1782,7 @@ impl Render for Viewport {
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, e.click_count, w, cx)
                         && !this.revolve_press(e.position, cx)
+                        && !this.joint_press(e.position, cx)
                         && !this.radial_press(e.position, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)
                         && !this.area_knob_press(e.position, cx)
@@ -1813,6 +1820,7 @@ impl Render for Viewport {
                         || this.ref_release()
                         || this.carry_release(w, cx)
                         || this.revolve_release(cx)
+                        || this.joint_release(cx)
                         || this.radial_release(cx)
                     {
                         return;
@@ -1873,6 +1881,7 @@ impl Render for Viewport {
                     this.rim_release(cx);
                     this.light_release();
                     this.revolve_release(cx);
+                    this.joint_release(cx);
                     this.radial_release(cx);
                     this.gizmo_release(cx);
                     this.sketch_box_end();
@@ -1891,6 +1900,7 @@ impl Render for Viewport {
                     || this.ref_drag_move(e, cx)
                     || this.gesture_move(e, cx)
                     || this.revolve_move(e.position, e.modifiers.shift, cx)
+                    || this.joint_move(e.position, e.modifiers.shift, cx)
                     || this.radial_move(e.position, e.modifiers.shift, cx)
                 {
                     return;
@@ -1917,6 +1927,7 @@ impl Render for Viewport {
             .when(self.stress_rim_cursor(), |d| d.cursor(CursorStyle::ResizeLeftRight))
             .when_some(self.stress_arrow_cursor(), |d, c| d.cursor(c))
             .when_some(self.revolve_cursor(), |d, c| d.cursor(c))
+            .when_some(self.joint_cursor(), |d, c| d.cursor(c))
             .when_some(self.radial_cursor(), |d, c| d.cursor(c))
             .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
@@ -1982,6 +1993,7 @@ impl Render for Viewport {
                             this.paint_outline_through(window);
                             this.paint_gizmo([picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_revolve(bounds, [picked, hover, Hsla::from(t_error), bg], window);
+                            this.paint_joint(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_radial(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_inspect(bounds, hover, window);
                             this.paint_stress(bounds, window);
