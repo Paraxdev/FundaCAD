@@ -423,6 +423,13 @@ impl Shell {
         });
     }
 
+    /// Whether the keyboard is in a number field of the running tool's box.
+    pub(in crate::shell) fn in_value_box(&self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let Some((popup, keys)) = self.popup_parts(cx) else { return false };
+        let held = popup.focused(window, cx).and_then(|at| keys.get(at));
+        held.is_some_and(|k| !k.starts_with("text:"))
+    }
+
     /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric and Alt+O for its operation, and the keys the
     /// running tool answers that a focused field would otherwise take as typing.
     /// The extrude's profile walk while it picks, ahead of the popup a Ctrl-click gathering shows, as its Enter
@@ -472,7 +479,7 @@ impl Shell {
         };
         if let Some(at) = held.filter(|at| matches!(ks.key.as_str(), "[" | "]" | "x" | "c") || stop(at)) {
             if !self.viewport.update(cx, |v, cx| crate::shell::tool_card::tool_key(v, &ks.key, cx)) {
-                return false;
+                return matches!(ks.key.as_str(), "[" | "]") && self.viewport.update(cx, |v, cx| v.refuse_step(cx));
             }
             // The sync leaves a focused field alone, so the count a key just changed would show stale and Enter
             // would put the old one back.

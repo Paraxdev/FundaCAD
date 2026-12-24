@@ -51,6 +51,19 @@ impl Viewport {
         self.arm().is_some() || self.picking_plane()
     }
 
+    /// Whether a click still gives the running tool picks, or takes them back, with no pick armed.
+    pub fn takes_more(&self) -> bool {
+        self.running().is_some_and(|r| r.arm.is_none()) && (self.blend_entries().is_some() || self.takes_faces())
+    }
+
+    /// Says that the running tool takes no picks. False when it does, or when a sketch is open.
+    pub fn refuse_step(&mut self, cx: &mut Context<Self>) -> bool {
+        let refused = !self.sketching() && !self.takes_more();
+        let Some(why) = self.picks_blocked().filter(|_| refused) else { return false };
+        self.say(t(why), cx);
+        true
+    }
+
     /// `row` of `body` as the pick a click on it makes. None once the view no longer draws it.
     pub fn row_pick(&self, body: Option<&str>, row: &GeomRow) -> Option<Pick> {
         match row.kind {
@@ -96,6 +109,17 @@ impl Viewport {
             if arm == crate::tools::build::UP_TO && self.arm().is_none() {
                 cx.emit(PopupCommit);
             }
+            return;
+        }
+        if self.takes_more() {
+            if self.blend_entries().is_some() {
+                return self.blend_take(&pick, cx);
+            }
+            if !matches!(pick, Pick::Face { .. }) {
+                let words = self.prompt().unwrap_or_else(|| t("geometry.commands.pickWaiting"));
+                return overlay::toast(cx, Toast::info(words));
+            }
+            self.ctrl_push_face(Some(&pick), cx);
             return;
         }
         if self.picking_plane() {

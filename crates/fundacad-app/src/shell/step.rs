@@ -32,6 +32,8 @@ struct Lit {
 #[derive(Default)]
 pub(super) struct Step {
     lit: Option<Lit>,
+    /// The row a tool took last with its document, where the next bracket goes on from.
+    last: Option<(String, u64)>,
     /// Whether the keystroke being dispatched was the stepping's. GPUI runs the first capture listener even after an
     /// interceptor stopped the key.
     spent: bool,
@@ -106,11 +108,15 @@ fn walk(
 
 impl Shell {
     /// Only with the keyboard on the model, or on nothing while single key shortcuts are on, as FundaCAD 1.
-    fn steps_heard(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+    fn on_view(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         let on_canvas = self.viewport.update(cx, |v, cx| v.canvas_focus(cx)).is_focused(window);
-        (on_canvas || (self.focus.is_focused(window) && crate::commands::single_keys(cx)))
-            && !crate::home::is_shown(cx)
-            && self.viewport.read(cx).picks_blocked().is_none()
+        (on_canvas || (self.focus.is_focused(window) && crate::commands::single_keys(cx))) && !crate::home::is_shown(cx)
+    }
+
+    fn steps_heard(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let on_view = self.on_view(window, cx);
+        let v = self.viewport.read(cx);
+        on_view && (v.picks_blocked().is_none() || v.takes_more())
     }
 
     /// Whether the stepping used up the key being dispatched.
@@ -150,11 +156,14 @@ impl Shell {
         }
         let Some(lit) = &self.step.lit else { return false };
         let v = self.viewport.read(cx);
-        let (waits, plane) = (v.waits_for_pick(), lit.row.kind == GeomKind::Planes);
+        let (waits, plane) = (v.waits_for_pick() || v.takes_more(), lit.row.kind == GeomKind::Planes);
         let Some(pick) = v.row_pick(lit.body.as_ref().map(|b| b.id.as_str()), &lit.row) else {
             toast(cx, Toast::info(t("geometry.browser.rowChanged")));
             return true;
         };
+        if waits {
+            self.step.last = Some((lit.row.key.clone(), lit.opened));
+        }
         if waits || (plane && !add) {
             self.step_out(cx);
         }
@@ -162,10 +171,29 @@ impl Shell {
         true
     }
 
-    /// The brackets. Esc puts the light out and goes on to do what it does.
-    pub(super) fn step_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.step.spent = self.step_by(k, window, cx);
+    /// The brackets, `typing` with the keyboard in a field. Esc puts the light out and goes on to do what it does.
+    pub(super) fn step_key(
+        &mut self,
+        k: &Keystroke,
+        typing: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.step.spent = match typing {
+            false => self.step_by(k, window, cx),
+            true => self.step_from_box(k, window, cx),
+        };
         self.step.spent
+    }
+
+    /// The value box has the keyboard once a tool has its first pick, a tool that takes more is stepped from there.
+    fn step_from_box(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if bracket(k).is_none() || !self.viewport.read(cx).takes_more() || !self.in_value_box(window, cx) {
+            return false;
+        }
+        let canvas = self.viewport.update(cx, |v, cx| v.canvas_focus(cx));
+        window.focus(&canvas, cx);
+        self.step_by(k, window, cx)
     }
 
     fn step_by(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -175,10 +203,12 @@ impl Shell {
         }
         let Some((forward, switches)) = bracket(k) else { return false };
         if !self.steps_heard(window, cx) {
-            return false;
+            let refused = self.on_view(window, cx) && self.viewport.update(cx, |v, cx| v.refuse_step(cx));
+            return refused;
         }
         if switches {
             self.step_out(cx);
+            self.step.last = None;
             let n = KINDS.len();
             let at = KINDS.iter().position(|k| *k == self.items.geo.kind()).unwrap_or(0);
             let kind = KINDS[(at + if forward { 1 } else { n - 1 }) % n];
@@ -187,7 +217,11 @@ impl Shell {
             cx.notify();
             return true;
         }
-        let from = self.step.lit.as_ref().map(|l| l.row.key.clone());
+        let v = self.viewport.read(cx);
+        let (runs, opened) = (v.running().is_some(), v.opened());
+        self.step.last.take_if(|(_, at)| !runs || *at != opened);
+        let last = self.step.last.as_ref().map(|(key, _)| key.clone());
+        let from = self.step.lit.as_ref().map(|l| l.row.key.clone()).or(last);
         match self.step_row(from, forward, cx) {
             Some((body, row, words)) => {
                 let pick = self.viewport.read(cx).row_pick(body.as_ref().map(|b| b.id.as_str()), &row);

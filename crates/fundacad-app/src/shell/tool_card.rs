@@ -52,7 +52,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
         let held = m.control || m.alt || m.platform || m.function || (m.shift && key != "+");
         let typing = typed_elsewhere(&window.context_stack());
         let taken = !held && !typing && v.update(cx, |v, cx| tool_key(v, key, cx));
-        if taken || (!typing && steps.update(cx, |s, cx| s.step_key(k, window, cx)).unwrap_or(false)) {
+        if taken || steps.update(cx, |s, cx| s.step_key(k, typing, window, cx)).unwrap_or(false) {
             cx.stop_propagation();
         }
     })

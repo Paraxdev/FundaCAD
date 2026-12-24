@@ -261,7 +261,7 @@ fn enter_on_a_lit_edge_gives_it_to_fillet_and_leaves_it_running() {
 }
 
 /// `key` pressed and kept down, as the platform repeats it.
-fn hold(cx: &mut VisualTestContext, key: &str) {
+fn hold(cx: &mut VisualTestContext, key: &'static str) {
     for is_held in [false, true, true, true] {
         let keystroke = Keystroke::parse(key).unwrap();
         cx.simulate_event(KeyDownEvent { keystroke, is_held, prefer_character_input: false });
@@ -286,4 +286,94 @@ fn a_held_key_takes_the_lit_row_once() {
     keys(cx, "shift-] ]");
     hold(cx, "enter");
     assert_eq!(fillet_state(&v, cx), (true, 1, true), "the repeats land in the value box and apply nothing");
+}
+
+fn feature(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> serde_json::Value {
+    cx.read(|cx| v.read(cx).doc().unwrap()["features"][0].clone())
+}
+
+fn said(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.read(|cx| v.read(cx).step_said())
+}
+
+#[test]
+fn a_fillet_with_an_edge_takes_more_from_its_value_box_and_gives_them_back() {
+    for id in ["fillet", "chamfer"] {
+        let mut app = TestAppContext::single();
+        let Some((v, shell, cx)) = open(&mut app) else { return };
+        run_id(cx, id);
+        keys(cx, "shift-] ] enter");
+        assert_eq!(fillet_state(&v, cx), (true, 1, true), "{id}");
+        let first = feature(&v, cx)["edges"][0].clone();
+        keys(cx, "]");
+        assert_eq!(lit(&shell, cx).as_deref(), Some("e:a:1"), "{id} goes on from the edge it took");
+        keys(cx, "space");
+        assert_eq!((fillet_state(&v, cx), lit(&shell, cx)), ((true, 2, false), None), "{id}");
+        keys(cx, "] enter");
+        assert_eq!(fillet_state(&v, cx), (true, 3, false), "{id}");
+        keys(cx, "[ [ enter");
+        assert_eq!(fillet_state(&v, cx), (true, 2, false), "{id} gives e:a:0 back");
+        assert!(!feature(&v, cx)["edges"].as_array().unwrap().contains(&first), "{id}");
+        keys(cx, "enter");
+        assert_eq!(fillet_state(&v, cx), (false, 2, false), "{id} is applied once nothing is lit");
+    }
+}
+
+#[test]
+fn a_value_typed_before_a_step_is_kept() {
+    let mut app = TestAppContext::single();
+    let Some((v, _, cx)) = open(&mut app) else { return };
+    run_id(cx, "fillet");
+    keys(cx, "shift-] ] enter");
+    assert!(fillet_state(&v, cx).2);
+    keys(cx, "3 . 5 ] enter");
+    let f = feature(&v, cx);
+    assert_eq!((f["radius"].as_f64(), f["edges"].as_array().unwrap().len()), (Some(3.5), 2));
+}
+
+#[test]
+fn the_face_tools_take_more_faces_by_key() {
+    for (id, field) in [("shell", "faces"), ("draft", "faces"), ("offset-face", "faces"), ("presspull", "face")] {
+        let mut app = TestAppContext::single();
+        let Some((v, shell, cx)) = open(&mut app) else { return };
+        run_id(cx, id);
+        let count = |cx: &mut VisualTestContext| match &feature(&v, cx)[field] {
+            serde_json::Value::Array(a) => a.len(),
+            serde_json::Value::Object(_) => 1,
+            _ => 0,
+        };
+        keys(cx, "] enter");
+        fillet_state(&v, cx);
+        assert_eq!(count(cx), 1, "{id}");
+        keys(cx, "] space");
+        assert_eq!((count(cx), lit(&shell, cx)), (2, None), "{id}");
+        assert!(cx.read(|cx| v.read(cx).running().is_some()), "{id}");
+        if id != "presspull" {
+            keys(cx, "[ ] space");
+            assert_eq!(count(cx), 1, "{id} gives the second back");
+        }
+    }
+}
+
+#[test]
+fn a_tool_that_takes_no_more_picks_says_so_at_a_bracket() {
+    let mut app = TestAppContext::single();
+    let Some((v, shell, cx)) = open(&mut app) else { return };
+    keys(cx, "] enter");
+    run_id(cx, "move");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.read(|cx| v.read(cx).running().is_some() && !v.read(cx).takes_more()));
+    let before = feature(&v, cx);
+    keys(cx, "]");
+    assert_eq!((said(&v, cx).as_deref(), lit(&shell, cx)), (Some("Finish the tool first"), None), "from its box");
+    assert_eq!(feature(&v, cx), before);
+
+    let canvas = cx.update(|_, cx| v.update(cx, |v, cx| v.canvas_focus(cx)));
+    cx.update(|window, cx| {
+        v.update(cx, |v, cx| v.say(String::new(), cx));
+        window.focus(&canvas, cx);
+    });
+    keys(cx, "[");
+    assert_eq!(said(&v, cx).as_deref(), Some("Finish the tool first"), "from the 3D view");
 }

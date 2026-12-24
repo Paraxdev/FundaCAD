@@ -365,17 +365,47 @@ impl Viewport {
         cx: &mut Context<Self>,
     ) -> bool {
         let Some((entries, t)) = self.blend_toggle(position, edge) else { return false };
+        if t == Toggle::Keep && !on_model && self.popup_click(false, cx) {
+            return true;
+        }
+        self.blend_change(&entries, t, edge.map(|(bi, ei, ..)| (*bi, *ei)), single, cx);
+        true
+    }
+
+    /// A lit row taken by key: a member or an edge of its rounding drops, any other edge joins without its chain, as
+    /// the first one taken by key does.
+    pub(super) fn blend_take(&mut self, pick: &Pick, cx: &mut Context<Self>) {
+        let Some(entries) = self.blend_entries() else { return };
+        let at = match pick {
+            Pick::Edge { body, edge, .. } => self.scene.body_index(body).map(|bi| (bi, *edge as usize)),
+            _ => None,
+        };
+        let line = at.and_then(|(bi, ei)| self.picking.lines().get(bi)?.get(ei));
+        let clicked = line.map(|line| Clicked { pick, line, px: 0.0 });
+        let rounding = line
+            .zip(self.blend_reach())
+            .and_then(|(line, reach)| rounding_of(line, &self.picking.ghosts.rounded(&entries), reach));
+        let t = toggle(&entries, &[], clicked, rounding);
+        self.blend_change(&entries, t, at, true, cx);
+    }
+
+    fn blend_change(
+        &mut self,
+        entries: &[Value],
+        t: Toggle,
+        edge: Option<(usize, usize)>,
+        single: bool,
+        cx: &mut Context<Self>,
+    ) {
         let change = match t {
-            Toggle::Keep if !on_model && self.popup_click(false, cx) => return true,
             Toggle::Keep => {
                 let kind = self.blend_members().map(|m| m.kind).unwrap_or_default();
-                self.hint(tr!("tool.fillet.miss", n = entries.len(), kind = kind), cx);
-                return true;
+                return self.hint(tr!("tool.fillet.miss", n = entries.len(), kind = kind), cx);
             }
-            Toggle::Drop(i) => Change::Drop(self.picking.ghosts.chains.mates(&entries, i)),
+            Toggle::Drop(i) => Change::Drop(self.picking.ghosts.chains.mates(entries, i)),
             Toggle::Add(v) => {
-                let chain = edge.map(|(bi, ei, ..)| self.chain_selectors(*bi, *ei, single)).unwrap_or_default();
-                Change::Add(joined(v, chain, &entries))
+                let chain = edge.map(|(bi, ei)| self.chain_selectors(bi, ei, single)).unwrap_or_default();
+                Change::Add(joined(v, chain, entries))
             }
         };
         self.drop_held(cx);
@@ -384,7 +414,6 @@ impl Viewport {
             Some(Ok(())) => self.picking.ghosts.note(&change),
             None => {}
         }
-        true
     }
 
     /// FC1's hoverGhost: the members a click would drop take the hover colour, and then the model edge under them is
