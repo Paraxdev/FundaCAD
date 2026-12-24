@@ -147,6 +147,15 @@ impl Viewport {
         }
     }
 
+    /// Forgets what Project lit, so coming back over the same edge lights it again.
+    pub(super) fn project_forget(&mut self, cx: &mut Context<Self>) {
+        if let Some(old) = self.sketch_project.lit.take() {
+            self.clear_highlight(&old, cx);
+        }
+        self.sketch_project.curve = None;
+        self.sketch_project.edge = None;
+    }
+
     /// projectFlow.ts projectHover's preview: the hovered curve of another shown sketch, on its own plane.
     pub(super) fn project_hover_lines(&self) -> Option<(crate::sketch::Plane, Vec<Vec<glam::DVec2>>)> {
         let (sketch, entity) = self.sketch_project.curve.as_ref().filter(|_| self.projecting())?;

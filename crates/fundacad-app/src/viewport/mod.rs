@@ -45,6 +45,9 @@ mod fps_tests;
 mod gesture;
 mod gizmo;
 mod gizmo_revolve;
+#[cfg(test)]
+#[path = "leave_hover_tests.rs"]
+mod leave_hover_tests;
 mod move_preview;
 mod pin;
 mod push_drag;
@@ -1076,6 +1079,22 @@ impl Viewport {
         self.hover_all(at, self.picking.mirror_keep, cx);
     }
 
+    /// The pointer left the view with nothing held, so what it lit goes out and a list row can light its own.
+    fn drop_hover(&mut self, cx: &mut Context<Self>) {
+        let held = self.picking.pressed.is_some() || self.picking.area.is_some() || self.blend_held();
+        if held || self.nav.is_some() || self.push.as_ref().is_some_and(|p| !p.released) {
+            return;
+        }
+        self.hover = None;
+        self.picking.hover_edge = None;
+        self.picking.drag_edge = None;
+        self.picking.hover_plane = None;
+        self.profiles.hover = None;
+        self.stop_dwell();
+        self.project_forget(cx);
+        cx.notify();
+    }
+
     fn hover_all(&mut self, at: Point<Pixels>, keep: bool, cx: &mut Context<Self>) {
         if self.stress_hover(at, cx) {
             return;
@@ -1876,6 +1895,7 @@ impl Render for Viewport {
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
                 if !*over {
                     this.pointer = None;
+                    this.drop_hover(cx);
                     this.stress_left(cx);
                     this.blend_left(cx);
                     this.point_pick_left(cx);
