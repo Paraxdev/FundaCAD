@@ -13,7 +13,7 @@ pub(super) mod mat_library;
 #[path = "mat_target.rs"]
 mod mat_target;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -105,7 +105,7 @@ fn focus(v: &Viewport, library: &[Value], cx: &App) -> (Rows, Option<String>, Op
     let have: Vec<String> = library.iter().filter_map(material::id_of).map(str::to_string).collect();
     let mut picks = mat_library::picks(cx);
     picks.keep(&have);
-    let Targets { bodies, faces, .. } = targets(v, cx);
+    let (bodies, faces) = picked(v, cx);
     let worn = if faces.is_empty() { worn_by(v.doc(), &bodies) } else { worn_by_faces(v.doc(), &faces) };
     let one = match picks.keys.len() {
         0 => worn.clone(),
@@ -114,7 +114,14 @@ fn focus(v: &Viewport, library: &[Value], cx: &App) -> (Rows, Option<String>, Op
     (picks, one, worn)
 }
 
-/// What Apply dresses: the picked faces when there are any, else the picked bodies, with the words its label takes.
+/// The bodies and faces selected, as the switch over the tab takes them.
+fn picked(v: &Viewport, cx: &App) -> (Vec<String>, Vec<(String, u32)>) {
+    let (bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
+    mat_target::redirect(bodies, faces, v, cx)
+}
+
+/// What Apply dresses: the picked faces with their bands when there are any, else the picked bodies, with the words
+/// its label takes.
 pub(super) struct Targets {
     pub faces: Vec<(String, u32)>,
     pub bodies: Vec<String>,
@@ -123,12 +130,12 @@ pub(super) struct Targets {
 }
 
 pub(super) fn targets(v: &Viewport, cx: &App) -> Targets {
-    let (bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
-    let (bodies, faces) = mat_target::redirect(bodies, faces, v, cx);
+    let (bodies, faces) = picked(v, cx);
+    let faces = face_targets(v, &faces);
     let (what, n) = match (faces.len(), bodies.len()) {
         (0, 0) => ("selection", 0),
         (0, n) => ("body", n),
-        (_, _) => ("face", face_targets(v, &faces).len()),
+        (n, _) => ("face", n),
     };
     Targets { faces, bodies, what, n }
 }
@@ -149,9 +156,10 @@ pub fn selected_bodies(picks: &[Pick]) -> Vec<String> {
 /// The faces the selection holds, once each, as FundaCAD 1's viewport.getSelectedFaceIds.
 pub fn selected_faces(picks: &[Pick]) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = Vec::new();
+    let mut seen = HashSet::new();
     for p in picks {
         if let Pick::Face { body, face, .. } = p {
-            if !out.iter().any(|(b, f)| b == body && f == face) {
+            if seen.insert((body.as_str(), *face)) {
                 out.push((body.clone(), *face));
             }
         }
@@ -194,13 +202,14 @@ pub fn usage<'a>(
 /// cylinder the kernel split in two is dressed whole.
 fn face_targets(v: &Viewport, faces: &[(String, u32)]) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = Vec::new();
+    let mut seen = HashSet::new();
     for (body, face) in faces {
         let band = match v.bodies().iter().find(|b| &b.id == body) {
             Some(b) => material_drop::face_band(&b.fields, *face),
             None => vec![*face],
         };
         for f in band {
-            if !out.iter().any(|(b, x)| b == body && *x == f) {
+            if seen.insert((body.as_str(), f)) {
                 out.push((body.clone(), f));
             }
         }
