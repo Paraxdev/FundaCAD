@@ -745,3 +745,46 @@ fn glass_shows_through_a_half_opaque_body_and_the_body_through_glass() {
     }
     set_sketch_flat(false);
 }
+
+#[test]
+#[ignore = "needs a GPU, set FUNDA_GLASS_SHOTS for the pictures"]
+fn a_graph_the_printed_look_and_body_colors_show_on_clear_glass_in_both_ways() {
+    set_sketch_flat(true);
+    let at = (600, 400);
+    let (mut r, mut scene) = (renderer(), Scene::default());
+    let solo = clear_ball();
+    let cam = framed(&solo, 1.5);
+    let graph = |j: serde_json::Value| {
+        let all = serde_json::json!({"id": "m", "color": "#ffffff", "surfaceGraph": {"nodes": [
+            {"id": "n", "type": "noise", "params": {"scale": 6}}, j,
+            {"id": "o", "type": "output", "in": {"surface": "b"}}], "output": "o"}});
+        wear_look_tests::finish(all).graph
+    };
+    let rough = graph(serde_json::json!({"id": "b", "type": "principled", "in": {"roughness": "n"}}));
+    let color = wear_look_tests::finish(serde_json::json!({"id": "m", "color": "#ffffff", "surfaceGraph": {"nodes": [
+        {"id": "n", "type": "noise", "params": {"scale": 6}},
+        {"id": "r", "type": "colorramp", "in": {"t": "n"}, "params": {"stops": "0:#ff2010;1:#1020ff"}},
+        {"id": "b", "type": "principled", "in": {"baseColor": "r"}},
+        {"id": "o", "type": "output", "in": {"surface": "b"}}], "output": "o"}}))
+    .graph;
+    type With<'a> = &'a dyn Fn(&mut Overlay);
+    let ways: [(&str, With, usize); 4] = [
+        ("roughness", &|o| o.graphs = vec![rough], 5000),
+        ("color", &|o| o.graphs = vec![color], 20000),
+        ("printed", &|o| o.look.printed = 0.6, 5000),
+        ("body-colors", &|o| o.look.body_colors = true, 20000),
+    ];
+    for refraction in [Refraction::Full, Refraction::Cheap] {
+        let mut take = |with: &dyn Fn(&mut Overlay)| shot((&mut r, &mut scene), &solo, &cam, at, refraction, with);
+        let plain = take(&|_| {});
+        for (name, with, least) in ways {
+            let got = take(with);
+            keep(&format!("{name}-{refraction:?}"), &got, at);
+            let n = changed(&plain, &got).len();
+            println!("{refraction:?}: {name} changes {n} pixels");
+            assert!(n > least || refraction == Refraction::Cheap, "{refraction:?}: {name} changes {n} pixels");
+        }
+        assert_eq!(changed(&plain, &take(&|_| {})).len(), 0, "{refraction:?}: the skins stay behind");
+    }
+    set_sketch_flat(false);
+}

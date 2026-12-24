@@ -483,6 +483,51 @@ fn graph_at(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, edges: bool) -> GraphA
   return at;
 }
 
+// What a point of a body is made of: its material with the graph's changes, an analysis color or the Printed look.
+struct Surface {
+  base: vec3<f32>,
+  metal: f32,
+  rough: f32,
+  coat: f32,
+  // how much a print line's groove darkens the color
+  cavity: f32,
+  // turned to the eye
+  n: vec3<f32>,
+}
+
+// Every body's light reads this, also the glass layers glass_walk.wgsl bends rays through. `raw` points out.
+fn surface_at(world: vec3<f32>, raw: vec3<f32>, v: vec3<f32>, foot: vec3<f32>) -> Surface {
+  let inside = dot(raw, v) < 0.0;
+  let n = select(raw, -raw, inside);
+  let gray = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564);
+  var s = Surface(gray, 0.1, 0.55, 0.0, 1.0, n);
+  if (worn()) {
+    s.base = body.paint.rgb;
+    s.metal = body.finish.x;
+    s.rough = body.finish.y;
+    s.coat = body.finish.w;
+    if (body.graph[0].x > 0.0) {
+      let at = graph_at(world, n, v, true);
+      let go = graph_surface(at.p, at.n, at.v);
+      s.base = mix(s.base, go.base.rgb, go.base.w);
+      s.rough = mix(s.rough, go.rough.x, go.rough.y);
+      s.metal = mix(s.metal, go.metal.x, go.metal.y);
+      s.n = select(go.normal.xyz, normalize(go.normal.xyz * at.back), body.wear.y + body.wear.z > 0.0);
+    }
+  }
+  // The Printed look keeps a picked material's finish, else the body reads as PLA.
+  if (print_on()) {
+    let p = printed(world, raw, foot);
+    s.n = select(p.n, -p.n, inside);
+    s.cavity = p.cavity;
+    if (!worn()) {
+      s.metal = 0.0;
+      s.rough = p.rough;
+    }
+  }
+  return s;
+}
+
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
 // and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
 fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: vec3<f32>) -> vec3<f32> {
@@ -498,50 +543,20 @@ struct Lit {
 
 fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: vec3<f32>) -> Lit {
   let raw = normalize(in.normal);
-  var n = raw;
   let v = to_eye(in.world);
-  let inside = dot(n, v) < 0.0;
-  if (inside) {
-    n = -n;
-  }
-  let geo = n;
+  let geo = select(raw, -raw, dot(raw, v) < 0.0);
   var paint = vec4<f32>(0.0);
   if (!BOUNCE_CAPTURE) {
     paint = painted(in.face, in.selected);
   }
-  var base = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564);
-  var metal = 0.1;
-  var rough = 0.55;
-  var coat = 0.0;
-  if (worn()) {
-    base = body.paint.rgb;
-    metal = body.finish.x;
-    // three's roughness floor, so a mirror finish keeps a highlight of a pixel or more.
-    rough = body.finish.y;
-    coat = body.finish.w;
-    if (body.graph[0].x > 0.0) {
-      let at = graph_at(in.world, n, v, true);
-      let go = graph_surface(at.p, at.n, at.v);
-      base = mix(base, go.base.rgb, go.base.w);
-      rough = mix(rough, go.rough.x, go.rough.y);
-      metal = mix(metal, go.metal.x, go.metal.y);
-      n = select(go.normal.xyz, normalize(go.normal.xyz * at.back), body.wear.y + body.wear.z > 0.0);
-    }
-    rough = max(rough, 0.0525);
-  }
-  // The Printed look keeps a picked material's finish, else the body reads as PLA.
   let print = print_on();
-  var cavity = 1.0;
-  if (print) {
-    let p = printed(in.world, raw, foot);
-    n = select(p.n, -p.n, inside);
-    cavity = p.cavity;
-    if (!worn()) {
-      metal = 0.0;
-      rough = p.rough;
-    }
-  }
-  let albedo = mix(base * cavity, paint.rgb, paint.a);
+  let s = surface_at(in.world, raw, v, foot);
+  let n = s.n;
+  let metal = s.metal;
+  let coat = s.coat;
+  // three's roughness floor, so a mirror finish keeps a highlight of a pixel or more.
+  let rough = max(s.rough, 0.0525);
+  let albedo = mix(s.base * s.cavity, paint.rgb, paint.a);
   var sss = 0.0;
   var diffuse = albedo * (1.0 - metal);
   if (worn()) {

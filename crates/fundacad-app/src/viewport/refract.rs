@@ -10,7 +10,7 @@ use glam::Vec3;
 use gpui_wgpu::wgpu;
 
 const BEHIND: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-/// Two array layers of four depths and one of the solids' depth.
+/// Two array layers of four depths, one of the solids' depth and two of skins where a glass body needs them.
 const LAYERS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Uint;
 /// Normal and medium of each depth.
 const NORMALS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
@@ -133,6 +133,15 @@ impl Walk {
         }
     }
 
+    /// Has each surface keep a color, a roughness and a normal of its own.
+    pub fn skins(&mut self) {
+        self.hi[3] = 1.0;
+    }
+
+    pub fn has_skins(&self) -> bool {
+        self.hi[3] > 0.5
+    }
+
     pub fn solid(&mut self, bounds: (Vec3, Vec3)) {
         grown(&mut self.solid_lo, &mut self.solid_hi, bounds);
         self.lo[3] = 1.0;
@@ -153,6 +162,8 @@ impl Walk {
 struct Peel {
     /// Depths and normals of peels 0 to 3 and 4 to 7.
     targets: [[wgpu::TextureView; 2]; 2],
+    /// The nearest surface's, then those of the next two.
+    skins: Option<[wgpu::TextureView; 2]>,
     solids: wgpu::TextureView,
     solid_depth: wgpu::TextureView,
     depths: [wgpu::TextureView; 2],
@@ -165,7 +176,7 @@ struct Peel {
 }
 
 struct Sized {
-    key: ((u32, u32), Refraction),
+    key: ((u32, u32), Refraction, bool),
     /// One view per level, drawn into and read by the next level down.
     levels: Vec<wgpu::TextureView>,
     down_groups: Vec<wgpu::BindGroup>,
@@ -186,6 +197,8 @@ pub struct RefractGpu {
     glass: [wgpu::RenderPipeline; 2],
     /// One per color channel, each writing its peel alone.
     peels: [wgpu::RenderPipeline; 4],
+    /// The first three peels where surfaces keep skins.
+    skins: [wgpu::RenderPipeline; 3],
     solids: wgpu::RenderPipeline,
     peel_layout: wgpu::BindGroupLayout,
     walk: wgpu::Buffer,
@@ -490,9 +503,15 @@ impl RefractGpu {
         let target = |format, write_mask| Some(wgpu::ColorTargetState { format, blend: None, write_mask });
         use wgpu::ColorWrites as W;
         let peels = [W::RED, W::GREEN, W::BLUE, W::ALPHA].map(|c| {
-            let groups = [Some(s.main), Some(s.body), Some(&peel_layout)];
+            let groups = [Some(s.main), Some(s.body), None, Some(&peel_layout)];
             layer("glass layer", "vs_glass_layer", "fs_glass_layer", &groups, &[target(LAYERS, c), target(NORMALS, c)])
         });
+        let skins =
+            [(W::RED, W::ALL), (W::GREEN, W::RED | W::GREEN), (W::BLUE, W::BLUE | W::ALPHA)].map(|(c, skin)| {
+                let groups = [Some(s.main), Some(s.body), Some(s.studio), Some(&peel_layout)];
+                let targets = [target(LAYERS, c), target(NORMALS, c), target(LAYERS, skin)];
+                layer("glass skin", "vs_glass_layer", "fs_glass_skin", &groups, &targets)
+            });
         let solids =
             layer("glass solids", "vs", "fs_glass_solid", &[Some(s.main), Some(s.body)], &[target(LAYERS, W::ALL)]);
         let ray = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -541,6 +560,7 @@ impl RefractGpu {
             down,
             glass,
             peels,
+            skins,
             solids,
             peel_layout,
             walk,
@@ -556,13 +576,15 @@ impl RefractGpu {
         self.sized = None;
     }
 
-    /// Sizes the copy and the layers for a view of `size` device pixels.
+    /// Sizes the copy and the layers for a view of `size` device pixels, `skins` as [`Walk::has_skins`].
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         size: (u32, u32),
         mode: Refraction,
+        skins: bool,
         decode: bool,
         clear: wgpu::Color,
     ) {
@@ -571,7 +593,7 @@ impl RefractGpu {
             queue.write_buffer(&self.chain_params, 0, bytemuck::bytes_of(&ChainParams { decode: params }));
             self.params = Some(params);
         }
-        let key = (size, mode);
+        let key = (size, mode, skins);
         if self.sized.as_ref().is_some_and(|s| s.key == key) {
             return;
         }
@@ -592,7 +614,7 @@ impl RefractGpu {
         let behind_view = behind.create_view(&Default::default());
         let peel = (mode == Refraction::Full).then(|| {
             let (w, h) = size;
-            let depths = layered(device, "glass layers", (w, h, 3), 1, LAYERS, usage);
+            let depths = layered(device, "glass layers", (w, h, if skins { 5 } else { 3 }), 1, LAYERS, usage);
             let normals = layered(device, "glass layer normals", (w, h, 2), 1, NORMALS, usage);
             let ray = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("glass ray"),
@@ -610,6 +632,7 @@ impl RefractGpu {
             let own = [depth(), depth()];
             Peel {
                 targets: [0, 1].map(|k| [array_layer(&depths, k), array_layer(&normals, k)]),
+                skins: skins.then(|| [3, 4].map(|k| array_layer(&depths, k))),
                 solids: array_layer(&depths, 2),
                 solid_depth: depth(),
                 groups: [self.peel_group(device, &own[1]), self.peel_group(device, &own[0])],
@@ -703,15 +726,27 @@ impl RefractGpu {
         Some(pass)
     }
 
-    /// Peels the glass near to far, `draw` drawing every glass body of `triangles` in all once a layer.
-    pub fn peel(&self, encoder: &mut wgpu::CommandEncoder, triangles: u32, draw: impl Fn(&mut wgpu::RenderPass<'_>)) {
+    /// Peels the glass near to far, `draw` drawing every glass body of `triangles` in all once a layer and `bind` setting
+    /// the frame's group 2.
+    pub fn peel(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        triangles: u32,
+        bind: impl Fn(&mut wgpu::RenderPass<'_>),
+        draw: impl Fn(&mut wgpu::RenderPass<'_>),
+    ) {
         let Some(p) = self.sized.as_ref().and_then(|s| s.peel.as_ref()) else { return };
         for k in 0..PEELS as usize {
             let [depths, normals] = &p.targets[k / 4];
             let load = if k % 4 == 0 { wgpu::LoadOp::Clear(NOTHING) } else { wgpu::LoadOp::Load };
+            let skin =
+                p.skins.as_ref().filter(|_| k < 3).map(|s| {
+                    stored(&s[k.min(1)], if k < 2 { wgpu::LoadOp::Clear(NOTHING) } else { wgpu::LoadOp::Load })
+                });
+            let targets = [stored(depths, load), stored(normals, load), skin.clone().flatten()];
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("glass layer"),
-                color_attachments: &[stored(depths, load), stored(normals, load)],
+                color_attachments: if skin.is_some() { &targets } else { &targets[..2] },
                 depth_stencil_attachment: Some(fresh_depth(&p.depths[k % 2])),
                 ..Default::default()
             });
@@ -719,8 +754,13 @@ impl RefractGpu {
                 // The clear alone empties the deeper layers.
                 break;
             }
-            pass.set_pipeline(&self.peels[k % 4]);
-            pass.set_bind_group(2, if k == 0 { &p.first } else { &p.groups[k % 2] }, &[]);
+            if skin.is_some() {
+                pass.set_pipeline(&self.skins[k]);
+                bind(&mut pass);
+            } else {
+                pass.set_pipeline(&self.peels[k % 4]);
+            }
+            pass.set_bind_group(3, if k == 0 { &p.first } else { &p.groups[k % 2] }, &[]);
             draw(&mut pass);
         }
     }

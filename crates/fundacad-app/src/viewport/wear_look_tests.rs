@@ -64,7 +64,7 @@ fn soft_box(round: f32) -> Body {
     Body { face_ids: faces, ..body("box", p, m.normals.iter().map(|n| Vec3::from(*n)).collect(), m.indices) }
 }
 
-fn finish(m: serde_json::Value) -> Finish {
+pub(super) fn finish(m: serde_json::Value) -> Finish {
     material::finish_of(&m).unwrap()
 }
 

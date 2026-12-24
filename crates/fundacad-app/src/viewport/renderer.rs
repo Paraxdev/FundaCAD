@@ -1933,7 +1933,8 @@ impl Renderer {
         let walk = self.glass_walk(overlay, &frame, camera);
         if let (Some(mode), Some(studio)) = (refraction, self.studio.as_mut()) {
             let device = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
-            studio.refract_mut().prepare(&self.device, &self.queue, device, mode, !self.format.is_srgb(), backdrop);
+            let decode = !self.format.is_srgb();
+            studio.refract_mut().prepare(&self.device, &self.queue, device, mode, walk.has_skins(), decode, backdrop);
             if mode == super::refract::Refraction::Full {
                 studio.refract().set_walk(&self.queue, &walk);
             }
@@ -2294,7 +2295,13 @@ impl Renderer {
                     self.record_solid(&mut pass, overlay, frame);
                 }
                 let triangles = self.glass_draws(overlay, frame).map(|(_, _, r)| r.len() as u32 / 3).sum();
-                refract.peel(encoder, triangles, |pass| self.record_glass(pass, overlay, frame));
+                let studio = self.studio.as_ref().expect("refraction needs the studio");
+                refract.peel(
+                    encoder,
+                    triangles,
+                    |pass| studio.bind(pass),
+                    |pass| self.record_glass(pass, overlay, frame),
+                );
                 super::pass_time::mark(encoder, "glass copy and layers");
                 refract.walk(encoder, |pass| {
                     pass.set_bind_group(0, &self.bind_group, &[]);
@@ -2639,11 +2646,16 @@ impl Renderer {
         };
         let stride = self.body_stride as usize;
         let mut walk = super::refract::Walk::new();
+        let analysis = overlay.look.light()[2] > 0.5 || overlay.shade.is_some();
+        let varied = analysis || overlay.look.print(self.floor())[0] > 0.0;
         for (i, slot, _) in self.glass_draws(overlay, f) {
             let at = stride * slot;
             let u: BodyUniforms =
                 bytemuck::pod_read_unaligned(&self.body_uniform_bytes[at..at + std::mem::size_of::<BodyUniforms>()]);
             walk.glass(bounds(i), [u.paint, u.optics, u.absorb, u.finish]);
+            if varied || u.graph[0][0] > 0.0 {
+                walk.skins();
+            }
         }
         for i in 0..self.bodies.len() {
             if self.bodies[i].index_count > 0 && !overlay.unseen(i) && f.draws[i].iter().any(|(_, _, glass)| !glass) {

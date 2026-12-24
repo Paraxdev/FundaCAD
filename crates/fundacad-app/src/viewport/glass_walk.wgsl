@@ -12,7 +12,7 @@ struct Medium {
 }
 
 struct Walk {
-  // the glass bodies' box, lo.w: 1 when solids are drawn
+  // the glass bodies' box, lo.w: 1 when solids are drawn, hi.w: 1 when the layers hold skins
   lo: vec4<f32>,
   hi: vec4<f32>,
   solid_lo: vec4<f32>,
@@ -23,7 +23,8 @@ struct Walk {
 }
 
 // Array layers 0 and 1: eight depths near to far, the low bit 1 for a back face. Layer 2: the solids' depth, its high
-// and low 16 bits.
+// and low 16 bits. Layers 3 and 4 are there with hi.w alone: the nearest surface's skin and its normal, then the
+// skins of the next two.
 @group(3) @binding(2) var layers: texture_2d_array<u32>;
 // Octahedral normal in 12 bits each, medium in the top 8.
 @group(3) @binding(3) var layer_normals: texture_2d_array<u32>;
@@ -31,8 +32,8 @@ struct Walk {
 // fs_glass_ray's picture, w: the nearest surface's depth over the glass box, negative for a back face, 0 for none.
 @group(3) @binding(5) var walked: texture_2d<f32>;
 // The layer before, and the walk again beside it, for the peels.
-@group(2) @binding(30) var peeled: texture_depth_2d;
-@group(2) @binding(31) var<uniform> peel_walk: Walk;
+@group(3) @binding(30) var peeled: texture_depth_2d;
+@group(3) @binding(31) var<uniform> peel_walk: Walk;
 
 const NO_LAYER: u32 = 65535u;
 const GLASS_EVENTS: i32 = 6;
@@ -71,8 +72,7 @@ fn layer_depth(s: f32) -> u32 {
   return u32(clamp(s, 0.0, 1.0) * 32766.0) * 2u;
 }
 
-@fragment
-fn fs_glass_layer(in: LayerIn, @builtin(front_facing) front: bool) -> LayerOut {
+fn glass_layer(in: LayerIn, front: bool) -> LayerOut {
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -85,6 +85,64 @@ fn fs_glass_layer(in: LayerIn, @builtin(front_facing) front: bool) -> LayerOut {
   let e = vec2<u32>(round((oct(normalize(in.normal)) * 0.5 + 0.5) * 4095.0));
   let packed = e.x | (e.y << 12u) | (min(in.medium, 127u) << 24u);
   return LayerOut(vec4<u32>(q), vec4<u32>(packed), z);
+}
+
+@fragment
+fn fs_glass_layer(in: LayerIn, @builtin(front_facing) front: bool) -> LayerOut {
+  return glass_layer(in, front);
+}
+
+struct SkinOut {
+  @location(0) depth: vec4<u32>,
+  @location(1) normal: vec4<u32>,
+  @location(2) skin: vec4<u32>,
+  @builtin(frag_depth) z: f32,
+}
+
+// A layer with its own color, roughness and, on the nearest, normal, where those are not one for the whole body.
+@fragment
+fn fs_glass_skin(in: LayerIn, @builtin(front_facing) front: bool) -> SkinOut {
+  let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
+  let l = glass_layer(in, front);
+  let s = surface_at(in.world, normalize(in.normal), to_eye(in.world), foot);
+  let c = vec3<u32>(round(sqrt(clamp(s.base * s.cavity, vec3<f32>(0.0), vec3<f32>(1.0))) * 255.0));
+  let rough = u32(round(clamp(select(body.finish.y, s.rough, worn()), 0.0, 1.0) * 255.0));
+  let skin = vec2<u32>(c.r | (c.g << 8u), c.b | (rough << 8u));
+  let n = vec2<u32>(round((oct(normalize(s.n)) * 0.5 + 0.5) * 65535.0));
+  let nearest = textureDimensions(peeled).x <= 1u;
+  return SkinOut(l.depth, l.normal, vec4<u32>(skin, select(skin, n, nearest)), l.z);
+}
+
+// `m` where a surface has a skin of its own.
+fn skinned(medium: Medium, skin: vec2<u32>, there: bool) -> Medium {
+  var m = medium;
+  if (there) {
+    let c = vec3<f32>(vec3<u32>(skin.x & 255u, skin.x >> 8u, skin.y & 255u)) / 255.0;
+    // A half opaque body keeps its color in absorb.
+    if (m.finish.y > 0.0) {
+      m.absorb = vec4<f32>(c * c, m.absorb.w);
+    } else {
+      m.paint = vec4<f32>(c * c, m.paint.w);
+      m.finish.x = f32(skin.y >> 8u) / 255.0;
+    }
+  }
+  return m;
+}
+
+// The medium of the surface kept at `layer` of a texel. Past the third the skin is taken from the nearest surface when
+// that is the same body's.
+fn layer_medium(texel: vec2<i32>, layer: i32, packed: u32) -> Medium {
+  let m = walk.media[packed >> 24u];
+  if (walk.hi.w < 0.5) {
+    return m;
+  }
+  if (layer == 1 || layer == 2) {
+    let s = textureLoad(layers, texel, 4, 0);
+    return skinned(m, select(s.xy, s.zw, layer == 2), true);
+  }
+  let own = layer == 0 || (textureLoad(layer_normals, texel, 0, 0).x >> 24u) == (packed >> 24u);
+  return skinned(m, textureLoad(layers, texel, 3, 0).xy, own);
 }
 
 @fragment
@@ -164,7 +222,7 @@ fn glass_at(r: ScreenRay, t: f32) -> vec2<i32> {
 struct GlassHit {
   t: f32,
   normal: vec3<f32>,
-  medium: u32,
+  medium: Medium,
   hit: bool,
 }
 
@@ -184,6 +242,7 @@ fn surface_near(r: ScreenRay, p: vec3<f32>, d: vec3<f32>, t: f32, slack: f32, in
   let q = f32(layer_depth(s));
   var depths: array<f32, 4>;
   var packed: array<u32, 4>;
+  var at_layer: array<i32, 4>;
   var best = 1e9;
   var chosen = -1;
   for (var c = 0; c < 4; c++) {
@@ -201,6 +260,7 @@ fn surface_near(r: ScreenRay, p: vec3<f32>, d: vec3<f32>, t: f32, slack: f32, in
           near = far;
           depths[c] = f32(layer[i] >> 1u) / 32766.0;
           packed[c] = normals[i];
+          at_layer[c] = 4 * k + i;
         }
       }
       if (layer.w == NO_LAYER) {
@@ -213,7 +273,7 @@ fn surface_near(r: ScreenRay, p: vec3<f32>, d: vec3<f32>, t: f32, slack: f32, in
     }
   }
   if (chosen < 0) {
-    return GlassHit(t, -d, 0u, false);
+    return GlassHit(t, -d, walk.media[0], false);
   }
   let row_x = vec3<f32>(u.view_proj[0].x, u.view_proj[1].x, u.view_proj[2].x);
   let row_y = vec3<f32>(u.view_proj[0].y, u.view_proj[1].y, u.view_proj[2].y);
@@ -238,8 +298,9 @@ fn surface_near(r: ScreenRay, p: vec3<f32>, d: vec3<f32>, t: f32, slack: f32, in
     shift += weight * dot(to, nc) / dot(d, nc);
     sum += weight;
   }
+  let medium = layer_medium(vec2<i32>(base) + vec2<i32>(chosen & 1, chosen >> 1u), at_layer[chosen], packed[chosen]);
   let moved = clamp(shift / max(sum, 1e-4), -slack, slack);
-  return GlassHit(max(t + moved, 0.0), normalize(n), packed[chosen] >> 24u, true);
+  return GlassHit(max(t + moved, 0.0), normalize(n), medium, true);
 }
 
 // The next surface along the ray: out of the glass it is in, or into the next one.
@@ -247,7 +308,7 @@ fn glass_next(p: vec3<f32>, d: vec3<f32>, inside: bool) -> GlassHit {
   // Wide of the box, a flat side on it would end the ray before or past its surface by chance.
   let pad = vec3<f32>(length(walk.hi.xyz - walk.lo.xyz) * 0.01);
   let span = box_span(p, d, walk.lo.xyz - pad, walk.hi.xyz + pad);
-  var miss = GlassHit(max(box_span(p, d, walk.lo.xyz, walk.hi.xyz).y, 0.0), -d, 0u, false);
+  var miss = GlassHit(max(box_span(p, d, walk.lo.xyz, walk.hi.xyz).y, 0.0), -d, walk.media[0], false);
   if (span.y <= span.x) {
     return miss;
   }
@@ -464,8 +525,8 @@ fn facet(n: vec3<f32>, d: vec3<f32>, rough: f32, px: vec2<f32>, k: i32) -> vec3<
   return select(n, h, dot(h, d) < -0.02);
 }
 
-fn glass_walk(start: vec3<f32>, d0: vec3<f32>, n0: vec3<f32>, medium: u32, px: vec2<f32>) -> Walked {
-  var m = walk.media[medium];
+fn glass_walk(start: vec3<f32>, d0: vec3<f32>, n0: vec3<f32>, medium: Medium, px: vec2<f32>) -> Walked {
+  var m = medium;
   var p = start;
   var rough = m.finish.x;
   let h0 = facet(n0, d0, rough, px, 0);
@@ -500,7 +561,7 @@ fn glass_walk(start: vec3<f32>, d0: vec3<f32>, n0: vec3<f32>, medium: u32, px: v
     gone += h.t;
     var n = select(h.normal, -h.normal, dot(h.normal, d) > 0.0);
     if (inside) {
-      n = facet(n, d, m.finish.x, px, i + 1);
+      n = facet(n, d, select(m.finish.x, h.medium.finish.x, h.hit), px, i + 1);
       let r = refract(d, n, m.paint.w);
       if (dot(r, r) < 1e-6) {
         d = reflect(d, n);
@@ -516,7 +577,7 @@ fn glass_walk(start: vec3<f32>, d0: vec3<f32>, n0: vec3<f32>, medium: u32, px: v
         break;
       }
     } else {
-      m = walk.media[h.medium];
+      m = h.medium;
       rough = max(rough, m.finish.x);
       n = facet(n, d, m.finish.x, px, i + 1);
       let f = glass_fresnel(-dot(d, n), 1.0 / m.paint.w);
@@ -589,11 +650,14 @@ fn fs_glass_ray(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     fan = lens_fan(ndc);
     let world = layer_point(ndc, s);
     let v = to_eye(world);
-    let flat_n = layer_normal(packed);
+    var flat_n = layer_normal(packed);
+    if (walk.hi.w > 0.5) {
+      flat_n = unoct(vec2<f32>(textureLoad(layers, vec2<i32>(at.xy), 3, 0).zw) / 65535.0 * 2.0 - 1.0);
+    }
     let n = normalize(flat_n + v * max(0.02 - dot(flat_n, v), 0.0));
-    let m = walk.media[packed >> 24u];
+    let m = layer_medium(vec2<i32>(at.xy), 0, packed);
     rough = m.finish.x;
-    let w = glass_walk(world, -v, n, packed >> 24u, at.xy);
+    let w = glass_walk(world, -v, n, m, at.xy);
     let h = facet(n, -v, rough, at.xy, 0);
     f = glass_fresnel(max(dot(h, v), 0.0), 1.0 / m.paint.w);
     c = w.light + f * open_light(world, reflect(-v, h), rough, 0.0);
