@@ -246,12 +246,35 @@ fn the_copies_of_a_pattern_drag(app: &mut TestAppContext) {
     b.adds_a_press_pull(&bore, 1.5);
 }
 
-/// Bodies of a pattern that do not touch are one body of three pieces, whose round faces the engine will not resize.
+/// Bodies of a pattern that do not touch are one body of three pieces.
 fn apart() -> Value {
     json!([
         {"id": "cy", "type": "cylinder", "radius": 6, "height": 12},
         {"id": "mv", "type": "move", "dx": 3, "dy": -4, "dz": 9, "rx": 0, "ry": 0, "rz": 0},
         {"id": "pl", "type": "patternLinear", "count": 3, "spacing": 20, "axis": "X"}
+    ])
+}
+
+#[gpui::test]
+fn the_copies_of_a_pattern_that_stand_apart_drag(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, apart()) else { return };
+    let wall = b.find(|s| s.point.x > 34.0 && round_of(6.0, false)(s));
+    b.adds_a_press_pull(&wall, 1.0);
+    b.adds_a_press_pull(&wall, 3.0);
+    let top = b.find(|s| s.point.x > 34.0 && facing(Vec3::Z)(s));
+    b.drag(&top, 3.0);
+    assert_eq!(b.errors(), Vec::<String>::new());
+    assert!(b.feature("cy")["height"].as_f64().unwrap() > 14.0, "a flat copy still drives the height");
+}
+
+/// A block whose round end runs into its flat sides, which cannot follow it in, so the engine will not shrink it.
+fn blunt() -> Value {
+    json!([
+        {"id": "bx", "type": "box", "length": 20, "width": 12, "height": 10},
+        {"id": "cy", "type": "cylinder", "radius": 6, "height": 10},
+        {"id": "mc", "type": "move", "dx": 10, "dy": 0, "dz": 0, "rx": 0, "ry": 0, "rz": 0, "bodies": ["body2"]},
+        {"id": "bo", "type": "boolean", "operation": "union", "target": "body1", "tools": ["body2"]},
+        {"id": "mv", "type": "move", "dx": 7, "dy": -4, "dz": 9, "rx": 20, "ry": 15, "rz": 0}
     ])
 }
 
@@ -352,25 +375,20 @@ fn esc_midway_brings_the_exact_document_back(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_face_the_engine_refuses_stays_put_and_says_why(app: &mut TestAppContext) {
-    let Some(mut b) = bench(app, apart()) else { return };
+    let Some(mut b) = bench(app, blunt()) else { return };
     let before = b.doc();
-    let wall = b.find(|s| s.point.x > 34.0 && round_of(6.0, false)(s));
-    let to = b.hold(&wall, 2.0);
+    let end = b.find(round_of(6.0, false));
+    let to = b.hold(&end, -2.0);
     b.built();
     let line = b.act(|v, _| super::readout(v.push.as_ref().unwrap(), v.doc()));
-    assert!(line.contains("valid solid"), "the readout says it while it is held, {line}");
+    assert!(line.contains("one loop"), "the readout says it while it is held, {line}");
     b.drop_at(to);
     b.built();
     let said = b.act(|v, _| v.said.clone()).unwrap_or_default();
-    assert!(said.starts_with("The face stayed where it was: ") && said.contains("valid solid"), "{said}");
+    assert!(said.starts_with("The face stayed where it was: ") && said.contains("one loop"), "{said}");
     assert_eq!(b.doc(), before);
     assert_eq!(b.errors(), Vec::<String>::new());
     assert!(!b.act(|v, _| v.can_undo() || v.push.is_some() || v.chip.is_some()));
-
-    let top = b.find(|s| s.point.x > 34.0 && facing(Vec3::Z)(s));
-    b.drag(&top, 3.0);
-    assert_eq!(b.errors(), Vec::<String>::new());
-    assert!(b.feature("cy")["height"].as_f64().unwrap() > 14.0, "a flat copy still drives the height");
 }
 
 #[gpui::test]

@@ -174,3 +174,67 @@ fn an_extrude_cut_that_shaves_off_a_strip_keeps_it_and_says_so() {
     assert_eq!(reasons(&r, "cut"), vec!["the cut split Box into 2 pieces".to_owned()]);
     assert!(reasons(&r, "bar").is_empty());
 }
+
+/// Three posts of r 6 and height 12 standing apart at x = 3, 23 and 43, one body, the last one's wall pushed.
+fn posts(d: f64) -> serde_json::Value {
+    json!({"parameters": {}, "features": [
+        {"id": "cy", "type": "cylinder", "radius": 6, "height": 12},
+        {"id": "mv", "type": "move", "dx": 3, "dy": -4, "dz": 9, "rx": 0, "ry": 0, "rz": 0},
+        {"id": "pl", "type": "patternLinear", "count": 3, "spacing": 20, "axis": "X"},
+        {"id": "push", "type": "press-pull", "face": {"kind": "face", "by": "nearest", "point": [49.0, -4.0, 9.0]},
+         "distance": d, "operation": "join", "body": "body1"},
+    ]})
+}
+
+#[test]
+fn a_round_copy_of_a_pattern_resizes_alone() {
+    let disc = |r: f64| std::f64::consts::PI * r * r * 12.0;
+    for d in [0.3, 1.0, 3.0, -0.3, -1.0, -3.0] {
+        let r = build(&posts(d));
+        assert!(r.errors.is_empty(), "{d}: {:?}", r.errors);
+        let shape = &r.bodies[0].shape;
+        assert!(shape.is_valid().unwrap_or(false), "{d}");
+        let mut each: Vec<f64> = kernel::subshapes(shape, Kind::Solid).iter().map(kernel::volume).collect();
+        each.sort_by(f64::total_cmp);
+        let mut want = vec![disc(6.0), disc(6.0), disc(6.0 + d)];
+        want.sort_by(f64::total_cmp);
+        assert_eq!(each.len(), 3, "{d}: {each:?}");
+        assert!(each.iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-3), "{d}: {each:?} against {want:?}");
+    }
+}
+
+#[test]
+fn a_round_copy_grown_into_the_next_one_joins_it() {
+    let r = build(&posts(9.0));
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let shape = &r.bodies[0].shape;
+    assert!(shape.is_valid().unwrap_or(false));
+    assert_eq!(kernel::count(shape, Kind::Solid), 2);
+    // The lens two circles r 15 and r 6, 20 apart, share is counted once.
+    let (a, b, c) = (15.0f64, 6.0f64, 20.0f64);
+    let (x, y) = ((c * c + a * a - b * b) / (2.0 * c), (c * c + b * b - a * a) / (2.0 * c));
+    let lens =
+        a * a * (x / a).acos() - x * (a * a - x * x).sqrt() + b * b * (y / b).acos() - y * (b * b - y * y).sqrt();
+    let want = 12.0 * (std::f64::consts::PI * (a * a + 2.0 * b * b) - lens);
+    let got = kernel::volume(shape);
+    assert!((got - want).abs() < 1e-2, "{got} against {want}");
+}
+
+/// The same count that lets a copy through still refuses a size that parts that copy.
+#[test]
+fn a_bore_that_parts_one_copy_is_still_refused() {
+    let raw = |d: f64| {
+        json!({"parameters": {}, "features": [
+            {"id": "bx", "type": "box", "length": 30, "width": 24, "height": 14},
+            {"id": "cy", "type": "cylinder", "radius": 6, "height": 40},
+            {"id": "bo", "type": "boolean", "operation": "subtract", "target": "body1", "tools": ["body2"]},
+            {"id": "pl", "type": "patternLinear", "count": 2, "spacing": 40, "axis": "X"},
+            {"id": "push", "type": "press-pull", "face": {"kind": "face", "by": "nearest", "point": [46.0, 0.0, 0.0]},
+             "distance": d, "operation": "cut", "body": "body1"},
+        ]})
+    };
+    assert!(build(&raw(-5.0)).errors.is_empty());
+    let r = build(&raw(-7.0));
+    assert_eq!(r.errors.len(), 1);
+    assert!(r.errors[0].message.contains("cuts the body apart"), "{}", r.errors[0].message);
+}

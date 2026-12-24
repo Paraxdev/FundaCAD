@@ -268,6 +268,45 @@ fn built(r: Resize) -> FResult<Shape> {
     }
 }
 
+fn apart(a: &Shape, b: &Shape) -> bool {
+    let (Some(a), Some(b)) = (kernel::coarse_bbox(a), kernel::coarse_bbox(b)) else { return false };
+    (0..3).any(|i| a[i + 3] + 1e-6 < b[i] || b[i + 3] + 1e-6 < a[i])
+}
+
+/// `resize` run on the one piece of `part` that holds `faces`, since a resize counts solids to tell whether it cut
+/// the body apart. A piece that grows into others joins them.
+fn in_piece(
+    part: &Shape,
+    faces: &[Shape],
+    grow: bool,
+    resize: impl FnOnce(&Shape) -> FResult<Shape>,
+) -> FResult<Shape> {
+    let mut pieces = kernel::subshapes(part, Kind::Solid);
+    let holds = |s: &Shape| {
+        let own = faces_of(s);
+        faces.iter().all(|f| own.iter().any(|o| o.is_same(f)))
+    };
+    // Loose faces beside the solids would be lost, such a body is resized whole.
+    let whole = pieces.len() < 2 || kernel::count(&kernel::compound(&pieces), Kind::Face) != faces_of(part).len();
+    let Some(at) = (!whole).then(|| pieces.iter().position(holds)).flatten() else { return resize(part) };
+    let mut out = resize(&pieces[at])?;
+    if grow {
+        pieces.remove(at);
+        let (rest, met): (Vec<_>, Vec<_>) = pieces.into_iter().partition(|p| apart(&out, p));
+        pieces = rest;
+        if !met.is_empty() {
+            out = kernel::boolean_op(&out, &met.iter().collect::<Vec<_>>(), BoolKind::Fuse)?;
+            if !valid(&out) {
+                return Err(resize::resize_invalid());
+            }
+        }
+        pieces.insert(at.min(pieces.len()), out);
+    } else {
+        pieces[at] = out;
+    }
+    Ok(kernel::compound(&pieces.iter().flat_map(|p| kernel::subshapes(p, Kind::Solid)).collect::<Vec<_>>()))
+}
+
 /// A cylinder, cone, sphere or torus face resized about its own axis or centre. Where that cannot be built, a face
 /// nothing runs smoothly into is offset by the kernel instead, checked the same way.
 fn resize_round(part: &Shape, face: &Shape, d: f64, follow: bool) -> FResult<Shape> {
@@ -376,7 +415,7 @@ fn press_pull_shape(
         return fused(part, &prism, dd > 0.0);
     }
     if offsettable_curved(t) {
-        return resize_round(part, face, d, follow);
+        return in_piece(part, std::slice::from_ref(face), d > 0.0, |p| resize_round(p, face, d, follow));
     }
     if let Some(out) = regrow::regrow(part, face, d, body) {
         return out;
@@ -523,7 +562,7 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
             skip = taken;
         }
         for run in runs {
-            let out = built(resize::resize(&act_shape, &run, dist, follow))?;
+            let out = in_piece(&act_shape, &run, dist > 0.0, |p| built(resize::resize(p, &run, dist, follow)))?;
             if !warned && dist < 0.0 && broke_through(&act_shape, &out, &kernel::compound(&run)) {
                 warned = true;
                 let name = ctx.bodies[act].name.clone();
@@ -819,7 +858,7 @@ pub fn offset_face(ctx: &mut Ctx, f: &OffsetFace) -> FResult {
             at += p.len();
         }
         for run in runs {
-            let out = built(resize::resize(&shape, &run, d, follow))?;
+            let out = in_piece(&shape, &run, d > 0.0, |p| built(resize::resize(p, &run, d, follow)))?;
             if !warned && d < 0.0 && broke_through(&shape, &out, &kernel::compound(&run)) {
                 warned = true;
             }
