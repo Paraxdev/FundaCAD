@@ -28,7 +28,7 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre-macos | src/mac_renderer.rs | new: windows draw through gpui-pre-wgpu on Metal, `FUNDA_GPUI_RENDERER=metal` keeps the old Metal renderer |
 | gpui-pre-macos | src/window.rs | uses `MacRenderer`; a wgpu window is paced by `CVDisplayLink`, as `CAMetalDisplayLink` cannot be combined with the `nextDrawable` wgpu calls, and draws a frame again that the layer had no drawable for |
 | gpui-pre-macos | src/window.rs | activating a minimized window brings it back from the Dock |
-| gpui-pre-macos | src/platform.rs | activating a hidden app shows it; `applicationShouldTerminate` asks the app through `on_quit_request` and answers AppKit later |
+| gpui-pre-macos | src/platform.rs | activating a hidden app shows it; `applicationShouldTerminate` asks the app through `on_quit_request` and answers AppKit later; the Window menu, which AppKit fills with the open windows, is found by its name in all of FundaCAD's languages |
 | gpui-pre-macos | src/gpui_macos.rs | wires `mac_renderer` in |
 | gpui-pre-windows | Cargo.toml | depends on gpui-pre-wgpu; `test-support` turns on its readback |
 | gpui-pre-windows | src/win_renderer.rs | new: windows draw through gpui-pre-wgpu, `FUNDA_GPUI_RENDERER=dx` keeps DirectX 11 |

@@ -1,5 +1,6 @@
 // Modified by FundaCAD: applicationShouldTerminate asks the app first (Dock menu, logout, shutdown).
 // Modified by FundaCAD: activating a hidden app shows it.
+// Modified by FundaCAD: the Window menu is found by its name in all of FundaCAD's languages.
 use crate::{
     AppleActivity, AppleDispatcher, BoolExt, MacDisplay, MacKeyboardLayout, MacKeyboardMapper,
     MacWindow, events::key_to_menu_equivalent, main_thread_marker, ns_string,
@@ -311,7 +312,10 @@ impl MacPlatform {
                 menu_item.setSubmenu(Some(&menu));
                 application_menu.addItem(&menu_item);
 
-                if menu_config.name == "Window" {
+                if matches!(
+                    menu_config.name.as_ref(),
+                    "Window" | "Fenster" | "Ventana" | "Fenêtre" | "ウインドウ" | "窗口"
+                ) {
                     let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
                     let _: () = msg_send![app, setWindowsMenu: &*menu];
                 }

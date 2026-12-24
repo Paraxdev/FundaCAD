@@ -27,15 +27,31 @@ fn press(cx: &mut VisualTestContext, keys: &[&str]) {
 }
 
 #[test]
-fn the_app_menu_offers_about_updates_preferences_and_quit() {
-    let menus = menus();
-    let names = menus[0].items.iter().map(|i| match i {
-        MenuItem::Action { name, .. } => name.to_string(),
-        _ => String::new(),
-    });
-    let names: Vec<_> = names.collect();
-    let want = ["About FundaCAD 2", "Check for Updates…", "", "Preferences…", "", "Quit FundaCAD 2"];
-    assert_eq!((menus.len(), names), (1, want.map(String::from).to_vec()));
+fn the_menu_bar_has_the_app_menu_and_the_window_menu() {
+    let rows = |m: &Menu| {
+        let name = |i: &MenuItem| match i {
+            MenuItem::Action { name, .. } => name.to_string(),
+            _ => String::new(),
+        };
+        (m.name.to_string(), m.items.iter().map(name).collect::<Vec<_>>())
+    };
+    let app = [
+        "About FundaCAD 2",
+        "Check for Updates…",
+        "",
+        "Preferences…",
+        "",
+        "Hide FundaCAD 2",
+        "Hide Others",
+        "Show All",
+        "",
+        "Quit FundaCAD 2",
+    ];
+    let want = [
+        ("FundaCAD 2".to_string(), app.map(String::from).to_vec()),
+        ("Window".to_string(), ["Minimize", "Zoom"].map(String::from).to_vec()),
+    ];
+    assert_eq!(menus().iter().map(rows).collect::<Vec<_>>(), want);
 }
 
 #[gpui::test]
