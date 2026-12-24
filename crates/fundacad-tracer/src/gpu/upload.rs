@@ -6,6 +6,7 @@ use crate::scene::{pack_inst, BodyDesc, GpuInst, Mesh, INST_EMITTERS};
 use crate::wear;
 
 use super::accel::GpuBlas;
+use super::pipelines::Extras;
 use super::{buffer, bytes, storage, Tracer};
 
 /// Every triangle that lights the scene, in world space, as the alias table
@@ -18,12 +19,19 @@ pub(super) struct Emitters {
     pub(super) total: f32,
 }
 
-/// A material's place, its program and where its body's edges start.
-type Graph<'a> = (usize, &'a [[f32; 4]], Option<u32>);
+/// A material's place, its program, the box its pictures are projected from and where its body's edges start.
+type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2], Option<u32>);
 
 /// The graph programs after the materials, a material's ten rows at a time, each material told where its own starts.
+/// A program is stored per body, with the box its pictures are projected from.
 fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
-    for (at, program, edges) in graphs {
+    for (at, program, [lo, hi], edges) in graphs {
+        let [outer, inner] = edges.map_or([0.0; 2], |_| wear::reach(program));
+        let mut program = program.to_vec();
+        for k in 0..3 {
+            program[0][k + 1] = 0.5 * (lo[k] + hi[k]);
+        }
+        program.push([0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1]), 0.5 * (hi[2] - lo[2]), 0.0]);
         let first = mats.len() as u32;
         for chunk in program.chunks(10) {
             let mut r = [[0.0f32; 4]; 10];
@@ -37,13 +45,24 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
                 specular: r[5],
                 sheen: r[6],
                 subsurface: r[7],
-                finish: r[8],
+                film: r[8],
                 graph: r[9],
             });
         }
-        let [outer, inner] = edges.map_or([0.0; 2], |_| wear::reach(program));
         mats[*at].graph = [f32::from_bits(first), 1.0 + edges.unwrap_or(0) as f32, outer, inner];
     }
+}
+
+/// Whether a graph program has a Picture op: after its header each instruction's first row starts with its op.
+fn shows_picture(program: &[[f32; 4]]) -> bool {
+    program.iter().skip(1).step_by(2).any(|r| r[0] == crate::GRAPH_PICTURE_OP)
+}
+
+fn own_box(points: &[[f32; 3]]) -> [[f32; 3]; 2] {
+    let Some(first) = points.first() else { return [[0.0; 3]; 2] };
+    points
+        .iter()
+        .fold([*first; 2], |[lo, hi], p| [[0, 1, 2].map(|k| lo[k].min(p[k])), [0, 1, 2].map(|k| hi[k].max(p[k]))])
 }
 
 fn world(xf: &[f32; 12], p: [f32; 3]) -> [f32; 3] {
@@ -244,17 +263,28 @@ impl Tracer {
             rows.push(row);
             let at = mats.len();
             let edges = self.shading.worn.get(&inst.body.key).copied();
+            // In the mesh's own space, where the graph is evaluated.
+            let own = inst.body.materials.iter().any(|m| !m.graph.is_empty()).then(|| self.scene.mesh(&inst.body.key));
+            let own = own.flatten().map_or([[0.0; 3]; 2], |m| own_box(&m.positions));
             graphs.extend(
                 inst.body
                     .materials
                     .iter()
                     .enumerate()
                     .filter(|m| !m.1.graph.is_empty())
-                    .map(|(k, m)| (at + k, m.graph.as_slice(), edges)),
+                    .map(|(k, m)| (at + k, m.graph.as_slice(), own, edges)),
             );
             mats.extend(body);
         }
+        let own = mats.len();
         append_graphs(&mut mats, &graphs);
+        // Note: `rich` reads the graph row append_graphs fills in, and the rows after `own` are programs, not materials.
+        let extras = Extras {
+            rich: mats[..own].iter().any(GpuMaterial::rich),
+            pictures: graphs.iter().any(|g| shows_picture(g.1)),
+            wear: !self.shading.worn.is_empty(),
+        };
+        self.pipes.set_extras(&self.device, extras);
         self.bounds = bounds;
         self.emitters = alias_table(&emitting);
         let any_glass = insts.iter().any(|i| i.body.ray_mask() & crate::scene::RAY_GLASS != 0);

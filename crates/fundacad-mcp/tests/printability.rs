@@ -29,7 +29,7 @@ fn add(feature: Value) -> Value {
 fn a_block_on_the_bed_prints_and_a_cone_past_45_degrees_does_not() {
     let mut mcp = built(json!([add(json!({"type": "box", "length": 20, "width": 20, "height": 10}))]));
     let text = check(&mut mcp, json!({}));
-    assert!(text.starts_with("Printability, +Z up as modelled, bed at z = -5; nozzle 0.4, layer 0.2"), "{text}");
+    assert!(text.starts_with("Printability, +Z up as modeled, bed at z = -5; nozzle 0.4, layer 0.2"), "{text}");
     assert!(text.ends_with("body1 \"Box\": nothing found"), "{text}");
 
     let mut mcp = built(json!([add(json!({"type": "cone", "bottomRadius": 5, "topRadius": 15, "height": 10}))]));

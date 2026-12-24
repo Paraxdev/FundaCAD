@@ -1,5 +1,6 @@
 //! A material's node graph, the `surfaceGraph` key of its library entry: `{nodes: [{id, type, params, in, x, y,
-//! muted}], output}`, where `in` maps an input to the id of the node feeding it. Every node has one output.
+//! muted}], output}`, where `in` maps an input to what feeds it, a node's id for its first output and `id:output` for
+//! a further one (shader_outputs.rs).
 //! The Material node holds no params of its own, its unlinked inputs are the material's fields, so the panel
 //! and the node editor edit the same values. A material without a graph reads as the implicit Material node wired
 //! to the Material Output, and a graph edited back to that shape leaves the entry.
@@ -52,10 +53,16 @@ pub fn conversion(from: Socket, to: Socket) -> Option<Convert> {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Param {
-    Float { lo: f32, hi: f32, default: f32 },
+    Float {
+        lo: f32,
+        hi: f32,
+        default: f32,
+    },
     Colour(u32),
     Choice(&'static [&'static str]),
     Stops,
+    /// A file in the blob store by its hash, its name in the `name` param.
+    Picture,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,9 +85,16 @@ const fn typed(key: &'static str, socket: Socket) -> Input {
 
 pub struct Spec {
     pub kind: &'static str,
-    pub output: Option<Socket>,
+    /// What the node gives, each output's key and socket. Links that name no output mean the first one.
+    pub outputs: &'static [(&'static str, Socket)],
     pub inputs: &'static [Input],
     pub params: &'static [(&'static str, Param)],
+}
+
+impl Spec {
+    pub fn output(&self) -> Option<Socket> {
+        self.outputs.first().map(|o| o.1)
+    }
 }
 
 pub const MATH_OPS: [&str; 6] = ["add", "subtract", "multiply", "min", "max", "pow"];
@@ -104,14 +118,34 @@ const WAVE: &[(&str, Param)] = &[
     ("angle", Param::Float { lo: 0.0, hi: 3.15, default: 0.0 }),
     ("distortion", Param::Float { lo: 0.0, hi: 10.0, default: 0.0 }),
 ];
+pub const PICTURE_USES: [&str; 3] = ["asColor", "asData", "asNormal"];
+pub const PROJECTIONS: [&str; 4] = ["box", "flat", "cylinder", "sphere"];
+/// The way a flat picture is thrown, or the line a cylinder and a sphere turn around.
+pub const AXES: [&str; 3] = ["alongZ", "alongX", "alongY"];
+pub const REPEATS: [&str; 3] = ["tile", "mirror", "once"];
+pub const PIXELS: [&str; 2] = ["smooth", "sharp"];
+const PICTURE: &[(&str, Param)] = &[
+    ("image", Param::Picture),
+    ("use", Param::Choice(&PICTURE_USES)),
+    ("projection", Param::Choice(&PROJECTIONS)),
+    ("axis", Param::Choice(&AXES)),
+    ("width", Param::Float { lo: 0.1, hi: 500.0, default: 50.0 }),
+    ("turn", Param::Float { lo: -3.15, hi: 3.15, default: 0.0 }),
+    ("offsetX", Param::Float { lo: -250.0, hi: 250.0, default: 0.0 }),
+    ("offsetY", Param::Float { lo: -250.0, hi: 250.0, default: 0.0 }),
+    ("repeat", Param::Choice(&REPEATS)),
+    ("pixels", Param::Choice(&PIXELS)),
+    ("blend", Param::Float { lo: 0.0, hi: 1.0, default: 0.2 }),
+    ("strength", Param::Float { lo: 0.0, hi: 2.0, default: 1.0 }),
+];
 const STOPS: &str = "0:#000000;1:#ffffff";
 
-pub const SPECS: [Spec; 17] = [
-    Spec { kind: PRINCIPLED, output: Some(Socket::Shader), inputs: &PRINCIPLED_INPUTS, params: &[] },
-    Spec { kind: OUTPUT, output: None, inputs: &[typed("surface", Socket::Shader)], params: &[] },
+pub const SPECS: [Spec; 18] = [
+    Spec { kind: PRINCIPLED, outputs: &[("surface", Socket::Shader)], inputs: &PRINCIPLED_INPUTS, params: &[] },
+    Spec { kind: OUTPUT, outputs: &[], inputs: &[typed("surface", Socket::Shader)], params: &[] },
     Spec {
         kind: "noise",
-        output: Some(Socket::Float),
+        outputs: &[("value", Socket::Float)],
         inputs: &[float("w", -10.0, 10.0, 0.0)],
         params: &[
             ("dims", Param::Choice(&NOISE_DIMS)),
@@ -127,7 +161,7 @@ pub const SPECS: [Spec; 17] = [
     },
     Spec {
         kind: "voronoi",
-        output: Some(Socket::Float),
+        outputs: &[("value", Socket::Float)],
         inputs: &[],
         params: &[
             ("metric", Param::Choice(&CELL_METRICS)),
@@ -135,18 +169,29 @@ pub const SPECS: [Spec; 17] = [
             ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
         ],
     },
-    Spec { kind: "wave", output: Some(Socket::Float), inputs: &[], params: WAVE },
-    Spec { kind: "scratches", output: Some(Socket::Float), inputs: &[], params: PATTERN },
-    Spec { kind: "brushed", output: Some(Socket::Float), inputs: &[], params: PATTERN },
+    Spec { kind: "wave", outputs: &[("value", Socket::Float)], inputs: &[], params: WAVE },
+    Spec { kind: "scratches", outputs: &[("value", Socket::Float)], inputs: &[], params: PATTERN },
+    Spec { kind: "brushed", outputs: &[("value", Socket::Float)], inputs: &[], params: PATTERN },
+    Spec {
+        kind: "picture",
+        outputs: &[
+            ("color", Socket::Color),
+            ("value", Socket::Float),
+            ("alpha", Socket::Float),
+            ("normal", Socket::Vector),
+        ],
+        inputs: &[],
+        params: PICTURE,
+    },
     Spec {
         kind: "fresnel",
-        output: Some(Socket::Float),
+        outputs: &[("value", Socket::Float)],
         inputs: &[],
         params: &[("power", Param::Float { lo: 0.1, hi: 10.0, default: 5.0 })],
     },
     Spec {
         kind: "edge",
-        output: Some(Socket::Float),
+        outputs: &[("value", Socket::Float)],
         inputs: &[float("breakup", 0.0, 1.0, 1.0)],
         params: &[
             ("side", Param::Choice(&EDGE_SIDES)),
@@ -156,44 +201,49 @@ pub const SPECS: [Spec; 17] = [
     },
     Spec {
         kind: "occlusion",
-        output: Some(Socket::Float),
+        outputs: &[("value", Socket::Float)],
         inputs: &[],
         params: &[("reach", Param::Float { lo: 0.1, hi: 50.0, default: 5.0 })],
     },
     Spec {
         kind: "colorramp",
-        output: Some(Socket::Color),
+        outputs: &[("color", Socket::Color)],
         inputs: &[float("t", 0.0, 1.0, 0.5)],
         params: &[("stops", Param::Stops)],
     },
     Spec {
         kind: "ramp",
-        output: Some(Socket::Color),
+        outputs: &[("color", Socket::Color)],
         inputs: &[float("t", 0.0, 1.0, 0.5)],
         params: &[("colorA", Param::Colour(0x000000)), ("colorB", Param::Colour(0xffffff))],
     },
     Spec {
         kind: "mix",
-        output: Some(Socket::Float),
+        outputs: &[("value", Socket::Float)],
         inputs: &[float("t", 0.0, 1.0, 0.5), float("a", 0.0, 1.0, 0.0), float("b", 0.0, 1.0, 1.0)],
         params: &[],
     },
     Spec {
         kind: "math",
-        output: Some(Socket::Float),
+        outputs: &[("value", Socket::Float)],
         inputs: &[float("a", 0.0, 1.0, 0.5), float("b", 0.0, 1.0, 0.5)],
         params: &[("op", Param::Choice(&MATH_OPS))],
     },
-    Spec { kind: "rgb", output: Some(Socket::Color), inputs: &[], params: &[("color", Param::Colour(0x808080))] },
+    Spec {
+        kind: "rgb",
+        outputs: &[("color", Socket::Color)],
+        inputs: &[],
+        params: &[("color", Param::Colour(0x808080))],
+    },
     Spec {
         kind: "value",
-        output: Some(Socket::Float),
+        outputs: &[("value", Socket::Float)],
         inputs: &[],
         params: &[("value", Param::Float { lo: 0.0, hi: 1.0, default: 0.5 })],
     },
     Spec {
         kind: "bump",
-        output: Some(Socket::Vector),
+        outputs: &[("normal", Socket::Vector)],
         inputs: &[float("height", 0.0, 1.0, 0.5)],
         params: &[
             ("strength", Param::Float { lo: 0.0, hi: 1.0, default: 1.0 }),
@@ -204,8 +254,8 @@ pub const SPECS: [Spec; 17] = [
 
 /// The material's public inputs in the order the node and the Material tab both show them. Each unlinked one is a
 /// field of the material, see [`principled_store`], and its range is the field's.
-const PRINCIPLED_INPUTS: [Input; 13] = {
-    use super::material::{IOR, METALNESS, ROUGHNESS, TINT_DEPTH, TINT_DEPTH_RANGE};
+const PRINCIPLED_INPUTS: [Input; 16] = {
+    use super::material::{FILM_IOR, IOR, METALNESS, ROUGHNESS, TINT_DEPTH, TINT_DEPTH_RANGE};
     let (dlo, dhi) = TINT_DEPTH_RANGE;
     [
         typed("baseColor", Socket::Color),
@@ -220,6 +270,9 @@ const PRINCIPLED_INPUTS: [Input; 13] = {
         typed("subsurfaceRadius", Socket::Color),
         float("emission", 0.0, 1.0, 0.0),
         float("coat", 0.0, 1.0, 0.0),
+        float("coatRoughness", 0.0, 1.0, 0.0),
+        float("film", 0.0, 1000.0, 0.0),
+        float("filmIor", 1.0, 2.5, FILM_IOR),
         typed("normal", Socket::Vector),
     ]
 };
@@ -273,13 +326,13 @@ pub fn set_principled(doc: &mut super::material::Doc, material: &str, key: &str,
     match principled_store(key).ok_or_else(|| format!("no material field behind {key}"))? {
         Store::Field(field) => m::set_field(doc, material, field, v),
         Store::TintDepth => m::set_tint_depth(doc, material, v),
-        Store::Colour(_) => Err(format!("{key} is a colour")),
+        Store::Colour(_) => Err(format!("{key} is a color")),
     }
 }
 
 /// The kinds the panel offers to plug into an input of `socket`, sources whose output converts into it.
 pub fn pluggable(socket: Socket) -> Vec<&'static str> {
-    let fits = |k: &&str| spec(k).and_then(|s| s.output).is_some_and(|o| conversion(o, socket).is_some());
+    let fits = |k: &&str| spec(k).and_then(Spec::output).is_some_and(|o| conversion(o, socket).is_some());
     addable().filter(fits).collect()
 }
 
@@ -306,6 +359,9 @@ pub fn principled_field(key: &str) -> Option<Field> {
         "subsurface" => Field::Subsurface,
         "emission" => Field::Emission,
         "coat" => Field::Coat,
+        "coatRoughness" => Field::CoatRoughness,
+        "film" => Field::Film,
+        "filmIor" => Field::FilmIor,
         "dispersion" => Field::Dispersion,
         _ => return None,
     })
@@ -347,7 +403,7 @@ impl Node {
     }
 
     pub fn output(&self) -> Option<Socket> {
-        self.spec().and_then(|s| s.output)
+        self.spec().and_then(Spec::output)
     }
 
     /// The inputs drawn, the output node's older ones only while linked.
@@ -388,6 +444,9 @@ impl Node {
     pub fn shows(&self, key: &str) -> bool {
         match (self.kind.as_str(), key) {
             ("noise", "gain") => matches!(self.choice("kind"), "ridged" | "hybrid"),
+            ("picture", "axis") => self.choice("projection") != "box",
+            ("picture", "blend") => matches!(self.choice("projection"), "box" | "cylinder"),
+            ("picture", "strength") => self.choice("use") == "asNormal",
             ("noise", "offset") => matches!(self.choice("kind"), "ridged" | "hybrid" | "hetero"),
             _ => true,
         }
@@ -552,7 +611,7 @@ impl Graph {
     pub fn arranged(&self) -> Vec<(String, (f32, f32))> {
         use layout::{COL_GAP, HEADER, ROW, ROW_GAP};
         let count = self.nodes.len();
-        let index = |id: &str| self.nodes.iter().position(|n| n.id == id);
+        let index = |from: &str| self.source_node(from).and_then(|s| self.nodes.iter().position(|n| n.id == s.id));
         let links: Vec<(usize, usize, String)> = self
             .links()
             .into_iter()
@@ -645,12 +704,12 @@ impl Graph {
         self.nodes.iter().find(|n| n.kind == PRINCIPLED)
     }
 
-    /// Every link as (from, to, input).
+    /// Every link as (from, to, input), `from` naming the output as the input stores it.
     pub fn links(&self) -> Vec<(String, String, String)> {
         let mut out = vec![];
         for n in &self.nodes {
             for (input, from) in &n.links {
-                if self.node(from).is_some() {
+                if self.source_node(from).is_some() {
                     out.push((from.clone(), n.id.clone(), input.clone()));
                 }
             }
@@ -661,14 +720,15 @@ impl Graph {
     /// The node feeding a Material node input, for the panel's sub panels.
     pub fn source_of(&self, principled_input: &str) -> Option<&Node> {
         let from = self.principled()?.links.get(principled_input)?;
-        self.node(from).filter(|n| !n.muted)
+        self.source_node(from).filter(|n| !n.muted)
     }
 
     /// Whether `target` is `from` or feeds it, so a link from `from` into `target` would close a loop.
     fn upstream(&self, from: &str, target: &str) -> bool {
         let mut seen = HashSet::new();
         let mut stack = vec![from.to_string()];
-        while let Some(id) = stack.pop() {
+        while let Some(from) = stack.pop() {
+            let id = self.source_node(&from).map_or(from, |n| n.id.clone());
             if id == target {
                 return true;
             }
@@ -684,12 +744,12 @@ impl Graph {
 
     /// Whether `from`'s output may feed `to`'s `input`, the reason when not.
     pub fn can_link(&self, from: &str, to: &str, input: &str) -> Result<(), LinkError> {
-        let (Some(a), Some(b)) = (self.node(from), self.node(to)) else { return Err(LinkError::Missing) };
-        if from == to {
+        let (Some(a), Some(b)) = (self.source_node(from), self.node(to)) else { return Err(LinkError::Missing) };
+        if a.id == to {
             return Err(LinkError::SameNode);
         }
         let Some(want) = b.input(input).map(|i| i.socket) else { return Err(LinkError::NoInput) };
-        if a.output().and_then(|o| conversion(o, want)).is_none() {
+        if self.gives(from).and_then(|o| conversion(o, want)).is_none() {
             return Err(LinkError::Mismatch);
         }
         if self.upstream(from, to) {
@@ -701,8 +761,7 @@ impl Graph {
     /// The conversion the link feeding `to`'s `input` goes through, None when nothing valid feeds it.
     pub fn link_conversion(&self, to: &str, input: &str) -> Option<Convert> {
         let n = self.node(to)?;
-        let src = self.node(n.links.get(input)?)?;
-        conversion(src.output()?, n.input(input)?.socket)
+        conversion(self.gives(n.links.get(input)?)?, n.input(input)?.socket)
     }
 
     /// Links `from` into `to`'s `input`, replacing what fed it.
@@ -735,9 +794,15 @@ impl Graph {
     pub fn delete(&mut self, ids: &[String]) -> usize {
         let gone: HashSet<String> =
             self.nodes.iter().filter(|n| ids.contains(&n.id) && !n.protected()).map(|n| n.id.clone()).collect();
+        let cut: HashSet<String> = self
+            .links()
+            .into_iter()
+            .map(|(from, ..)| from)
+            .filter(|from| self.source_node(from).is_some_and(|n| gone.contains(&n.id)))
+            .collect();
         self.nodes.retain(|n| !gone.contains(&n.id));
         for n in &mut self.nodes {
-            n.links.retain(|_, from| !gone.contains(from));
+            n.links.retain(|_, from| !cut.contains(from));
         }
         gone.len()
     }
@@ -843,7 +908,8 @@ pub mod layout {
 
     #[derive(Clone, Debug, PartialEq)]
     pub enum Row {
-        Output,
+        /// An output by its key.
+        Output(&'static str),
         Param(&'static str),
         /// The picked stop of a gradient, under its bar.
         Stop,
@@ -859,8 +925,12 @@ pub mod layout {
     }
 
     /// Input groups that fold under their lead row: the lead stays, the rest show only when open.
-    pub const GROUPS: &[(&str, &[&str])] =
-        &[("transmission", &["ior", "dispersion", "tint", "tintDepth"]), ("subsurface", &["subsurfaceRadius"])];
+    pub const GROUPS: &[(&str, &[&str])] = &[
+        ("transmission", &["ior", "dispersion", "tint", "tintDepth"]),
+        ("subsurface", &["subsurfaceRadius"]),
+        ("coat", &["coatRoughness"]),
+        ("film", &["filmIor"]),
+    ];
 
     /// The group `key` leads, if it leads one this node has.
     pub fn group(n: &Node, key: &str) -> Option<&'static [&'static str]> {
@@ -880,9 +950,7 @@ pub mod layout {
 
     pub fn rows(n: &Node) -> Vec<Row> {
         let mut out = vec![];
-        if n.output().is_some() {
-            out.push(Row::Output);
-        }
+        out.extend(n.outputs().into_iter().map(|o| Row::Output(o.0)));
         if let Some(s) = n.spec() {
             for p in s.params.iter().filter(|p| n.shows(p.0)) {
                 out.push(Row::Param(p.0));
@@ -954,9 +1022,22 @@ pub mod layout {
         n.pos.1 + top(n) + HEADER + k as f32 * ROW
     }
 
+    #[cfg(test)]
     pub fn output_socket(n: &Node) -> Option<(f32, f32)> {
-        n.output()?;
-        Some((n.pos.0 + width(n), row_y(n, 0) + ROW / 2.0))
+        let (key, _) = *n.outputs().first()?;
+        output_at(n, key)
+    }
+
+    /// Where the wire of output `key` leaves the card.
+    pub fn output_at(n: &Node, key: &str) -> Option<(f32, f32)> {
+        let k = rows(n).iter().position(|r| matches!(r, Row::Output(k) if *k == key))?;
+        Some((n.pos.0 + width(n), row_y(n, k) + ROW / 2.0))
+    }
+
+    /// Where the wire from `from`, a link's source as an input stores it, starts.
+    pub fn wire_start(g: &Graph, from: &str) -> Option<(f32, f32)> {
+        let (n, key, _) = g.feed(from)?;
+        output_at(n, key)
     }
 
     pub fn input_socket(n: &Node, key: &str) -> Option<(f32, f32)> {
@@ -966,6 +1047,7 @@ pub mod layout {
 
     #[derive(Clone, Debug, PartialEq)]
     pub enum Hit {
+        /// The output as a link names it.
         Output(String),
         Input(String, String),
         Row(String, Row),
@@ -980,8 +1062,8 @@ pub mod layout {
         let grab = SOCKET_R + 4.0;
         let near = |s: (f32, f32)| (s.0 - p.0).hypot(s.1 - p.1) <= grab;
         for n in g.nodes.iter().rev() {
-            if output_socket(n).is_some_and(near) {
-                return Hit::Output(n.id.clone());
+            if let Some(o) = n.outputs().into_iter().find(|o| output_at(n, o.0).is_some_and(near)) {
+                return Hit::Output(n.reference(o.0));
             }
             if let Some(i) = n.inputs().into_iter().find(|i| input_socket(n, i.key).is_some_and(near)) {
                 return Hit::Input(n.id.clone(), i.key.into());
@@ -1042,9 +1124,7 @@ pub mod layout {
     pub fn crossing(g: &Graph, stroke: &[(f32, f32)]) -> Vec<(String, String)> {
         let mut out = vec![];
         for (from, to, input) in g.links() {
-            let (Some(a), Some(b)) =
-                (g.node(&from).and_then(output_socket), g.node(&to).and_then(|n| input_socket(n, &input)))
-            else {
+            let (Some(a), Some(b)) = (wire_start(g, &from), g.node(&to).and_then(|n| input_socket(n, &input))) else {
                 continue;
             };
             let line = curve(a, b, 24);
@@ -1070,7 +1150,7 @@ pub mod layout {
 
 /// The add menu's groups in their order, each named by `shader.group.<key>`. Every addable kind is in one.
 pub const ADD_GROUPS: [(&str, &[&str]); 4] = [
-    ("patterns", &["noise", "voronoi", "wave", "scratches", "brushed"]),
+    ("patterns", &["picture", "noise", "voronoi", "wave", "scratches", "brushed"]),
     ("colour", &["colorramp", "ramp", "rgb"]),
     ("maths", &["value", "math", "mix"]),
     ("surface", &["edge", "occlusion", "fresnel", "bump"]),
@@ -1121,6 +1201,11 @@ pub enum Edit {
         key: String,
         value: Value,
     },
+    /// Several params of one node at once.
+    Params {
+        id: String,
+        values: Vec<(String, Value)>,
+    },
     /// A dragged node let go over a wire: the nodes placed as [`Edit::Place`] does and `node` put into the wire.
     Splice {
         at: Vec<(String, (f32, f32))>,
@@ -1165,7 +1250,12 @@ impl Graph {
                 super::shader_guide::splice(self, node, to, input)?;
             }
             Edit::Param { id, key, value } => {
-                self.set_param(id, key, value.clone());
+                self.set_and_unplug(id, key, value.clone());
+            }
+            Edit::Params { id, values } => {
+                for (key, value) in values {
+                    self.set_and_unplug(id, key, value.clone());
+                }
             }
             Edit::Plug { kind, to, input } => {
                 let n = self.node(to).ok_or("no such node")?;

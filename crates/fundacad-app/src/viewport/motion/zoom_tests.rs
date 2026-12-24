@@ -91,6 +91,7 @@ fn a_new_anchor_starts_its_own_channel() {
 fn a_zoom_while_an_orbit_eases_scales_the_orbit_with_it() {
     let mut cam = Camera { distance: 50.0, ..Default::default() };
     let mut motion = Motion::default();
+    motion.smooth = Some(super::super::SMOOTH_TIME);
     let start = Instant::now();
     motion.orbit_about(&cam, Vec3::new(10.0, 5.0, 0.0), Vec2::new(200.0, 80.0), 600.0);
     motion.step(&mut cam, start, false);

@@ -428,6 +428,21 @@ fn spec_occlusion(nv: f32, ao: f32, rough: f32) -> f32 {
   return clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
 }
 
+// f0 with the body's thin film on it, as seen at the cosine nv.
+fn filmed(f0: vec3<f32>, nv: f32) -> vec3<f32> {
+  if (body.film.x <= 0.0) {
+    return f0;
+  }
+  return film_f0(film(nv, body.film.x, body.film.y, f0), nv);
+}
+
+@group(2) @binding(19) var graph_pictures: texture_2d_array<f32>;
+
+// The mm a pixel covers, taken at the top of the entry point like print_foot.
+fn graph_foot(world: vec3<f32>) -> f32 {
+  return max(length(dpdx(world)), length(dpdy(world)));
+}
+
 fn graph_op(i: u32) -> vec4<f32> {
   return body.graph[min(i, 65u)];
 }
@@ -495,12 +510,11 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
     coat = body.finish.w;
     if (body.graph[0].x > 0.0) {
       let at = graph_at(in.world, n, v, true);
-      let go = graph_run(at.p, at.n, at.v);
+      let go = graph_surface(at.p, at.n, at.v);
       base = mix(base, go.base.rgb, go.base.w);
       rough = mix(rough, go.rough.x, go.rough.y);
       metal = mix(metal, go.metal.x, go.metal.y);
-      let gn = graph_normal(at.p, at.n, at.v, go);
-      n = select(gn, normalize(gn * at.back), body.wear.y + body.wear.z > 0.0);
+      n = select(go.normal.xyz, normalize(go.normal.xyz * at.back), body.wear.y + body.wear.z > 0.0);
     }
     rough = max(rough, 0.0525);
   }
@@ -529,7 +543,10 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
     let k = (max(body.optics.y, 1.0) - 1.0) / (max(body.optics.y, 1.0) + 1.0);
     spec = k * k;
   }
-  let f0 = mix(vec3<f32>(spec), albedo, metal);
+  var f0 = mix(vec3<f32>(spec), albedo, metal);
+  if (worn()) {
+    f0 = filmed(f0, max(dot(n, v), 0.0));
+  }
   // bounce.rs `ambient`: the room through the closer of the occlusion and the probes, the gather and the probes'
   // light in the share they hide.
   var far = vec4<f32>(0.0, 0.0, 0.0, 1.0);
@@ -566,11 +583,12 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
   let room = env_light(r, rough) * spec_occlusion(nv, ao, rough);
   c += mix(room, ssr.rgb, select(ssr.a, 0.0, print_on())) * env_brdf(f0, nv, rough);
   if (coat > 0.0) {
-    // MeshPhysicalMaterial's clearcoat: a smooth dielectric layer at clearcoatRoughness 0 over the base.
+    // MeshPhysicalMaterial's clearcoat: a dielectric layer over the base.
+    let cr = max(body.film.z, 0.0525);
     let cc = vec3<f32>(0.04);
     let fc = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-    let top = ggx(n, v, key, cc, 0.0525) * key_in + ggx(n, v, fill, cc, 0.0525) * fill_in
-      + env_light(r, 0.0525) * env_brdf(cc, nv, 0.0525);
+    let top = ggx(n, v, key, cc, cr) * key_in + ggx(n, v, fill, cc, cr) * fill_in
+      + env_light(r, cr) * env_brdf(cc, nv, cr);
     c = c * (1.0 - coat * fc) + top * coat;
     lamps *= 1.0 - coat * fc;
   }
@@ -588,6 +606,7 @@ fn studio_colour(in: Varying, foot: vec3<f32>) -> vec4<f32> {
 @fragment
 fn fs_mirror(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   if (in.world.z < studio.floor.z - 1e-4 * studio.floor.w || (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world))) {
     discard;
   }
@@ -597,6 +616,7 @@ fn fs_mirror(in: Varying) -> @location(0) vec4<f32> {
 @fragment
 fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -631,6 +651,7 @@ fn fs_bounce_capture(in: Varying) -> Capture {
   let back = dot(in.normal, to_eye(in.world)) < 0.0;
   let gain = max(u.light.x, 1e-3);
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   let open = capture_cap(studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) / gain);
   let shut = min(capture_cap(studio_light(in, foot, 0.0, vec4<f32>(0.0), vec3<f32>(0.0)) / gain), open);
   return Capture(vec4<f32>(shut, select(1.0, 2.0, back)), vec4<f32>(open - shut, 1.0));
@@ -648,6 +669,7 @@ override REFLECT_ROUGH: bool = true;
 
 @fragment
 fn fs_ao_prepass(in: Varying) -> AoPrepass {
+  g_foot = graph_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -701,6 +723,7 @@ fn fs_studio_glass_tint(in: Varying) -> @location(0) vec4<f32> {
 @fragment
 fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -746,6 +769,7 @@ fn unoct(e: vec2<f32>) -> vec3<f32> {
 // scene, blurred by roughness. Performance mode, open bodies and section cuts take it, the rest glass_walk.wgsl.
 fn bent_glass(in: Varying) -> vec4<f32> {
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   let clipping = dot(u.clip.xyz, u.clip.xyz) > 0.0;
   if (clipping && cut(in.world)) {
     discard;
@@ -789,7 +813,7 @@ fn bent_glass(in: Varying) -> vec4<f32> {
   let straight = s0.rgb + (1.0 - s0.a) * studio.back.rgb;
   let k = (ior - 1.0) / (ior + 1.0);
   let nv = max(dot(n, v), 0.0);
-  let fr = env_brdf(vec3<f32>(k * k), nv, max(rough, 0.0525));
+  let fr = env_brdf(filmed(vec3<f32>(k * k), nv), nv, max(rough, 0.0525));
   var absorbed = vec3<f32>(1.0);
   if (body.absorb.w > 0.0) {
     absorbed = pow(max(body.absorb.rgb, vec3<f32>(1e-4)), vec3<f32>(travel / body.absorb.w));
@@ -812,6 +836,7 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
 @fragment
 fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }

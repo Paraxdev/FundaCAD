@@ -39,6 +39,8 @@ struct Body {
   scatter: vec4<f32>,
   // the glass's linear absorption colour, w the distance it takes, 0 for none
   absorb: vec4<f32>,
+  // the thin film's thickness in nm, 0 for none, and its index, the coat's roughness
+  film: vec4<f32>,
   // rows of the affine a Move drag carries the body by, identity otherwise
   place: array<vec4<f32>, 3>,
   // the material graph's program, graph.wgsl
@@ -52,7 +54,7 @@ struct Body {
 @group(1) @binding(0) var<uniform> body: Body;
 
 struct Varying {
-  @builtin(position) clip: vec4<f32>,
+  @builtin(position) @invariant clip: vec4<f32>,
   @location(0) world: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) @interpolate(flat) face: u32,

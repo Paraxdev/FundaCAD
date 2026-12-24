@@ -2,6 +2,9 @@
 
 pub mod drop;
 #[cfg(test)]
+#[path = "drop_window_tests.rs"]
+mod drop_window_tests;
+#[cfg(test)]
 #[path = "import_as_new_tests.rs"]
 mod import_as_new_tests;
 pub mod recent;

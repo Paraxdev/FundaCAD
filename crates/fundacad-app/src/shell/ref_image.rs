@@ -17,8 +17,10 @@ use crate::motion::{hover_bg, row_bg};
 use crate::overlay::{self, Toast};
 use crate::refimage::{self, decode, RefImage, Refusal};
 use crate::theme::{
-    Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_1, S_2, S_3, W_SEMIBOLD,
+    Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_3,
+    W_SEMIBOLD,
 };
+use crate::ui::controls::CHECK_R;
 use crate::ui::{chip, icon, text};
 use crate::viewport::{Calibrating, Viewport};
 
@@ -217,7 +219,7 @@ impl Shell {
             .flex()
             .items_center()
             .gap(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(R_LG))
             .squircle()
             .bg(t.field_bg)
             .border_1()
@@ -244,7 +246,7 @@ impl Shell {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(R_SM))
+            .rounded(px(CHECK_R))
             .squircle()
             .border_1()
             .map(|d| match on {
@@ -356,7 +358,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(px(FLOAT_TILE_RADIUS))
+                    .squircle()
                     .cursor_pointer()
                     .child(icon("close", 14., t.text_mute))
                     .on_click(cx.listener(|this, _, _, cx| {

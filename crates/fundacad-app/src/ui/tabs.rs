@@ -16,6 +16,7 @@ pub fn tab_look(t: &Theme, s: Status) -> Look {
     l.fg = lerp(lerp(t.text_dim, t.text, s.hot()), t.text, s.on);
     if s.focus {
         l.radius = FLOAT_CHIP_RADIUS;
+        l.squircle = true;
         let mut ring = css_shadow(0., 0., 0., BAR, t.accent_glow());
         ring.inset = true;
         l.shadow.push(ring);

@@ -189,6 +189,15 @@ pub fn write_tree(tree: &Tree<'_>, path: &Path) -> Result<(), String> {
     w.write((!header.is_empty()).then_some(header), path).map_err(|e| e.to_string())
 }
 
+/// One body as the only product, without the assembly it was imported in.
+pub fn write_body(document: &Value, body: &ExportBody<'_>, path: &Path) -> Result<(), String> {
+    let mut tree = build_export_tree(document, std::slice::from_ref(body), "").ok_or("no body to write")?;
+    while let Tree::Group { mut children, .. } = tree {
+        tree = children.pop().ok_or("no body to write")?;
+    }
+    write_tree(&tree, path)
+}
+
 /// An unnamed shape, `exporters.export(shape, "step", path)`.
 pub fn write_shape(shape: &Shape, path: &Path) -> Result<(), String> {
     let mut w = StepWriter::new().map_err(|e| e.to_string())?;

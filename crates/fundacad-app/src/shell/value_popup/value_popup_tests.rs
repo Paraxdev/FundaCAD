@@ -109,6 +109,7 @@ fn total_says_what_it_does_on_hover_as_fc1s_toggle_title() {
         Some("Sweep both ways off the sketch plane, this depth each way (Alt+S)")
     );
     assert_eq!(chip_tip(ChipSpec::Mode, "press-pull"), None);
+    assert_eq!(chip_tip(ChipSpec::Style, "textOnFace").as_deref(), Some("Style"));
     assert_eq!(chip_icon(ChipSpec::Symmetric), Some("symmetric"));
     let popup = super::ValuePopup::new("p").chip("A", false, |_, _| {}).chip("B", true, |_, _| {}).tip("why");
     assert_eq!(popup.chips[0].tip, None);
@@ -215,7 +216,7 @@ fn thicken_types_its_thickness_and_flips_symmetric() {
 fn text_on_face_types_its_depth_and_switches_to_engrave() {
     use super::tools::value_prompt;
     let (fields, chip) = spec("textOnFace").unwrap();
-    assert_eq!(fields.iter().map(|f| f.field).collect::<Vec<_>>(), ["text", "depth"]);
+    assert_eq!(fields.iter().map(|f| f.field).collect::<Vec<_>>(), ["text", "height", "depth", "angle"]);
     assert_eq!(fields[0].label, super::tools::Label::Key("tool.text"));
     assert_eq!(chip, Some(ChipSpec::Engrave));
     let f = json!({"type": "textOnFace", "text": " Hi ", "depth": 1, "operation": "join"});

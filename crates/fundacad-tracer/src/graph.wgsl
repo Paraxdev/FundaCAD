@@ -1,7 +1,7 @@
 // The material graph interpreter the viewport and the tracer share, so both draw the same patterns without a shader
 // per material. The host defines graph_op(i), the i-th vec4 of the material's program as the app's
-// shader_program.rs compiles it: a header whose x is the instruction count, then two vec4s per instruction, (op, dst,
-// a, b) and its constants. Positions are in mm, a pattern's scale is its feature size.
+// shader_program.rs compiles it: a header, the instruction count and the body's box centre, then two vec4s per
+// instruction, (op, dst, a, b) and its constants, then half the box's size. Positions are in mm, a pattern's scale is its feature size.
 
 const G_REGS: u32 = 12u;
 const G_MAX: u32 = 32u;
@@ -10,8 +10,8 @@ const G_EDGES: bool = true;
 const G_TAU: f32 = 6.283185307;
 
 // Each sink's value and how much of it replaces the material's own: base colour, roughness, metallic, and the bump's
-// height with its strength.
-struct GraphOut { base: vec4f, rough: vec2f, metal: vec2f, height: vec2f }
+// height with its strength; and a normal map's normal with 1 in w.
+struct GraphOut { base: vec4f, rough: vec2f, metal: vec2f, height: vec2f, normal: vec4f }
 
 fn g_pcg(v0: vec3u) -> vec3u {
   var v = v0 * 1664525u + 1013904223u;
@@ -364,7 +364,8 @@ fn g_reg(f: f32) -> u32 {
 fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
   var o: GraphOut;
   var r: array<vec4f, 12>;
-  let count = min(u32(graph_op(0u).x), G_MAX);
+  let head = graph_op(0u);
+  let count = min(u32(head.x), G_MAX);
   for (var i = 0u; i < count; i++) {
     let h = graph_op(1u + 2u * i);
     // The rest is wear, and no edge is near.
@@ -392,10 +393,15 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 13u: { x = vec4f(g_cells(q, u32(k.y), u32(k.z))); }
       // A colour linked into a value input reads as its luminance, the colour being linear.
       case 11u: { x = vec4f(dot(a.rgb, vec3f(0.2126, 0.7152, 0.0722))); }
-      case 20u: { o.base = vec4f(clamp(a.rgb, vec3f(0.0), vec3f(1.0)), k.x); }
+      // The picture's number in h.w, its settings in a.
+      case 14u: { x = g_picture(p, n, k, i32(h.w), a, head.yzw, graph_op(1u + 2u * count).xyz); }
+      case 15u: { x = vec4f(dot(a, k)); }
+      // k.y 2 lets the material's own color through where a picture is transparent.
+      case 20u: { o.base = vec4f(clamp(a.rgb, vec3f(0.0), vec3f(1.0)), k.x * mix(1.0, clamp(a.w, 0.0, 1.0), max(k.y - 1.0, 0.0))); }
       case 21u: { o.rough = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 22u: { o.metal = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 23u: { o.height = vec2f(a.x * k.y, k.x); }
+      case 24u: { o.normal = vec4f(a.xyz, 1.0); }
       case 40u: { if (G_EDGES) { x = vec4f(g_worn(p, n, k, a.x, h.w, false)); } }
       case 41u: { if (G_EDGES) { x = vec4f(g_worn(p, n, k, a.x, 0.0, true)); } }
       // A layer over what the graph has set so far, a times k.w of it: k's color, then its roughness and metal.
@@ -421,18 +427,4 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
     r[dst] = x;
   }
   return o;
-}
-
-// The normal `n` tilted by the program's bump, from its height a step to either side along the surface.
-fn graph_normal(p: vec3f, n: vec3f, v: vec3f, at: GraphOut) -> vec3f {
-  if (at.height.y <= 0.0) {
-    return n;
-  }
-  let t1 = normalize(select(cross(n, vec3f(0.0, 0.0, 1.0)), cross(n, vec3f(0.0, 1.0, 0.0)), abs(n.z) > 0.9));
-  let t2 = cross(n, t1);
-  let e = 0.01;
-  let h1 = graph_run(p + t1 * e, n, v).height.x;
-  let h2 = graph_run(p + t2 * e, n, v).height.x;
-  let g = (vec2f(h1, h2) - at.height.x) / e;
-  return normalize(n - at.height.y * (g.x * t1 + g.y * t2));
 }

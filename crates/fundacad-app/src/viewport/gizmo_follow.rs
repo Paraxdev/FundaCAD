@@ -9,6 +9,9 @@ use super::{kind, Kind};
 use crate::tools;
 use crate::viewport::Viewport;
 
+/// Rays closer to the axis than this cosine read the cursor off the screen instead of off the axis.
+pub const DOWN_AXIS: f32 = 0.95;
+
 /// manipulator.ts axisDragDistance: where the cursor's ray passes the line `anchor + axis * t`. Looking nearly down
 /// the axis it measures the cursor along the axis's screen projection instead, and with no screen extent at all the
 /// vertical motion drives it, up toward the viewer.
@@ -20,7 +23,7 @@ pub fn axis_drag_distance(
     screen: impl Fn(Vec3) -> Option<Vec2>,
     world_per_px: f32,
 ) -> Option<f32> {
-    if d.dot(axis).abs() < 0.95 {
+    if d.dot(axis).abs() < DOWN_AXIS {
         return super::super::drag::axis_travel(anchor, axis, o, d);
     }
     let step = world_per_px * 40.0;

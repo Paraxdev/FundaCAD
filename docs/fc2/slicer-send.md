@@ -16,12 +16,12 @@ in `crates/fundacad-app/src/plugins/printing/` (`slicer.rs`, `project.rs`, `mod.
 The slicer, mesh resolution and hidden bodies choice are kept in the plugin's `slicer.json` beside FundaCAD 1's
 `slicer_path` and `orca_datadir` (`mesh`, `include_hidden`).
 
-## Colours
+## Colors
 
-Each body becomes one object whose extruder is its own filament: its palette slot when it has one, else the colour of
-its appearance material, else the first filament. Equal colours share a filament, past eight a body takes the nearest
-one. The filament colours and the palette's filament types land in `project_settings.config`, so the slicer shows the
-project in its colours.
+Each body becomes one object whose extruder is its own filament: its palette slot when it has one, else the color of
+its appearance material, else the first filament. Equal colors share a filament, past eight a body takes the nearest
+one. The filament colors and the palette's filament types land in `project_settings.config`, so the slicer shows the
+project in its colors.
 
 ## Sending again
 

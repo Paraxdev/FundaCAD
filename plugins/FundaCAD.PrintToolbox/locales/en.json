@@ -80,9 +80,9 @@
   "head.failed": "Printability: could not check",
   "head.found": "Printability: {n, plural, one {# thing} other {# things}} to look at",
   "header.layFlat": "Laid flat as the export would do it ({list}), each on its own bed, coordinates stay the model's",
-  "header.noFlatFace": "{name} as modelled, no flat face",
+  "header.noFlatFace": "{name} as modeled, no flat face",
   "header.onFace": "{name} on face {n}",
-  "header.upAsModelled": "{up} up as modelled, bed at {axis} = {value}",
+  "header.upAsModelled": "{up} up as modeled, bed at {axis} = {value}",
   "kind.bridge": "Bridge",
   "kind.flatTriangle": "Flat triangle",
   "kind.floor": "Thin floor",
@@ -126,7 +126,7 @@
   "pick.verticalFillet": "select the body to round",
   "pick.zipTie": "select the face to cut a channel under",
   "place.aboveBedFrom": "from {value} mm above the bed",
-  "place.centred": "centred {value} mm above the bed",
+  "place.centred": "centered {value} mm above the bed",
   "place.face": "face {n}",
   "place.faceAndOther": "face {a} and face {b} of {name}",
   "place.faces": "faces {a} and {b}",
@@ -143,7 +143,7 @@
   "request.overhang": "the overhang angle must be between 0 and 90 degrees",
   "result.engineError": "{id}: {message}",
   "status.buildFirst": "{tool}: build the model first",
-  "status.cancelled": "Printability check cancelled",
+  "status.cancelled": "Printability check canceled",
   "status.changed": "Printability: the model changed while it ran, check again to see the faces",
   "status.checking": "Checking printability…",
   "status.createBody": "{tool}: create or import a body first",
@@ -167,5 +167,5 @@
   "tool.threadRibs": "Thread-Forming Ribs",
   "tool.verticalFillet": "Vertical Edge Fillet",
   "tool.zipTieChannel": "Zip-Tie Channel",
-  "up.modelled": "+Z, as modelled"
+  "up.modelled": "+Z, as modeled"
 }

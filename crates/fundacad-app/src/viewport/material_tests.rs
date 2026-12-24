@@ -119,7 +119,7 @@ fn a_fundacad_1_file_dresses_its_bodies() {
 #[test]
 fn only_an_emissive_material_glows() {
     let plain = gpu(None);
-    assert_eq!(plain, [[0.0; 4]; 5]);
+    assert_eq!(plain, [[0.0; 4]; 6]);
     assert!(!glows(&plain));
     let chrome = finish_of(&STARTER[5].to_json()).unwrap();
     assert!(!glows(&gpu(Some(&chrome))), "a mirror reaches a glow's brightness but is not one");
@@ -246,7 +246,7 @@ fn an_old_glass_can_be_turned_off_and_stays_off() {
 #[test]
 fn a_worn_body_is_see_through_from_any_transmission_or_alpha_below_one() {
     let rows = |worn: f32, t: f32, alpha: f32| {
-        [[0.3, 0.6, 0.2, worn], [0.1, 0.4, 0.0, 0.0], [t, 1.5, 0.0, alpha], [1.0, 0.2, 0.1, 0.0], [0.0; 4]]
+        [[0.3, 0.6, 0.2, worn], [0.1, 0.4, 0.0, 0.0], [t, 1.5, 0.0, alpha], [1.0, 0.2, 0.1, 0.0], [0.0; 4], [0.0; 4]]
     };
     assert!(!see_through(&rows(1.0, 0.0, 1.0)));
     assert!(see_through(&rows(1.0, 0.01, 1.0)));
@@ -306,7 +306,7 @@ fn the_scatter_row_is_the_radius_over_its_largest_channel() {
     assert_eq!(gpu(Some(&with([2.0, 0.5, 0.25])))[3], [1.0, 0.25, 0.125, 0.0]);
     assert_eq!(scatter_tint(&with([0.5, 4.0, 1.5])), [0.125, 1.0, 0.375]);
     assert_eq!(gpu(Some(&starter("m-plastic-white")))[3], [1.0, 0.2, 0.1, 0.0], "no radius takes the default tint");
-    assert_eq!(gpu(None), [[0.0; 4]; 5]);
+    assert_eq!(gpu(None), [[0.0; 4]; 6]);
 }
 
 fn lib_doc(entries: Value) -> Doc {
@@ -776,6 +776,25 @@ fn a_document_holding_the_old_starter_set_gains_the_new_materials_while_a_body_w
 }
 
 #[test]
+fn a_stored_starter_set_under_the_british_names_is_still_the_starter_set() {
+    for set in [plain_starter(), starter_json()] {
+        let mut old = set.clone();
+        for m in &mut old {
+            let name = m["name"].as_str().unwrap();
+            let name = name.replace("Aluminum", "Aluminium").replace("gray", "grey");
+            m["name"] = json!(name);
+        }
+        assert_ne!(old, set);
+        let mut d = doc();
+        d.insert(LIBRARY_KEY.into(), Value::Array(old));
+        d.insert(ASSIGN_KEY.into(), json!({"b1": "m-aluminium"}));
+        assert_eq!(finishes(&d)["b1"].base_color, 0xb8bcc0);
+        unassign(&mut d, &["m-aluminium".into()]);
+        assert!(d.get(LIBRARY_KEY).is_none(), "{d:?}");
+    }
+}
+
+#[test]
 fn a_customised_old_library_keeps_its_own_entries_and_gains_the_new_ones() {
     let mut lib = plain_starter();
     lib[12]["color"] = json!("#123456");
@@ -868,4 +887,37 @@ fn the_worn_starters_wear_at_the_edges_and_hold_dirt_in_the_corners() {
     assert!(STARTER[..33]
         .iter()
         .all(|p| { fundacad_tracer::wear::reach(finish_of(&p.to_json()).unwrap().graph.used()) == [0.0; 2] }));
+}
+
+#[test]
+fn coat_roughness_and_the_thin_film_go_from_the_file_to_both_renderers() {
+    let mut d = doc();
+    for (field, v) in [(Field::Coat, 1.0), (Field::CoatRoughness, 0.35), (Field::Film, 420.0), (Field::FilmIor, 1.8)] {
+        set_field(&mut d, "m-steel", field, v).unwrap();
+    }
+    let m = starter_in(&d, "m-steel");
+    assert_eq!((&m["clearcoatRoughness"], &m["iridescenceThickness"]), (&json!(0.35), &json!(420)));
+    assert_eq!(m["iridescenceIor"], json!(1.8));
+    let f = finish_of(&m).unwrap();
+    assert_eq!((f.coat_roughness, f.film_thickness, f.film_ior), (0.35, 420.0, 1.8));
+    assert_eq!(gpu(Some(&f))[5], [420.0, 1.8, 0.35, 0.0]);
+    let page = crate::viewport::trace::feed::page_material(Some(&f));
+    assert_eq!((page.iridescence_thickness, page.iridescence_ior), (Some(420.0), Some(1.8)));
+    assert_eq!(page.clearcoat_roughness, Some(0.35));
+
+    set_field(&mut d, "m-steel", Field::Film, 4000.0).unwrap();
+    assert_eq!(starter_in(&d, "m-steel")["iridescenceThickness"], json!(1000), "held to its range");
+    set_field(&mut d, "m-steel", Field::Film, 0.0).unwrap();
+    assert!(starter_in(&d, "m-steel").get("iridescenceThickness").is_none(), "0 removes it");
+}
+
+#[test]
+fn a_file_without_a_film_has_none() {
+    for m in starter_json() {
+        let f = finish_of(&m).unwrap();
+        assert_eq!((f.film_thickness, f.film_ior, f.coat_roughness), (0.0, FILM_IOR, 0.0), "{m}");
+        assert_eq!(crate::viewport::trace::feed::page_material(Some(&f)).iridescence_thickness, None);
+    }
+    let old = finish_of(&json!({"id": "a", "color": "#808080", "iridescence": 0.7})).unwrap();
+    assert_eq!(old.film_thickness, 0.0, "the old strength alone draws nothing, as before");
 }

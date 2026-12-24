@@ -7,7 +7,7 @@ mod client;
 mod mapping;
 mod net;
 mod presets;
-mod project;
+pub(crate) mod project;
 mod slicer;
 
 #[cfg(test)]
@@ -29,8 +29,9 @@ use crate::motion::{hover_wash, Wash};
 use crate::overlay::{self, Toast};
 use crate::shell::modal::{button, choice, modal, note, row};
 use crate::theme::{
-    ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_LG, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD,
+    ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_LG, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD,
 };
+use crate::ui::controls::CHECK_R;
 use crate::ui::{icon_button, solid_card, text, Checkbox, Choice, Control as _, Segmented, Select};
 use crate::viewport::Viewport;
 use client::{LogicalSlot, PrinterConfig, PrinterError, PrinterKind, StartOpts, ToolheadFilament};
@@ -778,7 +779,8 @@ impl Printing {
             .items_center()
             .justify_between()
             .gap(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(R_LG))
+            .squircle()
             .border_1()
             .border_color(t.control_edge)
             .bg(t.field_bg)
@@ -1282,7 +1284,8 @@ fn check(t: &Theme, on: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(R_SM))
+        .rounded(px(CHECK_R))
+        .squircle()
         .border_1()
         .border_color(if on { t.accent } else { t.control_edge })
         .when(on, |d| d.bg(t.accent).child(crate::ui::icon("check", 10., t.on_accent)))
@@ -1357,7 +1360,7 @@ impl Printing {
 
 fn swatch(hex: &str) -> Div {
     let rgb = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x808080);
-    div().size(px(12.)).flex_none().rounded(px(R_SM)).squircle().bg(gpui::rgb(rgb))
+    div().size(px(12.)).flex_none().rounded(px(R_PILL)).bg(gpui::rgb(rgb))
 }
 
 impl Render for Printing {

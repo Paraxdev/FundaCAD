@@ -8,9 +8,10 @@ use std::collections::{HashMap, HashSet};
 mod tests;
 
 use super::look;
+use super::pictures::{self, Use};
 use super::shader_graph::{
-    self, Convert, Graph, Node, Param, Socket, CELL_FEATURES, CELL_METRICS, EDGE_SIDES, MATH_OPS, NOISE_DIMS,
-    NOISE_KINDS, OUTPUT, PRINCIPLED, WAVE_PROFILES,
+    self, Convert, Graph, Node, Param, Socket, AXES, CELL_FEATURES, CELL_METRICS, EDGE_SIDES, MATH_OPS, NOISE_DIMS,
+    NOISE_KINDS, OUTPUT, PRINCIPLED, PROJECTIONS, REPEATS, WAVE_PROFILES,
 };
 
 /// The program's vec4s: a header, then two per instruction.
@@ -34,9 +35,11 @@ const MATH: f32 = 10.0;
 const LUMINANCE: f32 = 11.0;
 const NOISE_KIND: f32 = 12.0;
 const CELLS: f32 = 13.0;
+const PICTURE: f32 = 14.0;
+const CHANNEL: f32 = 15.0;
 /// Every op code the compiler emits, each one graph.wgsl must interpret.
 #[cfg(test)]
-pub const CODES: [f32; 22] = [
+pub const CODES: [f32; 25] = [
     CONST,
     NOISE,
     VORONOI,
@@ -50,10 +53,13 @@ pub const CODES: [f32; 22] = [
     LUMINANCE,
     NOISE_KIND,
     CELLS,
+    PICTURE,
+    CHANNEL,
     OUT_BASE,
     OUT_ROUGH,
     OUT_METAL,
     OUT_HEIGHT,
+    OUT_NORMAL,
     EDGE,
     OCCLUSION,
     OVER,
@@ -71,6 +77,9 @@ pub const OVER: f32 = 42.0;
 pub const OVER_FINISH: f32 = 43.0;
 /// Ends the program where no edge is in reach.
 pub const NEAR: f32 = 44.0;
+const OUT_NORMAL: f32 = 24.0;
+/// A picture into the base color: its transparent parts keep the material's own.
+const SEE_THROUGH: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Program(pub [[f32; 4]; LEN]);
@@ -90,6 +99,16 @@ impl Program {
         self.ops() == 0
     }
 
+    /// The program for a body whose box is `lo` to `hi`, which its pictures are projected from.
+    pub fn placed(mut self, (lo, hi): (glam::Vec3, glam::Vec3)) -> Program {
+        if !self.is_empty() {
+            let (center, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+            self.0[0][1..].copy_from_slice(&center.to_array());
+            self.0[1 + 2 * self.ops()] = half.extend(0.0).to_array();
+        }
+        self
+    }
+
     /// The header and the instructions, what the tracer uploads; empty for no program.
     pub fn used(&self) -> &[[f32; 4]] {
         if self.is_empty() {
@@ -98,6 +117,31 @@ impl Program {
             &self.0[..1 + 2 * self.ops()]
         }
     }
+}
+
+/// The numbers of the pictures a program samples.
+pub fn pictures_in(program: &[[f32; 4]]) -> impl Iterator<Item = u32> + '_ {
+    program.iter().skip(1).step_by(2).filter(|h| h[0] == PICTURE && h[3] > 0.0).map(|h| h[3] as u32)
+}
+
+/// Takes the pictures' numbers out of a program, which hold for this session only, in the order they are sampled.
+pub fn take_pictures(program: &mut [[f32; 4]]) -> Vec<u32> {
+    let numbers = pictures_in(program).collect();
+    program.iter_mut().skip(1).step_by(2).filter(|h| h[0] == PICTURE).for_each(|h| h[3] = 0.0);
+    numbers
+}
+
+/// The settings of a Picture node as picture.wgsl unpacks them, `bends` for its normal map output.
+fn picture_settings(n: &Node, bends: bool) -> f32 {
+    let at = |key: &str, options: &[&str]| options.iter().position(|o| *o == n.choice(key)).unwrap_or(0);
+    let axis = [2, 0, 1][at("axis", &AXES)];
+    let bits = at("projection", &PROJECTIONS)
+        | axis << 2
+        | at("repeat", &REPEATS) << 4
+        | usize::from(n.choice("pixels") == "sharp") << 6
+        | usize::from(n.choice("use") != "asColor") << 7
+        | usize::from(bends) << 8;
+    bits as f32
 }
 
 /// The program for `g`, empty when it changes nothing the renderers draw.
@@ -143,7 +187,8 @@ pub fn preview(g: &Graph, node: &str) -> Option<Program> {
     let mut c =
         Compiler { g, ops: vec![], vregs: 0, done: HashMap::new(), konsts: HashMap::new(), visiting: HashSet::new() };
     let r = c.node(n)?;
-    c.emit(Op { code: OUT_BASE, dst: None, a: Some(r), b: None, t: None, w: 0.0, k: [1.0, 0.0, 0.0, 0.0] })?;
+    let k = [1.0, if n.kind == "picture" { SEE_THROUGH } else { 0.0 }, 0.0, 0.0];
+    c.emit(Op { code: OUT_BASE, dst: None, a: Some(r), b: None, t: None, w: 0.0, k })?;
     c.allocate()
 }
 
@@ -158,7 +203,7 @@ struct Op {
     b: Option<V>,
     /// MIX reads its factor from k.x, a register too.
     t: Option<V>,
-    /// SEGMENT's start position, in the header's w.
+    /// SEGMENT's start position or PICTURE's number, in the header's w.
     w: f32,
     k: [f32; 4],
 }
@@ -214,8 +259,20 @@ fn colour(n: &Node, key: &str) -> [f32; 4] {
 
 /// The Material node inputs the renderers take from the graph, and the ones they do not yet.
 const DRAWN: [(&str, f32); 3] = [("baseColor", OUT_BASE), ("roughness", OUT_ROUGH), ("metallic", OUT_METAL)];
-const UNDRAWN: [&str; 9] =
-    ["ior", "transmission", "dispersion", "tint", "tintDepth", "subsurface", "subsurfaceRadius", "emission", "coat"];
+const UNDRAWN: [&str; 12] = [
+    "ior",
+    "transmission",
+    "dispersion",
+    "tint",
+    "tintDepth",
+    "subsurface",
+    "subsurfaceRadius",
+    "emission",
+    "coat",
+    "coatRoughness",
+    "film",
+    "filmIor",
+];
 
 /// Whether the renderers draw what a link into the Material node's `key` input carries.
 pub fn drawn(key: &str) -> bool {
@@ -260,20 +317,26 @@ impl<'a> Compiler<'a> {
 
     /// The node feeding `key` of `n`, a muted one counting as none.
     fn source(&self, n: &Node, key: &str) -> Option<&'a Node> {
-        let id = n.links.get(key)?;
-        self.g.node(id).filter(|s| !s.muted)
+        let src = self.g.source_node(n.links.get(key)?).filter(|s| !s.muted)?;
+        (src.spec().is_none() || self.fed(n, key).is_some()).then_some(src)
+    }
+
+    /// The output of [`Compiler::source`] that feeds `key`, None when the node does not give it as it is set now.
+    fn fed(&self, n: &Node, key: &str) -> Option<(&'static str, Socket)> {
+        self.g.feed(n.links.get(key)?).map(|(_, key, socket)| (key, socket))
     }
 
     /// The value of `key` of `n`: what feeds it, converted to the input's socket, else the input's own value.
     fn input(&mut self, n: &Node, key: &str) -> Option<V> {
         match self.source(n, key) {
             Some(src) => {
-                let r = self.node(src)?;
+                let (output, gives) = self.fed(n, key)?;
+                let r = self.given(src, output)?;
                 let want = n.input(key).map(|i| i.socket);
                 // A value is held in every channel, so it already reads as grey and as a height.
-                let luminance = match src.output().zip(want).and_then(|(a, b)| shader_graph::conversion(a, b)) {
+                let luminance = match want.and_then(|want| shader_graph::conversion(gives, want)) {
                     Some(Convert::Luminance) => true,
-                    Some(Convert::Height) => src.output() == Some(Socket::Color),
+                    Some(Convert::Height) => gives == Socket::Color,
                     _ => false,
                 };
                 if luminance {
@@ -287,6 +350,40 @@ impl<'a> Compiler<'a> {
                 self.konst([d; 4])
             }
         }
+    }
+
+    /// The value of output `key` of `n`.
+    fn given(&mut self, n: &'a Node, key: &'static str) -> Option<V> {
+        if n.kind != "picture" || key == "color" {
+            return self.node(n);
+        }
+        let name = n.reference(key);
+        if let Some(r) = self.done.get(&name) {
+            return Some(*r);
+        }
+        let r = match key {
+            "normal" => self.picture(n, true)?,
+            "alpha" => {
+                let p = self.node(n)?;
+                self.out(CHANNEL, Some(p), None, [0.0, 0.0, 0.0, 1.0])?
+            }
+            _ => {
+                let p = self.node(n)?;
+                self.out(LUMINANCE, Some(p), None, [0.0; 4])?
+            }
+        };
+        self.done.insert(name, r);
+        Some(r)
+    }
+
+    fn picture(&mut self, n: &Node, bends: bool) -> Option<V> {
+        let how = if n.choice("use") == "asColor" { Use::Color } else { Use::Data };
+        let id = n.text("image").map_or(0, |hash| pictures::number(hash, how));
+        let a = self.konst([picture_settings(n, bends), param(n, "blend"), param(n, "strength"), 0.0])?;
+        let dst = self.fresh();
+        let k = [param(n, "width").max(0.01), param(n, "turn"), param(n, "offsetX"), param(n, "offsetY")];
+        self.emit(Op { code: PICTURE, dst: Some(dst), a: Some(a), b: None, t: None, w: id as f32, k })?;
+        Some(dst)
     }
 
     fn node(&mut self, n: &'a Node) -> Option<V> {
@@ -334,6 +431,7 @@ impl<'a> Compiler<'a> {
                 let profile = WAVE_PROFILES.iter().position(|o| *o == n.choice("profile")).unwrap_or(0) as f32;
                 self.out(WAVE, None, None, [pat[0], pat[1], param(n, "distortion"), profile])?
             }
+            "picture" => self.picture(n, false)?,
             "scratches" => self.out(SCRATCHES, None, None, pat)?,
             "brushed" => self.out(BRUSHED, None, None, pat)?,
             "fresnel" => self.out(FRESNEL, None, None, [param(n, "power").max(0.01), 0.0, 0.0, 0.0])?,
@@ -403,8 +501,11 @@ impl<'a> Compiler<'a> {
         let Some(o) = self.g.node(&self.g.output).filter(|n| n.kind == OUTPUT) else { return out };
         if let Some(p) = self.source(o, "surface").filter(|p| p.kind == PRINCIPLED) {
             for (key, op) in DRAWN {
-                if self.source(p, key).is_some() {
-                    out.push((key, op, Sink::Input(p, key), [1.0, 0.0, 0.0, 0.0]));
+                if let Some(src) = self.source(p, key) {
+                    let clear =
+                        op == OUT_BASE && src.kind == "picture" && self.fed(p, key).is_some_and(|f| f.0 == "color");
+                    let k = [1.0, if clear { SEE_THROUGH } else { 0.0 }, 0.0, 0.0];
+                    out.push((key, op, Sink::Input(p, key), k));
                 }
             }
             match self.source(p, "normal") {
@@ -412,7 +513,10 @@ impl<'a> Compiler<'a> {
                     let k = [param(b, "strength"), param(b, "distance"), 0.0, 0.0];
                     out.push(("normal", OUT_HEIGHT, Sink::Input(b, "height"), k));
                 }
-                Some(src) if matches!(src.output(), Some(Socket::Float | Socket::Color)) => {
+                Some(src) if src.kind == "picture" && self.fed(p, "normal").is_some_and(|f| f.1 == Socket::Vector) => {
+                    out.push(("normal", OUT_NORMAL, Sink::Input(p, "normal"), [1.0, 0.0, 0.0, 0.0]));
+                }
+                Some(_) if self.fed(p, "normal").is_some_and(|f| matches!(f.1, Socket::Float | Socket::Color)) => {
                     let k = [param_default("bump", "strength"), param_default("bump", "distance"), 0.0, 0.0];
                     out.push(("normal", OUT_HEIGHT, Sink::Input(p, "normal"), k));
                 }
@@ -476,7 +580,7 @@ impl<'a> Compiler<'a> {
                 k[0] = t;
             }
             p.0[1 + 2 * i] = [op.code, dst as f32, a, b];
-            if op.code == SEGMENT {
+            if op.code == SEGMENT || op.code == PICTURE {
                 p.0[1 + 2 * i][3] = op.w;
             }
             p.0[2 + 2 * i] = k;

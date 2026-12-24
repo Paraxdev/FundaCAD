@@ -176,6 +176,17 @@ fn assigning_writes_the_overlays_and_the_library_and_clearing_takes_them_back_ou
 }
 
 #[test]
+fn a_starter_library_stored_under_the_british_name_is_still_the_starter_library() {
+    let mut doc = new_document();
+    let mut old = starter();
+    old[0]["name"] = json!("Aluminium");
+    doc.insert("materials".into(), Value::Array(old));
+    assign(&mut doc, Some("m-aluminium"), &["body1".into()], &[]).unwrap();
+    assign(&mut doc, None, &["body1".into()], &[]).unwrap();
+    assert!(!doc.contains_key("materials"), "{doc:?}");
+}
+
+#[test]
 fn removing_drops_every_use_and_its_prints() {
     let mut doc = new_document();
     set(&mut doc, &args(json!({"id": "m-mine", "color": "#123456"}))).unwrap();
@@ -198,7 +209,7 @@ fn a_graph_the_shader_could_not_compile_is_refused() {
     let ramp = json!({"id": "r", "type": "ramp", "in": {"t": "n"}});
     let cases = [
         (json!({"nodes": [noise, out(json!({"roughness": "gone"}))], "output": "o"}), "gone"),
-        (json!({"nodes": [noise, ramp, out(json!({"roughness": "r"}))], "output": "o"}), "a colour"),
+        (json!({"nodes": [noise, ramp, out(json!({"roughness": "r"}))], "output": "o"}), "a color"),
         (json!({"nodes": [noise, out(json!({"color": "n"}))], "output": "o"}), "a number"),
         (json!({"nodes": [noise, out(json!({"glow": "n"}))], "output": "o"}), "glow"),
         (
@@ -276,7 +287,7 @@ fn the_list_names_each_material_its_wearers_and_the_starter_to_copy_from() {
     assert!(text.contains(r##""id":"m-mine","name":"Material","color":"#123456","emissive":0.5"##), "{text}");
     assert!(text.contains("body1") && text.contains("body2 F3"), "{text}");
     assert!(text.contains("m-lost"), "a body wearing a missing material is pointed out: {text}");
-    assert!(text.contains("m-aluminium (Aluminium)"), "{text}");
+    assert!(text.contains("m-aluminium (Aluminum)"), "{text}");
 }
 
 #[test]
@@ -437,4 +448,34 @@ fn wear_and_the_edge_nodes_are_stored_and_wrong_ones_are_said() {
     assert!(m.get("wearWidth").is_none(), "a value at its default is left out");
     let e = set(&mut doc, &args(json!({"name": "B", "surfaceGraph": graph("height")}))).unwrap_err().0;
     assert!(e.contains("height"), "{e}");
+}
+
+fn pictured(params: Value, links: Value) -> Result<(), String> {
+    let graph = json!({"nodes": [
+        {"id": "pic", "type": "picture", "params": params},
+        {"id": "b", "type": "bump", "in": {"height": "pic:value"}},
+        {"id": "m", "type": "principled", "in": links},
+        {"id": "o", "type": "output", "in": {"surface": "m"}}
+    ], "output": "o"});
+    let got = set(&mut new_document(), &args(json!({"name": "Brick", "surfaceGraph": graph})));
+    got.map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_wire_names_an_output_of_a_picture() {
+    let hash = "0123456789abcdef0123456789abcdef";
+    pictured(json!({"image": hash}), json!({"baseColor": "pic", "roughness": "pic:alpha", "normal": "b"})).unwrap();
+    pictured(json!({"image": hash, "use": "asNormal"}), json!({"normal": "pic:normal"})).unwrap();
+    // As the app's add menu makes one, before a file is chosen.
+    pictured(json!({}), json!({"baseColor": "pic"})).unwrap();
+    for (params, links, word) in [
+        (json!({"image": hash}), json!({"normal": "pic:normal"}), "does not give"),
+        (json!({"image": hash}), json!({"roughness": "pic"}), "takes a number"),
+        (json!({"image": hash}), json!({"roughness": "gone:alpha"}), "not a node"),
+        (json!({"image": hash, "projection": "cube"}), json!({}), "box, flat"),
+        (json!({"image": 7}), json!({"baseColor": "pic"}), "path"),
+    ] {
+        let why = pictured(params, links).unwrap_err();
+        assert!(why.contains(word), "{word}: {why}");
+    }
 }

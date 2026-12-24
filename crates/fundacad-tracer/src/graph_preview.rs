@@ -21,17 +21,23 @@ pub fn span(program: &[[f32; 4]], least: f32) -> f32 {
     let count = program.first().map_or(0, |h| h[0].max(0.0) as usize);
     (0..count)
         .filter_map(|i| Some((program.get(1 + 2 * i)?, program.get(2 + 2 * i)?)))
-        .filter(|(h, _)| PATTERNS.contains(&h[0]))
-        .map(|(_, k)| k[0] * 10.0)
+        .filter_map(|(h, k)| match h[0] {
+            PICTURE => Some(k[0] * 1.1),
+            op => PATTERNS.contains(&op).then_some(k[0] * 10.0),
+        })
         .chain(crate::wear::reach(program).map(|r| r * 2.0))
         .fold(least, f32::max)
 }
+
+/// The Picture op, its k.x the picture's width in mm. The square shows it once.
+const PICTURE: f32 = 14.0;
 
 const MAIN: &str = r#"
 struct Params { side: u32, span: f32, pad0: u32, pad1: u32 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> program: array<vec4f, 66>;
 @group(0) @binding(2) var<storage, read_write> pixels: array<u32>;
+@group(0) @binding(3) var graph_pictures: texture_2d_array<f32>;
 
 fn graph_op(i: u32) -> vec4f {
   return program[min(i, 65u)];
@@ -69,8 +75,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   g_outer_b = left + along * params.span;
   g_inner_a = vec4f(right - along * params.span, 0.0);
   g_inner_b = right + along * params.span;
+  g_flat = true;
+  g_foot = params.span / f32(params.side);
   let o = graph_run(p, n, v);
-  let c = vec3f(to_srgb(o.base.r), to_srgb(o.base.g), to_srgb(o.base.b));
+  // A picture's transparent parts show a pale checker.
+  let square = (id.x / 8u + id.y / 8u) & 1u;
+  let rgb = mix(vec3f(select(0.5, 0.65, square == 0u)), o.base.rgb, o.base.w);
+  let c = vec3f(to_srgb(rgb.r), to_srgb(rgb.g), to_srgb(rgb.b));
   let b = vec3u(round(c * 255.0));
   pixels[id.y * params.side + id.x] = b.x | (b.y << 8u) | (b.z << 16u) | (255u << 24u);
 }
@@ -93,6 +104,7 @@ pub struct GraphPreview {
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
     fault: Arc<Mutex<Fault>>,
+    pictures: Mutex<(u64, wgpu::TextureView)>,
 }
 
 /// What the device reported outside a call, kept so the next render answers with it instead of a panic.
@@ -187,6 +199,7 @@ impl GraphPreview {
                 entry(0, wgpu::BufferBindingType::Uniform),
                 entry(1, wgpu::BufferBindingType::Storage { read_only: true }),
                 entry(2, wgpu::BufferBindingType::Storage { read_only: false }),
+                crate::gpu::pictures_entry(3, wgpu::ShaderStages::COMPUTE),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -202,8 +215,17 @@ impl GraphPreview {
             compilation_options: Default::default(),
             cache: None,
         });
+        let none = crate::pictures::upload(&device, &queue, &Default::default());
         scope.pop()?;
-        Ok(GraphPreview { device, queue, pipeline, layout, fault })
+        Ok(GraphPreview { device, queue, pipeline, layout, fault, pictures: Mutex::new((0, none)) })
+    }
+
+    /// The pictures later renders sample, uploaded when they are another set than the last.
+    pub fn set_pictures(&self, atlas: &crate::pictures::Atlas) {
+        let mut held = self.pictures.lock().unwrap_or_else(|p| p.into_inner());
+        if held.0 != atlas.key {
+            *held = (atlas.key, crate::pictures::upload(&self.device, &self.queue, atlas));
+        }
     }
 
     fn lost(&self) -> Option<String> {
@@ -260,6 +282,7 @@ impl GraphPreview {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let pictures = self.pictures.lock().unwrap_or_else(|p| p.into_inner()).1.clone();
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("node preview"),
             layout: &self.layout,
@@ -267,6 +290,7 @@ impl GraphPreview {
                 wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: prog.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: out.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&pictures) },
             ],
         });
         let mut enc =

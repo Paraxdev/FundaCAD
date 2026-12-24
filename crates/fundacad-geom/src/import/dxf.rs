@@ -307,8 +307,8 @@ fn unit_scale(insunits: Option<i64>) -> Result<(f64, &'static str, bool), String
         22 => (100_000.0 / 3937.0, "us-in", false),
         23 => (3_600_000.0 / 3937.0, "us-yd", false),
         24 => (6_336_000_000.0 / 3937.0, "us-mi", false),
-        17..=20 => return Err("this DXF is drawn in astronomical units, too large for a part. Rescale it to millimetres in the source app".into()),
-        other => return Err(format!("this DXF uses unit code {other} ($INSUNITS), which is not a length FundaCAD reads. Save it in millimetres or inches")),
+        17..=20 => return Err("this DXF is drawn in astronomical units, too large for a part. Rescale it to millimeters in the source app".into()),
+        other => return Err(format!("this DXF uses unit code {other} ($INSUNITS), which is not a length FundaCAD reads. Save it in millimeters or inches")),
     })
 }
 
@@ -1130,7 +1130,7 @@ pub fn read_dxf(data: &[u8]) -> Result<DxfRead, String> {
     }
     let mut notes = Vec::new();
     if unnamed {
-        notes.push("the drawing names no unit, read as millimetres".to_string());
+        notes.push("the drawing names no unit, read as millimeters".to_string());
     }
     let mut sketches = Vec::new();
     let mut dropped = 0;

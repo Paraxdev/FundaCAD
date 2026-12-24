@@ -82,6 +82,19 @@ fn extrude_takes_a_face_as_press_pull_a_sketch_whole_its_areas_or_waits_for_area
     );
     assert_eq!(s.need, vec![Target { field: "face", kind: PickKind::Face, many: false }]);
     assert_eq!(s.arm(), None);
+    let other = Pick::Face { body: "body3".into(), face: 1, point: [9.0, 9.5, 1.0], normal: [0.0, 1.0, 0.0] };
+    let three = sel(vec![face([4.5, -2.0, 7.0]), other, face([-3.0, 6.5, 2.0])]);
+    for id in ["extrude", "presspull"] {
+        let (_, s) = started(tool(id).unwrap(), &d, &three).unwrap();
+        assert_eq!(
+            feat(&s),
+            json!({"type": "press-pull", "distance": 0, "mode": "auto", "body": "body2",
+                "face": [{"kind": "face", "by": "nearest", "point": [4.5, -2.0, 7.0], "body": "body2"},
+                    {"kind": "face", "by": "nearest", "point": [-3.0, 6.5, 2.0], "body": "body2"}]})
+        );
+    }
+    assert!(leaves_faces_out(&three) && !leaves_faces_out(&sel(vec![face([4.5, -2.0, 7.0])])));
+    assert!(!leaves_faces_out(&sel(vec![])));
     let (_, s) = started(tool("extrude").unwrap(), &d, &sel(vec![Pick::Sketch { feature: "s1".into() }])).unwrap();
     assert_eq!(feat(&s), json!({"type": "extrude", "distance": 0, "operation": "join", "sketch": "s1"}));
     assert!(s.need.is_empty());

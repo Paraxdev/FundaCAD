@@ -8,7 +8,7 @@ use fundacad_tracer::{
 use std::f32::consts::FRAC_PI_2;
 
 /// Bump on any change here or in the tracer that alters the pixels, so cached previews are rendered again.
-pub const RENDER_VERSION: u32 = 3;
+pub const RENDER_VERSION: u32 = 4;
 pub const SIDE: u32 = 160;
 pub const SAMPLES: u32 = 256;
 
@@ -212,6 +212,7 @@ pub fn stage(t: &mut Tracer, m: PageMaterial) {
     t.set_look(look());
     t.set_camera(camera());
     t.resize(SIDE, SIDE);
+    t.set_pictures(&crate::viewport::pictures::atlas(std::iter::once(m.graph.as_slice())));
     for key in t.set_bodies(bodies(m)) {
         let mesh = match key.as_str() {
             BALL_KEY => ball(),

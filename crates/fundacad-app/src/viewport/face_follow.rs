@@ -195,7 +195,9 @@ impl super::Viewport {
     pub(super) fn face_finishes_cached(&self, read: impl FnOnce() -> FaceFinishes) -> FaceFinishes {
         let Some(doc) = self.doc() else { return read() };
         let library = doc.get(super::material::LIBRARY_KEY);
-        let (builds, opened, scene) = (self.faces.builds, self.win.opened, self.win.scene_revision);
+        // A picture that finished loading changes its materials' programs.
+        let builds = self.faces.builds + super::pictures::revision();
+        let (opened, scene) = (self.win.opened, self.win.scene_revision);
         let hit = |(at, lib, s, _): &&(Stamp, Option<Value>, u64, FaceFinishes)| {
             stamped(at, doc, builds, opened) && lib.as_ref() == library && *s == scene
         };

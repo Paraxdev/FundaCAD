@@ -25,7 +25,7 @@ See [Parameters](../model/parameters.md).
 
 ## Capsule holder
 
-A tube and a screw-on cap laid side by side, ready to print. Both threads are modelled, and the cap's thread leaves `clearance` of play on both flanks, 0.25 mm to start with.
+A tube and a screw-on cap laid side by side, ready to print. Both threads are modeled, and the cap's thread leaves `clearance` of play on both flanks, 0.25 mm to start with.
 
 1. Change `innerDiameter`, `innerLength`, `wall` or `pitch` and both parts follow, the cap still screws on.
 2. Set `screwedOn` to 1 to put the cap on the tube, and back to 0 to lay both out again.

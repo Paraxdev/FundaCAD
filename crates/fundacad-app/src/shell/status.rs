@@ -3,14 +3,14 @@
 //! The bottom middle is the stretch of its row the rail labels and the right column leave free (useClearSpan), so
 //! nothing runs under a card.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::params::place::{LEFT_CLEAR, RIGHT_CLEAR};
 use crate::theme::{line_normal, Theme, FLOAT_GAP, MONO_FONT, R_PILL, S_0, S_3, S_4, S_5};
-use crate::ui::{chip, text};
+use crate::ui::{chip, frost, text};
 
 const MAX_W: f32 = 560.;
 const READOUT_FS: f32 = 11.;
@@ -21,13 +21,15 @@ const PROMPT_LIFT: f32 = 36.;
 const REBUILD_LIFT: f32 = 26.;
 const SEL_OFFSET: f32 = 64.;
 
-static PROMPTING: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    static PROMPTING: Cell<bool> = const { Cell::new(false) };
+}
 
 /// How far up from the bottom of the window the readouts reach, or the prompt over them when one shows, with a gap
 /// above. The toast stack starts no lower, as FundaCAD 1's did over its prompt (--prompt-clear).
 pub fn reach() -> Pixels {
     let readout = px(S_4) + line_normal(READOUT_FS) + px(2. * S_0 + 2. + FLOAT_GAP);
-    if PROMPTING.load(Ordering::Relaxed) {
+    if PROMPTING.get() {
         return readout.max(px(FLOAT_GAP + PROMPT_LIFT) + line_normal(PROMPT_FS) + px(2. * S_3 + 2. + FLOAT_GAP));
     }
     readout
@@ -67,7 +69,7 @@ fn pill(t: &Theme, ink: Hsla, line: impl Into<SharedString>) -> Div {
 pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
     let width = super::stage_w(window);
     let (left, right) = span(width);
-    PROMPTING.store(r.prompt.is_some(), Ordering::Relaxed);
+    PROMPTING.set(r.prompt.is_some());
     let info = r.render_info.clone();
     let dim: Hsla = t.text_dim.into();
     let render = pill(t, dim, r.render).id("render-readout").tooltip(crate::ui::tooltip::text(info));
@@ -122,7 +124,11 @@ pub fn watch_render(cx: &mut Context<super::Shell>) {
 
 /// `.prompt`: roomier than any other pill, an accent dot before the text.
 fn prompt(t: &Theme, line: String) -> Div {
-    chip(t)
+    div()
+        .bg(t.float_chip_bg)
+        .shadow(t.float_shadow.clone())
+        .occlude()
+        .child(frost(R_PILL, 1.))
         .flex()
         .items_center()
         .gap(px(S_3))

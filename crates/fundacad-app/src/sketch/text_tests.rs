@@ -187,3 +187,93 @@ fn a_two_line_text_reaches_the_entity_and_the_outline_request_whole() {
     let stored = e.entities.iter().find(|x| x["type"] == "text").unwrap();
     assert_eq!(stored["text"], "Line one\nLine two");
 }
+
+fn texts(shapes: Value) -> Editor {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    add_sketch(&mut d, json!("XY")).unwrap();
+    let mut e = Editor::open(&d, "sketch1").unwrap();
+    e.entities = shapes.as_array().unwrap().clone();
+    e.resolve(false);
+    let turn = |x: &Value, q: DVec2| DVec2::from_angle(num(&x["angle"]).to_radians()).rotate(q);
+    let loops = |x: &Value| {
+        let bar =
+            |a: f64| [(a, 0.), (a + 4., 0.), (a + 4., 9.), (a, 9.)].map(|(u, w)| turn(x, DVec2::new(u, w))).to_vec();
+        vec![bar(0.), bar(16.)]
+    };
+    let made = e.entities.iter().filter(|x| x["type"] == "text").map(|x| (cache_key(x), loops(x))).collect();
+    e.texts = std::sync::Arc::new(made);
+    e
+}
+
+fn slanted() -> Value {
+    json!({"type": "text", "id": "text1", "text": "II", "x": 13.5, "y": -6.25, "height": 9, "angle": 30, "boxWidth": 24})
+}
+
+fn on(u: f64, w: f64) -> DVec2 {
+    DVec2::new(13.5, -6.25) + DVec2::from_angle(30f64.to_radians()).rotate(DVec2::new(u, w))
+}
+
+#[test]
+fn a_click_between_the_letters_of_a_turned_text_takes_it_and_a_curve_there_wins() {
+    let mut e =
+        texts(json!([slanted(), {"id": "c1", "type": "circle", "x": on(10., 4.).x, "y": on(10., 4.).y, "radius": 2}]));
+    e.click(on(7., 7.5), 10.);
+    assert_eq!(e.selected, ["text1"]);
+    e.click(on(12., 4.), 10.);
+    assert_eq!(e.selected, ["c1"]);
+    e.click(on(-3., 3.), 10.);
+    assert!(e.selected.is_empty(), "beside the turned block, inside its upright bounds");
+    e.click(on(18., 1.), 10.);
+    let name = crate::sketch::dims::shape_name(&e.entities, "text1");
+    assert_eq!(e.delete_selected(), Some(crate::i18n::tr!("step.label.delete", n = 1, step = name)));
+    assert_eq!(e.entities.len(), 1);
+}
+
+#[test]
+fn a_text_is_boxed_by_every_letter() {
+    let e = texts(json!([slanted()]));
+    let o = e.outlines();
+    assert_eq!((o.len(), o[0].0.as_str(), o[0].1.len()), (1, "text1", 10));
+    assert!(o[0].1[0].distance(on(0., 0.)) < 1e-9 && o[0].1[4].distance(on(0., 0.)) < 1e-9);
+    assert!(o[0].1[7].distance(on(20., 9.)) < 1e-9);
+}
+
+#[test]
+fn move_rotate_and_scale_carry_a_text_and_its_preview() {
+    use crate::sketch::modify::Similarity;
+    let mut e = texts(json!([slanted()]));
+    e.selected = vec!["text1".into()];
+    e.arm(Tool::Move);
+    assert!(e.gizmo_shows());
+    let (lo, hi) = e.movable_box().unwrap();
+    assert!((lo.x - on(0., 9.).x).abs() < 1e-9 && (hi.y - on(20., 9.).y).abs() < 1e-9, "{lo} {hi}");
+    let s = Similarity { pivot: DVec2::new(2., 3.), f: 2., angle: 40., t: DVec2::new(5., -7.) };
+    let to = |q: DVec2| DVec2::new(7., -4.) + DVec2::from_angle(40f64.to_radians()).rotate(q - DVec2::new(2., 3.)) * 2.;
+    e.gizmo = Some(s);
+    let shown = e.text_previews();
+    assert_eq!(shown.len(), 2);
+    assert!(shown[1][2].distance(to(on(20., 9.))) < 1e-9, "{}", shown[1][2]);
+    assert!(e.gizmo_apply(s, false).is_some());
+    let x = &e.entities[0];
+    assert!(anchor(x).distance(to(DVec2::new(13.5, -6.25))) < 1e-9, "{x}");
+    assert_eq!((num(&x["angle"]).round(), num(&x["height"]), num(&x["boxWidth"])), (70., 18., 48.));
+    assert_eq!((x["text"].as_str(), x["id"].as_str()), (Some("II"), Some("text1")));
+}
+
+#[test]
+fn a_mirror_takes_a_text_and_keeps_it_readable() {
+    let mut e = texts(json!([slanted(), {"id": "l1", "type": "line", "x1": -3, "y1": -20, "x2": -3, "y2": 20}]));
+    e.arm(Tool::Mirror);
+    e.click(on(7., 4.), 10.);
+    e.mirror_activate(true);
+    e.click(DVec2::new(-3., 11.), 10.);
+    let shown = e.text_previews();
+    assert!(shown[0][1].distance(on(4., 0.) - DVec2::new(33., 0.)) < 1e-9, "{}", shown[0][1]);
+    assert!(e.mirror_key("enter").is_some());
+    let made = e.entities.last().unwrap();
+    assert_eq!(
+        (made["type"].as_str(), num(&made["x"]), num(&made["y"]), num(&made["angle"])),
+        (Some("text"), -19.5, -6.25, 30.)
+    );
+    assert_eq!(e.entities.len(), 3);
+}

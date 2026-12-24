@@ -26,7 +26,7 @@ Sizes are non-test Rust lines in `crates/fundacad-app/src/plugins/<dir>`, then t
 | FundaCAD.Organic | `organic` | Node Bodies: sized nodes placed and dragged in the view, chains become fused limbs | document.read, document.write | tool card, view hook (pointer, paint, labels, value popup), node panel | `organic` feature, 143 KB | 1986 / 1207 |
 | FundaCAD.Texture | `texture` | Surface relief on faces or a body, heightmap from an image | document.read, document.write, files.read | `FeatureKind` rows, rail tool | `texture` feature and mesh pass, 835 KB | 277 / 277 |
 | FundaCAD.PrintToolbox | `toolbox` | Teardrop and roof holes, bridged counterbores, sacrificial layers, 8 feature types | document.read, document.write, geometry.build | `FeatureKind` rows for 8 types | 8 features, 193 KB | 424 / 424 |
-| FundaCAD.Screws | `screws` | Fastener library, preview, drop into the model as an import solid | document.*, geometry.build, files.* | catalogue browser, placing in view | `fastener` generator, 211 KB, catalogue JSON | 884 / 545 |
+| FundaCAD.Screws | `screws` | Fastener library, preview, drop into the model as an import solid | document.*, geometry.build, files.* | catalog browser, placing in view | `fastener` generator, 211 KB, catalog JSON | 884 / 545 |
 | FundaCAD.Printing | `printing` | Moonraker printers on the LAN, send jobs, status pill, camera, open in slicer | document.read, files.*, network.local, process.spawn | LAN HTTP, camera poller, slicer launcher, status pill | `print-project-3mf` exporter, 280 KB | 2816 / 1303 |
 | FundaCAD.MCP | (none) | Leftover folder, only `__pycache__` and `tests`, nothing tracked | | | | 0 |
 
@@ -57,8 +57,8 @@ geometry.wasm          optional, engine-side component, world fundacad:plugin@1
 ui/                    optional, declarative forms and panels (*.json)
 locales/<lang>.json    UI strings, en required
 icons/icon.svg         list and consent dialog
-icons/glyph.svg        rail tool and feature glyph, single colour, the host tints it
-assets/                read-only data the plugin reads by name (catalogues, presets, images)
+icons/glyph.svg        rail tool and feature glyph, single color, the host tints it
+assets/                read-only data the plugin reads by name (catalogs, presets, images)
 README.md, LICENSE     shown from the plugin's row
 signature.json         optional, see below
 ```
@@ -90,13 +90,13 @@ A plugin with neither `logic.wasm` nor `geometry.wasm` is valid (a pure form, a 
 2. **Signature** (optional): `signature.json` is `{ "alg": "ed25519", "publicKey", "signature", "signer" }`, the signature is over the digest's 32 bytes.
 3. Verification at install:
 
-| Case | Behaviour |
+| Case | Behavior |
 | --- | --- |
 | Signature valid, key is FundaCAD's publisher key compiled into the app | Dialog says "Published by FundaCAD". Grants are still listed and consent is still asked. |
 | Signature valid, key seen before for this id | Dialog shows the signer name the person accepted then. |
 | Signature valid, new key | Dialog shows the key fingerprint, "signed by a key you have not seen". |
 | Signature present but invalid, or digest mismatch | Refused, no override. The file was changed after signing. |
-| No signature | Allowed. Dialog shows "Unsigned: nobody vouches that this file is what its author built" in warning colour. |
+| No signature | Allowed. Dialog shows "Unsigned: nobody vouches that this file is what its author built" in warning color. |
 | Update whose key differs from the installed one's | Refused. The person must uninstall first, which makes the change of hands visible. |
 
 Key custody (decided 2026-12-02): the FundaCAD maintainer holds the publisher key and signs the official plugins by hand. Third party developers sign their own plugins with a key they make with the template's `pack --keygen`.
@@ -125,9 +125,9 @@ Key custody (decided 2026-12-02): the FundaCAD maintainer holds the publisher ke
 
 ### Update, disable, uninstall
 
-| Action | Behaviour |
+| Action | Behavior |
 | --- | --- |
-| Update | Open a newer `.plugin` with the same id. Same signer and no new grants: a short "Update X from 1.2 to 1.3?" dialog. New grants: the full dialog with the new ones highlighted. A downgrade says so. The old folder is kept as `<Id>.previous/` until the next start succeeds, for rollback. No auto-update in v2 (no catalogue, FC1's rule). |
+| Update | Open a newer `.plugin` with the same id. Same signer and no new grants: a short "Update X from 1.2 to 1.3?" dialog. New grants: the full dialog with the new ones highlighted. A downgrade says so. The old folder is kept as `<Id>.previous/` until the next start succeeds, for rollback. No auto-update in v2 (no catalog, FC1's rule). |
 | Disable | Switch on its row in Preferences, Plugins, as today (`plugins` settings key and `disabled_ids.json` for the engine). The instance is dropped, its commands and tools hidden. |
 | Uninstall | Button on its row, confirm. Deletes `<config>/plugins/<Id>/`, its secrets in the OS keystore, and asks whether to keep `<config>/plugin-data/<Id>/`. |
 | Missing plugin | A document with a feature type nobody owns keeps the feature, shows its values read-only and says "Needs plugin `<Id>`". Screws already avoids this by storing an import blob, and that pattern is the recommended one for generators. |
@@ -154,7 +154,7 @@ Every call into `logic.wasm` runs under an epoch budget (50 ms per event, 2 ms p
 
 ### Declarative UI schema
 
-The host draws every node with the app's own components, theme tokens, keyboard handling and accessibility. A plugin chooses no colours, sizes or fonts.
+The host draws every node with the app's own components, theme tokens, keyboard handling and accessibility. A plugin chooses no colors, sizes or fonts.
 
 | Node | Fields | Covers |
 | --- | --- | --- |
@@ -162,13 +162,13 @@ The host draws every node with the app's own components, theme tokens, keyboard 
 | `label`, `help` | text key, `tone` (normal, dim, warn, error), `labelArgs` filling `{name}` with data | captions, warnings |
 | `number` | `field`, `kind` (length, angle, count), `min`, `max`, `step`, `bindable` | today's `inspector::Kind` rows, parameter binding |
 | `slider` | as `number` | ExtraParameters style controls |
-| `choice` | `field`, `options`, `style` (dropdown, segmented, chips) | `ChoiceField`, catalogue chip rows |
+| `choice` | `field`, `options`, `style` (dropdown, segmented, chips) | `ChoiceField`, catalog chip rows |
 | `toggle` | `field` | `ToggleField` |
 | `text` | `field`, `secret` | API keys, names |
 | `target` | `field`, `pick` (faces, edges, bodies), `min`, `max` | `TargetField`, `pick-faces` |
 | `file` | `field`, `filter` | `FileField` (host dialog, plugin gets a handle, never a path) |
 | `button` | `id`, `label`, `style` (primary, secondary, danger), `drag`, `dragLabel` (dragged onto the view, a `drop` event with the placement) | actions |
-| `list` | `items` (id, label, detail, icon, `labelArgs` for its label and detail), `selected`, `reorder`, `drag`, `remove` (an X on each row, action `remove`) | node list, printers, catalogue |
+| `list` | `items` (id, label, detail, icon, `labelArgs` for its label and detail), `selected`, `reorder`, `drag`, `remove` (an X on each row, action `remove`) | node list, printers, catalog |
 | `grid` | as `list` with thumbnails | fastener families |
 | `image` | asset name or bytes handle | camera snapshot, previews |
 | `progress` | `value`, `label` | print progress, long imports |
@@ -195,7 +195,7 @@ The host draws them in the viewport, the plugin only places them. This replaces 
 
 Snapping, step sizes (`viewport::move_step`, `snap_scale_factor`) and the undo grouping of a drag are the host's.
 
-Hosted now (hostApi 1.1): `view.register(featureType, hover)` sends the pointer to the logic as `ui` events on surface `view` (`down`, `drag`, `up`, `hover`) with the view pixel, the ray, the hit and the running feature, each under an 8 ms view budget; `view.claim()` in a `down` keeps the press and its drag from the view; `tool.edit(values)` rewrites the running feature; `view.overlay` draws `points`, `lines` (`dashed`) and `labels` in the host's view colours. The handle kinds above past these (`arrow`, `ring`, `ghost`, `frame`, host side drags) are not hosted yet.
+Hosted now (hostApi 1.1): `view.register(featureType, hover)` sends the pointer to the logic as `ui` events on surface `view` (`down`, `drag`, `up`, `hover`) with the view pixel, the ray, the hit and the running feature, each under an 8 ms view budget; `view.claim()` in a `down` keeps the press and its drag from the view; `tool.edit(values)` rewrites the running feature; `view.overlay` draws `points`, `lines` (`dashed`) and `labels` in the host's view colors. The handle kinds above past these (`arrow`, `ring`, `ghost`, `frame`, host side drags) are not hosted yet.
 
 ### Document, geometry and app calls
 
@@ -300,7 +300,7 @@ Ordered riskiest first. Each slice is one agent, one branch, landed on `dev` bef
 | 4 | Package crate: read, extractor limits, digest, ed25519 verify, `fundacad-cli plugin verify`. Fuzz the zip reader. | The trust base. | high |
 | 5 | Install flow: open, drop, file association, consent dialog, `installed.json`, update with grant diff, rollback, disable, uninstall, missing-plugin rows. | Section 3. | medium |
 | 6 | Feature forms in `ui/*.json` replacing `FeatureKind`, then the Texture and PrintToolbox ports. | Static forms readable while disabled. | medium |
-| 7 | `grid`, `ghost` handle, and the Screws port with its catalogue in `assets/`. | | medium |
+| 7 | `grid`, `ghost` handle, and the Screws port with its catalog in `assets/`. | | medium |
 | 8 | `http.request`, `secret.*`, `doc.import`, and the Onshape port. | Network grant without a native client per plugin. | medium |
 | 9 | `network.local`, `image`, `process.spawn`, and the Printing port. | The widest grant set. | medium |
 | 10 | `frame` events, `device.gamepads`, `view.fly`, and the Gamepad port. | | medium |

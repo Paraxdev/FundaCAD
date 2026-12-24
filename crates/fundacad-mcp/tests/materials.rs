@@ -294,3 +294,41 @@ fn view_shows_an_assigned_colour() {
     assert_ne!(one_face, plain);
     assert_ne!(one_face, green);
 }
+
+/// The smallest whole PNG, one see-through pixel.
+const DOT: &[u8] = &[
+    0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+    0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 10, b'I', b'D', b'A', b'T', 0x78, 0x9c, 0x63, 0, 1, 0, 0, 5, 0, 1, 0x0d, 0x0a,
+    0x2d, 0xb4, 0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
+];
+
+#[test]
+fn a_picture_is_set_by_its_path_and_saved_inside_the_document() {
+    let mut mcp = Mcp::start(&BTreeMap::new(), &std::env::temp_dir());
+    let dir = std::env::temp_dir().join(format!("mcp-picture-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (dot, text) = (dir.join("brick wall.png"), dir.join("notes.png"));
+    std::fs::write(&dot, DOT).unwrap();
+    std::fs::write(&text, "words").unwrap();
+    let material = |path: &std::path::Path| {
+        json!({"name": "Brick", "surfaceGraph": {"nodes": [
+            {"id": "p", "type": "picture", "params": {"path": path, "width": 80}},
+            {"id": "m", "type": "principled", "in": {"baseColor": "p"}},
+            {"id": "o", "type": "output", "in": {"surface": "m"}}], "output": "o"}})
+    };
+    refused(mcp.call("material_set", material(&dir.join("none.png"))), "No such file");
+    refused(mcp.call("material_set", material(&text)), "is not a PNG");
+    let said = ok(mcp.call("material_set", material(&dot)));
+    assert!(said.contains("\"name\":\"brick wall.png\"") && !said.contains("\"path\""), "{said}");
+    let path = dir.join("part.funda");
+    ok(mcp.call("doc_save", json!({"path": path})));
+    let (doc, blobs) = fundacad_mcp::docfile::read_document(&path).unwrap();
+    assert_eq!(blobs.len(), 1);
+    assert_eq!(blobs[0].1, DOT);
+    let held = doc["materials"].as_array().unwrap().iter().find(|m| m["name"] == "Brick").unwrap();
+    assert_eq!(
+        held["surfaceGraph"]["nodes"][0]["params"],
+        json!({"width": 80, "image": blobs[0].0, "name": "brick wall.png"})
+    );
+    _ = std::fs::remove_dir_all(&dir);
+}

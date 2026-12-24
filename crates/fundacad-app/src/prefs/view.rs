@@ -21,6 +21,7 @@ use crate::overlay::{self, Choice, NoticeTime, Toast, NOTICE_TIME_KEY};
 use crate::shell::render_dock::{slider, slider_frac, slider_value};
 use crate::theme::{self, custom, ActiveTheme as _, Contrast, Rgb, Theme};
 use crate::ui::button::{Button, Size, Variant};
+use crate::ui::controls::CHECK_R;
 use crate::ui::field::Kind as FieldKind;
 use crate::ui::prefs_card::{self, NavButton};
 use crate::ui::toggle::SwitchKind;
@@ -583,6 +584,7 @@ impl PrefsWindow {
                         div()
                             .p(px(S_2))
                             .rounded(px(R_MD))
+                            .squircle()
                             .bg(t_.panel)
                             .border(px(BORDER))
                             .border_color(t_.line)
@@ -680,7 +682,6 @@ impl PrefsWindow {
         }
         let installed = wide(
             PrefsCard::new("pc-plugins", t("plugins.title"))
-                .hint(t("plugins.installedHint"))
                 .child(crate::plugins::manager::list(t_, cx))
                 .child(prefs_card::hint(t_, t("plugins.offKeepsData"))),
         );
@@ -1018,6 +1019,7 @@ pub(crate) fn chip(
         .flex()
         .items_center()
         .rounded(px(R_LG))
+        .squircle()
         .border_1()
         .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
         .when(!on, |d| d.cursor_pointer())
@@ -1043,7 +1045,15 @@ pub(crate) fn checkbox(
 
 fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool) -> Stateful<Div> {
     let (edge, accent, ink) = (t_.control_edge, t_.accent, t_.on_accent);
-    let mark = div().size(px(16.)).flex_none().flex().items_center().justify_center().rounded(px(R_SM)).border_1();
+    let mark = div()
+        .size(px(16.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(CHECK_R))
+        .squircle()
+        .border_1();
     // `.ui-checkbox-mark`: the fill on --t-fast, the tick fading in from 0.6 of its size.
     let mark = motion::toggle((id.clone(), "mark"), on, mark, move |d, m| {
         d.bg(mix(Rgb::TRANSPARENT, accent, m.on))

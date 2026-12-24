@@ -7,7 +7,7 @@ use serde_json::{json, Map, Number, Value};
 
 /// src/document/materials.ts STARTER_LIBRARY, in normal form: what a document without a library offers.
 pub const STARTER: &str = r##"[
-{"id":"m-aluminium","name":"Aluminium","color":"#b8bcc0","metalness":0.9,"roughness":0.35},
+{"id":"m-aluminium","name":"Aluminum","color":"#b8bcc0","metalness":0.9,"roughness":0.35},
 {"id":"m-steel","name":"Steel","color":"#8f959b","metalness":0.95,"roughness":0.28},
 {"id":"m-brass","name":"Brass","color":"#c9a227","metalness":0.9,"roughness":0.3},
 {"id":"m-copper","name":"Copper","color":"#b06a3b","metalness":0.95,"roughness":0.25},
@@ -33,6 +33,17 @@ pub fn starter() -> Vec<Value> {
     serde_json::from_str(STARTER).unwrap_or_default()
 }
 
+/// The rows are the starter library, also when a document stored it with the British name of aluminum.
+pub fn is_starter(rows: &[Value]) -> bool {
+    let mut rows = rows.to_vec();
+    for m in &mut rows {
+        if m["id"] == "m-aluminium" && m["name"] == "Aluminium" {
+            m["name"] = json!("Aluminum");
+        }
+    }
+    rows == starter()
+}
+
 /// A finish field as normalizeMaterial reads it, in the order it writes them.
 #[derive(Clone, Copy, Debug)]
 pub enum Field {
@@ -50,18 +61,21 @@ const fn num_field(key: &'static str, lo: f64, hi: f64, default: f64) -> Field {
     Field::Num { key, lo, hi, default: Some(default) }
 }
 
-pub const FIELDS: [Field; 25] = [
+pub const FIELDS: [Field; 28] = [
     num_field("metalness", 0.0, 1.0, 0.1),
     num_field("roughness", 0.0, 1.0, 0.55),
     num_field("opacity", 0.0, 1.0, 1.0),
     num_field("emissive", 0.0, 1.0, 0.0),
     num_field("clearcoat", 0.0, 1.0, 0.0),
+    num_field("clearcoatRoughness", 0.0, 1.0, 0.0),
     num_field("ior", 1.0, 2.5, 1.5),
     Field::Num { key: "thickness", lo: 0.0, hi: 200.0, default: None },
     Field::Hex("attenuationColor"),
     num_field("attenuationDistance", 0.0, 1000.0, 0.0),
     num_field("dispersion", 0.0, 10.0, 0.0),
     num_field("iridescence", 0.0, 1.0, 0.0),
+    num_field("iridescenceThickness", 0.0, 1000.0, 0.0),
+    num_field("iridescenceIor", 1.0, 2.5, 1.33),
     Field::Hex("specularColor"),
     num_field("sheen", 0.0, 1.0, 0.0),
     num_field("anisotropy", 0.0, 1.0, 0.0),
@@ -79,7 +93,7 @@ pub const FIELDS: [Field; 25] = [
 ];
 
 /// Every key normalizeMaterial reads; any other key in a stored material rides through untouched.
-pub const KNOWN_KEYS: [&str; 33] = [
+pub const KNOWN_KEYS: [&str; 36] = [
     "wearAmount",
     "wearWidth",
     "wearBreakup",
@@ -98,12 +112,15 @@ pub const KNOWN_KEYS: [&str; 33] = [
     "opacity",
     "emissive",
     "clearcoat",
+    "clearcoatRoughness",
     "ior",
     "thickness",
     "attenuationColor",
     "attenuationDistance",
     "dispersion",
     "iridescence",
+    "iridescenceThickness",
+    "iridescenceIor",
     "specularColor",
     "surface",
     "surfaceGraph",
@@ -117,7 +134,7 @@ pub const KNOWN_KEYS: [&str; 33] = [
 
 pub const SURFACE_KINDS: [&str; 5] = ["noise", "scratches", "brushed", "voronoi", "wave"];
 
-pub const NODE_TYPES: [&str; 17] = [
+pub const NODE_TYPES: [&str; 18] = [
     "noise",
     "scratches",
     "brushed",
@@ -135,6 +152,7 @@ pub const NODE_TYPES: [&str; 17] = [
     "bump",
     "edge",
     "occlusion",
+    "picture",
 ];
 
 /// JavaScript's String.prototype.trim set, which differs from char::is_whitespace on U+0085 and U+FEFF.

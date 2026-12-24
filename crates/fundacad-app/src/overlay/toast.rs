@@ -350,6 +350,7 @@ fn toast_card(
         .py(px(S_3))
         .px(px(S_4))
         .rounded(px(R_LG))
+        .squircle()
         .bg(bg)
         .border_1()
         .border_color(border)
@@ -359,9 +360,11 @@ fn toast_card(
             let wash = t.accent_wash;
             let link = div()
                 .id(("toast-action", id))
+                .debug_selector(|| "toast-action".into())
                 .flex_none()
                 .px(px(S_2))
                 .rounded(px(R_MD))
+                .squircle()
                 .text_color(t.accent)
                 .child(a.label.clone());
             let link = link.when(live, |l| {

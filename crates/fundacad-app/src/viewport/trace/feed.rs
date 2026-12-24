@@ -101,6 +101,8 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
         attenuation_distance: absorbs.then_some(f.absorption_distance),
         clearcoat: (f.coat_weight > 0.0).then_some(f.coat_weight),
         clearcoat_roughness: (f.coat_weight > 0.0).then_some(f.coat_roughness),
+        iridescence_thickness: (f.film_thickness > 0.0).then_some(f.film_thickness),
+        iridescence_ior: (f.film_thickness > 0.0).then_some(f.film_ior),
         opacity: (f.alpha < 1.0).then_some(f.alpha),
         emissive: glow.then_some(color),
         emissive_intensity: glow.then_some(f.emission_strength),

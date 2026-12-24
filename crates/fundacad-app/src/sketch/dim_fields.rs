@@ -184,14 +184,17 @@ impl DimFields {
         if short {
             f.value = None;
         }
-        match v {
-            Err(e) => Err(e),
+        match &v {
+            Err(e) => Err(e.clone()),
             Ok(_) if short => {
                 let min = crate::prefs::units::display_round(floor / length_unit) + 0.;
                 let min = crate::i18n::show_stored(&min.to_string(), crate::i18n::decimal_mark());
                 Err(crate::i18n::tr!("sketch.dim.radiusShort", min = min))
             }
-            Ok(_) if f.value.is_none() => Err(crate::i18n::t("field.problem.notPositive")),
+            Ok(n) if f.value.is_none() => {
+                let value = crate::prefs::units::display_round(n / length_unit) + 0.;
+                Err(crate::i18n::tr!("sketch.problem.notSize", value = value))
+            }
             Ok(_) => Ok(()),
         }
     }

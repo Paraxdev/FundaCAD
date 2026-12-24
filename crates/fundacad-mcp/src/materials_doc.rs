@@ -46,7 +46,7 @@ fn texts<'a>(doc: &'a Doc, key: &str) -> impl Iterator<Item = (&'a String, &'a s
 fn write_library(doc: &mut Doc, lib: Vec<Material>) {
     let rows: Vec<Value> = lib.into_iter().map(Value::Object).collect();
     let worn = texts(doc, "bodyMaterial").next().is_some() || texts(doc, "faceMaterials").next().is_some();
-    if worn || rows != materials::starter() {
+    if worn || !materials::is_starter(&rows) {
         doc.insert("materials".into(), Value::Array(rows));
     } else {
         doc.remove("materials");
@@ -126,7 +126,7 @@ pub fn list(doc: &Doc) -> String {
     }
     let known: HashSet<&str> = lib.iter().filter_map(|m| m.get("id").and_then(Value::as_str)).collect();
     for (id, u) in worn.iter().filter(|(id, _)| !known.contains(id.as_str())) {
-        lines.push(format!("{id} is not in the library, so {} show the default grey.", wearers(u)));
+        lines.push(format!("{id} is not in the library, so {} show the default gray.", wearers(u)));
     }
     lines.push("A field that is not shown is at its default.".into());
     if !own(doc).is_empty() {
@@ -160,7 +160,7 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
         },
         ("color", _) | (_, Some(Field::Hex(_))) => match materials::as_hex(v) {
             Some(_) => Ok(None),
-            None => err(format!("`{key}` must be a colour like \"#a51321\", got {v}.")),
+            None => err(format!("`{key}` must be a color like \"#a51321\", got {v}.")),
         },
         (_, Some(Field::Num { lo, hi, .. })) => match v.as_f64().filter(|x| x.is_finite()) {
             Some(x) if x < lo || x > hi => Ok(Some(format!(
@@ -201,7 +201,7 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
 /// What each port takes: a number, a colour, a vector (from bump) or a shader (from principled).
 fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
     Some(match (kind, port) {
-        ("output", "color") | ("principled", "baseColor") => "colour",
+        ("output", "color") | ("principled", "baseColor") => "color",
         ("output", "surface") => "shader",
         ("principled", "normal") => "vector",
         ("output", "roughness" | "bump")
@@ -210,20 +210,61 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
         | ("math", "a" | "b")
         | ("bump", "height")
         | ("edge", "breakup")
-        | ("principled", "metallic" | "roughness" | "ior" | "transmission" | "subsurface" | "emission" | "coat") => {
-            "number"
-        }
+        | (
+            "principled",
+            "metallic" | "roughness" | "ior" | "transmission" | "subsurface" | "emission" | "coat" | "coatRoughness"
+            | "film" | "filmIor",
+        ) => "number",
         _ => return None,
     })
 }
 
-fn node_gives(kind: &str) -> &'static str {
-    match kind {
-        "ramp" | "colorramp" | "rgb" => "colour",
+/// What the output a wire names gives, `output` None for the first. None when the node has no such output.
+fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
+    let kind = node["type"].as_str().unwrap_or_default();
+    if kind == "picture" {
+        return match output {
+            None | Some("color") => Some("color"),
+            Some("value" | "alpha") => Some("number"),
+            Some("normal") if node["params"]["use"] == "asNormal" => Some("vector"),
+            Some(_) => None,
+        };
+    }
+    let first = match kind {
+        "ramp" | "colorramp" | "rgb" => "color",
         "principled" => "shader",
         "bump" => "vector",
         _ => "number",
+    };
+    output.is_none().then_some(first)
+}
+
+/// The node a wire comes from and the output it names, `id` or `id:output`. An id that holds a colon wins.
+fn wire<'a>(by_id: &BTreeMap<&str, &'a Value>, from: &'a str) -> Option<(&'a Value, Option<&'a str>)> {
+    if let Some(n) = by_id.get(from) {
+        return Some((n, None));
     }
+    let (id, output) = from.rsplit_once(':')?;
+    by_id.get(id).map(|n| (*n, Some(output)))
+}
+
+/// The choices a picture node takes, the first being what it does when left out.
+const PICTURE_CHOICES: [(&str, &[&str]); 5] = [
+    ("use", &["asColor", "asData", "asNormal"]),
+    ("projection", &["box", "flat", "cylinder", "sphere"]),
+    ("axis", &["alongZ", "alongX", "alongY"]),
+    ("repeat", &["tile", "mirror", "once"]),
+    ("pixels", &["smooth", "sharp"]),
+];
+
+fn picture_fault(id: &str, params: &Value) -> Option<String> {
+    for (key, takes) in PICTURE_CHOICES {
+        if params.get(key).is_some_and(|v| !v.as_str().is_some_and(|s| takes.contains(&s))) {
+            return Some(format!("{id} takes {key} as {}", takes.join(", ")));
+        }
+    }
+    let named = params.get("image").is_none_or(Value::is_string);
+    (!named).then(|| format!("{id} needs path, the path of a PNG, a JPEG or a WebP"))
 }
 
 fn stops_read(raw: &str) -> bool {
@@ -253,7 +294,10 @@ fn has_loop<'a>(
     }
     path.push(id);
     let wires = by_id.get(id).and_then(|n| n["in"].as_object());
-    let looped = wires.into_iter().flatten().filter_map(|(_, s)| s.as_str()).any(|s| has_loop(s, by_id, path, done));
+    let looped =
+        wires.into_iter().flatten().filter_map(|(_, s)| s.as_str()).any(|s| {
+            wire(by_id, s).and_then(|(n, _)| n["id"].as_str()).is_some_and(|s| has_loop(s, by_id, path, done))
+        });
     path.pop();
     looped
 }
@@ -275,24 +319,31 @@ fn graph_fault(graph: &Value) -> Option<String> {
         let params = &n["params"];
         for key in ["colorA", "colorB"] {
             if kind == "ramp" && params.get(key).is_some_and(|c| materials::as_hex(c).is_none()) {
-                return Some(format!("{id} needs {key} as a colour like \"#a51321\""));
+                return Some(format!("{id} needs {key} as a color like \"#a51321\""));
             }
         }
         if kind == "colorramp" && params.get("stops").is_some_and(|s| !s.as_str().is_some_and(stops_read)) {
             return Some(format!("{id} needs stops as \"0:#000000;1:#ffffff\", at least two"));
         }
+        if kind == "picture" {
+            if let Some(why) = picture_fault(&id, params) {
+                return Some(why);
+            }
+        }
         for (port, src) in n["in"].as_object().into_iter().flatten() {
             let Some(wants) = port_takes(kind, port) else {
                 return Some(format!("a {kind} node has no input {port}"));
             };
-            let Some(source) = src.as_str().and_then(|s| by_id.get(s)) else {
+            let Some((source, output)) = src.as_str().and_then(|s| wire(&by_id, s)) else {
                 return Some(format!("{id}.{port} is wired to {src}, which is not a node"));
             };
             let source_kind = source["type"].as_str().unwrap_or_default();
             if source_kind == "output" {
                 return Some(format!("{id}.{port} is wired to the output node, which gives nothing"));
             }
-            let gives = node_gives(source_kind);
+            let Some(gives) = node_gives(source, output) else {
+                return Some(format!("{id}.{port} is wired to {src}, an output that node does not give"));
+            };
             if gives != wants {
                 return Some(format!("{id}.{port} takes a {wants} but {} gives a {gives}", id_of(source)));
             }

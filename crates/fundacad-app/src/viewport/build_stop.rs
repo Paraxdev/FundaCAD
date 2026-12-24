@@ -20,6 +20,11 @@ impl Viewport {
         self.engine_behind() || self.computing.is_some()
     }
 
+    #[cfg(test)]
+    pub fn set_building(&mut self, on: bool) {
+        self.computing = on.then_some(u64::MAX);
+    }
+
     /// The running build's latest frame, None before it has sent one.
     pub fn build_report(&self) -> Option<BuildReport> {
         let done = self.build_done();

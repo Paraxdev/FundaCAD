@@ -81,6 +81,6 @@ fn a_rectangle_by_corners_is_stored_by_its_centre() {
         f["entities"][0],
         json!({"type": "rectangle", "id": "r", "width": 20.0, "height": 4.0, "x": 0.0, "y": 2.0})
     );
-    assert_eq!(notes, vec!["r from corners became 20 x 4 centred at (0, 2)"]);
+    assert_eq!(notes, vec!["r from corners became 20 x 4 centered at (0, 2)"]);
     assert!(expand(&mut sketch(json!([{"type": "rectangle", "from": ["a", 0], "to": [1, 1]}])), Some(&[])).is_err());
 }

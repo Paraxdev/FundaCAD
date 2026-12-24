@@ -47,6 +47,7 @@ pub fn sc_kbd_look(t: &Theme) -> Look {
     l.edge_w = BORDER;
     l.edge = t.line_strong;
     l.radius = R_SM;
+    l.squircle = true;
     l.bg = t.bg;
     l.fg = t.accent_hot;
     l.text = FS_12;

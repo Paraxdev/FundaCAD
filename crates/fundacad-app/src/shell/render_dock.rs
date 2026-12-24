@@ -8,6 +8,7 @@ mod node_perf_tests;
 mod node_previews;
 #[cfg(test)]
 mod panel_tests;
+pub(crate) mod picture_node;
 pub(super) mod previews;
 pub(crate) mod ramp_editor;
 pub(crate) mod shader_editor;
@@ -33,9 +34,10 @@ use crate::prefs::render_mode::{self, RenderMode};
 use crate::prefs::Background;
 use crate::theme::ActiveTheme as _;
 use crate::theme::{
-    Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3,
-    S_4, S_6, W_BOLD, W_MEDIUM, W_SEMIBOLD,
+    inner_radius, Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, S_0, S_1,
+    S_2, S_3, S_4, S_6, W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
+use crate::ui::tokens::BORDER;
 use crate::ui::{icon, solid_card, text, Button, Control as _};
 use crate::viewport::studio::{
     Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
@@ -650,7 +652,14 @@ fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), select
         .border_color(if selected { t.accent } else { t.line })
         .bg(t.panel_2)
         .cursor_pointer()
-        .child(div().w_full().aspect_square().rounded(px(FLOAT_TILE_RADIUS - S_2)).squircle().bg(fill))
+        .child(
+            div()
+                .w_full()
+                .aspect_square()
+                .rounded(px(inner_radius(FLOAT_TILE_RADIUS, S_2 + BORDER)))
+                .squircle()
+                .bg(fill),
+        )
         .child(text(t, 11.5).px(px(S_1)).truncate().child(t_(&format!("prefs.env.{id}"))))
         .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(t_(&format!("prefs.env.{id}.note"))));
     motion::hover_wash(name, el, tile_wash(t, selected))
@@ -1051,7 +1060,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(px(S_1))
-                .rounded(px(R_SM))
+                .rounded(px(inner_radius(R_MD, 1. + BORDER)))
                 .squircle()
                 .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
                 .when(!on, |d| d.cursor_pointer())

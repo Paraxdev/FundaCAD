@@ -1,6 +1,8 @@
 //! The Principled lobes trace.wgsl samples, on the CPU so their math can be tested: the dielectric Fresnel, the
 //! rough interface's sampled weight and the subsurface random walk's coefficients.
 
+use std::f32::consts::PI;
+
 /// Unpolarised dielectric reflectance for the cosine `ci` on the incident side and `eta` = n incident / n transmitted.
 /// 1 past the critical angle.
 pub fn fresnel(ci: f32, eta: f32) -> f32 {
@@ -27,6 +29,18 @@ pub fn g1(c: f32, a: f32) -> f32 {
     let c = c.abs();
     let a2 = a * a;
     2.0 * c / (c + (a2 + (1.0 - a2) * c * c).sqrt())
+}
+
+/// The colour a path at `hue`, 0 the red end and 1 the blue, carries for white light, mean 1 per channel.
+pub fn hue_rgb(hue: f32) -> [f32; 3] {
+    let c2 = (PI * hue).cos().powi(2);
+    let (r, b) = if hue < 0.5 { (4.0 * c2, 0.0) } else { (0.0, 4.0 * c2) };
+    [r, 2.0 - 2.0 * c2, b]
+}
+
+/// That path's index of refraction, `ior` in the middle of the range.
+pub fn hue_ior(ior: f32, dispersion: f32, hue: f32) -> f32 {
+    ior + (2.0 * hue - 1.0) * (ior - 1.0) * 0.025 * dispersion
 }
 
 /// Chiang et al. 2016 as Cycles uses it: the single scattering albedo and the extinction per channel that make a

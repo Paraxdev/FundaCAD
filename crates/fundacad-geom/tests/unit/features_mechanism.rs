@@ -251,7 +251,7 @@ fn a_motion_left_free_is_reported() {
     ok(&r);
     assert_eq!(
         advice(&r),
-        ["mechanism: no drive, the joints were closed as modelled and 1 motion is left free, body2 can still move"]
+        ["mechanism: no drive, the joints were closed as modeled and 1 motion is left free, body2 can still move"]
     );
     // Driven, a fifth link on its own pin still swings.
     let extra = link("x", "body5", 8.0, DVec2::new(0.0, -20.0), DVec2::new(8.0, -20.0));
@@ -272,7 +272,7 @@ fn a_free_slide_names_every_part_it_moves() {
     ok(&r);
     assert_eq!(
         advice(&r),
-        ["mechanism: no drive, the joints were closed as modelled and 1 motion is left free, body2, body3 and body4 can still move"]
+        ["mechanism: no drive, the joints were closed as modeled and 1 motion is left free, body2, body3 and body4 can still move"]
     );
 }
 

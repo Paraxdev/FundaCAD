@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use glam::{DVec3, IVec3, Vec3};
 
@@ -75,6 +75,34 @@ pub fn shape(body: &SceneBody, face: u32, normal: Vec3, at: Vec3) -> crate::plas
             Shape::Curved { convex: behind <= 0.0 }
         }
     }
+}
+
+/// Whether another surface runs on smoothly from the curved `face`, not counting the rest of a round cut in pieces.
+pub fn runs_smooth(body: &SceneBody, face: u32, normal: Vec3, at: Vec3) -> bool {
+    use crate::plastic::Shape;
+    let key = |p: Vec3| (p * 1e3).round().as_ivec3();
+    let mut edge: HashMap<IVec3, Vec<Vec3>> = HashMap::new();
+    for v in body.vertices.iter().filter(|v| v.face == face) {
+        edge.entry(key(v.position())).or_default().push(v.normal());
+    }
+    let mut met: HashMap<u32, (Vec3, Vec3)> = HashMap::new();
+    for v in body.vertices.iter().filter(|v| v.face != face) {
+        let smooth = |ns: &Vec<Vec3>| ns.iter().any(|n| n.dot(v.normal()) > PARALLEL);
+        if edge.get(&key(v.position())).is_some_and(smooth) {
+            met.entry(v.face).or_insert((v.normal(), v.position()));
+        }
+    }
+    let own = shape(body, face, normal, at);
+    met.into_iter().any(|(f, (n, p))| match (own, shape(body, f, n, p)) {
+        (Shape::Round { axis: a, radius: r, convex: c }, Shape::Round { axis: a2, radius: r2, convex: c2 }) => {
+            let along = match (a, a2) {
+                (Some(a), Some(b)) => a.dot(b).abs() > PARALLEL,
+                (a, b) => a.is_none() && b.is_none(),
+            };
+            !(along && c == c2 && (r - r2).abs() < 1e-2 * r)
+        }
+        _ => true,
+    })
 }
 
 fn mask(body: &SceneBody, axis: Vec3, plane: f32, tolerance: f32, picked: impl Fn(&Vertex) -> bool) -> Vec<f32> {

@@ -31,12 +31,12 @@ those files, change this page in the same commit.
 4. **Depth without lines.** Depth comes from fill and shadow, never from an
    outline around a rounded surface. Each level up is a touch lighter (card,
    tile, chip) and a field sinks a touch darker. A hover, a selection or a
-   pressed state is a fill or a wash, never a border colour or a ring. Layout
+   pressed state is a fill or a wash, never a border color or a ring. Layout
    dividers stay: the title bar edge, the lines between the head, body and foot
    of a dialog, menu separators. The rules and the few exceptions are in
    [Depth without lines](#depth-without-lines).
 5. **Calm accent.** The accent appears only on what is active, selected,
-   focused or primary, as a wash, a text colour, an underline or a small fill,
+   focused or primary, as a wash, a text color, an underline or a small fill,
    never as a large flat fill. There is no glow, sheen, rim or inner highlight
    anywhere. One exception is in every tool panel: `.measure-title` is
    `--accent-hot`, so the readout reads as the tool's output
@@ -45,8 +45,8 @@ those files, change this page in the same commit.
 6. **Dense rows, generous shell.** Rows and labels are small (`--fs-small` and `--fs-body`,
    34px rows, 40px tiles). The air lives at the shell level: gaps, card
    padding, big corner radii.
-7. **Tokens only.** Every colour, radius, gap, duration and shadow is a custom
-   property. Themes swap the colour tokens, and one shipped theme is light.
+7. **Tokens only.** Every color, radius, gap, duration and shadow is a custom
+   property. Themes swap the color tokens, and one shipped theme is light.
 8. **Degrade, never redesign.** Blur off (potato mode or a software renderer),
    animations off and touch input each have one shared switch. A new surface
    that uses the shared tokens and classes supports all three with no code of
@@ -98,7 +98,7 @@ Rules:
   `_targetedit.scss` and several overlay components (`LiveSessionPill.vue`,
   `PropertiesPanel.vue`, `InterferencePanel.vue` and others). They never fire,
   and copying one spreads a value the theme cannot change.
-- Never write a raw colour (`#hex`, `rgb()`, `hsl()`, a named colour) in a
+- Never write a raw color (`#hex`, `rgb()`, `hsl()`, a named color) in a
   component or partial. Derive tints with `color-mix` on a token:
   `color-mix(in srgb, var(--accent) 16%, transparent)`. The few literals that
   remain in `_glass.scss` are the scrims and the amber of `.toast-warning`
@@ -107,10 +107,10 @@ Rules:
   must not spread: `--danger` (use `--error`), `--fg` (`--text`), `--muted`
   (`--text-mute`), `--border` (`--line`), `--bg-panel` and `--panel-1`
   (`--panel`), `--panel-3` (`--panel-2`), `--fg-dim` (`--text-dim`),
-  `--bg-sunken`. A new token goes in `_tokens.scss`, and a new colour token also
+  `--bg-sunken`. A new token goes in `_tokens.scss`, and a new color token also
   in `PALETTE_TOKENS` in `src/ui/theme.ts`.
 
-### 2.1 Colours by role (FundaCAD Noir values)
+### 2.1 Colors by role (FundaCAD Noir values)
 
 Surfaces, back to front:
 
@@ -179,10 +179,10 @@ Status:
 | `--warn` | `#ffab2e` | Warnings, amber History steps, `.perf-warn` |
 | `--error` | `#ff5c5c` | Errors, destructive items, failed steps |
 | `--error-tint` | `rgba(255, 92, 92, 0.14)` | Error backgrounds |
-| `--pick-line` | `#b48cff` | The second pick colour, apart from the accent: the Mirror line or plane, in the view and on its panel field |
-| `--axis-x`, `--axis-y`, `--axis-z` | `#ff5a5a`, `#46d97a`, `#4d8dff` | X, Y and Z in the view: the origin triad and plane tiles, the Move, Pattern and datum gizmos. Colour-Blind Safe trades them for `#e5483a`, `#eedf6b`, `#6aaef0`. Every palette keeps them at 3:1 on `--viewport-bg`, so the light themes set darker ones |
-| `--sketch-free`, `--sketch-defined`, `--sketch-construction`, `--sketch-projected`, `--sketch-projected-stale`, `--sketch-loose-open`, `--sketch-loose-untied` | `#5b9bff`, `#ffffff`, `#ffa64d`, `#b07fe8`, `#d9a24d`, `#e5484d`, `#f5a524` | Sketch curves in the view: free to move, fully defined, construction, projected, a projection whose source is gone, open ends and untied ends. A conflict is drawn in `--error`. Colour-Blind Safe trades them for `#3d8fe0`, `#f5f7fa`, `#e69f00`, `#f0e442`, `#98a3b0`, `#ff5c5c`, `#f4c542`, the light themes and High Contrast Light for darker ones. Each is held at 3:1 on `--viewport-bg` (4.5:1 in High Contrast) |
-| `--sketch-aid`, `--sketch-snap`, `--sketch-preview`, `--sketch-fill` | `#8fa4bd`, `#ffaa33`, `#ffffff`, `#3a7bd5` | Sketch aids: dimension lines and control polygons, the snap marker and its alignment guides, the rubber band, region fills. Colour-Blind Safe uses `#a6b4c4`, `#e69f00`, `#f5f7fa`, `#3d8fe0`, the light themes darker ones. The three line colours are held at 3:1 on `--viewport-bg` (4.5:1 in High Contrast), the fill is a see-through wash and is not |
+| `--pick-line` | `#b48cff` | The second pick color, apart from the accent: the Mirror line or plane, in the view and on its panel field |
+| `--axis-x`, `--axis-y`, `--axis-z` | `#ff5a5a`, `#46d97a`, `#4d8dff` | X, Y and Z in the view: the origin triad and plane tiles, the Move, Pattern and datum gizmos. Color-Blind Safe trades them for `#e5483a`, `#eedf6b`, `#6aaef0`. Every palette keeps them at 3:1 on `--viewport-bg`, so the light themes set darker ones |
+| `--sketch-free`, `--sketch-defined`, `--sketch-construction`, `--sketch-projected`, `--sketch-projected-stale`, `--sketch-loose-open`, `--sketch-loose-untied` | `#5b9bff`, `#ffffff`, `#ffa64d`, `#b07fe8`, `#d9a24d`, `#e5484d`, `#f5a524` | Sketch curves in the view: free to move, fully defined, construction, projected, a projection whose source is gone, open ends and untied ends. A conflict is drawn in `--error`. Color-Blind Safe trades them for `#3d8fe0`, `#f5f7fa`, `#e69f00`, `#f0e442`, `#98a3b0`, `#ff5c5c`, `#f4c542`, the light themes and High Contrast Light for darker ones. Each is held at 3:1 on `--viewport-bg` (4.5:1 in High Contrast) |
+| `--sketch-aid`, `--sketch-snap`, `--sketch-preview`, `--sketch-fill` | `#8fa4bd`, `#ffaa33`, `#ffffff`, `#3a7bd5` | Sketch aids: dimension lines and control polygons, the snap marker and its alignment guides, the rubber band, region fills. Color-Blind Safe uses `#a6b4c4`, `#e69f00`, `#f5f7fa`, `#3d8fe0`, the light themes darker ones. The three line colors are held at 3:1 on `--viewport-bg` (4.5:1 in High Contrast), the fill is a see-through wash and is not |
 
 There is no info, success tint, warn tint or disabled token. Derive them:
 
@@ -250,7 +250,7 @@ Shadows:
   in Noir. Never put them on anything over the model: "a hard offset over a lit
   model reads as a hole in the scene" (`_tokens.scss`). On a light theme they
   are soft ([10](#10-light-and-dark-themes)).
-- Never write a new `box-shadow` with its own offsets and colours. There is no
+- Never write a new `box-shadow` with its own offsets and colors. There is no
   halo, glow or ring shadow in the language. Focus is an outline
   ([11](#11-accessibility)).
 
@@ -356,9 +356,9 @@ The tokens, with their values:
 | `--float-chip-bg` | `color-mix(in srgb, #fff 10%, var(--float-bg))` | A chip, two steps above the card |
 | `--float-blur` | `blur(24px) saturate(1.08)` | The backdrop filter |
 | `--float-shadow` | see [3](#3-surfaces-and-elevation) | Depth |
-| `--float-radius` | 16px (26px with squircle) | Cards, groups, popovers, dialogs, docks |
-| `--float-tile-radius` | 11px (17px with squircle) | Rail tiles, context menus, title bar menus, toasts, `.rd-tile`, card close buttons |
-| `--float-chip-radius` | 8px (12px with squircle) | Pills, rows, inputs and buttons inside glass |
+| `--float-radius` | 16px (28px with squircle) | Cards, groups, popovers, dialogs, docks |
+| `--float-tile-radius` | 11px (24px with squircle) | Rail tiles, context menus, title bar menus, toasts, `.rd-tile`, card close buttons |
+| `--float-chip-radius` | 8px (14px with squircle) | Pills, rows, inputs and buttons inside glass |
 | `--float-gap` | 12px | Distance from the stage edges and between cards |
 
 The radii grow under `@supports (corner-shape: squircle)` because a squircle
@@ -544,17 +544,36 @@ components, use tokens for anything new.
 
 Glass and everything inside it: `--float-radius`, `--float-tile-radius`,
 `--float-chip-radius` with `corner-shape: squircle` ([4.1](#41-the-declarations)).
-An inner radius is the outer radius minus the inset, as `.icon-btn` does with
-`calc(var(--float-radius) - 4px)`.
+An inner radius is the outer radius minus the inset, the border counted, as
+`.icon-btn` does with `calc(var(--float-radius) - 4px)`.
 
-`--r-xs` 2px, `--r-sm` 3px, `--r-md` 4px, `--r-lg` 5px are the older square
-radii of flat controls (the title bar, panel fields). `--r-pill` 999px is for
-switch tracks, the scrollbar thumb and the prompt. Do not put `--r-*` on a
-floating surface. Dividers are always 1px.
+| Token | Value | Role |
+|---|---|---|
+| `--r-xs` | 6px | Check marks, a unit or an input inside a field |
+| `--r-sm` | 8px | Node fields, swatches, key caps |
+| `--r-md` | 12px | Icon buttons, wells, title bar menus |
+| `--r-lg` | 16px | Buttons, text fields, toasts, Home cards |
+| `--r-pill` | 999px | Switches, tracks, dots, badges, the scrollbar thumb and the prompt |
 
-Controls inside glass that still bend this, so do not copy them: the History
-transport `.tl-btn` (`--r-sm`), `.float-toggle` (6px, no squircle), `.pref-seg`
-(6px), `.rd-search` (`--r-md`) and `.key-chip kbd` (6px, squircle).
+Do not put `--r-*` on a floating surface. Dividers are always 1px.
+
+In the FC2 app these are the constants of `src/theme/tokens.rs`:
+
+- `inner_radius(outer, inset)` gives a nested corner, for whatever fills a
+  corner of its parent: a row in a list, a segment in a well, a picture in a
+  tile. The inset runs from the outer edge, so it is the padding plus the
+  border.
+- Every rounded element is a squircle: `.squircle()` follows `.rounded(..)`.
+  Only a pill or a circle, `R_PILL`, goes without. A switch knob and a check
+  mark are squircles too.
+- `overflow_hidden` clips to a plain rectangle. A picture, wash or band that
+  reaches a rounded corner carries that corner itself, `band_end` for the ends
+  of a banded bar.
+- A focus ring takes its element's corner plus the spread, without a radius of
+  its own.
+
+`src/ui/radius_tests.rs` fails on a literal radius and on a corner without a
+squircle.
 
 ### 6.3 Sizes
 
@@ -584,8 +603,8 @@ Use `<Icon name="…" :size="N" />` (`components/shell/Icon.vue`), default 16, o
 `IconButton.vue` (20 at `lg`, 14 at `md` and `sm`). Icons are SVG files in
 `src/assets/icons/forge/` (outline pack) and `src/assets/icons/anvil/` (solid
 pack, falls back to forge): 24 by 24 viewBox, about 20 by 20 live area,
-`stroke-width` 1.4, round caps and joins, no fill, no hard colours
-(`tests/ui/iconFiles.test.ts`). Colour comes from `currentColor`: idle
+`stroke-width` 1.4, round caps and joins, no fill, no hard colors
+(`tests/ui/iconFiles.test.ts`). Color comes from `currentColor`: idle
 `--text-dim` or `--text-mute`, hover `--text`, active `--accent-hot`. Never use
 a Unicode glyph or emoji as an icon.
 
@@ -629,7 +648,7 @@ last pointer event; there is no `pointer: coarse` media query. A touch laptop
 flips between kinds, so **nothing keyed on `data-pointer="touch"` may change
 layout**. Keep the compact visual size and grow the hit area with a transparent
 pseudo element on a positioned host, sized to reach about 40px and held back
-where a neighbour or a scroller edge is closer (`_touch.scss`):
+where a neighbor or a scroller edge is closer (`_touch.scss`):
 
 ```scss
 :root[data-pointer="touch"] .your-btn { position: relative; }
@@ -637,7 +656,7 @@ where a neighbour or a scroller edge is closer (`_touch.scss`):
 ```
 
 The floor is 36px for anything over the model. A hover that moves things
-(`translateY`) is cancelled under touch; a hover only affordance needs a
+(`translateY`) is canceled under touch; a hover only affordance needs a
 `@media (hover: none)` fallback that shows it.
 
 ### 6.6 Breakpoints
@@ -678,7 +697,7 @@ neither, and in dev a control given neither, nor an `aria-label` or `aria-labell
 given nothing else (a plain JS plugin skips the type check), without its key chord, so a release build still says it.
 A `Select` trigger's name carries its value ("Theme, Dark", or the `labelledby` text then the value), since VoiceOver
 and Orca read only the name of a combobox named by `aria-label`; its open list is named by the label alone.
-A row button whose own text is not its name ("Choose…", "Edit", a file name) is labelled by the row label, then
+A row button whose own text is not its name ("Choose…", "Edit", a file name) is labeled by the row label, then
 anything that says what it acts on, then itself: `aria-labelledby="{labelId} {ownId}"`, so a file button reads
 "Heightmap, Choose…" and a selection button "Faces, 3 faces, Edit".
 
@@ -690,14 +709,14 @@ anything that says what it acts on, then itself: `aria-labelledby="{labelId} {ow
 | `KeyChip` | A shortcut drawn as key caps | `keys`; `inTitle` hides it from a screen reader when the owner's `title` already says it | none, it is a label |
 | `KeyCapture` | A shortcut setting: a button that opens a capture dialog, never armed on focus | `action`, the start of its name; `keys`, in the table's form, empty shows Not set; `problem`, the owner's refusal, spoken in place of the new keys; `clearable` adds Clear; emits `capture` (`key`, `code`, `ctrl`, `shift`, `alt`) and `clear` | as `Button`; the dialog's region shows when it listens |
 | `TextField` | Typed text: a name, a search, a URL | `modelValue`; `commit`: `live` (default) or `change`; `type`: `text`, `search`, `url`; `validate`, `error`; `selectOnFocus`; `size`: `sm` 24 or `md` 32; `leading` and `trailing` slots; a refusal is described on the field and spoken once | focus, error, disabled |
-| `NumberField` | Every number a person types, shown with the language's decimal mark | `modelValue: number \| null`; `commit`: `change` (default) or `live`; `unit` and `units` (the unit and its picker, and the unit a screen reader hears as the field's description, millimetres or degrees); `caption`, a unit word that is only text, so "in" or "deg" is not read as a measure; `unitless`, which says a count or a ratio has no unit and changes nothing; `parse`, `ui/measure` by default, so units, fractions and a decimal comma read, or `readAs` from `ui/measure` for a field of one kind, which refuses a written unit of another; `validate`; `problem`, a refusal from the kernel (described on the field and spoken once, at once in `change` mode and after a 700 ms pause in `live` mode); `min`, `max`, `step`; `stepFrom`, where an arrow starts on a blank field; `limits`: `refuse` (default) or `arrows`, which holds `min` and `max` to the arrow keys and lets typed text past them commit, as a native number input does, only for an owner that judges the value; `nullable`; `preview` and `previewEnd`; `widthCh` | focus, error with the rejected text kept, disabled |
+| `NumberField` | Every number a person types, shown with the language's decimal mark | `modelValue: number \| null`; `commit`: `change` (default) or `live`; `unit` and `units` (the unit and its picker, and the unit a screen reader hears as the field's description, millimeters or degrees); `caption`, a unit word that is only text, so "in" or "deg" is not read as a measure; `unitless`, which says a count or a ratio has no unit and changes nothing; `parse`, `ui/measure` by default, so units, fractions and a decimal comma read, or `readAs` from `ui/measure` for a field of one kind, which refuses a written unit of another; `validate`; `problem`, a refusal from the kernel (described on the field and spoken once, at once in `change` mode and after a 700 ms pause in `live` mode); `min`, `max`, `step`; `stepFrom`, where an arrow starts on a blank field; `limits`: `refuse` (default) or `arrows`, which holds `min` and `max` to the arrow keys and lets typed text past them commit, as a native number input does, only for an owner that judges the value; `nullable`; `preview` and `previewEnd`; `widthCh` | focus, error with the rejected text kept, disabled |
 | `UnitChip` | The unit beside a value | `unit`; `options` makes it a picker, without them it is a caption; `spokenElsewhere` hides a caption from browse mode when the field already says the unit | picker: hover, pressed, open, disabled |
 | `Select` | A choice from a list too long to show at once | `modelValue`; `options` (`value`, `label`, `hint`, `disabled`); `placeholder`; `size`; `variant`: `field` (a well) or `chip` (the `UnitChip` look) | hover, focus, open with an active row, disabled |
 | `Combobox` | A search field over the list of its matches, as the command palette is | `modelValue`, the query; `options` (`value`, `label`, `hint`, `disabled`, `keyshortcuts`); `active` with `v-model:active`, -1 for none; `listClass`, `optionClass`; `pick` emits the chosen value; a `default` slot per option, an `empty` slot | focus, the active row `.is-active`, a disabled option |
 | `Listbox` | A group of picks drawn as the caller's own elements: tiles, swatches, cards | `items` (`value`, `label`, `disabled`); `modelValue`; `multiple` makes it an array, with `v-model:anchor`; the `option` slot hands `attrs` to bind on the caller's element; `apply` on Enter | focus, selected, a disabled option |
 | `Checkbox` | A setting, on any settings page | `modelValue`, `label`, `indeterminate` | hover, pressed, focus, disabled, on, mixed |
 | `Switch` | A live toggle, whose change shows in the model as it flips | `modelValue`; `label`, its name when there is no `tip` | hover, pressed, focus, disabled, on |
-| `SwitchRow` | A labelled row holding a `Switch`, in a tool panel, a popover or feature properties | `modelValue`, `label`, `icon`; `layout`: `float` (the view controls) or `param` (feature properties); a `hint` slot | the row's hover, the switch's states; disabled fades the row as a whole |
+| `SwitchRow` | A labeled row holding a `Switch`, in a tool panel, a popover or feature properties | `modelValue`, `label`, `icon`; `layout`: `float` (the view controls) or `param` (feature properties); a `hint` slot | the row's hover, the switch's states; disabled fades the row as a whole |
 | `Segmented` | A choice of 2 to 5 values, all shown | `modelValue`; `options` (`value`, `label`, `icon`, `tip`, `keys`, `disabled`); `label`, the group's name; `size`: `sm` 24 or `md` 32; `variant`: `bar` (one well) or `chips` (the Render dock); `iconOnly` | hover, pressed, focus, selected, a disabled segment, a disabled group |
 | `Slider` | A value along a range | `modelValue`, `min`, `max`, `step`, `label`, `showValue`, `unit`; `commit`: `live` or `end` (on release) | hover, pressed, focus, disabled |
 | `Tabs` | The pages of one surface | `tabs` (`value`, `label`, `icon`, `disabled`, `title`); `modelValue`; `variant`: `underline` (a card), `bar` (a dock), `nav` (a settings page list, `aria-current`); `orientation`; `label`; `panels`, an id base (`useId`) shared with a `TabPanel` around each page, which gives the selected tab `aria-controls` | hover, pressed, focus, selected, disabled with its reason |
@@ -745,7 +764,7 @@ Disabled is one model everywhere, `useDisabled` (`src/components/ui/useDisabled.
   `@click` never runs. A field refuses typing, a slider refuses a drag, and the arrow keys skip a disabled segment,
   tab or row.
 - `disabledReason` takes over the tooltip while disabled. Say why and what lifts it ("Run the study first").
-- `clickable` (on `IconButton`) is the soft block: greyed and `aria-disabled`, but the click comes through, for a
+- `clickable` (on `IconButton`) is the soft block: grayed and `aria-disabled`, but the click comes through, for a
   control whose press explains or lifts the block, like Path traced under the performance block. Use it only when
   that click does something useful.
 
@@ -753,7 +772,7 @@ Disabled is one model everywhere, `useDisabled` (`src/components/ui/useDisabled.
 
 Each base component has one partial, `src/styles/ui/_<name>.scss`, forwarded once from `src/styles/ui/_index.scss`,
 which `main.scss` loads before `_glass.scss` (`tests/ui/uiStyles.test.ts`). The state looks every component shares
-are `_states.scss`. A base component carries no SFC `<style>` block. A partial reads tokens only: no colour literal,
+are `_states.scss`. A base component carries no SFC `<style>` block. A partial reads tokens only: no color literal,
 no `var()` fallback, no literal duration or easing, and a radius only from a radius token, or a `calc()` on one for
 an inner radius. The guard test fails on any of them ([15](#15-the-guard-test)).
 
@@ -774,7 +793,7 @@ counts, per file:
 | `button`, `input[type=…]`, `select`, `textarea` | `src/**/*.vue` and `plugins/**/*.vue` templates | the base component the message names: `Button`, `IconButton`, `TextField`, `NumberField`, `Checkbox`, `Slider`, `Select` |
 | `role=button`, `switch`, `tab`, `radio` and the `menuitem` roles on a plain element | the same templates | `Button`, `Switch`, `Tabs`, `Segmented`, `MenuItem` |
 | `createElement:button` and the other control tags, and those tags in a template string or `innerHTML` | `src/**/*.ts` and `plugins/**/*.ts` | the factories of `src/components/ui/dom.ts`, **prescribed, no code does this yet** |
-| `style:inline` | a `:style` or a style object with a colour, a border or `font` | a class in `src/styles/` that reads tokens |
+| `style:inline` | a `:style` or a style object with a color, a border or `font` | a class in `src/styles/` that reads tokens |
 | `NumberField:no-unit` | a `NumberField` with no `unit`, `caption`, `unitless` or `v-bind` spread, or only a blank, `null` or `false` one | `unit="mm"` (or a bound `:unit`) so the unit is spoken, `unitless` for a count or a ratio |
 | `IconButton:no-tip` | an `IconButton` without `tip` | `tip`, which names it |
 | `class:btn`, `sm-input`, `pref-seg`, `ft-switch`, `param-switch`, `check` | the templates, only under `--legacy-classes`, which goes on once the old classes are gone | `Button`, `TextField` or `NumberField`, `Segmented`, `Switch`, `Checkbox` |
@@ -783,7 +802,7 @@ counts, per file:
 `count` and a `reason`. A count above its entry is a new raw control and fails. A count below fails too, so a
 migration cannot leave room behind it: run `node scripts/check-ui-controls.mjs --lower`, which lowers each entry to
 what it finds, drops the spent ones and never raises one, and commit the lowered list with the migration. Never
-raise an entry by hand. A new one is only for a control with no base twin yet, like a native colour picker, and its
+raise an entry by hand. A new one is only for a control with no base twin yet, like a native color picker, and its
 reason has to convince the review.
 
 ### 7.1 Floating card (`.float-card`)
@@ -807,7 +826,7 @@ a new class.
 | State | Recipe |
 |---|---|
 | Idle | 28 by 28, no fill or border, `--float-tile-radius`, squircle, `--text-mute`, icon 14 |
-| Hover | fill `--hover-wash`, colour `--text` |
+| Hover | fill `--hover-wash`, color `--text` |
 | Pressed | `transform: scale(0.94)` |
 | Disabled | the disabled model, no hover |
 | Focus visible | the shared outline |
@@ -825,9 +844,9 @@ wears it.
 
 | Size and variant | Idle | Hover | On (`active`, `aria-pressed`) |
 |---|---|---|---|
-| `lg` `tile` (default) | 40 by 40, no fill or border, radius `calc(var(--float-radius) - 4px)`, squircle, `--text-dim`, icon 20 | fill `--raised`, colour `--text` | `linear-gradient(var(--accent-wash), var(--accent-wash)), var(--float-tile-bg)`, colour `--accent-hot`, no shadow |
-| `md` 28, `sm` 24, `plain` | `--float-tile-radius` at `md`, `--float-chip-radius` at `sm`, `--text-mute`, icon 14 | fill `--hover-wash`, colour `--text` | as `lg` |
-| `danger` | as `plain` | fill `--error-tint`, colour `--error` | as `lg` |
+| `lg` `tile` (default) | 40 by 40, no fill or border, radius `calc(var(--float-radius) - 4px)`, squircle, `--text-dim`, icon 20 | fill `--raised`, color `--text` | `linear-gradient(var(--accent-wash), var(--accent-wash)), var(--float-tile-bg)`, color `--accent-hot`, no shadow |
+| `md` 28, `sm` 24, `plain` | `--float-tile-radius` at `md`, `--float-chip-radius` at `sm`, `--text-mute`, icon 14 | fill `--hover-wash`, color `--text` | as `lg` |
+| `danger` | as `plain` | fill `--error-tint`, color `--error` | as `lg` |
 
 | State | Recipe |
 |---|---|
@@ -835,7 +854,7 @@ wears it.
 | Disabled | the disabled model, no hover |
 | Focus visible | the shared outline |
 | Badge | `badge` draws an `xs` `error` `Chip` on the corner, and the `aria-label` reads "Name, 3" |
-| Warn `.perf-warn` | colour `--warn`, hover and active fill warn 16% |
+| Warn `.perf-warn` | color `--warn`, hover and active fill warn 16% |
 | Touch | `sm` and `md` grow a hit area, 8px and 6px each way |
 
 ### 7.3 Rail tile (`.rail-btn`, `.rail-tile`, `.rail-pill`)
@@ -894,7 +913,7 @@ the input inside it, and the error state keeps it.
 |---|---|---|---|
 | `TextField`, `NumberField` (`.ui-field`) | squircle, chip radius, fill `--field-bg`, the inset `--control-edge`; `md` 32px, padding `0 var(--s-3)`, `--fs-small`; `sm` 24px, padding `0 var(--s-2)`, `--fs-micro`; placeholder `--text-mute`; `NumberField` in tabular numbers | `outline: var(--focus-ring-width) solid var(--accent)` on `:focus-within`, offset 1px, no ring | `.is-error`: fill `--error-tint`, the accent ring kept, the reason tells the error; disabled, the disabled model |
 | `UnitChip` (`.ui-unit-chip`) | a 600 `--text-mute` word on no fill, inside the well | | picker: hover and open `--accent-hot` on `--hover-wash`, pressed `--accent-wash` |
-| `Select` (`.sm-select.select-trigger`) | as the field, plus a `.select-caret`, a 10px `caretRight` Icon in `--text-dim` centred in the 26px right padding, never a background layer; `sm` 24px; the chip variant has none | as the field, the edge kept | `.is-open`: accent 14% into the well, the caret turns 90deg about its centre to point down (`--t-fast`), and a `.float-popover.select-pop` of `.opt-row`s whose keyboard row is `.is-active`, washed; hover never moves the caret; disabled keeps its caret; in forced colours it draws in the mapped text colour |
+| `Select` (`.sm-select.select-trigger`) | as the field, plus a `.select-caret`, a 10px `caretRight` Icon in `--text-dim` centered in the 26px right padding, never a background layer; `sm` 24px; the chip variant has none | as the field, the edge kept | `.is-open`: accent 14% into the well, the caret turns 90deg about its center to point down (`--t-fast`), and a `.float-popover.select-pop` of `.opt-row`s whose keyboard row is `.is-active`, washed; hover never moves the caret; disabled keeps its caret; in forced colors it draws in the mapped text color |
 
 Keys. `TextField` in `change` mode and `NumberField`: Enter commits, blur commits, Escape goes back to the last
 committed text and ends a preview; text that does not commit stays, with `aria-invalid` and the reason in its
@@ -936,7 +955,7 @@ shows in the model as you flip it.
 | `Checkbox` (`.ui-checkbox`) | an 18 by 18 box, squircle, radius half the chip radius, fill `--check-off`, the inset `--control-edge`; hover `--hover-wash` over it. The native input lies over the box, so ids, labels and change handlers stay native; Space flips it once | `.is-on`: fill `--accent` and no edge, a `--on-accent` tick, hover `--accent-hot`; `.is-mixed` (`indeterminate`) a bar instead of the tick | the box and label fade, no hover | the ring width, offset 2px, round the box |
 | `Switch` (`.ui-switch`, `role="switch"`, `aria-checked`) | 36 by 20, `--r-pill` track `--raised-2` with the inset `--control-edge`, knob 14px `--text`; hover `--hover-wash` over the track; pressed, the knob stretches | `.is-on`: track `--accent` and no edge, hover `--accent-hot`, knob `translateX(16px)` in `--on-accent` | the disabled model | the shared outline |
 | `SwitchRow` (`.ui-switch-row`, a `<label>`) | `float`: padding `6px var(--s-1)`, squircle, chip radius, `--fs-body`, the state "On" or "Off" in `--fs-small` `--text-mute`, row hover `--hover-wash`; `param`: a `--fs-small` `--text-dim` label with the switch at the end | the switch's | the row fades as a whole, the switch inside does not fade again | the switch's |
-| `Slider` (`.ui-slider`) | label `--text-dim`, a 4px `--r-pill` track filled `--accent` up to the value, past it `--control-edge` over `--check-off` (a 4px rail takes the edge colour whole, not as a rim; `.profile-slider` too), a 14px `--text` thumb, the value in `--fs-small` tabular `--text-dim`; hover `scale(1.15)` on the thumb, pressed `scale(1.25)` and `--accent-hot` | | the disabled model | the ring round the whole `.ui-slider` row, chip radius, through `:has(.ui-slider-input:focus-visible)`; round the thumb, offset 2px, only where `:has` is missing, as WebKit paints no outline on the thumb |
+| `Slider` (`.ui-slider`) | label `--text-dim`, a 4px `--r-pill` track filled `--accent` up to the value, past it `--control-edge` over `--check-off` (a 4px rail takes the edge color whole, not as a rim; `.profile-slider` too), a 14px `--text` thumb, the value in `--fs-small` tabular `--text-dim`; hover `scale(1.15)` on the thumb, pressed `scale(1.25)` and `--accent-hot` | | the disabled model | the ring round the whole `.ui-slider` row, chip radius, through `:has(.ui-slider-input:focus-visible)`; round the thumb, offset 2px, only where `:has` is missing, as WebKit paints no outline on the thumb |
 
 A click anywhere on a `SwitchRow` flips the switch once, since the row is the switch's label. The old `.sm-slider`
 is a native range with `accent-color: var(--accent)`.
@@ -953,7 +972,7 @@ is a native range with `accent-color: var(--accent)`.
 
 Both are one Tab stop: the arrow keys move and pick, Home and End go to the ends, and a disabled item is skipped.
 `Segmented` is a `radiogroup` of `radio`s, `Tabs` a `tablist` (ArrowUp and ArrowDown when vertical, `nav` is
-vertical by default). Each page sits in a `TabPanel` (`panels`, `value`), a `tabpanel` labelled by its tab;
+vertical by default). Each page sits in a `TabPanel` (`panels`, `value`), a `tabpanel` labeled by its tab;
 the `nav` look has no tab panels.
 
 A tab that cannot be chosen yet (the Stress panel's Results before a Run) passes `disabled` and a `title` saying why:
@@ -976,7 +995,7 @@ Render, `.active` in `--accent-tint-2`), `.rd-tab` (the Render dock, `.active` w
 | `.tree-count` | `--fs-micro`, 600, `--text-mute`, `--panel-2` pill, hidden when empty |
 | `.section-chip` (`SectionChip.vue`) | glass A in `--float-chip-bg`, chip radius, padding `var(--s-1) var(--s-1) var(--s-1) var(--s-3)`, gap `--s-2`, 600 `--fs-small` `--text`, the section icon in `--accent`, `pop-in`; `role="toolbar"`; shown only while a cut is on, absent otherwise; under 560px, or when the top row is too narrow for them, the words hide and the icon's `title` says them |
 | `.section-chip-btn` | chip fill of `.pop-wide`, chip radius, padding `var(--s-1) var(--s-3)`, 600 `--fs-small` `--text-dim`; hover `--text`; `.active` (Edit while editing, `aria-pressed`) as `.dim-btn.on`; `.disabled` with `aria-disabled` opacity 0.45, no hover; shared focus outline; a 40px hit area on touch |
-| `.updating-chip` (`UpdatingChip.vue`) | glass A in `--float-chip-bg`, chip radius, padding `var(--s-1) var(--s-3)`, gap `--s-2`, 500 `--fs-small` `--text-dim`, `pop-in`, `role="status"`, `pointer-events: none` so a pick goes through to the model; a 10px ring spinner in `--accent` on a 25% accent track; shown while a rebuild other than a tool preview has run past `OUT_OF_DATE_GRACE_MS` (600 ms, `app/staleModel.ts`), gone when it lands, is cancelled or the document is replaced; it never ghosts the model |
+| `.updating-chip` (`UpdatingChip.vue`) | glass A in `--float-chip-bg`, chip radius, padding `var(--s-1) var(--s-3)`, gap `--s-2`, 500 `--fs-small` `--text-dim`, `pop-in`, `role="status"`, `pointer-events: none` so a pick goes through to the model; a 10px ring spinner in `--accent` on a 25% accent track; shown while a rebuild other than a tool preview has run past `OUT_OF_DATE_GRACE_MS` (600 ms, `app/staleModel.ts`), gone when it lands, is canceled or the document is replaced; it never ghosts the model |
 
 The chips on the model and in the dock above keep their own markup until they wear `Chip`.
 
@@ -1013,7 +1032,7 @@ The sketch palette holds three lists under one heading each (`SketchShapesList`,
   dimension's subject. A driven dimension is disabled and says why.
 - The line above Relations (`.rel-summary`) takes focus after a Delete, so the keys do not fall back to the page. A
   freedom change is spoken through the announcer, not by a live region on the list.
-- Freedom is words, never colour alone: a shape is "free in X", "free in X and Y", "free in size" or "fixed".
+- Freedom is words, never color alone: a shape is "free in X", "free in X and Y", "free in size" or "fixed".
 
 ### 7.10 Popovers, menus, dialogs, palette, toasts, prompt
 
@@ -1026,9 +1045,9 @@ The sketch palette holds three lists under one heading each (`SketchShapesList`,
 | `ConfirmDialog` (`.ui-confirm`) | a `sm` `Dialog`: the message in `--text-dim`, then one button per answer in even columns that fill the footer, the `primary` one focused, or with `multi` a checklist with Cancel and a confirm; `danger` paints the primary `--error` on `--error-tint`, and an option's own `danger` paints just that answer, so Cancel can keep the focus (`confirmDanger` in `ui/choice.ts`: Cancel first, then the red action) |
 | `.cmdk-card` | glass B, `--float-radius`, `min(560px, 0.92 * var(--win-w))`, on `.cmdk-backdrop` at `padding-top: calc(0.12 * var(--win-h))`, `role="dialog"`, `aria-modal`, `aria-label="Command palette"` |
 | `.measure-panel` | see [7.13](#713-tool-and-readout-panels-measure-panel) |
-| `.toast` | glass B, `--float-tile-radius`, padding `var(--s-3) var(--s-4)`, `--fs-body`, bottom centre in `.toast-stack`; `.toast-error` and `.toast-warning` tint the fill; `.toast-action` accent chip |
+| `.toast` | glass B, `--float-tile-radius`, padding `var(--s-3) var(--s-4)`, `--fs-body`, bottom center in `.toast-stack`; `.toast-error` and `.toast-warning` tint the fill; `.toast-action` accent chip |
 | `#viewport .prompt` | glass A, pill, padding `var(--s-3) var(--s-5)`, `--fs-small`, a 6px accent dot, `prompt-in` entrance |
-| `#viewport .vp-top` | the top middle stack of the Section chip and Normal to Sketch: absolute, top `--s-4`, a column with gap `--s-2`, centred in the span the cards leave free (`useClearOfCards.ts` sets `--row-left` and `--row-right`, as PromptBanner does); when that span is too narrow it sets `data-narrow` (the chip drops its words), and when that is not enough it moves the stack down to the first row with room (`--row-top`), `z-index: calc(var(--z-float) - 4)`, pointer events only on its children |
+| `#viewport .vp-top` | the top middle stack of the Section chip and Normal to Sketch: absolute, top `--s-4`, a column with gap `--s-2`, centered in the span the cards leave free (`useClearOfCards.ts` sets `--row-left` and `--row-right`, as PromptBanner does); when that span is too narrow it sets `data-narrow` (the chip drops its words), and when that is not enough it moves the stack down to the first row with room (`--row-top`), `z-index: calc(var(--z-float) - 4)`, pointer events only on its children |
 
 `Dialog` holds the modal gate (`composables/useModalGate.ts`) while open, keeps Tab inside, focuses the `[autofocus]`
 control or else the first control after the close button, and gives focus back to its opener on close. Escape closes
@@ -1133,7 +1152,7 @@ defineEmits<{ close: [] }>();
   actions at the panel's foot keeps `--prompt-clear` free below them.
   The shell is `min-width: 180px`, `padding: var(--s-4)`, `font-size: var(--fs-small)`. The Stress panel's least is
   160px, so at 1024x600 with History open it keeps the full height column left of History rather than a short shelf; its
-  rows, tabs and buttons wrap in that column and the quarter ticks of its colour scale give way.
+  rows, tabs and buttons wrap in that column and the quarter ticks of its color scale give way.
 
 | Class | Recipe |
 |---|---|
@@ -1233,42 +1252,42 @@ guard test cannot see them; hold them to these rules by hand.
 
 - Picks on the model follow `--accent` through one rule,
   `pickColor` in `src/viewport/pickColors.ts`: keep the accent's hue, raise its
-  chroma to at least 0.12, and move its lightness away from the colour under
+  chroma to at least 0.12, and move its lightness away from the color under
   the pick until what is seen clears a WCAG contrast floor against it (select
   3.0, hover 1.6). A selected face takes the pick as its shaded tint and is
   drawn again as a 0.7 overlay, which is what Path traced, glass and an
   untinted Matcap show. A hovered face is only a 0.4 overlay, a light wash, so
-  it never reads as a selection. A face is measured against its own colour, an
-  edge against the faces beside it (a selected one in its pick colour) and
+  it never reads as a selection. A face is measured against its own color, an
+  edge against the faces beside it (a selected one in its pick color) and
   `--viewport-bg` (its silhouette), a sketch selection against
   `--viewport-bg`. A picked edge is drawn again wide, 3px selected and 2.4px
   hovered over the 1.6px idle edge. No glow and no outline is added. A theme
   change repaints every pick live (`Highlighter.refreshTheme`).
 - A face a Geometry row lights, by hover or keyboard focus, is hatched: thin
-  diagonal stripes in the pick colour, 12 across the face, each 0.3 of its
+  diagonal stripes in the pick color, 12 across the face, each 0.3 of its
   period, at the select overlay's 0.7 and depth tested like it
   (`src/viewport/litHatch.ts`). The stripes lie on the surface, so an orbit
   carries them with the face, and they fade to an even wash where a period
   nears 5px. A selected face keeps its tint, and a lit selected face shows both,
   its stripes measured against the tint. The hatch tells looking at apart from
-  picked without colour, in every theme, where a lighter tint could not in High
+  picked without color, in every theme, where a lighter tint could not in High
   Contrast Light. Canvas hover keeps its wash.
-- Axis colours are the `--axis-x/y/z` tokens, read through `axisColor`
+- Axis colors are the `--axis-x/y/z` tokens, read through `axisColor`
   (`src/viewport/originTriad.ts`), whose `AXIS_COLOR` holds Noir's red, green and
-  blue. A plane takes its normal axis colour: XY blue, XZ green, YZ red in Noir.
+  blue. A plane takes its normal axis color: XY blue, XZ green, YZ red in Noir.
 - Neutral parts read tokens through `themeColor` and are read again on a theme
   change.
 - Sketch curves take the seven `--sketch-*` tokens through the functions in
   `src/sketch/overlay.ts` (`sketchFreeColor` and the like), a conflict takes
   `--error`. The open sketch redraws on a theme change, and
-  `installViewportWiring` redraws the sketches that are not open. Colour-Blind
+  `installViewportWiring` redraws the sketches that are not open. Color-Blind
   Safe holds six pairs apart (`overlaySeparation` in `src/ui/contrast.ts`): free
   and projected, free and construction, projected and construction, free and
   defined, projected and its stale form, open and untied ends. Each pair is
   ΔE2000 15 or more under every dichromacy, or 10 L* apart. Noir and the other
   dark themes keep free and projected close in hue, so projected geometry
   relies on its dashes there.
-- Colour never carries a sketch state alone. Construction geometry is drawn in short dashes (gap to dash 0.63),
+- Color never carries a sketch state alone. Construction geometry is drawn in short dashes (gap to dash 0.63),
   projected geometry in long ones (14px dash, 3px gap, 0.21, sized in screen pixels so the ratio holds at every
   zoom), a free curve is solid. A loose end that touches nothing is a ring (`LOOSE_RING_PX`), an end that meets a curve
   with no rule a dot. The badge and glyph layers over the canvas are `aria-hidden` (not `inert`, a pointer still edits
@@ -1284,9 +1303,9 @@ guard test cannot see them; hold them to these rules by hand.
   `corner-shape: squircle`, a rail tile's 17px on 40px scaled up
   (`TILE_CORNER_RADIUS_PX` and `SQUIRCLE_EXPONENT` in
   `src/viewport/originTiles.ts` and `cornerProfile.ts`). The inner rims show in
-  the plane's colour beside the axis coloured arrows. While the tiles show, the
+  the plane's color beside the axis colored arrows. While the tiles show, the
   arrows draw over the tiles and under their names (`OriginTriad.drawOver`).
-- A tile's name sits at its centre. Where the tiles overlap, the tile drawn in
+- A tile's name sits at its center. Where the tiles overlap, the tile drawn in
   front keeps its name there and a name that would cover another name or sit on
   that tile walks toward its own far corner. A tile seen edge on has its name
   beside it, on the side away from the other tiles. A press on a name, or in the
@@ -1311,15 +1330,15 @@ The box beside the cursor or the gizmo while a sketch or feature tool runs. One 
 | Part | Recipe |
 |---|---|
 | Box | One glass chip on the `_glass.scss` lists (`--float-chip-bg`, chip radius, squircle, `--float-shadow`, `--float-blur`), padding 3px, gap 2px, one row 32px tall (36px under a coarse pointer). Nothing inside has a fill or shadow of its own |
-| Field (`.dim-field`) | Name tag, input, unit, 24px tall, radius 7px. The tag is the field's icon at 14px with the name in its `title`, or a one or two letter word (W, H, L, R, N, D, X, Y) in `--fs-micro` 700 `--text-mute`; `tag` adds an axis letter after an icon. Typed: `--hover-wash` |
-| Input | `--field-bg`, 22px tall, radius 6px, `--fs-small` 600 tabular numbers, at least 7ch wide and only wider past that, so typing a usual number never resizes the box; focus is the 1px `--accent` outline |
+| Field (`.dim-field`) | Name tag, input, unit, 24px tall, radius the chip radius minus the 3px padding. The tag is the field's icon at 14px with the name in its `title`, or a one or two letter word (W, H, L, R, N, D, X, Y) in `--fs-micro` 700 `--text-mute`; `tag` adds an axis letter after an icon. Typed: `--hover-wash` |
+| Input | `--field-bg`, 22px tall, radius the field's minus 1px, `--fs-small` 600 tabular numbers, at least 7ch wide and only wider past that, so typing a usual number never resizes the box; focus is the 1px `--accent` outline |
 | Keyed field | A field its owner's own keys type (the sketch's X and Y) is text only and never takes focus: the same `--field-bg` cell with the caret in its text, the 1px `--accent` outline on the field being typed, `--text-mute` text while it only follows the cursor |
 | Unit (`.dim-unit`) | A `--fs-micro` `--text-mute` word on no fill that opens the unit menu; hover `--accent-hot` on `--hover-wash` |
-| Option (`.dim-btn.dim-opt`) | 24 by 24, radius 7px, a 16px icon in `--text-dim`, hover `--text` on `--hover-wash`; the name in `title` and `aria-label`, its word kept in a hidden `.dim-word`. Each option is one Tab stop after the fields, with the 1px `--accent` focus outline; Space or Enter presses a switch or an action |
+| Option (`.dim-btn.dim-opt`) | 24 by 24, the same radius, a 16px icon in `--text-dim`, hover `--text` on `--hover-wash`; the name in `title` and `aria-label`, its word kept in a hidden `.dim-word`. Each option is one Tab stop after the fields, with the 1px `--accent` focus outline; Space or Enter presses a switch or an action |
 | Switch (`.dim-toggle`) | An on or off mode (Symmetric, Copy, Total, Tangent faces follow). `.on`: `--accent` 24% into `--panel`, `--accent-hot` ink, `aria-pressed`. In the light theme on is `--accent-tint-2` with `--accent` ink, above 3:1 on the paper chip |
 | Segmented (`.dim-seg`) | A choice of 2 to 5 named values (fillet continuity, press pull mode and direction, hole type): one icon segment each, built from a list, the chosen one `.on` like a switch, `role="radio"` and `aria-checked`. Values whose glyphs read alike show a short name beside a 12px glyph (`text`, G1 and G2). The group is one Tab stop (roving tabindex on the chosen segment); the arrow keys move and pick, Enter commits. A segment that cannot be picked now is `.disabled` at 0.45 with the reason in its tooltip (`disabled`, `setSegmentDisabled`). A segment may own a key: bare when no field has focus, Alt with it inside a field, where the digit belongs to the number. Fillet continuity is 1 and 2 |
 | Action (`.dim-action`) | A one off verb (Hole's Center), the option button with no on state |
-| Confirm and cancel | Last, 4px apart from the options, check in `--ok` and cross in `--error`, the hover a wash of the same colour |
+| Confirm and cancel | Last, 4px apart from the options, check in `--ok` and cross in `--error`, the hover a wash of the same color |
 | Error (`.dim-bad`) | Every field `--error-tint` with `--error` text, the message in `.dim-problem` hung under the box |
 | Place | Beside the cursor 16px right of and below the point at its natural size, flipped to the other side where the window ends, clamped into a window too small for either; never over the point. Flipped above, the box takes `.dim-above` and its error line hangs over it. Beside a gizmo `pastTip` or `placeBeside` |
 | Touch | Buttons stay 24px under a mouse; a `::before` grows each to 36px tall. Under `@media (pointer: coarse)` they are 30px, 6px apart, so the hit area reaches 36px each way, the floor over the model |
@@ -1333,7 +1352,7 @@ A number the tool needs is a small field, never a chip that cycles. A new option
 | Token | Value | Use |
 |---|---|---|
 | `--ease` | `cubic-bezier(0.2, 0, 0.15, 1)` | The one easing |
-| `--t-fast` | 110ms | Hover, press, colour, the entrance of menus, toasts and the palette |
+| `--t-fast` | 110ms | Hover, press, color, the entrance of menus, toasts and the palette |
 | `--t-med` | 160ms | Larger entrances: glass popovers, the chooser, the tool prompt |
 
 The standard transition is
@@ -1389,6 +1408,7 @@ The product is spelled FundaCAD.
 | Empty state | One sentence about what will appear, maybe the next step | "Your modeling history will appear here. Start with a Sketch, or drop a STEP, STL or 3MF file." | "Nothing here :(" |
 | Tool prompt | Imperative, parts joined by " · ", ending with the key to leave | "Click a profile · Ctrl-click adds areas · Enter" | "Please select a profile to extrude." |
 | Tooltip | What the control does, sentence case, shortcut in brackets | "Reset camera (Shift+Home)" | "Camera" |
+| Second line under a tile, title or setting | Only a fact needed to choose or act: what is kept or lost, a unit, a limit, a consequence. A tagline is left out | "Triangle mesh; no names or colors, does not store its unit (unit used: mm)" | "Works everywhere", "Keeps its size" |
 | Setting | A noun label, then 1 to 3 sentences on the effect and the default | Animations: "Off makes every transition instant…" | "Enable animations?" |
 
 UI names are proper nouns mid sentence: History, Items, Home, Preferences.
@@ -1406,13 +1426,13 @@ other language file; [I18N.md](I18N.md) shows how to add a line or a language.
 
 ## 10. Light and dark themes
 
-`src/ui/theme.ts` applies a theme by writing the colour tokens inline on
+`src/ui/theme.ts` applies a theme by writing the color tokens inline on
 `<html>`, plus `color-scheme`. Only the tokens in `PALETTE_TOKENS` change, as
 hex or `rgb()`/`rgba()` values: `--bg --panel --panel-2 --raised --raised-2
 --viewport-bg --line --line-strong --text --text-dim --text-mute --accent
 --accent-hot --accent-tint --accent-tint-2 --on-accent --ok --warn --error
 --error-tint --pick-line --accent-blue --axis-x --axis-y --axis-z`, and the seven `--sketch-*`
-curve colours. Shape,
+curve colors. Shape,
 glass, motion and z tokens never change from a palette. A palette that sets the retired `--accent-glow`
 still loads, the token is dropped.
 
@@ -1421,7 +1441,7 @@ one: `--bg #fdf6e3`, `--panel #eee8d5`, `--raised #ffffff`, `--text #073642`,
 `--text-dim #3a4f55`, `--text-mute #4d6165`, `--accent #25669b`,
 `--accent-hot #173f5f`), **FundaCAD Light** (Noir's violet on paper, `--bg #f5f3f9`,
 `--panel #ebe8f2`, `--text #1b1826`, `--accent #4a4fb5`), **High Contrast Dark** and
-**High Contrast Light**, Colour-Blind Safe, and the Noir Blue, Red and Orange
+**High Contrast Light**, Color-Blind Safe, and the Noir Blue, Red and Orange
 tints. Users can upload their own palette.
 
 The High Contrast pair keeps a higher bar than the rest: every text token at 7:1
@@ -1442,7 +1462,7 @@ and `--text`, so the cards follow the palette.
 
 - **Paper cards.** The card is a near white sheet: `--float-bg-solid` mixes
   `--raised` into `--bg`, and `--float-bg` is that at 97%. A tile is a step
-  darker than the card, a chip another step, and a field a grey well
+  darker than the card, a chip another step, and a field a gray well
   (`--field-bg` mixes `--text` 11% into the card). `--hover-wash` and
   `--check-off` are mixes of `--text`.
 - **Soft shadows.** `--float-shadow`, `--shadow-2`, `--shadow-3` and
@@ -1470,8 +1490,8 @@ the axes at 3:1 on `--viewport-bg`.
 What this means for you:
 
 - Build every fill from `--panel`, `--panel-2`, `--raised`, `--line*`,
-  `--text*`, `--accent*`, the fill tokens of [2.1](#21-colours-by-role-fundacad-noir-values)
-  or `color-mix` of them. The glass fills mix `--panel`, so glass recolours
+  `--text*`, `--accent*`, the fill tokens of [2.1](#21-colors-by-role-fundacad-noir-values)
+  or `color-mix` of them. The glass fills mix `--panel`, so glass recolors
   itself.
 - Do not add white or black overlays of your own. The fill tokens carry the
   light variants. A hard coded dark fill stays dark on a light theme and
@@ -1519,7 +1539,7 @@ them over every shipped theme:
 | Two signals a protan, deutan or tritan view merges (dE2000 under 15) | 10 L* apart | 10 L* apart |
 | The focus ring (`--accent`) on every surface and the glass | 3:1 | 4.5:1 |
 | `--axis-x`, `--axis-y`, `--axis-z` and `--pick-line` on `--viewport-bg` | 3:1 | 3:1 |
-| The seven `--sketch-*` curve colours, `--sketch-aid`, `--sketch-snap`, `--sketch-preview` and `--error` on `--viewport-bg` | 3:1 | 4.5:1 |
+| The seven `--sketch-*` curve colors, `--sketch-aid`, `--sketch-snap`, `--sketch-preview` and `--error` on `--viewport-bg` | 3:1 | 4.5:1 |
 
 An uploaded palette is checked against the same pairs at the standard bar: it
 still loads, and the Appearance pane lists the pairs it fails in a status line
@@ -1585,7 +1605,7 @@ keeps the last answer rather than turning contrast off. Under
 browser erases: control edges as an inset 1px ButtonText outline, selected and
 pressed states in Highlight and HighlightText (with `forced-color-adjust: none`,
 as Chromium otherwise draws a Canvas backplate behind their text), the focus
-ring in Highlight and the slider rail in system colours. Not handled yet: `prefers-reduced-transparency`, a
+ring in Highlight and the slider rail in system colors. Not handled yet: `prefers-reduced-transparency`, a
 role on the toast stack.
 
 ## 12. Do and don't
@@ -1594,14 +1614,14 @@ role on the toast stack.
 |---|---|
 | Reuse a glass class, or add your selector to the lists in `_glass.scss` | Ship a flat opaque panel (`var(--panel)`, `var(--panel-2)` or `var(--raised)` as a surface fill) over or instead of the workspace |
 | Fill glass with `--float-bg` or `--float-bg-solid`, a tile with `--float-tile-bg`, a chip with `--float-chip-bg`, a field with `--field-bg` | Write a translucent `rgba()` fill or your own `backdrop-filter: blur(...)` |
-| Use colour tokens and `color-mix` on them; give controls their fill by wearing a class on the `_glass.scss` lists | Write a hex, `rgb()`, `hsl()` or named colour, or a `var(--token, #hex)` fallback |
+| Use color tokens and `color-mix` on them; give controls their fill by wearing a class on the `_glass.scss` lists | Write a hex, `rgb()`, `hsl()` or named color, or a `var(--token, #hex)` fallback |
 | Use `var(--float-shadow)` | Add a one off shadow, a glow or a halo, or a hard `--shadow-2`/`--shadow-3` on something over the model |
-| Tell a surface apart by its fill and shadow; write `border: 1px solid transparent` where the box needs a border | Draw an outline, a border colour or a 1px ring around a rounded surface |
-| Show hover with `--hover-wash`, on with `--accent-wash` or an accent 16% fill | Change a border colour or add a ring for a state |
+| Tell a surface apart by its fill and shadow; write `border: 1px solid transparent` where the box needs a border | Draw an outline, a border color or a 1px ring around a rounded surface |
+| Show hover with `--hover-wash`, on with `--accent-wash` or an accent 16% fill | Change a border color or add a ring for a state |
 | Divide the parts of a dialog, menu or dock with `--line` | Draw the edge of a surface in `--line` or `--line-strong` |
 | Use `--float-radius`, `--float-tile-radius`, `--float-chip-radius` with `corner-shape: squircle` | Use `--r-*` or a px radius on a floating surface |
 | Keep 12px (`--float-gap`) around floating surfaces | Dock a new panel edge to edge (the Render dock is the one docked column) or cover the model with a sheet |
-| Keep the accent for active, selected, focused and primary, and for `.measure-title` | Fill a large area with the accent, or colour a card or dialog title |
+| Keep the accent for active, selected, focused and primary, and for `.measure-title` | Fill a large area with the accent, or color a card or dialog title |
 | Draw every control with a base component from `src/components/ui/` | Write a raw `<button>`, `<input>`, `<select>` or `<textarea>`, or raise an entry of `scripts/ui-controls-allow.json` |
 | Toggle a setting with `Checkbox` | Put a `Switch` on a settings page; switches are for live toggles in tool panels |
 | Grow small targets to about 40px with a pseudo element under touch | Ship a 24px target, or change layout for touch |
@@ -1622,13 +1642,13 @@ Run all of it. Paste the screenshots into the review.
 1. **Reuse first.** Is the surface an existing class from [4.2](#42-use-an-existing-glass-class-first)
    or [7](#7-component-recipes), and is every control a base component? If the
    surface is new, is its selector on the `_glass.scss` lists (fill, radius)?
-2. **Tokens only.** No raw colour, no fallback, no invented token, no new
+2. **Tokens only.** No raw color, no fallback, no invented token, no new
    shadow, radius or duration literal. Fills come from the `_glass.scss` lists. `npx vitest run tests/ui/designSpec.test.ts` passes,
    and so does `node scripts/check-ui-controls.mjs` (after `--lower` when you removed raw controls).
 3. **Glass is live.** In the browser, the bodies smear through the panel, the
    surface has no outline and is told apart by its fill and one soft shadow,
    the corners are squircle, and there is a 12px gap to the stage edges and
-   neighbours. Hover, selected and on states are fills, not borders or rings.
+   neighbors. Hover, selected and on states are fills, not borders or rings.
 
 4. **Both themes.** FundaCAD Noir and Solarized Light, nothing stays dark on
    light or light on dark, the cards stand clear of the grid and every text
@@ -1671,7 +1691,7 @@ Run all of it. Paste the screenshots into the review.
 - Undefined tokens listed in [2](#2-tokens), and `--grid-minor` and
   `--grid-major`, read by `viewport/scene.ts` but never defined.
 - `--z-menu`, `--z-toast` and `--shadow-pill` are defined and unused.
-- Raw colours inside the measure panels: `OverhangPanel.vue` writes
+- Raw colors inside the measure panels: `OverhangPanel.vue` writes
   `color: #e24a3b`, and `PropertiesPanel.vue` and `InterferencePanel.vue` write
   `var(--accent-hot, #ff9a5c)` inline.
 - Raw controls and the classes the base set replaces (`.sm-input`, `.pref-seg`,
@@ -1690,8 +1710,8 @@ Run all of it. Paste the screenshots into the review.
 partials of `src/styles/ui/` nest their selectors, so rules 1, 4 and 11 read
 them and the others do not):
 
-1. **Colour literals are a ratchet.** Each file holds exactly the raw colour
-   literals (hex, colour functions, named colours) listed for it in
+1. **Color literals are a ratchet.** Each file holds exactly the raw color
+   literals (hex, color functions, named colors) listed for it in
    `COLOUR_BASELINE`. A new file starts at zero. When you remove literals,
    lower the number in the same commit; the test fails until you do, so the
    room never stays open for new ones.
@@ -1734,7 +1754,7 @@ them and the others do not):
     field in a `.dim-bad` box, the winning background keeps `--error-tint`, so a
     refused typed value does not look normal.
 11. **Base partials read tokens only.** No partial in `src/styles/ui/` holds a
-    colour literal, a `var()` fallback, a literal duration or easing, or a radius
+    color literal, a `var()` fallback, a literal duration or easing, or a radius
     that is not a token (a `calc()` on one is fine), and none may appear in
     `COLOUR_BASELINE`: the base set starts and stays at zero.
 

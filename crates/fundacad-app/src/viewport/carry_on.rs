@@ -98,6 +98,7 @@ impl Viewport {
             .and_then(|f| f.get("distance"))
             .and_then(Value::as_f64);
         if carry::makes_nothing(distance) {
+            self.keep_lent();
             self.finish(false, cx);
             self.say(i18n::t("carry.nothingMade"), cx);
         } else {

@@ -23,7 +23,7 @@ Below those is an estimate for printing. Your choices are kept for next time.
 | Infill | 20 % | 0 to 100 % in steps of 5 |
 | Wall thickness | 0.8 mm | the outer shell, counted as solid |
 
-It gives Mass, estimate in grams and the filament length in metres for 1.75 mm and 2.85 mm spools.
+It gives Mass, estimate in grams and the filament length in meters for 1.75 mm and 2.85 mm spools.
 
 ## A body that is not solid
 

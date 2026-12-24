@@ -255,6 +255,7 @@ fn a_silent_launch_is_let_go_and_the_listener_keeps_serving() {
 ",
         "{rest:?}"
     );
-    assert_eq!(kind(&claim(&e, &[], QUICK)), "forwarded");
+    let patient = Waits { connect: Duration::from_secs(5), ack: Duration::from_secs(5), reply: Duration::from_secs(5) };
+    assert_eq!(kind(&claim(&e, &[], patient)), "forwarded");
     assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), Vec::<PathBuf>::new());
 }

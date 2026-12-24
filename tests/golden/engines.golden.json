@@ -158,7 +158,7 @@
    "errors": [
     [
      "c",
-     "Chamfer failed on Box: at #mm the chamfer does not fit the edge through (#, #, #), it would run into the chamfer on the neighbouring edge. It fits up to #mm, so try that or a smaller value."
+     "Chamfer failed on Box: at #mm the chamfer does not fit the edge through (#, #, #), it would run into the chamfer on the neighboring edge. It fits up to #mm, so try that or a smaller value."
     ]
    ],
    "fatal": false,
@@ -581,7 +581,7 @@
    "errors": [
     [
      "f",
-     "Fillet failed on Box: at #mm the fillet does not fit the edge through (#, #, #), it would run into the fillet on the neighbouring edge. It fits up to #mm, so try that or a smaller value."
+     "Fillet failed on Box: at #mm the fillet does not fit the edge through (#, #, #), it would run into the fillet on the neighboring edge. It fits up to #mm, so try that or a smaller value."
     ]
    ],
    "fatal": false,
@@ -1906,7 +1906,7 @@
    "errors": [
     [
      "rv",
-     "Revolve: a climbing revolve needs a profile that sits off to one side of the axis. This one is centred on it, so there is no direction for it to start from."
+     "Revolve: a climbing revolve needs a profile that sits off to one side of the axis. This one is centered on it, so there is no direction for it to start from."
     ]
    ],
    "fatal": false,

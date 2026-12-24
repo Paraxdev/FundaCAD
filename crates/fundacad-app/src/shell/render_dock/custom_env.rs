@@ -16,8 +16,9 @@ use super::{chip, chips, hint, row, slider, slider_frac, slider_value, tile_wash
 use crate::i18n::{t as t_, tr};
 use crate::motion::{self, Transition};
 use crate::overlay::{self, Choice, Toast};
-use crate::theme::{Theme, FLOAT_TILE_RADIUS, S_1, S_2};
+use crate::theme::{inner_radius, Theme, FLOAT_TILE_RADIUS, S_1, S_2};
 use crate::ui::text;
+use crate::ui::tokens::BORDER;
 use crate::viewport::env_library::{self, Saved};
 use crate::viewport::panorama::{self, shown_name, DocEnv, MAX_EXPOSURE, MIN_EXPOSURE};
 use crate::viewport::Viewport;
@@ -55,14 +56,17 @@ pub(super) fn pano_tile(
             div()
                 .w_full()
                 .h(px(TILE_PICTURE))
-                .rounded(px(FLOAT_TILE_RADIUS - S_2))
+                .rounded(px(inner_radius(FLOAT_TILE_RADIUS, S_2 + BORDER)))
                 .squircle()
                 .overflow_hidden()
                 .bg(fill)
-                .children(
-                    picture
-                        .map(|p| img(p).size_full().rounded(px(FLOAT_TILE_RADIUS - S_2)).object_fit(ObjectFit::Cover)),
-                ),
+                .children(picture.map(|p| {
+                    img(p)
+                        .size_full()
+                        .rounded(px(inner_radius(FLOAT_TILE_RADIUS, S_2 + BORDER)))
+                        .squircle()
+                        .object_fit(ObjectFit::Cover)
+                })),
         )
         .child(text(t, 11.5).px(px(S_1)).truncate().child(label))
         .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(note));

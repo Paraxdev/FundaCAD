@@ -113,7 +113,7 @@ fn a_triangle_without_area_left_in_the_mesh_is_a_finding() {
     let flat: Vec<&Finding> = f.iter().filter(|f| f.kind == Kind::FlatTriangle).collect();
     assert_eq!(flat.len(), 1, "{f:?}");
     assert_eq!((flat[0].face, flat[0].value), (3, 3.0));
-    let text = report(&bodies, &f, &defaults(), "as modelled", &HashMap::new());
+    let text = report(&bodies, &f, &defaults(), "as modeled", &HashMap::new());
     assert!(text.contains("3 triangles without area near F3"), "{text}");
 }
 

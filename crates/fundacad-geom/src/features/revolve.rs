@@ -151,7 +151,7 @@ pub(super) fn screw_revolve(
         let r = norm(radial);
         if r < 1e-6 {
             return Err(Fail::msg(
-                "Revolve: a climbing revolve needs a profile that sits off to one side of the axis. This one is centred on it, so there is no direction for it to start from.",
+                "Revolve: a climbing revolve needs a profile that sits off to one side of the axis. This one is centered on it, so there is no direction for it to start from.",
             ));
         }
         let at = add(o, mul(d, axial));
