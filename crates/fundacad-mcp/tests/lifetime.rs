@@ -149,3 +149,18 @@ fn a_server_whose_client_left_in_the_middle_of_a_build_still_exits() {
     server.hang_up();
     assert!(server.exited_within(Duration::from_secs(40)), "{}", server.log());
 }
+
+#[test]
+fn a_file_the_client_asked_for_is_written_after_it_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("part.step");
+    let hold = [("FUNDACAD_ENGINE_TEST_OPS", "1"), ("FUNDACAD_TEST_HOLD", "export=15000")];
+    let mut server = Mcp::start(&env(&hold), &std::env::temp_dir());
+    let added = server.call("feature_add", json!({"feature": {"type": "box", "length": 21, "width": 13, "height": 7}}));
+    assert!(!added.is_error, "{}", added.text);
+    server.ask("export", json!({"path": path.to_string_lossy(), "format": "step"}));
+    server.hang_up();
+    assert!(server.exited_within(Duration::from_secs(60)), "{}", server.log());
+    let step = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(step.trim_end().ends_with("END-ISO-10303-21;"), "{}", server.log());
+}

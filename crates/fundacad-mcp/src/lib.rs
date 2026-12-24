@@ -67,6 +67,9 @@ pub fn run_stdio() -> Result<(), ()> {
             }
         };
         let _ = running.waiting().await;
+        service.finish_files().await;
+        // Not capped: cut off, the app copy leaves its browser and vite behind where no job object holds them.
+        service.stop_ui().await;
         // Shutdown waits for a running call, up to CALL_TIMEOUT, and with the client gone nobody reads its answer.
         let _ = tokio::time::timeout(SHUTDOWN_WAIT, service.shutdown()).await;
         Ok(())

@@ -377,6 +377,8 @@ pub struct FundaCad {
     /// One tool at a time: the engine serialises heavy work anyway, and it makes the live pull,
     /// the tool and the push one atomic edit.
     turn: Arc<Mutex<()>>,
+    /// Read by each call that leaves a file, from before its turn until it ends.
+    writing: Arc<tokio::sync::RwLock<()>>,
     pub(crate) ui: Arc<Mutex<Option<crate::ui::UiBridge>>>,
     /// The user's guide Stop presses already reported, so each is said once.
     pub(crate) guide_stops: Arc<std::sync::atomic::AtomicI64>,
@@ -404,6 +406,7 @@ impl FundaCad {
                 unread_sections: Vec::new(),
             })),
             turn: Arc::new(Mutex::new(())),
+            writing: Arc::default(),
             router: Arc::new(Self::base_router()),
             ui: Arc::new(Mutex::new(None)),
             guide_stops: Arc::new(std::sync::atomic::AtomicI64::new(crate::guide::UNSEEN)),
@@ -3508,6 +3511,10 @@ impl ServerHandler for FundaCad {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
+        let _writing = match &*request.name {
+            "doc_save" | "export" => Some(self.writing.read().await),
+            _ => None,
+        };
         let _turn = self.turn.lock().await;
         let name = request.name.to_string();
         if self.router.get(&name).is_none() {
@@ -3565,6 +3572,11 @@ impl ServerHandler for FundaCad {
 }
 
 impl FundaCad {
+    /// Waits for the files asked for so far: a client may send its last calls and leave.
+    pub async fn finish_files(&self) {
+        let _done = self.writing.write().await;
+    }
+
     /// Drops unfinished uploads and the app's lease. The sweep still covers the usual case,
     /// a host killing its servers with no clean-up at all.
     pub async fn shutdown(&self) {

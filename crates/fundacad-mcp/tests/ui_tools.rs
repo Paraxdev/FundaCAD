@@ -161,6 +161,18 @@ fn the_child_dies_with_the_server() {
     }
 }
 
+#[test]
+fn a_server_whose_client_left_lets_the_app_copy_close_itself() {
+    // Killed before that, a real harness leaves its browser and vite behind on Linux and macOS.
+    let work = tempfile::tempdir().unwrap();
+    let closed = work.path().join("closed");
+    let mut mcp = standalone(&[("FAKE_HARNESS_CLOSED", &closed.to_string_lossy())]);
+    assert!(!mcp.call("ui_open", json!({})).is_error);
+    mcp.hang_up();
+    assert!(mcp.exited_within(Duration::from_secs(40)), "{}", mcp.log());
+    assert!(closed.is_file(), "the harness was killed while it closed");
+}
+
 fn wait_gone(pid: u32) -> bool {
     let deadline = Instant::now() + Duration::from_secs(20);
     while Instant::now() < deadline {
