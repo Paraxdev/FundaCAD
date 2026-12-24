@@ -549,8 +549,8 @@ fn pressed(
         let (driver, start) = number(doc, owner, "distance", f.get("distance"))?;
         let first = radius as f64 - if convex { start } else { -start };
         let point = face.get("point").and_then(vec3).ok_or_else(|| format!("{owner} has no face"))?;
-        let centre = at - normal * if convex { radius } else { -radius };
-        let from = point - centre;
+        let center = at - normal * if convex { radius } else { -radius };
+        let from = point - center;
         let from = axis.map_or(from, |a| from - a * from.dot(a)).length() as f64;
         // A push of a disc raises a round wall about the point too, but that point sits on the axis.
         // The loose fit is for picks on the mesh, which cuts the corners of a round.

@@ -290,6 +290,25 @@ fn set_qa(v: &mut Viewport, cx: &mut Context<Viewport>) {
 }
 
 #[gpui::test]
+fn only_a_round_face_others_run_into_offers_the_follow_switch(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, blunt()) else { return };
+    let end = b.find(round_of(6.0, false));
+    b.hold(&end, 1.0);
+    assert_eq!(b.feature("pp1")["followTangent"], json!(true));
+    b.cx.simulate_keystrokes("escape");
+    b.drop_at(end.at);
+
+    let doc = json!({"parameters": {}, "features": bored()}).as_object().unwrap().clone();
+    b.act(|v, cx| v.open_doc(doc, cx).unwrap());
+    b.built();
+    b.look(Vec3::new(0.55, -0.65, 0.5));
+    let bore = b.find(round_of(6.0, true));
+    b.hold(&bore, 1.0);
+    assert_eq!(b.feature("pp1")["type"], "press-pull");
+    assert_eq!(b.feature("pp1")["followTangent"], Value::Null);
+}
+
+#[gpui::test]
 fn a_refused_drag_goes_back_also_after_another_edit(app: &mut TestAppContext) {
     let Some(mut b) = bench(app, blunt()) else { return };
     let before = b.doc();

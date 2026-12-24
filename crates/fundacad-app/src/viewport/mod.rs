@@ -1481,8 +1481,14 @@ impl Viewport {
         cx.notify();
     }
 
-    fn begin(&mut self, hit: Hit, grip: Grip, grabbed: f32) -> bool {
+    fn begin(&mut self, hit: Hit, mut grip: Grip, grabbed: f32) -> bool {
         let body = &self.scene.bodies[hit.body];
+        if let Some(pp) = grip.press_pull.as_mut().filter(|pp| pp.new && grip.motion == plastic::Motion::Radial) {
+            // The inspector offers the switch only when the field is there.
+            if drag::runs_smooth(body, hit.face, hit.normal, hit.point) {
+                pp.feature["followTangent"] = serde_json::json!(true);
+            }
+        }
         let axis = hit.normal;
         let tol = self.radius * 1e-4;
         let owner = body.owner(hit.face).filter(|_| !grip.adds()).unwrap_or(&grip.feature).to_string();
