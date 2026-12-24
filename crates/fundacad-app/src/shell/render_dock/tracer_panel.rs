@@ -565,7 +565,7 @@ fn advanced_head(t: &Theme, open: bool) -> AnyElement {
         .font_weight(if open { W_SEMIBOLD } else { W_MEDIUM })
         .cursor_pointer()
         .child(icon(if open { "caretDown" } else { "caretRight" }, S_3, t.text_dim))
-        .child(t_("export.advanced"))
+        .child(t_("render.mat.advanced"))
         .on_click(|_, _, cx| {
             let p = panel(cx);
             p.advanced = !p.advanced;

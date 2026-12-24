@@ -306,8 +306,9 @@ fn the_keyboard_reaches_every_control_and_presses_it(app: &mut TestAppContext) {
     assert!(focused_is(cx, "rd-tracer-guides-0"));
     limits::reset(Side::View);
 
-    cx.update(|_, cx| panel(cx).advanced = true);
-    draw(cx);
+    assert!(tab_to("rd-tracer-advanced", cx));
+    keys("enter", cx);
+    assert!(shown("rd-tracer-row-bounces", cx), "the row opens");
     cx.update(|_, cx| super::enter(cx));
     draw(cx);
     let wanted = number_rows(Side::View, &limits::current(Side::View), true);

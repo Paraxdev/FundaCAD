@@ -209,8 +209,8 @@ fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 }
 
 fn literal_keys(src: &str) -> Vec<String> {
-    const CALLS: [&str; 7] =
-        ["t(\"", "tx(\"", "tr!(\"", "t_with(\"", "Label::Key(\"", "Label::With(\"", "Label::Command(\""];
+    const CALLS: [&str; 8] =
+        ["t(\"", "t_(\"", "tx(\"", "tr!(\"", "t_with(\"", "Label::Key(\"", "Label::With(\"", "Label::Command(\""];
     let mut keys = Vec::new();
     for call in CALLS {
         for (at, _) in src.match_indices(call) {
