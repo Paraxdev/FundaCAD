@@ -56,6 +56,8 @@ pub struct Probe {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolveOpts {
     pub hold_axes: bool,
+    /// Circles and arcs keep their radius, save those with a radius or diameter of their own.
+    pub hold_sizes: bool,
     pub pin: Option<V>,
     pub probe: Option<Probe>,
 }
@@ -81,18 +83,21 @@ pub fn constraint_index_of(id: &str) -> Option<usize> {
 }
 
 /// After a typed dimension, lines drawn horizontal or vertical keep that direction where allowed and `anchor` stays
-/// put, so lengthening one side of a drawn rectangle moves only the far side. The held pass only places geometry, a
-/// plain pass then reports DOF and diagnostics against the user's constraints.
+/// put, so lengthening one side of a drawn rectangle moves only the far side. A circle moves rather than resizes where
+/// it can. The held pass only places geometry, a plain pass then reports DOF and diagnostics against the user's
+/// constraints.
 pub fn solve_keeping_axes(
     entities: &[Entity],
     constraints: &[Constraint],
     anchor: Option<V>,
 ) -> Result<SolvePass, SolveError> {
+    let round = entities.iter().any(|e| matches!(e, Entity::Circle { .. } | Entity::Arc { .. }));
     let mut tries = Vec::new();
-    if let Some(a) = anchor {
-        tries.push(SolveOpts { hold_axes: true, pin: Some(a), probe: None });
+    for hold_sizes in [true, false].into_iter().filter(|s| round || !s) {
+        for pin in [anchor, None].into_iter().skip(usize::from(anchor.is_none())) {
+            tries.push(SolveOpts { hold_axes: true, hold_sizes, pin, probe: None });
+        }
     }
-    tries.push(SolveOpts { hold_axes: true, ..Default::default() });
     for opts in &tries {
         let held = compile_and_solve(entities, constraints, None, opts)?;
         if !held.ok || !held.conflicts.is_empty() {
@@ -585,6 +590,24 @@ impl Compiler {
         }
     }
 
+    fn hold_sizes(&mut self) {
+        let sized: HashSet<String> = (self.cons.iter())
+            .filter_map(|c| match &c.c {
+                SConstraint::Diameter { circle, .. } | SConstraint::CircleRadius { circle, .. } => Some(circle.clone()),
+                SConstraint::ArcRadius { arc, .. } => Some(arc.clone()),
+                _ => None,
+            })
+            .chain(self.proj_rounds.iter().cloned())
+            .collect();
+        let circles = (self.circles.iter())
+            .map(|c| (c.id.clone(), SConstraint::CircleRadius { circle: c.id.clone(), value: c.radius }));
+        let arcs =
+            self.arcs.iter().map(|a| (a.id.clone(), SConstraint::ArcRadius { arc: a.id.clone(), value: a.radius }));
+        for (id, c) in circles.chain(arcs).filter(|(id, _)| !sized.contains(id)).collect::<Vec<_>>() {
+            self.push(format!("{id}~holdR"), c);
+        }
+    }
+
     /// Holds one shape's X, Y or radius where it is. planegcs counts DOF by rank, so a hold lowers the DOF only when
     /// the shape was free that way.
     fn probe(&mut self, probe: &Probe) {
@@ -646,6 +669,9 @@ pub fn compile_and_solve(
     }
     if let Some(p) = &opts.probe {
         k.probe(p);
+    }
+    if opts.hold_sizes {
+        k.hold_sizes();
     }
     if let Some(pin) = opts.pin {
         if let Some(p) = k.by_key.get(&coinc_key(pin.x, pin.y)).cloned() {

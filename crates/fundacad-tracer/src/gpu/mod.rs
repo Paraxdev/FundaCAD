@@ -1,6 +1,7 @@
 mod accel;
 mod adapter;
 mod bindings;
+pub use bindings::pictures_entry;
 mod envmap;
 mod frame;
 mod photons;
@@ -334,6 +335,8 @@ pub struct Tracer {
     mats: wgpu::Buffer,
     env: EnvMap,
     blue: wgpu::TextureView,
+    /// The material graphs' pictures and the atlas they came from.
+    pictures: (u64, wgpu::TextureView),
     adaptive: bool,
     emitters: upload::Emitters,
     caustics: photons::Caustics,
@@ -508,7 +511,7 @@ pub(crate) fn check_key(adapter: &str, driver: &str, path: Path, cpu: bool) -> S
         adapter,
         driver,
         env!("CARGO_PKG_VERSION"),
-        &pipelines::trace_source(path, cpu),
+        &pipelines::trace_source(path, cpu, pipelines::Extras { rich: true, pictures: false }),
         include_str!("../resolve.wgsl"),
         include_str!("../resolve_bloom.wgsl"),
         &format!("{} {} {}", crate::selfcheck::W, crate::selfcheck::H, crate::selfcheck::CPU_SPP),
@@ -607,6 +610,7 @@ impl Tracer {
         }
         let env = EnvMap::new(&device, &queue, None);
         let blue = crate::blue::texture(&device, &queue);
+        let pictures = (0, crate::pictures::upload(&device, &queue, &Default::default()));
         let caustics = photons::Caustics::new(&device, path, cpu);
         let mut t = Tracer {
             env,
@@ -664,6 +668,7 @@ impl Tracer {
             prof,
             funda: std::sync::OnceLock::new(),
             blue,
+            pictures,
             adaptive: false,
         };
         t.resize(64, 64);
@@ -783,6 +788,15 @@ impl Tracer {
             self.moving = on;
             std::mem::swap(&mut self.sample_cost, &mut self.other_cost);
             self.reset();
+        }
+    }
+
+    /// The pictures the material graphs sample. A new set starts the picture over.
+    pub fn set_pictures(&mut self, atlas: &crate::pictures::Atlas) {
+        if self.pictures.0 != atlas.key {
+            self.pictures = (atlas.key, crate::pictures::upload(&self.device, &self.queue, atlas));
+            self.bind = None;
+            self.scene.touch();
         }
     }
 

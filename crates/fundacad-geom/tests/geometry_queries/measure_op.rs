@@ -219,8 +219,13 @@ fn a_sphere_gives_its_radius_centre_area_and_volume() {
     let p = measure(&d, skin, Some(json!({"point": [20, 0, 0]})), None);
     assert!(near(num(&p["between"]["distance"]["value"]), 12.0), "{p}");
     assert!(near3(vec3(&p["between"]["distance"]["from"]), [8.0, 0.0, 0.0]), "{p}");
-    assert_eq!(p["between"]["centres"]["how"], "centre to centre", "{p}");
+    assert_eq!(p["between"]["centres"]["how"], "center to center", "{p}");
     assert!(near(num(&p["between"]["centres"]["value"]), 20.0), "{p}");
+    for want in ["centers", "centres"] {
+        let only = measure(&d, json!({"point": [0, 0, 0]}), Some(json!({"point": [20, 0, 0]})), Some(want));
+        assert!(near(num(&only["between"]["centres"]["value"]), 20.0), "{want}: {only}");
+        assert!(only["between"].get("distance").is_none(), "{want}: {only}");
+    }
 
     let inside = measure(&box_doc(), json!("body1"), Some(json!({"point": [0, 0, 0]})), None);
     assert_eq!(inside["between"]["distance"]["inside"], json!(true), "{inside}");

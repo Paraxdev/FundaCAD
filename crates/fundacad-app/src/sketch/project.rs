@@ -240,13 +240,7 @@ impl Editor {
             .entities
             .iter()
             .filter(|x| x.id() == id)
-            .filter_map(|x| {
-                super::regions::path(x).or_else(|| {
-                    let mut ring = super::regions::outline(x)?;
-                    ring.extend(ring.first().copied());
-                    Some(ring)
-                })
-            })
+            .filter_map(|x| super::loose::polyline(x).or_else(|| super::curves::pick_path(x)))
             .collect();
         out.extend(self.polygons().into_iter().filter(|(p, _)| p == id).map(|(_, mut p)| {
             p.extend(p.first().copied());

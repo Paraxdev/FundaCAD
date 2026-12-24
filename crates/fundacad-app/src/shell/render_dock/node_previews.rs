@@ -43,6 +43,7 @@ pub fn key(p: &Program) -> u64 {
 /// What decides the graph's programs: kinds, params, links and mutes, not where the cards sit.
 pub(super) fn revision(g: &Graph) -> u64 {
     let mut h = DefaultHasher::new();
+    crate::viewport::pictures::revision().hash(&mut h);
     for n in &g.nodes {
         (&n.id, &n.kind, &n.links, n.muted).hash(&mut h);
         n.params.len().hash(&mut h);
@@ -305,6 +306,7 @@ trait Render {
 
 impl Render for GraphPreview {
     fn render(&self, program: &[[f32; 4]], side: u32, span: f32) -> Result<Vec<u8>, Failure> {
+        self.set_pictures(&crate::viewport::pictures::atlas(std::iter::once(program)));
         GraphPreview::render(self, program, side, span)
     }
 }

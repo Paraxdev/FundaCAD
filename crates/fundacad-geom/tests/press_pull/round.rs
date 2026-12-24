@@ -285,3 +285,20 @@ fn a_slot_grown_out_through_the_top_says_so_under_both_features() {
     }
     assert!(close(kernel::volume(&body(&pushed)), kernel::volume(&body(&offset)), 1e-3));
 }
+
+/// The slot's faces sit on one of two copies of the body, which widens alone.
+#[test]
+fn a_whole_slot_of_one_copy_widens() {
+    let picks: Vec<Value> = SLOT_FACES.iter().map(|p| json!({"kind": "face", "by": "nearest", "point": p})).collect();
+    let copies = json!({"id": "pl", "type": "patternLinear", "count": 2, "spacing": 500, "axis": "X"});
+    let (one, wide) = (kernel::volume_precise(&body(&through("f5"))), kernel::volume_precise(&slot_drawn(5.0)));
+    for push in [
+        json!({"id": "all", "type": "press-pull", "face": picks, "distance": -0.5, "body": "body1"}),
+        json!({"id": "all", "type": "offsetFace", "faces": picks, "distance": -0.5, "body": "body1"}),
+    ] {
+        let r = rebuild(&add(add(through("f5"), copies.clone()), push));
+        assert!(r.errors.is_empty(), "{:?}", r.errors.iter().map(|e| &e.message).collect::<Vec<_>>());
+        let got = kernel::volume_precise(&r.bodies[0].shape);
+        assert!(close(got, one + wide, 1e-3), "{got} against {}", one + wide);
+    }
+}

@@ -15,13 +15,14 @@ use gpui::*;
 use serde_json::{json, Value};
 
 use super::node_previews;
+use super::picture_node;
 use super::ramp_editor;
 use super::source_picker::{self, For};
 use super::value_field;
 use super::Shell;
 use crate::i18n::t as t_;
 use crate::motion;
-use crate::theme::{Rgb, Theme, FLOAT_RADIUS, R_SM, S_0, S_1, S_2, S_3};
+use crate::theme::{inner_radius, Rgb, Theme, FLOAT_RADIUS, R_PILL, R_SM, S_0, S_1, S_2, S_3};
 use crate::ui::button::Size as ButtonSize;
 use crate::ui::choice_list::{Choice, ChoiceList};
 use crate::ui::colour_picker::ColourPicker;
@@ -232,7 +233,7 @@ impl Editor {
         (to.0 - from.0).hypot(to.1 - from.1) * self.zoom <= NODE_SLOP
     }
 
-    fn local(&self, p: Point<Pixels>) -> (f32, f32) {
+    pub(super) fn local(&self, p: Point<Pixels>) -> (f32, f32) {
         ((p.x - self.area.origin.x).as_f32(), (p.y - self.area.origin.y).as_f32())
     }
 }
@@ -430,7 +431,7 @@ fn set_base_colour(vp: &Entity<Viewport>, material: &str, which: Colour, rgb: u3
             cx,
         );
         if let Err(e) = edited {
-            log::warn!("shader graph: colour not set: {e}");
+            log::warn!("shader graph: color not set: {e}");
         }
         if done {
             v.close_step();
@@ -554,7 +555,7 @@ pub fn slider_range(n: &Node, row: &Row) -> Option<(f32, f32)> {
             let i = n.input(key)?;
             (i.socket == Socket::Float && !n.links.contains_key(*key)).then_some((i.lo, i.hi))
         }
-        Row::Output | Row::Stop => None,
+        Row::Output(_) | Row::Stop => None,
     }
 }
 
@@ -598,6 +599,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
     if ev.button == MouseButton::Left {
         close_step(vp, cx);
     }
+    let mut pick = None;
     match ev.button {
         MouseButton::Middle => next.drag = Drag::Pan(ev.position),
         MouseButton::Right if ev.modifiers.control => next.drag = Drag::Cut(vec![p]),
@@ -624,7 +626,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                 } else if let Some((lo, hi)) = slider_range(n, &row) {
                     let key = match row {
                         Row::Param(k) | Row::Input(k) => k.to_string(),
-                        Row::Output | Row::Stop => unreachable!(),
+                        Row::Output(_) | Row::Stop => unreachable!(),
                     };
                     match row_press(n, p.0, lo, hi) {
                         RowPress::Track => {
@@ -642,6 +644,8 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                     let choice = n.spec().and_then(|s| s.params.iter().find(|q| q.0 == key)).map(|q| q.1);
                     if matches!(choice, Some(Param::Choice(_))) {
                         next.choice = open_choice(n, key);
+                    } else if matches!(choice, Some(Param::Picture)) {
+                        pick = Some(id.clone());
                     } else if !matches!(choice, Some(Param::Colour(_) | Param::Stops)) {
                         next.drag = node_drag(&g, &next.selected, p);
                     }
@@ -666,6 +670,9 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
     }
     *cx.global_mut::<Editor>() = next;
     cx.refresh_windows();
+    if let Some(node) = pick {
+        picture_node::choose(vp, &material, &node, cx);
+    }
 }
 
 fn node_drag(g: &Graph, selected: &[String], start: (f32, f32)) -> Drag {
@@ -1071,8 +1078,13 @@ fn zoomed<E: Styled>(l: &Look, z: f32, e: E) -> E {
     }
 }
 
-fn output_label(s: Socket) -> String {
+fn socket_of(n: &Node, output: &str) -> Socket {
+    n.outputs().iter().find(|o| o.0 == output).map_or(Socket::Float, |o| o.1)
+}
+
+fn output_label(key: &str, s: Socket) -> String {
     t_(match s {
+        _ if key == "alpha" => "shader.out.alpha",
         Socket::Float => "shader.out.fac",
         Socket::Color => "shader.out.color",
         Socket::Vector => "shader.out.normal",
@@ -1166,9 +1178,9 @@ fn paint_back(t: &Theme, g: &Graph, e: &Editor, bounds: Bounds<Pixels>, window: 
         }
     }
     for (from, to, input) in g.links() {
-        let (Some(a), Some(b)) = (g.node(&from), g.node(&to)) else { continue };
-        let (Some(pa), Some(pb)) = (layout::output_socket(a), layout::input_socket(b, &input)) else { continue };
-        let colour = socket_colour(t, a.output().unwrap_or(Socket::Float));
+        let (Some(a), Some(b)) = (g.source_node(&from), g.node(&to)) else { continue };
+        let (Some(pa), Some(pb)) = (layout::wire_start(g, &from), layout::input_socket(b, &input)) else { continue };
+        let colour = socket_colour(t, g.gives(&from).unwrap_or(Socket::Float));
         let fade = |c: Rgb| if a.muted { c.alpha(0.35) } else { c };
         let into = b.input(&input).map(|i| socket_colour(t, i.socket));
         match into.filter(|_| g.link_conversion(&to, &input).is_some_and(|c| c != Convert::Same)) {
@@ -1182,7 +1194,7 @@ fn paint_back(t: &Theme, g: &Graph, e: &Editor, bounds: Bounds<Pixels>, window: 
 fn paint_front(t: &Theme, g: &Graph, e: &Editor, origin: Point<Pixels>, window: &mut Window) {
     match &e.drag {
         Drag::Link { from: Some(from), at: p, .. } => {
-            if let Some(a) = g.node(from).and_then(layout::output_socket) {
+            if let Some(a) = layout::wire_start(g, from) {
                 noodle(e, origin, a, *p, t.accent, window);
             }
         }
@@ -1194,8 +1206,7 @@ fn paint_front(t: &Theme, g: &Graph, e: &Editor, origin: Point<Pixels>, window: 
         Drag::Nodes { .. } => {
             let wire = e.into.as_ref().and_then(|(to, input)| {
                 let b = g.node(to)?;
-                let a = g.node(b.links.get(input)?)?;
-                Some((layout::output_socket(a)?, layout::input_socket(b, input)?))
+                Some((layout::wire_start(g, b.links.get(input)?)?, layout::input_socket(b, input)?))
             });
             if let Some(ends) = wire {
                 stroke(e, origin, ends, 8.0, t.accent.alpha(0.25), window);
@@ -1286,9 +1297,9 @@ fn track(t: &Theme, z: f32, frac: f32) -> Div {
             div()
                 .w_full()
                 .h(px(TRACK_H * z))
-                .rounded(px(TRACK_H * z))
+                .rounded(px(R_PILL))
                 .bg(t.line)
-                .child(div().h_full().w(relative(frac)).rounded(px(TRACK_H * z)).bg(t.accent)),
+                .child(div().h_full().w(relative(frac)).rounded(px(R_PILL)).bg(t.accent)),
         )
         .child(
             div()
@@ -1324,7 +1335,7 @@ fn preview_band(t: &Theme, z: f32, n: &Node, pic: Option<std::sync::Arc<RenderIm
     let frame = zoomed(&well, z, div())
         .size(px(side))
         .overflow_hidden()
-        .children(pic.map(|i| img(i).size_full().rounded(px(well.radius * z)).object_fit(ObjectFit::Cover)));
+        .children(pic.map(|i| img(i).size_full().rounded(px(well.radius * z)).squircle().object_fit(ObjectFit::Cover)));
     div()
         .id(SharedString::from(format!("sh-pic-{}", n.id)))
         .h(px(layout::PREVIEW * z))
@@ -1347,6 +1358,7 @@ fn eye(t: &Theme, z: f32, n: &Node, shown: bool) -> motion::Transition<Stateful<
         .items_center()
         .justify_center()
         .rounded(px(R_SM * z))
+        .squircle()
         .tooltip(tooltip::text(tip))
         .child(crate::ui::icon(if shown { "visible" } else { "hidden" }, (12.0 * z).max(4.0), t.text_mute))
 }
@@ -1385,9 +1397,15 @@ fn node_box(
     };
     let rows = layout::rows(n).into_iter().enumerate().map(|(k, row)| {
         let content: AnyElement = match &row {
-            Row::Output => {
-                let s = n.output().unwrap_or(Socket::Float);
-                div().flex_1().flex().justify_end().text_color(t.text_dim).child(output_label(s)).into_any_element()
+            Row::Output(key) => {
+                let s = socket_of(n, key);
+                div()
+                    .flex_1()
+                    .flex()
+                    .justify_end()
+                    .text_color(t.text_dim)
+                    .child(output_label(key, s))
+                    .into_any_element()
             }
             Row::Param(key) => {
                 let spec = n.spec().and_then(|s| s.params.iter().find(|p| p.0 == *key)).map(|p| p.1);
@@ -1435,6 +1453,34 @@ fn node_box(
                             .cursor_pointer()
                             .child(row_label(t, label))
                             .child(value_box(t, z, id, value).when(open, |d| d.border_color(t.accent)))
+                            .into_any_element()
+                    }
+                    Some(Param::Picture) => {
+                        let row = picture_node::file_row(n);
+                        let ink = if row.warns { t.warn } else { t.text_dim };
+                        let value = div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_1 * z))
+                            .child(crate::ui::icon(if row.warns { "warning" } else { "refImage" }, FS_10 * z, ink))
+                            .child(
+                                div().min_w_0().truncate().when(row.warns, |d| d.text_color(t.warn)).child(row.text),
+                            );
+                        let tip = row.note;
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_2 * z))
+                            .cursor_pointer()
+                            .child(row_label(t, label))
+                            .child(
+                                value_box(t, z, id, value)
+                                    .when(row.warns, |d| d.border_color(t.warn))
+                                    .when_some(tip, |d, tip| d.tooltip(crate::ui::tooltip::text(tip))),
+                            )
                             .into_any_element()
                     }
                     Some(Param::Stops) => ramp_editor::bar(t, z, &id, vp, material, n, cx).into_any_element(),
@@ -1504,15 +1550,16 @@ fn node_box(
         }
         _ => None,
     };
-    let dot = |s: Socket, input: Option<&str>, k: usize| {
+    // `end` is what a wire on this socket stores: the node of an input, an output as a link names it.
+    let dot = |s: Socket, input: Option<&str>, k: usize, end: &str| {
         let left = input.is_some();
         let fits = wire.map(|(from, to)| {
             // The socket the wire hangs on keeps its look.
             let own = match input {
                 Some(key) => to == Some((n.id.as_str(), key)),
-                None => from == Some(n.id.as_str()),
+                None => from == Some(end),
             };
-            (own, shader_guide::fits(g, from, to, &n.id, input))
+            (own, shader_guide::fits(g, from, to, end, input))
         });
         let r = layout::SOCKET_R * z * if matches!(fits, Some((_, true))) { 1.3 } else { 1.0 };
         let d = div()
@@ -1541,10 +1588,10 @@ fn node_box(
     let mut sockets = vec![];
     for (k, row) in layout::rows(n).iter().enumerate() {
         match row {
-            Row::Output => sockets.push(dot(n.output().unwrap_or(Socket::Float), None, k)),
+            Row::Output(key) => sockets.push(dot(socket_of(n, key), None, k, &n.reference(key))),
             Row::Input(key) => {
                 if let Some(i) = n.input(key) {
-                    sockets.push(dot(i.socket, Some(*key), k));
+                    sockets.push(dot(i.socket, Some(*key), k, &n.id));
                 }
             }
             Row::Param(_) | Row::Stop => {}
@@ -1750,7 +1797,7 @@ impl Shell {
             .zip(pics)
             .map(|(n, pic)| node_box(t, &e, &g, n, name_of(&n.id), &f, &vp, &material, pic, cx))
             .collect();
-        let well = FLOAT_RADIUS - S_2;
+        let well = inner_radius(FLOAT_RADIUS, S_2 + BORDER);
         let area = div()
             .id("sh-area")
             .relative()

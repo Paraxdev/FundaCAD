@@ -150,11 +150,11 @@ fn texts(tab: Tab, cx: &mut VisualTestContext) -> Vec<(String, String, (f32, f32
             let count = format!("{}, {}", n("render.mat.usedBodies", 12), n("render.mat.usedFaces", 24));
             all.push((format!("rd-used-{WORN}-count"), count, (FS_MICRO, 0.)));
             for s in crate::viewport::shader_graph::SECTIONS {
-                let said = match s.lead() {
-                    Some(lead) => super::shader_editor::input_label(lead),
-                    None => t(&format!("shader.group.{}", s.key)),
-                };
-                all.push((format!("rd-sec-{}-title", s.key), said, (FS_SMALL, 0.)));
+                all.push((
+                    format!("rd-sec-{}-title", s.key),
+                    super::materials::mat_fields::title_of(s),
+                    (FS_SMALL, 0.),
+                ));
             }
         }
         Tab::Environment => {

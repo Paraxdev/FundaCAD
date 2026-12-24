@@ -60,7 +60,7 @@ impl Rig<'_> {
         let v = self.v.clone();
         wait("the bodies", self.cx, |cx| {
             let v = v.read(cx);
-            v.shows_model() && v.bodies().len() == 2
+            v.shows_model() && v.bodies().len() == 2 && v.resting()
         });
         self.redraw();
     }
@@ -74,8 +74,16 @@ impl Rig<'_> {
         self.cx.simulate_mouse_up(at, button, held);
         self.redraw();
     }
+    /// The engine's answers land between two clicks and move the rows, so it may take a frame more.
     fn at(&mut self, selector: &'static str) -> Point<Pixels> {
-        self.cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn")).center()
+        for _ in 0..200 {
+            if let Some(bounds) = self.cx.debug_bounds(selector) {
+                return bounds.center();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            self.redraw();
+        }
+        panic!("{selector} drawn")
     }
     fn click(&mut self, selector: &'static str) {
         let at = self.at(selector);

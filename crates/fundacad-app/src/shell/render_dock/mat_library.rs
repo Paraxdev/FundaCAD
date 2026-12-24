@@ -16,6 +16,7 @@ use crate::i18n::{t as t_, tr};
 use crate::overlay::{self, Choice, MenuItem, MenuRow, Toast};
 use crate::timeline::rows::Rows;
 use crate::viewport::material::{self, Doc, Problem};
+use crate::viewport::pictures;
 use crate::viewport::Viewport;
 use gpui_kit::component::input::{InputEvent, InputState};
 
@@ -243,7 +244,7 @@ pub(super) fn tile_menu(vp: &Entity<Viewport>, id: &str, at: Point<Pixels>, wind
     let n = ids.len();
     let mut rows: Vec<MenuRow> = Vec::new();
     if n == 1 {
-        let tg = targets(vp.read(cx));
+        let tg = targets(vp.read(cx), cx);
         let (v, mid) = (vp.clone(), id.to_string());
         let (faces, bodies) = (tg.faces.clone(), tg.bodies.clone());
         let apply = MenuItem::call(tr!("render.mat.applyTo", what = tg.what, n = tg.n), move |_, cx| {
@@ -359,6 +360,7 @@ pub(super) fn export(vp: &Entity<Viewport>, cx: &mut App) {
         return overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
     };
     let text = material::serialize_library(&material::library(Some(doc)));
+    let blobs = vp.read(cx).blob_dir().map(Path::to_path_buf);
     let doc_path = crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf));
     let dialog = rfd::AsyncFileDialog::new()
         .set_title(t_("render.mat.exportTitle"))
@@ -368,7 +370,15 @@ pub(super) fn export(vp: &Entity<Viewport>, cx: &mut App) {
         let Some(picked) = dialog.save_file().await else { return };
         let path = with_library_ext(picked.path().to_path_buf());
         let at = path.clone();
-        let written = cx.background_spawn(async move { write_whole(&at, &text) }).await;
+        let written = cx
+            .background_spawn(async move {
+                let text = match blobs {
+                    Some(dir) => pictures::with_files(text, &dir),
+                    None => text,
+                };
+                write_whole(&at, &text)
+            })
+            .await;
         if let Err(e) = written {
             let why = tr!("files.writeFailed", path = path.display().to_string(), error = e.to_string());
             let _ = cx.update(|cx| overlay::toast(cx, Toast::error(why)));
@@ -412,17 +422,26 @@ pub(super) fn import(vp: &Entity<Viewport>, cx: &mut App) {
         .add_filter(t_("files.filter.materials"), &["json"]);
     let vp = vp.clone();
     let opened = vp.read(cx).opened();
+    let blobs = vp.read(cx).blob_dir().map(Path::to_path_buf);
     cx.spawn(async move |cx| {
         let Some(picked) = dialog.pick_file().await else { return };
         let path: PathBuf = picked.path().to_path_buf();
         let at = path.clone();
-        let read = cx.background_spawn(async move { std::fs::read(&at) }).await;
+        let read = cx
+            .background_spawn(async move {
+                let text = String::from_utf8_lossy(&std::fs::read(&at)?).into_owned();
+                if let Some(dir) = blobs {
+                    pictures::take_files(&text, &dir);
+                }
+                std::io::Result::Ok(text)
+            })
+            .await;
         let _ = cx.update(|cx| {
             if vp.read(cx).opened() != opened {
                 return;
             }
             let text = match read {
-                Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+                Ok(text) => text,
                 Err(e) => {
                     let why = tr!("files.readFailed", path = path.display().to_string(), error = e.to_string());
                     return overlay::toast(cx, Toast::error(why));

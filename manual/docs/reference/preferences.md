@@ -76,18 +76,18 @@ Saved documents never hold translated text, so they open the same in every langu
 
 ## Themes
 
-Theme colours the whole app. These ship with FundaCAD:
+Theme colors the whole app. These ship with FundaCAD:
 
 1. FundaCAD Noir, the default, and its tints Noir Lavender, Noir Blue, Noir Red and Noir Orange
 2. FundaCAD Light
 3. High Contrast Dark and High Contrast Light
 4. Dracula
 5. Solarized Light
-6. Colour-Blind Safe, its colours stay apart for every common kind of colour blindness, and its Y axis is yellow
+6. Color-Blind Safe, its colors stay apart for every common kind of color blindness, and its Y axis is yellow
 
 System follows your computer's light, dark and contrast settings.
 
-Upload theme… adds your own from a JSON file of colour tokens, such as `--bg` and `--accent`, with values in hex or rgb(). Remove asks first, then takes it away again.
+Upload theme… adds your own from a JSON file of color tokens, such as `--bg` and `--accent`, with values in hex or rgb(). Remove asks first, then takes it away again.
 
 ## Size and text
 
@@ -98,7 +98,7 @@ At a large size, or in a small window, the tool rail and the view controls on th
 ## Updates
 
 1. **Check for updates automatically** is on to start with. Off, nothing is sent until you use Help > Check for Updates….
-2. **Check** picks how often: Every launch, Daily or Weekly. Daily is the default, and it is greyed out while the automatic check is off.
+2. **Check** picks how often: Every launch, Daily or Weekly. Daily is the default, and it is grayed out while the automatic check is off.
 3. **Channel** picks Stable or Develop. Develop gets new FundaCAD 2 builds first, and an experimental build starts on it. Going back to Stable can install an older version, and FundaCAD asks first.
 4. **Check now** looks at once. The card above it shows your version and when FundaCAD last looked.
 
@@ -106,7 +106,7 @@ When a newer build is found, Restart & update installs it. An install that does 
 
 ## Good to know
 
-1. Units changes the display only, geometry is always stored in millimetres.
+1. Units changes the display only, geometry is always stored in millimeters.
 2. Tangent edges sets how the line along a smooth fillet shows: Show, Faint or Hide.
 3. Path tracer picks where Path traced runs: GPU, CPU or Auto. CPU needs no graphics card but is much slower.
 4. Rendering mode lightens the view on a slow computer: Normal, Performance or Potato. Potato is the lowest quality and includes Performance.

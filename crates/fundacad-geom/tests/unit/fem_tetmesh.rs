@@ -498,7 +498,7 @@ fn errors_read_well() {
     })
     .unwrap_err();
     assert_eq!(e, MeshError::Cancelled);
-    assert_eq!(e.to_string(), "meshing was cancelled");
+    assert_eq!(e.to_string(), "meshing was canceled");
     let mut calls = 0;
     tetrahedralize(&cube, &opts, &mut || {
         calls += 1;

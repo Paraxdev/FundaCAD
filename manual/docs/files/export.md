@@ -28,7 +28,7 @@ Press Export… and pick where the file goes. If a step failed, a warning names 
 
 ## A sketch or a flat face as DXF or SVG
 
-DXF and SVG draw one sketch or one flat face at true size, in millimetres.
+DXF and SVG draw one sketch or one flat face at true size, in millimeters.
 
 1. Right click a sketch in the Items card and choose Export as DXF… or Export as SVG….
    For a face, right click it in the view and choose Export face as DXF… or Export face as SVG….

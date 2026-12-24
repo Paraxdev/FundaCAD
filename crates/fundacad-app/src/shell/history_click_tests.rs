@@ -1,0 +1,169 @@
+use gpui::{px, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext, VisualTestContext};
+use serde_json::{json, Value};
+
+use super::super::test_app::{open_shell, wait};
+use super::super::Shell;
+use crate::viewport::Viewport;
+
+struct Rig<'a> {
+    v: Entity<Viewport>,
+    s: Entity<Shell>,
+    cx: &'a mut VisualTestContext,
+}
+
+fn features() -> Value {
+    json!([
+        {"id": "f1", "type": "box", "length": 30.0, "width": 18.0, "height": 12.0},
+        {"id": "f2", "type": "fillet", "radius": 2.0,
+         "edges": [{"kind": "edge", "by": "nearest", "point": [15.0, 9.0, 0.0], "body": "body1"}]},
+        {"id": "f3", "type": "fillet", "radius": 1.5,
+         "edges": [{"kind": "edge", "by": "nearest", "point": [-15.0, -9.0, 0.0], "body": "body1"}]},
+        {"id": "f4", "type": "move", "bodies": ["body1"], "dx": 7.0, "dy": -4.0, "dz": 3.0,
+         "rx": 10.0, "ry": 20.0, "rz": 35.0},
+        {"id": "s5", "type": "sketch", "plane": "XY",
+         "entities": [{"type": "rectangle", "id": "r1", "x": 41.0, "y": -23.0, "width": 10.0, "height": 6.0}]}
+    ])
+}
+
+fn rig(app: &mut TestAppContext) -> Option<Rig<'_>> {
+    let (_files, v, s, cx) = open_shell(app, None)?;
+    cx.simulate_resize(gpui::size(px(1600.), px(1100.)));
+    let mut doc = crate::files::new_document();
+    doc.insert("features".into(), features());
+    doc.insert("bodyIds".into(), json!({"f1:0": "body1"}));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    let mut r = Rig { v, s, cx };
+    r.settle();
+    Some(r)
+}
+
+impl Rig<'_> {
+    fn redraw(&mut self) {
+        self.cx.update(|window, _| window.refresh());
+        self.cx.run_until_parked();
+    }
+    fn settle(&mut self) {
+        let v = self.v.clone();
+        wait("the model", self.cx, |cx| {
+            let v = v.read(cx);
+            v.shows_model() && !v.bodies().is_empty()
+        });
+        self.redraw();
+    }
+    /// The `count`th press of a run on `selector`, as Windows reports a double click.
+    fn press(&mut self, selector: &'static str, count: usize) {
+        let at = self.cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn")).center();
+        let button = MouseButton::Left;
+        let modifiers = Modifiers::none();
+        self.cx.simulate_mouse_move(at, None, modifiers);
+        self.cx.simulate_event(MouseDownEvent {
+            position: at,
+            button,
+            modifiers,
+            click_count: count,
+            first_mouse: false,
+        });
+        self.cx.simulate_event(MouseUpEvent { position: at, button, modifiers, click_count: count });
+        self.redraw();
+    }
+    fn double_click(&mut self, selector: &'static str) {
+        self.press(selector, 1);
+        self.press(selector, 2);
+    }
+    /// A single click, then the double click time passing.
+    fn click_and_wait(&mut self, selector: &'static str) {
+        self.press(selector, 1);
+        self.cx.executor().advance_clock(std::time::Duration::from_secs(6));
+        self.redraw();
+    }
+    fn editing(&mut self) -> Option<String> {
+        self.cx.update(|_, cx| self.v.read(cx).editing_step().map(str::to_owned))
+    }
+    fn rows(&mut self) -> Vec<String> {
+        self.cx.update(|_, cx| self.s.read(cx).timeline.rows.keys.clone())
+    }
+    fn radius(&mut self, id: &str) -> f64 {
+        self.cx.update(|_, cx| {
+            let doc = self.v.read(cx).doc().unwrap();
+            crate::tools::feature(doc, id).unwrap()["radius"].as_f64().unwrap()
+        })
+    }
+    fn status(&mut self) -> String {
+        self.cx.update(|_, cx| self.v.read(cx).prompt().unwrap_or_default())
+    }
+    fn open(&mut self, selector: &'static str, id: &str) {
+        self.double_click(selector);
+        assert_eq!((self.editing().as_deref(), self.rows()), (Some(id), vec![id.to_owned()]), "{id} opens");
+    }
+}
+
+#[gpui::test]
+fn a_double_click_opens_any_step_with_nothing_open(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.open("step-f2", "f2");
+    r.click_and_wait("step-f2");
+    assert_eq!((r.editing(), r.rows()), (None, vec![]), "a click on the edited row closes it");
+    r.open("step-s5", "s5");
+}
+
+#[gpui::test]
+fn a_double_click_ends_an_open_fillet_as_enter_and_opens_the_other_step(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.open("step-f3", "f3");
+    r.open("step-f2", "f2");
+    assert_eq!((r.radius("f2"), r.radius("f3")), (2.0, 1.5), "an untouched edit writes nothing");
+
+    r.cx.simulate_keystrokes("3");
+    r.redraw();
+    // The typed radius waits on the engine, then commits and the other step opens.
+    r.double_click("step-f3");
+    let v = r.v.clone();
+    wait("f3 to open", r.cx, |cx| v.read(cx).editing_step() == Some("f3"));
+    r.redraw();
+    assert_eq!((r.rows(), r.radius("f2"), r.radius("f3")), (vec!["f3".to_string()], 3.0, 1.5));
+
+    r.open("step-s5", "s5");
+}
+
+/// The sketch palette takes History's place while a sketch is open, as in FundaCAD 1, so no row is there to click.
+#[gpui::test]
+fn an_open_sketch_has_no_history_and_the_rows_answer_once_it_is_done(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.open("step-s5", "s5");
+    assert!(r.cx.debug_bounds("step-f2").is_none());
+    let v = r.v.clone();
+    r.cx.update(|_, cx| v.update(cx, |v, cx| v.finish_sketch(cx)));
+    r.settle();
+    r.open("step-f2", "f2");
+}
+
+#[gpui::test]
+fn a_fillet_whose_value_enter_refuses_stays_open_and_says_why(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.open("step-f3", "f3");
+    r.cx.simulate_keystrokes("2 +");
+    r.redraw();
+    r.double_click("step-f2");
+    assert_eq!((r.editing().as_deref(), r.rows()), (Some("f3"), vec!["f3".to_string()]));
+    let said = r.status();
+    assert!(said.ends_with(&crate::i18n::t("field.problem.notMeasurement")), "{said}");
+    r.cx.simulate_keystrokes("backspace backspace");
+    r.redraw();
+    r.open("step-f2", "f2");
+    r.settle();
+    assert_eq!(r.radius("f3"), 1.5);
+}
+
+#[gpui::test]
+fn a_click_on_the_edited_row_closes_it_once_its_typed_value_is_answered(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.open("step-f3", "f3");
+    r.cx.simulate_keystrokes("2");
+    r.redraw();
+    // The first click moves the keys off the box, the value typed stays with the edit.
+    r.click_and_wait("step-f3");
+    let v = r.v.clone();
+    wait("the edit to end", r.cx, |cx| v.read(cx).editing_step().is_none());
+    r.redraw();
+    assert_eq!((r.rows(), r.radius("f3")), (vec![], 2.0));
+}

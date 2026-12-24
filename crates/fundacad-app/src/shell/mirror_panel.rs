@@ -7,7 +7,7 @@ use gpui::*;
 use super::Shell;
 use crate::i18n::{self, tr};
 use crate::motion::{hover_bg, hover_wash, pop_in, tinted, Paint, Wash};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, R_SM, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, clear_button, remove_button, text};
 use crate::viewport::mirror::{MirrorView, BASE_PLANES};
 
@@ -137,7 +137,8 @@ impl Shell {
             .id(clear_id.clone())
             .px(px(S_2))
             .py(px(S_0))
-            .rounded(px(R_SM))
+            .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .border_1()
             .child(i18n::t("ui.pickList.clearAll"))
             .map(|d| match has {
@@ -194,7 +195,8 @@ impl Shell {
             .gap(px(S_2))
             .px(px(S_2))
             .py(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .border_1()
             .border_color(transparent_black())
             .child(div().min_w_0().truncate().child(r.clone()))

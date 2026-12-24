@@ -173,7 +173,7 @@ fn own_weight_alone_is_a_study_and_drops_the_untouched_load() {
 fn what_is_in_the_way_is_named() {
     let mut s = bar();
     s.body = None;
-    assert_eq!(s.request().unwrap_err(), "Pick the body to analyse.");
+    assert_eq!(s.request().unwrap_err(), "Pick the body to analyze.");
     let mut s = bar();
     s.loads.clear();
     assert_eq!(s.request().unwrap_err(), "Add a load, or turn on Own weight.");
@@ -222,6 +222,17 @@ fn every_preset_is_one_the_engine_knows() {
     let names: Vec<&str> = MATERIALS.iter().map(|m| m.name).collect();
     assert_eq!(names, ["PLA", "PETG", "ABS", "ASA", "PA12 nylon", "PC", "aluminium 6061-T6", "steel S235"]);
     assert_eq!(preset("PC").map(|p| p.yield_), Some(60.));
+}
+
+#[test]
+fn both_spellings_of_aluminum_are_the_one_preset() {
+    let mut study = wall_bracket();
+    for name in ["aluminium 6061-T6", "aluminum 6061-T6"] {
+        assert_eq!(preset(name).map(|p| p.e), Some(69000.));
+        assert_eq!(material_label(name), "aluminum 6061-T6");
+        study["material"] = json!(name);
+        assert_eq!(Setup::from_study(&study).material, "aluminium 6061-T6");
+    }
 }
 
 #[test]

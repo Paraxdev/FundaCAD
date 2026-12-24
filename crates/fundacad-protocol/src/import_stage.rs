@@ -11,7 +11,7 @@ pub fn label(stage: i64) -> &'static str {
     match stage {
         READ => "Reading the file",
         TRANSFER => "Transferring shapes",
-        WALK => "Colours, names and repairs",
+        WALK => "Colors, names and repairs",
         BUILD => "Building the parts",
         STORE => "Saving the geometry",
         _ => "Importing",

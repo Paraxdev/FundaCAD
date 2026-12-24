@@ -265,7 +265,7 @@ pub fn handle(ctx: &mut Ctx, f: &Mechanism) -> FResult {
         let reason = match drive {
             Some(_) => format!("mechanism: {motions} left free besides the drive, {} can still move", listed(&names)),
             None => format!(
-                "mechanism: no drive, the joints were closed as modelled and {motions} left free, {} can still move",
+                "mechanism: no drive, the joints were closed as modeled and {motions} left free, {} can still move",
                 listed(&names)
             ),
         };

@@ -77,9 +77,14 @@ fn the_key_light_shines_from_where_it_is_aimed() {
         (l, l.lights.unwrap().as_slice().iter().map(|l| l.direction).collect::<Vec<_>>())
     };
     let ((a, lit_a), (b, lit_b)) = (at(-35.0, 25.0), at(110.0, 62.5));
-    assert_eq!((a.sun_dir, b.sun_dir), (key_direction(-35.0, 25.0), key_direction(110.0, 62.5)));
-    assert_eq!(lit_a, [key_direction(-35.0, 25.0), fill_direction()]);
-    assert_eq!(lit_b, [key_direction(110.0, 62.5), fill_direction()]);
+    // The compiler works out some of these angles itself, which can round the last digit the other way.
+    let same = |got: &[[f32; 3]], want: &[[f32; 3]]| {
+        let close = got.iter().flatten().zip(want.iter().flatten()).all(|(g, w)| (g - w).abs() < 1e-6);
+        assert!(got.len() == want.len() && close, "{got:?} is not {want:?}");
+    };
+    same(&[a.sun_dir, b.sun_dir], &[key_direction(-35.0, 25.0), key_direction(110.0, 62.5)]);
+    same(&lit_a, &[key_direction(-35.0, 25.0), fill_direction()]);
+    same(&lit_b, &[key_direction(110.0, 62.5), fill_direction()]);
     assert!(a != b, "a changed look restarts the trace");
 }
 

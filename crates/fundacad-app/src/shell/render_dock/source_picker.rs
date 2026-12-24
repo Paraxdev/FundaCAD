@@ -118,7 +118,7 @@ pub fn loose(cx: &App) -> Option<(End, (f32, f32))> {
 /// What feeds the input `what` stands for.
 fn plugged<'a>(g: &'a Graph, what: &For) -> Option<&'a Node> {
     let For::Input { to, input, .. } = what else { return None };
-    g.node(g.node(to)?.links.get(input)?)
+    shader_source::source(g, to, input)
 }
 
 /// The tiles whose name holds `query`, by group. The first group, what needs no new node, has no name.
@@ -198,7 +198,7 @@ pub fn edit_of(g: &Graph, what: &For, tile: &Tile) -> Option<Edit> {
             (!same).then(|| Edit::Plug { kind: kind.to_string(), to: to.clone(), input: input.clone() })
         }
         (For::Input { to, input, .. } | For::Loose(End::Into(to, input), _), Tile::Node(from)) => {
-            Some(link(from, to, input))
+            Some(link(&shader_source::output_for(g, from, to, input)?, to, input))
         }
         (For::Add(at), Tile::Kind(kind)) => Some(Edit::Add { kind: kind.to_string(), pos: *at }),
         (For::Loose(end, at), Tile::Kind(kind)) => {
@@ -393,6 +393,9 @@ fn thumbs(g: &Graph, material: &str, tiles: &[Tile], cx: &mut App) -> Vec<Option
 
 /// The icon of a node kind, a kind without one of its own gets its group's.
 pub fn glyph(kind: &str) -> SharedString {
+    if kind == "picture" {
+        return "refImage".into();
+    }
     let own = format!("node-{kind}");
     if crate::assets::ships(&format!("icons/forge/{own}.svg")) {
         return own.into();
@@ -436,7 +439,7 @@ fn lives(vp: &Entity<Viewport>, cx: &App) -> bool {
         For::Input { to, input, .. } | For::Loose(End::Into(to, input), _) => {
             g.node(to).is_some_and(|n| n.input(input).is_some())
         }
-        For::Loose(End::From(from), _) => g.node(from).is_some(),
+        For::Loose(End::From(from), _) => g.gives(from).is_some(),
         For::Add(_) => true,
     };
     seen && there
@@ -576,7 +579,7 @@ fn tile(t: &Theme, l: Look, tile: &Tile, k: usize, vp: &Entity<Viewport>) -> Any
         .squircle()
         .bg(t.field_bg)
         .map(|d| match (l.pic, l.held) {
-            (Some(pic), _) => d.child(img(pic).size_full().rounded(px(PIC_R)).object_fit(ObjectFit::Cover)),
+            (Some(pic), _) => d.child(img(pic).size_full().rounded(px(PIC_R)).squircle().object_fit(ObjectFit::Cover)),
             (_, Some(Held::Colour(c))) => d.bg(rgb(c)),
             (_, Some(Held::Number(v))) => d.child(text(t, FS_SMALL).text_color(t.text_dim).child(format!("{v:.2}"))),
             _ => d.child(icon(&l.mark, 20., t.text_mute)),

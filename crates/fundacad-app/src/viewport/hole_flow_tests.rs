@@ -1,0 +1,201 @@
+use super::*;
+
+/// The middle of the turned box's top, which is level, so X and Y run along the world's.
+const TOP: DVec3 = DVec3::new(7.0, -4.0, 13.0);
+
+fn points(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Vec<DVec3> {
+    let id = running(v, cx).expect("a running hole").0;
+    held(&step(v, cx, &id))
+}
+
+fn held(f: &Value) -> Vec<DVec3> {
+    serde_json::from_value::<Vec<[f64; 3]>>(f["points"].clone()).unwrap().into_iter().map(DVec3::from_array).collect()
+}
+
+#[track_caller]
+fn at(got: DVec3, want: DVec3) {
+    assert!(got.distance(want) < 2e-3, "{got} is not {want}");
+}
+
+fn on_screen(v: &Entity<Viewport>, cx: &mut VisualTestContext, p: DVec3) -> Point<Pixels> {
+    cx.update(|_, cx| v.read(cx).to_screen(p.as_vec3()).unwrap())
+}
+
+fn typed(v: &Entity<Viewport>, cx: &mut VisualTestContext, field: &'static str, value: &str) {
+    chip(v, cx, field);
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_input(value);
+    keys(v, cx, "tab");
+}
+
+fn press(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+}
+
+fn drag_to(cx: &mut VisualTestContext, at: Point<Pixels>, mods: Modifiers) {
+    cx.simulate_mouse_move(at, Some(MouseButton::Left), mods);
+}
+
+fn release(v: &Entity<Viewport>, cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    settled(v, cx);
+}
+
+fn ok(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| v.update(cx, |v, cx| v.finish(true, cx)));
+    settled(v, cx);
+}
+
+/// A Hole with one spot at `TOP` moved by `off`, its tool running.
+fn begun(v: &Entity<Viewport>, cx: &mut VisualTestContext, off: DVec3) -> Value {
+    load(v, cx, doc(&[]));
+    let was = features(v, cx);
+    start(v, cx, "hole");
+    let p = on_screen(v, cx, TOP + off);
+    click(v, cx, p);
+    if points(v, cx).is_empty() {
+        click(v, cx, p);
+    }
+    let got = points(v, cx);
+    assert_eq!(got.len(), 1);
+    assert!(got[0].distance(TOP + off) < 0.1, "{got:?}");
+    was
+}
+
+#[gpui::test]
+fn a_holes_place_is_typed_from_the_face_centre_and_centred(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let was = begun(&v, cx, DVec3::new(6.0, 2.0, 0.0));
+    typed(&v, cx, "inspector-field:hole.x", "5");
+    typed(&v, cx, "inspector-field:hole.y", "-3.5");
+    at(points(&v, cx)[0], TOP + DVec3::new(5.0, -3.5, 0.0));
+
+    // The button wins over a field that still has the focus and its old number.
+    chip(&v, cx, "inspector-field:hole.x");
+    chip(&v, cx, "hole-centre");
+    at(points(&v, cx)[0], TOP);
+    keys(&v, cx, "tab");
+    at(points(&v, cx)[0], TOP);
+
+    typed(&v, cx, "inspector-field:hole.x", "-4");
+    let id = running(&v, cx).unwrap().0;
+    ok(&v, cx);
+    assert_eq!(running(&v, cx), None);
+    at(held(&step(&v, cx, &id))[0], TOP - DVec3::X * 4.0);
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+
+    begun(&v, cx, DVec3::new(6.0, 2.0, 0.0));
+    chip(&v, cx, "hole-centre");
+    keys(&v, cx, "escape");
+    assert_eq!((running(&v, cx), features(&v, cx)), (None, was));
+
+    begun(&v, cx, DVec3::new(6.0, 2.0, 0.0));
+    chip(&v, cx, "hole-centre");
+    other_document_ends_the_tool(&v, cx);
+    assert!(cx.debug_bounds("hole-centre").is_none());
+}
+
+#[gpui::test]
+fn only_the_first_hole_is_typed_and_a_reopened_one_measures_from_the_same_centre(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    begun(&v, cx, DVec3::new(6.0, 2.0, 0.0));
+    let second = on_screen(&v, cx, TOP + DVec3::new(-6.0, -4.0, 0.0));
+    click(&v, cx, second);
+    let two = points(&v, cx);
+    assert_eq!(two.len(), 2);
+    typed(&v, cx, "inspector-field:hole.y", "4");
+    let now = points(&v, cx);
+    at(now[0], DVec3::new(two[0].x, TOP.y + 4.0, TOP.z));
+    assert_eq!(now[1], two[1]);
+    let id = running(&v, cx).unwrap().0;
+    ok(&v, cx);
+    let was = features(&v, cx);
+
+    assert!(open_step(&v, cx, &id));
+    typed(&v, cx, "inspector-field:hole.x", "3");
+    at(points(&v, cx)[0], TOP + DVec3::new(3.0, 4.0, 0.0));
+    ok(&v, cx);
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+}
+
+#[gpui::test]
+fn a_spot_is_dragged_along_the_face_and_a_still_press_drops_it(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let was = begun(&v, cx, DVec3::new(6.0, 2.0, 0.0));
+    chip(&v, cx, "hole-centre");
+    let (from, to) = (on_screen(&v, cx, TOP), on_screen(&v, cx, TOP + DVec3::new(-7.03, 5.04, 0.0)));
+    press(cx, from);
+    assert!(points(&v, cx) == [TOP]);
+    drag_to(cx, to, Modifiers::control());
+    let free = points(&v, cx)[0];
+    assert!(free.distance(TOP + DVec3::new(-7.03, 5.04, 0.0)) < 2e-2, "{free}");
+    drag_to(cx, to, Modifiers::default());
+    let snapped = points(&v, cx)[0];
+    let grid = cx.update(|_, cx| {
+        let wpp = v.read(cx).world_per_px(TOP.as_vec3()).unwrap();
+        crate::viewport::gizmo::feel::step(crate::viewport::gizmo::Kind::Move, wpp, false)
+    });
+    for (got, want) in [(snapped.x - TOP.x, -7.03), (snapped.y - TOP.y, 5.04)] {
+        assert!((got - want).abs() <= grid / 2.0 + 0.03 && (got / grid - (got / grid).round()).abs() < 1e-3, "{got}");
+    }
+    assert_eq!(snapped.z, TOP.z);
+    release(&v, cx, to);
+    assert_eq!(points(&v, cx), [snapped]);
+    let id = running(&v, cx).unwrap().0;
+
+    // Off the spot nothing is held: the drag boxes, and leaves the hole alone.
+    let clear = on_screen(&v, cx, TOP + DVec3::new(9.0, -4.0, 0.0));
+    press(cx, clear);
+    drag_to(cx, to, Modifiers::default());
+    assert_eq!(points(&v, cx), [snapped]);
+    release(&v, cx, to);
+    assert_eq!(points(&v, cx), [snapped]);
+
+    ok(&v, cx);
+    assert_eq!(held(&step(&v, cx, &id)), [snapped]);
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+
+    begun(&v, cx, DVec3::new(6.0, 2.0, 0.0));
+    let spot = points(&v, cx)[0];
+    let on = on_screen(&v, cx, spot);
+    click(&v, cx, on);
+    assert_eq!(points(&v, cx), []);
+}
+
+#[gpui::test]
+fn esc_in_a_drag_puts_the_spot_back_and_another_document_lets_it_go(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let was = begun(&v, cx, DVec3::new(6.0, 2.0, 0.0));
+    let spot = points(&v, cx);
+    let (from, to) = (on_screen(&v, cx, spot[0]), on_screen(&v, cx, TOP + DVec3::new(-5.0, 1.0, 0.0)));
+    press(cx, from);
+    drag_to(cx, to, Modifiers::default());
+    assert_ne!(points(&v, cx), spot);
+    keys(&v, cx, "escape");
+    assert_eq!(points(&v, cx), spot);
+    drag_to(cx, from + point(px(30.), px(0.)), Modifiers::default());
+    release(&v, cx, to);
+    assert_eq!(points(&v, cx), spot);
+    keys(&v, cx, "escape");
+    assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()));
+
+    begun(&v, cx, DVec3::new(6.0, 2.0, 0.0));
+    press(cx, from);
+    drag_to(cx, to, Modifiers::default());
+    undo(&v, cx);
+    assert_eq!((running(&v, cx), features(&v, cx)), (None, was));
+    release(&v, cx, to);
+
+    begun(&v, cx, DVec3::new(6.0, 2.0, 0.0));
+    press(cx, from);
+    drag_to(cx, to, Modifiers::default());
+    other_document_ends_the_tool(&v, cx);
+    drag_to(cx, from, Modifiers::default());
+    cx.simulate_mouse_up(from, MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(features(&v, cx), json!([]));
+}

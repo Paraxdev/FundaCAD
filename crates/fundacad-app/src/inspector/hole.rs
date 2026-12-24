@@ -102,6 +102,14 @@ fn standard_dims(hole_type: &str, standard: Option<&str>, size: Option<&str>, fi
     out
 }
 
+/// The bore a hole is made with: its own diameter, else what its standard says.
+pub fn diameter(f: &Value) -> f64 {
+    let s = |k: &str| f.get(k).and_then(Value::as_str);
+    let own = f.get("diameter").and_then(Value::as_f64).filter(|d| *d > 0.);
+    let std = || get(&standard_dims(s("holeType").unwrap_or("simple"), s("standard"), s("size"), s("fit")), "diameter");
+    own.or_else(std).unwrap_or(3.)
+}
+
 fn round2(v: f64) -> f64 {
     (v * 100.).round() / 100.
 }

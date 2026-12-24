@@ -30,6 +30,7 @@ impl std::fmt::Debug for Rgba {
 fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, Refusal> {
     let format = match super::sniff(bytes) {
         Some("image/png") => ImageFormat::Png,
+        Some("image/webp") => ImageFormat::WebP,
         Some(_) => ImageFormat::Jpeg,
         None => return Err(Refusal::Type),
     };

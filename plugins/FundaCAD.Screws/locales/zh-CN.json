@@ -81,7 +81,6 @@
   "form.notNumber": "不是数字",
   "form.partType": "{part}类型",
   "form.problemsMore": "{first}，另有 {count} 项",
-  "form.ready": "创建所需的内容都已齐全。",
   "form.refusal": "{label}：{why}",
   "form.save": "保存更改",
   "insert.couldNot": "无法插入 {name}",

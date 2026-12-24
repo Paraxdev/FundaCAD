@@ -6,6 +6,7 @@ mod canvas_menu;
 mod geometry;
 mod history;
 mod history_menu;
+mod hole_offset;
 mod inspect;
 mod inspector;
 #[cfg(test)]
@@ -16,6 +17,8 @@ mod items_params;
 #[path = "items_params_tests.rs"]
 mod items_params_tests;
 mod light_ui;
+pub mod mac_menu;
+mod mechanism_panel;
 mod mirror_card;
 mod mirror_panel;
 pub mod modal;
@@ -137,7 +140,11 @@ impl Shell {
         })
         .detach();
         // A hidden panel takes its focused field or list out of the window, and no key reaches the bindings from there.
-        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
+        cx.on_focus_lost(window, |this, window, cx| {
+            let rest = crate::home::focus(cx).unwrap_or_else(|| this.focus.clone());
+            window.focus(&rest, cx);
+        })
+        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.rail_cancel(cx);
@@ -231,6 +238,7 @@ impl Shell {
         inspect::install(&viewport, cx);
         stress::install(&viewport, window, cx);
         ref_image::install(&viewport, cx);
+        render_dock::picture_node::install(&viewport);
         light_ui::install(&viewport, cx);
         crate::plugins::install(&viewport, window, cx);
         let mut shell = Self {
@@ -294,6 +302,10 @@ impl Shell {
         texts.extend(self.total_texts(cx));
         texts.extend(self.radial_texts(cx));
         texts.extend(self.text_row_texts(cx));
+        // A field the step leaves out keeps its input too, or a typed value next to it would take the focus from it.
+        for (key, text) in self.number_row_texts(cx) {
+            texts.entry(key).or_insert(text);
+        }
         let stale: Vec<String> =
             self.fields.keys().filter(|k| !texts.contains_key(*k) && !params.contains_key(*k)).cloned().collect();
         for key in stale {
@@ -623,11 +635,11 @@ impl Render for Shell {
                     .children(dock),
             )
             .children(self.history_menu(t, cx))
-            .children(self.transfer_modal(t, cx))
+            .children(self.transfer_modal(t, window, cx))
             .children(crate::prefs::view(cx))
             .children(crate::prefs::shortcuts::view(cx))
             .child(frost_flush(self.viewport.clone()))
-            .child(crate::files::drop::hint(t))
+            .child(crate::files::drop::hint(t, self.drop_says(cx)))
             .children(crate::diag::view(cx))
             .children(render_dock::source_picker::view(t, &self.viewport, window, cx))
             .child(self.bench.overlay.clone())

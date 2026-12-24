@@ -29,11 +29,16 @@ pub(super) struct Timeline {
     pub list: ScrollHandle,
     /// The row the list scrolls to on its next draw.
     pub reveal: Cell<Option<String>>,
+    /// The row last scrolled to, kept in view as the busy chip takes room from the list.
+    pub revealed: RefCell<Option<String>>,
+    pub chip_drawn: Cell<bool>,
     /// The document the rows were drawn from, shared with the drag callbacks.
     pub doc: Rc<Doc>,
     pub clicks: Clicks,
     /// Closes the edited row once the double click time has passed with no second click.
     pub closer: Option<Task<()>>,
+    /// Opens or closes a step once the value the running edit holds is answered.
+    pub waiting: Option<Subscription>,
     /// The last `related` worked out: the document, the seeds and the rows.
     pub related_memo: RefCell<Option<RelatedMemo>>,
     /// How long the running rebuild has taken, for the busy chip.
@@ -50,6 +55,16 @@ impl Timeline {
     pub fn toggle_related(&mut self) {
         self.related_off = !self.related_off;
         crate::settings::write(RELATED_KEY, &!self.related_off);
+    }
+
+    /// Whether the list's child was in view when last drawn.
+    pub fn in_view(&self, at: usize) -> bool {
+        let (list, shift) = (self.list.bounds(), self.list.offset().y);
+        // A row scrolled to sits flush with the edge, where rounding can put it a hair outside.
+        let slack = px(0.5);
+        self.list
+            .bounds_for_item(at)
+            .is_some_and(|row| row.top() + shift + slack >= list.top() && row.bottom() + shift <= list.bottom() + slack)
     }
 
     /// The related filter and the busy clock are the window's, the rest starts anew with a document.
@@ -498,15 +513,19 @@ impl Shell {
         self.timeline.closer = None;
         self.timeline.menu = None;
         let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
+        // Before the open, so a value box it opens keeps the keys.
+        window.focus(&self.focus, cx);
         // The edit that stays keeps its row open, the first click of the pair having picked the other one.
         let open = match self.open_step_after_edit(&id, window, cx) {
             Some(_) => Some(id).filter(|id| !self.timeline.rows.keys.contains(id)),
-            None => editing,
+            None => {
+                self.viewport.update(cx, |v, cx| v.focus_value_box(window, cx));
+                editing
+            }
         };
         if let Some(id) = open {
             self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id) };
         }
-        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -523,10 +542,15 @@ impl Shell {
             None => editing,
         };
         if let Some(id) = open {
-            self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
-            self.timeline.reveal.set(Some(id));
+            self.pick_opened(id);
         }
         cx.notify();
+    }
+
+    /// Picks the History row of the step an edit opened. Esc puts back what its fields held through that row.
+    pub(super) fn pick_opened(&mut self, id: String) {
+        self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
+        self.timeline.reveal.set(Some(id));
     }
 
     pub(super) fn click_row(&mut self, id: &str, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -568,25 +592,55 @@ impl Shell {
         }
         if self.viewport.update(cx, |v, cx| v.end_editing(cx)) {
             self.timeline.rows = Rows::default();
+        } else if self.viewport.read(cx).commit_waits() {
+            self.once_answered(window, cx, |s, _, _| s.timeline.rows = Rows::default());
         }
         cx.notify();
     }
 
     /// Opens step `id` for editing once another running edit has ended as Enter would. None while that edit stays,
-    /// as when a value was refused.
+    /// as when a value was refused, or while its value waits on the engine, which opens the step once answered.
     pub(super) fn open_step_after_edit(
         &mut self,
         id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<bool> {
+        self.timeline.waiting = None;
         let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
         if editing.as_deref().is_some_and(|e| e != id) {
-            if !self.popup_enter_fields(window, cx) || !self.viewport.update(cx, |v, cx| v.end_editing(cx)) {
+            if !self.popup_enter_fields(window, cx) {
+                return None;
+            }
+            if !self.viewport.update(cx, |v, cx| v.end_editing(cx)) {
+                if self.viewport.read(cx).commit_waits() {
+                    let id = id.to_owned();
+                    self.once_answered(window, cx, move |s, window, cx| s.canvas_open(&id, window, cx));
+                }
                 return None;
             }
         }
         Some(self.viewport.update(cx, |v, cx| v.open_step(id, window, cx)))
+    }
+
+    /// Runs `then` once the engine has answered the value the running edit holds and that edit has ended.
+    fn once_answered(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let viewport = self.viewport.clone();
+        self.timeline.waiting = Some(cx.observe_in(&viewport, window, move |s, v, window, cx| {
+            if v.read(cx).commit_waits() || s.timeline.waiting.take().is_none() {
+                return;
+            }
+            // Still editing means the engine refused the value.
+            if v.read(cx).editing_step().is_none() {
+                then(s, window, cx);
+                cx.notify();
+            }
+        }));
     }
 
     pub(super) fn open_menu(&mut self, id: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
@@ -763,6 +817,9 @@ impl Shell {
     }
 }
 
+#[cfg(test)]
+#[path = "history_click_tests.rs"]
+mod click_tests;
 #[cfg(test)]
 #[path = "timeline_state_tests.rs"]
 mod tests;

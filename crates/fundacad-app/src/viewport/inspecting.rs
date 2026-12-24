@@ -61,6 +61,8 @@ pub struct Inspecting {
     pub asked: Option<(Card, Asked)>,
     ticket: u64,
     _task: Option<Task<()>>,
+    #[cfg(test)]
+    last_ask: Option<(&'static str, Map<String, Value>)>,
 }
 
 impl Inspecting {
@@ -113,13 +115,13 @@ impl Viewport {
             self.set_display(d, cx);
         }
         self.end_section_aim();
+        if card == Some(Card::Measure) {
+            self.end_pick_run();
+        }
         let i = &mut self.inspect;
         // As FundaCAD 1's measureTool, Measure starts and ends with nothing selected.
         let measure = i.card == Some(Card::Measure) || card == Some(Card::Measure);
         i.card = card;
-        if card == Some(Card::Measure) {
-            self.point_pick = None;
-        }
         i.probes.clear();
         i.probe_faces.clear();
         if i.asked.as_ref().is_some_and(|(c, _)| Some(*c) != card) {
@@ -136,10 +138,10 @@ impl Viewport {
         cx.notify();
     }
 
-    /// The document as a save writes it, with the cut shown now and the user's rollback marker in place of the one a
-    /// running tool's pick or blend handle origin holds.
+    /// The document as a save writes it, with the cut shown now, the user's rollback marker in place of the one a
+    /// running tool's pick or blend handle origin holds, and without the value an untouched drive opened with.
     pub fn doc_for_save(&self) -> Option<std::borrow::Cow<'_, Map<String, Value>>> {
-        if let Some(d) = self.blend_unedited() {
+        if let Some(d) = self.blend_unedited().or_else(|| self.drive_unedited()) {
             return Some(section::for_save(d, self.inspect.section.as_ref()));
         }
         let doc = self.doc()?;
@@ -282,8 +284,18 @@ impl Viewport {
         cx.notify();
     }
 
+    /// The op and fields `ask` was last given, taken.
+    #[cfg(test)]
+    pub(crate) fn take_last_ask(&mut self) -> Option<(&'static str, Map<String, Value>)> {
+        self.inspect.last_ask.take()
+    }
+
     /// Runs an engine check for `card` off the UI thread, a later one replacing it.
     pub fn ask(&mut self, card: Card, op: &'static str, fields: Map<String, Value>, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        {
+            self.inspect.last_ask = Some((op, fields.clone()));
+        }
         let Some(client) = self.session.as_ref().map(|s| s.client.clone()) else {
             self.inspect.asked = Some((card, Asked::Failed(crate::i18n::t("tool.openDocumentFirst"))));
             return cx.notify();

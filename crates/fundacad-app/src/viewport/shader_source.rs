@@ -11,18 +11,32 @@ use super::shader_guide::best_input;
 
 /// The nodes of the graph that could feed `to`'s `input`, the one that does left out.
 pub fn reusable(g: &Graph, to: &str, input: &str) -> Vec<String> {
-    let now = g.node(to).and_then(|n| n.links.get(input));
-    let fits = |n: &&Node| now != Some(&n.id) && g.can_link(&n.id, to, input).is_ok();
+    let now = source(g, to, input).map(|n| &n.id);
+    let fits = |n: &&Node| now != Some(&n.id) && output_for(g, &n.id, to, input).is_some();
     g.nodes.iter().filter(fits).map(|n| n.id.clone()).collect()
+}
+
+/// The node plugged into `to`'s `input`.
+pub fn source<'a>(g: &'a Graph, to: &str, input: &str) -> Option<&'a Node> {
+    g.source_node(g.node(to)?.links.get(input)?)
+}
+
+/// The output of node `id` that suits `to`'s `input` best, as a link names it: one of the input's own kind first.
+pub fn output_for(g: &Graph, id: &str, to: &str, input: &str) -> Option<String> {
+    let want = g.node(to)?.input(input)?.socket;
+    let n = g.node(id)?;
+    let mut outputs = n.outputs();
+    outputs.sort_by_key(|o| o.1 != want);
+    outputs.iter().map(|o| n.reference(o.0)).find(|from| g.can_link(from, to, input).is_ok())
 }
 
 /// The source of `to`'s `input` with every node that feeds nothing but it, none for a source that cannot be deleted.
 pub fn chain(g: &Graph, to: &str, input: &str) -> Vec<String> {
-    let Some(src) = g.node(to).and_then(|n| n.links.get(input)).and_then(|id| g.node(id)) else { return vec![] };
+    let Some(src) = source(g, to, input) else { return vec![] };
     if src.protected() {
         return vec![];
     }
-    let links = g.links();
+    let links = wires(g);
     let mut gone = vec![src.id.clone()];
     loop {
         let more = g.nodes.iter().map(|n| &n.id).find(|id| {
@@ -38,8 +52,14 @@ pub fn chain(g: &Graph, to: &str, input: &str) -> Vec<String> {
 
 /// How many inputs beside `to`'s `input` the node plugged there feeds.
 pub fn other_uses(g: &Graph, to: &str, input: &str) -> usize {
-    let src = g.node(to).and_then(|n| n.links.get(input));
-    g.links().iter().filter(|(from, t, i)| Some(from) == src && !(t == to && i == input)).count()
+    let src = source(g, to, input).map(|n| &n.id);
+    wires(g).iter().filter(|(from, t, i)| Some(from) == src && !(t == to && i == input)).count()
+}
+
+/// Every link with the id of the node it comes from, whichever output it names.
+fn wires(g: &Graph) -> Vec<(String, String, String)> {
+    let id = |from: String| g.source_node(&from).map_or(from.clone(), |n| n.id.clone());
+    g.links().into_iter().map(|(from, to, input)| (id(from), to, input)).collect()
 }
 
 /// Plugs a new `kind` node into `to`'s `input`. What fed it goes when it fed nothing else, and hands on the settings
@@ -47,7 +67,7 @@ pub fn other_uses(g: &Graph, to: &str, input: &str) -> usize {
 pub fn plug(g: &mut Graph, kind: &str, to: &str, input: &str) -> Result<(), String> {
     let mut next = g.clone();
     let n = next.node(to).ok_or("no such node")?.clone();
-    let old = n.links.get(input).and_then(|id| next.node(id)).cloned();
+    let old = source(&next, to, input).cloned();
     let freed = old.as_ref().is_some_and(|_| other_uses(&next, to, input) == 0);
     let id = next.add(kind, (n.pos.0, n.pos.1)).ok_or("no such node")?;
     next.link(&id, to, input).map_err(|e| format!("{e:?}"))?;
@@ -115,7 +135,7 @@ fn within(v: &Value, lo: f32, hi: f32) -> Option<Value> {
 /// The loose end of a wire let go over nothing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum End {
-    /// Pulled off this node's output.
+    /// Pulled off this output, as a link names it.
     From(String),
     /// Pulled off this node's input.
     Into(String, String),
@@ -126,7 +146,7 @@ pub fn takes(g: &Graph, end: &End) -> Vec<&'static str> {
     let kinds = super::shader_graph::addable();
     match end {
         End::From(from) => {
-            let Some(gives) = g.node(from).and_then(Node::output) else { return vec![] };
+            let Some(gives) = g.gives(from) else { return vec![] };
             let takes = |k: &&str| {
                 let inputs = super::shader_graph::spec(k).map(|s| s.inputs).unwrap_or_default();
                 inputs.iter().any(|i| conversion(gives, i.socket).is_some() && shown_at_first(k, i.key))
@@ -152,14 +172,14 @@ pub fn add_on(g: &mut Graph, kind: &str, end: &End, at: (f32, f32)) -> Result<()
     let id = next.add(kind, (0.0, 0.0)).ok_or("no such node")?;
     let socket = match end {
         End::From(from) => {
-            let gives = next.node(from).and_then(Node::output).ok_or("the wire carries nothing")?;
+            let gives = next.gives(from).ok_or("the wire carries nothing")?;
             let input = best_input(&next, &id, gives).ok_or("no input takes the wire")?;
             next.link(from, &id, input).map_err(|e| format!("{e:?}"))?;
             next.node(&id).and_then(|n| layout::input_socket(n, input))
         }
         End::Into(to, input) => {
             next.link(&id, to, input).map_err(|e| format!("{e:?}"))?;
-            next.node(&id).and_then(layout::output_socket)
+            layout::wire_start(&next, &id)
         }
     };
     let (x, y) = socket.ok_or("no socket")?;

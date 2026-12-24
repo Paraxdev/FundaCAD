@@ -43,6 +43,7 @@ impl StressPanel {
                     .border_l(px(3.))
                     .border_color(warn)
                     .rounded(px(R_XS))
+                    .squircle()
                     .bg(warn.alpha(0.08))
                     .child(text(t, FS_SMALL).flex_1().text_color(warn.mix(0.6, t.text)).child(words))
                     .child(

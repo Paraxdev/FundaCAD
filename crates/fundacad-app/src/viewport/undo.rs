@@ -18,6 +18,15 @@ pub struct UndoStack {
     undone: Vec<Step>,
     /// The key the last step can still take more changes under.
     open: Option<String>,
+    mark: Option<Mark>,
+    /// The redo the last step dropped and how much of it was out of reach, until anything else happens.
+    dropped: Option<(Vec<Step>, usize)>,
+}
+
+/// How deep both lists were when a session began, neither undo nor redo goes past it.
+struct Mark {
+    done: usize,
+    undone: usize,
 }
 
 impl UndoStack {
@@ -28,10 +37,26 @@ impl UndoStack {
         }
         if self.done.len() == LIMIT {
             self.done.remove(0);
+            if let Some(m) = &mut self.mark {
+                m.done = m.done.saturating_sub(1);
+            }
         }
         self.done.push(Step { doc: before, key: key.clone(), label });
-        self.undone.clear();
+        let below = self.mark.as_mut().map_or(0, |m| std::mem::take(&mut m.undone));
+        self.dropped = Some((std::mem::take(&mut self.undone), below));
         self.open = key;
+    }
+
+    /// Starts a session undo cannot leave.
+    pub fn hold(&mut self) {
+        self.mark = Some(Mark { done: self.done.len(), undone: self.undone.len() });
+        self.dropped = None;
+        self.open = None;
+    }
+
+    pub fn release(&mut self) {
+        self.mark = None;
+        self.dropped = None;
     }
 
     /// The key the last step still folds changes into.
@@ -51,19 +76,56 @@ impl UndoStack {
             return None;
         }
         self.open = None;
-        self.done.pop().map(|s| s.doc)
+        let step = self.done.pop()?;
+        self.bring_back_redo();
+        Some(step.doc)
+    }
+
+    fn bring_back_redo(&mut self) {
+        if let Some((undone, below)) = self.dropped.take() {
+            self.undone = undone;
+            if let Some(m) = &mut self.mark {
+                m.undone = below;
+            }
+        }
+    }
+
+    /// Changes what the last step under `key` left behind, in every step made after it. `gone` drops that step, which
+    /// then changed nothing.
+    pub fn amend(&mut self, key: &str, gone: bool, f: impl Fn(&mut Doc)) {
+        let Some(at) = self.done.iter().rposition(|s| s.key.as_deref() == Some(key)) else { return };
+        self.done[at + 1..].iter_mut().for_each(|s| f(&mut s.doc));
+        if !gone {
+            return;
+        }
+        self.done.remove(at);
+        if let Some(m) = self.mark.as_mut().filter(|m| at < m.done) {
+            m.done -= 1;
+        }
+        if at == self.done.len() {
+            self.open = None;
+            self.bring_back_redo();
+        }
     }
 
     /// The document to go back to, given the one shown now.
     pub fn undo(&mut self, now: Doc) -> Option<Doc> {
+        if !self.can_undo() {
+            return None;
+        }
         let step = self.done.pop()?;
+        self.dropped = None;
         self.undone.push(Step { doc: now, key: step.key, label: step.label });
         self.open = None;
         Some(step.doc)
     }
 
     pub fn redo(&mut self, now: Doc) -> Option<Doc> {
+        if !self.can_redo() {
+            return None;
+        }
         let step = self.undone.pop()?;
+        self.dropped = None;
         self.done.push(Step { doc: now, key: step.key, label: step.label });
         self.open = None;
         Some(step.doc)
@@ -71,7 +133,11 @@ impl UndoStack {
 
     /// The words of the step an undo or a redo would take, given the document shown now, as "Fillet 2".
     pub fn label(&self, undo: bool, now: &Doc) -> Option<String> {
-        let step = if undo { self.done.last() } else { self.undone.last() }?;
+        let step = if undo {
+            self.done.last().filter(|_| self.can_undo())
+        } else {
+            self.undone.last().filter(|_| self.can_redo())
+        }?;
         Some(step.label.clone().unwrap_or_else(|| {
             let (before, after) = if undo { (&step.doc, now) } else { (now, &step.doc) };
             crate::timeline::labels::step_label(before, after)
@@ -79,11 +145,11 @@ impl UndoStack {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.done.is_empty()
+        self.done.len() > self.mark.as_ref().map_or(0, |m| m.done)
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.undone.is_empty()
+        self.undone.len() > self.mark.as_ref().map_or(0, |m| m.undone)
     }
 }
 

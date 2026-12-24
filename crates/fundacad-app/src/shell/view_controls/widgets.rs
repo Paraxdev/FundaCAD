@@ -5,8 +5,8 @@ use gpui::*;
 
 use crate::motion::{self, glass_in, hover_bg, mix, Transition};
 use crate::theme::{
-    Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_PILL, S_1, S_2, S_3, W_MEDIUM,
-    W_SEMIBOLD,
+    inner_radius, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_LG, R_MD, R_PILL, S_0, S_1,
+    S_2, S_3, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::{icon, solid_card, text};
 
@@ -90,7 +90,8 @@ pub fn toggle(
     let (off, accent, knob) = (t.control_edge, t.accent, t.on_accent);
     let track = div().w(px(28.)).h(px(16.)).flex_none().p(px(2.)).rounded(px(R_PILL));
     let track = motion::toggle(SharedString::from(format!("{id}-track")), on, track, move |d, m| {
-        d.bg(mix(off, accent, m.on)).child(div().ml(px(12. * m.on)).size(px(12.)).rounded(px(R_PILL)).bg(knob))
+        d.bg(mix(off, accent, m.on))
+            .child(div().ml(px(12. * m.on)).size(px(12.)).rounded(px(R_PILL)).squircle().bg(knob))
     });
     let el = row(t, ElementId::Name(id)).justify_between().child(div().flex_1().child(label.into())).child(track);
     if enabled {
@@ -137,7 +138,7 @@ pub fn wide(t: &Theme, id: &'static str, glyph: Option<&str>, label: &str, ghost
         .items_center()
         .justify_center()
         .gap(px(S_2))
-        .rounded(px(R_MD))
+        .rounded(px(R_LG))
         .squircle()
         .font_weight(W_MEDIUM)
         .cursor_pointer()
@@ -149,7 +150,7 @@ pub fn wide(t: &Theme, id: &'static str, glyph: Option<&str>, label: &str, ghost
 
 /// FundaCAD 1's Tabs: a segmented strip across the popover's top, one `tab` per choice.
 pub fn tab_bar(t: &Theme) -> Div {
-    div().flex().gap(px(2.)).p(px(2.)).mb(px(S_1)).rounded(px(R_MD)).bg(t.raised)
+    div().flex().gap(px(2.)).p(px(2.)).mb(px(S_1)).rounded(px(R_MD)).squircle().bg(t.raised)
 }
 
 pub fn tab(t: &Theme, id: &'static str, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
@@ -160,7 +161,8 @@ pub fn tab(t: &Theme, id: &'static str, label: impl Into<SharedString>, on: bool
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(R_MD - 2.))
+        .rounded(px(inner_radius(R_MD, S_0)))
+        .squircle()
         .cursor_pointer()
         .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
         .text_color(if on { t.accent_hot } else { t.text_dim })

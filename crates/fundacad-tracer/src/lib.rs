@@ -15,12 +15,21 @@ pub mod graph_preview;
 pub mod lamps;
 pub mod material;
 pub mod oidn;
+pub use gpu::pictures_entry;
+pub mod pictures;
 pub mod scene;
 pub mod selfcheck;
 pub mod wire;
 
 /// The material graph interpreter, which the viewport's studio shader shares.
-pub const GRAPH_WGSL: &str = include_str!("graph.wgsl");
+/// The host declares `graph_pictures`, a `texture_2d_array<f32>` of [`pictures::upload`].
+pub const GRAPH_WGSL: &str = concat!(include_str!("graph.wgsl"), "\n", include_str!("picture.wgsl"));
+/// The same without the Picture op, for a kernel that draws none.
+pub(crate) const GRAPH_PLAIN_WGSL: &str = concat!(include_str!("graph.wgsl"), "\n", include_str!("no_picture.wgsl"));
+/// The op of a program's Picture node.
+pub const GRAPH_PICTURE_OP: f32 = 14.0;
+/// The color of a thin film, for the tracer and the studio view alike.
+pub const FILM_WGSL: &str = include_str!("film.wgsl");
 
 pub use bloom::Bloom;
 pub use denoise::{Denoiser, Engine, Quality, Tuning};

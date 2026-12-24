@@ -152,7 +152,7 @@ steps = [
   { click_css = "#prefs-theme" },
   { wait = 300 },
 ]
-show = "Preferences on its Appearance page, the page list showing the pages of today (Accessibility and Updates are recent) and the theme choice with Colour-Blind Safe."
+show = "Preferences on its Appearance page, the page list showing the pages of today (Accessibility and Updates are recent) and the theme choice with Color-Blind Safe."
 alt = "Appearance page of Preferences"
 uses = ["manual/docs/reference/preferences.md"]
 
@@ -193,6 +193,6 @@ frames = [
   { steps = [{ mouse = "down", at = [1000, 900], button = "right" }, { mouse = "move", by = [30, 0], steps = 4 }, { mouse = "up", button = "right" }], hold = 400 },
   { steps = [{ mouse = "down", at = [1000, 900], button = "right" }, { mouse = "move", by = [-30, 0], steps = 4 }, { mouse = "up", button = "right" }], repeat = 8 },
 ]
-show = "A part turning in the viewport as the right button is dragged (about 17 frames, 800 wide), view cube and axis colours as today."
+show = "A part turning in the viewport as the right button is dragged (about 17 frames, 800 wide), view cube and axis colors as today."
 alt = "A part turning in the viewport as the right button is dragged"
 uses = ["manual/docs/reference/shortcuts.md"]

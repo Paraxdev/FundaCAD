@@ -43,9 +43,9 @@ pub(super) fn picture(shown: Shown<Arc<RenderImage>>, color: u32, radius: f32, t
     match shown {
         Shown::Image(i) | Shown::Held(i) => {
             // Note: in the flow an image takes the height of its own ratio, not the frame's.
-            frame
-                .bg(rgb(BALL_BACKDROP))
-                .child(img(i).absolute().inset_0().size_full().rounded(px(radius)).object_fit(ObjectFit::Cover))
+            frame.bg(rgb(BALL_BACKDROP)).child(
+                img(i).absolute().inset_0().size_full().rounded(px(radius)).squircle().object_fit(ObjectFit::Cover),
+            )
         }
         Shown::Dot => frame.border_1().border_color(t.line).bg(rgb(color)),
     }

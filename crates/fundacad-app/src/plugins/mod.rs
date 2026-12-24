@@ -22,6 +22,7 @@ mod organic;
 pub mod package;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod printing;
+pub(crate) use printing::project;
 mod running;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 #[cfg(test)]

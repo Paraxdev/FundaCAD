@@ -20,19 +20,19 @@ Z up, model units are mm.
 
 | What        | Value                                                                                                  |
 | ----------- | ------------------------------------------------------------------------------------------------------ |
-| Ball        | radius 10, centre (0, 0, 10), so it sits on the floor; the material is `feed::page_material` unchanged |
+| Ball        | radius 10, center (0, 0, 10), so it sits on the floor; the material is `feed::page_material` unchanged |
 | Floor       | checker of 6 mm cells, 24 cells across, sRGB `#5a5e64` and `#464a50`, roughness 0.8                    |
 | Sweep       | bends up at y 30 with radius 25 into a `#464a50` back wall up to z 120                                 |
-| Camera      | fov 28, target the ball centre, distance 56, 14 degrees above the floor, looking along +Y              |
+| Camera      | fov 28, target the ball center, distance 56, 14 degrees above the floor, looking along +Y              |
 | Background  | sRGB `#2e3237` for rays that miss                                                                      |
-| Key lamp    | area 30 x 30 at (-40, -30, 55), power 0.2, colour (1, 0.98, 0.95)                                      |
-| Fill lamp   | area 20 x 40 at (45, -20, 20), power 0.05, colour (0.85, 0.9, 1)                                       |
+| Key lamp    | area 30 x 30 at (-40, -30, 55), power 0.2, color (1, 0.98, 0.95)                                      |
+| Fill lamp   | area 20 x 40 at (45, -20, 20), power 0.05, color (0.85, 0.9, 1)                                       |
 | Rim lamp    | area 40 x 15 at (10, 60, 50), power 0.1, white                                                         |
 | Sun         | none, an empty `Lights` list                                                                           |
 | Environment | Studio room at intensity 0.03, 12 bounces                                                              |
 | Picture     | 128 x 128 px, 256 samples, `Quality::Standard` denoise (OIDN when installed, else the a trous filter)  |
 
-All lamps aim at the ball centre. The ball's radius is 0.36 of the frame side. 128 px covers the 56 px picked preview at
+All lamps aim at the ball center. The ball's radius is 0.36 of the frame side. 128 px covers the 56 px picked preview at
 2x scale and the 36 px tile at 3x. At 128 samples the filter leaves blotches on chrome, 256 is clean. No bloom, it only
 smears at this size.
 

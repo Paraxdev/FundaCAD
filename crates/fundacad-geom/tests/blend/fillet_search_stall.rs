@@ -12,7 +12,7 @@ use serde_json::Value;
 
 const LIMIT: Duration = Duration::from_secs(45);
 
-#[test]
+#[test(alone)]
 fn a_round_whose_size_search_retries_a_coarse_boolean_ends_in_time() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fillet_search_stall.json");
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();

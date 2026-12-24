@@ -81,7 +81,6 @@
   "form.notNumber": "No es un número",
   "form.partType": "Tipo ({part})",
   "form.problemsMore": "{first} y {count} más",
-  "form.ready": "Está todo lo necesario para crearlo.",
   "form.refusal": "{label}: {why}",
   "form.save": "Guardar cambios",
   "insert.couldNot": "No se pudo insertar {name}",

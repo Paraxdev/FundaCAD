@@ -7,6 +7,7 @@ fn an_eased_orbit_holds_its_pivot_on_every_frame() {
     let pivot = glam::Vec3::new(30.0, 12.0, -6.0);
     let at = cam.pixel(pivot, size).unwrap();
     let mut m = Motion::default();
+    m.smooth = Some(SMOOTH_TIME);
     m.orbit_about(&cam, pivot, glam::Vec2::new(180.0, -60.0), size.y);
     let t0 = Instant::now();
     let mut frames = 0;
@@ -85,6 +86,7 @@ fn reduced_motion_lands_at_once() {
 fn a_gesture_eases_onto_its_goal_and_stops() {
     let mut cam = Camera::default();
     let mut m = Motion::default();
+    m.smooth = Some(SMOOTH_TIME);
     m.goal(&cam).orbit(glam::Vec2::new(100.0, 0.0), 785.0);
     let want = cam.yaw - 100.0 * (2.0 * PI / 785.0);
     let t0 = Instant::now();
@@ -180,6 +182,7 @@ fn a_hard_flight_is_locked_until_it_lands() {
 fn halting_drops_an_easing_orbit_where_the_view_is() {
     let mut cam = Camera::default();
     let mut m = Motion::default();
+    m.smooth = Some(SMOOTH_TIME);
     m.orbit_about(&cam, Vec3::ZERO, glam::Vec2::new(300.0, 0.0), 600.0);
     m.step(&mut cam, Instant::now(), false);
     assert!(m.orbiting() && m.moving());

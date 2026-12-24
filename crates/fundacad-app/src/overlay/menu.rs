@@ -450,6 +450,7 @@ pub fn card(t: &Theme) -> Div {
         .min_w(px(168.))
         .p(px(FLOAT_LIST_PAD))
         .rounded(px(FLOAT_TILE_RADIUS))
+        .squircle()
         .bg(t.panel)
         .border_1()
         .border_color(transparent_black())
@@ -493,6 +494,7 @@ fn row_element(t: &Theme, id: impl Into<ElementId>, label: &SharedString, look: 
         .px(px(S_4))
         .py(px(S_2 - 2.))
         .rounded(px(MENU_ITEM_RADIUS))
+        .squircle()
         .whitespace_nowrap()
         .when(disabled, |d| d.opacity(0.45))
         .when_some(checked, |d, on| {

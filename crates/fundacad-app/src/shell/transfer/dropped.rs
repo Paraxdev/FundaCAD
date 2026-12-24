@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::import::ImportInto;
 use super::Shell;
-use crate::files::drop::Plan;
+use crate::files::drop::{self, Goes, Plan, Says};
 use crate::i18n::{t, tr};
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
@@ -47,6 +47,30 @@ pub fn home_import(home_shown: bool, opens_one: bool, imports: usize, blank: boo
 }
 
 impl Shell {
+    /// What dropping the files over the window will do, None while there are none.
+    pub(in crate::shell) fn drop_says(&self, cx: &App) -> Option<Says> {
+        let paths = drop::dragged(cx)?;
+        Some(drop::says(paths, self.transfer.modal.is_some(), |plan| self.imports_go(plan, cx)))
+    }
+
+    fn imports_go(&self, plan: &Plan, cx: &App) -> Goes {
+        if let Some(doc) = &plan.open {
+            return Goes::Into(crate::files::shown_name(Some(doc)).to_string());
+        }
+        let f = self.bench.files.read(cx);
+        let v = self.viewport.read(cx);
+        // A mesh opened only to look at holds no document to add to.
+        if v.session_link(f.path()).is_none() {
+            return Goes::New;
+        }
+        let no_steps = |d: &fundacad_client::Doc| d.get("features").and_then(Value::as_array).is_none_or(Vec::is_empty);
+        let blank = f.path().is_none() && !f.dirty() && v.doc().is_none_or(no_steps);
+        match home_import(crate::home::is_shown(cx), false, plan.imports.len(), blank) {
+            HomeImport::Ask => Goes::Ask,
+            HomeImport::Here => Goes::Into(f.name().to_string()),
+        }
+    }
+
     pub(super) fn take_drop(&mut self, plan: Plan, note: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if self.transfer.modal.is_some() {
             overlay::toast(cx, Toast::info(t("files.drop.queued")));
@@ -64,25 +88,19 @@ impl Shell {
                 }
             }
             let imports: Vec<String> = plan.imports.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-            let Ok(ask) = cx.update(|_, cx| {
-                let f = files.read(cx);
-                let blank = f.path().is_none()
-                    && !f.dirty()
-                    && viewport
-                        .read(cx)
-                        .doc()
-                        .is_none_or(|d| d.get("features").and_then(Value::as_array).is_none_or(Vec::is_empty));
-                home_import(crate::home::is_shown(cx), plan.open.is_some(), imports.len(), blank)
-            }) else {
-                return;
-            };
-            let mut into = ImportInto::Open;
-            if ask == HomeImport::Ask {
-                match ask_where(&files, &viewport, &plan.imports, cx).await {
-                    Some(answer) => into = answer,
-                    None => return,
+            let mut into = if imports.is_empty() {
+                ImportInto::Open
+            } else {
+                match this.read_with(cx, |s, cx| s.imports_go(&plan, cx)) {
+                    Ok(Goes::Into(_)) => ImportInto::Open,
+                    Ok(Goes::Ask) => match ask_where(&files, &viewport, &plan.imports, cx).await {
+                        Some(answer) => answer,
+                        None => return,
+                    },
+                    Ok(Goes::New) if crate::files::may_start_new(&files, cx).await => ImportInto::New { light: None },
+                    _ => return,
                 }
-            }
+            };
             let _ = cx.update(|window, cx| {
                 let env = plan.environments.last().cloned();
                 if let ImportInto::New { light } = &mut into {

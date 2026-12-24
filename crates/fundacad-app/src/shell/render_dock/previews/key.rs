@@ -7,11 +7,15 @@ mod tests;
 use fundacad_tracer::PageMaterial;
 
 use crate::viewport::trace::studio_ball;
+use crate::viewport::{pictures, shader_program};
+
 pub use crate::viewport::trace::studio_ball::RENDER_VERSION;
 
 // Debug float output is the shortest round trip, so equal materials always give equal text.
 pub fn appearance_key(m: &PageMaterial) -> String {
-    fundacad_format::container::hash_bytes(format!("{RENDER_VERSION}|{m:?}").as_bytes())
+    let mut m = m.clone();
+    let shown = pictures::hashes(&shader_program::take_pictures(&mut m.graph));
+    fundacad_format::container::hash_bytes(format!("{RENDER_VERSION}|{m:?}|{shown:?}").as_bytes())
 }
 
 const WIDE: &str = "wide-";

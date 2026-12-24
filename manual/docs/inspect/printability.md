@@ -22,7 +22,7 @@ The settings are kept until FundaCAD closes.
 
 ## Read the findings
 
-The card says how many things there are to look at, then lists the findings per body: Overhang, Thin wall, Thin floor, Narrow gap, Gap fuses, Long bridge, Open shell and Flat triangle. Each has a colour that matches its tint in the view. Under each finding is its place: the face number, as the Geometry tab shows it, and how high above the bed it sits. A finding between two faces names both.
+The card says how many things there are to look at, then lists the findings per body: Overhang, Thin wall, Thin floor, Narrow gap, Gap fuses, Long bridge, Open shell and Flat triangle. Each has a color that matches its tint in the view. Under each finding is its place: the face number, as the Geometry tab shows it, and how high above the bed it sits. A finding between two faces names both.
 
 Point at a finding to pick out its face in the view.
 

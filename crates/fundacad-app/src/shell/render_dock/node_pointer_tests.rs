@@ -619,7 +619,7 @@ fn every_socket_sits_at_its_rows_middle_and_on_the_cards_edge_at_every_zoom(app:
             let card = r.at(n.pos);
             for (k, row) in layout::rows(n).into_iter().enumerate() {
                 let (x, y) = match row {
-                    layout::Row::Output => layout::output_socket(n).unwrap(),
+                    layout::Row::Output(key) => layout::output_at(n, key).unwrap(),
                     layout::Row::Input(key) => layout::input_socket(n, key).unwrap(),
                     _ => continue,
                 };
@@ -639,4 +639,30 @@ fn every_socket_sits_at_its_rows_middle_and_on_the_cards_edge_at_every_zoom(app:
         }
         assert!(seen > 12, "{seen}");
     }
+}
+
+#[gpui::test]
+fn a_dropped_picture_past_the_largest_texture_says_so_and_a_small_one_does_not(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-wide-drop", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let note = crate::i18n::t("shader.picture.smallerNote");
+    for (name, w, told) in [("small.png", 37, false), ("wide.png", 4097, true)] {
+        let path = dir.join(name);
+        image::RgbaImage::from_pixel(w, 5, image::Rgba([9, 80, 200, 255])).save(&path).unwrap();
+        let a = r.ed().area;
+        let position = point(a.origin.x + a.size.width * 0.5, a.origin.y + a.size.height - px(120.));
+        let mut paths = gpui::ExternalPaths::default();
+        paths.0.push(path);
+        r.cx.simulate_event(gpui::FileDropEvent::Entered { position, paths });
+        r.redraw();
+        r.cx.simulate_event(gpui::FileDropEvent::Submit { position });
+        r.redraw();
+        r.redraw();
+        let named = r.graph().nodes.iter().any(|n| n.text("name") == Some(name));
+        assert!(named, "{name} is a node");
+        let said = r.cx.update(|_, cx| crate::overlay::toasts(cx)).iter().any(|m| m.contains(&note));
+        assert_eq!(said, told, "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

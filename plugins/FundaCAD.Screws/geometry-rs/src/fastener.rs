@@ -130,7 +130,7 @@ fn screw(spec: &P) -> R<Shape> {
     }
 
     if modelled {
-        let top = thread_top.expect("a modelled thread has a top");
+        let top = thread_top.expect("a modeled thread has a top");
         let seg = t::cut_external(&s::cylinder(r, z_end, top)?, d, pitch, z_end, top, thread.s("hand") == "left")?;
         let mut b = match body {
             None => seg,

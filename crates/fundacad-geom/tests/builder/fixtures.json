@@ -1673,7 +1673,7 @@
     {
      "code": "edgeIsSeam",
      "feature_id": "c",
-     "message": "can't chamfer here, that edge is a seam. A seam is the line where a face that wraps all the way round meets itself, so both sides of it are the same face and there is no corner to cut. Pick the edges where that face meets its NEIGHBOURS instead."
+     "message": "can't chamfer here, that edge is a seam. A seam is the line where a face that wraps all the way round meets itself, so both sides of it are the same face and there is no corner to cut. Pick the edges where that face meets its NEIGHBORS instead."
     }
    ]
   }
@@ -7797,7 +7797,7 @@
     {
      "code": "edgeIsSeam",
      "feature_id": "f",
-     "message": "can't fillet here, that edge is a seam. A seam is the line where a face that wraps all the way round meets itself, so both sides of it are the same face and there is no corner to cut. Pick the edges where that face meets its NEIGHBOURS instead."
+     "message": "can't fillet here, that edge is a seam. A seam is the line where a face that wraps all the way round meets itself, so both sides of it are the same face and there is no corner to cut. Pick the edges where that face meets its NEIGHBORS instead."
     }
    ]
   }

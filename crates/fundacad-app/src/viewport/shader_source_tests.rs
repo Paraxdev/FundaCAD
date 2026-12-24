@@ -161,3 +161,29 @@ fn the_material_node_is_no_source_to_remove_but_can_be_plugged_back() {
     g.node_mut("out").unwrap().links.clear();
     assert_eq!(reusable(&g, "out", "surface"), ["bsdf"]);
 }
+
+#[test]
+fn a_link_that_names_an_output_is_the_same_source() {
+    let mut g = graph();
+    plug(&mut g, "picture", "bsdf", "roughness").unwrap();
+    let id = source(&g, "bsdf", "roughness").unwrap().id.clone();
+    let out = |g: &Graph, input: &str| output_for(g, &id, "bsdf", input);
+    assert_eq!(out(&g, "roughness"), Some(format!("{id}:value")), "a number from the output that is one");
+    assert_eq!(out(&g, "baseColor"), Some(id.clone()), "the first output goes without its name");
+    g.link(&format!("{id}:alpha"), "bsdf", "roughness").unwrap();
+    g.link(&format!("{id}:value"), "bsdf", "metallic").unwrap();
+    assert_eq!(source(&g, "bsdf", "roughness").map(|n| &n.id), Some(&id));
+    assert_eq!((other_uses(&g, "bsdf", "roughness"), other_uses(&g, "bsdf", "metallic")), (1, 1));
+    assert!(!reusable(&g, "bsdf", "roughness").contains(&id), "the one plugged there is left out");
+    assert!(reusable(&g, "bsdf", "coat").contains(&id));
+    let mut one = g.clone();
+    one.node_mut("bsdf").unwrap().links.retain(|k, _| k != "metallic");
+    assert_eq!(chain(&one, "bsdf", "roughness"), [id.clone()]);
+    remove(&mut one, "bsdf", "roughness").unwrap();
+    assert!(one.node(&id).is_none());
+    remove(&mut g, "bsdf", "roughness").unwrap();
+    assert!(
+        g.node(&id).is_none() && !g.links().iter().any(|l| l.0.starts_with(id.as_str())),
+        "a shared one goes everywhere"
+    );
+}

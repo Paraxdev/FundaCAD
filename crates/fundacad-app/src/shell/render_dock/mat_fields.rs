@@ -129,6 +129,7 @@ fn summary(s: &Section, e: &Edited) -> String {
         return shader_guide::name_of(&e.graph, &src.id, shader_editor::node_name);
     }
     match shader_graph::principled_value(lead, e.f) {
+        v if v > 0. && s.key == "film" => format!("{v:.0} nm"),
         v if v > 0. => format!("{v:.2}"),
         _ => t_("ui.switch.off"),
     }
@@ -138,6 +139,15 @@ fn summary(s: &Section, e: &Edited) -> String {
 fn live(s: &Section, e: &Edited) -> bool {
     s.lead().is_none_or(|k| shader_graph::principled_value(k, e.f) > 0.)
         || s.inputs.iter().any(|i| e.graph.source_of(i.key).is_some())
+}
+
+/// What the head of a section says.
+pub(in crate::shell::render_dock) fn title_of(s: &Section) -> String {
+    match s.lead() {
+        Some("film") => t_("render.mat.thinFilm"),
+        Some(lead) => shader_editor::input_label(lead),
+        None => t_(&format!("shader.group.{}", s.key)),
+    }
 }
 
 impl Shell {
@@ -161,10 +171,7 @@ impl Shell {
     fn section_of(&self, t: &Theme, s: &'static Section, e: &Edited, cx: &App) -> AnyElement {
         let live = live(s, e);
         let open = mat_state::is_open(s.key, live, cx);
-        let title = match s.lead() {
-            Some(lead) => shader_editor::input_label(lead),
-            None => t_(&format!("shader.group.{}", s.key)),
-        };
+        let title = title_of(s);
         let (name, ring) = (format!("rd-sec-{}", s.key), t.accent);
         let title_name = format!("{name}-title");
         let id = SharedString::from(name.clone());
@@ -220,7 +227,12 @@ impl Shell {
         e: &Edited,
         cx: &App,
     ) -> AnyElement {
-        let label = if s.lead() == Some(input.key) { t_("shader.in.t") } else { shader_editor::input_label(input.key) };
+        // A thickness keeps its name and unit, only a share from 0 to 1 is an amount.
+        let label = if s.lead() == Some(input.key) && input.hi <= 1. {
+            t_("shader.in.t")
+        } else {
+            shader_editor::input_label(input.key)
+        };
         if let Some(src) = e.graph.source_of(input.key) {
             return self.linked_input(t, e, input, label, src, cx);
         }
@@ -252,7 +264,8 @@ impl Shell {
                 let set: Setter = Rc::new(move |frac, cx| {
                     let v = match store {
                         Store::TintDepth => depth_write(now, frac),
-                        _ => Some(slider_value(lo, hi, 0.01, frac)).filter(|v| (v - now).abs() > 1e-4),
+                        _ => Some(slider_value(lo, hi, if hi > 100. { 1. } else { 0.01 }, frac))
+                            .filter(|v| (v - now).abs() > 1e-4),
                     };
                     if let Some(v) = v {
                         if let Some(section) = held {
@@ -263,6 +276,7 @@ impl Shell {
                 });
                 let readout = match store {
                     Store::TintDepth => format!("{now:.0} mm"),
+                    _ if hi > 100. => format!("{now:.0}"),
                     _ => format!("{now:.2}"),
                 };
                 let value = self.value_field(t, (&e.id, &e.bsdf, key), (lo, hi), now, readout, held, cx);

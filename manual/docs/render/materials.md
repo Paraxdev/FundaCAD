@@ -20,11 +20,11 @@ Clear takes the material off the selection. The tile the selection wears has an 
 
 ## Previews in the Library
 
-Each tile shows its material on a small rendered ball, lit the same way for every material, so glass, metal and glowing finishes look as they will in Realtime and in a render. The first time a material is shown its ball renders in the background, one at a time and at low load, with a plain colour dot until it is ready. Rendered balls are kept in `%LOCALAPPDATA%\FundaCAD 2\previews` on Windows, `~/Library/Application Support/FundaCAD 2/previews` on macOS and `~/.local/share/FundaCAD 2/previews` on Linux, about 4 KB each and never more than 8 MB in all. Deleting the folder is safe, the balls render again when needed.
+Each tile shows its material on a small rendered ball, lit the same way for every material, so glass, metal and glowing finishes look as they will in Realtime and in a render. The first time a material is shown its ball renders in the background, one at a time and at low load, with a plain color dot until it is ready. Rendered balls are kept in `%LOCALAPPDATA%\FundaCAD 2\previews` on Windows, `~/Library/Application Support/FundaCAD 2/previews` on macOS and `~/.local/share/FundaCAD 2/previews` on Linux, about 4 KB each and never more than 8 MB in all. Deleting the folder is safe, the balls render again when needed.
 
-## Subsurface colour
+## Subsurface color
 
-Subsurface lets light travel under the surface, as in wax, skin, jade or soap. Once Subsurface is above 0, a Subsurface colour row appears under it, with a swatch, its hex code and an R, G and B slider. Each slider sets how far that colour travels inside the part, so the strongest channel tints the light that glows through thin edges and past the shadow line. Set all three to 1 for a white glow.
+Subsurface lets light travel under the surface, as in wax, skin, jade or soap. Once Subsurface is above 0, a Subsurface color row appears under it, with a swatch, its hex code and an R, G and B slider. Each slider sets how far that color travels inside the part, so the strongest channel tints the light that glows through thin edges and past the shadow line. Set all three to 1 for a white glow.
 
 ## Keep the library tidy
 
@@ -32,5 +32,5 @@ Subsurface lets light travel under the surface, as in wax, skin, jade or soap. O
 2. Search materials filters the tiles by name.
 3. New adds a copy of the selected material for you to change.
 4. Ctrl or Shift click picks several tiles, then Remove from the model, Delete or Deselect.
-5. Right-click a tile to apply it, Duplicate, Remove from the model or Delete it, Del deletes too. Whatever wore a deleted material goes back to the default grey.
+5. Right-click a tile to apply it, Duplicate, Remove from the model or Delete it, Del deletes too. Whatever wore a deleted material goes back to the default gray.
 6. Import… and Export… at the bottom share a material library file between documents.

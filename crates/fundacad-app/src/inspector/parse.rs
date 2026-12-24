@@ -32,7 +32,7 @@ const UNITS: &[Unit] = &[
         label: "µm",
         kind: Kind::Length,
         factor: 0.001,
-        aliases: &["um", "µm", "micron", "microns", "micrometer", "micrometers"],
+        aliases: &["um", "µm", "micron", "microns", "micrometer", "micrometers", "micrometre", "micrometres"],
     },
     Unit { label: "thou", kind: Kind::Length, factor: 0.0254, aliases: &["thou", "mil", "mils"] },
     Unit { label: "°", kind: Kind::Angle, factor: 1., aliases: &["deg", "degree", "degrees", "°"] },

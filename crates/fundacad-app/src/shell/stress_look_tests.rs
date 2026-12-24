@@ -45,6 +45,7 @@ fn results(app: &mut TestAppContext) -> (Entity<StressPanel>, Ran, &mut VisualTe
     let log = ran.clone();
     app.update(move |cx| {
         gpui_kit::init(cx);
+        crate::ui::reach::init(cx);
         crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
         crate::theme::kit::bind(cx);
         commands::bind(cx);
@@ -167,5 +168,18 @@ fn the_shortcuts_work_again_once_the_panel_closes_with_bands_focused() {
     key(cx, "escape");
     assert!(!cx.update(|_, cx| panel.read(cx).open));
     key(cx, "r");
-    assert!(cx.update(|_, cx| viewport.read(cx).sketching()), "R starts a sketch");
+    assert!(cx.update(|_, cx| viewport.read(cx).picking_plane()), "R asks for a plane");
+}
+
+#[test]
+fn tab_on_an_open_color_map_list_closes_it_and_moves_on() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = results(&mut app);
+    key(cx, "tab");
+    let map = cx.update(|window, cx| window.focused(cx));
+    key(cx, "enter");
+    assert!(cx.update(|_, cx| crate::ui::select::is_open(cx)));
+    key(cx, "tab");
+    assert_ne!(cx.update(|window, cx| window.focused(cx)), map);
+    assert!(!cx.update(|_, cx| crate::ui::select::is_open(cx)));
 }

@@ -60,8 +60,9 @@ pub fn measure_result(req: &Map<String, Value>, watch: &dyn Watch) -> JobResult 
     let want = match req.get("want").filter(|v| !v.is_null()) {
         None => None,
         Some(v) => match v.as_str() {
-            Some(w @ ("distance" | "angle" | "centres")) => Some(w),
-            _ => return error_result(&format!("want is one of distance, angle or centres, got {v}")),
+            Some(w @ ("distance" | "angle")) => Some(w),
+            Some("centers" | "centres") => Some("centres"),
+            _ => return error_result(&format!("want is one of distance, angle or centers, got {v}")),
         },
     };
     let Some(a) = req.get("a").filter(|v| !v.is_null()) else {
@@ -442,7 +443,7 @@ fn centres(fa: &Facts, fb: &Facts) -> Option<Map<String, Value>> {
     let how = match (fa.centre, fb.centre, fa.axis, fb.axis) {
         (Some(a), Some(b), _, _) => {
             segment(&mut m, a, b);
-            "centre to centre"
+            "center to center"
         }
         (_, _, Some((oa, da)), Some((ob, db))) => {
             let (from, to) = line_to_line(oa, da, ob, db);
@@ -452,11 +453,11 @@ fn centres(fa: &Facts, fb: &Facts) -> Option<Map<String, Value>> {
         }
         (Some(c), _, _, Some((o, d))) => {
             segment(&mut m, c, project(c, o, d));
-            "centre to axis"
+            "center to axis"
         }
         (_, Some(c), Some((o, d)), _) => {
             segment(&mut m, project(c, o, d), c);
-            "axis to centre"
+            "axis to center"
         }
         _ => return None,
     };
@@ -514,7 +515,7 @@ fn between(a: &Item, fa: &Facts, b: &Item, fb: &Facts, want: Option<&str>) -> Re
             }
             None if !all => {
                 let (at, facts) = if fa.centre.is_none() && fa.axis.is_none() { ("a", fa) } else { ("b", fb) };
-                return Err(lacks(at, facts, "centres takes a sphere, a circle, a point or the axis of a round face"));
+                return Err(lacks(at, facts, "centers takes a sphere, a circle, a point or the axis of a round face"));
             }
             None => {}
         }

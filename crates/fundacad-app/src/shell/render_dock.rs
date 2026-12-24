@@ -10,6 +10,7 @@ mod node_perf_tests;
 mod node_previews;
 #[cfg(test)]
 mod panel_tests;
+pub(crate) mod picture_node;
 pub(super) mod previews;
 mod printed;
 pub(crate) mod ramp_editor;
@@ -37,7 +38,7 @@ use crate::prefs::render_mode::{self, RenderMode};
 use crate::prefs::Background;
 use crate::theme::ActiveTheme as _;
 use crate::theme::{
-    inner_radius, Rgb, Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, R_LG, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_5,
+    inner_radius, Rgb, Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, R_LG, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, S_5,
     W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::tokens::{BORDER, S_1_5};
@@ -706,14 +707,10 @@ fn light_tile(
     (label, note): (String, String),
     selected: bool,
 ) -> Transition<Stateful<Div>> {
-    let well = div()
-        .flex_none()
-        .w_full()
-        .h(px(LIGHT_PICTURE))
-        .rounded(px(PICTURE_R))
-        .squircle()
-        .bg(fill)
-        .children(picture.map(|p| img(p).size_full().rounded(px(PICTURE_R)).object_fit(ObjectFit::Cover)));
+    let well =
+        div().flex_none().w_full().h(px(LIGHT_PICTURE)).rounded(px(PICTURE_R)).squircle().bg(fill).children(
+            picture.map(|p| img(p).size_full().rounded(px(PICTURE_R)).squircle().object_fit(ObjectFit::Cover)),
+        );
     let words = |fs: f32, part: &str| {
         let name = format!("{id}-{part}");
         text(t, fs).debug_selector(move || name).px(px(S_1)).w_full()
@@ -1148,7 +1145,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(px(S_1))
-                .rounded(px(R_SM))
+                .rounded(px(inner_radius(R_MD, 1. + BORDER)))
                 .squircle()
                 .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
                 .when(!on, |d| d.cursor_pointer())

@@ -14,7 +14,8 @@ use crate::document::Param;
 use crate::i18n::{self, tr};
 use crate::inspector::{self as model, ChoiceRow, Kind, NumRow, Row, Rule};
 use crate::motion::{self, mix, Transition};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_MD, R_PILL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::ui::tokens::BORDER;
 use crate::ui::{icon, text};
 
 #[derive(Default)]
@@ -221,6 +222,17 @@ impl Shell {
         true
     }
 
+    /// What each number row of the open step or running tool that takes typing shows, by its field key.
+    pub(super) fn number_row_texts(&self, cx: &App) -> Vec<(String, String)> {
+        let rows = self.open_rows(cx).map(|(_, rows)| rows).unwrap_or_default();
+        rows.iter()
+            .filter_map(|r| match r {
+                Row::Number(n) => Some((typed_key(n)?, shown(n))),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// What each text row of the open step or running tool holds, by its field key.
     pub(super) fn text_row_texts(&self, cx: &App) -> Vec<(String, String)> {
         let Some((id, rows)) = self.open_rows(cx) else { return Vec::new() };
@@ -294,7 +306,9 @@ impl Shell {
         let typed = super::move_scale::typed_of(&target);
         let let_go = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let noted = let_go.clone();
+        let hole = super::hole_offset::axis_of(&target);
         let edited = self.viewport.update(cx, |v, cx| match (typed, super::move_scale::axis_of(&target)) {
+            _ if hole.is_some() => v.set_hole_offset(hole.unwrap_or_default(), value, cx),
             (Some(which), _) => v.set_move_typed(which, value, cx),
             (_, Some(k)) => v.set_move_factor(k, value, cx),
             _ => {
@@ -395,6 +409,7 @@ impl Shell {
                     .px(px(S_2))
                     .py(px(S_1 + S_0))
                     .rounded(px(FLOAT_CHIP_RADIUS))
+                    .squircle()
                     .bg(c.fade(0.12))
                     .child(icon(if *warning { "warning" } else { "error" }, 14., c).flex_none().mt(px(1.)))
                     .child(text(t, FS_SMALL).flex_1().min_w_0().text_color(t.text).child(words.clone()))
@@ -428,7 +443,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .overflow_hidden()
-                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .rounded(px(R_LG))
+                    .squircle()
                     .bg(t.field_bg)
                     .border_1()
                     .border_color(t.control_edge)
@@ -496,7 +512,8 @@ impl Shell {
             .px(px(S_3))
             .flex()
             .items_center()
-            .rounded(px(FLOAT_CHIP_RADIUS))
+            .rounded(px(R_LG))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .child(shown);
@@ -526,7 +543,8 @@ impl Shell {
             .items_center()
             .justify_between()
             .gap(px(S_1))
-            .rounded(px(FLOAT_CHIP_RADIUS))
+            .rounded(px(R_LG))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .border_color(if open { t.accent } else { t.control_edge })
@@ -548,7 +566,8 @@ impl Shell {
                 .id(ElementId::Name(format!("option:{key}:{n}").into()))
                 .px(px(S_2))
                 .py(px(S_1))
-                .rounded(px(R_MD))
+                .rounded(px(inner_radius(FLOAT_CHIP_RADIUS, S_1 + BORDER)))
+                .squircle()
                 .text_color(t.text)
                 .child(o.label.clone());
             let bg = ElementId::Name(format!("option-bg:{key}:{n}").into());
@@ -566,6 +585,7 @@ impl Shell {
             .gap(px(S_0))
             .p(px(S_1))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .bg(t.raised)
             .border_1()
             .border_color(t.line)
@@ -613,7 +633,8 @@ impl Shell {
             .flex()
             .items_center()
             .justify_between()
-            .rounded(px(FLOAT_CHIP_RADIUS))
+            .rounded(px(R_LG))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .child(shown)
@@ -655,6 +676,7 @@ fn switch(t: &Theme, id: ElementId, on: bool) -> Transition<Stateful<Div>> {
                 .left(px(2. + 16. * m.on))
                 .size(px(14.))
                 .rounded(px(R_PILL))
+                .squircle()
                 .bg(mix(knob_off, knob_on, m.on)),
         )
     })

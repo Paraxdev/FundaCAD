@@ -25,7 +25,7 @@ pub(super) fn counts((bodies, faces): (usize, usize)) -> Option<String> {
 impl Shell {
     pub(super) fn foot(&self, t: &Theme, tab: &Tab, cx: &App) -> AnyElement {
         let Targets { faces, bodies, what, n } = &tab.target;
-        let line = mat_target::line(&tab.target);
+        let line = mat_target::line(&self.viewport, self.viewport.read(cx), t, &tab.target);
         let (glyph, onto) = match *what {
             "face" => ("face", counts((0, *n))),
             "body" => ("body", counts((*n, 0))),

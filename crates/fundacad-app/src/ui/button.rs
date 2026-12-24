@@ -210,9 +210,9 @@ impl Control for Button {
 }
 
 impl RenderOnce for Button {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let mut el = self.ctl.root().flex().flex_none().items_center().justify_center().gap(px(S_2));
+        let mut el = self.ctl.stop(window, cx).flex().flex_none().items_center().justify_center().gap(px(S_2));
         if self.full {
             el = el.w_full().min_w_0();
         }

@@ -32,6 +32,7 @@ pub mod popover;
 pub mod prefs_card;
 #[allow(dead_code)]
 pub mod rail_button;
+pub mod reach;
 #[allow(dead_code)]
 pub mod rows;
 #[allow(dead_code)]
@@ -53,6 +54,9 @@ mod frost_tests;
 #[cfg(test)]
 #[path = "icon_tests.rs"]
 mod icon_tests;
+#[cfg(test)]
+#[path = "radius_tests.rs"]
+mod radius_tests;
 #[cfg(test)]
 #[path = "ratchet_tests.rs"]
 mod ratchet_tests;
@@ -83,7 +87,9 @@ pub use {
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use gpui_kit::component::input::InputState;
 
 use crate::motion::{self, mix, Transition};
 use crate::theme::{line_normal, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FLOAT_TILE_RADIUS, R_MD};
@@ -208,6 +214,22 @@ pub fn float_card(t: &Theme) -> Div {
     solid_card(t).child(frost(FLOAT_RADIUS, 1.))
 }
 
+/// Puts `key`'s line in a cached input's placeholder again once the language is no longer `shown`, and returns the
+/// language it now reads in.
+pub fn follow_language(
+    input: &Entity<InputState>,
+    shown: &str,
+    key: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<String> {
+    let now = crate::i18n::language();
+    (now != shown).then(|| {
+        input.update(cx, |i, cx| i.set_placeholder(crate::i18n::t(key), window, cx));
+        now
+    })
+}
+
 /// A card that sets its own opaque background, so nothing behind it needs a blur.
 pub fn solid_card(t: &Theme) -> Div {
     div()
@@ -229,7 +251,7 @@ pub fn float_group(t: &Theme) -> Div {
         .flex()
         .flex_col()
         .gap(px(2.))
-        .p(px(3.))
+        .p(px(tokens::GROUP_PAD))
         .rounded(px(FLOAT_RADIUS))
         .squircle()
         .bg(t.float_bg)
@@ -238,6 +260,11 @@ pub fn float_group(t: &Theme) -> Div {
         .shadow(t.float_shadow.clone())
         .occlude()
         .child(frost(FLOAT_RADIUS, 1.))
+}
+
+/// Rounds the outer corners of band `i` of the `n` that fill a bar, as `overflow_hidden` clips to a plain rectangle.
+pub fn band_end(band: Div, i: usize, n: usize, radius: f32) -> Div {
+    band.when(i == 0, |d| d.rounded_l(px(radius)).squircle()).when(i + 1 == n, |d| d.rounded_r(px(radius)).squircle())
 }
 
 /// `.rail-tile`: one glass tile of the tool rail.

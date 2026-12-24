@@ -472,3 +472,24 @@ fn a_wire_comes_off_its_input_once_the_pointer_has_moved(app: &mut TestAppContex
     r.undo();
     assert_eq!(r.doc(), before, "one step");
 }
+
+#[gpui::test]
+fn a_picture_is_picked_from_the_panel_and_its_file_is_asked_for_there(app: &mut TestAppContext) {
+    let Some(mut r) = panel(app) else { return };
+    assert_eq!(glyph("picture"), "refImage");
+    let group = |g: &Graph| {
+        let all = tiles(g, &input("baseColor"), "");
+        all.iter().find(|(_, of)| of.contains(&Tile::Kind("picture"))).map(|(name, _)| *name)
+    };
+    assert_eq!(group(&r.graph()), Some("patterns"));
+    press("rd-plug-baseColor", r.cx);
+    press("sp-tile-picture", r.cx);
+    r.redraw();
+    let src = fed(&mut r, "baseColor").unwrap();
+    assert_eq!(r.graph().source_node(&src).unwrap().kind, "picture");
+    assert!(r.cx.debug_bounds("rd-sub-baseColor-image").is_some(), "the row that picks its file");
+    r.redraw();
+    for section in ["rd-sec-coat", "rd-sec-film"] {
+        assert!(r.cx.debug_bounds(section).is_some(), "{section}");
+    }
+}

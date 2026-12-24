@@ -46,7 +46,7 @@ fn the_file_name_carries_the_render_version() {
     let k = key_of(&green("m-a", "A", 0.37));
     assert_eq!(file_name(&k), format!("v{RENDER_VERSION}-{k}.jpg"));
     assert_eq!(version_of(&file_name(&k)), Some(RENDER_VERSION));
-    assert_eq!(RENDER_VERSION, 3);
+    assert_eq!(RENDER_VERSION, 4);
 }
 
 #[test]
@@ -64,4 +64,37 @@ fn a_wide_picture_has_a_key_a_file_and_a_shape_of_its_own() {
     assert_eq!(version_of(&file_name(&big)), Some(RENDER_VERSION));
     let ((w, h), (sw, sh)) = (size(&big), size(&key));
     assert!(w > 2 * h && sw == sh, "{w} by {h}, {sw} by {sh}");
+}
+
+#[test]
+fn a_picture_is_filed_by_its_file_and_not_by_its_number_in_this_session() {
+    use crate::viewport::pictures;
+    let _turn = pictures::TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-swatch-key", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let kept = |blue: u8| {
+        let path = dir.join(format!("{blue}.png"));
+        image::RgbaImage::from_pixel(11, 7, image::Rgba([40, 90, blue, 255])).save(&path).unwrap();
+        pictures::store(&path, &dir).unwrap().hash
+    };
+    let (one, two) = (kept(151), kept(152));
+    let page = |hash: &str| {
+        let mut m = green("m-a", "A", 0.37);
+        m["surfaceGraph"] = json!({"nodes": [
+            {"id": "p", "type": "picture", "params": {"image": hash}},
+            {"id": "bsdf", "type": "principled", "in": {"baseColor": "p"}},
+            {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+        ], "output": "out"});
+        page_material(Some(&finish_of(&m).unwrap()))
+    };
+    let waiting = [page(&one), page(&two)].map(|m| appearance_key(&m));
+    assert_eq!(waiting[0], waiting[1], "both are the checker until they are loaded");
+    pictures::load_now(&dir);
+    let (before, other) = (page(&one), appearance_key(&page(&two)));
+    let key = appearance_key(&before);
+    assert!(key != other && key != waiting[0] && other != waiting[0]);
+    pictures::swap_numbers(&one, &two);
+    assert_ne!(page(&one).graph, before.graph, "it has another number now");
+    assert_eq!([appearance_key(&page(&one)), appearance_key(&page(&two))], [key, other]);
+    let _ = std::fs::remove_dir_all(&dir);
 }

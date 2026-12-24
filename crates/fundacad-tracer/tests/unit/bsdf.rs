@@ -1,6 +1,6 @@
 use fundacad_tracer::bsdf::{
-    fresnel, g1, ray_eps, refracted_cos, walk_coefficients, walk_limits, walk_min_path, MOVING_WALK_STEPS,
-    WALK_EPS_PATHS, WALK_MIN_SHARE, WALK_STEPS,
+    fresnel, g1, hue_ior, hue_rgb, ray_eps, refracted_cos, walk_coefficients, walk_limits, walk_min_path,
+    MOVING_WALK_STEPS, WALK_EPS_PATHS, WALK_MIN_SHARE, WALK_STEPS,
 };
 
 #[test]
@@ -148,4 +148,25 @@ fn the_shortest_free_path_spans_a_few_ray_offsets_far_from_the_origin() {
     let far = [2.0e5, 0.0, -1.0];
     assert_eq!(ray_eps(far), 20.0);
     assert_eq!(walk_min_path(500.0, far), WALK_EPS_PATHS * 20.0);
+}
+
+#[test]
+fn the_hues_of_a_dispersed_path_add_to_white_and_leave_no_gap() {
+    let n = 4000;
+    let mut sum = [0.0f64; 3];
+    let mut last = -1.0f32;
+    for i in 0..n {
+        let c = hue_rgb((i as f32 + 0.5) / n as f32);
+        for k in 0..3 {
+            sum[k] += c[k] as f64 / n as f64;
+        }
+        let hi = c.iter().copied().fold(0.0, f32::max);
+        let angle = if c[2] == 0.0 { 60.0 + 60.0 * (c[1] - c[0]) / hi } else { 180.0 + 60.0 * (c[2] - c[1]) / hi };
+        assert!(angle >= last && (last < 0.0 || angle - last < 1.0), "hue jumps from {last} to {angle} at {i}");
+        last = angle;
+    }
+    assert!(sum.iter().all(|s| (s - 1.0).abs() < 1e-4), "{sum:?}");
+    assert!(last > 239.0, "it ends at {last}");
+    let ends = [0.0, 0.5, 1.0].map(|h| hue_ior(1.5, 8.0, h));
+    assert!(ends.iter().zip([1.4, 1.5, 1.6]).all(|(a, b)| (a - b).abs() < 1e-6), "{ends:?}");
 }

@@ -152,7 +152,7 @@ fn three_points_in_line_make_no_circle() {
     for x in [0.0, 5.0, 10.0] {
         assert_eq!(e.click(p(x, 0.0), PPM), None);
     }
-    assert!(e.entities.is_empty() && e.clicks.is_empty());
+    assert_eq!((e.entities.len(), e.clicks.len()), (0, 2), "the two good points stay for another third");
 }
 
 #[test]
@@ -351,4 +351,15 @@ fn the_control_point_preview_carries_its_control_polygon() {
     e.hover(p(0.1, 0.0), PPM);
     let ring = control_polygon(&e.preview().unwrap()).unwrap();
     assert_eq!(ring, vec![p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0), p(0.0, 0.0)]);
+}
+
+#[test]
+fn a_tangent_arc_to_a_point_almost_straight_ahead_or_behind_is_none() {
+    let (a, dir) = (p(3.5, -8.0), p(0.8, 0.6));
+    for along in [24.0, -24.0] {
+        let end = |off: f64| a + dir * along + dir.perp() * off;
+        assert_eq!(tangent_arc_mid(a, dir, end(1e-6)), None, "{along}");
+        assert_eq!(tangent_arc_mid(a, dir, end(-7e-3)), None, "{along}");
+        assert!(tangent_arc_mid(a, dir, end(0.05)).is_some(), "{along}");
+    }
 }

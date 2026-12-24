@@ -5,7 +5,7 @@ use fundacad_sketch::Entity;
 use glam::DVec2;
 use serde_json::{json, Value};
 
-use super::{dims, fresh_id, r3, Editor};
+use super::{dim_flow::start_of, dims, fresh_id, r3, Editor};
 use crate::i18n::tr;
 
 /// Closer to parallel than sin(0.1 deg) gives a distance, not an angle, as FundaCAD 1's PARALLEL_EPS.
@@ -13,7 +13,7 @@ const PARALLEL_EPS: f64 = 0.001_745;
 /// FundaCAD 1's MEASURE_EPS, a measure below it is nothing to drive.
 const EPS: f64 = 1e-6;
 
-enum Op {
+pub(super) enum Op {
     Line(String, DVec2, DVec2),
     Point(String, DVec2),
     Round(String, DVec2, f64),
@@ -38,7 +38,7 @@ pub fn signed_angle(a: (DVec2, DVec2), b: (DVec2, DVec2)) -> f64 {
 }
 
 impl Editor {
-    fn dim_op(&self, id: &str) -> Option<Op> {
+    pub(super) fn dim_op(&self, id: &str) -> Option<Op> {
         if let Some((a, b)) = dims::span_of(&self.solved.entities, id) {
             return Some(Op::Line(id.to_string(), a, b));
         }
@@ -54,10 +54,12 @@ impl Editor {
             return None;
         }
         match ids {
-            [one] => self.dimension(one),
+            [one] => self.dim_one(one),
             [a, b] => {
                 let c = self.pair_dimension(self.dim_op(a)?, self.dim_op(b)?)?;
-                self.push_dimension(c, &[a, b])
+                let label = self.push_dimension(c, &[a, b]);
+                self.ask_new();
+                label
             }
             _ => None,
         }
@@ -65,7 +67,7 @@ impl Editor {
 
     /// The dimension a pair takes and the relation it implies, FundaCAD 1's parallelPair or implyConcentric. None when
     /// the pair measures nothing to drive.
-    fn pair_dimension(&self, a: Op, b: Op) -> Option<(Value, Option<Value>)> {
+    pub(super) fn pair_dimension(&self, a: Op, b: Op) -> Option<(Value, Option<Value>)> {
         let id = fresh_id("d", &self.taken());
         Some(match (a, b) {
             (Op::Line(l1, a1, a2), Op::Line(l2, b1, b2)) => {
@@ -75,6 +77,13 @@ impl Editor {
                 }
                 if da.perp_dot(db).abs() >= PARALLEL_EPS {
                     let value = signed_angle((a1, a2), (b1, b2));
+                    // Two sides of one rectangle are square already, there is nothing to drive.
+                    let base = |l: &str| dims::edge(l).map(|(r, _)| r.to_string());
+                    if base(&l1).is_some() && base(&l1) == base(&l2) {
+                        return None;
+                    }
+                    // A size is typed positive, so the angle is named the way round it is.
+                    let (l1, l2, value) = if value < 0.0 { (l2, l1, -value) } else { (l1, l2, value) };
                     return Some((json!({"type": "angle", "id": id, "l1": l1, "l2": l2, "value": r3(value)}), None));
                 }
                 // The anchor line is chosen by id, so a dimension made the other way round is the same one.
@@ -85,7 +94,8 @@ impl Editor {
                     return None;
                 }
                 let held = self.parallel_held(&pl, &ll);
-                let dim = json!({"type": "p2lDistance", "id": id, "e": pl, "p": 0, "line": ll, "value": r3(gap)});
+                let (e, p) = start_of(&pl);
+                let dim = json!({"type": "p2lDistance", "id": id, "e": e, "p": p, "line": ll, "value": r3(gap)});
                 (dim, (!held).then(|| json!({"type": "parallel", "l1": pl, "l2": ll})))
             }
             (Op::Point(e, p), Op::Line(l, a, b)) | (Op::Line(l, a, b), Op::Point(e, p)) => {
@@ -137,7 +147,18 @@ impl Editor {
 
     /// FundaCAD 1's addParallelPair skip: a parallel or collinear on the pair, or both held horizontal or vertical.
     fn parallel_held(&self, l1: &str, l2: &str) -> bool {
+        // The solver keeps an unturned rectangle's sides level and upright, and a turned one rigid.
+        if let (Some((r1, _)), Some((r2, _))) = (dims::edge(l1), dims::edge(l2)) {
+            if r1 == r2 {
+                return true;
+            }
+        }
         let orient = |id: &str| {
+            if let Some((r, k)) = dims::edge(id) {
+                let flat = |e: &&Entity| matches!(e, Entity::Rectangle { angle, .. } if e.id() == r && *angle == 0.0);
+                let ty = if k % 2 == 0 { "horizontal" } else { "vertical" };
+                return self.solved.entities.iter().find(flat).map(|_| json!(ty));
+            }
             self.constraints.iter().find_map(|c| {
                 (c["line"] == id && (c["type"] == "horizontal" || c["type"] == "vertical")).then(|| c["type"].clone())
             })
@@ -154,7 +175,11 @@ impl Editor {
 
     /// FundaCAD 1's placeDim: the implied relation goes first unless the dimension is a reference one, and a dimension
     /// on the same target is replaced, its id kept.
-    fn push_dimension(&mut self, (mut dim, implied): (Value, Option<Value>), ids: &[&String]) -> Option<String> {
+    pub(super) fn push_dimension(
+        &mut self,
+        (mut dim, implied): (Value, Option<Value>),
+        ids: &[&str],
+    ) -> Option<String> {
         if let Some(i) = self.constraints.iter().position(|k| same_target(&dim, k)) {
             let old = self.constraints.remove(i);
             if let Some(id) = old.get("id").filter(|v| v.is_string()) {
@@ -167,15 +192,16 @@ impl Editor {
             self.constraints.push(c);
         }
         self.constraints.push(dim);
-        self.resolve(true);
-        let names: Vec<String> = ids.iter().map(|i| dims::shape_name(&self.entities, i)).collect();
+        // The measured value is rounded, held sizes keep a circle from taking up the difference.
+        self.resolve_how(true, super::solve::How::Typed(None));
+        let names: Vec<String> = ids.iter().map(|i| dims::line_name(&self.entities, i)).collect();
         let name = tr!("interference.pair", a = names[0].clone(), b = names[1].clone());
         Some(tr!("sketch.step.dimension", name = name))
     }
 }
 
 /// FundaCAD 1's setDrivingDimension sameTarget, for the dimensions a pair seeds.
-fn same_target(c: &Value, k: &Value) -> bool {
+pub(super) fn same_target(c: &Value, k: &Value) -> bool {
     fn rim(v: &Value) -> Option<(&str, &str)> {
         let (a, b) = match v["type"].as_str() {
             Some("radialGap") => (&v["inner"], &v["outer"]),

@@ -162,6 +162,16 @@ impl Shell {
                         });
                     line(word_paint(t, &id, el), None)
                 }
+                Param::Picture => {
+                    let file = super::super::picture_node::file_row(src);
+                    let (glyph, ink) = if file.warns { ("warning", t.warn) } else { ("refImage", t.text_mute) };
+                    let words = div().flex_1().min_w_0().truncate().when(file.warns, |d| d.text_color(t.warn));
+                    let el = word_button(t, &id, file.note)
+                        .child(icon(glyph, 12., ink))
+                        .child(words.child(file.text))
+                        .on_click(move |_, _, cx| super::super::picture_node::choose(&vp, &mid, &nid, cx));
+                    line(word_paint(t, &id, el), None)
+                }
                 Param::Stops => {
                     let bar = ramp_editor::bar(t, 1.0, &id, &self.viewport, &e.id, src, cx);
                     let stop = ramp_editor::stop_row(t, 1.0, &id, &self.viewport, &e.id, src, cx);
@@ -176,7 +186,7 @@ impl Shell {
             });
         }
         for (k, from) in &src.links {
-            let Some(from) = e.graph.node(from) else { continue };
+            let Some(from) = e.graph.source_node(from) else { continue };
             let line = format!(
                 "{}: {}",
                 shader_editor::input_label(k),
