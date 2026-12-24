@@ -238,3 +238,22 @@ fn a_bore_that_parts_one_copy_is_still_refused() {
     assert_eq!(r.errors.len(), 1);
     assert!(r.errors[0].message.contains("cuts the body apart"), "{}", r.errors[0].message);
 }
+
+#[test]
+fn a_whole_ball_and_a_copy_of_one_grow() {
+    for copies in [1, 2] {
+        let raw = json!({"parameters": {}, "features": [
+            {"id": "sp", "type": "sphere", "radius": 9},
+            {"id": "mv", "type": "move", "dx": 7, "dy": -4, "dz": 9, "rx": 20, "ry": 15, "rz": 0},
+            {"id": "pl", "type": "patternLinear", "count": copies, "spacing": 40, "axis": "X"},
+            {"id": "push", "type": "press-pull", "face": {"kind": "face", "by": "nearest", "point": [-2.0, -4.0, 9.0]},
+             "distance": 1, "operation": "join", "body": "body1"},
+        ]});
+        let r = build(&raw);
+        assert!(r.errors.is_empty(), "{copies}: {:?}", r.errors);
+        let ball = |r: f64| 4.0 / 3.0 * std::f64::consts::PI * r.powi(3);
+        let want = ball(10.0) + (copies - 1) as f64 * ball(9.0);
+        let got = kernel::volume(&r.bodies[0].shape);
+        assert!((got - want).abs() < 1e-2, "{copies}: {got} against {want}");
+    }
+}
