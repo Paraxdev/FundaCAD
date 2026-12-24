@@ -142,7 +142,11 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
         mouse(&format!("{at},held"), None, window, cx);
     } else if let Some(key) = step.strip_prefix("key:") {
         match gpui::Keystroke::parse_with_os(key, cx.platform_info().os) {
-            Ok(k) => drop(window.dispatch_keystroke(k, cx)),
+            Ok(k) => {
+                window.dispatch_keystroke(k.clone(), cx);
+                // A focused control is pressed on the key's release.
+                window.dispatch_event(gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke: k }), cx);
+            }
             Err(e) => log::error!("shot: {key}: {e:?}"),
         }
     } else if let Some(at) = step.strip_prefix("hover:") {
