@@ -25,6 +25,8 @@ struct Lit {
     body: Option<Arc<Body>>,
     /// Where the pointer rested when the light came on. A redraw can report a move of a pointer at rest.
     pointer: Point<Pixels>,
+    /// The document it is in, as `Viewport::opened` counts them: every one has the same origin planes.
+    opened: u64,
 }
 
 #[derive(Default)]
@@ -154,7 +156,8 @@ impl Shell {
         match self.step_row(from, forward, cx) {
             Some((body, row, words)) => {
                 let pick = self.viewport.read(cx).row_pick(body.as_ref().map(|b| b.id.as_str()), &row);
-                self.step.lit = Some(Lit { row, body, pointer: window.mouse_position() });
+                let opened = self.viewport.read(cx).opened();
+                self.step.lit = Some(Lit { row, body, pointer: window.mouse_position(), opened });
                 self.viewport.update(cx, |v, cx| {
                     v.light(pick, cx);
                     v.say(words, cx);
@@ -296,7 +299,7 @@ impl Shell {
             Some(b) => v.shown_bodies().iter().any(|s| Arc::ptr_eq(s, b)),
             None => v.doc().is_some_and(|d| geo::plane_rows(d).iter().any(|r| r.key == lit.row.key)),
         };
-        if !alive || !self.steps_heard(window, cx) {
+        if !alive || lit.opened != v.opened() || !self.steps_heard(window, cx) {
             self.step_out(cx);
         }
     }

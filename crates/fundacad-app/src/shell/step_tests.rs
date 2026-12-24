@@ -178,6 +178,25 @@ fn a_pointer_that_moves_a_rebuilt_body_and_a_part_that_takes_the_keyboard_put_th
 }
 
 #[test]
+fn a_lit_origin_plane_goes_out_when_another_document_opens() {
+    for on_model in [true, false] {
+        let mut app = TestAppContext::single();
+        let Some((v, shell, cx)) = open(&mut app) else { return };
+        if !on_model {
+            cx.update(|window, cx| window.focus(&shell.read(cx).focus.clone(), cx));
+        }
+        keys(cx, "shift-[ ]");
+        assert_eq!(lit(&shell, cx).as_deref(), Some("p:o:XY"));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert_eq!(lit(&shell, cx).as_deref(), Some("p:o:XY"), "a redraw keeps it");
+        cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());
+        cx.run_until_parked();
+        assert_eq!(lit(&shell, cx), None, "keyboard on the model: {on_model}");
+    }
+}
+
+#[test]
 fn next_and_previous_select_from_the_selection_and_browse_opens_the_geometry_list() {
     let mut app = TestAppContext::single();
     let Some((v, shell, cx)) = open(&mut app) else { return };
