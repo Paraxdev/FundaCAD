@@ -46,6 +46,8 @@ pub struct TracerOptions {
     pub adapter: Option<&'static str>,
     /// Copies uploads through staging buffers even where the GPU shares the CPU's memory.
     pub staged: bool,
+    /// Keeps the denoise in full floats even where the GPU has half ones.
+    pub full: bool,
 }
 
 impl Default for TracerOptions {
@@ -58,6 +60,7 @@ impl Default for TracerOptions {
             cpu: false,
             adapter: None,
             staged: false,
+            full: false,
         }
     }
 }
@@ -569,6 +572,7 @@ impl Tracer {
             if profiled { adapter.features() & wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() };
         let info = adapter.get_info();
         let shared = if opts.staged { wgpu::Features::empty() } else { sharing(adapter.features(), info.device_type) };
+        let half = if opts.full { wgpu::Features::empty() } else { adapter.features() & wgpu::Features::SHADER_F16 };
         // Default limits leave every acceleration structure limit at 0 and
         // allow 8 storage buffers where the software path binds 11, so the
         // device takes the adapter's own.
@@ -576,6 +580,7 @@ impl Tracer {
             label: Some("fundacad-tracer"),
             required_features: timestamps
                 | shared
+                | half
                 | if hw { wgpu::Features::EXPERIMENTAL_RAY_QUERY } else { wgpu::Features::empty() },
             required_limits: adapter.limits(),
             experimental_features: if hw {
