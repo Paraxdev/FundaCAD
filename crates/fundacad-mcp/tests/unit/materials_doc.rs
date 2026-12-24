@@ -431,12 +431,14 @@ fn a_wire_names_an_output_of_a_picture() {
     let hash = "0123456789abcdef0123456789abcdef";
     pictured(json!({"image": hash}), json!({"baseColor": "pic", "roughness": "pic:alpha", "normal": "b"})).unwrap();
     pictured(json!({"image": hash, "use": "asNormal"}), json!({"normal": "pic:normal"})).unwrap();
+    // As the app's add menu makes one, before a file is chosen.
+    pictured(json!({}), json!({"baseColor": "pic"})).unwrap();
     for (params, links, word) in [
         (json!({"image": hash}), json!({"normal": "pic:normal"}), "does not give"),
         (json!({"image": hash}), json!({"roughness": "pic"}), "takes a number"),
         (json!({"image": hash}), json!({"roughness": "gone:alpha"}), "not a node"),
         (json!({"image": hash, "projection": "cube"}), json!({}), "box, flat"),
-        (json!({}), json!({"baseColor": "pic"}), "path"),
+        (json!({"image": 7}), json!({"baseColor": "pic"}), "path"),
     ] {
         let why = pictured(params, links).unwrap_err();
         assert!(why.contains(word), "{word}: {why}");

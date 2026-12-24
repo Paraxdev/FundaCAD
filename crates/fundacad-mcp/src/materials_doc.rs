@@ -260,7 +260,8 @@ fn picture_fault(id: &str, params: &Value) -> Option<String> {
             return Some(format!("{id} takes {key} as {}", takes.join(", ")));
         }
     }
-    (!params["image"].is_string()).then(|| format!("{id} needs path, the path of a PNG, a JPEG or a WebP"))
+    let named = params.get("image").is_none_or(Value::is_string);
+    (!named).then(|| format!("{id} needs path, the path of a PNG, a JPEG or a WebP"))
 }
 
 fn stops_read(raw: &str) -> bool {

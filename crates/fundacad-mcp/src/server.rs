@@ -3181,8 +3181,6 @@ impl FundaCad {
 }
 
 impl FundaCad {
-    /// Asks the engine to read the file, as the app's import does, and adds the fields it hands back. `geom` is a
-    /// content hash in the engine's blob store, so the reply stays small. Pieces before the last change nothing.
     /// `args` of material_set with the file each picture node names by `path` kept in the document's store.
     async fn with_pictures(&self, mut args: JsonObject) -> Result<JsonObject, CallToolResult> {
         let given = material_pictures::paths(&args).map_err(failure)?;
@@ -3214,6 +3212,8 @@ impl FundaCad {
         Ok(args)
     }
 
+    /// Asks the engine to read the file, as the app's import does, and adds the fields it hands back. `geom` is a
+    /// content hash in the engine's blob store, so the reply stays small. Pieces before the last change nothing.
     async fn doc_import(&self, args: &JsonObject) -> CallToolResult {
         // Present and not empty, whatever its type: a numeric `content` must reach the spool to be refused by name.
         let has_path = truthy(args.get("path"));
