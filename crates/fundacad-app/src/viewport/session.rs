@@ -344,7 +344,7 @@ impl Viewport {
         self.reach = None;
         let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
         let (ambient, still, companion) = self.unmoved_facts();
-        let ok = finish_ok(ok, ambient, still, companion) && !self.drive_untouched();
+        let ok = finish_ok(ok, ambient, still, companion) && self.drive_unedited().is_none();
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),

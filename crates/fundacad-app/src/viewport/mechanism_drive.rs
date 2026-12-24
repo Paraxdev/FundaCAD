@@ -85,11 +85,13 @@ impl Viewport {
         Ok(())
     }
 
-    /// Whether the document only differs by the value the drive opened with, which a step left alone must not keep.
-    pub(super) fn drive_untouched(&self) -> bool {
-        let Some((d, value)) = self.drive().and_then(|d| Some((d, d.unset?))) else { return false };
-        let (Some(run), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return false };
-        let mut opened = run.before.clone();
-        mechanism::set_drive(&mut opened, &d.feature, d.field, value, None).is_ok() && opened == *doc
+    /// The document before the drive opened, while it only differs by the value the drive opened with, which a step
+    /// left alone must not keep.
+    pub(super) fn drive_unedited(&self) -> Option<&tools::Doc> {
+        let d = self.drive()?;
+        let before = &self.tool.as_ref()?.before;
+        let mut opened = before.clone();
+        mechanism::set_drive(&mut opened, &d.feature, d.field, d.unset?, None).ok()?;
+        (opened == *self.doc()?).then_some(before)
     }
 }

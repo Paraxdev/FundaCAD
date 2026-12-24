@@ -480,6 +480,30 @@ fn a_tool_that_picks_points_ends_it_and_gets_the_keys(app: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn a_drive_left_alone_is_saved_as_it_was_and_a_moved_one_with_its_value(app: &mut TestAppContext) {
+    let links = four_bar(AS_MADE);
+    let start = with(&links, &[four_bar_step(&links, json!({"drive": "pin1"}))]);
+    let Some(mut r) = rig(app, start, json!({})) else { return };
+    r.pose(&links);
+    let saved = |r: &mut Rig| r.read(|v| v.doc_for_save().unwrap().into_owned());
+    let before = saved(&mut r);
+    r.double("step-f13");
+    r.handle();
+    assert!(r.made()["angle"].is_number(), "the handle has a value to start from");
+    assert_eq!(saved(&mut r), before);
+    let opened = r.made()["angle"].clone();
+    let (from, stops) = r.read(|v| v.joint_turn(&[31.0]));
+    r.drag(from, &stops);
+    r.drop_at(stops[0]);
+    assert_ne!(r.made()["angle"], opened);
+    let mut moved = before.clone();
+    moved["features"][12]["angle"] = r.made()["angle"].clone();
+    assert_eq!(saved(&mut r), moved);
+    r.keys("escape");
+    assert_eq!((r.running(), saved(&mut r)), (None, before));
+}
+
+#[gpui::test]
 fn a_picked_body_that_goes_or_another_document_ends_it(app: &mut TestAppContext) {
     let links = four_bar(AS_MADE);
     let Some(mut r) = rig(app, features(&links), json!({})) else { return };
