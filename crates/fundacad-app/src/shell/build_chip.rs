@@ -107,6 +107,7 @@ impl Shell {
         Some(
             div()
                 .id("history-build")
+                .debug_selector(|| "history-build".into())
                 .flex_none()
                 .mx(px(S_2))
                 .mb(px(S_2))
