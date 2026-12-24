@@ -1,6 +1,6 @@
 //! The pending sketch pattern's floating value popup, FundaCAD 1's DimInput for patternFlow.ts: its counts, diameter
 //! or angle by the pattern's centre, Tab walks them, Enter or a click commits, Esc keeps a fresh pattern or restores an
-//! edited one.
+//! edited one, the cross drops a fresh one.
 
 use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -100,7 +100,12 @@ impl Viewport {
             },
             move |_, cx| {
                 let _ = cancel.update(cx, |v, cx| {
-                    v.escape_local(cx);
+                    let fresh = |e: &crate::sketch::Editor| e.pattern.as_ref().is_some_and(|q| q.original.is_none());
+                    if v.sketch.as_ref().is_some_and(fresh) {
+                        v.sketch_do(cx, |e| e.pattern_delete());
+                    } else {
+                        v.escape_local(cx);
+                    }
                 });
             },
         ))

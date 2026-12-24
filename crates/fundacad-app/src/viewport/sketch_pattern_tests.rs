@@ -1,8 +1,14 @@
 use gpui::{TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
-use super::polish_tests::{click_on, editor, keys, read, run, sketch_on_xy, View};
+use super::polish_tests::{click, click_on, editor, features, keys, read, run, sketch_on_xy, View};
 use crate::shell::test_app::open;
+use crate::sketch::Tool;
+
+fn cross(cx: &mut VisualTestContext) {
+    let at = cx.debug_bounds("pattern:pattern1:cancel").expect("the box shows its cross").center();
+    click(cx, at);
+}
 
 /// Bolt Circle placed and kept, then opened again by its badge.
 fn edited(v: &View, cx: &mut VisualTestContext) -> Vec<Value> {
@@ -19,6 +25,21 @@ fn edited(v: &View, cx: &mut VisualTestContext) -> Vec<Value> {
 }
 
 #[gpui::test]
+fn the_cross_on_a_fresh_pattern_drops_it(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let before = features(&v, cx);
+    for (id, x, y) in [("boltCircle", -13.0, 8.0), ("gridHoles", 9.0, -11.0), ("hexHoles", 4.0, 6.0)] {
+        run(cx, id);
+        click_on(&v, cx, x, y);
+        assert!(editor(&v, cx, |e| e.pattern.is_some()), "{id}");
+        cross(cx);
+        assert_eq!(editor(&v, cx, |e| (e.pattern.is_none(), e.patterns.len(), e.tool)), (true, 0, Tool::Select));
+        assert_eq!(features(&v, cx), before, "{id}");
+    }
+}
+
+#[gpui::test]
 fn esc_in_the_box_of_a_fresh_pattern_keeps_the_pattern(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);
@@ -26,6 +47,17 @@ fn esc_in_the_box_of_a_fresh_pattern_keeps_the_pattern(app: &mut TestAppContext)
     click_on(&v, cx, -13.0, 8.0);
     keys(cx, "escape");
     assert_eq!(editor(&v, cx, |e| (e.pattern.is_none(), e.patterns.len())), (true, 1));
+}
+
+#[gpui::test]
+fn the_cross_on_an_edited_pattern_puts_its_values_back(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let kept = edited(&v, cx);
+    let before = features(&v, cx);
+    cx.update(|_, cx| v.update(cx, |v, _| v.sketch.as_mut().unwrap().pattern.as_mut().unwrap().set("count", 9.)));
+    cross(cx);
+    assert_eq!(editor(&v, cx, |e| (e.pattern.is_none(), e.patterns.clone())), (true, kept));
+    assert_eq!(features(&v, cx), before);
 }
 
 #[gpui::test]
