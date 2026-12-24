@@ -141,6 +141,7 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
     if let Some(open) = view(cx) {
         open.update(cx, |p, cx| {
             p.page = page;
+            p.scroll.set_offset(Point::default());
             cx.notify();
         });
         let focus = open.read(cx).focus.clone();

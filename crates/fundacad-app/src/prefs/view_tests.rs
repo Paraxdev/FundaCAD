@@ -427,3 +427,17 @@ fn the_keys_stay_in_preferences_when_the_focused_control_goes_away() {
     let panel = cx.update(|_, cx| view(cx).expect("open").read(cx).focus.clone());
     assert!(cx.update(|window, _| panel.is_focused(window)));
 }
+
+#[test]
+fn turning_an_open_window_to_a_page_shows_it_from_the_top() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    cx.update(|window, cx| {
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        open_at(Page::Plugins, window, cx);
+    });
+    let scroll = cx.update(|_, cx| view(cx).expect("Preferences open").read(cx).scroll.clone());
+    scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(-420.)));
+    cx.update(|window, cx| open_at(Page::Plugins, window, cx));
+    assert_eq!(scroll.offset(), gpui::point(gpui::px(0.), gpui::px(0.)));
+}
