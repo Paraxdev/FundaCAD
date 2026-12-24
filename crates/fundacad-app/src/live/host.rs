@@ -209,3 +209,7 @@ fn serve(port: u16, token: &str, shared: &Shared, stop: &AtomicBool) {
         let _ = sock.close(None);
     }
 }
+
+#[cfg(test)]
+#[path = "host_tests.rs"]
+mod tests;
