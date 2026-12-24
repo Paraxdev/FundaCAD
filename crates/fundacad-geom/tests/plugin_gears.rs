@@ -194,7 +194,7 @@ fn the_mate_stands_at_the_working_distance() {
     let (g, m) = (&r.bodies[0].shape, &r.bodies[1].shape);
     close(straight_volume(g), 3495.844);
     close(straight_volume(m), outer_area(2.0, 30.0, 0.0, 0.0, 0.0) * 10.0);
-    let c = kernel::center_of_mass(m).expect("a centre");
+    let c = kernel::center_of_mass(m).expect("a center");
     assert!((c[0].hypot(c[1]) - distance).abs() < 1e-4, "{c:?}");
     assert!((c[1].atan2(c[0]).to_degrees() - 37.0).abs() < 1e-4, "{c:?}");
     assert_eq!((r.bodies[0].name.as_str(), r.bodies[1].name.as_str()), ("Gear", "Mate gear"));
@@ -209,7 +209,7 @@ fn the_mate_stands_at_the_working_distance() {
         f["mate"] = json!(true);
         let r = build(vec![f]);
         sound(&r, 2);
-        let c = kernel::center_of_mass(&r.bodies[1].shape).expect("a centre");
+        let c = kernel::center_of_mass(&r.bodies[1].shape).expect("a center");
         assert!((c[0].hypot(c[1]) - want).abs() < 1e-4, "{c:?} is not {want} away");
     }
 }
@@ -251,7 +251,7 @@ fn a_pair_turns_freely_and_jams_when_one_is_turned_alone() {
         let r = build(vec![f.clone()]);
         sound(&r, 2);
         let (g, m) = (&r.bodies[0].shape, &r.bodies[1].shape);
-        let c = kernel::center_of_mass(m).expect("a centre");
+        let c = kernel::center_of_mass(m).expect("a center");
         let own = [-13.0, 6.0, 0.0];
         for part in [0.0, 0.25, 0.5] {
             let t = part * 2.0 * PI / z1;
@@ -279,7 +279,7 @@ fn face_at(p: [f64; 3]) -> Value {
     json!({"kind": "face", "by": "nearest", "point": p, "body": "body1"})
 }
 
-/// The centres of a straight gear's two flat ends.
+/// The centers of a straight gear's two flat ends.
 fn ends(s: &Shape) -> Vec<[f64; 3]> {
     let mut all: Vec<[f64; 4]> =
         kernel::subshapes(s, Kind::Face).iter().filter_map(|f| kernel::face_area_centre(f)).collect();
@@ -331,6 +331,34 @@ fn a_gear_stands_on_a_flat_face_and_around_a_shaft() {
     let ball = json!({"id": "s", "type": "sphere", "radius": 9});
     let r = build(vec![ball, gear(json!({"face": face_at([0.0, 9.0, 0.0])}))]);
     refuses(&r, "the picked face is neither flat nor round, pick a flat or round one");
+}
+
+#[test]
+fn a_gear_stands_outside_every_flat_face_of_a_mirrored_body() {
+    if !built() {
+        return;
+    }
+    let (mut doc, at) = slanted(json!({"id": "b", "type": "box", "length": 30, "width": 20, "height": 12}));
+    doc.push(json!({"id": "mi", "type": "mirror", "plane": {"name": "YZ"}, "bodies": ["body1"]}));
+    for side in [1.0, -1.0] {
+        for (axis, half) in [(0, 15.0), (1, 10.0), (2, 6.0)] {
+            for way in [1.0, -1.0] {
+                let out = |far: f64| {
+                    let mut p = [0.0; 3];
+                    p[axis] = way * (half + far);
+                    let p = at(p);
+                    [side * p[0], p[1], p[2]]
+                };
+                let mut all = doc.clone();
+                all.push(gear(
+                    json!({"module": 0.5, "teeth": 12, "bore": 0, "width": 7, "lift": 1.5, "face": face_at(out(0.0))}),
+                ));
+                let r = build(all);
+                assert!(r.errors.is_empty(), "{:?}", r.errors);
+                stands_between(&r.bodies.last().expect("the gear").shape, out(1.5), out(8.5));
+            }
+        }
+    }
 }
 
 #[test]
@@ -398,15 +426,15 @@ fn a_fillet_on_the_bore_survives_a_new_width() {
     let round = json!({"id": "f", "type": "fillet", "radius": 1, "edges": edge});
     // A quarter round's corner turned about the axis, by Pappus.
     let corner = 1.0 - PI / 4.0;
-    let centre = 2.5 + (0.5 - PI / 4.0 * (1.0 - 4.0 / (3.0 * PI))) / corner;
-    let gone = corner * 2.0 * PI * centre;
+    let center = 2.5 + (0.5 - PI / 4.0 * (1.0 - 4.0 / (3.0 * PI))) / corner;
+    let gone = corner * 2.0 * PI * center;
     for width in [10.0, 16.0] {
         let r = build(vec![gear(json!({"width": width})), round.clone()]);
         sound(&r, 1);
         let s = &r.bodies[0].shape;
         let lost = (outer_area(2.0, 20.0, 0.0, 0.0, 0.0) - HOLE) * width - straight_volume(s);
         assert!((lost - gone).abs() < 0.05 * gone, "width {width}: {lost} mm3 gone, not {gone}");
-        let c = kernel::center_of_mass(s).expect("a centre");
+        let c = kernel::center_of_mass(s).expect("a center");
         assert!(c[2] > width / 2.0 + 1e-4, "the upper rim was rounded: {c:?}");
     }
 }
