@@ -132,3 +132,45 @@ fn quit_asks_about_unsaved_changes_and_only_then(cx: &mut TestAppContext) {
     assert!(question.starts_with("Save changes to"), "{question}");
     assert_eq!(choices, ["Save", "Don't save", "Cancel"]);
 }
+
+#[gpui::test]
+fn a_second_way_to_quit_keeps_the_open_question_and_the_system_waiting(cx: &mut TestAppContext) {
+    let Some((_files, viewport, cx)) = test_app::open(cx, None) else { return };
+    cx.update(|_, cx| install(cx));
+    change(&viewport, cx);
+    for dock_first in [true, false] {
+        for dock in [dock_first, !dock_first, true] {
+            if dock {
+                assert!(!cx.simulate_quit_request());
+            } else {
+                cx.simulate_keystrokes("cmd-q");
+            }
+            cx.run_until_parked();
+        }
+        assert!(cx.update(|_, cx| asking(cx)).is_some());
+        assert_eq!(cx.quit_answer(), None, "dock first: {dock_first}");
+        press(cx, &["escape"]);
+        assert_eq!(cx.quit_answer(), Some(false));
+        assert!(cx.update(|_, cx| asking(cx)).is_none());
+    }
+    cx.simulate_keystrokes("cmd-q");
+    assert!(!cx.simulate_quit_request());
+    cx.run_until_parked();
+    press(cx, &["right", "enter"]);
+    assert_eq!((cx.quit_answer(), cx.windows().len()), (Some(true), 0));
+}
+
+#[test]
+fn gpui_knows_the_window_menu_by_its_name_in_every_language() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let gpui = std::fs::read_to_string(root.join("../../third_party/gpui/gpui-pre-macos/src/platform.rs")).unwrap();
+    let mut seen = 0;
+    for file in std::fs::read_dir(root.join("src/i18n/locales")).unwrap() {
+        let path = file.unwrap().path();
+        let texts: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let name = texts["menu.window"].as_str().unwrap();
+        assert!(gpui.contains(&format!("\"{name}\"")), "{name} of {}", path.display());
+        seen += 1;
+    }
+    assert!(seen >= 6);
+}
