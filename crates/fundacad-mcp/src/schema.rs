@@ -82,11 +82,20 @@ Fields:
   anisotropy: 0 to 1, highlights stretched one way, brushed metal or print layer lines
   flakes: 0 to 1, glitter or metal flake density, as in metallic car paint
   flakeSize: mm per flake
+  wearAmount: 0 to 1, how far the finish is worn off along outer edges and small fillets, 0 is none. Works with and without a graph
+  wearWidth: 0.1 to 10 mm, how far wear and dirt reach from an edge
+  wearBreakup: 0 to 1, how ragged they are, 0 is an even line
+  wearColor: "#rrggbb" that shows underneath, bare metal when left out
+  wearMetalness: 0 to 1, how metallic the worn part is, 0 for plastic, 0.6 when left out
+  wearRoughness: 0 to 1, the worn part's own roughness, 0.35 when left out
+  dirtAmount: 0 to 1, dirt in inner corners
+  dirtColor: "#rrggbb" of the dirt, dark brown when left out
   surface: a simple pattern, {kind: noise, scratches, brushed, voronoi or wave; scale: feature size in mm, above 0; amount: 0 to 1, how much it pushes roughness; angle: radians, the direction of scratches, brushed and wave; bump: 0 to 1, relief; color: "#rrggbb" tint; colorAmount: 0 to 1}
   surfaceGraph: a node graph as the node editor saves it, wins over `surface`, {nodes: [{id, type, params, in}], output: the output node's id}. `in` maps an input to the id of the node feeding it.
 
 Node types:
   noise (params dims: 3d, 2d or 4d; kind: fractal, multifractal, ridged, hybrid or hetero; scale, detail, roughness, lacunarity, distortion; offset for ridged, hybrid and hetero; gain for ridged and hybrid; input w, the fourth coordinate, in 4d), voronoi (params metric: straight, block or axis; feature: nearest, second, edge or smooth; scale), scratches, brushed, wave (params scale, angle), fresnel (param power, rises at grazing angles) give a number.
+  edge (params side: outer or inner; width in mm; softness 0 to 1; input breakup, a number that eats into it) rises to 1 at an edge, occlusion (param reach in mm) rises to 1 in a hidden inner corner and is 0 in the open; both are numbers.
   ramp (params colorA, colorB, input t), colorramp (param stops "0:#000000;1:#ffffff", input t) turn a number into a colour.
   mix (inputs a, b, t), math (inputs a, b, param op: add, subtract, multiply, min, max, pow) combine numbers.
   rgb (param color) gives a colour, value (param value) gives a number, bump (input height; params strength, distance) gives a normal.

@@ -50,7 +50,7 @@ const fn num_field(key: &'static str, lo: f64, hi: f64, default: f64) -> Field {
     Field::Num { key, lo, hi, default: Some(default) }
 }
 
-pub const FIELDS: [Field; 17] = [
+pub const FIELDS: [Field; 25] = [
     num_field("metalness", 0.0, 1.0, 0.1),
     num_field("roughness", 0.0, 1.0, 0.55),
     num_field("opacity", 0.0, 1.0, 1.0),
@@ -68,10 +68,26 @@ pub const FIELDS: [Field; 17] = [
     num_field("flakes", 0.0, 1.0, 0.0),
     num_field("flakeSize", 0.01, 5.0, 0.1),
     num_field("scatterDistance", 0.0, 100.0, 0.0),
+    num_field("wearAmount", 0.0, 1.0, 0.0),
+    num_field("wearWidth", 0.1, 10.0, 1.0),
+    num_field("wearBreakup", 0.0, 1.0, 0.5),
+    Field::Hex("wearColor"),
+    num_field("wearMetalness", 0.0, 1.0, 0.6),
+    num_field("wearRoughness", 0.0, 1.0, 0.35),
+    num_field("dirtAmount", 0.0, 1.0, 0.0),
+    Field::Hex("dirtColor"),
 ];
 
 /// Every key normalizeMaterial reads; any other key in a stored material rides through untouched.
-pub const KNOWN_KEYS: [&str; 25] = [
+pub const KNOWN_KEYS: [&str; 33] = [
+    "wearAmount",
+    "wearWidth",
+    "wearBreakup",
+    "wearColor",
+    "wearMetalness",
+    "wearRoughness",
+    "dirtAmount",
+    "dirtColor",
     "id",
     "name",
     "color",
@@ -101,7 +117,7 @@ pub const KNOWN_KEYS: [&str; 25] = [
 
 pub const SURFACE_KINDS: [&str; 5] = ["noise", "scratches", "brushed", "voronoi", "wave"];
 
-pub const NODE_TYPES: [&str; 15] = [
+pub const NODE_TYPES: [&str; 17] = [
     "noise",
     "scratches",
     "brushed",
@@ -117,6 +133,8 @@ pub const NODE_TYPES: [&str; 15] = [
     "rgb",
     "value",
     "bump",
+    "edge",
+    "occlusion",
 ];
 
 /// JavaScript's String.prototype.trim set, which differs from char::is_whitespace on U+0085 and U+FEFF.
