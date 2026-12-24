@@ -2,7 +2,7 @@
 //! speed and dies away. Under the Classic smoothing it is FundaCAD 1's (navigator.ts): an orbit turns on by what the
 //! drag's velocity covers in INERTIA_S, about the same pivot, and a pan stops.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 use std::time::Instant;
 
 use glam::Vec2;
@@ -19,14 +19,16 @@ pub const INERTIA_S: f32 = 0.3;
 /// The velocity estimate follows the drag over about this many seconds.
 const FOLLOW_S: f32 = 0.05;
 
-static ON: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    static ON: Cell<bool> = const { Cell::new(false) };
+}
 
 pub fn set_on(on: bool) {
-    ON.store(on, Ordering::Relaxed);
+    ON.set(on);
 }
 
 pub fn on() -> bool {
-    ON.load(Ordering::Relaxed)
+    ON.get()
 }
 
 /// A drag's velocity in pixels a second, smoothed as FundaCAD 1's dragTo smooths it.
