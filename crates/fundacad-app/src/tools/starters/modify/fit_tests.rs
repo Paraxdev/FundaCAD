@@ -120,6 +120,19 @@ fn a_face_of_a_hole_patterns_the_hole() {
 }
 
 #[test]
+fn a_face_of_a_rib_or_a_web_patterns_the_wall_and_not_its_body() {
+    for kind in ["rib", "web"] {
+        let mut d = holed();
+        d["features"][2] = json!({"id": "f3", "type": "rib", "kind": kind, "sketch": "s1", "thickness": 2});
+        let f = feature("pattern-linear", &d, vec![face("b1", 8)], &drilled());
+        assert_eq!(
+            f,
+            json!({"id": "f5", "type": "patternLinear", "count": 4, "spacing": 4.5, "axis": "X", "features": ["f3"]})
+        );
+    }
+}
+
+#[test]
 fn faces_of_several_cuts_pattern_them_in_timeline_order() {
     let picks = vec![face("b1", 8), face("b1", 13), face("b1", 7)];
     let f = feature("pattern-rect", &holed(), picks, &drilled());

@@ -46,13 +46,13 @@ pub fn fit(tool: &str, mut start: Start, doc: &Doc, s: &Selection, shown: &[Arc<
     Fitted { start, before }
 }
 
-/// Owners FundaCAD 1's patternSources could repeat: a hole, or a cut or join, which a features pattern writes instead
+/// Owners FundaCAD 1's patternSources could repeat: a hole, or a cut or join, and a rib or web, which a features pattern writes instead
 /// of the bodies. A face of anything else patterns its body.
 fn patternable(f: &Value) -> bool {
     let op =
         f.get("mode").and_then(Value::as_str).filter(|m| *m != "auto").or(f.get("operation").and_then(Value::as_str));
     match f.get("type").and_then(Value::as_str) {
-        Some("hole") => true,
+        Some("hole" | "rib") => true,
         Some("extrude" | "revolve" | "sweep" | "loft" | "press-pull") => matches!(op, Some("cut" | "join")),
         Some("patternRect" | "patternLinear" | "patternCircular") => !tools::empty(f, "features"),
         _ => false,
