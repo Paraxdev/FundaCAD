@@ -481,9 +481,13 @@ pub struct PackageView {
     camera: Cell<ViewCamera>,
     /// The running feature's build error as the plugin was last told it.
     issue: RefCell<Option<String>>,
+    /// The running feature's values and the parameters as the plugin was last told them.
+    told: RefCell<Option<Told>>,
     typing: RefCell<Typing>,
     me: Weak<PackageView>,
 }
+
+type Told = (Map<String, Value>, HashMap<String, f64>);
 
 fn now_ms() -> u64 {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -512,6 +516,7 @@ impl PackageView {
             seen: RefCell::default(),
             camera: Cell::default(),
             issue: RefCell::default(),
+            told: RefCell::default(),
             typing: RefCell::default(),
             me: me.clone(),
         })
@@ -584,6 +589,7 @@ impl PackageView {
         let Some(r) = self.run.upgrade().filter(|r| !r.stopped()) else { return false };
         if !matches!(phase, "hover" | "camera" | "end") {
             value["params"] = json!(params(v));
+            *self.told.borrow_mut() = self.feature(v).map(|(_, f)| (f, params(v)));
         }
         if phase != "end" {
             let issue = value["feature"]["id"].as_str().and_then(|id| issue_of(v, id));
@@ -677,6 +683,19 @@ impl PackageView {
         }
         if let Some(e) = self.event("issue", v) {
             self.send("issue", e, v, cx);
+        }
+    }
+
+    /// A value typed in the card or a parameter changed since the last event. The plugin's own edits come back too,
+    /// once they are in the document.
+    fn refresh_values(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
+        let Some((_, _, now)) = self.live(v) else { return };
+        let same = self.told.borrow().as_ref().is_some_and(|(f, p)| *f == now && *p == params(v));
+        if self.pressed.get() || same {
+            return;
+        }
+        if let Some(e) = self.event("values", v) {
+            self.send("values", e, v, cx);
         }
     }
 
@@ -905,6 +924,7 @@ impl ViewHook for PackageView {
         self.lifecycle(v, cx);
         self.refresh_camera(v, cx);
         self.refresh_issue(v, cx);
+        self.refresh_values(v, cx);
         let Some(p) = self.typing.borrow().popup.clone() else {
             let held = std::mem::take(&mut self.typing.borrow_mut().held);
             let fields = self.typing.borrow().fields.clone();

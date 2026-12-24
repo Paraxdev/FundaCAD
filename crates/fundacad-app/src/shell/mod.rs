@@ -349,6 +349,9 @@ impl Shell {
             if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 this.commit(&owner, window, cx);
             }
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.form_entered(&owner, window, cx);
+            }
             if matches!(event, InputEvent::Change) {
                 this.viewport.update(cx, |v, _| v.field_typed(&owner));
                 this.typed_live(&owner, cx);
@@ -569,7 +572,10 @@ impl Render for Shell {
                     cx.stop_propagation();
                 }
             }))
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| this.history_key(ev, window, cx)))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| match this.form_enter(ev, window, cx) {
+                true => cx.stop_propagation(),
+                false => this.history_key(ev, window, cx),
+            }))
             .flex()
             .flex_col()
             .font_family(UI_FONT)

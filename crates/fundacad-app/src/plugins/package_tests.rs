@@ -90,7 +90,7 @@ fn a_manifest_needs_the_format_and_a_host_api_this_build_offers() {
     assert!(ok(&base("1", "1")).is_ok());
     assert!(ok(&base("2", "1.0")).is_err());
     assert!(ok(&base("1", "2.0")).is_err());
-    assert!(ok(&base("1", "1.5")).is_err());
+    assert!(ok(&base("1", "1.6")).is_err());
     assert!(ok(r#"{"hostApi":"1.0","id":"A.B","name":"x","version":"1","kind":"panel","grants":[]}"#).is_err());
     let missing = manifest("A.B", "1");
     assert!(ok(&missing).unwrap_err().contains("geometry.wasm"));
