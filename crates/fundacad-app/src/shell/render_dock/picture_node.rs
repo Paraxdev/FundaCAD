@@ -97,7 +97,12 @@ pub fn put(vp: &Entity<Viewport>, material: &str, spot: Spot, path: PathBuf, cx:
         let stored = cx.background_spawn(async move { pictures::store(&path, &dir) }).await;
         cx.update(|cx| match stored {
             _ if vp.read(cx).opened() != opened => {}
-            Ok(hash) => write(&vp, &material, spot, &name, &hash, cx),
+            Ok(stored) => {
+                write(&vp, &material, spot, &name, &stored.hash, cx);
+                if stored.smaller {
+                    overlay::toast(cx, Toast::info(format!("{name}: {}", t_("shader.picture.smallerNote"))));
+                }
+            }
             Err(crate::refimage::Refusal::Type) => overlay::toast(cx, Toast::error(t_("shader.picture.type"))),
             Err(r) => overlay::toast(cx, Toast::error(r.message(&name))),
         });

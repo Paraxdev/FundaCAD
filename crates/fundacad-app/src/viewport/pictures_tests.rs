@@ -56,7 +56,7 @@ fn each_format_is_stored_by_hash_and_packed_for_the_program_that_names_it() {
             .enumerate()
     {
         let (dir, path) = file(name, 37, 21, 101 + k as u8, format);
-        let hash = store(&path, &dir.0).unwrap();
+        let hash = store(&path, &dir.0).unwrap().hash;
         assert_eq!(number(&hash, Use::Color), 0, "nothing is drawn before it is decoded");
         assert!(
             atlas([program(&hash).used()].into_iter()).key == 0
@@ -132,7 +132,7 @@ fn a_huge_picture_is_cut_to_the_largest_texture_and_keeps_its_shape() {
 fn a_library_file_carries_its_pictures_to_another_store() {
     let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
     let (dir, path) = file("logo.png", 9, 5, 222, ImageFormat::Png);
-    let hash = store(&path, &dir.0).unwrap();
+    let hash = store(&path, &dir.0).unwrap().hash;
     let gone = "0123456789abcdef0123456789abcdf3";
     let with = |id: &str, image: &str| {
         serde_json::json!({"id": id, "name": id, "color": "#808080", "surfaceGraph": {"nodes": [

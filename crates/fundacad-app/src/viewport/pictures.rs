@@ -199,8 +199,16 @@ fn asked(again: bool) -> Vec<(String, Use)> {
     out
 }
 
-/// Reads and checks a file the user picked and puts it in the blob store. Its hash.
-pub fn store(path: &Path, blob_dir: &Path) -> Result<String, Refusal> {
+/// A file put in the blob store.
+#[derive(Debug)]
+pub struct Stored {
+    pub hash: String,
+    /// It is past the largest texture and so drawn smaller.
+    pub smaller: bool,
+}
+
+/// Reads and checks a file the user picked and puts it in the blob store.
+pub fn store(path: &Path, blob_dir: &Path) -> Result<Stored, Refusal> {
     use std::io::Read as _;
     let file = std::fs::File::open(path).map_err(|_| Refusal::Unreadable)?;
     let mut bytes = Vec::new();
@@ -209,10 +217,10 @@ pub fn store(path: &Path, blob_dir: &Path) -> Result<String, Refusal> {
     if bytes.len() as u64 > refimage::MAX_BYTES {
         return Err(Refusal::TooLarge);
     }
-    decode::size(&bytes)?;
+    let [w, h] = decode::size(&bytes)?;
     let hash = refimage::store_blob(blob_dir, &bytes)?;
     look_again();
-    Ok(hash)
+    Ok(Stored { hash, smaller: decode::fit(w, h) != (w, h) })
 }
 
 /// Every picture the graphs of `materials` name.

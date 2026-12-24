@@ -316,7 +316,7 @@ impl Refusal {
     }
 }
 
-/// The MIME type the first bytes show, PNG or JPEG only.
+/// The MIME type the first bytes show, of a PNG, a JPEG or a WebP.
 pub fn sniff(head: &[u8]) -> Option<&'static str> {
     use crate::home::background::{sniff, ImageKind};
     if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP") {
