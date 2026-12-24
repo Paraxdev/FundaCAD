@@ -1104,7 +1104,7 @@ pub(crate) fn checkbox(
     on: bool,
 ) -> Reached<Stateful<Div>> {
     let id = id.into();
-    reached(id.clone(), checkbox_with(t_, id, label.into(), on).rounded(px(R_SM)))
+    reached(id.clone(), checkbox_with(t_, id, label.into(), on).rounded(px(R_SM)).squircle())
 }
 
 fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool) -> Stateful<Div> {

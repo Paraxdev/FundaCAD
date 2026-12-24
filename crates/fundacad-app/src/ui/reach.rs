@@ -328,19 +328,26 @@ pub struct Reached<E: InteractiveElement + ParentElement + Styled + IntoElement 
     id: ElementId,
     el: E,
     claim: bool,
+    inset: bool,
 }
 
 pub fn reached<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static>(
     id: impl Into<ElementId>,
     el: E,
 ) -> Reached<E> {
-    Reached { id: id.into(), el, claim: false }
+    Reached { id: id.into(), el, claim: false, inset: false }
 }
 
 impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Reached<E> {
     /// Takes the keys at this draw.
     pub fn claim(mut self, claim: bool) -> Self {
         self.claim = claim;
+        self
+    }
+
+    /// Draws the ring inside the edge, for a control its row would clip.
+    pub fn inset(mut self) -> Self {
+        self.inset = true;
         self
     }
 }
@@ -355,7 +362,7 @@ impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Sta
 
 impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> RenderOnce for Reached<E> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Reached { id, el, claim } = self;
+        let Reached { id, el, claim, inset } = self;
         if !active() {
             return el;
         }
@@ -365,7 +372,8 @@ impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Ren
         }
         let el = el.track_focus(&focus).children(probe(&focus));
         if ringed(&focus, window) {
-            el.shadow(focus_outline(cx.theme()))
+            let t = cx.theme();
+            el.shadow(if inset { vec![focus_inset(t)] } else { focus_outline(t) })
         } else {
             el
         }
@@ -377,7 +385,7 @@ pub type SetFrac = std::rc::Rc<dyn Fn(f32, &mut App)>;
 
 /// The arrows, Home and End on a slider `el` at `frac` of its range, `step` of it a press.
 pub fn slider(id: &'static str, el: Stateful<Div>, frac: f32, step: f32, set: SetFrac) -> Reached<Stateful<Div>> {
-    reached(id, el.rounded(px(R_SM))).on_key_down(move |e, _, cx| {
+    reached(id, el.rounded(px(R_SM)).squircle()).on_key_down(move |e, _, cx| {
         if e.keystroke.modifiers.modified() {
             return;
         }
