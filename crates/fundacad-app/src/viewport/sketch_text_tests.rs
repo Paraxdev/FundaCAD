@@ -1,0 +1,65 @@
+use gpui::{point, px, Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use serde_json::json;
+
+use super::polish_tests::{click, editor, keys, sketch_on_xy, spot, View};
+use crate::shell::test_app::{open, wait};
+use crate::sketch::text::cache_key;
+
+/// A slanted text placed off origin with its letters laid out by the engine, and a point on its block.
+fn placed(v: &View, cx: &mut VisualTestContext) -> glam::DVec2 {
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.sketch_do(cx, |e| {
+                e.entities.push(json!({"type": "text", "id": "text1", "text": "HAM", "x": 6.5, "y": -9.25,
+                    "height": 14, "angle": 25, "style": "regular", "align": "left"}));
+                Some("text".into())
+            })
+        })
+    });
+    wait("the letters", cx, |cx| {
+        v.read(cx).sketch.as_ref().is_some_and(|e| e.texts.contains_key(&cache_key(&e.entities[0])))
+    });
+    editor(v, cx, |e| {
+        let pts = e.outlines().remove(0).1;
+        pts.iter().sum::<glam::DVec2>() / pts.len() as f64
+    })
+}
+
+#[gpui::test]
+fn a_click_selects_a_placed_text_and_delete_takes_it_out_in_one_step(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mid = placed(&v, cx);
+    let at = spot(&v, cx, mid.x, mid.y);
+    click(cx, at);
+    assert_eq!(editor(&v, cx, |e| e.selected.clone()), ["text1"]);
+    keys(cx, "delete");
+    assert_eq!(editor(&v, cx, |e| e.entities.len()), 0);
+    keys(cx, "ctrl-z");
+    assert_eq!(editor(&v, cx, |e| e.entities[0]["text"].clone()), "HAM");
+}
+
+#[gpui::test]
+fn a_box_round_a_text_selects_it_and_one_over_half_only_leftward(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mid = placed(&v, cx);
+    let (lo, hi) = editor(&v, cx, |e| {
+        let pts = e.outlines().remove(0).1;
+        pts.iter().fold((mid, mid), |(lo, hi), q| (lo.min(*q), hi.max(*q)))
+    });
+    let mut boxed = |a: (f64, f64), b: (f64, f64)| {
+        let far = point(px(8.), px(8.));
+        let (a, b) = (spot(&v, cx, a.0, a.1), spot(&v, cx, b.0, b.1));
+        let (a, b) = if a.x < b.x { (a - far, b + far) } else { (a + far, b - far) };
+        cx.simulate_mouse_move(a, None, Modifiers::none());
+        cx.simulate_mouse_down(a, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(b, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(b, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        editor(&v, cx, |e| e.selected.clone())
+    };
+    assert_eq!(boxed((lo.x, hi.y), (hi.x, lo.y)), ["text1"]);
+    assert!(boxed((lo.x, hi.y), (mid.x, lo.y)).is_empty());
+    assert_eq!(boxed((mid.x, lo.y), (lo.x, hi.y)), ["text1"]);
+}

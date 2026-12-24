@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 #[path = "text_tests.rs"]
 mod tests;
 
-use super::{fresh_id, Editor};
+use super::{fresh_id, Editor, Tool};
 use fundacad_sketch::Entity;
 
 pub const ALIGNS: [&str; 3] = ["left", "center", "right"];
@@ -270,7 +270,60 @@ pub fn set_field(v: &mut Values, n: usize, s: &str) -> Result<(), ()> {
     Ok(())
 }
 
+/// The outline of each text at the origin, by `cache_key`.
+pub type Outlines = std::collections::HashMap<String, Vec<Vec<DVec2>>>;
+
 impl Editor {
+    fn text_loops(&self, x: &Value) -> Option<Vec<Vec<DVec2>>> {
+        let o = anchor(x);
+        let loops = self.texts.get(&cache_key(x))?;
+        Some(loops.iter().map(|l| l.iter().map(|q| *q + o).collect()).collect())
+    }
+
+    /// The last drawn text whose block, turned as the text is, holds `p` or misses it by at most `tol`.
+    pub fn text_at(&self, p: DVec2, tol: f64) -> Option<&Value> {
+        self.entities.iter().rev().filter(|x| x["type"] == "text").find(|x| {
+            let level = DVec2::from_angle(-num(&x["angle"]).to_radians());
+            let pts: Vec<DVec2> = self.text_loops(x).into_iter().flatten().flatten().map(|q| level.rotate(q)).collect();
+            let Some(first) = pts.first().copied() else { return false };
+            let (lo, hi) = pts.iter().fold((first, first), |(lo, hi), q| (lo.min(*q), hi.max(*q)));
+            let p = level.rotate(p);
+            p.cmpge(lo - tol).all() && p.cmple(hi + tol).all()
+        })
+    }
+
+    /// Each text as one line through its closed letter outlines.
+    pub(super) fn text_outlines(&self) -> Vec<(String, Vec<DVec2>)> {
+        let one = |x: &Value| {
+            let pts = self.text_loops(x)?.into_iter().flat_map(|l| l.clone().into_iter().chain(l.first().copied()));
+            Some((x["id"].as_str()?.to_string(), pts.collect::<Vec<_>>()))
+        };
+        self.entities.iter().filter(|x| x["type"] == "text").filter_map(one).filter(|(_, p)| !p.is_empty()).collect()
+    }
+
+    /// The letter outlines of the texts in `previews`. The engine has not laid out a turned or scaled one yet, so its
+    /// stored outline is turned and scaled along.
+    pub fn text_previews(&self) -> Vec<Vec<DVec2>> {
+        let mut out = Vec::new();
+        for (id, pv) in self.previews().into_iter().filter(|(_, pv)| pv["type"] == "text") {
+            let Some(was) = self.shape(&id) else { continue };
+            let Some(loops) = self.entities.iter().find(|x| x["id"] == id).and_then(|x| self.text_loops(x)) else {
+                continue;
+            };
+            let height = |x: &Value| x.get("height").map_or(Values::default().height, num);
+            let turn = DVec2::from_angle((num(&pv["angle"]) - num(&was["angle"])).to_radians());
+            let (from, to, f) = (anchor(&was), anchor(&pv), height(&pv) / height(&was));
+            out.extend(loops.iter().map(|l| l.iter().map(|q| to + turn.rotate(*q - from) * f).collect()));
+        }
+        out
+    }
+
+    /// The shape a modify tool takes at `p`. Mirror takes whole shapes, so texts too.
+    pub(super) fn modify_hit(&self, p: DVec2, tol: f64) -> Option<String> {
+        let text = self.tool == Tool::Mirror && self.mirror.as_ref().is_some_and(|m| !m.picking_line);
+        self.nearest(p, tol).or_else(|| self.text_at(p, tol).filter(|_| text)?["id"].as_str().map(str::to_string))
+    }
+
     pub fn text_id(&self) -> String {
         fresh_id("text", &self.taken())
     }

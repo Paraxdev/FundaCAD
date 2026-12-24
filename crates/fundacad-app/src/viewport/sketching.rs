@@ -1716,6 +1716,9 @@ impl Viewport {
                 line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
             }
         }
+        for pts in e.text_previews() {
+            line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
+        }
         if let Some(s) = &e.cursor {
             for g in &s.guides {
                 line(&[*g, s.p], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
@@ -1858,3 +1861,7 @@ mod polish_tests;
 #[cfg(test)]
 #[path = "sketch_typed_tests.rs"]
 mod typed_tests;
+
+#[cfg(test)]
+#[path = "sketch_text_tests.rs"]
+mod text_tests;

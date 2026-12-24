@@ -1,7 +1,8 @@
 //! The Text tool in the view, sketchMode.ts's text placement: a click places text at the point or in the rectangle
 //! around it, a drag draws its box, a click on a text edits it, and the form's values preview live.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Instant;
 
 use glam::DVec2;
@@ -66,7 +67,7 @@ pub(super) struct TextUi {
     form: Option<Form>,
     inputs: Option<Inputs>,
     subs: Vec<Subscription>,
-    cache: HashMap<String, Vec<Vec<DVec2>>>,
+    cache: Arc<text::Outlines>,
     asked: HashSet<String>,
     fonts: Vec<String>,
     fonts_asked: bool,
@@ -98,26 +99,6 @@ impl Viewport {
         d.y.atan2(d.x)
     }
 
-    /// The stored text whose outline box holds `p`.
-    fn text_at(&self, p: DVec2) -> Option<Value> {
-        let e = self.sketch.as_ref()?;
-        e.entities
-            .iter()
-            .rev()
-            .find(|x| {
-                x["type"] == "text"
-                    && self.sketch_text.cache.get(&text::cache_key(x)).is_some_and(|polys| {
-                        let o = text::anchor(x);
-                        let pts = polys.iter().flatten();
-                        let (lo, hi) = pts.fold((DVec2::splat(f64::MAX), DVec2::splat(f64::MIN)), |(lo, hi), q| {
-                            (lo.min(*q + o), hi.max(*q + o))
-                        });
-                        p.cmpge(lo).all() && p.cmple(hi).all()
-                    })
-            })
-            .cloned()
-    }
-
     /// A press with Text armed, true when it took it.
     pub(super) fn text_press(&mut self, position: Point<Pixels>, p: DVec2, cx: &mut Context<Self>) -> bool {
         if !self.texting() {
@@ -126,7 +107,7 @@ impl Viewport {
         if self.text_form_open() {
             self.text_commit(cx);
         }
-        if let Some(found) = self.text_at(p) {
+        if let Some(found) = self.sketch.as_ref().and_then(|e| e.text_at(p, 0.)).cloned() {
             let phi = self.view_right_angle(position).to_degrees();
             if let Some((place, values)) = Placement::edit(&found, phi) {
                 self.text_open(place, values, position, cx);
@@ -265,7 +246,8 @@ impl Viewport {
 
     /// Asks the engine for each outline not cached yet, as FC1's warmText does on paint.
     pub(super) fn text_warm(&mut self, cx: &mut Context<Self>) {
-        let Some(e) = self.sketch.as_ref() else { return };
+        let Some(e) = self.sketch.as_mut() else { return };
+        e.texts = self.sketch_text.cache.clone();
         let preview = self.sketch_text.form.as_ref().map(|f| f.place.build(&f.values));
         let wanted: Vec<Value> =
             e.entities.iter().filter(|x| x["type"] == "text").chain(preview.iter()).cloned().collect();
@@ -294,7 +276,7 @@ impl Viewport {
                     match polys {
                         Ok(polys) => {
                             v.sketch_text.backoff.ok(&key);
-                            v.sketch_text.cache.insert(key, polys);
+                            Arc::make_mut(&mut v.sketch_text.cache).insert(key, polys);
                             cx.notify();
                             None
                         }

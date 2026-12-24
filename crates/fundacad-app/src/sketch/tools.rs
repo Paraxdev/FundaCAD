@@ -209,9 +209,9 @@ impl Editor {
         if let Some(o) = out.as_object_mut() {
             o.remove("id");
             o.remove("construction");
-            // A polygon never reaches the solver, so its parameter names are read here or every tool sees zero.
-            if o.get("type").and_then(Value::as_str) == Some("polygon") {
-                for k in ["x", "y", "radius", "sides", "angle"] {
+            // These never reach the solver, so their parameter names are read here or every tool sees zero.
+            if matches!(o.get("type").and_then(Value::as_str), Some("polygon" | "slot" | "text")) {
+                for k in ["x", "y", "x1", "y1", "x2", "y2", "radius", "sides", "angle", "width", "height", "boxWidth"] {
                     if let Some(v) = o.get(k).and_then(Value::as_str).and_then(|s| self.params.get(s).copied()) {
                         o.insert(k.into(), json!(v));
                     }
@@ -494,7 +494,7 @@ impl Editor {
         }
         self.transform_value()?;
         let ids = self.movable();
-        let keys: &[&str] = if self.tool == Tool::Rotate { &["angle"] } else { &["radius", "width", "height"] };
+        let keys: &[&str] = if self.tool == Tool::Rotate { &["angle"] } else { &modify::SIZE_KEYS };
         let out: Vec<(String, Value)> = ids
             .iter()
             .filter_map(|id| Some((id.clone(), only_keys(&self.transformed(&self.shape(id)?)?, keys))))
@@ -538,6 +538,9 @@ impl Editor {
             .iter()
             .filter(|e| ids.iter().any(|id| id == base(e.id())))
             .filter_map(crate::sketch::loose::polyline)
+            .chain(
+                self.polygons().into_iter().chain(self.text_outlines()).filter(|(id, _)| ids.contains(id)).map(|p| p.1),
+            )
             .flatten()
             .collect();
         let first = *pts.first()?;
@@ -939,43 +942,36 @@ impl Editor {
 
     /// What the modify tool would add or change, as document JSON.
     pub fn modify_preview(&self) -> Vec<Value> {
+        self.previews().into_iter().map(|(_, s)| s).collect()
+    }
+
+    /// `modify_preview` with the shape each one comes from.
+    pub(super) fn previews(&self) -> Vec<(String, Value)> {
+        let each = |ids: Vec<String>, f: &dyn Fn(&Value) -> Option<Value>| -> Vec<(String, Value)> {
+            ids.into_iter().filter_map(|id| self.shape(&id).and_then(|s| f(&s)).map(|s| (id, s))).collect()
+        };
         if let Some(g) = &self.gizmo {
-            return self.movable_ids().iter().filter_map(|id| self.shape(id)).map(|s| g.apply(&s)).collect();
+            return each(self.movable_ids(), &|s| Some(g.apply(s)));
         }
         if let Some(o) = &self.offset {
             return self
                 .offset_copies(&o.id, o.side * o.mag)
-                .map_or_else(Vec::new, |(c, _)| c.into_iter().map(|c| c.1).collect());
+                .map_or_else(Vec::new, |(c, _)| c.into_iter().map(|c| (o.id.clone(), c.1)).collect());
         }
         if let Some(m) = &self.mirror {
             let Some((line_id, a, b)) = &m.line else { return Vec::new() };
-            return m
-                .objects
-                .iter()
-                .filter(|id| Some(*id) != line_id.as_ref())
-                .filter_map(|id| self.shape(id))
-                .map(|s| modify::reflect(&s, *a, *b))
-                .collect();
+            let ids = m.objects.iter().filter(|id| Some(*id) != line_id.as_ref()).cloned().collect();
+            return each(ids, &|s| Some(modify::reflect(s, *a, *b)));
         }
         if matches!(self.tool, Tool::Rotate | Tool::Scale) {
-            return self
-                .movable_ids()
-                .iter()
-                .filter_map(|id| self.shape(id))
-                .filter_map(|s| self.transformed(&s))
-                .collect();
+            return each(self.movable_ids(), &|s| self.transformed(s));
         }
         if matches!(self.tool, Tool::Move | Tool::Copy) {
             let (Some(from), Some(to)) = (self.clicks.first(), self.cursor.as_ref()) else {
                 return Vec::new();
             };
             let d = to.p - from.p;
-            return self
-                .movable_ids()
-                .iter()
-                .filter_map(|id| self.shape(id))
-                .map(|s| modify::translate(&s, d))
-                .collect();
+            return each(self.movable_ids(), &|s| Some(modify::translate(s, d)));
         }
         Vec::new()
     }

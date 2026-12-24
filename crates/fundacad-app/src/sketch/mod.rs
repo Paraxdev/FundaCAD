@@ -284,6 +284,8 @@ pub struct Editor {
     pub pattern: Option<pattern::Pending>,
     /// The on-canvas gizmo's pose while one of its handles is held.
     pub gizmo: Option<modify::Similarity>,
+    /// The outlines of the texts, handed over by the view that asks the engine for them.
+    pub texts: Arc<text::Outlines>,
     /// The picked control point, entity id and pole index; it counts only through `selected_pole`.
     pub pole: Option<(String, usize)>,
     /// The model edges lying in the sketch plane, the host face's outline, set by the view from its scene.
@@ -484,6 +486,7 @@ impl Editor {
             pattern: None,
             label_drag: None,
             gizmo: None,
+            texts: Default::default(),
             pole: None,
             plane_edges: Vec::new(),
             edge_hot: Vec::new(),
@@ -747,7 +750,7 @@ impl Editor {
         }
         if self.tool.modifies() {
             self.hot = (self.offset.is_none() && !self.tool.transforms())
-                .then(|| self.nearest(raw, snap::PIXEL_TOL / px_per_mm))
+                .then(|| self.modify_hit(raw, snap::PIXEL_TOL / px_per_mm))
                 .flatten();
             self.edge_hot = self.plane_edge_pick(raw, snap::PIXEL_TOL / px_per_mm);
             self.offset_follow(raw);
@@ -935,7 +938,7 @@ impl Editor {
             | Tool::Rotate
             | Tool::Scale => {
                 let tol = snap::PIXEL_TOL / px_per_mm;
-                let hit = self.nearest(raw, tol);
+                let hit = self.modify_hit(raw, tol);
                 self.modify_click(raw, hit, tol)
             }
             _ if self.clicks.is_empty() => {

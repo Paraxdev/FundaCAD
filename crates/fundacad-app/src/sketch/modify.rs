@@ -796,13 +796,19 @@ pub fn rotate(e: &Value, c: DVec2, deg: f64) -> Value {
     if matches!(ty(e), "rectangle" | "polygon") && out.get("angle").is_none() {
         out["angle"] = json!(0.0);
     }
+    if ty(e) == "text" {
+        out["angle"] = json!((num(e, "angle") + deg).rem_euclid(360.0));
+    }
     out
 }
+
+/// The lengths a scale changes.
+pub const SIZE_KEYS: [&str; 4] = ["radius", "width", "height", "boxWidth"];
 
 /// The shape scaled by f about c, its lengths with it.
 pub fn scale(e: &Value, c: DVec2, f: f64) -> Value {
     let mut out = map_points(e, |p| c + (p - c) * f, |a| a);
-    for k in ["radius", "width", "height"] {
+    for k in SIZE_KEYS {
         if let Some(v) = e.get(k).and_then(Value::as_f64) {
             out[k] = json!(v * f);
         }
@@ -857,7 +863,7 @@ impl Similarity {
             k.push("angle");
         }
         if self.sized() {
-            k.extend(["radius", "width", "height"]);
+            k.extend(SIZE_KEYS);
         }
         k
     }

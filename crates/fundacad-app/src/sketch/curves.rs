@@ -68,6 +68,7 @@ impl super::Editor {
             })
             .collect();
         out.extend(self.polygons().into_iter().map(|(id, pts)| (id, closed(pts))));
+        out.extend(self.text_outlines());
         out
     }
 }
