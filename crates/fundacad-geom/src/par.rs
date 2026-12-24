@@ -42,6 +42,7 @@ fn pool() -> &'static rayon::ThreadPool {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads())
             .thread_name(|i| format!("fundacad-geom-{i}"))
+            .start_handler(|_| fundacad_core::qos::set(fundacad_core::qos::Class::Waited))
             .build()
             .unwrap_or_else(|_| rayon::ThreadPoolBuilder::new().build().expect("a rayon pool"))
     })

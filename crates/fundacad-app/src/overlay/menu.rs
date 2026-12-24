@@ -25,6 +25,8 @@ pub struct MenuItem {
     pub hint: Option<SharedString>,
     pub disabled: bool,
     pub checked: Option<bool>,
+    pub icon: Option<&'static str>,
+    pub danger: bool,
     pub run: Run,
 }
 
@@ -36,16 +38,40 @@ impl MenuItem {
             hint: commands::hint(cx, id),
             disabled: !commands::enabled(cx, id),
             checked: None,
+            icon: None,
+            danger: false,
             run: Run::Command(SharedString::from(id.to_string())),
         }
     }
 
     pub fn call(label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        Self { label: label.into(), hint: None, disabled: false, checked: None, run: Run::Call(Rc::new(run)) }
+        let run = Run::Call(Rc::new(run));
+        Self { label: label.into(), hint: None, disabled: false, checked: None, icon: None, danger: false, run }
     }
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = label.into();
+        self
+    }
+
+    pub fn icon(mut self, name: &'static str) -> Self {
+        self.icon = Some(name);
+        self
+    }
+
+    fn look(&self) -> RowLook {
+        RowLook {
+            hint: self.hint.clone(),
+            checked: self.checked,
+            disabled: self.disabled,
+            icon: self.icon,
+            danger: self.danger,
+        }
+    }
+
+    /// A row that takes something away, in the error color.
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
         self
     }
 
@@ -261,7 +287,7 @@ impl Overlay {
         };
         let popup = motion::pop_in(key, div().child(self.popup(t, cx)));
         Some(
-            deferred(anchored().position(position).snap_to_window_with_margin(px(4.)).child(popup))
+            deferred(anchored().position(position).snap_to_window_with_margin(px(S_1)).child(popup))
                 .with_priority(Z_MENU)
                 .into_any_element(),
         )
@@ -294,7 +320,7 @@ impl Overlay {
                 MenuRow::Separator => separator(t).into_any_element(),
                 MenuRow::Item(item) => {
                     let item2 = item.clone();
-                    let el = row_element(t, ("row", i), &item.label, item.hint.clone(), item.checked, item.disabled);
+                    let el = row_element(t, ("row", i), &item.label, item.look());
                     let el = bar_row(el, bar)
                         .debug_selector(|| format!("menu-{}", item.label))
                         .when(!item.disabled, |el| {
@@ -303,27 +329,30 @@ impl Overlay {
                             )
                         })
                         .on_click(cx.listener(move |this, _, window, cx| this.pick(item2.clone(), window, cx)));
-                    lit(t, ("row-lit", i), active && !item.disabled, el).into_any_element()
+                    lit(t, ("row-lit", i), active && !item.disabled, item.danger, el).into_any_element()
                 }
                 MenuRow::Submenu { label, rows } => {
                     let open = sub.is_some_and(|(r, _)| r == i);
-                    let mut el = bar_row(row_element(t, ("row", i), label, None, None, !row.usable()), bar)
-                        .relative()
-                        .child(icon("caretRight", 12., t.text_dim))
-                        .on_mouse_move(
-                            cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover_row(i, Some(None), cx)),
-                        );
+                    let mut el = bar_row(
+                        row_element(t, ("row", i), label, RowLook { disabled: !row.usable(), ..RowLook::default() }),
+                        bar,
+                    )
+                    .relative()
+                    .child(icon("caretRight", 12., t.text_dim))
+                    .on_mouse_move(
+                        cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover_row(i, Some(None), cx)),
+                    );
                     if open {
                         let active_sub = sub.and_then(|(_, a)| a);
                         el = el.child(
                             div().absolute().top(px(-5.)).left_full().child(
                                 anchored()
-                                    .snap_to_window_with_margin(px(4.))
+                                    .snap_to_window_with_margin(px(S_1))
                                     .child(motion::pop_in(("sub-pop", i), self.sub_card(t, i, rows, active_sub, cx))),
                             ),
                         );
                     }
-                    lit(t, ("row-lit", i), (active || open) && row.usable(), el).into_any_element()
+                    lit(t, ("row-lit", i), (active || open) && row.usable(), false, el).into_any_element()
                 }
             });
         }
@@ -349,14 +378,14 @@ impl Overlay {
             card = card.child(match row {
                 MenuRow::Item(item) => {
                     let item2 = item.clone();
-                    let el = row_element(t, ("sub", j), &item.label, item.hint.clone(), item.checked, item.disabled);
+                    let el = row_element(t, ("sub", j), &item.label, item.look());
                     let el =
                         bar_row(el, bar)
                             .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                                 this.hover_row(parent, Some(Some(j)), cx)
                             }))
                             .on_click(cx.listener(move |this, _, window, cx| this.pick(item2.clone(), window, cx)));
-                    lit(t, ("sub-lit", j), active == Some(j) && !item.disabled, el).into_any_element()
+                    lit(t, ("sub-lit", j), active == Some(j) && !item.disabled, item.danger, el).into_any_element()
                 }
                 _ => separator(t).into_any_element(),
             });
@@ -444,15 +473,19 @@ fn separator(t: &Theme) -> Div {
     div().h(px(1.)).mx(px(S_2)).my(px(S_1)).bg(t.line)
 }
 
-/// `.ui-menu-item`: the check column, the label and the key.
-fn row_element(
-    t: &Theme,
-    id: impl Into<ElementId>,
-    label: &SharedString,
+/// What a row shows beside its label.
+#[derive(Default)]
+struct RowLook {
     hint: Option<SharedString>,
     checked: Option<bool>,
     disabled: bool,
-) -> Stateful<Div> {
+    icon: Option<&'static str>,
+    danger: bool,
+}
+
+/// `.ui-menu-item`: the check column, the icon, the label and the key.
+fn row_element(t: &Theme, id: impl Into<ElementId>, label: &SharedString, look: RowLook) -> Stateful<Div> {
+    let RowLook { hint, checked, disabled, icon: glyph, danger } = look;
     text(t, FS_BODY)
         .id(id)
         .flex()
@@ -467,12 +500,15 @@ fn row_element(
         .when_some(checked, |d, on| {
             d.child(div().w(px(12.)).flex_none().when(on, |d| d.child(icon("check", 12., t.text))))
         })
+        .when(danger, |d| d.text_color(t.error))
+        .when_some(glyph, |d, i| d.child(icon(i, 14., if danger { t.error } else { t.text_dim })))
         .child(div().flex_1().child(label.clone()))
         .when_some(hint, |d, h| d.child(text(t, FS_MICRO).flex_none().pl(px(S_4)).text_color(t.text_dim).child(h)))
 }
 
 /// The hovered or keyboard active row, its wash and accent eased in over --t-fast.
-fn lit(t: &Theme, id: impl Into<ElementId>, on: bool, row: Stateful<Div>) -> impl IntoElement {
-    let (wash, hot, ink) = (t.accent_wash, t.accent_hot, t.text);
+fn lit(t: &Theme, id: impl Into<ElementId>, on: bool, danger: bool, row: Stateful<Div>) -> impl IntoElement {
+    let (wash, hot, ink) =
+        if danger { (t.error_tint, t.error, t.error) } else { (t.accent_wash, t.accent_hot, t.text) };
     motion::toggle(id, on, row, move |d, m| d.bg(mix(Rgb::TRANSPARENT, wash, m.on)).text_color(mix(ink, hot, m.on)))
 }

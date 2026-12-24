@@ -381,3 +381,18 @@ fn every_row_fits_the_dock_in_every_language() {
         }
     }
 }
+
+#[gpui::test]
+fn the_camera_tab_opens_at_its_top_after_it_was_left(app: &mut TestAppContext) {
+    let Some((_vp, cx)) = open(app) else { return };
+    cx.simulate_resize(gpui::size(px(1440.), px(700.)));
+    for (away, back) in [("render-tab-environment", "render-tab-camera"), ("workspace-model", "workspace-render")] {
+        run(TRACER, cx);
+        let top = |cx: &mut VisualTestContext| cx.debug_bounds("rd-section-render.camera.lens").unwrap().top();
+        let pane = cx.debug_bounds("rd-scroll").unwrap();
+        assert!(top(cx) < pane.top(), "scrolled down to the section");
+        run(away, cx);
+        run(back, cx);
+        assert_eq!(top(cx), pane.top() + px(crate::theme::S_3), "{away}");
+    }
+}

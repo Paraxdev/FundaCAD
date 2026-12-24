@@ -637,10 +637,10 @@ fn a_view_event_on_thirty_nodes_stays_far_inside_its_budget() {
     send(&mut l, &s, "down", at, None, (false, false), &f);
     let mut took: Vec<_> = (1..60)
         .map(|i| {
-            let from = std::time::Instant::now();
+            let from = crate::plugins::logic::Clock::start();
             let out = send(&mut l, &s, "drag", [at[0] + i as f32, at[1]], None, (false, false), &f);
             assert!(out.tool_edit.is_some() || i < 5);
-            from.elapsed()
+            from.ran()
         })
         .collect();
     took.sort();

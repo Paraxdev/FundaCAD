@@ -15,12 +15,12 @@ struct P {
 // albedo, view depth (0 for a miss)
 @group(0) @binding(2) var<storage, read> g0: array<vec4f>;
 // mean normal
-@group(0) @binding(3) var<storage, read> g1: array<vec4f>;
+@group(0) @binding(3) var<storage, read> g1: array<Px>;
 // first id, first other id, share on the first id
 @group(0) @binding(4) var<storage, read> g2: array<vec4f>;
-// rgb, variance of the mean luminance
-@group(0) @binding(5) var<storage, read> src: array<vec4f>;
-@group(0) @binding(6) var<storage, read_write> dst: array<vec4f>;
+// rgb, variance of the mean luminance as px packs it
+@group(0) @binding(5) var<storage, read> src: array<Px>;
+@group(0) @binding(6) var<storage, read_write> dst: array<Px>;
 
 const MIN_ALBEDO = 0.02;
 const ID_BACKDROP = 0.0;
@@ -96,9 +96,9 @@ fn prep(@builtin(global_invocation_id) band: vec3u) {
   }
   let id = g2[i].x;
   if (pure(i) && id == ID_BACKDROP) {
-    dst[i] = vec4f(c.rgb, 0.0);
+    dst[i] = px(vec4f(c.rgb, 0.0));
   } else {
-    dst[i] = vec4f(irr, v);
+    dst[i] = px(vec4f(irr, v));
   }
 }
 
@@ -110,10 +110,10 @@ fn firefly(@builtin(global_invocation_id) band: vec3u) {
   let gid = vec3u(band.x, band.y + p.y0, 0u);
   if (gid.x >= p.w || gid.y >= p.h) { return; }
   let i = gid.y * p.w + gid.x;
-  let s = src[i];
+  let s = src_at(i);
   let id = g2[i].x;
   if (pure(i) && !is_surface(id)) {
-    dst[i] = s;
+    dst[i] = px(s);
     return;
   }
   var ls: array<f32, 24>;
@@ -127,7 +127,7 @@ fn firefly(@builtin(global_invocation_id) band: vec3u) {
       let y = i32(gid.y) + dy;
       if ((dx == 0 && dy == 0) || !inside(x, y)) { continue; }
       let j = index(x, y);
-      let q = src[j];
+      let q = src_at(j);
       if (!feeds(i, j)) { continue; }
       let l = luma(q.rgb);
       ls[k] = l;
@@ -139,7 +139,7 @@ fn firefly(@builtin(global_invocation_id) band: vec3u) {
   }
   var v = s.w;
   if (k < 4u) {
-    dst[i] = s;
+    dst[i] = px(s);
     return;
   }
   // Insertion sorts for the medians.
@@ -163,10 +163,10 @@ fn firefly(@builtin(global_invocation_id) band: vec3u) {
   let l = luma(s.rgb);
   let top = max(med_l, sum / f32(k)) + p.firefly * sqrt(med_v) + 1e-4;
   if (p.firefly > 0.0 && l > top && (v > p.firefly * med_v || p.samples < 4u)) {
-    dst[i] = vec4f(s.rgb * (top / l), med_v);
+    dst[i] = px(vec4f(s.rgb * (top / l), med_v));
     return;
   }
-  dst[i] = vec4f(s.rgb, v);
+  dst[i] = px(vec4f(s.rgb, v));
 }
 
 @compute @workgroup_size(8, 8)
@@ -174,14 +174,14 @@ fn atrous(@builtin(global_invocation_id) band: vec3u) {
   let gid = vec3u(band.x, band.y + p.y0, 0u);
   if (gid.x >= p.w || gid.y >= p.h) { return; }
   let i = gid.y * p.w + gid.x;
-  let s = src[i];
+  let s = src_at(i);
   let id = g2[i].x;
   if (pure(i) && !is_surface(id) && id == ID_BACKDROP) {
-    dst[i] = s;
+    dst[i] = px(s);
     return;
   }
   if (p.glass_raw != 0u && is_surface(id) && (id_bits(id) & 1u) != 0u) {
-    dst[i] = s;
+    dst[i] = px(s);
     return;
   }
   let glass = is_surface(id) && (id_bits(id) & 1u) != 0u;
@@ -196,7 +196,7 @@ fn atrous(@builtin(global_invocation_id) band: vec3u) {
         let y = i32(gid.y) + dy;
         if (!inside(x, y)) { continue; }
         let j = index(x, y);
-        let q = src[j];
+        let q = src_at(j);
         if (!feeds(i, j)) { continue; }
         let k = KERNEL[abs(dx) + 1] * KERNEL[abs(dy) + 1];
         vp += q.w * k;
@@ -206,7 +206,7 @@ fn atrous(@builtin(global_invocation_id) band: vec3u) {
     vp /= max(vw, 1e-8);
   }
   let lp = luma(s.rgb);
-  let np = unit(g1[i].xyz);
+  let np = unit(vec3f(g1[i].xyz));
   let zp = depth_of(i);
   let stop_l = p.sigma * sqrt(vp) + 1e-6;
   let step = i32(p.step);
@@ -219,11 +219,11 @@ fn atrous(@builtin(global_invocation_id) band: vec3u) {
       let y = i32(gid.y) + dy * step;
       if (!inside(x, y)) { continue; }
       let j = index(x, y);
-      let q = src[j];
+      let q = src_at(j);
       if (!feeds(i, j)) { continue; }
       var w = KERNEL[abs(dx)] * KERNEL[abs(dy)];
       if (!mixed && (is_surface(id) || id != ID_BACKDROP)) {
-        w *= pow(max(dot(np, unit(g1[j].xyz)), 0.0), select(64.0, p.glass_normal, glass));
+        w *= pow(max(dot(np, unit(vec3f(g1[j].xyz))), 0.0), select(64.0, p.glass_normal, glass));
         let zq = depth_of(j);
         let reach = min(f32(step) * sqrt(f32(dx * dx + dy * dy)), 8.0);
         w *= exp(-abs(zp - zq) / (0.03 * min(zp, zq) * reach + 1e-4));
@@ -235,16 +235,16 @@ fn atrous(@builtin(global_invocation_id) band: vec3u) {
     }
   }
   if (ws <= 1e-8) {
-    dst[i] = s;
+    dst[i] = px(s);
     return;
   }
-  dst[i] = vec4f(sum / ws, v / (ws * ws));
+  dst[i] = px(vec4f(sum / ws, v / (ws * ws)));
 }
 
 // The final colour: a clean pixel its filtered light times its albedo, a pixel shared by surfaces the filtered
 // colour of each surface nearby mixed by the share of samples on it.
 fn clean_colour(j: u32) -> vec3f {
-  return src[j].rgb * demod(j);
+  return src_at(j).rgb * demod(j);
 }
 
 @compute @workgroup_size(8, 8)
@@ -254,7 +254,7 @@ fn compose(@builtin(global_invocation_id) band: vec3u) {
   let i = gid.y * p.w + gid.x;
   let g = g2[i];
   if (pure(i)) {
-    dst[i] = vec4f(clean_colour(i), 1.0);
+    dst[i] = px(vec4f(clean_colour(i), 1.0));
     return;
   }
   var a = vec3f(0.0);
@@ -290,9 +290,9 @@ fn compose(@builtin(global_invocation_id) band: vec3u) {
   if (wa > 0.0 && wb > 0.0) {
     let r = s * a / wa + (1.0 - s) * b / wb;
     if (abs(luma(r) - lr) <= 3.0 * sd + 0.02 * max(lr, luma(r))) {
-      dst[i] = vec4f(r, 1.0);
+      dst[i] = px(vec4f(r, 1.0));
       return;
     }
   }
-  dst[i] = vec4f(filtered, 1.0);
+  dst[i] = px(vec4f(filtered, 1.0));
 }

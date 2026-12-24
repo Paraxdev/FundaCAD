@@ -10,6 +10,8 @@ use std::f32::consts::FRAC_PI_2;
 /// Bump on any change here or in the tracer that alters the pixels, so cached previews are rendered again.
 pub const RENDER_VERSION: u32 = 4;
 pub const SIDE: u32 = 160;
+/// The wide picture at the head of the material's fields, the same ball with more floor beside it.
+pub const WIDE: (u32, u32) = (384, 168);
 pub const SAMPLES: u32 = 256;
 
 pub const RADIUS: f32 = 10.0;
@@ -153,11 +155,11 @@ pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
 }
 
 /// Sets up `t` to trace `m` on the ball; the meshes are only sent the first time.
-pub fn stage(t: &mut Tracer, m: PageMaterial) {
+pub fn stage(t: &mut Tracer, m: PageMaterial, (w, h): (u32, u32)) {
     t.set_environment(Some(environment()));
     t.set_look(look());
     t.set_camera(camera());
-    t.resize(SIDE, SIDE);
+    t.resize(w, h);
     t.set_pictures(&crate::viewport::pictures::atlas(std::iter::once(m.graph.as_slice())));
     for key in t.set_bodies(bodies(m)) {
         t.add_mesh(&key, if key == BALL_KEY { ball() } else { sweep() });

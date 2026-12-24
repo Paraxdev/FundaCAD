@@ -12,6 +12,7 @@ use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
 use crate::viewport::scene::Body;
+use fundacad_core::qos;
 use fundacad_tracer::{
     Bloom, Camera, Denoiser, Look, Quality, Refusal, Sampling, Tracer, TracerOptions, Tuning, CPU_WARM_LIMIT,
 };
@@ -326,6 +327,7 @@ fn cap_in_time(w: &Wanted, spent: Duration, samples: u32) -> u32 {
 }
 
 fn run(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
+    qos::set(qos::Class::Waited);
     let s = shared.clone();
     if let Err(p) = catch_unwind(AssertUnwindSafe(|| serve(rx, s, pref))) {
         log::warn!("tracer thread panicked: {}", panic_text(p.as_ref()));
@@ -791,6 +793,8 @@ impl Loop {
             }
         }
         let Some(mut k) = self.picture.take() else { return false };
+        // For this slice only, the view's own frames come between them.
+        let _class = qos::enter(qos::Class::Background);
         if self.cancelled(k.id) {
             self.end_picture();
             return false;

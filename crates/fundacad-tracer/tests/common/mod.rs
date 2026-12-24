@@ -11,6 +11,11 @@ use std::time::{Duration, Instant};
 pub const REF_SCENES: [&str; 6] = ["golden", "studio", "hdr-sun", "emitter", "glass", "metal"];
 pub const REF_SPP: u32 = 16384;
 
+/// The adapter named in FUNDACAD_TEST_ADAPTER, a part of its name.
+pub fn adapter() -> Option<&'static str> {
+    std::env::var("FUNDACAD_TEST_ADAPTER").ok().map(|s| &*s.leak())
+}
+
 /// How long a test exe may go on after its last tracer was made. One test may run
 /// long on a single tracer: the environment NEE check takes about 77 s on lavapipe.
 pub const HANG_LIMIT: Duration = Duration::from_secs(300);
@@ -18,7 +23,7 @@ pub const HANG_LIMIT: Duration = Duration::from_secs(300);
 /// Tracer::new with the hang watchdog armed first.
 pub fn tracer(opts: TracerOptions) -> Result<Tracer, Refusal> {
     watchdog();
-    Tracer::new(opts)
+    Tracer::new(TracerOptions { adapter: opts.adapter.or(adapter()), ..opts })
 }
 
 /// Aborts the exe with a message once HANG_LIMIT passes after the last call.

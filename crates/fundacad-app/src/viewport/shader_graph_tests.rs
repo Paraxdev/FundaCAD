@@ -169,15 +169,17 @@ fn colour_ramp_stops_read_sorted_with_a_fallback() {
 }
 
 #[test]
-fn every_addable_kind_sits_in_exactly_one_add_group() {
-    for kind in addable() {
-        let n = ADD_GROUPS.iter().filter(|(_, kinds)| kinds.contains(&kind)).count();
-        assert_eq!(n, 1, "{kind}");
-    }
-    let all = search("", |k| k.to_string());
-    assert_eq!(all.len(), addable().count());
-    let grouped: Vec<_> = search_groups("", |k| k.to_string()).into_iter().map(|(g, _)| g).collect();
-    assert_eq!(grouped, vec!["patterns", "colour", "maths", "surface"]);
+fn every_addable_kind_is_listed_once_under_the_group_of_its_definition() {
+    let all: Vec<_> = addable().collect();
+    let grouped = search_groups("", &all, |k| k.to_string());
+    let mut listed: Vec<_> = grouped.iter().flat_map(|(_, k)| k.clone()).collect();
+    listed.sort();
+    let mut want = all.clone();
+    want.sort();
+    assert_eq!(listed, want);
+    let names: Vec<_> = grouped.iter().map(|(g, _)| *g).collect();
+    assert_eq!(names, vec!["patterns", "edges", "colour", "maths", "surface"]);
+    assert_eq!(names, groups());
 }
 
 #[test]
@@ -187,20 +189,26 @@ fn the_search_filters_across_groups_and_leaves_out_the_empty_ones() {
         "fresnel" => "Facing ratio".to_string(),
         k => k.to_string(),
     };
-    let found = search_groups("pattern", name);
+    let all: Vec<_> = addable().collect();
+    let found = search_groups("pattern", &all, name);
     assert_eq!(found, vec![("patterns", vec!["noise"])]);
-    let found = search_groups("a", name);
+    let found = search_groups("u", &all, name);
     assert!(found.iter().any(|(g, _)| *g == "patterns") && found.iter().any(|(g, _)| *g == "surface"));
     assert!(found.iter().all(|(_, kinds)| !kinds.is_empty()));
-    assert!(search_groups("nothing like it", name).is_empty());
-    assert_eq!(search("a", name), found.into_iter().flat_map(|(_, k)| k).collect::<Vec<_>>());
+    assert!(search_groups("nothing like it", &all, name).is_empty());
+    assert_eq!(search_groups("", &["math", "noise"], name), vec![("patterns", vec!["noise"]), ("maths", vec!["math"])]);
+}
+
+fn listed(query: &str) -> Vec<&'static str> {
+    let all: Vec<_> = addable().collect();
+    search_groups(query, &all, |k| k.to_string()).into_iter().flat_map(|(_, k)| k).collect()
 }
 
 #[test]
 fn search_matches_the_name_or_the_kind() {
-    let found = search("ramp", |k| k.to_string());
+    let found = listed("ramp");
     assert_eq!(found, vec!["colorramp", "ramp"]);
-    assert!(!search("", |k| k.to_string()).contains(&PRINCIPLED));
+    assert!(!listed("").contains(&PRINCIPLED));
 }
 
 #[test]
@@ -506,4 +514,17 @@ fn a_plugged_in_node_lands_level_with_the_input_it_feeds() {
     let bsdf = g.principled().unwrap();
     let n = g.nodes.iter().find(|n| n.kind == "noise").unwrap();
     assert_eq!(layout::output_socket(n).unwrap().1, layout::input_socket(bsdf, "roughness").unwrap().1);
+}
+
+#[test]
+fn every_input_of_the_material_stands_in_one_section_after_the_amount_it_needs() {
+    let spec: Vec<&str> = spec(PRINCIPLED).unwrap().inputs.iter().map(|i| i.key).collect();
+    let listed: Vec<&str> = SECTIONS.iter().flat_map(|s| s.inputs.iter().map(|i| i.key)).collect();
+    assert_eq!(spec, listed);
+    let once: std::collections::BTreeSet<&str> = listed.iter().copied().collect();
+    assert_eq!(once.len(), listed.len());
+    for s in SECTIONS.iter().filter(|s| s.amount) {
+        let lead = &s.inputs[0];
+        assert!(lead.socket == Socket::Float && lead.lo == 0.0, "{} is no amount", lead.key);
+    }
 }

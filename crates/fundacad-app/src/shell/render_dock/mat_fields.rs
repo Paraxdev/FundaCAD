@@ -1,0 +1,361 @@
+//! The fields of the picked material, in the sections and the order its node shows them.
+
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use serde_json::Value;
+
+use super::material::{self, Colour, Finish, TINT_DEPTH_RANGE};
+use super::{mat_state, set_colour};
+use crate::i18n::t as t_;
+use crate::motion::{self, Paint, Transition};
+use crate::shell::render_dock::{
+    hint, shader_editor, slider, slider_frac, slider_value, value_field, Shell, CONTROL_R,
+};
+use crate::theme::{Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
+use crate::ui::colour_picker::ColourPicker;
+use crate::ui::{icon, text, tooltip};
+use crate::viewport::shader_graph::{self, Graph, Section, Socket, Store};
+use crate::viewport::shader_guide;
+
+/// The height of every small control in a row, and the width of the square ones.
+pub(super) const BOX: f32 = 26.;
+pub(super) const VALUE_W: f32 = 54.;
+const SUMMARY_W: f32 = 120.;
+const ROW_H: f32 = 30.;
+const HEAD_H: f32 = 32.;
+/// Half the slider's knob, so at either end it stays inside its cell.
+const KNOB: f32 = 6.;
+
+/// Sets a value from a slider's fraction.
+pub(super) type Setter = Rc<dyn Fn(f32, &mut App)>;
+
+/// The material the fields write to.
+pub(super) struct Edited<'a> {
+    pub id: String,
+    /// The node that holds the material's inputs.
+    pub bsdf: String,
+    pub graph: Graph,
+    m: &'a Value,
+    f: &'a Finish,
+}
+
+/// The tint depth slider's write for a press at `frac`, None when it lands on the depth shown.
+pub fn depth_write(stored: f32, frac: f32) -> Option<f32> {
+    let (lo, hi) = TINT_DEPTH_RANGE;
+    let v = slider_value(lo, hi, 1.0, frac);
+    ((v - stored.clamp(lo, hi)).abs() > 1e-4).then_some(v)
+}
+
+/// A square button with a glyph in it, filled while `on`.
+pub(super) fn icon_button(
+    t: &Theme,
+    id: &str,
+    glyph: &'static str,
+    on: bool,
+    tip: String,
+) -> Transition<Stateful<Div>> {
+    let (rest, lifted) = if on {
+        (Paint::new(t.accent_tint_2, t.accent_hot, t.accent), Paint::new(t.accent_tint, t.accent_hot, t.accent))
+    } else {
+        (Paint::new(t.panel_2, t.text_dim, t.line), Paint::new(t.raised, t.text, t.line_strong))
+    };
+    let (name, ring) = (id.to_string(), t.accent);
+    let id = SharedString::from(id.to_string());
+    let el = div()
+        .id(id.clone())
+        .debug_selector(move || name)
+        .tab_index(0)
+        .focus_visible(move |s| s.border_color(ring))
+        .size(px(BOX))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .border_1()
+        .rounded(px(CONTROL_R))
+        .squircle()
+        .cursor_pointer()
+        .tooltip(tooltip::text(tip));
+    motion::hover(id, el, move |d, m| {
+        let p = rest.toward(lifted, m.hover);
+        d.bg(p.bg).border_color(p.edge).child(icon(glyph, 14., p.fg))
+    })
+}
+
+/// One row of the fields: label, socket, control and value stand in the same columns in every section.
+pub(super) fn grid(
+    t: &Theme,
+    key: &str,
+    label: String,
+    indent: f32,
+    socket: Option<AnyElement>,
+    control: AnyElement,
+    value: Option<AnyElement>,
+) -> Div {
+    let name = format!("rd-row-{key}");
+    let socket = socket.unwrap_or_else(|| div().size(px(BOX)).flex_none().into_any_element());
+    div()
+        .debug_selector(move || name)
+        .min_h(px(ROW_H))
+        .flex()
+        .items_center()
+        .gap(px(S_1))
+        .child(text(t, FS_SMALL).w(px(DOCK_LABEL_W - indent)).flex_none().text_color(t.text_dim).child(label))
+        .child(socket)
+        .child(div().flex_1().min_w_0().child(control))
+        .children(value)
+}
+
+pub(super) fn slide(t: &Theme, id: &'static str, frac: f32, set: Setter) -> AnyElement {
+    div().px(px(KNOB)).child(slider(t, id, frac, Some(set))).into_any_element()
+}
+
+/// A color's swatch with its hex beside it.
+pub(super) fn swatch(t: &Theme, picker: ColourPicker, rgb: u32) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(S_2))
+        .child(picker)
+        .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{rgb:06x}")))
+}
+
+/// What a folded section says about itself.
+fn summary(s: &Section, e: &Edited) -> String {
+    let Some(lead) = s.lead() else { return format!("#{:06x}", e.f.base_color) };
+    if let Some(src) = e.graph.source_of(lead) {
+        return shader_guide::name_of(&e.graph, &src.id, shader_editor::node_name);
+    }
+    match shader_graph::principled_value(lead, e.f) {
+        v if v > 0. && s.key == "film" => format!("{v:.0} nm"),
+        v if v > 0. => format!("{v:.2}"),
+        _ => t_("ui.switch.off"),
+    }
+}
+
+/// Whether a section does anything: its amount is up, or something is plugged into one of its inputs.
+fn live(s: &Section, e: &Edited) -> bool {
+    s.lead().is_none_or(|k| shader_graph::principled_value(k, e.f) > 0.)
+        || s.inputs.iter().any(|i| e.graph.source_of(i.key).is_some())
+}
+
+/// What the head of a section says.
+pub(in crate::shell::render_dock) fn title_of(s: &Section) -> String {
+    match s.lead() {
+        Some("film") => t_("render.mat.thinFilm"),
+        Some(lead) => shader_editor::input_label(lead),
+        None => t_(&format!("shader.group.{}", s.key)),
+    }
+}
+
+impl Shell {
+    pub(super) fn material_fields(&self, t: &Theme, m: &Value, f: &Finish, cx: &App) -> Div {
+        let graph = Graph::of_material(m);
+        let e = Edited {
+            id: material::id_of(m).unwrap_or_default().to_string(),
+            bsdf: graph.principled().map(|p| p.id.clone()).unwrap_or_default(),
+            graph,
+            m,
+            f,
+        };
+        div()
+            .debug_selector(|| "rd-fields".into())
+            .flex()
+            .flex_col()
+            .children(shader_graph::SECTIONS.iter().map(|s| self.section_of(t, s, &e, cx)))
+            .children(shader_editor::not_drawn(&e.graph).map(|line| hint(t, line).mt(px(S_2))))
+    }
+
+    fn section_of(&self, t: &Theme, s: &'static Section, e: &Edited, cx: &App) -> AnyElement {
+        let live = live(s, e);
+        let open = mat_state::is_open(s.key, live, cx);
+        let title = title_of(s);
+        let (name, ring) = (format!("rd-sec-{}", s.key), t.accent);
+        let title_name = format!("{name}-title");
+        let id = SharedString::from(name.clone());
+        let head = text(t, FS_SMALL)
+            .id(id.clone())
+            .debug_selector(move || name)
+            .tab_index(0)
+            .border_1()
+            .border_color(crate::theme::Rgb::TRANSPARENT)
+            .focus_visible(move |s| s.border_color(ring))
+            .h(px(HEAD_H))
+            .mx(px(-S_1))
+            .px(px(S_1))
+            .flex()
+            .items_center()
+            .gap(px(S_1))
+            .rounded(px(CONTROL_R))
+            .squircle()
+            .cursor_pointer()
+            .child(icon(if open { "caretDown" } else { "caretRight" }, 12., t.text_mute))
+            .child(
+                div()
+                    .debug_selector(move || title_name)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(W_SEMIBOLD)
+                    .text_color(if live || open { t.text } else { t.text_dim })
+                    .child(title),
+            )
+            .when(!open, |d| {
+                let words = text(t, FS_MICRO).flex_none().max_w(px(SUMMARY_W)).truncate().text_color(t.text_mute);
+                d.child(words.child(summary(s, e)))
+            })
+            .on_click(move |_, _, cx| mat_state::set_open(s.key, !open, cx));
+        let head = motion::hover_wash(id, head, motion::Wash::bg(t.hover_wash));
+        let rows = open.then(|| {
+            div().flex().flex_col().pb(px(S_2)).children(s.inputs.iter().map(|i| self.input_row(t, s, i, e, cx)))
+        });
+        div()
+            .py(px(S_1 / 2.))
+            .when(s.key != shader_graph::SECTIONS[0].key, |d| d.border_t_1().border_color(t.line))
+            .child(head)
+            .children(rows)
+            .into_any_element()
+    }
+
+    fn input_row(
+        &self,
+        t: &Theme,
+        s: &'static Section,
+        input: &'static shader_graph::Input,
+        e: &Edited,
+        cx: &App,
+    ) -> AnyElement {
+        // A thickness keeps its name and unit, only a share from 0 to 1 is an amount.
+        let label = if s.lead() == Some(input.key) && input.hi <= 1. {
+            t_("shader.in.t")
+        } else {
+            shader_editor::input_label(input.key)
+        };
+        if let Some(src) = e.graph.source_of(input.key) {
+            return self.linked_input(t, e, input, label, src, cx);
+        }
+        let (control, value) = self.input_control(t, s, input, e, cx);
+        let row = grid(t, input.key, label, 0., self.socket(t, e, input, false), control, value);
+        let bloom_on = self.viewport.read(cx).display().trace.bloom > 0.;
+        if input.key == "emission" && e.f.emission_strength > 0. && !bloom_on {
+            return div().child(row).child(hint(t, t_("render.mat.emissionBloom"))).into_any_element();
+        }
+        row.into_any_element()
+    }
+
+    /// The control of an unlinked input, the same one its row on the node holds, and its value field.
+    fn input_control(
+        &self,
+        t: &Theme,
+        s: &'static Section,
+        input: &'static shader_graph::Input,
+        e: &Edited,
+        cx: &App,
+    ) -> (AnyElement, Option<AnyElement>) {
+        let key = input.key;
+        match (input.socket, shader_graph::principled_store(key)) {
+            (Socket::Float, Some(store)) => {
+                let (lo, hi) = (input.lo, input.hi);
+                let now = shader_graph::principled_value(key, e.f);
+                let held = (s.lead() == Some(key)).then_some(s.key);
+                let (vp, mid) = (self.viewport.clone(), e.id.clone());
+                let set: Setter = Rc::new(move |frac, cx| {
+                    let v = match store {
+                        Store::TintDepth => depth_write(now, frac),
+                        _ => Some(slider_value(lo, hi, if hi > 100. { 1. } else { 0.01 }, frac))
+                            .filter(|v| (v - now).abs() > 1e-4),
+                    };
+                    if let Some(v) = v {
+                        if let Some(section) = held {
+                            mat_state::hold_open(section, cx);
+                        }
+                        shader_editor::set_principled(&vp, &mid, key, v, cx);
+                    }
+                });
+                let readout = match store {
+                    Store::TintDepth => format!("{now:.0} mm"),
+                    _ if hi > 100. => format!("{now:.0}"),
+                    _ => format!("{now:.2}"),
+                };
+                let value = self.value_field(t, (&e.id, &e.bsdf, key), (lo, hi), now, readout, held, cx);
+                (slide(t, static_id(format!("rd-mat-{key}")), slider_frac(lo, hi, now), set), Some(value))
+            }
+            (Socket::Color, Some(Store::Colour(which))) => {
+                let now = match which {
+                    Colour::Base => e.f.base_color,
+                    Colour::Scatter => material::scatter_colour(e.f),
+                    _ => material::shown_tint(e.m),
+                };
+                let (vp, id) = (self.viewport.clone(), e.id.clone());
+                let picker = ColourPicker::new(SharedString::from(format!("rd-mat-{}-{id}", which.key())), now)
+                    .swatch(VALUE_W, BOX, CONTROL_R)
+                    .on_change(move |rgb, done, cx| set_colour(&vp, id.clone(), which, Some(rgb), done, cx));
+                let clear = (which == Colour::Tint && material::has_tint(e.m)).then(|| {
+                    let (vp, mid) = (self.viewport.clone(), e.id.clone());
+                    icon_button(t, "rd-mat-tint-clear", "close", false, t_("render.mat.clearColour"))
+                        .on_click(move |_, _, cx| set_colour(&vp, mid.clone(), Colour::Tint, None, true, cx))
+                        .into_any_element()
+                });
+                (swatch(t, picker, now).into_any_element(), clear)
+            }
+            _ => {
+                let empty = text(t, FS_MICRO).pl(px(KNOB)).text_color(t.text_mute).child(t_("shader.plug"));
+                (empty.into_any_element(), None)
+            }
+        }
+    }
+
+    /// A row's value field, typing into it sets the node value as one undo step. `held` is the section it leads.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn value_field(
+        &self,
+        t: &Theme,
+        (material, node, key): (&str, &str, &str),
+        range: (f32, f32),
+        now: f32,
+        shown: String,
+        held: Option<&'static str>,
+        cx: &App,
+    ) -> AnyElement {
+        let id = format!("rd-val-{node}-{key}");
+        let (vp, mid, nid, k) = (self.viewport.clone(), material.to_string(), node.to_string(), key.to_string());
+        let (field_id, name, ring) = (id.clone(), format!("rd-val-{key}"), t.accent);
+        value_field::field(t, 1.0, &id, shown, (VALUE_W, BOX), cx)
+            .debug_selector(move || name)
+            .squircle()
+            .tab_index(0)
+            .focus_visible(move |s| s.border_color(ring))
+            .on_click(move |_, _, cx| {
+                let (vp, mid, nid, k) = (vp.clone(), mid.clone(), nid.clone(), k.clone());
+                let commit = Rc::new(move |v, cx: &mut App| {
+                    if let Some(section) = held {
+                        mat_state::hold_open(section, cx);
+                    }
+                    shader_editor::set_typed(&vp, &mid, &nid, &k, v, cx)
+                });
+                let entry = value_field::Entry::new(field_id.clone(), format!("{now:.2}"), range, commit).tab_goes_on();
+                if !value_field::is_active(cx, &field_id) {
+                    value_field::begin(entry, cx);
+                }
+            })
+            .into_any_element()
+    }
+}
+
+/// Slider ids are static, these few (input times param) are made once.
+pub(super) fn static_id(id: String) -> &'static str {
+    thread_local! {
+        static IDS: std::cell::RefCell<std::collections::HashSet<&'static str>> = Default::default();
+    }
+    IDS.with(|ids| {
+        let mut ids = ids.borrow_mut();
+        if let Some(found) = ids.get(id.as_str()) {
+            return *found;
+        }
+        let leaked: &'static str = Box::leak(id.into_boxed_str());
+        ids.insert(leaked);
+        leaked
+    })
+}

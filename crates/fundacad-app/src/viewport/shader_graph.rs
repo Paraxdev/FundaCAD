@@ -1,9 +1,7 @@
 //! A material's node graph, the `surfaceGraph` key of its library entry: `{nodes: [{id, type, params, in, x, y,
-//! muted}], output}`, where `in` maps an input to what feeds it, a node's id for its first output and `id:output` for
-//! a further one (shader_outputs.rs).
-//! The Material node holds no params of its own, its unlinked inputs are the material's fields, so the panel
-//! and the node editor edit the same values. A material without a graph reads as the implicit Material node wired
-//! to the Material Output, and a graph edited back to that shape leaves the entry.
+//! muted}], output}`. `in` maps an input to the node that feeds it, `id:output` past its first output.
+//! The Material node holds no params, its unlinked inputs are the material's own fields. Without a graph a material
+//! reads as that node wired to the Material Output, and a graph edited back to that shape leaves the entry.
 
 #[cfg(test)]
 #[path = "shader_graph_tests.rs"]
@@ -85,6 +83,8 @@ const fn typed(key: &'static str, socket: Socket) -> Input {
 
 pub struct Spec {
     pub kind: &'static str,
+    /// The part of the source picker it stands in, named by `shader.group.<key>`.
+    pub group: &'static str,
     /// What the node gives, each output's key and socket. Links that name no output mean the first one.
     pub outputs: &'static [(&'static str, Socket)],
     pub inputs: &'static [Input],
@@ -139,10 +139,17 @@ const PICTURE: &[(&str, Param)] = &[
 const STOPS: &str = "0:#000000;1:#ffffff";
 
 pub const SPECS: [Spec; 16] = [
-    Spec { kind: PRINCIPLED, outputs: &[("surface", Socket::Shader)], inputs: &PRINCIPLED_INPUTS, params: &[] },
-    Spec { kind: OUTPUT, outputs: &[], inputs: &[typed("surface", Socket::Shader)], params: &[] },
+    Spec {
+        kind: PRINCIPLED,
+        group: "surface",
+        outputs: &[("surface", Socket::Shader)],
+        inputs: &PRINCIPLED_INPUTS,
+        params: &[],
+    },
+    Spec { kind: OUTPUT, group: "surface", outputs: &[], inputs: &[typed("surface", Socket::Shader)], params: &[] },
     Spec {
         kind: "noise",
+        group: "patterns",
         outputs: &[("value", Socket::Float)],
         inputs: &[float("w", -10.0, 10.0, 0.0)],
         params: &[
@@ -159,6 +166,7 @@ pub const SPECS: [Spec; 16] = [
     },
     Spec {
         kind: "voronoi",
+        group: "patterns",
         outputs: &[("value", Socket::Float)],
         inputs: &[],
         params: &[
@@ -167,11 +175,12 @@ pub const SPECS: [Spec; 16] = [
             ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
         ],
     },
-    Spec { kind: "wave", outputs: &[("value", Socket::Float)], inputs: &[], params: WAVE },
-    Spec { kind: "scratches", outputs: &[("value", Socket::Float)], inputs: &[], params: PATTERN },
-    Spec { kind: "brushed", outputs: &[("value", Socket::Float)], inputs: &[], params: PATTERN },
+    Spec { kind: "wave", group: "patterns", outputs: &[("value", Socket::Float)], inputs: &[], params: WAVE },
+    Spec { kind: "scratches", group: "patterns", outputs: &[("value", Socket::Float)], inputs: &[], params: PATTERN },
+    Spec { kind: "brushed", group: "patterns", outputs: &[("value", Socket::Float)], inputs: &[], params: PATTERN },
     Spec {
         kind: "picture",
+        group: "patterns",
         outputs: &[
             ("color", Socket::Color),
             ("value", Socket::Float),
@@ -183,48 +192,56 @@ pub const SPECS: [Spec; 16] = [
     },
     Spec {
         kind: "fresnel",
+        group: "edges",
         outputs: &[("value", Socket::Float)],
         inputs: &[],
         params: &[("power", Param::Float { lo: 0.1, hi: 10.0, default: 5.0 })],
     },
     Spec {
         kind: "colorramp",
+        group: "colour",
         outputs: &[("color", Socket::Color)],
         inputs: &[float("t", 0.0, 1.0, 0.5)],
         params: &[("stops", Param::Stops)],
     },
     Spec {
         kind: "ramp",
+        group: "colour",
         outputs: &[("color", Socket::Color)],
         inputs: &[float("t", 0.0, 1.0, 0.5)],
         params: &[("colorA", Param::Colour(0x000000)), ("colorB", Param::Colour(0xffffff))],
     },
     Spec {
         kind: "mix",
+        group: "colour",
         outputs: &[("value", Socket::Float)],
         inputs: &[float("t", 0.0, 1.0, 0.5), float("a", 0.0, 1.0, 0.0), float("b", 0.0, 1.0, 1.0)],
         params: &[],
     },
     Spec {
         kind: "math",
+        group: "maths",
         outputs: &[("value", Socket::Float)],
         inputs: &[float("a", 0.0, 1.0, 0.5), float("b", 0.0, 1.0, 0.5)],
         params: &[("op", Param::Choice(&MATH_OPS))],
     },
     Spec {
         kind: "rgb",
+        group: "colour",
         outputs: &[("color", Socket::Color)],
         inputs: &[],
         params: &[("color", Param::Colour(0x808080))],
     },
     Spec {
         kind: "value",
+        group: "maths",
         outputs: &[("value", Socket::Float)],
         inputs: &[],
         params: &[("value", Param::Float { lo: 0.0, hi: 1.0, default: 0.5 })],
     },
     Spec {
         kind: "bump",
+        group: "surface",
         outputs: &[("normal", Socket::Vector)],
         inputs: &[float("height", 0.0, 1.0, 0.5)],
         params: &[
@@ -234,29 +251,88 @@ pub const SPECS: [Spec; 16] = [
     },
 ];
 
-/// The material's public inputs in the order the node and the Material tab both show them. Each unlinked one is a
-/// field of the material, see [`principled_store`], and its range is the field's.
-const PRINCIPLED_INPUTS: [Input; 16] = {
+/// A named part of the material's inputs. The Material tab folds it, the node folds what stands under its amount.
+pub struct Section {
+    pub key: &'static str,
+    /// Whether the first input is the amount of the effect, so at 0 the rest does nothing.
+    pub amount: bool,
+    pub inputs: &'static [Input],
+}
+
+impl Section {
+    pub fn lead(&self) -> Option<&'static str> {
+        self.amount.then(|| self.inputs[0].key)
+    }
+}
+
+/// The material's public inputs in the order the node and the Material tab both show them, a new part of the
+/// material is one entry here. Each unlinked input is a field of the material, see [`principled_store`], and its
+/// range is the field's.
+pub const SECTIONS: &[Section] = {
     use super::material::{FILM_IOR, IOR, METALNESS, ROUGHNESS, TINT_DEPTH, TINT_DEPTH_RANGE};
-    let (dlo, dhi) = TINT_DEPTH_RANGE;
-    [
-        typed("baseColor", Socket::Color),
-        float("metallic", 0.0, 1.0, METALNESS),
-        float("roughness", 0.0, 1.0, ROUGHNESS),
-        float("transmission", 0.0, 1.0, 0.0),
-        float("ior", 1.0, 2.5, IOR),
-        float("dispersion", 0.0, 10.0, 0.0),
-        typed("tint", Socket::Color),
-        float("tintDepth", dlo, dhi, TINT_DEPTH as f32),
-        float("subsurface", 0.0, 1.0, 0.0),
-        typed("subsurfaceRadius", Socket::Color),
-        float("emission", 0.0, 1.0, 0.0),
-        float("coat", 0.0, 1.0, 0.0),
-        float("coatRoughness", 0.0, 1.0, 0.0),
-        float("film", 0.0, 1000.0, 0.0),
-        float("filmIor", 1.0, 2.5, FILM_IOR),
-        typed("normal", Socket::Vector),
+    &[
+        Section {
+            key: "surface",
+            amount: false,
+            inputs: &[
+                typed("baseColor", Socket::Color),
+                float("metallic", 0.0, 1.0, METALNESS),
+                float("roughness", 0.0, 1.0, ROUGHNESS),
+                typed("normal", Socket::Vector),
+            ],
+        },
+        Section {
+            key: "glass",
+            amount: true,
+            inputs: &[
+                float("transmission", 0.0, 1.0, 0.0),
+                float("ior", 1.0, 2.5, IOR),
+                float("dispersion", 0.0, 10.0, 0.0),
+                typed("tint", Socket::Color),
+                float("tintDepth", TINT_DEPTH_RANGE.0, TINT_DEPTH_RANGE.1, TINT_DEPTH as f32),
+            ],
+        },
+        Section {
+            key: "subsurface",
+            amount: true,
+            inputs: &[float("subsurface", 0.0, 1.0, 0.0), typed("subsurfaceRadius", Socket::Color)],
+        },
+        Section {
+            key: "coat",
+            amount: true,
+            inputs: &[float("coat", 0.0, 1.0, 0.0), float("coatRoughness", 0.0, 1.0, 0.0)],
+        },
+        Section {
+            key: "film",
+            amount: true,
+            inputs: &[float("film", 0.0, 1000.0, 0.0), float("filmIor", 1.0, 2.5, FILM_IOR)],
+        },
+        Section { key: "glow", amount: true, inputs: &[float("emission", 0.0, 1.0, 0.0)] },
     ]
+};
+
+const fn input_count() -> usize {
+    let (mut n, mut s) = (0, 0);
+    while s < SECTIONS.len() {
+        n += SECTIONS[s].inputs.len();
+        s += 1;
+    }
+    n
+}
+
+const PRINCIPLED_INPUTS: [Input; input_count()] = {
+    let mut out = [typed("", Socket::Float); input_count()];
+    let (mut n, mut s) = (0, 0);
+    while s < SECTIONS.len() {
+        let mut k = 0;
+        while k < SECTIONS[s].inputs.len() {
+            out[n] = SECTIONS[s].inputs[k];
+            n += 1;
+            k += 1;
+        }
+        s += 1;
+    }
+    out
 };
 
 /// Where an unlinked Material node input keeps its value in the material entry.
@@ -359,7 +435,7 @@ pub struct Node {
     pub muted: bool,
     /// Keys this version does not know, written back as they came.
     pub extra: Map<String, Value>,
-    /// The row groups the editor shows open, see [`layout::GROUPS`]. View state, never saved.
+    /// The row groups the editor shows open, see [`layout::groups`]. View state, never saved.
     pub open: Vec<String>,
     /// The editor hides this node's preview, view state, never saved.
     pub no_preview: bool,
@@ -520,7 +596,9 @@ pub struct Graph {
 }
 
 pub const BSDF_AT: (f32, f32) = (0.0, 0.0);
-pub const OUTPUT_AT: (f32, f32) = (220.0 + layout::COL_GAP, 0.0);
+pub const OUTPUT_AT: (f32, f32) = (layout::MATERIAL_W + layout::COL_GAP, 0.0);
+/// Where the output stood while the Material node was narrower, right against its edge now.
+const OUTPUT_WAS: (f32, f32) = (268.0, 0.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkError {
@@ -565,6 +643,9 @@ impl Graph {
         let extra = extra.map(|(k, v)| (k.clone(), v.clone())).collect();
         let mut g = Graph { nodes, output, extra };
         g.place_unplaced();
+        if g.principled().is_some_and(|p| p.pos == BSDF_AT) {
+            g.nodes.iter_mut().filter(|n| n.kind == OUTPUT && n.pos == OUTPUT_WAS).for_each(|n| n.pos = OUTPUT_AT);
+        }
         Some(g)
     }
 
@@ -877,11 +958,17 @@ pub mod layout {
 
     pub const HEADER: f32 = 24.0;
     pub const ROW: f32 = 22.0;
-    pub const PAD: f32 = 6.0;
+    pub const PAD: f32 = 10.0;
+    /// Room for the longest label of any language beside a slider and its value, or beside a list of choices.
+    pub const MATERIAL_W: f32 = 304.0;
+    pub const NODE_W: f32 = 224.0;
     pub const SOCKET_R: f32 = 5.0;
+    /// How far a press beside a socket still takes it, into the card and out of it.
+    const GRAB_IN: f32 = 8.0;
+    const GRAB_OUT: f32 = 16.0;
     /// The output picture's side and the band above the header it sits in.
     pub const PICTURE: f32 = 96.0;
-    pub const PREVIEW: f32 = PICTURE + 2.0 * PAD + 4.0;
+    pub const PREVIEW: f32 = PICTURE + 16.0;
     /// The width of the header's preview toggle at its right end.
     pub const EYE: f32 = 20.0;
     /// The least space between laid out columns, and between cards stacked in one.
@@ -900,34 +987,33 @@ pub mod layout {
 
     pub fn width(n: &Node) -> f32 {
         if n.kind == PRINCIPLED {
-            220.0
+            MATERIAL_W
         } else {
-            180.0
+            NODE_W
         }
     }
 
-    /// Input groups that fold under their lead row: the lead stays, the rest show only when open.
-    pub const GROUPS: &[(&str, &[&str])] = &[
-        ("transmission", &["ior", "dispersion", "tint", "tintDepth"]),
-        ("subsurface", &["subsurfaceRadius"]),
-        ("coat", &["coatRoughness"]),
-        ("film", &["filmIor"]),
-    ];
+    /// The input groups that fold under their lead row: the lead stays, the rest show only when open.
+    pub fn groups() -> impl Iterator<Item = (&'static str, &'static [Input])> {
+        SECTIONS.iter().filter(|s| s.inputs.len() > 1).filter_map(|s| Some((s.lead()?, &s.inputs[1..])))
+    }
 
     /// The group `key` leads, if it leads one this node has.
-    pub fn group(n: &Node, key: &str) -> Option<&'static [&'static str]> {
-        let (_, rest) = GROUPS.iter().find(|(lead, _)| *lead == key)?;
-        n.inputs().iter().any(|i| rest.contains(&i.key)).then_some(*rest)
+    pub fn group(n: &Node, key: &str) -> Option<&'static [Input]> {
+        let (_, rest) = groups().find(|(lead, _)| *lead == key)?;
+        n.inputs().iter().any(|i| rest.iter().any(|r| r.key == i.key)).then_some(rest)
     }
 
-    /// Open by choice, or held open because a hidden row has a link whose wire needs its socket.
     pub fn is_open(n: &Node, lead: &str) -> bool {
         n.open.iter().any(|o| o == lead)
-            || group(n, lead).is_some_and(|rest| rest.iter().any(|k| n.links.contains_key(*k)))
     }
 
+    /// Whether the fold hides `key`. A linked input stays, its wire needs a socket.
     fn folded(n: &Node, key: &str) -> bool {
-        GROUPS.iter().any(|(lead, rest)| rest.contains(&key) && !is_open(n, lead))
+        if n.links.contains_key(key) {
+            return false;
+        }
+        groups().any(|(lead, rest)| rest.iter().any(|i| i.key == key) && !is_open(n, lead))
     }
 
     pub fn rows(n: &Node) -> Vec<Row> {
@@ -971,7 +1057,7 @@ pub mod layout {
     /// The height with every row group open, the room a card is given so opening one never overlaps.
     pub fn full_height(n: &Node) -> f32 {
         let mut n = n.clone();
-        n.open = GROUPS.iter().map(|(lead, _)| lead.to_string()).collect();
+        n.open = groups().map(|(lead, _)| lead.to_string()).collect();
         height(&n)
     }
 
@@ -1041,13 +1127,16 @@ pub mod layout {
 
     /// What lies under `p`, the topmost node (the last drawn) first. Sockets reach a little past the box edge.
     pub fn hit(g: &Graph, p: (f32, f32)) -> Hit {
-        let grab = SOCKET_R + 4.0;
-        let near = |s: (f32, f32)| (s.0 - p.0).hypot(s.1 - p.1) <= grab;
+        // Its whole row and further out than in, so it is easy to take and the row keeps its caret and its field.
+        let near = |s: (f32, f32), out: f32| {
+            let dx = (p.0 - s.0) * out;
+            (p.1 - s.1).abs() <= ROW / 2.0 && (-GRAB_IN..=GRAB_OUT).contains(&dx)
+        };
         for n in g.nodes.iter().rev() {
-            if let Some(o) = n.outputs().into_iter().find(|o| output_at(n, o.0).is_some_and(near)) {
+            if let Some(o) = n.outputs().into_iter().find(|o| output_at(n, o.0).is_some_and(|s| near(s, 1.0))) {
                 return Hit::Output(n.reference(o.0));
             }
-            if let Some(i) = n.inputs().into_iter().find(|i| input_socket(n, i.key).is_some_and(near)) {
+            if let Some(i) = n.inputs().into_iter().find(|i| input_socket(n, i.key).is_some_and(|s| near(s, -1.0))) {
                 return Hit::Input(n.id.clone(), i.key.into());
             }
             let (x, y, w, h) = rect(n);
@@ -1130,31 +1219,27 @@ pub mod layout {
     }
 }
 
-/// The add menu's groups in their order, each named by `shader.group.<key>`. Every addable kind is in one.
-pub const ADD_GROUPS: [(&str, &[&str]); 4] = [
-    ("patterns", &["picture", "noise", "voronoi", "wave", "scratches", "brushed"]),
-    ("colour", &["colorramp", "ramp", "rgb"]),
-    ("maths", &["value", "math", "mix"]),
-    ("surface", &["fresnel", "bump"]),
-];
-
-/// The add menu's groups holding the kinds whose name, in the language shown, holds the query. A group with none
-/// is left out.
-pub fn search_groups(query: &str, name: impl Fn(&str) -> String) -> Vec<(&'static str, Vec<&'static str>)> {
-    let q = query.trim().to_lowercase();
-    let hit = |k: &&str| q.is_empty() || name(k).to_lowercase().contains(&q) || k.contains(&q);
-    ADD_GROUPS
-        .iter()
-        .map(|(group, kinds)| {
-            (*group, kinds.iter().copied().filter(|k| addable().any(|a| a == *k)).filter(hit).collect())
-        })
-        .filter(|(_, kinds): &(&str, Vec<&str>)| !kinds.is_empty())
-        .collect()
+/// The groups the picker lists, in the order of their first kind in [`SPECS`].
+pub fn groups() -> Vec<&'static str> {
+    let mut out = vec![];
+    for g in addable().filter_map(spec).map(|s| s.group) {
+        if !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    out
 }
 
-/// The kinds the add menu lists for the query, group after group, the order its keyboard walks.
-pub fn search(query: &str, name: impl Fn(&str) -> String) -> Vec<&'static str> {
-    search_groups(query, name).into_iter().flat_map(|(_, kinds)| kinds).collect()
+/// Those of `kinds` whose name, in the language shown, holds the query, by group. A group with none is left out.
+pub fn search_groups(
+    query: &str,
+    kinds: &[&'static str],
+    name: impl Fn(&str) -> String,
+) -> Vec<(&'static str, Vec<&'static str>)> {
+    let q = query.trim().to_lowercase();
+    let hit = |k: &&str| q.is_empty() || name(k).to_lowercase().contains(&q) || k.contains(&q);
+    let of = |g: &str| kinds.iter().copied().filter(|k| spec(k).is_some_and(|s| s.group == g) && hit(k)).collect();
+    groups().into_iter().map(|g| (g, of(g))).filter(|(_, k): &(_, Vec<_>)| !k.is_empty()).collect()
 }
 
 /// One graph edit, applied to the document inside an undo step.
@@ -1195,12 +1280,23 @@ pub enum Edit {
         to: String,
         input: String,
     },
-    /// A new `kind` node in the column left of `to`, level with its `input` or in the first free place below, linked
-    /// into that input, the Material tab's way to plug a source.
+    /// A new `kind` node linked into `to`'s `input`, in the place of what fed only that or in the column left of
+    /// `to`, see [`super::shader_source::plug`].
     Plug {
         kind: String,
         to: String,
         input: String,
+    },
+    /// Deletes the source of `to`'s `input` with all that fed only it.
+    RemoveSource {
+        to: String,
+        input: String,
+    },
+    /// A new `kind` node on a wire let go over nothing, its socket at `at`.
+    AddOn {
+        kind: String,
+        end: super::shader_source::End,
+        at: (f32, f32),
     },
 }
 
@@ -1239,22 +1335,9 @@ impl Graph {
                     self.set_and_unplug(id, key, value.clone());
                 }
             }
-            Edit::Plug { kind, to, input } => {
-                let n = self.node(to).ok_or("no such node")?;
-                let want = layout::input_socket(n, input).map_or(n.pos.1, |p| p.1 - layout::HEADER - layout::ROW / 2.0);
-                let right = n.pos.0;
-                let cards: Vec<_> = self.nodes.iter().map(layout::full_rect).collect();
-                let id = self.add(kind, (right, want)).ok_or("no such node")?;
-                let n = self.node_mut(&id).expect("just added");
-                let want = want - layout::top(n);
-                let (w, h) = (layout::width(n), layout::full_height(n));
-                let x = right - layout::COL_GAP - w;
-                n.pos = (x, layout::free_y(&cards, (x, w, h), want));
-                if let Err(e) = self.link(&id, to, input) {
-                    self.delete(&[id]);
-                    return Err(format!("{e:?}"));
-                }
-            }
+            Edit::Plug { kind, to, input } => super::shader_source::plug(self, kind, to, input)?,
+            Edit::RemoveSource { to, input } => super::shader_source::remove(self, to, input)?,
+            Edit::AddOn { kind, end, at } => super::shader_source::add_on(self, kind, end, *at)?,
         }
         Ok(())
     }

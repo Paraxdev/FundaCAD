@@ -1,6 +1,6 @@
 //! The geometry engine's jobs, what `fundacad --engine` runs.
 
-use fundacad_core::CadDocument;
+use fundacad_core::{qos, CadDocument};
 use fundacad_engine::{error_result, JobContext, Jobs};
 use fundacad_protocol::JobResult;
 use serde_json::{Map, Value};
@@ -224,6 +224,7 @@ impl Jobs for GeomJobs {
         fresh: bool,
         ctx: &JobContext,
     ) -> JobResult {
+        let _class = qos::enter(qos::Class::Waited);
         let _tracked = crate::bench::track_this_thread();
         let mut cache = cache::global().lock().unwrap_or_else(|p| p.into_inner());
         if fresh {
@@ -240,6 +241,7 @@ impl Jobs for GeomJobs {
     }
 
     fn run(&mut self, op: &str, req: &Map<String, Value>, ctx: &JobContext) -> JobResult {
+        let _class = qos::enter(if op == "stress" { qos::Class::Background } else { qos::Class::Waited });
         let _tracked = crate::bench::track_this_thread();
         match op {
             "export" => crate::export::export_result(req, &EngineWatch(ctx)),

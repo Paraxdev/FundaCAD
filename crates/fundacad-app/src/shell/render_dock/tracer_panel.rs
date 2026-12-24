@@ -13,11 +13,11 @@ use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::super::view_controls::widgets;
-use super::{chip, chips, head, hint};
+use super::{chip, chips, hint, section as rows_under, tipped_row, LINE_H, ROW_GAP, SECTION_GAP};
 use crate::i18n::{t as t_, tr};
 use crate::motion::hover_bg;
 use crate::theme::{
-    ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_PILL, S_1, S_2, S_3, S_4, S_6, S_7, W_MEDIUM,
+    ActiveTheme as _, Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FS_SMALL, R_PILL, S_1, S_2, S_3, S_6, S_7, W_MEDIUM,
     W_SEMIBOLD,
 };
 use crate::ui::reach::{self, reached, Row};
@@ -132,7 +132,7 @@ fn engine_id(e: Engine) -> &'static str {
     }
 }
 
-fn words(k: Limit) -> (String, String) {
+pub(super) fn words(k: Limit) -> (String, String) {
     let base = match k {
         Limit::Noise | Limit::FewestSamples | Limit::Time | Limit::DenoiseStart | Limit::Seed => {
             format!("render.tracer.{}", k.id())
@@ -219,6 +219,13 @@ pub(super) fn scrolled(pane: Stateful<Div>, cx: &App) -> Stateful<Div> {
     }
 }
 
+/// A tab left and opened again starts at its top, which a tracked scroll does not do by itself.
+pub(super) fn to_top(cx: &mut App) {
+    if cx.has_global::<Panel>() {
+        panel(cx).scroll = ScrollHandle::new();
+    }
+}
+
 pub(super) fn enter(cx: &mut App) {
     panel(cx).enter.set(true);
     cx.refresh_windows();
@@ -244,43 +251,44 @@ fn change(side: Side, cx: &mut App, f: impl FnOnce(&mut Limits)) {
     cx.refresh_windows();
 }
 
-/// A part of the panel, a dot in the margin while it is not at its default.
-fn part(t: &Theme, name: &'static str, differs: bool, el: impl IntoElement) -> AnyElement {
+/// A row of the panel, a dot in the margin while it is not at its default, level with the row's first line.
+fn part(t: &Theme, name: &'static str, differs: bool, line: DefiniteLength, el: impl IntoElement) -> AnyElement {
     div()
         .relative()
         .debug_selector(move || format!("rd-tracer-row-{name}"))
         .child(el)
         .when(differs, |d| {
             d.child(
-                div()
-                    .debug_selector(move || format!("rd-tracer-dot-{name}"))
-                    .absolute()
-                    .left(px(OUT))
-                    .top(px(S_3))
-                    .size(px(DOT))
-                    .rounded(px(R_PILL))
-                    .bg(t.accent),
+                div().absolute().left(px(OUT)).top_0().h(line).flex().items_center().child(
+                    div()
+                        .debug_selector(move || format!("rd-tracer-dot-{name}"))
+                        .size(px(DOT))
+                        .rounded(px(R_PILL))
+                        .bg(t.accent),
+                ),
             )
         })
         .into_any_element()
 }
 
 fn label(t: &Theme, name: &'static str, words: String, tip: String) -> Stateful<Div> {
+    let id = SharedString::from(format!("rd-tracer-label-{name}"));
+    let named = id.to_string();
     text(t, FS_SMALL)
-        .id(SharedString::from(format!("rd-tracer-label-{name}")))
-        .flex_1()
-        .min_w_0()
+        .id(id)
+        .debug_selector(move || named)
         .text_color(t.text_dim)
         .tooltip(tooltip::text(tip))
         .child(words)
 }
 
-fn default_line(now: String) -> String {
-    tr!("prefs.experimental.default", value = now)
+/// A label level with the middle of a control taller than a chip.
+fn level(label: Stateful<Div>, control: impl IntoElement) -> Div {
+    div().flex().items_center().gap(px(S_2)).child(label).child(control)
 }
 
-fn group(t: &Theme, title: &str) -> AnyElement {
-    head(t, t_(title)).mt(px(S_3)).mb(px(S_1)).into_any_element()
+fn default_line(now: String) -> String {
+    tr!("prefs.experimental.default", value = now)
 }
 
 struct Rows<'a> {
@@ -303,14 +311,9 @@ impl Rows<'_> {
             field = field.input(f.input.clone());
         }
         let tip = format!("{tip} {}", default_line(k.text(&self.default)));
-        let row = div()
-            .flex()
-            .items_center()
-            .gap(px(S_2))
-            .mb(px(S_1))
-            .child(label(t, name, words, tip))
-            .child(div().flex().flex_none().w(px(FIELD_W)).child(field));
-        part(t, name, k.get(&self.now) != k.get(&self.default), row)
+        let label = label(t, name, words, tip).flex_1().min_w_0();
+        let row = level(label, div().flex().flex_none().w(px(FIELD_W)).child(field));
+        part(t, name, k.get(&self.now) != k.get(&self.default), relative(1.), row)
     }
 
     fn switch(
@@ -327,10 +330,10 @@ impl Rows<'_> {
             .mx(px(OUT))
             .debug_selector(move || format!("rd-tracer-{name}"))
             .on_click(move |_, _, cx| change(side, cx, |l| set(l, !on)));
-        part(self.t, name, on != default, reached(id, el).inset())
+        part(self.t, name, on != default, relative(1.), reached(id, el).inset())
     }
 
-    /// A label over chips, one of which is lit.
+    /// A label beside chips, one of which is lit.
     fn choice<T: Copy + PartialEq + 'static>(
         &self,
         name: &'static str,
@@ -347,12 +350,11 @@ impl Rows<'_> {
             chosen: values.iter().position(|v| *v == now),
             pick: Rc::new(move |i, cx| change(side, cx, |l| set(l, values[i]))),
         };
-        let row = div().flex().flex_col().gap(px(S_1)).child(label(t, name, words, tip)).child(row);
-        part(t, name, now != default, row)
+        part(t, name, now != default, px(LINE_H).into(), tipped_row(t, words, Some(tip), row, None))
     }
 
     fn sampling(&self) -> Vec<AnyElement> {
-        let mut out = vec![group(self.t, "render.tracer.sampling"), self.number(Limit::SampleCap)];
+        let mut out = vec![self.number(Limit::SampleCap)];
         out.push(self.switch(
             "noiseOn",
             t_("render.tracer.noise"),
@@ -361,7 +363,7 @@ impl Rows<'_> {
             |l, on| l.noise_on = on,
         ));
         if self.now.noise_on {
-            out.push(hint(self.t, t_("render.tracer.noise.hint")).mb(px(S_1)).into_any_element());
+            out.push(hint(self.t, t_("render.tracer.noise.hint")).into_any_element());
             out.extend([self.number(Limit::Noise), self.number(Limit::FewestSamples)]);
         }
         out.push(self.number(Limit::Time));
@@ -386,10 +388,8 @@ impl Rows<'_> {
                 change(side, cx, |l| l.denoise = next);
             });
         let differs = on != (default.denoise != Denoise::Off);
-        let mut out = vec![
-            group(t, "render.denoise.title"),
-            part(t, "denoiseOn", differs, reached("rd-tracer-denoiseOn", toggle).inset()),
-        ];
+        let toggle = reached("rd-tracer-denoiseOn", toggle).inset();
+        let mut out = vec![part(t, "denoiseOn", differs, relative(1.), toggle)];
         if !on {
             return out;
         }
@@ -404,14 +404,9 @@ impl Rows<'_> {
             }
         });
         let tip = t_("prefs.experimental.denoiser.hint");
-        let row = div()
-            .flex()
-            .flex_col()
-            .gap(px(S_1))
-            .mb(px(S_2))
-            .child(label(t, "denoiser", t_("prefs.experimental.denoiser.title"), tip))
-            .child(select);
-        out.push(part(t, "denoiser", now.denoiser != default.denoiser, row));
+        let label = label(t, "denoiser", t_("prefs.experimental.denoiser.title"), tip).flex_none().w(px(DOCK_LABEL_W));
+        let row = level(label, div().flex_1().min_w_0().child(select));
+        out.push(part(t, "denoiser", now.denoiser != default.denoiser, relative(1.), row));
         if active_for(now.denoiser) != Denoiser::Filter {
             out.push(self.choice(
                 "quality",
@@ -439,9 +434,12 @@ impl Rows<'_> {
         out
     }
 
-    fn advanced(&self) -> Vec<AnyElement> {
+    fn advanced(&self, open: bool) -> Vec<AnyElement> {
         let (now, default) = (self.now, self.default);
-        let mut out = Vec::new();
+        let mut out = vec![advanced_head(self.t, open)];
+        if !open {
+            return out;
+        }
         if self.side == Side::View {
             let percent = |k: f32| match k {
                 0. => t_("prefs.experimental.auto"),
@@ -513,7 +511,14 @@ impl Rows<'_> {
                 limits::reset(side);
                 cx.refresh_windows();
             });
-        div().flex().flex_wrap().gap(px(S_2)).mt(px(S_3)).child(copy).child(reset).into_any_element()
+        div()
+            .debug_selector(|| "rd-section-tracer-foot".into())
+            .flex()
+            .flex_wrap()
+            .gap(px(S_2))
+            .child(copy)
+            .child(reset)
+            .into_any_element()
     }
 }
 
@@ -557,7 +562,6 @@ fn advanced_head(t: &Theme, open: bool) -> AnyElement {
         .items_center()
         .gap(px(S_2))
         .min_h(px(t.hit(S_6)))
-        .mt(px(S_2))
         .mx(px(OUT))
         .px(px(S_2))
         .rounded(px(FLOAT_CHIP_RADIUS))
@@ -592,10 +596,11 @@ fn side_switch(side: Side, enter: bool) -> Segmented {
 
 /// The Path tracer section.
 pub(super) fn section(t: &Theme, cx: &App) -> AnyElement {
-    let body =
-        div().debug_selector(|| "rd-tracer".into()).flex().flex_col().child(head(t, t_("render.tracer.heading")));
+    let body = div().debug_selector(|| "rd-tracer".into()).flex().flex_col().gap(px(SECTION_GAP));
+    let heading = "render.tracer.heading";
     if crate::safe_mode::active().is_some() {
-        return body.child(hint(t, t_("prefs.experimental.locked"))).into_any_element();
+        let locked = hint(t, t_("prefs.experimental.locked")).into_any_element();
+        return body.child(rows_under(t, heading, vec![locked])).into_any_element();
     }
     let Some(p) = cx.try_global::<Panel>() else { return body.into_any_element() };
     let rows = Rows { t, cx, side: p.side, now: limits::current(p.side), default: p.side.defaults() };
@@ -610,12 +615,17 @@ pub(super) fn section(t: &Theme, cx: &App) -> AnyElement {
                 reach::step(None, back, window, cx);
             }
         })
-        .child(side_switch(p.side, p.enter.take()))
-        .children(rows.sampling())
-        .children(rows.denoise())
-        .child(advanced_head(t, p.advanced))
-        .children(p.advanced.then(|| rows.advanced()).into_iter().flatten())
-        .child(rows.foot())
-        .pb(px(S_4));
+        .child(rows_under(t, heading, vec![side_switch(p.side, p.enter.take()).into_any_element()]))
+        .child(rows_under(t, "render.tracer.sampling", rows.sampling()))
+        .child(rows_under(t, "render.denoise.title", rows.denoise()))
+        .child(
+            div()
+                .debug_selector(|| "rd-section-tracer-advanced".into())
+                .flex()
+                .flex_col()
+                .gap(px(ROW_GAP))
+                .children(rows.advanced(p.advanced)),
+        )
+        .child(rows.foot());
     reach::section(reach::pane(&p.scroll, body)).into_any_element()
 }

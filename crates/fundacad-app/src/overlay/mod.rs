@@ -59,6 +59,7 @@ impl Global for Handle {}
 
 pub fn init(cx: &mut App) {
     palette::bind(cx);
+    crate::shell::render_dock::source_picker::bind(cx);
 }
 
 /// Made with the shell, which draws it.

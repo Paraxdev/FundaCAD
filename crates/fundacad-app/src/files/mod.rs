@@ -173,6 +173,8 @@ pub struct Files {
     dirty: bool,
     /// The window may close without asking, the person has answered already.
     closing: bool,
+    /// The question before closing is open.
+    close_asked: bool,
     title: String,
     /// The viewport's change count `dirty` was worked out at, None when it must be worked out again.
     checked: Option<u64>,
@@ -198,6 +200,7 @@ impl Files {
             saved: None,
             dirty: false,
             closing: false,
+            close_asked: false,
             title: String::new(),
             checked: None,
             unpictured: None,
@@ -274,7 +277,8 @@ impl Files {
         let Some(picture) = self.viewport.update(cx, |v, _| v.thumbnail()) else { return };
         cx.spawn(async move |_, cx| {
             let at = path.clone();
-            match cx.background_spawn(async move { crate::home::thumbs::store(&at, taken, picture) }).await {
+            let store = async move { crate::home::thumbs::store(&at, taken, picture) };
+            match cx.background_executor().spawn_with_priority(gpui::Priority::Low, store).await {
                 Ok(()) => cx.update(|cx| crate::home::picture_stored(cx, &path)),
                 Err(e) => log::warn!("the Home picture of {} was not stored: {e}", path.display()),
             }
@@ -693,11 +697,18 @@ pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) ->
         crate::recovery::give_up(cx);
         return true;
     }
+    // Asked again, the first question would read its loss as Cancel and answer a system that waits to quit.
+    if f.close_asked {
+        return false;
+    }
     let question = tr!("unsaved.beforeClose", name = f.name().to_string());
+    files.update(cx, |f, _| f.close_asked = true);
     let files = files.clone();
     window
         .spawn(cx, async move |cx| {
-            let go = match ask_close(question, cx).await {
+            let answer = ask_close(question, cx).await;
+            let _ = cx.update(|_, cx| files.update(cx, |f, _| f.close_asked = false));
+            let go = match answer {
                 Close::Save => save_async(&files, false, cx).await,
                 Close::Discard => true,
                 Close::Stay => false,
@@ -708,6 +719,8 @@ pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) ->
                     files.update(cx, |f, _| f.closing = true);
                     window.remove_window();
                 });
+            } else {
+                let _ = cx.update(|_, cx| cx.cancel_quit());
             }
         })
         .detach();
