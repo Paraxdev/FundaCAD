@@ -10,6 +10,8 @@ mod tests;
 mod dispose_tests;
 #[path = "mat_library.rs"]
 pub(super) mod mat_library;
+#[path = "mat_wear.rs"]
+mod mat_wear;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -747,6 +749,7 @@ impl Shell {
             .children(name)
             .children(rows.collect::<Vec<_>>())
             .children(shader_editor::not_drawn(&graph).map(|line| hint(t, line)))
+            .children(mat_wear::section(t, &self.viewport, m, cx))
     }
 
     /// The control of an unlinked Material node input, the same one its row on the node holds, and its value field.
