@@ -8,7 +8,7 @@ const STEMS: &str = "centred centring colour grey centre metre favourite behavio
     utilis prioritis analyse analysing labelled labelling cancelled cancelling travelled travelling modelled modelling \
     licence catalogue dialogue mould fibre aluminium chequered sulphur lustre levelled signalled defence artefact \
     apologis plough tyre judgement manoeuvr vapour flavour labour armour rigour whilst learnt draught sceptic practise \
-    ageing focussed jewellery acknowledgement notaris storey";
+    ageing favour maths focussed jewellery acknowledgement notaris storey";
 const WITH_IZE: &str = "real special general final categor local penal standard author memor symbol vector parameter \
     discret equal random linear character item harmon crystall emphas polar digit token modern personal capital central \
     neutral material";

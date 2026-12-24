@@ -63,7 +63,7 @@ crates/
                      progress and chunk frames, stdio framing, cancel token.
   fundacad-core      document schema (serde names equal src/types.ts),
                      parameters and expressions, migrations, body ids, face
-                     colours, pattern expansion, region detection, hole
+                     colors, pattern expansion, region detection, hole
                      standards. No kernel.
   fundacad-geom      the engine on OpenCASCADE: timeline replay, feature
                      handlers, selectors, blends, booleans, tessellation,

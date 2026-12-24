@@ -1159,8 +1159,8 @@ Answered on the read path, like `cancel`. Ends one document of this connection, 
 ```
 
 Every queued request of that document is withdrawn and answered `{ "ok": false, "cancelled": true, ... }` before
-the ack, its running job is canceled (and answers canceled when it stops), and a later request naming that `doc`
-is answered canceled without running. After the running job, the engine drops the held document of the ended `doc`
+the ack, its running job is stopped (and answers with `cancelled` too), and a later request naming that `doc` gets the
+same answer without running. After the running job, the engine drops the held document of the ended `doc`
 and, when no document holds one any more, the rebuild cache's snapshots and mesh payloads (disk checkpoints stay).
 Reply: `{ "ended": <jobs ended, running and queued> }`. A `doc_end` with neither field is an error. Closing a
 connection ends all of its documents the same way. The desktop relay gives an ended document's running job the hard

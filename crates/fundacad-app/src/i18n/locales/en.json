@@ -2291,7 +2291,7 @@
   "shader.search": "Type to search…",
   "shader.group.patterns": "Patterns",
   "shader.group.colour": "Color",
-  "shader.group.maths": "Maths",
+  "shader.group.maths": "Math",
   "shader.group.surface": "Surface",
   "render.value.tip": "Click to type a value such as 0.5, .5 or 50%",
   "shader.muted": "Muted",

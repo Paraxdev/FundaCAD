@@ -198,7 +198,7 @@ fn trap_text(e: wasmtime::Error) -> String {
         }
     }
     let s = format!("{e:#}");
-    if s.contains("cancelled") || s.contains("time budget") {
+    if s.contains("cancelled") || s.contains("canceled") || s.contains("time budget") {
         return s;
     }
     format!("the plugin crashed: {s}")
