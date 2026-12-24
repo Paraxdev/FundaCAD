@@ -1,4 +1,5 @@
 // Modified by FundaCAD: applicationShouldTerminate asks the app first (Dock menu, logout, shutdown).
+// Modified by FundaCAD: activating a hidden app shows it.
 use crate::{
     AppleActivity, AppleDispatcher, BoolExt, MacDisplay, MacKeyboardLayout, MacKeyboardMapper,
     MacWindow, events::key_to_menu_equivalent, main_thread_marker, ns_string,
@@ -690,6 +691,9 @@ impl Platform for MacPlatform {
     #[allow(deprecated)]
     fn activate(&self, ignoring_other_apps: bool) {
         let app = NSApplication::sharedApplication(self.1);
+        if app.isHidden() {
+            app.unhide(None);
+        }
         app.activateIgnoringOtherApps(ignoring_other_apps);
     }
 

@@ -67,6 +67,23 @@ fn a_menu_pick_waits_while_a_question_is_open_as_its_key_does(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn quit_brings_a_minimized_window_up_only_to_ask(cx: &mut TestAppContext) {
+    let Some((_files, viewport, cx)) = test_app::open(cx, None) else { return };
+    let up = |cx: &mut VisualTestContext| cx.update(|_, cx| cx.active_window().is_some());
+    cx.update(|_, cx| install(cx));
+    cx.deactivate_window();
+    cx.update(|_, cx| quit(cx));
+    cx.run_until_parked();
+    assert_eq!((up(cx), cx.quit_answer()), (false, Some(true)), "nothing to ask");
+
+    change(&viewport, cx);
+    assert!(!up(cx));
+    cx.update(|_, cx| quit(cx));
+    cx.run_until_parked();
+    assert!(up(cx) && cx.update(|_, cx| asking(cx)).is_some());
+}
+
+#[gpui::test]
 fn the_systems_quit_request_waits_for_the_answer_about_unsaved_changes(cx: &mut TestAppContext) {
     let Some((_files, viewport, cx)) = test_app::open(cx, None) else { return };
     cx.update(|_, cx| install(cx));

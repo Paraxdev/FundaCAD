@@ -43,11 +43,20 @@ fn quit(cx: &mut App) {
     });
 }
 
-/// Asks about unsaved changes first, the window then closes itself and takes the app with it.
+/// Asks about unsaved changes first, the window then closes itself and takes the app with it. A hidden or minimized
+/// window comes up for the question.
 fn may_quit(cx: &mut App) -> bool {
     let Some(files) = files::current(cx) else { return true };
     let Some(window) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return true };
-    window.update(cx, |_, window, cx| files::should_close(&files, window, cx)).unwrap_or(true)
+    let asked = window.update(cx, |_, window, cx| {
+        let may = files::should_close(&files, window, cx);
+        if !may {
+            cx.activate(true);
+            window.activate_window();
+        }
+        may
+    });
+    asked.unwrap_or(true)
 }
 
 #[cfg(test)]
