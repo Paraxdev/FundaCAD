@@ -81,7 +81,6 @@
   "form.notNumber": "Ce n'est pas un nombre",
   "form.partType": "Type ({part})",
   "form.problemsMore": "{first}, et {count} de plus",
-  "form.ready": "Tout ce qu'il faut pour la construire est là.",
   "form.refusal": "{label} : {why}",
   "form.save": "Enregistrer les modifications",
   "insert.couldNot": "Impossible d'insérer {name}",

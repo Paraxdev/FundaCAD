@@ -81,7 +81,6 @@
   "form.notNumber": "数値ではありません",
   "form.partType": "{part}の種類",
   "form.problemsMore": "{first}、ほか {count} 件",
-  "form.ready": "作成に必要な項目はすべて揃っています。",
   "form.refusal": "{label}: {why}",
   "form.save": "変更を保存",
   "insert.couldNot": "{name} を挿入できませんでした",

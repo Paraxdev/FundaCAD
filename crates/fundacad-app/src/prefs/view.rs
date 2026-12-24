@@ -680,7 +680,6 @@ impl PrefsWindow {
         }
         let installed = wide(
             PrefsCard::new("pc-plugins", t("plugins.title"))
-                .hint(t("plugins.installedHint"))
                 .child(crate::plugins::manager::list(t_, cx))
                 .child(prefs_card::hint(t_, t("plugins.offKeepsData"))),
         );
