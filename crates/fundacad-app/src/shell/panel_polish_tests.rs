@@ -162,10 +162,14 @@ fn the_added_step_stays_in_view_as_the_busy_chip_shows(app: &mut TestAppContext)
     r.settle();
     let chip = |r: &mut Rig, on: bool| {
         r.cx.update(|_, cx| {
+            let opened = r.v.update(cx, |v, _| {
+                v.set_building(on);
+                v.build_seen().opened
+            });
             r.s.update(cx, |s, _| {
                 let long_ago = std::time::Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
                 s.timeline.build.observe(None, long_ago);
-                s.timeline.build.observe(on.then_some(u64::MAX), long_ago);
+                s.timeline.build.observe(on.then_some(opened), long_ago);
             });
         });
         r.redraw();
