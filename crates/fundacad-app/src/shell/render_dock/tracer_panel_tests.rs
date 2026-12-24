@@ -95,6 +95,23 @@ fn type_in(side: Side, limit: Limit, text: &str, cx: &mut VisualTestContext) {
     draw(cx);
 }
 
+fn click_field(row: &'static str, cx: &mut VisualTestContext) {
+    let b = cx.debug_bounds(row).unwrap_or_else(|| panic!("{row} is drawn"));
+    cx.simulate_click(gpui::point(b.right() - px(24.), b.center().y - px(2.)), Modifiers::none());
+    draw(cx);
+}
+
+fn focused(cx: &mut VisualTestContext) -> Option<Limit> {
+    cx.update(|_, cx| panel(cx).focused.map(|(_, k)| k))
+}
+
+fn field_text(limit: Limit, cx: &mut VisualTestContext) -> String {
+    cx.update(|_, cx| {
+        let f = panel(cx).fields.iter().find(|f| (f.side, f.limit) == (Side::View, limit)).expect("the field is made");
+        f.input.clone().read(cx).value().to_string()
+    })
+}
+
 #[test]
 fn a_value_that_would_change_nothing_has_no_field() {
     let l = Limits { noise_on: true, denoise: Denoise::High, new_seed: false, ..Side::View.defaults() };
@@ -203,6 +220,56 @@ fn esc_in_a_field_puts_the_stored_value_back(app: &mut TestAppContext) {
     let text = cx.update(|_, cx| panel(cx).fields[0].input.clone().read(cx).value().to_string());
     assert_eq!(text, before.sample_cap.to_string());
     assert!(shown("rd-tracer", cx));
+}
+
+/// Clicked and typed as a person does, as the blur then comes after a draw.
+#[gpui::test]
+fn a_typed_value_is_stored_however_the_field_is_left(app: &mut TestAppContext) {
+    let Some((_vp, cx)) = open(app) else { return };
+    run(TRACER, cx);
+    let defaults = Side::View.defaults();
+    let start = |typed: &str, cx: &mut VisualTestContext| {
+        limits::reset(Side::View);
+        show(Side::View, cx);
+        click_field("rd-tracer-row-sampleCap", cx);
+        assert_eq!(focused(cx), Some(Limit::SampleCap));
+        cx.simulate_keystrokes("ctrl-a");
+        cx.simulate_input(typed);
+        draw(cx);
+        assert_eq!(limits::current(Side::View), defaults, "not while it is typed");
+    };
+    type Leave = fn(&mut VisualTestContext);
+    let ways: [(&str, Leave); 6] = [
+        ("enter", |cx| keys("enter", cx)),
+        ("tab", |cx| keys("tab", cx)),
+        ("another field", |cx| click_field("rd-tracer-row-timeLimit", cx)),
+        ("a chip", |cx| click("rd-tracer-guides-2", cx)),
+        ("the other side", |cx| click("rd-tracer-side-1", cx)),
+        ("the viewport", |cx| {
+            cx.simulate_click(gpui::point(px(600.), px(600.)), Modifiers::none());
+            draw(cx);
+        }),
+    ];
+    let picture = limits::current(Side::Picture);
+    for (way, leave) in ways {
+        start("99", cx);
+        leave(cx);
+        let guides = if way == "a chip" { Guides::ColorNormal } else { defaults.guides };
+        assert_eq!(limits::current(Side::View), Limits { sample_cap: 99, guides, ..defaults }, "{way}");
+        assert_eq!(limits::current(Side::Picture), picture, "{way}");
+    }
+    start("abc", cx);
+    keys("tab", cx);
+    assert_eq!(limits::current(Side::View), defaults);
+    assert_eq!(field_text(Limit::SampleCap, cx), defaults.sample_cap.to_string(), "no number puts the stored one back");
+    start("99", cx);
+    keys("escape", cx);
+    assert_eq!(limits::current(Side::View), defaults);
+    start("99", cx);
+    click("rd-tracer-guides-2", cx);
+    click("rd-tracer-reset", cx);
+    assert_eq!(limits::current(Side::View), defaults);
+    assert_eq!(field_text(Limit::SampleCap, cx), defaults.sample_cap.to_string());
 }
 
 #[gpui::test]

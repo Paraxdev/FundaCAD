@@ -157,6 +157,7 @@ pub(super) fn ensure(shown: bool, window: &mut Window, cx: &mut App) {
     }
     let (side, advanced) = (panel(cx).side, panel(cx).advanced);
     let now = limits::current(side);
+    let was = panel(cx).focused;
     let mut focused = None;
     for limit in number_rows(side, &now, advanced) {
         let have = panel(cx).fields.iter().find(|f| f.side == side && f.limit == limit).map(|f| f.input.clone());
@@ -175,6 +176,10 @@ pub(super) fn ensure(shown: bool, window: &mut Window, cx: &mut App) {
         if input.focus_handle(cx).is_focused(window) {
             focused = Some((side, limit));
         } else {
+            // The field's Blur event comes after this draw, too late for a value the stored one replaced.
+            if was == Some((side, limit)) {
+                limits::commit(side, limit, &input.read(cx).value());
+            }
             show_stored(side, limit, &input, window, cx);
         }
     }
