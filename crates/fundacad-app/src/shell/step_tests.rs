@@ -256,7 +256,7 @@ fn enter_on_a_lit_edge_gives_it_to_fillet_and_leaves_it_running() {
         keys(cx, take);
         assert_eq!(fillet_state(&v, cx), (true, 1, true), "{take}");
         keys(cx, "enter");
-        assert_eq!(fillet_state(&v, cx).0, false, "the next Enter applies it");
+        assert!(!fillet_state(&v, cx).0, "the next Enter applies it");
     }
 }
 
