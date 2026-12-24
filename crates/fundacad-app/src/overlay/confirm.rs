@@ -48,12 +48,13 @@ pub struct Confirm {
     pub tx: async_channel::Sender<Option<usize>>,
     /// The button Enter presses, the primary one at first, else the last, which is Cancel by habit.
     pub active: usize,
+    pub held: bool,
 }
 
 impl Confirm {
     pub fn new(question: SharedString, choices: Vec<Choice>, tx: async_channel::Sender<Option<usize>>) -> Self {
         let active = first_active(&choices);
-        Self { question, choices, tx, active }
+        Self { question, choices, tx, active, held: false }
     }
 }
 
@@ -65,6 +66,7 @@ impl Overlay {
     fn answer(&mut self, pick: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(c) = self.confirm.take() {
             let _ = c.tx.try_send(pick);
+            self.confirm = self.waiting.pop_front();
             self.release_keyboard(window, cx);
             cx.notify();
         }

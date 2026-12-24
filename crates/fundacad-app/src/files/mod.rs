@@ -680,7 +680,7 @@ pub(crate) async fn ask_close(question: String, cx: &mut AsyncWindowContext) -> 
         Choice::danger(t("unsaved.dontSave")).hint(t("unsaved.beforeCloseHint")),
         Choice::plain(t("common.cancel")),
     ];
-    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else {
+    let Ok(answer) = cx.update(|window, cx| overlay::confirm_held(window, cx, question, choices)) else {
         return Close::Stay;
     };
     match answer.recv().await.ok().flatten() {

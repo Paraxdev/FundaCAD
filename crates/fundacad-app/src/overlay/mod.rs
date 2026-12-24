@@ -4,6 +4,9 @@
 
 mod confirm;
 #[cfg(test)]
+#[path = "held_tests.rs"]
+mod held_tests;
+#[cfg(test)]
 #[path = "keys_tests.rs"]
 mod keys_tests;
 mod menu;
@@ -22,6 +25,8 @@ mod score;
 #[path = "palette_toasts_menus_tests.rs"]
 mod tests;
 mod toast;
+
+use std::collections::VecDeque;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -44,6 +49,8 @@ pub struct Overlay {
     radial: Option<radial::Ring>,
     palette: Option<palette::Palette>,
     confirm: Option<confirm::Confirm>,
+    /// Asked while a held question was open, each shown once the one before it is answered.
+    waiting: VecDeque<confirm::Confirm>,
     toasts: toast::Stack,
     notice: notice::Slot,
     focus: FocusHandle,
@@ -69,6 +76,7 @@ pub fn new(cx: &mut App) -> Entity<Overlay> {
         radial: None,
         palette: None,
         confirm: None,
+        waiting: VecDeque::new(),
         toasts: toast::Stack::default(),
         notice: notice::Slot::default(),
         focus: cx.focus_handle(),
@@ -101,12 +109,38 @@ pub fn confirm(
     question: impl Into<SharedString>,
     choices: Vec<Choice>,
 ) -> async_channel::Receiver<Option<usize>> {
+    ask(window, cx, question.into(), choices, false)
+}
+
+/// A question no later one may replace, as a replaced one reads as cancelled: those wait for its answer.
+pub fn confirm_held(
+    window: &mut Window,
+    cx: &mut App,
+    question: impl Into<SharedString>,
+    choices: Vec<Choice>,
+) -> async_channel::Receiver<Option<usize>> {
+    ask(window, cx, question.into(), choices, true)
+}
+
+fn ask(
+    window: &mut Window,
+    cx: &mut App,
+    question: SharedString,
+    choices: Vec<Choice>,
+    held: bool,
+) -> async_channel::Receiver<Option<usize>> {
     let (tx, rx) = async_channel::bounded(1);
     match handle(cx) {
         Some(overlay) => overlay.update(cx, |o, cx| {
-            o.take_keyboard(window, cx);
-            o.confirm = Some(confirm::Confirm::new(question.into(), choices, tx));
-            cx.notify();
+            let mut next = confirm::Confirm::new(question, choices, tx);
+            next.held = held;
+            if o.confirm.as_ref().is_some_and(|c| c.held) {
+                o.waiting.push_back(next);
+            } else {
+                o.take_keyboard(window, cx);
+                o.confirm = Some(next);
+                cx.notify();
+            }
         }),
         None => {
             let _ = tx.try_send(None);
