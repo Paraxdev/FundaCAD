@@ -300,6 +300,42 @@ fn refused(whose: &str, teeth: u32, bad: Bad, eased: bool, works: impl Fn(u32) -
     }
 }
 
+/// Two outer wheels at their working distance, their tips cut to keep the clearance.
+struct Mesh {
+    gear: Wheel,
+    mate: Wheel,
+    distance: f64,
+    /// How many teeth touch at a time, on average.
+    contact: f64,
+}
+
+impl Basis {
+    /// None when the shift is too low for them to run together.
+    fn mesh(&self, gear: &Wheel, mate: &Wheel, width: f64) -> Option<Mesh> {
+        let sum = f64::from(gear.teeth + mate.teeth);
+        let shifts = gear.shift + mate.shift;
+        let working = involute(self.at) + 2.0 * shifts * self.at.tan() * self.cos_helix / sum;
+        if working <= 1e-6 {
+            return None;
+        }
+        let angle = angle_of(working);
+        let plain = gear.pitch_radius + mate.pitch_radius;
+        let distance = plain * self.at.cos() / angle.cos();
+        // Shifted teeth move out by more than the axes move apart, which would use up the clearance at the roots.
+        let excess = (shifts * self.module - (distance - plain)).max(0.0);
+        let path = distance * angle.sin();
+        let cut = |w: &Wheel| {
+            let tip = w.tip - excess;
+            (tip > w.root.max(w.base_radius) + 0.1 * self.module).then(|| Wheel { tip, ..w.clone() })
+        };
+        let (gear, mate) = (cut(gear)?, cut(mate)?);
+        let reach = |w: &Wheel| (w.base_radius * w.roll(w.tip)).min(path);
+        let across = (reach(&gear) + reach(&mate) - path) / (PI * self.mt * self.at.cos());
+        let along = width * gear.turn_per_mm.abs() / (2.0 * gear.half_pitch());
+        Some(Mesh { contact: across + along, gear, mate, distance })
+    }
+}
+
 /// Whether the corner of a pinion's tooth is still inside the ring's tooth where the two tip circles cross.
 fn catches(ring: &Wheel, pinion: &Wheel, module: f64) -> bool {
     let (a, r, p) = (ring.pitch_radius - pinion.pitch_radius, ring.root, pinion.tip);
@@ -429,26 +465,40 @@ fn shaped(o: &Options) -> Result<Pair, String> {
         return Ok(Pair { gear, mate });
     }
 
-    let make = |n: u32| b.outer(n, o.auto_shift, o.shift, turn);
-    let gear = make(teeth).map_err(|bad| refused("the", teeth, bad, b.eased(false, teeth), |k| make(k).is_ok()))?;
-    let mate = match the_mate(0.0, -turn)? {
-        None => None,
-        Some((wheel, direction)) => {
-            let sum = f64::from(gear.teeth + wheel.teeth);
-            let working = involute(b.at) + 2.0 * (gear.shift + wheel.shift) * o.pressure_angle.to_radians().tan() / sum;
-            if working <= 1e-6 {
-                return Err("the shift is too low for the mate to fit, set it nearer 0".into());
-            }
-            let ratio = f64::from(gear.teeth) / f64::from(wheel.teeth);
-            Some(Mate {
-                distance: (gear.pitch_radius + wheel.pitch_radius) * b.at.cos() / angle_of(working).cos(),
-                phase: direction * (1.0 + ratio) + PI + wheel.half_pitch(),
-                direction,
-                wheel,
-            })
-        }
+    let make = |n: u32, shift: f64| b.outer(n, o.auto_shift, shift, turn);
+    let gear = make(teeth, o.shift)
+        .map_err(|bad| refused("the", teeth, bad, b.eased(false, teeth), |k| make(k, o.shift).is_ok()))?;
+    let Some((wheel, direction)) = the_mate(0.0, -turn)? else { return Ok(Pair { gear, mate: None }) };
+    // Each half of a herringbone hands over on its own.
+    let twist = if o.tooth == Tooth::Herringbone { o.width / 2.0 } else { o.width };
+    let Some(mesh) = b.mesh(&gear, &wheel, twist) else {
+        return Err("the shift is too low for the mate to fit, set it nearer 0".into());
     };
-    Ok(Pair { gear, mate })
+    if mesh.contact < 1.0 {
+        let holds = |n: u32, shift: f64| {
+            make(n, shift).is_ok_and(|g| b.mesh(&g, &wheel, twist).is_some_and(|m| m.contact >= 1.0))
+        };
+        let what = "the teeth would lose contact before the next ones meet,";
+        return Err(if o.shift != 0.0 && holds(teeth, 0.0) {
+            format!("{what} set the shift nearer 0")
+        } else if turn != 0.0 {
+            let least =
+                o.width + (1.0 - mesh.contact) * o.width / twist * 2.0 * gear.half_pitch() / gear.turn_per_mm.abs();
+            format!("{what} make the gears {} mm wide or more", (least * 10.0 - 1e-9).ceil() / 10.0)
+        } else if let Some(n) = (teeth + 1..=MAX_TEETH).find(|&n| holds(n, o.shift)) {
+            format!("{what} use {n} teeth or more for the gear")
+        } else {
+            format!("{what} use more teeth or a higher pressure angle")
+        });
+    }
+    let ratio = f64::from(mesh.gear.teeth) / f64::from(mesh.mate.teeth);
+    let mate = Mate {
+        distance: mesh.distance,
+        phase: direction * (1.0 + ratio) + PI + mesh.mate.half_pitch(),
+        direction,
+        wheel: mesh.mate,
+    };
+    Ok(Pair { gear: mesh.gear, mate: Some(mate) })
 }
 
 /// A shaft's hole: its radius, and how far from the axis a D shaft's flat is.

@@ -11,6 +11,9 @@ The `gear` feature's fields and their defaults are listed for agents in
 - Module and pressure angle are measured across the tooth.
 - `backlash` is the play of the pair in all, half of it on each gear.
 - A small gear is shifted outwards by itself so its teeth are not undercut.
+- With an outer mate, shifted teeth are cut a little shorter at the tip, so a
+  quarter of a module stays free at the roots. A gear on its own keeps the full
+  height. A pair whose teeth would then lose contact is refused.
 - A herringbone has at most 60 teeth and a width of 9.4 modules divided by the
   sine of the helix angle, since joining its halves takes long. Helical goes to
   200 teeth, and to the width that still builds in about 20 s: 444 mm for 10

@@ -10,8 +10,15 @@ use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
 use fundacad_geom::kernel::{self, BoolKind, Kind};
 use fundacad_geom::select::edge_fingerprint;
+use fundacad_isolated_test::isolated_test;
 use opencascade_sys::plugin_ops::po_is_valid;
 use serde_json::{json, Value};
+
+#[path = "support/isolated.rs"]
+mod isolated;
+#[allow(dead_code)]
+#[path = "../../../plugins/FundaCAD.Gears/shared/gear.rs"]
+mod maths;
 
 type Shape = opencascade::primitives::Shape;
 
@@ -120,7 +127,7 @@ fn outer_area(m: f64, z: f64, x: f64, helix: f64, play: f64) -> f64 {
 
 const HOLE: f64 = PI * 2.5 * 2.5;
 
-#[test]
+#[isolated_test]
 fn gears_have_the_volume_of_their_involute_outline() {
     if !built() {
         return;
@@ -133,7 +140,7 @@ fn gears_have_the_volume_of_their_involute_outline() {
     close(volume(json!({"teeth": 10, "bore": 0})), 3495.844);
 }
 
-#[test]
+#[isolated_test]
 fn any_gear_follows_the_closed_form() {
     if !built() {
         return;
@@ -153,7 +160,7 @@ fn any_gear_follows_the_closed_form() {
     }
 }
 
-#[test]
+#[isolated_test]
 fn a_bore_takes_its_clearance_and_a_flat() {
     if !built() {
         return;
@@ -167,7 +174,7 @@ fn a_bore_takes_its_clearance_and_a_flat() {
     close(v, solid - (PI * r * r - cap) * 10.0);
 }
 
-#[test]
+#[isolated_test]
 fn the_mate_stands_at_the_working_distance() {
     if !built() {
         return;
@@ -192,8 +199,11 @@ fn the_mate_stands_at_the_working_distance() {
     let r = build(vec![gear(json!({"teeth": 10, "bore": 0, "mate": true, "mateTeeth": 30, "mateAngle": 37}))]);
     sound(&r, 2);
     let (g, m) = (&r.bodies[0].shape, &r.bodies[1].shape);
-    close(straight_volume(g), 3495.844);
-    close(straight_volume(m), outer_area(2.0, 30.0, 0.0, 0.0, 0.0) * 10.0);
+    // Beside its mate both tips are cut by what the axes did not move apart, so it is a little less than the lone 3495.844.
+    let cut = x - (distance - 40.0) / 2.0;
+    assert!((cut - 0.02672).abs() < 1e-5, "{cut}");
+    close(straight_volume(g), area(2.0, 10.0, x, 0.0, 0.0, 1.25 - x, 1.0 + x - cut) * 10.0);
+    close(straight_volume(m), area(2.0, 30.0, 0.0, 0.0, 0.0, 1.25, 1.0 - cut) * 10.0);
     let c = kernel::center_of_mass(m).expect("a center");
     assert!((c[0].hypot(c[1]) - distance).abs() < 1e-4, "{c:?}");
     assert!((c[1].atan2(c[0]).to_degrees() - 37.0).abs() < 1e-4, "{c:?}");
@@ -222,7 +232,7 @@ fn turned(s: &Shape, about: [f64; 3], radians: f64) -> Shape {
     kernel::rotated_about(s, about, [0.0, 0.0, 1.0], radians.to_degrees()).expect("turns")
 }
 
-#[test]
+#[isolated_test]
 fn a_pair_turns_freely_and_jams_when_one_is_turned_alone() {
     if !built() {
         return;
@@ -267,6 +277,98 @@ fn a_pair_turns_freely_and_jams_when_one_is_turned_alone() {
     }
 }
 
+#[test]
+fn every_outer_pair_keeps_a_quarter_module_at_its_roots_and_stays_in_contact() {
+    let pair = |tooth, helix_angle, pressure_angle, shift, z1: u32, z2: u32| {
+        maths::pair(&maths::Options {
+            ring: false,
+            module: 1.5,
+            teeth: f64::from(z1),
+            width: 11.0,
+            pressure_angle,
+            tooth,
+            helix_angle,
+            left_hand: false,
+            backlash: 0.1,
+            auto_shift: true,
+            shift,
+            rim: 4.0,
+            mate: Some((f64::from(z2), 37.0)),
+        })
+    };
+    use maths::Tooth::{Helical, Herringbone, Straight};
+    let teeth = [5, 7, 9, 10, 11, 12, 13, 15, 17, 20, 26, 35, 60];
+    let (mut made, mut lost) = (0, 0);
+    for (tooth, helix) in [(Straight, 0.0), (Helical, 20.0), (Helical, 45.0), (Herringbone, 30.0)] {
+        for pressure in [12.0, 14.5, 20.0, 25.0] {
+            for shift in [0.0, 0.5, 1.0, 1.5] {
+                for (z1, z2) in teeth.iter().flat_map(|a| teeth.iter().map(move |b| (*a, *b))) {
+                    let what = format!("{tooth:?} {helix}, {z1}/{z2} at {pressure}, shift {shift}");
+                    let p = match pair(tooth, helix, pressure, shift, z1, z2) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            assert!(e.contains("lose contact") || e.contains("come to a point"), "{what}: {e}");
+                            lost += u32::from(e.contains("lose contact"));
+                            continue;
+                        }
+                    };
+                    made += 1;
+                    let (g, m) = (&p.gear, p.mate.as_ref().expect("a mate"));
+                    let (w, a) = (&m.wheel, m.distance);
+                    for clear in [a - g.tip - w.root, a - w.tip - g.root] {
+                        assert!((clear - 0.375).abs() < 1e-9, "{what}: {clear} mm at the root");
+                    }
+                    let beta = f64::to_radians(helix);
+                    let base_pitch = 2.0 * PI * g.base_radius / f64::from(z1);
+                    let path = (a * a - (g.base_radius + w.base_radius).powi(2)).sqrt();
+                    let reach = |w: &maths::Wheel| (w.tip * w.tip - w.base_radius * w.base_radius).sqrt();
+                    let face = if tooth == Herringbone { 5.5 } else { 11.0 };
+                    let contact = (reach(g) + reach(w) - path) / base_pitch + face * beta.sin() / (PI * 1.5);
+                    assert!(contact >= 1.0, "{what}: {contact} teeth in contact");
+                }
+            }
+        }
+    }
+    assert!(made > 6000 && lost > 0, "{made} made, {lost} lost contact");
+    for (z1, z2, pressure, shift) in [(12, 12, 14.5, 0.0), (15, 15, 14.5, 0.0), (20, 9, 20.0, 1.0)] {
+        assert!(pair(Straight, 0.0, pressure, shift, z1, z2).is_ok(), "{z1}/{z2} at {pressure}");
+    }
+}
+
+#[isolated_test]
+fn a_shifted_pair_never_shares_space() {
+    if !built() {
+        return;
+    }
+    let mut overlaps = Vec::new();
+    for (z1, z2, with) in [
+        (12.0, 12.0, json!({"pressureAngle": 14.5})),
+        (15.0, 15.0, json!({"pressureAngle": 14.5})),
+        (20.0, 9.0, json!({"shift": 1.0})),
+        (9.0, 9.0, json!({"pressureAngle": 14.5, "tooth": "helical"})),
+    ] {
+        let mut f = gear(with);
+        for (k, v) in [("teeth", json!(z1)), ("mateTeeth", json!(z2)), ("mate", json!(true)), ("bore", json!(0))] {
+            f[k] = v;
+        }
+        f["backlash"] = json!(0.2);
+        // A tooth points right at the mate, where it reaches deepest.
+        f["mateAngle"] = json!(2.0 * 360.0 / z1);
+        let r = build(vec![f.clone()]);
+        sound(&r, 2);
+        let (g, m) = (&r.bodies[0].shape, &r.bodies[1].shape);
+        let c = kernel::center_of_mass(m).expect("a center");
+        for part in [0.0, 0.25, 0.5, 0.75] {
+            let t = part * 2.0 * PI / z1;
+            let v = shared(&turned(g, [0.0; 3], t), &turned(m, c, -t * z1 / z2));
+            if v >= 1e-6 {
+                overlaps.push(format!("{z1}/{z2}: {v:.4} mm3 after {part} of a tooth"));
+            }
+        }
+    }
+    assert!(overlaps.is_empty(), "{overlaps:#?}");
+}
+
 /// A block turned and moved off the origin, and where a point of it went.
 fn slanted(base: Value) -> (Vec<Value>, impl Fn([f64; 3]) -> [f64; 3]) {
     let (turn, shift) = ([25.0, -35.0, 15.0], [40.0, -12.0, 9.0]);
@@ -293,7 +395,7 @@ fn stands_between(s: &Shape, from: [f64; 3], to: [f64; 3]) {
     assert!(near(e[0], from) && near(e[1], to) || near(e[1], from) && near(e[0], to), "{e:?} is not {from:?} {to:?}");
 }
 
-#[test]
+#[isolated_test]
 fn a_gear_stands_on_a_flat_face_and_around_a_shaft() {
     if !built() {
         return;
@@ -333,7 +435,7 @@ fn a_gear_stands_on_a_flat_face_and_around_a_shaft() {
     refuses(&r, "the picked face is neither flat nor round, pick a flat or round one");
 }
 
-#[test]
+#[isolated_test]
 fn a_gear_stands_outside_every_flat_face_of_a_mirrored_body() {
     if !built() {
         return;
@@ -374,7 +476,7 @@ fn off_the_flanks(s: &Shape, pitch: f64, teeth: f64, turned: f64, about: [f64; 2
         .fold(0.0, f64::max)
 }
 
-#[test]
+#[isolated_test]
 fn the_teeth_climb_the_way_of_the_hand_from_the_angle() {
     if !built() {
         return;
@@ -400,7 +502,7 @@ fn the_teeth_climb_the_way_of_the_hand_from_the_angle() {
     }
 }
 
-#[test]
+#[isolated_test]
 fn a_ring_and_its_pinion_never_share_space() {
     if !built() {
         return;
@@ -434,7 +536,7 @@ fn a_ring_and_its_pinion_never_share_space() {
     }
 }
 
-#[test]
+#[isolated_test]
 fn a_tooth_count_bound_to_a_parameter_follows_it() {
     if !built() {
         return;
@@ -450,7 +552,7 @@ fn a_tooth_count_bound_to_a_parameter_follows_it() {
     }
 }
 
-#[test]
+#[isolated_test]
 fn a_gear_keeps_its_body_id_through_every_edit() {
     if !built() {
         return;
@@ -473,7 +575,7 @@ fn a_gear_keeps_its_body_id_through_every_edit() {
     assert_eq!(step(json!({"teeth": 20, "mate": true})), paired);
 }
 
-#[test]
+#[isolated_test]
 fn a_fillet_on_the_bore_survives_a_new_width() {
     if !built() {
         return;
@@ -518,7 +620,7 @@ fn refuses(r: &Rebuild, said: &str) {
     assert!(all[0].ends_with(said), "{:?} does not say {said:?}", all[0]);
 }
 
-#[test]
+#[isolated_test]
 fn what_cannot_be_made_is_refused_in_plain_words() {
     if !built() {
         return;
@@ -592,6 +694,18 @@ fn what_cannot_be_made_is_refused_in_plain_words() {
             "the ring's gaps between the teeth come to a point, use a lower pressure angle",
         ),
         (json!({"shift": 5}), "the teeth come to a point, use less backlash or set the shift nearer 0"),
+        (
+            json!({"pressureAngle": 14.5, "teeth": 11, "mate": true, "mateTeeth": 11}),
+            "the teeth would lose contact before the next ones meet, use 12 teeth or more for the gear",
+        ),
+        (
+            json!({"pressureAngle": 14.5, "teeth": 18, "shift": 1, "mate": true, "mateTeeth": 11}),
+            "the teeth would lose contact before the next ones meet, set the shift nearer 0",
+        ),
+        (
+            json!({"tooth": "helical", "helixAngle": 45, "teeth": 5, "mate": true, "mateTeeth": 5, "bore": 0, "width": 1}),
+            "the teeth would lose contact before the next ones meet, make the gears 2.3 mm wide or more",
+        ),
         (json!({"tooth": "spiral"}), "tooth must be one of straight, helical, herringbone"),
     ];
     for (with, said) in cases {
@@ -613,11 +727,12 @@ fn what_cannot_be_made_is_refused_in_plain_words() {
     sound(&build(vec![gear(ring(json!({"teeth": 42, "mateTeeth": 30})))]), 2);
 }
 
-#[test]
+#[isolated_test]
 fn the_largest_gear_builds_well_inside_its_time() {
     if !built() {
         return;
     }
+    // One test at a time, see isolated.rs: side by side the others tripled these times.
     let timed = |with: Value| {
         let f = gear(with);
         let from = Instant::now();
@@ -625,7 +740,9 @@ fn the_largest_gear_builds_well_inside_its_time() {
         let took = from.elapsed();
         eprintln!("{f}: {took:?}");
         sound(&r, if f["mate"] == true { 2 } else { 1 });
-        assert!(took < Duration::from_secs(40), "{f}: {took:?}");
+        // Under the 60 s a feature has, a pair being two gears.
+        let most = if f["mate"] == true { 50 } else { 40 };
+        assert!(took < Duration::from_secs(most), "{f}: {took:?}");
     };
     for (tooth, teeth, width) in
         [("helical", 200, 10), ("helical", 200, 200), ("herringbone", 60, 10), ("herringbone", 60, 55)]
@@ -634,6 +751,8 @@ fn the_largest_gear_builds_well_inside_its_time() {
             timed(json!({"gear": kind, "teeth": teeth, "tooth": tooth, "width": width}));
         }
     }
+    timed(json!({"teeth": 60, "tooth": "herringbone", "width": 55, "mate": true, "mateTeeth": 60}));
+    timed(json!({"gear": "ring", "teeth": 60, "tooth": "herringbone", "width": 55, "mate": true, "mateTeeth": 48}));
     // The widest a helical one may be, few turns of many teeth and many turns of few.
     let widest = |with: Value| {
         let mut f = json!({"tooth": "helical", "helixAngle": 45, "module": 1, "bore": 0});

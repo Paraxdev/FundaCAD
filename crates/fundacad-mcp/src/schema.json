@@ -1329,7 +1329,7 @@
     "mate": true,
     "mateTeeth": 30
    },
-   "notes": "Always makes new bodies, the gear first and its mate second. The bottom sits on z 0 or on the face, never centered. A pair without shift stands module * (teeth + mateTeeth) / 2 apart, a ring's pinion module * (teeth - mateTeeth) / 2, both divided by cos(helixAngle) when the teeth are not straight. A shifted pair stands a little further apart, so read the distance from the built bodies. At 20 degrees fewer than 9 teeth come to a point and are refused."
+   "notes": "Always makes new bodies, the gear first and its mate second. The bottom sits on z 0 or on the face, never centered. A pair without shift stands module * (teeth + mateTeeth) / 2 apart, a ring's pinion module * (teeth - mateTeeth) / 2, both divided by cos(helixAngle) when the teeth are not straight. A shifted pair stands a little further apart, so read the distance from the built bodies, and its teeth are a little shorter than on a gear alone. At 20 degrees fewer than 9 teeth come to a point and are refused."
   },
   "organic": {
    "summary": "A smooth, rounded solid from sized nodes (Node Bodies plugin): each chain of nodes becomes one limb lofted through them, a node on no chain is an ellipsoid, and everything fuses into one body.",
