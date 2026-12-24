@@ -690,3 +690,58 @@ fn a_lamp_and_emission_show_on_clear_glass_in_both_ways() {
     }
     set_sketch_flat(false);
 }
+
+#[test]
+#[ignore = "needs a GPU, set FUNDA_GLASS_SHOTS for the pictures"]
+fn glass_shows_through_a_half_opaque_body_and_the_body_through_glass() {
+    set_sketch_flat(true);
+    let at = (600, 400);
+    let (mut r, mut scene) = (renderer(), Scene::default());
+    let mut red = clear_ball();
+    red[0].1 = glass(0.0, Some((0xc01010, 40.0)));
+    let mid = Vec3::new(3.0, -5.0, 20.0);
+    let view = framed(&red, 1.5);
+    let dir = (view.eye() - view.target).normalize();
+    let flat = |o: &mut Overlay| {
+        let s = o.look.studio.as_mut().unwrap();
+        (s.floor, s.shadows) = (false, false);
+    };
+    for (side, way) in [("front", 30.0), ("behind", -30.0)] {
+        let p = mid + dir * way;
+        let mut b = crate::inspect::tests::solid(p - Vec3::splat(5.0), p + Vec3::splat(5.0));
+        b.id = "pane".into();
+        let pane = (Arc::new(b), Finish { alpha: 0.3, ..Finish::plain(0x2f66d0) });
+        let cam = framed(&[red[0].clone(), pane.clone()], 1.5);
+        for list in [vec![red[0].clone(), pane.clone()], vec![pane.clone(), red[0].clone()]] {
+            let first = list[0].0.id.clone();
+            let mut take = |b: &[_]| shot((&mut r, &mut scene), b, &cam, at, Refraction::Full, &flat);
+            let (both, bare) = (take(&list), take(&red));
+            let alone = take(std::slice::from_ref(&pane));
+            keep(&format!("pane-{side}-{first}-first"), &both, at);
+            let empty = &alone[..4];
+            let under: Vec<usize> = (0..(at.0 * at.1) as usize)
+                .filter(|&i| (0..3).any(|k| alone[i * 4 + k].abs_diff(empty[k]) > 12))
+                .filter(|&i| (0..3).any(|k| bare[i * 4 + k].abs_diff(empty[k]) > 40))
+                .collect();
+            let mean = |px: &[u8]| {
+                let light = |k: usize| under.iter().map(|&i| (f32::from(px[i * 4 + k]) / 255.0).powf(2.2)).sum::<f32>();
+                Vec3::new(light(0), light(1), light(2)) / under.len() as f32
+            };
+            let (with, pane_only, ball_only) = (mean(&both), mean(&alone), mean(&bare));
+            println!(
+                "{side}, {first} first, {} pixels: {with:.3}, pane {pane_only:.3}, ball {ball_only:.3}",
+                under.len()
+            );
+            assert!(under.len() > 500);
+            if side == "front" {
+                let void = Vec3::from([0, 1, 2].map(|k| (f32::from(empty[k]) / 255.0).powf(2.2)));
+                let want = pane_only + 0.7 * (ball_only - void);
+                assert!((with - want).abs().max_element() < 0.03, "{first} first: {with} for {want}");
+            } else {
+                assert!(with.x > 2.0 * with.y && with.y < 0.5 * pane_only.y, "{first} first: the ball is cut out");
+                assert!(changed(&both, &bare).len() > 500, "{first} first: the pane is lost");
+            }
+        }
+    }
+    set_sketch_flat(false);
+}

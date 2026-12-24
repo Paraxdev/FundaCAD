@@ -76,6 +76,15 @@ fn the_walk_holds_every_glass_draw_in_order_and_keeps_solids_apart() {
 }
 
 #[test]
+fn a_half_opaque_body_is_a_pane_that_bends_nothing() {
+    let mut w = Walk::new();
+    let rows = [[0.2, 0.4, 0.6, 9.0], [0.0, 1.5, 3.0, 0.25], [0.5, 0.7, 0.9, 12.0], [0.0, 0.3, 0.0, 0.0]];
+    w.glass((Vec3::new(3.0, -8.0, 1.0), Vec3::new(9.0, -2.0, 7.0)), rows);
+    let pane = Medium { paint: [0.75, 0.75, 0.75, 1.0], absorb: [0.2, 0.4, 0.6, 0.0], finish: [0.0, 0.25, 0.0, 0.0] };
+    assert_eq!(w.media[0], pane);
+}
+
+#[test]
 fn more_glass_than_media_still_grows_the_box() {
     let mut w = Walk::new();
     for i in 0..=MEDIA {

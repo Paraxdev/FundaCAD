@@ -116,13 +116,19 @@ impl Walk {
         Self { lo, hi, solid_lo: lo, solid_hi: hi, plane: [0.0; 4], media, count: [0; 4] }
     }
 
-    /// Adds a glass draw from its uniform's paint, optics, absorb and finish rows.
+    /// Adds a glass draw from its uniform's paint, optics, absorb and finish rows. A half opaque body that lets no
+    /// light into itself is a pane that bends nothing, with its color in absorb and its opacity in finish.y.
     pub fn glass(&mut self, bounds: (Vec3, Vec3), [paint, optics, absorb, finish]: [[f32; 4]; 4]) {
         grown(&mut self.lo, &mut self.hi, bounds);
         let k = self.count[0] as usize;
         if k < MEDIA {
-            let paint = [paint[0], paint[1], paint[2], optics[1].max(1.0)];
-            self.media[k] = Medium { paint, absorb, finish: [finish[1], 0.0, 0.0, 0.0] };
+            self.media[k] = if optics[0] > 0.0 {
+                let paint = [paint[0], paint[1], paint[2], optics[1].max(1.0)];
+                Medium { paint, absorb, finish: [finish[1], 0.0, 0.0, 0.0] }
+            } else {
+                let (through, color) = (1.0 - optics[3], [paint[0], paint[1], paint[2], 0.0]);
+                Medium { paint: [through, through, through, 1.0], absorb: color, finish: [0.0, optics[3], 0.0, 0.0] }
+            };
             self.count[0] += 1;
         }
     }

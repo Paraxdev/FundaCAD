@@ -7,7 +7,7 @@ struct Medium {
   paint: vec4<f32>,
   // linear absorption color, w: the distance it takes, 0 for none
   absorb: vec4<f32>,
-  // x: roughness
+  // x: roughness, y: the opacity of a half opaque body, 0 for glass; its color is absorb and paint what it lets by
   finish: vec4<f32>,
 }
 
@@ -433,6 +433,12 @@ struct Walked {
   dir: vec3<f32>,
 }
 
+// A half opaque body behind the nearest surface, lit without shadows.
+fn pane_light(color: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+  let lit = max(dot(n, studio.key.xyz), 0.0) * studio.key.w + max(dot(n, studio.fill.xyz), 0.0) * studio.fill.w;
+  return color * (vec3<f32>(lit / PI) + sh_light(n)) * u.light.x;
+}
+
 fn absorbed(m: Medium, t: f32) -> vec3<f32> {
   if (m.absorb.w <= 0.0) {
     return vec3<f32>(1.0);
@@ -463,7 +469,9 @@ fn glass_walk(start: vec3<f32>, d0: vec3<f32>, n0: vec3<f32>, medium: u32, px: v
   var p = start;
   var rough = m.finish.x;
   let h0 = facet(n0, d0, rough, px, 0);
-  var out = Walked(vec3<f32>(0.0), m.paint.rgb * (1.0 - glass_fresnel(max(-dot(d0, h0), 0.0), 1.0 / m.paint.w)), d0);
+  // The pixel's own pane is mixed in by fs_glass_walk.
+  let tint = select(m.paint.rgb, vec3<f32>(1.0), m.finish.y > 0.0);
+  var out = Walked(vec3<f32>(0.0), tint * (1.0 - glass_fresnel(max(-dot(d0, h0), 0.0), 1.0 / m.paint.w)), d0);
   var d = normalize(refract(d0, h0, 1.0 / m.paint.w));
   var inside = true;
   var gone = 0.0;
@@ -513,6 +521,9 @@ fn glass_walk(start: vec3<f32>, d0: vec3<f32>, n0: vec3<f32>, medium: u32, px: v
       n = facet(n, d, m.finish.x, px, i + 1);
       let f = glass_fresnel(-dot(d, n), 1.0 / m.paint.w);
       out.light += out.rest * f * backdrop_light(reflect(d, n), rough);
+      if (m.finish.y > 0.0) {
+        out.light += out.rest * m.finish.y * pane_light(m.absorb.rgb, n);
+      }
       out.rest *= m.paint.rgb * (1.0 - f);
       d = normalize(refract(d, n, 1.0 / m.paint.w));
       inside = true;
@@ -539,13 +550,33 @@ fn vs_glass_ray(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
   return vec4<f32>(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0);
 }
 
+// Whether any surface under a pixel is glass and not a half opaque body.
+fn any_glass(at: vec2<i32>) -> bool {
+  for (var k = 0; k < 2; k++) {
+    let l = textureLoad(layers, at, k, 0);
+    let n = textureLoad(layer_normals, at, k, 0);
+    for (var i = 0; i < 4 && l[i] != NO_LAYER; i++) {
+      if (walk.media[n[i] >> 24u].finish.y <= 0.0) {
+        return true;
+      }
+    }
+    if (l.w == NO_LAYER) {
+      break;
+    }
+  }
+  return false;
+}
+
 // The walk once a pixel, a dense mesh would repeat it in every triangle's quads.
 @fragment
 fn fs_glass_ray(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
   let nearest = textureLoad(layers, vec2<i32>(at.xy), 0, 0).x;
   let packed = textureLoad(layer_normals, vec2<i32>(at.xy), 0, 0).x;
   // A back face first is an eye inside the glass, or a hole.
-  let there = nearest != NO_LAYER && (nearest & 1u) == 0u;
+  let front = nearest != NO_LAYER && (nearest & 1u) == 0u;
+  // Half opaque bodies with no glass under them blend over the scene as they are, red -1 says so.
+  let bare = front && walk.media[packed >> 24u].finish.y > 0.0 && !any_glass(vec2<i32>(at.xy));
+  let there = front && !bare;
   var c = vec3<f32>(0.0);
   var mirrored = vec3<f32>(0.0);
   var last = vec3<f32>(0.0);
@@ -575,6 +606,9 @@ fn fs_glass_ray(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
   let own = select(1.0, 0.0, rough >= 0.05);
   let turn = fwidth(last) * own;
   c += f * disc_light(mirrored, fwidth(mirrored) * own, rough) + rest * disc_light(last, turn, rough);
+  if (bare) {
+    return vec4<f32>(-1.0, -1.0, -1.0, max(s, 1e-3));
+  }
   if (!there) {
     return vec4<f32>(0.0, 0.0, 0.0, select(-max(s, 1e-3), 0.0, nearest == NO_LAYER));
   }
@@ -597,12 +631,22 @@ fn fs_glass_walk(in: Varying) -> @location(0) vec4<f32> {
   if (clipping && w.a != 0.0 && body.glow.z >= 0.5 && s > abs(w.a) + 0.004) {
     discard;
   }
-  if (w.a <= 0.0 || body.glow.z < 0.5 || body.selected.w > 0.5 || clipping || body.optics.x <= 0.0) {
+  if (w.a <= 0.0 || body.glow.z < 0.5 || body.selected.w > 0.5 || clipping || w.r < 0.0) {
     return bent_glass(in);
   }
   // Glass writes no depth, so edges stay visible through it, and the walk from the nearest face covers the rest.
   if (dot(in.normal, to_eye(in.world)) <= 0.0 || s > w.a + 0.004) {
     discard;
+  }
+  if (body.optics.x <= 0.0) {
+    let n = glass_normal(in);
+    let v = to_eye(in.world);
+    let rough = max(body.finish.y, 0.0525);
+    let k = (max(body.optics.y, 1.0) - 1.0) / (max(body.optics.y, 1.0) + 1.0);
+    let mirror = env_brdf(vec3<f32>(k * k), max(dot(n, v), 0.0), rough) * env_light(reflect(-v, n), rough) * u.light.x;
+    let lit = studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
+    let a = body.optics.w;
+    return vec4<f32>(encode(neutral(a * lit + (1.0 - a) * mirror) + (1.0 - a) * w.rgb), 1.0);
   }
   var shown = w.rgb;
   if (body.optics.x < 1.0 || studio.lamp_count.x > 0.5 || emitters_on() || body.finish.z > 0.0) {
