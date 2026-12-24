@@ -29,6 +29,9 @@ pub(super) struct Timeline {
     pub list: ScrollHandle,
     /// The row the list scrolls to on its next draw.
     pub reveal: Cell<Option<String>>,
+    /// The row last scrolled to, kept in view as the busy chip takes room from the list.
+    pub revealed: RefCell<Option<String>>,
+    pub chip_drawn: Cell<bool>,
     /// The document the rows were drawn from, shared with the drag callbacks.
     pub doc: Rc<Doc>,
     pub clicks: Clicks,
@@ -50,6 +53,14 @@ impl Timeline {
     pub fn toggle_related(&mut self) {
         self.related_off = !self.related_off;
         crate::settings::write(RELATED_KEY, &!self.related_off);
+    }
+
+    /// Whether the list's child was in view when last drawn.
+    pub fn in_view(&self, at: usize) -> bool {
+        let (list, shift) = (self.list.bounds(), self.list.offset().y);
+        self.list
+            .bounds_for_item(at)
+            .is_some_and(|row| row.top() + shift >= list.top() && row.bottom() + shift <= list.bottom())
     }
 
     /// The related filter and the busy clock are the window's, the rest starts anew with a document.

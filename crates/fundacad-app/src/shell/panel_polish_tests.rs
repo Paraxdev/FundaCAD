@@ -156,6 +156,35 @@ fn history_scrolls_to_a_step_as_it_is_added(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_added_step_stays_in_view_as_the_busy_chip_shows(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, sketches(30)) else { return };
+    r.cx.simulate_resize(size(px(1600.), px(600.)));
+    r.settle();
+    let chip = |r: &mut Rig, on: bool| {
+        r.cx.update(|_, cx| {
+            r.s.update(cx, |s, _| {
+                let long_ago = std::time::Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
+                s.timeline.build.observe(None, long_ago);
+                s.timeline.build.observe(on.then_some(u64::MAX), long_ago);
+            });
+        });
+        r.redraw();
+        assert_eq!(r.drawn("history-build"), on);
+    };
+    r.add_step(sketch(31), None);
+    r.settle();
+    chip(&mut r, false);
+    assert!(r.within("step-s31", "history-steps"));
+    chip(&mut r, true);
+    assert!(r.within("step-s31", "history-steps"));
+    chip(&mut r, false);
+    r.cx.update(|_, cx| r.s.read(cx).timeline.list.set_offset(point(px(0.), px(0.))));
+    r.redraw();
+    chip(&mut r, true);
+    assert!(!r.within("step-s31", "history-steps"), "scrolled away, it is left so");
+}
+
+#[gpui::test]
 fn a_parameter_box_evaluates_units_and_keeps_what_it_refuses(app: &mut TestAppContext) {
     let Some(mut r) = rig(app, features()) else { return };
     let before = r.doc();

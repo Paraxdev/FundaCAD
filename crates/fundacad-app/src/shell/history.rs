@@ -110,7 +110,12 @@ impl Shell {
             .overflow_y_scroll()
             .px(px(S_2))
             .pb(px(S_4));
+        let chip = if fc { self.build_chip(t, cx) } else { None };
         let reveal = self.timeline.reveal.take();
+        if reveal.is_some() {
+            self.timeline.revealed.borrow_mut().clone_from(&reveal);
+        }
+        let chip_came = !self.timeline.chip_drawn.replace(chip.is_some()) && chip.is_some();
         let mut drawn = 0;
         // Not for a mesh opened to look at, which has no document to start in.
         let v = self.viewport.read(cx);
@@ -121,7 +126,9 @@ impl Shell {
                 drawn += 1;
             }
             let Some(id) = ids.get(i).filter(|id| shown.contains(id.as_str())) else { continue };
-            if reveal.as_deref() == Some(id.as_str()) {
+            let kept =
+                chip_came && self.timeline.revealed.borrow().as_ref() == Some(id) && self.timeline.in_view(drawn);
+            if reveal.as_ref() == Some(id) || kept {
                 self.timeline.list.scroll_to_item(drawn);
             }
             let row = Row {
@@ -170,7 +177,7 @@ impl Shell {
             .child(self.history_head(t, related.map(|r| r.len()), &marks, cx))
             .child(transport)
             .child(list)
-            .children(if fc { self.build_chip(t, cx) } else { None })
+            .children(chip)
     }
 
     /// `.float-card-head` with the related filter and the failed count, as in TimelineBar.vue.
