@@ -480,6 +480,26 @@ fn the_library_keeps_its_height_and_a_whole_row_of_tiles_whatever_is_used(app: &
 }
 
 #[gpui::test]
+fn esc_closes_a_colour_picker_opened_by_a_key_and_keeps_the_selection(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    dressed(&vp, cx);
+    click("rd-val-metallic", cx);
+    press("escape", cx);
+    cx.simulate_keystrokes("shift-tab shift-tab");
+    press("space", cx);
+    redraw(cx);
+    let state = |cx: &mut VisualTestContext| {
+        (cx.read(crate::ui::colour_picker::any_open), cx.read(|cx| vp.read(cx).selection().picks.len()))
+    };
+    assert_eq!(state(cx), (true, 1));
+    press("escape", cx);
+    redraw(cx);
+    assert_eq!(state(cx), (false, 1));
+    press("escape", cx);
+    assert_eq!(state(cx), (false, 0), "the next Esc is the selection's");
+}
+
+#[gpui::test]
 fn a_picked_tile_stays_through_a_body_pick_and_apply_puts_it_there(app: &mut TestAppContext) {
     let Some((vp, cx)) = open(app) else { return };
     dressed(&vp, cx);
