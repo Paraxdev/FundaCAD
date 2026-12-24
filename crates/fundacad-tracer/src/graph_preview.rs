@@ -9,7 +9,6 @@ use std::time::Duration;
 mod tests;
 
 /// The vec4s of a program the preview takes, as the app's shader_program.rs lays them out.
-pub const PROGRAM_LEN: usize = 48;
 
 const WORKGROUP: u32 = 8;
 
@@ -34,12 +33,12 @@ const PICTURE: f32 = 14.0;
 const MAIN: &str = r#"
 struct Params { side: u32, span: f32, pad0: u32, pad1: u32 }
 @group(0) @binding(0) var<uniform> params: Params;
-@group(0) @binding(1) var<storage, read> program: array<vec4f, 48>;
+@group(0) @binding(1) var<storage, read> program: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> pixels: array<u32>;
 @group(0) @binding(3) var graph_pictures: texture_2d_array<f32>;
 
 fn graph_op(i: u32) -> vec4f {
-  return program[min(i, 47u)];
+  return program[min(i, arrayLength(&program) - 1u)];
 }
 
 fn to_srgb(c: f32) -> f32 {
@@ -240,10 +239,9 @@ impl GraphPreview {
     }
 
     fn run(&self, program: &[[f32; 4]], side: u32, span: f32) -> Result<Vec<u8>, Failure> {
-        let mut ops = [[0.0f32; 4]; PROGRAM_LEN];
-        for (o, p) in ops.iter_mut().zip(program) {
-            *o = *p;
-        }
+        // One row more than the program, which is the half box a Picture reads.
+        let mut ops = program.to_vec();
+        ops.resize(program.len().max(1) + 1, [0.0; 4]);
         let params: [u32; 4] = [side, span.to_bits(), 0, 0];
         let buffer = |label, bytes: &[u8], usage| {
             use wgpu::util::DeviceExt;

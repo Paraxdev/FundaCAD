@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::material::{pack_material, tri_slots, GpuMaterial, FLAG_SOLID};
+use crate::material::{pack_material, tri_slots, GpuMaterial, FLAG_DRIVEN_GLASS, FLAG_SOLID};
 use crate::scene::{pack_inst, GpuInst, Mesh, INST_EMITTERS};
 
 use super::accel::GpuBlas;
@@ -45,8 +45,28 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
                 graph: r[9],
             });
         }
-        mats[*at].graph = [f32::from_bits(first), 1.0, 0.0, 0.0];
+        let m = &mut mats[*at];
+        m.graph[0] = f32::from_bits(first);
+        m.graph[1] = if driven(&program).any(|slot| slot == 7 || slot == 9) { 2.0 } else { 1.0 };
+        if driven(&program).any(|slot| slot <= 4) {
+            m.emission[3] = f32::from_bits(m.flags() | FLAG_DRIVEN_GLASS);
+        }
     }
+}
+
+/// The slots of the material's inputs a program drives through graph.wgsl's op 25.
+fn driven(program: &[[f32; 4]]) -> impl Iterator<Item = u32> + '_ {
+    let ops = program.first().map_or(0, |h| h[0] as usize);
+    let rows = program.get(1..1 + 2 * ops).unwrap_or(&[]);
+    rows.chunks_exact(2).filter(|r| r[0][0] == crate::GRAPH_PARAM_OP).map(|r| r[1][0] as u32)
+}
+
+/// Whether a program holds more values at once than the plain kernel has room for, no_picture.wgsl's G_REGS less the
+/// one the outputs write to.
+fn crowded(program: &[[f32; 4]]) -> bool {
+    let ops = program.first().map_or(0, |h| h[0] as usize);
+    let rows = program.get(1..1 + 2 * ops).unwrap_or(&[]);
+    rows.chunks_exact(2).any(|r| r[0][0] < 20.0 && r[0][1] >= 11.0)
 }
 
 /// Whether a graph program has a Picture op: after its header each instruction's first row starts with its op.
@@ -253,7 +273,7 @@ impl Tracer {
             );
             mats.extend(body);
         }
-        self.pictured = graphs.iter().any(|g| shows_picture(g.1));
+        self.pictured = graphs.iter().any(|g| shows_picture(g.1) || crowded(g.1) || driven(g.1).next().is_some());
         if self.pictured {
             self.pipes.need_pictures(&self.device, self.path, self.cpu);
         }

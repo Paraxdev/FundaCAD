@@ -2286,6 +2286,7 @@
   "shader.title": "Material nodes",
   "shader.keys": "Shift+A add, X delete, M mute, Ctrl+right drag cut, Home frame all",
   "shader.notDrawn": "Not drawn by the renderers yet: {inputs}",
+  "shader.tooBig": "Too big to draw, take some nodes out: {inputs}",
   "shader.add": "Add",
   "shader.close": "Close",
   "shader.search": "Type to search…",

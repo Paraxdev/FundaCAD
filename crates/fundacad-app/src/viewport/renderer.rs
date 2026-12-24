@@ -74,7 +74,7 @@ fn rough_key(bytes: &[u8], stride: usize, u: &Uniforms) -> [u32; 2] {
     for slot in bytes.chunks_exact(stride.max(1)) {
         let b: BodyUniforms = bytemuck::pod_read_unaligned(&slot[..std::mem::size_of::<BodyUniforms>()]);
         [b.paint[3], b.finish[1], b.selected[3]].map(f32::to_bits).hash(&mut h);
-        b.graph.as_flattened().iter().map(|v| v.to_bits()).for_each(|v| v.hash(&mut h));
+        b.graph.map(f32::to_bits).hash(&mut h);
     }
     let h = h.finish();
     [h as u32, (h >> 32) as u32]
@@ -100,7 +100,7 @@ fn bounce_key(bytes: &[u8], stride: usize, u: &Uniforms, extra: &[u32]) -> u64 {
             [0.0, 0.0, b.selected[2], b.selected[3]],
         ];
         parts.as_flattened().iter().chain(b.place.as_flattened()).for_each(|v| v.to_bits().hash(&mut h));
-        b.graph.as_flattened().iter().for_each(|v| v.to_bits().hash(&mut h));
+        b.graph.map(f32::to_bits).hash(&mut h);
     }
     h.finish()
 }
@@ -315,8 +315,8 @@ struct BodyUniforms {
     absorb: [f32; 4],
     /// The rows of the affine that carries the body during a Move drag, identity otherwise.
     place: [[f32; 4]; 3],
-    /// The material graph's program, [`super::shader_program`].
-    graph: [[f32; 4]; super::shader_program::LEN],
+    /// The material graph's steps and first row in the shared rows, see [`super::shader_program::Program::place`].
+    graph: [f32; 4],
 }
 
 fn pack_body_uniform(bytes: &mut [u8], stride: usize, index: usize, uniform: &BodyUniforms) {
@@ -952,6 +952,8 @@ pub struct Renderer {
     body_layout: wgpu::BindGroupLayout,
     body_stride: u64,
     body_uniforms: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
+    /// The programs of every body's material graph, one after the other.
+    graph_rows: wgpu::Buffer,
     body_uniform_bytes: Vec<u8>,
     bodies: Vec<GpuBody>,
     scene_revision: u64,
@@ -1034,7 +1036,19 @@ impl Renderer {
         });
         let body_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("viewport body"),
-            entries: &[uniform_entry(true)],
+            entries: &[
+                uniform_entry(true),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("viewport"),
@@ -1047,6 +1061,7 @@ impl Renderer {
         let blur = Blur::new(&device, queue.clone(), format);
         let align = device.limits().min_uniform_buffer_offset_alignment as u64;
         let body_stride = (std::mem::size_of::<BodyUniforms>() as u64).div_ceil(align) * align;
+        let graph_rows = graph_rows(&device, 1);
         Self {
             device,
             queue,
@@ -1061,6 +1076,7 @@ impl Renderer {
             body_layout,
             body_stride,
             body_uniforms: None,
+            graph_rows,
             body_uniform_bytes: Vec::new(),
             bodies: Vec::new(),
             scene_revision: u64::MAX,
@@ -1184,6 +1200,40 @@ impl Renderer {
         }
     }
 
+    fn body_group(&self, bodies: &wgpu::Buffer) -> wgpu::BindGroup {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("viewport bodies"),
+            layout: &self.body_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: bodies,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(std::mem::size_of::<BodyUniforms>() as u64),
+                    }),
+                },
+                wgpu::BindGroupEntry { binding: 1, resource: self.graph_rows.as_entire_binding() },
+            ],
+        })
+    }
+
+    /// Uploads the frame's graph programs, into a larger buffer when they outgrew it.
+    fn put_graph_rows(&mut self, rows: &[[f32; 4]]) {
+        if rows.is_empty() {
+            return;
+        }
+        let bytes: &[u8] = bytemuck::cast_slice(rows);
+        if self.graph_rows.size() < bytes.len() as u64 {
+            self.graph_rows = graph_rows(&self.device, rows.len().next_power_of_two());
+            if let Some((buffer, _, n)) = self.body_uniforms.take() {
+                let group = self.body_group(&buffer);
+                self.body_uniforms = Some((buffer, group, n));
+            }
+        }
+        self.queue.write_buffer(&self.graph_rows, 0, bytes);
+    }
+
     fn ensure_body_slots(&mut self, slots: usize) {
         if self.body_uniforms.as_ref().is_none_or(|(_, _, n)| *n < slots) {
             let n = slots.max(1).next_power_of_two();
@@ -1193,18 +1243,7 @@ impl Renderer {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("viewport bodies"),
-                layout: &self.body_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &buffer,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(std::mem::size_of::<BodyUniforms>() as u64),
-                    }),
-                }],
-            });
+            let group = self.body_group(&buffer);
             self.body_uniforms = Some((buffer, group, n));
         }
     }
@@ -1657,6 +1696,7 @@ impl Renderer {
         let face_slots = face_slots(self.bodies.len(), &overlay.face_materials);
         let slots = face_slots.iter().flatten().map(|(_, s)| s + 1).max().unwrap_or(0);
         self.ensure_body_slots(slots.max(self.bodies.len()));
+        let mut rows: Vec<[f32; 4]> = Vec::new();
         if let Some((buffer, _, _)) = &self.body_uniforms {
             let stride = self.body_stride as usize;
             self.body_uniform_bytes.resize(stride * slots.max(self.bodies.len()), 0);
@@ -1712,7 +1752,7 @@ impl Renderer {
                     scatter,
                     absorb,
                     place,
-                    graph: overlay.graphs.get(i).copied().unwrap_or_default().placed(stretched(bounds, moved)).0,
+                    graph: overlay.graphs.get(i).map_or([0.0; 4], |g| g.place(stretched(bounds, moved), &mut rows)),
                 };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();
@@ -1721,7 +1761,7 @@ impl Renderer {
                     worn.zip(&face_slots[i]).enumerate()
                 {
                     let u = BodyUniforms {
-                        graph: graphs.get(k).copied().unwrap_or_default().placed(stretched(bounds, moved)).0,
+                        graph: graphs.get(k).map_or([0.0; 4], |g| g.place(stretched(bounds, moved), &mut rows)),
                         paint: *paint,
                         finish: *finish,
                         optics: *optics,
@@ -1736,6 +1776,7 @@ impl Renderer {
                 self.queue.write_buffer(buffer, 0, &self.body_uniform_bytes);
             }
         }
+        self.put_graph_rows(&rows);
 
         let triangles = |v: &[DatumVertex]| {
             (!v.is_empty()).then(|| {
@@ -2738,6 +2779,15 @@ fn face_runs(vertices: &[super::scene::Vertex], indices: &[u32]) -> Vec<(u32, st
 type Boxes = (u64, Vec<(usize, Vec<super::area_lights::Emitter>)>);
 
 /// The glowing bodies' boxes by body, built again only when the scene or what glows on it changed.
+fn graph_rows(device: &wgpu::Device, rows: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("viewport graph programs"),
+        size: 16 * rows as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 fn emitters_of(bodies: &[GpuBody], overlay: &Overlay, revision: u64, kept: Boxes) -> Boxes {
     use std::hash::{Hash, Hasher};
     let glow = |rows: &super::material::Rows| {

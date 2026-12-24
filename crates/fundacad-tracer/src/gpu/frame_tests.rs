@@ -276,4 +276,17 @@ fn the_picture_kernel_runs_for_a_picture_only_and_draws_the_rest_alike() {
     let picture = [[1.0, 0.0, 0.0, 0.0], [14.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0]];
     show(&mut s, [picture.to_vec(), color.to_vec()].concat());
     assert!(s.pictured);
+
+    let held_in = |dst: f32| {
+        let noise = [[2.0, dst, 0.0, 0.0], noise[1]];
+        let color = [[20.0, 23.0, dst, 0.0], color[1]];
+        [vec![[2.0, 0.0, 0.0, 0.0]], noise.to_vec(), color.to_vec()].concat()
+    };
+    show(&mut s, held_in(10.0));
+    assert!(!s.pictured, "the plain kernel holds 11 values beside the one the outputs write to");
+    let plain = draw(&mut s);
+    show(&mut s, held_in(11.0));
+    assert!(s.pictured, "a value past them needs the other kernel");
+    let more = draw(&mut s);
+    assert!(off(&plain, &more) < 0.1, "{}", off(&plain, &more));
 }

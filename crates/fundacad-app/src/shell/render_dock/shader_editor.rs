@@ -1142,16 +1142,21 @@ pub fn input_label(key: &str) -> String {
     t_(&format!("shader.in.{key}"))
 }
 
-/// The line naming the inputs the renderers leave undrawn, None when they draw all of the graph.
+/// The line naming the inputs the renderers leave undrawn and why, None when they draw all of the graph.
 pub fn not_drawn(g: &Graph) -> Option<String> {
-    let (_, skipped) = crate::viewport::shader_program::compile_report(g);
-    let mut names: Vec<String> = Vec::new();
-    for label in skipped.iter().map(|k| input_label(k)) {
-        if !names.contains(&label) {
-            names.push(label);
+    let r = crate::viewport::shader_program::report(g);
+    let line = |key: &str, inputs: &[&str]| {
+        let mut names: Vec<String> = Vec::new();
+        for label in inputs.iter().map(|k| input_label(k)) {
+            if !names.contains(&label) {
+                names.push(label);
+            }
         }
-    }
-    (!names.is_empty()).then(|| crate::i18n::t_with("shader.notDrawn", &[("inputs", names.join(", ").into())]))
+        (!names.is_empty()).then(|| crate::i18n::t_with(key, &[("inputs", names.join(", ").into())]))
+    };
+    let lines: Vec<String> =
+        [line("shader.tooBig", &r.too_big), line("shader.notDrawn", &r.undrawn)].into_iter().flatten().collect();
+    (!lines.is_empty()).then(|| lines.join(". "))
 }
 
 /// The graph in drawing order, back to front: the selected nodes last, so a picked or dragged node sits above its

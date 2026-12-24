@@ -39,7 +39,15 @@ Set Use as to Data for a roughness map, and to Normal map for a normal map, whic
 
 The picture is kept inside the .funda file and in an exported material library. If a File row says the file is missing, choose it again.
 
-An input the renderers do not draw yet is listed under the material on the Material tab.
+## Drive glass and glow
+
+Every input of the Material node takes a wire, Glass, IOR, Tint, Tint depth and Clearcoat too, so one part can be clear in one place and frosted in another.
+
+A value wired into Emission sets how strongly the material's own color glows. A color wired in is the light itself. Path traced lights the parts around it with what the graph shows. Realtime lights them with the average glow in the material's color.
+
+Dispersion shows in Path traced only.
+
+A graph can hold up to 128 steps after equal parts are shared. If it is too big, the Material tab names the inputs that are left out, so take some nodes out.
 
 ## Find your way around
 

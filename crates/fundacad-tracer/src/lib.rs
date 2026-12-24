@@ -28,6 +28,8 @@ pub const GRAPH_WGSL: &str = concat!(include_str!("graph.wgsl"), "\n", include_s
 pub(crate) const GRAPH_PLAIN_WGSL: &str = concat!(include_str!("graph.wgsl"), "\n", include_str!("no_picture.wgsl"));
 /// The op of a program's Picture node.
 pub const GRAPH_PICTURE_OP: f32 = 14.0;
+/// graph.wgsl's op that drives an input of the material other than its color, roughness, metalness and normal.
+pub const GRAPH_PARAM_OP: f32 = 25.0;
 
 pub use bloom::Bloom;
 pub use denoise::{Denoiser, Engine, Quality, Tuning};

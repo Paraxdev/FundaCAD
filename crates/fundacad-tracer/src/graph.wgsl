@@ -3,8 +3,7 @@
 // shader_program.rs compiles it: a header, the instruction count and the body's box centre, then two vec4s per
 // instruction, (op, dst, a, b) and its constants, then half the box's size. Positions are in mm, a pattern's scale is its feature size.
 
-const G_REGS: u32 = 12u;
-const G_MAX: u32 = 23u;
+const G_MAX: u32 = 128u;
 const G_TAU: f32 = 6.283185307;
 
 // Each sink's value and how much of it replaces the material's own: base colour, roughness, metallic, and the bump's
@@ -265,7 +264,7 @@ fn g_reg(f: f32) -> u32 {
 // The program at `p` on a surface facing `n`, seen from `v`.
 fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
   var o: GraphOut;
-  var r: array<vec4f, 12>;
+  var r: array<vec4f, G_REGS>;
   let head = graph_op(0u);
   let count = min(u32(head.x), G_MAX);
   for (var i = 0u; i < count; i++) {
@@ -302,6 +301,8 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 22u: { o.metal = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 23u: { o.height = vec2f(a.x * k.y, k.x); }
       case 24u: { o.normal = vec4f(a.xyz, 1.0); }
+      // Another input of the Material node: its slot in k.x, the range it holds to in k.y and k.z, times k.w.
+      case 25u: { graph_param(u32(k.x), clamp(a, vec4f(k.y), vec4f(k.z)) * k.w); }
       default: {}
     }
     r[dst] = x;

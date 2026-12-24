@@ -2286,6 +2286,7 @@
   "shader.title": "マテリアルノード",
   "shader.keys": "Shift+A 追加、X 削除、M ミュート、Ctrl+右ドラッグ 切断、Home 全体表示",
   "shader.notDrawn": "レンダラーでまだ描画されない入力: {inputs}",
+  "shader.tooBig": "大きすぎて描画できません。ノードを減らしてください: {inputs}",
   "shader.add": "追加",
   "shader.close": "閉じる",
   "shader.search": "入力して検索…",

@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{compile, compile_report, drawn, LEN};
+use super::{compile, compile_report, drawn, report, MAX_OPS, REGS};
 use crate::viewport::material::finish_of;
 use crate::viewport::shader_graph::Graph;
 
@@ -50,15 +50,56 @@ fn a_muted_source_leaves_the_material_value() {
 
 #[test]
 fn an_input_whose_chain_is_too_long_is_left_out() {
-    let mut nodes = vec![json!({"id": "v0", "type": "value"})];
-    for i in 1..40 {
-        nodes.push(json!({"id": format!("v{i}"), "type": "math", "in": {"a": format!("v{}", i - 1)}}));
+    let chain = |n: usize| {
+        let mut nodes = vec![json!({"id": "v0", "type": "noise"}), json!({"id": "w", "type": "wave"})];
+        for i in 1..=n {
+            nodes.push(json!({"id": format!("v{i}"), "type": "math", "in": {"a": format!("v{}", i - 1)}}));
+        }
+        report(&principled(nodes, json!({"baseColor": "w", "roughness": format!("v{n}")})))
+    };
+    // The wave and its output, the noise, the shared constant and the roughness output take five steps.
+    let whole = chain(MAX_OPS - 5);
+    assert!(whole.too_big.is_empty() && whole.undrawn.is_empty());
+    assert_eq!((whole.program.ops(), whole.program.0.len()), (MAX_OPS, 1 + 2 * MAX_OPS));
+    let over = chain(MAX_OPS - 4);
+    assert_eq!((over.too_big, over.undrawn), (vec!["roughness"], vec![]));
+    assert_eq!(ops(&over.program), vec![4, 20], "the input that fits stays");
+}
+
+#[test]
+fn known_values_fold_away_and_equal_chains_are_taken_once() {
+    let nodes = vec![
+        json!({"id": "v", "type": "value", "params": {"value": 0.25}}),
+        json!({"id": "m", "type": "math", "in": {"a": "v"}, "params": {"b": 0.5, "op": "add"}}),
+        json!({"id": "n1", "type": "noise", "params": {"scale": 3.0}}),
+        json!({"id": "n2", "type": "noise", "params": {"scale": 3.0}}),
+        json!({"id": "p1", "type": "math", "in": {"a": "n1", "b": "m"}, "params": {"op": "multiply"}}),
+        json!({"id": "p2", "type": "math", "in": {"a": "n2", "b": "m"}, "params": {"op": "multiply"}}),
+    ];
+    let (p, skipped) = compile_report(&principled(nodes, json!({"roughness": "p1", "metallic": "p2", "coat": "m"})));
+    assert!(skipped.is_empty());
+    let mut got = ops(&p);
+    got.sort_unstable();
+    assert_eq!(got, vec![1, 2, 10, 21, 22, 25]);
+    let konst = (0..p.ops()).find(|i| p.0[1 + 2 * i][0] == 1.0).unwrap();
+    assert_eq!(p.0[2 + 2 * konst], [0.75; 4]);
+}
+
+#[test]
+fn every_other_input_of_the_material_takes_a_source_in_a_slot_of_its_own() {
+    let nodes = || vec![json!({"id": "n", "type": "noise"}), json!({"id": "c", "type": "rgb"})];
+    let mut slots = std::collections::BTreeSet::new();
+    let keys = ["transmission", "ior", "dispersion", "tint", "tintDepth", "subsurface", "subsurfaceRadius", "coat"];
+    for key in keys.into_iter().chain(["emission"]) {
+        let (p, skipped) = compile_report(&principled(nodes(), json!({ key: "n" })));
+        assert!(skipped.is_empty(), "{key}");
+        assert_eq!(ops(&p), vec![2, 25], "{key}");
+        assert!(slots.insert(p.0[4][0] as u32), "{key} shares a slot");
+        assert!(p.1.mean(p.0[4][0] as u32).is_some(), "{key}");
     }
-    nodes.push(json!({"id": "bsdf", "type": "principled", "in": {"roughness": "v39"}}));
-    nodes.push(json!({"id": "out", "type": "output", "in": {"surface": "bsdf"}}));
-    let p = compile(&Graph::of_json(&json!({"nodes": nodes, "output": "out"})).unwrap());
-    assert!(p.is_empty());
-    assert_eq!(p.0.len(), LEN);
+    let (p, _) = compile_report(&principled(nodes(), json!({"emission": "c"})));
+    assert!(slots.insert(p.0[4][0] as u32), "a color drives the light itself");
+    assert_eq!(slots, (0..10).collect());
 }
 
 fn principled(nodes: Vec<serde_json::Value>, links: serde_json::Value) -> Graph {
@@ -95,7 +136,7 @@ fn registers_are_reused_so_many_default_inputs_fit() {
     assert!(!p.is_empty());
     for i in 0..p.ops() {
         let h = p.0[1 + 2 * i];
-        assert!(h[1] < 11.0 || h[0] >= 20.0, "op {i} writes register {}", h[1]);
+        assert!(h[1] < (REGS - 1) as f32 || h[0] >= 20.0, "op {i} writes register {}", h[1]);
     }
 }
 
@@ -110,8 +151,10 @@ fn an_unknown_node_drops_only_its_input_and_linked_inputs_not_drawn_are_named() 
         json!({"roughness": "x", "baseColor": "w", "ior": "v"}),
     );
     let (p, skipped) = compile_report(&g);
-    assert_eq!(ops(&p), vec![4, 20]);
-    assert_eq!(skipped, vec!["ior", "roughness"]);
+    let mut got = ops(&p);
+    got.sort_unstable();
+    assert_eq!(got, vec![1, 4, 20, 25]);
+    assert_eq!(skipped, vec!["roughness"]);
 }
 
 #[test]
@@ -132,7 +175,11 @@ fn a_colour_ramp_keeps_its_own_start_colour_when_another_node_shares_the_value()
 #[test]
 fn a_colour_into_a_value_input_is_read_as_its_luminance() {
     let g = principled(
-        vec![json!({"id": "c", "type": "rgb", "params": {"color": "#ff0000"}}), json!({"id": "w", "type": "wave"})],
+        vec![
+            json!({"id": "n", "type": "noise"}),
+            json!({"id": "c", "type": "colorramp", "in": {"t": "n"}}),
+            json!({"id": "w", "type": "wave"}),
+        ],
         json!({"roughness": "c", "baseColor": "w"}),
     );
     let p = compile(&g);
@@ -165,35 +212,22 @@ fn a_pattern_into_the_normal_bumps_as_a_default_bump_node() {
 
     let g = principled(
         vec![
-            json!({"id": "c", "type": "rgb"}),
+            json!({"id": "c", "type": "rgb", "params": {"color": "#ff0000"}}),
             json!({"id": "b", "type": "bump", "in": {"height": "c"}, "params": {"strength": 0.3}}),
         ],
         json!({"normal": "b"}),
     );
     let got = ops(&compile(&g));
-    assert_eq!(got, vec![1, 11, 23], "a colour into the Bump node's height");
+    assert_eq!(got, vec![1, 23], "a known colour is already its luminance there");
+    let height = compile(&g).0[2][0];
+    assert!((height - 0.2126).abs() < 1e-3, "red's luminance, got {height}");
 }
 
 #[test]
 fn every_op_the_compiler_emits_is_one_the_interpreter_runs() {
     let wgsl = fundacad_tracer::GRAPH_WGSL;
-    for code in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20, 21, 22, 23] {
+    for code in super::CODES.map(|c| c as u32) {
         assert!(wgsl.contains(&format!("case {code}u:")), "op {code}");
-    }
-}
-
-#[test]
-fn the_glass_and_scatter_detail_inputs_are_named_when_linked_and_cannot_be_plugged() {
-    let keys = ["dispersion", "tint", "tintDepth", "subsurfaceRadius"];
-    for key in keys {
-        let nodes = vec![json!({"id": "v", "type": "value"}), json!({"id": "c", "type": "rgb"})];
-        let src = if matches!(key, "tint" | "subsurfaceRadius") { "c" } else { "v" };
-        let (_, skipped) = compile_report(&principled(nodes, json!({ key: src })));
-        assert_eq!(skipped, vec![key]);
-        assert!(!drawn(key), "{key}");
-    }
-    for key in ["baseColor", "roughness", "metallic", "normal"] {
-        assert!(drawn(key), "{key}");
     }
 }
 
@@ -356,9 +390,24 @@ fn a_normal_map_bends_the_surface_only_as_one() {
 fn a_placed_program_ends_in_the_body_box() {
     let p = pictured(json!({}), json!({"baseColor": "p"}));
     let n = p.ops();
-    let at = p.placed((glam::vec3(-1.0, 2.0, 3.0), glam::vec3(5.0, 4.0, 13.0)));
-    assert_eq!(at.0[0], [n as f32, 2.0, 3.0, 8.0]);
-    assert_eq!(at.0[1 + 2 * n], [3.0, 1.0, 5.0, 0.0]);
-    assert_eq!(at.used().len(), 1 + 2 * n);
-    assert!(compile(&Graph::implicit()).placed((glam::Vec3::ZERO, glam::Vec3::ONE)).is_empty());
+    let mut rows = vec![[7.0; 4]; 3];
+    let body = p.place((glam::vec3(-1.0, 2.0, 3.0), glam::vec3(5.0, 4.0, 13.0)), &mut rows);
+    assert_eq!(body[..2], [n as f32, 3.0], "its steps and where it starts");
+    assert_eq!(rows[3], [n as f32, 2.0, 3.0, 8.0]);
+    assert_eq!(rows[4..4 + 2 * n], p.used()[1..]);
+    assert_eq!(rows[4 + 2 * n..], [[3.0, 1.0, 5.0, 0.0]]);
+    let none = compile(&Graph::implicit()).place((glam::Vec3::ZERO, glam::Vec3::ONE), &mut rows);
+    assert_eq!((none, rows.len()), ([0.0; 4], 5 + 2 * n), "a plain body adds nothing");
+}
+
+#[test]
+fn the_interpreter_holds_as_many_steps_and_values_as_the_compiler_gives_out() {
+    let wgsl = fundacad_tracer::GRAPH_WGSL;
+    for line in [
+        format!("const G_REGS: u32 = {REGS}u;"),
+        format!("const G_MAX: u32 = {MAX_OPS}u;"),
+        "var r: array<vec4f, G_REGS>;".to_string(),
+    ] {
+        assert!(wgsl.contains(&line), "{line}");
+    }
 }

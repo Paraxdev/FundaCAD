@@ -321,7 +321,7 @@ impl Host {
             self.sent.materials = Some(v.materials.clone());
             self.sent.faces = Some(v.faces.clone());
             self.sent.flags = Some(v.flags.clone());
-            let finish = |i: usize| v.materials.get(i).copied().flatten();
+            let finish = |i: usize| v.materials.get(i).cloned().flatten();
             let flags = |i: usize| v.flags.get(i).copied().unwrap_or_default();
             out.push(Cmd::Bodies(
                 v.scene

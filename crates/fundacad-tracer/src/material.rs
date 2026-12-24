@@ -43,6 +43,8 @@ pub const FLAG_VERTEX_COLORS: u32 = 2;
 /// An emitter left out of the light table, the page's userData.noLight.
 pub const FLAG_NO_LIGHT: u32 = 4;
 pub const FLAG_THIN: u32 = 8;
+/// Glass whose look a node graph varies.
+pub const FLAG_DRIVEN_GLASS: u32 = 16;
 
 /// Ten vec4s, 160 bytes, the layout the shader's `Mat` struct reads.
 #[repr(C)]
@@ -66,7 +68,8 @@ pub struct GpuMaterial {
     pub subsurface: [f32; 4],
     /// anisotropy, scatter distance mm, flakes, flake size mm
     pub finish: [f32; 4],
-    /// the graph program's first row in the material buffer as bits, 1 when it has one
+    /// the graph program's first row in the material buffer as bits, 1 when it has one and 2 when it drives the
+    /// emission, the subsurface scale
     pub graph: [f32; 4],
 }
 
@@ -134,7 +137,7 @@ pub fn pack_material(m: &PageMaterial) -> GpuMaterial {
         sheen: [sheen[0], sheen[1], sheen[2], m.sheen_roughness.unwrap_or(1.0)],
         subsurface: subsurface_row(m),
         finish: [0.0; 4],
-        graph: [0.0; 4],
+        graph: [0.0, 0.0, m.subsurface_scale.unwrap_or(1.0).max(0.0), 0.0],
     }
 }
 

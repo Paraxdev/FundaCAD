@@ -113,7 +113,7 @@ fn a_fundacad_1_file_dresses_its_bodies() {
     assert_eq!((f["b1"].metallic, f["b1"].emission_strength, f["b1"].casts_light), (1.0, 1.0, false));
     let rows = per_body(d.as_object(), ["b2", "b1"].into_iter());
     assert_eq!(rows[0], None);
-    assert_eq!(rows[1], Some(f["b1"]));
+    assert_eq!(rows[1], Some(f["b1"].clone()));
 }
 
 #[test]

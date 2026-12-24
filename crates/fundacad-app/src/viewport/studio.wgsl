@@ -425,8 +425,37 @@ fn graph_foot(world: vec3<f32>) -> f32 {
   return max(length(dpdx(world)), length(dpdy(world)));
 }
 
+// Every body's graph program one after the other.
+@group(1) @binding(1) var<storage, read> graph_rows: array<vec4<f32>>;
+
 fn graph_op(i: u32) -> vec4<f32> {
-  return body.graph[min(i, 47u)];
+  return graph_rows[u32(body.graph.y) + i];
+}
+
+// The material as studio_light last drew it, with what its graph drives, for the glass passes round it.
+struct Shown { paint: vec3<f32>, rough: f32, trans: f32, ior: f32, sss: f32, absorb: vec4<f32>, scatter: vec3<f32>, glow: vec3<f32> }
+var<private> shown: Shown;
+
+fn show_own() {
+  let own = Shown(body.paint.rgb, body.finish.y, body.optics.x, body.optics.y, body.optics.z, body.absorb, body.scatter.rgb, emission());
+  shown = own;
+}
+
+fn show_driven(metal: f32) {
+  if (g_driven == 0u) {
+    return;
+  }
+  if (graph_drives(0u)) {
+    shown.trans = g_drive[0].x * (1.0 - metal);
+  }
+  shown.ior = graph_or(1u, shown.ior);
+  shown.absorb = vec4<f32>(graph_or3(3u, shown.absorb.rgb), graph_or(4u, shown.absorb.w));
+  shown.sss = graph_or(5u, shown.sss);
+  if (graph_drives(6u)) {
+    let c = g_drive[6].rgb;
+    shown.scatter = c / max(max(c.r, max(c.g, c.b)), 1e-4);
+  }
+  shown.glow = graph_glow(shown.paint, shown.glow);
 }
 
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
@@ -448,18 +477,23 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
   var metal = 0.1;
   var rough = 0.55;
   var coat = 0.0;
+  show_own();
   if (worn()) {
     base = body.paint.rgb;
     metal = body.finish.x;
     // three's roughness floor, so a mirror finish keeps a highlight of a pixel or more.
     rough = body.finish.y;
     coat = body.finish.w;
-    if (body.graph[0].x > 0.0) {
+    if (body.graph.x > 0.0) {
       let go = graph_surface(in.world, n, v);
       base = mix(base, go.base.rgb, go.base.w);
       rough = mix(rough, go.rough.x, go.rough.y);
       metal = mix(metal, go.metal.x, go.metal.y);
       n = go.normal.xyz;
+      shown.paint = base;
+      shown.rough = rough;
+      show_driven(metal);
+      coat = graph_or(8u, coat);
     }
     rough = max(rough, 0.0525);
   }
@@ -479,13 +513,13 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
   var sss = 0.0;
   var diffuse = albedo * (1.0 - metal);
   if (worn()) {
-    diffuse *= 1.0 - body.optics.x;
-    sss = body.optics.z * (1.0 - metal);
+    diffuse *= 1.0 - shown.trans;
+    sss = shown.sss * (1.0 - metal);
   }
   // A dielectric reflects by its IOR, so a diamond outshines a glass.
   var spec = 0.04;
   if (worn()) {
-    let k = (max(body.optics.y, 1.0) - 1.0) / (max(body.optics.y, 1.0) + 1.0);
+    let k = (max(shown.ior, 1.0) - 1.0) / (max(shown.ior, 1.0) + 1.0);
     spec = k * k;
   }
   let f0 = mix(vec3<f32>(spec), albedo, metal);
@@ -510,7 +544,7 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
     let wrap = max(select(0.0, 0.35, print), 0.7 * sss);
     let wk = clamp((dot(n, key) + wrap) / (1.0 + wrap), 0.0, 1.0);
     let wf = clamp((dot(n, fill) + wrap) / (1.0 + wrap), 0.0, 1.0);
-    let deep = select(diffuse * diffuse, diffuse * body.scatter.rgb, sss > 0.0);
+    let deep = select(diffuse * diffuse, diffuse * shown.scatter, sss > 0.0);
     let carried = diffuse + deep * 0.5 * (1.0 - wk);
     c += carried / PI * (wk * studio.key.w * mix(1.0, lit, wk) + wf * studio.fill.w);
   } else {
@@ -533,7 +567,7 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
     c = c * (1.0 - coat * fc) + top * coat;
     lamps *= 1.0 - coat * fc;
   }
-  return c * u.light.x + lamps + emission();
+  return c * u.light.x + lamps + shown.glow;
 }
 
 fn studio_colour(in: Varying, foot: vec3<f32>) -> vec4<f32> {
@@ -620,7 +654,7 @@ fn fs_ao_prepass(in: Varying) -> AoPrepass {
   var rough = 1.0;
   if (REFLECT_ROUGH && worn() && body.selected.w < 0.5) {
     rough = body.finish.y;
-    if (body.graph[0].x > 0.0) {
+    if (body.graph.x > 0.0) {
       let go = graph_run(in.world, n, v);
       rough = mix(rough, go.rough.x, go.rough.y);
     }
@@ -646,16 +680,24 @@ fn fs_studio_glass_tint(in: Varying) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
   let n = glass_normal(in);
+  show_own();
+  if (body.graph.x > 0.0) {
+    g_foot = graph_foot(in.world);
+    let go = graph_surface(in.world, n, to_eye(in.world));
+    shown.paint = mix(shown.paint, go.base.rgb, go.base.w);
+    shown.rough = mix(shown.rough, go.rough.x, go.rough.y);
+    show_driven(mix(body.finish.x, go.metal.x, go.metal.y));
+  }
   let nv = max(dot(n, to_eye(in.world)), 0.0);
-  let k = (max(body.optics.y, 1.0) - 1.0) / (max(body.optics.y, 1.0) + 1.0);
+  let k = (max(shown.ior, 1.0) - 1.0) / (max(shown.ior, 1.0) + 1.0);
   let fr = k * k + (1.0 - k * k) * pow(1.0 - nv, 5.0);
   let a = body.optics.w;
   // A ray crosses a closed body's front and back face: like the tracer it takes the paint and haze once, on entry,
   // and Fresnel at both. An open sheet tints on every face.
   let exit = body.glow.z > 0.5 && dot(normalize(in.normal), to_eye(in.world)) < 0.0;
-  let haze = select(0.6 * body.finish.y, 0.0, exit);
-  let paint = select(body.paint.rgb, vec3<f32>(1.0), exit);
-  let through = vec3<f32>(1.0 - a) + a * body.optics.x * (1.0 - fr) * (1.0 - haze) * paint;
+  let haze = select(0.6 * shown.rough, 0.0, exit);
+  let paint = select(shown.paint, vec3<f32>(1.0), exit);
+  let through = vec3<f32>(1.0 - a) + a * shown.trans * (1.0 - fr) * (1.0 - haze) * paint;
   return vec4<f32>(encode(through), 1.0);
 }
 
@@ -669,8 +711,8 @@ fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
   if (body.selected.w > 0.5) {
     return vec4<f32>(encode(behind_pixel(in.world)), 1.0);
   }
-  let frost = body.paint.rgb * sh_light(glass_normal(in)) * 0.6 * body.finish.y * body.optics.x * u.light.x;
-  let lit = studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) + frost;
+  let own = studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
+  let lit = own + shown.paint * sh_light(glass_normal(in)) * 0.6 * shown.rough * shown.trans * u.light.x;
   return vec4<f32>(encode(neutral(body.optics.w * lit)), 1.0);
 }
 
@@ -752,13 +794,15 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
     discard;
   }
   let n = select(raw, -raw, dot(raw, v) < 0.0);
-  let ior = max(body.optics.y, 1.0);
+  // First, as it leaves the material the graph gives this point in `shown`.
+  let own = studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
+  let ior = max(shown.ior, 1.0);
   let here = screen_uv(in.world);
   var at = here;
   var travel = 0.0;
   var out_dir = -v;
   var inside = false;
-  if (solid && body.optics.x > 0.0) {
+  if (solid && shown.trans > 0.0) {
     var thick = body.glow.w;
     var hit = false;
     var back_n = -n;
@@ -796,17 +840,17 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
     }
     at = screen_uv(p);
   }
-  let rough = body.finish.y;
+  let rough = shown.rough;
   let levels = f32(textureNumLevels(behind));
   // At least one level down, a sharp grid line bent per pixel by the back normals sparkles.
   let bend = clamp(ior * 2.0 - 2.0, 0.0, 1.0);
   let lod = min(max(log2(f32(textureDimensions(behind).x)) * rough * bend, bend), levels - 1.0);
   let room = neutral(env_light(out_dir, rough) * u.light.x);
   // The viewport background is the world behind the glass, the full room would turn clear glass milky over it.
-  let shown = studio.lamp_count.w > 0.5;
-  let empty_bg = select(studio.back.rgb + 0.15 * room, room, shown);
+  let backed = studio.lamp_count.w > 0.5;
+  let empty_bg = select(studio.back.rgb + 0.15 * room, room, backed);
   // Past the critical angle the ray bounces back through the body, still reading the screen along it but brighter.
-  let empty = select(empty_bg, studio.back.rgb + 0.4 * room, inside && !shown);
+  let empty = select(empty_bg, studio.back.rgb + 0.4 * room, inside && !backed);
   var seen = empty;
   if (all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0))) {
     let s = textureSampleLevel(behind, behind_smp, at, lod);
@@ -818,14 +862,14 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let nv = max(dot(n, v), 0.0);
   let fr = env_brdf(vec3<f32>(k * k), nv, max(rough, 0.0525));
   var absorbed = vec3<f32>(1.0);
-  if (body.absorb.w > 0.0) {
-    absorbed = pow(max(body.absorb.rgb, vec3<f32>(1e-4)), vec3<f32>(travel / body.absorb.w));
+  if (shown.absorb.w > 0.0) {
+    absorbed = pow(max(shown.absorb.rgb, vec3<f32>(1e-4)), vec3<f32>(travel / shown.absorb.w));
   }
-  let through = (vec3<f32>(1.0) - fr) * body.paint.rgb * absorbed * seen;
+  let through = (vec3<f32>(1.0) - fr) * shown.paint * absorbed * seen;
   let a = body.optics.w;
   // studio_light holds the room's reflection at full alpha, the rest of it comes back here so clear glass reflects.
   let mirror = (1.0 - a) * fr * env_light(reflect(-v, n), rough) * u.light.x;
-  let c = neutral(a * studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) + mirror) + a * body.optics.x * through + (1.0 - a) * straight;
+  let c = neutral(a * own + mirror) + a * shown.trans * through + (1.0 - a) * straight;
   return vec4<f32>(encode(c), 1.0);
 }
 
@@ -851,6 +895,9 @@ fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
   let c = studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
+  if (all(shown.glow <= vec3<f32>(0.0))) {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  }
   let l = dot(c, vec3<f32>(0.2126729, 0.7151522, 0.0721750));
   return vec4<f32>(c * smoothstep(studio.catcher.z, studio.catcher.z + 0.01, l), 1.0);
 }

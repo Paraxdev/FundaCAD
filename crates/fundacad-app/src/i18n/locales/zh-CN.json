@@ -2286,6 +2286,7 @@
   "shader.title": "材质节点",
   "shader.keys": "Shift+A 添加，X 删除，M 静音，Ctrl+右键拖动 切断，Home 显示全部",
   "shader.notDrawn": "渲染器尚未绘制: {inputs}",
+  "shader.tooBig": "过大，无法绘制，请减少一些节点：{inputs}",
   "shader.add": "添加",
   "shader.close": "关闭",
   "shader.search": "输入以搜索…",

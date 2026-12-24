@@ -41,8 +41,8 @@ struct Body {
   absorb: vec4<f32>,
   // rows of the affine a Move drag carries the body by, identity otherwise
   place: array<vec4<f32>, 3>,
-  // the material graph's program, graph.wgsl
-  graph: array<vec4<f32>, 48>,
+  // the material graph's steps, 0 for none, and its first row in studio.wgsl's graph_rows
+  graph: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;

@@ -2286,6 +2286,7 @@
   "shader.title": "Materialknoten",
   "shader.keys": "Umschalt+A hinzufügen, X löschen, M stumm, Strg+Rechtsziehen schneiden, Pos1 alles zeigen",
   "shader.notDrawn": "Von den Renderern noch nicht gezeichnet: {inputs}",
+  "shader.tooBig": "Zu groß zum Darstellen, entferne einige Knoten: {inputs}",
   "shader.add": "Hinzufügen",
   "shader.close": "Schließen",
   "shader.search": "Tippen zum Suchen…",

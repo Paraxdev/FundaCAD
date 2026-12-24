@@ -35,7 +35,7 @@ pub const ROUGHNESS: f32 = 0.55;
 /// The surface a body wears, its fields named after the Material node's inputs so a node graph can feed them by name.
 /// The document keeps FundaCAD 1's keys for the fields it had (see [`Field::key`]), the newer ones are the sockets in
 /// camelCase.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Finish {
     /// sRGB, also the Emission Color.
     pub base_color: u32,
@@ -70,6 +70,36 @@ pub const SUBSURFACE_RADIUS: [f32; 3] = [1.0, 0.2, 0.1];
 pub const SUBSURFACE_SCALE: f32 = 0.05;
 
 impl Finish {
+    /// The finish with the mean of what its graph drives, by which a body counts as glass, as an emitter and by how
+    /// much. The shaders put the graph's own value back at every point.
+    pub fn averaged(&self) -> std::borrow::Cow<'_, Finish> {
+        use super::shader_mean as mean;
+        use std::borrow::Cow;
+        let driven = self.graph.1;
+        if driven.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut f = self.clone();
+        if let Some([t, ..]) = driven.mean(mean::TRANSMISSION) {
+            f.transmission_weight = t;
+        }
+        if f.absorption_distance <= 0.0 && [mean::TINT, mean::TINT_DEPTH].iter().any(|s| driven.mean(*s).is_some()) {
+            f.absorption_distance = TINT_DEPTH as f32;
+        }
+        if let Some([s, ..]) = driven.mean(mean::SUBSURFACE) {
+            f.subsurface_weight = s;
+        }
+        if let Some([e, ..]) = driven.mean(mean::EMISSION) {
+            f.emission_strength = e;
+        }
+        if let Some(glow) = driven.mean(mean::GLOW) {
+            let lum = |[r, g, b]: [f32; 3]| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            let [r, g, b, _] = look::linear(f.base_color, 1.0);
+            f.emission_strength = lum(glow) / lum([r, g, b]).max(0.02);
+        }
+        Cow::Owned(f)
+    }
+
     /// materials.ts FINISH in `color`, what a body painted without a material wears.
     pub fn plain(color: u32) -> Self {
         Finish {
@@ -403,12 +433,12 @@ fn program_of(id: &str, graph: &Value) -> super::shader_program::Program {
     SEEN.with_borrow_mut(|seen| {
         if let Some((g, at, p)) = seen.get(id) {
             if g == graph && *at == pictures {
-                return *p;
+                return p.clone();
             }
         }
         let p = super::shader_graph::Graph::of_json(graph).map(|g| super::shader_program::compile(&g));
         let p = p.unwrap_or_default();
-        seen.insert(id.to_string(), (graph.clone(), pictures, p));
+        seen.insert(id.to_string(), (graph.clone(), pictures, p.clone()));
         p
     })
 }
@@ -498,7 +528,7 @@ pub fn finishes(doc: &Doc) -> HashMap<String, Finish> {
     let Some(assigned) = doc.get(ASSIGN_KEY).and_then(Value::as_object) else { return HashMap::new() };
     let lib = library(Some(doc));
     let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_of(m)?))).collect();
-    assigned.iter().filter_map(|(body, id)| Some((body.clone(), *by_id.get(id.as_str()?)?))).collect()
+    assigned.iter().filter_map(|(body, id)| Some((body.clone(), by_id.get(id.as_str()?)?.clone()))).collect()
 }
 
 /// store.ts toJSON: the library is written while a body or face wears one or it differs from the starter set.
@@ -856,6 +886,7 @@ pub fn gpu(f: Option<&Finish>) -> Rows {
     match f {
         None => [[0.0; 4]; 5],
         Some(f) => {
+            let f = &*f.averaged();
             let [r, g, b, _] = look::linear(f.base_color, 1.0);
             let [sr, sg, sb] = scatter_tint(f);
             [
@@ -1107,7 +1138,7 @@ impl super::Viewport {
         let worn = self.worn_faces();
         let finishes = |b: &super::scene::SceneBody| {
             let faces = worn.get(b.source.id.as_str()).map_or(&[][..], Vec::as_slice);
-            faces.iter().filter_map(|(face, id)| Some((*face, *by_id.get(id.as_str())?))).collect()
+            faces.iter().filter_map(|(face, id)| Some((*face, by_id.get(id.as_str())?.clone()))).collect()
         };
         self.scene.bodies.iter().map(finishes).collect()
     }

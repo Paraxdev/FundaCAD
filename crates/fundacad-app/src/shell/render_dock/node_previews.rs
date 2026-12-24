@@ -393,10 +393,10 @@ pub fn pictures(
             }
             let at = (material.to_string(), n.id.clone());
             let p = match c.programs.get(&at) {
-                Some((r, p)) if *r == rev => *p,
+                Some((r, p)) if *r == rev => p.clone(),
                 _ => {
                     let p = shader_program::preview(g, &n.id);
-                    c.programs.insert(at.clone(), (rev, p));
+                    c.programs.insert(at.clone(), (rev, p.clone()));
                     p
                 }
             }?;

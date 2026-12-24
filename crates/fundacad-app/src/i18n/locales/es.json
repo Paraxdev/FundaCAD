@@ -2286,6 +2286,7 @@
   "shader.title": "Nodos de material",
   "shader.keys": "Mayús+A añadir, X borrar, M silenciar, Ctrl+arrastre derecho cortar, Inicio encuadrar todo",
   "shader.notDrawn": "Los renderizadores aún no dibujan: {inputs}",
+  "shader.tooBig": "Demasiado grande para dibujar, quita algunos nodos: {inputs}",
   "shader.add": "Añadir",
   "shader.close": "Cerrar",
   "shader.search": "Escribe para buscar…",

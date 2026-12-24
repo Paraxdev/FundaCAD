@@ -45,7 +45,7 @@ fn wanted(doc: &Doc, body: &str) -> Option<Filament> {
         let name = text(entry, "name").unwrap_or_else(|| format!("Filament {}", i + 1));
         return Some(Filament { name, color, material: text(entry, "material") });
     }
-    let finish = material::finishes(doc).get(body).copied()?;
+    let finish = material::finishes(doc).get(body).cloned()?;
     let id = material::body_material(doc, body)?;
     let lib = material::library(Some(doc));
     let name = lib.iter().find(|m| material::id_of(m) == Some(id.as_str())).map(material::name_of).unwrap_or(&id);

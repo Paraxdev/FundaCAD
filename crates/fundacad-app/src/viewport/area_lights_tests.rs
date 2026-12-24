@@ -456,7 +456,7 @@ fn a_moved_body_lights_from_where_the_drag_carries_it() {
 fn a_glow_that_casts_no_light_lights_nothing_else() {
     use super::super::material::{glows, gpu, lights_others, Finish};
     let lamp = Finish { emission_strength: 2.0, ..Finish::plain(0xffffff) };
-    let dark = Finish { casts_light: false, ..lamp };
+    let dark = Finish { casts_light: false, ..lamp.clone() };
     assert!(lights_others(&gpu(Some(&lamp))));
     assert!(glows(&gpu(Some(&dark))), "it still glows on its own surface");
     assert!(!lights_others(&gpu(Some(&dark))));

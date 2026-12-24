@@ -7,3 +7,24 @@ fn graph_went(t: f32) {
   g_gone += t;
   g_foot = 2.0 * length(u.right.xyz) / f32(u.w) * select(g_gone, 1.0, u.tone.y > 0.0);
 }
+
+// The material as the graph drives it where the path is. `m` keeps its own values for the inputs it leaves alone.
+fn graph_mat(m: ptr<function, Mat>, albedo: vec3f) {
+  if (g_driven == 0u) { return; }
+  (*m).pbr.z = graph_or(0u, (*m).pbr.z);
+  (*m).pbr.w = graph_or(1u, (*m).pbr.w);
+  (*m).coat.z = graph_or(2u, (*m).coat.z);
+  (*m).attenuation = vec4f(graph_or3(3u, (*m).attenuation.rgb), graph_or(4u, (*m).attenuation.w));
+  let reach = graph_or3(6u, (*m).sss.yzw / max((*m).graph.z, 1e-6));
+  (*m).sss = vec4f(graph_or(5u, (*m).sss.x), max(reach * (*m).graph.z, vec3f(1e-4)));
+  (*m).emission = vec4f(graph_glow(albedo, (*m).emission.rgb), (*m).emission.w);
+  (*m).coat.x = graph_or(8u, (*m).coat.x);
+}
+// The light a point of an emitter sends along `v`. Its place in the light table goes by the material's mean.
+fn graph_light(m: Mat, it: Inst, q: vec3f, n: vec3f, v: vec3f) -> vec3f {
+  if (m.graph.y < 1.5) { return m.emission.rgb; }
+  g_base = bitcast<u32>(m.graph.x);
+  g_driven = 0u;
+  let o = graph_run(w2o(it, q), n, v);
+  return graph_glow(mix(m.base.rgb, o.base.rgb, o.base.w), m.emission.rgb);
+}

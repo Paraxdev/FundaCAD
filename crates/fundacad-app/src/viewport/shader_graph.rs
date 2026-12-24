@@ -737,7 +737,12 @@ impl Graph {
     /// The conversion the link feeding `to`'s `input` goes through, None when nothing valid feeds it.
     pub fn link_conversion(&self, to: &str, input: &str) -> Option<Convert> {
         let n = self.node(to)?;
-        conversion(self.gives(n.links.get(input)?)?, n.input(input)?.socket)
+        let from = self.gives(n.links.get(input)?)?;
+        // The emission takes a color as it is, for the light's own color.
+        if n.kind == PRINCIPLED && input == "emission" && from == Socket::Color {
+            return Some(Convert::Same);
+        }
+        conversion(from, n.input(input)?.socket)
     }
 
     /// Links `from` into `to`'s `input`, replacing what fed it.
