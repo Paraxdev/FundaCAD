@@ -1292,6 +1292,45 @@
    "example": null,
    "notes": "A DXF drawing adds one plain sketch per layer on XY instead of a body, and an import feature only for its 3D faces. An SVG adds one sketch per top level group or Inkscape layer, with fillRule evenodd so letters keep their holes. The tool takes `path` when the file is one this machine can open, or `content` (the file itself, base64, with `name`) when you are holding the file and your host will not give you a path to it. A text format can go as it is with encoding \"text\". Inline, gzip it first: STEP is text and shrinks about tenfold, which is the difference between one message and ten. Still too big? Encode the WHOLE file once, split the text that comes out, and send the pieces with `part` and `parts`, quoting the `upload` id the first reply gives back. Do not encode each piece separately, the halves of a base64 string join back up and separately encoded pieces do not. Remember that content is written by YOU: every piece is a message of your own output, so past a handful of pieces the answer is to ask for a path rather than to keep typing. An imported body is ordinary geometry once it is in: `inspect` gives its faces and edges with selectors, and it can be cut, filleted and measured against like anything else. `solid: false` means the file did not close into a watertight solid, so a boolean against it will disappoint: say so rather than press on."
   },
+  "gear": {
+   "summary": "An involute gear, outer or ring, straight, helical or herringbone, with its mate beside it at the right distance on request (Gears plugin).",
+   "fields": {
+    "gear": "optional \"outer\" (default) or \"ring\", teeth on the inside of a rim",
+    "module": "optional Num, mm of pitch diameter per tooth, measured across the tooth, default 2. Two gears mesh only with the same module and pressureAngle",
+    "teeth": "optional Num, a whole number 5 to 200, at most 60 for a herringbone, default 20",
+    "width": "optional Num, mm along the axis, default 10. A herringbone is at most 9.4 * module / sin(helixAngle) wide",
+    "pressureAngle": "optional Num, degrees 10 to 35, default 20",
+    "tooth": "optional \"straight\" (default), \"helical\" or \"herringbone\"",
+    "helixAngle": "optional Num, degrees above 0 to 45, default 20, read by helical and herringbone",
+    "hand": "optional \"right\" (default) or \"left\", the way the teeth climb. The mate gets the hand it needs by itself",
+    "backlash": "optional Num, mm of play between the pair in all, default 0.2",
+    "autoShift": "optional bool, default true: shift the teeth of a small gear outwards as far as needed to avoid undercut",
+    "shift": "optional Num, profile shift in modules, default 0. With autoShift the larger of the two is used",
+    "rim": "optional Num, mm of material outside a ring's teeth, default 4",
+    "bore": "optional Num, shaft diameter in mm, default 0 for no hole. The mate gets the same hole, a ring has none",
+    "boreClearance": "optional Num, mm added to the bore's diameter, default 0.2",
+    "flatDepth": "optional Num, mm cut off the shaft for a D shape, default 0 for a round one",
+    "mate": "optional bool, default false: also make the gear that runs with it, as a second body. In a ring it is the small gear inside",
+    "mateTeeth": "optional Num, a whole number 5 to 200, at most 60 for a herringbone, default 30. A ring needs at least 12 teeth more than this",
+    "mateAngle": "optional Num, degrees around the gear's axis to where the mate stands, default 0",
+    "face": "optional Selector, ONE face to stand on: a flat face (its centre, along its normal) or a round one (its axis, from its lower end). Absent: the origin, along +Z",
+    "offsetX": "optional Num, mm sideways, default 0",
+    "offsetY": "optional Num, mm sideways, default 0",
+    "lift": "optional Num, mm along the axis, default 0",
+    "angle": "optional Num, degrees the gear, and its mate with it, is turned about its axis, default 0"
+   },
+   "example": {
+    "id": "ge1",
+    "type": "gear",
+    "module": 2,
+    "teeth": 20,
+    "width": 10,
+    "bore": 5,
+    "mate": true,
+    "mateTeeth": 30
+   },
+   "notes": "Always makes new bodies, the gear first and its mate second. The bottom sits on z 0 or on the face, never centred. A pair without shift stands module * (teeth + mateTeeth) / 2 apart, a ring's pinion module * (teeth - mateTeeth) / 2, both divided by cos(helixAngle) when the teeth are not straight. A shifted pair stands a little further apart, so read the distance from the built bodies. At 20 degrees fewer than 9 teeth come to a point and are refused."
+  },
   "organic": {
    "summary": "A smooth, rounded solid from sized nodes (Node Bodies plugin): each chain of nodes becomes one limb lofted through them, a node on no chain is an ellipsoid, and everything fuses into one body.",
    "fields": {

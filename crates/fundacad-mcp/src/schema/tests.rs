@@ -12,6 +12,7 @@ use serde_json::Value;
 const PLUGIN_TYPES: &[&str] = &[
     "counterboreBridge",
     "elephantFootChamfer",
+    "gear",
     "organic",
     "roofBridge",
     "sacrificialLayer",
