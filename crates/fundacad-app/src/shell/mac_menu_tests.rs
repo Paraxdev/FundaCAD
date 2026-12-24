@@ -1,9 +1,30 @@
-use gpui::{MenuItem, TestAppContext};
+use gpui::{Entity, KeyBinding, MenuItem, TestAppContext, VisualTestContext};
 use serde_json::json;
 
 use super::*;
-use crate::overlay::asking;
+use crate::commands::{self, Group};
+use crate::i18n::Label;
+use crate::overlay::{self, asking, toasts};
 use crate::shell::test_app;
+use crate::viewport::Viewport;
+
+fn change(viewport: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        let edit = |d: &mut fundacad_client::Doc| {
+            d.insert("parameters".into(), json!({"width": 12.5}));
+            Ok(())
+        };
+        viewport.update(cx, |v, cx| v.edit(edit, cx)).unwrap();
+    });
+    cx.run_until_parked();
+}
+
+fn press(cx: &mut VisualTestContext, keys: &[&str]) {
+    for key in keys {
+        cx.update(|window, cx| overlay::press(window, cx, key));
+    }
+    cx.run_until_parked();
+}
 
 #[test]
 fn the_app_menu_offers_about_updates_preferences_and_quit() {
@@ -18,20 +39,41 @@ fn the_app_menu_offers_about_updates_preferences_and_quit() {
 }
 
 #[gpui::test]
+fn a_menu_pick_waits_while_a_question_is_open_as_its_key_does(cx: &mut TestAppContext) {
+    let Some((_files, _viewport, cx)) = test_app::open(cx, None) else { return };
+    cx.update(|window, cx| {
+        install(cx);
+        // Bound without a predicate, as the console is, so it reaches through a dialog.
+        commands::register(cx, "console", Label::Key("console.title"), Group::Help, |_, cx| {
+            overlay::toast(cx, overlay::Toast::info("console"))
+        });
+        cx.bind_keys([KeyBinding::new("ctrl-`", Run::new("console"), None)]);
+        drop(overlay::confirm(window, cx, "Sure?", vec![overlay::Choice::plain("Yes")]));
+    });
+    cx.run_until_parked();
+    let before = cx.update(|_, cx| toasts(cx));
+    for id in ["about", "check-updates", "preferences"] {
+        cx.dispatch_action(Run::new(id));
+    }
+    assert_eq!(cx.update(|_, cx| toasts(cx)), before, "nothing ran behind the question");
+    assert!(cx.update(|_, cx| asking(cx)).is_some());
+    cx.dispatch_action(Run::new("console"));
+    assert_eq!(cx.update(|_, cx| toasts(cx)).len(), before.len() + 1);
+
+    press(cx, &["escape"]);
+    cx.dispatch_action(Run::new("about"));
+    let shown = cx.update(|_, cx| toasts(cx));
+    assert!(shown.last().is_some_and(|m| m.starts_with("FundaCAD 2")), "{shown:?}");
+}
+
+#[gpui::test]
 fn quit_asks_about_unsaved_changes_and_only_then(cx: &mut TestAppContext) {
     let Some((_files, viewport, cx)) = test_app::open(cx, None) else { return };
     cx.update(|_, cx| install(cx));
     cx.simulate_keystrokes("cmd-q");
     assert!(cx.update(|_, cx| asking(cx)).is_none(), "nothing to lose");
 
-    cx.update(|_, cx| {
-        let edit = |d: &mut fundacad_client::Doc| {
-            d.insert("parameters".into(), json!({"width": 12.5}));
-            Ok(())
-        };
-        viewport.update(cx, |v, cx| v.edit(edit, cx)).unwrap();
-    });
-    cx.run_until_parked();
+    change(&viewport, cx);
     cx.simulate_keystrokes("cmd-q");
     let (question, choices) = cx.update(|_, cx| asking(cx)).expect("asks first");
     assert!(question.starts_with("Save changes to"), "{question}");
