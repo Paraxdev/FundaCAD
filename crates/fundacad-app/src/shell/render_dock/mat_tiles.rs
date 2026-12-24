@@ -133,7 +133,9 @@ impl Shell {
             let empty = if q.trim().is_empty() { "render.mat.none" } else { "render.mat.noMatch" };
             list.child(hint(t, t_(empty)))
         } else {
-            let tiles: Vec<AnyElement> = shown.iter().filter_map(|m| self.tile_of(t, tab, m, &shown_ids, cx)).collect();
+            let words = |i: usize| shown.get(i).and_then(|m| material::finish_of(m)).map(|f| finish_words(&f));
+            let tile = |(i, m): (usize, &&Value)| self.tile_of(t, tab, m, words(i ^ 1), &shown_ids, cx);
+            let tiles: Vec<AnyElement> = shown.iter().enumerate().filter_map(tile).collect();
             list.child(div().grid().grid_cols(2).gap(px(TILE_GAP)).children(tiles))
         };
         let pane_state = cx.try_global::<mat_library::Pane>();
@@ -174,7 +176,17 @@ impl Shell {
         MaterialCarried { id: id.to_string(), name: material::name_of(m).to_string().into(), color }
     }
 
-    fn tile_of(&self, t: &Theme, tab: &Tab, m: &Value, order: &Rc<Vec<String>>, cx: &App) -> Option<AnyElement> {
+    /// `beside` is the finish of the other tile in the row, both take the room of the longer one so their pictures
+    /// and names line up.
+    fn tile_of(
+        &self,
+        t: &Theme,
+        tab: &Tab,
+        m: &Value,
+        beside: Option<String>,
+        order: &Rc<Vec<String>>,
+        cx: &App,
+    ) -> Option<AnyElement> {
         let id = material::id_of(m)?.to_string();
         let f = material::finish_of(m)?;
         let shown = previews::shown(tab.scope, &id, tab.key_of(&id), cx);
@@ -183,23 +195,31 @@ impl Shell {
         let (vp, bodies, faces) = (self.viewport.clone(), tab.target.bodies.clone(), tab.target.faces.clone());
         let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), order.clone());
         let tile_id = SharedString::from(format!("rd-mat-{id}"));
-        let finish_name = format!("{tile_id}-finish");
+        let (label_name, finish_name) = (format!("{tile_id}-label"), format!("{tile_id}-finish"));
+        let finish =
+            |said: String| text(t, FS_MICRO).flex_none().px(px(S_1)).w_full().text_color(t.text_mute).child(said);
         let el = tile_frame(t, tile_id.clone(), on)
             .relative()
             .h(px(TILE_H))
             // Note: every tile has one height, so the picture gives up the room a finish of two lines needs.
             .child(picture(shown, f.base_color, PICTURE_R, t).w_full().h(px(TILE_PICTURE)).flex_shrink(1.))
             .child(
-                text(t, FS_SMALL).flex_none().px(px(S_1)).w_full().truncate().child(material::name_of(m).to_string()),
-            )
-            .child(
-                text(t, FS_MICRO)
-                    .debug_selector(move || finish_name)
+                text(t, FS_SMALL)
+                    .debug_selector(move || label_name)
                     .flex_none()
                     .px(px(S_1))
                     .w_full()
-                    .text_color(t.text_mute)
-                    .child(finish_words(&f)),
+                    .truncate()
+                    .child(material::name_of(m).to_string()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_start()
+                    .overflow_hidden()
+                    .child(finish(finish_words(&f)).debug_selector(move || finish_name))
+                    .children(beside.map(|said| finish(said).invisible())),
             )
             .when(is_worn, |d| {
                 d.child(

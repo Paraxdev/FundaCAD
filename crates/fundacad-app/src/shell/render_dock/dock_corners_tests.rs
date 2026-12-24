@@ -329,6 +329,23 @@ fn check(tab: Tab, language: &str, cx: &mut VisualTestContext) {
     assert!(gaps.len() > 1 && gaps.iter().all(|g| (g - SECTION_GAP).abs() < 0.6), "{}: {gaps:?}", why("gaps"));
 }
 
+/// The tiles of one row name their materials at one height, however many lines their finishes take.
+fn rows_line_up(language: &str, cx: &mut VisualTestContext) {
+    let ids: Vec<String> = cx.read(|cx| {
+        material::library(vp(cx).read(cx).doc()).iter().filter_map(material::id_of).map(str::to_string).collect()
+    });
+    let mut uneven = 0;
+    for row in ids.chunks(2).filter(|r| r.len() == 2) {
+        let [a, b] = [0, 1].map(|i| {
+            let part = |of: &str| format!("rd-mat-{}{of}", row[i]);
+            [part(""), part("-label"), part("-finish")].map(|name| find(&name, cx).unwrap())
+        });
+        assert_eq!([a[0].top(), a[1].top(), a[2].top()], [b[0].top(), b[1].top(), b[2].top()], "{row:?} in {language}");
+        uneven += usize::from(a[2].size.height != b[2].size.height);
+    }
+    assert!(language != "de" || uneven > 0, "no row has finishes of one and two lines");
+}
+
 #[test]
 fn nothing_leaves_the_docks_corners_and_no_words_are_cut_in_any_language() {
     // The language is one for the process, so the other tests must not see it change.
@@ -385,6 +402,9 @@ fn nothing_leaves_the_docks_corners_and_no_words_are_cut_in_any_language() {
             for tile in [format!("rd-mat-{WORN}"), "rd-mat-matte-plain".into()].iter().filter(|_| is_mat) {
                 let (b, words) = (find(tile, cx).unwrap(), find(&format!("{tile}-finish"), cx).unwrap());
                 assert!(words.bottom() <= b.bottom() - px(S_1), "{tile} in {language}: {words:?} in {b:?}");
+            }
+            if is_mat {
+                rows_line_up(language, cx);
             }
         }
         for key in [
