@@ -327,13 +327,22 @@ pub enum Stop {
 pub struct Reached<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> {
     id: ElementId,
     el: E,
+    claim: bool,
 }
 
 pub fn reached<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static>(
     id: impl Into<ElementId>,
     el: E,
 ) -> Reached<E> {
-    Reached { id: id.into(), el }
+    Reached { id: id.into(), el, claim: false }
+}
+
+impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Reached<E> {
+    /// Takes the keys at this draw.
+    pub fn claim(mut self, claim: bool) -> Self {
+        self.claim = claim;
+        self
+    }
 }
 
 impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> InteractiveElement for Reached<E> {
@@ -346,11 +355,14 @@ impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Sta
 
 impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> RenderOnce for Reached<E> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Reached { id, el } = self;
+        let Reached { id, el, claim } = self;
         if !active() {
             return el;
         }
         let focus = handle(&id, window, cx);
+        if claim {
+            window.focus(&focus, cx);
+        }
         let el = el.track_focus(&focus).children(probe(&focus));
         if ringed(&focus, window) {
             el.shadow(focus_outline(cx.theme()))

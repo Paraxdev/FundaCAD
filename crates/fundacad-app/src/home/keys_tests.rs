@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
+use gpui::{Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
 use crate::files::Files;
@@ -105,4 +105,54 @@ fn the_search_field_reads_in_a_new_language_at_the_next_draw(app: &mut TestAppCo
     settle(cx);
     let shown = cx.update(|_, cx| search.read(cx).presentation().placeholder().to_string());
     assert_eq!(shown, crate::i18n::t("home.search"));
+}
+
+/// Whether Home shows, and whether its versions drawer does.
+fn open_now(cx: &mut VisualTestContext) -> (bool, bool) {
+    cx.update(|_, cx| {
+        let s = cx.global::<super::State>();
+        (s.shown, s.drawer.is_some())
+    })
+}
+
+#[gpui::test]
+fn escape_closes_a_drawer_opened_by_mouse_and_gives_the_keys_to_its_button(app: &mut TestAppContext) {
+    let Some((_, _, _, _, cx)) = home(app, "keys-drawer-mouse") else { return };
+    let at = cx.debug_bounds("home-doc-versions-1").expect("the button").center();
+    cx.simulate_click(at, Modifiers::default());
+    settle(cx);
+    assert_eq!(open_now(cx), (true, true));
+    key(cx, "escape");
+    assert_eq!(open_now(cx), (true, false));
+    assert!(focused_is(cx, "home-doc-versions-1"));
+    key(cx, "escape");
+    assert_eq!(open_now(cx), (false, false));
+}
+
+#[gpui::test]
+fn a_drawer_opened_by_keyboard_closes_on_escape_and_opens_again_on_enter(app: &mut TestAppContext) {
+    let Some((_, _, _, _, cx)) = home(app, "keys-drawer-tab") else { return };
+    tab_to(cx, "tab", "home-doc-versions-1");
+    for _ in 0..2 {
+        key(cx, "enter");
+        assert_eq!(open_now(cx), (true, true));
+        key(cx, "escape");
+        assert_eq!(open_now(cx), (true, false));
+        assert!(focused_is(cx, "home-doc-versions-1"));
+    }
+}
+
+#[gpui::test]
+fn a_drawer_closing_leaves_the_keys_in_the_search(app: &mut TestAppContext) {
+    let Some((_, _, _, _, cx)) = home(app, "keys-drawer-search") else { return };
+    tab_to(cx, "tab", "home-doc-versions-0");
+    key(cx, "enter");
+    cx.update(super::focus_search);
+    settle(cx);
+    key(cx, "escape");
+    assert_eq!(open_now(cx), (true, false));
+    assert!(cx.update(|window, cx| {
+        let search = cx.global::<super::State>().search.as_ref().unwrap().0.clone();
+        gpui::Focusable::focus_handle(&search, cx).is_focused(window)
+    }));
 }

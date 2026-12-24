@@ -120,6 +120,8 @@ struct State {
     news_timer: Option<Task<()>>,
     pictures: thumbs::Shown<Arc<Image>>,
     drawer: Option<drawer::Drawer>,
+    /// The document whose drawer just closed, its Versions button takes the keys at the next draw.
+    drawer_closed: Option<PathBuf>,
     /// Files that failed to open this run, badged on their cards.
     unreadable: HashSet<PathBuf>,
     /// Follows the card Tab reaches.
@@ -151,6 +153,7 @@ pub fn init(cx: &mut App, shown: bool) {
         news_timer: None,
         pictures: Default::default(),
         drawer: None,
+        drawer_closed: None,
         unreadable: HashSet::new(),
         scroll: ScrollHandle::new(),
     });
@@ -227,6 +230,7 @@ pub fn set(cx: &mut App, shown: bool) {
             s.folder = None;
             s.news_timer = None;
             s.drawer = None;
+            s.drawer_closed = None;
         }
     }
     cx.refresh_windows();
@@ -506,8 +510,12 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     let state = cx.global_mut::<State>();
     state.searchable = searchable;
     let claim = std::mem::take(&mut state.claim);
+    let drawer_claim = state.drawer.as_mut().is_some_and(|d| std::mem::take(&mut d.claim));
+    let drawer_closed = state.drawer_closed.take().filter(|_| focus.is_focused(window));
     let search_focused = search.focus_handle(cx).is_focused(window);
-    if searchable && claim {
+    if drawer_claim {
+        window.focus(&focus, cx);
+    } else if searchable && claim {
         search.update(cx, |s, cx| s.focus(window, cx));
     } else if !searchable && (claim || search_focused) {
         window.focus(&focus, cx);
@@ -538,7 +546,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             let unreadable = cx.global::<State>().unreadable.clone();
             let cards = entries.iter().zip(pics).enumerate().map(|(i, (e, pic))| {
                 let b = badge(here.as_deref() == Some(e.path.as_path()), e.missing, unreadable.contains(&e.path));
-                doc_card(t, i, e, pic, now, in_folder, b)
+                let place = CardPlace { in_folder, badge: b, keys: drawer_closed.as_ref() == Some(&e.path) };
+                doc_card(t, i, e, pic, now, place)
             });
             scroll = scroll.child(grid().children(cards));
         } else if has_docs {
@@ -1032,15 +1041,15 @@ fn card_line(t: &Theme, fs: f32) -> Div {
     }
 }
 
-fn doc_card(
-    t: &Theme,
-    i: usize,
-    e: &Entry,
-    pic: Option<Arc<Image>>,
-    now: u64,
+struct CardPlace {
     in_folder: bool,
     badge: Option<&'static str>,
-) -> impl IntoElement {
+    /// Its Versions button takes the keys.
+    keys: bool,
+}
+
+fn doc_card(t: &Theme, i: usize, e: &Entry, pic: Option<Arc<Image>>, now: u64, place: CardPlace) -> impl IntoElement {
+    let CardPlace { in_folder, badge, keys } = place;
     let missing = e.missing;
     let path = e.path.clone();
     let menu_path = e.path.clone();
@@ -1086,17 +1095,21 @@ fn doc_card(
                     .right(px(S_2))
                     .opacity(0.5)
                     .group_hover(CARD_GROUP, |s| s.opacity(1.))
-                    .child(reach::reached(
-                        ("home-doc-versions", i),
-                        icon_button(t, ("home-doc-versions", i), "versions", 26., 14., t.text)
-                            .bg(t.float_bg_solid)
-                            .rounded(px(R_LG))
-                            .tooltip(crate::ui::tooltip::text(i18n::t("home.card.versions")))
-                            .on_click(move |_, _, cx| {
-                                cx.stop_propagation();
-                                drawer::show(cx, drawer_path.clone(), drawer_name.clone(), false);
-                            }),
-                    )),
+                    .child(
+                        reach::reached(
+                            ("home-doc-versions", i),
+                            icon_button(t, ("home-doc-versions", i), "versions", 26., 14., t.text)
+                                .debug_selector(move || format!("home-doc-versions-{i}"))
+                                .bg(t.float_bg_solid)
+                                .rounded(px(R_LG))
+                                .tooltip(crate::ui::tooltip::text(i18n::t("home.card.versions")))
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    drawer::show(cx, drawer_path.clone(), drawer_name.clone(), false);
+                                }),
+                        )
+                        .claim(keys),
+                    ),
             )
         });
     reach::reached(("home-doc", i), el)
