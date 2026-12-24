@@ -110,7 +110,7 @@ pub(super) fn slide(t: &Theme, id: &'static str, frac: f32, set: Setter) -> AnyE
     div().px(px(KNOB)).child(slider(t, id, frac, Some(set))).into_any_element()
 }
 
-/// A colour's swatch with its hex beside it.
+/// A color's swatch with its hex beside it.
 pub(super) fn swatch(t: &Theme, picker: ColourPicker, rgb: u32) -> Div {
     div()
         .flex()

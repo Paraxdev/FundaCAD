@@ -69,7 +69,7 @@ impl MenuItem {
         }
     }
 
-    /// A row that takes something away, in the error colour.
+    /// A row that takes something away, in the error color.
     pub fn danger(mut self) -> Self {
         self.danger = true;
         self
