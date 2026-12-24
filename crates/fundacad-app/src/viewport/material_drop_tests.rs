@@ -2,7 +2,7 @@ use glam::Vec3;
 use gpui::Modifiers;
 use serde_json::json;
 
-use super::{dress, drop_target, face_band, knows, scope_for, DropScope};
+use super::{dress, drop_target, face_band, keeps_own, knows, scope_for, whole_body, DropScope};
 use crate::viewport::material;
 use crate::viewport::pick::Hit;
 use crate::viewport::renderer::WHOLE;
@@ -248,5 +248,242 @@ mod window {
         cx.simulate_keystrokes("escape");
         assert!(cx.update(|_, cx| cx.has_active_drag()));
         cx.simulate_mouse_up(point(px(260.), px(187.)), MouseButton::Left, none);
+    }
+}
+
+#[test]
+fn the_whole_body_takes_the_material_and_loses_its_faces_own_ones() {
+    let (a, b) = (starter(3), starter(5));
+    let mut d = json!({}).as_object().unwrap().clone();
+    material::assign_faces(&mut d, &[("b4".into(), 6), ("b4".into(), 2), ("b9".into(), 6)], Some(&b));
+    whole_body(&mut d, &["b4".into()], "m-gone");
+    assert_eq!(material::body_material(&d, "b4"), None);
+    assert_eq!(material::face_material(&d, "b4", 6), Some(b.clone()));
+    whole_body(&mut d, &["b4".into()], &a);
+    assert_eq!(material::body_material(&d, "b4"), Some(a));
+    assert_eq!(d[material::FACE_KEY], json!({"b9#6": b}));
+}
+
+#[test]
+fn a_face_keeps_its_own_only_when_it_differs_from_what_the_body_gets() {
+    let (a, b) = (starter(3), starter(5));
+    let mut d = json!({}).as_object().unwrap().clone();
+    let bodies = ["b4".to_string()];
+    assert!(!keeps_own(&d, &bodies, &a));
+    material::assign_faces(&mut d, &[("b4".into(), 6)], Some(&a));
+    material::assign_faces(&mut d, &[("b9".into(), 1)], Some(&b));
+    assert!(!keeps_own(&d, &bodies, &a));
+    assert!(keeps_own(&d, &bodies, &b));
+    assert!(keeps_own(&d, &["b9".into()], &a));
+}
+
+mod shell {
+    use gpui::{
+        point, px, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, TestAppContext,
+        VisualTestContext,
+    };
+    use serde_json::{json, Value};
+
+    use super::super::MaterialCarried;
+    use super::starter;
+    use crate::selection::Pick;
+    use crate::shell::test_app::{open, wait};
+    use crate::viewport::material;
+    use crate::viewport::renderer::WHOLE;
+    use crate::viewport::Viewport;
+
+    fn show(v: &Entity<Viewport>, feature: Value, cx: &mut VisualTestContext) {
+        let mut doc = crate::files::new_document();
+        doc.insert(
+            "features".into(),
+            json!([feature, {"id": "f2", "type": "move", "bodies": ["body1"], "dx": 7.0, "dy": -4.0, "dz": 3.0,
+                             "rx": 10.0, "ry": 20.0, "rz": 35.0}]),
+        );
+        cx.simulate_resize(gpui::size(px(1440.), px(1000.)));
+        cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+        wait("the body", cx, |cx| v.read(cx).shows_model() && v.read(cx).message.is_none());
+    }
+
+    fn slanted_box() -> Value {
+        json!({"id": "f1", "type": "box", "length": 30.0, "width": 18.0, "height": 12.0})
+    }
+
+    fn drop_on(v: &Entity<Viewport>, face: u32, id: &str, cx: &mut VisualTestContext) {
+        let carried = MaterialCarried { id: id.into(), name: id.to_string().into(), color: 0x336699 };
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                v.material_aim = Some((0, face));
+                v.material_drop(&carried, cx);
+            })
+        });
+        cx.run_until_parked();
+    }
+
+    fn toasts(cx: &mut VisualTestContext) -> Vec<String> {
+        cx.update(|_, cx| crate::overlay::toasts(cx)).iter().map(ToString::to_string).collect()
+    }
+
+    fn name(id: &str) -> String {
+        material::name_of(&material::entry(None, id).unwrap()).to_string()
+    }
+
+    /// The body's own material and the faces' own ones.
+    fn wears(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> (Option<String>, Value) {
+        cx.update(|_, cx| {
+            let d = v.read(cx).doc().unwrap();
+            let faces = d.get(material::FACE_KEY).cloned().unwrap_or_else(|| json!({}));
+            (material::body_material(d, "body1"), faces)
+        })
+    }
+
+    fn click(selector: &'static str, cx: &mut VisualTestContext) {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let at = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn")).center();
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    fn double_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
+        let (button, modifiers) = (MouseButton::Left, Modifiers::none());
+        for click_count in [1, 2] {
+            cx.simulate_event(MouseDownEvent { position: at, modifiers, button, click_count, first_mouse: false });
+            cx.simulate_event(MouseUpEvent { position: at, modifiers, button, click_count });
+            cx.run_until_parked();
+        }
+    }
+
+    fn undo(cx: &mut VisualTestContext) {
+        cx.update(|window, cx| crate::commands::run("undo", window, cx));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_face_drop_says_so_and_whole_body_is_one_undo_step(app: &mut TestAppContext) {
+        let Some((_files, v, cx)) = open(app, None) else { return };
+        show(&v, slanted_box(), cx);
+        let (a, b) = (starter(3), starter(5));
+        drop_on(&v, 4, &b, cx);
+        drop_on(&v, 2, &a, cx);
+        assert_eq!(toasts(cx).last().unwrap(), &format!("{} went on one face", name(&a)));
+        let dropped = (None, json!({"body1#2": a, "body1#4": b}));
+        assert_eq!(wears(&v, cx), dropped);
+        cx.update(|_, cx| crate::overlay::toast(cx, crate::overlay::Toast::info("x")));
+        click("toast-action", cx);
+        assert_eq!(wears(&v, cx), (Some(a.clone()), json!({})));
+        undo(cx);
+        assert_eq!(wears(&v, cx), dropped);
+    }
+
+    #[gpui::test]
+    fn a_body_drop_over_own_faces_offers_to_clear_them(app: &mut TestAppContext) {
+        let Some((_files, v, cx)) = open(app, None) else { return };
+        show(&v, slanted_box(), cx);
+        let (a, b) = (starter(3), starter(5));
+        drop_on(&v, WHOLE, &a, cx);
+        assert!(toasts(cx).iter().all(|t| !t.contains("faces")), "nothing to say on a clean body");
+        drop_on(&v, 2, &b, cx);
+        drop_on(&v, WHOLE, &a, cx);
+        assert_eq!(toasts(cx).last().unwrap(), "Some faces keep their own material");
+        assert_eq!(wears(&v, cx), (Some(a.clone()), json!({"body1#2": b})));
+        cx.update(|_, cx| {
+            let o = crate::overlay::toasts(cx);
+            assert_eq!(o.len(), 2);
+        });
+        // The newest toast's button is the one drawn last.
+        click("toast-action", cx);
+        assert_eq!(wears(&v, cx), (Some(a.clone()), json!({})));
+        undo(cx);
+        assert_eq!(wears(&v, cx), (Some(a), json!({"body1#2": b})));
+    }
+
+    #[gpui::test]
+    fn a_body_of_one_face_says_nothing(app: &mut TestAppContext) {
+        let Some((_files, v, cx)) = open(app, None) else { return };
+        show(&v, json!({"id": "f1", "type": "sphere", "radius": 11.0}), cx);
+        let a = starter(3);
+        drop_on(&v, 0, &a, cx);
+        assert_eq!(wears(&v, cx), (None, json!({"body1#0": a})));
+        assert_eq!(toasts(cx), Vec::<String>::new());
+    }
+
+    fn pick_face(v: &Entity<Viewport>, face: u32, cx: &mut VisualTestContext) {
+        let pick = Pick::Face { body: "body1".into(), face, point: [0.0; 3], normal: [0.0, 0.0, 1.0] };
+        cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(vec![pick], cx)));
+        cx.run_until_parked();
+    }
+
+    fn apply_tile(id: &str, cx: &mut VisualTestContext) {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let at = cx.debug_bounds(format!("rd-mat-{id}").leak()).expect("the tile").center();
+        double_click(at, cx);
+    }
+
+    #[gpui::test]
+    fn picked_faces_are_told_once_and_the_line_switches_to_the_body(app: &mut TestAppContext) {
+        let Some((_files, v, cx)) = open(app, None) else { return };
+        show(&v, slanted_box(), cx);
+        // Tall, so the tiles stay in sight as "In this document" grows over them.
+        cx.simulate_resize(gpui::size(px(1440.), px(2400.)));
+        cx.update(|window, cx| crate::commands::run("materials", window, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("rd-mat-target").is_none(), "nothing picked, no line");
+        let (a, b, c) = (starter(0), starter(1), starter(2));
+        pick_face(&v, 2, cx);
+        apply_tile(&a, cx);
+        assert_eq!(wears(&v, cx), (None, json!({"body1#2": a})));
+        let once = vec![format!("{} went on one face", name(&a))];
+        assert_eq!(toasts(cx), once);
+        apply_tile(&b, cx);
+        assert_eq!(toasts(cx), once, "once for the selection");
+        pick_face(&v, 4, cx);
+        apply_tile(&c, cx);
+        assert_eq!(toasts(cx).last().unwrap(), &format!("{} went on one face", name(&c)));
+
+        click("rd-mat-to-body", cx);
+        assert!(cx.debug_bounds("rd-mat-to-faces").is_some());
+        apply_tile(&a, cx);
+        assert_eq!(wears(&v, cx), (Some(a.clone()), json!({"body1#2": b, "body1#4": c})));
+        assert_eq!(toasts(cx).last().unwrap(), "Some faces keep their own material");
+
+        click("rd-mat-to-faces", cx);
+        apply_tile(&b, cx);
+        assert_eq!(wears(&v, cx), (Some(a.clone()), json!({"body1#2": b, "body1#4": b})));
+        click("rd-mat-to-body", cx);
+        pick_face(&v, 3, cx);
+        apply_tile(&c, cx);
+        assert_eq!(wears(&v, cx), (Some(a), json!({"body1#2": b, "body1#3": c, "body1#4": b})), "a new pick is faces");
+    }
+
+    #[gpui::test]
+    fn the_ghost_and_the_aim_follow_shift_with_the_pointer_at_rest(app: &mut TestAppContext) {
+        let Some((_files, v, cx)) = open(app, None) else { return };
+        show(&v, slanted_box(), cx);
+        cx.update(|window, cx| crate::commands::run("materials", window, cx));
+        cx.run_until_parked();
+        let tile = cx.debug_bounds(format!("rd-mat-{}", starter(0)).leak()).expect("the tile").center();
+        let view = cx.update(|_, cx| v.read(cx).win.bounds);
+        let over = view.center();
+        let held = |cx: &mut VisualTestContext| {
+            for _ in 0..3 {
+                cx.executor().advance_clock(std::time::Duration::from_millis(50));
+                cx.run_until_parked();
+            }
+            let aim = cx.update(|_, cx| v.read(cx).material_aim.map(|a| a.1 == WHOLE));
+            let chip = [cx.debug_bounds("material-ghost-face"), cx.debug_bounds("material-ghost-body")];
+            (aim, chip.map(|c| c.is_some()))
+        };
+        let none = Modifiers::none();
+        cx.simulate_mouse_down(tile, MouseButton::Left, none);
+        cx.simulate_mouse_move(tile + point(px(-40.), px(0.)), MouseButton::Left, none);
+        cx.simulate_mouse_move(over, MouseButton::Left, none);
+        cx.simulate_mouse_move(over + point(px(1.), px(1.)), MouseButton::Left, none);
+        assert_eq!(held(cx), (Some(false), [true, false]));
+        cx.simulate_modifiers_change(Modifiers::shift());
+        assert_eq!(held(cx), (Some(true), [false, true]));
+        cx.simulate_modifiers_change(none);
+        assert_eq!(held(cx), (Some(false), [true, false]));
+        cx.simulate_mouse_up(over, MouseButton::Left, none);
     }
 }

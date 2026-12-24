@@ -175,6 +175,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         hover,
         repick,
         material_aim,
+        material_told: _,
         push,
         free_picks,
         move_preview,
