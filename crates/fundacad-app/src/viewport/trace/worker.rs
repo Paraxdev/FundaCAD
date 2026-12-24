@@ -712,6 +712,8 @@ impl Loop {
             if let Some(t) = self.tracer.as_mut() {
                 send_bodies(t, &self.wanted.bodies);
                 t.set_environment(Some(feed::environment_of(self.wanted.room)));
+                t.set_cap(self.wanted.cap);
+                self.spent = Duration::ZERO;
             }
         }
     }
@@ -863,6 +865,7 @@ impl Loop {
             s.denoiser = Some(fundacad_tracer::denoise::active_for(w.denoise.tuning.engine));
         });
         self.published = None;
+        self.spent = Duration::ZERO;
         self.trace_since = Some(Instant::now());
         self.tracer = Some(t);
         true

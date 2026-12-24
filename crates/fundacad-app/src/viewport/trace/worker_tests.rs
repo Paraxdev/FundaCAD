@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use super::{create, Cmd, Denoising, Frame, Loop, Run, Shared, PROBE_LIMIT};
 use crate::viewport::trace::limits::{Limits, Side};
 use crate::viewport::trace::prefs::{Denoise, TracerPref};
+use crate::viewport::trace::state::IDLE_DISPOSE_MS;
 
 const CAP: u32 = 1_000_000;
 const LIMIT: u32 = 30;
@@ -59,6 +60,13 @@ fn run_out_of_time(l: &mut Loop) -> Arc<Frame> {
     step_until(l, |f| f.settled)
 }
 
+/// It goes on past the first slices, where a view with no time left would settle.
+fn goes_on(l: &mut Loop) {
+    let first = step_until(l, |f| f.samples > 0 && !f.settled).samples;
+    let later = step_until(l, |f| f.samples > first + 20);
+    assert!(!later.settled);
+}
+
 #[test]
 fn a_view_out_of_time_settles_with_and_without_a_denoise() {
     for denoise in [Denoise::Off, Denoise::Standard] {
@@ -77,4 +85,25 @@ fn a_count_lowered_under_the_samples_taken_settles_the_view() {
     let Some(mut l) = tracing(Denoise::Off) else { return };
     l.take(Cmd::Cap(1));
     assert!(step_until(&mut l, |f| f.settled).samples >= 1);
+}
+
+#[test]
+fn a_new_tracer_gets_the_whole_time_limit() {
+    let Some(mut l) = tracing(Denoise::Standard) else { return };
+    run_out_of_time(&mut l);
+    l.take(Cmd::Run(Run::Off));
+    l.off_since = Instant::now().checked_sub(Duration::from_secs_f64(IDLE_DISPOSE_MS / 1e3 + 1.0));
+    l.step();
+    assert!(l.tracer.is_none() && frame(&l).is_none(), "let go");
+    l.take(Cmd::Run(Run::Trace));
+    goes_on(&mut l);
+}
+
+#[test]
+fn light_held_back_for_a_picture_gets_the_whole_time_limit() {
+    let Some(mut l) = tracing(Denoise::Standard) else { return };
+    run_out_of_time(&mut l);
+    (l.wanted.room.2, l.deferred) = (true, true);
+    l.end_picture();
+    goes_on(&mut l);
 }
