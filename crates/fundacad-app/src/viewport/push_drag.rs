@@ -82,7 +82,8 @@ impl Viewport {
     /// A build that failed whole ends the drag it was the last of.
     pub(super) fn push_refused(&mut self, revision: u64, message: String, cx: &mut Context<Self>) {
         let Some(p) = &mut self.push else { return };
-        if p.grip.press_pull.is_some() && p.sent.first().is_some_and(|(first, _)| revision >= *first) {
+        let own = |(first, last): (&(u64, f64), &(u64, f64))| (first.0..=last.0).contains(&revision);
+        if p.grip.press_pull.is_some() && p.sent.first().zip(p.sent.last()).is_some_and(own) {
             p.why = Some(message);
         }
         if p.released && p.sent.last().is_none_or(|(last, _)| revision >= *last) {
@@ -91,16 +92,22 @@ impl Viewport {
     }
 
     /// Ends a released drag once its last build is in. A distance the engine refused goes back to the last one that
-    /// built, so no broken step stays in History.
+    /// built, so no broken step stays in History, also when something else was edited since.
     pub(super) fn push_settle(&mut self, cx: &mut Context<Self>) {
         let Some(p) = self.push.take() else { return };
         let Some(why) = p.why else { return };
-        if self.undo.open_key() != Some(p.key.as_str()) {
-            return;
-        }
+        let last = self.undo.open_key() == Some(p.key.as_str());
         let still = p.good == p.grip.start;
         let mut doc = p.before;
-        if !still && p.grip.apply(&mut doc, p.good).is_err() {
+        if !last {
+            let Some(now) = self.doc() else { return };
+            doc = now.clone();
+            // The edit since then may have given the press-pull another distance, or taken it out.
+            if p.grip.apply(&mut doc, p.value).is_err() || doc != *now {
+                return;
+            }
+        }
+        if !(last && still) && p.grip.apply(&mut doc, p.good).is_err() {
             return;
         }
         let Some(session) = self.session.as_mut() else { return };
@@ -111,7 +118,15 @@ impl Viewport {
             return self.refuse(e, cx);
         }
         self.win.changes += 1;
-        if still && !p.merged {
+        let gone = still && !p.merged;
+        if !last {
+            self.undo.amend(&p.key, gone, |d| {
+                if let Err(e) = p.grip.apply(d, p.good) {
+                    log::info!("an older step keeps the refused distance: {e}");
+                }
+            });
+            self.chip = None;
+        } else if gone {
             self.undo.take_open(&p.key);
             self.chip = None;
         } else if let Some(c) = self.chip.as_mut() {

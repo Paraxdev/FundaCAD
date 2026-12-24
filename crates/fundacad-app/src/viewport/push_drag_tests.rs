@@ -278,6 +278,60 @@ fn blunt() -> Value {
     ])
 }
 
+fn set_qa(v: &mut Viewport, cx: &mut Context<Viewport>) {
+    v.edit(
+        |d| {
+            d["parameters"]["qa"] = json!(5);
+            Ok(())
+        },
+        cx,
+    )
+    .unwrap();
+}
+
+#[gpui::test]
+fn a_refused_drag_goes_back_also_after_another_edit(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, blunt()) else { return };
+    let before = b.doc();
+    let end = b.find(round_of(6.0, false));
+    let to = b.act(|v, _| v.to_screen(end.point - end.normal * 2.0).unwrap());
+    b.down(end.at);
+    for at in [end.at + (to - end.at) * 0.5, to] {
+        b.cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+    }
+    b.cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    b.cx.update(|_, cx| {
+        b.v.update(cx, |v, cx| {
+            assert!(v.push.is_some(), "the drag still waits for its build");
+            set_qa(v, cx);
+        })
+    });
+    b.built();
+    let mut edited = before.clone();
+    edited["parameters"]["qa"] = json!(5);
+    assert_eq!(b.doc(), edited, "only the later edit stays");
+    let said = b.act(|v, _| v.said.clone()).unwrap_or_default();
+    assert!(said.starts_with("The face stayed where it was: "), "{said}");
+    assert_eq!(b.errors(), Vec::<String>::new());
+    b.act(|v, cx| v.undo(cx));
+    assert_eq!(b.doc(), before);
+    assert!(!b.act(|v, _| v.can_undo()));
+}
+
+#[gpui::test]
+fn a_refused_drag_keeps_the_redo(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, blunt()) else { return };
+    b.act(set_qa);
+    let edited = b.doc();
+    b.act(|v, cx| v.undo(cx));
+    b.built();
+    let end = b.find(round_of(6.0, false));
+    b.drag(&end, -2.0);
+    b.act(|v, _| assert!(v.can_redo() && !v.can_undo()));
+    b.act(|v, cx| v.redo(cx));
+    assert_eq!(b.doc(), edited);
+}
+
 #[gpui::test]
 fn the_faces_of_a_step_file_drag(app: &mut TestAppContext) {
     let Some(mut b) = imported(app, "asm_flat.step") else { return };
