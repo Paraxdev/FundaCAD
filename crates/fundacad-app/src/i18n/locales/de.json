@@ -1243,6 +1243,7 @@
   "light.sun": "Sonnenlicht",
   "light.width": "Breite",
   "measure.escExit": "Esc beendet",
+  "menu.app.quit": "{name} beenden",
   "menu.bar": "Menü",
   "menu.edit": "Bearbeiten",
   "menu.edit.delete": "Löschen",

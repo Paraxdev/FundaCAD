@@ -8,7 +8,7 @@ use crate::motion::{hover_bg, row_bg, Transition};
 use crate::theme::{
     Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, FS_TITLE, R_LG, S_1, S_2, S_3, S_4, W_MEDIUM, W_SEMIBOLD,
 };
-use crate::ui::{solid_card, text};
+use crate::ui::{reach, solid_card, text};
 
 const WIDTH: f32 = 460.;
 
@@ -35,25 +35,33 @@ pub fn modal_wide(
 ) -> Div {
     let mut context = KeyContext::default();
     context.add(crate::commands::MODAL);
+    context.add(reach::OWNS_TAB);
+    let root = focus.clone();
     div().absolute().inset_0().flex().items_center().justify_center().bg(hsla(0., 0., 0., 0.45)).occlude().child(
-        solid_card(t)
-            .id("modal")
-            .track_focus(focus)
-            .key_context(context)
-            .on_key_down(move |e: &KeyDownEvent, window, cx| {
-                if e.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    on_close(window, cx);
-                }
-            })
-            .w(px(width))
-            .max_h(relative(0.9))
-            .bg(t.float_bg_solid)
-            .p(px(S_4))
-            .gap(px(S_3))
-            .child(text(t, FS_TITLE).font_weight(W_SEMIBOLD).child(title.into()))
-            .child(div().flex().flex_col().min_h_0().gap(px(S_2)).child(body))
-            .child(div().flex().justify_end().gap(px(S_2)).pt(px(S_2)).children(buttons)),
+        reach::dialog(
+            focus,
+            solid_card(t)
+                .id("modal")
+                .track_focus(focus)
+                .key_context(context)
+                .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                    if e.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        on_close(window, cx);
+                    } else if let Some(back) = reach::tab(e) {
+                        cx.stop_propagation();
+                        reach::step(Some(&root), back, window, cx);
+                    }
+                })
+                .w(px(width))
+                .max_h(relative(0.9))
+                .bg(t.float_bg_solid)
+                .p(px(S_4))
+                .gap(px(S_3))
+                .child(text(t, FS_TITLE).font_weight(W_SEMIBOLD).child(title.into()))
+                .child(div().flex().flex_col().min_h_0().gap(px(S_2)).child(body))
+                .child(div().flex().justify_end().gap(px(S_2)).pt(px(S_2)).children(buttons)),
+        ),
     )
 }
 
@@ -133,3 +141,7 @@ pub fn choice(
 pub fn note(t: &Theme, s: impl Into<SharedString>) -> Div {
     text(t, FS_SMALL).text_color(t.text_mute).child(s.into())
 }
+
+#[cfg(test)]
+#[path = "modal_tests.rs"]
+mod tests;

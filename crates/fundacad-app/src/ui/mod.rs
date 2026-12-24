@@ -32,6 +32,7 @@ pub mod popover;
 pub mod prefs_card;
 #[allow(dead_code)]
 pub mod rail_button;
+pub mod reach;
 #[allow(dead_code)]
 pub mod rows;
 #[allow(dead_code)]
@@ -88,6 +89,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use gpui_kit::component::input::InputState;
 
 use crate::motion::{self, mix, Transition};
 use crate::theme::{line_normal, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FLOAT_TILE_RADIUS, R_MD};
@@ -210,6 +212,22 @@ pub fn icon(name: &str, size: f32, color: impl Into<Hsla>) -> Div {
 /// `.float-card`: a glass card over the 3D view.
 pub fn float_card(t: &Theme) -> Div {
     solid_card(t).child(frost(FLOAT_RADIUS, 1.))
+}
+
+/// Puts `key`'s line in a cached input's placeholder again once the language is no longer `shown`, and returns the
+/// language it now reads in.
+pub fn follow_language(
+    input: &Entity<InputState>,
+    shown: &str,
+    key: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<String> {
+    let now = crate::i18n::language();
+    (now != shown).then(|| {
+        input.update(cx, |i, cx| i.set_placeholder(crate::i18n::t(key), window, cx));
+        now
+    })
 }
 
 /// A card that sets its own opaque background, so nothing behind it needs a blur.

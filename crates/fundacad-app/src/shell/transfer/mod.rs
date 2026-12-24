@@ -226,21 +226,9 @@ impl Shell {
         Some(card.on_key_down(cx.listener(Self::modal_key)))
     }
 
-    /// Enter runs Export from anywhere in the dialog, its text fields included. Tab stays inside it.
+    /// Enter runs Export from anywhere in the dialog but Cancel and More options, its text fields included.
     fn modal_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
-        if k.key == "tab" && self.export_dialog().is_some() && !(k.modifiers.control || k.modifiers.alt) {
-            cx.stop_propagation();
-            if k.modifiers.shift {
-                window.focus_prev(cx);
-            } else {
-                window.focus_next(cx);
-            }
-            if !self.transfer.focus.contains_focused(window, cx) {
-                window.focus(&self.transfer.focus, cx);
-            }
-            return;
-        }
         let ready = matches!(&self.transfer.modal, Some(Modal::Export(d)) if d.ready());
         if ready && k.key == "enter" && !k.modifiers.modified() && !e.is_held {
             cx.stop_propagation();

@@ -14,6 +14,7 @@ use crate::commands::{register, Group};
 use crate::i18n::{t, Label};
 use crate::overlay::{toast, Toast};
 use crate::theme::{ActiveTheme as _, FLOAT_RADIUS, R_SM};
+use crate::ui::tokens::focus_inset;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Panel {
@@ -117,8 +118,6 @@ pub fn held(region: Region, handle: &FocusHandle, window: &Window, cx: &mut App)
     r.shown.push(region);
     r.handles.insert(region, handle.clone());
     let ringed = r.ringed == Some(region) && handle.is_focused(window);
-    let theme = cx.theme();
-    let (width, accent) = (theme.focus_ring_width, theme.accent);
     let ring = div().absolute().inset_0();
     if !ringed {
         return ring;
@@ -128,7 +127,7 @@ pub fn held(region: Region, handle: &FocusHandle, window: &Window, cx: &mut App)
         Region::Menubar => R_SM,
         _ => FLOAT_RADIUS,
     };
-    ring.border(px(width)).border_color(accent).rounded(px(radius)).squircle().debug_selector(|| "ring".into())
+    ring.rounded(px(radius)).squircle().shadow(vec![focus_inset(cx.theme())]).debug_selector(|| "ring".into())
 }
 
 fn own_handle(region: Region, cx: &mut App) -> FocusHandle {

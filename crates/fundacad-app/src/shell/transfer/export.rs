@@ -37,6 +37,7 @@ pub(super) struct ExportDialog {
     pub(super) surface: Entity<InputState>,
     pub(super) normal: Entity<InputState>,
     pub(super) edge: Entity<InputState>,
+    pub(super) scroll: ScrollHandle,
     _typed: Vec<Subscription>,
 }
 
@@ -152,6 +153,7 @@ impl Shell {
             surface,
             normal,
             edge,
+            scroll: ScrollHandle::new(),
             _typed,
             bodies,
             before,

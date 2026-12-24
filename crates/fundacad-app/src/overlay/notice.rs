@@ -85,7 +85,7 @@ impl super::Overlay {
 /// `.notice-slot`: the title bar's free middle, `flex: 1; min-width: 0`, the notice centred in it when there is one.
 pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
     use crate::theme::{FLOAT_CHIP_RADIUS, FS_SMALL, R_PILL, S_1, S_2, S_3, W_MEDIUM};
-    use crate::ui::tokens::{css_shadow, Fc1Colors as _, FOCUS_GAP, FOCUS_RING};
+    use crate::ui::tokens::focus_outline;
     use gpui::prelude::FluentBuilder as _;
     use gpui::*;
     let slot = div().flex_1().min_w_0().h_full().flex().items_center().justify_center();
@@ -167,7 +167,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
     });
     let close = n.stays.then(|| {
         let shut = overlay.downgrade();
-        let ring = vec![css_shadow(0., 0., 0., FOCUS_GAP, t.bg), css_shadow(0., 0., 0., FOCUS_RING, t.accent_glow())];
+        let ring = focus_outline(t);
         crate::ui::icon_button(t, "error-notice-dismiss", "close", 24., 12., t.text_dim)
             .debug_selector(|| "error-notice-dismiss".into())
             .tab_index(0)
