@@ -255,6 +255,11 @@ pub(crate) fn draw_list(
     let opaque = order.iter().filter(|&&i| solid(i)).map(|&i| (i, Draw::Shaded));
     let glass = order.iter().filter(|&&i| clear(i)).flat_map(|&i| [(i, Draw::GlassTint), (i, Draw::GlassLight)]);
     opaque.chain(glass).collect()
+/// Turns the solid bodies round. The studio's test lets an equal depth through, so of two faces in one place the body
+/// drawn last shows, which stays the one that comes first in the order.
+fn last_wins(list: &mut [(usize, Draw)]) {
+    let solid = list.iter().take_while(|(_, d)| *d == Draw::Shaded).count();
+    list[..solid].reverse();
 }
 
 /// three.js's transparent list order: the body whose box middle lies deepest in the view first, its z after the
@@ -2157,6 +2162,15 @@ impl Renderer {
         let clear = self.clear();
         // Refracting glass reads the solid scene, so the pass stops after the solid bodies, copies them out and goes on.
         let stages: &[Stage] = if refracts { &[Stage::Solid, Stage::Glass] } else { &[Stage::All] };
+        // The lit shader is the dearest there is, so the depth goes first and it runs only for what is seen.
+        let filled = overlay.look.studio.is_some()
+            && self.studio().is_some()
+            && overlay.clip.is_none()
+            && frame.draws.iter().flatten().any(|(_, _, glass)| !glass);
+        if filled {
+            self.draw_depth(encoder, overlay, frame);
+            super::pass_time::mark(encoder, "depth fill");
+        }
         for (k, stage) in stages.iter().enumerate() {
             if *stage == Stage::Glass {
                 let refract = self.studio.as_ref().expect("refraction needs the studio").refract();
@@ -2189,11 +2203,11 @@ impl Renderer {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &targets.depth,
                     depth_ops: Some(wgpu::Operations {
-                        load: if k == 0 { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
+                        load: if k == 0 && !filled { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
                         store: kept,
                     }),
                     stencil_ops: Some(wgpu::Operations {
-                        load: if k == 0 { wgpu::LoadOp::Clear(0) } else { wgpu::LoadOp::Load },
+                        load: if k == 0 && !filled { wgpu::LoadOp::Clear(0) } else { wgpu::LoadOp::Load },
                         store: kept,
                     }),
                 }),
@@ -2541,9 +2555,12 @@ impl Renderer {
                     .map(|(slot, r, _)| (*slot, r.clone()))
             };
             let refract = studio.filter(|_| stage == Stage::Glass).and_then(|s| s.refract().glass(pass));
-            for (i, draw) in
-                draw_list(&f.order, |i| parts(i, false).next().is_some(), |i| parts(i, true).next().is_some())
-            {
+            let mut list =
+                draw_list(&f.order, |i| parts(i, false).next().is_some(), |i| parts(i, true).next().is_some());
+            if studio.is_some() {
+                last_wins(&mut list);
+            }
+            for (i, draw) in list {
                 let body = &self.bodies[i];
                 if body.index_count == 0 || (studio.is_some() && overlay.unseen(i)) || !stage.draws(draw) {
                     continue;

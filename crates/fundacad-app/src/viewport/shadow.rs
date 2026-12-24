@@ -622,11 +622,7 @@ impl StudioGpu {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: targets.depth,
                     depth_write_enabled: Some(write),
-                    depth_compare: Some(if write {
-                        wgpu::CompareFunction::Less
-                    } else {
-                        wgpu::CompareFunction::LessEqual
-                    }),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: Default::default(),
                     bias,
                 }),
