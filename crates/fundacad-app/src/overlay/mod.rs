@@ -193,7 +193,6 @@ pub fn menu_open(cx: &App) -> bool {
 }
 
 /// Opens the menu bar's menu at `i`, File first.
-#[cfg_attr(not(feature = "shot"), allow(dead_code, reason = "the shot feature drives it"))]
 pub fn open_bar(window: &mut Window, cx: &mut App, i: usize) {
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| o.open_bar(i, window, cx));

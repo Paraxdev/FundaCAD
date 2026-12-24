@@ -15,7 +15,7 @@ use crate::ui::{float_card, icon, text};
 
 impl Shell {
     /// The Sketch Palette, which takes History's place while sketching. None while not sketching.
-    pub(super) fn sketch_palette(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn sketch_palette(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let v = self.viewport.read(cx);
         let (_, _, construction) = v.sketch_rail()?;
         let palette = v.sketch_palette();
@@ -126,7 +126,8 @@ impl Shell {
         }
         let card = motion::glass_in("sketch-palette-in", card);
         let measure = super::value_popup::room::measure_box("palette", super::value_popup::room::Side::Right);
-        Some(div().flex_none().relative().child(card).child(measure).into_any_element())
+        let card = super::regions::around(super::regions::Region::Palette, card.into_any_element(), window, cx);
+        Some(card.relative().child(measure).into_any_element())
     }
 }
 

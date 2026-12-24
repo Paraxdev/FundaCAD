@@ -803,7 +803,8 @@ impl Shell {
             }
             return;
         }
-        if !self.focus.is_focused(window) || self.source.is_none() || self.view_ctl.history_hidden {
+        let ours = self.focus.is_focused(window) || super::regions::on(super::regions::Region::History, window, cx);
+        if !ours || self.source.is_none() || self.view_ctl.history_hidden {
             return;
         }
         // The sketch palette takes History's place.

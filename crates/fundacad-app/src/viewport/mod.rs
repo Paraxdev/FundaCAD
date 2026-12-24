@@ -173,6 +173,7 @@ mod sketching;
 #[cfg(test)]
 #[path = "status_tests.rs"]
 mod status_tests;
+mod steps;
 mod stream;
 #[cfg(test)]
 #[path = "stream_tests.rs"]

@@ -739,6 +739,11 @@ impl Render for StressPanel {
             .child(div().id("stress-body").flex().flex_col().min_h_0().overflow_y_scroll().child(body))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()))
             .children(foot);
-        div().absolute().top(px(top)).right(px(right)).child(glass_in("stress-in", card)).into_any_element()
+        let region = super::regions::Region::Panel(super::regions::Panel::Stress);
+        super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx)
+            .absolute()
+            .top(px(top))
+            .right(px(right))
+            .into_any_element()
     }
 }

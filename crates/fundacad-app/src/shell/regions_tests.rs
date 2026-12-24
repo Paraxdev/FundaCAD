@@ -1,0 +1,178 @@
+use std::sync::Arc;
+
+use fundacad_client::Body;
+use gpui::{point, px, size, AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use std::prelude::v1::test;
+
+use super::{current, next, Panel, Region};
+use crate::commands::{self, run};
+use crate::shell::Shell;
+use crate::viewport::inspecting::Card;
+use crate::viewport::Viewport;
+
+pub(in crate::shell) type Opened<'a> = (Entity<Viewport>, Entity<Shell>, &'a mut VisualTestContext);
+
+/// The shell with every command of the app and no document, none of which needs an engine.
+pub(in crate::shell) fn bare(app: &mut TestAppContext) -> Opened<'_> {
+    app.executor().allow_parking();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::settings::init(cx);
+        crate::i18n::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), vec![], cx);
+        crate::theme::kit::bind(cx);
+        crate::overlay::init(cx);
+        crate::prefs::install(cx);
+        commands::bind(cx);
+        crate::diag::init(cx);
+        crate::home::init(cx, false);
+        crate::files::set_startup(cx, None);
+    });
+    let vp = app.new(|_| Viewport::new());
+    let mut made = None;
+    let (_, cx) = app.add_window_view(|window, cx| {
+        let shell = cx.new(|cx| Shell::new(vp.clone(), crate::document::Document::named("keys".into()), window, cx));
+        made = Some(shell.clone());
+        gpui_kit::base::Root::new(shell, window, cx)
+    });
+    cx.simulate_resize(size(px(1600.), px(1100.)));
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    (vp, made.unwrap(), cx)
+}
+
+/// `bare` with a document open and `bodies` in it, None where no engine is built.
+pub(in crate::shell) fn with_bodies(
+    app: &mut TestAppContext,
+    doc: fundacad_client::Doc,
+    bodies: Vec<Body>,
+) -> Option<Opened<'_>> {
+    if fundacad_client::WorkerCommand::locate().is_err() {
+        eprintln!("skipped: no fundacad-engine");
+        return None;
+    }
+    let (vp, shell, cx) = bare(app);
+    cx.update(|_, cx| {
+        vp.update(cx, |v, cx| {
+            v.open_doc(doc, cx).unwrap();
+            v.put_bodies(bodies.into_iter().map(Arc::new).collect(), cx);
+        })
+    });
+    cx.run_until_parked();
+    Some((vp, shell, cx))
+}
+
+fn at(cx: &mut VisualTestContext) -> Option<Region> {
+    cx.update(|window, _| current(window))
+}
+
+fn press(cx: &mut VisualTestContext, keys: &str) -> Option<Region> {
+    cx.simulate_keystrokes(keys);
+    cx.run_until_parked();
+    at(cx)
+}
+
+fn go(cx: &mut VisualTestContext, id: &'static str) -> Option<Region> {
+    cx.update(|window, cx| run(id, window, cx));
+    cx.run_until_parked();
+    at(cx)
+}
+
+fn said(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|_, cx| crate::overlay::toasts(cx).iter().map(|s| s.to_string()).collect())
+}
+
+#[test]
+fn the_next_part_follows_the_screen_order_and_wraps_even_from_a_part_that_closed() {
+    let light = Region::Panel(Panel::Light);
+    let shown = [Region::History, Region::Menubar, Region::Model, light];
+    let walk = |from, back| next(&shown, from, back);
+    assert_eq!(walk(None, false), Some(Region::Menubar));
+    assert_eq!(walk(None, true), Some(Region::History));
+    assert_eq!(walk(Some(Region::Menubar), false), Some(Region::Model));
+    assert_eq!(walk(Some(Region::Model), false), Some(light));
+    assert_eq!(walk(Some(Region::History), false), Some(Region::Menubar));
+    assert_eq!(walk(Some(Region::Menubar), true), Some(Region::History));
+    assert_eq!(walk(Some(Region::Panel(Panel::Tool)), false), Some(light));
+    assert_eq!(walk(Some(Region::Panel(Panel::Stress)), true), Some(light));
+    assert_eq!(next(&[], None, false), None);
+}
+
+#[test]
+fn f6_walks_the_parts_on_screen_both_ways_and_a_press_takes_the_ring_off() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    assert_eq!((at(cx), cx.debug_bounds("ring")), (None, None));
+    let forward: Vec<_> = (0..6).map(|_| press(cx, "f6").unwrap()).collect();
+    let round = [Region::Menubar, Region::Tools, Region::Items, Region::Model, Region::History, Region::Menubar];
+    assert_eq!(forward, round);
+    let back: Vec<_> = (0..5).map(|_| press(cx, "shift-f6").unwrap()).collect();
+    assert_eq!(back, [Region::History, Region::Model, Region::Items, Region::Tools, Region::Menubar]);
+
+    press(cx, "f6 f6 f6");
+    let ring = cx.debug_bounds("ring").expect("the model wears the ring");
+    assert!(ring.size.width > px(1000.) && ring.size.height > px(600.), "{ring:?}");
+    cx.simulate_mouse_down(point(px(800.), px(620.)), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("ring"), None);
+}
+
+#[test]
+fn an_open_panel_joins_the_walk_and_a_closed_one_is_skipped() {
+    let mut app = TestAppContext::single();
+    let (v, shell, cx) = bare(&mut app);
+    assert_eq!(go(cx, "go-panels"), None);
+    assert_eq!(said(cx), ["No panel is open"]);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_card(Some(Card::Interference), cx)));
+    cx.run_until_parked();
+    let card = Some(Region::Panel(Panel::Inspect));
+    assert_eq!(go(cx, "go-panels"), card);
+    assert_eq!(press(cx, "shift-f6"), Some(Region::Model));
+    assert_eq!(press(cx, "f6"), card);
+    assert_eq!(press(cx, "f6"), Some(Region::History));
+
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| v.open_card(None, cx));
+        shell.update(cx, |s, cx| {
+            s.view_ctl.toggle_items();
+            cx.notify();
+        })
+    });
+    for _ in 0..40 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(50));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    assert_eq!(go(cx, "go-tools"), Some(Region::Tools));
+    assert_eq!(press(cx, "f6"), Some(Region::Model), "Items is folded away");
+    assert_eq!(go(cx, "go-items"), Some(Region::Items), "Go to brings it back");
+    assert!(cx.update(|_, cx| !shell.read(cx).view_ctl.items_hidden));
+}
+
+#[test]
+fn the_menu_bar_opens_its_first_menu_by_key() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    assert_eq!(go(cx, "go-menubar"), Some(Region::Menubar));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| crate::overlay::menu_open(cx)), "Enter opens the first menu");
+}
+
+#[test]
+fn home_leaves_only_the_menu_bar_and_itself() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    go(cx, "home");
+    for _ in 0..20 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(50));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    let first = press(cx, "f6");
+    let walk: Vec<_> = std::iter::once(first).chain((0..2).map(|_| press(cx, "f6"))).collect();
+    let (m, h) = (Some(Region::Menubar), Some(Region::Home));
+    assert!(walk == [m, h, m] || walk == [h, m, h], "{walk:?}");
+    go(cx, "go-items");
+    assert_eq!(said(cx), ["Items is not on screen"]);
+}

@@ -31,6 +31,7 @@ mod radial_size;
 pub(crate) mod rail;
 mod rail_menu;
 pub(crate) mod ref_image;
+pub(crate) mod regions;
 #[cfg(test)]
 #[path = "remembered_tests.rs"]
 mod remembered_tests;
@@ -62,10 +63,11 @@ use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use crate::document::{self, Document, Target};
-use crate::theme::{self, ActiveTheme as _, FLOAT_GAP, UI_FONT};
+use crate::theme::{self, ActiveTheme as _, FLOAT_GAP, S_1, UI_FONT};
 use crate::ui::frost_flush;
 use crate::viewport::Viewport;
 pub use params::OpenParameters;
+use regions::{Panel, Region};
 pub use transfer::{import_as_new, take_drop};
 use value_popup::room::Side;
 
@@ -94,6 +96,8 @@ pub struct Shell {
     items: items::ItemsState,
     timeline: timeline::Timeline,
     focus: FocusHandle,
+    /// The Geometry tab's, so Delete and F2 leave the Items tree alone from there.
+    geo_focus: FocusHandle,
     bench: crate::workbench::Bench,
     params: Entity<params::ParamsPanel>,
     transfer: transfer::Transfer,
@@ -224,6 +228,7 @@ impl Shell {
         })
         .detach();
         view_controls::install(&viewport, cx);
+        regions::install(cx.weak_entity(), cx);
         render_dock::install(&viewport, cx);
         canvas_menu::install(&viewport, window, cx);
         value_popup::install(&viewport, window, cx);
@@ -249,6 +254,7 @@ impl Shell {
             items: items::ItemsState::new(cx),
             timeline: timeline::Timeline::restored(),
             focus: cx.focus_handle(),
+            geo_focus: cx.focus_handle(),
             bench,
             params,
             transfer: transfer::Transfer::new(cx),
@@ -427,6 +433,7 @@ impl Render for Shell {
         let gap = px(FLOAT_GAP);
         render_dock::value_field::sweep(cx);
         render_dock::ramp_editor::sweep(cx);
+        regions::begin_frame(cx);
         self.ensure_fields(window, cx);
         self.suppressible.set(!self.picked_steps(cx).is_empty());
         self.viewport.update(cx, |v, cx| {
@@ -436,8 +443,29 @@ impl Render for Shell {
         if self.workspace(cx) == crate::viewport::studio::Workspace::Render {
             render_dock::ensure_search(&self.viewport.clone(), window, cx);
         }
-        let dock = self.render_dock(t, cx);
+        let dock = self.render_dock(t, window, cx);
 
+        let items = (!self.view_ctl.items_hidden).then(|| {
+            let card = self.items_card(t, window, cx).key_context(regions::context(Region::Items));
+            card.child(match self.items_tab {
+                1 => regions::mark_by(Region::Items, &self.geo_focus, window, cx),
+                _ => regions::held(Region::Items, &self.items.focus, window, cx),
+            })
+        });
+        let cards = [
+            (Panel::Tool, self.tool_card(t, window, cx)),
+            (Panel::SketchMirror, self.mirror_card(t, cx)),
+            (Panel::Reference, self.ref_image_card(t, cx)),
+            (Panel::Light, self.light_card(t, cx)),
+        ];
+        let cards: Vec<Div> = cards
+            .into_iter()
+            .filter_map(|(p, card)| Some(regions::around(Region::Panel(p), card?, window, cx)))
+            .collect();
+        let rail = self
+            .tool_rail(t, window, cx)
+            .key_context(regions::context(Region::Tools))
+            .child(regions::mark(Region::Tools, window, cx).inset(-px(S_1)));
         let left = div()
             .absolute()
             .top(gap)
@@ -465,14 +493,11 @@ impl Render for Shell {
                         .absolute()
                         .size_full(),
                     )
-                    .children((!self.view_ctl.items_hidden).then(|| self.items_card(t, window, cx)))
-                    .children(self.tool_card(t, window, cx))
-                    .children(self.mirror_card(t, cx))
-                    .children(self.ref_image_card(t, cx))
-                    .children(self.light_card(t, cx)),
+                    .children(items)
+                    .children(cards),
             )
-            .child(self.tool_rail(t, window, cx));
-        let palette = self.sketch_palette(t, cx);
+            .child(rail);
+        let palette = self.sketch_palette(t, window, cx);
         if palette.is_some() || self.view_ctl.history_hidden {
             value_popup::room::set_box("history", Side::Right, None);
         }
@@ -480,6 +505,7 @@ impl Render for Shell {
             value_popup::room::set_box("palette", Side::Right, None);
         }
         let card = if palette.is_some() { None } else { self.inspect_card(t, cx) };
+        let card = card.map(|c| regions::around(Region::Panel(Panel::Inspect), c, window, cx));
         if card.is_none() {
             params::place::set_card_h(None);
             value_popup::room::set_card(None);
@@ -542,6 +568,8 @@ impl Render for Shell {
                 Some(p) => Some(p),
                 None => (!self.view_ctl.history_hidden).then(|| {
                     self.history_card(t, window, cx)
+                        .key_context(regions::context(Region::History))
+                        .child(regions::mark(Region::History, window, cx))
                         .child(value_popup::room::measure_box("history", Side::Right))
                         .into_any_element()
                 }),
@@ -573,6 +601,9 @@ impl Render for Shell {
         if window.focused(cx).is_none() || render_dock::focus_lost(&self.viewport, window, cx) {
             window.focus(&self.focus, cx);
         }
+        let stage = self.viewport.update(cx, |v, cx| v.canvas_focus(cx));
+        let stage_ring = regions::held(Region::Model, &stage, window, cx);
+        let menu_ring = regions::mark(Region::Menubar, window, cx);
         let params = self.params.clone();
         let files = self.bench.files.read(cx);
         (self.doc.name, self.doc.dirty) = (files.name(), files.dirty());
@@ -582,6 +613,7 @@ impl Render for Shell {
             .key_context(crate::commands::key_context(cx))
             .on_action(crate::commands::on_run)
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
+            .capture_any_mouse_down(|_, _, cx| regions::pressed(cx))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if render_dock::value_field::key(&ev.keystroke, cx)
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
@@ -600,7 +632,7 @@ impl Render for Shell {
             .font_family(UI_FONT)
             .bg(t.bg)
             .text_color(t.text)
-            .child(self.titlebar(t, cx))
+            .child(self.titlebar(t, menu_ring, cx))
             .child(
                 div()
                     .flex_1()
@@ -612,7 +644,14 @@ impl Render for Shell {
                             .flex_1()
                             .min_w_0()
                             .relative()
-                            .child(div().absolute().size_full().child(self.viewport.clone()))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .size_full()
+                                    .key_context(regions::context(Region::Model))
+                                    .child(self.viewport.clone())
+                                    .child(stage_ring),
+                            )
                             .children(self.combs_layer(cx))
                             .child(left)
                             .child(right)

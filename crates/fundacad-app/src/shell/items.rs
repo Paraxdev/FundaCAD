@@ -227,7 +227,7 @@ pub(super) struct ItemsState {
     list: ScrollHandle,
     /// The row the list scrolls to when it next draws.
     reveal: Cell<Option<String>>,
-    focus: FocusHandle,
+    pub(super) focus: FocusHandle,
     pub(super) geo: GeoState,
     /// The view's picks the rows last followed, its selection's revision and its light.
     followed: (u64, Option<String>),

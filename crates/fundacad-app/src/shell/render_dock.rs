@@ -680,7 +680,7 @@ impl Shell {
     }
 
     /// The dock beside the stage, None while it is put away.
-    pub(super) fn render_dock(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_dock(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let sketching = self.viewport.read(cx).sketching();
         let workspace = self.workspace(cx);
         RESERVED.set(0.);
@@ -744,6 +744,8 @@ impl Shell {
                 .text_color(t.text)
                 .child(div().flex().flex_none().border_b_1().border_color(t.line).children(tabs))
                 .children(body)
+                .key_context(super::regions::context(super::regions::Region::Render))
+                .child(super::regions::mark(super::regions::Region::Render, window, cx))
                 .into_any_element(),
         )
     }
