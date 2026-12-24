@@ -1,9 +1,7 @@
 //! A material's node graph, the `surfaceGraph` key of its library entry: `{nodes: [{id, type, params, in, x, y,
-//! muted}], output}`, where `in` maps an input to what feeds it, a node's id for its first output and `id:output` for
-//! a further one (shader_outputs.rs).
-//! The Material node holds no params of its own, its unlinked inputs are the material's fields, so the panel
-//! and the node editor edit the same values. A material without a graph reads as the implicit Material node wired
-//! to the Material Output, and a graph edited back to that shape leaves the entry.
+//! muted}], output}`. `in` maps an input to the node that feeds it, `id:output` past its first output.
+//! The Material node holds no params, its unlinked inputs are the material's own fields. Without a graph a material
+//! reads as that node wired to the Material Output, and a graph edited back to that shape leaves the entry.
 
 #[cfg(test)]
 #[path = "shader_graph_tests.rs"]
