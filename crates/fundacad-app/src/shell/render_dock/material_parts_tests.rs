@@ -188,3 +188,15 @@ fn a_library_longer_than_the_menu_is_offered_in_parts() {
     let got = got.borrow().clone();
     assert!(["m13", "m14"].contains(&got.as_str()), "the second part starts past the first twelve: {got}");
 }
+
+#[test]
+fn the_keys_pick_from_the_menu_the_mix_chip_opens() {
+    let mut app = TestAppContext::single();
+    let lib = json!([entry("steel", "Steel", "#8f959b"), entry("paint", "Paint", "#e0b020")]);
+    let Some(mut r) = rig(&mut app, lib) else { return };
+    r.pick("steel");
+    r.click("rd-mat-mix");
+    r.keys(&["down", "enter"]);
+    assert!(!r.cx.read(overlay::menu_open));
+    assert!(made_of(&r.graph("steel")).is_some());
+}
