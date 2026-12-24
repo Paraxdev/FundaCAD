@@ -971,7 +971,7 @@ pub struct Renderer {
     body_stride: u64,
     body_uniforms: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
     body_uniform_bytes: Vec<u8>,
-    edge_rows: super::edge_rows::EdgeRows,
+    pub(super) edge_rows: super::edge_rows::EdgeRows,
     bodies: Vec<GpuBody>,
     scene_revision: u64,
     /// Uploaded bodies the scene no longer leads with while a budgeted upload is part way.
@@ -1754,10 +1754,14 @@ impl Renderer {
         let reaches = |i: usize| {
             let faces = overlay.face_graphs.get(i).into_iter().flatten();
             let of = |p: &super::shader_program::Program| fundacad_tracer::wear::reach(p.used());
-            overlay.graphs.get(i).into_iter().chain(faces).map(of).any(|r| r != [0.0; 2])
+            let all = overlay.graphs.get(i).into_iter().chain(faces).map(of);
+            all.fold([0.0f32; 2], |m, r| [m[0].max(r[0]), m[1].max(r[1])])
         };
-        let wearing: Vec<_> =
-            (0..self.bodies.len()).filter(|i| studio && reaches(*i)).map(|i| self.bodies[i].source.clone()).collect();
+        let wearing: Vec<_> = (0..self.bodies.len())
+            .filter(|_| studio)
+            .map(|i| (self.bodies[i].source.clone(), reaches(i)))
+            .filter(|(_, r)| *r != [0.0; 2])
+            .collect();
         if self.edge_rows.prepare(&self.device, &self.queue, &wearing, self.still) {
             self.body_uniforms = None;
         }

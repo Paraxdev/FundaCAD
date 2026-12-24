@@ -283,11 +283,51 @@ fn g_box(p: vec3f, lo: vec3f, hi: vec3f) -> f32 {
   let gap = max(max(lo - p, p - hi), vec3f(0.0));
   return dot(gap, gap);
 }
+fn g_near(p: vec3f, n: vec3f, a: vec4f, b: vec4f, inner: bool, best: f32) -> f32 {
+  let d = g_gap(p, n, a.xyz, b.xyz, b.w, inner);
+  if (d >= best) { return best; }
+  if (inner) {
+    g_inner_a = vec4f(a.xyz, b.w);
+    g_inner_b = b.xyz;
+  } else {
+    g_outer_a = vec4f(a.xyz, b.w);
+    g_outer_b = b.xyz;
+  }
+  return d;
+}
+// The same from the cell `p` lies in, wear_cells.rs, false where it holds none and the tree has to be walked.
+fn graph_wear_cell(p: vec3f, n: vec3f, base: u32, reach: vec2f) -> bool {
+  let at = graph_edge(base + 1u);
+  let size = graph_edge(base + 2u);
+  var q = (p - at.yzw) / max(size.x, 1e-12);
+  if (at.x < 0.5 || any(reach > size.yz) || any(q < vec3f(0.0)) || any(q >= vec3f(1.0))) { return false; }
+  var held = at.x;
+  for (var k = 0u; k < 9u && held > 0.0; k++) {
+    q *= 4.0;
+    let c = min(vec3u(q), vec3u(3u));
+    q -= vec3f(c);
+    held = graph_edge(base + u32(held) + c.y + 4u * c.z)[c.x];
+  }
+  if (held >= 0.0) { return false; }
+  var i = base + u32(-held);
+  let count = vec2u(graph_edge(i).xy);
+  var best = reach.x;
+  i += 1u;
+  for (var k = 0u; k < count.x + count.y; k++) {
+    let inner = k >= count.x;
+    if (k == count.x) { best = reach.y; }
+    let b = graph_edge(i + 1u);
+    if (b.w < G_ROUND * select(reach.x, reach.y, inner)) { best = g_near(p, n, graph_edge(i), b, inner, best); }
+    i += 2u;
+  }
+  return true;
+}
 // Finds the edges the program's Edge and Occlusion instructions measure to, once per shaded point. The rows from
 // `base` are wear.rs's, read by the host's graph_edge(i); `reach` is how far to look for outer and inner ones.
 fn graph_wear(p: vec3f, n: vec3f, base: u32, reach: vec2f) {
   g_outer_a = vec4f(0.0, 0.0, 0.0, -1.0);
   g_inner_a = g_outer_a;
+  if (graph_wear_cell(p, n, base, reach)) { return; }
   let ends = graph_edge(base);
   for (var side = 0u; side < 2u; side++) {
     let far = select(reach.x, reach.y, side == 1u);
@@ -325,17 +365,7 @@ fn graph_wear(p: vec3f, n: vec3f, base: u32, reach: vec2f) {
         let r = min(b.w, most);
         if (g_box(p, a.xyz, b.xyz) > best * best + r * r) { i = u32(a.w); }
       } else if (b.w < most) {
-        let d = g_gap(p, n, a.xyz, b.xyz, b.w, side == 1u);
-        if (d < best) {
-          best = d;
-          if (side == 0u) {
-            g_outer_a = vec4f(a.xyz, b.w);
-            g_outer_b = b.xyz;
-          } else {
-            g_inner_a = vec4f(a.xyz, b.w);
-            g_inner_b = b.xyz;
-          }
-        }
+        best = g_near(p, n, a, b, side == 1u, best);
       }
     }
   }

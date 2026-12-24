@@ -12,6 +12,9 @@ use crate::scene::Mesh;
 #[path = "wear_tests.rs"]
 mod tests;
 
+#[path = "wear_cells.rs"]
+pub mod cells;
+
 /// graph.wgsl's Edge and Occlusion instructions, k.x the reach in mm; an Edge's k.z is 1 for inner corners.
 pub const OP_EDGE: f32 = 40.0;
 pub const OP_OCCLUSION: f32 = 41.0;
@@ -156,10 +159,10 @@ fn round(tris: &[[(Vec3, Vec3); 3]], cell: f32) -> Option<(bool, Vec<Stretch>)> 
 }
 
 /// The two trees graph.wgsl's graph_wear walks, places counted from the first row: a header with where the outer and
-/// the inner one start and end, then pairs of rows, a box with the row past it in the first w and its largest radius
+/// the inner one start and end, two rows [`cells::add`] fills, then pairs of rows, a box with the row past it in the first w and its largest radius
 /// in the second, or a stretch with 0 and its radius.
 pub fn field(m: &Mesh) -> Vec<[f32; 4]> {
-    let mut rows = vec![[0.0; 4]];
+    let mut rows = vec![[0.0; 4]; 3];
     for (k, mut list) in stretches(m).into_iter().enumerate() {
         rows[0][2 * k] = rows.len() as f32;
         tree(&mut rows, &mut list);

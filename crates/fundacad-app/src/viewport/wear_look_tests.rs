@@ -184,10 +184,31 @@ fn a_fillet_up_to_about_the_width_wears_at_any_amount() {
 
 #[test]
 #[ignore = "needs a GPU"]
+fn cells_and_the_tree_give_one_picture() {
+    set_sketch_flat(true);
+    let at = (900, 540);
+    let (mut tree, mut cells, mut scene) = (renderer(), renderer(), Scene::default());
+    cells.edge_rows.cells_now = true;
+    let aspect = at.0 as f32 / at.1 as f32;
+    let mut cases = worn_cases(aspect);
+    cases.push(one("fine gear", gear(104, 30.0), painted(), aspect));
+    cases.push(one("occluded", bracket(), occluded(), aspect));
+    for c in cases {
+        let (a, b) = (shown((&mut tree, &mut scene), &c, at), shown((&mut cells, &mut scene), &c, at));
+        let off = a.iter().zip(&b).filter(|(a, b)| a.abs_diff(**b) > 3).count();
+        println!("{}: {off} of {} values differ", c.name, a.len());
+        assert!(off < a.len() / 2000, "{}: {off} values differ", c.name);
+    }
+    set_sketch_flat(false);
+}
+
+#[test]
+#[ignore = "needs a GPU"]
 fn the_wear_timing() {
     set_sketch_flat(true);
     let at = (3700, 2200);
     let (mut r, clock) = timed_renderer();
+    r.edge_rows.cells_now = true;
     let clock = clock.expect("timestamps");
     let mut scene = Scene::default();
     let px = size(DevicePixels(at.0), DevicePixels(at.1));

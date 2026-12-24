@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use gpui_wgpu::wgpu;
 
+use fundacad_tracer::wear;
+
 use super::scene::Body;
 
 #[cfg(test)]
@@ -19,15 +21,24 @@ const WIDE: u32 = 2048;
 const AT_ONCE: usize = 20_000;
 
 type Rows = Arc<Vec<[f32; 4]>>;
+/// A body and how far its materials look for outer and inner edges.
+pub type Wearing = (Arc<Body>, [f32; 2]);
 
 struct Held {
     source: Arc<Body>,
     rows: Rows,
+    /// The reaches the rows hold cells for, 0 for none yet.
+    cells: [f32; 2],
 }
 
 pub struct EdgeRows {
     held: HashMap<String, Held>,
     asked: HashMap<String, Arc<Body>>,
+    /// The cells a thread works out or gave, which change the speed and not the look.
+    cells: HashMap<String, Wearing>,
+    /// Tests have the cells at once.
+    #[cfg(test)]
+    pub cells_now: bool,
     bases: HashMap<String, u32>,
     view: wgpu::TextureView,
     /// Counts the textures, so a frame that blends over the last ones starts again.
@@ -36,8 +47,14 @@ pub struct EdgeRows {
 }
 
 fn read(source: Arc<Body>) -> Held {
-    let rows = Arc::new(fundacad_tracer::wear::field(&super::trace::feed::mesh_of(&source, &[])));
-    Held { source, rows }
+    let rows = Arc::new(wear::field(&super::trace::feed::mesh_of(&source, &[])));
+    Held { source, rows, cells: [0.0; 2] }
+}
+
+fn celled((source, cells): Wearing, rows: &Rows) -> Held {
+    let mut rows = rows.to_vec();
+    wear::cells::add(&mut rows, &super::trace::feed::mesh_of(&source, &[]), cells);
+    Held { source, rows: Arc::new(rows), cells }
 }
 
 /// The rows one after the other and where each body's start.
@@ -70,6 +87,9 @@ impl EdgeRows {
         EdgeRows {
             held: HashMap::new(),
             asked: HashMap::new(),
+            cells: HashMap::new(),
+            #[cfg(test)]
+            cells_now: false,
             bases: HashMap::new(),
             view: texture(device, 1).create_view(&Default::default()),
             revision: 0,
@@ -106,7 +126,7 @@ impl EdgeRows {
 
     /// Holds the edges of `wearing` and no other body, all of them read before it returns when `now`. True when the
     /// texture is another one.
-    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, wearing: &[Arc<Body>], now: bool) -> bool {
+    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, wearing: &[Wearing], now: bool) -> bool {
         if !self.gather(wearing, now) {
             return false;
         }
@@ -128,19 +148,28 @@ impl EdgeRows {
         true
     }
 
-    fn gather(&mut self, wearing: &[Arc<Body>], now: bool) -> bool {
+    fn gather(&mut self, wearing: &[Wearing], now: bool) -> bool {
         let count = self.held.len();
-        self.held.retain(|id, _| wearing.iter().any(|b| b.id == *id));
-        self.asked.retain(|id, _| wearing.iter().any(|b| b.id == *id));
+        let worn = |id: &String| wearing.iter().any(|(b, _)| b.id == *id);
+        self.held.retain(|id, _| worn(id));
+        self.asked.retain(|id, _| worn(id));
+        self.cells.retain(|id, _| worn(id));
         let mut changed = self.held.len() != count;
         while let Ok(h) = self.done.1.try_recv() {
-            if self.asked.get(&h.source.id).is_some_and(|b| Arc::ptr_eq(b, &h.source)) {
+            if h.cells != [0.0; 2] {
+                let asked = self.cells.get(&h.source.id);
+                let old = self.held.get(&h.source.id).is_some_and(|o| Arc::ptr_eq(&o.source, &h.source));
+                if old && asked.is_some_and(|(b, r)| Arc::ptr_eq(b, &h.source) && *r == h.cells) {
+                    self.held.insert(h.source.id.clone(), h);
+                    changed = true;
+                }
+            } else if self.asked.get(&h.source.id).is_some_and(|b| Arc::ptr_eq(b, &h.source)) {
                 self.asked.remove(&h.source.id);
                 self.held.insert(h.source.id.clone(), h);
                 changed = true;
             }
         }
-        for b in wearing {
+        for (b, _) in wearing {
             if self.held.get(&b.id).is_some_and(|h| Arc::ptr_eq(&h.source, b)) {
                 continue;
             }
@@ -153,6 +182,40 @@ impl EdgeRows {
                 let (b, tx) = (b.clone(), self.done.0.clone());
                 std::thread::spawn(move || {
                     let _ = tx.send(read(b));
+                });
+            }
+        }
+        changed | self.ask_cells(wearing, now)
+    }
+
+    /// Has the cells of each body read by now worked out beside the frame. One picture is drawn without them.
+    fn ask_cells(&mut self, wearing: &[Wearing], now: bool) -> bool {
+        #[cfg(test)]
+        let at_once = self.cells_now;
+        #[cfg(not(test))]
+        let at_once = false;
+        if now && !at_once {
+            return false;
+        }
+        let mut changed = false;
+        for (b, reach) in wearing {
+            let Some(h) = self.held.get(&b.id).filter(|h| Arc::ptr_eq(&h.source, b)) else { continue };
+            let want = wear::cells::wanted(*reach);
+            let holds =
+                |(o, r): &Wearing| Arc::ptr_eq(o, b) && (0..2).all(|k| r[k] >= want[k] && r[k] <= 4.0 * want[k]);
+            if want == [0.0; 2] || self.cells.get(&b.id).is_some_and(holds) {
+                continue;
+            }
+            let (one, rows) = ((b.clone(), want), h.rows.clone());
+            self.cells.insert(b.id.clone(), one.clone());
+            let tree = if h.cells == [0.0; 2] { rows } else { read(b.clone()).rows };
+            if at_once {
+                self.held.insert(b.id.clone(), celled(one, &tree));
+                changed = true;
+            } else {
+                let tx = self.done.0.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(celled(one, &tree));
                 });
             }
         }

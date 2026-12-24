@@ -37,7 +37,7 @@ fn bracket() -> Mesh {
 }
 
 /// A quarter round of radius `r` between two flats, 50 long, `steps` strips, outer or inner.
-fn rounded(r: f32, steps: usize, outer: bool) -> Mesh {
+pub(super) fn rounded(r: f32, steps: usize, outer: bool) -> Mesh {
     let xf = turn();
     let s = if outer { 1.0 } else { -1.0 };
     let mut list = vec![];
@@ -85,7 +85,7 @@ fn a_small_round_is_its_center_line_and_radius() {
 #[test]
 fn a_smooth_ball_and_an_empty_mesh_have_no_edges() {
     assert_eq!(stretches(&crate::selfcheck::sphere(7.0, 32, 16)), [vec![], vec![]]);
-    assert_eq!(field(&Mesh::default()), vec![[1.0; 4]]);
+    assert_eq!(field(&Mesh::default()), vec![[3.0; 4], [0.0; 4], [0.0; 4]]);
 }
 
 /// graph.wgsl's walk.
