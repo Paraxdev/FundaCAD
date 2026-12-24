@@ -289,6 +289,8 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
         if found.iter().any(|f| wanted(f) && manifest::same_id(&f.manifest.id, &r.id)) {
             keep.push(r);
         } else {
+            let open = &mut cx.default_global::<OpenPanel>().0;
+            *open = open.take().filter(|(id, _)| !manifest::same_id(id, &r.id));
             r.stop();
         }
     }

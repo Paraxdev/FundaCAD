@@ -314,4 +314,24 @@ fn switched_off_in_a_config_folder(app: &mut TestAppContext) {
         "Not included: it needs the \"Gears\" plugin, which is not running here. It is kept and saved with the file.";
     assert_eq!(cx.read(|cx| issue(&vp, cx)), Some((want.to_owned(), true)));
     assert_eq!(steps(&vp, cx)[0], before[0], "the step is kept");
+
+    let switch = |on: bool, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| plugins::set_enabled(cx, ID, on));
+        cx.run_until_parked();
+    };
+    switch(true, cx);
+    cx.update(|_, cx| running::change_setting(ID, "backlash", json!(0.3), cx));
+    run("gear", cx);
+    wait("the panel", cx, |cx| !panel(cx).is_empty());
+    put(&vp, json!({"backlash": 0.07}), cx);
+    switch(false, cx);
+    switch(true, cx);
+    wait("the panel of the tool still running", cx, |cx| !panel(cx).is_empty());
+    assert_eq!(steps(&vp, cx)[2]["backlash"], json!(0.07), "what was typed stays");
+    switch(false, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.read(|cx| vp.read(cx).running().is_none()));
+    switch(true, cx);
+    assert!(cx.read(panel).is_empty(), "no panel without its tool");
 }
