@@ -11,9 +11,10 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::CONTROL_R;
 use crate::i18n::t as t_;
 use crate::motion::{hover_wash, Transition, Wash};
-use crate::theme::{Theme, R_SM, S_0, S_2};
+use crate::theme::{Theme, S_0, S_2};
 use crate::ui::look::{Look, Status};
 use crate::ui::tokens::{Fc1Colors as _, FS_11};
 use crate::ui::{field, tooltip};
@@ -185,7 +186,7 @@ pub fn look(t: &Theme, hover: bool, typing: bool) -> Look {
         Status::REST
     };
     let mut l = field::look(t, field::Kind::Param, field::Check::Fine, s);
-    l.radius = R_SM;
+    l.radius = CONTROL_R;
     l.text = FS_11;
     l
 }
