@@ -200,7 +200,7 @@ const fn p(
 }
 
 pub const STARTER: [Preset; 33] = [
-    p("m-aluminium", "Aluminium", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
+    p("m-aluminium", "Aluminum", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
     p("m-steel", "Steel", "#8f959b", &[("metalness", 0.95), ("roughness", 0.28)]),
     p("m-brass", "Brass", "#c9a227", &[("metalness", 0.9), ("roughness", 0.3)]),
     p("m-copper", "Copper", "#b06a3b", &[("metalness", 0.95), ("roughness", 0.25)]),
@@ -271,11 +271,11 @@ pub const STARTER: [Preset; 33] = [
     p("m-oak", "Oak", "#c49a6c", &[("metalness", 0.0), ("roughness", 0.58)]),
     p("m-walnut", "Walnut", "#5b3a26", &[("metalness", 0.0), ("roughness", 0.5)]),
     p("m-concrete", "Concrete", "#a3a09a", &[("metalness", 0.0), ("roughness", 0.9)]),
-    p("m-aluminium-brushed", "Aluminium, brushed", "#b4b8bc", &[("metalness", 0.9), ("roughness", 0.3)]),
+    p("m-aluminium-brushed", "Aluminum, brushed", "#b4b8bc", &[("metalness", 0.9), ("roughness", 0.3)]),
     p("m-steel-rusty", "Steel, rusty", "#7a4a30", &[("metalness", 0.5), ("roughness", 0.7)]),
     p("m-cast-iron", "Cast iron", "#4b4d50", &[("metalness", 0.75), ("roughness", 0.65)]),
     p("m-granite", "Granite", "#8a837d", &[("metalness", 0.0), ("roughness", 0.17)]),
-    p("m-felt", "Felt, grey", "#6f7378", &[("metalness", 0.0), ("roughness", 1.0)]),
+    p("m-felt", "Felt, gray", "#6f7378", &[("metalness", 0.0), ("roughness", 1.0)]),
     p("m-cork", "Cork", "#a87b4f", &[("metalness", 0.0), ("roughness", 0.95)]),
     p("m-leather", "Leather, brown", "#64402a", &[("metalness", 0.0), ("roughness", 0.6)]),
     p("m-plastic-textured", "Plastic, textured", "#2a2b2d", &[("metalness", 0.02), ("roughness", 0.7)]),
@@ -500,6 +500,23 @@ pub fn finishes(doc: &Doc) -> HashMap<String, Finish> {
     assigned.iter().filter_map(|(body, id)| Some((body.clone(), *by_id.get(id.as_str()?)?))).collect()
 }
 
+/// The starter names of before FundaCAD wrote American English, which stored libraries hold.
+const OLD_NAMES: [(&str, &str); 3] =
+    [("m-aluminium", "Aluminium"), ("m-aluminium-brushed", "Aluminium, brushed"), ("m-felt", "Felt, grey")];
+
+/// The stored library is `set`, under today's names or the old ones.
+fn is_set(stored: &[Value], set: &[Value]) -> bool {
+    let renamed = |s: &Value, t: &Value| {
+        let old = OLD_NAMES.iter().any(|(id, name)| id_of(s) == Some(id) && s.get("name") == Some(&json!(name)));
+        old && {
+            let mut s = s.clone();
+            s["name"] = t["name"].clone();
+            s == *t
+        }
+    };
+    stored.len() == set.len() && stored.iter().zip(set).all(|(s, t)| s == t || renamed(s, t))
+}
+
 /// store.ts toJSON: the library is written while a body or face wears one or it differs from the starter set.
 fn settle_library(doc: &mut Doc) {
     for k in [ASSIGN_KEY, FACE_KEY, PRINTS_KEY] {
@@ -510,9 +527,9 @@ fn settle_library(doc: &mut Doc) {
     let worn = |k: &str| doc.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
     let untouched = !has_whole_set(doc);
     let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| {
-        *l == starter_json()
-            || (untouched && *l == plain_starter_json())
-            || *l == with_new_starters(plain_starter_json())
+        is_set(l, &starter_json())
+            || (untouched && is_set(l, &plain_starter_json()))
+            || is_set(l, &with_new_starters(plain_starter_json()))
     });
     if default && !(worn(ASSIGN_KEY) || worn(FACE_KEY)) {
         doc.remove(LIBRARY_KEY);
@@ -964,7 +981,7 @@ fn entry_mut<'a>(doc: &'a mut Doc, material: &str) -> Result<&'a mut Map<String,
 /// depth, None clears the tint and keeps its depth. The base colour cannot be cleared.
 pub fn set_colour(doc: &mut Doc, material: &str, which: Colour, rgb: Option<u32>) -> Result<(), String> {
     if which != Colour::Tint && rgb.is_none() {
-        return Err("a material keeps its colour".into());
+        return Err("a material keeps its color".into());
     }
     if which == Colour::Scatter {
         return set_scatter_colour(doc, material, rgb.unwrap_or_default());

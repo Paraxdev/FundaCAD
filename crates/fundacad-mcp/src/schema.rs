@@ -70,10 +70,10 @@ const MATERIAL: &str = r##"## material
 The finer fields of `material_set` and its surface patterns. Each takes null to go back to its default.
 
 Fields:
-  castsLight: false when a glowing part should not light its neighbours
+  castsLight: false when a glowing part should not light its neighbors
   thickness: mm light travels through see-through material, left out is measured from the body
   attenuationColor: "#rrggbb" that light turns into inside see-through material, for tinted glass
-  attenuationDistance: mm until light has fully taken that colour, 0 is never
+  attenuationDistance: mm until light has fully taken that color, 0 is never
   dispersion: 0 to 10, the rainbow fire of a cut gem, needs some thickness
   scatterDistance: mm until light inside has scattered, for frosted or milky material, 0 is clear
   iridescence: 0 to 1, thin film rainbow like an oil slick
@@ -87,10 +87,10 @@ Fields:
 
 Node types:
   noise (params dims: 3d, 2d or 4d; kind: fractal, multifractal, ridged, hybrid or hetero; scale, detail, roughness, lacunarity, distortion; offset for ridged, hybrid and hetero; gain for ridged and hybrid; input w, the fourth coordinate, in 4d), voronoi (params metric: straight, block or axis; feature: nearest, second, edge or smooth; scale), scratches, brushed, wave (params scale, angle), fresnel (param power, rises at grazing angles) give a number.
-  ramp (params colorA, colorB, input t), colorramp (param stops "0:#000000;1:#ffffff", input t) turn a number into a colour.
+  ramp (params colorA, colorB, input t), colorramp (param stops "0:#000000;1:#ffffff", input t) turn a number into a color.
   mix (inputs a, b, t), math (inputs a, b, param op: add, subtract, multiply, min, max, pow) combine numbers.
-  rgb (param color) gives a colour, value (param value) gives a number, bump (input height; params strength, distance) gives a normal.
-  principled is the Material node: its unlinked inputs are the material's own fields, a link replaces one (baseColor takes a colour; metallic, roughness, ior, transmission, subsurface, emission and coat take numbers; normal takes bump).
+  rgb (param color) gives a color, value (param value) gives a number, bump (input height; params strength, distance) gives a normal.
+  principled is the Material node: its unlinked inputs are the material's own fields, a link replaces one (baseColor takes a color; metallic, roughness, ior, transmission, subsurface, emission and coat take numbers; normal takes bump).
   output (input surface from principled; older graphs also roughness, bump, color with params roughAmount, bumpAmount, colorAmount, 0 to 1) is the one sink, shown as Surface out.
   A node may carry x, y (its place in the node editor) and muted: true.
 

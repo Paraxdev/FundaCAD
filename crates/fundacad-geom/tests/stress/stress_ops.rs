@@ -68,7 +68,7 @@ fn a_cantilever_matches_timoshenko_and_balances() {
     assert_eq!(r["body"], "body1");
     assert_eq!(
         r["material"],
-        json!({"name": "aluminium 6061-T6", "E": 69000.0, "nu": 0.33, "yield": 275.0, "density": 2.7})
+        json!({"name": "aluminum 6061-T6", "E": 69000.0, "nu": 0.33, "yield": 275.0, "density": 2.7})
     );
 
     // Tip deflection with shear: P L^3 / 3 E I + P L / k G A, k = 5/6 for a rectangle.
@@ -691,7 +691,7 @@ fn a_slider_on_a_round_face_leaves_its_slide_and_turn_free() {
         "material": "steel", "size": 3,
     })));
     assert!(
-        msg.contains("the body can still turn about the centre of its ball-shaped slider face at (0, 0, 0)"),
+        msg.contains("the body can still turn about the center of its ball-shaped slider face at (0, 0, 0)"),
         "{msg}"
     );
 }

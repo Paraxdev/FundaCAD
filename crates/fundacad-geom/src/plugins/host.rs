@@ -194,7 +194,7 @@ fn text(e: impl std::fmt::Display) -> String {
 fn trap_text(e: wasmtime::Error) -> String {
     if let Some(t) = e.downcast_ref::<wasmtime::Trap>() {
         if *t == wasmtime::Trap::Interrupt {
-            return "the plugin ran out of time or was cancelled".into();
+            return "the plugin ran out of time or was canceled".into();
         }
     }
     let s = format!("{e:#}");
@@ -234,7 +234,7 @@ impl Component {
     ) -> Result<R, String> {
         // The epoch ticks every TICK, which a short call can finish inside of.
         if cancel.as_ref().is_some_and(CancelToken::is_cancelled) {
-            return Err("the plugin ran out of time or was cancelled".into());
+            return Err("the plugin ran out of time or was canceled".into());
         }
         let mut store = Store::new(engine(), State::new(scope, cancel.clone(), self.files_read));
         store.limiter(|s| &mut s.limits);

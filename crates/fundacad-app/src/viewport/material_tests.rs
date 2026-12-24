@@ -776,6 +776,25 @@ fn a_document_holding_the_old_starter_set_gains_the_new_materials_while_a_body_w
 }
 
 #[test]
+fn a_stored_starter_set_under_the_british_names_is_still_the_starter_set() {
+    for set in [plain_starter(), starter_json()] {
+        let mut old = set.clone();
+        for m in &mut old {
+            let name = m["name"].as_str().unwrap();
+            let name = name.replace("Aluminum", "Aluminium").replace("gray", "grey");
+            m["name"] = json!(name);
+        }
+        assert_ne!(old, set);
+        let mut d = doc();
+        d.insert(LIBRARY_KEY.into(), Value::Array(old));
+        d.insert(ASSIGN_KEY.into(), json!({"b1": "m-aluminium"}));
+        assert_eq!(finishes(&d)["b1"].base_color, 0xb8bcc0);
+        unassign(&mut d, &["m-aluminium".into()]);
+        assert!(d.get(LIBRARY_KEY).is_none(), "{d:?}");
+    }
+}
+
+#[test]
 fn a_customised_old_library_keeps_its_own_entries_and_gains_the_new_ones() {
     let mut lib = plain_starter();
     lib[12]["color"] = json!("#123456");

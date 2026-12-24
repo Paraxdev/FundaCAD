@@ -58,7 +58,7 @@ fn a_peak_at_a_corner_is_a_rough_reading() {
     assert_eq!(r.headline, "Holds by a rough reading, about 4x safe.");
     assert_eq!(
         r.detail.as_deref(),
-        Some("Weakest at the marked edge of a support. The number there is rough, so read the colour a little away from it.")
+        Some("Weakest at the marked edge of a support. The number there is rough, so read the color a little away from it.")
     );
 }
 
@@ -156,7 +156,7 @@ fn a_refusal_names_rows_as_the_panel_does() {
 fn warnings_read_in_plain_words() {
     assert_eq!(
         plain_warning("the peak stress is where a fixed support ends, so it reads high"),
-        "The peak is where a fixed support ends. Stress there grows as the mesh gets finer, so read the colour a little away from it."
+        "The peak is where a fixed support ends. Stress there grows as the mesh gets finer, so read the color a little away from it."
     );
     assert_eq!(
         plain_warning("3 of the 12 faces got no elements, they are narrower"),

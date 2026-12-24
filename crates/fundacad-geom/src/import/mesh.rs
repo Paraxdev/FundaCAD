@@ -449,7 +449,7 @@ fn finish_mesh(shapes: Vec<Shape>) -> Result<Shape, String> {
     if total > MAX_IMPORT_TOTAL_FACES {
         return Err(format!(
             "This mesh is too dense to import ({} faces across {} {}, the limit is {}). \
-             Decimate or retopologise it first (fewer triangles), then import.",
+             Decimate or retopologize it first (fewer triangles), then import.",
             thousands(total),
             thousands(per_body.len()),
             if per_body.len() == 1 { "body" } else { "bodies" },
@@ -593,7 +593,7 @@ pub fn object_shapes(objs: &[MeshObject]) -> Result<Vec<Shape>, String> {
     let total: usize = faces.iter().sum();
     if total > MAX_IMPORT_TOTAL_FACES {
         return Err(format!(
-            "This mesh is too dense to import ({} faces across {} {}, the limit is {}).              Decimate or retopologise it first (fewer triangles), then import.",
+            "This mesh is too dense to import ({} faces across {} {}, the limit is {}).              Decimate or retopologize it first (fewer triangles), then import.",
             thousands(total),
             thousands(shapes.len()),
             if shapes.len() == 1 { "object" } else { "objects" },

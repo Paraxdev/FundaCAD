@@ -68,6 +68,8 @@ fn the_search_finds_a_material_by_name_finish_or_colour_in_any_case() {
     assert!(matches("metal", "Steel", "Glossy metallic", 0));
     assert!(matches("#ff0000", "Red", "Matte", 0xff0000));
     assert!(!matches("brass", "Steel", "Glossy metallic", 0));
+    assert!(matches("aluminium", "Aluminum", "", 0), "the old spelling finds the new name");
+    assert!(matches("gray", "Felt, grey", "", 0), "the new spelling finds a stored old name");
 }
 
 #[test]

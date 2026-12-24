@@ -431,7 +431,7 @@ fn set_base_colour(vp: &Entity<Viewport>, material: &str, which: Colour, rgb: u3
             cx,
         );
         if let Err(e) = edited {
-            log::warn!("shader graph: colour not set: {e}");
+            log::warn!("shader graph: color not set: {e}");
         }
         if done {
             v.close_step();

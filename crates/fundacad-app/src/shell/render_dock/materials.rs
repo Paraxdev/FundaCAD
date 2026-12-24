@@ -93,8 +93,13 @@ fn query(cx: &App) -> String {
 
 /// RenderMaterials.vue matches: the query, trimmed and in any case, anywhere in the name, the finish or the colour.
 pub fn matches(query: &str, name: &str, words: &str, color: u32) -> bool {
-    let q = query.trim().to_lowercase();
-    q.is_empty() || format!("{name} {words} #{color:06x}").to_lowercase().contains(&q)
+    let q = american(query.trim());
+    q.is_empty() || american(&format!("{name} {words} #{color:06x}")).contains(&q)
+}
+
+/// Lower case with both spellings of the starter names as one, stored libraries hold the British ones.
+fn american(text: &str) -> String {
+    text.to_lowercase().replace("aluminium", "aluminum").replace("grey", "gray")
 }
 
 /// The tiles picked, those gone from the library left out, the one material the fields edit, the picked one or what

@@ -461,7 +461,7 @@ pub fn report(id: &str, name: &str, plane: &Plane, cut: &Cut, outline: bool) -> 
         ));
     }
     out.push(format!(
-        "  furthest fibre {} mm along {} and {} mm along {}, so S{} = {} mm3 and S{} = {} mm3; polar J = {} mm4",
+        "  furthest fiber {} mm along {} and {} mm along {}, so S{} = {} mm3 and S{} = {} mm3; polar J = {} mm4",
         num(p.cv),
         short(v),
         num(p.cu),
