@@ -1,3 +1,4 @@
+// Added by FundaCAD.
 use super::MissedFrame;
 
 const DONE: MissedFrame = MissedFrame { present: false, render: false };
