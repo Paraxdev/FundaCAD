@@ -720,7 +720,10 @@ impl Viewport {
 
     /// Typing a dimension, digits and Enter.
     /// The root binds Tab to walk focus and a binding runs before any key listener, so the shell hands Tab over here.
-    pub fn sketch_tab(&mut self, ks: &Keystroke, window: &Window, cx: &mut Context<Self>) {
+    pub fn sketch_tab(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pattern_key(ks, window, cx) {
+            return;
+        }
         let ours = self.sketch.as_ref().is_some_and(|e| e.pattern.is_none())
             && self.sketch_ui.typing.is_none()
             && !self.text_form_open()
@@ -1881,6 +1884,10 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
 #[cfg(test)]
 #[path = "sketch_polish_tests.rs"]
 mod polish_tests;
+
+#[cfg(test)]
+#[path = "sketch_pattern_tests.rs"]
+mod pattern_tests;
 
 #[cfg(test)]
 #[path = "sketch_typed_tests.rs"]
