@@ -107,7 +107,7 @@ fn every_node_part_has_a_plain_name_in_every_language() {
     }
     keys.extend(["fac", "color", "normal", "bsdf"].map(|k| format!("shader.out.{k}")));
     keys.extend(["roughness", "bump", "color"].map(|k| format!("shader.in.{k}")));
-    keys.extend(crate::viewport::shader_graph::ADD_GROUPS.iter().map(|(g, _)| format!("shader.group.{g}")));
+    keys.extend(crate::viewport::shader_graph::groups().iter().map(|g| format!("shader.group.{g}")));
     keys.push("render.value.tip".into());
     let old = ["bsdf", "principled", "texture", "fresnel", "voronoi", "shader", "fac"];
     for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
@@ -163,13 +163,16 @@ fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_ro
 }
 
 #[test]
-fn a_linked_detail_input_holds_its_group_open_so_its_wire_has_a_socket() {
+fn a_linked_detail_input_keeps_its_row_and_socket_in_a_folded_group() {
     let mut g = Graph::implicit();
     let noise = g.add("noise", (0.0, 0.0)).unwrap();
     g.link(&noise, "bsdf", "ior").unwrap();
     let n = g.node("bsdf").unwrap();
-    assert!(layout::is_open(n, "transmission") && !layout::is_open(n, "subsurface"));
-    assert!(layout::input_socket(n, "ior").is_some());
+    assert!(!layout::is_open(n, "transmission"));
+    let hidden = |k: &&'static str| !matches!(*k, "ior") && layout::input_socket(n, k).is_none();
+    let detail = layout::group(n, "transmission").unwrap();
+    assert!(detail.len() > 1 && layout::input_socket(n, "ior").is_some());
+    assert_eq!(detail.iter().filter(|i| hidden(&i.key)).count(), detail.len() - 1, "the others stay folded");
 }
 
 fn fixture() -> Graph {
@@ -424,8 +427,8 @@ fn a_node_preview_toggle_is_view_state_and_ignored_while_all_are_hidden() {
 #[test]
 fn the_add_list_walks_from_one_group_into_the_next() {
     use crate::viewport::shader_graph::search_groups;
-    let groups = search_groups("", |k| k.to_string());
-    let items = crate::viewport::shader_graph::search("", |k| k.to_string());
+    let groups = search_groups("", &crate::viewport::shader_graph::addable().collect::<Vec<_>>(), |k| k.to_string());
+    let items: Vec<_> = groups.iter().flat_map(|(_, k)| k.clone()).collect();
     let last_pattern = groups[0].1.len() - 1;
     assert_eq!(items[last_pattern], *groups[0].1.last().unwrap());
     assert_eq!(items[last_pattern + 1], groups[1].1[0], "down from a group's last row lands on the next group");
@@ -441,8 +444,9 @@ fn the_add_list_scrolls_just_enough_to_keep_the_highlighted_row_in_view() {
     assert_eq!(keep_visible(0.0, (40.0, 72.0), view), 0.0, "a row in view does not scroll");
     assert_eq!(keep_visible(0.0, (90.0, 122.0), view), 22.0, "a row below scrolls up to the bottom edge");
     assert_eq!(keep_visible(60.0, (20.0, 52.0), view), 20.0, "a row above scrolls down to the top edge");
-    let groups = crate::viewport::shader_graph::search_groups("", |k| k.to_string());
-    let last = crate::viewport::shader_graph::search("", |k| k.to_string()).len() - 1;
+    let all: Vec<_> = crate::viewport::shader_graph::addable().collect();
+    let groups = crate::viewport::shader_graph::search_groups("", &all, |k| k.to_string());
+    let last = all.len() - 1;
     let span = menu_row_span(&groups, last);
     let to = keep_visible(0.0, span, view);
     assert!(span.0 >= to && span.1 <= to + view);

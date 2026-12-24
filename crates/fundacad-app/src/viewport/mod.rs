@@ -128,6 +128,7 @@ pub mod shader_graph;
 pub mod shader_guide;
 pub mod shader_program;
 pub mod shader_ramp;
+pub mod shader_source;
 mod shadow;
 #[cfg(test)]
 #[path = "shadow_tests.rs"]

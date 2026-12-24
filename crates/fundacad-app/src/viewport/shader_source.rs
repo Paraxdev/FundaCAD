@@ -1,0 +1,176 @@
+//! What can feed an input of a node, and swapping, taking out and wiring in such a source.
+
+#[cfg(test)]
+#[path = "shader_source_tests.rs"]
+mod tests;
+
+use serde_json::{json, Value};
+
+use super::shader_graph::{conversion, layout, Graph, Node, Param, Socket};
+use super::shader_guide::best_input;
+
+/// The nodes of the graph that could feed `to`'s `input`, the one that does left out.
+pub fn reusable(g: &Graph, to: &str, input: &str) -> Vec<String> {
+    let now = g.node(to).and_then(|n| n.links.get(input));
+    let fits = |n: &&Node| !n.protected() && now != Some(&n.id) && g.can_link(&n.id, to, input).is_ok();
+    g.nodes.iter().filter(fits).map(|n| n.id.clone()).collect()
+}
+
+/// The source of `to`'s `input` with every node that feeds nothing but it.
+pub fn chain(g: &Graph, to: &str, input: &str) -> Vec<String> {
+    let Some(src) = g.node(to).and_then(|n| n.links.get(input)).and_then(|id| g.node(id)) else { return vec![] };
+    let links = g.links();
+    let mut gone = vec![src.id.clone()];
+    loop {
+        let more = g.nodes.iter().map(|n| &n.id).find(|id| {
+            let mut feeds = links.iter().filter(|(from, ..)| from == *id).peekable();
+            !gone.contains(id) && feeds.peek().is_some() && feeds.all(|(_, to, _)| gone.contains(to))
+        });
+        match more {
+            Some(id) => gone.push(id.clone()),
+            None => return gone,
+        }
+    }
+}
+
+/// How many inputs beside `to`'s `input` the node plugged there feeds.
+pub fn other_uses(g: &Graph, to: &str, input: &str) -> usize {
+    let src = g.node(to).and_then(|n| n.links.get(input));
+    g.links().iter().filter(|(from, t, i)| Some(from) == src && !(t == to && i == input)).count()
+}
+
+/// Plugs a new `kind` node into `to`'s `input`. What fed it goes when it fed nothing else, and hands on the settings
+/// and the wires the new node can take.
+pub fn plug(g: &mut Graph, kind: &str, to: &str, input: &str) -> Result<(), String> {
+    let mut next = g.clone();
+    let n = next.node(to).ok_or("no such node")?.clone();
+    let old = n.links.get(input).and_then(|id| next.node(id)).cloned();
+    let freed = old.as_ref().is_some_and(|_| other_uses(&next, to, input) == 0);
+    let id = next.add(kind, (n.pos.0, n.pos.1)).ok_or("no such node")?;
+    next.link(&id, to, input).map_err(|e| format!("{e:?}"))?;
+    if let Some(old) = &old {
+        hand_on(&mut next, old, &id);
+        if freed {
+            next.delete(std::slice::from_ref(&old.id));
+        }
+    }
+    let new = next.node(&id).expect("just added");
+    let (w, h, top) = (layout::width(new), layout::full_height(new), layout::top(new));
+    let cards: Vec<_> = next.nodes.iter().filter(|n| n.id != id).map(layout::full_rect).collect();
+    let (x, want) = match old.filter(|_| freed) {
+        Some(old) => (old.pos.0 + layout::width(&old) - w, old.pos.1 + layout::top(&old) - top),
+        None => {
+            let level = layout::input_socket(&n, input).map_or(n.pos.1, |p| p.1 - layout::HEADER - layout::ROW / 2.0);
+            (n.pos.0 - layout::COL_GAP - w, level - top)
+        }
+    };
+    next.node_mut(&id).expect("just added").pos = (x, layout::free_y(&cards, (x, w, h), want));
+    *g = next;
+    Ok(())
+}
+
+/// Gives `id` the settings and wires of `old` it has a place for.
+fn hand_on(g: &mut Graph, old: &Node, id: &str) {
+    let Some(new) = g.node_mut(id) else { return };
+    for (key, param) in new.spec().map(|s| s.params).unwrap_or_default() {
+        let was = old.spec().and_then(|s| s.params.iter().find(|p| p.0 == *key)).map(|p| p.1);
+        let Some(v) = old.params.get(*key) else { continue };
+        let kept = match (*param, was) {
+            (Param::Float { lo, hi, .. }, Some(Param::Float { .. })) => within(v, lo, hi),
+            (Param::Choice(options), Some(Param::Choice(_))) => {
+                v.as_str().filter(|o| options.contains(o)).map(|o| json!(o))
+            }
+            (Param::Colour(_), Some(Param::Colour(_))) | (Param::Stops, Some(Param::Stops)) => Some(v.clone()),
+            _ => None,
+        };
+        new.params.extend(kept.map(|v| (key.to_string(), v)));
+    }
+    for i in new.inputs().iter().filter(|i| i.socket == Socket::Float && old.input(i.key).is_some()) {
+        let kept = old.params.get(i.key).and_then(|v| within(v, i.lo, i.hi));
+        new.params.extend(kept.map(|v| (i.key.to_string(), v)));
+    }
+    let mut left = vec![];
+    for (key, from) in &old.links {
+        if g.link(from, id, key).is_err() {
+            left.push(from);
+        }
+    }
+    for from in left {
+        let Some(n) = g.node(id) else { return };
+        let free = n.inputs().into_iter().find(|i| !n.links.contains_key(i.key) && g.can_link(from, id, i.key).is_ok());
+        if let Some(i) = free {
+            let _ = g.link(from, id, i.key);
+        }
+    }
+}
+
+fn within(v: &Value, lo: f32, hi: f32) -> Option<Value> {
+    let v = v.as_f64()? as f32;
+    Some(super::shader_graph::rounded(v.clamp(lo, hi)))
+}
+
+/// The loose end of a wire let go over nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum End {
+    /// Pulled off this node's output.
+    From(String),
+    /// Pulled off this node's input.
+    Into(String, String),
+}
+
+/// The kinds with a socket the wire of `end` can go into.
+pub fn takes(g: &Graph, end: &End) -> Vec<&'static str> {
+    let kinds = super::shader_graph::addable();
+    match end {
+        End::From(from) => {
+            let Some(gives) = g.node(from).and_then(Node::output) else { return vec![] };
+            let takes = |k: &&str| {
+                let inputs = super::shader_graph::spec(k).map(|s| s.inputs).unwrap_or_default();
+                inputs.iter().any(|i| conversion(gives, i.socket).is_some() && shown_at_first(k, i.key))
+            };
+            kinds.filter(takes).collect()
+        }
+        End::Into(to, input) => match g.node(to).and_then(|n| n.input(input)) {
+            Some(i) => super::shader_graph::pluggable(i.socket),
+            None => vec![],
+        },
+    }
+}
+
+/// Whether a new `kind` node has `input`, some come only with a setting.
+fn shown_at_first(kind: &str, input: &str) -> bool {
+    let mut g = Graph::implicit();
+    g.add(kind, (0.0, 0.0)).and_then(|id| g.node(&id)?.input(input)).is_some()
+}
+
+/// Adds a `kind` node on the loose end of a wire, its socket at `at`.
+pub fn add_on(g: &mut Graph, kind: &str, end: &End, at: (f32, f32)) -> Result<(), String> {
+    let mut next = g.clone();
+    let id = next.add(kind, (0.0, 0.0)).ok_or("no such node")?;
+    let socket = match end {
+        End::From(from) => {
+            let gives = next.node(from).and_then(Node::output).ok_or("the wire carries nothing")?;
+            let input = best_input(&next, &id, gives).ok_or("no input takes the wire")?;
+            next.link(from, &id, input).map_err(|e| format!("{e:?}"))?;
+            next.node(&id).and_then(|n| layout::input_socket(n, input))
+        }
+        End::Into(to, input) => {
+            next.link(&id, to, input).map_err(|e| format!("{e:?}"))?;
+            next.node(&id).and_then(layout::output_socket)
+        }
+    };
+    let (x, y) = socket.ok_or("no socket")?;
+    next.node_mut(&id).expect("just added").pos = (at.0 - x, at.1 - y);
+    *g = next;
+    Ok(())
+}
+
+/// Deletes the source of `to`'s `input` with all that fed only it.
+pub fn remove(g: &mut Graph, to: &str, input: &str) -> Result<(), String> {
+    let gone = chain(g, to, input);
+    if gone.is_empty() {
+        return Err("nothing is plugged in".into());
+    }
+    g.delete(&gone);
+    Ok(())
+}

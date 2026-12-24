@@ -599,3 +599,40 @@ fn a_dialog_keeps_its_keys_from_the_picked_stop(app: &mut TestAppContext) {
     r.keys("escape");
     assert!(!r.dialog_open());
 }
+
+#[gpui::test]
+fn every_socket_sits_at_its_rows_middle_and_on_the_cards_edge_at_every_zoom(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    for zoom in [0.5, 1.0, 2.0] {
+        r.cx.update(|_, cx| {
+            let e = cx.global_mut::<Editor>();
+            (e.zoom, e.pan) = (zoom, (431.3, 57.7));
+        });
+        r.redraw();
+        let g = r.graph();
+        let mut seen = 0;
+        for n in &g.nodes {
+            let card = r.at(n.pos);
+            for (k, row) in layout::rows(n).into_iter().enumerate() {
+                let (x, y) = match row {
+                    layout::Row::Output => layout::output_socket(n).unwrap(),
+                    layout::Row::Input(key) => layout::input_socket(n, key).unwrap(),
+                    _ => continue,
+                };
+                let name = format!("{}-{k}", n.id);
+                let dot = r.cx.debug_bounds(format!("sh-dot-{name}").leak()).expect("a socket").center();
+                let line = r.cx.debug_bounds(format!("sh-row-{name}").leak()).expect("a row").center();
+                let wire = r.at((x, y));
+                assert!((dot.y - line.y).abs() <= px(0.5), "{name} at {zoom}: {dot:?} beside {line:?}");
+                assert!((dot.x - wire.x).abs() <= px(1.0), "{name} at {zoom}: {dot:?}, its wire ends at {wire:?}");
+                assert!((dot.y - wire.y).abs() <= px(1.0), "{name} at {zoom}: {dot:?}, its wire ends at {wire:?}");
+                seen += 1;
+            }
+            let last = layout::rows(n).len() - 1;
+            let foot = r.cx.debug_bounds(format!("sh-row-{}-{last}", n.id).leak()).unwrap().bottom();
+            let end = card.y + px(layout::height(n) * zoom);
+            assert!(end - foot >= px(8.0 * zoom), "{} at {zoom} leaves {:?} under its last row", n.id, end - foot);
+        }
+        assert!(seen > 12, "{seen}");
+    }
+}

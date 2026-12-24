@@ -2293,6 +2293,7 @@
   "shader.close": "Cerrar",
   "shader.search": "Escribe para buscar…",
   "shader.group.patterns": "Patrones",
+  "shader.group.edges": "Bordes",
   "shader.group.colour": "Color",
   "shader.group.maths": "Matemáticas",
   "shader.group.surface": "Superficie",

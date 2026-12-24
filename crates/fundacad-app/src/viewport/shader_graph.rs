@@ -78,6 +78,8 @@ const fn typed(key: &'static str, socket: Socket) -> Input {
 
 pub struct Spec {
     pub kind: &'static str,
+    /// The part of the source picker it stands in, named by `shader.group.<key>`.
+    pub group: &'static str,
     pub output: Option<Socket>,
     pub inputs: &'static [Input],
     pub params: &'static [(&'static str, Param)],
@@ -105,10 +107,11 @@ const WAVE: &[(&str, Param)] = &[
 const STOPS: &str = "0:#000000;1:#ffffff";
 
 pub const SPECS: [Spec; 15] = [
-    Spec { kind: PRINCIPLED, output: Some(Socket::Shader), inputs: &PRINCIPLED_INPUTS, params: &[] },
-    Spec { kind: OUTPUT, output: None, inputs: &[typed("surface", Socket::Shader)], params: &[] },
+    Spec { kind: PRINCIPLED, group: "surface", output: Some(Socket::Shader), inputs: &PRINCIPLED_INPUTS, params: &[] },
+    Spec { kind: OUTPUT, group: "surface", output: None, inputs: &[typed("surface", Socket::Shader)], params: &[] },
     Spec {
         kind: "noise",
+        group: "patterns",
         output: Some(Socket::Float),
         inputs: &[float("w", -10.0, 10.0, 0.0)],
         params: &[
@@ -125,6 +128,7 @@ pub const SPECS: [Spec; 15] = [
     },
     Spec {
         kind: "voronoi",
+        group: "patterns",
         output: Some(Socket::Float),
         inputs: &[],
         params: &[
@@ -133,48 +137,61 @@ pub const SPECS: [Spec; 15] = [
             ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
         ],
     },
-    Spec { kind: "wave", output: Some(Socket::Float), inputs: &[], params: WAVE },
-    Spec { kind: "scratches", output: Some(Socket::Float), inputs: &[], params: PATTERN },
-    Spec { kind: "brushed", output: Some(Socket::Float), inputs: &[], params: PATTERN },
+    Spec { kind: "wave", group: "patterns", output: Some(Socket::Float), inputs: &[], params: WAVE },
+    Spec { kind: "scratches", group: "patterns", output: Some(Socket::Float), inputs: &[], params: PATTERN },
+    Spec { kind: "brushed", group: "patterns", output: Some(Socket::Float), inputs: &[], params: PATTERN },
     Spec {
         kind: "fresnel",
+        group: "edges",
         output: Some(Socket::Float),
         inputs: &[],
         params: &[("power", Param::Float { lo: 0.1, hi: 10.0, default: 5.0 })],
     },
     Spec {
         kind: "colorramp",
+        group: "colour",
         output: Some(Socket::Color),
         inputs: &[float("t", 0.0, 1.0, 0.5)],
         params: &[("stops", Param::Stops)],
     },
     Spec {
         kind: "ramp",
+        group: "colour",
         output: Some(Socket::Color),
         inputs: &[float("t", 0.0, 1.0, 0.5)],
         params: &[("colorA", Param::Colour(0x000000)), ("colorB", Param::Colour(0xffffff))],
     },
     Spec {
         kind: "mix",
+        group: "colour",
         output: Some(Socket::Float),
         inputs: &[float("t", 0.0, 1.0, 0.5), float("a", 0.0, 1.0, 0.0), float("b", 0.0, 1.0, 1.0)],
         params: &[],
     },
     Spec {
         kind: "math",
+        group: "maths",
         output: Some(Socket::Float),
         inputs: &[float("a", 0.0, 1.0, 0.5), float("b", 0.0, 1.0, 0.5)],
         params: &[("op", Param::Choice(&MATH_OPS))],
     },
-    Spec { kind: "rgb", output: Some(Socket::Color), inputs: &[], params: &[("color", Param::Colour(0x808080))] },
+    Spec {
+        kind: "rgb",
+        group: "colour",
+        output: Some(Socket::Color),
+        inputs: &[],
+        params: &[("color", Param::Colour(0x808080))],
+    },
     Spec {
         kind: "value",
+        group: "maths",
         output: Some(Socket::Float),
         inputs: &[],
         params: &[("value", Param::Float { lo: 0.0, hi: 1.0, default: 0.5 })],
     },
     Spec {
         kind: "bump",
+        group: "surface",
         output: Some(Socket::Vector),
         inputs: &[float("height", 0.0, 1.0, 0.5)],
         params: &[
@@ -514,7 +531,9 @@ pub struct Graph {
 }
 
 pub const BSDF_AT: (f32, f32) = (0.0, 0.0);
-pub const OUTPUT_AT: (f32, f32) = (220.0 + layout::COL_GAP, 0.0);
+pub const OUTPUT_AT: (f32, f32) = (layout::MATERIAL_W + layout::COL_GAP, 0.0);
+/// Where the output stood while the Material node was narrower, right against its edge now.
+const OUTPUT_WAS: (f32, f32) = (268.0, 0.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkError {
@@ -559,6 +578,9 @@ impl Graph {
         let extra = extra.map(|(k, v)| (k.clone(), v.clone())).collect();
         let mut g = Graph { nodes, output, extra };
         g.place_unplaced();
+        if g.principled().is_some_and(|p| p.pos == BSDF_AT) {
+            g.nodes.iter_mut().filter(|n| n.kind == OUTPUT && n.pos == OUTPUT_WAS).for_each(|n| n.pos = OUTPUT_AT);
+        }
         Some(g)
     }
 
@@ -865,11 +887,17 @@ pub mod layout {
 
     pub const HEADER: f32 = 24.0;
     pub const ROW: f32 = 22.0;
-    pub const PAD: f32 = 6.0;
+    pub const PAD: f32 = 10.0;
+    /// Room for the longest label of any language beside a slider and its value, or beside a list of choices.
+    pub const MATERIAL_W: f32 = 304.0;
+    pub const NODE_W: f32 = 224.0;
     pub const SOCKET_R: f32 = 5.0;
+    /// How far a press beside a socket still takes it, into the card and out of it.
+    const GRAB_IN: f32 = 8.0;
+    const GRAB_OUT: f32 = 16.0;
     /// The output picture's side and the band above the header it sits in.
     pub const PICTURE: f32 = 96.0;
-    pub const PREVIEW: f32 = PICTURE + 2.0 * PAD + 4.0;
+    pub const PREVIEW: f32 = PICTURE + 16.0;
     /// The width of the header's preview toggle at its right end.
     pub const EYE: f32 = 20.0;
     /// The least space between laid out columns, and between cards stacked in one.
@@ -887,9 +915,9 @@ pub mod layout {
 
     pub fn width(n: &Node) -> f32 {
         if n.kind == PRINCIPLED {
-            220.0
+            MATERIAL_W
         } else {
-            180.0
+            NODE_W
         }
     }
 
@@ -904,13 +932,15 @@ pub mod layout {
         n.inputs().iter().any(|i| rest.iter().any(|r| r.key == i.key)).then_some(rest)
     }
 
-    /// Open by choice, or held open because a hidden row has a link whose wire needs its socket.
     pub fn is_open(n: &Node, lead: &str) -> bool {
         n.open.iter().any(|o| o == lead)
-            || group(n, lead).is_some_and(|rest| rest.iter().any(|i| n.links.contains_key(i.key)))
     }
 
+    /// Whether the fold hides `key`. A linked input stays, its wire needs a socket.
     fn folded(n: &Node, key: &str) -> bool {
+        if n.links.contains_key(key) {
+            return false;
+        }
         groups().any(|(lead, rest)| rest.iter().any(|i| i.key == key) && !is_open(n, lead))
     }
 
@@ -1013,13 +1043,16 @@ pub mod layout {
 
     /// What lies under `p`, the topmost node (the last drawn) first. Sockets reach a little past the box edge.
     pub fn hit(g: &Graph, p: (f32, f32)) -> Hit {
-        let grab = SOCKET_R + 4.0;
-        let near = |s: (f32, f32)| (s.0 - p.0).hypot(s.1 - p.1) <= grab;
+        // Its whole row and further out than in, so it is easy to take and the row keeps its caret and its field.
+        let near = |s: (f32, f32), out: f32| {
+            let dx = (p.0 - s.0) * out;
+            (p.1 - s.1).abs() <= ROW / 2.0 && (-GRAB_IN..=GRAB_OUT).contains(&dx)
+        };
         for n in g.nodes.iter().rev() {
-            if output_socket(n).is_some_and(near) {
+            if output_socket(n).is_some_and(|s| near(s, 1.0)) {
                 return Hit::Output(n.id.clone());
             }
-            if let Some(i) = n.inputs().into_iter().find(|i| input_socket(n, i.key).is_some_and(near)) {
+            if let Some(i) = n.inputs().into_iter().find(|i| input_socket(n, i.key).is_some_and(|s| near(s, -1.0))) {
                 return Hit::Input(n.id.clone(), i.key.into());
             }
             let (x, y, w, h) = rect(n);
@@ -1104,31 +1137,27 @@ pub mod layout {
     }
 }
 
-/// The add menu's groups in their order, each named by `shader.group.<key>`. Every addable kind is in one.
-pub const ADD_GROUPS: [(&str, &[&str]); 4] = [
-    ("patterns", &["noise", "voronoi", "wave", "scratches", "brushed"]),
-    ("colour", &["colorramp", "ramp", "rgb"]),
-    ("maths", &["value", "math", "mix"]),
-    ("surface", &["fresnel", "bump"]),
-];
-
-/// The add menu's groups holding the kinds whose name, in the language shown, holds the query. A group with none
-/// is left out.
-pub fn search_groups(query: &str, name: impl Fn(&str) -> String) -> Vec<(&'static str, Vec<&'static str>)> {
-    let q = query.trim().to_lowercase();
-    let hit = |k: &&str| q.is_empty() || name(k).to_lowercase().contains(&q) || k.contains(&q);
-    ADD_GROUPS
-        .iter()
-        .map(|(group, kinds)| {
-            (*group, kinds.iter().copied().filter(|k| addable().any(|a| a == *k)).filter(hit).collect())
-        })
-        .filter(|(_, kinds): &(&str, Vec<&str>)| !kinds.is_empty())
-        .collect()
+/// The groups the picker lists, in the order of their first kind in [`SPECS`].
+pub fn groups() -> Vec<&'static str> {
+    let mut out = vec![];
+    for g in addable().filter_map(spec).map(|s| s.group) {
+        if !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    out
 }
 
-/// The kinds the add menu lists for the query, group after group, the order its keyboard walks.
-pub fn search(query: &str, name: impl Fn(&str) -> String) -> Vec<&'static str> {
-    search_groups(query, name).into_iter().flat_map(|(_, kinds)| kinds).collect()
+/// Those of `kinds` whose name, in the language shown, holds the query, by group. A group with none is left out.
+pub fn search_groups(
+    query: &str,
+    kinds: &[&'static str],
+    name: impl Fn(&str) -> String,
+) -> Vec<(&'static str, Vec<&'static str>)> {
+    let q = query.trim().to_lowercase();
+    let hit = |k: &&str| q.is_empty() || name(k).to_lowercase().contains(&q) || k.contains(&q);
+    let of = |g: &str| kinds.iter().copied().filter(|k| spec(k).is_some_and(|s| s.group == g) && hit(k)).collect();
+    groups().into_iter().map(|g| (g, of(g))).filter(|(_, k): &(_, Vec<_>)| !k.is_empty()).collect()
 }
 
 /// One graph edit, applied to the document inside an undo step.
@@ -1164,12 +1193,23 @@ pub enum Edit {
         to: String,
         input: String,
     },
-    /// A new `kind` node in the column left of `to`, level with its `input` or in the first free place below, linked
-    /// into that input, the Material tab's way to plug a source.
+    /// A new `kind` node linked into `to`'s `input`, in the place of what fed only that or in the column left of
+    /// `to`, see [`super::shader_source::plug`].
     Plug {
         kind: String,
         to: String,
         input: String,
+    },
+    /// Deletes the source of `to`'s `input` with all that fed only it.
+    RemoveSource {
+        to: String,
+        input: String,
+    },
+    /// A new `kind` node on a wire let go over nothing, its socket at `at`.
+    AddOn {
+        kind: String,
+        end: super::shader_source::End,
+        at: (f32, f32),
     },
 }
 
@@ -1203,22 +1243,9 @@ impl Graph {
             Edit::Param { id, key, value } => {
                 self.set_param(id, key, value.clone());
             }
-            Edit::Plug { kind, to, input } => {
-                let n = self.node(to).ok_or("no such node")?;
-                let want = layout::input_socket(n, input).map_or(n.pos.1, |p| p.1 - layout::HEADER - layout::ROW / 2.0);
-                let right = n.pos.0;
-                let cards: Vec<_> = self.nodes.iter().map(layout::full_rect).collect();
-                let id = self.add(kind, (right, want)).ok_or("no such node")?;
-                let n = self.node_mut(&id).expect("just added");
-                let want = want - layout::top(n);
-                let (w, h) = (layout::width(n), layout::full_height(n));
-                let x = right - layout::COL_GAP - w;
-                n.pos = (x, layout::free_y(&cards, (x, w, h), want));
-                if let Err(e) = self.link(&id, to, input) {
-                    self.delete(&[id]);
-                    return Err(format!("{e:?}"));
-                }
-            }
+            Edit::Plug { kind, to, input } => super::shader_source::plug(self, kind, to, input)?,
+            Edit::RemoveSource { to, input } => super::shader_source::remove(self, to, input)?,
+            Edit::AddOn { kind, end, at } => super::shader_source::add_on(self, kind, end, *at)?,
         }
         Ok(())
     }

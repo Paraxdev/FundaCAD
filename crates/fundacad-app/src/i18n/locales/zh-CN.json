@@ -2293,6 +2293,7 @@
   "shader.close": "关闭",
   "shader.search": "输入以搜索…",
   "shader.group.patterns": "图案",
+  "shader.group.edges": "边缘",
   "shader.group.colour": "颜色",
   "shader.group.maths": "数学",
   "shader.group.surface": "表面",

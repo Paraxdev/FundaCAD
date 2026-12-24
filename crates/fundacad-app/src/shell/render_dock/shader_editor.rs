@@ -44,11 +44,13 @@ const WHEEL_LINE: f32 = 20.0;
 const CUT_W: f32 = 1.5;
 const DASH: (f32, f32) = (5.0, 4.0);
 /// Clears the socket on the card edge with the same gap on both sides.
-const ROW_PAD: f32 = layout::SOCKET_R + S_1_5;
+const ROW_PAD: f32 = layout::SOCKET_R + S_2;
 /// The fold caret's slot at the front of a group's lead row, also its press target.
 const CARET: f32 = 14.0;
 const FIELD_H: f32 = layout::ROW - 2.0 * S_0;
 const VALUE_W: f32 = 64.0;
+/// A list of choices, whose words are longer than a number.
+const CHOICE_W: f32 = 104.0;
 /// A fraction row's slider track, between its label and its value field.
 const TRACK_W: f32 = 44.0;
 /// The kit slider's track and knob, `.sm-slider`.
@@ -463,7 +465,7 @@ pub fn open_choice(n: &Node, key: &str) -> Option<ChoiceMenu> {
 /// The bottom left corner of a choice row's value box in graph units, where its list opens.
 pub fn choice_anchor(n: &Node, key: &str) -> Option<(f32, f32)> {
     let k = layout::rows(n).iter().position(|r| matches!(r, Row::Param(p) if *p == key))?;
-    let x = n.pos.0 + layout::width(n) - ROW_PAD - VALUE_W;
+    let x = n.pos.0 + layout::width(n) - ROW_PAD - CHOICE_W;
     Some((x, layout::row_y(n, k) + (layout::ROW + FIELD_H) / 2.0))
 }
 
@@ -863,11 +865,12 @@ pub fn node_name(kind: &str) -> String {
 }
 
 fn menu_items(query: &str) -> Vec<&'static str> {
-    shader_graph::search(query, node_name)
+    menu_groups(query).into_iter().flat_map(|(_, k)| k).collect()
 }
 
 fn menu_groups(query: &str) -> Vec<(&'static str, Vec<&'static str>)> {
-    shader_graph::search_groups(query, node_name)
+    let kinds: Vec<_> = shader_graph::addable().collect();
+    shader_graph::search_groups(query, &kinds, node_name)
 }
 
 /// Where the add list's row `pick` runs, from its top to its bottom in the list. The first row of a group takes its
@@ -1095,6 +1098,7 @@ pub fn field_look(t: &Theme, hover: bool) -> Look {
     let s = if hover { Status::HOVER } else { Status::REST };
     let mut l = field::look(t, field::Kind::Param, field::Check::Fine, s);
     l.radius = R_SM;
+    l.squircle = true;
     l.text = FS_11;
     l
 }
@@ -1297,7 +1301,7 @@ fn value_box(t: &Theme, z: f32, id: String, value: impl IntoElement) -> motion::
     let el = zoomed(&rest, z, div().id(SharedString::from(id.clone())));
     motion::hover_wash(SharedString::from(format!("{id}-wash")), el, wash)
         .flex_none()
-        .w(px(VALUE_W * z))
+        .w(px(CHOICE_W * z))
         .h(px(FIELD_H * z))
         .px(px(S_2 * z))
         .flex()
@@ -1413,7 +1417,14 @@ fn node_box(
     let z = e.zoom;
     let (sx, sy) = e.to_area(n.pos);
     let selected = e.selected.contains(&n.id);
-    let rows = layout::rows(n).into_iter().map(|row| {
+    let edge = node_look(t).edge_w;
+    // Note: rows in a column would each round to a whole pixel and drift off their sockets, so both are put at their
+    // own place. That place is inside the card's edge.
+    let slot = |k: usize| {
+        let y = layout::top(n) + layout::HEADER + k as f32 * layout::ROW;
+        div().absolute().top(px(y * z - edge)).h(px(layout::ROW * z)).flex().items_center()
+    };
+    let rows = layout::rows(n).into_iter().enumerate().map(|(k, row)| {
         let content: AnyElement = match &row {
             Row::Output => {
                 let s = n.output().unwrap_or(Socket::Float);
@@ -1451,10 +1462,10 @@ fn node_box(
                         let now = n.text(key).filter(|v| options.contains(v)).unwrap_or(options[0]);
                         let value = div()
                             .flex_1()
+                            .min_w_0()
                             .flex()
                             .items_center()
-                            .justify_between()
-                            .child(div().truncate().child(t_(&format!("shader.op.{now}"))))
+                            .child(div().flex_1().min_w_0().truncate().child(t_(&format!("shader.op.{now}"))))
                             .child(crate::ui::icon("caretDown", FS_10 * z, t.text_dim));
                         let open = e.choice.as_ref().is_some_and(|c| c.node == n.id && c.key == *key);
                         div()
@@ -1525,12 +1536,12 @@ fn node_box(
             ))
         });
         let inner = layout::groups().any(|(_, rest)| rest.iter().any(|i| i.key == key));
-        div()
-            .h(px(layout::ROW * z))
+        slot(k)
+            .debug_selector(|| format!("sh-row-{}-{k}", n.id))
+            .left_0()
+            .right_0()
             .px(px(ROW_PAD * z))
             .when(inner, |d| d.pl(px((ROW_PAD + CARET) * z)))
-            .flex()
-            .items_center()
             .children(lead)
             .child(content)
     });
@@ -1542,7 +1553,7 @@ fn node_box(
         }
         _ => None,
     };
-    let dot = |s: Socket, input: Option<&str>, y: f32| {
+    let dot = |s: Socket, input: Option<&str>, k: usize| {
         let left = input.is_some();
         let fits = wire.map(|(from, to)| {
             // The socket the wire hangs on keeps its look.
@@ -1554,8 +1565,8 @@ fn node_box(
         });
         let r = layout::SOCKET_R * z * if matches!(fits, Some((_, true))) { 1.3 } else { 1.0 };
         let d = div()
-            .absolute()
-            .top(px(y * z - r))
+            .debug_selector(|| format!("sh-dot-{}-{k}", n.id))
+            .flex_none()
             .size(px(r + r))
             .rounded_full()
             .border(px(BORDER))
@@ -1569,20 +1580,20 @@ fn node_box(
                 Some((false, false)) => d.bg(socket_colour(t, s).mix(0.25, node_look(t).bg)),
                 _ => d,
             });
+        let d = slot(k).child(d);
         if left {
-            d.left(-px(r))
+            d.left(-px(r + edge))
         } else {
-            d.right(-px(r))
+            d.right(-px(r + edge))
         }
     };
     let mut sockets = vec![];
     for (k, row) in layout::rows(n).iter().enumerate() {
-        let y = layout::top(n) + layout::HEADER + k as f32 * layout::ROW + layout::ROW / 2.0;
         match row {
-            Row::Output => sockets.push(dot(n.output().unwrap_or(Socket::Float), None, y)),
+            Row::Output => sockets.push(dot(n.output().unwrap_or(Socket::Float), None, k)),
             Row::Input(key) => {
                 if let Some(i) = n.input(key) {
-                    sockets.push(dot(i.socket, Some(*key), y));
+                    sockets.push(dot(i.socket, Some(*key), k));
                 }
             }
             Row::Param(_) | Row::Stop => {}
@@ -1714,7 +1725,7 @@ fn choice_box(e: &Editor, g: &Graph, vp: &Entity<Viewport>, material: &str) -> O
     let list = ChoiceList::new(child_id(&id, 1), rows, n.choice(&open.key))
         .active(Some(open.active))
         .on_change(move |v, _, cx| pick_choice(&vp, &mid, &nid, &key, v, cx));
-    let pop = Popover::new(child_id(&id, 2)).kind(popover::Kind::Select).min_width(VALUE_W * e.zoom).child(list);
+    let pop = Popover::new(child_id(&id, 2)).kind(popover::Kind::Select).min_width(CHOICE_W * e.zoom).child(list);
     // A press anywhere else only closes the list, so it does not also act on the card under it.
     let pop = div().child(pop).on_mouse_down_out(|_, _, cx| {
         cx.stop_propagation();

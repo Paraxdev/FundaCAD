@@ -216,6 +216,7 @@ pub fn field(t: &Theme, z: f32, id: &str, shown: String, (w, h): (f32, f32), cx:
         .text_color(l.fg)
         .text_size(px((l.text * z).max(5.0)))
         .rounded(px(l.radius * z))
+        .squircle()
         .border(px(l.edge_w))
         .border_color(l.edge)
         .shadow(l.shadow.clone());

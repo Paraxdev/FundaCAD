@@ -1,0 +1,151 @@
+use serde_json::json;
+
+use super::*;
+use crate::viewport::material::{Doc, LIBRARY_KEY};
+use crate::viewport::shader_graph::{apply, of_doc, pluggable, spec, Edit};
+
+const M: &str = "m-a";
+
+/// A wave shaping a noise that feeds two inputs, and cells through a ramp that feed one.
+fn doc() -> Doc {
+    let nodes = json!([
+        {"id": "w", "type": "wave", "x": -900.0, "y": 71.0},
+        {"id": "n", "type": "noise", "x": -610.0, "y": 33.0,
+         "params": {"dims": "4d", "scale": 7.25}, "in": {"w": "w"}},
+        {"id": "v", "type": "voronoi", "x": -911.0, "y": 402.0},
+        {"id": "r", "type": "colorramp", "x": -603.0, "y": 397.0, "in": {"t": "v"}},
+        {"id": "bsdf", "type": "principled", "x": 13.0, "y": -17.0,
+         "in": {"roughness": "n", "coat": "n", "baseColor": "r"}},
+        {"id": "out", "type": "output", "x": 400.0, "y": 0.0, "in": {"surface": "bsdf"}}
+    ]);
+    let mut d = Doc::new();
+    let m = json!({"id": M, "name": "A", "color": "#808080", "roughness": 0.3,
+        "surfaceGraph": {"nodes": nodes, "output": "out"}});
+    d.insert(LIBRARY_KEY.into(), json!([m]));
+    d
+}
+
+fn graph() -> Graph {
+    of_doc(Some(&doc()), M).unwrap()
+}
+
+fn ids(g: &Graph) -> Vec<&str> {
+    let mut ids: Vec<_> = g.nodes.iter().map(|n| n.id.as_str()).collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn a_removed_source_takes_what_fed_only_it_and_spares_what_feeds_more() {
+    let mut g = graph();
+    assert_eq!(chain(&g, "bsdf", "baseColor"), ["r", "v"]);
+    remove(&mut g, "bsdf", "baseColor").unwrap();
+    assert_eq!(ids(&g), ["bsdf", "n", "out", "w"]);
+    assert!(g.source_of("baseColor").is_none() && g.source_of("roughness").is_some());
+
+    let mut g = graph();
+    g.link("v", "bsdf", "metallic").unwrap();
+    remove(&mut g, "bsdf", "baseColor").unwrap();
+    assert_eq!(ids(&g), ["bsdf", "n", "out", "v", "w"], "the cells still feed another input");
+    assert!(remove(&mut g, "bsdf", "ior").is_err(), "nothing plugged there");
+}
+
+#[test]
+fn a_node_already_there_is_offered_once_for_the_inputs_it_can_feed() {
+    let mut g = graph();
+    assert_eq!(reusable(&g, "bsdf", "metallic"), ["w", "n", "v", "r"]);
+    assert_eq!(reusable(&g, "bsdf", "roughness"), ["w", "v", "r"], "the one plugged there is left out");
+    assert_eq!((other_uses(&g, "bsdf", "roughness"), other_uses(&g, "bsdf", "baseColor")), (1, 0));
+    g.link("n", "r", "t").unwrap();
+    assert_eq!(reusable(&g, "n", "w"), ["v"], "never the ramp the noise itself feeds");
+}
+
+#[test]
+fn a_swap_keeps_the_shared_settings_and_the_wires_that_fit() {
+    let mut g = graph();
+    g.delete(&["r".to_string()]);
+    g.link("n", "bsdf", "baseColor").unwrap();
+    g.node_mut("bsdf").unwrap().links.retain(|k, _| k == "baseColor");
+    let old = g.node("n").unwrap().clone();
+    plug(&mut g, "voronoi", "bsdf", "baseColor").unwrap();
+    let new = g.source_of("baseColor").unwrap();
+    assert_eq!((new.kind.as_str(), new.params.get("scale")), ("voronoi", Some(&json!(7.25))));
+    assert!(g.node("n").is_none(), "what it replaced fed nothing else");
+    assert_eq!(new.pos.0 + layout::width(new), old.pos.0 + layout::width(&old), "in the same place");
+
+    let mut g = graph();
+    plug(&mut g, "ramp", "bsdf", "baseColor").unwrap();
+    let new = g.source_of("baseColor").unwrap();
+    assert_eq!((new.kind.as_str(), new.links.get("t").map(String::as_str)), ("ramp", Some("v")), "the same input");
+    let mut g = graph();
+    plug(&mut g, "math", "bsdf", "baseColor").unwrap();
+    let new = g.source_of("baseColor").unwrap();
+    assert_eq!(new.links.get("a").map(String::as_str), Some("v"), "the first input that takes it");
+}
+
+#[test]
+fn a_swap_of_a_shared_source_leaves_it_for_its_other_input() {
+    let mut g = graph();
+    plug(&mut g, "wave", "bsdf", "roughness").unwrap();
+    let new = g.source_of("roughness").unwrap().id.clone();
+    assert_ne!(new, "n");
+    assert_eq!(g.source_of("coat").map(|n| n.id.as_str()), Some("n"));
+    assert!(!g.overlapping());
+}
+
+#[test]
+fn a_loose_wire_lists_only_kinds_that_take_it_and_each_one_lands_on_it() {
+    let g = graph();
+    let at = (-222.0, 611.0);
+    for end in
+        [End::From("v".into()), End::Into("bsdf".into(), "normal".into()), End::Into("bsdf".into(), "ior".into())]
+    {
+        let kinds = takes(&g, &end);
+        assert!(!kinds.is_empty());
+        for kind in kinds {
+            let mut g = g.clone();
+            add_on(&mut g, kind, &end, at).unwrap_or_else(|e| panic!("{kind} on {end:?}: {e}"));
+            let new = g.nodes.iter().find(|n| graph().node(&n.id).is_none()).unwrap();
+            let socket = match &end {
+                End::From(from) => {
+                    let (key, _) = new.links.iter().find(|(_, f)| *f == from).expect("wired");
+                    layout::input_socket(new, key)
+                }
+                End::Into(to, input) => {
+                    assert_eq!(g.node(to).unwrap().links.get(input), Some(&new.id));
+                    layout::output_socket(new)
+                }
+            };
+            let (x, y) = socket.unwrap();
+            assert!((x - at.0).abs() < 0.01 && (y - at.1).abs() < 0.01, "{kind} {end:?} {x} {y}");
+        }
+    }
+    let value = takes(&g, &End::From("v".into()));
+    assert!(!value.contains(&"value") && !value.contains(&"rgb"), "they take no wire");
+    let into = takes(&g, &End::Into("bsdf".into(), "ior".into()));
+    assert_eq!(into, pluggable(Socket::Float));
+}
+
+#[test]
+fn a_kind_added_to_the_definition_needs_a_group_the_picker_can_name() {
+    let c = crate::i18n::Catalog::new("en", None);
+    for kind in crate::viewport::shader_graph::addable() {
+        let key = format!("shader.group.{}", spec(kind).unwrap().group);
+        assert_ne!(c.text(&key, &[]), key, "{kind}");
+    }
+}
+
+#[test]
+fn a_refused_edit_leaves_the_document_alone() {
+    let mut d = doc();
+    let before = d.clone();
+    let bad = [
+        Edit::RemoveSource { to: "bsdf".into(), input: "metallic".into() },
+        Edit::AddOn { kind: "value".into(), end: End::From("v".into()), at: (3.0, 4.0) },
+        Edit::Plug { kind: "bump".into(), to: "bsdf".into(), input: "coat".into() },
+    ];
+    for e in bad {
+        assert!(apply(&mut d, M, &e).is_err(), "{e:?}");
+        assert_eq!(d, before);
+    }
+}
