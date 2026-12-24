@@ -1174,12 +1174,15 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     if (m.graph.y > 0.0) {
       g_base = bitcast<u32>(m.graph.x);
       let q = w2o(it, p);
-      if (G_EDGES && m.graph.z + m.graph.w > 0.0) { graph_wear(q, ns, u32(m.graph.y) - 1u, m.graph.zw); }
-      let go = graph_surface(q, ns, -d);
+      let qn = normalize(ns.x * it.o2w0.xyz + ns.y * it.o2w1.xyz + ns.z * it.o2w2.xyz);
+      let qv = -normalize(vec3f(dot(it.w2o0.xyz, d), dot(it.w2o1.xyz, d), dot(it.w2o2.xyz, d)));
+      if (G_EDGES && m.graph.z + m.graph.w > 0.0) { graph_wear(q, qn, u32(m.graph.y) - 1u, m.graph.zw); }
+      let go = graph_surface(q, qn, qv);
       albedo = mix(albedo, go.base.rgb, go.base.w);
       roughness = mix(roughness, go.rough.x, go.rough.y);
       metal = mix(metal, go.metal.x, go.metal.y);
-      ns = select(ns, go.normal.xyz, dot(go.normal.xyz, ng) > 0.0);
+      let gn = normalize(go.normal.x * it.w2o0.xyz + go.normal.y * it.w2o1.xyz + go.normal.z * it.w2o2.xyz);
+      ns = select(ns, gn, dot(gn, ng) > 0.0);
     }
     if (b == 0u) {
       g_a = vec4f(albedo, dot(p - plane, u.fwd.xyz));

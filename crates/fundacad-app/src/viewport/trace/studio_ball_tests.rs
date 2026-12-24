@@ -186,3 +186,47 @@ fn the_soft_box_is_closed_faces_out_and_has_its_rounds_for_edges() {
     assert_eq!(outer.iter().filter(long).count(), 12, "{outer:?}");
     assert!(inner.is_empty() && outer.iter().all(|s| near(s.radius, 0.75)));
 }
+
+#[test]
+#[ignore = "needs a GPU"]
+fn the_turned_box_wears_like_the_same_box_built_turned() {
+    use fundacad_tracer::Tracer;
+    let f = crate::viewport::material::finish_of(&serde_json::json!({"id": "m", "color": "#2f5f8f", "metalness": 0,
+        "roughness": 0.45, "wearAmount": 1.0, "wearWidth": 1.5, "wearBreakup": 0}))
+    .unwrap();
+    let worn = super::feed::page_material(Some(&f));
+    let bare = PageMaterial { graph: vec![], ..worn.clone() };
+    let draw = |m: &PageMaterial, built: bool| {
+        let mut t = Tracer::new(Default::default()).expect("a tracer");
+        stage(&mut t, worn.clone());
+        let mut list = bodies(worn.clone());
+        list[0].materials = vec![m.clone()];
+        let place = list[0].matrix;
+        if built {
+            list[0].key = "built".into();
+            list[0].matrix = list[1].matrix;
+        }
+        for key in t.set_bodies(list) {
+            assert_eq!(key, "built");
+            let mut mesh = soft_box([7.6; 3], 0.8);
+            let turn = |p: [f32; 3], w: f32| {
+                [0, 1, 2].map(|k| place[k] * p[0] + place[4 + k] * p[1] + place[8 + k] * p[2] + place[12 + k] * w)
+            };
+            mesh.positions.iter_mut().for_each(|p| *p = turn(*p, 1.0));
+            mesh.normals.iter_mut().for_each(|n| *n = turn(*n, 0.0));
+            t.add_mesh(&key, mesh);
+        }
+        t.apply();
+        for _ in 0..4 {
+            t.render_samples(64);
+        }
+        t.resolve()
+    };
+    let differ = |a: &[u8], b: &[u8]| {
+        a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) > 24)).count()
+    };
+    let (turned, built, plain) = (draw(&worn, false), draw(&worn, true), draw(&bare, false));
+    let (off, wears) = (differ(&turned, &built), differ(&turned, &plain));
+    println!("{off} pixels differ, {wears} wear");
+    assert!(wears > 500 && off * 50 < wears, "{off} of {wears}");
+}
