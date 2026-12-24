@@ -213,6 +213,7 @@ impl RenderOnce for Select {
             };
             let mut context = KeyContext::default();
             context.add(crate::commands::TYPES_AHEAD);
+            context.add(reach::OWNS_TAB);
             if really_open {
                 context.add("Input");
             }
