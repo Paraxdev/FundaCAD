@@ -273,7 +273,7 @@
   "export.info.3mfProject": "Malla de triángulos; un objeto por cuerpo con su nombre y color, hasta 8 colores, para laminadores basados en Orca (unidad usada: {unit})",
   "export.info.flat": "Contorno 2D a tamaño real; líneas, arcos y círculos quedan exactos, las demás curvas pasan a ser polilíneas (unidad usada: {unit})",
   "export.info.glb": "Malla de triángulos; con nombres y colores de los cuerpos, sin otros ajustes del material (unidad usada: {unit})",
-  "export.info.step": "Superficies exactas; con nombres de los cuerpos, sin los colores de los materiales de Renderizado (unidad usada: {unit})",
+  "export.info.step": "Superficies exactas; con nombres de los cuerpos, sin colores de filamento ni materiales de Renderizado (unidad usada: {unit})",
   "export.info.stl": "Malla de triángulos; sin nombres ni colores, no guarda su unidad (unidad usada: {unit})",
   "export.maxEdge": "Tamaño máximo de celda",
   "export.maxEdgeHint": "La longitud máxima de una arista de faceta, 0 para ningún límite.",

@@ -273,7 +273,7 @@
   "export.info.3mfProject": "Dreiecksnetz; ein Objekt pro Körper mit Name und Farbe, bis zu 8 Farben, für Slicer auf Basis von Orca (verwendete Einheit: {unit})",
   "export.info.flat": "2D-Umriss in wahrer Größe; Linien, Bögen und Kreise bleiben exakt, andere Kurven werden Polylinien (verwendete Einheit: {unit})",
   "export.info.glb": "Dreiecksnetz; mit Körpernamen und Farben, ohne weitere Materialeinstellungen (verwendete Einheit: {unit})",
-  "export.info.step": "Exakte Flächen; mit Körpernamen, ohne Farben der Materialien aus Rendern (verwendete Einheit: {unit})",
+  "export.info.step": "Exakte Flächen; mit Körpernamen, ohne Filamentfarben und Materialien aus Rendern (verwendete Einheit: {unit})",
   "export.info.stl": "Dreiecksnetz; ohne Namen und Farben, speichert keine Einheit (verwendete Einheit: {unit})",
   "export.maxEdge": "Maximale Zellengröße",
   "export.maxEdgeHint": "Die größte Länge einer Facettenkante, 0 für keine Grenze.",

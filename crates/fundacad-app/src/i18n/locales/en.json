@@ -273,7 +273,7 @@
   "export.info.3mfProject": "Triangle mesh; one object per body with its name and color, up to 8 colors, for slicers based on Orca (unit used: {unit})",
   "export.info.flat": "2D outline at true size; lines, arcs and circles stay exact, other curves become polylines (unit used: {unit})",
   "export.info.glb": "Triangle mesh; has body names and colors, no other material settings (unit used: {unit})",
-  "export.info.step": "Exact surfaces; has body names, no colors from Render materials (unit used: {unit})",
+  "export.info.step": "Exact surfaces; has body names, no filament colors or Render materials (unit used: {unit})",
   "export.info.stl": "Triangle mesh; no names or colors, does not store its unit (unit used: {unit})",
   "export.maxEdge": "Maximum cell size",
   "export.maxEdgeHint": "The longest a facet edge may be, 0 for no limit.",

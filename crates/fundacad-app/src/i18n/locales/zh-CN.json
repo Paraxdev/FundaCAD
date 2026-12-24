@@ -273,7 +273,7 @@
   "export.info.3mfProject": "三角网格；每个实体一个对象，带名称和颜色，最多 8 种颜色，适用于基于 Orca 的切片软件（使用单位：{unit}）",
   "export.info.flat": "实际尺寸的 2D 轮廓；直线、圆弧和圆保持精确，其他曲线变为多段线（使用单位：{unit}）",
   "export.info.glb": "三角网格；带实体名称和颜色，无其他材质设置（使用单位：{unit}）",
-  "export.info.step": "精确曲面；带实体名称，无渲染材质的颜色（使用单位：{unit}）",
+  "export.info.step": "精确曲面；带实体名称，无耗材颜色和渲染材质（使用单位：{unit}）",
   "export.info.stl": "三角网格；无名称和颜色，不保存单位（使用单位：{unit}）",
   "export.maxEdge": "最大单元尺寸",
   "export.maxEdgeHint": "面片边的最大长度，0 表示不限制。",

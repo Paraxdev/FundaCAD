@@ -273,7 +273,7 @@
   "export.info.3mfProject": "Maillage de triangles ; un objet par corps avec son nom et sa couleur, 8 couleurs au plus, pour les trancheurs basés sur Orca (unité utilisée : {unit})",
   "export.info.flat": "Contour 2D en vraie grandeur ; lignes, arcs et cercles restent exacts, les autres courbes deviennent des polylignes (unité utilisée : {unit})",
   "export.info.glb": "Maillage de triangles ; avec les noms et les couleurs des corps, sans autres réglages de matériau (unité utilisée : {unit})",
-  "export.info.step": "Surfaces exactes ; avec les noms des corps, sans les couleurs des matériaux de Rendu (unité utilisée : {unit})",
+  "export.info.step": "Surfaces exactes ; avec les noms des corps, sans couleurs de filament ni matériaux de Rendu (unité utilisée : {unit})",
   "export.info.stl": "Maillage de triangles ; sans noms ni couleurs, n'enregistre pas son unité (unité utilisée : {unit})",
   "export.maxEdge": "Taille de cellule maximale",
   "export.maxEdgeHint": "La longueur maximale d'une arête de facette, 0 pour aucune limite.",

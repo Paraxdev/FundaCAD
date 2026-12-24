@@ -189,6 +189,12 @@ fn step_export_keeps_names_colours_and_placement() {
         ]
     );
     assert_eq!(back.leaves.len(), 4);
+
+    let path = dir.join("one.step");
+    step::write_body(&doc, &bodies[0], &path).unwrap();
+    let back = xcaf::read_step_assembly(&path).unwrap();
+    let one: Vec<(&str, Value)> = back.nodes.iter().map(|n| (n.name.as_str(), hex(n.color))).collect();
+    assert_eq!(one, [("Red Part", json!("#e51919"))], "a body alone keeps its name and color, not its assembly");
 }
 
 fn replace_all(hay: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
