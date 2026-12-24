@@ -15,6 +15,7 @@ use crate::commands::keys::{self, Combo, Ctx, Shortcut};
 use crate::commands::{self, MODAL};
 use crate::i18n::{t, tr};
 use crate::overlay::{self, Choice, Toast};
+use crate::plugins::navigation::table::{Bind, Button as Mouse, Does};
 use crate::theme::{ActiveTheme as _, Theme};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::key_chip::{sc_kbd, ScKey};
@@ -52,8 +53,38 @@ fn gesture(button: &str, kind: &str) -> String {
     tr!("shortcuts.mouse.gesture", button = button, kind = kind)
 }
 
+/// A row for each drag of the mouse table, orbit first, then pan, zoom and the radial menu.
+fn drag_rows(binds: &[Bind]) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for (does, label) in [
+        (Does::Orbit, "shortcuts.mouse.orbit"),
+        (Does::Pan, "shortcuts.mouse.pan"),
+        (Does::Zoom, "shortcuts.mouse.zoom"),
+        (Does::Gesture, "shortcuts.mouse.radial"),
+    ] {
+        for b in binds.iter().filter(|b| b.drag == Some(does)) {
+            let button = match b.button {
+                Mouse::Left => "left",
+                Mouse::Middle => "middle",
+                Mouse::Right => "right",
+            };
+            let mods: Vec<&str> = [(b.shift, "Shift"), (b.ctrl, "Ctrl"), (b.alt, "Alt")]
+                .into_iter()
+                .filter_map(|(held, name)| (held == Some(true)).then_some(name))
+                .collect();
+            let key = if mods.is_empty() {
+                gesture(button, "drag")
+            } else {
+                tr!("shortcuts.mouse.gestureHeld", mods = mods.join("+"), button = button, kind = "drag")
+            };
+            rows.push(fixed(key, t(label)));
+        }
+    }
+    rows
+}
+
 /// The dialog's General page, generated from the table so it cannot drift from the dispatcher.
-pub fn groups(rows: &[Shortcut], problems: &[Problem], user: &[keymap::UserKey]) -> Vec<Group> {
+pub fn groups(rows: &[Shortcut], problems: &[Problem], user: &[keymap::UserKey], binds: &[Bind]) -> Vec<Group> {
     let mut out = Vec::new();
     let clashes: Vec<Row> = problems
         .iter()
@@ -85,20 +116,13 @@ pub fn groups(rows: &[Shortcut], problems: &[Problem], user: &[keymap::UserKey])
             out.push(Group { name, rows });
         }
     }
-    out.push(Group {
-        name: "shortcuts.group.mouse",
-        rows: vec![
-            fixed(gesture("right", "drag"), t("shortcuts.mouse.orbit")),
-            fixed(
-                tr!("shortcuts.mouse.gestureHeld", mods = "Shift", button = "right", kind = "drag"),
-                t("shortcuts.mouse.pan"),
-            ),
-            fixed(gesture("middle", "drag"), t("shortcuts.mouse.pan")),
-            fixed(t("shortcuts.mouse.wheel"), t("shortcuts.mouse.zoom")),
-            fixed(gesture("left", "drag"), t("shortcuts.mouse.boxSelect")),
-            fixed(gesture("left", "click"), t("shortcuts.mouse.pick")),
-        ],
-    });
+    let mut mouse = drag_rows(binds);
+    mouse.extend([
+        fixed(t("shortcuts.mouse.wheel"), t("shortcuts.mouse.zoom")),
+        fixed(gesture("left", "drag"), t("shortcuts.mouse.boxSelect")),
+        fixed(gesture("left", "click"), t("shortcuts.mouse.pick")),
+    ]);
+    out.push(Group { name: "shortcuts.group.mouse", rows: mouse });
     out.push(Group {
         name: "shortcuts.group.always",
         rows: vec![
@@ -421,7 +445,7 @@ impl Render for ShortcutsWindow {
         let (rows, problems) = commands::rows(cx);
         let user = commands::user_keys(cx);
         let query = self.query(cx);
-        let all = groups(&rows, &problems, &user);
+        let all = groups(&rows, &problems, &user, &crate::plugins::navigation::binds());
         let resettable: Vec<String> =
             all.iter().flat_map(|g| &g.rows).filter(|r| r.changed).filter_map(|r| r.id.clone()).collect();
         let shown = filter(all, &query);

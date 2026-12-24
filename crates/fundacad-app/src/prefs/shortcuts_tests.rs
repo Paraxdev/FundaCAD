@@ -188,3 +188,51 @@ fn a_key_capture_hears_tab_and_says_what_holds_it() {
     assert_eq!((capturing(cx), refused, changed(cx)), (None, Some(id), 0));
     assert!(focused_is(cx, chip));
 }
+
+#[test]
+fn the_mouse_rows_follow_the_preset_and_the_radial_trigger() {
+    use crate::plugins::navigation::table::{table_for, Preset, RadialDrag};
+    let shown = |preset, radial, drag| {
+        let groups = super::groups(&[], &[], &[], &table_for(preset, radial, drag).0);
+        let mouse = groups.into_iter().find(|g| g.name == "shortcuts.group.mouse").unwrap();
+        mouse.rows.into_iter().map(|r| format!("{}: {}", r.key, r.label)).collect::<Vec<_>>()
+    };
+    let with = |drags: &[&str]| {
+        let mut all: Vec<String> = drags.iter().map(|s| s.to_string()).collect();
+        all.extend([
+            "Wheel: Zoom".to_string(),
+            "Left drag: Box select (see Always, below)".to_string(),
+            "Left click: Select a body, then a face on it (pause over it to light the face up first)".to_string(),
+        ]);
+        all
+    };
+    assert_eq!(
+        shown(Preset::Right, false, RadialDrag::AltRight),
+        with(&["Right drag: Orbit", "Shift+right drag: Pan", "Middle drag: Pan"])
+    );
+    assert_eq!(
+        shown(Preset::MiddleShift, true, RadialDrag::Right),
+        with(&[
+            "Middle drag: Orbit",
+            "Shift+middle drag: Pan",
+            "Ctrl+middle drag: Zoom",
+            "Right drag: The radial menu"
+        ])
+    );
+    assert_eq!(
+        shown(Preset::MiddleCtrl, false, RadialDrag::Right),
+        with(&["Middle drag: Orbit", "Ctrl+middle drag: Pan", "Shift+middle drag: Zoom"])
+    );
+    assert_eq!(
+        shown(Preset::AltLeft, true, RadialDrag::AltRight),
+        with(&[
+            "Alt+left drag: Orbit",
+            "Right drag: Orbit",
+            "Shift+Alt+left drag: Pan",
+            "Shift+right drag: Pan",
+            "Middle drag: Pan",
+            "Ctrl+Alt+left drag: Zoom",
+            "Alt+right drag: The radial menu",
+        ])
+    );
+}
