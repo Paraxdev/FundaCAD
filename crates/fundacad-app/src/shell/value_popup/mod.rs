@@ -347,6 +347,7 @@ impl ValuePopup {
                 .w(px(BTN_W))
                 .justify_center()
                 .tooltip(crate::ui::tooltip::text(crate::i18n::t("common.cancel")))
+                .debug_selector(|| format!("{}:cancel", self.id))
                 .child(icon("close", 15., t.error))
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                     cx.stop_propagation();

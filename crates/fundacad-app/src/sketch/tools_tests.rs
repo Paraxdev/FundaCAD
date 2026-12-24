@@ -498,10 +498,51 @@ fn a_ctrl_gizmo_drag_adds_moved_copies_and_selects_them() {
 }
 
 #[test]
-fn the_gizmo_prompt_is_fundacad_1s() {
-    let e = gizmo_circle();
-    assert!(e.gizmo_shows());
-    assert_eq!(e.prompt(), crate::i18n::tr!("tool.move.idle", resize = true));
+fn each_gizmo_tool_says_what_works_in_a_sketch() {
+    let mut e = gizmo_circle();
+    for (tool, key) in [
+        (Tool::Move, "sketch.modify.moveIdle"),
+        (Tool::Rotate, "sketch.modify.rotateIdle"),
+        (Tool::Scale, "sketch.modify.scaleIdle"),
+    ] {
+        e.arm(tool);
+        assert!(e.gizmo_shows());
+        assert_eq!(e.prompt(), crate::i18n::t(key));
+        assert_ne!(e.prompt(), key);
+    }
+}
+
+#[test]
+fn the_gizmo_stands_round_a_polygon_and_a_slot_and_moves_them() {
+    let mut e = editor(json!([
+        {"id": "p1", "type": "polygon", "x": 12, "y": -7, "radius": 5, "sides": 4, "angle": 0},
+        {"id": "s1", "type": "slot", "x1": 30, "y1": 4, "x2": 42, "y2": 4, "width": 6}
+    ]));
+    let near = |a: DVec2, b: DVec2| assert!(a.distance(b) < 1e-6, "{a} != {b}");
+    e.selected = vec!["p1".into()];
+    e.arm(Tool::Move);
+    let (lo, hi) = e.movable_box().unwrap();
+    near(lo, p(7.0, -12.0));
+    near(hi, p(17.0, -2.0));
+    e.selected = vec!["p1".into(), "s1".into()];
+    let (lo, hi) = e.movable_box().unwrap();
+    near(lo, p(7.0, -12.0));
+    near(hi, p(45.0, 7.0));
+    let s = modify::Similarity { t: p(3.0, -2.0), ..modify::Similarity::identity((lo + hi) / 2.0) };
+    assert!(e.gizmo_apply(s, false).is_some());
+    let (lo, hi) = e.movable_box().unwrap();
+    near(lo, p(10.0, -14.0));
+    near(hi, p(48.0, 5.0));
+}
+
+#[test]
+fn the_gizmo_words_wait_for_the_gizmo() {
+    // A text whose letters are not laid out yet has no box to stand on.
+    let mut e = editor(json!([{"id": "t1", "type": "text", "text": "HAM", "x": 6.5, "y": -9, "height": 14}]));
+    e.selected = vec!["t1".into()];
+    e.arm(Tool::Move);
+    assert!(e.gizmo_shows() && e.movable_box().is_none());
+    assert_eq!(e.prompt(), Tool::Move.prompt());
 }
 
 /// A host face's outline off the origin, a 20 by 10 rectangle from (3.5, -2.25), as the view reads it from the scene.

@@ -119,6 +119,9 @@ impl Viewport {
             self.say(i18n::t("sketch.needDocument"), cx);
             return;
         }
+        if self.tool_blocks_sketch(cx) {
+            return;
+        }
         self.end_plane_pick();
         self.point_pick = None;
         match self.sketch_route() {
@@ -135,8 +138,23 @@ impl Viewport {
         }
     }
 
+    /// An ambient Move is kept and ended, any other running tool refuses the sketch with its notice.
+    fn tool_blocks_sketch(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.tool.as_ref().is_some_and(|t| t.ambient) {
+            self.finish(true, cx);
+        }
+        let blocked = self.tool.is_some();
+        if blocked {
+            self.say(i18n::t("ctx.busy"), cx);
+        }
+        blocked
+    }
+
     /// Starts a new sketch on `plane`, a named plane or a plane def, and opens it.
     pub fn new_sketch(&mut self, plane: Value, cx: &mut Context<Self>) {
+        if self.tool_blocks_sketch(cx) {
+            return;
+        }
         self.point_pick = None;
         let made = std::sync::Arc::new(std::sync::Mutex::new(None));
         let out = made.clone();
@@ -235,6 +253,9 @@ impl Viewport {
                 .as_str()
                 .map(String::from)
         });
+        if self.tool_blocks_sketch(cx) {
+            return;
+        }
         match id {
             Some(id) => self.edit_sketch(&id, cx),
             None => self.say("the document has no sketch".into(), cx),
@@ -463,6 +484,9 @@ impl Viewport {
             e.pole = e.pole_at(p, tol);
             // A press on a shown control polygon keeps it shown, the first half of a double click that adds a pole.
             if e.drag_start(p, tol) || e.on_polygon(p, tol) {
+                if let Some(id) = e.grabbed_spline() {
+                    e.select_click(Some(id), m.shift);
+                }
                 cx.notify();
                 return true;
             }
@@ -471,6 +495,9 @@ impl Viewport {
         self.sketch_box_arm(position, p, &mods);
         let e = self.sketch.as_mut().expect("checked above");
         let label = e.click_with(p, ppm, mods.shift);
+        if !mods.shift {
+            e.body_start(p, tol);
+        }
         if let Some(chain) = e.edge_ask.take() {
             self.offset_edges_request(chain, cx);
         }
@@ -696,7 +723,10 @@ impl Viewport {
 
     /// Typing a dimension, digits and Enter.
     /// The root binds Tab to walk focus and a binding runs before any key listener, so the shell hands Tab over here.
-    pub fn sketch_tab(&mut self, ks: &Keystroke, window: &Window, cx: &mut Context<Self>) {
+    pub fn sketch_tab(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pattern_key(ks, window, cx) {
+            return;
+        }
         let ours = self.sketch.as_ref().is_some_and(|e| e.pattern.is_none())
             && self.sketch_ui.typing.is_none()
             && !self.text_form_open()
@@ -1728,6 +1758,9 @@ impl Viewport {
                 line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
             }
         }
+        for pts in e.text_previews() {
+            line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
+        }
         if let Some(s) = &e.cursor {
             for g in &s.guides {
                 line(&[*g, s.p], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
@@ -1868,5 +1901,13 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
 mod polish_tests;
 
 #[cfg(test)]
+#[path = "sketch_pattern_tests.rs"]
+mod pattern_tests;
+
+#[cfg(test)]
 #[path = "sketch_typed_tests.rs"]
 mod typed_tests;
+
+#[cfg(test)]
+#[path = "sketch_text_tests.rs"]
+mod text_tests;

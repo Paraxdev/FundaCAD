@@ -209,9 +209,9 @@ impl Viewport {
         self.before_model = tools::feature(&before, &feature).is_none().then(|| self.built.clone());
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
         self.point_pick = None;
+        self.end_plane_pick();
         self.gizmo_reset();
         self.blend_handle_reset();
-        self.hover = None;
         self.blend_ghosts_rescan();
         self.blend_seed_chains(cx);
         self.blend_seed_faces(cx);

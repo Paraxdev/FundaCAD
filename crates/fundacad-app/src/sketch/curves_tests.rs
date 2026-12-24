@@ -62,13 +62,13 @@ fn splines_control_point_curves_and_projected_circles_can_be_picked_but_a_point_
          "curve": {"kind": "circle", "x": 50, "y": 0, "r": 5}},
         {"id": "pt", "type": "point", "x": 40, "y": 40}
     ]));
-    assert_eq!(e.nearest(DVec2::new(5.0, 2.5), 0.5).as_deref(), Some("s1"));
+    assert_eq!(e.nearest(DVec2::new(10.0, 5.0), 0.5).as_deref(), Some("s1"));
     assert_eq!(e.nearest(DVec2::new(10.0, 25.0), 0.5).as_deref(), Some("b1"));
     assert_eq!(e.nearest(DVec2::new(55.0, 0.0), 0.5).as_deref(), Some("pc"));
     assert_eq!(e.nearest(DVec2::new(40.0, 40.0), 0.5), None);
     e.click(DVec2::new(10.0, 25.0), 10.0);
     assert_eq!(e.selected, ["b1"]);
-    e.click_with(DVec2::new(5.0, 2.5), 10.0, true);
+    e.click_with(DVec2::new(10.0, 5.0), 10.0, true);
     assert_eq!(e.selected, ["b1", "s1"]);
 }
 
@@ -85,4 +85,18 @@ fn outlines_close_closed_shapes_and_keep_a_point_as_one_vertex() {
     assert_eq!((r.len(), r[0]), (5, r[4]));
     assert_eq!(get("pt"), [DVec2::new(40.0, 40.0)]);
     assert_eq!(get("l1").len(), 2);
+}
+
+#[test]
+fn a_spline_is_picked_and_boxed_on_its_drawn_bulge_not_on_the_chord() {
+    let e = editor(json!([
+        {"id": "s1", "type": "spline", "points": [{"x": 4, "y": 3}, {"x": 18, "y": 41}, {"x": 57, "y": 36}, {"x": 71, "y": -6}]}
+    ]));
+    let chord = DVec2::new(37.5, 38.5);
+    let drawn = crate::sketch::loose::polyline(&e.solved.entities[0]).unwrap();
+    let bulge = *drawn.iter().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    assert!(bulge.y > 42.5, "{bulge}");
+    assert_eq!(e.nearest(bulge, 0.5).as_deref(), Some("s1"));
+    assert_eq!(e.nearest(chord, 0.5), None);
+    assert_eq!(e.outlines(), [("s1".to_string(), drawn)]);
 }

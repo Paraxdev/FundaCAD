@@ -1799,7 +1799,7 @@ impl Render for Viewport {
                 if !this.push_key(e, cx)
                     && !this.area_key(e, cx)
                     && !this.blend_key(e, cx)
-                    && !this.pattern_tab(&e.keystroke, w, cx)
+                    && !this.pattern_key(&e.keystroke, w, cx)
                     && !this.hook_key(&e.keystroke, w, cx)
                     && !this.text_key(&e.keystroke, w, cx)
                     && !this.key_aim_key(e, cx)

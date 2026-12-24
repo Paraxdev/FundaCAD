@@ -5,6 +5,7 @@
 pub mod annot;
 pub mod areas;
 pub mod arrange;
+pub mod body_drag;
 pub mod curves;
 pub mod dim_fields;
 pub mod dim_flow;
@@ -207,7 +208,7 @@ impl Tool {
     }
 }
 
-/// A point being dragged: the sketch as it was and the point grabbed.
+/// A point or a whole shape being dragged: the sketch as it was and the point grabbed.
 #[derive(Clone, Debug)]
 pub struct Drag {
     pub entities: Vec<Value>,
@@ -219,6 +220,8 @@ pub struct Drag {
     pub told: bool,
     /// Snap anchors less those on shapes holding the grabbed point, which move with it.
     pub anchors: Vec<snap::Cand>,
+    /// The shape held by its body, None for a point.
+    pub body: Option<body_drag::Body>,
 }
 
 pub struct Editor {
@@ -284,6 +287,8 @@ pub struct Editor {
     pub pattern: Option<pattern::Pending>,
     /// The on-canvas gizmo's pose while one of its handles is held.
     pub gizmo: Option<modify::Similarity>,
+    /// The outlines of the texts, handed over by the view that asks the engine for them.
+    pub texts: Arc<text::Outlines>,
     /// The picked control point, entity id and pole index; it counts only through `selected_pole`.
     pub pole: Option<(String, usize)>,
     /// The model edges lying in the sketch plane, the host face's outline, set by the view from its scene.
@@ -484,6 +489,7 @@ impl Editor {
             pattern: None,
             label_drag: None,
             gizmo: None,
+            texts: Default::default(),
             pole: None,
             plane_edges: Vec::new(),
             edge_hot: Vec::new(),
@@ -747,7 +753,7 @@ impl Editor {
         }
         if self.tool.modifies() {
             self.hot = (self.offset.is_none() && !self.tool.transforms())
-                .then(|| self.nearest(raw, snap::PIXEL_TOL / px_per_mm))
+                .then(|| self.modify_hit(raw, snap::PIXEL_TOL / px_per_mm))
                 .flatten();
             self.edge_hot = self.plane_edge_pick(raw, snap::PIXEL_TOL / px_per_mm);
             self.offset_follow(raw);
@@ -935,7 +941,7 @@ impl Editor {
             | Tool::Rotate
             | Tool::Scale => {
                 let tol = snap::PIXEL_TOL / px_per_mm;
-                let hit = self.nearest(raw, tol);
+                let hit = self.modify_hit(raw, tol);
                 self.modify_click(raw, hit, tol)
             }
             _ if self.clicks.is_empty() => {
@@ -1351,27 +1357,36 @@ impl Editor {
 
     /// Grabs the point nearest `p` within `tol` mm for a drag.
     pub fn drag_start(&mut self, p: DVec2, tol: f64) -> bool {
-        let best = self
-            .solved
-            .entities
-            .iter()
-            .flat_map(|e| e.dim_ref_points())
-            .map(|(_, q)| DVec2::new(q.x, q.y))
-            .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)));
+        let best =
+            self.solved.entities.iter().flat_map(grab_points).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)));
         let Some(from) = best.filter(|q| q.distance(p) <= tol) else { return false };
         let still: Vec<Entity> = (self.solved.entities.iter())
-            .filter(|e| !e.dim_ref_points().iter().any(|(_, q)| DVec2::new(q.x, q.y).distance(from) <= 1e-9))
+            .filter(|e| !grab_points(e).iter().any(|q| q.distance(from) <= 1e-9))
             .cloned()
             .collect();
         let anchors = snap::candidates(&still, &self.plane);
         let (entities, constraints) = (self.entities.clone(), self.constraints.clone());
-        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors });
+        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors, body: None });
         true
+    }
+
+    /// The unselected spline whose inner fit point the drag just grabbed. Its handles show only once it is selected.
+    pub fn grabbed_spline(&self) -> Option<String> {
+        let from = self.drag.as_ref()?.from;
+        let inner = |e: &Entity| {
+            matches!(e, Entity::Spline { .. })
+                && e.dim_ref_points().iter().all(|(_, q)| DVec2::new(q.x, q.y).distance(from) > 1e-9)
+                && grab_points(e).iter().any(|q| q.distance(from) <= 1e-9)
+        };
+        self.solved.entities.iter().find(|e| inner(e) && !self.is_selected(e.id())).map(|e| e.id().to_string())
     }
 
     /// A Select drag to `raw`, pulled onto an anchor it is near unless `free` (Ctrl held).
     pub fn drag_snapped(&mut self, raw: DVec2, px_per_mm: f64, free: bool) {
         let Some(d) = &self.drag else { return };
+        if d.body.is_some() {
+            return self.body_to(raw, px_per_mm);
+        }
         let s = (!free).then(|| snap::drag_snap(raw, &d.anchors, px_per_mm)).flatten();
         let to = s.as_ref().map_or(raw, |s| s.p);
         self.cursor = Some(s.unwrap_or_else(|| Snap::free(raw)));
@@ -1401,9 +1416,18 @@ impl Editor {
 
     /// Ends a drag, the undo label when it moved anything.
     pub fn drag_end(&mut self) -> Option<String> {
-        let d = self.drag.take()?;
+        let d = self.drag.take().filter(|d| d.moved)?;
         self.resolve(false);
-        (d.moved && (d.entities != self.entities || d.constraints != self.constraints)).then(|| t("sketch.step.drag"))
+        let label = if d.body.is_some() { "tool.move" } else { "sketch.step.drag" };
+        (d.entities != self.entities || d.constraints != self.constraints).then(|| t(label))
+    }
+}
+
+/// The points of `e` a drag can take. A spline's inner fit points carry no reference index, constraints name only its ends.
+fn grab_points(e: &Entity) -> Vec<DVec2> {
+    match e {
+        Entity::Spline { points, .. } => points.iter().map(|q| DVec2::new(q.x, q.y)).collect(),
+        _ => e.dim_ref_points().into_iter().map(|(_, q)| DVec2::new(q.x, q.y)).collect(),
     }
 }
 
