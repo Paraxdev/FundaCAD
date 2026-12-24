@@ -1,3 +1,4 @@
+// Modified by FundaCAD: applicationShouldTerminate asks the app first (Dock menu, logout, shutdown).
 use crate::{
     AppleActivity, AppleDispatcher, BoolExt, MacDisplay, MacKeyboardLayout, MacKeyboardMapper,
     MacWindow, events::key_to_menu_equivalent, main_thread_marker, ns_string,
@@ -33,7 +34,7 @@ use objc2::{
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantDark,
     NSAppearanceNameVibrantLight, NSApplication, NSApplicationActivationPolicy,
-    NSApplicationOcclusionState, NSControlStateValueOn, NSCursor, NSDocumentController,
+    NSApplicationOcclusionState, NSApplicationTerminateReply, NSControlStateValueOn, NSCursor, NSDocumentController,
     NSEventModifierFlags, NSMenu, NSMenuItem, NSModalResponse, NSModalResponseOK, NSOpenPanel,
     NSSavePanel, NSScroller, NSScrollerStyle, NSWorkspace, NSWorkspaceDidWakeNotification,
     NSWorkspaceWillSleepNotification,
@@ -89,6 +90,11 @@ unsafe fn build_classes() {
             decl.add_method(
                 sel!(applicationShouldHandleReopen:hasVisibleWindows:),
                 should_handle_reopen as extern "C-unwind" fn(_, Sel, *mut AnyObject, Bool) -> Bool,
+            );
+            decl.add_method(
+                sel!(applicationShouldTerminate:),
+                should_terminate
+                    as extern "C-unwind" fn(_, Sel, *mut AnyObject) -> NSApplicationTerminateReply,
             );
             decl.add_method(
                 sel!(applicationWillTerminate:),
@@ -185,6 +191,11 @@ pub(crate) struct MacPlatformState {
     on_system_wake: Option<Box<dyn FnMut()>>,
     system_power_observers_registered: bool,
     quit: Option<Box<dyn FnMut() -> bool>>,
+    quit_request: Option<Box<dyn FnMut() -> bool>>,
+    /// The app itself quits, so it is not asked again.
+    quitting: bool,
+    /// AppKit waits for `replyToApplicationShouldTerminate:`.
+    quit_pending: bool,
     menu_command: Option<Box<dyn FnMut(&dyn Action)>>,
     validate_menu_command: Option<Box<dyn FnMut(&dyn Action) -> bool>>,
     will_open_menu: Option<Box<dyn FnMut()>>,
@@ -248,6 +259,9 @@ impl MacPlatform {
             find_pasteboard: Pasteboard::find(),
             reopen: None,
             quit: None,
+            quit_request: None,
+            quitting: false,
+            quit_pending: false,
             menu_command: None,
             validate_menu_command: None,
             will_open_menu: None,
@@ -484,6 +498,15 @@ impl MacPlatform {
         )
     }
 
+    /// Returns whether AppKit was waiting for the answer.
+    fn answer_quit_request(&self, quit: bool) -> bool {
+        let pending = std::mem::take(&mut self.0.lock().quit_pending);
+        if pending {
+            NSApplication::sharedApplication(self.1).replyToApplicationShouldTerminate(quit);
+        }
+        pending
+    }
+
     // Before the app finishes launching there is no delegate yet;
     // `did_finish_launching` registers the observers then.
     fn ensure_system_power_observers(&self) {
@@ -586,15 +609,33 @@ impl Platform for MacPlatform {
         // this, we make quitting the application asynchronous so that we aren't holding borrows to
         // the app state on the stack when we actually terminate the app.
 
+        self.0.lock().quitting = true;
+        let platform = self as *const Self as *mut c_void;
         unsafe {
-            DispatchQueue::main().exec_async_f(ptr::null_mut(), quit);
+            DispatchQueue::main().exec_async_f(platform, quit);
         }
 
-        extern "C" fn quit(_: *mut c_void) {
+        extern "C" fn quit(context: *mut c_void) {
+            let platform = unsafe { &*(context as *const MacPlatform) };
+            if platform.answer_quit_request(true) {
+                return;
+            }
             unsafe {
                 let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
                 let _: () = msg_send![app, terminate: ptr::null_mut::<AnyObject>()];
             }
+        }
+    }
+
+    fn cancel_quit(&self) {
+        let platform = self as *const Self as *mut c_void;
+        unsafe {
+            DispatchQueue::main().exec_async_f(platform, cancel_quit);
+        }
+
+        extern "C" fn cancel_quit(context: *mut c_void) {
+            let platform = unsafe { &*(context as *const MacPlatform) };
+            platform.answer_quit_request(false);
         }
     }
 
@@ -1044,6 +1085,10 @@ impl Platform for MacPlatform {
         self.0.lock().quit = Some(callback);
     }
 
+    fn on_quit_request(&self, callback: Box<dyn FnMut() -> bool>) {
+        self.0.lock().quit_request = Some(callback);
+    }
+
     fn on_reopen(&self, callback: Box<dyn FnMut()>) {
         self.0.lock().reopen = Some(callback);
     }
@@ -1434,6 +1479,36 @@ extern "C-unwind" fn should_handle_reopen(
         }
     }
     Bool::YES
+}
+
+extern "C-unwind" fn should_terminate(
+    this: &AnyObject,
+    _: Sel,
+    _: *mut AnyObject,
+) -> NSApplicationTerminateReply {
+    let platform = unsafe { get_mac_platform(this) };
+    let mut lock = platform.0.lock();
+    if lock.quitting {
+        return NSApplicationTerminateReply::TerminateNow;
+    }
+    // The first request still waits for its answer, a second one must not take it.
+    if lock.quit_pending {
+        return NSApplicationTerminateReply::TerminateCancel;
+    }
+    let Some(mut callback) = lock.quit_request.take() else {
+        return NSApplicationTerminateReply::TerminateNow;
+    };
+    lock.quit_pending = true;
+    drop(lock);
+    let may_quit = callback();
+    let mut lock = platform.0.lock();
+    lock.quit_request.get_or_insert(callback);
+    if may_quit {
+        lock.quit_pending = false;
+        NSApplicationTerminateReply::TerminateNow
+    } else {
+        NSApplicationTerminateReply::TerminateLater
+    }
 }
 
 extern "C-unwind" fn will_terminate(this: &AnyObject, _: Sel, _: *mut AnyObject) {

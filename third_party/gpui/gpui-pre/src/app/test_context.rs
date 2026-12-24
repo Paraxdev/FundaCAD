@@ -1,3 +1,4 @@
+// Modified by FundaCAD: simulate_quit_request and quit_answer.
 use crate::{
     Action, AnyView, AnyWindowHandle, App, AppCell, AppContext, AsyncApp, AvailableSpace,
     BackgroundExecutor, BorrowAppContext, Bounds, Capslock, ClipboardItem, Decorations, DisplayId,
@@ -257,6 +258,16 @@ impl TestAppContext {
     pub fn quit(&self) {
         self.on_quit.borrow_mut().drain(..).for_each(|f| f());
         self.app.borrow_mut().shutdown();
+    }
+
+    /// Asks the app to quit as the system does. Returns whether it may quit now.
+    pub fn simulate_quit_request(&self) -> bool {
+        self.test_platform.simulate_quit_request()
+    }
+
+    /// What the app said since the last quit request: `App::quit` gives true, `App::cancel_quit` false.
+    pub fn quit_answer(&self) -> Option<bool> {
+        self.test_platform.quit_answer.get()
     }
 
     /// Register cleanup to run when the test ends.

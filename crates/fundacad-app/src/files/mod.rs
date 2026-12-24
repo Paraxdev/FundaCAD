@@ -701,6 +701,8 @@ pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) ->
                     files.update(cx, |f, _| f.closing = true);
                     window.remove_window();
                 });
+            } else {
+                let _ = cx.update(|_, cx| cx.cancel_quit());
             }
         })
         .detach();

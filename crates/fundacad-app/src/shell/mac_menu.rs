@@ -12,6 +12,7 @@ pub fn install(cx: &mut App) {
     // Closing the only window quits, as there is no way to open it again.
     cx.set_quit_mode(gpui::QuitMode::LastWindowClosed);
     cx.on_action(|_: &Quit, cx| quit(cx));
+    cx.on_quit_request(may_quit);
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     relabel(cx);
 }
@@ -33,19 +34,20 @@ pub(super) fn menus() -> Vec<Menu> {
     ])]
 }
 
-/// Asks about unsaved changes first, the window then closes itself and takes the app with it.
 fn quit(cx: &mut App) {
-    let Some(files) = files::current(cx) else { return cx.quit() };
     // A window's own action is still running here, so its handle cannot be updated yet.
-    cx.defer(move |cx| {
-        let window = cx.active_window().or_else(|| cx.windows().first().copied());
-        let may = window
-            .and_then(|w| w.update(cx, |_, window, cx| files::should_close(&files, window, cx)).ok())
-            .unwrap_or(true);
-        if may {
+    cx.defer(|cx| {
+        if may_quit(cx) {
             cx.quit();
         }
     });
+}
+
+/// Asks about unsaved changes first, the window then closes itself and takes the app with it.
+fn may_quit(cx: &mut App) -> bool {
+    let Some(files) = files::current(cx) else { return true };
+    let Some(window) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return true };
+    window.update(cx, |_, window, cx| files::should_close(&files, window, cx)).unwrap_or(true)
 }
 
 #[cfg(test)]

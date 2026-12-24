@@ -1,3 +1,4 @@
+// Modified by FundaCAD: simulate_quit_request asks as the system does, quit_answer holds what the app said.
 use crate::{
     ActivityGuard, AnyWindowHandle, AppLifecyclePhase, BackgroundExecutor, ClipboardItem,
     CursorStyle, DevicePixels, DummyKeyboardMapper, ForegroundExecutor, Keymap, OwnedMenu,
@@ -55,6 +56,8 @@ pub(crate) struct TestPlatform {
         Option<Box<dyn Fn() -> anyhow::Result<Option<Box<dyn PlatformHeadlessRenderer>>>>>,
     weak: Weak<Self>,
     menus: RefCell<Vec<OwnedMenu>>,
+    quit_request: RefCell<Option<Box<dyn FnMut() -> bool>>>,
+    pub(crate) quit_answer: Cell<Option<bool>>,
     pub(crate) app_lifecycle_callback: RefCell<Option<Box<dyn FnMut(AppLifecyclePhase)>>>,
     pub(crate) memory_warning_callback: RefCell<Option<Box<dyn FnMut()>>>,
 }
@@ -264,9 +267,17 @@ impl TestPlatform {
             text_system,
             headless_renderer_factory,
             menus: Default::default(),
+            quit_request: Default::default(),
+            quit_answer: Default::default(),
             app_lifecycle_callback: Default::default(),
             memory_warning_callback: Default::default(),
         })
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn simulate_quit_request(&self) -> bool {
+        self.quit_answer.set(None);
+        self.quit_request.borrow_mut().as_mut().is_none_or(|f| f())
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -531,7 +542,9 @@ impl Platform for TestPlatform {
         unimplemented!()
     }
 
-    fn quit(&self) {}
+    fn quit(&self) {
+        self.quit_answer.set(Some(true));
+    }
 
     fn restart(&self, path: Option<PathBuf>, arguments: Vec<std::ffi::OsString>) {
         if let Some(tx) = self.expect_restart.take() {
@@ -693,6 +706,14 @@ impl Platform for TestPlatform {
     }
 
     fn on_quit(&self, _callback: Box<dyn FnMut() -> bool>) {}
+
+    fn on_quit_request(&self, callback: Box<dyn FnMut() -> bool>) {
+        *self.quit_request.borrow_mut() = Some(callback);
+    }
+
+    fn cancel_quit(&self) {
+        self.quit_answer.set(Some(false));
+    }
 
     fn on_reopen(&self, _callback: Box<dyn FnMut()>) {
         unimplemented!()
