@@ -279,9 +279,11 @@ pub(crate) fn studio_source() -> String {
 
 pub(crate) fn studio_source_with(area_lights: bool) -> String {
     let area = if area_lights { include_str!("area_lights.wgsl") } else { include_str!("area_lights_off.wgsl") };
+    let walk = include_str!("glass_walk.wgsl");
     let parts = [
         include_str!("shader.wgsl"),
         include_str!("studio.wgsl"),
+        walk,
         area,
         include_str!("hdr.wgsl"),
         fundacad_tracer::GRAPH_WGSL,
@@ -1803,9 +1805,13 @@ impl Renderer {
             })
             .map(|l| l.refraction);
         let backdrop = self.clear();
+        let walk = self.glass_walk(overlay, &frame, camera);
         if let (Some(mode), Some(studio)) = (refraction, self.studio.as_mut()) {
             let device = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
             studio.refract_mut().prepare(&self.device, &self.queue, device, mode, !self.format.is_srgb(), backdrop);
+            if mode == super::refract::Refraction::Full {
+                studio.refract().set_walk(&self.queue, &walk);
+            }
         } else if let Some(studio) = self.studio.as_mut() {
             studio.refract_mut().release();
         }
@@ -2143,9 +2149,15 @@ impl Renderer {
             if *stage == Stage::Glass {
                 let refract = self.studio.as_ref().expect("refraction needs the studio").refract();
                 refract.copy(&self.device, encoder, scene_target);
-                if let Some(mut pass) = refract.begin_back(encoder) {
-                    self.record_back(&mut pass, overlay, frame);
+                if let Some(mut pass) = refract.begin_solids(encoder) {
+                    pass.set_bind_group(0, &self.bind_group, &[]);
+                    self.record_solid(&mut pass, overlay, frame);
                 }
+                refract.peel(encoder, |pass| self.record_glass(pass, overlay, frame));
+                refract.walk(encoder, |pass| {
+                    pass.set_bind_group(0, &self.bind_group, &[]);
+                    self.studio.as_ref().expect("refraction needs the studio").bind(pass);
+                });
             }
             let load = if k == 0 { wgpu::LoadOp::Clear(clear) } else { wgpu::LoadOp::Load };
             let last = k + 1 == stages.len();
@@ -2438,27 +2450,60 @@ impl Renderer {
         }
     }
 
-    /// The glass bodies' nearest back faces, for the refracting glass to find its thickness.
-    fn record_back(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared) {
+    /// Every glass draw with its body and the uniform slot it reads, in the order the walk's media hold.
+    fn glass_draws<'a>(
+        &'a self,
+        overlay: &'a Overlay,
+        f: &'a Prepared,
+    ) -> impl Iterator<Item = (usize, usize, std::ops::Range<u32>)> + 'a {
+        let bodies = self.bodies.iter().enumerate().filter(|(i, b)| b.index_count > 0 && !overlay.unseen(*i));
+        bodies.flat_map(|(i, _)| {
+            f.draws[i].iter().filter(|(_, _, glass)| *glass).map(move |(slot, r, _)| (i, *slot, r.clone()))
+        })
+    }
+
+    /// The glass bodies for the layers the walk crosses, each draw's instance its medium.
+    fn record_glass(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared) {
         let Some((_, group, _)) = &self.body_uniforms else { return };
         pass.set_bind_group(0, &self.bind_group, &[]);
-        for (i, body) in self.bodies.iter().enumerate() {
-            if body.index_count == 0 || overlay.unseen(i) {
-                continue;
-            }
-            let mut glass = f.draws[i].iter().filter(|(_, _, g)| *g).peekable();
-            if glass.peek().is_none() {
+        for (k, (i, slot, range)) in self.glass_draws(overlay, f).enumerate() {
+            let body = &self.bodies[i];
+            // An open sheet has no inside to cross, it keeps the one bend.
+            if !body.closed {
                 continue;
             }
             pass.set_vertex_buffer(0, body.vertices.slice(..));
             pass.set_vertex_buffer(1, body.mask.slice(..));
             pass.set_vertex_buffer(2, body.selected.slice(..));
             pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for (slot, range, _) in glass {
-                pass.set_bind_group(1, group, &[(self.body_stride * *slot as u64) as u32]);
-                pass.draw_indexed(range.clone(), 0, 0..1);
+            pass.set_bind_group(1, group, &[(self.body_stride * slot as u64) as u32]);
+            let k = k as u32;
+            pass.draw_indexed(range, 0, k..k + 1);
+        }
+    }
+
+    /// The boxes the walk stays in and what each glass draw is made of.
+    fn glass_walk(&self, overlay: &Overlay, f: &Prepared, camera: &Camera) -> super::refract::Walk {
+        let bounds = |i: usize| {
+            let carry = overlay.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+            let b = carry.map_or(self.bodies[i].bounds, |m| placed(self.bodies[i].bounds, m));
+            stretched(b, overlay.stretch.filter(|(b, _)| *b == i).map_or(Vec3::ZERO, |(_, o)| o))
+        };
+        let stride = self.body_stride as usize;
+        let mut walk = super::refract::Walk::new();
+        for (i, slot, _) in self.glass_draws(overlay, f) {
+            let at = stride * slot;
+            let u: BodyUniforms =
+                bytemuck::pod_read_unaligned(&self.body_uniform_bytes[at..at + std::mem::size_of::<BodyUniforms>()]);
+            walk.glass(bounds(i), [u.paint, u.optics, u.absorb, u.finish]);
+        }
+        for i in 0..self.bodies.len() {
+            if self.bodies[i].index_count > 0 && !overlay.unseen(i) && f.draws[i].iter().any(|(_, _, glass)| !glass) {
+                walk.solid(bounds(i));
             }
         }
+        walk.look((camera.target - camera.eye()).normalize_or_zero());
+        walk
     }
 
     /// Records the frame's draws. Over the trace the bodies only fill depth, pushed back as FundaCAD 1's depthOnly

@@ -51,6 +51,9 @@ mod fps_tests;
 mod gesture;
 mod gizmo;
 mod gizmo_revolve;
+#[cfg(test)]
+#[path = "glass_look_tests.rs"]
+mod glass_look_tests;
 mod move_preview;
 mod pin;
 mod push_drag;
