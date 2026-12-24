@@ -1,4 +1,7 @@
+use gpui::App;
 use serde_json::{Map, Value};
+
+use crate::plugins::Found;
 
 /// A build problem of one feature, for History to mark its step.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +56,26 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
         }
     }
     out.into_iter().map(|(i, _)| i).collect()
+}
+
+/// A step the engine skipped says which plugin it needs, when one found here owns its type and does not run.
+pub fn name_missing(issues: &mut [FeatureIssue], type_of: impl Fn(&str) -> Option<String>, found: &[Found], cx: &App) {
+    for i in issues.iter_mut().filter(|i| i.warning && !i.note) {
+        let Some(ty) = type_of(&i.feature_id) else { continue };
+        let owner = found.iter().find(|f| f.manifest.feature_types.contains(&ty));
+        if let Some(f) = owner.filter(|f| !crate::plugins::ready(cx, &f.manifest.id)) {
+            let plugin = f.manifest.name_in(&crate::i18n::language()).to_owned();
+            i.message = crate::i18n::tr!("feature.note.needsPlugin", plugin = plugin);
+        }
+    }
+}
+
+impl super::Viewport {
+    pub(super) fn name_missing_plugins(&mut self, cx: &App) {
+        let Some(session) = &self.session else { return };
+        let type_of = |id: &str| crate::tools::feature(&session.doc, id)?.get("type")?.as_str().map(str::to_owned);
+        name_missing(&mut self.issues, type_of, &crate::plugins::found(cx), cx);
+    }
 }
 
 /// A failed rebuild keeps the last mesh, so the issues it had stay and the failing feature gets an error.
