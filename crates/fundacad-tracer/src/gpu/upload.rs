@@ -254,10 +254,14 @@ impl Tracer {
             );
             mats.extend(body);
         }
-        let extras =
-            Extras { rich: mats.iter().any(GpuMaterial::rich), pictures: graphs.iter().any(|g| shows_picture(g.1)) };
-        self.pipes.set_extras(&self.device, extras);
+        let own = mats.len();
         append_graphs(&mut mats, &graphs);
+        // Note: `rich` reads the graph row append_graphs fills in, and the rows after `own` are programs, not materials.
+        let extras = Extras {
+            rich: mats[..own].iter().any(GpuMaterial::rich),
+            pictures: graphs.iter().any(|g| shows_picture(g.1)),
+        };
+        self.pipes.set_extras(&self.device, extras);
         self.bounds = bounds;
         self.emitters = alias_table(&emitting);
         let any_glass = insts.iter().any(|i| i.body.ray_mask() & crate::scene::RAY_GLASS != 0);

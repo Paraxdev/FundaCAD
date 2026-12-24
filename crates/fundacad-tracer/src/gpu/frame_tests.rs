@@ -235,6 +235,26 @@ fn a_budget_read_past_its_end_is_spent_not_a_panic() {
     assert_eq!(time_left(Duration::ZERO, ms(1)), None);
 }
 
+#[test]
+fn smooth_glass_with_a_graph_gets_the_kernel_for_rough_glass() {
+    let Some(mut s) = traced_quad() else { return };
+    let mut rich = |graph: Vec<[f32; 4]>| {
+        let mut b: BodyDesc = serde_json::from_str(
+            r#"{"id":"body1","key":"body1:e1:7:0:0","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],
+                "materials":[{"roughness":0,"transmission":1}]}"#,
+        )
+        .unwrap();
+        b.materials[0].graph = graph;
+        s.set_bodies(vec![b]);
+        s.apply();
+        s.pipes.extras().rich
+    };
+    let software = rich(vec![]);
+    let noise = vec![[1.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0], [1.5, 2.0, 0.5, 0.0]];
+    assert!(rich(noise));
+    assert!(!software || s.cpu, "smooth glass alone keeps the plain kernel");
+}
+
 /// The kernel without the Picture op shades every other program as the one with it does.
 #[test]
 fn the_picture_kernel_runs_for_a_picture_only_and_draws_the_rest_alike() {

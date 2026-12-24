@@ -23,6 +23,7 @@ fn line(t: &Theme, name: &'static str, main: String, rest: String) -> Div {
         .min_h(px(S_5))
         .px(px(S_2))
         .rounded(px(R_SM))
+        .squircle()
         .child(icon(name, S_4, t.text_dim))
         .child(text(t, FS_SMALL).flex_none().child(main))
         .child(text(t, FS_SMALL).flex_1().min_w_0().truncate().text_color(t.text_dim).child(rest))
