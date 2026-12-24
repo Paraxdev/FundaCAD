@@ -1,6 +1,7 @@
 // Modified by FundaCAD: Window::paint_external_texture paints a texture the app renders itself.
 // Modified by FundaCAD: box shadows are clipped to outside the casting element, as in CSS.
 // Modified by FundaCAD: Window::set_ui_zoom scales the whole UI, as a browser's page zoom.
+// Modified by FundaCAD: keystroke interceptors are told when the key repeats.
 // Modified by FundaCAD: Window::paint_shaped_quad and the shadow painters take a CornerShape.
 // Modified by FundaCAD: Window::with_element_opacity and element_opacity are public, so an external texture can fade
 // and a glass surface can report how faded it is.
@@ -2947,6 +2948,7 @@ impl Window {
             (callback)(
                 &KeystrokeEvent {
                     keystroke: keystroke.clone(),
+                    is_held: false,
                     input_preference,
                     action: action.map(|action| action.boxed_clone()),
                     context_stack: context_stack.clone(),
@@ -2960,6 +2962,7 @@ impl Window {
     pub(crate) fn dispatch_keystroke_interceptors(
         &mut self,
         keystroke: &Keystroke,
+        is_held: bool,
         input_preference: InputPreference,
         context_stack: Vec<KeyContext>,
         cx: &mut App,
@@ -2968,6 +2971,7 @@ impl Window {
             (callback)(
                 &KeystrokeEvent {
                     keystroke: keystroke.clone(),
+                    is_held,
                     input_preference,
                     action: None,
                     context_stack: context_stack.clone(),
@@ -6702,8 +6706,10 @@ impl Window {
         let input_preference = self.input_preference(event, cx);
 
         cx.propagate_event = true;
+        let is_held = event.downcast_ref::<KeyDownEvent>().is_some_and(|e| e.is_held);
         self.dispatch_keystroke_interceptors(
             &keystroke,
+            is_held,
             input_preference,
             self.context_stack(),
             cx,

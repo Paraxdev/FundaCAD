@@ -35,6 +35,8 @@ pub(super) struct Step {
     /// Whether the keystroke being dispatched was the stepping's. GPUI runs the first capture listener even after an
     /// interceptor stopped the key.
     spent: bool,
+    /// The key that took a row, until another press: its repeats are spent wherever the keyboard went since.
+    claimed: Option<String>,
 }
 
 /// The bracket of a keystroke: next or previous, and whether Shift asks for the next kind instead.
@@ -117,12 +119,24 @@ impl Shell {
     }
 
     /// Enter and Space on a lit row, ahead of the running tool, whose own Enter would apply it.
-    pub(super) fn step_take_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.step.spent = self.take_lit(k, window, cx);
+    pub(super) fn step_take_key(
+        &mut self,
+        k: &Keystroke,
+        repeats: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !repeats {
+            self.step.claimed = None;
+        }
+        self.step.spent = self.step.claimed.as_ref() == Some(&k.key) || self.take_lit(k, repeats, window, cx);
+        if self.step.spent {
+            self.step.claimed = Some(k.key.clone());
+        }
         self.step.spent
     }
 
-    fn take_lit(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn take_lit(&mut self, k: &Keystroke, repeats: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let add = match k.key.as_str() {
             "enter" => false,
             "space" => true,
@@ -130,6 +144,9 @@ impl Shell {
         };
         if k.modifiers.modified() || self.step.lit.is_none() || !self.steps_heard(window, cx) {
             return false;
+        }
+        if repeats {
+            return true;
         }
         let Some(lit) = &self.step.lit else { return false };
         let v = self.viewport.read(cx);

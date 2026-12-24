@@ -1,6 +1,6 @@
 use fundacad_client::Body;
 use glam::Vec3;
-use gpui::{point, px, Entity, Keystroke, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{point, px, Entity, KeyDownEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 use std::prelude::v1::test;
 
@@ -258,4 +258,32 @@ fn enter_on_a_lit_edge_gives_it_to_fillet_and_leaves_it_running() {
         keys(cx, "enter");
         assert_eq!(fillet_state(&v, cx).0, false, "the next Enter applies it");
     }
+}
+
+/// `key` pressed and kept down, as the platform repeats it.
+fn hold(cx: &mut VisualTestContext, key: &str) {
+    for is_held in [false, true, true, true] {
+        let keystroke = Keystroke::parse(key).unwrap();
+        cx.simulate_event(KeyDownEvent { keystroke, is_held, prefer_character_input: false });
+        cx.run_until_parked();
+    }
+}
+
+#[test]
+fn a_held_key_takes_the_lit_row_once() {
+    let mut app = TestAppContext::single();
+    let Some((v, shell, cx)) = open(&mut app) else { return };
+    keys(cx, "] ]");
+    hold(cx, "space");
+    assert_eq!(picks(&shell, cx), ["f:a:1"]);
+    hold(cx, "space");
+    assert_eq!(picks(&shell, cx), Vec::<String>::new(), "a second press takes it out");
+    hold(cx, "]");
+    assert_eq!(lit(&shell, cx).as_deref(), Some("f:a:5"), "a held bracket walks on");
+
+    keys(cx, "escape");
+    run_id(cx, "fillet");
+    keys(cx, "shift-] ]");
+    hold(cx, "enter");
+    assert_eq!(fillet_state(&v, cx), (true, 1, true), "the repeats land in the value box and apply nothing");
 }
