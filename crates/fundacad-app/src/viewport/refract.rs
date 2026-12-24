@@ -17,6 +17,8 @@ const NORMALS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
 const PEEL_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// The surfaces kept under a pixel, a cup in front of a cup.
 pub const PEELS: u32 = 8;
+/// A mesh past this many triangles is peeled half as deep, every peel draws it again.
+const DENSE: u32 = 1_000_000;
 /// glass_walk.wgsl's media, a scene with more glass draws shares the last.
 pub const MEDIA: usize = 128;
 /// glassThickness.ts FALLBACK_THICKNESS, for an open or flat mesh.
@@ -60,6 +62,15 @@ pub fn mean_thickness(positions: impl Iterator<Item = [f32; 3]>, indices: &[u32]
     }
     let t = if twice > 0.0 { (2.0 / 3.0) * six.abs() / twice } else { 0.0 };
     (t.is_finite() && t > 1e-6).then_some(t as f32)
+}
+
+/// How many surfaces under a pixel are kept for glass of `triangles`.
+fn peels_for(triangles: u32) -> u32 {
+    if triangles > DENSE {
+        PEELS / 2
+    } else {
+        PEELS
+    }
 }
 
 #[repr(C)]
@@ -686,8 +697,8 @@ impl RefractGpu {
         Some(pass)
     }
 
-    /// Peels the glass near to far, `draw` drawing every glass body once a layer.
-    pub fn peel(&self, encoder: &mut wgpu::CommandEncoder, draw: impl Fn(&mut wgpu::RenderPass<'_>)) {
+    /// Peels the glass near to far, `draw` drawing every glass body of `triangles` in all once a layer.
+    pub fn peel(&self, encoder: &mut wgpu::CommandEncoder, triangles: u32, draw: impl Fn(&mut wgpu::RenderPass<'_>)) {
         let Some(p) = self.sized.as_ref().and_then(|s| s.peel.as_ref()) else { return };
         for k in 0..PEELS as usize {
             let [depths, normals] = &p.targets[k / 4];
@@ -698,6 +709,10 @@ impl RefractGpu {
                 depth_stencil_attachment: Some(fresh_depth(&p.depths[k % 2])),
                 ..Default::default()
             });
+            if k >= peels_for(triangles) as usize {
+                // The clear alone empties the deeper layers.
+                break;
+            }
             pass.set_pipeline(&self.peels[k % 4]);
             pass.set_bind_group(2, if k == 0 { &p.first } else { &p.groups[k % 2] }, &[]);
             draw(&mut pass);

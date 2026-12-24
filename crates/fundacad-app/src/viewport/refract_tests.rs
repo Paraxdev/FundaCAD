@@ -114,3 +114,8 @@ fn no_glass_leaves_the_plane_alone() {
     w.look(Vec3::NEG_Z);
     assert_eq!(w.plane, [0.0; 4]);
 }
+
+#[test]
+fn dense_glass_is_peeled_half_as_deep() {
+    assert_eq!([0, DENSE, DENSE + 1, u32::MAX].map(peels_for), [PEELS, PEELS, PEELS / 2, PEELS / 2]);
+}

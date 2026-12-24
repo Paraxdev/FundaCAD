@@ -2153,7 +2153,8 @@ impl Renderer {
                     pass.set_bind_group(0, &self.bind_group, &[]);
                     self.record_solid(&mut pass, overlay, frame);
                 }
-                refract.peel(encoder, |pass| self.record_glass(pass, overlay, frame));
+                let triangles = self.glass_draws(overlay, frame).map(|(_, _, r)| r.len() as u32 / 3).sum();
+                refract.peel(encoder, triangles, |pass| self.record_glass(pass, overlay, frame));
                 refract.walk(encoder, |pass| {
                     pass.set_bind_group(0, &self.bind_group, &[]);
                     self.studio.as_ref().expect("refraction needs the studio").bind(pass);
