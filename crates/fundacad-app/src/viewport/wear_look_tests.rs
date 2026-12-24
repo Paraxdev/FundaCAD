@@ -225,3 +225,36 @@ fn the_wear_timing() {
     }
     set_sketch_flat(false);
 }
+
+#[test]
+#[ignore = "needs a GPU, set FUNDA_GLASS_SHOTS for the pictures"]
+fn dirt_stays_off_the_open_face_an_inner_corner_ends_at() {
+    set_sketch_flat(true);
+    let at = (900, 540);
+    let mut r = renderer();
+    let mut scene = Scene::default();
+    let dirt = serde_json::json!({"id": "m", "color": "#d0d0d0", "metalness": 0, "roughness": 0.6,
+        "dirtAmount": 1.0, "dirtColor": "#801000", "wearWidth": 6.0, "wearBreakup": 0.0});
+    let mut occluded = occluded();
+    occluded.base_color = 0xd0d0d0;
+    for (name, f) in [("dirt", finish(dirt)), ("occlusion", occluded)] {
+        let c = one(name, bracket(), f, at.0 as f32 / at.1 as f32);
+        let [real, traced] = [shown((&mut r, &mut scene), &c, at), traced(&c, at, 256)];
+        keep(&format!("{name}-top-realtime"), &real, at);
+        keep(&format!("{name}-top-traced"), &traced, at);
+        let pixel = |px: &[u8], p: Vec3| {
+            let q = (c.cam.projection(at.0 as f32 / at.1 as f32) * c.cam.view()).project_point3(p);
+            let (x, y) = ((q.x * 0.5 + 0.5) * at.0 as f32, (0.5 - q.y * 0.5) * at.1 as f32);
+            let i = (y as usize * at.0 as usize + x as usize) * 4;
+            [px[i], px[i + 1], px[i + 2]].map(f32::from)
+        };
+        // On the top face beside the inner corner at (-8, -3), clear of every edge, and far from all of them.
+        let (near, far) = (Vec3::new(-10.0, -5.0, 30.0), Vec3::new(-14.0, -9.0, 30.0));
+        for (who, px) in [("Realtime", &real), ("Path traced", &traced)] {
+            let (a, b) = (pixel(px, near), pixel(px, far));
+            println!("{name}, {who}: {a:?} beside the corner, {b:?} away from it");
+            assert!((0..3).all(|k| (a[k] - b[k]).abs() < 14.0), "{name}, {who}: {a:?} for {b:?}");
+        }
+    }
+    set_sketch_flat(false);
+}

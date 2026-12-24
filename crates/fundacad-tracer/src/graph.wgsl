@@ -271,9 +271,11 @@ var<private> g_inner_b: vec3f;
 const G_ROUND: f32 = 1.3;
 
 // How far `p` lies from where the flats beside a stretch end, 0 all across a round. A stretch off the surface, as on
-// the other side of a thin wall, counts as further away.
-fn g_gap(p: vec3f, n: vec3f, a: vec3f, b: vec3f, r: f32) -> f32 {
+// the other side of a thin wall, counts as further away. An inner corner that ends at an open face, square to it, does
+// not lie on that face at all.
+fn g_gap(p: vec3f, n: vec3f, a: vec3f, b: vec3f, r: f32, inner: bool) -> f32 {
   let ab = b - a;
+  if (inner && abs(dot(n, ab)) > 0.7 * length(ab)) { return 1e9; }
   let to = a + ab * clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0) - p;
   return sqrt(max(dot(to, to) - r * r, 0.0)) + 2.0 * abs(abs(dot(n, to)) - r);
 }
@@ -323,7 +325,7 @@ fn graph_wear(p: vec3f, n: vec3f, base: u32, reach: vec2f) {
         let r = min(b.w, most);
         if (g_box(p, a.xyz, b.xyz) > best * best + r * r) { i = u32(a.w); }
       } else if (b.w < most) {
-        let d = g_gap(p, n, a.xyz, b.xyz, b.w);
+        let d = g_gap(p, n, a.xyz, b.xyz, b.w, side == 1u);
         if (d < best) {
           best = d;
           if (side == 0u) {
@@ -346,7 +348,7 @@ fn g_worn(p: vec3f, n: vec3f, k: vec4f, a: f32, less: f32, occlusion: bool) -> f
   let ea = select(g_outer_a, g_inner_a, inner);
   let eb = select(g_outer_b, g_inner_b, inner);
   if (ea.w < 0.0 || k.x <= 0.0) { return 0.0; }
-  let d = g_gap(p, n, ea.xyz, eb, ea.w);
+  let d = g_gap(p, n, ea.xyz, eb, ea.w, inner);
   let small = 1.0 - smoothstep(k.x * select(1.0, 0.7, occlusion), k.x * select(G_ROUND, 1.0, occlusion), ea.w);
   if (occlusion) {
     let x = min(d / k.x, 1.0);
