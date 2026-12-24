@@ -13,8 +13,9 @@ use super::{apply_picks, finish_words, mat_library, mat_state, matches, material
 use crate::i18n::{t as t_, t_with};
 use crate::motion;
 use crate::shell::render_dock::{faded, hint, pane, tile_frame, tile_wash, Shell, CONTROL_R, FADE_H, PICTURE_R};
-use crate::theme::{inner_radius, Theme, FS_MICRO, FS_SMALL, S_0, S_1, S_2, S_3, S_4, S_6};
+use crate::theme::{inner_radius, Rgb, Theme, FS_MICRO, FS_SMALL, S_0, S_1, S_2, S_3, S_4};
 use crate::ui::look::Control as _;
+use crate::ui::tokens::BORDER;
 use crate::ui::{
     button::{Button, Size},
     icon, text,
@@ -29,8 +30,9 @@ pub(super) const TILE_GAP: f32 = S_2;
 const SEARCH_H: f32 = 32.;
 const HEAD_H: f32 = 28.;
 const USED_H: f32 = 40.;
-/// Two beside each other in the dock.
-const USED_W: f32 = 135.;
+const USED_PICTURE: f32 = USED_H - 2. * (S_1 + BORDER);
+/// The longest a used material's name gets, its count is shown whole.
+const USED_NAME_W: f32 = 83.;
 /// What stands over the first row of tiles, the same whatever is used or searched for.
 pub(super) const ABOVE_TILES: f32 = S_3 + SEARCH_H + S_1 + HEAD_H + USED_H + S_2 + S_1 + HEAD_H;
 
@@ -181,12 +183,24 @@ impl Shell {
         let (vp, bodies, faces) = (self.viewport.clone(), tab.target.bodies.clone(), tab.target.faces.clone());
         let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), order.clone());
         let tile_id = SharedString::from(format!("rd-mat-{id}"));
+        let finish_name = format!("{tile_id}-finish");
         let el = tile_frame(t, tile_id.clone(), on)
             .relative()
             .h(px(TILE_H))
-            .child(picture(shown, f.base_color, PICTURE_R, t).w_full().h(px(TILE_PICTURE)))
-            .child(text(t, FS_SMALL).px(px(S_1)).w_full().truncate().child(material::name_of(m).to_string()))
-            .child(text(t, FS_MICRO).px(px(S_1)).w_full().truncate().text_color(t.text_mute).child(finish_words(&f)))
+            // Note: every tile has one height, so the picture gives up the room a finish of two lines needs.
+            .child(picture(shown, f.base_color, PICTURE_R, t).w_full().h(px(TILE_PICTURE)).flex_shrink(1.))
+            .child(
+                text(t, FS_SMALL).flex_none().px(px(S_1)).w_full().truncate().child(material::name_of(m).to_string()),
+            )
+            .child(
+                text(t, FS_MICRO)
+                    .debug_selector(move || finish_name)
+                    .flex_none()
+                    .px(px(S_1))
+                    .w_full()
+                    .text_color(t.text_mute)
+                    .child(finish_words(&f)),
+            )
             .when(is_worn, |d| {
                 d.child(
                     div()
@@ -224,12 +238,18 @@ impl Shell {
         let f = material::finish_of(m)?;
         let on = tab.lit(&id);
         let shown = previews::shown(tab.scope, &id, tab.key_of(&id), cx);
+        let count_name = format!("rd-used-{id}-count");
         let words = div()
             .flex()
             .flex_col()
-            .min_w_0()
-            .child(text(t, FS_SMALL).truncate().child(material::name_of(m).to_string()))
-            .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).children(counts((bodies, faces))));
+            .child(text(t, FS_SMALL).max_w(px(USED_NAME_W)).truncate().child(material::name_of(m).to_string()))
+            .child(
+                text(t, FS_MICRO)
+                    .debug_selector(move || count_name)
+                    .whitespace_nowrap()
+                    .text_color(t.text_mute)
+                    .children(counts((bodies, faces))),
+            );
         let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), order.clone());
         let row_id = SharedString::from(format!("rd-used-{id}"));
         let name = row_id.to_string();
@@ -237,18 +257,19 @@ impl Shell {
             .id(row_id.clone())
             .debug_selector(move || name)
             .h(px(USED_H))
-            .max_w(px(USED_W))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(S_2))
             .pl(px(S_1))
             .pr(px(S_2))
+            .border(px(BORDER))
+            .border_color(Rgb::TRANSPARENT)
             .rounded(px(CONTROL_R))
             .squircle()
             .bg(if on { t.accent_tint_2 } else { t.panel_2 })
             .cursor_pointer()
-            .child(picture(shown, f.base_color, inner_radius(CONTROL_R, S_1), t).size(px(S_6 + S_1)))
+            .child(picture(shown, f.base_color, inner_radius(CONTROL_R, S_1 + BORDER), t).size(px(USED_PICTURE)))
             .child(words)
             .on_drag(Self::carried(&id, m, f.base_color), |c, _, _, cx| material_drop::ghost(c, cx))
             .tooltip(crate::ui::tooltip::text(t_with(

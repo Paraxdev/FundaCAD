@@ -2,11 +2,17 @@
 
 use gpui::{point, px, size, Bounds, Pixels, TestAppContext, VisualTestContext};
 
+use super::materials::mat_library;
 use super::{Tab, CONTROL_R, DOCK_W, FADE_H, FOOT_GAP, LINE_H, ROW_GAP, SECTION_GAP, TILE_R};
 use crate::shell::test_app;
-use crate::theme::{inner_radius, DOCK_LABEL_W, FLOAT_RADIUS, FS_SMALL, S_3};
+use crate::theme::{inner_radius, DOCK_LABEL_W, FLOAT_RADIUS, FS_MICRO, FS_SMALL, S_1, S_2, S_3};
+use crate::ui::tokens::BORDER;
+use crate::viewport::studio::Ground;
+use crate::viewport::trace::prefs::Denoise;
+use crate::viewport::{material, Viewport};
 
 const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ja", "zh-CN"];
+const WORN: &str = "satin-transparent";
 const ROOMS: [&str; 6] = ["studio", "softbox", "warm", "dusk", "bright", "flat"];
 
 /// The real letters where the platform can be asked for them without a window, else the test platform's fixed widths.
@@ -85,17 +91,135 @@ fn find(name: &str, cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
     cx.debug_bounds(name.to_string().leak())
 }
 
-fn word_width(word: &str, cx: &mut VisualTestContext) -> f32 {
-    let run = gpui::TextRun {
-        len: word.len(),
-        font: gpui::font(crate::theme::UI_FONT),
+fn letters(said: &str, weight: gpui::FontWeight) -> gpui::TextRun {
+    gpui::TextRun {
+        len: said.len(),
+        font: gpui::Font { weight, ..gpui::font(crate::theme::UI_FONT) },
         color: gpui::black(),
         background_color: None,
         underline: None,
         strikethrough: None,
-    };
-    let word = gpui::SharedString::from(word.to_string());
-    cx.update(|w, _| w.text_system().layout_line(&word, px(FS_SMALL), &[run], None).width.into())
+    }
+}
+
+fn width_of(said: &str, fs: f32, weight: gpui::FontWeight, cx: &mut VisualTestContext) -> f32 {
+    let line = gpui::SharedString::from(said.to_string());
+    let run = letters(said, weight);
+    cx.update(|w, _| w.text_system().layout_line(&line, px(fs), &[run], None).width.into())
+}
+
+/// The lines `said` breaks into over `width`, and the width of its longest word.
+fn needs(said: &str, fs: f32, weight: gpui::FontWeight, width: f32, cx: &mut VisualTestContext) -> (usize, f32) {
+    let (text, run) = (gpui::SharedString::from(said.to_string()), letters(said, weight));
+    let shaped = cx.update(|w, _| w.text_system().shape_text(text, px(fs), &[run], Some(px(width)), None)).unwrap();
+    let lines = shaped.iter().map(|l| l.wrap_boundaries().len() + 1).sum();
+    (lines, said.split_whitespace().map(|word| width_of(word, fs, weight, cx)).fold(0., f32::max))
+}
+
+/// What a text drawn in the box `name`, `pad` in from its sides, lacks to show all of `said`.
+fn lacks(name: &str, said: &str, (fs, pad): (f32, f32), cx: &mut VisualTestContext) -> Option<String> {
+    let Some(b) = find(name, cx) else { return Some(format!("{name} is not drawn")) };
+    let weight = if name.ends_with("-title") { crate::theme::W_SEMIBOLD } else { gpui::FontWeight::NORMAL };
+    // A box as wide as its text is rounded to the pixel.
+    let room = f32::from(b.size.width) - 2. * pad + 0.6;
+    let (lines, word) = needs(said, fs, weight, room, cx);
+    let tall = lines as f32 * f32::from(crate::theme::line_normal(fs));
+    // Chinese and Japanese break between any two letters.
+    let breaks = said.chars().any(|c| c >= '\u{3000}');
+    (tall > f32::from(b.size.height) + 0.6 || (word > room && !breaks))
+        .then(|| format!("{name} {b:?} cuts {said:?}: {lines} lines, a word of {word}"))
+}
+
+/// The texts of a tab as `(box, words, (size, side padding))`.
+fn texts(tab: Tab, cx: &mut VisualTestContext) -> Vec<(String, String, (f32, f32))> {
+    let t = crate::i18n::t;
+    let mut all: Vec<_> = Tab::ALL
+        .map(|tab| (format!("rd-tab-{}-label", tab.id()), t(&format!("render.tab.{}", tab.id())), (11.5, 0.)))
+        .into();
+    let chip = |id: String, said: String| (id, said, (FS_MICRO, S_2 + BORDER));
+    let hint = |key: &str| (format!("rd-hint-{}", t(key)), t(key), (11., 0.));
+    let label = |key: &str| (format!("rd-label-{}", t(key)), t(key), (FS_SMALL, 0.));
+    match tab {
+        Tab::Material => {
+            for m in cx.read(|cx| material::library(vp(cx).read(cx).doc())) {
+                let id = material::id_of(&m).unwrap().to_string();
+                let words = super::materials::finish_words(&material::finish_of(&m).unwrap());
+                all.push((format!("rd-mat-{id}-finish"), words, (FS_MICRO, S_1)));
+            }
+            let n = |key: &str, n: usize| crate::i18n::t_with(key, &[("n", n.into())]);
+            let count = format!("{}, {}", n("render.mat.usedBodies", 12), n("render.mat.usedFaces", 24));
+            all.push((format!("rd-used-{WORN}-count"), count, (FS_MICRO, 0.)));
+            for s in crate::viewport::shader_graph::SECTIONS {
+                let said = match s.lead() {
+                    Some(lead) => super::shader_editor::input_label(lead),
+                    None => t(&format!("shader.group.{}", s.key)),
+                };
+                all.push((format!("rd-sec-{}-title", s.key), said, (FS_SMALL, 0.)));
+            }
+        }
+        Tab::Environment => {
+            for r in ROOMS {
+                let id = format!("rd-env-{r}");
+                all.push((format!("{id}-name"), t(&format!("prefs.env.{r}")), (FS_SMALL, S_1)));
+                all.push((format!("{id}-note"), t(&format!("prefs.env.{r}.note")), (10., S_1)));
+            }
+            let ground = Ground::ALL.map(|g| (format!("rd-floor-{}", g.id()), t(&format!("render.ground.{}", g.id()))));
+            let back = crate::prefs::Background::ALL.map(|b| (format!("rd-bg-{}", b.id()), t(super::backdrop_key(b))));
+            let denoise = Denoise::ALL.map(|q| (format!("rd-denoise-{q:?}"), t(q.key())));
+            let rest = [
+                ("rd-env-import", "render.import"),
+                ("rd-env-save", "render.saveAs"),
+                ("rd-key-aim", "render.keyLight.aim"),
+                ("rd-key-reset", "render.keyLight.reset"),
+            ]
+            .map(|(id, key)| (id.to_string(), t(key)));
+            all.extend(ground.into_iter().chain(back).chain(denoise).chain(rest).map(|(id, said)| chip(id, said)));
+            all.extend(
+                ["render.ground.hint", "render.bloom.hint", "render.denoise.hint", "render.shadows.hint"].map(hint),
+            );
+            all.push(hint("render.printed.hint"));
+            all.extend(["render.rotation", "render.brightness", "render.backdrop", "render.floor"].map(label));
+            all.extend(["render.amount", "toolbox.field.layerHeight"].map(label));
+        }
+        Tab::Camera => {
+            all.extend(
+                super::APERTURE_STOPS.map(|f| chip(format!("rd-aperture-{}", (f * 10.) as usize), format!("f/{f}"))),
+            );
+            all.extend(["render.camera.lensHint", "render.camera.focusHint", "render.camera.blurTraced"].map(hint));
+            all.push(hint("render.camera.leftOut"));
+            all.extend(["render.camera.fov", "render.camera.blur", "render.camera.aperture"].map(label));
+        }
+    }
+    all
+}
+
+fn vp(cx: &gpui::App) -> gpui::Entity<Viewport> {
+    cx.global::<Seen>().0.clone()
+}
+
+/// The viewport of the test's window.
+struct Seen(gpui::Entity<Viewport>);
+
+impl gpui::Global for Seen {}
+
+/// Every finish a material can have, and twelve bodies to wear one.
+fn finishes() -> crate::viewport::material::Doc {
+    let mut doc = crate::files::new_document();
+    let glosses = [("glossy", 0.1), ("satin", 0.3), ("matte", 0.8)];
+    let kinds = [("plain", "ior", 1.5), ("lit", "emissionStrength", 1.), ("transparent", "transmissionWeight", 0.6)];
+    let all: Vec<_> = glosses
+        .into_iter()
+        .flat_map(|g| kinds.into_iter().chain([("metallic", "metalness", 0.9)]).map(move |k| (g, k)))
+        .map(|((gloss, rough), (kind, key, v))| {
+            serde_json::json!({"id": format!("{gloss}-{kind}"), "name": kind, "color": "#336699", "roughness": rough, key: v})
+        })
+        .collect();
+    doc.insert("materials".into(), all.into());
+    let boxes: Vec<_> = (0..12)
+        .map(|i| serde_json::json!({"id": format!("f{i}"), "type": "box", "length": 5.0, "width": 6.0, "height": 7.0}))
+        .collect();
+    doc.insert("features".into(), boxes.into());
+    doc
 }
 
 const ENVIRONMENT: [&str; 9] = [
@@ -218,7 +342,24 @@ fn nothing_leaves_the_docks_corners_and_no_words_are_cut_in_any_language() {
     }
     const { assert!(SECTION_GAP > ROW_GAP && FOOT_GAP + FADE_H > FLOAT_RADIUS) };
     let mut app = app();
-    let Some((_files, _vp, cx)) = test_app::open(&mut app, None) else { return };
+    let Some((_files, vp, cx)) = test_app::open(&mut app, None) else { return };
+    cx.update(|_, cx| {
+        cx.set_global(Seen(vp.clone()));
+        vp.update(cx, |v, cx| v.open_doc(finishes(), cx)).unwrap()
+    });
+    test_app::wait("twelve bodies", cx, |cx| vp.read(cx).bodies().len() == 12);
+    cx.update(|_, cx| {
+        let ids: Vec<String> = vp.read(cx).bodies().iter().map(|b| b.id.clone()).collect();
+        let dress = move |d: &mut material::Doc| {
+            material::assign(d, &ids, Some(WORN));
+            let faces: Vec<_> = ids.iter().flat_map(|b| [(b.clone(), 0), (b.clone(), 3)]).collect();
+            material::assign_faces(d, &faces, Some(WORN));
+            Ok(())
+        };
+        vp.update(cx, |v, cx| v.edit_step(None, None, dress, cx)).unwrap();
+        mat_library::set_picks(mat_library::only(WORN), cx);
+    });
+    let mut cut = Vec::new();
     for (language, height) in LANGUAGES.into_iter().flat_map(|l| [(l, 1000.), (l, 640.)]) {
         cx.update(|_, _| crate::i18n::set_language(language));
         cx.simulate_resize(size(px(1440.), px(height)));
@@ -230,6 +371,14 @@ fn nothing_leaves_the_docks_corners_and_no_words_are_cut_in_any_language() {
             run(command, cx);
             redraw(cx);
             check(tab, language, cx);
+            for (name, said, look) in texts(tab, cx) {
+                cut.extend(lacks(&name, &said, look, cx).map(|why| format!("{language}: {why}")));
+            }
+            let is_mat = tab == Tab::Material;
+            for tile in [format!("rd-mat-{WORN}"), "rd-mat-matte-plain".into()].iter().filter(|_| is_mat) {
+                let (b, words) = (find(tile, cx).unwrap(), find(&format!("{tile}-finish"), cx).unwrap());
+                assert!(words.bottom() <= b.bottom() - px(S_1), "{tile} in {language}: {words:?} in {b:?}");
+            }
         }
         for key in [
             "render.rotation",
@@ -245,11 +394,12 @@ fn nothing_leaves_the_docks_corners_and_no_words_are_cut_in_any_language() {
             "toolbox.field.layerHeight",
         ] {
             let label = crate::i18n::t(key);
-            let widest = label.split_whitespace().map(|w| word_width(w, cx)).fold(0., f32::max);
+            let widest = needs(&label, FS_SMALL, gpui::FontWeight::NORMAL, DOCK_LABEL_W, cx).1;
             // Chinese and Japanese break between any two letters.
             let fits = widest <= DOCK_LABEL_W || matches!(language, "ja" | "zh-CN");
             assert!(fits, "{label} in {language} is {widest} px wide");
         }
     }
+    assert!(cut.is_empty(), "{}", cut.join("\n"));
     app.quit();
 }

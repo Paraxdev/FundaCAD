@@ -166,6 +166,7 @@ impl Shell {
             None => t_(&format!("shader.group.{}", s.key)),
         };
         let (name, ring) = (format!("rd-sec-{}", s.key), t.accent);
+        let title_name = format!("{name}-title");
         let id = SharedString::from(name.clone());
         let head = text(t, FS_SMALL)
             .id(id.clone())
@@ -186,6 +187,7 @@ impl Shell {
             .child(icon(if open { "caretDown" } else { "caretRight" }, 12., t.text_mute))
             .child(
                 div()
+                    .debug_selector(move || title_name)
                     .flex_1()
                     .min_w_0()
                     .truncate()

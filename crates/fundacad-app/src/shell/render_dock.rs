@@ -518,7 +518,8 @@ fn faded(bg: Rgb, panes: impl IntoIterator<Item = AnyElement>) -> Div {
 }
 
 fn hint(t: &Theme, body: String) -> Div {
-    text(t, 11.).text_color(t.text_dim).child(body)
+    let name = format!("rd-hint-{body}");
+    text(t, 11.).debug_selector(move || name).text_color(t.text_dim).child(body)
 }
 
 fn section(t: &Theme, title: &str, rows: Vec<AnyElement>) -> AnyElement {
@@ -713,11 +714,14 @@ fn light_tile(
         .squircle()
         .bg(fill)
         .children(picture.map(|p| img(p).size_full().rounded(px(PICTURE_R)).object_fit(ObjectFit::Cover)));
-    let (note_name, words) = (format!("{id}-note"), |fs| text(t, fs).px(px(S_1)).w_full());
+    let words = |fs: f32, part: &str| {
+        let name = format!("{id}-{part}");
+        text(t, fs).debug_selector(move || name).px(px(S_1)).w_full()
+    };
     let el = tile_frame(t, id.clone(), selected)
         .child(well)
-        .child(words(FS_SMALL).child(label))
-        .child(words(10.).debug_selector(move || note_name).text_color(t.text_mute).child(note));
+        .child(words(FS_SMALL, "name").child(label))
+        .child(words(10., "note").text_color(t.text_mute).child(note));
     motion::hover_wash(id, el, tile_wash(t, selected))
 }
 
