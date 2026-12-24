@@ -122,6 +122,12 @@ impl El {
             }
         }
     }
+    pub(super) fn length(&self) -> f64 {
+        match *self {
+            El::Line { a, b } => len(sub(b, a)),
+            El::Arc { a, c, .. } => len(sub(a, c)) * self.sweep(),
+        }
+    }
     pub(super) fn mid(&self) -> P {
         match *self {
             El::Line { a, b } => mul(add(a, b), 0.5),

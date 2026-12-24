@@ -795,3 +795,177 @@ fn a_web_goes_round_a_boss_on_the_floor() {
         near(added(json!({}), f), 7280.0 - ring(r) * 10.0);
     }
 }
+
+/// A plate, post or cut of `ents` drawn at height `z`, `d` up.
+fn raised(id: &str, z: f64, ents: Vec<Value>, d: f64, operation: &str) -> Vec<Value> {
+    let at = plane([0., 0., z], [0., 0., 1.], [1., 0., 0.]);
+    let drawn = format!("k{id}");
+    vec![
+        sketch(&drawn, &at, ents),
+        json!({"id": id, "type": "extrude", "sketch": drawn, "distance": d, "operation": operation}),
+    ]
+}
+
+fn ring(x: f64, y: f64, r: f64) -> Vec<Value> {
+    vec![json!({"id": "c", "type": "circle", "x": x, "y": y, "radius": r})]
+}
+
+/// A round cup, 30 outside, 25 inside, floor at 5 and rim at 25.
+fn cup() -> Vec<Value> {
+    plus(raised("x1", 0., ring(0., 0., 30.), 25., "new"), raised("x2", 5., ring(0., 0., 25.), 40., "cut"))
+}
+
+fn web_at(z: f64, lines: Vec<Value>) -> Vec<Value> {
+    vec![sketch("s2", &plane([0., 0., z], [0., 0., 1.], [1., 0., 0.]), lines), web(json!({}))]
+}
+
+#[test]
+fn a_gusset_between_a_boss_and_the_wall_of_a_cup_builds() {
+    let hub = plus(cup(), raised("x4", 5., ring(0., 0., 6.), 20., "join"));
+    let up = plane([0., 0., 0.], [0., -1., 0.], [1., 0., 0.]);
+    let f = plus(hub, vec![sketch("s2", &up, vec![line("h", [5., 22.], [26., 8.])]), rib(json!({}))]);
+    // Under the line from the boss to the wall, down to the floor.
+    let to = |x: f64| 17.0 * x - (x - 5.0).powi(2) / 3.0;
+    let slice = |w: f64| to((625.0 - w * w).sqrt()) - to((36.0 - w * w).sqrt());
+    let want = (0..4000).map(|k| slice(-2.0 + (k as f64 + 0.5) / 1000.0)).sum::<f64>() / 1000.0;
+    near(added(json!({}), f), want);
+}
+
+/// The outlines of a hole about `x`, `y`, half `w` wide: square, slot, cross and two arcs.
+fn outlines(x: f64, y: f64, w: f64) -> [Vec<Value>; 4] {
+    let arc = |id: &str, a: [f64; 2], m: [f64; 2], b: [f64; 2]| {
+        json!({"id": id, "type": "arc", "x1": a[0] + x, "y1": a[1] + y, "mx": m[0] + x, "my": m[1] + y,
+            "x2": b[0] + x, "y2": b[1] + y})
+    };
+    let at = |id: &str, a: [f64; 2], b: [f64; 2]| line(id, [a[0] + x, a[1] + y], [b[0] + x, b[1] + y]);
+    let n = w / 2.0;
+    let corners =
+        [[n, w], [n, n], [w, n], [w, -n], [n, -n], [n, -w], [-n, -w], [-n, -n], [-w, -n], [-w, n], [-n, n], [-n, w]];
+    [
+        vec![rect("q", x, y, 2.0 * w, 2.0 * w)],
+        vec![
+            at("a", [-w, -w], [w, -w]),
+            arc("b", [w, -w], [2.0 * w, 0.], [w, w]),
+            at("c", [w, w], [-w, w]),
+            arc("d", [-w, w], [-2.0 * w, 0.], [-w, -w]),
+        ],
+        (0..12).map(|i| at(&format!("e{i}"), corners[i], corners[(i + 1) % 12])).collect(),
+        vec![arc("a", [-w, 0.], [0., w], [w, 0.]), arc("b", [w, 0.], [0., -w], [-w, 0.])],
+    ]
+}
+
+#[test]
+fn a_web_from_the_middle_of_a_round_cup_to_its_wall_builds() {
+    let radial = |x: f64| vec![line("h", [x, 0.5], [27., 0.5])];
+    // Down to the floor inside the wall, on top of the rim beyond it.
+    let inner = |w: f64| (625.0 - w * w).sqrt();
+    let wide = |f: &dyn Fn(f64) -> f64| (0..4000).map(|k| f(-1.5 + (k as f64 + 0.5) / 1000.0)).sum::<f64>() / 1000.0;
+    let want = |x: f64| wide(&|w| (inner(w) - x) * 35.0 + (27.0 - inner(w)) * 15.0);
+    near(want(0.0), 3617.463);
+    for x in [0.0, 10.0] {
+        near(added(json!({}), plus(cup(), web_at(40., radial(x)))), want(x));
+    }
+    let hub = plus(cup(), raised("x4", 5., ring(0., 0., 6.), 15., "join"));
+    let on_hub = |w: f64| (36.0 - w * w).sqrt() - 3.0;
+    near(added(json!({}), plus(hub.clone(), web_at(40., radial(3.0)))), want(3.0) - wide(&on_hub) * 15.0);
+    let spokes = [0.0f64, 120.0, 240.0].map(|a| {
+        let (s, c) = a.to_radians().sin_cos();
+        line(&format!("l{a}"), [3.0 * c, 3.0 * s], [27.0 * c, 27.0 * s])
+    });
+    let one = added(json!({}), plus(hub.clone(), web_at(40., vec![spokes[0].clone()])));
+    near(added(json!({}), plus(hub, web_at(40., spokes.to_vec()))), 3.0 * one);
+}
+
+#[test]
+fn a_web_across_two_pockets_with_a_rib_between_them_fills_both() {
+    let two = [ring(-13., 0., 11.), ring(13., 0., 11.)].map(|mut r| r.remove(0));
+    let mut two = two.to_vec();
+    two[1]["id"] = json!("d");
+    let part = plus(raised("x1", 0., vec![rect("r", 0., 0., 60., 40.)], 25., "new"), raised("x2", 5., two, 40., "cut"));
+    let half = 11f64.powi(2);
+    let chord = |w: f64| (half - w * w).sqrt();
+    let got = added(json!({}), plus(part, web_at(40., vec![line("h", [-13., 0.], [13., 0.])])));
+    let mean = (0..4000).map(|k| chord(-2.0 + (k as f64 + 0.5) / 1000.0)).sum::<f64>() / 1000.0;
+    near(got, 26.0 * 4.0 * 15.0 + 2.0 * mean * 20.0);
+}
+
+const HOLE: &str = "cannot be kept open, move the line";
+
+#[test]
+fn a_web_over_a_hole_of_any_outline_across_two_faces_is_refused() {
+    let cone = json!({"id": "p", "type": "cone", "bottomRadius": 30, "topRadius": 8, "height": 30});
+    let p = turned();
+    for w in [1.0, 3.0] {
+        for ents in outlines(8.0, 0.0, w) {
+            for (from, why) in [(-8.0, HOLE), (-40.0, "open on the far side")] {
+                let part = plus(vec![cone.clone()], raised("x3", from, ents.clone(), 80., "cut"));
+                let wall = web_at(40., vec![line("h", [-6., 0.5], [20., 0.5])]);
+                refused(plus(part, wall), why);
+            }
+        }
+        for ents in outlines(25.0, 3.0, w) {
+            for (d, why) in [(-29, HOLE), (-40, "open on the far side")] {
+                let f = plus(
+                    round_floor(&p, 10.0, &[[35.0, 0.0]]),
+                    vec![
+                        sketch("s3", &p, ents.clone()),
+                        json!({"id": "x3", "type": "extrude", "sketch": "s3", "distance": d, "operation": "cut"}),
+                        sketch("s2", &p, vec![line("h", [-34., 3.], [34., 3.])]),
+                        web(json!({})),
+                    ],
+                );
+                refused(f, why);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_web_over_a_hole_of_any_outline_in_one_face_stops_at_that_face() {
+    let p = turned();
+    for ents in outlines(-10.0, 3.0, 3.0) {
+        let f = plus(
+            open_box(&p),
+            vec![
+                sketch("s3", &p, ents),
+                json!({"id": "x3", "type": "extrude", "sketch": "s3", "distance": -28, "operation": "cut"}),
+                sketch("s2", &p, vec![line("h", [-34., 3.], [34., 3.])]),
+                web(json!({})),
+            ],
+        );
+        near(added(json!({}), f), 70.0 * 4.0 * 26.0);
+    }
+}
+
+#[test]
+fn a_web_over_a_rounded_rim_across_two_faces_is_refused() {
+    let p = plane([0., 0., 30.], [0., 0., 1.], [1., 0., 0.]);
+    let part = plus(
+        round_floor(&p, 10.0, &[[35.0, 0.0]]),
+        vec![
+            sketch("s3", &p, vec![json!({"id": "c", "type": "circle", "x": 25, "y": 3, "radius": 3})]),
+            json!({"id": "x3", "type": "extrude", "sketch": "s3", "distance": -29, "operation": "cut"}),
+            json!({"id": "f3", "type": "fillet", "radius": 0.8,
+                "edges": [{"kind": "edge", "by": "nearest", "point": [22, 3, 4], "body": "body1"}]}),
+        ],
+    );
+    let wall = vec![sketch("s2", &p, vec![line("h", [-34., 3.], [34., 3.])]), web(json!({}))];
+    ok(&build(json!({}), part.clone()));
+    refused(plus(part, wall), HOLE);
+}
+
+#[test]
+fn a_web_along_a_stepped_floor_follows_every_step() {
+    // The low end is only 14 of the 70 the line runs over, walled in on three sides by the box.
+    let p = turned();
+    let f = plus(
+        open_box(&p),
+        vec![
+            sketch("s3", &p, vec![rect("c", 7., 0., 56., 50.)]),
+            json!({"id": "x3", "type": "extrude", "sketch": "s3", "distance": -10, "startType": "offset", "startOffset": -20, "operation": "join"}),
+            sketch("s2", &p, vec![line("h", [-34., 3.], [34., 3.])]),
+            web(json!({})),
+        ],
+    );
+    near(added(json!({}), f), (56.0 * 20.0 + 14.0 * 26.0) * 4.0);
+}

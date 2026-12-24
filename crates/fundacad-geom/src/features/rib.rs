@@ -7,7 +7,8 @@ use opencascade::boolean_op::BooleanKind;
 use opencascade::primitives::{Shape, ShapeType};
 use opencascade::select_access::{self as sa, SurfaceType};
 
-use super::resize::surface::{concave, inner_point, surf, Surf};
+use super::hollow::{self, Place};
+use super::resize::surface::{concave, surf, Surf};
 use super::resize::whole_surface;
 use super::sketch::require;
 use super::split::{raw_boolean, split_by, split_by_plane};
@@ -68,14 +69,16 @@ impl Spec<'_> {
         self.at(thin::add(p, thin::mul(thin::left(el.tangent_at(p)), (dl - dr) / 2.0)), 0.0)
     }
 
-    /// Places along each element of a chain, clear of its ends, in the middle of the wall.
-    fn samples(&self, chain: &Chain) -> Vec<DVec3> {
+    /// Places along each element of a chain, clear of its ends, in the middle of the wall, with the length each stands
+    /// for.
+    fn samples(&self, chain: &Chain) -> Vec<(DVec3, f64)> {
         const PER_ELEMENT: usize = 9;
         let mut out = Vec::new();
         for l in &chain.links {
+            let run = l.el.length() / PER_ELEMENT as f64;
             for k in 0..PER_ELEMENT {
                 let p = l.el.along((k as f64 + 0.5) / PER_ELEMENT as f64);
-                out.push(self.middle(chain, &l.el, p));
+                out.push((self.middle(chain, &l.el, p), run));
             }
         }
         out
@@ -359,14 +362,6 @@ fn without_holes(
     }
 }
 
-/// Whether a face of `room` lies on `wall`.
-fn lined_by(room: &Shape, wall: &Shape) -> bool {
-    kernel::subshapes(room, Kind::Face).iter().filter_map(inner_point).any(|(p, n)| {
-        kernel::distance_to_point(wall, p.to_array()).is_some_and(|d| d <= TOUCH)
-            && surf(wall).away(p).dot(n).abs() > 1.0 - 1e-6
-    })
-}
-
 fn inside(s: &Shape, p: DVec3, tol: f64) -> bool {
     kernel::point_inside(s, p.to_array(), tol)
 }
@@ -378,7 +373,7 @@ fn filled(
     grown: &Grown,
     body: &Shape,
     dir: DVec3,
-    starts: &[(&str, Vec<DVec3>)],
+    starts: &[(&str, Vec<(DVec3, f64)>)],
     far: f64,
 ) -> FResult<Vec<Shape>> {
     let sides = long_sides(spec, grown, dir);
@@ -394,16 +389,18 @@ fn filled(
     let part_box = kernel::bbox(body);
     let mut done = vec![false; starts.len()];
     for room in kernel::subshapes(&whole, Kind::Solid) {
-        let own: Vec<(usize, DVec3)> = starts
+        let own: Vec<Place> = starts
             .iter()
             .enumerate()
-            .flat_map(|(i, (_, ps))| ps.iter().map(move |p| (i, *p + dir * LOOK_IN)))
-            .filter(|(_, p)| inside(&room, *p, tol))
+            .flat_map(|(line, (_, ps))| {
+                ps.iter().map(move |(p, run)| Place { line, at: *p + dir * LOOK_IN, run: *run })
+            })
+            .filter(|p| inside(&room, p.at, tol))
             .collect();
         if own.is_empty() {
             continue;
         }
-        let points: Vec<DVec3> = own.iter().map(|(_, p)| *p).collect();
+        let points: Vec<DVec3> = own.iter().map(|p| p.at).collect();
         let mut room = room;
         let mut cut_open = Vec::new();
         for front in &fronts {
@@ -415,11 +412,15 @@ fn filled(
             open = true;
             continue;
         }
-        if cut_open.iter().any(|&b| lined_by(&room, &bores[b].shape)) {
+        let skin = hollow::skin(&room);
+        let entered = hollow::entered(body, &skin, dir, 4.0 * far)?;
+        let loose = |b: &FaceEnt| !entered.iter().any(|h| h.has(&b.shape)) && hollow::lined_by(&skin, &b.shape);
+        let lands = |p: DVec3| Some(p + dir * meets(body, p, dir, far).ok()??);
+        if hollow::passed_over(&entered, &own, &lands) || cut_open.iter().any(|&b| loose(bores[b])) {
             return Err(Fail::msg(HOLE_LEFT_OPEN));
         }
-        for (i, _) in own {
-            done[i] = true;
+        for p in own {
+            done[p.line] = true;
         }
         rooms.push(room);
     }
@@ -485,7 +486,7 @@ fn how_far(spec: &Spec, body: &Shape, dirs: [DVec3; 2]) -> FResult<Option<f64>> 
     let far = 2.0 * span(spec, body) + 1.0;
     if spec.web {
         let mut best: Option<f64> = None;
-        for p in spec.chains.iter().flat_map(|c| spec.samples(c)) {
+        for (p, _) in spec.chains.iter().flat_map(|c| spec.samples(c)) {
             for d in dirs {
                 if let Some(hit) = meets(body, p, d, far)? {
                     best = Some(best.map_or(hit, |b| b.min(hit)));
@@ -511,7 +512,7 @@ fn crossings(spec: &Spec, chain: &Chain, body: &Shape) -> FResult<Vec<(usize, P)
             let p = [from.dot(v(spec.plane.x)), from.dot(v(spec.plane.y))];
             let mut run = l.el;
             run.set_b(p);
-            on.push((if let El::Arc { .. } = run { run.sweep() } else { thin::len(thin::sub(p, run.a())) }, p));
+            on.push((run.length(), p));
         }
         on.sort_by(|a, b| a.0.total_cmp(&b.0));
         out.extend(on.into_iter().map(|(_, p)| (i, p)));
@@ -543,7 +544,7 @@ fn rib_line<'a>(spec: &Spec, chain: &Chain<'a>, body: &Shape, far: f64) -> FResu
         line.links.drain(..i);
         line.links[0].el.set_a(first);
     }
-    let buried = spec.samples(&line).iter().all(|p| inside(body, *p, 1e-6));
+    let buried = spec.samples(&line).iter().all(|(p, _)| inside(body, *p, 1e-6));
     Ok((!buried).then_some((line, most)))
 }
 
@@ -625,10 +626,10 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
     let rooms = if spec.web {
         either_way(flip, depth, &|k, depth| {
             let dir = [-n, n][k];
-            let starts: Vec<(&str, Vec<DVec3>)> =
+            let starts: Vec<(&str, Vec<(DVec3, f64)>)> =
                 spec.chains.iter().map(|c| (c.links[0].curve, spec.samples(c))).collect();
             let mut reached = false;
-            for p in starts.iter().flat_map(|s| &s.1) {
+            for (p, _) in starts.iter().flat_map(|s| &s.1) {
                 reached |= meets(&body, *p, dir, far)?.is_some();
             }
             if !reached {

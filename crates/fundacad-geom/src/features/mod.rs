@@ -11,6 +11,7 @@ mod extent;
 mod extrude;
 mod face_anchor;
 mod hole;
+mod hollow;
 pub mod import;
 mod joint;
 mod keep_blends;

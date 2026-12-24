@@ -99,6 +99,10 @@ pub(super) fn neighbours(adj: &FaceAdjacency, group: &[Shape]) -> Vec<Nb> {
 }
 
 fn flood(adj: &FaceAdjacency, start: &[Shape], keep: impl Fn(EdgeKind) -> bool) -> Vec<Shape> {
+    flood_where(adj, start, |f, other, e| edge_kind(f, other, e).is_some_and(&keep))
+}
+
+fn flood_where(adj: &FaceAdjacency, start: &[Shape], keep: impl Fn(&Shape, &Shape, &Shape) -> bool) -> Vec<Shape> {
     let mut seen: BTreeSet<usize> = start.iter().map(|f| adj.index_of(f)).filter(|&i| i != 0).collect();
     let mut todo: Vec<usize> = seen.iter().copied().collect();
     while let Some(i) = todo.pop() {
@@ -107,13 +111,42 @@ fn flood(adj: &FaceAdjacency, start: &[Shape], keep: impl Fn(EdgeKind) -> bool) 
             if j == 0 || seen.contains(&j) || adj.is_seam(&e) {
                 continue;
             }
-            if edge_kind(&f, &adj.face(j), &e).is_some_and(&keep) {
+            if keep(&f, &adj.face(j), &e) {
                 seen.insert(j);
                 todo.push(j);
             }
         }
     }
     seen.into_iter().map(|i| adj.face(i)).collect()
+}
+
+/// Whether `face` falls away behind its tangent plane on the way in from `edge`, as the round of a rim does.
+fn bends_back(face: &Shape, p: DVec3, t: DVec3) -> bool {
+    const STEP: f64 = 1e-2;
+    let bend = || {
+        let n = normal_at(face, p)?;
+        let across = n.cross(t).normalize_or_zero() * STEP;
+        let q = [p + across, p - across].into_iter().find(|q| lands_in(face, *q))?;
+        Some((normal_at(face, q)? - n).dot(q - p))
+    };
+    bend().is_some_and(|b| b > 1e-4 * STEP * STEP)
+}
+
+/// Every face of the hollow `face` belongs to, seen along `down`: up to its rim, sharp or round, but across the
+/// corners that run down between two walls.
+pub(crate) fn hollow(adj: &FaceAdjacency, face: &Shape, down: DVec3) -> Vec<Shape> {
+    let within = |f: &Shape, other: &Shape, e: &Shape| {
+        let Some((p, t)) = edge_mid_tangent(e) else { return false };
+        match edge_kind(f, other, e) {
+            Some(EdgeKind::SameSurface | EdgeKind::Reflex) => true,
+            Some(EdgeKind::Tangent) => t.dot(down).abs() > 0.7 || !(bends_back(f, p, t) || bends_back(other, p, t)),
+            Some(EdgeKind::Convex) => {
+                [f, other].iter().all(|f| normal_at(f, p).is_some_and(|n| n.dot(down).abs() < 0.2))
+            }
+            None => false,
+        }
+    };
+    flood_where(adj, std::slice::from_ref(face), within)
 }
 
 /// The face and every face on its own surface reached across its edges, so a
