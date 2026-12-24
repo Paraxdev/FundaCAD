@@ -621,6 +621,12 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             .key_context(context)
             .on_action(|_: &FocusSearch, window, cx| focus_search(window, cx))
             .on_action(|_: &Back, window, cx| back(window, cx))
+            // Home covers the document, whose edits would change unseen.
+            .on_action(|a: &crate::commands::Run, _, cx| {
+                if !matches!(a.0.as_ref(), "undo" | "redo") {
+                    cx.propagate();
+                }
+            })
             .on_key_down(move |e, window, cx| {
                 if let Some(back) = reach::tab(e) {
                     cx.stop_propagation();

@@ -207,3 +207,41 @@ fn enter_in_the_search_opens_nothing_beneath_the_drawer(app: &mut TestAppContext
     wait("the file", cx, |cx| files.read(cx).path().is_some());
     assert_eq!(at(&files, &v, cx), (Some(lid), json!(37.5), false));
 }
+
+#[gpui::test]
+fn undo_and_redo_wait_while_home_covers_the_document(app: &mut TestAppContext) {
+    let Some((_, v, _, _, cx)) = home(app, "keys-undo") else { return };
+    wait("the document", cx, |cx| v.read(cx).doc().is_some());
+    for width in [-12.25, 37.5] {
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                v.edit(
+                    move |d| {
+                        d.insert("parameters".into(), json!({"width": width}));
+                        Ok(())
+                    },
+                    cx,
+                )
+            })
+            .unwrap();
+        });
+    }
+    settle(cx);
+    let width = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| v.read(cx).doc().map_or(Value::Null, |d| d["parameters"]["width"].clone()))
+    };
+    tab_to(cx, "tab", "home-new");
+    key(cx, crate::primary!("z"));
+    assert_eq!(width(cx), json!(37.5));
+
+    cx.update(|_, cx| super::set(cx, false));
+    settle(cx);
+    key(cx, crate::primary!("z"));
+    assert_eq!(width(cx), json!(-12.25), "with Home closed the key undoes");
+
+    cx.update(|_, cx| super::set(cx, true));
+    settle(cx);
+    tab_to(cx, "tab", "home-new");
+    key(cx, crate::primary!("y"));
+    assert_eq!(width(cx), json!(-12.25));
+}
