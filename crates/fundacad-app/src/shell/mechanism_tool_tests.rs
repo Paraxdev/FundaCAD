@@ -464,6 +464,22 @@ fn undo_or_another_tool_ends_it_cleanly(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_tool_that_picks_points_ends_it_and_gets_the_keys(app: &mut TestAppContext) {
+    let links = four_bar(AS_MADE);
+    let Some(mut r) = rig(app, features(&links), json!({})) else { return };
+    for id in ["datum-point", "datum-axis", "plane-points"] {
+        r.tool("mechanism");
+        r.edge(1, links[0].rail());
+        r.keys("1");
+        r.tool(id);
+        assert_eq!((r.prompt(), r.card(), r.read(|v| v.point_picking())), (None, false, true), "{id}");
+        r.keys("escape");
+        assert_eq!((r.prompt(), r.read(|v| v.point_picking())), (None, false), "{id}: one Esc ends it");
+        assert_eq!(r.steps(), features(&links), "{id}");
+    }
+}
+
+#[gpui::test]
 fn a_picked_body_that_goes_or_another_document_ends_it(app: &mut TestAppContext) {
     let links = four_bar(AS_MADE);
     let Some(mut r) = rig(app, features(&links), json!({})) else { return };
