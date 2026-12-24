@@ -414,3 +414,31 @@ fn the_paint_for_view_reads_the_assignments_and_skips_what_it_cannot_place() {
     assert_eq!(held["body1"].body, Some([16, 32, 48]));
     assert!(held["body1"].faces.is_empty() && !held.contains_key("body3"), "{held:?}");
 }
+
+fn pictured(params: Value, links: Value) -> Result<(), String> {
+    let graph = json!({"nodes": [
+        {"id": "pic", "type": "picture", "params": params},
+        {"id": "b", "type": "bump", "in": {"height": "pic:value"}},
+        {"id": "m", "type": "principled", "in": links},
+        {"id": "o", "type": "output", "in": {"surface": "m"}}
+    ], "output": "o"});
+    let got = set(&mut new_document(), &args(json!({"name": "Brick", "surfaceGraph": graph})));
+    got.map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_wire_names_an_output_of_a_picture() {
+    let hash = "0123456789abcdef0123456789abcdef";
+    pictured(json!({"image": hash}), json!({"baseColor": "pic", "roughness": "pic:alpha", "normal": "b"})).unwrap();
+    pictured(json!({"image": hash, "use": "asNormal"}), json!({"normal": "pic:normal"})).unwrap();
+    for (params, links, word) in [
+        (json!({"image": hash}), json!({"normal": "pic:normal"}), "does not give"),
+        (json!({"image": hash}), json!({"roughness": "pic"}), "takes a number"),
+        (json!({"image": hash}), json!({"roughness": "gone:alpha"}), "not a node"),
+        (json!({"image": hash, "projection": "cube"}), json!({}), "box, flat"),
+        (json!({}), json!({"baseColor": "pic"}), "path"),
+    ] {
+        let why = pictured(params, links).unwrap_err();
+        assert!(why.contains(word), "{word}: {why}");
+    }
+}

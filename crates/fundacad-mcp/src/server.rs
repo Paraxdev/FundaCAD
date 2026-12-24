@@ -28,6 +28,7 @@ use crate::docget;
 use crate::flatpak_folder::{reach, AskKind, EngineAsker, PathAsk, Sandbox};
 use crate::link::{args as call_args, EngineLink, Mode};
 use crate::live::{LiveError, LiveLink};
+use crate::material_pictures;
 use crate::materials_doc;
 use crate::mesh::MeshBody;
 use crate::model::{self, Doc};
@@ -1241,6 +1242,10 @@ note: left out of the file, because this build cannot read them and a .funda has
         annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = false, open_world_hint = false)
     )]
     pub async fn t_material_set(&self, args: JsonObject) -> Result<CallToolResult, McpError> {
+        let args = match self.with_pictures(args).await {
+            Ok(args) => args,
+            Err(e) => return Ok(e),
+        };
         let mut st = self.state.lock().await;
         let done = match materials_doc::set(&mut st.doc, &args) {
             Ok(done) => done,
@@ -3178,6 +3183,37 @@ impl FundaCad {
 impl FundaCad {
     /// Asks the engine to read the file, as the app's import does, and adds the fields it hands back. `geom` is a
     /// content hash in the engine's blob store, so the reply stays small. Pieces before the last change nothing.
+    /// `args` of material_set with the file each picture node names by `path` kept in the document's store.
+    async fn with_pictures(&self, mut args: JsonObject) -> Result<JsonObject, CallToolResult> {
+        let given = material_pictures::paths(&args).map_err(failure)?;
+        let mut files = vec![];
+        let mut blobs = vec![];
+        for path in given {
+            let path = self.scoped(&path).await?;
+            let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            let exts: Vec<&str> = std::iter::once(ext.as_str()).filter(|e| !e.is_empty()).collect();
+            let path = self.reached(AskKind::Open, "material_set", path, &exts).await?;
+            if !path.is_file() {
+                return Err(failure(format!("No such file: {}\n{ASK_FOR_A_PATH}", path.display())));
+            }
+            let bytes = material_pictures::read(&path).map_err(failure)?;
+            let hash = docfile::hash(&bytes);
+            files.push((path, hash.clone()));
+            blobs.push((hash, bytes));
+        }
+        if !blobs.is_empty() {
+            let published = docfile::publish_all(&docfile::blob_dir(), &blobs);
+            let link = self.engine_link().await;
+            if let Err(e) = crate::blobs::push(&link, &blobs).await {
+                if !published {
+                    return Err(failure(format!("the picture could not be kept with the document: {e}")));
+                }
+            }
+        }
+        material_pictures::fill(&mut args, &files);
+        Ok(args)
+    }
+
     async fn doc_import(&self, args: &JsonObject) -> CallToolResult {
         // Present and not empty, whatever its type: a numeric `content` must reach the spool to be refused by name.
         let has_path = truthy(args.get("path"));
