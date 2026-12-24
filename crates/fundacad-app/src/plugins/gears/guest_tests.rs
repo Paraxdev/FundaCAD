@@ -33,13 +33,12 @@ fn gears_logic() -> &'static [u8] {
     })
 }
 
-/// A document holding `steps`, a gear's tool running on it.
-struct Steps(Vec<&'static str>);
+/// A gear's tool runs.
+struct Running;
 
-impl Broker for Steps {
+impl Broker for Running {
     fn doc_read(&mut self) -> Result<String, String> {
-        let steps: Vec<Value> = self.0.iter().map(|id| json!({"id": id, "type": "gear"})).collect();
-        Ok(json!({ "features": steps }).to_string())
+        Err("none".into())
     }
     fn param_get(&mut self, _: &str) -> Result<String, String> {
         Err("none".into())
@@ -52,17 +51,17 @@ impl Broker for Steps {
     }
 }
 
-fn load(steps: &[&'static str], lang: &str) -> (Logic, Outbox) {
+fn load() -> (Logic, Outbox) {
     let setup = Setup {
         id: "FundaCAD.Gears".into(),
         grants: ["document.read", "document.write"].map(str::to_owned).into(),
         assets: None,
         settings: None,
-        broker: Box::new(Steps(steps.to_vec())),
+        broker: Box::new(Running),
         generators: Default::default(),
     };
     let mut l = Logic::load(gears_logic(), setup).unwrap();
-    l.activate(lang).unwrap();
+    l.activate("en").unwrap();
     let out = l.take_outbox();
     (l, out)
 }
@@ -116,15 +115,15 @@ fn values(more: Value) -> Value {
 
 #[test]
 fn it_offers_the_gear_tool_and_takes_its_view_without_hover() {
-    let (mut l, out) = load(&[], "en");
+    let (mut l, out) = load();
     assert_eq!(out.commands, [("gear".to_owned(), "tool.gear".to_owned())]);
     assert_eq!(out.views, [("gear".to_owned(), false)]);
     assert_eq!(command(&mut l).tools, ["gear"]);
 }
 
 #[test]
-fn the_panel_reads_the_pair_out_in_the_language_s_numbers() {
-    let (mut l, _) = load(&[], "en");
+fn the_panel_reads_the_pair_out_with_the_app_s_decimal_mark() {
+    let (mut l, _) = load();
     let mated = values(json!({"mate": true, "mateTeeth": "z2"}));
     let out = view(&mut l, "start", "g1", &mated, json!({"z2": 20.0}));
     assert_eq!(out.panel, Some(("gear".to_owned(), true)));
@@ -138,27 +137,30 @@ fn the_panel_reads_the_pair_out_in_the_language_s_numbers() {
     assert_eq!(out.invalidated.into_iter().collect::<Vec<_>>(), ["gear"]);
     assert_eq!(panel(&mut l), pair("50.00 mm", small(), wheel("60.00 mm", "64.00 mm")));
 
-    l.on_event(&Event::LocaleChanged("fr".into())).unwrap();
-    assert_eq!(panel(&mut l)[0], ("panel.distance".to_owned(), "50,00 mm".to_owned()));
+    for (mark, distance) in [(",", "50,00 mm"), (".", "50.00 mm")] {
+        let event = json!({"feature": {"id": "g1", "values": mated}, "params": {"z2": 30.0}, "decimalMark": mark});
+        ui(&mut l, "view", "", "values", event);
+        assert_eq!(panel(&mut l)[0], ("panel.distance".to_owned(), distance.to_owned()));
+    }
 }
 
 #[test]
 fn a_ring_reads_out_its_inside_and_its_rim_and_an_undercut_gear_its_shift() {
-    let (mut l, _) = load(&[], "de");
+    let (mut l, _) = load();
     view(&mut l, "start", "g1", &values(json!({"gear": "ring", "teeth": 50, "rim": 4.25})), json!({}));
     assert_eq!(
         panel(&mut l),
-        rows(&[("pitch", "100,00 mm"), ("inside", "96,00 mm"), ("outside", "113,50 mm"), ("shift", "0,00")])
+        rows(&[("pitch", "100.00 mm"), ("inside", "96.00 mm"), ("outside", "113.50 mm"), ("shift", "0.00")])
     );
     view(&mut l, "values", "g1", &values(json!({"teeth": 10})), json!({}));
     let got = panel(&mut l);
-    assert_eq!(got[0], ("panel.pitch".to_owned(), "20,00 mm".to_owned()));
-    assert!(got[2].0 == "panel.shift" && got[2].1 != "0,00", "{got:?}");
+    assert_eq!(got[0], ("panel.pitch".to_owned(), "20.00 mm".to_owned()));
+    assert!(got[2].0 == "panel.shift" && got[2].1 != "0.00", "{got:?}");
 }
 
 #[test]
 fn sizes_that_cannot_be_built_are_said_and_come_back() {
-    let (mut l, _) = load(&[], "en");
+    let (mut l, _) = load();
     let help = [("help".to_owned(), "panel.unbuilt".to_owned())];
     view(&mut l, "start", "g1", &values(json!({"module": -2})), json!({}));
     assert_eq!(panel(&mut l), help);
@@ -170,7 +172,7 @@ fn sizes_that_cannot_be_built_are_said_and_come_back() {
 
 #[test]
 fn saved_clearances_go_into_a_new_step_once_and_never_into_a_reopened_one() {
-    let (mut l, _) = load(&[], "en");
+    let (mut l, _) = load();
     ui(&mut l, "settings", "backlash", "change", json!(0.3));
     command(&mut l);
     assert_eq!(start(&mut l, "old", true, false).tool_edit, None, "reopened after a command that was refused");
@@ -183,7 +185,7 @@ fn saved_clearances_go_into_a_new_step_once_and_never_into_a_reopened_one() {
 
 #[test]
 fn a_closed_panel_stays_closed_until_its_tool_runs_again() {
-    let (mut l, _) = load(&[], "en");
+    let (mut l, _) = load();
     let opens = |l: &mut Logic, first: bool| start(l, "g1", first, false).panel.is_some();
     assert!(opens(&mut l, true));
     assert!(opens(&mut l, false));
@@ -195,7 +197,7 @@ fn a_closed_panel_stays_closed_until_its_tool_runs_again() {
 
 #[test]
 fn the_settings_hold_what_was_saved_and_refuse_a_negative_play() {
-    let (mut l, _) = load(&[], "en");
+    let (mut l, _) = load();
     let held = |l: &mut Logic| -> Vec<Option<Value>> {
         let tree = ui_tree::parse(&l.render("settings").unwrap()).unwrap();
         let Kind::Column(children) = &tree.kind else { panic!("a column") };

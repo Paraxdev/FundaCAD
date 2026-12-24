@@ -25,7 +25,6 @@ const SAVED: [(&str, f64, &[&str]); 2] = [("backlash", 0.2, &["gear"]), ("boreCl
 
 #[derive(Default)]
 struct State {
-    locale: String,
     running: Option<Values>,
     /// The person closed the running tool's panel: arming a pick starts its view again and would bring it back.
     closed: bool,
@@ -110,8 +109,7 @@ fn on_view(action: &str, value: &str) {
 struct Gears;
 
 impl Guest for Gears {
-    fn activate(locale: String) -> Result<(), String> {
-        STATE.with_borrow_mut(|s| s.locale = locale);
+    fn activate(_locale: String) -> Result<(), String> {
         for (command, label, ty, _) in TOOLS {
             host::command_register(command, label).map_err(|e| format!("{e:?}"))?;
             host::view_register(ty, false).map_err(|e| format!("{e:?}"))?;
@@ -122,7 +120,7 @@ impl Guest for Gears {
     fn render(surface: String) -> String {
         match surface.as_str() {
             "settings" => settings().to_string(),
-            "gear" => STATE.with_borrow(|s| panel::gear(s.running.as_ref(), &s.locale).to_string()),
+            "gear" => STATE.with_borrow(|s| panel::gear(s.running.as_ref()).to_string()),
             _ => String::new(),
         }
     }
@@ -144,7 +142,6 @@ impl Guest for Gears {
                 }
             }
             Event::Ui(u) if u.action == "close" => STATE.with_borrow_mut(|s| s.closed = true),
-            Event::LocaleChanged(l) => STATE.with_borrow_mut(|s| s.locale = l),
             _ => {}
         }
     }

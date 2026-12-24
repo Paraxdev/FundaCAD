@@ -334,4 +334,9 @@ fn switched_off_in_a_config_folder(app: &mut TestAppContext) {
     assert!(cx.read(|cx| vp.read(cx).running().is_none()));
     switch(true, cx);
     assert!(cx.read(panel).is_empty(), "no panel without its tool");
+
+    cx.update(|_, _| crate::i18n::set_language("de"));
+    run("gear", cx);
+    wait("the panel", cx, |cx| !panel(cx).is_empty());
+    assert_eq!(cx.read(panel)[0], ("panel.pitch".to_owned(), "40,00 mm".to_owned()), "the app's decimal mark");
 }

@@ -7,12 +7,15 @@ use crate::maths::Read;
 pub struct Values {
     pub fields: Map<String, Value>,
     params: Map<String, Value>,
+    /// The app's decimal mark.
+    pub mark: String,
 }
 
 impl Values {
     pub fn read(event: &Value) -> Option<Values> {
         let fields = event["feature"]["values"].as_object()?.clone();
-        Some(Values { fields, params: event["params"].as_object().cloned().unwrap_or_default() })
+        let mark = event["decimalMark"].as_str().unwrap_or(".").to_owned();
+        Some(Values { fields, params: event["params"].as_object().cloned().unwrap_or_default(), mark })
     }
 
     fn get(&self, key: &str) -> Option<&Value> {

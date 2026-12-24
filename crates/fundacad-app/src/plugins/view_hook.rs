@@ -589,6 +589,7 @@ impl PackageView {
         let Some(r) = self.run.upgrade().filter(|r| !r.stopped()) else { return false };
         if !matches!(phase, "hover" | "camera" | "end") {
             value["params"] = json!(params(v));
+            value["decimalMark"] = json!(crate::i18n::decimal_mark());
             *self.told.borrow_mut() = self.feature(v).map(|(_, f)| (f, params(v)));
         }
         if phase != "end" {
