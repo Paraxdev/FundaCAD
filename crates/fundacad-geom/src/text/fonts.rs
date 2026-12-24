@@ -56,6 +56,9 @@ pub fn library() -> &'static Library {
     LIBRARY.get_or_init(|| {
         let mut db = fontdb::Database::new();
         db.load_system_fonts();
+        // fontdb knows no font folder on Android.
+        #[cfg(target_os = "android")]
+        db.load_fonts_dir("/system/fonts");
         Library::build(db)
     })
 }
@@ -75,6 +78,13 @@ const ALIASES: &[(&str, &str)] = &[
     ("liberation sans", "arial"),
     ("liberation serif", "times new roman"),
     ("liberation mono", "courier new"),
+    // What every Android device carries. Last, so a shipped or installed match of the real name wins.
+    #[cfg(target_os = "android")]
+    ("arial", "roboto"),
+    #[cfg(target_os = "android")]
+    ("times new roman", "noto serif"),
+    #[cfg(target_os = "android")]
+    ("courier new", "droid sans mono"),
 ];
 
 impl Library {
