@@ -4198,6 +4198,8 @@
   "viewport.push.chosen": "arrastrar {name} cambia {var}, arrastre de nuevo",
   "viewport.push.snapFace": "sobre una cara",
   "viewport.push.snapGrid": "sobre la cuadrícula",
+  "viewport.push.stayed": "La cara se quedó donde estaba: {why}",
+  "viewport.push.wentBack": "La cara volvió a la última posición que se pudo construir: {why}",
   "viewport.pushing": "se está empujando una cara",
   "viewport.status.pressPull": "arrastre para empujar o tirar de esta cara",
   "viewport.status.push": "arrastre para empujar {grip} ({mm, number} mm)",

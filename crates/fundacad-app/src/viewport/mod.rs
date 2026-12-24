@@ -190,6 +190,7 @@ pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
 pub use profiles::ProfileExtrude;
 pub use push_drag::FreeChoice;
 pub use radial_drag::RoundSize;
+pub use round_face::COLLAPSE_FRACTION;
 
 /// True once after the start fell back to Realtime because the last run died starting the tracer.
 pub fn trace_boot_fallback() -> bool {
@@ -261,6 +262,11 @@ struct Push {
     faces: (String, String),
     snaps: plastic::snap::Snaps,
     snapped: Option<plastic::snap::Snapped>,
+    /// The last value that built, and why the engine refused the one on screen.
+    good: f64,
+    why: Option<String>,
+    /// It went on in the undo step of the drag before.
+    merged: bool,
 }
 
 impl Push {
@@ -1022,10 +1028,8 @@ impl Viewport {
                     if let Some(id) = &feature_id {
                         issues::failed(&mut self.issues, id, &message);
                     }
-                    self.message = Some(message);
-                    if self.push.as_ref().is_some_and(|p| p.released) {
-                        self.push = None;
-                    }
+                    self.message = Some(message.clone());
+                    self.push_refused(revision, message, cx);
                 }
                 Event::WorkerRestarted { cause, .. } => {
                     self.stop_asked = None;
@@ -1093,7 +1097,8 @@ impl Viewport {
         if shown.elapsed().as_millis() >= 100 {
             log::info!("scene built in {:.0} ms", shown.elapsed().as_secs_f64() * 1000.0);
         }
-        self.retarget(mesh.revision);
+        self.push_built(mesh.revision);
+        self.retarget(mesh.revision, cx);
         self.reach_shown(mesh.revision);
         self.move_preview = self.move_preview.take().and_then(|p| p.shown(mesh.revision));
         self.blend_reply(mesh.revision, Some(&mesh.result), cx);
@@ -1132,14 +1137,13 @@ impl Viewport {
     }
 
     /// Finds the pushed cap in the mesh of `revision` and remasks it.
-    fn retarget(&mut self, revision: u64) {
+    fn retarget(&mut self, revision: u64, cx: &mut Context<Self>) {
         let Some(p) = &mut self.push else { return };
         p.shown = revision;
         if p.settled() {
-            self.push = None;
-            return;
+            return self.push_settle(cx);
         }
-        if p.grip.motion != plastic::Motion::Slide && !p.grip.adds() {
+        if p.grip.motion != plastic::Motion::Slide {
             return;
         }
         let expected = p.plane_at(p.value_at(revision));
@@ -1484,13 +1488,13 @@ impl Viewport {
         let tol = self.radius * 1e-4;
         let owner = body.owner(hit.face).filter(|_| !grip.adds()).unwrap_or(&grip.feature).to_string();
         let found = match (grip.adds(), grip.motion) {
-            (true, _) => drag::face_plane(body, hit.face, axis)
+            (true, plastic::Motion::Slide) => drag::face_plane(body, hit.face, axis)
                 .map(|plane| (plane, drag::face_mask(body, hit.face, axis, plane, tol * 0.1))),
             (false, plastic::Motion::Slide) => drag::cap(body, &owner, axis, hit.point.dot(axis), grip.mirror, tol),
             // A round face or a turning end does not move rigidly along one axis, the engine's meshes show it.
-            (false, _) => Some((hit.point.dot(axis), Vec::new())),
+            _ => None,
         };
-        let Some((plane, mask)) = found else { return false };
+        let (plane, mask) = found.unwrap_or_else(|| (hit.point.dot(axis), Vec::new()));
         let lost = mask.is_empty();
         let snaps = self.push_snaps(&grip, hit.point, axis);
         let Some(before) = self.session.as_ref().map(|s| s.doc.clone()) else { return false };
@@ -1504,6 +1508,9 @@ impl Viewport {
         let grip_feature = grip.feature.clone();
         self.push = Some(Push {
             value: grip.start,
+            good: grip.start,
+            why: None,
+            merged: false,
             body: body.source.id.clone(),
             mask,
             mask_body: hit.body,
@@ -1612,6 +1619,7 @@ impl Viewport {
             let mut run = None;
             if self.session.as_ref().is_some_and(|s| s.doc != p.before) {
                 let merged = self.undo.open_key() == Some(p.key.as_str());
+                p.merged = merged;
                 self.undo.record(p.before.clone(), Some(p.key.clone()), None);
                 run = Some((
                     merged,
@@ -1626,11 +1634,12 @@ impl Viewport {
                     },
                 ));
             }
-            if p.settled() {
-                self.push = None;
-            }
+            let settled = p.settled();
             if let Some((merged, chip)) = run {
                 self.chip_after_drag(merged, chip);
+            }
+            if settled {
+                self.push_settle(cx);
             }
         }
         cx.notify();

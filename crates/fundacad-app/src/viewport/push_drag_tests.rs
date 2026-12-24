@@ -1,0 +1,375 @@
+use std::time::{Duration, Instant};
+
+use fundacad_client::transfer::import::{import_features, import_fields};
+use fundacad_client::Doc;
+use glam::Vec3;
+use gpui::{point, Context, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
+use serde_json::{json, Value};
+
+use crate::plastic::Shape;
+use crate::prefs::direct_edit::DirectEdit;
+use crate::viewport::drag;
+use crate::viewport::section_tool::tests::mounted;
+use crate::viewport::Viewport;
+
+struct Bench<'a> {
+    v: Entity<Viewport>,
+    cx: &'a mut VisualTestContext,
+}
+
+/// A face on screen: where it is taken, the point and outward normal there, and its shape.
+#[derive(Clone, Copy, Debug)]
+struct Spot {
+    at: Point<Pixels>,
+    point: Vec3,
+    normal: Vec3,
+    shape: Shape,
+}
+
+fn bench(app: &mut TestAppContext, features: Value) -> Option<Bench<'_>> {
+    if fundacad_client::WorkerCommand::locate().is_err() {
+        eprintln!("skipped: no fundacad-engine");
+        return None;
+    }
+    app.executor().allow_parking();
+    DirectEdit { face_drag: true, ..DirectEdit::default() }.put();
+    let (v, cx) = mounted(app);
+    let mut b = Bench { v, cx };
+    let doc = json!({"parameters": {}, "features": features}).as_object().unwrap().clone();
+    b.act(|v, cx| {
+        v.open_doc(doc, cx).unwrap();
+        v.ignore_builds();
+    });
+    b.built();
+    b.look(Vec3::new(0.55, -0.65, 0.5));
+    Some(b)
+}
+
+/// A STEP file as the import adds it, in an empty document.
+fn imported<'a>(app: &'a mut TestAppContext, file: &str) -> Option<Bench<'a>> {
+    let mut b = bench(app, json!([]))?;
+    let path = format!("{}/../../tests/fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
+    b.act(|v, cx| {
+        let reply = v.session.as_ref().unwrap().client.request("import", import_fields(&path, "step", None)).unwrap();
+        let added = import_features(&reply, "step", &path, &[]);
+        v.edit(
+            move |d| {
+                d.insert("features".into(), json!(added));
+                Ok(())
+            },
+            cx,
+        )
+        .unwrap();
+    });
+    b.built();
+    b.look(Vec3::new(0.55, -0.65, 0.5));
+    Some(b)
+}
+
+impl Bench<'_> {
+    fn act<R>(&mut self, f: impl FnOnce(&mut Viewport, &mut Context<Viewport>) -> R) -> R {
+        let r = self.cx.update(|_, cx| self.v.update(cx, f));
+        self.cx.run_until_parked();
+        r
+    }
+
+    fn doc(&mut self) -> Doc {
+        self.act(|v, _| v.doc().unwrap().clone())
+    }
+
+    fn feature(&mut self, id: &str) -> Value {
+        let doc = self.doc();
+        doc["features"].as_array().unwrap().iter().find(|f| f["id"] == id).cloned().unwrap_or(Value::Null)
+    }
+
+    /// Waits until the last edit is built and on screen.
+    fn built(&mut self) {
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            let done = self.act(|v, cx| {
+                v.drain(cx);
+                let sent = v.session.as_ref().unwrap().sent;
+                let failed = v.build_seen.failed.as_ref().map(|f| f.0);
+                v.build_seen.built.max(failed) >= Some(sent)
+            });
+            if done {
+                return;
+            }
+            assert!(Instant::now() < end, "the engine did not answer");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Puts the eye that way from the middle of the bodies.
+    fn look(&mut self, dir: Vec3) {
+        self.act(|v, cx| {
+            v.look_along(dir, cx);
+            if let Some(to) = v.win.motion.heading().cloned() {
+                v.win.camera = to;
+            }
+            v.win.motion = Default::default();
+            if let Some((middle, radius)) = v.scene.bounds() {
+                v.win.camera.fit(middle, radius);
+            }
+            cx.notify();
+        });
+    }
+
+    /// The middle one of the places on screen whose face `take` agrees with.
+    fn find(&mut self, take: impl Fn(&Spot) -> bool) -> Spot {
+        self.act(|v, _| {
+            let b = v.win.bounds;
+            let mut all = Vec::new();
+            for i in 0..90 * 90 {
+                let part = |n: i32| (n as f32 + 0.5) / 90.0;
+                let at = b.origin + point(b.size.width * part(i % 90), b.size.height * part(i / 90));
+                let (o, d) = v.ray_at(at);
+                let Some(hit) = v.pick_ray(o, d) else { continue };
+                let shape = drag::shape(&v.scene.bodies[hit.body], hit.face, hit.normal, hit.point);
+                let spot = Spot { at, point: hit.point, normal: hit.normal, shape };
+                if take(&spot) {
+                    all.push(spot);
+                }
+            }
+            assert!(!all.is_empty(), "no such face on screen");
+            all[all.len() / 2]
+        })
+    }
+
+    fn down(&mut self, at: Point<Pixels>) {
+        self.cx.simulate_mouse_move(at, None, Modifiers::none());
+        self.cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    }
+
+    fn to(&mut self, at: Point<Pixels>) {
+        self.cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    /// Takes the face at `s` and carries it `by` along its normal, or up the screen when it is seen straight on.
+    fn hold(&mut self, s: &Spot, by: f32) -> Point<Pixels> {
+        let to = self.act(|v, _| v.to_screen(s.point + s.normal * by).unwrap());
+        self.down(s.at);
+        self.to(s.at + (to - s.at) * 0.5);
+        self.to(to);
+        to
+    }
+
+    fn drop_at(&mut self, at: Point<Pixels>) {
+        self.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    fn drag(&mut self, s: &Spot, by: f32) {
+        let at = self.hold(s, by);
+        self.drop_at(at);
+        self.built();
+        self.act(|v, _| assert!(v.push.is_none(), "the drag ended"));
+    }
+
+    fn errors(&mut self) -> Vec<String> {
+        self.act(|v, _| v.issues.iter().filter(|i| !i.warning).map(|i| i.message.clone()).collect())
+    }
+
+    /// Drags the face at `s` out and back in, each of which adds the press-pull `pp1` that builds and that one undo
+    /// takes out again. The pushed values.
+    fn adds_a_press_pull(&mut self, s: &Spot, by: f32) -> [f64; 2] {
+        let before = self.doc();
+        [by, -by].map(|by| {
+            self.drag(s, by);
+            assert_eq!(self.errors(), Vec::<String>::new(), "{s:?} by {by}");
+            let pp = self.feature("pp1");
+            let said = self.act(|v, _| v.said.clone());
+            assert_eq!(pp["type"], "press-pull", "{s:?} by {by}, {said:?}");
+            let value = pp["distance"].as_f64().unwrap();
+            assert!((value - by as f64).abs() < 0.3 * by.abs() as f64, "{value} for {by}");
+            self.act(|v, cx| v.undo(cx));
+            self.built();
+            assert_eq!(self.doc(), before, "one undo takes it all back");
+            value
+        })
+    }
+}
+
+fn round_of(r: f32, hollow: bool) -> impl Fn(&Spot) -> bool {
+    move |s| matches!(s.shape, Shape::Round { radius, convex, .. } if (radius - r).abs() < 0.05 * r && convex != hollow)
+}
+
+fn facing(n: Vec3) -> impl Fn(&Spot) -> bool {
+    move |s| s.shape == Shape::Flat && s.normal.dot(n.normalize()) > 0.999
+}
+
+/// A block with a bore, off the origin and turned, made by a boolean.
+fn bored() -> Value {
+    json!([
+        {"id": "bx", "type": "box", "length": 30, "width": 24, "height": 14},
+        {"id": "cy", "type": "cylinder", "radius": 6, "height": 40},
+        {"id": "bo", "type": "boolean", "operation": "subtract", "target": "body1", "tools": ["body2"]},
+        {"id": "mv", "type": "move", "dx": 7, "dy": -4, "dz": 9, "rx": 20, "ry": 15, "rz": 0}
+    ])
+}
+
+#[gpui::test]
+fn the_faces_a_boolean_left_drag_flat_and_round(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, bored()) else { return };
+    let top = b.find(|s| s.shape == Shape::Flat && s.normal.z > 0.8);
+    assert!(top.normal.z < 0.99, "it is slanted, {top:?}");
+    b.adds_a_press_pull(&top, 3.0);
+    let bore = b.find(round_of(6.0, true));
+    b.adds_a_press_pull(&bore, 2.0);
+}
+
+#[gpui::test]
+fn a_cone_shaped_pit_drags_as_an_offset(app: &mut TestAppContext) {
+    let Some(mut b) = bench(
+        app,
+        json!([
+            {"id": "bx", "type": "box", "length": 30, "width": 24, "height": 14},
+            {"id": "cn", "type": "cone", "bottomRadius": 3, "topRadius": 9, "height": 14},
+            {"id": "bo", "type": "boolean", "operation": "subtract", "target": "body1", "tools": ["body2"]},
+            {"id": "mv", "type": "move", "dx": 7, "dy": -4, "dz": 9, "rx": 20, "ry": 15, "rz": 0}
+        ]),
+    ) else {
+        return;
+    };
+    let pit = b.find(|s| matches!(s.shape, Shape::Curved { .. }));
+    b.adds_a_press_pull(&pit, 1.5);
+}
+
+#[gpui::test]
+fn the_copies_of_a_pattern_drag(app: &mut TestAppContext) {
+    let mut features = bored();
+    let copies = json!({"id": "pl", "type": "patternLinear", "count": 3, "spacing": 24, "axis": "X"});
+    features.as_array_mut().unwrap().push(copies);
+    let Some(mut b) = bench(app, features) else { return };
+    let bore = b.find(|s| s.point.x > 45.0 && round_of(6.0, true)(s));
+    b.adds_a_press_pull(&bore, 1.5);
+}
+
+/// Bodies of a pattern that do not touch are one body of three pieces, whose round faces the engine will not resize.
+fn apart() -> Value {
+    json!([
+        {"id": "cy", "type": "cylinder", "radius": 6, "height": 12},
+        {"id": "mv", "type": "move", "dx": 3, "dy": -4, "dz": 9, "rx": 0, "ry": 0, "rz": 0},
+        {"id": "pl", "type": "patternLinear", "count": 3, "spacing": 20, "axis": "X"}
+    ])
+}
+
+#[gpui::test]
+fn the_faces_of_a_step_file_drag(app: &mut TestAppContext) {
+    let Some(mut b) = imported(app, "asm_flat.step") else { return };
+    let top = b.find(facing(Vec3::Z));
+    b.adds_a_press_pull(&top, 2.0);
+    let pin = b.find(round_of(2.0, false));
+    b.adds_a_press_pull(&pin, 0.8);
+}
+
+#[gpui::test]
+fn a_fillet_keeps_driving_its_radius(app: &mut TestAppContext) {
+    let Some(mut b) = bench(
+        app,
+        json!([
+            {"id": "bx", "type": "box", "length": 30, "width": 24, "height": 14},
+            {"id": "fi", "type": "fillet", "edges": {"kind": "edge", "by": "axis", "axis": "Z", "body": "body1"}, "radius": 4},
+            {"id": "mv", "type": "move", "dx": 7, "dy": -4, "dz": 9, "rx": 20, "ry": 15, "rz": 0}
+        ]),
+    ) else {
+        return;
+    };
+    let round = b.find(round_of(4.0, false));
+    b.drag(&round, -1.0);
+    assert_eq!(b.errors(), Vec::<String>::new());
+    assert!(b.feature("fi")["radius"].as_f64().unwrap() > 4.5, "{:?}", b.feature("fi"));
+    assert_eq!(b.feature("pp1"), Value::Null);
+}
+
+#[gpui::test]
+fn a_second_drag_of_a_bore_goes_on_with_the_same_press_pull(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, bored()) else { return };
+    let before = b.doc();
+    let bore = b.find(round_of(6.0, true));
+    b.drag(&bore, -2.0);
+    let first = b.feature("pp1")["distance"].as_f64().unwrap();
+    let wider = b.find(round_of((6.0 - first) as f32, true));
+    b.drag(&wider, 1.0);
+    let second = b.feature("pp1")["distance"].as_f64().unwrap();
+    assert!((second - first - 1.0).abs() < 0.3, "{first} then {second}");
+    assert_eq!(b.feature("pp2"), Value::Null);
+    b.find(round_of((6.0 - second) as f32, true));
+    while b.act(|v, _| v.can_undo()) {
+        b.act(|v, cx| v.undo(cx));
+    }
+    assert_eq!(b.doc(), before);
+}
+
+#[gpui::test]
+fn esc_midway_brings_the_exact_document_back(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, bored()) else { return };
+    let before = b.doc();
+    let bore = b.find(round_of(6.0, true));
+    let flat = b.find(|s| s.shape == Shape::Flat && s.normal.z > 0.8);
+    for s in [bore, flat] {
+        b.hold(&s, 2.0);
+        assert_eq!(b.feature("pp1")["type"], "press-pull");
+        b.cx.simulate_keystrokes("escape");
+        assert_eq!(b.doc(), before);
+        assert!(!b.act(|v, _| v.can_undo() || v.push.is_some()));
+        b.drop_at(s.at);
+        b.built();
+        assert_eq!(b.doc(), before);
+        b.find(round_of(6.0, true));
+    }
+}
+
+#[gpui::test]
+fn a_face_the_engine_refuses_stays_put_and_says_why(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, apart()) else { return };
+    let before = b.doc();
+    let wall = b.find(|s| s.point.x > 34.0 && round_of(6.0, false)(s));
+    let to = b.hold(&wall, 2.0);
+    b.built();
+    let line = b.act(|v, _| super::readout(v.push.as_ref().unwrap(), v.doc()));
+    assert!(line.contains("valid solid"), "the readout says it while it is held, {line}");
+    b.drop_at(to);
+    b.built();
+    let said = b.act(|v, _| v.said.clone()).unwrap_or_default();
+    assert!(said.starts_with("The face stayed where it was: ") && said.contains("valid solid"), "{said}");
+    assert_eq!(b.doc(), before);
+    assert_eq!(b.errors(), Vec::<String>::new());
+    assert!(!b.act(|v, _| v.can_undo() || v.push.is_some() || v.chip.is_some()));
+
+    let top = b.find(|s| s.point.x > 34.0 && facing(Vec3::Z)(s));
+    b.drag(&top, 3.0);
+    assert_eq!(b.errors(), Vec::<String>::new());
+    assert!(b.feature("cy")["height"].as_f64().unwrap() > 14.0, "a flat copy still drives the height");
+}
+
+#[gpui::test]
+fn a_drag_past_what_builds_goes_back_to_the_last_size_that_did(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, bored()) else { return };
+    let before = b.doc();
+    let bore = b.find(round_of(6.0, true));
+    b.hold(&bore, -4.0);
+    b.built();
+    let good = b.feature("pp1")["distance"].as_f64().unwrap();
+    let far = b.act(|v, _| v.to_screen(bore.point - bore.normal * 9.0).unwrap());
+    b.to(far);
+    b.drop_at(far);
+    b.built();
+    let said = b.act(|v, _| v.said.clone()).unwrap_or_default();
+    assert!(
+        said.starts_with("The face went back to where it last built: ") && said.contains("cuts the body"),
+        "{said}"
+    );
+    assert_eq!(b.feature("pp1")["distance"].as_f64(), Some(good));
+    assert_eq!(b.act(|v, _| v.chip.as_ref().map(|c| c.value)), Some(good));
+    assert_eq!(b.errors(), Vec::<String>::new());
+    let kept = b.doc();
+
+    let wider = b.find(round_of((6.0 - good) as f32, true));
+    b.drag(&wider, -7.0);
+    assert_eq!(b.doc(), kept, "a refused second drag leaves the first as it was");
+    b.act(|v, cx| v.undo(cx));
+    assert_eq!(b.doc(), before);
+    assert!(!b.act(|v, _| v.can_undo()));
+}

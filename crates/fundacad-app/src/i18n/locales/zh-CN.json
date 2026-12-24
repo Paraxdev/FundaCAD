@@ -4198,6 +4198,8 @@
   "viewport.push.chosen": "拖动 {name} 将更改 {var}，请再次拖动",
   "viewport.push.snapFace": "吸附到面",
   "viewport.push.snapGrid": "吸附到网格",
+  "viewport.push.stayed": "面保持在原来的位置：{why}",
+  "viewport.push.wentBack": "面已回到最后一次成功生成的位置：{why}",
   "viewport.pushing": "正在推拉一个面",
   "viewport.status.pressPull": "拖动以推拉此面",
   "viewport.status.push": "拖动以推拉 {grip}（{mm, number} mm）",

@@ -4198,6 +4198,8 @@
   "viewport.push.chosen": "{name} のドラッグは {var} を変更します。もう一度ドラッグしてください",
   "viewport.push.snapFace": "面に吸着",
   "viewport.push.snapGrid": "グリッドに吸着",
+  "viewport.push.stayed": "面は元の位置のままです: {why}",
+  "viewport.push.wentBack": "面は最後に作成できた位置に戻りました: {why}",
   "viewport.pushing": "面を押しています",
   "viewport.status.pressPull": "ドラッグでこの面をプレスプルします",
   "viewport.status.push": "ドラッグで {grip} を押します（{mm, number} mm）",

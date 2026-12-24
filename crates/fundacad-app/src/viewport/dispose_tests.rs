@@ -121,6 +121,9 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
         motion: Default::default(),
     };
     v.push = Some(Push {
+        good: 0.0,
+        why: None,
+        merged: false,
         grip: grip.clone(),
         body: "old".into(),
         axis: normal,

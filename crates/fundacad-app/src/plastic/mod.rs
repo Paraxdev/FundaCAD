@@ -107,6 +107,8 @@ pub struct PressPull {
     pub index: usize,
     /// Made by this grip, so a value of zero takes it out of the timeline again.
     pub new: bool,
+    /// The distance that leaves a round face its smallest radius, the value goes no further to that side.
+    pub stop: Option<f64>,
 }
 
 /// What a pushed face edits.
@@ -147,6 +149,11 @@ impl Grip {
             _ => v,
         };
         if let Some(pp) = &self.press_pull {
+            let v = match pp.stop {
+                Some(s) if s < 0.0 => v.max(s),
+                Some(s) => v.min(s),
+                None => v,
+            };
             return match (v.abs() < SNAP * 0.5, pp.new) {
                 (false, _) => v,
                 (true, true) => 0.0,
@@ -273,44 +280,73 @@ impl Faces<'_> {
     }
 }
 
-/// The grip for a face of `body` picked at `at`: the value of `owner` where that pushes, otherwise a new press-pull
-/// when the face is flat.
+/// The grip for a face of `body` picked at `at`: the value of `owner` where that pushes, otherwise a new press-pull.
 pub fn pick(doc: &Doc, owner: Option<&str>, body: Faces, normal: Vec3, at: Vec3, shape: Shape) -> Result<Grip, String> {
-    let refused = match owner {
-        Some(owner) => match grip_shaped(doc, owner, body, normal, at, shape) {
-            Ok(g) => return Ok(g),
-            Err(why) => why,
-        },
-        None => "this face has no feature behind it".into(),
-    };
-    if shape != Shape::Flat {
-        return Err(format!("{refused}, and a curved face does not press pull yet"));
+    if let Some(Ok(g)) = owner.map(|owner| grip_shaped(doc, owner, body, normal, at, shape)) {
+        return Ok(g);
     }
-    press_pull(doc, body.id, normal, at)
+    match shape {
+        Shape::Flat => press_pull(doc, body.id, normal, at),
+        _ => press_pull_curved(doc, body.id, at, shape),
+    }
 }
 
 /// A press-pull of the flat face of `body` facing `normal` through `at`, added at the rollback marker.
 pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip, String> {
+    let normal = normal.normalize_or_zero();
+    let face = json!({
+        "kind": "face",
+        "by": "tracked",
+        "point": rounded(at, 1e4),
+        "normal": rounded(normal, 1e6),
+    });
+    let mut g = added(doc, body, face)?;
+    if let Some(pp) = g.press_pull.as_mut() {
+        // An offset of a curved face has no use for it, the engine carries blends around a flat one.
+        pp.feature["keepBlends"] = json!(true);
+    }
+    Ok(g)
+}
+
+/// A press-pull of a curved face, which a cylinder or sphere takes as a new radius and any other as an offset.
+fn press_pull_curved(doc: &Doc, body: &str, at: Vec3, shape: Shape) -> Result<Grip, String> {
+    let face = json!({"kind": "face", "by": "nearest", "point": rounded(at, 1e4), "body": body});
+    let mut g = added(doc, body, face)?;
+    g.motion = Motion::Radial;
+    if let (Some(pp), Shape::Round { radius, convex, .. }) = (g.press_pull.as_mut(), shape) {
+        pp.stop = Some(collapse(radius, convex));
+    }
+    Ok(g)
+}
+
+/// The distance that leaves a round face of `radius` the smallest radius a drag makes.
+fn collapse(radius: f32, convex: bool) -> f64 {
+    let most = (radius as f64 * (1.0 - crate::viewport::COLLAPSE_FRACTION) * 1e3).floor() / 1e3;
+    if convex {
+        -most
+    } else {
+        most
+    }
+}
+
+fn rounded(v: Vec3, places: f64) -> [f64; 3] {
+    v.to_array().map(|c| (c as f64 * places).round() / places + 0.0)
+}
+
+/// A new press-pull of `face` at the rollback marker.
+fn added(doc: &Doc, body: &str, face: Value) -> Result<Grip, String> {
     let features = doc.get("features").and_then(Value::as_array).ok_or("the document has no features")?;
     let taken = |n: &usize| features.iter().any(|f| id(f) == Some(format!("pp{n}").as_str()));
     let name = format!("pp{}", (1..).find(|n| !taken(n)).unwrap_or(1));
     let rollback = doc.get("rollback").and_then(Value::as_f64).map(|r| r.max(0.0) as usize);
     let index = rollback.map_or(features.len(), |r| r.min(features.len()));
-    let round = |v: f32, places: f64| ((v as f64) * places).round() / places;
-    let normal = normal.normalize_or_zero();
     let feature = json!({
         "id": name,
         "type": "press-pull",
-        "face": {
-            "kind": "face",
-            "by": "tracked",
-            "point": [round(at.x, 1e4), round(at.y, 1e4), round(at.z, 1e4)],
-            "normal": [round(normal.x, 1e6), round(normal.y, 1e6), round(normal.z, 1e6)],
-        },
+        "face": face,
         "distance": 0.0,
         "operation": "join",
         "body": body,
-        "keepBlends": true,
     });
     Ok(Grip {
         driver: Driver::Field { feature: name.clone(), field: "distance".into() },
@@ -319,7 +355,7 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
         rate: 1.0,
         shift: None,
         mirror: None,
-        press_pull: Some(PressPull { feature, index, new: true }),
+        press_pull: Some(PressPull { feature, index, new: true, stop: None }),
         through: None,
         motion: Motion::Slide,
     })
@@ -478,7 +514,7 @@ fn made(
         "box" | "cylinder" | "cone" | "sphere" | "torus" => {
             primitive(doc, &features[index..], owner, body, normal, at, shape)
         }
-        "press-pull" => pressed(doc, f, index, owner, normal),
+        "press-pull" => pressed(doc, f, index, owner, normal, at, shape),
         "revolve" => revolve(doc, f, owner, normal, at, shape),
         "hole" => hole(doc, f, owner, normal, at, shape),
         "fillet" => fillet(doc, f, owner, shape),
@@ -487,7 +523,15 @@ fn made(
 }
 
 /// The pushed face of a press-pull moves on with its distance, its walls do not.
-fn pressed(doc: &Doc, f: &Value, index: usize, owner: &str, normal: Vec3) -> Result<Grip, String> {
+fn pressed(
+    doc: &Doc,
+    f: &Value,
+    index: usize,
+    owner: &str,
+    normal: Vec3,
+    at: Vec3,
+    shape: Shape,
+) -> Result<Grip, String> {
     if ["upTo", "upToPlane", "upToPoint"].iter().any(|k| f.get(*k).is_some_and(|v| !v.is_null())) {
         return Err("an up to press pull does not push yet".into());
     }
@@ -501,6 +545,31 @@ fn pressed(doc: &Doc, f: &Value, index: usize, owner: &str, normal: Vec3) -> Res
         return Err("a tapered press pull does not push yet".into());
     }
     let face = f.get("face").ok_or_else(|| format!("{owner} has no face"))?;
+    if let (Shape::Round { axis, radius, convex }, Some("nearest")) = (shape, face.get("by").and_then(Value::as_str)) {
+        let (driver, start) = number(doc, owner, "distance", f.get("distance"))?;
+        let first = radius as f64 - if convex { start } else { -start };
+        let point = face.get("point").and_then(vec3).ok_or_else(|| format!("{owner} has no face"))?;
+        let centre = at - normal * if convex { radius } else { -radius };
+        let from = point - centre;
+        let from = axis.map_or(from, |a| from - a * from.dot(a)).length() as f64;
+        // A push of a disc raises a round wall about the point too, but that point sits on the axis.
+        // The loose fit is for picks on the mesh, which cuts the corners of a round.
+        if from < 1e-2 || (from - first).abs() > 0.02 + first.abs() * 0.02 {
+            return Err(format!("this is not the round face {owner} resizes"));
+        }
+        let stop = Some(collapse(first as f32, convex));
+        return Ok(Grip {
+            feature: owner.into(),
+            driver,
+            start,
+            rate: 1.0,
+            shift: None,
+            mirror: None,
+            press_pull: Some(PressPull { feature: f.clone(), index, new: false, stop }),
+            through: None,
+            motion: Motion::Radial,
+        });
+    }
     let facing = match face.get("by").and_then(Value::as_str) {
         Some("tracked") => face.get("normal"),
         Some("normal") => face.get("dir"),
@@ -517,7 +586,7 @@ fn pressed(doc: &Doc, f: &Value, index: usize, owner: &str, normal: Vec3) -> Res
         return Err(format!("this is a wall of {owner}, push its face"));
     }
     let (driver, start) = number(doc, owner, "distance", f.get("distance"))?;
-    let press_pull = Some(PressPull { feature: f.clone(), index, new: false });
+    let press_pull = Some(PressPull { feature: f.clone(), index, new: false, stop: None });
     let motion = Motion::Slide;
     Ok(Grip {
         feature: owner.into(),
