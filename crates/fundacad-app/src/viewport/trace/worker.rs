@@ -1,6 +1,10 @@
 //! The thread that owns the tracer, after FundaCAD 1's frames/tracer.rs: made within CREATE_LIMIT, traced in
 //! TRACE_BUDGET slices, a panic or GPU fault caught and reported, let go after IDLE_DISPOSE_MS out of the mode.
 
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod tests;
+
 use super::avail::{self, Avail};
 use super::feed;
 use super::prefs::{TracePrefs, TracerPref};
@@ -271,7 +275,8 @@ struct Loop {
     off_since: Option<Instant>,
     trace_since: Option<Instant>,
     checked: bool,
-    published: Option<(u32, bool, u64, u64)>,
+    /// The samples, denoised, settled, generation and mark of the frame sent last.
+    published: Option<(u32, bool, bool, u64, u64)>,
     seq: u64,
     faults: u32,
     prof: Option<super::prof::WorkerProf>,
@@ -323,43 +328,7 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
             log::warn!("tracer: Open Image Denoise did not load: {e}");
         }
     }
-    let mut l = Loop {
-        shared,
-        tracer: None,
-        spare: None,
-        wanted: Wanted {
-            bodies: Vec::new(),
-            camera: None,
-            look: None,
-            room: Default::default(),
-            denoise: Denoising::of(&super::limits::DEFAULT),
-            bloom: None,
-            cap: super::state::CAP,
-            time_limit: 0,
-            size: (0, 0),
-        },
-        spent: Duration::ZERO,
-        running: false,
-        poked: false,
-        mark: 0,
-        traced_mark: 0,
-        off_since: None,
-        trace_since: None,
-        checked: false,
-        published: None,
-        seq: 0,
-        faults: 0,
-        prof: super::prof::on().then(super::prof::WorkerProf::new),
-        moved_at: None,
-        pref,
-        reprobe: true,
-        probed: None,
-        use_cpu: false,
-        gpu_fails: 0,
-        picture_wanted: None,
-        picture: None,
-        deferred: false,
-    };
+    let mut l = Loop::new(shared, pref);
     loop {
         if std::mem::take(&mut l.reprobe) {
             let mut cmds = Vec::new();
@@ -416,6 +385,46 @@ fn flatten(c: Cmd, into: &mut Vec<Cmd>) {
 }
 
 impl Loop {
+    fn new(shared: Arc<Shared>, pref: TracerPref) -> Self {
+        Loop {
+            shared,
+            tracer: None,
+            spare: None,
+            wanted: Wanted {
+                bodies: Vec::new(),
+                camera: None,
+                look: None,
+                room: Default::default(),
+                denoise: Denoising::of(&super::limits::DEFAULT),
+                bloom: None,
+                cap: super::state::CAP,
+                time_limit: 0,
+                size: (0, 0),
+            },
+            spent: Duration::ZERO,
+            running: false,
+            poked: false,
+            mark: 0,
+            traced_mark: 0,
+            off_since: None,
+            trace_since: None,
+            checked: false,
+            published: None,
+            seq: 0,
+            faults: 0,
+            prof: super::prof::on().then(super::prof::WorkerProf::new),
+            moved_at: None,
+            pref,
+            reprobe: true,
+            probed: None,
+            use_cpu: false,
+            gpu_fails: 0,
+            picture_wanted: None,
+            picture: None,
+            deferred: false,
+        }
+    }
+
     /// Until the next command, or until a moving view comes to rest so it traces at full quality again at once.
     fn wait(&self) -> Duration {
         if self.busy() {
@@ -621,7 +630,9 @@ impl Loop {
                     std::thread::sleep(DENOISE_POLL);
                     return;
                 }
-            } else if self.published.is_some() && self.settled(self.tracer.as_ref().expect("opened above")) {
+            } else if self.published.is_some_and(|(_, _, settled, ..)| settled)
+                && self.settled(self.tracer.as_ref().expect("opened above"))
+            {
                 return;
             }
         }
@@ -658,9 +669,10 @@ impl Loop {
         }
         let (samples, denoised) = (t.samples(), t.denoised());
         let (by, error) = (t.denoised_by(), t.denoise_error().map(str::to_string));
-        let key = (samples, denoised, t.generation(), self.traced_mark);
-        let denoising = t.done() && t.denoising();
+        let (generation, denoising) = (t.generation(), t.done() && t.denoising());
         let settled = self.settled(self.tracer.as_ref().expect("opened above"));
+        // A view settles without a new sample when its time runs out or its count is lowered.
+        let key = (samples, denoised, settled, generation, self.traced_mark);
         if let Some(pixels) = out.filter(|p| self.published != Some(key) && super::feed::every_pixel_sampled(p, w, h)) {
             self.published = Some(key);
             self.seq += 1;
