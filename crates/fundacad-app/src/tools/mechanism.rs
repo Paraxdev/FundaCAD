@@ -194,7 +194,7 @@ impl Draft {
                     icon: m.icon(),
                     act: Act::Drive(Some(id.into())),
                 });
-                let none = Choice { label: i18n::t("tool.mechanism.noDrive"), icon: "close", act: Act::Drive(None) };
+                let none = Choice { label: i18n::t("tool.mechanism.noDrive"), icon: "check", act: Act::Drive(None) };
                 drives.chain([none]).collect()
             }
             _ => Vec::new(),
