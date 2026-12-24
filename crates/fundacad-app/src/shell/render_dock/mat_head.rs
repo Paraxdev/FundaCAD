@@ -22,7 +22,7 @@ use crate::ui::{
     button::{Button, Size, Variant},
     text,
 };
-use gpui_kit::component::input::Input;
+use gpui_kit::component::input::{Escape, Input};
 
 pub(super) const PICTURE_H: f32 = 120.;
 const NAME_H: f32 = 32.;
@@ -72,12 +72,20 @@ impl Shell {
             .bg(rgb(BALL_BACKDROP))
             .child(shown)
             .child(used);
+        let away = self.focus.clone();
+        let leaving = self.viewport.clone();
         let name = mat_library::name_input(id, cx).map(|input| {
             div()
                 .id("rd-mat-name")
                 .debug_selector(|| "rd-mat-name".into())
                 .relative()
                 .tooltip(crate::ui::tooltip::text(material::name_of(m).to_string()))
+                .capture_action(move |_: &Escape, window, cx| {
+                    mat_library::drop_name(window, cx);
+                    window.focus(&away, cx);
+                    cx.stop_propagation();
+                })
+                .on_mouse_down_out(move |_, window, cx| mat_library::commit_name(&leaving, window, cx))
                 .flex_1()
                 .min_w_0()
                 .h(px(NAME_H))

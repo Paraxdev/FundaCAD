@@ -180,6 +180,50 @@ fn a_right_click_elsewhere_keeps_the_name_being_typed(app: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn a_typed_name_is_kept_as_one_step_however_the_field_is_left_and_esc_drops_it(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    let mut doc = crate::files::new_document();
+    let own = |id: &str| serde_json::json!({"id": id, "name": id, "color": "#336699"});
+    doc.insert("materials".into(), serde_json::json!([own("m-a"), own("m-b")]));
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    run("materials", cx);
+    let names = |cx: &mut VisualTestContext| -> Vec<String> {
+        redraw(cx);
+        cx.read(|cx| material::library(vp.read(cx).doc()).iter().map(|m| material::name_of(m).to_string()).collect())
+    };
+    let ways = ["enter", "tab", "shift-tab", "rd-mat-m-b", "rd-mat-look", "rd-mat-search", "gone", "picked", "escape"];
+    for way in ways {
+        cx.update(|_, cx| mat_library::set_picks(mat_library::only("m-a"), cx));
+        redraw(cx);
+        click("rd-mat-name", cx);
+        cx.simulate_keystrokes("end x");
+        assert_eq!(names(cx), ["m-a", "m-b"], "{way}: nothing is written while typing");
+        match way {
+            "gone" => cx.update(|_, cx| mat_library::set_picks(Default::default(), cx)),
+            "picked" => cx.update(|_, cx| mat_library::set_picks(mat_library::only("m-b"), cx)),
+            _ if way.starts_with("rd-") => click(way, cx),
+            _ => cx.simulate_keystrokes(way),
+        }
+        cx.run_until_parked();
+        if way == "escape" {
+            assert_eq!(names(cx), ["m-a", "m-b"]);
+            let input = cx.read(|cx| mat_library::name_input("m-a", cx)).expect("the material is still picked");
+            assert_eq!(cx.read(|cx| input.read(cx).value()), "m-a");
+            assert!(cx.debug_bounds("rd-mat-name-shown").is_some(), "Esc leaves the field");
+            continue;
+        }
+        assert_eq!(names(cx), ["m-ax", "m-b"], "{way}");
+        run("undo", cx);
+        assert_eq!(names(cx), ["m-a", "m-b"], "{way} is one step");
+    }
+    click("rd-mat-name", cx);
+    cx.simulate_keystrokes("end backspace backspace backspace tab");
+    assert_eq!(names(cx), ["m-a", "m-b"], "a blank name is not taken");
+    let input = cx.read(|cx| mat_library::name_input("m-a", cx)).unwrap();
+    assert_eq!(cx.read(|cx| input.read(cx).value()), "m-a");
+}
+
+#[gpui::test]
 fn the_keys_come_back_when_the_library_leaves_with_the_focus(app: &mut TestAppContext) {
     let Some((_vp, cx)) = open(app) else { return };
     run("materials", cx);
