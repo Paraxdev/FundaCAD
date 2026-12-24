@@ -124,7 +124,7 @@ pub struct StudioGpu {
     key_bake: (wgpu::Buffer, wgpu::BindGroup),
     contact_bake: (wgpu::Buffer, wgpu::BindGroup),
     key_pipeline: wgpu::RenderPipeline,
-    contact_pipeline: wgpu::RenderPipeline,
+    contact_pipeline: [wgpu::RenderPipeline; 2],
     sky_bake: (wgpu::Buffer, wgpu::BindGroup),
     sky_pipeline: wgpu::RenderPipeline,
     body: wgpu::RenderPipeline,
@@ -495,31 +495,36 @@ impl StudioGpu {
             multiview_mask: None,
             cache: None,
         });
-        let contact_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("studio contact bake"),
-            layout: Some(&bake_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &bake_module,
-                entry_point: Some("vs_bake"),
-                compilation_options: Default::default(),
-                buffers: &positions,
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &bake_module,
-                entry_point: Some("fs_contact"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: maps,
-                    blend: Some(wgpu::BlendState { color: MAX, alpha: MAX }),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let contact = |write_mask| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("studio contact bake"),
+                layout: Some(&bake_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &bake_module,
+                    entry_point: Some("vs_bake"),
+                    compilation_options: Default::default(),
+                    buffers: &positions,
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &bake_module,
+                    entry_point: Some("fs_contact"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: maps,
+                        blend: Some(wgpu::BlendState { color: MAX, alpha: MAX }),
+                        write_mask,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        // The catcher takes glass for solid as the tracer's does, but its contact, the red channel, is a solid body's.
+        let contact_pipeline =
+            [contact(wgpu::ColorWrites::ALL), contact(wgpu::ColorWrites::ALL - wgpu::ColorWrites::RED)];
         let sky_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("studio sky bake"),
             entries: &[
@@ -1040,9 +1045,11 @@ impl StudioGpu {
                     color_attachments: &[target(&self.contact)],
                     ..Default::default()
                 });
-                pass.set_pipeline(&self.contact_pipeline);
+                pass.set_pipeline(&self.contact_pipeline[0]);
                 pass.set_bind_group(0, &self.contact_bake.1, &[]);
                 draw(&mut pass);
+                pass.set_pipeline(&self.contact_pipeline[1]);
+                draw_some(&mut pass, true);
             }
             let contact = glam::Mat4::from_cols_array_2d(&u.contact_view_proj);
             let sky = SkyBake {
@@ -1064,7 +1071,7 @@ impl StudioGpu {
         true
     }
 
-    /// Glass stays out of the lamp maps, as it does of the contact and sky bakes.
+    /// Glass stays out of the lamp maps.
     fn prepare_lamps(
         &mut self,
         device: &wgpu::Device,
