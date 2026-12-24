@@ -97,7 +97,12 @@ fn tab_reaches_the_tiles_and_cards_and_enter_opens_one(app: &mut TestAppContext)
 #[gpui::test]
 fn the_search_field_reads_in_a_new_language_at_the_next_draw(app: &mut TestAppContext) {
     let Some((_, _, _, _, cx)) = home(app, "keys-language") else { return };
-    cx.update(|_, cx| cx.global_mut::<super::State>().search_language = "de".into());
+    let search = cx.update(|_, cx| cx.global::<super::State>().search.as_ref().unwrap().0.clone());
+    cx.update(|window, cx| {
+        search.update(cx, |s, cx| s.set_placeholder("Suchen", window, cx));
+        cx.global_mut::<super::State>().search_language = "none".into();
+    });
     settle(cx);
-    assert_eq!(cx.update(|_, cx| cx.global::<super::State>().search_language.clone()), crate::i18n::language());
+    let shown = cx.update(|_, cx| search.read(cx).presentation().placeholder().to_string());
+    assert_eq!(shown, crate::i18n::t("home.search"));
 }

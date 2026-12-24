@@ -331,3 +331,7 @@ pub fn view(t_: &Theme, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .child(div().flex().child(Field::new("plugins-browse-source").input(address)));
     vec![list.into_any_element(), source.into_any_element()]
 }
+
+#[cfg(test)]
+#[path = "browse_tests.rs"]
+mod tests;

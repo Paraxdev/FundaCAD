@@ -441,3 +441,24 @@ fn turning_an_open_window_to_a_page_shows_it_from_the_top() {
     cx.update(|window, cx| open_at(Page::Plugins, window, cx));
     assert_eq!(scroll.offset(), gpui::point(gpui::px(0.), gpui::px(0.)));
 }
+
+#[test]
+fn the_trace_scale_placeholder_reads_in_a_new_language_at_the_next_draw() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    cx.update(|window, cx| {
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        open_at(Page::Experimental, window, cx);
+        view(cx).expect("Preferences open").update(cx, |p, cx| {
+            let trace = |p: &mut super::PrefsWindow, window: &mut gpui::Window, cx: &mut gpui::Context<_>| {
+                let inputs = p.limit_inputs(window, cx);
+                inputs.into_iter().find(|(k, _)| *k == super::Limit::TraceScale).unwrap().1
+            };
+            let input = trace(p, window, cx);
+            input.update(cx, |s, cx| s.set_placeholder("Automatisch", window, cx));
+            p.limits_language = "none".into();
+            trace(p, window, cx);
+            assert_eq!(input.read(cx).presentation().placeholder().as_ref(), crate::i18n::t("prefs.experimental.auto"));
+        });
+    });
+}
