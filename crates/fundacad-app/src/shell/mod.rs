@@ -626,7 +626,7 @@ impl Render for Shell {
             .children(crate::prefs::view(cx))
             .children(crate::prefs::shortcuts::view(cx))
             .child(frost_flush(self.viewport.clone()))
-            .child(crate::files::drop::hint(t))
+            .child(crate::files::drop::hint(t, self.drop_says(cx)))
             .children(crate::diag::view(cx))
             .child(self.bench.overlay.clone())
     }
