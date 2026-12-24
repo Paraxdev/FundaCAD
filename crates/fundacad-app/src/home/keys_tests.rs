@@ -179,3 +179,31 @@ fn hiding_the_news_or_the_welcome_keeps_the_keys_on_home(app: &mut TestAppContex
     key(cx, "escape");
     assert_eq!(open_now(cx), (false, false));
 }
+
+#[gpui::test]
+fn enter_in_the_search_opens_nothing_beneath_the_drawer(app: &mut TestAppContext) {
+    let Some((files, v, lid, _, cx)) = home(app, "keys-under") else { return };
+    cx.simulate_input("li");
+    settle(cx);
+    cx.update(|_, cx| super::drawer::show(cx, lid.clone(), "Lid".into(), false));
+    settle(cx);
+    // Not Ctrl+F, simulated keys also type Enter over the text it selects.
+    cx.update(|window, cx| {
+        let search = cx.global::<super::State>().search.as_ref().unwrap().0.clone();
+        search.update(cx, |s, cx| s.focus(window, cx));
+    });
+    settle(cx);
+    key(cx, "enter");
+    for _ in 0..50 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(120));
+        settle(cx);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    assert_eq!(at(&files, &v, cx).0, None);
+    assert_eq!(open_now(cx), (true, true));
+
+    key(cx, "escape");
+    key(cx, "enter");
+    wait("the file", cx, |cx| files.read(cx).path().is_some());
+    assert_eq!(at(&files, &v, cx), (Some(lid), json!(37.5), false));
+}

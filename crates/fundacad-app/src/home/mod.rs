@@ -279,7 +279,7 @@ fn documents(cx: &App) -> (Vec<Entry>, Sort) {
 /// Enter in the search box: the first document card, or the first example when no document matches.
 fn open_first_match(window: &mut Window, cx: &mut App) {
     let query = query(cx);
-    if query.trim().is_empty() {
+    if cx.global::<State>().drawer.is_some() || query.trim().is_empty() {
         return;
     }
     let (all, sort) = documents(cx);
