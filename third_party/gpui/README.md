@@ -20,6 +20,12 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre-wgpu | src/wgpu_renderer/readback.rs | new: `WgpuRenderer::render_to_image` draws a scene offscreen and reads it back, behind `test-support` |
 | gpui-pre-wgpu | src/shaders.wgsl | drop shadows are clipped to outside the casting element, as in CSS; rounded corners are squircles (CSS `corner-shape: squircle`) unless the radius makes a pill or a circle, or always with `CornerShape::Squircle`, which quads read from the border style word's second byte and shadows from their last word; blurred and inset shadows and dashed border spacing still model circular corners, close enough at UI sizes; the DirectX path keeps circles |
 | gpui-pre-wgpu | src/shaders_webgl.wgsl | the `Shadow` record read is 32 words, with `caster_bounds` |
+| gpui-pre-wgpu | src/wgpu_renderer.rs | a renderer can draw on a `CAMetalLayer` (`new_on_layer`, `recover_on_layer`); a transparent window also takes the premultiplied alpha mode's post multiplied sibling, the only one Metal has; on macOS text keeps the coverage Core Graphics gives it, without gamma or contrast correction |
+| gpui-pre-wgpu | src/wgpu_context.rs | macOS uses the Metal backend |
+| gpui-pre-macos | Cargo.toml | depends on gpui-pre-wgpu; `test-support` turns on its readback |
+| gpui-pre-macos | src/mac_renderer.rs | new: windows draw through gpui-pre-wgpu on Metal, `FUNDA_GPUI_RENDERER=metal` keeps the old Metal renderer |
+| gpui-pre-macos | src/window.rs | uses `MacRenderer`; a wgpu window is paced by `CVDisplayLink`, as `CAMetalDisplayLink` cannot be combined with the `nextDrawable` wgpu calls, and draws a frame again that the layer had no drawable for |
+| gpui-pre-macos | src/gpui_macos.rs | wires `mac_renderer` in |
 | gpui-pre-windows | Cargo.toml | depends on gpui-pre-wgpu; `test-support` turns on its readback |
 | gpui-pre-windows | src/win_renderer.rs | new: windows draw through gpui-pre-wgpu, `FUNDA_GPUI_RENDERER=dx` keeps DirectX 11 |
 | gpui-pre-windows | src/window.rs | uses `WinRenderer`; no `WS_EX_NOREDIRECTIONBITMAP` with wgpu, since Vulkan and GL cannot present without it |

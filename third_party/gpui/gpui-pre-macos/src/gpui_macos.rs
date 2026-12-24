@@ -1,3 +1,4 @@
+// Modified by FundaCAD: wires in mac_renderer.
 #![cfg(target_os = "macos")]
 //! macOS platform implementation for GPUI.
 //!
@@ -8,6 +9,7 @@ mod display;
 mod display_link;
 mod events;
 mod keyboard;
+mod mac_renderer;
 mod pasteboard;
 mod system_notifications;
 
@@ -39,9 +41,11 @@ pub(crate) use display::*;
 pub(crate) use display_link::*;
 pub(crate) use gpui_apple::{AppleActivity, AppleDispatcher, main_thread_marker};
 pub(crate) use keyboard::*;
+pub(crate) use mac_renderer::{MacRenderer, MissedFrame};
 pub(crate) use platform::*;
 pub(crate) use window::*;
 
+pub use mac_renderer::wgpu_selected;
 pub use platform::MacPlatform;
 
 trait BoolExt {

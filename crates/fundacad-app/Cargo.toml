@@ -73,7 +73,7 @@ gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] 
 
 [features]
 # FUNDA_SHOT=<file.png> saves the window as GPUI rendered it, then quits.
-shot = ["gpui/test-support", "gpui_windows/test-support"]
+shot = ["gpui/test-support", "gpui_macos/test-support", "gpui_windows/test-support"]
 # The plugins not yet hosted as .fplugin packages, compiled in for development only. Release builds leave it off.
 dev-plugins = []
 # One executable that is the app, `--engine --stdio` (or `--ws`) and `--mcp`. It links OpenCASCADE, so dev builds leave it off.
@@ -89,6 +89,9 @@ gpui_windows = { package = "gpui-pre-windows", version = "=0.3.14" }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 # The window's HWND, to bring it to the front for a later launch.
 raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_macos = { package = "gpui-pre-macos", version = "=0.3.14" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -116,3 +119,4 @@ opt-level = 3
 gpui-pre = { path = "../../third_party/gpui/gpui-pre" }
 gpui-pre-wgpu = { path = "../../third_party/gpui/gpui-pre-wgpu" }
 gpui-pre-windows = { path = "../../third_party/gpui/gpui-pre-windows" }
+gpui-pre-macos = { path = "../../third_party/gpui/gpui-pre-macos" }

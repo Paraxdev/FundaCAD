@@ -1,5 +1,7 @@
+// Modified by FundaCAD: windows draw through MacRenderer, paced by a CVDisplayLink under wgpu, and a frame that did not
+// reach the screen is asked for again.
 use crate::{
-    BoolExt, MacDisplay, MetalFrames, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
+    BoolExt, MacDisplay, MacRenderer, MetalFrames, MissedFrame, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
     TISGetInputSourceProperty, WindowFrameSource, events::platform_input_from_native,
     kTISPropertyInputSourceIsASCIICapable, kTISPropertyInputSourceType, kTISTypeKeyboardInputMode,
     ns_string, renderer,
@@ -666,7 +668,8 @@ struct MacWindowState {
     cursor_style: CursorStyle,
     cursor_visible: Arc<AtomicBool>,
     frame_source: FrameSource,
-    renderer: renderer::Renderer,
+    renderer: MacRenderer,
+    missed_frame: MissedFrame,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
     activate_callback: Option<Box<dyn FnMut(bool)>>,
@@ -1061,7 +1064,7 @@ impl MacWindow {
         marker: MainThreadMarker,
     ) -> Result<Self> {
         autoreleasepool(|_| unsafe {
-            let renderer = renderer::new_renderer(renderer_context, false, use_display_p3)?;
+            let renderer = MacRenderer::new(renderer_context, use_display_p3)?;
             let allows_automatic_window_tabbing = tabbing_identifier.is_some();
             if allows_automatic_window_tabbing {
                 let () = msg_send![class!(NSWindow), setAllowsAutomaticWindowTabbing: Bool::YES];
@@ -1162,7 +1165,9 @@ impl MacWindow {
             let native_view: *mut AnyObject = msg_send![native_view, initWithFrame: content_bounds];
             assert!(!native_view.is_null());
 
-            let metal_frames = MetalFrameSource::is_available().then(Rc::<MetalFrames>::default);
+            // A layer driven by a CAMetalDisplayLink gives drawables only to it, and wgpu takes its own.
+            let metal_frames = (!renderer.is_wgpu() && MetalFrameSource::is_available())
+                .then(Rc::<MetalFrames>::default);
             let state = Rc::new(Mutex::new(MacWindowState {
                 handle,
                 foreground_executor,
@@ -1178,6 +1183,7 @@ impl MacWindow {
                     None => FrameSource::DisplayLink(None),
                 },
                 renderer,
+                missed_frame: MissedFrame::default(),
                 request_frame_callback: None,
                 event_callback: None,
                 activate_callback: None,
@@ -2189,7 +2195,8 @@ impl PlatformWindow for MacWindow {
         let native_view_layout = native_views::plan_layout(&this, scene);
         native_views::update_background(&mut this, scene);
         native_views::scene_drawn(&mut this, scene);
-        this.renderer.draw(scene);
+        let drawn = this.renderer.draw(scene);
+        this.missed_frame = this.missed_frame.after(drawn);
         drop(this);
         native_views::apply_layout(&self.0, native_view_layout);
     }
@@ -2241,11 +2248,11 @@ impl PlatformWindow for MacWindow {
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
-        self.0.lock().renderer.sprite_atlas().clone()
+        self.0.lock().renderer.sprite_atlas()
     }
 
     fn gpu_specs(&self) -> Option<gpui::GpuSpecs> {
-        None
+        self.0.lock().renderer.gpu_specs()
     }
 
     fn debug_state(&self) -> serde_json::Value {
@@ -2282,6 +2289,7 @@ impl PlatformWindow for MacWindow {
                 }),
             },
             "renderer": {
+                "wgpu": state.renderer.is_wgpu(),
                 "display_link_attached": state.renderer.is_display_link_attached(),
                 "presents_with_transaction": state.renderer.presents_with_transaction(),
                 "layer": layer,
@@ -3612,11 +3620,13 @@ extern "C" fn step(view: *mut c_void) {
             (None, FrameRequestSource::NativeCallback),
             |(at, source)| (Some(at), source),
         );
+        let missed = std::mem::take(&mut lock.missed_frame);
         drop(lock);
         callback(RequestFrameOptions {
             signal_at,
             signal_source,
-            ..Default::default()
+            require_presentation: missed.present,
+            force_render: missed.render,
         });
         window_state.lock().request_frame_callback = Some(callback);
         native_views::check_pointer_after_frame(&window_state);
