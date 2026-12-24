@@ -497,6 +497,7 @@ impl AoGpu {
             pass.set_pipeline(&self.prepass);
             draw(&mut pass);
         }
+        super::pass_time::mark(encoder, "prepass");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("studio ao"),
@@ -513,5 +514,6 @@ impl AoGpu {
             b.history.as_image_copy(),
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
+        super::pass_time::mark(encoder, "occlusion");
     }
 }

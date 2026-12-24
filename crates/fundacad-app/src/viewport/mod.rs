@@ -52,6 +52,9 @@ pub mod fps;
 #[cfg(test)]
 #[path = "fps_tests.rs"]
 mod fps_tests;
+#[cfg(test)]
+#[path = "frame_cost_tests.rs"]
+mod frame_cost_tests;
 mod gesture;
 mod gizmo;
 mod gizmo_joint;
@@ -70,6 +73,9 @@ pub mod mechanism_pick;
 mod move_preview;
 mod pin;
 mod push_drag;
+#[cfg(test)]
+#[path = "studio_build_tests.rs"]
+mod studio_build_tests;
 #[cfg(test)]
 pub use gizmo::feel::move_step;
 #[cfg(test)]
@@ -107,6 +113,7 @@ mod origin_tiles;
 mod over_trace;
 pub mod paint;
 pub mod panorama;
+mod pass_time;
 mod pick;
 mod pick_color;
 mod pick_scope;
@@ -1423,7 +1430,10 @@ impl Viewport {
             let backend = format!("{:?} on {}", info.backend, info.name);
             log::info!("viewport on {backend}");
             self.win.backend = Some(backend);
-            self.win.renderer = Some(Renderer::new(&context, generation, MAIN_TEXTURE));
+            let mut renderer = Renderer::new(&context, generation, MAIN_TEXTURE);
+            // Note: a tracer device made while pipelines compile can stall in the driver, so the build waits for it.
+            renderer.build_aside(|| trace::avail::get() == trace::avail::Avail::Probing);
+            self.win.renderer = Some(renderer);
         }
         self.win.renderer.as_mut()
     }
