@@ -99,17 +99,20 @@ pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
 /// Reads the frame meter four times a second and repaints only when the text changes, so an idle window stays idle.
 pub fn watch_render(cx: &mut Context<super::Shell>) {
     use crate::viewport::fps::{Reading, REFRESH};
+    let mut rate = crate::i18n::t("viewport.status.renderIdle");
     cx.spawn(async move |this, cx| loop {
         cx.background_executor().timer(REFRESH).await;
         let alive = this.update(cx, |shell, cx| {
             let now = std::time::Instant::now();
-            let line: SharedString = match shell.viewport.read(cx).win.fps.reading(now) {
-                None => return,
-                Some(Reading::Idle) => crate::i18n::t("viewport.status.renderIdle").into(),
+            let v = shell.viewport.read(cx);
+            match v.win.fps.reading(now) {
+                None => {}
+                Some(Reading::Idle) => rate = crate::i18n::t("viewport.status.renderIdle"),
                 Some(Reading::Rate { fps, ms }) => {
-                    crate::i18n::tr!("viewport.status.fps", fps = fps.round(), ms = format!("{ms:.1}")).into()
+                    rate = crate::i18n::tr!("viewport.status.fps", fps = fps.round(), ms = format!("{ms:.1}"))
                 }
-            };
+            }
+            let line: SharedString = crate::viewport::trace::progress::line(&rate, v.trace_progress()).into();
             if line != shell.render_readout {
                 shell.render_readout = line;
                 cx.notify();

@@ -104,6 +104,8 @@ pub struct Frame {
 pub struct Status {
     pub denoiser: Option<Denoiser>,
     pub denoise_error: Option<String>,
+    /// The view's last sample is in and its denoise runs.
+    pub denoising: bool,
     pub fault: Option<String>,
     pub faults: u32,
     pub adapter: String,
@@ -657,6 +659,7 @@ impl Loop {
         let (samples, denoised) = (t.samples(), t.denoised());
         let (by, error) = (t.denoised_by(), t.denoise_error().map(str::to_string));
         let key = (samples, denoised, t.generation(), self.traced_mark);
+        let denoising = t.done() && t.denoising();
         let settled = self.settled(self.tracer.as_ref().expect("opened above"));
         if let Some(pixels) = out.filter(|p| self.published != Some(key) && super::feed::every_pixel_sampled(p, w, h)) {
             self.published = Some(key);
@@ -671,6 +674,7 @@ impl Loop {
         self.status(|s| {
             s.denoiser = by.or(s.denoiser);
             s.denoise_error = error;
+            s.denoising = denoising;
         });
         if self.busy() {
             std::thread::sleep(SLICE_GAP);

@@ -8,6 +8,7 @@ pub mod limits;
 pub mod picture;
 pub mod prefs;
 pub mod prof;
+pub mod progress;
 pub mod rooms;
 pub mod state;
 pub mod studio_ball;
@@ -27,6 +28,8 @@ mod limits_tests;
 mod picture_tests;
 #[cfg(test)]
 mod prefs_tests;
+#[cfg(test)]
+mod progress_tests;
 #[cfg(test)]
 mod rooms_tests;
 #[cfg(test)]
@@ -135,6 +138,8 @@ pub struct Host {
     latched: Option<Arc<Frame>>,
     /// The state the last frame was in.
     state: TraceState,
+    /// The current picture's samples, whether it is settled, and the samples it goes to.
+    reached: (u32, bool, u32),
 }
 
 impl Host {
@@ -165,6 +170,7 @@ impl Host {
             hold: false,
             latched: None,
             state: TraceState::Off,
+            reached: (0, false, 0),
         }
     }
 
@@ -279,6 +285,7 @@ impl Host {
         };
         let s = state::trace_state(&inputs);
         self.state = s;
+        self.reached = (frame.as_ref().map_or(0, |f| f.samples), frame.as_ref().is_some_and(|f| f.settled), cap);
         if !matches!(s, TraceState::Trace | TraceState::Done) {
             self.stop(now, s);
             return s == TraceState::Moving;
@@ -309,6 +316,13 @@ impl Host {
             self.awaiting = None;
         }
         fading || !finished || !self.shown.on || unpainted || awaiting
+    }
+
+    pub fn progress(&self) -> Option<progress::Progress> {
+        let (samples, settled, total) = self.reached;
+        // The worker starts on first use, which the status line of a view not path traced must not be.
+        let denoising = picture_state_ready(self.state) && worker().status().denoising;
+        progress::of(self.state, samples, settled, total, denoising)
     }
 
     fn sync(&mut self, v: &View, camera: fundacad_tracer::Camera, size: (u32, u32), now: f64) {
