@@ -58,7 +58,9 @@ impl Host {
             .arg("--ws")
             .env("FUNDACAD_ENGINE_PORT", "0")
             .env("FUNDACAD_ENGINE_TOKEN", &token)
-            .stdin(Stdio::null())
+            // Held open by `child`: an app that is killed takes its engine along.
+            .env(fundacad_client::OWNER_ENV, fundacad_client::OWNER_STDIN)
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         for (k, v) in &engine.env {

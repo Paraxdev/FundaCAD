@@ -264,6 +264,22 @@ impl Mcp {
         self.child.id()
     }
 
+    /// Closes the server's stdin, as a host that is leaving does.
+    pub fn hang_up(&mut self) {
+        self.child.stdin.take();
+    }
+
+    pub fn exited_within(&mut self, wait: std::time::Duration) -> bool {
+        let deadline = std::time::Instant::now() + wait;
+        while matches!(self.child.try_wait(), Ok(None)) {
+            if std::time::Instant::now() > deadline {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        true
+    }
+
     /// TerminateProcess or SIGKILL, the way a host ends its servers.
     pub fn kill_hard(&mut self) {
         let _ = self.child.kill();
@@ -323,6 +339,9 @@ impl RealEngine {
                 .env("FUNDACAD_ENGINE_START_GRACE_S", grace.to_string())
                 .env_remove("SINDRI_ENGINE_PORT")
                 .env_remove("SINDRI_ENGINE_TOKEN")
+                // The engine of a test binary that is killed, or never drops this, goes with it.
+                .env(fundacad_protocol::OWNER_ENV, fundacad_protocol::OWNER_STDIN)
+                .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null());
             let mut child = cmd.spawn().expect("the engine binary is built");
@@ -351,6 +370,15 @@ impl RealEngine {
             .to_string(),
         )
         .expect("a temp file");
+    }
+
+    pub fn running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Closes the engine's stdin without stopping it, what is left of an owner that was killed.
+    pub fn let_go(&mut self) {
+        self.child.stdin.take();
     }
 
     /// Stop advertising, exactly as a closing app does.

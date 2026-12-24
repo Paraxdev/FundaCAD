@@ -304,11 +304,14 @@ the section view and the rest of the project state stay as they are. A window th
 does not know the edit takes the document beside it, as for any other proposal. The
 wire key is `edit` because a socket request's `op` is the operation's name.
 
-On Windows the engine a private session spawns is put in a job object with
-`KILL_ON_JOB_CLOSE`, so it dies with this process however this process dies.
-That is not housekeeping: an MCP host kills its servers with `TerminateProcess`,
-which runs no cleanup. Measured without it: 46 orphaned worker processes, after
-which a fresh engine could no longer start one and every build failed.
+The engine a private session spawns dies with this process however this process
+dies: the server holds its stdin pipe (docs/ENGINE.md, section 2.1), and on
+Windows it is also put in a job object with `KILL_ON_JOB_CLOSE`. That is not
+housekeeping: an MCP host kills its servers with `TerminateProcess` or
+`SIGKILL`, which runs no cleanup. Measured without it: 46 orphaned worker
+processes, after which a fresh engine could no longer start one and every build
+failed. An engine the server only joined, the app's or one named in the
+environment, is left alone.
 
 ## The tools
 
