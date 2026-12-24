@@ -13,7 +13,7 @@ use crate::i18n::{self, tr, Label};
 use crate::inspect::filament::Prefs as Filament;
 use crate::inspect::printcheck::Settings;
 use crate::inspect::{bedfit, isolate, Row};
-use crate::motion::{glass_in, pop_in};
+use crate::motion::{glass_in, hover_wash, layer, pop_in, Transition, Wash};
 use crate::overlay::{self, Toast};
 use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, R_MD, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, text};
@@ -96,14 +96,19 @@ fn open(viewport: &Entity<Viewport>, card: Card, cx: &mut App) {
     }
 }
 
+/// `fill`, with the hover wash laid over it under the pointer.
+fn washed(d: Stateful<Div>, t: &Theme, id: &str, fill: Rgb) -> Transition<Stateful<Div>> {
+    hover_wash(SharedString::from(format!("{id}-wash")), d.bg(fill), Wash::bg(layer(t.hover_wash, fill)))
+}
+
 pub(super) fn button(
     t: &Theme,
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     primary: bool,
-) -> Stateful<Div> {
+) -> Transition<Stateful<Div>> {
     let id: SharedString = id.into();
-    let selector = id.clone();
+    let (selector, wash) = (id.clone(), id.clone());
     text(t, FS_SMALL)
         .id(ElementId::Name(id))
         .debug_selector(move || selector.to_string())
@@ -115,9 +120,10 @@ pub(super) fn button(
         .font_weight(W_SEMIBOLD)
         .cursor_pointer()
         .map(|d| match primary {
-            true => d.bg(t.accent).text_color(t.on_accent),
-            false => d.bg(t.field_bg).border_1().border_color(t.control_edge).text_color(t.text),
+            true => d.text_color(t.on_accent),
+            false => d.border_1().border_color(t.control_edge).text_color(t.text),
         })
+        .map(|d| washed(d, t, &wash, if primary { t.accent } else { t.field_bg }))
         .child(label.into())
 }
 
@@ -127,9 +133,9 @@ pub(super) fn choice(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     on: bool,
-) -> Stateful<Div> {
+) -> Transition<Stateful<Div>> {
     let id: SharedString = id.into();
-    let selector = id.clone();
+    let (selector, wash) = (id.clone(), id.clone());
     text(t, FS_SMALL)
         .id(ElementId::Name(id))
         .debug_selector(move || selector.to_string())
@@ -141,9 +147,10 @@ pub(super) fn choice(
         .border_1()
         .cursor_pointer()
         .map(|d| match on {
-            true => d.border_color(t.accent).bg(t.accent_wash).text_color(t.text),
-            false => d.border_color(t.control_edge).bg(t.field_bg).text_color(t.text_dim),
+            true => d.border_color(t.accent).text_color(t.text),
+            false => d.border_color(t.control_edge).text_color(t.text_dim),
         })
+        .map(|d| washed(d, t, &wash, if on { t.accent_wash } else { t.field_bg }))
         .child(label.into())
 }
 
@@ -177,7 +184,7 @@ pub(super) fn stepper(
 ) -> Div {
     let (down, up) = (on.clone(), on);
     let small = |label: &'static str, key: String| {
-        let selector = key.clone();
+        let (selector, wash) = (key.clone(), key.clone());
         text(t, FS_SMALL)
             .id(ElementId::Name(key.into()))
             .debug_selector(move || selector)
@@ -186,10 +193,10 @@ pub(super) fn stepper(
             .items_center()
             .justify_center()
             .rounded(px(R_MD))
-            .bg(t.field_bg)
             .border_1()
             .border_color(t.control_edge)
             .cursor_pointer()
+            .map(|d| washed(d, t, &wash, t.field_bg))
             .child(label)
     };
     div()
