@@ -1222,11 +1222,11 @@ impl Graph {
                 super::shader_guide::splice(self, node, to, input)?;
             }
             Edit::Param { id, key, value } => {
-                self.set_param(id, key, value.clone());
+                self.set_and_unplug(id, key, value.clone());
             }
             Edit::Params { id, values } => {
                 for (key, value) in values {
-                    self.set_param(id, key, value.clone());
+                    self.set_and_unplug(id, key, value.clone());
                 }
             }
             Edit::Plug { kind, to, input } => {

@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use crate::viewport::shader_graph::{Graph, Socket};
+use crate::viewport::shader_graph::{Edit, Graph, Socket};
 
 fn graph(from: &str, use_as: &str) -> Graph {
     Graph::of_json(&json!({"nodes": [
@@ -49,4 +49,31 @@ fn a_link_to_a_further_output_survives_the_document() {
     let g = graph("p:alpha", "asColor");
     let back = Graph::of_json(&g.to_json()).unwrap();
     assert_eq!(back.node("bsdf").unwrap().links["roughness"], "p:alpha");
+}
+
+#[test]
+fn an_output_a_setting_takes_away_takes_its_wires_along() {
+    let wired = || {
+        let mut g = graph("p:alpha", "asNormal");
+        g.apply(&Edit::Link { from: "p:normal".into(), to: "bsdf".into(), input: "normal".into() }).unwrap();
+        g
+    };
+    let set = |g: &mut Graph, key: &str, value: &str| {
+        g.apply(&Edit::Param { id: "p".into(), key: key.into(), value: json!(value) }).unwrap();
+        g.node("bsdf").unwrap().links.clone().into_iter().collect::<Vec<_>>()
+    };
+    let both = [("normal".to_string(), "p:normal".to_string()), ("roughness".to_string(), "p:alpha".to_string())];
+    let rest = &both[1..];
+    let sorted = |key: &str, value: &str| {
+        let mut l = set(&mut wired(), key, value);
+        l.sort();
+        l
+    };
+    assert_eq!(sorted("use", "asColor"), rest);
+    assert_eq!(sorted("use", "asData"), rest);
+    assert_eq!(sorted("use", "asNormal"), both);
+    assert_eq!(sorted("repeat", "once"), both);
+    // A wire a newer build made is kept, whatever is set here.
+    let mut newer = graph("p:depth", "asNormal");
+    assert_eq!(set(&mut newer, "use", "asColor"), [("roughness".to_string(), "p:depth".to_string())]);
 }

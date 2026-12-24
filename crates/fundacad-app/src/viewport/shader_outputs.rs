@@ -5,6 +5,8 @@
 #[path = "shader_outputs_tests.rs"]
 mod tests;
 
+use serde_json::Value;
+
 use super::shader_graph::{Graph, Node, Socket};
 
 impl Node {
@@ -50,6 +52,20 @@ impl Graph {
             Some(key) => *outputs.iter().find(|o| o.0 == key)?,
         };
         Some((n, key, socket))
+    }
+
+    /// Sets a param and takes off the wires from an output the node no longer gives, which would be linked unseen.
+    pub(super) fn set_and_unplug(&mut self, id: &str, key: &str, value: Value) {
+        let given = |g: &Graph| g.node(id).map(Node::outputs).unwrap_or_default();
+        let before = given(self);
+        self.set_param(id, key, value);
+        let after = given(self);
+        for (gone, _) in before.iter().filter(|o| !after.contains(o)) {
+            let from = format!("{id}:{gone}");
+            if self.node(&from).is_none() {
+                self.nodes.iter_mut().for_each(|n| n.links.retain(|_, f| *f != from));
+            }
+        }
     }
 
     pub fn gives(&self, from: &str) -> Option<Socket> {
