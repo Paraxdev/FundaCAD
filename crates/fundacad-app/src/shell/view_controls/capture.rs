@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::*;
 
+use crate::files::dialog::file_dialog;
 use crate::i18n::tr;
 use crate::overlay::{self, Toast};
 use crate::theme::ActiveTheme as _;
@@ -45,7 +46,7 @@ pub fn screenshot(
     };
     saving.set(true);
     cx.refresh_windows();
-    save_png(picture, None, cx, move |written, cx| {
+    save_png(picture, None, window, cx, move |written, cx| {
         saving.set(false);
         match written {
             Some(Ok(path)) => {
@@ -63,11 +64,12 @@ pub fn screenshot(
 pub fn save_png(
     picture: Picture,
     fallback: Option<&str>,
+    window: &mut Window,
     cx: &mut App,
     done: impl FnOnce(Option<Result<PathBuf, String>>, &mut App) + 'static,
 ) {
     let (w, h) = (picture.width, picture.height);
-    pick_png_path(fallback, cx, move |picked, cx| match picked {
+    pick_png_path(fallback, window, cx, move |picked, cx| match picked {
         Some(path) => {
             let read = move || picture.read().ok_or_else(|| "the GPU did not return the picture".to_string());
             write_png(path, read, (w, h), cx, move |written, cx| done(Some(written), cx));
@@ -78,14 +80,20 @@ pub fn save_png(
 
 /// Asks where to save a PNG, offering the document's name or `fallback`'s, and hands `then` the path, None when the
 /// dialog was dismissed.
-pub fn pick_png_path(fallback: Option<&str>, cx: &mut App, then: impl FnOnce(Option<PathBuf>, &mut App) + 'static) {
+pub fn pick_png_path(
+    fallback: Option<&str>,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(Option<PathBuf>, &mut App) + 'static,
+) {
     let doc = document_path(cx);
     let name = match (doc.as_deref(), fallback) {
         (None, Some(stem)) => format!("{stem}.png"),
         (doc, _) => screenshot_name(doc),
     };
+    let dialog = file_dialog(window).set_file_name(&name).add_filter(tr!("files.filter.png"), &["png"]);
     cx.spawn(async move |cx| {
-        let mut dialog = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter(tr!("files.filter.png"), &["png"]);
+        let mut dialog = dialog;
         if let Some(dir) = doc.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }

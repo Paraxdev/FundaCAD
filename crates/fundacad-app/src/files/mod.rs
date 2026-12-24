@@ -1,5 +1,6 @@
 //! The document's file: New, Open, Save and Save As, the unsaved changes guard, the window title and recent files.
 
+pub mod dialog;
 pub mod drop;
 #[cfg(test)]
 #[path = "drop_window_tests.rs"]
@@ -27,6 +28,7 @@ use fundacad_client::Doc;
 use gpui::*;
 use serde_json::{json, Value};
 
+use crate::files::dialog::file_dialog;
 use crate::i18n::{t, tr, Label};
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
@@ -511,7 +513,8 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
             if !may_discard(&files, t("document.discard.openAnother"), cx).await {
                 return;
             }
-            let mut dialog = rfd::AsyncFileDialog::new()
+            let Ok(dialog) = cx.update(|window, _| file_dialog(window)) else { return };
+            let mut dialog = dialog
                 .set_title(Label::Command("command.open").text().to_string())
                 .add_filter(t("files.filter.allSupported"), &openable())
                 .add_filter(t("files.filter.document"), &DOC_EXTS)
@@ -645,7 +648,8 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
     let target = match path.filter(|p| !force_ask && saves_in_place(Some(p))) {
         Some(p) => p,
         None => {
-            let mut dialog = rfd::AsyncFileDialog::new()
+            let Ok(dialog) = cx.update(|window, _| file_dialog(window)) else { return false };
+            let mut dialog = dialog
                 .set_title(Label::Command("command.saveAs").text().to_string())
                 .add_filter(t("files.filter.document"), &[DOC_EXT])
                 .set_file_name(format!("{name}.{DOC_EXT}"));

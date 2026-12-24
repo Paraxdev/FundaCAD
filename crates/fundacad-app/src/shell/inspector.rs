@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::history::format_value;
 use super::Shell;
 use crate::document::Param;
+use crate::files::dialog::file_dialog;
 use crate::i18n::{self, tr};
 use crate::inspector::{self as model, ChoiceRow, Kind, NumRow, Row, Rule};
 use crate::motion::{self, mix, Transition};
@@ -451,8 +452,8 @@ impl Shell {
                     .cursor_pointer()
                     .text_color(if path.is_some() { t.text } else { t.text_mute })
                     .child(div().truncate().child(shown))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let dialog = rfd::AsyncFileDialog::new().add_filter(i18n::t(filter.0), filter.1);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let dialog = file_dialog(window).add_filter(i18n::t(filter.0), filter.1);
                         let id = id.clone();
                         let viewport = this.viewport.clone();
                         let opened = viewport.read(cx).opened();

@@ -403,7 +403,7 @@ fn poll_picture(id: u64, path: &std::path::Path, cx: &mut App) -> bool {
     }
 }
 
-fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
+fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     let (scale, edges, references, saving, wanted, job) = {
         let s = dock_state(cx);
         (s.scale, s.edges, s.references, s.saving, s.traced, s.job)
@@ -422,7 +422,7 @@ fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
         dock_state(cx).saving = true;
         cx.refresh_windows();
         let v = viewport.clone();
-        return super::view_controls::capture::pick_png_path(Some("render"), cx, move |picked, cx| {
+        return super::view_controls::capture::pick_png_path(Some("render"), window, cx, move |picked, cx| {
             dock_state(cx).saving = false;
             cx.refresh_windows();
             let Some(path) = picked else { return };
@@ -443,7 +443,7 @@ fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
     };
     dock_state(cx).saving = true;
     cx.refresh_windows();
-    super::view_controls::capture::save_png(picture, Some("render"), cx, saved);
+    super::view_controls::capture::save_png(picture, Some("render"), window, cx, saved);
 }
 
 fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display)) {
@@ -1069,7 +1069,11 @@ impl Shell {
         });
         let v = self.viewport.clone();
         let mut save = Button::new("rd-take-picture", t_(button_key(saving, !idle))).primary();
-        save = if saving && idle { save.disabled(true) } else { save.on_click(move |_, _, cx| save_picture(&v, cx)) };
+        save = if saving && idle {
+            save.disabled(true)
+        } else {
+            save.on_click(move |_, window, cx| save_picture(&v, window, cx))
+        };
         let mut picture = vec![chips(scales).into_any_element(), hint(t, pixels).into_any_element()];
         picture.extend(traced_toggle.map(IntoElement::into_any_element));
         picture.extend(sample_chips);

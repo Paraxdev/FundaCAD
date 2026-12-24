@@ -24,6 +24,7 @@ use gpui_kit::component::input::{Input, InputState};
 
 use super::Native;
 use crate::commands::Group;
+use crate::files::dialog::file_dialog;
 use crate::i18n::{self, tr};
 use crate::motion::{hover_wash, Wash};
 use crate::overlay::{self, Toast};
@@ -833,7 +834,7 @@ impl Printing {
             Err(e) => return fail_toast(cx, client::reach_failure(&e)),
         };
         let slots = self.used_slots(cx);
-        let dialog = rfd::AsyncFileDialog::new()
+        let dialog = file_dialog(window)
             .set_title(i18n::t("printing.pick.title"))
             .add_filter(i18n::t("printing.pick.filter"), &["gcode"]);
         cx.spawn_in(window, async move |this, cx| {

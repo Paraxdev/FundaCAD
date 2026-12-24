@@ -119,10 +119,12 @@ fn menu(vp: &Entity<crate::viewport::Viewport>, ids: &[String]) -> Vec<MenuRow> 
         MenuRow::Item(duplicate.icon("copy").disabled(sole.is_none())),
         MenuRow::Separator,
         MenuRow::Item(
-            MenuItem::call(t_("render.mat.import"), move |_, cx| mat_library::import(&v_in, cx)).icon("import"),
+            MenuItem::call(t_("render.mat.import"), move |window, cx| mat_library::import(&v_in, window, cx))
+                .icon("import"),
         ),
         MenuRow::Item(
-            MenuItem::call(t_("render.mat.export"), move |_, cx| mat_library::export(&v_out, cx)).icon("export"),
+            MenuItem::call(t_("render.mat.export"), move |window, cx| mat_library::export(&v_out, window, cx))
+                .icon("export"),
         ),
         MenuRow::Separator,
         MenuRow::Item(delete.icon("removeBody").danger().disabled(ids.is_empty())),

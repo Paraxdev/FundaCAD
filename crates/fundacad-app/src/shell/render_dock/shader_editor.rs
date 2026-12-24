@@ -584,7 +584,7 @@ fn select(e: &mut Editor, id: &str, add: bool) {
     }
 }
 
-fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
+fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     if crate::ui::colour_picker::any_open(cx) {
         return;
     }
@@ -671,7 +671,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
     *cx.global_mut::<Editor>() = next;
     cx.refresh_windows();
     if let Some(node) = pick {
-        picture_node::choose(vp, &material, &node, cx);
+        picture_node::choose(vp, &material, &node, window, cx);
     }
 }
 
@@ -1809,13 +1809,13 @@ impl Shell {
             .bg(t.viewport_bg)
             .on_mouse_down(MouseButton::Left, {
                 let vp = vd.clone();
-                move |ev, _, cx| on_down(ev, &vp, cx)
+                move |ev, window, cx| on_down(ev, &vp, window, cx)
             })
             .on_mouse_down(MouseButton::Middle, {
                 let vp = vd.clone();
-                move |ev, _, cx| on_down(ev, &vp, cx)
+                move |ev, window, cx| on_down(ev, &vp, window, cx)
             })
-            .on_mouse_down(MouseButton::Right, move |ev, _, cx| on_down(ev, &vk, cx))
+            .on_mouse_down(MouseButton::Right, move |ev, window, cx| on_down(ev, &vk, window, cx))
             .on_scroll(|ev, _, cx| {
                 cx.stop_propagation();
                 on_wheel(ev, cx);

@@ -14,6 +14,7 @@ use super::units::{self, Unit};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
 use crate::diag::logfile::{self, Level as LogLevel};
+use crate::files::dialog::file_dialog;
 use crate::home::background::{self as home_bg, Background as HomeBg};
 use crate::i18n::{self, t, tr};
 use crate::motion::{self, mix, Transition};
@@ -206,9 +207,8 @@ impl PrefsWindow {
 
     fn upload_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.theme_error = None;
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_title(t("prefs.theme.upload"))
-            .add_filter(t("prefs.theme.filter"), &["json"]);
+        let dialog =
+            file_dialog(window).set_title(t("prefs.theme.upload")).add_filter(t("prefs.theme.filter"), &["json"]);
         cx.spawn_in(window, async move |this, cx| {
             let Some(picked) = dialog.pick_file().await else { return };
             let path = picked.path().to_path_buf();
@@ -241,7 +241,7 @@ impl PrefsWindow {
     fn choose_home_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.home_image_error = None;
         cx.notify();
-        let dialog = rfd::AsyncFileDialog::new()
+        let dialog = file_dialog(window)
             .set_title(t("prefs.homeBackground.choose"))
             .add_filter(t("prefs.homeBackground.filter"), &["png", "jpg", "jpeg"]);
         cx.spawn_in(window, async move |this, cx| {

@@ -108,7 +108,7 @@ impl Shell {
         }
         let files = self.bench.files.clone();
         let opened = self.viewport.read(cx).opened();
-        let pick = picker::pick_open_paths(&IMPORT_EXTS, true);
+        let pick = picker::pick_open_paths(window, &IMPORT_EXTS, true);
         cx.spawn_in(window, async move |this, cx| {
             let paths = pick.await;
             if paths.is_empty() || (fresh && !crate::files::may_start_new(&files, cx).await) {
@@ -382,7 +382,7 @@ impl Shell {
     pub(super) fn start_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(link) = self.transfer_link(cx) else { return };
         let opened = self.viewport.read(cx).opened();
-        let pick = picker::pick_open_paths(&DOC_EXTS, false);
+        let pick = picker::pick_open_paths(window, &DOC_EXTS, false);
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = pick.await.into_iter().next() else { return };
             if link.path.as_deref().is_some_and(|own| same_path(&path, &own.to_string_lossy())) {

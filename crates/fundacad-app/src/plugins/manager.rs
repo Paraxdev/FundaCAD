@@ -10,6 +10,7 @@ use gpui::*;
 use super::package::{self, Candidate, Trust};
 use super::{Found, Manifest};
 use crate::commands::Group;
+use crate::files::dialog::file_dialog;
 use crate::i18n::{self, t, tr, Label};
 use crate::motion::{self, mix, Transition};
 use crate::overlay::{self, Choice, Toast};
@@ -94,7 +95,7 @@ pub fn open_package(path: &Path, window: &mut Window, cx: &mut App) {
 }
 
 fn choose_file(window: &mut Window, cx: &mut App) {
-    let dialog = rfd::AsyncFileDialog::new().add_filter(t("plugins.bundleFilter"), &[package::EXT]);
+    let dialog = file_dialog(window).add_filter(t("plugins.bundleFilter"), &[package::EXT]);
     window
         .spawn(cx, async move |cx| {
             let Some(picked) = dialog.pick_file().await else { return };

@@ -169,7 +169,7 @@ impl Shell {
                     let el = word_button(t, &id, file.note)
                         .child(icon(glyph, 12., ink))
                         .child(words.child(file.text))
-                        .on_click(move |_, _, cx| super::super::picture_node::choose(&vp, &mid, &nid, cx));
+                        .on_click(move |_, window, cx| super::super::picture_node::choose(&vp, &mid, &nid, window, cx));
                     line(word_paint(t, &id, el), None)
                 }
                 Param::Stops => {

@@ -7,6 +7,7 @@ use gpui::*;
 use serde_json::{json, Value};
 
 use super::shader_editor::{self, Editor};
+use crate::files::dialog::file_dialog;
 use crate::i18n::t as t_;
 use crate::overlay::{self, Toast};
 use crate::viewport::pictures::{self, Status, Use};
@@ -60,11 +61,10 @@ fn picks(path: &Path) -> bool {
 }
 
 /// Asks for the file of `node`.
-pub fn choose(vp: &Entity<Viewport>, material: &str, node: &str, cx: &mut App) {
+pub fn choose(vp: &Entity<Viewport>, material: &str, node: &str, window: &mut Window, cx: &mut App) {
     let (vp, material, node) = (vp.clone(), material.to_string(), node.to_string());
-    let dialog = rfd::AsyncFileDialog::new()
-        .set_title(t_("shader.picture.pick"))
-        .add_filter(t_("shader.picture.filter"), &TYPES);
+    let dialog =
+        file_dialog(window).set_title(t_("shader.picture.pick")).add_filter(t_("shader.picture.filter"), &TYPES);
     let opened = vp.read(cx).opened();
     cx.spawn(async move |cx| {
         let Some(picked) = dialog.pick_file().await else { return };

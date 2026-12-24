@@ -13,6 +13,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::{chip, chips, hint, light_tile, row, slider, slider_frac, slider_value, Shell};
+use crate::files::dialog::file_dialog;
 use crate::i18n::{t as t_, tr};
 use crate::motion::Transition;
 use crate::overlay::{self, Choice, Toast};
@@ -49,14 +50,13 @@ pub fn exposure_text(stops: f32) -> String {
 }
 
 /// Asks for a panorama and lights the document with it.
-pub(super) fn import(viewport: &Entity<Viewport>, cx: &mut App) {
+pub(super) fn import(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     if viewport.read(cx).blob_dir().is_none() {
         overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
         return;
     }
-    let dialog = rfd::AsyncFileDialog::new()
-        .set_title(t_("render.hdr.pick"))
-        .add_filter(t_("render.hdr.filter"), &panorama::EXTENSIONS);
+    let dialog =
+        file_dialog(window).set_title(t_("render.hdr.pick")).add_filter(t_("render.hdr.filter"), &panorama::EXTENSIONS);
     let viewport = viewport.clone();
     let opened = viewport.read(cx).opened();
     cx.spawn(async move |cx| {
@@ -343,8 +343,8 @@ impl Shell {
             out.push(div().grid().grid_cols(2).gap(px(S_2)).children(tiles).into_any_element());
         }
         let v = self.viewport.clone();
-        let import =
-            chip(t, "rd-env-import", t_("render.import"), false, true).on_click(move |_, _, cx| import(&v, cx));
+        let import = chip(t, "rd-env-import", t_("render.import"), false, true)
+            .on_click(move |_, window, cx| import(&v, window, cx));
         let can_save = env.is_some() && !missing;
         let v = self.viewport.clone();
         let save = chip(t, "rd-env-save", t_("render.saveAs"), false, can_save)

@@ -12,6 +12,7 @@ use serde_json::{json, Map, Value};
 
 use super::Shell;
 use crate::commands::{register, Group};
+use crate::files::dialog::file_dialog;
 use crate::i18n::{t, Label};
 use crate::motion::{hover_bg, row_bg};
 use crate::overlay::{self, Toast};
@@ -64,20 +65,20 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     #[cfg(feature = "shot")]
     VIEWPORT.set(Some(viewport.downgrade()));
     let v = viewport.downgrade();
-    register(cx, "insert-reference-image", Label::Key("tool.insertReferenceImage"), Group::File, move |_, cx| {
-        insert(v.clone(), None, cx)
+    register(cx, "insert-reference-image", Label::Key("tool.insertReferenceImage"), Group::File, move |window, cx| {
+        insert(v.clone(), None, window, cx)
     });
 }
 
 /// Inserts the picture at `path` as the Insert command would, without its file dialog, for shots.
 #[cfg(feature = "shot")]
-pub fn insert_path(path: PathBuf, cx: &mut App) {
+pub fn insert_path(path: PathBuf, window: &mut Window, cx: &mut App) {
     let Some(v) = VIEWPORT.with_borrow(Clone::clone) else { return };
-    insert(v, Some(path), cx);
+    insert(v, Some(path), window, cx);
 }
 
 /// `path` None asks for the file.
-fn insert(v: WeakEntity<Viewport>, path: Option<PathBuf>, cx: &mut App) {
+fn insert(v: WeakEntity<Viewport>, path: Option<PathBuf>, window: &mut Window, cx: &mut App) {
     let Some(viewport) = v.upgrade() else { return };
     let (dir, anchor, opened) = {
         let vp = viewport.read(cx);
@@ -87,9 +88,8 @@ fn insert(v: WeakEntity<Viewport>, path: Option<PathBuf>, cx: &mut App) {
         overlay::toast(cx, Toast::error(t("files.openDocumentFirst")));
         return;
     };
-    let dialog = rfd::AsyncFileDialog::new()
-        .set_title(t("refImage.pick"))
-        .add_filter(t("refImage.filter"), &["png", "jpg", "jpeg"]);
+    let dialog =
+        file_dialog(window).set_title(t("refImage.pick")).add_filter(t("refImage.filter"), &["png", "jpg", "jpeg"]);
     cx.spawn(async move |cx| {
         let path: PathBuf = match path {
             Some(p) => p,

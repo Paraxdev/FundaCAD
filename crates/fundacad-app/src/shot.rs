@@ -163,7 +163,7 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
     } else if let Some(spec) = step.strip_prefix("light:") {
         crate::viewport::shot_pick::run(spec, true, cx);
     } else if let Some(path) = step.strip_prefix("refimage:") {
-        crate::shell::ref_image::insert_path(path.into(), cx);
+        crate::shell::ref_image::insert_path(path.into(), window, cx);
     } else if let Some(id) = step.strip_prefix("shader:") {
         crate::shell::render_dock::shader_editor::open(id.to_string(), cx);
     } else if let Some(spec) = step.strip_prefix("source:") {
