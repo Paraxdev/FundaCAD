@@ -416,6 +416,21 @@ fn esc_at_any_step_writes_nothing(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn opening_a_fillet_from_history_ends_the_picks(app: &mut TestAppContext) {
+    let links = four_bar(AS_MADE);
+    let mut steps = features(&links);
+    let (a, b) = links[0].upright(links[0].from);
+    let edge = json!({"kind": "edge", "by": "nearest", "point": ((a + b) / 2.0).to_array(), "body": "body1"});
+    steps.as_array_mut().unwrap().push(json!({"id": "f13", "type": "fillet", "radius": 0.5, "edges": [edge]}));
+    let Some(mut r) = rig(app, steps, json!({})) else { return };
+    r.tool("mechanism");
+    assert!(r.prompt().is_some());
+    r.double("step-f13");
+    assert_eq!(r.read(|v| v.editing_step().map(str::to_owned)).as_deref(), Some("f13"));
+    assert_eq!((r.prompt(), r.card()), (None, false));
+}
+
+#[gpui::test]
 fn a_miss_or_the_same_part_keeps_waiting_and_backspace_takes_back(app: &mut TestAppContext) {
     let links = four_bar(AS_MADE);
     let Some(mut r) = rig(app, features(&links), json!({})) else { return };

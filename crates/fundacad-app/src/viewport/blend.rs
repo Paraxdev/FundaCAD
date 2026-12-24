@@ -499,6 +499,7 @@ impl Viewport {
                 return false;
             }
         };
+        self.end_pick_run();
         let value = f[kind.field()].as_f64().unwrap_or_default();
         let edges = edges_of(&f);
         let anchor = point_of(&edges[0]).unwrap_or_default();

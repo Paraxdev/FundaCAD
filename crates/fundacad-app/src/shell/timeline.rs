@@ -60,9 +60,11 @@ impl Timeline {
     /// Whether the list's child was in view when last drawn.
     pub fn in_view(&self, at: usize) -> bool {
         let (list, shift) = (self.list.bounds(), self.list.offset().y);
+        // A row scrolled to sits flush with the edge, where rounding can put it a hair outside.
+        let slack = px(0.5);
         self.list
             .bounds_for_item(at)
-            .is_some_and(|row| row.top() + shift >= list.top() && row.bottom() + shift <= list.bottom())
+            .is_some_and(|row| row.top() + shift + slack >= list.top() && row.bottom() + shift <= list.bottom() + slack)
     }
 
     /// The related filter and the busy clock are the window's, the rest starts anew with a document.
