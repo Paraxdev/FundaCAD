@@ -139,3 +139,13 @@ fn a_shared_engine_outlives_its_guests_and_goes_with_its_owner() {
         std::thread::sleep(Duration::from_millis(100));
     }
 }
+
+#[test]
+fn a_server_whose_client_left_in_the_middle_of_a_build_still_exits() {
+    let mut server = Mcp::start(&env(&HOLD), &std::env::temp_dir());
+    server.ask("build", json!({}));
+    // The engine starts and takes the job; a build that answered would make this test prove nothing.
+    std::thread::sleep(Duration::from_secs(5));
+    server.hang_up();
+    assert!(server.exited_within(Duration::from_secs(40)), "{}", server.log());
+}

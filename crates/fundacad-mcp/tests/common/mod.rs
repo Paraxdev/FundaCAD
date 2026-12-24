@@ -264,6 +264,13 @@ impl Mcp {
         self.child.id()
     }
 
+    /// Sends a tool call without waiting for its answer.
+    pub fn ask(&mut self, name: &str, args: Value) {
+        self.next_id += 1;
+        let call = json!({"name": name, "arguments": args});
+        self.send(&json!({"jsonrpc": "2.0", "id": self.next_id, "method": "tools/call", "params": call}).to_string());
+    }
+
     /// Closes the server's stdin, as a host that is leaving does.
     pub fn hang_up(&mut self) {
         self.child.stdin.take();
