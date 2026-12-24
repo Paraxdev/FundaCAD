@@ -2284,6 +2284,7 @@
   "render.mat.duplicate": "Duplicar",
   "render.mat.editGraph": "Editar grafo…",
   "render.mat.editNodes": "Editar nodos",
+  "render.mat.noneUsed": "Ningún cuerpo ni cara tiene material todavía.",
   "shader.title": "Nodos de material",
   "shader.keys": "Mayús+A añadir, X borrar, M silenciar, Ctrl+arrastre derecho cortar, Inicio encuadrar todo",
   "shader.notDrawn": "Los renderizadores aún no dibujan: {inputs}",

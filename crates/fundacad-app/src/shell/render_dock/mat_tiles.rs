@@ -29,9 +29,13 @@ pub(super) const TILE_GAP: f32 = S_2;
 const SEARCH_H: f32 = 32.;
 const HEAD_H: f32 = 28.;
 const USED_H: f32 = 40.;
+/// Two beside each other in the dock.
+const USED_W: f32 = 135.;
 const EDGE: f32 = 1.;
+/// What stands over the first row of tiles, the same whatever is used or searched for.
+pub(super) const ABOVE_TILES: f32 = S_3 + SEARCH_H + S_1 + HEAD_H + USED_H + S_2 + S_1 + HEAD_H;
 
-/// The preview filling its box, rounded itself as a clip only cuts straight. Without a render it is a flat colour,
+/// The preview filling its box, rounded itself as a clip only cuts straight. Without a render it is a flat color,
 /// not an empty box that reads as a failed image.
 pub(super) fn picture(shown: Shown<Arc<RenderImage>>, color: u32, radius: f32, t: &Theme) -> Div {
     let frame = div().relative().flex_none().overflow_hidden().rounded(px(radius)).squircle();
@@ -100,16 +104,29 @@ impl Shell {
             .icon("plus")
             .on_click(move |e, window, cx| mat_library::new_menu(&vp, like.clone(), e.position(), window, cx));
 
+        let chips: Vec<AnyElement> = used.iter().filter_map(|m| self.used_chip(t, tab, m, &used_ids, cx)).collect();
+        let none = chips.is_empty().then(|| {
+            let key = if tab.usage.is_empty() { "render.mat.noneUsed" } else { "render.mat.noMatch" };
+            hint(t, t_(key)).flex_1().min_w_0()
+        });
+        // One line that scrolls sideways, so the tiles under it stay where they are.
+        let strip = div()
+            .flex_none()
+            .pb(px(S_2))
+            .child(part_head(t, format!("{} {}", t_("render.mat.inDocument"), used.len())).px(px(S_3)))
+            .child(
+                div()
+                    .id("rd-mat-used-strip")
+                    .debug_selector(|| "rd-mat-used-strip".into())
+                    .h(px(USED_H))
+                    .flex()
+                    .gap(px(S_1))
+                    .px(px(S_3))
+                    .overflow_x_scroll()
+                    .children(chips)
+                    .children(none),
+            );
         let mut list = div().flex().flex_col();
-        let mut above = S_1 + HEAD_H;
-        if !used.is_empty() {
-            above += HEAD_H + used.len() as f32 * USED_H + S_2;
-            let rows: Vec<AnyElement> = used.iter().filter_map(|m| self.used_row(t, tab, m, &used_ids, cx)).collect();
-            list = list
-                .child(part_head(t, format!("{} {}", t_("render.mat.inDocument"), used.len())))
-                .children(rows)
-                .child(div().h(px(S_2)).flex_none());
-        }
         list = list.child(part_head(t, format!("{} {}", t_("render.mat.library"), tab.library.len())));
         list = if shown.is_empty() {
             let empty = if q.trim().is_empty() { "render.mat.none" } else { "render.mat.noMatch" };
@@ -118,11 +135,11 @@ impl Shell {
             let tiles: Vec<AnyElement> = shown.iter().filter_map(|m| self.tile_of(t, tab, m, &shown_ids, cx)).collect();
             list.child(div().grid().grid_cols(2).gap(px(TILE_GAP)).children(tiles))
         };
-        let top = S_3 + SEARCH_H + S_1;
+        let pane_state = cx.try_global::<mat_library::Pane>();
         div()
             .debug_selector(|| "rd-mat-library".into())
             .relative()
-            .h(px(mat_state::library_height(top + above, cx)))
+            .h(px(mat_state::library_height(cx)))
             .flex_none()
             .flex()
             .flex_col()
@@ -132,13 +149,20 @@ impl Shell {
             .child(mat_state::library_top())
             .child(div().flex_none().flex().gap(px(S_1)).px(px(S_3)).pt(px(S_3)).pb(px(S_1)).child(search).child(new))
             .child(
-                pane("rd-library")
-                    .pt(px(S_1))
-                    .pb(px(S_3))
-                    .when_some(cx.try_global::<mat_library::Pane>(), |d, p| {
-                        d.track_scroll(&p.scroll).track_focus(&p.focus)
-                    })
-                    .child(list),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .when_some(pane_state, |d, p| d.track_focus(&p.focus))
+                    .child(strip)
+                    .child(
+                        pane("rd-library")
+                            .pt(px(S_1))
+                            .pb(px(S_3))
+                            .when_some(pane_state, |d, p| d.track_scroll(&p.scroll))
+                            .child(list),
+                    ),
             )
             .into_any_element()
     }
@@ -205,7 +229,8 @@ impl Shell {
         Some(motion::hover_wash(tile_id, el, tile_wash(t, on)).into_any_element())
     }
 
-    fn used_row(&self, t: &Theme, tab: &Tab, m: &Value, order: &Rc<Vec<String>>, cx: &App) -> Option<AnyElement> {
+    /// A used material: its ball, its name and what wears it.
+    fn used_chip(&self, t: &Theme, tab: &Tab, m: &Value, order: &Rc<Vec<String>>, cx: &App) -> Option<AnyElement> {
         let id = material::id_of(m)?.to_string();
         let &(bodies, faces) = tab.usage.get(&id)?;
         let f = material::finish_of(m)?;
@@ -214,19 +239,9 @@ impl Shell {
         let words = div()
             .flex()
             .flex_col()
-            .flex_1()
             .min_w_0()
             .child(text(t, FS_SMALL).truncate().child(material::name_of(m).to_string()))
-            .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).child(finish_words(&f)));
-        let one = |n: (usize, usize)| counts(n).map(|c| div().child(c));
-        let count = text(t, FS_MICRO)
-            .flex()
-            .flex_col()
-            .items_end()
-            .flex_none()
-            .text_color(t.text_mute)
-            .children(one((bodies, 0)))
-            .children(one((0, faces)));
+            .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).children(counts((bodies, faces))));
         let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), order.clone());
         let row_id = SharedString::from(format!("rd-used-{id}"));
         let name = row_id.to_string();
@@ -234,18 +249,19 @@ impl Shell {
             .id(row_id.clone())
             .debug_selector(move || name)
             .h(px(USED_H))
+            .max_w(px(USED_W))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(S_2))
-            .px(px(S_1))
+            .pl(px(S_1))
+            .pr(px(S_2))
             .rounded(px(R_MD))
             .squircle()
-            .when(on, |d| d.bg(t.accent_tint_2))
+            .bg(if on { t.accent_tint_2 } else { t.panel_2 })
             .cursor_pointer()
             .child(picture(shown, f.base_color, R_SM, t).size(px(S_6 + S_1)))
             .child(words)
-            .child(count)
             .on_drag(Self::carried(&id, m, f.base_color), |c, _, _, cx| material_drop::ghost(c, cx))
             .tooltip(crate::ui::tooltip::text(t_with(
                 "render.mat.usedTitle",

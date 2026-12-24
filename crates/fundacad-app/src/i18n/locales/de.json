@@ -2284,6 +2284,7 @@
   "render.mat.duplicate": "Duplizieren",
   "render.mat.editGraph": "Graph bearbeiten…",
   "render.mat.editNodes": "Nodes bearbeiten",
+  "render.mat.noneUsed": "Noch kein Körper und keine Fläche hat ein Material.",
   "shader.title": "Materialknoten",
   "shader.keys": "Umschalt+A hinzufügen, X löschen, M stumm, Strg+Rechtsziehen schneiden, Pos1 alles zeigen",
   "shader.notDrawn": "Von den Renderern noch nicht gezeichnet: {inputs}",

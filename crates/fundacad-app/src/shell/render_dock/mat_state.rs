@@ -10,11 +10,14 @@ use std::collections::{BTreeMap, HashSet};
 use gpui::*;
 use serde::{Deserialize, Serialize};
 
-use super::mat_tiles::{TILE_GAP, TILE_H, TILE_PICTURE};
+use super::mat_tiles::{ABOVE_TILES, TILE_GAP, TILE_H, TILE_PICTURE};
 use crate::theme::{Theme, R_PILL, S_1, S_3, S_6};
 
 const SETTING: &str = "materialPanel";
-const MIN_LIBRARY: f32 = 150.;
+/// The first row of tiles shows at least a part of its pictures.
+const MIN_LIBRARY: f32 = ABOVE_TILES + S_1 + TILE_PICTURE * PEEK;
+/// The least of a picture that is shown, as a share of its height.
+const PEEK: f32 = 0.1;
 /// What the title bar, the tabs, the head, a few fields and the foot need under the library.
 const BELOW_LIBRARY: f32 = 470.;
 const DIVIDER_H: f32 = 12.;
@@ -112,17 +115,21 @@ pub(super) fn whole_labels(want: f32, above: f32) -> f32 {
     }
     let row = (into / step).floor();
     let at = into - row * step;
-    let (lo, hi) = (S_1 + TILE_PICTURE * 0.25, S_1 + TILE_PICTURE * 0.8);
+    let (lo, hi) = (S_1 + TILE_PICTURE * PEEK, S_1 + TILE_PICTURE * 0.8);
     above + row * step + at.clamp(lo, hi)
 }
 
-/// The library's height, dragged or a share of the window.
-pub(super) fn library_height(above: f32, cx: &App) -> f32 {
+/// The library's height, dragged or a share of the window that shows a whole row of tiles where there is room.
+pub(super) fn library_height(cx: &App) -> f32 {
     let window = WINDOW_H.get();
     let most = (window - BELOW_LIBRARY).max(MIN_LIBRARY);
     match cx.try_global::<Kept>().and_then(|k| k.library) {
         Some(h) => h.clamp(MIN_LIBRARY, most),
-        None => whole_labels((window * 0.33).clamp(MIN_LIBRARY, most), above).min(most),
+        None => {
+            let row = ABOVE_TILES + TILE_H + TILE_GAP + S_1 + TILE_PICTURE * PEEK;
+            let least = if row <= most { row } else { MIN_LIBRARY };
+            whole_labels((window * 0.33).clamp(least, most), ABOVE_TILES).min(most)
+        }
     }
 }
 

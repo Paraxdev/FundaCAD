@@ -2284,6 +2284,7 @@
   "render.mat.duplicate": "複製",
   "render.mat.editGraph": "グラフを編集…",
   "render.mat.editNodes": "ノードを編集",
+  "render.mat.noneUsed": "材料が付いたボディや面はまだありません。",
   "shader.title": "マテリアルノード",
   "shader.keys": "Shift+A 追加、X 削除、M ミュート、Ctrl+右ドラッグ 切断、Home 全体表示",
   "shader.notDrawn": "レンダラーでまだ描画されない入力: {inputs}",

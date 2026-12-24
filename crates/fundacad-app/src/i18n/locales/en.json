@@ -2284,6 +2284,7 @@
   "render.mat.duplicate": "Duplicate",
   "render.mat.editGraph": "Edit graph…",
   "render.mat.editNodes": "Edit nodes",
+  "render.mat.noneUsed": "No body or face has a material yet.",
   "shader.title": "Material nodes",
   "shader.keys": "Shift+A add, X delete, M mute, Ctrl+right drag cut, Home frame all",
   "shader.notDrawn": "Not drawn by the renderers yet: {inputs}",

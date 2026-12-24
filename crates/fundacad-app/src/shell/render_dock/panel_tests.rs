@@ -27,6 +27,12 @@ fn click(name: &'static str, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+/// A point in the top of a tile, which is in sight also where the library's edge cuts its picture.
+fn tile_top(name: &'static str, cx: &mut VisualTestContext) -> gpui::Point<gpui::Pixels> {
+    let tile = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is drawn"));
+    tile.origin + gpui::point(gpui::px(20.), gpui::px(12.))
+}
+
 #[gpui::test]
 fn materials_lands_on_the_material_tab_from_any_other(app: &mut TestAppContext) {
     let Some((vp, cx)) = open(app) else { return };
@@ -80,7 +86,9 @@ fn a_picked_material_and_a_new_one_come_into_view(app: &mut TestAppContext) {
     let tile = |id: &str| -> &'static str { format!("rd-mat-{id}").leak() };
     let first = tile(&ids(cx)[2]);
     let before = shown(first, cx);
-    click(first, cx);
+    let at = tile_top(first, cx);
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
     assert_eq!(cx.read(|cx| mat_library::picks(cx).keys), [ids(cx)[2].clone()]);
     assert_eq!(shown(first, cx), before, "the tile stays under a double click");
     assert_eq!(shown("rd-library", cx), library, "so do the tiles at its lower edge");
@@ -118,7 +126,7 @@ fn delete_takes_the_materials_picked_until_the_view_is_clicked(app: &mut TestApp
         })
     };
     click("rd-mat-m-a", cx);
-    let at = cx.debug_bounds("rd-mat-m-c").unwrap().center();
+    let at = tile_top("rd-mat-m-c", cx);
     cx.simulate_click(at, if cfg!(target_os = "macos") { Modifiers::command() } else { Modifiers::control() });
     cx.run_until_parked();
     for _ in 0..3 {
@@ -427,4 +435,59 @@ fn the_printed_look_stands_with_the_environment(app: &mut TestAppContext) {
     let before = cx.read(|cx| vp.read(cx).display().studio.printed);
     click("rd-printed", cx);
     assert_eq!(cx.read(|cx| vp.read(cx).display().studio.printed), !before);
+}
+
+fn body(b: &str, vp: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        vp.update(cx, |v, cx| v.set_selection(vec![crate::selection::Pick::Body { body: b.into() }], cx))
+    });
+    redraw(cx);
+}
+
+#[gpui::test]
+fn the_library_keeps_its_height_and_a_whole_row_of_tiles_whatever_is_used(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    let ids = ["m-a", "m-b", "m-c", "m-d", "m-e", "m-f", "m-g"];
+    let own = |id: &str| serde_json::json!({"id": id, "name": format!("Material {id}"), "color": "#336699"});
+    for height in [900., 1000.] {
+        cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(height)));
+        let mut first = None;
+        for used in 0..=ids.len() {
+            let mut doc = crate::files::new_document();
+            doc.insert("materials".into(), ids.map(own).to_vec().into());
+            let worn: serde_json::Map<String, serde_json::Value> =
+                (0..used).map(|i| (format!("b1#{i}"), ids[i].into())).collect();
+            doc.insert("faceMaterials".into(), worn.into());
+            cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+            run("materials", cx);
+            redraw(cx);
+            let (band, pane) = (cx.debug_bounds("rd-mat-divider").unwrap(), cx.debug_bounds("rd-library").unwrap());
+            let tile = cx.debug_bounds("rd-mat-m-a").unwrap();
+            let why = format!("{used} used at {height}: {tile:?} in {pane:?}");
+            assert_eq!(*first.get_or_insert((band, tile)), (band, tile), "{why}");
+            assert!(tile.top() >= pane.top() && tile.bottom() <= pane.bottom(), "{why}");
+            assert_eq!(cx.debug_bounds("rd-used-m-a").is_some(), used > 0, "{why}");
+        }
+        click("rd-mat-search", cx);
+        cx.simulate_keystrokes("z z");
+        redraw(cx);
+        assert!(cx.debug_bounds("rd-used-m-a").is_none() && cx.debug_bounds("rd-mat-m-a").is_none());
+        assert_eq!(cx.debug_bounds("rd-mat-divider"), first.map(|f| f.0), "a search at {height}");
+        cx.simulate_keystrokes("backspace backspace");
+        redraw(cx);
+        assert_eq!(cx.debug_bounds("rd-mat-m-a"), first.map(|f| f.1));
+    }
+}
+
+#[gpui::test]
+fn a_picked_tile_stays_through_a_body_pick_and_apply_puts_it_there(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    dressed(&vp, cx);
+    let worn = |b: &str, cx: &VisualTestContext| cx.read(|cx| material::body_material(vp.read(cx).doc().unwrap(), b));
+    click("rd-mat-m-b", cx);
+    body("b1", &vp, cx);
+    assert_eq!(worn("b1", cx).as_deref(), Some("m-a"));
+    assert!(cx.read(|cx| mat_library::name_input("m-b", cx)).is_some());
+    click("rd-mat-apply", cx);
+    assert_eq!(worn("b1", cx).as_deref(), Some("m-b"));
 }
