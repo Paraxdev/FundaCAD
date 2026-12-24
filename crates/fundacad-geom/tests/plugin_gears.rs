@@ -361,6 +361,45 @@ fn a_gear_stands_outside_every_flat_face_of_a_mirrored_body() {
     }
 }
 
+/// How far the nearest face is from the two flanks of tooth 0 on the pitch circle, `turned` degrees round at `z`.
+fn off_the_flanks(s: &Shape, pitch: f64, teeth: f64, turned: f64, about: [f64; 2], z: f64) -> f64 {
+    let faces = kernel::subshapes(s, Kind::Face);
+    [-90.0, 90.0]
+        .into_iter()
+        .map(|half| {
+            let (sin, cos) = (turned + half / teeth).to_radians().sin_cos();
+            let p = [about[0] + pitch * cos, about[1] + pitch * sin, z];
+            faces.iter().filter_map(|f| kernel::distance_to_point(f, p)).fold(f64::INFINITY, f64::min)
+        })
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn the_teeth_climb_the_way_of_the_hand_from_the_angle() {
+    if !built() {
+        return;
+    }
+    let pitch = 17.0 / 30f64.to_radians().cos();
+    let climb = (30f64.to_radians().tan() / pitch).to_degrees();
+    for tooth in ["helical", "herringbone"] {
+        for (hand, way) in [("right", 1.0), ("left", -1.0)] {
+            let f = gear(json!({"teeth": 17, "tooth": tooth, "helixAngle": 30,
+                                "hand": hand, "angle": 13, "offsetX": -13, "offsetY": 6, "lift": 4}));
+            let r = build(vec![f]);
+            sound(&r, 1);
+            let s = &r.bodies[0].shape;
+            for z in [0.4, 3.7, 7.2] {
+                let up = if tooth == "herringbone" { f64::min(z, 10.0 - z) } else { z };
+                let off = |turned: f64| off_the_flanks(s, pitch, 17.0, turned, [-13.0, 6.0], z + 4.0);
+                let right = off(13.0 + way * climb * up);
+                assert!(right < 2e-3, "{tooth} {hand} at {z}: {right} mm off");
+                assert!(off(13.0 - way * climb * up) > 0.1, "{tooth} {hand} at {z}: the other hand fits too");
+                assert!(off(way * climb * up) > 0.1, "{tooth} {hand} at {z}: the angle is not taken");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_ring_and_its_pinion_never_share_space() {
     if !built() {
@@ -543,6 +582,16 @@ fn what_cannot_be_made_is_refused_in_plain_words() {
                    "mate": true, "mateTeeth": 10}),
             "this helical pair can be at most 283.1 mm wide, make it narrower or lower the helix angle",
         ),
+        (json!({"pressureAngle": 35, "teeth": 30}), "the teeth come to a point, use a lower pressure angle"),
+        (
+            json!({"pressureAngle": 35, "teeth": 200}),
+            "the gaps between the teeth come to a point, use a lower pressure angle",
+        ),
+        (
+            json!({"pressureAngle": 35, "gear": "ring", "teeth": 60}),
+            "the ring's gaps between the teeth come to a point, use a lower pressure angle",
+        ),
+        (json!({"shift": 5}), "the teeth come to a point, use less backlash or set the shift nearer 0"),
         (json!({"tooth": "spiral"}), "tooth must be one of straight, helical, herringbone"),
     ];
     for (with, said) in cases {
@@ -557,6 +606,7 @@ fn what_cannot_be_made_is_refused_in_plain_words() {
         json!({"flatDepth": 2.4}),
         json!({"tooth": "herringbone", "width": 55.1}),
         json!({"width": 1500}),
+        json!({"pressureAngle": 32, "teeth": 30}),
     ] {
         sound(&build(vec![gear(with)]), 1);
     }

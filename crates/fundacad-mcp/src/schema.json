@@ -1313,7 +1313,7 @@
     "mate": "optional bool, default false: also make the gear that runs with it, as a second body. In a ring it is the small gear inside",
     "mateTeeth": "optional Num, a whole number 5 to 200, at most 60 for a herringbone, default 30. A ring needs at least 12 teeth more than this, more at a pressureAngle under 17",
     "mateAngle": "optional Num, degrees around the gear's axis to where the mate stands, default 0",
-    "face": "optional Selector, ONE face to stand on: a flat face (its centre, along its normal) or a round one (its axis, from its lower end). Absent: the origin, along +Z",
+    "face": "optional Selector, ONE face to stand on: a flat face (its center, along its normal) or a round one (its axis, from its lower end). Absent: the origin, along +Z",
     "offsetX": "optional Num, mm sideways, default 0",
     "offsetY": "optional Num, mm sideways, default 0",
     "lift": "optional Num, mm along the axis, default 0",
@@ -1329,7 +1329,7 @@
     "mate": true,
     "mateTeeth": 30
    },
-   "notes": "Always makes new bodies, the gear first and its mate second. The bottom sits on z 0 or on the face, never centred. A pair without shift stands module * (teeth + mateTeeth) / 2 apart, a ring's pinion module * (teeth - mateTeeth) / 2, both divided by cos(helixAngle) when the teeth are not straight. A shifted pair stands a little further apart, so read the distance from the built bodies. At 20 degrees fewer than 9 teeth come to a point and are refused."
+   "notes": "Always makes new bodies, the gear first and its mate second. The bottom sits on z 0 or on the face, never centered. A pair without shift stands module * (teeth + mateTeeth) / 2 apart, a ring's pinion module * (teeth - mateTeeth) / 2, both divided by cos(helixAngle) when the teeth are not straight. A shifted pair stands a little further apart, so read the distance from the built bodies. At 20 degrees fewer than 9 teeth come to a point and are refused."
   },
   "organic": {
    "summary": "A smooth, rounded solid from sized nodes (Node Bodies plugin): each chain of nodes becomes one limb lofted through them, a node on no chain is an ellipsoid, and everything fuses into one body.",

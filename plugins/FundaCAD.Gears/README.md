@@ -1,7 +1,7 @@
 # Gears
 
 Involute gears as exact solids: outer or ring, straight, helical or
-herringbone, with the gear that runs with it beside it at the right centre
+herringbone, with the gear that runs with it beside it at the right center
 distance. A gear is one feature in the history. Every number can be a parameter
 name, and a fillet or a boolean after it follows an edit.
 

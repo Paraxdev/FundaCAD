@@ -1,4 +1,4 @@
-//! The maths of an involute gear pair: every option checked, the radii, angles and centre distance worked out.
+//! The maths of an involute gear pair: every option checked, the radii, angles and center distance worked out.
 //! No kernel and no host calls, so the window's side can mount this file too.
 
 use std::f64::consts::PI;
@@ -115,6 +115,16 @@ impl Basis {
         }
     }
 
+    /// Whether a wheel comes out once nothing but the pressure angle and the teeth can spoil it.
+    fn eased(&self, ring: bool, teeth: u32) -> bool {
+        let plain = Basis { backlash: 0.0, ..*self };
+        if ring {
+            plain.wheel(true, teeth, 0.0, 0.0).is_ok()
+        } else {
+            plain.outer(teeth, true, 0.0, 0.0).is_ok()
+        }
+    }
+
     fn least_shift(&self, teeth: u32) -> f64 {
         1.0 - f64::from(teeth) * self.at.sin().powi(2) / (2.0 * self.cos_helix)
     }
@@ -198,7 +208,7 @@ impl Wheel {
         (points, (self.root < self.base_radius).then(|| (self.root, self.half_at_roll(t0))))
     }
 
-    /// The outline turned by `turn` radians, tooth 0 centred on it, as edges in order.
+    /// The outline turned by `turn` radians, tooth 0 centered on it, as edges in order.
     pub fn outline(&self, turn: f64) -> Vec<Edge> {
         let (flank, foot) = self.flank();
         let half = self.half_pitch();
@@ -270,7 +280,7 @@ fn two_up(v: f64) -> f64 {
     (v * 100.0 - 1e-9).ceil() / 100.0
 }
 
-fn refused(whose: &str, teeth: u32, bad: Bad, works: impl Fn(u32) -> bool) -> String {
+fn refused(whose: &str, teeth: u32, bad: Bad, eased: bool, works: impl Fn(u32) -> bool) -> String {
     let what = match bad {
         Bad::Undercut(least) => {
             return format!(
@@ -285,7 +295,8 @@ fn refused(whose: &str, teeth: u32, bad: Bad, works: impl Fn(u32) -> bool) -> St
     match (MIN_TEETH..=MAX_TEETH).find(|&n| works(n)) {
         Some(n) if n > teeth => format!("{whose} {what}, use {n} teeth or more"),
         Some(n) => format!("{whose} {what}, use {n} teeth or set the shift nearer 0"),
-        None => format!("{whose} {what}, use less backlash or set the shift nearer 0"),
+        None if eased => format!("{whose} {what}, use less backlash or set the shift nearer 0"),
+        None => format!("{whose} {what}, use a lower pressure angle"),
     }
 }
 
@@ -379,7 +390,9 @@ fn shaped(o: &Options) -> Result<Pair, String> {
     let the_mate = |auto_from: f64, turn: f64| -> Result<Option<(Wheel, f64)>, String> {
         let Some((n, direction)) = mate else { return Ok(None) };
         let make = |n: u32| b.outer(n, true, auto_from, turn);
-        make(n).map(|w| Some((w, direction))).map_err(|bad| refused("the mate's", n, bad, |k| make(k).is_ok()))
+        make(n)
+            .map(|w| Some((w, direction)))
+            .map_err(|bad| refused("the mate's", n, bad, b.eased(false, n), |k| make(k).is_ok()))
     };
 
     if o.ring {
@@ -395,7 +408,8 @@ fn shaped(o: &Options) -> Result<Pair, String> {
         let pinion = the_mate(o.shift, turn)?;
         let shift = pinion.as_ref().map_or(o.shift, |(w, _)| w.shift);
         let make = |n: u32| b.wheel(true, n, shift, turn);
-        let gear = make(teeth).map_err(|bad| refused("the ring's", teeth, bad, |k| make(k).is_ok()))?;
+        let gear =
+            make(teeth).map_err(|bad| refused("the ring's", teeth, bad, b.eased(true, teeth), |k| make(k).is_ok()))?;
         if let Some((w, _)) = &pinion {
             if catches(&gear, w, o.module) {
                 let clear = |n: &u32| make(*n).is_ok_and(|ring| !catches(&ring, w, o.module));
@@ -416,7 +430,7 @@ fn shaped(o: &Options) -> Result<Pair, String> {
     }
 
     let make = |n: u32| b.outer(n, o.auto_shift, o.shift, turn);
-    let gear = make(teeth).map_err(|bad| refused("the", teeth, bad, |k| make(k).is_ok()))?;
+    let gear = make(teeth).map_err(|bad| refused("the", teeth, bad, b.eased(false, teeth), |k| make(k).is_ok()))?;
     let mate = match the_mate(0.0, -turn)? {
         None => None,
         Some((wheel, direction)) => {
