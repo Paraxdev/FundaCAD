@@ -461,3 +461,26 @@ fn a_glow_that_casts_no_light_lights_nothing_else() {
     assert!(glows(&gpu(Some(&dark))), "it still glows on its own surface");
     assert!(!lights_others(&gpu(Some(&dark))));
 }
+
+#[test]
+fn a_dark_body_with_a_colored_glow_lights_in_the_glows_color() {
+    use super::super::material::{finish_of, gpu, radiance};
+    let lit = |id: &str, more: serde_json::Value| {
+        let mut m = serde_json::json!({"id": id, "color": "#202020", "surfaceGraph": {"output": "o", "nodes": [
+            {"id": "c", "type": "rgb", "params": {"color": "#0000ff"}},
+            {"id": "v", "type": "value", "params": {"value": 0.5}},
+            {"id": "p", "type": "principled", "in": {"emission": if id == "value" { "v" } else { "c" }}},
+            {"id": "o", "type": "output", "in": {"surface": "p"}}
+        ]}});
+        m.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let f = finish_of(&m).unwrap();
+        radiance(&gpu(Some(&f)), Some(&f.graph))
+    };
+    assert_eq!(lit("color", serde_json::json!({})), Some(Vec3::new(0.0, 0.0, 4.0)));
+    assert_eq!(lit("quiet", serde_json::json!({"castsLight": false})), None);
+    let gray = crate::viewport::look::linear(0x202020, 1.0)[0];
+    assert_eq!(lit("value", serde_json::json!({})), Some(Vec3::splat(gray * 2.0)), "a value lights in the base color");
+    let plain =
+        super::super::material::Finish { emission_strength: 2.0, ..super::super::material::Finish::plain(0x202020) };
+    assert_eq!(radiance(&gpu(Some(&plain)), None), Some(Vec3::splat(gray * 2.0)));
+}

@@ -2790,14 +2790,15 @@ fn graph_rows(device: &wgpu::Device, rows: usize) -> wgpu::Buffer {
 /// The glowing bodies' boxes by body, built again only when the scene or what glows on it changed.
 fn emitters_of(bodies: &[GpuBody], overlay: &Overlay, revision: u64, kept: Boxes) -> Boxes {
     use std::hash::{Hash, Hasher};
-    let glow = |rows: &super::material::Rows| {
-        super::material::lights_others(rows).then(|| Vec3::new(rows[0][0], rows[0][1], rows[0][2]) * rows[1][2])
-    };
     let bits = |g: Vec3| g.to_array().map(f32::to_bits);
-    let faces_of = |i: usize| overlay.face_materials.get(i).map_or(&[][..], Vec::as_slice);
+    let faces_of = |i: usize| {
+        let graph = move |k: usize| overlay.face_graphs.get(i).and_then(|g| g.get(k));
+        let faces = overlay.face_materials.get(i).into_iter().flatten().enumerate();
+        faces.map(move |(k, (f, rows))| (*f, super::material::radiance(rows, graph(k))))
+    };
     let lit = |i: usize| {
-        let body = overlay.materials.get(i).and_then(glow);
-        (body.is_some() || faces_of(i).iter().any(|(_, rows)| glow(rows).is_some())).then_some(body)
+        let body = overlay.materials.get(i).and_then(|rows| super::material::radiance(rows, overlay.graphs.get(i)));
+        (body.is_some() || faces_of(i).any(|(_, glow)| glow.is_some())).then_some(body)
     };
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     revision.hash(&mut hasher);
@@ -2806,8 +2807,8 @@ fn emitters_of(bodies: &[GpuBody], overlay: &Overlay, revision: u64, kept: Boxes
         let Some(body) = lit(i) else { continue };
         any = true;
         (i, body.map(bits)).hash(&mut hasher);
-        for (f, rows) in faces_of(i) {
-            (f, glow(rows).map(bits)).hash(&mut hasher);
+        for (f, glow) in faces_of(i) {
+            (f, glow.map(bits)).hash(&mut hasher);
         }
     }
     if !any {
@@ -2821,8 +2822,7 @@ fn emitters_of(bodies: &[GpuBody], overlay: &Overlay, revision: u64, kept: Boxes
         .filter(|i| bodies[*i].index_count > 0)
         .filter_map(|i| {
             let body = lit(i)?;
-            let faces: std::collections::HashMap<u32, Option<Vec3>> =
-                faces_of(i).iter().map(|(f, rows)| (*f, glow(rows))).collect();
+            let faces: std::collections::HashMap<u32, Option<Vec3>> = faces_of(i).collect();
             let s = &*bodies[i].source;
             let tris = super::area_lights::glowing(&s.positions, &s.indices, &s.face_ids, |f| {
                 faces.get(&f).copied().unwrap_or(body)

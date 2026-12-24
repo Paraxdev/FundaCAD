@@ -1083,6 +1083,14 @@ pub fn lights_others(rows: &Rows) -> bool {
     glows(rows) && rows[3][3] < 0.5
 }
 
+/// The mean light a face sends on the scene around it, None when it sends none. A graph that drives the emission as a
+/// color lights in that color, however dark the material's own is.
+pub fn radiance(rows: &Rows, graph: Option<&super::shader_program::Program>) -> Option<glam::Vec3> {
+    use glam::Vec3;
+    let glow = graph.and_then(|g| g.1.mean(super::shader_mean::GLOW)).map(Vec3::from);
+    lights_others(rows).then(|| glow.unwrap_or(Vec3::new(rows[0][0], rows[0][1], rows[0][2]) * rows[1][2]))
+}
+
 #[derive(Default)]
 struct Cache {
     library: Option<Value>,
