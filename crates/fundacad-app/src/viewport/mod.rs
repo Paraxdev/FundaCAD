@@ -49,6 +49,9 @@ mod gizmo_revolve;
 #[path = "leave_hover_tests.rs"]
 mod leave_hover_tests;
 #[cfg(test)]
+#[path = "lit_takes_tests.rs"]
+mod lit_takes_tests;
+#[cfg(test)]
 #[path = "lit_whole_tests.rs"]
 mod lit_whole_tests;
 mod move_preview;
@@ -1235,20 +1238,28 @@ impl Viewport {
         }
         let face = (hit.body, hit.face, pushable);
         let whole_body = (hit.body, renderer::WHOLE, false);
-        if self.inspect_takes_click() || self.sketch_ui.picking {
+        // The face, unless the click would take the edge in reach instead.
+        let bare = self.picking.hover_edge.is_none().then_some(face);
+        if self.section_aiming() || self.sketch_ui.picking {
             return Some(face);
         }
+        if self.inspect_takes_click() {
+            return bare;
+        }
         if let Some(arm) = self.arm() {
-            return Some(if arm.kind == crate::selection::PickKind::Body { whole_body } else { face });
+            return match arm.kind {
+                crate::selection::PickKind::Body => Some(whole_body),
+                crate::selection::PickKind::Edge if arm.field == "axisRef" => bare,
+                crate::selection::PickKind::Edge => None,
+                _ => Some(face),
+            };
         }
         match self.picking.filter {
             crate::selection::Filter::Bodies => return Some(whole_body),
-            crate::selection::Filter::Faces => return Some(face),
+            crate::selection::Filter::Faces => return bare,
             crate::selection::Filter::Auto => {}
         }
-        if self.picking.hover_edge.is_some() {
-            return None;
-        }
+        bare?;
         let id = &self.scene.bodies[hit.body].source.id;
         let whole = crate::selection::takes_body(&self.picking.selection, id, false) && !self.dwelt_on(id);
         Some(if whole { whole_body } else { face })
