@@ -583,7 +583,10 @@ impl Render for Shell {
                         .into_any_element()
                 }),
             });
-        let popup = self.popup_card(t, window, cx);
+        // The value box floats over the model and counts as part of it for F6, though it draws above the cards.
+        let popup = self
+            .popup_card(t, window, cx)
+            .map(|p| div().absolute().size_full().key_context(regions::context(Region::Model)).child(p));
         let prompt =
             tool_chrome::current(self.viewport.read(cx), cx).map(|c| tool_chrome::pill::pill(t, &c, stage_w(window)));
         if prompt.is_none() {

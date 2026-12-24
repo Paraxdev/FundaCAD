@@ -184,6 +184,10 @@ fn focus(region: Region, window: &mut Window, cx: &mut App) {
     let r = cx.default_global::<Regions>();
     r.handles.insert(region, handle.clone());
     r.ringed = Some(region);
+    // These hold the keys without the focus, so moving it would not end them.
+    super::render_dock::shader_editor::close_menus(cx);
+    super::render_dock::value_field::commit(cx);
+    crate::ui::select::close_open(cx);
     window.focus(&handle, cx);
     window.refresh();
 }

@@ -279,6 +279,16 @@ pub fn close(cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// Closes the add menu and the choice list, whichever is open.
+pub fn close_menus(cx: &mut App) {
+    if menu_open(cx) {
+        let e = cx.global_mut::<Editor>();
+        e.menu = None;
+        e.choice = None;
+        cx.refresh_windows();
+    }
+}
+
 /// Closes the editor and forgets every graph's view state, for a document whose ids mean other nodes.
 pub fn forget_document(cx: &mut App) {
     drop_pending();

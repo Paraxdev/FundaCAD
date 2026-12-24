@@ -275,7 +275,11 @@ fn predicate(row: &Shortcut) -> String {
     };
     let combo = row.combo.as_ref();
     // A focused field keeps every key but the fixed Ctrl ones (save, palette) and the Ctrl digit views, as in FundaCAD 1.
-    let through = combo.is_some_and(|c| c.ctrl && (row.fixed || c.key.chars().all(|k| k.is_ascii_digit())));
+    let through = combo.is_some_and(|c| match row.action {
+        // FundaCAD 1's regionStep: these leave a field too, unless their key is a character it would type.
+        "region-next" | "region-prev" => c.ctrl || (c.key.chars().count() > 1 && c.key != "space"),
+        _ => c.ctrl && (row.fixed || c.key.chars().all(|k| k.is_ascii_digit())),
+    });
     let list = if combo.is_some_and(typed_ahead) { format!(" && !{TYPES_AHEAD}") } else { String::new() };
     format!("{ctx}{}{list} && !{MODAL}", if through { "" } else { " && !Input" })
 }

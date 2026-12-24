@@ -1,13 +1,16 @@
 use std::sync::Arc;
 
 use fundacad_client::Body;
+use glam::Vec3;
 use gpui::{point, px, size, AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
 use std::prelude::v1::test;
 
 use super::{current, next, Panel, Region};
 use crate::commands::{self, run};
+use crate::selection::Pick;
 use crate::shell::Shell;
 use crate::viewport::inspecting::Card;
+use crate::viewport::scene::tests::block;
 use crate::viewport::Viewport;
 
 pub(in crate::shell) type Opened<'a> = (Entity<Viewport>, Entity<Shell>, &'a mut VisualTestContext);
@@ -147,6 +150,53 @@ fn an_open_panel_joins_the_walk_and_a_closed_one_is_skipped() {
     assert_eq!(press(cx, "f6"), Some(Region::Model), "Items is folded away");
     assert_eq!(go(cx, "go-items"), Some(Region::Items), "Go to brings it back");
     assert!(cx.update(|_, cx| !shell.read(cx).view_ctl.items_hidden));
+}
+
+/// Extrude on a slanted block's face, its value box focused.
+fn in_a_value_box(app: &mut TestAppContext) -> Option<Opened<'_>> {
+    let lid = Body { id: "a".into(), ..block(Vec3::new(3.5, -7.25, 1.5), Vec3::new(9., 4., 2.5), "ex1") };
+    let (v, shell, cx) = with_bodies(app, crate::files::new_document(), vec![lid])?;
+    let face = Pick::Face { body: "a".into(), face: 0, point: [3.5, -7., 2.5], normal: [0., 0., 1.] };
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(vec![face], cx)));
+    go(cx, "extrude");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(typing(cx), "the value box has the keyboard");
+    Some((v, shell, cx))
+}
+
+fn typing(cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, _| window.context_stack().iter().any(|c| c.contains("Input")))
+}
+
+#[test]
+fn f6_leaves_a_value_box_from_the_model_it_floats_over_and_keeps_what_was_typed() {
+    for (key, to) in [("f6", Region::History), ("shift-f6", Region::Items)] {
+        let mut app = TestAppContext::single();
+        let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
+        assert_eq!(at(cx), Some(Region::Model), "the box counts as the model");
+        cx.simulate_keystrokes("7 . 5");
+        assert_eq!((press(cx, key), typing(cx)), (Some(to), false), "{key}");
+        assert!(cx.debug_bounds("ring").is_some(), "{key}");
+        let distance = cx.read(|cx| v.read(cx).doc().unwrap()["features"][0]["distance"].as_f64());
+        assert_eq!(distance, Some(7.5), "{key}");
+    }
+}
+
+#[test]
+fn leaving_by_key_sets_an_open_value_of_the_render_rows() {
+    use crate::shell::render_dock::value_field;
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    let set = std::rc::Rc::new(std::cell::Cell::new(None));
+    let took = set.clone();
+    let done = cx.update(|window, cx| {
+        let commit = std::rc::Rc::new(move |v, _: &mut gpui::App| took.set(Some(v)));
+        value_field::begin(value_field::Entry::new("roughness", "0.35".into(), (0., 1.), commit), cx);
+        run("region-next", window, cx);
+        value_field::active(cx).is_none()
+    });
+    assert_eq!((done, set.get()), (true, Some(0.35)));
 }
 
 #[test]
