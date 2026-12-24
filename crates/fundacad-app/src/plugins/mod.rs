@@ -11,6 +11,8 @@ pub mod features;
 pub mod forms;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod gamepad;
+#[cfg(test)]
+mod gears;
 pub mod logic;
 pub mod manager;
 pub mod manifest;
@@ -104,7 +106,7 @@ const NATIVES: &[Native] = &[
 ];
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
-pub const RAIL_TOOLS: &[&str] = &["texture", "node-body", "fasteners"];
+pub const RAIL_TOOLS: &[&str] = &["texture", "node-body", "fasteners", "gear"];
 
 /// A package command that keeps the id a rail tool or a native command had, so the rail, palette and shortcuts
 /// find it: (plugin id, its command, that id).
@@ -112,6 +114,7 @@ pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[
     ("FundaCAD.Texture", "texture", "texture"),
     ("FundaCAD.Screws", "fasteners", "fasteners"),
     ("FundaCAD.Organic", "node-body", "node-body"),
+    ("FundaCAD.Gears", "gear", "gear"),
     ("FundaCAD.PrintToolbox", "print-teardrop", "print-teardrop"),
     ("FundaCAD.PrintToolbox", "print-roof-bridge", "print-roof-bridge"),
     ("FundaCAD.PrintToolbox", "print-counterbore-bridge", "print-counterbore-bridge"),

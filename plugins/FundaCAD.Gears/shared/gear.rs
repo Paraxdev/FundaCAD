@@ -49,6 +49,43 @@ pub struct Options {
     pub mate: Option<(f64, f64)>,
 }
 
+/// A `gear` feature's fields as either side of the plugin holds them, a missing one read as `default` or the first
+/// of `choices`.
+pub trait Read {
+    fn num(&self, key: &str, default: f64) -> Result<f64, String>;
+    fn flag(&self, key: &str, default: bool) -> Result<bool, String>;
+    fn choice(&self, key: &str, choices: &[&'static str]) -> Result<&'static str, String>;
+}
+
+impl Options {
+    pub fn read(f: &impl Read) -> Result<Options, String> {
+        let tooth = match f.choice("tooth", &["straight", "helical", "herringbone"])? {
+            "helical" => Tooth::Helical,
+            "herringbone" => Tooth::Herringbone,
+            _ => Tooth::Straight,
+        };
+        Ok(Options {
+            ring: f.choice("gear", &["outer", "ring"])? == "ring",
+            module: f.num("module", 2.0)?,
+            teeth: f.num("teeth", 20.0)?,
+            width: f.num("width", 10.0)?,
+            pressure_angle: f.num("pressureAngle", 20.0)?,
+            tooth,
+            helix_angle: f.num("helixAngle", 20.0)?,
+            left_hand: f.choice("hand", &["right", "left"])? == "left",
+            backlash: f.num("backlash", 0.2)?,
+            auto_shift: f.flag("autoShift", true)?,
+            shift: f.num("shift", 0.0)?,
+            rim: f.num("rim", 4.0)?,
+            mate: if f.flag("mate", false)? {
+                Some((f.num("mateTeeth", 30.0)?, f.num("mateAngle", 0.0)?))
+            } else {
+                None
+            },
+        })
+    }
+}
+
 /// Lengths and angles all the gears of one pair share, across the axis.
 #[derive(Clone, Copy)]
 struct Basis {

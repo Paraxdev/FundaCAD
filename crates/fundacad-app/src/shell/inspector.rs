@@ -574,6 +574,7 @@ impl Shell {
         let field_id = SharedString::from(format!("inspector-field:{}", n.field));
         let field = text(t, FS_SMALL)
             .id(field_id.clone())
+            .debug_selector(|| field_id.to_string())
             .w(px(120.))
             .h(px(32.))
             .flex_none()

@@ -48,6 +48,7 @@ nav = [
     "plugins/index.md",
     "plugins/extra-parameters.md",
     "plugins/screws.md",
+    "plugins/gears.md",
     "plugins/texture.md",
     "plugins/organic.md",
     "plugins/print-toolbox.md",

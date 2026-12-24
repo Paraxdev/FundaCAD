@@ -18,7 +18,7 @@ pub enum Item {
     Tool(ToolItem),
     /// Splits the flyout into its next card.
     Gap,
-    /// One row in the flyout that opens its children as a second column.
+    /// One row in the flyout that opens its children as a second column, or the tool itself while it has only one.
     Family {
         id: &'static str,
         label: &'static str,
@@ -203,6 +203,12 @@ pub const MODEL: &[Group] = &[
             one("insert-document", "tool.insertDocument", "insertDocument"),
             one("insert-reference-image", "tool.insertReferenceImage", "refImage"),
             one("fasteners", "screws.tool.fasteners", "screws/fasteners"),
+            Item::Family {
+                id: "gears",
+                label: "tool.family.gears",
+                glyph: "gears/gear",
+                children: &[tool("gear", "gears.tool.gear", "gears/gear")],
+            },
             Item::Gap,
             Item::Family {
                 id: "light",

@@ -16,26 +16,7 @@ struct Cut {
 }
 
 pub fn build(f: &Fields) -> Result<(), String> {
-    let tooth = match f.choice("tooth", &["straight", "helical", "herringbone"])? {
-        "helical" => Tooth::Helical,
-        "herringbone" => Tooth::Herringbone,
-        _ => Tooth::Straight,
-    };
-    let o = Options {
-        ring: f.choice("gear", &["outer", "ring"])? == "ring",
-        module: f.num("module", 2.0)?,
-        teeth: f.num("teeth", 20.0)?,
-        width: f.num("width", 10.0)?,
-        pressure_angle: f.num("pressureAngle", 20.0)?,
-        tooth,
-        helix_angle: f.num("helixAngle", 20.0)?,
-        left_hand: f.choice("hand", &["right", "left"])? == "left",
-        backlash: f.num("backlash", 0.2)?,
-        auto_shift: f.flag("autoShift", true)?,
-        shift: f.num("shift", 0.0)?,
-        rim: f.num("rim", 4.0)?,
-        mate: if f.flag("mate", false)? { Some((f.num("mateTeeth", 30.0)?, f.num("mateAngle", 0.0)?)) } else { None },
-    };
+    let o = Options::read(f)?;
     let pair = maths::pair(&o)?;
     let shaft = Shaft::read(f)?;
     if !o.ring {
@@ -45,7 +26,7 @@ pub fn build(f: &Fields) -> Result<(), String> {
         shaft.fits(m.wheel.root, "the mate")?;
     }
     let stand = Stand::read(f, "Gear")?;
-    let cut = Cut { tooth, width: o.width, rim: o.rim };
+    let cut = Cut { tooth: o.tooth, width: o.width, rim: o.rim };
 
     let (gear, name) = if o.ring {
         (cut.ring(&pair.gear)?, "Ring gear")

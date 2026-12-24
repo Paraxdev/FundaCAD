@@ -173,6 +173,7 @@ pub fn model_rail(hint: Hint) -> Vec<Entry> {
             .map(|(i, item)| match item {
                 Item::Tool(t) => Entry::Tool(tool(t, hint)),
                 Item::Gap => Entry::Gap(format!("gap:{}:{i}", g.label).into()),
+                Item::Family { children: [only], .. } => Entry::Tool(tool(only, hint)),
                 Item::Family { id, label, glyph, children } => {
                     Entry::Family(variants(id, label, glyph, children, hint))
                 }

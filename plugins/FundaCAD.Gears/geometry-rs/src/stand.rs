@@ -2,7 +2,7 @@
 
 use crate::fields::Fields;
 use crate::fundacad::plugin::types::{BooleanOp, Surface, Vec3};
-use crate::maths::{self, Bore};
+use crate::maths::{self, Bore, Read};
 use crate::{feature, kernel, Shape};
 
 const Z: Vec3 = (0.0, 0.0, 1.0);

@@ -44,7 +44,7 @@ fn no_flyout_runs_long_and_gaps_only_sit_between_cards() {
         assert!(!g.items.windows(2).any(|w| matches!(w, [Item::Gap, Item::Gap])), "{}", g.label);
         for i in g.items {
             if let Item::Family { children, .. } = i {
-                assert!(children.len() >= 2 && children.len() <= 8, "{}", g.label);
+                assert!(!children.is_empty() && children.len() <= 8, "{}", g.label);
             }
         }
     }

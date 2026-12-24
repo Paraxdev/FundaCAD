@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "hostApi": "1.1",
+  "hostApi": "1.5",
   "id": "FundaCAD.Gears",
   "name": "Gears",
   "version": "1.0.0",
@@ -15,6 +15,7 @@
     "gear"
   ],
   "geometryWasm": "geometry.wasm",
+  "logic": "logic.wasm",
   "translations": {
     "de": {
       "name": "Zahnräder",

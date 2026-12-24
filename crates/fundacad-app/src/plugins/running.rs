@@ -744,6 +744,26 @@ fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
     )
 }
 
+/// The open panel's surface and tree, for tests.
+#[cfg(test)]
+pub(super) fn open_panel(cx: &App) -> Option<(String, Rc<ui_tree::Node>)> {
+    let (id, surface) = cx.try_global::<OpenPanel>()?.0.clone()?;
+    let tree = running(cx, &id)?.tree(&surface)?;
+    Some((surface, tree))
+}
+
+/// Sends the package `id` a change of one of its settings, as its row in Preferences does.
+#[cfg(test)]
+pub(super) fn change_setting(id: &str, node: &str, value: Value, cx: &mut App) {
+    let e = UiEvent {
+        surface: SETTINGS_SURFACE.into(),
+        node: node.into(),
+        action: "change".into(),
+        value: value.to_string(),
+    };
+    send(&running(cx, id).expect("it runs"), Event::Ui(e), cx);
+}
+
 fn start_tool(r: &Running, ty: &str, cx: &mut App) {
     if !may_start(&r.feature_types, ty) {
         return log::warn!("plugin {}: tool.start({ty}) names a feature type it does not declare", r.id);

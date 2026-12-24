@@ -259,6 +259,18 @@ mod model {
     }
 
     #[test]
+    fn a_family_of_one_tool_is_that_tool_and_goes_with_it() {
+        let none = |_: &str| None;
+        let gear = |rail: &[Entry]| {
+            let insert = find(rail, "Insert").unwrap();
+            insert.items.iter().filter(|e| matches!(e, Entry::Tool(t) if t.action == "gear")).count()
+        };
+        let rail = model_rail(&none);
+        assert_eq!((gear(&rail), find(&rail, "fam:gears").is_none()), (1, true));
+        assert_eq!(gear(&without(rail, &|a| a == "gear")), 0);
+    }
+
+    #[test]
     fn primitive_is_one_variants_family_inside_create() {
         let none = |_: &str| None;
         let rail = model_rail(&none);

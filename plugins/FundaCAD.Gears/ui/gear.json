@@ -1,0 +1,342 @@
+{
+  "type": "column",
+  "id": "root",
+  "label": "tool.gear",
+  "form": {
+    "glyph": "gears/gear",
+    "reopens": true,
+    "standsAlone": true
+  },
+  "children": [
+    {
+      "type": "target",
+      "id": "face",
+      "field": "face",
+      "label": "field.face",
+      "pick": "faces",
+      "min": 0,
+      "max": 1,
+      "empty": "field.face.none",
+      "hint": "field.face.hint"
+    },
+    {
+      "type": "choice",
+      "id": "gear",
+      "field": "gear",
+      "label": "field.gear",
+      "options": [
+        {
+          "value": "outer",
+          "label": "field.gear.outer"
+        },
+        {
+          "value": "ring",
+          "label": "field.gear.ring"
+        }
+      ],
+      "default": "outer"
+    },
+    {
+      "type": "choice",
+      "id": "tooth",
+      "field": "tooth",
+      "label": "field.tooth",
+      "options": [
+        {
+          "value": "straight",
+          "label": "field.tooth.straight"
+        },
+        {
+          "value": "helical",
+          "label": "field.tooth.helical"
+        },
+        {
+          "value": "herringbone",
+          "label": "field.tooth.herringbone"
+        }
+      ],
+      "default": "straight"
+    },
+    {
+      "type": "choice",
+      "id": "hand",
+      "field": "hand",
+      "label": "field.hand",
+      "options": [
+        {
+          "value": "right",
+          "label": "field.hand.right"
+        },
+        {
+          "value": "left",
+          "label": "field.hand.left"
+        }
+      ],
+      "default": "right",
+      "visibleWhen": {
+        "field": "tooth",
+        "is": [
+          "helical",
+          "herringbone"
+        ]
+      }
+    },
+    {
+      "type": "toggle",
+      "id": "mate",
+      "field": "mate",
+      "label": "field.mate",
+      "default": false
+    },
+    {
+      "type": "toggle",
+      "id": "autoShift",
+      "field": "autoShift",
+      "label": "field.autoShift",
+      "default": true
+    },
+    {
+      "type": "number",
+      "id": "module",
+      "field": "module",
+      "label": "field.module",
+      "kind": "length",
+      "positive": true,
+      "default": 2,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "teeth",
+      "field": "teeth",
+      "label": "field.teeth",
+      "kind": "count",
+      "min": 5,
+      "max": 200,
+      "step": 1,
+      "default": 20,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "mateTeeth",
+      "field": "mateTeeth",
+      "label": "field.mateTeeth",
+      "kind": "count",
+      "min": 5,
+      "max": 200,
+      "step": 1,
+      "default": 30,
+      "bindable": true,
+      "visibleWhen": {
+        "field": "mate",
+        "is": [
+          true
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "width",
+      "field": "width",
+      "label": "field.width",
+      "kind": "length",
+      "positive": true,
+      "default": 10,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "helixAngle",
+      "field": "helixAngle",
+      "label": "field.helixAngle",
+      "kind": "angle",
+      "positive": true,
+      "max": 45,
+      "default": 20,
+      "bindable": true,
+      "visibleWhen": {
+        "field": "tooth",
+        "is": [
+          "helical",
+          "herringbone"
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "rim",
+      "field": "rim",
+      "label": "field.rim",
+      "kind": "length",
+      "positive": true,
+      "default": 4,
+      "bindable": true,
+      "visibleWhen": {
+        "field": "gear",
+        "is": [
+          "ring"
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "bore",
+      "field": "bore",
+      "label": "field.bore",
+      "kind": "length",
+      "min": 0,
+      "default": 0,
+      "bindable": true,
+      "visibleWhen": {
+        "any": [
+          {
+            "field": "gear",
+            "is": [
+              "outer"
+            ]
+          },
+          {
+            "field": "mate",
+            "is": [
+              true
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "boreClearance",
+      "field": "boreClearance",
+      "label": "field.boreClearance",
+      "kind": "length",
+      "min": 0,
+      "default": 0.2,
+      "bindable": true,
+      "visibleWhen": {
+        "any": [
+          {
+            "field": "gear",
+            "is": [
+              "outer"
+            ]
+          },
+          {
+            "field": "mate",
+            "is": [
+              true
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "flatDepth",
+      "field": "flatDepth",
+      "label": "field.flatDepth",
+      "kind": "length",
+      "min": 0,
+      "default": 0,
+      "bindable": true,
+      "visibleWhen": {
+        "any": [
+          {
+            "field": "gear",
+            "is": [
+              "outer"
+            ]
+          },
+          {
+            "field": "mate",
+            "is": [
+              true
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "backlash",
+      "field": "backlash",
+      "label": "field.backlash",
+      "kind": "length",
+      "min": 0,
+      "default": 0.2,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "pressureAngle",
+      "field": "pressureAngle",
+      "label": "field.pressureAngle",
+      "kind": "angle",
+      "min": 10,
+      "max": 35,
+      "default": 20,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "shift",
+      "field": "shift",
+      "label": "field.shift",
+      "kind": "count",
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "mateAngle",
+      "field": "mateAngle",
+      "label": "field.mateAngle",
+      "kind": "angle",
+      "default": 0,
+      "bindable": true,
+      "visibleWhen": {
+        "field": "mate",
+        "is": [
+          true
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "angle",
+      "field": "angle",
+      "label": "field.angle",
+      "kind": "angle",
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "offsetX",
+      "field": "offsetX",
+      "label": "field.offsetX",
+      "kind": "length",
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "offsetY",
+      "field": "offsetY",
+      "label": "field.offsetY",
+      "kind": "length",
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "lift",
+      "field": "lift",
+      "label": "field.lift",
+      "kind": "length",
+      "default": 0,
+      "bindable": true
+    }
+  ]
+}

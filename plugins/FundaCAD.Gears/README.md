@@ -8,6 +8,10 @@ name, and a fillet or a boolean after it follows an edit.
 The `gear` feature's fields and their defaults are listed for agents in
 `crates/fundacad-mcp/src/schema.json`.
 
+The tool is in the rail under Insert. While it runs, a panel beside the card
+reads out the center distance, the diameters and the shift used. The plugin's
+settings hold the backlash and bore clearance a new gear starts with.
+
 - Module and pressure angle are measured across the tooth.
 - `backlash` is the play of the pair in all, half of it on each gear.
 - A small gear is shifted outwards by itself so its teeth are not undercut.
@@ -27,7 +31,7 @@ The `gear` feature's fields and their defaults are listed for agents in
 
 | grant | what it does with it |
 | --- | --- |
-| `document.read` | reads the gear's own values and the face it stands on |
+| `document.read` | reads the gear's own values, the parameters they name and the face it stands on |
 | `document.write` | adds the gear to your history |
 
 It reads no files, writes no files, and reaches no network.
@@ -41,7 +45,11 @@ It reads no files, writes no files, and reaches no network.
 | `geometry-rs/src/fields.rs` | the feature's values with their defaults |
 | `geometry-rs/src/stand.rs` | where a part stands, and the hole for its shaft |
 | `geometry-rs/src/gear.rs` | the outline as a solid, the ring and the mate |
+| `ui/gear.json` | the tool's card |
+| `logic-rs/src/lib.rs` | starts the tool, opens the panel, keeps the saved clearances |
+| `logic-rs/src/values.rs` | the running step's values, a bound one read from its parameter |
+| `logic-rs/src/panel.rs` | the sizes in the panel |
 
-`shared/` is mounted with `#[path]`, so a window side crate can read the same
-numbers the solid is built from. Build with
+`shared/` is mounted with `#[path]`, so the panel reads the same numbers the
+solid is built from. Build with
 `python scripts/build-plugin-wasm.py FundaCAD.Gears`.
