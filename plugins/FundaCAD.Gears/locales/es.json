@@ -38,7 +38,7 @@
   "panel.outside": "Diámetro exterior",
   "panel.pitch": "Diámetro primitivo",
   "panel.ring": "Corona",
-  "panel.shift": "Desplazamiento",
+  "panel.shift": "Desplazamiento del perfil",
   "panel.title": "Medidas del engranaje",
   "panel.unbuilt": "Las medidas aparecen cuando el engranaje se puede construir.",
   "settings.backlash": "Juego entre dientes",
