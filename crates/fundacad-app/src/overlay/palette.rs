@@ -7,9 +7,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use super::{score, Overlay};
 use crate::commands;
 use crate::motion::{self, Paint};
-use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, S_5};
+use crate::theme::{inner_radius, Rgb, Theme, FLOAT_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, S_5};
 use crate::ui::text;
-use crate::ui::tokens::Z_MODAL;
+use crate::ui::tokens::{BORDER, Z_MODAL};
 
 actions!(palette, [Up, Down, Pick, Close]);
 
@@ -132,7 +132,8 @@ impl Overlay {
                 .gap(px(S_3))
                 .px(px(S_4))
                 .py(px(S_3))
-                .rounded(px(FLOAT_CHIP_RADIUS))
+                .rounded(px(inner_radius(FLOAT_RADIUS, S_1 + BORDER)))
+                .squircle()
                 .cursor_pointer()
                 .child(div().flex_1().child(hit.label))
                 .child(text(t, 11.).text_color(t.text_mute).child(hit.group.to_uppercase()))
@@ -152,6 +153,7 @@ impl Overlay {
                 .flex()
                 .flex_col()
                 .rounded(px(FLOAT_RADIUS))
+                .squircle()
                 .bg(t.panel_2)
                 .border_1()
                 .border_color(t.line_strong)

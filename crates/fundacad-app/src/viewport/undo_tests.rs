@@ -154,3 +154,65 @@ fn the_mark_moves_down_as_the_limit_drops_old_steps() {
     assert_eq!(u.undo(doc(1001)), Some(doc(1000)));
     assert_eq!(u.undo(doc(1000)), None);
 }
+
+fn redoable() -> UndoStack {
+    let mut u = UndoStack::default();
+    u.record(doc(0), None, None);
+    assert_eq!(u.undo(doc(1)), Some(doc(0)));
+    u
+}
+
+#[test]
+fn a_step_taken_back_at_once_brings_the_redo_back() {
+    let mut u = redoable();
+    u.record(doc(0), Some("a".into()), None);
+    assert_eq!(u.take_open("b"), None);
+    assert!(!u.can_redo());
+    assert_eq!(u.take_open("a"), Some(doc(0)));
+    assert_eq!(u.redo(doc(0)), Some(doc(1)));
+
+    let mut u = redoable();
+    u.record(doc(0), Some("a".into()), None);
+    u.close();
+    u.amend("a", true, |_| panic!("no step came after it"));
+    assert!(!u.can_undo());
+    assert_eq!(u.redo(doc(0)), Some(doc(1)));
+}
+
+#[test]
+fn a_session_cannot_redo_past_its_start_after_a_step_taken_back() {
+    let mut u = redoable();
+    u.hold();
+    u.record(doc(0), Some("a".into()), None);
+    u.take_open("a");
+    assert!(!u.can_redo());
+    u.release();
+    assert!(u.can_redo());
+
+    let mut u = redoable();
+    u.record(doc(0), Some("a".into()), None);
+    u.hold();
+    u.amend("a", true, |_| ());
+    assert!(!u.can_undo() && !u.can_redo());
+}
+
+#[test]
+fn a_step_amended_under_later_ones_leaves_no_trace_of_what_it_did() {
+    let steps = || {
+        let mut u = redoable();
+        u.record(doc(0), Some("a".into()), None);
+        u.record(doc(9), None, None);
+        u.record(doc(9), None, None);
+        u
+    };
+    let mut u = steps();
+    u.amend("a", true, |d| *d = doc(0));
+    assert_eq!([u.undo(doc(5)), u.undo(doc(0)), u.undo(doc(0))], [Some(doc(0)), Some(doc(0)), None]);
+    let mut u = steps();
+    u.amend("a", false, |d| *d = doc(3));
+    let back = [u.undo(doc(5)), u.undo(doc(3)), u.undo(doc(3)), u.undo(doc(0))];
+    assert_eq!(back, [Some(doc(3)), Some(doc(3)), Some(doc(0)), None]);
+    let mut u = steps();
+    u.amend("b", true, |_| panic!("no such step"));
+    assert_eq!(u.undo(doc(5)), Some(doc(9)));
+}

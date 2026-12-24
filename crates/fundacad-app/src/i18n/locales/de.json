@@ -4160,6 +4160,8 @@
   "viewport.push.chosen": "Ziehen an {name} ändert {var}, erneut ziehen",
   "viewport.push.snapFace": "auf einer Fläche",
   "viewport.push.snapGrid": "auf dem Raster",
+  "viewport.push.stayed": "Die Fläche blieb, wo sie war: {why}",
+  "viewport.push.wentBack": "Die Fläche ging dorthin zurück, wo der Aufbau zuletzt gelang: {why}",
   "viewport.pushing": "eine Fläche wird geschoben",
   "viewport.status.pressPull": "ziehen, um diese Fläche per Drücken/Ziehen zu ändern",
   "viewport.status.push": "ziehen, um {grip} zu verschieben ({mm, number} mm)",

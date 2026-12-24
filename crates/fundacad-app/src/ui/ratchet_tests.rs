@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-const LIMIT: usize = 441;
+const LIMIT: usize = 425;
 
 fn literals(src: &str) -> usize {
     let b = src.as_bytes();

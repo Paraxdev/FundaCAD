@@ -14,7 +14,7 @@ use super::Shell;
 use crate::i18n::{t as text_of, tr};
 use crate::motion::{self, layer};
 use crate::shell::modal::note;
-use crate::theme::{Theme, FS_BODY, FS_MICRO, FS_SMALL, R_MD, S_1, S_2, S_3, W_MEDIUM, W_SEMIBOLD};
+use crate::theme::{Theme, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_SM, S_1, S_2, S_3, W_MEDIUM, W_SEMIBOLD};
 use crate::ui::field::Kind;
 use crate::ui::tokens::{css_shadow, BAR, FS_12, FS_14};
 use crate::ui::{icon, text, Button, Choice, Control as _, Field, Segmented, Select};
@@ -263,7 +263,7 @@ impl Shell {
             .h(px(t.hit(FS_12 * 2.)))
             .px(px(S_1))
             .mx(px(-S_1))
-            .rounded(px(S_2))
+            .rounded(px(R_SM))
             .squircle()
             .cursor_pointer()
             .tab_index(0)

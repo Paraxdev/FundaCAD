@@ -25,7 +25,7 @@ use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
 
 use crate::motion::{hover_wash, Transition, Wash};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, R_SM, R_XS, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, R_SM, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{icon, text};
 
 /// The caret in a chip's lower right corner that says a click opens a menu.
@@ -47,7 +47,7 @@ const INPUT_H: f32 = 22.;
 const GROUP_GAP: f32 = 4.;
 // FC1 .dim-input: chip padding 3, field and button radius 7, field padding 0 3 0 5, option label 11.
 const CHIP_PAD: f32 = 3.;
-const BTN_R: f32 = 7.;
+const BTN_R: f32 = inner_radius(FLOAT_CHIP_RADIUS, CHIP_PAD);
 const FIELD_PL: f32 = 5.;
 const OPT_TEXT: f32 = 11.;
 /// The input's floor and cap, it grows with what is typed as FundaCAD 1's sizeToContent.
@@ -382,6 +382,7 @@ impl ValuePopup {
                 .border_1()
                 .border_color(t.error)
                 .rounded(px(R_SM))
+                .squircle()
                 .shadow(t.shadow_2.clone())
                 .child(why)
         });
@@ -428,7 +429,7 @@ fn focus(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
 /// `.dim-btn`: a plain 24 px cell on the box's own fill, washed under the pointer.
 fn button(t: &Theme, id: ElementId) -> Stateful<Div> {
     let _ = t;
-    div().id(id).flex_none().flex().items_center().h(px(BTN_W)).rounded(px(BTN_R)).cursor_pointer()
+    div().id(id).flex_none().flex().items_center().h(px(BTN_W)).rounded(px(BTN_R)).squircle().cursor_pointer()
 }
 
 /// `.dim-field`: NAME [value] unit, flat on the box's own fill, the name in micro bold.
@@ -447,7 +448,8 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
                 .flex()
                 .items_center()
                 .px(px(S_1))
-                .rounded(px(R_XS))
+                .rounded(px(inner_radius(BTN_R, 1.)))
+                .squircle()
                 .bg(t.field_bg)
                 .border_1()
                 .border_color(transparent_black())
@@ -462,7 +464,8 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
             .flex()
             .items_center()
             .px(px(S_1))
-            .rounded(px(R_XS))
+            .rounded(px(inner_radius(BTN_R, 1.)))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .border_color(if f.active { Hsla::from(t.accent) } else { transparent_black() })
@@ -481,6 +484,7 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
         .pl(px(FIELD_PL))
         .pr(px(CHIP_PAD))
         .rounded(px(BTN_R))
+        .squircle()
         .font_weight(FontWeight::BOLD)
         .text_color(t.text_mute)
         .child(name)

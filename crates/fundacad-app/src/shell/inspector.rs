@@ -14,7 +14,8 @@ use crate::document::Param;
 use crate::i18n::{self, tr};
 use crate::inspector::{self as model, ChoiceRow, Kind, NumRow, Row, Rule};
 use crate::motion::{self, mix, Transition};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_MD, R_PILL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::ui::tokens::BORDER;
 use crate::ui::{icon, text};
 
 #[derive(Default)]
@@ -408,6 +409,7 @@ impl Shell {
                     .px(px(S_2))
                     .py(px(S_1 + S_0))
                     .rounded(px(FLOAT_CHIP_RADIUS))
+                    .squircle()
                     .bg(c.fade(0.12))
                     .child(icon(if *warning { "warning" } else { "error" }, 14., c).flex_none().mt(px(1.)))
                     .child(text(t, FS_SMALL).flex_1().min_w_0().text_color(t.text).child(words.clone()))
@@ -441,7 +443,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .overflow_hidden()
-                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .rounded(px(R_LG))
+                    .squircle()
                     .bg(t.field_bg)
                     .border_1()
                     .border_color(t.control_edge)
@@ -509,7 +512,8 @@ impl Shell {
             .px(px(S_3))
             .flex()
             .items_center()
-            .rounded(px(FLOAT_CHIP_RADIUS))
+            .rounded(px(R_LG))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .child(shown);
@@ -539,7 +543,8 @@ impl Shell {
             .items_center()
             .justify_between()
             .gap(px(S_1))
-            .rounded(px(FLOAT_CHIP_RADIUS))
+            .rounded(px(R_LG))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .border_color(if open { t.accent } else { t.control_edge })
@@ -561,7 +566,8 @@ impl Shell {
                 .id(ElementId::Name(format!("option:{key}:{n}").into()))
                 .px(px(S_2))
                 .py(px(S_1))
-                .rounded(px(R_MD))
+                .rounded(px(inner_radius(FLOAT_CHIP_RADIUS, S_1 + BORDER)))
+                .squircle()
                 .text_color(t.text)
                 .child(o.label.clone());
             let bg = ElementId::Name(format!("option-bg:{key}:{n}").into());
@@ -579,6 +585,7 @@ impl Shell {
             .gap(px(S_0))
             .p(px(S_1))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .bg(t.raised)
             .border_1()
             .border_color(t.line)
@@ -626,7 +633,8 @@ impl Shell {
             .flex()
             .items_center()
             .justify_between()
-            .rounded(px(FLOAT_CHIP_RADIUS))
+            .rounded(px(R_LG))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .child(shown)
@@ -668,6 +676,7 @@ fn switch(t: &Theme, id: ElementId, on: bool) -> Transition<Stateful<Div>> {
                 .left(px(2. + 16. * m.on))
                 .size(px(14.))
                 .rounded(px(R_PILL))
+                .squircle()
                 .bg(mix(knob_off, knob_on, m.on)),
         )
     })

@@ -20,7 +20,7 @@ use super::value_field;
 use super::Shell;
 use crate::i18n::t as t_;
 use crate::motion;
-use crate::theme::{Rgb, Theme, FLOAT_RADIUS, R_SM, S_0, S_1, S_2, S_3};
+use crate::theme::{inner_radius, Rgb, Theme, FLOAT_RADIUS, R_PILL, R_SM, S_0, S_1, S_2, S_3};
 use crate::ui::button::Size as ButtonSize;
 use crate::ui::choice_list::{Choice, ChoiceList};
 use crate::ui::colour_picker::ColourPicker;
@@ -1095,6 +1095,7 @@ pub fn field_look(t: &Theme, hover: bool) -> Look {
     let s = if hover { Status::HOVER } else { Status::REST };
     let mut l = field::look(t, field::Kind::Param, field::Check::Fine, s);
     l.radius = R_SM;
+    l.squircle = true;
     l.text = FS_11;
     l
 }
@@ -1332,9 +1333,9 @@ fn track(t: &Theme, z: f32, frac: f32) -> Div {
             div()
                 .w_full()
                 .h(px(TRACK_H * z))
-                .rounded(px(TRACK_H * z))
+                .rounded(px(R_PILL))
                 .bg(t.line)
-                .child(div().h_full().w(relative(frac)).rounded(px(TRACK_H * z)).bg(t.accent)),
+                .child(div().h_full().w(relative(frac)).rounded(px(R_PILL)).bg(t.accent)),
         )
         .child(
             div()
@@ -1370,7 +1371,7 @@ fn preview_band(t: &Theme, z: f32, n: &Node, pic: Option<std::sync::Arc<RenderIm
     let frame = zoomed(&well, z, div())
         .size(px(side))
         .overflow_hidden()
-        .children(pic.map(|i| img(i).size_full().rounded(px(well.radius * z)).object_fit(ObjectFit::Cover)));
+        .children(pic.map(|i| img(i).size_full().rounded(px(well.radius * z)).squircle().object_fit(ObjectFit::Cover)));
     div()
         .id(SharedString::from(format!("sh-pic-{}", n.id)))
         .h(px(layout::PREVIEW * z))
@@ -1393,6 +1394,7 @@ fn eye(t: &Theme, z: f32, n: &Node, shown: bool) -> motion::Transition<Stateful<
         .items_center()
         .justify_center()
         .rounded(px(R_SM * z))
+        .squircle()
         .tooltip(tooltip::text(tip))
         .child(crate::ui::icon(if shown { "visible" } else { "hidden" }, (12.0 * z).max(4.0), t.text_mute))
 }
@@ -1870,7 +1872,7 @@ impl Shell {
             .zip(pics)
             .map(|(n, pic)| node_box(t, &e, &g, n, name_of(&n.id), &f, &vp, &material, pic, cx))
             .collect();
-        let well = FLOAT_RADIUS - S_2;
+        let well = inner_radius(FLOAT_RADIUS, S_2 + BORDER);
         let area = div()
             .id("sh-area")
             .relative()

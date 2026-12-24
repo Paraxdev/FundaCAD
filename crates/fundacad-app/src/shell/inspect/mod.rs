@@ -16,7 +16,7 @@ use crate::inspect::printcheck::Settings;
 use crate::inspect::{bedfit, isolate, Row};
 use crate::motion::{glass_in, hover_wash, layer, pop_in, Transition, Wash};
 use crate::overlay::{self, Toast};
-use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, R_MD, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, R_LG, R_MD, R_PILL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, text};
 use crate::viewport::inspecting::Card;
 use crate::viewport::Viewport;
@@ -117,7 +117,8 @@ pub(super) fn button(
         .px(px(S_3))
         .flex()
         .items_center()
-        .rounded(px(FLOAT_CHIP_RADIUS))
+        .rounded(px(R_LG))
+        .squircle()
         .font_weight(W_SEMIBOLD)
         .cursor_pointer()
         .map(|d| match primary {
@@ -145,6 +146,7 @@ pub(super) fn choice(
         .flex()
         .items_center()
         .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .border_1()
         .cursor_pointer()
         .map(|d| match on {
@@ -172,7 +174,7 @@ pub(super) fn rows(t: &Theme, rows: &[Row]) -> Div {
 }
 
 pub(super) fn swatch(rgb: u32) -> Div {
-    div().flex_none().size(px(10.)).rounded(px(R_SM)).bg(Rgb::hex(rgb))
+    div().flex_none().size(px(10.)).rounded(px(R_PILL)).bg(Rgb::hex(rgb))
 }
 
 /// A number with a minus and a plus, `on` gets -1 or 1.
@@ -194,6 +196,7 @@ pub(super) fn stepper(
             .items_center()
             .justify_center()
             .rounded(px(R_MD))
+            .squircle()
             .border_1()
             .border_color(t.control_edge)
             .cursor_pointer()

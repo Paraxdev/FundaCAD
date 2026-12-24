@@ -21,7 +21,8 @@ use crate::overlay::{self, MenuRow};
 use crate::selection::Pick;
 use crate::settings;
 use crate::theme::{
-    ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, S_6, W_SEMIBOLD,
+    ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_6,
+    W_SEMIBOLD,
 };
 use crate::ui::{float_card, icon, icon_button, solid_card, text};
 use crate::viewport::scene::Body;
@@ -112,6 +113,7 @@ impl Render for ItemDrag {
             .h(px(S_6))
             .px(px(S_2))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
             .opacity(0.9)
@@ -356,6 +358,7 @@ pub(crate) fn menu_row(
         .justify_between()
         .gap(px(S_2))
         .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .child(label.into())
         .when(on, |d| d.child(icon("check", 12., t.accent)));
     hover_bg(id, row, Rgb::TRANSPARENT, t.hover_wash)
@@ -375,6 +378,7 @@ pub(crate) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<Share
         .justify_between()
         .gap(px(S_1))
         .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .bg(t.field_bg)
         .border_1()
         .border_color(t.control_edge)
@@ -982,7 +986,8 @@ impl Shell {
                 .px(px(6.))
                 .flex()
                 .items_center()
-                .rounded(px(FLOAT_CHIP_RADIUS))
+                .rounded(px(R_LG))
+                .squircle()
                 .bg(t.field_bg)
                 .border_1()
                 .border_color(t.accent)
@@ -1101,6 +1106,7 @@ impl Shell {
                 .items_center()
                 .justify_center()
                 .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .tooltip(crate::ui::tooltip::text(i18n::t("items.eye.tip")))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -1126,6 +1132,7 @@ impl Shell {
             .pr(px(6.))
             .gap(px(8.))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 this.row_click(&click_nodes[i], ev, &click_nodes, window, cx);
             }))

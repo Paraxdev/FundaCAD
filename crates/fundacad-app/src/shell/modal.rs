@@ -5,7 +5,9 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use crate::motion::{hover_bg, row_bg, Transition};
-use crate::theme::{Rgb, Theme, FS_BODY, FS_SMALL, FS_TITLE, R_LG, R_MD, S_1, S_2, S_3, S_4, W_MEDIUM, W_SEMIBOLD};
+use crate::theme::{
+    Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, FS_TITLE, R_LG, S_1, S_2, S_3, S_4, W_MEDIUM, W_SEMIBOLD,
+};
 use crate::ui::{solid_card, text};
 
 const WIDTH: f32 = 460.;
@@ -106,7 +108,7 @@ pub fn choice(
         .px(px(S_2))
         .flex()
         .items_center()
-        .rounded(px(R_MD))
+        .rounded(px(FLOAT_CHIP_RADIUS))
         .squircle()
         .border_1()
         .border_color(if on { t.accent } else { t.control_edge })

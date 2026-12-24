@@ -4160,6 +4160,8 @@
   "viewport.push.chosen": "drags of {name} change {var}, drag again",
   "viewport.push.snapFace": "on a face",
   "viewport.push.snapGrid": "on the grid",
+  "viewport.push.stayed": "The face stayed where it was: {why}",
+  "viewport.push.wentBack": "The face went back to where it last built: {why}",
   "viewport.pushing": "a face is being pushed",
   "viewport.status.pressPull": "drag to press pull this face",
   "viewport.status.push": "drag to push {grip} ({mm, number} mm)",

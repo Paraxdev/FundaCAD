@@ -19,6 +19,8 @@ pub struct UndoStack {
     /// The key the last step can still take more changes under.
     open: Option<String>,
     mark: Option<Mark>,
+    /// The redo the last step dropped and how much of it was out of reach, until anything else happens.
+    dropped: Option<(Vec<Step>, usize)>,
 }
 
 /// How deep both lists were when a session began, neither undo nor redo goes past it.
@@ -40,21 +42,21 @@ impl UndoStack {
             }
         }
         self.done.push(Step { doc: before, key: key.clone(), label });
-        self.undone.clear();
-        if let Some(m) = &mut self.mark {
-            m.undone = 0;
-        }
+        let below = self.mark.as_mut().map_or(0, |m| std::mem::take(&mut m.undone));
+        self.dropped = Some((std::mem::take(&mut self.undone), below));
         self.open = key;
     }
 
     /// Starts a session undo cannot leave.
     pub fn hold(&mut self) {
         self.mark = Some(Mark { done: self.done.len(), undone: self.undone.len() });
+        self.dropped = None;
         self.open = None;
     }
 
     pub fn release(&mut self) {
         self.mark = None;
+        self.dropped = None;
     }
 
     /// The key the last step still folds changes into.
@@ -74,7 +76,36 @@ impl UndoStack {
             return None;
         }
         self.open = None;
-        self.done.pop().map(|s| s.doc)
+        let step = self.done.pop()?;
+        self.bring_back_redo();
+        Some(step.doc)
+    }
+
+    fn bring_back_redo(&mut self) {
+        if let Some((undone, below)) = self.dropped.take() {
+            self.undone = undone;
+            if let Some(m) = &mut self.mark {
+                m.undone = below;
+            }
+        }
+    }
+
+    /// Changes what the last step under `key` left behind, in every step made after it. `gone` drops that step, which
+    /// then changed nothing.
+    pub fn amend(&mut self, key: &str, gone: bool, f: impl Fn(&mut Doc)) {
+        let Some(at) = self.done.iter().rposition(|s| s.key.as_deref() == Some(key)) else { return };
+        self.done[at + 1..].iter_mut().for_each(|s| f(&mut s.doc));
+        if !gone {
+            return;
+        }
+        self.done.remove(at);
+        if let Some(m) = self.mark.as_mut().filter(|m| at < m.done) {
+            m.done -= 1;
+        }
+        if at == self.done.len() {
+            self.open = None;
+            self.bring_back_redo();
+        }
     }
 
     /// The document to go back to, given the one shown now.
@@ -83,6 +114,7 @@ impl UndoStack {
             return None;
         }
         let step = self.done.pop()?;
+        self.dropped = None;
         self.undone.push(Step { doc: now, key: step.key, label: step.label });
         self.open = None;
         Some(step.doc)
@@ -93,6 +125,7 @@ impl UndoStack {
             return None;
         }
         let step = self.undone.pop()?;
+        self.dropped = None;
         self.done.push(Step { doc: now, key: step.key, label: step.label });
         self.open = None;
         Some(step.doc)

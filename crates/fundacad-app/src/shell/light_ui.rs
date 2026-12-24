@@ -12,7 +12,9 @@ use super::Shell;
 use crate::commands::{register, Group};
 use crate::i18n::{t as tx, Label};
 use crate::motion::{hover_wash, Wash};
-use crate::theme::{Theme, FS_BODY, FS_MICRO, FS_SMALL, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{
+    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, S_1, S_2, S_3, W_SEMIBOLD,
+};
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::{chip, icon, text};
 use crate::viewport::lights::{Kind, Light};
@@ -210,7 +212,7 @@ impl Shell {
             .flex()
             .items_center()
             .gap(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(R_LG))
             .squircle()
             .bg(t.field_bg)
             .border_1()
@@ -262,7 +264,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(R_SM))
+                .rounded(px(FLOAT_CHIP_RADIUS))
                 .squircle()
                 .cursor_pointer()
                 .when(on, |d| d.bg(t.accent_wash))
@@ -301,7 +303,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(px(FLOAT_TILE_RADIUS))
+                    .squircle()
                     .cursor_pointer()
                     .child(icon("close", 14., t.text_mute))
                     .on_click(cx.listener(|this, _, _, cx| {

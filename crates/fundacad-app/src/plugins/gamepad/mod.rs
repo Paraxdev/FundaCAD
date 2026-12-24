@@ -326,6 +326,7 @@ fn section(t_: &Theme, cx: &App) -> AnyElement {
             .px(px(S_2))
             .py(px(2.))
             .rounded(px(crate::theme::R_SM))
+            .squircle()
             .border_1()
             .border_color(t_.line)
             .cursor_pointer()

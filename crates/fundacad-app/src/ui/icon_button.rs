@@ -24,7 +24,7 @@ pub fn look(t: &Theme, card: bool, s: Status) -> Look {
     } else {
         l.w = Some(ICON_BTN);
         l.h = Some(ICON_BTN);
-        l.radius = FLOAT_RADIUS - S_1;
+        l.radius = inner_radius(FLOAT_RADIUS, GROUP_PAD + BORDER);
         l.fg = lerp(t.text_dim, t.text, hot);
         l.bg = lerp(Rgb::TRANSPARENT, t.raised, hot);
         if s.on > 0. && !s.disabled {

@@ -4160,6 +4160,8 @@
   "viewport.push.chosen": "glisser {name} change {var}, glissez à nouveau",
   "viewport.push.snapFace": "sur une face",
   "viewport.push.snapGrid": "sur la grille",
+  "viewport.push.stayed": "La face est restée où elle était : {why}",
+  "viewport.push.wentBack": "La face est revenue à la dernière position qui a pu être construite : {why}",
   "viewport.pushing": "une face est en cours de poussée",
   "viewport.status.pressPull": "faites glisser pour étirer cette face",
   "viewport.status.push": "faites glisser pour pousser {grip} ({mm, number} mm)",

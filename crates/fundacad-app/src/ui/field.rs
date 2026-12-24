@@ -48,7 +48,8 @@ pub fn look(t: &Theme, kind: Kind, check: Check, s: Status) -> Look {
     let mut l = Look::new(t);
     l.bg = t.panel_2;
     l.edge_w = BORDER;
-    l.radius = R_MD;
+    l.radius = R_LG;
+    l.squircle = true;
     l.pad = Pad::yx(S_2, S_3);
     l.text = match kind {
         Kind::Text => FS_11,

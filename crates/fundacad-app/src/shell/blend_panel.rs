@@ -7,7 +7,7 @@ use gpui::*;
 use super::Shell;
 use crate::i18n::{self, tr};
 use crate::motion::{hover_bg, hover_wash, Wash};
-use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, R_LG, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, icon, text};
 use crate::viewport::blend_tool::Members;
 
@@ -96,6 +96,7 @@ impl Shell {
                 .items_center()
                 .justify_center()
                 .rounded(px(R_SM))
+                .squircle()
                 .cursor_pointer()
                 .text_color(t.text_mute)
                 .child(icon("close", 13., t.text_mute))
@@ -114,7 +115,8 @@ impl Shell {
                     .items_center()
                     .gap(px(S_2))
                     .p(px(S_1))
-                    .rounded(px(R_SM))
+                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .squircle()
                     .child(icon(if ok { "edge" } else { "warning" }, 15., mark))
                     .child(div().flex_1().min_w_0().truncate().when(!ok, |d| d.text_color(t.warn)).child(label))
                     .child(remove)
@@ -136,7 +138,8 @@ impl Shell {
             .justify_center()
             .gap(px(6.))
             .p(px(6.))
-            .rounded(px(R_MD))
+            .rounded(px(R_LG))
+            .squircle()
             .border_1()
             .border_color(if m.adding { t.accent } else { t.line })
             .when(m.adding, |d| d.text_color(t.accent_hot))

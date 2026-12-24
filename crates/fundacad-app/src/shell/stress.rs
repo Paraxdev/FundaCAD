@@ -36,7 +36,7 @@ use crate::i18n::{self, Label};
 use crate::motion::glass_in;
 use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind};
-use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_MD, R_PILL, S_1, S_2, S_4, W_SEMIBOLD};
+use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_4, W_SEMIBOLD};
 use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
@@ -600,7 +600,7 @@ impl StressPanel {
                     .px(px(S_2))
                     .flex()
                     .items_center()
-                    .rounded(px(R_MD))
+                    .rounded(px(R_LG))
                     .squircle()
                     .bg(t.field_bg)
                     .border_1()

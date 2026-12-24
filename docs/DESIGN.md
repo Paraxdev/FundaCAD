@@ -356,9 +356,9 @@ The tokens, with their values:
 | `--float-chip-bg` | `color-mix(in srgb, #fff 10%, var(--float-bg))` | A chip, two steps above the card |
 | `--float-blur` | `blur(24px) saturate(1.08)` | The backdrop filter |
 | `--float-shadow` | see [3](#3-surfaces-and-elevation) | Depth |
-| `--float-radius` | 16px (26px with squircle) | Cards, groups, popovers, dialogs, docks |
-| `--float-tile-radius` | 11px (17px with squircle) | Rail tiles, context menus, title bar menus, toasts, `.rd-tile`, card close buttons |
-| `--float-chip-radius` | 8px (12px with squircle) | Pills, rows, inputs and buttons inside glass |
+| `--float-radius` | 16px (28px with squircle) | Cards, groups, popovers, dialogs, docks |
+| `--float-tile-radius` | 11px (24px with squircle) | Rail tiles, context menus, title bar menus, toasts, `.rd-tile`, card close buttons |
+| `--float-chip-radius` | 8px (14px with squircle) | Pills, rows, inputs and buttons inside glass |
 | `--float-gap` | 12px | Distance from the stage edges and between cards |
 
 The radii grow under `@supports (corner-shape: squircle)` because a squircle
@@ -544,17 +544,36 @@ components, use tokens for anything new.
 
 Glass and everything inside it: `--float-radius`, `--float-tile-radius`,
 `--float-chip-radius` with `corner-shape: squircle` ([4.1](#41-the-declarations)).
-An inner radius is the outer radius minus the inset, as `.icon-btn` does with
-`calc(var(--float-radius) - 4px)`.
+An inner radius is the outer radius minus the inset, the border counted, as
+`.icon-btn` does with `calc(var(--float-radius) - 4px)`.
 
-`--r-xs` 2px, `--r-sm` 3px, `--r-md` 4px, `--r-lg` 5px are the older square
-radii of flat controls (the title bar, panel fields). `--r-pill` 999px is for
-switch tracks, the scrollbar thumb and the prompt. Do not put `--r-*` on a
-floating surface. Dividers are always 1px.
+| Token | Value | Role |
+|---|---|---|
+| `--r-xs` | 6px | Check marks, a unit or an input inside a field |
+| `--r-sm` | 8px | Node fields, swatches, key caps |
+| `--r-md` | 12px | Icon buttons, wells, title bar menus |
+| `--r-lg` | 16px | Buttons, text fields, toasts, Home cards |
+| `--r-pill` | 999px | Switches, tracks, dots, badges, the scrollbar thumb and the prompt |
 
-Controls inside glass that still bend this, so do not copy them: the History
-transport `.tl-btn` (`--r-sm`), `.float-toggle` (6px, no squircle), `.pref-seg`
-(6px), `.rd-search` (`--r-md`) and `.key-chip kbd` (6px, squircle).
+Do not put `--r-*` on a floating surface. Dividers are always 1px.
+
+In the FC2 app these are the constants of `src/theme/tokens.rs`:
+
+- `inner_radius(outer, inset)` gives a nested corner, for whatever fills a
+  corner of its parent: a row in a list, a segment in a well, a picture in a
+  tile. The inset runs from the outer edge, so it is the padding plus the
+  border.
+- Every rounded element is a squircle: `.squircle()` follows `.rounded(..)`.
+  Only a pill or a circle, `R_PILL`, goes without. A switch knob and a check
+  mark are squircles too.
+- `overflow_hidden` clips to a plain rectangle. A picture, wash or band that
+  reaches a rounded corner carries that corner itself, `band_end` for the ends
+  of a banded bar.
+- A focus ring takes its element's corner plus the spread, without a radius of
+  its own.
+
+`src/ui/radius_tests.rs` fails on a literal radius and on a corner without a
+squircle.
 
 ### 6.3 Sizes
 
@@ -1311,11 +1330,11 @@ The box beside the cursor or the gizmo while a sketch or feature tool runs. One 
 | Part | Recipe |
 |---|---|
 | Box | One glass chip on the `_glass.scss` lists (`--float-chip-bg`, chip radius, squircle, `--float-shadow`, `--float-blur`), padding 3px, gap 2px, one row 32px tall (36px under a coarse pointer). Nothing inside has a fill or shadow of its own |
-| Field (`.dim-field`) | Name tag, input, unit, 24px tall, radius 7px. The tag is the field's icon at 14px with the name in its `title`, or a one or two letter word (W, H, L, R, N, D, X, Y) in `--fs-micro` 700 `--text-mute`; `tag` adds an axis letter after an icon. Typed: `--hover-wash` |
-| Input | `--field-bg`, 22px tall, radius 6px, `--fs-small` 600 tabular numbers, at least 7ch wide and only wider past that, so typing a usual number never resizes the box; focus is the 1px `--accent` outline |
+| Field (`.dim-field`) | Name tag, input, unit, 24px tall, radius the chip radius minus the 3px padding. The tag is the field's icon at 14px with the name in its `title`, or a one or two letter word (W, H, L, R, N, D, X, Y) in `--fs-micro` 700 `--text-mute`; `tag` adds an axis letter after an icon. Typed: `--hover-wash` |
+| Input | `--field-bg`, 22px tall, radius the field's minus 1px, `--fs-small` 600 tabular numbers, at least 7ch wide and only wider past that, so typing a usual number never resizes the box; focus is the 1px `--accent` outline |
 | Keyed field | A field its owner's own keys type (the sketch's X and Y) is text only and never takes focus: the same `--field-bg` cell with the caret in its text, the 1px `--accent` outline on the field being typed, `--text-mute` text while it only follows the cursor |
 | Unit (`.dim-unit`) | A `--fs-micro` `--text-mute` word on no fill that opens the unit menu; hover `--accent-hot` on `--hover-wash` |
-| Option (`.dim-btn.dim-opt`) | 24 by 24, radius 7px, a 16px icon in `--text-dim`, hover `--text` on `--hover-wash`; the name in `title` and `aria-label`, its word kept in a hidden `.dim-word`. Each option is one Tab stop after the fields, with the 1px `--accent` focus outline; Space or Enter presses a switch or an action |
+| Option (`.dim-btn.dim-opt`) | 24 by 24, the same radius, a 16px icon in `--text-dim`, hover `--text` on `--hover-wash`; the name in `title` and `aria-label`, its word kept in a hidden `.dim-word`. Each option is one Tab stop after the fields, with the 1px `--accent` focus outline; Space or Enter presses a switch or an action |
 | Switch (`.dim-toggle`) | An on or off mode (Symmetric, Copy, Total, Tangent faces follow). `.on`: `--accent` 24% into `--panel`, `--accent-hot` ink, `aria-pressed`. In the light theme on is `--accent-tint-2` with `--accent` ink, above 3:1 on the paper chip |
 | Segmented (`.dim-seg`) | A choice of 2 to 5 named values (fillet continuity, press pull mode and direction, hole type): one icon segment each, built from a list, the chosen one `.on` like a switch, `role="radio"` and `aria-checked`. Values whose glyphs read alike show a short name beside a 12px glyph (`text`, G1 and G2). The group is one Tab stop (roving tabindex on the chosen segment); the arrow keys move and pick, Enter commits. A segment that cannot be picked now is `.disabled` at 0.45 with the reason in its tooltip (`disabled`, `setSegmentDisabled`). A segment may own a key: bare when no field has focus, Alt with it inside a field, where the digit belongs to the number. Fillet continuity is 1 and 2 |
 | Action (`.dim-action`) | A one off verb (Hole's Center), the option button with no on state |

@@ -7,9 +7,10 @@ use gpui::*;
 
 use super::Shell;
 use crate::i18n;
-use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{inner_radius, Theme, FLOAT_RADIUS, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::timeline::build_busy::{elapsed_text, DELAY};
 use crate::timeline::{self as steps, labels};
+use crate::ui::tokens::BORDER;
 use crate::ui::{icon, text, Button, Control as _, Variant};
 use crate::viewport::build_wait::build_progress;
 
@@ -115,7 +116,8 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .gap(px(S_1))
-                .rounded(px(R_MD))
+                .rounded(px(inner_radius(FLOAT_RADIUS, S_2 + BORDER)))
+                .squircle()
                 .bg(t.float_chip_bg)
                 .child(head)
                 .child(stage)

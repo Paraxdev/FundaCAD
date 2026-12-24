@@ -21,8 +21,7 @@ pub enum SwitchKind {
 pub fn switch_look(t: &Theme, kind: SwitchKind, s: Status) -> (Look, Look, f32) {
     let (mut track, mut knob) = (Look::new(t), Look::new(t));
     track.radius = R_PILL;
-    // Note: a knob radius near half its size makes the shader draw a circle, so it stays small to match the track.
-    knob.radius = 4.;
+    knob.radius = R_PILL;
     knob.squircle = true;
     let x = match kind {
         SwitchKind::Float => {
@@ -99,6 +98,7 @@ pub fn row_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
     l.pad = Pad::yx(S_1_5, S_1);
     l.radius = R_ROW;
+    l.squircle = true;
     l.text = FS_12_5;
     l.bg = lerp(Rgb::TRANSPARENT, t.toggle_hover(), s.hot());
     if s.disabled {

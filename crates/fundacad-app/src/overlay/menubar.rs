@@ -178,6 +178,7 @@ pub fn menubar(t: &Theme, cx: &App) -> Div {
             .flex()
             .items_center()
             .rounded(px(R_MD))
+            .squircle()
             .child(tr!(label))
             .child(
                 canvas(move |bounds, _, _| PLACED.with(|p| p.borrow_mut()[i] = bounds), |_, _, _, _| {})
