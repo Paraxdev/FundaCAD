@@ -994,6 +994,7 @@ pub mod layout {
         n.pos.1 + top(n) + HEADER + k as f32 * ROW
     }
 
+    #[cfg(test)]
     pub fn output_socket(n: &Node) -> Option<(f32, f32)> {
         let (key, _) = *n.outputs().first()?;
         output_at(n, key)

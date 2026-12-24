@@ -279,6 +279,10 @@ pub fn load_now(dir: &Path) {
 impl Viewport {
     /// Starts decoding each picture a material asked for, off the UI thread.
     pub(super) fn picture_load(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        let Ok(_turn) = TURN.try_lock() else {
+            return;
+        };
         let Some(dir) = self.blob_dir().map(PathBuf::from) else { return };
         let again = self.pictures_from.as_ref() != Some(&dir);
         if again {

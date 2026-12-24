@@ -775,11 +775,18 @@ impl StudioGpu {
             .flatten();
         let probe_grid = super::bounce::grid_buffer(device);
         queue.write_buffer(&probe_grid, 0, bytemuck::bytes_of(&super::bounce::GridUniform::default()));
+        let pictures = (0, fundacad_tracer::pictures::upload(device, queue, &Default::default()));
         let ao = super::ao::enabled()
             .then(|| {
                 super::ao::AoGpu::new(
                     device,
-                    super::ao::Shared { module: &module, main, body, body_buffers: &body_buffers },
+                    super::ao::Shared {
+                        module: &module,
+                        main,
+                        body,
+                        body_buffers: &body_buffers,
+                        pictures: &pictures.1,
+                    },
                 )
             })
             .flatten();
@@ -805,7 +812,6 @@ impl StudioGpu {
         queue.write_buffer(&area_uniforms, 0, bytemuck::bytes_of(&AreaUniforms::default()));
         let (ltc, tables) = ltc_tables(device, queue, area_lit);
         let area_lit = area_lit && tables;
-        let pictures = (0, fundacad_tracer::pictures::upload(device, queue, &Default::default()));
         let group = |ao, reflections| {
             Self::group(
                 device,
@@ -1152,6 +1158,9 @@ impl StudioGpu {
             return false;
         }
         self.pictures = (atlas.key, fundacad_tracer::pictures::upload(device, queue, atlas));
+        if let Some(ao) = &mut self.ao {
+            ao.set_pictures(device, &self.pictures.1);
+        }
         self.regroup(device);
         true
     }

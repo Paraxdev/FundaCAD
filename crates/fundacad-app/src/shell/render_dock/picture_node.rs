@@ -68,7 +68,7 @@ pub fn choose(vp: &Entity<Viewport>, material: &str, node: &str, cx: &mut App) {
     let opened = vp.read(cx).opened();
     cx.spawn(async move |cx| {
         let Some(picked) = dialog.pick_file().await else { return };
-        let _ = cx.update(|cx| {
+        cx.update(|cx| {
             if vp.read(cx).opened() == opened {
                 put(&vp, &material, Spot::Node(node), picked.path().to_path_buf(), cx);
             }
@@ -95,7 +95,7 @@ pub fn put(vp: &Entity<Viewport>, material: &str, spot: Spot, path: PathBuf, cx:
     cx.spawn(async move |cx| {
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let stored = cx.background_spawn(async move { pictures::store(&path, &dir) }).await;
-        let _ = cx.update(|cx| match stored {
+        cx.update(|cx| match stored {
             _ if vp.read(cx).opened() != opened => {}
             Ok(hash) => write(&vp, &material, spot, &name, &hash, cx),
             Err(crate::refimage::Refusal::Type) => overlay::toast(cx, Toast::error(t_("shader.picture.type"))),
