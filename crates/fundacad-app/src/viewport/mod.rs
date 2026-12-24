@@ -53,6 +53,8 @@ mod gesture;
 mod gizmo;
 mod gizmo_joint;
 mod gizmo_revolve;
+mod mechanism_drive;
+pub mod mechanism_pick;
 mod move_preview;
 mod pin;
 mod push_drag;
@@ -203,6 +205,7 @@ pub use blend::EdgeReadout;
 pub use gesture::CanvasGesture;
 #[allow(unused_imports, reason = "fc2/shell reads it for History")]
 pub use issues::FeatureIssue;
+pub use mechanism_pick::MechanismMade;
 use motion::ease;
 use pick::Hit;
 pub use point_pick::PointsPicked;
@@ -397,6 +400,7 @@ pub struct Viewport {
     light_drag: Option<light_gizmo::LightDrag>,
     key_aim: Option<key_aim::KeyAim>,
     point_pick: Option<point_pick::PointPick>,
+    mechanism: Option<mechanism_pick::MechanismPick>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
     faces: face_follow::FaceFollow,
@@ -427,6 +431,7 @@ pub struct Viewport {
     blend_handle: blend_handle::Handle,
     revolve: gizmo_revolve::Handles,
     joint: gizmo_joint::Handles,
+    drive: Option<mechanism_drive::Drive>,
     radial: radial_drag::Radial,
     carry: placing::Carry,
     carry_on: Option<carry_on::CarryOn>,
@@ -507,6 +512,7 @@ impl Viewport {
             light_drag: None,
             key_aim: None,
             point_pick: None,
+            mechanism: None,
             built: Vec::new(),
             faces: Default::default(),
             stream: None,
@@ -533,6 +539,7 @@ impl Viewport {
             blend_handle: Default::default(),
             revolve: Default::default(),
             joint: Default::default(),
+            drive: None,
             radial: Default::default(),
             carry: Default::default(),
             carry_on: None,
@@ -840,7 +847,7 @@ impl Viewport {
 
     #[allow(dead_code, reason = "fc2/shell greys its undo button with it")]
     pub fn can_undo(&self) -> bool {
-        self.undo.can_undo()
+        self.undo.can_undo() || self.mechanism_picking()
     }
 
     #[allow(dead_code, reason = "fc2/shell greys its redo button with it")]
@@ -868,6 +875,12 @@ impl Viewport {
             return;
         }
         self.blend_before_step(cx);
+        if self.mechanism_picking() {
+            if undo {
+                self.mechanism_cancel(cx);
+            }
+            return;
+        }
         // Undo during a tool cancels it, redo has nothing to bring back yet.
         if self.tool.is_some() {
             if undo {
@@ -947,6 +960,7 @@ impl Viewport {
         parts.extend(self.cube_pick_status());
         parts.extend(self.key_aim_prompt());
         parts.extend(self.point_pick_prompt());
+        parts.extend(self.mechanism_prompt());
         parts.extend(self.message.clone());
         parts.extend(self.said.clone());
         (!parts.is_empty()).then(|| parts.join(" · "))
@@ -1097,6 +1111,7 @@ impl Viewport {
         self.apply_projection_updates(&mesh.result, cx);
         self.profiles_built(cx);
         self.joint_built(&mesh, cx);
+        self.mechanism_built(cx);
         self.repick = true;
         cx.notify();
     }
@@ -1493,7 +1508,6 @@ impl Viewport {
         let lost = mask.is_empty();
         let snaps = self.push_snaps(&grip, hit.point, axis);
         let Some(before) = self.session.as_ref().map(|s| s.doc.clone()) else { return false };
-        self.point_pick = None;
         // Adding 0.0 turns -0.0 into 0.0, so a face hit from the other side keys the same.
         let r = |v: f32| (v * 100.0).round() / 100.0 + 0.0;
         let key = format!("{} {} {} {}", grip.label(), r(axis.x), r(axis.y), r(axis.z));
@@ -1522,6 +1536,7 @@ impl Viewport {
             snaps,
             snapped: None,
         });
+        self.end_pick_run();
         self.win.mask_revision += 1;
         true
     }
@@ -1772,6 +1787,7 @@ impl Render for Viewport {
                     }
                     if this.key_aim_press(e.position, cx)
                         || this.point_pick_press(e.position)
+                        || this.mechanism_press(e.position)
                         || this.section_press(e.position, cx)
                     {
                         return;
@@ -1813,6 +1829,7 @@ impl Render for Viewport {
                     }
                     if this.key_aim_release(e.position, cx)
                         || this.point_pick_release(e.position, cx)
+                        || this.mechanism_release(e.position, cx)
                         || this.section_release(cx)
                         || this.arrow_release(cx)
                         || this.rim_release(cx)
@@ -1876,6 +1893,7 @@ impl Render for Viewport {
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.key_aim_release(e.position, cx);
                     this.point_pick_up_out();
+                    this.mechanism_up_out();
                     this.section_release(cx);
                     this.arrow_release(cx);
                     this.rim_release(cx);
@@ -1893,6 +1911,7 @@ impl Render for Viewport {
                 if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.key_aim_move(e, cx)
                     || this.point_pick_move(e, cx)
+                    || this.mechanism_move(e, cx)
                     || this.section_move(e, cx)
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
@@ -1921,6 +1940,7 @@ impl Render for Viewport {
                     this.stress_left(cx);
                     this.blend_left(cx);
                     this.point_pick_left(cx);
+                    this.mechanism_left(cx);
                     this.section_left(cx);
                 }
             }))
@@ -1932,7 +1952,7 @@ impl Render for Viewport {
             .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
             .when_some(self.section_cursor(), |d, c| d.cursor(c))
-            .when(self.point_picking(), |d| d.cursor(CursorStyle::Crosshair))
+            .when(self.point_picking() || self.mechanism_picking(), |d| d.cursor(CursorStyle::Crosshair))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
                 cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)),

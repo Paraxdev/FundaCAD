@@ -38,11 +38,13 @@ pub(super) struct Frame {
     pub zero: DVec3,
     pub offset: f64,
     pub angle: f64,
+    /// The one handle a mechanism's drive has.
+    pub only: Option<Part>,
 }
 
 pub(super) fn frame_of((origin, dir): (DVec3, DVec3), [offset, angle]: [f64; 2]) -> Frame {
     let up = if dir.z.abs() < 0.9 { DVec3::Z } else { DVec3::X };
-    Frame { at: origin + dir * offset, dir, zero: up.cross(dir).normalize(), offset, angle }
+    Frame { at: origin + dir * offset, dir, zero: up.cross(dir).normalize(), offset, angle, only: None }
 }
 
 fn dragged(part: Part, from: f64, delta: f64, step: f64, fine: bool) -> f64 {
@@ -58,8 +60,13 @@ impl Viewport {
         self.tool.as_ref().is_some_and(|t| t.feature == self.joint.feature)
     }
 
-    fn joint_axis(&self, id: &str) -> Option<(DVec3, DVec3)> {
+    pub(super) fn joint_axis(&self, id: &str) -> Option<(DVec3, DVec3)> {
         joint::axis(&self.datums.mesh.as_ref()?.result, id)
+    }
+
+    /// Whether the arrow or the dial is up, for a joint or a mechanism's drive.
+    pub(super) fn axis_placing(&self) -> bool {
+        self.joint_placing().is_some() || self.drive_frame().is_some()
     }
 
     /// The step a joint run places, None while it still picks its faces.
@@ -71,6 +78,9 @@ impl Viewport {
     }
 
     pub(super) fn joint_frame(&self) -> Option<Frame> {
+        if let Some(f) = self.drive_frame() {
+            return Some(f);
+        }
         let id = self.joint_placing()?;
         Some(frame_of(self.joint_axis(id)?, joint::values(self.doc()?, id)?))
     }
@@ -134,8 +144,15 @@ impl Viewport {
         self.axis_screen(arc)
     }
 
+    fn joint_shapes(&self, f: &Frame) -> (Option<ax::Arrow>, Option<Vec<Vec2>>) {
+        let has = |part| f.only.is_none_or(|p| p == part);
+        let arrow = has(Part::Arrow).then(|| (f.at.as_vec3(), f.dir.as_vec3()));
+        (arrow, has(Part::Arc).then(|| self.joint_dial(f)).flatten())
+    }
+
     fn joint_part(&self, f: &Frame, position: Point<Pixels>) -> Option<Part> {
-        self.axis_part(Some((f.at.as_vec3(), f.dir.as_vec3())), self.joint_dial(f).as_deref(), position)
+        let (arrow, dial) = self.joint_shapes(f);
+        self.axis_part(arrow, dial.as_deref(), position)
     }
 
     pub(super) fn joint_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
@@ -177,7 +194,10 @@ impl Viewport {
         }
         g.last = value;
         let field = joint::VALUES[usize::from(held.part() == Part::Arc)];
-        let written = self.run_edit(|r, d| ax::write(d, &r.feature, |f| ax::with_value(f, field, value)), cx);
+        let written = match self.drive_frame() {
+            Some(_) => self.drive_write(value, cx),
+            None => self.run_edit(|r, d| ax::write(d, &r.feature, |f| ax::with_value(f, field, value)), cx),
+        };
         if let Some(Err(why)) = written {
             self.say(why, cx);
         }
@@ -203,7 +223,7 @@ impl Viewport {
     pub(super) fn paint_joint(&self, bounds: Bounds<Pixels>, [idle, hot, cut, bg]: [Hsla; 4], window: &mut Window) {
         let Some(f) = self.joint_frame() else { return };
         let ink = Ink { idle, hot, cut, bg, lit: self.joint.hot, refused: self.tool_refused() };
-        let arrow = Some((f.at.as_vec3(), f.dir.as_vec3()));
-        self.paint_axis_handles(bounds, arrow, self.joint_dial(&f).as_deref(), ink, window);
+        let (arrow, dial) = self.joint_shapes(&f);
+        self.paint_axis_handles(bounds, arrow, dial.as_deref(), ink, window);
     }
 }

@@ -4,7 +4,7 @@
 mod build_rows;
 pub(crate) mod fields;
 mod hole;
-mod options;
+pub(crate) mod options;
 pub(crate) mod parse;
 mod targets;
 

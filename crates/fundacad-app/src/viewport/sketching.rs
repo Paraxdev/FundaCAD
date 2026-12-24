@@ -113,7 +113,7 @@ impl Viewport {
             return;
         }
         self.end_plane_pick();
-        self.point_pick = None;
+        self.end_pick_run();
         match self.sketch_route() {
             Route::Selected(spec) => {
                 // FC1 drops the selection so no stale press/pull offer sits behind the sketch.
@@ -130,7 +130,7 @@ impl Viewport {
 
     /// Starts a new sketch on `plane`, a named plane or a plane def, and opens it.
     pub fn new_sketch(&mut self, plane: Value, cx: &mut Context<Self>) {
-        self.point_pick = None;
+        self.end_pick_run();
         let made = std::sync::Arc::new(std::sync::Mutex::new(None));
         let out = made.clone();
         let r = self.edit_step(
@@ -159,7 +159,7 @@ impl Viewport {
             return;
         };
         self.blend_before_step(cx);
-        self.point_pick = None;
+        self.end_pick_run();
         if self.sketch.is_none() {
             let heading = self.win.motion.heading().unwrap_or(&self.win.camera);
             self.pre_sketch = Some((heading.yaw, heading.pitch));
@@ -202,6 +202,7 @@ impl Viewport {
         self.open_sketch_step(id, cx)
             || self.open_blend_step(id, window, cx)
             || self.open_joint_step(id, cx)
+            || self.open_mechanism_step(id, cx)
             || self.open_hook_step(id, cx)
     }
 
@@ -847,6 +848,7 @@ impl Viewport {
         self.aim_escape(cx)
             || self.cancel_cube_pick(cx)
             || self.point_pick_escape(cx)
+            || self.mechanism_cancel(cx)
             || self.gizmo_escape(cx)
             || self.push_escape(cx)
             || self.section_escape(cx)

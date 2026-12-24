@@ -393,8 +393,8 @@ impl Viewport {
         }
         let edge = hit.as_ref().map(|(_, _, p)| p.clone());
         // As FC1 toolBusy, a click away from a Move the selection gizmo started commits it, then selects as usual.
-        // A joint goes through `popup_click` below, which enters what its box holds first.
-        if super::session::click_settles(self.running()) && self.joint_placing().is_none() {
+        // A joint or a drive goes through `popup_click` below, which enters what its box holds first.
+        if super::session::click_settles(self.running()) && !self.axis_placing() {
             self.finish(true, cx);
         }
         if let Some(arm) = self.arm() {

@@ -177,7 +177,7 @@ impl Viewport {
         self.win.changes += 1;
         self.undo.close();
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
-        self.point_pick = None;
+        self.end_pick_run();
         self.gizmo_reset();
         self.blend_handle_reset();
         self.hover = None;
@@ -344,7 +344,7 @@ impl Viewport {
         self.reach = None;
         let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
         let (ambient, still, companion) = self.unmoved_facts();
-        let ok = finish_ok(ok, ambient, still, companion);
+        let ok = finish_ok(ok, ambient, still, companion) && !self.drive_untouched();
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),
@@ -352,6 +352,7 @@ impl Viewport {
             Some(Ok(None)) => {}
         }
         self.tool = None;
+        self.drive = None;
         if let Some(s) = self.session.as_mut() {
             s.signed = None;
         }
@@ -367,6 +368,9 @@ impl Viewport {
     /// The targets of the running feature on the current build, to light while picking: the armed field's and the
     /// needed ones already filled.
     pub(super) fn arm_picks(&self) -> Vec<Pick> {
+        if self.mechanism_picking() {
+            return self.mechanism_picks();
+        }
         let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return Vec::new() };
         let Some(arm) = tool.arm else { return Vec::new() };
         let mut fields: Vec<&str> = tool.need.iter().map(|t| t.field).collect();

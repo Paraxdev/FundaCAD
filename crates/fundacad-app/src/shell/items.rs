@@ -677,7 +677,9 @@ impl Shell {
                     cx.notify();
                     return;
                 }
-                DoubleClick::Open(id) if node.k.starts_with("j:") => return self.open_feature(&id, cx),
+                DoubleClick::Open(id) if node.k.starts_with("j:") || node.k.starts_with("m:") => {
+                    return self.open_feature(&id, cx)
+                }
                 DoubleClick::Open(_) | DoubleClick::Rename => {
                     self.start_rename(&node.k, window, cx);
                     return;
@@ -1289,3 +1291,7 @@ mod tests;
 #[cfg(test)]
 #[path = "joint_tool_tests.rs"]
 mod joint_tool_tests;
+
+#[cfg(test)]
+#[path = "mechanism_tool_tests.rs"]
+mod mechanism_tool_tests;

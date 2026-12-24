@@ -129,7 +129,7 @@ pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
 
 /// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply", and the clean
 /// click off the handles that ends moveTool.ts, planeOffsetTool.ts and datumPoseTool.ts.
-const CLICK_COMMITS: [&str; 14] = [
+const CLICK_COMMITS: [&str; 15] = [
     "extrude",
     "thread",
     "press-pull",
@@ -144,6 +144,7 @@ const CLICK_COMMITS: [&str; 14] = [
     "duplicate",
     "datumPlane",
     "joint",
+    "mechanism",
 ];
 
 /// Whether a click commits a running `ty` tool, `on_model` when it lands on the part: a circular pattern keeps those

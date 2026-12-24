@@ -113,13 +113,13 @@ impl Viewport {
             self.set_display(d, cx);
         }
         self.end_section_aim();
+        if card == Some(Card::Measure) {
+            self.end_pick_run();
+        }
         let i = &mut self.inspect;
         // As FundaCAD 1's measureTool, Measure starts and ends with nothing selected.
         let measure = i.card == Some(Card::Measure) || card == Some(Card::Measure);
         i.card = card;
-        if card == Some(Card::Measure) {
-            self.point_pick = None;
-        }
         i.probes.clear();
         i.probe_faces.clear();
         if i.asked.as_ref().is_some_and(|(c, _)| Some(*c) != card) {

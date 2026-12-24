@@ -129,6 +129,7 @@ pub const TOOLS: &[Tool] = &[
     t("mirror", "tool.mirror", modify::mirror),
     t("move", "tool.move", modify::move_bodies),
     t("joint", "tool.joint", crate::tools::joint::start),
+    t("mechanism", "tool.mechanism", crate::tools::mechanism::start),
     t("scale", "tool.scale", modify::scale),
     t("extrude", "tool.extrude", build::extrude),
     t("presspull", "tool.pressPull", build::press_pull),

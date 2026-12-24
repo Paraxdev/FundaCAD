@@ -1,7 +1,7 @@
 //! The shot run's `select:` and `light:` steps, which pick by scene index with no pointer: `b<body>`, `f<body>.<face>`
 //! and `e<body>.<edge>`, `k<sketch id>` for a finished sketch, comma separated, `s<shape id>` for a sketch shape while
 //! sketching, `p<shape id>:<pole>` for a control point of a selected one, or `t<x>:<y>:<text>` to place text while
-//! Text is armed. `o<step id>` opens a joint as a double click on it in History does.
+//! Text is armed. `o<step id>` opens a joint or a mechanism as a double click on it in History does.
 
 use gpui::{App, Context, Entity, WeakEntity};
 
@@ -32,7 +32,21 @@ pub fn focus(window: &mut gpui::Window, cx: &mut App) {
 impl Viewport {
     fn shot_picks(&mut self, spec: &str, light: bool, cx: &mut Context<Self>) {
         if let Some(id) = spec.strip_prefix('o') {
-            self.open_joint_step(id, cx);
+            let _ = self.open_joint_step(id, cx) || self.open_mechanism_step(id, cx);
+            return;
+        }
+        // While a mechanism is made, `select:` clicks edges as `e<body>.<edge>` and takes choices as `c<number>`.
+        if self.mechanism_picking() {
+            for token in spec.split(',').map(str::trim) {
+                if let Some(n) = token.strip_prefix('c').and_then(|n| n.parse::<usize>().ok()) {
+                    self.mechanism_choose(n.saturating_sub(1), cx);
+                } else if let Some((b, e)) = token.strip_prefix('e').and_then(|r| r.split_once('.')) {
+                    let pick = b.parse().ok().zip(e.parse().ok()).and_then(|(b, e)| self.edge_pick(b, e));
+                    if let Some(pick) = pick {
+                        self.mechanism_take(&pick, cx);
+                    }
+                }
+            }
             return;
         }
         // While Text is armed, `select:t<x>:<y>:<text>` clicks at sketch point x, y, fills the form and adds the text,

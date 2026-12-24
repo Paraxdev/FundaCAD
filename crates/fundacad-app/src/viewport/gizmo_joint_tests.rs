@@ -8,7 +8,7 @@ fn the_handles_stand_the_offset_along_the_axis_with_a_square_zero() {
     let f = frame_of((origin, dir), [-4.5, 725.0]);
     let zero = DVec3::new(-2.0, 1.0, 0.0).normalize();
     assert!((f.zero - zero).length() < 1e-12, "{}", f.zero);
-    assert_eq!(f, Frame { at: origin - dir * 4.5, dir, zero: f.zero, offset: -4.5, angle: 725.0 });
+    assert_eq!(f, Frame { at: origin - dir * 4.5, dir, zero: f.zero, offset: -4.5, angle: 725.0, only: None });
     let steep = DVec3::new(0.1, -0.2, 0.97).normalize();
     let f = frame_of((origin, steep), [0.0, 0.0]);
     assert!(f.zero.dot(steep).abs() < 1e-12 && (f.zero.length() - 1.0).abs() < 1e-12);

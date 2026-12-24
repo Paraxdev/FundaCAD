@@ -107,7 +107,7 @@ const EXPRESSION: &str = "This size is an expression, change it in History";
 
 /// The parameter a drag of `field` on feature `id` writes: the one bound to it, or the one its binding names alone.
 /// Ok(None) when the field is unbound, Err when it follows an expression a drag cannot write.
-fn bound_param(doc: &Doc, id: &str, field: &str) -> Result<Option<String>, &'static str> {
+pub(super) fn bound_param(doc: &Doc, id: &str, field: &str) -> Result<Option<String>, &'static str> {
     let Some(defs) = doc.get("paramDefs").and_then(Value::as_object) else { return Ok(None) };
     let bound = defs.iter().find(|(_, d)| {
         let t = |k: &str| d.get("target").and_then(|t| t.get(k)).and_then(Value::as_str);

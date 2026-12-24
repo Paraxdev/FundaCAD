@@ -105,6 +105,9 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         // planeOffsetTool.ts, the cutting plane's offset.
         "split" => (const { &[f("offset", Key("field.offset"), None)] }, None),
         "joint" => (const { &[f("offset", Key("field.offset"), None), f("angle", Key("field.angle"), ANGLE)] }, None),
+        "mechanism" => {
+            (const { &[f("offset", Key("field.driveOffset"), None), f("angle", Key("field.driveAngle"), ANGLE)] }, None)
+        }
         // datumPoseTool.ts, Shift X and Y stay with the History inspector.
         "datumPlane" => (
             const {
@@ -336,6 +339,10 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
         "move" | "duplicate" => tr!("tool.move.bodyIdle", resize = ty(f) == "move"),
         "split" => i18n::t("tool.planeOffset.prompt"),
         "joint" => i18n::t("tool.joint.prompt"),
+        "mechanism" => match crate::tools::mechanism::drive_of(f)?.0 {
+            "offset" => i18n::t("tool.mechanism.slide"),
+            _ => i18n::t("tool.mechanism.turn"),
+        },
         "thread" => return crate::tools::thread::prompt(f),
         "textOnFace" => {
             let text = f.get("text").and_then(Value::as_str).unwrap_or_default().trim();

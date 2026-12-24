@@ -194,6 +194,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         light_drag,
         key_aim,
         point_pick,
+        mechanism,
         built,
         faces,
         stream,
@@ -220,6 +221,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         blend_handle: _,
         revolve: _,
         joint: _,
+        drive,
         radial: _,
         carry,
         carry_on,
@@ -260,6 +262,8 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("light_drag", light_drag.is_some()),
         ("key_aim", key_aim.is_some()),
         ("point_pick", point_pick.is_some()),
+        ("mechanism", mechanism.is_some()),
+        ("drive", drive.is_some()),
         ("built", !built.is_empty()),
         ("faces", faces.builds != 0),
         ("stream", stream.is_some()),
@@ -308,7 +312,17 @@ fn a_second_document_finds_nothing_of_the_first() {
             let first = Arc::downgrade(&v.scene.bodies[0].source);
             assert_eq!(left(v), Vec::<&str>::new());
             use_all(v, cx);
-            let private = ["sketch_navigated", "reach", "light_drag", "point_pick", "datums", "blend", "blend_ask"];
+            let private = [
+                "sketch_navigated",
+                "reach",
+                "light_drag",
+                "point_pick",
+                "mechanism",
+                "drive",
+                "datums",
+                "blend",
+                "blend_ask",
+            ];
             let unset: Vec<_> = parts(v).into_iter().filter(|(_, kept)| !kept).map(|(name, _)| name).collect();
             assert_eq!(unset, private, "the rest is set");
             commands::set_mode(cx, Mode::Sketch);
