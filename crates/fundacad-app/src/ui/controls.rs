@@ -163,17 +163,55 @@ pub struct Segmented {
     value: SharedString,
     forced: Vec<Option<Status>>,
     off: Vec<bool>,
+    icons: Vec<Option<&'static str>>,
+    ring: Option<Vec<BoxShadow>>,
+    fill: bool,
+    first: Option<FocusHandle>,
     pick: Option<Pick>,
 }
 
 impl Segmented {
     pub fn new(id: impl Into<ElementId>, value: impl Into<SharedString>) -> Self {
-        Segmented { id: id.into(), options: vec![], value: value.into(), forced: vec![], off: vec![], pick: None }
+        Segmented {
+            id: id.into(),
+            options: vec![],
+            value: value.into(),
+            forced: vec![],
+            off: vec![],
+            icons: vec![],
+            ring: None,
+            fill: false,
+            first: None,
+            pick: None,
+        }
     }
     pub fn option(mut self, value: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         self.options.push((value.into(), label.into()));
         self.forced.push(None);
         self.off.push(false);
+        self.icons.push(None);
+        self
+    }
+    /// An icon before the last added segment's label.
+    pub fn icon_last(mut self, name: &'static str) -> Self {
+        if let Some(i) = self.icons.last_mut() {
+            *i = Some(name);
+        }
+        self
+    }
+    /// Tab reaches every segment.
+    pub fn tab_stop(mut self, t: &Theme) -> Self {
+        self.ring = Some(focus_ring(t));
+        self
+    }
+    /// The first segment's focus, for a caller that moves the keyboard here.
+    pub fn focus_first(mut self, h: FocusHandle) -> Self {
+        self.first = Some(h);
+        self
+    }
+    /// The segments share the whole width.
+    pub fn full_width(mut self) -> Self {
+        self.fill = true;
         self
     }
     /// The last added segment as `:disabled`.
@@ -204,19 +242,24 @@ impl Segmented {
 impl RenderOnce for Segmented {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Segmented { id, options, value, forced, off, pick } = self;
+        let Segmented { id, options, value, forced, off, icons, ring, fill, first, pick } = self;
         let segs = options.into_iter().zip(forced).zip(off).enumerate().map(|(i, (((v, label), f), off))| {
+            let glyph = icons[i];
             let mut ctl = Ctl::new(child_id(&id, i));
+            ctl.ring = ring.clone();
             ctl.status = ctl.status.with_on(v == value);
             ctl.status.disabled = off;
             ctl.forced = f.map(|s| s.with_on(v == value || s.on > 0.));
             if let Some(p) = pick.clone() {
                 ctl.click = Some(Rc::new(move |_: &ClickEvent, w: &mut Window, cx: &mut App| p(&v, w, cx)));
             }
-            let el = ctl.root().flex().items_center().justify_center();
+            let el = ctl.root().flex().items_center().justify_center().gap(px(S_2)).when(fill, |d| d.flex_1());
+            let el = el.when_some(first.clone().filter(|_| i == 0), |d, h| d.track_focus(&h));
             let t = t.clone();
             stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
-                seg_look(&t, s).apply(d).child(label.clone())
+                let l = seg_look(&t, s);
+                let ink = l.fg;
+                l.apply(d).children(glyph.map(|g| super::icon(g, S_4, ink))).child(label.clone())
             })
         });
         div()

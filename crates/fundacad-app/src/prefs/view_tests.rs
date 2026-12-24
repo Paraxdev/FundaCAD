@@ -159,62 +159,17 @@ fn escape_closes_the_open_rendering_mode_list_before_preferences() {
     assert!(cx.update(|_, cx| view(cx).is_none()), "a second Esc closes Preferences");
 }
 
-#[test]
-fn the_experimental_limits_show_what_is_stored() {
-    use crate::viewport::trace::limits::{self, Limit, Side};
-    let mut app = TestAppContext::single();
-    app.update(|cx| {
-        gpui_kit::init(cx);
-        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
-    });
-    let (_host, cx) = app.add_window_view(|_, _| Host);
-    limits::set(Side::View, Limit::Bounces, 9.0);
+#[gpui::test]
+fn the_experimental_page_opens_the_tracers_values_in_the_dock(app: &mut TestAppContext) {
+    let Some((_files, vp, cx)) = crate::shell::test_app::open(app, None) else { return };
     cx.update(|window, cx| open_at(Page::Experimental, window, cx));
-    assert!(shows(cx, "prefs-x-sampleCap"));
-    assert!(!shows(cx, "prefs-x-batterySampleCap"), "no battery cap without a battery reading");
-    let shown = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| {
-            let prefs = view(cx).expect("Preferences open");
-            prefs.read(cx).limits.iter().map(|(k, i, _)| (k.id(), i.read(cx).value().to_string())).collect::<Vec<_>>()
-        })
-    };
-    let fields = shown(cx);
-    assert_eq!(
-        fields,
-        [
-            ("sampleCap", "256"),
-            ("bounces", "9"),
-            ("firefly", "10"),
-            ("traceScale", ""),
-            ("diffuseBounces", "64"),
-            ("glossyBounces", "64"),
-            ("transmissionBounces", "64"),
-            ("fireflyDirect", "0"),
-            ("rouletteStart", "3"),
-            ("denoiseStrength", "1"),
-        ]
-        .map(|(k, v)| (k, v.to_string()))
-    );
-    assert!(shows(cx, "prefs-experimental-reset"));
-    // The pane scrolls, and Reset sits below its fold in the test window.
-    let pane = cx.debug_bounds("prefs-x-sampleCap").expect("a limit drawn").center();
-    cx.simulate_event(gpui::ScrollEvent {
-        position: pane,
-        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-2000.))),
-        ..Default::default()
-    });
-    assert!(shows(cx, "prefs-experimental-reset"));
-    press(cx, "prefs-experimental-reset");
-    assert_eq!(limits::current(Side::View), limits::DEFAULT, "Reset clears a changed limit");
-    assert!(shows(cx, "prefs-x-bounces"));
-    assert_eq!(shown(cx)[1].1, "6", "a field not being typed in follows the stored value");
-    crate::settings::write(Side::View.key(), &serde_json::json!({ "envWidth": 4096 }));
-    press(cx, "prefs-experimental-reset");
-    assert_eq!(
-        crate::settings::read::<serde_json::Value>(Side::View.key()),
-        Some(serde_json::json!({ "envWidth": 4096 })),
-        "with nothing changed Reset does nothing"
-    );
+    press(cx, "prefs-open-tracer");
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| view(cx).is_none()), "Preferences closes");
+    assert_eq!(cx.read(|cx| vp.read(cx).display().workspace), crate::viewport::studio::Workspace::Render);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(shows(cx, "rd-tracer"));
 }
 
 #[test]

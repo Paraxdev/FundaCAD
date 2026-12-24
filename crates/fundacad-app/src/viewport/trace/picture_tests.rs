@@ -1,14 +1,13 @@
 use super::limits::{Limits, Side};
-use super::picture::{fraction, is_current, seeded, stall_slices, stalled_after, traced_size, PICTURE_PIXELS, SAMPLES};
+use super::picture::{fraction, is_current, seeded, stall_slices, stalled_after, traced_size, PICTURE_PIXELS};
 use super::picture_state_ready;
 use super::state::TraceState;
 
 const GIB: u64 = 1 << 30;
 
 #[test]
-fn the_samples_are_fundacad_1s_with_256_picked() {
-    assert_eq!(SAMPLES, [64, 256, 1024]);
-    assert!(SAMPLES.contains(&Side::Picture.defaults().sample_cap));
+fn a_picture_takes_256_samples_by_default() {
+    assert_eq!(Side::Picture.defaults().sample_cap, 256);
 }
 
 #[test]

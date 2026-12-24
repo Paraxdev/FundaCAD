@@ -11,6 +11,7 @@ fn the_dock_commands_open_their_workspace_and_tab() {
     assert_eq!(command_target("materials"), Some((Workspace::Render, Some(Tab::Material))));
     assert_eq!(command_target("render-tab-camera"), Some((Workspace::Render, Some(Tab::Camera))));
     assert_eq!(command_target("render-tab-material"), Some((Workspace::Render, Some(Tab::Material))));
+    assert_eq!(command_target("render-tracer"), Some((Workspace::Render, Some(Tab::Camera))));
     assert_eq!(command_target("render-tab-nope"), None);
 }
 

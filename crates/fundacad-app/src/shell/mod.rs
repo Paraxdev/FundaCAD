@@ -583,6 +583,7 @@ impl Render for Shell {
                     || this.popup_key(&ev.keystroke, window, cx)
                     || this.field_escape(&ev.keystroke, window, cx)
                     || this.history_menu_key(&ev.keystroke, window, cx)
+                    || render_dock::tracer_key(&ev.keystroke, &this.focus, &this.viewport, window, cx)
                 {
                     cx.stop_propagation();
                 }

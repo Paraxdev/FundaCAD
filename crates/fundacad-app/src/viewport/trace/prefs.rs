@@ -14,8 +14,6 @@ pub enum Denoise {
 }
 
 impl Denoise {
-    pub const ALL: [Denoise; 3] = [Denoise::Off, Denoise::Standard, Denoise::High];
-
     pub fn quality(self) -> fundacad_tracer::Quality {
         match self {
             Denoise::Off => fundacad_tracer::Quality::Off,

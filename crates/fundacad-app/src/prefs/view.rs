@@ -21,20 +21,15 @@ use crate::overlay::{self, Choice, NoticeTime, Toast, NOTICE_TIME_KEY};
 use crate::shell::render_dock::{slider, slider_frac, slider_value};
 use crate::theme::{self, custom, ActiveTheme as _, Contrast, Rgb, Theme};
 use crate::ui::button::{Button, Size, Variant};
-use crate::ui::field::Kind as FieldKind;
 use crate::ui::prefs_card::{self, NavButton};
 use crate::ui::toggle::SwitchKind;
 use crate::ui::tokens::*;
-use gpui_kit::component::input::{InputEvent, InputState};
 
-use crate::ui::{
-    card, icon, text, Choice as Opt, Control as _, Field, IconButton, PrefsCard, Segmented, Select, Switch,
-};
+use crate::ui::{card, icon, text, Choice as Opt, Control as _, IconButton, PrefsCard, Segmented, Select, Switch};
 use crate::viewport::dwell;
 use crate::viewport::look::Tangent;
 use crate::viewport::studio::{BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
-use crate::viewport::trace::limits::{self, Limit, Side};
-use crate::viewport::trace::prefs::{Denoise, TracePrefs, TracerPref};
+use crate::viewport::trace::prefs::{TracePrefs, TracerPref};
 use crate::viewport::trace::rooms::Room;
 
 /// FundaCAD 1's categories in its order, then FundaCAD 2's keyboard shortcuts, which open their own window.
@@ -110,8 +105,6 @@ pub struct PrefsWindow {
     /// Why the last Home picture was refused.
     home_image_error: Option<String>,
     host: Host,
-    /// The Experimental limit fields, made when the page is first drawn.
-    limits: Vec<(Limit, Entity<InputState>, Subscription)>,
 }
 
 #[derive(Default)]
@@ -151,7 +144,6 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
         theme_error: None,
         home_image_error: None,
         host: Host::ClaudeCode,
-        limits: Vec::new(),
     });
     let focus = entity.read(cx).focus.clone();
     cx.set_global(Open(Some(entity)));
@@ -692,38 +684,7 @@ impl PrefsWindow {
         cards
     }
 
-    /// Each limit's field, a value stored when it is left or Enter is pressed and shown again as kept.
-    fn limit_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<(Limit, Entity<InputState>)> {
-        if self.limits.is_empty() {
-            self.limits = Limit::ALL
-                .into_iter()
-                .filter(|k| CARDS.contains(k))
-                .map(|k| {
-                    let input = cx.new(|cx| {
-                        let s = InputState::new(window, cx);
-                        if k == Limit::TraceScale {
-                            s.placeholder(t("prefs.experimental.auto"))
-                        } else {
-                            s
-                        }
-                    });
-                    let sub = cx.subscribe_in(&input, window, move |_, input, e: &InputEvent, window, cx| {
-                        if !matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                            return;
-                        }
-                        limits::commit(Side::View, k, &input.read(cx).value());
-                        let text = k.text(&limits::current(Side::View));
-                        input.update(cx, |s, cx| s.set_value(text, window, cx));
-                        cx.refresh_windows();
-                    });
-                    (k, input, sub)
-                })
-                .collect();
-        }
-        self.limits.iter().map(|(k, i, _)| (*k, i.clone())).collect()
-    }
-
-    fn experimental(&mut self, t_: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn experimental(&self, t_: &Theme, cx: &App) -> Vec<AnyElement> {
         let mut cards = vec![wide(prefs_card::warning(t_, t("prefs.experimental.warning")))];
         let levels = LogLevel::ALL.map(|l| (l, t(&format!("prefs.experimental.logLevel.{}", l.id()))));
         let level = seg("prefs-log-level", levels, logfile::level(), |l, _, cx| {
@@ -740,57 +701,18 @@ impl PrefsWindow {
         cards.push(wide(
             PrefsCard::new("pc-log-level", t("prefs.experimental.logLevel.title")).control(level).hint(hint),
         ));
-        let locked = crate::safe_mode::active().is_some();
-        if locked {
-            cards.push(wide(prefs_card::warning(t_, t("prefs.experimental.locked"))));
-        }
-        let now = limits::current(Side::View);
-        for (k, input) in self.limit_inputs(window, cx) {
-            let key = k.id();
-            let text = k.text(&now);
-            if !input.focus_handle(cx).is_focused(window) && input.read(cx).value() != text.as_str() {
-                input.update(cx, |s, cx| s.set_value(text.clone(), window, cx));
-            }
-            let id = SharedString::from(format!("prefs-x-{key}"));
-            let field = if locked {
-                Field::new(id).kind(FieldKind::Pref).value(k.text(&limits::DEFAULT))
-            } else {
-                Field::new(id).kind(FieldKind::Pref).input(input)
-            };
-            let auto = k == Limit::TraceScale && text.is_empty();
-            let field = div()
-                .flex()
-                .items_center()
-                .gap(px(S_2))
-                .child(field)
-                .when(!auto, |d| d.child(prefs_card::readout(t_, t(&format!("prefs.experimental.{key}.unit")))));
-            let default = match k.text(&limits::DEFAULT) {
-                d if d.is_empty() => t("prefs.experimental.auto"),
-                d => d,
-            };
-            let h = format!(
-                "{} {}",
-                t(&format!("prefs.experimental.{key}.hint")),
-                tr!("prefs.experimental.default", value = default)
-            );
-            let card = PrefsCard::new(
-                SharedString::from(format!("pc-x-{key}")),
-                t(&format!("prefs.experimental.{key}.title")),
-            )
-            .control(field)
-            .hint(h);
-            cards.push(if locked { cell(off(card)) } else { cell(card) });
-        }
-        cards.extend(denoise_cards(&now, locked));
-        let reset = Button::new("prefs-experimental-reset", t("prefs.experimental.reset")).variant(Variant::Secondary);
-        cards.push(if locked || !limits::changed(Side::View) {
-            wide(off(div().flex().child(reset)))
-        } else {
-            wide(div().flex().child(reset.on_click(move |_, _, cx| {
-                limits::reset(Side::View);
-                cx.refresh_windows();
-            })))
-        });
+        let open = Button::new("prefs-open-tracer", t("render.tracer.open"))
+            .icon("view-pathtraced")
+            .size(Size::Pref)
+            .disabled(crate::home::is_shown(cx))
+            .tab_stop(t_)
+            .on_click(|_, window, cx| {
+                close(window, cx);
+                crate::commands::run_later(crate::shell::render_dock::TRACER, window, cx);
+            });
+        cards.push(wide(
+            PrefsCard::new("pc-tracer", t("render.tracer.title")).control(open).hint(t("render.tracer.moved")),
+        ));
         cards
     }
 }
@@ -809,7 +731,7 @@ impl Render for PrefsWindow {
             Page::Mcp => self.mcp(t_, cx),
             Page::Plugins => self.plugins(t_, window, cx),
             Page::Updates => self.updates(t_, cx),
-            Page::Experimental => self.experimental(t_, window, cx),
+            Page::Experimental => self.experimental(t_, cx),
             Page::Shortcuts => Vec::new(),
         };
         let nav = Page::ALL.into_iter().enumerate().map(|(i, page)| {
@@ -986,11 +908,6 @@ pub(crate) fn row(items: impl IntoIterator<Item = AnyElement>) -> AnyElement {
     div().flex().flex_wrap().gap(px(S_1)).children(items).into_any_element()
 }
 
-/// A control with nothing behind it in FundaCAD 2 yet: shown as FundaCAD 1 has it, dimmed and inert.
-fn off(el: impl IntoElement) -> Div {
-    div().size_full().opacity(DISABLED).child(el)
-}
-
 /// `.pref-card` in `.prefs-grid`: half the pane, two to a row, the last one alone keeping its half.
 fn cell(el: impl IntoElement) -> AnyElement {
     div().flex_grow(1.).flex_basis(relative(0.45)).max_w(relative(0.5)).min_w_0().child(el).into_any_element()
@@ -1059,69 +976,6 @@ fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool) -> St
         .font_weight(W_MEDIUM)
         .child(mark)
         .child(label)
-}
-
-/// The limits with a card here.
-const CARDS: [Limit; 10] = [
-    Limit::SampleCap,
-    Limit::Bounces,
-    Limit::Firefly,
-    Limit::TraceScale,
-    Limit::DiffuseBounces,
-    Limit::GlossyBounces,
-    Limit::TransmissionBounces,
-    Limit::FireflyDirect,
-    Limit::RouletteStart,
-    Limit::DenoiseStrength,
-];
-
-/// The denoiser, its quality and its guides, beside the numeric limits.
-fn denoise_cards(now: &limits::Limits, locked: bool) -> Vec<AnyElement> {
-    use fundacad_tracer::{Engine, Guides};
-    let engines = [Engine::Auto, Engine::Funda, Engine::Filter, Engine::Oidn];
-    let engines = engines.map(|e| (e, t(&format!("prefs.experimental.denoiser.{}", engine_id(e))))).to_vec();
-    // Four long labels overflow a segmented row and clip the last choice.
-    let engine = select("prefs-x-denoiser", engines, &now.denoiser, |e, _, cx| {
-        limits::edit(Side::View, |l| l.denoiser = e);
-        cx.refresh_windows();
-    });
-    let qualities = Denoise::ALL.map(|q| (q, t(q.key())));
-    let quality = seg("prefs-x-denoise-quality", qualities, now.denoise, |q, _, cx| {
-        limits::edit(Side::View, |l| l.denoise = q);
-        cx.refresh_windows();
-    });
-    let guides = [
-        (Guides::ColorNormal, t("prefs.experimental.denoiseGuides.on")),
-        (Guides::None, t("prefs.experimental.denoiseGuides.off")),
-    ];
-    let guides = seg("prefs-x-denoise-guides", guides, now.guides, |g, _, cx| {
-        limits::edit(Side::View, |l| l.guides = g);
-        cx.refresh_windows();
-    });
-    let card = |id: &'static str, key: &str, control: AnyElement| {
-        let c = PrefsCard::new(id, t(&format!("prefs.experimental.{key}.title")))
-            .control(control)
-            .hint(t(&format!("prefs.experimental.{key}.hint")));
-        if locked {
-            cell(off(c))
-        } else {
-            cell(c)
-        }
-    };
-    vec![
-        card("pc-x-denoiser", "denoiser", engine),
-        card("pc-x-denoise-quality", "denoiseQuality", quality.into_any_element()),
-        card("pc-x-denoise-guides", "denoiseGuides", guides.into_any_element()),
-    ]
-}
-
-fn engine_id(e: fundacad_tracer::Engine) -> &'static str {
-    match e {
-        fundacad_tracer::Engine::Auto => "auto",
-        fundacad_tracer::Engine::Filter => "filter",
-        fundacad_tracer::Engine::Oidn => "oidn",
-        fundacad_tracer::Engine::Funda => "funda",
-    }
 }
 
 /// Changes the render preferences the tracer backs on the open viewport, which saves them.

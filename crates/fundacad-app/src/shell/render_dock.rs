@@ -14,11 +14,12 @@ pub(crate) mod shader_editor;
 #[cfg(test)]
 #[path = "render_dock_tests.rs"]
 mod tests;
+pub(super) mod tracer_panel;
 pub(crate) mod value_field;
 
 use crate::viewport::trace::limits::{self, Side};
 use crate::viewport::trace::picture::{self as traced, Phase};
-use crate::viewport::trace::prefs::{Denoise, APERTURE_STOPS, FOCUS_BLUR_STEP};
+use crate::viewport::trace::prefs::{APERTURE_STOPS, FOCUS_BLUR_STEP};
 use crate::viewport::trace::rooms::Room;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -92,12 +93,16 @@ impl Tab {
     }
 }
 
+/// The command that opens the Camera tab at the path tracer's values.
+pub const TRACER: &str = "render-tracer";
+
 /// The workspace and tab a dock command opens, None for an id that is not one.
 pub fn command_target(id: &str) -> Option<(Workspace, Option<Tab>)> {
     match id {
         "workspace-model" => Some((Workspace::Model, None)),
         "workspace-render" => Some((Workspace::Render, None)),
         "materials" => Some((Workspace::Render, Some(Tab::Material))),
+        TRACER => Some((Workspace::Render, Some(Tab::Camera))),
         _ => Tab::ALL.into_iter().find(|t| t.command() == id).map(|t| (Workspace::Render, Some(t))),
     }
 }
@@ -230,6 +235,37 @@ pub(super) fn ensure_search(viewport: &Entity<Viewport>, window: &mut Window, cx
     if tab_now(cx) == Tab::Material {
         materials::ensure_search(viewport, window, cx);
     }
+    let shown = tracer_shown(viewport, cx);
+    tracer_panel::ensure(shown, window, cx);
+}
+
+/// The path tracer's values are on screen: something traces with them, or their command asked for them.
+fn tracer_shown(viewport: &Entity<Viewport>, cx: &App) -> bool {
+    let v = viewport.read(cx);
+    let used = path_traced(viewport, cx) || tracer_panel::asked(cx) || tracing(cx);
+    used && tab_now(cx) == Tab::Camera && dock_open(v.display().workspace, crate::home::is_shown(cx), v.sketching())
+}
+
+fn tracing(cx: &App) -> bool {
+    cx.try_global::<DockState>().is_some_and(|s| s.job.is_some())
+}
+
+/// Esc in a path tracer field, or Tab from the shell into them, true when used.
+pub(super) fn tracer_key(
+    ks: &Keystroke,
+    shell: &FocusHandle,
+    viewport: &Entity<Viewport>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    if tracer_panel::escape(ks, shell, window, cx) {
+        return true;
+    }
+    let enters = ks.key == "tab" && !ks.modifiers.modified() && shell.is_focused(window) && tracer_shown(viewport, cx);
+    if enters {
+        tracer_panel::focus_first(window, cx);
+    }
+    enters
 }
 
 fn library_shown(viewport: &Entity<Viewport>, cx: &App) -> bool {
@@ -240,6 +276,7 @@ fn library_shown(viewport: &Entity<Viewport>, cx: &App) -> bool {
 /// The library kept the focus after it left the window, where no key reaches the shell's bindings.
 pub(super) fn focus_lost(viewport: &Entity<Viewport>, window: &Window, cx: &App) -> bool {
     materials::mat_library::has_focus(window, cx) && !library_shown(viewport, cx)
+        || tracer_panel::focus_lost(tracer_shown(viewport, cx), window, cx)
 }
 
 /// The delete command's first taker, true when it took the materials picked in the library.
@@ -430,17 +467,19 @@ fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display))
 }
 
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
-    let ids = ["workspace-model", "workspace-render", "materials"].into_iter().chain(Tab::ALL.map(Tab::command));
+    let ids =
+        ["workspace-model", "workspace-render", "materials", TRACER].into_iter().chain(Tab::ALL.map(Tab::command));
     for id in ids {
         let Some((workspace, tab)) = command_target(id) else { continue };
         let label = match (workspace, tab) {
             (Workspace::Model, _) => Label::Key("shell.main"),
             _ if id == "materials" => Label::Key("tool.materials"),
+            _ if id == TRACER => Label::Key("render.tracer.title"),
             (_, Some(t)) => t.command_label(),
             _ => Label::Key("render.dock.label"),
         };
         let v = viewport.clone();
-        crate::commands::register(cx, id, label, crate::commands::Group::View, move |_, cx| {
+        crate::commands::register(cx, id, label, crate::commands::Group::View, move |window, cx| {
             // The sketch is finished first, render_dock() would put a sketching Render straight back to Model.
             if workspace == Workspace::Render && v.read(cx).sketching() {
                 v.update(cx, |v, cx| v.end_editing(cx));
@@ -453,6 +492,10 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
                 cx.default_global::<DockState>().tab = tab;
             }
             edit(&v, cx, |d| d.workspace = workspace);
+            tracer_panel::set_asked(id == TRACER, cx);
+            if id == TRACER {
+                tracer_panel::reveal(window, cx);
+            }
             cx.refresh_windows();
         });
     }
@@ -701,6 +744,7 @@ impl Shell {
                 .when(!on, |d| d.cursor_pointer())
                 .on_click(move |_, _, cx| {
                     cx.default_global::<DockState>().tab = tab;
+                    tracer_panel::set_asked(false, cx);
                     cx.refresh_windows();
                 });
             let none = Rgb::TRANSPARENT;
@@ -719,7 +763,10 @@ impl Shell {
         let body = match now {
             Tab::Material => self.material_tab(t, cx),
             Tab::Environment => vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()],
-            Tab::Camera => vec![pane("rd-scroll").children(self.camera_tab(t, cx)).into_any_element()],
+            Tab::Camera => {
+                let body = pane("rd-scroll").children(self.camera_tab(t, cx));
+                vec![tracer_panel::scrolled(body, cx).into_any_element()]
+            }
         };
         Some(
             solid_card(t)
@@ -759,15 +806,6 @@ impl Shell {
             if v.read(cx).display().trace.bloom != b {
                 edit(&v, cx, |d| d.trace.bloom = b);
             }
-        });
-        let denoised = limits::current(Side::View).denoise;
-        let denoise = Denoise::ALL.map(|q| {
-            chip(t, SharedString::from(format!("rd-denoise-{q:?}")), t_(q.key()), q == denoised, true).on_click(
-                move |_, _, cx| {
-                    limits::edit(Side::View, |l| l.denoise = q);
-                    cx.refresh_windows();
-                },
-            )
         });
         let v = self.viewport.clone();
         let set_brightness: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
@@ -883,11 +921,6 @@ impl Shell {
             ),
             section(
                 t,
-                "render.denoise.title",
-                vec![chips(denoise).into_any_element(), hint(t, t_("render.denoise.hint")).into_any_element()],
-            ),
-            section(
-                t,
                 "render.shadows.title",
                 vec![chips([shadows]).into_any_element(), hint(t, t_(shadows_hint)).into_any_element()],
             ),
@@ -907,7 +940,6 @@ impl Shell {
         let (scale, edges, references, saving) =
             state.map_or((2, false, false, false), |s| (s.scale, s.edges, s.references, s.saving));
         let (wanted, job) = state.map_or((true, None), |s| (s.traced, s.job));
-        let samples = limits::current(Side::Picture).sample_cap;
         let traced_size = self.viewport.read(cx).traced_size(f32::from(scale));
         let can_trace = path_traced(&self.viewport, cx) || job.is_some();
         let traced = (wanted && can_trace) || job.is_some();
@@ -951,17 +983,6 @@ impl Shell {
                 })
             })
         });
-        let sample_chips = traced.then(|| {
-            let chips_row = traced::SAMPLES.map(|n| {
-                chip(t, ("rd-samples", n as usize), n.to_string(), n == samples, idle).when(idle, |c| {
-                    c.on_click(move |_, _, cx| {
-                        limits::edit(Side::Picture, |l| l.sample_cap = n);
-                        cx.refresh_windows();
-                    })
-                })
-            });
-            row(t, t_("render.camera.samples"), chips(chips_row).mb_0(), None)
-        });
         let progress = job.map(|j| {
             div()
                 .id("rd-progress")
@@ -980,7 +1001,6 @@ impl Shell {
         let mut picture =
             vec![chips(scales).mb(px(S_1)).into_any_element(), hint(t, pixels).mb(px(S_2)).into_any_element()];
         picture.extend(traced_toggle.map(IntoElement::into_any_element));
-        picture.extend(sample_chips);
         if !traced {
             picture.push(edge_toggle.into_any_element());
             picture.extend(references.map(IntoElement::into_any_element));
@@ -1017,7 +1037,7 @@ impl Shell {
             hint(t, t_("render.camera.focusHint")).into_any_element(),
             hint(t, t_("render.camera.blurTraced")).into_any_element(),
         ];
-        vec![
+        let mut tab = vec![
             section(
                 t,
                 "render.camera.lens",
@@ -1033,7 +1053,11 @@ impl Shell {
             ),
             section(t, "render.camera.depthOfField", depth_of_field),
             section(t, "render.camera.picture", picture),
-        ]
+        ];
+        if tracer_shown(&self.viewport, cx) {
+            tab.push(tracer_panel::section(t, cx));
+        }
+        tab
     }
 
     /// The title bar's Model and Render pair, hidden while a sketch is open as WorkspaceToggle.vue is.

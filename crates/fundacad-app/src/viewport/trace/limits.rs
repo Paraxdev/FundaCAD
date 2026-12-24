@@ -393,14 +393,16 @@ pub fn reset(side: Side) {
     store(side, &side.defaults());
 }
 
-/// Takes the other side's values, but for the ones only `to` has.
-#[cfg_attr(not(test), expect(dead_code))]
+/// `to` with the other side's values, but for the ones only `to` has.
+pub fn copied(to: Side) -> Limits {
+    let own = current(to);
+    let (trace_scale, denoise_start, new_seed) = (own.trace_scale, own.denoise_start, own.new_seed);
+    Limits { trace_scale, denoise_start, new_seed, ..current(to.other()) }
+}
+
 pub fn copy_to(to: Side) {
-    let from = current(to.other());
-    edit(to, |l| {
-        let own = *l;
-        *l = Limits { trace_scale: own.trace_scale, denoise_start: own.denoise_start, new_seed: own.new_seed, ..from };
-    });
+    let l = copied(to);
+    edit(to, |own| *own = l);
 }
 
 pub fn changed(side: Side) -> bool {

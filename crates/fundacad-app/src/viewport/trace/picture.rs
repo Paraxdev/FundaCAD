@@ -9,8 +9,6 @@ use std::hash::{BuildHasher as _, Hasher as _};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-/// FundaCAD 1's SAMPLES.
-pub const SAMPLES: [u32; 3] = [64, 256, 1024];
 /// About a 4K frame, as FundaCAD 1's pictureMegapixels: the tracer keeps several float targets of the picture's
 /// size, and the denoiser more.
 pub const PICTURE_PIXELS: u64 = 3840 * 2160;
