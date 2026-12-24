@@ -53,7 +53,7 @@ impl Region {
     /// The key context of the part, which tells where the focus is.
     fn context(self) -> &'static str {
         match self {
-            Region::Menubar => "RegionMenubar",
+            Region::Menubar => crate::commands::MENU_BAR,
             Region::Home => "RegionHome",
             Region::Tools => "RegionTools",
             Region::Items => "RegionItems",

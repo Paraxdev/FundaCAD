@@ -227,6 +227,9 @@ fn bare_keys_wait_for_text_fields_and_every_key_for_overlays() {
     assert_eq!(of("boolean-subtract", Ctx::Model), "Model && !Input && !Modal");
     assert_eq!(of("show-all-bodies", Ctx::Model), "Model && !Input && !TypesAhead && !Modal");
     assert_eq!(of("view-step-up", Ctx::Global), "Workspace && !Input && !TypesAhead && !Modal");
+    let down = "Workspace && !Input && !TypesAhead && !RegionMenubar && !Modal";
+    assert_eq!(of("view-step-down", Ctx::Global), down, "Down opens the menu bar's menu");
+    assert_eq!(of("view-step-down-fine", Ctx::Global), "Workspace && !Input && !TypesAhead && !Modal");
     assert_eq!(of("region-next", Ctx::Global), "Workspace && !Modal");
     assert_eq!(of("region-prev", Ctx::Global), "Workspace && !Modal");
     assert_eq!(of("escape", Ctx::Global), "Workspace && !Input && !Modal");
@@ -242,7 +245,7 @@ fn a_moved_region_key_passes_a_field_unless_it_is_a_character() {
     assert_eq!(on("Shift+F8"), "Workspace && !Modal");
     assert_eq!(on("Ctrl+J"), "Workspace && !Modal");
     assert_eq!(on("J"), "Workspace && !Input && !TypesAhead && !Modal");
-    assert_eq!(on("Space"), "Workspace && !Input && !TypesAhead && !Modal");
+    assert_eq!(on("Space"), "Workspace && !Input && !TypesAhead && !RegionMenubar && !Modal");
 }
 
 #[test]

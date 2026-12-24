@@ -201,12 +201,30 @@ fn leaving_by_key_sets_an_open_value_of_the_render_rows() {
 
 #[test]
 fn the_menu_bar_opens_its_first_menu_by_key() {
+    for key in ["enter", "space", "down"] {
+        let mut app = TestAppContext::single();
+        let (v, _, cx) = bare(&mut app);
+        let pitch = |cx: &mut VisualTestContext| cx.read(|cx| v.read(cx).camera().pitch);
+        let before = pitch(cx);
+        assert_eq!(go(cx, "go-menubar"), Some(Region::Menubar));
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| crate::overlay::menu_open(cx)), "{key} opens the first menu");
+        assert_eq!(pitch(cx), before, "{key} leaves the view");
+    }
+}
+
+#[test]
+fn a_focused_menu_bar_lets_f6_and_the_other_keys_through() {
     let mut app = TestAppContext::single();
-    let (_, _, cx) = bare(&mut app);
-    assert_eq!(go(cx, "go-menubar"), Some(Region::Menubar));
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| crate::overlay::menu_open(cx)), "Enter opens the first menu");
+    let (v, _, cx) = bare(&mut app);
+    let pitch = |cx: &mut VisualTestContext| cx.read(|cx| v.read(cx).camera().pitch);
+    let before = pitch(cx);
+    go(cx, "go-menubar");
+    assert_eq!(press(cx, "f6"), Some(Region::Tools));
+    press(cx, "shift-f6");
+    press(cx, "shift-down");
+    assert_ne!(pitch(cx), before, "Shift+Down still tilts the view");
 }
 
 #[test]
