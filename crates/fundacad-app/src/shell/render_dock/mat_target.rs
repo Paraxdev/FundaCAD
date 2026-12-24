@@ -1,14 +1,18 @@
-//! The line over the Material tab that says what Apply dresses, with the switch from picked faces to their bodies.
+//! The line over the Material tab that says what Apply dresses, with the switch from picked faces to their bodies,
+//! and the one over the fields when an edit there reaches further.
+
+use std::collections::HashSet;
 
 use gpui::*;
+use serde_json::Value;
 
-use super::{selected_faces, Targets};
+use super::{hint, selected_faces, Targets};
 use crate::i18n::{t as t_, t_with};
 use crate::items;
 use crate::theme::{Theme, FS_SMALL, S_1, S_2, S_3, S_4};
 use crate::ui::look::Control as _;
 use crate::ui::{button::Button, icon, text};
-use crate::viewport::Viewport;
+use crate::viewport::{material, Viewport};
 
 /// The document and selection the switch was thrown for, any other selection starts on its faces again.
 #[derive(Default)]
@@ -54,6 +58,34 @@ fn body_words(v: &Viewport, bodies: &[String]) -> String {
     let refs: Vec<items::BodyRef> = v.bodies().iter().map(|b| items::BodyRef::of(b)).collect();
     let names = items::body_labels(&refs, |id| v.doc().and_then(|d| items::user_body_name(d, id)));
     names.get(one).cloned().unwrap_or_else(|| one.clone())
+}
+
+/// How many bodies and faces wear `id`, None when `target` holds them all or nothing is selected.
+fn reach(v: &Viewport, target: &Targets, id: &str) -> Option<(usize, usize)> {
+    let doc = v.doc().filter(|_| target.n > 0)?;
+    let on: HashSet<&str> = target.bodies.iter().map(String::as_str).collect();
+    let picked: HashSet<(&str, u32)> = target.faces.iter().map(|(b, f)| (b.as_str(), *f)).collect();
+    let ids = v.bodies().iter().map(|b| b.id.as_str());
+    let bodies: Vec<&str> = ids.filter(|b| material::body_material(doc, b).as_deref() == Some(id)).collect();
+    let own = doc.get(material::FACE_KEY).and_then(Value::as_object).into_iter().flatten();
+    let faces: Vec<(&str, u32)> = own
+        .filter(|(_, worn)| worn.as_str() == Some(id))
+        .filter_map(|(key, _)| material::parse_face_key(key))
+        .filter(|(b, f)| v.has_face(b, *f))
+        .collect();
+    let further =
+        bodies.iter().any(|b| !on.contains(b)) || faces.iter().any(|f| !on.contains(f.0) && !picked.contains(f));
+    further.then_some((bodies.len(), faces.len()))
+}
+
+/// A field edits the material itself, so all that wears it changes and not only what the line over the tab names.
+pub(super) fn reach_line(v: &Viewport, t: &Theme, target: &Targets, id: &str, name: &str) -> Option<AnyElement> {
+    let (bodies, faces) = reach(v, target, id)?;
+    let counts = [("render.mat.usedBodies", bodies), ("render.mat.usedFaces", faces)];
+    let worn: Vec<String> =
+        counts.iter().filter(|c| c.1 > 0).map(|&(key, n)| t_with(key, &[("n", n.into())])).collect();
+    let words = t_with("render.mat.editReaches", &[("name", name.into()), ("where", worn.join(", ").into())]);
+    Some(div().debug_selector(|| format!("rd-mat-reach-{bodies}-{faces}")).child(hint(t, words)).into_any_element())
 }
 
 pub(super) fn line(viewport: &Entity<Viewport>, v: &Viewport, t: &Theme, target: &Targets) -> Option<AnyElement> {

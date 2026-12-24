@@ -2285,6 +2285,7 @@
   "render.mat.duplicate": "Dupliquer",
   "render.mat.editGraph": "Modifier le graphe…",
   "render.mat.editNodes": "Modifier les nœuds",
+  "render.mat.editReaches": "Les modifications de {name} s’appliquent à tout ce qui le porte : {where}",
   "shader.title": "Nœuds de matériau",
   "shader.keys": "Maj+A ajouter, X supprimer, M rendre muet, Ctrl+glisser droit couper, Début tout cadrer",
   "shader.notDrawn": "Pas encore dessiné par les rendus : {inputs}",

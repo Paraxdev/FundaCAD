@@ -575,6 +575,7 @@ impl Shell {
         }) {
             let id = material::id_of(m).unwrap_or_default();
             let shown = previews::shown(scope, id, key_of(id), cx);
+            out.extend(mat_target::reach_line(v, t, &target, id, material::name_of(m)));
             out.push(self.material_fields(t, m, &f, shown, bloom_on, cx).into_any_element());
         }
 

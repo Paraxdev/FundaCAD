@@ -2285,6 +2285,7 @@
   "render.mat.duplicate": "Duplicar",
   "render.mat.editGraph": "Editar grafo…",
   "render.mat.editNodes": "Editar nodos",
+  "render.mat.editReaches": "Los cambios en {name} se ven en todo lo que lo lleva: {where}",
   "shader.title": "Nodos de material",
   "shader.keys": "Mayús+A añadir, X borrar, M silenciar, Ctrl+arrastre derecho cortar, Inicio encuadrar todo",
   "shader.notDrawn": "Los renderizadores aún no dibujan: {inputs}",

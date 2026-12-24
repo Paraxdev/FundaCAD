@@ -2285,6 +2285,7 @@
   "render.mat.duplicate": "复制",
   "render.mat.editGraph": "编辑节点图…",
   "render.mat.editNodes": "编辑节点",
+  "render.mat.editReaches": "对{name}的更改会影响所有使用它的对象：{where}",
   "shader.title": "材质节点",
   "shader.keys": "Shift+A 添加，X 删除，M 静音，Ctrl+右键拖动 切断，Home 显示全部",
   "shader.notDrawn": "渲染器尚未绘制: {inputs}",

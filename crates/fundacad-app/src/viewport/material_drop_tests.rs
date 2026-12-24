@@ -522,6 +522,55 @@ mod shell {
     }
 
     #[gpui::test]
+    fn the_fields_say_what_else_wears_the_material_they_change(app: &mut TestAppContext) {
+        let Some((_files, v, cx)) = open(app, None) else { return };
+        show(&v, slanted_box(), cx);
+        cx.simulate_resize(gpui::size(px(1440.), px(2400.)));
+        cx.update(|window, cx| crate::commands::run("materials", window, cx));
+        let a = starter(3);
+        let on = a.clone();
+        write(&v, move |d| material::assign(d, &["body1".into()], Some(&on)), cx);
+        pick_face(&v, 2, cx);
+        let shown = |s: &'static str, cx: &mut VisualTestContext| {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            cx.debug_bounds(s).is_some()
+        };
+        assert!(shown("rd-mat-to-body", cx), "the line says Face");
+        assert!(shown("rd-mat-reach-1-0", cx), "the fields say the body changes");
+
+        let entry = |cx: &mut VisualTestContext| cx.update(|_, cx| material::entry(v.read(cx).doc(), &a));
+        let before = entry(cx);
+        let r = cx.debug_bounds("rd-details").unwrap();
+        let mut y = r.top() + px(40.);
+        while y < r.bottom() && entry(cx) == before {
+            cx.simulate_click(point(r.left() + r.size.width * 0.55, y), Modifiers::none());
+            cx.run_until_parked();
+            y += px(6.);
+        }
+        assert_ne!(entry(cx), before, "a slider was hit");
+        assert_eq!(wears(&v, cx), (Some(a.clone()), json!({})), "the shared material changed, not the face");
+
+        click("rd-mat-to-body", cx);
+        assert!(!shown("rd-mat-reach-1-0", cx), "the whole body is the target and nothing else wears it");
+
+        click("rd-mat-to-faces", cx);
+        let (on, own) = (starter(5), a.clone());
+        write(
+            &v,
+            move |d| {
+                material::assign(d, &["body1".into()], Some(&on));
+                material::assign_faces(d, &[("body1".into(), 2)], Some(&own));
+            },
+            cx,
+        );
+        assert!(!shown("rd-mat-reach-0-1", cx), "only the picked face wears it");
+        let own = a.clone();
+        write(&v, move |d| material::assign_faces(d, &[("body1".into(), 4)], Some(&own)), cx);
+        assert!(shown("rd-mat-reach-0-2", cx), "another face wears it too");
+    }
+
+    #[gpui::test]
     fn the_ghost_and_the_aim_follow_shift_with_the_pointer_at_rest(app: &mut TestAppContext) {
         let Some((_files, v, cx)) = open(app, None) else { return };
         show(&v, slanted_box(), cx);
