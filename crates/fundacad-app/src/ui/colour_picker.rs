@@ -275,19 +275,22 @@ impl RenderOnce for ColourPicker {
             .border_1()
             .border_color(if open { t.accent } else { t.line_strong })
             .bg(rgb(value));
+        let ring = t.accent;
         let trigger = match change {
             None => trigger.opacity(DISABLED),
-            Some(_) => trigger.cursor_pointer().on_click(move |_, _, cx| {
-                let opening = !toggle.read(cx).open;
-                if opening {
-                    close_open(cx);
-                    OPEN.with(|o| *o.borrow_mut() = Some(toggle.downgrade()));
-                }
-                toggle.update(cx, |p, cx| {
-                    p.open = opening;
-                    cx.notify();
-                });
-            }),
+            Some(_) => trigger.tab_index(0).focus_visible(move |s| s.border_color(ring)).cursor_pointer().on_click(
+                move |_, _, cx| {
+                    let opening = !toggle.read(cx).open;
+                    if opening {
+                        close_open(cx);
+                        OPEN.with(|o| *o.borrow_mut() = Some(toggle.downgrade()));
+                    }
+                    toggle.update(cx, |p, cx| {
+                        p.open = opening;
+                        cx.notify();
+                    });
+                },
+            ),
         };
         let pop =
             open.then(|| {

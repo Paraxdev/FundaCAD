@@ -193,9 +193,13 @@ fn the_traced_picture_lines_are_in_all_six_languages() {
 
 #[test]
 fn a_tile_lifts_under_the_pointer_unless_it_is_the_selected_one() {
-    let t = crate::ui::tokens::tests::theme(crate::theme::palette::NOIR_ID);
-    assert_eq!(super::tile_wash(&t, false), crate::motion::Wash::bg(t.raised));
-    assert_eq!(super::tile_wash(&t, true), crate::motion::Wash::default());
+    for theme in crate::theme::palette::SHIPPED {
+        let t = crate::ui::tokens::tests::theme(theme.id);
+        let lifted = crate::motion::Wash::bg(t.raised).edge(t.line_strong);
+        assert_eq!(super::tile_wash(&t, false), lifted, "{}", theme.id);
+        assert!(t.line_strong != t.float_bg_solid && t.line_strong != t.raised, "{}: the outline shows", theme.id);
+        assert_eq!(super::tile_wash(&t, true), crate::motion::Wash::default());
+    }
 }
 
 #[test]

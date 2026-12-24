@@ -136,7 +136,8 @@ impl Shell {
         let closed = self.timeline.menu.take().is_some()
             || (!self.view_ctl.items_hidden && self.items.close_menu())
             // A press elsewhere leaves a choice list open, so a field focused since then answers first.
-            || (!typing && self.close_choice(cx));
+            || (!typing && self.close_choice(cx))
+            || crate::ui::colour_picker::close_open(cx);
         if closed {
             cx.notify();
         }

@@ -1,4 +1,4 @@
-//! The line over the Material tab that says what Apply dresses, with the switch from picked faces to their bodies,
+//! The line over the foot's buttons that says what Apply dresses, with the switch from picked faces to their bodies,
 //! and the one over the fields when an edit there reaches further.
 
 use std::collections::HashSet;
@@ -9,7 +9,7 @@ use serde_json::Value;
 use super::{hint, selected_faces, Targets};
 use crate::i18n::{t as t_, t_with};
 use crate::items;
-use crate::theme::{Theme, FS_SMALL, S_1, S_2, S_3, S_4};
+use crate::theme::{Theme, FS_SMALL, S_1, S_2, S_4};
 use crate::ui::look::Control as _;
 use crate::ui::{button::Button, icon, text};
 use crate::viewport::{material, Viewport};
@@ -107,7 +107,7 @@ pub(super) fn line(viewport: &Entity<Viewport>, v: &Viewport, t: &Theme, target:
             ("rd-mat-to-body", "body", t_with("render.mat.wholeBody", &[("n", owners.len().into())]))
         };
         let vp = viewport.clone();
-        div().debug_selector(|| id.into()).flex_none().child(Button::new(id, label).icon(glyph).on_click(
+        div().debug_selector(|| id.into()).flex_none().child(Button::new(id, label).tab_stop().icon(glyph).on_click(
             move |_, _, cx| {
                 let at = now(vp.read(cx));
                 cx.set_global(Whole((!switched).then_some(at)));
@@ -122,10 +122,7 @@ pub(super) fn line(viewport: &Entity<Viewport>, v: &Viewport, t: &Theme, target:
             .flex()
             .items_center()
             .gap(px(S_2))
-            .px(px(S_3))
-            .py(px(S_1))
-            .border_b_1()
-            .border_color(t.line)
+            .pb(px(S_1))
             .child(text(t, FS_SMALL).flex_none().text_color(t.text_mute).child(t_("render.mat.appliesTo")))
             .child(icon(glyph, S_4, t.accent_hot))
             .child(text(t, FS_SMALL).flex_1().min_w_0().truncate().child(words))

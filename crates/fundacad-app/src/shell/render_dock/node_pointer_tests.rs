@@ -12,7 +12,7 @@ use crate::viewport::shader_graph::{self, layout, Edit, Graph};
 use crate::viewport::shader_ramp::Stops;
 use crate::viewport::Viewport;
 
-const MATERIAL: &str = "m-a";
+pub const MATERIAL: &str = "m-a";
 
 /// A noise feeding a gradient feeding the material, and a math node wired to nothing.
 fn doc() -> Doc {
@@ -31,13 +31,13 @@ fn doc() -> Doc {
     d
 }
 
-struct Rig<'a> {
-    cx: &'a mut VisualTestContext,
-    vp: Entity<Viewport>,
+pub struct Rig<'a> {
+    pub cx: &'a mut VisualTestContext,
+    pub vp: Entity<Viewport>,
 }
 
 /// None where there is no engine to open a document in.
-fn rig(app: &mut TestAppContext) -> Option<Rig<'_>> {
+pub fn rig(app: &mut TestAppContext) -> Option<Rig<'_>> {
     if super::tests::no_engine() {
         return None;
     }
@@ -71,15 +71,15 @@ fn rig(app: &mut TestAppContext) -> Option<Rig<'_>> {
 }
 
 impl Rig<'_> {
-    fn redraw(&mut self) {
+    pub fn redraw(&mut self) {
         self.cx.update(|window, _| window.refresh());
         self.cx.run_until_parked();
     }
-    fn run(&mut self, command: &str) {
+    pub fn run(&mut self, command: &str) {
         self.cx.update(|window, cx| crate::commands::run(command, window, cx));
         self.redraw();
     }
-    fn open(&mut self, d: Doc) {
+    pub fn open(&mut self, d: Doc) {
         let vp = self.vp.clone();
         self.cx.update(|_, cx| {
             vp.update(cx, |v, cx| {
@@ -90,58 +90,61 @@ impl Rig<'_> {
         self.redraw();
     }
     /// The Render workspace with the material in the editor, which opening a document leaves.
-    fn show_editor(&mut self) {
+    pub fn show_editor(&mut self) {
         self.run("workspace-render");
         self.cx.update(|_, cx| super::open(MATERIAL.into(), cx));
         self.redraw();
         self.redraw();
     }
-    fn show_panel(&mut self) {
+    pub fn show_panel(&mut self) {
         self.run("render-tab-material");
         self.cx.update(|_, cx| mat_library::set_picks(mat_library::only(MATERIAL), cx));
         self.redraw();
         self.redraw();
     }
-    fn ed(&mut self) -> Editor {
+    pub fn picker(&mut self) -> bool {
+        self.cx.update(|_, cx| super::source_picker::is_open(cx))
+    }
+    pub fn ed(&mut self) -> Editor {
         self.cx.update(|_, cx| cx.global::<Editor>().clone())
     }
-    fn graph(&mut self) -> Graph {
+    pub fn graph(&mut self) -> Graph {
         let vp = self.vp.clone();
         self.cx.update(|_, cx| graph_of(&vp, MATERIAL, cx).unwrap().0)
     }
-    fn doc(&mut self) -> Doc {
+    pub fn doc(&mut self) -> Doc {
         let vp = self.vp.clone();
         self.cx.update(|_, cx| vp.read(cx).doc().cloned().unwrap())
     }
-    fn undo(&mut self) {
+    pub fn undo(&mut self) {
         let vp = self.vp.clone();
         self.cx.update(|_, cx| vp.update(cx, |v, cx| v.undo(cx)));
         self.redraw();
     }
-    fn id(&mut self, kind: &str) -> String {
+    pub fn id(&mut self, kind: &str) -> String {
         self.graph().nodes.iter().find(|n| n.kind == kind).unwrap().id.clone()
     }
-    fn has(&mut self, kind: &str) -> bool {
+    pub fn has(&mut self, kind: &str) -> bool {
         self.graph().nodes.iter().any(|n| n.kind == kind)
     }
-    fn at(&mut self, p: (f32, f32)) -> Point<Pixels> {
+    pub fn at(&mut self, p: (f32, f32)) -> Point<Pixels> {
         let e = self.ed();
         to_window(&e, e.area.origin, p)
     }
-    fn header(&mut self, kind: &str) -> Point<Pixels> {
+    pub fn header(&mut self, kind: &str) -> Point<Pixels> {
         let id = self.id(kind);
         let g = self.graph();
         let n = g.node(&id).unwrap();
         let (x, y, w, _) = layout::rect(n);
         self.at((x + w / 3.0, y + layout::top(n) + layout::HEADER / 2.0))
     }
-    fn output(&mut self, kind: &str) -> Point<Pixels> {
+    pub fn output(&mut self, kind: &str) -> Point<Pixels> {
         let id = self.id(kind);
         let a = layout::output_socket(self.graph().node(&id).unwrap()).unwrap();
         self.at(a)
     }
     /// How far, in graph units, the math node is from lying with its middle on the wire into the gradient.
-    fn off_wire(&mut self) -> (f32, f32) {
+    pub fn off_wire(&mut self) -> (f32, f32) {
         let g = self.graph();
         let (noise, ramp, math) = (self.id("noise"), self.id("colorramp"), self.id("math"));
         let a = layout::output_socket(g.node(&noise).unwrap()).unwrap();
@@ -151,7 +154,7 @@ impl Rig<'_> {
         (mid.0 - x - w / 2.0, mid.1 - y - h / 2.0)
     }
     /// A press on the math node dragged onto the wire and still held.
-    fn over_wire(&mut self) -> Point<Pixels> {
+    pub fn over_wire(&mut self) -> Point<Pixels> {
         let (from, (dx, dy), z) = (self.header("math"), self.off_wire(), self.ed().zoom);
         let to = from + point(px(dx * z), px(dy * z));
         self.down(from);
@@ -160,7 +163,7 @@ impl Rig<'_> {
         to
     }
     /// A wire pulled from the math node's output and still held.
-    fn pull(&mut self) -> Point<Pixels> {
+    pub fn pull(&mut self) -> Point<Pixels> {
         let from = self.output("math");
         let to = from + point(px(60.), px(-37.));
         self.down(from);
@@ -168,52 +171,52 @@ impl Rig<'_> {
         assert!(matches!(self.ed().drag, Drag::Link { .. }));
         to
     }
-    fn down(&mut self, p: Point<Pixels>) {
+    pub fn down(&mut self, p: Point<Pixels>) {
         self.bare(p);
         self.cx.simulate_mouse_down(p, MouseButton::Left, Modifiers::default());
         self.redraw();
     }
-    fn held(&mut self, p: Point<Pixels>) {
+    pub fn held(&mut self, p: Point<Pixels>) {
         self.cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::default());
         self.redraw();
     }
-    fn bare(&mut self, p: Point<Pixels>) {
+    pub fn bare(&mut self, p: Point<Pixels>) {
         self.cx.simulate_mouse_move(p, None, Modifiers::default());
         self.redraw();
     }
-    fn up(&mut self, p: Point<Pixels>) {
+    pub fn up(&mut self, p: Point<Pixels>) {
         self.cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::default());
         self.redraw();
     }
-    fn click(&mut self, p: Point<Pixels>) {
+    pub fn click(&mut self, p: Point<Pixels>) {
         self.down(p);
         self.up(p);
     }
-    fn drag(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
+    pub fn drag(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
         self.down(from);
         self.held(to);
         self.up(to);
     }
-    fn keys(&mut self, k: &str) {
+    pub fn keys(&mut self, k: &str) {
         self.cx.simulate_keystrokes(k);
         self.redraw();
     }
     /// The id of the gradient's control in the node.
-    fn node_control(&mut self) -> String {
+    pub fn node_control(&mut self) -> String {
         field_id(&self.id("colorramp"), "stops")
     }
     /// The point `f` along the gradient control's `part`, its bar, its row or its remove button.
-    fn on(&mut self, control: &str, part: &str, f: f32) -> Point<Pixels> {
+    pub fn on(&mut self, control: &str, part: &str, f: f32) -> Point<Pixels> {
         let name: &'static str = format!("{control}-{part}").leak();
         let b = self.cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} drawn"));
         point(b.origin.x + b.size.width * f, b.center().y)
     }
-    fn stops(&mut self) -> Stops {
+    pub fn stops(&mut self) -> Stops {
         let id = self.id("colorramp");
         shader_graph::stops(self.graph().node(&id).unwrap().text("stops"))
     }
     /// The stops' places in hundredths.
-    fn places(&mut self) -> Vec<i32> {
+    pub fn places(&mut self) -> Vec<i32> {
         self.stops().iter().map(|s| (s.0 * 100.0).round() as i32).collect()
     }
 }
@@ -243,7 +246,8 @@ fn a_pulled_wire_ends_on_release_on_esc_and_on_a_lost_mouse_up(app: &mut TestApp
     let before = r.doc();
     let to = r.pull();
     r.up(to);
-    assert_eq!(r.ed().drag, Drag::None);
+    assert_eq!((r.ed().drag, r.picker()), (Drag::None, true));
+    r.keys("escape");
     let to = r.pull();
     r.keys("escape");
     assert_eq!(r.ed().drag, Drag::None);
@@ -411,9 +415,9 @@ fn keys_typed_in_the_add_menu_never_reach_the_picked_stop(app: &mut TestAppConte
     for k in ["shift-a", "m", "a", "backspace"] {
         r.keys(k);
     }
-    assert_eq!((r.ed().menu.map(|m| m.query).as_deref(), r.places()), (Some("m"), vec![0, 50, 100]));
+    assert_eq!((r.picker(), r.places()), (true, vec![0, 50, 100]));
     r.keys("escape");
-    assert!(r.ed().menu.is_none());
+    assert!(!r.picker());
     r.keys("backspace");
     assert_eq!((r.has("colorramp"), r.places()), (true, vec![0, 100]), "the stop has the keys again");
 }
@@ -490,14 +494,14 @@ fn another_document_opened_in_the_middle_of_a_drag_is_left_alone(app: &mut TestA
 
 impl Rig<'_> {
     /// A stop added in the middle of the node's bar and picked.
-    fn pick_half(&mut self) -> (String, Point<Pixels>) {
+    pub fn pick_half(&mut self) -> (String, Point<Pixels>) {
         let c = self.node_control();
         let half = self.on(&c, "bar", 0.5);
         self.click(half);
         assert_eq!(self.places(), [0, 50, 100]);
         (c, half)
     }
-    fn dialog_open(&mut self) -> bool {
+    pub fn dialog_open(&mut self) -> bool {
         self.cx.update(|window, _| window.context_stack().iter().any(|c| c.contains(crate::commands::MODAL)))
     }
 }
@@ -512,7 +516,7 @@ fn no_plain_key_reaches_the_node_while_a_stop_is_dragged(app: &mut TestAppContex
         r.down(half);
         r.held(right);
         r.keys(k);
-        assert!(r.has("colorramp") && r.ed().menu.is_none(), "{k}");
+        assert!(r.has("colorramp") && !r.picker(), "{k}");
         r.up(right);
         assert_eq!(r.places(), [0, 70, 100], "{k}, let go");
         r.undo();
@@ -598,6 +602,43 @@ fn a_dialog_keeps_its_keys_from_the_picked_stop(app: &mut TestAppContext) {
     }
     r.keys("escape");
     assert!(!r.dialog_open());
+}
+
+#[gpui::test]
+fn every_socket_sits_at_its_rows_middle_and_on_the_cards_edge_at_every_zoom(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    for zoom in [0.5, 1.0, 2.0] {
+        r.cx.update(|_, cx| {
+            let e = cx.global_mut::<Editor>();
+            (e.zoom, e.pan) = (zoom, (431.3, 57.7));
+        });
+        r.redraw();
+        let g = r.graph();
+        let mut seen = 0;
+        for n in &g.nodes {
+            let card = r.at(n.pos);
+            for (k, row) in layout::rows(n).into_iter().enumerate() {
+                let (x, y) = match row {
+                    layout::Row::Output(key) => layout::output_at(n, key).unwrap(),
+                    layout::Row::Input(key) => layout::input_socket(n, key).unwrap(),
+                    _ => continue,
+                };
+                let name = format!("{}-{k}", n.id);
+                let dot = r.cx.debug_bounds(format!("sh-dot-{name}").leak()).expect("a socket").center();
+                let line = r.cx.debug_bounds(format!("sh-row-{name}").leak()).expect("a row").center();
+                let wire = r.at((x, y));
+                assert!((dot.y - line.y).abs() <= px(0.5), "{name} at {zoom}: {dot:?} beside {line:?}");
+                assert!((dot.x - wire.x).abs() <= px(1.0), "{name} at {zoom}: {dot:?}, its wire ends at {wire:?}");
+                assert!((dot.y - wire.y).abs() <= px(1.0), "{name} at {zoom}: {dot:?}, its wire ends at {wire:?}");
+                seen += 1;
+            }
+            let last = layout::rows(n).len() - 1;
+            let foot = r.cx.debug_bounds(format!("sh-row-{}-{last}", n.id).leak()).unwrap().bottom();
+            let end = card.y + px(layout::height(n) * zoom);
+            assert!(end - foot >= px(8.0 * zoom), "{} at {zoom} leaves {:?} under its last row", n.id, end - foot);
+        }
+        assert!(seen > 12, "{seen}");
+    }
 }
 
 #[gpui::test]

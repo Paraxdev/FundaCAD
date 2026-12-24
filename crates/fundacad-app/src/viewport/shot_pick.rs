@@ -22,6 +22,20 @@ pub fn run(spec: &str, light: bool, cx: &mut App) {
     v.update(cx, |v, cx| v.shot_picks(spec, light, cx));
 }
 
+/// Opens the source picker of `<material>:<input>` at `<x>,<y>`.
+pub fn source(spec: &str, window: &mut gpui::Window, cx: &mut App) {
+    use crate::shell::render_dock::{shader_editor, source_picker};
+    let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
+    let mut parts = spec.split([':', ',']).map(str::trim);
+    let (Some(material), Some(input)) = (parts.next(), parts.next()) else { return };
+    let mut side = || parts.next().and_then(|n| n.parse().ok()).map(gpui::px).unwrap_or_default();
+    let at = gpui::point(side(), side());
+    let to = shader_editor::graph_of(&v, material, cx).and_then(|(g, _)| g.principled().map(|n| n.id.clone()));
+    let Some(to) = to else { return };
+    let what = source_picker::For::Input { to, input: input.into(), panel: true };
+    source_picker::open(&v, material, what, source_picker::beside(at), window, cx);
+}
+
 /// Gives the viewport the keyboard focus a click in it would, so key steps reach the sketch tools.
 pub fn focus(window: &mut gpui::Window, cx: &mut App) {
     let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
