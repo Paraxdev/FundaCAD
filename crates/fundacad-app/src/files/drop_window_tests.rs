@@ -302,6 +302,32 @@ fn a_mesh_dropped_beside_one_opened_only_to_look_at_starts_a_document(app: &mut 
 }
 
 #[gpui::test]
+fn a_later_panorama_waits_for_a_slow_one_that_came_with_a_new_document(app: &mut TestAppContext) {
+    let Some((files, v, cx)) = open(app, None) else { return };
+    let look = temp("slow", "look.stl", &stl());
+    assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.open_now(&look, window, cx))));
+    let (release, gate) = async_channel::bounded(1);
+    crate::shell::test_app::LIGHT_GATE.set(Some(gate));
+    drop_files(&[temp("slow", "tri.stl", &stl()), temp("slow", "dusk.hdr", &hdr())], cx);
+    steps_reach(1, &v, cx);
+    let mut dawn = hdr();
+    *dawn.last_mut().unwrap() = 130;
+    drop_files(&[temp("slow", "dawn.hdr", &dawn)], cx);
+    let lit = |cx: &gpui::App| v.read(cx).doc_env().map(|e| e.name.clone());
+    wait("the new document's body", cx, |cx| v.read(cx).body_count() == 1);
+    let mut rounds = 30;
+    wait("a light that did not wait", cx, |cx| {
+        rounds -= 1;
+        rounds == 0 || lit(cx).is_some()
+    });
+    assert_eq!(cx.read(lit), None, "the first one is still being read");
+    drop(release);
+    wait("the later light", cx, |cx| lit(cx).as_deref() == Some("dawn.hdr"));
+    cx.run_until_parked();
+    assert_eq!(cx.read(lit).as_deref(), Some("dawn.hdr"));
+}
+
+#[gpui::test]
 fn the_hint_follows_the_files_over_the_window_and_goes_with_them(app: &mut TestAppContext) {
     let Some((_, _, cx)) = open(app, None) else { return };
     let adds = "drop-line Adds tri.stl to Untitled";

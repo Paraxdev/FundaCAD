@@ -278,16 +278,17 @@ impl Shell {
             if into_new && !this.update(cx, |s, cx| s.viewport.read(cx).opened() == opened).unwrap_or(false) {
                 stop.set();
             }
+            let mut lighting = None;
             if let Some((waiting, light)) = fresh.take().filter(|_| !stop.is_set() && !read.is_empty()) {
                 let shown = this.update_in(cx, |s, window, cx| {
                     s.bench.files.clone().update(cx, |f, cx| f.show_new(waiting, window, cx));
-                    if let Some(light) = light {
-                        super::super::render_dock::custom_env::use_file(&s.viewport, light, cx).detach();
-                    }
+                    let lit = light.map(|l| super::super::render_dock::custom_env::use_file(&s.viewport, l, cx));
                     read.iter().for_each(|file| s.land(file, &mut landed, cx));
+                    lit
                 });
-                if shown.is_err() {
-                    return;
+                match shown {
+                    Ok(lit) => lighting = lit,
+                    Err(_) => return,
                 }
             }
             let Landed { added, mut failed, revision, changes_after } = landed;
@@ -347,6 +348,10 @@ impl Shell {
                     overlay::toast(cx, Toast::error(f));
                 }
             });
+            // The next drop waits for this one, or its panorama would be overwritten by this slower one.
+            if let Some(lighting) = lighting {
+                lighting.await;
+            }
         })
     }
 

@@ -65,3 +65,8 @@ pub(crate) fn wait(what: &str, cx: &mut VisualTestContext, mut done: impl FnMut(
         std::thread::sleep(Duration::from_millis(30));
     }
 }
+
+thread_local! {
+    /// Holds the next panorama back until its sender is dropped.
+    pub static LIGHT_GATE: std::cell::Cell<Option<async_channel::Receiver<()>>> = const { std::cell::Cell::new(None) };
+}
