@@ -2362,6 +2362,8 @@
   "shader.pick.remove": "Supprimer",
   "shader.pick.remove.tip": "Supprime {name} et ce qui n’alimente que lui. La valeur fixe revient.",
   "shader.pick.remove.shared": "Supprime {name} pour les {n} entrées alimentées. Leurs valeurs fixes reviennent.",
+  "shader.pick.remove.bumps": "Supprime {name} et ce qui n’alimente que lui. Son relief disparaît.",
+  "shader.pick.remove.bumpsShared": "Supprime {name} pour les {n} entrées alimentées. Son relief disparaît.",
   "shader.pick.show": "Voir les nœuds",
   "shader.param.scale": "Échelle",
   "shader.param.detail": "Détail",

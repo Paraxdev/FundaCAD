@@ -2362,6 +2362,8 @@
   "shader.pick.remove": "Entfernen",
   "shader.pick.remove.tip": "Löscht {name} und alles, was nur dort hineinführt. Der feste Wert gilt wieder.",
   "shader.pick.remove.shared": "Löscht {name} für alle {n} Eingänge. Dort gelten wieder die festen Werte.",
+  "shader.pick.remove.bumps": "Löscht {name} und alles, was nur dort hineinführt. Die Unebenheiten verschwinden.",
+  "shader.pick.remove.bumpsShared": "Löscht {name} für alle {n} Eingänge. Die Unebenheiten verschwinden.",
   "shader.pick.show": "In Nodes zeigen",
   "shader.param.scale": "Skalierung",
   "shader.param.detail": "Detail",

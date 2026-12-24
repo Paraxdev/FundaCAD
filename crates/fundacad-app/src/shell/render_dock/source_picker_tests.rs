@@ -103,7 +103,7 @@ fn every_kind_has_a_sample_and_an_icon_that_ships() {
 #[test]
 fn every_word_of_the_picker_is_there_in_every_language() {
     let keys = ["plain", "here", "change", "disconnect", "remove", "show"];
-    let named = ["disconnect.tip", "remove.tip", "remove.shared"];
+    let named = ["disconnect.tip", "remove.tip", "remove.shared", "remove.bumps", "remove.bumpsShared"];
     for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
         let c = crate::i18n::Catalog::new(code, None);
         for k in keys {

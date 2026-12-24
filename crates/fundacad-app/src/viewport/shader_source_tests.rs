@@ -36,6 +36,15 @@ fn ids(g: &Graph) -> Vec<&str> {
 }
 
 #[test]
+fn a_source_bumps_only_through_an_input_that_takes_a_normal() {
+    let mut g = graph();
+    let bumps = |g: &Graph| ["roughness", "baseColor", "normal"].map(|i| bumps(g, "bsdf", i));
+    assert_eq!(bumps(&g), [false; 3]);
+    g.nodes.iter_mut().find(|n| n.id == "bsdf").unwrap().links.insert("normal".into(), "n".into());
+    assert_eq!(bumps(&g), [true, false, true], "the noise feeds the roughness and the normal");
+}
+
+#[test]
 fn a_removed_source_takes_what_fed_only_it_and_spares_what_feeds_more() {
     let mut g = graph();
     assert_eq!(chain(&g, "bsdf", "baseColor"), ["r", "v"]);

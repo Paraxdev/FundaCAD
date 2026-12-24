@@ -2362,6 +2362,8 @@
   "shader.pick.remove": "移除",
   "shader.pick.remove.tip": "删除 {name} 以及只连接到它的节点，恢复固定值。",
   "shader.pick.remove.shared": "从 {n} 个输入中删除 {name}，恢复固定值。",
+  "shader.pick.remove.bumps": "删除 {name} 以及只连接到它的节点，凹凸效果会消失。",
+  "shader.pick.remove.bumpsShared": "从 {n} 个输入中删除 {name}，凹凸效果会消失。",
   "shader.pick.show": "在节点中显示",
   "shader.param.scale": "缩放",
   "shader.param.detail": "细节",

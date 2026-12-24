@@ -56,6 +56,14 @@ pub fn other_uses(g: &Graph, to: &str, input: &str) -> usize {
     wires(g).iter().filter(|(from, t, i)| Some(from) == src && !(t == to && i == input)).count()
 }
 
+/// Whether the node plugged into `to`'s `input` bumps the surface somewhere. Such an input has no plain value.
+pub fn bumps(g: &Graph, to: &str, input: &str) -> bool {
+    let src = source(g, to, input).map(|n| &n.id);
+    let normal =
+        |to: &str, input: &str| g.node(to).and_then(|n| n.input(input)).is_some_and(|i| i.socket == Socket::Vector);
+    wires(g).iter().any(|(from, to, input)| Some(from) == src && normal(to, input))
+}
+
 /// Every link with the id of the node it comes from, whichever output it names.
 fn wires(g: &Graph) -> Vec<(String, String, String)> {
     let id = |from: String| g.source_node(&from).map_or(from.clone(), |n| n.id.clone());

@@ -2362,6 +2362,8 @@
   "shader.pick.remove": "Quitar",
   "shader.pick.remove.tip": "Borra {name} y lo que solo lo alimenta a él. Vuelve el valor fijo.",
   "shader.pick.remove.shared": "Borra {name} en las {n} entradas que alimenta. Vuelven sus valores fijos.",
+  "shader.pick.remove.bumps": "Borra {name} y lo que solo lo alimenta a él. Su relieve desaparece.",
+  "shader.pick.remove.bumpsShared": "Borra {name} en las {n} entradas que alimenta. Su relieve desaparece.",
   "shader.pick.show": "Ver en nodos",
   "shader.param.scale": "Escala",
   "shader.param.detail": "Detalle",

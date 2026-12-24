@@ -654,10 +654,13 @@ fn head(t: &Theme, g: &Graph, what: &For, material: &str, src: &Node, name: Stri
     };
     let named = [("name", name.clone().into())];
     let uses = shader_source::other_uses(g, to, input);
-    let gone = match uses {
-        0 => t_with("shader.pick.remove.tip", &named),
-        n => t_with("shader.pick.remove.shared", &[("name", name.clone().into()), ("n", (n + 1).into())]),
+    let gone = match (uses, shader_source::bumps(g, to, input)) {
+        (0, false) => "shader.pick.remove.tip",
+        (0, true) => "shader.pick.remove.bumps",
+        (_, false) => "shader.pick.remove.shared",
+        (_, true) => "shader.pick.remove.bumpsShared",
     };
+    let gone = t_with(gone, &[("name", name.clone().into()), ("n", (uses + 1).into())]);
     let off = Edit::Unlink { to: to.clone(), input: input.clone() };
     let kept = t_with("shader.pick.disconnect.tip", &named);
     let away = Edit::RemoveSource { to: to.clone(), input: input.clone() };

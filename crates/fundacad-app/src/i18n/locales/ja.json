@@ -2362,6 +2362,8 @@
   "shader.pick.remove": "削除",
   "shader.pick.remove.tip": "{name}と、それだけに接続されたノードを削除します。固定値に戻ります。",
   "shader.pick.remove.shared": "{name}を{n}個の入力すべてから削除します。固定値に戻ります。",
+  "shader.pick.remove.bumps": "{name}と、それだけに接続されたノードを削除します。凹凸がなくなります。",
+  "shader.pick.remove.bumpsShared": "{name}を{n}個の入力すべてから削除します。凹凸がなくなります。",
   "shader.pick.show": "ノードで表示",
   "shader.param.scale": "スケール",
   "shader.param.detail": "詳細",
