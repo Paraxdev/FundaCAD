@@ -554,7 +554,8 @@ fn side_switch(t: &Theme, side: Side, first: FocusHandle) -> Segmented {
 
 /// The Path tracer section.
 pub(super) fn section(t: &Theme, cx: &App) -> AnyElement {
-    let body = div().debug_selector(|| "rd-tracer".into()).flex().flex_col().child(head(t, t_("render.tracer.title")));
+    let body =
+        div().debug_selector(|| "rd-tracer".into()).flex().flex_col().child(head(t, t_("render.tracer.heading")));
     if crate::safe_mode::active().is_some() {
         return body.child(hint(t, t_("prefs.experimental.locked"))).into_any_element();
     }

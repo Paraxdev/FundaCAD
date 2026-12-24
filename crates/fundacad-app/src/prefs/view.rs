@@ -711,7 +711,7 @@ impl PrefsWindow {
                 crate::commands::run_later(crate::shell::render_dock::TRACER, window, cx);
             });
         cards.push(wide(
-            PrefsCard::new("pc-tracer", t("render.tracer.title")).control(open).hint(t("render.tracer.moved")),
+            PrefsCard::new("pc-tracer", t("render.tracer.heading")).control(open).hint(t("render.tracer.moved")),
         ));
         cards
     }

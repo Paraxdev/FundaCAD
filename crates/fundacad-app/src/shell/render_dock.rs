@@ -474,7 +474,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         let label = match (workspace, tab) {
             (Workspace::Model, _) => Label::Key("shell.main"),
             _ if id == "materials" => Label::Key("tool.materials"),
-            _ if id == TRACER => Label::Key("render.tracer.title"),
+            _ if id == TRACER => Label::Key("render.tracer.heading"),
             (_, Some(t)) => t.command_label(),
             _ => Label::Key("render.dock.label"),
         };
