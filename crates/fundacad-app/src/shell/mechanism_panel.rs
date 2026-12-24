@@ -42,6 +42,9 @@ impl Shell {
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("mirror.escCancel")));
         let ground = m.ground.map(|g| line(t, "fix", i18n::t("selectionTarget.ground"), g));
         let last = m.joints.len().checked_sub(1);
+        let tip = i18n::t("ui.pickList.removeOne");
+        // Elsewhere Backspace takes back the choice made after the joint, not the joint.
+        let tip = if matches!(m.step, Step::Kind | Step::Joins) { format!("{tip} (Backspace)") } else { tip };
         let back = |cx: &mut Context<Self>| {
             let id = ElementId::from("mechanism-back");
             let el = div()
@@ -54,8 +57,8 @@ impl Shell {
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .tooltip(crate::ui::tooltip::text(format!("{} (Backspace)", i18n::t("ui.pickList.removeOne"))))
-                .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.mechanism_back(cx))));
+                .tooltip(crate::ui::tooltip::text(tip.clone()))
+                .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.mechanism_drop_joint(cx))));
             remove_button(id, t, el)
         };
         let joints: Vec<Div> = m

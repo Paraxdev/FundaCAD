@@ -229,7 +229,7 @@ impl Draft {
         f
     }
 
-    /// Takes back the last thing given: a side, a kind, a whole joint, then the ground.
+    /// Takes back the last thing given: Done, a side, a kind, a whole joint, then the ground.
     pub fn back(&mut self) {
         self.at = 0;
         match self.step() {
@@ -237,10 +237,19 @@ impl Draft {
             Step::Joins => self.a = None,
             Step::Moves => self.mode = None,
             Step::Kind if self.joints.is_empty() => self.ground = None,
-            Step::Kind | Step::Drive => {
+            Step::Kind => {
                 self.joints.pop();
-                self.done = false;
             }
+            Step::Drive => self.done = false,
+        }
+    }
+
+    /// Removes the last of `lines`, the joint still being picked or a whole one.
+    pub fn drop_joint(&mut self) {
+        self.at = 0;
+        if self.a.take().is_none() {
+            self.joints.pop();
+            self.done = false;
         }
     }
 

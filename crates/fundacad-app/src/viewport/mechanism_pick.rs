@@ -109,6 +109,13 @@ impl Viewport {
         self.mechanism_changed(cx);
     }
 
+    /// The remove button of the last joint on the card.
+    pub fn mechanism_drop_joint(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.mechanism.as_mut() else { return };
+        m.draft.drop_joint();
+        self.mechanism_changed(cx);
+    }
+
     pub fn mechanism_choose(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(m) = self.mechanism.as_mut() else { return };
         let made = m.draft.choose(i);

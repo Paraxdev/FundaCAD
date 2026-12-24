@@ -107,9 +107,12 @@ fn back_unwinds_a_pick_a_kind_a_joint_and_the_ground() {
     join(&mut d, Mode::Revolute, "body1", "body3");
     let one = d.clone();
     join(&mut d, Mode::Revolute, "body2", "body1");
+    let two = d.clone();
     take(&mut d, Act::Done);
     d.back();
-    assert_eq!(d, one, "from the drive the last joint goes, and more can be added");
+    assert_eq!(d, two, "from the drive only Done is taken back");
+    d.back();
+    assert_eq!(d, one);
     join(&mut d, Mode::Revolute, "body4", "body1");
     assert_eq!(d.lines()[1].id, "pin2", "its name is free again");
     d.back();

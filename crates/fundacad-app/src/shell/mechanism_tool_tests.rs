@@ -439,6 +439,14 @@ fn a_miss_or_the_same_part_keeps_waiting_and_backspace_takes_back(app: &mut Test
     r.row("mechanism-back");
     assert_eq!(r.prompt(), Some(i18n::t("tool.mechanism.firstKind")));
     assert_eq!(r.steps(), features(&links), "Backspace deleted no step");
+    r.pin(&links, (2, 1), links[1].from);
+    r.keys("4");
+    assert_eq!(r.prompt(), Some(i18n::t("tool.mechanism.whichDrive")));
+    r.keys("backspace");
+    assert_eq!(r.prompt(), Some(tr!("tool.mechanism.soFar", n = 1)), "the joint stays");
+    r.keys("4");
+    r.row("mechanism-back");
+    assert_eq!(r.prompt(), Some(i18n::t("tool.mechanism.firstKind")), "the joint's own button removes it");
 }
 
 #[gpui::test]
