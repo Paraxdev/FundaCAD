@@ -26,22 +26,37 @@ pub enum More {
 pub struct Tile {
     pub format: ExportFormat,
     pub icon: &'static str,
-    pub hint: &'static str,
 }
 
-const fn tile(format: ExportFormat, icon: &'static str, hint: &'static str) -> Tile {
-    Tile { format, icon, hint }
+const fn tile(format: ExportFormat, icon: &'static str) -> Tile {
+    Tile { format, icon }
 }
 
 pub const PRINT: [Tile; 3] = [
-    tile(ExportFormat::Stl, "wireframe", "export.for.stl"),
-    tile(ExportFormat::ThreeMf, "box", "export.for.3mf"),
-    tile(ExportFormat::ThreeMfProject, "palette", "export.for.3mfProject"),
+    tile(ExportFormat::Stl, "wireframe"),
+    tile(ExportFormat::ThreeMf, "filament"),
+    tile(ExportFormat::ThreeMfProject, "palette"),
 ];
-pub const CAD: [Tile; 1] = [tile(ExportFormat::Step, "body", "export.for.step")];
-pub const VIEW: [Tile; 1] = [tile(ExportFormat::Glb, "camera", "export.for.glb")];
-pub const FLAT: [Tile; 2] =
-    [tile(ExportFormat::Dxf, "sketch", "export.for.dxf"), tile(ExportFormat::Svg, "pen", "export.for.svg")];
+pub const CAD: [Tile; 1] = [tile(ExportFormat::Step, "body")];
+pub const VIEW: [Tile; 1] = [tile(ExportFormat::Glb, "camera")];
+pub const FLAT: [Tile; 2] = [tile(ExportFormat::Dxf, "sketch"), tile(ExportFormat::Svg, "pen")];
+
+/// What the file holds, what it leaves out and the unit its numbers are in.
+pub fn info(s: &ExportSettings) -> String {
+    let unit = match s.format {
+        ExportFormat::Stl | ExportFormat::ThreeMf => s.unit,
+        ExportFormat::Glb => "m",
+        _ => "mm",
+    };
+    match s.format {
+        ExportFormat::Stl => tr!("export.info.stl", unit = unit),
+        ExportFormat::ThreeMf => tr!("export.info.3mf", unit = unit),
+        ExportFormat::ThreeMfProject => tr!("export.info.3mfProject", unit = unit),
+        ExportFormat::Step => tr!("export.info.step", unit = unit),
+        ExportFormat::Glb => tr!("export.info.glb", unit = unit),
+        ExportFormat::Dxf | ExportFormat::Svg => tr!("export.info.flat", unit = unit),
+    }
+}
 
 pub fn asks(format: ExportFormat, scope: &BodyScope, start: &ExportStart, bodies: usize) -> Vec<Ask> {
     if format.is_flat() {

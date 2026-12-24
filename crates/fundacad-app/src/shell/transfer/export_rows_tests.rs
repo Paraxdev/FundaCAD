@@ -91,3 +91,16 @@ fn the_quality_line_says_how_far_off_the_shape_is() {
     s.set_faceting(0.0, |f| &mut f.surface_deviation);
     assert_eq!(quality_note(&s), "Your own values, up to 0.0001 mm off the true shape", "as the engine gets it");
 }
+
+#[test]
+fn the_info_line_names_the_unit_the_file_is_written_in() {
+    let line = |format, unit| info(&ExportSettings { format, unit, ..Default::default() });
+    for f in FORMATS.iter().map(|f| f.format) {
+        let unit = match f {
+            Stl | ThreeMf => "in",
+            Glb => "m",
+            _ => "mm",
+        };
+        assert!(line(f, "in").ends_with(&format!("(unit used: {unit})")), "{f:?}: {}", line(f, "in"));
+    }
+}

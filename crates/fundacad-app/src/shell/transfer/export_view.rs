@@ -7,8 +7,8 @@ use gpui_kit::component::input::InputState;
 
 use super::export::ExportDialog;
 use super::export_rows::{
-    asks, in_files, more, more_summary, of_selected, quality_note, with_files, with_selected, Ask, More, Tile, CAD,
-    FLAT, PRINT, VIEW,
+    asks, in_files, info, more, more_summary, of_selected, quality_note, with_files, with_selected, Ask, More, Tile,
+    CAD, FLAT, PRINT, VIEW,
 };
 use super::Shell;
 use crate::i18n::{t as text_of, tr};
@@ -34,7 +34,6 @@ fn format_name(format: ExportFormat) -> String {
     }
 }
 
-/// The format as the Export button says it.
 fn short_name(format: ExportFormat) -> String {
     format.ext().to_uppercase()
 }
@@ -99,7 +98,7 @@ impl Shell {
             .flex_1()
             .min_w_0()
             .flex()
-            .items_start()
+            .items_center()
             .gap(px(S_2))
             .p(px(S_2))
             .rounded(px(R_MD))
@@ -110,18 +109,12 @@ impl Shell {
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.edit_export(cx, |d| d.pick_format(format))))
             .child(icon(tile.icon, FS_14 + S_1, ink))
             .child(
-                div()
+                text(t, FS_BODY)
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        text(t, FS_BODY)
-                            .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
-                            .text_color(fg)
-                            .child(format_name(format)),
-                    )
-                    .child(text(t, FS_MICRO).text_color(t.text_mute).child(text_of(tile.hint))),
+                    .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
+                    .text_color(fg)
+                    .child(format_name(format)),
             );
         motion::hover(id, el, move |d, m| {
             let base = motion::mix(rest, picked, m.on);
@@ -276,6 +269,12 @@ impl Shell {
             .tab_index(0)
             .focus_visible(move |s| s.shadow(ring))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.edit_export(cx, ExportDialog::toggle_more)))
+            // Enter exports from anywhere else in the dialog.
+            .on_key_down(|e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key == "enter" {
+                    cx.stop_propagation();
+                }
+            })
             .child(icon(if open { "caretDown" } else { "caretRight" }, FS_12, t.text_dim))
             .child(text(t, FS_SMALL).text_color(t.text_dim).flex_none().child(tr!("stress.setup.more")))
             .when(!open, |h| {
@@ -329,6 +328,7 @@ impl Shell {
             .px(px(RING_ROOM))
             .pt(px(S_3))
             .pb(px(RING_ROOM))
+            .child(note(t, info(&d.settings)).debug_selector(|| "export-info".into()))
             .children(asked.into_iter().map(|a| self.export_ask(t, d, a, cx)))
             .children(self.export_fold(t, d, cx));
         let body = div()
@@ -342,7 +342,7 @@ impl Shell {
             .child(motion::grow("export-rest", rest, window, cx).mx(px(-RING_ROOM)));
         let cancel = Button::new("export-cancel", tr!("common.cancel"))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_modal(window, cx)));
-        let run = Button::new("export-run", tr!("export.run", format = short_name(now)))
+        let run = Button::new("export-run", tr!("export.run", format = format_name(now)))
             .primary()
             .icon("export")
             .disabled(!d.ready())

@@ -1389,6 +1389,7 @@ The product is spelled FundaCAD.
 | Empty state | One sentence about what will appear, maybe the next step | "Your modeling history will appear here. Start with a Sketch, or drop a STEP, STL or 3MF file." | "Nothing here :(" |
 | Tool prompt | Imperative, parts joined by " · ", ending with the key to leave | "Click a profile · Ctrl-click adds areas · Enter" | "Please select a profile to extrude." |
 | Tooltip | What the control does, sentence case, shortcut in brackets | "Reset camera (Shift+Home)" | "Camera" |
+| Second line under a tile, title or setting | Only a fact needed to choose or act: what is kept or lost, a unit, a limit, a consequence. A tagline is left out | "Triangle mesh; no names or colors, does not store its unit (unit used: mm)" | "Works everywhere", "Keeps its size" |
 | Setting | A noun label, then 1 to 3 sentences on the effect and the default | Animations: "Off makes every transition instant…" | "Enable animations?" |
 
 UI names are proper nouns mid sentence: History, Items, Home, Preferences.
