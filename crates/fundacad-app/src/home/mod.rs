@@ -253,19 +253,18 @@ fn search_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
     input
 }
 
-/// The documents of the folder shown, or the recent ones, narrowed by `query` and in the order drawn.
-fn found(query: &str, cx: &App) -> (Vec<Entry>, Sort) {
+/// The documents of the folder shown, or the recent ones, and the sort they are drawn in.
+fn documents(cx: &App) -> (Vec<Entry>, Sort) {
     let state = cx.global::<State>();
     let recents = recent::list(cx);
-    let (all, sort) = match state.folder.as_ref().map(|d| state.listings.get(d)) {
+    match state.folder.as_ref().map(|d| state.listings.get(d)) {
         None => {
             let stat = |p: &Path| std::fs::metadata(p).ok().as_ref().and_then(list::mtime_ms);
             (list::recent_entries(&recents, stat), state.sort)
         }
         Some(Some(Ok(l))) => (folders::folder_entries(&l.files, &recents), state.sort.in_folder()),
         Some(_) => (Vec::new(), state.sort.in_folder()),
-    };
-    (list::sort(list::filter(all, query), sort), sort)
+    }
 }
 
 /// Enter in the search box: the first document card, or the first example when no document matches.
@@ -274,7 +273,8 @@ fn open_first_match(window: &mut Window, cx: &mut App) {
     if query.trim().is_empty() {
         return;
     }
-    if let Some(e) = found(&query, cx).0.into_iter().next() {
+    let (all, sort) = documents(cx);
+    if let Some(e) = list::sort(list::filter(all, &query), sort).into_iter().next() {
         return open_path(e.path, window, cx);
     }
     if let Some(doc) = matching_examples(&query).into_iter().find_map(|i| example_doc(&EXAMPLES[i])) {
@@ -499,7 +499,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     let listing = folder.as_ref().map(|d| state.listings.get(d).cloned());
     let query = query(cx);
     let saved = folders::get();
-    let has_docs = !found("", cx).0.is_empty();
+    let (all, shown_sort) = documents(cx);
+    let has_docs = !all.is_empty();
     let fresh = folder.is_none() && !has_docs;
     let searchable = shows_tools(has_docs, !saved.is_empty());
     let state = cx.global_mut::<State>();
@@ -511,7 +512,7 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     } else if !searchable && (claim || search_focused) {
         window.focus(&focus, cx);
     }
-    let (entries, shown_sort) = found(&query, cx);
+    let entries = list::sort(list::filter(all, &query), shown_sort);
     let now = now();
     let in_folder = folder.is_some();
 
