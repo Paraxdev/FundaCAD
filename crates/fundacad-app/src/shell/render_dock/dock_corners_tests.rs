@@ -2,7 +2,7 @@
 
 use gpui::{point, px, size, Bounds, Pixels, TestAppContext, VisualTestContext};
 
-use super::materials::mat_library;
+use super::materials::{mat_head::INPUT_PAD, mat_library};
 use super::{Tab, CONTROL_R, DOCK_W, FADE_H, FOOT_GAP, LINE_H, ROW_GAP, SECTION_GAP, TILE_R};
 use crate::shell::test_app;
 use crate::theme::{inner_radius, DOCK_LABEL_W, FLOAT_RADIUS, FS_MICRO, FS_SMALL, S_1, S_2, S_3};
@@ -394,6 +394,16 @@ fn nothing_leaves_the_docks_corners_and_no_words_are_cut_in_any_language() {
             check(tab, language, cx);
             if !REAL_LETTERS {
                 continue;
+            }
+            if tab == Tab::Material {
+                let field = find("rd-mat-search-field", cx).unwrap().size.width;
+                for (key, room) in [("render.mat.search", field.into()), ("shader.search", super::source_picker::W)] {
+                    let said = crate::i18n::t(key);
+                    let (w, room) = (width_of(&said, FS_SMALL, gpui::FontWeight::NORMAL, cx), room - 2. * INPUT_PAD);
+                    if w > room {
+                        cut.push(format!("{language}: the search says {said:?}, {w} px in {room}"));
+                    }
+                }
             }
             for (name, said, look) in texts(tab, cx) {
                 cut.extend(lacks(&name, &said, look, cx).map(|why| format!("{language}: {why}")));

@@ -2503,7 +2503,7 @@
   "render.mat.picked": "{n, plural, one {# matériau sélectionné} other {# matériaux sélectionnés}}",
   "render.mat.roughness": "Rugosité",
   "render.mat.scatter": "Diffusion (mm)",
-  "render.mat.search": "Rechercher des matériaux",
+  "render.mat.search": "Rechercher",
   "render.mat.sheen": "Reflet velouté",
   "render.mat.surface": "Surface",
   "render.mat.thickness": "Épaisseur {mm} mm",

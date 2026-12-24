@@ -13,7 +13,7 @@ pub(super) mod mat_fields;
 #[path = "mat_foot.rs"]
 mod mat_foot;
 #[path = "mat_head.rs"]
-mod mat_head;
+pub(super) mod mat_head;
 #[path = "mat_library.rs"]
 pub(super) mod mat_library;
 #[path = "mat_source.rs"]

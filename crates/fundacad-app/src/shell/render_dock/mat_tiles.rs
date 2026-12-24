@@ -92,7 +92,7 @@ impl Shell {
             .bg(t.field_bg)
             .child(icon("search", S_4, t.text_mute))
             .children(cx.try_global::<Search>().map(|s| {
-                div().flex_1().min_w_0().child(
+                div().debug_selector(|| "rd-mat-search-field".into()).flex_1().min_w_0().child(
                     Input::new(&s.0).appearance(false).bordered(false).focus_bordered(false).text_size(px(FS_SMALL)),
                 )
             }));

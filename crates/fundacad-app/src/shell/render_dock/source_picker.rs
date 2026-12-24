@@ -33,7 +33,7 @@ const CONTEXT: &str = "SourcePicker";
 const COLS: usize = 3;
 const TILE_W: f32 = 118.;
 const THUMB_H: f32 = 44.;
-const W: f32 = COLS as f32 * TILE_W + (COLS - 1) as f32 * S_1;
+pub(super) const W: f32 = COLS as f32 * TILE_W + (COLS - 1) as f32 * S_1;
 const LIST_MAX: f32 = 340.;
 /// The material the sample nodes are drawn under, no library id starts so.
 const SAMPLES: &str = "\u{1}samples";

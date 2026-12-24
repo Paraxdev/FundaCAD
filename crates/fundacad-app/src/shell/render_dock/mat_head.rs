@@ -27,7 +27,7 @@ use gpui_kit::component::input::{Escape, Input};
 pub(super) const PICTURE_H: f32 = 120.;
 const NAME_H: f32 = 32.;
 /// The kit input's own side padding.
-const INPUT_PAD: f32 = 10.;
+pub(in crate::shell::render_dock) const INPUT_PAD: f32 = 10.;
 
 impl Shell {
     pub(super) fn editor_head(&self, t: &Theme, tab: &Tab, id: &str, m: &Value, f: &Finish, cx: &App) -> AnyElement {
