@@ -106,8 +106,8 @@ impl Viewport {
         ))
     }
 
-    /// Tab and Shift-Tab between the pending pattern's fields, and a digit into the first while
-    /// none has the focus. True when it took the key.
+    /// Tab and Shift-Tab between the pending pattern's fields, a digit into the first while
+    /// none has the focus, and Esc from inside one. True when it took the key.
     pub(super) fn pattern_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((_, inputs)) = self.sketch_ui.pattern_fields.clone() else { return false };
         if self.sketch.as_ref().is_none_or(|e| e.pattern.is_none()) {
@@ -127,6 +127,12 @@ impl Viewport {
                 i.select_all(window, cx);
                 i.replace(c.clone(), window, cx);
             });
+            cx.stop_propagation();
+            return true;
+        }
+        // The escape command does not run while a field has the focus.
+        if ks.key == "escape" && at.is_some() {
+            self.escape_local(cx);
             cx.stop_propagation();
             return true;
         }

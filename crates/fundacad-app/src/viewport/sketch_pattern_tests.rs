@@ -19,6 +19,16 @@ fn edited(v: &View, cx: &mut VisualTestContext) -> Vec<Value> {
 }
 
 #[gpui::test]
+fn esc_in_the_box_of_a_fresh_pattern_keeps_the_pattern(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    run(cx, "honeycomb");
+    click_on(&v, cx, -13.0, 8.0);
+    keys(cx, "escape");
+    assert_eq!(editor(&v, cx, |e| (e.pattern.is_none(), e.patterns.len())), (true, 1));
+}
+
+#[gpui::test]
 fn delete_on_a_pattern_opened_by_its_badge_removes_it_in_one_step(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     let kept = edited(&v, cx);
