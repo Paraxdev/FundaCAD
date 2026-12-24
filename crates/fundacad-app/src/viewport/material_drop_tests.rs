@@ -269,12 +269,15 @@ fn a_face_keeps_its_own_only_when_it_differs_from_what_the_body_gets() {
     let (a, b) = (starter(3), starter(5));
     let mut d = json!({}).as_object().unwrap().clone();
     let bodies = ["b4".to_string()];
+    let keeps_own = |d: &_, bodies: &[String], id: &str| keeps_own(d, bodies, id, |_, f| f < 7);
     assert!(!keeps_own(&d, &bodies, &a));
     material::assign_faces(&mut d, &[("b4".into(), 6)], Some(&a));
     material::assign_faces(&mut d, &[("b9".into(), 1)], Some(&b));
     assert!(!keeps_own(&d, &bodies, &a));
     assert!(keeps_own(&d, &bodies, &b));
     assert!(keeps_own(&d, &["b9".into()], &a));
+    material::assign_faces(&mut d, &[("b2".into(), 7)], Some(&b));
+    assert!(!keeps_own(&d, &["b2".into()], &a), "a face the body lost");
 }
 
 mod shell {
@@ -502,6 +505,20 @@ mod shell {
         assert_eq!(wears(&v, cx), (None, json!({"body1#2": a})));
         undo(cx);
         wait("the body", cx, |cx| !v.read(cx).bodies().is_empty());
+    }
+
+    #[gpui::test]
+    fn a_face_the_body_no_longer_has_keeps_nothing(app: &mut TestAppContext) {
+        let Some((_files, v, cx)) = open(app, None) else { return };
+        show(&v, slanted_box(), cx);
+        let (a, b) = (starter(3), starter(5));
+        let far = b.clone();
+        write(&v, move |d| material::assign_faces(d, &[("body1".into(), 6)], Some(&far)), cx);
+        drop_on(&v, WHOLE, &a, cx);
+        assert_eq!(toasts(cx), Vec::<String>::new());
+        write(&v, move |d| material::assign_faces(d, &[("body1".into(), 5)], Some(&b)), cx);
+        drop_on(&v, WHOLE, &a, cx);
+        assert_eq!(toasts(cx), ["Some faces keep their own material"]);
     }
 
     #[gpui::test]

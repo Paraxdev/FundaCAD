@@ -87,14 +87,16 @@ pub fn whole_body(doc: &mut Doc, bodies: &[String], id: &str) {
     }
 }
 
-/// Whether a face of `bodies` has a material of its own that `id` on the body will not cover.
-pub fn keeps_own(doc: &Doc, bodies: &[String], id: &str) -> bool {
+/// Whether a face of `bodies` that `exists` has a material of its own that `id` on the body will not cover.
+/// Note: a rebuild can leave materials on face numbers the body no longer has.
+pub fn keeps_own(doc: &Doc, bodies: &[String], id: &str, exists: impl Fn(&str, u32) -> bool) -> bool {
     let faces = doc.get(material::FACE_KEY).and_then(serde_json::Value::as_object);
     faces
         .into_iter()
         .flatten()
         .filter_map(|(k, _)| material::parse_face_key(k))
-        .any(|(b, f)| bodies.iter().any(|x| x == b) && material::face_material(doc, b, f).is_some_and(|own| own != id))
+        .filter(|&(b, f)| bodies.iter().any(|x| x == b) && exists(b, f))
+        .any(|(b, f)| material::face_material(doc, b, f).is_some_and(|own| own != id))
 }
 
 /// How often the ghost looks at Shift and Alt, a key alone redraws nothing while a drag runs.
@@ -248,6 +250,11 @@ impl Viewport {
         self.bodies().iter().find(|b| b.id == body)?.fields.get("faceCount")?.as_u64()
     }
 
+    /// Whether `body` is on the model and has a face of that number.
+    pub fn has_face(&self, body: &str, face: u32) -> bool {
+        self.bodies().iter().any(|b| b.id == body) && self.face_count(body).is_none_or(|n| u64::from(face) < n)
+    }
+
     /// Says a material went on part of a body, with the way to the whole body. False when no body was only partly
     /// dressed, so nothing was said.
     pub fn say_on_faces(&mut self, faces: &[(String, u32)], id: &str, cx: &mut Context<Self>) -> bool {
@@ -281,7 +288,7 @@ impl Viewport {
 
     /// Says a material put on `bodies` left faces wearing their own, with the way to clear them.
     pub fn say_faces_kept(&mut self, bodies: &[String], id: &str, cx: &mut Context<Self>) {
-        if !self.doc().is_some_and(|d| keeps_own(d, bodies, id)) {
+        if !self.doc().is_some_and(|d| keeps_own(d, bodies, id, |b, f| self.has_face(b, f))) {
             return;
         }
         let (view, opened, bodies) = (cx.weak_entity(), self.opened(), bodies.to_vec());
