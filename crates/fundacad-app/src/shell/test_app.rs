@@ -27,6 +27,7 @@ pub(crate) fn open_shell(app: &mut TestAppContext, startup: Option<std::path::Pa
     app.executor().allow_parking();
     app.update(|cx| {
         gpui_kit::init(cx);
+        crate::ui::reach::init(cx);
         crate::settings::init(cx);
         crate::i18n::init(cx);
         crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);

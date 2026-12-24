@@ -417,6 +417,7 @@ impl Render for ShortcutsWindow {
         let t_ = &t_;
         let mut context = KeyContext::default();
         context.add(MODAL);
+        context.add(reach::OWNS_TAB);
         let (rows, problems) = commands::rows(cx);
         let user = commands::user_keys(cx);
         let query = self.query(cx);

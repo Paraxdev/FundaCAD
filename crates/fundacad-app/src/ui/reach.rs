@@ -1,6 +1,5 @@
-//! Keyboard reach inside a dialog: [`dialog`] makes the kit controls under it Tab stops, [`step`] moves between them
-//! without leaving it and [`pane`] scrolls the one reached into view. Outside a dialog the controls take no focus, so
-//! a press on the rail or a toolbar leaves the keys with the view.
+//! Keyboard reach inside a dialog, whose kit controls are Tab stops. Outside one they take no focus, so a press on
+//! the rail or a toolbar leaves the keys with the view.
 
 use std::cell::RefCell;
 
@@ -9,6 +8,14 @@ use gpui::*;
 use super::select::roving_stop;
 use super::tokens::*;
 use crate::theme::ActiveTheme as _;
+
+/// The key context of an element that hears Tab as a key, for [`step`].
+pub const OWNS_TAB: &str = "OwnsTab";
+
+/// The window root binds Tab to a focus walk of its own, which would take the key before any key listener.
+pub fn init(cx: &mut App) {
+    cx.bind_keys(["tab", "shift-tab"].map(|k| KeyBinding::new(k, NoAction, Some(OWNS_TAB))));
+}
 
 #[derive(Clone)]
 struct Scope {

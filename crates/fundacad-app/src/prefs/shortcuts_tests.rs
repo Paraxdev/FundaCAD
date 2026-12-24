@@ -7,6 +7,7 @@ use crate::viewport::Viewport;
 fn shortcuts(app: &mut TestAppContext) -> &mut VisualTestContext {
     app.update(|cx| {
         gpui_kit::init(cx);
+        crate::ui::reach::init(cx);
         crate::theme::init(crate::theme::Settings::default(), vec![], cx);
         crate::theme::kit::bind(cx);
         crate::overlay::init(cx);
@@ -14,8 +15,10 @@ fn shortcuts(app: &mut TestAppContext) -> &mut VisualTestContext {
         crate::commands::bind(cx);
     });
     let view = app.update(|cx| cx.new(|_| Viewport::new()));
-    let (_, cx) =
-        app.add_window_view(|window, cx| Shell::new(view, crate::document::Document::named("a".into()), window, cx));
+    let (_, cx) = app.add_window_view(|window, cx| {
+        let shell = cx.new(|cx| Shell::new(view, crate::document::Document::named("a".into()), window, cx));
+        gpui_kit::base::Root::new(shell, window, cx)
+    });
     cx.simulate_resize(gpui::size(px(1440.), px(2400.)));
     cx.update(super::toggle);
     cx.run_until_parked();
@@ -150,5 +153,38 @@ fn a_key_is_changed_without_the_mouse_and_the_focus_returns_to_it() {
     assert_eq!(capturing(cx).as_deref(), Some(id.as_str()));
     key(cx, "escape");
     assert_eq!((capturing(cx), changed(cx)), (None, 1));
+    assert!(focused_is(cx, chip));
+}
+
+#[test]
+fn tab_scrolls_the_shortcuts_to_the_key_it_reaches() {
+    let mut app = TestAppContext::single();
+    let cx = shortcuts(&mut app);
+    cx.simulate_resize(gpui::size(px(1280.), px(800.)));
+    cx.update(|window, _| window.activate_window());
+    let (chip, _) = chip(cx);
+    let pane = cx.read(|cx| super::view(cx).unwrap().read(cx).scroll.clone());
+    let reached = (0..200).any(|_| {
+        key(cx, "tab");
+        focused_is(cx, chip)
+    });
+    assert!(reached);
+    for _ in 0..12 {
+        key(cx, "tab");
+    }
+    assert!(pane.offset().y < px(0.), "{:?} of {:?}", pane.offset(), pane.max_offset());
+}
+
+#[test]
+fn a_key_capture_hears_tab_and_says_what_holds_it() {
+    let mut app = TestAppContext::single();
+    let cx = shortcuts(&mut app);
+    cx.update(|window, _| window.activate_window());
+    let (chip, id) = chip(cx);
+    click(chip, cx);
+    assert_eq!(capturing(cx).as_deref(), Some(id.as_str()));
+    key(cx, "tab");
+    let refused = cx.read(|cx| super::view(cx).unwrap().read(cx).pending.as_ref().map(|p| p.id.clone()));
+    assert_eq!((capturing(cx), refused, changed(cx)), (None, Some(id), 0));
     assert!(focused_is(cx, chip));
 }

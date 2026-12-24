@@ -815,6 +815,7 @@ impl Render for PrefsWindow {
         let t_ = &t_;
         let mut context = KeyContext::default();
         context.add(MODAL);
+        context.add(reach::OWNS_TAB);
         let cards = match self.page {
             Page::Appearance => self.appearance(t_, cx),
             Page::Viewport => self.viewport(t_, cx),

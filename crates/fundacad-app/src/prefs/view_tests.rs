@@ -261,10 +261,16 @@ impl gpui::Render for Over {
 fn key_prefs(app: &mut TestAppContext, page: Page) -> &mut VisualTestContext {
     app.update(|cx| {
         gpui_kit::init(cx);
+        crate::ui::reach::init(cx);
         crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
         crate::commands::bind(cx);
     });
-    let (_, cx) = app.add_window_view(|_, cx| Over(cx.focus_handle().tab_stop(true)));
+    // The app's own window root, which binds Tab.
+    let (_, cx) = app.add_window_view(|window, cx| {
+        use gpui::AppContext as _;
+        let over = cx.new(|cx| Over(cx.focus_handle().tab_stop(true)));
+        gpui_kit::base::Root::new(over, window, cx)
+    });
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
     cx.update(|window, cx| {
         window.activate_window();
@@ -383,10 +389,14 @@ fn tab_goes_round_inside_preferences_both_ways() {
     key(cx, "shift-tab");
     assert!(focused_is(cx, "done"));
     let panel = cx.update(|_, cx| view(cx).expect("open").read(cx).focus.clone());
-    for _ in 0..40 {
-        key(cx, "tab");
-        assert!(cx.update(|window, cx| panel.contains_focused(window, cx)));
+    for name in ["tab", "shift-tab"] {
+        for _ in 0..40 {
+            key(cx, name);
+            assert!(cx.update(|window, cx| panel.contains_focused(window, cx)), "{name}");
+        }
     }
+    key(cx, "escape");
+    assert!(cx.read(|cx| view(cx).is_none()));
 }
 
 #[test]
