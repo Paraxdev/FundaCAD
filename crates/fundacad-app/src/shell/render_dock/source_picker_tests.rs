@@ -343,3 +343,35 @@ fn the_picker_closes_with_what_it_was_opened_for(app: &mut TestAppContext) {
     r.open(doc());
     assert!(!r.picker(), "another document");
 }
+
+fn click_input(r: &mut Rig, id: &str, key: &str) {
+    let at = layout::input_socket(r.graph().node(id).unwrap(), key).unwrap();
+    let at = r.at(at);
+    r.click(at);
+}
+
+#[gpui::test]
+fn the_wire_into_the_surface_cannot_lose_the_material_and_a_click_plugs_it_back(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.open(doc());
+    r.show_editor();
+    let before = r.doc();
+    click_input(&mut r, "out", "surface");
+    assert!(r.cx.debug_bounds("sp-remove").is_none(), "the material node cannot be removed");
+    assert_eq!((r.picker(), r.doc() == before), (false, true));
+
+    let at = layout::input_socket(r.graph().node("out").unwrap(), "surface").unwrap();
+    let at = r.at(at);
+    r.drag(at, at + point(px(-37.), px(61.)));
+    let g = r.graph();
+    assert_eq!((g.nodes.len(), g.node("out").unwrap().links.len()), (4, 0));
+    click_input(&mut r, "out", "surface");
+    press("sp-tile-node-bsdf", r.cx);
+    r.redraw();
+    let links = |g: Graph| {
+        let mut l = g.links();
+        l.sort();
+        l
+    };
+    assert_eq!(links(r.graph()), links(graph()));
+}

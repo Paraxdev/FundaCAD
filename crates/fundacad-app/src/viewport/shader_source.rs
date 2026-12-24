@@ -12,13 +12,16 @@ use super::shader_guide::best_input;
 /// The nodes of the graph that could feed `to`'s `input`, the one that does left out.
 pub fn reusable(g: &Graph, to: &str, input: &str) -> Vec<String> {
     let now = g.node(to).and_then(|n| n.links.get(input));
-    let fits = |n: &&Node| !n.protected() && now != Some(&n.id) && g.can_link(&n.id, to, input).is_ok();
+    let fits = |n: &&Node| now != Some(&n.id) && g.can_link(&n.id, to, input).is_ok();
     g.nodes.iter().filter(fits).map(|n| n.id.clone()).collect()
 }
 
-/// The source of `to`'s `input` with every node that feeds nothing but it.
+/// The source of `to`'s `input` with every node that feeds nothing but it, none for a source that cannot be deleted.
 pub fn chain(g: &Graph, to: &str, input: &str) -> Vec<String> {
     let Some(src) = g.node(to).and_then(|n| n.links.get(input)).and_then(|id| g.node(id)) else { return vec![] };
+    if src.protected() {
+        return vec![];
+    }
     let links = g.links();
     let mut gone = vec![src.id.clone()];
     loop {
@@ -169,7 +172,7 @@ pub fn add_on(g: &mut Graph, kind: &str, end: &End, at: (f32, f32)) -> Result<()
 pub fn remove(g: &mut Graph, to: &str, input: &str) -> Result<(), String> {
     let gone = chain(g, to, input);
     if gone.is_empty() {
-        return Err("nothing is plugged in".into());
+        return Err("nothing there can be removed".into());
     }
     g.delete(&gone);
     Ok(())

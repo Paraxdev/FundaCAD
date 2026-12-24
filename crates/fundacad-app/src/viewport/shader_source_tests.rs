@@ -149,3 +149,15 @@ fn a_refused_edit_leaves_the_document_alone() {
         assert_eq!(d, before);
     }
 }
+
+#[test]
+fn the_material_node_is_no_source_to_remove_but_can_be_plugged_back() {
+    let mut g = graph();
+    let all = ids(&g).join(" ");
+    assert!(chain(&g, "out", "surface").is_empty());
+    assert!(remove(&mut g, "out", "surface").is_err());
+    assert_eq!(ids(&g).join(" "), all);
+    assert!(reusable(&g, "out", "surface").is_empty(), "it is plugged in already");
+    g.node_mut("out").unwrap().links.clear();
+    assert_eq!(reusable(&g, "out", "surface"), ["bsdf"]);
+}

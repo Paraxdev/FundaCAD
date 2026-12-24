@@ -208,7 +208,7 @@ pub fn edit_of(g: &Graph, what: &For, tile: &Tile) -> Option<Edit> {
     }
 }
 
-/// Opens the picker at a point of the window. Nothing opens for an input nothing can feed.
+/// Opens the picker at a point of the window. Nothing opens where there is nothing to pick.
 pub fn open(
     vp: &Entity<Viewport>,
     material: &str,
@@ -219,7 +219,7 @@ pub fn open(
 ) {
     let Some((g, _)) = shader_editor::graph_of(vp, material, cx) else { return };
     let all: Vec<Tile> = tiles(&g, &what, "").into_iter().flat_map(|(_, t)| t).collect();
-    if all.is_empty() && plugged(&g, &what).is_none() {
+    if all.is_empty() {
         return;
     }
     let on = plugged(&g, &what).and_then(|n| all.iter().position(|t| matches!(t, Tile::Kind(k) if *k == n.kind)));
