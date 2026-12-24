@@ -143,7 +143,7 @@ pub fn css_shadow(x: f32, y: f32, blur: f32, spread: f32, c: Rgb) -> BoxShadow {
 /// mode inks them in the text colour.
 pub const SHADOW_1: [BoxShadow; 0] = [];
 
-/// The one focus outline: `outline: var(--focus-ring-width) solid var(--accent)` past a gap in the background colour.
+/// The one focus outline: `outline: var(--focus-ring-width) solid var(--accent)` past a gap in the background color.
 pub fn focus_outline(t: &Theme) -> Vec<BoxShadow> {
     vec![css_shadow(0., 0., 0., FOCUS_GAP + t.focus_ring_width, t.accent), css_shadow(0., 0., 0., FOCUS_GAP, t.bg)]
 }
