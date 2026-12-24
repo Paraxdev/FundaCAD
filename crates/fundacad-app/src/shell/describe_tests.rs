@@ -120,3 +120,40 @@ fn the_selection_is_told_with_sizes_and_centers() {
     );
     assert!(said(vec![face("a", 0), face("b", 1)], cx).starts_with("2 faces, "));
 }
+
+#[test]
+fn the_last_message_comes_back_without_its_button() {
+    use crate::overlay::{toast, toasts, Toast};
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    run_id(cx, "show-last-message");
+    run_id(cx, "show-last-message");
+    assert_eq!(cx.read(toasts).last().unwrap(), "No messages yet");
+    cx.update(|_, cx| toast(cx, Toast::info("Lid moved").with_action("Undo", |_, _| {})));
+    cx.executor().advance_clock(std::time::Duration::from_secs(60));
+    cx.run_until_parked();
+    run_id(cx, "show-last-message");
+    assert_eq!(cx.read(toasts).last().unwrap(), "Lid moved");
+}
+
+#[test]
+fn projection_and_selection_mode_go_round() {
+    use crate::selection::Filter;
+    use crate::viewport::Projection;
+    let mut app = TestAppContext::single();
+    let (v, _, cx) = bare(&mut app);
+    let start = cx.read(|cx| (v.read(cx).display().projection, v.read(cx).filter()));
+    let mut seen = vec![];
+    for _ in 0..3 {
+        run_id(cx, "persp");
+        run_id(cx, "selmode");
+        seen.push(cx.read(|cx| (v.read(cx).display().projection, v.read(cx).filter())));
+    }
+    assert_eq!(seen[2], start);
+    for p in Projection::ALL {
+        assert!(seen.iter().any(|s| s.0 == p), "{p:?}");
+    }
+    for f in [Filter::Auto, Filter::Faces, Filter::Bodies] {
+        assert!(seen.iter().any(|s| s.1 == f), "{f:?}");
+    }
+}

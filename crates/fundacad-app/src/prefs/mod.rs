@@ -258,6 +258,13 @@ pub fn install(cx: &mut App) {
     icons::apply_stored();
     tangent().set();
     register(cx, "preferences", Label::Command("command.preferences"), Group::Edit, view::open);
+    register(
+        cx,
+        "accessibility-settings",
+        Label::Command("command.accessibilitySettings"),
+        Group::Edit,
+        |window, cx| view::open_at(Page::Access, window, cx),
+    );
     register(cx, "shortcut-help", Label::Command("command.shortcutHelp"), Group::Help, shortcuts::toggle);
     #[cfg(feature = "shot")]
     for page in Page::ALL {

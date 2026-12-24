@@ -41,6 +41,8 @@ pub struct Overlay {
     palette: Option<palette::Palette>,
     confirm: Option<confirm::Confirm>,
     toasts: toast::Stack,
+    /// The newest message, without its button, for Show Last Message.
+    last: Option<Toast>,
     notice: notice::Slot,
     focus: FocusHandle,
     /// Where the keyboard was before the first overlay opened, given back when the last one closes.
@@ -55,6 +57,13 @@ impl Global for Handle {}
 
 pub fn init(cx: &mut App) {
     palette::bind(cx);
+    crate::commands::register(
+        cx,
+        "show-last-message",
+        crate::i18n::Label::Command("command.showLastMessage"),
+        crate::commands::Group::View,
+        |_, cx| show_last(cx),
+    );
 }
 
 /// Made with the shell, which draws it.
@@ -65,6 +74,7 @@ pub fn new(cx: &mut App) -> Entity<Overlay> {
         palette: None,
         confirm: None,
         toasts: toast::Stack::default(),
+        last: None,
         notice: notice::Slot::default(),
         focus: cx.focus_handle(),
         restore: None,
@@ -86,7 +96,19 @@ pub fn toast(cx: &mut App, toast: Toast) {
         log::info!("toast: {}", toast.message);
     }
     let Some(overlay) = handle(cx) else { return };
-    overlay.update(cx, |o, cx| o.push_toast(toast, cx));
+    overlay.update(cx, |o, cx| {
+        o.last = Some(Toast { action: None, ..toast.clone() });
+        o.push_toast(toast, cx)
+    });
+}
+
+/// Shows the newest message again. Its button is gone, the step it would undo may be too.
+fn show_last(cx: &mut App) {
+    let Some(overlay) = handle(cx) else { return };
+    overlay.update(cx, |o, cx| {
+        let last = o.last.clone().unwrap_or_else(|| Toast::info(crate::i18n::t("toast.noMessages")));
+        o.push_toast(last, cx)
+    });
 }
 
 /// Asks a question. The answer is the index of the choice picked, None when it was cancelled with Escape.

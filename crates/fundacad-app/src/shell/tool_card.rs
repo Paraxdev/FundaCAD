@@ -36,6 +36,10 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
         });
     }
     let v = viewport.clone();
+    register(cx, "selmode", Label::Command("command.selmode"), Group::Edit, move |_, cx| {
+        v.update(cx, |v, cx| v.set_filter(v.filter().next(), cx))
+    });
+    let v = viewport.clone();
     cx.intercept_keystrokes(move |e, window, cx| {
         let k = &e.keystroke;
         let m = k.modifiers;
