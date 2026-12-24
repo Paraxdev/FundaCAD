@@ -513,6 +513,48 @@ fn glass_shows_the_colors_the_tracer_does() {
     assert!(sum / count < 16.0, "{} off on average", sum / count);
 }
 
+/// How much gray jumps from one pixel to the next over `x` by `y`, past the run of the pixels round it.
+fn stripes(px: &[u8], w: usize, x: std::ops::Range<usize>, y: std::ops::Range<usize>) -> f32 {
+    let gray = |x: usize, y: usize| {
+        let p = &px[(y * w + x) * 4..];
+        0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])
+    };
+    let count = x.len() * y.len();
+    let bent = |a: f32, b: f32, c: f32| (a + c - 2.0 * b).abs();
+    let sum: f32 = y
+        .flat_map(|j| x.clone().map(move |i| (i, j)))
+        .map(|(i, j)| {
+            let across = bent(gray(i - 1, j), gray(i, j), gray(i + 1, j));
+            across.max(bent(gray(i, j - 1), gray(i, j), gray(i, j + 1)))
+        })
+        .sum();
+    sum / count as f32
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_glass_cup_on_the_floor_has_a_smooth_base_and_no_rings_round_it() {
+    set_sketch_flat(true);
+    let at = (1200, 714);
+    let (mut r, mut scene) = (renderer(), Scene::default());
+    let mut found = vec![];
+    for c in cases(at.0 as f32 / at.1 as f32).iter().filter(|c| c.name.starts_with("cup-clear")) {
+        let px = drawn((&mut r, &mut scene), c, at, Refraction::Full);
+        let w = at.0 as usize;
+        for (what, x, y, most) in [("middle", 560..640, 582..592, 1.0), ("left", 490..505, 560..580, 7.0)] {
+            found.push((format!("{} base {what}", c.name), stripes(&px, w, x, y), most));
+        }
+        // Ripples are wider than a pixel: columns under the cup, each against its mean 6 pixels either way.
+        let gray = |x: usize, y: usize| f32::from(px[(y * w + x) * 4 + 1]);
+        let mean = |y: usize| (560..640).map(|x| gray(x, y)).sum::<f32>() / 80.0;
+        let ripple = (636..690).map(|y| (mean(y - 6) + mean(y + 6) - 2.0 * mean(y)).abs()).fold(0.0, f32::max);
+        found.push((format!("{} floor", c.name), ripple, 2.5));
+    }
+    set_sketch_flat(false);
+    println!("{found:#?}");
+    assert!(found.iter().all(|(_, got, most)| got < most), "{found:#?}");
+}
+
 #[test]
 #[ignore = "needs a GPU"]
 fn glass_shades_the_floor_as_dark_as_the_tracer_has_it() {

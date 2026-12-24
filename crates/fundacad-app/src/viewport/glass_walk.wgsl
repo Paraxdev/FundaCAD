@@ -173,8 +173,9 @@ fn layer_normal(packed: u32) -> vec3<f32> {
 }
 
 // The surface the ray crosses near t, from the four texels round it: each holds a point and a normal, and the ray
-// meets the planes through them. One texel alone would bend a round wall in steps.
-fn surface_near(r: ScreenRay, p: vec3<f32>, d: vec3<f32>, t: f32, slack: f32, back: bool) -> GlassHit {
+// meets the planes through them. One texel alone would bend a round wall in steps. A ray inside leaves by a face
+// turned along it, whichever side of that the eye sees.
+fn surface_near(r: ScreenRay, p: vec3<f32>, d: vec3<f32>, t: f32, slack: f32, inside: bool) -> GlassHit {
   let ndc = ray_ndc(r, t);
   let at = (ndc.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5)) * r.size - vec2<f32>(0.5);
   let base = floor(at);
@@ -188,26 +189,23 @@ fn surface_near(r: ScreenRay, p: vec3<f32>, d: vec3<f32>, t: f32, slack: f32, ba
   for (var c = 0; c < 4; c++) {
     let texel = vec2<i32>(base) + vec2<i32>(c & 1, c >> 1u);
     var near = 1e9;
-    var pick = vec2<i32>(-1);
     for (var k = 0; k < 2; k++) {
       let layer = textureLoad(layers, texel, k, 0);
       if (layer.x == NO_LAYER || all(layer == vec4<u32>(0u))) {
         break;
       }
-      for (var i = 0; i < 4; i++) {
-        let far = abs(f32(layer[i]) - q) + select(4000.0, 0.0, ((layer[i] & 1u) == 1u) == back);
-        if (layer[i] != NO_LAYER && far < near) {
+      let normals = textureLoad(layer_normals, texel, k, 0);
+      for (var i = 0; i < 4 && layer[i] != NO_LAYER; i++) {
+        let far = abs(f32(layer[i]) - q) + select(4000.0, 0.0, (dot(layer_normal(normals[i]), d) > 0.0) == inside);
+        if (far < near) {
           near = far;
           depths[c] = f32(layer[i] >> 1u) / 32766.0;
-          pick = vec2<i32>(k, i);
+          packed[c] = normals[i];
         }
       }
       if (layer.w == NO_LAYER) {
         break;
       }
-    }
-    if (pick.x >= 0) {
-      packed[c] = textureLoad(layer_normals, texel, pick.x, 0)[pick.y];
     }
     if (near < best) {
       best = near;
@@ -246,8 +244,10 @@ fn surface_near(r: ScreenRay, p: vec3<f32>, d: vec3<f32>, t: f32, slack: f32, ba
 
 // The next surface along the ray: out of the glass it is in, or into the next one.
 fn glass_next(p: vec3<f32>, d: vec3<f32>, inside: bool) -> GlassHit {
-  let span = box_span(p, d, walk.lo.xyz, walk.hi.xyz);
-  var miss = GlassHit(max(span.y, 0.0), -d, 0u, false);
+  // Wide of the box, a flat side on it would end the ray before or past its surface by chance.
+  let pad = vec3<f32>(length(walk.hi.xyz - walk.lo.xyz) * 0.01);
+  let span = box_span(p, d, walk.lo.xyz - pad, walk.hi.xyz + pad);
+  var miss = GlassHit(max(box_span(p, d, walk.lo.xyz, walk.hi.xyz).y, 0.0), -d, 0u, false);
   if (span.y <= span.x) {
     return miss;
   }
@@ -282,7 +282,12 @@ fn glass_next(p: vec3<f32>, d: vec3<f32>, inside: bool) -> GlassHit {
         }
       }
       if ((nb.x > 0) != inside) {
-        return surface_near(r, p, d, 0.5 * (a + b), reach * 0.02, (dot(d, walk.plane.xyz) > 0.0) == inside);
+        let h = surface_near(r, p, d, 0.5 * (a + b), reach * 0.02, inside);
+        // One the ray moves away from is the surface just left, read a texel off.
+        if ((dot(h.normal, d) > 0.0) == inside) {
+          return h;
+        }
+        settled = false;
       }
     }
     settled = settled || !turned;
@@ -494,7 +499,8 @@ fn glass_walk(start: vec3<f32>, d0: vec3<f32>, n0: vec3<f32>, medium: u32, px: v
         continue;
       }
       let f = glass_fresnel(-dot(d, n), m.paint.w);
-      out.light += out.rest * f * absorbed(m, h.t) * backdrop_light(reflect(d, n), rough);
+      // What the inside mirrors has more surfaces to pass, a lamp's whole light there would outshine the glass.
+      out.light += out.rest * f * absorbed(m, h.t) * min(backdrop_light(reflect(d, n), rough), vec3<f32>(1.0));
       out.rest *= 1.0 - f;
       d = normalize(r);
       inside = false;
