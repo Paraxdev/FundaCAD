@@ -26,7 +26,7 @@ fn tracer() -> Option<Tracer> {
 fn channels(t: &mut Tracer, look: &Look, mesh: Mesh, mat: PageMaterial, spp: u32) -> [f64; 3] {
     t.resize(W, H);
     t.set_camera(Camera { eye: [4.6, -3.4, 5.0], target: [2.0, 1.0, 1.4], fov: 38.0, ..Default::default() });
-    t.set_look(look.clone());
+    t.set_look(*look);
     t.set_bodies(vec![]);
     for key in t.set_bodies(vec![place("glass", "glass.1", 1.0, [2.0, 1.0, 0.5], mat)]) {
         t.add_mesh(&key, mesh.clone());
@@ -60,7 +60,7 @@ const AT: [f32; 3] = [2.0, 1.0, 0.5];
 fn staged(t: &mut Tracer, look: &Look, mesh: &Mesh, mat: &PageMaterial) {
     t.resize(W, H);
     t.set_camera(Camera { eye: [4.6, -3.4, 5.0], target: [2.0, 1.0, 1.4], fov: 38.0, ..Default::default() });
-    t.set_look(look.clone());
+    t.set_look(*look);
     let glow = PageMaterial { emissive: Some([3.0, 2.0, 1.0]), ..matte([0.0; 3]) };
     // Dark, so the noise is the glass's own.
     let ground = PageMaterial { specular_intensity: Some(0.0), ..matte([0.02; 3]) };
