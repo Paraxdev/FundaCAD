@@ -10,7 +10,7 @@ use fundacad_client::transfer::export::{
 use fundacad_client::Refused;
 use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::export_rows::{more_changed, number};
 use super::logic::{flat_sources, stamp_now, typed_number, with_ext, with_preset, written_summary};
@@ -18,6 +18,7 @@ use super::{picker, prefs, Modal, Shell};
 use crate::i18n::{self, tr};
 use crate::items;
 use crate::overlay::{self, Toast};
+use crate::plugins::project;
 use crate::shell::render_dock::selected_bodies;
 
 pub(super) struct ExportDialog {
@@ -213,10 +214,11 @@ impl Shell {
         let flat = d.flat().cloned().filter(|_| settings.format.is_flat());
         let path = self.bench.files.read(cx).path().map(Path::to_path_buf);
         let Some(link) = self.viewport.read(cx).session_link(path.as_deref()) else { return };
-        let colors: Option<(Value, Value)> =
-            settings.format.takes_colors().then(|| self.viewport.read(cx).doc()).flatten().and_then(|doc| {
-                Some((doc.get("palette")?.clone(), doc.get("bodyColors").cloned().unwrap_or(json!({}))))
-            });
+        let colors = settings.format.takes_colors().then(|| {
+            let v = self.viewport.read(cx);
+            let every: Vec<&str> = v.bodies().iter().map(|b| b.id.as_str()).collect();
+            shown_colors(settings.format, v.doc(), &scope, &start, &every)
+        });
         let base = flat.as_ref().map_or(start.base.as_str(), FlatSource::label);
         let name = export_file_name(base, settings.format.ext(), stamp_now());
         let base_name = name.clone();
@@ -269,6 +271,24 @@ impl Shell {
             });
         })
         .detach();
+    }
+}
+
+/// The palette and `bodyColors` of the exported bodies as the view shows them, a material's color included.
+pub(super) fn shown_colors(
+    format: ExportFormat,
+    doc: Option<&fundacad_client::Doc>,
+    scope: &BodyScope,
+    start: &ExportStart,
+    every: &[&str],
+) -> (Value, Value) {
+    let max = if format == ExportFormat::Glb { usize::MAX } else { project::MAX_FILAMENTS };
+    match scope {
+        BodyScope::Body(id) => project::colors(doc, &[id], max),
+        BodyScope::Selected | BodyScope::SelectedSeparate => {
+            project::colors(doc, &start.selected.iter().map(String::as_str).collect::<Vec<_>>(), max)
+        }
+        BodyScope::All | BodyScope::Separate => project::colors(doc, every, max),
     }
 }
 

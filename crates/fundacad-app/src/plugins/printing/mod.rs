@@ -7,7 +7,7 @@ mod client;
 mod mapping;
 mod net;
 mod presets;
-mod project;
+pub(crate) mod project;
 mod slicer;
 
 #[cfg(test)]

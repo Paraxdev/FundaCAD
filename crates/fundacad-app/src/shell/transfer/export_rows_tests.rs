@@ -1,5 +1,7 @@
 use fundacad_client::transfer::export::{ExportFormat::*, Faceting, FORMATS};
+use serde_json::json;
 
+use super::super::export::shown_colors;
 use super::*;
 
 fn start(selected: &[&str]) -> ExportStart {
@@ -103,4 +105,23 @@ fn the_info_line_names_the_unit_the_file_is_written_in() {
         };
         assert!(line(f, "in").ends_with(&format!("(unit used: {unit})")), "{f:?}: {}", line(f, "in"));
     }
+}
+
+#[test]
+fn the_colors_sent_are_the_ones_the_view_shows() {
+    let mats: Vec<_> =
+        (0..9).map(|i| json!({"id": format!("m{i}"), "color": format!("#{:02x}0000", i * 30)})).collect();
+    let assign: serde_json::Map<_, _> = (0..9).map(|i| (format!("body{i}"), json!(format!("m{i}")))).collect();
+    let doc = json!({"materials": mats, "bodyMaterial": assign}).as_object().cloned().unwrap();
+    let ids: Vec<String> = (0..9).map(|i| format!("body{i}")).collect();
+    let every: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let of = |format, scope: BodyScope, selected: &[&str]| {
+        let (palette, bodies) = shown_colors(format, Some(&doc), &scope, &start(selected), &every);
+        (palette.as_array().unwrap().iter().map(|p| p["color"].clone()).collect::<Vec<_>>(), bodies)
+    };
+    assert_eq!(of(Glb, BodyScope::All, &[]).0.len(), 9);
+    assert_eq!(of(ThreeMfProject, BodyScope::Separate, &[]).0.len(), 8, "Orca takes eight filaments");
+    let one = (vec![json!("#5A0000")], json!({"body3": 0}));
+    assert_eq!(of(Glb, BodyScope::Body("body3".into()), &["body3"]), one);
+    assert_eq!(of(ThreeMfProject, BodyScope::Selected, &["body3"]), one, "only what is exported takes a filament");
 }
