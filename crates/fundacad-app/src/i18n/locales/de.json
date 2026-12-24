@@ -1662,7 +1662,7 @@
   "prefs.env.studio": "Studio",
   "prefs.env.studio.note": "Neutral, gleichmäßig",
   "prefs.env.warm": "Warmes Hauptlicht",
-  "prefs.env.warm.note": "Orange, blau gefüllt",
+  "prefs.env.warm.note": "Licht orange, blau",
   "prefs.experimental.auto": "Automatisch",
   "prefs.experimental.bounces.hint": "Wie oft Licht reflektiert wird oder durch Glas geht.",
   "prefs.experimental.bounces.title": "Reflexionen",

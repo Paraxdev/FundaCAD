@@ -1660,7 +1660,7 @@
   "prefs.env.softbox": "柔光箱",
   "prefs.env.softbox.note": "上方一个大光源",
   "prefs.env.studio": "摄影棚",
-  "prefs.env.studio.note": "中性房间，均匀光线",
+  "prefs.env.studio.note": "中性均匀光线",
   "prefs.env.warm": "暖色主光",
   "prefs.env.warm.note": "橙色主光，蓝色补光",
   "prefs.experimental.auto": "自动",

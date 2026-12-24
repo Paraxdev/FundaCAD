@@ -1656,7 +1656,7 @@
   "prefs.env.dusk": "Dusk",
   "prefs.env.dusk.note": "Dark, with a bright rim",
   "prefs.env.flat": "Flat",
-  "prefs.env.flat.note": "Sky and ground light",
+  "prefs.env.flat.note": "Sky and ground only",
   "prefs.env.softbox": "Soft box",
   "prefs.env.softbox.note": "One large light above",
   "prefs.env.studio": "Studio",
