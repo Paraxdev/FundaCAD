@@ -450,6 +450,9 @@ struct GraphAt {
 
 fn graph_at(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, edges: bool) -> GraphAt {
   var at = GraphAt(world, n, v, mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0));
+  // None near, also while the body's edges are still read.
+  g_outer_a.w = -1.0;
+  g_inner_a.w = -1.0;
   if (body.wear.y + body.wear.z > 0.0) {
     let a = body.place[0].xyz;
     let b = body.place[1].xyz;
@@ -460,9 +463,6 @@ fn graph_at(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, edges: bool) -> GraphA
     at.v = normalize(at.back * v);
     if (edges) {
       graph_wear(at.p, at.n, u32(body.wear.x), body.wear.yz);
-    } else {
-      g_outer_a.w = -1.0;
-      g_inner_a.w = -1.0;
     }
   }
   return at;
