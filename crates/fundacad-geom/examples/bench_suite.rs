@@ -1,5 +1,5 @@
 //! The engine's benchmark set, the Rust side of `bench_rebuild.py` and bench_import.py: one stage per run
-//! (corpus, doc, import, export, faces, digest, smooth), one JSON line out, timed the way the worker runs it.
+//! (corpus, doc, import, export, faces, digest, smooth, stress), one JSON line out, timed the way the worker runs it.
 
 use std::time::{Duration, Instant};
 
@@ -418,6 +418,38 @@ fn stage_smooth(args: &[String]) {
     println!("{}", json!({"stage": "smooth", "edges": edges, "differ": differ}));
 }
 
+/// A cantilever of 100 x 10 x 10 mm, meshed and solved once. The digest is over every number of the reply.
+fn stage_stress(args: &[String]) {
+    let size: f64 = args.first().map_or(1.5, |s| s.parse().expect("bench_suite stress [element size in mm]"));
+    let face = |x: f64| json!([{"kind": "face", "by": "normal", "dir": [x, 0.0, 0.0]}]);
+    let req = json!({
+        "document": {"features": [{"id": "b", "type": "box", "length": 100, "width": 10, "height": 10}]},
+        "body": "body1", "material": "aluminium", "size": size, "refine": "off",
+        "fixed": face(-1.0), "loads": [{"faces": face(1.0), "force": [0, 0, -100]}],
+    });
+    let Value::Object(req) = req else { unreachable!() };
+    let mut took = Vec::new();
+    let mut reply = Map::new();
+    for _ in 0..runs_of(args, 3) {
+        let t = Instant::now();
+        let r = fundacad_geom::stress::stress_result(&req, &NoWatch);
+        took.push(t.elapsed());
+        let fundacad_protocol::JobResult::Json(m) = r else { panic!("a stress reply is JSON") };
+        assert!(!m.contains_key("error"), "{}", m["error"]);
+        reply = m;
+    }
+    println!(
+        "{}",
+        json!({
+            "stage": "stress",
+            "elements": reply["mesh"]["elements"],
+            "stress_ms": median(took),
+            "digest": digest(&serde_json::to_vec(&reply).unwrap_or_default()),
+            "phases": fundacad_geom::bench::report(),
+        })
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rest = &args[1..];
@@ -429,8 +461,9 @@ fn main() {
         Some("faces") => stage_faces(rest),
         Some("smooth") => stage_smooth(rest),
         Some("digest") => stage_digest(rest),
+        Some("stress") => stage_stress(rest),
         _ => {
-            eprintln!("usage: bench_suite <corpus|doc|import|export|faces|smooth|digest> <path> [--runs N]");
+            eprintln!("usage: bench_suite <corpus|doc|import|export|faces|smooth|digest|stress> <path> [--runs N]");
             std::process::exit(2);
         }
     }

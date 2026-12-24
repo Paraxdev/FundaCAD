@@ -641,6 +641,7 @@ line out (`cargo run --release -p fundacad-geom --example bench_suite -- ...`):
 | `faces <document>` | face bands and the body payload per shape |
 | `smooth <document\|file.step>` | the batched smooth edge test against the per sample walk it replaced, edge by edge |
 | `digest <document\|corpus.json\|file.step>` | the whole reply frame as a digest, to compare a serial run with a parallel one |
+| `stress [size in mm]` | a cantilever meshed and solved, and the reply as a digest, to compare builds |
 
 `FUNDACAD_BENCH_PHASES=1` adds a phase table (`crate::bench`).
 `FUNDACAD_THREADS` caps both the engine's rayon pool and OCCT's.
