@@ -398,7 +398,7 @@ fn open_light(p: vec3<f32>, d: vec3<f32>, rough: f32, gone: f32) -> vec3<f32> {
       let bare = behind_pixel(q);
       lit = min(dot(s.rgb + (1.0 - s.a) * bare, l) / max(dot(bare, l), 1e-4), 1.0);
     } else {
-      lit = mix(0.4, 1.0, floor_key_lit(q));
+      lit = 1.0 - floor_shade(q, floor_missing(q).x);
     }
   }
   return unneutral(neutral(sky) * lit);

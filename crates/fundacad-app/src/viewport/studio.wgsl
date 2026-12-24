@@ -811,6 +811,27 @@ const FLOOR_F0: f32 = 0.04;
 const FLOOR_TAPS: i32 = 6;
 const FLOOR_BLUR: f32 = 0.003;
 
+// x: the share of its light the key and the room lose at a floor point, y: the light they bring an open floor.
+fn floor_missing(at: vec3<f32>) -> vec2<f32> {
+  let up = vec3<f32>(0.0, 0.0, 1.0);
+  let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+  let key = max(studio.key.z, 0.0) * studio.key.w / PI * u.light.x;
+  let room = (max(studio.fill.z, 0.0) * studio.fill.w / PI + dot(sh_light(up), lum)) * u.light.x;
+  let p = studio.contact_view_proj * vec4<f32>(at, 1.0);
+  let sky = textureSampleLevel(sky_map, contact_smp, p.xy / p.w * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5), 0.0).r;
+  let gone = key * (1.0 - floor_key_lit(at)) + room * sky;
+  return vec2<f32>(select(sky, gone / (key + room), key + room > 1e-6), key + room);
+}
+
+// The tracer dims the backdrop's light by what the floor misses, before the tone map: this is the share of the shown
+// color that takes, in linear light.
+fn floor_shade(at: vec3<f32>, missing: f32) -> f32 {
+  let bare = behind_pixel(at);
+  let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+  let open = dot(bare, lum);
+  return select(missing, 1.0 - dot(neutral(unneutral(bare) * (1.0 - missing)), lum) / open, open > 1e-4);
+}
+
 // contactShadow.ts: the catcher shows only the light it does not get, black over whatever is behind.
 @fragment
 fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
@@ -831,11 +852,9 @@ fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
   // the key and the lamps behind their cast shadows and the room's sky and fill behind the bodies over the floor.
   let up = vec3<f32>(0.0, 0.0, 1.0);
   let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
-  let key = max(studio.key.z, 0.0) * studio.key.w / PI * u.light.x;
-  let room = (max(studio.fill.z, 0.0) * studio.fill.w / PI + dot(sh_light(up), lum)) * u.light.x;
-  let sky = textureSampleLevel(sky_map, contact_smp, uv, 0.0).r;
-  var total = key + room;
-  var gone = key * (1.0 - floor_key_lit(in.world)) + room * sky;
+  let own = floor_missing(in.world);
+  var total = own.y;
+  var gone = own.x * own.y;
   let spin = lamp_spin(in.clip.xy);
   for (var i = 0; i < i32(studio.lamp_count.x); i++) {
     let li = lamp_in(i, in.world);
@@ -845,7 +864,7 @@ fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
       gone += w * (1.0 - lamp_lit(i, in.world, up, 0.5, spin));
     }
   }
-  let missing = select(sky, gone / total, total > 1e-6);
+  let missing = 1.0 - encode(vec3<f32>(1.0 - floor_shade(in.world, select(own.x, gone / total, total > 1e-6)))).x;
   let edge = max(abs(in.world.x - studio.floor.x), abs(in.world.y - studio.floor.y)) / studio.floor.w;
   let keep = 1.0 - smoothstep(0.85, 1.0, edge);
   let a = (1.0 - (1.0 - contact) * (1.0 - missing)) * keep;

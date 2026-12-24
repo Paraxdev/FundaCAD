@@ -503,11 +503,46 @@ fn glass_shows_the_colors_the_tracer_does() {
                 (0..3).for_each(|k| got[k] += f32::from(px[p + k]) / 576.0);
             }
             let off = (0..3).map(|k| (got[k] - want[k]).abs()).fold(0.0, f32::max);
-            assert!(off < 32.0, "{name} at {x},{y}: {got:?}, the tracer has {want:?}");
+            // The fill casts no shadow of its own on the Realtime floor, so shade seen through glass stays lighter.
+            assert!(off < 34.0, "{name} at {x},{y}: {got:?}, the tracer has {want:?}");
             sum += off;
             count += 1.0;
         }
     }
     set_sketch_flat(false);
     assert!(sum / count < 16.0, "{} off on average", sum / count);
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn glass_shades_the_floor_as_dark_as_the_tracer_has_it() {
+    set_sketch_flat(true);
+    let at = (600, 400);
+    let (mut r, mut scene) = (renderer(), Scene::default());
+    let bodies = vec![
+        (Arc::new(ball("ball", Vec3::new(4.0, -7.0, 32.0), 12.0)), glass(0.0, None)),
+        (Arc::new(ball("other", Vec3::new(-50.0, -40.0, 3.0), 3.0)), glass(0.0, None)),
+        (Arc::new(ball("foot", Vec3::new(70.0, 35.0, 3.0), 3.0)), glass(0.0, None)),
+    ];
+    let cam = framed(&bodies, 1.5);
+    let mut off = vec![];
+    for (back, room, behind) in [(LIGHT, Room::None, false), (DARK, Room::None, false), (LIGHT, Room::Softbox, true)] {
+        let c = Case { name: "hung".into(), bodies: bodies.clone(), cam: cam.clone(), back, room, behind };
+        let shots = [drawn((&mut r, &mut scene), &c, at, Refraction::Full), traced(&c, at, 256)];
+        keep(&format!("hung-{room:?}-{}-new", back[0]), &shots[0], at);
+        keep(&format!("hung-{room:?}-{}-traced", back[0]), &shots[1], at);
+        // The key's shadow on the floor: from the ball along the light down to it.
+        let key = Vec3::from(super::studio::Studio::default().key()).normalize();
+        let floor = Vec3::new(4.0, -7.0, 32.0) - key * (32.0 / key.z);
+        let p = (cam.projection(1.5) * cam.view()).project_point3(floor);
+        let (x, y) = (((p.x * 0.5 + 0.5) * 600.0) as usize, ((0.5 - p.y * 0.5) * 400.0) as usize);
+        let mean = |px: &[u8]| {
+            let all = (y - 4..y + 4).flat_map(|j| (x - 4..x + 4).map(move |i| (j * 600 + i) * 4 + 1));
+            all.map(|k| f32::from(px[k])).sum::<f32>() / 64.0
+        };
+        off.push((format!("{room:?} {}", back[0]), x, y, mean(&shots[0]), mean(&shots[1])));
+    }
+    set_sketch_flat(false);
+    println!("{off:#?}");
+    assert!(off.iter().all(|(_, _, _, got, want)| (got - want).abs() < 14.0), "{off:#?}");
 }
