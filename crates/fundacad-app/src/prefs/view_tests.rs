@@ -462,3 +462,41 @@ fn the_trace_scale_placeholder_reads_in_a_new_language_at_the_next_draw() {
         });
     });
 }
+
+#[test]
+fn a_typed_limit_is_kept_however_the_field_is_left() {
+    use crate::viewport::trace::limits::{self, Limit};
+    const FIELD: &str = "prefs-x-sampleCap";
+    for (typed, way, kept) in [
+        ("33", "tab", "33"),
+        ("47", "shift-tab", "47"),
+        ("58", "enter", "58"),
+        ("71", "prefs-x-bounces", "71"),
+        ("86", "done", "86"),
+        ("nonsense", "tab", "256"),
+    ] {
+        let mut app = TestAppContext::single();
+        let cx = key_prefs(&mut app, Page::Experimental);
+        limits::reset();
+        assert!(shows(cx, FIELD));
+        press(cx, FIELD);
+        cx.simulate_keystrokes("ctrl-a");
+        cx.simulate_input(typed);
+        cx.run_until_parked();
+        let shown = |cx: &mut VisualTestContext| {
+            cx.read(|cx| view(cx).map(|v| v.read(cx).limits[0].1.read(cx).value().to_string()))
+        };
+        assert_eq!(shown(cx).as_deref(), Some(typed));
+        match way {
+            "tab" | "shift-tab" | "enter" => key(cx, way),
+            _ => press(cx, way),
+        }
+        assert_eq!(Limit::SampleCap.text(&limits::current()), kept, "{typed} left by {way}");
+        assert_eq!(shown(cx).as_deref(), (way != "done").then_some(kept), "{typed} left by {way}");
+        assert_eq!(Limit::Bounces.get(&limits::current()), Limit::Bounces.get(&limits::DEFAULT));
+
+        limits::reset();
+        shows(cx, FIELD);
+        assert_eq!(shown(cx).as_deref(), (way != "done").then_some(if way == "enter" { kept } else { "256" }));
+    }
+}

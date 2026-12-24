@@ -113,6 +113,8 @@ pub struct PrefsWindow {
     host: Host,
     /// The Experimental limit fields, made when the page is first drawn.
     limits: Vec<(Limit, Entity<InputState>, Subscription)>,
+    /// The limits the fields were last set from.
+    limits_shown: limits::Limits,
     /// The language the limit fields' placeholder reads in.
     limits_language: String,
     scroll: ScrollHandle,
@@ -159,6 +161,7 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
         home_image_error: None,
         host: Host::ClaudeCode,
         limits: Vec::new(),
+        limits_shown: limits::current(),
         limits_language: crate::i18n::language(),
         scroll: ScrollHandle::new(),
         nav_scroll: ScrollHandle::new(),
@@ -712,23 +715,26 @@ impl PrefsWindow {
     /// Each limit's field, a value stored when it is left or Enter is pressed and shown again as kept.
     fn limit_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<(Limit, Entity<InputState>)> {
         if self.limits.is_empty() {
+            self.limits_shown = limits::current();
+            let shown = self.limits_shown;
             self.limits = Limit::ALL
                 .into_iter()
                 .map(|k| {
                     let input = cx.new(|cx| {
-                        let s = InputState::new(window, cx);
+                        let s = InputState::new(window, cx).default_value(k.text(&shown));
                         if k == Limit::TraceScale {
                             s.placeholder(t("prefs.experimental.auto"))
                         } else {
                             s
                         }
                     });
-                    let sub = cx.subscribe_in(&input, window, move |_, input, e: &InputEvent, window, cx| {
+                    let sub = cx.subscribe_in(&input, window, move |this, input, e: &InputEvent, window, cx| {
                         if !matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                             return;
                         }
                         limits::commit(k, &input.read(cx).value());
-                        let text = k.text(&limits::current());
+                        this.limits_shown = limits::current();
+                        let text = k.text(&this.limits_shown);
                         input.update(cx, |s, cx| s.set_value(text, window, cx));
                         cx.refresh_windows();
                     });
@@ -767,10 +773,13 @@ impl PrefsWindow {
             cards.push(wide(prefs_card::warning(t_, t("prefs.experimental.locked"))));
         }
         let now = limits::current();
-        for (k, input) in self.limit_inputs(window, cx) {
+        let inputs = self.limit_inputs(window, cx);
+        // Note: Blur is heard after the draw that follows it, so what was typed has to outlast that draw.
+        let shown = std::mem::replace(&mut self.limits_shown, now);
+        for (k, input) in inputs {
             let key = k.id();
             let text = k.text(&now);
-            if !input.focus_handle(cx).is_focused(window) && input.read(cx).value() != text.as_str() {
+            if text != k.text(&shown) && !input.focus_handle(cx).is_focused(window) {
                 input.update(cx, |s, cx| s.set_value(text.clone(), window, cx));
             }
             let id = SharedString::from(format!("prefs-x-{key}"));
