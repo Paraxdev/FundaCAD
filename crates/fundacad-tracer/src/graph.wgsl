@@ -5,6 +5,8 @@
 
 const G_REGS: u32 = 12u;
 const G_MAX: u32 = 32u;
+// The tracer sets it off while no material wears, the edge code alone slows its kernel.
+const G_EDGES: bool = true;
 const G_TAU: f32 = 6.283185307;
 
 // Each sink's value and how much of it replaces the material's own: base colour, roughness, metallic, and the bump's
@@ -361,7 +363,7 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
   for (var i = 0u; i < count; i++) {
     let h = graph_op(1u + 2u * i);
     // The rest is wear, and no edge is near.
-    if (h.x == 44.0 && max(g_outer_a.w, g_inner_a.w) < 0.0) { break; }
+    if (G_EDGES && h.x == 44.0 && max(g_outer_a.w, g_inner_a.w) < 0.0) { break; }
     let k = graph_op(2u + 2u * i);
     let dst = g_reg(h.y);
     let a = r[g_reg(h.z)];
@@ -389,20 +391,24 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 21u: { o.rough = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 22u: { o.metal = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 23u: { o.height = vec2f(a.x * k.y, k.x); }
-      case 40u: { x = vec4f(g_worn(p, n, k, a.x, false)); }
-      case 41u: { x = vec4f(g_worn(p, n, k, a.x, true)); }
+      case 40u: { if (G_EDGES) { x = vec4f(g_worn(p, n, k, a.x, false)); } }
+      case 41u: { if (G_EDGES) { x = vec4f(g_worn(p, n, k, a.x, true)); } }
       // A layer over what the graph has set so far, a times k.w of it: k's color, then its roughness and metal.
       case 42u: {
-        let m = a.x * k.w;
-        let w = mix(o.base.w, 1.0, m);
-        o.base = vec4f((o.base.rgb * o.base.w * (1.0 - m) + k.rgb * m) / max(w, 1e-5), w);
+        if (G_EDGES) {
+          let m = a.x * k.w;
+          let w = mix(o.base.w, 1.0, m);
+          o.base = vec4f((o.base.rgb * o.base.w * (1.0 - m) + k.rgb * m) / max(w, 1e-5), w);
+        }
       }
       case 43u: {
-        let m = a.x * k.w;
-        let w = vec2f(mix(o.rough.y, 1.0, m), mix(o.metal.y, 1.0, m));
-        let x = vec2f(o.rough.x * o.rough.y, o.metal.x * o.metal.y) * (1.0 - m) + k.xy * m;
-        o.rough = vec2f(x.x / max(w.x, 1e-5), w.x);
-        o.metal = vec2f(x.y / max(w.y, 1e-5), w.y);
+        if (G_EDGES) {
+          let m = a.x * k.w;
+          let w = vec2f(mix(o.rough.y, 1.0, m), mix(o.metal.y, 1.0, m));
+          let x = vec2f(o.rough.x * o.rough.y, o.metal.x * o.metal.y) * (1.0 - m) + k.xy * m;
+          o.rough = vec2f(x.x / max(w.x, 1e-5), w.x);
+          o.metal = vec2f(x.y / max(w.y, 1e-5), w.y);
+        }
       }
       case 44u: {}
       default: {}

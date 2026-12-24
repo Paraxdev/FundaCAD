@@ -1034,7 +1034,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     if (m.graph.y > 0.0) {
       g_base = bitcast<u32>(m.graph.x);
       let q = w2o(it, p);
-      if (m.graph.z + m.graph.w > 0.0) { graph_wear(q, ns, u32(m.graph.y) - 1u, m.graph.zw); }
+      if (G_EDGES && m.graph.z + m.graph.w > 0.0) { graph_wear(q, ns, u32(m.graph.y) - 1u, m.graph.zw); }
       let go = graph_run(q, ns, -d);
       albedo = mix(albedo, go.base.rgb, go.base.w);
       roughness = mix(roughness, go.rough.x, go.rough.y);
