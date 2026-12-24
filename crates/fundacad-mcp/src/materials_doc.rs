@@ -201,7 +201,7 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
 /// What each port takes: a number, a colour, a vector (from bump) or a shader (from principled).
 fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
     Some(match (kind, port) {
-        ("output", "color") | ("principled", "baseColor") => "colour",
+        ("output", "color") | ("principled", "baseColor" | "tint" | "subsurfaceRadius") => "colour",
         ("output", "surface") => "shader",
         ("principled", "normal") => "vector",
         ("output", "roughness" | "bump")
@@ -209,9 +209,11 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
         | ("mix", "a" | "b" | "t")
         | ("math", "a" | "b")
         | ("bump", "height")
-        | ("principled", "metallic" | "roughness" | "ior" | "transmission" | "subsurface" | "emission" | "coat") => {
-            "number"
-        }
+        | (
+            "principled",
+            "metallic" | "roughness" | "ior" | "transmission" | "dispersion" | "tintDepth" | "subsurface" | "emission"
+            | "coat",
+        ) => "number",
         _ => return None,
     })
 }
@@ -341,7 +343,8 @@ fn graph_fault(graph: &Value) -> Option<String> {
             let Some(gives) = node_gives(source, output) else {
                 return Some(format!("{id}.{port} is wired to {src}, an output that node does not give"));
             };
-            if gives != wants {
+            let light = kind == "principled" && port == "emission" && gives == "colour";
+            if gives != wants && !light {
                 return Some(format!("{id}.{port} takes a {wants} but {} gives a {gives}", id_of(source)));
             }
         }

@@ -243,6 +243,26 @@ fn a_graph_the_shader_could_not_compile_is_refused() {
 }
 
 #[test]
+fn every_input_of_the_material_node_takes_a_wire_of_its_kind() {
+    let wired = |port: &str, src: &str| {
+        let graph = json!({"nodes": [
+            {"id": "v", "type": "noise"},
+            {"id": "c", "type": "rgb", "params": {"color": "#a51321"}},
+            {"id": "m", "type": "principled", "in": {port: src}},
+            {"id": "o", "type": "output", "in": {"surface": "m"}}
+        ], "output": "o"});
+        set(&mut new_document(), &args(json!({"name": "A", "surfaceGraph": graph}))).is_ok()
+    };
+    for port in ["transmission", "ior", "dispersion", "tintDepth", "subsurface", "coat"] {
+        assert!(wired(port, "v") && !wired(port, "c"), "{port} takes a number");
+    }
+    for port in ["tint", "subsurfaceRadius"] {
+        assert!(wired(port, "c") && !wired(port, "v"), "{port} takes a colour");
+    }
+    assert!(wired("emission", "v") && wired("emission", "c"), "a strength or the light itself");
+}
+
+#[test]
 fn a_node_editor_graph_with_the_principled_bsdf_is_kept_whole() {
     let graph = json!({"nodes": [
         {"id": "bsdf", "type": "principled", "x": 0, "y": 0, "in": {"roughness": "v", "baseColor": "c", "normal": "b"}},
