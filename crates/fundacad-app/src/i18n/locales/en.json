@@ -2369,7 +2369,7 @@
   "shader.pick.remove.tip": "Deletes {name} and what feeds only it. The plain value comes back.",
   "shader.pick.remove.shared": "Deletes {name} for all {n} inputs it feeds. Their plain values come back.",
   "shader.pick.remove.bumps": "Deletes {name} and what feeds only it. Its bumps go away.",
-  "shader.pick.remove.bumpsShared": "Deletes {name} for all {n} inputs it feeds. Its bumps go away.",
+  "shader.pick.remove.bumpsShared": "Deletes {name} for all {n} inputs it feeds. Its bumps go away, plain values come back.",
   "shader.pick.show": "Show in nodes",
   "shader.param.scale": "Scale",
   "shader.param.detail": "Detail",
