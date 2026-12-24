@@ -616,3 +616,77 @@ fn cut_glass_looks_the_same_whatever_order_its_triangles_are_drawn_in() {
     let off = a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) > 24)).count();
     assert!(off < 60, "{off} pixels follow the draw order");
 }
+
+/// One picture of `bodies` in the light room with the overlay changed by `with`.
+fn shot(
+    (r, scene): (&mut Renderer, &mut Scene),
+    bodies: &[(Arc<Body>, Finish)],
+    cam: &Camera,
+    at: (u32, u32),
+    refraction: Refraction,
+    with: &dyn Fn(&mut Overlay),
+) -> Vec<u8> {
+    let c = Case {
+        name: String::new(),
+        bodies: bodies.to_vec(),
+        cam: cam.clone(),
+        back: LIGHT,
+        room: Room::None,
+        behind: false,
+    };
+    drawn((r, scene), &c, at, refraction);
+    let mut look = overlay(&c, refraction);
+    with(&mut look);
+    let px = size(DevicePixels(at.0 as i32), DevicePixels(at.1 as i32));
+    r.picture(scene, cam, &look, px).read().expect("a picture")
+}
+
+/// The pixels whose colors changed by more than 12 of 255.
+fn changed(a: &[u8], b: &[u8]) -> Vec<usize> {
+    let pairs = a.chunks(4).zip(b.chunks(4)).enumerate();
+    pairs.filter(|(_, (a, b))| (0..3).any(|k| a[k].abs_diff(b[k]) > 12)).map(|(i, _)| i).collect()
+}
+
+fn clear_ball() -> Vec<(Arc<Body>, Finish)> {
+    vec![(Arc::new(ball("g", Vec3::new(3.0, -5.0, 20.0), 15.0)), glass(0.0, None))]
+}
+
+#[test]
+#[ignore = "needs a GPU, set FUNDA_GLASS_SHOTS for the pictures"]
+fn a_lamp_and_emission_show_on_clear_glass_in_both_ways() {
+    set_sketch_flat(true);
+    let at = (600, 400);
+    let (mut r, mut scene) = (renderer(), Scene::default());
+    let solo = clear_ball();
+    let cam = framed(&solo, 1.5);
+    let dir = (cam.eye() - cam.target).normalize();
+    let lamp = |kind| {
+        let mut l = super::lights::Light::new(kind, "l", "l");
+        l.position = [f64::from(dir.x * 60.0 + 25.0), f64::from(dir.y * 60.0), 55.0];
+        l.direction = [0, 1, 2].map(|k| [3.0, -5.0, 20.0][k] - l.position[k]);
+        (l.color, l.power, l.radius, l.size) = (0x00ff00, 40.0, 3.0, [20.0, 20.0]);
+        l
+    };
+    let mut glowing = solo.clone();
+    (glowing[0].1.base_color, glowing[0].1.emission_strength) = (0xff4020, 1.0);
+    let mut tinted = glowing.clone();
+    tinted[0].1.emission_strength = 0.0;
+    for refraction in [Refraction::Full, Refraction::Cheap] {
+        let mut take = |b: &[_], with: &dyn Fn(&mut Overlay)| shot((&mut r, &mut scene), b, &cam, at, refraction, with);
+        let plain = take(&solo, &|_| {});
+        for kind in [super::lights::Kind::Point, super::lights::Kind::Area] {
+            let l = lamp(kind);
+            let lit = take(&solo, &|o| o.lights = vec![l.clone()]);
+            keep(&format!("lamp-{kind:?}-{refraction:?}"), &lit, at);
+            let green = changed(&plain, &lit).iter().filter(|&&i| lit[i * 4 + 1] > plain[i * 4 + 1]).count();
+            println!("{refraction:?}, {kind:?}: {green} pixels greener");
+            assert!(green > 10, "{refraction:?}, {kind:?}: {green}");
+        }
+        let (glow, dull) = (take(&glowing, &|_| {}), take(&tinted, &|_| {}));
+        keep(&format!("glow-{refraction:?}"), &glow, at);
+        let n = changed(&glow, &dull).len();
+        println!("{refraction:?}: the glow changes {n} pixels");
+        assert!(n > 5000, "{refraction:?}: {n}");
+    }
+    set_sketch_flat(false);
+}

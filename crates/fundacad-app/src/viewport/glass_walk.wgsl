@@ -583,6 +583,8 @@ fn fs_glass_ray(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_glass_walk(in: Varying) -> @location(0) vec4<f32> {
+  let foot = print_foot(in.world);
+  g_foot = graph_foot(in.world);
   let at = vec2<i32>(in.clip.xy);
   var w = textureLoad(walked, at, 0);
   // A triangle's rim covers samples of a pixel whose middle it misses.
@@ -603,9 +605,9 @@ fn fs_glass_walk(in: Varying) -> @location(0) vec4<f32> {
     discard;
   }
   var shown = w.rgb;
-  if (body.optics.x < 1.0) {
-    let solid = studio_light(in, print_foot(in.world), 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
-    shown = neutral(mix(solid, unneutral(shown), body.optics.x));
+  if (body.optics.x < 1.0 || studio.lamp_count.x > 0.5 || emitters_on() || body.finish.z > 0.0) {
+    let lit = studio_lit(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
+    shown = neutral(mix(lit.room, unneutral(shown), body.optics.x) + lit.own);
   }
   if (body.optics.w < 1.0) {
     let b = textureLoad(behind, at, 0);
