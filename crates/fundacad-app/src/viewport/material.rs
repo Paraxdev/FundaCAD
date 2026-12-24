@@ -443,11 +443,45 @@ fn program_of(id: &str, graph: &Value) -> super::shader_program::Program {
     })
 }
 
-/// materials.ts finishOf, None for an entry without a usable colour, which assigns but changes nothing.
+/// The mixes compiled so far by id: the entry, the entries it brings in, and what came of them.
+type Mixes = HashMap<String, (Value, Vec<Value>, u64, Finish)>;
+
+/// materials.ts finishOf, None for an entry without a usable color, which assigns but changes nothing. `lib` holds the
+/// materials its graph may bring in.
+pub fn finish_in(m: &Value, lib: &[Value]) -> Option<Finish> {
+    use super::shader_graph::{Graph, GRAPH_KEY};
+    use super::shader_program::blend;
+    let own = own_finish(m)?;
+    let id = id_of(m).unwrap_or_default();
+    if !blend::mixes(m) {
+        let graph = m.get(GRAPH_KEY).map(|g| program_of(id, g)).unwrap_or_default();
+        return Some(Finish { graph, ..own });
+    }
+    thread_local! {
+        static SEEN: std::cell::RefCell<Mixes> = Default::default();
+    }
+    let (parts, pictures) = (blend::parts(m, lib), super::pictures::revision());
+    SEEN.with_borrow_mut(|seen| {
+        if let Some((was, had, at, f)) = seen.get(id) {
+            if was == m && *had == parts && *at == pictures {
+                return Some(f.clone());
+            }
+        }
+        let f = blend::Whole::new(id, &Graph::of_material(m), &own, lib).draw().map_or(own, |d| d.0);
+        seen.insert(id.to_string(), (m.clone(), parts, pictures, f.clone()));
+        Some(f)
+    })
+}
+
+/// [`finish_in`] a library that holds nothing else.
+#[cfg(test)]
 pub fn finish_of(m: &Value) -> Option<Finish> {
+    finish_in(m, &[])
+}
+
+/// The entry's fields without its graph.
+pub fn own_finish(m: &Value) -> Option<Finish> {
     let id = id_of(m);
-    let graph =
-        m.get(super::shader_graph::GRAPH_KEY).map(|g| program_of(id.unwrap_or_default(), g)).unwrap_or_default();
     let m = m.as_object()?;
     let color = ["color", "colour", "hex"].iter().find_map(|k| m.get(*k).and_then(as_hex))?;
     let mut alpha = unit(m, "opacity", 1.0);
@@ -475,7 +509,7 @@ pub fn finish_of(m: &Value) -> Option<Finish> {
         alpha,
         casts_light: m.get("castsLight").and_then(Value::as_bool).unwrap_or(true),
         dispersion: ranged(m, Field::Dispersion.key(), 0.0, Field::Dispersion.range()),
-        graph,
+        graph: Default::default(),
     })
 }
 
@@ -527,7 +561,7 @@ pub fn body_material(doc: &Doc, body: &str) -> Option<String> {
 pub fn finishes(doc: &Doc) -> HashMap<String, Finish> {
     let Some(assigned) = doc.get(ASSIGN_KEY).and_then(Value::as_object) else { return HashMap::new() };
     let lib = library(Some(doc));
-    let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_of(m)?))).collect();
+    let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_in(m, &lib)?))).collect();
     assigned.iter().filter_map(|(body, id)| Some((body.clone(), by_id.get(id.as_str()?)?.clone()))).collect()
 }
 
@@ -760,7 +794,9 @@ pub fn remove(doc: &mut Doc, ids: &[String]) {
     if !library(Some(doc)).iter().any(|m| id_of(m).is_some_and(|id| ids.iter().any(|x| x == id))) {
         return;
     }
-    library_mut(doc).retain(|m| !id_of(m).is_some_and(|id| ids.iter().any(|x| x == id)));
+    let lib = library_mut(doc);
+    super::shader_program::blend::keep_last(lib, ids);
+    lib.retain(|m| !id_of(m).is_some_and(|id| ids.iter().any(|x| x == id)));
     drop_uses(doc, ids);
     settle_library(doc);
 }
@@ -1134,7 +1170,7 @@ impl super::Viewport {
     fn read_face_finishes(&self) -> Vec<Vec<(u32, Finish)>> {
         let Some(doc) = self.doc().filter(|d| d.contains_key(FACE_KEY)) else { return Vec::new() };
         let lib = library(Some(doc));
-        let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_of(m)?))).collect();
+        let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_in(m, &lib)?))).collect();
         let worn = self.worn_faces();
         let finishes = |b: &super::scene::SceneBody| {
             let faces = worn.get(b.source.id.as_str()).map_or(&[][..], Vec::as_slice);

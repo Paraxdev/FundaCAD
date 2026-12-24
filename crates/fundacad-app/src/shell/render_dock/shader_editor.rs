@@ -14,6 +14,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Value};
 
+use super::material_parts;
 use super::node_previews;
 use super::picture_node;
 use super::ramp_editor;
@@ -336,7 +337,7 @@ pub(super) fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Optio
         g.place(&e.placed);
         g.place(&e.live);
     }
-    Some((g, material::finish_of(m)?))
+    Some((g, material::own_finish(m)?))
 }
 
 /// The group lead whose fold caret lies under `x` (graph units) on `row`.
@@ -645,7 +646,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                         next.choice = open_choice(n, key);
                     } else if matches!(choice, Some(Param::Picture)) {
                         pick = Some(id.clone());
-                    } else if !matches!(choice, Some(Param::Colour(_) | Param::Stops)) {
+                    } else if !matches!(choice, Some(Param::Colour(_) | Param::Stops | Param::Material)) {
                         next.drag = node_drag(&g, &next.selected, p);
                     }
                 } else if row != Row::Stop
@@ -1143,8 +1144,10 @@ pub fn input_label(key: &str) -> String {
 }
 
 /// The line naming the inputs the renderers leave undrawn and why, None when they draw all of the graph.
-pub fn not_drawn(g: &Graph) -> Option<String> {
-    let r = crate::viewport::shader_program::report(g);
+pub fn not_drawn(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Option<String> {
+    use crate::viewport::shader_program::{blend::Whole, report};
+    let mixed = material_parts::made_of(g).and_then(|_| Whole::new(material, g, own, lib).draw());
+    let r = mixed.map_or_else(|| report(g), |d| d.1);
     let line = |key: &str, inputs: &[&str]| {
         let mut names: Vec<String> = Vec::new();
         for label in inputs.iter().map(|k| input_label(k)) {
@@ -1517,6 +1520,38 @@ fn node_box(
                             )
                             .into_any_element()
                     }
+                    Some(Param::Material) => {
+                        let row = material_parts::name_row(n, &material::library(vp.read(cx).doc()));
+                        let ink = if row.warns { t.warn } else { t.text_dim };
+                        let value = div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_1 * z))
+                            .child(crate::ui::icon(if row.warns { "warning" } else { "material" }, FS_10 * z, ink))
+                            .child(
+                                div().min_w_0().truncate().when(row.warns, |d| d.text_color(t.warn)).child(row.text),
+                            );
+                        let (tip, vp, mid, nid) = (row.note, vp.clone(), material.to_string(), n.id.clone());
+                        div()
+                            .id(SharedString::from(format!("{id}-row")))
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_2 * z))
+                            .cursor_pointer()
+                            .on_click(move |e, window, cx| {
+                                material_parts::choose(&vp, &mid, &nid, e.position(), window, cx)
+                            })
+                            .child(row_label(t, label))
+                            .child(
+                                value_box(t, z, id, value)
+                                    .when(row.warns, |d| d.border_color(t.warn))
+                                    .when_some(tip, |d, tip| d.tooltip(crate::ui::tooltip::text(tip))),
+                            )
+                            .into_any_element()
+                    }
                     Some(Param::Stops) => ramp_editor::bar(t, z, &id, vp, material, n, cx).into_any_element(),
                     None => div().into_any_element(),
                 }
@@ -1848,6 +1883,7 @@ impl Shell {
         }
         let e = cx.default_global::<Editor>();
         let e = e.clone();
+        let library = material::library(self.viewport.read(cx).doc());
         let names = shader_guide::names(&g, node_name);
         let name_of = |id: &str| names.iter().find(|n| n.0 == id).map(|n| n.1.clone()).unwrap_or_default();
         let g = stacked(&g, &e.selected);
@@ -1857,7 +1893,7 @@ impl Shell {
         }
         .unwrap_or_default();
         let vp = self.viewport.clone();
-        let bar = head(t, name, not_drawn(&g), e.hide_previews);
+        let bar = head(t, name, not_drawn(&material, &g, &f, &library), e.hide_previews);
         let (gl, el, tl) = (g.clone(), e.clone(), t.clone());
         let back = canvas(
             move |bounds, window, cx| {
@@ -1914,7 +1950,7 @@ impl Shell {
             .size_full();
         let vp = self.viewport.clone();
         let (vd, vk) = (vp.clone(), vp.clone());
-        let pics = node_previews::pictures(&material, &g, |n| e.on_screen(n), cx);
+        let pics = node_previews::pictures(&material, (&g, &f, &library), |n| e.on_screen(n), cx);
         let nodes: Vec<_> = g
             .nodes
             .iter()

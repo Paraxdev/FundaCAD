@@ -295,12 +295,13 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       // The picture's number in h.w, its settings in a.
       case 14u: { x = g_picture(p, n, k, i32(h.w), a, head.yzw, graph_op(1u + 2u * count).xyz); }
       case 15u: { x = vec4f(dot(a, k)); }
+      case 16u: { x = vec4f(n, 1.0); }
       // k.y 2 lets the material's own color through where a picture is transparent.
       case 20u: { o.base = vec4f(clamp(a.rgb, vec3f(0.0), vec3f(1.0)), k.x * mix(1.0, clamp(a.w, 0.0, 1.0), max(k.y - 1.0, 0.0))); }
       case 21u: { o.rough = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 22u: { o.metal = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 23u: { o.height = vec2f(a.x * k.y, k.x); }
-      case 24u: { o.normal = vec4f(a.xyz, 1.0); }
+      case 24u: { o.normal = vec4f(normalize(a.xyz), 1.0); }
       // Another input of the Material node: its slot in k.x, the range it holds to in k.y and k.z, times k.w.
       case 25u: { graph_param(u32(k.x), clamp(a, vec4f(k.y), vec4f(k.z)) * k.w); }
       default: {}

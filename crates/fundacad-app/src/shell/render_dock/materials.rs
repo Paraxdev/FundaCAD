@@ -24,8 +24,8 @@ use serde_json::Value;
 use super::previews::{self, key::appearance_key, Scope, Shown};
 use super::ramp_editor;
 use super::{
-    chip, edit, field_row, head, hint, pane, row, shader_editor, slider, slider_frac, slider_value, tile_wash,
-    value_field, Shell,
+    chip, edit, field_row, head, hint, material_parts, pane, row, shader_editor, slider, slider_frac, slider_value,
+    tile_wash, value_field, Shell,
 };
 use crate::i18n::{t as t_, t_with};
 use crate::motion;
@@ -318,7 +318,7 @@ fn ball(color: u32, size: f32) -> Div {
     div().size(px(size)).flex_none().rounded(px(R_PILL)).bg(rgb(color))
 }
 
-fn preview(shown: Shown<Arc<RenderImage>>, color: u32, side: f32, dot: f32) -> Div {
+pub(super) fn preview(shown: Shown<Arc<RenderImage>>, color: u32, side: f32, dot: f32) -> Div {
     let frame = div().size(px(side)).flex_none().flex().items_center().justify_center();
     match shown {
         Shown::Image(i) | Shown::Held(i) => frame
@@ -355,14 +355,25 @@ impl Shell {
         let usage = usage(doc, v.bodies().iter().map(|b| b.id.as_str()));
         let bloom_on = v.display().trace.bloom > 0.0;
         let scope: Scope = (self.viewport.entity_id().as_u64(), v.opened());
-        let looks: Vec<(String, String, PageMaterial)> = library
+        let mut looks: Vec<(String, String, PageMaterial)> = library
             .iter()
             .filter_map(|m| {
-                let f = material::finish_of(m)?;
+                let f = material::finish_in(m, &library)?;
                 let page = page_material(Some(&f));
                 Some((material::id_of(m)?.to_string(), appearance_key(&page), page))
             })
             .collect();
+        let picked_entry = picked.as_ref().and_then(|id| library.iter().find(|m| material::id_of(m) == Some(id)));
+        let sides = picked_entry.map(|m| {
+            let (id, own) = (material::id_of(m).unwrap_or_default(), material::own_finish(m));
+            own.map_or_else(Vec::new, |own| material_parts::sides(id, &Graph::of_material(m), &own, &library))
+        });
+        let sides = sides.unwrap_or_default();
+        for side in &sides {
+            let page = page_material(Some(&side.look));
+            let id = material_parts::side_id(picked.as_deref().unwrap_or_default(), side.key);
+            looks.push((id, appearance_key(&page), page));
+        }
         let picked_first = looks.iter().filter(|l| picked.as_deref() == Some(l.0.as_str()));
         let others = looks.iter().filter(|l| picked.as_deref() != Some(l.0.as_str()));
         previews::want(picked_first.chain(others).map(|l| (l.1.clone(), l.2.clone())).collect(), cx);
@@ -370,7 +381,8 @@ impl Shell {
 
         let q = query(cx);
         let shows = |m: &Value| {
-            material::finish_of(m).is_some_and(|f| matches(&q, material::name_of(m), &finish_words(&f), f.base_color))
+            material::finish_in(m, &library)
+                .is_some_and(|f| matches(&q, material::name_of(m), &finish_words(&f), f.base_color))
         };
         let search = div()
             .flex()
@@ -397,7 +409,7 @@ impl Shell {
         let target = targets(v);
         let tiles = library.iter().filter(|m| shows(m)).filter_map(|m| {
             let id = material::id_of(m)?.to_string();
-            let f = material::finish_of(m)?;
+            let f = material::finish_in(m, &library)?;
             let shown = previews::shown(scope, &id, key_of(&id), cx);
             let name = material::name_of(m).to_string();
             let words = finish_words(&f);
@@ -471,7 +483,7 @@ impl Shell {
             .filter_map(|m| {
                 let id = material::id_of(m)?.to_string();
                 let &(n_bodies, n_faces) = usage.get(&id)?;
-                let f = material::finish_of(m)?;
+                let f = material::finish_in(m, &library)?;
                 let on = lit(&id);
                 let mut counts = div().flex().flex_col().items_end().flex_none().text_color(t.text_mute);
                 if n_bodies > 0 {
@@ -547,11 +559,22 @@ impl Shell {
         }
         if let Some((m, f)) = picked.as_ref().and_then(|id| {
             let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
-            Some((m, material::finish_of(m)?))
+            Some((m, material::own_finish(m)?))
         }) {
             let id = material::id_of(m).unwrap_or_default();
             let shown = previews::shown(scope, id, key_of(id), cx);
-            out.push(self.material_fields(t, m, &f, shown, bloom_on, cx).into_any_element());
+            out.push(
+                {
+                    let parts = sides.iter().map(|side| {
+                        let at = material_parts::side_id(id, side.key);
+                        let shown = previews::shown(scope, &at, key_of(&at), cx);
+                        material_parts::side_row(t, &self.viewport, id, side, &library, shown)
+                    });
+                    let parts = parts.collect();
+                    self.material_fields(t, m, &f, shown, (parts, &library), bloom_on, cx)
+                }
+                .into_any_element(),
+            );
         }
 
         let Targets { faces, bodies, what, n } = target;
@@ -694,12 +717,14 @@ impl Shell {
             .on_change(move |rgb, done, cx| set_colour(&vp, id.clone(), which, Some(rgb), done, cx))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn material_fields(
         &self,
         t: &Theme,
         m: &Value,
         f: &Finish,
         shown: Shown<Arc<RenderImage>>,
+        (mut parts, library): (Vec<AnyElement>, &[Value]),
         bloom_on: bool,
         cx: &App,
     ) -> Div {
@@ -714,11 +739,31 @@ impl Shell {
         let graph = Graph::of_material(m);
         let bsdf = graph.principled().map(|p| p.id.clone()).unwrap_or_default();
         let inputs = shader_graph::spec(shader_graph::PRINCIPLED).map(|s| s.inputs).unwrap_or_default();
+        if let Some(mix) = material_parts::made_of(&graph).filter(|n| n.kind == shader_graph::MIX_MATERIALS) {
+            let label = shader_editor::input_label("t");
+            let plug = self.plug_chip(t, &id, &mix.id, "t", Socket::Float);
+            let fed = mix.links.get("t").and_then(|from| graph.source_node(from)).filter(|n| !n.muted);
+            parts.push(match fed {
+                Some(src) => self.linked_input(t, &id, (&mix.id, "t", label), (&graph, src), plug, cx),
+                None => {
+                    let now = mix.number("t", 0.5);
+                    let (vp, mid, nid) = (self.viewport.clone(), id.clone(), mix.id.clone());
+                    let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
+                        let v = (frac * 100.).round() / 100.;
+                        shader_editor::set_param(&vp, &mid, &nid, "t", shader_graph::rounded(v), cx);
+                    });
+                    let value = self.value_field(t, (&id, &mix.id, "t"), (0., 1.), now, format!("{now:.2}"), cx);
+                    let bar = div().flex_1().min_w_0().child(slider(t, "rd-mat-mix-amount", now, Some(set)));
+                    field_row(t, label, div().flex().items_center().gap(px(S_1)).child(bar).child(plug), value)
+                }
+            });
+        }
+        let inputs = if material_parts::uses_own(&graph) { inputs } else { &[] };
         let rows = inputs.iter().map(|input| {
             let label = shader_editor::input_label(input.key);
             let plug = self.plug_chip(t, &id, &bsdf, input.key, input.socket);
             if let Some(src) = graph.source_of(input.key) {
-                return self.linked_input(t, &id, (input.key, label), (&graph, src), plug, cx);
+                return self.linked_input(t, &id, (&bsdf, input.key, label), (&graph, src), plug, cx);
             }
             let (control, value) = self.input_control(t, &id, &bsdf, m, f, shown.clone(), input, cx);
             let control = div().flex().items_center().gap(px(S_1)).child(div().flex_1().min_w_0().child(control));
@@ -737,16 +782,21 @@ impl Shell {
             .flex()
             .flex_col()
             .child(
-                div().flex().items_center().justify_between().child(head(t, material::name_of(m).to_string())).child(
-                    chip(t, "rd-mat-edit-nodes", t_("render.mat.editNodes"), false, true).on_click({
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S_1))
+                    .child(div().flex_1().min_w_0().child(head(t, material::name_of(m).to_string())))
+                    .child(material_parts::mix_chip(t, &self.viewport, &id))
+                    .child(chip(t, "rd-mat-edit-nodes", t_("render.mat.editNodes"), false, true).on_click({
                         let id = id.clone();
                         move |_, _, cx| shader_editor::open(id.clone(), cx)
-                    }),
-                ),
+                    })),
             )
             .children(name)
+            .children(parts)
             .children(rows.collect::<Vec<_>>())
-            .children(shader_editor::not_drawn(&graph).map(|line| hint(t, line)))
+            .children(shader_editor::not_drawn(&id, &graph, f, library).map(|line| hint(t, line)))
     }
 
     /// The control of an unlinked Material node input, the same one its row on the node holds, and its value field.
@@ -881,7 +931,7 @@ impl Shell {
         &self,
         t: &Theme,
         material: &str,
-        (input, label): (&str, String),
+        (to, input, label): (&str, &str, String),
         (g, src): (&Graph, &Node),
         plug: AnyElement,
         cx: &App,
@@ -908,14 +958,11 @@ impl Shell {
                 }
                 cx.refresh_windows();
             });
-        let (vp, mid, to, key) =
-            (self.viewport.clone(), material.to_string(), g.principled().map(|p| p.id.clone()), input.to_string());
+        let (vp, mid, to, key) = (self.viewport.clone(), material.to_string(), to.to_string(), input.to_string());
         let unplug = chip(t, static_id(format!("rd-unplug-{input}")), "\u{00d7}".into(), false, true)
             .tooltip(crate::ui::tooltip::text(t_("shader.unplug")))
             .on_click(move |_, _, cx| {
-                if let Some(to) = to.clone() {
-                    shader_editor::edit(&vp, &mid, Edit::Unlink { to, input: key.clone() }, None, cx);
-                }
+                shader_editor::edit(&vp, &mid, Edit::Unlink { to: to.clone(), input: key.clone() }, None, cx);
             });
         let header = div().flex().items_center().gap(px(S_1)).mb(px(S_1)).child(title).child(plug).child(unplug);
         let mut body = div().flex().flex_col().pl(px(S_2)).ml(px(S_1)).border_l_1().border_color(t.line);
@@ -970,6 +1017,8 @@ impl Shell {
                             .on_click(move |_, _, cx| super::picture_node::choose(&vp, &mid, &nid, cx));
                         row(t, label, c, None)
                     }
+                    // No Library material node gives what an input here takes.
+                    Param::Material => continue,
                     Param::Stops => {
                         let id = format!("rd-sub-{input}-{key}");
                         let bar = ramp_editor::bar(t, 1.0, &id, &self.viewport, material, src, cx);

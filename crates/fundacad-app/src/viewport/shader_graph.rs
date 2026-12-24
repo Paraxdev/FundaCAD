@@ -18,6 +18,10 @@ use super::material::{Colour, Field, Finish};
 pub const GRAPH_KEY: &str = "surfaceGraph";
 pub const PRINCIPLED: &str = "principled";
 pub const OUTPUT: &str = "output";
+/// Two materials blended by an amount.
+pub const MIX_MATERIALS: &str = "mixmaterials";
+/// Another material of the library as a whole, `last` its look when it was deleted from there.
+pub const LIBRARY: &str = "librarymaterial";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Socket {
@@ -63,6 +67,8 @@ pub enum Param {
     Stops,
     /// A file in the blob store by its hash, its name in the `name` param.
     Picture,
+    /// Another material of the library, by its id.
+    Material,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,7 +144,7 @@ const PICTURE: &[(&str, Param)] = &[
 ];
 const STOPS: &str = "0:#000000;1:#ffffff";
 
-pub const SPECS: [Spec; 16] = [
+pub const SPECS: [Spec; 18] = [
     Spec { kind: PRINCIPLED, outputs: &[("surface", Socket::Shader)], inputs: &PRINCIPLED_INPUTS, params: &[] },
     Spec { kind: OUTPUT, outputs: &[], inputs: &[typed("surface", Socket::Shader)], params: &[] },
     Spec {
@@ -231,6 +237,18 @@ pub const SPECS: [Spec; 16] = [
             ("strength", Param::Float { lo: 0.0, hi: 1.0, default: 1.0 }),
             ("distance", Param::Float { lo: 0.0, hi: 10.0, default: 1.0 }),
         ],
+    },
+    Spec {
+        kind: MIX_MATERIALS,
+        outputs: &[("surface", Socket::Shader)],
+        inputs: &[typed("a", Socket::Shader), typed("b", Socket::Shader), float("t", 0.0, 1.0, 0.5)],
+        params: &[],
+    },
+    Spec {
+        kind: LIBRARY,
+        outputs: &[("surface", Socket::Shader)],
+        inputs: &[],
+        params: &[("material", Param::Material)],
     },
 ];
 
@@ -942,7 +960,8 @@ pub mod layout {
 
     /// Whether `n` outputs a value or colour, the nodes a preview can show. A plain colour's swatch already shows it.
     pub fn previewable(n: &Node) -> bool {
-        matches!(n.output(), Some(Socket::Float | Socket::Color)) && n.kind != "rgb"
+        let mixes = n.kind == MIX_MATERIALS || n.kind == LIBRARY;
+        mixes || matches!(n.output(), Some(Socket::Float | Socket::Color)) && n.kind != "rgb"
     }
 
     /// Whether the preview of `n` is shown, the editor's view state turning it off.
@@ -1130,7 +1149,7 @@ pub const ADD_GROUPS: [(&str, &[&str]); 4] = [
     ("patterns", &["picture", "noise", "voronoi", "wave", "scratches", "brushed"]),
     ("colour", &["colorramp", "ramp", "rgb"]),
     ("maths", &["value", "math", "mix"]),
-    ("surface", &["fresnel", "bump"]),
+    ("surface", &["fresnel", "bump", MIX_MATERIALS, LIBRARY]),
 ];
 
 /// The add menu's groups holding the kinds whose name, in the language shown, holds the query. A group with none
@@ -1260,8 +1279,18 @@ pub fn of_doc(doc: Option<&super::material::Doc>, material: &str) -> Option<Grap
     super::material::entry(doc, material).map(|m| Graph::of_material(&m))
 }
 
+/// Whether bringing `other` into `material` would make it a part of itself.
+pub fn loops(doc: &super::material::Doc, material: &str, other: &str) -> bool {
+    super::shader_program::blend::reaches(&super::material::library(Some(doc)), other, material)
+}
+
 pub fn apply(doc: &mut super::material::Doc, material: &str, edit: &Edit) -> Result<(), String> {
     let mut g = of_doc(Some(doc), material).ok_or("the material is gone")?;
     g.apply(edit)?;
+    if let Edit::Param { key, value: Value::String(other), .. } = edit {
+        if key == "material" && loops(doc, material, other) {
+            return Err(format!("{other} brings in {material}"));
+        }
+    }
     super::material::set_graph(doc, material, g.stored())
 }

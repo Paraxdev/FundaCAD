@@ -1,0 +1,275 @@
+use std::collections::BTreeMap;
+
+use serde_json::{json, Value};
+
+use super::*;
+use crate::viewport::material::{finish_in, own_finish};
+
+/// What the program writes with every pattern at `mask`, by the sink's code, an OUT_PARAM's by 100 and its slot.
+fn run(p: &Program, mask: f32) -> BTreeMap<u32, [f32; 4]> {
+    let mut regs = [[0.0f32; 4]; REGS];
+    let mut out = BTreeMap::new();
+    for i in 0..p.ops() {
+        let ([code, dst, a, b], k) = (p.0[1 + 2 * i], p.0[2 + 2 * i]);
+        let (x, y) = (regs[a as usize], regs[b as usize]);
+        let v = match code {
+            CONST => k,
+            NOISE | VORONOI => [mask; 4],
+            FACING => [0.0, 0.0, 1.0, 1.0],
+            MIX => std::array::from_fn(|c| x[c] + (y[c] - x[c]) * regs[k[0] as usize][0].clamp(0.0, 1.0)),
+            PICTURE => [0.5, 0.0, 0.5, 1.0],
+            c if c >= OUT_BASE => {
+                let key = if c == OUT_PARAM { 100 + k[0] as u32 } else { c as u32 };
+                let scale = if c == OUT_PARAM { k[3] } else { 1.0 };
+                out.insert(key, x.map(|x| x * scale));
+                continue;
+            }
+            c => shader_mean::fold(c, x, y, k).unwrap_or_else(|| panic!("op {c}")),
+        };
+        regs[dst as usize] = v;
+    }
+    out
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 2e-3
+}
+
+fn red() -> Value {
+    json!({"id": "red", "name": "Red", "color": "#ff0000", "metalness": 0.0, "roughness": 0.2})
+}
+
+fn blue() -> Value {
+    json!({"id": "blue", "name": "Blue", "color": "#0000ff", "metalness": 1.0, "roughness": 0.8})
+}
+
+fn library_node(id: &str, material: &str) -> Value {
+    json!({"id": id, "type": LIBRARY, "params": {"material": material}})
+}
+
+fn made(id: &str, nodes: Vec<Value>, surface: &str) -> Value {
+    let mut nodes = nodes;
+    nodes.push(json!({"id": "out", "type": "output", "in": {"surface": surface}}));
+    json!({"id": id, "name": id, "color": "#00ff00", "roughness": 0.4,
+           "surfaceGraph": {"nodes": nodes, "output": "out"}})
+}
+
+/// `a` and `b` of the library mixed by `links` and `params`.
+fn mix_of(id: &str, a: &str, b: &str, links: Value, t: f32) -> Value {
+    let mut wires = json!({"a": "la", "b": "lb"});
+    wires.as_object_mut().unwrap().extend(links.as_object().unwrap().clone());
+    let mix = json!({"id": "x", "type": MIX_MATERIALS, "in": wires, "params": {"t": t}});
+    made(id, vec![library_node("la", a), library_node("lb", b), json!({"id": "n", "type": "noise"}), mix], "x")
+}
+
+#[test]
+fn a_fixed_amount_blends_every_field_in_linear_light_without_a_program() {
+    let lib = [red(), blue()];
+    for (t, color, rough, metal) in
+        [(0.0, 0xff0000, 0.2, 0.0), (0.5, 0xbc00bc, 0.5, 0.5), (0.25, 0xe10089, 0.35, 0.25), (1.0, 0x0000ff, 0.8, 1.0)]
+    {
+        let f = finish_in(&mix_of("m", "red", "blue", json!({}), t), &lib).unwrap();
+        assert!(f.graph.is_empty(), "{t}");
+        assert_eq!(f.base_color, color, "{t}: {:06x}", f.base_color);
+        assert!(near(f.roughness, rough) && near(f.metallic, metal), "{t}: {} {}", f.roughness, f.metallic);
+    }
+}
+
+#[test]
+fn a_mask_gives_a_at_0_b_at_1_and_the_blend_between() {
+    let f = finish_in(&mix_of("m", "red", "blue", json!({"t": "n"}), 0.5), &[red(), blue()]).unwrap();
+    for (mask, red, blue, rough, metal) in
+        [(0.0, 1.0, 0.0, 0.2, 0.0), (0.25, 0.75, 0.25, 0.35, 0.25), (1.0, 0.0, 1.0, 0.8, 1.0)]
+    {
+        let got = run(&f.graph, mask);
+        let c = got[&(OUT_BASE as u32)];
+        assert!(near(c[0], red) && near(c[1], 0.0) && near(c[2], blue), "{mask}: {c:?}");
+        assert!(near(got[&(OUT_ROUGH as u32)][0], rough) && near(got[&(OUT_METAL as u32)][0], metal), "{mask}");
+        assert_eq!(got.len(), 3, "what both sides share needs no step");
+    }
+}
+
+#[test]
+fn a_mix_feeds_a_mix() {
+    let nodes = vec![
+        library_node("la", "red"),
+        library_node("lb", "blue"),
+        json!({"id": "p", "type": "principled"}),
+        json!({"id": "x", "type": MIX_MATERIALS, "in": {"a": "la", "b": "lb"}, "params": {"t": 0.5}}),
+        json!({"id": "y", "type": MIX_MATERIALS, "in": {"a": "x", "b": "p"}, "params": {"t": 0.5}}),
+    ];
+    let f = finish_in(&made("m", nodes, "y"), &[red(), blue()]).unwrap();
+    assert!(near(f.roughness, 0.45), "{}", f.roughness);
+    let [r, g, b, _] = linear(f.base_color);
+    assert!((r - 0.25).abs() < 0.01 && (g - 0.5).abs() < 0.01 && (b - 0.25).abs() < 0.01);
+}
+
+#[test]
+fn one_side_alone_or_a_muted_mix_draws_whole() {
+    let lib = [red(), blue()];
+    let whole = own_finish(&blue()).unwrap();
+    let only = |key: &str| {
+        let x = json!({"id": "x", "type": MIX_MATERIALS, "in": {key: "l"}, "params": {"t": 0.5}});
+        finish_in(&made("m", vec![library_node("l", "blue"), x], "x"), &lib).unwrap()
+    };
+    assert_eq!((only("a"), only("b")), (whole.clone(), whole));
+    let mut m = mix_of("m", "red", "blue", json!({"t": "n"}), 0.5);
+    m["surfaceGraph"]["nodes"][3]["muted"] = json!(true);
+    assert_eq!(finish_in(&m, &lib), own_finish(&red()));
+    let none = made("m", vec![json!({"id": "x", "type": MIX_MATERIALS})], "x");
+    assert_eq!(finish_in(&none, &lib), own_finish(&none), "nothing wired leaves the material's own fields");
+}
+
+#[test]
+fn a_library_material_follows_every_edit_of_the_one_it_names() {
+    let mut lib = vec![red(), blue(), made("copy", vec![library_node("l", "red")], "l")];
+    let look = |lib: &[Value]| finish_in(&lib[2], lib).unwrap();
+    assert_eq!(look(&lib), own_finish(&lib[0]).unwrap());
+    lib[0]["color"] = json!("#123456");
+    assert_eq!(look(&lib).base_color, 0x123456);
+    lib[0] = made(
+        "red",
+        vec![json!({"id": "n", "type": "noise"}), json!({"id": "p", "type": "principled", "in": {"roughness": "n"}})],
+        "p",
+    );
+    let f = look(&lib);
+    assert!(near(run(&f.graph, 0.7)[&(OUT_ROUGH as u32)][0], 0.7), "its graph comes along");
+    lib[0]["color"] = json!("#010203");
+    assert_eq!(look(&lib).base_color, 0x010203);
+}
+
+#[test]
+fn a_material_reaches_what_it_is_made_of_at_any_depth_but_not_the_rest() {
+    let lib = [
+        red(),
+        blue(),
+        made("one", vec![library_node("l", "red")], "l"),
+        made("two", vec![library_node("l", "one")], "l"),
+    ];
+    assert!(reaches(&lib, "two", "red") && reaches(&lib, "one", "one"));
+    assert!(!reaches(&lib, "two", "blue") && !reaches(&lib, "red", "two"));
+}
+
+#[test]
+fn a_stored_loop_draws_without_hanging() {
+    let lib = [made("a", vec![library_node("l", "b")], "l"), made("b", vec![library_node("l", "a")], "l")];
+    assert_eq!(finish_in(&lib[0], &lib), own_finish(&lib[0]));
+    let x = json!({"id": "x", "type": MIX_MATERIALS, "in": {"a": "x", "b": "x"}});
+    let own = made("m", vec![x], "x");
+    assert_eq!(finish_in(&own, &[]), own_finish(&own));
+}
+
+#[test]
+fn a_deleted_material_stays_as_it_last_looked() {
+    let mut lib = vec![
+        red(),
+        blue(),
+        made("inner", vec![library_node("l", "red")], "l"),
+        mix_of("outer", "inner", "blue", json!({}), 0.5),
+    ];
+    let before = finish_in(&lib[3], &lib).unwrap();
+    let gone = ["inner".to_string(), "red".to_string()];
+    keep_last(&mut lib, &gone);
+    let left: Vec<Value> = lib.into_iter().filter(|m| m["id"] == "blue" || m["id"] == "outer").collect();
+    assert_eq!(finish_in(&left[1], &left), Some(before));
+    let nodes = &left[1]["surfaceGraph"]["nodes"];
+    assert_eq!(nodes[0]["params"]["last"]["id"], "inner");
+    assert_eq!(nodes[1]["params"].get("last"), None, "blue is still there");
+}
+
+#[test]
+fn a_built_in_material_comes_in_without_being_in_the_library() {
+    let f = finish_in(&made("m", vec![library_node("l", "m-gold")], "l"), &[]).unwrap();
+    assert_eq!(f.base_color, 0xd4af37);
+    let m = made("m", vec![library_node("l", "nowhere")], "l");
+    assert_eq!(finish_in(&m, &[]), own_finish(&m));
+}
+
+fn green_glass() -> Value {
+    json!({"id": "glass", "color": "#ffffff", "metalness": 0.0, "roughness": 0.0, "transmissionWeight": 1.0,
+           "attenuationColor": "#00ff00", "attenuationDistance": 20, "ior": 1.6})
+}
+
+#[test]
+fn glass_against_a_solid_keeps_its_tint_depth_and_goes_through_by_the_mask() {
+    let f = finish_in(&mix_of("m", "glass", "blue", json!({"t": "n"}), 0.5), &[green_glass(), blue()]).unwrap();
+    assert_eq!(f.absorption_distance, 20.0, "a solid has no depth to blend with");
+    let at = |mask: f32| run(&f.graph, mask);
+    let slot = |s: u32| 100 + s;
+    for mask in [0.0, 0.25, 1.0] {
+        let got = at(mask);
+        assert!(near(got[&slot(shader_mean::TRANSMISSION)][0], 1.0 - mask), "{mask}");
+        let tint = got[&slot(shader_mean::TINT)];
+        assert!(near(tint[1], 1.0) && near(tint[0], mask), "{mask}: {tint:?}");
+        assert!(!got.contains_key(&slot(shader_mean::TINT_DEPTH)));
+    }
+}
+
+#[test]
+fn the_side_that_scatters_gives_the_radius_and_both_share_one_scale() {
+    let wax = |id: &str, radius: Value, scale: f32| json!({"id": id, "color": "#ffffff", "subsurfaceWeight": 1.0, "subsurfaceRadius": radius, "subsurfaceScale": scale});
+    let lib = [wax("w1", json!([1.0, 0.5, 0.2]), 4.0), wax("w2", json!([1.0, 1.0, 1.0]), 1.0), blue()];
+    let one = finish_in(&mix_of("m", "w1", "blue", json!({"t": "n"}), 0.5), &lib).unwrap();
+    assert_eq!((one.subsurface_scale, one.subsurface_radius), (4.0, [1.0, 0.5, 0.2]));
+    let two = finish_in(&mix_of("m", "w1", "w2", json!({}), 0.5), &lib).unwrap();
+    let mm = two.subsurface_radius.map(|r| r * two.subsurface_scale);
+    assert!(near(mm[0], 2.5) && near(mm[1], 1.5) && near(mm[2], 0.9), "{mm:?}");
+}
+
+#[test]
+fn heights_blend_about_their_middle_and_a_normal_map_against_the_plain_surface() {
+    let bumpy = |id: &str, mm: f32| {
+        let b = json!({"id": "b", "type": "bump", "in": {"height": "n"}, "params": {"strength": 1.0, "distance": mm}});
+        let p = json!({"id": "p", "type": "principled", "in": {"normal": "b"}});
+        made(id, vec![json!({"id": "n", "type": "noise"}), b, p], "p")
+    };
+    let mapped = made(
+        "map",
+        vec![
+            json!({"id": "i", "type": "picture", "params": {"use": "asNormal"}}),
+            json!({"id": "p", "type": "principled", "in": {"normal": "i:normal"}}),
+        ],
+        "p",
+    );
+    let lib = [bumpy("deep", 2.0), bumpy("flat", 0.5), red(), mapped];
+    let height = |a: &str, b: &str, mask: f32| {
+        run(&finish_in(&mix_of("m", a, b, json!({}), 0.25), &lib).unwrap().graph, mask)
+            .get(&(OUT_HEIGHT as u32))
+            .copied()
+    };
+    // Three parts of 2 mm and one of 0.5 mm, half a height above the middle.
+    assert!(near(height("deep", "flat", 1.0).unwrap()[0], 0.8125));
+    assert!(near(height("deep", "red", 1.0).unwrap()[0], 0.75));
+    assert!(near(height("deep", "flat", 0.5).unwrap()[0], 0.0));
+    assert_eq!(height("red", "red", 1.0), None);
+    let f = finish_in(&mix_of("m", "map", "red", json!({}), 0.5), &lib).unwrap();
+    let n = run(&f.graph, 0.0)[&(OUT_NORMAL as u32)];
+    assert!(near(n[0], 0.25) && near(n[2], 0.75), "{n:?}");
+}
+
+#[test]
+fn a_mix_too_big_for_the_renderers_names_what_it_leaves_out() {
+    let noisy = |id: &str| {
+        let mut nodes = vec![json!({"id": "v0", "type": "noise"}), json!({"id": "w", "type": "wave"})];
+        for i in 1..90 {
+            nodes.push(json!({"id": format!("v{i}"), "type": "math", "in": {"a": format!("v{}", i - 1)}, "params": {"b": i, "op": "add"}}));
+        }
+        nodes.push(json!({"id": "p", "type": "principled", "in": {"baseColor": "w", "roughness": "v89"}}));
+        made(id, nodes, "p")
+    };
+    let m = mix_of("m", "big", "red", json!({"t": "n"}), 0.5);
+    let own = own_finish(&m).unwrap();
+    let (f, r) = Whole::new("m", &Graph::of_material(&m), &own, &[noisy("big"), red()]).draw().unwrap();
+    assert_eq!(r.too_big, vec!["roughness"]);
+    assert!(f.graph.ops() <= MAX_OPS && !f.graph.is_empty());
+}
+
+#[test]
+fn a_preview_of_a_material_shows_its_color() {
+    let m = mix_of("m", "red", "blue", json!({"t": "n"}), 0.5);
+    let w = Whole::new("m", &Graph::of_material(&m), &own_finish(&m).unwrap(), &[red(), blue()]);
+    let color = |node: &str, mask: f32| run(&w.preview(node).unwrap(), mask)[&(OUT_BASE as u32)];
+    assert!(near(color("la", 0.0)[0], 1.0) && near(color("lb", 0.0)[2], 1.0));
+    assert!(near(color("x", 0.25)[0], 0.75));
+    assert!(near(color("n", 0.6)[1], 0.6), "other nodes preview as before");
+}

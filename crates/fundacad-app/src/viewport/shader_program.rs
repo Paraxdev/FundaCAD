@@ -8,6 +8,9 @@ use std::sync::Arc;
 #[path = "shader_program_tests.rs"]
 mod tests;
 
+#[path = "shader_blend.rs"]
+pub mod blend;
+
 use super::look;
 use super::pictures::{self, Use};
 use super::shader_graph::{
@@ -39,11 +42,13 @@ const NOISE_KIND: f32 = 12.0;
 const CELLS: f32 = 13.0;
 const PICTURE: f32 = 14.0;
 const CHANNEL: f32 = 15.0;
+/// The surface's own direction, what a normal map is blended against.
+const FACING: f32 = 16.0;
 /// Every op code the compiler emits, each one graph.wgsl must interpret.
 #[cfg(test)]
-pub const CODES: [f32; 21] = [
+pub const CODES: [f32; 22] = [
     CONST, NOISE, VORONOI, WAVE, SCRATCHES, BRUSHED, FRESNEL, MIX, SEGMENT, MATH, LUMINANCE, NOISE_KIND, CELLS,
-    PICTURE, CHANNEL, OUT_BASE, OUT_ROUGH, OUT_METAL, OUT_HEIGHT, OUT_NORMAL, OUT_PARAM,
+    PICTURE, CHANNEL, FACING, OUT_BASE, OUT_ROUGH, OUT_METAL, OUT_HEIGHT, OUT_NORMAL, OUT_PARAM,
 ];
 const OUT_BASE: f32 = 20.0;
 const OUT_ROUGH: f32 = 21.0;
@@ -151,31 +156,10 @@ pub struct Report {
 }
 
 pub fn report(g: &Graph) -> Report {
-    let mut c = Compiler::new(g);
-    let mut too_big = vec![];
+    let c = Compiler::new(g);
     let mut skipped = vec![];
-    let mut sinks = vec![];
-    for (key, op, from, k) in c.sinks(&mut skipped) {
-        let mark = c.mark();
-        c.full = false;
-        if c.sink(op, from, k).is_some() {
-            sinks.push((key, mark));
-        } else {
-            c.back_to(mark);
-            let to = if c.full { &mut too_big } else { &mut skipped };
-            to.push(key);
-        }
-    }
-    let program = loop {
-        if let Some(p) = c.allocate() {
-            break p;
-        }
-        // More values live at once than there are registers: the last sink goes, and the ones before it stay.
-        let Some((key, mark)) = sinks.pop() else { break Program::default() };
-        c.back_to(mark);
-        too_big.push(key);
-    };
-    Report { program, undrawn: skipped, too_big }
+    let sinks = c.sinks(&mut skipped);
+    c.report(sinks, skipped)
 }
 
 /// The program that ends at `node`'s output, written to the base colour sink, what its preview shows. None for a
@@ -296,12 +280,49 @@ const PARAMS: [Slot; 9] = [
     slot("coat", 8, (0.0, 1.0), 1.0),
 ];
 
-/// Whether the renderers draw what a link into the Material node's `key` input carries.
+/// Whether the renderers draw what a link into the Material node's `key` input, or a mix's amount, carries.
 pub fn drawn(key: &str) -> bool {
-    key == "normal" || DRAWN.iter().any(|d| d.0 == key) || PARAMS.iter().any(|p| p.key == key)
+    key == "normal" || key == "t" || DRAWN.iter().any(|d| d.0 == key) || PARAMS.iter().any(|p| p.key == key)
 }
 
+type Wanted<'a> = (&'static str, f32, Sink<'a>, [f32; 4]);
+
 impl<'a> Compiler<'a> {
+    fn report(mut self, wanted: Vec<Wanted<'a>>, mut skipped: Vec<&'static str>) -> Report {
+        let mut too_big = vec![];
+        let mut sinks = vec![];
+        for (key, op, from, k) in wanted {
+            let mark = self.mark();
+            self.full = false;
+            if self.sink(op, from, k).is_some() {
+                sinks.push((key, mark));
+            } else {
+                self.back_to(mark);
+                let to = if self.full { &mut too_big } else { &mut skipped };
+                to.push(key);
+            }
+        }
+        self.settle(sinks, skipped, too_big)
+    }
+
+    fn settle(
+        mut self,
+        mut sinks: Vec<(&'static str, Mark)>,
+        undrawn: Vec<&'static str>,
+        mut too_big: Vec<&'static str>,
+    ) -> Report {
+        let program = loop {
+            if let Some(p) = self.allocate() {
+                break p;
+            }
+            // More values live at once than there are registers: the last sink goes, and the ones before it stay.
+            let Some((key, mark)) = sinks.pop() else { break Program::default() };
+            self.back_to(mark);
+            too_big.push(key);
+        };
+        Report { program, undrawn, too_big }
+    }
+
     fn new(g: &'a Graph) -> Self {
         Compiler {
             g,
@@ -564,6 +585,10 @@ impl<'a> Compiler<'a> {
                 self.given(self.source(n, key)?, output)?
             }
         };
+        self.sink_value(op, r, k)
+    }
+
+    fn sink_value(&mut self, op: f32, r: V, k: [f32; 4]) -> Option<()> {
         self.emit(Op { code: op, dst: None, a: Some(r), b: None, t: None, w: 0.0, k })?;
         self.full |= self.live().len() > MAX_OPS;
         (!self.full).then_some(())
@@ -585,45 +610,11 @@ impl<'a> Compiler<'a> {
 
     /// What the Material node's linked inputs and the output's older inputs take from the graph, each with the
     /// input it stands for; the linked inputs no sink takes go to `skipped`.
-    fn sinks(&self, skipped: &mut Vec<&'static str>) -> Vec<(&'static str, f32, Sink<'a>, [f32; 4])> {
+    fn sinks(&self, skipped: &mut Vec<&'static str>) -> Vec<Wanted<'a>> {
         let mut out = vec![];
         let Some(o) = self.g.node(&self.g.output).filter(|n| n.kind == OUTPUT) else { return out };
         if let Some(p) = self.source(o, "surface").filter(|p| p.kind == PRINCIPLED) {
-            for (key, op) in DRAWN {
-                if let Some(src) = self.source(p, key) {
-                    let clear =
-                        op == OUT_BASE && src.kind == "picture" && self.fed(p, key).is_some_and(|f| f.0 == "color");
-                    let k = [1.0, if clear { SEE_THROUGH } else { 0.0 }, 0.0, 0.0];
-                    out.push((key, op, Sink::Input(p, key), k));
-                }
-            }
-            match self.source(p, "normal") {
-                Some(b) if b.kind == "bump" => {
-                    let k = [param(b, "strength"), param(b, "distance"), 0.0, 0.0];
-                    out.push(("normal", OUT_HEIGHT, Sink::Input(b, "height"), k));
-                }
-                Some(src) if src.kind == "picture" && self.fed(p, "normal").is_some_and(|f| f.1 == Socket::Vector) => {
-                    out.push(("normal", OUT_NORMAL, Sink::Input(p, "normal"), [1.0, 0.0, 0.0, 0.0]));
-                }
-                Some(_) if self.fed(p, "normal").is_some_and(|f| matches!(f.1, Socket::Float | Socket::Color)) => {
-                    let k = [param_default("bump", "strength"), param_default("bump", "distance"), 0.0, 0.0];
-                    out.push(("normal", OUT_HEIGHT, Sink::Input(p, "normal"), k));
-                }
-                Some(_) => skipped.push("normal"),
-                None => {}
-            }
-            for s in PARAMS {
-                let Some(src) = self.source(p, s.key) else { continue };
-                let k = [s.slot as f32, s.range.0, s.range.1, s.times];
-                // A color drives the light itself, its hue and its strength, a value the strength of the base color.
-                let glows = s.key == "emission" && self.fed(p, s.key).is_some_and(|f| f.1 == Socket::Color);
-                if glows && src.spec().is_some() {
-                    let k = [shader_mean::GLOW as f32, k[1], k[2], k[3]];
-                    out.push((s.key, OUT_PARAM, Sink::Color(p, s.key), k));
-                } else {
-                    out.push((s.key, OUT_PARAM, Sink::Input(p, s.key), k));
-                }
-            }
+            out = self.material_sinks(p, skipped);
         }
         for (key, amount, op) in [
             ("color", "colorAmount", OUT_BASE),
@@ -635,6 +626,46 @@ impl<'a> Compiler<'a> {
             }
             let a = o.number(amount, 0.5).clamp(0.0, 1.0);
             out.push((key, op, Sink::Input(o, key), [a, 1.0, 0.0, 0.0]));
+        }
+        out
+    }
+
+    /// What the Material node `p` takes from the graph.
+    fn material_sinks(&self, p: &'a Node, skipped: &mut Vec<&'static str>) -> Vec<Wanted<'a>> {
+        let mut out = vec![];
+        for (key, op) in DRAWN {
+            if let Some(src) = self.source(p, key) {
+                let clear = op == OUT_BASE && src.kind == "picture" && self.fed(p, key).is_some_and(|f| f.0 == "color");
+                let k = [1.0, if clear { SEE_THROUGH } else { 0.0 }, 0.0, 0.0];
+                out.push((key, op, Sink::Input(p, key), k));
+            }
+        }
+        match self.source(p, "normal") {
+            Some(b) if b.kind == "bump" => {
+                let k = [param(b, "strength"), param(b, "distance"), 0.0, 0.0];
+                out.push(("normal", OUT_HEIGHT, Sink::Input(b, "height"), k));
+            }
+            Some(src) if src.kind == "picture" && self.fed(p, "normal").is_some_and(|f| f.1 == Socket::Vector) => {
+                out.push(("normal", OUT_NORMAL, Sink::Input(p, "normal"), [1.0, 0.0, 0.0, 0.0]));
+            }
+            Some(_) if self.fed(p, "normal").is_some_and(|f| matches!(f.1, Socket::Float | Socket::Color)) => {
+                let k = [param_default("bump", "strength"), param_default("bump", "distance"), 0.0, 0.0];
+                out.push(("normal", OUT_HEIGHT, Sink::Input(p, "normal"), k));
+            }
+            Some(_) => skipped.push("normal"),
+            None => {}
+        }
+        for s in PARAMS {
+            let Some(src) = self.source(p, s.key) else { continue };
+            let k = [s.slot as f32, s.range.0, s.range.1, s.times];
+            // A color drives the light itself, its hue and its strength, a value the strength of the base color.
+            let glows = s.key == "emission" && self.fed(p, s.key).is_some_and(|f| f.1 == Socket::Color);
+            if glows && src.spec().is_some() {
+                let k = [shader_mean::GLOW as f32, k[1], k[2], k[3]];
+                out.push((s.key, OUT_PARAM, Sink::Color(p, s.key), k));
+            } else {
+                out.push((s.key, OUT_PARAM, Sink::Input(p, s.key), k));
+            }
         }
         out
     }

@@ -1,0 +1,631 @@
+//! What a material made of others draws: the Mix materials node blends two of them input by input, and a Library
+//! material node brings another one in, its graph put in the node's place.
+
+use std::collections::HashMap;
+
+#[cfg(test)]
+#[path = "shader_blend_tests.rs"]
+mod tests;
+
+use serde_json::Value;
+
+use super::*;
+use crate::viewport::material::{self, Finish};
+use crate::viewport::shader_graph::{principled_value, LIBRARY, MIX_MATERIALS};
+
+/// The most steps a mix takes to its materials and the deepest one chain goes, and the most nodes with theirs in it.
+const MOST_STEPS: usize = 256;
+const DEEPEST: usize = 64;
+const MOST_NODES: usize = 4096;
+
+/// A material's graph with each Library material node replaced by the nodes of the material it names.
+pub struct Whole {
+    graph: Graph,
+    /// The fields behind each Material node's inputs, by its id.
+    fields: HashMap<String, Finish>,
+    /// What stands in for each Library material node, None for one that brings nothing in.
+    roots: HashMap<String, Option<String>>,
+}
+
+enum Tree<'a> {
+    One(&'a Node, &'a Finish),
+    Mix(&'a Node, Box<Tree<'a>>, Box<Tree<'a>>),
+}
+
+/// A walk down a mix.
+#[derive(Default)]
+struct Walk {
+    path: Vec<String>,
+    steps: usize,
+    crowded: bool,
+}
+
+/// The entry a Library material node brings in: the library's own, the look kept when that was deleted, or the
+/// built in one.
+pub fn brought<'a>(n: &'a Node, lib: &'a [Value]) -> Option<std::borrow::Cow<'a, Value>> {
+    use std::borrow::Cow;
+    let id = n.text("material").filter(|id| !id.is_empty())?;
+    let held = lib.iter().find(|m| material::id_of(m) == Some(id));
+    let kept = || n.params.get("last").filter(|m| m.is_object());
+    let built_in = || material::STARTER.iter().find(|p| p.id == id).map(|p| Cow::Owned(p.to_json()));
+    held.or_else(kept).map(Cow::Borrowed).or_else(built_in)
+}
+
+/// Whether the material `from` is `target` or brings it in, itself or through another.
+pub fn reaches(lib: &[Value], from: &str, target: &str) -> bool {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut next = vec![from.to_string()];
+    while let Some(id) = next.pop() {
+        if id == target {
+            return true;
+        }
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let Some(m) = lib.iter().find(|m| material::id_of(m) == Some(&id)) else { continue };
+        next.extend(named(m));
+    }
+    false
+}
+
+/// The materials the entry's Library material nodes name.
+fn named(m: &Value) -> impl Iterator<Item = String> + '_ {
+    let nodes = m.get(shader_graph::GRAPH_KEY).and_then(|g| g.get("nodes")).and_then(Value::as_array);
+    let library = nodes.into_iter().flatten().filter(|n| n["type"] == LIBRARY);
+    library.filter_map(|n| n["params"]["material"].as_str().map(str::to_string))
+}
+
+/// Whether the stored graph has a node only [`Whole`] can draw.
+pub fn mixes(m: &Value) -> bool {
+    let nodes = m.get(shader_graph::GRAPH_KEY).and_then(|g| g.get("nodes")).and_then(Value::as_array);
+    nodes.into_iter().flatten().any(|n| n["type"] == LIBRARY || n["type"] == MIX_MATERIALS)
+}
+
+/// Every entry of `lib` the material `m` draws with, to tell when one changed.
+pub fn parts(m: &Value, lib: &[Value]) -> Vec<Value> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut next: Vec<String> = named(m).collect();
+    let mut out = vec![];
+    while let Some(id) = next.pop() {
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        if let Some(m) = lib.iter().find(|m| material::id_of(m) == Some(&id)) {
+            next.extend(named(m));
+            out.push(m.clone());
+        }
+    }
+    out
+}
+
+/// Keeps the looks of the materials `ids`, about to leave `lib`, in the nodes that bring them in.
+pub fn keep_last(lib: &mut [Value], ids: &[String]) {
+    // One may bring in another that goes too, so the kept looks settle from the innermost out.
+    for _ in 0..ids.len().min(8) {
+        let going: Vec<Value> = lib
+            .iter()
+            .filter(|m| material::id_of(m).is_some_and(|id| ids.iter().any(|x| x == id)))
+            .filter(|m| lib.iter().any(|o| brings(o, material::id_of(m).unwrap_or_default())))
+            .cloned()
+            .collect();
+        if going.is_empty() {
+            return;
+        }
+        lib.iter_mut().for_each(|m| keep(m, &going));
+    }
+}
+
+fn brings(m: &Value, id: &str) -> bool {
+    let nodes = m.get(shader_graph::GRAPH_KEY).and_then(|g| g.get("nodes")).and_then(Value::as_array);
+    nodes
+        .into_iter()
+        .flatten()
+        .filter(|n| n["type"] == LIBRARY)
+        .any(|n| n["params"]["material"] == id || n["params"].get("last").is_some_and(|last| brings(last, id)))
+}
+
+fn keep(m: &mut Value, going: &[Value]) {
+    let nodes = m.get_mut(shader_graph::GRAPH_KEY).and_then(|g| g.get_mut("nodes")).and_then(Value::as_array_mut);
+    for n in nodes.into_iter().flatten().filter(|n| n["type"] == LIBRARY) {
+        let Some(params) = n.get_mut("params").and_then(Value::as_object_mut) else { continue };
+        let gone = going.iter().find(|g| params.get("material").is_some_and(|id| *id == g["id"]));
+        if let Some(gone) = gone {
+            params.insert("last".into(), gone.clone());
+        } else if let Some(last) = params.get_mut("last") {
+            keep(last, going);
+        }
+    }
+}
+
+impl Whole {
+    /// The material `id` with the graph `g` over the fields `own`.
+    pub fn new(id: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Whole {
+        let mut w = Whole { graph: g.clone(), fields: HashMap::new(), roots: HashMap::new() };
+        for n in g.nodes.iter().filter(|n| n.kind == PRINCIPLED) {
+            w.fields.insert(n.id.clone(), own.clone());
+        }
+        let mut chain = vec![id.to_string()];
+        w.bring_in(0, lib, &mut chain);
+        w
+    }
+
+    /// Puts the materials named by the Library material nodes from `first` on in their place.
+    fn bring_in(&mut self, first: usize, lib: &[Value], chain: &mut Vec<String>) {
+        let library = self.graph.nodes[first..].iter().filter(|n| n.kind == LIBRARY && !n.muted);
+        for n in library.cloned().collect::<Vec<Node>>() {
+            let root = self.bring(&n, lib, chain);
+            self.roots.insert(n.id, root);
+        }
+    }
+
+    fn bring(&mut self, n: &Node, lib: &[Value], chain: &mut Vec<String>) -> Option<String> {
+        let m = brought(n, lib)?;
+        let id = material::id_of(&m)?.to_string();
+        let own = material::own_finish(&m)?;
+        let g = Graph::of_material(&m);
+        if chain.contains(&id) || self.graph.nodes.len() + g.nodes.len() > MOST_NODES {
+            return None;
+        }
+        let under = |id: &str| format!("{}/{id}", n.id);
+        let first = self.graph.nodes.len();
+        let surface = g.node(&g.output).and_then(|o| o.links.get("surface")).cloned();
+        let surface = surface.filter(|s| g.source_node(s).is_some_and(|s| !s.muted || s.kind == MIX_MATERIALS));
+        let root = surface.map_or_else(|| under("own"), |s| under(&s));
+        for mut node in g.nodes.into_iter().filter(|n| n.kind != OUTPUT) {
+            node.id = under(&node.id);
+            node.links.values_mut().for_each(|from| *from = under(from));
+            if node.kind == PRINCIPLED {
+                self.fields.insert(node.id.clone(), own.clone());
+            }
+            self.graph.nodes.push(node);
+        }
+        if self.graph.node(&root).is_none() {
+            let mut plain = self.graph.nodes.iter().find(|n| n.kind == PRINCIPLED)?.clone();
+            plain.id = root.clone();
+            plain.links.clear();
+            self.fields.insert(root.clone(), own);
+            self.graph.nodes.push(plain);
+        }
+        chain.push(id);
+        self.bring_in(first, lib, chain);
+        chain.pop();
+        Some(root)
+    }
+
+    fn at<'a>(&'a self, from: &str, walk: &mut Walk) -> Option<Tree<'a>> {
+        // Two sides of one mix may lead to the same next one, so the steps are counted, not only the depth.
+        walk.crowded |= walk.steps == MOST_STEPS || walk.path.len() == DEEPEST;
+        if walk.crowded {
+            return None;
+        }
+        walk.steps += 1;
+        let n = self.graph.source_node(from)?;
+        if walk.path.contains(&n.id) {
+            return None;
+        }
+        walk.path.push(n.id.clone());
+        let tree = self.stands(n, walk);
+        walk.path.pop();
+        tree
+    }
+
+    fn stands<'a>(&'a self, n: &'a Node, walk: &mut Walk) -> Option<Tree<'a>> {
+        match n.kind.as_str() {
+            PRINCIPLED => Some(Tree::One(n, self.fields.get(&n.id)?)),
+            LIBRARY if !n.muted => self.at(self.roots.get(&n.id)?.as_ref()?, walk),
+            MIX_MATERIALS => {
+                let mut side = |key: &str| n.links.get(key).and_then(|from| self.at(from, walk));
+                if n.muted {
+                    return side("a");
+                }
+                let fixed = self.graph.feed(n.links.get("t").map_or("", String::as_str)).is_none();
+                match (side("a"), side("b")) {
+                    (Some(a), Some(b)) => Some(match n.number("t", 0.5) {
+                        t if fixed && t <= 0.0 => a,
+                        t if fixed && t >= 1.0 => b,
+                        _ => Tree::Mix(n, Box::new(a), Box::new(b)),
+                    }),
+                    (a, b) => a.or(b),
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn tree(&self, from: &str) -> (Option<Tree<'_>>, bool) {
+        let mut walk = Walk::default();
+        let t = self.at(from, &mut walk);
+        (t, walk.crowded)
+    }
+
+    /// What the renderers draw, None for a graph whose surface is fed by none of the materials.
+    pub fn draw(&self) -> Option<(Finish, Report)> {
+        let from = self.graph.node(&self.graph.output)?.links.get("surface")?;
+        let (tree, crowded) = self.tree(from);
+        let (mut f, mut r) = self.finish(&tree?);
+        if crowded {
+            r.too_big.push("surface");
+        }
+        f.graph = r.program.clone();
+        Some((f, r))
+    }
+
+    /// The look of the material that `from`, a link's source, stands for.
+    pub fn look(&self, from: &str) -> Option<Finish> {
+        let (mut f, r) = self.finish(&self.tree(from).0?);
+        f.graph = r.program;
+        Some(f)
+    }
+
+    /// The program that shows the base color of a node that gives a material, else [`super::preview`]'s.
+    pub fn preview(&self, node: &str) -> Option<Program> {
+        if !matches!(self.graph.node(node)?.output(), Some(Socket::Shader)) {
+            return super::preview(&self.graph, node);
+        }
+        let tree = self.tree(node).0?;
+        let mut c = Compiler::new(&self.graph);
+        let r = c.blend(&tree, "baseColor", &mut vec![])??;
+        c.emit(Op { code: OUT_BASE, dst: None, a: Some(r), b: None, t: None, w: 0.0, k: [1.0, 0.0, 0.0, 0.0] })?;
+        c.allocate()
+    }
+
+    /// What decides [`Whole::preview`]'s programs.
+    pub fn graph(&self) -> &Graph {
+        &self.graph
+    }
+
+    pub fn fields(&self) -> impl Iterator<Item = (&String, &Finish)> {
+        self.graph.nodes.iter().filter_map(|n| self.fields.get_key_value(&n.id))
+    }
+
+    fn finish(&self, tree: &Tree) -> (Finish, Report) {
+        let c = Compiler::new(&self.graph);
+        if let Tree::One(p, f) = tree {
+            let mut skipped = vec![];
+            let sinks = c.material_sinks(p, &mut skipped);
+            return ((*f).clone(), c.report(sinks, skipped));
+        }
+        c.mixed(tree)
+    }
+}
+
+/// The blend's inputs with a field in the material, then the ones without.
+const KEYS: [&str; 14] = [
+    "baseColor",
+    "roughness",
+    "metallic",
+    "transmission",
+    "ior",
+    "dispersion",
+    "tintDepth",
+    "tint",
+    "subsurface",
+    "subsurfaceRadius",
+    "emission",
+    "coat",
+    "height",
+    "normal",
+];
+
+fn linear(rgb: u32) -> [f32; 4] {
+    look::linear(rgb, 1.0)
+}
+
+fn srgb(c: [f32; 4]) -> u32 {
+    let byte = |c: f32| {
+        let c = c.clamp(0.0, 1.0);
+        let c = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+        (c * 255.0).round() as u32
+    };
+    byte(c[0]) << 16 | byte(c[1]) << 8 | byte(c[2])
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+/// `a` and `b` blended at `t` as far as one number each goes, for what no program drives and for the estimates.
+fn blended(a: &Finish, b: &Finish, t: f32) -> Finish {
+    let color = |a: u32, b: u32| {
+        let (a, b) = (linear(a), linear(b));
+        srgb(std::array::from_fn(|i| lerp(a[i], b[i], t)))
+    };
+    let coat = (a.coat_weight * (1.0 - t), b.coat_weight * t);
+    let (absorption_color, absorption_distance) = match (a.absorption_distance > 0.0, b.absorption_distance > 0.0) {
+        (true, true) => {
+            (color(a.absorption_color, b.absorption_color), lerp(a.absorption_distance, b.absorption_distance, t))
+        }
+        (true, false) => (color(a.absorption_color, 0xffffff), a.absorption_distance),
+        _ => (color(0xffffff, b.absorption_color), b.absorption_distance),
+    };
+    let scatters = if a.subsurface_weight > 0.0 { a } else { b };
+    Finish {
+        base_color: color(a.base_color, b.base_color),
+        metallic: lerp(a.metallic, b.metallic, t),
+        roughness: lerp(a.roughness, b.roughness, t),
+        ior: lerp(a.ior, b.ior, t),
+        transmission_weight: lerp(a.transmission_weight, b.transmission_weight, t),
+        absorption_color,
+        absorption_distance,
+        dispersion: lerp(a.dispersion, b.dispersion, t),
+        thin_walled: if b.transmission_weight > a.transmission_weight { b.thin_walled } else { a.thin_walled },
+        subsurface_weight: lerp(a.subsurface_weight, b.subsurface_weight, t),
+        subsurface_radius: scatters.subsurface_radius,
+        subsurface_scale: scatters.subsurface_scale,
+        coat_weight: coat.0 + coat.1,
+        coat_roughness: if coat.0 + coat.1 > 0.0 {
+            (coat.0 * a.coat_roughness + coat.1 * b.coat_roughness) / (coat.0 + coat.1)
+        } else {
+            0.0
+        },
+        emission_strength: lerp(a.emission_strength, b.emission_strength, t),
+        alpha: lerp(a.alpha, b.alpha, t),
+        casts_light: a.casts_light && b.casts_light,
+        graph: Default::default(),
+    }
+}
+
+impl<'a> Compiler<'a> {
+    fn mixed(mut self, tree: &Tree<'a>) -> (Finish, Report) {
+        let mut f = self.estimate(tree);
+        let reach = self.reach(tree);
+        if reach > 0.0 {
+            f.subsurface_scale = reach;
+        }
+        let (mut skipped, mut too_big, mut sinks) = (vec![], vec![], vec![]);
+        for key in KEYS {
+            let mark = self.mark();
+            self.full = false;
+            let name = if key == "height" { "normal" } else { key };
+            match self.blend(tree, key, &mut skipped) {
+                Some(None) => {}
+                Some(Some(v)) => {
+                    if self.value(v).is_some_and(|v| set_field(&mut f, key, v)) {
+                        continue;
+                    }
+                    let (code, k) = sink_of(key);
+                    let done = self.sink_value(code, v, k);
+                    if done.is_some() {
+                        sinks.push((name, mark));
+                    } else {
+                        self.back_to(mark);
+                        too_big.push(name);
+                    }
+                }
+                None => {
+                    self.back_to(mark);
+                    too_big.push(name);
+                }
+            }
+        }
+        skipped.dedup();
+        (f, self.settle(sinks, skipped, too_big))
+    }
+
+    fn estimate(&mut self, tree: &Tree<'a>) -> Finish {
+        match tree {
+            Tree::One(_, f) => (*f).clone(),
+            Tree::Mix(n, a, b) => {
+                let t = if self.source(n, "t").is_some() { 0.5 } else { n.number("t", 0.5).clamp(0.0, 1.0) };
+                blended(&self.estimate(a), &self.estimate(b), t)
+            }
+        }
+    }
+
+    /// The scale every side's scatter radius is told in, 0 when none scatters: radii go through the program as a
+    /// share of the material's one scale, up to 1.
+    fn reach(&self, tree: &Tree<'a>) -> f32 {
+        match tree {
+            Tree::One(p, f) if self.has(p, f, "subsurfaceRadius") => {
+                f.subsurface_scale * f.subsurface_radius.into_iter().fold(1.0, f32::max)
+            }
+            Tree::One(..) => 0.0,
+            Tree::Mix(_, a, b) => self.reach(a).max(self.reach(b)),
+        }
+    }
+
+    /// Whether `key` means anything on this side, else the blend takes the other's: a solid has no glass tint.
+    fn has(&self, p: &Node, f: &Finish, key: &str) -> bool {
+        let fed = |key: &str| self.source(p, key).is_some();
+        let glass = fed("transmission") || f.transmission_weight > 0.0;
+        match key {
+            "dispersion" => glass,
+            "tintDepth" => glass && (fed("tint") || fed("tintDepth") || f.absorption_distance > 0.0),
+            "subsurfaceRadius" => fed("subsurface") || f.subsurface_weight > 0.0,
+            "height" => fed("normal") && !self.bends(p),
+            "normal" => self.bends(p),
+            _ => true,
+        }
+    }
+
+    /// Whether a normal map feeds the Material node, not a height.
+    fn bends(&self, p: &Node) -> bool {
+        self.source(p, "normal").is_some_and(|s| s.kind != "bump")
+            && self.fed(p, "normal").is_some_and(|f| f.1 == Socket::Vector)
+    }
+
+    /// `key` of the whole tree: None when it does not fit, Some(None) when no side has it.
+    fn blend(&mut self, tree: &Tree<'a>, key: &'static str, skipped: &mut Vec<&'static str>) -> Option<Option<V>> {
+        match key {
+            "tint" if !self.any(tree, "tintDepth") => return Some(None),
+            "normal" | "height" if !self.any(tree, key) => return Some(None),
+            "subsurfaceRadius" => {
+                let reach = self.reach(tree);
+                return self.sides(tree, key, reach.max(1e-6), skipped);
+            }
+            _ => {}
+        }
+        self.sides(tree, key, 1.0, skipped)
+    }
+
+    fn any(&self, tree: &Tree<'a>, key: &str) -> bool {
+        match tree {
+            Tree::One(p, f) => self.has(p, f, key),
+            Tree::Mix(_, a, b) => self.any(a, key) || self.any(b, key),
+        }
+    }
+
+    fn sides(
+        &mut self,
+        tree: &Tree<'a>,
+        key: &'static str,
+        reach: f32,
+        skipped: &mut Vec<&'static str>,
+    ) -> Option<Option<V>> {
+        match tree {
+            Tree::One(p, f) => self.one(p, f, key, reach, skipped),
+            Tree::Mix(n, a, b) => {
+                let (a, b) = (self.sides(a, key, reach, skipped)?, self.sides(b, key, reach, skipped)?);
+                let (Some(a), Some(b)) = (a, b) else { return Some(a.or(b)) };
+                let t = match self.input(n, "t") {
+                    Some(t) => t,
+                    None if self.full => return None,
+                    None => {
+                        skipped.push("t");
+                        self.konst([0.5; 4])?
+                    }
+                };
+                self.mix(t, a, b).map(Some)
+            }
+        }
+    }
+
+    fn times(&mut self, v: V, by: V) -> Option<V> {
+        if self.value(by).is_some_and(|by| by == [1.0; 4]) {
+            return Some(v);
+        }
+        self.out(MATH, Some(v), Some(by), [2.0, 0.0, 0.0, 0.0])
+    }
+
+    /// What one material gives for `key`.
+    fn one(
+        &mut self,
+        p: &'a Node,
+        f: &Finish,
+        key: &'static str,
+        reach: f32,
+        skipped: &mut Vec<&'static str>,
+    ) -> Option<Option<V>> {
+        let has = match key {
+            "tint" => self.has(p, f, "tintDepth"),
+            _ => self.has(p, f, key),
+        };
+        if !has {
+            return Some(match key {
+                "tint" => Some(self.konst([1.0; 4])?),
+                "height" => Some(self.konst([0.0; 4])?),
+                "normal" => Some(self.out(FACING, None, None, [0.0; 4])?),
+                _ => None,
+            });
+        }
+        let own = match key {
+            "baseColor" => linear(f.base_color),
+            "tint" => linear(f.absorption_color),
+            "subsurfaceRadius" => {
+                let [r, g, b] = f.subsurface_radius;
+                [r, g, b, 1.0]
+            }
+            "height" | "normal" => [0.0; 4],
+            _ => [principled_value(key, f); 4],
+        };
+        let v = match self.source(p, if key == "height" { "normal" } else { key }) {
+            None => None,
+            Some(src) => {
+                let glow = key == "emission" && self.fed(p, key).is_some_and(|f| f.1 == Socket::Color);
+                let v = match key {
+                    "height" => self.height(p, src),
+                    _ if glow => self.fed(p, key).and_then(|f| self.given(src, f.0)),
+                    _ => self.input(p, key),
+                };
+                if v.is_none() {
+                    if self.full {
+                        return None;
+                    }
+                    skipped.push(if key == "height" { "normal" } else { key });
+                } else if glow {
+                    return Some(v);
+                }
+                v
+            }
+        };
+        let v = match (v, key) {
+            (Some(v), "baseColor") if self.shows_through(p) => {
+                let alpha = self.out(CHANNEL, Some(v), None, [0.0, 0.0, 0.0, 1.0])?;
+                let own = self.konst(own)?;
+                self.mix(alpha, own, v)?
+            }
+            (Some(v), _) => v,
+            (None, "normal") => self.out(FACING, None, None, [0.0; 4])?,
+            (None, _) => self.konst(own)?,
+        };
+        Some(Some(match key {
+            "emission" => {
+                if self.value(v).is_some_and(|v| v[0] == 0.0) {
+                    return Some(Some(v));
+                }
+                let base = self.one(p, f, "baseColor", reach, &mut vec![])??;
+                self.times(base, v)?
+            }
+            "subsurfaceRadius" => {
+                let by = self.konst([f.subsurface_scale / reach; 4])?;
+                self.times(v, by)?
+            }
+            _ => v,
+        }))
+    }
+
+    /// Whether the base color is a picture, whose transparent parts keep the material's own.
+    fn shows_through(&self, p: &Node) -> bool {
+        self.source(p, "baseColor").is_some_and(|s| s.kind == "picture")
+            && self.fed(p, "baseColor").is_some_and(|f| f.0 == "color")
+    }
+
+    /// The height in mm about its middle, so two sides meet level where the mask runs from one to the other.
+    fn height(&mut self, p: &'a Node, src: &'a Node) -> Option<V> {
+        let (h, mm) = if src.kind == "bump" {
+            (self.input(src, "height")?, param(src, "strength") * param(src, "distance"))
+        } else {
+            (self.input(p, "normal")?, param_default("bump", "strength") * param_default("bump", "distance"))
+        };
+        let middle = self.konst([-0.5; 4])?;
+        let h = self.out(MATH, Some(h), Some(middle), [0.0; 4])?;
+        let mm = self.konst([mm; 4])?;
+        self.times(h, mm)
+    }
+}
+
+fn sink_of(key: &str) -> (f32, [f32; 4]) {
+    if let Some((_, op)) = DRAWN.iter().find(|d| d.0 == key) {
+        return (*op, [1.0, 0.0, 0.0, 0.0]);
+    }
+    if let Some(s) = PARAMS.iter().find(|s| s.key == key) {
+        let slot = if key == "emission" { shader_mean::GLOW } else { s.slot };
+        return (OUT_PARAM, [slot as f32, s.range.0, s.range.1, s.times]);
+    }
+    match key {
+        "height" => (OUT_HEIGHT, [1.0, 1.0, 0.0, 0.0]),
+        _ => (OUT_NORMAL, [1.0, 0.0, 0.0, 0.0]),
+    }
+}
+
+/// Writes a blend that came out the same everywhere to the material's field, false when it has none for it.
+fn set_field(f: &mut Finish, key: &str, v: [f32; 4]) -> bool {
+    let x = v[0];
+    match key {
+        "baseColor" => f.base_color = srgb(v),
+        "roughness" => f.roughness = x.clamp(0.0, 1.0),
+        "metallic" => f.metallic = x.clamp(0.0, 1.0),
+        "transmission" => f.transmission_weight = x.clamp(0.0, 1.0),
+        "ior" => f.ior = x.clamp(1.0, 2.5),
+        "dispersion" => f.dispersion = x.clamp(0.0, 10.0),
+        "tintDepth" => f.absorption_distance = x,
+        "tint" => f.absorption_color = srgb(v),
+        "subsurface" => f.subsurface_weight = x.clamp(0.0, 1.0),
+        "subsurfaceRadius" => f.subsurface_radius = [v[0], v[1], v[2]],
+        "emission" if v[..3] == [0.0; 3] => f.emission_strength = 0.0,
+        "coat" => f.coat_weight = x.clamp(0.0, 1.0),
+        "height" => {}
+        _ => return false,
+    }
+    true
+}

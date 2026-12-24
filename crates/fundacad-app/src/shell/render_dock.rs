@@ -2,6 +2,7 @@
 //! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
 
 pub(in crate::shell) mod custom_env;
+mod material_parts;
 mod materials;
 #[cfg(test)]
 mod node_perf_tests;

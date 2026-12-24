@@ -5,15 +5,16 @@
 #[path = "shader_guide_tests.rs"]
 mod tests;
 
-use super::shader_graph::{conversion, layout, Convert, Graph, Socket};
+use super::shader_graph::{conversion, layout, Convert, Graph, Socket, MIX_MATERIALS};
 
 /// The input a value of `from` goes into when its wire is dropped on the node: one that takes it as it is before one
 /// that converts it, and a blend's first value before its amount.
 pub fn best_input(g: &Graph, node: &str, from: Socket) -> Option<&'static str> {
     let n = g.node(node)?;
+    let blends = matches!(n.kind.as_str(), "mix" | MIX_MATERIALS);
     let rank = |key: &str, socket: Socket| match conversion(from, socket)? {
-        Convert::Same => Some((0, n.kind == "mix" && key != "a")),
-        _ => Some((1, n.kind == "mix" && key != "a")),
+        Convert::Same => Some((0, blends && key != "a")),
+        _ => Some((1, blends && key != "a")),
     };
     n.inputs().iter().filter_map(|i| Some((rank(i.key, i.socket)?, i.key))).min_by_key(|(r, _)| *r).map(|(_, k)| k)
 }
