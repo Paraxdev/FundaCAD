@@ -727,12 +727,13 @@ fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), select
     light_tile(t, format!("rd-env-{id}").into(), fill, None, words, selected)
 }
 
-/// `.rd-tile:hover`, which a selected tile does not take.
+/// `.rd-tile:hover`, which a selected tile does not take. A light theme's lifted fill is as white as the dock, so the
+/// outline has to show the tile.
 fn tile_wash(t: &Theme, selected: bool) -> motion::Wash {
     if selected {
         motion::Wash::default()
     } else {
-        motion::Wash::bg(t.raised)
+        motion::Wash::bg(t.raised).edge(t.line_strong)
     }
 }
 
