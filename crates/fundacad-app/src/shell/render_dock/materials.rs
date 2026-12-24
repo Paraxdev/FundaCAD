@@ -37,7 +37,7 @@ use super::previews::{
     key::{appearance_key, wide},
     Scope,
 };
-use super::{hint, pane, Shell};
+use super::{hint, pane, source_picker, Shell};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
 use crate::theme::{Theme, S_0};
@@ -327,9 +327,17 @@ impl Shell {
         let wide = first.map(|l| (wide(&l.1), l.2.clone()));
         let others = looks.iter().filter(|l| picked.as_deref() != Some(l.0.as_str()));
         let tiles = first.into_iter().chain(others).map(|l| (l.1.clone(), l.2.clone()));
-        previews::want(wide.into_iter().chain(tiles).collect(), cx);
+        let entry = library.iter().find(|m| material::id_of(m) == picked.as_deref());
+        let trial = entry.and_then(|m| source_picker::trial(m, cx)).and_then(|m| {
+            let page = page_material(Some(&material::finish_of(&m)?));
+            Some((appearance_key(&page), page))
+        });
+        let tried = trial.as_ref().map(|(key, page)| (self::wide(key), page.clone()));
+        previews::want(tried.into_iter().chain(wide).chain(tiles).collect(), cx);
 
-        let tab = Tab { library: &library, picks, picked, worn, usage, scope, looks: &looks, target: targets(v) };
+        let trial = trial.map(|t| t.0);
+        let target = targets(v);
+        let tab = Tab { library: &library, picks, picked, worn, usage, scope, looks: &looks, trial, target };
         let mut out = vec![self.library_part(t, &tab, cx), mat_state::divider(t)];
         let edited = tab.picked.as_ref().and_then(|id| {
             let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
@@ -366,6 +374,8 @@ struct Tab<'a> {
     scope: Scope,
     /// Each material's id, the key of its preview and what the tracer is sent for it.
     looks: &'a [(String, String, PageMaterial)],
+    /// The preview's key of the picked material with the source the pointer is on in the picker.
+    trial: Option<String>,
     target: Targets,
 }
 

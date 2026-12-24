@@ -1,6 +1,7 @@
 //! What feeds an input of the material: the socket button left of its control, and the settings of the node plugged
 //! into it.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -11,41 +12,17 @@ use super::mat_fields::{grid, icon_button, slide, static_id, Edited, Setter, BOX
 use super::mat_state;
 use crate::i18n::t as t_;
 use crate::motion::{self, Paint};
-use crate::overlay::{self, MenuItem, MenuRow};
+use crate::shell::render_dock::source_picker::{self, For};
 use crate::shell::render_dock::{hint, ramp_editor, shader_editor, slider_frac, Shell};
-use crate::theme::{Theme, FS_SMALL, R_SM, S_1, S_2};
+use crate::theme::{Theme, DOCK_LABEL_W, FS_SMALL, R_SM, S_1, S_2};
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::{icon, text, tooltip};
 use crate::viewport::material::Finish;
-use crate::viewport::shader_graph::{self, Edit, Node, Param, Socket};
-use crate::viewport::{shader_guide, shader_program, Viewport};
+use crate::viewport::shader_graph::{self, Edit, Node, Param};
+use crate::viewport::{shader_guide, shader_program};
 
 /// How far the settings of a plugged node sit in from the row they belong to.
 const INDENT: f32 = S_2 + 1.;
-
-/// An input of a material's node: the material, the node and the input.
-#[derive(Clone)]
-struct Slot {
-    material: String,
-    node: String,
-    input: &'static str,
-    socket: Socket,
-}
-
-/// Picks what to plug into `slot`.
-fn source_menu(vp: &Entity<Viewport>, slot: &Slot, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
-    let rows = shader_graph::pluggable(slot.socket)
-        .into_iter()
-        .map(|kind| {
-            let (vp, slot) = (vp.clone(), slot.clone());
-            MenuRow::Item(MenuItem::call(shader_editor::node_name(kind), move |_, cx| {
-                let e = Edit::Plug { kind: kind.into(), to: slot.node.clone(), input: slot.input.into() };
-                shader_editor::edit(&vp, &slot.material, e, None, cx);
-            }))
-        })
-        .collect();
-    overlay::open_menu(window, cx, at, rows);
-}
 
 /// A button as tall as a field with a short text in it, for a choice or the name of a source.
 fn word_button(t: &Theme, id: &str, tip: Option<String>) -> Stateful<Div> {
@@ -90,12 +67,20 @@ impl Shell {
         if !shader_program::drawn(input.key) {
             return None;
         }
-        let vp = self.viewport.clone();
-        let slot = Slot { material: e.id.clone(), node: e.bsdf.clone(), input: input.key, socket: input.socket };
-        let glyph = if plugged { "link" } else { "plus" };
-        let el = icon_button(t, &format!("rd-plug-{}", input.key), glyph, plugged, t_("shader.plug"))
-            .on_click(move |e, window, cx| source_menu(&vp, &slot, e.position(), window, cx));
-        Some(el.into_any_element())
+        let (vp, material) = (self.viewport.clone(), e.id.clone());
+        let what = For::Input { to: e.bsdf.clone(), input: input.key.into(), panel: true };
+        let (glyph, tip) = if plugged { ("link", "shader.pick.change") } else { ("plus", "shader.plug") };
+        let drawn = Rc::new(Cell::new(Bounds::default()));
+        let at = drawn.clone();
+        let place = canvas(move |b, _, _| at.set(b), |_, _, _, _| ()).absolute().inset_0();
+        let el = icon_button(t, &format!("rd-plug-{}", input.key), glyph, plugged, t_(tip)).on_click(
+            move |_, window, cx| {
+                // Beside the row, its label and the dock's edge stay in sight.
+                let at = drawn.get().origin - point(px(DOCK_LABEL_W + S_1), Pixels::ZERO);
+                source_picker::open(&vp, &material, what.clone(), source_picker::beside(at), window, cx);
+            },
+        );
+        Some(div().relative().flex_none().child(el).child(place).into_any_element())
     }
 
     /// An input fed by a node: its source in place of the control, folded by a click, over the source's settings.
@@ -119,11 +104,10 @@ impl Shell {
             .child(div().flex_1().min_w_0().truncate().child(name))
             .on_click(move |_, _, cx| mat_state::fold_source(&fold_key, cx));
         let (vp, mid, to) = (self.viewport.clone(), e.id.clone(), e.bsdf.clone());
-        let unplug = icon_button(t, &format!("rd-unplug-{key}"), "close", false, t_("shader.unplug")).on_click(
-            move |_, _, cx| {
+        let unplug = icon_button(t, &format!("rd-unplug-{key}"), "unlink", false, t_("shader.pick.disconnect"))
+            .on_click(move |_, _, cx| {
                 shader_editor::edit(&vp, &mid, Edit::Unlink { to: to.clone(), input: key.into() }, None, cx);
-            },
-        );
+            });
         let row =
             grid(t, key, label, 0., self.socket(t, e, input, true), word_paint(t, &id, source), None).child(unplug);
         div()

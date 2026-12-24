@@ -1214,11 +1214,6 @@ pub enum Edit {
 }
 
 impl Graph {
-    /// The id [`Graph::add`] would give a `kind` node.
-    pub fn next_id(&self, kind: &str) -> String {
-        fresh_id(&self.nodes, kind)
-    }
-
     pub fn apply(&mut self, edit: &Edit) -> Result<(), String> {
         match edit {
             Edit::Link { from, to, input } => self.link(from, to, input).map_err(|e| format!("{e:?}"))?,

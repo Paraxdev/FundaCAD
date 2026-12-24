@@ -1,6 +1,6 @@
 use super::{
-    caret_at, field_span, keep_visible, menu_fit, menu_row_span, prune, row_press, scrub_value, slider_range,
-    slider_value, toggle_group, track_span, typed_elsewhere, ChoiceMenu, Editor, RowPress, MAX_ZOOM,
+    caret_at, field_span, prune, row_press, scrub_value, slider_range, slider_value, toggle_group, track_span,
+    typed_elsewhere, ChoiceMenu, Editor, RowPress, MAX_ZOOM,
 };
 use crate::viewport::shader_graph::layout::{self, Row};
 use crate::viewport::shader_graph::Graph;
@@ -422,43 +422,6 @@ fn a_node_preview_toggle_is_view_state_and_ignored_while_all_are_hidden() {
         e.hide_previews = false;
     });
     assert!(!app.update(|cx| shown("m-a", cx)).1, "a press while all are hidden does nothing");
-}
-
-#[test]
-fn the_add_list_walks_from_one_group_into_the_next() {
-    use crate::viewport::shader_graph::search_groups;
-    let groups = search_groups("", &crate::viewport::shader_graph::addable().collect::<Vec<_>>(), |k| k.to_string());
-    let items: Vec<_> = groups.iter().flat_map(|(_, k)| k.clone()).collect();
-    let last_pattern = groups[0].1.len() - 1;
-    assert_eq!(items[last_pattern], *groups[0].1.last().unwrap());
-    assert_eq!(items[last_pattern + 1], groups[1].1[0], "down from a group's last row lands on the next group");
-    let (top, bottom) = menu_row_span(&groups, last_pattern + 1);
-    let (_, above) = menu_row_span(&groups, last_pattern);
-    assert_eq!(top, above, "the first row of a group brings its caption into view");
-    assert_eq!(bottom - top, super::GROUP_H + crate::ui::tokens::MENU_DENSE_ROW);
-}
-
-#[test]
-fn the_add_list_scrolls_just_enough_to_keep_the_highlighted_row_in_view() {
-    let view = 100.0;
-    assert_eq!(keep_visible(0.0, (40.0, 72.0), view), 0.0, "a row in view does not scroll");
-    assert_eq!(keep_visible(0.0, (90.0, 122.0), view), 22.0, "a row below scrolls up to the bottom edge");
-    assert_eq!(keep_visible(60.0, (20.0, 52.0), view), 20.0, "a row above scrolls down to the top edge");
-    let all: Vec<_> = crate::viewport::shader_graph::addable().collect();
-    let groups = crate::viewport::shader_graph::search_groups("", &all, |k| k.to_string());
-    let last = all.len() - 1;
-    let span = menu_row_span(&groups, last);
-    let to = keep_visible(0.0, span, view);
-    assert!(span.0 >= to && span.1 <= to + view);
-}
-
-#[test]
-fn the_add_menu_fits_the_editor_and_its_list_scrolls_past_the_room() {
-    let (top, list) = menu_fit(200.0, 300.0, 600.0);
-    assert!(list < 600.0 && top >= crate::theme::S_2);
-    assert!(top + list + super::SEARCH_H < 300.0, "{top} {list}");
-    let (top, list) = menu_fit(20.0, 900.0, 120.0);
-    assert_eq!((top, list), (20.0, 120.0), "a short list opens where asked at its own height");
 }
 
 #[test]

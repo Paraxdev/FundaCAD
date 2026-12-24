@@ -579,7 +579,7 @@ impl Render for Shell {
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if render_dock::value_field::key(&ev.keystroke, cx)
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
-                    || render_dock::shader_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
+                    || render_dock::shader_editor::key(&ev.keystroke, &this.viewport, window, cx)
                     || this.walk_key(&ev.keystroke, window, cx)
                     || this.popup_key(&ev.keystroke, window, cx)
                     || this.field_escape(&ev.keystroke, window, cx)
@@ -629,6 +629,7 @@ impl Render for Shell {
             .child(frost_flush(self.viewport.clone()))
             .child(crate::files::drop::hint(t))
             .children(crate::diag::view(cx))
+            .children(render_dock::source_picker::view(t, &self.viewport, window, cx))
             .child(self.bench.overlay.clone())
     }
 }

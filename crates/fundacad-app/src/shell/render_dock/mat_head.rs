@@ -32,8 +32,10 @@ const INPUT_PAD: f32 = 10.;
 impl Shell {
     pub(super) fn editor_head(&self, t: &Theme, tab: &Tab, id: &str, m: &Value, f: &Finish, cx: &App) -> AnyElement {
         let key = tab.key_of(id);
-        let (big, small) =
-            (previews::shown(tab.scope, &wide(id), &wide(key), cx), previews::shown(tab.scope, id, key, cx));
+        let (big, small) = (
+            previews::shown(tab.scope, &wide(id), &wide(tab.trial.as_deref().unwrap_or(key)), cx),
+            previews::shown(tab.scope, id, key, cx),
+        );
         let shown = match (big, small) {
             // Until the wide one is rendered the tile's square stands in its middle.
             (Shown::Dot, Shown::Image(i) | Shown::Held(i)) => square_in_wide(i),
