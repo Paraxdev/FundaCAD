@@ -50,6 +50,13 @@ fundacad (Tauri main process)          fundacad --engine (worker process)
   on stderr), serving the same engine and so the same live session; the main
   process publishes it in `session.json`. No relay: a guest's frames never
   pass through the window.
+- **A `--ws` engine goes with its owner.** Whoever starts one for its own use
+  (the app's live engine, the MCP server's private one, the harness) pipes its
+  stdin, holds the pipe and sets `FUNDACAD_ENGINE_OWNER=stdin`. The engine exits
+  when the pipe closes, which a crash or a hard kill of the owner does too, in
+  the middle of a job as well. Clients that join over the socket do not own it,
+  so their coming and going leaves it alone, and a `--ws` started without the
+  variable, by hand or by a script, ignores its stdin.
 - **Worker state.** The in-memory prefix and mesh caches live in the worker
   and are lost on a restart; the blob store is on disk and survives.
 

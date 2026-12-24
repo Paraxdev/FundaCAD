@@ -378,6 +378,9 @@ pub struct FundaCad {
     /// One tool at a time: the engine serialises heavy work anyway, and it makes the live pull,
     /// the tool and the push one atomic edit.
     turn: Arc<Mutex<()>>,
+    /// Read by each call that leaves a file, from before its turn until it ends.
+    writing: Arc<tokio::sync::RwLock<()>>,
+    leaving: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) ui: Arc<Mutex<Option<crate::ui::UiBridge>>>,
     /// The user's guide Stop presses already reported, so each is said once.
     pub(crate) guide_stops: Arc<std::sync::atomic::AtomicI64>,
@@ -405,6 +408,8 @@ impl FundaCad {
                 unread_sections: Vec::new(),
             })),
             turn: Arc::new(Mutex::new(())),
+            writing: Arc::default(),
+            leaving: Arc::default(),
             router: Arc::new(Self::base_router()),
             ui: Arc::new(Mutex::new(None)),
             guide_stops: Arc::new(std::sync::atomic::AtomicI64::new(crate::guide::UNSEEN)),
@@ -3544,8 +3549,15 @@ impl ServerHandler for FundaCad {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
+        let _writing = match &*request.name {
+            "doc_save" | "export" | "ui_do" => Some(self.writing.read().await),
+            _ => None,
+        };
         let _turn = self.turn.lock().await;
         let name = request.name.to_string();
+        if name == "ui_open" && self.leaving.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(CallToolResponse::Complete(failure("The client left, so no app is opened.")));
+        }
         if self.router.get(&name).is_none() {
             let mut have: Vec<String> = self.router.list_all().iter().map(|t| t.name.to_string()).collect();
             have.sort();
@@ -3601,6 +3613,13 @@ impl ServerHandler for FundaCad {
 }
 
 impl FundaCad {
+    /// Waits for the files asked for so far: a client may send its last calls and leave.
+    /// Capped, since a frozen engine never answers. No app copy opens from here on.
+    pub async fn finish_files(&self) {
+        let _ = tokio::time::timeout(crate::link::CALL_TIMEOUT, self.writing.write()).await;
+        self.leaving.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
     /// Drops unfinished uploads and the app's lease. The sweep still covers the usual case,
     /// a host killing its servers with no clean-up at all.
     pub async fn shutdown(&self) {

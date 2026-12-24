@@ -39,6 +39,8 @@ pub mod ui;
 pub mod upload;
 pub mod write_target;
 
+const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// For both the standalone binary and the desktop executable's `--mcp` mode.
 pub fn run_stdio() -> Result<(), ()> {
     if let Some(code) = shadow::run_from_copy() {
@@ -66,7 +68,11 @@ pub fn run_stdio() -> Result<(), ()> {
             }
         };
         let _ = running.waiting().await;
-        service.shutdown().await;
+        service.finish_files().await;
+        // Not capped: cut off, the app copy leaves its browser and vite behind where no job object holds them.
+        service.stop_ui().await;
+        // Shutdown waits for a running call, up to CALL_TIMEOUT, and with the client gone nobody reads its answer.
+        let _ = tokio::time::timeout(SHUTDOWN_WAIT, service.shutdown()).await;
         Ok(())
     })
 }

@@ -1,5 +1,7 @@
 //! A stand in for `python -m fundacad_harness serve`, so `tests/ui_tools.rs` needs no Python, browser or engine.
 //! A `"do": "fail"` step fails, FAKE_HARNESS_HOLD=1 keeps it alive after stdin ends,
+//! FAKE_HARNESS_CLOSED=<file> takes 8 s to close after stdin ends and then writes that file,
+//! FAKE_HARNESS_SAVES=1 makes `save_as` take 1 s and write its file,
 //! FAKE_HARNESS_MISSING=1 fails like a Python without the package.
 
 use std::io::{BufRead, Write};
@@ -36,6 +38,10 @@ fn answer(req: &Value) -> Value {
                     lines.push(status.into());
                     return json!({"id": id, "ok": false, "text": lines.join("\n")});
                 }
+                if verb == "save_as" && std::env::var("FAKE_HARNESS_SAVES").is_ok() {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    let _ = std::fs::write(step["path"].as_str().unwrap_or_default(), "saved");
+                }
                 lines.push(format!("{}. did {verb} {step}", i + 1));
             }
             lines.push(String::new());
@@ -61,6 +67,10 @@ fn main() {
         let req: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
         let _ = writeln!(out, "{}", answer(&req));
         let _ = out.flush();
+    }
+    if let Ok(closed) = std::env::var("FAKE_HARNESS_CLOSED") {
+        std::thread::sleep(std::time::Duration::from_secs(8));
+        let _ = std::fs::write(closed, "closed");
     }
     if std::env::var("FAKE_HARNESS_HOLD").as_deref() == Ok("1") {
         std::thread::sleep(std::time::Duration::from_secs(600));
