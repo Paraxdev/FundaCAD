@@ -420,7 +420,7 @@ fn held(g: &Graph, f: &Finish, what: &For) -> Option<Held> {
     match i.socket {
         Socket::Float => Some(Held::Number(n.value(i.key, f))),
         Socket::Color if n.kind == shader_graph::PRINCIPLED => {
-            Some(Held::Colour(shader_editor::principled_colour(i.key, f).1))
+            Some(Held::Colour(shader_editor::principled_color(i.key, f).1))
         }
         _ => None,
     }

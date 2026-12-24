@@ -1351,8 +1351,8 @@ fn eye(t: &Theme, z: f32, n: &Node, shown: bool) -> motion::Transition<Stateful<
         .child(crate::ui::icon(if shown { "visible" } else { "hidden" }, (12.0 * z).max(4.0), t.text_mute))
 }
 
-/// Which colour of the material the Material node's `key` is, and the one it has.
-pub fn principled_colour(key: &str, f: &Finish) -> (Colour, u32) {
+/// Which color of the material the Material node's `key` is, and the one it has.
+pub fn principled_color(key: &str, f: &Finish) -> (Colour, u32) {
     match shader_graph::principled_store(key) {
         Some(shader_graph::Store::Colour(Colour::Tint)) => (Colour::Tint, f.absorption_color),
         Some(shader_graph::Store::Colour(Colour::Scatter)) => (Colour::Scatter, material::scatter_colour(f)),
@@ -1456,7 +1456,7 @@ fn node_box(
                     }
                     Socket::Color if !linked && n.kind == PRINCIPLED => {
                         let (vp, mid) = (vp.clone(), material.to_string());
-                        let (which, now) = principled_colour(key, f);
+                        let (which, now) = principled_color(key, f);
                         let pid =
                             if which == Colour::Base { format!("sh-base-{mid}") } else { format!("sh-{key}-{mid}") };
                         let picker = swatch(t, z, ColourPicker::new(SharedString::from(pid), now))
