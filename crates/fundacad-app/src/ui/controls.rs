@@ -8,6 +8,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::look::*;
+use super::reach::Row;
 use super::tokens::*;
 use crate::theme::{ActiveTheme, Rgb, Theme};
 
@@ -115,10 +116,10 @@ impl Control for Checkbox {
 }
 
 impl RenderOnce for Checkbox {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Checkbox { ctl, label } = self;
-        let el = ctl.root().flex().items_center().gap(px(S_2)).text_size(px(FS_11)).text_color(t.text_dim);
+        let Checkbox { mut ctl, label } = self;
+        let el = ctl.stop(window, cx).flex().items_center().gap(px(S_2)).text_size(px(FS_11)).text_color(t.text_dim);
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
             let l = check_look(&t, s);
             let mark = (s.on > 0.5).then(|| super::icon("check", CHECK - BORDER * 2., l.fg));
@@ -142,9 +143,7 @@ pub fn seg_look(t: &Theme, s: Status) -> Look {
         l.weight = W_600;
     }
     if s.focus {
-        let mut ring = css_shadow(0., 0., 0., BAR, t.accent);
-        ring.inset = true;
-        l.shadow.push(ring);
+        l.shadow.push(focus_inset(t));
     }
     if s.disabled {
         l.opacity = DISABLED;
@@ -163,6 +162,7 @@ pub struct Segmented {
     value: SharedString,
     forced: Vec<Option<Status>>,
     off: Vec<bool>,
+    manual: bool,
     pick: Option<Pick>,
 }
 
@@ -175,6 +175,7 @@ impl Segmented {
             value: value.into(),
             forced: vec![],
             off: vec![],
+            manual: false,
             pick: None,
         }
     }
@@ -204,6 +205,11 @@ impl Segmented {
         self.off.iter_mut().for_each(|o| *o = v);
         self
     }
+    /// The arrows only move the focus and Space or Enter picks, for a choice that opens something.
+    pub fn manual(mut self) -> Self {
+        self.manual = true;
+        self
+    }
     /// Draws the last added segment in a fixed state, for the gallery.
     pub fn force_last(mut self, s: Status) -> Self {
         if let Some(f) = self.forced.last_mut() {
@@ -218,9 +224,13 @@ impl Segmented {
 }
 
 impl RenderOnce for Segmented {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Segmented { id, options, icons, value, forced, off, pick } = self;
+        let Segmented { id, options, icons, value, forced, off, manual, pick } = self;
+        let values: Vec<SharedString> = options.iter().map(|(v, _)| v.clone()).collect();
+        let chosen = values.iter().position(|v| *v == value);
+        let row = Row::new(&id, chosen, &off, manual, window, cx);
+        let (keys, disabled) = (pick.clone(), off.clone());
         let segs = options.into_iter().zip(icons).zip(forced).zip(off).enumerate().map(
             |(i, ((((v, label), icon), f), off))| {
                 let mut ctl = Ctl::new(child_id(&id, i));
@@ -230,7 +240,8 @@ impl RenderOnce for Segmented {
                 if let Some(p) = pick.clone() {
                     ctl.click = Some(Rc::new(move |_: &ClickEvent, w: &mut Window, cx: &mut App| p(&v, w, cx)));
                 }
-                let el = ctl.root().flex().items_center().justify_center().gap(px(S_1_5));
+                ctl.stop = Row::part(row.as_ref(), i);
+                let el = ctl.stop(window, cx).flex().items_center().justify_center().gap(px(S_1_5));
                 let t = t.clone();
                 stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
                     let l = seg_look(&t, s);
@@ -240,7 +251,7 @@ impl RenderOnce for Segmented {
                 })
             },
         );
-        div()
+        let el = div()
             .flex()
             .flex_none()
             .gap(px(SEG_INSET))
@@ -250,7 +261,11 @@ impl RenderOnce for Segmented {
             .rounded(px(R_LG))
             .squircle()
             .bg(t.field_bg)
-            .children(segs)
+            .children(segs.collect::<Vec<_>>());
+        match (row, keys) {
+            (Some(row), Some(p)) => row.keys(el, disabled, move |i, w, cx| p(&values[i], w, cx)),
+            _ => el,
+        }
     }
 }
 

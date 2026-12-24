@@ -13,6 +13,10 @@ use crate::ui::tokens::{BORDER, Z_MODAL};
 
 actions!(palette, [Up, Down, Pick, Close]);
 
+#[cfg(test)]
+#[path = "palette_tests.rs"]
+mod tests;
+
 const CONTEXT: &str = "Palette";
 const SHOWN: usize = 40;
 /// `.cmdk-backdrop`, the same in every theme.
@@ -32,6 +36,7 @@ pub fn bind(cx: &mut App) {
 pub struct Palette {
     input: Entity<InputState>,
     active: usize,
+    scroll: ScrollHandle,
     _events: Subscription,
 }
 
@@ -43,11 +48,12 @@ impl Palette {
             if matches!(e, InputEvent::Change) {
                 if let Some(p) = &mut this.palette {
                     p.active = 0;
+                    p.scroll.scroll_to_item(0);
                 }
                 cx.notify();
             }
         });
-        Self { input, active: 0, _events: events }
+        Self { input, active: 0, scroll: ScrollHandle::new(), _events: events }
     }
 }
 
@@ -56,14 +62,17 @@ impl Palette {
 pub struct Hit {
     pub id: &'static str,
     pub label: SharedString,
+    /// Also searched, so a tool's English name finds it in any language.
+    pub english: SharedString,
     pub group: SharedString,
 }
 
 /// The best `SHOWN` of `rows` for `query`, best first, the order given kept between equals.
 pub fn rank(rows: Vec<Hit>, query: &str) -> Vec<Hit> {
     let query = query.to_lowercase();
+    let of = |name: &str| score::score(&query, &name.to_lowercase());
     let mut scored: Vec<(f32, Hit)> =
-        rows.into_iter().map(|h| (score::score(&query, &h.label.to_lowercase()), h)).filter(|(s, _)| *s > 0.).collect();
+        rows.into_iter().map(|h| (of(&h.label).max(of(&h.english)), h)).filter(|(s, _)| *s > 0.).collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
     scored.into_iter().take(SHOWN).map(|(_, h)| h).collect()
 }
@@ -96,7 +105,10 @@ impl Overlay {
         let query = p.input.read(cx).value();
         let mut cmds = commands::available(cx);
         cmds.sort_by_key(|c| !leads(c.group));
-        let rows = cmds.into_iter().map(|c| Hit { id: c.id, label: c.label, group: c.group.label() }).collect();
+        let rows = cmds
+            .into_iter()
+            .map(|c| Hit { id: c.id, english: c.english(), label: c.label, group: c.group.label() })
+            .collect();
         rank(rows, query.trim())
     }
 
@@ -109,6 +121,7 @@ impl Overlay {
         let n = self.hits(cx).len() as isize;
         if let (Some(p), true) = (&mut self.palette, n > 0) {
             p.active = (p.active as isize + by).rem_euclid(n) as usize;
+            p.scroll.scroll_to_item(p.active);
             cx.notify();
         }
     }
@@ -117,7 +130,15 @@ impl Overlay {
         let p = self.palette.as_ref()?;
         let hits = self.hits(cx);
         let active = p.active.min(hits.len().saturating_sub(1));
-        let mut list = div().id("palette-list").flex().flex_col().max_h(px(360.)).overflow_y_scroll().p(px(S_1));
+        let mut list = div()
+            .id("palette-list")
+            .debug_selector(|| "palette-list".into())
+            .flex()
+            .flex_col()
+            .max_h(px(360.))
+            .overflow_y_scroll()
+            .track_scroll(&p.scroll)
+            .p(px(S_1));
         if hits.is_empty() {
             list =
                 list.child(text(t, FS_SMALL).text_color(t.text_mute).p(px(S_3)).child(crate::i18n::t("palette.empty")));
@@ -127,6 +148,7 @@ impl Overlay {
             let id = hit.id;
             let row = text(t, FS_BODY)
                 .id(("hit", i))
+                .debug_selector(move || format!("hit-{i}"))
                 .flex()
                 .items_center()
                 .gap(px(S_3))

@@ -14,7 +14,6 @@ pub const BAR: f32 = 2.;
 
 /// `:focus-visible` in _base.scss, `0 0 0 2px var(--bg), 0 0 0 4px var(--accent-glow)`.
 pub const FOCUS_GAP: f32 = 2.;
-pub const FOCUS_RING: f32 = 4.;
 /// `.param-row input:focus` and `.param-switch input:focus-visible`, `0 0 0 3px var(--accent-tint)`.
 pub const FIELD_RING: f32 = 3.;
 
@@ -145,6 +144,16 @@ pub fn css_shadow(x: f32, y: f32, blur: f32, spread: f32, c: Rgb) -> BoxShadow {
 /// `--shadow-1: none`. --shadow-2, --shadow-3, --shadow-pill and --float-shadow are `Theme` fields, since light
 /// mode inks them in the text colour.
 pub const SHADOW_1: [BoxShadow; 0] = [];
+
+/// The one focus outline: `outline: var(--focus-ring-width) solid var(--accent)` past a gap in the background color.
+pub fn focus_outline(t: &Theme) -> Vec<BoxShadow> {
+    vec![css_shadow(0., 0., 0., FOCUS_GAP + t.focus_ring_width, t.accent), css_shadow(0., 0., 0., FOCUS_GAP, t.bg)]
+}
+
+/// [`focus_outline`] drawn inside the edge, for an item its row would clip.
+pub fn focus_inset(t: &Theme) -> BoxShadow {
+    BoxShadow { inset: true, ..css_shadow(0., 0., 0., t.focus_ring_width, t.accent) }
+}
 
 /// The colour tokens of _tokens.scss the theme has no field for, derived as FC1 does.
 pub trait Fc1Colors {

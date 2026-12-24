@@ -16,7 +16,7 @@ fn score_prefers_a_start_and_a_run() {
 }
 
 fn hit(id: &'static str, label: &str) -> Hit {
-    Hit { id, label: label.to_string().into(), group: "View".into() }
+    Hit { id, label: label.to_string().into(), english: label.to_string().into(), group: "View".into() }
 }
 
 #[test]
@@ -276,4 +276,21 @@ fn palette_rows_wash_under_the_pointer_and_tint_while_active_in_both_themes() {
         assert_ne!(hover.bg, clear, "dark {dark}: a hover with no wash shows nothing");
         assert_ne!(hover.bg, lit.bg, "dark {dark}");
     }
+}
+
+#[test]
+fn the_english_name_finds_a_translated_command() {
+    use crate::i18n::{Catalog, Label};
+    let german = Catalog::new("de", None).text("tool.extrude", &[]);
+    let english = Label::Command("tool.extrude").english();
+    assert_eq!(english.as_ref(), "Extrude");
+    assert_ne!(german, "Extrude");
+    let rows = vec![
+        Hit { id: "extrude", label: german.clone().into(), english, group: "Tools".into() },
+        hit("save", "Speichern"),
+    ];
+    let ids = |q: &str| rank(rows.clone(), q).into_iter().map(|h| h.id).collect::<Vec<_>>();
+    assert_eq!(ids("extrude"), ["extrude"]);
+    assert_eq!(ids(&german), ["extrude"]);
+    assert_eq!(ids("zz"), Vec::<&str>::new());
 }

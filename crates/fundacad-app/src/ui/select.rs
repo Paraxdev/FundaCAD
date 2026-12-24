@@ -11,6 +11,7 @@ use gpui::*;
 use super::choice_list::{Choice, ChoiceList};
 use super::look::*;
 use super::popover::{Kind, Popover};
+use super::reach;
 use super::tokens::*;
 use crate::theme::{ActiveTheme, Theme};
 
@@ -212,13 +213,15 @@ impl RenderOnce for Select {
             };
             let mut context = KeyContext::default();
             context.add(crate::commands::TYPES_AHEAD);
+            context.add(reach::OWNS_TAB);
             if really_open {
                 context.add("Input");
             }
-            let keys = keys(open_keys, nav_keys, disabled.clone(), &options, selected, pick.clone());
+            let keys = keys(open_keys, nav_keys, disabled.clone(), &options, selected, pick.clone(), reach::root());
             el = el
                 .cursor_pointer()
                 .track_focus(&focus)
+                .children(reach::probe(&focus))
                 .key_context(context)
                 .on_click(move |e, _, cx| {
                     // Enter and Space reach the trigger as keys, which `keys` takes, not as a click.
@@ -281,6 +284,7 @@ fn keys(
     options: &[Choice],
     selected: Option<usize>,
     pick: Option<Pick>,
+    root: Option<FocusHandle>,
 ) -> Keys {
     let rows: Rc<[(SharedString, bool)]> = options.iter().map(|o| (o.label.clone(), o.disabled)).collect();
     let values: Rc<[SharedString]> = options.iter().map(|o| o.value.clone()).collect();
@@ -290,11 +294,7 @@ fn keys(
         let key = k.key.as_str();
         if key == "tab" && !(m.control || m.alt || m.platform) {
             set_open(&open, false, cx);
-            if m.shift {
-                window.focus_prev(cx);
-            } else {
-                window.focus_next(cx);
-            }
+            reach::step(root.as_ref(), m.shift, window, cx);
             cx.stop_propagation();
             return;
         }

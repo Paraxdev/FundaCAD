@@ -89,6 +89,7 @@ fn app() {
     });
     application.run(move |cx| {
         gpui_kit::init(cx);
+        ui::reach::init(cx);
         // FC1 draws grayscale text in WebView2, ClearType subpixel text leaves red and blue fringes on the dark UI.
         cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
         settings::init(cx);

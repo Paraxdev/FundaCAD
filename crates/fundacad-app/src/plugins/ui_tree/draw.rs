@@ -108,15 +108,11 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
             let now = s.values.get(field).or(node.default.as_ref()).cloned().unwrap_or(Value::Null);
             let mut row = div().flex().flex_wrap().gap(px(S_1));
             for (i, (v, l)) in options.iter().enumerate() {
-                let chip = crate::plugins::extra_params::pill(
-                    t,
-                    eid(s, node, &format!("chip-{i}")),
-                    s.strings.t(l),
-                    *v == now,
-                );
+                let at = eid(s, node, &format!("chip-{i}"));
+                let chip = crate::plugins::extra_params::pill(t, at.clone(), s.strings.t(l), *v == now);
                 row = row.child(if node.enabled {
                     let f = send("change", v.clone());
-                    chip.on_click(move |_, w, cx| f(w, cx)).into_any_element()
+                    crate::ui::reach::reached(at, chip.on_click(move |_, w, cx| f(w, cx))).into_any_element()
                 } else {
                     chip.into_any_element()
                 });

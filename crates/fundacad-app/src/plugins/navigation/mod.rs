@@ -32,6 +32,11 @@ fn set_preset(p: Preset, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// The mouse table in use, the preset with the radial trigger when that is on.
+pub fn binds() -> Vec<table::Bind> {
+    table::table_for(preset(), radial::on(), radial::drag()).0
+}
+
 /// What a press of `button` with these modifiers does in the view.
 pub fn press(button: MouseButton, m: &Modifiers) -> Option<Does> {
     let button = match button {
@@ -40,8 +45,7 @@ pub fn press(button: MouseButton, m: &Modifiers) -> Option<Does> {
         MouseButton::Middle => Button::Middle,
         _ => return None,
     };
-    let (rows, _) = table::table_for(preset(), radial::on(), radial::drag());
-    table::lookup(&rows, button, Mods { shift: m.shift, ctrl: m.control || m.platform, alt: m.alt })
+    table::lookup(&binds(), button, Mods { shift: m.shift, ctrl: m.control || m.platform, alt: m.alt })
 }
 
 fn taken_text(k: Taken) -> String {
