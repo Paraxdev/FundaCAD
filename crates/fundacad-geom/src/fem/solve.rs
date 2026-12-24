@@ -433,7 +433,7 @@ impl fmt::Display for Motion {
                     ),
                     Pivot::Ball => write!(
                         f,
-                        "the body can still turn about the centre of its ball-shaped slider face at {at}, a slider leaves a ball free to turn every way, add another support"
+                        "the body can still turn about the center of its ball-shaped slider face at {at}, a slider leaves a ball free to turn every way, add another support"
                     ),
                 }
             }

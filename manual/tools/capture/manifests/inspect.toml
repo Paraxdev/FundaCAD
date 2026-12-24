@@ -203,7 +203,7 @@ steps = [
   { evaluate = "() => document.querySelectorAll('.toast-close').forEach((b) => b.click())" },
   { wait = 500 },
 ]
-show = "The Stress panel on its Results tab with the Perceptual colour bar marked at each quarter and the Where list, beside the bracket shaded dark violet with the bright spot at the gusset's tip under the pin."
+show = "The Stress panel on its Results tab with the Perceptual color bar marked at each quarter and the Where list, beside the bracket shaded dark violet with the bright spot at the gusset's tip under the pin."
 alt = "The Stress panel listing safety factor, peak stress, deflection and where the highest values are, beside the bracket shaded dark violet, lightest at the gusset's tip"
 uses = ["manual/docs/inspect/stress-results.md"]
 

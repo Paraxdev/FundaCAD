@@ -114,7 +114,7 @@ fn check(
                         beds.insert(b.id.clone(), i);
                         on.push(format!("{} on F{i}", b.id));
                     }
-                    None => on.push(format!("{} as modelled, no flat face", b.id)),
+                    None => on.push(format!("{} as modeled, no flat face", b.id)),
                 }
             }
             detail = Some(faces);
@@ -154,7 +154,7 @@ fn check(
         }
         let axis = s.up.1[1..].to_ascii_lowercase();
         let sign = if s.up.1.starts_with('-') { -1.0 } else { 1.0 };
-        format!("{} up as modelled, bed at {axis} = {}", s.up.1, g_format(((bed * sign) * 1000.0).round() / 1000.0))
+        format!("{} up as modeled, bed at {axis} = {}", s.up.1, g_format(((bed * sign) * 1000.0).round() / 1000.0))
     };
     // The rays are one long call: it beats for the job, and stops early
     // between bodies once cancelled.

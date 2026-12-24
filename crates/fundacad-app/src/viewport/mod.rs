@@ -777,7 +777,7 @@ impl Viewport {
             d.clone_from(&before);
             Ok(())
         }) {
-            log::info!("the cancelled drag did not go back: {why}");
+            log::info!("the canceled drag did not go back: {why}");
         }
         self.win.changes += 1;
         self.show_built();
@@ -834,13 +834,13 @@ impl Viewport {
         cx.notify();
     }
 
-    #[allow(dead_code, reason = "fc2/shell greys its undo button with it")]
+    #[allow(dead_code, reason = "fc2/shell grays its undo button with it")]
     pub fn can_undo(&self) -> bool {
         // Stays on in a sketch so the command reaches the line saying there is nothing left.
         self.sketch.is_some() || self.undo.can_undo()
     }
 
-    #[allow(dead_code, reason = "fc2/shell greys its redo button with it")]
+    #[allow(dead_code, reason = "fc2/shell grays its redo button with it")]
     pub fn can_redo(&self) -> bool {
         self.sketch.is_some() || self.undo.can_redo()
     }

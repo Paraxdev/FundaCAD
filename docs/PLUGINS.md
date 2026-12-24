@@ -84,7 +84,7 @@ that is no.
 | `ui.panel` | Add a panel to the window |
 | `process.spawn` | Start other programs on your computer |
 
-`network` is the only parameterised one and it takes **hosts, not a boolean**.
+`network` is the only parameterized one and it takes **hosts, not a boolean**.
 "Can use the internet" is not a decision anyone can make; "can connect to
 `api.example.com`" is.
 
@@ -104,7 +104,7 @@ hurts.
 | `FundaCAD.Printing` | printers on your network, and opening a model in a slicer | `document.read`, `files.read`, `files.write`, `network.local`, `process.spawn` | `builtin` |
 | `FundaCAD.SpaceMouse` | navigating and moving with a 3D mouse | `device.input`, `document.read`, `document.write` | `builtin` |
 | `FundaCAD.Gamepad` | flying the view and running commands from a game controller or a Steam Deck | `device.input`, `document.read`, `document.write` | `builtin` |
-| `FundaCAD.MultiColor` | filament slots, per body and per texture colour | `document.read`, `document.write` | `builtin` |
+| `FundaCAD.MultiColor` | filament slots, per body and per texture color | `document.read`, `document.write` | `builtin` |
 | `FundaCAD.PrintLook` | layer lines drawn across bodies in the Realtime view | `document.read` | `builtin` |
 | `FundaCAD.Organic` | node bodies: rounded solids from sized nodes linked into smooth limbs | `document.read`, `document.write` | `builtin` |
 | `FundaCAD.Texture` | a printed surface texture on picked faces or a whole body | `document.read`, `document.write`, `files.read` | `builtin` |
@@ -212,7 +212,7 @@ it."
 | `src/plugins/loader.ts` | evaluates that module against the running app's own vue, pinia, three and host |
 | `src-tauri`'s `plugin_code` | the origin rule, enforced where the bytes are |
 
-`vue`, `pinia`, `three`, `fundacad` and `fundacad/ui` are externalised by the
+`vue`, `pinia`, `three`, `fundacad` and `fundacad/ui` are externalized by the
 build and supplied by the loader. Not to save bytes: two copies of Vue is two
 reactivity systems that cannot see each other's refs, two Pinias are two store
 registries so one `defineStore` call returns two different stores, and two
@@ -260,10 +260,10 @@ with everything it adds, and gets back the removal:
 | `renderSections` | a block at the end of one Render dock tab (`material`, `environment` or `camera`), drawn as its own component |
 | `materialPresets` | `() => { group, materials }[]`, starting points under the Render dock's New material menu, one submenu per group |
 | `bodyMenu` | rows on a body's right-click menu |
-| `paint` | colours for bodies and faces, asked for fresh at every rebuild |
+| `paint` | colors for bodies and faces, asked for fresh at every rebuild |
 | `relief` | `() => { all?, bodies? }`, fine parallel ridges drawn through a body's shading (`axis`, `pitch` in mm, `depth` as a fraction of the pitch, optional `tintJitter` and `cavity`); a body's entry is preferred over `all` and a null takes `all` off it; asked for fresh at every rebuild |
-| `palette` | the colours a tool may offer |
-| `importedBody` | an imported mesh carried a colour of its own |
+| `palette` | the colors a tool may offer |
+| `importedBody` | an imported mesh carried a color of its own |
 | `provides` | a value offered to OTHER plugins, by name |
 | `tools` | a modeling tool: what it consumes, and whether it is running |
 | `features` | how a feature type is drawn and edited |
@@ -284,12 +284,12 @@ Anything a plugin draws follows [DESIGN.md](DESIGN.md): use these components and
 
 A `materialPresets` entry is a `MaterialDef`. Picking one adds a plain copy to
 the document under a fresh id and name, as one undo step, so the file opens
-without the plugin. Each entry is normalised like a material read from a file,
+without the plugin. Each entry is normalized like a material read from a file,
 and one that is not a material is skipped. `MaterialDef`, `BodyFinish`,
 `SurfaceGraph` and `SurfaceNode` are exported as types from `fundacad`.
 
 Four things this deliberately is not. There is no generic "run this on event X".
-There is no way to replace a core behaviour: `app/actions.ts` reaches its own
+There is no way to replace a core behavior: `app/actions.ts` reaches its own
 `switch` before it asks the table, so a contribution naming `save` is inert, and
 that is the order of the code rather than a check that could be forgotten. The
 one exception is what the mouse buttons and keys do. `pointerBindings` and
@@ -353,7 +353,7 @@ contribute("Acme.Rivets", {
 ### A modeling tool, which is what the last three points are for
 
 The first ten points came out of capabilities that add to the EDGES of the
-window: a panel, a settings block, a menu row, colours on a body. Surface Texture
+window: a panel, a settings block, a menu row, colors on a body. Surface Texture
 was a different question, and it is the one that says whether any of this works,
 because a tool is a peer of Fillet and Press/Pull rather than an addition to
 them. Twenty-three files under `src/` named it, from the engine that constructed
@@ -556,7 +556,7 @@ the person picks, through the native dialog in the app and a download or an uplo
 ### Two plugins that need each other
 
 The filament palette is the case that made this concrete. A palette is a list of
-colours in a document, which belongs to the colour capability; "what is actually
+colors in a document, which belongs to the color capability; "what is actually
 loaded in toolhead 3 right now" can only be answered by something that can reach
 the machine. Neither can draw that panel alone, and neither should import the
 other.
@@ -653,8 +653,8 @@ the second installs over the first.
 
 It is also a **directory name**, which is what the rest of the rule is about.
 Every segment must start with an ASCII letter, so `.`, `..`, `.ssh` and
-`.staging-x` cannot be spelled at all. That is not defence in depth, it is the
-defence: an id is joined onto the plugins root in Rust, so `safe_id` in
+`.staging-x` cannot be spelled at all. That is not defense in depth, it is the
+defense: an id is joined onto the plugins root in Rust, so `safe_id` in
 `src-tauri/src/plugins/bundle.rs` is a path guard wearing the word "id", and
 `ID` in `src/plugins/manifest.ts` is the same rule on this side.
 
@@ -662,7 +662,7 @@ Two ids differing only in case are treated as **one plugin**, by `sameId()`.
 Windows and macOS would give `Someone.Tool` and `someone.tool` the same
 directory and Linux would give them two, so without that rule an install
 replaces somebody else's plugin on one machine and sits beside it on another.
-Equal everywhere is the strict reading and the only one safe to standardise on.
+Equal everywhere is the strict reading and the only one safe to standardize on.
 
 ### One manifest, three readers
 
@@ -720,7 +720,7 @@ Three routes in, and they differ only in where the manifest is read from.
    described on a screen.
 3. **A zip on disk.** Read the same way, through the same pipeline.
 
-There is no index and no served catalogue, and there will not be one: a
+There is no index and no served catalog, and there will not be one: a
 document whose only job is to be believed is a document that can lie, and the
 suggestions cost nothing to carry in the build.
 
@@ -929,7 +929,7 @@ read the open document's body sizes back out of the answer. `build`, `inspect`,
 `view` and `export` all carry `document.read` for exactly that reason.
 
 **An op that is not in the table is refused**, exactly as an unknown grant is
-refused at parse. A broker that passed through what it did not recognise would
+refused at parse. A broker that passed through what it did not recognize would
 have a hole shaped like every op added after it was written.
 
 **Nothing throws at a plugin.** A refusal is a value with a reason in it, and a
@@ -1056,7 +1056,7 @@ held open at once.
 The host and the guest are wired to a `MessageChannel` in
 `tests/plugins/sandbox.test.ts` and run in one process. That is not a stub of
 the arrangement, it is the arrangement: same modules, same messages, same
-serialisation. What a Worker adds is isolation, which is the browser's and is
+serialization. What a Worker adds is isolation, which is the browser's and is
 what the e2e test above is for.
 
 **One thing a unit test could not have caught.** Vite builds `sandbox.ts` as a
@@ -1156,7 +1156,7 @@ one vocabulary with a gap in it.
 
 `doc_get` hands back the document as a save writes it: the geometry, its format
 `version`, the versions, and the project state beside them (stress study,
-environment, palette, materials, elements, body and face colours). So `doc_set`
+environment, palette, materials, elements, body and face colors). So `doc_set`
 of what `doc_get` gave loses nothing, and `doc_get` then `file_write` is a whole
 save. `doc_set` is one undoable step that never changes the version history,
 which belongs to the file that is open: a document sent without versions, or
@@ -1262,7 +1262,7 @@ app process is not a sandbox that needs tightening, it is the absence of a
 boundary: it gets the whole address space and the user's full privileges. Rust
 also has no stable ABI, so a plugin built against a different compiler version
 can corrupt memory rather than fail to load, and a native-code loader breaks
-macOS notarisation and the hardened runtime. WebAssembly gives one artefact for
+macOS notarization and the hardened runtime. WebAssembly gives one artifact for
 all three platforms instead of a per-plugin build matrix.
 
 The size argument runs the opposite way from the obvious one. Embedding a wasm

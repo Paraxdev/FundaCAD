@@ -37,7 +37,7 @@ fn a_thin_fin_is_one_wall_finding_with_both_its_faces() {
         r["settings"],
         json!({"nozzle": 0.4, "layer": 0.2, "overhang": 45.0, "minGap": 0.2, "maxBridge": 10.0, "up": "+Z", "layFlat": false})
     );
-    assert_eq!(r["header"], "+Z up as modelled, bed at z = 0");
+    assert_eq!(r["header"], "+Z up as modeled, bed at z = 0");
     let bodies = r["bodies"].as_array().unwrap();
     assert_eq!(bodies.len(), 2);
     assert_eq!(bodies[0]["id"], "body1");

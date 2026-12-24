@@ -176,6 +176,17 @@ fn assigning_writes_the_overlays_and_the_library_and_clearing_takes_them_back_ou
 }
 
 #[test]
+fn a_starter_library_stored_under_the_british_name_is_still_the_starter_library() {
+    let mut doc = new_document();
+    let mut old = starter();
+    old[0]["name"] = json!("Aluminium");
+    doc.insert("materials".into(), Value::Array(old));
+    assign(&mut doc, Some("m-aluminium"), &["body1".into()], &[]).unwrap();
+    assign(&mut doc, None, &["body1".into()], &[]).unwrap();
+    assert!(!doc.contains_key("materials"), "{doc:?}");
+}
+
+#[test]
 fn removing_drops_every_use_and_its_prints() {
     let mut doc = new_document();
     set(&mut doc, &args(json!({"id": "m-mine", "color": "#123456"}))).unwrap();
@@ -198,7 +209,7 @@ fn a_graph_the_shader_could_not_compile_is_refused() {
     let ramp = json!({"id": "r", "type": "ramp", "in": {"t": "n"}});
     let cases = [
         (json!({"nodes": [noise, out(json!({"roughness": "gone"}))], "output": "o"}), "gone"),
-        (json!({"nodes": [noise, ramp, out(json!({"roughness": "r"}))], "output": "o"}), "a colour"),
+        (json!({"nodes": [noise, ramp, out(json!({"roughness": "r"}))], "output": "o"}), "a color"),
         (json!({"nodes": [noise, out(json!({"color": "n"}))], "output": "o"}), "a number"),
         (json!({"nodes": [noise, out(json!({"glow": "n"}))], "output": "o"}), "glow"),
         (
@@ -276,7 +287,7 @@ fn the_list_names_each_material_its_wearers_and_the_starter_to_copy_from() {
     assert!(text.contains(r##""id":"m-mine","name":"Material","color":"#123456","emissive":0.5"##), "{text}");
     assert!(text.contains("body1") && text.contains("body2 F3"), "{text}");
     assert!(text.contains("m-lost"), "a body wearing a missing material is pointed out: {text}");
-    assert!(text.contains("m-aluminium (Aluminium)"), "{text}");
+    assert!(text.contains("m-aluminium (Aluminum)"), "{text}");
 }
 
 #[test]

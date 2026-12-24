@@ -30,8 +30,8 @@ use crate::select::Resolver;
 
 const CANT_OFFSET: &str = "can't offset this face by that amount";
 const RAN_PAST: &str = "that offset ran past what this surface can hold, try a smaller amount";
-const SWEEP_REFUSAL: &str = "can't press/pull this face, it is freeform and wraps around, so there is no one direction to push it in. Try a neighbouring face instead.";
-const SWEEP_INVALID: &str = "can't press/pull this face, pushed straight out along its normal it leaves no valid solid. Try a smaller distance or a neighbouring face instead.";
+const SWEEP_REFUSAL: &str = "can't press/pull this face, it is freeform and wraps around, so there is no one direction to push it in. Try a neighboring face instead.";
+const SWEEP_INVALID: &str = "can't press/pull this face, pushed straight out along its normal it leaves no valid solid. Try a smaller distance or a neighboring face instead.";
 
 fn v3(a: [f64; 3]) -> DVec3 {
     dvec3(a[0], a[1], a[2])

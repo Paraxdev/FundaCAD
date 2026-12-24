@@ -113,7 +113,7 @@ fn page_1(cx: &App) -> Vec<Div> {
 fn page_2(cx: &App) -> Vec<Div> {
     let mut rows = vec![head(cx, "Choices")];
     rows.push(states(cx, "opt-row", |s, i| {
-        OptRow::new(id("opt", i), "Millimetres").hint("mm").force(s).into_any_element()
+        OptRow::new(id("opt", i), "Millimeters").hint("mm").force(s).into_any_element()
     }));
     rows.push(states(cx, "toggle", |s, i| Toggle::new(id("tg", i), "Grid", false).force(s).into_any_element()));
     rows.push(states(cx, "ft-switch", |s, i| Switch::new(id("sw", i), false).force(s).into_any_element()));
@@ -128,7 +128,7 @@ fn page_2(cx: &App) -> Vec<Div> {
         Segmented::new(id("seg", i), "a").option("a", "S").option("b", "M").force_last(s).into_any_element()
     }));
     rows.push(head(cx, "Fields"));
-    let opts = || vec![Choice::new("mm", "Millimetres"), Choice::new("in", "Inches")];
+    let opts = || vec![Choice::new("mm", "Millimeters"), Choice::new("in", "Inches")];
     rows.push(states(cx, "select", |s, i| Select::new(id("sel", i), opts(), "mm").force(s).into_any_element()));
     rows.push(states(cx, "select pref", |s, i| {
         Select::new(id("selp", i), opts(), "mm").pref().force(s).into_any_element()
@@ -195,7 +195,7 @@ fn page_3(cx: &App) -> Vec<Div> {
     let prefs = |s: Status, n: &'static str| {
         PrefsCard::new(n, "Units")
             .hint("Length unit for new documents.")
-            .control(Select::new((n, 1usize), vec![Choice::new("mm", "Millimetres")], "mm").pref())
+            .control(Select::new((n, 1usize), vec![Choice::new("mm", "Millimeters")], "mm").pref())
             .force(s)
     };
     vec![

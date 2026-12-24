@@ -385,7 +385,7 @@ def take_gif(s, shot: dict, rect, path: Path, frames_dir: Path) -> str:
         raise ShotError("a GIF entry needs frames")
     info = write_gif(path, frames, loop=gif.get("loop", 0))
     still_of(path).write_bytes(png)
-    return f'{info["frames"]} frames, {info["colours"]} colours, {info["bytes"] // 1024} KB, frames in {frames_dir}'
+    return f'{info["frames"]} frames, {info["colours"]} colors, {info["bytes"] // 1024} KB, frames in {frames_dir}'
 
 
 def take(s, shot: dict, out: Path, frames_root: Path) -> str:

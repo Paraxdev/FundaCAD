@@ -39,13 +39,13 @@ Edit, Preferences… (Ctrl+,), Accessibility holds these.
 
 | Setting | What it does |
 | --- | --- |
-| Contrast | Standard, More or Maximum. More brightens muted text and edges, Maximum draws everything in the full text colour |
+| Contrast | Standard, More or Maximum. More brightens muted text and edges, Maximum draws everything in the full text color |
 | Animations | Off makes menus, panels and camera moves jump at once |
 | Hover delay | How long the pointer rests before one face lights up instead of the whole part |
 | Larger click targets | Buttons and handles react over about 32 pixels, with nothing changing size on screen |
 | Single key shortcuts | Turn off when voice control or a screen reader types letters |
 
-Interface size, 80 to 200 percent, is under Appearance, also with Ctrl+Plus, Ctrl+Minus and Ctrl+0. Theme there has High Contrast Dark, High Contrast Light and Colour-Blind Safe among the others. See [Preferences](preferences.md) for the rest.
+Interface size, 80 to 200 percent, is under Appearance, also with Ctrl+Plus, Ctrl+Minus and Ctrl+0. Theme there has High Contrast Dark, High Contrast Light and Color-Blind Safe among the others. See [Preferences](preferences.md) for the rest.
 
 ## Keyboard
 

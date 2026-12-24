@@ -100,7 +100,7 @@ impl Viewport {
                 d.clone_from(&before);
                 Ok(())
             }) {
-                log::info!("the cancelled face drag did not go back: {why}");
+                log::info!("the canceled face drag did not go back: {why}");
                 failed = Some(why);
             }
             self.win.changes += 1;

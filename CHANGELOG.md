@@ -51,15 +51,15 @@ This file starts on 2026-08-03. For anything before that, see the
 
 - **Printability says what it found.** When a check ends, a screen reader
   hears the count, each kind, and the largest overhang with its area and face.
-  A failed or cancelled check is spoken too.
+  A failed or canceled check is spoken too.
 
 - **Up and Down step the value in Extrude, Press/Pull, Fillet and Chamfer.**
   Shift steps finer, Page Up and Page Down take ten steps, and a screen reader
   hears each new value and, in the box, the size of a step. Ctrl+Z takes a
   step back like typing. A box that holds a parameter name is left as typed.
 
-- **The Stress panel offers Perceptual, Rainbow or Greyscale colours, banded or
-  smooth.** Colour map and Bands sit under the colour bar. The body and the bar
+- **The Stress panel offers Perceptual, Rainbow or Grayscale colors, banded or
+  smooth.** Color map and Bands sit under the color bar. The body and the bar
   change at once, with no new Run, and the choice is kept across studies and
   restarts.
 
@@ -86,7 +86,7 @@ This file starts on 2026-08-03. For anything before that, see the
   deflection are listed with their x, y and z, and a press flies the view to
   that point.
 
-- **The Stress colour bar labels its quarter marks.** Ticks at 25, 50 and 75
+- **The Stress color bar labels its quarter marks.** Ticks at 25, 50 and 75
   percent carry their values, not only the two ends.
 
 - **The manual has a Beta and a Dev version.** fundacad.dev opens the Beta
@@ -118,7 +118,7 @@ This file starts on 2026-08-03. For anything before that, see the
 - **G3 fillets.** The fillet box has a third continuity icon, G3, on key 3. It
   eases into the faces with no jump in curvature and none in how fast the
   curvature changes either. G2 and G3 now need both faces flat across the edge,
-  so they are greyed out on an edge that runs along a curved face, and a
+  so they are grayed out on an edge that runs along a curved face, and a
   document saved with a G2 fillet on such an edge no longer builds. Opening that
   fillet turns it back to G1 and says why, and Enter saves it.
 - **Stress results open with a plain verdict.** The first line says whether the
@@ -127,15 +127,15 @@ This file starts on 2026-08-03. For anything before that, see the
   how much larger it is drawn. When the weakest spot is a sharp inside corner or
   the edge of a support, the verdict says it is a rough reading.
 
-- **The stress preview bends smoothly.** The coloured part is drawn from a finer
-  copy of the analysed surface, so curved faces and the bend look smooth and the
-  colours blend instead of jumping. Sharp edges and flat faces stay as they are,
+- **The stress preview bends smoothly.** The colored part is drawn from a finer
+  copy of the analyzed surface, so curved faces and the bend look smooth and the
+  colors blend instead of jumping. Sharp edges and flat faces stay as they are,
   and every number and reading still comes from the analysis itself.
 
 - **Stress results play and pause the bend.** A Play button right under the
   result swings the part between still and bent, and Pause holds it where it is,
   so you can stop on any pose without leaving the tool. Going back to Set up or
-  turning the colours off pauses it too.
+  turning the colors off pauses it too.
 
 - **The Stress panel has Set up and Results tabs.** Set up holds the body,
   supports, loads, own weight and material, with Run in a bar at the bottom and
@@ -143,7 +143,7 @@ This file starts on 2026-08-03. For anything before that, see the
   shows the safety factor, peak stress and deflection, with the rest under
   Details. When the model or the setup changes after a Run, Results says so and
   offers Run again. Closing the panel keeps the last result, so opening it again
-  shows the colours and readings without another Run. The panel wears the app's
+  shows the colors and readings without another Run. The panel wears the app's
   own selects, switches and buttons, its buttons say what they do (Click on body,
   Use selected faces), directions read Down, Up, Left and so on, and the hint
   says Ready once the setup can run.
@@ -201,7 +201,7 @@ This file starts on 2026-08-03. For anything before that, see the
   are written back unchanged, so opening a newer file here and saving it does
   not take anything away from the newer version.
 
-- **History greys a feature this version does not know.** It keeps its place,
+- **History grays a feature this version does not know.** It keeps its place,
   shows its type name, and says it is not included but kept and saved with the
   file. Its values cannot be edited here, so it stays as the newer version wrote
   it.
@@ -246,23 +246,23 @@ This file starts on 2026-08-03. For anything before that, see the
   stays put, one joint is driven to an `angle` or `offset`, and every other
   part follows, so a four bar or a slider-crank moves as one piece instead of a
   move feature per part fed angles worked out by hand. The linkage stays on the
-  branch it was modelled on, a value it cannot reach fails the build naming the
+  branch it was modeled on, a value it cannot reach fails the build naming the
   joint that stays apart and by how much, and motions the joints leave free are
   reported. Joints and mechanisms take a new `axis` connector, the line of a
   pin, hole, circle or straight edge, so a pin and its hole line up directly.
 - **Stress analysis.** The engine can now tell how a part bends and where it is
   most stressed under load: fix some of its faces, push on others with a force
-  or a pressure, pick a material (PLA, PETG, ABS, ASA, nylon, PC, aluminium,
+  or a pressure, pick a material (PLA, PETG, ABS, ASA, nylon, PC, aluminum,
   steel or your own), and the `stress` op answers with the peak von Mises
   stress and where it is, the largest deflection, the safety factor against
-  yield and a stress colour map of the surface. It fills the part with
+  yield and a stress color map of the surface. It fills the part with
   quadratic tetrahedra and solves a linear static analysis written in Rust, on
   a copy of the body, so the model is never changed, and it says plainly when
   the answer needs care: a deflection too large for a linear analysis, a peak
   at a sharp inside corner or where a fixture ends, too few elements through a
   thin wall, and printed parts being weaker across their layers. An assistant
   runs the same analysis through the MCP `stress` tool, which answers with a
-  short report and a picture of the part coloured from blue to red by stress.
+  short report and a picture of the part colored from blue to red by stress.
   In the app, Inspect, Analyze, Stress opens a panel that takes the fixed and
   loaded faces from the selection and paints the part by stress, with a legend.
 - **Pins, sliders and gravity in stress analysis.** A support can now be
@@ -304,7 +304,7 @@ This file starts on 2026-08-03. For anything before that, see the
   parameters are merged only when asked to, since the outline is fixed numbers.
 - **Sketch shortcuts over MCP.** A sketch may give an outline as a `polyline`,
   a list of points that can close on itself, and a rectangle by two opposite
-  corners. They are stored as the lines and centred rectangle the app already
+  corners. They are stored as the lines and centered rectangle the app already
   draws, so a ten sided outline is one entity to write instead of ten lines
   whose ends must match by hand. New entities are now checked when a sketch is
   added or its entities updated: an unknown type, a missing or unread field, or
@@ -318,7 +318,7 @@ This file starts on 2026-08-03. For anything before that, see the
   layer, angle and limits can be set, and `layFlat` checks the parts the way
   `export` would lay them on the bed. In the app, Printability in the 3D
   Printing Toolbox's PRINT group runs the same check on the selected bodies, or
-  on all of them, lists what it found by body and colours the faces by kind;
+  on all of them, lists what it found by body and colors the faces by kind;
   clicking a line turns the view to it.
 - **Section properties over MCP.** The new `section` tool cuts the built
   bodies with a plane, across X, Y or Z or at any angle, and gives each body's
@@ -355,7 +355,7 @@ This file starts on 2026-08-03. For anything before that, see the
   cap or floor at the end of a hole offers "Along axis" beside the value, and
   a round end starts on it: the hole gets deeper or shallower and its end keeps
   its shape, where pushing along the normal widened a drilled channel's cone
-  until it broke out of a thin wall. Any face whose neighbours are all walls
+  until it broke out of a thin wall. Any face whose neighbors are all walls
   along one line qualifies, a cylinder parallel to it or a flat wall containing
   it; anything else is refused with a clear error. The feature stores
   `direction: "axis"`, so documents saved before build along the normal as
@@ -381,7 +381,7 @@ This file starts on 2026-08-03. For anything before that, see the
   face and the app's own verbs (Fillet, Press/Pull, Shell, …) stay flat at the
   top, while a plugin's tools sit under a collapsible section named after the
   plugin, "3D Printing Toolbox", "Surface Texture", so a busy selection reads as
-  the app's tools plus a labelled subset per plugin rather than one long mixed
+  the app's tools plus a labeled subset per plugin rather than one long mixed
   list.
 
 - **History clicks: single to inspect, double to edit.** A single click on a
@@ -391,7 +391,7 @@ This file starts on 2026-08-03. For anything before that, see the
   same as the view), its own inputs come on screen, and finishing or Escape
   springs the marker back to the tip. The saved marker is left untouched
   throughout, so a save mid-edit still records the latest. This replaces the
-  older behaviour where a single click quietly opened the editor and a
+  older behavior where a single click quietly opened the editor and a
   double-click scrubbed the view. A history click, the transport buttons and the
   marker drag are all inert while an edit or sketch is in progress, so nothing
   gets swapped out from under a running tool.
@@ -424,8 +424,8 @@ This file starts on 2026-08-03. For anything before that, see the
   Solarized Light is the app's first built-in light theme, both drawn from
   their well-known canonical palettes.
 
-- **A Colour-Blind Safe built-in theme** that stays readable for every kind of
-  colour blindness. Its four signal colours (a violet accent, a teal ok, an
+- **A Color-Blind Safe built-in theme** that stays readable for every kind of
+  color blindness. Its four signal colors (a violet accent, a teal ok, an
   amber warn and a red error) were simulation-checked so no two collapse under
   protanopia, deuteranopia or tritanopia, and their lightness also steps apart
   so ok, warn and error still separate under monochromacy, where hue carries
@@ -501,7 +501,7 @@ This file starts on 2026-08-03. For anything before that, see the
 
 - **Pick several materials and delete them together.** In the Render workspace's material list Ctrl and Shift click pick several, and a right-click offers Delete and Remove from the model, which takes a material off every body and face wearing it while keeping it in the library. The Delete key works on the picked materials too, and deleting one the model is wearing asks first.
 
-- **Unsaved changes show a star, and closing asks about them.** The window title and the name in the title bar read `bracket.funda*` while there are changes that are not saved. Closing the window then asks whether to save, not save, or stay; a Save As that is cancelled keeps the window open rather than losing the work.
+- **Unsaved changes show a star, and closing asks about them.** The window title and the name in the title bar read `bracket.funda*` while there are changes that are not saved. Closing the window then asks whether to save, not save, or stay; a Save As that is canceled keeps the window open rather than losing the work.
 
 - **Reset camera**, a button beside Views and Shift+Home, puts the view back where a fresh window opens: level, looking in from the front right corner and framed on the model. New does the same, looking at the origin.
 
@@ -513,19 +513,19 @@ This file starts on 2026-08-03. For anything before that, see the
 
 - **Two document formats, picked by the extension.** `.funda` is readable JSON again, something you can open in an editor, diff and keep in version control, with any imported geometry carried in one `geometry` block at the end. `.fundab` is the compact binary file with error correction, the way `.bgcode` sits beside `.gcode`. Save As offers both. Opening reads the format from the file itself, so every document saved so far still opens, including binary files named `.funda` by the release before this one; saving one of those writes JSON unless you Save As `.fundab`.
 
-- **An imported file's own colours become materials.** A STEP assembly that was coloured in the CAD system it came from arrives coloured here: each colour becomes a material, named for the colour when the file gives it no name, and the parts wear it. A colour close to something already in the library reuses that material rather than adding a near-identical row, so importing two revisions of an assembly does not leave you with two libraries of similar greys. A subassembly's colour applies to the parts inside it, which is how assemblies are usually coloured; a part the file left alone is left alone here too. The colours were always read, carried in the import, and then dropped on the floor, so a fully coloured assembly used to open as a few thousand identical grey bodies.
+- **An imported file's own colors become materials.** A STEP assembly that was colored in the CAD system it came from arrives colored here: each color becomes a material, named for the color when the file gives it no name, and the parts wear it. A color close to something already in the library reuses that material rather than adding a near-identical row, so importing two revisions of an assembly does not leave you with two libraries of similar grays. A subassembly's color applies to the parts inside it, which is how assemblies are usually colored; a part the file left alone is left alone here too. The colors were always read, carried in the import, and then dropped on the floor, so a fully colored assembly used to open as a few thousand identical gray bodies.
 
-- **Materials, and a library to keep them in.** Edit ▸ Materials, or the command palette, opens the library: ten starter materials, an editor for colour, metalness, roughness and opacity, and Apply to whatever bodies are selected. A body also has Material on its right-click menu, in the tree and on the model, and it acts on the whole selection when the body you clicked is part of one. The library is a plain JSON file you can export, hand to somebody, and import again: importing merges by id, so bringing in an edited export updates what you already had instead of unassigning every body wearing something the incoming file happens not to contain. Materials are appearance only, nothing here is sent to the modelling engine and nothing about the geometry changes.
+- **Materials, and a library to keep them in.** Edit ▸ Materials, or the command palette, opens the library: ten starter materials, an editor for color, metalness, roughness and opacity, and Apply to whatever bodies are selected. A body also has Material on its right-click menu, in the tree and on the model, and it acts on the whole selection when the body you clicked is part of one. The library is a plain JSON file you can export, hand to somebody, and import again: importing merges by id, so bringing in an edited export updates what you already had instead of unassigning every body wearing something the incoming file happens not to contain. Materials are appearance only, nothing here is sent to the modeling engine and nothing about the geometry changes.
 
-- **Viewport lighting, reflections and background are settings now**, in Preferences. Reflections default to a studio environment, which is what makes a metal look like metal: a physically-based metal is almost entirely reflection, so with nothing to reflect it renders nearly black. Flat is still there and is the clearer way to read a shape. Background can follow the theme or sit on a fixed dark, mid grey or light ground, which is what you want when comparing two finishes. Brightness moves the lights and the reflections together so the two cannot drift apart.
+- **Viewport lighting, reflections and background are settings now**, in Preferences. Reflections default to a studio environment, which is what makes a metal look like metal: a physically-based metal is almost entirely reflection, so with nothing to reflect it renders nearly black. Flat is still there and is the clearer way to read a shape. Background can follow the theme or sit on a fixed dark, mid gray or light ground, which is what you want when comparing two finishes. Brightness moves the lights and the reflections together so the two cannot drift apart.
 
-- **Bodies can be filed into folders of your own.** Right-click Bodies and pick New element, or right-click a body (in the tree or in the model) and use Move to, and drag rows into a folder once it exists. Elements nest, they carry the visibility toggle for everything inside them, and a body that is in none of them sits at the top level exactly as it always has. This is aimed at a large import: a file that arrives as three thousand bodies is one list nobody can read, and the structure the file itself carried, where it carried any, is somebody else's idea of how the thing is organised rather than yours. Selecting several bodies and choosing New element files all of them at once, which is the whole gesture for pulling a subassembly out of an import worth sorting. Deleting an element never deletes what was in it: its contents move up to where the folder was. None of this is geometry. Nothing here is sent to the modelling engine, and a document with every element deleted rebuilds byte for byte the same as one that never had any, because sorting a model must not be able to change it.
+- **Bodies can be filed into folders of your own.** Right-click Bodies and pick New element, or right-click a body (in the tree or in the model) and use Move to, and drag rows into a folder once it exists. Elements nest, they carry the visibility toggle for everything inside them, and a body that is in none of them sits at the top level exactly as it always has. This is aimed at a large import: a file that arrives as three thousand bodies is one list nobody can read, and the structure the file itself carried, where it carried any, is somebody else's idea of how the thing is organized rather than yours. Selecting several bodies and choosing New element files all of them at once, which is the whole gesture for pulling a subassembly out of an import worth sorting. Deleting an element never deletes what was in it: its contents move up to where the folder was. None of this is geometry. Nothing here is sent to the modeling engine, and a document with every element deleted rebuilds byte for byte the same as one that never had any, because sorting a model must not be able to change it.
 
-- **An assistant connected over MCP can read a geometry file in.** A new `doc_import` tool takes a STEP, STL, 3MF, OBJ, BREP or GLB file and puts it in the timeline as a body, so asking one to design a bracket that fits a part now starts with the part rather than with a description of it. Once imported it is ordinary geometry: it can be measured, cut, filleted and modelled against, and `inspect` gives the selectors for its faces and edges. Importing was the one thing the app could do that an assistant could not, since an import feature refers to its geometry by content hash and only the import itself can put the geometry where that hash resolves. The file does not have to be sitting on this computer: an assistant that is holding the file rather than a path to it, an upload, or something in its own sandbox, can send the file itself with the call, and a text format like STEP can go as it is. A host that hands its model a file does not always hand it a path, and asking for one it does not have was enough to stop an import that was otherwise ready to go. It can also send the file compressed, and in pieces. Both matter for a part of any real size: a STEP file is text and gzips to about a tenth, and pieces lift the limit from what fits in one message to as many as it takes, so a part that arrived as an upload is now importable rather than merely nearly. Nothing reaches the document until the last piece does, so a half-sent file never appears in the window as an edit. And when a file is too big even for that, the tool says what to do instead, in the refusal itself: ask for its path on this computer, or open it here with File, Import Mesh, which puts it in the document for the assistant to measure. That last part is the one that matters most. An assistant that decides a reference part cannot be sent does not stop, it models against a simplified stand-in it invented, and the result is wrong in the one way nothing afterwards catches, because every measurement it takes agrees with every other one.
+- **An assistant connected over MCP can read a geometry file in.** A new `doc_import` tool takes a STEP, STL, 3MF, OBJ, BREP or GLB file and puts it in the timeline as a body, so asking one to design a bracket that fits a part now starts with the part rather than with a description of it. Once imported it is ordinary geometry: it can be measured, cut, filleted and modeled against, and `inspect` gives the selectors for its faces and edges. Importing was the one thing the app could do that an assistant could not, since an import feature refers to its geometry by content hash and only the import itself can put the geometry where that hash resolves. The file does not have to be sitting on this computer: an assistant that is holding the file rather than a path to it, an upload, or something in its own sandbox, can send the file itself with the call, and a text format like STEP can go as it is. A host that hands its model a file does not always hand it a path, and asking for one it does not have was enough to stop an import that was otherwise ready to go. It can also send the file compressed, and in pieces. Both matter for a part of any real size: a STEP file is text and gzips to about a tenth, and pieces lift the limit from what fits in one message to as many as it takes, so a part that arrived as an upload is now importable rather than merely nearly. Nothing reaches the document until the last piece does, so a half-sent file never appears in the window as an edit. And when a file is too big even for that, the tool says what to do instead, in the refusal itself: ask for its path on this computer, or open it here with File, Import Mesh, which puts it in the document for the assistant to measure. That last part is the one that matters most. An assistant that decides a reference part cannot be sent does not stop, it models against a simplified stand-in it invented, and the result is wrong in the one way nothing afterwards catches, because every measurement it takes agrees with every other one.
 
 - **A bug report now carries what the renderer actually did.** The report the bug button copies has a new section listing the last stretch of the pipeline that turns a rebuild into what you see: what the geometry engine sent, which bodies were rebuilt and which were reused untouched, when the app and the engine lost sync, and the result of the check that the scene holds exactly the model. Anything that fails that check is kept for the whole session rather than scrolling away, because the gap between something looking wrong and somebody deciding to report it is usually however long they spend trying to work around it first.
 
-- **Extrude can now go both ways at once.** Press the Symmetric button in the depth box, or **Alt+S**, while you are setting the depth, or turn Symmetric on in the feature's values afterwards, and the profile is swept the same distance out of each side of its plane. This is what a sketch made on a datum plane inside a part needs: there is material on both sides of that plane, so a one-directional extrude has to guess which side you meant, and a cut that guesses wrong either misses the body or hollows out its middle. The depth you type is the distance to each side, so the result is twice that long and centred on the sketch.
+- **Extrude can now go both ways at once.** Press the Symmetric button in the depth box, or **Alt+S**, while you are setting the depth, or turn Symmetric on in the feature's values afterwards, and the profile is swept the same distance out of each side of its plane. This is what a sketch made on a datum plane inside a part needs: there is material on both sides of that plane, so a one-directional extrude has to guess which side you meant, and a cut that guesses wrong either misses the body or hollows out its middle. The depth you type is the distance to each side, so the result is twice that long and centered on the sketch.
 
 - **A texture's heightmap can be changed after the fact.** Choosing Heightmap in a committed texture's values now offers the image as well, with the same file picker the tool panel has. Before, that dropdown could switch the pattern to the one that reads a picture and then give you nowhere to name one, so the only way to a different image was to delete the texture and make it again.
 
@@ -541,9 +541,9 @@ This file starts on 2026-08-03. For anything before that, see the
 
 ### Changed
 
-- **Stress colours rise from dark to light.** The new Perceptual colour map is
-  the default, so the colours can be ranked by brightness alone and read with
-  red and green colour blindness. Rainbow is still under Colour map.
+- **Stress colors rise from dark to light.** The new Perceptual color map is
+  the default, so the colors can be ranked by brightness alone and read with
+  red and green color blindness. Rainbow is still under Color map.
 
 - **The Flatpak no longer reaches your whole home folder.** It reaches the
   FundaCAD folder in Documents, which it makes when it starts, and the files you
@@ -602,7 +602,7 @@ This file starts on 2026-08-03. For anything before that, see the
   kept for a while and gets a copy of the beta's update manifest, so alpha
   installs move over once self-update is switched on.
 
-- **The origin marker no longer looks like a Move gizmo.** It was three shaded arrows in the Move gizmo's own colours and was easy to take for one left behind. It is now three thin, muted axis lines that fade out towards their ends, with a small neutral dot at the origin, drawn faintly and below every handle. Revolve still takes an axis by clicking one of them.
+- **The origin marker no longer looks like a Move gizmo.** It was three shaded arrows in the Move gizmo's own colors and was easy to take for one left behind. It is now three thin, muted axis lines that fade out towards their ends, with a small neutral dot at the origin, drawn faintly and below every handle. Revolve still takes an axis by clicking one of them.
 
 - **The printer connection lives entirely in its plugin.** Sending jobs, print status, the camera, the slicer hand-off and the colored 3MF project all run from the Printer connection plugin now, and with it off or uninstalled nothing about printers is left in the app. Your printer list and slicer location move into the plugin the first time they are used, so nothing needs setting up again. Update the plugin together with the app: it now asks to talk to devices on your local network, where it used to ask to control your printer.
 
@@ -688,13 +688,13 @@ This file starts on 2026-08-03. For anything before that, see the
   it now names the datum, and lists the datum planes above the mirror.
 
 - **Restoring a version that cannot be read says so.** A saved version with a
-  modelling step missing from the file made its row in the Versions panel fail
+  modeling step missing from the file made its row in the Versions panel fail
   to open, and Restore did nothing and said nothing. The row now opens with the
   step names it has, and Restore tells you why the version cannot be restored
   and leaves the document as it was.
 
 - **A damaged file opens with what can be read in it.** A palette slot that was
-  not a colour came back as a slot with no name or colour, a materials list
+  not a color came back as a slot with no name or color, a materials list
   with no readable row left the document with an empty library instead of the
   starter set, and a body name that was a number, a rollback marker that was
   not a step count, or a saved view with no direction were carried as they
@@ -704,7 +704,7 @@ This file starts on 2026-08-03. For anything before that, see the
 - **A plugin's edit of the whole document keeps its versions and project state.**
   A plugin that read the document and set it back wiped the saved versions for
   good, and with them the stress study, environment, palette, materials,
-  elements and body and face colours until an Undo, and multiplied every sketch
+  elements and body and face colors until an Undo, and multiplied every sketch
   polygon's angle by about 57 each time. The plugin now gets the whole document, and no
   plugin or assistant edit changes the versions, so one saved while an
   assistant's edit was on its way stays too.
@@ -721,10 +721,10 @@ This file starts on 2026-08-03. For anything before that, see the
   standing in the corner without a word. Some of these used to build with a
   warning about another corner while a concave fill was clipped without one.
 
-- **One Undo takes back an import and the colours its file carried.** Each
-  colour used to be an undo step of its own, so a coloured assembly took many
-  Undos, and one with more than 49 colours could not be undone at all. An
-  import undone while it was still building now gets its colours back on Redo.
+- **One Undo takes back an import and the colors its file carried.** Each
+  color used to be an undo step of its own, so a colored assembly took many
+  Undos, and one with more than 49 colors could not be undone at all. An
+  import undone while it was still building now gets its colors back on Redo.
 
 - **Undo waits while an import reads its file.** An Undo pressed then took
   back the step before the import, and the import landing a moment later wiped
@@ -825,21 +825,21 @@ This file starts on 2026-08-03. For anything before that, see the
 
 - **A cut that severs a small piece off a body keeps it, and says so.** A piece under 0.1% of the body it came off was taken for leftover boolean residue and silently thrown away, so pushing a pin channel's conical ceiling up with press/pull, which cut through the thin spike around it, lost the whole tip above the break with nothing said. Only true residue, under a millionth of the body, is dropped now. The timeline chip and the MCP build reply say "the cut split Body1 into 2 pieces", and a press/pull whose offset runs out through a face it does not touch adds "the offset broke through the outside of Body1".
 
-- **A tool's hint no longer slides under the tool rail.** With the Render panel open, or in a narrow window, the hint along the bottom of the view sat partly beneath Section View. It now centres in the space the floating cards leave free on its row and wraps when that space is narrow.
+- **A tool's hint no longer slides under the tool rail.** With the Render panel open, or in a narrow window, the hint along the bottom of the view sat partly beneath Section View. It now centers in the space the floating cards leave free on its row and wraps when that space is narrow.
 
-- **Opening a document no longer claims its booleans, imports or lofts need a missing plugin.** The check for feature types this build cannot make only recognised types with a number to edit, so every boolean, import, loft, sweep, mirror, split and press/pull set off a "features of a kind this build does not know" notice. Those were never at risk and built as normal.
+- **Opening a document no longer claims its booleans, imports or lofts need a missing plugin.** The check for feature types this build cannot make only recognized types with a number to edit, so every boolean, import, loft, sweep, mirror, split and press/pull set off a "features of a kind this build does not know" notice. Those were never at risk and built as normal.
 
 - **A plane a tool asks for is no longer hidden inside the part.** While Sketch, a datum plane or Split asks for a plane, the origin and datum planes draw over the model and a click on one takes it even with a body behind or in front of it, so an imported assembly that swallows the origin no longer hides the planes it is built around.
 
-- **A zoomed out assembly no longer z-fights.** The near clipping plane stayed at 0.1 mm however far the camera went, which left a printer seen from two metres with depth steps of 2.4 mm. It now moves out with the camera's distance from the model, never past the model's nearest point.
+- **A zoomed out assembly no longer z-fights.** The near clipping plane stayed at 0.1 mm however far the camera went, which left a printer seen from two meters with depth steps of 2.4 mm. It now moves out with the camera's distance from the model, never past the model's nearest point.
 
-- **Imported STEP colours come in as the part was coloured.** A colour a STEP file gives a whole solid is now preferred over the face colours SolidWorks leaves behind from features, which turned black and cyan printer parts red. Right-click an imported assembly, Imported colors, to take the face colours instead.
+- **Imported STEP colors come in as the part was colored.** A color a STEP file gives a whole solid is now preferred over the face colors SolidWorks leaves behind from features, which turned black and cyan printer parts red. Right-click an imported assembly, Imported colors, to take the face colors instead.
 
 - Hovering a dragged material over the model no longer stutters: the target is picked once per frame and the view redraws only when it changes.
 
 - A `.fundab` file of a small part is no longer padded to 2.4 MB. Every section was cut into a full group of shards whatever its size; a section now gets shards fitted to its length, with the same parity.
 
-- **Something added to the timeline can now be acted on straight away.** Internally, a step that added a feature and then wanted the bodies it made had to wait for the rebuild first, and waiting did not actually wait: when a rebuild was already running, which it always is at that moment, the wait returned at once and the next step ran against the previous state. Nothing you could see was wrong, because the only two things doing this were the import paths that put an imported file's colours on the bodies it produced, and they quietly put them on nothing. Both work now.
+- **Something added to the timeline can now be acted on straight away.** Internally, a step that added a feature and then wanted the bodies it made had to wait for the rebuild first, and waiting did not actually wait: when a rebuild was already running, which it always is at that moment, the wait returned at once and the next step ran against the previous state. Nothing you could see was wrong, because the only two things doing this were the import paths that put an imported file's colors on the bodies it produced, and they quietly put them on nothing. Both work now.
 
 - **An assistant connected over MCP now picks up FundaCAD when you open it, instead of only when it was already running.** The connector asked "is FundaCAD open?" once, when it started, and an assistant app starts its connectors when the assistant itself launches, not when you begin a conversation. So the question was asked before you had any reason to open FundaCAD, and answering no meant the assistant worked on a private copy for the rest of that session, however early you opened the app afterwards. It looked like the connector refusing to use the app in front of it. It now asks again while the answer can still change, and switches to your open document when it finds one. Work an assistant has already built on its private copy is left alone, since adopting your document would throw that away, and it says in its log which of the two it is on and where it looked for the app.
 
@@ -904,10 +904,10 @@ This file starts on 2026-08-03. For anything before that, see the
 
 - **A sketch click on a plane turned edge-on is declined instead of landing off
   the side of the world.** Orbit up over the top of a sketch and the plane rolls
-  away until you are looking along it. The click was still honoured, at a point
+  away until you are looking along it. The click was still honored, at a point
   nowhere near where it was aimed: measured on the XY plane at a 130 mm standoff,
-  a click 90 px above the view centre lands 13.8 mm out square-on, 257 mm out at
-  9 degrees, 12 metres out at a sixteenth of a degree, and 1.35 KILOMETRES out at
+  a click 90 px above the view center lands 13.8 mm out square-on, 257 mm out at
+  9 degrees, 12 meters out at a sixteenth of a degree, and 1.35 KILOMETERS out at
   the orbit's own clamp, where the camera lies exactly in the plane. Past that
   the ray misses the plane and the click did nothing at all, with nothing said
   either way. Within 5.7 degrees of edge-on the click is now declined and the
@@ -931,7 +931,7 @@ This file starts on 2026-08-03. For anything before that, see the
   rather than at the thread. Welding the turns does not fix it, because the
   overlap between two crests is a lens whose width vanishes with its height and
   the kernel never gets a real intersection to find. Clearance does: the crest
-  now stops a thousandth of a millimetre short of the root, ten times the
+  now stops a thousandth of a millimeter short of the root, ten times the
   measured floor and a thousandth of a printed layer, and the sweep stays one
   clean five-faced solid that cuts to within 0.06% of the hand-computed answer.
   A section genuinely TALLER than its climb is still refused, unchanged.
@@ -968,7 +968,7 @@ This file starts on 2026-08-03. For anything before that, see the
   manifest with no triangles in it at all. *(Ported from upstream.)*
 
 - **A SpaceMouse axis that is only leaking from a stronger one is ignored.** A
-  puck spills a few counts onto its neighbours under a hard deflection, and once
+  puck spills a few counts onto its neighbors under a hard deflection, and once
   that leak clears the absolute deadzone nothing tells it apart from deliberate
   input, so a hard tilt also zoomed. Any axis below a quarter of the strongest
   MAPPED axis of the same frame is dropped; the settings preview runs the same
@@ -1065,7 +1065,7 @@ This file starts on 2026-08-03. For anything before that, see the
   application rather than as an upgrade of the old one.
 
 - **The default palette is Apollo** (lospec.com/palette-list/apollo). The
-  previous grey palette is still there under Theme as "Concrete", along with
+  previous gray palette is still there under Theme as "Concrete", along with
   Forge, Slate, Moss and Paper. Shape is untouched: a theme here has only ever
   been a repaint.
 
@@ -1127,7 +1127,7 @@ This file starts on 2026-08-03. For anything before that, see the
 
   Two things it refuses, rather than building quietly and wrongly: a section
   taller along the axis than one turn's climb, where every turn would eat the one
-  before, and a section centred on the axis, which gives the climb no side to
+  before, and a section centered on the axis, which gives the climb no side to
   start from. Draw the section so it reaches a little way INTO the part it joins.
   A section that merely touches the surface meets it edge on, and that is the one
   case a union genuinely cannot resolve.
@@ -1217,7 +1217,7 @@ This file starts on 2026-08-03. For anything before that, see the
   assembly is in, SindriCAD tells you what to expect from it rather than letting
   you discover it: above about a thousand bodies the 3D view starts to lag when
   you orbit, and above three thousand it is slow. Everything else, including
-  modelling, export and printing, is unaffected at any of those sizes.
+  modeling, export and printing, is unaffected at any of those sizes.
 
 - **Exports show that they are running, and can be stopped.** Exporting replays
   your whole feature history, so on a large document it takes as long as an
@@ -1226,18 +1226,18 @@ This file starts on 2026-08-03. For anything before that, see the
   progress and have a working Stop button.
 
 - **Exporting a STEP assembly keeps its structure.** Opening an assembly kept its
-  tree, names and colours; exporting one then flattened all three, so a file you
+  tree, names and colors; exporting one then flattened all three, so a file you
   could open was a file you could not ship. A STEP export now carries the
-  assembly hierarchy, the per-part names, the colours the original file
+  assembly hierarchy, the per-part names, the colors the original file
   carried, and the position of every part, including repeated subassemblies that
   appear in several places. Re-importing your own export gives you back what you
-  started with: same parts, same names, same colours, same positions, same face
+  started with: same parts, same names, same colors, same positions, same face
   count.
 
   Parts that contain no solid survive the round trip too. They used to vanish on
   the way in; now they make it all the way back out.
 
-  Documents you modelled yourself also carry their body names into the exported
+  Documents you modeled yourself also carry their body names into the exported
   file, so a part arrives called "Base Plate" rather than "Solid".
 
   Still not there: 3MF and glTF exports do not yet carry the tree, only STEP
@@ -1259,15 +1259,15 @@ This file starts on 2026-08-03. For anything before that, see the
   assembly the import went from about 190 seconds to about 99.
 
   Two limits to be aware of. Subassembly names come from the file and cannot be
-  renamed in the Browser, though individual bodies still can. And part colours
-  from the file are recorded but not shown on screen, because colour in SindriCAD
+  renamed in the Browser, though individual bodies still can. And part colors
+  from the file are recorded but not shown on screen, because color in SindriCAD
   means which filament prints a body.
 
 ### Changed
 
 - **Revolve asks for its axis by having you point at one.** Starting a revolve
   used to put up a list reading "X axis / Y axis / Z axis / an edge", in front of
-  a viewport that was already drawing three labelled arrows at the origin, and
+  a viewport that was already drawing three labeled arrows at the origin, and
   answering "an edge" then asked the same question a second time in the viewport.
   Now the arrows are the control: hover lights the one under the cursor, click it
   to spin about it, or click any straight edge on the model instead. The arms
@@ -1400,7 +1400,7 @@ This file starts on 2026-08-03. For anything before that, see the
 - **The snap ring stays the size of a snap ring.** It is a screen-sized marker
   held as world geometry, and its size was written only when the pointer moved,
   so any zoom that arrived without one, a wheel notch, the SpaceMouse, the
-  ViewCube, left it at the millimetres it had. Wheeling in on the point it was
+  ViewCube, left it at the millimeters it had. Wheeling in on the point it was
   standing on inflated it with everything else: fourteen notches took it from 6
   pixels across to 44, an orange disc sitting over the drawing. It follows the
   camera now, like the grid and the annotations around it. It also goes down
@@ -1411,7 +1411,7 @@ This file starts on 2026-08-03. For anything before that, see the
   tool armed there is nothing to place, so a ring on a bare grid intersection
   or an alignment line was advertising a position that no click was going to
   put anything at. Under select it now marks only anchors on real geometry, an
-  endpoint, a midpoint, a centre, which are the things a click there grabs.
+  endpoint, a midpoint, a center, which are the things a click there grabs.
   Every drawing tool still gets the whole lattice.
 
 - **Sketch annotations are sized for where you are looking, not for the plane's
@@ -1473,7 +1473,7 @@ This file starts on 2026-08-03. For anything before that, see the
   clicked, gave no message explaining why, and stayed that way until SindriCAD
   was restarted.
 
-- **The Units dropdown is no longer white with grey text on the dark title
+- **The Units dropdown is no longer white with gray text on the dark title
   bar.** Native controls, a dropdown and its popup list among them, are drawn
   by the browser engine rather than by SindriCAD, and they default to the light
   palette however dark the page around them is. The dropdowns are now told to
@@ -1749,10 +1749,10 @@ This file starts on 2026-08-03. For anything before that, see the
 
 - **A sketch made on a face now shares the model's grid.** The sketch plane was
   anchored on the face's own centroid, which is derived from the mesh and snaps
-  to the nearest triangle centre, so it sat an arbitrary fraction of a millimetre
+  to the nearest triangle center, so it sat an arbitrary fraction of a millimeter
   off. Grid snapping rounds in plane-local coordinates, which gave every
   sketch-on-face a lattice of its own: draw one sketch snapped to the grid,
-  extrude it, sketch on the new face, and the first sketch's centre was no longer
+  extrude it, sketch on the new face, and the first sketch's center was no longer
   on grid. The origin is now the global origin projected onto the face's plane,
   the same rule offset and datum planes already used, so every plane parallel to
   a base plane shares one grid. Existing documents are unaffected, since a
@@ -1775,7 +1775,7 @@ This file starts on 2026-08-03. For anything before that, see the
   was the only value and the handoff was dead. SindriCAD now looks in the usual
   install locations per platform and picks the first that exists. Orca's preset
   directory was wrong in the same way and follows the same rule.
-- User presets are recognised on Windows again. The check for "is this the
+- User presets are recognized on Windows again. The check for "is this the
   user's own preset" matched the substring `/user/`, which no Windows path
   contains, so user presets were treated as system ones and lost their
   preference during preset selection.

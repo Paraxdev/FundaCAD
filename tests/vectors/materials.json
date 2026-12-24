@@ -3,7 +3,7 @@
  "starter": [
   {
    "id": "m-aluminium",
-   "name": "Aluminium",
+   "name": "Aluminum",
    "color": "#b8bcc0",
    "metalness": 0.9,
    "roughness": 0.35

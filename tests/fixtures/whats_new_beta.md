@@ -13,7 +13,7 @@
 - A Realtime while moving switch: on, you see the quick Realtime view while you orbit or edit, and the trace picks up again when you stop. Off, it always shows the trace.
 - Edges, outlines, the grid, the gizmo and the selection stay visible over the traced picture.
 - Orthographic views, depth of field and the ground shadow now work in Path traced.
-- A graphics driver that stalls no longer freezes the view: Path traced greys out and says why.
+- A graphics driver that stalls no longer freezes the view: Path traced grays out and says why.
 
 **Realtime**
 - Filament finishes and eight filament presets in the New material menu.
@@ -42,7 +42,7 @@
 
 ## Known limits
 
-- On low powered or software graphics, Path traced is greyed out with the reason.
+- On low powered or software graphics, Path traced is grayed out with the reason.
 - With Realtime while moving off, the traced picture can trail the edges for a moment while you drag.
 
 ## Downloads

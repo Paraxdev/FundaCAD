@@ -68,11 +68,11 @@ What the tool works around:
 - `window`: the whole page.
 - `panel`: the element matched by the CSS selector in `target`.
 - `control`: the control the harness finds by the label in `target`.
-- `region`: a box of `size`, at `at = [x, y]` or centred on `around`, which is a CSS selector, `world:x,y,z` or `sketch:x,y`, moved by `offset = [dx, dy]`.
+- `region`: a box of `size`, at `at = [x, y]` or centered on `around`, which is a CSS selector, `world:x,y,z` or `sketch:x,y`, moved by `offset = [dx, dy]`.
 - `copy`: a copy of the picture in `from`.
 - `keep`: left as it is.
 
-`pad` grows a panel or control crop, and `fit = "size"` makes it exactly `size` around its centre.
+`pad` grows a panel or control crop, and `fit = "size"` makes it exactly `size` around its center.
 
 ## Steps
 
@@ -97,8 +97,8 @@ frames = [
 ]
 ```
 
-`repeat` runs the frame's steps again before each of its pictures, `hold` is how long a frame shows in ms. The encoder is in `gif.py`, plain Python with no dependency: one palette of up to 255 colours, and each frame stores only what changed.
+`repeat` runs the frame's steps again before each of its pictures, `hold` is how long a frame shows in ms. The encoder is in `gif.py`, plain Python with no dependency: one palette of up to 255 colors, and each frame stores only what changed.
 
 Beside each GIF goes its last frame as `<name>-still.png`. A page shows the still, written `![alt](../img/<name>-still.png){ .fc-motion }`, and `javascripts/motion.js` swaps in the GIF unless the system asks for reduced motion, with a button below to play or pause it. `python manual/tools/axe_site.py manual/site`, after `zensical build`, checks this in both settings.
 
-To turn the camera, make each frame its own short right drag (down, move `by`, up) pressed on empty canvas well away from the part: the orbit then pivots on the part's centre every time, and the picture is still when it is taken. Pressed on the part, each drag pivots on whatever is under the cursor, and the mouse left over a face highlights it. `orbit` in `ai-plugins-reference.toml` does this.
+To turn the camera, make each frame its own short right drag (down, move `by`, up) pressed on empty canvas well away from the part: the orbit then pivots on the part's center every time, and the picture is still when it is taken. Pressed on the part, each drag pivots on whatever is under the cursor, and the mouse left over a face highlights it. `orbit` in `ai-plugins-reference.toml` does this.

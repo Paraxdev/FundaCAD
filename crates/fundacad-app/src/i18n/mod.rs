@@ -9,6 +9,8 @@ mod overrides;
 mod pseudo;
 
 #[cfg(test)]
+mod american_tests;
+#[cfg(test)]
 mod catalog_tests;
 #[cfg(test)]
 mod decimal_tests;

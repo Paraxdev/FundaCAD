@@ -17,6 +17,6 @@ Both faces are remembered, so changing either part carries the joined body along
 2. Choose the first joint's kind: Revolute (pin), Slider or Rigid.
 3. Click a face or edge on the part that moves, then one on the part it joins.
 4. Add more joints the same way, then choose Done.
-5. Choose the joint the drive moves, or None to close it as modelled.
+5. Choose the joint the drive moves, or None to close it as modeled.
 
 Double-click the mechanism in the history to drive it. Drag the arrow or the dial, or type the value, and the linkage follows.

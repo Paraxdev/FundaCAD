@@ -125,8 +125,8 @@ const PRESETS: [(&str, &[&str], f64, f64, f64, f64, bool); 8] = [
     ("PA12 nylon", &["PA12", "nylon", "PA"], 1700.0, 0.40, 45.0, 1.01, true),
     ("PC", &["polycarbonate"], 2400.0, 0.37, 60.0, 1.20, true),
     (
-        "aluminium 6061-T6",
-        &["aluminium", "aluminum", "aluminum 6061-T6", "6061", "6061-T6"],
+        "aluminum 6061-T6",
+        &["aluminum", "aluminium", "aluminium 6061-T6", "6061", "6061-T6"],
         69000.0,
         0.33,
         275.0,
@@ -464,7 +464,7 @@ fn face_ids(shape: &Shape, body_id: &str, sels: &Value, words: &str, path: &str)
         let at = label(if list.len() > 1 || sels.is_array() { format!("{path}[{i}]") } else { path.to_string() });
         if let Some(b) = sel.get("body").and_then(Value::as_str) {
             if b != body_id {
-                return Err(format!("{at} picks a face of {b}, not of the body analysed, {body_id}"));
+                return Err(format!("{at} picks a face of {b}, not of the body analyzed, {body_id}"));
             }
         }
         let faces = Resolver::new(None, None)
@@ -1360,7 +1360,7 @@ pub fn stress_result_with(req: &Map<String, Value>, watch: &dyn Watch, limits: &
     };
     let errors = &r.errors;
     let Some(wanted) = req.get("body").and_then(Value::as_str) else {
-        return refuse("name the body to analyse in 'body', by id or by name", errors);
+        return refuse("name the body to analyze in 'body', by id or by name", errors);
     };
     let Some(body) = r.bodies.iter().find(|b| b.id == wanted).or_else(|| r.bodies.iter().find(|b| b.name == wanted))
     else {
@@ -1370,7 +1370,7 @@ pub fn stress_result_with(req: &Map<String, Value>, watch: &dyn Watch, limits: &
                 m.insert("error".into(), e.wire());
                 return JobResult::Json(m);
             }
-            return refuse("the document has no bodies to analyse", errors);
+            return refuse("the document has no bodies to analyze", errors);
         }
         let have: Vec<String> = r.bodies.iter().map(|b| format!("{} ({})", b.id, b.name)).collect();
         return refuse(&format!("there is no body '{wanted}', the bodies are {}", have.join(", ")), errors);
@@ -1432,7 +1432,7 @@ fn analyse(
 
     let solids = kernel::count(live, Kind::Solid);
     if solids == 0 {
-        return Err(format!("{id} is not a solid, it has no volume to analyse").into());
+        return Err(format!("{id} is not a solid, it has no volume to analyze").into());
     }
     if solids > 1 {
         return Err(format!(
@@ -1443,7 +1443,7 @@ fn analyse(
     let open = kernel::open_edge_count(live);
     if open > 0 {
         return Err(format!(
-            "{id} is not closed, {open} of its edges bound only one face, so it has no inside to analyse"
+            "{id} is not closed, {open} of its edges bound only one face, so it has no inside to analyze"
         )
         .into());
     }
@@ -1718,7 +1718,7 @@ fn analyse(
             _ => "at a sharp inside corner".to_string(),
         };
         warnings.push(format!(
-            "the peak stress is {spot}, stress at a sharp inside corner or where a support ends grows as the mesh is refined, look at the colour away from it"
+            "the peak stress is {spot}, stress at a sharp inside corner or where a support ends grows as the mesh is refined, look at the color away from it"
         ));
     }
     let peaks: Vec<f64> = passes.iter().map(|p| p.1).collect();
@@ -1822,8 +1822,9 @@ mod tests {
     fn presets_ignore_case_and_take_other_spellings() {
         assert_eq!(preset("pla").unwrap().e, 3500.0);
         assert_eq!(preset("Nylon").unwrap().name, "PA12 nylon");
-        assert_eq!(preset("ALUMINUM").unwrap().name, "aluminium 6061-T6");
+        assert_eq!(preset("ALUMINUM").unwrap().name, "aluminum 6061-T6");
         assert_eq!(preset("aluminium").unwrap().yield_strength, Some(275.0));
+        assert_eq!(preset("aluminium 6061-T6").unwrap().name, "aluminum 6061-T6", "a saved study holds it");
         assert_eq!(preset(" steel ").unwrap().e, 210000.0);
         assert!(preset("unobtainium").is_none());
         assert!(material_of(Some(&json!("wood"))).unwrap_err().contains("PLA, PETG"));

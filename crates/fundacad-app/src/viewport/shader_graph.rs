@@ -255,7 +255,7 @@ pub fn set_principled(doc: &mut super::material::Doc, material: &str, key: &str,
     match principled_store(key).ok_or_else(|| format!("no material field behind {key}"))? {
         Store::Field(field) => m::set_field(doc, material, field, v),
         Store::TintDepth => m::set_tint_depth(doc, material, v),
-        Store::Colour(_) => Err(format!("{key} is a colour")),
+        Store::Colour(_) => Err(format!("{key} is a color")),
     }
 }
 

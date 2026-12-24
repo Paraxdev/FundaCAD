@@ -64,7 +64,7 @@ fn a_closed_polyline_and_a_corner_rectangle_build_the_same_plate() {
             {"op": "add", "feature": {"type": "extrude", "sketch": "sk1", "distance": 5, "operation": "new"}}
         ]}),
     );
-    assert!(text.contains("In sk1, r from corners became 20 x 10 centred at (10, 5)."), "{text}");
+    assert!(text.contains("In sk1, r from corners became 20 x 10 centered at (10, 5)."), "{text}");
     assert_eq!(
         entities(&mut mcp)[0],
         json!({"type": "rectangle", "id": "r", "width": 20.0, "height": 10.0, "x": 10.0, "y": 5.0})

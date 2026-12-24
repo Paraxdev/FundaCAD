@@ -46,7 +46,7 @@ fn texts<'a>(doc: &'a Doc, key: &str) -> impl Iterator<Item = (&'a String, &'a s
 fn write_library(doc: &mut Doc, lib: Vec<Material>) {
     let rows: Vec<Value> = lib.into_iter().map(Value::Object).collect();
     let worn = texts(doc, "bodyMaterial").next().is_some() || texts(doc, "faceMaterials").next().is_some();
-    if worn || rows != materials::starter() {
+    if worn || !materials::is_starter(&rows) {
         doc.insert("materials".into(), Value::Array(rows));
     } else {
         doc.remove("materials");
@@ -126,7 +126,7 @@ pub fn list(doc: &Doc) -> String {
     }
     let known: HashSet<&str> = lib.iter().filter_map(|m| m.get("id").and_then(Value::as_str)).collect();
     for (id, u) in worn.iter().filter(|(id, _)| !known.contains(id.as_str())) {
-        lines.push(format!("{id} is not in the library, so {} show the default grey.", wearers(u)));
+        lines.push(format!("{id} is not in the library, so {} show the default gray.", wearers(u)));
     }
     lines.push("A field that is not shown is at its default.".into());
     if !own(doc).is_empty() {
@@ -160,7 +160,7 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
         },
         ("color", _) | (_, Some(Field::Hex(_))) => match materials::as_hex(v) {
             Some(_) => Ok(None),
-            None => err(format!("`{key}` must be a colour like \"#a51321\", got {v}.")),
+            None => err(format!("`{key}` must be a color like \"#a51321\", got {v}.")),
         },
         (_, Some(Field::Num { lo, hi, .. })) => match v.as_f64().filter(|x| x.is_finite()) {
             Some(x) if x < lo || x > hi => Ok(Some(format!(
@@ -201,7 +201,7 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
 /// What each port takes: a number, a colour, a vector (from bump) or a shader (from principled).
 fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
     Some(match (kind, port) {
-        ("output", "color") | ("principled", "baseColor") => "colour",
+        ("output", "color") | ("principled", "baseColor") => "color",
         ("output", "surface") => "shader",
         ("principled", "normal") => "vector",
         ("output", "roughness" | "bump")
@@ -218,7 +218,7 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
 
 fn node_gives(kind: &str) -> &'static str {
     match kind {
-        "ramp" | "colorramp" | "rgb" => "colour",
+        "ramp" | "colorramp" | "rgb" => "color",
         "principled" => "shader",
         "bump" => "vector",
         _ => "number",
@@ -274,7 +274,7 @@ fn graph_fault(graph: &Value) -> Option<String> {
         let params = &n["params"];
         for key in ["colorA", "colorB"] {
             if kind == "ramp" && params.get(key).is_some_and(|c| materials::as_hex(c).is_none()) {
-                return Some(format!("{id} needs {key} as a colour like \"#a51321\""));
+                return Some(format!("{id} needs {key} as a color like \"#a51321\""));
             }
         }
         if kind == "colorramp" && params.get("stops").is_some_and(|s| !s.as_str().is_some_and(stops_read)) {
