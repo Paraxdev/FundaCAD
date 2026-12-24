@@ -139,7 +139,7 @@ impl Editor {
         if self.tangent_arc && self.tool == Tool::Arc {
             return t("sketch.mode.tangentArc");
         }
-        if self.gizmo.is_some() || self.gizmo_shows() {
+        if self.gizmo.is_some() || (self.gizmo_shows() && self.movable_box().is_some()) {
             return t(match self.tool {
                 Tool::Rotate => "sketch.modify.rotateIdle",
                 Tool::Scale => "sketch.modify.scaleIdle",
