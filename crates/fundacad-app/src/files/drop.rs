@@ -58,7 +58,7 @@ pub enum Goes {
     New,
 }
 
-/// The files last dragged over the window, kept after the drag ends.
+/// The files being dragged over the window.
 #[derive(Default)]
 struct Over(Vec<PathBuf>);
 
@@ -67,6 +67,12 @@ impl Global for Over {}
 /// The files dragged over the window now.
 pub fn dragged(cx: &App) -> Option<&[PathBuf]> {
     cx.try_global::<Over>().filter(|_| cx.has_active_drag()).map(|o| o.0.as_slice()).filter(|p| !p.is_empty())
+}
+
+fn forget(cx: &mut App) {
+    if cx.has_global::<Over>() {
+        cx.remove_global::<Over>();
+    }
 }
 
 /// What the hint says a drop will do, each line with its icon.
@@ -237,6 +243,17 @@ fn layer(
         })
         .on_drop(on)
         .child(frame)
+        .child(canvas(|_, _, _| (), |_, _, window, _| forget_when_over(window)).absolute().size_0())
+}
+
+/// A file drag leaves or ends as a FileDropEvent and drops as a mouse up.
+fn forget_when_over(window: &mut Window) {
+    window.on_mouse_event(|e: &FileDropEvent, _, _, cx| {
+        if matches!(e, FileDropEvent::Exited | FileDropEvent::Ended) {
+            forget(cx);
+        }
+    });
+    window.on_mouse_event(|_: &MouseUpEvent, _, _, cx| forget(cx));
 }
 
 fn card(t: &Theme, says: Says) -> Div {

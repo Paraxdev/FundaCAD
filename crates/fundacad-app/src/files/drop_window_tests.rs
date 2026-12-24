@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{point, px, Entity, ExternalPaths, FileDropEvent, TestAppContext, VisualTestContext};
+use gpui::{
+    point, px, Entity, ExternalPaths, FileDropEvent, Modifiers, MouseButton, TestAppContext, VisualTestContext,
+};
 use serde_json::{json, Value};
 
 use crate::overlay;
@@ -317,4 +319,52 @@ fn the_hint_follows_the_files_over_the_window_and_goes_with_them(app: &mut TestA
     assert_eq!(shown(cx), [false, true]);
     cx.simulate_event(FileDropEvent::Exited);
     assert_eq!(shown(cx), [false, false]);
+}
+
+/// Whether the hint is built again while a history row is dragged, after the files are gone by `ends`.
+fn hint_under_a_row_drag(
+    app: &mut TestAppContext,
+    test: &str,
+    ends: fn(&View, &mut VisualTestContext),
+) -> Option<bool> {
+    let (_, v, cx) = open(app, None)?;
+    drop_files(&[plate(test, "Lid.funda")], cx);
+    steps_reach(1, &v, cx);
+    enter(&[temp(test, "tri.stl", &stl())], cx);
+    let hint = "drop-line Adds tri.stl to Lid";
+    assert!(cx.debug_bounds(hint).is_some());
+    ends(&v, cx);
+    cx.run_until_parked();
+    let from = cx.debug_bounds("step-f1").expect("the history row").center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(from + point(px(7.), px(31.)), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| cx.has_active_drag()));
+    Some(cx.debug_bounds(hint).is_some())
+}
+
+#[gpui::test]
+fn a_row_dragged_after_the_files_left_builds_no_hint(app: &mut TestAppContext) {
+    let left = hint_under_a_row_drag(app, "left", |_, cx| cx.simulate_event(FileDropEvent::Exited));
+    assert_ne!(left, Some(true));
+}
+
+#[gpui::test]
+fn a_row_dragged_after_the_drag_ended_builds_no_hint(app: &mut TestAppContext) {
+    let ended = hint_under_a_row_drag(app, "ended", |_, cx| {
+        cx.simulate_event(FileDropEvent::Exited);
+        cx.simulate_event(FileDropEvent::Ended);
+    });
+    assert_ne!(ended, Some(true));
+}
+
+#[gpui::test]
+fn a_row_dragged_after_a_drop_builds_no_hint(app: &mut TestAppContext) {
+    let dropped = hint_under_a_row_drag(app, "dropped", |v, cx| {
+        let position = point(px(311.), px(207.));
+        cx.simulate_event(FileDropEvent::Submit { position });
+        steps_reach(2, v, cx);
+        wait("the end of the import", cx, |cx| !overlay::toasts(cx).is_empty());
+    });
+    assert_ne!(dropped, Some(true));
 }
