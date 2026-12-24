@@ -73,9 +73,8 @@ fn arrows_walk_the_grid_over_the_groups_and_stop_at_its_ends() {
     assert_eq!([go(3, Way::Down), go(3, Way::Up), go(2, Way::Down)], [5, 0, 5], "the last of a shorter row");
     assert_eq!([go(5, Way::Down), go(5, Way::Up), go(5, Way::Right)], [7, 2, 6]);
     assert_eq!([go(7, Way::Down), go(7, Way::Right)], [7, 7]);
-    let lines: Vec<_> = (0..8).map(|k| line_of(&sizes, true, k)).collect();
-    // Row, caption, row, row, caption, row: the first row of a group brings its caption into view.
-    assert_eq!(lines, [0, 1, 1, 1, 3, 3, 4, 4]);
+    let lines: Vec<_> = (0..8).map(|k| line_of(&sizes, k)).collect();
+    assert_eq!(lines, [0, 1, 1, 1, 2, 2, 3, 3]);
 }
 
 #[test]
@@ -374,4 +373,46 @@ fn the_wire_into_the_surface_cannot_lose_the_material_and_a_click_plugs_it_back(
         l
     };
     assert_eq!(links(r.graph()), links(graph()));
+}
+
+fn in_view(r: &mut Rig, tile: &Tile) -> bool {
+    let list = r.cx.debug_bounds("sp-list").unwrap();
+    let b = r.cx.debug_bounds(format!("sp-tile-{}", tile.key()).leak()).unwrap();
+    b.top() >= list.top() - px(0.5) && b.bottom() <= list.bottom() + px(0.5)
+}
+
+#[gpui::test]
+fn the_picker_opens_with_the_plugged_kind_in_view(app: &mut TestAppContext) {
+    let Some(mut r) = panel(app) else { return };
+    for kind in ["noise", "fresnel", "mix", "math"] {
+        let mut d = doc();
+        let plug = Edit::Plug { kind: kind.into(), to: "bsdf".into(), input: "baseColor".into() };
+        shader_graph::apply(&mut d, MATERIAL, &plug).unwrap();
+        r.open(d);
+        r.show_panel();
+        press("rd-plug-baseColor", r.cx);
+        r.redraw();
+        assert!(in_view(&mut r, &Tile::Kind(shader_graph::spec(kind).unwrap().kind)), "{kind}");
+        r.keys("escape");
+    }
+}
+
+#[gpui::test]
+fn the_tile_the_arrows_reach_is_always_in_view(app: &mut TestAppContext) {
+    let Some(mut r) = panel(app) else { return };
+    press("rd-plug-baseColor", r.cx);
+    let vp = r.vp.clone();
+    let mut seen = vec![];
+    for key in ["down", "up"] {
+        for _ in 0..20 {
+            let (all, active) =
+                r.cx.update(|_, cx| (super::listed(&vp, cx).unwrap().2, super::now(cx).unwrap().active));
+            let tile = all.into_iter().flat_map(|g| g.1).nth(active).unwrap();
+            assert!(in_view(&mut r, &tile), "{key} to {tile:?}");
+            seen.push(active);
+            r.keys(key);
+        }
+    }
+    assert!(seen.iter().max() > Some(&12), "{seen:?}");
+    assert_eq!(seen.last(), Some(&0));
 }

@@ -218,11 +218,17 @@ pub fn open(
     cx: &mut App,
 ) {
     let Some((g, _)) = shader_editor::graph_of(vp, material, cx) else { return };
-    let all: Vec<Tile> = tiles(&g, &what, "").into_iter().flat_map(|(_, t)| t).collect();
+    let groups = tiles(&g, &what, "");
+    let sizes: Vec<_> = groups.iter().map(|(_, t)| t.len()).collect();
+    let all: Vec<Tile> = groups.into_iter().flat_map(|(_, t)| t).collect();
     if all.is_empty() {
         return;
     }
     let on = plugged(&g, &what).and_then(|n| all.iter().position(|t| matches!(t, Tile::Kind(k) if *k == n.kind)));
+    let scroll = ScrollHandle::new();
+    if let Some(on) = on {
+        scroll.scroll_to_item(line_of(&sizes, on));
+    }
     let back = window.focused(cx);
     let input = cx.new(|cx| InputState::new(window, cx).placeholder(t_("shader.search")));
     input.update(cx, |s, cx| s.focus(window, cx));
@@ -243,7 +249,7 @@ pub fn open(
         back,
         active: on.unwrap_or(0),
         trying: false,
-        scroll: ScrollHandle::new(),
+        scroll,
         _events: events,
     })));
     cx.refresh_windows();
@@ -286,21 +292,19 @@ fn walk(vp: &Entity<Viewport>, way: Way, cx: &mut App) {
     if let Some(p) = &mut cx.global_mut::<Picker>().0 {
         p.active = step(&sizes, p.active, way);
         p.trying = true;
-        p.scroll.scroll_to_item(line_of(&sizes, groups.first().is_some_and(|g| g.0.is_empty()), p.active));
+        p.scroll.scroll_to_item(line_of(&sizes, p.active));
     }
     cx.refresh_windows();
 }
 
-/// The line of the list tile `active` is drawn in, the caption in place of the first row under it.
-fn line_of(sizes: &[usize], bare: bool, active: usize) -> usize {
+/// The line of the list tile `active` is drawn in, a caption is part of the first row under it.
+fn line_of(sizes: &[usize], active: usize) -> usize {
     let (mut line, mut first) = (0, 0);
-    for (g, n) in sizes.iter().enumerate() {
-        let captioned = usize::from(g > 0 || !bare);
+    for n in sizes {
         if active < first + n {
-            let row = (active - first) / COLS;
-            return if row == 0 { line } else { line + captioned + row };
+            return line + (active - first) / COLS;
         }
-        line += captioned + n.div_ceil(COLS);
+        line += n.div_ceil(COLS);
         first += n;
     }
     line
@@ -455,12 +459,12 @@ pub fn view(t: &Theme, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App)
     let mut lines: Vec<AnyElement> = vec![];
     let mut k = 0;
     for (group, tiles) in &groups {
-        if !group.is_empty() {
+        let mut over = (!group.is_empty()).then(|| {
             let name = if *group == "here" { t_("shader.pick.here") } else { t_(&format!("shader.group.{group}")) };
             let caption = section::look(t, Section::Caption);
             let line = div().flex_none().pt(px(S_2)).pb(px(S_1)).text_size(px(caption.text)).text_color(caption.fg);
-            lines.push(line.child(name.to_uppercase()).into_any_element());
-        }
+            line.child(name.to_uppercase())
+        });
         for row in tiles.chunks(COLS) {
             let mut line = div().flex_none().flex().gap(px(S_1)).pb(px(S_1));
             for one in row {
@@ -484,7 +488,7 @@ pub fn view(t: &Theme, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App)
                 line = line.child(tile(t, look, one, k, vp));
                 k += 1;
             }
-            lines.push(line.into_any_element());
+            lines.push(div().flex_none().flex().flex_col().children(over.take()).child(line).into_any_element());
         }
     }
     if flat.is_empty() {
