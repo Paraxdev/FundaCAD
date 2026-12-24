@@ -16,6 +16,7 @@ pub(crate) mod shader_editor;
 mod tests;
 pub(crate) mod value_field;
 
+use crate::viewport::trace::limits::{self, Side};
 use crate::viewport::trace::picture::{self as traced, Phase};
 use crate::viewport::trace::prefs::{Denoise, APERTURE_STOPS, FOCUS_BLUR_STEP};
 use crate::viewport::trace::rooms::Room;
@@ -202,7 +203,6 @@ struct DockState {
     saving: bool,
     /// Path traced is ticked, which takes effect only while the view is path traced.
     traced: bool,
-    samples: u32,
     job: Option<Job>,
 }
 
@@ -215,7 +215,6 @@ impl Default for DockState {
             references: false,
             saving: false,
             traced: true,
-            samples: traced::DEFAULT_SAMPLES,
             job: None,
         }
     }
@@ -336,8 +335,10 @@ fn trace_not_ready(cx: &mut App) {
 
 const PICTURE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
-fn start_traced((w, h): (u32, u32), samples: u32, path: std::path::PathBuf, cx: &mut App) {
-    let id = traced::start(w, h, samples);
+fn start_traced((w, h): (u32, u32), path: std::path::PathBuf, cx: &mut App) {
+    let picture = limits::current(Side::Picture);
+    let samples = picture.sample_cap;
+    let id = traced::start(w, h, picture);
     dock_state(cx).job = Some(Job { id, done: 0, total: samples, denoising: false });
     cx.refresh_windows();
     cx.spawn(async move |cx| loop {
@@ -403,12 +404,9 @@ fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
             dock_state(cx).saving = false;
             cx.refresh_windows();
             let Some(path) = picked else { return };
-            let (scale, samples) = {
-                let s = dock_state(cx);
-                (s.scale, s.samples)
-            };
+            let scale = dock_state(cx).scale;
             match v.read(cx).traced_size(f32::from(scale)) {
-                Some(size) => start_traced(size, samples, path, cx),
+                Some(size) => start_traced(size, path, cx),
                 None => trace_not_ready(cx),
             }
         });
@@ -762,10 +760,14 @@ impl Shell {
                 edit(&v, cx, |d| d.trace.bloom = b);
             }
         });
+        let denoised = limits::current(Side::View).denoise;
         let denoise = Denoise::ALL.map(|q| {
-            let v = self.viewport.clone();
-            chip(t, SharedString::from(format!("rd-denoise-{q:?}")), t_(q.key()), q == trace.denoise, true)
-                .on_click(move |_, _, cx| edit(&v, cx, |d| d.trace.denoise = q))
+            chip(t, SharedString::from(format!("rd-denoise-{q:?}")), t_(q.key()), q == denoised, true).on_click(
+                move |_, _, cx| {
+                    limits::edit(Side::View, |l| l.denoise = q);
+                    cx.refresh_windows();
+                },
+            )
         });
         let v = self.viewport.clone();
         let set_brightness: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
@@ -904,8 +906,8 @@ impl Shell {
         let state = cx.try_global::<DockState>();
         let (scale, edges, references, saving) =
             state.map_or((2, false, false, false), |s| (s.scale, s.edges, s.references, s.saving));
-        let (wanted, samples, job) =
-            state.map_or((true, traced::DEFAULT_SAMPLES, None), |s| (s.traced, s.samples, s.job));
+        let (wanted, job) = state.map_or((true, None), |s| (s.traced, s.job));
+        let samples = limits::current(Side::Picture).sample_cap;
         let traced_size = self.viewport.read(cx).traced_size(f32::from(scale));
         let can_trace = path_traced(&self.viewport, cx) || job.is_some();
         let traced = (wanted && can_trace) || job.is_some();
@@ -953,7 +955,7 @@ impl Shell {
             let chips_row = traced::SAMPLES.map(|n| {
                 chip(t, ("rd-samples", n as usize), n.to_string(), n == samples, idle).when(idle, |c| {
                     c.on_click(move |_, _, cx| {
-                        dock_state(cx).samples = n;
+                        limits::edit(Side::Picture, |l| l.sample_cap = n);
                         cx.refresh_windows();
                     })
                 })

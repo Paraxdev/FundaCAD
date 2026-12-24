@@ -33,7 +33,7 @@ use crate::ui::{
 use crate::viewport::dwell;
 use crate::viewport::look::Tangent;
 use crate::viewport::studio::{BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
-use crate::viewport::trace::limits::{self, Limit};
+use crate::viewport::trace::limits::{self, Limit, Side};
 use crate::viewport::trace::prefs::{Denoise, TracePrefs, TracerPref};
 use crate::viewport::trace::rooms::Room;
 
@@ -697,6 +697,7 @@ impl PrefsWindow {
         if self.limits.is_empty() {
             self.limits = Limit::ALL
                 .into_iter()
+                .filter(|k| CARDS.contains(k))
                 .map(|k| {
                     let input = cx.new(|cx| {
                         let s = InputState::new(window, cx);
@@ -710,8 +711,8 @@ impl PrefsWindow {
                         if !matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                             return;
                         }
-                        limits::commit(k, &input.read(cx).value());
-                        let text = k.text(&limits::current());
+                        limits::commit(Side::View, k, &input.read(cx).value());
+                        let text = k.text(&limits::current(Side::View));
                         input.update(cx, |s, cx| s.set_value(text, window, cx));
                         cx.refresh_windows();
                     });
@@ -743,7 +744,7 @@ impl PrefsWindow {
         if locked {
             cards.push(wide(prefs_card::warning(t_, t("prefs.experimental.locked"))));
         }
-        let now = limits::current();
+        let now = limits::current(Side::View);
         for (k, input) in self.limit_inputs(window, cx) {
             let key = k.id();
             let text = k.text(&now);
@@ -780,15 +781,13 @@ impl PrefsWindow {
             .hint(h);
             cards.push(if locked { cell(off(card)) } else { cell(card) });
         }
-        cards.extend(denoise_cards(&now, locked, cx));
+        cards.extend(denoise_cards(&now, locked));
         let reset = Button::new("prefs-experimental-reset", t("prefs.experimental.reset")).variant(Variant::Secondary);
-        let quality = TracePrefs::default().denoise;
-        cards.push(if locked || (!limits::changed() && denoise_quality(cx) == quality) {
+        cards.push(if locked || !limits::changed(Side::View) {
             wide(off(div().flex().child(reset)))
         } else {
             wide(div().flex().child(reset.on_click(move |_, _, cx| {
-                limits::reset();
-                edit_trace(cx, |p| p.denoise = quality);
+                limits::reset(Side::View);
                 cx.refresh_windows();
             })))
         });
@@ -1062,22 +1061,41 @@ fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool) -> St
         .child(label)
 }
 
+/// The limits with a card here.
+const CARDS: [Limit; 10] = [
+    Limit::SampleCap,
+    Limit::Bounces,
+    Limit::Firefly,
+    Limit::TraceScale,
+    Limit::DiffuseBounces,
+    Limit::GlossyBounces,
+    Limit::TransmissionBounces,
+    Limit::FireflyDirect,
+    Limit::RouletteStart,
+    Limit::DenoiseStrength,
+];
+
 /// The denoiser, its quality and its guides, beside the numeric limits.
-fn denoise_cards(now: &limits::Limits, locked: bool, cx: &App) -> Vec<AnyElement> {
-    use fundacad_tracer::Engine;
-    let quality = denoise_quality(cx);
+fn denoise_cards(now: &limits::Limits, locked: bool) -> Vec<AnyElement> {
+    use fundacad_tracer::{Engine, Guides};
     let engines = [Engine::Auto, Engine::Funda, Engine::Filter, Engine::Oidn];
     let engines = engines.map(|e| (e, t(&format!("prefs.experimental.denoiser.{}", engine_id(e))))).to_vec();
     // Four long labels overflow a segmented row and clip the last choice.
     let engine = select("prefs-x-denoiser", engines, &now.denoiser, |e, _, cx| {
-        limits::set_denoiser(e);
+        limits::edit(Side::View, |l| l.denoiser = e);
         cx.refresh_windows();
     });
     let qualities = Denoise::ALL.map(|q| (q, t(q.key())));
-    let quality = seg("prefs-x-denoise-quality", qualities, quality, |q, _, cx| edit_trace(cx, |p| p.denoise = q));
-    let guides = [(true, t("prefs.experimental.denoiseGuides.on")), (false, t("prefs.experimental.denoiseGuides.off"))];
-    let guides = seg("prefs-x-denoise-guides", guides, now.denoise_guides, |on, _, cx| {
-        limits::set_guides(on);
+    let quality = seg("prefs-x-denoise-quality", qualities, now.denoise, |q, _, cx| {
+        limits::edit(Side::View, |l| l.denoise = q);
+        cx.refresh_windows();
+    });
+    let guides = [
+        (Guides::ColorNormal, t("prefs.experimental.denoiseGuides.on")),
+        (Guides::None, t("prefs.experimental.denoiseGuides.off")),
+    ];
+    let guides = seg("prefs-x-denoise-guides", guides, now.guides, |g, _, cx| {
+        limits::edit(Side::View, |l| l.guides = g);
         cx.refresh_windows();
     });
     let card = |id: &'static str, key: &str, control: AnyElement| {
@@ -1095,12 +1113,6 @@ fn denoise_cards(now: &limits::Limits, locked: bool, cx: &App) -> Vec<AnyElement
         card("pc-x-denoise-quality", "denoiseQuality", quality.into_any_element()),
         card("pc-x-denoise-guides", "denoiseGuides", guides.into_any_element()),
     ]
-}
-
-fn denoise_quality(cx: &App) -> Denoise {
-    crate::files::current(cx)
-        .map(|f| f.read(cx).viewport().read(cx).display().trace.denoise)
-        .unwrap_or_else(|| TracePrefs::load().denoise)
 }
 
 fn engine_id(e: fundacad_tracer::Engine) -> &'static str {

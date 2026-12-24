@@ -179,6 +179,19 @@ pub struct Look {
     pub ground: Option<Ground>,
     /// Scene lights, sampled beside the discs and the map.
     pub lamps: crate::lamps::Lamps,
+    /// Which run of random numbers the paths take, at most MAX_SEED.
+    pub seed: u32,
+    /// Plain random numbers in place of the blue noise. The software adapter always takes them.
+    pub random_pattern: bool,
+}
+
+/// How samples are spread over the picture, apart from their count.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sampling {
+    /// The relative error at which a tile slows down, 0 to take every sample everywhere.
+    pub noise_limit: f32,
+    /// The samples every tile takes before it is judged.
+    pub fewest: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
@@ -258,9 +271,14 @@ impl Default for Look {
             environment_behind: false,
             ground: None,
             lamps: Default::default(),
+            seed: 0,
+            random_pattern: false,
         }
     }
 }
+
+/// The uniform holds twice the seed as a float, exact up to 2^24.
+pub const MAX_SEED: u32 = 999_999;
 
 /// The relative error of a tile's mean adaptive sampling slows a tile down at, for Standard and High.
 pub const ADAPTIVE_TARGET: f32 = 0.01;
@@ -335,6 +353,9 @@ pub struct Tracer {
     env: EnvMap,
     blue: wgpu::TextureView,
     adaptive: bool,
+    /// Set, it takes the place of `adaptive` and of what the quality implies.
+    sampling: Option<Sampling>,
+    keep_guides: bool,
     emitters: upload::Emitters,
     caustics: photons::Caustics,
     /// World box of the visible bodies, min and max.
@@ -371,6 +392,8 @@ pub struct Tracer {
     quality: Quality,
     tuning: Tuning,
     job: Option<Job>,
+    early_from: u32,
+    early: Early,
     denoise_error: Option<String>,
     fault: Arc<Mutex<Fault>>,
     buffer_limit: u64,
@@ -414,6 +437,15 @@ type FrameKey = (u64, u32, (u32, u32));
 struct Job {
     key: FrameKey,
     rx: mpsc::Receiver<Result<Denoised, String>>,
+}
+
+/// The denoise shown while the samples still come: the newest result and the one under way.
+#[derive(Default)]
+struct Early {
+    job: Option<mpsc::Receiver<Result<Denoised, String>>>,
+    /// The samples the newest was started at.
+    at: u32,
+    shown: Option<(Denoised, Vec<u8>, Option<Bloom>)>,
 }
 
 /// Every adapter of `backends`, from one instance at a time. Note: two
@@ -657,6 +689,8 @@ impl Tracer {
             quality: Quality::default(),
             tuning: Tuning::default(),
             job: None,
+            early_from: 0,
+            early: Early::default(),
             denoise_error: None,
             fault,
             buffer_limit,
@@ -665,6 +699,8 @@ impl Tracer {
             funda: std::sync::OnceLock::new(),
             blue,
             adaptive: false,
+            sampling: None,
+            keep_guides: false,
         };
         t.resize(64, 64);
         Ok(t)
@@ -755,7 +791,12 @@ impl Tracer {
     }
 
     pub fn set_cap(&mut self, cap: u32) {
+        let done = self.done();
         self.cap = cap.max(1);
+        // The frame held was not denoised, as the samples were still coming when it was made.
+        if !done && self.done() {
+            self.held = None;
+        }
     }
 
     pub fn set_camera(&mut self, c: Camera) {
@@ -842,6 +883,7 @@ impl Tracer {
         }
         self.sample = 0;
         self.row0 = 0;
+        self.early = Early::default();
         self.coarse_out = false;
         self.spent = Duration::ZERO;
         self.clear_accum();
@@ -891,7 +933,46 @@ impl Tracer {
         }
     }
 
+    /// How the samples are spread, whatever the denoise quality is. The samples held stay.
+    pub fn set_sampling(&mut self, s: Sampling) {
+        if self.sampling == Some(s) {
+            return;
+        }
+        let guided = self.guided();
+        self.sampling = Some(s);
+        self.job = None;
+        self.held = None;
+        if !guided && self.guided() {
+            self.reset();
+        }
+    }
+
+    /// Keeps the guides with the denoise off too, so turning it on needs no new samples.
+    pub fn set_keep_guides(&mut self, on: bool) {
+        let guided = self.guided();
+        self.keep_guides = on;
+        if !guided && self.guided() {
+            self.reset();
+        }
+    }
+
+    /// Whether each sample adds to the guides, a running mean that has to start with the first one.
+    pub(super) fn guided(&self) -> bool {
+        self.quality != Quality::Off || self.keep_guides || self.adaptive()
+    }
+
+    /// Denoises from `sample` on while the samples still come, again at each doubling, 0 to wait for the cap.
+    pub fn set_early_denoise(&mut self, sample: u32) {
+        if self.early_from != sample {
+            self.early_from = sample;
+            self.early = Early::default();
+        }
+    }
+
     pub fn adaptive(&self) -> bool {
+        if let Some(s) = self.sampling {
+            return s.noise_limit > 0.0;
+        }
         self.quality != Quality::Off && (self.adaptive || self.quality == Quality::High)
     }
 
@@ -900,6 +981,9 @@ impl Tracer {
     pub(super) fn adaptive_target(&self, guides: bool) -> (f32, f32, f32) {
         if !guides || !self.adaptive() {
             return (0.0, 0.0, 0.0);
+        }
+        if let Some(s) = self.sampling {
+            return (s.noise_limit, s.fewest.max(1) as f32, ADAPTIVE_FULL);
         }
         let target = if self.quality == Quality::High { ADAPTIVE_FINE } else { ADAPTIVE_TARGET };
         (target, ADAPTIVE_FROM as f32, ADAPTIVE_FULL)
@@ -911,10 +995,10 @@ impl Tracer {
         if q == self.quality {
             return;
         }
-        let guided = self.quality != Quality::Off;
+        let guided = self.guided();
         self.quality = q;
         self.job = None;
-        // The guides are a running mean over the samples, none were kept while the denoise was off.
+        self.early = Early::default();
         if !guided {
             self.reset();
         }
@@ -929,6 +1013,7 @@ impl Tracer {
         }
         self.tuning = t;
         self.job = None;
+        self.early = Early::default();
         self.held = None;
     }
 
@@ -977,6 +1062,7 @@ impl Tracer {
             // The software adapter's kernel has no blue noise, see trace_source.
             let smooth = full
                 && !self.cpu
+                && !self.look.random_pattern
                 && !glass
                 && self.sample >= STRATIFIED_FROM
                 && (y.saturating_sub(1)..(y + 2).min(h))
@@ -1012,6 +1098,13 @@ impl Tracer {
         if self.quality == Quality::Off {
             return;
         }
+        match self.spawn_denoise() {
+            Ok(rx) => self.job = Some(Job { key: self.key(), rx }),
+            Err(e) => self.denoise_error = Some(e),
+        }
+    }
+
+    fn spawn_denoise(&self) -> Result<mpsc::Receiver<Result<Denoised, String>>, String> {
         let input = self.denoise_input();
         let (tx, rx) = mpsc::channel();
         let quality = self.quality;
@@ -1028,10 +1121,41 @@ impl Tracer {
             };
             let _ = tx.send(Ok(d));
         });
-        match spawned {
-            Ok(_) => self.job = Some(Job { key: self.key(), rx }),
-            Err(e) => self.denoise_error = Some(e.to_string()),
+        spawned.map(|_| rx).map_err(|e| e.to_string())
+    }
+
+    /// The newest early denoise at the current bloom, None before the first. Starts the next one when it is due.
+    fn early_frame(&mut self) -> Option<Vec<u8>> {
+        if self.early_from == 0 || self.quality == Quality::Off || self.moving {
+            return None;
         }
+        match self.early.job.as_ref().map(|rx| rx.try_recv()) {
+            Some(Ok(Ok(d))) => {
+                self.early.job = None;
+                if d.plain.len() == (self.w * self.h * 4) as usize {
+                    self.early.shown = Some((d, Vec::new(), None));
+                }
+            }
+            Some(Ok(Err(_)) | Err(mpsc::TryRecvError::Disconnected)) => self.early.job = None,
+            Some(Err(mpsc::TryRecvError::Empty)) | None => {}
+        }
+        let due = self.early_from.max(self.early.at.saturating_mul(2));
+        if self.early.job.is_none() && !self.done() && self.sample >= due {
+            self.early.at = self.sample;
+            self.early.job = self.spawn_denoise().ok();
+        }
+        let (d, mut pixels, bloom) = self.early.shown.take()?;
+        if pixels.is_empty() || bloom != self.bloom {
+            pixels = if self.bloom.is_some() {
+                self.queue.write_buffer(&self.hdr, 0, bytes(&d.hdr));
+                self.resolve_from(true)
+            } else {
+                d.plain.clone()
+            };
+        }
+        let out = pixels.clone();
+        self.early.shown = Some((d, pixels, self.bloom));
+        Some(out)
     }
 
     /// Takes a finished denoise into the held frame without tracing, for a

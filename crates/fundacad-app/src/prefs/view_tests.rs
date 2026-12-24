@@ -161,14 +161,14 @@ fn escape_closes_the_open_rendering_mode_list_before_preferences() {
 
 #[test]
 fn the_experimental_limits_show_what_is_stored() {
-    use crate::viewport::trace::limits::{self, Limit};
+    use crate::viewport::trace::limits::{self, Limit, Side};
     let mut app = TestAppContext::single();
     app.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
     });
     let (_host, cx) = app.add_window_view(|_, _| Host);
-    limits::set(Limit::Bounces, 9.0);
+    limits::set(Side::View, Limit::Bounces, 9.0);
     cx.update(|window, cx| open_at(Page::Experimental, window, cx));
     assert!(shows(cx, "prefs-x-sampleCap"));
     assert!(!shows(cx, "prefs-x-batterySampleCap"), "no battery cap without a battery reading");
@@ -205,13 +205,13 @@ fn the_experimental_limits_show_what_is_stored() {
     });
     assert!(shows(cx, "prefs-experimental-reset"));
     press(cx, "prefs-experimental-reset");
-    assert_eq!(limits::current(), limits::DEFAULT, "Reset clears a changed limit");
+    assert_eq!(limits::current(Side::View), limits::DEFAULT, "Reset clears a changed limit");
     assert!(shows(cx, "prefs-x-bounces"));
     assert_eq!(shown(cx)[1].1, "6", "a field not being typed in follows the stored value");
-    crate::settings::write(limits::KEY, &serde_json::json!({ "envWidth": 4096 }));
+    crate::settings::write(Side::View.key(), &serde_json::json!({ "envWidth": 4096 }));
     press(cx, "prefs-experimental-reset");
     assert_eq!(
-        crate::settings::read::<serde_json::Value>(limits::KEY),
+        crate::settings::read::<serde_json::Value>(Side::View.key()),
         Some(serde_json::json!({ "envWidth": 4096 })),
         "with nothing changed Reset does nothing"
     );

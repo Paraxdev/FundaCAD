@@ -1,6 +1,5 @@
-use super::picture::{
-    fraction, is_current, stall_slices, stalled_after, traced_size, DEFAULT_SAMPLES, PICTURE_PIXELS, SAMPLES,
-};
+use super::limits::{Limits, Side};
+use super::picture::{fraction, is_current, seeded, stall_slices, stalled_after, traced_size, PICTURE_PIXELS, SAMPLES};
 use super::picture_state_ready;
 use super::state::TraceState;
 
@@ -9,7 +8,16 @@ const GIB: u64 = 1 << 30;
 #[test]
 fn the_samples_are_fundacad_1s_with_256_picked() {
     assert_eq!(SAMPLES, [64, 256, 1024]);
-    assert!(SAMPLES.contains(&DEFAULT_SAMPLES));
+    assert!(SAMPLES.contains(&Side::Picture.defaults().sample_cap));
+}
+
+#[test]
+fn a_picture_takes_a_seed_of_its_own_only_when_asked() {
+    let l = Limits { seed: 41, ..Side::Picture.defaults() };
+    assert_eq!(seeded(l, 7_000_123), l);
+    let new = Limits { new_seed: true, ..l };
+    assert_eq!(seeded(new, 7_000_123), Limits { seed: 123, ..new });
+    assert!(seeded(new, u64::MAX).seed <= fundacad_tracer::MAX_SEED);
 }
 
 #[test]

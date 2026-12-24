@@ -1,11 +1,43 @@
-//! FundaCAD 1's Experimental limits (experimentalPrefs.ts) that the FundaCAD 2 tracer has a counterpart for, kept as
-//! one object under `experimental` in settings.json holding only the fields changed from their defaults.
+//! The path tracer's values, one set for the view and one for a saved picture, each an object in settings.json holding
+//! only the fields changed from their defaults. Until a side is first stored it reads what older versions kept for
+//! both, FundaCAD 1's `experimental` limits and `denoise`.
 
+use super::prefs::Denoise;
 use crate::settings;
-use fundacad_tracer::{Engine, Tuning};
-use serde_json::{Map, Value};
+use fundacad_tracer::{Engine, Guides, Sampling, Tuning};
+use serde_json::{json, Map, Value};
 
-pub const KEY: &str = "experimental";
+const OLD_KEY: &str = "experimental";
+const OLD_DENOISE_KEY: &str = "denoise";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    View,
+    Picture,
+}
+
+impl Side {
+    pub fn key(self) -> &'static str {
+        match self {
+            Side::View => "tracerView",
+            Side::Picture => "tracerPicture",
+        }
+    }
+
+    pub fn defaults(self) -> Limits {
+        match self {
+            Side::View => DEFAULT,
+            Side::Picture => Limits { denoise: Denoise::High, noise_on: true, ..DEFAULT },
+        }
+    }
+
+    pub fn other(self) -> Side {
+        match self {
+            Side::View => Side::Picture,
+            Side::Picture => Side::View,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Limits {
@@ -28,8 +60,21 @@ pub struct Limits {
     /// How much of the denoised picture replaces the raw samples, 0 to 1.
     pub denoise_strength: f32,
     pub denoiser: Engine,
-    /// Albedo and normal guide the denoise.
-    pub denoise_guides: bool,
+    pub guides: Guides,
+    pub denoise: Denoise,
+    /// Whether tiles slow down once their relative error is under `noise_limit`, after `fewest` samples.
+    pub noise_on: bool,
+    pub noise_limit: f32,
+    pub fewest: u32,
+    /// Seconds after which it stops with the samples it has, 0 for none.
+    pub time_limit: u32,
+    /// The view's: the sample the denoise starts at while more still come, 0 to wait for the last one.
+    pub denoise_start: u32,
+    pub seed: u32,
+    /// The picture's: each one takes a seed of its own.
+    pub new_seed: bool,
+    /// Plain random numbers in place of the blue noise.
+    pub random_pattern: bool,
 }
 
 const MAX_BOUNCES: u32 = fundacad_tracer::MAX_BOUNCES;
@@ -46,15 +91,25 @@ pub const DEFAULT: Limits = Limits {
     roulette_start: 3,
     denoise_strength: 1.0,
     denoiser: Engine::Auto,
-    denoise_guides: true,
+    guides: Guides::ColorNormal,
+    denoise: Denoise::Standard,
+    noise_on: false,
+    noise_limit: 0.005,
+    fewest: 8,
+    time_limit: 0,
+    denoise_start: 0,
+    seed: 0,
+    new_seed: false,
+    random_pattern: false,
 };
-
-pub const DENOISER_KEY: &str = "denoiser";
-pub const GUIDES_KEY: &str = "denoiseGuides";
 
 impl Limits {
     pub fn tuning(&self) -> Tuning {
-        Tuning { engine: self.denoiser, guides: self.denoise_guides, strength: self.denoise_strength }
+        Tuning { engine: self.denoiser, guides: self.guides, strength: self.denoise_strength }
+    }
+
+    pub fn sampling(&self) -> Sampling {
+        Sampling { noise_limit: if self.noise_on { self.noise_limit } else { 0.0 }, fewest: self.fewest }
     }
 }
 
@@ -70,10 +125,15 @@ pub enum Limit {
     FireflyDirect,
     RouletteStart,
     DenoiseStrength,
+    Noise,
+    FewestSamples,
+    Time,
+    DenoiseStart,
+    Seed,
 }
 
 impl Limit {
-    pub const ALL: [Limit; 10] = [
+    pub const ALL: [Limit; 15] = [
         Limit::SampleCap,
         Limit::Bounces,
         Limit::Firefly,
@@ -84,6 +144,11 @@ impl Limit {
         Limit::FireflyDirect,
         Limit::RouletteStart,
         Limit::DenoiseStrength,
+        Limit::Noise,
+        Limit::FewestSamples,
+        Limit::Time,
+        Limit::DenoiseStart,
+        Limit::Seed,
     ];
 
     /// FundaCAD 1's field name, also the i18n key's.
@@ -99,6 +164,11 @@ impl Limit {
             Limit::FireflyDirect => "fireflyDirect",
             Limit::RouletteStart => "rouletteStart",
             Limit::DenoiseStrength => "denoiseStrength",
+            Limit::Noise => "noiseLimit",
+            Limit::FewestSamples => "fewestSamples",
+            Limit::Time => "timeLimit",
+            Limit::DenoiseStart => "denoiseStart",
+            Limit::Seed => "seed",
         }
     }
 
@@ -113,6 +183,11 @@ impl Limit {
             Limit::FireflyDirect => (0.0, 1000.0),
             Limit::RouletteStart => (1.0, MAX_BOUNCES as f64),
             Limit::DenoiseStrength => (0.0, 1.0),
+            Limit::Noise => (0.0001, 1.0),
+            Limit::FewestSamples => (1.0, 65536.0),
+            Limit::Time => (0.0, 86400.0),
+            Limit::DenoiseStart => (0.0, 65536.0),
+            Limit::Seed => (0.0, fundacad_tracer::MAX_SEED as f64),
         }
     }
 
@@ -125,6 +200,10 @@ impl Limit {
                 | Limit::GlossyBounces
                 | Limit::TransmissionBounces
                 | Limit::RouletteStart
+                | Limit::FewestSamples
+                | Limit::Time
+                | Limit::DenoiseStart
+                | Limit::Seed
         )
     }
 
@@ -150,6 +229,11 @@ impl Limit {
             Limit::FireflyDirect => l.firefly_direct as f64,
             Limit::RouletteStart => l.roulette_start as f64,
             Limit::DenoiseStrength => l.denoise_strength as f64,
+            Limit::Noise => l.noise_limit as f64,
+            Limit::FewestSamples => l.fewest as f64,
+            Limit::Time => l.time_limit as f64,
+            Limit::DenoiseStart => l.denoise_start as f64,
+            Limit::Seed => l.seed as f64,
         }
     }
 
@@ -165,6 +249,11 @@ impl Limit {
             Limit::FireflyDirect => l.firefly_direct = v as f32,
             Limit::RouletteStart => l.roulette_start = v as u32,
             Limit::DenoiseStrength => l.denoise_strength = v as f32,
+            Limit::Noise => l.noise_limit = v as f32,
+            Limit::FewestSamples => l.fewest = v as u32,
+            Limit::Time => l.time_limit = v as u32,
+            Limit::DenoiseStart => l.denoise_start = v as u32,
+            Limit::Seed => l.seed = v as u32,
         }
     }
 
@@ -194,89 +283,126 @@ impl Limit {
     }
 }
 
-/// Untrusted JSON narrowed field by field, a missing or garbage field left at its default.
-pub fn from_value(v: Option<&Value>) -> Limits {
-    let mut out = DEFAULT;
+fn read<T: serde::de::DeserializeOwned>(o: &Map<String, Value>, key: &str, into: &mut T) {
+    if let Some(v) = o.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()) {
+        *into = v;
+    }
+}
+
+/// Untrusted JSON narrowed field by field over `base`, a missing or garbage field left as it is there.
+pub fn from_value(v: Option<&Value>, base: Limits) -> Limits {
+    let mut out = base;
     let Some(Value::Object(o)) = v else { return out };
     for k in Limit::ALL {
         if let Some(n) = o.get(k.id()).and_then(Value::as_f64).and_then(|n| k.narrow(n)) {
             k.put(&mut out, n);
         }
     }
-    if let Some(e) = o.get(DENOISER_KEY).and_then(|v| serde_json::from_value::<Engine>(v.clone()).ok()) {
-        out.denoiser = e;
+    read(o, "denoiser", &mut out.denoiser);
+    // Older versions stored whether both guides were on.
+    match o.get("denoiseGuides") {
+        Some(Value::Bool(on)) => out.guides = if *on { Guides::ColorNormal } else { Guides::None },
+        _ => read(o, "denoiseGuides", &mut out.guides),
     }
-    if let Some(g) = o.get(GUIDES_KEY).and_then(Value::as_bool) {
-        out.denoise_guides = g;
-    }
+    read(o, "denoise", &mut out.denoise);
+    read(o, "noiseOn", &mut out.noise_on);
+    read(o, "newSeed", &mut out.new_seed);
+    read(o, "randomPattern", &mut out.random_pattern);
     out
 }
 
-/// The stored limits. Safe mode's store holds none, so it runs on the defaults as FundaCAD 1's did.
-pub fn current() -> Limits {
-    from_value(settings::read::<Value>(KEY).as_ref())
+/// Every field of `l` by its key in settings.json.
+fn fields(l: &Limits) -> Vec<(&'static str, Value)> {
+    let number = |k: Limit| {
+        let v = k.get(l);
+        (k.id(), if k.whole() { json!(v as u64) } else { json!(v) })
+    };
+    let mut out: Vec<_> = Limit::ALL.into_iter().map(number).collect();
+    out.extend([
+        ("denoiser", json!(l.denoiser)),
+        ("denoiseGuides", json!(l.guides)),
+        ("denoise", json!(l.denoise)),
+        ("noiseOn", json!(l.noise_on)),
+        ("newSeed", json!(l.new_seed)),
+        ("randomPattern", json!(l.random_pattern)),
+    ]);
+    out
 }
 
-fn stored() -> Map<String, Value> {
-    match settings::read::<Value>(KEY) {
+/// What older versions kept for both sides. A stored Standard says nothing of the picture, as they wrote it with every
+/// other render preference and cleaned a picture at High whatever it was.
+fn carried_over(side: Side) -> Limits {
+    let mut l = from_value(settings::read::<Value>(OLD_KEY).as_ref(), side.defaults());
+    match settings::read::<Denoise>(OLD_DENOISE_KEY) {
+        Some(Denoise::Off) => l.denoise = Denoise::Off,
+        // High always took the noise limit.
+        Some(Denoise::High) => (l.denoise, l.noise_on) = (Denoise::High, true),
+        Some(Denoise::Standard) | None => {}
+    }
+    l
+}
+
+/// The stored values of `side`. Safe mode's store holds none, so it runs on the defaults as FundaCAD 1's did.
+pub fn current(side: Side) -> Limits {
+    match settings::read::<Value>(side.key()) {
+        Some(v) => from_value(Some(&v), side.defaults()),
+        None => carried_over(side),
+    }
+}
+
+/// Stores the fields of `l` changed from their defaults. Fields this build does not know stay as they were.
+pub fn store(side: Side, l: &Limits) {
+    let mut o = match settings::read::<Value>(side.key()) {
         Some(Value::Object(o)) => o,
         _ => Map::new(),
+    };
+    for ((key, v), (_, default)) in fields(l).into_iter().zip(fields(&side.defaults())) {
+        if v == default {
+            o.remove(key);
+        } else {
+            o.insert(key.to_string(), v);
+        }
+    }
+    settings::write(side.key(), &Value::Object(o));
+}
+
+pub fn edit(side: Side, f: impl FnOnce(&mut Limits)) {
+    let was = current(side);
+    let mut l = was;
+    f(&mut l);
+    if l != was {
+        store(side, &l);
     }
 }
 
-/// Stores `v` for `k`, narrowed, returning the value kept. Only a field changed from its default is kept, as
-/// FundaCAD 1 stored them, and fields this build has no card for, such as FundaCAD 1's envWidth, stay as they were.
-pub fn set(k: Limit, v: f64) -> Option<f64> {
+/// Stores `v` for `k`, narrowed, returning the value kept.
+pub fn set(side: Side, k: Limit, v: f64) -> Option<f64> {
     let v = k.narrow(v)?;
-    let mut o = stored();
-    if v == k.get(&DEFAULT) {
-        o.remove(k.id());
-    } else {
-        let n = if k.whole() { serde_json::json!(v as u64) } else { serde_json::json!(v) };
-        o.insert(k.id().to_string(), n);
-    }
-    settings::write(KEY, &Value::Object(o));
+    edit(side, |l| k.put(l, v));
     Some(v)
-}
-
-/// Stores the denoiser, only when it is not the default.
-pub fn set_denoiser(e: Engine) {
-    let mut o = stored();
-    if e == DEFAULT.denoiser {
-        o.remove(DENOISER_KEY);
-    } else {
-        o.insert(DENOISER_KEY.to_string(), serde_json::json!(e));
-    }
-    settings::write(KEY, &Value::Object(o));
-}
-
-/// Stores whether the denoise takes the albedo and normal guides, only when it is not the default.
-pub fn set_guides(on: bool) {
-    let mut o = stored();
-    if on == DEFAULT.denoise_guides {
-        o.remove(GUIDES_KEY);
-    } else {
-        o.insert(GUIDES_KEY.to_string(), Value::Bool(on));
-    }
-    settings::write(KEY, &Value::Object(o));
 }
 
 /// What was typed into `k`'s field, stored when it reads as a value other than the current one. Returns the value
 /// written.
-pub fn commit(k: Limit, typed: &str) -> Option<f64> {
-    let now = k.get(&current());
-    k.parse(typed).filter(|v| *v != now).and_then(|v| set(k, v))
+pub fn commit(side: Side, k: Limit, typed: &str) -> Option<f64> {
+    let now = k.get(&current(side));
+    k.parse(typed).filter(|v| *v != now).and_then(|v| set(side, k, v))
 }
 
-/// Clears the limits this build has a card for, leaving any other stored field alone.
-pub fn reset() {
-    let mut o = stored();
-    let keys = Limit::ALL.iter().map(|k| k.id()).chain([DENOISER_KEY, GUIDES_KEY]);
-    if keys.fold(false, |any, k| o.remove(k).is_some() || any) {
-        settings::write(KEY, &Value::Object(o));
-    }
+pub fn reset(side: Side) {
+    store(side, &side.defaults());
 }
 
-pub fn changed() -> bool {
-    current() != DEFAULT
+/// Takes the other side's values, but for the ones only `to` has.
+#[cfg_attr(not(test), expect(dead_code))]
+pub fn copy_to(to: Side) {
+    let from = current(to.other());
+    edit(to, |l| {
+        let own = *l;
+        *l = Limits { trace_scale: own.trace_scale, denoise_start: own.denoise_start, new_seed: own.new_seed, ..from };
+    });
+}
+
+pub fn changed(side: Side) -> bool {
+    current(side) != side.defaults()
 }

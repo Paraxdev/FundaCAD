@@ -99,7 +99,8 @@ struct Sent {
     camera: Option<fundacad_tracer::Camera>,
     look: Option<fundacad_tracer::Look>,
     room: Option<feed::Lighting>,
-    denoise: Option<(prefs::Denoise, fundacad_tracer::Tuning)>,
+    denoise: Option<worker::Denoising>,
+    time_limit: Option<u32>,
     bloom: Option<Option<fundacad_tracer::Bloom>>,
     cap: Option<u32>,
     size: Option<(u32, u32)>,
@@ -260,6 +261,7 @@ impl Host {
         self.hold = hold;
         let frame = self.current();
         let still_ms = now - self.moved_at;
+        let cap = state::cap(v.limits.sample_cap);
         let inputs = Inputs {
             pathtraced: v.pathtraced && avail::get() == avail::Avail::Ready,
             visible: true,
@@ -271,8 +273,9 @@ impl Host {
             still_ms,
             dragging: v.dragging,
             editing: now - self.edited_at < STILL_MS,
-            samples: frame.as_ref().map_or(0, |f| f.samples),
-            cap: state::cap(v.limits.sample_cap),
+            // A settled frame under the cap stopped at the time limit.
+            samples: frame.as_ref().map_or(0, |f| if f.settled { cap } else { f.samples }),
+            cap,
         };
         let s = state::trace_state(&inputs);
         self.state = s;
@@ -364,10 +367,15 @@ impl Host {
         }
         // Denoise and bloom keep the samples, so they keep the mark and the picture up.
         let mut kept = false;
-        let denoise = (v.prefs.denoise, v.limits.tuning());
+        let denoise = worker::Denoising::of(&v.limits);
         if self.sent.denoise != Some(denoise) {
             self.sent.denoise = Some(denoise);
-            out.push(Cmd::Denoise(denoise.0.quality(), denoise.1));
+            out.push(Cmd::Denoise(denoise));
+            kept = true;
+        }
+        if self.sent.time_limit != Some(v.limits.time_limit) {
+            self.sent.time_limit = Some(v.limits.time_limit);
+            out.push(Cmd::TimeLimit(v.limits.time_limit));
             kept = true;
         }
         let cap = state::cap(v.limits.sample_cap);

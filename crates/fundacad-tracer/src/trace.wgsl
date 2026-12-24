@@ -33,7 +33,7 @@ struct U {
   // the ground's centre, height and half its side
   ground0: vec4f,
   // x 1 when camera rays show its shadow, y the map's luminance irradiance on
-  // it, z the gradient's when no map is held
+  // it, z the gradient's when no map is held, w twice the seed, one more without the blue noise
   ground1: vec4f,
   // lamps, the chance a light sample after the emitters picks one as f32 bits, the subsurface walk's step cap and the
   // scene's diagonal as f32 bits (0 when it holds nothing)
@@ -157,10 +157,14 @@ fn sobol2(i0: u32) -> u32 {
 }
 // Sample n of the pixel at px, all BLUE_DIMS at once so rnd() only indexes them.
 fn blue_set(px: vec2u, n: u32) {
+  let run = u32(u.ground1.w);
+  if ((run & 1u) != 0u) { return; }
+  // Seed 0 leaves every hash and the texture's place as they are.
+  let turn = select(0u, pcg(run), run != 0u);
   for (var pair = 0u; pair < BLUE_DIMS / 2u; pair++) {
-    let ps = pcg(pair + 0x632be5abu);
+    let ps = pcg(pair + 0x632be5abu) ^ turn;
     let i = owen(n, ps);
-    let b = textureLoad(blue, vec2i((px + pair * vec2u(23u, 41u)) & vec2u(63u)), 0);
+    let b = textureLoad(blue, vec2i((px + pair * vec2u(23u, 41u) + vec2u(turn & 63u, (turn >> 6u) & 63u)) & vec2u(63u)), 0);
     let c = (pair * 2u) & 3u;
     let vx = owen(reverseBits(i), pcg(ps ^ (pair * 2u + 1u))) + u32(b[c] * 4294967040.0);
     let vy = owen(sobol2(i), pcg(ps ^ (pair * 2u + 2u))) + u32(b[c + 1u] * 4294967040.0);
@@ -1006,7 +1010,8 @@ struct Shade { col: vec3f, a: vec4f, n: vec4f, id: f32 }
 
 // One path through the pixel at x, y, its first dimensions from sample n of the blue noise set.
 fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
-  seed = pix * 9781u + u.sample * 6271u + 1u;
+  let run = u32(u.ground1.w) >> 1u;
+  seed = pix * 9781u + u.sample * 6271u + 1u + select(0u, pcg(run), run != 0u);
   _ = rnd();
   blue_set(vec2u(x, y), n);
   let px = (f32(x) + rnd() * f32(block)) / f32(u.w) * 2.0 - 1.0;
