@@ -4,7 +4,8 @@ mod tests;
 
 use gpui::*;
 
-use super::{OverlayKind, Push, Viewport};
+use super::gizmo::follow::{axis_drag_distance, DOWN_AXIS};
+use super::{drag, OverlayKind, Push, Viewport};
 use crate::i18n::{self, tr};
 use crate::plastic::snap::{self, Snapped, Snaps};
 use crate::plastic::{Driver, Grip, Motion};
@@ -53,6 +54,18 @@ pub(super) fn asking(g: &Grip) -> String {
 }
 
 impl Viewport {
+    /// How far along `axis` from `anchor` the cursor points, also on a face seen straight on. The way to read it is
+    /// chosen at the anchor, so it does not change under a moving cursor.
+    pub(super) fn push_travel(&self, anchor: glam::Vec3, axis: glam::Vec3, position: Point<Pixels>) -> Option<f32> {
+        let sight = self.ray_at(self.to_screen(anchor)?);
+        if sight.1.dot(axis).abs() < DOWN_AXIS {
+            let (origin, dir) = self.ray_at(position);
+            return drag::axis_travel(anchor, axis, origin, dir);
+        }
+        let per_px = self.world_per_px(anchor)?;
+        axis_drag_distance(anchor, axis, sight, self.local(position), |p| self.project(p), per_px)
+    }
+
     /// Notes what the build of `revision` said about the press-pull being dragged.
     pub(super) fn push_built(&mut self, revision: u64) {
         let Some(p) = &mut self.push else { return };

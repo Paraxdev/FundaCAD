@@ -1476,8 +1476,7 @@ impl Viewport {
         if self.ask_free(&grip, position, cx) {
             return;
         }
-        let (origin, dir) = self.ray_at(position);
-        let grabbed = drag::axis_travel(hit.point, hit.normal, origin, dir).unwrap_or(0.0);
+        let grabbed = self.push_travel(hit.point, hit.normal, position).unwrap_or(0.0);
         self.begin(hit, grip, grabbed);
         cx.notify();
     }
@@ -1536,9 +1535,9 @@ impl Viewport {
 
     /// Moves the held face under the cursor, snapped unless `fine`, which steps a tenth as far and snaps to nothing.
     fn push_to(&mut self, position: Point<Pixels>, fine: bool, cx: &mut Context<Self>) {
-        let (origin, dir) = self.ray_at(position);
+        let Some((anchor, axis)) = self.push.as_ref().map(|p| (p.anchor, p.axis)) else { return };
+        let Some(t) = self.push_travel(anchor, axis, position) else { return };
         let Some(p) = &mut self.push else { return };
-        let Some(t) = drag::axis_travel(p.anchor, p.axis, origin, dir) else { return };
         let fine_snaps;
         let snaps = match fine {
             true => {

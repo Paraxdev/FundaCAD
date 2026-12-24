@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use fundacad_client::transfer::import::{import_features, import_fields};
 use fundacad_client::Doc;
 use glam::Vec3;
-use gpui::{point, Context, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
+use gpui::{point, px, Context, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
 use crate::plastic::Shape;
@@ -300,6 +300,35 @@ fn a_second_drag_of_a_bore_goes_on_with_the_same_press_pull(app: &mut TestAppCon
         b.act(|v, cx| v.undo(cx));
     }
     assert_eq!(b.doc(), before);
+}
+
+#[gpui::test]
+fn a_face_seen_straight_on_follows_the_cursor_up_and_down(app: &mut TestAppContext) {
+    let Some(mut b) = bench(
+        app,
+        json!([
+            {"id": "bx", "type": "box", "length": 30, "width": 24, "height": 14},
+            {"id": "mv", "type": "move", "dx": 7, "dy": -4, "dz": 9, "rx": 0, "ry": 0, "rz": 0}
+        ]),
+    ) else {
+        return;
+    };
+    b.look(Vec3::Z);
+    let top = b.find(facing(Vec3::Z));
+    for up in [60.0, -60.0] {
+        let before = b.doc();
+        b.down(top.at);
+        let to = top.at - point(px(0.0), px(up));
+        b.to(to);
+        let value = b.act(|v, _| v.push.as_ref().map(|p| (p.value - p.grip.start) as f32));
+        assert!(value.is_some_and(|v| v * up > 0.0), "{up} moved it {value:?}");
+        b.drop_at(to);
+        b.built();
+        assert_ne!(b.doc(), before);
+        b.act(|v, cx| v.undo(cx));
+        b.built();
+        assert_eq!(b.doc(), before);
+    }
 }
 
 #[gpui::test]
