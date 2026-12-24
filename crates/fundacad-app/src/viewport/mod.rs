@@ -48,6 +48,9 @@ mod gizmo_revolve;
 #[cfg(test)]
 #[path = "leave_hover_tests.rs"]
 mod leave_hover_tests;
+#[cfg(test)]
+#[path = "lit_whole_tests.rs"]
+mod lit_whole_tests;
 mod move_preview;
 mod pin;
 mod push_drag;
@@ -1231,19 +1234,24 @@ impl Viewport {
             return lit;
         }
         let face = (hit.body, hit.face, pushable);
-        if self.picking.filter != crate::selection::Filter::Auto
-            || self.arm().is_some()
-            || self.inspect_takes_click()
-            || self.sketch_ui.picking
-        {
+        let whole_body = (hit.body, renderer::WHOLE, false);
+        if self.inspect_takes_click() || self.sketch_ui.picking {
             return Some(face);
+        }
+        if let Some(arm) = self.arm() {
+            return Some(if arm.kind == crate::selection::PickKind::Body { whole_body } else { face });
+        }
+        match self.picking.filter {
+            crate::selection::Filter::Bodies => return Some(whole_body),
+            crate::selection::Filter::Faces => return Some(face),
+            crate::selection::Filter::Auto => {}
         }
         if self.picking.hover_edge.is_some() {
             return None;
         }
         let id = &self.scene.bodies[hit.body].source.id;
         let whole = crate::selection::takes_body(&self.picking.selection, id, false) && !self.dwelt_on(id);
-        Some(if whole { (hit.body, renderer::WHOLE, false) } else { face })
+        Some(if whole { whole_body } else { face })
     }
 
     /// Advances the camera and the fades by one frame, true while any of them has more to show.
