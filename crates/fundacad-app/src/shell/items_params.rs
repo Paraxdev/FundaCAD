@@ -114,6 +114,7 @@ impl Shell {
             .pr(px(6.))
             .gap(px(8.))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .on_click(cx.listener(|this, _, _, cx| {
                 this.items.collapse.toggle(KEY);
                 cx.notify();

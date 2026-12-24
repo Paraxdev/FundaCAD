@@ -106,8 +106,10 @@ pub const SELECT_POP_MAX_H: f32 = 360.;
 /// The padding of a select list or a context menu, which insets its rows from the edge.
 pub const FLOAT_LIST_PAD: f32 = S_2;
 /// A row's radius is its list's less the inset from the outer edge, so the corners nest.
-pub const OPT_ROW_RADIUS: f32 = FLOAT_RADIUS - FLOAT_LIST_PAD - BORDER;
-pub const MENU_ITEM_RADIUS: f32 = FLOAT_TILE_RADIUS - FLOAT_LIST_PAD - BORDER;
+pub const OPT_ROW_RADIUS: f32 = inner_radius(FLOAT_RADIUS, FLOAT_LIST_PAD + BORDER);
+pub const MENU_ITEM_RADIUS: f32 = inner_radius(FLOAT_TILE_RADIUS, FLOAT_LIST_PAD + BORDER);
+/// The padding of `.float-group`, the column of view controls.
+pub const GROUP_PAD: f32 = 3.;
 pub const MENU_MIN_W: f32 = 168.;
 /// A dense menu row, as the tool rail's flyouts list their tools.
 pub const MENU_DENSE_ROW: f32 = 32.;

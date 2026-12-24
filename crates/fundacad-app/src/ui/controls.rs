@@ -16,8 +16,7 @@ pub const SLIDER_TRACK: f32 = 4.;
 pub const SLIDER_THUMB: f32 = 16.;
 /// Chrome's checkbox size, 13px.
 pub const CHECK: f32 = 13.;
-/// Note: a radius near half the box makes the shader draw a circle, so the corner stays small.
-pub const CHECK_R: f32 = 3.;
+pub const CHECK_R: f32 = R_XS;
 /// `.pref-seg > button { min-width: 40px }`.
 pub const SEG_MIN_W: f32 = 40.;
 /// `.ui-segmented-bar`, `padding: 2px; gap: 2px`, the choices sit in one sunken well.
@@ -133,7 +132,7 @@ pub fn seg_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
     l.min_w = Some(SEG_MIN_W);
     l.h = Some(t.hit(PREF_CONTROL) - 2. * (SEG_INSET + BORDER));
-    l.radius = R_LG - SEG_INSET;
+    l.radius = inner_radius(R_LG, SEG_INSET);
     l.squircle = true;
     l.pad = Pad::yx(0., S_3);
     l.text = FS_13;

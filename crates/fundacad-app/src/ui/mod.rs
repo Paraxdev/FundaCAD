@@ -54,6 +54,9 @@ mod frost_tests;
 #[path = "icon_tests.rs"]
 mod icon_tests;
 #[cfg(test)]
+#[path = "radius_tests.rs"]
+mod radius_tests;
+#[cfg(test)]
 #[path = "ratchet_tests.rs"]
 mod ratchet_tests;
 
@@ -83,6 +86,7 @@ pub use {
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use crate::motion::{self, mix, Transition};
@@ -229,7 +233,7 @@ pub fn float_group(t: &Theme) -> Div {
         .flex()
         .flex_col()
         .gap(px(2.))
-        .p(px(3.))
+        .p(px(tokens::GROUP_PAD))
         .rounded(px(FLOAT_RADIUS))
         .squircle()
         .bg(t.float_bg)
@@ -238,6 +242,11 @@ pub fn float_group(t: &Theme) -> Div {
         .shadow(t.float_shadow.clone())
         .occlude()
         .child(frost(FLOAT_RADIUS, 1.))
+}
+
+/// Rounds the outer corners of band `i` of the `n` that fill a bar, as `overflow_hidden` clips to a plain rectangle.
+pub fn band_end(band: Div, i: usize, n: usize, radius: f32) -> Div {
+    band.when(i == 0, |d| d.rounded_l(px(radius)).squircle()).when(i + 1 == n, |d| d.rounded_r(px(radius)).squircle())
 }
 
 /// `.rail-tile`: one glass tile of the tool rail.

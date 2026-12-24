@@ -33,11 +33,13 @@ use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::shell::view_controls::widgets;
 use crate::theme::{
-    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_6, S_7,
+    inner_radius, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, S_0, S_1, S_2, S_3, S_4,
+    S_6, S_7,
 };
 use crate::timeline::rows::Rows;
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::look::Control as _;
+use crate::ui::tokens::BORDER;
 use crate::ui::{button::Button, icon, text};
 use crate::viewport::material::{self, Colour, Finish, TINT_DEPTH_RANGE};
 use crate::viewport::material_drop::{self, MaterialCarried};
@@ -321,11 +323,15 @@ fn ball(color: u32, size: f32) -> Div {
 fn preview(shown: Shown<Arc<RenderImage>>, color: u32, side: f32, dot: f32) -> Div {
     let frame = div().size(px(side)).flex_none().flex().items_center().justify_center();
     match shown {
-        Shown::Image(i) | Shown::Held(i) => frame
-            .rounded(px(FLOAT_CHIP_RADIUS))
-            .squircle()
-            .overflow_hidden()
-            .child(img(i).size_full().rounded(px(FLOAT_CHIP_RADIUS)).object_fit(ObjectFit::Cover)),
+        Shown::Image(i) | Shown::Held(i) => {
+            frame.rounded(px(inner_radius(FLOAT_CHIP_RADIUS, S_0))).squircle().overflow_hidden().child(
+                img(i)
+                    .size_full()
+                    .rounded(px(inner_radius(FLOAT_CHIP_RADIUS, S_0)))
+                    .squircle()
+                    .object_fit(ObjectFit::Cover),
+            )
+        }
         Shown::Dot => frame.child(ball(color, dot)),
     }
 }
@@ -333,11 +339,21 @@ fn preview(shown: Shown<Arc<RenderImage>>, color: u32, side: f32, dot: f32) -> D
 /// As FC1's library tile, the preview fills the tile's width; without a render it is a flat colour square, not an
 /// empty box that reads as a failed image.
 fn tile_preview(shown: Shown<Arc<RenderImage>>, color: u32, t: &Theme) -> Div {
-    let frame = div().w_full().aspect_square().flex_none().rounded(px(R_SM)).squircle().overflow_hidden();
+    let frame = div()
+        .w_full()
+        .aspect_square()
+        .flex_none()
+        .rounded(px(inner_radius(FLOAT_TILE_RADIUS, S_1 + BORDER)))
+        .squircle()
+        .overflow_hidden();
     match shown {
-        Shown::Image(i) | Shown::Held(i) => {
-            frame.bg(rgb(BALL_BACKDROP)).child(img(i).size_full().rounded(px(R_SM)).object_fit(ObjectFit::Cover))
-        }
+        Shown::Image(i) | Shown::Held(i) => frame.bg(rgb(BALL_BACKDROP)).child(
+            img(i)
+                .size_full()
+                .rounded(px(inner_radius(FLOAT_TILE_RADIUS, S_1 + BORDER)))
+                .squircle()
+                .object_fit(ObjectFit::Cover),
+        ),
         Shown::Dot => frame.border_1().border_color(t.line).bg(rgb(color)),
     }
 }

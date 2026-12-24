@@ -10,7 +10,7 @@ use gpui::*;
 
 use super::params::place::{LEFT_CLEAR, RIGHT_CLEAR};
 use crate::theme::{line_normal, Theme, FLOAT_GAP, MONO_FONT, R_PILL, S_0, S_3, S_4, S_5};
-use crate::ui::{chip, text};
+use crate::ui::{chip, frost, text};
 
 const MAX_W: f32 = 560.;
 const READOUT_FS: f32 = 11.;
@@ -122,7 +122,11 @@ pub fn watch_render(cx: &mut Context<super::Shell>) {
 
 /// `.prompt`: roomier than any other pill, an accent dot before the text.
 fn prompt(t: &Theme, line: String) -> Div {
-    chip(t)
+    div()
+        .bg(t.float_chip_bg)
+        .shadow(t.float_shadow.clone())
+        .occlude()
+        .child(frost(R_PILL, 1.))
         .flex()
         .items_center()
         .gap(px(S_3))

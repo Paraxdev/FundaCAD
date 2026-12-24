@@ -29,6 +29,7 @@ pub fn look(t: &Theme, s: Status) -> Look {
     l.edge_w = BORDER;
     l.edge = lerp(t.line, t.line_strong, s.hot());
     l.radius = R_CARD;
+    l.squircle = true;
     l.bg = t.panel_2;
     l
 }
@@ -62,6 +63,7 @@ pub fn warning_look(t: &Theme) -> Look {
     l.edge_w = BORDER;
     l.edge = t.warn;
     l.radius = R_ROW;
+    l.squircle = true;
     l.bg = t.warn.alpha(t.warn.a * 0.1);
     l.text = FS_13;
     l
@@ -81,6 +83,7 @@ pub fn nav_look(t: &Theme, s: Status) -> Look {
     l.pad = Pad::yx(S_2, S_3);
     l.edge_w = BORDER;
     l.radius = R_LG;
+    l.squircle = true;
     l.text = FS_14;
     l.bg = lerp(lerp(Rgb::TRANSPARENT, t.raised, s.hot()), t.accent_tint, s.on);
     l.edge = lerp(Rgb::TRANSPARENT, t.accent_tint_2, s.on);
@@ -216,7 +219,7 @@ impl RenderOnce for PrefsCard {
             let t = t.clone();
             stateful(ctl.id.clone(), ctl.root().absolute().inset_0(), ctl.status, ctl.forced, move |d, s| {
                 let l = look(&t, s);
-                d.rounded(px(l.radius)).border(px(l.edge_w)).border_color(l.edge)
+                d.rounded(px(l.radius)).squircle().border(px(l.edge_w)).border_color(l.edge)
             })
         };
         let l = look(&t, ctl.now());

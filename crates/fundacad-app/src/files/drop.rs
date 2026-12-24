@@ -13,7 +13,7 @@ use gpui::*;
 
 use crate::i18n::{self, tr};
 use crate::overlay::{self, Toast};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, W_SEMIBOLD};
+use crate::theme::{Theme, FS_BODY, FS_SMALL, R_LG, S_1, S_3, S_4, W_SEMIBOLD};
 use crate::ui::text;
 
 /// FundaCAD 1's outline-offset, the dashed outline sits this far inside the window.
@@ -126,7 +126,8 @@ fn layer(t: &Theme, on: impl Fn(&ExternalPaths, &mut Window, &mut App) + 'static
         .max_w(px(360.))
         .px(px(S_4 + 4.))
         .py(px(S_4))
-        .rounded(px(FLOAT_CHIP_RADIUS + 2.))
+        .rounded(px(R_LG))
+        .squircle()
         .bg(t.float_bg_solid)
         .text_center()
         .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).text_color(t.text).child(i18n::t("files.drop.title")))

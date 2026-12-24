@@ -11,7 +11,7 @@ use crate::document::{Feature, Health};
 use crate::i18n::{self, tr};
 use crate::motion::row_bg;
 use crate::theme::{
-    Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, W_SEMIBOLD,
+    Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, R_MARK, R_PILL, S_0, S_1, S_2, S_3, S_4, W_SEMIBOLD,
 };
 use crate::timeline::chips::{self, Marks};
 use crate::timeline::rows::Rows;
@@ -54,7 +54,6 @@ impl Shell {
                 if on {
                     return icon_button(t, name, name, 24., 12., t.text_mute)
                         .debug_selector(|| format!("transport-{name}"))
-                        .rounded(px(R_MD))
                         .bg(t.float_chip_bg)
                         .tooltip(tip)
                         .on_click(cx.listener(move |this, _, _, cx| this.roll_to(to, cx)))
@@ -285,6 +284,7 @@ impl Shell {
             .gap(px(10.))
             .px(px(S_2))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .text_color(colour)
             .when(fade < 1., |d| d.opacity(fade))
             .when_some(bar, |d, bar| {
@@ -377,7 +377,8 @@ fn row_field(t: &Theme, input: &Entity<InputState>, cx: &mut Context<Shell>) -> 
         .px(px(S_2))
         .flex()
         .items_center()
-        .rounded(px(R_MD))
+        .rounded(px(R_LG))
+        .squircle()
         .bg(t.field_bg)
         .border_1()
         .border_color(t.accent)
@@ -399,8 +400,8 @@ fn marker(t: &Theme) -> Div {
         .flex_none()
         .relative()
         .mx(px(2.))
-        .child(div().absolute().left_0().right_0().top(px(6.)).h(px(2.)).rounded(px(1.)).bg(t.accent))
-        .child(div().absolute().left_0().top(px(2.)).w(px(13.)).h(px(10.)).rounded(px(2.)).bg(t.accent))
+        .child(div().absolute().left_0().right_0().top(px(6.)).h(px(2.)).rounded(px(R_PILL)).bg(t.accent))
+        .child(div().absolute().left_0().top(px(2.)).w(px(13.)).h(px(10.)).rounded(px(R_MARK)).squircle().bg(t.accent))
 }
 
 /// `.suppressed` comes after `.rolled` in _timeline.scss, so a suppressed step past the marker shows at 0.6.

@@ -410,6 +410,7 @@ impl Shell {
             .px(px(S_2))
             .py(px(S_1))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .border_1()
             .border_color(if on { t.accent } else { t.line })
             .when(on, |d| d.bg(t.accent_wash))
@@ -449,6 +450,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .font_weight(W_SEMIBOLD)
                 .cursor_pointer()
                 .map(|d| match primary {

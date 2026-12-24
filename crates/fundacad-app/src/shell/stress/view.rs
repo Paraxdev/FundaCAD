@@ -325,16 +325,20 @@ impl StressPanel {
 /// `.stress-legend` and its labels: the ramp left (low) to right (high), MPa at the ends.
 fn legend(t: &Theme, range: (f64, f64), look: Colouring) -> Div {
     let stop = |c: [f32; 3]| Hsla::from(Rgba { r: c[0], g: c[1], b: c[2], a: 1. });
-    let bands = look.legend().into_iter().map(|[a, b]| {
+    let legend = look.legend();
+    let n = legend.len();
+    let bands = legend.into_iter().enumerate().map(|(i, [a, b])| {
         let fill = linear_gradient(90., linear_color_stop(stop(a), 0.), linear_color_stop(stop(b), 1.));
-        div().flex_1().h_full().bg(fill)
+        crate::ui::band_end(div().flex_1().h_full().bg(fill), i, n, R_XS)
     });
     let [lo, hi] = legend_ends(range);
     div()
         .flex()
         .flex_col()
         .gap(px(S_1))
-        .child(div().id("stress-legend").h(px(10.)).flex().rounded(px(R_XS)).overflow_hidden().children(bands))
+        .child(
+            div().id("stress-legend").h(px(10.)).flex().rounded(px(R_XS)).squircle().overflow_hidden().children(bands),
+        )
         .child(
             div()
                 .flex()

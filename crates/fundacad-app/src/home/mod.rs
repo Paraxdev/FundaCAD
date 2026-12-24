@@ -43,9 +43,10 @@ use crate::i18n::{self, t, tr, Label};
 use crate::motion::{hover_bg, mix, Transition};
 use crate::shell::modal::button;
 use crate::theme::{
-    Mode, Rgb, Theme, FLOAT_GAP, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_LG, R_PILL, R_SM, S_0, S_1,
-    S_2, S_3, S_4, S_5, W_SEMIBOLD,
+    Mode, Rgb, Theme, FLOAT_GAP, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_LG, R_PILL, S_0, S_1, S_2, S_3,
+    S_4, S_5, W_SEMIBOLD,
 };
+use crate::ui::controls::CHECK_R;
 use crate::ui::{icon, icon_button, solid_card, text};
 
 const SIDE_W: f32 = 220.;
@@ -726,7 +727,8 @@ fn foot(t: &Theme) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(R_SM))
+        .rounded(px(CHECK_R))
+        .squircle()
         .border_1()
         .border_color(if on { accent } else { edge })
         .when(on, |d| d.bg(accent).child(icon("check", 11., ink)));
@@ -938,7 +940,9 @@ fn doc_picture(t: &Theme, pic: Option<Arc<Image>>) -> Div {
     let d = div().h(px(CARD_W * 5. / 8.)).mb(px(S_2)).flex().items_center().justify_center().bg(t.viewport_bg);
     let d = d.rounded_tl(px(R_LG)).rounded_tr(px(R_LG)).squircle().overflow_hidden();
     match pic {
-        Some(pic) => d.child(img(pic).size_full().object_fit(ObjectFit::Cover)),
+        Some(pic) => d.child(
+            img(pic).size_full().object_fit(ObjectFit::Cover).rounded_tl(px(R_LG)).rounded_tr(px(R_LG)).squircle(),
+        ),
         None => d.child(icon("body", 36., t.text_dim)),
     }
 }
@@ -1009,7 +1013,6 @@ fn doc_card(
                     .child(
                         icon_button(t, ("home-doc-versions", i), "versions", 26., 14., t.text)
                             .bg(t.float_bg_solid)
-                            .rounded(px(R_LG))
                             .tooltip(crate::ui::tooltip::text(i18n::t("home.card.versions")))
                             .on_click(move |_, _, cx| {
                                 cx.stop_propagation();
