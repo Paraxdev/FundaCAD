@@ -204,8 +204,21 @@ static STATE: LazyLock<RwLock<State>> = LazyLock::new(|| {
     })
 });
 
+#[cfg(test)]
+thread_local!(static THREAD_CATALOG: std::cell::RefCell<Option<Arc<Catalog>>> = const { std::cell::RefCell::new(None) });
+
+/// Another language for this test's thread alone, the tests beside it stay in English.
+#[cfg(test)]
+pub fn speak(code: &str) {
+    THREAD_CATALOG.with(|c| *c.borrow_mut() = Some(Arc::new(Catalog::with_file(code, None))));
+}
+
 /// The catalog in use. Until `init` runs everything is English, which is what a test that never calls it gets.
 pub fn current() -> Arc<Catalog> {
+    #[cfg(test)]
+    if let Some(own) = THREAD_CATALOG.with(|c| c.borrow().clone()) {
+        return own;
+    }
     STATE.read().unwrap_or_else(PoisonError::into_inner).catalog.clone()
 }
 
