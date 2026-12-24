@@ -28,7 +28,7 @@ struct Walk {
 // Octahedral normal in 12 bits each, medium in the top 8.
 @group(3) @binding(3) var layer_normals: texture_2d_array<u32>;
 @group(3) @binding(4) var<uniform> walk: Walk;
-// fs_glass_ray's picture, w: the nearest surface's depth over the glass box, 0 for none.
+// fs_glass_ray's picture, w: the nearest surface's depth over the glass box, negative for a back face, 0 for none.
 @group(3) @binding(5) var walked: texture_2d<f32>;
 // The layer before, and the walk again beside it, for the peels.
 @group(2) @binding(30) var peeled: texture_depth_2d;
@@ -73,6 +73,9 @@ fn layer_depth(s: f32) -> u32 {
 
 @fragment
 fn fs_glass_layer(in: LayerIn, @builtin(front_facing) front: bool) -> LayerOut {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
   let q = layer_depth(dot(peel_walk.plane, vec4<f32>(in.world, 1.0))) + select(1u, 0u, front);
   let z = f32(q + 1u) / 65536.0;
   let before = textureDimensions(peeled).x;
@@ -567,7 +570,7 @@ fn fs_glass_ray(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
   let turn = fwidth(last) * own;
   c += f * disc_light(mirrored, fwidth(mirrored) * own, rough) + rest * disc_light(last, turn, rough);
   if (!there) {
-    return vec4<f32>(0.0);
+    return vec4<f32>(0.0, 0.0, 0.0, select(-max(s, 1e-3), 0.0, nearest == NO_LAYER));
   }
   return vec4<f32>(neutral(c), max(s, 1e-3));
 }
@@ -580,11 +583,16 @@ fn fs_glass_walk(in: Varying) -> @location(0) vec4<f32> {
   for (var k = 0; k < 4 && w.a == 0.0; k++) {
     w = textureLoad(walked, at + vec2<i32>(select(-1, 1, k == 1) * i32(k < 2), select(-1, 1, k == 3) * i32(k > 1)), 0);
   }
-  if (w.a == 0.0 || body.glow.z < 0.5 || body.selected.w > 0.5 || dot(u.clip.xyz, u.clip.xyz) > 0.0 || body.optics.x <= 0.0) {
+  let s = dot(walk.plane, vec4<f32>(in.world, 1.0));
+  let clipping = dot(u.clip.xyz, u.clip.xyz) > 0.0;
+  // A cut body shows its inside, but not its farther folds over the nearest.
+  if (clipping && w.a != 0.0 && body.glow.z >= 0.5 && s > abs(w.a) + 0.004) {
+    discard;
+  }
+  if (w.a <= 0.0 || body.glow.z < 0.5 || body.selected.w > 0.5 || clipping || body.optics.x <= 0.0) {
     return bent_glass(in);
   }
   // Glass writes no depth, so edges stay visible through it, and the walk from the nearest face covers the rest.
-  let s = dot(walk.plane, vec4<f32>(in.world, 1.0));
   if (dot(in.normal, to_eye(in.world)) <= 0.0 || s > w.a + 0.004) {
     discard;
   }

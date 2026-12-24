@@ -546,3 +546,28 @@ fn glass_shades_the_floor_as_dark_as_the_tracer_has_it() {
     println!("{off:#?}");
     assert!(off.iter().all(|(_, _, _, got, want)| (got - want).abs() < 14.0), "{off:#?}");
 }
+
+#[test]
+#[ignore = "needs a GPU"]
+fn cut_glass_looks_the_same_whatever_order_its_triangles_are_drawn_in() {
+    let at = (600, 400);
+    let (mut r, mut scene) = (renderer(), Scene::default());
+    let one = cup("cup", Vec3::new(10.0, -12.0, 0.0), (20.0, 17.0, 46.0, 4.0));
+    let mut other = Body::clone(&one);
+    other.indices = one.indices.chunks(3).rev().flatten().copied().collect();
+    let [a, b] = [one, other].map(|b| {
+        let bodies = vec![(Arc::new(b), glass(0.0, None))];
+        let cam = framed(&bodies, 1.5);
+        let c = Case { name: "cut".into(), bodies, cam, back: LIGHT, room: Room::None, behind: false };
+        scene.set(&[c.bodies[0].0.clone()]);
+        super::clip::set_content(&scene, None);
+        r.set_background(c.back);
+        let over = Overlay { clip: Some([-0.6, 0.8, 0.1, -8.0]), ..overlay(&c, Refraction::Full) };
+        let px = size(DevicePixels(at.0), DevicePixels(at.1));
+        r.picture(&scene, &c.cam, &over, px).read().expect("a picture")
+    });
+    keep("cut-one", &a, (at.0 as u32, at.1 as u32));
+    keep("cut-other", &b, (at.0 as u32, at.1 as u32));
+    let off = a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) > 24)).count();
+    assert!(off < 60, "{off} pixels follow the draw order");
+}
