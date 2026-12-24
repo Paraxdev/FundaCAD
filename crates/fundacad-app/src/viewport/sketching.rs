@@ -460,6 +460,9 @@ impl Viewport {
             e.pole = e.pole_at(p, tol);
             // A press on a shown control polygon keeps it shown, the first half of a double click that adds a pole.
             if e.drag_start(p, tol) || e.on_polygon(p, tol) {
+                if let Some(id) = e.grabbed_spline() {
+                    e.select_click(Some(id), m.shift);
+                }
                 cx.notify();
                 return true;
             }
