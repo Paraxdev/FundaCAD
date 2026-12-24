@@ -33,13 +33,14 @@ pub(super) fn trace_source(path: Path, cpu: bool, rich: bool) -> String {
         body = body.replace(RICH, "const RICH = false;");
     }
     format!(
-        "{walk}\nconst PHOTON_BUCKETS: u32 = {}u;\nconst PHOTON_SLOTS: u32 = {}u;\nconst PHOTON_REGIONS: u32 = {}u;\n{}\n{}\n{}",
+        "{walk}\nconst PHOTON_BUCKETS: u32 = {}u;\nconst PHOTON_SLOTS: u32 = {}u;\nconst PHOTON_REGIONS: u32 = {}u;\n{}\n{}\n{}\n{}",
         crate::caustics::BUCKETS,
         crate::caustics::SLOTS,
         crate::caustics::REGIONS,
         body,
         include_str!("../photon.wgsl"),
-        crate::GRAPH_WGSL
+        crate::GRAPH_WGSL,
+        crate::FILM_WGSL
     )
 }
 

@@ -259,7 +259,11 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
     let eta = select(select(ior, 1.0 / ior, sf.front), 1.0 / ior, thin);
     let rough = alpha >= 1e-3;
     let hm = select(vndf(ns, v, alpha), ns, !rough);
-    if (rnd() < fresnel(dot(v, hm), eta)) {
+    let gain = film_gain(m.film.xy, m.pbr.w);
+    let ci = dot(v, hm);
+    let reflects = rnd() < glass_chance(ci, eta, gain);
+    if (m.film.x > 0.0) { thr *= film_share(m.film.xy, gain, ci, eta, !reflects); }
+    if (reflects) {
       d = reflect(d, hm);
       o = p + ng * eps;
     } else if (thin) {

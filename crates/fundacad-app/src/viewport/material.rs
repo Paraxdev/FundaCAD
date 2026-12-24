@@ -58,6 +58,9 @@ pub struct Finish {
     pub coat_roughness: f32,
     /// Times the base colour, 0 to [`MAX_EMISSIVE_INTENSITY`].
     pub emission_strength: f32,
+    /// A thin film under the coat, in nm, 0 for none, and its index of refraction.
+    pub film_thickness: f32,
+    pub film_ior: f32,
     pub alpha: f32,
     pub casts_light: bool,
     /// The node graph's program for the renderers, empty when the material has none.
@@ -65,6 +68,7 @@ pub struct Finish {
 }
 
 pub const IOR: f32 = 1.5;
+pub use fundacad_tracer::material::FILM_IOR;
 /// The default scatter radius per channel, red reaching furthest.
 pub const SUBSURFACE_RADIUS: [f32; 3] = [1.0, 0.2, 0.1];
 pub const SUBSURFACE_SCALE: f32 = 0.05;
@@ -86,6 +90,8 @@ impl Finish {
             subsurface_scale: SUBSURFACE_SCALE,
             coat_weight: 0.0,
             coat_roughness: 0.0,
+            film_thickness: 0.0,
+            film_ior: FILM_IOR,
             emission_strength: 0.0,
             alpha: 1.0,
             casts_light: true,
@@ -105,12 +111,15 @@ pub enum Field {
     Subsurface,
     Emission,
     Coat,
+    CoatRoughness,
+    Film,
+    FilmIor,
     Dispersion,
 }
 
 impl Field {
     #[cfg(test)]
-    pub const ALL: [Field; 8] = [
+    pub const ALL: [Field; 11] = [
         Field::Metallic,
         Field::Roughness,
         Field::Transmission,
@@ -118,6 +127,9 @@ impl Field {
         Field::Subsurface,
         Field::Emission,
         Field::Coat,
+        Field::CoatRoughness,
+        Field::Film,
+        Field::FilmIor,
         Field::Dispersion,
     ];
 
@@ -131,6 +143,9 @@ impl Field {
             Field::Subsurface => "subsurfaceWeight",
             Field::Emission => "emissive",
             Field::Coat => "clearcoat",
+            Field::CoatRoughness => "clearcoatRoughness",
+            Field::Film => "iridescenceThickness",
+            Field::FilmIor => "iridescenceIor",
             Field::Dispersion => "dispersion",
         }
     }
@@ -145,6 +160,9 @@ impl Field {
             Field::Subsurface => "Subsurface Weight",
             Field::Emission => "Emission Strength",
             Field::Coat => "Coat Weight",
+            Field::CoatRoughness => "Coat Roughness",
+            Field::Film => "Thin Film Thickness",
+            Field::FilmIor => "Thin Film IOR",
             Field::Dispersion => "Dispersion",
         }
     }
@@ -154,14 +172,22 @@ impl Field {
             Field::Metallic => METALNESS,
             Field::Roughness => ROUGHNESS,
             Field::Ior => IOR,
-            Field::Transmission | Field::Subsurface | Field::Emission | Field::Coat | Field::Dispersion => 0.0,
+            Field::FilmIor => FILM_IOR,
+            Field::Transmission
+            | Field::Subsurface
+            | Field::Emission
+            | Field::Coat
+            | Field::CoatRoughness
+            | Field::Film
+            | Field::Dispersion => 0.0,
         }
     }
 
     /// What the document holds, the Emission slider's 0 to 1 included.
     pub fn range(self) -> (f32, f32) {
         match self {
-            Field::Ior => (1.0, 2.5),
+            Field::Ior | Field::FilmIor => (1.0, 2.5),
+            Field::Film => (0.0, 1000.0),
             Field::Dispersion => (0.0, 10.0),
             _ => (0.0, 1.0),
         }
@@ -176,6 +202,9 @@ impl Field {
             Field::Subsurface => f.subsurface_weight,
             Field::Emission => f.emission_strength / MAX_EMISSIVE_INTENSITY,
             Field::Coat => f.coat_weight,
+            Field::CoatRoughness => f.coat_roughness,
+            Field::Film => f.film_thickness,
+            Field::FilmIor => f.film_ior,
             Field::Dispersion => f.dispersion,
         }
     }
@@ -439,7 +468,9 @@ pub fn finish_of(m: &Value) -> Option<Finish> {
         subsurface_radius: radius(m),
         subsurface_scale: ranged(m, "subsurfaceScale", SUBSURFACE_SCALE, (0.0, f32::MAX)),
         coat_weight: unit(m, Field::Coat.key(), 0.0),
-        coat_roughness: unit(m, "clearcoatRoughness", 0.0),
+        coat_roughness: unit(m, Field::CoatRoughness.key(), 0.0),
+        film_thickness: ranged(m, Field::Film.key(), 0.0, Field::Film.range()),
+        film_ior: ranged(m, Field::FilmIor.key(), FILM_IOR, Field::FilmIor.range()),
         emission_strength: unit(m, Field::Emission.key(), 0.0) * MAX_EMISSIVE_INTENSITY,
         alpha,
         casts_light: m.get("castsLight").and_then(Value::as_bool).unwrap_or(true),
@@ -846,14 +877,15 @@ pub fn set_graph(doc: &mut Doc, material: &str, graph: Option<Value>) -> Result<
 }
 
 /// The body uniform's material rows, see [`gpu`].
-pub type Rows = [[f32; 4]; 5];
+pub type Rows = [[f32; 4]; 6];
 
 /// The body uniform's material rows: linear colour with w 1 when it wears one, then metallic, roughness, emission
 /// strength and coat, then transmission, IOR, subsurface and alpha, then the scatter tint with w 1 when a glow lights
-/// nothing else, then the glass's linear absorption colour and its distance, 0 for none. Zero rows draw the plain body.
+/// nothing else, then the glass's linear absorption colour and its distance, 0 for none, then the thin film's thickness in
+/// nm and IOR and the coat's roughness. Zero rows draw the plain body.
 pub fn gpu(f: Option<&Finish>) -> Rows {
     match f {
-        None => [[0.0; 4]; 5],
+        None => [[0.0; 4]; 6],
         Some(f) => {
             let [r, g, b, _] = look::linear(f.base_color, 1.0);
             let [sr, sg, sb] = scatter_tint(f);
@@ -863,6 +895,7 @@ pub fn gpu(f: Option<&Finish>) -> Rows {
                 [f.transmission_weight * (1.0 - f.metallic), f.ior, f.subsurface_weight, f.alpha],
                 [sr, sg, sb, if f.casts_light { 0.0 } else { 1.0 }],
                 absorb_row(f),
+                [f.film_thickness, f.film_ior, f.coat_roughness, 0.0],
             ]
         }
     }

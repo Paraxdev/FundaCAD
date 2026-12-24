@@ -6,11 +6,11 @@ fn parse(j: &str) -> GpuMaterial {
 }
 
 #[test]
-fn the_pack_is_ten_vec4_with_subsurface_finish_and_graph_zero() {
+fn the_pack_is_ten_vec4_with_subsurface_film_and_graph_zero() {
     assert_eq!(std::mem::size_of::<GpuMaterial>(), 160);
     let m = parse(r#"{"color":[0.2,0.3,0.4],"transmission":1,"sheen":0.5}"#);
     assert_eq!(m.subsurface, [0.0; 4]);
-    assert_eq!(m.finish, [0.0; 4]);
+    assert_eq!(m.film, [0.0; 4]);
     assert_eq!(m.graph, [0.0; 4]);
     assert_eq!(m.flags() & FLAG_NO_LIGHT, 0);
 }
@@ -117,4 +117,13 @@ fn only_glass_that_is_or_may_be_rough_needs_the_rich_kernel() {
     let mut driven = parse(r#"{"roughness":0,"transmission":1}"#);
     driven.graph[1] = 1.0;
     assert!(driven.rich());
+}
+
+#[test]
+fn a_thin_film_packs_its_thickness_and_index_and_needs_the_rich_kernel() {
+    let film = parse(r#"{"iridescenceThickness":320}"#);
+    assert_eq!(film.film, [320.0, 1.33, 0.0, 0.0]);
+    assert!(film.rich());
+    assert_eq!(parse(r#"{"iridescenceThickness":320,"iridescenceIor":2.4}"#).film[1], 2.4);
+    assert_eq!(parse(r#"{"iridescenceThickness":0,"iridescenceIor":2.4}"#).film, [0.0; 4]);
 }

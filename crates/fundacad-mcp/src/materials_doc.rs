@@ -209,9 +209,11 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
         | ("mix", "a" | "b" | "t")
         | ("math", "a" | "b")
         | ("bump", "height")
-        | ("principled", "metallic" | "roughness" | "ior" | "transmission" | "subsurface" | "emission" | "coat") => {
-            "number"
-        }
+        | (
+            "principled",
+            "metallic" | "roughness" | "ior" | "transmission" | "subsurface" | "emission" | "coat" | "coatRoughness"
+            | "film" | "filmIor",
+        ) => "number",
         _ => return None,
     })
 }

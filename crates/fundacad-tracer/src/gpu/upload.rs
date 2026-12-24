@@ -32,7 +32,7 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[(usize, &[[f32; 4]])]) {
                 specular: r[5],
                 sheen: r[6],
                 subsurface: r[7],
-                finish: r[8],
+                film: r[8],
                 graph: r[9],
             });
         }

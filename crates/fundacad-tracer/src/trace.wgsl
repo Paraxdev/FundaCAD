@@ -73,7 +73,8 @@ struct Mat {
   // subsurface weight, then its radius per channel
   sss: vec4f,
   // anisotropy, scatter distance, flakes, flake size
-  finish: vec4f,
+  // a thin film's thickness in nm and its index
+  film: vec4f,
   // the graph program's first row in mats as bits, y 1 when it has one
   graph: vec4f,
 }
@@ -612,7 +613,9 @@ fn shadow(o: vec3f, d: vec3f, tmax: f32, solid_stops: bool, opaque: bool) -> vec
     if (solid_stops && !thin) { return vec4f(0.0, 0.0, 0.0, 2.0); }
     kind = max(kind, 1.0);
     let s = surf(h, p, d);
-    var t = vec3f(trans * (1.0 - fresnel(abs(dot(s.ns, d)), 1.0 / m.pbr.w)));
+    let ci = abs(dot(s.ns, d));
+    var t = vec3f(trans * (1.0 - fresnel(ci, 1.0 / m.pbr.w)));
+    if (RICH && m.film.x > 0.0) { t *= film_share(m.film.xy, 0.0, ci, 1.0 / m.pbr.w, true); }
     if (thin || s.front) { t *= m.base.rgb; }
     if (!thin) {
       kind = 2.0;
@@ -752,7 +755,7 @@ fn graph_op(i: u32) -> vec4f {
     case 5u: { return mats[k].specular; }
     case 6u: { return mats[k].sheen; }
     case 7u: { return mats[k].sss; }
-    case 8u: { return mats[k].finish; }
+    case 8u: { return mats[k].film; }
     default: { return mats[k].graph; }
   }
 }
@@ -917,26 +920,56 @@ fn through_glass(chain: u32, unshadowed: bool, soft: bool, gathered: bool, via_d
   return vec2<bool>(np, select(np, via_diffuse, (chain & CH_S) != 0u && gathered));
 }
 
-// Light samples at rough glass. A scene without any runs a kernel that has none of their code, whose registers slow
-// every ray by a tenth and more.
+// Light samples at rough glass, and thin films. A scene without either runs a kernel that has none of their code,
+// whose registers slow every ray by a tenth and more.
 const RICH = true;
 // The lobe a path takes at glass: its coat's reflection, else the interface's two ways. eta is the index on the
 // path's side over the far one's for each of the path's hues, share the chance the path had by each hue over the sum:
 // a rough interface sends every hue every way, so one path carries them all (Wilkie et al. 2014). It goes by the first.
-struct Glass { coated: bool, thin: bool, front: bool, a: f32, eta: vec4f, share: vec4f, tint: vec3f }
+// `film` is the film's thickness and index, `gain` what it may add to the reflection, 0 for none.
+struct Glass {
+  film: vec2f, gain: f32,
+  coated: bool, thin: bool, front: bool,
+  a: f32, eta: vec4f, share: vec4f, tint: vec3f,
+}
+// The chance a path takes to reflect, near what a film reflects at its strongest.
+fn glass_chance(c: f32, eta: f32, gain: f32) -> f32 { return 1.0 - (1.0 - fresnel(c, eta)) * (1.0 - gain); }
+fn film_gain(film: vec2f, ior: f32) -> f32 {
+  if (film.x <= 0.0) { return 0.0; }
+  let q = (film.y * film.y - ior) / (film.y * film.y + ior);
+  return min(q * q, 0.5);
+}
+// What the film makes of the way a path took over the chance it had, c the cosine to the facet.
+fn film_share(layer: vec2f, gain: f32, c: f32, eta: f32, across: bool) -> vec3f {
+  let ior = max(eta, 1.0 / eta);
+  var out = c;
+  if (eta > 1.0) {
+    let k = 1.0 - eta * eta * (1.0 - c * c);
+    // All of it reflects, film or not.
+    if (k <= 0.0) { return vec3f(1.0); }
+    out = sqrt(k);
+  }
+  let q = (ior - 1.0) / (ior + 1.0);
+  let r = film(out, layer.x, layer.y, vec3f(q * q));
+  let p = glass_chance(c, eta, gain);
+  return select(r / max(p, 1e-4), (1.0 - r) / max(1.0 - p, 1e-4), across);
+}
+fn glass_facet(g: Glass, eta: f32, n: vec3f, v: vec3f, l: vec3f, across: bool) -> vec3f {
+  if (across && g.thin) { return normalize(v + l - 2.0 * dot(l, n) * n); }
+  if (!across) { return normalize(v + l); }
+  let h = eta * v + l;
+  return h * inverseSqrt(max(dot(h, h), 1e-20)) * select(1.0, -1.0, dot(h, n) < 0.0);
+}
 fn glass_pdf(g: Glass, eta: f32, n: vec3f, v: vec3f, l: vec3f, nv: f32, across: bool) -> f32 {
+  let h = glass_facet(g, eta, n, v, l, across);
   if (across && !g.thin) {
-    var h = eta * v + l;
-    h *= inverseSqrt(max(dot(h, h), 1e-20));
-    if (dot(h, n) < 0.0) { h = -h; }
     let vh = dot(v, h);
     let lh = -dot(l, h);
     if (vh <= 0.0 || lh <= 0.0) { return 0.0; }
     let q = eta * vh - lh;
-    return (1.0 - fresnel(vh, eta)) * g1(nv, g.a) * d_ggx(n, h, g.a) * vh * lh / max(nv * q * q, 1e-20);
+    return (1.0 - glass_chance(vh, eta, g.gain)) * g1(nv, g.a) * d_ggx(n, h, g.a) * vh * lh / max(nv * q * q, 1e-20);
   }
-  let h = normalize(v + l - select(0.0, 2.0 * dot(l, n), across) * n);
-  let fr = fresnel(dot(v, h), eta);
+  let fr = glass_chance(dot(v, h), eta, g.gain);
   return select(select(fr, 1.0 - fr, across), 1.0, g.coated) * g1(nv, g.a) * d_ggx(n, h, g.a) / (4.0 * nv);
 }
 // The pdf l is sampled with by each hue times its share. The lobe times the cosine is the pdf times glass_weight.
@@ -950,8 +983,15 @@ fn glass_pdfs(g: Glass, n: vec3f, v: vec3f, l: vec3f, nv: f32, across: bool) -> 
   }
   return r;
 }
-fn glass_weight(g: Glass, n: vec3f, l: vec3f, across: bool) -> vec3f {
-  return select(vec3f(1.0), g.tint, across && (g.thin || g.front)) * g1(abs(dot(n, l)), g.a);
+fn glass_weight(g: Glass, n: vec3f, v: vec3f, l: vec3f, across: bool) -> vec3f {
+  var w = select(vec3f(1.0), g.tint, across && (g.thin || g.front));
+  var h = n;
+  if (g.a >= 1e-3) {
+    w *= g1(abs(dot(n, l)), g.a);
+    h = glass_facet(g, g.eta.x, n, v, l, across);
+  }
+  if (g.film.x > 0.0) { w *= film_share(g.film, g.gain, max(dot(v, h), 0.0), g.eta.x, across); }
+  return w;
 }
 // The ways a light sample takes: not into the glass, whose own far side stands before every light, nor where the
 // shading and the true normal disagree.
@@ -1191,11 +1231,18 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
         }
         ior = hue_iors(m.pbr.w, m.coat.z, hues);
       }
+      if (RICH && !gl.coated) {
+        gl.film = m.film.xy;
+        gl.gain = film_gain(gl.film, m.pbr.w);
+      }
       gl.eta = select(ior, 1.0 / ior, front || gl.thin);
       gl.share = share;
     } else {
       s.f0 = mix(vec3f(0.04 * m.coat.w) * m.specular.rgb, albedo, metal);
       s.f90 = mix(m.coat.w, 1.0, metal);
+      if (RICH && m.film.x > 0.0) {
+        s.f0 = film_f0(film(nv, m.film.x, m.film.y, s.f0), nv) * s.f90;
+      }
       let fv = schlick(s.f0, s.f90, nv);
       let sss = m.sss.x * (1.0 - metal);
       s.diffuse = albedo * (1.0 - metal) * (1.0 - fv) * (1.0 - m.sss.x);
@@ -1260,7 +1307,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
           if (!glass_lit(gl, ng, ns, ls.l)) { continue; }
           let ps = glass_pdfs(gl, ns, v, ls.l, nv, across);
           let pdf = dot(ps, vec4f(1.0));
-          f = vec4f(glass_weight(gl, ns, ls.l, across) * pdf, pdf);
+          f = vec4f(glass_weight(gl, ns, v, ls.l, across) * pdf, pdf);
           if (hues.x >= 0.0) { lit = hue_mix(hues, ps / max(pdf, 1e-30)); }
         } else {
           f = bsdf_eval(s, ns, v, ls.l, nv);
@@ -1312,7 +1359,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       let rough = RICH && gl.a >= 1e-3;
       let hm = select(vndf(ns, v, gl.a), ns, !rough && !gl.coated);
       var across = false;
-      if (gl.coated || rnd() < fresnel(dot(v, hm), gl.eta.x)) {
+      if (gl.coated || rnd() < glass_chance(dot(v, hm), gl.eta.x, gl.gain)) {
         chain |= CH_R;
         d = reflect(d, hm);
         if (gl.coated && dot(d, ng) <= 0.0) { break; }
@@ -1335,8 +1382,8 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
           touch_t = touch_reach(d, ng, eps);
         }
       }
+      thr *= glass_weight(gl, ns, v, d, across);
       if (rough) {
-        thr *= glass_weight(gl, ns, d, across);
         let ps = glass_pdfs(gl, ns, v, d, nv, across);
         let pdf = dot(ps, vec4f(1.0));
         if (pdf > 0.0) { share = ps / pdf; }
@@ -1344,7 +1391,6 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
         frosted = last_pdf > 0.0;
         lone = lone || !frosted;
       } else {
-        if (across && (gl.thin || front)) { thr *= albedo; }
         // Each hue leaves a smooth interface its own way.
         if (!gl.coated) { share = vec4f(1.0, 0.0, 0.0, 0.0); }
       }

@@ -23,6 +23,9 @@ pub struct PageMaterial {
     pub sheen_roughness: Option<f32>,
     pub clearcoat: Option<f32>,
     pub clearcoat_roughness: Option<f32>,
+    /// A thin film on the surface under the coat, in nm, and its index of refraction.
+    pub iridescence_thickness: Option<f32>,
+    pub iridescence_ior: Option<f32>,
     pub opacity: Option<f32>,
     /// The Principled subsurface weight, its radius per channel and the scale the radius is multiplied by, in world units.
     pub subsurface: Option<f32>,
@@ -37,6 +40,8 @@ pub struct PageMaterial {
     #[serde(skip)]
     pub graph: Vec<[f32; 4]>,
 }
+
+pub const FILM_IOR: f32 = 1.33;
 
 pub const FLAG_SOLID: u32 = 1;
 pub const FLAG_VERTEX_COLORS: u32 = 2;
@@ -64,8 +69,8 @@ pub struct GpuMaterial {
     pub sheen: [f32; 4],
     /// subsurface weight, then its radius per channel already times the scale
     pub subsurface: [f32; 4],
-    /// anisotropy, scatter distance mm, flakes, flake size mm
-    pub finish: [f32; 4],
+    /// a thin film's thickness in nm, 0 for none, and its index of refraction
+    pub film: [f32; 4],
     /// the graph program's first row in the material buffer as bits, 1 when it has one
     pub graph: [f32; 4],
 }
@@ -74,11 +79,11 @@ impl GpuMaterial {
     pub fn flags(&self) -> u32 {
         self.emission[3].to_bits()
     }
-    /// It needs the kernel that samples the lights at rough glass. A graph may roughen glass the numbers leave smooth.
+    /// It needs the kernel that samples the lights at rough glass and knows thin films. A graph may roughen glass the numbers leave smooth.
     pub fn rich(&self) -> bool {
         let rough = |r: f32| r * r >= 1e-3;
         let glass = self.pbr[2] > 0.0 && (self.pbr[0] < 1.0 || self.graph[1] > 0.0);
-        glass && (rough(self.pbr[1]) || self.graph[1] > 0.0 || (self.coat[0] > 0.0 && rough(self.coat[1])))
+        self.film[0] > 0.0 || glass && (rough(self.pbr[1]) || self.graph[1] > 0.0 || (self.coat[0] > 0.0 && rough(self.coat[1])))
     }
     pub fn emits(&self) -> bool {
         self.emission[..3].iter().any(|c| *c > 0.0)
@@ -139,7 +144,10 @@ pub fn pack_material(m: &PageMaterial) -> GpuMaterial {
         specular: [spec[0], spec[1], spec[2], m.sheen.unwrap_or(0.0)],
         sheen: [sheen[0], sheen[1], sheen[2], m.sheen_roughness.unwrap_or(1.0)],
         subsurface: subsurface_row(m),
-        finish: [0.0; 4],
+        film: match m.iridescence_thickness {
+            Some(nm) if nm > 0.0 => [nm, m.iridescence_ior.unwrap_or(FILM_IOR).max(1.0), 0.0, 0.0],
+            _ => [0.0; 4],
+        },
         graph: [0.0; 4],
     }
 }

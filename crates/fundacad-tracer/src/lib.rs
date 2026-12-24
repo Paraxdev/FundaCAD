@@ -21,6 +21,8 @@ pub mod wire;
 
 /// The material graph interpreter, which the viewport's studio shader shares.
 pub const GRAPH_WGSL: &str = include_str!("graph.wgsl");
+/// The colour of a thin film, for the tracer and the studio view alike.
+pub const FILM_WGSL: &str = include_str!("film.wgsl");
 
 pub use bloom::Bloom;
 pub use denoise::{Denoiser, Engine, Quality, Tuning};

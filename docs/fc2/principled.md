@@ -32,8 +32,13 @@ node editor planned later can compile a graph to WGSL that feeds them by socket 
 | Subsurface Scale    | `subsurface_scale` (model units, mm)                                 | `subsurfaceScale`                         |
 | Coat Weight         | `coat_weight`                                                        | `clearcoat`                               |
 | Coat Roughness      | `coat_roughness`                                                     | `clearcoatRoughness`                      |
+| Thin Film Thickness | `film_thickness` (nm, 0 for none)                                    | `iridescenceThickness`                    |
+| Thin Film IOR       | `film_ior`                                                           | `iridescenceIor`                          |
 | Emission Strength   | `emission_strength` (Emission Color is the base colour)              | `emissive` (0 to 1, times 4)              |
 | Alpha               | `alpha`                                                              | `opacity`                                 |
+
+The film lies on the surface under the coat. Its colour is an Airy sum fitted to the CIE curves, `film.wgsl` in the
+tracer crate, which the realtime view shares. FundaCAD 1's `iridescence` is only a strength, it is kept and not drawn.
 
 The Material tab edits `subsurfaceRadius` through the Subsurface colour row, shown once Subsurface Weight is above 0:
 one slider per channel from 0.01 to 1, and a swatch of the radius over its largest channel, the tint the realtime view
