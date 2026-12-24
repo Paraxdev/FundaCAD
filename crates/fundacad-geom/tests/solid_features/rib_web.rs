@@ -486,10 +486,20 @@ fn a_rib_that_cannot_be_built_says_why() {
     let p = upright();
     let ends = [[0., 30.], [24., 0.]];
     refused(gusset(&p, [[30., 30.], [40., 30.]], json!({})), "never meets the part");
-    refused(gusset(&p, ends, json!({"flip": true})), "no closed room");
+    // Through one flange only, from free air or from inside it.
+    refused(gusset(&p, [[-9., 30.], [9., 60.]], json!({})), "never meets the part");
+    refused(gusset(&p, [[-9., 30.], [9., 30.]], json!({})), "never meets the part");
+    refused(gusset(&p, [[-2., 30.], [9., 30.]], json!({})), "never meets the part");
+    refused(gusset(&p, ends, json!({"flip": true})), "open on the far side. Turn Flip off, or move the line");
+    let spline = json!({"id": "g", "type": "spline",
+        "points": [{"x": 0, "y": 30}, {"x": 10, "y": 10}, {"x": 24, "y": 0}]});
+    refused(
+        plus(bracket(&p), vec![sketch("s2", &p, vec![spline]), rib(json!({}))]),
+        "curve g is a spline, a rib follows lines and arcs",
+    );
     refused(gusset(&p, ends, json!({"thickness": 0})), "a rib needs a thickness greater than 0, it has 0");
     refused(gusset(&p, ends, json!({"thickness": -2})), "a rib needs a thickness greater than 0, it has -2");
-    refused(gusset(&p, ends, json!({"thickness": 44})), "no closed room");
+    refused(gusset(&p, ends, json!({"thickness": 44})), "open on the far side. Move the line");
     refused(gusset(&p, ends, json!({"depth": 0})), "a rib needs a depth greater than 0");
     refused(gusset(&p, ends, json!({"side": "twoSides"})), "is not one of center, inside or outside");
     refused(gusset(&p, ends, json!({"kind": "fin"})), "is not rib or web");

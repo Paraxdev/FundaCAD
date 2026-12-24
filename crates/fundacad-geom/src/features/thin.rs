@@ -561,8 +561,8 @@ fn widths(ctx: &Ctx, f: &Extrude) -> FResult<(f64, f64)> {
     })
 }
 
-/// The curves `ids` names, or every normal one, by index.
-pub(super) fn chosen(entry: &SketchEntry, sketch: &str, ids: Option<&[String]>) -> FResult<Vec<usize>> {
+/// The curves `ids` names, or every normal one, by index. `what` is the feature that follows them, for messages.
+pub(super) fn chosen(entry: &SketchEntry, sketch: &str, ids: Option<&[String]>, what: &str) -> FResult<Vec<usize>> {
     let chosen: Vec<usize> = match ids {
         Some(ids) if !ids.is_empty() => {
             let mut out = Vec::new();
@@ -572,7 +572,7 @@ pub(super) fn chosen(entry: &SketchEntry, sketch: &str, ids: Option<&[String]>) 
                 };
                 if entry.curves[i].construction {
                     return Err(Fail::msg(format!(
-                        "curve {id} is a construction curve, a thin wall follows only normal curves"
+                        "curve {id} is a construction curve, {what} follows only normal curves"
                     )));
                 }
                 if !out.contains(&i) {
@@ -584,7 +584,7 @@ pub(super) fn chosen(entry: &SketchEntry, sketch: &str, ids: Option<&[String]>) 
         _ => (0..entry.curves.len()).filter(|&i| !entry.curves[i].construction).collect(),
     };
     if chosen.is_empty() {
-        return Err(Fail::msg(format!("sketch {sketch} has no curves for a thin wall")));
+        return Err(Fail::msg(format!("sketch {sketch} has no curves for {what}")));
     }
     Ok(chosen)
 }
@@ -601,17 +601,21 @@ pub(super) struct Links<'a> {
     pub tol: f64,
 }
 
-pub(super) fn links<'a>(entry: &SketchEntry, names: &'a [String], chosen: &[usize]) -> FResult<Links<'a>> {
+/// `follows` says which curves the feature can follow, for the refusal of any other.
+pub(super) fn links<'a>(
+    entry: &SketchEntry,
+    names: &'a [String],
+    chosen: &[usize],
+    follows: &str,
+) -> FResult<Links<'a>> {
     let mut links: Vec<Link> = Vec::new();
     let mut circles = Vec::new();
     let mut scale: f64 = 1.0;
     for &i in chosen {
-        let pieces = entry.curves[i].pieces.as_ref().map_err(|kind| {
-            Fail::msg(format!(
-                "curve {} is a {kind}, a thin wall follows lines, arcs, circles, rectangles, polygons and slots",
-                names[i]
-            ))
-        })?;
+        let pieces = entry.curves[i]
+            .pieces
+            .as_ref()
+            .map_err(|kind| Fail::msg(format!("curve {} is a {kind}, {follows}", names[i])))?;
         for p in pieces {
             match *p {
                 Piece::Seg { a, b } => {
@@ -692,7 +696,9 @@ pub(super) fn fused(walls: &[Shape], sketch: &str) -> FResult<Shape> {
 pub fn wall_faces(ctx: &Ctx, f: &Extrude, entry: &SketchEntry) -> FResult<Shape> {
     let (inside, outside) = widths(ctx, f)?;
     let names = names(entry);
-    let Links { links, circles, tol } = links(entry, &names, &chosen(entry, &f.sketch, f.curves.as_deref())?)?;
+    let picked = chosen(entry, &f.sketch, f.curves.as_deref(), "a thin wall")?;
+    let follows = "a thin wall follows lines, arcs, circles, rectangles, polygons and slots";
+    let Links { links, circles, tol } = links(entry, &names, &picked, follows)?;
     let mut walls: Vec<Shape> = Vec::new();
     for (name, c, r) in circles {
         if r - inside <= 1e-9 * r.max(1.0) {

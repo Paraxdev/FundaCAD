@@ -24,6 +24,9 @@ const LOOK_IN: f64 = 1e-3;
 
 const NEVER_MEETS: &str = "the line never meets the part, draw it so its ends point at the part";
 
+/// How a refusal of an open room ends, `either_way` adds what to do about it.
+const OPEN: &str = "the part is open on the far side";
+
 /// The wanted wall, read once.
 struct Spec<'a> {
     web: bool,
@@ -406,10 +409,7 @@ fn filled(
     }
     if let Some(i) = done.iter().position(|d| !d) {
         return Err(Fail::msg(if open {
-            format!(
-                "the wall from curve {} has no closed room to fill, the part is open on the far side. Fill the other way, or move the line",
-                starts[i].0
-            )
+            format!("the wall from curve {} has no closed room to fill, {OPEN}", starts[i].0)
         } else {
             format!("curve {} lies inside the part, there is nothing to fill", starts[i].0)
         }));
@@ -540,15 +540,22 @@ fn rib_ends(spec: &Spec, chain: &Chain, body: &Shape, far: f64) -> FResult<[Opti
 }
 
 /// The rooms filled the way the feature asks. On its own a wall fills whichever way has a closed room, the inside
-/// first, and `flip` takes the other.
+/// first, and `flip` takes the other. A refusal names the flip only when that would build.
 fn either_way(flip: bool, fill: &dyn Fn(usize) -> FResult<Vec<Shape>>) -> FResult<Vec<Shape>> {
-    let first = fill(0);
-    match (first, flip) {
+    let hint = |e: Fail, what: &str| match e {
+        Fail::Value { message, code } if message.ends_with(OPEN) => {
+            Fail::Value { message: format!("{message}. {what}"), code }
+        }
+        e => e,
+    };
+    let unflip = "Turn Flip off, or move the line";
+    match (fill(0), flip) {
         (Ok(rooms), false) => Ok(rooms),
-        (Ok(_), true) => fill(1),
-        (Err(first), flip) => match fill(1) {
-            Ok(rooms) if !flip => Ok(rooms),
-            _ => Err(first),
+        (Ok(_), true) => fill(1).map_err(|e| hint(e, unflip)),
+        (Err(first), flip) => match (fill(1), flip) {
+            (Ok(rooms), false) => Ok(rooms),
+            (Ok(_), true) => Err(hint(first, unflip)),
+            (Err(_), _) => Err(hint(first, "Move the line")),
         },
     }
 }
@@ -572,7 +579,8 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
         return Err(Fail::msg(format!("a {word} needs a depth greater than 0, it has {}", py_g(d))));
     }
     let names = thin::names(entry);
-    let found = thin::links(entry, &names, &thin::chosen(entry, &f.sketch, f.curves.as_deref())?)?;
+    let picked = thin::chosen(entry, &f.sketch, f.curves.as_deref(), &format!("a {word}"))?;
+    let found = thin::links(entry, &names, &picked, &format!("a {word} follows lines and arcs"))?;
     let chains: Vec<Chain> = thin::chains(found.links, found.tol * 10.0).into_iter().filter(|c| !c.closed).collect();
     if chains.is_empty() {
         return Err(Fail::msg(format!("sketch {} has only closed areas, a {word} follows an open line", f.sketch)));
