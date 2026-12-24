@@ -263,3 +263,44 @@ fn every_command_of_the_table_runs() {
     let missing: Vec<_> = cx.update(|_, cx| ids.into_iter().filter(|id| !commands::registered(cx, id)).collect());
     assert_eq!(missing, Vec::<&str>::new());
 }
+
+#[test]
+fn enter_on_a_part_of_its_own_leaves_the_running_tool() {
+    let parts = [
+        ("go-menubar", Region::Menubar),
+        ("go-tools", Region::Tools),
+        ("go-items", Region::Items),
+        ("go-history", Region::History),
+    ];
+    for (id, part) in parts {
+        let mut app = TestAppContext::single();
+        let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
+        let runs = |cx: &mut VisualTestContext| cx.read(|cx| v.read(cx).running().is_some());
+        cx.simulate_keystrokes("7 . 5");
+        assert_eq!(go(cx, id), Some(part));
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(runs(cx), "{id} keeps its Enter");
+        let opened = cx.update(|_, cx| crate::overlay::menu_open(cx));
+        assert_eq!(opened, part == Region::Menubar, "{id}");
+        if opened {
+            press(cx, "escape");
+        }
+        assert_eq!(go(cx, "go-model"), Some(Region::Model));
+        press(cx, "enter");
+        assert!(!runs(cx), "Enter on the model applies it after {id}");
+        let distance = cx.read(|cx| v.read(cx).doc().unwrap()["features"][0]["distance"].as_f64());
+        assert_eq!(distance, Some(7.5), "{id}");
+    }
+}
+
+#[test]
+fn escape_on_a_part_of_its_own_still_cancels_the_running_tool() {
+    for id in ["go-tools", "go-history"] {
+        let mut app = TestAppContext::single();
+        let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
+        go(cx, id);
+        press(cx, "escape");
+        assert!(cx.read(|cx| v.read(cx).running().is_none()), "{id}");
+    }
+}

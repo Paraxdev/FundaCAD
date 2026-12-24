@@ -167,6 +167,11 @@ fn current(window: &Window) -> Option<Region> {
     stack.iter().rev().find_map(|c| Region::ALL.into_iter().find(|r| c.contains(r.context())))
 }
 
+/// Whether the focus is on a part with keys of its own, away from the model and the panels of a running tool.
+pub(super) fn off_model(window: &Window) -> bool {
+    !matches!(current(window), None | Some(Region::Model | Region::Panel(_)))
+}
+
 /// The part after `from` among `shown`, round the ends. With the focus in none, the first or the last.
 fn next(shown: &[Region], from: Option<Region>, back: bool) -> Option<Region> {
     let mut order = shown.to_vec();

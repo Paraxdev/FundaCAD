@@ -440,7 +440,7 @@ impl Shell {
         if m.control || m.alt || m.platform || (held.is_some() && ks.key == "space") {
             return false;
         }
-        if !keys_reach(held.is_some(), &window.context_stack()) {
+        if !keys_reach(held.is_some(), &window.context_stack()) || own_key(ks, window) {
             return false;
         }
         self.viewport.update(cx, |v, cx| v.profile_walk_key(&ks.key, m.shift, cx))
@@ -449,7 +449,7 @@ impl Shell {
     pub(in crate::shell) fn popup_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((popup, keys)) = self.popup_parts(cx) else { return false };
         let held = popup.focused(window, cx);
-        if !keys_reach(held.is_some(), &window.context_stack()) {
+        if !keys_reach(held.is_some(), &window.context_stack()) || own_key(ks, window) {
             return false;
         }
         // Letters typed into a text field are the text, not the tool's keys.
@@ -531,6 +531,11 @@ pub(in crate::shell) fn popup_blend(s: &Shell, cx: &App) -> bool {
 /// typed in, those keep their own Tab, Enter and Esc.
 pub(in crate::shell) fn keys_reach(held: bool, stack: &[KeyContext]) -> bool {
     held || !crate::shell::tool_card::typed_elsewhere(stack)
+}
+
+/// Enter and Space on the menu bar, Tools, History or Items act there, not on the running tool.
+fn own_key(ks: &Keystroke, window: &Window) -> bool {
+    ["enter", "space"].contains(&ks.key.as_str()) && crate::shell::regions::off_model(window)
 }
 
 fn popup_chip_of(s: &Shell, cx: &App) -> Option<ChipSpec> {
