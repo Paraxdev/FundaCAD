@@ -194,7 +194,10 @@ impl Shell {
                     .items_center()
                     .justify_between()
                     .child(choice(t, "clearance", i18n::t("interference.clearanceMode"), gap.is_some()).on_click(
-                        |_, _, cx| prefs(cx, |p| p.clearance = if p.clearance.is_some() { None } else { Some(0.2) }),
+                        cx.listener(|this, _, _, cx| {
+                            prefs(cx, |p| p.clearance = if p.clearance.is_some() { None } else { Some(0.2) });
+                            check_interference(&this.viewport, cx);
+                        }),
                     ))
                     .child(
                         button(t, "interference:check", i18n::t("inspect.check"), true)
@@ -202,10 +205,12 @@ impl Shell {
                     ),
             )
             .when_some(gap, |d, g| {
-                d.child(stepper(t, "gap", i18n::t("inspect.gap"), format!("{} mm", spell(g)), |dir, cx| {
+                let viewport = self.viewport.clone();
+                d.child(stepper(t, "gap", i18n::t("inspect.gap"), format!("{} mm", spell(g)), move |dir, cx| {
                     prefs(cx, |p| {
                         p.clearance = p.clearance.map(|g| ((g + 0.05 * dir) * 100.0).round().max(5.0) / 100.0)
-                    })
+                    });
+                    check_interference(&viewport, cx);
                 }))
             });
         let report = match state {

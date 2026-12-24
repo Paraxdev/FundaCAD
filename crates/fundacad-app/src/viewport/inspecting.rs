@@ -61,6 +61,8 @@ pub struct Inspecting {
     pub asked: Option<(Card, Asked)>,
     ticket: u64,
     _task: Option<Task<()>>,
+    #[cfg(test)]
+    last_ask: Option<(&'static str, Map<String, Value>)>,
 }
 
 impl Inspecting {
@@ -282,8 +284,18 @@ impl Viewport {
         cx.notify();
     }
 
+    /// The op and fields `ask` was last given, taken.
+    #[cfg(test)]
+    pub(crate) fn take_last_ask(&mut self) -> Option<(&'static str, Map<String, Value>)> {
+        self.inspect.last_ask.take()
+    }
+
     /// Runs an engine check for `card` off the UI thread, a later one replacing it.
     pub fn ask(&mut self, card: Card, op: &'static str, fields: Map<String, Value>, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        {
+            self.inspect.last_ask = Some((op, fields.clone()));
+        }
         let Some(client) = self.session.as_ref().map(|s| s.client.clone()) else {
             self.inspect.asked = Some((card, Asked::Failed(crate::i18n::t("tool.openDocumentFirst"))));
             return cx.notify();

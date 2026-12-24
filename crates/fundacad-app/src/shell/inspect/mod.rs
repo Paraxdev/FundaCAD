@@ -102,8 +102,11 @@ pub(super) fn button(
     label: impl Into<SharedString>,
     primary: bool,
 ) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let selector = id.clone();
     text(t, FS_SMALL)
-        .id(ElementId::Name(id.into()))
+        .id(ElementId::Name(id))
+        .debug_selector(move || selector.to_string())
         .h(px(26.))
         .px(px(S_3))
         .flex()
@@ -125,8 +128,11 @@ pub(super) fn choice(
     label: impl Into<SharedString>,
     on: bool,
 ) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let selector = id.clone();
     text(t, FS_SMALL)
-        .id(ElementId::Name(id.into()))
+        .id(ElementId::Name(id))
+        .debug_selector(move || selector.to_string())
         .h(px(24.))
         .px(px(S_2))
         .flex()
@@ -171,8 +177,10 @@ pub(super) fn stepper(
 ) -> Div {
     let (down, up) = (on.clone(), on);
     let small = |label: &'static str, key: String| {
+        let selector = key.clone();
         text(t, FS_SMALL)
             .id(ElementId::Name(key.into()))
+            .debug_selector(move || selector)
             .size(px(22.))
             .flex()
             .items_center()
@@ -291,6 +299,9 @@ pub(in crate::shell) fn shown(v: &Viewport) -> bool {
     i.card.is_some() || i.section.is_some() || v.isolated().is_some()
 }
 
+#[cfg(test)]
+#[path = "clash_check_tests.rs"]
+mod clash_check_tests;
 #[cfg(test)]
 #[path = "toggle_commands_tests.rs"]
 mod tests;
