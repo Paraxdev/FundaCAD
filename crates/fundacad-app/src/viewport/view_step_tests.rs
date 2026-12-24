@@ -63,6 +63,7 @@ fn a_touchpad_pan_still_easing_goes_on_across_the_screen_after_a_step() {
 
     let mut cam = Camera { target: Vec3::new(2.0, 1.0, 0.0), yaw: 0.3, pitch: 0.4, distance: 40.0 };
     let mut m = Motion::default();
+    m.smooth = Some(crate::viewport::motion::SMOOTH_TIME);
     m.goal(&cam).pan(glam::Vec2::new(-120.0, 0.0), 600.0);
     let t0 = Instant::now();
     m.step(&mut cam, t0, false);
@@ -119,6 +120,7 @@ fn a_drag_pan_pulls_its_grab_back_under_the_cursor_after_a_step() {
     let grab = Vec3::new(6.0, -2.0, 3.0);
     let cursor = cam.pixel(grab, size).unwrap() + glam::Vec2::new(-120.0, 40.0);
     let mut m = Motion::default();
+    m.smooth = Some(crate::viewport::motion::SMOOTH_TIME);
     m.pan_to(&cam, grab, cursor, size);
     m.step(&mut cam, std::time::Instant::now(), false);
 
