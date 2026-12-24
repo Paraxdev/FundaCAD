@@ -313,6 +313,16 @@ pub fn out_of_time(spent: Duration, seconds: u32) -> bool {
     seconds > 0 && spent >= Duration::from_secs(seconds.into())
 }
 
+/// A view out of time ends at the samples it has. Note: the tracer drops a finished picture once its cap goes above
+/// the samples taken, so the cap may not go up and come down again.
+fn cap_in_time(w: &Wanted, spent: Duration, samples: u32) -> u32 {
+    if samples > 0 && out_of_time(spent, w.time_limit) {
+        samples.min(w.cap)
+    } else {
+        w.cap
+    }
+}
+
 fn run(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
     let s = shared.clone();
     if let Err(p) = catch_unwind(AssertUnwindSafe(|| serve(rx, s, pref))) {
@@ -494,7 +504,7 @@ impl Loop {
             Cmd::TimeLimit(s) => {
                 self.wanted.time_limit = s;
                 if let Some(t) = t {
-                    t.set_cap(self.wanted.cap);
+                    t.set_cap(cap_in_time(&self.wanted, self.spent, t.samples()));
                 }
             }
             Cmd::Bloom(b) => {
@@ -508,7 +518,7 @@ impl Loop {
             Cmd::Cap(c) => {
                 self.wanted.cap = c;
                 if let Some(t) = t {
-                    t.set_cap(c);
+                    t.set_cap(cap_in_time(&self.wanted, self.spent, t.samples()));
                 }
             }
             Cmd::Size(w, h) => self.wanted.size = (w.max(1), h.max(1)),
@@ -616,11 +626,8 @@ impl Loop {
         t.set_moving(moving);
         if rested || self.traced_mark != self.mark {
             self.spent = Duration::ZERO;
-            t.set_cap(self.wanted.cap);
         }
-        if out_of_time(self.spent, self.wanted.time_limit) && t.samples() > 0 {
-            t.set_cap(t.samples().min(self.wanted.cap));
-        }
+        t.set_cap(cap_in_time(&self.wanted, self.spent, t.samples()));
         let poked = std::mem::take(&mut self.poked) || rested;
         if !poked && self.traced_mark == self.mark {
             let t = self.tracer.as_mut().expect("opened above");

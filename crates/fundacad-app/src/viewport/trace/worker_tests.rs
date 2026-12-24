@@ -88,6 +88,21 @@ fn a_count_lowered_under_the_samples_taken_settles_the_view() {
 }
 
 #[test]
+fn a_new_count_or_time_keeps_the_denoised_picture_of_a_view_out_of_time() {
+    let Some(mut l) = tracing(Denoise::Standard) else { return };
+    let f = run_out_of_time(&mut l);
+    assert!(f.denoised);
+    for c in [Cmd::Cap(CAP * 2), Cmd::Cap(1), Cmd::Cap(CAP), Cmd::TimeLimit(LIMIT / 2)] {
+        l.take(c);
+        (0..5).for_each(|_| l.step());
+        let now = frame(&l).unwrap();
+        assert_eq!((now.seq, now.denoised), (f.seq, true));
+    }
+    l.take(Cmd::TimeLimit(LIMIT * 2));
+    goes_on(&mut l);
+}
+
+#[test]
 fn a_new_tracer_gets_the_whole_time_limit() {
     let Some(mut l) = tracing(Denoise::Standard) else { return };
     run_out_of_time(&mut l);
