@@ -229,8 +229,11 @@ fn enter_on_more_options_opens_them_and_exports_nothing() {
         |cx: &mut VisualTestContext| cx.update(|_, cx| shell.update(cx, |s, _| s.export_dialog().unwrap().open));
     assert!(!is_open(cx));
     let before = SAVE_ASKS.get();
-    // The tiles and Quality come first.
-    cx.simulate_keystrokes("tab tab tab tab tab tab tab");
+    let stops = (1..20).find(|_| {
+        cx.simulate_keystrokes("tab");
+        crate::ui::reach::focused_is(cx, "export-more")
+    });
+    assert!(stops.is_some());
     let enter = Keystroke::parse("enter").unwrap();
     cx.simulate_event(KeyDownEvent { keystroke: enter.clone(), is_held: false, prefer_character_input: false });
     cx.simulate_event(KeyUpEvent { keystroke: enter });
