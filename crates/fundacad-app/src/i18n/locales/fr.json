@@ -3908,6 +3908,7 @@
   "tool.stress": "Contraintes",
   "tool.subtract": "Soustraire",
   "tool.rib": "Nervure",
+  "tool.rib.fillsHole": "La paroi bouche un trou au-dessus duquel elle passe",
   "tool.rib.flipTip": "Remplir de l'autre côté de la ligne",
   "tool.rib.needLine": "Une nervure ou une âme suit une ligne ouverte de l'esquisse, dessinez-en d'abord une",
   "tool.rib.onlyAreas": "Cette esquisse n'a que des zones fermées, une nervure ou une âme a besoin d'une ligne ouverte",

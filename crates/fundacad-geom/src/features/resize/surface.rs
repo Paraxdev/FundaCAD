@@ -130,7 +130,7 @@ impl Surf {
         }
     }
 
-    pub(super) fn axis(&self) -> Option<(DVec3, DVec3)> {
+    pub(crate) fn axis(&self) -> Option<(DVec3, DVec3)> {
         match *self {
             Surf::Cyl { dir, loc, .. } | Surf::Torus { dir, loc, .. } => Some((loc, dir)),
             Surf::Cone { dir, apex, .. } => Some((apex, dir)),
@@ -156,7 +156,7 @@ pub(crate) fn inner_point(face: &Shape) -> Option<(DVec3, DVec3)> {
 }
 
 /// Points strictly inside the face's trimmed boundary, from an `n` by `n` grid over its UV box.
-pub(super) fn inner_points(face: &Shape, n: i32) -> Vec<DVec3> {
+pub(crate) fn inner_points(face: &Shape, n: i32) -> Vec<DVec3> {
     let Some(f) = face.as_face() else { return vec![] };
     let Ok(b) = f.uv_bounds() else { return vec![] };
     let mut out = Vec::new();

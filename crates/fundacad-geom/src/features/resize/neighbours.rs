@@ -7,7 +7,7 @@ use glam::DVec3;
 use opencascade::primitives::Shape;
 use opencascade::query::PointState;
 
-use super::surface::{inner_points, parallel, radial, surf, Surf};
+use super::surface::{concave, inner_points, parallel, radial, surf, Surf};
 use crate::kernel::{self, Kind};
 use crate::topo::FaceAdjacency;
 
@@ -147,6 +147,42 @@ pub(crate) fn hollow(adj: &FaceAdjacency, face: &Shape, down: DVec3) -> Vec<Shap
         }
     };
     flood_where(adj, std::slice::from_ref(face), within)
+}
+
+/// Whether `faces` are flat or round outward and meet at outer edges only, so they can close nothing in.
+pub(crate) fn all_outward(adj: &FaceAdjacency, faces: &[Shape]) -> bool {
+    let own: BTreeSet<usize> = faces.iter().map(|f| adj.index_of(f)).collect();
+    faces.iter().all(|f| {
+        let s = surf(f);
+        let round = matches!(s, Surf::Cyl { .. } | Surf::Cone { .. } | Surf::Sphere { .. });
+        (matches!(s, Surf::Plane { .. }) || round && concave(f, &s) == Some(false))
+            && adj.walk(adj.index_of(f)).into_iter().all(|(j, e)| {
+                j == 0
+                    || !own.contains(&j)
+                    || adj.is_seam(&e)
+                    || edge_kind(f, &adj.face(j), &e) == Some(EdgeKind::Convex)
+            })
+    })
+}
+
+/// The rounds round the rim of the hollow with the walls `faces`.
+pub(crate) fn rounded_rim(adj: &FaceAdjacency, faces: &[Shape]) -> Vec<Shape> {
+    let inner: BTreeSet<usize> = faces.iter().map(|f| adj.index_of(f)).collect();
+    let mut out = BTreeSet::new();
+    for &i in &inner {
+        let f = adj.face(i);
+        for (j, e) in adj.walk(i) {
+            if j == 0 || inner.contains(&j) || out.contains(&j) || adj.is_seam(&e) {
+                continue;
+            }
+            let other = adj.face(j);
+            let tangent = edge_kind(&f, &other, &e) == Some(EdgeKind::Tangent);
+            if tangent && edge_mid_tangent(&e).is_some_and(|(p, t)| bends_back(&other, p, t)) {
+                out.insert(j);
+            }
+        }
+    }
+    out.into_iter().map(|i| adj.face(i)).collect()
 }
 
 /// The face and every face on its own surface reached across its edges, so a

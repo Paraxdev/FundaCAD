@@ -55,3 +55,19 @@ fn an_advisory_with_a_reason_is_a_note_and_a_failed_feature_has_none() {
     );
     assert!(of_result(json!({}).as_object().unwrap()).is_empty());
 }
+
+#[test]
+fn a_wall_that_fills_a_hole_says_so_in_every_language() {
+    let result = json!({
+        "diagnostics": [{"feature_id": "f3", "reason": "The wall fills a hole it passes over.", "code": "wallFillsHole"}],
+    });
+    let issues = of_result(result.as_object().unwrap());
+    let message = t("tool.rib.fillsHole");
+    assert_eq!(issues, [FeatureIssue { feature_id: "f3".into(), message, warning: true, note: true }]);
+    let said: std::collections::BTreeSet<String> = ["en", "de", "es", "fr", "ja", "zh-CN"]
+        .into_iter()
+        .map(|code| crate::i18n::Catalog::new(code, None).text("tool.rib.fillsHole", &[]))
+        .collect();
+    assert_eq!(said.len(), 6);
+    assert!(said.contains("The wall fills a hole it passes over"));
+}

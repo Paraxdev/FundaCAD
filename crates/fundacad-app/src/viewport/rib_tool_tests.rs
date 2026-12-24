@@ -362,3 +362,61 @@ fn the_arrow_of_a_one_sided_web_points_into_its_wall_on_either_turn(app: &mut Te
         assert!(low.abs() < 1e-3 && (high - 6.0).abs() < 1e-3, "{end:?}: {ends:?}");
     }
 }
+
+/// The bracket with its kept rib.
+fn ribbed(app: &mut TestAppContext) -> Option<Bench<'_>> {
+    let mut b = Bench::new(app, false, json!({}))?;
+    b.run("rib", Some("s2"));
+    b.adds(GUSSET * 2.0);
+    b.cx.simulate_keystrokes("enter");
+    b.cx.run_until_parked();
+    Some(b)
+}
+
+/// Starts `tool` with a face the rib made picked.
+fn pattern_the_rib(b: &mut Bench, tool: &str) {
+    let rib = b.last()["id"].clone();
+    let face = b.read(|v| {
+        v.shown_bodies().iter().find_map(|body| {
+            let at = body.face_owners.iter().position(|o| o.as_deref() == rib.as_str())?;
+            Some(Pick::Face { body: body.id.clone(), face: at as u32, point: [0.0; 3], normal: [0.0, 0.0, 1.0] })
+        })
+    });
+    let v = b.v.clone();
+    b.cx.update(|window, cx| {
+        v.update(cx, |v, cx| v.set_selection(vec![face.expect("a face the rib made")], cx));
+        crate::commands::run(tool, window, cx);
+    });
+    b.cx.run_until_parked();
+    assert_eq!(b.last()["features"], json!([rib]), "{tool}");
+}
+
+/// Patterns the rib with `tool` and takes it back with Esc.
+fn pattern_and_leave(b: &mut Bench, tool: &str) {
+    let base = b.read(|v| v.doc().unwrap()["features"].clone());
+    pattern_the_rib(b, tool);
+    b.cx.simulate_keystrokes("escape");
+    b.cx.run_until_parked();
+    assert!(!b.read(|v| v.running().is_some()), "{tool}");
+    assert_eq!(b.read(|v| v.doc().unwrap()["features"].clone()), base, "{tool}");
+    b.adds(GUSSET * 2.0);
+}
+
+#[gpui::test]
+fn a_pattern_of_a_picked_rib_face_repeats_the_rib_and_esc_takes_it_back(app: &mut TestAppContext) {
+    let Some(mut b) = ribbed(app) else { return };
+    pattern_and_leave(&mut b, "pattern-linear");
+    pattern_and_leave(&mut b, "pattern-circular");
+}
+
+#[gpui::test]
+fn another_document_drops_a_pattern_of_a_rib(app: &mut TestAppContext) {
+    let Some(mut b) = ribbed(app) else { return };
+    pattern_and_leave(&mut b, "pattern-rect");
+    pattern_the_rib(&mut b, "pattern-linear");
+    let v = b.v.clone();
+    b.cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());
+    b.cx.run_until_parked();
+    assert!(!b.read(|v| v.running().is_some()));
+    assert_eq!(b.read(|v| v.doc().unwrap()["features"].clone()), json!([]));
+}

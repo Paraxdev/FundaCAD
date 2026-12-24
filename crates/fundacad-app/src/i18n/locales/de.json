@@ -3908,6 +3908,7 @@
   "tool.stress": "Spannung",
   "tool.subtract": "Subtrahieren",
   "tool.rib": "Rippe",
+  "tool.rib.fillsHole": "Die Wand füllt ein Loch, über das sie führt",
   "tool.rib.flipTip": "Von der Linie aus zur anderen Seite füllen",
   "tool.rib.needLine": "Eine Rippe oder ein Steg folgt einer offenen Skizzenlinie, zeichnen Sie zuerst eine",
   "tool.rib.onlyAreas": "Diese Skizze hat nur geschlossene Flächen, eine Rippe oder ein Steg braucht eine offene Linie",

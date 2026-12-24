@@ -3908,6 +3908,7 @@
   "tool.stress": "Stress",
   "tool.subtract": "Subtract",
   "tool.rib": "Rib",
+  "tool.rib.fillsHole": "The wall fills a hole it passes over",
   "tool.rib.flipTip": "Fill the other way from the line",
   "tool.rib.needLine": "A rib or web follows an open sketch line, draw one first",
   "tool.rib.onlyAreas": "This sketch has only closed areas, a rib or web needs an open line",

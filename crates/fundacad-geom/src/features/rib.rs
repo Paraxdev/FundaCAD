@@ -4,22 +4,15 @@
 use fundacad_core::schema::{Rib, RibKind};
 use glam::DVec3;
 use opencascade::boolean_op::BooleanKind;
-use opencascade::primitives::{Shape, ShapeType};
-use opencascade::select_access::{self as sa, SurfaceType};
+use opencascade::primitives::Shape;
 
-use super::hollow::{self, Place};
-use super::resize::surface::{concave, surf, Surf};
-use super::resize::whole_surface;
+use super::hollow::{self, Hollow, Wall};
 use super::sketch::require;
-use super::split::{raw_boolean, split_by, split_by_plane};
+use super::split::raw_boolean;
 use super::thin::{self, Chain, El, P};
 use super::{boolean, extent};
 use crate::builder::{py_g, Ctx, FResult, Fail};
 use crate::kernel::{self, Frame, Kind};
-use crate::select::entity::{edges_of, FaceEnt};
-
-/// How near two points of kernel results must lie to be the same place.
-const TOUCH: f64 = 1e-4;
 
 /// How far off the sketch plane a line looks for the part, so a sketch lying on a face does not graze it.
 const LOOK_IN: f64 = 1e-3;
@@ -29,7 +22,7 @@ const NEVER_MEETS: &str = "the line never meets the part, draw it so its ends po
 /// How a refusal of an open room ends, `either_way` adds what to do about it.
 const OPEN: &str = "the part is open on the far side";
 
-const HOLE_LEFT_OPEN: &str = "a hole where the wall meets the part cannot be kept open, move the line";
+const FILLS_HOLE: &str = "The wall fills a hole it passes over.";
 
 /// The wanted wall, read once.
 struct Spec<'a> {
@@ -69,31 +62,45 @@ impl Spec<'_> {
         self.at(thin::add(p, thin::mul(thin::left(el.tangent_at(p)), (dl - dr) / 2.0)), 0.0)
     }
 
-    /// Places along each element of a chain, clear of its ends, in the middle of the wall, with the length each stands
-    /// for.
-    fn samples(&self, chain: &Chain) -> Vec<(DVec3, f64)> {
+    /// Places along each element of a chain, clear of its ends, in the middle of the wall.
+    fn samples(&self, chain: &Chain) -> Vec<DVec3> {
         const PER_ELEMENT: usize = 9;
         let mut out = Vec::new();
         for l in &chain.links {
-            let run = l.el.length() / PER_ELEMENT as f64;
             for k in 0..PER_ELEMENT {
                 let p = l.el.along((k as f64 + 0.5) / PER_ELEMENT as f64);
-                out.push((self.middle(chain, &l.el, p), run));
+                out.push(self.middle(chain, &l.el, p));
             }
         }
         out
     }
-}
 
-/// The wall grown past the part, with what tells its long sides from its ends.
-struct Grown {
-    solid: Shape,
-    /// The short closing edges of a web's flat wall, at the sketch.
-    caps: Vec<[DVec3; 2]>,
+    /// The way across the wall where it passes `p`, of the line nearest to it.
+    fn across(&self, p: DVec3) -> DVec3 {
+        if !self.web {
+            return self.normal();
+        }
+        let from = p - v(self.plane.origin);
+        let p = [from.dot(v(self.plane.x)), from.dot(v(self.plane.y))];
+        let els = self.chains.iter().flat_map(|c| &c.links).map(|l| &l.el);
+        let near = els.min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)));
+        near.map_or(DVec3::ZERO, |el| self.vector(thin::left(el.tangent_at(p))))
+    }
+
+    /// Whether the lines, with their samples at `starts`, are drawn down in `h`, which `healed` has filled.
+    fn drawn_in(&self, h: &Hollow, healed: &Shape, body: &Shape, dir: DVec3, starts: &[DVec3]) -> bool {
+        let into = |p: DVec3| inside(healed, p, 1e-6) && !inside(body, p, 1e-6);
+        if self.web && h.down.dot(dir) > 0.99 {
+            let onto = |p: DVec3| p - dir * ((p - v(self.plane.origin)).dot(dir) - LOOK_IN);
+            return h.middle().is_some_and(|p| into(onto(p)));
+        }
+        let mut open = starts.iter().map(|p| *p + dir * LOOK_IN).filter(|p| !inside(body, *p, 1e-6)).peekable();
+        open.peek().is_some() && open.all(into)
+    }
 }
 
 /// How far along `dir` from `from` the first bit of `body` lies, 0 from inside it.
-fn meets(body: &Shape, from: DVec3, dir: DVec3, far: f64) -> FResult<Option<f64>> {
+pub(super) fn meets(body: &Shape, from: DVec3, dir: DVec3, far: f64) -> FResult<Option<f64>> {
     let up = dir.any_orthonormal_vector();
     let ray = Frame::new(from.to_array(), dir.to_array(), up.to_array())
         .locate(&kernel::edge_line([0.0, 0.0], [far, 0.0])?)?;
@@ -128,15 +135,76 @@ fn ends_on_a_curve(spec: &Spec, chain: usize, p: P) -> bool {
     })
 }
 
+/// How many places across a web tell where the part is.
+const ACROSS: usize = 5;
+
+/// The place `k` of `ACROSS` across a wall `dl` left and `dr` right of its line, `inset` of its width in from its sides.
+fn place(k: usize, dl: f64, dr: f64, inset: f64) -> f64 {
+    (dl + dr) * (inset + (1.0 - 2.0 * inset) * k as f64 / (ACROSS - 1) as f64) - dr
+}
+
+/// Takes off the end of a web's line that runs on past the part, up to where the whole width of the wall has the part
+/// under it. A line with none of it under stays as it is.
+fn shorten(spec: &Spec, chain: &mut Chain, end: usize, body: &Shape, dir: DVec3, far: f64) -> FResult<()> {
+    const STEPS: usize = 32;
+    let (dl, dr) = thin::sides_of(chain, spec.inside, spec.outside);
+    let stands = |el: &El, s: f64| -> FResult<bool> {
+        let p = el.along(s);
+        let across = thin::left(el.tangent_at(p));
+        for k in 0..ACROSS {
+            let from = spec.at(thin::add(p, thin::mul(across, place(k, dl, dr, 1e-6))), 0.0);
+            if meets(body, from, dir, far)?.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    let n = chain.links.len();
+    for i in 0..n {
+        let at = if end == 0 { i } else { n - 1 - i };
+        let el = chain.links[at].el;
+        let s = |k: f64| if end == 0 { k } else { 1.0 - k };
+        for k in 0..=STEPS {
+            if !stands(&el, s(k as f64 / STEPS as f64))? {
+                continue;
+            }
+            if k > 0 {
+                let (mut off, mut on) = ((k - 1) as f64 / STEPS as f64, k as f64 / STEPS as f64);
+                while (on - off) * el.length() > 1e-8 {
+                    let mid = (off + on) / 2.0;
+                    if stands(&el, s(mid))? {
+                        on = mid;
+                    } else {
+                        off = mid;
+                    }
+                }
+                if end == 0 {
+                    chain.links[at].el.set_a(el.along(s(on)));
+                } else {
+                    chain.links[at].el.set_b(el.along(s(on)));
+                }
+            }
+            if end == 0 {
+                chain.links.drain(..at);
+            } else {
+                chain.links.truncate(at + 1);
+            }
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
 /// The web's lines with each free end that stops short of the part lengthened along its tangent, until the whole
-/// width of the wall is inside.
-fn lengthened<'a>(spec: &Spec<'a>, body: &Shape, dir: DVec3, far: f64) -> FResult<Vec<Chain<'a>>> {
+/// width of the wall is inside, and with `trim` each that runs on past it shortened.
+fn fitted<'a>(spec: &Spec<'a>, body: &Shape, dir: DVec3, far: f64, trim: bool) -> FResult<Vec<Chain<'a>>> {
     let mut out = Vec::new();
     for (i, chain) in spec.chains.iter().enumerate() {
         let (dl, dr) = thin::sides_of(chain, spec.inside, spec.outside);
         let width = dl + dr;
         let last = chain.links.len() - 1;
         let mut by = [0.0; 2];
+        let mut fit = chain.longer([0.0; 2]);
         for (end, by) in by.iter_mut().enumerate() {
             let el = &chain.links[if end == 0 { 0 } else { last }].el;
             let (p, sign) = if end == 0 { (el.a(), -1.0) } else { (el.b(), 1.0) };
@@ -150,36 +218,33 @@ fn lengthened<'a>(spec: &Spec<'a>, body: &Shape, dir: DVec3, far: f64) -> FResul
                 meets(body, from, ahead, far)
             };
             if look((dl - dr) / 2.0)?.is_none() {
+                if trim {
+                    shorten(spec, &mut fit, end, body, dir, far)?;
+                }
                 continue;
             }
-            const ACROSS: usize = 5;
             let mut most: f64 = 0.0;
             for k in 0..ACROSS {
-                let inset = width * (0.001 + 0.998 * k as f64 / (ACROSS - 1) as f64);
-                most = most.max(look(inset - dr)?.unwrap_or(0.0));
+                most = most.max(look(place(k, dl, dr, 1e-3))?.unwrap_or(0.0));
             }
             if most > 0.0 {
                 *by = most + width * 0.02 + LOOK_IN;
             }
         }
-        out.push(chain.longer(by));
+        out.push(fit.longer(by));
     }
     Ok(out)
 }
 
-fn grown_web(spec: &Spec, body: &Shape, dir: DVec3, far: f64, depth: Option<f64>) -> FResult<Grown> {
+fn grown_web(spec: &Spec, body: &Shape, dir: DVec3, far: f64, depth: Option<f64>, trim: bool) -> FResult<Shape> {
     let mut walls = Vec::new();
-    let mut caps = Vec::new();
-    for chain in lengthened(spec, body, dir, far)? {
+    for chain in fitted(spec, body, dir, far, trim)? {
         let (dl, dr) = thin::sides_of(&chain, spec.inside, spec.outside);
-        let (wall, ends) = thin::open_wall(&chain, dl, dr, spec.tol)?;
-        walls.push(wall);
-        caps.extend(ends.map(|c| c.map(|p| spec.at(p, 0.0))));
+        walls.push(thin::open_wall(&chain, dl, dr, spec.tol)?);
     }
     let travel = depth.unwrap_or(2.0 * far);
     let flat = spec.plane.locate(&thin::fused(&walls, "")?)?;
-    let solids = flat_prism(&flat, dir * travel)?;
-    Ok(Grown { solid: solids, caps })
+    flat_prism(&flat, dir * travel)
 }
 
 fn flat_prism(flat: &Shape, d: DVec3) -> FResult<Shape> {
@@ -209,7 +274,7 @@ fn rib_ways(chain: &Chain) -> FResult<[P; 2]> {
 }
 
 /// A rib's line runs on past the part at both ends, so a part that falls away behind the end leaves no gap.
-fn grown_rib(spec: &Spec, chain: &Chain, way: P, far: f64, depth: Option<f64>) -> FResult<Grown> {
+fn grown_rib(spec: &Spec, chain: &Chain, way: P, far: f64, depth: Option<f64>) -> FResult<Shape> {
     let long = chain.longer([2.0 * far; 2]);
     let (a, b) = (long.links[0].el.a(), long.links[long.links.len() - 1].el.b());
     let shift = thin::mul(way, depth.unwrap_or(4.0 * far));
@@ -225,221 +290,71 @@ fn grown_rib(spec: &Spec, chain: &Chain, way: P, far: f64, depth: Option<f64>) -
     let n = spec.normal();
     let flat = spec.plane.locate(&thin::face_of(&outline, spec.tol, chain.links[0].curve)?)?;
     let flat = kernel::translated(&flat, (n * -spec.outside).to_array())?;
-    Ok(Grown { solid: flat_prism(&flat, n * (spec.inside + spec.outside))?, caps: Vec::new() })
-}
-
-/// The long side faces of a grown wall, the ones a hole's edge may be cut short by.
-fn long_sides(spec: &Spec, grown: &Grown, dir: DVec3) -> Vec<Shape> {
-    let near = |f: &Shape, p: DVec3| kernel::distance_to_point(f, p.to_array()).is_some_and(|d| d <= TOUCH);
-    let wall = |f: &Shape| {
-        let n = kernel::face_normal_mid(f).map_or(DVec3::ZERO, v);
-        if spec.web {
-            n.dot(dir).abs() < 1e-6 && !grown.caps.iter().any(|[a, b]| near(f, *a) && near(f, *b))
-        } else {
-            n.dot(spec.normal()).abs() > 1.0 - 1e-6
-        }
-    };
-    kernel::subshapes(&grown.solid, Kind::Face).into_iter().filter(wall).collect()
-}
-
-/// The pieces of `room` parted by the whole surface `face` lies on, `None` when that surface does not cross it.
-fn parted(room: &Shape, face: &FaceEnt, far: f64) -> FResult<Option<Vec<Shape>>> {
-    let pieces = match face.surface {
-        SurfaceType::Plane => {
-            let (o, n) = (face.centroid(), face.normal());
-            let ahead = extent::corners(room).map(|c| (c - o).dot(n));
-            let (low, high) = ahead.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), d| (l.min(d), h.max(d)));
-            if low > -TOUCH || high < TOUCH {
-                return Ok(None);
-            }
-            let (above, below) = split_by_plane(room, o, n, n.any_orthonormal_vector())?;
-            above.into_iter().chain(below).collect()
-        }
-        _ => {
-            let reach = 6.0 * far;
-            let whole = match surf(&face.shape) {
-                Surf::Other => sa::untrimmed(&face.shape, reach),
-                _ => whole_surface(&face.shape, reach),
-            };
-            match whole.map(|w| split_by(room, &w)) {
-                Some(Ok(pieces)) => pieces,
-                _ if kernel::face_has_holes(&face.shape) => return Err(Fail::msg(HOLE_LEFT_OPEN)),
-                _ => return Ok(None),
-            }
-        }
-    };
-    Ok((pieces.len() > 1).then_some(pieces))
-}
-
-/// Whether the piece that `f` bounds, on the surface of `front`, lies on the part's side of it.
-fn behind(front: &FaceEnt, f: &FaceEnt) -> bool {
-    let out = || {
-        let face = front.shape.as_face()?;
-        let at = face.project_point(f.centroid()).ok()??;
-        Some(face.point_and_normal(at.u, at.v).ok()?.1)
-    };
-    out().is_some_and(|n| n.dot(f.normal()) > 0.0)
-}
-
-/// The wall of a round hole, all the way round.
-fn is_bore(f: &FaceEnt) -> bool {
-    matches!(f.surface, SurfaceType::Cylinder | SurfaceType::Cone)
-        && f.shape.as_face().is_some_and(|w| w.wraps())
-        && concave(&f.shape, &surf(&f.shape)) == Some(true)
-}
-
-/// `room` without what lies behind the mouth of a hole or pocket in `front`, a face of the part the wall lands on. A
-/// mouth is a stretch of `front`'s surface with the face itself on every edge the wall's long sides do not cut, and the
-/// part's side behind it: the round of a filleted corner runs on through the open room, which is no mouth. The bores
-/// whose rim runs on past `front` go to `cut_open`, no one face can close those.
-fn without_holes(
-    room: Shape,
-    front: &FaceEnt,
-    sides: &[Shape],
-    starts: &[DVec3],
-    far: f64,
-    bores: &[&FaceEnt],
-    cut_open: &mut Vec<usize>,
-) -> FResult<Shape> {
-    let rim = kernel::compound(&edges_of(&front.shape)?.into_iter().map(|e| e.shape).collect::<Vec<_>>());
-    if !touches(&room, &rim) {
-        return Ok(room);
-    }
-    let Some(pieces) = parted(&room, front, far)? else { return Ok(room) };
-    let on = |s: &Shape, p: DVec3| kernel::distance_to_point(s, p.to_array()).is_some_and(|d| d <= TOUCH);
-    let faces: Vec<Vec<Shape>> = pieces.iter().map(|p| kernel::subshapes(p, Kind::Face)).collect();
-    let mut kept: Vec<bool> = pieces.iter().map(|p| starts.iter().any(|s| inside(p, *s, 1e-6))).collect();
-    if !kept.contains(&true) {
-        return Ok(room);
-    }
-    let mut sealed = false;
-    let mut todo: Vec<usize> = (0..pieces.len()).filter(|&i| kept[i]).collect();
-    while let Some(i) = todo.pop() {
-        for k in 0..pieces.len() {
-            if kept[k] {
-                continue;
-            }
-            let between: Vec<&Shape> = faces[k].iter().filter(|f| faces[i].iter().any(|g| g.is_same(f))).collect();
-            if between.is_empty() {
-                continue;
-            }
-            // The seam of a closed surface can run across a mouth, both of its sides are in it then.
-            let uses: Vec<Shape> = between.iter().flat_map(|f| f.subshapes(ShapeType::Edge)).collect();
-            let (mut rims, mut closed, mut in_part) = (Vec::new(), true, true);
-            for f in between {
-                in_part &= behind(front, &FaceEnt::new(f.clone())?);
-                for e in edges_of(f)? {
-                    if uses.iter().filter(|u| u.is_same(&e.shape)).count() > 1 {
-                        continue;
-                    }
-                    if on(&front.shape, e.mid) {
-                        rims.push(e.mid);
-                    } else if !sides.iter().any(|s| on(s, e.mid)) {
-                        closed = false;
-                    }
-                }
-            }
-            if closed && in_part && !rims.is_empty() {
-                sealed = true;
-                continue;
-            }
-            if in_part {
-                let open = |b: &FaceEnt| rims.iter().any(|m| on(&b.shape, *m));
-                cut_open.extend((0..bores.len()).filter(|&b| open(bores[b])));
-            }
-            kept[k] = true;
-            todo.push(k);
-        }
-    }
-    if !sealed || kept.iter().all(|k| *k) {
-        return Ok(room);
-    }
-    let kept: Vec<&Shape> = pieces.iter().zip(&kept).filter(|(_, k)| **k).map(|(p, _)| p).collect();
-    match kept.as_slice() {
-        [one] => Ok((*one).clone()),
-        [first, rest @ ..] => Ok(kernel::serial_bool(first, rest, kernel::BoolKind::Fuse)?),
-        [] => Ok(room),
-    }
+    flat_prism(&flat, n * (spec.inside + spec.outside))
 }
 
 fn inside(s: &Shape, p: DVec3, tol: f64) -> bool {
     kernel::point_inside(s, p.to_array(), tol)
 }
 
-/// What is left of a grown wall between its lines and the part, for the lines that start at `starts` (one list per
-/// line, each with the line's name).
+/// The rooms a wall fills, and whether one of them is a hole it should have left open.
+struct Filled {
+    rooms: Vec<Shape>,
+    hole: bool,
+}
+
+/// What is left of the wall `grow` makes for a part between its lines and `body`, for the lines that start at `starts`
+/// (one list per line, each with the line's name). `grow` also takes whether what runs on past the part is left out, only
+/// known once its holes are closed.
 fn filled(
     spec: &Spec,
-    grown: &Grown,
     body: &Shape,
     dir: DVec3,
-    starts: &[(&str, Vec<(DVec3, f64)>)],
+    starts: &[(&str, Vec<DVec3>)],
     far: f64,
-) -> FResult<Vec<Shape>> {
-    let sides = long_sides(spec, grown, dir);
-    let tol = 1e-6;
-    let faces: Vec<FaceEnt> =
-        kernel::subshapes(body, Kind::Face).into_iter().map(FaceEnt::new).collect::<FResult<_>>()?;
-    let bores: Vec<&FaceEnt> = faces.iter().filter(|f| is_bore(f)).collect();
-    let fronts: Vec<&FaceEnt> =
-        faces.iter().filter(|f| f.surface != SurfaceType::Plane || f.normal().dot(dir) < -1e-6).collect();
-    let mut rooms = Vec::new();
-    let mut open = false;
-    let whole = kernel::serial_bool(&grown.solid, &[body], kernel::BoolKind::Cut)?;
+    grow: &dyn Fn(&Shape, bool) -> FResult<Shape>,
+) -> FResult<Filled> {
+    let own = |room: &Shape| -> Vec<usize> {
+        let in_it = |ps: &[DVec3]| ps.iter().any(|p| inside(room, *p + dir * LOOK_IN, 1e-6));
+        (0..starts.len()).filter(|&i| in_it(&starts[i].1)).collect()
+    };
+    let rooms = |part: &Shape, caps: &[Shape], trim: bool| -> FResult<Vec<Shape>> {
+        let tools: Vec<&Shape> = std::iter::once(part).chain(caps).collect();
+        let whole = kernel::serial_bool(&grow(part, trim)?, &tools, kernel::BoolKind::Cut)?;
+        Ok(kernel::subshapes(&whole, Kind::Solid).into_iter().filter(|r| !own(r).is_empty()).collect())
+    };
+    let points: Vec<DVec3> = starts.iter().flat_map(|s| s.1.iter().copied()).collect();
+    let wall = Wall {
+        dir,
+        thickness: spec.inside + spec.outside,
+        across: &|p| spec.across(p),
+        drawn_in: &|h, healed| spec.drawn_in(h, healed, body, dir, &points),
+        wide: 4.0 * far,
+    };
+    let sealed = hollow::sealed(body, &wall, &|part, caps| rooms(part, caps, false))?;
     let part_box = kernel::bbox(body);
     let mut done = vec![false; starts.len()];
-    for room in kernel::subshapes(&whole, Kind::Solid) {
-        let own: Vec<Place> = starts
-            .iter()
-            .enumerate()
-            .flat_map(|(line, (_, ps))| {
-                ps.iter().map(move |(p, run)| Place { line, at: *p + dir * LOOK_IN, run: *run })
-            })
-            .filter(|p| inside(&room, p.at, tol))
-            .collect();
-        if own.is_empty() {
-            continue;
-        }
-        let points: Vec<DVec3> = own.iter().map(|p| p.at).collect();
-        let mut room = room;
-        let mut cut_open = Vec::new();
-        for front in &fronts {
-            if touches(&room, &front.shape) {
-                room = without_holes(room, front, &sides, &points, far, &bores, &mut cut_open)?;
-            }
-        }
+    let mut open = false;
+    let mut kept = Vec::new();
+    for room in rooms(&sealed.body, &sealed.caps, true)? {
         if !closed_in(&room, part_box, spec) {
             open = true;
             continue;
         }
-        let skin = hollow::skin(&room);
-        let entered = hollow::entered(body, &skin, dir, 4.0 * far)?;
-        let loose = |b: &FaceEnt| !entered.iter().any(|h| h.has(&b.shape)) && hollow::lined_by(&skin, &b.shape);
-        let lands = |p: DVec3| Some(p + dir * meets(body, p, dir, far).ok()??);
-        if hollow::passed_over(&entered, &own, &lands) || cut_open.iter().any(|&b| loose(bores[b])) {
-            return Err(Fail::msg(HOLE_LEFT_OPEN));
+        for i in own(&room) {
+            done[i] = true;
         }
-        for p in own {
-            done[p.line] = true;
-        }
-        rooms.push(room);
+        kept.push(room);
     }
     if let Some(i) = done.iter().position(|d| !d) {
+        open = open || rooms(&sealed.body, &sealed.caps, false)?.iter().any(|r| !closed_in(r, part_box, spec));
         return Err(Fail::msg(if open {
             format!("the wall from curve {} has no closed room to fill, {OPEN}", starts[i].0)
         } else {
             format!("curve {} lies inside the part, there is nothing to fill", starts[i].0)
         }));
     }
-    Ok(rooms)
-}
-
-fn touches(a: &Shape, b: &Shape) -> bool {
-    let (Some(p), Some(q)) = (kernel::bbox(a), kernel::bbox(b)) else { return false };
-    if (0..3).any(|k| p[k] > q[k + 3] + TOUCH || q[k] > p[k + 3] + TOUCH) {
-        return false;
-    }
-    crate::inspect::min_distance(a, b).is_some_and(|(d, _, _)| d <= TOUCH)
+    Ok(Filled { rooms: kept, hole: sealed.fills })
 }
 
 /// Whether a room stays by the part and its lines, one open on the far side runs on to the end of the grown wall.
@@ -486,7 +401,7 @@ fn how_far(spec: &Spec, body: &Shape, dirs: [DVec3; 2]) -> FResult<Option<f64>> 
     let far = 2.0 * span(spec, body) + 1.0;
     if spec.web {
         let mut best: Option<f64> = None;
-        for (p, _) in spec.chains.iter().flat_map(|c| spec.samples(c)) {
+        for p in spec.chains.iter().flat_map(|c| spec.samples(c)) {
             for d in dirs {
                 if let Some(hit) = meets(body, p, d, far)? {
                     best = Some(best.map_or(hit, |b| b.min(hit)));
@@ -544,7 +459,7 @@ fn rib_line<'a>(spec: &Spec, chain: &Chain<'a>, body: &Shape, far: f64) -> FResu
         line.links.drain(..i);
         line.links[0].el.set_a(first);
     }
-    let buried = spec.samples(&line).iter().all(|(p, _)| inside(body, *p, 1e-6));
+    let buried = spec.samples(&line).iter().all(|p| inside(body, *p, 1e-6));
     Ok((!buried).then_some((line, most)))
 }
 
@@ -559,27 +474,18 @@ fn rib_ends(spec: &Spec, chain: &Chain, body: &Shape, far: f64) -> FResult<[Opti
 /// The rooms filled the way the feature asks, `fill` takes a way and a depth. On its own a wall goes whichever way has a
 /// closed room with no depth set, the first if both have, and `flip` takes the other. A refusal names the flip only when
 /// that would build.
-fn either_way(
-    flip: bool,
-    depth: Option<f64>,
-    fill: &dyn Fn(usize, Option<f64>) -> FResult<Vec<Shape>>,
-) -> FResult<Vec<Shape>> {
+fn either_way(flip: bool, depth: Option<f64>, fill: &dyn Fn(usize, Option<f64>) -> FResult<Filled>) -> FResult<Filled> {
     let hint = |e: Fail, what: &str| match e {
         Fail::Value { message, code } if message.ends_with(OPEN) => {
             Fail::Value { message: format!("{message}. {what}"), code }
         }
         e => e,
     };
-    let closes = |r: &FResult<Vec<Shape>>| match r {
-        Ok(_) => true,
-        Err(Fail::Value { message, .. }) => message == HOLE_LEFT_OPEN,
-        Err(_) => false,
-    };
     let mut own = 0;
     let mut rooms = fill(0, None);
-    if !closes(&rooms) {
+    if rooms.is_err() {
         let other = fill(1, None);
-        if !closes(&other) {
+        if other.is_err() {
             return rooms.map_err(|e| hint(e, "Move the line"));
         }
         (own, rooms) = (1, other);
@@ -623,37 +529,42 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
     let far = 2.0 * span(&spec, &body) + 10.0 * thickness + 10.0;
     let flip = f.flip.unwrap_or(false);
 
-    let rooms = if spec.web {
+    let Filled { rooms, hole } = if spec.web {
         either_way(flip, depth, &|k, depth| {
             let dir = [-n, n][k];
-            let starts: Vec<(&str, Vec<(DVec3, f64)>)> =
+            let starts: Vec<(&str, Vec<DVec3>)> =
                 spec.chains.iter().map(|c| (c.links[0].curve, spec.samples(c))).collect();
             let mut reached = false;
-            for (p, _) in starts.iter().flat_map(|s| &s.1) {
+            for p in starts.iter().flat_map(|s| &s.1) {
                 reached |= meets(&body, *p, dir, far)?.is_some();
             }
             if !reached {
                 return Err(Fail::msg(NEVER_MEETS));
             }
-            filled(&spec, &grown_web(&spec, &body, dir, far, depth)?, &body, dir, &starts, far)
+            filled(&spec, &body, dir, &starts, far, &|part, trim| grown_web(&spec, part, dir, far, depth, trim))
         })?
     } else {
-        let mut rooms = Vec::new();
+        let mut all = Filled { rooms: Vec::new(), hole: false };
         for chain in &spec.chains {
             let Some((chain, _)) = rib_line(&spec, chain, &body, far)? else {
                 return Err(Fail::msg(NEVER_MEETS));
             };
             let ways = rib_ways(&chain)?;
             let starts = [(chain.links[0].curve, spec.samples(&chain))];
-            rooms.extend(either_way(flip, depth, &|k, depth| {
+            let one = either_way(flip, depth, &|k, depth| {
                 let dir = spec.vector(ways[k]);
-                filled(&spec, &grown_rib(&spec, &chain, ways[k], far, depth)?, &body, dir, &starts, far)
-            })?);
+                filled(&spec, &body, dir, &starts, far, &|_, _| grown_rib(&spec, &chain, ways[k], far, depth))
+            })?;
+            all.rooms.extend(one.rooms);
+            all.hole |= one.hole;
         }
-        rooms
+        all
     };
     if !boolean::join_flush(ctx, &f.id, target, &rooms)? {
         return Err(Fail::msg(format!("the {} does not touch the part, {NEVER_MEETS}", spec.word)));
+    }
+    if hole {
+        ctx.advise(&f.id, "wallFillsHole", FILLS_HOLE.to_owned());
     }
     Ok(())
 }

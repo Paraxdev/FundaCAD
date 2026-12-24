@@ -683,15 +683,15 @@ pub(super) fn sides_of(chain: &Chain, inside: f64, outside: f64) -> (f64, f64) {
 }
 
 /// The flat wall along an open chain, `dl` left and `dr` right of its travel, and the short edge closing each end.
-pub(super) fn open_wall(chain: &Chain, dl: f64, dr: f64, tol: f64) -> FResult<(Shape, [[P; 2]; 2])> {
+pub(super) fn open_wall(chain: &Chain, dl: f64, dr: f64, tol: f64) -> FResult<Shape> {
     let lp = side_path(chain, dl)?;
     let rp = side_path(chain, -dr)?;
-    let caps = [[rp[0].a(), lp[0].a()], [lp[lp.len() - 1].b(), rp[rp.len() - 1].b()]];
+    let (start, end) = (lp[0].a(), lp[lp.len() - 1].b());
     let mut outline = lp;
-    outline.push(El::Line { a: caps[1][0], b: caps[1][1] });
+    outline.push(El::Line { a: end, b: rp[rp.len() - 1].b() });
     outline.extend(rp.iter().rev().map(El::reversed));
-    outline.push(El::Line { a: caps[0][0], b: caps[0][1] });
-    Ok((face_of(&outline, tol, chain.links[0].curve)?, caps))
+    outline.push(El::Line { a: rp[0].a(), b: start });
+    face_of(&outline, tol, chain.links[0].curve)
 }
 
 /// Walls that touch or cross as one flat shape.
@@ -732,7 +732,7 @@ pub fn wall_faces(ctx: &Ctx, f: &Extrude, entry: &SketchEntry) -> FResult<Shape>
     for mut chain in chains(links, tol * 10.0) {
         if !chain.closed {
             let (dl, dr) = sides_of(&chain, inside, outside);
-            walls.push(open_wall(&chain, dl, dr, tol)?.0);
+            walls.push(open_wall(&chain, dl, dr, tol)?);
             continue;
         }
         let what = chain.links[0].curve;
