@@ -93,3 +93,11 @@ fn tab_reaches_the_tiles_and_cards_and_enter_opens_one(app: &mut TestAppContext)
     wait("the file", cx, |cx| files.read(cx).path().is_some());
     assert_eq!(at(&files, &v, cx), (Some(lid), json!(37.5), false));
 }
+
+#[gpui::test]
+fn the_search_field_reads_in_a_new_language_at_the_next_draw(app: &mut TestAppContext) {
+    let Some((_, _, _, _, cx)) = home(app, "keys-language") else { return };
+    cx.update(|_, cx| cx.global_mut::<super::State>().search_language = "de".into());
+    settle(cx);
+    assert_eq!(cx.update(|_, cx| cx.global::<super::State>().search_language.clone()), crate::i18n::language());
+}

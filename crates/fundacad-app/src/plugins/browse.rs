@@ -11,7 +11,7 @@ use crate::i18n::{t, tr};
 use crate::overlay::{self, Toast};
 use crate::theme::{Theme, FS_MICRO, FS_SMALL, S_0, S_2, S_3, W_SEMIBOLD};
 use crate::ui::button::Size;
-use crate::ui::{text, Button, Control as _, Field, PrefsCard, Variant};
+use crate::ui::{follow_language, text, Button, Control as _, Field, PrefsCard, Variant};
 
 #[derive(Default)]
 struct Browse {
@@ -24,6 +24,8 @@ struct Browse {
     fail: Option<Fail>,
     downloading: Option<String>,
     search: Option<(Entity<InputState>, Subscription)>,
+    /// The language the search field's placeholder reads in.
+    search_language: String,
     address: Option<(Entity<InputState>, Subscription)>,
 }
 
@@ -128,7 +130,7 @@ fn input(
 }
 
 fn search_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
-    input(
+    let search = input(
         |b| &mut b.search,
         |w, cx| InputState::new(w, cx).placeholder(t("plugins.browse.search")),
         |_, e, cx| {
@@ -138,7 +140,12 @@ fn search_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
         },
         window,
         cx,
-    )
+    );
+    let shown = cx.default_global::<Browse>().search_language.clone();
+    if let Some(now) = follow_language(&search, &shown, "plugins.browse.search", window, cx) {
+        cx.default_global::<Browse>().search_language = now;
+    }
+    search
 }
 
 fn address_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {

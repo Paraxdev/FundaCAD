@@ -48,7 +48,7 @@ use crate::theme::{
     Mode, Rgb, Theme, FLOAT_GAP, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_LG, R_PILL, R_SM, S_0, S_1,
     S_2, S_3, S_4, S_5, W_SEMIBOLD,
 };
-use crate::ui::{icon, icon_button, reach, solid_card, text};
+use crate::ui::{follow_language, icon, icon_button, reach, solid_card, text};
 
 const SIDE_W: f32 = 220.;
 const CARD_W: f32 = 200.;
@@ -105,6 +105,8 @@ struct State {
     claim: bool,
     /// Made on the first frame Home shows and dropped when it closes, so each opening starts with an empty search.
     search: Option<(Entity<InputState>, Subscription)>,
+    /// The language the search field's placeholder reads in.
+    search_language: String,
     sort: Sort,
     /// The folder shown, None for the recent files.
     folder: Option<PathBuf>,
@@ -139,6 +141,7 @@ pub fn init(cx: &mut App, shown: bool) {
         focus,
         claim: shown,
         search: None,
+        search_language: String::new(),
         sort,
         folder: None,
         listings: HashMap::new(),
@@ -230,8 +233,13 @@ pub fn set(cx: &mut App, shown: bool) {
 }
 
 fn search_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
-    if let Some((input, _)) = &cx.global::<State>().search {
-        return input.clone();
+    let state = cx.global::<State>();
+    if let Some((input, _)) = &state.search {
+        let (input, shown) = (input.clone(), state.search_language.clone());
+        if let Some(now) = follow_language(&input, &shown, "home.search", window, cx) {
+            cx.global_mut::<State>().search_language = now;
+        }
+        return input;
     }
     let input = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("home.search")));
     let sub = window.subscribe(&input, cx, |_, e: &InputEvent, window, cx| match e {
@@ -239,7 +247,9 @@ fn search_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
         InputEvent::PressEnter { .. } => open_first_match(window, cx),
         _ => {}
     });
-    cx.global_mut::<State>().search = Some((input.clone(), sub));
+    let state = cx.global_mut::<State>();
+    state.search = Some((input.clone(), sub));
+    state.search_language = i18n::language();
     input
 }
 

@@ -113,6 +113,8 @@ pub struct PrefsWindow {
     host: Host,
     /// The Experimental limit fields, made when the page is first drawn.
     limits: Vec<(Limit, Entity<InputState>, Subscription)>,
+    /// The language the limit fields' placeholder reads in.
+    limits_language: String,
     scroll: ScrollHandle,
     nav_scroll: ScrollHandle,
     _focus_lost: Subscription,
@@ -157,6 +159,7 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
         home_image_error: None,
         host: Host::ClaudeCode,
         limits: Vec::new(),
+        limits_language: crate::i18n::language(),
         scroll: ScrollHandle::new(),
         nav_scroll: ScrollHandle::new(),
         // A focused control can go away under the keys, which the shell behind would then take.
@@ -732,6 +735,12 @@ impl PrefsWindow {
                     (k, input, sub)
                 })
                 .collect();
+        }
+        if let Some((_, input, _)) = self.limits.iter().find(|(k, ..)| *k == Limit::TraceScale) {
+            let shown = &self.limits_language;
+            if let Some(now) = crate::ui::follow_language(input, shown, "prefs.experimental.auto", window, cx) {
+                self.limits_language = now;
+            }
         }
         self.limits.iter().map(|(k, i, _)| (*k, i.clone())).collect()
     }
