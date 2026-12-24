@@ -116,6 +116,8 @@ pub struct Status {
     pub cpu: bool,
     /// The largest buffer the tracer binds, 0 before one was made.
     pub buffer_limit: u64,
+    /// The tracer's `Tracer::kernels`, none before it opened.
+    pub kernels: [bool; fundacad_tracer::KERNELS],
 }
 
 #[derive(Default)]
@@ -652,13 +654,21 @@ impl Loop {
                 p.marked(self.mark);
             }
         }
-        let started = *self.trace_since.get_or_insert_with(Instant::now);
+        let mut started = *self.trace_since.get_or_insert_with(Instant::now);
         let advancing = Instant::now();
         let budget = if moving { MOVING_BUDGET } else { TRACE_BUDGET };
         let out = catch_unwind(AssertUnwindSafe(|| t.advance(w, h, budget)));
-        self.spent += advancing.elapsed() + SLICE_GAP;
+        let took = advancing.elapsed();
+        // The first scene that needs a kernel waits for it to be built, which is neither a stuck GPU nor time traced.
+        let built = t.take_build_time();
+        if !built.is_zero() {
+            log::info!("tracer: a trace kernel was built in {:.1} s", built.as_secs_f64());
+            started += built;
+            self.trace_since = Some(started);
+        }
+        self.spent += took.saturating_sub(built) + SLICE_GAP;
         if let Some(p) = self.prof.as_mut() {
-            p.advanced(advancing.elapsed());
+            p.advanced(took);
             p.tick((w, h));
         }
         let fault = match &out {
@@ -676,7 +686,7 @@ impl Loop {
         }
         let (samples, denoised) = (t.samples(), t.denoised());
         let (by, error) = (t.denoised_by(), t.denoise_error().map(str::to_string));
-        let (generation, denoising) = (t.generation(), t.done() && t.denoising());
+        let (generation, denoising, kernels) = (t.generation(), t.done() && t.denoising(), t.kernels());
         let settled = self.settled(self.tracer.as_ref().expect("opened above"));
         // A view settles without a new sample when its time runs out or its count is lowered.
         let key = (samples, denoised, settled, generation, self.traced_mark);
@@ -694,6 +704,7 @@ impl Loop {
             s.denoiser = by.or(s.denoiser);
             s.denoise_error = error;
             s.denoising = denoising;
+            s.kernels = kernels;
         });
         if self.busy() {
             std::thread::sleep(SLICE_GAP);
@@ -793,6 +804,9 @@ impl Loop {
             k.p.stop();
         }
         let traced = catch_unwind(AssertUnwindSafe(|| t.trace_picture(&mut k.p, PICTURE_SLICE)));
+        let built = t.take_build_time();
+        k.started += built;
+        self.trace_since = self.trace_since.map(|s| s + built);
         let fault = match &traced {
             Err(e) => Some(panic_text(e.as_ref())),
             Ok(_) => t.fault(),
@@ -836,6 +850,7 @@ impl Loop {
 
     /// A fresh tracer given everything wanted so far, after the session's self check.
     fn open(&mut self) -> bool {
+        self.status(|s| s.kernels = Default::default());
         let made = match self.spare.take() {
             Some(t) => Ok(t),
             None => create(CREATE_LIMIT, if self.use_cpu { TracerPref::Cpu } else { self.pref }),
@@ -868,6 +883,7 @@ impl Loop {
         }
         send_bodies(&mut t, &w.bodies);
         self.status(|s| {
+            s.kernels = t.kernels();
             s.fault = None;
             s.denoiser = Some(fundacad_tracer::denoise::active_for(w.denoise.tuning.engine));
         });

@@ -10,6 +10,8 @@ mod pipelines;
 mod prof;
 pub use prof::wanted as profiling;
 mod upload;
+pub use pipelines::KERNELS;
+pub use upload::kernel_of;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -726,6 +728,17 @@ impl Tracer {
     }
     /// How many times the instance rows and the emitter table were uploaded.
     #[doc(hidden)]
+    /// Which trace kernels are built, at `kernel_of` the one a scene runs on. The rest are built when a scene first
+    /// needs them, which holds `apply` up for seconds.
+    pub fn kernels(&self) -> [bool; KERNELS] {
+        self.pipes.ready()
+    }
+
+    /// The time building kernels took since the last call.
+    pub fn take_build_time(&mut self) -> Duration {
+        std::mem::take(&mut self.pipes.built)
+    }
+
     pub fn instance_uploads(&self) -> u64 {
         self.instance_uploads
     }

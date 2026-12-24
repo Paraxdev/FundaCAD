@@ -172,6 +172,7 @@ fn the_traced_picture_lines_are_in_all_six_languages() {
         "render.picture.cancel",
         "render.progress.samples",
         "render.progress.denoising",
+        "render.progress.preparing",
         "render.progress.cancelled",
         "render.picture.traceNotReady",
     ];

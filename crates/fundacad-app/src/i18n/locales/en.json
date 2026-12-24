@@ -2507,6 +2507,7 @@
   "render.progress.denoising": "Denoising",
   "render.progress.finished": "Render finished",
   "render.progress.label": "Render progress",
+  "render.progress.preparing": "Preparing the renderer",
   "render.progress.quarter": "Rendered {done, number} of {total, plural, one {# sample} other {# samples}}",
   "render.progress.samples": "{done, number} of {total, plural, one {# sample} other {# samples}}",
   "render.progress.started": "Render started, {total, plural, one {# sample} other {# samples}}",

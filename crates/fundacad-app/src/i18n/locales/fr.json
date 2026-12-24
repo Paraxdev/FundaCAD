@@ -2507,6 +2507,7 @@
   "render.progress.denoising": "Débruitage",
   "render.progress.finished": "Rendu terminé",
   "render.progress.label": "Progression du rendu",
+  "render.progress.preparing": "Préparation du moteur de rendu",
   "render.progress.quarter": "Rendu : {done, number} sur {total, plural, one {# échantillon} other {# échantillons}}",
   "render.progress.samples": "{done, number} sur {total, plural, one {# échantillon} other {# échantillons}}",
   "render.progress.started": "Rendu lancé, {total, plural, one {# échantillon} other {# échantillons}}",

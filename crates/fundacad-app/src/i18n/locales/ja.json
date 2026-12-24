@@ -2507,6 +2507,7 @@
   "render.progress.denoising": "ノイズ除去中",
   "render.progress.finished": "レンダリングが完了しました",
   "render.progress.label": "レンダリングの進行状況",
+  "render.progress.preparing": "レンダラーを準備中",
   "render.progress.quarter": "{total, plural, other {#}} サンプル中 {done, number} サンプルをレンダリングしました",
   "render.progress.samples": "{done, number} / {total, plural, other {#}} サンプル",
   "render.progress.started": "レンダリングを開始しました。{total, plural, other {#}} サンプル",

@@ -2507,6 +2507,7 @@
   "render.progress.denoising": "正在降噪",
   "render.progress.finished": "渲染完成",
   "render.progress.label": "渲染进度",
+  "render.progress.preparing": "正在准备渲染器",
   "render.progress.quarter": "已渲染 {done, number} / {total, plural, other {#}} 个采样",
   "render.progress.samples": "{done, number} / {total, plural, other {#}} 个采样",
   "render.progress.started": "渲染已开始，{total, plural, other {#}} 个采样",

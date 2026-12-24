@@ -2507,6 +2507,7 @@
   "render.progress.denoising": "Entrauschen",
   "render.progress.finished": "Rendern abgeschlossen",
   "render.progress.label": "Renderfortschritt",
+  "render.progress.preparing": "Renderer wird vorbereitet",
   "render.progress.quarter": "{done, number} von {total, plural, one {# Sample} other {# Samples}} gerendert",
   "render.progress.samples": "{done, number} von {total, plural, one {# Sample} other {# Samples}}",
   "render.progress.started": "Rendern gestartet, {total, plural, one {# Sample} other {# Samples}}",

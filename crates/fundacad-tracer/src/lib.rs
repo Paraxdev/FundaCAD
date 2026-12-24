@@ -35,9 +35,9 @@ pub use bloom::Bloom;
 pub use denoise::{Denoiser, Engine, Guides, Quality, Tuning};
 pub use env::{Environment, Up};
 pub use gpu::{
-    choose, encode_png, picture_refusal, profiling, Camera, Candidate, Estimator, Ground, GroundMode, Lens, LightDesc,
-    Lights, Look, Ortho, Path, Picture, Refusal, Sampling, Tracer, TracerOptions, CPU_WARM_LIMIT, MAX_BOUNCES,
-    MAX_SEED, WAIT_LIMIT,
+    choose, encode_png, kernel_of, picture_refusal, profiling, Camera, Candidate, Estimator, Ground, GroundMode, Lens,
+    LightDesc, Lights, Look, Ortho, Path, Picture, Refusal, Sampling, Tracer, TracerOptions, CPU_WARM_LIMIT, KERNELS,
+    MAX_BOUNCES, MAX_SEED, WAIT_LIMIT,
 };
 pub use lamps::{Lamp, LampKind, Lamps};
 pub use material::{pack_material, tri_slots, GpuMaterial, Group, PageMaterial};

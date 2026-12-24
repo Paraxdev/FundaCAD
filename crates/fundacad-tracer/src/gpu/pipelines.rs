@@ -1,5 +1,6 @@
 use super::bindings::{self, Kind};
 use super::Path;
+use std::time::{Duration, Instant};
 
 /// What a scene's materials need beyond the plain trace kernel, which is faster without.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10,6 +11,19 @@ pub(super) struct Extras {
     pub pictures: bool,
 }
 
+/// How many trace kernels there are, one per `Extras`.
+pub const KERNELS: usize = 4;
+
+impl Extras {
+    pub(super) fn index(self) -> usize {
+        self.rich as usize | (self.pictures as usize) << 1
+    }
+
+    fn at(index: usize) -> Extras {
+        Extras { rich: index & 1 != 0, pictures: index & 2 != 0 }
+    }
+}
+
 #[cfg(test)]
 const RICH_ONLY: Extras = Extras { rich: true, pictures: false };
 
@@ -18,6 +32,7 @@ pub(super) struct Pipelines {
     /// The trace kernel with more in it, each built when the first scene needs it.
     fuller: Vec<(Extras, wgpu::ComputePipeline)>,
     extras: Extras,
+    pub built: Duration,
     path: Path,
     cpu: bool,
     pub photons: wgpu::ComputePipeline,
@@ -85,7 +100,8 @@ impl Pipelines {
         });
         let glow_src = format!("{}\n{}", include_str!("../resolve.wgsl"), include_str!("../resolve_bloom.wgsl"));
         let glow = pipeline_at(device, &glow_bgl, &glow_src, "tracer-resolve-bloom", "main_bloom");
-        Pipelines { trace, fuller: vec![], extras, path, cpu, photons, trace_bgl, resolve, resolve_bgl, glow, glow_bgl }
+        let (fuller, built) = (vec![], Duration::ZERO);
+        Pipelines { trace, fuller, extras, built, path, cpu, photons, trace_bgl, resolve, resolve_bgl, glow, glow_bgl }
     }
 
     pub(super) fn trace(&self) -> &wgpu::ComputePipeline {
@@ -97,13 +113,27 @@ impl Pipelines {
         self.extras
     }
 
+    fn run_as(&self, wanted: Extras) -> Extras {
+        Extras { rich: wanted.rich || self.cpu, ..wanted }
+    }
+
+    fn has(&self, extras: Extras) -> bool {
+        extras == self.run_as(Extras::default()) || self.fuller.iter().any(|(e, _)| *e == extras)
+    }
+
+    /// Which kernels are built, by `Extras::index`.
+    pub(super) fn ready(&self) -> [bool; KERNELS] {
+        std::array::from_fn(|i| self.has(self.run_as(Extras::at(i))))
+    }
+
     /// Picks the kernel for a scene and builds it the first time.
     pub(super) fn set_extras(&mut self, device: &wgpu::Device, wanted: Extras) {
-        let first = Extras { rich: self.cpu, pictures: false };
-        self.extras = Extras { rich: wanted.rich || self.cpu, ..wanted };
-        if self.extras != first && !self.fuller.iter().any(|(e, _)| *e == self.extras) {
+        self.extras = self.run_as(wanted);
+        if !self.has(self.extras) {
+            let started = Instant::now();
             let src = trace_source(self.path, self.cpu, self.extras);
             self.fuller.push((self.extras, pipeline(device, &self.trace_bgl, &src, "tracer-trace-fuller")));
+            self.built += started.elapsed();
         }
     }
 }

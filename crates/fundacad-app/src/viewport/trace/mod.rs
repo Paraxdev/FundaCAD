@@ -41,7 +41,7 @@ use super::camera::Camera as ViewCamera;
 use super::scene::Scene;
 use gpui::{px, size, Bounds, Corners, DevicePixels, Pixels, Size, Window};
 use gpui_wgpu::wgpu;
-use state::{Inputs, Shown, TraceState, STILL_MS};
+use state::{Inputs, Preparing, Shown, TraceState, STILL_MS};
 use std::sync::Arc;
 use std::time::Instant;
 use worker::{worker, Cmd, Frame, Run};
@@ -134,6 +134,11 @@ pub struct Host {
     /// The view camera each mark was sent with, oldest first.
     cameras: std::collections::VecDeque<(u64, ViewCamera)>,
     hold: bool,
+    /// The kernel the bodies sent need, `fundacad_tracer::kernel_of`.
+    kernel: usize,
+    preparing: Preparing,
+    /// The trace waits for its kernel, with the last picture held on screen.
+    prepares: bool,
     /// The frame `frame_camera` answered for, which the next paint shows.
     latched: Option<Arc<Frame>>,
     /// The state the last frame was in.
@@ -168,6 +173,9 @@ impl Host {
             first_index,
             cameras: Default::default(),
             hold: false,
+            kernel: 0,
+            preparing: Preparing::default(),
+            prepares: false,
             latched: None,
             state: TraceState::Off,
             reached: (0, false, 0),
@@ -302,8 +310,11 @@ impl Host {
         if sampled {
             self.disarm();
         }
+        let traced = latest.as_ref().is_some_and(|f| f.mark == self.mark && f.samples > 0);
+        let prepares = self.preparing.step(self.mark, &worker().status().kernels, self.kernel, traced);
+        self.prepares = prepares;
         // A resized picture is blank, as in FundaCAD 1's syncCanvas.
-        let held = latest.as_ref().filter(|f| hold && (f.width, f.height) == (w, h));
+        let held = latest.as_ref().filter(|f| (hold || prepares) && (f.width, f.height) == (w, h));
         let up = frame.as_ref().is_some_and(|f| f.samples > 0) || (self.shown.on && held.is_some());
         self.shown.tracing(now, up, hold, still_ms);
         let fading = self.shown.opacity(now) < 1.0 || now - self.swapped_at < state::CROSSFADE_MS;
@@ -315,14 +326,14 @@ impl Host {
         if !awaiting {
             self.awaiting = None;
         }
-        fading || !finished || !self.shown.on || unpainted || awaiting
+        fading || !finished || !self.shown.on || unpainted || awaiting || prepares
     }
 
     pub fn progress(&self) -> Option<progress::Progress> {
         let (samples, settled, total) = self.reached;
         // The worker starts on first use, which the status line of a view not path traced must not be.
         let denoising = picture_state_ready(self.state) && worker().status().denoising;
-        progress::of(self.state, samples, settled, total, denoising)
+        progress::of(self.state, samples, settled, total, denoising, self.prepares)
     }
 
     fn sync(&mut self, v: &View, camera: fundacad_tracer::Camera, size: (u32, u32), now: f64) {
@@ -340,6 +351,10 @@ impl Host {
             self.sent.flags = Some(v.flags.clone());
             let finish = |i: usize| v.materials.get(i).copied().flatten();
             let flags = |i: usize| v.flags.get(i).copied().unwrap_or_default();
+            let faces = v.faces.iter().flatten().map(|(_, f)| f);
+            let dressed: Vec<_> =
+                v.materials.iter().flatten().chain(faces).map(|f| feed::page_material(Some(f))).collect();
+            self.kernel = fundacad_tracer::kernel_of(dressed.iter());
             out.push(Cmd::Bodies(
                 v.scene
                     .bodies

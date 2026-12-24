@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::{create, Cmd, Denoising, Frame, Loop, Run, Shared, PROBE_LIMIT};
+use super::{create, feed, Cmd, Denoising, Finish, Frame, Loop, Run, Shared, PROBE_LIMIT, SLICE_GAP};
 use crate::viewport::trace::limits::{Limits, Side};
 use crate::viewport::trace::prefs::{Denoise, TracerPref};
 use crate::viewport::trace::state::IDLE_DISPOSE_MS;
@@ -112,6 +112,34 @@ fn a_new_tracer_gets_the_whole_time_limit() {
     assert!(l.tracer.is_none() && frame(&l).is_none(), "let go");
     l.take(Cmd::Run(Run::Trace));
     goes_on(&mut l);
+}
+
+#[test]
+fn a_kernel_being_built_uses_up_no_time() {
+    let Some(mut l) = tracing(Denoise::Standard) else { return };
+    let body = crate::viewport::scene::Body {
+        id: "b1".into(),
+        etag: "e1".into(),
+        positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        indices: vec![0, 1, 2],
+        ..Default::default()
+    };
+    let frosted = Finish { transmission_weight: 1.0, roughness: 0.5, ..Finish::plain(0xffffff) };
+    let need = fundacad_tracer::kernel_of([feed::page_material(Some(&frosted))].iter());
+    let ready = |l: &Loop| l.shared.status.lock().unwrap().kernels[need];
+    assert!(!ready(&l));
+    l.take(Cmd::All(vec![
+        Cmd::Bodies(vec![(Arc::new(body), Some(frosted), Default::default(), vec![])]),
+        Cmd::Mark(2),
+    ]));
+    let started = Instant::now();
+    l.step();
+    let took = started.elapsed();
+    assert!(ready(&l));
+    let built = l.trace_since.unwrap().duration_since(started);
+    assert!(built > Duration::from_millis(1));
+    assert!(l.spent + built <= took + SLICE_GAP, "{:?} and {built:?} in {took:?}", l.spent);
+    step_until(&mut l, |f| f.mark == 2 && f.samples > 0);
 }
 
 #[test]
