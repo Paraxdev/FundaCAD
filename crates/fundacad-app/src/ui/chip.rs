@@ -36,6 +36,7 @@ pub fn look(t: &Theme, shape: Shape, tone: Tone) -> Look {
     l.shadow = glass_inset();
     l.shadow.extend(t.float_shadow.iter().cloned());
     l.weight = W_600;
+    l.squircle = true;
     match shape {
         Shape::Chip => {
             l.pad = Pad(S_1, S_1, S_1, S_3);

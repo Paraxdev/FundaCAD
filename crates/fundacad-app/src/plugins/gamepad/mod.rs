@@ -270,7 +270,7 @@ const SPEEDS: [Speed; 4] = [
 ];
 
 fn speed(t_: &Theme, s: &'static Speed, cfg: &Config) -> AnyElement {
-    use crate::shell::render_dock::{slider, slider_frac, slider_value};
+    use crate::shell::render_dock::{slider_frac, slider_value};
     let now = (s.get)(cfg);
     let on_set: std::rc::Rc<dyn Fn(f32, &mut App)> =
         std::rc::Rc::new(move |f, cx| set_config(cx, |c| (s.set)(c, slider_value(0.0, s.max, s.step, f))));
@@ -283,7 +283,13 @@ fn speed(t_: &Theme, s: &'static Speed, cfg: &Config) -> AnyElement {
                 .items_center()
                 .gap(px(S_2))
                 .child(text(t_, FS_SMALL).w(px(130.)).child(t(s.label)))
-                .child(div().flex_1().child(slider(t_, s.id, slider_frac(0.0, s.max, now), Some(on_set))))
+                .child(div().flex_1().child(crate::prefs::key_slider(
+                    t_,
+                    s.id,
+                    slider_frac(0.0, s.max, now),
+                    s.step / s.max,
+                    on_set,
+                )))
                 .child(text(t_, FS_MICRO).w(px(44.)).text_color(t_.text_dim).child(format!("{now:.2}"))),
         )
         .child(caption(t_, t(s.hint)))
@@ -326,6 +332,7 @@ fn section(t_: &Theme, cx: &App) -> AnyElement {
             .px(px(S_2))
             .py(px(2.))
             .rounded(px(crate::theme::R_SM))
+            .squircle()
             .border_1()
             .border_color(t_.line)
             .cursor_pointer()
@@ -334,6 +341,7 @@ fn section(t_: &Theme, cx: &App) -> AnyElement {
                 let rows = choices(i, cx);
                 overlay::open_menu(w, cx, e.position(), rows);
             });
+        let pick = crate::ui::reach::reached(("pad-bind", i), pick);
         div()
             .flex()
             .items_center()

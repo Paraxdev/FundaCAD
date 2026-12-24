@@ -4,13 +4,13 @@ A constraint is a rule the sketch keeps true, such as "this line stays horizonta
 
 ![A dimensioned rectangle, with the Dimensions and Relations lists in the sketch palette](../img/sketch-constraints.png)
 
-The colour of the curves tells you how free the sketch still is:
+The color of the curves tells you how free the sketch still is:
 
 1. **Blue**: the sketch can still move.
 2. **White**: the sketch is fully defined, nothing can move.
 3. **Red**: two rules disagree.
 
-The names above are the dark default. The light themes use deeper shades so the curves show on a pale ground, and Colour-Blind Safe uses its own blue, yellow and off-white, chosen so the states stay apart for every kind of colour blindness. Switching theme repaints every sketch, open or not.
+The names above are the dark default. The light themes use deeper shades so the curves show on a pale ground, and Color-Blind Safe uses its own blue, yellow and off-white, chosen so the states stay apart for every kind of color blindness. Switching theme repaints every sketch, open or not.
 
 ## Add a constraint
 
@@ -35,7 +35,7 @@ With shapes already selected, a constraint that fits them applies at once. Right
 | Midpoint | Shift+M | a point, then a line |
 | Collinear | Shift+L | two lines |
 | Symmetric | Shift+S | two endpoints, then the axis |
-| Fix | Shift+F | a point or a circle centre, to lock it |
+| Fix | Shift+F | a point or a circle center, to lock it |
 
 ## Remove a rule from the drawing
 
@@ -47,7 +47,7 @@ The palette lists every rule under **Relations**, one row each. It shows while *
 
 1. The line on top says how free the sketch is, such as "2 degrees of freedom" or "Fully defined". When it changes, it is spoken too, and conflicting rules are said as an alert. Opening a sketch says nothing.
 2. Each row is a button. Tab to it, or hover it, to light up what it holds. Enter, Space or a click selects those shapes.
-3. A row says its state in words as well as colour: "conflicting" for a rule that cannot hold, "redundant" for one that repeats another, "reference" for a measure that does not drive.
+3. A row says its state in words as well as color: "conflicting" for a rule that cannot hold, "redundant" for one that repeats another, "reference" for a measure that does not drive.
 4. Each rule has its own **Delete** button, named after the rule, such as "Delete Distance 12.5 mm, Line 1 and Line 3". It shows when you hover the row or Tab into it. With a row focused, Delete or Backspace does the same. Focus then moves to the row that took its place, or the one above.
 5. A dashed icon marks ends held only by where they sit, listed as "implied". There is nothing to delete there.
 6. The row of the rule you selected on the sketch is marked as current.

@@ -83,7 +83,8 @@ impl GpuMaterial {
     pub fn rich(&self) -> bool {
         let rough = |r: f32| r * r >= 1e-3;
         let glass = self.pbr[2] > 0.0 && (self.pbr[0] < 1.0 || self.graph[1] > 0.0);
-        self.film[0] > 0.0 || glass && (rough(self.pbr[1]) || self.graph[1] > 0.0 || (self.coat[0] > 0.0 && rough(self.coat[1])))
+        self.film[0] > 0.0
+            || glass && (rough(self.pbr[1]) || self.graph[1] > 0.0 || (self.coat[0] > 0.0 && rough(self.coat[1])))
     }
     pub fn emits(&self) -> bool {
         self.emission[..3].iter().any(|c| *c > 0.0)

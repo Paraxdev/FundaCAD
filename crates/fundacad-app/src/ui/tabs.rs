@@ -5,6 +5,7 @@ use std::rc::Rc;
 use gpui::*;
 
 use super::look::*;
+use super::reach::Row;
 use super::tokens::*;
 use crate::theme::{ActiveTheme, Theme};
 
@@ -16,9 +17,8 @@ pub fn tab_look(t: &Theme, s: Status) -> Look {
     l.fg = lerp(lerp(t.text_dim, t.text, s.hot()), t.text, s.on);
     if s.focus {
         l.radius = FLOAT_CHIP_RADIUS;
-        let mut ring = css_shadow(0., 0., 0., BAR, t.accent_glow());
-        ring.inset = true;
-        l.shadow.push(ring);
+        l.squircle = true;
+        l.shadow.push(focus_inset(t));
     }
     if s.disabled {
         l.opacity = DISABLED;
@@ -60,11 +60,11 @@ impl Control for Tab {
 }
 
 impl RenderOnce for Tab {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Tab { ctl, label } = self;
+        let Tab { mut ctl, label } = self;
         // `margin: 0 calc(-1 * var(--s-2))` takes the side padding back, so the row gap falls between the labels.
-        let el = ctl.root().relative().mx(px(-S_2));
+        let el = ctl.stop(window, cx).relative().mx(px(-S_2));
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
             tab_look(&t, s).apply(d).child(label.clone()).child(bar(&t, s.on))
         })
@@ -97,16 +97,26 @@ impl Tabs {
 }
 
 impl RenderOnce for Tabs {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Tabs { id, tabs, value, pick } = self;
+        let off: Vec<bool> = tabs.iter().map(|t| t.2).collect();
+        let values: Vec<SharedString> = tabs.iter().map(|t| t.0.clone()).collect();
+        let chosen = values.iter().position(|v| *v == value);
+        let row = Row::new(&id, chosen, &off, false, window, cx);
+        let keys = pick.clone();
         let tabs = tabs.into_iter().enumerate().map(|(i, (v, label, disabled))| {
             let mut tab = Tab::new(child_id(&id, i), label).selected(v == value).disabled(disabled);
+            tab.ctl.stop = Row::part(row.as_ref(), i);
             if let Some(p) = pick.clone() {
                 tab = tab.on_click(move |_, w, cx| p(&v, w, cx));
             }
             tab
         });
-        div().id(id.clone()).flex().gap(px(S_4)).mx(px(S_1)).mb(px(S_2)).children(tabs)
+        let el = div().id(id.clone()).flex().gap(px(S_4)).mx(px(S_1)).mb(px(S_2)).children(tabs);
+        match (row, keys) {
+            (Some(row), Some(p)) => row.keys(el, off, move |i, w, cx| p(&values[i], w, cx)),
+            _ => el,
+        }
     }
 }
 

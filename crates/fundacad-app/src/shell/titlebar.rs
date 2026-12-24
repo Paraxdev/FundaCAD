@@ -2,7 +2,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::Shell;
-use crate::theme::{Mode, Theme, FS_MICRO, FS_SMALL, R_SM, S_1, S_3, S_4, W_BOLD, W_MEDIUM};
+use crate::theme::{Mode, Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, S_1, S_3, S_4, W_BOLD, W_MEDIUM};
 use crate::ui::{icon_button, text};
 
 /// Viewbox 640 by 124 shown 22 high. The SVG carries that natural size, as GPUI rasterises at 2x and the GPU minifies without mipmaps.
@@ -113,7 +113,8 @@ fn context_chip(t: &Theme, sketching: bool) -> Stateful<Div> {
         // GPUI has no letter-spacing, the CSS .8px across five letters goes into the padding.
         .px(px(S_3 + 2.))
         .py(px(S_1))
-        .rounded(px(R_SM))
+        .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .border_1();
     if sketching {
         chip.bg(t.accent_tint)

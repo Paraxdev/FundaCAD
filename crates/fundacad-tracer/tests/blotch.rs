@@ -137,6 +137,9 @@ fn adaptive_sampling_keeps_the_mean() {
     assert!(thinned.len() > counts.len() / 8, "too few pixels thinned to judge: {}", thinned.len());
     let mean = |img: &[[f32; 3]]| thinned.iter().map(|&i| lum(&img[i]) as f64).sum::<f64>() / thinned.len() as f64;
     let (r, p, a) = (mean(&reference), mean(&plain), mean(&adaptive));
-    println!("mean luminance over {} thinned pixels: reference {r:.5}, plain 64 {p:.5}, adaptive 64 {a:.5}", thinned.len());
+    println!(
+        "mean luminance over {} thinned pixels: reference {r:.5}, plain 64 {p:.5}, adaptive 64 {a:.5}",
+        thinned.len()
+    );
     assert!((a - r).abs() < 0.003 * r, "adaptive sampling moved the mean: {a:.5} against {r:.5}");
 }

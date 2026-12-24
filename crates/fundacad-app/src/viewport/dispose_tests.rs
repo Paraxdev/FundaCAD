@@ -94,6 +94,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.sketch = crate::sketch::Editor::open(&sketched(), "sketch1");
     assert!(v.sketch.is_some());
     v.sketch_ui.picking = true;
+    v.sketch_ui.armed = Some(crate::sketch::Tool::Line);
     v.sketch_project.filter = crate::sketch::project::Filter::default();
     v.sketch_chrome = true;
     v.profiles.hover = Some(("sketch1".into(), [1.5, -2.0, 0.5]));
@@ -103,6 +104,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.tool = Some(ToolRun::new(Default::default(), "Move".into(), "Add Move 3".into(), "move3".into(), vec![]));
     v.inspect.card = Some(inspecting::Card::Measure);
     v.inspect.isolate = Some(vec!["old".into()]);
+    v.before_model = Some(Vec::new());
     v.blend_hot = true;
     v.carry.landing = Some((old.clone(), old));
     v.carry_on = Some(carry_on::CarryOn { tool: "extrude", land: carry_on::Land::Command });
@@ -120,6 +122,9 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
         motion: Default::default(),
     };
     v.push = Some(Push {
+        good: 0.0,
+        why: None,
+        merged: false,
         grip: grip.clone(),
         body: "old".into(),
         axis: normal,
@@ -193,9 +198,12 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         stop_asked,
         light,
         light_drag,
+        hole: _,
         key_aim,
         point_pick,
+        mechanism,
         built,
+        before_model,
         faces,
         stream,
         highlight,
@@ -220,7 +228,10 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         blend_ask,
         blend_handle: _,
         revolve: _,
+        joint: _,
+        drive,
         radial: _,
+        pictures_from: _,
         carry,
         carry_on,
         right: _,
@@ -260,12 +271,15 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("light_drag", light_drag.is_some()),
         ("key_aim", key_aim.is_some()),
         ("point_pick", point_pick.is_some()),
+        ("mechanism", mechanism.is_some()),
+        ("drive", drive.is_some()),
         ("built", !built.is_empty()),
+        ("before_model", before_model.is_some()),
         ("faces", faces.builds != 0),
         ("stream", stream.is_some()),
         ("highlight", highlight.is_some()),
         ("sketch", sketch.is_some()),
-        ("sketch_ui", sketch_ui.picking),
+        ("sketch_ui", sketch_ui.picking || sketch_ui.armed.is_some()),
         ("sketch_chrome", *sketch_chrome),
         ("profiles", profiles.hover.is_some() || !profiles.shown.is_empty()),
         ("datums", datums.mesh.is_some()),
@@ -308,7 +322,17 @@ fn a_second_document_finds_nothing_of_the_first() {
             let first = Arc::downgrade(&v.scene.bodies[0].source);
             assert_eq!(left(v), Vec::<&str>::new());
             use_all(v, cx);
-            let private = ["sketch_navigated", "reach", "light_drag", "point_pick", "datums", "blend", "blend_ask"];
+            let private = [
+                "sketch_navigated",
+                "reach",
+                "light_drag",
+                "point_pick",
+                "mechanism",
+                "drive",
+                "datums",
+                "blend",
+                "blend_ask",
+            ];
             let unset: Vec<_> = parts(v).into_iter().filter(|(_, kept)| !kept).map(|(name, _)| name).collect();
             assert_eq!(unset, private, "the rest is set");
             commands::set_mode(cx, Mode::Sketch);

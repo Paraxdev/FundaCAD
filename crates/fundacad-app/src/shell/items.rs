@@ -21,7 +21,8 @@ use crate::overlay::{self, MenuRow};
 use crate::selection::Pick;
 use crate::settings;
 use crate::theme::{
-    ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, S_6, W_SEMIBOLD,
+    ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_6,
+    W_SEMIBOLD,
 };
 use crate::ui::{float_card, icon, icon_button, solid_card, text};
 use crate::viewport::scene::Body;
@@ -112,6 +113,7 @@ impl Render for ItemDrag {
             .h(px(S_6))
             .px(px(S_2))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
             .opacity(0.9)
@@ -356,6 +358,7 @@ pub(crate) fn menu_row(
         .justify_between()
         .gap(px(S_2))
         .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .child(label.into())
         .when(on, |d| d.child(icon("check", 12., t.accent)));
     hover_bg(id, row, Rgb::TRANSPARENT, t.hover_wash)
@@ -375,6 +378,7 @@ pub(crate) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<Share
         .justify_between()
         .gap(px(S_1))
         .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .bg(t.field_bg)
         .border_1()
         .border_color(t.control_edge)
@@ -606,7 +610,12 @@ impl Shell {
     pub(super) fn delete_rows_of_items(&mut self, keys: Vec<String>, lights: Vec<String>, cx: &mut Context<Self>) {
         let (steps, bodies, elements) = items::delete_targets(&keys);
         let n = steps.len() + bodies.len() + elements.len();
-        if n == 0 || !self.end_edit_for(&steps, cx) {
+        // Remove Body goes in at the marker, which an open edit holds rolled back, so that edit ends first.
+        let mut touched = steps.clone();
+        if !bodies.is_empty() {
+            touched.extend(self.viewport.read(cx).editing_step().map(str::to_owned));
+        }
+        if n == 0 || !self.end_edit_for(&touched, cx) {
             return;
         }
         let doc = self.viewport.read(cx).doc().cloned().unwrap_or_default();
@@ -680,14 +689,19 @@ impl Shell {
         let m = mods(&ev.modifiers());
         if ev.click_count() >= 2 && !m.toggle && !m.range {
             match items::double_click(node) {
-                DoubleClick::Open(id) if self.open_step_after_edit(&id, window, cx) != Some(false) => {
-                    cx.notify();
-                    return;
+                DoubleClick::Open(id) => {
+                    let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
+                    match (self.open_step_after_edit(&id, window, cx), editing) {
+                        (Some(false), _) if node.k.starts_with("j:") || node.k.starts_with("m:") => {
+                            return self.open_feature(&id, cx)
+                        }
+                        (Some(false), _) => self.start_rename(&node.k, window, cx),
+                        (Some(true), _) | (None, None) => self.pick_opened(id),
+                        (None, Some(editing)) => self.pick_opened(editing),
+                    }
+                    return cx.notify();
                 }
-                DoubleClick::Open(_) | DoubleClick::Rename => {
-                    self.start_rename(&node.k, window, cx);
-                    return;
-                }
+                DoubleClick::Rename => return self.start_rename(&node.k, window, cx),
                 DoubleClick::Nothing => {}
             }
         }
@@ -709,6 +723,9 @@ impl Shell {
             }
             Kind::Empty => {}
         }
+        if !m.toggle && !m.range && self.joint_row_opens(&node.k, window, cx) {
+            return;
+        }
         self.picks_from_items(cx);
         // The view shows one light, so a light clicked out of several hands over to the last one still picked.
         let mut lights = items::light_targets(&self.items.selection.keys, None);
@@ -725,6 +742,32 @@ impl Shell {
             self.items.followed = view_picks(self.viewport.read(cx));
         }
         cx.notify();
+    }
+
+    /// A plain click on a joint's row brings up its handles, or its value rows in History where it has none. False
+    /// for any other row, and while an edit the click must not end runs.
+    fn joint_row_opens(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(id) = key.strip_prefix("j:") else { return false };
+        let v = self.viewport.read(cx);
+        if v.editing_step().is_some() && !v.running().is_some_and(|r| r.ambient) {
+            return false;
+        }
+        match self.open_step_after_edit(id, window, cx) {
+            Some(true) => {
+                self.viewport.update(cx, |v, cx| {
+                    v.clear_selection(cx);
+                    v.select_light(None, cx);
+                });
+                self.items.followed = view_picks(self.viewport.read(cx));
+            }
+            Some(false) => {
+                self.picks_from_items(cx);
+                self.open_feature(id, cx);
+            }
+            None => {}
+        }
+        cx.notify();
+        true
     }
 
     fn row_menu(
@@ -826,7 +869,12 @@ impl Shell {
             let keys = if node.kind == Kind::Row { picked } else { vec![node.k.clone()] };
             let (steps, bodies, elements) = items::delete_targets(&keys);
             if !(steps.is_empty() && bodies.is_empty() && elements.is_empty()) {
-                rows.push(row(i18n::t("items.row.delete"), Act::Delete(keys)));
+                let only_bodies = steps.is_empty() && elements.is_empty();
+                let label = match only_bodies {
+                    true => tr!("ctx.body.delete", n = bodies.len()),
+                    false => i18n::t("items.row.delete"),
+                };
+                rows.push(row(label, Act::Delete(keys)));
             }
         }
         let rows = tidy(rows);
@@ -938,7 +986,8 @@ impl Shell {
                 .px(px(6.))
                 .flex()
                 .items_center()
-                .rounded(px(FLOAT_CHIP_RADIUS))
+                .rounded(px(R_LG))
+                .squircle()
                 .bg(t.field_bg)
                 .border_1()
                 .border_color(t.accent)
@@ -1057,6 +1106,7 @@ impl Shell {
                 .items_center()
                 .justify_center()
                 .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .tooltip(crate::ui::tooltip::text(i18n::t("items.eye.tip")))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -1082,6 +1132,7 @@ impl Shell {
             .pr(px(6.))
             .gap(px(8.))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 this.row_click(&click_nodes[i], ev, &click_nodes, window, cx);
             }))
@@ -1257,3 +1308,11 @@ impl Shell {
 #[cfg(test)]
 #[path = "items_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "joint_tool_tests.rs"]
+mod joint_tool_tests;
+
+#[cfg(test)]
+#[path = "mechanism_tool_tests.rs"]
+mod mechanism_tool_tests;

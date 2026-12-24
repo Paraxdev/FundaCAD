@@ -31,7 +31,7 @@ fn check_case(name: &str, case: &Value) -> Vec<String> {
     if PYTHON_OVERLAP.contains(&name) {
         let refused = r.errors.len() == 1
             && r.errors[0].code.as_deref() == Some("blendTooLarge")
-            && r.errors[0].message.contains("neighbouring edge");
+            && r.errors[0].message.contains("neighboring edge");
         let whole = r.bodies.len() == 1 && (kernel::volume(&r.bodies[0].shape) - 4000.0).abs() < 1e-6;
         if !refused || !whole {
             let said: Vec<&String> = r.errors.iter().map(|e| &e.message).collect();

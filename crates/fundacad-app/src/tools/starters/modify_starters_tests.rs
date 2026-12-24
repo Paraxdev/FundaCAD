@@ -76,7 +76,7 @@ fn offset_face_takes_the_selected_faces_or_picks_them() {
     let s = run("offset-face", vec![face("f1", 6, [12.0, 4.0, 7.0], [0.0, 0.0, 1.0]), body("f1")]).unwrap();
     assert_eq!(
         s.feature,
-        json!({"id": "f2", "type": "offsetFace", "faces": [sel("face", [12.0, 4.0, 7.0], "f1")], "distance": 1})
+        json!({"id": "f2", "type": "offsetFace", "faces": [sel("face", [12.0, 4.0, 7.0], "f1")], "distance": 1, "body": "f1"})
     );
     assert_eq!(s.arm(), None);
 }

@@ -267,7 +267,7 @@ def landing(posts: list[Post]) -> str:
 {dim("240.00 mm")}
 <figure class="fc-shot fc-glass">
 <div class="fc-shot-bar" aria-hidden="true"><span>Capsule holder</span><span>FundaCAD 2</span></div>
-<img src="static/hero-fc2.jpg" width="1600" height="1000" alt="The FundaCAD 2 window with a red screw top capsule holder and its grey cap">
+<img src="static/hero-fc2.jpg" width="1600" height="1000" alt="The FundaCAD 2 window with a red screw top capsule holder and its gray cap">
 </figure>
 {dim("134.00 mm", vertical=True)}
 </div>

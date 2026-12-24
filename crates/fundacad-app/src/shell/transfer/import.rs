@@ -120,7 +120,7 @@ impl Shell {
     }
 
     /// The picked files take the drop's route, which asks over Home whether they start a new document.
-    pub(super) fn import_picked(
+    pub(crate) fn import_picked(
         &mut self,
         paths: Vec<String>,
         opened: u64,

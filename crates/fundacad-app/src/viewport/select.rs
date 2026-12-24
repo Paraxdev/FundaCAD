@@ -393,7 +393,8 @@ impl Viewport {
         }
         let edge = hit.as_ref().map(|(_, _, p)| p.clone());
         // As FC1 toolBusy, a click away from a Move the selection gizmo started commits it, then selects as usual.
-        if super::session::click_settles(self.running()) {
+        // A joint or a drive goes through `popup_click` below, which enters what its box holds first.
+        if super::session::click_settles(self.running()) && !self.axis_placing() {
             self.finish(true, cx);
         }
         if let Some(arm) = self.arm() {
@@ -431,6 +432,9 @@ impl Viewport {
                 }
                 None if arm.kind == PickKind::Area || (!on_model && self.holds_targets()) => {
                     self.popup_click(on_model, cx);
+                }
+                None if arm == crate::tools::joint::MATE || arm == crate::tools::joint::TO => {
+                    self.say(crate::i18n::t("tool.joint.noBody"), cx);
                 }
                 None => {}
             }

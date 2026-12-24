@@ -3,6 +3,7 @@
 
 use gpui::*;
 
+use super::reach::{self, Stop};
 use super::tokens::*;
 use crate::motion;
 use crate::theme::{Rgb, Theme};
@@ -160,8 +161,7 @@ impl Look {
     /// The `:focus-visible` ring of _base.scss, outside the box.
     pub fn focus_ring(mut self, t: &Theme, on: bool) -> Look {
         if on {
-            self.shadow.push(css_shadow(0., 0., 0., FOCUS_GAP, t.bg));
-            self.shadow.push(css_shadow(0., 0., 0., FOCUS_RING, t.accent_glow()));
+            self.shadow.extend(focus_outline(t));
         }
         self
     }
@@ -232,26 +232,12 @@ pub struct Ctl {
     pub status: Status,
     pub forced: Option<Status>,
     pub click: Option<ClickFn>,
-    /// The ring of a control Tab reaches, None for one it passes.
-    pub ring: Option<Vec<BoxShadow>>,
-}
-
-/// Makes `el` a stop for Tab with a focus ring. Note: a press must not take the focus, single key shortcuts would then
-/// miss the shell, so it only ends the field typed in.
-pub fn tab_stop<E: StatefulInteractiveElement>(el: E, ring: Vec<BoxShadow>) -> E {
-    el.tab_index(0).focus_visible(|s| s.shadow(ring)).on_mouse_down(MouseButton::Left, |_, window, cx| {
-        window.blur(cx);
-        window.prevent_default();
-    })
-}
-
-pub fn focus_ring(t: &Theme) -> Vec<BoxShadow> {
-    vec![css_shadow(0., 0., 0., FOCUS_GAP, t.bg), css_shadow(0., 0., 0., FOCUS_RING, t.accent_glow())]
+    pub stop: Stop,
 }
 
 impl Ctl {
     pub fn new(id: impl Into<ElementId>) -> Ctl {
-        Ctl { id: id.into(), status: Status::REST, forced: None, click: None, ring: None }
+        Ctl { id: id.into(), status: Status::REST, forced: None, click: None, stop: Stop::Own }
     }
 
     /// The element the component builds on, clickable unless disabled.
@@ -263,11 +249,25 @@ impl Ctl {
         }
         if let (Some(f), false) = (self.click.clone(), self.status.disabled) {
             d = d.cursor_pointer().on_click(move |e, w, cx| f(e, w, cx));
-            if let Some(ring) = self.ring.clone() {
-                d = tab_stop(d, ring);
-            }
         }
         d
+    }
+
+    /// [`Self::root`] as a Tab stop inside a dialog, see [`reach`]. A disabled one keeps a focus it already has, so
+    /// the keys stay in the dialog while a button waits.
+    pub fn stop(&mut self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+        let d = self.root();
+        if self.click.is_none() || self.forced.is_some() || !reach::active() {
+            return d;
+        }
+        let focus = match &self.stop {
+            Stop::Own => reach::handle(&self.id, window, cx),
+            Stop::Row(focus) => focus.clone(),
+            Stop::Skip => return d,
+        };
+        let focus = focus.tab_stop(!self.status.disabled);
+        self.status.focus |= reach::ringed(&focus, window);
+        reach::tracked(d, &focus)
     }
 
     /// The state a style function sees when nothing eases it, the given one or the forced one.
@@ -294,11 +294,6 @@ pub trait Control: Sized {
     /// `:focus-visible`, for a caller that tracks the focus handle.
     fn focused(mut self, v: bool) -> Self {
         self.ctl().status.focus = v;
-        self
-    }
-    /// Tab reaches it and Enter or Space presses it.
-    fn tab_stop(mut self, t: &Theme) -> Self {
-        self.ctl().ring = Some(focus_ring(t));
         self
     }
     /// Draws a fixed state and ignores the pointer, for the gallery.

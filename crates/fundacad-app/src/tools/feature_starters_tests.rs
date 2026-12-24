@@ -293,17 +293,6 @@ fn duplicate_body_adds_a_copy_shifted_20_in_x_at_the_marker() {
 }
 
 #[test]
-fn remove_body_adds_one_remove_feature_at_the_end_without_a_marker() {
-    let mut d = doc(json!({"features": [{"id": "f1"}, {"id": "f4"}]}));
-    assert_eq!(remove_body(&mut d, "body3").unwrap(), "f3");
-    assert_eq!(remove_body(&mut d, "body1").unwrap(), "f5");
-    let first = json!({"id": "f3", "type": "removeBody", "bodies": ["body3"]});
-    let second = json!({"id": "f5", "type": "removeBody", "bodies": ["body1"]});
-    assert_eq!(d["features"], json!([{"id": "f1"}, {"id": "f4"}, first, second]));
-    assert_eq!(d.get("rollback"), None);
-}
-
-#[test]
 fn simplify_mesh_and_clean_up_add_at_once_once_a_body_is_there() {
     let d = doc(json!({"features": [{"id": "f1", "type": "box"}]}));
     let (id, s) = run("simplify-mesh", &d, vec![]).unwrap();

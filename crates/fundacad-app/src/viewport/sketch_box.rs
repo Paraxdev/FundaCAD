@@ -41,7 +41,7 @@ impl Viewport {
         self.sketch_ui.boxing = None;
         let tol = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
         let Some(e) = self.sketch.as_ref() else { return };
-        if e.tool != Tool::Select || e.nearest(p, tol).is_some() {
+        if e.tool != Tool::Select || e.pick_at(p, tol).is_some() {
             return;
         }
         let additive = mods.shift || mods.control || mods.platform;

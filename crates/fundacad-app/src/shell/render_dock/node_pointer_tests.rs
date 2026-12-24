@@ -599,3 +599,29 @@ fn a_dialog_keeps_its_keys_from_the_picked_stop(app: &mut TestAppContext) {
     r.keys("escape");
     assert!(!r.dialog_open());
 }
+
+#[gpui::test]
+fn a_dropped_picture_past_the_largest_texture_says_so_and_a_small_one_does_not(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-wide-drop", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let note = crate::i18n::t("shader.picture.smallerNote");
+    for (name, w, told) in [("small.png", 37, false), ("wide.png", 4097, true)] {
+        let path = dir.join(name);
+        image::RgbaImage::from_pixel(w, 5, image::Rgba([9, 80, 200, 255])).save(&path).unwrap();
+        let a = r.ed().area;
+        let position = point(a.origin.x + a.size.width * 0.5, a.origin.y + a.size.height - px(120.));
+        let mut paths = gpui::ExternalPaths::default();
+        paths.0.push(path);
+        r.cx.simulate_event(gpui::FileDropEvent::Entered { position, paths });
+        r.redraw();
+        r.cx.simulate_event(gpui::FileDropEvent::Submit { position });
+        r.redraw();
+        r.redraw();
+        let named = r.graph().nodes.iter().any(|n| n.text("name") == Some(name));
+        assert!(named, "{name} is a node");
+        let said = r.cx.update(|_, cx| crate::overlay::toasts(cx)).iter().any(|m| m.contains(&note));
+        assert_eq!(said, told, "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

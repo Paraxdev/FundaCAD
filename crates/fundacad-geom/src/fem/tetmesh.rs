@@ -99,7 +99,7 @@ impl fmt::Display for MeshError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             MeshError::InvalidSize(s) => {
-                write!(f, "the element size must be a positive number of millimetres, got {s}")
+                write!(f, "the element size must be a positive number of millimeters, got {s}")
             }
             MeshError::EmptySurface => write!(f, "the body has no surface triangles to mesh"),
             MeshError::FaceIdCount { triangles, face_ids } => write!(
@@ -133,7 +133,7 @@ impl fmt::Display for MeshError {
                 f,
                 "the part needs more than {max_tets} elements even after coarsening the mesh, allow more elements"
             ),
-            MeshError::Cancelled => write!(f, "meshing was cancelled"),
+            MeshError::Cancelled => write!(f, "meshing was canceled"),
         }
     }
 }

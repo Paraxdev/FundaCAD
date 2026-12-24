@@ -4,6 +4,9 @@
 #[path = "tracer_panel_tests.rs"]
 mod tests;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use fundacad_tracer::{denoise::active_for, Denoiser, Engine, Guides};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -14,9 +17,10 @@ use super::{chip, chips, head, hint};
 use crate::i18n::{t as t_, tr};
 use crate::motion::hover_bg;
 use crate::theme::{
-    Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_PILL, S_1, S_2, S_3, S_4, S_6, S_7, W_MEDIUM, W_SEMIBOLD,
+    ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_PILL, S_1, S_2, S_3, S_4, S_6, S_7, W_MEDIUM,
+    W_SEMIBOLD,
 };
-use crate::ui::look::{focus_ring, tab_stop};
+use crate::ui::reach::{self, reached, Row};
 use crate::ui::{field::Kind, icon, text, tooltip, Button, Choice, Control as _, Field, Segmented, Select};
 use crate::viewport::trace::limits::{self, Limit, Limits, Side};
 use crate::viewport::trace::prefs::Denoise;
@@ -48,7 +52,8 @@ pub struct Panel {
     kept: [Option<Denoise>; 2],
     fields: Vec<Typed>,
     focused: Option<(Side, Limit)>,
-    first: FocusHandle,
+    /// The section's first control takes the keyboard once it is drawn.
+    enter: Cell<bool>,
     pub scroll: ScrollHandle,
 }
 
@@ -56,7 +61,6 @@ impl Global for Panel {}
 
 fn panel(cx: &mut App) -> &mut Panel {
     if !cx.has_global::<Panel>() {
-        let first = cx.focus_handle().tab_index(0).tab_stop(true);
         cx.set_global(Panel {
             side: Side::View,
             advanced: false,
@@ -64,7 +68,7 @@ fn panel(cx: &mut App) -> &mut Panel {
             kept: [None; 2],
             fields: Vec::new(),
             focused: None,
-            first,
+            enter: Cell::new(false),
             scroll: ScrollHandle::new(),
         });
     }
@@ -152,6 +156,7 @@ pub(super) fn ensure(shown: bool, window: &mut Window, cx: &mut App) {
     if !shown {
         if let Some(p) = cx.has_global::<Panel>().then(|| panel(cx)) {
             p.focused = None;
+            p.enter.set(false);
         }
         return;
     }
@@ -196,17 +201,14 @@ fn show_stored(side: Side, limit: Limit, input: &Entity<InputState>, window: &mu
 /// The focus stayed on a part that is not drawn any more, where no key reaches the shell's bindings.
 pub(super) fn focus_lost(shown: bool, window: &Window, cx: &App) -> bool {
     let Some(p) = cx.try_global::<Panel>() else { return false };
-    if !shown && p.first.is_focused(window) {
-        return true;
-    }
     let drawn = |f: &Typed| shown && p.focused == Some((f.side, f.limit));
     p.fields.iter().any(|f| f.input.focus_handle(cx).is_focused(window) && !drawn(f))
 }
 
 /// Puts the section at the top of the tab and the keyboard on its first control, once both are drawn.
-pub(super) fn reveal(window: &mut Window, cx: &mut App) {
+pub(super) fn reveal(cx: &mut App) {
     panel(cx).scroll.scroll_to_top_of_item(SECTION);
-    focus_first(window, cx);
+    enter(cx);
 }
 
 /// The Camera tab's pane with the scroll [`reveal`] moves.
@@ -217,9 +219,9 @@ pub(super) fn scrolled(pane: Stateful<Div>, cx: &App) -> Stateful<Div> {
     }
 }
 
-pub(super) fn focus_first(window: &mut Window, cx: &mut App) {
-    let first = panel(cx).first.clone();
-    window.focus(&first, cx);
+pub(super) fn enter(cx: &mut App) {
+    panel(cx).enter.set(true);
+    cx.refresh_windows();
 }
 
 /// Esc in a field puts the stored value back and leaves it, true when it was one.
@@ -300,7 +302,6 @@ impl Rows<'_> {
         if let Some(f) = input {
             field = field.input(f.input.clone());
         }
-        let field = field.focused(p.is_some_and(|p| p.focused == Some((self.side, k))));
         let tip = format!("{tip} {}", default_line(k.text(&self.default)));
         let row = div()
             .flex()
@@ -321,11 +322,12 @@ impl Rows<'_> {
         set: fn(&mut Limits, bool),
     ) -> AnyElement {
         let side = self.side;
-        let el = widgets::toggle(self.t, &format!("rd-tracer-{name}"), words, on, true)
+        let id = SharedString::from(format!("rd-tracer-{name}"));
+        let el = widgets::toggle(self.t, &id, words, on, true)
             .mx(px(OUT))
             .debug_selector(move || format!("rd-tracer-{name}"))
             .on_click(move |_, _, cx| change(side, cx, |l| set(l, !on)));
-        part(self.t, name, on != default, tab_stop(el, focus_ring(self.t)))
+        part(self.t, name, on != default, reached(id, el).inset())
     }
 
     /// A label over chips, one of which is lit.
@@ -338,15 +340,14 @@ impl Rows<'_> {
         set: fn(&mut Limits, T),
     ) -> AnyElement {
         let (t, side) = (self.t, self.side);
-        let items = items.into_iter().enumerate().map(|(i, (v, words))| {
-            let id = SharedString::from(format!("rd-tracer-{name}-{i}"));
-            let named = id.to_string();
-            let el = chip(t, id, words, v == now, true)
-                .debug_selector(move || named)
-                .on_click(move |_, _, cx| change(side, cx, |l| set(l, v)));
-            tab_stop(el, focus_ring(t))
-        });
-        let row = div().flex().flex_col().gap(px(S_1)).child(label(t, name, words, tip)).child(chips(items));
+        let (values, labels): (Vec<T>, Vec<String>) = items.into_iter().unzip();
+        let row = ChipRow {
+            name,
+            labels,
+            chosen: values.iter().position(|v| *v == now),
+            pick: Rc::new(move |i, cx| change(side, cx, |l| set(l, values[i]))),
+        };
+        let row = div().flex().flex_col().gap(px(S_1)).child(label(t, name, words, tip)).child(row);
         part(t, name, now != default, row)
     }
 
@@ -385,8 +386,10 @@ impl Rows<'_> {
                 change(side, cx, |l| l.denoise = next);
             });
         let differs = on != (default.denoise != Denoise::Off);
-        let mut out =
-            vec![group(t, "render.denoise.title"), part(t, "denoiseOn", differs, tab_stop(toggle, focus_ring(t)))];
+        let mut out = vec![
+            group(t, "render.denoise.title"),
+            part(t, "denoiseOn", differs, reached("rd-tracer-denoiseOn", toggle).inset()),
+        ];
         if !on {
             return out;
         }
@@ -491,7 +494,7 @@ impl Rows<'_> {
     }
 
     fn foot(&self) -> AnyElement {
-        let (t, side) = (self.t, self.side);
+        let side = self.side;
         let from = match side {
             Side::View => "render.tracer.copyPicture",
             Side::Picture => "render.tracer.copyView",
@@ -499,7 +502,6 @@ impl Rows<'_> {
         let copy = Button::new("rd-tracer-copy", t_(from))
             .icon("copy")
             .disabled(limits::copied(side) == self.now)
-            .tab_stop(t)
             .on_click(move |_, _, cx| {
                 limits::copy_to(side);
                 cx.refresh_windows();
@@ -507,12 +509,43 @@ impl Rows<'_> {
         let reset = Button::new("rd-tracer-reset", t_("prefs.experimental.resetAction"))
             .icon("undo")
             .disabled(!limits::changed(side))
-            .tab_stop(t)
             .on_click(move |_, _, cx| {
                 limits::reset(side);
                 cx.refresh_windows();
             });
         div().flex().flex_wrap().gap(px(S_2)).mt(px(S_3)).child(copy).child(reset).into_any_element()
+    }
+}
+
+/// The chips of a [`Rows::choice`], one Tab stop with the arrows inside it.
+#[derive(IntoElement)]
+struct ChipRow {
+    name: &'static str,
+    labels: Vec<String>,
+    chosen: Option<usize>,
+    pick: Rc<dyn Fn(usize, &mut App)>,
+}
+
+impl RenderOnce for ChipRow {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.theme().clone();
+        let ChipRow { name, labels, chosen, pick } = self;
+        let disabled = vec![false; labels.len()];
+        let id = ElementId::Name(format!("rd-tracer-{name}").into());
+        let row = Row::new(&id, chosen, &disabled, false, window, cx);
+        let items = labels.into_iter().enumerate().map(|(i, words)| {
+            let id = SharedString::from(format!("rd-tracer-{name}-{i}"));
+            let (named, pick) = (id.to_string(), pick.clone());
+            let el = chip(&t, id.clone(), words, chosen == Some(i), true)
+                .debug_selector(move || named)
+                .on_click(move |_, _, cx| pick(i, cx));
+            reached(id, el).part(Row::part(row.as_ref(), i))
+        });
+        let el = chips(items.collect::<Vec<_>>());
+        match row {
+            Some(row) => row.keys(el, disabled, move |i, _, cx| pick(i, cx)),
+            None => el,
+        }
     }
 }
 
@@ -538,10 +571,11 @@ fn advanced_head(t: &Theme, open: bool) -> AnyElement {
             p.advanced = !p.advanced;
             cx.refresh_windows();
         });
-    tab_stop(hover_bg("rd-tracer-advanced-bg", el, Rgb::TRANSPARENT, t.hover_wash), focus_ring(t)).into_any_element()
+    let el = hover_bg("rd-tracer-advanced-bg", el, Rgb::TRANSPARENT, t.hover_wash);
+    reached("rd-tracer-advanced", el).inset().into_any_element()
 }
 
-fn side_switch(t: &Theme, side: Side, first: FocusHandle) -> Segmented {
+fn side_switch(side: Side, enter: bool) -> Segmented {
     let value = if side == Side::View { "view" } else { "picture" };
     Segmented::new("rd-tracer-side", value)
         .option("view", t_("render.tracer.view"))
@@ -549,8 +583,7 @@ fn side_switch(t: &Theme, side: Side, first: FocusHandle) -> Segmented {
         .option("picture", t_("render.camera.picture"))
         .icon_last("camera")
         .full_width()
-        .tab_stop(t)
-        .focus_first(first)
+        .claim(enter)
         .on_change(|v, _, cx| {
             panel(cx).side = if v.as_ref() == "view" { Side::View } else { Side::Picture };
             cx.refresh_windows();
@@ -568,25 +601,21 @@ pub(super) fn section(t: &Theme, cx: &App) -> AnyElement {
     let rows = Rows { t, cx, side: p.side, now: limits::current(p.side), default: p.side.defaults() };
     let mut key_context = KeyContext::default();
     key_context.add(crate::commands::TYPES_AHEAD);
-    body.key_context(key_context)
+    key_context.add(reach::OWNS_TAB);
+    let body = body
+        .key_context(key_context)
         .on_key_down(|e, window, cx| {
-            let m = e.keystroke.modifiers;
-            if e.keystroke.key != "tab" || m.control || m.alt || m.platform {
-                return;
-            }
-            cx.stop_propagation();
-            if m.shift {
-                window.focus_prev(cx);
-            } else {
-                window.focus_next(cx);
+            if let Some(back) = reach::tab(e) {
+                cx.stop_propagation();
+                reach::step(None, back, window, cx);
             }
         })
-        .child(side_switch(t, p.side, p.first.clone()))
+        .child(side_switch(p.side, p.enter.take()))
         .children(rows.sampling())
         .children(rows.denoise())
         .child(advanced_head(t, p.advanced))
         .children(p.advanced.then(|| rows.advanced()).into_iter().flatten())
         .child(rows.foot())
-        .pb(px(S_4))
-        .into_any_element()
+        .pb(px(S_4));
+    reach::section(reach::pane(&p.scroll, body)).into_any_element()
 }

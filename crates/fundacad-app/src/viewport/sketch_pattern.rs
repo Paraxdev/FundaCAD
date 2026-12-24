@@ -1,6 +1,6 @@
 //! The pending sketch pattern's floating value popup, FundaCAD 1's DimInput for patternFlow.ts: its counts, diameter
 //! or angle by the pattern's centre, Tab walks them, Enter or a click commits, Esc keeps a fresh pattern or restores an
-//! edited one.
+//! edited one, the cross drops a fresh one.
 
 use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -53,7 +53,8 @@ impl Viewport {
                 self.sketch_ui.pattern_subs.push(sub);
                 made.push((name, input));
             }
-            if let Some((_, first)) = made.first() {
+            // An opened pattern leaves the keys with the sketch, so Delete removes it, see `pattern_key`.
+            if let Some((_, first)) = made.first().filter(|_| q.original.is_none()) {
                 let first = first.clone();
                 window.defer(cx, move |window, cx| {
                     first.update(cx, |i, cx| {
@@ -99,19 +100,50 @@ impl Viewport {
             },
             move |_, cx| {
                 let _ = cancel.update(cx, |v, cx| {
-                    v.escape_local(cx);
+                    let fresh = |e: &crate::sketch::Editor| e.pattern.as_ref().is_some_and(|q| q.original.is_none());
+                    if v.sketch.as_ref().is_some_and(fresh) {
+                        v.sketch_do(cx, |e| e.pattern_delete());
+                    } else {
+                        v.escape_local(cx);
+                    }
                 });
             },
         ))
     }
 
-    /// Tab and Shift-Tab between the pending pattern's fields, true when it took the key.
-    pub(super) fn pattern_tab(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some((_, inputs)) = &self.sketch_ui.pattern_fields else { return false };
-        if ks.key != "tab" || self.sketch.as_ref().is_none_or(|e| e.pattern.is_none()) {
+    /// Tab and Shift-Tab between the pending pattern's fields, a digit into the first while
+    /// none has the focus, and Esc from inside one. True when it took the key.
+    pub(super) fn pattern_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((_, inputs)) = self.sketch_ui.pattern_fields.clone() else { return false };
+        if self.sketch.as_ref().is_none_or(|e| e.pattern.is_none()) {
             return false;
         }
         let at = inputs.iter().position(|(_, i)| i.focus_handle(cx).is_focused(window));
+        let in_sketch = self.sketch_focus(cx).is_focused(window);
+        if at.is_none() && !in_sketch {
+            return false;
+        }
+        let m = ks.modifiers;
+        let digit = ks.key_char.as_ref().filter(|c| c.chars().all(|c| c.is_ascii_digit()) && !c.is_empty());
+        if let Some(c) = digit.filter(|_| at.is_none() && !m.control && !m.alt && !m.platform) {
+            let Some((_, first)) = inputs.first() else { return false };
+            first.update(cx, |i, cx| {
+                i.focus(window, cx);
+                i.select_all(window, cx);
+                i.replace(c.clone(), window, cx);
+            });
+            cx.stop_propagation();
+            return true;
+        }
+        // The escape command does not run while a field has the focus.
+        if ks.key == "escape" && at.is_some() {
+            self.escape_local(cx);
+            cx.stop_propagation();
+            return true;
+        }
+        if ks.key != "tab" {
+            return false;
+        }
         let Some(next) = value_popup::walk(inputs.len(), at, ks.modifiers.shift) else { return false };
         inputs[next].1.update(cx, |i, cx| {
             i.focus(window, cx);

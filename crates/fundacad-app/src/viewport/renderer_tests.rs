@@ -210,6 +210,16 @@ fn the_shadow_bake_key_follows_each_face_and_every_body() {
 }
 
 #[test]
+fn the_studio_turns_only_the_solid_bodies_round() {
+    use super::{draw_list, last_wins, Draw};
+    let mut list = draw_list(&[2, 0, 1, 3], |i| i != 3, |i| i == 3 || i == 0);
+    let glass = list[3..].to_vec();
+    last_wins(&mut list);
+    assert_eq!(list[..3], [(1, Draw::Shaded), (0, Draw::Shaded), (2, Draw::Shaded)]);
+    assert_eq!(list[3..], glass);
+}
+
+#[test]
 fn each_see_through_body_tints_then_lights_after_the_opaque_ones() {
     use super::{draw_list, Draw};
     let list = |order: &[usize], set: &[usize]| draw_list(order, |i| !set.contains(&i), |i| set.contains(&i));

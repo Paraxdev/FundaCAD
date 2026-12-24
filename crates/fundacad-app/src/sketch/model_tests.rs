@@ -2,6 +2,7 @@ use glam::{DVec2, DVec3, Vec3};
 use serde_json::{json, Map, Value};
 
 use super::*;
+use crate::i18n::t;
 
 fn doc() -> Map<String, Value> {
     let mut d = json!({"features": [], "parameters": {"w": 40}}).as_object().cloned().unwrap();
@@ -463,4 +464,145 @@ fn a_face_plane_takes_the_engines_origin_wherever_the_face_was_clicked() {
     assert_eq!(face.origin, DVec3::new(0.0, 0.0, 5.0));
     let stored = Plane { origin: DVec3::new(30.0, -20.0, 5.0), ..face };
     assert_eq!(stored.following_face(), face);
+}
+
+fn drawing(tool: Tool, at: &[(f64, f64)]) -> Editor {
+    let mut e = editor();
+    e.snap_grid = false;
+    e.set_tool(tool);
+    for &(x, y) in at {
+        e.click(p(x, y), 10.0);
+    }
+    e
+}
+
+#[test]
+fn a_line_chain_runs_through_other_shapes_and_ends_on_its_own_start() {
+    let mut e = drawing(Tool::Rectangle, &[(10.0, 5.0), (50.0, 35.0)]);
+    e.set_tool(Tool::Line);
+    // A free start, then the rectangle's edge, its corner and a midpoint.
+    for to in [(-7.0, -11.0), (10.0, 17.0), (50.0, 35.0), (30.0, 5.0), (63.0, -40.0)] {
+        e.click(p(to.0, to.1), 10.0);
+        assert_eq!(e.clicks.len(), 1, "{to:?}");
+    }
+    e.click(p(-7.0, -11.0), 10.0);
+    assert!(e.clicks.is_empty());
+    assert_eq!(e.entities.len(), 6);
+}
+
+#[test]
+fn a_shape_with_no_size_is_refused_aloud_and_keeps_its_clicks() {
+    let a = (-13.0, 8.0);
+    let tools = [
+        (Tool::Line, 1),
+        (Tool::Rectangle, 1),
+        (Tool::Circle, 1),
+        (Tool::Polygon, 1),
+        (Tool::CenterRectangle, 1),
+        (Tool::Circle2, 1),
+        (Tool::Circle3, 1),
+        (Tool::Rectangle3, 1),
+        (Tool::Slot, 1),
+        (Tool::Arc, 1),
+    ];
+    for (tool, kept) in tools {
+        let e = drawing(tool, &[a, a]);
+        assert_eq!(e.notice, Some(t("sketch.keys.tooSmall")), "{tool:?}");
+        assert_eq!((e.clicks.len(), e.entities.len()), (kept, 0), "{tool:?}");
+    }
+}
+
+#[test]
+fn three_points_in_a_row_are_refused_aloud_and_the_third_can_move_off() {
+    let line = [(23.0, 8.0), (37.0, 15.0), (51.0, 22.0)];
+    for (tool, why) in [(Tool::Arc, "straight"), (Tool::Circle3, "straight"), (Tool::Rectangle3, "tooSmall")] {
+        let mut e = drawing(tool, &line);
+        assert_eq!(e.notice.take(), Some(t(&format!("sketch.keys.{why}"))), "{tool:?}");
+        assert_eq!((e.clicks.len(), e.entities.len()), (2, 0), "{tool:?}");
+        e.click(p(45.0, -24.0), 10.0);
+        assert_eq!((e.clicks.len(), e.entities.len()), (0, 1), "{tool:?}");
+    }
+}
+
+#[test]
+fn points_nearly_in_a_row_are_refused_and_a_real_bend_is_kept() {
+    let (a, b) = (p(-10.3, -4.1), p(5.9, 4.2));
+    let (along, side) = ((b - a).normalize(), (b - a).normalize().perp());
+    let third = |off: f64| a + along * 41.7 + side * off;
+    for tool in [Tool::Arc, Tool::Circle3, Tool::Rectangle3] {
+        let noise = if tool == Tool::Rectangle3 { 9e-4 } else { 1.9e-3 };
+        for off in [1e-6, -1e-6, noise, -noise] {
+            let e = drawing(tool, &[(a.x, a.y), (b.x, b.y), third(off).into()]);
+            assert_eq!((e.notice.is_some(), e.clicks.len(), e.entities.len()), (true, 2, 0), "{tool:?} {off}");
+        }
+        let e = drawing(tool, &[(a.x, a.y), (b.x, b.y), third(-0.01).into()]);
+        assert_eq!((e.notice, e.entities.len()), (None, 1), "{tool:?}");
+    }
+}
+
+#[test]
+fn a_shape_that_would_be_stored_with_no_size_is_refused() {
+    let a = (-13.2, 8.4);
+    let tools = [
+        Tool::Line,
+        Tool::Rectangle,
+        Tool::Circle,
+        Tool::Polygon,
+        Tool::CenterRectangle,
+        Tool::Circle2,
+        Tool::Circle3,
+        Tool::Rectangle3,
+        Tool::Slot,
+        Tool::Arc,
+    ];
+    for tool in tools {
+        let e = drawing(tool, &[a, (a.0 + 3e-4, a.1 - 2e-4)]);
+        assert_eq!(e.notice, Some(t("sketch.keys.tooSmall")), "{tool:?}");
+        assert_eq!((e.clicks.len(), e.entities.len()), (1, 0), "{tool:?}");
+    }
+}
+
+#[test]
+fn lines_without_a_corner_say_so_and_let_go() {
+    let mut e = drawing(Tool::Line, &[(2.0, 3.0), (22.0, 9.0)]);
+    e.escape();
+    e.click(p(2.0, 23.0), 10.0);
+    e.click(p(22.0, 29.0), 10.0);
+    e.set_tool(Tool::Fillet);
+    e.click(p(12.0, 6.0), 10.0);
+    e.click(p(12.0, 26.0), 10.0);
+    assert!(e.entry.is_some());
+    assert_eq!(e.entry_key("enter", None), None);
+    assert_eq!((e.notice.clone(), e.entry.is_some()), (Some(t("sketch.keys.noCorner")), false));
+}
+
+#[test]
+fn a_dragged_fixed_point_says_so_once_per_drag() {
+    let mut e = editor();
+    (e.entities, e.constraints) = match (
+        json!([
+            {"id": "l1", "type": "line", "x1": 4, "y1": -3, "x2": 25, "y2": 8},
+            {"id": "pr", "type": "projected", "source": {"kind": "edge", "body": "b1", "sel": {"kind": "edge", "by": "nearest", "point": [0, 0, 0]}},
+             "curve": {"kind": "line", "x1": -40, "y1": 11, "x2": -22, "y2": 30}}
+        ]),
+        json!([{"type": "fix", "e": "l1", "p": 0}]),
+    ) {
+        (Value::Array(es), Value::Array(cs)) => (es, cs),
+        _ => unreachable!(),
+    };
+    e.resolve(false);
+    let before = e.entities.clone();
+    for (at, why) in [(p(4.0, -3.0), "sketch.mode.pointFixed"), (p(-22.0, 30.0), "sketch.projectedFixed")] {
+        for _ in 0..2 {
+            assert!(e.drag_start(at, 1.0), "{why}");
+            e.drag_to(at + p(3.0, 2.0));
+            assert_eq!(e.notice.take(), Some(crate::i18n::t(why)));
+            e.drag_to(at + p(6.0, 4.0));
+            assert_eq!((e.notice.take(), e.drag_end()), (None, None), "{why}");
+        }
+    }
+    assert_eq!(e.entities, before);
+    assert!(e.drag_start(p(25.0, 8.0), 1.0));
+    e.drag_to(p(29.0, 13.0));
+    assert_eq!((e.notice.take(), e.drag_end().is_some()), (None, true));
 }

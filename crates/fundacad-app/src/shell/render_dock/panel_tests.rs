@@ -121,9 +121,11 @@ fn delete_takes_the_materials_picked_until_the_view_is_clicked(app: &mut TestApp
     let at = cx.debug_bounds("rd-mat-m-c").unwrap().center();
     cx.simulate_click(at, if cfg!(target_os = "macos") { Modifiers::command() } else { Modifiers::control() });
     cx.run_until_parked();
-    cx.simulate_keystrokes("delete");
-    cx.run_until_parked();
-    assert_eq!(left(cx), (vec!["m-b".into(), "m-d".into()], 1), "the selected light stays");
+    for _ in 0..3 {
+        cx.simulate_keystrokes("delete");
+        cx.run_until_parked();
+        assert_eq!(left(cx), (vec!["m-b".into(), "m-d".into()], 1), "the selected light stays, also from a held key");
+    }
     let at = cx.debug_bounds("rd-mat-m-b").unwrap().center();
     cx.update(|window, cx| window.blur(cx));
     cx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());

@@ -2,8 +2,14 @@
 
 pub mod drop;
 #[cfg(test)]
+#[path = "drop_window_tests.rs"]
+mod drop_window_tests;
+#[cfg(test)]
 #[path = "import_as_new_tests.rs"]
 mod import_as_new_tests;
+#[cfg(test)]
+#[path = "open_again_tests.rs"]
+mod open_again_tests;
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -538,6 +544,10 @@ fn import_as_new(path: PathBuf, cx: &mut AsyncWindowContext) {
 /// Opens a recent file. One that is gone stays in the list until the person removes it, it may be on a drive that is
 /// not plugged in.
 pub fn open_recent(files: Entity<Files>, path: PathBuf, window: &mut Window, cx: &mut App) {
+    if files.read(cx).is_at(&path) {
+        opened(true, cx);
+        return;
+    }
     if !path.exists() {
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into());
         let gone = path.clone();

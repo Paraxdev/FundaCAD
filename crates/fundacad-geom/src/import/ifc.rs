@@ -118,7 +118,7 @@ pub fn read_ifc(data: &[u8]) -> Result<(Vec<IfcElement>, Vec<String>), String> {
     if ntri as u64 > MAX_IMPORT_TRIANGLES {
         return Err(format!(
             "This building has {ntri} triangles, too many to import as editable bodies (limit {MAX_IMPORT_TRIANGLES}). \
-             Export a storey or a selection from the BIM tool and import that."
+             Export a story or a selection from the BIM tool and import that."
         ));
     }
 

@@ -258,6 +258,16 @@ pub(crate) fn draw_list(
     opaque.chain(glass).collect()
 }
 
+/// How long the studio's pipelines wait for the tracer to have its device.
+const HOLD_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Turns the solid bodies round. The studio's test lets an equal depth through, so of two faces in one place the body
+/// drawn last shows, which stays the one that comes first in the order.
+fn last_wins(list: &mut [(usize, Draw)]) {
+    let solid = list.iter().take_while(|(_, d)| *d == Draw::Shaded).count();
+    list[..solid].reverse();
+}
+
 /// three.js's transparent list order: the body whose box middle lies deepest in the view first, its z after the
 /// projection, as each x-ray body is its own transparent object there.
 pub(crate) fn back_to_front(view_proj: Mat4, boxes: &[(Vec3, Vec3)]) -> Vec<usize> {
@@ -998,6 +1008,9 @@ pub struct Renderer {
     bounce_epoch: u64,
     bounce_settle: super::bounce::Settle,
     taa: super::taa::State,
+    building: Option<std::sync::mpsc::Receiver<(super::shadow::StudioGpu, super::taa::State)>>,
+    /// The frame drawn last is a stand-in until the studio is built.
+    waiting: bool,
 }
 
 impl Renderer {
@@ -1099,7 +1112,54 @@ impl Renderer {
             bounce_epoch: 0,
             bounce_settle: Default::default(),
             taa: Default::default(),
+            building: None,
+            waiting: false,
         }
+    }
+
+    /// Builds the studio's pipelines on a thread of their own, which takes many seconds the first time a driver sees
+    /// them, once `hold` says no more. A frame that needs them before draws the plain look.
+    pub fn build_aside(&mut self, hold: impl Fn() -> bool + Send + 'static) {
+        if self.studio.is_some() || self.building.is_some() {
+            return;
+        }
+        let (device, queue) = (self.device.clone(), self.queue.clone());
+        let (layout, body) = (self.layout.clone(), self.body_layout.clone());
+        let targets = self.studio_targets();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let made = std::thread::Builder::new().name("studio pipelines".into()).spawn(move || {
+            let asked = std::time::Instant::now();
+            while hold() && asked.elapsed() < HOLD_LIMIT {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            let began = std::time::Instant::now();
+            let mut taa = super::taa::State::default();
+            if targets.float {
+                taa.ready(&device);
+            }
+            let studio = super::shadow::StudioGpu::new(&device, &queue, &layout, &body, targets);
+            log::info!("realtime pipelines built in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
+            let _ = tx.send((studio, taa));
+        });
+        self.building = made.is_ok().then_some(rx);
+    }
+
+    /// Takes over what `build_aside` made, false while it still builds. A picture waits for it.
+    pub fn studio_built(&mut self) -> bool {
+        use std::sync::mpsc::TryRecvError;
+        let Some(rx) = &self.building else { return true };
+        let made = if self.still { rx.recv().map_err(|_| TryRecvError::Disconnected) } else { rx.try_recv() };
+        match made {
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {}
+            Ok((studio, taa)) => (self.studio, self.taa) = (Some(studio), taa),
+        }
+        self.building = None;
+        true
+    }
+
+    fn studio_targets(&self) -> super::shadow::Targets {
+        super::shadow::Targets { format: self.format, depth: DEPTH, samples: SAMPLES, float: self.float_targets }
     }
 
     pub fn context_generation(&self) -> u64 {
@@ -1293,7 +1353,10 @@ impl Renderer {
         if self.targets.as_ref().is_some_and(|t| t.size == size && t.samples == self.samples) {
             return;
         }
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        if cfg!(test) {
+            usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         let resolve = self.texture("viewport resolve", size, usage).create_view(&Default::default());
         let targets = self.targets_around(size, resolve, self.samples);
         self.texture_generation += 1;
@@ -1360,6 +1423,9 @@ impl Renderer {
         let scale = std::mem::replace(&mut self.scale, 1.0);
         let traced = std::mem::replace(&mut self.traced, false);
         self.still = true;
+        if overlay.look.studio.is_some() {
+            self.studio_built();
+        }
         // The bodies' selection buffers hold the live fade's `from` levels, which show at a fade of 0, so the picture
         // writes them from no selection and the live frame writes them back after.
         let selection = std::mem::take(&mut self.selection);
@@ -1381,8 +1447,17 @@ impl Renderer {
         self.selection = selection;
         self.drawn = None;
         self.selected_stale = true;
+        self.read_out(&texture)
+    }
 
-        let extent = extent(size);
+    /// The live frame as it stands.
+    #[cfg(test)]
+    pub(crate) fn shown(&self) -> Picture {
+        self.read_out(self.targets.as_ref().expect("a frame was drawn").resolve.texture())
+    }
+
+    fn read_out(&self, texture: &wgpu::Texture) -> Picture {
+        let extent = texture.size();
         let row = super::thumbnail::padded_row(extent.width);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("picture readback"),
@@ -1393,7 +1468,7 @@ impl Renderer {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &texture,
+                texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -1478,6 +1553,13 @@ impl Renderer {
         selected: &[Selected],
         size: Size<DevicePixels>,
     ) -> u32 {
+        let waiting = overlay.look.studio.is_some() && !self.studio_built();
+        // A picture made in between leaves the live view waiting.
+        if !self.still {
+            self.waiting = waiting;
+        }
+        let plain = waiting.then(|| Overlay { look: look::Look { studio: None, ..overlay.look }, ..overlay.clone() });
+        let overlay = plain.as_ref().unwrap_or(overlay);
         self.set_samples(overlay.aliased && !self.traced);
         self.ensure_targets(size);
         self.sync(scene);
@@ -1588,12 +1670,7 @@ impl Renderer {
                 .collect();
             let key = caster_key(tagged.iter().map(|(i, c)| (*i, c.first, c.count, c.glass)));
             let casters: Vec<_> = tagged.into_iter().map(|(_, c)| c).collect();
-            let targets = super::shadow::Targets {
-                format: self.format,
-                depth: DEPTH,
-                samples: SAMPLES,
-                float: self.float_targets,
-            };
+            let targets = self.studio_targets();
             if self.studio.is_none() && self.float_targets {
                 // Built with the studio, so the first orbit does not wait on its compile.
                 self.taa.ready(&self.device);
@@ -1603,6 +1680,9 @@ impl Renderer {
             });
             let threshold = glow.map_or(f32::MAX, |(b, ..)| b.threshold);
             let [r, g, b] = self.background;
+            let programs = overlay.graphs.iter().chain(overlay.face_graphs.iter().flatten());
+            let atlas = super::pictures::atlas(programs.map(|p| p.used()));
+            let repictured = studio.set_pictures(&self.device, &self.queue, &atlas);
             let emitters = if studio.area_lit() {
                 self.emitters = emitters_of(&self.bodies, overlay, scene.revision, std::mem::take(&mut self.emitters));
                 let stretch = overlay.stretch.map(|(b, _)| b);
@@ -1618,6 +1698,7 @@ impl Renderer {
             };
             studio_changed =
                 studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);
+            studio_changed |= repictured;
             self.env_pending = studio.env_pending();
         }
         if let Some(l) = overlay.look.studio.filter(|l| l.behind) {
@@ -1712,7 +1793,7 @@ impl Renderer {
                     absorb,
                     film,
                     place,
-                    graph: overlay.graphs.get(i).copied().unwrap_or_default().0,
+                    graph: overlay.graphs.get(i).copied().unwrap_or_default().placed(stretched(bounds, moved)).0,
                 };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();
@@ -1721,7 +1802,7 @@ impl Renderer {
                     worn.zip(&face_slots[i]).enumerate()
                 {
                     let u = BodyUniforms {
-                        graph: graphs.get(k).copied().unwrap_or_default().0,
+                        graph: graphs.get(k).copied().unwrap_or_default().placed(stretched(bounds, moved)).0,
                         paint: *paint,
                         finish: *finish,
                         optics: *optics,
@@ -2018,6 +2099,7 @@ impl Renderer {
         {
             taa.keep_prepass(&mut encoder, position);
         }
+        super::pass_time::mark(&mut encoder, "bakes and prepass copy");
         let prepassed =
             !ao_step.is_empty() && self.studio.as_ref().and_then(|s| s.ao()).is_some() && self.body_uniforms.is_some();
         if let (false, Some(ao), Some(_)) =
@@ -2078,6 +2160,7 @@ impl Renderer {
                         }
                         _ => accum.blend(&self.device, &mut encoder, scene_target, history, n),
                     }
+                    super::pass_time::mark(&mut encoder, "history");
                     seen = Some(view_proj);
                 }
                 targets.history_view.set(seen);
@@ -2092,8 +2175,10 @@ impl Renderer {
                 }
                 if depth && !plain {
                     self.draw_depth(&mut encoder, overlay, &frame);
+                    super::pass_time::mark(&mut encoder, "overlay depth");
                 }
                 self.draw_overlays(&mut encoder, overlay, &frame, refracts, scene_target, accum, history);
+                super::pass_time::mark(&mut encoder, "overlays");
             }
             _ => {
                 self.reflections(&mut encoder, overlay, &frame, &reflections, &uniforms, 0, None);
@@ -2119,11 +2204,13 @@ impl Renderer {
                 }
             });
         }
+        super::pass_time::mark(&mut encoder, "bloom");
         if self.traced {
             self.over_trace(&mut encoder, overlay, &frame, size);
         }
         let targets = self.targets.as_ref().expect("targets were just ensured");
         self.blur.run(&mut encoder, &targets.blur, &targets.resolve, size, &self.frost, self.scale);
+        super::pass_time::mark(&mut encoder, "panel blur");
         self.queue.submit(Some(encoder.finish()));
         self.drawn = Some(drawn);
         self.texture_index
@@ -2144,6 +2231,15 @@ impl Renderer {
         let clear = self.clear();
         // Refracting glass reads the solid scene, so the pass stops after the solid bodies, copies them out and goes on.
         let stages: &[Stage] = if refracts { &[Stage::Solid, Stage::Glass] } else { &[Stage::All] };
+        // The lit shader is the dearest there is, so the depth goes first and it runs only for what is seen.
+        let filled = overlay.look.studio.is_some()
+            && self.studio().is_some()
+            && overlay.clip.is_none()
+            && frame.draws.iter().flatten().any(|(_, _, glass)| !glass);
+        if filled {
+            self.draw_depth(encoder, overlay, frame);
+            super::pass_time::mark(encoder, "depth fill");
+        }
         for (k, stage) in stages.iter().enumerate() {
             if *stage == Stage::Glass {
                 let refract = self.studio.as_ref().expect("refraction needs the studio").refract();
@@ -2151,6 +2247,7 @@ impl Renderer {
                 if let Some(mut pass) = refract.begin_back(encoder) {
                     self.record_back(&mut pass, overlay, frame);
                 }
+                super::pass_time::mark(encoder, "glass copy and back faces");
             }
             let load = if k == 0 { wgpu::LoadOp::Clear(clear) } else { wgpu::LoadOp::Load };
             let last = k + 1 == stages.len();
@@ -2175,17 +2272,19 @@ impl Renderer {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &targets.depth,
                     depth_ops: Some(wgpu::Operations {
-                        load: if k == 0 { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
+                        load: if k == 0 && !filled { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
                         store: kept,
                     }),
                     stencil_ops: Some(wgpu::Operations {
-                        load: if k == 0 { wgpu::LoadOp::Clear(0) } else { wgpu::LoadOp::Load },
+                        load: if k == 0 && !filled { wgpu::LoadOp::Clear(0) } else { wgpu::LoadOp::Load },
                         store: kept,
                     }),
                 }),
                 ..Default::default()
             });
             self.record(&mut pass, overlay, frame, false, *stage, part);
+            drop(pass);
+            super::pass_time::mark(encoder, if *stage == Stage::Glass { "glass" } else { "scene" });
         }
     }
 
@@ -2404,6 +2503,7 @@ impl Renderer {
             }
             _ => r.clear(encoder, true, false),
         }
+        super::pass_time::mark(encoder, "reflections");
         match plan.mirror {
             Some(z) => {
                 let main = mirrored(scene, z);
@@ -2413,6 +2513,7 @@ impl Renderer {
             }
             None => r.clear(encoder, false, true),
         }
+        super::pass_time::mark(encoder, "floor mirror");
     }
 
     /// A frame's bounce gather ahead of its scene, given the view and the history with the view it was blended from,
@@ -2441,6 +2542,7 @@ impl Renderer {
             }
             _ => b.clear(encoder),
         }
+        super::pass_time::mark(encoder, "bounce");
     }
 
     /// The glass bodies' nearest back faces, for the refracting glass to find its thickness.
@@ -2522,9 +2624,12 @@ impl Renderer {
                     .map(|(slot, r, _)| (*slot, r.clone()))
             };
             let refract = studio.filter(|_| stage == Stage::Glass).and_then(|s| s.refract().glass(pass));
-            for (i, draw) in
-                draw_list(&f.order, |i| parts(i, false).next().is_some(), |i| parts(i, true).next().is_some())
-            {
+            let mut list =
+                draw_list(&f.order, |i| parts(i, false).next().is_some(), |i| parts(i, true).next().is_some());
+            if studio.is_some() {
+                last_wins(&mut list);
+            }
+            for (i, draw) in list {
                 let body = &self.bodies[i];
                 if body.index_count == 0 || (studio.is_some() && overlay.unseen(i)) || !stage.draws(draw) {
                     continue;
@@ -2672,7 +2777,7 @@ impl Renderer {
     }
 
     pub fn env_pending(&self) -> bool {
-        self.env_pending
+        self.env_pending || self.waiting
     }
 
     /// The Realtime occlusion or history still blends frames of a view that holds still, so the caller draws again.

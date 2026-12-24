@@ -139,7 +139,7 @@ fn every_row_a_long_reply_folds_or_pages_away_is_one_argument_off() {
     }
     assert_eq!(one.matches("\"body\":\"body2002\"").count(), 18, "6 face and 12 edge selectors: {one}");
     let top = one.lines().find(|l| l.starts_with("  F5 ")).expect("a top face");
-    let xy = top.split("at (").nth(1).and_then(|s| s.split(", 1)").next()).expect("its centre");
+    let xy = top.split("at (").nth(1).and_then(|s| s.split(", 1)").next()).expect("its center");
 
     let cut = reply(&mut mcp, "section", json!({"axis": "Z", "at": 0.5}));
     assert!(cut.contains("Outline points left out of a long list: pass outline true"), "{cut}");

@@ -184,8 +184,9 @@ fn panel(t: &Theme, id: &ElementId, state: &Entity<Pick>, cx: &App) -> Popover {
         .w_full()
         .h(px(SQUARE_H))
         .rounded(px(R_SM))
+        .squircle()
         .bg(linear_gradient(90., linear_color_stop(white(), 0.), linear_color_stop(rgb(pure), 1.)))
-        .child(div().absolute().inset_0().rounded(px(R_SM)).bg(linear_gradient(
+        .child(div().absolute().inset_0().rounded(px(R_SM)).squircle().bg(linear_gradient(
             180.,
             linear_color_stop(black().opacity(0.), 0.),
             linear_color_stop(black(), 1.),
@@ -194,7 +195,12 @@ fn panel(t: &Theme, id: &ElementId, state: &Entity<Pick>, cx: &App) -> Popover {
     // Six two stop bands, as a gradient here takes only two stops.
     let bands = (0..6).map(|i| {
         let (a, b) = (hsv_to_rgb([i as f32 * 60., 1., 1.]), hsv_to_rgb([(i + 1) as f32 * 60., 1., 1.]));
-        div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(rgb(a), 0.), linear_color_stop(rgb(b), 1.)))
+        let band = div().flex_1().h_full().bg(linear_gradient(
+            90.,
+            linear_color_stop(rgb(a), 0.),
+            linear_color_stop(rgb(b), 1.),
+        ));
+        super::band_end(band, i, 6, R_PILL)
     });
     let hue = div()
         .w_full()
@@ -207,7 +213,16 @@ fn panel(t: &Theme, id: &ElementId, state: &Entity<Pick>, cx: &App) -> Popover {
         .flex()
         .items_center()
         .gap(px(S_2))
-        .child(div().size(px(SWATCH)).flex_none().rounded(px(R_SM)).border_1().border_color(t.line).bg(rgb(p.shown)))
+        .child(
+            div()
+                .size(px(SWATCH))
+                .flex_none()
+                .rounded(px(R_SM))
+                .squircle()
+                .border_1()
+                .border_color(t.line)
+                .bg(rgb(p.shown)),
+        )
         .child(Field::new(child_id(id, 3)).input(p.hex.clone()));
     Popover::new(child_id(id, 2))
         .child(div().flex().flex_col().gap(px(S_3)).child(area(Part::Square, state, square)).child(area(
@@ -256,6 +271,7 @@ impl RenderOnce for ColourPicker {
             .h(px(h))
             .flex_none()
             .rounded(px(radius))
+            .squircle()
             .border_1()
             .border_color(if open { t.accent } else { t.line_strong })
             .bg(rgb(value));

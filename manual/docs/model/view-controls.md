@@ -27,4 +27,4 @@ These three are under Display, in the View menu, and at the end of Inspect on th
 
 1. Zebra draws stripes on the model. Stripes that run on without a kink show a smooth join between faces.
 2. Curvature draws combs along the edges. A longer comb means a tighter bend.
-3. Body Colors gives each body its own colour, so you see where one ends.
+3. Body Colors gives each body its own color, so you see where one ends.

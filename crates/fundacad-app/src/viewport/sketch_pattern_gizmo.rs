@@ -15,7 +15,7 @@ use crate::motion::{self, Wash};
 use crate::shell::value_popup::{self, corner_caret, Field};
 use crate::sketch::pattern::gizmo::Grip;
 use crate::sketch::pattern::{fields, Pending, Unit, CENTRE_GRAB_PX};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, R_SM, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::tokens::FS_10_5;
 
 const SWEEP_GRAB_PX: f32 = 11.;
@@ -468,7 +468,7 @@ impl Viewport {
             .items_center()
             .h(px(CHIP_H))
             .px(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(inner_radius(FLOAT_CHIP_RADIUS, CHIP_PAD)))
             .squircle()
             .text_size(px(NAME_TEXT))
             .font_weight(FontWeight::BOLD)
@@ -521,7 +521,7 @@ impl Viewport {
                 .gap(px(S_2))
                 .h(px(CHIP_H))
                 .px(px(S_2))
-                .rounded(px(R_SM))
+                .rounded(px(FLOAT_CHIP_RADIUS))
                 .squircle()
                 .cursor_pointer()
                 .text_size(px(FS_10_5))

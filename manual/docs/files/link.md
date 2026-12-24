@@ -1,6 +1,6 @@
 # Insert another document
 
-Insert Document puts one FundaCAD document into another, for a part that has to fit around something you modelled earlier.
+Insert Document puts one FundaCAD document into another, for a part that has to fit around something you modeled earlier.
 
 1. Choose Insert Document under Insert on the rail.
 2. Pick a FundaCAD file.

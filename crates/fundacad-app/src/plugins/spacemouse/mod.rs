@@ -21,7 +21,7 @@ use super::Native;
 use crate::commands::Group;
 use crate::i18n::{t, tr};
 use crate::overlay::{self, MenuItem, MenuRow, Toast};
-use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_SM, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::text;
 use crate::viewport::{View, Viewport};
 use config::{Action, Axis, Binding, Config, Mode, Press};
@@ -212,7 +212,7 @@ fn percent(
     unit: &'static str,
     set: fn(&mut Config, f32),
 ) -> AnyElement {
-    use crate::shell::render_dock::{slider, slider_frac, slider_value};
+    use crate::shell::render_dock::{slider_frac, slider_value};
     let on_set: std::rc::Rc<dyn Fn(f32, &mut App)> =
         std::rc::Rc::new(move |f, cx| set_config(cx, |c| set(c, slider_value(0.0, max, step, f))));
     div()
@@ -220,7 +220,7 @@ fn percent(
         .items_center()
         .gap(px(S_2))
         .child(text(t_, FS_SMALL).w(px(130.)).child(label))
-        .child(div().flex_1().child(slider(t_, id, slider_frac(0.0, max, now), Some(on_set))))
+        .child(div().flex_1().child(crate::prefs::key_slider(t_, id, slider_frac(0.0, max, now), step / max, on_set)))
         .child(text(t_, FS_MICRO).w(px(44.)).text_color(t_.text_dim).child(format!("{now:.0}{unit}")))
         .into_any_element()
 }
@@ -305,14 +305,14 @@ fn section(t_: &Theme, cx: &App) -> AnyElement {
     let bars = Axis::ALL.into_iter().map(|a| {
         let v = (a.of(&live) / 350.0).clamp(-1.0, 1.0);
         let fill = if quiet.contains(&a) { t_.text_mute } else { t_.accent };
-        let track = div().relative().flex_1().h(px(8.)).rounded(px(R_SM)).bg(t_.raised_2).child(
+        let track = div().relative().flex_1().h(px(8.)).rounded(px(R_PILL)).bg(t_.raised_2).child(
             div()
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .left(relative(0.5 + v.min(0.0) * 0.5))
                 .w(relative(v.abs() * 0.5))
-                .rounded(px(R_SM))
+                .rounded(px(R_PILL))
                 .bg(fill),
         );
         div()

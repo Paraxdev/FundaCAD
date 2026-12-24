@@ -69,9 +69,13 @@ struct Unit {
 }
 
 impl Viewport {
+    pub fn walks_profiles(&self) -> bool {
+        self.arm().is_some() && self.arm() == self.extrude_regions()
+    }
+
     /// The running extrude's keys while it picks its profiles, false when the key is not the walk's.
     pub fn profile_walk_key(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
-        if self.arm().is_none() || self.arm() != self.extrude_regions() {
+        if !self.walks_profiles() {
             return false;
         }
         let Some(feature) = self.tool.as_ref().map(|t| t.feature.clone()) else { return false };

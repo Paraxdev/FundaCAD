@@ -8,6 +8,7 @@ mod node_perf_tests;
 mod node_previews;
 #[cfg(test)]
 mod panel_tests;
+pub(crate) mod picture_node;
 pub(super) mod previews;
 pub(crate) mod ramp_editor;
 pub(crate) mod shader_editor;
@@ -35,9 +36,10 @@ use crate::prefs::render_mode::{self, RenderMode};
 use crate::prefs::Background;
 use crate::theme::ActiveTheme as _;
 use crate::theme::{
-    Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3,
-    S_4, S_6, W_BOLD, W_MEDIUM, W_SEMIBOLD,
+    inner_radius, Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, S_0, S_1,
+    S_2, S_3, S_4, S_6, W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
+use crate::ui::tokens::BORDER;
 use crate::ui::{icon, solid_card, text, Button, Control as _};
 use crate::viewport::studio::{
     Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
@@ -263,7 +265,7 @@ pub(super) fn tracer_key(
     }
     let enters = ks.key == "tab" && !ks.modifiers.modified() && shell.is_focused(window) && tracer_shown(viewport, cx);
     if enters {
-        tracer_panel::focus_first(window, cx);
+        tracer_panel::enter(cx);
     }
     enters
 }
@@ -279,7 +281,7 @@ pub(super) fn focus_lost(viewport: &Entity<Viewport>, window: &Window, cx: &App)
         || tracer_panel::focus_lost(tracer_shown(viewport, cx), window, cx)
 }
 
-/// The delete command's first taker, true when it took the materials picked in the library.
+/// The delete command's first taker, true while the material library has the keys.
 pub(crate) fn delete_picked(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
     library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx)
 }
@@ -479,7 +481,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             _ => Label::Key("render.dock.label"),
         };
         let v = viewport.clone();
-        crate::commands::register(cx, id, label, crate::commands::Group::View, move |window, cx| {
+        crate::commands::register(cx, id, label, crate::commands::Group::View, move |_, cx| {
             // The sketch is finished first, render_dock() would put a sketching Render straight back to Model.
             if workspace == Workspace::Render && v.read(cx).sketching() {
                 v.update(cx, |v, cx| v.end_editing(cx));
@@ -494,7 +496,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             edit(&v, cx, |d| d.workspace = workspace);
             tracer_panel::set_asked(id == TRACER, cx);
             if id == TRACER {
-                tracer_panel::reveal(window, cx);
+                tracer_panel::reveal(cx);
             }
             cx.refresh_windows();
         });
@@ -575,7 +577,7 @@ fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: b
     tinted(id, el, on, rest, lifted, lit)
 }
 
-fn chips(items: impl IntoIterator<Item = Transition<Stateful<Div>>>) -> Div {
+fn chips<E: IntoElement>(items: impl IntoIterator<Item = E>) -> Div {
     div().flex().flex_wrap().gap(px(S_1)).mb(px(S_2)).children(items)
 }
 
@@ -691,7 +693,14 @@ fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), select
         .border_color(if selected { t.accent } else { t.line })
         .bg(t.panel_2)
         .cursor_pointer()
-        .child(div().w_full().aspect_square().rounded(px(FLOAT_TILE_RADIUS - S_2)).squircle().bg(fill))
+        .child(
+            div()
+                .w_full()
+                .aspect_square()
+                .rounded(px(inner_radius(FLOAT_TILE_RADIUS, S_2 + BORDER)))
+                .squircle()
+                .bg(fill),
+        )
         .child(text(t, 11.5).px(px(S_1)).truncate().child(t_(&format!("prefs.env.{id}"))))
         .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(t_(&format!("prefs.env.{id}.note"))));
     motion::hover_wash(name, el, tile_wash(t, selected))
@@ -1077,7 +1086,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(px(S_1))
-                .rounded(px(R_SM))
+                .rounded(px(inner_radius(R_MD, 1. + BORDER)))
                 .squircle()
                 .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
                 .when(!on, |d| d.cursor_pointer())

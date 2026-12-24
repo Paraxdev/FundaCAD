@@ -975,6 +975,9 @@ impl Loop {
 }
 
 fn send_bodies(t: &mut Tracer, bodies: &[(Arc<Body>, Option<Finish>, Flags, feed::Faces)]) {
+    let own = bodies.iter().filter_map(|b| b.1.as_ref());
+    let programs = own.chain(bodies.iter().flat_map(|b| b.3.iter().map(|f| &f.1))).map(|f| f.graph.used());
+    t.set_pictures(&crate::viewport::pictures::atlas(programs));
     let missing =
         t.set_bodies(bodies.iter().map(|(b, f, r, faces)| feed::body_desc(b, f.as_ref(), *r, faces)).collect());
     if missing.is_empty() {

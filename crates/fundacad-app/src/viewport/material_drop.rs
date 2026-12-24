@@ -147,6 +147,7 @@ impl Render for Ghost {
             .border_1()
             .border_color(t.line)
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .bg(t.panel_2)
             .child(div().size(px(S_3 + S_0)).flex_none().rounded(px(R_PILL)).bg(rgb(self.carried.color)))
             .child(text(t, FS_SMALL).child(self.carried.name.clone()))

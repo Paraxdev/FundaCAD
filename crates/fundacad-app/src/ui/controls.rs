@@ -8,6 +8,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::look::*;
+use super::reach::Row;
 use super::tokens::*;
 use crate::theme::{ActiveTheme, Rgb, Theme};
 
@@ -16,8 +17,7 @@ pub const SLIDER_TRACK: f32 = 4.;
 pub const SLIDER_THUMB: f32 = 16.;
 /// Chrome's checkbox size, 13px.
 pub const CHECK: f32 = 13.;
-/// Note: a radius near half the box makes the shader draw a circle, so the corner stays small.
-pub const CHECK_R: f32 = 3.;
+pub const CHECK_R: f32 = R_XS;
 /// `.pref-seg > button { min-width: 40px }`.
 pub const SEG_MIN_W: f32 = 40.;
 /// `.ui-segmented-bar`, `padding: 2px; gap: 2px`, the choices sit in one sunken well.
@@ -116,10 +116,10 @@ impl Control for Checkbox {
 }
 
 impl RenderOnce for Checkbox {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Checkbox { ctl, label } = self;
-        let el = ctl.root().flex().items_center().gap(px(S_2)).text_size(px(FS_11)).text_color(t.text_dim);
+        let Checkbox { mut ctl, label } = self;
+        let el = ctl.stop(window, cx).flex().items_center().gap(px(S_2)).text_size(px(FS_11)).text_color(t.text_dim);
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
             let l = check_look(&t, s);
             let mark = (s.on > 0.5).then(|| super::icon("check", CHECK - BORDER * 2., l.fg));
@@ -133,7 +133,7 @@ pub fn seg_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
     l.min_w = Some(SEG_MIN_W);
     l.h = Some(t.hit(PREF_CONTROL) - 2. * (SEG_INSET + BORDER));
-    l.radius = R_LG - SEG_INSET;
+    l.radius = inner_radius(R_LG, SEG_INSET);
     l.squircle = true;
     l.pad = Pad::yx(0., S_3);
     l.text = FS_13;
@@ -143,9 +143,7 @@ pub fn seg_look(t: &Theme, s: Status) -> Look {
         l.weight = W_600;
     }
     if s.focus {
-        let mut ring = css_shadow(0., 0., 0., BAR, t.accent);
-        ring.inset = true;
-        l.shadow.push(ring);
+        l.shadow.push(focus_inset(t));
     }
     if s.disabled {
         l.opacity = DISABLED;
@@ -160,13 +158,13 @@ type Pick = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 pub struct Segmented {
     id: ElementId,
     options: Vec<(SharedString, SharedString)>,
+    icons: Vec<Option<SharedString>>,
     value: SharedString,
     forced: Vec<Option<Status>>,
     off: Vec<bool>,
-    icons: Vec<Option<&'static str>>,
-    ring: Option<Vec<BoxShadow>>,
+    manual: bool,
     fill: bool,
-    first: Option<FocusHandle>,
+    claim: bool,
     pick: Option<Pick>,
 }
 
@@ -175,43 +173,38 @@ impl Segmented {
         Segmented {
             id: id.into(),
             options: vec![],
+            icons: vec![],
             value: value.into(),
             forced: vec![],
             off: vec![],
-            icons: vec![],
-            ring: None,
+            manual: false,
             fill: false,
-            first: None,
+            claim: false,
             pick: None,
         }
     }
     pub fn option(mut self, value: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         self.options.push((value.into(), label.into()));
+        self.icons.push(None);
         self.forced.push(None);
         self.off.push(false);
-        self.icons.push(None);
         self
     }
-    /// An icon before the last added segment's label.
-    pub fn icon_last(mut self, name: &'static str) -> Self {
-        if let Some(i) = self.icons.last_mut() {
-            *i = Some(name);
-        }
-        self
-    }
-    /// Tab reaches every segment.
-    pub fn tab_stop(mut self, t: &Theme) -> Self {
-        self.ring = Some(focus_ring(t));
-        self
-    }
-    /// The first segment's focus, for a caller that moves the keyboard here.
-    pub fn focus_first(mut self, h: FocusHandle) -> Self {
-        self.first = Some(h);
+    /// Takes the keys at this draw, see [`super::reach`].
+    pub fn claim(mut self, v: bool) -> Self {
+        self.claim = v;
         self
     }
     /// The segments share the whole width.
     pub fn full_width(mut self) -> Self {
         self.fill = true;
+        self
+    }
+    /// An icon ahead of the last added segment's label.
+    pub fn icon_last(mut self, name: impl Into<SharedString>) -> Self {
+        if let Some(i) = self.icons.last_mut() {
+            *i = Some(name.into());
+        }
         self
     }
     /// The last added segment as `:disabled`.
@@ -224,6 +217,11 @@ impl Segmented {
     /// Every segment as `:disabled`.
     pub fn disabled(mut self, v: bool) -> Self {
         self.off.iter_mut().for_each(|o| *o = v);
+        self
+    }
+    /// The arrows only move the focus and Space or Enter picks, for a choice that opens something.
+    pub fn manual(mut self) -> Self {
+        self.manual = true;
         self
     }
     /// Draws the last added segment in a fixed state, for the gallery.
@@ -240,29 +238,38 @@ impl Segmented {
 }
 
 impl RenderOnce for Segmented {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Segmented { id, options, value, forced, off, icons, ring, fill, first, pick } = self;
-        let segs = options.into_iter().zip(forced).zip(off).enumerate().map(|(i, (((v, label), f), off))| {
-            let glyph = icons[i];
-            let mut ctl = Ctl::new(child_id(&id, i));
-            ctl.ring = ring.clone();
-            ctl.status = ctl.status.with_on(v == value);
-            ctl.status.disabled = off;
-            ctl.forced = f.map(|s| s.with_on(v == value || s.on > 0.));
-            if let Some(p) = pick.clone() {
-                ctl.click = Some(Rc::new(move |_: &ClickEvent, w: &mut Window, cx: &mut App| p(&v, w, cx)));
-            }
-            let el = ctl.root().flex().items_center().justify_center().gap(px(S_2)).when(fill, |d| d.flex_1());
-            let el = el.when_some(first.clone().filter(|_| i == 0), |d, h| d.track_focus(&h));
-            let t = t.clone();
-            stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
-                let l = seg_look(&t, s);
-                let ink = l.fg;
-                l.apply(d).children(glyph.map(|g| super::icon(g, S_4, ink))).child(label.clone())
-            })
-        });
-        div()
+        let Segmented { id, options, icons, value, forced, off, manual, fill, claim, pick } = self;
+        let values: Vec<SharedString> = options.iter().map(|(v, _)| v.clone()).collect();
+        let chosen = values.iter().position(|v| *v == value);
+        let row = Row::new(&id, chosen, &off, manual, window, cx);
+        if let Some(row) = row.as_ref().filter(|_| claim) {
+            window.focus(&row.focus, cx);
+        }
+        let (keys, disabled) = (pick.clone(), off.clone());
+        let segs = options.into_iter().zip(icons).zip(forced).zip(off).enumerate().map(
+            |(i, ((((v, label), icon), f), off))| {
+                let mut ctl = Ctl::new(child_id(&id, i));
+                ctl.status = ctl.status.with_on(v == value);
+                ctl.status.disabled = off;
+                ctl.forced = f.map(|s| s.with_on(v == value || s.on > 0.));
+                if let Some(p) = pick.clone() {
+                    ctl.click = Some(Rc::new(move |_: &ClickEvent, w: &mut Window, cx: &mut App| p(&v, w, cx)));
+                }
+                ctl.stop = Row::part(row.as_ref(), i);
+                let el = ctl.stop(window, cx).flex().items_center().justify_center().gap(px(S_1_5));
+                let el = el.when(fill, |d| d.flex_1());
+                let t = t.clone();
+                stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
+                    let l = seg_look(&t, s);
+                    l.apply(d)
+                        .when_some(icon.clone(), |d, i| d.child(super::icon(&i, FS_14, l.fg)))
+                        .child(label.clone())
+                })
+            },
+        );
+        let el = div()
             .flex()
             .flex_none()
             .gap(px(SEG_INSET))
@@ -272,7 +279,11 @@ impl RenderOnce for Segmented {
             .rounded(px(R_LG))
             .squircle()
             .bg(t.field_bg)
-            .children(segs)
+            .children(segs.collect::<Vec<_>>());
+        match (row, keys) {
+            (Some(row), Some(p)) => row.keys(el, disabled, move |i, w, cx| p(&values[i], w, cx)),
+            _ => el,
+        }
     }
 }
 

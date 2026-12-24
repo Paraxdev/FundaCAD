@@ -6,7 +6,7 @@ use crate::i18n::{self, tr};
 use crate::inspect::{bedfit, clash, filament, measure, overhang, printcheck, props, spell};
 use crate::selection::Pick;
 use crate::shell::Shell;
-use crate::theme::{Theme, FS_SMALL, R_LG, R_MD, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::text;
 use crate::viewport::inspecting::{Asked, Card, Shade};
 use crate::viewport::Viewport;
@@ -25,13 +25,9 @@ fn prefs(cx: &mut App, f: impl FnOnce(&mut Prefs)) {
 
 pub(super) fn check_interference(viewport: &Entity<Viewport>, cx: &mut App) {
     let clearance = cx.global::<Prefs>().clearance;
-    let picked = selected_bodies(viewport.read(cx));
     let mut fields = serde_json::Map::new();
     if let Some(gap) = clearance {
         fields.insert("clearance".into(), gap.into());
-    }
-    if picked.len() >= 2 {
-        fields.insert("bodies".into(), picked.into());
     }
     viewport.update(cx, |v, cx| v.ask(Card::Interference, "interference", fields, cx));
 }
@@ -204,7 +200,10 @@ impl Shell {
                     .items_center()
                     .justify_between()
                     .child(choice(t, "clearance", i18n::t("interference.clearanceMode"), gap.is_some()).on_click(
-                        |_, _, cx| prefs(cx, |p| p.clearance = if p.clearance.is_some() { None } else { Some(0.2) }),
+                        cx.listener(|this, _, _, cx| {
+                            prefs(cx, |p| p.clearance = if p.clearance.is_some() { None } else { Some(0.2) });
+                            check_interference(&this.viewport, cx);
+                        }),
                     ))
                     .child(
                         button(t, "interference:check", i18n::t("inspect.check"), true)
@@ -212,10 +211,12 @@ impl Shell {
                     ),
             )
             .when_some(gap, |d, g| {
-                d.child(stepper(t, "gap", i18n::t("inspect.gap"), format!("{} mm", spell(g)), |dir, cx| {
+                let viewport = self.viewport.clone();
+                d.child(stepper(t, "gap", i18n::t("inspect.gap"), format!("{} mm", spell(g)), move |dir, cx| {
                     prefs(cx, |p| {
                         p.clearance = p.clearance.map(|g| ((g + 0.05 * dir) * 100.0).round().max(5.0) / 100.0)
-                    })
+                    });
+                    check_interference(&viewport, cx);
                 }))
             });
         let report = match state {
@@ -232,7 +233,8 @@ impl Shell {
                     .id(ElementId::Name(format!("clash:{k}").into()))
                     .px(px(S_2))
                     .py(px(S_1))
-                    .rounded(px(R_LG))
+                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .squircle()
                     .border_1()
                     .border_color(if on { t.accent } else { t.line })
                     .when(on, |d| d.bg(t.accent_wash))
@@ -313,7 +315,8 @@ impl Shell {
                     .flex()
                     .gap(px(S_2))
                     .px(px(S_1))
-                    .rounded(px(R_MD))
+                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .squircle()
                     .cursor_pointer();
                 card = card.child(
                     crate::motion::hover_bg(

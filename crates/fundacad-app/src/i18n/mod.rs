@@ -9,6 +9,8 @@ mod overrides;
 mod pseudo;
 
 #[cfg(test)]
+mod american_tests;
+#[cfg(test)]
 mod catalog_tests;
 #[cfg(test)]
 mod decimal_tests;
@@ -205,21 +207,19 @@ static STATE: LazyLock<RwLock<State>> = LazyLock::new(|| {
 });
 
 #[cfg(test)]
-thread_local! {
-    static SPOKEN: std::cell::RefCell<Option<Arc<Catalog>>> = const { std::cell::RefCell::new(None) };
-}
+thread_local!(static THREAD_CATALOG: std::cell::RefCell<Option<Arc<Catalog>>> = const { std::cell::RefCell::new(None) });
 
-/// Changes the language of this test's thread alone, the others run beside it in English.
+/// Another language for this test's thread alone, the tests beside it stay in English.
 #[cfg(test)]
 pub fn speak(code: &str) {
-    SPOKEN.set(Some(Arc::new(Catalog::new(code, None))));
+    THREAD_CATALOG.with(|c| *c.borrow_mut() = Some(Arc::new(Catalog::with_file(code, None))));
 }
 
 /// The catalog in use. Until `init` runs everything is English, which is what a test that never calls it gets.
 pub fn current() -> Arc<Catalog> {
     #[cfg(test)]
-    if let Some(c) = SPOKEN.with_borrow(Clone::clone) {
-        return c;
+    if let Some(own) = THREAD_CATALOG.with(|c| c.borrow().clone()) {
+        return own;
     }
     STATE.read().unwrap_or_else(PoisonError::into_inner).catalog.clone()
 }
@@ -233,7 +233,6 @@ pub fn t_with(key: &str, args: &[(&str, Arg)]) -> String {
 }
 
 /// The English line whatever the language, for a name a person may also type.
-#[allow(dead_code, reason = "the parameters and preferences lanes read it")]
 pub fn english(key: &str, args: &[(&str, Arg)]) -> String {
     Catalog::english().text(key, args)
 }
@@ -400,6 +399,9 @@ pub fn init(cx: &mut App) {
 pub fn choose(cx: &mut App, setting: &str) -> Option<DropInStatus> {
     crate::settings::set(cx, SETTING, &setting);
     let status = set_language(setting);
+    if cfg!(target_os = "macos") {
+        crate::shell::mac_menu::relabel(cx);
+    }
     cx.refresh_windows();
     status
 }
@@ -418,17 +420,26 @@ pub enum Label {
 
 impl Label {
     pub fn text(&self) -> SharedString {
+        self.read(&current())
+    }
+
+    /// The English line whatever the language, for a name a person may also type.
+    pub fn english(&self) -> SharedString {
+        self.read(&Catalog::english())
+    }
+
+    fn read(&self, catalog: &Catalog) -> SharedString {
         match self {
             Label::Text(s) => s.clone(),
-            Label::Key(key) => t(key).into(),
+            Label::Key(key) => catalog.text(key, &[]).into(),
             Label::Command(key) => {
-                let line = t(key);
+                let line = catalog.text(key, &[]);
                 let (body, close) = line.strip_suffix(']').map_or((line.as_str(), ""), |b| (b, "]"));
                 format!("{}{close}", body.trim_end_matches(['…', '.']).trim_end()).into()
             }
             Label::With(key, args) => {
                 let args: Vec<(&str, Arg)> = args.iter().map(|(n, v)| (*n, Arg::from(*v))).collect();
-                t_with(key, &args).into()
+                catalog.text(key, &args).into()
             }
         }
     }

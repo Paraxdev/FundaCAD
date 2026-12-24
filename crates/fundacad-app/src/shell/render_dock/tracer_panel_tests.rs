@@ -6,6 +6,7 @@ use gpui::{px, Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualT
 use super::{engines, number_rows, panel};
 use crate::shell::render_dock::{tab_now, Tab, TRACER};
 use crate::shell::test_app;
+use crate::ui::reach::focused_is;
 use crate::viewport::trace::limits::{self, Limit, Limits, Side};
 use crate::viewport::trace::prefs::Denoise;
 use crate::viewport::Viewport;
@@ -95,6 +96,14 @@ fn type_in(side: Side, limit: Limit, text: &str, cx: &mut VisualTestContext) {
     draw(cx);
 }
 
+/// Presses Tab until the control drawn as `name` has the focus.
+fn tab_to(name: &'static str, cx: &mut VisualTestContext) -> bool {
+    (0..40).any(|_| {
+        keys("tab", cx);
+        focused_is(cx, name)
+    })
+}
+
 fn click_field(row: &'static str, cx: &mut VisualTestContext) {
     let b = cx.debug_bounds(row).unwrap_or_else(|| panic!("{row} is drawn"));
     cx.simulate_click(gpui::point(b.right() - px(24.), b.center().y - px(2.)), Modifiers::none());
@@ -145,7 +154,7 @@ fn the_section_shows_once_asked_for_and_leaves_with_another_tab(app: &mut TestAp
     run(TRACER, cx);
     assert_eq!(cx.read(tab_now), Tab::Camera);
     assert!(shown("rd-tracer", cx));
-    cx.update(|window, cx| assert!(panel(cx).first.is_focused(window), "the keyboard starts at the switch"));
+    assert!(focused_is(cx, "rd-tracer-side-0"), "the keyboard starts at the switch");
     run("render-tab-material", cx);
     assert!(!shown("rd-tracer", cx));
     run("render-tab-camera", cx);
@@ -276,16 +285,30 @@ fn a_typed_value_is_stored_however_the_field_is_left(app: &mut TestAppContext) {
 fn the_keyboard_reaches_every_control_and_presses_it(app: &mut TestAppContext) {
     let Some((_vp, cx)) = open(app) else { return };
     run(TRACER, cx);
+    let side = |cx: &mut VisualTestContext| cx.update(|_, cx| panel(cx).side);
+    keys("right", cx);
+    assert!(side(cx) == Side::Picture && focused_is(cx, "rd-tracer-side-1"), "the arrows pick inside the row");
+    keys("left", cx);
+    assert!(side(cx) == Side::View && focused_is(cx, "rd-tracer-side-0"));
+    let noise = limits::current(Side::View).noise_on;
+    for (key, on) in [("space", !noise), ("enter", noise)] {
+        assert!(tab_to("rd-tracer-noiseOn", cx));
+        keys(key, cx);
+        assert_eq!(limits::current(Side::View).noise_on, on, "{key}");
+    }
+    assert!(tab_to("rd-tracer-guides-2", cx) || tab_to("rd-tracer-guides-1", cx), "the lit chip holds the stop");
+    keys("home", cx);
+    assert_eq!(limits::current(Side::View).guides, Guides::None);
+    assert!(focused_is(cx, "rd-tracer-guides-0"));
     keys("tab", cx);
-    keys("enter", cx);
-    assert!(cx.update(|_, cx| panel(cx).side == Side::Picture), "Enter presses the segment");
+    assert_eq!(focused(cx), Some(Limit::DenoiseStrength), "one stop for the row");
     keys("shift-tab", cx);
-    keys("space", cx);
-    assert!(cx.update(|_, cx| panel(cx).side == Side::View), "Space does too");
+    assert!(focused_is(cx, "rd-tracer-guides-0"));
+    limits::reset(Side::View);
 
     cx.update(|_, cx| panel(cx).advanced = true);
     draw(cx);
-    cx.update(super::focus_first);
+    cx.update(|_, cx| super::enter(cx));
     draw(cx);
     let wanted = number_rows(Side::View, &limits::current(Side::View), true);
     let mut seen = Vec::new();
@@ -304,17 +327,37 @@ fn the_keyboard_reaches_every_control_and_presses_it(app: &mut TestAppContext) {
 fn a_click_leaves_the_keyboard_with_the_app(app: &mut TestAppContext) {
     let Some((vp, cx)) = open(app) else { return };
     run(TRACER, cx);
-    click("rd-tracer-noiseOn", cx);
     let before = cx.read(|cx| vp.read(cx).display().workspace);
-    cx.update(|window, cx| assert!(!panel(cx).first.is_focused(window)));
+    for name in ["rd-tracer-noiseOn", "rd-tracer-side-0", "rd-tracer-side-1", "rd-tracer-guides-0", "rd-tracer-reset"] {
+        click(name, cx);
+        assert!(!focused_is(cx, name), "{name}");
+    }
+    let guides = limits::current(Side::Picture).guides;
+    keys("right", cx);
+    assert_eq!((limits::current(Side::Picture).guides, cx.update(|_, cx| panel(cx).side)), (guides, Side::Picture));
     run("workspace-model", cx);
     assert_ne!(cx.read(|cx| vp.read(cx).display().workspace), before);
     assert!(!shown("rd-tracer", cx));
 }
 
 #[gpui::test]
-fn every_row_fits_the_dock_in_every_language(app: &mut TestAppContext) {
+fn tab_scrolls_a_short_dock_to_the_control_it_reaches(app: &mut TestAppContext) {
     let Some((_vp, cx)) = open(app) else { return };
+    cx.simulate_resize(gpui::size(px(1440.), px(700.)));
+    run(TRACER, cx);
+    limits::edit(Side::View, |l| l.sample_cap = 77);
+    assert!(tab_to("rd-tracer-reset", cx));
+    draw(cx);
+    let (dock, at) = (cx.debug_bounds("rd-scroll").unwrap(), cx.debug_bounds("rd-tracer-reset").unwrap());
+    assert!(at.top() >= dock.top() && at.bottom() <= dock.bottom(), "{at:?} in {dock:?}");
+}
+
+#[test]
+fn every_row_fits_the_dock_in_every_language() {
+    // The test platform's own letters are all one width.
+    let letters = std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new("Space Grotesk"));
+    let mut app = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, letters);
+    let Some((_vp, cx)) = open(&mut app) else { return };
     run(TRACER, cx);
     cx.update(|_, cx| panel(cx).advanced = true);
     for side in [Side::View, Side::Picture] {

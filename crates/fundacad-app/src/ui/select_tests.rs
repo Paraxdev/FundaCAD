@@ -21,9 +21,9 @@ fn select_states_use_the_tokens() {
 #[test]
 fn a_focused_select_draws_the_focus_ring() {
     let t = theme(NOIR_ID);
-    let ring = css_shadow(0., 0., 0., FOCUS_RING, t.accent_glow());
-    assert!(!look(&t, false, Status::REST).shadow.contains(&ring));
-    assert_eq!(look(&t, false, Status::FOCUS).shadow.last(), Some(&ring));
+    let ring = focus_outline(&t);
+    assert!(!look(&t, false, Status::REST).shadow.ends_with(&ring));
+    assert!(look(&t, false, Status::FOCUS).shadow.ends_with(&ring));
 }
 
 #[test]

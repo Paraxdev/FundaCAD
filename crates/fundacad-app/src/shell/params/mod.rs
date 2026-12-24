@@ -15,7 +15,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use crate::i18n;
 use crate::motion::{glass_in, hover_bg, row_bg, Leave};
 use crate::theme::{
-    ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_MD, S_1, S_2, S_3, S_4, T_FAST, W_SEMIBOLD,
+    inner_radius, ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_LG, S_0, S_1, S_2, S_3, S_4,
+    T_FAST, W_SEMIBOLD,
 };
 use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::Viewport;
@@ -267,7 +268,8 @@ impl ParamsPanel {
             .px(px(S_2))
             .flex()
             .items_center()
-            .rounded(px(R_MD))
+            .rounded(px(R_LG))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .when_some(field, |d, f| {
@@ -360,25 +362,27 @@ impl ParamsPanel {
     }
 
     fn add_row(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        let units = div().flex().flex_none().gap(px(2.)).p(px(2.)).rounded(px(R_MD)).bg(t.field_bg).children(
-            UNITS.map(|(unit, label)| {
-                let on = self.unit == unit;
-                let el = text(t, FS_MICRO)
-                    .id(unit)
-                    .px(px(S_2))
-                    .h(px(FIELD_H - 6.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(R_MD - 2.))
-                    .text_color(if on { t.text } else { t.text_dim })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.unit = unit;
-                        cx.notify();
-                    }))
-                    .child(i18n::t(label));
-                row_bg(SharedString::from(format!("unit-bg-{unit}")), el, on, t.hover_wash, t.raised)
-            }),
-        );
+        let units =
+            div().flex().flex_none().gap(px(2.)).p(px(2.)).rounded(px(R_LG)).squircle().bg(t.field_bg).children(
+                UNITS.map(|(unit, label)| {
+                    let on = self.unit == unit;
+                    let el = text(t, FS_MICRO)
+                        .id(unit)
+                        .px(px(S_2))
+                        .h(px(FIELD_H - 6.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(inner_radius(R_LG, S_0)))
+                        .squircle()
+                        .text_color(if on { t.text } else { t.text_dim })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.unit = unit;
+                            cx.notify();
+                        }))
+                        .child(i18n::t(label));
+                    row_bg(SharedString::from(format!("unit-bg-{unit}")), el, on, t.hover_wash, t.raised)
+                }),
+            );
         let refused = self.notes.problems.contains_key(&Key::Add);
         let (fill, hot, ink) = if refused { (t.error, t.error, t.on_accent) } else { (t.raised, t.raised_2, t.text) };
         let add = text(t, FS_SMALL)
@@ -388,7 +392,8 @@ impl ParamsPanel {
             .flex()
             .flex_none()
             .items_center()
-            .rounded(px(R_MD))
+            .rounded(px(R_LG))
+            .squircle()
             .text_color(ink)
             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx)))
             .child(i18n::t("params.add"));

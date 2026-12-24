@@ -96,6 +96,12 @@ struct Registry {
 
 impl Global for Registry {}
 
+impl Command {
+    pub fn english(&self) -> SharedString {
+        self.source.english()
+    }
+}
+
 fn registry(cx: &mut App) -> &mut Registry {
     cx.default_global::<Registry>()
 }

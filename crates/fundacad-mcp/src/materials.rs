@@ -7,7 +7,7 @@ use serde_json::{json, Map, Number, Value};
 
 /// src/document/materials.ts STARTER_LIBRARY, in normal form: what a document without a library offers.
 pub const STARTER: &str = r##"[
-{"id":"m-aluminium","name":"Aluminium","color":"#b8bcc0","metalness":0.9,"roughness":0.35},
+{"id":"m-aluminium","name":"Aluminum","color":"#b8bcc0","metalness":0.9,"roughness":0.35},
 {"id":"m-steel","name":"Steel","color":"#8f959b","metalness":0.95,"roughness":0.28},
 {"id":"m-brass","name":"Brass","color":"#c9a227","metalness":0.9,"roughness":0.3},
 {"id":"m-copper","name":"Copper","color":"#b06a3b","metalness":0.95,"roughness":0.25},
@@ -31,6 +31,17 @@ pub const STARTER: &str = r##"[
 
 pub fn starter() -> Vec<Value> {
     serde_json::from_str(STARTER).unwrap_or_default()
+}
+
+/// The rows are the starter library, also when a document stored it with the British name of aluminum.
+pub fn is_starter(rows: &[Value]) -> bool {
+    let mut rows = rows.to_vec();
+    for m in &mut rows {
+        if m["id"] == "m-aluminium" && m["name"] == "Aluminium" {
+            m["name"] = json!("Aluminum");
+        }
+    }
+    rows == starter()
 }
 
 /// A finish field as normalizeMaterial reads it, in the order it writes them.
@@ -107,7 +118,7 @@ pub const KNOWN_KEYS: [&str; 28] = [
 
 pub const SURFACE_KINDS: [&str; 5] = ["noise", "scratches", "brushed", "voronoi", "wave"];
 
-pub const NODE_TYPES: [&str; 15] = [
+pub const NODE_TYPES: [&str; 16] = [
     "noise",
     "scratches",
     "brushed",
@@ -123,6 +134,7 @@ pub const NODE_TYPES: [&str; 15] = [
     "rgb",
     "value",
     "bump",
+    "picture",
 ];
 
 /// JavaScript's String.prototype.trim set, which differs from char::is_whitespace on U+0085 and U+FEFF.

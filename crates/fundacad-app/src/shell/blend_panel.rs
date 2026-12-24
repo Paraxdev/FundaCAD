@@ -7,7 +7,7 @@ use gpui::*;
 use super::Shell;
 use crate::i18n::{self, tr};
 use crate::motion::{hover_bg, hover_wash, Wash};
-use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, R_LG, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, icon, text};
 use crate::viewport::blend_tool::Members;
 
@@ -26,8 +26,9 @@ pub fn row_labels(resolved: &[bool]) -> Vec<String> {
         .collect()
 }
 
-/// Tab flips a running fillet or chamfer. It is caught before dispatch, as the root binds Tab to walk focus and a
-/// field's own binding passes it on there, so the shell's key hook never sees it.
+/// Tab flips a running fillet or chamfer and walks any other popup's fields, unless it lights the extrude's profiles.
+/// It is caught before dispatch, as the root binds Tab to walk focus and a field's own binding passes it on there, so
+/// the shell's key hook never sees it.
 pub(super) fn install(cx: &mut Context<Shell>) {
     let shell = cx.entity().downgrade();
     cx.intercept_keystrokes(move |e, window, cx| {
@@ -37,7 +38,7 @@ pub(super) fn install(cx: &mut Context<Shell>) {
             return;
         }
         let stack = window.context_stack();
-        let flipped = shell.update(cx, |s, cx| {
+        let taken = shell.update(cx, |s, cx| {
             if s.viewport.read(cx).area_open() {
                 return false;
             }
@@ -47,9 +48,10 @@ pub(super) fn install(cx: &mut Context<Shell>) {
             if flip {
                 s.popup_flip(window, cx);
             }
-            flip
+            let walks = reach && !s.viewport.read(cx).walks_profiles();
+            flip || (walks && popup.key(&e.keystroke, window, cx).is_some())
         });
-        if flipped.unwrap_or(false) {
+        if taken.unwrap_or(false) {
             cx.stop_propagation();
         }
     })
@@ -94,6 +96,7 @@ impl Shell {
                 .items_center()
                 .justify_center()
                 .rounded(px(R_SM))
+                .squircle()
                 .cursor_pointer()
                 .text_color(t.text_mute)
                 .child(icon("close", 13., t.text_mute))
@@ -112,7 +115,8 @@ impl Shell {
                     .items_center()
                     .gap(px(S_2))
                     .p(px(S_1))
-                    .rounded(px(R_SM))
+                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .squircle()
                     .child(icon(if ok { "edge" } else { "warning" }, 15., mark))
                     .child(div().flex_1().min_w_0().truncate().when(!ok, |d| d.text_color(t.warn)).child(label))
                     .child(remove)
@@ -134,7 +138,8 @@ impl Shell {
             .justify_center()
             .gap(px(6.))
             .p(px(6.))
-            .rounded(px(R_MD))
+            .rounded(px(R_LG))
+            .squircle()
             .border_1()
             .border_color(if m.adding { t.accent } else { t.line })
             .when(m.adding, |d| d.text_color(t.accent_hot))

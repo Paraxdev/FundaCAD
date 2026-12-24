@@ -13,7 +13,9 @@ use crate::i18n;
 use crate::items::geometry::{self as geo, Facing, Filters, GeomKind, GeomRow, RowType, PAGE_SIZE};
 use crate::items::{self, features, str_of};
 use crate::motion::row_bg;
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{
+    inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_0, S_1, S_2, W_SEMIBOLD,
+};
 use crate::ui::text;
 
 #[derive(Clone, Copy)]
@@ -153,6 +155,7 @@ impl Shell {
             .flex()
             .gap(px(2.))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .bg(t.field_bg)
             .children(geo::KINDS.iter().copied().map(|k| {
                 let on = k == kind;
@@ -163,7 +166,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .rounded(px(inner_radius(FLOAT_CHIP_RADIUS, S_0)))
+                    .squircle()
                     .font_weight(W_SEMIBOLD)
                     .text_color(if on { t.text } else { t.text_dim })
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -270,6 +274,7 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .when_some(face, |d, face| {
                     d.on_hover(move |on, _, cx| {
                         let face = face.clone();

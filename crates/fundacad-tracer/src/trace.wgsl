@@ -122,6 +122,7 @@ const CH_X = 8u;
 const SHADOW_GLASS = 16u;
 
 @group(0) @binding(15) var blue: texture_2d<f32>;
+@group(0) @binding(16) var graph_pictures: texture_2d_array<f32>;
 
 var<private> seed: u32;
 // The camera path's first dimensions come in pairs from a shuffled, scrambled Sobol set, the same set in every
@@ -1033,6 +1034,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     o += r * (cos(a) * normalize(u.right.xyz) + sin(a) * normalize(u.up.xyz));
     d = normalize(focus - o);
   }
+  graph_start();
   var thr = vec3f(1.0);
   var col = vec3f(0.0);
   // The path's places in the spectrum once glass dispersed it, below 0 before, and how much it has of each.
@@ -1172,15 +1174,15 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     }
     var metal = m.pbr.x;
     var roughness = m.pbr.y;
+    graph_went(h.t);
     if (m.graph.y > 0.0) {
       g_base = bitcast<u32>(m.graph.x);
       let q = w2o(it, p);
-      let go = graph_run(q, ns, -d);
+      let go = graph_surface(q, ns, -d);
       albedo = mix(albedo, go.base.rgb, go.base.w);
       roughness = mix(roughness, go.rough.x, go.rough.y);
       metal = mix(metal, go.metal.x, go.metal.y);
-      let bent = graph_normal(q, ns, -d, go);
-      ns = select(ns, bent, dot(bent, ng) > 0.0);
+      ns = select(ns, go.normal.xyz, dot(go.normal.xyz, ng) > 0.0);
     }
     if (b == 0u) {
       g_a = vec4f(albedo, dot(p - plane, u.fwd.xyz));

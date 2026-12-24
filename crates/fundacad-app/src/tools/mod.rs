@@ -9,6 +9,8 @@ pub mod carry;
 #[cfg(test)]
 #[path = "carry_tests.rs"]
 mod carry_tests;
+pub mod joint;
+pub mod mechanism;
 pub mod run;
 mod starters;
 #[cfg(test)]
@@ -18,6 +20,7 @@ pub mod treatment;
 
 use serde_json::{json, Map, Value};
 
+pub use starters::face_x;
 pub use starters::thread;
 pub use starters::tool;
 pub use starters::whole;
@@ -25,7 +28,7 @@ pub use starters::TOOLS;
 pub use starters::{edge_at, from_points, points_needed, points_plane, Spot};
 pub use starters::{fit, sources_extent, Fitted};
 pub use starters::{offer, place, places, MIRROR_BODIES, PLANE_PICK};
-pub use starters::{press, replace};
+pub use starters::{press, pull_axis, replace};
 
 use crate::selection::{Pick, PickKind, Selection};
 
@@ -158,10 +161,12 @@ pub fn duplicate_body(doc: &mut Doc, body: &str) -> Result<String, String> {
     Ok(id)
 }
 
-pub fn remove_body(doc: &mut Doc, body: &str) -> Result<String, String> {
-    let id = next_id(doc);
-    insert(doc, json!({"id": id, "type": "removeBody", "bodies": [body]}))?;
-    Ok(id)
+/// Replaces the entry at `index` of a feature's list `field`.
+pub fn put_entry(doc: &mut Doc, id: &str, field: &str, index: usize, value: Value) -> Result<(), String> {
+    if let Some(slot) = feature_mut(doc, id)?.get_mut(field).and_then(|l| l.get_mut(index)) {
+        *slot = value;
+    }
+    Ok(())
 }
 
 fn feature_mut<'a>(doc: &'a mut Doc, id: &str) -> Result<&'a mut Map<String, Value>, String> {
