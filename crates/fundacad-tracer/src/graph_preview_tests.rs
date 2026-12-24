@@ -54,6 +54,69 @@ fn a_fresnel_rises_toward_the_edge_of_the_preview() {
     assert!(corner > middle + 20, "corner {corner}, middle {middle}");
 }
 
+/// A picture of four colors, its smaller copies one gray. Settings as shader_program.rs packs them.
+fn quarters() -> std::sync::Arc<crate::pictures::Picture> {
+    use crate::pictures::{Level, Picture};
+    let rgb = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 0]];
+    let data = (0..64).flat_map(|i| rgb[(i / 8 / 4) * 2 + i % 8 / 4]).collect();
+    let mut levels = vec![Level { width: 8, height: 8, data }];
+    for s in [4u32, 2, 1] {
+        levels.push(Level { width: s, height: s, data: [90, 90, 90, 255].repeat((s * s) as usize) });
+    }
+    std::sync::Arc::new(Picture { levels })
+}
+
+/// The picture node over a square of `span` mm, `width` mm wide.
+fn shown(id: f32, settings: f32, width: f32) -> Vec<[f32; 4]> {
+    vec![
+        [3.0, 0.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0, 0.0],
+        [settings, 0.2, 1.0, 0.0],
+        [14.0, 0.0, 1.0, id],
+        [width, 0.0, 0.0, 0.0],
+        [20.0, 11.0, 0.0, 0.0],
+        [1.0, 2.0, 0.0, 0.0],
+    ]
+}
+
+#[test]
+fn a_picture_shows_upright_with_its_own_colors() {
+    let Ok(p) = GraphPreview::new(None) else {
+        eprintln!("no GPU, the preview render is not checked");
+        return;
+    };
+    p.set_pictures(&crate::pictures::pack(&[(2, quarters())]));
+    // Once and sharp: 1.1 times the width is shown, so the outermost pixels lie past the picture.
+    let px = p.render(&shown(2.0, 32.0 + 64.0, 20.0), 64, 22.0).expect("renders");
+    let at = |x: usize, y: usize| <[u8; 4]>::try_from(&px[(y * 64 + x) * 4..][..4]).unwrap();
+    assert_eq!(at(18, 18), [255, 0, 0, 255]);
+    assert_eq!(at(46, 18), [0, 255, 0, 255]);
+    assert_eq!(at(18, 46), [0, 0, 255, 255]);
+    for clear in [at(46, 46), at(0, 30), at(63, 63)] {
+        assert!(clear[0] > 180 && clear[0] == clear[1] && clear[1] == clear[2], "a see through part shows {clear:?}");
+    }
+    // A tiny picture reads its smaller copies, one gray whatever the pixel.
+    let px = p.render(&shown(2.0, 0.0, 0.05), 32, 1.0).expect("renders");
+    assert!(px.chunks(4).all(|c| c[..3].iter().all(|v| v.abs_diff(90) <= 1)));
+}
+
+#[test]
+fn a_picture_that_is_not_there_shows_the_checker() {
+    let Ok(p) = GraphPreview::new(None) else {
+        eprintln!("no GPU, the preview render is not checked");
+        return;
+    };
+    p.set_pictures(&crate::pictures::pack(&[(2, quarters())]));
+    for id in [0.0, 1.0, 9.0] {
+        let px = p.render(&shown(id, 0.0, 20.0), 32, 1.0).expect("renders");
+        let mut grays: Vec<u8> = px.chunks(4).map(|c| c[0]).collect();
+        assert!(px.chunks(4).all(|c| c[0] == c[1] && c[1] == c[2]));
+        grays.sort();
+        grays.dedup();
+        assert_eq!(grays.len(), 2, "picture {id}");
+    }
+}
+
 #[test]
 fn the_preview_never_looks_on_gl() {
     assert!(!backends().contains(wgpu::Backends::GL));

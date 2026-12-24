@@ -60,6 +60,9 @@ pub fn leftovers(plan: &Plan) -> Option<String> {
 }
 
 pub fn on_drop(paths: &ExternalPaths, window: &mut Window, cx: &mut App) {
+    if crate::shell::render_dock::picture_node::dropped(paths.paths(), window.mouse_position(), cx) {
+        return;
+    }
     open_paths(paths.paths().to_vec(), window, cx);
 }
 

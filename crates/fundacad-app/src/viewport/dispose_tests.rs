@@ -231,6 +231,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         joint: _,
         drive,
         radial: _,
+        pictures_from: _,
         carry,
         carry_on,
         right: _,

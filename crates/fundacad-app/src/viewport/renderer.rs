@@ -1680,6 +1680,9 @@ impl Renderer {
             });
             let threshold = glow.map_or(f32::MAX, |(b, ..)| b.threshold);
             let [r, g, b] = self.background;
+            let programs = overlay.graphs.iter().chain(overlay.face_graphs.iter().flatten());
+            let atlas = super::pictures::atlas(programs.map(|p| p.used()));
+            let repictured = studio.set_pictures(&self.device, &self.queue, &atlas);
             let emitters = if studio.area_lit() {
                 self.emitters = emitters_of(&self.bodies, overlay, scene.revision, std::mem::take(&mut self.emitters));
                 let stretch = overlay.stretch.map(|(b, _)| b);
@@ -1695,6 +1698,7 @@ impl Renderer {
             };
             studio_changed =
                 studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);
+            studio_changed |= repictured;
             self.env_pending = studio.env_pending();
         }
         if let Some(l) = overlay.look.studio.filter(|l| l.behind) {
@@ -1789,7 +1793,7 @@ impl Renderer {
                     absorb,
                     film,
                     place,
-                    graph: overlay.graphs.get(i).copied().unwrap_or_default().0,
+                    graph: overlay.graphs.get(i).copied().unwrap_or_default().placed(stretched(bounds, moved)).0,
                 };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();
@@ -1798,7 +1802,7 @@ impl Renderer {
                     worn.zip(&face_slots[i]).enumerate()
                 {
                     let u = BodyUniforms {
-                        graph: graphs.get(k).copied().unwrap_or_default().0,
+                        graph: graphs.get(k).copied().unwrap_or_default().placed(stretched(bounds, moved)).0,
                         paint: *paint,
                         finish: *finish,
                         optics: *optics,

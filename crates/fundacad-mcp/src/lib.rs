@@ -16,6 +16,7 @@ pub mod layflat;
 pub mod link;
 pub mod live;
 pub mod looseends;
+pub mod material_pictures;
 pub mod materials;
 pub mod materials_doc;
 pub mod measure;

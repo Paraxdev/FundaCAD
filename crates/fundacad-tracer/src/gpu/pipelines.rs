@@ -1,11 +1,23 @@
 use super::bindings::{self, Kind};
 use super::Path;
 
+/// What a scene's materials need beyond the plain trace kernel, which is faster without.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Extras {
+    /// Rough glass and thin films, `GpuMaterial::rich`.
+    pub rich: bool,
+    /// A Picture node.
+    pub pictures: bool,
+}
+
+#[cfg(test)]
+const RICH_ONLY: Extras = Extras { rich: true, pictures: false };
+
 pub(super) struct Pipelines {
     trace: wgpu::ComputePipeline,
-    /// Built when the first material asks for it, `GpuMaterial::rich`.
-    rich: Option<wgpu::ComputePipeline>,
-    use_rich: bool,
+    /// The trace kernel with more in it, each built when the first scene needs it.
+    fuller: Vec<(Extras, wgpu::ComputePipeline)>,
+    extras: Extras,
     path: Path,
     cpu: bool,
     pub photons: wgpu::ComputePipeline,
@@ -20,7 +32,7 @@ pub(super) struct Pipelines {
 /// The software walk sizes its stack by the depth the BVH build allows.
 /// Note: WARP draws every sample black once the blue noise sampler is in the kernel (driver 10.0.26100.9818), while
 /// the same sampler alone runs right on it, so a software adapter samples with the hash only.
-pub(super) fn trace_source(path: Path, cpu: bool, rich: bool) -> String {
+pub(super) fn trace_source(path: Path, cpu: bool, extras: Extras) -> String {
     let walk = match path {
         Path::RayQuery => include_str!("../rq.wgsl").to_string(),
         Path::Software => format!("const STACK: u32 = {}u;\n{}", crate::bvh::STACK, include_str!("../sw.wgsl")),
@@ -29,7 +41,7 @@ pub(super) fn trace_source(path: Path, cpu: bool, rich: bool) -> String {
     if cpu {
         body = body.replace(BLUE_DIMS, "const BLUE_DIMS = 0u;");
     }
-    if !rich {
+    if !extras.rich {
         body = body.replace(RICH, "const RICH = false;");
     }
     format!(
@@ -39,9 +51,13 @@ pub(super) fn trace_source(path: Path, cpu: bool, rich: bool) -> String {
         crate::caustics::REGIONS,
         body,
         include_str!("../photon.wgsl"),
-        crate::GRAPH_WGSL,
+        if extras.pictures { graph_with_pictures() } else { crate::GRAPH_PLAIN_WGSL.to_string() },
         crate::FILM_WGSL
     )
+}
+
+fn graph_with_pictures() -> String {
+    format!("{}\n{}", crate::GRAPH_WGSL, include_str!("../picture_foot.wgsl"))
 }
 
 const TRACE: &str = include_str!("../trace.wgsl");
@@ -53,8 +69,9 @@ impl Pipelines {
         let (uni, ro, rw) = (Kind::Uniform, Kind::Storage { write: false }, Kind::Storage { write: true });
         let e = bindings::entry;
         let trace_bgl = bindings::trace_layout(device, path);
-        // A software adapter compiles for a minute, once at the warm up, so it has the full kernel for every scene.
-        let src = trace_source(path, cpu, cpu);
+        // A software adapter compiles for a minute, once at the warm up, so its first kernel has the rough glass too.
+        let extras = Extras { rich: cpu, pictures: false };
+        let src = trace_source(path, cpu, extras);
         let trace = pipeline(device, &trace_bgl, &src, "tracer-trace");
         let photons = pipeline_at(device, &trace_bgl, &src, "tracer-photons", "photons");
         let resolve_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -68,31 +85,25 @@ impl Pipelines {
         });
         let glow_src = format!("{}\n{}", include_str!("../resolve.wgsl"), include_str!("../resolve_bloom.wgsl"));
         let glow = pipeline_at(device, &glow_bgl, &glow_src, "tracer-resolve-bloom", "main_bloom");
-        Pipelines {
-            trace,
-            rich: None,
-            use_rich: false,
-            path,
-            cpu,
-            photons,
-            trace_bgl,
-            resolve,
-            resolve_bgl,
-            glow,
-            glow_bgl,
-        }
+        Pipelines { trace, fuller: vec![], extras, path, cpu, photons, trace_bgl, resolve, resolve_bgl, glow, glow_bgl }
     }
 
     pub(super) fn trace(&self) -> &wgpu::ComputePipeline {
-        self.rich.as_ref().filter(|_| self.use_rich).unwrap_or(&self.trace)
+        self.fuller.iter().find(|(e, _)| *e == self.extras).map_or(&self.trace, |(_, p)| p)
     }
 
-    /// Picks the kernel for a scene, `rich` when a material of it needs the whole one.
-    pub(super) fn set_rich(&mut self, device: &wgpu::Device, rich: bool) {
-        self.use_rich = rich && !self.cpu;
-        if self.use_rich && self.rich.is_none() {
-            let src = trace_source(self.path, false, true);
-            self.rich = Some(pipeline(device, &self.trace_bgl, &src, "tracer-trace-rich"));
+    #[cfg(test)]
+    pub(super) fn extras(&self) -> Extras {
+        self.extras
+    }
+
+    /// Picks the kernel for a scene and builds it the first time.
+    pub(super) fn set_extras(&mut self, device: &wgpu::Device, wanted: Extras) {
+        let first = Extras { rich: self.cpu, pictures: false };
+        self.extras = Extras { rich: wanted.rich || self.cpu, ..wanted };
+        if self.extras != first && !self.fuller.iter().any(|(e, _)| *e == self.extras) {
+            let src = trace_source(self.path, self.cpu, self.extras);
+            self.fuller.push((self.extras, pipeline(device, &self.trace_bgl, &src, "tracer-trace-fuller")));
         }
     }
 }
@@ -131,17 +142,17 @@ pub(crate) fn pipeline_at(
 #[test]
 fn a_software_adapter_kernel_leaves_the_blue_noise_out() {
     assert!(TRACE.contains(BLUE_DIMS));
-    assert!(trace_source(Path::Software, false, false).contains(BLUE_DIMS));
-    assert!(trace_source(Path::Software, true, true).contains("const BLUE_DIMS = 0u;"));
-    assert!(!trace_source(Path::Software, true, true).contains(BLUE_DIMS));
+    assert!(trace_source(Path::Software, false, Extras::default()).contains(BLUE_DIMS));
+    assert!(trace_source(Path::Software, true, RICH_ONLY).contains("const BLUE_DIMS = 0u;"));
+    assert!(!trace_source(Path::Software, true, RICH_ONLY).contains(BLUE_DIMS));
 }
 
 #[cfg(test)]
 #[test]
 fn the_plain_kernel_leaves_the_rough_glass_samples_out() {
-    assert!(trace_source(Path::Software, false, true).contains(RICH));
-    assert!(trace_source(Path::Software, false, false).contains("const RICH = false;"));
-    assert!(!trace_source(Path::Software, false, false).contains(RICH));
+    assert!(trace_source(Path::Software, false, RICH_ONLY).contains(RICH));
+    assert!(trace_source(Path::Software, false, Extras::default()).contains("const RICH = false;"));
+    assert!(!trace_source(Path::Software, false, Extras::default()).contains(RICH));
 }
 
 #[cfg(test)]

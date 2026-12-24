@@ -232,6 +232,7 @@ impl Shell {
         inspect::install(&viewport, cx);
         stress::install(&viewport, window, cx);
         ref_image::install(&viewport, cx);
+        render_dock::picture_node::install(&viewport);
         light_ui::install(&viewport, cx);
         crate::plugins::install(&viewport, window, cx);
         let mut shell = Self {

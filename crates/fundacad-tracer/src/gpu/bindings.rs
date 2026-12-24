@@ -12,6 +12,7 @@ pub(super) enum Kind {
     Storage { write: bool },
     Accel,
     Texture,
+    Layers,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -33,7 +34,7 @@ const fn b(slot: u32, name: &'static str, owner: &'static str, kind: Kind, path:
 const RO: Kind = Kind::Storage { write: false };
 const RW: Kind = Kind::Storage { write: true };
 
-pub(super) const TRACE: [Binding; 17] = [
+pub(super) const TRACE: [Binding; 18] = [
     b(0, "u", "uniform", Kind::Uniform, None),
     b(1, "accum", "accum", RW, None),
     b(2, "aov", "aov", RW, None),
@@ -52,6 +53,7 @@ pub(super) const TRACE: [Binding; 17] = [
     b(13, "lights", "env.lights", RO, None),
     b(14, "grid", "caustics.grid", RW, None),
     b(15, "blue", "blue", Kind::Texture, None),
+    b(16, "graph_pictures", "pictures", Kind::Layers, None),
 ];
 
 pub(super) fn bound(path: Path) -> impl Iterator<Item = &'static Binding> {
@@ -63,7 +65,24 @@ pub(super) fn storage_count(path: Path) -> u32 {
     bound(path).filter(|b| matches!(b.kind, Kind::Storage { .. })).count() as u32
 }
 
+/// The material pictures' slot, which every host of graph.wgsl binds.
+pub fn pictures_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2Array,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
 pub(super) fn entry(slot: u32, kind: Kind) -> wgpu::BindGroupLayoutEntry {
+    if kind == Kind::Layers {
+        return pictures_entry(slot, wgpu::ShaderStages::COMPUTE);
+    }
     let buf = |ty| wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None };
     wgpu::BindGroupLayoutEntry {
         binding: slot,
@@ -72,7 +91,7 @@ pub(super) fn entry(slot: u32, kind: Kind) -> wgpu::BindGroupLayoutEntry {
             Kind::Uniform => buf(wgpu::BufferBindingType::Uniform),
             Kind::Storage { write } => buf(wgpu::BufferBindingType::Storage { read_only: !write }),
             Kind::Accel => wgpu::BindingType::AccelerationStructure { vertex_return: false },
-            Kind::Texture => wgpu::BindingType::Texture {
+            Kind::Texture | Kind::Layers => wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: false },
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
@@ -116,6 +135,7 @@ impl Tracer {
                     "env.lights" => self.env.lights.as_entire_binding(),
                     "caustics.grid" => self.caustics.grid.as_entire_binding(),
                     "blue" => wgpu::BindingResource::TextureView(&self.blue),
+                    "pictures" => wgpu::BindingResource::TextureView(&self.pictures.1),
                     o => unreachable!("{} has no owner {o}", b.name),
                 },
             })
@@ -133,11 +153,12 @@ impl Tracer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gpu::pipelines::trace_source;
+    use crate::gpu::pipelines::{trace_source, Extras};
 
     /// What the assembled kernel declares: slot, name and kind per global.
     fn declared(path: Path) -> Vec<(u32, String, Kind)> {
-        let m = naga::front::wgsl::parse_str(&trace_source(path, false, true)).expect("the trace kernel parses");
+        let m = naga::front::wgsl::parse_str(&trace_source(path, false, Extras { rich: true, pictures: true }))
+            .expect("the trace kernel parses");
         let mut v: Vec<_> = m
             .global_variables
             .iter()
@@ -149,6 +170,7 @@ mod tests {
                         Kind::Storage { write: access.contains(naga::StorageAccess::STORE) }
                     }
                     _ => match m.types[g.ty].inner {
+                        naga::TypeInner::Image { arrayed: true, .. } => Kind::Layers,
                         naga::TypeInner::Image { .. } => Kind::Texture,
                         _ => Kind::Accel,
                     },
@@ -180,7 +202,8 @@ mod tests {
     }
 
     fn span(path: Path, name: &str) -> u32 {
-        let m = naga::front::wgsl::parse_str(&trace_source(path, false, true)).unwrap();
+        let m =
+            naga::front::wgsl::parse_str(&trace_source(path, false, Extras { rich: true, pictures: true })).unwrap();
         let mut l = naga::proc::Layouter::default();
         l.update(m.to_ctx()).unwrap();
         let (h, _) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some(name)).expect(name);

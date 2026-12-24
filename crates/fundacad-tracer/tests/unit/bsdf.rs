@@ -1,6 +1,6 @@
 use fundacad_tracer::bsdf::{
-    fresnel, g1, hue_ior, hue_rgb, ray_eps, refracted_cos, walk_coefficients, walk_limits, walk_min_path, MOVING_WALK_STEPS,
-    WALK_EPS_PATHS, WALK_MIN_SHARE, WALK_STEPS,
+    fresnel, g1, hue_ior, hue_rgb, ray_eps, refracted_cos, walk_coefficients, walk_limits, walk_min_path,
+    MOVING_WALK_STEPS, WALK_EPS_PATHS, WALK_MIN_SHARE, WALK_STEPS,
 };
 
 #[test]

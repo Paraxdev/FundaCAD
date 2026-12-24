@@ -233,6 +233,10 @@ struct Buffers {
 
 pub struct AoGpu {
     prepass: wgpu::RenderPipeline,
+    /// The material pictures a bump or a roughness reads, group 2 of the prepass. The studio's own group 2 holds this
+    /// pass's result, so it cannot be bound here.
+    pictures: wgpu::BindGroup,
+    pictures_layout: wgpu::BindGroupLayout,
     search: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     uniforms: wgpu::Buffer,
@@ -248,6 +252,15 @@ pub struct Shared<'a> {
     pub main: &'a wgpu::BindGroupLayout,
     pub body: &'a wgpu::BindGroupLayout,
     pub body_buffers: &'a [Option<wgpu::VertexBufferLayout<'a>>],
+    pub pictures: &'a wgpu::TextureView,
+}
+
+fn pictures_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, view: &wgpu::TextureView) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("studio ao pictures"),
+        layout,
+        entries: &[wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(view) }],
+    })
 }
 
 fn texture(
@@ -284,9 +297,13 @@ impl AoGpu {
     pub fn new(device: &wgpu::Device, shared: Shared<'_>) -> Option<Self> {
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let pictures_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("studio ao pictures"),
+            entries: &[fundacad_tracer::pictures_entry(19, wgpu::ShaderStages::FRAGMENT)],
+        });
         let prepass_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("studio ao prepass"),
-            bind_group_layouts: &[Some(shared.main), Some(shared.body)],
+            bind_group_layouts: &[Some(shared.main), Some(shared.body), Some(&pictures_layout)],
             immediate_size: 0,
         });
         let target = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
@@ -388,7 +405,22 @@ impl AoGpu {
             log::warn!("realtime ambient occlusion is off, its pipelines did not build: {error}");
             return None;
         }
-        Some(Self { prepass, search, layout, uniforms, buffers: None, accum: Accum::default(), kept: None })
+        let pictures = pictures_group(device, &pictures_layout, shared.pictures);
+        Some(Self {
+            prepass,
+            pictures,
+            pictures_layout,
+            search,
+            layout,
+            uniforms,
+            buffers: None,
+            accum: Accum::default(),
+            kept: None,
+        })
+    }
+
+    pub fn set_pictures(&mut self, device: &wgpu::Device, view: &wgpu::TextureView) {
+        self.pictures = pictures_group(device, &self.pictures_layout, view);
     }
 
     /// Sizes the buffers to the frame, true when the history's view changed and the studio has to bind it again.
@@ -495,6 +527,7 @@ impl AoGpu {
                 ..Default::default()
             });
             pass.set_pipeline(&self.prepass);
+            pass.set_bind_group(2, &self.pictures, &[]);
             draw(&mut pass);
         }
         super::pass_time::mark(encoder, "prepass");
