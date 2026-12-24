@@ -181,6 +181,17 @@ impl Viewport {
         self.sketch_do(cx, |e| e.text_commit(entity));
     }
 
+    fn text_blank(&self) -> bool {
+        self.sketch_text.form.as_ref().is_some_and(|f| f.values.text.trim().is_empty())
+    }
+
+    /// Add and its keys: the form stays open until it holds words.
+    fn text_add(&mut self, cx: &mut Context<Self>) {
+        if !self.text_blank() {
+            self.text_commit(cx);
+        }
+    }
+
     /// Drops the open form or a box being drawn, true when there was one.
     pub(super) fn text_cancel(&mut self, cx: &mut Context<Self>) -> bool {
         let had = self.sketch_text.form.take().is_some() || self.sketch_text.start.take().is_some();
@@ -329,7 +340,7 @@ impl Viewport {
                         cx.notify();
                     }
                 }
-                InputEvent::PressEnter { secondary: true, .. } => this.text_commit(cx),
+                InputEvent::PressEnter { secondary: true, .. } => this.text_add(cx),
                 _ => {}
             });
             self.sketch_text.subs.push(sub);
@@ -433,7 +444,8 @@ impl Viewport {
         let add = Button::new("text-add", i18n::t("textTool.add"))
             .primary()
             .icon("check")
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.text_commit(cx)));
+            .disabled(self.text_blank())
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.text_add(cx)));
         let cancel = IconButton::new("text-cancel", "close").card().title(i18n::t("common.cancel")).on_click(
             cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.text_cancel(cx);
@@ -475,7 +487,7 @@ impl Viewport {
         let in_area = self.sketch_text.inputs.as_ref().is_some_and(|i| i.area.focus_handle(cx).is_focused(window));
         // TextToolPanel.vue: Enter is a new line in the text, Ctrl or Cmd with Enter adds.
         if ks.key == "enter" && (m.control || m.platform) && !m.alt {
-            self.text_commit(cx);
+            self.text_add(cx);
             cx.stop_propagation();
             return true;
         }
@@ -491,7 +503,7 @@ impl Viewport {
                 inputs.focus(next, window, cx);
             }
             "enter" if in_area => return false,
-            "enter" if !m.shift => self.text_commit(cx),
+            "enter" if !m.shift => self.text_add(cx),
             "escape" => {
                 if !crate::ui::select::close_open(cx) {
                     self.text_cancel(cx);

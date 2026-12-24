@@ -328,7 +328,7 @@ impl Editor {
         fresh_id("text", &self.taken())
     }
 
-    /// Adds the text, or swaps it in for the one with its id. None for empty text, as FC1's Add stays disabled.
+    /// Adds the text, or swaps it in for the one with its id. None for blank text, which changes nothing.
     pub fn text_commit(&mut self, entity: Value) -> Option<String> {
         if entity.get("text").and_then(Value::as_str).is_none_or(|t| t.trim().is_empty()) {
             return None;

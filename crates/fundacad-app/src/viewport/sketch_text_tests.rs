@@ -1,7 +1,7 @@
 use gpui::{point, px, Modifiers, MouseButton, TestAppContext, VisualTestContext};
 use serde_json::json;
 
-use super::polish_tests::{click, editor, keys, sketch_on_xy, spot, View};
+use super::polish_tests::{click, editor, keys, run, sketch_on_xy, spot, View};
 use crate::shell::test_app::{open, wait};
 use crate::sketch::text::cache_key;
 
@@ -97,4 +97,32 @@ fn a_line_and_a_text_follow_a_drag_by_their_body_as_one_step_each(app: &mut Test
         keys(cx, "ctrl-z");
         assert_eq!(editor(&v, cx, |e| e.entities.clone()), was);
     }
+}
+
+#[gpui::test]
+fn add_waits_for_words_and_an_emptied_text_stays_open(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mid = placed(&v, cx);
+    let was = editor(&v, cx, |e| e.entities.clone());
+    let add = |cx: &mut VisualTestContext| {
+        let at = cx.debug_bounds("text-add").expect("the form is open").center();
+        click(cx, at);
+    };
+    let open = |cx: &mut VisualTestContext| cx.update(|_, cx| v.read(cx).text_form_open());
+    run(cx, "text");
+    let at = spot(&v, cx, mid.x, mid.y);
+    click(cx, at);
+    assert!(open(cx));
+    for blank in ["backspace", "space"] {
+        keys(cx, blank);
+        add(cx);
+        keys(cx, "ctrl-enter");
+        assert!(open(cx), "{blank}");
+        assert_eq!(editor(&v, cx, |e| e.entities.clone()), was, "{blank}");
+    }
+    cx.simulate_input("OAK");
+    add(cx);
+    assert!(!open(cx));
+    assert_eq!(editor(&v, cx, |e| (e.entities.len(), e.entities[0]["text"].clone())), (1, " OAK".into()));
 }
