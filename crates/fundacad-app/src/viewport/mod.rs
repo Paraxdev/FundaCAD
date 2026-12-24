@@ -2,6 +2,9 @@ mod ambient;
 mod anchor;
 mod ao;
 mod area;
+#[cfg(test)]
+#[path = "area_escape_tests.rs"]
+mod area_escape_tests;
 mod area_lights;
 mod blend;
 mod blend_chain;

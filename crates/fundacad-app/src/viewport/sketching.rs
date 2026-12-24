@@ -844,7 +844,8 @@ impl Viewport {
 
     /// Esc's carried part and sketch layers, true when one took the press. The shell's escape command asks this first.
     pub fn escape_local(&mut self, cx: &mut Context<Self>) -> bool {
-        self.point_pick_escape(cx)
+        self.area_cancel(cx)
+            || self.point_pick_escape(cx)
             || self.gizmo_escape(cx)
             || self.push_escape(cx)
             || self.hole_escape(cx)
