@@ -100,6 +100,9 @@ fn app() {
         overlay::init(cx);
         prefs::install(cx);
         commands::bind(cx);
+        if cfg!(target_os = "macos") {
+            shell::mac_menu::install(cx);
+        }
         diag::init(cx);
         home::init(cx, home::welcome::shows_at_launch(path.is_some(), home::welcome::on_startup()));
         files::set_startup(cx, path);

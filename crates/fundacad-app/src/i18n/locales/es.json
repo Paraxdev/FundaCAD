@@ -1243,6 +1243,7 @@
   "light.sun": "Luz solar",
   "light.width": "Ancho",
   "measure.escExit": "Esc para salir",
+  "menu.app.quit": "Salir de {name}",
   "menu.bar": "Menú",
   "menu.edit": "Editar",
   "menu.edit.delete": "Eliminar",

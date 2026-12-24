@@ -1243,6 +1243,7 @@
   "light.sun": "Lumière solaire",
   "light.width": "Largeur",
   "measure.escExit": "Échap pour quitter",
+  "menu.app.quit": "Quitter {name}",
   "menu.bar": "Menu",
   "menu.edit": "Édition",
   "menu.edit.delete": "Supprimer",
