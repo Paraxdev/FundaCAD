@@ -10,6 +10,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::Value;
 
+use super::super::custom_env::own_step;
 use super::{field_row, head, row, slider, slider_frac, slider_value, static_id, value_field};
 use crate::i18n::t as t_;
 use crate::theme::{Theme, FS_MICRO, S_1, S_2, S_3, S_4};
@@ -94,6 +95,8 @@ fn slide_row(t: &Theme, vp: &Entity<Viewport>, id: &str, s: Slide, now: f32, cx:
     });
     let field_id = format!("rd-val-wear-{}", s.key());
     let shown = if s == Slide::Width { format!("{now:.1} mm") } else { format!("{now:.2}") };
+    let track = slider(t, static_id(format!("rd-mat-{}", s.key())), slider_frac(lo, hi, now), Some(set));
+    let track = own_step(vp, track);
     let (vp, id) = (vp.clone(), id.to_string());
     let value = value_field::field(t, 1.0, &field_id, shown, (value_field::W, value_field::H), cx)
         .debug_selector({
@@ -111,7 +114,6 @@ fn slide_row(t: &Theme, vp: &Entity<Viewport>, id: &str, s: Slide, now: f32, cx:
             });
             value_field::begin(value_field::Entry::new(field_id.clone(), format!("{now:.2}"), (lo, hi), commit), cx);
         });
-    let track = slider(t, static_id(format!("rd-mat-{}", s.key())), slider_frac(lo, hi, now), Some(set));
     field_row(t, t_(slide_name(s)), track, value)
 }
 

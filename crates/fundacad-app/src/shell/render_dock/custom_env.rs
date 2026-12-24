@@ -304,7 +304,7 @@ fn set_turn(v: &mut Viewport, turn: f32, cx: &mut Context<Viewport>) {
 }
 
 /// `track` with each press on it starting an undo step of its own, else a second drag folds into the first.
-fn own_step(viewport: &Entity<Viewport>, track: Stateful<Div>) -> Stateful<Div> {
+pub(super) fn own_step(viewport: &Entity<Viewport>, track: Stateful<Div>) -> Stateful<Div> {
     let v = viewport.clone();
     track.capture_any_mouse_down(move |_, _, cx| v.update(cx, |v, _| v.close_step()))
 }

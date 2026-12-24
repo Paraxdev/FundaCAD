@@ -54,3 +54,47 @@ fn the_wear_section_opens_with_its_amount_and_writes_the_material(app: &mut Test
     cx.run_until_parked();
     assert_eq!(entry(&vp, cx)["dirtAmount"], json!(0.3), "one undo step per value");
 }
+
+fn drag(name: &'static str, from: f32, to: f32, cx: &mut VisualTestContext) {
+    let v = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is drawn"));
+    // The track lies left of its value.
+    let at = |dx: f32| gpui::point(v.origin.x - gpui::px(dx), v.center().y);
+    cx.simulate_mouse_down(at(from), gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(at((from + to) / 2.0), Some(gpui::MouseButton::Left), Modifiers::none());
+    cx.simulate_mouse_move(at(to), Some(gpui::MouseButton::Left), Modifiers::none());
+    cx.simulate_mouse_up(at(to), gpui::MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn each_drag_of_a_wear_slider_is_one_undo_step(app: &mut TestAppContext) {
+    let Some((_files, vp, cx)) = test_app::open(app, None) else { return };
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(2400.)));
+    let start = json!({"id": "m-a", "name": "A", "color": "#336699", "wearAmount": 0.05, "dirtAmount": 0.05});
+    let mut doc = crate::files::new_document();
+    doc.insert("materials".into(), json!([start.clone()]));
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    cx.update(|window, cx| crate::commands::run("materials", window, cx));
+    cx.run_until_parked();
+    click("rd-mat-m-a", cx);
+    let undo = if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" };
+    for name in [
+        "rd-val-wear-wearAmount",
+        "rd-val-wear-wearWidth",
+        "rd-val-wear-wearBreakup",
+        "rd-val-wear-wearMetalness",
+        "rd-val-wear-wearRoughness",
+        "rd-val-wear-dirtAmount",
+    ] {
+        drag(name, 110.0, 80.0, cx);
+        let first = entry(&vp, cx);
+        drag(name, 60.0, 25.0, cx);
+        let second = entry(&vp, cx);
+        assert!(first != start && second != first, "{name}: {first} then {second}");
+        for want in [&first, &start] {
+            cx.simulate_keystrokes(undo);
+            cx.run_until_parked();
+            assert_eq!(&entry(&vp, cx), want, "{name}");
+        }
+    }
+}
