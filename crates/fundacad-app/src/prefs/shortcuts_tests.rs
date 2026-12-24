@@ -236,3 +236,86 @@ fn the_mouse_rows_follow_the_preset_and_the_radial_trigger() {
         ])
     );
 }
+
+fn tab_to(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+    (0..200).any(|_| {
+        key(cx, "tab");
+        focused_is(cx, selector)
+    })
+}
+
+fn asking(cx: &mut VisualTestContext) -> bool {
+    cx.read(|cx| crate::overlay::asking(cx).is_some())
+}
+
+#[test]
+fn tab_stays_in_the_question_over_preferences() {
+    use crate::prefs::{open_at, view as prefs, Page};
+    let mut app = TestAppContext::single();
+    let cx = shortcuts(&mut app);
+    cx.update(|window, _| window.activate_window());
+    cx.update(super::toggle);
+    let id = "custom-tab-question-ember";
+    let (mut theme, _) =
+        crate::theme::custom::parse(r##"{"--accent": "#f0982d"}"##, "Ember.json", &[]).expect("a theme");
+    theme.id = id.into();
+    cx.update(|window, cx| {
+        crate::theme::init(crate::theme::Settings::default(), vec![theme], cx);
+        crate::prefs::set_theme(cx, |s| s.choice = id.into());
+        open_at(Page::Appearance, window, cx);
+    });
+    cx.run_until_parked();
+    let present =
+        |cx: &mut VisualTestContext| cx.read(|cx| crate::theme::state(cx).custom().iter().any(|c| c.id == id));
+    assert!(tab_to(cx, "theme-remove"));
+
+    // Remove, then Cancel, which Enter and Space press at first.
+    for keys in [&["tab", "shift-tab", "tab", "tab", "enter"][..], &["tab", "tab", "space"], &["tab", "escape"]] {
+        key(cx, "enter");
+        assert!(asking(cx));
+        let question = cx.update(|window, cx| window.focused(cx));
+        let (last, walk) = keys.split_last().unwrap();
+        for k in walk {
+            key(cx, k);
+            assert_eq!((asking(cx), cx.update(|window, cx| window.focused(cx))), (true, question.clone()), "{keys:?}");
+        }
+        key(cx, last);
+        assert_eq!((asking(cx), present(cx)), (false, true), "{keys:?}");
+        assert!(cx.read(|cx| prefs(cx).is_some()), "{keys:?} left Preferences open");
+        assert!(focused_is(cx, "theme-remove"), "{keys:?} gave the keys back");
+    }
+
+    key(cx, "enter");
+    key(cx, "tab");
+    key(cx, "enter");
+    assert_eq!((asking(cx), present(cx), cx.read(|cx| prefs(cx).is_some())), (false, false, true));
+}
+
+#[test]
+fn tab_stays_in_the_question_over_the_shortcuts() {
+    let mut app = TestAppContext::single();
+    let cx = shortcuts(&mut app);
+    cx.update(|window, _| window.activate_window());
+    let (chip, _) = chip(cx);
+    assert!(tab_to(cx, chip));
+    key(cx, "enter");
+    key(cx, "ctrl-shift-y");
+    assert_eq!(changed(cx), 1);
+    assert!(tab_to(cx, "sc-reset-all"));
+    for last in ["enter", "escape"] {
+        key(cx, "enter");
+        assert!(asking(cx));
+        for _ in 0..4 {
+            key(cx, "tab");
+            assert!(asking(cx));
+        }
+        key(cx, last);
+        assert_eq!((asking(cx), capturing(cx), changed(cx)), (false, None, 1), "{last}");
+        assert!(cx.read(|cx| super::view(cx).is_some()));
+        assert!(focused_is(cx, "sc-reset-all"), "{last}");
+    }
+    key(cx, "enter");
+    key(cx, "shift-tab");
+    key(cx, "enter");
+    assert_eq!((asking(cx), changed(cx)), (false, 0));
+}
