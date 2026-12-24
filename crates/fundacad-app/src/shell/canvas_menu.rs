@@ -1,6 +1,9 @@
 //! The viewport's right click menus for a body, a face, an edge, a plane and empty space, FundaCAD 1's
 //! ui/contextMenus.ts on the shared overlay menu. Every row runs an existing command or an Items or History edit.
 
+#[cfg(test)]
+#[path = "body_delete_tests.rs"]
+mod delete_tests;
 mod sketch;
 #[cfg(test)]
 #[path = "canvas_menu_tests.rs"]
@@ -344,6 +347,7 @@ impl Shell {
         let shell = cx.weak_entity();
         rows.push(act(&shell, i18n::t("ctx.hideBody"), hide(Category::Bodies, body)));
         rows.push(act(&shell, i18n::t("ctx.isolateBody"), Act::ShowOnly(Category::Bodies, vec![body.clone()])));
+        rows.push(self.delete_bodies_row(body, cx));
         rows.push(MenuRow::Separator);
         let target = pick.clone();
         rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.face.delete"), move |_, cx| {
@@ -429,16 +433,23 @@ impl Shell {
             let copied = copied.clone();
             viewport.update(cx, |v, cx| v.edit(move |d| crate::tools::duplicate_body(d, &copied).map(drop), cx)).ok();
         })));
-        let removed = body.to_string();
-        rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.body.remove"), move |_, cx| {
-            let removed = removed.clone();
-            v.update(cx, |v, cx| {
-                if v.edit(move |d| crate::tools::remove_body(d, &removed).map(drop), cx).is_ok() {
-                    v.clear_selection(cx);
-                }
-            })
-        })));
+        rows.push(self.delete_bodies_row(body, cx));
         rows
+    }
+
+    /// Delete body for the picked bodies when `body` is one of them, else for `body` alone, as the Delete key does.
+    fn delete_bodies_row(&self, body: &str, cx: &mut Context<Self>) -> MenuRow {
+        let mut bodies = selected_bodies(&self.viewport.read(cx).selection().picks);
+        if !bodies.iter().any(|b| b == body) {
+            bodies = vec![body.to_string()];
+        }
+        let label = tr!("ctx.body.delete", n = bodies.len());
+        let keys: Vec<String> = bodies.iter().map(|b| format!("b:{b}")).collect();
+        let shell = cx.weak_entity();
+        MenuRow::Item(MenuItem::call(label, move |_, cx| {
+            let keys = keys.clone();
+            let _ = shell.update(cx, |s, cx| s.delete_rows_of_items(keys, Vec::new(), cx));
+        }))
     }
 
     fn empty_menu(&mut self, cx: &mut Context<Self>) -> Vec<MenuRow> {
@@ -467,7 +478,7 @@ impl Shell {
     }
 
     /// Picks the feature's History step alone and scrolls to it, which shows its values for editing.
-    fn open_feature(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn open_feature(&mut self, id: &str, cx: &mut Context<Self>) {
         self.timeline.rows = Rows { keys: vec![id.to_string()], anchor: Some(id.to_string()) };
         self.timeline.reveal.set(Some(id.to_string()));
         cx.notify();

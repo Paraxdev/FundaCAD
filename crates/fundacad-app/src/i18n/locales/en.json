@@ -125,7 +125,7 @@
   "ctx.body.fillet": "Fillet…",
   "ctx.body.holdout": "Holdout",
   "ctx.body.receiveShadow": "Receives shadow",
-  "ctx.body.remove": "Remove body",
+  "ctx.body.delete": "{n, plural, one {Delete body} other {Delete # bodies}}",
   "ctx.body.rename": "Rename…",
   "ctx.busy": "Finish the active tool first (Esc cancels it)",
   "ctx.edge.planeAngle": "Plane at angle",

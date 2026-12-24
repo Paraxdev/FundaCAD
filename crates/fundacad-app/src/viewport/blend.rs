@@ -107,7 +107,7 @@ const EXPRESSION: &str = "This size is an expression, change it in History";
 
 /// The parameter a drag of `field` on feature `id` writes: the one bound to it, or the one its binding names alone.
 /// Ok(None) when the field is unbound, Err when it follows an expression a drag cannot write.
-fn bound_param(doc: &Doc, id: &str, field: &str) -> Result<Option<String>, &'static str> {
+pub(super) fn bound_param(doc: &Doc, id: &str, field: &str) -> Result<Option<String>, &'static str> {
     let Some(defs) = doc.get("paramDefs").and_then(Value::as_object) else { return Ok(None) };
     let bound = defs.iter().find(|(_, d)| {
         let t = |k: &str| d.get("target").and_then(|t| t.get(k)).and_then(Value::as_str);
@@ -462,6 +462,19 @@ impl Viewport {
         self.hover = None;
         cx.notify();
         true
+    }
+
+    /// Whether an entered value still waits for the engine's answer before it commits.
+    pub fn commit_waits(&self) -> bool {
+        self.blend.as_ref().is_some_and(|b| b.awaiting.is_some())
+    }
+
+    /// Gives the keys back to the value box of a blend that stays open, as after a refused value.
+    pub fn focus_value_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blend_editing().is_some() {
+            let focus = self.sketch_focus(cx);
+            window.focus(&focus, cx);
+        }
     }
 
     /// Opens the fillet or chamfer `id` from History for a drag, as FundaCAD 1's startEdit: the model rolls back to

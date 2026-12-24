@@ -17,6 +17,7 @@ mod items_params;
 #[path = "items_params_tests.rs"]
 mod items_params_tests;
 mod light_ui;
+mod mechanism_panel;
 mod mirror_card;
 mod mirror_panel;
 pub mod modal;

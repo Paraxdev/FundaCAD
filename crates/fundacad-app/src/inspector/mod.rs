@@ -4,7 +4,7 @@
 mod build_rows;
 pub(crate) mod fields;
 mod hole;
-mod options;
+pub(crate) mod options;
 pub(crate) mod parse;
 mod targets;
 
@@ -112,6 +112,11 @@ pub(crate) fn driven_fields(doc: &Map<String, Value>, id: &str) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// Whether a parameter drives `key` of the step `id`.
+pub fn bound(doc: &Map<String, Value>, id: &str, key: &str) -> bool {
+    binding(doc, id, key).is_some()
 }
 
 fn is_plain_number(expr: &str) -> bool {

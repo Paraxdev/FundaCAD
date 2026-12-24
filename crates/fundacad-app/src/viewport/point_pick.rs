@@ -91,6 +91,7 @@ impl Viewport {
         self.blend_before_step(cx);
         self.finish_key_aim(cx);
         self.end_plane_pick();
+        self.end_pick_run();
         self.light = None;
         self.hover = None;
         self.picking.hover_edge = None;

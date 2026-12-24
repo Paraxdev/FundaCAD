@@ -118,6 +118,10 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         ),
         // planeOffsetTool.ts, the cutting plane's offset.
         "split" => (const { &[f("offset", Key("field.offset"), None)] }, Some(ChipSpec::Keep)),
+        "joint" => (const { &[f("offset", Key("field.offset"), None), f("angle", Key("field.angle"), ANGLE)] }, None),
+        "mechanism" => {
+            (const { &[f("offset", Key("field.driveOffset"), None), f("angle", Key("field.driveAngle"), ANGLE)] }, None)
+        }
         // datumPoseTool.ts, Shift X and Y stay with the History inspector.
         "datumPlane" => (
             const {
@@ -326,6 +330,8 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
         }
         ("datumPlane", _) => i18n::t("tool.datum.planeFrom"),
         ("split", _) => i18n::t("tool.split.cutBy"),
+        ("joint", _) if arm.field == "to" => i18n::t("tool.joint.pickTo"),
+        ("joint", _) => i18n::t("tool.joint.pickMoving"),
         _ => return None,
     })
 }
@@ -389,6 +395,11 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
         }
         "move" | "duplicate" => tr!("tool.move.bodyIdle", resize = ty(f) == "move"),
         "split" => tr!("tool.offsetFace.prompt", many = "no", n = 0, drag = "yes", q = "distance", sym = "none"),
+        "joint" => i18n::t("tool.joint.prompt"),
+        "mechanism" => match crate::tools::mechanism::drive_of(f)?.0 {
+            "offset" => i18n::t("tool.mechanism.slide"),
+            _ => i18n::t("tool.mechanism.turn"),
+        },
         "thread" => return crate::tools::thread::prompt(f),
         "textOnFace" => {
             let text = f.get("text").and_then(Value::as_str).unwrap_or_default().trim();

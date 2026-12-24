@@ -125,7 +125,7 @@
   "ctx.body.fillet": "Redondeo…",
   "ctx.body.holdout": "Recorte",
   "ctx.body.receiveShadow": "Recibe sombra",
-  "ctx.body.remove": "Quitar cuerpo",
+  "ctx.body.delete": "{n, plural, one {Eliminar cuerpo} other {Eliminar # cuerpos}}",
   "ctx.body.rename": "Renombrar…",
   "ctx.busy": "Termine primero la herramienta activa (Esc la cancela)",
   "ctx.edge.planeAngle": "Plano en ángulo",

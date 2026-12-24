@@ -274,6 +274,9 @@ impl Run {
             doc.clone_from(&self.before);
             return Ok(None);
         }
+        if *doc != self.before {
+            super::joint::drop_zeros(doc, &self.feature);
+        }
         Ok((*doc != self.before).then(|| (self.before.clone(), self.label.clone())))
     }
 }

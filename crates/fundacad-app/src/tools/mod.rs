@@ -9,6 +9,8 @@ pub mod carry;
 #[cfg(test)]
 #[path = "carry_tests.rs"]
 mod carry_tests;
+pub mod joint;
+pub mod mechanism;
 pub mod run;
 mod starters;
 #[cfg(test)]
@@ -156,12 +158,6 @@ pub fn duplicate_body(doc: &mut Doc, body: &str) -> Result<String, String> {
     let copy =
         json!({"id": id, "type": "duplicate", "dx": 20, "dy": 0, "dz": 0, "rx": 0, "ry": 0, "rz": 0, "bodies": [body]});
     insert(doc, copy)?;
-    Ok(id)
-}
-
-pub fn remove_body(doc: &mut Doc, body: &str) -> Result<String, String> {
-    let id = next_id(doc);
-    insert(doc, json!({"id": id, "type": "removeBody", "bodies": [body]}))?;
     Ok(id)
 }
 

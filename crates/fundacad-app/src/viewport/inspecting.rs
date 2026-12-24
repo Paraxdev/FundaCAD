@@ -115,13 +115,13 @@ impl Viewport {
             self.set_display(d, cx);
         }
         self.end_section_aim();
+        if card == Some(Card::Measure) {
+            self.end_pick_run();
+        }
         let i = &mut self.inspect;
         // As FundaCAD 1's measureTool, Measure starts and ends with nothing selected.
         let measure = i.card == Some(Card::Measure) || card == Some(Card::Measure);
         i.card = card;
-        if card == Some(Card::Measure) {
-            self.point_pick = None;
-        }
         i.probes.clear();
         i.probe_faces.clear();
         if i.asked.as_ref().is_some_and(|(c, _)| Some(*c) != card) {
@@ -138,10 +138,10 @@ impl Viewport {
         cx.notify();
     }
 
-    /// The document as a save writes it, with the cut shown now and the user's rollback marker in place of the one a
-    /// running tool's pick or blend handle origin holds.
+    /// The document as a save writes it, with the cut shown now, the user's rollback marker in place of the one a
+    /// running tool's pick or blend handle origin holds, and without the value an untouched drive opened with.
     pub fn doc_for_save(&self) -> Option<std::borrow::Cow<'_, Map<String, Value>>> {
-        if let Some(d) = self.blend_unedited() {
+        if let Some(d) = self.blend_unedited().or_else(|| self.drive_unedited()) {
             return Some(section::for_save(d, self.inspect.section.as_ref()));
         }
         let doc = self.doc()?;

@@ -6,6 +6,7 @@ mod area;
 #[path = "area_escape_tests.rs"]
 mod area_escape_tests;
 mod area_lights;
+mod axis_handles;
 mod blend;
 mod blend_chain;
 mod blend_faces;
@@ -53,6 +54,7 @@ pub mod fps;
 mod fps_tests;
 mod gesture;
 mod gizmo;
+mod gizmo_joint;
 mod gizmo_revolve;
 #[cfg(test)]
 #[path = "leave_hover_tests.rs"]
@@ -63,6 +65,8 @@ mod lit_takes_tests;
 #[cfg(test)]
 #[path = "lit_whole_tests.rs"]
 mod lit_whole_tests;
+mod mechanism_drive;
+pub mod mechanism_pick;
 mod move_preview;
 mod pin;
 mod push_drag;
@@ -217,6 +221,7 @@ pub use blend::EdgeReadout;
 pub use gesture::CanvasGesture;
 #[allow(unused_imports, reason = "fc2/shell reads it for History")]
 pub use issues::FeatureIssue;
+pub use mechanism_pick::MechanismMade;
 use motion::ease;
 use pick::Hit;
 pub use point_pick::PointsPicked;
@@ -412,6 +417,7 @@ pub struct Viewport {
     hole: hole_spots::HoleSpots,
     key_aim: Option<key_aim::KeyAim>,
     point_pick: Option<point_pick::PointPick>,
+    mechanism: Option<mechanism_pick::MechanismPick>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
     /// The bodies as they stood before the running tool's feature, which its picks name.
@@ -443,6 +449,8 @@ pub struct Viewport {
     /// The Fillet / Chamfer tool's own size handle.
     blend_handle: blend_handle::Handle,
     revolve: gizmo_revolve::Handles,
+    joint: gizmo_joint::Handles,
+    drive: Option<mechanism_drive::Drive>,
     radial: radial_drag::Radial,
     carry: placing::Carry,
     carry_on: Option<carry_on::CarryOn>,
@@ -524,6 +532,7 @@ impl Viewport {
             hole: Default::default(),
             key_aim: None,
             point_pick: None,
+            mechanism: None,
             built: Vec::new(),
             before_model: None,
             faces: Default::default(),
@@ -550,6 +559,8 @@ impl Viewport {
             blend_ask: None,
             blend_handle: Default::default(),
             revolve: Default::default(),
+            joint: Default::default(),
+            drive: None,
             radial: Default::default(),
             carry: Default::default(),
             carry_on: None,
@@ -858,7 +869,7 @@ impl Viewport {
     #[allow(dead_code, reason = "fc2/shell grays its undo button with it")]
     pub fn can_undo(&self) -> bool {
         // Stays on in a sketch so the command reaches the line saying there is nothing left.
-        self.sketch.is_some() || self.undo.can_undo()
+        self.sketch.is_some() || self.undo.can_undo() || self.mechanism_picking()
     }
 
     #[allow(dead_code, reason = "fc2/shell grays its redo button with it")]
@@ -886,6 +897,12 @@ impl Viewport {
             return;
         }
         self.blend_before_step(cx);
+        if self.mechanism_picking() {
+            if undo {
+                self.mechanism_cancel(cx);
+            }
+            return;
+        }
         // Undo during a tool cancels it, redo has nothing to bring back yet.
         if self.tool.is_some() {
             if undo {
@@ -971,6 +988,7 @@ impl Viewport {
         parts.extend(self.cube_pick_status());
         parts.extend(self.key_aim_prompt());
         parts.extend(self.point_pick_prompt());
+        parts.extend(self.mechanism_prompt());
         parts.extend(self.message.clone());
         parts.extend(self.said.clone());
         (!parts.is_empty()).then(|| parts.join(" · "))
@@ -1120,6 +1138,8 @@ impl Viewport {
         self.blend_reply(mesh.revision, Some(&mesh.result), cx);
         self.apply_projection_updates(&mesh.result, cx);
         self.profiles_built(cx);
+        self.joint_built(&mesh, cx);
+        self.mechanism_built(cx);
         self.repick = true;
         cx.notify();
     }
@@ -1373,6 +1393,7 @@ impl Viewport {
                 || self.push.is_some()
                 || self.gizmo_dragging()
                 || self.revolve_held()
+                || self.joint_held()
                 || self.radial_held(),
             size: size(
                 DevicePixels((b.size.width.as_f32() * scale).round() as i32),
@@ -1544,7 +1565,6 @@ impl Viewport {
         let lost = mask.is_empty();
         let snaps = self.push_snaps(&grip, hit.point, axis);
         let Some(before) = self.session.as_ref().map(|s| s.doc.clone()) else { return false };
-        self.point_pick = None;
         // Adding 0.0 turns -0.0 into 0.0, so a face hit from the other side keys the same.
         let r = |v: f32| (v * 100.0).round() / 100.0 + 0.0;
         let key = format!("{} {} {} {}", grip.label(), r(axis.x), r(axis.y), r(axis.z));
@@ -1573,6 +1593,7 @@ impl Viewport {
             snaps,
             snapped: None,
         });
+        self.end_pick_run();
         self.win.mask_revision += 1;
         true
     }
@@ -1823,6 +1844,7 @@ impl Render for Viewport {
                     }
                     if this.key_aim_press(e.position, cx)
                         || this.point_pick_press(e.position)
+                        || this.mechanism_press(e.position)
                         || this.section_press(e.position, cx)
                     {
                         return;
@@ -1833,6 +1855,7 @@ impl Render for Viewport {
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, e.click_count, w, cx)
                         && !this.revolve_press(e.position, cx)
+                        && !this.joint_press(e.position, cx)
                         && !this.radial_press(e.position, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)
                         && !this.area_knob_press(e.position, cx)
@@ -1864,6 +1887,7 @@ impl Render for Viewport {
                     }
                     if this.key_aim_release(e.position, cx)
                         || this.point_pick_release(e.position, cx)
+                        || this.mechanism_release(e.position, cx)
                         || this.section_release(cx)
                         || this.arrow_release(cx)
                         || this.rim_release(cx)
@@ -1871,6 +1895,7 @@ impl Render for Viewport {
                         || this.ref_release()
                         || this.carry_release(w, cx)
                         || this.revolve_release(cx)
+                        || this.joint_release(cx)
                         || this.radial_release(cx)
                         || this.hole_release(cx)
                     {
@@ -1927,11 +1952,13 @@ impl Render for Viewport {
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.key_aim_release(e.position, cx);
                     this.point_pick_up_out();
+                    this.mechanism_up_out();
                     this.section_release(cx);
                     this.arrow_release(cx);
                     this.rim_release(cx);
                     this.light_release();
                     this.revolve_release(cx);
+                    this.joint_release(cx);
                     this.radial_release(cx);
                     this.hole_release(cx);
                     this.gizmo_release(cx);
@@ -1944,6 +1971,7 @@ impl Render for Viewport {
                 if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.key_aim_move(e, cx)
                     || this.point_pick_move(e, cx)
+                    || this.mechanism_move(e, cx)
                     || this.section_move(e, cx)
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
@@ -1951,6 +1979,7 @@ impl Render for Viewport {
                     || this.ref_drag_move(e, cx)
                     || this.gesture_move(e, cx)
                     || this.revolve_move(e.position, e.modifiers.shift, cx)
+                    || this.joint_move(e.position, e.modifiers.shift, cx)
                     || this.radial_move(e.position, e.modifiers.shift, cx)
                     || this.hole_move(e, cx)
                 {
@@ -1973,18 +2002,20 @@ impl Render for Viewport {
                     this.stress_left(cx);
                     this.blend_left(cx);
                     this.point_pick_left(cx);
+                    this.mechanism_left(cx);
                     this.section_left(cx);
                 }
             }))
             .when(self.stress_rim_cursor(), |d| d.cursor(CursorStyle::ResizeLeftRight))
             .when_some(self.stress_arrow_cursor(), |d, c| d.cursor(c))
             .when_some(self.revolve_cursor(), |d, c| d.cursor(c))
+            .when_some(self.joint_cursor(), |d, c| d.cursor(c))
             .when_some(self.radial_cursor(), |d, c| d.cursor(c))
             .when_some(self.hole_cursor(), |d, c| d.cursor(c))
             .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
             .when_some(self.section_cursor(), |d, c| d.cursor(c))
-            .when(self.point_picking(), |d| d.cursor(CursorStyle::Crosshair))
+            .when(self.point_picking() || self.mechanism_picking(), |d| d.cursor(CursorStyle::Crosshair))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
                 cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)),
@@ -2045,6 +2076,7 @@ impl Render for Viewport {
                             this.paint_outline_through(window);
                             this.paint_gizmo([picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_revolve(bounds, [picked, hover, Hsla::from(t_error), bg], window);
+                            this.paint_joint(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_radial(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_holes([picked, hover, bg], window);
                             this.paint_inspect(bounds, hover, window);

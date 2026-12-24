@@ -208,7 +208,7 @@ impl Viewport {
         self.undo.close();
         self.before_model = tools::feature(&before, &feature).is_none().then(|| self.built.clone());
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
-        self.point_pick = None;
+        self.end_pick_run();
         self.end_plane_pick();
         self.gizmo_reset();
         self.blend_handle_reset();
@@ -403,6 +403,7 @@ impl Viewport {
                 if let Some(c) = &chain {
                     self.picking.ghosts.note(c);
                 }
+                self.joint_picked(cx);
             }
             None => {}
         }
@@ -426,7 +427,7 @@ impl Viewport {
         self.reach = None;
         let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
         let (ambient, added, still, companion) = self.unmoved_facts();
-        let ok = finish_ok(ok, ambient, added, still, companion);
+        let ok = finish_ok(ok, ambient, added, still, companion) && self.drive_unedited().is_none();
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),
@@ -435,6 +436,7 @@ impl Viewport {
         }
         let lent = self.tool.take().filter(|_| !ok).map(|t| t.lent).unwrap_or_default();
         self.before_model = None;
+        self.drive = None;
         if let Some(s) = self.session.as_mut() {
             s.signed = None;
         }
@@ -453,6 +455,9 @@ impl Viewport {
     /// The targets of the running feature on the current build, to light while picking: the armed field's and the
     /// needed ones already filled.
     pub(super) fn arm_picks(&self) -> Vec<Pick> {
+        if self.mechanism_picking() {
+            return self.mechanism_picks();
+        }
         let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return Vec::new() };
         let Some(arm) = tool.arm else { return Vec::new() };
         let mut fields: Vec<&str> = tool.need.iter().map(|t| t.field).collect();
@@ -462,7 +467,7 @@ impl Viewport {
         fields
             .into_iter()
             .flat_map(|f| tools::entries(doc, &tool.feature, f))
-            .filter_map(|e| resolve(&self.scene, self.picking.lines(), &e))
+            .filter_map(|e| resolve(&self.scene, self.picking.lines(), tools::joint::face_of(&e)))
             .collect()
     }
 
