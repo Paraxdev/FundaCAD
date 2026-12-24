@@ -472,7 +472,9 @@ pub fn finish_in(m: &Value, lib: &[Value]) -> Option<Finish> {
                 return Some(f.clone());
             }
         }
-        let f = blend::Whole::new(id, &Graph::of_material(m), &own, lib).draw().map_or(own, |d| d.0);
+        let g = Graph::of_material(m);
+        let mixed = blend::Whole::new(id, &g, &own, lib).draw();
+        let f = mixed.map_or_else(|| Finish { graph: super::shader_program::compile(&g), ..own }, |d| d.0);
         seen.insert(id.to_string(), (m.clone(), parts, pictures, f.clone()));
         Some(f)
     })

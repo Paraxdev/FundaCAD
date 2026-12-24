@@ -25,17 +25,28 @@ pub struct Whole {
     fields: HashMap<String, Finish>,
     /// What stands in for each Library material node, None for one that brings nothing in.
     roots: HashMap<String, Option<String>>,
+    /// The output node whose older inputs go over a node's material, by that node's id.
+    older: HashMap<String, String>,
+}
+
+/// One material of a mix.
+#[derive(Clone, Copy)]
+struct Leaf<'a> {
+    node: &'a Node,
+    fields: &'a Finish,
+    older: Older<'a>,
 }
 
 enum Tree<'a> {
-    One(&'a Node, &'a Finish),
+    One(Leaf<'a>),
     Mix(&'a Node, Box<Tree<'a>>, Box<Tree<'a>>),
 }
 
 /// A walk down a mix.
 #[derive(Default)]
-struct Walk {
+struct Walk<'a> {
     path: Vec<String>,
+    older: Older<'a>,
     steps: usize,
     crowded: bool,
 }
@@ -137,10 +148,31 @@ fn keep(m: &mut Value, going: &[Value]) {
     }
 }
 
+/// The node the output's older inputs go over: the graph's own Material node the surface takes, else all it takes.
+fn drives(g: &Graph, surface: &str) -> Option<String> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut next = vec![surface];
+    while let Some(from) = next.pop() {
+        let Some(n) = g.source_node(from) else { continue };
+        if n.kind == PRINCIPLED {
+            return Some(n.id.clone());
+        }
+        if n.kind == MIX_MATERIALS && seen.insert(&n.id) {
+            let sides: &[&str] = if n.muted { &["a"] } else { &["b", "a"] };
+            next.extend(sides.iter().filter_map(|key| n.links.get(*key)).map(String::as_str));
+        }
+    }
+    g.source_node(surface).map(|n| n.id.clone())
+}
+
 impl Whole {
     /// The material `id` with the graph `g` over the fields `own`.
     pub fn new(id: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Whole {
-        let mut w = Whole { graph: g.clone(), fields: HashMap::new(), roots: HashMap::new() };
+        let mut w = Whole { graph: g.clone(), fields: HashMap::new(), roots: HashMap::new(), older: HashMap::new() };
+        let surface = g.node(&g.output).and_then(|o| o.links.get("surface"));
+        if let Some(over) = surface.and_then(|s| drives(g, s)) {
+            w.older.insert(over, g.output.clone());
+        }
         for n in g.nodes.iter().filter(|n| n.kind == PRINCIPLED) {
             w.fields.insert(n.id.clone(), own.clone());
         }
@@ -170,8 +202,10 @@ impl Whole {
         let first = self.graph.nodes.len();
         let surface = g.node(&g.output).and_then(|o| o.links.get("surface")).cloned();
         let surface = surface.filter(|s| g.source_node(s).is_some_and(|s| !s.muted || s.kind == MIX_MATERIALS));
+        let over = surface.as_ref().and_then(|s| drives(&g, s)).map(|id| under(&id));
         let root = surface.map_or_else(|| under("own"), |s| under(&s));
-        for mut node in g.nodes.into_iter().filter(|n| n.kind != OUTPUT) {
+        self.older.insert(over.unwrap_or_else(|| root.clone()), under(&g.output));
+        for mut node in g.nodes.into_iter().filter(|n| n.kind != OUTPUT || n.id == g.output) {
             node.id = under(&node.id);
             node.links.values_mut().for_each(|from| *from = under(from));
             if node.kind == PRINCIPLED {
@@ -192,7 +226,7 @@ impl Whole {
         Some(root)
     }
 
-    fn at<'a>(&'a self, from: &str, walk: &mut Walk) -> Option<Tree<'a>> {
+    fn at<'a>(&'a self, from: &str, walk: &mut Walk<'a>) -> Option<Tree<'a>> {
         // Two sides of one mix may lead to the same next one, so the steps are counted, not only the depth.
         walk.crowded |= walk.steps == MOST_STEPS || walk.path.len() == DEEPEST;
         if walk.crowded {
@@ -204,14 +238,22 @@ impl Whole {
             return None;
         }
         walk.path.push(n.id.clone());
+        let outer = walk.older;
+        if let Some(o) = self.older.get(&n.id).and_then(|o| self.graph.node(o)) {
+            for (over, (key, ..)) in walk.older.iter_mut().zip(OLDER) {
+                let fed = o.links.get(key).and_then(|from| self.graph.source_node(from)).is_some_and(|s| !s.muted);
+                *over = over.or(fed.then_some(o));
+            }
+        }
         let tree = self.stands(n, walk);
+        walk.older = outer;
         walk.path.pop();
         tree
     }
 
-    fn stands<'a>(&'a self, n: &'a Node, walk: &mut Walk) -> Option<Tree<'a>> {
+    fn stands<'a>(&'a self, n: &'a Node, walk: &mut Walk<'a>) -> Option<Tree<'a>> {
         match n.kind.as_str() {
-            PRINCIPLED => Some(Tree::One(n, self.fields.get(&n.id)?)),
+            PRINCIPLED => Some(Tree::One(Leaf { node: n, fields: self.fields.get(&n.id)?, older: walk.older })),
             LIBRARY if !n.muted => self.at(self.roots.get(&n.id)?.as_ref()?, walk),
             MIX_MATERIALS => {
                 let mut side = |key: &str| n.links.get(key).and_then(|from| self.at(from, walk));
@@ -280,10 +322,11 @@ impl Whole {
 
     fn finish(&self, tree: &Tree) -> (Finish, Report) {
         let c = Compiler::new(&self.graph);
-        if let Tree::One(p, f) = tree {
+        if let Tree::One(m) = tree {
             let mut skipped = vec![];
-            let sinks = c.material_sinks(p, &mut skipped);
-            return ((*f).clone(), c.report(sinks, skipped));
+            let mut sinks = c.material_sinks(m.node, &mut skipped);
+            sinks.extend(c.older_sinks(m.older));
+            return (m.fields.clone(), c.report(sinks, skipped));
         }
         c.mixed(tree)
     }
@@ -404,7 +447,7 @@ impl<'a> Compiler<'a> {
 
     fn estimate(&mut self, tree: &Tree<'a>) -> Finish {
         match tree {
-            Tree::One(_, f) => (*f).clone(),
+            Tree::One(m) => m.fields.clone(),
             Tree::Mix(n, a, b) => {
                 let t = if self.source(n, "t").is_some() { 0.5 } else { n.number("t", 0.5).clamp(0.0, 1.0) };
                 blended(&self.estimate(a), &self.estimate(b), t)
@@ -416,7 +459,8 @@ impl<'a> Compiler<'a> {
     /// share of the material's one scale, up to 1.
     fn reach(&self, tree: &Tree<'a>) -> f32 {
         match tree {
-            Tree::One(p, f) if self.has(p, f, "subsurfaceRadius") => {
+            Tree::One(m) if self.has(m, "subsurfaceRadius") => {
+                let f = m.fields;
                 f.subsurface_scale * f.subsurface_radius.into_iter().fold(1.0, f32::max)
             }
             Tree::One(..) => 0.0,
@@ -425,14 +469,15 @@ impl<'a> Compiler<'a> {
     }
 
     /// Whether `key` means anything on this side, else the blend takes the other's: a solid has no glass tint.
-    fn has(&self, p: &Node, f: &Finish, key: &str) -> bool {
+    fn has(&self, m: &Leaf<'a>, key: &str) -> bool {
+        let (p, f) = (m.node, m.fields);
         let fed = |key: &str| self.source(p, key).is_some();
         let glass = fed("transmission") || f.transmission_weight > 0.0;
         match key {
             "dispersion" => glass,
             "tintDepth" => glass && (fed("tint") || fed("tintDepth") || f.absorption_distance > 0.0),
             "subsurfaceRadius" => fed("subsurface") || f.subsurface_weight > 0.0,
-            "height" => fed("normal") && !self.bends(p),
+            "height" => self.older(m, key).is_some() || fed("normal") && !self.bends(p),
             "normal" => self.bends(p),
             _ => true,
         }
@@ -460,7 +505,7 @@ impl<'a> Compiler<'a> {
 
     fn any(&self, tree: &Tree<'a>, key: &str) -> bool {
         match tree {
-            Tree::One(p, f) => self.has(p, f, key),
+            Tree::One(m) => self.has(m, key),
             Tree::Mix(_, a, b) => self.any(a, key) || self.any(b, key),
         }
     }
@@ -473,7 +518,7 @@ impl<'a> Compiler<'a> {
         skipped: &mut Vec<&'static str>,
     ) -> Option<Option<V>> {
         match tree {
-            Tree::One(p, f) => self.one(p, f, key, reach, skipped),
+            Tree::One(m) => self.one(m, key, reach, skipped),
             Tree::Mix(n, a, b) => {
                 let (a, b) = (self.sides(a, key, reach, skipped)?, self.sides(b, key, reach, skipped)?);
                 let (Some(a), Some(b)) = (a, b) else { return Some(a.or(b)) };
@@ -497,18 +542,26 @@ impl<'a> Compiler<'a> {
         self.out(MATH, Some(v), Some(by), [2.0, 0.0, 0.0, 0.0])
     }
 
+    /// The output node, its input and the amount of the older input that goes over `key`.
+    fn older(&self, m: &Leaf<'a>, key: &str) -> Option<(&'a Node, &'static str, f32)> {
+        let i = OLDER.iter().position(|o| o.3 == key)?;
+        let (input, amount, ..) = OLDER[i];
+        let o = m.older[i].filter(|o| self.source(o, input).is_some())?;
+        Some((o, input, older_amount(o, amount)))
+    }
+
     /// What one material gives for `key`.
     fn one(
         &mut self,
-        p: &'a Node,
-        f: &Finish,
+        m: &Leaf<'a>,
         key: &'static str,
         reach: f32,
         skipped: &mut Vec<&'static str>,
     ) -> Option<Option<V>> {
+        let (p, f) = (m.node, m.fields);
         let has = match key {
-            "tint" => self.has(p, f, "tintDepth"),
-            _ => self.has(p, f, key),
+            "tint" => self.has(m, "tintDepth"),
+            _ => self.has(m, key),
         };
         if !has {
             return Some(match key {
@@ -528,6 +581,18 @@ impl<'a> Compiler<'a> {
             "height" | "normal" => [0.0; 4],
             _ => [principled_value(key, f); 4],
         };
+        // An older input goes over the material's own value, not over what its node drives, as the plain compile has it.
+        if let Some((o, input, amount)) = self.older(m, key) {
+            match self.input(o, input) {
+                Some(h) if key == "height" => return self.about_middle(h, amount).map(Some),
+                Some(v) => {
+                    let (amount, own) = (self.konst([amount; 4])?, self.konst(own)?);
+                    return self.mix(amount, own, v).map(Some);
+                }
+                None if self.full => return None,
+                None => skipped.push(input),
+            }
+        }
         let v = match self.source(p, if key == "height" { "normal" } else { key }) {
             None => None,
             Some(src) => {
@@ -563,7 +628,7 @@ impl<'a> Compiler<'a> {
                 if self.value(v).is_some_and(|v| v[0] == 0.0) {
                     return Some(Some(v));
                 }
-                let base = self.one(p, f, "baseColor", reach, &mut vec![])??;
+                let base = self.one(m, "baseColor", reach, &mut vec![])??;
                 self.times(base, v)?
             }
             "subsurfaceRadius" => {
@@ -587,6 +652,10 @@ impl<'a> Compiler<'a> {
         } else {
             (self.input(p, "normal")?, param_default("bump", "strength") * param_default("bump", "distance"))
         };
+        self.about_middle(h, mm)
+    }
+
+    fn about_middle(&mut self, h: V, mm: f32) -> Option<V> {
         let middle = self.konst([-0.5; 4])?;
         let h = self.out(MATH, Some(h), Some(middle), [0.0; 4])?;
         let mm = self.konst([mm; 4])?;

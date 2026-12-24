@@ -273,3 +273,88 @@ fn a_preview_of_a_material_shows_its_color() {
     assert!(near(color("x", 0.25)[0], 0.75));
     assert!(near(color("n", 0.6)[1], 0.6), "other nodes preview as before");
 }
+
+/// A material as FundaCAD 1 stores one: its patterns go straight into the output, each with an amount.
+fn older(id: &str, extra: Vec<Value>, wires: Value) -> Value {
+    let mut nodes = vec![
+        json!({"id": "n", "type": "noise"}),
+        json!({"id": "c", "type": "ramp", "params": {"colorA": "#000000", "colorB": "#ffffff"}, "in": {"t": "n"}}),
+        json!({"id": "p", "type": "principled"}),
+        json!({"id": "out", "type": "output", "in": wires,
+               "params": {"colorAmount": 0.5, "roughAmount": 0.25, "bumpAmount": 0.4}}),
+    ];
+    nodes.extend(extra);
+    json!({"id": id, "name": id, "color": "#ff0000", "roughness": 0.2,
+           "surfaceGraph": {"nodes": nodes, "output": "out"}})
+}
+
+fn wood() -> Value {
+    older("wood", vec![], json!({"surface": "p", "color": "c", "roughness": "n", "bump": "n"}))
+}
+
+#[test]
+fn a_node_that_feeds_nothing_leaves_the_outputs_older_inputs_drawn() {
+    let before = finish_in(&wood(), &[red()]).unwrap();
+    assert!(!before.graph.is_empty());
+    let wires = &wood()["surfaceGraph"]["nodes"][3]["in"];
+    for extra in [library_node("l", "red"), json!({"id": "x", "type": MIX_MATERIALS})] {
+        let m = older("wood", vec![extra.clone()], wires.clone());
+        assert_eq!(finish_in(&m, &[red()]).unwrap(), before, "{extra}");
+        let mut loose = wires.clone();
+        loose.as_object_mut().unwrap().remove("surface");
+        let m = older("wood", vec![extra.clone()], loose);
+        assert_eq!(finish_in(&m, &[red()]).unwrap(), before, "{extra}, no surface");
+    }
+}
+
+#[test]
+fn the_outputs_older_inputs_come_along_with_a_material_brought_in() {
+    let lib = [wood(), red()];
+    let alone = finish_in(&wood(), &lib).unwrap();
+    assert_eq!(finish_in(&made("b", vec![library_node("l", "wood")], "l"), &lib).unwrap(), alone);
+    // No Material node stored, as the older editor left them out.
+    let mut bare = wood();
+    bare["surfaceGraph"]["nodes"].as_array_mut().unwrap().remove(2);
+    bare["surfaceGraph"]["nodes"][2]["in"].as_object_mut().unwrap().remove("surface");
+    assert_eq!(finish_in(&made("b", vec![library_node("l", "wood")], "l"), &[bare]).unwrap(), alone);
+}
+
+#[test]
+fn a_mix_blends_the_outputs_older_inputs_by_their_amounts() {
+    let f = finish_in(&mix_of("m", "wood", "blue", json!({}), 0.25), &[wood(), blue()]).unwrap();
+    for mask in [0.0, 0.5, 1.0] {
+        let got = run(&f.graph, mask);
+        let c = got[&(OUT_BASE as u32)];
+        // Half of the pattern over red, then a quarter of blue over that.
+        assert!(near(c[0], 0.75 * (0.5 + 0.5 * mask)) && near(c[1], 0.375 * mask), "{mask}: {c:?}");
+        assert!(near(c[2], 0.375 * mask + 0.25), "{mask}: {c:?}");
+        assert!(near(got[&(OUT_ROUGH as u32)][0], 0.75 * (0.15 + 0.25 * mask) + 0.2), "{mask}");
+        assert!(near(got[&(OUT_HEIGHT as u32)][0], 0.75 * 0.4 * (mask - 0.5)), "{mask}");
+    }
+}
+
+#[test]
+fn the_older_inputs_stay_on_the_materials_own_side_of_a_mix_and_else_cover_all_of_it() {
+    let mixed = |a: &str, t: f32| {
+        let x = json!({"id": "x", "type": MIX_MATERIALS, "in": {"a": a, "b": "l"}, "params": {"t": t}});
+        let extra = vec![library_node("k", "red"), library_node("l", "blue"), x];
+        finish_in(&older("m", extra, json!({"surface": "x", "roughness": "n"})), &[red(), blue()]).unwrap()
+    };
+    let rough = |f: &Finish, mask: f32| run(&f.graph, mask)[&(OUT_ROUGH as u32)][0];
+    assert_eq!(mixed("p", 1.0), own_finish(&blue()).unwrap(), "the other side is as it was");
+    let alone = older("alone", vec![], json!({"surface": "p", "roughness": "n"}));
+    assert_eq!(mixed("p", 0.0), finish_in(&alone, &[]).unwrap());
+    assert!(near(rough(&mixed("p", 0.5), 1.0), 0.5 * 0.4 + 0.5 * 0.8));
+    // Neither side is the material's own: a quarter of the pattern over both.
+    assert!(near(rough(&mixed("k", 0.5), 1.0), 0.75 * 0.5 + 0.25));
+}
+
+#[test]
+fn an_older_input_shows_in_the_look_and_the_preview_of_its_node() {
+    let x = json!({"id": "x", "type": MIX_MATERIALS, "in": {"a": "p", "b": "l"}});
+    let m = older("m", vec![library_node("l", "blue"), x], json!({"surface": "x", "color": "c"}));
+    let w = Whole::new("m", &Graph::of_material(&m), &own_finish(&m).unwrap(), &[blue()]);
+    assert!(!w.look("p").unwrap().graph.is_empty() && w.look("l").unwrap().graph.is_empty());
+    let c = run(&w.preview("p").unwrap(), 1.0)[&(OUT_BASE as u32)];
+    assert!(near(c[0], 1.0) && near(c[1], 0.5), "{c:?}");
+}

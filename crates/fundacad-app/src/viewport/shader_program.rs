@@ -280,10 +280,24 @@ const PARAMS: [Slot; 9] = [
     slot("coat", 8, (0.0, 1.0), 1.0),
 ];
 
+fn older_amount(o: &Node, key: &str) -> f32 {
+    o.number(key, 0.5).clamp(0.0, 1.0)
+}
+
 /// Whether the renderers draw what a link into the Material node's `key` input, or a mix's amount, carries.
 pub fn drawn(key: &str) -> bool {
     key == "normal" || key == "t" || DRAWN.iter().any(|d| d.0 == key) || PARAMS.iter().any(|p| p.key == key)
 }
+
+/// The Material Output's older inputs: each with its amount, its op and the input of the material it goes over.
+const OLDER: [(&str, &str, f32, &str); 3] = [
+    ("color", "colorAmount", OUT_BASE, "baseColor"),
+    ("roughness", "roughAmount", OUT_ROUGH, "roughness"),
+    ("bump", "bumpAmount", OUT_HEIGHT, "height"),
+];
+
+/// The output node that feeds each of [`OLDER`].
+type Older<'a> = [Option<&'a Node>; 3];
 
 type Wanted<'a> = (&'static str, f32, Sink<'a>, [f32; 4]);
 
@@ -616,18 +630,16 @@ impl<'a> Compiler<'a> {
         if let Some(p) = self.source(o, "surface").filter(|p| p.kind == PRINCIPLED) {
             out = self.material_sinks(p, skipped);
         }
-        for (key, amount, op) in [
-            ("color", "colorAmount", OUT_BASE),
-            ("roughness", "roughAmount", OUT_ROUGH),
-            ("bump", "bumpAmount", OUT_HEIGHT),
-        ] {
-            if self.source(o, key).is_none() {
-                continue;
-            }
-            let a = o.number(amount, 0.5).clamp(0.0, 1.0);
-            out.push((key, op, Sink::Input(o, key), [a, 1.0, 0.0, 0.0]));
-        }
+        out.extend(self.older_sinks([Some(o); 3]));
         out
+    }
+
+    fn older_sinks(&self, older: Older<'a>) -> Vec<Wanted<'a>> {
+        let fed = OLDER.iter().zip(older).filter_map(|((key, amount, op, _), o)| {
+            let o = o.filter(|o| self.source(o, key).is_some())?;
+            Some((*key, *op, Sink::Input(o, key), [older_amount(o, amount), 1.0, 0.0, 0.0]))
+        });
+        fed.collect()
     }
 
     /// What the Material node `p` takes from the graph.
