@@ -336,7 +336,8 @@ pub(crate) fn glass_depth(format: wgpu::TextureFormat) -> wgpu::DepthStencilStat
     }
 }
 
-/// The studio module's pieces the glass pipelines share.
+/// The studio module's pieces the glass and wear pipelines share.
+#[derive(Clone, Copy)]
 pub struct Shared<'a> {
     pub module: &'a wgpu::ShaderModule,
     pub main: &'a wgpu::BindGroupLayout,

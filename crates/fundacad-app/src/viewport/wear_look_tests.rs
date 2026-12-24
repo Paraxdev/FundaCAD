@@ -203,6 +203,40 @@ fn cells_and_the_tree_give_one_picture() {
 }
 
 #[test]
+#[ignore = "needs a GPU, set FUNDA_GLASS_SHOTS for the pictures"]
+fn the_map_shows_the_wear_the_bodies_work_out_themselves() {
+    set_sketch_flat(true);
+    let at = (900, 540);
+    let (mut map, mut own, mut scene) = (renderer(), renderer(), Scene::default());
+    let aspect = at.0 as f32 / at.1 as f32;
+    let mut cases = worn_cases(aspect);
+    let mut bumpy = painted();
+    bumpy.graph = finish(serde_json::json!({"id": "m", "color": "#2f5f8f", "wearAmount": 0.6, "wearWidth": 1.5,
+        "surfaceGraph": {"nodes": [{"id": "n", "type": "noise", "params": {"scale": 3}},
+            {"id": "u", "type": "bump", "in": {"height": "n"}, "params": {"strength": 1, "distance": 1}},
+            {"id": "b", "type": "principled", "in": {"normal": "u", "roughness": "n"}},
+            {"id": "o", "type": "output", "in": {"surface": "b"}}], "output": "o"}}))
+    .graph;
+    cases.push(one("bumpy", bracket(), bumpy, aspect));
+    let mut two = one("beside a plain body", bracket(), painted(), aspect);
+    two.bodies.push((Arc::new(gear(14, 26.0)), finish(serde_json::json!({"id": "p", "color": "#c03010"}))));
+    cases.push(two);
+    for c in cases {
+        let a = shown((&mut map, &mut scene), &c, at);
+        shown((&mut own, &mut scene), &c, at);
+        own.studio.as_mut().expect("a studio").wear_map_mut().off = true;
+        let b = shown((&mut own, &mut scene), &c, at);
+        keep(&format!("map-{}", c.name), &a, at);
+        keep(&format!("own-{}", c.name), &b, at);
+        let off = a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) > 6)).count();
+        let tile = change(&a, &b, at).into_iter().fold(0.0f32, |m, d| m.max(d.abs()));
+        println!("{}: {off} pixels differ, the most a tile does is {tile:.2}", c.name);
+        assert!(off < a.len() / 4 / 200 && tile < 2.0, "{}: {off} pixels, {tile}", c.name);
+    }
+    set_sketch_flat(false);
+}
+
+#[test]
 #[ignore = "needs a GPU"]
 fn the_wear_timing() {
     set_sketch_flat(true);
@@ -221,7 +255,8 @@ fn the_wear_timing() {
         let began = std::time::Instant::now();
         let rows = fundacad_tracer::wear::field(&feed::mesh_of(&c.bodies[0].0, &[])).len();
         let read = began.elapsed().as_secs_f32() * 1e3;
-        let mut ms = |f: Finish| {
+        let mut ms = |f: Finish, off: bool| {
+            r.studio.as_mut().expect("a studio").wear_map_mut().off = off;
             let mut look = overlay(&c, Refraction::Full);
             look.materials = vec![material::gpu(Some(&f))];
             look.graphs = vec![f.graph];
@@ -232,16 +267,23 @@ fn the_wear_timing() {
             };
             let mut all: Vec<f64> = (0..24).map(|_| one()).skip(4).collect();
             all.sort_by(f64::total_cmp);
-            all[all.len() / 4] / f64::from(crate::viewport::jitter::FRAMES)
+            let frames = f64::from(crate::viewport::jitter::FRAMES);
+            crate::viewport::pass_time::start(&clock.device, &clock.queue);
+            r.picture(&scene, &c.cam, &look, px);
+            for (part, ms) in crate::viewport::pass_time::take(&clock.device, &clock.queue) {
+                println!("    {:6.2}  {part}", ms / frames);
+            }
+            all[all.len() / 4] / frames
         };
-        let plain = ms(Finish { graph: Default::default(), ..painted() });
-        let (noise, worn) = (ms(noisy()), ms(painted()));
+        let plain = ms(Finish { graph: Default::default(), ..painted() }, false);
+        let (noise, worn, own) = (ms(noisy(), false), ms(painted(), false), ms(painted(), true));
         println!(
-            "{name}: {} edges, {rows} rows {} KB read in {read:.1} ms, frame {plain:.2} ms plain, a noise +{:.2}, wear +{:.2}",
+            "{name}: {} edges, {rows} rows {} KB read in {read:.1} ms, frame {plain:.2} ms plain, a noise +{:.2}, wear +{:.2}, without the map +{:.2}",
             outer.len() + inner.len(),
             rows * 16 / 1024,
             noise - plain,
-            worn - plain
+            worn - plain,
+            own - plain
         );
     }
     set_sketch_flat(false);

@@ -132,6 +132,7 @@ pub struct StudioGpu {
     glass_light: wgpu::RenderPipeline,
     floor: wgpu::RenderPipeline,
     refract: super::refract::RefractGpu,
+    wear_map: super::wear_map::WearMap,
     /// None when FUNDACAD_REALTIME_AO=0, so a GPU that cannot draw its float buffers never builds them.
     ao: Option<super::ao::AoGpu>,
     ao_open: wgpu::TextureView,
@@ -680,19 +681,18 @@ impl StudioGpu {
             Some(wgpu::BlendState::ALPHA_BLENDING),
         );
 
-        let refract = super::refract::RefractGpu::new(
-            device,
-            super::refract::Shared {
-                module: &module,
-                main,
-                body,
-                studio: &layout,
-                body_buffers: &body_buffers,
-                format: targets.format,
-                depth: targets.depth,
-                samples: targets.samples,
-            },
-        );
+        let shared = super::refract::Shared {
+            module: &module,
+            main,
+            body,
+            studio: &layout,
+            body_buffers: &body_buffers,
+            format: targets.format,
+            depth: targets.depth,
+            samples: targets.samples,
+        };
+        let refract = super::refract::RefractGpu::new(device, shared);
+        let wear_map = super::wear_map::WearMap::new(device, shared);
 
         let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let no_map = square(device, "studio no key map", 1, MAP_DEPTH, wgpu::TextureUsages::TEXTURE_BINDING);
@@ -846,6 +846,7 @@ impl StudioGpu {
             glass_light,
             floor,
             refract,
+            wear_map,
             ao,
             ao_open,
             no_map,
@@ -1268,16 +1269,18 @@ impl StudioGpu {
         }
     }
 
-    /// The floor's mirror, drawn with `main` as the mirrored camera's group 0 bytes.
+    /// The floor's mirror, drawn with `main` as the mirrored camera's group 0 bytes. `ahead` encodes what it reads, that
+    /// group 0 given, `draw` is given the bodies' pipeline.
     pub fn mirror(
         &self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         main: &[u8],
-        draw: impl Fn(&mut wgpu::RenderPass<'_>),
+        ahead: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::BindGroup),
+        draw: impl Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline),
     ) {
         if let Some(r) = &self.reflect {
-            r.mirror(queue, encoder, main, &self.mirror_group, draw);
+            r.mirror(queue, encoder, main, &self.mirror_group, ahead, draw);
         }
     }
 
@@ -1341,6 +1344,14 @@ impl StudioGpu {
 
     pub fn glass_light(&self) -> &wgpu::RenderPipeline {
         &self.glass_light
+    }
+
+    pub fn wear_map(&self) -> &super::wear_map::WearMap {
+        &self.wear_map
+    }
+
+    pub fn wear_map_mut(&mut self) -> &mut super::wear_map::WearMap {
+        &mut self.wear_map
     }
 
     pub fn refract(&self) -> &super::refract::RefractGpu {

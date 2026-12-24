@@ -15,6 +15,7 @@ use super::highlight;
 use super::look::{self, Look};
 use super::refract::FALLBACK_THICKNESS;
 use super::scene::{Body, Scene, Vertex};
+use super::wear_map::Eye;
 
 const SAMPLES: u32 = 4;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
@@ -131,10 +132,10 @@ fn mirrored(u: &Uniforms, z: f32) -> Uniforms {
 }
 
 /// A frame's reflections: the march's view when the history and prepass are there to march, and the catcher floor's
-/// height when it mirrors the model.
+/// height when it mirrors the model, with the mirror's size.
 struct Reflections {
     march: Option<super::reflect::View>,
-    mirror: Option<f32>,
+    mirror: Option<(f32, (u32, u32))>,
     gain: f32,
 }
 
@@ -294,6 +295,7 @@ pub(crate) fn studio_source_with(area_lights: bool) -> String {
     let parts = [
         include_str!("shader.wgsl"),
         include_str!("studio.wgsl"),
+        include_str!("wear_map.wgsl"),
         walk,
         area,
         include_str!("hdr.wgsl"),
@@ -333,7 +335,7 @@ struct BodyUniforms {
     /// The material graph's program, [`super::shader_program`].
     graph: [[f32; 4]; super::shader_program::LEN],
     /// x: where the body's edges start in [`super::edge_rows`], y and z: how far the program looks for outer and inner
-    /// ones, 0 without them, w: the revision of the rows.
+    /// ones, 0 without them, w: [`super::wear_map::number`].
     wear: [f32; 4],
 }
 
@@ -499,6 +501,10 @@ struct Prepared {
     glowing: Vec<bool>,
     /// Per body, its draws by uniform slot and whether that slot's material is see through.
     draws: Vec<Vec<(usize, std::ops::Range<u32>, bool)>>,
+    /// The solid draws that wear, by body and uniform slot, and the body's box as it stands.
+    wearing: Vec<(usize, usize, (Vec3, Vec3))>,
+    /// The camera and the frame's size in device pixels.
+    view: (Mat4, (u32, u32)),
 }
 
 /// Stands for every face of the body in a hover's face slot.
@@ -999,7 +1005,7 @@ pub struct Renderer {
     traced: bool,
     over_trace: Option<super::over_trace::OverTrace>,
     layout: wgpu::BindGroupLayout,
-    studio: Option<super::shadow::StudioGpu>,
+    pub(super) studio: Option<super::shadow::StudioGpu>,
     emitters: Boxes,
     env_pending: bool,
     env_backdrop: Option<super::env_backdrop::EnvBackdrop>,
@@ -1809,17 +1815,19 @@ impl Renderer {
                     overlay.materials.get(i).copied().unwrap_or([[0.0; 4]; 6]);
                 let offset = moved.extend(i as f32).into();
                 let edge_base = self.edge_rows.base(&gpu.source).filter(|_| studio);
-                let revision = self.edge_rows.revision as f32;
-                let wear = |p: &super::shader_program::Program| match edge_base
+                let revision = self.edge_rows.revision;
+                let wear = |p: &super::shader_program::Program, slot: usize| match edge_base
                     .map(|b| (b, fundacad_tracer::wear::reach(p.used())))
                 {
-                    Some((b, [outer, inner])) if outer + inner > 0.0 => [b as f32, outer, inner, revision],
+                    Some((b, [outer, inner])) if outer + inner > 0.0 => {
+                        [b as f32, outer, inner, super::wear_map::number(revision, slot)]
+                    }
                     _ => [0.0; 4],
                 };
                 // A wearing body's graph is read in the body's own place, studio.wgsl's graph_at.
                 let picture_box = |w: [f32; 4]| stretched(if w[1] + w[2] > 0.0 { gpu.bounds } else { bounds }, moved);
                 let graph = overlay.graphs.get(i).copied().unwrap_or_default();
-                let worn_edges = wear(&graph);
+                let worn_edges = wear(&graph, i);
                 let u = BodyUniforms {
                     offset,
                     hover,
@@ -1844,7 +1852,7 @@ impl Renderer {
                     worn.zip(&face_slots[i]).enumerate()
                 {
                     let graph = graphs.get(k).copied().unwrap_or_default();
-                    let worn_edges = wear(&graph);
+                    let worn_edges = wear(&graph, *slot);
                     let u = BodyUniforms {
                         graph: graph.placed(picture_box(worn_edges)).0,
                         wear: worn_edges,
@@ -1894,7 +1902,7 @@ impl Renderer {
         } else {
             (0..self.bodies.len()).collect()
         };
-        let draws = self
+        let draws: Vec<Vec<_>> = self
             .bodies
             .iter()
             .enumerate()
@@ -1908,6 +1916,7 @@ impl Renderer {
                     .collect()
             })
             .collect();
+        let wearing = self.wearing(overlay, &draws);
         let frame = Prepared {
             datums,
             sketch_grid,
@@ -1922,6 +1931,8 @@ impl Renderer {
             capped,
             glowing,
             draws,
+            wearing,
+            view: (view_proj, (size.width.0.max(1) as u32, size.height.0.max(1) as u32)),
         };
         let refraction = overlay
             .look
@@ -2018,7 +2029,7 @@ impl Renderer {
                         &mut own,
                         (key, grid, size),
                         |vp, eye| bytemuck::bytes_of(&probe_camera(&uniforms, vp, eye)).to_vec(),
-                        |pass| self.record_solid(pass, overlay, &frame),
+                        |pass| self.record_solid(pass, overlay, &frame, None),
                     );
                     self.queue.submit(Some(own.finish()));
                     // A picture has no later frames, so it bakes the whole volume now.
@@ -2120,7 +2131,9 @@ impl Renderer {
                     thickness: diagonal * super::reflect::THICKNESS,
                 }
             }),
-            mirror: floor.and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi)).map(|f| f.z),
+            mirror: floor
+                .and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi))
+                .map(|f| (f.z, super::reflect::mirror_size(device_size))),
             gain: uniforms.light[0],
         };
         let gather =
@@ -2137,9 +2150,15 @@ impl Renderer {
             studio.reflect_resize(
                 &self.device,
                 reflections.march.map(|_| super::ao::buffer_size(device_size)),
-                reflections.mirror.map(|_| super::reflect::mirror_size(device_size)),
+                reflections.mirror.map(|(_, size)| size),
                 std::mem::size_of::<Uniforms>(),
             );
+        }
+        if let Some(studio) = self.studio.as_mut() {
+            let wears = !frame.wearing.is_empty();
+            let mirror = reflections.mirror.filter(|_| wears).map(|(_, size)| size);
+            studio.wear_map_mut().resize(&self.device, Eye::Camera, wears.then_some(device_size));
+            studio.wear_map_mut().resize(&self.device, Eye::Floor, mirror);
         }
         let targets = self.targets.as_ref().expect("targets were just ensured");
         let scene_target = bloom_scene.as_ref().unwrap_or(&targets.resolve);
@@ -2158,7 +2177,7 @@ impl Renderer {
             let view = ao_view(camera, projection, view_proj, device_size, self.model_bounds());
             let draw = |pass: &mut wgpu::RenderPass<'_>| {
                 pass.set_bind_group(0, &self.bind_group, &[]);
-                self.record_solid(pass, overlay, &frame);
+                self.record_solid(pass, overlay, &frame, None);
             };
             let (last, earlier) = ao_step.split_last().expect("not empty");
             // Each blend writes its own uniforms, so all but the last go in submits of their own.
@@ -2290,13 +2309,17 @@ impl Renderer {
             self.draw_depth(encoder, overlay, frame);
             super::pass_time::mark(encoder, "depth fill");
         }
+        if !frame.wearing.is_empty() {
+            self.draw_wear_map(encoder, frame, (Eye::Camera, &self.bind_group), frame.view.0, frame.view.1);
+            super::pass_time::mark(encoder, "wear");
+        }
         for (k, stage) in stages.iter().enumerate() {
             if *stage == Stage::Glass {
                 let refract = self.studio.as_ref().expect("refraction needs the studio").refract();
                 refract.copy(&self.device, encoder, scene_target);
                 if let Some(mut pass) = refract.begin_solids(encoder) {
                     pass.set_bind_group(0, &self.bind_group, &[]);
-                    self.record_solid(&mut pass, overlay, frame);
+                    self.record_solid(&mut pass, overlay, frame, None);
                 }
                 let triangles = self.glass_draws(overlay, frame).map(|(_, _, r)| r.len() as u32 / 3).sum();
                 let studio = self.studio.as_ref().expect("refraction needs the studio");
@@ -2476,6 +2499,76 @@ impl Renderer {
         self.draw_caps(&mut pass, f, group, (&p.depth[1], &p.depth[2]));
     }
 
+    /// The solid draws whose look the wear map holds this frame. A section cut discards, which the map does not.
+    fn wearing(
+        &self,
+        overlay: &Overlay,
+        draws: &[Vec<(usize, std::ops::Range<u32>, bool)>],
+    ) -> Vec<(usize, usize, (Vec3, Vec3))> {
+        let on = overlay.look.studio.is_some() && !self.traced && self.studio().is_some_and(|s| s.wear_map().ready());
+        if !on || overlay.clip.is_some() {
+            return Vec::new();
+        }
+        let at = |slot: usize| self.body_stride as usize * slot + std::mem::offset_of!(BodyUniforms, wear);
+        let wears = |slot: usize| {
+            let w: [f32; 4] = bytemuck::pod_read_unaligned(&self.body_uniform_bytes[at(slot)..at(slot) + 16]);
+            w[1] + w[2] > 0.0
+        };
+        let mut out = Vec::new();
+        for (i, body) in self.bodies.iter().enumerate().filter(|(i, b)| b.index_count > 0 && !overlay.unseen(*i)) {
+            let carry = overlay.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+            let bounds = carry.map_or(body.bounds, |m| placed(body.bounds, m));
+            let bounds = stretched(bounds, overlay.stretch.filter(|(b, _)| *b == i).map_or(Vec3::ZERO, |(_, o)| o));
+            let solid = draws[i].iter().filter(|(slot, _, glass)| !glass && wears(*slot));
+            out.extend(solid.map(|(slot, _, _)| (i, *slot, bounds)));
+        }
+        out
+    }
+
+    /// The wear map of `eye`, whose camera is `view_proj` with `main` as its group 0, over `size` pixels.
+    fn draw_wear_map(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        f: &Prepared,
+        (eye, main): (Eye, &wgpu::BindGroup),
+        view_proj: Mat4,
+        size: (u32, u32),
+    ) {
+        let (Some(studio), Some((_, group, _))) = (self.studio(), &self.body_uniforms) else { return };
+        let bind = |pass: &mut wgpu::RenderPass<'_>, slot: usize| {
+            pass.set_bind_group(1, group, &[(self.body_stride * slot as u64) as u32]);
+        };
+        studio.wear_map().encode(
+            encoder,
+            eye,
+            |pass| {
+                pass.set_bind_group(0, main, &[]);
+                studio.bind(pass);
+                for &(i, slot, _) in &f.wearing {
+                    let body = &self.bodies[i];
+                    pass.set_vertex_buffer(0, body.vertices.slice(..));
+                    pass.set_vertex_buffer(1, body.mask.slice(..));
+                    pass.set_vertex_buffer(2, body.selected.slice(..));
+                    pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    bind(pass, slot);
+                    for (_, range, _) in f.draws[i].iter().filter(|d| d.0 == slot) {
+                        pass.draw_indexed(range.clone(), 0, 0..1);
+                    }
+                }
+            },
+            |pass| {
+                pass.set_bind_group(0, main, &[]);
+                studio.bind(pass);
+                for &(_, slot, bounds) in &f.wearing {
+                    let Some([x, y, w, h]) = super::wear_map::rect(view_proj, bounds, size) else { continue };
+                    bind(pass, slot);
+                    pass.set_scissor_rect(x, y, w, h);
+                    pass.draw(0..3, 0..1);
+                }
+            },
+        );
+    }
+
     /// Whether an overlay drawn over the history tests against the scene's depth.
     fn overlays_read_depth(&self, overlay: &Overlay, f: &Prepared, refracts: bool) -> bool {
         let lines = (overlay.look.wire() || overlay.edges) && self.bodies.iter().any(|b| b.edge_count > 0);
@@ -2518,7 +2611,15 @@ impl Renderer {
     }
 
     /// The solid bodies with each draw's group 1, for a pass that binds its own groups 0 and 2.
-    fn record_solid(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared) {
+    /// The solid bodies in the pipeline bound, or in the floor's mirror with its pipeline `floor`.
+    fn record_solid(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        overlay: &Overlay,
+        f: &Prepared,
+        floor: Option<&wgpu::RenderPipeline>,
+    ) {
+        let mapped = floor.zip(self.studio()).filter(|_| !f.wearing.is_empty());
         let Some((_, group, _)) = &self.body_uniforms else { return };
         for (i, body) in self.bodies.iter().enumerate() {
             if body.index_count == 0 || overlay.unseen(i) {
@@ -2529,6 +2630,11 @@ impl Renderer {
             pass.set_vertex_buffer(2, body.selected.slice(..));
             pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
             for (slot, range, _) in f.draws[i].iter().filter(|(_, _, glass)| !glass) {
+                if let Some((plain, s)) = mapped {
+                    let wears = f.wearing.iter().any(|w| w.1 == *slot);
+                    let worn = wears.then(|| s.wear_map().bodies(pass, Eye::Floor)).flatten();
+                    pass.set_pipeline(worn.unwrap_or(plain));
+                }
                 pass.set_bind_group(1, group, &[(self.body_stride * *slot as u64) as u32]);
                 pass.draw_indexed(range.clone(), 0, 0..1);
             }
@@ -2569,10 +2675,16 @@ impl Renderer {
         }
         super::pass_time::mark(encoder, "reflections");
         match plan.mirror {
-            Some(z) => {
+            Some((z, mirror_size)) => {
                 let main = mirrored(scene, z);
-                studio.mirror(&self.queue, encoder, bytemuck::bytes_of(&main), |pass| {
-                    self.record_solid(pass, overlay, f)
+                let ahead = |encoder: &mut wgpu::CommandEncoder, group: &wgpu::BindGroup| {
+                    if !f.wearing.is_empty() {
+                        let view_proj = Mat4::from_cols_array_2d(&main.view_proj);
+                        self.draw_wear_map(encoder, f, (Eye::Floor, group), view_proj, mirror_size);
+                    }
+                };
+                studio.mirror(&self.queue, encoder, bytemuck::bytes_of(&main), ahead, |pass, plain| {
+                    self.record_solid(pass, overlay, f, Some(plain))
                 });
             }
             None => r.clear(encoder, false, true),
@@ -2747,7 +2859,17 @@ impl Renderer {
                 pass.set_vertex_buffer(1, body.mask.slice(..));
                 pass.set_vertex_buffer(2, body.selected.slice(..));
                 pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+                let mapped = studio.filter(|_| draw == Draw::Shaded && f.wearing.iter().any(|w| w.0 == i));
                 for (slot, range) in parts(i, draw != Draw::Shaded) {
+                    if let Some(s) = mapped {
+                        let worn = f
+                            .wearing
+                            .iter()
+                            .any(|w| w.1 == slot)
+                            .then(|| s.wear_map().bodies(pass, Eye::Camera))
+                            .flatten();
+                        pass.set_pipeline(worn.unwrap_or(pipeline));
+                    }
                     pass.set_bind_group(1, group, &[(self.body_stride * slot as u64) as u32]);
                     pass.draw_indexed(range, 0, 0..1);
                 }

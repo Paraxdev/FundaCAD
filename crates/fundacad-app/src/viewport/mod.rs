@@ -200,6 +200,7 @@ mod view_step;
 mod views;
 mod visible;
 pub mod wear;
+mod wear_map;
 mod wire;
 
 pub use sketching::install as install_sketch;

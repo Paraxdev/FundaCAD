@@ -506,7 +506,9 @@ fn surface_at(world: vec3<f32>, raw: vec3<f32>, v: vec3<f32>, foot: vec3<f32>) -
     s.metal = body.finish.x;
     s.rough = body.finish.y;
     s.coat = body.finish.w;
-    if (body.graph[0].x > 0.0) {
+    if (g_wear_kept) {
+      s = wear_worn(s);
+    } else if (body.graph[0].x > 0.0) {
       let at = graph_at(world, n, v, true);
       let go = graph_surface(at.p, at.n, at.v);
       s.base = mix(s.base, go.base.rgb, go.base.w);
@@ -628,12 +630,17 @@ fn studio_colour(in: Varying, foot: vec3<f32>) -> vec4<f32> {
   return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy), ssr_at(in.clip.xy), bounce_at(in.clip.xy)))), 1.0);
 }
 
-// reflect.rs: the floor's mirror. A part under the floor would show in it as a copy standing above.
+// A part under the floor would show in its mirror as a copy standing above.
+fn under_floor(world: vec3<f32>) -> bool {
+  return world.z < studio.floor.z - 1e-4 * studio.floor.w;
+}
+
+// reflect.rs: the floor's mirror.
 @fragment
 fn fs_mirror(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
   g_foot = graph_foot(in.world);
-  if (in.world.z < studio.floor.z - 1e-4 * studio.floor.w || (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world))) {
+  if (under_floor(in.world) || (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world))) {
     discard;
   }
   return studio_colour(in, foot);

@@ -45,8 +45,8 @@ struct Body {
   place: array<vec4<f32>, 3>,
   // the material graph's program, graph.wgsl
   graph: array<vec4<f32>, 66>,
-  // x: where the body's edges start in edge_map, y and z: how far the program looks for outer and inner ones, w: the
-  // map's revision
+  // x: where the body's edges start in edge_map, y and z: how far the program looks for outer and inner ones, w: a
+  // number no other draw has, which changes with the map
   wear: vec4<f32>,
 }
 
