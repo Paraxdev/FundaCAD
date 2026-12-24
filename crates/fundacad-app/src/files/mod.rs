@@ -274,7 +274,8 @@ impl Files {
         let Some(picture) = self.viewport.update(cx, |v, _| v.thumbnail()) else { return };
         cx.spawn(async move |_, cx| {
             let at = path.clone();
-            match cx.background_spawn(async move { crate::home::thumbs::store(&at, taken, picture) }).await {
+            let store = async move { crate::home::thumbs::store(&at, taken, picture) };
+            match cx.background_executor().spawn_with_priority(gpui::Priority::Low, store).await {
                 Ok(()) => cx.update(|cx| crate::home::picture_stored(cx, &path)),
                 Err(e) => log::warn!("the Home picture of {} was not stored: {e}", path.display()),
             }
@@ -708,6 +709,8 @@ pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) ->
                     files.update(cx, |f, _| f.closing = true);
                     window.remove_window();
                 });
+            } else {
+                let _ = cx.update(|_, cx| cx.cancel_quit());
             }
         })
         .detach();

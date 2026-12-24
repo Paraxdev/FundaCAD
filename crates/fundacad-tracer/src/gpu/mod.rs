@@ -42,6 +42,12 @@ pub struct TracerOptions {
     pub software: bool,
     /// Only the system's software adapter (WARP, llvmpipe), on the software path.
     pub cpu: bool,
+    /// Only adapters with this in their name, for benches and tests.
+    pub adapter: Option<&'static str>,
+    /// Copies uploads through staging buffers even where the GPU shares the CPU's memory.
+    pub staged: bool,
+    /// Keeps the denoise in full floats even where the GPU has half ones.
+    pub full: bool,
 }
 
 impl Default for TracerOptions {
@@ -52,6 +58,9 @@ impl Default for TracerOptions {
             backends: wgpu::Backends::VULKAN | wgpu::Backends::DX12 | wgpu::Backends::METAL,
             software: false,
             cpu: false,
+            adapter: None,
+            staged: false,
+            full: false,
         }
     }
 }
@@ -295,14 +304,37 @@ pub(crate) fn bytes<T: Copy>(v: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
 }
 
-fn buffer(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
+/// MAPPABLE_PRIMARY_BUFFERS where the GPU has no memory of its own: `buffer` then writes the GPU's copy in place.
+/// On a discrete GPU a mappable buffer sits behind the bus and slows every read down.
+fn sharing(features: wgpu::Features, device_type: wgpu::DeviceType) -> wgpu::Features {
+    match device_type {
+        wgpu::DeviceType::IntegratedGpu => features & wgpu::Features::MAPPABLE_PRIMARY_BUFFERS,
+        _ => wgpu::Features::empty(),
+    }
+}
+
+pub(crate) fn buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    data: &[u8],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let direct = !data.is_empty() && device.features().contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS);
     let b = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: (data.len() as u64).max(16).next_multiple_of(16),
-        usage,
-        mapped_at_creation: false,
+        usage: if direct { usage | wgpu::BufferUsages::MAP_WRITE } else { usage },
+        mapped_at_creation: direct,
     });
-    queue.write_buffer(&b, 0, data);
+    if direct {
+        // Only a buffer the device refused has no range, its error is already on the way to the tracer's fault.
+        if let Ok(mut to) = b.get_mapped_range_mut(..data.len() as u64) {
+            to.copy_from_slice(data);
+        }
+        b.unmap();
+    } else {
+        queue.write_buffer(&b, 0, data);
+    }
     b
 }
 
@@ -528,6 +560,7 @@ impl Tracer {
             software_adapter(opts.backends)?
         } else {
             let mut adapters = enumerate(opts.backends);
+            adapters.retain(|a| opts.adapter.is_none_or(|n| a.get_info().name.contains(n)));
             let allow_cpu = std::env::var_os("FUNDACAD_TRACER_ALLOW_CPU").is_some();
             let found: Vec<Candidate> = adapters.iter().map(Candidate::of).collect();
             adapters.swap_remove(choose(&found, allow_cpu)?)
@@ -538,12 +571,16 @@ impl Tracer {
         let timestamps =
             if profiled { adapter.features() & wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() };
         let info = adapter.get_info();
+        let shared = if opts.staged { wgpu::Features::empty() } else { sharing(adapter.features(), info.device_type) };
+        let half = if opts.full { wgpu::Features::empty() } else { adapter.features() & wgpu::Features::SHADER_F16 };
         // Default limits leave every acceleration structure limit at 0 and
         // allow 8 storage buffers where the software path binds 11, so the
         // device takes the adapter's own.
         let (device, queue) = futures_executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("fundacad-tracer"),
             required_features: timestamps
+                | shared
+                | half
                 | if hw { wgpu::Features::EXPERIMENTAL_RAY_QUERY } else { wgpu::Features::empty() },
             required_limits: adapter.limits(),
             experimental_features: if hw {
@@ -1162,3 +1199,7 @@ mod tests {
         assert_eq!(t.frame(48, 32, Duration::ZERO), plain);
     }
 }
+
+#[cfg(test)]
+#[path = "memory_tests.rs"]
+mod memory_tests;

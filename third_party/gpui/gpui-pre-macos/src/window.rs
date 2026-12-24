@@ -1,5 +1,6 @@
 // Modified by FundaCAD: windows draw through MacRenderer, paced by a CVDisplayLink under wgpu, and a frame that did not
 // reach the screen is asked for again.
+// Modified by FundaCAD: activating a minimized window brings it back from the Dock.
 use crate::{
     BoolExt, MacDisplay, MacRenderer, MetalFrames, MissedFrame, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
     TISGetInputSourceProperty, WindowFrameSource, events::platform_input_from_native,
@@ -1868,6 +1869,9 @@ impl PlatformWindow for MacWindow {
                     if !window.isVisible() {
                         let view = unsafe { &*view.cast::<NSView>() };
                         view.setNeedsDisplay(true);
+                    }
+                    if window.isMiniaturized() {
+                        window.deminiaturize(None);
                     }
                     window.makeKeyAndOrderFront(None);
                 }
