@@ -45,11 +45,13 @@ The picture is kept inside the .funda file and in an exported material library. 
 1. On the Material tab, press Mix with… and pick the second material. The node editor shows it as a Mix materials node with a Library material node wired into B.
 2. Wire a pattern or a picture into Amount. 0 shows A and 1 shows B.
 
+Chipped paint on steel and Dusty plastic in the library are made this way, open one to see how.
+
 The Material tab lists A, B and Amount. Choose… swaps the material and Open goes to it. A mix can feed another mix, and with one side unplugged the other shows alone.
 
 A Library material follows every edit of the material it names. A material made with yours is refused, since it would hold itself. If the original is deleted, the node keeps its last look and shows a warning.
 
-Colors, relief and every other input blend. Path traced sends each light path through glass or solid by chance, Realtime blends the two.
+Colors, relief and every other input blend. Path traced sends each light path through glass or solid by chance, Realtime blends the two, and the outlines of parts behind the glass show through its solid areas too.
 
 ## Drive glass and glow
 

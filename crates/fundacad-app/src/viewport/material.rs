@@ -17,7 +17,7 @@ pub type Doc = Map<String, Value>;
 pub const LIBRARY_KEY: &str = "materials";
 /// Which starter set the stored library has had the chance to hold, so a starter deleted from it stays deleted.
 const SET_KEY: &str = "materialsSet";
-const STARTER_SET: u32 = 2;
+const STARTER_SET: u32 = 3;
 pub const ASSIGN_KEY: &str = "bodyMaterial";
 pub const FACE_KEY: &str = "faceMaterials";
 /// Where FundaCAD 1 last found each dressed face, kept by key beside [`FACE_KEY`].
@@ -229,7 +229,7 @@ const fn p(
     Preset { id, name, color, fields, extra: &[] }
 }
 
-pub const STARTER: [Preset; 33] = [
+pub const STARTER: [Preset; 35] = [
     p("m-aluminium", "Aluminium", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
     p("m-steel", "Steel", "#8f959b", &[("metalness", 0.95), ("roughness", 0.28)]),
     p("m-brass", "Brass", "#c9a227", &[("metalness", 0.9), ("roughness", 0.3)]),
@@ -309,6 +309,8 @@ pub const STARTER: [Preset; 33] = [
     p("m-cork", "Cork", "#a87b4f", &[("metalness", 0.0), ("roughness", 0.95)]),
     p("m-leather", "Leather, brown", "#64402a", &[("metalness", 0.0), ("roughness", 0.6)]),
     p("m-plastic-textured", "Plastic, textured", "#2a2b2d", &[("metalness", 0.02), ("roughness", 0.7)]),
+    p("m-paint-chipped", "Chipped paint on steel", "#1f5fa8", &[("metalness", 0.0), ("roughness", 0.35)]),
+    p("m-plastic-dusty", "Dusty plastic", "#26384a", &[("metalness", 0.02), ("roughness", 0.32)]),
 ];
 
 fn number(v: f64) -> Value {
@@ -355,26 +357,29 @@ pub fn starter_json() -> Vec<Value> {
     SET.get_or_init(|| STARTER.iter().map(Preset::to_json).collect()).clone()
 }
 
-/// How many starter rows the set had before it grew node graphs and the patterned materials.
-const PLAIN_STARTER_LEN: usize = 22;
+/// How many starter rows the set had before each time it grew: node graphs and patterned materials, then mixed ones.
+const STARTER_LENS: [usize; 2] = [22, 33];
 
 /// The starter set as documents saved before it had node graphs hold it, still read as the starter set.
 fn plain_starter_json() -> Vec<Value> {
-    STARTER[..PLAIN_STARTER_LEN].iter().map(Preset::plain_json).collect()
+    STARTER[..STARTER_LENS[0]].iter().map(Preset::plain_json).collect()
 }
 
-/// The stored library was written since the patterned materials joined the starter set.
-fn has_whole_set(doc: &Doc) -> bool {
-    doc.get(SET_KEY).and_then(Value::as_u64).is_some_and(|n| n >= STARTER_SET.into())
+/// The starter set the stored library was written with, 1 for one from before the mark.
+fn set_of(doc: &Doc) -> usize {
+    doc.get(SET_KEY).and_then(Value::as_u64).map_or(1, |n| (n as usize).max(1))
 }
 
-/// A library saved before the patterned materials, holding every old starter id and none of the new ones, gains
-/// the new ones after its own entries, which stay as stored.
-fn with_new_starters(mut list: Vec<Value>) -> Vec<Value> {
-    let holds = |id: &str| list.iter().any(|m| id_of(m) == Some(id));
-    let (old, new) = STARTER.split_at(PLAIN_STARTER_LEN);
-    if old.iter().all(|p| holds(p.id)) && !new.iter().any(|p| holds(p.id)) {
-        list.extend_from_slice(&starter_json()[PLAIN_STARTER_LEN..]);
+/// A library written with starter set `set`, holding every starter id of then and none of a later set, gains the
+/// later ones after its own entries, which stay as stored.
+fn with_new_starters(mut list: Vec<Value>, set: usize) -> Vec<Value> {
+    for (i, len) in STARTER_LENS.iter().enumerate().skip(set - 1) {
+        let holds = |id: &str| list.iter().any(|m| id_of(m) == Some(id));
+        let until = STARTER_LENS.get(i + 1).copied().unwrap_or(STARTER.len());
+        let new = *len..until;
+        if STARTER[..*len].iter().all(|p| holds(p.id)) && !STARTER[new.clone()].iter().any(|p| holds(p.id)) {
+            list.extend_from_slice(&starter_json()[new]);
+        }
     }
     list
 }
@@ -537,10 +542,8 @@ pub fn library(doc: Option<&Doc>) -> Vec<Value> {
     let list: Vec<Value> = held.into_iter().flatten().filter(|m| id_of(m).is_some()).cloned().collect();
     if list.is_empty() {
         starter_json()
-    } else if doc.is_some_and(has_whole_set) {
-        list
     } else {
-        with_new_starters(list)
+        with_new_starters(list, doc.map_or(1, set_of))
     }
 }
 
@@ -573,11 +576,9 @@ fn settle_library(doc: &mut Doc) {
         }
     }
     let worn = |k: &str| doc.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
-    let untouched = !has_whole_set(doc);
     let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| {
-        *l == starter_json()
-            || (untouched && *l == plain_starter_json())
-            || *l == with_new_starters(plain_starter_json())
+        let l = with_new_starters(l.clone(), set_of(doc));
+        l == starter_json() || l == with_new_starters(plain_starter_json(), 1)
     });
     if default && !(worn(ASSIGN_KEY) || worn(FACE_KEY)) {
         doc.remove(LIBRARY_KEY);
@@ -591,8 +592,8 @@ fn library_mut(doc: &mut Doc) -> &mut Vec<Value> {
     let held = doc.get(LIBRARY_KEY).and_then(Value::as_array);
     if !held.is_some_and(|l| l.iter().any(|m| id_of(m).is_some())) {
         doc.insert(LIBRARY_KEY.into(), Value::Array(starter_json()));
-    } else if let Some(list) = held.filter(|_| !has_whole_set(doc)).cloned() {
-        let grown = with_new_starters(list);
+    } else if let Some(list) = held.cloned() {
+        let grown = with_new_starters(list, set_of(doc));
         doc.insert(LIBRARY_KEY.into(), Value::Array(grown));
     }
     doc.insert(SET_KEY.into(), json!(STARTER_SET));

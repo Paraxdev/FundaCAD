@@ -2778,7 +2778,6 @@ fn face_runs(vertices: &[super::scene::Vertex], indices: &[u32]) -> Vec<(u32, st
 
 type Boxes = (u64, Vec<(usize, Vec<super::area_lights::Emitter>)>);
 
-/// The glowing bodies' boxes by body, built again only when the scene or what glows on it changed.
 fn graph_rows(device: &wgpu::Device, rows: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("viewport graph programs"),
@@ -2788,6 +2787,7 @@ fn graph_rows(device: &wgpu::Device, rows: usize) -> wgpu::Buffer {
     })
 }
 
+/// The glowing bodies' boxes by body, built again only when the scene or what glows on it changed.
 fn emitters_of(bodies: &[GpuBody], overlay: &Overlay, revision: u64, kept: Boxes) -> Boxes {
     use std::hash::{Hash, Hasher};
     let glow = |rows: &super::material::Rows| {

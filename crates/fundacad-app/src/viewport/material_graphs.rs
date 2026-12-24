@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 
-use super::shader_graph::{Graph, OUTPUT, PRINCIPLED};
+use super::shader_graph::{Graph, LIBRARY, MIX_MATERIALS, OUTPUT, PRINCIPLED};
 
 fn node(id: &str, kind: &str, params: Value, links: Value) -> Value {
     json!({"id": id, "type": kind, "params": params, "in": links})
@@ -38,6 +38,14 @@ fn bump(id: &str, height: &str, strength: f64, depth: f64) -> Value {
 fn graph(mut nodes: Vec<Value>, material: Value) -> Value {
     nodes.push(json!({"id": "bsdf", "type": PRINCIPLED, "in": material}));
     nodes.push(json!({"id": "out", "type": OUTPUT, "in": {"surface": "bsdf"}}));
+    let raw = json!({"nodes": nodes, "output": "out"});
+    Graph::of_json(&raw).map_or(raw, |g| g.to_json())
+}
+
+/// The node `a` with `b` over it where `t` is 1, both of `nodes` and each a material.
+fn over(mut nodes: Vec<Value>, a: &str, b: &str, t: &str) -> Value {
+    nodes.push(node("mix", MIX_MATERIALS, json!({}), json!({"a": a, "b": b, "t": t})));
+    nodes.push(node("out", OUTPUT, json!({}), json!({"surface": "mix"})));
     let raw = json!({"nodes": nodes, "output": "out"});
     Graph::of_json(&raw).map_or(raw, |g| g.to_json())
 }
@@ -237,6 +245,34 @@ pub fn starter_graph(id: &str) -> Option<Value> {
             json!({"baseColor": "tone", "roughness": "rough", "normal": "bump"}),
         ),
         "m-plastic-textured" => grained(0.3, 0.5, 0.02, 0.62, 0.78),
+        "m-paint-chipped" => over(
+            vec![
+                noise("chips", 12.0, 4.0, 0.6),
+                stops("bare", "chips", "0.55:#000000;0.57:#ffffff"),
+                stops("coat", "chips", "0.54:#ffffff;0.56:#000000"),
+                bump("rim", "coat", 0.6, 0.1),
+                node("bsdf", PRINCIPLED, json!({}), json!({"normal": "rim"})),
+                node("steel", LIBRARY, json!({"material": "m-steel"}), json!({})),
+            ],
+            "bsdf",
+            "steel",
+            "bare",
+        ),
+        "m-plastic-dusty" => over(
+            vec![
+                noise("patches", 28.0, 4.0, 0.5),
+                noise("specks", 0.8, 3.0, 0.7),
+                blend("lies", 0.3, "patches", "specks"),
+                stops("cover", "lies", "0.35:#4c4c4c;0.5:#6e6e6e;0.7:#a0a0a0"),
+                node("bsdf", PRINCIPLED, json!({}), json!({})),
+                node("tone", "rgb", json!({"color": "#a8a298"}), json!({})),
+                node("matte", "value", json!({"value": 0.95}), json!({})),
+                node("dust", PRINCIPLED, json!({}), json!({"baseColor": "tone", "roughness": "matte"})),
+            ],
+            "bsdf",
+            "dust",
+            "cover",
+        ),
         _ => return None,
     })
 }
