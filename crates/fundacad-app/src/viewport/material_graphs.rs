@@ -213,6 +213,24 @@ pub fn starter_graph(id: &str) -> Option<Value> {
             ],
             json!({"baseColor": "tone", "roughness": "rough"}),
         ),
+        // The place the bands are drawn at is pushed up to 9 mm to either side by a noise, which bends them into veins.
+        "m-marble" => graph(
+            vec![
+                node("place", "position", json!({}), json!({})),
+                noise("swirl", 16.0, 5.0, 0.55),
+                node(
+                    "middle",
+                    "vectormath",
+                    json!({"op": "subtract", "bX": 0.5, "bY": 0.5, "bZ": 0.5}),
+                    json!({"a": "swirl"}),
+                ),
+                node("push", "vectormath", json!({"op": "scale", "t": 55}), json!({"a": "middle"})),
+                node("bent", "vectormath", json!({"op": "add"}), json!({"a": "place", "b": "push"})),
+                node("veins", "wave", json!({"scale": 22, "angle": 0.6}), json!({"position": "bent"})),
+                stops("tone", "veins", "0:#6d7278;0.03:#92959a;0.12:#c3c3c1;0.35:#dedcd7;1:#eeece7"),
+            ],
+            json!({"baseColor": "tone"}),
+        ),
         "m-felt" => graph(
             vec![
                 noise("fibres", 0.25, 4.0, 0.7),

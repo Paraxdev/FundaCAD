@@ -48,6 +48,7 @@ pub fn fold(code: f32, a: [f32; 4], b: [f32; 4], k: [f32; 4]) -> Option<[f32; 4]
             _ => each(|a, b| a + b),
         },
         11 => [0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]; 4],
+        33 => return super::shader_program::vectors::fold_vector(k[1], a, b),
         15 => [(0..4).map(|i| a[i] * k[i]).sum(); 4],
         _ => return None,
     })
@@ -90,6 +91,9 @@ pub fn driven(program: &[[f32; 4]]) -> Driven {
                 1 => k,
                 8 => segment(reg(a), 0.0, reg(b), 1.0, reg(k[0])[0]),
                 9 => segment(reg(dst), b, [k[0], k[1], k[2], 1.0], k[3], reg(a)[0]),
+                35 if (reg(k[0])[0] + 0.5).floor() >= k[1] => reg(b),
+                35 => reg(a),
+                36 => [reg(a)[0], reg(b)[0], reg(k[0])[0], 1.0],
                 25 => {
                     let i = (k[0] as usize).min(9);
                     out.slots |= 1 << i;

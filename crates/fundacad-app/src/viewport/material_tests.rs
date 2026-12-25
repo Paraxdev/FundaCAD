@@ -8,7 +8,7 @@ fn doc() -> Doc {
 #[test]
 fn the_starter_set_is_fundacad_1s_in_its_order_and_normal_form() {
     let ids: Vec<_> = STARTER.iter().map(|p| p.id).collect();
-    assert_eq!(ids.len(), 35);
+    assert_eq!(ids.len(), 36);
     assert_eq!((ids[0], ids[7], ids[18]), ("m-aluminium", "m-carpaint", "m-emitter"));
     let unique: std::collections::HashSet<_> = ids.iter().collect();
     assert_eq!(unique.len(), ids.len());
@@ -659,7 +659,7 @@ fn an_untinted_material_shows_the_neutral_tint_seed_not_white() {
 #[test]
 fn every_starter_graph_compiles_whole_with_ops_the_interpreter_runs() {
     use crate::viewport::shader_graph::{Graph, GRAPH_KEY};
-    use crate::viewport::shader_program::{blend::Whole, compile_report, drawn, CODES};
+    use crate::viewport::shader_program::{blend::Whole, compile_report, drawn, vectors, CODES};
     let wgsl = fundacad_tracer::GRAPH_WGSL;
     let mut patterned = 0;
     for p in &STARTER {
@@ -682,7 +682,7 @@ fn every_starter_graph_compiles_whole_with_ops_the_interpreter_runs() {
         assert!(linked.clone().all(|k| drawn(k)), "{}: {:?}", p.id, linked.collect::<Vec<_>>());
         for i in 0..program.ops() {
             let code = program.0[1 + 2 * i][0];
-            assert!(CODES.contains(&code), "{} emits {code}", p.id);
+            assert!(CODES.contains(&code) || vectors::CODES.contains(&code), "{} emits {code}", p.id);
             assert!(wgsl.contains(&format!("case {}u", code as u32)), "{} op {code} is not interpreted", p.id);
         }
         assert!(!g.overlapping(), "{} lays its cards over each other", p.id);
@@ -820,7 +820,7 @@ fn deleting_every_patterned_starter_keeps_them_deleted() {
         if let Some(l) = stored {
             d.insert(LIBRARY_KEY.into(), Value::Array(l));
         }
-        assert_eq!(library(Some(&d)).len(), 35);
+        assert_eq!(library(Some(&d)).len(), 36);
         remove(&mut d, &gone);
         assert_eq!(library(Some(&d)), kept);
         assign(&mut d, &["b7".into()], Some("m-gold"));
@@ -840,13 +840,13 @@ fn the_starter_set_mark_leaves_with_the_library() {
     let mut d = doc();
     let clean = d.clone();
     assign(&mut d, &["b2".into()], Some("m-gold"));
-    assert_eq!(d["materialsSet"], json!(3));
+    assert_eq!(d["materialsSet"], json!(4));
     assign(&mut d, &["b2".into()], None);
     assert_eq!(d, clean);
 }
 
 #[test]
-fn a_library_saved_with_the_patterned_set_gains_only_the_mixed_materials() {
+fn a_library_saved_with_the_patterned_set_gains_only_the_later_materials() {
     let saved = |list: &[Value]| {
         let mut d = doc();
         d.insert(LIBRARY_KEY.into(), Value::Array(list.to_vec()));
@@ -858,7 +858,7 @@ fn a_library_saved_with_the_patterned_set_gains_only_the_mixed_materials() {
     assert_eq!(library(Some(&d)), starter_json());
     remove(&mut d, &["m-plastic-dusty".into()]);
     let kept = library(Some(&d));
-    assert_eq!((kept.len(), d["materialsSet"].clone()), (34, json!(3)));
+    assert_eq!((kept.len(), d["materialsSet"].clone()), (35, json!(4)));
     assign(&mut d, &["b9".into()], Some("m-oak"));
     assert_eq!(library(Some(&d)), kept, "a removed mixed material stays removed");
     // The patterned ones were deleted before, they do not come back.

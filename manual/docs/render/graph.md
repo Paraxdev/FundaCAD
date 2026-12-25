@@ -22,8 +22,9 @@ A new graph has a Material node wired into Surface out. The Material node holds 
 | --- | --- |
 | Pattern | Picture, Noise pattern, Cell pattern, Wave pattern, Scratch pattern, Brushed pattern |
 | Colour | Gradient, Two colour blend, Blend, Colour |
-| Convert | Edge angle, Calculate, Bump |
+| Convert | Edge angle, Calculate, Bump, Switch |
 | Material | Mix materials, Library material |
+| Vectors | Position, Surface direction, Vector math, Split, Combine, "Move, turn, scale" |
 | Input | Number |
 
 Calculate takes Add, Subtract, Multiply, Minimum, Maximum or Power. Bump turns a height into a bumped normal for the Material node's Normal input.
@@ -39,6 +40,29 @@ Box puts the picture on from six sides and Edge blend softens where they meet. F
 Set Use as to Data for a roughness map, and to Normal map for a normal map, which adds a Normal output. For relief from a height map, wire Value into Bump.
 
 The picture is kept inside the .funda file and in an exported material library. If a File row says the file is missing, choose it again.
+
+## Move and bend a pattern
+
+Every pattern and the Picture node has a Position input. Unplugged, the pattern is drawn at the point of the surface. A wire says where to read it instead.
+
+- Position gives that point in mm. World counts from the model's origin, Body from the middle of the body.
+- Move, turn, scale places the pattern: it is moved, turned around X, Y and Z, and enlarged.
+- Surface direction gives the way the surface faces, and the way to the viewer.
+- Vector math adds, scales, turns and measures vectors. Split and Combine take one apart into X, Y and Z and put it back together. A direction of zero length counts as Z.
+
+To bend a wave into marble:
+
+1. Add a Noise pattern and wire it into A of a Vector math node set to Scale. Set the factor to how far the wave may bend, in mm.
+2. Add a second Vector math node set to Add. Wire Position into A and the scaled noise into B.
+3. Wire the result into the Position input of a Wave pattern, and the wave into a Gradient.
+
+Marble in the library is made this way.
+
+A square socket carries a vector. A number wired into one fills X, Y and Z, a vector wired into a number gives its length, and a color and a vector pass into each other as red, green and blue for X, Y and Z.
+
+Switch passes on one of up to 6 inputs, the one its whole number names. Kind says whether they are numbers, colors or vectors.
+
+Bump works on a bent pattern too. It reads everything wired into its height three times per point, so a long chain in front of a Bump costs more than the same chain in front of a color.
 
 ## Mix two materials
 

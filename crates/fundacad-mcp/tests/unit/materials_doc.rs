@@ -465,6 +465,44 @@ fn a_wire_names_an_output_of_a_picture() {
     }
 }
 
+#[test]
+fn the_vector_nodes_and_the_switch_take_what_the_app_wires() {
+    let made = |nodes: Value, input: &str, from: &str| {
+        let mut all = nodes.as_array().unwrap().clone();
+        all.push(json!({"id": "b", "type": "bump"}));
+        all.push(json!({"id": "m", "type": "principled", "in": {input: from}}));
+        all.push(json!({"id": "o", "type": "output", "in": {"surface": "m"}}));
+        let graph = json!({"nodes": all, "output": "o"});
+        let got = set(&mut new_document(), &args(json!({"name": "Bent", "surfaceGraph": graph})));
+        got.map(|_| ()).map_err(|e| e.to_string())
+    };
+    let place = json!({"id": "p", "type": "position"});
+    let bent = json!([
+        place,
+        {"id": "n", "type": "noise", "in": {"position": "p:body"}},
+        {"id": "s", "type": "vectormath", "params": {"op": "scale", "t": 5}, "in": {"a": "n"}},
+        {"id": "a", "type": "vectormath", "in": {"a": "p", "b": "s"}},
+        {"id": "t", "type": "mapping", "in": {"position": "a"}, "params": {"turnZ": 1}},
+        {"id": "w", "type": "wave", "in": {"position": "t"}},
+        {"id": "l", "type": "split", "in": {"vector": "a"}},
+        {"id": "c", "type": "combine", "in": {"x": "w", "y": "l:z"}},
+        {"id": "x", "type": "switch", "in": {"pick": "w", "i1": "c:color"},
+         "params": {"kind": "asColor", "count": 2, "i2Color": "#ff0000"}}
+    ]);
+    made(bent, "baseColor", "x").unwrap();
+    made(json!([{"id": "d", "type": "direction"}]), "normal", "d:view").unwrap();
+    for (nodes, input, from, word) in [
+        (json!([place]), "baseColor", "p:nowhere", "does not give"),
+        (json!([{"id": "w", "type": "wave", "in": {"position": "b"}}]), "roughness", "w", "takes a vector"),
+        (json!([{"id": "v", "type": "vectormath", "params": {"op": "divide"}}]), "baseColor", "v", "takes op as"),
+        (json!([{"id": "s", "type": "switch", "in": {"i7": "b"}}]), "roughness", "s", "no input i7"),
+        (json!([{"id": "s", "type": "switch", "in": {"i1": "b"}}]), "roughness", "s", "takes a"),
+    ] {
+        let why = made(nodes, input, from).unwrap_err();
+        assert!(why.contains(word), "{word}: {why}");
+    }
+}
+
 fn mixed_of(id: &str, a: &str, b: &str) -> serde_json::Map<String, Value> {
     let library = |id: &str, m: &str| json!({"id": id, "type": "librarymaterial", "params": {"material": m}});
     let graph = json!({"nodes": [

@@ -12,7 +12,9 @@ use super::shader_graph::{conversion, layout, Convert, Graph, Socket, MIX_MATERI
 pub fn best_input(g: &Graph, node: &str, from: Socket) -> Option<&'static str> {
     let n = g.node(node)?;
     let blends = matches!(n.kind.as_str(), "mix" | MIX_MATERIALS);
+    // A value let go over a pattern would bend it all to one place, only a vector goes into its Position unasked.
     let rank = |key: &str, socket: Socket| match conversion(from, socket)? {
+        _ if key == "position" && from != Socket::Vector => None,
         Convert::Same => Some((0, blends && key != "a")),
         _ => Some((1, blends && key != "a")),
     };

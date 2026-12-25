@@ -307,7 +307,16 @@ impl Whole {
         let tree = self.tree(node).0?;
         let mut c = Compiler::new(&self.graph);
         let r = c.blend(&tree, "baseColor", &mut vec![])??;
-        c.emit(Op { code: OUT_BASE, dst: None, a: Some(r), b: None, t: None, w: 0.0, k: [1.0, 0.0, 0.0, 0.0] })?;
+        c.emit(Op {
+            code: OUT_BASE,
+            dst: None,
+            a: Some(r),
+            b: None,
+            t: None,
+            at: None,
+            w: 0.0,
+            k: [1.0, 0.0, 0.0, 0.0],
+        })?;
         c.allocate()
     }
 

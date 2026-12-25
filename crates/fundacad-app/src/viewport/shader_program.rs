@@ -10,6 +10,8 @@ mod tests;
 
 #[path = "shader_blend.rs"]
 pub mod blend;
+#[path = "shader_vectors.rs"]
+pub mod vectors;
 
 use super::look;
 use super::pictures::{self, Use};
@@ -163,16 +165,17 @@ pub fn report(g: &Graph) -> Report {
 }
 
 /// The program that ends at `node`'s output, written to the base colour sink, what its preview shows. None for a
-/// node with no value or colour output, or one whose chain does not fit the program.
+/// node with no value, color or vector output, or one whose chain does not fit the program.
 pub fn preview(g: &Graph, node: &str) -> Option<Program> {
     let n = g.node(node)?;
-    if !matches!(n.output(), Some(Socket::Float | Socket::Color)) {
-        return None;
-    }
+    let gives = n.output().filter(|s| matches!(s, Socket::Float | Socket::Color | Socket::Vector))?;
     let mut c = Compiler::new(g);
-    let r = c.node(n)?;
+    let mut r = c.node(n)?;
+    if gives == Socket::Vector {
+        r = c.seen(n, r)?;
+    }
     let k = [1.0, if n.kind == "picture" { SEE_THROUGH } else { 0.0 }, 0.0, 0.0];
-    c.emit(Op { code: OUT_BASE, dst: None, a: Some(r), b: None, t: None, w: 0.0, k })?;
+    c.emit(Op { code: OUT_BASE, dst: None, a: Some(r), b: None, t: None, at: None, w: 0.0, k })?;
     c.allocate()
 }
 
@@ -185,8 +188,10 @@ struct Op {
     dst: Option<V>,
     a: Option<V>,
     b: Option<V>,
-    /// MIX reads its factor from k.x, a register too.
+    /// A third register to read, in k.x: MIX's factor, the Switch's number, a turn's angle.
     t: Option<V>,
+    /// The place a pattern is drawn at, None for the surface point.
+    at: Option<V>,
     /// SEGMENT's start position or PICTURE's number, in the header's w.
     w: f32,
     k: [f32; 4],
@@ -196,7 +201,7 @@ impl Op {
     fn reads(&self) -> impl Iterator<Item = V> + '_ {
         // SEGMENT folds into the register it writes, so it reads it too.
         let own = (self.code == SEGMENT).then_some(self.dst).flatten();
-        [self.a, self.b, self.t, own].into_iter().flatten()
+        [self.a, self.b, self.t, self.at, own].into_iter().flatten()
     }
 }
 
@@ -216,7 +221,7 @@ struct Compiler<'a> {
 }
 
 /// A step's op, what it reads and its constants, as bits.
-type Step = (u32, [Option<V>; 3], [u32; 5]);
+type Step = (u32, [Option<V>; 4], [u32; 5]);
 
 struct Mark {
     ops: usize,
@@ -370,7 +375,7 @@ impl<'a> Compiler<'a> {
     /// The value `op` gives, from an equal step taken before when there is one.
     fn step(&mut self, mut op: Op) -> Option<V> {
         let [x, y, z, w] = op.k.map(f32::to_bits);
-        let step = (op.code.to_bits(), [op.a, op.b, op.t], [x, y, z, w, op.w.to_bits()]);
+        let step = (op.code.to_bits(), [op.a, op.b, op.t, op.at], [x, y, z, w, op.w.to_bits()]);
         if let Some(v) = self.shared.get(&step) {
             return Some(*v);
         }
@@ -395,11 +400,11 @@ impl<'a> Compiler<'a> {
         if let Some(v) = known(a).zip(known(b)).and_then(|(a, b)| shader_mean::fold(code, a, b, k)) {
             return self.konst(v);
         }
-        self.step(Op { code, dst: None, a, b, t: None, w: 0.0, k })
+        self.step(Op { code, dst: None, a, b, t: None, at: None, w: 0.0, k })
     }
 
     fn konst(&mut self, v: [f32; 4]) -> Option<V> {
-        let r = self.step(Op { code: CONST, dst: None, a: None, b: None, t: None, w: 0.0, k: v })?;
+        let r = self.step(Op { code: CONST, dst: None, a: None, b: None, t: None, at: None, w: 0.0, k: v })?;
         self.known.insert(r, v);
         Some(r)
     }
@@ -423,7 +428,11 @@ impl<'a> Compiler<'a> {
                 let r = self.given(src, output)?;
                 let want = n.input(key).map(|i| i.socket);
                 // A value is held in every channel, so it already reads as grey and as a height.
-                let luminance = match want.and_then(|want| shader_graph::conversion(gives, want)) {
+                let turned = want.and_then(|want| shader_graph::conversion(gives, want));
+                if turned == Some(Convert::Length) {
+                    return self.length(r);
+                }
+                let luminance = match turned {
                     Some(Convert::Luminance) => true,
                     Some(Convert::Height) => gives == Socket::Color,
                     _ => false,
@@ -434,23 +443,21 @@ impl<'a> Compiler<'a> {
                     Some(r)
                 }
             }
-            None => {
-                let d = n.input(key).map_or(0.0, |i| n.number(key, i.default));
-                self.konst([d; 4])
-            }
+            None => self.unplugged(n, key),
         }
     }
 
     /// The value of output `key` of `n`.
     fn given(&mut self, n: &'a Node, key: &'static str) -> Option<V> {
-        if n.kind != "picture" || key == "color" {
+        let name = n.reference(key);
+        if name == n.id || !matches!(n.kind.as_str(), "picture" | "position" | "direction" | "split") {
             return self.node(n);
         }
-        let name = n.reference(key);
         if let Some(r) = self.done.get(&name) {
             return Some(*r);
         }
         let r = match key {
+            _ if n.kind != "picture" => self.vector_output(n, key)?,
             "normal" => self.picture(n, true)?,
             "alpha" => {
                 let p = self.node(n)?;
@@ -466,11 +473,12 @@ impl<'a> Compiler<'a> {
     }
 
     fn picture(&mut self, n: &Node, bends: bool) -> Option<V> {
+        let at = self.place_of(n)?;
         let how = if n.choice("use") == "asColor" { Use::Color } else { Use::Data };
         let id = n.text("image").map_or(0, |hash| pictures::number(hash, how));
         let a = self.konst([picture_settings(n, bends), param(n, "blend"), param(n, "strength"), 0.0])?;
         let k = [param(n, "width").max(0.01), param(n, "turn"), param(n, "offsetX"), param(n, "offsetY")];
-        self.step(Op { code: PICTURE, dst: None, a: Some(a), b: None, t: None, w: id as f32, k })
+        self.step(Op { code: PICTURE, dst: None, a: Some(a), b: None, t: None, at, w: id as f32, k })
     }
 
     fn node(&mut self, n: &'a Node) -> Option<V> {
@@ -494,33 +502,39 @@ impl<'a> Compiler<'a> {
             "noise" => {
                 let k = [param(n, "scale"), param(n, "detail"), param(n, "roughness"), param(n, "distortion")];
                 let lacunarity = param(n, "lacunarity");
+                let at = self.place_of(n)?;
                 let (dims, kind) = (n.choice("dims"), n.choice("kind"));
                 if dims == "3d" && kind == "fractal" && lacunarity == 2.0 {
-                    self.out(NOISE, None, None, k)?
+                    self.pattern(at, NOISE, None, None, k)?
                 } else {
                     let kind = NOISE_KINDS.iter().position(|o| *o == kind).unwrap_or(0) as f32;
                     let dims = NOISE_DIMS.iter().position(|o| *o == dims).unwrap_or(0) as f32;
                     let x = self.konst([lacunarity, param(n, "offset"), param(n, "gain"), kind + 8.0 * dims])?;
                     let w = if n.input("w").is_some() { Some(self.input(n, "w")?) } else { None };
-                    self.out(NOISE_KIND, Some(x), w, k)?
+                    self.pattern(at, NOISE_KIND, Some(x), w, k)?
                 }
             }
             "voronoi" => {
+                let at = self.place_of(n)?;
                 let metric = CELL_METRICS.iter().position(|o| *o == n.choice("metric")).unwrap_or(0) as f32;
                 let feature = CELL_FEATURES.iter().position(|o| *o == n.choice("feature")).unwrap_or(0) as f32;
                 if metric == 0.0 && feature == 0.0 {
-                    self.out(VORONOI, None, None, pat)?
+                    self.pattern(at, VORONOI, None, None, pat)?
                 } else {
-                    self.out(CELLS, None, None, [param(n, "scale"), metric, feature, 0.0])?
+                    self.pattern(at, CELLS, None, None, [param(n, "scale"), metric, feature, 0.0])?
                 }
             }
             "wave" => {
+                let at = self.place_of(n)?;
                 let profile = WAVE_PROFILES.iter().position(|o| *o == n.choice("profile")).unwrap_or(0) as f32;
-                self.out(WAVE, None, None, [pat[0], pat[1], param(n, "distortion"), profile])?
+                self.pattern(at, WAVE, None, None, [pat[0], pat[1], param(n, "distortion"), profile])?
             }
             "picture" => self.picture(n, false)?,
-            "scratches" => self.out(SCRATCHES, None, None, pat)?,
-            "brushed" => self.out(BRUSHED, None, None, pat)?,
+            "scratches" | "brushed" => {
+                let at = self.place_of(n)?;
+                let code = if n.kind == "brushed" { BRUSHED } else { SCRATCHES };
+                self.pattern(at, code, None, None, pat)?
+            }
             "fresnel" => self.out(FRESNEL, None, None, [param(n, "power").max(0.01), 0.0, 0.0, 0.0])?,
             "rgb" => self.konst(colour(n, "color"))?,
             "value" => self.konst([param(n, "value"); 4])?,
@@ -549,7 +563,7 @@ impl<'a> Compiler<'a> {
                 // Its own CONST, not a shared one, since the segments fold into it.
                 let r = self.fresh();
                 let k = look::linear(first, 1.0);
-                self.emit(Op { code: CONST, dst: Some(r), a: None, b: None, t: None, w: 0.0, k })?;
+                self.emit(Op { code: CONST, dst: Some(r), a: None, b: None, t: None, at: None, w: 0.0, k })?;
                 for w in stops.windows(2) {
                     let [cr, cg, cb, _] = look::linear(w[1].1, 1.0);
                     let op = Op {
@@ -558,6 +572,7 @@ impl<'a> Compiler<'a> {
                         a: Some(t),
                         b: None,
                         t: None,
+                        at: None,
                         w: w[0].0,
                         k: [cr, cg, cb, w[1].0],
                     };
@@ -571,7 +586,7 @@ impl<'a> Compiler<'a> {
                 let op = n.text("op").and_then(|o| MATH_OPS.iter().position(|m| *m == o)).unwrap_or(0);
                 self.out(MATH, Some(a), Some(b), [op as f32, 0.0, 0.0, 0.0])?
             }
-            _ => return None,
+            _ => self.vector_output(n, n.outputs().first()?.0)?,
         })
     }
 
@@ -588,7 +603,7 @@ impl<'a> Compiler<'a> {
                 return self.konst(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t));
             }
         }
-        self.step(Op { code: MIX, dst: None, a: Some(a), b: Some(b), t: Some(t), w: 0.0, k: [0.0; 4] })
+        self.step(Op { code: MIX, dst: None, a: Some(a), b: Some(b), t: Some(t), at: None, w: 0.0, k: [0.0; 4] })
     }
 
     fn sink(&mut self, op: f32, from: Sink<'a>, k: [f32; 4]) -> Option<()> {
@@ -603,8 +618,8 @@ impl<'a> Compiler<'a> {
     }
 
     fn sink_value(&mut self, op: f32, r: V, k: [f32; 4]) -> Option<()> {
-        self.emit(Op { code: op, dst: None, a: Some(r), b: None, t: None, w: 0.0, k })?;
-        self.full |= self.live().len() > MAX_OPS;
+        self.emit(Op { code: op, dst: None, a: Some(r), b: None, t: None, at: None, w: 0.0, k })?;
+        self.full |= vectors::place_steps(self.live()).len() > MAX_OPS;
         (!self.full).then_some(())
     }
 
@@ -657,7 +672,7 @@ impl<'a> Compiler<'a> {
                 let k = [param(b, "strength"), param(b, "distance"), 0.0, 0.0];
                 out.push(("normal", OUT_HEIGHT, Sink::Input(b, "height"), k));
             }
-            Some(src) if src.kind == "picture" && self.fed(p, "normal").is_some_and(|f| f.1 == Socket::Vector) => {
+            Some(_) if self.fed(p, "normal").is_some_and(|f| f.1 == Socket::Vector) => {
                 out.push(("normal", OUT_NORMAL, Sink::Input(p, "normal"), [1.0, 0.0, 0.0, 0.0]));
             }
             Some(_) if self.fed(p, "normal").is_some_and(|f| matches!(f.1, Socket::Float | Socket::Color)) => {
@@ -684,7 +699,7 @@ impl<'a> Compiler<'a> {
 
     /// The ops with registers given out, each freed after its last read; None when more are live at once than fit.
     fn allocate(&self) -> Option<Program> {
-        let ops = self.live();
+        let ops = vectors::place_steps(self.live());
         if ops.len() > MAX_OPS {
             return None;
         }
@@ -723,7 +738,7 @@ impl<'a> Compiler<'a> {
                 free.extend(held.remove(&v));
             }
             let mut k = op.k;
-            if op.code == MIX {
+            if op.t.is_some() {
                 k[0] = t;
             }
             p[1 + 2 * i] = [op.code, dst as f32, a, b];
@@ -732,7 +747,7 @@ impl<'a> Compiler<'a> {
             }
             p[2 + 2 * i] = k;
         }
-        ops.iter().any(|op| op.code >= OUT_BASE).then(|| {
+        ops.iter().any(|op| (OUT_BASE..=OUT_PARAM).contains(&op.code)).then(|| {
             let driven = shader_mean::driven(&p);
             Program(p.into(), driven)
         })

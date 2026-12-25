@@ -17,7 +17,7 @@ pub type Doc = Map<String, Value>;
 pub const LIBRARY_KEY: &str = "materials";
 /// Which starter set the stored library has had the chance to hold, so a starter deleted from it stays deleted.
 const SET_KEY: &str = "materialsSet";
-const STARTER_SET: u32 = 3;
+const STARTER_SET: u32 = 4;
 pub const ASSIGN_KEY: &str = "bodyMaterial";
 pub const FACE_KEY: &str = "faceMaterials";
 /// Where FundaCAD 1 last found each dressed face, kept by key beside [`FACE_KEY`].
@@ -229,7 +229,7 @@ const fn p(
     Preset { id, name, color, fields, extra: &[] }
 }
 
-pub const STARTER: [Preset; 35] = [
+pub const STARTER: [Preset; 36] = [
     p("m-aluminium", "Aluminium", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
     p("m-steel", "Steel", "#8f959b", &[("metalness", 0.95), ("roughness", 0.28)]),
     p("m-brass", "Brass", "#c9a227", &[("metalness", 0.9), ("roughness", 0.3)]),
@@ -311,6 +311,7 @@ pub const STARTER: [Preset; 35] = [
     p("m-plastic-textured", "Plastic, textured", "#2a2b2d", &[("metalness", 0.02), ("roughness", 0.7)]),
     p("m-paint-chipped", "Chipped paint on steel", "#1f5fa8", &[("metalness", 0.0), ("roughness", 0.35)]),
     p("m-plastic-dusty", "Dusty plastic", "#26384a", &[("metalness", 0.02), ("roughness", 0.32)]),
+    p("m-marble", "Marble", "#dcdad5", &[("metalness", 0.0), ("roughness", 0.12)]),
 ];
 
 fn number(v: f64) -> Value {
@@ -357,8 +358,8 @@ pub fn starter_json() -> Vec<Value> {
     SET.get_or_init(|| STARTER.iter().map(Preset::to_json).collect()).clone()
 }
 
-/// How many starter rows the set had before each time it grew: node graphs and patterned materials, then mixed ones.
-const STARTER_LENS: [usize; 2] = [22, 33];
+/// How many starter rows the set had before each time it grew: node graphs and patterned materials, mixed ones, then marble.
+const STARTER_LENS: [usize; 3] = [22, 33, 35];
 
 /// The starter set as documents saved before it had node graphs hold it, still read as the starter set.
 fn plain_starter_json() -> Vec<Value> {

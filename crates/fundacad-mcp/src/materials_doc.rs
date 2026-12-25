@@ -198,12 +198,17 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
     }
 }
 
-/// What each port takes: a number, a color, a vector (from bump) or a shader (from principled or another material).
+/// What each port takes: a number, a color, a vector, a normal (from bump) or a shader (from principled or another material).
 fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
     Some(match (kind, port) {
         ("output", "color") | ("principled", "baseColor" | "tint" | "subsurfaceRadius") => "colour",
         ("output", "surface") | ("mixmaterials", "a" | "b") => "shader",
-        ("principled", "normal") => "vector",
+        ("principled", "normal") => "normal",
+        ("noise" | "voronoi" | "wave" | "scratches" | "brushed" | "picture" | "mapping", "position")
+        | ("split", "vector")
+        | ("vectormath", "a" | "b") => "vector",
+        ("switch", "i1" | "i2" | "i3" | "i4" | "i5" | "i6") => "any",
+        ("combine", "x" | "y" | "z") | ("vectormath", "t" | "angle") | ("switch", "pick") | ("noise", "w") => "number",
         ("output", "roughness" | "bump")
         | ("ramp" | "colorramp", "t")
         | ("mix", "a" | "b" | "t")
@@ -230,10 +235,26 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
             Some(_) => None,
         };
     }
+    let named = |first: &str, outputs: &[&str]| output.is_none_or(|o| o == first || outputs.contains(&o));
+    match kind {
+        "position" => return named("world", &["body"]).then_some("vector"),
+        "direction" => return named("facing", &["view"]).then_some("vector"),
+        "split" => return named("x", &["y", "z"]).then_some("number"),
+        "combine" if output == Some("color") => return Some("colour"),
+        _ => {}
+    }
+    let set = |key: &str| node["params"][key].as_str().unwrap_or_default();
     let first = match kind {
         "ramp" | "colorramp" | "rgb" => "colour",
         "principled" | "mixmaterials" | "librarymaterial" => "shader",
-        "bump" => "vector",
+        "bump" => "normal",
+        "vectormath" if ["dot", "length", "distance"].contains(&set("op")) => "number",
+        "mapping" | "combine" | "vectormath" => "vector",
+        "switch" => match set("kind") {
+            "asColor" => "colour",
+            "asVector" => "vector",
+            _ => "number",
+        },
         _ => "number",
     };
     output.is_none().then_some(first)
@@ -256,6 +277,35 @@ const PICTURE_CHOICES: [(&str, &[&str]); 5] = [
     ("repeat", &["tile", "mirror", "once"]),
     ("pixels", &["smooth", "sharp"]),
 ];
+
+/// The choices of the vector nodes and the Switch.
+const VECTOR_CHOICES: [(&str, &str, &[&str]); 2] = [
+    (
+        "vectormath",
+        "op",
+        &[
+            "add", "subtract", "multiply", "scale", "dot", "cross", "length", "distance", "normalize", "reflect",
+            "turnabout",
+        ],
+    ),
+    ("switch", "kind", &["asValue", "asColor", "asVector"]),
+];
+
+fn vector_fault(id: &str, kind: &str, params: &Value) -> Option<String> {
+    let (_, key, takes) = VECTOR_CHOICES.iter().find(|c| c.0 == kind)?;
+    let good = params.get(key).is_none_or(|v| v.as_str().is_some_and(|s| takes.contains(&s)));
+    (!good).then(|| format!("{id} takes {key} as {}", takes.join(", ")))
+}
+
+/// Whether a wire that gives `gives` may go into a port that takes `wants`.
+fn fits(gives: &str, wants: &str) -> bool {
+    match wants {
+        "any" => ["number", "colour", "vector"].contains(&gives),
+        _ if gives == wants => true,
+        "vector" => gives == "number" || gives == "colour",
+        _ => gives == "vector" && ["number", "colour", "normal"].contains(&wants),
+    }
+}
 
 fn picture_fault(id: &str, params: &Value) -> Option<String> {
     for (key, takes) in PICTURE_CHOICES {
@@ -330,6 +380,9 @@ fn graph_fault(graph: &Value) -> Option<String> {
                 return Some(why);
             }
         }
+        if let Some(why) = vector_fault(&id, kind, params) {
+            return Some(why);
+        }
         for (port, src) in n["in"].as_object().into_iter().flatten() {
             let Some(wants) = port_takes(kind, port) else {
                 return Some(format!("a {kind} node has no input {port}"));
@@ -345,7 +398,7 @@ fn graph_fault(graph: &Value) -> Option<String> {
                 return Some(format!("{id}.{port} is wired to {src}, an output that node does not give"));
             };
             let light = kind == "principled" && port == "emission" && gives == "colour";
-            if gives != wants && !light {
+            if !fits(gives, wants) && !light {
                 return Some(format!("{id}.{port} takes a {wants} but {} gives a {gives}", id_of(source)));
             }
         }

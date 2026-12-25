@@ -974,15 +974,16 @@ impl Shell {
                 let label = t_(&format!("shader.param.{key}"));
                 let (vp, mid, nid) = (self.viewport.clone(), material.to_string(), src.id.clone());
                 let el = match *param {
-                    Param::Float { lo, hi, .. } => {
+                    Param::Float { lo, hi, .. } | Param::Whole { lo, hi, .. } => {
                         let now = src.value(key, &finish);
+                        let step = if src.whole(key) { 1. } else { 100. };
                         let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
-                            let v = ((lo + frac * (hi - lo)) * 100.).round() / 100.;
+                            let v = ((lo + frac * (hi - lo)) * step).round() / step;
                             shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
                         });
                         let sid = static_id(format!("rd-sub-{input}-{key}"));
-                        let value =
-                            self.value_field(t, (material, &src.id, key), (lo, hi), now, format!("{now:.2}"), cx);
+                        let text = shader_editor::shown(src, key, now);
+                        let value = self.value_field(t, (material, &src.id, key), (lo, hi), now, text, cx);
                         let track = slider(t, sid, slider_frac(lo, hi, now), Some(set));
                         field_row(t, label, own_step(&self.viewport, track), value)
                     }

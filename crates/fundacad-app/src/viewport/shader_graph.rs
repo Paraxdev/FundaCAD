@@ -25,8 +25,13 @@ pub const LIBRARY: &str = "librarymaterial";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Socket {
     Float,
+    /// A number that counts, rounded where it is used.
+    Whole,
     Color,
+    /// Three numbers: a place in mm or a direction.
     Vector,
+    /// How the surface is tilted, what a Bump gives and the Material node takes.
+    Normal,
     Shader,
 }
 
@@ -40,6 +45,14 @@ pub enum Convert {
     Luminance,
     /// A value or a colour read as a height that bumps the surface, as a Bump node at its defaults would.
     Height,
+    /// A value read as a vector with that number along each axis.
+    Fill,
+    /// A vector read as its length.
+    Length,
+    /// The numbers kept, read as the other kind.
+    AsIs,
+    /// A value rounded to the nearest whole number.
+    Round,
 }
 
 /// The conversion a `from` output into a `to` input goes through, None for a link that makes no sense.
@@ -47,9 +60,13 @@ pub fn conversion(from: Socket, to: Socket) -> Option<Convert> {
     use Socket::*;
     Some(match (from, to) {
         (a, b) if a == b => Convert::Same,
-        (Float, Color) => Convert::Gray,
-        (Color, Float) => Convert::Luminance,
-        (Float | Color, Vector) => Convert::Height,
+        (Float | Whole, Color) => Convert::Gray,
+        (Color, Float | Whole) => Convert::Luminance,
+        (Float | Whole | Color, Normal) => Convert::Height,
+        (Float | Whole, Vector) => Convert::Fill,
+        (Vector, Float | Whole) => Convert::Length,
+        (Color, Vector) | (Vector, Color | Normal) | (Whole, Float) => Convert::AsIs,
+        (Float, Whole) => Convert::Round,
         _ => return None,
     })
 }
@@ -57,6 +74,12 @@ pub fn conversion(from: Socket, to: Socket) -> Option<Convert> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Param {
     Float {
+        lo: f32,
+        hi: f32,
+        default: f32,
+    },
+    /// A number in steps of 1.
+    Whole {
         lo: f32,
         hi: f32,
         default: f32,
@@ -83,6 +106,9 @@ pub struct Input {
 const fn float(key: &'static str, lo: f32, hi: f32, default: f32) -> Input {
     Input { key, socket: Socket::Float, lo, hi, default }
 }
+
+/// Where a pattern is drawn, the surface point without a wire.
+const POSITION: Input = typed("position", Socket::Vector);
 
 const fn typed(key: &'static str, socket: Socket) -> Input {
     Input { key, socket, lo: 0.0, hi: 1.0, default: 0.0 }
@@ -141,15 +167,42 @@ const PICTURE: &[(&str, Param)] = &[
     ("blend", Param::Float { lo: 0.0, hi: 1.0, default: 0.2 }),
     ("strength", Param::Float { lo: 0.0, hi: 2.0, default: 1.0 }),
 ];
+pub const VECTOR_OPS: [&str; 11] =
+    ["add", "subtract", "multiply", "scale", "dot", "cross", "length", "distance", "normalize", "reflect", "turnabout"];
+/// What a Switch passes on.
+pub const SWITCH_KINDS: [&str; 3] = ["asValue", "asColor", "asVector"];
+pub const SWITCH_INPUTS: [&str; 6] = ["i1", "i2", "i3", "i4", "i5", "i6"];
+/// The color of a color input of any node but the Material before one is set.
+pub const UNPLUGGED: u32 = 0x808080;
+const fn along(key: &'static str) -> (&'static str, Param) {
+    (key, Param::Float { lo: -250.0, hi: 250.0, default: 0.0 })
+}
+const fn turn(key: &'static str) -> (&'static str, Param) {
+    (key, Param::Float { lo: -3.15, hi: 3.15, default: 0.0 })
+}
+const fn larger(key: &'static str) -> (&'static str, Param) {
+    (key, Param::Float { lo: 0.01, hi: 50.0, default: 1.0 })
+}
+const MAPPING: &[(&str, Param)] = &[
+    along("moveX"),
+    along("moveY"),
+    along("moveZ"),
+    turn("turnX"),
+    turn("turnY"),
+    turn("turnZ"),
+    larger("scaleX"),
+    larger("scaleY"),
+    larger("scaleZ"),
+];
 const STOPS: &str = "0:#000000;1:#ffffff";
 
-pub const SPECS: [Spec; 18] = [
+pub const SPECS: [Spec; 25] = [
     Spec { kind: PRINCIPLED, outputs: &[("surface", Socket::Shader)], inputs: &PRINCIPLED_INPUTS, params: &[] },
     Spec { kind: OUTPUT, outputs: &[], inputs: &[typed("surface", Socket::Shader)], params: &[] },
     Spec {
         kind: "noise",
         outputs: &[("value", Socket::Float)],
-        inputs: &[float("w", -10.0, 10.0, 0.0)],
+        inputs: &[float("w", -10.0, 10.0, 0.0), POSITION],
         params: &[
             ("dims", Param::Choice(&NOISE_DIMS)),
             ("kind", Param::Choice(&NOISE_KINDS)),
@@ -165,16 +218,16 @@ pub const SPECS: [Spec; 18] = [
     Spec {
         kind: "voronoi",
         outputs: &[("value", Socket::Float)],
-        inputs: &[],
+        inputs: &[POSITION],
         params: &[
             ("metric", Param::Choice(&CELL_METRICS)),
             ("feature", Param::Choice(&CELL_FEATURES)),
             ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
         ],
     },
-    Spec { kind: "wave", outputs: &[("value", Socket::Float)], inputs: &[], params: WAVE },
-    Spec { kind: "scratches", outputs: &[("value", Socket::Float)], inputs: &[], params: PATTERN },
-    Spec { kind: "brushed", outputs: &[("value", Socket::Float)], inputs: &[], params: PATTERN },
+    Spec { kind: "wave", outputs: &[("value", Socket::Float)], inputs: &[POSITION], params: WAVE },
+    Spec { kind: "scratches", outputs: &[("value", Socket::Float)], inputs: &[POSITION], params: PATTERN },
+    Spec { kind: "brushed", outputs: &[("value", Socket::Float)], inputs: &[POSITION], params: PATTERN },
     Spec {
         kind: "picture",
         outputs: &[
@@ -183,7 +236,7 @@ pub const SPECS: [Spec; 18] = [
             ("alpha", Socket::Float),
             ("normal", Socket::Vector),
         ],
-        inputs: &[],
+        inputs: &[POSITION],
         params: PICTURE,
     },
     Spec {
@@ -230,7 +283,7 @@ pub const SPECS: [Spec; 18] = [
     },
     Spec {
         kind: "bump",
-        outputs: &[("normal", Socket::Vector)],
+        outputs: &[("normal", Socket::Normal)],
         inputs: &[float("height", 0.0, 1.0, 0.5)],
         params: &[
             ("strength", Param::Float { lo: 0.0, hi: 1.0, default: 1.0 }),
@@ -248,6 +301,64 @@ pub const SPECS: [Spec; 18] = [
         outputs: &[("surface", Socket::Shader)],
         inputs: &[],
         params: &[("material", Param::Material)],
+    },
+    Spec {
+        kind: "position",
+        outputs: &[("world", Socket::Vector), ("body", Socket::Vector)],
+        inputs: &[],
+        params: &[],
+    },
+    Spec {
+        kind: "direction",
+        outputs: &[("facing", Socket::Vector), ("view", Socket::Vector)],
+        inputs: &[],
+        params: &[],
+    },
+    Spec { kind: "mapping", outputs: &[("vector", Socket::Vector)], inputs: &[POSITION], params: MAPPING },
+    Spec {
+        kind: "split",
+        outputs: &[("x", Socket::Float), ("y", Socket::Float), ("z", Socket::Float)],
+        inputs: &[typed("vector", Socket::Vector)],
+        params: &[],
+    },
+    Spec {
+        kind: "combine",
+        outputs: &[("vector", Socket::Vector), ("color", Socket::Color)],
+        inputs: &[float("x", -250.0, 250.0, 0.0), float("y", -250.0, 250.0, 0.0), float("z", -250.0, 250.0, 0.0)],
+        params: &[],
+    },
+    Spec {
+        kind: "vectormath",
+        outputs: &[("vector", Socket::Vector), ("value", Socket::Float)],
+        inputs: &[
+            typed("a", Socket::Vector),
+            typed("b", Socket::Vector),
+            float("t", -100.0, 100.0, 1.0),
+            float("angle", -3.15, 3.15, 0.0),
+        ],
+        params: &[
+            ("op", Param::Choice(&VECTOR_OPS)),
+            along("aX"),
+            along("aY"),
+            along("aZ"),
+            along("bX"),
+            along("bY"),
+            along("bZ"),
+        ],
+    },
+    Spec {
+        kind: "switch",
+        outputs: &[("value", Socket::Float), ("color", Socket::Color), ("vector", Socket::Vector)],
+        inputs: &[
+            Input { key: "pick", socket: Socket::Whole, lo: 1.0, hi: 6.0, default: 1.0 },
+            float("i1", 0.0, 1.0, 0.0),
+            float("i2", 0.0, 1.0, 0.0),
+            float("i3", 0.0, 1.0, 0.0),
+            float("i4", 0.0, 1.0, 0.0),
+            float("i5", 0.0, 1.0, 0.0),
+            float("i6", 0.0, 1.0, 0.0),
+        ],
+        params: &[("kind", Param::Choice(&SWITCH_KINDS)), ("count", Param::Whole { lo: 2.0, hi: 6.0, default: 2.0 })],
     },
 ];
 
@@ -269,7 +380,7 @@ const PRINCIPLED_INPUTS: [Input; 13] = {
         typed("subsurfaceRadius", Socket::Color),
         float("emission", 0.0, 1.0, 0.0),
         float("coat", 0.0, 1.0, 0.0),
-        typed("normal", Socket::Vector),
+        typed("normal", Socket::Normal),
     ]
 };
 
@@ -326,9 +437,17 @@ pub fn set_principled(doc: &mut super::material::Doc, material: &str, key: &str,
     }
 }
 
-/// The kinds the panel offers to plug into an input of `socket`, sources whose output converts into it.
+/// Where a node other than the Material keeps the color of its input `key` while nothing feeds it.
+pub fn colour_key(key: &str) -> String {
+    format!("{key}Color")
+}
+
+/// The kinds the panel offers to plug into an input of `socket`, sources whose output converts into it. A vector's
+/// length is left to the editor, where the wire shows it.
 pub fn pluggable(socket: Socket) -> Vec<&'static str> {
-    let fits = |k: &&str| spec(k).and_then(Spec::output).is_some_and(|o| conversion(o, socket).is_some());
+    let fits = |k: &&str| {
+        spec(k).and_then(Spec::output).is_some_and(|o| conversion(o, socket).is_some_and(|c| c != Convert::Length))
+    };
     addable().filter(fits).collect()
 }
 
@@ -396,7 +515,7 @@ impl Node {
     }
 
     pub fn output(&self) -> Option<Socket> {
-        self.spec().and_then(Spec::output)
+        self.outputs().first().map(|o| o.1)
     }
 
     /// The inputs drawn, the output node's older ones only while linked.
@@ -405,6 +524,7 @@ impl Node {
         if self.kind == "noise" && self.choice("dims") != "4d" {
             out.retain(|i| i.key != "w");
         }
+        self.fit_vector_inputs(&mut out);
         if self.kind == OUTPUT {
             out.extend(LEGACY_OUTPUT.iter().filter(|i| self.links.contains_key(i.key)).copied());
         }
@@ -437,6 +557,9 @@ impl Node {
     pub fn shows(&self, key: &str) -> bool {
         match (self.kind.as_str(), key) {
             ("noise", "gain") => matches!(self.choice("kind"), "ridged" | "hybrid"),
+            ("vectormath", k) if k.starts_with(['a', 'b']) => {
+                self.input(&k[..1]).is_some() && !self.links.contains_key(&k[..1])
+            }
             ("picture", "axis") => self.choice("projection") != "box",
             ("picture", "blend") => matches!(self.choice("projection"), "box" | "cylinder"),
             ("picture", "strength") => self.choice("use") == "asNormal",
@@ -458,7 +581,7 @@ impl Node {
             .spec()
             .and_then(|s| {
                 s.params.iter().find(|p| p.0 == key).and_then(|p| match p.1 {
-                    Param::Float { default, .. } => Some(default),
+                    Param::Float { default, .. } | Param::Whole { default, .. } => Some(default),
                     _ => None,
                 })
             })
@@ -957,10 +1080,10 @@ pub mod layout {
         out
     }
 
-    /// Whether `n` outputs a value or colour, the nodes a preview can show. A plain colour's swatch already shows it.
+    /// Whether `n` outputs a value, color or vector, the nodes a preview can show. A plain colour's swatch already shows it.
     pub fn previewable(n: &Node) -> bool {
         let mixes = n.kind == MIX_MATERIALS || n.kind == LIBRARY;
-        mixes || matches!(n.output(), Some(Socket::Float | Socket::Color)) && n.kind != "rgb"
+        mixes || matches!(n.output(), Some(Socket::Float | Socket::Color | Socket::Vector)) && n.kind != "rgb"
     }
 
     /// Whether the preview of `n` is shown, the editor's view state turning it off.
@@ -1144,10 +1267,11 @@ pub mod layout {
 }
 
 /// The add menu's groups in their order, each named by `shader.group.<key>`. Every addable kind is in one.
-pub const ADD_GROUPS: [(&str, &[&str]); 4] = [
+pub const ADD_GROUPS: [(&str, &[&str]); 5] = [
     ("patterns", &["picture", "noise", "voronoi", "wave", "scratches", "brushed"]),
     ("colour", &["colorramp", "ramp", "rgb"]),
-    ("maths", &["value", "math", "mix"]),
+    ("maths", &["value", "math", "mix", "switch"]),
+    ("vectors", &["position", "direction", "mapping", "vectormath", "split", "combine"]),
     ("surface", &["fresnel", "bump", MIX_MATERIALS, LIBRARY]),
 ];
 

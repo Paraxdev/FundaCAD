@@ -550,18 +550,28 @@ fn field_id(node: &str, key: &str) -> String {
 pub fn slider_range(n: &Node, row: &Row) -> Option<(f32, f32)> {
     match row {
         Row::Param(key) => n.spec()?.params.iter().find(|p| p.0 == *key).and_then(|p| match p.1 {
-            Param::Float { lo, hi, .. } => Some((lo, hi)),
+            Param::Float { lo, hi, .. } | Param::Whole { lo, hi, .. } => Some((lo, hi)),
             _ => None,
         }),
         Row::Input(key) => {
             let i = n.input(key)?;
-            (i.socket == Socket::Float && !n.links.contains_key(*key)).then_some((i.lo, i.hi))
+            (matches!(i.socket, Socket::Float | Socket::Whole) && !n.links.contains_key(*key)).then_some((i.lo, i.hi))
         }
         Row::Output(_) | Row::Stop => None,
     }
 }
 
+/// A number row's text, a whole number without a fraction.
+pub fn shown(n: &Node, key: &str, v: f32) -> String {
+    if n.whole(key) {
+        format!("{v:.0}")
+    } else {
+        format!("{v:.2}")
+    }
+}
+
 fn write_value(vp: &Entity<Viewport>, material: &str, n: &Node, key: &str, v: f32, cx: &mut App) {
+    let v = if n.whole(key) { v.round() } else { v };
     if n.kind == PRINCIPLED {
         set_principled(vp, material, key, v, cx);
     } else {
@@ -825,12 +835,12 @@ fn let_go(p: (f32, f32), vp: &Entity<Viewport>, cx: &mut App) {
             }
         }
         Drag::Field { node, key, lo, hi, start, moved: false, .. } => {
+            let text = graph_of(vp, &material, cx)
+                .and_then(|(g, _)| g.node(node).map(|n| shown(n, key, *start)))
+                .unwrap_or_default();
             let (v, mid, nid, k) = (vp.clone(), material.clone(), node.clone(), key.clone());
             let commit = std::rc::Rc::new(move |x, cx: &mut App| set_typed(&v, &mid, &nid, &k, x, cx));
-            value_field::begin(
-                value_field::Entry::new(field_id(node, key), format!("{start:.2}"), (*lo, *hi), commit),
-                cx,
-            );
+            value_field::begin(value_field::Entry::new(field_id(node, key), text, (*lo, *hi), commit), cx);
         }
         _ => {}
     }
@@ -1043,9 +1053,20 @@ pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut
 pub fn socket_colour(t: &Theme, s: Socket) -> Rgb {
     match s {
         Socket::Float => t.text_dim,
+        Socket::Whole => t.axis_x,
         Socket::Color => t.warn,
-        Socket::Vector => t.axis_z,
+        Socket::Vector => t.axis_y,
+        Socket::Normal => t.axis_z,
         Socket::Shader => t.accent,
+    }
+}
+
+/// How round a socket is: a vector's is a square with soft corners, every other one a dot.
+fn socket_round(s: Socket) -> f32 {
+    if s == Socket::Vector {
+        0.3
+    } else {
+        1.0
     }
 }
 
@@ -1131,10 +1152,13 @@ fn socket_of(n: &Node, output: &str) -> Socket {
 
 fn output_label(key: &str, s: Socket) -> String {
     t_(match s {
-        _ if key == "alpha" => "shader.out.alpha",
-        Socket::Float => "shader.out.fac",
+        _ if matches!(key, "alpha" | "world" | "body" | "facing" | "view" | "x" | "y" | "z") => {
+            return t_(&format!("shader.out.{key}"));
+        }
+        Socket::Vector if key != "normal" => "shader.out.vector",
+        Socket::Float | Socket::Whole => "shader.out.fac",
         Socket::Color => "shader.out.color",
-        Socket::Vector => "shader.out.normal",
+        Socket::Vector | Socket::Normal => "shader.out.normal",
         Socket::Shader => "shader.out.bsdf",
     })
 }
@@ -1369,7 +1393,9 @@ fn track(t: &Theme, z: f32, frac: f32) -> Div {
 }
 
 /// A float row: its label, a slider track for a fraction, then the value field a click types into.
-fn float_row(t: &Theme, z: f32, id: String, label: String, v: f32, (lo, hi): (f32, f32), cx: &App) -> Div {
+#[allow(clippy::too_many_arguments)]
+fn float_row(t: &Theme, z: f32, n: &Node, key: &str, label: String, v: f32, (lo, hi): (f32, f32), cx: &App) -> Div {
+    let id = field_id(&n.id, key);
     let frac = super::slider_frac(lo, hi, v);
     div()
         .flex_1()
@@ -1379,7 +1405,7 @@ fn float_row(t: &Theme, z: f32, id: String, label: String, v: f32, (lo, hi): (f3
         .gap(px(S_2 * z))
         .child(row_label(t, label))
         .when(value_field::is_fraction(lo, hi), |d| d.child(track(t, z, frac)))
-        .child(value_field::field(t, z, &id, format!("{v:.2}"), (value_field::W, FIELD_H), cx))
+        .child(value_field::field(t, z, &id, shown(n, key, v), (value_field::W, FIELD_H), cx))
 }
 
 /// The band over a card's header with the node's output picture, an empty well until the GPU has made it.
@@ -1449,8 +1475,8 @@ fn node_box(
                 let label = t_(&format!("shader.param.{key}"));
                 let id = field_id(&n.id, key);
                 match spec {
-                    Some(Param::Float { lo, hi, .. }) => {
-                        float_row(t, z, id, label, n.value(key, f), (lo, hi), cx).into_any_element()
+                    Some(Param::Float { lo, hi, .. } | Param::Whole { lo, hi, .. }) => {
+                        float_row(t, z, n, key, label, n.value(key, f), (lo, hi), cx).into_any_element()
                     }
                     Some(Param::Colour(default)) => {
                         let now = shader_graph::colour_param(n, key, default);
@@ -1565,9 +1591,28 @@ fn node_box(
                 let label = input_label(key);
                 let linked = n.links.contains_key(*key);
                 match input.socket {
-                    Socket::Float if !linked => {
-                        let id = field_id(&n.id, key);
-                        float_row(t, z, id, label, n.value(key, f), (input.lo, input.hi), cx).into_any_element()
+                    Socket::Float | Socket::Whole if !linked => {
+                        float_row(t, z, n, key, label, n.value(key, f), (input.lo, input.hi), cx).into_any_element()
+                    }
+                    Socket::Color if !linked && n.kind != PRINCIPLED && n.kind != OUTPUT => {
+                        let own = shader_graph::colour_key(key);
+                        let now = shader_graph::colour_param(n, &own, shader_graph::UNPLUGGED);
+                        let (vp, mid, nid) = (vp.clone(), material.to_string(), n.id.clone());
+                        let id = SharedString::from(field_id(&n.id, key));
+                        let picker = swatch(t, z, ColourPicker::new(id, now)).on_change(move |rgb, done, cx| {
+                            set_param(&vp, &mid, &nid, &own, shader_graph::hex(rgb), cx);
+                            if done {
+                                close_step(&vp, cx);
+                            }
+                        });
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_2 * z))
+                            .child(row_label(t, label))
+                            .child(picker)
+                            .into_any_element()
                     }
                     Socket::Color if !linked && n.kind == PRINCIPLED => {
                         let (vp, mid) = (vp.clone(), material.to_string());
@@ -1643,10 +1688,16 @@ fn node_box(
             .absolute()
             .top(px(y * z - r))
             .size(px(r + r))
-            .rounded_full()
+            .rounded(px(r * socket_round(s)))
             .border(px(BORDER))
             .border_color(ring)
             .bg(socket_colour(t, s))
+            .when(s == Socket::Whole, |d| {
+                d.flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().size(px(r * 0.6)).rounded_full().bg(node_look(t).bg))
+            })
             .map(|d| match fits {
                 Some((_, true)) => {
                     d.border_color(t.accent).shadow(vec![css_shadow(0., 0., 0., FIELD_RING, t.accent_mix(0.35))])
