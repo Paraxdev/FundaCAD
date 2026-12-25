@@ -221,9 +221,10 @@ fn a_second_finger_takes_a_box_back(app: &mut TestAppContext) {
     let picked = |v: &View, cx: &mut VisualTestContext| editor(v, cx, |e| e.selected.len());
     hand.pull(cx, from, to - from);
     assert_eq!(picked(&v, cx), 1);
-    hand.down(cx, 2, to + point(px(50.), px(9.)));
+    let second = to + point(px(50.), px(9.));
+    hand.down(cx, 2, second);
     assert_eq!(picked(&v, cx), 0);
-    hand.up(cx, 2, to);
+    hand.up(cx, 2, second);
     hand.up(cx, 1, to);
     hand.drag(cx, from, to - from);
     assert_eq!((picked(&v, cx), read(&v, cx, |v| v.sketch_ui.boxing.is_none())), (1, true));
@@ -257,7 +258,7 @@ fn a_half_drawn_shape_comes_back_after_finishing(app: &mut TestAppContext) {
     let half = editor(&v, cx, |e| e.preview());
     assert!(finish(&v, cx));
     assert!(read(&v, cx, |v| v.sketch.is_none()));
-    cx.update(|window, cx| crate::overlay::press_toast(window, cx));
+    cx.update(crate::overlay::press_toast);
     settle(&v, cx);
     assert_eq!((editor(&v, cx, |e| e.preview()), shapes(&v, cx)), (half, 1));
     let at = tick(cx, "circle");
@@ -387,7 +388,7 @@ fn the_cross_gives_the_shape_back_through_undo(app: &mut TestAppContext) {
         hand.tap(cx, cross);
         assert_eq!((editor(&v, cx, |e| e.clicks.len()), toasts(cx)), (0, had + 1));
         if by_notice {
-            cx.update(|window, cx| crate::overlay::press_toast(window, cx));
+            cx.update(crate::overlay::press_toast);
             settle(&v, cx);
         } else {
             undo(cx);
