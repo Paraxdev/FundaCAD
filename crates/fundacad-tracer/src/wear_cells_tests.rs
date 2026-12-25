@@ -166,3 +166,34 @@ fn the_reaches_step_by_doubling() {
     assert_eq!(wanted([1.5, 0.0]), [2.0, 0.0]);
     assert_eq!(wanted([2.0, 2.1]), [2.0, 4.0]);
 }
+
+#[test]
+fn many_threads_give_the_same_cells_as_one() {
+    let m = gear(40);
+    let tree = field(&m);
+    let cells = |threads: usize| {
+        let mut rows = tree.clone();
+        add_on(&mut rows, &m, [4.0, 2.0], threads, &AtomicBool::new(false));
+        rows
+    };
+    let one = cells(1);
+    assert!(one.len() > tree.len());
+    assert!([2, 7].into_iter().all(|n| cells(n) == one));
+}
+
+#[test]
+#[ignore = "timing, minutes long"]
+fn where_the_time_of_a_large_body_goes() {
+    for teeth in [2_000, 10_000, 20_000] {
+        let m = gear(teeth);
+        let began = std::time::Instant::now();
+        let tree = field(&m);
+        let read = began.elapsed();
+        for want in [[1.0, 0.0], [4.0, 0.0], [4.0, 4.0]] {
+            let (mut rows, began) = (tree.clone(), std::time::Instant::now());
+            add(&mut rows, &m, want, &AtomicBool::new(false));
+            let (count, took, more) = (m.indices.len() / 3, began.elapsed(), rows.len() - tree.len());
+            println!("{count} triangles, tree {read:?}, cells for {want:?} {took:?}, {more} rows");
+        }
+    }
+}

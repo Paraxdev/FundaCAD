@@ -2,8 +2,9 @@
 //! handful of them and not a whole tree. What a cell holds is never a guess: where too many could be nearest it holds
 //! none and graph.wgsl walks the tree there.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 use glam::Vec3;
 
@@ -251,12 +252,49 @@ impl Build<'_> {
         }
         Held::Leaf(out)
     }
+
+    /// What each cell holds, worked out on `threads` threads. None once `stop` is set.
+    fn hold_all(&self, cells: &mut [Cell], threads: usize, stop: &AtomicBool) -> Option<Vec<Held>> {
+        let each = cells.len().div_ceil(threads * 16);
+        let parts = Mutex::new(cells.chunks_mut(each).enumerate());
+        let done = Mutex::new(vec![]);
+        std::thread::scope(|s| {
+            for _ in 0..threads {
+                s.spawn(|| loop {
+                    let Some((k, part)) = parts.lock().unwrap().next() else { return };
+                    let mut held = vec![];
+                    for c in part {
+                        if stop.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        held.push(self.hold(c));
+                    }
+                    done.lock().unwrap().push((k, held));
+                });
+            }
+        });
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        let mut done = done.into_inner().unwrap();
+        done.sort_by_key(|(k, _)| *k);
+        Some(done.into_iter().flat_map(|(_, held)| held).collect())
+    }
+}
+
+/// Half the cores, so the view keeps the rest.
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 12)
 }
 
 /// Adds the cells of `m` to the rows [`super::field`] gave for it, good for reaches up to `want` for outer and inner
 /// edges. Graph.wgsl reads them from rows 1 and 2: where the first node is, the cube, its side and the reaches.
 /// Leaves the rows as they are once `stop` is set.
 pub fn add(rows: &mut Vec<[f32; 4]>, m: &Mesh, want: [f32; 2], stop: &AtomicBool) {
+    add_on(rows, m, want, threads(), stop);
+}
+
+fn add_on(rows: &mut Vec<[f32; 4]>, m: &Mesh, want: [f32; 2], threads: usize, stop: &AtomicBool) {
     let count = m.indices.len() / 3;
     if count == 0 || count > DENSE || rows.len() < 4 {
         return;
@@ -286,64 +324,69 @@ pub fn add(rows: &mut Vec<[f32; 4]>, m: &Mesh, want: [f32; 2], stop: &AtomicBool
     let mut new = vec![[0.0f32; 4]; NODE];
     let mut leaves: HashMap<Vec<u32>, usize> = HashMap::new();
     let all = (0..count as u32).collect();
-    let mut queue = VecDeque::from([Cell { at: [usize::MAX, 0], lo, size: side, tris: all }]);
+    let mut level = vec![Cell { at: [usize::MAX, 0], lo, size: side, tris: all }];
+    let mut held = vec![Held::Split];
     let mut left = BUDGET;
-    while let Some(mut c) = queue.pop_front() {
-        if stop.load(Ordering::Relaxed) {
-            return;
-        }
-        let root = c.at[0] == usize::MAX;
-        let held = if root { Held::Split } else { build.hold(&mut c) };
-        let put = match held {
-            Held::Nothing => continue,
-            Held::Leaf(lists) => {
-                let mut leaf = vec![[lists[0].len() as f32, lists[1].len() as f32, 0.0, 0.0]];
-                for s in lists.iter().flatten() {
-                    leaf.extend([super::row(s.a, 0.0), super::row(s.b, s.radius)]);
+    loop {
+        let mut next = vec![];
+        for (c, held) in level.iter().zip(held) {
+            let root = c.at[0] == usize::MAX;
+            let put = match held {
+                Held::Nothing => continue,
+                Held::Leaf(lists) => {
+                    let mut leaf = vec![[lists[0].len() as f32, lists[1].len() as f32, 0.0, 0.0]];
+                    for s in lists.iter().flatten() {
+                        leaf.extend([super::row(s.a, 0.0), super::row(s.b, s.radius)]);
+                    }
+                    let key = leaf.iter().flatten().map(|v| v.to_bits()).collect();
+                    -((base
+                        + *leaves.entry(key).or_insert_with(|| {
+                            new.extend(leaf);
+                            new.len() - lists.iter().map(Vec::len).sum::<usize>() * 2 - 1
+                        })) as f32)
                 }
-                let key = leaf.iter().flatten().map(|v| v.to_bits()).collect();
-                -((base
-                    + *leaves.entry(key).or_insert_with(|| {
-                        new.extend(leaf);
-                        new.len() - lists.iter().map(Vec::len).sum::<usize>() * 2 - 1
-                    })) as f32)
-            }
-            Held::Split => {
-                let size = c.size / 4.0;
-                let mut kids: Vec<Vec<u32>> = vec![vec![]; 64];
-                for t in &c.tris {
-                    let p = build.faces[*t as usize].p;
-                    let pad = Vec3::splat(size * 2e-3);
-                    let cell = |v: Vec3| ((v - c.lo) / size).clamp(Vec3::ZERO, Vec3::splat(3.0)).as_uvec3();
-                    let a = cell(p[0].min(p[1]).min(p[2]) - pad);
-                    let b = cell(p[0].max(p[1]).max(p[2]) + pad);
-                    for z in a.z..=b.z {
-                        for y in a.y..=b.y {
-                            for x in a.x..=b.x {
-                                kids[(x + 4 * y + 16 * z) as usize].push(*t);
+                Held::Split => {
+                    let size = c.size / 4.0;
+                    let mut kids: Vec<Vec<u32>> = vec![vec![]; 64];
+                    for t in &c.tris {
+                        let p = build.faces[*t as usize].p;
+                        let pad = Vec3::splat(size * 2e-3);
+                        let cell = |v: Vec3| ((v - c.lo) / size).clamp(Vec3::ZERO, Vec3::splat(3.0)).as_uvec3();
+                        let a = cell(p[0].min(p[1]).min(p[2]) - pad);
+                        let b = cell(p[0].max(p[1]).max(p[2]) + pad);
+                        for z in a.z..=b.z {
+                            for y in a.y..=b.y {
+                                for x in a.x..=b.x {
+                                    kids[(x + 4 * y + 16 * z) as usize].push(*t);
+                                }
                             }
                         }
                     }
+                    let kids: Vec<_> = kids.into_iter().enumerate().filter(|(_, t)| !t.is_empty()).collect();
+                    if kids.len() > left {
+                        continue;
+                    }
+                    left -= kids.len();
+                    let node = if root { 0 } else { new.len() };
+                    if !root {
+                        new.resize(node + NODE, [0.0; 4]);
+                    }
+                    for (k, tris) in kids {
+                        let step = Vec3::new((k % 4) as f32, (k / 4 % 4) as f32, (k / 16) as f32);
+                        next.push(Cell { at: [node + k / 4, k % 4], lo: c.lo + step * size, size, tris });
+                    }
+                    (base + node) as f32
                 }
-                let kids: Vec<_> = kids.into_iter().enumerate().filter(|(_, t)| !t.is_empty()).collect();
-                if kids.len() > left {
-                    continue;
-                }
-                left -= kids.len();
-                let node = if root { 0 } else { new.len() };
-                if !root {
-                    new.resize(node + NODE, [0.0; 4]);
-                }
-                for (k, tris) in kids {
-                    let step = Vec3::new((k % 4) as f32, (k / 4 % 4) as f32, (k / 16) as f32);
-                    queue.push_back(Cell { at: [node + k / 4, k % 4], lo: c.lo + step * size, size, tris });
-                }
-                (base + node) as f32
+            };
+            if !root {
+                new[c.at[0]][c.at[1]] = put;
             }
-        };
-        if !root {
-            new[c.at[0]][c.at[1]] = put;
         }
+        if next.is_empty() {
+            break;
+        }
+        let Some(all) = build.hold_all(&mut next, threads, stop) else { return };
+        (level, held) = (next, all);
     }
     rows.extend(new);
     rows[1] = [base as f32, lo.x, lo.y, lo.z];
