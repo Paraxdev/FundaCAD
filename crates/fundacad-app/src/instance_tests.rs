@@ -4,6 +4,10 @@ use std::time::{Duration, Instant};
 
 use super::{claim, decode, encode, key_of, launch_paths, takes_part, Claim, Endpoint, Reach, Request, Waits};
 
+/// For what has to happen, which a loaded machine may be slow at.
+const PATIENT: Waits =
+    Waits { connect: Duration::from_secs(20), ack: Duration::from_secs(20), reply: Duration::from_secs(25) };
+/// For waits that have to run out.
 const QUICK: Waits =
     Waits { connect: Duration::from_millis(300), ack: Duration::from_millis(300), reply: Duration::from_millis(900) };
 
@@ -142,36 +146,34 @@ fn the_key_is_short_and_follows_its_source() {
 #[test]
 fn a_second_launch_hands_its_files_to_the_first() {
     let e = endpoint("forward");
-    let got = taking(primary(&e).serve(QUICK.ack));
+    let got = taking(primary(&e).serve(PATIENT.ack));
     let files = vec!["D:/w/lid.funda".to_string(), "D:/w/bolt.step".to_string()];
-    let second = claim(&e, &files, QUICK);
+    let second = claim(&e, &files, PATIENT);
     assert_eq!(kind(&second), "forwarded");
-    assert_eq!(
-        got.recv_timeout(Duration::from_secs(2)).unwrap(),
-        [PathBuf::from("D:/w/lid.funda"), "D:/w/bolt.step".into()]
-    );
-    assert_eq!(kind(&claim(&e, &[], QUICK)), "forwarded", "a launch with no files brings the first to the front");
-    assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(got.recv_timeout(PATIENT.reply).unwrap(), [PathBuf::from("D:/w/lid.funda"), "D:/w/bolt.step".into()]);
+    assert_eq!(kind(&claim(&e, &[], PATIENT)), "forwarded", "a launch with no files brings the first to the front");
+    assert_eq!(got.recv_timeout(PATIENT.reply).unwrap(), Vec::<PathBuf>::new());
 }
 
 #[test]
 fn launches_one_after_another_all_reach_the_first() {
     let e = endpoint("many");
-    let got = taking(primary(&e).serve(QUICK.ack));
+    let got = taking(primary(&e).serve(PATIENT.ack));
     for i in 0..5 {
         let f = format!("D:/w/{i}.funda");
-        assert_eq!(kind(&claim(&e, std::slice::from_ref(&f), QUICK)), "forwarded", "launch {i}");
-        assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), [PathBuf::from(f)]);
+        assert_eq!(kind(&claim(&e, std::slice::from_ref(&f), PATIENT)), "forwarded", "launch {i}");
+        assert_eq!(got.recv_timeout(PATIENT.reply).unwrap(), [PathBuf::from(f)]);
     }
 }
 
 #[test]
 fn a_window_that_never_takes_the_files_lets_the_launch_open_its_own() {
     let e = endpoint("wedged-window");
-    let requests = primary(&e).serve(QUICK.ack);
+    // Long enough for the request to reach the channel before the listener gives up on the window.
+    let requests = primary(&e).serve(Duration::from_secs(5));
     let at = Instant::now();
-    assert_eq!(kind(&claim(&e, &["D:/w/a.funda".into()], QUICK)), "alone");
-    assert!(at.elapsed() < QUICK.reply + Duration::from_millis(500), "{:?}", at.elapsed());
+    assert_eq!(kind(&claim(&e, &["D:/w/a.funda".into()], PATIENT)), "alone");
+    assert!(at.elapsed() < PATIENT.reply, "told no before the launch gave up, {:?}", at.elapsed());
     let late = requests.try_recv().expect("the request reached the channel");
     assert_eq!(late.take(), None, "the window does not open what the launch opened itself");
 }
@@ -182,21 +184,21 @@ fn a_listener_that_never_answers_lets_the_launch_open_its_own() {
     let _held = primary(&e);
     let at = Instant::now();
     assert_eq!(kind(&claim(&e, &["D:/w/a.funda".into()], QUICK)), "alone");
-    assert!(at.elapsed() < QUICK.connect + QUICK.reply + Duration::from_millis(500), "{:?}", at.elapsed());
+    assert!(at.elapsed() < PATIENT.reply, "{:?}", at.elapsed());
 }
 
 #[test]
 fn a_request_the_window_drops_is_refused_at_once() {
     let e = endpoint("dropped");
-    let rx = primary(&e).serve(Duration::from_secs(30));
+    let rx = primary(&e).serve(Duration::from_secs(60));
     std::thread::spawn(move || {
         while let Ok(r) = rx.recv_blocking() {
             drop(r);
         }
     });
     let at = Instant::now();
-    assert_eq!(kind(&claim(&e, &[], QUICK)), "alone");
-    assert!(at.elapsed() < Duration::from_secs(2));
+    assert_eq!(kind(&claim(&e, &[], PATIENT)), "alone");
+    assert!(at.elapsed() < PATIENT.reply);
 }
 
 #[test]
@@ -215,9 +217,9 @@ fn a_socket_left_by_a_crash_is_replaced() {
     let socket = e.dir.join(format!("fundacad2-{}.sock", key_of(&format!("test:{}:stale-socket", std::process::id()))));
     drop(UnixListener::bind(&socket).unwrap());
     assert!(socket.exists(), "a dropped listener leaves its file, as a crash does");
-    let got = taking(primary(&e).serve(QUICK.ack));
-    assert_eq!(kind(&claim(&e, &["/w/a.funda".into()], QUICK)), "forwarded");
-    assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), [PathBuf::from("/w/a.funda")]);
+    let got = taking(primary(&e).serve(PATIENT.ack));
+    assert_eq!(kind(&claim(&e, &["/w/a.funda".into()], PATIENT)), "forwarded");
+    assert_eq!(got.recv_timeout(PATIENT.reply).unwrap(), [PathBuf::from("/w/a.funda")]);
 }
 
 #[test]
@@ -231,20 +233,18 @@ fn a_second_running_listener_cannot_claim_the_name() {
 #[test]
 fn a_launch_that_never_writes_does_not_hold_up_the_next() {
     let e = endpoint("silent");
-    let got = taking(primary(&e).serve(QUICK.ack));
+    let got = taking(primary(&e).serve(Duration::from_secs(60)));
     let Reach::Ours(_silent) = e.connect() else { panic!("the listener is ours") };
-    let at = Instant::now();
-    assert_eq!(kind(&claim(&e, &["D:/w/a.funda".into()], QUICK)), "forwarded");
-    assert!(at.elapsed() < QUICK.ack, "{:?}", at.elapsed());
-    assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), [PathBuf::from("D:/w/a.funda")]);
+    // Behind the silent one this launch would give up long before the listener does.
+    assert_eq!(kind(&claim(&e, &["D:/w/a.funda".into()], PATIENT)), "forwarded");
+    assert_eq!(got.recv_timeout(PATIENT.reply).unwrap(), [PathBuf::from("D:/w/a.funda")]);
 }
 
 #[test]
 fn a_silent_launch_is_let_go_and_the_listener_keeps_serving() {
     let e = endpoint("silent-then");
-    let got = taking(primary(&e).serve(QUICK.ack));
+    let got = taking(primary(&e).serve(Duration::from_secs(3)));
     let Reach::Ours(mut silent) = e.connect() else { panic!("the listener is ours") };
-    std::thread::sleep(QUICK.ack + Duration::from_millis(800));
     let mut rest = Vec::new();
     use std::io::Read;
     let _ = silent.read_to_end(&mut rest);
@@ -255,7 +255,6 @@ fn a_silent_launch_is_let_go_and_the_listener_keeps_serving() {
 ",
         "{rest:?}"
     );
-    let patient = Waits { connect: Duration::from_secs(5), ack: Duration::from_secs(5), reply: Duration::from_secs(5) };
-    assert_eq!(kind(&claim(&e, &[], patient)), "forwarded");
-    assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(kind(&claim(&e, &[], PATIENT)), "forwarded");
+    assert_eq!(got.recv_timeout(PATIENT.reply).unwrap(), Vec::<PathBuf>::new());
 }

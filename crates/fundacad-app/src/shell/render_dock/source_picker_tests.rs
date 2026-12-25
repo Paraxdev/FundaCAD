@@ -2,7 +2,8 @@ use gpui::{point, px, TestAppContext, VisualTestContext};
 use serde_json::json;
 
 use super::super::shader_editor::pointer_tests::{rig, Rig, MATERIAL};
-use super::{edit_of, glyph, line_of, samples, step, tiles, For, Tile, Way};
+use super::{edit_of, glyph, line_of, samples, step, tiles, For, Tile, Way, NAME_W};
+use crate::ui::tokens::FS_11;
 use crate::viewport::material::{self, Doc, LIBRARY_KEY};
 use crate::viewport::shader_graph::{self, layout, Edit, Graph, Socket};
 use crate::viewport::shader_source::End;
@@ -291,6 +292,9 @@ fn a_click_on_a_socket_asks_what_to_plug_in_and_keeps_its_wire(app: &mut TestApp
         r.up(at);
         assert!(r.picker(), "{key}");
         assert_eq!(r.doc(), before, "{key}");
+        // Searched for, as the tile may lie below the list's edge.
+        r.cx.simulate_input(&super::node_name("brushed"));
+        r.redraw();
         press("sp-tile-brushed", r.cx);
         r.redraw();
         let src = fed(&mut r, key).unwrap();
@@ -500,6 +504,8 @@ fn a_picture_is_picked_from_the_panel_and_its_file_is_asked_for_there(app: &mut 
     };
     assert_eq!(group(&r.graph()), Some("patterns"));
     press("rd-plug-baseColor", r.cx);
+    r.cx.simulate_input(&super::node_name("picture"));
+    r.redraw();
     press("sp-tile-picture", r.cx);
     r.redraw();
     let src = fed(&mut r, "baseColor").unwrap();
@@ -543,4 +549,41 @@ fn the_sources_that_read_edges_go_in_and_out_like_the_others(app: &mut TestAppCo
             assert_eq!(r.doc(), before, "{kind} {away} is one step, as is plugging it in");
         }
     }
+}
+
+#[test]
+fn no_word_of_a_tile_name_is_wider_than_its_tile() {
+    // The test platform's own letters are all one width.
+    let letters = std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new("Space Grotesk"));
+    let mut app = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, letters);
+    app.update(crate::theme::fonts::register);
+    let cx = app.add_empty_window();
+    let wide = |word: &str, cx: &mut VisualTestContext| {
+        cx.update(|window, _| {
+            let run = gpui::TextRun {
+                len: word.len(),
+                font: gpui::font(crate::theme::UI_FONT),
+                color: Default::default(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            window.text_system().shape_line(word.to_string().into(), px(FS_11), &[run], None).width
+        })
+    };
+    let mut cut = vec![];
+    // Japanese and Chinese wrap between any two letters.
+    for lang in ["en", "de", "es", "fr"] {
+        crate::i18n::speak(lang);
+        for kind in shader_graph::addable() {
+            for word in super::node_name(kind).split([' ', '-']) {
+                let w = wide(word, cx);
+                if w > px(NAME_W) {
+                    cut.push(format!("{lang} {word} {w:?}"));
+                }
+            }
+        }
+    }
+    crate::i18n::speak("en");
+    assert!(cut.is_empty(), "{NAME_W}: {cut:?}");
 }

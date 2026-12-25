@@ -62,7 +62,7 @@ impl Rig<'_> {
         let v = self.v.clone();
         wait("the bodies", self.cx, |cx| {
             let v = v.read(cx);
-            v.shows_model() && !v.building() && v.bodies().len() == 2 && v.resting()
+            !v.building() && v.shows_model() && v.bodies().len() == 2 && v.resting()
         });
         self.redraw();
     }

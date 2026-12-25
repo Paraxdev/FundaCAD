@@ -43,7 +43,7 @@ impl Held {
     }
 }
 
-/// The cells a thread works out, which stops when this goes.
+/// What a thread works out of a body, the cells for the reaches `cells` or the edges at 0. It stops when this goes.
 struct Asked {
     source: Arc<Body>,
     cells: [f32; 2],
@@ -58,7 +58,7 @@ impl Drop for Asked {
 
 pub struct EdgeRows {
     held: HashMap<String, Held>,
-    asked: HashMap<String, Arc<Body>>,
+    asked: HashMap<String, Asked>,
     /// They change the speed and not the look.
     cells: HashMap<String, Asked>,
     /// Tests have the cells at once.
@@ -204,7 +204,7 @@ impl EdgeRows {
                     self.held.insert(h.source.id.clone(), h);
                     changed = true;
                 }
-            } else if self.asked.get(&h.source.id).is_some_and(|b| Arc::ptr_eq(b, &h.source)) {
+            } else if self.asked.get(&h.source.id).is_some_and(|a| Arc::ptr_eq(&a.source, &h.source)) {
                 self.asked.remove(&h.source.id);
                 self.held.insert(h.source.id.clone(), h);
                 changed = true;
@@ -218,10 +218,12 @@ impl EdgeRows {
                 self.asked.remove(&b.id);
                 self.held.insert(b.id.clone(), read(b.clone()));
                 changed = true;
-            } else if !self.asked.get(&b.id).is_some_and(|a| Arc::ptr_eq(a, b)) {
-                self.asked.insert(b.id.clone(), b.clone());
+            } else if !self.asked.get(&b.id).is_some_and(|a| Arc::ptr_eq(&a.source, b)) {
+                let stop = Arc::new(AtomicBool::new(false));
+                self.asked.insert(b.id.clone(), Asked { source: b.clone(), cells: [0.0; 2], stop: stop.clone() });
                 let (b, tx) = (b.clone(), self.done.0.clone());
                 std::thread::spawn(move || {
+                    let Some(_turn) = wear::cells::turn(&stop) else { return };
                     let _ = tx.send(read(b));
                 });
             }

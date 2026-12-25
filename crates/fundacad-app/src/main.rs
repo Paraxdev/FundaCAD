@@ -15,6 +15,8 @@ mod inspect;
 mod inspector;
 mod instance;
 mod items;
+#[cfg(test)]
+mod kept_instance_tests;
 mod live;
 mod motion;
 #[cfg(feature = "portable")]

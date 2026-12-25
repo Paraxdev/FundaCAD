@@ -2262,13 +2262,17 @@ impl WgpuRenderer {
             std::thread::sleep(std::time::Duration::from_millis(350));
 
             let instance = WgpuContext::instance(display);
-            let surface = create_surface(&instance, source)?;
-            let new_context = WgpuContext::new_rejecting_software(
-                instance,
-                &surface,
-                &config,
-                self.compositor_gpu,
-            )?;
+            let made = create_surface(&instance, source).and_then(|surface| {
+                let context = WgpuContext::new_rejecting_software(
+                    instance,
+                    &surface,
+                    &config,
+                    self.compositor_gpu,
+                )?;
+                Ok((surface, context))
+            });
+            WgpuContext::recovery_ended(made.is_ok());
+            let (surface, new_context) = made?;
             *gpu_context.borrow_mut() = Some(new_context);
             surface
         } else {

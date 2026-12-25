@@ -173,12 +173,55 @@ fn many_threads_give_the_same_cells_as_one() {
     let tree = field(&m);
     let cells = |threads: usize| {
         let mut rows = tree.clone();
-        add_on(&mut rows, &m, [4.0, 2.0], threads, &AtomicBool::new(false));
+        add_on(&mut rows, &m, [4.0, 2.0], &Limit::new(threads), &AtomicBool::new(false));
         rows
     };
     let one = cells(1);
     assert!(one.len() > tree.len());
     assert!([2, 7].into_iter().all(|n| cells(n) == one));
+}
+
+fn until_waiting(limit: &Limit) {
+    while limit.state.lock().unwrap().2.is_empty() {
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn all_bodies_share_one_limit_of_threads() {
+    let (limit, go) = (Limit::new(3), AtomicBool::new(false));
+    let first = limit.take(2, &go).unwrap();
+    let second = limit.take(12, &go).unwrap();
+    assert_eq!((first.threads, second.threads), (2, 1));
+    std::thread::scope(|s| {
+        let third = s.spawn(|| limit.take(12, &go).map(|t| t.threads));
+        until_waiting(&limit);
+        assert!(!third.is_finished());
+        drop(first);
+        assert_eq!(third.join().unwrap(), Some(2));
+    });
+    drop(second);
+    assert_eq!(limit.state.lock().unwrap().0, 0);
+}
+
+#[test]
+fn cells_waiting_for_a_thread_stop_without_one() {
+    let m = gear(14);
+    let (tree, limit) = (field(&m), Limit::new(2));
+    let (go, stop) = (AtomicBool::new(false), AtomicBool::new(false));
+    let taken = limit.take(2, &go).unwrap();
+    std::thread::scope(|s| {
+        let cells = s.spawn(|| {
+            let mut rows = tree.clone();
+            add_on(&mut rows, &m, [2.0, 4.0], &limit, &stop);
+            rows
+        });
+        until_waiting(&limit);
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(cells.join().unwrap(), tree);
+    });
+    assert!(limit.state.lock().unwrap().2.is_empty());
+    drop(taken);
 }
 
 #[test]
