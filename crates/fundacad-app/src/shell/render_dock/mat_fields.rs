@@ -350,6 +350,8 @@ impl Shell {
     }
 }
 
+type Commit = Rc<dyn Fn(f32, &mut App)>;
+
 /// The field a value is typed into.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn value_box(
@@ -359,7 +361,7 @@ pub(super) fn value_box(
     range: (f32, f32),
     now: f32,
     shown: String,
-    commit: Rc<dyn Fn(f32, &mut App)>,
+    commit: Commit,
     cx: &App,
 ) -> AnyElement {
     let ring = t.accent;
