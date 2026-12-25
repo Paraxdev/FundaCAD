@@ -296,22 +296,44 @@ impl Viewport {
     }
 
     /// Finishing drops a shape still being drawn, which on a phone is easily the only one.
-    fn offer_half(&self, half: sketch::half::Half, cx: &mut Context<Self>) {
+    fn offer_half(&mut self, half: sketch::half::Half, cx: &mut Context<Self>) {
+        self.dropped = self.session.as_ref().map(|s| (half.clone(), s.doc.clone()));
         let vp = cx.entity().downgrade();
         let toast = crate::overlay::Toast::info(i18n::t("sketch.leftOut")).with_action(
             i18n::t("command.undo"),
             move |window, cx| {
                 let _ = vp.update(cx, |v, cx| {
                     let open = v.sketch.as_ref().is_some_and(|e| e.feature == half.feature);
-                    if (open || v.open_step(&half.feature, window, cx))
-                        && v.sketch.as_mut().is_some_and(|e| e.half().is_none() && e.take_up(half.clone()))
-                    {
-                        cx.notify();
+                    if open || v.open_step(&half.feature, window, cx) {
+                        v.take_up(half.clone(), cx);
                     }
                 });
             },
         );
         cx.defer(move |cx| crate::overlay::toast(cx, toast));
+    }
+
+    fn take_up(&mut self, half: sketch::half::Half, cx: &mut Context<Self>) -> bool {
+        let taken = self.sketch.as_mut().is_some_and(|e| e.half().is_none() && e.take_up(half));
+        if taken {
+            self.dropped = None;
+            cx.notify();
+        }
+        taken
+    }
+
+    /// Undo's first step after a shape was dropped half drawn, unless something else was done since.
+    pub(super) fn undo_drop(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((half, doc)) = self.dropped.take() else { return false };
+        if self.session.as_ref().is_none_or(|s| s.doc != doc) {
+            return false;
+        }
+        match &self.sketch {
+            Some(e) if e.feature != half.feature || !e.clicks.is_empty() => return false,
+            Some(_) => {}
+            None => drop(self.open_sketch_step(&half.feature, cx)),
+        }
+        self.take_up(half, cx)
     }
 
     fn look_at_plane(&mut self, plane: &Plane, reduce: bool) {
@@ -1062,7 +1084,7 @@ impl Viewport {
             || self.stop_pick_escape(cx)
             || self.carry_cancel(cx)
             || self.hook_escape(cx)
-            || self.sketch_escape(cx)
+            || self.sketch_escape(crate::ui::for_fingers(cx), cx)
     }
 
     fn aim_escape(&mut self, cx: &mut Context<Self>) -> bool {
@@ -1113,7 +1135,7 @@ impl Viewport {
         });
     }
 
-    /// The box's cross, as Esc in the box.
+    /// The box's cross, as Esc in the box, with a notice that brings the shape back.
     pub fn sketch_box_cancel(&mut self, cx: &mut Context<Self>) {
         self.sketch_ui.ticked = crate::ui::for_fingers(cx);
         match self.sketch.as_mut().filter(|e| e.point_box.is_some()) {
@@ -1121,11 +1143,20 @@ impl Viewport {
                 e.point_box = None;
                 cx.notify();
             }
-            None => drop(self.sketch_escape(cx)),
+            None => drop(self.sketch_escape(true, cx)),
         }
     }
 
-    fn sketch_escape(&mut self, cx: &mut Context<Self>) -> bool {
+    fn sketch_escape(&mut self, offer: bool, cx: &mut Context<Self>) -> bool {
+        let half = self.sketch.as_ref().filter(|_| offer).and_then(Editor::half);
+        let took = self.sketch_peel(cx);
+        if let Some(half) = half.filter(|_| self.sketch.as_ref().is_some_and(|e| e.half().is_none())) {
+            self.offer_half(half, cx);
+        }
+        took
+    }
+
+    fn sketch_peel(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
             self.end_plane_pick();
             cx.notify();

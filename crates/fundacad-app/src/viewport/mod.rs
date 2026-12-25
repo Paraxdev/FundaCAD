@@ -401,6 +401,8 @@ pub struct Viewport {
     flat_pending: bool,
     /// The way the view looked before the open sketch, and whether the view was navigated since.
     pre_sketch: Option<(f32, f32)>,
+    /// The shape last dropped half drawn, and the document then.
+    dropped: Option<(crate::sketch::half::Half, crate::tools::Doc)>,
     sketch_navigated: bool,
     /// A gesture moved the view since the last flight, so a named view first settles the target.
     unsettled: bool,
@@ -526,6 +528,7 @@ impl Viewport {
             fitted: false,
             flat_pending: false,
             pre_sketch: None,
+            dropped: None,
             sketch_navigated: false,
             unsettled: false,
             nav: None,
@@ -892,7 +895,7 @@ impl Viewport {
     #[allow(dead_code, reason = "fc2/shell grays its undo button with it")]
     pub fn can_undo(&self) -> bool {
         // Stays on in a sketch so the command reaches the line saying there is nothing left.
-        self.sketch.is_some() || self.undo.can_undo() || self.mechanism_picking()
+        self.sketch.is_some() || self.undo.can_undo() || self.mechanism_picking() || self.dropped.is_some()
     }
 
     #[allow(dead_code, reason = "fc2/shell grays its redo button with it")]
@@ -932,6 +935,9 @@ impl Viewport {
                 self.move_forget_entered();
                 self.finish(false, cx);
             }
+            return;
+        }
+        if undo && self.undo_drop(cx) {
             return;
         }
         let at_start = if undo { !self.undo.can_undo() } else { !self.undo.can_redo() };

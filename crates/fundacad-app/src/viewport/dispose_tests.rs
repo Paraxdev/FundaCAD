@@ -93,7 +93,15 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     });
     v.highlight = Some(("old".into(), 2));
     v.sketch = crate::sketch::Editor::open(&sketched(), "sketch1");
-    assert!(v.sketch.is_some());
+    let e = v.sketch.as_mut().unwrap();
+    e.set_tool(crate::sketch::Tool::Circle);
+    for (n, at) in [(1.5, 4.0), (8.0, -3.0)].into_iter().enumerate() {
+        e.hover(at.into(), 100.0);
+        if n == 0 {
+            e.click_with(at.into(), 100.0, false);
+        }
+    }
+    v.dropped = v.sketch.as_ref().and_then(|e| e.half()).map(|half| (half, sketched()));
     v.sketch_ui.picking = true;
     v.sketch_ui.armed = Some(crate::sketch::Tool::Line);
     v.sketch_project.filter = crate::sketch::project::Filter::default();
@@ -170,6 +178,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         fitted: _,
         flat_pending,
         pre_sketch,
+        dropped,
         sketch_navigated,
         unsettled,
         nav,
@@ -243,6 +252,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("select_fade", select_fade.t != 1.0),
         ("flat_pending", *flat_pending),
         ("pre_sketch", pre_sketch.is_some()),
+        ("dropped", dropped.is_some()),
         ("sketch_navigated", *sketch_navigated),
         ("unsettled", *unsettled),
         ("nav", nav.is_some()),

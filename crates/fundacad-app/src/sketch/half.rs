@@ -3,6 +3,7 @@
 use glam::DVec2;
 use serde_json::Value;
 
+use super::dim_fields::DimFields;
 use super::draw::SMALLEST;
 use super::snap::Snap;
 use super::{Editor, Tool};
@@ -19,13 +20,16 @@ pub struct Half {
     clicks: Vec<Snap>,
     chain_start: DVec2,
     cursor: Option<Snap>,
+    dims_in: Option<DimFields>,
 }
 
 impl Editor {
     /// The shape in flight. A single point nothing was drawn from yet is none, and so is the next line of a chain.
     pub fn half(&self) -> Option<Half> {
         let first = self.clicks.first().filter(|_| self.tool.draws() && !self.chain_going())?;
-        let drawn = self.clicks.len() > 1 || self.cursor.as_ref().is_some_and(|c| c.p.distance(first.p) > SMALLEST);
+        let typed = self.dims_in.as_ref().is_some_and(DimFields::touched);
+        let drawn =
+            typed || self.clicks.len() > 1 || self.cursor.as_ref().is_some_and(|c| c.p.distance(first.p) > SMALLEST);
         drawn.then(|| Half {
             feature: self.feature.clone(),
             entities: self.entities.clone(),
@@ -36,6 +40,7 @@ impl Editor {
             clicks: self.clicks.clone(),
             chain_start: self.chain_start,
             cursor: self.cursor.clone(),
+            dims_in: self.dims_in.clone(),
         })
     }
 
@@ -51,6 +56,7 @@ impl Editor {
         self.clicks = half.clicks;
         self.chain_start = half.chain_start;
         self.cursor = half.cursor;
+        self.dims_in = half.dims_in;
         self.track_dims();
         true
     }

@@ -229,11 +229,11 @@ fn a_second_finger_takes_a_box_back(app: &mut TestAppContext) {
     assert_eq!((picked(&v, cx), read(&v, cx, |v| v.sketch_ui.boxing.is_none())), (1, true));
 }
 
-fn finish(v: &View, cx: &mut VisualTestContext) -> usize {
-    let had = cx.update(|_, cx| crate::overlay::toasts(cx).len());
+/// Ends the sketch. True when a half drawn shape is offered back.
+fn finish(v: &View, cx: &mut VisualTestContext) -> bool {
     cx.update(|_, cx| v.update(cx, |v, cx| v.finish_sketch(cx)));
     settle(v, cx);
-    cx.update(|_, cx| crate::overlay::toasts(cx).len()) - had
+    read(v, cx, |v| v.dropped.is_some())
 }
 
 #[gpui::test]
@@ -246,7 +246,7 @@ fn a_half_drawn_shape_comes_back_after_finishing(app: &mut TestAppContext) {
     tap_on(&mut hand, &v, cx, 16.0, 21.0);
     keys(cx, "c");
     tap_on(&mut hand, &v, cx, 13.0, -9.0);
-    assert_eq!(finish(&v, cx), 0, "one point draws nothing");
+    assert!(!finish(&v, cx), "one point draws nothing");
 
     cx.update(|_, cx| v.update(cx, |v, cx| v.edit_last_sketch(cx)));
     settle(&v, cx);
@@ -255,14 +255,14 @@ fn a_half_drawn_shape_comes_back_after_finishing(app: &mut TestAppContext) {
     let rim = spot(&v, cx, 24.0, 3.0);
     cx.simulate_mouse_move(rim, None, Default::default());
     let half = editor(&v, cx, |e| e.preview());
-    assert_eq!(finish(&v, cx), 1);
+    assert!(finish(&v, cx));
     assert!(read(&v, cx, |v| v.sketch.is_none()));
     cx.update(|window, cx| crate::overlay::press_toast(window, cx));
     settle(&v, cx);
     assert_eq!((editor(&v, cx, |e| e.preview()), shapes(&v, cx)), (half, 1));
     let at = tick(cx, "circle");
     tap(&mut hand, cx, at);
-    assert_eq!((shapes(&v, cx), finish(&v, cx)), (2, 0));
+    assert_eq!((shapes(&v, cx), finish(&v, cx)), (2, false));
 
     cx.update(|_, cx| v.update(cx, |v, cx| v.edit_last_sketch(cx)));
     settle(&v, cx);
@@ -271,7 +271,7 @@ fn a_half_drawn_shape_comes_back_after_finishing(app: &mut TestAppContext) {
     tap_on(&mut hand, &v, cx, -3.0, -19.0);
     let on = spot(&v, cx, 24.0, 3.0);
     cx.simulate_mouse_move(on, None, Default::default());
-    assert_eq!((shapes(&v, cx), finish(&v, cx)), (3, 0), "a line chain has all its lines");
+    assert_eq!((shapes(&v, cx), finish(&v, cx)), (3, false), "a line chain has all its lines");
 }
 
 #[gpui::test]
@@ -363,4 +363,77 @@ fn two_fingers_about_the_box_still_move_the_view(app: &mut TestAppContext) {
     hand.up(cx, 1, at(-170., 15.));
     hand.up(cx, 2, at(170., 15.));
     assert_eq!((shapes(&v, cx), editor(&v, cx, |e| e.clicks.clone())), (0, clicks));
+}
+
+#[gpui::test]
+fn the_cross_gives_the_shape_back_through_undo(app: &mut TestAppContext) {
+    let Some((v, cx)) = phone(app) else { return };
+    sketch_on_xy(&v, cx);
+    let mut hand = Hand::new();
+    keys(cx, "c");
+    tap_on(&mut hand, &v, cx, 13.0, -9.0);
+    let field = part(cx, "sketch:size:circle:field:0".into()).center();
+    hand.tap(cx, field);
+    keys(cx, "1 4");
+    let typed = editor(&v, cx, |e| e.dims_in.clone());
+    let toasts = |cx: &mut VisualTestContext| cx.update(|_, cx| crate::overlay::toasts(cx).len());
+    let undo = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+        settle(&v, cx);
+    };
+    for by_notice in [true, false] {
+        let had = toasts(cx);
+        let cross = part(cx, "sketch:size:circle:cancel".into()).center();
+        hand.tap(cx, cross);
+        assert_eq!((editor(&v, cx, |e| e.clicks.len()), toasts(cx)), (0, had + 1));
+        if by_notice {
+            cx.update(|window, cx| crate::overlay::press_toast(window, cx));
+            settle(&v, cx);
+        } else {
+            undo(cx);
+        }
+        assert_eq!(editor(&v, cx, |e| e.dims_in.clone()), typed, "by the notice {by_notice}");
+    }
+    assert!(finish(&v, cx), "a typed size is a shape though its rim was never set");
+    undo(cx);
+    assert_eq!(editor(&v, cx, |e| e.dims_in.clone()), typed);
+    let at = tick(cx, "circle");
+    hand.tap(cx, at);
+    assert_eq!((shapes(&v, cx), number(&v, cx, 0, "radius")), (1, 7.0));
+
+    half_circle(&mut hand, &v, cx);
+    keys(cx, "escape");
+    let offered = read(&v, cx, |v| v.dropped.is_some());
+    assert!(offered && toasts(cx) > 0, "Back is Escape on a phone");
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.sketch_do(cx, |e| {
+                e.selected = vec![e.entities[0]["id"].as_str().unwrap().into()];
+                e.delete_selected()
+            })
+        })
+    });
+    assert_eq!(shapes(&v, cx), 0);
+    undo(cx);
+    assert_eq!((shapes(&v, cx), editor(&v, cx, |e| e.clicks.len())), (1, 0), "what was done since goes back first");
+}
+
+#[gpui::test]
+fn with_a_mouse_the_cross_offers_the_shape_and_esc_does_not(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let toasts = |cx: &mut VisualTestContext| cx.update(|_, cx| crate::overlay::toasts(cx).len());
+    let mut had = toasts(cx);
+    for (cross, more) in [(false, 0), (true, 1)] {
+        half_circle(&mut Hand::new(), &v, cx);
+        if cross {
+            let at = part(cx, "sketch:size:circle:cancel".into());
+            assert_eq!(at.size, size(px(24.), px(24.)));
+            super::polish_tests::click(cx, at.center());
+        } else {
+            keys(cx, "escape");
+        }
+        assert_eq!((editor(&v, cx, |e| e.clicks.len()), toasts(cx)), (0, had + more));
+        had += more;
+    }
 }
