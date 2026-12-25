@@ -2900,6 +2900,7 @@
   "sketch.keys.straight": "Tres puntos en línea no forman ni arco ni círculo, aparte el tercero de la línea",
   "sketch.keys.tooLarge": "Demasiado grande para estas líneas, escriba un tamaño menor",
   "sketch.keys.tooSmall": "Demasiado pequeño para dibujarlo, dele un tamaño",
+  "sketch.leftOut": "La forma sin terminar no se añadió al boceto",
   "sketch.looseEnds.needSketch": "Entre en un boceto para unir sus extremos sueltos",
   "sketch.looseEnds.none": "No hay extremos sueltos que unir",
   "sketch.looseEnds.tooFar": "{n, plural, one {# extremo suelto, demasiado lejos para unirlo, dibuje una línea para cerrarlo} other {# extremos sueltos, demasiado separados para unirlos, dibuje una línea para cerrarlos}}",

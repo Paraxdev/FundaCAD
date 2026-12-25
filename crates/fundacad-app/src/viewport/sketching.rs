@@ -276,6 +276,9 @@ impl Viewport {
             if let Some(label) = self.sketch.as_mut().and_then(Editor::pattern_commit) {
                 self.commit_sketch(label, cx);
             }
+            if let Some(half) = self.sketch.as_ref().and_then(Editor::half) {
+                self.offer_half(half, cx);
+            }
         }
         let was_open = self.sketch.take().is_some();
         self.undo.release();
@@ -288,6 +291,25 @@ impl Viewport {
         self.sketch_ui = Ui { focus: self.sketch_ui.focus.take(), ..Default::default() };
         commands::set_mode(cx, Mode::Model);
         cx.notify();
+    }
+
+    /// Finishing drops a shape still being drawn, which on a phone is easily the only one.
+    fn offer_half(&self, half: sketch::half::Half, cx: &mut Context<Self>) {
+        let vp = cx.entity().downgrade();
+        let toast = crate::overlay::Toast::info(i18n::t("sketch.leftOut")).with_action(
+            i18n::t("command.undo"),
+            move |window, cx| {
+                let _ = vp.update(cx, |v, cx| {
+                    let open = v.sketch.as_ref().is_some_and(|e| e.feature == half.feature);
+                    if (open || v.open_step(&half.feature, window, cx))
+                        && v.sketch.as_mut().is_some_and(|e| e.half().is_none() && e.take_up(half.clone()))
+                    {
+                        cx.notify();
+                    }
+                });
+            },
+        );
+        cx.defer(move |cx| crate::overlay::toast(cx, toast));
     }
 
     fn look_at_plane(&mut self, plane: &Plane, reduce: bool) {

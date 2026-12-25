@@ -2900,6 +2900,7 @@
   "sketch.keys.straight": "共线的三个点无法构成圆弧或圆，请将第三个点移离直线",
   "sketch.keys.tooLarge": "对这两条线来说太大，请输入更小的尺寸",
   "sketch.keys.tooSmall": "太小，无法绘制，请指定尺寸",
+  "sketch.leftOut": "未完成的图形没有保留在草图中",
   "sketch.looseEnds.needSketch": "请进入草图以连接其松散端点",
   "sketch.looseEnds.none": "没有可连接的松散端点",
   "sketch.looseEnds.tooFar": "{n, number} 个松散端点相距太远，无法连接，请绘制一条直线将其闭合",

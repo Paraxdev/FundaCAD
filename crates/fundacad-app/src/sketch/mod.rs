@@ -17,6 +17,7 @@ pub mod fill;
 pub mod glyphs;
 pub mod graze;
 pub mod grid;
+pub mod half;
 pub mod heads;
 pub mod infer_line;
 pub mod key_cursor;

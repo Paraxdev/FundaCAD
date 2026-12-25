@@ -2900,6 +2900,7 @@
   "sketch.keys.straight": "Trois points alignés ne font ni arc ni cercle, écartez le troisième de la ligne",
   "sketch.keys.tooLarge": "Trop grand pour ces lignes, saisissez une taille plus petite",
   "sketch.keys.tooSmall": "Trop petit pour être dessiné, donnez-lui une taille",
+  "sketch.leftOut": "La forme inachevée n'a pas été ajoutée à l'esquisse",
   "sketch.looseEnds.needSketch": "Entrez dans une esquisse pour relier ses extrémités libres",
   "sketch.looseEnds.none": "Aucune extrémité libre à relier",
   "sketch.looseEnds.tooFar": "{n, plural, one {# extrémité libre, trop éloignée pour être reliée, dessinez une ligne pour la fermer} other {# extrémités libres, trop éloignées pour être reliées, dessinez une ligne pour les fermer}}",

@@ -215,3 +215,48 @@ fn a_second_finger_takes_a_box_back(app: &mut TestAppContext) {
     hand.drag(cx, from, to - from);
     assert_eq!((picked(&v, cx), read(&v, cx, |v| v.sketch_ui.boxing.is_none())), (1, true));
 }
+
+fn finish(v: &View, cx: &mut VisualTestContext) -> usize {
+    let had = cx.update(|_, cx| crate::overlay::toasts(cx).len());
+    cx.update(|_, cx| v.update(cx, |v, cx| v.finish_sketch(cx)));
+    settle(v, cx);
+    cx.update(|_, cx| crate::overlay::toasts(cx).len()) - had
+}
+
+#[gpui::test]
+fn a_half_drawn_shape_comes_back_after_finishing(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mut hand = Hand::new();
+    keys(cx, "r");
+    tap_on(&mut hand, &v, cx, -9.0, 7.0);
+    tap_on(&mut hand, &v, cx, 16.0, 21.0);
+    keys(cx, "c");
+    tap_on(&mut hand, &v, cx, 13.0, -9.0);
+    assert_eq!(finish(&v, cx), 0, "one point draws nothing");
+
+    cx.update(|_, cx| v.update(cx, |v, cx| v.edit_last_sketch(cx)));
+    settle(&v, cx);
+    keys(cx, "c");
+    tap_on(&mut hand, &v, cx, 13.0, -9.0);
+    let rim = spot(&v, cx, 24.0, 3.0);
+    cx.simulate_mouse_move(rim, None, Default::default());
+    let half = editor(&v, cx, |e| e.preview());
+    assert_eq!(finish(&v, cx), 1);
+    assert!(read(&v, cx, |v| v.sketch.is_none()));
+    cx.update(|window, cx| crate::overlay::press_toast(window, cx));
+    settle(&v, cx);
+    assert_eq!((editor(&v, cx, |e| e.preview()), shapes(&v, cx)), (half, 1));
+    let at = tick(cx, "circle");
+    tap(&mut hand, cx, at);
+    assert_eq!((shapes(&v, cx), finish(&v, cx)), (2, 0));
+
+    cx.update(|_, cx| v.update(cx, |v, cx| v.edit_last_sketch(cx)));
+    settle(&v, cx);
+    keys(cx, "l");
+    tap_on(&mut hand, &v, cx, -31.0, -12.0);
+    tap_on(&mut hand, &v, cx, -3.0, -19.0);
+    let on = spot(&v, cx, 24.0, 3.0);
+    cx.simulate_mouse_move(on, None, Default::default());
+    assert_eq!((shapes(&v, cx), finish(&v, cx)), (3, 0), "a line chain has all its lines");
+}
