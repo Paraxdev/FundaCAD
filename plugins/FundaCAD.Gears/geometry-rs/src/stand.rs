@@ -86,6 +86,11 @@ impl Shaft {
         self.bore.map_or(Ok(()), |b| maths::bore_fits(&b, self.clearance, radius, whose))
     }
 
+    /// Whether the hole passes a check of the part's own.
+    pub fn fits_in(&self, check: impl Fn(&Bore) -> Result<(), String>) -> Result<(), String> {
+        self.bore.as_ref().map_or(Ok(()), check)
+    }
+
     /// Cuts the hole along Z out of a part standing on z 0, `height` tall.
     pub fn cut(&self, part: Shape, height: f64) -> Result<Shape, String> {
         let Some(b) = self.bore else { return Ok(part) };

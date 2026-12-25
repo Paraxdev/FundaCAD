@@ -10,7 +10,7 @@ pub const MAX_TEETH: u32 = 200;
 pub const MAX_HERRINGBONE_TEETH: u32 = 60;
 const MAX_HERRINGBONE_WIND: f64 = 1.5;
 const RING_LEAD: u32 = 12;
-const MIN_WALL: f64 = 0.8;
+pub const MIN_WALL: f64 = 0.8;
 const NARROWEST_TIP: f64 = 0.1;
 /// A twisted gear gets a section at least this often.
 pub const STEP_DEGREES: f64 = 10.0;
@@ -49,7 +49,7 @@ pub struct Options {
     pub mate: Option<(f64, f64)>,
 }
 
-/// A `gear` feature's fields as either side of the plugin holds them, a missing one read as `default` or the first
+/// A feature's fields as either side of the plugin holds them, a missing one read as `default` or the first
 /// of `choices`.
 pub trait Read {
     fn num(&self, key: &str, default: f64) -> Result<f64, String>;
@@ -281,7 +281,7 @@ pub enum Edge {
     Curve(Vec<P2>),
 }
 
-fn above_zero(what: &str, v: f64) -> Result<(), String> {
+pub fn above_zero(what: &str, v: f64) -> Result<(), String> {
     if v > 0.0 && v.is_finite() {
         Ok(())
     } else {
@@ -289,7 +289,7 @@ fn above_zero(what: &str, v: f64) -> Result<(), String> {
     }
 }
 
-fn not_below_zero(what: &str, v: f64) -> Result<(), String> {
+pub fn not_below_zero(what: &str, v: f64) -> Result<(), String> {
     if v >= 0.0 && v.is_finite() {
         Ok(())
     } else {

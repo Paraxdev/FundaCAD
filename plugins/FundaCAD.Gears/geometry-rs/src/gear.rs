@@ -93,7 +93,8 @@ fn twisted(w: &Wheel, low: f64, high: f64, turn: impl Fn(f64) -> f64) -> Result<
     kernel::loft(&refs, None, None, LoftOptions { ruled: false, smooth: false, match_seams: false, max_degree: 0 })
 }
 
-fn section(edges: Vec<Edge>, z: f64) -> Result<Shape, String> {
+/// A closed outline as a wire at height `z`.
+pub fn section(edges: Vec<Edge>, z: f64) -> Result<Shape, String> {
     let up = |p: P2| -> Vec3 { (p.0, p.1, z) };
     let edges = edges
         .into_iter()

@@ -10,9 +10,9 @@ use crate::shell::test_app::{self, wait};
 use crate::tools::Target;
 use crate::viewport::Viewport;
 
-const ID: &str = "FundaCAD.Gears";
+pub(super) const ID: &str = "FundaCAD.Gears";
 
-fn open(app: &mut TestAppContext) -> Option<(Entity<Viewport>, &mut VisualTestContext)> {
+pub(super) fn open(app: &mut TestAppContext) -> Option<(Entity<Viewport>, &mut VisualTestContext)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins").join(ID);
     if !["geometry.wasm", "logic.wasm"].iter().all(|f| dir.join(f).is_file()) {
         eprintln!("skipped: build {ID} with scripts/build-plugin-wasm.py");
@@ -24,21 +24,21 @@ fn open(app: &mut TestAppContext) -> Option<(Entity<Viewport>, &mut VisualTestCo
     Some((vp, cx))
 }
 
-fn run(command: &str, cx: &mut VisualTestContext) {
+pub(super) fn run(command: &str, cx: &mut VisualTestContext) {
     cx.update(|window, cx| crate::commands::run(command, window, cx));
     cx.run_until_parked();
 }
 
-fn steps(vp: &Entity<Viewport>, cx: &VisualTestContext) -> Vec<Value> {
+pub(super) fn steps(vp: &Entity<Viewport>, cx: &VisualTestContext) -> Vec<Value> {
     cx.read(|cx| vp.read(cx).doc().unwrap()["features"].as_array().unwrap().clone())
 }
 
-fn doc(vp: &Entity<Viewport>, cx: &VisualTestContext) -> Map<String, Value> {
+pub(super) fn doc(vp: &Entity<Viewport>, cx: &VisualTestContext) -> Map<String, Value> {
     cx.read(|cx| vp.read(cx).doc().unwrap().clone())
 }
 
 /// Writes `more` into the last step, as its rows do.
-fn put(vp: &Entity<Viewport>, more: Value, cx: &mut VisualTestContext) {
+pub(super) fn put(vp: &Entity<Viewport>, more: Value, cx: &mut VisualTestContext) {
     let write = move |d: &mut Map<String, Value>| {
         let f = d["features"].as_array_mut().unwrap().last_mut().unwrap();
         f.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
@@ -48,7 +48,7 @@ fn put(vp: &Entity<Viewport>, more: Value, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn panel(cx: &gpui::App) -> Vec<(String, String)> {
+pub(super) fn panel(cx: &gpui::App) -> Vec<(String, String)> {
     running::open_panel(cx).map(|(_, tree)| shown(&tree)).unwrap_or_default()
 }
 
@@ -56,14 +56,14 @@ fn distance(cx: &gpui::App) -> Option<String> {
     panel(cx).into_iter().find(|(k, _)| k == "panel.distance").map(|(_, v)| v)
 }
 
-fn built(vp: &Entity<Viewport>, bodies: usize, cx: &mut VisualTestContext) {
+pub(super) fn built(vp: &Entity<Viewport>, bodies: usize, cx: &mut VisualTestContext) {
     wait("the build", cx, |cx| {
         let v = vp.read(cx);
         !v.building() && v.body_count() == bodies
     });
 }
 
-fn issue(vp: &Entity<Viewport>, cx: &gpui::App) -> Option<(String, bool)> {
+pub(super) fn issue(vp: &Entity<Viewport>, cx: &gpui::App) -> Option<(String, bool)> {
     vp.read(cx).feature_issues().first().map(|i| (i.message.clone(), i.warning))
 }
 
@@ -295,7 +295,12 @@ fn switched_off_in_a_config_folder(app: &mut TestAppContext) {
         return;
     }
     let Some((vp, cx)) = open(app) else { return };
-    let offered = |cx: &gpui::App| crate::commands::available(cx).iter().any(|c| c.id == "gear");
+    let offered = |cx: &gpui::App| {
+        let all = crate::commands::available(cx);
+        let has = |id: &str| all.iter().any(|c| c.id == id);
+        assert_eq!(has("gear"), has("belt-pulley"));
+        has("gear")
+    };
     run("gear", cx);
     built(&vp, 1, cx);
     cx.simulate_keystrokes("enter");

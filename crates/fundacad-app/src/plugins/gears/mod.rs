@@ -2,5 +2,7 @@
 
 #[path = "guest_tests.rs"]
 mod guest_tests;
+#[path = "pulley_window_tests.rs"]
+mod pulley_window_tests;
 #[path = "window_tests.rs"]
 mod window_tests;

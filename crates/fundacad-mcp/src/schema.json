@@ -1292,6 +1292,37 @@
    "example": null,
    "notes": "A DXF drawing adds one plain sketch per layer on XY instead of a body, and an import feature only for its 3D faces. An SVG adds one sketch per top level group or Inkscape layer, with fillRule evenodd so letters keep their holes. The tool takes `path` when the file is one this machine can open, or `content` (the file itself, base64, with `name`) when you are holding the file and your host will not give you a path to it. A text format can go as it is with encoding \"text\". Inline, gzip it first: STEP is text and shrinks about tenfold, which is the difference between one message and ten. Still too big? Encode the WHOLE file once, split the text that comes out, and send the pieces with `part` and `parts`, quoting the `upload` id the first reply gives back. Do not encode each piece separately, the halves of a base64 string join back up and separately encoded pieces do not. Remember that content is written by YOU: every piece is a message of your own output, so past a handful of pieces the answer is to ask for a path rather than to keep typing. An imported body is ordinary geometry once it is in: `inspect` gives its faces and edges with selectors, and it can be cut, filleted and measured against like anything else. `solid: false` means the file did not close into a watertight solid, so a boolean against it will disappoint: say so rather than press on."
   },
+  "beltPulley": {
+   "summary": "A pulley for a toothed belt, GT2 2 mm, HTD 3M or HTD 5M, with flanges and a hub (Gears plugin).",
+   "fields": {
+    "belt": "optional \"GT2\" (default, 2 mm pitch), \"HTD3M\" (3 mm) or \"HTD5M\" (5 mm)",
+    "teeth": "optional Num, a whole number 10 to 200, default 20",
+    "beltWidth": "optional Num, mm, default 6. The toothed part is 1 mm longer",
+    "clearance": "optional Num, mm the groove outline is moved outwards, default 0.1. Few teeth with much clearance make the grooves meet, the refusal names the limit",
+    "flange": "optional \"both\" (default), \"bottom\", \"top\" or \"none\"",
+    "flangeHeight": "optional Num, mm a flange stands out past the teeth, default 1. A flange is 1 mm thick at its rim, the upper one slopes 45 degrees under it, so it adds flangeHeight + 1 to the height",
+    "hubHeight": "optional Num, mm of plain cylinder on top, default 0 for none",
+    "hubDiameter": "optional Num, mm, default 12, read when hubHeight is above 0",
+    "bore": "optional Num, shaft diameter in mm, default 0 for no hole. It goes through the hub too",
+    "boreClearance": "optional Num, mm added to the bore's diameter, default 0.2",
+    "flatDepth": "optional Num, mm cut off the shaft for a D shape, default 0 for a round one",
+    "face": "optional Selector, ONE face to stand on: a flat face (its center, along its normal) or a round one (its axis, from its lower end). Absent: the origin, along +Z",
+    "offsetX": "optional Num, mm sideways, default 0",
+    "offsetY": "optional Num, mm sideways, default 0",
+    "lift": "optional Num, mm along the axis, default 0",
+    "angle": "optional Num, degrees the pulley is turned about its axis, default 0"
+   },
+   "example": {
+    "id": "bp1",
+    "type": "beltPulley",
+    "belt": "GT2",
+    "teeth": 20,
+    "beltWidth": 6,
+    "bore": 5,
+    "hubHeight": 6
+   },
+   "notes": "Always makes one new body. The bottom sits on z 0 or on the face, never centered, with the lower flange first. The outside diameter is teeth * pitch / pi less twice 0.254 (GT2), 0.381 (HTD3M) or 0.5715 (HTD5M) mm. Two pulleys on one belt turn in the ratio of their teeth. A printed groove comes out a little narrower than drawn, how much depends on the printer, so suggest a short test pulley before a big part."
+  },
   "gear": {
    "summary": "An involute gear, outer or ring, straight, helical or herringbone, with its mate beside it at the right distance on request (Gears plugin).",
    "fields": {

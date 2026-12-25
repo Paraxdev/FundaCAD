@@ -697,6 +697,7 @@
   "gamepad.setting.zoomSpeed": "ズーム速度",
   "gamepad.setting.zoomSpeedHint": "トリガーでズームする速さです。",
   "gears.tool.gear": "歯車",
+  "gears.tool.pulley": "タイミングプーリー",
   "geometry.browser.bodyLeft": "{shows, select, yes {{why, select, hidden {{name} を非表示にしました} other {{name} はなくなりました}}。リストは {next} を表示しています} other {{why, select, hidden {{name} を非表示にしました} other {{name} はなくなりました}}。一覧にするボディはもうありません}}",
   "geometry.browser.failed": "エンジンがこのボディの面を一覧にできませんでした。",
   "geometry.browser.finishSketch": "先にスケッチを終えてください",

@@ -3,6 +3,7 @@
 use serde_json::{json, Value};
 
 use crate::maths::{self, Options, Wheel};
+use crate::pulley_maths::Pulley;
 use crate::values::Values;
 
 fn number(v: f64, mark: &str) -> String {
@@ -52,4 +53,21 @@ pub fn gear(values: Option<&Values>) -> Value {
         }
     }
     json!({"type": "column", "id": "root", "label": "panel.title", "children": rows})
+}
+
+pub fn pulley(values: Option<&Values>) -> Value {
+    let mark = values.map_or(".", |v| v.mark.as_str());
+    let row = |label: &str, v: f64| json!({"label": label, "value": mm(v, mark)});
+    let shown = match values.and_then(|v| Pulley::read(v).ok()) {
+        None => json!({"type": "help", "id": "unbuilt", "text": "panel.unbuiltPulley", "tone": "dim"}),
+        Some(p) => {
+            let mut rows = vec![row("panel.pitch", 2.0 * p.pitch_radius), row("panel.outside", 2.0 * p.outer)];
+            if p.flange > 0.0 {
+                rows.push(row("panel.flange", 2.0 * (p.outer + p.flange)));
+            }
+            rows.push(row("panel.height", p.height()));
+            json!({"type": "summary", "id": "pulley", "rows": rows})
+        }
+    };
+    json!({"type": "column", "id": "root", "label": "panel.titlePulley", "children": [shown]})
 }

@@ -1,5 +1,5 @@
 //! The window side of Gears. The host draws the form from ui/gear.json and the engine builds the feature with
-//! geometry.wasm; this starts the tool, reads the pair's sizes out in a panel and keeps the saved clearances.
+//! geometry.wasm; this starts a tool, reads the part's sizes out in a panel and keeps the saved clearances.
 
 wit_bindgen::generate!({ world: "app", path: "../../../crates/fundacad-app/wit" });
 
@@ -7,6 +7,9 @@ wit_bindgen::generate!({ world: "app", path: "../../../crates/fundacad-app/wit" 
 #[path = "../../shared/gear.rs"]
 mod maths;
 mod panel;
+#[allow(dead_code)]
+#[path = "../../shared/pulley.rs"]
+mod pulley_maths;
 mod values;
 
 use std::cell::RefCell;
@@ -18,10 +21,15 @@ use values::Values;
 
 /// (command, its label, the feature type its tool makes, the panel beside its card). The commands keep the rail's
 /// tool ids.
-const TOOLS: [(&str, &str, &str, &str); 1] = [("gear", "tool.gear", "gear", "gear")];
+const TOOLS: [(&str, &str, &str, &str); 2] =
+    [("gear", "tool.gear", "gear", "gear"), ("belt-pulley", "tool.pulley", "beltPulley", "pulley")];
 
-/// (setting, its default, the feature types that take it, under the same name).
-const SAVED: [(&str, f64, &[&str]); 2] = [("backlash", 0.2, &["gear"]), ("boreClearance", 0.2, &["gear"])];
+/// (setting, the field it fills, its default, the feature types that take it).
+const SAVED: [(&str, &str, f64, &[&str]); 3] = [
+    ("backlash", "backlash", 0.2, &["gear"]),
+    ("beltClearance", "clearance", 0.1, &["beltPulley"]),
+    ("boreClearance", "boreClearance", 0.2, &["gear", "beltPulley"]),
+];
 
 #[derive(Default)]
 struct State {
@@ -44,7 +52,7 @@ fn saved(key: &str, default: f64) -> f64 {
 fn settings() -> Value {
     let mut rows: Vec<Value> = SAVED
         .iter()
-        .map(|(key, default, _)| {
+        .map(|(key, _, default, _)| {
             json!({"type": "number", "id": key, "field": key, "label": format!("settings.{key}"), "kind": "length",
                    "min": 0, "default": saved(key, *default)})
         })
@@ -56,10 +64,10 @@ fn settings() -> Value {
 /// Writes the saved clearances into a step the tool just made.
 fn fill(ty: &str, values: &mut Values) {
     let mut changed = false;
-    for (key, default, types) in SAVED {
+    for (key, field, default, types) in SAVED {
         let v = saved(key, default);
-        if types.contains(&ty) && values.fields.get(key).and_then(Value::as_f64) != Some(v) {
-            values.fields.insert(key.into(), json!(v));
+        if types.contains(&ty) && values.fields.get(field).and_then(Value::as_f64) != Some(v) {
+            values.fields.insert(field.into(), json!(v));
             changed = true;
         }
     }
@@ -70,11 +78,16 @@ fn fill(ty: &str, values: &mut Values) {
     }
 }
 
+fn tool_of(v: &Values) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
+    let ty = v.fields.get("type").and_then(Value::as_str);
+    TOOLS.into_iter().find(|t| Some(t.2) == ty)
+}
+
 fn on_view(action: &str, value: &str) {
     let value: Value = serde_json::from_str(value).unwrap_or_default();
     if action == "end" {
-        STATE.with_borrow_mut(|s| s.running = None);
-        for (.., surface) in TOOLS {
+        // The host keeps only the last panel call of an event, so the other tool's panel is not closed too.
+        if let Some((.., surface)) = STATE.with_borrow_mut(|s| s.running.take()).and_then(|v| tool_of(&v)) {
             host::panel_close(surface);
         }
         return;
@@ -83,10 +96,7 @@ fn on_view(action: &str, value: &str) {
         return;
     }
     let Some(mut now) = Values::read(&value) else { return };
-    let Some((_, _, ty, surface)) = TOOLS.iter().find(|t| Some(t.2) == now.fields.get("type").and_then(Value::as_str))
-    else {
-        return;
-    };
+    let Some((_, _, ty, surface)) = tool_of(&now) else { return };
     if action == "start" {
         let first = value["first"] == true;
         if first && value["new"] == true {
@@ -121,6 +131,7 @@ impl Guest for Gears {
         match surface.as_str() {
             "settings" => settings().to_string(),
             "gear" => STATE.with_borrow(|s| panel::gear(s.running.as_ref()).to_string()),
+            "pulley" => STATE.with_borrow(|s| panel::pulley(s.running.as_ref()).to_string()),
             _ => String::new(),
         }
     }

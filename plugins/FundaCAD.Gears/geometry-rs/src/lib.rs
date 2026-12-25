@@ -1,4 +1,4 @@
-//! Gears as exact solids, built through the engine's generic kernel.
+//! Gears and belt pulleys as exact solids, built through the engine's generic kernel.
 
 wit_bindgen::generate!({
     world: "plugin",
@@ -9,6 +9,9 @@ mod fields;
 mod gear;
 #[path = "../../shared/gear.rs"]
 mod maths;
+mod pulley;
+#[path = "../../shared/pulley.rs"]
+mod pulley_maths;
 mod stand;
 
 pub use fundacad::plugin::{feature, host, kernel};
@@ -17,13 +20,19 @@ struct Gears;
 
 impl Guest for Gears {
     fn register() -> Registration {
-        Registration { features: vec!["gear".into()], mesh_passes: vec![], exporters: vec![], shape_generators: vec![] }
+        Registration {
+            features: vec!["gear".into(), "beltPulley".into()],
+            mesh_passes: vec![],
+            exporters: vec![],
+            shape_generators: vec![],
+        }
     }
 
     fn run_feature(type_name: String) -> Result<(), String> {
         let f = fields::Fields::load()?;
         match type_name.as_str() {
             "gear" => gear::build(&f),
+            "beltPulley" => pulley::build(&f),
             other => Err(format!("unknown feature type: {other}")),
         }
     }

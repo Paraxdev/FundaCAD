@@ -19,6 +19,8 @@ mod isolated;
 #[allow(dead_code)]
 #[path = "../../../plugins/FundaCAD.Gears/shared/gear.rs"]
 mod maths;
+#[path = "plugin_gears/pulley.rs"]
+mod pulley;
 
 type Shape = opencascade::primitives::Shape;
 

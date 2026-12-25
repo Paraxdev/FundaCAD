@@ -1,6 +1,6 @@
 # Gears
 
-Gears makes gears you can print and run together. A gear can be outer or a ring, with straight, helical or herringbone teeth. It is on by default, under Insert on the rail.
+Gears makes gears you can print and run together, and pulleys for toothed belts. A gear can be outer or a ring, with straight, helical or herringbone teeth. It is on by default, under Insert, Gears on the rail.
 
 <!-- shot: gear-pair | gear with its mating gear, card and sizes panel open -->
 
@@ -15,7 +15,7 @@ The Gear sizes panel shows the center distance, which is how far apart the two s
 
 To change a gear later, double-click it in the History. Every number there can be a parameter.
 
-## Rows
+### Rows
 
 1. **Place on**: a flat or round face the gear stands on. A round face stands it on the axis of that shaft.
 2. **Gear**: Outer, or Ring for teeth on the inside.
@@ -28,6 +28,30 @@ To change a gear later, double-click it in the History. Every number there can b
 
 When a gear cannot be built, the card says why, for example that a ring needs more teeth than the gear inside it.
 
+## Making a belt pulley
+
+1. Pick Belt Pulley. It stands at the origin, or on the flat or round face you had picked.
+2. Set Belt to the belt you have. The type is usually printed on its back.
+3. Set Teeth and Belt width. Two pulleys on one belt turn in the ratio of their teeth: one with 60 teeth turns once while one with 20 turns three times.
+4. Set Bore to the diameter of your shaft.
+5. Press Enter to keep it. Esc leaves without it.
+
+The Pulley sizes panel shows the pitch diameter, the outside diameter over the teeth, the flange diameter and the total height.
+
+Print a short test pulley before a big part. Printed grooves usually come out narrower than drawn, by an amount that depends on the printer and the filament, and a belt that does not sit fully in them can skip. Change Groove clearance until the belt drops in, then put that number in the settings.
+
+### Pulley rows
+
+1. **Belt**: GT2 2 mm, HTD 3M or HTD 5M. Their teeth have different shapes, so a belt runs only on its own kind of pulley.
+2. **Flanges**: the rims that keep the belt from running off. The upper one slopes at 45 degrees underneath and prints without support.
+3. **Teeth**: 10 to 200.
+4. **Belt width**: the toothed part is made 1 mm longer than this.
+5. **Groove clearance**: how far the outline of each groove is moved outward.
+6. **Flange height**: how far the flanges stand out past the teeth. Each is 1 mm thick at its rim.
+7. **Hub height** and **Hub diameter**: a plain cylinder on top, for example for a set screw. A height of 0 makes none.
+
+**Bore**, **Bore clearance**, **Flat depth**, **Place on**, **Turn**, **Offset X**, **Offset Y** and **Lift** work as they do for a gear.
+
 ## Settings
 
-Open Edit, Preferences, Plugins and click Settings on the Gears row. Backlash and Bore clearance there are what a new gear starts with. Gears already in a design keep their own.
+Open Edit, Preferences, Plugins and click Settings on the Gears row. Backlash, Groove clearance and Bore clearance there are what a new gear or pulley starts with. The ones already in a design keep their own.

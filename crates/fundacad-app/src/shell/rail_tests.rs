@@ -259,15 +259,22 @@ mod model {
     }
 
     #[test]
-    fn a_family_of_one_tool_is_that_tool_and_goes_with_it() {
+    fn the_gears_family_holds_its_tools_and_goes_with_them() {
         let none = |_: &str| None;
-        let gear = |rail: &[Entry]| {
-            let insert = find(rail, "Insert").unwrap();
-            insert.items.iter().filter(|e| matches!(e, Entry::Tool(t) if t.action == "gear")).count()
+        let actions = |rail: &[Entry]| -> Option<Vec<String>> {
+            let family = find(rail, "fam:gears")?;
+            Some(
+                family
+                    .items
+                    .iter()
+                    .filter_map(|e| if let Entry::Tool(t) = e { Some(t.action.to_string()) } else { None })
+                    .collect(),
+            )
         };
-        let rail = model_rail(&none);
-        assert_eq!((gear(&rail), find(&rail, "fam:gears").is_none()), (1, true));
-        assert_eq!(gear(&without(rail, &|a| a == "gear")), 0);
+        let tools = ["gear", "belt-pulley"];
+        assert_eq!(actions(&model_rail(&none)).unwrap(), tools);
+        assert_eq!(actions(&without(model_rail(&none), &|a| a == "gear")).unwrap(), ["belt-pulley"]);
+        assert_eq!(actions(&without(model_rail(&none), &|a| tools.contains(&a))), None);
     }
 
     #[test]

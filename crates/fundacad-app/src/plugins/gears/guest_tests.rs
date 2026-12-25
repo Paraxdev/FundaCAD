@@ -33,8 +33,8 @@ fn gears_logic() -> &'static [u8] {
     })
 }
 
-/// A gear's tool runs.
-struct Running;
+/// A tool of the plugin's runs.
+struct Running(&'static str);
 
 impl Broker for Running {
     fn doc_read(&mut self) -> Result<String, String> {
@@ -47,17 +47,21 @@ impl Broker for Running {
         Ok("[]".into())
     }
     fn tool(&mut self) -> Option<Option<String>> {
-        Some(Some("gear".into()))
+        Some(Some(self.0.into()))
     }
 }
 
 fn load() -> (Logic, Outbox) {
+    load_running("gear")
+}
+
+fn load_running(tool: &'static str) -> (Logic, Outbox) {
     let setup = Setup {
         id: "FundaCAD.Gears".into(),
         grants: ["document.read", "document.write"].map(str::to_owned).into(),
         assets: None,
         settings: None,
-        broker: Box::new(Running),
+        broker: Box::new(Running(tool)),
         generators: Default::default(),
     };
     let mut l = Logic::load(gears_logic(), setup).unwrap();
@@ -100,7 +104,11 @@ pub(super) fn shown(n: &Node) -> Vec<(String, String)> {
 }
 
 fn panel(l: &mut Logic) -> Vec<(String, String)> {
-    shown(&ui_tree::parse(&l.render("gear").unwrap()).unwrap())
+    panel_of(l, "gear")
+}
+
+fn panel_of(l: &mut Logic, surface: &str) -> Vec<(String, String)> {
+    shown(&ui_tree::parse(&l.render(surface).unwrap()).unwrap())
 }
 
 fn rows(of: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -114,11 +122,14 @@ fn values(more: Value) -> Value {
 }
 
 #[test]
-fn it_offers_the_gear_tool_and_takes_its_view_without_hover() {
+fn it_offers_its_tools_and_takes_their_views_without_hover() {
     let (mut l, out) = load();
-    assert_eq!(out.commands, [("gear".to_owned(), "tool.gear".to_owned())]);
-    assert_eq!(out.views, [("gear".to_owned(), false)]);
+    let commands = [("gear", "tool.gear"), ("belt-pulley", "tool.pulley")];
+    assert_eq!(out.commands, commands.map(|(a, b)| (a.to_owned(), b.to_owned())));
+    assert_eq!(out.views, ["gear", "beltPulley"].map(|t| (t.to_owned(), false)));
     assert_eq!(command(&mut l).tools, ["gear"]);
+    l.on_event(&Event::Command("belt-pulley".into())).unwrap();
+    assert_eq!(l.take_outbox().tools, ["beltPulley"]);
 }
 
 #[test]
@@ -156,6 +167,50 @@ fn a_ring_reads_out_its_inside_and_its_rim_and_an_undercut_gear_its_shift() {
     let got = panel(&mut l);
     assert_eq!(got[0], ("panel.pitch".to_owned(), "20.00 mm".to_owned()));
     assert!(got[2].0 == "panel.shift" && got[2].1 != "0.00", "{got:?}");
+}
+
+fn pulley_values(more: Value) -> Value {
+    let mut v = json!({"type": "beltPulley", "teeth": 20, "clearance": 0.1, "boreClearance": 0.2, "lift": -3.5});
+    v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    v
+}
+
+#[test]
+fn a_pulley_reads_out_its_diameters_and_its_height() {
+    let (mut l, _) = load_running("beltPulley");
+    let out = view(&mut l, "start", "p1", &pulley_values(json!({})), json!({}));
+    assert_eq!(out.panel, Some(("pulley".to_owned(), true)));
+    assert_eq!(
+        panel_of(&mut l, "pulley"),
+        rows(&[("pitch", "12.73 mm"), ("outside", "12.22 mm"), ("flange", "14.22 mm"), ("height", "10.00 mm")])
+    );
+    let more = json!({"belt": "HTD5M", "teeth": "n", "flange": "none", "hubHeight": 4.5, "beltWidth": 9});
+    let event =
+        json!({"feature": {"id": "p1", "values": pulley_values(more)}, "params": {"n": 24.0}, "decimalMark": ","});
+    assert_eq!(ui(&mut l, "view", "", "values", event).invalidated.into_iter().collect::<Vec<_>>(), ["pulley"]);
+    assert_eq!(
+        panel_of(&mut l, "pulley"),
+        rows(&[("pitch", "38,20 mm"), ("outside", "37,05 mm"), ("height", "14,50 mm")])
+    );
+    view(&mut l, "values", "p1", &pulley_values(json!({"teeth": 9})), json!({}));
+    assert_eq!(panel_of(&mut l, "pulley"), [("help".to_owned(), "panel.unbuiltPulley".to_owned())]);
+    let out = view(&mut l, "end", "p1", &json!({}), json!({}));
+    assert_eq!(out.panel.map(|p| p.1), Some(false));
+}
+
+#[test]
+fn a_new_pulley_takes_the_belt_and_bore_clearance_and_not_the_backlash() {
+    let (mut l, _) = load_running("beltPulley");
+    for (key, v) in [("backlash", 0.4), ("beltClearance", 0.15), ("boreClearance", 0.3)] {
+        ui(&mut l, "settings", key, "change", json!(v));
+    }
+    let start = |l: &mut Logic, new: bool| {
+        let feature = json!({"id": "p1", "values": pulley_values(json!({}))});
+        ui(l, "view", "", "start", json!({"feature": feature, "params": {}, "first": true, "new": new})).tool_edit
+    };
+    assert_eq!(start(&mut l, false), None);
+    let want = pulley_values(json!({"clearance": 0.15, "boreClearance": 0.3}));
+    assert_eq!(start(&mut l, true), want.as_object().cloned());
 }
 
 #[test]
@@ -203,28 +258,34 @@ fn the_settings_hold_what_was_saved_and_refuse_a_negative_play() {
         let Kind::Column(children) = &tree.kind else { panic!("a column") };
         children.iter().filter(|c| c.field().is_some()).map(|c| c.default.clone()).collect()
     };
-    assert_eq!(held(&mut l), [Some(json!(0.2)), Some(json!(0.2))]);
+    assert_eq!(held(&mut l), [0.2, 0.1, 0.2].map(|v| Some(json!(v))));
     ui(&mut l, "settings", "boreClearance", "change", json!(0.35));
     ui(&mut l, "settings", "backlash", "change", json!(-0.1));
-    assert_eq!(held(&mut l), [Some(json!(0.2)), Some(json!(0.35))]);
+    assert_eq!(held(&mut l), [0.2, 0.1, 0.35].map(|v| Some(json!(v))));
 }
 
 #[test]
 fn the_form_starts_with_what_the_geometry_takes_for_a_missing_field() {
-    let json = std::fs::read_to_string(package().join("ui/gear.json")).unwrap();
-    let (tree, meta) = forms::parse(&json).unwrap();
-    let kind = forms::build("gear", tree, meta, Strings::read(&package(), "en")).unwrap();
-    let start = kind.form.unwrap().start(&crate::selection::Selection::default());
-    assert!(start.need.is_empty() && !kind.form.unwrap().needs_body() && kind.form.unwrap().reopens);
-    let doc = std::fs::read_to_string(package().join("shared/gear.rs")).unwrap();
-    for (field, v) in start.feature.as_object().unwrap() {
-        let Some(n) = v.as_f64() else { continue };
-        let read = doc.split(&format!("f.num(\"{field}\", ")).nth(1);
-        if let Some(read) = read {
-            assert_eq!(read.split(')').next().unwrap().parse::<f64>().unwrap(), n, "{field}");
+    for (ty, maths, read_there) in [("gear", "gear.rs", 10), ("beltPulley", "pulley.rs", 6)] {
+        let json = std::fs::read_to_string(package().join(format!("ui/{ty}.json"))).unwrap();
+        let (tree, meta) = forms::parse(&json).unwrap();
+        let kind = forms::build(ty, tree, meta, Strings::read(&package(), "en")).unwrap();
+        let start = kind.form.unwrap().start(&crate::selection::Selection::default());
+        assert!(start.need.is_empty() && !kind.form.unwrap().needs_body() && kind.form.unwrap().reopens);
+        let sources = [format!("shared/{maths}"), "geometry-rs/src/stand.rs".into()]
+            .map(|p| std::fs::read_to_string(package().join(p)).unwrap());
+        let mut checked = [0, 0];
+        for (field, v) in start.feature.as_object().unwrap() {
+            let Some(n) = v.as_f64() else { continue };
+            for (doc, count) in sources.iter().zip(&mut checked) {
+                if let Some(read) = doc.split(&format!("f.num(\"{field}\", ")).nth(1) {
+                    assert_eq!(read.split(')').next().unwrap().parse::<f64>().unwrap(), n, "{ty} {field}");
+                    *count += 1;
+                }
+            }
         }
+        assert_eq!(checked, [read_there, 7], "{ty}");
     }
-    assert_eq!(start.feature["module"], json!(2));
 }
 
 #[test]
@@ -236,10 +297,14 @@ fn every_language_has_every_text_the_form_and_panel_use() {
     for l in ["de", "es", "fr", "ja", "zh-CN"] {
         assert_eq!(read(l).keys().collect::<Vec<_>>(), en.keys().collect::<Vec<_>>(), "{l}");
     }
-    let sources =
-        ["ui/gear.json", "logic-rs/src/panel.rs"].map(|p| std::fs::read_to_string(package().join(p)).unwrap());
+    let sources = ["ui/gear.json", "ui/beltPulley.json", "logic-rs/src/panel.rs", "logic-rs/src/lib.rs"]
+        .map(|p| std::fs::read_to_string(package().join(p)).unwrap());
     for key in sources.iter().flat_map(|s| s.split('"')) {
-        if ["field.", "panel.", "tool."].iter().any(|p| key.starts_with(p)) {
+        // The settings' labels are put together from their ids.
+        if key == "settings.{key}" {
+            continue;
+        }
+        if ["field.", "panel.", "tool.", "settings."].iter().any(|p| key.starts_with(p)) {
             assert!(en.contains_key(key), "{key}");
         }
     }

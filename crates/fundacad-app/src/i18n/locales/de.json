@@ -697,6 +697,7 @@
   "gamepad.setting.zoomSpeed": "Zoomgeschwindigkeit",
   "gamepad.setting.zoomSpeedHint": "Wie schnell die Trigger zoomen.",
   "gears.tool.gear": "Zahnrad",
+  "gears.tool.pulley": "Riemenscheibe",
   "geometry.browser.bodyLeft": "{shows, select, yes {{why, select, hidden {{name} ausgeblendet} other {{name} ist weg}}, die Liste zeigt {next}} other {{why, select, hidden {{name} ausgeblendet} other {{name} ist weg}}, kein Körper mehr zum Auflisten}}",
   "geometry.browser.failed": "Die Engine konnte die Flächen dieses Körpers nicht auflisten.",
   "geometry.browser.finishSketch": "Schließen Sie zuerst die Skizze ab",
