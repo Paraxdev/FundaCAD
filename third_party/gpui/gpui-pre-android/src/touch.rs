@@ -1,5 +1,5 @@
 //! Fingers as pointer input. A tap is a click, a still finger the right button, one moving finger a left drag or a
-//! scroll, two fingers the pan and pinch of a touchpad.
+//! scroll, two fingers the pan and pinch of a touchpad, three a scroll with Shift held.
 
 #[cfg(test)]
 #[path = "touch_tests.rs"]
@@ -77,6 +77,12 @@ enum State {
         panning: bool,
         pinching: bool,
     },
+    Three {
+        /// Where the fingers came down, which the whole turn goes about.
+        about: Point<Pixels>,
+        center: Point<Pixels>,
+        turning: bool,
+    },
     /// Nothing more until every finger is up.
     Done,
 }
@@ -143,6 +149,14 @@ fn scroll(phase: TouchPhase, position: Point<Pixels>, delta: Point<Pixels>) -> P
     })
 }
 
+/// Shift tells it from the scroll of two fingers.
+fn turn(phase: TouchPhase, position: Point<Pixels>, delta: Point<Pixels>) -> PlatformInput {
+    match scroll(phase, position, delta) {
+        PlatformInput::Scroll(e) => PlatformInput::Scroll(ScrollEvent { modifiers: Modifiers::shift(), ..e }),
+        other => other,
+    }
+}
+
 fn pinch(phase: TouchPhase, position: Point<Pixels>, delta: f32) -> PlatformInput {
     PlatformInput::Pinch(PinchEvent { position, delta, modifiers: Modifiers::default(), phase })
 }
@@ -181,12 +195,22 @@ impl Fingers {
                     };
                 }
             }
-            State::Held { .. } | State::Two { .. } => {
+            State::Two { .. } if self.down.len() == 3 => {
+                self.finish(false, now, send);
+                let center = self.centroid();
+                self.state = State::Three { about: center, center, turning: false };
+            }
+            State::Held { .. } | State::Two { .. } | State::Three { .. } => {
                 self.finish(false, now, send);
                 self.state = State::Done;
             }
             State::Done => {}
         }
+    }
+
+    fn centroid(&self) -> Point<Pixels> {
+        let sum = self.down.iter().fold(Point::default(), |s: Point<Pixels>, (_, p)| s + *p);
+        sum / self.down.len().max(1) as f32
     }
 
     fn gives_up(&self, id: u64, start: Point<Pixels>, send: &mut dyn FnMut(PlatformInput) -> Answer) -> bool {
@@ -235,6 +259,18 @@ impl Fingers {
             State::Two { a, b, center, spread, panning, pinching } => {
                 let (Some(pa), Some(pb)) = (place(a), place(b)) else { return };
                 self.two(a, b, (center, spread), (middle(pa, pb), length(pb - pa)), (panning, pinching), send);
+            }
+            State::Three { about, center, turning } => {
+                let now = self.centroid();
+                if turning || length(now - center) > SLOP {
+                    if !turning {
+                        send(turn(TouchPhase::Started, about, Point::default()));
+                    }
+                    if now != center {
+                        send(turn(TouchPhase::Moved, about, now - center));
+                    }
+                    self.state = State::Three { about, center: now, turning: true };
+                }
             }
             State::Idle | State::Done => {}
         }
@@ -407,6 +443,9 @@ impl Fingers {
                 if pinching {
                     send(pinch(TouchPhase::Ended, center, 0.));
                 }
+            }
+            State::Three { about, turning: true, .. } => {
+                send(turn(TouchPhase::Ended, about, Point::default()));
             }
             _ => {}
         }

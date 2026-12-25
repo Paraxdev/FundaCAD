@@ -1,6 +1,6 @@
 use gpui::{point, px, Pixels, Point, TestAppContext, VisualTestContext};
 
-use super::polish_tests::{editor, keys, read, shapes, sketch_on_xy, spot, View};
+use super::polish_tests::{editor, keys, read, settle, shapes, sketch_on_xy, spot, View};
 use crate::shell::test_app::open;
 use crate::viewport::finger_tests::Hand;
 
@@ -103,4 +103,115 @@ fn a_finger_that_barely_moved_is_one_point(app: &mut TestAppContext) {
     let from = spot(&v, cx, 13.0, -9.0);
     hand.drag(cx, from, point(px(9.), px(3.)));
     assert_eq!((shapes(&v, cx), editor(&v, cx, |e| e.clicks.len())), (0, 1));
+}
+
+fn view(v: &View, cx: &mut VisualTestContext) -> (f32, f32, glam::Vec3) {
+    settle(v, cx);
+    read(v, cx, |v| (v.win.camera.yaw, v.win.camera.pitch, v.win.camera.target))
+}
+
+#[gpui::test]
+fn one_finger_turns_the_sketch_view_unless_it_draws(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let mut hand = Hand::new();
+    let by = point(px(70.), px(-40.));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.begin_sketch(cx)));
+    let was = view(&v, cx);
+    let mid = read(&v, cx, |v| v.win.bounds.center());
+    hand.drag(cx, mid, by);
+    assert_ne!(view(&v, cx).0, was.0, "while a plane is picked");
+    assert!(read(&v, cx, |v| v.sketch.is_none() && v.sketch_ui.picking));
+
+    sketch_on_xy(&v, cx);
+    keys(cx, "r");
+    let (a, b) = (spot(&v, cx, -9.0, 7.0), spot(&v, cx, 16.0, 21.0));
+    let was = view(&v, cx);
+    hand.drag(cx, a, b - a);
+    assert_eq!((view(&v, cx), shapes(&v, cx)), (was, 1));
+    keys(cx, "escape");
+    let edge = spot(&v, cx, 3.0, 7.0);
+    tap(&mut hand, cx, edge);
+    let picked = editor(&v, cx, |e| e.selected.clone());
+    assert_eq!(picked.len(), 1);
+
+    let empty = spot(&v, cx, -31.0, -13.0);
+    hand.drag(cx, empty, by);
+    let turned = view(&v, cx);
+    assert!(turned.0 != was.0 && turned.1 != was.1);
+    assert_eq!(editor(&v, cx, |e| e.selected.clone()), picked, "turning the view drops no selection");
+
+    cx.update(|_, cx| v.update(cx, |v, _| v.win.display.sketch.lock_view = true));
+    let empty = spot(&v, cx, -31.0, -13.0);
+    hand.drag(cx, empty, by);
+    assert_eq!(view(&v, cx).0, turned.0);
+}
+
+#[gpui::test]
+fn more_fingers_move_the_view_and_leave_a_half_drawn_shape(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mut hand = Hand::new();
+    keys(cx, "c");
+    let (from, to) = (spot(&v, cx, 13.0, -9.0), spot(&v, cx, 24.0, 3.0));
+    let half = |v: &View, cx: &mut VisualTestContext| editor(v, cx, |e| (e.clicks.clone(), e.preview()));
+    let far = point(px(90.), px(60.));
+    for fingers in [2, 3] {
+        for dragging in [false, true] {
+            let was = view(&v, cx);
+            if dragging {
+                hand.pull(cx, from, to - from);
+            } else {
+                tap(&mut hand, cx, from);
+                cx.simulate_mouse_move(to, None, Default::default());
+                hand.down(cx, 1, to);
+            }
+            let shape = half(&v, cx);
+            assert!(shape.1.is_some());
+            for id in 2..=fingers {
+                hand.down(cx, id, to + point(px(60. * id as f32), px(8.)));
+            }
+            let moves: Vec<_> = (1..=fingers)
+                .map(|id| (id, if id == 1 { to } else { to + point(px(60. * id as f32), px(8.)) } + far))
+                .collect();
+            hand.moved(cx, &moves);
+            for (id, at) in moves {
+                hand.up(cx, id, at);
+            }
+            let now = view(&v, cx);
+            assert_eq!(half(&v, cx), shape, "{fingers} fingers, dragging {dragging}");
+            assert_eq!(shapes(&v, cx), 0);
+            assert_eq!(
+                (now.0 != was.0, now.2 != was.2),
+                (fingers == 3, true),
+                "{fingers} fingers, dragging {dragging}"
+            );
+            keys(cx, "escape");
+            cx.update(|_, cx| v.update(cx, |v, _| (v.win.camera.yaw, v.win.camera.pitch) = (was.0, was.1)));
+            if !editor(&v, cx, |e| e.tool.draws()) {
+                keys(cx, "c");
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn a_second_finger_takes_a_box_back(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mut hand = Hand::new();
+    keys(cx, "r");
+    tap_on(&mut hand, &v, cx, -9.0, 7.0);
+    tap_on(&mut hand, &v, cx, 16.0, 21.0);
+    keys(cx, "escape");
+    cx.update(|_, cx| v.update(cx, |v, _| v.win.display.sketch.lock_view = true));
+    let (from, to) = (spot(&v, cx, -14.0, 3.0), spot(&v, cx, 22.0, 26.0));
+    let picked = |v: &View, cx: &mut VisualTestContext| editor(v, cx, |e| e.selected.len());
+    hand.pull(cx, from, to - from);
+    assert_eq!(picked(&v, cx), 1);
+    hand.down(cx, 2, to + point(px(50.), px(9.)));
+    assert_eq!(picked(&v, cx), 0);
+    hand.up(cx, 2, to);
+    hand.up(cx, 1, to);
+    hand.drag(cx, from, to - from);
+    assert_eq!((picked(&v, cx), read(&v, cx, |v| v.sketch_ui.boxing.is_none())), (1, true));
 }

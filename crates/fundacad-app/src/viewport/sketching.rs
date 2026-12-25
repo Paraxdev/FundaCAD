@@ -68,7 +68,7 @@ pub(super) struct Ui {
     /// The tool to arm once the plane pick has opened a sketch.
     pub(super) armed: Option<Tool>,
     focus: Option<FocusHandle>,
-    left_down: bool,
+    pub(super) left_down: bool,
     /// The shapes a hovered Relations row acts on.
     lit: Vec<String>,
     /// The constraint whose glyph is under the pointer.
@@ -389,6 +389,9 @@ impl Viewport {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.sketch_ui.picking {
+            if self.finger_turns(position) {
+                return true;
+            }
             if let Some(spec) = self.sketch_target(position).and_then(Target::spec) {
                 self.new_sketch(spec, cx);
             }
@@ -412,6 +415,9 @@ impl Viewport {
             return true;
         }
         let Some(p) = self.sketch_point(position) else {
+            if self.finger_turns(position) {
+                return true;
+            }
             if let Some(e) = self.sketch.as_mut() {
                 e.pointer_pressed();
             }
@@ -495,6 +501,9 @@ impl Viewport {
             }
         }
         if self.finger_draws(position, p, cx) {
+            return true;
+        }
+        if self.sketch.as_ref().is_some_and(|e| e.pick_at(p, tol).is_none()) && self.finger_turns(position) {
             return true;
         }
         let mods = window.modifiers();

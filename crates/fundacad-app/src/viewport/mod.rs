@@ -1791,7 +1791,7 @@ impl Viewport {
             return;
         }
         let nav = crate::prefs::navigation::current();
-        // Two fingers on the screen pan, whatever the wheel and the touchpad are set to.
+        // Two fingers on the screen pan and three orbit, whatever the wheel and the touchpad are set to.
         let fingers = event.source == ScrollSource::Touch;
         let touchpad = fingers || nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control);
         let line = if touchpad { px(20.) } else { px(motion::WHEEL_LINE_PX) };
@@ -1799,7 +1799,7 @@ impl Viewport {
         if touchpad {
             let d = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
             let height = self.win.bounds.size.height.as_f32();
-            if fingers || nav.pans(event.modifiers.shift) {
+            if if fingers { !event.modifiers.shift } else { nav.pans(event.modifiers.shift) } {
                 let (at, size) = (self.local(event.position), self.view_size());
                 let fresh = (!self.win.motion.scroll_held(&self.win.camera)).then(|| self.pan_grab(event.position));
                 self.win.motion.scroll_pan(&self.win.camera, at, d, size, fresh);

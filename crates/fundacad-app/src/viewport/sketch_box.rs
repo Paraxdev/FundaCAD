@@ -80,8 +80,18 @@ impl Viewport {
         true
     }
 
+    /// A second finger took the drag over, so what it had boxed so far goes back.
+    pub(super) fn sketch_box_drop(&mut self) {
+        if let (Some(b), Some(e)) = (self.sketch_ui.boxing.take(), self.sketch.as_mut()) {
+            e.selected = b.base;
+        }
+    }
+
+    /// A finger's box waits for the word on whether it lifted or a second finger took over.
     pub(super) fn sketch_box_end(&mut self) {
-        self.sketch_ui.boxing = None;
+        if self.touched.is_none() {
+            self.sketch_ui.boxing = None;
+        }
     }
 
     pub(super) fn paint_sketch_box(&self, color: Hsla, window: &mut Window) {

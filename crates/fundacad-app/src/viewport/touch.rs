@@ -1,5 +1,5 @@
 //! A finger on the view: it drags as the left button does, and orbits where a mouse would draw a selection box. Two
-//! fingers pan and pinch through the scroll and pinch events.
+//! fingers pan and pinch through the scroll and pinch events, three orbit through a scroll with Shift.
 
 #[cfg(test)]
 #[path = "touch_tests.rs"]
@@ -36,10 +36,19 @@ pub(super) fn claim(view: Entity<Viewport>, hitbox: Hitbox, window: &mut Window)
                 view.update(cx, |v, _| v.touched = Some(e.start_position));
             }
             // Says whether a second finger may take over: from an orbit, not from what a tool drags.
-            TouchPhase::Moved if view.read(cx).finger_orbits() => window.prevent_default(),
+            TouchPhase::Moved => {
+                if view.update(cx, |v, _| v.finger_yields()) {
+                    window.prevent_default();
+                }
+            }
             TouchPhase::Ended | TouchPhase::Cancelled => view.update(cx, |v, cx| {
                 v.touched = None;
+                if e.phase == TouchPhase::Cancelled {
+                    v.sketch_box_drop();
+                }
+                v.sketch_box_end();
                 v.finger_drew(e, cx);
+                cx.notify();
             }),
             _ => {}
         }
@@ -47,8 +56,19 @@ pub(super) fn claim(view: Entity<Viewport>, hitbox: Hitbox, window: &mut Window)
 }
 
 impl Viewport {
-    fn finger_orbits(&self) -> bool {
-        self.touched.is_some() && self.nav.as_ref().is_some_and(|d| d.button == MouseButton::Left)
+    fn finger_yields(&mut self) -> bool {
+        let orbits = self.nav.as_ref().is_some_and(|d| d.button == MouseButton::Left);
+        self.touched.is_some() && (orbits || self.sketch_ui.drawing.is_some() || self.sketch_ui.boxing.is_some())
+    }
+
+    /// Whether the press at `at` is a finger on nothing in a sketch, which turns the view as it does outside one.
+    pub(super) fn finger_turns(&mut self, at: Point<Pixels>) -> bool {
+        let turns = self.touched == Some(at) && !self.sketch_locked();
+        if turns {
+            self.sketch_ui.left_down = false;
+            self.nav_press(Nav::Orbit, at, MouseButton::Left);
+        }
+        turns
     }
 
     pub(super) fn touch_orbit(&mut self, at: Point<Pixels>, event: &MouseMoveEvent, cx: &mut Context<Self>) {

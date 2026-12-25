@@ -54,7 +54,8 @@ impl Screen {
                 PlatformInput::Scroll(e) => {
                     let ScrollDelta::Pixels(d) = e.delta else { panic!("a finger scrolls in pixels") };
                     let (x, y) = (d.x.as_f32(), d.y.as_f32());
-                    (format!("scroll {:?} {x} {y}", e.touch_phase), under == Under::List && y != 0.)
+                    let kind = if e.modifiers.shift { "turn" } else { "scroll" };
+                    (format!("{kind} {:?} {x} {y}", e.touch_phase), under == Under::List && y != 0.)
                 }
                 _ => panic!("no such event from a finger"),
             };
@@ -151,6 +152,23 @@ fn two_fingers_pan_and_pinch_and_never_click() {
     assert_eq!(s.up(2, at(225., 120.), 80), ["scroll Ended 0 0", "pinch Ended 0.00"]);
     assert!(s.moved(&[(1, at(10., 10.))], 96).is_empty());
     assert!(s.up(1, at(10., 10.), 110).is_empty());
+}
+
+#[test]
+fn three_fingers_turn_the_view_and_a_fourth_stops_it() {
+    let mut s = Screen::new(Under::View);
+    s.down(1, at(100., 100.), 0);
+    s.down(2, at(200., 100.), 20);
+    s.moved(&[(1, at(100., 120.)), (2, at(200., 120.))], 30);
+    assert_eq!(s.down(3, at(300., 150.), 40), ["scroll Ended 0 0"]);
+    assert!(s.moved(&[(3, at(312., 150.))], 50).is_empty(), "a wobble turns nothing");
+    let turn = s.moved(&[(1, at(118., 126.)), (2, at(218., 126.)), (3, at(318., 150.))], 60);
+    assert_eq!(turn, ["turn Started 0 0", "turn Moved 18 4"]);
+    assert_eq!(s.down(4, at(400., 150.), 70), ["turn Ended 0 0"]);
+    assert!(s.moved(&[(1, at(10., 10.))], 80).is_empty());
+    for id in 1..=4 {
+        assert!(s.up(id, at(10., 10.), 90).is_empty());
+    }
 }
 
 #[test]
