@@ -63,6 +63,11 @@ pub fn library() -> &'static Library {
     })
 }
 
+/// Draws with these fonts instead of the system's, false once those were read.
+pub fn use_library(lib: Library) -> bool {
+    LIBRARY.set(lib).is_ok()
+}
+
 const ALIASES: &[(&str, &str)] = &[
     ("courier", "courier new"),
     ("times-roman", "times new roman"),
@@ -130,6 +135,10 @@ impl Library {
         if slot.is_none() {
             *slot = Some(face);
         }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.fonts.is_empty()
     }
 
     /// Sorted and deduplicated.

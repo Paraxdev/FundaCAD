@@ -6,3 +6,4 @@ mod isolated;
 mod text_on_face;
 mod text_ops;
 mod text_oracle;
+mod variable_font;
