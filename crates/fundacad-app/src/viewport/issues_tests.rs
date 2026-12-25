@@ -34,6 +34,12 @@ fn an_advisory_with_a_reason_is_a_note_and_a_failed_feature_has_none() {
             {"feature_id": "rim", "reason": "the fillet runs past by 0.4 mm", "code": "blendOverrun"},
             {"feature_id": "web", "reason": "first"},
             {"feature_id": "web", "reason": "second"},
+            {"feature_id": "two", "reason": "one line left out", "code": "a"},
+            {"feature_id": "two", "reason": "a match was loose", "lossy": true},
+            {"feature_id": "two", "reason": "a hole filled", "code": "b"},
+            {"feature_id": "two", "reason": "a hole filled", "code": "b"},
+            {"feature_id": "seal", "reason": "sealed a void"},
+            {"feature_id": "seal", "reason": "broke through the top", "code": "c"},
             {"feature_id": "bare"},
             {"reason": "the document"},
         ],
@@ -51,6 +57,8 @@ fn an_advisory_with_a_reason_is_a_note_and_a_failed_feature_has_none() {
             FeatureIssue { feature_id: "cut".into(), message: "no profile".into(), warning: false, note: false },
             note("rim", "the fillet runs past by 0.4 mm"),
             note("web", "first"),
+            note("two", "one line left out\na hole filled"),
+            note("seal", "sealed a void\nbroke through the top"),
         ]
     );
     assert!(of_result(json!({}).as_object().unwrap()).is_empty());

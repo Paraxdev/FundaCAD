@@ -32,8 +32,8 @@ pub fn of_result(result: &Map<String, Value>) -> Vec<FeatureIssue> {
     out
 }
 
-/// One advisory per feature with a reason, none for a failed one, as featureNotes in src/ui/featureNotes.ts: the
-/// first reason wins, except that a coded advisory replaces one from a lossy match, since it says what was built.
+/// One note per feature, none for a failed one: the first reason, then every other coded advisory on a line of its own.
+/// A coded advisory replaces one from a lossy match, since it says what was built.
 fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<FeatureIssue> {
     let mut out: Vec<(FeatureIssue, bool)> = Vec::new();
     for d in result.get("diagnostics").and_then(Value::as_array).into_iter().flatten() {
@@ -56,6 +56,9 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
         let issue = FeatureIssue { feature_id: id.to_owned(), message, warning: true, note: true };
         match out.iter_mut().find(|(i, _)| i.feature_id == id) {
             Some(slot) if coded && slot.1 => *slot = (issue, lossy),
+            Some((had, _)) if coded && !had.message.lines().any(|l| l == issue.message) => {
+                had.message = format!("{}\n{}", had.message, issue.message);
+            }
             Some(_) => {}
             None => out.push((issue, lossy)),
         }
