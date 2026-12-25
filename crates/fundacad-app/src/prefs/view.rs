@@ -190,7 +190,7 @@ impl PrefsWindow {
 
     fn upload_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.theme_error = None;
-        let dialog = rfd::AsyncFileDialog::new()
+        let dialog = crate::files::dialog::AsyncFileDialog::new()
             .set_title(t("prefs.theme.upload"))
             .add_filter(t("prefs.theme.filter"), &["json"]);
         cx.spawn_in(window, async move |this, cx| {
@@ -225,7 +225,7 @@ impl PrefsWindow {
     fn choose_home_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.home_image_error = None;
         cx.notify();
-        let dialog = rfd::AsyncFileDialog::new()
+        let dialog = crate::files::dialog::AsyncFileDialog::new()
             .set_title(t("prefs.homeBackground.choose"))
             .add_filter(t("prefs.homeBackground.filter"), &["png", "jpg", "jpeg"]);
         cx.spawn_in(window, async move |this, cx| {

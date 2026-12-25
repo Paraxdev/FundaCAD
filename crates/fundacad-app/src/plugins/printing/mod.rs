@@ -831,7 +831,7 @@ impl Printing {
             Err(e) => return fail_toast(cx, client::reach_failure(&e)),
         };
         let slots = self.used_slots(cx);
-        let dialog = rfd::AsyncFileDialog::new()
+        let dialog = crate::files::dialog::AsyncFileDialog::new()
             .set_title(i18n::t("printing.pick.title"))
             .add_filter(i18n::t("printing.pick.filter"), &["gcode"]);
         cx.spawn_in(window, async move |this, cx| {

@@ -85,7 +85,9 @@ pub fn pick_png_path(fallback: Option<&str>, cx: &mut App, then: impl FnOnce(Opt
         (doc, _) => screenshot_name(doc),
     };
     cx.spawn(async move |cx| {
-        let mut dialog = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter(tr!("files.filter.png"), &["png"]);
+        let mut dialog = crate::files::dialog::AsyncFileDialog::new()
+            .set_file_name(&name)
+            .add_filter(tr!("files.filter.png"), &["png"]);
         if let Some(dir) = doc.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }

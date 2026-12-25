@@ -352,7 +352,7 @@ pub(super) fn export(vp: &Entity<Viewport>, cx: &mut App) {
     };
     let text = material::serialize_library(&material::library(Some(doc)));
     let doc_path = crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf));
-    let dialog = rfd::AsyncFileDialog::new()
+    let dialog = crate::files::dialog::AsyncFileDialog::new()
         .set_title(t_("render.mat.exportTitle"))
         .add_filter(t_("files.filter.materials"), &["json"])
         .set_file_name(export_name(doc_path.as_deref(), &t_("render.mat.libraryLabel")));
@@ -399,7 +399,7 @@ pub(super) fn import(vp: &Entity<Viewport>, cx: &mut App) {
     if vp.read(cx).doc().is_none() {
         return overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
     }
-    let dialog = rfd::AsyncFileDialog::new()
+    let dialog = crate::files::dialog::AsyncFileDialog::new()
         .set_title(t_("render.mat.importTitle"))
         .add_filter(t_("files.filter.materials"), &["json"]);
     let vp = vp.clone();

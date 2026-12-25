@@ -94,7 +94,7 @@ pub fn open_package(path: &Path, window: &mut Window, cx: &mut App) {
 }
 
 fn choose_file(window: &mut Window, cx: &mut App) {
-    let dialog = rfd::AsyncFileDialog::new().add_filter(t("plugins.bundleFilter"), &[package::EXT]);
+    let dialog = crate::files::dialog::AsyncFileDialog::new().add_filter(t("plugins.bundleFilter"), &[package::EXT]);
     window
         .spawn(cx, async move |cx| {
             let Some(picked) = dialog.pick_file().await else { return };

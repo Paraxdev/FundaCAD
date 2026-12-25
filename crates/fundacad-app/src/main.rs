@@ -2,6 +2,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "android")]
+mod android;
 mod assets;
 mod commands;
 mod diag;
@@ -45,6 +47,7 @@ use gpui::*;
 /// The Flatpak app id, and the Wayland app id and X11 class the .desktop files match.
 pub const APP_ID: &str = "dev.fundacad.Experimental";
 
+#[cfg_attr(target_os = "android", allow(dead_code, reason = "the library starts in android_main"))]
 fn main() -> std::process::ExitCode {
     #[cfg(feature = "portable")]
     if let Some(code) = multicall::dispatch() {
@@ -78,7 +81,11 @@ fn app() {
 
     // macOS hands Finder's documents to a running app as URLs, not on the command line.
     let (opened_tx, opened_rx) = async_channel::unbounded::<Vec<std::path::PathBuf>>();
-    let application = gpui_kit::application().with_assets(assets::Assets);
+    #[cfg(target_os = "android")]
+    let application = Application::with_platform(gpui_android::current_platform(false));
+    #[cfg(not(target_os = "android"))]
+    let application = gpui_kit::application();
+    let application = application.with_assets(assets::Assets);
     application.on_open_urls(move |urls| {
         let _ = opened_tx.try_send(urls.iter().filter_map(|u| files::drop::file_url_path(u)).collect());
     });

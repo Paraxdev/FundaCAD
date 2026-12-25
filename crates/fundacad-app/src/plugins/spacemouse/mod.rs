@@ -2,6 +2,7 @@
 //! on, and a frame loop on the UI feeds its motion to the viewport's eased goal.
 
 mod config;
+#[cfg_attr(target_os = "android", path = "reader_android.rs")]
 mod reader;
 
 #[cfg(test)]

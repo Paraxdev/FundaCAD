@@ -6,7 +6,10 @@
 #[path = "keystore_tests.rs"]
 mod tests;
 
-use keyring::Entry;
+#[cfg(not(target_os = "android"))]
+use keyring::{Entry, Error};
+#[cfg(target_os = "android")]
+use no_store::{Entry, Error};
 
 use super::client::Keys;
 
@@ -19,21 +22,21 @@ fn entry(plugin: &str, name: &str) -> Result<Entry, String> {
     Entry::new(SERVICE, &format!("{plugin}/{name}")).map_err(store_error)
 }
 
-fn store_error(e: keyring::Error) -> String {
+fn store_error(e: Error) -> String {
     crate::i18n::tr!("onshape.keys.storeError", error = e.to_string())
 }
 
 fn get(e: &Entry) -> Result<Option<String>, String> {
     match e.get_password() {
         Ok(v) => Ok(Some(v)),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(Error::NoEntry) => Ok(None),
         Err(err) => Err(store_error(err)),
     }
 }
 
 fn delete(e: &Entry) -> Result<(), String> {
     match e.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(()) | Err(Error::NoEntry) => Ok(()),
         Err(err) => Err(store_error(err)),
     }
 }
@@ -61,4 +64,39 @@ pub fn save(plugin: &str, keys: &Keys) -> Result<(), String> {
 pub fn forget(plugin: &str) -> Result<(), String> {
     delete(&entry(plugin, ACCESS)?)?;
     delete(&entry(plugin, SECRET)?)
+}
+
+/// Android's key store is not wired in yet, so keys cannot be saved there.
+#[cfg(target_os = "android")]
+mod no_store {
+    pub struct Entry;
+
+    pub enum Error {
+        NoEntry,
+        Unsupported,
+    }
+
+    impl std::fmt::Display for Error {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("Android")
+        }
+    }
+
+    impl Entry {
+        pub fn new(_service: &str, _user: &str) -> Result<Self, Error> {
+            Ok(Self)
+        }
+
+        pub fn get_password(&self) -> Result<String, Error> {
+            Err(Error::NoEntry)
+        }
+
+        pub fn set_password(&self, _password: &str) -> Result<(), Error> {
+            Err(Error::Unsupported)
+        }
+
+        pub fn delete_credential(&self) -> Result<(), Error> {
+            Err(Error::NoEntry)
+        }
+    }
 }

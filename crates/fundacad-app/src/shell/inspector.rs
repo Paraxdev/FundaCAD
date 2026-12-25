@@ -449,7 +449,8 @@ impl Shell {
                     .text_color(if path.is_some() { t.text } else { t.text_mute })
                     .child(div().truncate().child(shown))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let dialog = rfd::AsyncFileDialog::new().add_filter(i18n::t(filter.0), filter.1);
+                        let dialog =
+                            crate::files::dialog::AsyncFileDialog::new().add_filter(i18n::t(filter.0), filter.1);
                         let id = id.clone();
                         let viewport = this.viewport.clone();
                         let opened = viewport.read(cx).opened();

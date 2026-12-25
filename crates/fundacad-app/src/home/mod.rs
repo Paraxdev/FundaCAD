@@ -293,7 +293,7 @@ fn show_folder(cx: &mut App, folder: Option<PathBuf>) {
 
 fn add_folder(cx: &mut App) {
     cx.spawn(async move |cx| {
-        let dialog = rfd::AsyncFileDialog::new().set_title(i18n::t("home.nav.addFolderTitle"));
+        let dialog = crate::files::dialog::AsyncFileDialog::new().set_title(i18n::t("home.nav.addFolderTitle"));
         let Some(picked) = dialog.pick_folder().await else { return };
         let dir = picked.path().to_path_buf();
         cx.update(|cx| {
@@ -816,8 +816,10 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
                 cx.stop_propagation();
             })
     });
-    let add_row =
-        nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false).on_click(|_, _, cx| add_folder(cx));
+    // Android gives an app single files, never a folder.
+    let add_row = (!cfg!(target_os = "android")).then(|| {
+        nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false).on_click(|_, _, cx| add_folder(cx))
+    });
     solid_card(t)
         .bg(t.float_bg_solid)
         .w(px(SIDE_W))
@@ -847,7 +849,7 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
                 .child(recent_row)
                 .child(nav_heading(t, "home.nav.folders").mt(px(S_3)))
                 .children(folder_rows)
-                .child(add_row),
+                .children(add_row),
         )
 }
 

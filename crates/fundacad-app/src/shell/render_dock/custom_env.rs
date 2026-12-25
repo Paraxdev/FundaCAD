@@ -84,7 +84,7 @@ pub(super) fn import(viewport: &Entity<Viewport>, cx: &mut App) {
         overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
         return;
     }
-    let dialog = rfd::AsyncFileDialog::new()
+    let dialog = crate::files::dialog::AsyncFileDialog::new()
         .set_title(t_("render.hdr.pick"))
         .add_filter(t_("render.hdr.filter"), &panorama::EXTENSIONS);
     let viewport = viewport.clone();

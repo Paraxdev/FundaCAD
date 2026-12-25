@@ -85,7 +85,7 @@ fn insert(v: WeakEntity<Viewport>, path: Option<PathBuf>, cx: &mut App) {
         overlay::toast(cx, Toast::error(t("files.openDocumentFirst")));
         return;
     };
-    let dialog = rfd::AsyncFileDialog::new()
+    let dialog = crate::files::dialog::AsyncFileDialog::new()
         .set_title(t("refImage.pick"))
         .add_filter(t("refImage.filter"), &["png", "jpg", "jpeg"]);
     cx.spawn(async move |cx| {

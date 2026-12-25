@@ -164,6 +164,10 @@ pub fn check_now(cx: &mut App) {
 
 /// The automatic check, from launch on: once per period across launches, an hour after a failure.
 pub fn schedule(cx: &mut App, first_wait: Duration) {
+    // No release carries an Android build yet.
+    if cfg!(target_os = "android") {
+        return;
+    }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(first_wait).await;
         let (mut failed_at, mut reached) = (None, false);

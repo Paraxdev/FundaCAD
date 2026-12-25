@@ -8,7 +8,7 @@ use crate::i18n::t;
 /// A path to save to, None when the user backed out.
 #[cfg(not(test))]
 pub fn pick_save_path(dir: Option<&Path>, suggested: &str) -> impl Future<Output = Option<PathBuf>> + 'static {
-    let mut dialog = rfd::AsyncFileDialog::new().set_title(t("export.title")).set_file_name(suggested);
+    let mut dialog = crate::files::dialog::AsyncFileDialog::new().set_title(t("export.title")).set_file_name(suggested);
     if let Some(dir) = dir {
         dialog = dialog.set_directory(dir);
     }
@@ -32,7 +32,7 @@ pub fn pick_open_paths(exts: &'static [&'static str], multiple: bool) -> impl Fu
     let scripted = std::env::var("FUNDA_SHOT_OPEN").ok();
     #[cfg(not(feature = "shot"))]
     let scripted: Option<String> = None;
-    let dialog = rfd::AsyncFileDialog::new().add_filter(t("files.filter.allSupported"), exts);
+    let dialog = crate::files::dialog::AsyncFileDialog::new().add_filter(t("files.filter.allSupported"), exts);
     async move {
         if let Some(path) = scripted {
             return keep_exts(vec![PathBuf::from(path)], exts);
