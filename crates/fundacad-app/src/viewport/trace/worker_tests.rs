@@ -263,6 +263,27 @@ fn the_thread_answers_while_a_driver_hangs_and_starts_again_when_asked() {
 }
 
 #[test]
+fn two_faults_stop_the_tracer_until_it_is_asked_again() {
+    if elsewhere("two_faults_stop_the_tracer_until_it_is_asked_again") {
+        return;
+    }
+    let make = |_| Err(Fail::Refused(Refusal::Device("lost".into())));
+    let mut l = Loop::making(Arc::new(Shared::default()), TracerPref::Gpu, Arc::new(make));
+    avail::set(Avail::Ready);
+    l.fault("the device was lost".into());
+    assert_eq!((avail::get(), l.faults), (Avail::Ready, 1));
+    l.fault("the device was lost".into());
+    assert_eq!(avail::get(), Avail::Fault);
+    let said = avail::take_notices();
+    assert!(said[1].ends_with("Path tracing is off, choose Path traced to try again."), "{said:?}");
+    assert!(avail::claim_retry());
+    l.take(Cmd::Retry);
+    assert!(l.reprobe);
+    l.probe();
+    assert_eq!((avail::get(), l.faults, l.start.waiting()), (Avail::Probing, 0, true));
+}
+
+#[test]
 fn a_late_card_traces_and_takes_over_from_the_stand_in() {
     if elsewhere("a_late_card_traces_and_takes_over_from_the_stand_in") {
         return;

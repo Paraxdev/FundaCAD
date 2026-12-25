@@ -56,6 +56,19 @@ impl ViewMode {
         }
     }
 
+    /// Blocked, but choosing it starts the tracer again.
+    pub fn can_retry(self) -> bool {
+        self == ViewMode::Pathtraced && super::trace::avail::get().can_retry()
+    }
+
+    /// The mode as someone chose it, which starts a tracer that stopped again.
+    pub fn chosen(self) -> ViewMode {
+        if self == ViewMode::Pathtraced {
+            super::trace::worker::retry();
+        }
+        self
+    }
+
     /// The next mode that can be chosen, skipping blocked ones.
     pub fn cycle(self, back: bool) -> ViewMode {
         let mut m = self.step(back);

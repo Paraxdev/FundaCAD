@@ -20,6 +20,21 @@ fn each_refusal_greys_path_traced_with_its_own_reason() {
 }
 
 #[test]
+fn a_fault_a_slow_warm_up_and_a_lost_device_can_be_tried_again() {
+    let refused = |class| Avail::Refused { class, storage: None, text: String::new() };
+    for a in [Avail::Fault, refused(None), refused(Some("warmup"))] {
+        assert!(a.can_retry(), "{a:?}");
+        let (key, _) = block_of(&a).unwrap();
+        assert!(crate::i18n::t(key).ends_with("Choose Path traced to try again"), "{key}");
+    }
+    let lacking = ["noadapter", "cpu", "limits", "selfcheck"].map(|c| refused(Some(c)));
+    let starting = [Avail::Ready, Avail::Probing, Avail::Preparing, Avail::Late, Avail::StandIn];
+    for a in lacking.into_iter().chain(starting) {
+        assert!(!a.can_retry(), "{a:?}");
+    }
+}
+
+#[test]
 fn a_notice_is_taken_once() {
     notice("the tracer stopped".into());
     assert!(take_notices().contains(&"the tracer stopped".to_string()));
