@@ -166,6 +166,25 @@ fn a_normal_map_draws_without_a_vector_step() {
 }
 
 #[test]
+fn a_wire_past_the_count_of_a_switch_blocks_no_link_and_goes_when_it_would_close_a_loop() {
+    let nodes = json!([
+        {"id": "m", "type": "mapping"},
+        {"id": "c", "type": "combine"},
+        {"id": "s", "type": "switch", "in": {"i4": "m", "i5": "c"}, "params": {"kind": "asVector", "count": 6}}
+    ]);
+    let mut g = graph(nodes, "baseColor", "s");
+    assert!(g.link("s", "m", "position").is_err(), "a wire in view still counts");
+    g.set_param("s", "count", json!(2));
+    assert_eq!(g.can_link("s", "m", "position"), Ok(()));
+    let wires = |g: &Graph| g.node("s").unwrap().links.keys().cloned().collect::<Vec<_>>();
+    assert_eq!(wires(&g), ["i4", "i5"], "kept while the count is low");
+    g.link("s", "m", "position").unwrap();
+    assert_eq!(wires(&g), ["i5"], "only the one that would close a loop goes");
+    g.set_param("s", "count", json!(6));
+    assert!(!compile(&g).is_empty());
+}
+
+#[test]
 fn a_switch_and_the_vector_math_show_only_what_they_read() {
     let mut g = Graph::implicit();
     let s = g.add("switch", (0.0, 0.0)).unwrap();

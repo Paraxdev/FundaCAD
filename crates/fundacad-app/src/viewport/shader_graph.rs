@@ -540,6 +540,11 @@ impl Node {
         self.inputs().into_iter().find(|i| i.key == key)
     }
 
+    /// Whether a wire into `key` is kept but not drawn, as into a Switch input past its count.
+    fn hides(&self, key: &str) -> bool {
+        self.spec().is_some() && self.input(key).is_none()
+    }
+
     pub fn number(&self, key: &str, default: f32) -> f32 {
         self.params.get(key).and_then(Value::as_f64).map_or(default, |v| v as f32)
     }
@@ -839,8 +844,9 @@ impl Graph {
         self.source_node(from).filter(|n| !n.muted)
     }
 
-    /// Whether `target` is `from` or feeds it, so a link from `from` into `target` would close a loop.
-    fn upstream(&self, from: &str, target: &str) -> bool {
+    /// Whether `target` is `from` or feeds it, so a link from `from` into `target` would close a loop. Wires into
+    /// inputs a node does not show count only with `hidden`.
+    fn upstream(&self, from: &str, target: &str, hidden: bool) -> bool {
         let mut seen = HashSet::new();
         let mut stack = vec![from.to_string()];
         while let Some(from) = stack.pop() {
@@ -852,7 +858,7 @@ impl Graph {
                 continue;
             }
             if let Some(n) = self.node(&id) {
-                stack.extend(n.links.values().cloned());
+                stack.extend(n.links.iter().filter(|(k, _)| hidden || !n.hides(k)).map(|(_, f)| f.clone()));
             }
         }
         false
@@ -868,7 +874,7 @@ impl Graph {
         if self.gives(from).and_then(|o| conversion(o, want)).is_none() {
             return Err(LinkError::Mismatch);
         }
-        if self.upstream(from, to) {
+        if self.upstream(from, to, false) {
             return Err(LinkError::Loop);
         }
         Ok(())
@@ -885,11 +891,21 @@ impl Graph {
         conversion(from, n.input(input)?.socket)
     }
 
-    /// Links `from` into `to`'s `input`, replacing what fed it.
+    /// Links `from` into `to`'s `input`, replacing what fed it. A wire not shown that would now close a loop goes.
     pub fn link(&mut self, from: &str, to: &str, input: &str) -> Result<(), LinkError> {
         self.can_link(from, to, input)?;
         self.node_mut(to).expect("checked").links.insert(input.into(), from.into());
+        while let Some((to, input)) = self.hidden_loop() {
+            self.unlink(&to, &input);
+        }
         Ok(())
+    }
+
+    fn hidden_loop(&self) -> Option<(String, String)> {
+        self.nodes.iter().find_map(|n| {
+            let (key, _) = n.links.iter().find(|(k, from)| n.hides(k) && self.upstream(from, &n.id, true))?;
+            Some((n.id.clone(), key.clone()))
+        })
     }
 
     pub fn unlink(&mut self, to: &str, input: &str) -> bool {
