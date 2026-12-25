@@ -456,3 +456,32 @@ fn a_click_picks_the_channel_and_drops_what_the_last_one_said() {
         });
     }
 }
+
+#[test]
+fn a_check_running_across_a_channel_change_asks_the_new_channel() {
+    use crate::diag::update::{self, Channel};
+    use crate::diag::updater;
+    let feed = std::env::temp_dir().join(format!("fc2-channel-change-{}.json", std::process::id()));
+    std::fs::write(&feed, r#"{"version":"9.9.9","platforms":{}}"#).unwrap();
+    std::env::set_var(update::FEED_ENV, &feed);
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Updates);
+    for (changes, want) in [(None, Channel::Stable), (Some("develop"), Channel::Develop), (Some("rc"), Channel::Rc)] {
+        click(cx, "prefs-updates-channel-0");
+        // The check's fetch has not run yet when the channel changes.
+        cx.update(|_, cx| {
+            updater::check_now(cx);
+            if let Some(to) = changes {
+                crate::settings::set(cx, update::CHANNEL_KEY, &to);
+            }
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let state = updater::state(cx).expect("a state");
+            assert_eq!(state.found.as_ref().map(|r| (r.channel, r.version.as_str())), Some((want, "9.9.9")));
+            assert_eq!(state.phase, updater::Phase::Idle);
+        });
+    }
+    std::env::remove_var(update::FEED_ENV);
+    let _ = std::fs::remove_file(feed);
+}
