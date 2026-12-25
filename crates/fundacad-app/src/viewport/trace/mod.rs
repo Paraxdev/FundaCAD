@@ -128,7 +128,6 @@ pub struct Host {
     /// When a change that keeps the mark was sent, and the newest frame then.
     awaiting: Option<(f64, Option<u64>)>,
     seen_faults: u32,
-    was_ready: bool,
     dropped: bool,
     slots: [Option<Slot>; 2],
     front: usize,
@@ -168,7 +167,6 @@ impl Host {
             armed: false,
             awaiting: None,
             seen_faults: 0,
-            was_ready: false,
             dropped: false,
             slots: [None, None],
             front: 0,
@@ -235,12 +233,11 @@ impl Host {
     fn watch_faults(&mut self, pathtraced: bool) {
         let now = avail::get();
         let faults = worker().status().faults;
-        let refused = self.was_ready && now != avail::Avail::Ready && !now.starting();
+        let refused = now != avail::Avail::Ready && !now.starting();
         if pathtraced && (faults > self.seen_faults || refused) {
             self.dropped = true;
         }
         self.seen_faults = faults;
-        self.was_ready = now == avail::Avail::Ready || self.was_ready && now.starting();
     }
 
     /// Lets go of the bodies and the picture of a document that closed. A Save picture under way keeps its own.

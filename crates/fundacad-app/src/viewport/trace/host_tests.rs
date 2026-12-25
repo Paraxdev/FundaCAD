@@ -129,10 +129,15 @@ fn only_a_refusal_drops_the_view_to_realtime() {
         return;
     }
     let mut host = Host::new(0);
+    // As the viewport does: a drop leaves Path traced, and choosing it again starts a new tracer.
+    let mut pathtraced = true;
     let mut dropped = |a: avail::Avail| {
+        pathtraced |= a == avail::Avail::Probing;
         avail::set(a);
-        host.watch_faults(true);
-        host.take_dropped()
+        host.watch_faults(pathtraced);
+        let dropped = host.take_dropped();
+        pathtraced &= !dropped;
+        dropped
     };
     assert!(!dropped(avail::Avail::Ready));
     for a in [avail::Avail::Late, avail::Avail::StandIn, avail::Avail::Ready, avail::Avail::Preparing] {
@@ -140,5 +145,11 @@ fn only_a_refusal_drops_the_view_to_realtime() {
     }
     let refused = avail::Avail::Refused { class: Some("warmup"), storage: None, text: String::new() };
     assert!(dropped(refused.clone()), "it had traced before");
-    assert!(!dropped(refused), "once");
+    assert!(!dropped(refused.clone()), "once");
+    assert!(!dropped(avail::Avail::Probing) && !dropped(avail::Avail::Preparing), "the new start may work");
+    assert!(dropped(refused.clone()), "the new start was refused");
+    assert!(!dropped(avail::Avail::Probing) && !dropped(avail::Avail::Ready));
+    assert!(dropped(avail::Avail::Fault), "it stopped after two faults");
+    assert!(!dropped(avail::Avail::Probing));
+    assert!(dropped(refused), "a start refused after a fault");
 }
