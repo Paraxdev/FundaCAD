@@ -27,7 +27,7 @@ const DEPTHS: [f64; 6] = [0.03, 0.17, 0.37, 0.57, 0.77, 0.97];
 /// A hole or pocket the room runs into.
 pub(super) struct Hollow {
     faces: Vec<Shape>,
-    pub down: DVec3,
+    down: DVec3,
     /// The open space its walls close in all round, at each depth that has some, the shallowest first.
     outline: Vec<(DVec3, Shape)>,
     /// A point at the depth its walls end.
@@ -40,8 +40,8 @@ pub(super) struct Wall<'a> {
     pub thickness: f64,
     /// The way across the wall where it passes a point.
     pub across: &'a dyn Fn(DVec3) -> DVec3,
-    /// Whether the lines are drawn down in a hollow, which the body given has filled, and not over it.
-    pub drawn_in: &'a dyn Fn(&Hollow, &Shape) -> bool,
+    /// Whether a line has only that hollow to fill, which the body given has closed.
+    pub drawn_in: &'a dyn Fn(&Hollow, &Shape) -> FResult<bool>,
     /// Spans the whole body.
     pub wide: f64,
 }
@@ -56,8 +56,17 @@ pub(super) struct Sealed {
 }
 
 impl Hollow {
+    /// Whether `s` reaches into the box round its walls.
+    pub fn near(&self, s: &Shape) -> bool {
+        let x = self.down.any_orthonormal_vector();
+        [self.down, x, self.down.cross(x)].into_iter().all(|a| {
+            let (low, high) = self.reach(a);
+            kernel::axial_extent(s, self.low.to_array(), a.to_array()).is_some_and(|(l, h)| l < high && h > low)
+        })
+    }
+
     /// A point in the open space of the hollow.
-    pub fn middle(&self) -> Option<DVec3> {
+    fn middle(&self) -> Option<DVec3> {
         match self.outline.first() {
             Some((_, f)) => inner_point(f).map(|(p, _)| p),
             None => {
@@ -180,12 +189,19 @@ pub(super) fn sealed(body: &Shape, wall: &Wall, rooms: &Rooms) -> FResult<Sealed
                 }
                 break;
             };
-            let (inside, over): (Vec<_>, Vec<_>) = holes.into_iter().partition(|h| (wall.drawn_in)(h, &healed));
+            let (mut inside, mut over) = (Vec::new(), Vec::new());
+            for h in holes {
+                let of = if (wall.drawn_in)(&h, &healed)? { &mut inside } else { &mut over };
+                of.push(h);
+            }
             if inside.is_empty() {
                 out.body = healed;
                 break;
             }
-            settled.extend(inside.iter().filter_map(own));
+            for h in &inside {
+                settled.extend(own(h));
+                out.fills = out.fills || !h.bottomless(&out.body, wall.wide)?;
+            }
             holes = over;
         }
     }

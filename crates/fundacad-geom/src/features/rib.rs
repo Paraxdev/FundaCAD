@@ -87,16 +87,60 @@ impl Spec<'_> {
         near.map_or(DVec3::ZERO, |el| self.vector(thin::left(el.tangent_at(p))))
     }
 
-    /// Whether the lines, with their samples at `starts`, are drawn down in `h`, which `healed` has filled.
-    fn drawn_in(&self, h: &Hollow, healed: &Shape, body: &Shape, dir: DVec3, starts: &[DVec3]) -> bool {
-        let into = |p: DVec3| inside(healed, p, 1e-6) && !inside(body, p, 1e-6);
-        if self.web && h.down.dot(dir) > 0.99 {
-            let onto = |p: DVec3| p - dir * ((p - v(self.plane.origin)).dot(dir) - LOOK_IN);
-            return h.middle().is_some_and(|p| into(onto(p)));
+    /// The line down the middle of the wall along each element of `chain`, `LOOK_IN` along `dir`.
+    fn mid_lines(&self, chain: &Chain, dir: DVec3) -> FResult<Vec<Shape>> {
+        let (dl, dr) = if self.web { thin::sides_of(chain, self.inside, self.outside) } else { (0.0, 0.0) };
+        let lift = if self.web { 0.0 } else { (self.inside - self.outside) / 2.0 };
+        let shift = (self.normal() * lift + dir * LOOK_IN).to_array();
+        let mut out = Vec::new();
+        for l in &chain.links {
+            let el = thin::offset_el(l, (dl - dr) / 2.0)?;
+            out.push(kernel::translated(&self.plane.locate(&el.edge()?)?, shift)?);
         }
-        let mut open = starts.iter().map(|p| *p + dir * LOOK_IN).filter(|p| !inside(body, *p, 1e-6)).peekable();
-        open.peek().is_some() && open.all(into)
+        Ok(out)
     }
+}
+
+/// The bits of `lines` in `solid`, or with `Cut` out of it.
+fn bits(kind: BooleanKind, lines: &[Shape], solid: &Shape) -> FResult<Vec<Shape>> {
+    let mut out = Vec::new();
+    for l in lines {
+        out.extend(raw_boolean(kind, l, solid)?);
+    }
+    out.retain(|e| kernel::length(e) > LOOK_IN);
+    Ok(out)
+}
+
+/// Whether one of the lines `mid` has nothing but the hole `h` to fill, which `healed` has closed. `fitted` gives them
+/// without what runs on past the part.
+fn drawn_in(
+    h: &Hollow,
+    body: &Shape,
+    healed: &Shape,
+    mid: &[Vec<Shape>],
+    fitted: &dyn Fn() -> FResult<Vec<Vec<Shape>>>,
+) -> FResult<bool> {
+    let mut short = None;
+    for (i, line) in mid.iter().enumerate() {
+        if !line.iter().any(|e| h.near(e)) {
+            continue;
+        }
+        let open = bits(BooleanKind::Cut, line, body)?;
+        if !bits(BooleanKind::Common, &open, healed)?.iter().any(|e| h.near(e)) {
+            continue;
+        }
+        if bits(BooleanKind::Cut, &open, healed)?.is_empty() {
+            return Ok(true);
+        }
+        if short.is_none() {
+            short = Some(fitted()?);
+        }
+        let short = short.as_ref().map_or(line, |s| &s[i]);
+        if bits(BooleanKind::Cut, short, healed)?.is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// How far along `dir` from `from` the first bit of `body` lies, 0 from inside it.
@@ -303,37 +347,52 @@ struct Filled {
     hole: bool,
 }
 
-/// What is left of the wall `grow` makes for a part between its lines and `body`, for the lines that start at `starts`
-/// (one list per line, each with the line's name). `grow` also takes whether what runs on past the part is left out, only
-/// known once its holes are closed.
+/// What is left of the wall `grow` makes for a part between its lines `chains` and `body`. `grow` also takes whether what
+/// runs on past the part is left out, only known once its holes are closed.
 fn filled(
     spec: &Spec,
     body: &Shape,
     dir: DVec3,
-    starts: &[(&str, Vec<DVec3>)],
+    chains: &[Chain],
     far: f64,
     grow: &dyn Fn(&Shape, bool) -> FResult<Shape>,
 ) -> FResult<Filled> {
-    let own = |room: &Shape| -> Vec<usize> {
-        let in_it = |ps: &[DVec3]| ps.iter().any(|p| inside(room, *p + dir * LOOK_IN, 1e-6));
-        (0..starts.len()).filter(|&i| in_it(&starts[i].1)).collect()
+    let starts: Vec<Vec<DVec3>> = chains.iter().map(|c| spec.samples(c)).collect();
+    let mid: Vec<Vec<Shape>> = chains.iter().map(|c| spec.mid_lines(c, dir)).collect::<Result<_, _>>()?;
+    // A sample tells most rooms at once, one the line crosses between two samples takes the line itself.
+    let runs_in = |i: usize, room: &Shape| -> FResult<bool> {
+        Ok(starts[i].iter().any(|p| inside(room, *p + dir * LOOK_IN, 1e-6))
+            || (mid[i].iter().any(|e| boxes_meet(e, room)) && !bits(BooleanKind::Common, &mid[i], room)?.is_empty()))
     };
     let rooms = |part: &Shape, caps: &[Shape], trim: bool| -> FResult<Vec<Shape>> {
         let tools: Vec<&Shape> = std::iter::once(part).chain(caps).collect();
         let whole = kernel::serial_bool(&grow(part, trim)?, &tools, kernel::BoolKind::Cut)?;
-        Ok(kernel::subshapes(&whole, Kind::Solid).into_iter().filter(|r| !own(r).is_empty()).collect())
+        let mut out = Vec::new();
+        for r in kernel::subshapes(&whole, Kind::Solid) {
+            for i in 0..chains.len() {
+                if runs_in(i, &r)? {
+                    out.push(r);
+                    break;
+                }
+            }
+        }
+        Ok(out)
     };
-    let points: Vec<DVec3> = starts.iter().flat_map(|s| s.1.iter().copied()).collect();
     let wall = Wall {
         dir,
         thickness: spec.inside + spec.outside,
         across: &|p| spec.across(p),
-        drawn_in: &|h, healed| spec.drawn_in(h, healed, body, dir, &points),
+        drawn_in: &|h, healed| {
+            drawn_in(h, body, healed, &mid, &|| match spec.web {
+                true => fitted(spec, healed, dir, far, true)?.iter().map(|c| spec.mid_lines(c, dir)).collect(),
+                false => Ok(mid.clone()),
+            })
+        },
         wide: 4.0 * far,
     };
     let sealed = hollow::sealed(body, &wall, &|part, caps| rooms(part, caps, false))?;
     let part_box = kernel::bbox(body);
-    let mut done = vec![false; starts.len()];
+    let mut done = vec![false; chains.len()];
     let mut open = false;
     let mut kept = Vec::new();
     for room in rooms(&sealed.body, &sealed.caps, true)? {
@@ -341,20 +400,25 @@ fn filled(
             open = true;
             continue;
         }
-        for i in own(&room) {
-            done[i] = true;
+        for (i, done) in done.iter_mut().enumerate() {
+            *done = *done || runs_in(i, &room)?;
         }
         kept.push(room);
     }
     if let Some(i) = done.iter().position(|d| !d) {
         open = open || rooms(&sealed.body, &sealed.caps, false)?.iter().any(|r| !closed_in(r, part_box, spec));
         return Err(Fail::msg(if open {
-            format!("the wall from curve {} has no closed room to fill, {OPEN}", starts[i].0)
+            format!("the wall from curve {} has no closed room to fill, {OPEN}", chains[i].links[0].curve)
         } else {
-            format!("curve {} lies inside the part, there is nothing to fill", starts[i].0)
+            format!("curve {} lies inside the part, there is nothing to fill", chains[i].links[0].curve)
         }));
     }
     Ok(Filled { rooms: kept, hole: sealed.fills })
+}
+
+fn boxes_meet(a: &Shape, b: &Shape) -> bool {
+    let (Some(a), Some(b)) = (kernel::bbox(a), kernel::bbox(b)) else { return false };
+    (0..3).all(|k| a[k] <= b[k + 3] && b[k] <= a[k + 3])
 }
 
 /// Whether a room stays by the part and its lines, one open on the far side runs on to the end of the grown wall.
@@ -532,16 +596,14 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
     let Filled { rooms, hole } = if spec.web {
         either_way(flip, depth, &|k, depth| {
             let dir = [-n, n][k];
-            let starts: Vec<(&str, Vec<DVec3>)> =
-                spec.chains.iter().map(|c| (c.links[0].curve, spec.samples(c))).collect();
             let mut reached = false;
-            for p in starts.iter().flat_map(|s| &s.1) {
-                reached |= meets(&body, *p, dir, far)?.is_some();
+            for p in spec.chains.iter().flat_map(|c| spec.samples(c)) {
+                reached = reached || meets(&body, p, dir, far)?.is_some();
             }
             if !reached {
                 return Err(Fail::msg(NEVER_MEETS));
             }
-            filled(&spec, &body, dir, &starts, far, &|part, trim| grown_web(&spec, part, dir, far, depth, trim))
+            filled(&spec, &body, dir, &spec.chains, far, &|part, trim| grown_web(&spec, part, dir, far, depth, trim))
         })?
     } else {
         let mut all = Filled { rooms: Vec::new(), hole: false };
@@ -550,10 +612,11 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
                 return Err(Fail::msg(NEVER_MEETS));
             };
             let ways = rib_ways(&chain)?;
-            let starts = [(chain.links[0].curve, spec.samples(&chain))];
             let one = either_way(flip, depth, &|k, depth| {
                 let dir = spec.vector(ways[k]);
-                filled(&spec, &body, dir, &starts, far, &|_, _| grown_rib(&spec, &chain, ways[k], far, depth))
+                filled(&spec, &body, dir, std::slice::from_ref(&chain), far, &|_, _| {
+                    grown_rib(&spec, &chain, ways[k], far, depth)
+                })
             })?;
             all.rooms.extend(one.rooms);
             all.hole |= one.hole;

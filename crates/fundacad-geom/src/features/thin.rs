@@ -374,7 +374,7 @@ fn too_thick(curve: &str, d: f64) -> Fail {
     ))
 }
 
-fn offset_el(l: &Link, d: f64) -> FResult<El> {
+pub(super) fn offset_el(l: &Link, d: f64) -> FResult<El> {
     Ok(match l.el {
         El::Line { a, b } => {
             let n = mul(left(unit(sub(b, a))), d);

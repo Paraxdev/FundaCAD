@@ -9,9 +9,12 @@ use serde_json::{json, Value};
 fn build(params: Value, features: Vec<Value>) -> Rebuild {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let t0 = std::time::Instant::now();
     let doc = json!({ "parameters": params, "features": features });
     let typed: CadDocument = serde_json::from_value(doc.clone()).expect("document parses");
-    builder::rebuild(&typed, &doc, &NoWatch).expect("not cancelled")
+    let r = builder::rebuild(&typed, &doc, &NoWatch).expect("not cancelled");
+    eprintln!("TM build {:.1}", t0.elapsed().as_secs_f64() * 1e3);
+    r
 }
 
 fn ok(r: &Rebuild) {
@@ -982,13 +985,21 @@ fn runs(x: [f64; 2], part: [f64; 2]) -> Vec<[f64; 2]> {
     pairs.map(|k| [from[k / 4], to[k % 4]]).collect()
 }
 
+type Span = fn(f64) -> [f64; 2];
+
+/// The span over a round part of radius `r`.
+fn round_span(r: f64, y: f64) -> [f64; 2] {
+    let end = (r * r - (y.abs() + 2.0).powi(2)).sqrt();
+    [-end, end]
+}
+
 struct Case {
     name: String,
     part: Vec<Value>,
     height: fn(f64, f64) -> f64,
     opening: [f64; 2],
-    /// From where to where the whole width of the wall has the part under it.
-    span: [f64; 2],
+    /// From where to where the whole width of a wall about `y` has the part under it.
+    span: Span,
     /// A point in a hole that stays empty.
     empty: Option<[f64; 3]>,
 }
@@ -997,34 +1008,34 @@ fn notes(r: &Rebuild) -> Vec<&str> {
     r.diagnostics.iter().filter_map(|d| d["code"].as_str()).collect()
 }
 
-/// Every line at `y` over the opening gives the exact wall, with no word of a filled hole.
+/// Every line over the opening, at the offsets `ys` in turn, gives the exact wall, with no word of a filled hole.
 #[track_caller]
-fn check(c: &Case, y: f64, lines: &[[f64; 2]]) {
+fn check(c: &Case, ys: &[f64], lines: &[[f64; 2]]) {
     let before = build(json!({}), c.part.clone());
     ok(&before);
     let had = vol(&before, 0);
     let mut bad = Vec::new();
-    for x in lines {
+    for (x, y) in lines.iter().zip(ys.iter().copied().cycle()) {
         let r = build(json!({}), plus(c.part.clone(), web_at(40., vec![line("h", [x[0], y], [x[1], y])])));
         if let Some(e) = r.errors.first() {
-            bad.push(format!("{x:?}: {}", e.message));
+            bad.push(format!("{x:?} at {y}: {}", e.message));
             continue;
         }
         let got = vol(&r, 0) - had;
-        let want = under([x[0].max(c.span[0]), x[1].min(c.span[1])], [y - 2.0, y + 2.0], c.height);
+        let want = under([x[0].max((c.span)(y)[0]), x[1].min((c.span)(y)[1])], [y - 2.0, y + 2.0], c.height);
         let filled = c.empty.is_some_and(|p| kernel::point_inside(&r.bodies[0].shape, p, 1e-6));
         if (got - want).abs() > 1e-3 * want || notes(&r).contains(&"wallFillsHole") || filled || r.bodies.len() != 1 {
-            bad.push(format!("{x:?}: {got} != {want}, {:?}, filled {filled}", notes(&r)));
+            bad.push(format!("{x:?} at {y}: {got} != {want}, {:?}, filled {filled}", notes(&r)));
         }
     }
     assert!(bad.is_empty(), "{}:\n{}", c.name, bad.join("\n"));
 }
 
 #[track_caller]
-fn check_grid(c: &Case) {
-    let lines = runs(c.opening, c.span);
+fn check_grid(c: &Case, ys: &[f64]) {
+    let lines = runs(c.opening, (c.span)(0.0));
     assert!(lines.len() >= 12, "{}: {lines:?}", c.name);
-    check(c, 0.4, &lines);
+    check(c, ys, &lines);
 }
 
 fn cone() -> Vec<Value> {
@@ -1042,36 +1053,35 @@ fn shapes(x: f64) -> [(&'static str, Vec<Value>); 5] {
 
 /// A round and a square hole about `at`, 0 in `part`, the one down to `floor` and the other right through.
 #[track_caller]
-fn check_holes(name: &str, part: &[Value], height: Height, at: f64, floor: [f64; 2], span: [f64; 2]) {
+fn check_holes(name: &str, part: &[Value], height: Height, at: f64, floor: [f64; 2], span: Span) {
     for ((shape, ents), from) in shapes(at).into_iter().zip(floor) {
-        check_grid(&Case {
+        let c = Case {
             name: format!("{name} {shape} from {from}"),
             part: plus(part.to_vec(), raised("x3", from, ents, 80., "cut")),
             height,
             opening: [at - 3.0, at + 3.0],
             span,
             empty: Some([at, 0.3, floor[0].max(floor[1]) + 1.0]),
-        });
+        };
+        check_grid(&c, &[0.4, -1.3, 2.2]);
     }
 }
 
 #[test]
 fn a_hole_in_a_cone_is_kept_open_whatever_the_length_of_the_line_over_it() {
-    let end = (900f64 - 5.76).sqrt();
-    check_holes("cone", &cone(), ON_CONE, 8.0, [-8.0, -40.0], [-end, end]);
+    check_holes("cone", &cone(), ON_CONE, 8.0, [-8.0, -40.0], |y| round_span(30.0, y));
 }
 
 #[test]
 fn a_hole_in_a_ball_is_kept_open_whatever_the_length_of_the_line_over_it() {
     let ball = [json!({"id": "p", "type": "sphere", "radius": 20})];
-    let end = (400f64 - 5.76).sqrt();
-    check_holes("ball", &ball, |x, y| (400.0 - x * x - y * y).sqrt(), 4.0, [-40.0, 2.0], [-end, end]);
+    check_holes("ball", &ball, |x, y| (400.0 - x * x - y * y).sqrt(), 4.0, [-40.0, 2.0], |y| round_span(20.0, y));
 }
 
 #[test]
 fn a_hole_in_a_plate_is_kept_open_whatever_the_length_of_the_line_over_it() {
     let plate = raised("x1", 0., vec![rect("r", 0., 0., 60., 60.)], 25., "new");
-    check_holes("plate", &plate, |_, _| 25.0, 16.0, [5.0, -40.0], [-30., 30.]);
+    check_holes("plate", &plate, |_, _| 25.0, 16.0, [5.0, -40.0], |_| [-30., 30.]);
 }
 
 #[test]
@@ -1083,7 +1093,112 @@ fn a_hole_across_two_faces_is_kept_open_whatever_the_length_of_the_line_over_it(
         json!({"id": "x1", "type": "extrude", "sketch": "s1", "distance": 60, "operation": "new"}),
     ];
     let height: Height = |x, _| if x > 4.0 { 25.0 - (x - 4.0) * 15.0 / 26.0 } else { 25.0 + (x - 4.0) * 10.0 / 34.0 };
-    check_holes("ridge", &ridge, height, 4.0, [-40.0, 5.0], [-30., 30.]);
+    check_holes("ridge", &ridge, height, 4.0, [-40.0, 5.0], |_| [-30., 30.]);
+}
+
+/// A plate 5 high with an end wall and a screw boss up to 25, the hole in the boss `r` wide from `floor` up.
+fn screw_boss(r: f64, floor: f64) -> Vec<Value> {
+    let part = plus(
+        raised("x1", 0., vec![rect("r", 0., 0., 80., 40.)], 5., "new"),
+        raised("x2", 5., vec![rect("w", -37., 0., 6., 40.)], 20., "join"),
+    );
+    plus(
+        plus(part, raised("x3", 5., ring(15., 0., 6.), 20., "join")),
+        raised("x4", floor, ring(15., 0., r), 80., "cut"),
+    )
+}
+
+const ON_BOSS: Height = |x, y| if x < -34.0 || (x - 15.0).hypot(y) < 6.0 { 25.0 } else { 5.0 };
+
+/// What a wall 4 thick about `y`, drawn at `z` over `x`, adds above `height`.
+fn level(z: f64, x: [f64; 2], y: f64, height: Height) -> f64 {
+    under(x, [y - 2.0, y + 2.0], |x, y| height(x, y).min(z)) - (x[1] - x[0]) * 4.0 * (40.0 - z)
+}
+
+#[test]
+fn a_hole_level_with_the_sketch_is_kept_open_whatever_the_length_of_the_line() {
+    let ends = [11., 15., 18., 20., 22., 24., 28., 30., 34., 38., 40., 47.];
+    let mut bad = Vec::new();
+    // All ends for the first hole, a third of them for each of the others.
+    let holes = [(2.0, 10.0, 25.0), (3.0, 10.0, 25.0), (2.0, -10.0, 25.0), (2.0, 10.0, 24.0)];
+    for (i, (r, floor, z)) in holes.into_iter().enumerate() {
+        let part = screw_boss(r, floor);
+        let had = vol(&build(json!({}), part.clone()), 0);
+        for (k, end) in ends.into_iter().enumerate().filter(|(k, _)| i == 0 || k % 3 == i - 1) {
+            let y = [0.3, -0.9, 1.7][(k / 3 + k) % 3];
+            let r1 = build(json!({}), plus(part.clone(), web_at(z, vec![line("h", [-36., y], [end, y])])));
+            let errors: Vec<_> = r1.errors.iter().map(|e| &e.message).collect();
+            let got = vol(&r1, 0) - had;
+            let want = level(z, [-36.0, end.min(40.0)], y, ON_BOSS);
+            let filled = kernel::point_inside(&r1.bodies[0].shape, [15.0, 0.3, 20.0], 1e-6);
+            if !errors.is_empty() || (got - want).abs() > 1e-3 * want || !notes(&r1).is_empty() || filled {
+                bad.push(format!(
+                    "r{r} from {floor} at {z} to {end}, {y}: {got} != {want}, {:?} {errors:?}",
+                    notes(&r1)
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_line_with_only_a_hole_to_fill_fills_it_with_a_note() {
+    let open = |half: f64| {
+        let n = 4000;
+        (0..n).map(|k| 2.0 * (4.0 - (half * (2.0 * (k as f64 + 0.5) / n as f64 - 1.0)).powi(2)).sqrt()).sum::<f64>()
+            / n as f64
+            * 2.0
+            * half
+    };
+    for z in [25.0, 24.0] {
+        for x in [[14.2, 16.1], [12., 18.], [10., 20.5], [15.4, 19.]] {
+            let f = plus(screw_boss(2.0, 10.0), web_at(z, vec![line("h", [x[0], 0.], [x[1], 0.])]));
+            assert_eq!(notes(&build(json!({}), f.clone())), ["wallFillsHole"], "{z} {x:?}");
+            near(added(json!({}), f), open(2.0) * (z - 10.0));
+        }
+    }
+    // One line over the hole and one in it, with a bolt hole in the plate the first one passes too.
+    let part = plus(screw_boss(2.0, 10.0), raised("x5", -5., ring(-10., 0., 1.5), 20., "cut"));
+    let lines = vec![line("h", [-36., 0.], [10., 0.]), line("i", [15., -1.], [15., 1.])];
+    let f = plus(part, web_at(25., lines));
+    let r = build(json!({}), f.clone());
+    assert_eq!(notes(&r), ["wallFillsHole"]);
+    assert!(!kernel::point_inside(&r.bodies[0].shape, [-10., 0.3, 3.0], 1e-6));
+    let (got, want) = (added(json!({}), f), level(25.0, [-36., 10.], 0.0, ON_BOSS) + open(2.0) * 15.0);
+    assert!((got - want).abs() < 1e-3 * want, "{got} != {want}");
+}
+
+#[test]
+fn a_web_in_a_narrow_box_leaves_the_bolt_hole_in_its_floor_open() {
+    let part = plus(
+        raised("x1", 0., vec![rect("r", 3., 7., 60., 18.)], 25., "new"),
+        plus(
+            raised("x2", 5., vec![rect("q", 3., 7., 50., 10.)], 40., "cut"),
+            raised("x3", -5., ring(11., 7., 1.5), 20., "cut"),
+        ),
+    );
+    for (z, x) in [(25.0, [-23., 29.]), (15.0, [-24.5, 31.]), (15.0, [2., 9.]), (20.0, [-40., 50.])] {
+        let f = plus(part.clone(), web_at(z, vec![line("h", [x[0], 7.4], [x[1], 7.4])]));
+        let r = build(json!({}), f.clone());
+        assert_eq!(notes(&r), ["wallFillsHole"], "{z} {x:?}");
+        assert!(!kernel::point_inside(&r.bodies[0].shape, [11., 7., 3.0], 1e-6), "{z} {x:?}");
+        near(added(json!({}), f), 50.0 * 4.0 * (z - 5.0));
+    }
+}
+
+#[test]
+fn a_short_cavity_under_a_long_line_level_with_it_is_filled() {
+    // Nine samples along the longest line are 30 apart, two of them on either side of the cavity.
+    let part = plus(
+        raised("x1", 0., vec![rect("r", 0., 0., 280., 60.)], 25., "new"),
+        raised("x2", 5., vec![rect("q", 15., 0., 13., 40.)], 40., "cut"),
+    );
+    for x in [[-135., 135.], [-60., 100.], [2., 30.]] {
+        let f = plus(part.clone(), web_at(25., vec![line("h", [x[0], 0.3], [x[1], 0.3])]));
+        assert!(notes(&build(json!({}), f.clone())).is_empty());
+        near(added(json!({}), f), 13.0 * 4.0 * 20.0);
+    }
 }
 
 #[test]
@@ -1106,10 +1221,10 @@ fn a_hole_in_a_cone_is_kept_open_under_a_short_line() {
                 part,
                 height: ON_CONE,
                 opening: [5., 11.],
-                span: [-29., 29.],
+                span: |_| [-29., 29.],
                 empty: Some([8.0, 0.3, 8.0]),
             };
-            check(&case, 0.5, &lines);
+            check(&case, &[0.5], &lines);
         }
     }
 }
@@ -1121,7 +1236,7 @@ fn a_cavity_is_filled_down_to_its_floor_whatever_the_length_of_the_line_over_it(
     let square = vec![rect("r", 0., 0., 50., 50.)];
     let block = raised("x1", 0., vec![rect("r", 0., 0., 120., 120.)], 25., "new");
     let flange = raised("x1", 0., ring(0., 0., 60.), 25., "new");
-    let case = |name: &str, part, height: Height, span| Case {
+    let case = |name: &str, part, height: Height, span: Span| Case {
         name: name.to_owned(),
         part,
         height,
@@ -1130,16 +1245,13 @@ fn a_cavity_is_filled_down_to_its_floor_whatever_the_length_of_the_line_over_it(
         empty: None,
     };
     for c in [
-        case("box", plus(block, raised("x2", 5., square, 40., "cut")), boxed, [-60., 60.]),
-        case(
-            "flanged cup",
-            plus(flange, raised("x2", 5., ring(0., 0., 25.), 40., "cut")),
-            round,
-            [-(3600f64 - 5.76).sqrt(), (3600f64 - 5.76).sqrt()],
-        ),
-        case("cup", cup(), round, [-(900f64 - 5.76).sqrt(), (900f64 - 5.76).sqrt()]),
+        case("box", plus(block, raised("x2", 5., square, 40., "cut")), boxed, |_| [-60., 60.]),
+        case("flanged cup", plus(flange, raised("x2", 5., ring(0., 0., 25.), 40., "cut")), round, |y| {
+            round_span(60.0, y)
+        }),
+        case("cup", cup(), round, |y| round_span(30.0, y)),
     ] {
-        check_grid(&c);
+        check_grid(&c, &[0.4, -11.0, 17.0]);
     }
 }
 
@@ -1256,11 +1368,12 @@ fn a_hole_no_wall_can_be_kept_out_of_is_filled_with_a_note() {
     // Half of the hole runs down through a post on the hill, so its mouth is on two levels.
     let part = plus(hill, raised("x4", -20., vec![rect("p", 8., 0., 12., 20.)], 40., "join"));
     let top = plane([0., 0., 40.], [0., 0., 1.], [1., 0., 0.]);
-    for from in [-15.0, -45.0] {
-        for x in [[-12., 20.], [-6., 6.], [-20., 32.]] {
-            let wall = vec![sketch("s2", &top, vec![line("h", [x[0], 0.5], [x[1], 0.5])]), web(json!({}))];
-            let whole = added(json!({}), plus(part.clone(), wall.clone()));
-            let f = plus(plus(part.clone(), drilled([2., 0., from], [0., 0., 1.], [1., 0., 0.], 2.0)), wall);
+    for x in [[-12., 20.], [-6., 6.], [-20., 32.]] {
+        let wall = vec![sketch("s2", &top, vec![line("h", [x[0], 0.5], [x[1], 0.5])]), web(json!({}))];
+        let whole = added(json!({}), plus(part.clone(), wall.clone()));
+        for from in [-15.0, -45.0] {
+            let hole = drilled([2., 0., from], [0., 0., 1.], [1., 0., 0.], 2.0);
+            let f = plus(plus(part.clone(), hole), wall.clone());
             assert_eq!(notes(&build(json!({}), f.clone())), ["wallFillsHole"], "from {from} {x:?}");
             let filled = added(json!({}), f) - whole;
             assert!(filled > 100.0 && filled < 4.0 * std::f64::consts::PI * 65.0, "from {from} {x:?}: {filled}");
