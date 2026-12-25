@@ -2,7 +2,7 @@
 
 use crate::fields::Fields;
 use crate::fundacad::plugin::types::{BooleanOp, Surface, Vec3};
-use crate::maths::{self, Bore, Read};
+use crate::maths::{Read, Shaft};
 use crate::{feature, kernel, Shape};
 
 const Z: Vec3 = (0.0, 0.0, 1.0);
@@ -69,28 +69,7 @@ fn face(f: &Fields, label: &str) -> Result<(Vec3, Vec3), String> {
     }
 }
 
-/// The hole for the shaft, and the clearance it was given.
-pub struct Shaft {
-    bore: Option<Bore>,
-    clearance: f64,
-}
-
 impl Shaft {
-    pub fn read(f: &Fields) -> Result<Shaft, String> {
-        let clearance = f.num("boreClearance", 0.2)?;
-        Ok(Shaft { bore: maths::bore(f.num("bore", 0.0)?, clearance, f.num("flatDepth", 0.0)?)?, clearance })
-    }
-
-    /// Whether the hole leaves enough of a part whose solid middle has `radius`.
-    pub fn fits(&self, radius: f64, whose: &str) -> Result<(), String> {
-        self.bore.map_or(Ok(()), |b| maths::bore_fits(&b, self.clearance, radius, whose))
-    }
-
-    /// Whether the hole passes a check of the part's own.
-    pub fn fits_in(&self, check: impl Fn(&Bore) -> Result<(), String>) -> Result<(), String> {
-        self.bore.as_ref().map_or(Ok(()), check)
-    }
-
     /// Cuts the hole along Z out of a part standing on z 0, `height` tall.
     pub fn cut(&self, part: Shape, height: f64) -> Result<Shape, String> {
         let Some(b) = self.bore else { return Ok(part) };

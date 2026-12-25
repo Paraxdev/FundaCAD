@@ -3,8 +3,8 @@
 use crate::fields::Fields;
 use crate::fundacad::plugin::types::{BooleanOp, Vec3};
 use crate::kernel::LoftOptions;
-use crate::maths::{self, Edge, Options, Tooth, Wheel, P2, STEP_DEGREES};
-use crate::stand::{one_solid, Shaft, Stand};
+use crate::maths::{self, Edge, Tooth, Wheel, P2, STEP_DEGREES};
+use crate::stand::{one_solid, Stand};
 use crate::{feature, host, kernel, Shape};
 
 const Z: Vec3 = (0.0, 0.0, 1.0);
@@ -16,15 +16,7 @@ struct Cut {
 }
 
 pub fn build(f: &Fields) -> Result<(), String> {
-    let o = Options::read(f)?;
-    let pair = maths::pair(&o)?;
-    let shaft = Shaft::read(f)?;
-    if !o.ring {
-        shaft.fits(pair.gear.root, "the gear")?;
-    }
-    if let Some(m) = &pair.mate {
-        shaft.fits(m.wheel.root, "the mate")?;
-    }
+    let (o, pair, shaft) = maths::read(f)?;
     let stand = Stand::read(f, "Gear")?;
     let cut = Cut { tooth: o.tooth, width: o.width, rim: o.rim };
 

@@ -3,7 +3,7 @@
 
 use std::f64::consts::PI;
 
-use crate::maths::{above_zero, not_below_zero, Bore, Edge, Read, MIN_WALL, P2};
+use crate::maths::{above_zero, not_below_zero, Bore, Edge, Read, Shaft, MIN_WALL, P2};
 
 const MIN_TEETH: u32 = 10;
 const MAX_TEETH: u32 = 200;
@@ -174,8 +174,17 @@ pub struct Pulley {
     half_land: f64,
 }
 
+/// A pulley step and its hole, refused when either cannot be built.
+pub fn read(f: &impl Read) -> Result<(Pulley, Shaft), String> {
+    let p = Pulley::read(f)?;
+    let shaft = Shaft::read(f)?;
+    shaft.fits(p.root, "the pulley")?;
+    shaft.bore.as_ref().map_or(Ok(()), |b| p.hub_fits(b))?;
+    Ok((p, shaft))
+}
+
 impl Pulley {
-    pub fn read(f: &impl Read) -> Result<Pulley, String> {
+    fn read(f: &impl Read) -> Result<Pulley, String> {
         let belt = match f.choice("belt", &["GT2", "HTD3M", "HTD5M"])? {
             "HTD3M" => HTD3M,
             "HTD5M" => HTD5M,
@@ -247,7 +256,7 @@ impl Pulley {
     }
 
     /// Refuses a hole that leaves too little of the hub.
-    pub fn hub_fits(&self, bore: &Bore) -> Result<(), String> {
+    fn hub_fits(&self, bore: &Bore) -> Result<(), String> {
         match &self.hub {
             Some(h) if h.radius - bore.radius < MIN_WALL - 1e-9 => {
                 let least = (2.0 * (bore.radius + MIN_WALL) * 100.0 - 1e-6).ceil() / 100.0;

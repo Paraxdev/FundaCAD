@@ -572,3 +572,35 @@ pub fn bore_fits(bore: &Bore, clearance: f64, radius: f64, whose: &str) -> Resul
         format!("{whose} is too small for a bore, set the bore to 0")
     })
 }
+
+/// The hole for the shaft, and the clearance it was given.
+pub struct Shaft {
+    pub bore: Option<Bore>,
+    clearance: f64,
+}
+
+impl Shaft {
+    pub fn read(f: &impl Read) -> Result<Shaft, String> {
+        let clearance = f.num("boreClearance", 0.2)?;
+        Ok(Shaft { bore: bore(f.num("bore", 0.0)?, clearance, f.num("flatDepth", 0.0)?)?, clearance })
+    }
+
+    /// Whether the hole leaves enough of a part whose solid middle has `radius`.
+    pub fn fits(&self, radius: f64, whose: &str) -> Result<(), String> {
+        self.bore.map_or(Ok(()), |b| bore_fits(&b, self.clearance, radius, whose))
+    }
+}
+
+/// A gear step's options, its wheels and its hole, refused when any of them cannot be built.
+pub fn read(f: &impl Read) -> Result<(Options, Pair, Shaft), String> {
+    let o = Options::read(f)?;
+    let pair = pair(&o)?;
+    let shaft = Shaft::read(f)?;
+    if !o.ring {
+        shaft.fits(pair.gear.root, "the gear")?;
+    }
+    if let Some(m) = &pair.mate {
+        shaft.fits(m.wheel.root, "the mate")?;
+    }
+    Ok((o, pair, shaft))
+}

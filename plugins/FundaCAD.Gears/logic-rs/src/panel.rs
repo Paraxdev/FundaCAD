@@ -3,8 +3,8 @@
 use serde_json::{json, Value};
 
 use crate::bearing_maths::Bearing;
-use crate::maths::{self, Options, Wheel};
-use crate::pulley_maths::Pulley;
+use crate::maths::{self, Wheel};
+use crate::pulley_maths;
 use crate::values::Values;
 
 fn number(v: f64, mark: &str) -> String {
@@ -14,6 +14,11 @@ fn number(v: f64, mark: &str) -> String {
 
 fn mm(v: f64, mark: &str) -> String {
     format!("{} mm", number(v, mark))
+}
+
+/// The part's sizes, none while they or the engine refuse it.
+fn built<T>(values: Option<&Values>, read: impl Fn(&Values) -> Result<T, String>) -> Option<T> {
+    read(values.filter(|v| !v.refused)?).ok()
 }
 
 /// `rim` is the material outside a ring's teeth, none for an outer gear.
@@ -32,12 +37,12 @@ fn wheel(w: &Wheel, rim: Option<f64>, mark: &str) -> Vec<Value> {
 }
 
 pub fn gear(values: Option<&Values>) -> Value {
-    let sizes = values.and_then(|v| Options::read(v).and_then(|o| Ok((maths::pair(&o)?, o))).ok());
+    let sizes = built(values, maths::read);
     let mark = values.map_or(".", |v| v.mark.as_str());
     let mut rows = Vec::new();
     match sizes {
         None => rows.push(json!({"type": "help", "id": "unbuilt", "text": "panel.unbuilt", "tone": "dim"})),
-        Some((pair, o)) => {
+        Some((o, pair, _)) => {
             let summary = |id: &str, rows: Vec<Value>| json!({"type": "summary", "id": id, "rows": rows});
             let main = summary("gear", wheel(&pair.gear, o.ring.then_some(o.rim), mark));
             match pair.mate {
@@ -59,9 +64,9 @@ pub fn gear(values: Option<&Values>) -> Value {
 pub fn pulley(values: Option<&Values>) -> Value {
     let mark = values.map_or(".", |v| v.mark.as_str());
     let row = |label: &str, v: f64| json!({"label": label, "value": mm(v, mark)});
-    let shown = match values.and_then(|v| Pulley::read(v).ok()) {
+    let shown = match built(values, pulley_maths::read) {
         None => json!({"type": "help", "id": "unbuilt", "text": "panel.unbuiltPulley", "tone": "dim"}),
-        Some(p) => {
+        Some((p, _)) => {
             let mut rows = vec![row("panel.pitch", 2.0 * p.pitch_radius), row("panel.outside", 2.0 * p.outer)];
             if p.flange > 0.0 {
                 rows.push(row("panel.flange", 2.0 * (p.outer + p.flange)));
@@ -76,7 +81,7 @@ pub fn pulley(values: Option<&Values>) -> Value {
 pub fn bearing(values: Option<&Values>) -> Value {
     let mark = values.map_or(".", |v| v.mark.as_str());
     let row = |label: &str, v: f64| json!({"label": label, "value": mm(v, mark)});
-    let shown = match values.and_then(|v| Bearing::read(v).ok()) {
+    let shown = match built(values, Bearing::read) {
         None => json!({"type": "help", "id": "unbuilt", "text": "panel.unbuiltBearing", "tone": "dim"}),
         Some(b) => {
             let rows = vec![

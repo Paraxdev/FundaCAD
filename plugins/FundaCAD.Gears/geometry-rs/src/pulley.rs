@@ -4,17 +4,14 @@ use crate::fields::Fields;
 use crate::fundacad::plugin::types::{BooleanOp, Vec3};
 use crate::gear::section;
 use crate::maths::P2;
-use crate::pulley_maths::{Pulley, FLANGE};
-use crate::stand::{one_solid, Shaft, Stand};
+use crate::pulley_maths::{self, Pulley, FLANGE};
+use crate::stand::{one_solid, Stand};
 use crate::{feature, kernel, Shape};
 
 const Z: Vec3 = (0.0, 0.0, 1.0);
 
 pub fn build(f: &Fields) -> Result<(), String> {
-    let p = Pulley::read(f)?;
-    let shaft = Shaft::read(f)?;
-    shaft.fits(p.root, "the pulley")?;
-    shaft.fits_in(|b| p.hub_fits(b))?;
+    let (p, shaft) = pulley_maths::read(f)?;
     let stand = Stand::read(f, "Pulley")?;
     let part = stand.put(shaft.cut(solid(&p)?, p.height())?)?;
     feature::add_body(&part, Some("Pulley"));

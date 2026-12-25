@@ -270,6 +270,35 @@ fn sizes_that_cannot_be_built_are_said_and_come_back() {
 }
 
 #[test]
+fn the_sizes_are_gone_while_the_hole_or_the_engine_refuses_the_part() {
+    let gone = |l: &mut Logic, surface: &str| panel_of(l, surface)[0].0 == "help";
+    let cases = [
+        ("gear", "gear", json!({"bore": 33.5}), json!({"bore": 33})),
+        // The mate is the smaller of the two.
+        ("gear", "gear", json!({"mate": true, "mateTeeth": 12, "bore": 24}), json!({"mate": true, "bore": 24})),
+        ("beltPulley", "pulley", json!({"bore": 9}), json!({"bore": 8.5})),
+        ("beltPulley", "pulley", json!({"bore": 6, "hubHeight": 5, "hubDiameter": 7.5}), json!({"bore": 6})),
+        ("beltPulley", "pulley", json!({"bore": 5, "flatDepth": 2.5}), json!({"bore": 5, "flatDepth": 2})),
+    ];
+    for (ty, surface, refused, taken) in cases {
+        let (mut l, _) = load_running(ty);
+        view(&mut l, "start", "n1", &fresh(ty, refused.clone()), json!({}));
+        assert!(gone(&mut l, surface), "{ty} {refused}");
+        view(&mut l, "values", "n1", &fresh(ty, taken.clone()), json!({}));
+        assert!(!gone(&mut l, surface), "{ty} {taken}");
+    }
+    for (ty, surface) in [("gear", "gear"), ("beltPulley", "pulley"), ("printedBearing", "bearing")] {
+        let (mut l, _) = load_running(ty);
+        let feature = json!({"id": "n1", "values": fresh(ty, json!({}))});
+        view(&mut l, "start", "n1", &feature["values"], json!({}));
+        for issue in [json!("the picked face is neither flat nor round"), Value::Null] {
+            ui(&mut l, "view", "", "issue", json!({"feature": feature, "params": {}, "issue": issue}));
+            assert_eq!(gone(&mut l, surface), !issue.is_null(), "{ty}");
+        }
+    }
+}
+
+#[test]
 fn saved_clearances_go_into_a_new_step_once_and_never_into_a_reopened_one() {
     let (mut l, _) = load();
     ui(&mut l, "settings", "backlash", "change", json!(0.3));
@@ -362,17 +391,19 @@ fn no_clearance_that_can_be_saved_makes_a_new_part_start_refused() {
 
 #[test]
 fn the_form_starts_with_what_the_geometry_takes_for_a_missing_field() {
-    for (ty, maths, read_there) in
-        [("gear", "gear.rs", [10, 7]), ("beltPulley", "pulley.rs", [6, 7]), ("printedBearing", "bearing.rs", [6, 4])]
-    {
+    for (ty, maths, read_there) in [
+        ("gear", "gear.rs", [13, 0, 4]),
+        ("beltPulley", "pulley.rs", [6, 3, 4]),
+        ("printedBearing", "bearing.rs", [6, 0, 4]),
+    ] {
         let json = std::fs::read_to_string(package().join(format!("ui/{ty}.json"))).unwrap();
         let (tree, meta) = forms::parse(&json).unwrap();
         let kind = forms::build(ty, tree, meta, Strings::read(&package(), "en")).unwrap();
         let start = kind.form.unwrap().start(&crate::selection::Selection::default());
         assert!(start.need.is_empty() && !kind.form.unwrap().needs_body() && kind.form.unwrap().reopens);
-        let sources = [format!("shared/{maths}"), "geometry-rs/src/stand.rs".into()]
+        let sources = [format!("shared/{maths}"), "shared/gear.rs".into(), "geometry-rs/src/stand.rs".into()]
             .map(|p| std::fs::read_to_string(package().join(p)).unwrap());
-        let mut checked = [0, 0];
+        let mut checked = [0, 0, 0];
         for (field, v) in start.feature.as_object().unwrap() {
             let Some(n) = v.as_f64() else { continue };
             for (doc, count) in sources.iter().zip(&mut checked) {

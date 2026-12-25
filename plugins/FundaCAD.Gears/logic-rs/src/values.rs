@@ -9,13 +9,16 @@ pub struct Values {
     params: Map<String, Value>,
     /// The app's decimal mark.
     pub mark: String,
+    /// The engine's last build of the step failed, which can be over the face it stands on.
+    pub refused: bool,
 }
 
 impl Values {
     pub fn read(event: &Value) -> Option<Values> {
         let fields = event["feature"]["values"].as_object()?.clone();
         let mark = event["decimalMark"].as_str().unwrap_or(".").to_owned();
-        Some(Values { fields, params: event["params"].as_object().cloned().unwrap_or_default(), mark })
+        let params = event["params"].as_object().cloned().unwrap_or_default();
+        Some(Values { fields, params, mark, refused: !event["issue"].is_null() })
     }
 
     fn get(&self, key: &str) -> Option<&Value> {
