@@ -1886,7 +1886,7 @@
   "prefs.tracer.auto": "自動",
   "prefs.tracer.cpu": "CPU",
   "prefs.tracer.gpu": "GPU",
-  "prefs.tracer.hint": "GPU はグラフィックカードで計算します。CPU はカードが不要ですがずっと遅く、「自動」は GPU が使えないときだけ CPU を使います。",
+  "prefs.tracer.hint": "GPU はグラフィックカードで計算します。CPU はずっと遅く、「自動」は GPU が使えないか 60 秒応答しないときに CPU を使います。",
   "prefs.tracer.title": "パストレーサー",
   "prefs.twoFinger.hint": "タッチパッドで 2 本指をスクロールしたときに視点に起こる動作です。Shift を押しながらスクロールすると、もう一方の動作になり、ピンチはポインターに向かってズームします。",
   "prefs.twoFinger.orbit": "オービット",

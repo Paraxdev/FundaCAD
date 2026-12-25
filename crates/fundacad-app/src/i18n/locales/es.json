@@ -1886,7 +1886,7 @@
   "prefs.tracer.auto": "Automático",
   "prefs.tracer.cpu": "CPU",
   "prefs.tracer.gpu": "GPU",
-  "prefs.tracer.hint": "GPU traza en la tarjeta gráfica. CPU no la necesita pero es mucho más lenta, «Automático» la usa solo si la GPU falla.",
+  "prefs.tracer.hint": "GPU traza en la tarjeta gráfica. CPU es mucho más lenta, «Automático» la usa si la GPU falla o no responde en 60 segundos.",
   "prefs.tracer.title": "Trazado de trayectorias",
   "prefs.twoFinger.hint": "En un panel táctil, lo que hace sobre la vista un desplazamiento con dos dedos. Shift con el desplazamiento hace lo otro, y un pellizco hace zoom hacia el puntero.",
   "prefs.twoFinger.orbit": "Gira",

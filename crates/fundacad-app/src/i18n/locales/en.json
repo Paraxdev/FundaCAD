@@ -1886,7 +1886,7 @@
   "prefs.tracer.auto": "Auto",
   "prefs.tracer.cpu": "CPU",
   "prefs.tracer.gpu": "GPU",
-  "prefs.tracer.hint": "GPU traces on the graphics card. CPU needs no graphics card but is much slower, Auto uses it only when the GPU fails.",
+  "prefs.tracer.hint": "GPU traces on the graphics card. CPU is much slower, Auto uses it when the GPU fails or does not answer for 60 seconds.",
   "prefs.tracer.title": "Path tracer",
   "prefs.twoFinger.hint": "On a touchpad, what two fingers scrolling do to the view. Shift with the scroll does the other, and a pinch zooms toward the pointer.",
   "prefs.twoFinger.orbit": "Orbits",

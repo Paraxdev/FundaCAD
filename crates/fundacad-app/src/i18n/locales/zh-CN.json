@@ -1886,7 +1886,7 @@
   "prefs.tracer.auto": "自动",
   "prefs.tracer.cpu": "CPU",
   "prefs.tracer.gpu": "GPU",
-  "prefs.tracer.hint": "GPU 在显卡上追踪。CPU 不需要显卡但慢得多，“自动”仅在 GPU 不可用时使用它。",
+  "prefs.tracer.hint": "GPU 在显卡上追踪。CPU 慢得多，“自动”会在 GPU 出错或 60 秒内没有响应时使用它。",
   "prefs.tracer.title": "路径追踪器",
   "prefs.twoFinger.hint": "在触控板上，双指滚动对视图的作用。滚动时按住 Shift 则执行另一种，捏合则向指针处缩放。",
   "prefs.twoFinger.orbit": "环绕",

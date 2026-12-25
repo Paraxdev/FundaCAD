@@ -1886,7 +1886,7 @@
   "prefs.tracer.auto": "Automatique",
   "prefs.tracer.cpu": "CPU",
   "prefs.tracer.gpu": "GPU",
-  "prefs.tracer.hint": "GPU calcule sur la carte graphique. CPU n'en a pas besoin mais est bien plus lent, « Automatique » ne l'utilise que si le GPU échoue.",
+  "prefs.tracer.hint": "GPU calcule sur la carte graphique. CPU est bien plus lent, « Automatique » l'utilise si le GPU échoue ou ne répond pas en 60 secondes.",
   "prefs.tracer.title": "Tracé de chemins",
   "prefs.twoFinger.hint": "Sur un pavé tactile, ce que fait un défilement à deux doigts sur la vue. Shift avec le défilement fait l'autre, et un pincement zoome vers le pointeur.",
   "prefs.twoFinger.orbit": "Orbite",

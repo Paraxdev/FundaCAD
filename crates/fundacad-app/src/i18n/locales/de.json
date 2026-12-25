@@ -1886,7 +1886,7 @@
   "prefs.tracer.auto": "Automatisch",
   "prefs.tracer.cpu": "CPU",
   "prefs.tracer.gpu": "GPU",
-  "prefs.tracer.hint": "GPU rechnet auf der Grafikkarte. CPU braucht keine, ist aber viel langsamer, „Automatisch“ nutzt sie nur, wenn die GPU ausfällt.",
+  "prefs.tracer.hint": "GPU rechnet auf der Grafikkarte. CPU ist viel langsamer, „Automatisch“ nutzt sie, wenn die GPU ausfällt oder 60 Sekunden nicht antwortet.",
   "prefs.tracer.title": "Pfadverfolgung",
   "prefs.twoFinger.hint": "Was zwei scrollende Finger auf einem Touchpad mit der Ansicht tun. Shift beim Scrollen bewirkt das andere, und eine Spreizgeste zoomt zum Zeiger hin.",
   "prefs.twoFinger.orbit": "Dreht",
