@@ -4,6 +4,12 @@
 
 mod confirm;
 #[cfg(test)]
+#[path = "confirm_layout_tests.rs"]
+mod confirm_layout_tests;
+#[cfg(test)]
+#[path = "held_tests.rs"]
+mod held_tests;
+#[cfg(test)]
 #[path = "keys_tests.rs"]
 mod keys_tests;
 mod menu;
@@ -22,6 +28,8 @@ mod score;
 #[path = "palette_toasts_menus_tests.rs"]
 mod tests;
 mod toast;
+
+use std::collections::VecDeque;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -44,6 +52,8 @@ pub struct Overlay {
     radial: Option<radial::Ring>,
     palette: Option<palette::Palette>,
     confirm: Option<confirm::Confirm>,
+    /// Asked while a held question was open, each shown once the one before it is answered.
+    waiting: VecDeque<confirm::Confirm>,
     toasts: toast::Stack,
     /// The newest message, without its button, for Show Last Message.
     last: Option<Toast>,
@@ -78,6 +88,7 @@ pub fn new(cx: &mut App) -> Entity<Overlay> {
         radial: None,
         palette: None,
         confirm: None,
+        waiting: VecDeque::new(),
         toasts: toast::Stack::default(),
         last: None,
         notice: notice::Slot::default(),
@@ -123,12 +134,61 @@ pub fn confirm(
     question: impl Into<SharedString>,
     choices: Vec<Choice>,
 ) -> async_channel::Receiver<Option<usize>> {
+    ask(window, cx, question.into(), choices, false, None)
+}
+
+/// [`confirm`] that stands only while `still` holds for `of`: one that had to wait and finds it gone by its turn is
+/// answered with `otherwise` unasked.
+pub fn confirm_while<T: 'static>(
+    window: &mut Window,
+    cx: &mut App,
+    question: impl Into<SharedString>,
+    choices: Vec<Choice>,
+    of: &Entity<T>,
+    still: fn(&T) -> bool,
+    otherwise: usize,
+) -> async_channel::Receiver<Option<usize>> {
+    let of = of.clone();
+    let waited: Waited = Box::new(move |window, cx| {
+        let watch = cx.observe_in(&of, window, |o, _, window, cx| o.answer_moot(window, cx));
+        confirm::Moot { gone: Box::new(move |cx| !still(of.read(cx))), answer: otherwise, _watch: watch }
+    });
+    ask(window, cx, question.into(), choices, false, Some(waited))
+}
+
+/// A question no later one may replace, as a replaced one reads as cancelled: those wait for its answer.
+pub fn confirm_held(
+    window: &mut Window,
+    cx: &mut App,
+    question: impl Into<SharedString>,
+    choices: Vec<Choice>,
+) -> async_channel::Receiver<Option<usize>> {
+    ask(window, cx, question.into(), choices, true, None)
+}
+
+type Waited = Box<dyn FnOnce(&mut Window, &mut Context<Overlay>) -> confirm::Moot>;
+
+fn ask(
+    window: &mut Window,
+    cx: &mut App,
+    question: SharedString,
+    choices: Vec<Choice>,
+    held: bool,
+    waited: Option<Waited>,
+) -> async_channel::Receiver<Option<usize>> {
     let (tx, rx) = async_channel::bounded(1);
     match handle(cx) {
         Some(overlay) => overlay.update(cx, |o, cx| {
-            o.take_keyboard(window, cx);
-            o.confirm = Some(confirm::Confirm::new(question.into(), choices, tx));
-            cx.notify();
+            let mut next = confirm::Confirm::new(question, choices, tx);
+            next.held = held;
+            if o.confirm.as_ref().is_some_and(|c| c.held) {
+                next.moot = waited.map(|w| w(window, cx));
+                o.waiting.push_back(next);
+            } else {
+                o.take_keyboard(window, cx);
+                o.confirm = Some(next);
+                cx.notify();
+            }
         }),
         None => {
             let _ = tx.try_send(None);

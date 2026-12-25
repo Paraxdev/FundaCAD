@@ -72,11 +72,13 @@ impl Shell {
         let stopping = v.build_stopping();
         let me = self.viewport.downgrade();
         let label = i18n::t(if stopping { "history.build.stopping" } else { "history.cancel" });
-        let cancel = Button::new("history-build-cancel", label).variant(Variant::Danger).disabled(stopping).on_click(
-            move |_, _, cx| {
+        let cancel = Button::new("history-build-cancel", label)
+            .icon("close")
+            .variant(Variant::Danger)
+            .disabled(stopping)
+            .on_click(move |_, _, cx| {
                 let _ = me.update(cx, |v, cx| v.stop_build(cx));
-            },
-        );
+            });
         let head = div()
             .flex()
             .items_center()

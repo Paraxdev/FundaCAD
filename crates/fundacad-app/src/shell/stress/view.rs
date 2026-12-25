@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 
 use super::StressPanel;
 use crate::i18n::{t as tx, tr};
-use crate::shell::inspect::{button, line};
+use crate::shell::inspect::{action, button, line};
 use crate::shell::view_controls::units::display_round;
 use crate::shell::view_controls::widgets;
 use crate::theme::{Theme, FS_SMALL, R_PILL, R_XS, S_1, S_2};
@@ -275,7 +275,7 @@ impl StressPanel {
                     )
                     .child(slider(t, frac, set))
                     .child(
-                        button(t, "stress-true-scale", tx("stress.results.trueSize"), false)
+                        action(t, "stress-true-scale", "scale", tx("stress.results.trueSize"), false)
                             .on_click(cx.listener(|this, _, _, cx| this.set_deformation(1., cx))),
                     ),
             );
@@ -294,7 +294,7 @@ impl StressPanel {
                         .on_click(cx.listener(move |this, _, _, cx| this.set_colours(!on, cx))),
                 )
                 .child(
-                    button(t, "stress-probe", tx("stress.results.probe"), false)
+                    action(t, "stress-probe", "datumPoint", tx("stress.results.probe"), false)
                         .when(probing, |b| b.border_color(t.accent).bg(t.accent_wash))
                         .tooltip(crate::ui::tooltip::text(tx("stress.results.probeTip")))
                         .on_click(cx.listener(move |this, _, _, cx| this.set_probe(!probing, cx))),

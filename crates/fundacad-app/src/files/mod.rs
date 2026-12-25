@@ -1,5 +1,6 @@
 //! The document's file: New, Open, Save and Save As, the unsaved changes guard, the window title and recent files.
 
+pub mod dialog;
 pub mod drop;
 #[cfg(test)]
 #[path = "drop_window_tests.rs"]
@@ -18,6 +19,9 @@ pub mod thumbnail;
 #[cfg(test)]
 #[path = "thumbnail_tests.rs"]
 mod thumbnail_tests;
+#[cfg(test)]
+#[path = "waiting_question_tests.rs"]
+mod waiting_question_tests;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -27,6 +31,7 @@ use fundacad_client::Doc;
 use gpui::*;
 use serde_json::{json, Value};
 
+use crate::files::dialog::file_dialog;
 use crate::i18n::{t, tr, Label};
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
@@ -464,19 +469,28 @@ fn opened(done: bool, cx: &mut App) {
 
 async fn may_discard(files: &Entity<Files>, question: String, cx: &mut AsyncWindowContext) -> bool {
     let dirty = cx.update(|_, cx| files.read(cx).dirty).unwrap_or(false);
-    ask_discard(dirty, question, cx).await
+    ask_discard(dirty, question, Some(files), cx).await
 }
 
 /// Asks before unsaved changes are lost. True when the work may go.
-pub(crate) async fn ask_discard(dirty: bool, question: String, cx: &mut AsyncWindowContext) -> bool {
+pub(crate) async fn ask_discard(
+    dirty: bool,
+    question: String,
+    files: Option<&Entity<Files>>,
+    cx: &mut AsyncWindowContext,
+) -> bool {
     if !dirty {
         return true;
     }
     let choices = vec![
-        Choice::danger(t("document.discard.label")).hint(t("document.discard.hint")),
+        Choice::danger(t("document.discard.label")).icon("trash").hint(t("document.discard.hint")),
         Choice::plain(t("common.cancel")),
     ];
-    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else { return false };
+    let asked = cx.update(|window, cx| match files {
+        Some(files) => overlay::confirm_while(window, cx, question, choices, files, Files::dirty, 0),
+        None => overlay::confirm(window, cx, question, choices),
+    });
+    let Ok(answer) = asked else { return false };
     answer.recv().await.ok().flatten() == Some(0)
 }
 
@@ -511,7 +525,8 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
             if !may_discard(&files, t("document.discard.openAnother"), cx).await {
                 return;
             }
-            let mut dialog = rfd::AsyncFileDialog::new()
+            let Ok(dialog) = cx.update(|window, _| file_dialog(window)) else { return };
+            let mut dialog = dialog
                 .set_title(Label::Command("command.open").text().to_string())
                 .add_filter(t("files.filter.allSupported"), &openable())
                 .add_filter(t("files.filter.document"), &DOC_EXTS)
@@ -555,8 +570,11 @@ pub fn open_recent(files: Entity<Files>, path: PathBuf, window: &mut Window, cx:
     if !path.exists() {
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into());
         let gone = path.clone();
-        let toast = Toast::warning(tr!("home.missing.title", name = &name))
-            .with_action(t("home.missing.remove"), move |_, cx| recent::forget(cx, &gone));
+        let toast = Toast::warning(tr!("home.missing.title", name = &name)).with_action(
+            "minus",
+            t("home.missing.remove"),
+            move |_, cx| recent::forget(cx, &gone),
+        );
         overlay::toast(cx, toast);
         return;
     }
@@ -645,7 +663,8 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
     let target = match path.filter(|p| !force_ask && saves_in_place(Some(p))) {
         Some(p) => p,
         None => {
-            let mut dialog = rfd::AsyncFileDialog::new()
+            let Ok(dialog) = cx.update(|window, _| file_dialog(window)) else { return false };
+            let mut dialog = dialog
                 .set_title(Label::Command("command.saveAs").text().to_string())
                 .add_filter(t("files.filter.document"), &[DOC_EXT])
                 .set_file_name(format!("{name}.{DOC_EXT}"));
@@ -676,11 +695,11 @@ pub fn save(files: Entity<Files>, as_new: bool, window: &mut Window, cx: &mut Ap
 
 pub(crate) async fn ask_close(question: String, cx: &mut AsyncWindowContext) -> Close {
     let choices = vec![
-        Choice::primary(t("command.save")),
-        Choice::danger(t("unsaved.dontSave")).hint(t("unsaved.beforeCloseHint")),
+        Choice::primary(t("command.save")).icon("save"),
+        Choice::danger(t("unsaved.dontSave")).icon("trash").hint(t("unsaved.beforeCloseHint")),
         Choice::plain(t("common.cancel")),
     ];
-    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else {
+    let Ok(answer) = cx.update(|window, cx| overlay::confirm_held(window, cx, question, choices)) else {
         return Close::Stay;
     };
     match answer.recv().await.ok().flatten() {

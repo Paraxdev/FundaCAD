@@ -400,14 +400,14 @@ impl ShortcutsWindow {
                     .border_color(t_.accent)
                     .child(text(t_, FS_13).flex_1().text_color(t_.text).child(p.words.clone()))
                     .when(replace, |d| {
-                        d.child(button("sc-replace", t("shortcuts.replace")).primary().on_click(cx.listener(
-                            |this, _, window, cx| {
+                        d.child(button("sc-replace", t("shortcuts.replace")).icon("sync").primary().on_click(
+                            cx.listener(|this, _, window, cx| {
                                 this.go_back(window, cx);
                                 if let Some(Pending { id, replace: Some((combo, other)), .. }) = this.pending.take() {
                                     this.commit(&id, Some(&combo), Some(&other), cx);
                                 }
-                            },
-                        )))
+                            }),
+                        ))
                     })
                     .child(button("sc-cancel", t("shortcuts.cancel")).on_click(cx.listener(|this, _, window, cx| {
                         this.go_back(window, cx);
@@ -423,7 +423,7 @@ impl ShortcutsWindow {
 /// Every rebinding goes at once and nothing brings them back, so it asks first.
 fn ask_reset_all(ids: Vec<String>, window: &mut Window, cx: &mut Context<ShortcutsWindow>) {
     let choices = vec![
-        Choice::danger(t("shortcuts.reset")).hint(t("shortcuts.resetPage.body")),
+        Choice::danger(t("shortcuts.reset")).icon("undo").hint(t("shortcuts.resetPage.body")),
         Choice::plain(t("shortcuts.cancel")),
     ];
     let answer = overlay::confirm(window, cx, t("shortcuts.resetPage.title"), choices);
@@ -494,6 +494,7 @@ impl Render for ShortcutsWindow {
             .when(!searching && !resettable.is_empty(), |d| {
                 d.child(
                     button("sc-reset-all", t("shortcuts.resetAll"))
+                        .icon("undo")
                         .on_click(cx.listener(move |_, _, window, cx| ask_reset_all(resettable.clone(), window, cx))),
                 )
             });

@@ -12,6 +12,7 @@ use gpui::*;
 use serde_json::Value;
 
 use super::{apply_picks, targets, usage};
+use crate::files::dialog::file_dialog;
 use crate::i18n::{t as t_, tr};
 use crate::overlay::{self, Choice, MenuItem, MenuRow, Toast};
 use crate::timeline::rows::Rows;
@@ -162,7 +163,7 @@ pub(super) fn delete(vp: &Entity<Viewport>, ids: Vec<String>, window: &mut Windo
     if worn_now(vp, &ids, cx).is_empty() {
         return remove_now(vp, ids, cx);
     }
-    let choices = vec![Choice::danger(t_("render.mat.delete")), Choice::plain(t_("common.cancel"))];
+    let choices = vec![Choice::danger(t_("render.mat.delete")).icon("trash"), Choice::plain(t_("common.cancel"))];
     let answer = overlay::confirm(window, cx, tr!("render.mat.deleteAsk", n = ids.len()), choices);
     let opened = vp.read(cx).opened();
     let vp = vp.clone();
@@ -390,14 +391,14 @@ pub fn export_name(doc_path: Option<&Path>, fallback: &str) -> String {
 }
 
 /// io/files.ts exportMaterialLibrary.
-pub(super) fn export(vp: &Entity<Viewport>, cx: &mut App) {
+pub(super) fn export(vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     let Some(doc) = vp.read(cx).doc() else {
         return overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
     };
     let text = material::serialize_library(&material::library(Some(doc)));
     let blobs = vp.read(cx).blob_dir().map(Path::to_path_buf);
     let doc_path = crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf));
-    let dialog = rfd::AsyncFileDialog::new()
+    let dialog = file_dialog(window)
         .set_title(t_("render.mat.exportTitle"))
         .add_filter(t_("files.filter.materials"), &["json"])
         .set_file_name(export_name(doc_path.as_deref(), &t_("render.mat.libraryLabel")));
@@ -448,13 +449,12 @@ pub fn import_said(added: usize, updated: usize, problem: Option<&Problem>) -> (
 }
 
 /// io/files.ts importMaterialLibrary: merged by id into the document's library as one undo step.
-pub(super) fn import(vp: &Entity<Viewport>, cx: &mut App) {
+pub(super) fn import(vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     if vp.read(cx).doc().is_none() {
         return overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
     }
-    let dialog = rfd::AsyncFileDialog::new()
-        .set_title(t_("render.mat.importTitle"))
-        .add_filter(t_("files.filter.materials"), &["json"]);
+    let dialog =
+        file_dialog(window).set_title(t_("render.mat.importTitle")).add_filter(t_("files.filter.materials"), &["json"]);
     let vp = vp.clone();
     let opened = vp.read(cx).opened();
     let blobs = vp.read(cx).blob_dir().map(Path::to_path_buf);

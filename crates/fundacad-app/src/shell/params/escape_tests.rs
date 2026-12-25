@@ -8,7 +8,9 @@ use crate::viewport::Viewport;
 
 const EXPR: &str = r#"param-field:Row("wall", Expr)"#;
 
-fn opened(app: &mut TestAppContext) -> Option<(Entity<Viewport>, Entity<ParamsPanel>, &mut VisualTestContext)> {
+pub(super) fn opened(
+    app: &mut TestAppContext,
+) -> Option<(Entity<Viewport>, Entity<ParamsPanel>, &mut VisualTestContext)> {
     let (_files, v, shell, cx) = open_shell(app, None)?;
     cx.simulate_resize(gpui::size(px(1600.), px(1100.)));
     let mut doc = crate::files::new_document();
@@ -27,7 +29,7 @@ fn opened(app: &mut TestAppContext) -> Option<(Entity<Viewport>, Entity<ParamsPa
     Some((v, panel, cx))
 }
 
-fn redraw(cx: &mut VisualTestContext) {
+pub(super) fn redraw(cx: &mut VisualTestContext) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
 }

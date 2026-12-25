@@ -29,7 +29,7 @@ use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use serde_json::{json, Value};
 
-use super::inspect::button;
+use super::inspect::{action, button};
 use super::params::place::RIGHT_CLEAR;
 use crate::commands::{register, Group};
 use crate::i18n::{self, Label};
@@ -720,7 +720,7 @@ impl Render for StressPanel {
                 )
             } else {
                 row.child(
-                    button(t, "stress-run", i18n::t("stress.frame.run"), true)
+                    action(t, "stress-run", "play", i18n::t("stress.frame.run"), true)
                         .flex_1()
                         .justify_center()
                         .h(px(32.))
@@ -729,6 +729,7 @@ impl Render for StressPanel {
             }
         });
         let card = solid_card(t)
+            .debug_selector(|| "stress-panel".into())
             .bg(t.float_bg_solid)
             .w(px(width))
             .max_h(px(room.max(160.)))

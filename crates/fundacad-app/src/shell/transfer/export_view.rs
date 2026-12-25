@@ -170,7 +170,9 @@ impl Shell {
                 let value = if of_selected(&d.scope) { "selected" } else { "all" };
                 let seg = Segmented::new("export-bodies", value)
                     .option("all", tr!("export.scope.every"))
+                    .icon_last("select-all")
                     .option("selected", selected)
+                    .icon_last("body")
                     .on_change(Self::export_pick(cx, |d, v| {
                         d.scope = with_selected(&d.scope, &d.start, v == "selected")
                     }));
@@ -179,7 +181,7 @@ impl Shell {
             Ask::Files => {
                 let seg = Segmented::new("export-files", if in_files(&d.scope) { "each" } else { "one" })
                     .option("one", tr!("export.oneFile"))
-                    .icon_last("body")
+                    .icon_last("assembly")
                     .option("each", tr!("export.each"))
                     .icon_last("componentColors")
                     .on_change(Self::export_pick(cx, |d, v| d.scope = with_files(&d.scope, v == "each")));

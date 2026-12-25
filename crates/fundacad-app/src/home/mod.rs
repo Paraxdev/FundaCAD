@@ -40,6 +40,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use background::Background;
 use list::{Entry, Sort};
 
+use crate::files::dialog::file_dialog;
 use crate::files::recent;
 use crate::i18n::{self, t, tr, Label};
 use crate::motion::{hover_bg, mix, Transition};
@@ -346,9 +347,9 @@ fn show_folder(cx: &mut App, folder: Option<PathBuf>) {
     .detach();
 }
 
-fn add_folder(cx: &mut App) {
+fn add_folder(window: &mut Window, cx: &mut App) {
+    let dialog = file_dialog(window).set_title(i18n::t("home.nav.addFolderTitle"));
     cx.spawn(async move |cx| {
-        let dialog = rfd::AsyncFileDialog::new().set_title(i18n::t("home.nav.addFolderTitle"));
         let Some(picked) = dialog.pick_folder().await else { return };
         let dir = picked.path().to_path_buf();
         cx.update(|cx| {
@@ -914,8 +915,8 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
                 });
         reach::reached(("home-nav-folder", i), row)
     });
-    let add_row =
-        nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false).on_click(|_, _, cx| add_folder(cx));
+    let add_row = nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false)
+        .on_click(|_, window, cx| add_folder(window, cx));
     let add_row = reach::reached("home-nav-add", add_row);
     solid_card(t)
         .bg(t.float_bg_solid)

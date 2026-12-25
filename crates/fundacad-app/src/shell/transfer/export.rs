@@ -227,7 +227,7 @@ impl Shell {
         let stored = prefs().export_dir.clone();
         let folder = self.bench.files.read(cx).save_folder();
         let dir = start_dir(stored.as_deref(), link.path.as_deref(), folder, dirs::document_dir());
-        let pick = picker::pick_save_path(dir.as_deref(), &name);
+        let pick = picker::pick_save_path(window, dir.as_deref(), &name);
         self.transfer.modal = None;
         window.focus(&self.focus, cx);
         cx.notify();

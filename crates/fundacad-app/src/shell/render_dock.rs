@@ -444,7 +444,7 @@ fn poll_picture(id: u64, path: &std::path::Path, cx: &mut App) -> bool {
     }
 }
 
-fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
+fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     let (scale, edges, references, saving, wanted, job) = {
         let s = dock_state(cx);
         (s.scale, s.edges, s.references, s.saving, s.traced, s.job)
@@ -463,7 +463,7 @@ fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
         dock_state(cx).saving = true;
         cx.refresh_windows();
         let v = viewport.clone();
-        return super::view_controls::capture::pick_png_path(Some("render"), cx, move |picked, cx| {
+        return super::view_controls::capture::pick_png_path(Some("render"), window, cx, move |picked, cx| {
             dock_state(cx).saving = false;
             cx.refresh_windows();
             let Some(path) = picked else { return };
@@ -481,7 +481,7 @@ fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
     };
     dock_state(cx).saving = true;
     cx.refresh_windows();
-    super::view_controls::capture::save_png(picture, Some("render"), cx, saved);
+    super::view_controls::capture::save_png(picture, Some("render"), window, cx, saved);
 }
 
 fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display)) {
@@ -617,6 +617,28 @@ fn tipped_row(
 
 /// `.rd-chip`.
 fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: bool) -> Transition<Stateful<Div>> {
+    glyph_chip(t, id, None, label, on, enabled)
+}
+
+/// A chip that acts, its icon beside the words.
+fn action_chip(
+    t: &Theme,
+    id: impl Into<ElementId>,
+    glyph: (&str, Rgb),
+    label: String,
+    enabled: bool,
+) -> Transition<Stateful<Div>> {
+    glyph_chip(t, id, Some(glyph), label, false, enabled)
+}
+
+fn glyph_chip(
+    t: &Theme,
+    id: impl Into<ElementId>,
+    glyph: Option<(&str, Rgb)>,
+    label: String,
+    on: bool,
+    enabled: bool,
+) -> Transition<Stateful<Div>> {
     let id = id.into();
     let name = id.to_string();
     let el = text(t, FS_MICRO)
@@ -630,6 +652,8 @@ fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: b
         .border_1()
         .rounded(px(CONTROL_R))
         .squircle()
+        .gap(px(S_1))
+        .children(glyph.map(|(g, ink)| icon(g, 12., ink)))
         .child(label);
     let el = if enabled { el.when(!on, |d| d.cursor_pointer()) } else { el.opacity(DISABLED) };
     let rest = Paint::new(t.panel_2, t.text_dim, t.line);
@@ -955,19 +979,19 @@ impl Shell {
             .debug_selector(|| "rd-shadows".into())
             .on_click(move |_, _, cx| edit(&v, cx, |d| d.studio.shadows = !d.studio.shadows));
         let v = self.viewport.clone();
-        let reset = chip(t, "rd-key-reset", t_("render.keyLight.reset"), false, !studio.key_is_default()).when(
-            !studio.key_is_default(),
-            |c| {
-                c.on_click(move |_, _, cx| {
-                    edit(&v, cx, |d| {
-                        (d.studio.key_azimuth, d.studio.key_elevation) = (DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION)
+        let reset =
+            action_chip(t, "rd-key-reset", ("undo", t.text_dim), t_("render.keyLight.reset"), !studio.key_is_default())
+                .when(!studio.key_is_default(), |c| {
+                    c.on_click(move |_, _, cx| {
+                        edit(&v, cx, |d| {
+                            (d.studio.key_azimuth, d.studio.key_elevation) =
+                                (DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION)
+                        })
                     })
-                })
-            },
-        );
+                });
         let aiming = self.viewport.read(cx).key_aiming();
         let v = self.viewport.clone();
-        let aim = chip(t, "rd-key-aim", t_("render.keyLight.aim"), aiming, true)
+        let aim = glyph_chip(t, "rd-key-aim", Some(("light", t.text_dim)), t_("render.keyLight.aim"), aiming, true)
             .debug_selector(|| "rd-key-aim".into())
             .on_click(move |_, _, cx| {
                 v.update(cx, |v, cx| if v.key_aiming() { v.finish_key_aim(cx) } else { v.start_key_aim(cx) })
@@ -1112,8 +1136,12 @@ impl Shell {
                 .child(text(t, 11.).flex_none().text_color(t.text_mute).child(progress_text(&j)))
         });
         let v = self.viewport.clone();
-        let mut save = Button::new("rd-take-picture", t_(button_key(saving, !idle))).primary();
-        save = if saving && idle { save.disabled(true) } else { save.on_click(move |_, _, cx| save_picture(&v, cx)) };
+        let mut save = Button::new("rd-take-picture", t_(button_key(saving, !idle))).icon("camera").primary();
+        save = if saving && idle {
+            save.disabled(true)
+        } else {
+            save.on_click(move |_, window, cx| save_picture(&v, window, cx))
+        };
         let mut picture = vec![chips(scales).into_any_element(), hint(t, pixels).into_any_element()];
         picture.extend(traced_toggle.map(IntoElement::into_any_element));
         if !traced {

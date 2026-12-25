@@ -160,6 +160,32 @@ fn a_second_way_to_quit_keeps_the_open_question_and_the_system_waiting(cx: &mut 
     assert_eq!((cx.quit_answer(), cx.windows().len()), (Some(true), 0));
 }
 
+#[gpui::test]
+fn a_file_opened_while_quit_asks_waits_for_that_answer(cx: &mut TestAppContext) {
+    let Some((files, viewport, cx)) = test_app::open(cx, None) else { return };
+    cx.update(|_, cx| install(cx));
+    let dir = std::env::temp_dir().join(format!("funda-held-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let other = dir.join("Lid.funda");
+    files::write(&other, &files::new_document(), None).unwrap();
+    change(&viewport, cx);
+    assert!(!cx.simulate_quit_request());
+    cx.run_until_parked();
+    let close = cx.update(|_, cx| asking(cx)).expect("asks first");
+
+    cx.update(|window, cx| files::drop::open_paths(vec![other.clone()], window, cx));
+    cx.run_until_parked();
+    assert_eq!((cx.update(|_, cx| asking(cx)), cx.quit_answer()), (Some(close), None));
+
+    press(cx, &["escape"]);
+    assert_eq!(cx.quit_answer(), Some(false));
+    let next = cx.update(|_, cx| asking(cx)).map(|(q, _)| q.to_string());
+    assert_eq!(next.as_deref(), Some("Discard unsaved changes and open Lid.funda?"));
+    press(cx, &["escape"]);
+    assert!(cx.update(|_, cx| !files.read(cx).is_at(&other)));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn gpui_knows_the_window_menu_by_its_name_in_every_language() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

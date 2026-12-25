@@ -108,15 +108,51 @@ pub(super) fn button(
     label: impl Into<SharedString>,
     primary: bool,
 ) -> Transition<Stateful<Div>> {
-    let id: SharedString = id.into();
+    face(t, id.into(), None, label.into(), primary, false)
+}
+
+/// A `button` that acts, its icon beside the words.
+pub(super) fn action(
+    t: &Theme,
+    id: impl Into<SharedString>,
+    glyph: &str,
+    label: impl Into<SharedString>,
+    primary: bool,
+) -> Transition<Stateful<Div>> {
+    face(t, id.into(), Some(glyph), label.into(), primary, false)
+}
+
+/// An `action` whose words take a second line where the card is narrower than they are.
+pub(super) fn wrapping_action(
+    t: &Theme,
+    id: impl Into<SharedString>,
+    glyph: &str,
+    label: impl Into<SharedString>,
+) -> Transition<Stateful<Div>> {
+    face(t, id.into(), Some(glyph), label.into(), false, true)
+}
+
+fn face(
+    t: &Theme,
+    id: SharedString,
+    glyph: Option<&str>,
+    label: SharedString,
+    primary: bool,
+    wraps: bool,
+) -> Transition<Stateful<Div>> {
     let (selector, wash) = (id.clone(), id.clone());
     text(t, FS_SMALL)
         .id(ElementId::Name(id))
         .debug_selector(move || selector.to_string())
-        .h(px(26.))
+        .map(|d| match wraps {
+            true => d.max_w_full().min_h(px(26.)).py(px(S_1)),
+            false => d.h(px(26.)).whitespace_nowrap(),
+        })
         .px(px(S_3))
         .flex()
         .items_center()
+        .justify_center()
+        .gap(px(S_1))
         .rounded(px(R_LG))
         .squircle()
         .font_weight(W_SEMIBOLD)
@@ -125,8 +161,13 @@ pub(super) fn button(
             true => d.text_color(t.on_accent),
             false => d.border_1().border_color(t.control_edge).text_color(t.text),
         })
+        .children(glyph.map(|g| crate::ui::icon(g, 14., if primary { t.on_accent } else { t.text })))
         .map(|d| washed(d, t, &wash, if primary { t.accent } else { t.field_bg }))
-        .child(label.into())
+        // Text on its own never shrinks below one line, so it needs a box that may.
+        .map(|d| match wraps {
+            true => d.child(div().min_w_0().text_center().child(label)),
+            false => d.child(label),
+        })
 }
 
 /// One of a set of choices, lit when it is the one in use.
@@ -205,12 +246,14 @@ pub(super) fn stepper(
     };
     div()
         .flex()
+        .flex_wrap()
         .items_center()
         .justify_between()
         .gap(px(S_2))
         .child(text(t, FS_SMALL).text_color(t.text_mute).child(name.into()))
         .child(
             div()
+                .ml_auto()
                 .flex()
                 .items_center()
                 .gap(px(S_1))
@@ -221,15 +264,27 @@ pub(super) fn stepper(
 }
 
 pub(super) fn frame(t: &Theme, title: &str, id: &'static str, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let close = button(t, "inspect:close", i18n::t("common.close"), false).ml_auto();
     let head = div()
         .flex()
+        .flex_wrap()
         .items_center()
         .justify_between()
+        .gap(px(S_2))
         .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(title.to_string()))
-        .child(button(t, "inspect:close", i18n::t("common.close"), false).on_click(cx.listener(|this, _, _, cx| {
+        .child(close.on_click(cx.listener(|this, _, _, cx| {
             this.viewport.update(cx, |v, cx| v.open_card(None, cx));
         })));
-    chip(t).id(id).w_full().p(px(S_3)).flex().flex_col().gap(px(S_2)).occlude().child(head)
+    chip(t)
+        .id(id)
+        .debug_selector(move || id.into())
+        .w_full()
+        .p(px(S_3))
+        .flex()
+        .flex_col()
+        .gap(px(S_2))
+        .occlude()
+        .child(head)
 }
 
 #[derive(Debug, PartialEq)]
@@ -295,11 +350,13 @@ impl Shell {
             .when(section, |d| d.child(bar(i18n::t("shell.section.on")).child(self.section_buttons(t, cx))))
             .when_some(isolate, |d, n| {
                 let label = tr!("inspect.isolated", n = n);
-                d.child(bar(label).child(button(t, "isolate:off", i18n::t("shell.section.off"), false).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.viewport.update(cx, |v, cx| v.set_isolate(None, cx));
-                    }),
-                )))
+                d.child(bar(label).child(
+                    action(t, "isolate:off", "close", i18n::t("shell.section.off"), false).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.viewport.update(cx, |v, cx| v.set_isolate(None, cx));
+                        },
+                    )),
+                ))
             })
     }
 }
@@ -310,6 +367,9 @@ pub(in crate::shell) fn shown(v: &Viewport) -> bool {
     i.card.is_some() || i.section.is_some() || v.isolated().is_some()
 }
 
+#[cfg(test)]
+#[path = "cards_tests.rs"]
+mod cards_tests;
 #[cfg(test)]
 #[path = "clash_check_tests.rs"]
 mod clash_check_tests;

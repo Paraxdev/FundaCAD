@@ -10,7 +10,7 @@ use super::model::{
 use super::{caption, Key, StressPanel, Target};
 use crate::i18n::{t as tx, tr};
 use crate::overlay::{open_menu, MenuItem, MenuRow};
-use crate::shell::inspect::{button, swatch};
+use crate::shell::inspect::{action, swatch};
 use crate::shell::items::picker;
 use crate::shell::view_controls::units::display_round;
 use crate::shell::view_controls::widgets;
@@ -211,11 +211,13 @@ impl StressPanel {
         let placing = self.placing == Some(target);
         let actions = div()
             .flex()
+            .flex_wrap()
             .gap(px(S_1))
             .child(
-                button(
+                action(
                     t,
                     format!("stress-place-{name}"),
+                    "datumPoint",
                     if placing { tx("stress.setup.placing") } else { tx("stress.setup.clickOnBody") },
                     false,
                 )
@@ -224,7 +226,7 @@ impl StressPanel {
                 .on_click(cx.listener(move |this, _, _, cx| this.place(target, cx))),
             )
             .child(
-                button(t, format!("stress-set-{name}"), tx("stress.setup.useSelected"), false)
+                action(t, format!("stress-set-{name}"), "select-all", tx("stress.setup.useSelected"), false)
                     .on_click(cx.listener(move |this, _, _, cx| this.use_selected(target, cx))),
             );
         let mut col = div().flex().flex_col().gap(px(S_1)).child(

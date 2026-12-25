@@ -108,7 +108,7 @@ impl Shell {
         }
         let files = self.bench.files.clone();
         let opened = self.viewport.read(cx).opened();
-        let pick = picker::pick_open_paths(&IMPORT_EXTS, true);
+        let pick = picker::pick_open_paths(window, &IMPORT_EXTS, true);
         cx.spawn_in(window, async move |this, cx| {
             let paths = pick.await;
             if paths.is_empty() || (fresh && !crate::files::may_start_new(&files, cx).await) {
@@ -387,7 +387,7 @@ impl Shell {
     pub(super) fn start_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(link) = self.transfer_link(cx) else { return };
         let opened = self.viewport.read(cx).opened();
-        let pick = picker::pick_open_paths(&DOC_EXTS, false);
+        let pick = picker::pick_open_paths(window, &DOC_EXTS, false);
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = pick.await.into_iter().next() else { return };
             if link.path.as_deref().is_some_and(|own| same_path(&path, &own.to_string_lossy())) {
@@ -396,8 +396,8 @@ impl Shell {
             }
             let question = tr!("insert.ask", name = base_name(&path));
             let choices = vec![
-                Choice::primary(tr!("insert.append")).hint(tr!("insert.appendHint")),
-                Choice::plain(tr!("insert.link")).hint(tr!("insert.linkHint")),
+                Choice::primary(tr!("insert.append")).icon("insertDocument").hint(tr!("insert.appendHint")),
+                Choice::plain(tr!("insert.link")).icon("link").hint(tr!("insert.linkHint")),
                 Choice::plain(tr!("common.cancel")),
             ];
             let Ok(asked) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else { return };
@@ -467,9 +467,9 @@ impl Shell {
         let refresh = refreshable(&stale);
         let mut choices = Vec::new();
         if !refresh.is_empty() {
-            choices.push(Choice::primary(tr!("insert.refresh")).hint(tr!("insert.refreshHint")));
+            choices.push(Choice::primary(tr!("insert.refresh")).icon("sync").hint(tr!("insert.refreshHint")));
         }
-        choices.push(Choice::danger(tr!("history.menu.unlink")).hint(tr!("insert.unlinkHint")));
+        choices.push(Choice::danger(tr!("history.menu.unlink")).icon("unlink").hint(tr!("insert.unlinkHint")));
         choices.push(Choice::plain(tr!("updates.later")));
         let unlink_at = choices.len() - 2;
         let asked = overlay::confirm(window, cx, stale_summary(&stale), choices);

@@ -203,6 +203,11 @@ pub fn icon(name: &str, size: f32, color: impl Into<Hsla>) -> Div {
     let accent = accent_path(&path).filter(|p| crate::assets::ships(p));
     let layer = |p: String| svg().path(SharedString::from(p)).size(px(size)).text_color(ink);
     let base = div().relative().flex_none().size(px(size)).child(layer(path));
+    #[cfg(test)]
+    let base = {
+        let selector = format!("icon-{name}");
+        base.debug_selector(move || selector)
+    };
     match accent {
         Some(p) => base.child(layer(p).absolute().top_0().left_0().text_color(icon_accent_ink(ink))),
         None => base,

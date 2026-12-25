@@ -2,7 +2,7 @@ use gpui::prelude::*;
 use gpui::{div, px, Context, Entity, FocusHandle, IntoElement, Render, TestAppContext, VisualTestContext, Window};
 use gpui_kit::component::input::InputState;
 
-use super::modal;
+use super::{modal, Tone};
 use crate::theme::ActiveTheme as _;
 use crate::ui::field::Field;
 use crate::ui::reach::focused_is;
@@ -81,4 +81,29 @@ fn tab_goes_round_inside_a_form_and_escape_closes_it() {
     }
     key(cx, "escape");
     assert!(cx.read(|cx| form.read(cx).closed));
+}
+
+#[test]
+fn a_footer_button_of_every_tone_changes_under_the_pointer_and_stays_readable() {
+    use crate::theme::{palette, OsAppearance, Settings, ThemeState};
+    let mut bad = vec![];
+    for sh in palette::SHIPPED {
+        let t =
+            ThemeState::build(&Settings { choice: sh.id.into(), ..Default::default() }, OsAppearance::default(), &[]);
+        let card = t.float_bg_solid.over(t.bg);
+        for (name, tone) in [("plain", Tone::Plain), ("primary", Tone::Primary), ("danger", Tone::Danger)] {
+            let (rest, hover, ink) = super::tones(&t, tone);
+            let (rest, hover) = (rest.over(card), hover.over(card));
+            let step = rest.contrast(hover);
+            let (before, after) = (ink.contrast(rest), ink.contrast(hover));
+            if name == "danger"
+                && (hover.contrast(card) <= rest.contrast(card) || step < 1.05 || after < before.min(4.5) * 0.85)
+            {
+                bad.push(format!("{} {name}: step {step:.2}, ink {before:.2} then {after:.2}", sh.id));
+            } else if rest == hover {
+                bad.push(format!("{} {name}: no step", sh.id));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
 }

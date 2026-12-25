@@ -130,7 +130,7 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
         };
         crate::shell::radial::open_at(gpui::point(gpui::px(x), gpui::px(y)), hot, window, cx);
     } else if let Some(text) = step.strip_prefix("toast:") {
-        let toast = crate::overlay::Toast::info(text.to_string()).with_action("Undo", |_, _| {});
+        let toast = crate::overlay::Toast::info(text.to_string()).with_action("undo", "Undo", |_, _| {});
         crate::overlay::toast(cx, toast);
     } else if let Some(at) = step.strip_prefix("move:") {
         mouse(at, None, window, cx);
@@ -167,7 +167,7 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
     } else if let Some(spec) = step.strip_prefix("light:") {
         crate::viewport::shot_pick::run(spec, true, cx);
     } else if let Some(path) = step.strip_prefix("refimage:") {
-        crate::shell::ref_image::insert_path(path.into(), cx);
+        crate::shell::ref_image::insert_path(path.into(), window, cx);
     } else if let Some(id) = step.strip_prefix("shader:") {
         crate::shell::render_dock::shader_editor::open(id.to_string(), cx);
     } else if let Some(spec) = step.strip_prefix("source:") {
@@ -175,8 +175,8 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
     } else if let Some(question) = step.strip_prefix("ask:") {
         use crate::overlay::Choice;
         let choices = vec![
-            Choice::primary("Save"),
-            Choice::danger("Don't save").hint("lose the changes"),
+            Choice::primary("Save").icon("save"),
+            Choice::danger("Don't save").icon("trash").hint("lose the changes"),
             Choice::plain("Cancel"),
         ];
         drop(crate::overlay::confirm(window, cx, question.to_string(), choices));

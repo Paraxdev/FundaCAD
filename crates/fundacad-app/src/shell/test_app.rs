@@ -8,6 +8,22 @@ use super::Shell;
 use crate::files::Files;
 use crate::viewport::Viewport;
 
+/// The real letters where the platform can be asked for them without a window, else the test platform's.
+pub(crate) fn with_real_letters() -> TestAppContext {
+    #[cfg(windows)]
+    let app = {
+        use gpui::Platform as _;
+        let platform = gpui_windows::WindowsPlatform::new(false).unwrap();
+        let app = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, platform.text_system());
+        app.update(crate::theme::fonts::register);
+        app
+    };
+    #[cfg(not(windows))]
+    let app = TestAppContext::single();
+    app.update(|cx| crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx));
+    app
+}
+
 /// None where no `fundacad-engine` is built, as in the app's CI job.
 pub(crate) fn open(
     app: &mut TestAppContext,

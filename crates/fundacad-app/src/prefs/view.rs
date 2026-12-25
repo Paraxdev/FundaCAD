@@ -14,6 +14,7 @@ use super::units::{self, Unit};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
 use crate::diag::logfile::{self, Level as LogLevel};
+use crate::files::dialog::file_dialog;
 use crate::home::background::{self as home_bg, Background as HomeBg};
 use crate::i18n::{self, t, tr};
 use crate::motion::{self, mix, Transition};
@@ -192,9 +193,8 @@ impl PrefsWindow {
 
     fn upload_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.theme_error = None;
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_title(t("prefs.theme.upload"))
-            .add_filter(t("prefs.theme.filter"), &["json"]);
+        let dialog =
+            file_dialog(window).set_title(t("prefs.theme.upload")).add_filter(t("prefs.theme.filter"), &["json"]);
         cx.spawn_in(window, async move |this, cx| {
             let Some(picked) = dialog.pick_file().await else { return };
             let path = picked.path().to_path_buf();
@@ -227,7 +227,7 @@ impl PrefsWindow {
     fn choose_home_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.home_image_error = None;
         cx.notify();
-        let dialog = rfd::AsyncFileDialog::new()
+        let dialog = file_dialog(window)
             .set_title(t("prefs.homeBackground.choose"))
             .add_filter(t("prefs.homeBackground.filter"), &["png", "jpg", "jpeg"]);
         cx.spawn_in(window, async move |this, cx| {
@@ -251,7 +251,7 @@ impl PrefsWindow {
         cx.notify();
         let Some(name) = theme::state(cx).custom().iter().find(|c| c.id == id).map(|c| c.label.clone()) else { return };
         let choices = vec![
-            Choice::danger(t("prefs.theme.remove")).hint(t("prefs.theme.removeBody")),
+            Choice::danger(t("prefs.theme.remove")).icon("trash").hint(t("prefs.theme.removeBody")),
             Choice::plain(t("common.cancel")),
         ];
         let answer = overlay::confirm(window, cx, tr!("prefs.theme.removeTitle", name = name.as_str()), choices);
@@ -287,12 +287,15 @@ impl PrefsWindow {
         let theme_select =
             select("prefs-theme", themes, &choice, |pick, _, cx| super::set_theme(cx, |s| s.choice = pick));
         let mut actions = vec![button("theme-upload", t("prefs.theme.upload"))
+            .icon("import")
             .on_click(cx.listener(|this, _, w, cx| this.upload_theme(w, cx)))
             .into_any_element()];
         if active_custom {
             let id = choice.clone();
             actions.push(
                 button("theme-remove", t("prefs.theme.remove"))
+                    .icon("trash")
+                    .variant(Variant::Danger)
                     .on_click(cx.listener(move |this, _, w, cx| this.ask_remove_theme(id.clone(), w, cx)))
                     .into_any_element(),
             );
@@ -325,6 +328,7 @@ impl PrefsWindow {
                 c.child(
                     div().flex().child(
                         button("home-bg-choose", t("prefs.homeBackground.choose"))
+                            .icon("open")
                             .on_click(cx.listener(|this, _, w, cx| this.choose_home_image(w, cx))),
                     ),
                 )
@@ -599,10 +603,12 @@ impl PrefsWindow {
                             .text_color(t_.text)
                             .child(snippet),
                     )
-                    .child(div().flex().child(button("mcp-copy", t("prefs.mcp.copy")).on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-                        overlay::toast(cx, Toast::info(t("prefs.mcp.copied")));
-                    })))
+                    .child(div().flex().child(button("mcp-copy", t("prefs.mcp.copy")).icon("copy").on_click(
+                        move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                            overlay::toast(cx, Toast::info(t("prefs.mcp.copied")));
+                        },
+                    )))
                     .child(prefs_card::hint(t_, t("prefs.mcp.scopeServer")))
             }
         };
@@ -643,17 +649,19 @@ impl PrefsWindow {
         if let Some(line) = updater::phase_text(&phase).or(said) {
             status = status.child(prefs_card::hint(t_, line));
         }
-        let check = button("updates-check", t("prefs.updates.checkNow")).disabled(busy);
+        let check = button("updates-check", t("prefs.updates.checkNow")).icon("sync").disabled(busy);
         let mut actions = vec![check.on_click(|_, _, cx| updater::check_now(cx)).into_any_element()];
         let manual = updater::manual_reason();
         match (&found, &manual) {
             (Some(r), None) if r.asset.is_some() => {
-                let label = if r.downgrade { t("updates.installOlder") } else { t("updates.restart") };
-                let go = Button::new("updates-install", label).primary().size(Size::Pref).disabled(busy);
+                let (glyph, label) =
+                    if r.downgrade { ("history", t("updates.installOlder")) } else { ("sync", t("updates.restart")) };
+                let go = Button::new("updates-install", label).icon(glyph).primary().size(Size::Pref).disabled(busy);
                 actions.push(go.on_click(|_, w, cx| updater::install_found(w, cx)).into_any_element());
             }
             (Some(_), _) | (None, Some(_)) => {
                 let page = button("updates-page", t("updates.downloadPage"))
+                    .icon("import")
                     .on_click(|_, _, cx| cx.open_url(update::DOWNLOAD_URL));
                 actions.push(page.into_any_element());
             }

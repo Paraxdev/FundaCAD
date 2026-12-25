@@ -599,6 +599,9 @@ A box placed from window pixels (`innerWidth`, a bounding rect) divides them by 
 
 ### 6.4 Icons
 
+A button that acts, and a choice whose result matters, has an icon beside its words and never instead of them;
+alike choices differ at a glance and risky ones look risky. Plain Cancel or Close, number chips and long lists have none.
+
 Use `<Icon name="…" :size="N" />` (`components/shell/Icon.vue`), default 16, or
 `IconButton.vue` (20 at `lg`, 14 at `md` and `sm`). Icons are SVG files in
 `src/assets/icons/forge/` (outline pack) and `src/assets/icons/anvil/` (solid
@@ -628,7 +631,7 @@ one; a name that is not there renders nothing. The common actions:
 | Warning | `warning` |
 | Save, open, export, import | `save`, `open`, `export`, `import` |
 
-There is no `trash`, `settings`, `info`, `error`, `eye` or `chevron` icon.
+There is no `info`, `error`, `eye` or `chevron` icon.
 
 A native `<details>` takes `class="disclosure"` and leads its `<summary>` with a 10px `caretRight` as
 `.disclosure-caret`, turned down while open, never the browser's triangle.

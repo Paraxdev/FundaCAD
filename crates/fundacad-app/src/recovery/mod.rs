@@ -194,8 +194,8 @@ fn offer_leftover(autosave: Entity<Autosave>, dir: PathBuf, window: &mut Window,
     let Some(first) = store::leftovers(&dir, own.as_deref()).into_iter().next() else { return };
     let question = store::question(&first.envelope, store::now_ms());
     let choices = vec![
-        Choice::primary(t("recovery.recover")).hint(t("recovery.recoverHint")),
-        Choice::danger(t("recovery.discard")).hint(t("recovery.discardHint")),
+        Choice::primary(t("recovery.recover")).icon("history").hint(t("recovery.recoverHint")),
+        Choice::danger(t("recovery.discard")).icon("trash").hint(t("recovery.discardHint")),
     ];
     let answer = overlay::confirm(window, cx, question, choices);
     window

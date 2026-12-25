@@ -142,7 +142,7 @@ impl Shell {
     pub(super) fn picked_section(&self, ids: &[String], usage: &HashMap<String, (usize, usize)>, t: &Theme) -> Div {
         let worn = mat_library::worn_among(usage, ids);
         let (vp, all) = (self.viewport.clone(), ids.to_vec());
-        let mut off = Button::new("rd-mat-unassign", t_("render.mat.unassignPicked"));
+        let mut off = Button::new("rd-mat-unassign", t_("render.mat.unassignPicked")).icon("unlink");
         off = if worn.is_empty() {
             off.disabled(true)
         } else {
@@ -150,9 +150,11 @@ impl Shell {
         };
         let vp = self.viewport.clone();
         let delete = Button::new("rd-mat-delete-picked", t_("render.mat.delete"))
+            .icon("trash")
             .variant(Variant::Danger)
             .on_click(move |_, window, cx| mat_library::delete(&vp, all.clone(), window, cx));
         let deselect = Button::new("rd-mat-deselect", t_("render.mat.deselect"))
+            .icon("close")
             .on_click(|_, _, cx| mat_library::set_picks(Rows::default(), cx));
         div()
             .flex()

@@ -208,7 +208,7 @@ async fn push(
 impl Viewport {
     /// Measure's picks for `mode` on the first body: `gap` its top and bottom, `round` a round face, `angle` its top
     /// and a wall.
-    fn demo_probes(&mut self, mode: &str, cx: &mut gpui::Context<Self>) {
+    pub(crate) fn demo_probes(&mut self, mode: &str, cx: &mut gpui::Context<Self>) {
         use crate::inspect::measure;
         self.open_card(Some(super::inspecting::Card::Measure), cx);
         let Some(body) = self.scene.bodies.first() else { return };
