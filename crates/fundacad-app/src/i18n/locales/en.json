@@ -3998,6 +3998,8 @@
   "tool.rib": "Rib",
   "tool.rib.fillsHole": "The wall fills a hole it passes over",
   "tool.rib.leavesLineOut": "A line has no floor under it and makes no wall",
+  "tool.rib.lineInside": "A line lies inside the part, there is nothing to fill",
+  "tool.rib.stopsShort": "Depth ends above the floor under a line, so that line makes no wall",
   "tool.rib.flipTip": "Fill the other way from the line",
   "tool.rib.needLine": "A rib or web follows an open sketch line, draw one first",
   "tool.rib.onlyAreas": "This sketch has only closed areas, a rib or web needs an open line",

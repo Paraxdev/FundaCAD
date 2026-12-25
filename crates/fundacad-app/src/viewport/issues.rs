@@ -51,6 +51,8 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
         let message = match code {
             "wallFillsHole" => t("tool.rib.fillsHole"),
             "wallLeavesLineOut" => t("tool.rib.leavesLineOut"),
+            "wallLineInside" => t("tool.rib.lineInside"),
+            "wallStopsShort" => t("tool.rib.stopsShort"),
             _ => reason.to_owned(),
         };
         let issue = FeatureIssue { feature_id: id.to_owned(), message, warning: true, note: true };

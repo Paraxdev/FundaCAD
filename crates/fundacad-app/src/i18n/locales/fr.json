@@ -3998,6 +3998,8 @@
   "tool.rib": "Nervure",
   "tool.rib.fillsHole": "La paroi bouche un trou au-dessus duquel elle passe",
   "tool.rib.leavesLineOut": "Une ligne n'a pas de fond sous elle et ne forme pas de paroi",
+  "tool.rib.lineInside": "Une ligne est à l'intérieur de la pièce, il n'y a rien à remplir",
+  "tool.rib.stopsShort": "La profondeur s'arrête au-dessus du fond sous une ligne, cette ligne ne forme pas de paroi",
   "tool.rib.flipTip": "Remplir de l'autre côté de la ligne",
   "tool.rib.needLine": "Une nervure ou une âme suit une ligne ouverte de l'esquisse, dessinez-en d'abord une",
   "tool.rib.onlyAreas": "Cette esquisse n'a que des zones fermées, une nervure ou une âme a besoin d'une ligne ouverte",

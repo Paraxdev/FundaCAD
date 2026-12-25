@@ -69,6 +69,12 @@ fn a_wall_note_is_said_in_every_language() {
     let notes = [
         ("wallFillsHole", "tool.rib.fillsHole", "The wall fills a hole it passes over"),
         ("wallLeavesLineOut", "tool.rib.leavesLineOut", "A line has no floor under it and makes no wall"),
+        ("wallLineInside", "tool.rib.lineInside", "A line lies inside the part, there is nothing to fill"),
+        (
+            "wallStopsShort",
+            "tool.rib.stopsShort",
+            "Depth ends above the floor under a line, so that line makes no wall",
+        ),
     ];
     for (code, key, english) in notes {
         let result = json!({ "diagnostics": [{"feature_id": "f3", "reason": "From the engine.", "code": code}] });

@@ -1230,6 +1230,50 @@ fn a_web_line_with_no_floor_under_it_never_takes_a_good_one_with_it() {
 }
 
 #[test]
+fn a_left_out_web_line_says_why_it_is_left_out() {
+    // A step 10 above the plate, a post higher than the sketch and a hole through.
+    let part = plus(
+        raised("x1", 0., vec![rect("r", 6., -4., 100., 50.)], 25., "new"),
+        plus(
+            raised("x2", -5., ring(20., -18., 5.), 80., "cut"),
+            plus(
+                raised("x3", 0., vec![rect("s", 40., -4., 10., 50.)], 35., "join"),
+                raised("x4", 0., vec![rect("p", -30., 10., 10., 8.)], 60., "join"),
+            ),
+        ),
+    );
+    let lines = vec![
+        line("hi", [36., -4.], [44., -4.]),
+        line("lo", [-12., -4.], [10., -4.]),
+        line("in", [-32., 10.], [-28., 10.]),
+        line("off", [19., -18.], [21., -18.]),
+    ];
+    let cut = |depth: f64| {
+        let mut f = plus(part.clone(), web_at(40., lines.clone()));
+        f.last_mut().unwrap()["depth"] = json!(depth);
+        f
+    };
+    let said = |r: &Rebuild| -> Vec<(String, String)> {
+        let text = |d: &Value, k: &str| d[k].as_str().unwrap_or_default().to_owned();
+        r.diagnostics
+            .iter()
+            .map(|d| (text(d, "code"), text(d, "reason").rsplit(": ").next().unwrap().to_owned()))
+            .collect()
+    };
+    let two = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    let (off, inside) = (two("wallLeavesLineOut", "off."), two("wallLineInside", "in."));
+    // 8 deep reaches 32, under the step's top and short of the plate's.
+    let r = build(json!({}), cut(8.));
+    ok(&r);
+    assert_eq!(said(&r), [off.clone(), inside.clone(), two("wallStopsShort", "lo.")]);
+    near(added(json!({}), cut(8.)), 8.0 * 4.0 * 5.0);
+    let r = build(json!({}), cut(20.));
+    ok(&r);
+    assert_eq!(said(&r), [off, inside]);
+    near(added(json!({}), cut(20.)), 8.0 * 4.0 * 5.0 + 22.0 * 4.0 * 15.0);
+}
+
+#[test]
 fn a_slot_or_ring_groove_wider_across_the_wall_than_a_hole_is_filled_with_a_note() {
     let plate = || raised("x1", 0., vec![rect("r", 6., -4., 100., 50.)], 25., "new");
     let circle = |id: &str, r: f64| json!({"id": id, "type": "circle", "x": 10, "y": -3, "radius": r});
@@ -1287,9 +1331,15 @@ fn a_slot_with_tilted_walls_is_filled_with_a_note_as_a_square_one_is() {
             ],
         )
     };
-    for (deg, wide, noted) in
-        [(5.0, 3.0, true), (5.0, 8.0, true), (20.0, 3.0, true), (20.0, 8.0, true), (35.0, 3.0, true), (35.0, 8.0, true), (5.0, 12.6, false)]
-    {
+    for (deg, wide, noted) in [
+        (5.0, 3.0, true),
+        (5.0, 8.0, true),
+        (20.0, 3.0, true),
+        (20.0, 8.0, true),
+        (35.0, 3.0, true),
+        (35.0, 8.0, true),
+        (5.0, 12.6, false),
+    ] {
         for z in [40.0, 25.0] {
             let f = plus(slot(deg, wide), wall(z));
             let said = notes(&build(json!({}), f.clone())).contains(&"wallFillsHole");

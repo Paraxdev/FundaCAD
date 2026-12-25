@@ -3998,6 +3998,8 @@
   "tool.rib": "筋",
   "tool.rib.fillsHole": "壁填满了它经过的一个孔",
   "tool.rib.leavesLineOut": "有一条线下方没有底面，不会生成壁",
+  "tool.rib.lineInside": "有一条线位于零件内部，没有可填充的地方",
+  "tool.rib.stopsShort": "深度在一条线下方的底面之上结束，这条线不会生成壁",
   "tool.rib.flipTip": "从线向另一侧填充",
   "tool.rib.needLine": "筋和腹板沿开放的草图线生成，请先绘制一条",
   "tool.rib.onlyAreas": "此草图只有封闭区域，筋或腹板需要一条开放的线",

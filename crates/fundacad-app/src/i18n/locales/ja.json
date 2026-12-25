@@ -3998,6 +3998,8 @@
   "tool.rib": "リブ",
   "tool.rib.fillsHole": "壁が下にある穴を埋めています",
   "tool.rib.leavesLineOut": "下に底がない線があり、その線からは壁ができません",
+  "tool.rib.lineInside": "線がパーツの内側にあり、埋めるところがありません",
+  "tool.rib.stopsShort": "深さが線の下の底まで届かないため、その線からは壁ができません",
   "tool.rib.flipTip": "線の反対側を埋める",
   "tool.rib.needLine": "リブとウェブは開いたスケッチ線に沿います。先に線を描いてください",
   "tool.rib.onlyAreas": "このスケッチには閉じた領域しかありません。リブとウェブには開いた線が必要です",
