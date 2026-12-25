@@ -2610,7 +2610,6 @@ impl Renderer {
         self.studio.as_ref().filter(|_| self.samples == SAMPLES)
     }
 
-    /// The solid bodies with each draw's group 1, for a pass that binds its own groups 0 and 2.
     /// The solid bodies in the pipeline bound, or in the floor's mirror with its pipeline `floor`.
     fn record_solid(
         &self,
