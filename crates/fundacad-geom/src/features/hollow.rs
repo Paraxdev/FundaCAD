@@ -65,6 +65,16 @@ impl Hollow {
         })
     }
 
+    /// Whether `room` stands over it, on the lid that closes it.
+    pub fn under(&self, room: &Shape) -> bool {
+        let x = self.down.any_orthonormal_vector();
+        [self.down, x, self.down.cross(x)].into_iter().all(|a| {
+            let (low, high) = self.reach(a);
+            kernel::axial_extent(room, self.low.to_array(), a.to_array())
+                .is_some_and(|(l, h)| l < high + TOUCH && h > low - TOUCH)
+        })
+    }
+
     /// A point in the open space of the hollow.
     fn middle(&self) -> Option<DVec3> {
         match self.outline.first() {

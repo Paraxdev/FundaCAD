@@ -253,6 +253,28 @@ fn a_web_cross_waits_for_its_line_and_its_rows_change_it(app: &mut TestAppContex
     wait("the refusal of a rib from two crossing lines", b.cx, |cx| !v.read(cx).feature_issues().is_empty());
 }
 
+/// The bracket keys light faces and edges, never a sketch line.
+#[gpui::test]
+fn a_lit_face_or_edge_is_no_line_and_a_running_web_takes_neither(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, true, json!({})) else { return };
+    let v = b.v.clone();
+    let body = b.read(|v| v.shown_bodies()[0].id.clone());
+    let lit = [Pick::Edge { body: body.clone(), edge: 0, mid: [0.0; 3], dir: None }, Pick::Body { body }];
+    b.run("web", None);
+    for pick in lit {
+        b.cx.update(|_, cx| v.update(cx, |v, cx| v.take_step(pick, false, cx)));
+        b.cx.run_until_parked();
+        assert_eq!(b.read(|v| v.arm()), Some(crate::tools::rib::LINE));
+        assert_eq!(b.last().get("sketch"), None);
+    }
+    assert!(!b.cx.update(|_, cx| v.update(cx, |v, cx| v.refuse_step(cx))), "it still waits for a line");
+    b.cx.update(|_, cx| v.update(cx, |v, cx| v.pick_target(Pick::Sketch { feature: "s2".into() }, true, cx)));
+    b.adds((70.0 * 2.0 + 50.0 * 2.0 - 4.0) * 26.0);
+    assert!(b.cx.update(|_, cx| v.update(cx, |v, cx| v.refuse_step(cx))), "it has its line");
+    b.cx.simulate_input("4");
+    b.adds((70.0 * 4.0 + 50.0 * 4.0 - 16.0) * 26.0);
+}
+
 #[gpui::test]
 fn a_typed_depth_fills_toward_the_corner_from_either_end_of_the_line(app: &mut TestAppContext) {
     let Some(mut b) = Bench::new(app, false, json!({})) else { return };

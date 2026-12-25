@@ -1169,6 +1169,66 @@ fn a_line_with_only_a_hole_to_fill_fills_it_with_a_note() {
     assert!((got - want).abs() < 1e-3 * want, "{got} != {want}");
 }
 
+/// A plate 25 high, off the middle, with holes through or down to 5 of radius 3 at -20, a bore of 5 at 20.
+fn holed_plate(through: bool) -> Vec<Value> {
+    let from = if through { -5.0 } else { 5.0 };
+    plus(
+        raised("x1", 0., vec![rect("r", 6., -4., 100., 50.)], 25., "new"),
+        plus(raised("x2", from, ring(-20., 3., 3.), 80., "cut"), raised("x3", from, ring(20., 3., 5.), 80., "cut")),
+    )
+}
+
+#[test]
+fn a_web_line_wholly_over_a_hole_goes_down_to_its_floor_with_a_note() {
+    let stub = || line("i", [-21., 3.2], [-19., 3.2]);
+    let post = 2.0 * 4.0 * 35.0;
+    let web_of = |lines: Vec<Value>| plus(holed_plate(false), web_at(40., lines));
+    for (lines, want) in [
+        (vec![stub()], post),
+        // Beside a line over the solid, one over the other hole, which stays open, and one across the stub.
+        (vec![stub(), line("h", [-10., -9.], [30., -9.])], post + 40.0 * 4.0 * 15.0),
+        (vec![line("h", [5., 3.], [35., 3.]), stub()], post + 30.0 * 4.0 * 15.0),
+    ] {
+        let f = web_of(lines);
+        let r = build(json!({}), f.clone());
+        ok(&r);
+        assert_eq!(notes(&r), ["wallFillsHole"]);
+        assert!(!kernel::point_inside(&r.bodies[0].shape, [20., 3., 15.], 1e-6));
+        near(added(json!({}), f), want);
+    }
+    // A wall across the stub holds it up, so nothing is filled.
+    let f = web_of(vec![stub(), line("v", [-20., -10.], [-20., 15.])]);
+    assert!(notes(&build(json!({}), f.clone())).is_empty());
+    near(added(json!({}), f), 25.0 * 4.0 * 15.0);
+}
+
+#[test]
+fn a_web_line_with_no_floor_under_it_never_takes_a_good_one_with_it() {
+    let stub = || line("i", [-21., 3.2], [-19., 3.2]);
+    let good = || line("h", [5., 3.], [35., 3.]);
+    let part = holed_plate(true);
+    refused(plus(part.clone(), web_at(40., vec![stub()])), "never meets the part");
+    for (z, lines) in [(40.0, vec![stub(), good()]), (40.0, vec![good(), stub()])] {
+        let f = plus(part.clone(), web_at(z, lines));
+        let r = build(json!({}), f.clone());
+        ok(&r);
+        assert_eq!(notes(&r), ["wallLeavesLineOut"]);
+        assert!(r.diagnostics.iter().any(|d| d["reason"].as_str().is_some_and(|s| s.ends_with("wall: i."))));
+        assert!(!kernel::point_inside(&r.bodies[0].shape, [20., 3., 15.], 1e-6));
+        near(added(json!({}), f), 30.0 * 4.0 * 15.0);
+    }
+    // Two walls over one hole through, only one of them reaching its rim.
+    let lines = vec![line("h", [5., 7.], [35., 7.]), line("i", [19.5, 1.], [20.5, 1.])];
+    let thin = |lines| {
+        let mut f = plus(part.clone(), web_at(40., lines));
+        f.last_mut().unwrap()["thickness"] = json!(2);
+        f
+    };
+    let f = thin(lines);
+    assert_eq!(notes(&build(json!({}), f.clone())), ["wallLeavesLineOut"]);
+    near(added(json!({}), f), 30.0 * 2.0 * 15.0);
+}
+
 #[test]
 fn a_web_in_a_narrow_box_leaves_the_bolt_hole_in_its_floor_open() {
     let part = plus(
@@ -1208,13 +1268,16 @@ fn a_hole_in_a_cone_is_kept_open_under_a_short_line() {
         let round_or_square = matches!(shape, "circle" | "square");
         for (from, lines) in [(-8.0, &lines[..]), (-40.0, &lines[..if round_or_square { 4 } else { 0 }])] {
             let part = plus(cone(), raised("x3", from, ents.clone(), 80., "cut"));
-            // The slot reaches from 2 to 14, a wall from 4 to 12 has nothing to stand on.
+            // The slot reaches from 2 to 14, a wall from 4 to 12 has only its floor to stand on.
             let lines: Vec<_> = lines.iter().copied().filter(|l| shape != "slot" || *l != [4., 12.]).collect();
             if shape == "slot" {
-                refused(
-                    plus(part.clone(), web_at(40., vec![line("h", [4., 0.5], [12., 0.5])])),
-                    "the line never meets the part",
-                );
+                let f = plus(part.clone(), web_at(40., vec![line("h", [4., 0.5], [12., 0.5])]));
+                if from == -8.0 {
+                    assert_eq!(notes(&build(json!({}), f.clone())), ["wallFillsHole"]);
+                    near(added(json!({}), f), 8.0 * 4.0 * 48.0);
+                } else {
+                    refused(f, "the line never meets the part");
+                }
             }
             let case = Case {
                 name: format!("cone {shape} from {from}"),

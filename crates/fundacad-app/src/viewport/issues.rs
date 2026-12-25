@@ -48,7 +48,11 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
         let code = d.get("code").and_then(Value::as_str).unwrap_or_default();
         let coded = !code.is_empty();
         let lossy = d.get("lossy").and_then(Value::as_bool) == Some(true) && !coded;
-        let message = if code == "wallFillsHole" { t("tool.rib.fillsHole") } else { reason.to_owned() };
+        let message = match code {
+            "wallFillsHole" => t("tool.rib.fillsHole"),
+            "wallLeavesLineOut" => t("tool.rib.leavesLineOut"),
+            _ => reason.to_owned(),
+        };
         let issue = FeatureIssue { feature_id: id.to_owned(), message, warning: true, note: true };
         match out.iter_mut().find(|(i, _)| i.feature_id == id) {
             Some(slot) if coded && slot.1 => *slot = (issue, lossy),

@@ -24,6 +24,8 @@ const OPEN: &str = "the part is open on the far side";
 
 const FILLS_HOLE: &str = "The wall fills a hole it passes over.";
 
+const LEAVES_OUT: &str = "A line has no floor under it and makes no wall";
+
 /// The wanted wall, read once.
 struct Spec<'a> {
     web: bool,
@@ -347,19 +349,57 @@ fn inside(s: &Shape, p: DVec3, tol: f64) -> bool {
 }
 
 /// The rooms a wall fills, and whether one of them is a hole it should have left open.
+#[derive(Default)]
 struct Filled {
     rooms: Vec<Shape>,
     hole: bool,
+    /// The curves whose wall has nothing to stand on beside others that have.
+    left_out: Vec<String>,
+}
+
+/// Whether a room touches the part, or stands over a closed hole with nothing under it.
+fn stands(body: &Shape, room: &Shape) -> FResult<bool> {
+    let merged = kernel::serial_bool(body, &[room], kernel::BoolKind::Fuse)?;
+    Ok(kernel::count(&merged, Kind::Solid) <= kernel::count(body, Kind::Solid))
+}
+
+/// The web's lines apart, those whose walls touch together.
+fn groups<'a>(spec: &Spec<'a>) -> FResult<Vec<Spec<'a>>> {
+    let mut out: Vec<(Vec<Chain<'a>>, Vec<Shape>)> = Vec::new();
+    for chain in &spec.chains {
+        let (dl, dr) = thin::sides_of(chain, spec.inside, spec.outside);
+        let (mut chains, mut walls) = (vec![chain.longer([0.0; 2])], vec![thin::open_wall(chain, dl, dr, spec.tol)?]);
+        let wall = walls[0].clone();
+        let mut apart = Vec::new();
+        for (c, w) in out {
+            let mut touch = false;
+            for other in &w {
+                touch =
+                    touch || (boxes_meet(&wall, other) && !raw_boolean(BooleanKind::Common, &wall, other)?.is_empty());
+            }
+            if touch {
+                chains.extend(c);
+                walls.extend(w);
+            } else {
+                apart.push((c, w));
+            }
+        }
+        apart.push((chains, walls));
+        out = apart;
+    }
+    Ok(out.into_iter().map(|(chains, _)| Spec { chains, ..*spec }).collect())
 }
 
 /// What is left of the wall `grow` makes for a part between its lines `chains` and `body`. `grow` also takes whether what
-/// runs on past the part is left out, only known once its holes are closed.
+/// runs on past the part is left out, only known once its holes are closed. With `sink` a room over nothing but a hole
+/// goes down into it.
 fn filled(
     spec: &Spec,
     body: &Shape,
     dir: DVec3,
     chains: &[Chain],
     far: f64,
+    sink: bool,
     grow: &dyn Fn(&Shape, bool) -> FResult<Shape>,
 ) -> FResult<Filled> {
     let starts: Vec<Vec<DVec3>> = chains.iter().map(|c| spec.samples(c)).collect();
@@ -418,7 +458,26 @@ fn filled(
             format!("curve {} lies inside the part, there is nothing to fill", chains[i].links[0].curve)
         }));
     }
-    Ok(Filled { rooms: kept, hole: sealed.fills })
+    let mut out = Filled { hole: sealed.fills, ..Filled::default() };
+    for room in kept {
+        if !sink || stands(body, &room)? {
+            out.rooms.push(room);
+            continue;
+        }
+        let deep = hollow::sealed(body, &Wall { drawn_in: &|h, _| Ok(h.under(&room)), ..wall }, &|part, caps| {
+            rooms(part, caps, false)
+        })?;
+        for r in rooms(&deep.body, &deep.caps, true)? {
+            if closed_in(&r, part_box, spec)
+                && !raw_boolean(BooleanKind::Common, &r, &room)?.is_empty()
+                && stands(body, &r)?
+            {
+                out.hole = true;
+                out.rooms.push(r);
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn boxes_meet(a: &Shape, b: &Shape) -> bool {
@@ -598,8 +657,9 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
     let far = 2.0 * span(&spec, &body) + 10.0 * thickness + 10.0;
     let flip = f.flip.unwrap_or(false);
 
-    let Filled { rooms, hole } = if spec.web {
-        either_way(flip, depth, &|k, depth| {
+    let mut joined = false;
+    let Filled { rooms, hole, left_out } = if spec.web {
+        let grown = |spec: &Spec, k: usize, depth: Option<f64>, sink: bool| {
             let dir = [-n, n][k];
             let mut reached = false;
             for p in spec.chains.iter().flat_map(|c| spec.samples(c)) {
@@ -608,10 +668,48 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
             if !reached {
                 return Err(Fail::msg(NEVER_MEETS));
             }
-            filled(&spec, &body, dir, &spec.chains, far, &|part, trim| grown_web(&spec, part, dir, far, depth, trim))
-        })?
+            let grow = |part: &Shape, trim: bool| grown_web(spec, part, dir, far, depth, trim);
+            filled(spec, &body, dir, &spec.chains, far, sink, &grow)
+        };
+        let whole = either_way(flip, depth, &|k, depth| grown(&spec, k, depth, false));
+        joined = match &whole {
+            Ok(w) => boolean::join_flush(ctx, &f.id, target, &w.rooms)?,
+            Err(_) => false,
+        };
+        if joined {
+            whole?
+        } else {
+            // One line that cannot build does not take the others with it.
+            let alone = groups(&spec)?;
+            let apart = either_way(flip, depth, &|k, depth| {
+                let mut all = Filled::default();
+                let mut why = None;
+                for group in &alone {
+                    match grown(group, k, depth, true) {
+                        Ok(one) if !one.rooms.is_empty() => {
+                            all.rooms.extend(one.rooms);
+                            all.hole |= one.hole;
+                        }
+                        Err(e) if !matches!(e, Fail::Value { .. }) => return Err(e),
+                        other => {
+                            all.left_out.extend(group.chains.iter().map(|c| c.links[0].curve.to_owned()));
+                            why = why.or(other.err());
+                        }
+                    }
+                }
+                match why {
+                    Some(e) if all.rooms.is_empty() => Err(e),
+                    _ => Ok(all),
+                }
+            });
+            match apart {
+                Ok(all) if !all.rooms.is_empty() => all,
+                Err(e) if !matches!(e, Fail::Value { .. }) => return Err(e),
+                _ => whole?,
+            }
+        }
     } else {
-        let mut all = Filled { rooms: Vec::new(), hole: false };
+        let mut all = Filled::default();
         for chain in &spec.chains {
             let Some((chain, _)) = rib_line(&spec, chain, &body, far)? else {
                 return Err(Fail::msg(NEVER_MEETS));
@@ -619,7 +717,7 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
             let ways = rib_ways(&chain)?;
             let one = either_way(flip, depth, &|k, depth| {
                 let dir = spec.vector(ways[k]);
-                filled(&spec, &body, dir, std::slice::from_ref(&chain), far, &|_, _| {
+                filled(&spec, &body, dir, std::slice::from_ref(&chain), far, false, &|_, _| {
                     grown_rib(&spec, &chain, ways[k], far, depth)
                 })
             })?;
@@ -628,8 +726,11 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
         }
         all
     };
-    if !boolean::join_flush(ctx, &f.id, target, &rooms)? {
+    if !joined && !boolean::join_flush(ctx, &f.id, target, &rooms)? {
         return Err(Fail::msg(format!("the {} does not touch the part, {NEVER_MEETS}", spec.word)));
+    }
+    if !left_out.is_empty() {
+        ctx.advise(&f.id, "wallLeavesLineOut", format!("{LEAVES_OUT}: {}.", left_out.join(", ")));
     }
     if hole {
         ctx.advise(&f.id, "wallFillsHole", FILLS_HOLE.to_owned());

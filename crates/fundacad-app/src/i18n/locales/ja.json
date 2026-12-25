@@ -3997,6 +3997,7 @@
   "tool.subtract": "差分",
   "tool.rib": "リブ",
   "tool.rib.fillsHole": "壁が下にある穴を埋めています",
+  "tool.rib.leavesLineOut": "下に底がない線があり、その線からは壁ができません",
   "tool.rib.flipTip": "線の反対側を埋める",
   "tool.rib.needLine": "リブとウェブは開いたスケッチ線に沿います。先に線を描いてください",
   "tool.rib.onlyAreas": "このスケッチには閉じた領域しかありません。リブとウェブには開いた線が必要です",
