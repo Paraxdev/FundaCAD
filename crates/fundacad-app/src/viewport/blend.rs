@@ -721,7 +721,9 @@ impl Viewport {
             grab_signed,
             grab_proj,
             proj: self.swipe(b, position),
-            step: ed::snap_step(self.mm_per_px(b.anchor), fine),
+            per_px: self.mm_per_px(b.anchor),
+            fine,
+            rates: [1.0; 2],
             limit: ed::drag_limit(Some(self.radius as f64 * 2.0)),
         });
         let b = self.blend.as_mut().expect("checked above");

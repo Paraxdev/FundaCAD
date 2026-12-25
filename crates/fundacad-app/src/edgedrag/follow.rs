@@ -69,7 +69,7 @@ pub fn pull(raw: f64, targets: &[(f64, u8)], reach: f64) -> (f64, Option<u8>) {
 /// `raw` as a plain value drag shows and stores it: pulled to round values and to the `start` it was taken at, unless
 /// `fine`, which steps a tenth as far and is pulled to nothing.
 pub fn follow(raw: f64, start: f64, per_px: f64, fine: bool) -> f64 {
-    if !raw.is_finite() || raw == start {
+    if !raw.is_finite() || (raw - start).abs() < 1e-9 {
         return start;
     }
     let q = quantum(per_px, fine);

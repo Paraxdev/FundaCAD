@@ -3,8 +3,8 @@ use serde_json::{json, Value};
 
 use super::*;
 
-fn scrub(grab_signed: f64, grab_proj: f64, proj: f64, step: f64, limit: f64) -> f64 {
-    scrub_signed(&Scrub { grab_signed, grab_proj, proj, step, limit })
+fn scrub(grab_signed: f64, proj: f64, per_px: f64, fine: bool, limit: f64) -> f64 {
+    scrub_signed(&Scrub { grab_signed, grab_proj: 0.0, proj, per_px, fine, rates: [1.0; 2], limit })
 }
 
 #[test]
@@ -111,23 +111,37 @@ fn a_chosen_value_is_floored_and_held_in_bounds() {
 }
 
 #[test]
-fn the_scrub_is_relative_to_the_grab_and_snapped() {
-    assert_eq!(scrub(2.0, 10.0, 10.0, 0.5, 50.0), 2.0);
-    assert_eq!(scrub(2.0, 10.0, 11.0, 0.5, 50.0), 3.0);
-    assert_eq!(scrub(0.0, 0.0, 12.6, 0.5, 50.0), 12.5);
-    assert_eq!(scrub(0.0, 0.0, 1.26, 0.5, 50.0), 1.3, "a tenth of the size when that is finer");
-    assert_eq!(scrub(0.0, 0.0, 0.3, 0.1, 50.0), 0.3);
+fn the_scrub_is_relative_to_the_grab_and_steps_less_than_a_pixel() {
+    assert_eq!(scrub(2.337, 0.0, 0.1, false, 50.0), 2.337);
+    assert_eq!(scrub(2.337, 0.923, 0.1, false, 50.0), 3.3);
+    assert_eq!(scrub(2.337, 0.923, 0.1, true, 50.0), 3.26);
+    assert_eq!(scrub(0.0, 12.63, 0.1, false, 50.0), 12.6);
 }
 
 #[test]
-fn the_scrub_passes_through_zero_with_a_dead_zone() {
-    assert_eq!(scrub(1.0, 0.0, -3.0, 0.5, 50.0), -2.0);
-    assert_eq!(scrub(0.0, 0.0, 0.4, 0.5, 50.0), 0.0);
-    assert_eq!(scrub(0.0, 0.0, -0.4, 0.5, 50.0), 0.0);
-    assert_eq!(scrub(0.0, 0.0, 99.0, 0.5, 5.0), 5.0);
-    assert_eq!(scrub(0.0, 0.0, -99.0, 0.5, 5.0), -5.0);
-    assert_eq!(scrub(0.0, 0.0, 120.0, 0.5, 5.0), scrub(0.0, 0.0, 99.0, 0.5, 5.0));
-    assert_eq!(scrub(0.0, f64::NAN, 1.0, 0.5, 5.0), 0.0);
+fn the_scrub_passes_through_zero_and_stops_at_the_limit() {
+    assert_eq!(scrub(1.0, -3.22, 0.02, false, 50.0), -2.22);
+    assert_eq!([0.15, -0.15].map(|p| scrub(0.0, p, 0.1, false, 50.0)), [0.0, 0.0]);
+    assert_eq!([99.0, 120.0, -99.0].map(|p| scrub(0.0, p, 0.5, false, 5.0)), [5.0, 5.0, -5.0]);
+    assert_eq!(scrub(f64::NAN, 1.0, 0.5, false, 5.0), 0.0);
+}
+
+#[test]
+fn each_side_of_the_origin_grows_at_its_own_rate() {
+    let at = |grab: f64, proj: f64| {
+        let v = scrub_signed(&Scrub {
+            grab_signed: grab,
+            grab_proj: 0.0,
+            proj,
+            per_px: 0.01,
+            fine: false,
+            rates: [2.5, 1.5],
+            limit: 90.0,
+        });
+        (v * 100.0).round() / 100.0
+    };
+    assert_eq!([at(0.0, 1.2), at(0.0, -1.2)], [3.0, -1.8]);
+    assert_eq!(at(2.5, -2.2), -1.8, "back over the origin it changes rate there");
 }
 
 #[test]
@@ -140,28 +154,6 @@ fn the_side_of_the_origin_picks_the_treatment() {
     assert_eq!(switch_treatment(Treatment::Chamfer, 30.0, b), (Treatment::Fillet, 5.0));
     assert_eq!(seed_value(Treatment::Fillet, b), 2.0);
     assert_eq!(seed_value(Treatment::Chamfer, value_bounds(Some(1.0))), 0.5);
-}
-
-#[test]
-fn the_step_is_a_round_number_of_a_few_pixels() {
-    assert_eq!(snap_step(0.1, false), 0.5);
-    assert_eq!(snap_step(0.03, false), 0.2);
-    assert!((snap_step(0.03, true) - 0.02).abs() < 1e-12);
-    assert_eq!(snap_step(0.5, false), 2.0);
-}
-
-/// The report: at the usual zoom a fillet near 0.2 mm jumped by 0.25 and near 0.5 mm by 0.1.
-#[test]
-fn a_small_blend_drags_in_steps_a_tenth_of_its_size() {
-    assert!((size_step(0.2) - 0.02).abs() < 1e-12);
-    assert!((size_step(0.5) - 0.05).abs() < 1e-12);
-    assert_eq!(size_step(30.0), 2.0);
-    let at =
-        |raw: f64| scrub_signed(&Scrub { grab_signed: 1.0, grab_proj: 0.0, proj: raw - 1.0, step: 0.05, limit: 100.0 });
-    assert!((at(0.213) - 0.22).abs() < 1e-9, "{}", at(0.213));
-    assert!((at(0.512) - 0.5).abs() < 1e-9, "{}", at(0.512));
-    assert!((at(0.537) - 0.55).abs() < 1e-9, "{}", at(0.537));
-    assert_eq!(at(12.3), 12.3);
 }
 
 #[test]

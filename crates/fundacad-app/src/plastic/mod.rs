@@ -12,6 +12,8 @@ pub mod snap;
 const SNAP: f64 = 0.1;
 /// Steps of SNAP per mm, dividing by it keeps snapped values exact tenths in the file.
 const PER_MM: f64 = 10.0;
+/// The least distance a press-pull crossing zero keeps.
+const LEAST: f64 = 0.01;
 const ALIGNED: f32 = 0.999;
 
 /// A number in the document: a feature's own field, or the parameter it reads.
@@ -154,10 +156,10 @@ impl Grip {
                 Some(s) => v.min(s),
                 None => v,
             };
-            return match (v.abs() < SNAP * 0.5, pp.new) {
+            return match (v.abs() < LEAST * 0.5, pp.new) {
                 (false, _) => v,
                 (true, true) => 0.0,
-                (true, false) => SNAP.copysign(raw),
+                (true, false) => LEAST.copysign(raw),
             };
         }
         let sign = self.sign();

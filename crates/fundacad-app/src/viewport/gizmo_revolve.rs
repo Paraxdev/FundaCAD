@@ -199,8 +199,9 @@ impl Viewport {
         }
         let value = match held {
             Held::Arrow { root, .. } => {
-                let Some(pitch) = pitch_from_rise(rise_of(angle, pitch) + delta, angle) else { return true };
-                let pitch = ed::snap(pitch, ed::snap_step(self.mm_per_px(root), fine));
+                let Some(to) = pitch_from_rise(rise_of(angle, pitch) + delta, angle) else { return true };
+                let per_px = self.mm_per_px(root) * pitch_from_rise(1.0, angle).map_or(1.0, f64::abs);
+                let pitch = ed::follow::follow(to, pitch, per_px, fine);
                 clamp_drag_pitch(pitch, min_pitch, angle)
             }
             Held::Arc { .. } => {

@@ -47,9 +47,9 @@ pub(super) fn frame_of((origin, dir): (DVec3, DVec3), [offset, angle]: [f64; 2])
     Frame { at: origin + dir * offset, dir, zero: up.cross(dir).normalize(), offset, angle, only: None }
 }
 
-fn dragged(part: Part, from: f64, delta: f64, step: f64, fine: bool) -> f64 {
+fn dragged(part: Part, from: f64, delta: f64, per_px: f64, fine: bool) -> f64 {
     match part {
-        Part::Arrow => ax::rounded(ed::snap(from + delta, step)),
+        Part::Arrow => ax::rounded(ed::follow::follow(from + delta, from, per_px, fine)),
         Part::Arc if fine => ax::rounded(from + delta),
         Part::Arc => ed::snap(from + delta, ANGLE_STEP),
     }
@@ -182,11 +182,11 @@ impl Viewport {
         };
         let (from, held) = (g.from, g.held);
         let Some((delta, now)) = self.axis_delta(held, position) else { return true };
-        let step = match held {
-            Held::Arrow { root, .. } => ed::snap_step(self.mm_per_px(root), fine),
-            Held::Arc { .. } => ANGLE_STEP,
+        let per_px = match held {
+            Held::Arrow { root, .. } => self.mm_per_px(root),
+            Held::Arc { .. } => 0.0,
         };
-        let value = dragged(held.part(), from, delta, step, fine);
+        let value = dragged(held.part(), from, delta, per_px, fine);
         let Some(g) = self.joint.grab.as_mut() else { return true };
         g.held = now;
         if g.last == value {

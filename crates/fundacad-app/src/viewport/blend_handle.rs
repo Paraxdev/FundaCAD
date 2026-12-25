@@ -159,7 +159,9 @@ impl Viewport {
             grab_signed: g.signed,
             grab_proj: g.proj,
             proj: self.swipe_at(g.anchor, g.tangent, g.axis, position),
-            step: ed::snap_step(self.mm_per_px(g.anchor), fine),
+            per_px: self.mm_per_px(g.anchor),
+            fine,
+            rates: [1.0; 2],
             limit: ed::drag_limit(Some(self.radius as f64 * 2.0)),
         });
         let moved = self.local(position).distance(g.down) > CLICK_PX;
