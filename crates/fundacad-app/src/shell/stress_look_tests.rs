@@ -183,3 +183,34 @@ fn tab_on_an_open_color_map_list_closes_it_and_moves_on() {
     assert_ne!(cx.update(|window, cx| window.focused(cx)), map);
     assert!(!cx.update(|_, cx| crate::ui::select::is_open(cx)));
 }
+
+#[test]
+fn the_setup_buttons_stay_inside_the_panel_in_any_language() {
+    let mut app = crate::shell::test_app::with_real_letters();
+    let (panel, _, cx) = results(&mut app);
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(1400.)));
+    cx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.step = Step::Setup;
+            cx.notify()
+        })
+    });
+    for lang in ["en", "de", "es", "fr", "ja", "zh-CN"] {
+        crate::i18n::speak(lang);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let mut at = |name| cx.debug_bounds(name).expect(name);
+        let panel = at("stress-run");
+        for row in [["stress-place-support-1", "stress-set-support-1"], ["stress-place-load-1", "stress-set-load-1"]] {
+            let [place, set] = row.map(&mut at);
+            for b in [place, set] {
+                assert!(b.left() >= panel.left() && b.right() <= panel.right(), "{lang} {row:?}: {b:?} in {panel:?}");
+            }
+            assert!(!place.intersects(&set), "{lang} {row:?}");
+        }
+        for (button, icon) in [("stress-place-load-1", "icon-datumPoint"), ("stress-set-load-1", "icon-select-all")] {
+            let (b, i) = (at(button), at(icon));
+            assert_eq!(b.intersect(&i), i, "{lang} {button} holds its icon");
+        }
+    }
+}

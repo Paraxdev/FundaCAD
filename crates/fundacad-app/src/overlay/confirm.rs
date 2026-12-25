@@ -142,6 +142,7 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
     let el = text(t, FS_BODY)
         .id(("choice", i))
         .flex_1()
+        .max_w_full()
         .flex()
         .flex_col()
         .items_center()
@@ -158,12 +159,12 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
         .cursor_pointer()
         .child(
             div()
+                .max_w_full()
                 .flex()
                 .items_center()
                 .gap(px(S_1_5))
-                .whitespace_nowrap()
                 .children(choice.icon.map(|g| icon(g, S_4, fg)))
-                .child(choice.label.clone()),
+                .child(div().min_w_0().child(choice.label.clone())),
         )
         .when_some(choice.hint.clone(), |d, h| d.child(text(t, FS_MICRO).text_color(fg.opacity(0.8)).child(h)));
     #[cfg(test)]

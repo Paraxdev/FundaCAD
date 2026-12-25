@@ -211,6 +211,7 @@ impl StressPanel {
         let placing = self.placing == Some(target);
         let actions = div()
             .flex()
+            .flex_wrap()
             .gap(px(S_1))
             .child(
                 action(
