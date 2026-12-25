@@ -118,8 +118,15 @@ pub fn toast_for(outcome: &Outcome, interactive: bool) -> Option<Toast> {
             )
         }
         _ if !interactive => return None,
-        Outcome::UpToDate | Outcome::NoRelease => Toast::info(message),
+        Outcome::UpToDate | Outcome::NoRelease(_) => Toast::info(message),
         Outcome::Offline(_) | Outcome::Failed(_) => download_page(Toast::warning(message)),
+    })
+}
+
+fn ask(channel: Channel, cx: &mut App) -> Task<Outcome> {
+    cx.background_executor().spawn(async move {
+        let key = install::this_platform_key();
+        update::check(&*update::net(), VERSION, channel, key.as_deref())
     })
 }
 
@@ -132,14 +139,19 @@ pub fn check(interactive: bool, cx: &mut App) -> Task<bool> {
         return Task::ready(false);
     }
     set_phase(cx, Phase::Checking);
-    let picked = channel(cx);
-    let task = cx.background_executor().spawn(async move {
-        let key = install::this_platform_key();
-        update::check(&*update::net(), VERSION, picked, key.as_deref())
-    });
+    let mut asked = channel(cx);
+    let mut task = ask(asked, cx);
     cx.spawn(async move |cx| {
-        let outcome = task.await;
-        log::info!("update check of {}: {outcome:?}", picked.id());
+        let outcome = loop {
+            let outcome = task.await;
+            log::info!("update check of {}: {outcome:?}", asked.id());
+            let now = cx.update(|cx| channel(cx));
+            if now == asked {
+                break outcome;
+            }
+            asked = now;
+            task = cx.update(|cx| ask(now, cx));
+        };
         let reached = outcome.reached();
         let _ = cx.update(|cx| {
             let s = cx.default_global::<State>();

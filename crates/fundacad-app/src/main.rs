@@ -75,6 +75,8 @@ fn app() {
     };
     diag::start();
     safe_mode::start();
+    #[cfg(all(windows, not(test)))]
+    diag::file_types::check_in_background();
     // Safe mode keeps to itself, so its Restart normally and later launches start a normal app of their own.
     let server = server.filter(|_| safe_mode::active().is_none()).map(|s| s.serve(instance::WAITS.ack));
     let mut path =

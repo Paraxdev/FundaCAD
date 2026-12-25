@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 #[cfg(not(test))]
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use fundacad_core::app_folder;
 use gpui::App;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -17,8 +18,7 @@ use serde_json::{Map, Value};
 
 /// Tests and test runs point this at a temp folder, so they never read or write the real settings. A shot run
 /// (FUNDA_SHOT) without it gets a throwaway folder per process, so agent driven runs never touch the real recents.
-pub const DIR_ENV: &str = "FUNDA_CONFIG_DIR";
-const APP_DIR: &str = "FundaCAD 2";
+pub const DIR_ENV: &str = app_folder::DIR_ENV;
 const FILE: &str = "settings.json";
 
 /// The folder the settings live in, None when the OS names no config folder.
@@ -49,7 +49,7 @@ pub fn user_dir() -> Option<PathBuf> {
 
 #[cfg(not(test))]
 fn os_config_dir() -> Option<PathBuf> {
-    dirs::config_dir()
+    app_folder::config_dir(app_folder::Os::HERE, &app_folder::process_env).or_else(dirs::config_dir)
 }
 
 // Tests never reach the real config folder, so file side effects like Remove theme find nothing.
@@ -62,7 +62,7 @@ fn dir_from(env: Option<OsString>, shot_run: bool, portable: Option<PathBuf>, os
     match env.filter(|v| !v.is_empty()) {
         Some(dir) => Some(PathBuf::from(dir)),
         None if shot_run => Some(std::env::temp_dir().join(format!("fundacad-shot-{}", std::process::id()))),
-        None => portable.or_else(|| os.map(|d| d.join(APP_DIR))),
+        None => portable.or_else(|| os.map(|d| d.join(app_folder::APP_DIR))),
     }
 }
 

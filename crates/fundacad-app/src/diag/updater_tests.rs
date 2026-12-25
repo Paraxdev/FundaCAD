@@ -23,7 +23,9 @@ fn a_found_update_offers_the_right_button() {
 
 #[test]
 fn an_automatic_check_is_quiet_unless_it_finds_something() {
-    for o in [Outcome::UpToDate, Outcome::NoRelease, Outcome::Offline("x".into()), Outcome::Failed("x".into())] {
+    for o in
+        [Outcome::UpToDate, Outcome::NoRelease(Channel::Rc), Outcome::Offline("x".into()), Outcome::Failed("x".into())]
+    {
         assert!(toast_for(&o, false).is_none(), "{o:?}");
         assert!(toast_for(&o, true).is_some(), "{o:?}");
     }

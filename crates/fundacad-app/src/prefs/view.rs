@@ -633,13 +633,17 @@ impl PrefsWindow {
         let period_card =
             PrefsCard::new("pc-updates-period", t("prefs.updates.period")).child(div().flex().child(period));
         let channels = Channel::ALL.map(|c| (c, updater::channel_label(c)));
-        let channel = seg("prefs-updates-channel", channels, updater::channel(cx), |c, _, cx| {
+        let icons = Channel::ALL.map(|c| Some(c.icon()));
+        let channel = icon_seg("prefs-updates-channel", channels, icons, updater::channel(cx), |c, _, cx| {
             crate::settings::set(cx, update::CHANNEL_KEY, &c.id());
-            cx.default_global::<updater::State>().found = None;
+            let state = cx.default_global::<updater::State>();
+            state.found = None;
+            state.said = None;
             cx.refresh_windows();
         });
         let channel_card = PrefsCard::new("pc-updates-channel", t("prefs.updates.channel"))
             .child(div().flex().child(channel))
+            .children(Channel::ALL.map(|c| prefs_card::hint(t_, t(&format!("{}.hint", c.label_key())))))
             .child(prefs_card::hint(t_, t("prefs.updates.channelPick")));
         let (phase, found, said) =
             updater::state(cx).map(|s| (s.phase.clone(), s.found.clone(), s.said.clone())).unwrap_or_default();
@@ -881,8 +885,25 @@ fn seg<T: Copy + PartialEq + 'static, const N: usize>(
     now: T,
     pick: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> Segmented {
+    icon_seg(id, items, [None; N], now, pick)
+}
+
+/// [`seg`] with an icon ahead of each label that has one.
+fn icon_seg<T: Copy + PartialEq + 'static, const N: usize>(
+    id: &'static str,
+    items: [(T, String); N],
+    icons: [Option<&'static str>; N],
+    now: T,
+    pick: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> Segmented {
     let at = items.iter().position(|(v, _)| *v == now).map(|i| i.to_string()).unwrap_or_default();
-    let s = items.iter().enumerate().fold(Segmented::new(id, at), |s, (i, (_, l))| s.option(i.to_string(), l.clone()));
+    let s = items.iter().zip(icons).enumerate().fold(Segmented::new(id, at), |s, (i, ((_, l), icon))| {
+        let s = s.option(i.to_string(), l.clone());
+        match icon {
+            Some(icon) => s.icon_last(icon),
+            None => s,
+        }
+    });
     let values = items.map(|(v, _)| v);
     s.on_change(move |i, w, cx| {
         if let Some(v) = i.parse::<usize>().ok().and_then(|i| values.get(i)) {

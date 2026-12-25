@@ -1,38 +1,14 @@
 //! `session.json`, where fundacad-mcp (crates/fundacad-mcp/src/app_session.rs) finds the window's live engine. The
-//! folder, the name and the keys must match what it reads.
+//! keys must match what it reads.
 
 use std::path::{Path, PathBuf};
 
+use fundacad_core::app_folder;
 use serde_json::{json, Value};
 
-/// fundacad-mcp's `APP_IDENTIFIER`, the folder it looks in under the app data directory.
-pub const APP_IDENTIFIER: &str = "dev.fundacad.app";
-pub const FILE: &str = "session.json";
-/// fundacad-mcp's `SESSION_FILE_ENV`, honoured here too so a test run never writes the real one.
-pub const PATH_ENV: &str = "FUNDACAD_SESSION_FILE";
-
-/// The roaming app data folder on Windows, as fundacad-mcp resolves it.
-pub fn path() -> PathBuf {
-    path_from(std::env::var_os(PATH_ENV).filter(|v| !v.is_empty()).map(PathBuf::from), data_dir())
-}
-
-pub(crate) fn path_from(env: Option<PathBuf>, data: PathBuf) -> PathBuf {
-    env.unwrap_or_else(|| data.join(APP_IDENTIFIER).join(FILE))
-}
-
-fn data_dir() -> PathBuf {
-    let home = || {
-        std::env::var_os("USERPROFILE")
-            .or_else(|| std::env::var_os("HOME"))
-            .map_or_else(|| PathBuf::from("."), PathBuf::from)
-    };
-    if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData").join("Roaming"))
-    } else if cfg!(target_os = "macos") {
-        home().join("Library").join("Application Support")
-    } else {
-        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local").join("share"))
-    }
+/// None when the system names no folder, and in tests that name none.
+pub fn path() -> Option<PathBuf> {
+    app_folder::session_file(&app_folder::process_env, crate::settings::config_dir())
 }
 
 pub fn contents(port: u16, token: &str, pid: u32) -> Value {

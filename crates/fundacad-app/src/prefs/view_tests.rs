@@ -407,7 +407,7 @@ impl gpui::Render for Lettered {
 }
 
 #[test]
-fn every_experimental_control_stays_in_its_card_in_the_smallest_window() {
+fn every_experimental_and_channel_control_stays_in_its_card_in_the_smallest_window() {
     let mut out = vec![];
     for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
         crate::i18n::speak(code);
@@ -420,10 +420,13 @@ fn every_experimental_control_stays_in_its_card_in_the_smallest_window() {
         });
         let (_host, cx) = app.add_window_view(|_, _| Lettered);
         cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(640.)));
-        cx.update(|window, cx| open_at(Page::Experimental, window, cx));
-        let levels =
-            (0..crate::diag::logfile::Level::ALL.len()).map(|i| ("pc-log-level", format!("prefs-log-level-{i}")));
-        for (card, control) in levels.chain([("pc-tracer", "prefs-open-tracer".into())]) {
+        let levels = (0..crate::diag::logfile::Level::ALL.len())
+            .map(|i| (Page::Experimental, "pc-log-level", format!("prefs-log-level-{i}")));
+        let tracer = (Page::Experimental, "pc-tracer", "prefs-open-tracer".into());
+        let channels = (0..3).map(|i| (Page::Updates, "pc-updates-channel", format!("prefs-updates-channel-{i}")));
+        for (page, card, control) in levels.chain([tracer]).chain(channels) {
+            cx.update(|window, cx| open_at(page, window, cx));
+            cx.run_until_parked();
             let control: &'static str = control.leak();
             assert!(shows(cx, card), "{card}");
             let (c, b) = (cx.debug_bounds(card).unwrap(), cx.debug_bounds(control).expect(control));
@@ -434,4 +437,75 @@ fn every_experimental_control_stays_in_its_card_in_the_smallest_window() {
         }
     }
     assert!(out.is_empty(), "{out:#?}");
+}
+
+#[test]
+fn a_click_picks_the_channel_and_drops_what_the_last_one_said() {
+    use crate::diag::{update, updater};
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Updates);
+    let ids = ["stable", "rc", "develop"];
+    for (i, id) in ids.into_iter().enumerate().rev() {
+        cx.update(|_, cx| cx.default_global::<updater::State>().said = Some("No stable release yet".into()));
+        click(cx, format!("prefs-updates-channel-{i}").leak());
+        cx.update(|_, cx| {
+            assert_eq!(updater::channel(cx).id(), id);
+            assert_eq!(crate::settings::get::<String>(cx, update::CHANNEL_KEY).as_deref(), Some(id));
+            let state = updater::state(cx).expect("a state");
+            assert!(state.said.is_none() && state.found.is_none());
+        });
+    }
+}
+
+#[test]
+fn each_channel_segment_has_its_own_icon() {
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Updates);
+    for (i, icon) in ["icon-check", "icon-search", "icon-bug"].into_iter().enumerate() {
+        let segment = cx.debug_bounds(format!("prefs-updates-channel-{i}").leak()).expect("segment");
+        let glyph = cx.debug_bounds(icon).expect(icon);
+        assert!(segment.contains(&glyph.center()), "{icon} {glyph:?} in {segment:?}");
+    }
+}
+
+#[test]
+fn escape_still_closes_after_each_channel_click() {
+    for i in 0..3 {
+        let mut app = TestAppContext::single();
+        let cx = key_prefs(&mut app, Page::Updates);
+        click(cx, format!("prefs-updates-channel-{i}").leak());
+        assert!(cx.update(|_, cx| view(cx).is_some()), "open");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| view(cx).is_none()), "channel {i} lost Esc");
+    }
+}
+
+#[test]
+fn a_check_running_across_a_channel_change_asks_the_new_channel() {
+    use crate::diag::update::{self, Channel};
+    use crate::diag::updater;
+    let feed = std::env::temp_dir().join(format!("fc2-channel-change-{}.json", std::process::id()));
+    std::fs::write(&feed, r#"{"version":"9.9.9","platforms":{}}"#).unwrap();
+    std::env::set_var(update::FEED_ENV, &feed);
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Updates);
+    for (changes, want) in [(None, Channel::Stable), (Some("develop"), Channel::Develop), (Some("rc"), Channel::Rc)] {
+        click(cx, "prefs-updates-channel-0");
+        // The check's fetch has not run yet when the channel changes.
+        cx.update(|_, cx| {
+            updater::check_now(cx);
+            if let Some(to) = changes {
+                crate::settings::set(cx, update::CHANNEL_KEY, &to);
+            }
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let state = updater::state(cx).expect("a state");
+            assert_eq!(state.found.as_ref().map(|r| (r.channel, r.version.as_str())), Some((want, "9.9.9")));
+            assert_eq!(state.phase, updater::Phase::Idle);
+        });
+    }
+    std::env::remove_var(update::FEED_ENV);
+    let _ = std::fs::remove_file(feed);
 }

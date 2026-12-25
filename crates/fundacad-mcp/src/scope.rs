@@ -248,12 +248,14 @@ impl PathScope {
 /// per user folders whose files run at login, for every platform, since the env says where each is.
 pub fn kept_out_places(home: Option<&Path>) -> Vec<(PathBuf, &'static str)> {
     const DATA: &str = "the app's own data folder";
+    const V1: &str = "FundaCAD 1's data folder";
     const LOGIN: &str = "a folder whose files run at login";
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     let startup: PathBuf = ["Microsoft", "Windows", "Start Menu", "Programs", "Startup"].iter().collect();
     let roaming = env("APPDATA").or_else(|| home.map(|h| h.join("AppData").join("Roaming")));
     let config = env("XDG_CONFIG_HOME").or_else(|| home.map(|h| h.join(".config")));
     let mut out = vec![(crate::app_session::app_data_dir(), DATA)];
+    out.extend(crate::app_session::v1_data_dirs(home).into_iter().map(|d| (d, V1)));
     out.extend(roaming.map(|r| (r.join(&startup), LOGIN)));
     out.extend(env("ProgramData").map(|p| (p.join(&startup), LOGIN)));
     if let Some(c) = config {

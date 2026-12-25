@@ -47,6 +47,10 @@ fn mcp() -> ExitCode {
             std::env::set_var("FUNDACAD_ENGINE_CMD", format!("\"{}\" --engine", exe.display()));
         }
     }
+    // Handed on in the environment, as the server may run from a shadow copy with no `portable` file beside it.
+    if let (Some(_), Some(dir)) = (crate::settings::portable_root(), crate::settings::config_dir()) {
+        std::env::set_var(crate::settings::DIR_ENV, dir);
+    }
     match fundacad_mcp::run_stdio() {
         Ok(()) => ExitCode::SUCCESS,
         Err(()) => ExitCode::FAILURE,

@@ -12,8 +12,11 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::{manifest, package};
+use crate::diag::update::Channel;
 
-pub const DEFAULT_INDEX: &str =
+const STABLE_INDEX: &str = "https://github.com/Paraxdev/FundaCAD/releases/latest/download/fundacad-2-plugins.json";
+const RC_INDEX: &str = "https://github.com/Paraxdev/FundaCAD/releases/download/v2-rc/fundacad-2-plugins.json";
+const DEVELOP_INDEX: &str =
     "https://github.com/Paraxdev/FundaCAD/releases/download/v2-experimental/fundacad-2-plugins.json";
 pub const INDEX_KEY: &str = "pluginIndexUrl";
 pub const SCHEMA: u64 = 1;
@@ -131,8 +134,25 @@ pub fn matches(e: &Entry, query: &str) -> bool {
     query.to_lowercase().split_whitespace().all(|w| hay.contains(w))
 }
 
+/// The list of the release a build of `version` came from, so it names plugins that build can run.
+fn index_for(version: &str) -> &'static str {
+    match Channel::of_version(version) {
+        Channel::Stable => STABLE_INDEX,
+        Channel::Rc => RC_INDEX,
+        Channel::Develop => DEVELOP_INDEX,
+    }
+}
+
+pub fn default_index() -> &'static str {
+    index_for(crate::diag::updater::VERSION)
+}
+
+fn index_or(own: Option<String>, default: &str) -> String {
+    own.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| default.into())
+}
+
 pub fn index_url() -> String {
-    crate::settings::read::<String>(INDEX_KEY).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| DEFAULT_INDEX.into())
+    index_or(crate::settings::read::<String>(INDEX_KEY), default_index())
 }
 
 /// A local path for `file://` addresses and plain paths, None for http and https.

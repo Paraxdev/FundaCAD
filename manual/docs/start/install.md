@@ -1,17 +1,25 @@
 # Install
 
-FundaCAD 2 is early and experimental. Its files are on the [v2-experimental release](https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental), which is rebuilt as changes land. Some features are still missing or broken, so keep backups of your parts. There is no account to make.
+FundaCAD 2 is early and experimental. Some features are still missing or broken, so keep backups of your parts. There is no account to make.
 
 The builds are not code signed, so each system warns you once.
 
 Want something settled? [FundaCAD 1](#fundacad-1) stays the stable choice, and both can sit on one computer.
+
+## Download
+
+1. **Stable**: there is no finished FundaCAD 2 version yet. A finished version gets its own release named after it, such as `v2.0.0`, on the [releases page](https://github.com/Paraxdev/fundacad/releases).
+2. **Release Candidate**: there is no release candidate yet. Each one gets its own release, such as `v2.0.0-rc.1`, on the same page.
+3. **Develop**: the [v2-experimental release](https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental), rebuilt as changes land. This is the one to take today.
+
+The file names below are the same in all three.
 
 ## Windows
 
 1. Run `fundacad-2-experimental-windows-x64-setup.exe`. It installs for your user only, no admin rights needed.
 2. When Windows protects your PC, click More info, then Run anyway.
 
-The installer adds a Start menu entry and an uninstaller, and opens `.funda`, `.fundacad`, `.fundab` and `.fplugin` files with FundaCAD 2.
+The installer adds a Start menu entry and an uninstaller, and opens `.funda`, `.fundacad`, `.fundab` and `.fplugin` files with FundaCAD 2. If you give `.funda` or `.fundab` files to another app later, updates leave that choice alone.
 
 The other Windows files:
 
@@ -61,7 +69,7 @@ Preferences > Updates sets when and where FundaCAD looks:
 
 1. **Check for updates automatically** is on to start with. Off, nothing is sent until you choose Help > Check for Updates….
 2. **Check** picks Every launch, Daily or Weekly. Daily is the default.
-3. **Channel** picks Stable or Develop. Develop is the experimental FundaCAD 2 build, and an experimental build starts on it. Going back to Stable can install an older version.
+3. **Channel** picks Stable, Release Candidate or Develop. A build starts on the channel it came from. Stable gets finished versions only. Release Candidate gets the next version early for testing, then the finished version. Develop gets every new build first, and some things in it may not work yet. Changing the channel can install an older version.
 4. **Check now** looks at once, and the page says when it last looked.
 
 The installer, the portable exe, the AppImage and the Mac app update themselves. The zip, the tar.gz, the `.deb`, the `.rpm` and the Flatpak do not: install the newer file over the old one, or update through Flatpak or your package manager. Their Updates page says so.
@@ -88,4 +96,13 @@ The log is `fundacad.log`. [Report a problem](report.md) attaches its end, with 
 
 FundaCAD 1 is the stable release, [v1.0.739](https://github.com/Paraxdev/fundacad/releases/tag/v1.0.739), and stays downloadable. Its files start with `FundaCAD-`, for example `FundaCAD-windows-x64-setup.exe`, `FundaCAD-macos-arm64.dmg` and `FundaCAD-linux-x86_64.flatpak`.
 
-Documents saved in FundaCAD 1 open in FundaCAD 2 as they are, and FundaCAD 2 saves the same `.funda` files.
+FundaCAD 2 installs beside FundaCAD 1 and does not update or remove it. Settings, shortcuts, themes and plugins are not taken over, so set them again in FundaCAD 2 and install its own plugins.
+
+Documents saved in FundaCAD 1 open in FundaCAD 2 as they are, and FundaCAD 2 saves the same `.funda` files. A part saved in FundaCAD 2 can come out different in FundaCAD 1, which ignores these four options without a message:
+
+1. A face with fillets or chamfers around it, [dragged with no tool open](../model/drag.md). FundaCAD 2 moves the fillets and chamfers along with the face.
+2. Offset in [Split Body](../model/split.md).
+3. Symmetric in the sketch's [Rect Pattern](../sketch/patterns.md).
+4. Symmetric in the sketch's [Circular Pat.](../sketch/patterns.md)
+
+Keep a copy of every part you use in both versions.

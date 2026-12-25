@@ -232,7 +232,7 @@ fn ui_do_save_as_follows_the_doc_save_rules_before_the_harness_is_asked() {
     } else {
         xdg.clone()
     }
-    .join(fundacad_mcp::app_session::APP_IDENTIFIER);
+    .join(fundacad_core::app_folder::APP_DIR);
     let (parts, recovery) = (work.path().join("parts"), data.join("recovery"));
     std::fs::create_dir_all(&parts).unwrap();
     std::fs::create_dir_all(&recovery).unwrap();
@@ -240,7 +240,7 @@ fn ui_do_save_as_follows_the_doc_save_rules_before_the_harness_is_asked() {
     std::fs::write(&notes, "my notes, not a model").unwrap();
     let s = |p: &Path| p.to_string_lossy().replace('\\', "/");
     let (h, r, x) = (s(&home), s(&roam), s(&xdg));
-    let mut mcp = standalone(&[("USERPROFILE", &h), ("HOME", &h), ("APPDATA", &r), ("XDG_DATA_HOME", &x)]);
+    let mut mcp = standalone(&[("USERPROFILE", &h), ("HOME", &h), ("APPDATA", &r), ("XDG_CONFIG_HOME", &x)]);
     let save = |p: &Path, overwrite: bool| json!({"steps": [{"do": "save_as", "path": s(p), "overwrite": overwrite}]});
     for (path, why) in [
         (parts.join("a.txt"), "writes only .funda"),
@@ -270,7 +270,7 @@ fn ui_open_record_follows_the_save_rules_before_the_harness_is_asked() {
     } else {
         xdg.clone()
     }
-    .join(fundacad_mcp::app_session::APP_IDENTIFIER);
+    .join(fundacad_core::app_folder::APP_DIR);
     let (scripts, recovery) = (work.path().join("scripts"), data.join("recovery"));
     std::fs::create_dir_all(&scripts).unwrap();
     std::fs::create_dir_all(&recovery).unwrap();
@@ -280,7 +280,7 @@ fn ui_open_record_follows_the_save_rules_before_the_harness_is_asked() {
     std::fs::write(&earlier, "# Recorded by fundacad-harness 0.1.0, driver api 1\n").unwrap();
     let s = |p: &Path| p.to_string_lossy().replace('\\', "/");
     let (h, r, x) = (s(&home), s(&roam), s(&xdg));
-    let mut mcp = standalone(&[("USERPROFILE", &h), ("HOME", &h), ("APPDATA", &r), ("XDG_DATA_HOME", &x)]);
+    let mut mcp = standalone(&[("USERPROFILE", &h), ("HOME", &h), ("APPDATA", &r), ("XDG_CONFIG_HOME", &x)]);
     for (path, why) in [
         (scripts.join("steps.txt"), "writes only .py"),
         (mine.clone(), "already holds a file"),

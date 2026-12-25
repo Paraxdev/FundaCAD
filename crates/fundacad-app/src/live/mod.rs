@@ -266,9 +266,10 @@ fn tick(cx: &mut App) {
         let gate = live.generation.clone();
         let mine = *gate.lock().unwrap_or_else(|p| p.into_inner());
         std::thread::spawn(move || {
-            let started = live_engine()
-                .map(crate::plugins::worker)
-                .and_then(|engine| host::Host::start(engine, session_file::path(), shared, &gate, mine));
+            let started = live_engine().map(crate::plugins::worker).and_then(|engine| {
+                let file = session_file::path().ok_or("the system names no folder for its session file")?;
+                host::Host::start(engine, file, shared, &gate, mine)
+            });
             // A host nobody waits for any more is dropped here, which removes the file it wrote.
             let _ = tx.send(started);
         });
