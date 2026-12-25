@@ -4245,7 +4245,7 @@
   "viewMode.blocked.selfCheck": "このグラフィックカードはパストレースのテストシーンを正しく描画できなかったため、パストレースはオフです",
   "viewMode.blocked.standIn": "グラフィックドライバーが応答しないため、CPU を準備しています。何分もかかることがあります。グラフィックカードが使えるようになると切り替わります",
   "viewMode.blocked.then": "{first}{then}",
-  "viewMode.blocked.warmUp": "CPU でのパストレースの準備が 30 分以内に終わりませんでした。パストレースを選ぶと再試行します",
+  "viewMode.blocked.warmUp": "CPU でパストレースを準備できませんでした。パストレースを選ぶと再試行します",
   "viewport.chip.added": "{feature} を追加、{mm, number} mm",
   "viewport.chip.edited": "{what} {from, number} → {to, number} mm",
   "viewport.chip.noDirect": "このドラッグには切り替え先の直接編集がありません",

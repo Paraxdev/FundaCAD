@@ -231,12 +231,19 @@ fn make_ready(cpu: bool) -> Result<Tracer, Fail> {
 }
 
 fn warm(t: &mut Tracer) -> Result<(), Fail> {
-    let took = t.warm_up(CPU_WARM_LIMIT).map_err(|e| {
-        let minutes = CPU_WARM_LIMIT.as_secs() / 60;
-        Fail::WarmUp(format!("the software adapter did not compile the kernels within {minutes} minutes, {e}"))
-    })?;
+    let started = Instant::now();
+    let took = t.warm_up(CPU_WARM_LIMIT).map_err(|e| Fail::WarmUp(not_warm(&e, started.elapsed(), CPU_WARM_LIMIT)))?;
     log::info!("tracer: the software adapter compiled its kernels in {:.0} s", took.as_secs_f64());
     Ok(())
+}
+
+/// Why the kernels are not ready: the wait ran out, or the adapter failed with `e` before that.
+fn not_warm(e: &str, took: Duration, limit: Duration) -> String {
+    if took >= limit {
+        format!("the software adapter did not compile the kernels within {} minutes", limit.as_secs() / 60)
+    } else {
+        format!("the software adapter could not compile the kernels, {e}")
+    }
 }
 
 /// Traced on `t` itself, which needs no second device. A software tracer's pass is remembered for its adapter,

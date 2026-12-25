@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use super::start::{Fail, Limits as StartLimits, Step};
 use super::{
-    avail, create, feed, serve, Avail, Cmd, Denoising, Finish, Frame, Loop, Refusal, Run, Shared, CREATE_LIMIT,
-    SLICE_GAP,
+    avail, create, feed, not_warm, serve, Avail, Cmd, Denoising, Finish, Frame, Loop, Refusal, Run, Shared,
+    CREATE_LIMIT, SLICE_GAP,
 };
 use crate::viewport::trace::limits::{Limits, Side};
 use crate::viewport::trace::prefs::{Denoise, TracerPref};
@@ -260,6 +260,15 @@ fn the_thread_answers_while_a_driver_hangs_and_starts_again_when_asked() {
     assert!(asked.try_recv().is_err(), "both adapters are asked already");
     drop(tx);
     run.join().unwrap();
+}
+
+#[test]
+fn a_failed_warm_up_names_the_limit_only_once_it_ran_out() {
+    let (limit, broken) = (Duration::from_secs(1800), "the shader did not compile");
+    let late = not_warm("the GPU did not finish a frame within 1800 s", limit, limit);
+    assert_eq!(late, "the software adapter did not compile the kernels within 30 minutes");
+    let early = not_warm(broken, limit - Duration::from_millis(1), limit);
+    assert_eq!(early, "the software adapter could not compile the kernels, the shader did not compile");
 }
 
 #[test]

@@ -4245,7 +4245,7 @@
   "viewMode.blocked.selfCheck": "Esta tarjeta gráfica dibujó mal la escena de prueba del trazado de trayectorias, así que el trazado de trayectorias está desactivado",
   "viewMode.blocked.standIn": "El controlador gráfico no ha respondido, así que se prepara la CPU, lo que puede tardar muchos minutos. La tarjeta gráfica toma el relevo en cuanto pueda",
   "viewMode.blocked.then": "{first} {then}",
-  "viewMode.blocked.warmUp": "El trazado de trayectorias en la CPU no estuvo listo tras 30 minutos. Elige Trazado de trayectorias para volver a intentarlo",
+  "viewMode.blocked.warmUp": "No se pudo preparar el trazado de trayectorias en la CPU. Elige Trazado de trayectorias para volver a intentarlo",
   "viewport.chip.added": "{feature} añadido, {mm, number} mm",
   "viewport.chip.edited": "{what} de {from, number} a {to, number} mm",
   "viewport.chip.noDirect": "este arrastre no tiene edición directa a la que cambiar",

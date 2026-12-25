@@ -4245,7 +4245,7 @@
   "viewMode.blocked.selfCheck": "Cette carte graphique a mal dessiné la scène de test du tracé de chemins, le tracé de chemins est donc désactivé",
   "viewMode.blocked.standIn": "Le pilote graphique n'a pas répondu, le processeur se prépare donc, ce qui peut prendre de nombreuses minutes. La carte graphique prend le relais dès que possible",
   "viewMode.blocked.then": "{first} {then}",
-  "viewMode.blocked.warmUp": "Le tracé de chemins sur le processeur n'était pas prêt après 30 minutes. Choisissez Tracé de chemins pour réessayer",
+  "viewMode.blocked.warmUp": "Le tracé de chemins n'a pas pu se préparer sur le processeur. Choisissez Tracé de chemins pour réessayer",
   "viewport.chip.added": "{feature} ajouté, {mm, number} mm",
   "viewport.chip.edited": "{what} de {from, number} à {to, number} mm",
   "viewport.chip.noDirect": "ce glissement n'a pas d'édition directe vers laquelle basculer",

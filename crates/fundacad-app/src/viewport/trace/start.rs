@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fail {
     Refused(Refusal),
-    /// The software adapter did not compile its kernels in time.
+    /// The software adapter did not get its kernels ready.
     WarmUp(String),
 }
 

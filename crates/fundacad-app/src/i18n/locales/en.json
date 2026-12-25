@@ -4245,7 +4245,7 @@
   "viewMode.blocked.selfCheck": "This graphics card drew the path tracer's test scene wrong, so path tracing is off",
   "viewMode.blocked.standIn": "The graphics driver has not answered, so the CPU is getting ready, which can take many minutes. The graphics card takes over once it can",
   "viewMode.blocked.then": "{first} {then}",
-  "viewMode.blocked.warmUp": "Path tracing on the CPU was not ready after 30 minutes. Choose Path traced to try again",
+  "viewMode.blocked.warmUp": "Path tracing could not get ready on the CPU. Choose Path traced to try again",
   "viewport.chip.added": "Added {feature}, {mm, number} mm",
   "viewport.chip.edited": "{what} {from, number} to {to, number} mm",
   "viewport.chip.noDirect": "this drag has no direct edit to flip to",

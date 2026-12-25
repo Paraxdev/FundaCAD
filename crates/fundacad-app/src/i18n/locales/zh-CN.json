@@ -4245,7 +4245,7 @@
   "viewMode.blocked.selfCheck": "此显卡未能正确绘制路径追踪的测试场景，因此路径追踪已关闭",
   "viewMode.blocked.standIn": "显卡驱动没有响应，因此正在准备 CPU，可能需要很多分钟。显卡可用后会自动接替",
   "viewMode.blocked.then": "{first}{then}",
-  "viewMode.blocked.warmUp": "CPU 上的路径追踪在 30 分钟内未能准备好。选择路径追踪可重试",
+  "viewMode.blocked.warmUp": "无法在 CPU 上准备好路径追踪。选择路径追踪可重试",
   "viewport.chip.added": "已添加 {feature}，{mm, number} mm",
   "viewport.chip.edited": "{what} 从 {from, number} 到 {to, number} mm",
   "viewport.chip.noDirect": "此拖动没有可切换的直接编辑",

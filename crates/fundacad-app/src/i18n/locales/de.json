@@ -4245,7 +4245,7 @@
   "viewMode.blocked.selfCheck": "Diese Grafikkarte hat die Testszene der Pfadverfolgung falsch gezeichnet, daher ist die Pfadverfolgung aus",
   "viewMode.blocked.standIn": "Der Grafiktreiber antwortet nicht, daher wird die CPU vorbereitet, was viele Minuten dauern kann. Die Grafikkarte übernimmt, sobald sie bereit ist",
   "viewMode.blocked.then": "{first} {then}",
-  "viewMode.blocked.warmUp": "Die Pfadverfolgung auf der CPU war nach 30 Minuten nicht bereit. Wähle Pfadverfolgung, um es erneut zu versuchen",
+  "viewMode.blocked.warmUp": "Die Pfadverfolgung konnte auf der CPU nicht vorbereitet werden. Wähle Pfadverfolgung, um es erneut zu versuchen",
   "viewport.chip.added": "{feature} hinzugefügt, {mm, number} mm",
   "viewport.chip.edited": "{what} {from, number} auf {to, number} mm",
   "viewport.chip.noDirect": "dieser Zug hat keine direkte Bearbeitung zum Umschalten",
