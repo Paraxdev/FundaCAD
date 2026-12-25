@@ -506,6 +506,19 @@ fn a_check_running_across_a_channel_change_asks_the_new_channel() {
             assert_eq!(state.phase, updater::Phase::Idle);
         });
     }
+    // The offer of a channel no longer picked, taken from a toast that is still on screen.
+    let version = "9.9.8".to_string();
+    let left_over = update::Release { version, channel: Channel::Stable, downgrade: false, asset: None };
+    cx.update(|_, cx| {
+        cx.default_global::<updater::State>().found = None;
+        updater::start_install(left_over, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.opened_url(), None, "nothing of the old channel is fetched");
+    cx.update(|_, cx| {
+        let found = updater::state(cx).and_then(|s| s.found.as_ref()).map(|r| (r.channel, r.version.as_str()));
+        assert_eq!(found, Some((Channel::Rc, "9.9.9")));
+    });
     std::env::remove_var(update::FEED_ENV);
     let _ = std::fs::remove_file(feed);
 }

@@ -246,6 +246,11 @@ pub fn fail_toast(fail: &Fail) -> Toast {
 
 /// Downloads and checks `release`, asks about unsaved work, installs it and starts the new version.
 pub fn start_install(release: Release, cx: &mut App) {
+    // An offer can stay on screen after another channel was picked.
+    if release.channel != channel(cx) {
+        check_now(cx);
+        return;
+    }
     let (Ok(target), Some(asset)) = (install::detect(), release.asset.clone()) else {
         cx.open_url(update::DOWNLOAD_URL);
         return;
