@@ -18,7 +18,8 @@ pub(super) fn claim(view: Entity<Viewport>, hitbox: Hitbox, window: &mut Window)
             return;
         }
         match e.phase {
-            TouchPhase::Started if hitbox.is_hovered(window) => {
+            // Note: is_hovered says no after a key until the mouse moves, and a finger sends no move before this.
+            TouchPhase::Started if hitbox.is_hovered_at(e.start_position, window) => {
                 window.prevent_default();
                 view.update(cx, |v, _| v.touched = Some(e.start_position));
             }

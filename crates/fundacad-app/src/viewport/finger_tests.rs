@@ -148,6 +148,23 @@ fn pushing(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> bool {
 }
 
 #[gpui::test]
+fn a_finger_orbits_right_after_a_key(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    show_box(&v, cx);
+    let at = beside(&v, cx);
+    let mut hand = Hand::new();
+    for key in [None, Some("escape"), Some("f13")] {
+        if let Some(key) = key {
+            cx.simulate_keystrokes(key);
+        }
+        hand.pull(cx, at, point(px(80.), px(40.)));
+        let is = (orbiting(&v, cx), boxing(&v, cx));
+        hand.up(cx, 1, at + point(px(80.), px(40.)));
+        assert_eq!(is, (true, false), "{key:?}");
+    }
+}
+
+#[gpui::test]
 fn the_rail_claims_a_finger_only_with_tools_out_of_sight(app: &mut TestAppContext) {
     let Some((_files, v, cx)) = open(app, None) else { return };
     show_box(&v, cx);
