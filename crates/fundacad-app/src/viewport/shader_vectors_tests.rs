@@ -166,6 +166,24 @@ fn a_normal_map_draws_without_a_vector_step() {
 }
 
 #[test]
+fn a_switch_of_vectors_holds_three_numbers_for_each_input_without_a_wire() {
+    let nodes = json!([
+        {"id": "x", "type": "combine", "params": {"x": 0.1, "y": 0.2, "z": 0.3}},
+        {"id": "s", "type": "switch", "in": {"i1": "x"},
+         "params": {"kind": "asVector", "pick": 2, "i2X": 0.4, "i2Y": 0.5, "i2Z": 0.6}}
+    ]);
+    assert_eq!(known(nodes.clone(), "s"), [0.4, 0.5, 0.6]);
+    let mut g = graph(nodes, "baseColor", "s");
+    let shown = |g: &Graph| {
+        let n = g.node("s").unwrap();
+        n.spec().unwrap().params.iter().map(|p| p.0).filter(|k| n.shows(k)).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&g), ["kind", "count", "i2X", "i2Y", "i2Z"]);
+    g.set_param("s", "kind", json!("asValue"));
+    assert_eq!(shown(&g), ["kind", "count"]);
+}
+
+#[test]
 fn a_wire_past_the_count_of_a_switch_blocks_no_link_and_goes_when_it_would_close_a_loop() {
     let nodes = json!([
         {"id": "m", "type": "mapping"},

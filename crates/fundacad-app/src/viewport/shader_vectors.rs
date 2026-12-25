@@ -110,7 +110,7 @@ impl<'a> Compiler<'a> {
     pub(super) fn unplugged(&mut self, n: &Node, key: &str) -> Option<V> {
         let Some(input) = n.input(key) else { return self.konst([0.0; 4]) };
         match (input.socket, n.kind.as_str()) {
-            (Socket::Vector, "vectormath") => {
+            (Socket::Vector, "vectormath" | "switch") => {
                 let [x, y, z] = three(n, key);
                 self.konst([x, y, z, 1.0])
             }

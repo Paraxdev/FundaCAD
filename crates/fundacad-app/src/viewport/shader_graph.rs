@@ -177,6 +177,25 @@ pub const UNPLUGGED: u32 = 0x808080;
 const fn along(key: &'static str) -> (&'static str, Param) {
     (key, Param::Float { lo: -250.0, hi: 250.0, default: 0.0 })
 }
+/// The three numbers of each vector input of the Switch.
+const SWITCH_VECTORS: [[&str; 3]; 6] = [
+    ["i1X", "i1Y", "i1Z"],
+    ["i2X", "i2Y", "i2Z"],
+    ["i3X", "i3Y", "i3Z"],
+    ["i4X", "i4Y", "i4Z"],
+    ["i5X", "i5Y", "i5Z"],
+    ["i6X", "i6Y", "i6Z"],
+];
+const SWITCH: [(&str, Param); 20] = {
+    let mut out = [("kind", Param::Choice(&SWITCH_KINDS)); 20];
+    out[1] = ("count", Param::Whole { lo: 2.0, hi: 6.0, default: 2.0 });
+    let mut i = 2;
+    while i < out.len() {
+        out[i] = along(SWITCH_VECTORS[(i - 2) / 3][(i - 2) % 3]);
+        i += 1;
+    }
+    out
+};
 const fn turn(key: &'static str) -> (&'static str, Param) {
     (key, Param::Float { lo: -3.15, hi: 3.15, default: 0.0 })
 }
@@ -358,7 +377,7 @@ pub const SPECS: [Spec; 25] = [
             float("i5", 0.0, 1.0, 0.0),
             float("i6", 0.0, 1.0, 0.0),
         ],
-        params: &[("kind", Param::Choice(&SWITCH_KINDS)), ("count", Param::Whole { lo: 2.0, hi: 6.0, default: 2.0 })],
+        params: &SWITCH,
     },
 ];
 
@@ -564,6 +583,9 @@ impl Node {
             ("noise", "gain") => matches!(self.choice("kind"), "ridged" | "hybrid"),
             ("vectormath", k) if k.starts_with(['a', 'b']) => {
                 self.input(&k[..1]).is_some() && !self.links.contains_key(&k[..1])
+            }
+            ("switch", k) if k.starts_with('i') => {
+                self.input(&k[..2]).is_some_and(|i| i.socket == Socket::Vector) && !self.links.contains_key(&k[..2])
             }
             ("picture", "axis") => self.choice("projection") != "box",
             ("picture", "blend") => matches!(self.choice("projection"), "box" | "cylinder"),
