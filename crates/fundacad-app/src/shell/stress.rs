@@ -729,6 +729,7 @@ impl Render for StressPanel {
             }
         });
         let card = solid_card(t)
+            .debug_selector(|| "stress-panel".into())
             .bg(t.float_bg_solid)
             .w(px(width))
             .max_h(px(room.max(160.)))

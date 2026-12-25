@@ -35,6 +35,7 @@ impl StressPanel {
             col = col.child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap(px(S_2))
@@ -45,9 +46,17 @@ impl StressPanel {
                     .rounded(px(R_XS))
                     .squircle()
                     .bg(warn.alpha(0.08))
-                    .child(text(t, FS_SMALL).flex_1().text_color(warn.mix(0.6, t.text)).child(words))
+                    .child(
+                        text(t, FS_SMALL)
+                            .flex_1()
+                            .flex_basis(px(160.))
+                            .min_w_0()
+                            .text_color(warn.mix(0.6, t.text))
+                            .child(words),
+                    )
                     .child(
                         action(t, "stress-rerun", "sync", crate::i18n::t("stress.results.runAgain"), true)
+                            .ml_auto()
                             .when(self.running, |d| d.opacity(0.45))
                             .when(!self.running, |d| d.on_click(cx.listener(|this, _, _, cx| this.run(cx)))),
                     ),
