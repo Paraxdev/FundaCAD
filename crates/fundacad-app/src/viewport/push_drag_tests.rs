@@ -16,6 +16,8 @@ use crate::viewport::Viewport;
 mod feel;
 #[path = "next_pull_tests.rs"]
 mod next_pull;
+#[path = "round_now_tests.rs"]
+mod round_now;
 
 struct Bench<'a> {
     v: Entity<Viewport>,

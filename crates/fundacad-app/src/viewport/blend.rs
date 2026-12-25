@@ -162,6 +162,20 @@ impl Blend {
         self.signed
     }
 
+    /// The feature and the sharp edges it rounds, None while the model is on its way back to before it.
+    pub(super) fn drawn_here(&self) -> Option<(&str, Vec<Vec<Vec3>>)> {
+        let lines = match &self.edit {
+            Some(e) if e.rollback.is_some() => return None,
+            Some(e) => &e.ghost,
+            None => &self.lines,
+        };
+        Some((&self.id, if lines.len() == self.edges.len() { lines.clone() } else { Vec::new() }))
+    }
+
+    pub(super) fn before(&self) -> &Doc {
+        &self.before
+    }
+
     pub(super) fn is_released(&self) -> bool {
         self.released
     }
@@ -795,6 +809,7 @@ impl Viewport {
             Ok(None) => {}
             Err(e) => self.refuse(e, cx),
         }
+        self.round_sync();
         cx.notify();
     }
 
@@ -1123,7 +1138,8 @@ impl Viewport {
         }
         if let Some(b) = self.blend.as_ref().filter(|b| b.grab.is_some() && !b.neutral()) {
             let ghost = b.edit.as_ref().map(|e| e.ghost.as_slice()).unwrap_or_default();
-            if let Some(color) = super::edge_band::band_colour(refused, self.engine_behind(), hot) {
+            if let Some(color) = super::edge_band::band_colour(refused || self.round_drawn(), self.engine_behind(), hot)
+            {
                 self.paint_band(b.lines.iter().chain(ghost), b.value(), bounds, color, window);
             }
         }

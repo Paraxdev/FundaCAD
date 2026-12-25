@@ -59,6 +59,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.repick = true;
     v.material_aim = Some((0, 3));
     v.free_picks.insert("w".into(), "h".into());
+    v.round_now = Some(round_now::RoundNow::blank("f1"));
     v.move_preview = Some(move_preview::MovePreview {
         feature: "m1".into(),
         bodies: vec!["old".into()],
@@ -184,6 +185,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         next_pull,
         free_picks,
         move_preview,
+        round_now,
         reach,
         chip,
         ambient,
@@ -257,6 +259,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("next_pull", next_pull.is_some()),
         ("free_picks", !free_picks.is_empty()),
         ("move_preview", move_preview.is_some()),
+        ("round_now", round_now.is_some()),
         ("reach", reach.is_some()),
         ("chip", chip.is_some()),
         ("ambient", ambient.computed != 0),

@@ -152,6 +152,8 @@ impl Viewport {
         });
         h.hot = true;
         self.hover = None;
+        // Here the document still has the size that is on screen.
+        self.round_sync();
         cx.notify();
         true
     }
@@ -191,6 +193,7 @@ impl Viewport {
         let Some(kind) = self.blend_handle_frame().map(|f| f.kind) else { return };
         let positive = self.handle_positive(kind);
         let done = self.run_edit(|r, d| drag_to(r, d, positive, signed), cx);
+        self.round_sync();
         if let Some(Err(why)) = done {
             self.say(why, cx);
         }
@@ -270,7 +273,7 @@ impl Viewport {
             (false, true) => hot,
             (false, false) => idle,
         };
-        let band = super::edge_band::band_colour(refused, self.engine_behind(), hot);
+        let band = super::edge_band::band_colour(refused || self.round_drawn(), self.engine_behind(), hot);
         if let Some(band) = band.filter(|_| self.blend_handle_held() && f.value > 0.0) {
             let entries = self.doc().map(|d| tools::entries(d, id, "edges")).unwrap_or_default();
             let lines: Vec<&Vec<Vec3>> = entries.iter().filter_map(|e| self.picking.ghosts.line_vec(e)).collect();

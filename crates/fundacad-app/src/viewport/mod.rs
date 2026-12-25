@@ -136,6 +136,8 @@ mod refract;
 mod renderer;
 mod resolve;
 mod round_face;
+mod round_mesh;
+mod round_now;
 mod round_pick;
 pub mod scene;
 #[cfg(test)]
@@ -414,6 +416,7 @@ pub struct Viewport {
     /// The parameter a face drag changes, by the parameter whose expression rests on more than one, as last asked.
     free_picks: std::collections::HashMap<String, String>,
     move_preview: Option<move_preview::MovePreview>,
+    round_now: Option<round_now::RoundNow>,
     reach: Option<reach::Reach>,
     chip: Option<drag_chip::DragChip>,
     ambient: ambient::Ambient,
@@ -537,6 +540,7 @@ impl Viewport {
             push: None,
             free_picks: Default::default(),
             move_preview: None,
+            round_now: None,
             reach: None,
             next_pull: None,
             chip: None,
@@ -1117,6 +1121,7 @@ impl Viewport {
             self.apply_mesh(mesh, cx);
         }
         self.next_pull_go(cx);
+        self.round_sync();
         cx.notify();
     }
 
@@ -1162,6 +1167,7 @@ impl Viewport {
         self.reach_shown(mesh.revision);
         self.move_preview = self.move_preview.take().and_then(|p| p.shown(mesh.revision));
         self.blend_reply(mesh.revision, Some(&mesh.result), cx);
+        self.round_sync();
         self.apply_projection_updates(&mesh.result, cx);
         self.profiles_built(cx);
         self.joint_built(&mesh, cx);
@@ -1675,6 +1681,7 @@ impl Viewport {
                 Err(e) => self.refuse(e, cx),
             }
         }
+        self.round_sync();
         cx.notify();
     }
 
