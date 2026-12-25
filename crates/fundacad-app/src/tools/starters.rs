@@ -137,6 +137,8 @@ pub const TOOLS: &[Tool] = &[
     t("revolve", "tool.revolve", build::revolve),
     t("loft", "tool.loft", build::loft),
     t("sweep", "tool.sweep", build::sweep),
+    t("rib", "tool.rib", super::rib::rib),
+    t("web", "tool.web", super::rib::web),
     t("hole", "tool.hole", build::hole),
     t("offset-plane", "tool.offsetPlane", |_, s| datum_plane(s, 10.0, "Offset plane")),
     t("datum-plane", "tool.datumPlane", |_, s| datum_plane(s, 0.0, "Plane")),

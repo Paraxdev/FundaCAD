@@ -11,6 +11,7 @@ mod extent;
 mod extrude;
 mod face_anchor;
 mod hole;
+mod hollow;
 pub mod import;
 mod joint;
 mod keep_blends;
@@ -22,6 +23,7 @@ mod primitives;
 pub mod regrow;
 pub mod resize;
 mod revolve;
+mod rib;
 pub mod sketch;
 mod solid_ops;
 mod split;
@@ -62,6 +64,7 @@ fn handle(ctx: &mut Ctx, f: &Feature) -> FResult {
         Feature::Sketch(s) => sketch::handle(ctx, s),
         Feature::Extrude(e) => extrude::handle(ctx, e),
         Feature::Revolve(r) => revolve::handle(ctx, r),
+        Feature::Rib(r) => rib::handle(ctx, r),
         Feature::Boolean(b) => boolean::do_boolean(ctx, b),
         Feature::Hole(h) => hole::handle(ctx, h),
         Feature::Thread(t) => thread::handle(ctx, t),

@@ -1,6 +1,7 @@
 use gpui::App;
 use serde_json::{Map, Value};
 
+use crate::i18n::t;
 use crate::plugins::Found;
 
 /// A build problem of one feature, for History to mark its step.
@@ -46,9 +47,15 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
         if reason.is_empty() || issues.iter().any(|i| i.feature_id == id && !i.warning) {
             continue;
         }
-        let coded = d.get("code").and_then(Value::as_str).is_some_and(|c| !c.is_empty());
+        let code = d.get("code").and_then(Value::as_str).unwrap_or_default();
+        let coded = !code.is_empty();
         let lossy = d.get("lossy").and_then(Value::as_bool) == Some(true) && !coded;
-        let issue = FeatureIssue { feature_id: id.to_owned(), message: reason.to_owned(), warning: true, note: true };
+        let message = match code {
+            "wallFillsHole" => t("tool.rib.fillsHole"),
+            "wallLeavesLineOut" => t("tool.rib.leavesLineOut"),
+            _ => reason.to_owned(),
+        };
+        let issue = FeatureIssue { feature_id: id.to_owned(), message, warning: true, note: true };
         match out.iter_mut().find(|(i, _)| i.feature_id == id) {
             Some(slot) if coded && slot.1 => *slot = (issue, lossy),
             Some(_) => {}

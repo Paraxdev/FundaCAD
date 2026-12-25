@@ -55,3 +55,22 @@ fn an_advisory_with_a_reason_is_a_note_and_a_failed_feature_has_none() {
     );
     assert!(of_result(json!({}).as_object().unwrap()).is_empty());
 }
+
+#[test]
+fn a_wall_note_is_said_in_every_language() {
+    let notes = [
+        ("wallFillsHole", "tool.rib.fillsHole", "The wall fills a hole it passes over"),
+        ("wallLeavesLineOut", "tool.rib.leavesLineOut", "A line has no floor under it and makes no wall"),
+    ];
+    for (code, key, english) in notes {
+        let result = json!({ "diagnostics": [{"feature_id": "f3", "reason": "From the engine.", "code": code}] });
+        let issues = of_result(result.as_object().unwrap());
+        assert_eq!(issues, [FeatureIssue { feature_id: "f3".into(), message: t(key), warning: true, note: true }]);
+        let said: std::collections::BTreeSet<String> = ["en", "de", "es", "fr", "ja", "zh-CN"]
+            .into_iter()
+            .map(|locale| crate::i18n::Catalog::new(locale, None).text(key, &[]))
+            .collect();
+        assert_eq!(said.len(), 6, "{key}");
+        assert!(said.contains(english), "{key}");
+    }
+}

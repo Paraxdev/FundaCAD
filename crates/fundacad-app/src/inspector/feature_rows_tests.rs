@@ -557,3 +557,26 @@ fn text_on_face_types_its_letters_in_a_text_row() {
     set_option(&mut d, "f2", "text", &json!("Bye")).unwrap();
     assert_eq!(feature(&d, "f2")["text"], json!("Bye"));
 }
+
+#[test]
+fn a_rib_has_its_thickness_depth_kind_side_flip_and_body() {
+    let d = doc(json!([{"id": "s1", "type": "sketch", "plane": "XZ", "entities": []},
+        {"id": "f2", "type": "rib", "kind": "web", "sketch": "s1", "thickness": 3.5, "side": "outside", "flip": true}]));
+    let r = rows(&d, "f2", &[]);
+    let number = |key: &str| {
+        r.iter().find_map(|r| match r {
+            Row::Number(n) if n.field == key => n.value,
+            _ => None,
+        })
+    };
+    assert_eq!((number("thickness"), number("depth")), (Some(3.5), Some(0.0)));
+    assert_eq!((&*choice(&r, "kind").current, &*choice(&r, "side").current), ("web", "outside"));
+    assert!(r.contains(&Row::Toggle { field: "flip", label: "field.flipDirection", on: true }), "{r:?}");
+    assert!(r.iter().any(|r| matches!(r, Row::Target { text, empty: true, .. } if text == "the body it reaches")));
+    let mut d = d;
+    let field = |key: &str| Target::Field { feature: "f2".into(), key: key.into() };
+    set_number(&mut d, &field("depth"), 12.0).unwrap();
+    assert_eq!(feature(&d, "f2")["depth"], json!(12));
+    set_number(&mut d, &field("depth"), 0.0).unwrap();
+    assert_eq!(feature(&d, "f2").get("depth"), None, "0 runs up to the part again");
+}

@@ -41,10 +41,12 @@ impl From<Result<Shape, Bad>> for Resize {
     }
 }
 
+pub(crate) use band::whole_surface;
 #[doc(hidden)]
 pub use check::checked_solid;
 #[doc(hidden)]
 pub use memo::{forget, seen, Seen};
+pub(crate) use neighbours::{all_outward, hollow, rounded_rim};
 
 /// `faces` moved `d` along their outward normal, positive adding material: one analytic curved face with its
 /// same surface siblings, or a whole closed tangent run. `follow` lets smooth neighbours of a lone face follow it.

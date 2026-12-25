@@ -167,6 +167,9 @@ fn reads_visibility(f: &Value) -> bool {
     if ty == Some("extrude") {
         return f.get("hiddenBodies").map_or(true, Value::is_null);
     }
+    if ty == Some("rib") {
+        return f.get("body").and_then(Value::as_str).map_or(true, str::is_empty);
+    }
     ty == Some("press-pull") || f.get("operation").and_then(Value::as_str).is_some_and(|op| op != "new")
 }
 

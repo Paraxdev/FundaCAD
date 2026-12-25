@@ -11,6 +11,7 @@ pub mod carry;
 mod carry_tests;
 pub mod joint;
 pub mod mechanism;
+pub mod rib;
 pub mod run;
 mod starters;
 #[cfg(test)]

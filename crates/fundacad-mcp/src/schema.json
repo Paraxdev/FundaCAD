@@ -245,6 +245,27 @@
     "operation": "new"
    }
   },
+  "rib": {
+   "summary": "A wall from an open sketch line to the part it stiffens: a rib or gusset in the sketch plane, or a web along its normal.",
+   "fields": {
+    "sketch": "the id of a sketch feature with open lines or arcs in it",
+    "kind": "\"rib\" fills WITHIN the sketch plane, from the line to the part, so the sketch cuts through the part (a gusset in an L bracket). \"web\" runs ALONG the sketch normal down to the part, so the sketch lies above a floor (a cross in an open box)",
+    "thickness": "Num, mm, greater than 0. Across the sketch plane for a rib, within it for a web",
+    "curves": "optional list of entity ids of the sketch, the lines to use; absent = every open one. Closed outlines never become a wall",
+    "side": "optional, where the thickness lies: \"center\" (default), \"inside\" or \"outside\". For a rib \"inside\" is along the sketch normal, for a web it is the left of a straight line as drawn, or the hollow of a bent one",
+    "flip": "optional bool. On its own the wall fills whichever way has a closed room; true takes the other way",
+    "depth": "optional Num, mm from the line, greater than 0; absent = up to the part. The wall still stops at the part when that comes first",
+    "body": "optional body id to join; absent = the shown body the line reaches first. Name it once more than one body exists"
+   },
+   "example": {
+    "id": "rib1",
+    "type": "rib",
+    "sketch": "sk2",
+    "kind": "rib",
+    "thickness": 3
+   },
+   "notes": "A web cross: {\"id\": \"web1\", \"type\": \"rib\", \"sketch\": \"sk3\", \"kind\": \"web\", \"curves\": [\"l1\", \"l2\"], \"thickness\": 2, \"body\": \"body1\"}. It always joins, and the body keeps its id. Ends that stop short of the part are lengthened along their tangent until they are inside it. The wall stops at the first face it lands on: a hole or pocket in that face stays empty. Traps: draw a web's lines at or below the rim of a box, a line above the rim that crosses it lands on the rim. It is refused when an end of a rib's line points past the part, when the part is open where the wall would go, and when the sketch has only closed outlines."
+  },
   "fillet": {
    "summary": "Round one or more edges.",
    "fields": {
@@ -1226,7 +1247,7 @@
     "spacing": "Num",
     "axis": "\"X\", \"Y\" or \"Z\"",
     "bodies": "optional list of body ids",
-    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
+    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
    },
    "example": {
     "id": "pln1",
@@ -1245,7 +1266,7 @@
     "axis": "\"X\", \"Y\" or \"Z\" (the world axis through the origin), a line {\"origin\":[x,y,z], \"dir\":[x,y,z]} such as the vertical line through a part's center, or {\"datum\": \"<id>\"} naming a datumAxis above this pattern (never the bare id)",
     "axisRef": "optional Selector naming what the axis follows, re-resolved every rebuild: a straight edge (its line), a round edge (its center line), a cylindrical or conical face (its axis) or a flat face (its normal through the middle of the face); is preferred over `axis`, which must then be the line {\"origin\", \"dir\"} it resolves to, the cache it falls back to",
     "bodies": "optional list of body ids",
-    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
+    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
    },
    "example": {
     "id": "pc1",
@@ -1267,7 +1288,7 @@
     "spacingX": "Num",
     "spacingY": "Num",
     "bodies": "optional list of body ids",
-    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
+    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
    },
    "example": {
     "id": "pr1",

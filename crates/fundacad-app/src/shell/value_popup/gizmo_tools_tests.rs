@@ -47,3 +47,24 @@ fn the_prompts_are_fc1s() {
         Some("Drag or type a distance · click to commit · Esc")
     );
 }
+
+#[test]
+fn a_ribs_switches_walk_its_sides_and_flip_it() {
+    let mut f = json!({"type": "rib", "thickness": 2});
+    let (fields, first) = spec("rib").unwrap();
+    assert_eq!((fields.len(), first, super::more_chips("rib")), (1, Some(ChipSpec::WallSide), &[ChipSpec::Flip][..]));
+    let mut seen = vec![chip_face(ChipSpec::WallSide, &f)];
+    for _ in 0..3 {
+        let (key, v) = chip_press(ChipSpec::WallSide, &f).unwrap();
+        f[key] = v;
+        seen.push(chip_face(ChipSpec::WallSide, &f));
+    }
+    let said: Vec<_> = seen.iter().map(|(w, lit)| (w.as_str(), *lit)).collect();
+    assert_eq!(said, [("Centered", false), ("Inside", true), ("Outside", true), ("Centered", false)]);
+    for on in [true, false] {
+        let (key, v) = chip_press(ChipSpec::Flip, &f).unwrap();
+        assert_eq!((key, &v), ("flip", &json!(on)));
+        f[key] = v;
+        assert_eq!(chip_face(ChipSpec::Flip, &f).1, on);
+    }
+}

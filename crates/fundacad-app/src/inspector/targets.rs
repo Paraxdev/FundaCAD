@@ -107,6 +107,9 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
             }
         }
         "sweep" | "loft" => const { &[ACTS_ON] },
+        "rib" => {
+            const { &[empty(row("body", "selectionTarget.actsOn", TargetKind::Body), "selectionTarget.empty.reachedBody")] }
+        }
         _ => crate::plugins::features::kind(ty).map_or(&[], |k| k.targets),
     }
 }

@@ -22,6 +22,7 @@ mod inner {
         pub fn sa_face_probe(face: &TopoDS_Shape, out: &mut [f64]) -> bool;
         pub fn sa_distance(s: &TopoDS_Shape, x: f64, y: f64, z: f64, out: &mut [f64]) -> bool;
         pub fn sa_surface_distance(face: &TopoDS_Shape, x: f64, y: f64, z: f64) -> f64;
+        pub fn sa_untrimmed(face: &TopoDS_Shape, reach: f64) -> UniquePtr<TopoDS_Shape>;
         pub fn sa_bbox_diag(s: &TopoDS_Shape) -> f64;
     }
 }

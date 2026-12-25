@@ -53,6 +53,18 @@ pub fn face(ctx: &mut Ctx, fid: &str, label: &str, sel: &Selector, fallback: Opt
     found.ok_or_else(|| missing(format!("{label}: the target face was not found")))
 }
 
+/// The eight corners of the box around `s`.
+pub fn corners(s: &Shape) -> impl Iterator<Item = DVec3> {
+    kernel::bbox(s).into_iter().flat_map(|b| {
+        (0..8usize).map(move |i| dvec3(b[(i & 1) * 3], b[1 + ((i >> 1) & 1) * 3], b[2 + ((i >> 2) & 1) * 3]))
+    })
+}
+
+/// How far the farthest corner of the shapes lies from `o` along `dir`.
+pub fn reach<'a>(shapes: impl Iterator<Item = &'a Shape>, o: DVec3, dir: DVec3) -> f64 {
+    shapes.flat_map(corners).map(|c| (c - o).dot(dir)).fold(f64::NEG_INFINITY, f64::max)
+}
+
 /// A face's centre and its normal at the middle, build123d `center()` and `normal_at()`.
 pub fn face_plane(face: &Shape) -> (DVec3, DVec3) {
     let c = FaceEnt::new(face.clone()).map_or(DVec3::ZERO, |f| f.centroid());

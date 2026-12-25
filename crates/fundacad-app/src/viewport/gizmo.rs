@@ -65,11 +65,16 @@ pub enum Kind {
     Datum,
     /// extrudeTool.ts's depth arrow off the picked areas along the sketch normal, with its taper handle beside it.
     Extrude,
+    /// A rib or web's thickness, off the middle of its line.
+    Rib,
 }
 
 impl Kind {
     pub fn along_normal(self) -> bool {
-        matches!(self, Kind::Split | Kind::Draft | Kind::OffsetFace | Kind::Shell | Kind::Datum | Kind::Extrude)
+        matches!(
+            self,
+            Kind::Split | Kind::Draft | Kind::OffsetFace | Kind::Shell | Kind::Datum | Kind::Extrude | Kind::Rib
+        )
     }
 }
 
@@ -154,6 +159,22 @@ pub struct Gizmo {
     push_rings: Vec<(Value, Option<Vec<super::sweep_outline::Ring>>)>,
     /// The swept outline this frame's depth tested pass drew, for the through pass.
     outline: Option<outline::Drawn>,
+}
+
+impl Gizmo {
+    /// Where the arrow of `kind` stands and its way, None until it was placed for `f` as it is.
+    pub(super) fn root(&self, kind: Kind, feature: &str, f: &Value) -> Option<(Vec3, Vec3)> {
+        (self.key == arrow_key(kind, feature, f)).then_some((self.pivot, self.normal))
+    }
+
+    #[cfg(test)]
+    pub(super) fn shift_root(&mut self, by: Vec3) {
+        self.pivot += by;
+    }
+}
+
+fn arrow_key(kind: Kind, feature: &str, f: &Value) -> String {
+    format!("{feature} {}", frame_key(kind, f))
 }
 
 struct Drag {
@@ -244,6 +265,7 @@ pub fn kind(f: &Value) -> Option<Kind> {
         // faceOffsetTool.ts's thicken mode, the same arrow on the thickness.
         "thicken" => (Kind::OffsetFace, &["thickness"]),
         "shell" => (Kind::Shell, &["thickness"]),
+        "rib" if f.get("sketch").is_some_and(Value::is_string) => (Kind::Rib, &["thickness"]),
         "extrude" if f.get("thin") != Some(&Value::Bool(true)) && f.get("sketch").is_some_and(Value::is_string) => {
             (Kind::Extrude, &["distance", "taper"])
         }
@@ -545,7 +567,17 @@ pub fn along(kind: Kind, f: &Value, lever: f32) -> f64 {
         Kind::Split | Kind::Datum => num(f, "offset"),
         Kind::OffsetFace | Kind::Extrude => num(f, push_key(f)),
         Kind::Draft => draft_delta(num(f, "angle"), lever),
+        Kind::Rib => num(f, "thickness") * rib_share(f),
         _ => 0.0,
+    }
+}
+
+/// How much of a rib's thickness lies on the arrow's side of the line.
+fn rib_share(f: &Value) -> f64 {
+    if tools::rib::centred(f) {
+        0.5
+    } else {
+        1.0
     }
 }
 
@@ -567,6 +599,10 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
             f[key] = json!(snap(num(start, key) + travel, step));
         }
         Kind::Shell => f["thickness"] = json!(snap(num(start, "thickness") + travel, step).max(0.0) + 0.0),
+        Kind::Rib => {
+            let v = snap(num(start, "thickness") + travel / rib_share(start), step);
+            f["thickness"] = json!(v.max(step));
+        }
         // extrudeTool.ts drags the depth free, kept to a thousandth as buildFeature writes it.
         Kind::Extrude => f["distance"] = json!(((num(start, "distance") + travel) * 1000.0).round() / 1000.0 + 0.0),
         Kind::Datum => f["offset"] = json!(snap(num(start, "offset") + travel, step)),
@@ -694,6 +730,7 @@ pub fn frame_key(kind: Kind, f: &Value) -> String {
         Kind::Split => format!("{} {} {}", get("plane"), get("bodies"), get("body")),
         Kind::Datum => format!("{} {} {}", get("plane"), get("shiftX"), get("shiftY")),
         Kind::Extrude => format!("{} {}", get("sketch"), get("regions")),
+        Kind::Rib => format!("{} {} {} {}", get("sketch"), get("curves"), get("kind"), get("side")),
         _ => first_face(f).map_or_else(String::new, Value::to_string),
     }
 }
@@ -773,7 +810,7 @@ impl Viewport {
         let f = self.live_feature(&tool.feature)?;
         let kind = arrow_kind(&f, self.round_push())?;
         if kind.along_normal() {
-            let key = format!("{} {}", tool.feature, frame_key(kind, &f));
+            let key = arrow_key(kind, &tool.feature, &f);
             let axis = f.get("axis").and_then(Value::as_str).unwrap_or("Z").to_string();
             if self.gizmo.drag.is_none() {
                 if key != self.gizmo.key {
@@ -829,6 +866,9 @@ impl Viewport {
         }
         if kind == Kind::Extrude {
             return extrude_frame(self.doc()?, f);
+        }
+        if kind == Kind::Rib {
+            return tools::rib::frame(self.doc()?, f);
         }
         if kind == Kind::Split {
             let (o, n) = split_plane(f)?;

@@ -103,7 +103,7 @@ impl Adjacency {
 }
 
 /// `_remove_features`: the healed shape, or `None`, and the alert keys.
-fn remove_features(shape: &Shape, faces: &[Shape]) -> (Option<Shape>, Vec<String>) {
+pub(super) fn remove_features(shape: &Shape, faces: &[Shape]) -> (Option<Shape>, Vec<String>) {
     let faces: Vec<_> = faces.iter().filter_map(Shape::as_face).collect();
     let refs: Vec<_> = faces.iter().collect();
     let keys = |lines: &[String]| -> Vec<String> {

@@ -517,6 +517,32 @@ pub fn combine(
     }
 }
 
+/// Fuses `parts` that already lie against the body, which keeps its id. False when they do not touch it.
+/// `combine` takes a tool that shares no volume with the body for one the kernel failed to merge, so not that.
+pub(super) fn join_flush(ctx: &mut Ctx, feature_id: &str, index: usize, parts: &[Shape]) -> FResult<bool> {
+    let [first, rest @ ..] = parts else { return Ok(false) };
+    let tool = if rest.is_empty() {
+        first.clone()
+    } else {
+        kernel::serial_bool(first, &rest.iter().collect::<Vec<_>>(), BoolKind::Fuse)?
+    };
+    let body = ctx.bodies[index].shape().clone();
+    let merged = kernel::serial_bool(&body, &[&tool], BoolKind::Fuse)?;
+    if kernel::count(&merged, Kind::Solid) > kernel::count(&body, Kind::Solid) {
+        return Ok(false);
+    }
+    let (had, added) = (kernel::volume_precise(&body).abs(), kernel::volume_precise(&tool).abs());
+    if (kernel::volume_precise(&merged).abs() - had - added).abs() > noop_eps(had + added) {
+        return Err(Fail::msg(
+            "Join failed: the kernel could not merge the wall into the body, change its thickness a little",
+        ));
+    }
+    let id = ctx.bodies[index].id.clone();
+    ctx.set_shape(index, kernel::unify_body(&merged));
+    ctx.record_tool(feature_id, BoolKind::Fuse, vec![id], tool);
+    Ok(true)
+}
+
 /// `_do_boolean`: the target keeps its id, tools are consumed unless kept.
 pub fn do_boolean(ctx: &mut Ctx, f: &BooleanFeature) -> FResult {
     let op = f.operation.as_str();

@@ -79,7 +79,7 @@ pub(super) fn clipped(span: (f64, f64), body: &Shape, o: DVec3, dir: DVec3, marg
 
 /// The neighbour's whole surface as faces reaching `size` around it, so a
 /// band split along it is cut right through.
-pub(super) fn whole_surface(n: &Shape, size: f64) -> Option<Shape> {
+pub(crate) fn whole_surface(n: &Shape, size: f64) -> Option<Shape> {
     let l = size;
     let s = surf(n);
     let solid = match s {

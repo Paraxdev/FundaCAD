@@ -82,11 +82,15 @@ Hover over an underlined word anywhere in the manual to see its meaning from thi
 
 **Revolve.** Spinning a profile around an axis.
 
+**Rib.** A thin wall filled between an open sketch line and the part.
+
 **Shell.** Hollowing a body to a given wall thickness.
 
 **Sweep.** Pulling a profile along a path.
 
 **Thicken.** Giving a face a wall of its own.
+
+**Web.** Thin walls that run from sketch lines down to the part.
 
 ## Assemblies and inspecting
 

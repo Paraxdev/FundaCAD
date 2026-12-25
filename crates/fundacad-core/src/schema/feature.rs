@@ -267,6 +267,29 @@ feature_struct!(
     }
 );
 
+open_enum! {
+    pub enum RibKind { Rib = "rib", Web = "web" }
+}
+
+feature_struct!(
+    /// A wall `thickness` thick from open sketch `curves` (every open one when absent) to the part. A `rib` fills
+    /// within the sketch plane, a `web` runs along its normal.
+    Rib {
+        sketch: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] curves: Option<Vec<String>>,
+        kind: RibKind,
+        thickness: Num,
+        /// `center` (absent), `inside` or `outside`.
+        #[serde(default, skip_serializing_if = "Option::is_none")] side: Option<String>,
+        /// Away from the side the wall fills on its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")] flip: Option<bool>,
+        /// Absent means up to the part.
+        #[serde(default, skip_serializing_if = "Option::is_none")] depth: Option<Num>,
+        /// Absent means the shown body the line reaches.
+        #[serde(default, skip_serializing_if = "Option::is_none")] body: Option<String>,
+    }
+);
+
 plain_struct!(LoftProfile { sketch: String, region: Vec3 });
 
 feature_struct!(Loft {
@@ -719,6 +742,7 @@ tagged_enum! {
         Mirror(Mirror) = "mirror",
         Revolve(Revolve) = "revolve",
         Loft(Loft) = "loft",
+        Rib(Rib) = "rib",
         Sweep(Sweep) = "sweep",
         DatumPlane(DatumPlane) = "datumPlane",
         DatumPoint(DatumPoint) = "datumPoint",
@@ -766,6 +790,7 @@ macro_rules! each_known {
             Feature::Mirror($f) => $e,
             Feature::Revolve($f) => $e,
             Feature::Loft($f) => $e,
+            Feature::Rib($f) => $e,
             Feature::Sweep($f) => $e,
             Feature::DatumPlane($f) => $e,
             Feature::DatumPoint($f) => $e,
