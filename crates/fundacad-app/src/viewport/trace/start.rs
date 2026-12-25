@@ -142,6 +142,12 @@ impl<T: Send + 'static> Start<T> {
         self.goal = Some(Goal { pref: TracerPref::Auto, gpu: Some(why), cpu: None, answered: false });
     }
 
+    /// The graphics card once more behind a stand-in that traces on, which only another tracer then replaces.
+    pub fn begin_behind(&mut self, now: Instant) {
+        self.gpu.start(&self.make, false, now);
+        self.goal = Some(Goal { pref: TracerPref::Auto, gpu: None, cpu: None, answered: true });
+    }
+
     /// While neither a tracer nor a refusal came yet.
     pub fn waiting(&self) -> bool {
         self.goal.as_ref().is_some_and(|g| !g.answered)

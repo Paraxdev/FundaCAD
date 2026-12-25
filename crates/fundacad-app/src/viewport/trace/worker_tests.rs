@@ -3,14 +3,16 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::start::{Fail, Limits as StartLimits, Step};
+use super::start::{Fail, Limits as StartLimits, Made, Step};
+use super::ways::Bad;
 use super::{
-    avail, create, feed, not_warm, serve, Avail, Cmd, Denoising, Finish, Frame, Loop, Refusal, Run, Shared,
+    avail, create, feed, not_warm, serve, Avail, Cmd, Denoising, Finish, Frame, Loop, Refusal, Run, Shared, Tracer,
     CREATE_LIMIT, SLICE_GAP,
 };
 use crate::viewport::trace::limits::{Limits, Side};
 use crate::viewport::trace::prefs::{Denoise, TracerPref};
 use crate::viewport::trace::state::IDLE_DISPOSE_MS;
+use fundacad_tracer::Path as TracePath;
 
 const CAP: u32 = 1_000_000;
 const LIMIT: u32 = 30;
@@ -342,4 +344,77 @@ fn a_late_card_traces_and_takes_over_from_the_stand_in() {
     assert!(asked.try_recv().is_err(), "nothing else was made");
     drop(tx);
     run.join().unwrap();
+}
+
+/// As a card whose ray queries draw wrong.
+fn only_the_own_bvh(t: &mut Tracer) -> Result<(), Bad> {
+    if t.path() == TracePath::RayQuery {
+        Err(Bad::Drew("wrong".into()))
+    } else {
+        Ok(())
+    }
+}
+
+fn with_wrong_rays(pref: TracerPref) -> Option<Loop> {
+    match create(CREATE_LIMIT) {
+        Ok(t) if t.path() == TracePath::RayQuery => {}
+        _ => {
+            eprintln!("skipped: no ray queries");
+            return None;
+        }
+    }
+    let mut l = Loop::new(Arc::new(Shared::default()), pref);
+    l.check = only_the_own_bvh;
+    l.take(Cmd::All(vec![
+        Cmd::Size(80, 64),
+        Cmd::Camera(Default::default()),
+        Cmd::Cap(32),
+        Cmd::Mark(1),
+        Cmd::Run(Run::Trace),
+    ]));
+    Some(l)
+}
+
+fn started(l: &mut Loop, done: impl Fn(&Loop) -> bool) {
+    let until = Instant::now() + CREATE_LIMIT;
+    while !done(l) {
+        assert!(Instant::now() < until, "stuck at {:?}", avail::get());
+        l.step_start();
+        if avail::get() == Avail::Ready {
+            l.step();
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_card_whose_rays_draw_wrong_traces_with_the_own_bvh() {
+    if elsewhere("a_card_whose_rays_draw_wrong_traces_with_the_own_bvh") {
+        return;
+    }
+    let Some(mut l) = with_wrong_rays(TracerPref::Gpu) else { return };
+    l.probe();
+    started(&mut l, |l| frame(l).is_some_and(|f| f.settled));
+    let t = l.tracer.as_ref().unwrap();
+    assert_eq!((t.path(), t.on_cpu(), l.gpu_fails), (TracePath::Software, false, 0));
+    assert!(avail::take_notices().is_empty(), "nothing failed for the person");
+    assert_eq!(create(CREATE_LIMIT).unwrap().path(), TracePath::Software, "previews follow");
+}
+
+#[test]
+fn a_late_card_whose_rays_draw_wrong_comes_back_behind_the_stand_in() {
+    if elsewhere("a_late_card_whose_rays_draw_wrong_comes_back_behind_the_stand_in") {
+        return;
+    }
+    let Some(mut l) = with_wrong_rays(TracerPref::Auto) else { return };
+    let (card, stand_in) = (create(CREATE_LIMIT).unwrap(), create(CREATE_LIMIT).unwrap());
+    l.made(stand_in, Made::Cpu);
+    l.step();
+    assert!(l.tracer.is_some());
+    l.made(card, Made::Gpu);
+    assert!(l.tracer.is_some() && l.from_cpu, "the stand-in traces on");
+    assert!(!l.start.waiting());
+    started(&mut l, |l| !l.from_cpu && l.tracer.is_some());
+    assert_eq!(l.tracer.as_ref().unwrap().path(), TracePath::Software);
+    assert_eq!((avail::get(), l.use_cpu), (Avail::Ready, false));
 }

@@ -13,6 +13,7 @@ pub mod rooms;
 pub mod start;
 pub mod state;
 pub mod studio_ball;
+pub mod ways;
 pub mod worker;
 
 #[cfg(test)]
@@ -41,6 +42,8 @@ mod start_tests;
 mod state_tests;
 #[cfg(test)]
 mod studio_ball_tests;
+#[cfg(test)]
+mod ways_tests;
 
 use super::camera::Camera as ViewCamera;
 use super::scene::Scene;
