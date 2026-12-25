@@ -68,13 +68,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let mid = vec3f(0.0, 0.0, 0.37 * params.span + 1.3);
   let p = mid + vec3f(s.x, 0.0, 0.0) + along * s.y;
   let v = normalize(mid + n * (0.3 * params.span) - p);
-  // The tile's left side is an outer edge and its right side an inner one, a touch slanted.
-  let left = mid - vec3f(0.5 * params.span, 0.0, 0.0);
-  let right = mid + vec3f(0.5 * params.span, 0.0, 0.0);
-  g_outer_a = vec4f(left - along * params.span, 0.0);
-  g_outer_b = left + along * params.span;
-  g_inner_a = vec4f(right - along * params.span, 0.0);
-  g_inner_b = right + along * params.span;
+  // Slanted edges a quarter tile apart, outer and inner in turn: they stay in sight where a tile crops the square.
+  let apart = 0.5 * params.span;
+  let u = s.x - 0.3 * s.y;
+  let outer = (floor(u / apart) + 0.5) * apart;
+  let inner = round(u / apart) * apart;
+  let run = vec3f(0.3 * params.span, 0.0, 0.0) + along * params.span;
+  g_outer_a = vec4f(mid + vec3f(outer, 0.0, 0.0) - run, 0.0);
+  g_outer_b = mid + vec3f(outer, 0.0, 0.0) + run;
+  g_inner_a = vec4f(mid + vec3f(inner, 0.0, 0.0) - run, 0.0);
+  g_inner_b = mid + vec3f(inner, 0.0, 0.0) + run;
   g_flat = true;
   g_foot = params.span / f32(params.side);
   let o = graph_run(p, n, v);

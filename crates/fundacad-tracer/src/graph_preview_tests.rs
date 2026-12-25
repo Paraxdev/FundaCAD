@@ -132,7 +132,7 @@ fn the_noise_kinds_inline_the_noise_in_few_places() {
 }
 
 #[test]
-fn an_edge_preview_is_lit_on_its_own_side() {
+fn outer_and_inner_edges_take_turns_across_a_preview() {
     let Ok(p) = GraphPreview::new(None) else {
         eprintln!("no GPU, the preview render is not checked");
         return;
@@ -141,12 +141,13 @@ fn an_edge_preview_is_lit_on_its_own_side() {
         let k = [2.0, 0.5, inner, 0.0];
         let prog = [[2.0, 0.0, 0.0, 0.0], [code, 0.0, 11.0, 0.0], k, [20.0, 0.0, 0.0, 0.0], [1.0; 4]];
         let px = p.render(&prog, 16, 20.0).expect("renders");
-        (px[8 * 16 * 4], px[(8 * 16 + 15) * 4])
+        // A quarter, a half and three quarters across the middle row.
+        [3, 7, 11].map(|x| px[(8 * 16 + x) * 4])
     };
-    let (left, right) = show(40.0, 0.0);
-    assert!(left > right + 60, "outer: {left} {right}");
-    for (code, inner) in [(40.0, 1.0), (41.0, 0.0)] {
-        let (left, right) = show(code, inner);
-        assert!(right > left + 60, "{code}: {left} {right}");
+    for (code, inner, lit) in [(40.0, 0.0, [true, false, true]), (40.0, 1.0, [false, true, false])] {
+        let at = show(code, inner);
+        assert_eq!(at.map(|v| v > 150), lit, "{code} {inner}: {at:?}");
     }
+    let at = show(41.0, 0.0);
+    assert_eq!(at.map(|v| v > 150), [false, true, false], "occlusion reads the inner ones: {at:?}");
 }

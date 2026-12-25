@@ -33,6 +33,8 @@ const CONTEXT: &str = "SourcePicker";
 const COLS: usize = 3;
 const TILE_W: f32 = 118.;
 const THUMB_H: f32 = 44.;
+const MARK: f32 = 12.;
+const NAME_W: f32 = TILE_W - 2.0 * (S_1 + BORDER) - MARK - S_1;
 pub(super) const W: f32 = COLS as f32 * TILE_W + (COLS - 1) as f32 * S_1;
 const LIST_MAX: f32 = 340.;
 /// The material the sample nodes are drawn under, no library id starts so.
@@ -359,6 +361,11 @@ pub fn samples() -> Graph {
     for kind in shader_graph::addable() {
         g.add(kind, (0., 0.));
     }
+    // Wear wide enough to show on a tile.
+    for n in g.nodes.iter_mut().filter(|n| n.kind == "edge") {
+        n.params.insert("width".into(), 4.0.into());
+        n.params.insert("softness".into(), 1.0.into());
+    }
     let id = |g: &Graph, kind: &str| g.nodes.iter().find(|n| n.kind == kind).map(|n| n.id.clone());
     let (Some(noise), Some(wave)) = (id(&g, "noise"), id(&g, "wave")) else { return g };
     let work = |n: &&Node| n.spec().is_some_and(|s| ["colour", "maths"].contains(&s.group));
@@ -597,8 +604,8 @@ fn tile(t: &Theme, l: Look, tile: &Tile, k: usize, vp: &Entity<Viewport>) -> Any
         .gap(px(S_1))
         .text_size(px(FS_11))
         .text_color(fg)
-        .child(icon(&l.mark, 12., if l.current { t.accent } else { fg }))
-        .child(div().flex_1().min_w_0().truncate().child(l.name.clone()));
+        .child(icon(&l.mark, MARK, if l.current { t.accent } else { fg }))
+        .child(div().flex_1().min_w_0().line_clamp(2).child(l.name.clone()));
     let (vp, picked) = (vp.clone(), tile.clone());
     div()
         .id(SharedString::from(id))
