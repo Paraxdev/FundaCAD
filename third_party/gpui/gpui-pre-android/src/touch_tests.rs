@@ -83,11 +83,14 @@ fn a_tap_is_a_click_with_a_hover_before_and_none_after() {
     let mut s = Screen::new(Under::Plain);
     assert!(s.down(1, at(10., 10.), 0).is_empty());
     assert!(s.moved(&[(1, at(13., 12.))], 20).is_empty());
-    assert_eq!(s.up(1, at(13., 12.), 60), ["hover 10 10", "down Left 1", "up Left", "gone"]);
+    assert_eq!(
+        s.up(1, at(13., 12.), 60),
+        ["take Started", "take Cancelled", "hover 10 10", "down Left 1", "up Left", "gone"]
+    );
     s.down(1, at(12., 10.), 150);
-    assert_eq!(s.up(1, at(12., 10.), 200)[1], "down Left 2");
+    assert_eq!(s.up(1, at(12., 10.), 200)[3], "down Left 2");
     s.down(1, at(12., 10.), 2000);
-    assert_eq!(s.up(1, at(12., 10.), 2050)[1], "down Left 1");
+    assert_eq!(s.up(1, at(12., 10.), 2050)[3], "down Left 1");
 }
 
 #[test]
@@ -137,7 +140,7 @@ fn a_still_finger_is_the_right_button_once() {
     assert!(s.moved(&[(1, at(90., 30.))], 500).is_empty());
     assert!(s.up(1, at(90., 30.), 520).is_empty());
     s.down(1, at(30., 30.), 900);
-    assert_eq!(s.up(1, at(30., 30.), 950).len(), 4);
+    assert_eq!(s.up(1, at(30., 30.), 950).len(), 6);
 }
 
 #[test]
@@ -195,7 +198,7 @@ fn a_second_finger_leaves_a_tools_drag_alone() {
         assert_eq!(s.moved(&[(1, at(150., 135.))], 72).last().unwrap(), "drag 150 135");
         assert!(s.up(1, at(150., 135.), 90).contains(&"up Left".into()));
         assert!(s.down(1, at(100., 100.), 2000).is_empty());
-        assert_eq!(s.up(1, at(100., 100.), 2050)[1], "down Left 1");
+        assert_eq!(s.up(1, at(100., 100.), 2050)[3], "down Left 1");
     }
 }
 
@@ -206,5 +209,5 @@ fn a_cancelled_finger_leaves_no_button_held() {
     s.moved(&[(1, at(140., 100.))], 16);
     assert_eq!(s.act(|f, send| f.cancel(ms(20), send)), ["up Left", "gone"]);
     s.down(1, at(100., 100.), 100);
-    assert_eq!(s.up(1, at(100., 100.), 120).len(), 4);
+    assert_eq!(s.up(1, at(100., 100.), 120).len(), 6);
 }

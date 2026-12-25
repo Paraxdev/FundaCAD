@@ -293,6 +293,9 @@ impl Fingers {
                     self.finish(true, now, send);
                 } else {
                     let count = self.clicks.next(start, now);
+                    // GPUI tells a tap from a mouse by the drag offered before it, a field asks for the keyboard then.
+                    send(drag(TouchPhase::Started, start, start));
+                    send(drag(TouchPhase::Cancelled, start, start));
                     send(hover(start, None));
                     send(press(MouseButton::Left, start, count));
                     send(release(MouseButton::Left, start, count));
