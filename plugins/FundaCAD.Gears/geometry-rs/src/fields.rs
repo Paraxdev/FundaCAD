@@ -19,6 +19,12 @@ impl Fields {
         self.raw.get(key).filter(|v| !v.is_null())
     }
 
+    /// The name body `key` was given with the step, `default` in one written without the app.
+    pub fn body(&self, key: &str, default: &str) -> String {
+        let named = self.get("bodyNames").and_then(|n| n.get(key)?.as_str());
+        named.filter(|n| !n.trim().is_empty()).unwrap_or(default).to_owned()
+    }
+
     /// How many selectors a pick field holds.
     pub fn picks(&self, key: &str) -> usize {
         match self.get(key) {

@@ -1,4 +1,11 @@
 {
+  "body.gear": "Engranaje",
+  "body.innerRing": "Anillo interior",
+  "body.mate": "Engranaje compañero",
+  "body.outerRing": "Anillo exterior",
+  "body.pulley": "Polea",
+  "body.ring": "Corona",
+  "body.rollers": "Rodillos",
   "field.angle": "Giro",
   "field.autoShift": "Evitar socavado",
   "field.backlash": "Juego entre dientes",

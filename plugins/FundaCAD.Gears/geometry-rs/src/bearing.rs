@@ -13,10 +13,13 @@ pub fn build(f: &Fields) -> Result<(), String> {
     let rollers =
         b.places().map(|(x, y)| kernel::translate(&roller, (x, y, 0.0))).collect::<Result<Vec<Shape>, _>>()?;
     let rollers = kernel::compound(&rollers.iter().collect::<Vec<_>>());
-    let parts =
-        [(turned(&b.outer_ring())?, "Outer ring"), (turned(&b.inner_ring())?, "Inner ring"), (rollers, "Rollers")];
+    let parts = [
+        (turned(&b.outer_ring())?, f.body("outerRing", "Outer ring")),
+        (turned(&b.inner_ring())?, f.body("innerRing", "Inner ring")),
+        (rollers, f.body("rollers", "Rollers")),
+    ];
     for (part, name) in parts {
-        feature::add_body(&stand.put(part)?, Some(name));
+        feature::add_body(&stand.put(part)?, Some(&name));
     }
     Ok(())
 }

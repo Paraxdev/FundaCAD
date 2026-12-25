@@ -1,4 +1,11 @@
 {
+  "body.gear": "Zahnrad",
+  "body.innerRing": "Innenring",
+  "body.mate": "Gegenrad",
+  "body.outerRing": "Außenring",
+  "body.pulley": "Riemenscheibe",
+  "body.ring": "Hohlrad",
+  "body.rollers": "Rollen",
   "field.angle": "Drehung",
   "field.autoShift": "Unterschnitt vermeiden",
   "field.backlash": "Flankenspiel",

@@ -1,4 +1,11 @@
 {
+  "body.gear": "齿轮",
+  "body.innerRing": "内圈",
+  "body.mate": "配对齿轮",
+  "body.outerRing": "外圈",
+  "body.pulley": "带轮",
+  "body.ring": "内齿圈",
+  "body.rollers": "滚子",
   "field.angle": "旋转",
   "field.autoShift": "避免根切",
   "field.backlash": "齿侧间隙",

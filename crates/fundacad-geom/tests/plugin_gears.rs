@@ -560,6 +560,27 @@ fn a_tooth_count_bound_to_a_parameter_follows_it() {
 }
 
 #[isolated_test]
+fn a_part_takes_the_names_its_step_was_given_and_its_own_for_the_rest() {
+    if !built() {
+        return;
+    }
+    let names = |step: Value| {
+        let r = build_doc(json!({"parameters": {}, "bodyIds": {}, "features": [step]}));
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        r.bodies.iter().map(|b| b.name.clone()).collect::<Vec<_>>()
+    };
+    let german = json!({"gear": "Zahnrad", "ring": "Hohlrad", "mate": "  "});
+    assert_eq!(names(gear(json!({"mate": true, "bodyNames": german}))), ["Zahnrad", "Mate gear"]);
+    assert_eq!(names(gear(json!({"gear": "ring", "teeth": 45, "bodyNames": german}))), ["Hohlrad"]);
+    let pulley = |more: Value| json!({"id": "p", "type": "beltPulley", "bodyNames": more});
+    assert_eq!(names(pulley(json!({"pulley": "Riemenscheibe"}))), ["Riemenscheibe"]);
+    assert_eq!(names(pulley(json!(["Riemenscheibe"]))), ["Pulley"]);
+    let bearing = json!({"id": "b", "type": "printedBearing",
+        "bodyNames": {"outerRing": "Au\u{df}enring", "innerRing": "Innenring", "rollers": "Rollen"}});
+    assert_eq!(names(bearing), ["Au\u{df}enring", "Innenring", "Rollen"]);
+}
+
+#[isolated_test]
 fn a_gear_keeps_its_body_id_through_every_edit() {
     if !built() {
         return;

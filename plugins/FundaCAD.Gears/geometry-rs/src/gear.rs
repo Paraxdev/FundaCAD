@@ -21,9 +21,9 @@ pub fn build(f: &Fields) -> Result<(), String> {
     let cut = Cut { tooth: o.tooth, width: o.width, rim: o.rim };
 
     let (gear, name) = if o.ring {
-        (cut.ring(&pair.gear)?, "Ring gear")
+        (cut.ring(&pair.gear)?, f.body("ring", "Ring gear"))
     } else {
-        (shaft.cut(cut.solid(&pair.gear, 0.0, 0.0)?, o.width)?, "Gear")
+        (shaft.cut(cut.solid(&pair.gear, 0.0, 0.0)?, o.width)?, f.body("gear", "Gear"))
     };
     let gear = stand.put(gear)?;
     let mate = match &pair.mate {
@@ -35,9 +35,9 @@ pub fn build(f: &Fields) -> Result<(), String> {
         }
     };
     // The gear goes first with or without a mate, so its body id never changes.
-    feature::add_body(&gear, Some(name));
+    feature::add_body(&gear, Some(&name));
     if let Some(s) = mate {
-        feature::add_body(&s, Some("Mate gear"));
+        feature::add_body(&s, Some(&f.body("mate", "Mate gear")));
     }
     Ok(())
 }

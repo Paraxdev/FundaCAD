@@ -1,4 +1,11 @@
 {
+  "body.gear": "Engrenage",
+  "body.innerRing": "Bague intérieure",
+  "body.mate": "Roue conjuguée",
+  "body.outerRing": "Bague extérieure",
+  "body.pulley": "Poulie",
+  "body.ring": "Couronne",
+  "body.rollers": "Rouleaux",
   "field.angle": "Rotation",
   "field.autoShift": "Éviter l'interférence de taille",
   "field.backlash": "Jeu entre dents",

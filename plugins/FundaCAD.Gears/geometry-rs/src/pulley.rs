@@ -14,7 +14,7 @@ pub fn build(f: &Fields) -> Result<(), String> {
     let (p, shaft) = pulley_maths::read(f)?;
     let stand = Stand::read(f, "Pulley")?;
     let part = stand.put(shaft.cut(solid(&p)?, p.height())?)?;
-    feature::add_body(&part, Some("Pulley"));
+    feature::add_body(&part, Some(&f.body("pulley", "Pulley")));
     Ok(())
 }
 

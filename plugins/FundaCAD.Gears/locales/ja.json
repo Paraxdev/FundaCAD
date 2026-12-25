@@ -1,4 +1,11 @@
 {
+  "body.gear": "歯車",
+  "body.innerRing": "内輪",
+  "body.mate": "相手歯車",
+  "body.outerRing": "外輪",
+  "body.pulley": "プーリー",
+  "body.ring": "内歯車",
+  "body.rollers": "ローラー",
   "field.angle": "回転",
   "field.autoShift": "切り下げを避ける",
   "field.backlash": "バックラッシ",

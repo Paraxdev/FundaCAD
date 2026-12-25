@@ -1310,7 +1310,8 @@
     "offsetX": "optional Num, mm sideways, default 0",
     "offsetY": "optional Num, mm sideways, default 0",
     "lift": "optional Num, mm along the axis, default 0",
-    "angle": "optional Num, degrees the pulley is turned about its axis, default 0"
+    "angle": "optional Num, degrees the pulley is turned about its axis, default 0",
+    "bodyNames": "optional {key: string}, the names the app gave the new bodies in its language, keys pulley. Absent: English names. Leave it out"
    },
    "example": {
     "id": "bp1",
@@ -1348,7 +1349,8 @@
     "offsetX": "optional Num, mm sideways, default 0",
     "offsetY": "optional Num, mm sideways, default 0",
     "lift": "optional Num, mm along the axis, default 0",
-    "angle": "optional Num, degrees the gear, and its mate with it, is turned about its axis, default 0"
+    "angle": "optional Num, degrees the gear, and its mate with it, is turned about its axis, default 0",
+    "bodyNames": "optional {key: string}, the names the app gave the new bodies in its language, keys gear, ring, mate. Absent: English names. Leave it out"
    },
    "example": {
     "id": "ge1",
@@ -1375,7 +1377,8 @@
     "offsetX": "optional Num, mm sideways, default 0",
     "offsetY": "optional Num, mm sideways, default 0",
     "lift": "optional Num, mm along the axis, default 0",
-    "angle": "optional Num, degrees the bearing is turned about its axis, default 0"
+    "angle": "optional Num, degrees the bearing is turned about its axis, default 0",
+    "bodyNames": "optional {key: string}, the names the app gave the new bodies in its language, keys outerRing, innerRing, rollers. Absent: English names. Leave it out"
    },
    "example": {
     "id": "pb1",

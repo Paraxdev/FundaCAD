@@ -1,4 +1,11 @@
 {
+  "body.gear": "Gear",
+  "body.innerRing": "Inner ring",
+  "body.mate": "Mate gear",
+  "body.outerRing": "Outer ring",
+  "body.pulley": "Pulley",
+  "body.ring": "Ring gear",
+  "body.rollers": "Rollers",
   "field.angle": "Turn",
   "field.autoShift": "Avoid undercut",
   "field.backlash": "Backlash",

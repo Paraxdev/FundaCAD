@@ -18,7 +18,7 @@ mod values;
 use std::cell::RefCell;
 
 use fundacad::app::host;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use values::Values;
 
@@ -87,8 +87,29 @@ impl Saved {
     }
 }
 
+const LOCALES: [(&str, &str); 5] = [
+    ("de", include_str!("../../locales/de.json")),
+    ("es", include_str!("../../locales/es.json")),
+    ("fr", include_str!("../../locales/fr.json")),
+    ("ja", include_str!("../../locales/ja.json")),
+    ("zh-CN", include_str!("../../locales/zh-CN.json")),
+];
+
+/// The names a new step's bodies can take in `locale`, none in English, which the geometry falls back to.
+fn body_names(locale: &str, ty: &str) -> Option<Value> {
+    let keys: &[&str] = match ty {
+        "gear" => &["gear", "ring", "mate"],
+        "beltPulley" => &["pulley"],
+        _ => &["outerRing", "innerRing", "rollers"],
+    };
+    let (_, texts) = LOCALES.iter().find(|(l, _)| *l == locale)?;
+    let texts: Value = serde_json::from_str(texts).ok()?;
+    Some(keys.iter().map(|k| (k.to_string(), texts[format!("body.{k}")].clone())).collect::<Map<_, _>>().into())
+}
+
 #[derive(Default)]
 struct State {
+    locale: String,
     running: Option<Values>,
     /// The person closed the running tool's panel: arming a pick starts its view again and would bring it back.
     closed: bool,
@@ -111,7 +132,8 @@ fn settings() -> Value {
     json!({"type": "column", "id": "settings", "children": rows})
 }
 
-/// Writes the saved clearances into a step the tool just made.
+/// Writes the saved clearances and the bodies' names into a step the tool just made. The names are in the step so
+/// that the same file reads the same in every language.
 fn fill(ty: &str, values: &mut Values) {
     let mut changed = false;
     for s in SAVED.iter().filter(|s| s.types.contains(&ty)) {
@@ -121,9 +143,13 @@ fn fill(ty: &str, values: &mut Values) {
             changed = true;
         }
     }
+    if let Some(names) = STATE.with_borrow(|s| body_names(&s.locale, ty)) {
+        values.fields.insert("bodyNames".into(), names);
+        changed = true;
+    }
     if changed {
         if let Err(e) = host::tool_edit(&Value::Object(values.fields.clone()).to_string()) {
-            host::log(&format!("the saved clearances were not written: {e:?}"));
+            host::log(&format!("the new step was not filled in: {e:?}"));
         }
     }
 }
@@ -169,7 +195,8 @@ fn on_view(action: &str, value: &str) {
 struct Gears;
 
 impl Guest for Gears {
-    fn activate(_locale: String) -> Result<(), String> {
+    fn activate(locale: String) -> Result<(), String> {
+        STATE.with_borrow_mut(|s| s.locale = locale);
         for (command, label, ty, _) in TOOLS {
             host::command_register(command, label).map_err(|e| format!("{e:?}"))?;
             host::view_register(ty, false).map_err(|e| format!("{e:?}"))?;
@@ -203,6 +230,7 @@ impl Guest for Gears {
                     host::log(&format!("the setting was not kept: {e:?}"));
                 }
             }
+            Event::LocaleChanged(l) => STATE.with_borrow_mut(|s| s.locale = l),
             Event::Ui(u) if u.action == "close" => STATE.with_borrow_mut(|s| s.closed = true),
             _ => {}
         }

@@ -18,7 +18,8 @@ the card reads out the center distance, the diameters and the shift used, or
 the pulley's diameters and height, or the bearing's rollers and hole. The
 plugin's settings hold the clearances a new part starts with. Each has a
 range in which any new part still builds, whichever belt it is for, and a part
-that needs more takes it in its card.
+that needs more takes it in its card. A new step also keeps the names of its
+bodies in the app's language, in `bodyNames`.
 
 - Module and pressure angle are measured across the tooth.
 - `backlash` is the play of the pair in all, half of it on each gear.

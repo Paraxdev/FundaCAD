@@ -299,6 +299,28 @@ fn the_sizes_are_gone_while_the_hole_or_the_engine_refuses_the_part() {
 }
 
 #[test]
+fn a_new_step_names_its_bodies_in_the_user_s_language_and_a_saved_one_keeps_its_names() {
+    let german = [
+        ("gear", json!({"gear": "Zahnrad", "ring": "Hohlrad", "mate": "Gegenrad"})),
+        ("beltPulley", json!({"pulley": "Riemenscheibe"})),
+        ("printedBearing", json!({"outerRing": "Au\u{df}enring", "innerRing": "Innenring", "rollers": "Rollen"})),
+    ];
+    for (ty, names) in german {
+        let (mut l, _) = load_running(ty);
+        let start = |l: &mut Logic, new: bool| {
+            let feature = json!({"id": "n1", "values": fresh(ty, json!({}))});
+            ui(l, "view", "", "start", json!({"feature": feature, "params": {}, "first": true, "new": new})).tool_edit
+        };
+        assert_eq!(start(&mut l, true), None, "the geometry's own names are the English ones");
+        l.on_event(&Event::LocaleChanged("de".into())).unwrap();
+        assert_eq!(start(&mut l, false), None);
+        assert_eq!(start(&mut l, true), fresh(ty, json!({"bodyNames": names})).as_object().cloned());
+        l.on_event(&Event::LocaleChanged("xx".into())).unwrap();
+        assert_eq!(start(&mut l, true), None);
+    }
+}
+
+#[test]
 fn saved_clearances_go_into_a_new_step_once_and_never_into_a_reopened_one() {
     let (mut l, _) = load();
     ui(&mut l, "settings", "backlash", "change", json!(0.3));
