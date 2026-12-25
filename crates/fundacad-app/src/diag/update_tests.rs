@@ -71,11 +71,22 @@ fn an_older_version_is_offered_only_from_the_other_channel() {
     assert_eq!(got, newer("2.0.0", Channel::Stable, true, true));
     let got = judge(dev_build, Channel::Develop, Some(KEY), Some(200), &feed("2.1.0-indev.3"), "");
     assert_eq!(got, Outcome::UpToDate);
-    // FundaCAD 1's stable feed has no FundaCAD 2 file, so nothing is offered from it.
-    let fc1 = r#"{"version":"1.0.300","platforms":{"windows-x86_64":{"url":"u","signature":"s"}}}"#;
-    assert_eq!(judge(dev_build, Channel::Stable, Some(KEY), Some(200), fc1, ""), Outcome::UpToDate);
-    let stable_build = "2.0.0";
-    assert_eq!(judge(stable_build, Channel::Stable, Some(KEY), Some(200), &feed("1.9.0"), ""), Outcome::UpToDate);
+}
+
+#[test]
+fn a_fundacad_1_feed_on_stable_means_no_stable_release_yet() {
+    let fc1 = r#"{"version":"1.0.740","platforms":{"windows-x86_64":{"url":"u","signature":"s"}}}"#;
+    for current in ["2.0.0-rc.1", "2.1.0-indev.4", "2.0.0", "3.0.0"] {
+        let got = judge(current, Channel::Stable, Some(KEY), Some(200), fc1, "");
+        assert_eq!(got, Outcome::NoRelease(Channel::Stable), "{current}");
+        assert_eq!(got.message(current), "No stable release yet");
+    }
+    let got = judge("2.0.0", Channel::Stable, Some(KEY), Some(200), &feed("2.0.0"), "");
+    assert_eq!(got, Outcome::UpToDate);
+    let got = judge("3.0.0", Channel::Stable, Some(KEY), Some(200), &feed("2.9.0"), "");
+    assert_eq!(got, Outcome::UpToDate);
+    let got = judge("1.0.739", Channel::Stable, Some(KEY), Some(200), fc1, "");
+    assert!(matches!(got, Outcome::Newer(_)), "{got:?}");
 }
 
 #[test]

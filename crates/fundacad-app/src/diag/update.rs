@@ -189,6 +189,11 @@ pub fn compare(a: &str, b: &str) -> Option<Ordering> {
     })
 }
 
+/// FundaCAD 1's releases can be the Latest one of this repository too, and its versions are no channel of a later app.
+fn from_fundacad_1(version: &str, current: &str) -> bool {
+    matches!((parse(version), parse(current)), (Some(v), Some(c)) if v.core[0] < 2 && c.core[0] >= 2)
+}
+
 /// The file of a release for this install, as latest.json's `platforms` entry names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asset {
@@ -265,7 +270,9 @@ pub fn judge(
                 return Outcome::Failed("the release has no readable latest.json".into());
             };
             let order = compare(version, current);
-            if order.is_some() && channel != Channel::Develop && !channel.gives(version) {
+            let not_yet = channel != Channel::Develop && !channel.gives(version)
+                || channel == Channel::Stable && from_fundacad_1(version, current);
+            if order.is_some() && not_yet {
                 return Outcome::NoRelease(channel);
             }
             let may_go_back = !channel.gives(current);
