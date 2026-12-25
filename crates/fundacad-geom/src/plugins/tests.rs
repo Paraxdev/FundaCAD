@@ -2,7 +2,7 @@ use super::*;
 
 use std::f64::consts::PI;
 
-use super::host::types::{BooleanOp, BooleanOptions, Fuzzy};
+use super::host::types::{BooleanOp, BooleanOptions, Fuzzy, Surface};
 use super::kernel_api as k;
 use super::kernel_ext as kx;
 use crate::kernel;
@@ -263,6 +263,25 @@ fn a_face_reads_its_surface_and_stored_triangulation() {
         assert!((p[0] - 3.0 * uv[0].cos()).abs() < 1e-9 && (p[2] - uv[1]).abs() < 1e-9);
     }
     assert!(!kx::is_reversed(&cyl));
+}
+
+#[test]
+fn a_flat_face_reads_its_outward_normal_on_a_mirrored_body_too() {
+    let turned = kernel::rotated(&kernel::make_box(30.0, 20.0, 12.0).unwrap(), [25.0, -35.0, 15.0]).unwrap();
+    let block = kernel::translated(&turned, [40.0, -12.0, 9.0]).unwrap();
+    let mirrored = kernel::mirrored(&block, [3.0, 0.0, 1.0], [0.6, 0.0, 0.8]).unwrap();
+    for s in [&block, &mirrored, &kernel::mirrored(&mirrored, [0.0; 3], [0.0, 1.0, 0.0]).unwrap()] {
+        let middle = kernel::center_of_mass(s).unwrap();
+        let faces = kernel::subshapes(s, kernel::Kind::Face);
+        assert_eq!(faces.len(), 6);
+        for f in &faces {
+            let Surface::Plane(p) = k::surface(f) else { panic!("a flat face") };
+            let c = kernel::face_area_centre(f).unwrap();
+            let n = [p.normal.0, p.normal.1, p.normal.2];
+            let out: f64 = (0..3).map(|i| n[i] * (c[i + 1] - middle[i])).sum();
+            assert!([15.0, 10.0, 6.0].iter().any(|h| (out - h).abs() < 1e-6), "{n:?} points {out} outward");
+        }
+    }
 }
 
 #[test]

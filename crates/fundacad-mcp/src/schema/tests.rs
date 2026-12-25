@@ -10,9 +10,12 @@ use serde_json::Value;
 /// Types a PLUGIN owns outright (docs/PLUGINS.md): unknown to the core schema, so not in `Feature::KNOWN`.
 /// An entry claims this build ships that plugin, worth failing on if it stops being true.
 const PLUGIN_TYPES: &[&str] = &[
+    "beltPulley",
     "counterboreBridge",
     "elephantFootChamfer",
+    "gear",
     "organic",
+    "printedBearing",
     "roofBridge",
     "sacrificialLayer",
     "teardropHole",

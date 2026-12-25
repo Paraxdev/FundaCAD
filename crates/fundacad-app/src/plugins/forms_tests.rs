@@ -219,6 +219,36 @@ fn an_optional_target_never_leaves_the_form_short_and_a_hint_names_what_to_pick(
     assert!(k.form.unwrap().needs_body(), "optional bodies still need one to act on");
 }
 
+#[test]
+fn a_form_that_stands_alone_starts_with_nothing_picked_and_takes_one_picked_face() {
+    let form = |form: &str, max: u32| {
+        let json = format!(
+            r#"{{"type": "column", "id": "n", "label": "n", "form": {form}, "children": [
+            {{"type": "target", "id": "c7", "label": "x", "field": "face", "pick": "faces", "min": 0, "max": {max}}}]}}"#
+        );
+        let (tree, meta) = super::parse(&json)?;
+        build("thing", tree, meta, Strings::default())
+    };
+    let picks = vec![face("b1", 1.5), face("b1", 4.)];
+    let sel = Selection { picks: picks.clone() };
+    let one = form(r#"{"standsAlone": true}"#, 1).unwrap().form.unwrap();
+    assert!(!one.needs_body());
+    let s = one.start(&Selection::default());
+    assert!(s.need.is_empty() && s.feature.get("face").is_none(), "{s:?}");
+    let s = one.start(&sel);
+    assert!(s.need.is_empty());
+    assert_eq!(s.feature["face"], picks[0].selector().unwrap());
+    let many = form(r#"{"standsAlone": true}"#, 8).unwrap().form.unwrap().start(&sel);
+    assert_eq!(many.feature["face"], json!([picks[0].selector().unwrap(), picks[1].selector().unwrap()]));
+    let plain = form("{}", 1).unwrap().form.unwrap();
+    assert!(plain.needs_body());
+    assert_eq!(plain.start(&Selection::default()).need.len(), 1, "without the key it asks for its face");
+    let json = r#"{"type": "column", "id": "n", "label": "n", "form": {"standsAlone": true}, "children": [
+        {"type": "target", "id": "c8", "label": "x", "field": "face", "pick": "faces"}]}"#;
+    let (tree, meta) = super::parse(json).unwrap();
+    assert!(build("thing", tree, meta, Strings::default()).is_err(), "it needs a face to build");
+}
+
 fn organic_form() -> FeatureKind {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.Organic");
     let json = std::fs::read_to_string(dir.join("ui/organic.json")).unwrap();

@@ -174,3 +174,37 @@ fn a_changed_component_is_never_served_its_old_result() {
     assert!(cache.stats.replayed.is_empty(), "replayed {:?}", cache.stats.replayed);
     restart_plugins(None);
 }
+
+#[test]
+fn a_plugin_switched_off_or_on_counts_for_the_very_next_build() {
+    let _g = PLUGINS.lock().unwrap_or_else(|e| e.into_inner());
+    if !built(&["FundaCAD.Texture"]) {
+        return;
+    }
+    let plugins_dir = scratch("switched");
+    let bundle = plugins_dir.join("FundaCAD.Texture");
+    std::fs::create_dir_all(&bundle).unwrap();
+    for file in ["manifest.json", "geometry.wasm"] {
+        std::fs::copy(repo_plugin("FundaCAD.Texture").join(file), bundle.join(file)).unwrap();
+    }
+    let manifest: Value = serde_json::from_slice(&std::fs::read(bundle.join("manifest.json")).unwrap()).unwrap();
+    let record = json!({"id": "FundaCAD.Texture", "consented": {"grants": manifest["grants"]}});
+    std::fs::write(bundle.join("installed.json"), record.to_string()).unwrap();
+    let list = plugins_dir.join("disabled_ids.json");
+    std::fs::write(&list, "[]").unwrap();
+    restart_plugins(Some(&plugins_dir));
+
+    let raw = textured();
+    let mut cache = RebuildCache::new(None);
+    let on = answer(&mut cache, &raw);
+    assert!(triangles(&on) > 1000, "{on}");
+    // The build before each switch has just looked at the plugins, well inside the rescan interval.
+    answer(&mut cache, &raw);
+    std::fs::write(&list, r#"["FundaCAD.Texture"]"#).unwrap();
+    let off = answer(&mut cache, &raw);
+    assert!(triangles(&off) < 100, "{off}");
+    answer(&mut cache, &raw);
+    std::fs::write(&list, "[]").unwrap();
+    assert_eq!(answer(&mut cache, &raw), on);
+    restart_plugins(None);
+}

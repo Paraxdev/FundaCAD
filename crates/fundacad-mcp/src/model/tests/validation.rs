@@ -251,6 +251,10 @@ fn every_plugin_features_text_options_pass_validation() {
         json!({"id": "tx2", "type": "texture", "kind": "image", "imagePath": "C:/maps/bark.png"}),
         json!({"id": "og1", "type": "organic", "nodes": [{"id": "n1", "x": 0, "y": 0, "z": 0, "sx": 6}],
                "operation": "join", "targets": ["body1"], "name": "Grip"}),
+        json!({"id": "ge1", "type": "gear", "teeth": 24, "gear": "ring", "face": face, "mate": true, "mateTeeth": 12}),
+        json!({"id": "bp1", "type": "beltPulley", "belt": "HTD3M", "teeth": 24, "flange": "bottom", "face": face,
+               "hubDiameter": 14, "hubHeight": 6}),
+        json!({"id": "pb1", "type": "printedBearing", "bore": 10, "outer": 30, "face": face, "clearance": 0.25}),
     ]);
     assert_eq!(m::validate(&mut d), Vec::<String>::new());
 }

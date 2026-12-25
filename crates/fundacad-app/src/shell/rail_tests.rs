@@ -259,6 +259,25 @@ mod model {
     }
 
     #[test]
+    fn the_gears_family_holds_its_tools_and_goes_with_them() {
+        let none = |_: &str| None;
+        let actions = |rail: &[Entry]| -> Option<Vec<String>> {
+            let family = find(rail, "fam:gears")?;
+            Some(
+                family
+                    .items
+                    .iter()
+                    .filter_map(|e| if let Entry::Tool(t) = e { Some(t.action.to_string()) } else { None })
+                    .collect(),
+            )
+        };
+        let tools = ["gear", "belt-pulley", "printed-bearing"];
+        assert_eq!(actions(&model_rail(&none)).unwrap(), tools);
+        assert_eq!(actions(&without(model_rail(&none), &|a| a == "gear")).unwrap(), tools[1..]);
+        assert_eq!(actions(&without(model_rail(&none), &|a| tools.contains(&a))), None);
+    }
+
+    #[test]
     fn primitive_is_one_variants_family_inside_create() {
         let none = |_: &str| None;
         let rail = model_rail(&none);

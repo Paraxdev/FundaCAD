@@ -11,6 +11,8 @@ pub mod features;
 pub mod forms;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod gamepad;
+#[cfg(test)]
+mod gears;
 pub mod logic;
 pub mod manager;
 pub mod manifest;
@@ -105,7 +107,7 @@ const NATIVES: &[Native] = &[
 ];
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
-pub const RAIL_TOOLS: &[&str] = &["texture", "node-body", "fasteners"];
+pub const RAIL_TOOLS: &[&str] = &["texture", "node-body", "fasteners", "gear", "belt-pulley", "printed-bearing"];
 
 /// A package command that keeps the id a rail tool or a native command had, so the rail, palette and shortcuts
 /// find it: (plugin id, its command, that id).
@@ -113,6 +115,9 @@ pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[
     ("FundaCAD.Texture", "texture", "texture"),
     ("FundaCAD.Screws", "fasteners", "fasteners"),
     ("FundaCAD.Organic", "node-body", "node-body"),
+    ("FundaCAD.Gears", "gear", "gear"),
+    ("FundaCAD.Gears", "belt-pulley", "belt-pulley"),
+    ("FundaCAD.Gears", "printed-bearing", "printed-bearing"),
     ("FundaCAD.PrintToolbox", "print-teardrop", "print-teardrop"),
     ("FundaCAD.PrintToolbox", "print-roof-bridge", "print-roof-bridge"),
     ("FundaCAD.PrintToolbox", "print-counterbore-bridge", "print-counterbore-bridge"),
@@ -405,18 +410,39 @@ pub fn found(cx: &App) -> Vec<Found> {
 
 pub fn set_enabled(cx: &mut App, id: &str, on: bool) {
     let host = cx.default_global::<Host>();
+    let before = host.off.clone();
     if on {
         host.off.retain(|o| !manifest::same_id(o, id));
     } else {
         host.off.insert(id.to_owned());
     }
     let off = host.off.clone();
+    let changed = off != before;
     let mut found = std::mem::take(&mut host.found);
     running::sync(&mut found, &off, cx);
     cx.default_global::<Host>().found = found;
     crate::settings::set(cx, DISABLED_KEY, &off);
     tell_engine(&off);
+    if changed {
+        rebuild_steps(id, cx);
+    }
     cx.refresh_windows();
+}
+
+/// Rebuilds a document with a step of plugin `id`. The engine looks at the switches only when it builds.
+fn rebuild_steps(id: &str, cx: &mut App) {
+    let found = found(cx);
+    let Some(f) = found.iter().find(|f| manifest::same_id(&f.manifest.id, id)) else { return };
+    let types = &f.manifest.feature_types;
+    let Some(v) = running::viewport(cx) else { return };
+    let has = v
+        .read(cx)
+        .doc()
+        .and_then(|d| d.get("features")?.as_array())
+        .is_some_and(|all| all.iter().any(|f| f["type"].as_str().is_some_and(|ty| types.iter().any(|t| t == ty))));
+    if has {
+        cx.defer(move |cx| v.read(cx).build_again());
+    }
 }
 
 fn tell_engine(off: &BTreeSet<String>) {

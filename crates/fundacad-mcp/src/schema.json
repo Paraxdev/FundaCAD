@@ -1292,6 +1292,103 @@
    "example": null,
    "notes": "A DXF drawing adds one plain sketch per layer on XY instead of a body, and an import feature only for its 3D faces. An SVG adds one sketch per top level group or Inkscape layer, with fillRule evenodd so letters keep their holes. The tool takes `path` when the file is one this machine can open, or `content` (the file itself, base64, with `name`) when you are holding the file and your host will not give you a path to it. A text format can go as it is with encoding \"text\". Inline, gzip it first: STEP is text and shrinks about tenfold, which is the difference between one message and ten. Still too big? Encode the WHOLE file once, split the text that comes out, and send the pieces with `part` and `parts`, quoting the `upload` id the first reply gives back. Do not encode each piece separately, the halves of a base64 string join back up and separately encoded pieces do not. Remember that content is written by YOU: every piece is a message of your own output, so past a handful of pieces the answer is to ask for a path rather than to keep typing. An imported body is ordinary geometry once it is in: `inspect` gives its faces and edges with selectors, and it can be cut, filleted and measured against like anything else. `solid: false` means the file did not close into a watertight solid, so a boolean against it will disappoint: say so rather than press on."
   },
+  "beltPulley": {
+   "summary": "A pulley for a toothed belt, GT2 2 mm, HTD 3M or HTD 5M, with flanges and a hub (Gears plugin).",
+   "fields": {
+    "belt": "optional \"GT2\" (default, 2 mm pitch), \"HTD3M\" (3 mm) or \"HTD5M\" (5 mm)",
+    "teeth": "optional Num, a whole number 10 to 200, default 20",
+    "beltWidth": "optional Num, mm, default 6. The toothed part is 1 mm longer",
+    "clearance": "optional Num, mm the groove outline is moved outward, default 0.1. Few teeth with much clearance make the grooves meet, the refusal names the limit",
+    "flange": "optional \"both\" (default), \"bottom\", \"top\" or \"none\"",
+    "flangeHeight": "optional Num, mm a flange stands out past the teeth, default 1. A flange is 1 mm thick at its rim, the upper one slopes 45 degrees under it, so it adds flangeHeight + 1 to the height",
+    "hubHeight": "optional Num, mm of plain cylinder on top, default 0 for none",
+    "hubDiameter": "optional Num, mm, default 12, read when hubHeight is above 0",
+    "bore": "optional Num, shaft diameter in mm, default 0 for no hole. It goes through the hub too",
+    "boreClearance": "optional Num, mm added to the bore's diameter, default 0.2",
+    "flatDepth": "optional Num, mm cut off the shaft for a D shape, default 0 for a round one",
+    "face": "optional Selector, ONE face to stand on: a flat face (its center, along its normal) or a round one (its axis, from its lower end). Absent: the origin, along +Z",
+    "offsetX": "optional Num, mm sideways, default 0",
+    "offsetY": "optional Num, mm sideways, default 0",
+    "lift": "optional Num, mm along the axis, default 0",
+    "angle": "optional Num, degrees the pulley is turned about its axis, default 0",
+    "bodyNames": "optional {key: string}, the names the app gave the new bodies in its language, keys pulley. Absent: English names. Leave it out"
+   },
+   "example": {
+    "id": "bp1",
+    "type": "beltPulley",
+    "belt": "GT2",
+    "teeth": 20,
+    "beltWidth": 6,
+    "bore": 5,
+    "hubHeight": 6
+   },
+   "notes": "Always makes one new body. The bottom sits on z 0 or on the face, never centered, with the lower flange first. The outside diameter is teeth * pitch / pi less twice 0.254 (GT2), 0.381 (HTD3M) or 0.5715 (HTD5M) mm. Two pulleys on one belt turn in the ratio of their teeth. A printed groove comes out a little narrower than drawn, how much depends on the printer, so suggest a short test pulley before a big part."
+  },
+  "gear": {
+   "summary": "An involute gear, outer or ring, straight, helical or herringbone, with its mate beside it at the right distance on request (Gears plugin).",
+   "fields": {
+    "gear": "optional \"outer\" (default) or \"ring\", teeth on the inside of a rim",
+    "module": "optional Num, mm of pitch diameter per tooth, measured across the tooth, default 2. Two gears mesh only with the same module and pressureAngle",
+    "teeth": "optional Num, a whole number 5 to 200, at most 60 for a herringbone, default 20",
+    "width": "optional Num, mm along the axis, default 10. A herringbone is at most 9.4 * module / sin(helixAngle) wide, a helical gear with few teeth and a steep angle a few hundred mm, the refusal names the limit",
+    "pressureAngle": "optional Num, degrees 10 to 35, default 20",
+    "tooth": "optional \"straight\" (default), \"helical\" or \"herringbone\"",
+    "helixAngle": "optional Num, degrees above 0 to 45, default 20, read by helical and herringbone",
+    "hand": "optional \"right\" (default) or \"left\", the way the teeth climb. The mate gets the hand it needs by itself",
+    "backlash": "optional Num, mm of play between the pair in all, default 0.2",
+    "autoShift": "optional bool, default true: shift the teeth of a small gear outward as far as needed to avoid undercut",
+    "shift": "optional Num, profile shift in modules, default 0. With autoShift the larger of the two is used",
+    "rim": "optional Num, mm of material outside a ring's teeth, default 4",
+    "bore": "optional Num, shaft diameter in mm, default 0 for no hole. The mate gets the same hole, a ring has none",
+    "boreClearance": "optional Num, mm added to the bore's diameter, default 0.2",
+    "flatDepth": "optional Num, mm cut off the shaft for a D shape, default 0 for a round one",
+    "mate": "optional bool, default false: also make the gear that runs with it, as a second body. In a ring it is the small gear inside",
+    "mateTeeth": "optional Num, a whole number 5 to 200, at most 60 for a herringbone, default 30. A ring needs at least 12 teeth more than this, more at a pressureAngle under 17",
+    "mateAngle": "optional Num, degrees around the gear's axis to where the mate stands, default 0",
+    "face": "optional Selector, ONE face to stand on: a flat face (its center, along its normal) or a round one (its axis, from its lower end). Absent: the origin, along +Z",
+    "offsetX": "optional Num, mm sideways, default 0",
+    "offsetY": "optional Num, mm sideways, default 0",
+    "lift": "optional Num, mm along the axis, default 0",
+    "angle": "optional Num, degrees the gear, and its mate with it, is turned about its axis, default 0",
+    "bodyNames": "optional {key: string}, the names the app gave the new bodies in its language, keys gear, ring, mate. Absent: English names. Leave it out"
+   },
+   "example": {
+    "id": "ge1",
+    "type": "gear",
+    "module": 2,
+    "teeth": 20,
+    "width": 10,
+    "bore": 5,
+    "mate": true,
+    "mateTeeth": 30
+   },
+   "notes": "Always makes new bodies, the gear first and its mate second. The bottom sits on z 0 or on the face, never centered. A pair without shift stands module * (teeth + mateTeeth) / 2 apart, a ring's pinion module * (teeth - mateTeeth) / 2, both divided by cos(helixAngle) when the teeth are not straight. A shifted pair stands a little further apart, so read the distance from the built bodies, and its teeth are a little shorter than on a gear alone. At 20 degrees fewer than 9 teeth come to a point and are refused."
+  },
+  "printedBearing": {
+   "summary": "A roller bearing printed in one go: outer ring, inner ring and the rollers they hold (Gears plugin).",
+   "fields": {
+    "bore": "optional Num, shaft diameter in mm, default 8. The hole is cut larger by boreClearance",
+    "outer": "optional Num, outside diameter in mm, default 22. It decides how thick the rollers get",
+    "height": "optional Num, mm along the axis, default 7",
+    "wall": "optional Num, mm each ring is thick, default 1.6",
+    "clearance": "optional Num, mm of air between the rollers and each ring, default 0.2. A clearance the rollers could fall out at is refused, 0.33 is the most for any size",
+    "boreClearance": "optional Num, mm added to the bore's diameter, default 0.2",
+    "face": "optional Selector, ONE face to stand on: a flat face (its center, along its normal) or a round one (its axis, from its lower end). Absent: the origin, along +Z",
+    "offsetX": "optional Num, mm sideways, default 0",
+    "offsetY": "optional Num, mm sideways, default 0",
+    "lift": "optional Num, mm along the axis, default 0",
+    "angle": "optional Num, degrees the bearing is turned about its axis, default 0",
+    "bodyNames": "optional {key: string}, the names the app gave the new bodies in its language, keys outerRing, innerRing, rollers. Absent: English names. Leave it out"
+   },
+   "example": {
+    "id": "pb1",
+    "type": "printedBearing",
+    "bore": 8,
+    "outer": 22,
+    "height": 7
+   },
+   "notes": "Makes three new bodies in this order: outer ring, inner ring, all rollers as one. Never join them, they must stay loose. The bottom sits on z 0 or on the face, never centered. A roller's diameter is (outer - bore) / 2 less twice the wall and twice the clearance, at least 2 mm, and 6 to 200 of them must fit. Print it standing on its flat side, as modeled, without supports. The clearance that comes free depends on the printer, so suggest a test print."
+  },
   "organic": {
    "summary": "A smooth, rounded solid from sized nodes (Node Bodies plugin): each chain of nodes becomes one limb lofted through them, a node on no chain is an ellipsoid, and everything fuses into one body.",
    "fields": {

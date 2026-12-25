@@ -1,0 +1,210 @@
+{
+  "type": "column",
+  "id": "root",
+  "label": "tool.pulley",
+  "form": {
+    "glyph": "gears/pulley",
+    "reopens": true,
+    "standsAlone": true
+  },
+  "children": [
+    {
+      "type": "target",
+      "id": "face",
+      "field": "face",
+      "label": "field.face",
+      "pick": "faces",
+      "min": 0,
+      "max": 1,
+      "empty": "field.face.none",
+      "hint": "field.face.hint"
+    },
+    {
+      "type": "choice",
+      "id": "belt",
+      "field": "belt",
+      "label": "field.belt",
+      "options": [
+        {
+          "value": "GT2",
+          "label": "field.belt.GT2"
+        },
+        {
+          "value": "HTD3M",
+          "label": "field.belt.HTD3M"
+        },
+        {
+          "value": "HTD5M",
+          "label": "field.belt.HTD5M"
+        }
+      ],
+      "default": "GT2"
+    },
+    {
+      "type": "choice",
+      "id": "flange",
+      "field": "flange",
+      "label": "field.flange",
+      "options": [
+        {
+          "value": "both",
+          "label": "field.flange.both"
+        },
+        {
+          "value": "bottom",
+          "label": "field.flange.bottom"
+        },
+        {
+          "value": "top",
+          "label": "field.flange.top"
+        },
+        {
+          "value": "none",
+          "label": "field.flange.none"
+        }
+      ],
+      "default": "both"
+    },
+    {
+      "type": "number",
+      "id": "teeth",
+      "field": "teeth",
+      "label": "field.teeth",
+      "kind": "count",
+      "min": 10,
+      "max": 200,
+      "step": 1,
+      "default": 20,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "beltWidth",
+      "field": "beltWidth",
+      "label": "field.beltWidth",
+      "kind": "length",
+      "positive": true,
+      "default": 6,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "clearance",
+      "field": "clearance",
+      "label": "field.clearance",
+      "kind": "length",
+      "min": 0,
+      "default": 0.1,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "flangeHeight",
+      "field": "flangeHeight",
+      "label": "field.flangeHeight",
+      "kind": "length",
+      "positive": true,
+      "default": 1,
+      "bindable": true,
+      "visibleWhen": {
+        "field": "flange",
+        "not": [
+          "none"
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "hubHeight",
+      "field": "hubHeight",
+      "label": "field.hubHeight",
+      "kind": "length",
+      "min": 0,
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "hubDiameter",
+      "field": "hubDiameter",
+      "label": "field.hubDiameter",
+      "kind": "length",
+      "positive": true,
+      "default": 12,
+      "bindable": true,
+      "visibleWhen": {
+        "field": "hubHeight",
+        "not": [
+          0,
+          0.0
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "bore",
+      "field": "bore",
+      "label": "field.bore",
+      "kind": "length",
+      "min": 0,
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "boreClearance",
+      "field": "boreClearance",
+      "label": "field.boreClearance",
+      "kind": "length",
+      "min": 0,
+      "default": 0.2,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "flatDepth",
+      "field": "flatDepth",
+      "label": "field.flatDepth",
+      "kind": "length",
+      "min": 0,
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "angle",
+      "field": "angle",
+      "label": "field.angle",
+      "kind": "angle",
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "offsetX",
+      "field": "offsetX",
+      "label": "field.offsetX",
+      "kind": "length",
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "offsetY",
+      "field": "offsetY",
+      "label": "field.offsetY",
+      "kind": "length",
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "lift",
+      "field": "lift",
+      "label": "field.lift",
+      "kind": "length",
+      "default": 0,
+      "bindable": true
+    }
+  ]
+}

@@ -1073,6 +1073,7 @@ impl Viewport {
                     self.build_seen.built = self.build_seen.built.max(Some(mesh.revision));
                     self.build_settled(mesh.revision, mesh.computed_all);
                     self.issues = issues::of_result(&mesh.result);
+                    self.name_missing_plugins(cx);
                     latest = Some(mesh);
                 }
                 Event::Failed { message, feature_id, revision } => {
@@ -1683,6 +1684,13 @@ impl Viewport {
         self.build_seen.report = None;
         cx.notify();
         true
+    }
+
+    /// Builds the document again as it is, for a change outside it that the engine's cache keys tell apart.
+    pub(crate) fn build_again(&self) {
+        if let Some(s) = &self.session {
+            s.client.rebuild();
+        }
     }
 
     /// A release ends any drag, so its last edit should not wait behind a stale rebuild.

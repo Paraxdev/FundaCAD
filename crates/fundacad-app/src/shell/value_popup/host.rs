@@ -528,6 +528,37 @@ impl Shell {
             None => false,
         }
     }
+
+    fn runs_a_form(&self, cx: &App) -> bool {
+        let v = self.viewport.read(cx);
+        let ty = v.running().and_then(|r| crate::tools::feature(v.doc()?, &r.feature)?.get("type")?.as_str());
+        ty.is_some_and(|ty| crate::plugins::forms::form(ty).is_some())
+    }
+
+    /// Enter keeps a plugin form's step, which has no popup to take it. A held key does not count, it may have
+    /// started the tool.
+    pub(in crate::shell) fn form_enter(&mut self, ev: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) -> bool {
+        let keep = ev.keystroke.key == "enter"
+            && !ev.is_held
+            && !ev.keystroke.modifiers.modified()
+            && keys_reach(false, &window.context_stack())
+            && self.runs_a_form(cx)
+            && {
+                let v = self.viewport.read(cx);
+                v.running().zip(v.doc()).is_some_and(|(r, d)| r.missing(d).is_none())
+            };
+        if keep {
+            self.viewport.update(cx, |v, cx| v.finish(true, cx));
+        }
+        keep
+    }
+
+    /// Gives the keys back once a form's row took its value, so the next Enter keeps the step.
+    pub(in crate::shell) fn form_entered(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.runs_a_form(cx) && self.inspector_problem(key).is_none() {
+            window.focus(&self.focus, cx);
+        }
+    }
 }
 
 pub(in crate::shell) fn popup_blend(s: &Shell, cx: &App) -> bool {

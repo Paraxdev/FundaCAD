@@ -71,7 +71,8 @@ jobs:
       - name: Code is formatted (rustfmt)
         run: |
           cargo fmt --check
-          for p in Organic PrintToolbox Printing Screws Texture; do (cd plugins/FundaCAD.$p/geometry-rs && cargo fmt --check) || exit 1; done
+          for p in Gears Organic PrintToolbox Printing Screws Texture; do (cd plugins/FundaCAD.$p/geometry-rs && cargo fmt --check) || exit 1; done
+          (cd plugins/FundaCAD.Gears/logic-rs && cargo fmt --check)
           rustfmt --edition 2021 --check crates/fundacad-engine/build_identity.rs
 
       # The disk keeping rust-geom does on the self hosted runner, against a fake checkout.
