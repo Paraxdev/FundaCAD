@@ -64,6 +64,10 @@ fn fits(bases: &[Base], lines: &[Vec<Vec3>]) -> bool {
 
 #[cfg(test)]
 impl RoundNow {
+    pub(super) fn refuse(&mut self, size: f64) {
+        self.refused = Some(size);
+    }
+
     pub(super) fn blank(feature: &str) -> Self {
         Self {
             feature: feature.into(),
@@ -163,7 +167,10 @@ impl Viewport {
         if let Some((_, size)) = asked.filter(|_| !behind && fresh) {
             match failed {
                 true => r.refused = Some(r.refused.map_or(size, |was| was.min(size))),
-                false => r.good = size,
+                false => {
+                    r.good = size;
+                    r.refused = r.refused.filter(|no| size < *no);
+                }
             }
         }
         self.round_picks(r, &lines);

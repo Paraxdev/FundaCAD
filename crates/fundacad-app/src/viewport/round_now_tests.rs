@@ -708,3 +708,25 @@ fn the_tools_arrow_rounds_the_edges_it_has_now(app: &mut TestAppContext) {
         }
     }
 }
+
+#[gpui::test]
+fn a_size_that_builds_past_a_refused_one_lifts_the_limit(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, with_round()) else { return };
+    let s = b.find(round_of(3.0, false));
+    b.down(s.at);
+    b.to(away(s.at, Vec2::new(5.0, 0.0)));
+    b.act(|v, cx| v.set_value(4.0, cx));
+    b.built();
+    b.act(|v, _| v.round_now.as_mut().unwrap().refuse(5.0));
+    for (size, on_screen) in [(4.5, 4.5), (6.0, 4.0)] {
+        b.act(|v, cx| v.set_value(size, cx));
+        let got = shown(&mut b).1.unwrap();
+        assert!((got - on_screen).abs() < 0.05, "{got} for {size}");
+    }
+    b.built();
+    b.act(|v, cx| v.set_value(6.5, cx));
+    let got = shown(&mut b).1.unwrap();
+    assert!((got - 6.5).abs() < 0.05, "{got} once 6 was built");
+    b.drop_at(s.at);
+    b.built();
+}
