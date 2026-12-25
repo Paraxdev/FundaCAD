@@ -15,7 +15,7 @@ use crate::prefs::units;
 use crate::shell::Shell;
 use crate::theme::Theme;
 use crate::tools;
-use crate::viewport::{CarryOn, PopupCommit, Viewport};
+use crate::viewport::{CarryOn, PopupCommit, PopupPicked, Viewport};
 
 #[cfg(test)]
 #[path = "host_tests.rs"]
@@ -39,6 +39,7 @@ const FOLLOW_GAP: f32 = 16.;
 pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut Context<Shell>) {
     cx.subscribe_in(viewport, window, |this, _, _: &PopupCommit, window, cx| this.popup_commit(false, window, cx))
         .detach();
+    cx.subscribe_in(viewport, window, |this, _, _: &PopupPicked, window, cx| this.popup_refocus(window, cx)).detach();
 }
 
 /// The running feature's type when it takes the popup.
@@ -421,6 +422,14 @@ impl Shell {
                 v.finish(false, cx)
             }
         });
+    }
+
+    /// Back into the value box after a pick, which left the keyboard on the model.
+    fn popup_refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = self.tool_popup(cx) else { return };
+        if popup.focused(window, cx).is_none() && keys_reach(false, &window.context_stack()) {
+            popup.focus_first(window, cx);
+        }
     }
 
     /// Whether the keyboard is in a number field of the running tool's box.

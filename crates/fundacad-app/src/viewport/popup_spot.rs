@@ -185,6 +185,11 @@ pub struct PopupCommit;
 
 impl EventEmitter<PopupCommit> for Viewport {}
 
+/// The running tool took a pick or gave one back, so what is typed next belongs in its value box again.
+pub struct PopupPicked;
+
+impl EventEmitter<PopupPicked> for Viewport {}
+
 impl Viewport {
     /// Asks for the running popup tool's commit on a click that picks nothing for it, true when the click goes no
     /// further.

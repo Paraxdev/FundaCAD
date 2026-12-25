@@ -308,15 +308,78 @@ fn a_fillet_with_an_edge_takes_more_from_its_value_box_and_gives_them_back() {
         keys(cx, "]");
         assert_eq!(lit(&shell, cx).as_deref(), Some("e:a:1"), "{id} goes on from the edge it took");
         keys(cx, "space");
-        assert_eq!((fillet_state(&v, cx), lit(&shell, cx)), ((true, 2, false), None), "{id}");
+        assert_eq!((fillet_state(&v, cx), lit(&shell, cx)), ((true, 2, true), None), "{id}");
         keys(cx, "] enter");
-        assert_eq!(fillet_state(&v, cx), (true, 3, false), "{id}");
+        assert_eq!(fillet_state(&v, cx), (true, 3, true), "{id}");
         keys(cx, "[ [ enter");
-        assert_eq!(fillet_state(&v, cx), (true, 2, false), "{id} gives e:a:0 back");
+        assert_eq!(fillet_state(&v, cx), (true, 2, true), "{id} gives e:a:0 back");
         assert!(!feature(&v, cx)["edges"].as_array().unwrap().contains(&first), "{id}");
         keys(cx, "enter");
         assert_eq!(fillet_state(&v, cx), (false, 2, false), "{id} is applied once nothing is lit");
     }
+}
+
+/// The value and the picks of the running step.
+fn valued(v: &Entity<Viewport>, cx: &mut VisualTestContext, value: &str, picks: &str) -> (Option<f64>, usize) {
+    fillet_state(v, cx);
+    let f = feature(v, cx);
+    (f[value].as_f64(), f[picks].as_array().map_or(0, |a| a.len()))
+}
+
+#[test]
+fn a_number_typed_after_a_second_pick_by_key_is_the_value() {
+    for (id, first, value, picks) in [
+        ("fillet", "shift-] ] enter", "radius", "edges"),
+        ("chamfer", "shift-] ] enter", "distance", "edges"),
+        ("shell", "] enter", "thickness", "faces"),
+        ("draft", "] enter", "angle", "faces"),
+        ("offset-face", "] enter", "distance", "faces"),
+    ] {
+        for take in ["enter", "space"] {
+            let mut app = TestAppContext::single();
+            let Some((v, _, cx)) = open(&mut app) else { return };
+            run_id(cx, id);
+            keys(cx, first);
+            assert_eq!(valued(&v, cx, value, picks).1, 1, "{id}");
+            keys(cx, "]");
+            keys(cx, take);
+            assert_eq!(fillet_state(&v, cx).2, true, "{id} has the keyboard in its box after {take}");
+            keys(cx, "3 . 5 enter");
+            assert_eq!(valued(&v, cx, value, picks), (Some(3.5), 2), "{id} {take}");
+            assert!(!fillet_state(&v, cx).0, "{id} {take} is applied");
+            run_id(cx, "undo");
+            assert_eq!(feature(&v, cx), json!(null), "{id} {take} is one undo step");
+        }
+    }
+}
+
+#[test]
+fn a_number_typed_after_a_second_edge_by_mouse_is_the_value() {
+    let mut app = TestAppContext::single();
+    let Some((v, _, cx)) = open(&mut app) else { return };
+    run_id(cx, "fillet");
+    keys(cx, "shift-] ] enter");
+    assert_eq!(fillet_state(&v, cx), (true, 1, true));
+    let at = cx.read(|cx| v.read(cx).window_point(Vec3::new(3.5, -5.25, 1.5).lerp(Vec3::new(9., 4., 4.5), 0.85)));
+    let at = at.expect("the edge is in view");
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.simulate_click(at, Modifiers::none());
+    assert_eq!(fillet_state(&v, cx), (true, 2, true));
+    keys(cx, "3 . 5 enter");
+    assert_eq!((valued(&v, cx, "radius", "edges"), fillet_state(&v, cx).0), ((Some(3.5), 2), false));
+}
+
+#[test]
+fn a_fillet_whose_only_edge_goes_back_by_key_waits_for_another() {
+    let mut app = TestAppContext::single();
+    let Some((v, shell, cx)) = open(&mut app) else { return };
+    run_id(cx, "fillet");
+    keys(cx, "shift-] ] enter ] [ space");
+    assert_eq!(fillet_state(&v, cx).1, 0);
+    keys(cx, "]");
+    assert!(lit(&shell, cx).is_some(), "the brackets still reach the model");
+    keys(cx, "enter");
+    assert_eq!(fillet_state(&v, cx), (true, 1, true));
 }
 
 #[test]

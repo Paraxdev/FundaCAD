@@ -237,7 +237,7 @@ pub use mechanism_pick::MechanismMade;
 use motion::ease;
 use pick::Hit;
 pub use point_pick::PointsPicked;
-pub use popup_spot::{fit_x, PopupCommit};
+pub use popup_spot::{fit_x, PopupCommit, PopupPicked};
 pub use refimages::Calibrating;
 pub use renderer::Picture;
 use renderer::{Overlay, Renderer};

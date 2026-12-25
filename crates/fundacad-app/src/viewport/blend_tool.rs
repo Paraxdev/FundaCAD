@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::blend_chain::{join_tol, tangent_chain, Chains};
 use super::resolve::{line_distance, resolve};
 use super::scene::Scene;
-use super::Viewport;
+use super::{PopupPicked, Viewport};
 use crate::i18n::tr;
 use crate::selection::{Pick, PickKind};
 use crate::tools::{self, treatment, Target};
@@ -397,6 +397,7 @@ impl Viewport {
         single: bool,
         cx: &mut Context<Self>,
     ) {
+        cx.emit(PopupPicked);
         let change = match t {
             Toggle::Keep => {
                 let kind = self.blend_members().map(|m| m.kind).unwrap_or_default();

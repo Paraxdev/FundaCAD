@@ -233,6 +233,9 @@ impl Viewport {
     pub(super) fn ctrl_push_face(&mut self, face: Option<&Pick>, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.running().filter(|r| r.arm.is_none()).map(|r| r.feature.clone()) else { return false };
         let Some(f) = self.doc().and_then(|d| tools::feature(d, &id)) else { return false };
+        if self.takes_faces() {
+            cx.emit(super::PopupPicked);
+        }
         let next = match tap_face(f, self.before_model.as_deref().unwrap_or(&self.built), face) {
             Some(Tap::Set(next)) => Some(next),
             Some(Tap::Say(key)) => {
