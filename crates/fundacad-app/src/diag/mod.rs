@@ -140,7 +140,8 @@ pub fn open_console(cx: &mut App) {
     }
 }
 
-#[cfg(test)]
+// Only Windows measures real letters in a test, the stand-in ones elsewhere are too wide.
+#[cfg(all(test, windows))]
 #[path = "report_layout_tests.rs"]
 mod report_layout_tests;
 

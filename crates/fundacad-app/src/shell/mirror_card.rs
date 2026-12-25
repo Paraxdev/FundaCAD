@@ -225,6 +225,7 @@ pub(super) fn button(
     hover_bg(ElementId::Name(format!("{id}-bg").into()), el, rest, lit)
 }
 
-#[cfg(test)]
+// Only Windows measures real letters in a test, the stand-in ones elsewhere are too wide.
+#[cfg(all(test, windows))]
 #[path = "mirror_card_tests.rs"]
 mod tests;
