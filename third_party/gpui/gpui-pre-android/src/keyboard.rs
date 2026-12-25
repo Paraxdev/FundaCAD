@@ -14,6 +14,8 @@ pub(crate) struct Keyboard {
     quiet: bool,
     /// A field has had the focus since.
     met: bool,
+    /// What it covers since a finger came down, which moves nothing from under that finger.
+    late: Option<i32>,
 }
 
 impl Keyboard {
@@ -26,6 +28,16 @@ impl Keyboard {
         if !std::mem::take(&mut self.asked) {
             (self.quiet, self.met) = (true, false);
         }
+    }
+
+    /// What the app is laid out above once the keyboard covers `bottom`, `None` to wait for `lifted`.
+    pub(crate) fn covers(&mut self, bottom: i32, touching: bool) -> Option<i32> {
+        self.late = touching.then_some(bottom);
+        (!touching).then_some(bottom)
+    }
+
+    pub(crate) fn lifted(&mut self) -> Option<i32> {
+        self.late.take()
     }
 
     /// Whether to show or hide it now, `None` to leave it. `field` is whether one has the focus, `up` whether the

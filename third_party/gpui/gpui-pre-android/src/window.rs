@@ -248,6 +248,14 @@ impl WindowShared {
             MotionAction::Cancel => fingers.cancel(now, send),
             _ => {}
         }
+        let touching = fingers.touching();
+        drop(fingers);
+        if !touching {
+            let late = self.keyboard.borrow_mut().lifted();
+            if let Some(bottom) = late {
+                self.keyboard_covers(bottom);
+            }
+        }
     }
 
     pub(crate) fn handle_key(&self, event: PlatformInput) -> bool {
@@ -307,13 +315,20 @@ impl WindowShared {
     }
 
     pub(crate) fn keyboard_covers(&self, bottom: i32) {
+        let touching = self.fingers.try_borrow().map_or(true, |f| f.touching());
+        let Some(bottom) = self.keyboard.borrow_mut().covers(bottom, touching) else { return };
         if self.covered.replace(bottom) != bottom {
             self.geometry_changed();
         }
     }
 
-    /// Back is Escape to the app. Unclaimed, the system sends the app to the background.
+    /// Back is Escape to the app, once the keyboard is out of the way. Unclaimed, the system sends the app to the
+    /// background.
     pub(crate) fn handle_back(&self) -> bool {
+        if self.covered.get() != 0 {
+            java::show_keyboard(&self.app, false);
+            return true;
+        }
         let mut taken = false;
         for event in text::key("escape", None, false) {
             taken |= self.dispatch(event).is_some_and(|result| !result.propagate);

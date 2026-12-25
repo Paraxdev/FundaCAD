@@ -45,3 +45,13 @@ fn a_value_that_closes_leaves_the_keyboard_to_the_field_tapped() {
     k.rest();
     assert_eq!(k.sync(true, true), None);
 }
+
+#[test]
+fn it_moves_nothing_from_under_a_finger() {
+    let mut k = Keyboard::default();
+    assert_eq!((k.covers(740, false), k.lifted()), (Some(740), None));
+    assert_eq!((k.covers(812, true), k.covers(0, true)), (None, None));
+    assert_eq!((k.lifted(), k.lifted()), (Some(0), None));
+    k.covers(812, true);
+    assert_eq!((k.covers(740, false), k.lifted()), (Some(740), None));
+}

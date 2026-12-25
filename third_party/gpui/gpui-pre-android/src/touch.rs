@@ -208,6 +208,10 @@ impl Fingers {
         }
     }
 
+    pub(crate) fn touching(&self) -> bool {
+        !self.down.is_empty()
+    }
+
     fn centroid(&self) -> Point<Pixels> {
         let sum = self.down.iter().fold(Point::default(), |s: Point<Pixels>, (_, p)| s + *p);
         sum / self.down.len().max(1) as f32

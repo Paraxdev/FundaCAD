@@ -437,3 +437,24 @@ fn with_a_mouse_the_cross_offers_the_shape_and_esc_does_not(app: &mut TestAppCon
         had += more;
     }
 }
+
+#[gpui::test]
+fn the_keyboard_coming_and_going_changes_no_shape(app: &mut TestAppContext) {
+    let Some((v, cx)) = phone(app) else { return };
+    sketch_on_xy(&v, cx);
+    let mut hand = Hand::new();
+    half_circle(&mut hand, &v, cx);
+    let shape = |v: &View, cx: &mut VisualTestContext| editor(v, cx, |e| (e.clicks.clone(), e.preview()));
+    let was = shape(&v, cx);
+    let field = part(cx, "sketch:size:circle:field:0".into()).center();
+    hand.tap(cx, field);
+    for height in [300., 640.] {
+        high(cx, height);
+        settle(&v, cx);
+        assert_eq!((shape(&v, cx), shapes(&v, cx)), (was.clone(), 0), "{height} high");
+        assert!(read(&v, cx, |v| v.win.keyboard));
+    }
+    let at = tick(cx, "circle");
+    hand.tap(cx, at);
+    assert_eq!((shapes(&v, cx), read(&v, cx, |v| v.win.keyboard)), (1, false));
+}
