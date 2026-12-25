@@ -3,18 +3,24 @@
 
 Usage: update-feed.py <dir> <version> <download base url> <out latest.json>
        update-feed.py --newer <live latest.json> <version>
+       update-feed.py --check <latest.json>
+       update-feed.py --check-release <tag> <version> <latest: true or false>
 
 Only a file in <dir> with its <file>.sig beside it gets an entry. The keys are fc2-<os>-<arch>-<kind>, so FundaCAD 1,
 which reads windows-x86_64 and the like, never takes one. Exits 1 when no file was signed, 3 when a signature was
 made with another key than the one the app ships.
 
 --newer exits 0 when the live feed's version is newer than <version>, 1 when it is not.
+--check exits 4 for a feed FundaCAD 1 could act on, --check-release for a release that would reach its feeds. A feed
+that fails --check is never written.
 """
 
 import base64
 import datetime
 import json
+import re
 import sys
+import urllib.parse
 from pathlib import Path
 
 PLATFORMS = {
@@ -28,6 +34,9 @@ PLATFORMS = {
 
 # update_sig.rs PUBLIC_KEY, FundaCAD 1's updater key.
 KEY_ID = 0x57D9422B3DE4A056
+
+# The releases whose latest.json every installed FundaCAD 1 reads.
+V1_TAGS = ("beta", "development")
 
 
 def key_id(signature: str) -> int:
@@ -55,9 +64,47 @@ def newer(live: Path, version: str) -> int:
     return 0 if version_key(feed["version"]) > version_key(version) else 1
 
 
+def feed_problems(feed: dict) -> list:
+    """Why FundaCAD 1 could act on this feed, empty when it cannot."""
+    errs = []
+    for key, entry in feed.get("platforms", {}).items():
+        if not key.startswith("fc2-"):
+            errs.append(f"the key {key} does not start with fc2-, FundaCAD 1 would read it")
+        url = urllib.parse.unquote(entry.get("url", ""))
+        tag = re.search(r"/releases/download/([^/]+)/", url)
+        if tag and tag.group(1).lower() in V1_TAGS:
+            errs.append(f"{key} downloads from the tag {tag.group(1)}, which belongs to FundaCAD 1")
+    return errs
+
+
+def release_problems(tag: str, version: str, latest: str) -> list:
+    """Why a release of <version> on <tag> must not go out, empty when it may."""
+    errs = []
+    name = tag.strip().removeprefix("refs/tags/")
+    if not name:
+        errs.append("the release has no tag")
+    if name.lower() in V1_TAGS:
+        errs.append(f"the tag {name} belongs to FundaCAD 1, its installs read their updates there")
+    if latest not in ("true", "false"):
+        errs.append(f"latest is {latest!r}, not true or false")
+    if latest == "true" and not re.fullmatch(r"v?\d+\.\d+\.\d+", version.strip()):
+        errs.append(f"{version} is not a plain release version, so it may not be marked Latest")
+    return errs
+
+
+def report(errs: list) -> int:
+    for e in errs:
+        print(f"::error::{e}", file=sys.stderr)
+    return 4 if errs else 0
+
+
 def main() -> int:
     if len(sys.argv) == 4 and sys.argv[1] == "--newer":
         return newer(Path(sys.argv[2]), sys.argv[3])
+    if len(sys.argv) == 3 and sys.argv[1] == "--check":
+        return report(feed_problems(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))))
+    if len(sys.argv) == 5 and sys.argv[1] == "--check-release":
+        return report(release_problems(*sys.argv[2:]))
     if len(sys.argv) != 5:
         print(__doc__, file=sys.stderr)
         return 2
@@ -83,6 +130,8 @@ def main() -> int:
         platforms[key] = {"signature": signature, "url": f"{base}/{name}"}
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     feed = {"version": version, "pub_date": now, "platforms": platforms}
+    if errs := feed_problems(feed):
+        return report(errs)
     out.write_text(json.dumps(feed, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(feed, indent=2))
     return 0 if platforms else 1
