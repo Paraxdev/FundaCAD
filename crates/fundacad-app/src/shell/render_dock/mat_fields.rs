@@ -15,6 +15,7 @@ use crate::shell::render_dock::{
 };
 use crate::theme::{Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::colour_picker::ColourPicker;
+use crate::ui::tokens::focus_inset;
 use crate::ui::{icon, text, tooltip};
 use crate::viewport::shader_graph::{self, Graph, Section, Socket, Store};
 use crate::viewport::shader_guide;
@@ -61,13 +62,14 @@ pub(super) fn icon_button(
     } else {
         (Paint::new(t.panel_2, t.text_dim, t.line), Paint::new(t.raised, t.text, t.line_strong))
     };
-    let (name, ring) = (id.to_string(), t.accent);
+    // The border of a lit one has the accent already, so the ring is wider than it.
+    let (name, ring, wide) = (id.to_string(), t.accent, vec![focus_inset(t)]);
     let id = SharedString::from(id.to_string());
     let el = div()
         .id(id.clone())
         .debug_selector(move || name)
         .tab_index(0)
-        .focus_visible(move |s| s.border_color(ring))
+        .focus_visible(move |s| s.border_color(ring).shadow(wide))
         .size(px(BOX))
         .flex_none()
         .flex()
