@@ -57,6 +57,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.nav = Some(navigate::NavDrag::new(Nav::Orbit, at, MouseButton::Right));
     v.cube_pick = Some(view_override::CubePick { side: "top", missed: true });
     v.repick = true;
+    v.touched = Some(at);
     v.material_aim = Some((0, 3));
     v.free_picks.insert("w".into(), "h".into());
     v.move_preview = Some(move_preview::MovePreview {
@@ -230,6 +231,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         carry,
         carry_on,
         right: _,
+        touched,
         _wake: _,
         _demo,
         _refused,
@@ -288,6 +290,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("blend_ask", blend_ask.is_some()),
         ("carry", carry.landing.is_some()),
         ("carry_on", carry_on.is_some()),
+        ("touched", touched.is_some()),
         ("demo", _demo.is_some()),
         ("refused", _refused.is_some()),
         ("said_timer", _said.is_some()),

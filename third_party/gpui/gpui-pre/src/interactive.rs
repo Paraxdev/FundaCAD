@@ -1,3 +1,4 @@
+// Modified by FundaCAD: `ScrollEvent::starts_touch_along`.
 use crate::{
     BackGestureEvent, Bounds, Capslock, Context, Empty, IntoElement, Keystroke, LongPressEvent,
     Modifiers, Pixels, Point, Render, TouchDragEvent, Window, point, seal::Sealed,
@@ -535,6 +536,17 @@ pub struct ScrollEvent {
 
     /// The kind of input that produced this scroll.
     pub source: ScrollSource,
+}
+
+impl ScrollEvent {
+    /// Whether a finger starts to scroll here, along an axis with room to scroll. A container answers it with
+    /// `prevent_default`, so the platform can tell a scroll from the drag of what the finger is on.
+    pub(crate) fn starts_touch_along(&self, x: bool, y: bool) -> bool {
+        let ScrollDelta::Pixels(delta) = self.delta else { return false };
+        self.source == ScrollSource::Touch
+            && self.touch_phase == TouchPhase::Started
+            && if delta.x.abs() > delta.y.abs() { x } else { y && delta.y != crate::px(0.) }
+    }
 }
 
 /// The former name of [`ScrollEvent`].

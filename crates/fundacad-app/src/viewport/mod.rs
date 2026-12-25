@@ -187,6 +187,7 @@ pub mod thumbnail;
 #[cfg(test)]
 #[path = "tinted_tests.rs"]
 mod tinted_tests;
+mod touch;
 pub mod trace;
 mod undo;
 mod view_override;
@@ -347,6 +348,8 @@ pub(crate) struct ViewWindow {
     trace: trace::Host,
     /// The window's scale factor at the last paint, which sizes the traced picture.
     trace_scale: f32,
+    /// The on screen keyboard was asked for.
+    keyboard: bool,
 }
 
 impl ViewWindow {
@@ -372,6 +375,7 @@ impl ViewWindow {
             display,
             trace: trace::Host::new(MAIN_TEXTURE + 1),
             trace_scale: 1.0,
+            keyboard: false,
         }
     }
 }
@@ -462,6 +466,8 @@ pub struct Viewport {
     carry: placing::Carry,
     carry_on: Option<carry_on::CarryOn>,
     right: context::RightPress,
+    /// Where a finger went down that drags in the view now.
+    touched: Option<Point<Pixels>>,
     _wake: Option<Task<()>>,
     _demo: Option<Task<()>>,
     _refused: Option<Task<()>>,
@@ -572,6 +578,7 @@ impl Viewport {
             carry: Default::default(),
             carry_on: None,
             right: Default::default(),
+            touched: None,
             _wake: None,
             _demo: None,
             _refused: None,
@@ -1728,6 +1735,11 @@ impl Viewport {
         if let Some((at, mods)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
             if !self.edge_drag_move(at, event.position, mods, cx) && Self::dragged(at, event.position) {
                 self.picking.pressed = None;
+                let orbits = self.touched == Some(at) && !self.sketch_locked();
+                if orbits && self.area_allowed() {
+                    self.touch_orbit(at, event, cx);
+                    return;
+                }
                 self.press(at, mods.shift, cx);
                 if self.area_allowed() {
                     self.area_begin(at, mods);
@@ -1735,6 +1747,9 @@ impl Viewport {
                 } else {
                     self.push_to(event.position, event.modifiers.shift, cx);
                     self.blend_to(event.position, event.modifiers.shift, cx);
+                    if orbits && self.push.is_none() && !self.blend_held() {
+                        self.touch_orbit(at, event, cx);
+                    }
                 }
             }
         } else if self.picking.area.is_some() {
@@ -1767,13 +1782,15 @@ impl Viewport {
             return;
         }
         let nav = crate::prefs::navigation::current();
-        let touchpad = nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control);
+        // Two fingers on the screen pan, whatever the wheel and the touchpad are set to.
+        let fingers = event.source == ScrollSource::Touch;
+        let touchpad = fingers || nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control);
         let line = if touchpad { px(20.) } else { px(motion::WHEEL_LINE_PX) };
         let delta = event.delta.pixel_delta(line);
         if touchpad {
             let d = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
             let height = self.win.bounds.size.height.as_f32();
-            if nav.pans(event.modifiers.shift) {
+            if fingers || nav.pans(event.modifiers.shift) {
                 let (at, size) = (self.local(event.position), self.view_size());
                 let fresh = (!self.win.motion.scroll_held(&self.win.camera)).then(|| self.pan_grab(event.position));
                 self.win.motion.scroll_pan(&self.win.camera, at, d, size, fresh);
@@ -1809,6 +1826,7 @@ impl Render for Viewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
         self.sync_sketch_chrome(cx);
+        self.sync_touch_keyboard(window);
         if self.section_watch() {
             let id = cx.entity_id();
             cx.defer(move |cx| cx.notify(id));
@@ -1959,6 +1977,11 @@ impl Render for Viewport {
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
                     this.hurry_build();
+                    if this.nav.as_ref().is_some_and(|d| d.button == MouseButton::Left) {
+                        this.nav_release(MouseButton::Left);
+                        display::set_orbiting(this.orbiting());
+                        cx.notify();
+                    }
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.key_aim_release(e.position, cx);
                     this.point_pick_up_out();
@@ -2103,6 +2126,7 @@ impl Render for Viewport {
                                 log::info!("slow paint {:.0} ms", began.elapsed().as_secs_f64() * 1000.0);
                             }
                         });
+                        touch::claim(entity.clone(), hitbox.clone(), window);
                         if entity.read(cx).stress_drag_held() {
                             stress_overlay::capture_drag(entity.clone(), hitbox, window);
                         }
