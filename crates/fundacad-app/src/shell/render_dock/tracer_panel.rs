@@ -522,13 +522,15 @@ impl Rows<'_> {
     }
 }
 
+type Pick = Rc<dyn Fn(usize, &mut App)>;
+
 /// The chips of a [`Rows::choice`], one Tab stop with the arrows inside it.
 #[derive(IntoElement)]
 struct ChipRow {
     name: &'static str,
     labels: Vec<String>,
     chosen: Option<usize>,
-    pick: Rc<dyn Fn(usize, &mut App)>,
+    pick: Pick,
 }
 
 impl RenderOnce for ChipRow {
