@@ -1,6 +1,7 @@
 [package]
 name = "fundacad-app"
-version = "2.0.0-indev.0"
+# The app's version is in the file VERSION, read by build.rs.
+version = "0.0.0"
 edition = "2021"
 license = "AGPL-3.0-only"
 authors = ["Paraxdev"]
