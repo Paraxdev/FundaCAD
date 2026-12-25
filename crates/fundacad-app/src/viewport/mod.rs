@@ -346,6 +346,8 @@ pub(crate) struct ViewWindow {
     changes: u64,
     scene_revision: u64,
     opened: u64,
+    /// Counts every tool started.
+    runs: u64,
     background: [u8; 3],
     frosted: Vec<Frost>,
     pub fps: fps::FpsMeter,
@@ -374,6 +376,7 @@ impl ViewWindow {
             changes: 0,
             scene_revision: 0,
             opened: 0,
+            runs: 0,
             background: [23, 26, 31],
             frosted: Vec::new(),
             fps: fps::FpsMeter::default(),

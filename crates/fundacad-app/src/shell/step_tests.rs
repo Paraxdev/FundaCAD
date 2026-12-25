@@ -452,6 +452,24 @@ fn the_face_tools_take_more_faces_by_key() {
 }
 
 #[test]
+fn the_first_bracket_of_a_new_tool_lights_the_first_edge() {
+    for (first, end) in [("shift-] ] ] enter", "enter"), ("shift-] ] ] enter", "escape"), ("shift-] ] enter", "enter")]
+    {
+        let mut app = TestAppContext::single();
+        let Some((v, shell, cx)) = open(&mut app) else { return };
+        run_id(cx, "fillet");
+        keys(cx, first);
+        assert_eq!(fillet_state(&v, cx), (true, 1, true), "{first}");
+        keys(cx, end);
+        assert!(!fillet_state(&v, cx).0, "{end} ends it");
+        run_id(cx, "go-model");
+        run_id(cx, "fillet");
+        keys(cx, "]");
+        assert_eq!(lit(&shell, cx).as_deref(), Some("e:a:0"), "{first} {end}");
+    }
+}
+
+#[test]
 fn a_tool_that_takes_no_more_picks_says_so_at_a_bracket() {
     let mut app = TestAppContext::single();
     let Some((v, shell, cx)) = open(&mut app) else { return };

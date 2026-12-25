@@ -51,6 +51,12 @@ impl Viewport {
         self.arm().is_some() || self.picking_plane()
     }
 
+    /// The number of the running tool among all started. Note: a step's id does not tell two runs apart, one canceled
+    /// leaves its id to the next.
+    pub fn tool_run(&self) -> Option<u64> {
+        self.running().map(|_| self.win.runs)
+    }
+
     /// Whether a click still gives the running tool picks, or takes them back, with no pick armed.
     pub fn takes_more(&self) -> bool {
         self.running().is_some_and(|r| r.arm.is_none()) && (self.blend_entries().is_some() || self.takes_faces())

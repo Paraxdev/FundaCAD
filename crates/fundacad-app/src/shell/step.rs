@@ -32,7 +32,7 @@ struct Lit {
 #[derive(Default)]
 pub(super) struct Step {
     lit: Option<Lit>,
-    /// The row a tool took last with its document, where the next bracket goes on from.
+    /// The row a tool took last with its `Viewport::tool_run`, where the next bracket goes on from.
     last: Option<(String, u64)>,
     /// Whether the keystroke being dispatched was the stepping's. GPUI runs the first capture listener even after an
     /// interceptor stopped the key.
@@ -160,13 +160,14 @@ impl Shell {
         }
         let Some(lit) = &self.step.lit else { return false };
         let v = self.viewport.read(cx);
+        let run = v.tool_run();
         let (waits, plane) = (v.waits_for_pick() || v.takes_more(), lit.row.kind == GeomKind::Planes);
         let Some(pick) = v.row_pick(lit.body.as_ref().map(|b| b.id.as_str()), &lit.row) else {
             toast(cx, Toast::info(t("geometry.browser.rowChanged")));
             return true;
         };
         if waits {
-            self.step.last = Some((lit.row.key.clone(), lit.opened));
+            self.step.last = run.map(|run| (lit.row.key.clone(), run));
         }
         if waits || (plane && !add) {
             self.step_out(cx);
@@ -221,9 +222,8 @@ impl Shell {
             cx.notify();
             return true;
         }
-        let v = self.viewport.read(cx);
-        let (runs, opened) = (v.running().is_some(), v.opened());
-        self.step.last.take_if(|(_, at)| !runs || *at != opened);
+        let run = self.viewport.read(cx).tool_run();
+        self.step.last.take_if(|(_, at)| Some(*at) != run);
         let last = self.step.last.as_ref().map(|(key, _)| key.clone());
         let from = self.step.lit.as_ref().map(|l| l.row.key.clone()).or(last);
         match self.step_row(from, forward, cx) {
