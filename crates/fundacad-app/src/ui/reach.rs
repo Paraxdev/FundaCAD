@@ -1,5 +1,5 @@
-//! Keyboard reach inside a dialog, whose kit controls are Tab stops. Outside one they take no focus, so a press on
-//! the rail or a toolbar leaves the keys with the view.
+//! Keyboard reach inside a dialog or a [`section`], whose kit controls are Tab stops. Outside one they take no focus,
+//! so a press on the rail or a toolbar leaves the keys with the view.
 
 use std::cell::RefCell;
 
@@ -12,14 +12,20 @@ use crate::theme::ActiveTheme as _;
 /// The key context of an element that hears Tab as a key, for [`step`].
 pub const OWNS_TAB: &str = "OwnsTab";
 
-/// The window root binds Tab to a focus walk of its own, which would take the key before any key listener.
+/// The key context of an element that hears Esc as a key, for [`leave`].
+pub const OWNS_ESC: &str = "OwnsEsc";
+
+/// The window root binds Tab to a focus walk of its own and the shell Esc to its command, which would take the keys
+/// before any key listener.
 pub fn init(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("escape", NoAction, Some(OWNS_ESC))]);
     cx.bind_keys(["tab", "shift-tab"].map(|k| KeyBinding::new(k, NoAction, Some(OWNS_TAB))));
 }
 
 #[derive(Clone)]
 struct Scope {
-    root: FocusHandle,
+    /// The dialog's focus, None in a section.
+    root: Option<FocusHandle>,
     panes: Vec<ScrollHandle>,
 }
 
@@ -34,6 +40,7 @@ thread_local! {
 
 enum Part {
     Dialog(FocusHandle),
+    Section,
     Pane(ScrollHandle),
 }
 
@@ -46,6 +53,12 @@ pub struct Reach {
 /// The controls of `child`, the element tracking `root`, are the dialog's Tab stops.
 pub fn dialog(root: &FocusHandle, child: impl IntoElement) -> Reach {
     Reach { part: Part::Dialog(root.clone()), child: child.into_any_element() }
+}
+
+/// The controls of `child` are Tab stops of the window it shares with the view, where Tab goes on past the last one and
+/// a press with the pointer leaves the keys with the view.
+pub fn section(child: impl IntoElement) -> Reach {
+    Reach { part: Part::Section, child: child.into_any_element() }
 }
 
 /// `child` scrolls by `scroll`, which follows the control Tab reaches in it.
@@ -68,7 +81,8 @@ impl Reach {
         SCOPES.with(|s| {
             let mut s = s.borrow_mut();
             let next = match (&self.part, s.last()) {
-                (Part::Dialog(root), _) => Scope { root: root.clone(), panes: vec![] },
+                (Part::Dialog(root), _) => Scope { root: Some(root.clone()), panes: vec![] },
+                (Part::Section, _) => Scope { root: None, panes: vec![] },
                 (Part::Pane(_), None) => return Entered(false),
                 (Part::Pane(p), Some(top)) => {
                     let mut next = top.clone();
@@ -134,11 +148,28 @@ impl Element for Reach {
 
 /// The focus of the dialog being laid out, None outside one.
 pub fn root() -> Option<FocusHandle> {
-    SCOPES.with(|s| s.borrow().last().map(|s| s.root.clone()))
+    SCOPES.with(|s| s.borrow().last().and_then(|s| s.root.clone()))
 }
 
 pub fn active() -> bool {
     SCOPES.with(|s| !s.borrow().is_empty())
+}
+
+pub fn in_section() -> bool {
+    SCOPES.with(|s| s.borrow().last().is_some_and(|s| s.root.is_none()))
+}
+
+/// `el` holding `focus`, which a press takes in a dialog. In a section the press only ends the field typed in, as
+/// single key shortcuts would miss the shell.
+pub fn tracked<E: InteractiveElement + ParentElement>(el: E, focus: &FocusHandle) -> E {
+    let el = el.track_focus(focus).children(probe(focus));
+    if !in_section() {
+        return el;
+    }
+    el.on_mouse_down(MouseButton::Left, |_, window, cx| {
+        window.blur(cx);
+        window.prevent_default();
+    })
 }
 
 /// The focus the control `id` keeps between frames.
@@ -178,6 +209,15 @@ pub fn step(root: Option<&FocusHandle>, back: bool, window: &mut Window, cx: &mu
 pub fn tab(e: &KeyDownEvent) -> Option<bool> {
     let m = e.keystroke.modifiers;
     (e.keystroke.key == "tab" && !(m.control || m.platform || m.alt)).then_some(m.shift)
+}
+
+/// Esc on a control of a [`section`] gives the keys back to the view, true when `e` is that.
+pub fn leave(e: &KeyDownEvent, window: &mut Window, cx: &mut App) -> bool {
+    let out = e.keystroke.key == "escape" && !e.keystroke.modifiers.modified();
+    if out {
+        window.blur(cx);
+    }
+    out
 }
 
 /// How far a pane moves so that `item` shows whole with `margin` round it, its top first when it is too tall.
@@ -244,6 +284,7 @@ pub struct Row {
     pub stop: usize,
     moved: Entity<Option<usize>>,
     manual: bool,
+    in_section: bool,
 }
 
 impl Row {
@@ -265,7 +306,7 @@ impl Row {
             moved.update(cx, |m, _| *m = None);
         }
         let stop = roving_stop(moved.read(cx).or(chosen), disabled)?;
-        Some(Row { focus, stop, moved, manual })
+        Some(Row { focus, stop, moved, manual, in_section: in_section() })
     }
 
     /// How item `i` of `row` takes part in Tab.
@@ -283,10 +324,14 @@ impl Row {
         disabled: Vec<bool>,
         pick: impl Fn(usize, &mut Window, &mut App) + 'static,
     ) -> E {
-        let Row { focus, stop, moved, manual } = self;
+        let Row { focus, stop, moved, manual, in_section } = self;
         let at_press = moved.clone();
         el.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            window.focus(&focus, cx);
+            if in_section {
+                window.blur(cx);
+            } else {
+                window.focus(&focus, cx);
+            }
             window.prevent_default();
             at_press.update(cx, |m, _| *m = None);
         })
@@ -310,7 +355,7 @@ impl Row {
     }
 }
 
-/// How a kit control takes part in Tab inside a dialog.
+/// How a kit control takes part in Tab inside a dialog or a section.
 #[derive(Clone, Default)]
 pub enum Stop {
     /// Its own stop.
@@ -322,26 +367,33 @@ pub enum Stop {
     Skip,
 }
 
-/// Makes an element that is not a kit control a Tab stop inside a dialog, with the focus outline.
+/// Makes an element that is not a kit control a Tab stop inside a dialog or a section, with the focus outline.
 #[derive(IntoElement)]
 pub struct Reached<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> {
     id: ElementId,
     el: E,
     claim: bool,
     inset: bool,
+    stop: Stop,
 }
 
 pub fn reached<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static>(
     id: impl Into<ElementId>,
     el: E,
 ) -> Reached<E> {
-    Reached { id: id.into(), el, claim: false, inset: false }
+    Reached { id: id.into(), el, claim: false, inset: false, stop: Stop::Own }
 }
 
 impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Reached<E> {
     /// Takes the keys at this draw.
     pub fn claim(mut self, claim: bool) -> Self {
         self.claim = claim;
+        self
+    }
+
+    /// Its place in a [`Row`].
+    pub fn part(mut self, stop: Stop) -> Self {
+        self.stop = stop;
         self
     }
 
@@ -362,15 +414,19 @@ impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Sta
 
 impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> RenderOnce for Reached<E> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Reached { id, el, claim, inset } = self;
+        let Reached { id, el, claim, inset, stop } = self;
         if !active() {
             return el;
         }
-        let focus = handle(&id, window, cx);
+        let focus = match stop {
+            Stop::Own => handle(&id, window, cx),
+            Stop::Row(focus) => focus,
+            Stop::Skip => return el,
+        };
         if claim {
             window.focus(&focus, cx);
         }
-        let el = el.track_focus(&focus).children(probe(&focus));
+        let el = tracked(el, &focus);
         if ringed(&focus, window) {
             let t = cx.theme();
             el.shadow(if inset { vec![focus_inset(t)] } else { focus_outline(t) })

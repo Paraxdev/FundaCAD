@@ -160,62 +160,17 @@ fn escape_closes_the_open_rendering_mode_list_before_preferences() {
     assert!(cx.update(|_, cx| view(cx).is_none()), "a second Esc closes Preferences");
 }
 
-#[test]
-fn the_experimental_limits_show_what_is_stored() {
-    use crate::viewport::trace::limits::{self, Limit};
-    let mut app = TestAppContext::single();
-    app.update(|cx| {
-        gpui_kit::init(cx);
-        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
-    });
-    let (_host, cx) = app.add_window_view(|_, _| Host);
-    limits::set(Limit::Bounces, 9.0);
+#[gpui::test]
+fn the_experimental_page_opens_the_tracers_values_in_the_dock(app: &mut TestAppContext) {
+    let Some((_files, vp, cx)) = crate::shell::test_app::open(app, None) else { return };
     cx.update(|window, cx| open_at(Page::Experimental, window, cx));
-    assert!(shows(cx, "prefs-x-sampleCap"));
-    assert!(!shows(cx, "prefs-x-batterySampleCap"), "no battery cap without a battery reading");
-    let shown = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| {
-            let prefs = view(cx).expect("Preferences open");
-            prefs.read(cx).limits.iter().map(|(k, i, _)| (k.id(), i.read(cx).value().to_string())).collect::<Vec<_>>()
-        })
-    };
-    let fields = shown(cx);
-    assert_eq!(
-        fields,
-        [
-            ("sampleCap", "256"),
-            ("bounces", "9"),
-            ("firefly", "10"),
-            ("traceScale", ""),
-            ("diffuseBounces", "64"),
-            ("glossyBounces", "64"),
-            ("transmissionBounces", "64"),
-            ("fireflyDirect", "0"),
-            ("rouletteStart", "3"),
-            ("denoiseStrength", "1"),
-        ]
-        .map(|(k, v)| (k, v.to_string()))
-    );
-    assert!(shows(cx, "prefs-experimental-reset"));
-    // The pane scrolls, and Reset sits below its fold in the test window.
-    let pane = cx.debug_bounds("prefs-x-sampleCap").expect("a limit drawn").center();
-    cx.simulate_event(gpui::ScrollEvent {
-        position: pane,
-        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-2000.))),
-        ..Default::default()
-    });
-    assert!(shows(cx, "prefs-experimental-reset"));
-    press(cx, "prefs-experimental-reset");
-    assert_eq!(limits::current(), limits::DEFAULT, "Reset clears a changed limit");
-    assert!(shows(cx, "prefs-x-bounces"));
-    assert_eq!(shown(cx)[1].1, "6", "a field not being typed in follows the stored value");
-    crate::settings::write(limits::KEY, &serde_json::json!({ "envWidth": 4096 }));
-    press(cx, "prefs-experimental-reset");
-    assert_eq!(
-        crate::settings::read::<serde_json::Value>(limits::KEY),
-        Some(serde_json::json!({ "envWidth": 4096 })),
-        "with nothing changed Reset does nothing"
-    );
+    press(cx, "prefs-open-tracer");
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| view(cx).is_none()), "Preferences closes");
+    assert_eq!(cx.read(|cx| vp.read(cx).display().workspace), crate::viewport::studio::Workspace::Render);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(shows(cx, "rd-tracer"));
 }
 
 #[test]
@@ -403,11 +358,11 @@ fn tab_goes_round_inside_preferences_both_ways() {
 fn the_pane_scrolls_to_what_tab_reaches() {
     let mut app = TestAppContext::single();
     let cx = key_prefs(&mut app, Page::Experimental);
-    crate::viewport::trace::limits::set_guides(!crate::viewport::trace::limits::DEFAULT.denoise_guides);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(360.)));
     let pane = cx.read(|cx| view(cx).expect("open").read(cx).scroll.clone());
     assert_eq!(pane.offset().y, gpui::px(0.));
-    assert!(tab_to(cx, "prefs-experimental-reset"));
-    let at = cx.debug_bounds("prefs-experimental-reset").expect("drawn");
+    assert!(tab_to(cx, "prefs-open-tracer"));
+    let at = cx.debug_bounds("prefs-open-tracer").expect("drawn");
     assert!(pane.offset().y < gpui::px(0.));
     assert!(at.top() >= pane.bounds().top() && at.bottom() <= pane.bounds().bottom(), "{at:?} in {:?}", pane.bounds());
 }
@@ -442,65 +397,6 @@ fn turning_an_open_window_to_a_page_shows_it_from_the_top() {
     assert_eq!(scroll.offset(), gpui::point(gpui::px(0.), gpui::px(0.)));
 }
 
-#[test]
-fn the_trace_scale_placeholder_reads_in_a_new_language_at_the_next_draw() {
-    let mut app = TestAppContext::single();
-    let (cx, _overlay) = crate::overlay::test_window(&mut app);
-    cx.update(|window, cx| {
-        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
-        open_at(Page::Experimental, window, cx);
-        view(cx).expect("Preferences open").update(cx, |p, cx| {
-            let trace = |p: &mut super::PrefsWindow, window: &mut gpui::Window, cx: &mut gpui::Context<_>| {
-                let inputs = p.limit_inputs(window, cx);
-                inputs.into_iter().find(|(k, _)| *k == super::Limit::TraceScale).unwrap().1
-            };
-            let input = trace(p, window, cx);
-            input.update(cx, |s, cx| s.set_placeholder("Automatisch", window, cx));
-            p.limits_language = "none".into();
-            trace(p, window, cx);
-            assert_eq!(input.read(cx).presentation().placeholder().as_ref(), crate::i18n::t("prefs.experimental.auto"));
-        });
-    });
-}
-
-#[test]
-fn a_typed_limit_is_kept_however_the_field_is_left() {
-    use crate::viewport::trace::limits::{self, Limit};
-    const FIELD: &str = "prefs-x-sampleCap";
-    for (typed, way, kept) in [
-        ("33", "tab", "33"),
-        ("47", "shift-tab", "47"),
-        ("58", "enter", "58"),
-        ("71", "prefs-x-bounces", "71"),
-        ("86", "done", "86"),
-        ("nonsense", "tab", "256"),
-    ] {
-        let mut app = TestAppContext::single();
-        let cx = key_prefs(&mut app, Page::Experimental);
-        limits::reset();
-        assert!(shows(cx, FIELD));
-        press(cx, FIELD);
-        cx.simulate_keystrokes("ctrl-a");
-        cx.simulate_input(typed);
-        cx.run_until_parked();
-        let shown = |cx: &mut VisualTestContext| {
-            cx.read(|cx| view(cx).map(|v| v.read(cx).limits[0].1.read(cx).value().to_string()))
-        };
-        assert_eq!(shown(cx).as_deref(), Some(typed));
-        match way {
-            "tab" | "shift-tab" | "enter" => key(cx, way),
-            _ => press(cx, way),
-        }
-        assert_eq!(Limit::SampleCap.text(&limits::current()), kept, "{typed} left by {way}");
-        assert_eq!(shown(cx).as_deref(), (way != "done").then_some(kept), "{typed} left by {way}");
-        assert_eq!(Limit::Bounces.get(&limits::current()), Limit::Bounces.get(&limits::DEFAULT));
-
-        limits::reset();
-        shows(cx, FIELD);
-        assert_eq!(shown(cx).as_deref(), (way != "done").then_some(if way == "enter" { kept } else { "256" }));
-    }
-}
-
 struct Lettered;
 
 impl gpui::Render for Lettered {
@@ -512,7 +408,6 @@ impl gpui::Render for Lettered {
 
 #[test]
 fn every_experimental_control_stays_in_its_card_in_the_smallest_window() {
-    use crate::viewport::trace::limits::Limit;
     let mut out = vec![];
     for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
         crate::i18n::speak(code);
@@ -526,12 +421,10 @@ fn every_experimental_control_stays_in_its_card_in_the_smallest_window() {
         let (_host, cx) = app.add_window_view(|_, _| Lettered);
         cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(640.)));
         cx.update(|window, cx| open_at(Page::Experimental, window, cx));
-        let limits =
-            Limit::ALL.into_iter().map(|k| (format!("pc-x-{}", k.id()), format!("prefs-x-{}-control", k.id())));
-        let quality = (0..3).map(|i| ("pc-x-denoise-quality".into(), format!("prefs-x-denoise-quality-{i}")));
-        let guides = (0..2).map(|i| ("pc-x-denoise-guides".into(), format!("prefs-x-denoise-guides-{i}")));
-        for (card, control) in limits.chain(quality).chain(guides) {
-            let (card, control): (&'static str, &'static str) = (card.leak(), control.leak());
+        let levels =
+            (0..crate::diag::logfile::Level::ALL.len()).map(|i| ("pc-log-level", format!("prefs-log-level-{i}")));
+        for (card, control) in levels.chain([("pc-tracer", "prefs-open-tracer".into())]) {
+            let control: &'static str = control.leak();
             assert!(shows(cx, card), "{card}");
             let (c, b) = (cx.debug_bounds(card).unwrap(), cx.debug_bounds(control).expect(control));
             let pad = gpui::px(crate::theme::S_4 - 1.);

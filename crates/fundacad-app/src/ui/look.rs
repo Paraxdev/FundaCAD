@@ -267,7 +267,7 @@ impl Ctl {
         };
         let focus = focus.tab_stop(!self.status.disabled);
         self.status.focus |= reach::ringed(&focus, window);
-        d.track_focus(&focus).children(reach::probe(&focus))
+        reach::tracked(d, &focus)
     }
 
     /// The state a style function sees when nothing eases it, the given one or the forced one.

@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::choice_list::{Choice, ChoiceList};
@@ -101,6 +102,28 @@ struct Nav {
     active: Option<usize>,
     buffer: String,
     typed: Option<Instant>,
+    /// Set when the pointer opened the list outside a dialog.
+    back: Option<Back>,
+}
+
+/// Who takes the keys when the list closes.
+#[derive(Clone)]
+enum Back {
+    View,
+    Focus(WeakFocusHandle),
+}
+
+impl Back {
+    fn give(back: Option<Back>, window: &mut Window, cx: &mut App) {
+        match back {
+            None => {}
+            Some(Back::View) => window.blur(cx),
+            Some(Back::Focus(f)) => match f.upgrade() {
+                Some(f) => window.focus(&f, cx),
+                None => window.blur(cx),
+            },
+        }
+    }
 }
 
 impl Nav {
@@ -194,6 +217,7 @@ impl RenderOnce for Select {
         let nav = window.use_keyed_state(child_id(&ctl.id, 4), cx, |_, _| Nav::default());
         let really_open = *open.read(cx);
         ctl.status.focus = !ctl.status.disabled && focus.is_focused(window) && window.last_input_was_keyboard();
+        let (in_dialog, in_section) = (reach::root().is_some(), reach::in_section());
         let is_open = really_open || ctl.forced.is_some_and(|s| s.on > 0.);
         ctl.status = ctl.status.with_on(is_open);
         let shown = options.iter().find(|o| o.value == value).map_or(value.clone(), |o| o.label.clone());
@@ -203,9 +227,9 @@ impl RenderOnce for Select {
         if !ctl.status.disabled {
             let (open_keys, nav_keys) = (open.clone(), nav.clone());
             let (open, nav, flags) = (open.clone(), nav.clone(), disabled.clone());
-            let toggle = move |cx: &mut App| {
+            let toggle = move |back: Option<Back>, cx: &mut App| {
                 let at = roving_stop(selected, &flags);
-                nav.update(cx, |n, _| *n = Nav { active: at, ..Nav::default() });
+                nav.update(cx, |n, _| *n = Nav { active: at, back, ..Nav::default() });
                 open.update(cx, |o, cx| {
                     *o = !*o;
                     cx.notify();
@@ -223,10 +247,23 @@ impl RenderOnce for Select {
                 .track_focus(&focus)
                 .children(reach::probe(&focus))
                 .key_context(context)
-                .on_click(move |e, _, cx| {
+                .when(!in_dialog, |el| {
+                    el.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        if in_section {
+                            window.blur(cx);
+                        }
+                        window.prevent_default();
+                    })
+                })
+                .on_click(move |e, window, cx| {
                     // Enter and Space reach the trigger as keys, which `keys` takes, not as a click.
                     if !e.is_keyboard() {
-                        toggle(cx)
+                        let back = (!in_dialog).then(|| match window.focused(cx) {
+                            Some(f) if !in_section => Back::Focus(f.downgrade()),
+                            _ => Back::View,
+                        });
+                        window.focus(&focus, cx);
+                        toggle(back, cx)
                     }
                 })
                 .on_key_down(keys);
@@ -244,12 +281,16 @@ impl RenderOnce for Select {
                 OPEN.with(|o| *o.borrow_mut() = Some(open.downgrade()));
                 let close = open.clone();
                 let active = nav.read(cx).active;
+                let nav = nav.clone();
+                let hand_back = Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let back = nav.read(cx).back.clone().or(in_section.then_some(Back::View));
+                    Back::give(back, window, cx)
+                });
+                let on_pick = hand_back.clone();
                 let list =
                     ChoiceList::new(child_id(&ctl.id, 1), options, value).active(active).on_change(move |v, w, cx| {
-                        close.update(cx, |o, cx| {
-                            *o = false;
-                            cx.notify();
-                        });
+                        set_open(&close, false, cx);
+                        on_pick(w, cx);
                         if let Some(p) = &pick {
                             p(v, w, cx);
                         }
@@ -258,12 +299,10 @@ impl RenderOnce for Select {
                 let shut = open.clone();
                 // A press anywhere else only closes the list, as the native picker does, so it neither reopens
                 // it from the trigger nor reaches what is under it.
-                let pop = div().child(pop).on_mouse_down_out(move |_, _, cx| {
+                let pop = div().child(pop).on_mouse_down_out(move |_, window, cx| {
                     cx.stop_propagation();
-                    shut.update(cx, |o, cx| {
-                        *o = false;
-                        cx.notify();
-                    })
+                    set_open(&shut, false, cx);
+                    hand_back(window, cx);
                 });
                 div().absolute().top_full().left_0().mt(px(S_1)).child(
                     deferred(anchored().snap_to_window_with_margin(px(S_2)).child(pop)).with_priority(Z_MODAL + 1),
@@ -323,9 +362,11 @@ fn keys(
             return;
         }
         let buffering = nav.read(cx).buffering();
+        let back = nav.read(cx).back.clone();
         let pick_active = (key == "up" && m.alt) || key == "enter" || (key == "space" && !buffering);
         if pick_active {
             set_open(&open, false, cx);
+            Back::give(back, window, cx);
             let chosen =
                 nav.read(cx).active.filter(|&i| disabled.get(i) == Some(&false)).and_then(|i| values.get(i).cloned());
             if let (Some(v), Some(p)) = (chosen, &pick) {
@@ -333,6 +374,7 @@ fn keys(
             }
         } else if key == "escape" {
             set_open(&open, false, cx);
+            Back::give(back, window, cx);
         } else if m.alt {
             return;
         } else if let Some(next) = roving(key, nav.read(cx).active, &disabled) {

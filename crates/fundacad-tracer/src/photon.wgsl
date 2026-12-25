@@ -182,7 +182,8 @@ const PHOTON_EVENTS = 32u;
 @compute @workgroup_size(64)
 fn photons(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= u.caustic_n.z) { return; }
-  seed = (id.x * 2654435761u) ^ (u.sample * 2246822519u + 3266489917u);
+  let run = u32(u.ground1.w) >> 1u;
+  seed = (id.x * 2654435761u) ^ (u.sample * 2246822519u + 3266489917u) ^ select(0u, pcg(run), run != 0u);
   _ = rnd();
   let ph = emit_photon();
   var thr = ph.power;

@@ -32,11 +32,12 @@ pub const GRAPH_PICTURE_OP: f32 = 14.0;
 pub const FILM_WGSL: &str = include_str!("film.wgsl");
 
 pub use bloom::Bloom;
-pub use denoise::{Denoiser, Engine, Quality, Tuning};
+pub use denoise::{Denoiser, Engine, Guides, Quality, Tuning};
 pub use env::{Environment, Up};
 pub use gpu::{
-    choose, encode_png, picture_refusal, profiling, Camera, Candidate, Estimator, Ground, GroundMode, Lens, LightDesc,
-    Lights, Look, Ortho, Path, Picture, Refusal, Tracer, TracerOptions, CPU_WARM_LIMIT, MAX_BOUNCES, WAIT_LIMIT,
+    choose, encode_png, kernel_of, picture_refusal, profiling, Camera, Candidate, Estimator, Ground, GroundMode, Lens,
+    LightDesc, Lights, Look, Ortho, Path, Picture, Refusal, Sampling, Tracer, TracerOptions, CPU_WARM_LIMIT, KERNELS,
+    MAX_BOUNCES, MAX_SEED, WAIT_LIMIT,
 };
 pub use lamps::{Lamp, LampKind, Lamps};
 pub use material::{pack_material, tri_slots, GpuMaterial, Group, PageMaterial};

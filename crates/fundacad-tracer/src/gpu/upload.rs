@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::material::{pack_material, tri_slots, GpuMaterial, FLAG_SOLID};
+use crate::material::{pack_material, tri_slots, GpuMaterial, PageMaterial, FLAG_SOLID};
 use crate::scene::{pack_inst, GpuInst, Mesh, INST_EMITTERS};
 
 use super::accel::GpuBlas;
@@ -53,6 +53,23 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
 /// Whether a graph program has a Picture op: after its header each instruction's first row starts with its op.
 fn shows_picture(program: &[[f32; 4]]) -> bool {
     program.iter().skip(1).step_by(2).any(|r| r[0] == crate::GRAPH_PICTURE_OP)
+}
+
+fn extras_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> Extras {
+    let mut e = Extras::default();
+    for m in materials {
+        let mut packed = pack_material(m);
+        // The row append_graphs fills in, which `rich` reads.
+        packed.graph[1] = if m.graph.is_empty() { 0.0 } else { 1.0 };
+        e.rich |= packed.rich();
+        e.pictures |= shows_picture(&m.graph);
+    }
+    e
+}
+
+/// The place in `Tracer::kernels` of the trace kernel a scene of these materials runs on.
+pub fn kernel_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> usize {
+    extras_of(materials).index()
 }
 
 fn own_box(points: &[[f32; 3]]) -> [[f32; 3]; 2] {
@@ -254,14 +271,8 @@ impl Tracer {
             );
             mats.extend(body);
         }
-        let own = mats.len();
         append_graphs(&mut mats, &graphs);
-        // Note: `rich` reads the graph row append_graphs fills in, and the rows after `own` are programs, not materials.
-        let extras = Extras {
-            rich: mats[..own].iter().any(GpuMaterial::rich),
-            pictures: graphs.iter().any(|g| shows_picture(g.1)),
-        };
-        self.pipes.set_extras(&self.device, extras);
+        self.pipes.set_extras(&self.device, extras_of(insts.iter().flat_map(|i| &i.body.materials)));
         self.bounds = bounds;
         self.emitters = alias_table(&emitting);
         let any_glass = insts.iter().any(|i| i.body.ray_mask() & crate::scene::RAY_GLASS != 0);

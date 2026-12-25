@@ -275,6 +275,8 @@ pub fn traced_look(look: Look, limits: &super::limits::Limits) -> Look {
         glossy_bounces: limits.glossy_bounces,
         transmission_bounces: limits.transmission_bounces,
         roulette_start: limits.roulette_start,
+        seed: limits.seed,
+        random_pattern: limits.random_pattern,
         ..look
     }
 }

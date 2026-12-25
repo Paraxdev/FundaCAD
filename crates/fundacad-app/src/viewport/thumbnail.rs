@@ -153,6 +153,11 @@ impl Viewport {
         (limit > 0).then(|| super::trace::picture::traced_size(s.width.as_f32(), s.height.as_f32(), scale, limit))?
     }
 
+    /// How far the path traced picture on screen is, None once it is finished.
+    pub fn trace_progress(&self) -> Option<super::trace::progress::Progress> {
+        self.win.trace.progress()
+    }
+
     /// The first build of the open document is on screen.
     pub fn shows_model(&self) -> bool {
         self.fitted && self.scene.aabb().is_some()

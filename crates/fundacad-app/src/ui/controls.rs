@@ -163,6 +163,8 @@ pub struct Segmented {
     forced: Vec<Option<Status>>,
     off: Vec<bool>,
     manual: bool,
+    fill: bool,
+    claim: bool,
     pick: Option<Pick>,
 }
 
@@ -176,6 +178,8 @@ impl Segmented {
             forced: vec![],
             off: vec![],
             manual: false,
+            fill: false,
+            claim: false,
             pick: None,
         }
     }
@@ -184,6 +188,16 @@ impl Segmented {
         self.icons.push(None);
         self.forced.push(None);
         self.off.push(false);
+        self
+    }
+    /// Takes the keys at this draw, see [`super::reach`].
+    pub fn claim(mut self, v: bool) -> Self {
+        self.claim = v;
+        self
+    }
+    /// The segments share the whole width.
+    pub fn full_width(mut self) -> Self {
+        self.fill = true;
         self
     }
     /// An icon ahead of the last added segment's label.
@@ -226,10 +240,13 @@ impl Segmented {
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Segmented { id, options, icons, value, forced, off, manual, pick } = self;
+        let Segmented { id, options, icons, value, forced, off, manual, fill, claim, pick } = self;
         let values: Vec<SharedString> = options.iter().map(|(v, _)| v.clone()).collect();
         let chosen = values.iter().position(|v| *v == value);
         let row = Row::new(&id, chosen, &off, manual, window, cx);
+        if let Some(row) = row.as_ref().filter(|_| claim) {
+            window.focus(&row.focus, cx);
+        }
         let (keys, disabled) = (pick.clone(), off.clone());
         let segs = options.into_iter().zip(icons).zip(forced).zip(off).enumerate().map(
             |(i, ((((v, label), icon), f), off))| {
@@ -242,6 +259,7 @@ impl RenderOnce for Segmented {
                 }
                 ctl.stop = Row::part(row.as_ref(), i);
                 let el = ctl.stop(window, cx).flex().items_center().justify_center().gap(px(S_1_5));
+                let el = el.when(fill, |d| d.flex_1());
                 let t = t.clone();
                 stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
                     let l = seg_look(&t, s);

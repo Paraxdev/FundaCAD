@@ -19,10 +19,12 @@ pub(crate) mod source_picker;
 #[cfg(test)]
 #[path = "render_dock_tests.rs"]
 mod tests;
+pub(super) mod tracer_panel;
 pub(crate) mod value_field;
 
+use crate::viewport::trace::limits::{self, Side};
 use crate::viewport::trace::picture::{self as traced, Phase};
-use crate::viewport::trace::prefs::{Denoise, APERTURE_STOPS, FOCUS_BLUR_STEP};
+use crate::viewport::trace::prefs::{APERTURE_STOPS, FOCUS_BLUR_STEP};
 use crate::viewport::trace::rooms::Room;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -42,7 +44,7 @@ use crate::theme::{
     W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::tokens::{BORDER, S_1_5};
-use crate::ui::{icon, solid_card, text, Button, Control as _};
+use crate::ui::{icon, solid_card, text, tooltip, Button, Control as _};
 use crate::viewport::studio::{
     Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
@@ -114,12 +116,16 @@ impl Tab {
     }
 }
 
+/// The command that opens the Camera tab at the path tracer's values.
+pub const TRACER: &str = "render-tracer";
+
 /// The workspace and tab a dock command opens, None for an id that is not one.
 pub fn command_target(id: &str) -> Option<(Workspace, Option<Tab>)> {
     match id {
         "workspace-model" => Some((Workspace::Model, None)),
         "workspace-render" => Some((Workspace::Render, None)),
         "materials" => Some((Workspace::Render, Some(Tab::Material))),
+        TRACER => Some((Workspace::Render, Some(Tab::Camera))),
         _ => Tab::ALL.into_iter().find(|t| t.command() == id).map(|t| (Workspace::Render, Some(t))),
     }
 }
@@ -225,7 +231,6 @@ struct DockState {
     saving: bool,
     /// Path traced is ticked, which takes effect only while the view is path traced.
     traced: bool,
-    samples: u32,
     job: Option<Job>,
 }
 
@@ -238,7 +243,6 @@ impl Default for DockState {
             references: false,
             saving: false,
             traced: true,
-            samples: traced::DEFAULT_SAMPLES,
             job: None,
         }
     }
@@ -254,6 +258,40 @@ pub(super) fn ensure_search(viewport: &Entity<Viewport>, window: &mut Window, cx
     if tab_now(cx) == Tab::Material {
         materials::ensure_search(viewport, window, cx);
     }
+    let shown = tracer_shown(viewport, cx);
+    tracer_panel::ensure(shown, window, cx);
+}
+
+fn camera_shown(viewport: &Entity<Viewport>, cx: &App) -> bool {
+    let v = viewport.read(cx);
+    tab_now(cx) == Tab::Camera && dock_open(v.display().workspace, crate::home::is_shown(cx), v.sketching())
+}
+
+/// The path tracer's values are on screen: something traces with them, or their command asked for them.
+fn tracer_shown(viewport: &Entity<Viewport>, cx: &App) -> bool {
+    camera_shown(viewport, cx) && (path_traced(viewport, cx) || tracer_panel::asked(cx) || tracing(cx))
+}
+
+fn tracing(cx: &App) -> bool {
+    cx.try_global::<DockState>().is_some_and(|s| s.job.is_some())
+}
+
+/// Esc in a path tracer field, or Tab from the shell into them, true when used.
+pub(super) fn tracer_key(
+    ks: &Keystroke,
+    shell: &FocusHandle,
+    viewport: &Entity<Viewport>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    if tracer_panel::escape(ks, shell, window, cx) {
+        return true;
+    }
+    let enters = ks.key == "tab" && !ks.modifiers.modified() && shell.is_focused(window) && tracer_shown(viewport, cx);
+    if enters {
+        tracer_panel::enter(cx);
+    }
+    enters
 }
 
 fn library_shown(viewport: &Entity<Viewport>, cx: &App) -> bool {
@@ -264,6 +302,7 @@ fn library_shown(viewport: &Entity<Viewport>, cx: &App) -> bool {
 /// The library kept the focus after it left the window, where no key reaches the shell's bindings.
 pub(super) fn focus_lost(viewport: &Entity<Viewport>, window: &Window, cx: &App) -> bool {
     materials::mat_library::has_focus(window, cx) && !library_shown(viewport, cx)
+        || tracer_panel::focus_lost(tracer_shown(viewport, cx), window, cx)
 }
 
 /// The delete command's first taker, true while the material library has the keys.
@@ -359,8 +398,10 @@ fn trace_not_ready(cx: &mut App) {
 
 const PICTURE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
-fn start_traced((w, h): (u32, u32), samples: u32, path: std::path::PathBuf, cx: &mut App) {
-    let id = traced::start(w, h, samples);
+fn start_traced((w, h): (u32, u32), path: std::path::PathBuf, cx: &mut App) {
+    let picture = limits::current(Side::Picture);
+    let samples = picture.sample_cap;
+    let id = traced::start(w, h, picture);
     dock_state(cx).job = Some(Job { id, done: 0, total: samples, denoising: false });
     cx.refresh_windows();
     cx.spawn(async move |cx| loop {
@@ -426,12 +467,9 @@ fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
             dock_state(cx).saving = false;
             cx.refresh_windows();
             let Some(path) = picked else { return };
-            let (scale, samples) = {
-                let s = dock_state(cx);
-                (s.scale, s.samples)
-            };
+            let scale = dock_state(cx).scale;
             match v.read(cx).traced_size(f32::from(scale)) {
-                Some(size) => start_traced(size, samples, path, cx),
+                Some(size) => start_traced(size, path, cx),
                 None => trace_not_ready(cx),
             }
         });
@@ -455,12 +493,14 @@ fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display))
 }
 
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
-    let ids = ["workspace-model", "workspace-render", "materials"].into_iter().chain(Tab::ALL.map(Tab::command));
+    let ids =
+        ["workspace-model", "workspace-render", "materials", TRACER].into_iter().chain(Tab::ALL.map(Tab::command));
     for id in ids {
         let Some((workspace, tab)) = command_target(id) else { continue };
         let label = match (workspace, tab) {
             (Workspace::Model, _) => Label::Key("shell.main"),
             _ if id == "materials" => Label::Key("tool.materials"),
+            _ if id == TRACER => Label::Key("render.tracer.heading"),
             (_, Some(t)) => t.command_label(),
             _ => Label::Key("render.dock.label"),
         };
@@ -478,6 +518,10 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
                 cx.default_global::<DockState>().tab = tab;
             }
             edit(&v, cx, |d| d.workspace = workspace);
+            tracer_panel::set_asked(id == TRACER, cx);
+            if id == TRACER {
+                tracer_panel::reveal(cx);
+            }
             cx.refresh_windows();
         });
     }
@@ -535,6 +579,17 @@ fn section(t: &Theme, title: &str, rows: Vec<AnyElement>) -> AnyElement {
 
 /// `#renderdock .prefs-row`: the label, the control, then an optional readout, all level with the control's first line.
 fn row(t: &Theme, label: String, control: impl IntoElement, value: Option<String>) -> AnyElement {
+    tipped_row(t, label, None, control, value)
+}
+
+/// [`row`] with `tip` on its label.
+fn tipped_row(
+    t: &Theme,
+    label: String,
+    tip: Option<String>,
+    control: impl IntoElement,
+    value: Option<String>,
+) -> AnyElement {
     let line = |d: Div| d.min_h(px(LINE_H)).flex().items_center();
     let name = format!("rd-label-{label}");
     div()
@@ -543,10 +598,12 @@ fn row(t: &Theme, label: String, control: impl IntoElement, value: Option<String
         .gap(px(S_2))
         .child(
             line(text(t, FS_SMALL))
+                .id(SharedString::from(name.clone()))
                 .debug_selector(move || name)
                 .w(px(DOCK_LABEL_W))
                 .flex_none()
                 .text_color(t.text_dim)
+                .when_some(tip, |d, tip| d.tooltip(tooltip::text(tip)))
                 .child(div().w_full().child(label)),
         )
         .child(line(div()).flex_1().min_w_0().child(control))
@@ -581,7 +638,7 @@ fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: b
     tinted(id, el, on, rest, lifted, lit)
 }
 
-fn chips(items: impl IntoIterator<Item = Transition<Stateful<Div>>>) -> Div {
+fn chips<E: IntoElement>(items: impl IntoIterator<Item = E>) -> Div {
     div().flex().flex_wrap().gap(px(S_1)).children(items)
 }
 
@@ -748,6 +805,9 @@ impl Shell {
         let sketching = self.viewport.read(cx).sketching();
         let workspace = self.workspace(cx);
         RESERVED.set(0.);
+        if !camera_shown(&self.viewport, cx) {
+            tracer_panel::to_top(cx);
+        }
         if sketching && workspace == Workspace::Render {
             edit(&self.viewport, cx, |d| d.workspace = Workspace::Model);
             return None;
@@ -780,6 +840,7 @@ impl Shell {
                 .when(!on, |d| d.cursor_pointer())
                 .on_click(move |_, _, cx| {
                     cx.default_global::<DockState>().tab = tab;
+                    tracer_panel::set_asked(false, cx);
                     cx.refresh_windows();
                 });
             let none = Rgb::TRANSPARENT;
@@ -800,7 +861,10 @@ impl Shell {
         let body = match now {
             Tab::Material => self.material_tab(t, cx),
             Tab::Environment => vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()],
-            Tab::Camera => vec![pane("rd-scroll").children(self.camera_tab(t, cx)).into_any_element()],
+            Tab::Camera => {
+                let body = pane("rd-scroll").children(self.camera_tab(t, cx));
+                vec![tracer_panel::scrolled(body, cx).into_any_element()]
+            }
         };
         let body = match now {
             Tab::Material => body,
@@ -856,11 +920,6 @@ impl Shell {
             if v.read(cx).display().trace.bloom != b {
                 edit(&v, cx, |d| d.trace.bloom = b);
             }
-        });
-        let denoise = Denoise::ALL.map(|q| {
-            let v = self.viewport.clone();
-            chip(t, SharedString::from(format!("rd-denoise-{q:?}")), t_(q.key()), q == trace.denoise, true)
-                .on_click(move |_, _, cx| edit(&v, cx, |d| d.trace.denoise = q))
         });
         let v = self.viewport.clone();
         let set_brightness: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
@@ -976,11 +1035,6 @@ impl Shell {
             ),
             section(
                 t,
-                "render.denoise.title",
-                vec![chips(denoise).into_any_element(), hint(t, t_("render.denoise.hint")).into_any_element()],
-            ),
-            section(
-                t,
                 "render.shadows.title",
                 vec![chips([shadows]).into_any_element(), hint(t, t_(shadows_hint)).into_any_element()],
             ),
@@ -1000,8 +1054,7 @@ impl Shell {
         let state = cx.try_global::<DockState>();
         let (scale, edges, references, saving) =
             state.map_or((2, false, false, false), |s| (s.scale, s.edges, s.references, s.saving));
-        let (wanted, samples, job) =
-            state.map_or((true, traced::DEFAULT_SAMPLES, None), |s| (s.traced, s.samples, s.job));
+        let (wanted, job) = state.map_or((true, None), |s| (s.traced, s.job));
         let traced_size = self.viewport.read(cx).traced_size(f32::from(scale));
         let can_trace = path_traced(&self.viewport, cx) || job.is_some();
         let traced = (wanted && can_trace) || job.is_some();
@@ -1045,17 +1098,6 @@ impl Shell {
                 })
             })
         });
-        let sample_chips = traced.then(|| {
-            let chips_row = traced::SAMPLES.map(|n| {
-                chip(t, ("rd-samples", n as usize), n.to_string(), n == samples, idle).when(idle, |c| {
-                    c.on_click(move |_, _, cx| {
-                        dock_state(cx).samples = n;
-                        cx.refresh_windows();
-                    })
-                })
-            });
-            row(t, t_("render.camera.samples"), chips(chips_row), None)
-        });
         let progress = job.map(|j| {
             div()
                 .id("rd-progress")
@@ -1072,7 +1114,6 @@ impl Shell {
         save = if saving && idle { save.disabled(true) } else { save.on_click(move |_, _, cx| save_picture(&v, cx)) };
         let mut picture = vec![chips(scales).into_any_element(), hint(t, pixels).into_any_element()];
         picture.extend(traced_toggle.map(IntoElement::into_any_element));
-        picture.extend(sample_chips);
         if !traced {
             picture.push(edge_toggle.into_any_element());
             picture.extend(references.map(IntoElement::into_any_element));
@@ -1109,7 +1150,7 @@ impl Shell {
             hint(t, t_("render.camera.focusHint")).into_any_element(),
             hint(t, t_("render.camera.blurTraced")).into_any_element(),
         ];
-        vec![
+        let mut tab = vec![
             section(
                 t,
                 "render.camera.lens",
@@ -1125,7 +1166,11 @@ impl Shell {
             ),
             section(t, "render.camera.depthOfField", depth_of_field),
             section(t, "render.camera.picture", picture),
-        ]
+        ];
+        if tracer_shown(&self.viewport, cx) {
+            tab.push(tracer_panel::section(t, cx));
+        }
+        tab
     }
 
     /// The title bar's Model and Render pair, hidden while a sketch is open as WorkspaceToggle.vue is.

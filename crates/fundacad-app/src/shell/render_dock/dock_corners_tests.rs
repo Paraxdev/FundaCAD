@@ -3,11 +3,13 @@
 use gpui::{point, px, size, Bounds, Pixels, TestAppContext, VisualTestContext};
 
 use super::materials::{mat_head::INPUT_PAD, mat_library};
+use super::tracer_panel::{number_rows, words};
 use super::{Tab, CONTROL_R, DOCK_W, FADE_H, FOOT_GAP, LINE_H, ROW_GAP, SECTION_GAP, TILE_R};
 use crate::shell::test_app;
 use crate::theme::{inner_radius, DOCK_LABEL_W, FLOAT_RADIUS, FS_MICRO, FS_SMALL, S_1, S_2, S_3};
 use crate::ui::tokens::BORDER;
 use crate::viewport::studio::Ground;
+use crate::viewport::trace::limits::{self, Limit, Side};
 use crate::viewport::trace::prefs::Denoise;
 use crate::viewport::{material, Viewport};
 
@@ -168,7 +170,6 @@ fn texts(tab: Tab, cx: &mut VisualTestContext) -> Vec<(String, String, (f32, f32
             }
             let ground = Ground::ALL.map(|g| (format!("rd-floor-{}", g.id()), t(&format!("render.ground.{}", g.id()))));
             let back = crate::prefs::Background::ALL.map(|b| (format!("rd-bg-{}", b.id()), t(super::backdrop_key(b))));
-            let denoise = Denoise::ALL.map(|q| (format!("rd-denoise-{q:?}"), t(q.key())));
             let rest = [
                 ("rd-env-import", "render.import"),
                 ("rd-env-save", "render.saveAs"),
@@ -176,10 +177,8 @@ fn texts(tab: Tab, cx: &mut VisualTestContext) -> Vec<(String, String, (f32, f32
                 ("rd-key-reset", "render.keyLight.reset"),
             ]
             .map(|(id, key)| (id.to_string(), t(key)));
-            all.extend(ground.into_iter().chain(back).chain(denoise).chain(rest).map(|(id, said)| chip(id, said)));
-            all.extend(
-                ["render.ground.hint", "render.bloom.hint", "render.denoise.hint", "render.shadows.hint"].map(hint),
-            );
+            all.extend(ground.into_iter().chain(back).chain(rest).map(|(id, said)| chip(id, said)));
+            all.extend(["render.ground.hint", "render.bloom.hint", "render.shadows.hint"].map(hint));
             all.push(hint("render.printed.hint"));
             all.extend(["render.rotation", "render.brightness", "render.backdrop", "render.floor"].map(label));
             all.extend(["render.amount", "toolbox.field.layerHeight"].map(label));
@@ -225,14 +224,13 @@ fn finishes() -> crate::viewport::material::Doc {
     doc
 }
 
-const ENVIRONMENT: [&str; 9] = [
+const ENVIRONMENT: [&str; 8] = [
     "render.studio.title",
     "render.custom.title",
     "render.environment.label",
     "render.ground.title",
     "render.keyLight.title",
     "prefs.bloom.title",
-    "render.denoise.title",
     "render.shadows.title",
     "render.printed.title",
 ];
@@ -329,6 +327,120 @@ fn check(tab: Tab, language: &str, cx: &mut VisualTestContext) {
     assert!(gaps.len() > 1 && gaps.iter().all(|g| (g - SECTION_GAP).abs() < 0.6), "{}: {gaps:?}", why("gaps"));
 }
 
+fn show_tracer(side: Side, cx: &mut VisualTestContext) {
+    let click = |name: &str, cx: &mut VisualTestContext| {
+        let at = find(name, cx).unwrap_or_else(|| panic!("{name} is drawn")).center();
+        cx.simulate_click(at, gpui::Modifiers::none());
+        redraw(cx);
+    };
+    // Tall enough that nothing pressed here is scrolled away.
+    cx.simulate_resize(size(px(1440.), px(2400.)));
+    run(super::TRACER, cx);
+    redraw(cx);
+    click(if side == Side::View { "rd-tracer-side-0" } else { "rd-tracer-side-1" }, cx);
+    if find("rd-tracer-row-bounces", cx).is_none() {
+        click("rd-tracer-advanced", cx);
+    }
+}
+
+/// The Path tracer section with all its rows on, under the rest of the Camera tab.
+fn check_tracer(side: Side, language: &str, cx: &mut VisualTestContext) -> Vec<String> {
+    use Limit::*;
+    let t = crate::i18n::t;
+    let why = |what: &str| format!("{what}, {} in {language}", if side == Side::View { "view" } else { "picture" });
+    let at = |name: &str, cx: &mut VisualTestContext| find(name, cx).unwrap_or_else(|| panic!("no {}", why(name)));
+    let (dock, pane) = (at("renderdock", cx), at("rd-scroll", cx));
+    let to_end = gpui::ScrollEvent {
+        position: pane.center(),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-9000.))),
+        ..Default::default()
+    };
+    cx.simulate_event(to_end);
+    redraw(cx);
+
+    let sections = CAMERA.into_iter().chain([
+        "render.tracer.heading",
+        "render.tracer.sampling",
+        "render.denoise.title",
+        "tracer-advanced",
+        "tracer-foot",
+    ]);
+    let shown: Vec<_> = sections.map(|s| at(&format!("rd-section-{s}"), cx)).collect();
+    let gaps: Vec<f32> = shown.windows(2).map(|w| f32::from(w[1].top() - w[0].bottom())).collect();
+    assert!(gaps.iter().all(|g| (g - SECTION_GAP).abs() < 0.6), "{}: {gaps:?}", why("the gaps"));
+    let clear = f32::from(pane.bottom() - shown.last().unwrap().bottom());
+    assert!((clear - FADE_H).abs() < 0.6, "{}: {clear}", why("the end"));
+
+    let view = side == Side::View;
+    let mut denoise = vec!["denoiseOn", "denoiser", "quality", "guides", DenoiseStrength.id()];
+    denoise.extend(view.then_some(DenoiseStart.id()));
+    let mut more: Vec<_> = view.then_some("traceScale").into_iter().collect();
+    more.extend([Bounces, DiffuseBounces, GlossyBounces, TransmissionBounces].map(Limit::id));
+    more.extend([FireflyDirect, Firefly, RouletteStart].map(Limit::id));
+    more.extend((!view).then_some("newSeed"));
+    more.extend([Seed.id(), "pattern"]);
+    let row = |name: &str| format!("rd-tracer-row-{name}");
+    let named = |rows: &[&str]| rows.iter().map(|n| row(n)).collect::<Vec<_>>();
+    let noise_hint = format!("rd-hint-{}", t("render.tracer.noise.hint"));
+    let sampling = [row(SampleCap.id()), row("noiseOn"), noise_hint, row(Noise.id())];
+    let columns = [
+        [&sampling[..], &named(&[FewestSamples.id(), Time.id()])].concat(),
+        named(&denoise),
+        [&["rd-tracer-advanced".to_string()][..], &named(&more)].concat(),
+    ];
+    for column in columns {
+        let rows: Vec<_> = column.iter().map(|n| (n, at(n, cx))).collect();
+        for w in rows.windows(2) {
+            let gap = f32::from(w[1].1.top() - w[0].1.bottom());
+            assert!((gap - ROW_GAP).abs() < 0.6, "{} is {gap} under {}", why(w[1].0), w[0].0);
+        }
+        // A row's hover fill reaches S_2 past the content.
+        let (left, right) = (pane.left() + px(S_3 - S_2 - 0.1), pane.right() - px(S_3 - S_2 - 0.1));
+        for (name, b) in rows {
+            assert!(b.left() >= left && b.right() <= right, "{}: {b:?} in {dock:?}", why(name));
+        }
+    }
+
+    let mut texts =
+        vec![("rd-tracer-label-denoiser".to_string(), t("prefs.experimental.denoiser.title"), (FS_SMALL, 0.))];
+    for k in number_rows(side, &limits::current(side), true) {
+        texts.push((format!("rd-tracer-label-{}", k.id()), words(k).0, (FS_SMALL, 0.)));
+    }
+    let mut choices = vec![
+        ("quality", "render.tracer.quality", [Denoise::Standard, Denoise::High].map(|q| t(q.key())).to_vec()),
+        (
+            "guides",
+            "render.tracer.guides",
+            ["none", "color", "colorNormal"].map(|g| t(&format!("render.tracer.guides.{g}"))).to_vec(),
+        ),
+        (
+            "pattern",
+            "render.tracer.pattern",
+            ["blue", "random"].map(|p| t(&format!("render.tracer.pattern.{p}"))).to_vec(),
+        ),
+    ];
+    if view {
+        choices.push(("traceScale", "render.tracer.resolution", vec![t("prefs.experimental.auto")]));
+    }
+    for (name, key, chips) in choices {
+        let label = format!("rd-label-{}", t(key));
+        let chip = |i: usize| format!("rd-tracer-{name}-{i}");
+        let first = at(&chip(0), cx);
+        assert_eq!(at(&label, cx).top(), first.top(), "{}", why(name));
+        assert_eq!(first.size.height, px(LINE_H), "{}", why(name));
+        texts.push((label, t(key), (FS_SMALL, 0.)));
+        texts.extend(chips.into_iter().enumerate().map(|(i, said)| (chip(i), said, (FS_MICRO, S_2 + BORDER))));
+    }
+    if !REAL_LETTERS {
+        return Vec::new();
+    }
+    texts
+        .iter()
+        .filter_map(|(name, said, look)| lacks(name, said, *look, cx))
+        .map(|why| format!("{language}: {why}"))
+        .collect()
+}
+
 /// The tiles of one row name their materials at one height, however many lines their finishes take.
 fn rows_line_up(language: &str, cx: &mut VisualTestContext) {
     let ids: Vec<String> = cx.read(|cx| {
@@ -380,6 +492,12 @@ fn nothing_leaves_the_docks_corners_and_no_words_are_cut_in_any_language() {
         vp.update(cx, |v, cx| v.edit_step(None, None, dress, cx)).unwrap();
         mat_library::set_picks(mat_library::only(WORN), cx);
     });
+    for side in [Side::View, Side::Picture] {
+        limits::edit(side, |l| {
+            (l.noise_on, l.new_seed) = (true, false);
+            (l.denoise, l.denoiser) = (Denoise::High, fundacad_tracer::Engine::Funda);
+        });
+    }
     let mut cut = Vec::new();
     for (language, height) in LANGUAGES.into_iter().flat_map(|l| [(l, 1000.), (l, 640.)]) {
         cx.update(|_, _| crate::i18n::set_language(language));
@@ -417,6 +535,12 @@ fn nothing_leaves_the_docks_corners_and_no_words_are_cut_in_any_language() {
                 rows_line_up(language, cx);
             }
         }
+        for side in [Side::View, Side::Picture] {
+            show_tracer(side, cx);
+            cx.simulate_resize(size(px(1440.), px(height)));
+            redraw(cx);
+            cut.extend(check_tracer(side, language, cx));
+        }
         for key in [
             "render.rotation",
             "render.brightness",
@@ -427,7 +551,11 @@ fn nothing_leaves_the_docks_corners_and_no_words_are_cut_in_any_language() {
             "render.camera.fov",
             "render.camera.blur",
             "render.camera.aperture",
-            "render.camera.samples",
+            "render.tracer.quality",
+            "render.tracer.guides",
+            "render.tracer.resolution",
+            "render.tracer.pattern",
+            "prefs.experimental.denoiser.title",
             "toolbox.field.layerHeight",
         ]
         .into_iter()
