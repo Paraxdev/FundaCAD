@@ -19,6 +19,9 @@ pub mod thumbnail;
 #[cfg(test)]
 #[path = "thumbnail_tests.rs"]
 mod thumbnail_tests;
+#[cfg(test)]
+#[path = "waiting_question_tests.rs"]
+mod waiting_question_tests;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -466,11 +469,16 @@ fn opened(done: bool, cx: &mut App) {
 
 async fn may_discard(files: &Entity<Files>, question: String, cx: &mut AsyncWindowContext) -> bool {
     let dirty = cx.update(|_, cx| files.read(cx).dirty).unwrap_or(false);
-    ask_discard(dirty, question, cx).await
+    ask_discard(dirty, question, Some(files), cx).await
 }
 
 /// Asks before unsaved changes are lost. True when the work may go.
-pub(crate) async fn ask_discard(dirty: bool, question: String, cx: &mut AsyncWindowContext) -> bool {
+pub(crate) async fn ask_discard(
+    dirty: bool,
+    question: String,
+    files: Option<&Entity<Files>>,
+    cx: &mut AsyncWindowContext,
+) -> bool {
     if !dirty {
         return true;
     }
@@ -478,7 +486,11 @@ pub(crate) async fn ask_discard(dirty: bool, question: String, cx: &mut AsyncWin
         Choice::danger(t("document.discard.label")).icon("trash").hint(t("document.discard.hint")),
         Choice::plain(t("common.cancel")),
     ];
-    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else { return false };
+    let asked = cx.update(|window, cx| match files {
+        Some(files) => overlay::confirm_while(window, cx, question, choices, files, Files::dirty, 0),
+        None => overlay::confirm(window, cx, question, choices),
+    });
+    let Ok(answer) = asked else { return false };
     answer.recv().await.ok().flatten() == Some(0)
 }
 

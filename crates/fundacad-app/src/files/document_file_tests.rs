@@ -148,7 +148,9 @@ mod guard {
         let got = Rc::new(RefCell::new(None));
         let g = got.clone();
         cx.update(|window, cx| {
-            window.spawn(cx, async move |cx| *g.borrow_mut() = Some(ask_discard(dirty, "Discard it?".into(), cx).await))
+            window.spawn(cx, async move |cx| {
+                *g.borrow_mut() = Some(ask_discard(dirty, "Discard it?".into(), None, cx).await)
+            })
         })
         .detach();
         cx.run_until_parked();

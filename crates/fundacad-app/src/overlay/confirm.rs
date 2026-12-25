@@ -55,12 +55,20 @@ pub struct Confirm {
     /// The button Enter presses, the primary one at first, else the last, which is Cancel by habit.
     pub active: usize,
     pub held: bool,
+    pub moot: Option<Moot>,
+}
+
+/// When a question that waited no longer needs asking, and what it is answered with then.
+pub struct Moot {
+    pub gone: Box<dyn Fn(&App) -> bool>,
+    pub answer: usize,
+    pub _watch: Subscription,
 }
 
 impl Confirm {
     pub fn new(question: SharedString, choices: Vec<Choice>, tx: async_channel::Sender<Option<usize>>) -> Self {
         let active = first_active(&choices);
-        Self { question, choices, tx, active, held: false }
+        Self { question, choices, tx, active, held: false, moot: None }
     }
 }
 
@@ -75,6 +83,14 @@ impl Overlay {
             self.confirm = self.waiting.pop_front();
             self.release_keyboard(window, cx);
             cx.notify();
+            self.answer_moot(window, cx);
+        }
+    }
+
+    pub(super) fn answer_moot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let moot = self.confirm.as_ref().and_then(|c| c.moot.as_ref());
+        if let Some(answer) = moot.filter(|m| (m.gone)(cx)).map(|m| m.answer) {
+            self.answer(Some(answer), window, cx);
         }
     }
 
