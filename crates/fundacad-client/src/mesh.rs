@@ -199,7 +199,12 @@ impl Assembly {
             let (id, etag) = (s("id"), s("etag"));
             if f.get("unchanged").and_then(Value::as_bool) == Some(true) {
                 let held = cache.get(&id, &etag).ok_or_else(|| ReplyError::StaleStub(id.clone()))?;
-                self.bodies.push(held);
+                // The etag covers the shape alone.
+                let name = f.get("name").and_then(Value::as_str).filter(|n| *n != held.name);
+                self.bodies.push(match name {
+                    Some(name) => Arc::new(Body { name: name.to_owned(), ..Body::clone(&held) }),
+                    None => held,
+                });
                 continue;
             }
             self.bodies.push(Arc::new(read_body(f, bufs, id, s("name"), etag)?));
@@ -393,6 +398,12 @@ mod tests {
         b.take_binary(&frame, &cache).unwrap();
         assert_eq!(b.fresh, 0);
         assert!(Arc::ptr_eq(&a.bodies[0], &b.bodies[0]));
+
+        let res = MeshResult { fields: Map::new(), bodies: vec![WireBody::stub("b1", "Zahnrad", "e1")] };
+        let frame = encode_binary_reply(&json!("r2"), &res, &Limits::default()).unwrap();
+        let mut b = Assembly::default();
+        b.take_binary(&frame, &cache).unwrap();
+        assert_eq!(*b.bodies[0], Body { name: "Zahnrad".into(), ..Body::clone(&a.bodies[0]) });
 
         let res = MeshResult { fields: Map::new(), bodies: vec![WireBody::stub("b1", "Body b1", "stale")] };
         let frame = encode_binary_reply(&json!("r3"), &res, &Limits::default()).unwrap();
