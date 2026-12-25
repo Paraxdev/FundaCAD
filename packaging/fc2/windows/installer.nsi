@@ -1,7 +1,8 @@
 ; The per user Windows installer of FundaCAD 2 experimental, built by fc2-package:
 ;   makensis -NOCD -DSRC=<folder with the three programs> -DOUT=<setup.exe> -DVERSION=<version> installer.nsi
 ; It registers .funda, .fundacad, .fundab and .fplugin as FundaCAD 1's NSIS installer registers its documents, under ProgIDs of
-; its own so it installs beside FundaCAD 1, and the uninstaller gives an extension back to the ProgID it replaced.
+; its own so it installs beside FundaCAD 1. An update, which runs silent, leaves .funda and .fundab with a working owner.
+; test_installer.py runs these macros over a made up registry and knows only the commands they use now.
 
 Unicode true
 SetCompressor /SOLID lzma
@@ -31,12 +32,48 @@ InstallDirRegKey HKCU "${DIR_KEY}" "InstallDir"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
-!macro ASSOCIATE EXT CLASS DESCRIPTION
-  ReadRegStr $R0 HKCU "Software\Classes\.${EXT}" ""
-  ${If} $R0 != "${CLASS}"
-    WriteRegStr HKCU "Software\Classes\.${EXT}" "${CLASS}_backup" "$R0"
+; $R1 is 1 when the class $R0 names has a key, for this user or the whole PC. An empty name would open the root itself.
+!macro CLASS_EXISTS
+  StrCpy $R1 0
+  ${If} $R0 != ""
+    System::Call 'advapi32::RegOpenKeyExW(p 0x80000000, w R0, i 0, i 0x20019, *p .R8) i .R9'
+    ${If} $R9 == 0
+      StrCpy $R1 1
+      System::Call 'advapi32::RegCloseKey(p R8)'
+    ${EndIf}
   ${EndIf}
+!macroend
+
+!macro TAKE EXT CLASS
+  ReadRegStr $R0 HKCU "Software\Classes\.${EXT}" ""
+  !insertmacro CLASS_EXISTS
+  ${If} $R0 == "${CLASS}"
+  ${OrIf} $R1 == 0
+    ; Written even when empty: the app's file_types.rs reads its presence as "this copy owned the extension once".
+    ReadRegStr $R0 HKCU "Software\Classes\.${EXT}" "${CLASS}_backup"
+  ${EndIf}
+  WriteRegStr HKCU "Software\Classes\.${EXT}" "${CLASS}_backup" "$R0"
   WriteRegStr HKCU "Software\Classes\.${EXT}" "" "${CLASS}"
+!macroend
+
+!macro ASSOCIATE EXT CLASS DESCRIPTION
+  !insertmacro CLASS_KEYS "${CLASS}" "${DESCRIPTION}"
+  !insertmacro TAKE "${EXT}" "${CLASS}"
+!macroend
+
+!macro ASSOCIATE_SHARED EXT CLASS DESCRIPTION
+  !insertmacro CLASS_KEYS "${CLASS}" "${DESCRIPTION}"
+  StrCpy $R1 0
+  ${If} ${Silent}
+    ReadRegStr $R0 HKCR ".${EXT}" ""
+    !insertmacro CLASS_EXISTS
+  ${EndIf}
+  ${If} $R1 == 0
+    !insertmacro TAKE "${EXT}" "${CLASS}"
+  ${EndIf}
+!macroend
+
+!macro CLASS_KEYS CLASS DESCRIPTION
   WriteRegStr HKCU "Software\Classes\${CLASS}" "" "${DESCRIPTION}"
   WriteRegStr HKCU "Software\Classes\${CLASS}\DefaultIcon" "" "$INSTDIR\${EXE},0"
   WriteRegStr HKCU "Software\Classes\${CLASS}\shell" "" "open"
@@ -45,18 +82,20 @@ InstallDirRegKey HKCU "${DIR_KEY}" "InstallDir"
 !macroend
 
 !macro UNASSOCIATE EXT CLASS
-  ReadRegStr $R0 HKCU "Software\Classes\.${EXT}" ""
-  ReadRegStr $R1 HKCU "Software\Classes\.${EXT}" "${CLASS}_backup"
-  ${If} $R0 == "${CLASS}"
-    ${If} $R1 == ""
-      DeleteRegValue HKCU "Software\Classes\.${EXT}" ""
+  ; Its own class goes first, so a saved owner that names it counts as gone like any other missing class.
+  DeleteRegKey HKCU "Software\Classes\${CLASS}"
+  ReadRegStr $R2 HKCU "Software\Classes\.${EXT}" ""
+  ${If} $R2 == "${CLASS}"
+    ReadRegStr $R0 HKCU "Software\Classes\.${EXT}" "${CLASS}_backup"
+    !insertmacro CLASS_EXISTS
+    ${If} $R1 == 1
+      WriteRegStr HKCU "Software\Classes\.${EXT}" "" "$R0"
     ${Else}
-      WriteRegStr HKCU "Software\Classes\.${EXT}" "" "$R1"
+      DeleteRegValue HKCU "Software\Classes\.${EXT}" ""
     ${EndIf}
   ${EndIf}
   DeleteRegValue HKCU "Software\Classes\.${EXT}" "${CLASS}_backup"
   DeleteRegKey /ifempty HKCU "Software\Classes\.${EXT}"
-  DeleteRegKey HKCU "Software\Classes\${CLASS}"
 !macroend
 
 Section
@@ -70,9 +109,9 @@ Section
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
 
-  !insertmacro ASSOCIATE "funda" "FundaCAD2Experimental.funda" "FundaCAD document"
+  !insertmacro ASSOCIATE_SHARED "funda" "FundaCAD2Experimental.funda" "FundaCAD document"
   !insertmacro ASSOCIATE "fundacad" "FundaCAD2Experimental.fundacad" "FundaCAD document"
-  !insertmacro ASSOCIATE "fundab" "FundaCAD2Experimental.fundab" "FundaCAD binary document"
+  !insertmacro ASSOCIATE_SHARED "fundab" "FundaCAD2Experimental.fundab" "FundaCAD binary document"
   !insertmacro ASSOCIATE "fplugin" "FundaCAD2Experimental.fplugin" "FundaCAD plugin"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 

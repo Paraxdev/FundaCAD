@@ -90,6 +90,10 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 scripts/test_update_feed.py
 
+      - name: Windows installer file type tests
+        if: runner.os == 'Linux'
+        run: python3 packaging/fc2/windows/test_installer.py
+
   # Every green push to dev republishes `v2-experimental`, the FundaCAD 2 development build.
   # Shipped builds read its feed and plugin list by that tag name. It is never the latest release, and
   # its latest.json is FundaCAD 2's Develop feed, whose fc2-* keys no FundaCAD 1 reads.

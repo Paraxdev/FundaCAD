@@ -2,6 +2,8 @@
 //! crash report a panic leaves, the problem report that opens a filled GitHub issue, and the update check.
 
 pub mod crash;
+#[cfg(any(windows, test))]
+pub mod file_types;
 pub mod logfile;
 pub mod report;
 pub mod update;
