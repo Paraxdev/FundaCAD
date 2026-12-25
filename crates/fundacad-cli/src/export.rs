@@ -134,7 +134,7 @@ fn export(args: &Args) -> Result<Vec<String>, String> {
         raw = inner.clone();
     }
     let typed = CadDocument::from_value_lenient(&raw).map_err(|e| format!("the document does not parse: {e}"))?;
-    let built = builder::rebuild(&typed, &raw, &NoWatch).map_err(|_| "the rebuild was cancelled".to_string())?;
+    let built = builder::rebuild(&typed, &raw, &NoWatch).map_err(|_| "the rebuild was canceled".to_string())?;
     if let Some(e) = built.errors.first() {
         let wire = e.wire();
         let feature = wire["feature_id"].as_str().unwrap_or("?");

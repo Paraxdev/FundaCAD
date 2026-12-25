@@ -724,13 +724,13 @@ pub fn edge_arc3(a: [f64; 2], m: [f64; 2], b: [f64; 2]) -> KResult<Shape> {
 }
 
 pub fn edge_circle(c: [f64; 2], r: f64) -> KResult<Shape> {
-    run("BRepBuilderAPI_MakeEdge (circle)", || format!("centre={c:?}, r={r}"), || ffi::bo_edge_circle(c[0], c[1], r))
+    run("BRepBuilderAPI_MakeEdge (circle)", || format!("center={c:?}, r={r}"), || ffi::bo_edge_circle(c[0], c[1], r))
 }
 
 pub fn edge_ellipse(c: [f64; 2], rx: f64, ry: f64, angle: f64) -> KResult<Shape> {
     run(
         "BRepBuilderAPI_MakeEdge (ellipse)",
-        || format!("centre={c:?}, rx={rx}, ry={ry}, angle={angle}"),
+        || format!("center={c:?}, rx={rx}, ry={ry}, angle={angle}"),
         || ffi::bo_edge_ellipse(c[0], c[1], rx, ry, angle),
     )
 }

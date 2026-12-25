@@ -68,6 +68,28 @@ fn the_printer_is_a_placeholder_until_its_file_lands() {
 }
 
 #[test]
+fn the_example_captions_state_what_their_files_hold() {
+    let example = |id: &str| EXAMPLES.iter().find(|e| e.id == id).unwrap();
+    let doc = |id: &str| serde_json::Value::Object(example_doc(example(id)).unwrap());
+    let caption = |id: &str| example(id).line("caption");
+    let n = |id: &str, name: &str| doc(id)["parameters"][name].as_f64().unwrap();
+    let load = |id: &str| doc(id)["stress"]["loads"][0]["force"].as_f64().unwrap();
+
+    assert_eq!(caption("wall-bracket"), format!("{} N load on an L bracket", load("wall-bracket")));
+    assert_eq!(caption("pinned-lever"), format!("{} N load on a pinned lever", load("pinned-lever")));
+    let [w, d, h] = ["innerWidth", "innerDepth", "innerHeight"].map(|k| n("box-with-lid", k));
+    assert_eq!(caption("box-with-lid"), format!("{w} × {d} × {h} mm inside, with lid"));
+    let [dia, len] = ["innerDiameter", "innerLength"].map(|k| n("capsule-holder", k));
+    assert_eq!(caption("capsule-holder"), format!("⌀{dia} × {len} mm inside, screw cap"));
+    let [w, d, h, hole] = ["width", "depth", "thickness", "holeDiameter"].map(|k| n("plate", k));
+    assert_eq!(caption("plate"), format!("{w} × {d} × {h} mm, four {hole} mm holes"));
+    let inset = format!("{} mm from the edges", n("plate", "holeInset"));
+    assert!(example("plate").line("hint").contains(&inset));
+    assert_eq!(caption("printer"), "Not in this build yet");
+    assert_eq!(example("printer").line("hint"), "Not in this build yet");
+}
+
+#[test]
 fn every_home_glyph_is_in_the_icon_pack() {
     use gpui::AssetSource as _;
     let fixed = ["plus", "open", "close", "body", "history", "search", "caretDown"];
@@ -100,4 +122,15 @@ fn the_open_badge_wins_over_not_found_and_unreadable() {
     assert_eq!(badge(false, true, true), Some("home.card.missing"));
     assert_eq!(badge(false, false, true), Some("home.card.unreadable"));
     assert_eq!(badge(false, false, false), None);
+}
+
+#[test]
+fn an_examples_english_name_finds_it_in_another_language() {
+    let german = crate::i18n::Catalog::new("de", None);
+    let ids = |q: &str| super::examples_named(&german, q).iter().map(|&i| EXAMPLES[i].id).collect::<Vec<_>>();
+    let name = german.text("home.example.plate.name", &[]);
+    assert_ne!(name, "Plate");
+    assert!(ids("plate").contains(&"plate"));
+    assert!(ids(&name).contains(&"plate"));
+    assert!(ids("nothing like this").is_empty());
 }

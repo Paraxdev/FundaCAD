@@ -93,7 +93,7 @@ fn cut_groove(
             return Ok(solids.into_iter().next().expect("one solid"));
         }
     }
-    Err("Fastener: the kernel could not cut this modelled thread, use a simplified thread".into())
+    Err("Fastener: the kernel could not cut this modeled thread, use a simplified thread".into())
 }
 
 pub fn cut_external(body: &Shape, d: f64, pitch: f64, z_from: f64, z_to: f64, left: bool) -> R<Shape> {

@@ -219,13 +219,15 @@ fn ctrl_shift_digits_fold_the_items_and_history_cards_in_both_workspaces() {
 fn bare_keys_wait_for_text_fields_and_every_key_for_overlays() {
     let rows = table();
     let of = |action: &str, ctx: Ctx| predicate(rows.iter().find(|r| r.action == action && r.context == ctx).unwrap());
-    assert_eq!(of("sketch", Ctx::Model), "Model && !Input && !Modal");
-    assert_eq!(of("line", Ctx::Sketch), "Sketch && !Input && !Modal");
+    assert_eq!(of("sketch", Ctx::Model), "Model && !Input && !TypesAhead && !Modal");
+    assert_eq!(of("line", Ctx::Sketch), "Sketch && !Input && !TypesAhead && !Modal");
     assert_eq!(of("save", Ctx::Global), "Workspace && !Modal");
     assert_eq!(of("palette", Ctx::Global), "Workspace && !Modal");
     assert_eq!(of("front", Ctx::Global), "Workspace && !Modal");
     assert_eq!(of("boolean-subtract", Ctx::Model), "Model && !Input && !Modal");
-    assert_eq!(of("show-all-bodies", Ctx::Model), "Model && !Input && !Modal");
+    assert_eq!(of("show-all-bodies", Ctx::Model), "Model && !Input && !TypesAhead && !Modal");
+    assert_eq!(of("view-step-up", Ctx::Global), "Workspace && !Input && !TypesAhead && !Modal");
+    assert_eq!(of("region-next", Ctx::Global), "Workspace && !Input && !Modal");
     assert_eq!(of("escape", Ctx::Global), "Workspace && !Input && !Modal");
 }
 

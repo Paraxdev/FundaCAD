@@ -21,7 +21,10 @@ use crate::commands::{self, register, Group};
 use crate::i18n::{tr, Label};
 use crate::motion::{self, mix};
 use crate::selection::Filter;
-use crate::theme::{Rgb, Theme, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, MONO_FONT, R_MD, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{
+    inner_radius, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, MONO_FONT, S_1, S_2, W_SEMIBOLD,
+};
+use crate::ui::tokens::{BORDER, GROUP_PAD};
 use crate::ui::{float_group, icon};
 use crate::viewport::inspecting::Card;
 use crate::viewport::{Display, Matcap, OverlayKind, Projection, ViewMode, Viewport};
@@ -58,7 +61,26 @@ pub(super) struct State {
     saving: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
+const ITEMS_KEY: &str = "shell.items";
+const HISTORY_KEY: &str = "shell.history";
+
 impl State {
+    /// The Items and History cards as they were left, open the first time.
+    pub(super) fn restored() -> Self {
+        let hidden = |key| !crate::settings::read(key).unwrap_or(true);
+        Self { items_hidden: hidden(ITEMS_KEY), history_hidden: hidden(HISTORY_KEY), ..Self::default() }
+    }
+
+    pub(super) fn toggle_items(&mut self) {
+        self.items_hidden = !self.items_hidden;
+        crate::settings::write(ITEMS_KEY, &!self.items_hidden);
+    }
+
+    pub(super) fn toggle_history(&mut self) {
+        self.history_hidden = !self.history_hidden;
+        crate::settings::write(HISTORY_KEY, &!self.history_hidden);
+    }
+
     /// What a click on `pop`'s button does to the open popover.
     pub(super) fn toggle(&mut self, pop: Pop, now: Instant) {
         let just_closed = self.closed.take().is_some_and(|(p, at)| p == pop && now - at < Duration::from_millis(400));
@@ -214,7 +236,7 @@ impl Shell {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(FLOAT_RADIUS - 4.))
+            .rounded(px(inner_radius(FLOAT_RADIUS, GROUP_PAD + BORDER)))
             .squircle()
             .font_family(MONO_FONT)
             .text_size(px(FS_MICRO))
@@ -287,7 +309,7 @@ impl Shell {
                     )
                     .child(column_button(t, "history", history_tip, history_on).on_click(cx.listener(
                         |this, _, _, cx| {
-                            this.view_ctl.history_hidden = !this.view_ctl.history_hidden;
+                            this.view_ctl.toggle_history();
                             cx.notify();
                         },
                     ))),
@@ -503,8 +525,14 @@ impl Shell {
 fn column_button(t: &Theme, glyph: &'static str, tip: impl Into<SharedString>, on: bool) -> Stateful<Div> {
     let tip = tip.into();
     let (hover, text_hover, dim, hot, wash) = (t.raised, t.text, t.text_dim, t.accent_hot, t.accent_wash);
-    let el =
-        div().id(glyph).size(px(40.)).flex().items_center().justify_center().rounded(px(FLOAT_RADIUS - 4.)).squircle();
+    let el = div()
+        .id(glyph)
+        .size(px(40.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(inner_radius(FLOAT_RADIUS, GROUP_PAD + BORDER)))
+        .squircle();
     let el = motion::hover(SharedString::from(format!("view-bg-{glyph}")), el, move |d, m| {
         let lift = m.hover * (1. - m.on);
         d.bg(mix(mix(Rgb::TRANSPARENT, hover, lift), wash, m.on)).child(icon(
@@ -538,7 +566,8 @@ fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) ->
         .gap(px(S_2))
         .h(px(t.hit(28.)))
         .px(px(S_2))
-        .rounded(px(R_MD))
+        .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .cursor_pointer()
         .child(icon(glyph, 18., t.text_dim))
         .child(label.to_string());

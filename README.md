@@ -12,7 +12,7 @@ turn it into a solid and export a file for your slicer. Windows, macOS and Linux
   <a href="https://github.com/Paraxdev/fundacad/releases/tag/development"><img alt="Download the development build" src="https://img.shields.io/badge/bleeding%20edge-development-8a8a8a"></a>
   <a href="https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental"><img alt="FundaCAD 2 experimental, unfinished" src="https://img.shields.io/badge/FundaCAD%202%20experimental-unfinished%20WIP-d62d20"></a>
   <a href="https://fundacad.dev/"><img alt="Read the manual" src="https://img.shields.io/badge/docs-manual-2f6fed"></a>
-  <a href="LICENSE"><img alt="Licence AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"></a>
+  <a href="LICENSE"><img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
   <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey">
 </p>
 
@@ -138,7 +138,7 @@ You may use AI to write features and pull requests. You are responsible for what
 
 If you use AI to write an issue or a bug report, read it first and make sure you can reproduce what it says. A vague or incoherent report takes much longer to understand and fix.
 
-## Licence
+## License
 
 AGPL-3.0, see [LICENSE](LICENSE). FundaCAD started as a fork of
 [SindriCAD](https://github.com/MakerViking/sindricad) and has moved a long way since, mainly in

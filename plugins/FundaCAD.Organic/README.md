@@ -31,7 +31,7 @@ as it is and the feature says so.
 ## How the shape is made
 
 A limb is a single smooth loft through an ellipse at every node, each normal to
-the spine through the node centres and cut from that node's own ellipsoid, with
+the spine through the node centers and cut from that node's own ellipsoid, with
 sections placed between nodes so the surface follows the spine. The caps are
 further sections of the end nodes' ellipsoids closing to a point, so tube and
 cap are one surface with no seam. A lone node is its ellipsoid.

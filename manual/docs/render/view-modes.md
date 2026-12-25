@@ -31,7 +31,7 @@ On the native tracer an edge aware filter cleans the picture, keeping edges and 
 
 The line under Denoise names the denoiser in use, and says why when a download fails. The download is not offered on macOS yet.
 
-## When Path traced is greyed out
+## When Path traced is grayed out
 
 Hover the Path traced button to read why.
 

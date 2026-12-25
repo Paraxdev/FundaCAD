@@ -5,7 +5,7 @@ use gpui::*;
 
 use super::Overlay;
 use crate::motion::{hover_bg, Transition};
-use crate::theme::{Theme, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_TITLE, R_MD, S_1, S_2, S_3, S_5, W_MEDIUM};
+use crate::theme::{Theme, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_TITLE, R_LG, S_1, S_2, S_3, S_5, W_MEDIUM};
 use crate::ui::text;
 use crate::ui::tokens::Z_MODAL;
 
@@ -101,6 +101,7 @@ impl Overlay {
             .w(px(420.))
             .p(px(S_5))
             .rounded(px(FLOAT_RADIUS))
+            .squircle()
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
             .child(text(t, FS_TITLE).font_weight(W_MEDIUM).child(c.question.clone()))
@@ -138,7 +139,8 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
         .gap(px(S_1 / 2.))
         .py(px(S_2))
         .px(px(S_3))
-        .rounded(px(R_MD))
+        .rounded(px(R_LG))
+        .squircle()
         .text_color(fg)
         .font_weight(W_MEDIUM)
         .border_1()

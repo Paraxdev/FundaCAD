@@ -53,7 +53,7 @@ pub fn held_poles(cs: &[Value], id: &str, n: usize) -> Vec<usize> {
     out
 }
 
-/// What the viewport paints for one control point spline.
+/// What the viewport paints for one spline.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoleMarks {
     /// The control polygon, a closed curve's back on its first pole; only on a selected curve.
@@ -164,11 +164,19 @@ impl Editor {
         })
     }
 
-    /// A selected curve shows its polygon and every pole, any other only the poles a constraint holds.
+    /// A selected curve shows its polygon and every pole, any other only the poles a constraint holds. A selected fit
+    /// point spline shows its points.
     pub fn pole_marks(&self) -> Vec<PoleMarks> {
         let picked = self.selected_pole();
         let mut out = Vec::new();
         for e in &self.solved.entities {
+            if let Entity::Spline { id, points } = e {
+                if self.is_selected(id) {
+                    let poles = points.iter().map(|q| (DVec2::new(q.x, q.y), false)).collect();
+                    out.push(PoleMarks { polygon: None, poles });
+                }
+                continue;
+            }
             let Entity::Bspline { id, .. } = e else { continue };
             let Some((ps, closed)) = self.bspline_poles(id) else { continue };
             if !self.is_selected(id) {

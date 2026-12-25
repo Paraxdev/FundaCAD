@@ -3,9 +3,10 @@ use gpui::{
     ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window,
 };
 
-use super::{env_turn_row, exposure_row};
+use super::{env_turn_row, exposure_row, save_as, use_saved};
 use crate::prefs::render_mode::{self, RenderMode};
 use crate::theme::ActiveTheme as _;
+use crate::viewport::env_library;
 use crate::viewport::panorama::{self, hold, DocEnv, Pano};
 use crate::viewport::Viewport;
 
@@ -208,4 +209,122 @@ fn a_fundacad_1_document_opens_with_its_panorama_behind_and_the_backdrop_chips_c
     cx.update(|_, cx| render_mode::set(RenderMode::Performance, cx));
     click("rd-bg-environment", cx);
     assert!(behind(cx));
+}
+
+/// A library in a folder of this test's own, holding one look of the panorama `id`, gone with the guard.
+struct Library(std::path::PathBuf);
+
+impl Library {
+    fn new(id: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("fundacad-envlib-{id}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        env_library::use_test_dir(dir.clone());
+        Self(dir)
+    }
+
+    fn names(&self) -> Vec<String> {
+        env_library::read(&self.0).into_iter().map(|s| s.name).collect()
+    }
+}
+
+impl Drop for Library {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn environment_tab(app: &mut TestAppContext) -> (Entity<Viewport>, &mut VisualTestContext) {
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), vec![], cx);
+        crate::theme::kit::bind(cx);
+        crate::overlay::init(cx);
+        crate::prefs::install(cx);
+        crate::commands::bind(cx);
+    });
+    let vp = app.update(|cx| cx.new(|_| Viewport::new()));
+    let view = vp.clone();
+    let (_, cx) = app.add_window_view(|window, cx| {
+        crate::shell::Shell::new(view, crate::document::Document::named("env".into()), window, cx)
+    });
+    cx.simulate_resize(gpui::size(px(1440.), px(2400.)));
+    (vp, cx)
+}
+
+fn press_chip(chip: &'static str, cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    let b = cx.debug_bounds(chip).expect("the chip is drawn");
+    cx.simulate_click(b.center(), Modifiers::default());
+}
+
+#[test]
+fn delete_of_a_saved_environment_asks_first() {
+    if no_engine() {
+        return;
+    }
+    let lib = Library::new("5a11000000000204");
+    let mut app = TestAppContext::single();
+    let (vp, cx) = environment_tab(&mut app);
+    light_with_a_panorama(&vp, "5a11000000000204", cx);
+    let env = cx.read(|cx| vp.read(cx).doc_env()).unwrap();
+    let saved = env_library::save(&lib.0, &env, b"rgbe", (1, 2)).unwrap();
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.set_env(Some(saved.env()), None, None, cx).unwrap()));
+    cx.update(|window, cx| crate::commands::run("render-tab-environment", window, cx));
+    let name = saved.name.clone();
+    press_chip("rd-env-delete", cx);
+    let (question, choices) = cx.read(crate::overlay::asking).expect("a question");
+    assert!(question.contains(&name), "{question}");
+    assert_eq!(choices.len(), 2);
+    assert_eq!(lib.names(), std::slice::from_ref(&name), "nothing is gone before the answer");
+    cx.update(|window, cx| crate::overlay::press(window, cx, "escape"));
+    cx.run_until_parked();
+    assert_eq!(lib.names(), std::slice::from_ref(&name));
+    press_chip("rd-env-delete", cx);
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        crate::overlay::press(window, cx, "left");
+        crate::overlay::press(window, cx, "enter");
+    });
+    cx.run_until_parked();
+    assert_eq!(lib.names(), Vec::<String>::new());
+    assert_eq!(cx.read(|cx| vp.read(cx).doc_env().and_then(|e| e.saved)), None);
+}
+
+#[test]
+fn a_saved_look_still_being_read_or_written_stays_off_the_next_document() {
+    if no_engine() {
+        return;
+    }
+    let lib = Library::new("5a11000000000205");
+    let mut app = TestAppContext::single();
+    let (vp, cx) = environment_tab(&mut app);
+    light_with_a_panorama(&vp, "5a11000000000205", cx);
+    let env = cx.read(|cx| vp.read(cx).doc_env()).unwrap();
+    let rgbe = panorama::encode(&Pano { width: 16, height: 8, rgb: vec![[0.5, 0.25, 1.0]; 128] }).unwrap();
+    let saved = env_library::save(&lib.0, &env, &rgbe, (1, 2)).unwrap();
+    let next = |cx: &mut gpui::App| {
+        vp.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx).unwrap());
+    };
+    cx.update(|_, cx| {
+        use_saved(&vp, saved.clone(), cx);
+        next(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.read(|cx| vp.read(cx).doc_env()), None);
+
+    cx.update(|_, cx| {
+        use_saved(&vp, saved.clone(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.read(|cx| vp.read(cx).doc_env().and_then(|e| e.saved)), Some(saved.name.clone()));
+    // FundaCAD 1's inline panorama still saves after the document's blob folder is gone.
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(fundacad_1_document(), cx).unwrap()));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        save_as(&vp, cx);
+        next(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(lib.names().len(), 2, "the look itself is kept");
+    assert_eq!(cx.read(|cx| vp.read(cx).doc_env()), None);
 }

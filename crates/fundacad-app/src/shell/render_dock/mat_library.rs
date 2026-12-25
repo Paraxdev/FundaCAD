@@ -16,6 +16,7 @@ use crate::i18n::{t as t_, tr};
 use crate::overlay::{self, Choice, MenuItem, MenuRow, Toast};
 use crate::timeline::rows::Rows;
 use crate::viewport::material::{self, Doc, Problem};
+use crate::viewport::pictures;
 use crate::viewport::Viewport;
 use gpui_kit::component::input::{InputEvent, InputState};
 
@@ -178,7 +179,8 @@ pub(super) fn delete(vp: &Entity<Viewport>, ids: Vec<String>, window: &mut Windo
         .detach();
 }
 
-/// Delete on the materials picked, false when none are or the library was not the last thing clicked.
+/// Delete on the materials picked, false when the library was not the last thing clicked. With none picked it still
+/// takes the key: a held one repeats, and must not go on to a light, a face or a History step picked earlier.
 pub(in crate::shell::render_dock) fn delete_picked(vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
     if !has_focus(window, cx) {
         return false;
@@ -187,9 +189,8 @@ pub(in crate::shell::render_dock) fn delete_picked(vp: &Entity<Viewport>, window
         material::library(vp.read(cx).doc()).iter().filter_map(material::id_of).map(str::to_string).collect();
     let mut now = picks(cx);
     now.keep(&have);
-    let any = !now.keys.is_empty();
     delete(vp, now.keys, window, cx);
-    any
+    true
 }
 
 pub(super) fn unassign(vp: &Entity<Viewport>, ids: Vec<String>, cx: &mut App) {
@@ -233,9 +234,7 @@ pub(super) fn tile_menu(vp: &Entity<Viewport>, id: &str, at: Point<Pixels>, wind
     let mut now = picks(cx);
     if !now.has(id) {
         // The Name field shows the new pick before its blur would keep what was typed for the old one.
-        if let Some(input) = cx.try_global::<NameField>().map(|f| f.input.clone()) {
-            commit_name(vp, &input, cx);
-        }
+        commit_name(vp, window, cx);
         now = only(id);
         set_picks(now.clone(), cx);
     }
@@ -243,7 +242,7 @@ pub(super) fn tile_menu(vp: &Entity<Viewport>, id: &str, at: Point<Pixels>, wind
     let n = ids.len();
     let mut rows: Vec<MenuRow> = Vec::new();
     if n == 1 {
-        let tg = targets(vp.read(cx));
+        let tg = targets(vp.read(cx), cx);
         let (v, mid) = (vp.clone(), id.to_string());
         let (faces, bodies) = (tg.faces.clone(), tg.bodies.clone());
         let apply = MenuItem::call(tr!("render.mat.applyTo", what = tg.what, n = tg.n), move |_, cx| {
@@ -270,6 +269,9 @@ struct NameField {
     input: Entity<InputState>,
     _events: Subscription,
     id: Option<String>,
+    /// The name last put in the field, so what was typed since is told from a name changed elsewhere.
+    shown: String,
+    typing: bool,
 }
 
 impl Global for NameField {}
@@ -280,43 +282,85 @@ pub fn name_input(id: &str, cx: &App) -> Option<Entity<InputState>> {
     (f.id.as_deref() == Some(id)).then(|| f.input.clone())
 }
 
-/// Makes the Name field once, it needs a window, and shows the name of `shown` in it while it is not being typed in.
+/// Makes the Name field once, it needs a window, and shows the name of `shown` in it. What was typed stays until the
+/// field is left, and goes to the material it was typed for when another one is shown.
 pub(super) fn ensure_name(vp: &Entity<Viewport>, shown: Option<(String, String)>, window: &mut Window, cx: &mut App) {
     if cx.try_global::<NameField>().is_none() {
         let input = cx.new(|cx| InputState::new(window, cx));
         let viewport = vp.clone();
-        let events = cx.subscribe(&input, move |input, e: &InputEvent, cx| {
+        let events = window.subscribe(&input, cx, move |_, e: &InputEvent, window, cx| {
             if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                commit_name(&viewport, &input, cx);
+                commit_name(&viewport, window, cx);
             }
         });
-        cx.set_global(NameField { input, _events: events, id: None });
+        cx.set_global(NameField { input, _events: events, id: None, shown: String::new(), typing: false });
+    }
+    let field = cx.global::<NameField>();
+    let (input, old, was) = (field.input.clone(), field.id.clone(), field.shown.clone());
+    let typed = Some(input.read(cx).value().to_string()).filter(|v| *v != was);
+    let same = shown.as_ref().is_some_and(|(id, _)| old.as_ref() == Some(id));
+    // Note: Blur is heard after the draw that follows it, by then the field may show another material.
+    if let (false, Some(old), Some(typed)) = (same, old, typed.clone()) {
+        let vp = vp.clone();
+        cx.defer(move |cx| rename(&vp, &old, &typed, cx));
     }
     let Some((id, name)) = shown else {
         cx.global_mut::<NameField>().id = None;
         return;
     };
-    let field = cx.global::<NameField>();
-    let input = field.input.clone();
-    let same = field.id.as_deref() == Some(id.as_str());
+    if !same || (typed.is_none() && was != name) {
+        show_name(&input, name, window, cx);
+    }
     let typing = input.focus_handle(cx).is_focused(window);
-    if !same || (!typing && input.read(cx).value() != name.as_str()) {
+    let field = cx.global_mut::<NameField>();
+    field.id = Some(id);
+    field.typing = typing;
+}
+
+fn show_name(input: &Entity<InputState>, name: String, window: &mut Window, cx: &mut App) {
+    cx.global_mut::<NameField>().shown = name.clone();
+    if input.read(cx).value() != name.as_str() {
         input.update(cx, |s, cx| s.set_value(name, window, cx));
     }
-    cx.global_mut::<NameField>().id = Some(id);
+}
+
+/// Esc in the Name field: it shows the material's name again, so the blur that follows keeps nothing.
+pub(super) fn drop_name(window: &mut Window, cx: &mut App) {
+    if let Some((input, name)) = cx.try_global::<NameField>().map(|f| (f.input.clone(), f.shown.clone())) {
+        show_name(&input, name, window, cx);
+    }
+}
+
+/// Whether the Name field has the caret.
+pub(super) fn typing_name(cx: &App) -> bool {
+    cx.try_global::<NameField>().is_some_and(|f| f.typing)
 }
 
 /// RenderMaterials.vue set('name'): a blank name is not taken, the field shows the old one again once left.
-fn commit_name(vp: &Entity<Viewport>, input: &Entity<InputState>, cx: &mut App) {
-    let Some(id) = cx.try_global::<NameField>().and_then(|f| f.id.clone()) else { return };
-    let typed = input.read(cx).value().trim().to_string();
-    let lib = material::library(vp.read(cx).doc());
-    let now = lib.iter().find(|m| material::id_of(m) == Some(id.as_str())).map(|m| material::name_of(m).to_string());
-    if typed.is_empty() || now.as_deref() == Some(typed.as_str()) {
-        cx.refresh_windows();
-        return;
+pub(super) fn commit_name(vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
+    let Some(f) = cx.try_global::<NameField>() else { return };
+    let (Some(id), input, shown) = (f.id.clone(), f.input.clone(), f.shown.clone()) else { return };
+    let typed = input.read(cx).value().to_string();
+    if typed != shown {
+        rename(vp, &id, &typed, cx);
     }
-    edit(vp, "render.mat.name", move |d| material::rename(d, &id, &typed), cx);
+    if let Some(name) = name_now(vp, &id, cx) {
+        show_name(&input, name, window, cx);
+    }
+    cx.refresh_windows();
+}
+
+fn name_now(vp: &Entity<Viewport>, id: &str, cx: &App) -> Option<String> {
+    let lib = material::library(vp.read(cx).doc());
+    lib.iter().find(|m| material::id_of(m) == Some(id)).map(|m| material::name_of(m).to_string())
+}
+
+/// Names `id` as typed, nothing for a blank name, the name it has or a material that is gone.
+fn rename(vp: &Entity<Viewport>, id: &str, typed: &str, cx: &mut App) {
+    let (id, typed) = (id.to_string(), typed.trim().to_string());
+    if !typed.is_empty() && name_now(vp, &id, cx).is_some_and(|now| now != typed) {
+        edit(vp, "render.mat.name", move |d| material::rename(d, &id, &typed), cx);
+    }
 }
 
 /// `path` ending in the library suffix, which a save dialog may have left off.
@@ -351,6 +395,7 @@ pub(super) fn export(vp: &Entity<Viewport>, cx: &mut App) {
         return overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
     };
     let text = material::serialize_library(&material::library(Some(doc)));
+    let blobs = vp.read(cx).blob_dir().map(Path::to_path_buf);
     let doc_path = crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf));
     let dialog = rfd::AsyncFileDialog::new()
         .set_title(t_("render.mat.exportTitle"))
@@ -360,7 +405,15 @@ pub(super) fn export(vp: &Entity<Viewport>, cx: &mut App) {
         let Some(picked) = dialog.save_file().await else { return };
         let path = with_library_ext(picked.path().to_path_buf());
         let at = path.clone();
-        let written = cx.background_spawn(async move { write_whole(&at, &text) }).await;
+        let written = cx
+            .background_spawn(async move {
+                let text = match blobs {
+                    Some(dir) => pictures::with_files(text, &dir),
+                    None => text,
+                };
+                write_whole(&at, &text)
+            })
+            .await;
         if let Err(e) = written {
             let why = tr!("files.writeFailed", path = path.display().to_string(), error = e.to_string());
             let _ = cx.update(|cx| overlay::toast(cx, Toast::error(why)));
@@ -404,17 +457,26 @@ pub(super) fn import(vp: &Entity<Viewport>, cx: &mut App) {
         .add_filter(t_("files.filter.materials"), &["json"]);
     let vp = vp.clone();
     let opened = vp.read(cx).opened();
+    let blobs = vp.read(cx).blob_dir().map(Path::to_path_buf);
     cx.spawn(async move |cx| {
         let Some(picked) = dialog.pick_file().await else { return };
         let path: PathBuf = picked.path().to_path_buf();
         let at = path.clone();
-        let read = cx.background_spawn(async move { std::fs::read(&at) }).await;
+        let read = cx
+            .background_spawn(async move {
+                let text = String::from_utf8_lossy(&std::fs::read(&at)?).into_owned();
+                if let Some(dir) = blobs {
+                    pictures::take_files(&text, &dir);
+                }
+                std::io::Result::Ok(text)
+            })
+            .await;
         let _ = cx.update(|cx| {
             if vp.read(cx).opened() != opened {
                 return;
             }
             let text = match read {
-                Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+                Ok(text) => text,
                 Err(e) => {
                     let why = tr!("files.readFailed", path = path.display().to_string(), error = e.to_string());
                     return overlay::toast(cx, Toast::error(why));

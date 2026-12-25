@@ -1,6 +1,6 @@
 //! What the transfer dialogs decide without the UI.
 
-use fundacad_client::transfer::export::{BodyScope, ExportFormat, FlatSource, Stamp};
+use fundacad_client::transfer::export::{ExportFormat, FlatSource, Stamp};
 use fundacad_client::transfer::files;
 use fundacad_client::transfer::insert::{InsertError, StaleLinks};
 use fundacad_client::Doc;
@@ -50,16 +50,6 @@ pub fn with_preset(mut sources: Vec<FlatSource>, preset: Option<FlatSource>) -> 
     }
     sources.splice(0..0, preset);
     sources
-}
-
-/// The scopes a 3D export offers, the selected ones only with bodies selected.
-pub fn scope_choices(selected: usize) -> Vec<(BodyScope, String)> {
-    let mut out = vec![(BodyScope::All, t("export.scope.all")), (BodyScope::Separate, t("export.scope.separate"))];
-    if selected > 0 {
-        out.push((BodyScope::Selected, tr!("export.scope.selected", n = selected)));
-        out.push((BodyScope::SelectedSeparate, tr!("export.scope.selectedSeparate", n = selected)));
-    }
-    out
 }
 
 /// The saved path with the format's extension, added when the dialog left it off or put another on.

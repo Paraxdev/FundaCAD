@@ -856,7 +856,7 @@ fn a_fillet_too_large_for_its_neighbours_is_refused_with_the_size_that_fits() {
     ]);
     let t = &rs[2].text;
     assert!(rs[2].is_error, "{t}");
-    assert!(t.contains("neighbouring edge") && t.contains("fits up to 20"), "{t}");
+    assert!(t.contains("neighboring edge") && t.contains("fits up to 20"), "{t}");
 }
 
 #[test]

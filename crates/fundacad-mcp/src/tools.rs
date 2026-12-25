@@ -60,7 +60,7 @@ pub fn doc_import() -> JsonObject {
             "compression": {"type": "string", "enum": ["gzip", "zip", "none"],
                             "description": "what `content` is wrapped in, before encoding. \
                                             Implied by a name ending .gz, .zip or .stpz, and \
-                                            gzip is recognised on sight, whatever the name says"},
+                                            gzip is recognized on sight, whatever the name says"},
             "name": {"type": "string",
                      "description": "what the file is called, e.g. \"bracket.step\" or \
                                      \"bracket.step.gz\", which is where `content` gets its \
@@ -75,7 +75,7 @@ pub fn doc_import() -> JsonObject {
             "format": {"type": "string", "enum": IMPORT_FORMATS,
                        "description": "override what the extension says"},
             "unit": {"type": "string", "enum": ["mm", "cm", "m", "inch"],
-                     "description": "what one unit of a glTF, GLB, VRML or X3D file is, which those formats leave open. Metres when left out"},
+                     "description": "what one unit of a glTF, GLB, VRML or X3D file is, which those formats leave open. Meters when left out"},
             "at": {"type": "integer",
                    "description": "timeline position, appended by default"}
         }),
@@ -267,7 +267,7 @@ fn printability_fields() -> JsonObject {
                        "items": {"type": "string", "enum": ["overhang", "wall", "gap", "bridge", "open"]},
                        "description": "only these checks; all of them if omitted"},
             "up": {"type": "string", "enum": ["+Z", "-Z", "+X", "-X", "+Y", "-Y"],
-                   "description": "the build direction, the parts as modelled (default +Z)"},
+                   "description": "the build direction, the parts as modeled (default +Z)"},
             "layFlat": {"description": "check each part the way `export` lays it flat: true for \
                                         its largest flat face down, or {body: face index}"},
             "all": {"type": "boolean",
@@ -310,7 +310,7 @@ pub fn measure() -> JsonObject {
                         number inspect prints, valid for the current build only; or a body id or name for the \
                         whole body; or {point: [x, y, z]} in mm"),
             "b": thing("a second thing in any form `a` takes, to measure between the two"),
-            "want": {"type": "string", "enum": ["distance", "angle", "centres"],
+            "want": {"type": "string", "enum": ["distance", "angle", "centers"],
                      "description": "only this measure between a and b, and an error when it does not \
                                      apply; every one that applies if omitted"}
         }),
@@ -346,7 +346,7 @@ pub fn stress() -> JsonObject {
     object(
         json!({
             "body": {"type": "string",
-                     "description": "the body to analyse, by id or name, as `build` lists \
+                     "description": "the body to analyze, by id or name, as `build` lists \
                                      it. One closed solid"},
             "fixed": faces("the faces held still in every direction, e.g. the face bolted to the wall. \
                             Give `fixed`, `supports` or both, as face selectors. Copy each from the face's \
@@ -383,7 +383,7 @@ pub fn stress() -> JsonObject {
                                       May be left out when `gravity` is on"},
             "material": {"type": ["string", "object"],
                          "description": "a preset by name (default PLA): PLA, PETG, ABS, ASA, \
-                                         PA12 nylon, PC, aluminium 6061-T6, steel S235; or \
+                                         PA12 nylon, PC, aluminum 6061-T6, steel S235; or \
                                          your own {E, nu, yield, density, name} with E and \
                                          yield in MPa, nu the Poisson's ratio and density in \
                                          g/cm3. Without yield there is no safety factor, \
@@ -402,8 +402,8 @@ pub fn stress() -> JsonObject {
             "finer": {"type": "boolean",
                       "description": "run past the limits once when a refusal offers it"},
             "image": {"type": "boolean",
-                      "description": "return a PNG of the body coloured by stress, blue low \
-                                      to red high, with a colour bar (default true)"},
+                      "description": "return a PNG of the body colored by stress, blue low \
+                                      to red high, with a color bar (default true)"},
             "view": {"type": "string",
                      "enum": ["iso", "front", "back", "left", "right", "top", "bottom"],
                      "description": "where the picture looks from, as in `view`"},
@@ -434,21 +434,24 @@ pub fn material_set() -> JsonObject {
             "id": {"type": "string",
                    "description": "edits this material when the document has it, other fields stay. A new id creates it; left out, one is made from the name"},
             "from": {"type": "string", "description": "start from a copy of this document or starter material's look"},
-            "name": {"type": "string", "description": "the name shown in the Render workspace"},
-            "color": {"type": "string", "description": "base colour, \"#rrggbb\""},
+            "name": {"type": "string", "description": "shown in Render"},
+            "color": {"type": "string", "description": "base color, \"#rrggbb\""},
             "metalness": number("0 to 1, 0 is plastic or paint, 1 is bare metal"),
             "roughness": number("0 to 1, 0 is a mirror, 1 is chalk"),
-            "opacity": number("0 to 1, 1 is solid. Glass is low, about 0.25, with a low roughness"),
-            "emissive": number("0 to 1, glow in the material's own colour"),
+            "opacity": number("0 to 1, 1 is solid, glass about 0.25"),
+            "emissive": number("0 to 1, glow in the material's own color"),
             "castsLight": {"type": ["boolean", "null"]},
-            "clearcoat": number("0 to 1, glossy coat over the base, like car paint or a glaze"),
-            "ior": number("1 to 2.5, how much see-through material bends light: water 1.33, glass 1.5"),
+            "clearcoat": number("0 to 1, a gloss coat, as on car paint"),
+            "ior": number("1 to 2.5: water 1.33, glass 1.5"),
             "thickness": bare_number,
             "attenuationColor": bare_colour,
             "attenuationDistance": bare_number,
             "dispersion": bare_number,
             "scatterDistance": bare_number,
+            "clearcoatRoughness": bare_number,
             "iridescence": bare_number,
+            "iridescenceThickness": bare_number,
+            "iridescenceIor": bare_number,
             "specularColor": bare_colour,
             "sheen": bare_number,
             "anisotropy": bare_number,

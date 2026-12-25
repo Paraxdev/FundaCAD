@@ -10,7 +10,9 @@ use super::Shell;
 use crate::document::{Feature, Health};
 use crate::i18n::{self, tr};
 use crate::motion::row_bg;
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, W_SEMIBOLD};
+use crate::theme::{
+    Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, R_MARK, R_PILL, S_0, S_1, S_2, S_3, S_4, W_SEMIBOLD,
+};
 use crate::timeline::chips::{self, Marks};
 use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels};
@@ -42,19 +44,34 @@ impl Shell {
         let m = doc.marker;
         let transport = div().flex().gap(px(S_0)).px(px(S_3)).pb(px(S_2)).children(
             [
-                ("skipStart", back, 0),
-                ("stepBack", back, m.saturating_sub(1)),
-                ("stepForward", forward, m + 1),
-                ("skipEnd", forward, doc.features.len()),
+                ("skipStart", "history.transport.start", back, 0),
+                ("stepBack", "history.transport.back", back, m.saturating_sub(1)),
+                ("stepForward", "history.transport.forward", forward, m + 1),
+                ("skipEnd", "history.transport.end", forward, doc.features.len()),
             ]
-            .map(|(name, on, to)| {
-                icon_button(t, name, name, 24., 12., t.text_mute).rounded(px(R_MD)).map(|d| {
-                    if on {
-                        d.bg(t.float_chip_bg).on_click(cx.listener(move |this, _, _, cx| this.roll_to(to, cx)))
-                    } else {
-                        d.opacity(0.4)
-                    }
-                })
+            .map(|(name, tip, on, to)| {
+                let tip = crate::ui::tooltip::text(i18n::t(tip));
+                if on {
+                    return icon_button(t, name, name, 24., 12., t.text_mute)
+                        .debug_selector(|| format!("transport-{name}"))
+                        .bg(t.float_chip_bg)
+                        .tooltip(tip)
+                        .on_click(cx.listener(move |this, _, _, cx| this.roll_to(to, cx)))
+                        .into_any_element();
+                }
+                // Not an icon_button, whose hover wash would promise a click.
+                div()
+                    .id(name)
+                    .debug_selector(|| format!("transport-{name}-off"))
+                    .size(px(t.hit(24.)))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.4)
+                    .tooltip(tip)
+                    .child(icon(name, 12., t.text_mute))
+                    .into_any_element()
             }),
         );
         let ids = self.row_ids();
@@ -83,17 +100,34 @@ impl Shell {
         let building = if fc { self.building_step(cx) } else { None };
         // The card's squircle corner spreads over 1.85 times FLOAT_RADIUS, a marker at the end needs this much
         // room under it to clear the curve.
-        let mut list =
-            div().id("history-steps").flex().flex_col().min_h_0().overflow_y_scroll().px(px(S_2)).pb(px(S_4));
+        let mut list = div()
+            .id("history-steps")
+            .debug_selector(|| "history-steps".into())
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(S_2))
+            .pb(px(S_4));
+        let chip = if fc { self.build_chip(t, cx) } else { None };
         let reveal = self.timeline.reveal.take();
+        if reveal.is_some() {
+            self.timeline.revealed.borrow_mut().clone_from(&reveal);
+        }
+        let chip_came = !self.timeline.chip_drawn.replace(chip.is_some()) && chip.is_some();
         let mut drawn = 0;
+        // Not for a mesh opened to look at, which has no document to start in.
+        let v = self.viewport.read(cx);
+        let empty = fc && self.doc.features.is_empty() && v.doc().is_some() && !v.building() && !self.importing();
         for (i, f) in self.doc.features.iter().enumerate() {
             if i == m {
                 list = list.child(marker(t));
                 drawn += 1;
             }
             let Some(id) = ids.get(i).filter(|id| shown.contains(id.as_str())) else { continue };
-            if reveal.as_deref() == Some(id.as_str()) {
+            let kept =
+                chip_came && self.timeline.revealed.borrow().as_ref() == Some(id) && self.timeline.in_view(drawn);
+            if reveal.as_ref() == Some(id) || kept {
                 self.timeline.list.scroll_to_item(drawn);
             }
             let row = Row {
@@ -118,7 +152,16 @@ impl Shell {
                 drawn += 1;
             }
         }
-        if m >= self.doc.features.len() {
+        if empty {
+            let hint = tr!("history.empty", sketch = i18n::t("tool.sketch"));
+            list = list.child(
+                text(t, FS_SMALL)
+                    .debug_selector(|| "history-empty".into())
+                    .px(px(S_2))
+                    .text_color(t.text_mute)
+                    .child(hint),
+            );
+        } else if m >= self.doc.features.len() {
             list = list.child(marker(t));
         }
         let list = list.track_scroll(&self.timeline.list);
@@ -133,7 +176,7 @@ impl Shell {
             .child(self.history_head(t, related.map(|r| r.len()), &marks, cx))
             .child(transport)
             .child(list)
-            .children(if fc { self.build_chip(t, cx) } else { None })
+            .children(chip)
     }
 
     /// `.float-card-head` with the related filter and the failed count, as in TimelineBar.vue.
@@ -164,7 +207,7 @@ impl Shell {
                 })
                 .tooltip(crate::ui::tooltip::text(tip))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.timeline.related_off = !this.timeline.related_off;
+                    this.timeline.toggle_related();
                     cx.notify();
                 }))
                 .child(tr!("history.related.chip", n = n))
@@ -239,6 +282,7 @@ impl Shell {
         };
         let el = div()
             .id(("step", i))
+            .debug_selector(|| format!("step-{id}"))
             .relative()
             .h(px(ROW))
             .flex_none()
@@ -247,6 +291,7 @@ impl Shell {
             .gap(px(10.))
             .px(px(S_2))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .text_color(colour)
             .when(fade < 1., |d| d.opacity(fade))
             .when_some(bar, |d, bar| {
@@ -339,7 +384,8 @@ fn row_field(t: &Theme, input: &Entity<InputState>, cx: &mut Context<Shell>) -> 
         .px(px(S_2))
         .flex()
         .items_center()
-        .rounded(px(R_MD))
+        .rounded(px(R_LG))
+        .squircle()
         .bg(t.field_bg)
         .border_1()
         .border_color(t.accent)
@@ -356,12 +402,13 @@ fn row_field(t: &Theme, input: &Entity<InputState>, cx: &mut Context<Shell>) -> 
 /// The rollback marker, between the last step that is played and the first that is not.
 fn marker(t: &Theme) -> Div {
     div()
+        .debug_selector(|| "history-marker".into())
         .h(px(14.))
         .flex_none()
         .relative()
         .mx(px(2.))
-        .child(div().absolute().left_0().right_0().top(px(6.)).h(px(2.)).rounded(px(1.)).bg(t.accent))
-        .child(div().absolute().left_0().top(px(2.)).w(px(13.)).h(px(10.)).rounded(px(2.)).bg(t.accent))
+        .child(div().absolute().left_0().right_0().top(px(6.)).h(px(2.)).rounded(px(R_PILL)).bg(t.accent))
+        .child(div().absolute().left_0().top(px(2.)).w(px(13.)).h(px(10.)).rounded(px(R_MARK)).squircle().bg(t.accent))
 }
 
 /// `.suppressed` comes after `.rolled` in _timeline.scss, so a suppressed step past the marker shows at 0.6.

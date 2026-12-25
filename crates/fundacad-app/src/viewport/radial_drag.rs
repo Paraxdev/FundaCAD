@@ -11,8 +11,8 @@ use glam::{DVec3, Vec2, Vec3};
 use gpui::{Bounds, Context, CursorStyle, Hsla, Pixels, Point, Window};
 use serde_json::{json, Value};
 
+use super::axis_handles::write;
 use super::drag::axis_travel;
-use super::gizmo_revolve::write;
 use super::round_face::{self as rf, Fit};
 use super::scene::SceneBody;
 use super::Viewport;

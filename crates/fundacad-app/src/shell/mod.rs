@@ -6,6 +6,7 @@ mod canvas_menu;
 mod geometry;
 mod history;
 mod history_menu;
+mod hole_offset;
 mod inspect;
 mod inspector;
 #[cfg(test)]
@@ -16,11 +17,14 @@ mod items_params;
 #[path = "items_params_tests.rs"]
 mod items_params_tests;
 mod light_ui;
+pub mod mac_menu;
+mod mechanism_panel;
 mod mirror_card;
 mod mirror_panel;
 pub mod modal;
 mod move_scale;
 pub(crate) mod offset_total;
+mod panel_keys;
 pub(crate) mod params;
 mod pick_list;
 pub(crate) mod radial;
@@ -28,6 +32,9 @@ mod radial_size;
 pub(crate) mod rail;
 mod rail_menu;
 pub(crate) mod ref_image;
+#[cfg(test)]
+#[path = "remembered_tests.rs"]
+mod remembered_tests;
 pub(crate) mod render_dock;
 mod safe_banner;
 mod sketch;
@@ -132,22 +139,31 @@ impl Shell {
             cx.notify();
         })
         .detach();
+        // A hidden panel takes its focused field or list out of the window, and no key reaches the bindings from there.
+        cx.on_focus_lost(window, |this, window, cx| {
+            let rest = crate::home::focus(cx).unwrap_or_else(|| this.focus.clone());
+            window.focus(&rest, cx);
+        })
+        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.rail_cancel(cx);
             }
         })
         .detach();
-        // Note: Esc is bound to the escape command, and a binding runs before any key listener, so the flyout hears
-        // it here, ahead of the keymap.
+        // Note: Esc is bound to the escape command, and a binding runs before any key listener, so the flyout and
+        // the panels' menus hear it here, ahead of the keymap.
         let (me, home) = (cx.weak_entity(), window.window_handle());
         cx.intercept_keystrokes(move |e, window, cx| {
             let k = &e.keystroke;
             if window.window_handle() != home || k.key != "escape" || k.modifiers.modified() {
                 return;
             }
-            let typing = tool_card::typed_elsewhere(&window.context_stack());
-            if me.update(cx, |s, cx| s.rail_escape(typing, cx)).unwrap_or(false) {
+            let stack = window.context_stack();
+            let typing = tool_card::typed_elsewhere(&stack);
+            let kept = me.update(cx, |s, cx| s.escape_menu(&stack, typing, cx) || s.rail_escape(typing, cx));
+            if kept.unwrap_or(false) {
+                panel_keys::keep_escape(cx);
                 cx.stop_propagation();
             }
         })
@@ -185,11 +201,10 @@ impl Shell {
                 crate::commands::Group::View,
                 move |_, cx| {
                     let _ = me.update(cx, |s, cx| {
-                        let hidden = match id {
-                            "toggle-items" => &mut s.view_ctl.items_hidden,
-                            _ => &mut s.view_ctl.history_hidden,
-                        };
-                        *hidden = !*hidden;
+                        match id {
+                            "toggle-items" => s.view_ctl.toggle_items(),
+                            _ => s.view_ctl.toggle_history(),
+                        }
                         cx.notify();
                     });
                 },
@@ -198,13 +213,15 @@ impl Shell {
         let suppressible = std::rc::Rc::new(std::cell::Cell::new(false));
         let on = suppressible.clone();
         crate::commands::set_enabled(cx, "suppress", move |_| on.get());
-        tool_card::install(&viewport, cx);
+        tool_card::install(&viewport, cx.weak_entity(), cx);
+        panel_keys::install(&viewport, cx.weak_entity(), cx);
         blend_panel::install(cx);
         let v = viewport.clone();
         cx.intercept_keystrokes(move |e, window, cx| {
             let m = e.keystroke.modifiers;
             if e.keystroke.key == "tab" && !(m.control || m.alt || m.platform || m.function) {
-                if v.update(cx, |v, cx| v.area_tab(cx)) {
+                // The root binds Tab to walk the focus, so the capture hook never sees it.
+                if render_dock::value_field::key(&e.keystroke, cx) || v.update(cx, |v, cx| v.area_tab(cx)) {
                     cx.stop_propagation();
                     return;
                 }
@@ -221,6 +238,7 @@ impl Shell {
         inspect::install(&viewport, cx);
         stress::install(&viewport, window, cx);
         ref_image::install(&viewport, cx);
+        render_dock::picture_node::install(&viewport);
         light_ui::install(&viewport, cx);
         crate::plugins::install(&viewport, window, cx);
         let mut shell = Self {
@@ -235,13 +253,13 @@ impl Shell {
             inspector: Default::default(),
             items_tab: 0,
             items: items::ItemsState::new(cx),
-            timeline: timeline::Timeline::default(),
+            timeline: timeline::Timeline::restored(),
             focus: cx.focus_handle(),
             bench,
             params,
             transfer: transfer::Transfer::new(cx),
             rail: Default::default(),
-            view_ctl: Default::default(),
+            view_ctl: view_controls::State::restored(),
             cube: Default::default(),
             cube_bounds: Default::default(),
             ref_ui: Default::default(),
@@ -257,12 +275,14 @@ impl Shell {
     /// Reads the shown document again when the viewport's has changed.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let opened = self.viewport.read(cx).opened();
-        if opened != self.opened {
+        let same_document = opened == self.opened;
+        if !same_document {
             self.opened = opened;
             self.forget_opened(window, cx);
             cx.defer_in(window, |this, window, cx| this.check_links(true, window, cx));
         }
         self.select_committed(cx);
+        self.items_follow_view(cx);
         let viewport = self.viewport.read(cx);
         // An STL has no steps, so History empties instead of keeping the last document's.
         let empty = Doc::new();
@@ -270,21 +290,29 @@ impl Shell {
         if self.source.as_ref() == Some(doc) {
             return self.sync_move_typed(window, cx);
         }
+        let params_were = self.param_texts(cx);
         self.doc = Document::from_funda(self.doc.name.clone(), doc);
         self.source = Some(doc.clone());
         self.source_gen += 1;
         self.based = viewport.move_based();
-        self.timeline_synced(doc);
+        self.timeline_synced(doc, same_document);
         let mut texts: HashMap<String, String> = self.texts();
         texts.extend(self.factor_texts(cx));
-        texts.extend(self.param_texts(cx));
+        let params = self.param_texts(cx);
         texts.extend(self.total_texts(cx));
         texts.extend(self.radial_texts(cx));
         texts.extend(self.text_row_texts(cx));
-        let stale: Vec<String> = self.fields.keys().filter(|k| !texts.contains_key(*k)).cloned().collect();
+        // A field the step leaves out keeps its input too, or a typed value next to it would take the focus from it.
+        for (key, text) in self.number_row_texts(cx) {
+            texts.entry(key).or_insert(text);
+        }
+        let stale: Vec<String> =
+            self.fields.keys().filter(|k| !texts.contains_key(*k) && !params.contains_key(*k)).cloned().collect();
         for key in stale {
             self.fields.remove(&key);
+            self.forget_problem(&key);
         }
+        self.sync_param_boxes(&params_were, &params, window, cx);
         let following = self.viewport.read(cx).extrude_follow_key();
         for (key, text) in texts {
             let Some(field) = self.fields.get(&key) else { continue };
@@ -307,12 +335,13 @@ impl Shell {
     fn forget_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         crate::overlay::close_menus(window, cx);
         self.source = None;
+        let typing = self.fields.values().any(|f| f.input.focus_handle(cx).is_focused(window));
         self.fields.clear();
         self.inspector = Default::default();
-        self.items.forget();
+        self.items.forget(self.viewport.read(cx));
         self.timeline.forget();
         self.ref_ui = Default::default();
-        if self.transfer.forget() || window.focused(cx).is_none() {
+        if self.transfer.forget() || typing || window.focused(cx).is_none() {
             window.focus(&self.focus, cx);
         }
     }
@@ -408,7 +437,7 @@ impl Render for Shell {
         render_dock::value_field::sweep(cx);
         render_dock::ramp_editor::sweep(cx);
         self.ensure_fields(window, cx);
-        self.suppressible.set(!self.timeline.rows.keys.is_empty());
+        self.suppressible.set(!self.picked_steps(cx).is_empty());
         self.viewport.update(cx, |v, cx| {
             v.set_background(crate::prefs::viewport_bg(t), cx);
             v.set_env_behind(v.backdrop() == crate::prefs::Background::Environment, cx);
@@ -561,13 +590,18 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .key_context(crate::commands::key_context(cx))
             .on_action(crate::commands::on_run)
+            .on_action(|_: &mac_menu::Minimize, window, _| window.minimize_window())
+            .on_action(|_: &mac_menu::Zoom, window, _| window.zoom_window())
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if render_dock::value_field::key(&ev.keystroke, cx)
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
-                    || render_dock::shader_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
+                    || render_dock::shader_editor::key(&ev.keystroke, &this.viewport, window, cx)
                     || this.walk_key(&ev.keystroke, window, cx)
                     || this.popup_key(&ev.keystroke, window, cx)
+                    || this.field_escape(&ev.keystroke, window, cx)
+                    || this.history_menu_key(&ev.keystroke, window, cx)
+                    || render_dock::tracer_key(&ev.keystroke, &this.focus, &this.viewport, window, cx)
                 {
                     cx.stop_propagation();
                 }
@@ -610,12 +644,13 @@ impl Render for Shell {
                     .children(dock),
             )
             .children(self.history_menu(t, cx))
-            .children(self.transfer_modal(t, cx))
+            .children(self.transfer_modal(t, window, cx))
             .children(crate::prefs::view(cx))
             .children(crate::prefs::shortcuts::view(cx))
             .child(frost_flush(self.viewport.clone()))
-            .child(crate::files::drop::hint(t))
+            .child(crate::files::drop::hint(t, self.drop_says(cx)))
             .children(crate::diag::view(cx))
+            .children(render_dock::source_picker::view(t, &self.viewport, window, cx))
             .child(self.bench.overlay.clone())
     }
 }

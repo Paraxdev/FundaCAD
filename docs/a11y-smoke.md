@@ -15,8 +15,8 @@ reader, the same twenty one steps everywhere, and a results table that keeps wha
 | Drawing by keys: a 40 by 20 plate with a 10 mm hole from Items to Extrude with no pointer event, a closed slanted line chain by `@dx,dy` and a second document that starts clean, Tab to a midpoint, arrows moving the cursor in Rectangle and turning the view in Select and when the plane is edge-on, in both camera rigs | the same step, `tools/harness/tests/browser/test_sketch_keys.py` | a pointer event reaches the page, a point or snap is not spoken, a shape comes out different from the keys typed, Tab does not reach a profile with a hole, or an arrow turns the view in a draw tool or stops turning it elsewhere |
 | The Geometry tab by keys alone: Tab reaches one row, arrows walk and turn pages, Enter, Space and the runs pick, `]` and `[` step on the 3D view, two edges take a fillet, a sketch starts on a face and on a plane, Section, Mirror, Press/Pull and a joint take a row while they wait, Mirror takes the face lit by the brackets and says so in both camera rigs, and axe walks the tab | the same step, `tools/harness/tests/browser/test_geometry_browser.py`, `test_geometry_commands.py`, `test_geometry_planes.py`, `test_geometry_row_pickers.py` and `test_tool_picks_by_keys.py` | a key stops working, focus leaves the list, the selection differs from a click's, or a role, name or spoken word the tests read changes. None of this listens to a screen reader, see step 10 |
 | The sketch palette's lists by keys alone: a length typed in its row under Dimensions drives the line and says the new freedom, the constraint it made is deleted from its Relations row with Delete and the app says so, entering a second sketch says nothing, no pointer event reaches the page | the same step, `tools/harness/tests/browser/test_sketch_lists.py` | a pointer event reaches the page, a row has no name or a Delete button is not named by its rule, a freedom change is not spoken or entry speaks one, or the palette has an axe violation above the `sketch` baseline |
-| A traced picture by keys alone, with a stubbed tracer: Enter on the Camera tab's button starts it, the button keeps the name Cancel render and the progress bar's value text moves at most once a second, and at once at each quarter and at the total, Verbose hears the start, each quarter, the finish and Saved, Enter cancels at Normal and says Render cancelled with no quarters, Escape in the tab cancels too and reaches no other listener, with nothing tracing Escape goes on to the app as before, and axe walks the dock idle and while tracing | the same step, `tools/harness/tests/browser/test_render_progress.py` | a pointer event reaches the page, the button's name changes while tracing, a line is not spoken or a quarter is spoken below Verbose, Escape does not cancel a trace or is kept from the app with nothing tracing, or the dock has an axe violation |
-| Pointer targets: at least 24 by 24 CSS px, about 32 with Larger click targets, with no layout change | the same step, `tools/harness/tests/browser/test_targets.py`; the token and hit area guard is `tests/ui/hitTargets.test.ts` in the `test` job | a control on a screen above hits under 24 px either way, a grown area takes another control's centre or the edge of its own box, Larger click targets leaves one under 32 px on the shell, Home, an example, Sketch, Settings, the palette or a confirm (bar the spacing exceptions the test names with their reason), or turning it on moves a control or changes a scroll size |
+| A traced picture by keys alone, with a stubbed tracer: Enter on the Camera tab's button starts it, the button keeps the name Cancel render and the progress bar's value text moves at most once a second, and at once at each quarter and at the total, Verbose hears the start, each quarter, the finish and Saved, Enter cancels at Normal and says Render canceled with no quarters, Escape in the tab cancels too and reaches no other listener, with nothing tracing Escape goes on to the app as before, and axe walks the dock idle and while tracing | the same step, `tools/harness/tests/browser/test_render_progress.py` | a pointer event reaches the page, the button's name changes while tracing, a line is not spoken or a quarter is spoken below Verbose, Escape does not cancel a trace or is kept from the app with nothing tracing, or the dock has an axe violation |
+| Pointer targets: at least 24 by 24 CSS px, about 32 with Larger click targets, with no layout change | the same step, `tools/harness/tests/browser/test_targets.py`; the token and hit area guard is `tests/ui/hitTargets.test.ts` in the `test` job | a control on a screen above hits under 24 px either way, a grown area takes another control's center or the edge of its own box, Larger click targets leaves one under 32 px on the shell, Home, an example, Sketch, Settings, the palette or a confirm (bar the spacing exceptions the test names with their reason), or turning it on moves a control or changes a scroll size |
 | Icon only controls have a name, and every number field a unit | `node scripts/check-ui-controls.mjs` in the `test` job, and `tests/ui/designSpec.test.ts` | an `IconButton` with no `tip`, a `RailButton` with no `label`, or an icon only `Segmented` option with no `label` or `tip`, and no `aria-label` or `aria-labelledby` either, or a `NumberField` with no `unit`, `caption` or `unitless` |
 | Size and text: Interface size 150 and 200 percent, Comfortable text, the 11 px floor | `e2e` job, step "Agent harness smoke set", `tools/harness/tests/browser/test_size.py`, `test_reach.py`, `test_text_size.py` and `test_bottom_row.py`; the font size guard `node scripts/check-font-sizes.mjs` in the `test` job | a control is clipped, covered or out of the Tab walk at 150 percent in 1366 by 768, at 200 percent in 1280 by 800 or in 800 by 600, rendered text is under 11 px, Comfortable text cuts a base control's label, the frame rate chip overlaps the hint card or a rail card, or a font size is set outside the `--fs-*` tokens |
 | Linux: the AppImage's AT-SPI tree, what Orca reads | `bundle` job, ubuntu-22.04 leg, step "Dump the AppImage accessibility tree over AT-SPI", `scripts/a11y/atspi_dump.py` | a showing push button, toggle button, menu button or menu item has no name, or the app has no web document |
@@ -115,7 +115,7 @@ Each step says what to do and what you should hear. Mark it in the results: **P*
 6. **Hear the error (1 min).** Press Ctrl+K, type `parameters`, press Enter. Tab to the expression of innerWidth,
    type `nope` and press Enter. The field refuses it: you hear it marked invalid and hear the reason. Escape closes
    Parameters and focus returns. Then open an Extrude's properties, type `0` in Distance and press Enter: you hear
-   the reason. Press Shift+Tab and Tab back: you hear the name, the value, millimetres, invalid and the reason. A
+   the reason. Press Shift+Tab and Tab back: you hear the name, the value, millimeters, invalid and the reason. A
    selection row's button reads its label, its count and Edit, a file row's button its label and Choose.
 7. **Settings and a confirm dialog (2 min).** Press Ctrl+, (comma): "Preferences, dialog". You hear the category
    navigation, the Theme combobox with its value and the Units radio group with "mm, checked". Done closes it. Press
@@ -134,8 +134,8 @@ Each step says what to do and what you should hear. Mark it in the results: **P*
     is known to work yet: write down what you hear, it is the first record. Bring Lid back from its row's menu
     (Shift+F10). Press Ctrl+K, type `browse` and press Enter: focus lands on a row of a list box named "Faces of Lid".
     NVDA and Orca should go to focus mode by themselves: write down whether they did. Each row is read with its type,
-    size, facing, body and feature, such as "Flat face 1, 60 by 40 millimetres, 2400 square millimetres, facing up, at
-    height 37 millimetres, Lid, from Extrude 1", and its place in the count. Down and Up walk the rows, Enter selects,
+    size, facing, body and feature, such as "Flat face 1, 60 by 40 millimeters, 2400 square millimeters, facing up, at
+    height 37 millimeters, Lid, from Extrude 1", and its place in the count. Down and Up walk the rows, Enter selects,
     Escape says "Nothing selected" and focus stays. Shift+Tab to What to list and choose Edges, Tab back to the list,
     press Enter on one edge and Space on another: you hear the second added and "2 selected". Press Ctrl+K, type
     `fillet`, press Enter, type `1` and press Enter: History gains a Fillet. Ctrl+Z takes it back. List the faces again,
@@ -143,7 +143,7 @@ Each step says what to do and what you should hear. Mark it in the results: **P*
     Leave it and press Ctrl+Z until History is as it was. Press F6 until you hear "3D view". Leave browse mode or focus
     mode as it is and press `]` then `[`: each is read as a row in the same words, and nothing is selected. Then
     switch modes and try again (VoiceOver has none): write down which mode lets the brackets through. Press Enter on a lit row: that row is
-    selected, not whatever sits at the centre of the view. Space adds another, Escape says "Nothing selected". Start Mirror,
+    selected, not whatever sits at the center of the view. Space adds another, Escape says "Nothing selected". Start Mirror,
     press F6 until you hear "3D view", press `]` to a flat face and Enter: you hear it named as the mirror plane, and the
     next Enter is Mirror's own. Fail: a
     row read without its type, size, facing or body, a bracket that speaks nothing in both modes, or Enter picking
@@ -152,7 +152,7 @@ Each step says what to do and what you should hear. Mark it in the results: **P*
     after ("after" the last step's name, "step 4 of 4"). Left arrow rolls back one step and reads the new step. Tab
     reaches the steps list: one step, read with its name, kind, place and state ("rolled back", "failed", "warning",
     "suppressed", "selected"), and "current step" on the one the model is rolled to. Left and Right walk the steps,
-    Enter opens a step's values (Tab reaches them), Shift+F10 opens its menu, Alt+Left moves it before its neighbour
+    Enter opens a step's values (Tab reaches them), Shift+F10 opens its menu, Alt+Left moves it before its neighbor
     and you hear where it went. Fail: steps read without a state, focus lost after a move, or the slider read as a
     bare number.
 12. **Hear the count and the command (1 min).** Press Ctrl+K and type `fil`. After a short pause you hear how many
@@ -215,7 +215,7 @@ Each step says what to do and what you should hear. Mark it in the results: **P*
 19. **Sketch dimensions and relations (3 min).** Open a new sketch, draw one line with the Line tool and press Escape. Tab
     into the sketch palette: you hear "Sketch palette". Tab to the Shapes list and open it: the line is read with its
     freedom, such as "Line 1, free in X and Y". Tab to the Dimensions list: the row is read by its subject,
-    "Length of Line 1", with its value in millimetres. Type `30` and press Enter: you hear the new freedom, such as "3
+    "Length of Line 1", with its value in millimeters. Type `30` and press Enter: you hear the new freedom, such as "3
     degrees of freedom", once. Tab to the Relations list: you hear a row for the length, with its value and the line it
     holds, and a Delete button named by that rule. Press Delete on the row: you hear "Deleted" with the rule, then
     "Not constrained", and focus lands on the line above the list. Draw a rectangle and give it a width and a height, then
@@ -224,14 +224,14 @@ Each step says what to do and what you should hear. Mark it in the results: **P*
     change in freedom, a row read without its subject, a Delete button that reads only "Delete", a freedom spoken twice,
     or a badge or glyph read from the canvas.
 
-    Then the colour check, with no screen reader. Turn on a protanopia simulation (a system colour filter, or in a browser build
+    Then the color check, with no screen reader. Turn on a protanopia simulation (a system color filter, or in a browser build
     DevTools, Rendering, Emulate vision deficiencies, Protanopia) and open
-    Preferences, pick the Colour-Blind Safe theme. Draw a line, a construction line (Construction at the foot of the rail) and project an edge
-    from the model (P). Without the tint of any one colour, tell the three apart: the line is a solid stroke, the
+    Preferences, pick the Color-Blind Safe theme. Draw a line, a construction line (Construction at the foot of the rail) and project an edge
+    from the model (P). Without the tint of any one color, tell the three apart: the line is a solid stroke, the
     construction line has short dashes, the projected edge long dashes. Leave one line end touching nothing, and one
     meeting another curve with no rule: the first shows a ring, the second a dot. Do it again in FundaCAD Noir, where
     free and projected stay close in hue and the dashes alone have to tell them apart. Fail: two of the three that look the same,
-    or an open end and an untied one that differ only in colour.
+    or an open end and an untied one that differ only in color.
 
 20. **Read the model as text (3 min).** This step has not been run with NVDA, VoiceOver or Orca, so nothing here is a
     heard fact yet. Open "Box with a lid" and Tab to the 3D view: you hear "Model, 3D view" and then its description,
@@ -251,8 +251,8 @@ Each step says what to do and what you should hear. Mark it in the results: **P*
     switch the view to Path traced (Z steps to the next view mode), then open the Camera tab. Tab to "Save picture…" and
     press Enter: you hear "Render started, 256 samples", the button reads "Cancel render", each quarter says a line like
     "Rendered 64 of 256 samples", then "Render finished", and the save dialog opens; save and you hear "Saved" and the
-    path. Press Enter to take another, and press Enter again while it traces: you hear "Render cancelled". Take one
-    more and press Escape while it traces: you hear "Render cancelled" again and focus stays on the button. Press Escape
+    path. Press Enter to take another, and press Enter again while it traces: you hear "Render canceled". Take one
+    more and press Escape while it traces: you hear "Render canceled" again and focus stays on the button. Press Escape
     once more with nothing tracing: no render line is said. Set Announcements back to Normal and take one more: start
     and finish, no quarters. Fail: a button name that changes with the count, a count spoken more often than each
     quarter, a quarter at Normal, silence on cancel, or Escape that does not cancel while tracing.
@@ -278,7 +278,7 @@ Fail: text or lines softer than in Files, a window larger than the screen, or a 
 
 When there is time left, or before a major release:
 
-- Windows: the same script with Narrator, and with JAWS when a licence is at hand. Voice Access: "click Extrude".
+- Windows: the same script with Narrator, and with JAWS when a license is at hand. Voice Access: "click Extrude".
 - macOS: Voice Control "show numbers", Switch Control scanning, Full Keyboard Access on and off.
 - Linux: until a voice tool is chosen, run the script with the keyboard alone and the screen reader off: every step
   has to be reachable and the focus always visible.

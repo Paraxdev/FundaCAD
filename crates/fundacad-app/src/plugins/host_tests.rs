@@ -5,8 +5,8 @@ use serde_json::json;
 
 use super::manifest::{self, Manifest};
 use super::{
-    discover, roots_from, settle_disabled, shipped_beside, write_disabled, Found, Root, DISABLED_FILE, NATIVES,
-    RECORD_FILE,
+    discover, edits, roots_from, settle_disabled, shipped_beside, write_disabled, Found, Host, Root, DISABLED_FILE,
+    NATIVES, RECORD_FILE,
 };
 
 fn temp(name: &str) -> PathBuf {
@@ -26,6 +26,25 @@ fn put(root: &Path, folder: &str, manifest: serde_json::Value) -> PathBuf {
 fn plugin(id: &str) -> serde_json::Value {
     json!({"id": id, "name": id, "version": "1.0.0", "kind": "compute", "grants": ["geometry.build"],
            "featureTypes": ["knurl"], "geometryWasm": "geometry.wasm"})
+}
+
+#[gpui::test]
+fn a_running_packages_steps_can_be_edited(cx: &mut gpui::TestAppContext) {
+    let root = temp("edits");
+    let dir = put(&root, "knurls", plugin("A.Knurl"));
+    let ask = |cx: &mut gpui::TestAppContext, off: &[&str]| {
+        let found = discover(&[Root { dir: root.clone(), records: false }], &[]);
+        let off = off.iter().map(|o| (*o).to_owned()).collect();
+        cx.update(|cx| {
+            cx.set_global(Host { found, off, ..Default::default() });
+            (edits(cx, "knurl"), edits(cx, "gone"))
+        })
+    };
+    assert_eq!(ask(cx, &[]), (false, false), "its geometry is not there");
+    std::fs::write(dir.join("geometry.wasm"), b"").unwrap();
+    assert_eq!(ask(cx, &[]), (true, false));
+    assert_eq!(ask(cx, &["A.Knurl"]), (false, false), "switched off");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

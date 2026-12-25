@@ -82,7 +82,14 @@ fn main() {
     };
     let spp: u32 = env("BENCH_SPP", "256").parse().unwrap();
     let t0 = Instant::now();
-    let mut t = Tracer::new(TracerOptions { software, cpu, ..Default::default() }).expect("adapter");
+    let mut t = Tracer::new(TracerOptions {
+        software,
+        cpu,
+        adapter: common::adapter(),
+        staged: std::env::var_os("BENCH_STAGED").is_some(),
+        ..Default::default()
+    })
+    .expect("adapter");
     let init_ms = t0.elapsed().as_secs_f64() * 1e3;
     t.resize(w, h);
     t.set_cap(spp);

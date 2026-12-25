@@ -17,17 +17,17 @@ From Home, the file starts a new document named after it. If the document behind
 
 | File type | Comes in as | Note |
 | --- | --- | --- |
-| STEP (.step, .stp, .stpz, .step.gz) | Solid | One body per part, with its colours. Prefer it over a mesh when you have one. |
-| IGES (.iges, .igs) | Solid | One body per named part, with its colours. |
-| BREP (.brep), OCCT XBF (.xbf) | Solid | XBF is scaled to millimetres. |
+| STEP (.step, .stp, .stpz, .step.gz) | Solid | One body per part, with its colors. Prefer it over a mesh when you have one. |
+| IGES (.iges, .igs) | Solid | One body per named part, with its colors. |
+| BREP (.brep), OCCT XBF (.xbf) | Solid | XBF is scaled to millimeters. |
 | FreeCAD (.FCStd) | Solid | One body per object, named as in FreeCAD. |
 | Rhino (.3dm) | Solid | Solids, surfaces and meshes, grouped by layer. SubD objects and curves are left out. |
 | IFC (.ifc) | Solid | One body per building element. Unzip an .ifczip first. |
-| STL, 3MF, OBJ, PLY, OFF, AMF | Mesh | An AMF file keeps each object's name and colour. |
+| STL, 3MF, OBJ, PLY, OFF, AMF | Mesh | An AMF file keeps each object's name and color. |
 | glTF (.glb, .gltf), VRML (.wrl, .wrz), X3D (.x3d, .x3dz) | Mesh | None of them say their unit, so FundaCAD asks. |
-| FBX (.fbx), 3DS (.3ds) | Mesh | One body per mesh or object. A 3DS file is read as millimetres. |
+| FBX (.fbx), 3DS (.3ds) | Mesh | One body per mesh or object. A 3DS file is read as millimeters. |
 | A mesh over 150,000 triangles | Reference scan | Read only, up to about 10 million triangles. |
-| DXF (.dxf), SVG (.svg) | Sketch | One sketch per layer or top level group, in millimetres. |
+| DXF (.dxf), SVG (.svg) | Sketch | One sketch per layer or top level group, in millimeters. |
 
 ## Loose STEP faces
 

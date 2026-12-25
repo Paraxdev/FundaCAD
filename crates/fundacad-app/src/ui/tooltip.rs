@@ -13,6 +13,7 @@ pub fn look(t: &Theme) -> Look {
     l.edge = t.line_strong;
     l.edge_w = BORDER;
     l.radius = R_LG;
+    l.squircle = true;
     l.pad = Pad::yx(S_1, S_2);
     l.text = FS_12;
     l.shadow = t.shadow_2.clone();

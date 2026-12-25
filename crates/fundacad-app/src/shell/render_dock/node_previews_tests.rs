@@ -93,7 +93,7 @@ fn drive_wanting<F: Fn(usize) -> Result<Vec<u8>, Failure>>(
         tx.send((k, vec![[0.0; 4]])).unwrap();
     }
     drop(tx);
-    run(make, jobs, out, Arc::new(Mutex::new(wanted.collect())));
+    run(make, jobs, out, Arc::new(Mutex::new([("editor", wanted.collect())].into())));
     std::iter::from_fn(|| rx.try_recv().ok()).collect()
 }
 

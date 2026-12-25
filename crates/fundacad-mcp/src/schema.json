@@ -9,12 +9,12 @@
   "targets": "Optional list of body ids [\"body1\", ...] that a join/cut/intersect is allowed to touch. Bodies not named are left alone even where the new shape passes straight through them. Ignored when `operation` is \"new\". A join that names targets and reaches none of them is an error rather than a quietly-created extra body.\nBody ids are handed out AT BUILD TIME, so read them back from `build` or `inspect` rather than assuming them. Once built, a body keeps its id when other features are added, removed or switched off, and a join keeps the id of the body it merges into.",
   "activeWhen": "Optional on EVERY feature type: a Num. While it resolves to 0 the build leaves the feature out, exactly as if it were suppressed; any other value, or no field at all, builds it. Point it at a parameter whose expression is the condition: param_set coreOn = \"solidCore == 1\", then \"activeWhen\": \"coreOn\". A NaN condition is an error, never read as off.\nA feature that consumes a switched-off one fails and says so, so switch its consumers off with the same parameter. A switched-off body-creating feature makes no bodies; the other bodies keep their ids, but anything that used its bodies fails.",
   "name": "Optional on EVERY feature type: a label for the feature, which also NAMES THE BODIES IT MAKES. A box with \"name\":\"Slider\" makes a body called Slider, and that name is what `build`, the STEP file, a separate export's file names and the app's part list show. Several new bodies from one feature are \"Slider 1\", \"Slider 2\". A join or cut keeps the name of the body it works on.",
-  "MateConnector": "One side of a joint: a coordinate frame, an origin, a z axis that is the mating direction, and an optional x axis for rotational reference, named one of five ways:\n  {\"body\":\"body2\", \"face\": <Selector>}   the face centre, its outward normal is the axis\n  {\"body\":\"body2\", \"edge\": <Selector>}   the edge midpoint, its direction is the axis\n  {\"body\":\"body2\", \"axis\": <Selector>}   a line, for pins and slides: a round face's axis through the middle of the face, a flat face's normal through its centroid, a circle's centre and normal, or a straight edge's midpoint and direction. The line points the way its largest component is positive, so a pin and the hole it sits in give the same line\n  {\"datum\": <datumPlane id>}   follows that datum plane (a datumAxis is not supported here)\n  {\"origin\":[x,y,z], \"zdir\":[x,y,z], \"xdir\":[x,y,z]}   an explicit world frame\nA connector on geometry is a REFERENCE, re-resolved every rebuild, so the joint tracks the part as it changes. Set `body` whenever you use `face`, `edge` or `axis`. Without `xdir` the x axis is the kernel's own pick square to z, the same on both sides of a joint whose connectors give the same line.",
+  "MateConnector": "One side of a joint: a coordinate frame, an origin, a z axis that is the mating direction, and an optional x axis for rotational reference, named one of five ways:\n  {\"body\":\"body2\", \"face\": <Selector>}   the face center, its outward normal is the axis\n  {\"body\":\"body2\", \"edge\": <Selector>}   the edge midpoint, its direction is the axis\n  {\"body\":\"body2\", \"axis\": <Selector>}   a line, for pins and slides: a round face's axis through the middle of the face, a flat face's normal through its centroid, a circle's center and normal, or a straight edge's midpoint and direction. The line points the way its largest component is positive, so a pin and the hole it sits in give the same line\n  {\"datum\": <datumPlane id>}   follows that datum plane (a datumAxis is not supported here)\n  {\"origin\":[x,y,z], \"zdir\":[x,y,z], \"xdir\":[x,y,z]}   an explicit world frame\nA connector on geometry is a REFERENCE, re-resolved every rebuild, so the joint tracks the part as it changes. Set `body` whenever you use `face`, `edge` or `axis`. Without `xdir` the x axis is the kernel's own pick square to z, the same on both sides of a joint whose connectors give the same line.",
   "active body": "Where a field says \"the active body\", it is the most recently CREATED body; a join re-creates the body it merges into, so that body becomes the active one. Moving, filleting or cutting a body does not make it active. Name bodies explicitly whenever more than one exists."
  },
  "features": {
   "box": {
-   "summary": "An axis-aligned box CENTRED ON THE ORIGIN.",
+   "summary": "An axis-aligned box CENTERED ON THE ORIGIN.",
    "fields": {
     "length": "Num, along X",
     "width": "Num, along Y",
@@ -29,10 +29,10 @@
     "width": 30,
     "height": 10
    },
-   "notes": "Centred, not corner-placed: a 40x30x10 box spans -20..20, -15..15, -5..5."
+   "notes": "Centered, not corner-placed: a 40x30x10 box spans -20..20, -15..15, -5..5."
   },
   "cylinder": {
-   "summary": "A cylinder on the Z axis, CENTRED ON THE ORIGIN.",
+   "summary": "A cylinder on the Z axis, CENTERED ON THE ORIGIN.",
    "fields": {
     "radius": "Num",
     "height": "Num, along Z",
@@ -48,7 +48,7 @@
    "notes": "Spans -height/2 .. +height/2 in Z. Use a `move` feature to place it."
   },
   "cone": {
-   "summary": "A cone or frustum on the Z axis, CENTRED ON THE ORIGIN.",
+   "summary": "A cone or frustum on the Z axis, CENTERED ON THE ORIGIN.",
    "fields": {
     "bottomRadius": "Num, at -height/2",
     "topRadius": "Num, at +height/2 (0 for a point tip)",
@@ -66,7 +66,7 @@
    "notes": "The two radii must differ (equal radii is a cylinder). Spans -height/2 .. +height/2 in Z."
   },
   "sphere": {
-   "summary": "A sphere centred on the origin.",
+   "summary": "A sphere centered on the origin.",
    "fields": {
     "radius": "Num",
     "operation": "How the new material joins what is already there (default \"new\"): \"new\" makes a separate body, \"join\" fuses into the target, \"cut\" subtracts from it, \"intersect\" keeps only the overlap.\nWithout `targets`, a join/cut/intersect acts on EVERY visible body the new shape overlaps, not just the nearest one. That is what someone dragging a face across two parts means; it is not what building a second part beside a first one means. Set `targets` whenever more than one body exists. \"Overlaps\" is judged by bounding boxes, and an intersect REPLACES each body it hits with the overlap, so it is not a clash check.\nOn extrude and sweep `operation` is REQUIRED; everywhere else it defaults to \"new\".",
@@ -79,9 +79,9 @@
    }
   },
   "torus": {
-   "summary": "A torus (ring) around the Z axis, CENTRED ON THE ORIGIN.",
+   "summary": "A torus (ring) around the Z axis, CENTERED ON THE ORIGIN.",
    "fields": {
-    "majorRadius": "Num, centre of the tube to the origin",
+    "majorRadius": "Num, center of the tube to the origin",
     "minorRadius": "Num, the tube (< majorRadius)",
     "operation": "How the new material joins what is already there (default \"new\"): \"new\" makes a separate body, \"join\" fuses into the target, \"cut\" subtracts from it, \"intersect\" keeps only the overlap.\nWithout `targets`, a join/cut/intersect acts on EVERY visible body the new shape overlaps, not just the nearest one. That is what someone dragging a face across two parts means; it is not what building a second part beside a first one means. Set `targets` whenever more than one body exists. \"Overlaps\" is judged by bounding boxes, and an intersect REPLACES each body it hits with the overlap, so it is not a clash check.\nOn extrude and sweep `operation` is REQUIRED; everywhere else it defaults to \"new\".",
     "targets": "Optional list of body ids [\"body1\", ...] that a join/cut/intersect is allowed to touch. Bodies not named are left alone even where the new shape passes straight through them. Ignored when `operation` is \"new\". A join that names targets and reaches none of them is an error rather than a quietly-created extra body.\nBody ids are handed out AT BUILD TIME, so read them back from `build` or `inspect` rather than assuming them. Once built, a body keeps its id when other features are added, removed or switched off, and a join keeps the id of the body it merges into."
@@ -157,7 +157,7 @@
     "symmetric": "optional bool; sweeps `distance` BOTH ways off the sketch plane (the sign then means nothing). What a sketch on a datum plane inside a body wants",
     "operation": "How the new material joins what is already there (default \"new\"): \"new\" makes a separate body, \"join\" fuses into the target, \"cut\" subtracts from it, \"intersect\" keeps only the overlap.\nWithout `targets`, a join/cut/intersect acts on EVERY visible body the new shape overlaps, not just the nearest one. That is what someone dragging a face across two parts means; it is not what building a second part beside a first one means. Set `targets` whenever more than one body exists. \"Overlaps\" is judged by bounding boxes, and an intersect REPLACES each body it hits with the overlap, so it is not a clash check.\nOn extrude and sweep `operation` is REQUIRED; everywhere else it defaults to \"new\".",
     "targets": "Optional list of body ids [\"body1\", ...] that a join/cut/intersect is allowed to touch. Bodies not named are left alone even where the new shape passes straight through them. Ignored when `operation` is \"new\". A join that names targets and reaches none of them is an error rather than a quietly-created extra body.\nBody ids are handed out AT BUILD TIME, so read them back from `build` or `inspect` rather than assuming them. Once built, a body keeps its id when other features are added, removed or switched off, and a join keeps the id of the body it merges into.",
-    "taper": "optional Num, degrees. Leans every wall in as the extrude climbs, so one feature makes an angled boss, a countersink, or a draw-ready wall. Positive narrows the far face (the way a part pulls out of a mould), negative widens it (an undercut). Must be between -89 and 89. Absent or 0 is a straight prism",
+    "taper": "optional Num, degrees. Leans every wall in as the extrude climbs, so one feature makes an angled boss, a countersink, or a draw-ready wall. Positive narrows the far face (the way a part pulls out of a mold), negative widens it (an undercut). Must be between -89 and 89. Absent or 0 is a straight prism",
     "regions": "optional; A 3D point INSIDE the closed sketch area you mean, in world mm. A sketch with several closed areas (a ring, a plate with holes, two separate outlines) needs one point per area you want. Omit `regions` entirely to use the whole sketch.",
     "region": "legacy single-area form of `regions`",
     "hiddenBodies": "optional list of body ids the boolean must not touch unless `targets` names them (written by the app)",
@@ -303,7 +303,7 @@
     "upToPlane": "optional, a datum plane id or \"XY\", \"XZ\", \"YZ\" to stop at, instead of `upTo`",
     "upToPoint": "optional, a datumPoint id, or {\"point\": [x, y, z], \"body\": \"body1\"} for the nearest vertex of that body; the face stops level with it",
     "upToOffset": "optional Num, mm along the push past the up to target: negative stops short of it. A target the face already touches moves nothing and leaves an `upToReached` note, a positive offset still pushes",
-    "taper": "optional Num, degrees. Leans a PLANAR push's walls as they travel (a moulded boss, an angled pocket); positive narrows the far end. Must be between -89 and 89. Ignored on a curved face and on an `upTo` push. Absent or 0 is a straight push",
+    "taper": "optional Num, degrees. Leans a PLANAR push's walls as they travel (a molded boss, an angled pocket); positive narrows the far end. Must be between -89 and 89. Ignored on a curved face and on an `upTo` push. Absent or 0 is a straight push",
     "direction": "optional, \"normal\" (the default) or \"axis\". \"axis\" moves the face along the line the faces around it run along instead of along its own normal, so the cone, cap or flat floor at the end of a hole slides down the hole: negative makes the hole deeper, positive shallower, and the end keeps its shape where an offset along the normal would widen it. Every face bordering the pushed one must be a wall along that line, a cylinder parallel to it or a flat wall containing it, or the feature is refused. The line is a round wall's axis, else the face's own axis, else where two flat walls meet. `taper` is ignored with \"axis\"",
     "followTangent": "optional bool, default true. When a cylinder, cone, sphere or torus face is resized so that faces running smoothly into it would no longer meet it (a slot end made narrower than the slot), true moves that whole closed run with it so the slot narrows as one, false refuses and names those faces. Ignored on flat faces and with a non-auto mode",
     "keepBlends": "optional bool, default false. On a flat face ringed by fillets or chamfers, true takes them off, pushes the face and puts them back at the same size, so the whole face moves with its blends (a filleted cube grows taller). False pushes only the flat part, rising or sinking inside the blends"
@@ -324,7 +324,7 @@
     "distance": 5,
     "operation": "join"
    },
-   "notes": "A planar face moves along its normal and every face around it is carried along its own surface to meet it, so a sloped side keeps its slope (the top of a frustum narrows as it rises) and a square side stays square. Where it runs into another part of the body it merges with it; where its sides meet before it gets that far it is refused. With a `taper`, or where the faces around it cannot be carried along, it extrudes into a straight prism and booleans instead. A cylinder, cone, sphere or torus keeps its axis or centre and changes size by distance along its outward normal, so a negative distance grows a hole and shrinks a boss. The faces around it keep their own surfaces and are trimmed or extended to meet it, so growing one end of a slot gives a bigger round end with the straight walls trimmed back. Selecting every face of a slot resizes the slot as one. A size at or below zero is refused, never clamped. A freeform face that WRAPS (a full revolve, a swept tube) is thickened along its own surface; `inspect` marks those faces with \"wraps\": true."
+   "notes": "A planar face moves along its normal and every face around it is carried along its own surface to meet it, so a sloped side keeps its slope (the top of a frustum narrows as it rises) and a square side stays square. Where it runs into another part of the body it merges with it; where its sides meet before it gets that far it is refused. With a `taper`, or where the faces around it cannot be carried along, it extrudes into a straight prism and booleans instead. A cylinder, cone, sphere or torus keeps its axis or center and changes size by distance along its outward normal, so a negative distance grows a hole and shrinks a boss. The faces around it keep their own surfaces and are trimmed or extended to meet it, so growing one end of a slot gives a bigger round end with the straight walls trimmed back. Selecting every face of a slot resizes the slot as one. A size at or below zero is refused, never clamped. A freeform face that WRAPS (a full revolve, a swept tube) is thickened along its own surface; `inspect` marks those faces with \"wraps\": true."
   },
   "shell": {
    "summary": "Hollow a body to a wall thickness, optionally opening faces.",
@@ -373,7 +373,7 @@
    }
   },
   "draft": {
-   "summary": "Tilt faces by an angle about an axis (mould release).",
+   "summary": "Tilt faces by an angle about an axis (mold release).",
    "fields": {
     "faces": "Selector or list",
     "angle": "Num, degrees",
@@ -400,8 +400,8 @@
    "summary": "Drill holes into a flat face along its normal: simple, counterbore, countersink, or a heat-set insert bore.",
    "fields": {
     "face": "Selector naming the flat face to drill into. Use {\"kind\":\"face\", \"by\":\"tracked\", \"point\":[x,y,z], \"normal\":[nx,ny,nz], \"body\":\"body1\"}: ONE flat face kept by its outward normal, so the holes follow it when a parameter change moves it and keep their place on it. `point` is on the face, `normal` is the face's `normal` from `inspect`. Leave `extent` out, the build writes it in",
-    "points": "list of [x,y,z] hole centres in world mm, projected onto the face. On a `tracked` face they are where the holes were when its `extent` was written, and each keeps its distance from the face edges it was nearest then (or stays centred) as the face moves or grows",
-    "sketch": "optional sketch id whose points (else circle centres) add positions; with no `face` the sketch plane gives the direction",
+    "points": "list of [x,y,z] hole centers in world mm, projected onto the face. On a `tracked` face they are where the holes were when its `extent` was written, and each keeps its distance from the face edges it was nearest then (or stays centered) as the face moves or grows",
+    "sketch": "optional sketch id whose points (else circle centers) add positions; with no `face` the sketch plane gives the direction",
     "holeType": "\"simple\" (default), \"counterbore\", \"countersink\" or \"insert\"",
     "size": "\"M2\", \"M2.5\", \"M3\", \"M4\", \"M5\", \"M6\", \"M8\", \"M10\", \"M12\", \"M16\" or \"M20\". Fills in the diameter, the counterbore, the countersink and the insert bore when left out, but not `depth`",
     "standard": "\"clearance\" (ISO 273, default), \"tap\" (tap drill) or \"custom\"",
@@ -416,7 +416,7 @@
     "leadIn": "Num, insert lead-in chamfer, default 0.5; 0 for none",
     "drillPoint": "optional bool, a 118 degree cone at the bottom of a blind hole",
     "flip": "optional bool, drill along the face normal instead of into it",
-    "tapped": "optional bool, a label only, no thread is modelled",
+    "tapped": "optional bool, a label only, no thread is modeled",
     "body": "optional body id"
    },
    "example": {
@@ -454,8 +454,8 @@
     "summary": "A helical thread groove (cut) or ridge (join) along a round face, a shaft or a bore. The face is found again at every build, so the thread follows the hole or shaft when its diameter changes.",
     "fields": {
       "face": "Selector naming ONE round face, {\"kind\":\"face\", \"by\":\"nearest\", \"point\":[x,y,z], \"body\":\"body1\"} with the point on the face",
-      "profile": "list of [into, along] points in mm, a closed outline: `into` is the distance into the material from the face (negative is out of it), `along` the axial distance from the profile's centre line. Run it a little out of the material so the flanks cross the face. Must be narrower along the axis than `pitch`",
-      "pitch": "Num, axial distance between neighbouring grooves in mm; the lead is pitch times starts",
+      "profile": "list of [into, along] points in mm, a closed outline: `into` is the distance into the material from the face (negative is out of it), `along` the axial distance from the profile's center line. Run it a little out of the material so the flanks cross the face. Must be narrower along the axis than `pitch`",
+      "pitch": "Num, axial distance between neighboring grooves in mm; the lead is pitch times starts",
       "starts": "Num, 1 (default) to 8 interleaved threads",
       "hand": "\"right\" (default) or \"left\"",
       "axis": "optional [x,y,z], which way along the face `offset` and `length` run",
@@ -510,7 +510,7 @@
     "height": "Num, letter size in mm (the font's em height)",
     "depth": "Num, mm the letters stand out of (join) or sink into (cut) the face",
     "operation": "\"join\" (default, emboss) or \"cut\" (engrave)",
-    "point": "optional [x,y,z] on the face where the text is anchored; the text is centred on it vertically",
+    "point": "optional [x,y,z] on the face where the text is anchored; the text is centered on it vertically",
     "at": "optional [fu, fv], the anchor as fractions 0 to 1 of the face's (u, v) range; preferred over `point` when both are set; neither = the middle of the face",
     "align": "\"center\" (default), \"left\" or \"right\" of the anchor",
     "angle": "Num, degrees the text turns about the anchor, counter-clockwise seen from outside; on a cylinder 0 runs the text around it, 90 along its axis",
@@ -595,7 +595,7 @@
   "simplifyMesh": {
    "summary": "Merge near-coplanar facets of the active (most recently created) imported mesh body.",
    "fields": {
-    "tolerance": "Num, DEGREES: neighbouring facets within this angle of each other merge"
+    "tolerance": "Num, DEGREES: neighboring facets within this angle of each other merge"
    },
    "example": {
     "id": "sm1",
@@ -854,7 +854,7 @@
     "ry": 0,
     "rz": 0
    },
-   "notes": "The rotation (X, then Y, then Z, about the WORLD origin) is applied BEFORE the translation, so to turn a part about its own centre, build it at the origin, rotate, then translate in the same move. A listed body that no longer exists is skipped with a warning. box, cylinder, cone, sphere and torus are always centred on the origin, so this (or a joint) is how they are placed."
+   "notes": "The rotation (X, then Y, then Z, about the WORLD origin) is applied BEFORE the translation, so to turn a part about its own center, build it at the origin, rotate, then translate in the same move. A listed body that no longer exists is skipped with a warning. box, cylinder, cone, sphere and torus are always centered on the origin, so this (or a joint) is how they are placed."
   },
   "duplicate": {
    "summary": "Copy bodies and place the copies, leaving the originals in place.",
@@ -883,7 +883,7 @@
    "summary": "Position one body against another by aligning a mate connector on each, and re-resolve those connectors every rebuild so the assembly follows the parts.",
    "fields": {
     "moving": "body id of the body to reposition; nothing else moves",
-    "mate": "MateConnector on the MOVING body, the frame brought to meet `to`. One side of a joint: a coordinate frame, an origin, a z axis that is the mating direction, and an optional x axis for rotational reference, named one of five ways:\n  {\"body\":\"body2\", \"face\": <Selector>}   the face centre, its outward normal is the axis\n  {\"body\":\"body2\", \"edge\": <Selector>}   the edge midpoint, its direction is the axis\n  {\"body\":\"body2\", \"axis\": <Selector>}   a line, for pins and slides: a round face's axis through the middle of the face, a flat face's normal through its centroid, a circle's centre and normal, or a straight edge's midpoint and direction. The line points the way its largest component is positive, so a pin and the hole it sits in give the same line\n  {\"datum\": <datumPlane id>}   follows that datum plane (a datumAxis is not supported here)\n  {\"origin\":[x,y,z], \"zdir\":[x,y,z], \"xdir\":[x,y,z]}   an explicit world frame\nA connector on geometry is a REFERENCE, re-resolved every rebuild, so the joint tracks the part as it changes. Set `body` whenever you use `face`, `edge` or `axis`. Without `xdir` the x axis is the kernel's own pick square to z, the same on both sides of a joint whose connectors give the same line.",
+    "mate": "MateConnector on the MOVING body, the frame brought to meet `to`. One side of a joint: a coordinate frame, an origin, a z axis that is the mating direction, and an optional x axis for rotational reference, named one of five ways:\n  {\"body\":\"body2\", \"face\": <Selector>}   the face center, its outward normal is the axis\n  {\"body\":\"body2\", \"edge\": <Selector>}   the edge midpoint, its direction is the axis\n  {\"body\":\"body2\", \"axis\": <Selector>}   a line, for pins and slides: a round face's axis through the middle of the face, a flat face's normal through its centroid, a circle's center and normal, or a straight edge's midpoint and direction. The line points the way its largest component is positive, so a pin and the hole it sits in give the same line\n  {\"datum\": <datumPlane id>}   follows that datum plane (a datumAxis is not supported here)\n  {\"origin\":[x,y,z], \"zdir\":[x,y,z], \"xdir\":[x,y,z]}   an explicit world frame\nA connector on geometry is a REFERENCE, re-resolved every rebuild, so the joint tracks the part as it changes. Set `body` whenever you use `face`, `edge` or `axis`. Without `xdir` the x axis is the kernel's own pick square to z, the same on both sides of a joint whose connectors give the same line.",
     "to": "MateConnector on the body it mates against, held fixed",
     "mode": "optional \"rigid\", \"revolute\" or \"slider\": which freedom the joint leaves, so the UI offers the matching handle. The placement is the same for all three.",
     "flush": "optional bool. Two mating faces meet FACE TO FACE by default (their outward normals opposed); `flush` points the connector axes the same way instead, so the parts sit on the same side.",
@@ -927,8 +927,8 @@
    "summary": "Pose a linkage: bodies joined by revolute, slider and rigid joints, closed loops included, solved together with one joint driven to a value.",
    "fields": {
     "ground": "body id of the part that stays put; every other body a joint names is moved",
-    "joints": "list of joints, each {\"id\":\"pin1\", \"mode\":\"revolute\" | \"slider\" | \"rigid\", \"a\": MateConnector, \"b\": MateConnector}. `a` is on the part that moves on the joint, `b` on the part it is held by, and the joint's body on each side is the connector's `body`, else its selector's `body`. Pick pins and slides with `axis` connectors, on the pin and on its hole. A revolute keeps the two axes on one line and their offset along it as modelled; a slider keeps the parts' relative turn and their offset across the axis as modelled; a rigid joint welds the two as modelled.",
-    "drive": "optional id of a revolute or slider joint in `joints`, the one `angle` or `offset` moves. Without it the joints are only closed as modelled.",
+    "joints": "list of joints, each {\"id\":\"pin1\", \"mode\":\"revolute\" | \"slider\" | \"rigid\", \"a\": MateConnector, \"b\": MateConnector}. `a` is on the part that moves on the joint, `b` on the part it is held by, and the joint's body on each side is the connector's `body`, else its selector's `body`. Pick pins and slides with `axis` connectors, on the pin and on its hole. A revolute keeps the two axes on one line and their offset along it as modeled; a slider keeps the parts' relative turn and their offset across the axis as modeled; a rigid joint welds the two as modeled.",
+    "drive": "optional id of a revolute or slider joint in `joints`, the one `angle` or `offset` moves. Without it the joints are only closed as modeled.",
     "offset": "optional Num, mm. Where a slider drive goes: the offset of a's origin from b's, along b's axis.",
     "angle": "optional Num, degrees. Where a revolute drive goes: the angle from b's x axis to a's, about b's axis."
    },
@@ -1039,7 +1039,7 @@
     "drive": "crank",
     "angle": 30
    },
-   "notes": "Units are mm and degrees. Each connector resolves once, on the bodies as the features above left them, and then rides on its body; `ground` never moves. So copy selectors for connectors from `inspect` while the drive sits at its modelled value (or with the mechanism's `activeWhen` at 0), never from a posed build, whose faces have moved. Both drive values are measured in b's frame, so with no `xdir` on either side a's x is taken from b's and the angle reads 0 as modelled (give both sides an `xdir` to measure from a direction of your own). The solver first closes the joints from the modelled pose, then turns or slides the drive to its value in small steps, so the linkage stays on the branch it was modelled on; an angle is taken a whole number of turns from the modelled one, whichever is nearest it, so 350 and -10 give the same pose, and a rocker that cannot get there that way tries the other way round. The value that does not match the drive's mode is ignored. Bind `angle` or `offset` to a parameter to sweep the motion with `interference`. To edit one joint, resend the whole `joints` array with feature_update. A failed solve is a build error that moves nothing: \"mechanism: the joints cannot all be met, pin2 stays 0.8 mm apart (body5 to body3)\" when the modelled parts cannot be joined, and \"mechanism: the linkage cannot reach angle 140 deg on pin1, it locks near 128.4 deg where pin2 stays 0.8 mm apart\" past the end of its travel, ending at the angle when it stops at a dead point with every joint still met. A motion the joints leave free besides the drive is a warning naming the bodies that can still move. Bodies are moved, not rebuilt, so their faces keep their history."
+   "notes": "Units are mm and degrees. Each connector resolves once, on the bodies as the features above left them, and then rides on its body; `ground` never moves. So copy selectors for connectors from `inspect` while the drive sits at its modeled value (or with the mechanism's `activeWhen` at 0), never from a posed build, whose faces have moved. Both drive values are measured in b's frame, so with no `xdir` on either side a's x is taken from b's and the angle reads 0 as modeled (give both sides an `xdir` to measure from a direction of your own). The solver first closes the joints from the modeled pose, then turns or slides the drive to its value in small steps, so the linkage stays on the branch it was modeled on; an angle is taken a whole number of turns from the modeled one, whichever is nearest it, so 350 and -10 give the same pose, and a rocker that cannot get there that way tries the other way round. The value that does not match the drive's mode is ignored. Bind `angle` or `offset` to a parameter to sweep the motion with `interference`. To edit one joint, resend the whole `joints` array with feature_update. A failed solve is a build error that moves nothing: \"mechanism: the joints cannot all be met, pin2 stays 0.8 mm apart (body5 to body3)\" when the modeled parts cannot be joined, and \"mechanism: the linkage cannot reach angle 140 deg on pin1, it locks near 128.4 deg where pin2 stays 0.8 mm apart\" past the end of its travel, ending at the angle when it stops at a dead point with every joint still met. A motion the joints leave free besides the drive is a warning naming the bodies that can still move. Bodies are moved, not rebuilt, so their faces keep their history."
   },
   "scale": {
    "summary": "Scale bodies, uniformly or per axis.",
@@ -1048,7 +1048,7 @@
     "sx": "optional Num, the factor along X; default `factor`",
     "sy": "optional Num, the factor along Y; default `factor`",
     "sz": "optional Num, the factor along Z; default `factor`",
-    "about": "optional [x,y,z] held still; default the body's placement origin, usually the world origin and NOT its centre",
+    "about": "optional [x,y,z] held still; default the body's placement origin, usually the world origin and NOT its center",
     "bodies": "optional list of body ids"
    },
    "example": {
@@ -1122,7 +1122,7 @@
     "type": "separate",
     "body": "body1"
    },
-   "notes": "The largest solid keeps the body's id, name and colours, the others become new bodies named 'Name 2', 'Name 3' and so on, largest first. A body of one solid is refused. A cut, an intersect or a split that parts a body leaves its pieces in one body until this runs."
+   "notes": "The largest solid keeps the body's id, name and colors, the others become new bodies named 'Name 2', 'Name 3' and so on, largest first. A body of one solid is refused. A cut, an intersect or a split that parts a body leaves its pieces in one body until this runs."
   },
   "imprint": {
    "summary": "Divide a face into separate faces along a sketch drawn on it, adding and removing no material.",
@@ -1163,7 +1163,7 @@
     "tiltX": "optional Num, degrees about the reference x axis through the shifted point, right handed",
     "tiltY": "optional Num, degrees about the y axis as tiltX left it",
     "spin": "optional Num, degrees about the normal as both tilts left it, turns the plane's own x and y",
-    "through": "optional object that rebuilds the plane from model references every rebuild, preferred over `planeId` and `face`; `plane` is then only the cache. `kind` is one of: mid {a, b} halfway between two planes (their bisector when they cross); points {points: [3 PointAt]}; normalToEdge {edge, vertex?} normal to an edge at `t` or at a PointAt vertex; twoEdges {a, b} through two parallel or crossing coplanar straight edges; angle {edge, from} through a straight edge, turned `angle` degrees from the plane `from`. A plane reference is {\"face\": Selector} for a flat face or {\"plane\": \"XY\"|\"XZ\"|\"YZ\"|datum plane id}. A PointAt is {\"edge\": Selector, \"end\": \"start\"|\"end\"|\"mid\"} or {\"edge\": Selector, \"t\": 0..1}, either with an optional \"point\": [x,y,z] where it was, {\"face\": Selector} for its centre, or {\"datum\": point id}",
+    "through": "optional object that rebuilds the plane from model references every rebuild, preferred over `planeId` and `face`; `plane` is then only the cache. `kind` is one of: mid {a, b} halfway between two planes (their bisector when they cross); points {points: [3 PointAt]}; normalToEdge {edge, vertex?} normal to an edge at `t` or at a PointAt vertex; twoEdges {a, b} through two parallel or crossing coplanar straight edges; angle {edge, from} through a straight edge, turned `angle` degrees from the plane `from`. A plane reference is {\"face\": Selector} for a flat face or {\"plane\": \"XY\"|\"XZ\"|\"YZ\"|datum plane id}. A PointAt is {\"edge\": Selector, \"end\": \"start\"|\"end\"|\"mid\"} or {\"edge\": Selector, \"t\": 0..1}, either with an optional \"point\": [x,y,z] where it was, {\"face\": Selector} for its center, or {\"datum\": point id}",
     "t": "optional Num 0..1, where along the edge a normalToEdge plane sits, default 0.5, counted in the direction the cached `plane` normal points where it sits on the edge",
     "angle": "optional Num, degrees an angle plane turns about its edge from `from`, right handed about the edge fingerprint's `dir` (the kernel's edge direction for other selectors)",
     "name": "optional label"
@@ -1181,7 +1181,7 @@
    "fields": {
     "point": "[x,y,z] in world mm",
     "name": "optional label",
-    "at": "optional PointAt the point follows every rebuild, with `point` the cache: {\"edge\": Selector, \"end\": \"start\"|\"end\"|\"mid\"} or {\"edge\": Selector, \"t\": 0..1} (add \"point\": [x,y,z] where it was), {\"face\": Selector} for the face centre, or {\"datum\": point id}"
+    "at": "optional PointAt the point follows every rebuild, with `point` the cache: {\"edge\": Selector, \"end\": \"start\"|\"end\"|\"mid\"} or {\"edge\": Selector, \"t\": 0..1} (add \"point\": [x,y,z] where it was), {\"face\": Selector} for the face center, or {\"datum\": point id}"
    },
    "example": {
     "id": "dp1",
@@ -1242,8 +1242,8 @@
    "fields": {
     "count": "Num",
     "angle": "Num, degrees: 360 spaces `count` copies evenly around the circle; any other angle puts the first and last copies at its two ends",
-    "axis": "\"X\", \"Y\" or \"Z\" (the world axis through the origin), a line {\"origin\":[x,y,z], \"dir\":[x,y,z]} such as the vertical line through a part's centre, or {\"datum\": \"<id>\"} naming a datumAxis above this pattern (never the bare id)",
-    "axisRef": "optional Selector naming what the axis follows, re-resolved every rebuild: a straight edge (its line), a round edge (its centre line), a cylindrical or conical face (its axis) or a flat face (its normal through the middle of the face); is preferred over `axis`, which must then be the line {\"origin\", \"dir\"} it resolves to, the cache it falls back to",
+    "axis": "\"X\", \"Y\" or \"Z\" (the world axis through the origin), a line {\"origin\":[x,y,z], \"dir\":[x,y,z]} such as the vertical line through a part's center, or {\"datum\": \"<id>\"} naming a datumAxis above this pattern (never the bare id)",
+    "axisRef": "optional Selector naming what the axis follows, re-resolved every rebuild: a straight edge (its line), a round edge (its center line), a cylindrical or conical face (its axis) or a flat face (its normal through the middle of the face); is preferred over `axis`, which must then be the line {\"origin\", \"dir\"} it resolves to, the cache it falls back to",
     "bodies": "optional list of body ids",
     "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
    },
@@ -1257,7 +1257,7 @@
      "hole1"
     ]
    },
-   "notes": "Two modes. With `bodies` (or neither field) whole bodies are copied and fused, so patterning a plate with one hole gives overlapping plates. To repeat the HOLE, list the hole feature in `features`: each copy of its tool is cut from the body the hole was cut from, in one boolean, and a copy that misses the body is skipped. A fillet, chamfer, sketch, move or an extrude that made a new body cannot be patterned this way and is an error naming it. `bodies` and `features` together are an error. With a bare \"X\", \"Y\" or \"Z\" copies turn about the WORLD axis through the origin, so a bolt circle around a centred box needs no offset. A part drawn from a corner is not centred: give `axis` as a line through its centre, or `axisRef` a face or edge of it with that line as `axis`, or most copies land off the part. A build says how many copies missed the body as a warning."
+   "notes": "Two modes. With `bodies` (or neither field) whole bodies are copied and fused, so patterning a plate with one hole gives overlapping plates. To repeat the HOLE, list the hole feature in `features`: each copy of its tool is cut from the body the hole was cut from, in one boolean, and a copy that misses the body is skipped. A fillet, chamfer, sketch, move or an extrude that made a new body cannot be patterned this way and is an error naming it. `bodies` and `features` together are an error. With a bare \"X\", \"Y\" or \"Z\" copies turn about the WORLD axis through the origin, so a bolt circle around a centered box needs no offset. A part drawn from a corner is not centered: give `axis` as a line through its center, or `axisRef` a face or edge of it with that line as `axis`, or most copies land off the part. A build says how many copies missed the body as a warning."
   },
   "patternRect": {
    "summary": "Repeat bodies on a 2D grid.",
@@ -1389,7 +1389,7 @@
   "organic": {
    "summary": "A smooth, rounded solid from sized nodes (Node Bodies plugin): each chain of nodes becomes one limb lofted through them, a node on no chain is an ellipsoid, and everything fuses into one body.",
    "fields": {
-    "nodes": "list of nodes {\"id\", \"x\", \"y\", \"z\", \"sx\", \"sy\", \"sz\", \"rx\", \"ry\", \"rz\"}: the centre in world mm, the three radii (sx default 5, sy and sz default sx) and a turn in degrees. Every value is a Num",
+    "nodes": "list of nodes {\"id\", \"x\", \"y\", \"z\", \"sx\", \"sy\", \"sz\", \"rx\", \"ry\", \"rz\"}: the center in world mm, the three radii (sx default 5, sy and sz default sx) and a turn in degrees. Every value is a Num",
     "chains": "optional list of chains, each a list of node ids in order, e.g. [[\"n1\", \"n2\", \"n3\"]]",
     "blend": "optional Num, mm the junctions between limbs are rounded by, default 0",
     "operation": "optional \"new\" (default), \"join\", \"cut\" or \"intersect\"",
@@ -1446,8 +1446,8 @@
   "ellipse": {
    "rx": "Num, radius along local x",
    "ry": "Num, radius along local y",
-   "x": "Num centre (default 0)",
-   "y": "Num centre (default 0)",
+   "x": "Num center (default 0)",
+   "y": "Num center (default 0)",
    "angle": "Num, degrees (default 0)"
   },
   "arc": {
@@ -1461,14 +1461,14 @@
   "rectangle": {
    "width": "Num",
    "height": "Num",
-   "x": "Num centre",
-   "y": "Num centre",
+   "x": "Num center",
+   "y": "Num center",
    "angle": "Num, degrees",
-   "from": "optional [x, y] corner, numbers only, with `to` the opposite corner, in place of width, height, x and y; stored as the centre form"
+   "from": "optional [x, y] corner, numbers only, with `to` the opposite corner, in place of width, height, x and y; stored as the center form"
   },
   "polygon": {
-   "x": "Num centre",
-   "y": "Num centre",
+   "x": "Num center",
+   "y": "Num center",
    "radius": "Num",
    "sides": "Num",
    "angle": "Num, degrees"
@@ -1501,5 +1501,5 @@
   }
  },
  "sketchNotes": "Every entity may carry an `id` (unique within the sketch) and `construction: true`, which draws it without letting it bound a profile.\nA profile that will be extruded or revolved must be CLOSED: consecutive endpoints must be numerically identical, not merely close. `inspect` with `sketch` lists the ends that are not, and `sketch_tie` ties them.\nA sketch drawn on XZ has its 2D x along world X and its 2D y along world Z.\nClosed shapes that overlap are united when an extrude leaves out `regions`, holes and all. With `regions`, every overlap is an area of its own and needs its own point; `sketch_merge` replaces such shapes with the one outline around them.",
- "howTo": "Working order that avoids most dead ends:\n\n1. `param_set` the driving dimensions FIRST, then write features that reference\n   them by name. Retrofitting parameters means rewriting every feature.\n2. `feature_add` a few features, then `build`. Build often: an error names the\n   feature that caused it, and one at a time is far easier to place than six.\n3. `inspect` after a build to learn the body ids, the face and edge lists, and\n   the ready-made selectors. Never guess a selector. `measure` gives an exact\n   distance, wall, clearance, radius or angle between two of them, rather than\n   working it out from inspect's numbers.\n4. `view` to look at it. Numbers say a hole is 8mm across; only the picture says\n   it is in the wrong place.\n5. `doc_save` to a .funda file, which the app opens directly.\n\nAsked to fit something to a part that exists as a file (STEP, STL, 3MF, OBJ,\nBREP, GLB)? `doc_import` it first, then `build` and `inspect` it: that gives the\nreal sizes and the selectors for its faces and edges, which is what makes the\nnext feature something other than a guess. Import once and keep the document, a\nlarge STEP is minutes of reading. If the file was given to you rather than left\non this machine, send it as `content` and skip looking for a path that is not\nthere: gzipped, and in pieces if it is still too big for one message.\n\nIf it is too big for even that, the answer is never to model against a\nsimplified stand-in you made up. A part fitted to an approximation of the\nreference is wrong in a way nothing downstream can detect, because every\nmeasurement you take afterwards agrees with every other one. Ask instead. The\nperson you are working with is at the machine FundaCAD is running on: they can\ngive you the file's path there, or open it themselves with File, Import Mesh,\nafter which it is in the document and `inspect` measures the real thing. Saying\n\"I cannot reach this file, what is its path on your machine?\" costs one message\nand gets the actual part.\n\nThings that are true here and not in every CAD:\n - Z is up. A sketch on XY is a floor plan; a sketch on XZ is a side elevation.\n - box, cylinder and sphere are CENTRED ON THE ORIGIN. Use `move` to place them.\n - Body ids (body1, body2, ...) are handed out at build time and are NOT feature\n   ids. Read them from `build` or `inspect`. A body keeps its id afterwards.\n - A feature can only reference features ABOVE it in the timeline.\n"
+ "howTo": "Working order that avoids most dead ends:\n\n1. `param_set` the driving dimensions FIRST, then write features that reference\n   them by name. Retrofitting parameters means rewriting every feature.\n2. `feature_add` a few features, then `build`. Build often: an error names the\n   feature that caused it, and one at a time is far easier to place than six.\n3. `inspect` after a build to learn the body ids, the face and edge lists, and\n   the ready-made selectors. Never guess a selector. `measure` gives an exact\n   distance, wall, clearance, radius or angle between two of them, rather than\n   working it out from inspect's numbers.\n4. `view` to look at it. Numbers say a hole is 8mm across; only the picture says\n   it is in the wrong place.\n5. `doc_save` to a .funda file, which the app opens directly.\n\nAsked to fit something to a part that exists as a file (STEP, STL, 3MF, OBJ,\nBREP, GLB)? `doc_import` it first, then `build` and `inspect` it: that gives the\nreal sizes and the selectors for its faces and edges, which is what makes the\nnext feature something other than a guess. Import once and keep the document, a\nlarge STEP is minutes of reading. If the file was given to you rather than left\non this machine, send it as `content` and skip looking for a path that is not\nthere: gzipped, and in pieces if it is still too big for one message.\n\nIf it is too big for even that, the answer is never to model against a\nsimplified stand-in you made up. A part fitted to an approximation of the\nreference is wrong in a way nothing downstream can detect, because every\nmeasurement you take afterwards agrees with every other one. Ask instead. The\nperson you are working with is at the machine FundaCAD is running on: they can\ngive you the file's path there, or open it themselves with File, Import Mesh,\nafter which it is in the document and `inspect` measures the real thing. Saying\n\"I cannot reach this file, what is its path on your machine?\" costs one message\nand gets the actual part.\n\nThings that are true here and not in every CAD:\n - Z is up. A sketch on XY is a floor plan; a sketch on XZ is a side elevation.\n - box, cylinder and sphere are CENTERED ON THE ORIGIN. Use `move` to place them.\n - Body ids (body1, body2, ...) are handed out at build time and are NOT feature\n   ids. Read them from `build` or `inspect`. A body keeps its id afterwards.\n - A feature can only reference features ABOVE it in the timeline.\n"
 }

@@ -400,3 +400,40 @@ fn a_drag_on_projected_geometry_and_on_a_fixed_point_is_refused_naming_which() {
         assert_eq!(r.drag_refused, Some(why));
     }
 }
+
+fn radius(e: &Entity) -> f64 {
+    e.as_round().expect("a circle or an arc").1
+}
+
+#[test]
+fn a_typed_gap_between_circles_moves_them_at_their_size() {
+    let ents = [circle("a", -14.0, -3.0, 5.0), circle("b", 12.0, 6.0, 7.0)];
+    let gap = |v: f64| cs(vec![json!({ "type": "c2cDistance", "c1": "a", "c2": "b", "value": v })]);
+    for want in [20.0, 3.0] {
+        let r = solve_keeping_axes(&ents, &gap(want), None).unwrap();
+        let ((p, r1), (q, r2)) = (r.entities[0].as_round().unwrap(), r.entities[1].as_round().unwrap());
+        assert!(r.ok && (r1 - 5.0).abs() < 1e-9 && (r2 - 7.0).abs() < 1e-9, "{r1} {r2}");
+        assert!(((p.x - q.x).hypot(p.y - q.y) - 12.0 - want).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn a_circle_resizes_when_only_that_meets_the_typed_gap() {
+    let ents = [circle("a", -14.0, -3.0, 5.0), circle("b", 12.0, 6.0, 7.0)];
+    let mut c = vec![json!({ "type": "c2cDistance", "c1": "a", "c2": "b", "value": 9 })];
+    c.extend([json!({ "type": "fix", "e": "a", "p": 0 }), json!({ "type": "fix", "e": "b", "p": 0 })]);
+    let r = solve_keeping_axes(&ents, &cs(c), None).unwrap();
+    assert!(r.ok && (radius(&r.entities[0]) + radius(&r.entities[1]) - (26f64.hypot(9.0) - 9.0)).abs() < 1e-6);
+}
+
+#[test]
+fn a_typed_diameter_leaves_the_other_circle_and_equal_ones_still_follow() {
+    let ents = [circle("a", -14.0, -3.0, 5.0), circle("b", 12.0, 6.0, 7.0)];
+    let gap = json!({ "type": "c2cDistance", "c1": "a", "c2": "b", "value": 15 });
+    let dia = json!({ "type": "diameter", "circle": "a", "value": 17 });
+    let r = solve_keeping_axes(&ents, &cs(vec![gap, dia.clone()]), None).unwrap();
+    assert!((radius(&r.entities[0]) - 8.5).abs() < 1e-6 && (radius(&r.entities[1]) - 7.0).abs() < 1e-9);
+    let equal = json!({ "type": "equalRadius", "a": "a", "b": "b" });
+    let r = solve_keeping_axes(&ents, &cs(vec![dia, equal]), None).unwrap();
+    assert!(r.ok && (radius(&r.entities[1]) - 8.5).abs() < 1e-6);
+}

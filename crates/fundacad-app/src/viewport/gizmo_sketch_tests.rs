@@ -63,7 +63,7 @@ fn a_pose_moves_a_shape_scaled_then_turned_then_slid() {
     let s = Similarity { pivot: d(0.0, 0.0), f: 2.0, angle: 90.0, t: d(1.0, 0.0) };
     let l = s.apply(&json!({"type": "line", "x1": 1, "y1": 0, "x2": 2, "y2": 0}));
     assert!((l["x1"].as_f64().unwrap() - 1.0).abs() < 1e-9 && (l["y1"].as_f64().unwrap() - 2.0).abs() < 1e-9);
-    assert_eq!(s.keys(), ["angle", "radius", "width", "height"]);
+    assert_eq!(s.keys(), ["angle", "radius", "width", "height", "boxWidth"]);
     assert!(Similarity::identity(d(3.0, 3.0)).is_identity());
 }
 

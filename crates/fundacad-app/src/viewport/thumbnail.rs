@@ -84,12 +84,17 @@ impl Viewport {
     pub fn thumbnail(&mut self) -> Option<Picture> {
         let cam = camera(self.scene.aabb()?)?;
         // Home cards and versions show the model, not the analysis on screen when it was saved.
-        let look = super::look::Look { zebra: false, body_colors: false, ..super::look::Look::of(&self.win.display) };
-        let overlay = Overlay { look, edges: true, ..Default::default() };
+        let mut look =
+            super::look::Look { zebra: false, body_colors: false, ..super::look::Look::of(&self.win.display) };
         let background = self.win.background;
         self.renderer()?;
         let renderer = self.win.renderer.as_mut()?;
         renderer.set_background(background);
+        // Made by itself on open and save, so it never holds the window up for the studio.
+        if !renderer.studio_built() {
+            look.studio = None;
+        }
+        let overlay = Overlay { look, edges: true, ..Default::default() };
         let px: Size<DevicePixels> = size(DevicePixels(WIDTH as i32), DevicePixels(HEIGHT as i32));
         Some(renderer.picture(&self.scene, &cam, &overlay, px))
     }
@@ -146,6 +151,11 @@ impl Viewport {
         let limit = super::trace::worker::worker().status().buffer_limit;
         let s = self.win.bounds.size;
         (limit > 0).then(|| super::trace::picture::traced_size(s.width.as_f32(), s.height.as_f32(), scale, limit))?
+    }
+
+    /// How far the path traced picture on screen is, None once it is finished.
+    pub fn trace_progress(&self) -> Option<super::trace::progress::Progress> {
+        self.win.trace.progress()
     }
 
     /// The first build of the open document is on screen.

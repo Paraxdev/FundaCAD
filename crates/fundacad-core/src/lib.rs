@@ -8,6 +8,7 @@ pub mod face_prints;
 pub mod hole_standards;
 pub mod migrate;
 pub mod params;
+pub mod qos;
 pub mod schema;
 
 pub use schema::CadDocument;

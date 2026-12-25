@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::i18n::{self, tr};
 use crate::motion::{hover_wash, Transition, Wash};
-use crate::theme::{ActiveTheme, R_SM, S_0, S_1, S_2, S_3};
+use crate::theme::{ActiveTheme, FLOAT_CHIP_RADIUS, S_0, S_1, S_2, S_3};
 use crate::ui::tokens::FS_10_5;
 
 pub const LEVELS: [&str; 3] = ["G1", "G2", "G3"];
@@ -275,7 +275,8 @@ impl RenderOnce for Panel {
                 .gap(px(S_0))
                 .pt(px(S_1))
                 .pb(px(S_1))
-                .rounded(px(R_SM))
+                .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .cursor_pointer()
                 .text_size(px(FS_10_5))
                 .font_weight(FontWeight::SEMIBOLD)

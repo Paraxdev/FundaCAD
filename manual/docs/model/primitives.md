@@ -6,7 +6,7 @@ Primitive, under Create on the rail, makes a box, cylinder, cone, sphere or toru
 
 1. Click Primitive and choose a shape.
 2. Change its sizes in the step's rows in the History card.
-3. Place it with Move, since every shape starts centred on the origin.
+3. Place it with Move, since every shape starts centered on the origin.
 
 | Shape | Rows | Starts at |
 |---|---|---|

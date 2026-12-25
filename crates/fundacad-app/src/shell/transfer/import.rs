@@ -21,6 +21,7 @@ use super::logic::{
 };
 use super::{picker, prefs, Shell, Stop};
 use crate::engine::{start_waiting, Waiting};
+use crate::files::drop::Plan;
 use crate::i18n::tr;
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::build_wait::{build_progress, BuildWait, Waited};
@@ -113,18 +114,30 @@ impl Shell {
             if paths.is_empty() || (fresh && !crate::files::may_start_new(&files, cx).await) {
                 return;
             }
-            let _ = this.update_in(cx, |s, window, cx| {
-                if s.left_behind(opened, tr!("import.stopped"), cx) {
-                    return;
-                }
-                let into = if fresh { ImportInto::New { light: None } } else { ImportInto::Open };
-                if !fresh {
-                    crate::home::set(cx, false);
-                }
-                s.import_paths(paths, into, window, cx);
-            });
+            let _ = this.update_in(cx, |s, window, cx| s.import_picked(paths, opened, fresh, window, cx));
         })
         .detach();
+    }
+
+    /// The picked files take the drop's route, which asks over Home whether they start a new document.
+    pub(crate) fn import_picked(
+        &mut self,
+        paths: Vec<String>,
+        opened: u64,
+        fresh: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.left_behind(opened, tr!("import.stopped"), cx) {
+            return;
+        }
+        if fresh {
+            self.import_paths(paths, ImportInto::New { light: None }, window, cx);
+        } else {
+            let imports = paths.into_iter().map(PathBuf::from).collect();
+            let plan = Plan { open: None, imports, environments: vec![], skipped: vec![], rejected: vec![] };
+            self.take_drop(plan, None, window, cx);
+        }
     }
 
     /// Imports `paths` in order, after asking the unit of the formats that carry none.

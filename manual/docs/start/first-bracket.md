@@ -23,7 +23,7 @@ Each step moves on by itself once you have done what it asks. The key in bracket
 | Step | The guide asks you to | Moves on when |
 |---|---|---|
 | 1 | Click **Sketch** (S). | the plane tiles show |
-| 2 | Click the small square labelled XZ beside the origin. It stands upright, so you draw the side of the bracket on it. | the sketch opens |
+| 2 | Click the small square labeled XZ beside the origin. It stands upright, so you draw the side of the bracket on it. | the sketch opens |
 | 3 | Click **Line** (L). | Line is running |
 | 4 | Click the six corners of an L, about 50 mm each way with arms 5 mm thick, and finish on the first corner. Rough is fine. | the L is closed |
 | 5 | Click **Exit Sketching**. | the sketch closes |

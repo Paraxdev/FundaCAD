@@ -24,6 +24,7 @@ mod organic;
 pub mod package;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod printing;
+pub(crate) use printing::project;
 mod running;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 #[cfg(test)]
@@ -374,9 +375,14 @@ struct Host {
 
 impl Global for Host {}
 
-/// Whether a History step of type `ty` reopens in a plugin's own tool, for its Edit item.
-pub fn reopens(ty: &str) -> bool {
-    forms::form(ty).is_some_and(|f| f.reopens) && view_hook::handles(ty)
+/// Whether History's Edit does something for a plugin's step of type `ty`: the package runs, and its logic holds the
+/// view when the step reopens in the package's own tool. Any other step shows its values.
+pub fn edits(cx: &App, ty: &str) -> bool {
+    if forms::form(ty).is_some_and(|f| f.reopens) {
+        return view_hook::handles(ty);
+    }
+    let Some(h) = cx.try_global::<Host>() else { return false };
+    h.found.iter().any(|f| f.manifest.feature_types.iter().any(|t| t == ty) && ready(cx, &f.manifest.id))
 }
 
 /// Whether a step is a plugin tool's body still waiting for its first input, whose build error History leaves

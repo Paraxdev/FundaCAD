@@ -9,7 +9,8 @@ use crate::i18n::tr;
 use crate::motion::{self, hover_bg, mix};
 use crate::sketch::palette::TOGGLES;
 use crate::sketch::relations::{Row, State};
-use crate::theme::{Rgb, Theme, FS_SMALL, R_MD, R_SM, S_2, S_3, S_4, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_MARK, R_SM, S_2, S_3, S_4, W_SEMIBOLD};
+use crate::ui::controls::CHECK_R;
 use crate::ui::{float_card, icon, text};
 
 impl Shell {
@@ -29,7 +30,7 @@ impl Shell {
             .text_size(px(10.))
             .font_weight(FontWeight::BOLD)
             .text_color(t.text_dim)
-            .child(div().size(px(6.)).rounded(px(2.)).bg(t.accent))
+            .child(div().size(px(6.)).rounded(px(R_MARK)).squircle().bg(t.accent))
             .child(t_upper("sketchPalette.title"));
         let section = |key: &str, gap: bool| {
             div()
@@ -51,7 +52,8 @@ impl Shell {
             .py(px(6.))
             .flex()
             .justify_center()
-            .rounded(px(R_MD))
+            .rounded(px(R_LG))
+            .squircle()
             .border_1()
             .border_color(t.control_edge)
             .cursor_pointer()
@@ -73,7 +75,8 @@ impl Shell {
                 .px(px(S_3))
                 .py(px(S_2))
                 .mx(px(-S_3))
-                .rounded(px(R_SM))
+                .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .cursor_pointer()
                 .text_size(px(12.5))
                 .text_color(t.text)
@@ -134,7 +137,15 @@ fn t_upper(key: &str) -> String {
 /// `.palette-switch`: a 15px checkbox in the accent.
 fn check(t: &Theme, id: impl Into<ElementId>, on: bool) -> impl IntoElement {
     let (edge, accent, ink) = (t.control_edge, t.accent, t.on_accent);
-    let mark = div().size(px(15.)).flex_none().flex().items_center().justify_center().rounded(px(R_SM)).border_1();
+    let mark = div()
+        .size(px(15.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(CHECK_R))
+        .squircle()
+        .border_1();
     motion::toggle(id, on, mark, move |d, m| {
         d.bg(mix(Rgb::TRANSPARENT, accent, m.on))
             .border_color(mix(edge, accent, m.on))
@@ -165,6 +176,7 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
         .border_color(ring)
         .when(implied || r.soft, |d| d.border_dashed())
         .rounded(px(R_SM))
+        .squircle()
         .child(icon(r.icon, 12., glyph));
     let detail = if implied {
         tr!("sketchPalette.rel.impliedDetail", detail = r.detail.clone())
@@ -200,7 +212,8 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
         .gap(px(S_2))
         .px(px(S_3))
         .py(px(S_2))
-        .rounded(px(R_SM))
+        .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .cursor_pointer()
         .child(sym)
         .child(words)

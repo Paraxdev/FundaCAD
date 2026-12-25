@@ -14,7 +14,7 @@ use gpui::*;
 use super::{shader_editor, value_field};
 use crate::i18n::t as t_;
 use crate::motion::{hover_wash, Transition, Wash};
-use crate::theme::{Rgb, Theme, R_SM, S_0, S_1, S_2};
+use crate::theme::{inner_radius, Rgb, Theme, R_SM, R_XS, S_0, S_1, S_2};
 use crate::ui::colour_picker::{self, ColourPicker};
 use crate::ui::look::Status;
 use crate::ui::tokens::{Fc1Colors as _, BORDER, DISABLED, FIELD_RING, FS_11};
@@ -27,7 +27,6 @@ use crate::viewport::Viewport;
 pub const ROW: f32 = shader_graph::layout::ROW;
 const BAR_H: f32 = 14.0;
 const HANDLE: (f32, f32) = (8.0, 18.0);
-const HANDLE_R: f32 = 3.0;
 const HANDLE_RING: f32 = 1.5;
 /// How many flat to flat gradients draw the bar, as gpui mixes colours in sRGB and the renderers in linear light.
 const STRIPS: usize = 24;
@@ -219,11 +218,12 @@ pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut
     true
 }
 
-fn strips(stops: &[(f32, u32)]) -> impl Iterator<Item = Div> + '_ {
+fn strips(stops: &[(f32, u32)], z: f32) -> impl Iterator<Item = Div> + '_ {
     let at = |k: usize| Rgb::hex(shader_ramp::colour_at(stops, k as f32 / STRIPS as f32));
     (0..STRIPS).map(move |k| {
         let (a, b) = (linear_color_stop(at(k), 0.), linear_color_stop(at(k + 1), 1.));
-        div().h_full().flex_1().bg(linear_gradient(90., a, b))
+        let radius = inner_radius(R_SM * z, BORDER);
+        crate::ui::band_end(div().h_full().flex_1().bg(linear_gradient(90., a, b)), k, STRIPS, radius)
     })
 }
 
@@ -245,7 +245,8 @@ fn handle(
         .ml(px(HANDLE.0 / -2.0 * z))
         .w(px(HANDLE.0 * z))
         .h(px(HANDLE.1 * z))
-        .rounded(px(HANDLE_R * z))
+        .rounded(px(R_XS * z))
+        .squircle()
         .bg(Rgb::hex(rgb))
         .border(px((HANDLE_RING * z).max(BORDER)))
         .border_color(ring)
@@ -348,10 +349,11 @@ pub fn bar(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, n
                         .h(px(BAR_H * z))
                         .flex()
                         .rounded(px(R_SM * z))
+                        .squircle()
                         .border(px(BORDER))
                         .border_color(field::look(t, field::Kind::Param, field::Check::Fine, Status::REST).edge)
                         .overflow_hidden()
-                        .children(strips(&stops)),
+                        .children(strips(&stops, z)),
                 )
                 .child(track)
                 .children(handles.map(|(k, s)| handle(t, z, id, k, *s, k == on, keys))),
@@ -400,6 +402,7 @@ pub fn stop_row(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &s
         .items_center()
         .justify_center()
         .rounded(px(R_SM * z))
+        .squircle()
         .tooltip(tooltip::text(t_(if can { "shader.ramp.remove" } else { "shader.ramp.least" })))
         .child(crate::ui::icon("close", (12.0 * z).max(4.0), t.text_dim))
         .map(|d| match can {

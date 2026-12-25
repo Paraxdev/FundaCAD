@@ -96,6 +96,12 @@ struct Registry {
 
 impl Global for Registry {}
 
+impl Command {
+    pub fn english(&self) -> SharedString {
+        self.source.english()
+    }
+}
+
 fn registry(cx: &mut App) -> &mut Registry {
     cx.default_global::<Registry>()
 }
@@ -223,9 +229,20 @@ pub fn as_keyed<R>(f: impl FnOnce() -> R) -> R {
     out
 }
 
-/// For the window root's `on_action`, which only the key bindings dispatch.
+/// For the window root's `on_action`, which the key bindings and the macOS menu bar dispatch.
 pub fn on_run(action: &Run, window: &mut Window, cx: &mut App) {
+    if held_back(action, window, cx) {
+        return;
+    }
     as_keyed(|| run(&action.0, window, cx));
+}
+
+/// Whether an open dialog holds this command back. The macOS menu bar never asks the keymap, so its picks and their
+/// keys come through where a binding's predicate would have stopped them.
+fn held_back(action: &Run, window: &Window, cx: &App) -> bool {
+    let stack = window.context_stack();
+    let reaches = |b: &KeyBinding| b.predicate().is_none_or(|p| p.depth_of(&stack).is_some());
+    stack.iter().any(|c| c.contains(MODAL)) && !cx.key_bindings().borrow().bindings_for_action(action).any(reaches)
 }
 
 pub fn mode(cx: &App) -> Mode {
@@ -258,6 +275,15 @@ pub fn workspace_predicate() -> &'static str {
     "Workspace && !Modal"
 }
 
+/// The key context of a focused list control, which answers the arrows and types ahead with letters.
+pub const TYPES_AHEAD: &str = "TypesAhead";
+
+/// FundaCAD 1's widgetOwnsKey: chords, Esc, Delete and the F keys pass a list control.
+fn typed_ahead(c: &keys::Combo) -> bool {
+    let named = ["home", "end", "pageup", "pagedown", "enter", "space"].contains(&c.key.as_str());
+    !c.ctrl && (named || c.key.starts_with("arrow") || c.key.chars().count() == 1)
+}
+
 fn predicate(row: &Shortcut) -> String {
     let ctx = match row.context {
         Ctx::Model => "Model",
@@ -267,7 +293,8 @@ fn predicate(row: &Shortcut) -> String {
     let combo = row.combo.as_ref();
     // A focused field keeps every key but the fixed Ctrl ones (save, palette) and the Ctrl digit views, as in FundaCAD 1.
     let through = combo.is_some_and(|c| c.ctrl && (row.fixed || c.key.chars().all(|k| k.is_ascii_digit())));
-    format!("{ctx}{} && !{MODAL}", if through { "" } else { " && !Input" })
+    let list = if combo.is_some_and(typed_ahead) { format!(" && !{TYPES_AHEAD}") } else { String::new() };
+    format!("{ctx}{}{list} && !{MODAL}", if through { "" } else { " && !Input" })
 }
 
 /// The settings key that turns single key shortcuts off, false for off (WCAG 2.1.4).

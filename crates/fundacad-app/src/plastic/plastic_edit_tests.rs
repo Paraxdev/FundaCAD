@@ -179,7 +179,6 @@ fn a_face_that_does_not_push_press_pulls_at_the_rollback_marker() {
     assert_eq!(e["features"][2]["operation"], "join");
     g.apply(&mut e, g.value(0.02)).unwrap();
     assert_eq!(e, d, "back at zero the press-pull is gone and the marker is where it was");
-    assert!(pick(&d, Some("ex1"), B1, Vec3::Z, at, Shape::Curved { convex: true }).is_err());
     assert!(pick(&d, None, B1, Vec3::Z, at, Shape::Flat).is_ok());
 }
 
@@ -213,12 +212,15 @@ fn a_float_marker_comes_back_equal_and_new_or_intersect_modes_do_not_push() {
     assert_eq!(e, d);
     g.apply(&mut e, 3.0).unwrap();
     e["features"][2]["mode"] = json!("new");
-    assert!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).is_err());
+    assert!(grip_shaped(&e, "pp1", B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).is_err());
+    assert_eq!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).unwrap().feature, "pp2");
     e["features"][2]["mode"] = json!("intersect");
-    assert!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).is_err());
+    assert!(grip_shaped(&e, "pp1", B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).is_err());
+    assert_eq!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).unwrap().feature, "pp2");
     e["features"][2]["mode"] = json!("auto");
     e["features"][2]["taper"] = json!(5);
-    assert!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).is_err());
+    assert!(grip_shaped(&e, "pp1", B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).is_err());
+    assert_eq!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).unwrap().feature, "pp2");
 }
 
 fn bossed(distance: f64) -> Doc {
@@ -687,4 +689,80 @@ fn a_curved_extrude_end_still_drags_its_distance() {
     let d = doc(json!(12));
     let g = grip_shaped(&d, "ex1", B1, Vec3::Z, Vec3::new(1.0, 1.0, 12.0), Shape::Curved { convex: true }).unwrap();
     assert_eq!(g.driver, field("ex1", "distance"));
+}
+
+/// A place on a round face of `radius` about a slanted axis off the origin, with the face's outward normal there.
+fn on_round(radius: f32, convex: bool, turn: f32, along: f32) -> (Vec3, Vec3, Shape) {
+    let axis = Vec3::new(1.0, 2.0, 2.0) / 3.0;
+    let (u, w) = axis.any_orthonormal_pair();
+    let out = u * turn.cos() + w * turn.sin();
+    let at = Vec3::new(3.0, -2.0, 5.0) + axis * along + out * radius;
+    (at, if convex { out } else { -out }, Shape::Round { axis: Some(axis), radius, convex })
+}
+
+#[test]
+fn a_round_face_nothing_drives_gets_a_press_pull_at_the_marker_and_none_at_zero() {
+    let mut d = doc(json!(12));
+    d.insert("rollback".into(), json!(2));
+    for (convex, stop) in [(true, -3.6), (false, 3.6)] {
+        let (at, normal, shape) = on_round(4.0, convex, 0.7, 2.0);
+        for owner in [Some("ex1"), None] {
+            let g = pick(&d, owner, B1, normal, at, shape).unwrap();
+            assert!(g.adds());
+            assert_eq!((g.start, g.rate, g.motion), (0.0, 1.0, Motion::Radial));
+            let mut e = d.clone();
+            g.apply(&mut e, 1.5).unwrap();
+            assert_eq!((ids(&e), &e["rollback"]), (vec!["sk1", "ex1", "pp1", "f1"], &json!(3)));
+            let want = json!({
+                "id": "pp1", "type": "press-pull", "distance": 1.5, "operation": "join", "body": "body1",
+                "face": {"kind": "face", "by": "nearest", "point": rounded(at, 1e4), "body": "body1"},
+            });
+            assert_eq!(e["features"][2], want);
+            g.apply(&mut e, 0.0).unwrap();
+            assert_eq!(e, d);
+            let clamped = g.clamp(stop * 9.0, stop * 9.0);
+            assert!((clamped - stop).abs() < 2e-3 && clamped.abs() <= stop.abs() + 1e-9, "{clamped}");
+            assert_eq!(g.clamp(-stop * 9.0, -stop * 9.0), -stop * 9.0, "it grows freely");
+        }
+    }
+}
+
+#[test]
+fn a_cone_or_freeform_face_gets_a_press_pull_without_a_stop() {
+    let d = doc(json!(12));
+    let at = Vec3::new(3.0, -2.0, 5.0);
+    let g = pick(&d, Some("ex1"), B1, Vec3::new(0.6, 0.0, 0.8), at, Shape::Curved { convex: true }).unwrap();
+    let pp = g.press_pull.as_ref().unwrap();
+    assert_eq!((pp.stop, pp.feature["face"]["by"].as_str(), g.motion), (None, Some("nearest"), Motion::Radial));
+    assert_eq!(pp.feature.get("keepBlends"), None);
+    assert_eq!(g.clamp(-40.0, -40.0), -40.0);
+}
+
+#[test]
+fn a_second_drag_of_a_round_face_goes_on_with_its_press_pull() {
+    for (convex, distance, radius) in [(true, 1.5, 5.5), (true, -1.0, 3.0), (false, -1.5, 5.5), (false, 1.0, 3.0)] {
+        let mut d = doc(json!(12));
+        let (at, normal, shape) = on_round(4.0, convex, 0.7, 2.0);
+        pick(&d, Some("ex1"), B1, normal, at, shape).unwrap().apply(&mut d, distance).unwrap();
+        let (at, normal, shape) = on_round(radius, convex, 2.9, -3.0);
+        let g = pick(&d, Some("pp1"), B1, normal, at, shape).unwrap();
+        assert_eq!((g.adds(), g.feature.as_str(), g.start, g.motion), (false, "pp1", distance, Motion::Radial));
+        let stop = g.press_pull.as_ref().unwrap().stop.unwrap();
+        assert!((stop - if convex { -3.6 } else { 3.6 }).abs() < 2e-3, "of the radius before the press-pull, {stop}");
+
+        let (at, normal, shape) = on_round(radius + 1.0, convex, 2.9, -3.0);
+        assert_eq!(pick(&d, Some("pp1"), B1, normal, at, shape).unwrap().feature, "pp2", "another round face");
+    }
+}
+
+#[test]
+fn the_round_wall_a_pushed_disc_raised_gets_its_own_press_pull() {
+    let mut d = doc(json!(12));
+    let (at, normal, shape) = on_round(4.0, true, 0.7, 2.0);
+    let on_axis = at - normal * 4.0;
+    let mut g = press_pull(&d, "body1", Vec3::new(1.0, 2.0, 2.0) / 3.0, on_axis).unwrap();
+    g.press_pull.as_mut().unwrap().feature["face"] =
+        json!({"kind": "face", "by": "nearest", "point": rounded(on_axis, 1e4), "body": "body1"});
+    g.apply(&mut d, 3.0).unwrap();
+    assert_eq!(pick(&d, Some("pp1"), B1, normal, at, shape).unwrap().feature, "pp2");
 }

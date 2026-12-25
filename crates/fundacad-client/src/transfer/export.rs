@@ -28,7 +28,7 @@ pub const FORMATS: [FormatInfo; 7] = [
     FormatInfo {
         format: ExportFormat::ThreeMfProject,
         value: "3mf-project",
-        label: "3MF colour project (*.3mf)",
+        label: "3MF color project (*.3mf)",
         exts: &["3mf"],
     },
     FormatInfo { format: ExportFormat::Step, value: "step", label: "STEP (*.step, *.stp)", exts: &["step", "stp"] },

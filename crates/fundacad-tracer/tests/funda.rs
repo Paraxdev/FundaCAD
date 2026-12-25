@@ -1,8 +1,10 @@
 //! The FundaCAD denoise on a made up picture: two flat faces side by side with noise on each.
 
+mod common;
+
 use fundacad_tracer::denoise::Input;
-use fundacad_tracer::funda::Options;
-use fundacad_tracer::{Quality, Tracer, TracerOptions};
+use fundacad_tracer::funda::{Gpu, Options};
+use fundacad_tracer::{Quality, TracerOptions};
 
 const W: usize = 64;
 const H: usize = 48;
@@ -68,19 +70,25 @@ fn spread(img: &[f32], cols: std::ops::Range<usize>) -> f32 {
     (sum / k as f32).sqrt()
 }
 
-#[test]
-fn flat_noise_keeps_its_mean_and_the_face_edge_stays_sharp() {
-    let t = match Tracer::new(TracerOptions::default()) {
+fn denoiser(full: bool) -> Option<std::sync::Arc<Gpu>> {
+    let opts = TracerOptions { full, ..Default::default() };
+    let t = match common::tracer(opts) {
         Ok(t) => t,
         Err(e) => {
             println!("skipped, no adapter: {e}");
-            return;
+            return None;
         }
     };
-    let Some(gpu) = t.denoise_input_now().gpu else {
+    let gpu = t.denoise_input_now().gpu;
+    if gpu.is_none() {
         println!("skipped, the device built no FundaCAD denoise");
-        return;
-    };
+    }
+    gpu
+}
+
+#[test]
+fn flat_noise_keeps_its_mean_and_the_face_edge_stays_sharp() {
+    let Some(gpu) = denoiser(false) else { return };
     let input = picture();
     let out = gpu.denoise(&input, Quality::Standard, Options::default()).expect("the denoise runs");
     assert_eq!(out.len(), W * H * 3);
@@ -93,4 +101,24 @@ fn flat_noise_keeps_its_mean_and_the_face_edge_stays_sharp() {
     // The columns either side of the edge keep their own face's brightness.
     let (l, r) = (mean_of(&out, W / 2 - 1..W / 2), mean_of(&out, W / 2..W / 2 + 1));
     assert!((l - LEFT).abs() < 0.04 && (r - RIGHT).abs() < 0.04, "the edge bled: {l} | {r}");
+}
+
+#[test]
+fn half_floats_denoise_like_full_ones() {
+    let (Some(half), Some(full)) = (denoiser(false), denoiser(true)) else { return };
+    let mut input = picture();
+    // A dim part and one far brighter than white, where a half float has its coarsest steps.
+    for (i, c) in input.color.iter_mut().enumerate() {
+        *c *= [0.01, 1.0, 40.0][i / 3 / W / (H / 3)];
+    }
+    for (i, s) in input.surface.as_mut().unwrap().iter_mut().enumerate() {
+        s[3] *= [0.0001, 1.0, 1600.0][i / W / (H / 3)];
+    }
+    for quality in [Quality::Standard, Quality::High] {
+        let a = half.denoise(&input, quality, Options::default()).expect("the half denoise runs");
+        let b = full.denoise(&input, quality, Options::default()).expect("the full denoise runs");
+        for (i, (a, b)) in a.iter().zip(&b).enumerate() {
+            assert!((a - b).abs() <= 0.01 * b.abs() + 1e-4, "{quality:?} at {i}: {a} for {b}");
+        }
+    }
 }

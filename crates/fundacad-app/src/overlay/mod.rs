@@ -3,6 +3,9 @@
 //! functions here takes the keyboard until it closes.
 
 mod confirm;
+#[cfg(test)]
+#[path = "keys_tests.rs"]
+mod keys_tests;
 mod menu;
 mod menubar;
 #[cfg(test)]
@@ -27,10 +30,11 @@ pub use confirm::Choice;
 pub use menu::{MenuItem, MenuRow};
 pub use menubar::menubar;
 pub use notice::notice_slot;
-pub use toast::Toast;
+pub use toast::{NoticeTime, Toast, NOTICE_TIME_KEY};
 
 use crate::commands::MODAL;
 use crate::theme::ActiveTheme as _;
+use crate::ui::reach;
 
 /// Drawn here rather than with gpui-kit's menu, dialog and notification: those carry the kit's own look and focus rules,
 /// these copy FundaCAD 1's (ContextMenu.vue, ConfirmDialog.vue, the toast stack), give the keyboard back to where it
@@ -55,6 +59,7 @@ impl Global for Handle {}
 
 pub fn init(cx: &mut App) {
     palette::bind(cx);
+    crate::shell::render_dock::source_picker::bind(cx);
 }
 
 /// Made with the shell, which draws it.
@@ -247,15 +252,19 @@ impl Overlay {
         let hold = toast.hold();
         let (id, generation) = self.toasts.push_at(toast, Some(cx.background_executor().now()));
         let mut arms = self.toasts.resume_due();
-        arms.push((id, generation, hold));
+        arms.extend(hold.map(|hold| (id, generation, hold)));
         self.arm_toasts(arms, cx);
         cx.notify();
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
+        let tab = reach::tab(event);
+        if tab.is_some() {
+            cx.stop_propagation();
+        }
         if self.confirm.is_some() {
-            self.confirm_key(key, window, cx);
+            self.confirm_key(if tab == Some(true) { "left" } else { key }, window, cx);
         } else if self.menu.is_some() {
             self.menu_key(key, window, cx);
         } else if self.radial.is_some() {
@@ -271,6 +280,7 @@ impl Render for Overlay {
         let modal = self.modal();
         let mut context = KeyContext::default();
         context.add(MODAL);
+        context.add(reach::OWNS_TAB);
         div()
             .absolute()
             .inset_0()

@@ -65,3 +65,42 @@ fn two_bodies_export_as_two_coloured_objects() {
     assert_eq!(proj["nozzle_diameter"], json!(["0.4"]));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn step_and_glb_carry_the_names_the_bodies_were_given() {
+    let doc = json!({
+        "parameters": {},
+        "features": [
+            {"id": "f1", "type": "box", "length": 30, "width": 20, "height": 4, "name": "Plate"},
+            {"id": "f2", "type": "box", "length": 5, "width": 5, "height": 5, "name": "Peg", "operation": "new"}
+        ],
+        "bodyIds": {"f1:0": "body1", "f2:0": "body2"},
+        "bodyNames": {"body2": "Lid"}
+    });
+    let dir = std::env::temp_dir().join(format!("fundacad-export-names-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let export = |file: &str, format: &str, more: Value| {
+        let path = dir.join(file);
+        let mut req = more.as_object().unwrap().clone();
+        req.insert("format".into(), json!(format));
+        req.insert("path".into(), json!(path.to_string_lossy()));
+        req.insert("document".into(), doc.clone());
+        match fundacad_geom::export::export_result(&req, &NoWatch) {
+            JobResult::Json(m) => assert!(m.get("error").is_none(), "{m:?}"),
+            _ => panic!("export did not answer with JSON"),
+        }
+        path
+    };
+    let names = |path: &std::path::Path| -> Vec<String> {
+        let back = opencascade::xcaf::read_step_assembly(path).unwrap();
+        back.nodes.into_iter().map(|n| n.name).collect()
+    };
+    assert_eq!(names(&export("all.step", "step", json!({}))), ["all", "Plate", "Lid"]);
+    assert_eq!(names(&export("one.step", "step", json!({"body": "body2"}))), ["Lid"]);
+    export("each.step", "step", json!({"separate": true}));
+    assert_eq!(names(&dir.join("each").join("Lid.step")), ["Lid"]);
+    let glb = std::fs::read(export("all.glb", "glb", json!({}))).unwrap();
+    let text = String::from_utf8_lossy(&glb);
+    assert!(text.contains("\"Lid\"") && text.contains("\"Plate\"") && !text.contains("\"Peg\""));
+    let _ = std::fs::remove_dir_all(&dir);
+}

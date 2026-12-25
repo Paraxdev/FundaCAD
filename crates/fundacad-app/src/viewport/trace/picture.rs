@@ -1,13 +1,14 @@
 //! Render's path traced Save picture, after FundaCAD 1's RenderCamera.vue: a second accumulation the tracer thread
 //! takes to the chosen samples beside the view, denoised once at the end.
 
+use super::limits::Limits;
 use super::worker::{worker, Cmd};
+use fundacad_tracer::MAX_SEED;
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher as _, Hasher as _};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-/// FundaCAD 1's SAMPLES.
-pub const SAMPLES: [u32; 3] = [64, 256, 1024];
-pub const DEFAULT_SAMPLES: u32 = 256;
 /// About a 4K frame, as FundaCAD 1's pictureMegapixels: the tracer keeps several float targets of the picture's
 /// size, and the denoiser more.
 pub const PICTURE_PIXELS: u64 = 3840 * 2160;
@@ -57,26 +58,34 @@ pub struct Status {
 }
 
 /// What a picture asks the tracer for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Request {
     pub id: u64,
     pub width: u32,
     pub height: u32,
-    pub samples: u32,
+    pub limits: Limits,
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 /// The picture asked for last; news of any other is stale.
 static REQUESTED: AtomicU64 = AtomicU64::new(0);
 
+/// The values a picture is traced with, a seed of its own when it asks for one.
+pub fn seeded(limits: Limits, random: u64) -> Limits {
+    let seed = if limits.new_seed { (random % (u64::from(MAX_SEED) + 1)) as u32 } else { limits.seed };
+    Limits { seed, ..limits }
+}
+
 /// Starts a picture on the tracer thread, returning its id.
-pub fn start(width: u32, height: u32, samples: u32) -> u64 {
+pub fn start(width: u32, height: u32, limits: Limits) -> u64 {
+    let limits = seeded(limits, RandomState::new().build_hasher().finish());
+    let samples = limits.sample_cap.max(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     REQUESTED.store(id, Ordering::Relaxed);
     let w = worker();
     *w.shared.picture.lock().unwrap_or_else(|p| p.into_inner()) =
-        Some(Status { id, phase: Phase::Tracing { samples: 0, total: samples.max(1) } });
-    w.send(Cmd::Picture(Request { id, width, height, samples: samples.max(1) }));
+        Some(Status { id, phase: Phase::Tracing { samples: 0, total: samples } });
+    w.send(Cmd::Picture(Request { id, width, height, limits }));
     id
 }
 

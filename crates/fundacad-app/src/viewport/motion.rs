@@ -66,16 +66,18 @@ pub const GLIDE_MIN_SPEED: f32 = 250.0;
 /// view is this near its goal.
 pub const SETTLE_PX: f32 = 0.5;
 
-static SMOOTH_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(SMOOTH_TIME.to_bits());
+thread_local! {
+    // Only the UI thread moves the view. Per thread, so a test that installs the preferences leaves the others alone.
+    static SMOOTH: std::cell::Cell<f32> = const { std::cell::Cell::new(SMOOTH_TIME) };
+}
 
 /// The Navigation preference Smoothing, read by every eased gesture from the next frame on.
 pub fn set_smooth_time(s: f32) {
-    let s = if s.is_finite() { s.clamp(0.0, 0.5) } else { SMOOTH_TIME };
-    SMOOTH_BITS.store(s.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    SMOOTH.set(if s.is_finite() { s.clamp(0.0, 0.5) } else { SMOOTH_TIME });
 }
 
 pub fn smooth_time() -> f32 {
-    f32::from_bits(SMOOTH_BITS.load(std::sync::atomic::Ordering::Relaxed))
+    SMOOTH.get()
 }
 
 /// A wheel zoom keeps a short ease when the rest follows the hand.

@@ -345,7 +345,7 @@ steps = [
   { tool = "Move" },
   { wait = 800 },
 ]
-show = "The move gizmo with arrows, squares and rings in the axis colours, and its value bar."
+show = "The move gizmo with arrows, squares and rings in the axis colors, and its value bar."
 alt = "The move gizmo with arrows, squares and rings, and its value bar"
 uses = ["manual/docs/model/move.md"]
 

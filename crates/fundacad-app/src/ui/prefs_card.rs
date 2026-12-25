@@ -29,6 +29,7 @@ pub fn look(t: &Theme, s: Status) -> Look {
     l.edge_w = BORDER;
     l.edge = lerp(t.line, t.line_strong, s.hot());
     l.radius = R_CARD;
+    l.squircle = true;
     l.bg = t.panel_2;
     l
 }
@@ -62,6 +63,7 @@ pub fn warning_look(t: &Theme) -> Look {
     l.edge_w = BORDER;
     l.edge = t.warn;
     l.radius = R_ROW;
+    l.squircle = true;
     l.bg = t.warn.alpha(t.warn.a * 0.1);
     l.text = FS_13;
     l
@@ -81,6 +83,7 @@ pub fn nav_look(t: &Theme, s: Status) -> Look {
     l.pad = Pad::yx(S_2, S_3);
     l.edge_w = BORDER;
     l.radius = R_LG;
+    l.squircle = true;
     l.text = FS_14;
     l.bg = lerp(lerp(Rgb::TRANSPARENT, t.raised, s.hot()), t.accent_tint, s.on);
     l.edge = lerp(Rgb::TRANSPARENT, t.accent_tint_2, s.on);
@@ -89,7 +92,7 @@ pub fn nav_look(t: &Theme, s: Status) -> Look {
         l.weight = W_600;
     }
     if s.focus {
-        l.shadow.push(css_shadow(0., 0., 0., BAR, t.accent));
+        l.shadow.push(focus_inset(t));
     }
     l
 }
@@ -140,10 +143,10 @@ impl Control for NavButton {
 }
 
 impl RenderOnce for NavButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let NavButton { ctl, label } = self;
-        let el = ctl.root().flex().items_center();
+        let NavButton { mut ctl, label } = self;
+        let el = ctl.stop(window, cx).flex().items_center();
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| nav_look(&t, s).apply(d).child(label.clone()))
     }
 }
@@ -193,11 +196,13 @@ impl ParentElement for PrefsCard {
     }
 }
 
-/// `.pref-head`, and with `sub` the `.pref-sub` rule above a second setting in one card.
+/// `.pref-head`, and with `sub` the `.pref-sub` rule above a second setting in one card. A control that does not
+/// fit beside its title goes under it.
 pub fn head(t: &Theme, title: impl Into<SharedString>, sub: bool) -> Div {
-    let d = div().flex().items_center().justify_between().gap(px(S_3)).min_h(px(HEAD_MIN_H));
+    let d =
+        div().flex().flex_wrap().items_center().justify_between().gap_x(px(S_3)).gap_y(px(S_2)).min_h(px(HEAD_MIN_H));
     let d = if sub { d.mt(px(S_1)).pt(px(S_3)).border_t(px(BORDER)).border_color(t.line) } else { d };
-    d.child(title_look(t).apply(div()).child(title.into()))
+    d.child(title_look(t).apply(div()).min_w_0().child(title.into()))
 }
 
 impl RenderOnce for PrefsCard {
@@ -216,7 +221,7 @@ impl RenderOnce for PrefsCard {
             let t = t.clone();
             stateful(ctl.id.clone(), ctl.root().absolute().inset_0(), ctl.status, ctl.forced, move |d, s| {
                 let l = look(&t, s);
-                d.rounded(px(l.radius)).border(px(l.edge_w)).border_color(l.edge)
+                d.rounded(px(l.radius)).squircle().border(px(l.edge_w)).border_color(l.edge)
             })
         };
         let l = look(&t, ctl.now());

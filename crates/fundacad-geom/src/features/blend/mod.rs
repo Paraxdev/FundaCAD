@@ -158,7 +158,7 @@ fn draft_fits(draft: bool, why: Misfit, fits: Fits) -> Fits {
 /// size that fits rounded down so that it still does.
 fn misfit_error(label: &str, body: &str, size: f64, why: Misfit, fits: Fits, at: [f64; 3], pair: &Pair) -> Fail {
     let [x, y, z] = at.map(|c| py_g(py_round(c, 3)));
-    let neighbour = format!("it would run into the {} on the neighbouring edge", label.to_lowercase());
+    let neighbour = format!("it would run into the {} on the neighboring edge", label.to_lowercase());
     let past = match why {
         Misfit::IntoBody => "it would cut on past a face into the body beyond it",
         Misfit::Mixed => "it would run off a face on part of the edge only",
@@ -508,7 +508,7 @@ fn drop_seams(shape: &Shape, sels: &[Value], edges: Vec<Shape>, label: &str) -> 
     };
     Err(value_err(
         format!(
-            "can't {} here, {which}. A seam is the line where a face that wraps all the way round meets itself, so both sides of it are the same face and there is no corner to cut. Pick the edges where that face meets its NEIGHBOURS instead.",
+            "can't {} here, {which}. A seam is the line where a face that wraps all the way round meets itself, so both sides of it are the same face and there is no corner to cut. Pick the edges where that face meets its NEIGHBORS instead.",
             label.to_lowercase()
         ),
         Some(EDGE_IS_SEAM),
@@ -829,7 +829,7 @@ fn blend_failure(
     };
     value_err(
         format!(
-            "can't {} {which} on {} at ANY size, it fails the same at {}mm as at {}mm. The blend has nowhere to end: add the neighbouring edges to it, or blend those first.",
+            "can't {} {which} on {} at ANY size, it fails the same at {}mm as at {}mm. The blend has nowhere to end: add the neighboring edges to it, or blend those first.",
             label.to_lowercase(),
             body.name,
             py_g(probed.unwrap_or(0.0)),

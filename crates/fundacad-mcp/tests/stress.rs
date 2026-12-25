@@ -50,7 +50,7 @@ fn a_cantilever_answers_with_its_peaks_its_balance_and_a_picture() {
     assert!(!r.is_error, "{}", r.text);
     let text = &r.text;
     assert!(
-        text.starts_with("Stress in body1 \"Bar\", aluminium 6061-T6 (E 69000 MPa, nu 0.33, yield 275 MPa):"),
+        text.starts_with("Stress in body1 \"Bar\", aluminum 6061-T6 (E 69000 MPa, nu 0.33, yield 275 MPa):"),
         "{text}"
     );
 
@@ -66,7 +66,7 @@ fn a_cantilever_answers_with_its_peaks_its_balance_and_a_picture() {
     assert!(text.contains(" quadratic tetrahedra, "), "{text}");
     assert!(text.contains("warnings:\n- "), "{text}");
     assert!(text.contains("where a fixed face ends"), "{text}");
-    assert!(text.contains("\nfront view of body1, 400x300. Coloured by von Mises stress, blue "), "{text}");
+    assert!(text.contains("\nfront view of body1, 400x300. Colored by von Mises stress, blue "), "{text}");
     assert!(text.ends_with(" MPa, the bar at the right is the scale."), "{text}");
 
     assert_eq!(r.images.len(), 1, "{text}");

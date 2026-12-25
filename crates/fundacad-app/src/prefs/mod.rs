@@ -22,7 +22,7 @@ use crate::settings;
 use crate::theme::{self, custom, Contrast, Theme};
 use crate::viewport::look::Tangent;
 
-pub(crate) use view::{checkbox, chip, row};
+pub(crate) use view::{checkbox, chip, key_slider, row};
 pub use view::{open_at, view, Page};
 
 pub const SIZES: [u32; 8] = [80, 90, 100, 110, 125, 150, 175, 200];

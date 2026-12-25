@@ -1,4 +1,5 @@
 use super::*;
+use crate::gpu::pipelines::Extras;
 use crate::gpu::Estimator;
 use crate::{decode_mesh, BodyDesc, Camera, Quality, TracerOptions};
 
@@ -232,4 +233,94 @@ fn a_budget_read_past_its_end_is_spent_not_a_panic() {
     assert_eq!(time_left(ms(10), ms(10)), None);
     assert_eq!(time_left(ms(10), ms(11)), None);
     assert_eq!(time_left(Duration::ZERO, ms(1)), None);
+}
+
+#[test]
+fn smooth_glass_with_a_graph_gets_the_kernel_for_rough_glass() {
+    let Some(mut s) = traced_quad() else { return };
+    let mut rich = |graph: Vec<[f32; 4]>| {
+        let mut b: BodyDesc = serde_json::from_str(
+            r#"{"id":"body1","key":"body1:e1:7:0:0","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],
+                "materials":[{"roughness":0,"transmission":1}]}"#,
+        )
+        .unwrap();
+        b.materials[0].graph = graph;
+        s.set_bodies(vec![b]);
+        s.apply();
+        s.pipes.extras().rich
+    };
+    let software = rich(vec![]);
+    let noise = vec![[1.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0], [1.5, 2.0, 0.5, 0.0]];
+    assert!(rich(noise));
+    assert!(!software || s.cpu, "smooth glass alone keeps the plain kernel");
+}
+
+#[test]
+fn a_kernel_is_built_once_and_its_time_told_once() {
+    let Some(mut s) = traced_quad() else { return };
+    let body = |material: &str| -> BodyDesc {
+        serde_json::from_str(&format!(
+            r#"{{"id":"body1","key":"body1:e1:7:0:0","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"materials":[{material}]}}"#,
+        ))
+        .unwrap()
+    };
+    let (plain, frosted) = (body("{}"), body(r#"{"roughness":0.5,"transmission":1}"#));
+    let need = crate::kernel_of(frosted.materials.iter());
+    assert_ne!(need, crate::kernel_of(plain.materials.iter()));
+    assert!(s.kernels()[0]);
+    assert_eq!(s.kernels()[need], s.cpu);
+    s.take_build_time();
+    let mut built = |b: &BodyDesc| {
+        s.set_bodies(vec![b.clone()]);
+        s.apply();
+        assert!(s.kernels()[crate::kernel_of(b.materials.iter())]);
+        (!s.take_build_time().is_zero(), s.take_build_time().is_zero(), s.cpu)
+    };
+    let (first, told, cpu) = built(&frosted);
+    assert!(told && first != cpu);
+    assert!(!built(&plain).0 && !built(&frosted).0, "kept for the next time");
+}
+
+/// The kernel without the Picture op shades every other program as the one with it does.
+#[test]
+fn the_picture_kernel_runs_for_a_picture_only_and_draws_the_rest_alike() {
+    let Some(mut s) = traced_quad() else { return };
+    assert!(!s.pipes.extras().pictures);
+    s.set_look(new_look());
+    let show = |s: &mut Tracer, graph: Vec<[f32; 4]>| {
+        let mut b: BodyDesc = serde_json::from_str(
+            r#"{"id":"body1","key":"body1:e1:7:0:0","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"materials":[{}]}"#,
+        )
+        .unwrap();
+        b.materials[0].graph = graph;
+        s.set_bodies(vec![b]);
+        s.apply();
+    };
+    let draw = |s: &mut Tracer| {
+        s.reset();
+        s.set_cap(16);
+        while s.step() {}
+        s.resolve()
+    };
+    let noise = [[2.0, 0.0, 0.0, 0.0], [1.5, 2.0, 0.5, 0.0]];
+    let color = [[20.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]];
+    let bump = [[23.0, 1.0, 0.0, 0.0], [1.0, 3.0, 0.0, 0.0]];
+    let flat = [vec![[2.0, 0.0, 0.0, 0.0]], noise.to_vec(), color.to_vec()].concat();
+    let bumped = [vec![[3.0, 0.0, 0.0, 0.0]], noise.to_vec(), color.to_vec(), bump.to_vec()].concat();
+    show(&mut s, flat);
+    let without = draw(&mut s);
+    show(&mut s, bumped);
+    assert!(!s.pipes.extras().pictures);
+    let plain = draw(&mut s);
+    let more = Extras { pictures: true, ..s.pipes.extras() };
+    s.pipes.set_extras(&s.device, more);
+    let other = draw(&mut s);
+    let off =
+        |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>() / a.len() as f64;
+    assert!(off(&plain, &without) > 1.0, "the bump shows, {}", off(&plain, &without));
+    assert!(off(&plain, &other) < 0.1, "{}", off(&plain, &other));
+
+    let picture = [[1.0, 0.0, 0.0, 0.0], [14.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0]];
+    show(&mut s, [picture.to_vec(), color.to_vec()].concat());
+    assert!(s.pipes.extras().pictures);
 }

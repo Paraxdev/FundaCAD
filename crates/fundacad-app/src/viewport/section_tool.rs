@@ -91,6 +91,7 @@ impl Viewport {
             || self.sketching()
             || self.sketch_ui.picking
             || self.point_pick.is_some()
+            || self.mechanism_picking()
             || self.key_aim.is_some()
             || self.cube_pick.is_some()
             || self.blend.is_some()
@@ -120,7 +121,7 @@ impl Viewport {
     /// The next click on a plane or a flat face arms the cut.
     pub fn aim_section(&mut self, cx: &mut Context<Self>) {
         self.end_plane_pick();
-        self.point_pick = None;
+        self.end_pick_run();
         self.inspect.cutting.edit = None;
         self.inspect.cutting.aim = true;
         cx.notify();
@@ -242,6 +243,8 @@ impl Viewport {
 
     pub(super) fn section_aim_hover(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         self.pick_hover(position, cx);
+        // Only the face is taken, so an edge lit before the aim goes out.
+        (self.picking.hover_edge, self.picking.drag_edge) = (None, None);
         if matches!(self.section_target(position), Some(Err(()))) {
             self.hover = None;
         }

@@ -191,7 +191,7 @@ pub fn request_of(args: &Map<String, Value>) -> Result<Request, String> {
     let body = match args.get("body") {
         Some(Value::String(b)) if !b.trim().is_empty() => b.clone(),
         None | Some(Value::Null) => {
-            return Err("`body` is missing, name the body to analyse by id or name, as `build` lists it".into())
+            return Err("`body` is missing, name the body to analyze by id or name, as `build` lists it".into())
         }
         Some(other) => return Err(format!("`body` is a body id or name, got {other}")),
     };
@@ -517,7 +517,7 @@ impl Surface {
     /// What the picture shows, for the caption: the image has no text.
     pub fn scale(&self) -> String {
         format!(
-            "Coloured by von Mises stress, blue {} MPa to red {} MPa, the bar at the right is the scale.",
+            "Colored by von Mises stress, blue {} MPa to red {} MPa, the bar at the right is the scale.",
             sig(self.low),
             sig(self.high)
         )

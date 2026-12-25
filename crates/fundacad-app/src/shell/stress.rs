@@ -4,6 +4,9 @@
 
 mod arrows;
 mod drag;
+#[cfg(test)]
+#[path = "stress_look_tests.rs"]
+mod look_tests;
 mod model;
 mod pins;
 mod probe;
@@ -33,7 +36,7 @@ use crate::i18n::{self, Label};
 use crate::motion::glass_in;
 use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind};
-use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_MD, R_PILL, S_1, S_2, S_4, W_SEMIBOLD};
+use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_4, W_SEMIBOLD};
 use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
@@ -83,7 +86,7 @@ struct Ran {
 
 pub struct StressPanel {
     viewport: Entity<Viewport>,
-    open: bool,
+    pub(super) open: bool,
     step: Step,
     setup: Option<Setup>,
     /// The document's `stress` value the setup was last read from or saved as.
@@ -115,6 +118,7 @@ pub struct StressPanel {
     arrow: Option<model::Load>,
     /// The setup and the body the load arrows were last worked out for, and the arrows.
     glyphs_for: Option<(Setup, Arc<Body>, probe::Glyphs)>,
+    bands_focus: FocusHandle,
     _escape: Subscription,
 }
 
@@ -234,7 +238,11 @@ impl StressPanel {
         .detach();
         let panel = cx.entity().downgrade();
         let escape = cx.intercept_keystrokes(move |e, _, cx| {
-            if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
+            if e.keystroke.key == "escape"
+                && !e.keystroke.modifiers.modified()
+                && !super::panel_keys::escape_kept()
+                && !crate::ui::select::is_open(cx)
+            {
                 let _ = panel.update(cx, |p, cx| {
                     if p.viewport.read(cx).stress_rim_dragging() {
                         p.viewport.update(cx, |v, cx| v.stress_rim_cancel(cx));
@@ -276,6 +284,7 @@ impl StressPanel {
             save_refused: false,
             rim: None,
             arrow: None,
+            bands_focus: cx.focus_handle().tab_stop(true),
             _escape: escape,
         }
     }
@@ -591,7 +600,7 @@ impl StressPanel {
                     .px(px(S_2))
                     .flex()
                     .items_center()
-                    .rounded(px(R_MD))
+                    .rounded(px(R_LG))
                     .squircle()
                     .bg(t.field_bg)
                     .border_1()
@@ -699,7 +708,7 @@ impl Render for StressPanel {
                     .when(has_result, |d| d.on_click(cx.listener(|this, _, _, cx| this.show_step(Step::Results, cx)))),
             );
         let body = match self.step {
-            Step::Results if has_result => self.results(t, cx).into_any_element(),
+            Step::Results if has_result => self.results(t, window, cx).into_any_element(),
             _ => self.setup_step(t, window, cx).into_any_element(),
         };
         let foot = (self.step == Step::Setup).then(|| {

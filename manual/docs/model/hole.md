@@ -12,7 +12,7 @@ The value box has these parts:
 
 1. Size: M2 to M20, or type a diameter for a hole of your own size.
 2. Depth: a length, or `through` to drill all the way, the default.
-3. X and Y: where the first hole sits, measured from the centre of the face. The button beside them moves it back to the centre.
+3. X and Y: where the first hole sits, measured from the center of the face. The button beside them moves it back to the center.
 4. Type: Simple, Counterbore, Countersink or Insert. Insert sizes the hole for a brass heat-set insert and cannot go through.
 
 The step's rows in the History card hold the rest. Standard picks Clearance, Tap drill or Custom, and Fit picks Close, Normal or Loose for a clearance hole.

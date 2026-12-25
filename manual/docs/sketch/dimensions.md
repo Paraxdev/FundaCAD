@@ -20,7 +20,7 @@ The palette lists every dimension under **Dimensions**, one row each, such as "W
 
 Right-click while the Dimension tool runs for the choices a click cannot make.
 
-1. Pick Circle/Arc Tangent: the next click on a circle or arc measures to its edge, not its centre.
+1. Pick Circle/Arc Tangent: the next click on a circle or arc measures to its edge, not its center.
 2. Reflex angle: an angle measures the outside of the wedge.
 3. Radius or Diameter: what a lone circle or arc shows.
 4. Driven (reference): the dimensions you place next are reference dimensions.
