@@ -3,6 +3,7 @@
 
 use super::avail::Avail;
 use super::prefs::TracerPref;
+use fundacad_core::qos;
 use fundacad_tracer::Refusal;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -104,6 +105,7 @@ pub fn launch<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> Resu
     std::thread::Builder::new()
         .name("tracer start".into())
         .spawn(move || {
+            qos::set(qos::Class::Waited);
             let _ = tx.send(f());
         })
         .map_err(|e| Refusal::Device(format!("no thread to start the tracer on ({e})")))?;

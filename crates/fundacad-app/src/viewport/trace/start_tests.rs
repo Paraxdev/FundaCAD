@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::avail::Avail;
 use super::prefs::TracerPref::{Auto, Cpu, Gpu};
-use super::start::{reason, Fail, Limits, Made, Start, Step};
+use super::start::{launch, reason, Fail, Limits, Made, Start, Step};
 use fundacad_tracer::Refusal;
 
 type Answer = Result<&'static str, Fail>;
@@ -258,4 +258,10 @@ fn a_refused_auto_greys_the_mode_for_the_gpu_unless_only_software_was_found() {
     assert_eq!(reason(Some(cpu.clone()), None), cpu);
     assert_eq!(reason(None, Some(no("lost"))), no("lost"));
     assert_eq!(reason(None, None), Fail::Refused(Refusal::NoAdapter));
+}
+
+#[test]
+fn a_start_runs_on_a_thread_the_system_does_not_throttle() {
+    let held = launch(|| fundacad_core::qos::holds(fundacad_core::qos::Class::Waited)).unwrap();
+    assert_eq!(held.recv_timeout(Duration::from_secs(10)), Ok(true));
 }

@@ -18,6 +18,7 @@ fn a_class_lasts_as_long_as_its_guard_and_nests() {
         assert_eq!(os::current(), first);
         set(Class::Waited);
         assert_eq!(os::current(), Some(os::of(Class::Waited)));
+        assert!(holds(Class::Waited) && !holds(Class::Background));
     })
     .join()
     .unwrap();
