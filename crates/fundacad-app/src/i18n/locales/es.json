@@ -1394,6 +1394,7 @@
   "onshape.failed": "No se pudo importar desde Onshape: {error}",
   "onshape.keys.forget": "Olvidar las claves",
   "onshape.keys.length": "Una clave tiene entre 1 y 2048 caracteres.",
+  "onshape.keys.noStore": "Las claves aún no se pueden guardar en Android.",
   "onshape.keys.none": "No hay claves guardadas. Archivo, Importar desde un enlace de Onshape las pide.",
   "onshape.keys.storeError": "No se pudo usar el almacén de credenciales del sistema: {error}",
   "onshape.keys.stored": "Las claves están en el almacén de credenciales del sistema. Archivo, Importar desde un enlace de Onshape las usa.",

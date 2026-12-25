@@ -22,8 +22,14 @@ fn entry(plugin: &str, name: &str) -> Result<Entry, String> {
     Entry::new(SERVICE, &format!("{plugin}/{name}")).map_err(store_error)
 }
 
+#[cfg(not(target_os = "android"))]
 fn store_error(e: Error) -> String {
     crate::i18n::tr!("onshape.keys.storeError", error = e.to_string())
+}
+
+#[cfg(target_os = "android")]
+fn store_error(_: Error) -> String {
+    crate::i18n::t("onshape.keys.noStore")
 }
 
 fn get(e: &Entry) -> Result<Option<String>, String> {
@@ -74,12 +80,6 @@ mod no_store {
     pub enum Error {
         NoEntry,
         Unsupported,
-    }
-
-    impl std::fmt::Display for Error {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("Android")
-        }
     }
 
     impl Entry {

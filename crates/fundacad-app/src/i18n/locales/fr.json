@@ -1394,6 +1394,7 @@
   "onshape.failed": "Impossible d'importer depuis Onshape : {error}",
   "onshape.keys.forget": "Oublier les clés",
   "onshape.keys.length": "Une clé compte de 1 à 2048 caractères.",
+  "onshape.keys.noStore": "Les clés ne peuvent pas encore être enregistrées sur Android.",
   "onshape.keys.none": "Aucune clé n'est enregistrée. Fichier, Importer depuis un lien Onshape les demande.",
   "onshape.keys.storeError": "Le magasin d'identifiants du système n'a pas pu être utilisé : {error}",
   "onshape.keys.stored": "Les clés sont dans le magasin d'identifiants du système. Fichier, Importer depuis un lien Onshape les utilise.",

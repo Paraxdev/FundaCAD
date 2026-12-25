@@ -1394,6 +1394,7 @@
   "onshape.failed": "Import aus Onshape nicht möglich: {error}",
   "onshape.keys.forget": "Schlüssel vergessen",
   "onshape.keys.length": "Ein Schlüssel hat 1 bis 2048 Zeichen.",
+  "onshape.keys.noStore": "Schlüssel können unter Android noch nicht gespeichert werden.",
   "onshape.keys.none": "Es sind keine Schlüssel gespeichert. Datei, Aus Onshape-Link importieren fragt danach.",
   "onshape.keys.storeError": "Die Anmeldeinformationsverwaltung des Systems konnte nicht verwendet werden: {error}",
   "onshape.keys.stored": "Die Schlüssel liegen in der Anmeldeinformationsverwaltung des Systems. Datei, Aus Onshape-Link importieren verwendet sie.",

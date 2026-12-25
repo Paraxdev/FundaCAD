@@ -1394,6 +1394,7 @@
   "onshape.failed": "Couldn't import from Onshape: {error}",
   "onshape.keys.forget": "Forget keys",
   "onshape.keys.length": "A key is 1 to 2048 characters.",
+  "onshape.keys.noStore": "Keys cannot be saved on Android yet.",
   "onshape.keys.none": "No keys are stored. File, Import from Onshape link asks for them.",
   "onshape.keys.storeError": "The system's credential store could not be used: {error}",
   "onshape.keys.stored": "Keys are stored in the system's credential store. File, Import from Onshape link uses them.",

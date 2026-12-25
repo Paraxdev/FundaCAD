@@ -1394,6 +1394,7 @@
   "onshape.failed": "无法从 Onshape 导入：{error}",
   "onshape.keys.forget": "忘记密钥",
   "onshape.keys.length": "密钥长度为 1 到 2048 个字符。",
+  "onshape.keys.noStore": "Android 上暂时无法保存密钥。",
   "onshape.keys.none": "未存储任何密钥。文件、从 Onshape 链接导入会询问密钥。",
   "onshape.keys.storeError": "无法使用系统的凭据存储：{error}",
   "onshape.keys.stored": "密钥已存储在系统的凭据存储中。文件、从 Onshape 链接导入会使用它们。",
