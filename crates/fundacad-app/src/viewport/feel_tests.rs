@@ -169,6 +169,41 @@ fn a_face_follows_every_pixel_of_a_whole_drag(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_press_off_the_middle_does_not_move_the_value(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, turned_box()) else { return };
+    let top = b.find(|s| s.shape == Shape::Flat && s.normal.z > 0.8);
+    b.down(top.at);
+    b.to(away(top.at, Vec2::new(20.0, 0.0)));
+    b.to(top.at);
+    let still = b.act(|v, _| v.push.as_ref().map(|p| p.value == p.grip.start));
+    assert_eq!(still, Some(true), "back where it was pressed the face stands where it stood");
+    b.drop_at(top.at);
+    b.built();
+
+    let (edge, _) = b.edge_spot();
+    b.cx.simulate_click(edge, Default::default());
+    let (at, axis, anchor) = b.act(|v, _| {
+        let t = v.blend_target().unwrap();
+        let axis = v.handle_way(t.anchor, t.tangent).axis(Treatment::Fillet);
+        (v.handle_px(t.anchor, axis).unwrap(), axis, t.anchor)
+    });
+    let off = (at.1 - at.0).normalize().perp() * 3.0;
+    let knob = b.act(|v, _| v.win.bounds.origin) + point(px(at.1.x + off.x), px(at.1.y + off.y));
+    b.down(knob);
+    let dir = (at.1 - at.0).normalize();
+    b.to(away(knob, dir * 5.0));
+    let (held, want, per_px) = b.act(|v, _| {
+        let per_px = radius_per_px(v, anchor, axis);
+        (v.blend.as_ref().expect("the arrow is held").signed(), 5.0 * per_px, per_px)
+    });
+    near_px(held, want, per_px, &format!("the arrow along {axis}"));
+    b.to(knob);
+    assert_eq!(b.act(|v, _| v.blend.as_ref().map(|b| b.signed())), Some(0.0));
+    b.cx.simulate_keystrokes("escape");
+    b.drop_at(knob);
+}
+
+#[gpui::test]
 fn an_edge_follows_every_pixel_of_a_whole_drag_at_three_angles(app: &mut TestAppContext) {
     let Some(mut b) = bench(app, turned_box()) else { return };
     for eye in [Vec3::new(0.55, -0.65, 0.5), Vec3::new(-0.8, -0.3, 0.35), Vec3::new(0.2, -0.95, 0.75)] {
@@ -242,9 +277,9 @@ fn a_new_round_and_one_that_is_there_grow_the_same_way(app: &mut TestAppContext)
     b.down(s.at);
     b.to(away(s.at, Vec2::new(5.0, 0.0)));
     let (axis, rate) = b.act(|v, _| v.push.as_ref().map(|p| (p.axis, p.grip.rate)).unwrap());
-    let edge = b.act(|v, _| (corner(), v.radius));
-    let into = s.point - edge.0;
-    assert!(into.dot(axis) > 0.0, "it grows away from the edge, {axis} from {edge:?} to {s:?}");
+    let edge = corner();
+    let into = s.point - edge;
+    assert!(into.dot(axis) > 0.0, "it grows away from the edge, {axis} from {edge} to {s:?}");
     let (dir, per_px) = b.act(|v, _| {
         let d = v.to_screen(s.point + axis).unwrap() - v.to_screen(s.point).unwrap();
         let d = Vec2::new(d.x.as_f32(), d.y.as_f32());
