@@ -144,6 +144,26 @@ impl Tool {
         }
     }
 
+    /// The tools whose clicks are points of a new shape.
+    pub fn draws(self) -> bool {
+        matches!(
+            self,
+            Tool::Line
+                | Tool::Rectangle
+                | Tool::Circle
+                | Tool::Arc
+                | Tool::Polygon
+                | Tool::Spline
+                | Tool::Bspline
+                | Tool::Point
+                | Tool::Slot
+                | Tool::CenterRectangle
+                | Tool::Rectangle3
+                | Tool::Circle2
+                | Tool::Circle3
+        )
+    }
+
     /// The modify tools, which pick whole shapes.
     pub fn modifies(self) -> bool {
         matches!(

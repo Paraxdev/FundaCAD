@@ -1,4 +1,4 @@
-use gpui::{Pixels, Point, TestAppContext, VisualTestContext};
+use gpui::{point, px, Pixels, Point, TestAppContext, VisualTestContext};
 
 use super::polish_tests::{editor, keys, read, shapes, sketch_on_xy, spot, View};
 use crate::shell::test_app::open;
@@ -67,4 +67,40 @@ fn the_tick_places_a_line_and_then_ends_the_chain(app: &mut TestAppContext) {
         assert_eq!((shapes(&v, cx), editor(&v, cx, |e| e.clicks.is_empty())), (1, done));
     }
     assert_eq!(read(&v, cx, |v| v.said.clone()), None);
+}
+
+#[gpui::test]
+fn a_dragged_circle_ends_where_the_finger_lifts(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mut hand = Hand::new();
+    let radius = |v: &View, cx: &mut VisualTestContext, i: usize| number(v, cx, i, "radius");
+    keys(cx, "c");
+    let (from, to) = (spot(&v, cx, 13.0, -9.0), spot(&v, cx, 24.0, 3.0));
+    hand.drag(cx, from, to - from);
+    assert_eq!(shapes(&v, cx), 1);
+    assert!((radius(&v, cx, 0) - 11f64.hypot(12.)).abs() < 0.8, "{}", radius(&v, cx, 0));
+
+    tap_on(&mut hand, &v, cx, 60.0, 40.0);
+    assert_eq!((shapes(&v, cx), editor(&v, cx, |e| e.clicks.len())), (1, 1), "the next tap starts another");
+    let (from, to) = (spot(&v, cx, 45.0, 28.0), spot(&v, cx, 60.0, 31.0));
+    hand.drag(cx, from, to - from);
+    assert_eq!(shapes(&v, cx), 2);
+    assert!((radius(&v, cx, 1) - 9.).abs() < 0.8, "from a tapped center, {}", radius(&v, cx, 1));
+
+    tap_on(&mut hand, &v, cx, -23.0, 11.0);
+    tap_on(&mut hand, &v, cx, -23.0, 19.0);
+    assert_eq!(shapes(&v, cx), 3);
+    assert!((radius(&v, cx, 2) - 8.).abs() < 0.8, "two taps, {}", radius(&v, cx, 2));
+}
+
+#[gpui::test]
+fn a_finger_that_barely_moved_is_one_point(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mut hand = Hand::new();
+    keys(cx, "c");
+    let from = spot(&v, cx, 13.0, -9.0);
+    hand.drag(cx, from, point(px(9.), px(3.)));
+    assert_eq!((shapes(&v, cx), editor(&v, cx, |e| e.clicks.len())), (0, 1));
 }

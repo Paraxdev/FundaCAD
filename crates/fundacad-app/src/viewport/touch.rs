@@ -10,6 +10,18 @@ use gpui::{
 };
 
 use super::{Nav, Viewport};
+use crate::sketch::snap::Snap;
+use crate::sketch::Tool;
+
+/// A finger that lifts or is cut short this near its start drew nothing.
+const DREW_PX: f32 = 12.;
+
+/// A finger that draws in a sketch, the point it is on taken when it lifts.
+pub(super) struct Drawing {
+    /// Its press was the shape's first point.
+    started: bool,
+    cursor: Option<Snap>,
+}
 
 /// Takes a finger's drag before it becomes a scroll. The press it turns into comes right after.
 pub(super) fn claim(view: Entity<Viewport>, hitbox: Hitbox, window: &mut Window) {
@@ -25,7 +37,10 @@ pub(super) fn claim(view: Entity<Viewport>, hitbox: Hitbox, window: &mut Window)
             }
             // Says whether a second finger may take over: from an orbit, not from what a tool drags.
             TouchPhase::Moved if view.read(cx).finger_orbits() => window.prevent_default(),
-            TouchPhase::Ended | TouchPhase::Cancelled => view.update(cx, |v, _| v.touched = None),
+            TouchPhase::Ended | TouchPhase::Cancelled => view.update(cx, |v, cx| {
+                v.touched = None;
+                v.finger_drew(e, cx);
+            }),
             _ => {}
         }
     });
@@ -40,6 +55,40 @@ impl Viewport {
         self.nav_press(Nav::Orbit, at, MouseButton::Left);
         super::display::set_orbiting(self.orbiting());
         self.nav_move(event, cx);
+    }
+
+    /// Whether the press at `at`, on `p` in the sketch, is a finger that drags out a shape.
+    pub(super) fn finger_draws(&mut self, at: Point<Pixels>, p: glam::DVec2, cx: &mut Context<Self>) -> bool {
+        let ppm = self.px_per_mm();
+        let Some(e) = self.sketch.as_mut().filter(|e| self.touched == Some(at) && e.tool.draws()) else { return false };
+        let cursor = e.cursor.clone();
+        let started = e.clicks.is_empty() && e.tool != Tool::Point;
+        if started {
+            e.click_with(p, ppm, false);
+        } else {
+            e.hover(p, ppm);
+        }
+        self.sketch_ui.drawing = Some(Drawing { started, cursor });
+        cx.notify();
+        true
+    }
+
+    fn finger_drew(&mut self, drag: &gpui::TouchDragEvent, cx: &mut Context<Self>) {
+        let Some(was) = self.sketch_ui.drawing.take() else { return };
+        let d = drag.position - drag.start_position;
+        let near = d.x.as_f32().hypot(d.y.as_f32()) < DREW_PX;
+        if drag.phase == TouchPhase::Ended {
+            if !(near && was.started) {
+                self.sketch_do(cx, |e| e.place_shown());
+            }
+        } else if let Some(e) = self.sketch.as_mut().filter(|_| near) {
+            if was.started {
+                e.clicks.clear();
+            }
+            e.cursor = was.cursor;
+            e.track_dims();
+            cx.notify();
+        }
     }
 
     /// Sizes typed in the view come as keys, with no text field for the system to bring its keyboard up for.

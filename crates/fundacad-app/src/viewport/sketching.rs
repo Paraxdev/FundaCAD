@@ -85,6 +85,7 @@ pub(super) struct Ui {
     /// The sketch gizmo's held handle, and the one under the pointer.
     pub(super) gizmo: Option<super::gizmo::sketch::Drag>,
     pub(super) gizmo_hover: Option<super::gizmo::Handle>,
+    pub(super) drawing: Option<super::touch::Drawing>,
 }
 
 /// A dimension as drawn this frame, its label clear of the badges and of the labels before it.
@@ -492,6 +493,9 @@ impl Viewport {
                 cx.notify();
                 return true;
             }
+        }
+        if self.finger_draws(position, p, cx) {
+            return true;
         }
         let mods = window.modifiers();
         self.sketch_box_arm(position, p, &mods);
