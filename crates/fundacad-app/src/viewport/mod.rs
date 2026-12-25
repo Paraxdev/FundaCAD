@@ -87,6 +87,7 @@ mod origin_tiles;
 mod over_trace;
 pub mod paint;
 pub mod panorama;
+pub mod pattern_graphs;
 mod pick;
 mod pick_color;
 mod pick_scope;

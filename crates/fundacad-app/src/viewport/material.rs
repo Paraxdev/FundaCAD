@@ -17,7 +17,7 @@ pub type Doc = Map<String, Value>;
 pub const LIBRARY_KEY: &str = "materials";
 /// Which starter set the stored library has had the chance to hold, so a starter deleted from it stays deleted.
 const SET_KEY: &str = "materialsSet";
-const STARTER_SET: u32 = 4;
+const STARTER_SET: u32 = 5;
 pub const ASSIGN_KEY: &str = "bodyMaterial";
 pub const FACE_KEY: &str = "faceMaterials";
 /// Where FundaCAD 1 last found each dressed face, kept by key beside [`FACE_KEY`].
@@ -229,7 +229,7 @@ const fn p(
     Preset { id, name, color, fields, extra: &[] }
 }
 
-pub const STARTER: [Preset; 36] = [
+pub const STARTER: [Preset; 57] = [
     p("m-aluminium", "Aluminium", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
     p("m-steel", "Steel", "#8f959b", &[("metalness", 0.95), ("roughness", 0.28)]),
     p("m-brass", "Brass", "#c9a227", &[("metalness", 0.9), ("roughness", 0.3)]),
@@ -312,6 +312,37 @@ pub const STARTER: [Preset; 36] = [
     p("m-paint-chipped", "Chipped paint on steel", "#1f5fa8", &[("metalness", 0.0), ("roughness", 0.35)]),
     p("m-plastic-dusty", "Dusty plastic", "#26384a", &[("metalness", 0.02), ("roughness", 0.32)]),
     p("m-marble", "Marble", "#dcdad5", &[("metalness", 0.0), ("roughness", 0.12)]),
+    p("m-brick-red", "Brick, red", "#a2553f", &[("metalness", 0.0), ("roughness", 0.85)]),
+    p("m-brick-white", "Brick, painted white", "#dedbd3", &[("metalness", 0.0), ("roughness", 0.6)]),
+    p("m-tiles-white", "Tiles, white square", "#e6e4de", &[("metalness", 0.0), ("roughness", 0.15)]),
+    p("m-tiles-hexagon", "Tiles, green hexagon", "#4f7f72", &[("metalness", 0.0), ("roughness", 0.2)]),
+    p("m-parquet", "Parquet, herringbone", "#a8713f", &[("metalness", 0.0), ("roughness", 0.45)]),
+    p("m-checker-floor", "Checker floor, black and white", "#85837f", &[("metalness", 0.0), ("roughness", 0.18)]),
+    p("m-checker-soft", "Checker, light gray", "#b4b6b8", &[("metalness", 0.0), ("roughness", 0.6)]),
+    p("m-rubber-studded", "Rubber, studded", "#1d1f22", &[("metalness", 0.0), ("roughness", 0.9)]),
+    p("m-enamel-dotted", "Enamel, dotted", "#b3262d", &[("metalness", 0.0), ("roughness", 0.25)]),
+    p("m-anodized-fade", "Anodized, blue to violet", "#3f55b0", &[("metalness", 0.85), ("roughness", 0.35)]),
+    p("m-steel-heated", "Steel, heat tinted", "#9a8a78", &[("metalness", 0.9), ("roughness", 0.28)]),
+    p("m-pine", "Pine", "#cda066", &[("metalness", 0.0), ("roughness", 0.5)]),
+    p("m-mahogany", "Mahogany", "#6b2f1c", &[("metalness", 0.0), ("roughness", 0.38)]),
+    p("m-marble-black", "Marble, black", "#17181b", &[("metalness", 0.0), ("roughness", 0.1)]),
+    p("m-marble-green", "Marble, green", "#28493c", &[("metalness", 0.0), ("roughness", 0.12)]),
+    p("m-sandpaper", "Sandpaper", "#8a5a38", &[("metalness", 0.0), ("roughness", 1.0)]),
+    p("m-terrazzo", "Terrazzo", "#cfcac0", &[("metalness", 0.0), ("roughness", 0.25)]),
+    p(
+        "m-paint-metallic-blue",
+        "Car paint, metallic blue",
+        "#1c3f7c",
+        &[("metalness", 0.7), ("roughness", 0.32), ("clearcoat", 1.0)],
+    ),
+    p(
+        "m-paint-metallic-silver",
+        "Car paint, metallic silver",
+        "#a9adb2",
+        &[("metalness", 0.8), ("roughness", 0.34), ("clearcoat", 1.0)],
+    ),
+    p("m-plastic-mixed", "Plastic, a color per body", "#d0463c", &[("metalness", 0.02), ("roughness", 0.45)]),
+    p("m-wood-mixed", "Wood, a tone per body", "#a6764a", &[("metalness", 0.0), ("roughness", 0.5)]),
 ];
 
 fn number(v: f64) -> Value {
@@ -358,8 +389,9 @@ pub fn starter_json() -> Vec<Value> {
     SET.get_or_init(|| STARTER.iter().map(Preset::to_json).collect()).clone()
 }
 
-/// How many starter rows the set had before each time it grew: node graphs and patterned materials, mixed ones, then marble.
-const STARTER_LENS: [usize; 3] = [22, 33, 35];
+/// How many starter rows the set had before each time it grew: node graphs and patterned materials, mixed ones, marble,
+/// then bricks, tiles and grain.
+const STARTER_LENS: [usize; 4] = [22, 33, 35, 36];
 
 /// The starter set as documents saved before it had node graphs hold it, still read as the starter set.
 fn plain_starter_json() -> Vec<Value> {

@@ -5,37 +5,37 @@ use serde_json::{json, Value};
 
 use super::shader_graph::{Graph, LIBRARY, MIX_MATERIALS, OUTPUT, PRINCIPLED};
 
-fn node(id: &str, kind: &str, params: Value, links: Value) -> Value {
+pub(super) fn node(id: &str, kind: &str, params: Value, links: Value) -> Value {
     json!({"id": id, "type": kind, "params": params, "in": links})
 }
 
-fn noise(id: &str, scale: f64, detail: f64, rough: f64) -> Value {
+pub(super) fn noise(id: &str, scale: f64, detail: f64, rough: f64) -> Value {
     node(id, "noise", json!({"scale": scale, "detail": detail, "roughness": rough}), json!({}))
 }
 
 /// `a` where `t` is 0, `b` where it is 1.
-fn mix(id: &str, t: &str, a: f64, b: f64) -> Value {
+pub(super) fn mix(id: &str, t: &str, a: f64, b: f64) -> Value {
     node(id, "mix", json!({"a": a, "b": b}), json!({"t": t}))
 }
 
 /// `a` and `b` weighed by a fixed `t`.
-fn blend(id: &str, t: f64, a: &str, b: &str) -> Value {
+pub(super) fn blend(id: &str, t: f64, a: &str, b: &str) -> Value {
     node(id, "mix", json!({"t": t}), json!({"a": a, "b": b}))
 }
 
-fn ramp(id: &str, t: &str, a: &str, b: &str) -> Value {
+pub(super) fn ramp(id: &str, t: &str, a: &str, b: &str) -> Value {
     node(id, "ramp", json!({"colorA": a, "colorB": b}), json!({"t": t}))
 }
 
-fn stops(id: &str, t: &str, stops: &str) -> Value {
+pub(super) fn stops(id: &str, t: &str, stops: &str) -> Value {
     node(id, "colorramp", json!({"stops": stops}), json!({"t": t}))
 }
 
-fn bump(id: &str, height: &str, strength: f64, depth: f64) -> Value {
+pub(super) fn bump(id: &str, height: &str, strength: f64, depth: f64) -> Value {
     node(id, "bump", json!({"strength": strength, "distance": depth}), json!({"height": height}))
 }
 
-fn graph(mut nodes: Vec<Value>, material: Value) -> Value {
+pub(super) fn graph(mut nodes: Vec<Value>, material: Value) -> Value {
     nodes.push(json!({"id": "bsdf", "type": PRINCIPLED, "in": material}));
     nodes.push(json!({"id": "out", "type": OUTPUT, "in": {"surface": "bsdf"}}));
     let raw = json!({"nodes": nodes, "output": "out"});
@@ -291,6 +291,6 @@ pub fn starter_graph(id: &str) -> Option<Value> {
             "dust",
             "cover",
         ),
-        _ => return None,
+        _ => return super::pattern_graphs::starter(id),
     })
 }
