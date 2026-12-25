@@ -145,6 +145,11 @@ fn drawn_in(
 
 /// How far along `dir` from `from` the first bit of `body` lies, 0 from inside it.
 pub(super) fn meets(body: &Shape, from: DVec3, dir: DVec3, far: f64) -> FResult<Option<f64>> {
+    let to = from + dir * far;
+    let (low, high) = (from.min(to), from.max(to));
+    if kernel::coarse_bbox(body).is_some_and(|b| (0..3).any(|k| low[k] > b[k + 3] || high[k] < b[k])) {
+        return Ok(None);
+    }
     let up = dir.any_orthonormal_vector();
     let ray = Frame::new(from.to_array(), dir.to_array(), up.to_array())
         .locate(&kernel::edge_line([0.0, 0.0], [far, 0.0])?)?;

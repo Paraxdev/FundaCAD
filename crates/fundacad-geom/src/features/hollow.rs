@@ -445,20 +445,32 @@ fn outline(body: &Shape, faces: &[Shape], down: DVec3, wide: f64) -> FResult<Vec
         let near = |p: DVec3| kernel::distance_to_point(&walls, p.to_array()).is_some_and(|d| d <= TOUCH);
         Ok(edges_of(wire)?.iter().map(|e| near(e.mid)).collect())
     };
+    let at = DEPTHS.map(|s| mid + down * (top + (low - top) * s));
+    let mut sheets = Vec::new();
+    for o in at {
+        let frame = Frame::new(o.to_array(), down.any_orthonormal_vector().to_array(), down.to_array());
+        sheets.push(frame.locate(&sheet)?);
+    }
+    // All in one cut, which takes less time than six.
+    let mut cut: [Vec<(Shape, Shape)>; DEPTHS.len()] = Default::default();
+    for part in raw_boolean(BooleanKind::Cut, &kernel::compound(&sheets), body)? {
+        for f in kernel::subshapes(&part, Kind::Face) {
+            let Some(rim) = kernel::outer_wire(&f) else { continue };
+            let Some(p) = edges_of(&rim)?.first().map(|e| e.mid) else { continue };
+            let off = |k: &usize| (p - at[*k]).dot(down).abs();
+            let k = (0..at.len()).min_by(|a, b| off(a).total_cmp(&off(b))).unwrap_or(0);
+            cut[k].push((f, rim));
+        }
+    }
     let mut out = Vec::new();
-    for s in DEPTHS {
-        let o = mid + down * (top + (low - top) * s);
-        let at = Frame::new(o.to_array(), down.any_orthonormal_vector().to_array(), down.to_array());
+    for (o, faces) in at.into_iter().zip(cut) {
         let (mut closed, mut opens) = (Vec::new(), false);
-        for part in raw_boolean(BooleanKind::Cut, &at.locate(&sheet)?, body)? {
-            for f in kernel::subshapes(&part, Kind::Face) {
-                let Some(rim) = kernel::outer_wire(&f) else { continue };
-                if on(&rim)?.iter().all(|e| *e) {
-                    closed.push((o, f));
-                } else {
-                    // The slope inside a torus runs on over its crest, a hole's walls stop at a rim.
-                    opens |= on(&f)?.contains(&true);
-                }
+        for (f, rim) in faces {
+            if on(&rim)?.iter().all(|e| *e) {
+                closed.push((o, f));
+            } else {
+                // The slope inside a torus runs on over its crest, a hole's walls stop at a rim.
+                opens |= on(&f)?.contains(&true);
             }
         }
         if !opens {
