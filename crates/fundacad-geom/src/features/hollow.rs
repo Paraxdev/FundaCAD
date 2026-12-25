@@ -93,7 +93,13 @@ impl Hollow {
             for way in ways(face, self.down)? {
                 if !seen.iter().any(|s| s.dot(way).abs() > 1.0 - 1e-6) {
                     seen.push(way);
-                    mouths.extend(shallowest(&outline(body, &self.faces, way, wall.wide)?));
+                    for f in shallowest(&outline(body, &self.faces, way, wall.wide)?) {
+                        // With the part in front of it this is the hollow seen from its side, no mouth.
+                        let Some((p, _)) = inner_point(&f) else { continue };
+                        if meets(body, p, -way, wall.wide)?.is_none() {
+                            mouths.push(f);
+                        }
+                    }
                 }
             }
         }
@@ -103,8 +109,9 @@ impl Hollow {
             let room = |p: DVec3| kernel::distance_to_point(&rims, p.to_array()).unwrap_or(0.0);
             let mut spots: Vec<(f64, DVec3)> = inner_points(&f, 12).into_iter().map(|p| (room(p), p)).collect();
             spots.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let x = self.down.any_orthonormal_vector();
-            let y = self.down.cross(x);
+            let Some((_, n)) = inner_point(&f) else { continue };
+            let x = n.any_orthonormal_vector();
+            let y = n.cross(x);
             // Climbs from the best few spots, a step shorter than the way to the rim never leaves the mouth.
             for (mut most, mut p) in spots.into_iter().take(4) {
                 let mut step = most * 0.9;

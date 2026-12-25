@@ -1273,6 +1273,34 @@ fn a_slot_or_ring_groove_wider_across_the_wall_than_a_hole_is_filled_with_a_note
 }
 
 #[test]
+fn a_slot_with_tilted_walls_is_filled_with_a_note_as_a_square_one_is() {
+    let wall = |z: f64| web_at(z, vec![line("h", [-30., -2.6], [42., -2.6])]);
+    // Walls tipped out of plumb by `deg`, its flat floor tipped with them through the point at height 8.
+    let slot = |deg: f64, wide: f64| {
+        let (s, c) = deg.to_radians().sin_cos();
+        let at = plane([10., -3., 8.], [s, 0., c], [c, 0., -s]);
+        plus(
+            raised("x1", 0., vec![rect("r", 6., -4., 100., 50.)], 25., "new"),
+            vec![
+                sketch("s9", &at, vec![rect("q", 0., 0., wide, 20.)]),
+                json!({"id": "x9", "type": "extrude", "sketch": "s9", "distance": 40, "operation": "cut"}),
+            ],
+        )
+    };
+    for (deg, wide, noted) in
+        [(5.0, 3.0, true), (5.0, 8.0, true), (20.0, 3.0, true), (20.0, 8.0, true), (35.0, 3.0, true), (35.0, 8.0, true), (5.0, 12.6, false)]
+    {
+        for z in [40.0, 25.0] {
+            let f = plus(slot(deg, wide), wall(z));
+            let said = notes(&build(json!({}), f.clone())).contains(&"wallFillsHole");
+            assert_eq!(said, noted, "tilt {deg} slot {wide} at {z}");
+            let over = if z > 25.0 { 72.0 * 4.0 * 15.0 } else { 0.0 };
+            near(added(json!({}), f), over + wide * 17.0 / deg.to_radians().cos() * 4.0);
+        }
+    }
+}
+
+#[test]
 fn a_web_in_a_narrow_box_leaves_the_bolt_hole_in_its_floor_open() {
     let part = plus(
         raised("x1", 0., vec![rect("r", 3., 7., 60., 18.)], 25., "new"),
