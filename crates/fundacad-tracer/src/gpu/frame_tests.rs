@@ -1,4 +1,5 @@
 use super::*;
+use crate::gpu::pipelines::Draws;
 use crate::gpu::Estimator;
 use crate::{decode_mesh, BodyDesc, Camera, Quality, TracerOptions};
 
@@ -234,11 +235,45 @@ fn a_budget_read_past_its_end_is_spent_not_a_panic() {
     assert_eq!(time_left(Duration::ZERO, ms(1)), None);
 }
 
+/// A wave moved by half its length swaps light and dark, which only the kernel with the vector ops can do.
+#[test]
+fn a_moved_pattern_and_a_set_normal_run_in_the_kernel_with_the_vector_ops() {
+    let Some(mut s) = traced_quad() else { return };
+    s.set_look(new_look());
+    let mut show = |rows: &[[f32; 4]]| {
+        let mut b: BodyDesc = serde_json::from_str(
+            r#"{"id":"body1","key":"body1:e1:7:0:0","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"materials":[{}]}"#,
+        )
+        .unwrap();
+        b.materials[0].graph = [&[[(rows.len() / 2) as f32, 0.0, 0.0, 0.0]], rows].concat();
+        s.set_bodies(vec![b]);
+        s.apply();
+        s.reset();
+        s.set_cap(16);
+        while s.step() {}
+        (s.draws, s.resolve())
+    };
+    let wave = [[4.0, 0.0, 0.0, 0.0], [1.5, 0.0, 0.0, 0.0]];
+    let color = [[20.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]];
+    let far = [[1.0, 2.0, 0.0, 0.0], [40.3, 17.1, 9.7, 0.0]];
+    let at = |on: f32| [[30.0, 3.0, 2.0, 0.0], [on, 0.0, 0.0, 0.0]];
+    let (plain, own) = show(&[wave, color].concat());
+    assert_eq!(plain, Draws::Plain);
+    let (full, moved) = show(&[far, at(1.0), wave, color].concat());
+    assert!(full == Draws::Vectors && moved != own);
+    let (full, back) = show(&[far, at(1.0), at(0.0), wave, color].concat());
+    assert!(full == Draws::Vectors && back == own, "taken back, the pattern lies where it did");
+    let up = [[1.0, 2.0, 0.0, 0.0], [0.0; 4]];
+    let normal = [[24.0, 3.0, 2.0, 0.0], [0.0; 4]];
+    let (full, unset) = show(&[wave, color, up, normal].concat());
+    assert!(full == Draws::Vectors && unset == own, "a direction of no length keeps the surface's own");
+}
+
 /// The kernel without the Picture op shades every other program as the one with it does.
 #[test]
 fn the_picture_kernel_runs_for_a_picture_only_and_draws_the_rest_alike() {
     let Some(mut s) = traced_quad() else { return };
-    assert!(!s.pictured);
+    assert_eq!(s.draws, Draws::Plain);
     s.set_look(new_look());
     let show = |s: &mut Tracer, graph: Vec<[f32; 4]>| {
         let mut b: BodyDesc = serde_json::from_str(
@@ -263,10 +298,10 @@ fn the_picture_kernel_runs_for_a_picture_only_and_draws_the_rest_alike() {
     show(&mut s, flat);
     let without = draw(&mut s);
     show(&mut s, bumped);
-    assert!(!s.pictured);
+    assert_eq!(s.draws, Draws::Plain);
     let plain = draw(&mut s);
-    s.pipes.need_pictures(&s.device, s.path, s.cpu);
-    s.pictured = true;
+    s.pipes.need(Draws::Pictures, &s.device, s.path, s.cpu);
+    s.draws = Draws::Pictures;
     let other = draw(&mut s);
     let off =
         |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>() / a.len() as f64;
@@ -275,7 +310,7 @@ fn the_picture_kernel_runs_for_a_picture_only_and_draws_the_rest_alike() {
 
     let picture = [[1.0, 0.0, 0.0, 0.0], [14.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0]];
     show(&mut s, [picture.to_vec(), color.to_vec()].concat());
-    assert!(s.pictured);
+    assert_eq!(s.draws, Draws::Pictures);
 
     let held_in = |dst: f32| {
         let noise = [[2.0, dst, 0.0, 0.0], noise[1]];
@@ -283,10 +318,10 @@ fn the_picture_kernel_runs_for_a_picture_only_and_draws_the_rest_alike() {
         [vec![[2.0, 0.0, 0.0, 0.0]], noise.to_vec(), color.to_vec()].concat()
     };
     show(&mut s, held_in(10.0));
-    assert!(!s.pictured, "the plain kernel holds 11 values beside the one the outputs write to");
+    assert_eq!(s.draws, Draws::Plain, "the plain kernel holds 11 values beside the one the outputs write to");
     let plain = draw(&mut s);
     show(&mut s, held_in(11.0));
-    assert!(s.pictured, "a value past them needs the other kernel");
+    assert_eq!(s.draws, Draws::Pictures, "a value past them needs the other kernel");
     let more = draw(&mut s);
     assert!(off(&plain, &more) < 0.1, "{}", off(&plain, &more));
 }

@@ -257,25 +257,6 @@ fn g_math(op: u32, a: vec4f, b: vec4f) -> vec4f {
     default: { return a + b; }
   }
 }
-// Vectors by `op`, the turn by `t` around `b`. A direction of no length counts as z.
-fn g_vector(op: u32, a: vec3f, b: vec3f, t: f32) -> vec4f {
-  let l = length(b);
-  let u = select(b / max(l, 1e-6), vec3f(0.0, 0.0, 1.0), l < 1e-6);
-  switch op {
-    case 1u: { return vec4f(cross(a, b), 1.0); }
-    case 2u: { return vec4f(length(a)); }
-    case 3u: { return vec4f(a / max(length(a), 1e-9), 1.0); }
-    case 4u: { return vec4f(a - 2.0 * dot(a, u) * u, 1.0); }
-    case 5u: { return vec4f(a * cos(t) + cross(u, a) * sin(t) + u * dot(u, a) * (1.0 - cos(t)), 1.0); }
-    default: { return vec4f(dot(a, b)); }
-  }
-}
-// The direction `a` as a normal to shade `n` with, kept on the side the surface faces.
-fn g_normal(a: vec3f, n: vec3f) -> vec3f {
-  let x = a / max(length(a), 1e-9);
-  let up = dot(x, n);
-  return select(x, normalize(x + n * (0.02 - up)), up < 0.02);
-}
 fn g_reg(f: f32) -> u32 {
   return min(u32(max(f, 0.0)), G_REGS - 1u);
 }
@@ -286,14 +267,14 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
   var r: array<vec4f, G_REGS>;
   let head = graph_op(0u);
   let count = min(u32(head.x), G_MAX);
-  // Where the patterns are drawn, moved by op 30.
-  var at = p;
+  g_begin(p);
   for (var i = 0u; i < count; i++) {
     let h = graph_op(1u + 2u * i);
     let k = graph_op(2u + 2u * i);
     let dst = g_reg(h.y);
     let a = r[g_reg(h.z)];
     let b = r[g_reg(h.w)];
+    let at = g_place(p);
     let q = at / max(k.x, 0.01);
     var x = a;
     switch u32(h.x) {
@@ -325,15 +306,8 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 24u: { o.normal = vec4f(g_normal(a.xyz, n), 1.0); }
       // Another input of the Material node: its slot in k.x, the range it holds to in k.y and k.z, times k.w.
       case 25u: { graph_param(u32(k.x), clamp(a, vec4f(k.y), vec4f(k.z)) * k.w); }
-      case 30u: { at = select(p, a.xyz, k.x > 0.5); }
-      case 31u: { x = vec4f(p - head.yzw * k.x, 1.0); }
-      case 32u: { x = vec4f(v, 1.0); }
-      case 33u: { x = g_vector(u32(k.y), a.xyz, b.xyz, r[g_reg(k.x)].x); }
-      case 34u: { x = vec4f(a.xyz + 2.0 * cross(k.xyz, cross(k.xyz, a.xyz) + k.w * a.xyz), 1.0); }
-      // The Switch: b from the whole number k.y on, else a.
-      case 35u: { x = select(a, b, floor(r[g_reg(k.x)].x + 0.5) >= k.y); }
-      case 36u: { x = vec4f(a.x, b.x, r[g_reg(k.x)].x, 1.0); }
-      default: {}
+      // The vector nodes and the Switch, in vectors.wgsl.
+      default: { x = g_vectors(u32(h.x), p, v, head.yzw, k, a, b, r[g_reg(k.x)].x); }
     }
     r[dst] = x;
   }

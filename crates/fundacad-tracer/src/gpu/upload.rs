@@ -4,6 +4,7 @@ use crate::material::{pack_material, tri_slots, GpuMaterial, FLAG_DRIVEN_GLASS, 
 use crate::scene::{pack_inst, GpuInst, Mesh, INST_EMITTERS};
 
 use super::accel::GpuBlas;
+use super::pipelines::Draws;
 use super::{buffer, bytes, storage, Tracer};
 
 /// Every triangle that lights the scene, in world space, as the alias table
@@ -72,6 +73,23 @@ fn crowded(program: &[[f32; 4]]) -> bool {
 /// Whether a graph program has a Picture op: after its header each instruction's first row starts with its op.
 fn shows_picture(program: &[[f32; 4]]) -> bool {
     program.iter().skip(1).step_by(2).any(|r| r[0] == crate::GRAPH_PICTURE_OP)
+}
+
+/// Whether a program uses an op of vectors.wgsl, or sets a normal, which that file keeps on the surface's side.
+fn uses_vectors(program: &[[f32; 4]]) -> bool {
+    let ops = program.first().map_or(0, |h| h[0] as usize);
+    let rows = program.get(1..1 + 2 * ops).unwrap_or(&[]);
+    rows.chunks_exact(2).any(|r| r[0][0] == crate::GRAPH_NORMAL_OP || r[0][0] >= crate::GRAPH_VECTOR_OP)
+}
+
+fn draws(program: &[[f32; 4]]) -> Draws {
+    if uses_vectors(program) {
+        Draws::Vectors
+    } else if shows_picture(program) || crowded(program) || driven(program).next().is_some() {
+        Draws::Pictures
+    } else {
+        Draws::Plain
+    }
 }
 
 fn own_box(points: &[[f32; 3]]) -> [[f32; 3]; 2] {
@@ -273,10 +291,8 @@ impl Tracer {
             );
             mats.extend(body);
         }
-        self.pictured = graphs.iter().any(|g| shows_picture(g.1) || crowded(g.1) || driven(g.1).next().is_some());
-        if self.pictured {
-            self.pipes.need_pictures(&self.device, self.path, self.cpu);
-        }
+        self.draws = graphs.iter().map(|g| draws(g.1)).max().unwrap_or_default();
+        self.pipes.need(self.draws, &self.device, self.path, self.cpu);
         append_graphs(&mut mats, &graphs);
         self.bounds = bounds;
         self.emitters = alias_table(&emitting);

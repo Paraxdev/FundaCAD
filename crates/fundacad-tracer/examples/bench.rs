@@ -1,4 +1,4 @@
-//! Samples per second, one JSON line per run. Env: BENCH_PATH rq|sw|cpu, BENCH_SCENE small|many|big|sss|<tests/common scene>,
+//! Samples per second, one JSON line per run. Env: BENCH_PATH rq|sw|cpu, BENCH_SCENE small|many|big|sss|graph|driven|<tests/common scene>,
 //! BENCH_W, BENCH_H, BENCH_SPP, BENCH_BUDGET, BENCH_RMSE, BENCH_ORBIT=<frames>, BENCH_MOVING=1, BENCH_SSS_ALBEDO, BENCH_SSS_SCALE.
 
 #[path = "../tests/common/mod.rs"]
@@ -125,6 +125,19 @@ fn main() {
                 );
                 bodies.push(body("b", "ball", 30.0, [0.0; 3], skin));
                 (sphere(256, 128), [12.0, -40.0, 14.0])
+            }
+            "graph" | "driven" => {
+                let noise = [[2.0, 0.0, 0.0, 0.0], [0.3, 4.0, 0.5, 0.0]];
+                let color = [[20.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]];
+                let bump = [[23.0, 1.0, 0.0, 0.0], [1.0, 0.1, 0.0, 0.0]];
+                let mut graph = [vec![[3.0, 0.0, 0.0, 0.0]], noise.to_vec(), color.to_vec(), bump.to_vec()].concat();
+                if name == "driven" {
+                    graph[0][0] = 4.0;
+                    graph.extend([[25.0, 1.0, 0.0, 0.0], [6.0, 0.0, 1.0, 1.0]]);
+                }
+                let bumped = PageMaterial { graph, ..diffuse };
+                bodies.push(body("b", "ball", 1.0, [0.0; 3], bumped));
+                (sphere(128, 97), [1.5, -2.2, 1.0])
             }
             "big" => {
                 bodies.push(body("b", "ball", 1.0, [0.0; 3], diffuse));

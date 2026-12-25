@@ -1,10 +1,20 @@
 use super::bindings::{self, Kind};
 use super::Path;
 
+/// What the materials of a scene need the trace kernel to draw, each holding all of the one before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Draws {
+    #[default]
+    Plain,
+    Pictures,
+    Vectors,
+}
+
 pub(super) struct Pipelines {
     trace: wgpu::ComputePipeline,
-    /// The kernel that draws material pictures too, built once a scene has one.
+    /// The kernels that draw material pictures, and vector nodes too, each built once a scene needs it.
     pictured: Option<wgpu::ComputePipeline>,
+    vectored: Option<wgpu::ComputePipeline>,
     pub photons: wgpu::ComputePipeline,
     pub trace_bgl: wgpu::BindGroupLayout,
     pub resolve: wgpu::ComputePipeline,
@@ -17,7 +27,7 @@ pub(super) struct Pipelines {
 /// The software walk sizes its stack by the depth the BVH build allows.
 /// Note: WARP draws every sample black once the blue noise sampler is in the kernel (driver 10.0.26100.9818), while
 /// the same sampler alone runs right on it, so a software adapter samples with the hash only.
-pub(super) fn trace_source(path: Path, cpu: bool, pictures: bool) -> String {
+pub(super) fn trace_source(path: Path, cpu: bool, draws: Draws) -> String {
     let walk = match path {
         Path::RayQuery => include_str!("../rq.wgsl").to_string(),
         Path::Software => format!("const STACK: u32 = {}u;\n{}", crate::bvh::STACK, include_str!("../sw.wgsl")),
@@ -29,15 +39,15 @@ pub(super) fn trace_source(path: Path, cpu: bool, pictures: bool) -> String {
         crate::caustics::REGIONS,
         if cpu { TRACE.replace(BLUE_DIMS, "const BLUE_DIMS = 0u;") } else { TRACE.to_string() },
         include_str!("../photon.wgsl"),
-        if pictures {
- graph_with_pictures() } else { crate::GRAPH_PLAIN_WGSL.to_string() }
+        match draws {
+            Draws::Plain => crate::GRAPH_PLAIN_WGSL.to_string(),
+            Draws::Pictures => format!("{}\n{FOOT}", crate::GRAPH_PICTURE_WGSL),
+            Draws::Vectors => format!("{}\n{FOOT}", crate::GRAPH_WGSL),
+        }
     )
 }
 
-fn graph_with_pictures() -> String {
-    format!("{}\n{}", crate::GRAPH_WGSL, include_str!("../picture_foot.wgsl"))
-}
-
+const FOOT: &str = include_str!("../picture_foot.wgsl");
 const TRACE: &str = include_str!("../trace.wgsl");
 const BLUE_DIMS: &str = "const BLUE_DIMS = 12u;";
 
@@ -46,7 +56,7 @@ impl Pipelines {
         let (uni, ro, rw) = (Kind::Uniform, Kind::Storage { write: false }, Kind::Storage { write: true });
         let e = bindings::entry;
         let trace_bgl = bindings::trace_layout(device, path);
-        let src = trace_source(path, cpu, false);
+        let src = trace_source(path, cpu, Draws::Plain);
         let trace = pipeline(device, &trace_bgl, &src, "tracer-trace");
         let photons = pipeline_at(device, &trace_bgl, &src, "tracer-photons", "photons");
         let resolve_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -60,17 +70,25 @@ impl Pipelines {
         });
         let glow_src = format!("{}\n{}", include_str!("../resolve.wgsl"), include_str!("../resolve_bloom.wgsl"));
         let glow = pipeline_at(device, &glow_bgl, &glow_src, "tracer-resolve-bloom", "main_bloom");
-        Pipelines { trace, pictured: None, photons, trace_bgl, resolve, resolve_bgl, glow, glow_bgl }
+        Pipelines { trace, pictured: None, vectored: None, photons, trace_bgl, resolve, resolve_bgl, glow, glow_bgl }
     }
 
-    pub(super) fn need_pictures(&mut self, device: &wgpu::Device, path: Path, cpu: bool) {
-        self.pictured.get_or_insert_with(|| {
-            pipeline(device, &self.trace_bgl, &trace_source(path, cpu, true), "tracer-trace-pictures")
-        });
+    pub(super) fn need(&mut self, draws: Draws, device: &wgpu::Device, path: Path, cpu: bool) {
+        let (slot, label) = match draws {
+            Draws::Plain => return,
+            Draws::Pictures => (&mut self.pictured, "tracer-trace-pictures"),
+            Draws::Vectors => (&mut self.vectored, "tracer-trace-vectors"),
+        };
+        slot.get_or_insert_with(|| pipeline(device, &self.trace_bgl, &trace_source(path, cpu, draws), label));
     }
 
-    pub(super) fn trace(&self, pictures: bool) -> &wgpu::ComputePipeline {
-        self.pictured.as_ref().filter(|_| pictures).unwrap_or(&self.trace)
+    pub(super) fn trace(&self, draws: Draws) -> &wgpu::ComputePipeline {
+        let built = match draws {
+            Draws::Plain => None,
+            Draws::Pictures => self.pictured.as_ref(),
+            Draws::Vectors => self.vectored.as_ref(),
+        };
+        built.unwrap_or(&self.trace)
     }
 }
 
@@ -108,9 +126,9 @@ pub(crate) fn pipeline_at(
 #[test]
 fn a_software_adapter_kernel_leaves_the_blue_noise_out() {
     assert!(TRACE.contains(BLUE_DIMS));
-    assert!(trace_source(Path::Software, false, false).contains(BLUE_DIMS));
-    assert!(trace_source(Path::Software, true, false).contains("const BLUE_DIMS = 0u;"));
-    assert!(!trace_source(Path::Software, true, false).contains(BLUE_DIMS));
+    assert!(trace_source(Path::Software, false, Draws::Plain).contains(BLUE_DIMS));
+    assert!(trace_source(Path::Software, true, Draws::Plain).contains("const BLUE_DIMS = 0u;"));
+    assert!(!trace_source(Path::Software, true, Draws::Plain).contains(BLUE_DIMS));
 }
 
 #[cfg(test)]

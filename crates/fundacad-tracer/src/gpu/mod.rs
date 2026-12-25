@@ -25,7 +25,7 @@ pub use adapter::{adapter_label, choose, choose_cpu, Candidate, Refusal};
 use envmap::EnvMap;
 pub use picture::{encode_png, picture_refusal, Picture};
 pub(crate) use pipelines::pipeline_at;
-use pipelines::Pipelines;
+use pipelines::{Draws, Pipelines};
 use upload::Shading;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -337,8 +337,8 @@ pub struct Tracer {
     blue: wgpu::TextureView,
     /// The material graphs' pictures and the atlas they came from.
     pictures: (u64, wgpu::TextureView),
-    /// A material shows a picture, so the kernel that can draws.
-    pictured: bool,
+    /// What the materials need of the kernel.
+    draws: Draws,
     adaptive: bool,
     emitters: upload::Emitters,
     caustics: photons::Caustics,
@@ -513,7 +513,7 @@ pub(crate) fn check_key(adapter: &str, driver: &str, path: Path, cpu: bool) -> S
         adapter,
         driver,
         env!("CARGO_PKG_VERSION"),
-        &pipelines::trace_source(path, cpu, false),
+        &pipelines::trace_source(path, cpu, Draws::Plain),
         include_str!("../resolve.wgsl"),
         include_str!("../resolve_bloom.wgsl"),
         &format!("{} {} {}", crate::selfcheck::W, crate::selfcheck::H, crate::selfcheck::CPU_SPP),
@@ -671,7 +671,7 @@ impl Tracer {
             funda: std::sync::OnceLock::new(),
             blue,
             pictures,
-            pictured: false,
+            draws: Draws::Plain,
             adaptive: false,
         };
         t.resize(64, 64);
