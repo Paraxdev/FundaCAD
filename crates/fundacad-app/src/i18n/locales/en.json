@@ -696,6 +696,7 @@
   "gamepad.setting.rotateSpeedHint": "How fast the right stick turns the view.",
   "gamepad.setting.zoomSpeed": "Zoom speed",
   "gamepad.setting.zoomSpeedHint": "How fast the triggers zoom.",
+  "gears.tool.bearing": "Printed Bearing",
   "gears.tool.gear": "Gear",
   "gears.tool.pulley": "Belt Pulley",
   "geometry.browser.bodyLeft": "{shows, select, yes {{why, select, hidden {{name} hidden} other {{name} is gone}}, the list shows {next}} other {{why, select, hidden {{name} hidden} other {{name} is gone}}, no body left to list}}",

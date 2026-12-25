@@ -696,6 +696,7 @@
   "gamepad.setting.rotateSpeedHint": "右摇杆旋转视图的速度。",
   "gamepad.setting.zoomSpeed": "缩放速度",
   "gamepad.setting.zoomSpeedHint": "扳机缩放的速度。",
+  "gears.tool.bearing": "打印轴承",
   "gears.tool.gear": "齿轮",
   "gears.tool.pulley": "同步带轮",
   "geometry.browser.bodyLeft": "{shows, select, yes {{why, select, hidden {{name} 已隐藏} other {{name} 已不存在}}，列表现在显示 {next}} other {{why, select, hidden {{name} 已隐藏} other {{name} 已不存在}}，没有可列出的实体了}}",

@@ -271,9 +271,9 @@ mod model {
                     .collect(),
             )
         };
-        let tools = ["gear", "belt-pulley"];
+        let tools = ["gear", "belt-pulley", "printed-bearing"];
         assert_eq!(actions(&model_rail(&none)).unwrap(), tools);
-        assert_eq!(actions(&without(model_rail(&none), &|a| a == "gear")).unwrap(), ["belt-pulley"]);
+        assert_eq!(actions(&without(model_rail(&none), &|a| a == "gear")).unwrap(), tools[1..]);
         assert_eq!(actions(&without(model_rail(&none), &|a| tools.contains(&a))), None);
     }
 

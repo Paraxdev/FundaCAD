@@ -696,6 +696,7 @@
   "gamepad.setting.rotateSpeedHint": "Wie schnell der rechte Stick die Ansicht dreht.",
   "gamepad.setting.zoomSpeed": "Zoomgeschwindigkeit",
   "gamepad.setting.zoomSpeedHint": "Wie schnell die Trigger zoomen.",
+  "gears.tool.bearing": "Gedrucktes Lager",
   "gears.tool.gear": "Zahnrad",
   "gears.tool.pulley": "Riemenscheibe",
   "geometry.browser.bodyLeft": "{shows, select, yes {{why, select, hidden {{name} ausgeblendet} other {{name} ist weg}}, die Liste zeigt {next}} other {{why, select, hidden {{name} ausgeblendet} other {{name} ist weg}}, kein Körper mehr zum Auflisten}}",

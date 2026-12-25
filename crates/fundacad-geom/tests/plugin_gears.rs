@@ -14,6 +14,11 @@ use fundacad_isolated_test::isolated_test;
 use opencascade_sys::plugin_ops::po_is_valid;
 use serde_json::{json, Value};
 
+#[path = "plugin_gears/bearing.rs"]
+mod bearing;
+#[allow(dead_code)]
+#[path = "../../../plugins/FundaCAD.Gears/shared/bearing.rs"]
+mod bearing_maths;
 #[path = "support/isolated.rs"]
 mod isolated;
 #[allow(dead_code)]

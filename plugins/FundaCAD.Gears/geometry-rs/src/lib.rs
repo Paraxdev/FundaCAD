@@ -1,10 +1,13 @@
-//! Gears and belt pulleys as exact solids, built through the engine's generic kernel.
+//! Gears, belt pulleys and printed bearings as exact solids, built through the engine's generic kernel.
 
 wit_bindgen::generate!({
     world: "plugin",
     path: "../../../crates/fundacad-geom/wit",
 });
 
+mod bearing;
+#[path = "../../shared/bearing.rs"]
+mod bearing_maths;
 mod fields;
 mod gear;
 #[path = "../../shared/gear.rs"]
@@ -21,7 +24,7 @@ struct Gears;
 impl Guest for Gears {
     fn register() -> Registration {
         Registration {
-            features: vec!["gear".into(), "beltPulley".into()],
+            features: vec!["gear".into(), "beltPulley".into(), "printedBearing".into()],
             mesh_passes: vec![],
             exporters: vec![],
             shape_generators: vec![],
@@ -33,6 +36,7 @@ impl Guest for Gears {
         match type_name.as_str() {
             "gear" => gear::build(&f),
             "beltPulley" => pulley::build(&f),
+            "printedBearing" => bearing::build(&f),
             other => Err(format!("unknown feature type: {other}")),
         }
     }

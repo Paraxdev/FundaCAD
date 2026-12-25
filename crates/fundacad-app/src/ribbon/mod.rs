@@ -210,6 +210,7 @@ pub const MODEL: &[Group] = &[
                 children: &[
                     tool("gear", "gears.tool.gear", "gears/gear"),
                     tool("belt-pulley", "gears.tool.pulley", "gears/pulley"),
+                    tool("printed-bearing", "gears.tool.bearing", "gears/bearing"),
                 ],
             },
             Item::Gap,

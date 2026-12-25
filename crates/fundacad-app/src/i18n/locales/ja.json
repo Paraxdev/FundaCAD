@@ -696,6 +696,7 @@
   "gamepad.setting.rotateSpeedHint": "右スティックでビューを回す速さです。",
   "gamepad.setting.zoomSpeed": "ズーム速度",
   "gamepad.setting.zoomSpeedHint": "トリガーでズームする速さです。",
+  "gears.tool.bearing": "プリントベアリング",
   "gears.tool.gear": "歯車",
   "gears.tool.pulley": "タイミングプーリー",
   "geometry.browser.bodyLeft": "{shows, select, yes {{why, select, hidden {{name} を非表示にしました} other {{name} はなくなりました}}。リストは {next} を表示しています} other {{why, select, hidden {{name} を非表示にしました} other {{name} はなくなりました}}。一覧にするボディはもうありません}}",

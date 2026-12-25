@@ -5,7 +5,7 @@
   "name": "Gears",
   "version": "1.0.0",
   "kind": "builtin",
-  "summary": "Involute gears that print and mesh, outer or ring, straight, helical or herringbone, with the matching gear beside it at the right distance, and pulleys for GT2 and HTD belts. Every size can follow a parameter.",
+  "summary": "Involute gears that print and mesh, outer or ring, straight, helical or herringbone, with the matching gear beside it at the right distance. Also pulleys for GT2 and HTD belts, and roller bearings printed in one go. Every size can follow a parameter.",
   "enabledByDefault": true,
   "grants": [
     "document.read",
@@ -13,30 +13,31 @@
   ],
   "featureTypes": [
     "gear",
-    "beltPulley"
+    "beltPulley",
+    "printedBearing"
   ],
   "geometryWasm": "geometry.wasm",
   "logic": "logic.wasm",
   "translations": {
     "de": {
       "name": "Zahnräder",
-      "summary": "Evolventenzahnräder zum Drucken, die sauber ineinandergreifen: außen- oder innenverzahnt, gerade, schräg oder pfeilverzahnt, auf Wunsch mit dem passenden Gegenrad im richtigen Abstand. Dazu Riemenscheiben für GT2- und HTD-Riemen. Jede Größe kann einem Parameter folgen."
+      "summary": "Evolventenzahnräder zum Drucken, die sauber ineinandergreifen: außen- oder innenverzahnt, gerade, schräg oder pfeilverzahnt, auf Wunsch mit dem passenden Gegenrad im richtigen Abstand. Dazu Riemenscheiben für GT2- und HTD-Riemen und Rollenlager, die am Stück gedruckt werden. Jede Größe kann einem Parameter folgen."
     },
     "es": {
       "name": "Engranajes",
-      "summary": "Engranajes de evolvente que se imprimen y engranan: exteriores o de corona, rectos, helicoidales o en espina de pez, con el engranaje compañero al lado a la distancia correcta. También poleas para correas GT2 y HTD. Cada medida puede seguir un parámetro."
+      "summary": "Engranajes de evolvente que se imprimen y engranan: exteriores o de corona, rectos, helicoidales o en espina de pez, con el engranaje compañero al lado a la distancia correcta. También poleas para correas GT2 y HTD, y rodamientos de rodillos que se imprimen de una vez. Cada medida puede seguir un parámetro."
     },
     "fr": {
       "name": "Engrenages",
-      "summary": "Des engrenages à développante qui s'impriment et s'engrènent : extérieurs ou en couronne, droits, hélicoïdaux ou à chevrons, avec la roue correspondante à côté, à la bonne distance. Également des poulies pour courroies GT2 et HTD. Chaque dimension peut suivre un paramètre."
+      "summary": "Des engrenages à développante qui s'impriment et s'engrènent : extérieurs ou en couronne, droits, hélicoïdaux ou à chevrons, avec la roue correspondante à côté, à la bonne distance. Également des poulies pour courroies GT2 et HTD, et des roulements à rouleaux imprimés d'un seul tenant. Chaque dimension peut suivre un paramètre."
     },
     "ja": {
       "name": "歯車",
-      "summary": "印刷してそのままかみ合うインボリュート歯車: 外歯車または内歯車、すぐ歯、はす歯、やまば歯に対応し、相手歯車を正しい中心距離で横に置けます。GT2 と HTD ベルト用のプーリーも作れます。どの寸法もパラメーターに連動できます。"
+      "summary": "印刷してそのままかみ合うインボリュート歯車: 外歯車または内歯車、すぐ歯、はす歯、やまば歯に対応し、相手歯車を正しい中心距離で横に置けます。GT2 と HTD ベルト用のプーリーと、一度に印刷できるローラーベアリングも作れます。どの寸法もパラメーターに連動できます。"
     },
     "zh-CN": {
       "name": "齿轮",
-      "summary": "可打印并能正确啮合的渐开线齿轮:外齿轮或内齿圈,直齿、斜齿或人字齿,配对齿轮可按正确的中心距放在旁边。还可生成 GT2 和 HTD 同步带轮。每个尺寸都可以跟随参数。"
+      "summary": "可打印并能正确啮合的渐开线齿轮:外齿轮或内齿圈,直齿、斜齿或人字齿,配对齿轮可按正确的中心距放在旁边。还可生成 GT2 和 HTD 同步带轮,以及一次打印成型的滚子轴承。每个尺寸都可以跟随参数。"
     }
   }
 }

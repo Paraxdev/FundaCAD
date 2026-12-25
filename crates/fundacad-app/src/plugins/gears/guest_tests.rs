@@ -124,12 +124,14 @@ fn values(more: Value) -> Value {
 #[test]
 fn it_offers_its_tools_and_takes_their_views_without_hover() {
     let (mut l, out) = load();
-    let commands = [("gear", "tool.gear"), ("belt-pulley", "tool.pulley")];
+    let commands = [("gear", "tool.gear"), ("belt-pulley", "tool.pulley"), ("printed-bearing", "tool.bearing")];
     assert_eq!(out.commands, commands.map(|(a, b)| (a.to_owned(), b.to_owned())));
-    assert_eq!(out.views, ["gear", "beltPulley"].map(|t| (t.to_owned(), false)));
+    assert_eq!(out.views, ["gear", "beltPulley", "printedBearing"].map(|t| (t.to_owned(), false)));
     assert_eq!(command(&mut l).tools, ["gear"]);
-    l.on_event(&Event::Command("belt-pulley".into())).unwrap();
-    assert_eq!(l.take_outbox().tools, ["beltPulley"]);
+    for (command, ty) in [("belt-pulley", "beltPulley"), ("printed-bearing", "printedBearing")] {
+        l.on_event(&Event::Command(command.into())).unwrap();
+        assert_eq!(l.take_outbox().tools, [ty]);
+    }
 }
 
 #[test]
@@ -213,6 +215,44 @@ fn a_new_pulley_takes_the_belt_and_bore_clearance_and_not_the_backlash() {
     assert_eq!(start(&mut l, true), want.as_object().cloned());
 }
 
+fn bearing_values(more: Value) -> Value {
+    let mut v = json!({"type": "printedBearing", "bore": 8, "outer": 22, "clearance": 0.2, "boreClearance": 0.2});
+    v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    v
+}
+
+#[test]
+fn a_bearing_reads_out_its_rollers_and_its_hole() {
+    let (mut l, _) = load_running("printedBearing");
+    let out = view(&mut l, "start", "b1", &bearing_values(json!({})), json!({}));
+    assert_eq!(out.panel, Some(("bearing".to_owned(), true)));
+    assert_eq!(panel_of(&mut l, "bearing"), rows(&[("rollers", "12"), ("roller", "3.40 mm"), ("hole", "8.20 mm")]));
+    let more = json!({"outer": "d", "clearance": 0.25, "boreClearance": 0.35});
+    let event =
+        json!({"feature": {"id": "b1", "values": bearing_values(more)}, "params": {"d": 30.0}, "decimalMark": ","});
+    assert_eq!(ui(&mut l, "view", "", "values", event).invalidated.into_iter().collect::<Vec<_>>(), ["bearing"]);
+    assert_eq!(panel_of(&mut l, "bearing"), rows(&[("rollers", "7"), ("roller", "7,30 mm"), ("hole", "8,35 mm")]));
+    view(&mut l, "values", "b1", &bearing_values(json!({"outer": 19})), json!({}));
+    assert_eq!(panel_of(&mut l, "bearing"), [("help".to_owned(), "panel.unbuiltBearing".to_owned())]);
+    let out = view(&mut l, "end", "b1", &bearing_values(json!({})), json!({}));
+    assert_eq!(out.panel, Some(("bearing".to_owned(), false)));
+}
+
+#[test]
+fn a_new_bearing_takes_its_own_clearance_and_the_bores() {
+    let (mut l, _) = load_running("printedBearing");
+    for (key, v) in [("backlash", 0.4), ("beltClearance", 0.15), ("bearingClearance", 0.25), ("boreClearance", 0.3)] {
+        ui(&mut l, "settings", key, "change", json!(v));
+    }
+    let start = |l: &mut Logic, new: bool| {
+        let feature = json!({"id": "b1", "values": bearing_values(json!({}))});
+        ui(l, "view", "", "start", json!({"feature": feature, "params": {}, "first": true, "new": new})).tool_edit
+    };
+    assert_eq!(start(&mut l, false), None);
+    let want = bearing_values(json!({"clearance": 0.25, "boreClearance": 0.3}));
+    assert_eq!(start(&mut l, true), want.as_object().cloned());
+}
+
 #[test]
 fn sizes_that_cannot_be_built_are_said_and_come_back() {
     let (mut l, _) = load();
@@ -258,15 +298,17 @@ fn the_settings_hold_what_was_saved_and_refuse_a_negative_play() {
         let Kind::Column(children) = &tree.kind else { panic!("a column") };
         children.iter().filter(|c| c.field().is_some()).map(|c| c.default.clone()).collect()
     };
-    assert_eq!(held(&mut l), [0.2, 0.1, 0.2].map(|v| Some(json!(v))));
+    assert_eq!(held(&mut l), [0.2, 0.1, 0.2, 0.2].map(|v| Some(json!(v))));
     ui(&mut l, "settings", "boreClearance", "change", json!(0.35));
     ui(&mut l, "settings", "backlash", "change", json!(-0.1));
-    assert_eq!(held(&mut l), [0.2, 0.1, 0.35].map(|v| Some(json!(v))));
+    assert_eq!(held(&mut l), [0.2, 0.1, 0.2, 0.35].map(|v| Some(json!(v))));
 }
 
 #[test]
 fn the_form_starts_with_what_the_geometry_takes_for_a_missing_field() {
-    for (ty, maths, read_there) in [("gear", "gear.rs", 10), ("beltPulley", "pulley.rs", 6)] {
+    for (ty, maths, read_there) in
+        [("gear", "gear.rs", [10, 7]), ("beltPulley", "pulley.rs", [6, 7]), ("printedBearing", "bearing.rs", [6, 4])]
+    {
         let json = std::fs::read_to_string(package().join(format!("ui/{ty}.json"))).unwrap();
         let (tree, meta) = forms::parse(&json).unwrap();
         let kind = forms::build(ty, tree, meta, Strings::read(&package(), "en")).unwrap();
@@ -281,10 +323,11 @@ fn the_form_starts_with_what_the_geometry_takes_for_a_missing_field() {
                 if let Some(read) = doc.split(&format!("f.num(\"{field}\", ")).nth(1) {
                     assert_eq!(read.split(')').next().unwrap().parse::<f64>().unwrap(), n, "{ty} {field}");
                     *count += 1;
+                    break;
                 }
             }
         }
-        assert_eq!(checked, [read_there, 7], "{ty}");
+        assert_eq!(checked, read_there, "{ty}");
     }
 }
 
@@ -297,8 +340,14 @@ fn every_language_has_every_text_the_form_and_panel_use() {
     for l in ["de", "es", "fr", "ja", "zh-CN"] {
         assert_eq!(read(l).keys().collect::<Vec<_>>(), en.keys().collect::<Vec<_>>(), "{l}");
     }
-    let sources = ["ui/gear.json", "ui/beltPulley.json", "logic-rs/src/panel.rs", "logic-rs/src/lib.rs"]
-        .map(|p| std::fs::read_to_string(package().join(p)).unwrap());
+    let sources = [
+        "ui/gear.json",
+        "ui/beltPulley.json",
+        "ui/printedBearing.json",
+        "logic-rs/src/panel.rs",
+        "logic-rs/src/lib.rs",
+    ]
+    .map(|p| std::fs::read_to_string(package().join(p)).unwrap());
     for key in sources.iter().flat_map(|s| s.split('"')) {
         // The settings' labels are put together from their ids.
         if key == "settings.{key}" {

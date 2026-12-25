@@ -1362,6 +1362,30 @@
    },
    "notes": "Always makes new bodies, the gear first and its mate second. The bottom sits on z 0 or on the face, never centered. A pair without shift stands module * (teeth + mateTeeth) / 2 apart, a ring's pinion module * (teeth - mateTeeth) / 2, both divided by cos(helixAngle) when the teeth are not straight. A shifted pair stands a little further apart, so read the distance from the built bodies, and its teeth are a little shorter than on a gear alone. At 20 degrees fewer than 9 teeth come to a point and are refused."
   },
+  "printedBearing": {
+   "summary": "A roller bearing printed in one go: outer ring, inner ring and the rollers they hold (Gears plugin).",
+   "fields": {
+    "bore": "optional Num, shaft diameter in mm, default 8. The hole is cut larger by boreClearance",
+    "outer": "optional Num, outside diameter in mm, default 22. It decides how thick the rollers get",
+    "height": "optional Num, mm along the axis, default 7",
+    "wall": "optional Num, mm each ring is thick, default 1.6",
+    "clearance": "optional Num, mm of air between the rollers and each ring, default 0.2. A clearance the rollers could fall out at is refused, 0.33 is the most for any size",
+    "boreClearance": "optional Num, mm added to the bore's diameter, default 0.2",
+    "face": "optional Selector, ONE face to stand on: a flat face (its center, along its normal) or a round one (its axis, from its lower end). Absent: the origin, along +Z",
+    "offsetX": "optional Num, mm sideways, default 0",
+    "offsetY": "optional Num, mm sideways, default 0",
+    "lift": "optional Num, mm along the axis, default 0",
+    "angle": "optional Num, degrees the bearing is turned about its axis, default 0"
+   },
+   "example": {
+    "id": "pb1",
+    "type": "printedBearing",
+    "bore": 8,
+    "outer": 22,
+    "height": 7
+   },
+   "notes": "Makes three new bodies in this order: outer ring, inner ring, all rollers as one. Never join them, they must stay loose. The bottom sits on z 0 or on the face, never centered. A roller's diameter is (outer - bore) / 2 less twice the wall and twice the clearance, at least 2 mm, and 6 to 200 of them must fit. Print it standing on its flat side, as modeled, without supports. The clearance that comes free depends on the printer, so suggest a test print."
+  },
   "organic": {
    "summary": "A smooth, rounded solid from sized nodes (Node Bodies plugin): each chain of nodes becomes one limb lofted through them, a node on no chain is an ellipsoid, and everything fuses into one body.",
    "fields": {

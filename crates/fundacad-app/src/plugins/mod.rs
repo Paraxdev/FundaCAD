@@ -106,7 +106,7 @@ const NATIVES: &[Native] = &[
 ];
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
-pub const RAIL_TOOLS: &[&str] = &["texture", "node-body", "fasteners", "gear", "belt-pulley"];
+pub const RAIL_TOOLS: &[&str] = &["texture", "node-body", "fasteners", "gear", "belt-pulley", "printed-bearing"];
 
 /// A package command that keeps the id a rail tool or a native command had, so the rail, palette and shortcuts
 /// find it: (plugin id, its command, that id).
@@ -116,6 +116,7 @@ pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[
     ("FundaCAD.Organic", "node-body", "node-body"),
     ("FundaCAD.Gears", "gear", "gear"),
     ("FundaCAD.Gears", "belt-pulley", "belt-pulley"),
+    ("FundaCAD.Gears", "printed-bearing", "printed-bearing"),
     ("FundaCAD.PrintToolbox", "print-teardrop", "print-teardrop"),
     ("FundaCAD.PrintToolbox", "print-roof-bridge", "print-roof-bridge"),
     ("FundaCAD.PrintToolbox", "print-counterbore-bridge", "print-counterbore-bridge"),

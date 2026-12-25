@@ -4,6 +4,9 @@
 wit_bindgen::generate!({ world: "app", path: "../../../crates/fundacad-app/wit" });
 
 #[allow(dead_code)]
+#[path = "../../shared/bearing.rs"]
+mod bearing_maths;
+#[allow(dead_code)]
 #[path = "../../shared/gear.rs"]
 mod maths;
 mod panel;
@@ -21,14 +24,18 @@ use values::Values;
 
 /// (command, its label, the feature type its tool makes, the panel beside its card). The commands keep the rail's
 /// tool ids.
-const TOOLS: [(&str, &str, &str, &str); 2] =
-    [("gear", "tool.gear", "gear", "gear"), ("belt-pulley", "tool.pulley", "beltPulley", "pulley")];
+const TOOLS: [(&str, &str, &str, &str); 3] = [
+    ("gear", "tool.gear", "gear", "gear"),
+    ("belt-pulley", "tool.pulley", "beltPulley", "pulley"),
+    ("printed-bearing", "tool.bearing", "printedBearing", "bearing"),
+];
 
 /// (setting, the field it fills, its default, the feature types that take it).
-const SAVED: [(&str, &str, f64, &[&str]); 3] = [
+const SAVED: [(&str, &str, f64, &[&str]); 4] = [
     ("backlash", "backlash", 0.2, &["gear"]),
     ("beltClearance", "clearance", 0.1, &["beltPulley"]),
-    ("boreClearance", "boreClearance", 0.2, &["gear", "beltPulley"]),
+    ("bearingClearance", "clearance", 0.2, &["printedBearing"]),
+    ("boreClearance", "boreClearance", 0.2, &["gear", "beltPulley", "printedBearing"]),
 ];
 
 #[derive(Default)]
@@ -131,6 +138,7 @@ impl Guest for Gears {
         match surface.as_str() {
             "settings" => settings().to_string(),
             "gear" => STATE.with_borrow(|s| panel::gear(s.running.as_ref()).to_string()),
+            "bearing" => STATE.with_borrow(|s| panel::bearing(s.running.as_ref()).to_string()),
             "pulley" => STATE.with_borrow(|s| panel::pulley(s.running.as_ref()).to_string()),
             _ => String::new(),
         }

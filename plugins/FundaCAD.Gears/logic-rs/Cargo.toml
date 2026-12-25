@@ -1,6 +1,6 @@
 [package]
 name = "gears-logic"
-description = "Gears' logic.wasm: starts the gear and pulley tools, reads their sizes out beside them and keeps the saved clearances"
+description = "Gears' logic.wasm: starts the gear, pulley and bearing tools, reads their sizes out beside them and keeps the saved clearances"
 version = "1.0.0"
 edition = "2021"
 license = "AGPL-3.0-only"

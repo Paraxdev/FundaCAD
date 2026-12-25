@@ -1,6 +1,6 @@
 # Gears
 
-Gears makes gears you can print and run together, and pulleys for toothed belts. A gear can be outer or a ring, with straight, helical or herringbone teeth. It is on by default, under Insert, Gears on the rail.
+Gears makes gears you can print and run together, pulleys for toothed belts, and roller bearings that come off the printer in one go. A gear can be outer or a ring, with straight, helical or herringbone teeth. It is on by default, under Insert, Gears on the rail.
 
 <!-- shot: gear-pair | gear with its mating gear, card and sizes panel open -->
 
@@ -52,6 +52,27 @@ Print a short test pulley before a big part. Printed grooves usually come out na
 
 **Bore**, **Bore clearance**, **Flat depth**, **Place on**, **Turn**, **Offset X**, **Offset Y** and **Lift** work as they do for a gear.
 
+## Making a printed bearing
+
+1. Pick Printed Bearing. It stands at the origin, or on the flat or round face you had picked.
+2. Set Bore to the diameter of your shaft, and Outside diameter and Height to the space you have.
+3. Press Enter to keep it. Esc leaves without it.
+
+You get three bodies: the outer ring, the inner ring and all the rollers. Export them together and do not join them. The rollers sit behind a small lip at both ends of the rings, so they cannot fall out.
+
+The Bearing sizes panel shows how many rollers fit, their diameter and the diameter of the hole that is cut.
+
+Print the bearing lying flat and without supports, since supports between the rollers cannot be taken out. Print one alone before you build it into a big part. When the rollers stay stuck after a firm turn, raise Roller clearance, then put the number that works in the settings.
+
+### Bearing rows
+
+1. **Outside diameter**: the space left between the rings sets how thick the rollers get. They need a diameter of at least 2 mm, and at least 6 of them must fit.
+2. **Ring thickness**: how thick each ring is behind the rollers. Raise it when the bearing is pressed into a tight seat.
+3. **Roller clearance**: the air between the rollers and each ring. More turns more easily and wobbles more. 0.33 mm is the most, and small or low bearings take less, because the rollers would slip past the lip.
+4. **Bore clearance**: what is added to the Bore so the shaft fits.
+
+**Place on**, **Turn**, **Offset X**, **Offset Y** and **Lift** work as they do for a gear.
+
 ## Settings
 
-Open Edit, Preferences, Plugins and click Settings on the Gears row. Backlash, Groove clearance and Bore clearance there are what a new gear or pulley starts with. The ones already in a design keep their own.
+Open Edit, Preferences, Plugins and click Settings on the Gears row. Backlash, Groove clearance, Roller clearance and Bore clearance there are what a new gear, pulley or bearing starts with. The ones already in a design keep their own.

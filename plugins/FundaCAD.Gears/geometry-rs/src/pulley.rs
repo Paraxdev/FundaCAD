@@ -44,7 +44,7 @@ fn solid(p: &Pulley) -> Result<Shape, String> {
 }
 
 /// A profile of radius and height, all the way round.
-fn turned(profile: &[P2]) -> Result<Shape, String> {
+pub fn turned(profile: &[P2]) -> Result<Shape, String> {
     let points: Vec<Vec3> = profile.iter().map(|p| (p.0, 0.0, p.1)).collect();
     kernel::revolve(&kernel::polygon_face(&points)?, (0.0, 0.0, 0.0), Z, 360.0)
 }

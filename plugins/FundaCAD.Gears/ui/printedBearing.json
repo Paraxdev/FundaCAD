@@ -1,0 +1,119 @@
+{
+  "type": "column",
+  "id": "root",
+  "label": "tool.bearing",
+  "form": {
+    "glyph": "gears/bearing",
+    "reopens": true,
+    "standsAlone": true
+  },
+  "children": [
+    {
+      "type": "target",
+      "id": "face",
+      "field": "face",
+      "label": "field.face",
+      "pick": "faces",
+      "min": 0,
+      "max": 1,
+      "empty": "field.face.none",
+      "hint": "field.face.hint"
+    },
+    {
+      "type": "number",
+      "id": "bore",
+      "field": "bore",
+      "label": "field.bore",
+      "kind": "length",
+      "positive": true,
+      "default": 8,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "outer",
+      "field": "outer",
+      "label": "field.outer",
+      "kind": "length",
+      "positive": true,
+      "default": 22,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "height",
+      "field": "height",
+      "label": "field.height",
+      "kind": "length",
+      "positive": true,
+      "default": 7,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "wall",
+      "field": "wall",
+      "label": "field.wall",
+      "kind": "length",
+      "positive": true,
+      "default": 1.6,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "clearance",
+      "field": "clearance",
+      "label": "field.rollerClearance",
+      "kind": "length",
+      "positive": true,
+      "default": 0.2,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "boreClearance",
+      "field": "boreClearance",
+      "label": "field.boreClearance",
+      "kind": "length",
+      "min": 0,
+      "default": 0.2,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "angle",
+      "field": "angle",
+      "label": "field.angle",
+      "kind": "angle",
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "offsetX",
+      "field": "offsetX",
+      "label": "field.offsetX",
+      "kind": "length",
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "offsetY",
+      "field": "offsetY",
+      "label": "field.offsetY",
+      "kind": "length",
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "lift",
+      "field": "lift",
+      "label": "field.lift",
+      "kind": "length",
+      "default": 0,
+      "bindable": true
+    }
+  ]
+}

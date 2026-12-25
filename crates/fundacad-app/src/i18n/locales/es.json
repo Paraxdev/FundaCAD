@@ -696,6 +696,7 @@
   "gamepad.setting.rotateSpeedHint": "Qué tan rápido gira la vista el stick derecho.",
   "gamepad.setting.zoomSpeed": "Velocidad de zoom",
   "gamepad.setting.zoomSpeedHint": "Qué tan rápido hacen zoom los gatillos.",
+  "gears.tool.bearing": "Rodamiento impreso",
   "gears.tool.gear": "Engranaje",
   "gears.tool.pulley": "Polea dentada",
   "geometry.browser.bodyLeft": "{shows, select, yes {{why, select, hidden {{name} oculto} other {{name} ya no está}}, la lista muestra {next}} other {{why, select, hidden {{name} oculto} other {{name} ya no está}}, no queda ningún cuerpo que listar}}",

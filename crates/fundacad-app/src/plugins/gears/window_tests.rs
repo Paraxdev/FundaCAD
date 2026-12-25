@@ -298,7 +298,7 @@ fn switched_off_in_a_config_folder(app: &mut TestAppContext) {
     let offered = |cx: &gpui::App| {
         let all = crate::commands::available(cx);
         let has = |id: &str| all.iter().any(|c| c.id == id);
-        assert_eq!(has("gear"), has("belt-pulley"));
+        assert!([has("belt-pulley"), has("printed-bearing")].iter().all(|o| *o == has("gear")));
         has("gear")
     };
     run("gear", cx);

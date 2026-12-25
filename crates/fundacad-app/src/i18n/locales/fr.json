@@ -696,6 +696,7 @@
   "gamepad.setting.rotateSpeedHint": "À quelle vitesse le stick droit fait pivoter la vue.",
   "gamepad.setting.zoomSpeed": "Vitesse de zoom",
   "gamepad.setting.zoomSpeedHint": "À quelle vitesse les gâchettes zooment.",
+  "gears.tool.bearing": "Roulement imprimé",
   "gears.tool.gear": "Engrenage",
   "gears.tool.pulley": "Poulie crantée",
   "geometry.browser.bodyLeft": "{shows, select, yes {{why, select, hidden {{name} masqué} other {{name} a disparu}}, la liste montre {next}} other {{why, select, hidden {{name} masqué} other {{name} a disparu}}, plus aucun corps à lister}}",

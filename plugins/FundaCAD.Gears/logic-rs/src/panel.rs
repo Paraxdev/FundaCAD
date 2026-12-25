@@ -2,6 +2,7 @@
 
 use serde_json::{json, Value};
 
+use crate::bearing_maths::Bearing;
 use crate::maths::{self, Options, Wheel};
 use crate::pulley_maths::Pulley;
 use crate::values::Values;
@@ -70,4 +71,21 @@ pub fn pulley(values: Option<&Values>) -> Value {
         }
     };
     json!({"type": "column", "id": "root", "label": "panel.titlePulley", "children": [shown]})
+}
+
+pub fn bearing(values: Option<&Values>) -> Value {
+    let mark = values.map_or(".", |v| v.mark.as_str());
+    let row = |label: &str, v: f64| json!({"label": label, "value": mm(v, mark)});
+    let shown = match values.and_then(|v| Bearing::read(v).ok()) {
+        None => json!({"type": "help", "id": "unbuilt", "text": "panel.unbuiltBearing", "tone": "dim"}),
+        Some(b) => {
+            let rows = vec![
+                json!({"label": "panel.rollers", "value": b.count.to_string()}),
+                row("panel.roller", 2.0 * b.roller),
+                row("panel.hole", 2.0 * b.hole),
+            ];
+            json!({"type": "summary", "id": "bearing", "rows": rows})
+        }
+    };
+    json!({"type": "column", "id": "root", "label": "panel.titleBearing", "children": [shown]})
 }
