@@ -1070,6 +1070,9 @@ impl Viewport {
                     self.build_seen.built = self.build_seen.built.max(Some(mesh.revision));
                     self.build_settled(mesh.revision, mesh.computed_all);
                     self.issues = issues::of_result(&mesh.result);
+                    if let Some(id) = self.depth_pending(mesh.revision) {
+                        self.issues.retain(|i| i.feature_id != id);
+                    }
                     latest = Some(mesh);
                 }
                 Event::Failed { message, feature_id, revision } => {
@@ -1080,11 +1083,13 @@ impl Viewport {
                     self.reach = self.reach.take().and_then(|mut r| r.failed(revision).then_some(r));
                     self.carry.landing = None;
                     self.blend_reply(revision, None, cx);
-                    log::warn!("{message}");
-                    if let Some(id) = &feature_id {
-                        issues::failed(&mut self.issues, id, &message);
+                    if feature_id.is_none() || feature_id != self.depth_pending(revision) {
+                        log::warn!("{message}");
+                        if let Some(id) = &feature_id {
+                            issues::failed(&mut self.issues, id, &message);
+                        }
+                        self.message = Some(message);
                     }
-                    self.message = Some(message);
                     if self.push.as_ref().is_some_and(|p| p.released) {
                         self.push = None;
                     }

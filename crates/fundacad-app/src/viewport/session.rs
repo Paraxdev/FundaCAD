@@ -249,15 +249,27 @@ impl Viewport {
 
     /// Whether the running tool is a push or an extrude by a plain distance that is still zero, which builds nothing.
     fn zero_depth(&self) -> bool {
-        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return false };
-        let Some(f) = tools::feature(doc, &tool.feature) else { return false };
+        self.plain_depth().is_some_and(|d| d.abs() < 1e-3)
+    }
+
+    /// The step this run added when its depth is still zero, or could have been in the build of `revision`. It has no
+    /// error to show for that.
+    pub(super) fn depth_pending(&self, revision: u64) -> Option<String> {
+        self.plain_depth()?;
+        let (tool, session) = (self.tool.as_ref()?, self.session.as_ref()?);
+        let added = tools::feature(&tool.before, &tool.feature).is_none();
+        (added && (self.zero_depth() || revision < session.sent)).then(|| tool.feature.clone())
+    }
+
+    fn plain_depth(&self) -> Option<f64> {
+        let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
+        let f = tools::feature(doc, &tool.feature)?;
         let plain = match f["type"].as_str() {
             Some("extrude") => f["endType"].as_str().is_none_or(|e| e == "distance"),
             Some("press-pull") => ["upTo", "upToPlane", "upToPoint"].iter().all(|k| f[*k].is_null()),
             _ => false,
         };
-        let zero = f["distance"].as_f64().is_some_and(|d| d.abs() < 1e-3);
-        plain && zero && tool.missing(doc).is_none()
+        f["distance"].as_f64().filter(|_| plain && tool.missing(doc).is_none())
     }
 
     /// Runs `f` on the tool and a copy of the document, and sends the copy on when it changed.
