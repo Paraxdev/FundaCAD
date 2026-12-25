@@ -1,3 +1,7 @@
+#[cfg(test)]
+#[path = "accel_tests.rs"]
+mod tests;
+
 use crate::bvh::{self, Bvh};
 use crate::scene::{Accel, Instance, Mesh};
 
@@ -22,7 +26,7 @@ impl Accel for GpuAccel {
         if !self.hw {
             return GpuBlas::Sw(bvh::build(&mesh.positions, &mesh.indices));
         }
-        let verts: Vec<f32> = mesh.positions.iter().flat_map(|p| [p[0], p[1], p[2], 0.0]).collect();
+        let verts = blas_vertices(&mesh.positions);
         let usage = wgpu::BufferUsages::BLAS_INPUT | wgpu::BufferUsages::COPY_DST;
         let vb = buffer(&self.device, &self.queue, bytes(&verts), usage);
         let ib = buffer(&self.device, &self.queue, bytes(&mesh.indices), usage);
@@ -65,6 +69,12 @@ impl Accel for GpuAccel {
             self.tlas = Some(make_tlas(&self.device, &self.queue, instances));
         }
     }
+}
+
+/// Note: wgpu gives Vulkan the vertex count as maxVertex, which is the last vertex's index, so the last one is there
+/// twice for a driver that reads up to it.
+fn blas_vertices(positions: &[[f32; 3]]) -> Vec<f32> {
+    positions.iter().chain(positions.last()).flat_map(|p| [p[0], p[1], p[2], 0.0]).collect()
 }
 
 pub(super) fn make_tlas(device: &wgpu::Device, queue: &wgpu::Queue, instances: &[Instance<'_, GpuBlas>]) -> wgpu::Tlas {
