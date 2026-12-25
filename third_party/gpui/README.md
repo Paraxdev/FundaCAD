@@ -24,7 +24,7 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre-wgpu | src/shaders_webgl.wgsl | the `Shadow` record read is 32 words, with `caster_bounds` |
 | gpui-pre-wgpu | src/wgpu_renderer.rs | a renderer can draw on a `CAMetalLayer` (`new_on_layer`, `recover_on_layer`); on macOS a transparent window also takes the premultiplied alpha mode's post multiplied sibling, the only one Metal has, and text keeps the coverage Core Graphics gives it, without gamma or contrast correction |
 | gpui-pre-wgpu | src/wgpu_context.rs | macOS uses the Metal backend |
-| gpui-pre-wgpu | src/wgpu_context.rs | an instance with OpenGL is never dropped on Windows, its thread's exit can deadlock the driver with a Vulkan device being made |
+| gpui-pre-wgpu | src/wgpu_context.rs | Windows keeps one instance for the process and never drops it, the exit of its OpenGL thread can deadlock the driver with a Vulkan device being made. A recovery that fails 10 times in a row gets a new one, at most 3 times |
 | gpui-pre-macos | Cargo.toml | depends on gpui-pre-wgpu; `test-support` turns on its readback |
 | gpui-pre-macos | src/mac_renderer.rs | new: windows draw through gpui-pre-wgpu on Metal, `FUNDA_GPUI_RENDERER=metal` keeps the old Metal renderer |
 | gpui-pre-macos | src/window.rs | uses `MacRenderer`; a wgpu window is paced by `CVDisplayLink`, as `CAMetalDisplayLink` cannot be combined with the `nextDrawable` wgpu calls, and draws a frame again that the layer had no drawable for |
