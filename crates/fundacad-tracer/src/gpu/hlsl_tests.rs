@@ -60,7 +60,7 @@ const ALL: Extras = Extras { rich: true, pictures: true, wear: true };
 fn the_software_kernels_compile_for_dx12_fxc() {
     let resolve = include_str!("../resolve.wgsl");
     let glow = format!("{resolve}\n{}", include_str!("../resolve_bloom.wgsl"));
-    let funda = include_str!("../funda.wgsl");
+    let funda = crate::funda::source(false);
     for (name, src, entry) in [
         ("trace", trace_source(Path::Software, false, Extras::default()), "main"),
         ("trace-rich", trace_source(Path::Software, false, RICH_ONLY), "main"),
@@ -83,10 +83,10 @@ fn the_software_kernels_compile_for_dx12_fxc() {
         ("cpu-photons", trace_source(Path::Software, true, RICH_ONLY), "photons"),
         ("resolve", resolve.to_string(), "main"),
         ("glow", glow, "main_bloom"),
-        ("funda-prep", funda.into(), "prep"),
-        ("funda-firefly", funda.into(), "firefly"),
-        ("funda-atrous", funda.into(), "atrous"),
-        ("funda-compose", funda.into(), "compose"),
+        ("funda-prep", funda.clone(), "prep"),
+        ("funda-firefly", funda.clone(), "firefly"),
+        ("funda-atrous", funda.clone(), "atrous"),
+        ("funda-compose", funda, "compose"),
     ] {
         fxc_compiles(&to_hlsl(&src, hlsl::ShaderModel::V5_1), entry, name);
     }
@@ -99,4 +99,10 @@ fn the_ray_query_kernel_writes_hlsl() {
         let src = trace_source(Path::RayQuery, false, extras);
         assert!(to_hlsl(&src, hlsl::ShaderModel::V6_5).contains("RayQuery"));
     }
+}
+
+#[test]
+fn the_half_float_denoise_writes_hlsl() {
+    let out = to_hlsl(&crate::funda::source(true), hlsl::ShaderModel::V6_2);
+    assert!(out.contains("half4") || out.contains("float16_t4") || out.contains("vector<half, 4>"), "no half floats");
 }

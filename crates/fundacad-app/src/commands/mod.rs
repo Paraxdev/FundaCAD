@@ -96,6 +96,12 @@ struct Registry {
 
 impl Global for Registry {}
 
+impl Command {
+    pub fn english(&self) -> SharedString {
+        self.source.english()
+    }
+}
+
 fn registry(cx: &mut App) -> &mut Registry {
     cx.default_global::<Registry>()
 }
@@ -223,9 +229,20 @@ pub fn as_keyed<R>(f: impl FnOnce() -> R) -> R {
     out
 }
 
-/// For the window root's `on_action`, which only the key bindings dispatch.
+/// For the window root's `on_action`, which the key bindings and the macOS menu bar dispatch.
 pub fn on_run(action: &Run, window: &mut Window, cx: &mut App) {
+    if held_back(action, window, cx) {
+        return;
+    }
     as_keyed(|| run(&action.0, window, cx));
+}
+
+/// Whether an open dialog holds this command back. The macOS menu bar never asks the keymap, so its picks and their
+/// keys come through where a binding's predicate would have stopped them.
+fn held_back(action: &Run, window: &Window, cx: &App) -> bool {
+    let stack = window.context_stack();
+    let reaches = |b: &KeyBinding| b.predicate().is_none_or(|p| p.depth_of(&stack).is_some());
+    stack.iter().any(|c| c.contains(MODAL)) && !cx.key_bindings().borrow().bindings_for_action(action).any(reaches)
 }
 
 pub fn mode(cx: &App) -> Mode {

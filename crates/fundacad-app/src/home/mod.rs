@@ -5,6 +5,8 @@ mod background_tests;
 #[cfg(test)]
 mod folders_tests;
 #[cfg(test)]
+mod keys_tests;
+#[cfg(test)]
 mod list_tests;
 #[cfg(test)]
 #[path = "recent_examples_tests.rs"]
@@ -47,7 +49,7 @@ use crate::theme::{
     S_4, S_5, W_SEMIBOLD,
 };
 use crate::ui::controls::CHECK_R;
-use crate::ui::{icon, icon_button, solid_card, text};
+use crate::ui::{follow_language, icon, icon_button, reach, solid_card, text};
 
 const SIDE_W: f32 = 220.;
 const CARD_W: f32 = 200.;
@@ -104,6 +106,8 @@ struct State {
     claim: bool,
     /// Made on the first frame Home shows and dropped when it closes, so each opening starts with an empty search.
     search: Option<(Entity<InputState>, Subscription)>,
+    /// The language the search field's placeholder reads in.
+    search_language: String,
     sort: Sort,
     /// The folder shown, None for the recent files.
     folder: Option<PathBuf>,
@@ -117,8 +121,12 @@ struct State {
     news_timer: Option<Task<()>>,
     pictures: thumbs::Shown<Arc<Image>>,
     drawer: Option<drawer::Drawer>,
+    /// The document whose drawer just closed, its Versions button takes the keys at the next draw.
+    drawer_closed: Option<PathBuf>,
     /// Files that failed to open this run, badged on their cards.
     unreadable: HashSet<PathBuf>,
+    /// Follows the card Tab reaches.
+    scroll: ScrollHandle,
 }
 
 impl Global for State {}
@@ -136,6 +144,7 @@ pub fn init(cx: &mut App, shown: bool) {
         focus,
         claim: shown,
         search: None,
+        search_language: String::new(),
         sort,
         folder: None,
         listings: HashMap::new(),
@@ -145,7 +154,9 @@ pub fn init(cx: &mut App, shown: bool) {
         news_timer: None,
         pictures: Default::default(),
         drawer: None,
+        drawer_closed: None,
         unreadable: HashSet::new(),
+        scroll: ScrollHandle::new(),
     });
     // Home's own context is deeper than the workspace's, so these win over Find and the Cancel command.
     cx.bind_keys([
@@ -161,6 +172,11 @@ pub fn init(cx: &mut App, shown: bool) {
 
 pub fn is_shown(cx: &App) -> bool {
     cx.try_global::<State>().is_some_and(|s| s.shown)
+}
+
+/// What takes the keys when the focused control goes away, None while Home is closed.
+pub fn focus(cx: &App) -> Option<FocusHandle> {
+    cx.try_global::<State>().filter(|s| s.shown).map(|s| s.focus.clone())
 }
 
 /// The folder Home shows, None while Home is closed or shows the recent files.
@@ -220,23 +236,60 @@ pub fn set(cx: &mut App, shown: bool) {
             s.folder = None;
             s.news_timer = None;
             s.drawer = None;
+            s.drawer_closed = None;
         }
     }
     cx.refresh_windows();
 }
 
 fn search_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
-    if let Some((input, _)) = &cx.global::<State>().search {
-        return input.clone();
+    let state = cx.global::<State>();
+    if let Some((input, _)) = &state.search {
+        let (input, shown) = (input.clone(), state.search_language.clone());
+        if let Some(now) = follow_language(&input, &shown, "home.search", window, cx) {
+            cx.global_mut::<State>().search_language = now;
+        }
+        return input;
     }
     let input = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("home.search")));
-    let sub = cx.subscribe(&input, |_, e: &InputEvent, cx| {
-        if matches!(e, InputEvent::Change) {
-            cx.refresh_windows();
-        }
+    let sub = window.subscribe(&input, cx, |_, e: &InputEvent, window, cx| match e {
+        InputEvent::Change => cx.refresh_windows(),
+        InputEvent::PressEnter { .. } => open_first_match(window, cx),
+        _ => {}
     });
-    cx.global_mut::<State>().search = Some((input.clone(), sub));
+    let state = cx.global_mut::<State>();
+    state.search = Some((input.clone(), sub));
+    state.search_language = i18n::language();
     input
+}
+
+/// The documents of the folder shown, or the recent ones, and the sort they are drawn in.
+fn documents(cx: &App) -> (Vec<Entry>, Sort) {
+    let state = cx.global::<State>();
+    let recents = recent::list(cx);
+    match state.folder.as_ref().map(|d| state.listings.get(d)) {
+        None => {
+            let stat = |p: &Path| std::fs::metadata(p).ok().as_ref().and_then(list::mtime_ms);
+            (list::recent_entries(&recents, stat), state.sort)
+        }
+        Some(Some(Ok(l))) => (folders::folder_entries(&l.files, &recents), state.sort.in_folder()),
+        Some(_) => (Vec::new(), state.sort.in_folder()),
+    }
+}
+
+/// Enter in the search box: the first document card, or the first example when no document matches.
+fn open_first_match(window: &mut Window, cx: &mut App) {
+    let query = query(cx);
+    if cx.global::<State>().drawer.is_some() || query.trim().is_empty() {
+        return;
+    }
+    let (all, sort) = documents(cx);
+    if let Some(e) = list::sort(list::filter(all, &query), sort).into_iter().next() {
+        return open_path(e.path, window, cx);
+    }
+    if let Some(doc) = matching_examples(&query).into_iter().find_map(|i| example_doc(&EXAMPLES[i])) {
+        start_example(doc, window, cx);
+    }
 }
 
 fn query(cx: &App) -> String {
@@ -448,31 +501,27 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     let search = search_input(window, cx);
     let state = cx.global::<State>();
     let focus = state.focus.clone();
-    let sort = state.sort;
+    let scroll_handle = state.scroll.clone();
     time_news(cx);
     let state = cx.global::<State>();
     let (news, welcome_hidden) = (state.news, state.welcome_hidden);
     let folder = state.folder.clone();
     let listing = folder.as_ref().map(|d| state.listings.get(d).cloned());
     let query = query(cx);
-    let recents = recent::list(cx);
     let saved = folders::get();
-    let (all, shown_sort) = match &listing {
-        None => {
-            let stat = |p: &Path| std::fs::metadata(p).ok().as_ref().and_then(list::mtime_ms);
-            (list::recent_entries(&recents, stat), sort)
-        }
-        Some(Some(Ok(l))) => (folders::folder_entries(&l.files, &recents), sort.in_folder()),
-        Some(_) => (Vec::new(), sort.in_folder()),
-    };
-    let fresh = folder.is_none() && all.is_empty();
+    let (all, shown_sort) = documents(cx);
     let has_docs = !all.is_empty();
+    let fresh = folder.is_none() && !has_docs;
     let searchable = shows_tools(has_docs, !saved.is_empty());
     let state = cx.global_mut::<State>();
     state.searchable = searchable;
     let claim = std::mem::take(&mut state.claim);
+    let drawer_claim = state.drawer.as_mut().is_some_and(|d| std::mem::take(&mut d.claim));
+    let drawer_closed = state.drawer_closed.take().filter(|_| focus.is_focused(window));
     let search_focused = search.focus_handle(cx).is_focused(window);
-    if searchable && claim {
+    if drawer_claim {
+        window.focus(&focus, cx);
+    } else if searchable && claim {
         search.update(cx, |s, cx| s.focus(window, cx));
     } else if !searchable && (claim || search_focused) {
         window.focus(&focus, cx);
@@ -488,6 +537,7 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
         .overflow_y_scroll()
         .flex()
         .flex_col()
+        .track_scroll(&scroll_handle)
         .when(news, |d| d.child(news_card(t)))
         .when(fresh && query.is_empty() && !welcome_hidden, |d| d.child(welcome_block(t)));
     let shown_examples = matching_examples(&query);
@@ -502,7 +552,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             let unreadable = cx.global::<State>().unreadable.clone();
             let cards = entries.iter().zip(pics).enumerate().map(|(i, (e, pic))| {
                 let b = badge(here.as_deref() == Some(e.path.as_path()), e.missing, unreadable.contains(&e.path));
-                doc_card(t, i, e, pic, now, in_folder, b)
+                let place = CardPlace { in_folder, badge: b, keys: drawer_closed.as_ref() == Some(&e.path) };
+                doc_card(t, i, e, pic, now, place)
             });
             scroll = scroll.child(grid().children(cards));
         } else if has_docs {
@@ -542,18 +593,26 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
                 .child(new_strip(t))
                 .child(div().flex_1())
                 .when(!drawer_open, |d| {
-                    d.child(
+                    d.child(reach::reached(
+                        "home-close",
                         icon_button(t, "home-close", "close", 28., 15., t.text_dim).on_click(|_, _, cx| set(cx, false)),
-                    )
+                    ))
                 }),
         )
         .when(searchable, |d| d.child(tools(t, &search, shown_sort, in_folder)))
         .when(truncated, |d| d.child(empty_line(t, tr!("home.folder.truncated", n = folders::MAX_LISTED)).py(px(S_1))))
-        .child(scroll)
+        .child(reach::pane(&scroll_handle, scroll))
         .child(foot(t));
 
     let mut context = KeyContext::default();
     context.add(CONTEXT);
+    context.add(reach::OWNS_TAB);
+    let tab_root = focus.clone();
+    // The open drawer covers these, so Tab does not walk what it hides.
+    let reachable = |child: Div| match drawer_open {
+        true => child.into_any_element(),
+        false => reach::dialog(&focus, child).into_any_element(),
+    };
     Some(
         div()
             .id("home")
@@ -563,11 +622,23 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             .key_context(context)
             .on_action(|_: &FocusSearch, window, cx| focus_search(window, cx))
             .on_action(|_: &Back, window, cx| back(window, cx))
+            // Home covers the document, whose edits would change unseen.
+            .on_action(|a: &crate::commands::Run, _, cx| {
+                if !matches!(a.0.as_ref(), "undo" | "redo") {
+                    cx.propagate();
+                }
+            })
+            .on_key_down(move |e, window, cx| {
+                if let Some(back) = reach::tab(e) {
+                    cx.stop_propagation();
+                    reach::step(Some(&tab_root), back, window, cx);
+                }
+            })
             .occlude()
             .flex()
             .child(backdrop(t))
-            .child(side(t, &saved, folder.as_deref()))
-            .child(main)
+            .child(reachable(side(t, &saved, folder.as_deref())))
+            .child(reachable(main))
             .children(drawer::view(t, cx, now)),
     )
 }
@@ -579,7 +650,16 @@ pub fn shows_tools(has_docs: bool, has_folders: bool) -> bool {
 
 /// The indexes of the examples whose name matches the search.
 pub fn matching_examples(query: &str) -> Vec<usize> {
-    (0..EXAMPLES.len()).filter(|&i| list::matches_query(&EXAMPLES[i].line("name"), query)).collect()
+    examples_named(&i18n::current(), query)
+}
+
+/// Matched by the name in `catalog`'s language or the English one.
+fn examples_named(catalog: &i18n::Catalog, query: &str) -> Vec<usize> {
+    let hit = |i: &usize| {
+        let key = format!("home.example.{}.name", EXAMPLES[*i].key);
+        list::matches_query(&catalog.text(&key, &[]), query) || list::matches_query(&i18n::english(&key, &[]), query)
+    };
+    (0..EXAMPLES.len()).filter(hit).collect()
 }
 
 fn field(t: &Theme) -> Div {
@@ -639,6 +719,7 @@ fn tools(t: &Theme, search: &Entity<InputState>, sort: Sort, in_folder: bool) ->
                 .collect();
             crate::overlay::open_menu(window, cx, e.position(), rows);
         });
+    let sort_el = reach::reached("home-sort", sort_el);
     div().flex().items_center().gap(px(S_3)).mx(px(S_5)).mb(px(S_2)).p(px(S_2)).child(search).child(sort_el)
 }
 
@@ -666,16 +747,20 @@ fn welcome_block(t: &Theme) -> Div {
             div()
                 .flex()
                 .gap(px(S_2))
-                .child(
+                .child(reach::reached(
+                    "home-welcome-manual",
                     button(t, "home-welcome-manual", i18n::t("home.welcome.manual"), false, true)
                         .on_click(run("manual")),
-                )
-                .child(button(t, "home-welcome-hide", i18n::t("home.welcome.hide"), false, true).on_click(
-                    |_, _, cx| {
-                        welcome::close();
-                        cx.global_mut::<State>().welcome_hidden = true;
-                        cx.refresh_windows();
-                    },
+                ))
+                .child(reach::reached(
+                    "home-welcome-hide",
+                    button(t, "home-welcome-hide", i18n::t("home.welcome.hide"), false, true)
+                        .debug_selector(|| "home-welcome-hide".into())
+                        .on_click(|_, _, cx| {
+                            welcome::close();
+                            cx.global_mut::<State>().welcome_hidden = true;
+                            cx.refresh_windows();
+                        }),
                 )),
         )
 }
@@ -707,14 +792,17 @@ fn news_card(t: &Theme) -> Div {
                 .flex()
                 .justify_end()
                 .gap(px(S_2))
-                .child(
+                .child(reach::reached(
+                    "home-news-all",
                     button(t, "home-news-all", i18n::t("home.news.all"), false, true)
                         .on_click(|_, _, cx| cx.open_url(welcome::RELEASES_URL)),
-                )
-                .child(
+                ))
+                .child(reach::reached(
+                    "home-news-hide",
                     button(t, "home-news-hide", i18n::t("home.news.hide"), false, true)
+                        .debug_selector(|| "home-news-hide".into())
                         .on_click(|_, _, cx| hide_news(cx)),
-                ),
+                )),
         )
 }
 
@@ -764,8 +852,8 @@ fn foot(t: &Theme) -> Div {
             .py(px(S_2))
             .rounded(px(R_PILL))
             .bg(t.float_bg_solid)
-            .child(startup)
-            .child(report),
+            .child(reach::reached("home-startup", startup))
+            .child(reach::reached("home-report", report)),
     )
 }
 
@@ -777,8 +865,10 @@ fn nav_row(t: &Theme, id: impl Into<ElementId>, glyph: &str, label: String, acti
     let id = id.into();
     let ink = if active { t.accent_hot } else { t.text };
     let (hover, wash) = (t.hover_wash, t.accent_wash);
+    let tag = id.clone();
     let el = text(t, FS_SMALL)
         .id(id.clone())
+        .debug_selector(move || tag.to_string())
         .flex()
         .items_center()
         .gap(px(S_2))
@@ -803,23 +893,27 @@ fn nav_heading(t: &Theme, key: &str) -> Div {
 fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
     let recent_row = nav_row(t, "home-nav-recent", "history", i18n::t("home.nav.recent"), shown.is_none())
         .on_click(|_, _, cx| show_folder(cx, None));
+    let recent_row = reach::reached("home-nav-recent", recent_row);
     let folder_rows = saved.iter().enumerate().map(|(i, f)| {
         let (open, menu, tip) = (f.path.clone(), f.path.clone(), f.path.display().to_string());
-        nav_row(t, ("home-nav-folder", i), "open", folders::folder_name(&f.path), shown == Some(f.path.as_path()))
-            .tooltip(crate::ui::tooltip::text(tip))
-            .on_click(move |_, _, cx| show_folder(cx, Some(open.clone())))
-            .on_mouse_down(MouseButton::Right, move |e, window, cx| {
-                use crate::overlay::{MenuItem, MenuRow};
-                let dir = menu.clone();
-                let rows = vec![MenuRow::Item(MenuItem::call(i18n::t("home.folderMenu.remove"), move |_, cx| {
-                    remove_folder(cx, &dir)
-                }))];
-                crate::overlay::open_menu(window, cx, e.position, rows);
-                cx.stop_propagation();
-            })
+        let row =
+            nav_row(t, ("home-nav-folder", i), "open", folders::folder_name(&f.path), shown == Some(f.path.as_path()))
+                .tooltip(crate::ui::tooltip::text(tip))
+                .on_click(move |_, _, cx| show_folder(cx, Some(open.clone())))
+                .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                    use crate::overlay::{MenuItem, MenuRow};
+                    let dir = menu.clone();
+                    let rows = vec![MenuRow::Item(MenuItem::call(i18n::t("home.folderMenu.remove"), move |_, cx| {
+                        remove_folder(cx, &dir)
+                    }))];
+                    crate::overlay::open_menu(window, cx, e.position, rows);
+                    cx.stop_propagation();
+                });
+        reach::reached(("home-nav-folder", i), row)
     });
     let add_row =
         nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false).on_click(|_, _, cx| add_folder(cx));
+    let add_row = reach::reached("home-nav-add", add_row);
     solid_card(t)
         .bg(t.float_bg_solid)
         .w(px(SIDE_W))
@@ -845,6 +939,9 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
                 .gap(px(S_0))
                 .min_h_0()
                 .overflow_y_scroll()
+                // Room for the focus outline, which the scroll would clip.
+                .p(px(S_1))
+                .m(-px(S_1))
                 .child(nav_heading(t, "home.documents"))
                 .child(recent_row)
                 .child(nav_heading(t, "home.nav.folders").mt(px(S_3)))
@@ -881,11 +978,15 @@ fn new_strip(t: &Theme) -> Div {
     div()
         .flex()
         .gap(px(S_3))
-        .child(tile("home-new", "plus", i18n::t("home.new.blank"), None).on_click(run("new")))
-        .child(
+        .child(reach::reached(
+            "home-new",
+            tile("home-new", "plus", i18n::t("home.new.blank"), None).on_click(run("new")),
+        ))
+        .child(reach::reached(
+            "home-open",
             tile("home-open", "open", i18n::t("home.new.open"), Some(i18n::t("home.new.takesDocumentsStl")))
                 .on_click(run("open")),
-        )
+        ))
 }
 
 fn section(t: &Theme, label: String) -> Div {
@@ -906,8 +1007,10 @@ fn grid() -> Div {
 /// A tile of glass that does not blur, Home scrolls and a blurred patch would not follow the clip.
 fn card(t: &Theme, id: impl Into<ElementId>) -> Transition<Stateful<Div>> {
     let id = id.into();
+    let tag = id.clone();
     let el = div()
         .id(id.clone())
+        .debug_selector(move || tag.to_string())
         .flex()
         .flex_col()
         .flex_none()
@@ -956,22 +1059,22 @@ fn card_line(t: &Theme, fs: f32) -> Div {
     }
 }
 
-fn doc_card(
-    t: &Theme,
-    i: usize,
-    e: &Entry,
-    pic: Option<Arc<Image>>,
-    now: u64,
+struct CardPlace {
     in_folder: bool,
     badge: Option<&'static str>,
-) -> Transition<Stateful<Div>> {
+    /// Its Versions button takes the keys.
+    keys: bool,
+}
+
+fn doc_card(t: &Theme, i: usize, e: &Entry, pic: Option<Arc<Image>>, now: u64, place: CardPlace) -> impl IntoElement {
+    let CardPlace { in_folder, badge, keys } = place;
     let missing = e.missing;
     let path = e.path.clone();
     let menu_path = e.path.clone();
     let (drawer_path, drawer_name, menu_name) = (e.path.clone(), e.name.clone(), e.name.clone());
     let tip = e.path.display().to_string();
     let when = card_when(now, e.opened_at, e.edited_at);
-    card(t, ("home-doc", i))
+    let el = card(t, ("home-doc", i))
         .w(px(CARD_W))
         .when(missing, |d| d.opacity(0.55))
         .tooltip(crate::ui::tooltip::text(tip))
@@ -1011,16 +1114,22 @@ fn doc_card(
                     .opacity(0.5)
                     .group_hover(CARD_GROUP, |s| s.opacity(1.))
                     .child(
-                        icon_button(t, ("home-doc-versions", i), "versions", 26., 14., t.text)
-                            .bg(t.float_bg_solid)
-                            .tooltip(crate::ui::tooltip::text(i18n::t("home.card.versions")))
-                            .on_click(move |_, _, cx| {
-                                cx.stop_propagation();
-                                drawer::show(cx, drawer_path.clone(), drawer_name.clone(), false);
-                            }),
+                        reach::reached(
+                            ("home-doc-versions", i),
+                            icon_button(t, ("home-doc-versions", i), "versions", 26., 14., t.text)
+                                .debug_selector(move || format!("home-doc-versions-{i}"))
+                                .bg(t.float_bg_solid)
+                                .tooltip(crate::ui::tooltip::text(i18n::t("home.card.versions")))
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    drawer::show(cx, drawer_path.clone(), drawer_name.clone(), false);
+                                }),
+                        )
+                        .claim(keys),
                     ),
             )
-        })
+        });
+    reach::reached(("home-doc", i), el)
 }
 
 const CARD_GROUP: &str = "home-card";
@@ -1061,7 +1170,7 @@ fn examples(t: &Theme, shown: &[usize]) -> Div {
         let ex = &EXAMPLES[i];
         let ready = ex.text.is_some();
         let hint = ex.line("hint");
-        card(t, ex.id)
+        let el = card(t, ex.id)
             .w(px(CARD_W))
             .when(!ready, |d| d.opacity(0.55).cursor_default())
             .tooltip(crate::ui::tooltip::text(hint))
@@ -1074,6 +1183,11 @@ fn examples(t: &Theme, shown: &[usize]) -> Div {
                         start_example(doc, window, cx);
                     }
                 })
-            })
+            });
+        if ready {
+            reach::reached(ex.id, el).into_any_element()
+        } else {
+            el.into_any_element()
+        }
     }))
 }

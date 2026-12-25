@@ -83,3 +83,16 @@ fn the_picture_fades_in() {
     assert!((s.opacity(160.0) - 0.5).abs() < 1e-6);
     assert_eq!(s.opacity(1000.0), 1.0);
 }
+
+#[test]
+fn a_trace_prepares_from_a_missing_kernel_to_its_first_sample() {
+    let mut p = Preparing::default();
+    let (none, plain, both) = ([false; 2], [true, false], [true; 2]);
+    assert!(!p.step(1, &none, 1, false), "no tracer yet");
+    assert!(!p.step(1, &plain, 0, false), "the plain kernel is there");
+    assert!(p.step(2, &plain, 1, false));
+    assert!(p.step(2, &both, 1, false), "built, no sample yet");
+    assert!(!p.step(2, &both, 1, true));
+    assert!(!p.step(3, &both, 1, false), "built once");
+    assert!(!p.step(4, &plain, 1, true), "a picture under way holds the new bodies back");
+}

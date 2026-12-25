@@ -10,6 +10,8 @@ mod pipelines;
 mod prof;
 pub use prof::wanted as profiling;
 mod upload;
+pub use pipelines::KERNELS;
+pub use upload::kernel_of;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,6 +44,12 @@ pub struct TracerOptions {
     pub software: bool,
     /// Only the system's software adapter (WARP, llvmpipe), on the software path.
     pub cpu: bool,
+    /// Only adapters with this in their name, for benches and tests.
+    pub adapter: Option<&'static str>,
+    /// Copies uploads through staging buffers even where the GPU shares the CPU's memory.
+    pub staged: bool,
+    /// Keeps the denoise in full floats even where the GPU has half ones.
+    pub full: bool,
 }
 
 impl Default for TracerOptions {
@@ -52,6 +60,9 @@ impl Default for TracerOptions {
             backends: wgpu::Backends::VULKAN | wgpu::Backends::DX12 | wgpu::Backends::METAL,
             software: false,
             cpu: false,
+            adapter: None,
+            staged: false,
+            full: false,
         }
     }
 }
@@ -180,6 +191,19 @@ pub struct Look {
     pub ground: Option<Ground>,
     /// Scene lights, sampled beside the discs and the map.
     pub lamps: crate::lamps::Lamps,
+    /// Which run of random numbers the paths take, at most MAX_SEED.
+    pub seed: u32,
+    /// Plain random numbers in place of the blue noise. The software adapter always takes them.
+    pub random_pattern: bool,
+}
+
+/// How samples are spread over the picture, apart from their count.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sampling {
+    /// The relative error at which a tile slows down, 0 to take every sample everywhere.
+    pub noise_limit: f32,
+    /// The samples every tile takes before it is judged.
+    pub fewest: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
@@ -259,9 +283,14 @@ impl Default for Look {
             environment_behind: false,
             ground: None,
             lamps: Default::default(),
+            seed: 0,
+            random_pattern: false,
         }
     }
 }
+
+/// The uniform holds twice the seed as a float, exact up to 2^24.
+pub const MAX_SEED: u32 = 999_999;
 
 /// The relative error of a tile's mean adaptive sampling slows a tile down at, for Standard and High.
 pub const ADAPTIVE_TARGET: f32 = 0.01;
@@ -295,14 +324,37 @@ pub(crate) fn bytes<T: Copy>(v: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
 }
 
-fn buffer(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
+/// MAPPABLE_PRIMARY_BUFFERS where the GPU has no memory of its own: `buffer` then writes the GPU's copy in place.
+/// On a discrete GPU a mappable buffer sits behind the bus and slows every read down.
+fn sharing(features: wgpu::Features, device_type: wgpu::DeviceType) -> wgpu::Features {
+    match device_type {
+        wgpu::DeviceType::IntegratedGpu => features & wgpu::Features::MAPPABLE_PRIMARY_BUFFERS,
+        _ => wgpu::Features::empty(),
+    }
+}
+
+pub(crate) fn buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    data: &[u8],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let direct = !data.is_empty() && device.features().contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS);
     let b = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: (data.len() as u64).max(16).next_multiple_of(16),
-        usage,
-        mapped_at_creation: false,
+        usage: if direct { usage | wgpu::BufferUsages::MAP_WRITE } else { usage },
+        mapped_at_creation: direct,
     });
-    queue.write_buffer(&b, 0, data);
+    if direct {
+        // Only a buffer the device refused has no range, its error is already on the way to the tracer's fault.
+        if let Ok(mut to) = b.get_mapped_range_mut(..data.len() as u64) {
+            to.copy_from_slice(data);
+        }
+        b.unmap();
+    } else {
+        queue.write_buffer(&b, 0, data);
+    }
     b
 }
 
@@ -338,6 +390,9 @@ pub struct Tracer {
     /// The material graphs' pictures and the atlas they came from.
     pictures: (u64, wgpu::TextureView),
     adaptive: bool,
+    /// Set, it takes the place of `adaptive` and of what the quality implies.
+    sampling: Option<Sampling>,
+    keep_guides: bool,
     emitters: upload::Emitters,
     caustics: photons::Caustics,
     /// World box of the visible bodies, min and max.
@@ -374,6 +429,8 @@ pub struct Tracer {
     quality: Quality,
     tuning: Tuning,
     job: Option<Job>,
+    early_from: u32,
+    early: Early,
     denoise_error: Option<String>,
     fault: Arc<Mutex<Fault>>,
     buffer_limit: u64,
@@ -417,6 +474,15 @@ type FrameKey = (u64, u32, (u32, u32));
 struct Job {
     key: FrameKey,
     rx: mpsc::Receiver<Result<Denoised, String>>,
+}
+
+/// The denoise shown while the samples still come: the newest result and the one under way.
+#[derive(Default)]
+struct Early {
+    job: Option<mpsc::Receiver<Result<Denoised, String>>>,
+    /// The samples the newest was started at.
+    at: u32,
+    shown: Option<(Denoised, Vec<u8>, Option<Bloom>)>,
 }
 
 /// Every adapter of `backends`, from one instance at a time. Note: two
@@ -528,6 +594,7 @@ impl Tracer {
             software_adapter(opts.backends)?
         } else {
             let mut adapters = enumerate(opts.backends);
+            adapters.retain(|a| opts.adapter.is_none_or(|n| a.get_info().name.contains(n)));
             let allow_cpu = std::env::var_os("FUNDACAD_TRACER_ALLOW_CPU").is_some();
             let found: Vec<Candidate> = adapters.iter().map(Candidate::of).collect();
             adapters.swap_remove(choose(&found, allow_cpu)?)
@@ -538,12 +605,16 @@ impl Tracer {
         let timestamps =
             if profiled { adapter.features() & wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() };
         let info = adapter.get_info();
+        let shared = if opts.staged { wgpu::Features::empty() } else { sharing(adapter.features(), info.device_type) };
+        let half = if opts.full { wgpu::Features::empty() } else { adapter.features() & wgpu::Features::SHADER_F16 };
         // Default limits leave every acceleration structure limit at 0 and
         // allow 8 storage buffers where the software path binds 11, so the
         // device takes the adapter's own.
         let (device, queue) = futures_executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("fundacad-tracer"),
             required_features: timestamps
+                | shared
+                | half
                 | if hw { wgpu::Features::EXPERIMENTAL_RAY_QUERY } else { wgpu::Features::empty() },
             required_limits: adapter.limits(),
             experimental_features: if hw {
@@ -662,6 +733,8 @@ impl Tracer {
             quality: Quality::default(),
             tuning: Tuning::default(),
             job: None,
+            early_from: 0,
+            early: Early::default(),
             denoise_error: None,
             fault,
             buffer_limit,
@@ -671,6 +744,8 @@ impl Tracer {
             blue,
             pictures,
             adaptive: false,
+            sampling: None,
+            keep_guides: false,
         };
         t.resize(64, 64);
         Ok(t)
@@ -691,6 +766,17 @@ impl Tracer {
     }
     /// How many times the instance rows and the emitter table were uploaded.
     #[doc(hidden)]
+    /// Which trace kernels are built, at `kernel_of` the one a scene runs on. The rest are built when a scene first
+    /// needs them, which holds `apply` up for seconds.
+    pub fn kernels(&self) -> [bool; KERNELS] {
+        self.pipes.ready()
+    }
+
+    /// The time building kernels took since the last call.
+    pub fn take_build_time(&mut self) -> Duration {
+        std::mem::take(&mut self.pipes.built)
+    }
+
     pub fn instance_uploads(&self) -> u64 {
         self.instance_uploads
     }
@@ -761,7 +847,12 @@ impl Tracer {
     }
 
     pub fn set_cap(&mut self, cap: u32) {
+        let done = self.done();
         self.cap = cap.max(1);
+        // The frame held was not denoised, as the samples were still coming when it was made.
+        if !done && self.done() {
+            self.held = None;
+        }
     }
 
     pub fn set_camera(&mut self, c: Camera) {
@@ -858,6 +949,7 @@ impl Tracer {
         }
         self.sample = 0;
         self.row0 = 0;
+        self.early = Early::default();
         self.coarse_out = false;
         self.spent = Duration::ZERO;
         self.clear_accum();
@@ -907,7 +999,46 @@ impl Tracer {
         }
     }
 
+    /// How the samples are spread, whatever the denoise quality is. The samples held stay.
+    pub fn set_sampling(&mut self, s: Sampling) {
+        if self.sampling == Some(s) {
+            return;
+        }
+        let guided = self.guided();
+        self.sampling = Some(s);
+        self.job = None;
+        self.held = None;
+        if !guided && self.guided() {
+            self.reset();
+        }
+    }
+
+    /// Keeps the guides with the denoise off too, so turning it on needs no new samples.
+    pub fn set_keep_guides(&mut self, on: bool) {
+        let guided = self.guided();
+        self.keep_guides = on;
+        if !guided && self.guided() {
+            self.reset();
+        }
+    }
+
+    /// Whether each sample adds to the guides, a running mean that has to start with the first one.
+    pub(super) fn guided(&self) -> bool {
+        self.quality != Quality::Off || self.keep_guides || self.adaptive()
+    }
+
+    /// Denoises from `sample` on while the samples still come, again at each doubling, 0 to wait for the cap.
+    pub fn set_early_denoise(&mut self, sample: u32) {
+        if self.early_from != sample {
+            self.early_from = sample;
+            self.early = Early::default();
+        }
+    }
+
     pub fn adaptive(&self) -> bool {
+        if let Some(s) = self.sampling {
+            return s.noise_limit > 0.0;
+        }
         self.quality != Quality::Off && (self.adaptive || self.quality == Quality::High)
     }
 
@@ -916,6 +1047,9 @@ impl Tracer {
     pub(super) fn adaptive_target(&self, guides: bool) -> (f32, f32, f32) {
         if !guides || !self.adaptive() {
             return (0.0, 0.0, 0.0);
+        }
+        if let Some(s) = self.sampling {
+            return (s.noise_limit, s.fewest.max(1) as f32, ADAPTIVE_FULL);
         }
         let target = if self.quality == Quality::High { ADAPTIVE_FINE } else { ADAPTIVE_TARGET };
         (target, ADAPTIVE_FROM as f32, ADAPTIVE_FULL)
@@ -927,10 +1061,10 @@ impl Tracer {
         if q == self.quality {
             return;
         }
-        let guided = self.quality != Quality::Off;
+        let guided = self.guided();
         self.quality = q;
         self.job = None;
-        // The guides are a running mean over the samples, none were kept while the denoise was off.
+        self.early = Early::default();
         if !guided {
             self.reset();
         }
@@ -945,6 +1079,7 @@ impl Tracer {
         }
         self.tuning = t;
         self.job = None;
+        self.early = Early::default();
         self.held = None;
     }
 
@@ -993,6 +1128,7 @@ impl Tracer {
             // The software adapter's kernel has no blue noise, see trace_source.
             let smooth = full
                 && !self.cpu
+                && !self.look.random_pattern
                 && !glass
                 && self.sample >= STRATIFIED_FROM
                 && (y.saturating_sub(1)..(y + 2).min(h))
@@ -1028,6 +1164,13 @@ impl Tracer {
         if self.quality == Quality::Off {
             return;
         }
+        match self.spawn_denoise() {
+            Ok(rx) => self.job = Some(Job { key: self.key(), rx }),
+            Err(e) => self.denoise_error = Some(e),
+        }
+    }
+
+    fn spawn_denoise(&self) -> Result<mpsc::Receiver<Result<Denoised, String>>, String> {
         let input = self.denoise_input();
         let (tx, rx) = mpsc::channel();
         let quality = self.quality;
@@ -1044,10 +1187,41 @@ impl Tracer {
             };
             let _ = tx.send(Ok(d));
         });
-        match spawned {
-            Ok(_) => self.job = Some(Job { key: self.key(), rx }),
-            Err(e) => self.denoise_error = Some(e.to_string()),
+        spawned.map(|_| rx).map_err(|e| e.to_string())
+    }
+
+    /// The newest early denoise at the current bloom, None before the first. Starts the next one when it is due.
+    fn early_frame(&mut self) -> Option<Vec<u8>> {
+        if self.early_from == 0 || self.quality == Quality::Off || self.moving {
+            return None;
         }
+        match self.early.job.as_ref().map(|rx| rx.try_recv()) {
+            Some(Ok(Ok(d))) => {
+                self.early.job = None;
+                if d.plain.len() == (self.w * self.h * 4) as usize {
+                    self.early.shown = Some((d, Vec::new(), None));
+                }
+            }
+            Some(Ok(Err(_)) | Err(mpsc::TryRecvError::Disconnected)) => self.early.job = None,
+            Some(Err(mpsc::TryRecvError::Empty)) | None => {}
+        }
+        let due = self.early_from.max(self.early.at.saturating_mul(2));
+        if self.early.job.is_none() && !self.done() && self.sample >= due {
+            self.early.at = self.sample;
+            self.early.job = self.spawn_denoise().ok();
+        }
+        let (d, mut pixels, bloom) = self.early.shown.take()?;
+        if pixels.is_empty() || bloom != self.bloom {
+            pixels = if self.bloom.is_some() {
+                self.queue.write_buffer(&self.hdr, 0, bytes(&d.hdr));
+                self.resolve_from(true)
+            } else {
+                d.plain.clone()
+            };
+        }
+        let out = pixels.clone();
+        self.early.shown = Some((d, pixels, self.bloom));
+        Some(out)
     }
 
     /// Takes a finished denoise into the held frame without tracing, for a
@@ -1164,3 +1338,7 @@ mod tests {
         assert_eq!(t.frame(48, 32, Duration::ZERO), plain);
     }
 }
+
+#[cfg(test)]
+#[path = "memory_tests.rs"]
+mod memory_tests;

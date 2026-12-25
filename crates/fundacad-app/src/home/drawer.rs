@@ -31,13 +31,15 @@ pub(super) struct Drawer {
     picked: Option<String>,
     /// Opened from the viewport's Versions button, so closing goes back to the document.
     back: bool,
+    /// Home itself takes the keys at the next draw, the button that opened the drawer is no Tab stop under it.
+    pub(super) claim: bool,
 }
 
 pub(super) fn show(cx: &mut App, path: PathBuf, name: String, back: bool) {
     let live = crate::files::current(cx).and_then(|f| f.read(cx).live_versions(&path, cx));
     let loading = live.is_none();
     let read = live.map_or(Read::Loading, Read::Ready);
-    cx.global_mut::<State>().drawer = Some(Drawer { path: path.clone(), name, read, picked: None, back });
+    cx.global_mut::<State>().drawer = Some(Drawer { path: path.clone(), name, read, picked: None, back, claim: true });
     cx.refresh_windows();
     if !loading {
         return;
@@ -62,9 +64,12 @@ pub(super) fn show(cx: &mut App, path: PathBuf, name: String, back: bool) {
 }
 
 pub(super) fn close(cx: &mut App) {
-    let back = cx.global_mut::<State>().drawer.take().is_some_and(|d| d.back);
-    if back {
+    let state = cx.global_mut::<State>();
+    let Some(closed) = state.drawer.take() else { return };
+    if closed.back {
         super::set(cx, false);
+    } else {
+        state.drawer_closed = Some(closed.path);
     }
     cx.refresh_windows();
 }

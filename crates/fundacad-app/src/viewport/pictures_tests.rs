@@ -174,7 +174,7 @@ fn a_material_swatch_shows_its_picture() {
     load_now(&dir.0);
     let mut t = fundacad_tracer::Tracer::new(Default::default()).expect("a tracer");
     let middle = |t: &mut fundacad_tracer::Tracer, m| {
-        stage(t, m);
+        stage(t, m, (SIDE, SIDE));
         t.render_samples(16);
         let at = ((SIDE / 2 * SIDE + SIDE / 2) * 4) as usize;
         let px = t.resolve();

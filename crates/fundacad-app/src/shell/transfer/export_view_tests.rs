@@ -229,13 +229,35 @@ fn enter_on_more_options_opens_them_and_exports_nothing() {
         |cx: &mut VisualTestContext| cx.update(|_, cx| shell.update(cx, |s, _| s.export_dialog().unwrap().open));
     assert!(!is_open(cx));
     let before = SAVE_ASKS.get();
-    // The tiles come first.
-    cx.simulate_keystrokes("tab tab tab tab tab tab");
+    let stops = (1..20).find(|_| {
+        cx.simulate_keystrokes("tab");
+        crate::ui::reach::focused_is(cx, "export-more")
+    });
+    assert!(stops.is_some());
     let enter = Keystroke::parse("enter").unwrap();
     cx.simulate_event(KeyDownEvent { keystroke: enter.clone(), is_held: false, prefer_character_input: false });
     cx.simulate_event(KeyUpEvent { keystroke: enter });
     settle(cx);
     assert_eq!((is_open(cx), SAVE_ASKS.get()), (true, before));
+}
+
+#[test]
+fn enter_on_cancel_closes_the_dialog_and_exports_nothing() {
+    if no_engine() {
+        return;
+    }
+    let mut app = TestAppContext::single();
+    let (vp, shell, cx) = shell(&mut app);
+    open(&vp, cx);
+    show(&shell, cx);
+    let before = SAVE_ASKS.get();
+    // Export is the last stop, Cancel the one before.
+    cx.simulate_keystrokes("shift-tab shift-tab");
+    let enter = Keystroke::parse("enter").unwrap();
+    cx.simulate_event(KeyDownEvent { keystroke: enter.clone(), is_held: false, prefer_character_input: false });
+    cx.simulate_event(KeyUpEvent { keystroke: enter });
+    settle(cx);
+    assert_eq!((cx.read(|cx| shell.read(cx).transfer.modal.is_none()), SAVE_ASKS.get()), (true, before));
 }
 
 #[test]

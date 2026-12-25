@@ -108,6 +108,19 @@ fn pseudo_stretches_english_between_brackets() {
 }
 
 #[test]
+fn no_locale_has_a_key_twice() {
+    for (code, text) in LOCALES {
+        let mut seen = std::collections::HashSet::new();
+        let twice: Vec<&str> = text
+            .lines()
+            .filter_map(|l| l.trim_start().strip_prefix('"')?.split_once("\":").map(|(k, _)| k))
+            .filter(|k| !seen.insert(*k))
+            .collect();
+        assert!(seen.len() > 1000 && twice.is_empty(), "{code}: {twice:?}");
+    }
+}
+
+#[test]
 fn every_shipped_line_parses() {
     let english: std::collections::BTreeSet<String> = english_table().keys().cloned().collect();
     for (code, text) in LOCALES {
@@ -196,8 +209,8 @@ fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 }
 
 fn literal_keys(src: &str) -> Vec<String> {
-    const CALLS: [&str; 7] =
-        ["t(\"", "tx(\"", "tr!(\"", "t_with(\"", "Label::Key(\"", "Label::With(\"", "Label::Command(\""];
+    const CALLS: [&str; 8] =
+        ["t(\"", "t_(\"", "tx(\"", "tr!(\"", "t_with(\"", "Label::Key(\"", "Label::With(\"", "Label::Command(\""];
     let mut keys = Vec::new();
     for call in CALLS {
         for (at, _) in src.match_indices(call) {

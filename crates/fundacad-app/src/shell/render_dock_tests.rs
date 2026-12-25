@@ -11,6 +11,7 @@ fn the_dock_commands_open_their_workspace_and_tab() {
     assert_eq!(command_target("materials"), Some((Workspace::Render, Some(Tab::Material))));
     assert_eq!(command_target("render-tab-camera"), Some((Workspace::Render, Some(Tab::Camera))));
     assert_eq!(command_target("render-tab-material"), Some((Workspace::Render, Some(Tab::Material))));
+    assert_eq!(command_target("render-tracer"), Some((Workspace::Render, Some(Tab::Camera))));
     assert_eq!(command_target("render-tab-nope"), None);
 }
 
@@ -166,12 +167,12 @@ fn the_progress_row_counts_samples_then_says_denoising() {
 fn the_traced_picture_lines_are_in_all_six_languages() {
     let keys = [
         "render.camera.pathTraced",
-        "render.camera.samples",
         "render.camera.tracedHint",
         "render.camera.failed",
         "render.picture.cancel",
         "render.progress.samples",
         "render.progress.denoising",
+        "render.progress.preparing",
         "render.progress.cancelled",
         "render.picture.traceNotReady",
     ];
@@ -193,9 +194,13 @@ fn the_traced_picture_lines_are_in_all_six_languages() {
 
 #[test]
 fn a_tile_lifts_under_the_pointer_unless_it_is_the_selected_one() {
-    let t = crate::ui::tokens::tests::theme(crate::theme::palette::NOIR_ID);
-    assert_eq!(super::tile_wash(&t, false), crate::motion::Wash::bg(t.raised));
-    assert_eq!(super::tile_wash(&t, true), crate::motion::Wash::default());
+    for theme in crate::theme::palette::SHIPPED {
+        let t = crate::ui::tokens::tests::theme(theme.id);
+        let lifted = crate::motion::Wash::bg(t.raised).edge(t.line_strong);
+        assert_eq!(super::tile_wash(&t, false), lifted, "{}", theme.id);
+        assert!(t.line_strong != t.float_bg_solid && t.line_strong != t.raised, "{}: the outline shows", theme.id);
+        assert_eq!(super::tile_wash(&t, true), crate::motion::Wash::default());
+    }
 }
 
 #[test]

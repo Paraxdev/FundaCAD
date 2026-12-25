@@ -35,21 +35,23 @@ fn the_wear_section_opens_with_its_amount_and_writes_the_material(app: &mut Test
     cx.run_until_parked();
     click("rd-mat-m-a", cx);
     let drawn = |name: &'static str, cx: &mut VisualTestContext| cx.debug_bounds(name).is_some();
-    assert!(drawn("rd-val-wear-wearAmount", cx) && drawn("rd-val-wear-dirtAmount", cx));
-    for hidden in ["rd-val-wear-wearWidth", "rd-val-wear-wearMetalness", "rd-val-wear-wearRoughness"] {
+    assert!(!drawn("rd-val-wearAmount", cx), "folded while it does nothing");
+    click("rd-sec-wear", cx);
+    assert!(drawn("rd-val-wearAmount", cx) && drawn("rd-val-dirtAmount", cx));
+    for hidden in ["rd-val-wearWidth", "rd-val-wearMetalness", "rd-val-wearRoughness"] {
         assert!(!drawn(hidden, cx), "{hidden} waits for an amount");
     }
-    typed("rd-val-wear-dirtAmount", "0.3", cx);
-    assert!(drawn("rd-val-wear-wearWidth", cx) && !drawn("rd-val-wear-wearMetalness", cx));
-    typed("rd-val-wear-wearAmount", "0.6", cx);
-    typed("rd-val-wear-wearWidth", "2.5", cx);
-    typed("rd-val-wear-wearRoughness", "0.7", cx);
+    typed("rd-val-dirtAmount", "0.3", cx);
+    assert!(drawn("rd-val-wearWidth", cx) && !drawn("rd-val-wearMetalness", cx));
+    typed("rd-val-wearAmount", "0.6", cx);
+    typed("rd-val-wearWidth", "2.5", cx);
+    typed("rd-val-wearRoughness", "0.7", cx);
     let want = json!({"id": "m-a", "name": "A", "color": "#336699",
         "dirtAmount": 0.3, "wearAmount": 0.6, "wearWidth": 2.5, "wearRoughness": 0.7});
     assert_eq!(entry(&vp, cx), want);
-    typed("rd-val-wear-wearAmount", "0", cx);
-    typed("rd-val-wear-dirtAmount", "0", cx);
-    assert!(!drawn("rd-val-wear-wearWidth", cx));
+    typed("rd-val-wearAmount", "0", cx);
+    typed("rd-val-dirtAmount", "0", cx);
+    assert!(!drawn("rd-val-wearWidth", cx));
     cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" });
     cx.run_until_parked();
     assert_eq!(entry(&vp, cx)["dirtAmount"], json!(0.3), "one undo step per value");
@@ -79,14 +81,14 @@ fn each_drag_of_a_wear_slider_is_one_undo_step(app: &mut TestAppContext) {
     click("rd-mat-m-a", cx);
     let undo = if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" };
     for name in [
-        "rd-val-wear-wearAmount",
-        "rd-val-wear-wearWidth",
-        "rd-val-wear-wearBreakup",
-        "rd-val-wear-wearMetalness",
-        "rd-val-wear-wearRoughness",
-        "rd-val-wear-dirtAmount",
+        "rd-val-wearAmount",
+        "rd-val-wearWidth",
+        "rd-val-wearBreakup",
+        "rd-val-wearMetalness",
+        "rd-val-wearRoughness",
+        "rd-val-dirtAmount",
     ] {
-        drag(name, 110.0, 80.0, cx);
+        drag(name, 85.0, 70.0, cx);
         let first = entry(&vp, cx);
         drag(name, 60.0, 25.0, cx);
         let second = entry(&vp, cx);
@@ -111,8 +113,8 @@ fn a_typed_value_after_a_drag_is_an_undo_step_of_its_own(app: &mut TestAppContex
     cx.run_until_parked();
     click("rd-mat-m-a", cx);
     let undo = if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" };
-    for name in ["rd-val-wear-wearAmount", "rd-val-bsdf-roughness"] {
-        drag(name, 110.0, 80.0, cx);
+    for name in ["rd-val-wearAmount", "rd-val-roughness"] {
+        drag(name, 85.0, 70.0, cx);
         let dragged = entry(&vp, cx);
         drag(name, 60.0, 40.0, cx);
         let again = entry(&vp, cx);

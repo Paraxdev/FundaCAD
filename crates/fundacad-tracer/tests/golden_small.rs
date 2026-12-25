@@ -21,7 +21,11 @@ fn scene(t: &mut Tracer) {
 }
 
 fn trace(software: bool) -> Option<(Path, Vec<u8>, Tracer)> {
-    let mut t = match common::tracer(TracerOptions { software, ..Default::default() }) {
+    trace_with(software, false)
+}
+
+fn trace_with(software: bool, staged: bool) -> Option<(Path, Vec<u8>, Tracer)> {
+    let mut t = match common::tracer(TracerOptions { software, staged, ..Default::default() }) {
         Ok(t) => t,
         Err(e) => {
             println!("skipped, no GPU adapter: {e}");
@@ -181,4 +185,13 @@ fn a_ray_query_sample_in_bands_equals_one_in_a_whole_frame() {
     assert_eq!(band, H);
     let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
     assert_eq!(worst, 0, "band seams in the ray query frame");
+}
+
+#[test]
+fn a_mesh_written_in_place_draws_the_same_picture() {
+    for software in [true, false] {
+        let Some((_, direct, _)) = trace_with(software, false) else { return };
+        let Some((_, staged, _)) = trace_with(software, true) else { return };
+        assert!(direct == staged, "software {software}: {:?}", rgb_diff(&direct, &staged));
+    }
 }

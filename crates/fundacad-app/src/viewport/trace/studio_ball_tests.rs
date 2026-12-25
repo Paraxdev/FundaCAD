@@ -198,7 +198,7 @@ fn the_turned_box_wears_like_the_same_box_built_turned() {
     let bare = PageMaterial { graph: vec![], ..worn.clone() };
     let draw = |m: &PageMaterial, built: bool| {
         let mut t = Tracer::new(Default::default()).expect("a tracer");
-        stage(&mut t, worn.clone());
+        stage(&mut t, worn.clone(), (160, 160));
         let mut list = bodies(worn.clone());
         list[0].materials = vec![m.clone()];
         let place = list[0].matrix;

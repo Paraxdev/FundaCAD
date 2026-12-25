@@ -4,8 +4,8 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use super::{
-    asset_name_ok, check, command_id_ok, Broker, Event, Logic, NoDocument, Reply, Setup, UiEvent, MAX_COMMANDS,
-    MAX_INSERTS, MAX_NOTE_ARGS, MAX_OUT, MAX_OVERRUNS, MAX_TEXT, MAX_TIMERS,
+    asset_name_ok, check, command_id_ok, Broker, Event, Logic, NoDocument, Reply, Setup, UiEvent, EVENT_BUDGET,
+    MAX_COMMANDS, MAX_INSERTS, MAX_NOTE_ARGS, MAX_OUT, MAX_OVERRUNS, MAX_TEXT, MAX_TIMERS,
 };
 
 /// Builds plugin-fixtures/logic-probe for wasm32-wasip2 once per test run.
@@ -145,13 +145,16 @@ fn a_call_that_never_returns_is_stopped_and_the_plugin_unloaded() {
 #[test]
 fn an_overrun_warns_and_repeated_overruns_unload() {
     let mut l = started(setup(&[]));
-    l.on_event(&Event::Command("slow:80".into())).unwrap();
+    l.pretend(EVENT_BUDGET + Duration::from_millis(1));
+    l.on_event(&Event::Command("count".into())).unwrap();
     assert_eq!(l.overruns(), 1);
     assert!(l.dead().is_none());
-    l.on_event(&Event::Command("slow:1".into())).unwrap();
+    l.pretend(EVENT_BUDGET);
+    l.on_event(&Event::Command("count".into())).unwrap();
     assert_eq!(l.overruns(), 0, "a call within budget resets the count");
+    l.pretend(EVENT_BUDGET * 2);
     for _ in 0..MAX_OVERRUNS {
-        l.on_event(&Event::Command("slow:80".into())).unwrap();
+        l.on_event(&Event::Command("count".into())).unwrap();
     }
     assert!(l.dead().unwrap().contains("time budget"));
 }

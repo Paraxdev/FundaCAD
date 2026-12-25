@@ -161,6 +161,7 @@ pub mod shader_guide;
 pub mod shader_outputs;
 pub mod shader_program;
 pub mod shader_ramp;
+pub mod shader_source;
 mod shadow;
 #[cfg(test)]
 #[path = "shadow_tests.rs"]
@@ -1429,7 +1430,7 @@ impl Viewport {
             faces: self.face_finishes(),
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lamps: lights::lamps(self.doc()),
-            limits: trace::limits::current(),
+            limits: trace::limits::current(trace::limits::Side::View),
         };
         let more = self.win.trace.update(&view);
         if self.win.trace.take_dropped() && self.win.display.view_mode == ViewMode::Pathtraced {

@@ -7,6 +7,9 @@ mod drop_window_tests;
 #[cfg(test)]
 #[path = "import_as_new_tests.rs"]
 mod import_as_new_tests;
+#[cfg(test)]
+#[path = "open_again_tests.rs"]
+mod open_again_tests;
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -170,6 +173,8 @@ pub struct Files {
     dirty: bool,
     /// The window may close without asking, the person has answered already.
     closing: bool,
+    /// The question before closing is open.
+    close_asked: bool,
     title: String,
     /// The viewport's change count `dirty` was worked out at, None when it must be worked out again.
     checked: Option<u64>,
@@ -195,6 +200,7 @@ impl Files {
             saved: None,
             dirty: false,
             closing: false,
+            close_asked: false,
             title: String::new(),
             checked: None,
             unpictured: None,
@@ -271,7 +277,8 @@ impl Files {
         let Some(picture) = self.viewport.update(cx, |v, _| v.thumbnail()) else { return };
         cx.spawn(async move |_, cx| {
             let at = path.clone();
-            match cx.background_spawn(async move { crate::home::thumbs::store(&at, taken, picture) }).await {
+            let store = async move { crate::home::thumbs::store(&at, taken, picture) };
+            match cx.background_executor().spawn_with_priority(gpui::Priority::Low, store).await {
                 Ok(()) => cx.update(|cx| crate::home::picture_stored(cx, &path)),
                 Err(e) => log::warn!("the Home picture of {} was not stored: {e}", path.display()),
             }
@@ -541,6 +548,10 @@ fn import_as_new(path: PathBuf, cx: &mut AsyncWindowContext) {
 /// Opens a recent file. One that is gone stays in the list until the person removes it, it may be on a drive that is
 /// not plugged in.
 pub fn open_recent(files: Entity<Files>, path: PathBuf, window: &mut Window, cx: &mut App) {
+    if files.read(cx).is_at(&path) {
+        opened(true, cx);
+        return;
+    }
     if !path.exists() {
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into());
         let gone = path.clone();
@@ -686,11 +697,18 @@ pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) ->
         crate::recovery::give_up(cx);
         return true;
     }
+    // Asked again, the first question would read its loss as Cancel and answer a system that waits to quit.
+    if f.close_asked {
+        return false;
+    }
     let question = tr!("unsaved.beforeClose", name = f.name().to_string());
+    files.update(cx, |f, _| f.close_asked = true);
     let files = files.clone();
     window
         .spawn(cx, async move |cx| {
-            let go = match ask_close(question, cx).await {
+            let answer = ask_close(question, cx).await;
+            let _ = cx.update(|_, cx| files.update(cx, |f, _| f.close_asked = false));
+            let go = match answer {
                 Close::Save => save_async(&files, false, cx).await,
                 Close::Discard => true,
                 Close::Stay => false,
@@ -701,6 +719,8 @@ pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) ->
                     files.update(cx, |f, _| f.closing = true);
                     window.remove_window();
                 });
+            } else {
+                let _ = cx.update(|_, cx| cx.cancel_quit());
             }
         })
         .detach();

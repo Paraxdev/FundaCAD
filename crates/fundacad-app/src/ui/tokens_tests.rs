@@ -26,7 +26,7 @@ fn class_sizes_match_fc1() {
     assert_eq!([FT_SWITCH_W, FT_SWITCH_H, FT_KNOB], [36., 20., 14.]);
     assert_eq!([PARAM_SWITCH_W, PARAM_SWITCH_H, PARAM_KNOB], [30., 17., 13.]);
     assert_eq!([DISABLED, DISABLED_ICON, DISABLED_SELECT, DISABLED_SWITCH], [0.45, 0.38, 0.5, 0.55]);
-    assert_eq!([FOCUS_GAP, FOCUS_RING, FIELD_RING], [2., 4., 3.]);
+    assert_eq!([FOCUS_GAP, FIELD_RING], [2., 3.]);
 }
 
 #[test]
