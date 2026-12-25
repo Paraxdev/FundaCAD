@@ -260,3 +260,34 @@ fn a_half_drawn_shape_comes_back_after_finishing(app: &mut TestAppContext) {
     cx.simulate_mouse_move(on, None, Default::default());
     assert_eq!((shapes(&v, cx), finish(&v, cx)), (3, 0), "a line chain has all its lines");
 }
+
+#[gpui::test]
+fn only_a_tap_on_a_value_asks_for_the_keyboard(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mut hand = Hand::new();
+    let up = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        read(&v, cx, |v| v.win.keyboard)
+    };
+    keys(cx, "r");
+    tap_on(&mut hand, &v, cx, -9.0, 7.0);
+    let corner = spot(&v, cx, 16.0, 21.0);
+    cx.simulate_mouse_move(corner, None, Default::default());
+    keys(cx, "2");
+    assert!(!up(cx), "a size typed on a keyboard with keys");
+    let field = cx.debug_bounds("sketch:size:rectangle:field:1").expect("the height").center();
+    tap(&mut hand, cx, field);
+    assert!(up(cx));
+    assert_eq!((shapes(&v, cx), editor(&v, cx, |e| e.dims_in.as_ref().unwrap().focus)), (0, 1));
+    keys(cx, "1 3");
+    let at = tick(cx, "rectangle");
+    tap(&mut hand, cx, at);
+    assert_eq!((shapes(&v, cx), number(&v, cx, 0, "width"), number(&v, cx, 0, "height")), (1, 2.0, 13.0));
+    assert!(!up(cx));
+
+    let (from, to) = (spot(&v, cx, 21.0, -9.0), spot(&v, cx, 33.0, -3.0));
+    hand.drag(cx, from, to - from);
+    assert_eq!((shapes(&v, cx), up(cx)), (2, false));
+}

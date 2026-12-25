@@ -15,6 +15,8 @@ pub mod files;
 mod java;
 #[cfg(target_os = "android")]
 mod keys;
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod keyboard;
 mod mouse;
 #[cfg(target_os = "android")]
 mod platform;

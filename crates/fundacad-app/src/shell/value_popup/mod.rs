@@ -18,6 +18,7 @@ pub mod tools;
 #[path = "value_popup_tests.rs"]
 mod tests;
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -60,6 +61,11 @@ const FALLBACK: Point<Pixels> = Point { x: px(360.), y: px(140.) };
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
+thread_local! {
+    /// A field of the popup shown was tapped, so the on screen keyboard may stay for the fields that replace it.
+    static TAPPED: Cell<bool> = const { Cell::new(false) };
+}
+
 /// One labelled number: NAME [value] UNIT.
 #[derive(Clone)]
 pub struct Field {
@@ -77,6 +83,8 @@ pub struct Field {
     pub active: bool,
     /// False while the value only follows the cursor, drawn muted.
     pub held: bool,
+    /// What a press on a field its owner types does.
+    tap: Option<Handler>,
 }
 
 impl Field {
@@ -90,6 +98,7 @@ impl Field {
             keyed: false,
             active: false,
             held: true,
+            tap: None,
         }
     }
 
@@ -105,6 +114,11 @@ impl Field {
 
     pub fn held(mut self, held: bool) -> Self {
         self.held = held;
+        self
+    }
+
+    pub fn on_tap(mut self, tap: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.tap = Some(Rc::new(tap));
         self
     }
 
@@ -255,6 +269,9 @@ impl ValuePopup {
     pub fn focus_first(&self, window: &mut Window, cx: &mut App) {
         if let Some(i) = self.inputs().first() {
             focus(i, window, cx);
+            if !TAPPED.get() {
+                window.dismiss_virtual_keyboard();
+            }
         }
     }
 
@@ -287,7 +304,11 @@ impl ValuePopup {
         ok: impl Fn(&mut Window, &mut App) + 'static,
         cancel: impl Fn(&mut Window, &mut App) + 'static,
     ) -> AnyElement {
-        let fields: Vec<Div> = self.fields.iter().map(|f| field(t, f, window, cx)).collect();
+        let fields = self.fields.iter().enumerate().map(|(i, f)| {
+            let name = format!("{}:field:{i}", self.id);
+            field(t, f, window, cx).debug_selector(|| name)
+        });
+        let fields: Vec<Div> = fields.collect();
         let chips = self.chips.iter().enumerate().map(|(n, c)| {
             let click = c.click.clone();
             let wash = if c.on { Wash::default() } else { Wash::bg(t.hover_wash).fg(t.text) };
@@ -419,6 +440,12 @@ pub fn input_w(chars: usize) -> f32 {
     (chars as f32 * 7. + 8.).clamp(INPUT_MIN, INPUT_MAX)
 }
 
+/// Focus nobody tapped for: a keyboard with keys types into it, the on screen one waits for a tap on the field.
+pub(crate) fn focus_quietly(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+    focus(input, window, cx);
+    window.dismiss_virtual_keyboard();
+}
+
 fn focus(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
     input.update(cx, |i, cx| {
         i.focus(window, cx);
@@ -453,6 +480,7 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
                 .border_1()
                 .border_color(transparent_black())
                 .when(on, |d| d.border_color(t.accent))
+                .capture_any_mouse_down(|_, _, _| TAPPED.set(true))
                 .child(
                     Input::new(input).appearance(false).bordered(false).focus_bordered(false).text_size(px(12.)).p_0(),
                 )
@@ -487,4 +515,10 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
         .child(name)
         .child(value)
         .children(unit)
+        .when_some(f.tap.clone(), |d, tap| {
+            d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                tap(window, cx)
+            })
+        })
 }

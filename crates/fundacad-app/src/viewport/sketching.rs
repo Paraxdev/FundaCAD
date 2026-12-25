@@ -619,6 +619,7 @@ impl Viewport {
         if self.set_typed(cx) {
             if let Some(label) = label {
                 self.open_dim(label);
+                self.value_tapped(cx);
             } else if let Some(id) = shape {
                 self.sketch_do(cx, |e| e.dim_one(&id));
             }
@@ -675,8 +676,12 @@ impl Viewport {
                 place::LabelEnd::Placed => {
                     self.commit_sketch_as(own.then(|| DIM_STEP.into()), i18n::t("sketch.step.placeDim"), cx);
                 }
-                place::LabelEnd::Click(key) if self.typed_key() == Some(&key) => {}
-                place::LabelEnd::Click(key) => self.open_dim(key),
+                place::LabelEnd::Click(key) => {
+                    if self.typed_key() != Some(&key) {
+                        self.open_dim(key);
+                    }
+                    self.value_tapped(cx);
+                }
                 place::LabelEnd::Unchanged => {}
             }
             cx.notify();
@@ -1070,6 +1075,18 @@ impl Viewport {
     }
 
     /// The floating value box's content while a sketch tool draws by keys, with its window spot and flip room.
+    /// A tap on field `i` of the sketch's value box, which types into it from then on.
+    pub fn sketch_field_tapped(&mut self, i: usize, cx: &mut Context<Self>) {
+        if let Some(e) = &mut self.sketch {
+            if let Some(b) = &mut e.point_box {
+                b.field = if i == 0 { point_entry::Field::X } else { point_entry::Field::Y };
+            } else if let Some(d) = e.dims_in.as_mut().filter(|d| i < d.fields.len()) {
+                d.focus = i;
+            }
+        }
+        self.value_tapped(cx);
+    }
+
     pub fn sketch_readout(&self) -> Option<(sketch::heads::Heads, Point<Pixels>, (f32, f32, f32))> {
         let e = self.sketch.as_ref()?;
         let h = sketch::heads::heads(e, crate::prefs::units::current(), i18n::decimal_mark())?;
@@ -1468,6 +1485,15 @@ impl Viewport {
                         .border_color(rgb(ACCENT))
                         .text_size(px(12.))
                         .text_color(rgb(ACCENT))
+                        .occlude()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|v, _, _, cx| {
+                                cx.stop_propagation();
+                                v.value_tapped(cx);
+                            }),
+                        )
+                        .debug_selector(|| "sketch-entry".into())
                         .child(format!("{what} {text}|")),
                 );
             }

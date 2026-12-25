@@ -30,7 +30,9 @@ use raw_window_handle as rwh;
 
 use crate::{
     callback_slot::CallbackSlot,
-    display, java, keys,
+    display, java,
+    keyboard::Keyboard,
+    keys,
     mouse::Mouse,
     platform::appearance_of,
     raw_window::RawWindow,
@@ -57,9 +59,7 @@ pub(crate) struct WindowShared {
     mouse: RefCell<Mouse>,
     started: Instant,
     input_handler: CallbackSlot<PlatformInputHandler>,
-    keyboard_shown: Cell<bool>,
-    keyboard_asked: Cell<bool>,
-    tapped: Cell<bool>,
+    keyboard: RefCell<Keyboard>,
     frame_wanted: Cell<bool>,
     force_next_frame: Cell<bool>,
     request_frame: CallbackSlot<Box<dyn FnMut(RequestFrameOptions)>>,
@@ -106,9 +106,7 @@ impl WindowShared {
             fingers: RefCell::default(),
             mouse: RefCell::default(),
             started: Instant::now(),
-            keyboard_shown: Cell::new(false),
-            keyboard_asked: Cell::new(false),
-            tapped: Cell::new(false),
+            keyboard: RefCell::default(),
             input_handler: CallbackSlot::default(),
             frame_wanted: Cell::new(true),
             force_next_frame: Cell::new(false),
@@ -159,9 +157,6 @@ impl WindowShared {
 
     /// `dispatch` for the recognizer, which goes by what GPUI made of the event.
     fn answer(&self, event: PlatformInput) -> Answer {
-        if matches!(event, PlatformInput::MouseUp(_) | PlatformInput::Touch(_)) {
-            self.tapped.set(true);
-        }
         self.dispatch(event)
             .map(|result| Answer { claimed: result.default_prevented })
             .unwrap_or_default()
@@ -304,13 +299,10 @@ impl WindowShared {
         self.want_frame();
     }
 
-    /// The keyboard shows while a field has the focus, or the app asked for it. A tap brings a dismissed one back.
     pub(crate) fn sync_keyboard(&self) {
         let field = self.input_handler.with(|_| ()).is_some();
-        let wanted = field || self.keyboard_asked.get();
-        let again = self.tapped.replace(false) && wanted && self.covered.get() == 0;
-        if wanted != self.keyboard_shown.replace(wanted) || again {
-            java::show_keyboard(&self.app, wanted);
+        if let Some(shown) = self.keyboard.borrow_mut().sync(field, self.covered.get() != 0) {
+            java::show_keyboard(&self.app, shown);
         }
     }
 
@@ -652,10 +644,10 @@ impl PlatformWindow for AndroidWindow {
     fn update_ime_position(&self, _bounds: Bounds<Pixels>) {}
 
     fn show_soft_keyboard(&self) {
-        self.shared.keyboard_asked.set(true);
+        self.shared.keyboard.borrow_mut().ask();
     }
 
     fn hide_soft_keyboard(&self) {
-        self.shared.keyboard_asked.set(false);
+        self.shared.keyboard.borrow_mut().rest();
     }
 }

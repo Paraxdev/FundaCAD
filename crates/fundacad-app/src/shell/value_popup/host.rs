@@ -188,6 +188,9 @@ impl Shell {
         if edge_was || lost || was.is_none_or(|(id, ..)| &id != popup.id()) {
             super::profile_chip::forget();
             super::continuity_chip::forget();
+            if !lost {
+                super::TAPPED.set(false);
+            }
             let first = popup.clone();
             window.defer(cx, move |window, cx| {
                 if keys_reach(false, &window.context_stack()) {
@@ -218,7 +221,7 @@ impl Shell {
         let mut popup = ValuePopup::new(id.clone())
             .at(Some(r.at))
             .beside(Some(r.beside))
-            .field(Field::new(r.letter, unit).text(r.value));
+            .field(Field::new(r.letter, unit).text(r.value).on_tap(self.value_tap()));
         if r.fillet {
             let profile = super::blend::profile(&r.feature);
             let vp = self.viewport.downgrade();
@@ -263,13 +266,24 @@ impl Shell {
         ))
     }
 
+    fn value_tap(&self) -> impl Fn(&mut Window, &mut App) + 'static {
+        let vp = self.viewport.downgrade();
+        move |_, cx| drop(vp.update(cx, |v, cx| v.value_tapped(cx)))
+    }
+
     /// The sketch's X and Y box, text only: the viewport's keys type it, so it never takes focus or popup keys.
     fn sketch_popup(&self, cx: &mut Context<Self>) -> Option<ValuePopup> {
         let (h, at, beside) = self.viewport.read(cx).sketch_readout()?;
-        let fields = h
-            .rows
-            .into_iter()
-            .map(|r| Field::new(r.label, r.unit).icon(r.icon).text(r.text).keyed(true).active(r.active).held(r.held));
+        let fields = h.rows.into_iter().enumerate().map(|(i, r)| {
+            let vp = self.viewport.downgrade();
+            Field::new(r.label, r.unit)
+                .icon(r.icon)
+                .text(r.text)
+                .keyed(true)
+                .active(r.active)
+                .held(r.held)
+                .on_tap(move |_, cx| drop(vp.update(cx, |v, cx| v.sketch_field_tapped(i, cx))))
+        });
         let popup = fields.fold(ValuePopup::new(h.id).at(Some(at)).beside(Some(beside)), ValuePopup::field);
         Some(popup.problem(h.problem.map(SharedString::from)))
     }
@@ -298,7 +312,8 @@ impl Shell {
             .text(r.text)
             .keyed(true)
             .active(true)
-            .held(r.held);
+            .held(r.held)
+            .on_tap(self.value_tap());
         let popup = ValuePopup::new("section").at(Some(r.at)).beside(Some(r.beside)).field(field);
         let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
         Some(popup.render(

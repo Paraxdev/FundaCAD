@@ -355,8 +355,9 @@ pub(crate) struct ViewWindow {
     trace: trace::Host,
     /// The window's scale factor at the last paint, which sizes the traced picture.
     trace_scale: f32,
-    /// The on screen keyboard was asked for.
+    /// The on screen keyboard was asked for, and a tap on a value just now asked for it.
     keyboard: bool,
+    value_tap: bool,
 }
 
 impl ViewWindow {
@@ -383,6 +384,7 @@ impl ViewWindow {
             trace: trace::Host::new(MAIN_TEXTURE + 1),
             trace_scale: 1.0,
             keyboard: false,
+            value_tap: false,
         }
     }
 }

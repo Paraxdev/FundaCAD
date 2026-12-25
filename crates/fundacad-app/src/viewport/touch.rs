@@ -111,16 +111,26 @@ impl Viewport {
         }
     }
 
-    /// Sizes typed in the view come as keys, with no text field for the system to bring its keyboard up for.
+    pub fn value_tapped(&mut self, cx: &mut Context<Self>) {
+        self.win.value_tap = true;
+        cx.notify();
+    }
+
+    /// Values typed in the view come as keys, with no text field for the system to bring its keyboard up for. Drawing
+    /// opens such values all the time, so only a tap on one asks for the keyboard, which then stays until they close.
     pub(super) fn sync_touch_keyboard(&mut self, window: &Window) {
-        let typing = self.typing();
-        if cfg!(target_os = "android") && typing != self.win.keyboard {
-            self.win.keyboard = typing;
-            if typing {
-                window.request_virtual_keyboard();
-            } else {
-                window.dismiss_virtual_keyboard();
-            }
+        let tapped = std::mem::take(&mut self.win.value_tap);
+        let open = self.sketch_typing()
+            || self.blend_typing()
+            || self.sketch_readout().is_some()
+            || self.edge_readout().is_some()
+            || self.section_readout().is_some();
+        let want = open && (tapped || self.win.keyboard);
+        let was = std::mem::replace(&mut self.win.keyboard, want);
+        if want && tapped {
+            window.request_virtual_keyboard();
+        } else if was && !want {
+            window.dismiss_virtual_keyboard();
         }
     }
 }

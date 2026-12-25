@@ -929,12 +929,7 @@ impl ViewHook for PackageView {
             }
         }
         if let Some(input) = focus.and_then(|i| fields.get(i)).cloned() {
-            window.defer(cx, move |window, cx| {
-                input.update(cx, |i, cx| {
-                    i.focus(window, cx);
-                    i.select_all(window, cx);
-                })
-            });
+            window.defer(cx, move |window, cx| value_popup::focus_quietly(&input, window, cx));
         }
         self.typing.borrow_mut().held = fields.iter().any(|i| i.focus_handle(cx).is_focused(window));
         let c = v.window_point(Vec3::new(p.at[0] as f32, p.at[1] as f32, p.at[2] as f32))?;

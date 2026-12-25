@@ -56,12 +56,7 @@ impl Viewport {
             // An opened pattern leaves the keys with the sketch, so Delete removes it, see `pattern_key`.
             if let Some((_, first)) = made.first().filter(|_| q.original.is_none()) {
                 let first = first.clone();
-                window.defer(cx, move |window, cx| {
-                    first.update(cx, |i, cx| {
-                        i.focus(window, cx);
-                        i.select_all(window, cx);
-                    })
-                });
+                window.defer(cx, move |window, cx| value_popup::focus_quietly(&first, window, cx));
             }
             self.sketch_ui.pattern_fields = Some((q.id().to_string(), made));
         }

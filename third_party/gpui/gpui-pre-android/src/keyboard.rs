@@ -1,0 +1,43 @@
+//! When the on screen keyboard shows: while a field has the focus, or the app asked for it.
+
+#[cfg(test)]
+#[path = "keyboard_tests.rs"]
+mod tests;
+
+#[derive(Default)]
+pub(crate) struct Keyboard {
+    shown: bool,
+    asked: bool,
+    /// It was asked for just now, which brings back one the user closed.
+    again: bool,
+    /// The app gave the focus to a field on its own, so the keyboard waits until it is asked for.
+    quiet: bool,
+    /// A field has had the focus since.
+    met: bool,
+}
+
+impl Keyboard {
+    pub(crate) fn ask(&mut self) {
+        (self.asked, self.again, self.quiet) = (true, true, false);
+    }
+
+    /// Takes back what was asked for. With nothing asked for, the field that has or gets the focus stays without it.
+    pub(crate) fn rest(&mut self) {
+        if !std::mem::take(&mut self.asked) {
+            (self.quiet, self.met) = (true, false);
+        }
+    }
+
+    /// Whether to show or hide it now, `None` to leave it. `field` is whether one has the focus, `up` whether the
+    /// keyboard covers part of the window.
+    pub(crate) fn sync(&mut self, field: bool, up: bool) -> Option<bool> {
+        if field {
+            self.met = true;
+        } else if std::mem::take(&mut self.met) {
+            (self.asked, self.quiet) = (false, false);
+        }
+        let wanted = self.asked || field && !self.quiet;
+        let again = std::mem::take(&mut self.again) && wanted && !up;
+        (wanted != std::mem::replace(&mut self.shown, wanted) || again).then_some(wanted)
+    }
+}
