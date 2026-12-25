@@ -60,7 +60,8 @@ impl Rig<'_> {
         let v = self.v.clone();
         wait("the bodies", self.cx, |cx| {
             let v = v.read(cx);
-            v.shows_model() && v.bodies().len() == 2 && v.resting()
+            // The last build of an edit since undone moves the rows when it lands.
+            !v.building() && v.shows_model() && v.bodies().len() == 2 && v.resting()
         });
         self.redraw();
     }
