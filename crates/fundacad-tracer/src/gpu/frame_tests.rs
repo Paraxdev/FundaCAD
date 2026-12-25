@@ -20,6 +20,15 @@ fn a_software_band_follows_the_dispatch_time() {
 }
 
 #[test]
+fn a_card_too_slow_for_the_smallest_band_gets_smaller_ones() {
+    let next = |rows, took| adapt_rows(rows, 1920, 1080, took, ms(10), MIN_BAND_PATHS);
+    assert_eq!(next(40, ms(560)), 40, "34 rows take under half a second");
+    assert_eq!(next(40, ms(1000)), 16);
+    assert_eq!(next(16, ms(400)), 8, "it stays small while a full band would be too long");
+    assert_eq!(next(8, ms(20)), 40, "the wait is over");
+}
+
+#[test]
 fn a_coarse_picture_needs_two_bands_and_a_sample_timed_at_40_ms_or_more() {
     let cases = [
         (0, 48, None),
