@@ -160,9 +160,26 @@ fn slab_face(slab: &Shape, face: &Shape, dir: DVec3, along: f64) -> Option<Shape
         .find(|f| normal(f).dot(dir) > 0.999 && ((centre(f) - origin).dot(dir) - along).abs() < 0.5 * along)
 }
 
+/// How far around a pushed face the first step keeps the body.
+const NEAR_FACE: f64 = 2.0;
+
+/// The body around `face`, and `face` on it. Offsetting a whole body with many freeform faces takes half a minute,
+/// as long when it fails, and the first step only depends on what touches the face.
+fn near_face(part: &Shape, face: &Shape) -> Option<(Shape, Shape)> {
+    let b = kernel::bbox(face)?;
+    let around = Shape::box_from_corners(dvec3(b[0], b[1], b[2]) - NEAR_FACE, dvec3(b[3], b[4], b[5]) + NEAR_FACE);
+    let piece = kernel::unwrap_compound(&kernel::boolean_op(part, &[&around], BoolKind::Common).ok()?);
+    if kernel::count(&piece, Kind::Solid) != 1 || !valid(&piece) {
+        return None;
+    }
+    let (c, n) = (centre(face), normal(face));
+    let same = faces_of(&piece).into_iter().find(|f| centre(f).distance(c) < 1e-4 && normal(f).dot(n) > 0.999)?;
+    Some((piece, same))
+}
+
 /// A flat face moved along its normal with each neighbour carried along its own surface to meet it, so a slope
 /// stays a slope. Offsetting in the body fails once it hits another part, so only a short first step is offset
-/// there and its slab is pushed on alone, then merged. None when the face cannot follow its neighbours at all.
+/// near the face and its slab is pushed on alone, then merged. None when the face cannot follow its neighbours at all.
 fn follow_neighbours(part: &Shape, face: &Shape, d: f64) -> FResult<Option<Shape>> {
     // A round running into the face tangentially has no slope to carry on, so
     // the face sinks or rises inside it as a straight recess or boss.
@@ -173,13 +190,14 @@ fn follow_neighbours(part: &Shape, face: &Shape, d: f64) -> FResult<Option<Shape
         return Ok(None);
     }
     let step = FIRST_STEP.min(0.5 * d.abs());
-    let Ok(stepped) = offset_faces(part, &[(face.clone(), step.copysign(d))]) else {
+    let (base, on_base) = near_face(part, face).unwrap_or_else(|| (part.clone(), face.clone()));
+    let Ok(stepped) = offset_faces(&base, &[(on_base, step.copysign(d))]) else {
         return Ok(None);
     };
     let slab = if d > 0.0 {
-        kernel::boolean_op(&stepped, &[part], BoolKind::Cut)
+        kernel::boolean_op(&stepped, &[&base], BoolKind::Cut)
     } else {
-        kernel::boolean_op(part, &[&stepped], BoolKind::Cut)
+        kernel::boolean_op(&base, &[&stepped], BoolKind::Cut)
     };
     let Ok(slab) = slab.map(|s| kernel::unwrap_compound(&s)) else {
         return Ok(None);
@@ -889,4 +907,18 @@ pub fn offset_face(ctx: &mut Ctx, f: &OffsetFace) -> FResult {
     }
     ctx.set_shape(act, shape);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_step_keeps_only_the_body_around_the_face() {
+        let bar = Shape::box_from_corners(dvec3(0.0, 0.0, 0.0), dvec3(100.0, 10.0, 10.0));
+        let end = faces_of(&bar).into_iter().find(|f| normal(f).x > 0.9).expect("the far end");
+        let (piece, on) = near_face(&bar, &end).expect("a piece around the face");
+        assert!((kernel::volume(&piece) - NEAR_FACE * 100.0).abs() < 1e-6);
+        assert!(centre(&on).distance(centre(&end)) < 1e-9);
+    }
 }
