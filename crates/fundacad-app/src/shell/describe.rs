@@ -20,7 +20,7 @@ use crate::overlay::{toast, Toast};
 use crate::prefs::units::{self, display_round, Unit};
 use crate::selection::Pick;
 use crate::theme::{Theme, FS_BODY, FS_SMALL, S_1, S_2, S_3, S_4, W_SEMIBOLD};
-use crate::ui::{icon, text};
+use crate::ui::text;
 use crate::viewport::Viewport;
 
 const WIDTH: f32 = 560.;
@@ -299,7 +299,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
         let copied = words.clone();
         let mut said = Toast::info(words);
         if !v.read(cx).selection().picks.is_empty() {
-            said = said.with_action(t("describeModel.copy"), move |_, cx| {
+            said = said.with_action("copy", t("describeModel.copy"), move |_, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
             });
         }
@@ -383,7 +383,7 @@ impl Shell {
             .children(sections);
         let close = modal::button(t_, "describe-close", t("common.close"), false, true)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_description(window, cx)));
-        let copy = modal::icon_button(t_, "describe-copy", icon("copy", 14., t_.on_accent), t("describeModel.copy"))
+        let copy = modal::action(t_, "describe-copy", "copy", t("describeModel.copy"), true, true)
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_description(cx)));
         let me = cx.weak_entity();
         let card = modal::modal_wide(

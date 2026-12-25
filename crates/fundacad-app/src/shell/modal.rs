@@ -160,16 +160,6 @@ fn face(
     hover_bg(id, el, rest, if enabled { hover } else { rest })
 }
 
-/// The primary button with an icon beside its label.
-pub fn icon_button(
-    t: &Theme,
-    id: impl Into<ElementId>,
-    icon: impl IntoElement,
-    label: impl Into<SharedString>,
-) -> Transition<Stateful<Div>> {
-    button(t, id, "", true, true).gap(px(S_1)).child(icon).child(label.into())
-}
-
 /// One option of a segmented choice.
 pub fn choice(
     t: &Theme,

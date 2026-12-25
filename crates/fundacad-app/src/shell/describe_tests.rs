@@ -161,7 +161,7 @@ fn the_last_message_comes_back_without_its_button() {
     run_id(cx, "show-last-message");
     run_id(cx, "show-last-message");
     assert_eq!(cx.read(toasts).last().unwrap(), "No messages yet");
-    cx.update(|_, cx| toast(cx, Toast::info("Lid moved").with_action("Undo", |_, _| {})));
+    cx.update(|_, cx| toast(cx, Toast::info("Lid moved").with_action("undo", "Undo", |_, _| {})));
     cx.executor().advance_clock(std::time::Duration::from_secs(60));
     cx.run_until_parked();
     run_id(cx, "show-last-message");
