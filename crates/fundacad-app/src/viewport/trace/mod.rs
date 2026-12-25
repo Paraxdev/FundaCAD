@@ -10,6 +10,7 @@ pub mod prefs;
 pub mod prof;
 pub mod progress;
 pub mod rooms;
+pub mod start;
 pub mod state;
 pub mod studio_ball;
 pub mod worker;
@@ -34,6 +35,8 @@ mod prefs_tests;
 mod progress_tests;
 #[cfg(test)]
 mod rooms_tests;
+#[cfg(test)]
+mod start_tests;
 #[cfg(test)]
 mod state_tests;
 #[cfg(test)]
@@ -228,15 +231,16 @@ impl Host {
         std::mem::take(&mut self.dropped)
     }
 
+    /// A tracer still on its way keeps the choice, Realtime shows until it traces.
     fn watch_faults(&mut self, pathtraced: bool) {
-        let ready = avail::get() == avail::Avail::Ready;
+        let now = avail::get();
         let faults = worker().status().faults;
-        let refused = self.was_ready && !ready;
+        let refused = self.was_ready && now != avail::Avail::Ready && !now.starting();
         if pathtraced && (faults > self.seen_faults || refused) {
             self.dropped = true;
         }
         self.seen_faults = faults;
-        self.was_ready = ready;
+        self.was_ready = now == avail::Avail::Ready || self.was_ready && now.starting();
     }
 
     /// Lets go of the bodies and the picture of a document that closed. A Save picture under way keeps its own.

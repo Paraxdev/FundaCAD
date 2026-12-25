@@ -7,6 +7,8 @@ pub mod capture;
 #[path = "capture_tests.rs"]
 mod capture_tests;
 #[cfg(test)]
+mod retry_tests;
+#[cfg(test)]
 #[path = "popover_tests.rs"]
 mod tests;
 pub mod units;
@@ -112,7 +114,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("toggle-xray", "viewControls.display.xray", |d| d.xray = !d.xray),
         ("viewmode-matcap", "command.viewmodeMatcap", |d| d.view_mode = ViewMode::Matcap),
         ("viewmode-realtime", "command.viewmodeRealtime", |d| d.view_mode = ViewMode::Realtime),
-        ("viewmode-pathtraced", "command.viewmodePathtraced", |d| d.view_mode = ViewMode::Pathtraced),
+        ("viewmode-pathtraced", "command.viewmodePathtraced", |d| d.view_mode = ViewMode::Pathtraced.chosen()),
         ("toggle-wireframe", "viewControls.display.wireframe", |d| d.wireframe = !d.wireframe),
         ("clean-view", "viewControls.overlays.clean", |d| d.overlays.on = !d.overlays.on),
         ("viewmode-cycle", "command.viewmodeCycle", |d| d.view_mode = d.view_mode.cycle(false)),
@@ -161,6 +163,11 @@ fn edit_display(v: &mut Viewport, f: impl FnOnce(&mut Display), cx: &mut Context
 impl Shell {
     fn display(&self, cx: &mut Context<Self>, f: impl FnOnce(&mut Display)) {
         self.viewport.update(cx, |v, cx| edit_display(v, f, cx));
+    }
+
+    fn choose_mode(&mut self, m: ViewMode, cx: &mut Context<Self>) {
+        self.display(cx, |d| d.view_mode = m.chosen());
+        cx.notify();
     }
 
     fn pop_button(
@@ -282,9 +289,11 @@ impl Shell {
             .on_click(|_, window, cx| commands::run("reset-camera", window, cx));
 
         let modes = ViewMode::ALL.map(|m| match m.block() {
+            Some(why) if m.can_retry() => column_button(t, m.icon(), why, false)
+                .on_click(cx.listener(move |this, _, _, cx| this.choose_mode(m, cx))),
             Some(why) => blocked_button(t, m.icon(), SharedString::from(why)),
             None => column_button(t, m.icon(), m.label(), mode == m)
-                .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.view_mode = m))),
+                .on_click(cx.listener(move |this, _, _, cx| this.choose_mode(m, cx))),
         });
         let sketching = self.viewport.read(cx).sketching();
         let history_on = !self.view_ctl.history_hidden;
@@ -435,11 +444,14 @@ impl Shell {
         rows.extend(ViewMode::ALL.map(|m| {
             let block = m.block();
             let (glyph, on) = (Some(m.icon()), m == d.view_mode);
-            let el = choice(t, m.icon(), glyph, &m.label(), block.as_deref(), on, block.is_none());
-            if block.is_some() {
-                el.into_any_element()
+            let free = block.is_none() || m.can_retry();
+            let el = choice(t, m.icon(), glyph, &m.label(), block.as_deref(), on, free);
+            #[cfg(test)]
+            let el = el.debug_selector(|| format!("mode-{}-{}", m.icon(), if free { "free" } else { "blocked" }));
+            if free {
+                el.on_click(cx.listener(move |this, _, _, cx| this.choose_mode(m, cx))).into_any_element()
             } else {
-                el.on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.view_mode = m))).into_any_element()
+                el.into_any_element()
             }
         }));
         if d.view_mode == ViewMode::Pathtraced {

@@ -1,6 +1,4 @@
 use super::prefs::TracerPref;
-use super::worker::{attempts, reason};
-use fundacad_tracer::Refusal;
 
 fn read(stored: &str) -> TracerPref {
     serde_json::from_str(&format!("\"{stored}\"")).unwrap()
@@ -25,23 +23,6 @@ fn the_segment_offers_auto_gpu_and_cpu_under_their_ids() {
         let key = format!("prefs.tracer.{id}");
         assert_ne!(crate::i18n::t(&key), key, "{key} has no text");
     }
-}
-
-#[test]
-fn auto_tries_the_cpu_only_after_the_gpu() {
-    assert_eq!(attempts(TracerPref::Auto), [false, true]);
-    assert_eq!(attempts(TracerPref::Gpu), [false]);
-    assert_eq!(attempts(TracerPref::Cpu), [true]);
-}
-
-#[test]
-fn a_refused_auto_greys_the_mode_for_the_gpu_unless_only_software_was_found() {
-    let limits = Refusal::Limits { name: "GPU".into(), storage: 8 };
-    let cpu = Refusal::Cpu { name: "WARP".into() };
-    assert_eq!(reason(vec![limits.clone(), Refusal::NoAdapter]), limits);
-    assert_eq!(reason(vec![cpu.clone(), Refusal::Device("lost".into())]), Refusal::Device("lost".into()));
-    assert_eq!(reason(vec![cpu.clone()]), cpu);
-    assert_eq!(reason(vec![]), Refusal::NoAdapter);
 }
 
 #[test]

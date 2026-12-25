@@ -114,3 +114,31 @@ fn the_picture_stays_up_while_the_kernel_of_a_new_material_is_built() {
     update(&mut host, "m-glass-frosted");
     assert_eq!((host.shown.on, host.progress()), (false, at(0, false)), "a built kernel is not waited for");
 }
+
+#[test]
+fn only_a_refusal_drops_the_view_to_realtime() {
+    const ALONE: &str = "FUNDA_TEST_TRACE_DROP";
+    if std::env::var_os(ALONE).is_none() {
+        let ran = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "viewport::trace::host_tests::only_a_refusal_drops_the_view_to_realtime"])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+        assert!(ran.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&ran.stderr));
+        return;
+    }
+    let mut host = Host::new(0);
+    let mut dropped = |a: avail::Avail| {
+        avail::set(a);
+        host.watch_faults(true);
+        host.take_dropped()
+    };
+    assert!(!dropped(avail::Avail::Ready));
+    for a in [avail::Avail::Late, avail::Avail::StandIn, avail::Avail::Ready, avail::Avail::Preparing] {
+        assert!(!dropped(a.clone()), "{a:?}");
+    }
+    let refused = avail::Avail::Refused { class: Some("warmup"), storage: None, text: String::new() };
+    assert!(dropped(refused.clone()), "it had traced before");
+    assert!(!dropped(refused), "once");
+}

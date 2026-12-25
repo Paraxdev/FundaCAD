@@ -9,8 +9,12 @@ pub enum Avail {
     Probing,
     /// Only the software adapter was found, and it compiles its kernels, a minute or two on each start.
     Preparing,
+    /// The graphics driver has not made a device yet, which is taken once it does.
+    Late,
+    /// As Preparing, beside a graphics card that is Late.
+    StandIn,
     Ready,
-    /// `class` is noadapter, cpu, limits or selfcheck, None for a device that failed or took too long.
+    /// `class` is noadapter, cpu, limits or selfcheck, warmup, None for a device that failed.
     Refused {
         class: Option<&'static str>,
         storage: Option<u32>,
@@ -23,7 +27,12 @@ pub enum Avail {
 impl Avail {
     /// While the tracer is still making or preparing its device.
     pub fn starting(&self) -> bool {
-        matches!(self, Avail::Probing | Avail::Preparing)
+        matches!(self, Avail::Probing | Avail::Preparing | Avail::Late | Avail::StandIn)
+    }
+
+    /// Whether a new start may go better: not for a graphics card that lacks something or draws wrong.
+    pub fn can_retry(&self) -> bool {
+        matches!(self, Avail::Fault | Avail::Refused { class: None | Some("warmup"), .. })
     }
 }
 
@@ -43,8 +52,18 @@ pub fn get() -> Avail {
     AVAIL.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
 
-pub(super) fn set(a: Avail) {
+pub(crate) fn set(a: Avail) {
     *AVAIL.lock().unwrap_or_else(|p| p.into_inner()) = a;
+}
+
+/// Takes a refusal that can be tried again back to probing, true for the one caller that then starts the tracer.
+pub(super) fn claim_retry() -> bool {
+    let mut a = AVAIL.lock().unwrap_or_else(|p| p.into_inner());
+    let can = a.can_retry();
+    if can {
+        *a = Avail::Probing;
+    }
+    can
 }
 
 pub(super) fn fault(count: u32) {
@@ -59,6 +78,8 @@ pub fn block_of(a: &Avail) -> Option<(&'static str, Option<u32>)> {
         Avail::Ready => None,
         Avail::Probing => Some(("viewMode.blocked.probing", None)),
         Avail::Preparing => Some(("viewMode.blocked.preparing", None)),
+        Avail::Late => Some(("viewMode.blocked.late", None)),
+        Avail::StandIn => Some(("viewMode.blocked.standIn", None)),
         Avail::Fault => Some(("viewMode.blocked.fault", None)),
         Avail::Refused { class, storage, .. } => Some(match *class {
             Some("noadapter") => ("viewMode.blocked.noAdapter", None),

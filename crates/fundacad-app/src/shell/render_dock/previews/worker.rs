@@ -14,7 +14,6 @@ use fundacad_tracer::{PageMaterial, Quality, Tracer};
 use image::Frame;
 
 use super::{codec, key, store};
-use crate::viewport::trace::prefs::TracerPref;
 use crate::viewport::trace::{studio_ball, worker::create};
 
 pub const SLICE: Duration = Duration::from_millis(4);
@@ -197,7 +196,7 @@ impl Worker {
         if self.tracer.is_none() {
             // Only on a GPU whatever the choice: a preview on the software adapter outlasts PREVIEW_LIMIT, and its
             // compile would race the viewport's.
-            match create(CREATE_LIMIT, TracerPref::Gpu) {
+            match create(CREATE_LIMIT) {
                 Ok(t) => self.tracer = Some(t),
                 Err(e) => {
                     log::info!("previews: no tracer, {e}");
