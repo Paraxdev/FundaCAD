@@ -10,6 +10,7 @@ use glam::{Vec2, Vec3};
 use gpui::*;
 use serde_json::{json, Map, Value};
 
+use super::crease::Way;
 use super::pick;
 use super::Viewport;
 use crate::edgedrag::{self as ed, BlendRange, Commit, Gate, Outcomes, Reply, Treatment, Verdict};
@@ -44,7 +45,7 @@ pub(super) struct Blend {
     original: Option<(usize, Value)>,
     anchor: Vec3,
     tangent: Option<Vec3>,
-    axis: Vec3,
+    way: Way,
     positive: Treatment,
     kind: Treatment,
     signed: f64,
@@ -148,6 +149,10 @@ fn edit_refusal(f: &Value) -> Option<&'static str> {
 }
 
 impl Blend {
+    fn axis(&self) -> Vec3 {
+        self.way.axis(self.positive)
+    }
+
     fn value(&self) -> f64 {
         (self.signed.abs() * 1000.0).round() / 1000.0
     }
@@ -338,8 +343,9 @@ impl Viewport {
         }
     }
 
-    /// Across the edge and the view, away from the model's centre, as FundaCAD 1's edgeHandleAxis.
-    pub(super) fn handle_axis(&self, anchor: Vec3, tangent: Option<Vec3>) -> Vec3 {
+    /// Across the edge and the view, away from the model's centre, as FundaCAD 1's edgeHandleAxis. For a point no edge
+    /// of the mesh runs through.
+    pub(super) fn handle_across(&self, anchor: Vec3, tangent: Option<Vec3>) -> Vec3 {
         let forward = (self.win.camera.target - self.win.camera.eye()).normalize_or_zero();
         let across = tangent.map(|t| t.cross(forward)).filter(|a| a.length_squared() > 1e-6);
         let axis = across.unwrap_or_else(|| self.win.camera.view().row(0).truncate()).normalize_or_zero();
@@ -392,13 +398,13 @@ impl Viewport {
     }
 
     fn target_reach(&self, target: &Target, at: Vec2) -> Option<f32> {
-        self.handle_reach(target.anchor, self.handle_axis(target.anchor, target.tangent), at)
+        self.handle_reach(target.anchor, self.handle_way(target.anchor, target.tangent).axis(Treatment::Fillet), at)
     }
 
     pub(super) fn blend_hover_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let at = self.local(position);
         let hot = match &self.blend {
-            Some(b) => b.grab.is_none() && self.handle_reach(b.anchor, b.axis, at).is_some_and(|r| r <= 0.0),
+            Some(b) => b.grab.is_none() && self.handle_reach(b.anchor, b.axis(), at).is_some_and(|r| r <= 0.0),
             None => self.blend_on_knob(position) || self.area_on_knob(position),
         };
         if hot != self.blend_hot {
@@ -519,7 +525,7 @@ impl Viewport {
             original: Some((at, f)),
             anchor,
             tangent: None,
-            axis: self.handle_axis(anchor, None),
+            way: self.handle_way(anchor, None),
             positive: kind,
             kind,
             signed: value,
@@ -558,10 +564,14 @@ impl Viewport {
             return false;
         }
         let at = self.local(position);
-        if !self.handle_reach(b.anchor, b.axis, at).is_some_and(|r| r <= 0.0) {
+        if !self.handle_reach(b.anchor, b.axis(), at).is_some_and(|r| r <= 0.0) {
             return false;
         }
-        let proj = self.swipe(b, position);
+        // The eye may have moved since, and the pull is read off where it is now.
+        let way = self.handle_way(b.anchor, b.tangent);
+        let b = self.blend.as_mut().expect("checked above");
+        b.way = way;
+        let proj = self.swipe(self.blend.as_ref().expect("checked above"), position);
         let b = self.blend.as_mut().expect("checked above");
         b.grab = Some((b.signed, proj));
         b.moved = false;
@@ -598,10 +608,10 @@ impl Viewport {
             Some((mid, t)) => (mid, t.filter(|_| single)),
             None => (b.anchor, None),
         };
-        let axis = self.handle_axis(anchor, tangent);
+        let way = self.handle_way(anchor, tangent);
         let b = self.blend.as_mut().expect("checked above");
         b.replied = b.replied.max(revision);
-        (b.anchor, b.tangent, b.axis) = (anchor, tangent, axis);
+        (b.anchor, b.tangent, b.way) = (anchor, tangent, way);
         let e = b.edit.as_mut().expect("checked above");
         e.rollback = None;
         e.ghost = ghost;
@@ -610,7 +620,7 @@ impl Viewport {
     }
 
     fn new_blend(&self, t: Target, before: Doc) -> Blend {
-        let axis = self.handle_axis(t.anchor, t.tangent);
+        let way = self.handle_way(t.anchor, t.tangent);
         Blend {
             id: tools::next_id(&before),
             lines: self.entry_lines(&t.edges),
@@ -618,7 +628,7 @@ impl Viewport {
             original: None,
             anchor: t.anchor,
             tangent: t.tangent,
-            axis,
+            way,
             positive: Treatment::Fillet,
             kind: Treatment::Fillet,
             signed: 0.0,
@@ -685,7 +695,7 @@ impl Viewport {
 
     /// How far the cursor has swiped across the dragged edge, in mm.
     fn swipe(&self, b: &Blend, position: Point<Pixels>) -> f64 {
-        self.swipe_at(b.anchor, b.tangent, b.axis, position)
+        self.swipe_at(b.anchor, b.tangent, b.axis(), position)
     }
 
     /// FundaCAD 1's swipeProj: directions projected from a 40 px world step at `anchor`, long enough to beat rounding
@@ -723,7 +733,7 @@ impl Viewport {
             proj: self.swipe(b, position),
             per_px: self.mm_per_px(b.anchor),
             fine,
-            rates: [1.0; 2],
+            rates: b.way.rates(b.positive),
             limit: ed::drag_limit(Some(self.radius as f64 * 2.0)),
         });
         let b = self.blend.as_mut().expect("checked above");
@@ -1095,8 +1105,8 @@ impl Viewport {
             return self.paint_blend_handle(bounds, [idle, hot, cut, bg], window);
         }
         let (anchor, axis, refused, held) = match (&self.blend, self.blend_target()) {
-            (Some(b), _) => (b.anchor, b.axis, b.outcomes.refusal.is_some(), b.grab.is_some()),
-            (None, Some(t)) => (t.anchor, self.handle_axis(t.anchor, t.tangent), false, false),
+            (Some(b), _) => (b.anchor, b.axis(), b.outcomes.refusal.is_some(), b.grab.is_some()),
+            (None, Some(t)) => (t.anchor, self.handle_way(t.anchor, t.tangent).axis(Treatment::Fillet), false, false),
             (None, None) => match self.area_handle() {
                 Some((a, n)) => (a, n, false, false),
                 None => return,

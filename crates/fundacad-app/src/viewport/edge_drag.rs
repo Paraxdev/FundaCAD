@@ -78,7 +78,7 @@ impl Viewport {
     }
 
     /// The edge's point nearest `at` on screen, with the edge's tangent in the world and its direction on screen there.
-    fn edge_spot(&self, bi: usize, ei: usize, at: Vec2) -> Option<(Vec3, Vec3, Vec2)> {
+    pub(super) fn edge_spot(&self, bi: usize, ei: usize, at: Vec2) -> Option<(Vec3, Vec3, Vec2)> {
         let line = self.picking.lines().get(bi)?.get(ei)?;
         let project = self.screen();
         let mut best: Option<(f32, usize, Vec3, Vec3)> = None;

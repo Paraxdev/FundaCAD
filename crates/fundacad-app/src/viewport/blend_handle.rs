@@ -36,6 +36,7 @@ struct Grab {
     anchor: Vec3,
     tangent: Option<Vec3>,
     axis: Vec3,
+    rates: [f64; 2],
     down: Vec2,
     moved: bool,
     last: f64,
@@ -47,6 +48,7 @@ pub(super) struct Frame {
     pub anchor: Vec3,
     tangent: Option<Vec3>,
     axis: Vec3,
+    rates: [f64; 2],
 }
 
 /// The run's blend sized to `signed`, `positive` the treatment the arrow's own way means. Across the origin the
@@ -75,6 +77,13 @@ fn set_size(r: &Run, d: &mut Doc, kind: Treatment, value: f64) -> Result<(), Str
     let list = d.get_mut("features").and_then(Value::as_array_mut).ok_or("the document has no features")?;
     list[at][kind.field()] = json!(value);
     Ok(())
+}
+
+#[cfg(test)]
+impl Frame {
+    pub fn axis(&self) -> Vec3 {
+        self.axis
+    }
 }
 
 impl Viewport {
@@ -107,7 +116,7 @@ impl Viewport {
         let kind = f.get("type").and_then(Value::as_str).and_then(Treatment::of)?;
         let value = f.get(kind.field())?.as_f64()?;
         if let Some(g) = self.blend_handle.grab.as_ref().filter(|_| self.ours()) {
-            return Some(Frame { kind, value, anchor: g.anchor, tangent: g.tangent, axis: g.axis });
+            return Some(Frame { kind, value, anchor: g.anchor, tangent: g.tangent, axis: g.axis, rates: g.rates });
         }
         // edgeFeatureTool.ts placeOnLastPick: an average of several edges would land in mid air.
         let last = tools::entries(doc, &tool.feature, "edges").pop()?;
@@ -115,7 +124,8 @@ impl Viewport {
             Some(at) => at,
             None => (point_of(&last)?, None),
         };
-        Some(Frame { kind, value, anchor, tangent, axis: self.handle_axis(anchor, tangent) })
+        let (way, positive) = (self.handle_way(anchor, tangent), self.handle_positive(kind));
+        Some(Frame { kind, value, anchor, tangent, axis: way.axis(positive), rates: way.rates(positive) })
     }
 
     fn on_blend_handle(&self, f: &Frame, position: Point<Pixels>) -> bool {
@@ -135,6 +145,7 @@ impl Viewport {
             anchor: f.anchor,
             tangent: f.tangent,
             axis: f.axis,
+            rates: f.rates,
             down,
             moved: false,
             last: signed,
@@ -161,7 +172,7 @@ impl Viewport {
             proj: self.swipe_at(g.anchor, g.tangent, g.axis, position),
             per_px: self.mm_per_px(g.anchor),
             fine,
-            rates: [1.0; 2],
+            rates: g.rates,
             limit: ed::drag_limit(Some(self.radius as f64 * 2.0)),
         });
         let moved = self.local(position).distance(g.down) > CLICK_PX;
@@ -221,6 +232,9 @@ impl Viewport {
     pub(super) fn blend_handle_flipped(&mut self) {
         if self.ours() {
             self.blend_handle.positive = self.blend_handle.positive.map(Treatment::other);
+            if let Some(g) = self.blend_handle.grab.as_mut() {
+                g.rates.reverse();
+            }
         }
     }
 

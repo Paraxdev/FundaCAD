@@ -218,7 +218,8 @@ fn the_selected_edges_knob_still_starts_a_fillet() {
     assert!(v.press_target(cursor).is_none(), "the bare edge before it is selected");
     v.picking.selection.picks = vec![pick];
     let t = v.blend_target().expect("a selected edge shows its handle");
-    let (_, tip) = v.handle_px(t.anchor, v.handle_axis(t.anchor, t.tangent)).unwrap();
+    let (_, tip) =
+        v.handle_px(t.anchor, v.handle_way(t.anchor, t.tangent).axis(crate::edgedrag::Treatment::Fillet)).unwrap();
     let knob = v.win.bounds.origin + point(px(tip.x), px(tip.y));
     assert_eq!(v.press_target(knob).map(|t| t.edges.len()), Some(1));
     let along = at(&v, lines[0][0].lerp(lines[0][1], 0.85));

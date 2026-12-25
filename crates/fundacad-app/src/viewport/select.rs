@@ -67,6 +67,7 @@ pub struct Picking {
     screen: RefCell<ScreenCache>,
     /// The last ray `pick_ray` cast and its hit, since a hover asks the same ray for the face and again for the edges.
     pub(super) last_ray: Cell<Option<(RayKey, Option<super::pick::Hit>)>>,
+    pub(super) crease: Cell<super::crease::Cache>,
 }
 
 pub(super) type RayKey = (Vec3, Vec3, u64, Option<crate::inspect::section::Section>);

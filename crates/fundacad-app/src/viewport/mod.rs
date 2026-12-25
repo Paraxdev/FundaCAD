@@ -27,6 +27,7 @@ mod choice;
 mod clip;
 mod combs;
 mod context;
+mod crease;
 mod datums;
 mod demo;
 pub mod device;
@@ -1566,6 +1567,7 @@ impl Viewport {
         if self.ask_free(&grip, position, cx) {
             return;
         }
+        let (hit, grip) = self.round_pull(hit, grip);
         let grabbed = self.push_travel(hit.point, hit.normal, position).unwrap_or(0.0);
         self.begin(hit, grip, grabbed);
         cx.notify();
