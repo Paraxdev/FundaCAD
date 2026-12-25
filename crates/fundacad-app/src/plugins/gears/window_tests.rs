@@ -345,3 +345,39 @@ fn switched_off_in_a_config_folder(app: &mut TestAppContext) {
     wait("the panel", cx, |cx| !panel(cx).is_empty());
     assert_eq!(cx.read(panel)[0], ("panel.pitch".to_owned(), "40,00 mm".to_owned()), "the app's decimal mark");
 }
+
+/// Clicks `field`'s row and types `typed` without Enter.
+pub(super) fn type_in(field: &str, typed: &str, cx: &mut VisualTestContext) {
+    let selector: &'static str = Box::leak(format!("inspector-field:{field}").into_boxed_str());
+    let at = cx.debug_bounds(selector).unwrap_or_else(|| panic!("no row {field}")).center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_input(typed);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn esc_in_a_field_gives_the_keys_back_and_the_next_one_cancels_the_tool(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    let empty = doc(&vp, cx);
+    for (command, field, bodies) in [
+        ("primitive-box", "height", 1),
+        ("gear", "teeth", 1),
+        ("belt-pulley", "teeth", 1),
+        ("printed-bearing", "outer", 3),
+    ] {
+        run(command, cx);
+        built(&vp, bodies, cx);
+        let before = doc(&vp, cx);
+        type_in(field, "33", cx);
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(cx.read(|cx| vp.read(cx).running().is_some()), "{command}: the first Esc only leaves the field");
+        assert_eq!(doc(&vp, cx), before, "{command}: what was typed is dropped");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(cx.read(|cx| vp.read(cx).running().is_none()), "{command}: the second one cancels");
+        assert_eq!(doc(&vp, cx), empty, "{command}");
+    }
+}
