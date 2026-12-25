@@ -18,7 +18,7 @@ use gpui_kit::component::input::{Textarea, TextareaState};
 use crate::commands::{register, Group, Run};
 use crate::i18n::{self, Label};
 use crate::overlay::{self, Toast};
-use crate::shell::modal::{action, button, modal, note};
+use crate::shell::modal::{action, button, modal_wide, note};
 use crate::theme::{ActiveTheme as _, Theme, FS_BODY, FS_MICRO, FS_SMALL, MONO_FONT, R_MD, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::controls::CHECK_R;
 use crate::ui::{icon_button, solid_card, text};
@@ -27,6 +27,8 @@ use crate::ui::{icon_button, solid_card, text};
 const LOG_TAIL: u64 = 16 << 10;
 const CRASH_CAP: usize = 8_000;
 const LAUNCH_DELAY: Duration = Duration::from_secs(8);
+/// Wide enough for the three buttons on one line in every language.
+const REPORT_W: f32 = 520.;
 const VERSION: &str = env!("FUNDACAD_VERSION");
 
 /// Before anything else, so the first lines and any panic land in the log folder.
@@ -137,6 +139,10 @@ pub fn open_console(cx: &mut App) {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "report_layout_tests.rs"]
+mod report_layout_tests;
 
 #[cfg(test)]
 pub fn console_open(cx: &App) -> bool {
@@ -292,9 +298,17 @@ impl Diag {
                 .into_any_element(),
         ];
         let weak = cx.weak_entity();
-        Some(modal(t, &self.focus, Label::Command("command.reportProblem").text(), body, buttons, move |_, cx| {
-            let _ = weak.update(cx, |d, cx| d.close_report(cx));
-        }))
+        Some(modal_wide(
+            t,
+            REPORT_W,
+            &self.focus,
+            Label::Command("command.reportProblem").text(),
+            body,
+            buttons,
+            move |_, cx| {
+                let _ = weak.update(cx, |d, cx| d.close_report(cx));
+            },
+        ))
     }
 
     fn check(&self, t: &Theme, id: &'static str, label: String, on: bool, cx: &mut Context<Self>) -> Stateful<Div> {
