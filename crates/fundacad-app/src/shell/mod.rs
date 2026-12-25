@@ -155,6 +155,7 @@ impl Shell {
         .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
+                this.step_released(None);
                 this.rail_cancel(cx);
             }
         })
@@ -638,6 +639,7 @@ impl Render for Shell {
                 this.step_pointer(ev.position, true, cx);
             }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.step_pointer(ev.position, false, cx)))
+            .capture_key_up(cx.listener(|this, ev: &KeyUpEvent, _, _| this.step_released(Some(&ev.keystroke.key))))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if this.step_spent()
                     || render_dock::value_field::key(&ev.keystroke, cx)

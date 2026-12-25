@@ -1,6 +1,6 @@
 use fundacad_client::Body;
 use glam::Vec3;
-use gpui::{point, px, Entity, KeyDownEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{point, px, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 use std::prelude::v1::test;
 
@@ -46,8 +46,15 @@ fn run_id(cx: &mut VisualTestContext, id: &'static str) {
     cx.run_until_parked();
 }
 
-fn keys(cx: &mut VisualTestContext, keys: &str) {
-    cx.simulate_keystrokes(keys);
+fn keys(cx: &mut VisualTestContext, keys: &'static str) {
+    for key in keys.split(' ') {
+        cx.simulate_keystrokes(key);
+        release(cx, key);
+    }
+}
+
+fn release(cx: &mut VisualTestContext, key: &'static str) {
+    cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse(key).unwrap() });
     cx.run_until_parked();
 }
 
@@ -260,9 +267,9 @@ fn enter_on_a_lit_edge_gives_it_to_fillet_and_leaves_it_running() {
     }
 }
 
-/// `key` pressed and kept down, as the platform repeats it.
-fn hold(cx: &mut VisualTestContext, key: &'static str) {
-    for is_held in [false, true, true, true] {
+/// `key` pressed and kept down, as the platform repeats it: X11 does not mark a repeat.
+fn hold(cx: &mut VisualTestContext, key: &'static str, marked: bool) {
+    for is_held in [false, marked, marked, marked] {
         let keystroke = Keystroke::parse(key).unwrap();
         cx.simulate_event(KeyDownEvent { keystroke, is_held, prefer_character_input: false });
         cx.run_until_parked();
@@ -271,21 +278,47 @@ fn hold(cx: &mut VisualTestContext, key: &'static str) {
 
 #[test]
 fn a_held_key_takes_the_lit_row_once() {
-    let mut app = TestAppContext::single();
-    let Some((v, shell, cx)) = open(&mut app) else { return };
-    keys(cx, "] ]");
-    hold(cx, "space");
-    assert_eq!(picks(&shell, cx), ["f:a:1"]);
-    hold(cx, "space");
-    assert_eq!(picks(&shell, cx), Vec::<String>::new(), "a second press takes it out");
-    hold(cx, "]");
-    assert_eq!(lit(&shell, cx).as_deref(), Some("f:a:5"), "a held bracket walks on");
+    for marked in [true, false] {
+        let mut app = TestAppContext::single();
+        let Some((v, shell, cx)) = open(&mut app) else { return };
+        keys(cx, "] ]");
+        hold(cx, "space", marked);
+        assert_eq!(picks(&shell, cx), ["f:a:1"]);
+        release(cx, "space");
+        hold(cx, "space", marked);
+        assert_eq!(picks(&shell, cx), Vec::<String>::new(), "a second press takes it out");
+        release(cx, "space");
+        hold(cx, "]", marked);
+        assert_eq!(lit(&shell, cx).as_deref(), Some("f:a:5"), "a held bracket walks on");
 
-    keys(cx, "escape");
-    run_id(cx, "fillet");
-    keys(cx, "shift-] ]");
-    hold(cx, "enter");
-    assert_eq!(fillet_state(&v, cx), (true, 1, true), "the repeats land in the value box and apply nothing");
+        keys(cx, "escape");
+        run_id(cx, "fillet");
+        keys(cx, "shift-] ]");
+        hold(cx, "enter", marked);
+        assert_eq!(fillet_state(&v, cx), (true, 1, true), "the repeats land in the value box and apply nothing");
+        release(cx, "enter");
+        hold(cx, "enter", marked);
+        assert!(!fillet_state(&v, cx).0, "the next press applies it");
+    }
+}
+
+#[test]
+fn a_key_whose_release_went_to_another_window_or_after_another_key_takes_again() {
+    let mut app = TestAppContext::single();
+    let Some((_, shell, cx)) = open(&mut app) else { return };
+    keys(cx, "] ]");
+    hold(cx, "space", false);
+    release(cx, "a");
+    hold(cx, "space", false);
+    assert_eq!(picks(&shell, cx), ["f:a:1"], "another key that comes up leaves it held");
+    cx.deactivate_window();
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    hold(cx, "space", false);
+    assert_eq!(picks(&shell, cx), Vec::<String>::new(), "the window lost the keyboard");
+    cx.simulate_keystrokes("]");
+    hold(cx, "space", false);
+    assert_eq!(picks(&shell, cx), ["f:a:2"], "another key went down");
 }
 
 fn feature(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> serde_json::Value {

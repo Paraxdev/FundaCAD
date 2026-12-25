@@ -37,7 +37,8 @@ pub(super) struct Step {
     /// Whether the keystroke being dispatched was the stepping's. GPUI runs the first capture listener even after an
     /// interceptor stopped the key.
     spent: bool,
-    /// The key that took a row, until another press: its repeats are spent wherever the keyboard went since.
+    /// The key that took a row, spent wherever the keyboard went since until it comes up, another key goes down or
+    /// the window loses the keyboard. Note: X11 reports the repeats of a held key as presses of their own.
     claimed: Option<String>,
 }
 
@@ -124,6 +125,11 @@ impl Shell {
         self.step.spent
     }
 
+    /// `key` came up, or with None the window lost the keyboard and hears no key come up.
+    pub(super) fn step_released(&mut self, key: Option<&str>) {
+        self.step.claimed.take_if(|c| key.is_none_or(|k| k == c));
+    }
+
     /// Enter and Space on a lit row, ahead of the running tool, whose own Enter would apply it.
     pub(super) fn step_take_key(
         &mut self,
@@ -132,9 +138,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !repeats {
-            self.step.claimed = None;
-        }
+        self.step.claimed.take_if(|c| *c != k.key);
         self.step.spent = self.step.claimed.as_ref() == Some(&k.key) || self.take_lit(k, repeats, window, cx);
         if self.step.spent {
             self.step.claimed = Some(k.key.clone());
