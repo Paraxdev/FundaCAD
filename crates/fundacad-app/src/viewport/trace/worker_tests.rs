@@ -318,9 +318,15 @@ fn a_late_card_traces_and_takes_over_from_the_stand_in() {
     .unwrap();
     stand_in.send(Ok(software)).unwrap();
     reads(|a| *a == Avail::Ready);
-    // A settled picture is sent once, so the next one is the card's.
     let first = settled(1, 0);
+    // Both are the same card here, so only a new tracer's own label tells them apart.
+    shared.status.lock().unwrap().adapter = "stand in".into();
     gpu.send(Ok(card)).unwrap();
+    let until = Instant::now() + WAIT;
+    while shared.status.lock().unwrap().adapter == "stand in" {
+        assert!(Instant::now() < until, "the card never took over");
+        std::thread::sleep(Duration::from_millis(2));
+    }
     let second = settled(1, first);
     tx.send(Cmd::Mark(2)).unwrap();
     settled(2, second);
