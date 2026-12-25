@@ -28,7 +28,7 @@ use crate::files::dialog::file_dialog;
 use crate::i18n::{self, tr};
 use crate::motion::{hover_wash, Wash};
 use crate::overlay::{self, Toast};
-use crate::shell::modal::{button, choice, modal, note, row};
+use crate::shell::modal::{action, button, choice, danger, modal, note, row};
 use crate::theme::{
     ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_LG, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD,
 };
@@ -1046,15 +1046,15 @@ impl Printing {
                     .child(if active {
                         text(t, FS_MICRO).text_color(t.accent).child(i18n::t("printing.list.active")).into_any_element()
                     } else {
-                        button(t, ("printer-use", i), i18n::t("printing.list.use"), false, true)
+                        action(t, ("printer-use", i), "check", i18n::t("printing.list.use"), false, true)
                             .on_click(cx.listener(move |this, _, _, cx| this.set_active(use_id.clone(), cx)))
                             .into_any_element()
                     })
-                    .child(button(t, ("printer-edit", i), i18n::t("printing.list.edit"), false, true).on_click(
+                    .child(action(t, ("printer-edit", i), "pen", i18n::t("printing.list.edit"), false, true).on_click(
                         cx.listener(move |this, _, window, cx| this.open_edit(Some(edit_id.clone()), window, cx)),
                     ))
                     .child(
-                        button(t, ("printer-remove", i), i18n::t("printing.list.remove"), false, true)
+                        danger(t, ("printer-remove", i), "trash", i18n::t("printing.list.remove"), true)
                             .on_click(cx.listener(move |this, _, _, cx| this.remove(remove_id.clone(), cx))),
                     ),
             );
@@ -1066,7 +1066,7 @@ impl Printing {
             );
         }
         let buttons = vec![
-            button(t, "printer-add", i18n::t("printing.list.add"), false, true)
+            action(t, "printer-add", "plus", i18n::t("printing.list.add"), false, true)
                 .on_click(cx.listener(|this, _, window, cx| this.open_edit(None, window, cx)))
                 .into_any_element(),
             button(t, "printers-done", i18n::t("common.done"), true, true)
@@ -1114,13 +1114,13 @@ impl Printing {
             })
             .when_some(e.error.clone(), |d, why| d.child(text(t, FS_SMALL).text_color(t.error).child(why)));
         let buttons = vec![
-            button(t, "printer-test", i18n::t("printing.edit.test"), false, !e.testing)
+            action(t, "printer-test", "sync", i18n::t("printing.edit.test"), false, !e.testing)
                 .on_click(cx.listener(|this, _, _, cx| this.test_edit(cx)))
                 .into_any_element(),
             button(t, "printer-cancel", i18n::t("common.cancel"), false, true)
                 .on_click(cx.listener(|this, _, window, cx| this.open(Dialog::List, window, cx)))
                 .into_any_element(),
-            button(t, "printer-save", i18n::t("command.save"), true, true)
+            action(t, "printer-save", "save", i18n::t("command.save"), true, true)
                 .on_click(cx.listener(|this, _, window, cx| this.save_edit(window, cx)))
                 .into_any_element(),
         ];
@@ -1181,7 +1181,7 @@ impl Printing {
                     }
                 }))
                 .into_any_element(),
-            button(t, "print-go", i18n::t("printing.send.go"), true, ready)
+            action(t, "print-go", "play", i18n::t("printing.send.go"), true, ready)
                 .flex_1()
                 .justify_center()
                 .on_click(cx.listener(|this, _, _, cx| this.confirm_send(cx)))
@@ -1258,7 +1258,7 @@ impl Printing {
             button(t, "slicer-cancel", i18n::t("common.cancel"), false, true)
                 .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
                 .into_any_element(),
-            button(t, "slicer-go", i18n::t("printing.orca.go"), true, ready)
+            action(t, "slicer-go", "export", i18n::t("printing.orca.go"), true, ready)
                 .on_click(cx.listener(|this, _, _, cx| this.confirm_slicer(cx)))
                 .into_any_element(),
         ];
@@ -1324,7 +1324,7 @@ impl Printing {
                         .child(tr!("printing.camera.offline", reason = why)),
                 )
                 .child(
-                    button(t, "camera-retry", i18n::t("printing.camera.retry"), false, true)
+                    action(t, "camera-retry", "sync", i18n::t("printing.camera.retry"), false, true)
                         .on_click(cx.listener(|this, _, _, cx| this.poll_camera(cx))),
                 )
         });

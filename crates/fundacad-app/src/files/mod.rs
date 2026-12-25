@@ -475,7 +475,7 @@ pub(crate) async fn ask_discard(dirty: bool, question: String, cx: &mut AsyncWin
         return true;
     }
     let choices = vec![
-        Choice::danger(t("document.discard.label")).hint(t("document.discard.hint")),
+        Choice::danger(t("document.discard.label")).icon("trash").hint(t("document.discard.hint")),
         Choice::plain(t("common.cancel")),
     ];
     let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else { return false };
@@ -558,8 +558,11 @@ pub fn open_recent(files: Entity<Files>, path: PathBuf, window: &mut Window, cx:
     if !path.exists() {
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into());
         let gone = path.clone();
-        let toast = Toast::warning(tr!("home.missing.title", name = &name))
-            .with_action(t("home.missing.remove"), move |_, cx| recent::forget(cx, &gone));
+        let toast = Toast::warning(tr!("home.missing.title", name = &name)).with_action(
+            "minus",
+            t("home.missing.remove"),
+            move |_, cx| recent::forget(cx, &gone),
+        );
         overlay::toast(cx, toast);
         return;
     }
@@ -680,8 +683,8 @@ pub fn save(files: Entity<Files>, as_new: bool, window: &mut Window, cx: &mut Ap
 
 pub(crate) async fn ask_close(question: String, cx: &mut AsyncWindowContext) -> Close {
     let choices = vec![
-        Choice::primary(t("command.save")),
-        Choice::danger(t("unsaved.dontSave")).hint(t("unsaved.beforeCloseHint")),
+        Choice::primary(t("command.save")).icon("save"),
+        Choice::danger(t("unsaved.dontSave")).icon("trash").hint(t("unsaved.beforeCloseHint")),
         Choice::plain(t("common.cancel")),
     ];
     let Ok(answer) = cx.update(|window, cx| overlay::confirm_held(window, cx, question, choices)) else {

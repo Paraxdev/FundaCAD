@@ -6,7 +6,7 @@ use gpui::*;
 
 use super::verdict::{deflection_note, plain_warning, verdict, Level, SAFE_MARGIN};
 use super::StressPanel;
-use crate::shell::inspect::{button, line};
+use crate::shell::inspect::{action, line};
 use crate::shell::view_controls::units::unit;
 use crate::theme::{Theme, FS_SMALL, R_XS, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{icon, text};
@@ -47,7 +47,7 @@ impl StressPanel {
                     .bg(warn.alpha(0.08))
                     .child(text(t, FS_SMALL).flex_1().text_color(warn.mix(0.6, t.text)).child(words))
                     .child(
-                        button(t, "stress-rerun", crate::i18n::t("stress.results.runAgain"), true)
+                        action(t, "stress-rerun", "sync", crate::i18n::t("stress.results.runAgain"), true)
                             .when(self.running, |d| d.opacity(0.45))
                             .when(!self.running, |d| d.on_click(cx.listener(|this, _, _, cx| this.run(cx)))),
                     ),

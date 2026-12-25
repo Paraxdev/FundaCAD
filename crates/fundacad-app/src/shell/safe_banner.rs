@@ -17,9 +17,9 @@ pub fn view(t_: &Theme) -> Option<Div> {
     }
     let bold = HighlightStyle { font_weight: Some(W_SEMIBOLD), ..Default::default() };
     let words = StyledText::new(body).with_highlights([(0..title.len(), bold)]);
-    let restart = super::modal::button(t_, "safe-restart", t("safeMode.banner.restart"), true, true)
+    let restart = super::modal::action(t_, "safe-restart", "sync", t("safeMode.banner.restart"), true, true)
         .on_click(|_, window, cx| restart(window, cx));
-    let report = super::modal::button(t_, "safe-report", t("safeMode.banner.report"), false, true)
+    let report = super::modal::action(t_, "safe-report", "bug", t("safeMode.banner.report"), false, true)
         .on_click(|_, window, cx| crate::commands::run("report-problem", window, cx));
     Some(
         div().absolute().top(px(FLOAT_GAP)).left_0().right_0().flex().justify_center().child(

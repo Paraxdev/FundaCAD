@@ -273,7 +273,7 @@ impl Viewport {
         let message = t_with("render.mat.wentOn", &[("n", faces.len().into()), ("name", name.into())]);
         let label = t_with("render.mat.wholeBody", &[("n", bodies.len().into())]);
         let (view, opened, id) = (cx.weak_entity(), self.opened(), id.to_string());
-        let toast = Toast::info(message).with_action(label, move |_, cx| {
+        let toast = Toast::info(message).with_action("body", label, move |_, cx| {
             view.update(cx, |v, cx| {
                 if v.opened() != opened {
                     return;
@@ -293,14 +293,15 @@ impl Viewport {
             return;
         }
         let (view, opened, bodies) = (cx.weak_entity(), self.opened(), bodies.to_vec());
-        let toast = Toast::info(t_("render.mat.facesKeep")).with_action(t_("render.mat.clearFaces"), move |_, cx| {
-            view.update(cx, |v, cx| {
-                if v.opened() == opened {
-                    v.material_step(bodies.clone(), material::clear_faces, cx);
-                }
-            })
-            .ok();
-        });
+        let toast =
+            Toast::info(t_("render.mat.facesKeep")).with_action("minus", t_("render.mat.clearFaces"), move |_, cx| {
+                view.update(cx, |v, cx| {
+                    if v.opened() == opened {
+                        v.material_step(bodies.clone(), material::clear_faces, cx);
+                    }
+                })
+                .ok();
+            });
         overlay::toast(cx, toast);
     }
 

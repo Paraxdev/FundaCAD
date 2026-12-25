@@ -6,8 +6,8 @@ use gpui::*;
 use super::Overlay;
 use crate::motion::{hover_bg, Transition};
 use crate::theme::{Theme, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_TITLE, R_LG, S_1, S_2, S_3, S_5, W_MEDIUM};
-use crate::ui::text;
-use crate::ui::tokens::Z_MODAL;
+use crate::ui::tokens::{S_1_5, S_4, Z_MODAL};
+use crate::ui::{icon, text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChoiceKind {
@@ -21,19 +21,25 @@ pub struct Choice {
     pub label: SharedString,
     pub hint: Option<SharedString>,
     pub kind: ChoiceKind,
+    pub icon: Option<&'static str>,
 }
 
 impl Choice {
     pub fn primary(label: impl Into<SharedString>) -> Self {
-        Self { label: label.into(), hint: None, kind: ChoiceKind::Primary }
+        Self { label: label.into(), hint: None, kind: ChoiceKind::Primary, icon: None }
     }
 
     pub fn danger(label: impl Into<SharedString>) -> Self {
-        Self { label: label.into(), hint: None, kind: ChoiceKind::Danger }
+        Self { label: label.into(), hint: None, kind: ChoiceKind::Danger, icon: None }
     }
 
     pub fn plain(label: impl Into<SharedString>) -> Self {
-        Self { label: label.into(), hint: None, kind: ChoiceKind::Plain }
+        Self { label: label.into(), hint: None, kind: ChoiceKind::Plain, icon: None }
+    }
+
+    pub fn icon(mut self, name: &'static str) -> Self {
+        self.icon = Some(name);
+        self
     }
 
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
@@ -90,7 +96,7 @@ impl Overlay {
 
     pub(super) fn render_confirm(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let c = self.confirm.as_ref()?;
-        let mut row = div().flex().gap(px(S_2)).mt(px(S_5));
+        let mut row = div().flex().flex_wrap().gap(px(S_2)).mt(px(S_5));
         for (i, choice) in c.choices.iter().enumerate() {
             row = row.child(
                 button(t, i, choice, i == c.active)
@@ -108,6 +114,8 @@ impl Overlay {
             .shadow(t.float_shadow.clone())
             .child(text(t, FS_TITLE).font_weight(W_MEDIUM).child(c.question.clone()))
             .child(row);
+        #[cfg(test)]
+        let card = card.debug_selector(|| "confirm-card".into());
         let scrim = div()
             .id("confirm-scrim")
             .absolute()
@@ -148,7 +156,15 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
         .border_1()
         .border_color(if active { ring } else { transparent_black() })
         .cursor_pointer()
-        .child(choice.label.clone())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S_1_5))
+                .whitespace_nowrap()
+                .children(choice.icon.map(|g| icon(g, S_4, fg)))
+                .child(choice.label.clone()),
+        )
         .when_some(choice.hint.clone(), |d, h| d.child(text(t, FS_MICRO).text_color(fg.opacity(0.8)).child(h)));
     #[cfg(test)]
     let el = el.debug_selector(move || format!("confirm-choice-{i}"));

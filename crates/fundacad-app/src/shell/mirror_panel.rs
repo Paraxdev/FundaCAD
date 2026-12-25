@@ -54,34 +54,37 @@ impl Shell {
             .filter(|_| !m.ready)
             .map(|k| SharedString::from(tr!("mirror.waiting", missing = k, what = "plane")));
         let ready = m.ready;
-        let button = |id: &'static str, label: String, primary: bool, tip: Option<SharedString>| {
-            let (rest, lit) = match primary {
-                true => (t.accent, t.accent_hot),
-                false => (t.field_bg, crate::motion::layer(t.hover_wash, t.field_bg)),
+        let button =
+            |id: &'static str, glyph: Option<&str>, label: String, primary: bool, tip: Option<SharedString>| {
+                let (rest, lit) = match primary {
+                    true => (t.accent, t.accent_hot),
+                    false => (t.field_bg, crate::motion::layer(t.hover_wash, t.field_bg)),
+                };
+                let el = text(t, FS_SMALL)
+                    .id(id)
+                    .flex_1()
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .squircle()
+                    .cursor_pointer()
+                    .map(|d| match primary {
+                        true => d.text_color(t.on_accent).font_weight(W_SEMIBOLD),
+                        false => d.border_1().border_color(t.line_strong).text_color(t.text_dim),
+                    })
+                    .gap(px(S_1))
+                    .children(glyph.map(|g| crate::ui::icon(g, 14., t.on_accent)))
+                    .child(label)
+                    .when_some(tip, |d, tip| d.tooltip(crate::ui::tooltip::text(tip)));
+                hover_bg(ElementId::Name(format!("{id}-bg").into()), el, rest, lit)
             };
-            let el = text(t, FS_SMALL)
-                .id(id)
-                .flex_1()
-                .h(px(28.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(FLOAT_CHIP_RADIUS))
-                .squircle()
-                .cursor_pointer()
-                .map(|d| match primary {
-                    true => d.text_color(t.on_accent).font_weight(W_SEMIBOLD),
-                    false => d.border_1().border_color(t.line_strong).text_color(t.text_dim),
-                })
-                .child(label)
-                .when_some(tip, |d, tip| d.tooltip(crate::ui::tooltip::text(tip)));
-            hover_bg(ElementId::Name(format!("{id}-bg").into()), el, rest, lit)
-        };
         let actions = div()
             .flex()
             .gap(px(S_2))
             .child(
-                button("mirror3d-apply", i18n::t("mirror.apply"), true, waiting)
+                button("mirror3d-apply", Some("mirror"), i18n::t("mirror.apply"), true, waiting)
                     .when(!ready, |d| d.opacity(0.45))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if ready {
@@ -89,7 +92,7 @@ impl Shell {
                         }
                     })),
             )
-            .child(button("mirror3d-cancel", i18n::t("common.cancel"), false, None).on_click(cx.listener(
+            .child(button("mirror3d-cancel", None, i18n::t("common.cancel"), false, None).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.viewport.update(cx, |v, cx| v.finish(false, cx));
                 },

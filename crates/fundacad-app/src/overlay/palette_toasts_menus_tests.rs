@@ -35,7 +35,7 @@ fn rank_keeps_matches_best_first_and_caps_at_forty() {
 fn toasts_stop_at_three_and_push_out_one_without_a_button() {
     let mut s = Stack::default();
     assert_eq!(s.push(Toast::info("a")), (1, 0));
-    s.push(Toast::warning("b").with_action("Undo", |_, _| {}));
+    s.push(Toast::warning("b").with_action("undo", "Undo", |_, _| {}));
     s.push(Toast::error("c"));
     assert_eq!(s.items.len(), MAX);
     assert_eq!(s.push(Toast::info("d")), (4, 0));
@@ -47,7 +47,7 @@ fn toasts_stop_at_three_and_push_out_one_without_a_button() {
 fn toasts_all_with_buttons_lose_the_oldest() {
     let mut s = Stack::default();
     for m in ["a", "b", "c", "d"] {
-        s.push(Toast::info(m).with_action("Undo", |_, _| {}));
+        s.push(Toast::info(m).with_action("undo", "Undo", |_, _| {}));
     }
     let ids: Vec<_> = s.items.iter().map(|i| i.id).collect();
     assert_eq!(ids, vec![2, 3, 4]);
@@ -70,8 +70,8 @@ fn toast_hold_times_follow_kind_and_button() {
     let ms = |t: Toast| t.hold().unwrap().as_millis();
     assert_eq!(ms(Toast::info("a")), 5000);
     assert_eq!(ms(Toast::warning("a")), 8000);
-    assert_eq!(ms(Toast::info("a").with_action("Undo", |_, _| {})), 15000);
-    assert_eq!(ms(Toast::warning("a").with_action("Undo", |_, _| {})), 15000);
+    assert_eq!(ms(Toast::info("a").with_action("undo", "Undo", |_, _| {})), 15000);
+    assert_eq!(ms(Toast::warning("a").with_action("undo", "Undo", |_, _| {})), 15000);
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn the_notice_time_stretches_every_hold_or_drops_it() {
     let toasts = || {
         [
             Toast::info("a"),
-            Toast::warning("a").with_action("Undo", |_, _| {}),
+            Toast::warning("a").with_action("undo", "Undo", |_, _| {}),
             Toast::info("a").lasting(Duration::from_secs(12)),
             Toast::warning("a").lasting(Duration::from_secs(2)),
         ]
@@ -108,7 +108,7 @@ fn hold_ms(arms: Vec<(u64, u64, std::time::Duration)>) -> Vec<(u64, u64, u128)> 
 fn a_hovered_toast_pauses_the_stack_and_leaving_rearms_each_with_its_whole_hold() {
     let mut s = Stack::default();
     s.push(Toast::info("saved"));
-    s.push(Toast::warning("slow").with_action("Undo", |_, _| {}));
+    s.push(Toast::warning("slow").with_action("undo", "Undo", |_, _| {}));
     s.push(Toast::warning("check"));
     assert!(hold_ms(s.hover(2, true)).is_empty());
     assert!(!s.expire(1, 0, None));

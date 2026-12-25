@@ -154,6 +154,9 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
             .text_color(t.text)
             .bg(t.panel_2)
             .cursor_pointer()
+            .gap(px(S_1 + 2.))
+            .whitespace_nowrap()
+            .child(crate::ui::icon(a.icon, 14., t.text))
             .child(a.label.clone())
             .on_click(move |_, window, cx| {
                 let _ = act.update(cx, |o, cx| {

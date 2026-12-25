@@ -94,7 +94,7 @@ pub fn manual_reason() -> Option<String> {
 }
 
 fn download_page(toast: Toast) -> Toast {
-    toast.with_action(t("updates.downloadPage"), |_, cx| cx.open_url(update::DOWNLOAD_URL))
+    toast.with_action("import", t("updates.downloadPage"), |_, cx| cx.open_url(update::DOWNLOAD_URL))
 }
 
 /// What a finished check shows. None for a quiet automatic check that found nothing.
@@ -102,16 +102,20 @@ pub fn toast_for(outcome: &Outcome, interactive: bool) -> Option<Toast> {
     let message = outcome.message(VERSION);
     Some(match outcome {
         Outcome::Newer(r) if r.asset.is_none() => {
-            Toast::info(message).with_action(t("updates.download"), |_, cx| cx.open_url(update::DOWNLOAD_URL))
+            Toast::info(message).with_action("import", t("updates.download"), |_, cx| cx.open_url(update::DOWNLOAD_URL))
         }
         Outcome::Newer(r) if r.downgrade => {
             let r = r.clone();
-            Toast::info(message).with_action(t("updates.installOlder"), move |w, cx| confirm_older(r.clone(), w, cx))
+            Toast::info(message)
+                .with_action("history", t("updates.installOlder"), move |w, cx| confirm_older(r.clone(), w, cx))
         }
         Outcome::Newer(r) => {
             let r = r.clone();
-            Toast::info(tr!("updates.available", product = PRODUCT, version = r.version.as_str()))
-                .with_action(t("updates.restart"), move |_, cx| start_install(r.clone(), cx))
+            Toast::info(tr!("updates.available", product = PRODUCT, version = r.version.as_str())).with_action(
+                "sync",
+                t("updates.restart"),
+                move |_, cx| start_install(r.clone(), cx),
+            )
         }
         _ if !interactive => return None,
         Outcome::UpToDate | Outcome::NoRelease => Toast::info(message),
@@ -191,7 +195,11 @@ pub fn schedule(cx: &mut App, first_wait: Duration) {
 fn confirm_older(release: Release, window: &mut Window, cx: &mut App) {
     let question = tr!("updates.olderTitle", channel = release.channel_label(), version = release.version.as_str());
     let choices = vec![
-        Choice::danger(t("updates.installOlder")).hint(tr!("updates.olderBody", product = PRODUCT, version = VERSION)),
+        Choice::danger(t("updates.installOlder")).icon("history").hint(tr!(
+            "updates.olderBody",
+            product = PRODUCT,
+            version = VERSION
+        )),
         Choice::plain(t("common.cancel")),
     ];
     let answer = overlay::confirm(window, cx, question, choices);

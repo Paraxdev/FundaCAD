@@ -130,7 +130,7 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
         };
         crate::shell::radial::open_at(gpui::point(gpui::px(x), gpui::px(y)), hot, window, cx);
     } else if let Some(text) = step.strip_prefix("toast:") {
-        let toast = crate::overlay::Toast::info(text.to_string()).with_action("Undo", |_, _| {});
+        let toast = crate::overlay::Toast::info(text.to_string()).with_action("undo", "Undo", |_, _| {});
         crate::overlay::toast(cx, toast);
     } else if let Some(at) = step.strip_prefix("move:") {
         mouse(at, None, window, cx);
@@ -171,8 +171,8 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
     } else if let Some(question) = step.strip_prefix("ask:") {
         use crate::overlay::Choice;
         let choices = vec![
-            Choice::primary("Save"),
-            Choice::danger("Don't save").hint("lose the changes"),
+            Choice::primary("Save").icon("save"),
+            Choice::danger("Don't save").icon("trash").hint("lose the changes"),
             Choice::plain("Cancel"),
         ];
         drop(crate::overlay::confirm(window, cx, question.to_string(), choices));

@@ -9,7 +9,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::super::tool_card::{settle_ambient, typed_elsewhere};
-use super::{button, toast};
+use super::{action, toast};
 use crate::i18n;
 use crate::overlay::{self, Choice};
 use crate::shell::Shell;
@@ -29,7 +29,7 @@ pub(super) fn run(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App
         return toast(cx, &i18n::t("tool.section.toolBusy"));
     }
     let choices = vec![
-        Choice::primary(i18n::t("tool.section.faceOrPlane")).hint(i18n::t("tool.section.faceOrPlaneHint")),
+        Choice::primary(i18n::t("tool.section.faceOrPlane")).icon("face").hint(i18n::t("tool.section.faceOrPlaneHint")),
         Choice::plain("Z").hint(i18n::t("tool.section.horizontalHint")),
         Choice::plain("X"),
         Choice::plain("Y"),
@@ -85,9 +85,10 @@ impl Shell {
         };
         div()
             .flex()
+            .flex_wrap()
             .gap(px(S_1))
             .child(
-                button(t, "section:edit", i18n::t("shell.section.edit"), editing)
+                action(t, "section:edit", "pen", i18n::t("shell.section.edit"), editing)
                     .tooltip(tip(edit_tip))
                     .when(blocked, |d| d.opacity(0.45).cursor_default())
                     .when(!blocked, |d| {
@@ -100,12 +101,12 @@ impl Shell {
                     }),
             )
             .child(
-                button(t, "section:flip", i18n::t("shell.section.flip"), false)
+                action(t, "section:flip", "mirror", i18n::t("shell.section.flip"), false)
                     .tooltip(tip("shell.section.flipTip"))
                     .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.flip_section(cx)))),
             )
             .child(
-                button(t, "section:off", i18n::t("shell.section.off"), false)
+                action(t, "section:off", "close", i18n::t("shell.section.off"), false)
                     .tooltip(tip("shell.section.offTip"))
                     .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.stop_section(cx)))),
             )

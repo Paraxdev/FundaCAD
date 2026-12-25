@@ -188,14 +188,16 @@ fn card(t_: &Theme, e: &Entry, state: State, busy: bool, last: bool) -> AnyEleme
     let id = |s: &str| SharedString::from(format!("browse-{s}-{}", e.id));
     let button = match state {
         _ if busy => Button::new(id("act"), t("plugins.browse.downloading")).variant(Variant::Secondary).disabled(true),
-        State::Install => Button::new(id("act"), t("plugins.install")).primary(),
-        State::Update => Button::new(id("act"), t("plugins.browse.update")).primary(),
-        State::Installed => {
-            Button::new(id("act"), t("plugins.browse.installed")).variant(Variant::Secondary).disabled(true)
-        }
-        State::Incompatible => {
-            Button::new(id("act"), t("plugins.browse.incompatible")).variant(Variant::Secondary).disabled(true)
-        }
+        State::Install => Button::new(id("act"), t("plugins.install")).icon("import").primary(),
+        State::Update => Button::new(id("act"), t("plugins.browse.update")).icon("sync").primary(),
+        State::Installed => Button::new(id("act"), t("plugins.browse.installed"))
+            .icon("check")
+            .variant(Variant::Secondary)
+            .disabled(true),
+        State::Incompatible => Button::new(id("act"), t("plugins.browse.incompatible"))
+            .icon("warning")
+            .variant(Variant::Secondary)
+            .disabled(true),
     }
     .size(Size::Pref);
     let button = if matches!(state, State::Install | State::Update) && !busy {
@@ -288,6 +290,7 @@ pub fn view(t_: &Theme, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     let b = cx.default_global::<Browse>();
     let loading = b.loading;
     let refresh_btn = Button::new("plugins-browse-refresh", t("plugins.browse.refresh"))
+        .icon("sync")
         .size(Size::Pref)
         .variant(Variant::Secondary)
         .disabled(loading)

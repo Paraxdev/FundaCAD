@@ -8,6 +8,7 @@ use crate::motion::{hover_bg, row_bg, Transition};
 use crate::theme::{
     Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, FS_TITLE, R_LG, S_1, S_2, S_3, S_4, W_MEDIUM, W_SEMIBOLD,
 };
+use crate::ui::tokens::S_1_5;
 use crate::ui::{reach, solid_card, text};
 
 const WIDTH: f32 = 460.;
@@ -60,7 +61,7 @@ pub fn modal_wide(
                 .gap(px(S_3))
                 .child(text(t, FS_TITLE).font_weight(W_SEMIBOLD).child(title.into()))
                 .child(div().flex().flex_col().min_h_0().gap(px(S_2)).child(body))
-                .child(div().flex().justify_end().gap(px(S_2)).pt(px(S_2)).children(buttons)),
+                .child(div().flex().flex_wrap().justify_end().gap(px(S_2)).pt(px(S_2)).children(buttons)),
         ),
     )
 }
@@ -75,6 +76,14 @@ pub fn row(t: &Theme, label: impl Into<SharedString>, content: impl IntoElement)
         .child(div().flex_1().min_w_0().flex().flex_wrap().gap(px(S_1)).child(content))
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Tone {
+    Plain,
+    Primary,
+    Danger,
+}
+
+/// A footer button with no icon, for Cancel, Done and the like. One that acts takes `action` or `danger`.
 pub fn button(
     t: &Theme,
     id: impl Into<ElementId>,
@@ -82,7 +91,44 @@ pub fn button(
     primary: bool,
     enabled: bool,
 ) -> Transition<Stateful<Div>> {
-    let (rest, hover) = if primary { (t.accent, t.accent_hot) } else { (t.raised, t.raised_2) };
+    face(t, id, None, label, if primary { Tone::Primary } else { Tone::Plain }, enabled)
+}
+
+pub fn action(
+    t: &Theme,
+    id: impl Into<ElementId>,
+    glyph: &str,
+    label: impl Into<SharedString>,
+    primary: bool,
+    enabled: bool,
+) -> Transition<Stateful<Div>> {
+    face(t, id, Some(glyph), label, if primary { Tone::Primary } else { Tone::Plain }, enabled)
+}
+
+/// What removes something for good.
+pub fn danger(
+    t: &Theme,
+    id: impl Into<ElementId>,
+    glyph: &str,
+    label: impl Into<SharedString>,
+    enabled: bool,
+) -> Transition<Stateful<Div>> {
+    face(t, id, Some(glyph), label, Tone::Danger, enabled)
+}
+
+fn face(
+    t: &Theme,
+    id: impl Into<ElementId>,
+    glyph: Option<&str>,
+    label: impl Into<SharedString>,
+    tone: Tone,
+    enabled: bool,
+) -> Transition<Stateful<Div>> {
+    let (rest, hover, ink) = match tone {
+        Tone::Primary => (t.accent, t.accent_hot, t.on_accent),
+        Tone::Plain => (t.raised, t.raised_2, t.text),
+        Tone::Danger => (t.error_tint, t.error_tint, t.error),
+    };
     let id = id.into();
     let el = text(t, FS_BODY)
         .id(id.clone())
@@ -90,12 +136,16 @@ pub fn button(
         .px(px(S_4))
         .flex()
         .items_center()
+        .justify_center()
+        .gap(px(S_1_5))
+        .whitespace_nowrap()
         .rounded(px(R_LG))
         .squircle()
         .font_weight(W_MEDIUM)
-        .when(primary, |d| d.text_color(t.on_accent))
+        .text_color(ink)
         .when(enabled, |d| d.cursor_pointer())
         .when(!enabled, |d| d.opacity(0.4))
+        .children(glyph.map(|g| crate::ui::icon(g, S_4, ink)))
         .child(label.into());
     hover_bg(id, el, rest, if enabled { hover } else { rest })
 }

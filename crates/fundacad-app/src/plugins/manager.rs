@@ -131,7 +131,10 @@ fn remove(dir: PathBuf, id: String, name: String, window: &mut Window, cx: &mut 
         window,
         cx,
         tr!("plugins.remove.title", name = name.clone()),
-        vec![Choice::danger(t("plugins.remove")).hint(t("plugins.remove.body")), Choice::plain(t("plugins.cancel"))],
+        vec![
+            Choice::danger(t("plugins.remove")).icon("trash").hint(t("plugins.remove.body")),
+            Choice::plain(t("plugins.cancel")),
+        ],
     );
     window
         .spawn(cx, async move |cx| {
@@ -287,8 +290,9 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
         let id = id.clone();
         controls = controls.child(
             Button::new(rid("remove"), t("plugins.remove"))
+                .icon("trash")
                 .size(Size::Pref)
-                .variant(Variant::Secondary)
+                .variant(Variant::Danger)
                 .on_click(move |_, w, cx| remove(dir.clone(), id.clone(), name.clone(), w, cx)),
         );
     }
@@ -398,6 +402,7 @@ pub fn add(t_: &Theme, cx: &mut App) -> AnyElement {
         )
         .child(
             Button::new("plugins-candidate-install", t("plugins.install"))
+                .icon("import")
                 .size(Size::Pref)
                 .primary()
                 .on_click(|_, _, cx| accept(cx)),

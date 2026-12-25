@@ -30,7 +30,7 @@ use super::{Manifest, Native};
 use crate::commands::Group;
 use crate::i18n::{t, tr};
 use crate::overlay::{self, Toast};
-use crate::shell::modal::{button, modal, note, row};
+use crate::shell::modal::{action, button, danger, modal, note, row};
 use crate::theme::{ActiveTheme as _, Theme, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::controls::CHECK_R;
 use crate::ui::text;
@@ -443,7 +443,7 @@ fn keys_card(view: &Entity<Onshape>, t_: &Theme, cx: &mut App) -> AnyElement {
                 .child(text(t_, FS_SMALL).font_weight(W_SEMIBOLD).child(t("onshape.keys.title")))
                 .when(state == KeysState::Stored, |d| {
                     d.child(
-                        button(t_, "onshape-forget", t("onshape.keys.forget"), false, true)
+                        danger(t_, "onshape-forget", "trash", t("onshape.keys.forget"), true)
                             .on_click(move |_, _, cx| v.update(cx, |o, cx| o.forget_keys(cx))),
                     )
                 }),
@@ -517,7 +517,7 @@ impl Onshape {
             button(t_, "onshape-cancel", t("common.cancel"), false, true)
                 .on_click(cx.listener(|o, _, window, cx| o.cancel(window, cx)))
                 .into_any_element(),
-            button(t_, "onshape-import", t("onshape.dialog.import"), true, true)
+            action(t_, "onshape-import", "import", t("onshape.dialog.import"), true, true)
                 .on_click(cx.listener(|o, _, window, cx| o.confirm(window, cx)))
                 .into_any_element(),
         ];

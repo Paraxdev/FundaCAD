@@ -348,7 +348,7 @@ impl Shell {
         let step = units::fmt_length(self.viewport.read(cx).grid_step_mm(), unit);
         let mut rows = vec![section(t, &tr!("viewControls.grid.units"))];
         rows.extend(Unit::ALL.map(|u| {
-            choice(t, u.id(), &u.label(), None, u == unit, true)
+            choice(t, u.id(), None, &u.label(), None, u == unit, true)
                 .on_click(cx.listener(move |_, _, _, cx| crate::prefs::units::set(u, cx)))
                 .into_any_element()
         }));
@@ -406,7 +406,7 @@ impl Shell {
             rows.push(section(t, &tr!("viewControls.projection")));
             rows.extend(Projection::ALL.map(|p| {
                 let id = SharedString::from(format!("proj-{}", p.id()));
-                choice(t, id, &p.label(), p.hint().as_deref(), p == projection, true)
+                choice(t, id, None, &p.label(), p.hint().as_deref(), p == projection, true)
                     .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.projection = p)))
                     .into_any_element()
             }));
@@ -414,7 +414,13 @@ impl Shell {
             rows.push(section(t, &tr!("viewControls.select")));
             rows.extend(FILTERS.map(|(f, label, hint)| {
                 let hint = hint.map(|h| tr!(h));
-                choice(t, SharedString::from(format!("sel-{label}")), &tr!(label), hint.as_deref(), f == filter, true)
+                let glyph = Some(match f {
+                    Filter::Auto => "select-all",
+                    Filter::Faces => "face",
+                    Filter::Bodies => "body",
+                });
+                let id = SharedString::from(format!("sel-{label}"));
+                choice(t, id, glyph, &tr!(label), hint.as_deref(), f == filter, true)
                     .on_click(cx.listener(move |this, _, _, cx| this.viewport.update(cx, |v, cx| v.set_filter(f, cx))))
                     .into_any_element()
             }));
@@ -427,7 +433,8 @@ impl Shell {
         let mut rows = vec![section(t, &tr!("viewControls.display.shading"))];
         rows.extend(ViewMode::ALL.map(|m| {
             let block = m.block();
-            let el = choice(t, m.icon(), &m.label(), block.as_deref(), m == d.view_mode, block.is_none());
+            let (glyph, on) = (Some(m.icon()), m == d.view_mode);
+            let el = choice(t, m.icon(), glyph, &m.label(), block.as_deref(), on, block.is_none());
             if block.is_some() {
                 el.into_any_element()
             } else {

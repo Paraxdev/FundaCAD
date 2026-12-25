@@ -1,7 +1,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{button, choice, frame, line, remembered, rows, stepper, swatch, Prefs};
+use super::{action, choice, frame, line, remembered, rows, stepper, swatch, Prefs};
 use crate::i18n::{self, tr};
 use crate::inspect::{bedfit, clash, filament, measure, overhang, printcheck, props, spell};
 use crate::selection::Pick;
@@ -77,18 +77,18 @@ impl Shell {
                         .justify_end()
                         .gap(px(S_2))
                         .when(can_pin, |d| {
-                            d.child(button(t, "measure:pin", i18n::t("inspect.pin.button"), false).on_click(
+                            d.child(action(t, "measure:pin", "plus", i18n::t("inspect.pin.button"), false).on_click(
                                 cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.pin_measure(cx))),
                             ))
                         })
-                        .child(button(t, "measure:clear", i18n::t("tool.target.clear"), false).on_click(cx.listener(
-                            |this, _, _, cx| {
+                        .child(action(t, "measure:clear", "minus", i18n::t("tool.target.clear"), false).on_click(
+                            cx.listener(|this, _, _, cx| {
                                 this.viewport.update(cx, |v, cx| {
                                     v.open_card(None, cx);
                                     v.open_card(Some(Card::Measure), cx);
                                 })
-                            },
-                        ))),
+                            }),
+                        )),
                 )
             })
     }
@@ -206,7 +206,7 @@ impl Shell {
                         }),
                     ))
                     .child(
-                        button(t, "interference:check", i18n::t("inspect.check"), true)
+                        action(t, "interference:check", "check", i18n::t("inspect.check"), true)
                             .on_click(cx.listener(|this, _, _, cx| check_interference(&this.viewport, cx))),
                     ),
             )
@@ -294,7 +294,7 @@ impl Shell {
             }))
             .child(
                 div().flex().justify_end().child(
-                    button(t, "print:check", i18n::t("inspect.check"), true)
+                    action(t, "print:check", "check", i18n::t("inspect.check"), true)
                         .on_click(cx.listener(|this, _, _, cx| check_print(&this.viewport, cx))),
                 ),
             );

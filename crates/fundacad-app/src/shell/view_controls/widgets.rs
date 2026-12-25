@@ -105,6 +105,7 @@ pub fn toggle(
 pub fn choice(
     t: &Theme,
     id: impl Into<ElementId>,
+    glyph: Option<&str>,
     label: &str,
     hint: Option<&str>,
     chosen: bool,
@@ -119,7 +120,8 @@ pub fn choice(
         .flex_col()
         .child(div().text_color(colour).when(chosen, |d| d.font_weight(W_SEMIBOLD)).child(label.to_string()))
         .children(hint.map(|h| text(t, FS_MICRO).w_full().text_color(t.text_mute).child(h.to_string())));
-    let el = row(t, id).py(px(S_1)).child(tick).child(words);
+    let mark = glyph.map(|g| div().flex_none().child(icon(g, 14., colour)));
+    let el = row(t, id).py(px(S_1)).child(tick).children(mark).child(words);
     if enabled {
         el
     } else {

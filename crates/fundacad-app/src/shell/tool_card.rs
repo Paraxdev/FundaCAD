@@ -468,7 +468,7 @@ impl Shell {
         let rows = self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
         let centre = rows.iter().position(super::hole_offset::ends);
         let mut rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
-        let button = |label: &'static str, primary: bool| {
+        let button = |label: &'static str, glyph: Option<&'static str>, primary: bool| {
             let (rest, lit) = match primary {
                 true => (t.accent, t.accent_hot),
                 false => (t.field_bg, crate::motion::layer(t.hover_wash, t.field_bg)),
@@ -479,6 +479,7 @@ impl Shell {
                 .px(px(S_3))
                 .flex()
                 .items_center()
+                .gap(px(S_1))
                 .rounded(px(FLOAT_CHIP_RADIUS))
                 .squircle()
                 .font_weight(W_SEMIBOLD)
@@ -487,11 +488,12 @@ impl Shell {
                     true => d.text_color(t.on_accent),
                     false => d.border_1().border_color(t.control_edge).text_color(t.text),
                 })
+                .children(glyph.map(|g| crate::ui::icon(g, 14., if primary { t.on_accent } else { t.text })))
                 .child(i18n::t(label));
             hover_bg(ElementId::Name(format!("tool-bg:{label}").into()), el, rest, lit)
         };
         if let Some(i) = centre {
-            let el = button("field.option.centre", false)
+            let el = button("field.option.centre", Some("faceCenter"), false)
                 .debug_selector(|| "hole-centre".into())
                 .tooltip(crate::ui::tooltip::text(i18n::t("tool.hole.centre")))
                 .on_click(cx.listener(|this, _, window, cx| this.centre_hole(window, cx)));
@@ -510,7 +512,7 @@ impl Shell {
                 div().flex_none().flex().items_center().gap(px(S_1)).child(self.clear_all(t, has, cx)).when(
                     a.many,
                     |d| {
-                        d.child(button("common.done", false).on_click(cx.listener(|this, _, _, cx| {
+                        d.child(button("common.done", Some("check"), false).on_click(cx.listener(|this, _, _, cx| {
                             this.viewport.update(cx, |v, cx| v.set_arm(None, cx));
                         })))
                     },
@@ -526,14 +528,14 @@ impl Shell {
             .flex()
             .justify_end()
             .gap(px(S_2))
-            .child(button("common.cancel", false).on_click(cx.listener(|this, _, _, cx| {
+            .child(button("common.cancel", None, false).on_click(cx.listener(|this, _, _, cx| {
                 this.viewport.update(cx, |v, cx| v.finish(false, cx));
             })))
-            .child(button("common.ok", true).when(missing.is_some(), |d| d.opacity(0.5)).on_click(cx.listener(
-                |this, _, _, cx| {
+            .child(button("common.ok", Some("check"), true).when(missing.is_some(), |d| d.opacity(0.5)).on_click(
+                cx.listener(|this, _, _, cx| {
                     this.viewport.update(cx, |v, cx| v.finish(true, cx));
-                },
-            )));
+                }),
+            ));
         // FundaCAD 1's .tgt-panel: parked under Items, not beside the view controls, its height capped so the
         // rows scroll and Items gives way rather than the card.
         let cap = (window.viewport_size().height * 0.46).min(px(360.));

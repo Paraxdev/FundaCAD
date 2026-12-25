@@ -20,6 +20,7 @@ pub enum Kind {
 #[derive(Clone)]
 pub struct ToastAction {
     pub label: SharedString,
+    pub icon: &'static str,
     pub run: Rc<dyn Fn(&mut Window, &mut App)>,
 }
 
@@ -89,10 +90,11 @@ impl Toast {
     /// A button, such as Undo, that runs `run` and closes the toast.
     pub fn with_action(
         mut self,
+        icon: &'static str,
         label: impl Into<SharedString>,
         run: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
-        self.action = Some(ToastAction { label: label.into(), run: Rc::new(run) });
+        self.action = Some(ToastAction { label: label.into(), icon, run: Rc::new(run) });
         self
     }
 
@@ -362,10 +364,14 @@ fn toast_card(
                 .id(("toast-action", id))
                 .debug_selector(|| "toast-action".into())
                 .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(crate::ui::tokens::S_1_5))
                 .px(px(S_2))
                 .rounded(px(R_MD))
                 .squircle()
                 .text_color(t.accent)
+                .child(crate::ui::icon(a.icon, crate::ui::tokens::S_4, t.accent))
                 .child(a.label.clone());
             let link = link.when(live, |l| {
                 l.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {

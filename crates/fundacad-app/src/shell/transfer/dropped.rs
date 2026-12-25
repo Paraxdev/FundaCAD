@@ -138,8 +138,8 @@ async fn ask_where(
         let doc = files.read(cx).name().to_string();
         let question = tr!("document.import.ask", first = &first, more = imports.len() - 1, doc = &doc);
         let choices = vec![
-            Choice::primary(tr!("document.import.addTo", doc = &doc)),
-            Choice::plain(t("document.import.newDocument")),
+            Choice::primary(tr!("document.import.addTo", doc = &doc)).icon("insertDocument"),
+            Choice::plain(t("document.import.newDocument")).icon("plus"),
             Choice::plain(t("common.cancel")),
         ];
         (overlay::confirm(window, cx, question, choices), viewport.read(cx).opened())

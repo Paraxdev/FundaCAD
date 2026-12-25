@@ -175,7 +175,8 @@ impl Viewport {
         let t = cx.theme().clone();
         let flip = c.alt.as_ref().map(|_| {
             let label = i18n::t(if c.flipped { "viewport.chip.toOriginal" } else { "viewport.chip.toDirect" });
-            let b = button(&t, "drag-chip-flip", label).on_click(cx.listener(|this, _, _, cx| this.flip_chip(cx)));
+            let b = button(&t, "drag-chip-flip", "mirror", label)
+                .on_click(cx.listener(|this, _, _, cx| this.flip_chip(cx)));
             motion::hover_wash("drag-chip-flip-wash", b, Wash::bg(t.control_edge))
         });
         let win = window.viewport_size();
@@ -212,7 +213,7 @@ impl Viewport {
     }
 }
 
-fn button(t: &Theme, id: &'static str, label: String) -> Stateful<Div> {
+fn button(t: &Theme, id: &'static str, glyph: &str, label: String) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(22.))
@@ -226,5 +227,7 @@ fn button(t: &Theme, id: &'static str, label: String) -> Stateful<Div> {
         .font_weight(W_SEMIBOLD)
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .gap(px(S_1))
+        .child(crate::ui::icon(glyph, 14., t.accent))
         .child(label)
 }

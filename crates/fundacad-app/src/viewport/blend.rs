@@ -639,12 +639,15 @@ impl Viewport {
         let Some(ask) = self.blend_ask.take() else { return };
         let (question, choices, target) = match ask {
             Ask::TooMany(n) => {
-                let ok = Choice::primary(tr!("tool.fillet.ok")).hint(tr_many("tool.fillet.tooManyBody", n));
+                let ok =
+                    Choice::primary(tr!("tool.fillet.ok")).icon("check").hint(tr_many("tool.fillet.tooManyBody", n));
                 (tr_many("tool.fillet.tooMany", n), vec![ok], None)
             }
             Ask::Many(t, before) => {
                 let n = t.edges.len();
-                let go = Choice::primary(tr_many("tool.fillet.manyAction", n)).hint(tr_many("tool.fillet.manyBody", n));
+                let go = Choice::primary(tr_many("tool.fillet.manyAction", n))
+                    .icon("fillet")
+                    .hint(tr_many("tool.fillet.manyBody", n));
                 (tr_many("tool.fillet.manyTitle", n), vec![Choice::plain(tr!("common.cancel")), go], Some((t, before)))
             }
         };

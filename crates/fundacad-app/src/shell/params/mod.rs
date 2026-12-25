@@ -392,10 +392,12 @@ impl ParamsPanel {
             .flex()
             .flex_none()
             .items_center()
+            .gap(px(S_1))
             .rounded(px(R_LG))
             .squircle()
             .text_color(ink)
             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx)))
+            .child(crate::ui::icon("plus", 14., ink))
             .child(i18n::t("params.add"));
         let add = hover_bg("params-add", add, fill, hot);
         let preview = self

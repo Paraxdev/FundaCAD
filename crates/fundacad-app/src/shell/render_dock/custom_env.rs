@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{chip, chips, hint, light_tile, row, slider, slider_frac, slider_value, Shell};
+use super::{action_chip, chips, hint, light_tile, row, slider, slider_frac, slider_value, Shell};
 use crate::files::dialog::file_dialog;
 use crate::i18n::{t as t_, tr};
 use crate::motion::Transition;
@@ -191,7 +191,7 @@ fn save_as(viewport: &Entity<Viewport>, cx: &mut App) {
 /// The library has no undo, so it asks first.
 fn ask_delete(viewport: &Entity<Viewport>, name: String, window: &mut Window, cx: &mut App) {
     let choices = vec![
-        Choice::danger(t_("render.delete.action")).hint(t_("render.delete.body")),
+        Choice::danger(t_("render.delete.action")).icon("trash").hint(t_("render.delete.body")),
         Choice::plain(t_("common.cancel")),
     ];
     let answer = overlay::confirm(window, cx, tr!("render.delete.title", name = &name), choices);
@@ -343,17 +343,17 @@ impl Shell {
             out.push(div().grid().grid_cols(2).gap(px(S_2)).children(tiles).into_any_element());
         }
         let v = self.viewport.clone();
-        let import = chip(t, "rd-env-import", t_("render.import"), false, true)
+        let import = action_chip(t, "rd-env-import", ("import", t.text_dim), t_("render.import"), true)
             .on_click(move |_, window, cx| import(&v, window, cx));
         let can_save = env.is_some() && !missing;
         let v = self.viewport.clone();
-        let save = chip(t, "rd-env-save", t_("render.saveAs"), false, can_save)
+        let save = action_chip(t, "rd-env-save", ("save", t.text_dim), t_("render.saveAs"), can_save)
             .when(can_save, |c| c.on_click(move |_, _, cx| save_as(&v, cx)));
         let mut row_chips = vec![import, save];
         if let Some(saved) = active {
             let v = self.viewport.clone();
             row_chips.push(
-                chip(t, "rd-env-delete", t_("render.delete.action"), false, true)
+                action_chip(t, "rd-env-delete", ("trash", t.error), t_("render.delete.action"), true)
                     .map(|c| c.debug_selector(|| "rd-env-delete".into()))
                     .on_click(move |_, window, cx| ask_delete(&v, saved.name.clone(), window, cx)),
             );

@@ -344,7 +344,21 @@ fn fmt(v: f64) -> String {
 }
 
 pub fn pill(t: &Theme, id: impl Into<ElementId>, label: &str, on: bool) -> crate::motion::Transition<Stateful<Div>> {
-    let id = id.into();
+    face(t, id.into(), None, label, on)
+}
+
+/// A pill that adds something, its icon beside the words.
+fn action(t: &Theme, id: impl Into<ElementId>, glyph: &str, label: &str) -> crate::motion::Transition<Stateful<Div>> {
+    face(t, id.into(), Some(glyph), label, false)
+}
+
+fn face(
+    t: &Theme,
+    id: ElementId,
+    glyph: Option<&str>,
+    label: &str,
+    on: bool,
+) -> crate::motion::Transition<Stateful<Div>> {
     let el = text(t, FS_MICRO)
         .id(id.clone())
         .px(px(S_2))
@@ -354,6 +368,8 @@ pub fn pill(t: &Theme, id: impl Into<ElementId>, label: &str, on: bool) -> crate
         .rounded(px(R_MD))
         .squircle()
         .text_color(if on { t.on_accent } else { t.text })
+        .gap(px(S_1))
+        .children(glyph.map(|g| crate::ui::icon(g, 12., t.text)))
         .child(label.to_string());
     // A picked chip keeps its fill under the pointer, the hover grey would wash its light text out.
     let (rest, hover) = if on { (t.accent, t.accent) } else { (t.raised, t.raised_2) };
@@ -437,8 +453,8 @@ impl Render for Tune {
             }
             if setup {
                 let n = configs.len() + 1;
-                row = row.child(pill(t, "cfg-add", &i18n::t("extraParams.config.save"), false).on_click(cx.listener(
-                    move |this, _, _, cx| {
+                row = row.child(action(t, "cfg-add", "save", &i18n::t("extraParams.config.save")).on_click(
+                    cx.listener(move |this, _, _, cx| {
                         this.edit(
                             i18n::t("extraParams.step.saveConfig"),
                             move |d| {
@@ -447,8 +463,8 @@ impl Render for Tune {
                             },
                             cx,
                         );
-                    },
-                )));
+                    }),
+                ));
             }
             body = body.child(section(t, i18n::t("extraParams.configurations"))).child(row);
         }
@@ -502,7 +518,7 @@ impl Render for Tune {
                         .child(Input::new(&self.check_expr).text_size(px(FS_SMALL)).flex_1())
                         .child(Input::new(&self.check_message).text_size(px(FS_SMALL)).flex_1())
                         .child(
-                            pill(t, "check-add", &i18n::t("extraParams.check.add"), false)
+                            action(t, "check-add", "plus", &i18n::t("extraParams.check.add"))
                                 .on_click(cx.listener(|this, _, w, cx| this.add_check(w, cx))),
                         ),
                 );
@@ -541,7 +557,7 @@ impl Render for Tune {
         if setup {
             let n = model::groups(&doc).len() + 1;
             body = body.child(div().mt(px(S_2)).child(
-                pill(t, "group-add", &i18n::t("extraParams.group.add"), false).on_click(cx.listener(
+                action(t, "group-add", "plus", &i18n::t("extraParams.group.add")).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.edit(
                             i18n::t("extraParams.step.addGroup"),

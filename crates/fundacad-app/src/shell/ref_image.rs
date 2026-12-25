@@ -421,8 +421,8 @@ impl Shell {
         let id = r.id.clone();
         let Some(step) = step else {
             let enabled = !r.locked;
-            let button =
-                super::modal::button(t, "ref-calibrate", t_("refImage.calibrate"), false, enabled).when(enabled, |b| {
+            let button = super::modal::action(t, "ref-calibrate", "measure", t_("refImage.calibrate"), false, enabled)
+                .when(enabled, |b| {
                     b.on_click(cx.listener(move |this, _, _, cx| {
                         if let Err(why) = this.viewport.update(cx, |v, cx| v.start_calibrate(&id, cx)) {
                             overlay::toast(cx, Toast::error(why));

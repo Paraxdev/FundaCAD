@@ -163,7 +163,7 @@ pub(super) fn delete(vp: &Entity<Viewport>, ids: Vec<String>, window: &mut Windo
     if worn_now(vp, &ids, cx).is_empty() {
         return remove_now(vp, ids, cx);
     }
-    let choices = vec![Choice::danger(t_("render.mat.delete")), Choice::plain(t_("common.cancel"))];
+    let choices = vec![Choice::danger(t_("render.mat.delete")).icon("trash"), Choice::plain(t_("common.cancel"))];
     let answer = overlay::confirm(window, cx, tr!("render.mat.deleteAsk", n = ids.len()), choices);
     let opened = vp.read(cx).opened();
     let vp = vp.clone();

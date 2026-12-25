@@ -108,7 +108,27 @@ pub(super) fn button(
     label: impl Into<SharedString>,
     primary: bool,
 ) -> Transition<Stateful<Div>> {
-    let id: SharedString = id.into();
+    face(t, id.into(), None, label.into(), primary)
+}
+
+/// A `button` that acts, its icon beside the words.
+pub(super) fn action(
+    t: &Theme,
+    id: impl Into<SharedString>,
+    glyph: &str,
+    label: impl Into<SharedString>,
+    primary: bool,
+) -> Transition<Stateful<Div>> {
+    face(t, id.into(), Some(glyph), label.into(), primary)
+}
+
+fn face(
+    t: &Theme,
+    id: SharedString,
+    glyph: Option<&str>,
+    label: SharedString,
+    primary: bool,
+) -> Transition<Stateful<Div>> {
     let (selector, wash) = (id.clone(), id.clone());
     text(t, FS_SMALL)
         .id(ElementId::Name(id))
@@ -117,6 +137,9 @@ pub(super) fn button(
         .px(px(S_3))
         .flex()
         .items_center()
+        .justify_center()
+        .gap(px(S_1))
+        .whitespace_nowrap()
         .rounded(px(R_LG))
         .squircle()
         .font_weight(W_SEMIBOLD)
@@ -125,8 +148,9 @@ pub(super) fn button(
             true => d.text_color(t.on_accent),
             false => d.border_1().border_color(t.control_edge).text_color(t.text),
         })
+        .children(glyph.map(|g| crate::ui::icon(g, 14., if primary { t.on_accent } else { t.text })))
         .map(|d| washed(d, t, &wash, if primary { t.accent } else { t.field_bg }))
-        .child(label.into())
+        .child(label)
 }
 
 /// One of a set of choices, lit when it is the one in use.
@@ -295,11 +319,13 @@ impl Shell {
             .when(section, |d| d.child(bar(i18n::t("shell.section.on")).child(self.section_buttons(t, cx))))
             .when_some(isolate, |d, n| {
                 let label = tr!("inspect.isolated", n = n);
-                d.child(bar(label).child(button(t, "isolate:off", i18n::t("shell.section.off"), false).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.viewport.update(cx, |v, cx| v.set_isolate(None, cx));
-                    }),
-                )))
+                d.child(bar(label).child(
+                    action(t, "isolate:off", "close", i18n::t("shell.section.off"), false).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.viewport.update(cx, |v, cx| v.set_isolate(None, cx));
+                        },
+                    )),
+                ))
             })
     }
 }

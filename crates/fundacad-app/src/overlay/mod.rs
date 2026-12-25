@@ -4,6 +4,9 @@
 
 mod confirm;
 #[cfg(test)]
+#[path = "confirm_layout_tests.rs"]
+mod confirm_layout_tests;
+#[cfg(test)]
 #[path = "held_tests.rs"]
 mod held_tests;
 #[cfg(test)]
