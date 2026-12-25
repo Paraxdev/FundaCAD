@@ -72,6 +72,7 @@ mod lit_whole_tests;
 mod mechanism_drive;
 pub mod mechanism_pick;
 mod move_preview;
+mod next_pull;
 mod pin;
 mod push_drag;
 #[cfg(test)]
@@ -286,7 +287,7 @@ struct Push {
     released: bool,
     /// The document before the drag, the undo step it makes.
     before: Doc,
-    /// Drags of the same face under the same driver merge into one undo step.
+    /// Names the undo step it makes, for the chip and for a distance the engine takes back.
     key: String,
     /// The press-pull of the same face, which the chip can flip the drag to.
     alt: Option<Grip>,
@@ -297,8 +298,6 @@ struct Push {
     /// The last value that built, and why the engine refused the one on screen.
     good: f64,
     why: Option<String>,
-    /// It went on in the undo step of the drag before.
-    merged: bool,
 }
 
 impl Push {
@@ -411,6 +410,7 @@ pub struct Viewport {
     /// The document and selection the panel last said "went on faces" for, once per selection.
     pub material_told: Option<(u64, u64)>,
     push: Option<Push>,
+    next_pull: Option<next_pull::NextPull>,
     /// The parameter a face drag changes, by the parameter whose expression rests on more than one, as last asked.
     free_picks: std::collections::HashMap<String, String>,
     move_preview: Option<move_preview::MovePreview>,
@@ -538,6 +538,7 @@ impl Viewport {
             free_picks: Default::default(),
             move_preview: None,
             reach: None,
+            next_pull: None,
             chip: None,
             ambient: Default::default(),
             issues: Vec::new(),
@@ -916,9 +917,10 @@ impl Viewport {
     }
 
     fn step(&mut self, undo: bool, cx: &mut Context<Self>) {
-        if self.push.as_ref().is_some_and(|p| !p.released) || self.blend_held() {
+        if self.push.as_ref().is_some_and(|p| !p.released) || self.blend_held() || self.next_pull_held() {
             return;
         }
+        self.next_pull = None;
         self.blend_before_step(cx);
         if self.mechanism_picking() {
             if undo {
@@ -956,6 +958,7 @@ impl Viewport {
         self.follow_edited_faces();
         self.point_pick_stepped();
         self.push = None;
+        self.next_pull = None;
         self.reach = None;
         self.hover = None;
         self.light = None;
@@ -1113,6 +1116,7 @@ impl Viewport {
         if let Some(mesh) = latest.filter(|m| !self.stream_hold(m, cx)) {
             self.apply_mesh(mesh, cx);
         }
+        self.next_pull_go(cx);
         cx.notify();
     }
 
@@ -1606,7 +1610,6 @@ impl Viewport {
             value: grip.start,
             good: grip.start,
             why: None,
-            merged: false,
             body: body.source.id.clone(),
             mask,
             mask_body: hit.body,
@@ -1626,6 +1629,8 @@ impl Viewport {
             snaps,
             snapped: None,
         });
+        // Each pull is an undo step of its own, the same face pulled twice too.
+        self.undo.close();
         self.end_pick_run();
         self.win.mask_revision += 1;
         true
@@ -1692,6 +1697,7 @@ impl Viewport {
 
     fn release(&mut self, cx: &mut Context<Self>) {
         self.area_end(cx);
+        self.next_pull_release();
         self.picking.edge_press = None;
         let double = std::mem::take(&mut self.picking.double);
         if let Some((at, mods)) = self.picking.pressed.take() {
@@ -1715,25 +1721,20 @@ impl Viewport {
             p.released = true;
             let mut run = None;
             if self.session.as_ref().is_some_and(|s| s.doc != p.before) {
-                let merged = self.undo.open_key() == Some(p.key.as_str());
-                p.merged = merged;
                 self.undo.record(p.before.clone(), Some(p.key.clone()), None);
-                run = Some((
-                    merged,
-                    drag_chip::DragChip {
-                        key: p.key.clone(),
-                        before: p.before.clone(),
-                        first: p.grip.clone(),
-                        alt: p.alt.clone(),
-                        value: p.value,
-                        flipped: false,
-                        at: p.anchor + p.axis * p.grip.travel(p.value),
-                    },
-                ));
+                run = Some(drag_chip::DragChip {
+                    key: p.key.clone(),
+                    before: p.before.clone(),
+                    first: p.grip.clone(),
+                    alt: p.alt.clone(),
+                    value: p.value,
+                    flipped: false,
+                    at: p.anchor + p.axis * p.grip.travel(p.value),
+                });
             }
             let settled = p.settled();
-            if let Some((merged, chip)) = run {
-                self.chip_after_drag(merged, chip);
+            if run.is_some() {
+                self.chip = run;
             }
             if settled {
                 self.push_settle(cx);
@@ -1750,10 +1751,16 @@ impl Viewport {
         if self.nav_move(event, cx) {
             return;
         }
-        if let Some((at, mods)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
-            if !self.edge_drag_move(at, event.position, mods, event.modifiers.shift, cx)
-                && Self::dragged(at, event.position)
-            {
+        let left = event.pressed_button == Some(MouseButton::Left);
+        if self.next_pull_move(event.position, left, &event.modifiers) {
+            return;
+        }
+        if let Some((at, mods)) = self.picking.pressed.filter(|_| left) {
+            let drag = Self::dragged(at, event.position);
+            if drag && self.next_pull_start(at, mods, event.position, event.modifiers.shift) {
+                return;
+            }
+            if !self.edge_drag_move(at, event.position, mods, event.modifiers.shift, cx) && drag {
                 self.picking.pressed = None;
                 self.press(at, mods.shift, cx);
                 if self.area_allowed() {

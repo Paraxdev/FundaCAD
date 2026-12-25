@@ -162,6 +162,10 @@ impl Blend {
         self.signed
     }
 
+    pub(super) fn is_released(&self) -> bool {
+        self.released
+    }
+
     fn neutral(&self) -> bool {
         self.value() < ed::MIN_EDGE_VALUE
     }
@@ -710,7 +714,9 @@ impl Viewport {
 
     /// A push or an edge drag is under way, which edit_step refuses other edits through.
     pub fn edits_held(&self) -> bool {
-        self.push.as_ref().is_some_and(|p| !p.released) || self.blend.as_ref().is_some_and(|b| !b.released)
+        self.push.as_ref().is_some_and(|p| !p.released)
+            || self.blend.as_ref().is_some_and(|b| !b.released)
+            || self.next_pull_held()
     }
 
     pub(super) fn blend_held(&self) -> bool {
@@ -976,7 +982,7 @@ impl Viewport {
                 self.blend_send(before, None, cx);
                 self.blend = None;
             }
-            Commit::Commit { value, unverified } => {
+            Commit::Commit { value, .. } => {
                 let origin = b.neutral() && b.original.is_some();
                 b.signed = value;
                 if let Some(why) = b.refusal() {
@@ -1000,7 +1006,7 @@ impl Viewport {
                 }
                 let b = self.blend.as_mut().expect("still there");
                 let waiting = b.sent.last().is_some_and(|(r, _)| *r > b.replied);
-                if unverified && waiting && !b.neutral() {
+                if waiting && !b.neutral() {
                     b.released = true;
                 } else {
                     self.blend_record();

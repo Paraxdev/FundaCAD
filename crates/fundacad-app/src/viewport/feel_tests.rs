@@ -219,6 +219,7 @@ fn an_edge_follows_every_pixel_of_a_whole_drag_at_three_angles(app: &mut TestApp
             (p, way, v.mm_per_px(p), across)
         });
         for (side, rate) in [(1.0, way.rates(Treatment::Fillet)[0]), (-1.0, way.rates(Treatment::Fillet)[1])] {
+            b.act(|v, _| v.scene.bodies[0].warm_sharpness());
             b.down(edge);
             for px in STEPS {
                 b.to(away(edge, dir * side * px));

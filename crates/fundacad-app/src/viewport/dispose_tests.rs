@@ -124,7 +124,6 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.push = Some(Push {
         good: 0.0,
         why: None,
-        merged: false,
         grip: grip.clone(),
         body: "old".into(),
         axis: normal,
@@ -182,6 +181,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         material_aim,
         material_told: _,
         push,
+        next_pull,
         free_picks,
         move_preview,
         reach,
@@ -254,6 +254,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("repick", *repick),
         ("material_aim", material_aim.is_some()),
         ("push", push.is_some()),
+        ("next_pull", next_pull.is_some()),
         ("free_picks", !free_picks.is_empty()),
         ("move_preview", move_preview.is_some()),
         ("reach", reach.is_some()),
@@ -324,6 +325,7 @@ fn a_second_document_finds_nothing_of_the_first() {
             use_all(v, cx);
             let private = [
                 "sketch_navigated",
+                "next_pull",
                 "reach",
                 "light_drag",
                 "point_pick",

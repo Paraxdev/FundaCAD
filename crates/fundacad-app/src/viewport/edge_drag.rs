@@ -145,6 +145,10 @@ impl Viewport {
     }
 }
 
+pub(super) fn beside(at: Point<Pixels>, by: Vec2) -> Point<Pixels> {
+    at + point(px(by.x), px(by.y))
+}
+
 /// Whether a press may become an edge drag at all: never on a handle's knob, which keeps its own drag, nor with Shift
 /// or Ctrl, which add to or toggle a box select.
 pub(super) fn may_start(on_knob: bool, mods: Mods) -> bool {

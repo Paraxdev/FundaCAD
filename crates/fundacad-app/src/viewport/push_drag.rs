@@ -117,15 +117,14 @@ impl Viewport {
             return self.refuse(e, cx);
         }
         self.win.changes += 1;
-        let gone = still && !p.merged;
         if !last {
-            self.undo.amend(&p.key, gone, |d| {
+            self.undo.amend(&p.key, still, |d| {
                 if let Err(e) = p.grip.apply(d, p.good) {
                     log::info!("an older step keeps the refused distance: {e}");
                 }
             });
             self.chip = None;
-        } else if gone {
+        } else if still {
             self.undo.take_open(&p.key);
             self.chip = None;
         } else if let Some(c) = self.chip.as_mut() {
@@ -183,6 +182,9 @@ impl Viewport {
     }
 
     pub(super) fn push_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.next_pull_escape() {
+            return true;
+        }
         let Some(p) = self.push.take_if(|p| !p.released) else { return false };
         let mut failed = None;
         if let Some(session) = self.session.as_mut().filter(|s| s.doc != p.before) {
