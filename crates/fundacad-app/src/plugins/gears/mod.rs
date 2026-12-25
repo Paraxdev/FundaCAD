@@ -6,5 +6,7 @@ mod bearing_window_tests;
 mod guest_tests;
 #[path = "pulley_window_tests.rs"]
 mod pulley_window_tests;
+#[path = "together_window_tests.rs"]
+mod together_window_tests;
 #[path = "window_tests.rs"]
 mod window_tests;

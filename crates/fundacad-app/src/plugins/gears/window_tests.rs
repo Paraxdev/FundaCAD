@@ -4,6 +4,7 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::{json, Map, Value};
 
 use super::guest_tests::shown;
+use crate::files::Files;
 use crate::plugins::{self, running};
 use crate::selection::{Pick, PickKind};
 use crate::shell::test_app::{self, wait};
@@ -13,15 +14,22 @@ use crate::viewport::Viewport;
 pub(super) const ID: &str = "FundaCAD.Gears";
 
 pub(super) fn open(app: &mut TestAppContext) -> Option<(Entity<Viewport>, &mut VisualTestContext)> {
+    open_file(app, None).map(|(_, vp, cx)| (vp, cx))
+}
+
+pub(super) fn open_file(
+    app: &mut TestAppContext,
+    file: Option<std::path::PathBuf>,
+) -> Option<(Entity<Files>, Entity<Viewport>, &mut VisualTestContext)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins").join(ID);
     if !["geometry.wasm", "logic.wasm"].iter().all(|f| dir.join(f).is_file()) {
         eprintln!("skipped: build {ID} with scripts/build-plugin-wasm.py");
         return None;
     }
-    let (_, vp, cx) = test_app::open(app, None)?;
+    let (files, vp, cx) = test_app::open(app, file)?;
     // Tall, so every row of the card is drawn.
     cx.simulate_resize(gpui::size(gpui::px(1600.), gpui::px(1400.)));
-    Some((vp, cx))
+    Some((files, vp, cx))
 }
 
 pub(super) fn run(command: &str, cx: &mut VisualTestContext) {
