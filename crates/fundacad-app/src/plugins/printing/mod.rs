@@ -11,6 +11,9 @@ pub(crate) mod project;
 mod slicer;
 
 #[cfg(test)]
+#[path = "list_layout_tests.rs"]
+mod list_layout_tests;
+#[cfg(test)]
 #[path = "send_tests.rs"]
 mod send_tests;
 
@@ -1023,39 +1026,41 @@ impl Printing {
                 PrinterKind::Moonraker => i18n::t("printing.edit.kindMoonraker"),
             };
             let (use_id, edit_id, remove_id) = (p.id.clone(), p.id.clone(), p.id.clone());
+            let what = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .debug_selector(move || format!("printer-name-{i}"))
+                .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).truncate().child(p.name.clone()))
+                .child(text(t, FS_MICRO).text_color(t.text_dim).child(format!("{}:{} \u{b7} {kind}", p.host, p.port)));
+            let in_use = active
+                .then(|| text(t, FS_MICRO).flex_none().text_color(t.accent).child(i18n::t("printing.list.active")));
+            let set_active = (!active).then(|| {
+                action(t, ("printer-use", i), "check", i18n::t("printing.list.use"), false, true)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_active(use_id.clone(), cx)))
+            });
+            let edit = action(t, ("printer-edit", i), "pen", i18n::t("printing.list.edit"), false, true)
+                .on_click(cx.listener(move |this, _, window, cx| this.open_edit(Some(edit_id.clone()), window, cx)));
+            let remove = danger(t, ("printer-remove", i), "trash", i18n::t("printing.list.remove"), true)
+                .on_click(cx.listener(move |this, _, _, cx| this.remove(remove_id.clone(), cx)));
             body = body.child(
                 div()
                     .flex()
-                    .items_center()
+                    .flex_col()
                     .gap(px(S_2))
                     .py(px(S_2))
                     .when(i + 1 < n, |d| d.border_b_1().border_color(t.line))
+                    .child(div().flex().items_center().gap(px(S_2)).child(what).children(in_use))
                     .child(
                         div()
                             .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).truncate().child(p.name.clone()))
-                            .child(
-                                text(t, FS_MICRO)
-                                    .text_color(t.text_dim)
-                                    .child(format!("{}:{} \u{b7} {kind}", p.host, p.port)),
-                            ),
-                    )
-                    .child(if active {
-                        text(t, FS_MICRO).text_color(t.accent).child(i18n::t("printing.list.active")).into_any_element()
-                    } else {
-                        action(t, ("printer-use", i), "check", i18n::t("printing.list.use"), false, true)
-                            .on_click(cx.listener(move |this, _, _, cx| this.set_active(use_id.clone(), cx)))
-                            .into_any_element()
-                    })
-                    .child(action(t, ("printer-edit", i), "pen", i18n::t("printing.list.edit"), false, true).on_click(
-                        cx.listener(move |this, _, window, cx| this.open_edit(Some(edit_id.clone()), window, cx)),
-                    ))
-                    .child(
-                        danger(t, ("printer-remove", i), "trash", i18n::t("printing.list.remove"), true)
-                            .on_click(cx.listener(move |this, _, _, cx| this.remove(remove_id.clone(), cx))),
+                            .flex_wrap()
+                            .justify_end()
+                            .gap(px(S_2))
+                            .children(set_active)
+                            .child(edit)
+                            .child(remove),
                     ),
             );
         }

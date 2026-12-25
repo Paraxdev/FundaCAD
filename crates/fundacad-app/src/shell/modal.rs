@@ -147,6 +147,11 @@ fn face(
         .when(!enabled, |d| d.opacity(0.4))
         .children(glyph.map(|g| crate::ui::icon(g, S_4, ink)))
         .child(label.into());
+    #[cfg(test)]
+    let el = {
+        let selector = id.to_string();
+        el.debug_selector(move || selector)
+    };
     hover_bg(id, el, rest, if enabled { hover } else { rest })
 }
 
