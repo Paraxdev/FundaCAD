@@ -176,12 +176,54 @@ components, and `scripts/pack-fplugins.py` packs each into `<id>-<version>.fplug
 `fundacad-2-plugins.json`, the index the app reads, with each package's download URL, sha256 and size. Its `--check`
 mode and `scripts/test_pack_fplugins.py` run in CI. `fc2-experimental` uploads the packages and the index with the
 app, and deletes any release asset this build did not make, so a plugin no longer built drops off the release. A
-build whose version has a suffix reads the index on `v2-experimental`, one without a suffix reads it on the Latest
-release (`crates/fundacad-app/src/plugins/catalog.rs`), so a stable release has to carry its own.
+build reads the index of the channel its version came from (`crates/fundacad-app/src/plugins/catalog.rs`), see the
+next section.
 
 Every installed FundaCAD 1 reads `latest.json` on the tags `beta` and `development`. `packaging/fc2/update-feed.py`
 refuses a feed with a key outside `fc2-` or a download on those tags, and `--check-release` stops `fc2-experimental`
-before its first upload when its tag is one of them, or when it would mark a version with a suffix as Latest.
+and `fc2-release` before the first upload when the tag is one of them, when the tag and the version do not belong
+together, or when it would mark a version with a suffix as Latest.
+
+## FundaCAD 2 release channels
+
+| Channel | Versions | Feed and plugin list | Downloads |
+| --- | --- | --- | --- |
+| Stable | `2.0.0` | the Latest release | the same release, `v2.0.0` |
+| Release Candidate | `2.0.0-rc.1`, then `2.0.0` | `v2-rc` | `v2.0.0-rc.1`, then `v2.0.0` |
+| Develop | `2.1.0-indev.412` | `v2-experimental` | `v2-experimental` |
+
+`2.0.0-indev.N` sorts below `2.0.0-rc.N`, which sorts below `2.0.0`. `crates/fundacad-app/src/diag/update.rs` reads
+the channel of a build from its version and uses it until the person picks one in Preferences > Updates. So a person
+who only downloaded a candidate is on Stable once `2.0.0` is installed, and one who picked Release Candidate gets
+`2.1.0-rc.1` next. `v2-rc` holds only `latest.json` and `fundacad-2-plugins.json`, both name files on the version's
+own tag.
+
+### Making a candidate or a finished release
+
+1. Merge the commit to release into `main`. The workflow refuses every other branch.
+2. Actions, fc2-app, Run workflow on `main`: kind `rc` with version `2.0.0-rc.1`, or kind `stable` with `2.0.0`. Leave
+   `dry_run` on. It builds, tests, signs and checks everything and uploads nothing to a release.
+3. Read the end of the `fc2-release` log, which lists the files and the notes. A platform that did not build is named
+   as left out of the feed. Linux ARM64, Windows ARM64 and macOS do not stop a release when they fail.
+4. Run it again with `dry_run` off. This builds everything a second time.
+
+`packaging/fc2/release.sh` makes the decisions, before the build and again before the upload. The version has to fit
+the kind and be newer than what is out, a candidate newer than every release and a finished version newer than every
+finished one. Signing has to be on (`UPDATER_SIGNING`, see [The updater](#the-updater)).
+
+The files go into a draft first and `latest.json` last, then the draft is published, as a prerelease for a candidate
+or as Latest for a finished version. After that `v2-rc` gets the plugin list and then the feed. A finished `2.0.1`
+leaves `v2-rc` alone while `2.1.0-rc.1` is on it. When the job breaks off, use Re-run failed jobs: it goes on with the
+same files, also when the version is already out and only `v2-rc` is missing.
+`python scripts/test_fc2_release.py` runs the script against a fake `gh`.
+
+### Moving Develop on
+
+Develop's version is in `crates/fundacad-app/VERSION`, and CI puts the run number in place of its last number. Change
+that line to `2.1.0-indev.0` on `dev` when `2.0.0-rc.1` goes out. Until then the candidate is newer than Develop.
+
+Never mark a FundaCAD 1 release Latest after FundaCAD 2.0. Stable reads its feed and its plugin list from the Latest
+release, so its updates would stop until a FundaCAD 2 release is Latest again.
 
 ## Sizes
 

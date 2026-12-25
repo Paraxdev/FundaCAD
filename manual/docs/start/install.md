@@ -61,7 +61,7 @@ Preferences > Updates sets when and where FundaCAD looks:
 
 1. **Check for updates automatically** is on to start with. Off, nothing is sent until you choose Help > Check for Updates….
 2. **Check** picks Every launch, Daily or Weekly. Daily is the default.
-3. **Channel** picks Stable or Develop. Develop is the experimental FundaCAD 2 build, and an experimental build starts on it. Going back to Stable can install an older version.
+3. **Channel** picks Stable, Release Candidate or Develop. A build starts on the channel it came from. Stable gets finished versions only. Release Candidate gets the next version early for testing, then the finished version. Develop gets every new build first, and some things in it may not work yet. Changing the channel can install an older version.
 4. **Check now** looks at once, and the page says when it last looked.
 
 The installer, the portable exe, the AppImage and the Mac app update themselves. The zip, the tar.gz, the `.deb`, the `.rpm` and the Flatpak do not: install the newer file over the old one, or update through Flatpak or your package manager. Their Updates page says so.
