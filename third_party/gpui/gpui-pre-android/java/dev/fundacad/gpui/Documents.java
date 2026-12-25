@@ -162,7 +162,8 @@ final class Documents {
             return;
         }
         // The app adds its extension when the picker's name came back without one.
-        boolean own = name.equals(link[0]) || name.startsWith(link[0] + ".") && !name.endsWith(".tmp");
+        boolean own = name.equals(link[0]) || name.startsWith(link[0] + ".")
+                && !name.substring(link[0].length()).contains(".tmp");
         if (!own) {
             return;
         }
