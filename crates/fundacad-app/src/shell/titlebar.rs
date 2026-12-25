@@ -3,12 +3,17 @@ use gpui::*;
 
 use super::regions::{self, Region};
 use super::Shell;
+use crate::diag::update::Channel;
 use crate::theme::{Mode, Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, S_1, S_3, S_4, W_BOLD, W_MEDIUM};
 use crate::ui::{icon_button, text};
 
 /// Viewbox 640 by 124 shown 22 high. The SVG carries that natural size, as GPUI rasterises at 2x and the GPU minifies without mipmaps.
 const LOCKUP_W: f32 = 640. * 22. / 124.;
 pub(super) const HEIGHT: f32 = 36.;
+
+#[cfg(test)]
+#[path = "titlebar_tests.rs"]
+mod tests;
 
 impl Shell {
     pub(super) fn titlebar(&self, t: &Theme, ring: Div, cx: &App) -> Div {
@@ -36,7 +41,7 @@ impl Shell {
                 .w(px(LOCKUP_W))
                 .flex_none(),
             )
-            .child(wip_chip())
+            .children(wip_chip(crate::diag::updater::VERSION))
             .child(
                 icon_button(t, "home", "home", 24., 15., home_ink)
                     .on_click(|_, window, cx| crate::commands::run("home", window, cx)),
@@ -83,13 +88,22 @@ impl Shell {
     }
 }
 
-/// FundaCAD 2 ships unfinished, so every window says so in red.
-fn wip_chip() -> Stateful<Div> {
-    div()
-        .id("wip-chip")
-        .flex_none()
-        .child(crate::ui::chip::Chip::badge(crate::i18n::t("shell.wip.label")).tone(crate::ui::chip::Tone::Error))
-        .tooltip(crate::ui::tooltip::text(crate::i18n::t("shell.wip.tip")))
+/// The red chip's words for a build of `version`, none for a finished one.
+fn wip_label(version: &str) -> Option<String> {
+    let key = match Channel::of_version(version) {
+        Channel::Stable => return None,
+        Channel::Rc => Channel::Rc.label_key(),
+        Channel::Develop => "shell.wip.label",
+    };
+    Some(crate::i18n::t(key))
+}
+
+fn wip_chip(version: &str) -> Option<Stateful<Div>> {
+    let chip = crate::ui::chip::Chip::badge(wip_label(version)?).tone(crate::ui::chip::Tone::Error);
+    let el = div().id("wip-chip").flex_none().child(chip);
+    #[cfg(test)]
+    let el = el.debug_selector(|| "wip-chip".into());
+    Some(el.tooltip(crate::ui::tooltip::text(crate::i18n::t("shell.wip.tip"))))
 }
 
 /// Who is connected to the shared document. Clicking it opens the AI assistants preferences.
