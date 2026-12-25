@@ -107,7 +107,8 @@ const FILTERS: [(Filter, &str, Option<&str>); 3] = [
 
 /// The view commands the column and its keys share.
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
-    let edits: [(&'static str, &'static str, fn(&mut Display)); 8] = [
+    let edits: [(&'static str, &'static str, fn(&mut Display)); 9] = [
+        ("persp", "command.persp", |d| d.projection = d.projection.next()),
         ("toggle-xray", "viewControls.display.xray", |d| d.xray = !d.xray),
         ("viewmode-matcap", "command.viewmodeMatcap", |d| d.view_mode = ViewMode::Matcap),
         ("viewmode-realtime", "command.viewmodeRealtime", |d| d.view_mode = ViewMode::Realtime),

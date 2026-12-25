@@ -473,12 +473,13 @@ impl Render for ParamsPanel {
             .p(px(S_4))
             .child(head)
             .child(div().id("params-body").flex().flex_col().min_h_0().overflow_scroll().child(body));
-        div()
-            .absolute()
+        let region = super::regions::Region::Panel(super::regions::Panel::Parameters);
+        let card = glass_in("params-in", card).into_any_element();
+        let card = if self.open { super::regions::around(region, card, window, cx) } else { div().child(card) };
+        card.absolute()
             .top(px(top))
             .left(px(left))
             .opacity(fade)
-            .child(glass_in("params-in", card))
             .when(!self.open, |d| d.child(div().absolute().inset_0().occlude()))
             .into_any_element()
     }

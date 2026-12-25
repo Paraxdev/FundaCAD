@@ -271,6 +271,15 @@ pub fn close(cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// Closes the source picker and the choice list, whichever is open.
+pub fn close_menus(cx: &mut App) {
+    source_picker::forget(cx);
+    if menu_open(cx) {
+        cx.global_mut::<Editor>().choice = None;
+        cx.refresh_windows();
+    }
+}
+
 /// Closes the editor and forgets every graph's view state, for a document whose ids mean other nodes.
 pub fn forget_document(cx: &mut App) {
     drop_pending();

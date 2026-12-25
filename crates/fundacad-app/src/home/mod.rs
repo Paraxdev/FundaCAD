@@ -44,6 +44,7 @@ use crate::files::recent;
 use crate::i18n::{self, t, tr, Label};
 use crate::motion::{hover_bg, mix, Transition};
 use crate::shell::modal::button;
+use crate::shell::regions::{self, Region};
 use crate::theme::{
     Mode, Rgb, Theme, FLOAT_GAP, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_LG, R_PILL, S_0, S_1, S_2, S_3,
     S_4, S_5, W_SEMIBOLD,
@@ -604,8 +605,9 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
         .child(reach::pane(&scroll_handle, scroll))
         .child(foot(t));
 
-    let mut context = KeyContext::default();
+    let mut context = regions::context(Region::Home);
     context.add(CONTEXT);
+    let ring = regions::held(Region::Home, &focus, window, cx);
     context.add(reach::OWNS_TAB);
     let tab_root = focus.clone();
     // The open drawer covers these, so Tab does not walk what it hides.
@@ -639,7 +641,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             .child(backdrop(t))
             .child(reachable(side(t, &saved, folder.as_deref())))
             .child(reachable(main))
-            .children(drawer::view(t, cx, now)),
+            .children(drawer::view(t, cx, now))
+            .child(ring),
     )
 }
 

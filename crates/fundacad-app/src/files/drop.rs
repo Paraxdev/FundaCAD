@@ -58,7 +58,7 @@ pub enum Goes {
     New,
 }
 
-/// The files last dragged over the window, kept after the drag ends.
+/// The files being dragged over the window.
 #[derive(Default)]
 struct Over(Vec<PathBuf>);
 
@@ -67,6 +67,25 @@ impl Global for Over {}
 /// The files dragged over the window now.
 pub fn dragged(cx: &App) -> Option<&[PathBuf]> {
     cx.try_global::<Over>().filter(|_| cx.has_active_drag()).map(|o| o.0.as_slice()).filter(|p| !p.is_empty())
+}
+
+fn forget(cx: &mut App) {
+    if cx.has_global::<Over>() {
+        cx.remove_global::<Over>();
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Light {
+    With(PathBuf),
+    NeedsDocument,
+}
+
+/// What becomes of a drop's panorama, for the hint and the drop alike. `document` says whether one is open.
+pub fn light(plan: &Plan, document: bool) -> Option<Light> {
+    let path = plan.environments.last()?;
+    let lit = document || plan.open.is_some() || !plan.imports.is_empty();
+    Some(if lit { Light::With(path.clone()) } else { Light::NeedsDocument })
 }
 
 /// What the hint says a drop will do, each line with its icon.
@@ -79,7 +98,7 @@ pub struct Says {
 }
 
 /// `goes` is asked with the plan, `waits` while another task holds the drop back.
-pub fn says(paths: &[PathBuf], waits: bool, goes: impl FnOnce(&Plan) -> Goes) -> Says {
+pub fn says(paths: &[PathBuf], waits: bool, document: bool, goes: impl FnOnce(&Plan) -> Goes) -> Says {
     let (packages, rest) = split_packages(paths.to_vec());
     let plan = plan(&rest);
     let mut lines = Vec::new();
@@ -100,9 +119,12 @@ pub fn says(paths: &[PathBuf], waits: bool, goes: impl FnOnce(&Plan) -> Goes) ->
             },
         ));
     }
-    if let Some(p) = plan.environments.last() {
+    // A drop that waits follows an import, which may bring the document.
+    let light = light(&plan, document || waits);
+    if let Some(Light::With(p)) = &light {
         lines.push(("lightSun", tr!("files.drop.lights", name = file_name(p))));
     }
+    let unlit = light == Some(Light::NeedsDocument);
     let left: Vec<PathBuf> = plan
         .environments
         .iter()
@@ -115,11 +137,18 @@ pub fn says(paths: &[PathBuf], waits: bool, goes: impl FnOnce(&Plan) -> Goes) ->
         .cloned()
         .collect();
     let (n, names) = (left.len(), self::names(&left));
-    if lines.is_empty() {
-        return Says { title: tr!("files.drop.unknown", n = n, names = names), lines, takes: false };
+    let takes = !lines.is_empty();
+    if !takes && !unlit {
+        return Says { title: tr!("files.drop.unknown", n = n, names = names), lines, takes };
     }
     if n > 0 {
         lines.push(("warning", tr!("files.drop.leaves", n = n, names = names)));
+    }
+    if !takes {
+        return Says { title: i18n::t("files.openDocumentFirst"), lines, takes };
+    }
+    if unlit {
+        lines.push(("warning", i18n::t("files.openDocumentFirst")));
     }
     if waits && takes_any(&plan) {
         lines.push(("history", i18n::t("files.drop.queued")));
@@ -237,6 +266,17 @@ fn layer(
         })
         .on_drop(on)
         .child(frame)
+        .child(canvas(|_, _, _| (), |_, _, window, _| forget_when_over(window)).absolute().size_0())
+}
+
+/// A file drag leaves or ends as a FileDropEvent and drops as a mouse up.
+fn forget_when_over(window: &mut Window) {
+    window.on_mouse_event(|e: &FileDropEvent, _, _, cx| {
+        if matches!(e, FileDropEvent::Exited | FileDropEvent::Ended) {
+            forget(cx);
+        }
+    });
+    window.on_mouse_event(|_: &MouseUpEvent, _, _, cx| forget(cx));
 }
 
 fn card(t: &Theme, says: Says) -> Div {

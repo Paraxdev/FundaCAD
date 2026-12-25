@@ -171,7 +171,7 @@ fn the_long_document_name_opens_like_a_funda() {
 }
 
 fn said(names: &[&str], waits: bool, goes: Goes) -> Says {
-    says(&paths(names), waits, |_| goes)
+    says(&paths(names), waits, true, |_| goes)
 }
 
 fn hint(lines: &[(&'static str, &str)]) -> Says {
@@ -212,5 +212,33 @@ fn the_hint_names_a_file_it_cannot_read_and_says_when_a_drop_waits() {
     assert_eq!(
         said(&["gears.fplugin", "b.fplugin"], true, Goes::New),
         hint(&[("settings", "Shows the plugin gears.fplugin in Preferences"), ("warning", "Leaves out b.fplugin")])
+    );
+}
+
+#[test]
+fn without_a_document_a_panorama_lights_only_what_the_drop_brings() {
+    let bare = |names: &[&str], waits| says(&paths(names), waits, false, |_| Goes::New);
+    let needs = "Open a FundaCAD document first.";
+    let alone = |lines: &[(&'static str, &str)]| Says { takes: false, title: needs.into(), ..hint(lines) };
+    assert_eq!(bare(&["E:/sky/dusk.hdr"], false), alone(&[]));
+    assert_eq!(bare(&["dusk.hdr", "x.txt"], false), alone(&[("warning", "Leaves out x.txt")]));
+    assert_eq!(
+        bare(&["gears.fplugin", "dusk.hdr"], false),
+        hint(&[("settings", "Shows the plugin gears.fplugin in Preferences"), ("warning", needs)])
+    );
+    assert_eq!(
+        bare(&["a.stl", "dusk.hdr"], false),
+        hint(&[("import", "Starts a new document with a.stl"), ("lightSun", "Lights the view with dusk.hdr")])
+    );
+    assert_eq!(
+        bare(&["Lid.funda", "dusk.hdr"], false),
+        hint(&[("open", "Opens Lid.funda"), ("lightSun", "Lights the view with dusk.hdr")])
+    );
+    assert_eq!(
+        bare(&["dusk.hdr"], true),
+        hint(&[
+            ("lightSun", "Lights the view with dusk.hdr"),
+            ("history", "The files open once the current task is done.")
+        ])
     );
 }

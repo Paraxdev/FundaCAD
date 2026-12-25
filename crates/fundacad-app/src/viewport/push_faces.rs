@@ -224,10 +224,18 @@ pub fn tap_face(f: &Value, before: &[Arc<Body>], face: Option<&Pick>) -> Option<
 }
 
 impl Viewport {
+    pub(super) fn takes_faces(&self) -> bool {
+        let f = self.running().and_then(|r| tools::feature(self.doc()?, &r.feature));
+        f.is_some_and(|f| face_tool(f).is_some() || ctrl_push(f, None).is_some())
+    }
+
     /// A Ctrl-click during a running face tool is taken whatever it hits, so it never commits.
     pub(super) fn ctrl_push_face(&mut self, face: Option<&Pick>, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.running().filter(|r| r.arm.is_none()).map(|r| r.feature.clone()) else { return false };
         let Some(f) = self.doc().and_then(|d| tools::feature(d, &id)) else { return false };
+        if self.takes_faces() {
+            cx.emit(super::PopupPicked);
+        }
         let next = match tap_face(f, self.before_model.as_deref().unwrap_or(&self.built), face) {
             Some(Tap::Set(next)) => Some(next),
             Some(Tap::Say(key)) => {

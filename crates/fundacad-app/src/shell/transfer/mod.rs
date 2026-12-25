@@ -146,11 +146,14 @@ pub struct Transfer {
     modal: Option<Modal>,
     focus: FocusHandle,
     tokens: busy::Tokens,
+    /// The newest drop, which holds the ones before it so they land in order.
+    drops: Option<Task<()>>,
+    dropping: usize,
 }
 
 impl Transfer {
     pub fn new(cx: &mut App) -> Self {
-        Self { modal: None, focus: cx.focus_handle(), tokens: busy::Tokens::default() }
+        Self { modal: None, focus: cx.focus_handle(), tokens: busy::Tokens::default(), drops: None, dropping: 0 }
     }
 
     /// Closes the Export dialog, whose list is of the last document's bodies. A task under way keeps its own.

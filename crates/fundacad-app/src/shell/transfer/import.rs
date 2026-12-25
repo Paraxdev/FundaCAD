@@ -132,7 +132,7 @@ impl Shell {
             return;
         }
         if fresh {
-            self.import_paths(paths, ImportInto::New { light: None }, window, cx);
+            self.import_paths(paths, ImportInto::New { light: None }, window, cx).detach();
         } else {
             let imports = paths.into_iter().map(PathBuf::from).collect();
             let plan = Plan { open: None, imports, environments: vec![], skipped: vec![], rejected: vec![] };
@@ -147,14 +147,14 @@ impl Shell {
         into: ImportInto,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Task<()> {
         let ready = match into {
             _ if paths.is_empty() => false,
             ImportInto::Open => self.transfer_link(cx).is_some(),
             ImportInto::New { .. } => self.transfer_free(cx),
         };
         if !ready {
-            return;
+            return Task::ready(());
         }
         let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
@@ -178,13 +178,14 @@ impl Shell {
                 prefs().import_unit = unit;
                 Some(unit)
             };
-            let _ = this.update_in(cx, |s, window, cx| {
-                if !s.left_behind(opened, tr!("import.stopped"), cx) {
-                    s.run_import(paths, unit, into, window, cx);
-                }
+            let run = this.update_in(cx, |s, window, cx| {
+                let left = s.left_behind(opened, tr!("import.stopped"), cx);
+                (!left).then(|| s.run_import(paths, unit, into, window, cx))
             });
+            if let Ok(Some(run)) = run {
+                run.await;
+            }
         })
-        .detach();
     }
 
     fn run_import(
@@ -194,18 +195,18 @@ impl Shell {
         into: ImportInto,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Task<()> {
         let (link, mut fresh) = match into {
             ImportInto::Open => {
-                let Some(link) = self.transfer_link(cx) else { return };
+                let Some(link) = self.transfer_link(cx) else { return Task::ready(()) };
                 (link, None)
             }
-            ImportInto::New { .. } if !self.transfer_free(cx) => return,
+            ImportInto::New { .. } if !self.transfer_free(cx) => return Task::ready(()),
             ImportInto::New { light } => match start_waiting(crate::files::new_document()) {
                 Ok(w) => (w.session.link(None), Some((w, light))),
                 Err(e) => {
                     overlay::toast(cx, Toast::error(tr!("files.newFailed", error = e)));
-                    return;
+                    return Task::ready(());
                 }
             },
         };
@@ -277,16 +278,17 @@ impl Shell {
             if into_new && !this.update(cx, |s, cx| s.viewport.read(cx).opened() == opened).unwrap_or(false) {
                 stop.set();
             }
+            let mut lighting = None;
             if let Some((waiting, light)) = fresh.take().filter(|_| !stop.is_set() && !read.is_empty()) {
                 let shown = this.update_in(cx, |s, window, cx| {
                     s.bench.files.clone().update(cx, |f, cx| f.show_new(waiting, window, cx));
-                    if let Some(light) = light {
-                        super::super::render_dock::custom_env::use_file(&s.viewport, light, cx);
-                    }
+                    let lit = light.map(|l| super::super::render_dock::custom_env::use_file(&s.viewport, l, cx));
                     read.iter().for_each(|file| s.land(file, &mut landed, cx));
+                    lit
                 });
-                if shown.is_err() {
-                    return;
+                match shown {
+                    Ok(lit) => lighting = lit,
+                    Err(_) => return,
                 }
             }
             let Landed { added, mut failed, revision, changes_after } = landed;
@@ -346,8 +348,11 @@ impl Shell {
                     overlay::toast(cx, Toast::error(f));
                 }
             });
+            // The next drop waits for this one, or its panorama would be overwritten by this slower one.
+            if let Some(lighting) = lighting {
+                lighting.await;
+            }
         })
-        .detach();
     }
 
     /// Adds what one file gave to the open document.

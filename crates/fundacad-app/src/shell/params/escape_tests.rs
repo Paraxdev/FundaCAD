@@ -79,6 +79,20 @@ fn escape_drops_half_typed_row_text(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn f6_leaves_a_row_and_sets_what_was_typed(app: &mut TestAppContext) {
+    let Some((v, panel, cx)) = opened(app) else { return };
+    let key = Key::Row("wall".into(), state::Col::Expr);
+    for (keys, typed, step) in [("7 1", "71", "f6"), ("4 . 5", "4.5", "shift-f6")] {
+        type_in(cx, keys);
+        cx.simulate_keystrokes(step);
+        redraw(cx);
+        let held = cx.update(|w, cx| panel.read(cx).fields[&key].input.focus_handle(cx).is_focused(w));
+        assert_eq!((held, cx.debug_bounds("ring").is_some()), (false, true), "{step}");
+        assert_eq!(doc(&v, cx)["paramDefs"]["wall"]["expr"], json!(typed), "{step}");
+    }
+}
+
+#[gpui::test]
 fn closing_with_the_caret_in_a_row_gives_the_keys_back(app: &mut TestAppContext) {
     let Some((_v, panel, cx)) = opened(app) else { return };
     type_in(cx, "7 1");

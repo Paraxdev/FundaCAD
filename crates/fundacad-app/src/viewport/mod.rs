@@ -174,6 +174,7 @@ mod sketching;
 #[cfg(test)]
 #[path = "status_tests.rs"]
 mod status_tests;
+mod steps;
 mod stream;
 #[cfg(test)]
 #[path = "stream_tests.rs"]
@@ -236,7 +237,7 @@ pub use mechanism_pick::MechanismMade;
 use motion::ease;
 use pick::Hit;
 pub use point_pick::PointsPicked;
-pub use popup_spot::{fit_x, PopupCommit};
+pub use popup_spot::{fit_x, PopupCommit, PopupPicked};
 pub use refimages::Calibrating;
 pub use renderer::Picture;
 use renderer::{Overlay, Renderer};
@@ -345,6 +346,8 @@ pub(crate) struct ViewWindow {
     changes: u64,
     scene_revision: u64,
     opened: u64,
+    /// Counts every tool started.
+    runs: u64,
     background: [u8; 3],
     frosted: Vec<Frost>,
     pub fps: fps::FpsMeter,
@@ -373,6 +376,7 @@ impl ViewWindow {
             changes: 0,
             scene_revision: 0,
             opened: 0,
+            runs: 0,
             background: [23, 26, 31],
             frosted: Vec::new(),
             fps: fps::FpsMeter::default(),

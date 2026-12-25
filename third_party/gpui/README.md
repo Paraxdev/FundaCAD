@@ -11,6 +11,7 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre | src/window.rs | `Window::with_element_opacity` is public, so the app fades an external texture it paints |
 | gpui-pre | src/scene.rs | `Shadow` carries `caster_bounds`, the element that casts the shadow |
 | gpui-pre | src/scene.rs, src/window.rs, src/style.rs, src/styled.rs | `CornerShape` (`Auto`, `Squircle`): `Style::corner_shape`, set by `Styled::squircle()`, goes through `Window::paint_shaped_quad` (`PaintQuad` is unchanged, gpui-base builds it) to `Quad` in the second byte of the border style word (`BorderStyle` is a byte now, `Quad` keeps its size) and to `Shadow` in its last word; `paint_drop_shadows` and `paint_inset_shadows` take it |
+| gpui-pre | src/app.rs, src/window.rs | `KeystrokeEvent::is_held` tells keystroke interceptors that a held key repeats |
 | gpui-pre | src/debug_overlay.rs | its quads carry `CornerShape::Auto` |
 | gpui-pre | src/app.rs, src/platform.rs | `App::on_quit_request` and `App::cancel_quit`: the app is asked before macOS ends it and may answer later |
 | gpui-pre | src/app/test_context.rs, src/platform/test/platform.rs | `simulate_quit_request` and `quit_answer` test the same |

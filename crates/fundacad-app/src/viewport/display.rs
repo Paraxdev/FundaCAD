@@ -122,6 +122,11 @@ pub enum Projection {
 impl Projection {
     pub const ALL: [Projection; 3] = [Projection::Persp, Projection::Ortho, Projection::Auto];
 
+    pub fn next(self) -> Projection {
+        let at = Self::ALL.iter().position(|p| *p == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             Projection::Persp => "persp",

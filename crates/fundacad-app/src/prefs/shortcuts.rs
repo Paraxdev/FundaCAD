@@ -41,7 +41,10 @@ pub struct Group {
 
 impl Group {
     pub fn wide(&self) -> bool {
-        matches!(self.name, "shortcuts.group.conflicts" | "shortcuts.group.mouse" | "shortcuts.group.always")
+        matches!(
+            self.name,
+            "shortcuts.group.conflicts" | "shortcuts.group.mouse" | "shortcuts.group.focus" | "shortcuts.group.always"
+        )
     }
 }
 
@@ -123,6 +126,16 @@ pub fn groups(rows: &[Shortcut], problems: &[Problem], user: &[keymap::UserKey],
         fixed(gesture("left", "click"), t("shortcuts.mouse.pick")),
     ]);
     out.push(Group { name: "shortcuts.group.mouse", rows: mouse });
+    out.push(Group {
+        name: "shortcuts.group.focus",
+        rows: vec![
+            fixed("] / [", t("shortcuts.focus.step")),
+            fixed("Shift+] / Shift+[", t("shortcuts.focus.stepKind")),
+            fixed("Enter", t("shortcuts.focus.select")),
+            fixed("Space", t("shortcuts.focus.toggle")),
+            fixed("Esc", t("shortcuts.focus.drop")),
+        ],
+    });
     out.push(Group {
         name: "shortcuts.group.always",
         rows: vec![

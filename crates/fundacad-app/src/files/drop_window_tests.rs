@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{point, px, Entity, ExternalPaths, FileDropEvent, TestAppContext, VisualTestContext};
+use gpui::{
+    point, px, Entity, ExternalPaths, FileDropEvent, Modifiers, MouseButton, TestAppContext, VisualTestContext,
+};
 use serde_json::{json, Value};
 
 use crate::overlay;
@@ -300,6 +302,32 @@ fn a_mesh_dropped_beside_one_opened_only_to_look_at_starts_a_document(app: &mut 
 }
 
 #[gpui::test]
+fn a_later_panorama_waits_for_a_slow_one_that_came_with_a_new_document(app: &mut TestAppContext) {
+    let Some((files, v, cx)) = open(app, None) else { return };
+    let look = temp("slow", "look.stl", &stl());
+    assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.open_now(&look, window, cx))));
+    let (release, gate) = async_channel::bounded(1);
+    crate::shell::test_app::LIGHT_GATE.set(Some(gate));
+    drop_files(&[temp("slow", "tri.stl", &stl()), temp("slow", "dusk.hdr", &hdr())], cx);
+    steps_reach(1, &v, cx);
+    let mut dawn = hdr();
+    *dawn.last_mut().unwrap() = 130;
+    drop_files(&[temp("slow", "dawn.hdr", &dawn)], cx);
+    let lit = |cx: &gpui::App| v.read(cx).doc_env().map(|e| e.name.clone());
+    wait("the new document's body", cx, |cx| v.read(cx).body_count() == 1);
+    let mut rounds = 30;
+    wait("a light that did not wait", cx, |cx| {
+        rounds -= 1;
+        rounds == 0 || lit(cx).is_some()
+    });
+    assert_eq!(cx.read(lit), None, "the first one is still being read");
+    drop(release);
+    wait("the later light", cx, |cx| lit(cx).as_deref() == Some("dawn.hdr"));
+    cx.run_until_parked();
+    assert_eq!(cx.read(lit).as_deref(), Some("dawn.hdr"));
+}
+
+#[gpui::test]
 fn the_hint_follows_the_files_over_the_window_and_goes_with_them(app: &mut TestAppContext) {
     let Some((_, _, cx)) = open(app, None) else { return };
     let adds = "drop-line Adds tri.stl to Untitled";
@@ -317,4 +345,83 @@ fn the_hint_follows_the_files_over_the_window_and_goes_with_them(app: &mut TestA
     assert_eq!(shown(cx), [false, true]);
     cx.simulate_event(FileDropEvent::Exited);
     assert_eq!(shown(cx), [false, false]);
+}
+
+#[gpui::test]
+fn a_panorama_beside_a_looked_at_mesh_says_it_needs_a_document(app: &mut TestAppContext) {
+    let Some((files, v, cx)) = open(app, None) else { return };
+    let look = temp("unlit", "look.stl", &stl());
+    assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.open_now(&look, window, cx))));
+    let sky = temp("unlit", "dusk.hdr", &hdr());
+    enter(std::slice::from_ref(&sky), cx);
+    let shown = ["drop-line Lights the view with dusk.hdr", "drop-title Open a FundaCAD document first."]
+        .map(|s| cx.debug_bounds(s).is_some());
+    assert_eq!(shown, [false, true]);
+    cx.simulate_event(FileDropEvent::Exited);
+    drop_files(&[sky], cx);
+    let said = cx.update(|_, cx| overlay::notice(cx)).map(|n| n.0.to_string());
+    assert_eq!(said.as_deref(), Some("Open a FundaCAD document first."));
+    assert_eq!(cx.update(|_, cx| v.read(cx).doc_env()), None);
+}
+
+#[gpui::test]
+fn every_drop_waiting_behind_an_import_lands_in_the_order_it_came(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    for name in ["a.stl", "b.stl", "c.stl"] {
+        drop_files(&[temp("queue", name, &stl())], cx);
+    }
+    wait("the imports", cx, |cx| {
+        let said = overlay::toasts(cx);
+        assert!(said.iter().all(|m| !m.starts_with("FundaCAD is busy")), "{said:?}");
+        v.read(cx).doc().is_some_and(|d| d["features"].as_array().unwrap().len() == 3) && !v.read(cx).busy()
+    });
+    assert_eq!(names(&v, cx), steps("import", &["a", "b", "c"]));
+}
+
+/// Whether the hint is built again while a history row is dragged, after the files are gone by `ends`.
+fn hint_under_a_row_drag(
+    app: &mut TestAppContext,
+    test: &str,
+    ends: fn(&View, &mut VisualTestContext),
+) -> Option<bool> {
+    let (_, v, cx) = open(app, None)?;
+    drop_files(&[plate(test, "Lid.funda")], cx);
+    steps_reach(1, &v, cx);
+    enter(&[temp(test, "tri.stl", &stl())], cx);
+    let hint = "drop-line Adds tri.stl to Lid";
+    assert!(cx.debug_bounds(hint).is_some());
+    ends(&v, cx);
+    cx.run_until_parked();
+    let from = cx.debug_bounds("step-f1").expect("the history row").center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(from + point(px(7.), px(31.)), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| cx.has_active_drag()));
+    Some(cx.debug_bounds(hint).is_some())
+}
+
+#[gpui::test]
+fn a_row_dragged_after_the_files_left_builds_no_hint(app: &mut TestAppContext) {
+    let left = hint_under_a_row_drag(app, "left", |_, cx| cx.simulate_event(FileDropEvent::Exited));
+    assert_ne!(left, Some(true));
+}
+
+#[gpui::test]
+fn a_row_dragged_after_the_drag_ended_builds_no_hint(app: &mut TestAppContext) {
+    let ended = hint_under_a_row_drag(app, "ended", |_, cx| {
+        cx.simulate_event(FileDropEvent::Exited);
+        cx.simulate_event(FileDropEvent::Ended);
+    });
+    assert_ne!(ended, Some(true));
+}
+
+#[gpui::test]
+fn a_row_dragged_after_a_drop_builds_no_hint(app: &mut TestAppContext) {
+    let dropped = hint_under_a_row_drag(app, "dropped", |v, cx| {
+        let position = point(px(311.), px(207.));
+        cx.simulate_event(FileDropEvent::Submit { position });
+        steps_reach(2, v, cx);
+        wait("the end of the import", cx, |cx| !overlay::toasts(cx).is_empty());
+    });
+    assert_ne!(dropped, Some(true));
 }

@@ -1231,7 +1231,6 @@ impl Viewport {
         out
     }
 
-    #[cfg(test)]
     pub fn picking_plane(&self) -> bool {
         self.sketch_ui.picking
     }

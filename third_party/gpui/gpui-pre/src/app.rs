@@ -1,3 +1,4 @@
+// Modified by FundaCAD: KeystrokeEvent says whether the key repeats.
 // Modified by FundaCAD: App::on_quit_request and App::cancel_quit answer the system's request to quit.
 use scheduler::Instant;
 use std::{
@@ -3715,6 +3716,9 @@ pub enum InputPreference {
 pub struct KeystrokeEvent {
     /// The keystroke that occurred
     pub keystroke: Keystroke,
+
+    /// Whether the key repeats while held. Only interceptors are told, observers always read false.
+    pub is_held: bool,
 
     /// Whether this keystroke should prefer character input or key bindings.
     /// This is [`InputPreference::CharacterInput`] when the platform prefers text for the key

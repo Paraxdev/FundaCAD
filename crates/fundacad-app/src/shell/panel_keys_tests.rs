@@ -56,11 +56,13 @@ impl Rig<'_> {
         self.cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
         self.redraw();
     }
+    /// Until the last edit is built: an undo leaves both bodies on screen while the build without one is still due, and
+    /// that build moves the rows under the next click.
     fn wait_built(&mut self) {
         let v = self.v.clone();
         wait("the bodies", self.cx, |cx| {
             let v = v.read(cx);
-            v.shows_model() && v.bodies().len() == 2 && v.resting()
+            v.shows_model() && !v.building() && v.bodies().len() == 2 && v.resting()
         });
         self.redraw();
     }

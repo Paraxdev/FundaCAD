@@ -1,6 +1,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::regions::{self, Region};
 use super::Shell;
 use crate::theme::{Mode, Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, S_1, S_3, S_4, W_BOLD, W_MEDIUM};
 use crate::ui::{icon_button, text};
@@ -10,7 +11,7 @@ const LOCKUP_W: f32 = 640. * 22. / 124.;
 pub(super) const HEIGHT: f32 = 36.;
 
 impl Shell {
-    pub(super) fn titlebar(&self, t: &Theme, cx: &App) -> Div {
+    pub(super) fn titlebar(&self, t: &Theme, ring: Div, cx: &App) -> Div {
         let doc = &self.doc;
         let home_ink = if crate::home::is_shown(cx) { t.accent_hot } else { t.text_dim };
         let (can_undo, can_redo) = (crate::commands::enabled(cx, "undo"), crate::commands::enabled(cx, "redo"));
@@ -40,7 +41,18 @@ impl Shell {
                 icon_button(t, "home", "home", 24., 15., home_ink)
                     .on_click(|_, window, cx| crate::commands::run("home", window, cx)),
             )
-            .child(crate::overlay::menubar(t, cx))
+            .child(
+                crate::overlay::menubar(t, cx)
+                    .key_context(regions::context(Region::Menubar))
+                    .on_key_down(|e, window, cx| {
+                        let k = &e.keystroke;
+                        if !k.modifiers.modified() && ["enter", "space", "down"].contains(&k.key.as_str()) {
+                            cx.stop_propagation();
+                            crate::overlay::open_bar(window, cx, 0);
+                        }
+                    })
+                    .child(ring),
+            )
             .child(
                 icon_button(t, "undo", "undo", 24., 15., t.text_dim)
                     .when(!can_undo, |d| d.opacity(0.5))

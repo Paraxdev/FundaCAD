@@ -190,7 +190,7 @@ pub fn run_later(id: impl Into<SharedString>, window: &Window, cx: &mut App) {
 
 /// FC1 actionTables.ts NON_REPEATABLE plus FC2's own ids: file, view, navigation and step commands.
 #[rustfmt::skip]
-const NOT_REPEATED: &[&str] = &[
+pub(crate) const NOT_REPEATED: &[&str] = &[
     "save-as", "about", "check-updates", "console", "escape", "home", "issues", "plugins",
     "new", "open", "save", "saveas", "export", "import", "insert-document", "welcome", "ta-publish", "undo", "redo",
     "compute-all", "shortcut-help", "preferences", "accessibility-settings", "interface-size-up",
@@ -278,6 +278,9 @@ pub fn workspace_predicate() -> &'static str {
 /// The key context of a focused list control, which answers the arrows and types ahead with letters.
 pub const TYPES_AHEAD: &str = "TypesAhead";
 
+/// The key context of the menu bar, which Enter, Space and Down open.
+pub const MENU_BAR: &str = "RegionMenubar";
+
 /// FundaCAD 1's widgetOwnsKey: chords, Esc, Delete and the F keys pass a list control.
 fn typed_ahead(c: &keys::Combo) -> bool {
     let named = ["home", "end", "pageup", "pagedown", "enter", "space"].contains(&c.key.as_str());
@@ -292,9 +295,15 @@ fn predicate(row: &Shortcut) -> String {
     };
     let combo = row.combo.as_ref();
     // A focused field keeps every key but the fixed Ctrl ones (save, palette) and the Ctrl digit views, as in FundaCAD 1.
-    let through = combo.is_some_and(|c| c.ctrl && (row.fixed || c.key.chars().all(|k| k.is_ascii_digit())));
+    let through = combo.is_some_and(|c| match row.action {
+        // FundaCAD 1's regionStep: these leave a field too, unless their key is a character it would type.
+        "region-next" | "region-prev" => c.ctrl || (c.key.chars().count() > 1 && c.key != "space"),
+        _ => c.ctrl && (row.fixed || c.key.chars().all(|k| k.is_ascii_digit())),
+    });
     let list = if combo.is_some_and(typed_ahead) { format!(" && !{TYPES_AHEAD}") } else { String::new() };
-    format!("{ctx}{}{list} && !{MODAL}", if through { "" } else { " && !Input" })
+    let opens = combo.is_some_and(|c| !c.ctrl && !c.shift && ["enter", "space", "arrowdown"].contains(&c.key.as_str()));
+    let bar = if opens { format!(" && !{MENU_BAR}") } else { String::new() };
+    format!("{ctx}{}{list}{bar} && !{MODAL}", if through { "" } else { " && !Input" })
 }
 
 /// The settings key that turns single key shortcuts off, false for off (WCAG 2.1.4).

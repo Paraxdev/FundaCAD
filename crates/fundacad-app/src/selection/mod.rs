@@ -122,6 +122,14 @@ pub enum Filter {
 }
 
 impl Filter {
+    pub fn next(self) -> Filter {
+        match self {
+            Filter::Auto => Filter::Faces,
+            Filter::Faces => Filter::Bodies,
+            Filter::Bodies => Filter::Auto,
+        }
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Filter::Faces => "selection.filter.faces",

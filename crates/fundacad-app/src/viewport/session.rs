@@ -208,6 +208,7 @@ impl Viewport {
         self.undo.close();
         self.before_model = tools::feature(&before, &feature).is_none().then(|| self.built.clone());
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
+        self.win.runs += 1;
         self.end_pick_run();
         self.end_plane_pick();
         self.gizmo_reset();
