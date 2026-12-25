@@ -228,6 +228,11 @@ fn arrow(b: &mut Bench, picks: &[Value], kind: Treatment) -> (Point<Pixels>, Vec
         v.begin_tool("Fillet".into(), "Add Fillet".into(), "f1".into(), Vec::new(), add, cx).unwrap();
     });
     b.built();
+    held_at(b)
+}
+
+/// Where the arrow is held and the way it points.
+fn held_at(b: &mut Bench) -> (Point<Pixels>, Vec2) {
     let at = b.act(|v, _| {
         let f = v.blend_handle_frame().expect("the arrow is up");
         v.handle_px(f.anchor, f.axis()).unwrap()
@@ -546,5 +551,160 @@ fn stills_of_a_held_drag_beside_the_finished_part(app: &mut TestAppContext) {
         }
         sheet.save(into.join(format!("{name}.png"))).unwrap();
         b.cx.simulate_keystrokes("escape");
+    }
+}
+
+/// How far the surface on screen lies from each of `at`, 0 where the edge through it is sharp.
+fn gaps(b: &mut Bench, at: &[Vec3]) -> Vec<f32> {
+    b.act(|v, _| {
+        let near = |p: Vec3| {
+            let all = v.scene.bodies.iter().flat_map(|body| {
+                body.indices.chunks_exact(3).map(move |t| {
+                    let [x, y, z] = [0, 1, 2].map(|k| body.vertices[t[k] as usize].position());
+                    closest_on_triangle(p, x, y, z).distance(p)
+                })
+            });
+            all.fold(f32::INFINITY, f32::min)
+        };
+        at.iter().map(|p| near(*p)).collect()
+    })
+}
+
+/// Checks the frames of the next few ms, builds included: feature `id` has its size on the edges through `on`, and
+/// those through `off` are sharp.
+fn on_these_alone(b: &mut Bench, id: &str, on: &[Vec3], off: &[Vec3], when: &str) {
+    for _ in 0..12 {
+        let f = b.feature(id);
+        let of_size = |k: &str, per: f64| f[k].as_f64().map(|v| v * per);
+        // On a square edge.
+        let want = of_size("radius", 2f64.sqrt() - 1.0).or(of_size("distance", 0.5f64.sqrt())).unwrap() as f32;
+        assert!(want > 0.0, "{when}: {f}");
+        for got in gaps(b, on) {
+            assert!((got - want).abs() < 0.01 * want + 0.01, "{when}: {got} for {want}");
+        }
+        for got in gaps(b, off) {
+            assert!(got < 1e-3, "{when}: {got} off an edge that was not picked");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        b.act(|v, cx| v.drain(cx));
+    }
+}
+
+/// Presses the edge at `at`, drags it to a round and gives its feature, its middle and the way that makes it grow.
+fn pull_edge(b: &mut Bench, (at, along): (Point<Pixels>, Vec2)) -> (String, Vec3, Vec2) {
+    b.act(|v, _| v.scene.bodies[0].warm_sharpness());
+    b.down(at);
+    // Far enough to start, too little for a size.
+    b.to(away(at, along.perp() * 4.05));
+    assert!(b.act(|v, _| v.blend.is_some()) && radius(b) == 0.0);
+    b.to(away(at, along.perp() * 20.0));
+    let way = if b.act(|v, _| v.blend.as_ref().unwrap().signed()) > 0.0 { along.perp() } else { -along.perp() };
+    b.to(away(at, way * 30.0));
+    let f = b.doc()["features"].as_array().unwrap().last().unwrap().clone();
+    let point = Vec3::from_array(std::array::from_fn(|i| f["edges"][0]["point"][i].as_f64().unwrap() as f32));
+    (f["id"].as_str().unwrap().to_string(), point, way)
+}
+
+#[gpui::test]
+fn an_edge_dragged_after_esc_has_the_round_and_the_one_before_is_sharp(app: &mut TestAppContext) {
+    for built in [false, true] {
+        let Some(mut b) = bench(app, turned_box()) else { return };
+        let (one, two) = (b.edge_spot(), b.low_edge_spot());
+        let (first, a, way) = pull_edge(&mut b, one);
+        if built {
+            b.built();
+            b.to(away(one.0, way * 34.0));
+        }
+        b.cx.simulate_keystrokes("escape");
+        b.drop_at(one.0);
+        assert!(b.act(|v, _| v.engine_behind()));
+        let (id, p, way) = pull_edge(&mut b, two);
+        assert_eq!(id, first);
+        assert!(a.distance(p) > 1.0);
+        on_these_alone(&mut b, &id, &[p], &[a], "before the answer");
+        b.built();
+        for px in [40.0, 50.0, 25.0] {
+            b.to(away(two.0, way * px));
+            on_these_alone(&mut b, &id, &[p], &[a], "after it");
+        }
+        b.cx.simulate_keystrokes("escape");
+        b.drop_at(two.0);
+        b.built();
+        assert_eq!(gaps(&mut b, &[a, p]).iter().filter(|g| **g > 1e-3).count(), 0);
+    }
+}
+
+/// The box and a second one beside it.
+fn two_boxes() -> Value {
+    let mut f = turned_box();
+    let more = json!([
+        {"id": "box2", "type": "box", "length": 20, "width": 16, "height": 12},
+        {"id": "mv2", "type": "move", "dx": 50, "dy": 8, "dz": 5, "rx": 10, "ry": 25, "rz": 40, "bodies": ["body2"]}
+    ]);
+    f.as_array_mut().unwrap().extend(more.as_array().unwrap().clone());
+    f
+}
+
+#[gpui::test]
+fn the_tools_arrow_rounds_the_edges_it_has_now(app: &mut TestAppContext) {
+    for kind in [Treatment::Fillet, Treatment::Chamfer] {
+        for built in [false, true] {
+            // Edges 0 and 1 meet, 2 is far from both and 3 is on the other body.
+            for (before, after) in
+                [(&[0][..], &[0, 2][..]), (&[0], &[0, 1]), (&[0, 2], &[2]), (&[0], &[3]), (&[1], &[2, 3])]
+            {
+                let when = format!("{kind:?} {before:?} to {after:?}, built {built}");
+                let Some(mut b) = bench(app, two_boxes()) else { return };
+                let corner = at_one_corner(&mut b);
+                let (picks, mids) = b.act(|v, _| {
+                    assert_eq!(v.scene.bodies.len(), 2);
+                    let lines = &v.scene.bodies[0].lines;
+                    let apart = |l: &Vec<Vec3>| corner[..2].iter().all(|c| l.iter().all(|p| !lines[*c].contains(p)));
+                    let far = lines.iter().position(apart).unwrap();
+                    let all = [(0, corner[0]), (0, corner[1]), (0, far), (1, 4)];
+                    all.map(|(body, line)| {
+                        let body = &v.scene.bodies[body];
+                        let mid = (body.lines[line][0] + *body.lines[line].last().unwrap()) * 0.5;
+                        let pick =
+                            json!({"kind": "edge", "by": "nearest", "point": mid.to_array(), "body": body.source.id});
+                        (pick, mid)
+                    })
+                    .into_iter()
+                    .unzip::<_, _, Vec<Value>, Vec<Vec3>>()
+                });
+                let of = |list: &[usize]| list.iter().map(|&i| picks[i].clone()).collect::<Vec<_>>();
+                let (at, dir) = arrow(&mut b, &of(before), kind);
+                b.down(at);
+                b.act(|v, cx| v.blend_handle_move(away(at, dir * 10.0), false, cx));
+                if built {
+                    b.built();
+                }
+                b.act(|v, cx| v.blend_handle_move(away(at, dir * 14.0), false, cx));
+                b.drop_at(away(at, dir * 14.0));
+                let edges = of(after);
+                b.act(|v, cx| {
+                    let set = move |d: &mut crate::tools::Doc| {
+                        let list = d["features"].as_array_mut().unwrap();
+                        list.iter_mut().find(|f| f["id"] == "f1").unwrap()["edges"] = json!(edges);
+                        Ok(())
+                    };
+                    v.edit(set, cx).unwrap();
+                });
+                let (at, dir) = held_at(&mut b);
+                b.down(at);
+                let on: Vec<Vec3> = after.iter().map(|&i| mids[i]).collect();
+                let off: Vec<Vec3> = (0..4).filter(|i| !after.contains(i)).map(|i| mids[i]).collect();
+                for px in [4.0, 8.0, 2.0] {
+                    b.act(|v, cx| v.blend_handle_move(away(at, dir * px), false, cx));
+                    assert!(b.act(|v, _| v.round_drawn()), "{when} at {px}");
+                    on_these_alone(&mut b, "f1", &on, &off, &when);
+                }
+                b.built();
+                on_these_alone(&mut b, "f1", &on, &off, &when);
+                assert_eq!(b.errors(), Vec::<String>::new());
+                b.drop_at(at);
+                b.built();
+            }
+        }
     }
 }

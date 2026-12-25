@@ -21,6 +21,8 @@ const TURN: f64 = 0.1;
 /// Below this setback the edge is drawn sharp.
 const SHARP: f64 = 1e-6;
 const NONE: u32 = u32::MAX;
+/// How many tolerances off an edge a picked line still is that edge.
+const NEAR: f64 = 50.0;
 /// A flat face with more outline points than this is filled once, each size then fills only around its corners.
 const MANY: usize = 64;
 
@@ -232,13 +234,41 @@ fn sides_of(ring: &[Node], planes: &HashMap<u32, Plane>, setback: Option<f64>, t
     best.map(|b| b.1)
 }
 
+/// Whether the straight `line` lies between `from` and `to`. It can be shorter, as a round at a corner takes from the
+/// other edges there.
+fn along(line: &[Vec3], from: DVec3, to: DVec3, near: f64) -> bool {
+    let (way, long) = ((to - from).normalize_or_zero(), from.distance(to));
+    let off = |p: &Vec3| {
+        let p = p.as_dvec3();
+        p.distance(from + way * (p - from).dot(way).clamp(0.0, long))
+    };
+    line.len() > 1 && line.iter().all(|p| off(p) <= near)
+}
+
+/// The rounding the points of `body` have, from its size and place.
+fn tolerance(body: &SceneBody) -> Option<f64> {
+    let (lo, hi) = body.extent()?;
+    Some(f64::from((hi - lo).length().max(lo.abs().max(hi.abs()).max_element())) * 2e-6)
+}
+
+impl SceneBody {
+    /// The lines of the body that `picked` ones are or run along.
+    pub(super) fn lines_along(&self, picked: &[Vec<Vec3>]) -> Vec<Vec<Vec3>> {
+        let near = tolerance(self).unwrap_or_default() * NEAR;
+        let ends = |l: &[Vec3]| Some((l.first()?.as_dvec3(), l.last()?.as_dvec3()));
+        let hit = |l: &Vec<Vec3>| {
+            let straight = super::edges::straight(l).and_then(|_| ends(l));
+            picked.iter().any(|p| p == l || straight.is_some_and(|(a, b)| along(p, a, b, near)))
+        };
+        self.lines.iter().filter(|l| hit(l)).cloned().collect()
+    }
+}
+
 impl Base {
     /// `body` with the edges along `lines` sharp, or those feature `owner` rounds or cuts already at size `was`. None
     /// for anything but straight edges between flat faces that end at corners of three.
     pub fn new(body: &SceneBody, owner: &str, was: (Treatment, f64), lines: &[Vec<Vec3>]) -> Option<Self> {
-        let (lo, hi) = body.extent()?;
-        let reach = f64::from((hi - lo).length().max(lo.abs().max(hi.abs()).max_element()));
-        let tol = reach * 2e-6;
+        let tol = tolerance(body)?;
         let mut out = Outlines::new(body, tol);
         let setback = (was.0 == Treatment::Chamfer).then_some(was.1);
         let rounds = Self::rounds(&mut out, owner, setback);
@@ -614,6 +644,16 @@ impl Base {
         self.edges.len()
     }
 
+    /// Whether `line` runs along one of the edges.
+    pub fn has(&self, line: &[Vec3]) -> bool {
+        self.edges.iter().any(|e| along(line, e.from, e.to, self.tol * NEAR))
+    }
+
+    /// Whether each edge has one of `lines` on it.
+    pub fn only_on(&self, lines: &[Vec<Vec3>]) -> bool {
+        self.edges.iter().all(|e| lines.iter().any(|l| along(l, e.from, e.to, self.tol * NEAR)))
+    }
+
     pub fn body_id(&self) -> &str {
         &self.source.id
     }
@@ -688,16 +728,16 @@ impl Base {
                             let shared = if e.a == f.a || e.a == f.b { e.a } else { e.b };
                             tips.insert(shared, self.setback_corner(shared, c.p, &cuts[x], &cuts[y])?);
                         }
-                        let centre = (kind == Treatment::Fillet).then(|| {
+                        let center = (kind == Treatment::Fillet).then(|| {
                             let s = if self.edges[i].convex { -size } else { size };
                             meet(c.faces.map(|f| self.faces[&f].plane).map(|p| Plane { n: p.n, d: p.d + s }))
                         });
                         let mut around: Vec<(u32, u32, Vec<DVec3>)> = Vec::new();
                         for x in [i, j, k] {
                             let e = &self.edges[x];
-                            let curve = match centre {
-                                Some(centre) => {
-                                    let mut curve = cuts[x].on(Plane { n: e.u, d: e.u.dot(centre?) })?;
+                            let curve = match center {
+                                Some(center) => {
+                                    let mut curve = cuts[x].on(Plane { n: e.u, d: e.u.dot(center?) })?;
                                     curve[0] = *tips.get(&e.a)?;
                                     *curve.last_mut()? = *tips.get(&e.b)?;
                                     curve
@@ -719,7 +759,7 @@ impl Base {
                             rim.extend_from_slice(&curve[..curve.len() - 1]);
                         }
                         let out = c.faces.iter().map(|f| self.faces[f].plane.n).sum::<DVec3>();
-                        mesh.patch(&rim, centre.flatten(), out, face);
+                        mesh.patch(&rim, center.flatten(), out, face);
                         at.extend(tips.iter().map(|(f, p)| (*f, (*p, *p))));
                     }
                     _ => return None,
@@ -895,8 +935,8 @@ impl<'a> Cut<'a> {
             return Some(Self { edge, back: size, points, normals: vec![middle * -side; 2] });
         }
         let back = size / half.tan();
-        let centre = edge.from + middle * (size / half.sin());
-        let [p, q] = [a, b].map(|w| (edge.from + w * back - centre) / size);
+        let center = edge.from + middle * (size / half.sin());
+        let [p, q] = [a, b].map(|w| (edge.from + w * back - center) / size);
         let sweep = p.dot(q).clamp(-1.0, 1.0).acos();
         let flats = (sweep / TURN).ceil().clamp(1.0, 64.0) as usize;
         let ways: Vec<DVec3> = (0..=flats)
@@ -905,7 +945,7 @@ impl<'a> Cut<'a> {
                 (p * ((1.0 - t) * sweep).sin() + q * (t * sweep).sin()) / sweep.sin()
             })
             .collect();
-        let points = ways.iter().map(|w| centre + *w * size).collect();
+        let points = ways.iter().map(|w| center + *w * size).collect();
         Some(Self { edge, back, points, normals: ways.iter().map(|w| *w * side).collect() })
     }
 
@@ -1017,29 +1057,29 @@ impl Mesh {
         Some(())
     }
 
-    /// Fills the closed `rim` where three rounds meet, on the ball around `centre` or flat without one.
-    fn patch(&mut self, rim: &[DVec3], centre: Option<DVec3>, out: DVec3, face: u32) {
+    /// Fills the closed `rim` where three rounds meet, on the ball around `center` or flat without one.
+    fn patch(&mut self, rim: &[DVec3], center: Option<DVec3>, out: DVec3, face: u32) {
         let n = rim.len();
         let mean = rim.iter().sum::<DVec3>() / n as f64;
-        let Some(centre) = centre else {
+        let Some(center) = center else {
             let Some(up) = (rim[1] - rim[0]).cross(rim[2] - rim[0]).try_normalize() else { return };
             let up = up * up.dot(out).signum();
             let at: Vec<u32> = rim.iter().map(|p| self.point(*p, up, face)).collect();
             return self.triangle([at[0], at[1], at[2]]);
         };
-        let size = rim[0].distance(centre);
-        let pole = (mean - centre).normalize_or_zero();
+        let size = rim[0].distance(center);
+        let pole = (mean - center).normalize_or_zero();
         let side = if pole.dot(out) > 0.0 { 1.0 } else { -1.0 };
         let steps = (n / 6).max(2);
-        let top = self.point(centre + pole * size, pole * side, face);
+        let top = self.point(center + pole * size, pole * side, face);
         let mut inner = vec![top; n];
         for k in 1..=steps {
             let t = k as f64 / steps as f64;
             let ring: Vec<u32> = rim
                 .iter()
                 .map(|p| {
-                    let way = pole.lerp((*p - centre) / size, t).normalize_or_zero();
-                    let at = if k == steps { *p } else { centre + way * size };
+                    let way = pole.lerp((*p - center) / size, t).normalize_or_zero();
+                    let at = if k == steps { *p } else { center + way * size };
                     self.point(at, way * side, face)
                 })
                 .collect();

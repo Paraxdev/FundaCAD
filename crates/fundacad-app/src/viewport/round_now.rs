@@ -7,6 +7,7 @@ use fundacad_client::Body;
 use glam::Vec3;
 use serde_json::Value;
 
+use super::blend_tool::exact_line;
 use super::display::ViewMode;
 use super::round_mesh::Base;
 use super::scene::SceneBody;
@@ -20,6 +21,11 @@ pub(super) struct RoundNow {
     kind: Treatment,
     /// The bodies as they are with the dragged edges sharp, None until they were asked for.
     bases: Option<Vec<Base>>,
+    /// Bodies that had such edges until others were picked, shown sharp.
+    rest: Vec<Base>,
+    /// The picks the bases are for, as entries of the feature and as lines.
+    entries: Vec<Value>,
+    lines: Vec<Vec<Vec3>>,
     /// The last build looked at.
     build: u64,
     /// The last size the engine built.
@@ -51,6 +57,11 @@ fn size_in(doc: &Doc, id: &str, kind: Treatment) -> Option<(Treatment, f64)> {
     plain.then(|| f.get(kind.field())?.as_f64().map(|v| (kind, v.max(0.0))))?
 }
 
+/// Whether `bases` round each of `lines` and no other edge.
+fn fits(bases: &[Base], lines: &[Vec<Vec3>]) -> bool {
+    bases.iter().all(|b| b.only_on(lines)) && lines.iter().all(|l| bases.iter().any(|b| b.has(l)))
+}
+
 #[cfg(test)]
 impl RoundNow {
     pub(super) fn blank(feature: &str) -> Self {
@@ -58,6 +69,9 @@ impl RoundNow {
             feature: feature.into(),
             kind: Treatment::Fillet,
             bases: None,
+            rest: Vec::new(),
+            entries: Vec::new(),
+            lines: Vec::new(),
             build: 0,
             good: 0.0,
             refused: None,
@@ -79,9 +93,19 @@ impl Viewport {
             return (ours && Treatment::of(kind).is_some()).then(|| (p.grip.feature.clone(), Vec::new()));
         }
         let id = &self.tool.as_ref().filter(|_| self.blend_handle_held())?.feature;
-        let entries = tools::entries(self.doc()?, id, "edges");
-        let lines: Vec<_> = entries.iter().filter_map(|e| self.picking.ghosts.line_vec(e).cloned()).collect();
-        Some((id.clone(), if lines.len() == entries.len() { lines } else { Vec::new() }))
+        Some((id.clone(), self.tool_lines(id)))
+    }
+
+    /// The sharp edges the running tool picked for feature `id`, empty unless each of them is known.
+    fn tool_lines(&self, id: &str) -> Vec<Vec<Vec3>> {
+        let Some(doc) = self.doc().filter(|_| self.tool.as_ref().is_some_and(|t| t.feature == id)) else {
+            return Vec::new();
+        };
+        let line = |e: &Value| {
+            let kept = self.picking.ghosts.line_vec(e).cloned();
+            kept.or_else(|| exact_line(&self.scene, self.picking.lines(), e))
+        };
+        tools::entries(doc, id, "edges").iter().map(line).collect::<Option<_>>().unwrap_or_default()
     }
 
     /// Brings the round on screen in line with the document. Runs after each edit of a drag and after each build.
@@ -100,6 +124,9 @@ impl Viewport {
                 feature: id.clone(),
                 kind,
                 bases: None,
+                rest: Vec::new(),
+                entries: Vec::new(),
+                lines: Vec::new(),
                 build: self.faces.builds,
                 good,
                 refused: None,
@@ -112,11 +139,13 @@ impl Viewport {
             return self.round_uncover();
         }
         let Some(mut r) = self.round_now.take() else { return };
-        self.round_step(&mut r, dragged.map(|d| d.1), behind);
+        let dragging = dragged.is_some();
+        let lines = dragged.map_or_else(|| self.tool_lines(&r.feature), |d| d.1);
+        self.round_step(&mut r, lines, dragging, behind);
         self.round_now = Some(r);
     }
 
-    fn round_step(&mut self, r: &mut RoundNow, lines: Option<Vec<Vec<Vec3>>>, behind: bool) {
+    fn round_step(&mut self, r: &mut RoundNow, lines: Vec<Vec<Vec3>>, dragging: bool, behind: bool) {
         let origin = self.tool.as_ref().is_some_and(|t| t.feature == r.feature && t.at_origin());
         let asked = match origin {
             true => Some((r.kind, 0.0)),
@@ -137,11 +166,12 @@ impl Viewport {
                 false => r.good = size,
             }
         }
-        if let Some(lines) = lines {
+        self.round_picks(r, &lines);
+        if dragging && self.doc().is_some_and(|d| tools::feature(d, &r.feature).is_some()) {
             // Materials on single faces go by the numbers of the newest mesh.
             let own_faces = fresh && !failed && self.face_finishes().iter().any(|f| !f.is_empty());
             if r.bases.as_ref().is_none_or(|b| b.is_empty() && fresh) || own_faces {
-                let found = self.round_bases(&r.feature, (r.kind, r.good), &lines);
+                let found = self.round_bases(r, &lines, &[]);
                 if r.bases.is_none() || !found.is_empty() {
                     r.bases = Some(found);
                 }
@@ -165,7 +195,8 @@ impl Viewport {
                 }
             }
         }
-        let covers = covers.unwrap_or_default();
+        let mut covers = covers.unwrap_or_default();
+        covers.extend(r.rest.iter().filter_map(|b| Some((b.body_id().to_string(), b.at(r.kind, 0.0)?))));
         // What is not drawn here holds the engine's last shape through a build that refused the size.
         let hold: Vec<SceneBody> = (0..self.scene.bodies.len())
             .filter(|_| failed)
@@ -189,29 +220,61 @@ impl Viewport {
         }
     }
 
-    /// The bodies whose dragged edges the app can round, each with all of its edges or not at all.
-    fn round_bases(&self, feature: &str, was: (Treatment, f64), lines: &[Vec<Vec3>]) -> Vec<Base> {
-        let entries = self.doc().map(|d| tools::entries(d, feature, "edges")).unwrap_or_default();
-        // Two picks can name one edge.
-        let mut once: Vec<&Vec<Vec3>> = Vec::new();
-        for l in lines {
-            if !once.contains(&l) {
-                once.push(l);
-            }
+    /// Makes the bases anew once the feature has other edges than they were made for, which can be before the engine
+    /// has built those.
+    fn round_picks(&self, r: &mut RoundNow, lines: &[Vec<Vec3>]) {
+        let entries = self.doc().map(|d| tools::entries(d, &r.feature, "edges")).unwrap_or_default();
+        // A drag at size 0 has no feature yet.
+        if entries.is_empty() {
+            return;
         }
-        let wanted = if once.is_empty() { entries.len() } else { once.len() };
+        let other = match lines.is_empty() {
+            true => !r.entries.is_empty() && entries != r.entries,
+            false => lines != r.lines,
+        };
+        r.entries = entries;
+        if !lines.is_empty() {
+            r.lines = lines.to_vec();
+        }
+        let Some(old) = r.bases.take_if(|b| other && (lines.is_empty() || !fits(b, lines))) else { return };
+        (r.refused, r.drawn) = (None, None);
+        let old: Vec<Base> = old.into_iter().chain(std::mem::take(&mut r.rest)).collect();
+        // Without lines nothing tells whether the round on screen is on the new edges.
+        let found = if lines.is_empty() { Vec::new() } else { self.round_bases(r, lines, &old) };
+        if !found.is_empty() {
+            r.rest = old.into_iter().filter(|o| found.iter().all(|f| f.body_id() != o.body_id())).collect();
+        }
+        r.bases = Some(found);
+    }
+
+    /// The bodies whose dragged edges the app can round, each with all of its edges or not at all. A body in `old` is
+    /// taken from there, as the engine's can still have the round on other edges.
+    fn round_bases(&self, r: &RoundNow, lines: &[Vec<Vec3>], old: &[Base]) -> Vec<Base> {
+        let entries = self.doc().map(|d| tools::entries(d, &r.feature, "edges")).unwrap_or_default();
         // A body that touches the picked one can have the same line.
         let on = |b: &SceneBody| entries.iter().any(|e| e["body"].as_str().is_none_or(|id| id == b.source.id));
+        let picked = |b: &SceneBody| if on(b) { b.lines_along(lines) } else { Vec::new() };
+        let resharpened = |base: &Base| {
+            let sharp = base.at(r.kind, 0.0)?;
+            Base::new(&sharp, &r.feature, (Treatment::Fillet, 0.0), &picked(&sharp))
+        };
         let (mut found, mut edges) = (Vec::new(), 0);
         for b in (0..self.scene.bodies.len()).map(|i| self.scene.engine_body(i)) {
-            let mine: Vec<Vec<Vec3>> =
-                once.iter().filter(|l| on(b) && b.lines.contains(l)).map(|l| l.to_vec()).collect();
-            let base = Base::new(b, feature, was, &mine);
-            edges += base.as_ref().map_or(mine.len(), Base::edges);
+            let base = match old.iter().find(|o| o.body_id() == b.source.id) {
+                Some(o) => resharpened(o),
+                None => {
+                    let mine = picked(b);
+                    let base = Base::new(b, &r.feature, (r.kind, r.good), &mine);
+                    edges += base.as_ref().map_or(mine.len(), Base::edges);
+                    let whole = |b: &Base| lines.is_empty() || b.only_on(lines) && mine.iter().all(|l| b.has(l));
+                    base.and_then(|b| if whole(&b) { Some(b) } else { resharpened(&b) })
+                }
+            };
             found.extend(base);
         }
         // Fewer than the feature has: the mesh on screen is from before the last of them was picked.
-        if edges < wanted {
+        let all = if lines.is_empty() { edges >= entries.len() } else { fits(&found, lines) };
+        if !all {
             found.clear();
         }
         found
