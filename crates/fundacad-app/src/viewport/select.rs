@@ -354,6 +354,7 @@ impl Viewport {
     /// A click that did not drag: a target pick while one is armed, else the selection.
     pub(super) fn click(&mut self, position: Point<Pixels>, mods: Mods, cx: &mut Context<Self>) {
         self.picking.choice = None;
+        self.len_close();
         if self.stress_click(position, mods, cx) {
             return;
         }
@@ -449,6 +450,9 @@ impl Viewport {
         let before = self.picking.selection.clone();
         // Counted even with nothing picked, as an Items row the view cannot show clears by it too.
         let cleared = pick.is_none() && !additive;
+        if let Some(edge) = &pick {
+            self.len_spot(edge, position);
+        }
         self.picking.selection.click(pick, mods);
         if cleared || before != self.picking.selection {
             self.picking.revision += 1;

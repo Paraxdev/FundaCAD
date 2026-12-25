@@ -18,6 +18,7 @@ use crate::theme::{ActiveTheme, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, S_
 use crate::timeline::labels::name_of;
 
 /// One drag of a face.
+#[derive(Clone)]
 pub(super) struct DragChip {
     /// The key of the drag's undo step, the chip lives while that step is still open.
     pub key: String,
@@ -96,7 +97,7 @@ impl DragChip {
 }
 
 impl Viewport {
-    fn live_chip(&self) -> Option<&DragChip> {
+    pub(super) fn live_chip(&self) -> Option<&DragChip> {
         // A run that added a press-pull and dragged it back to zero has nothing left to name.
         self.chip.as_ref().filter(|c| {
             self.push.is_none()

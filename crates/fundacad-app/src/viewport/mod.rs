@@ -40,6 +40,9 @@ mod drag_chip;
 pub(crate) mod dwell;
 mod edge_band;
 mod edge_drag;
+mod edge_ends;
+pub mod edge_len;
+mod edge_plan;
 mod edge_sharp;
 mod edges;
 pub mod env_library;
@@ -419,6 +422,7 @@ pub struct Viewport {
     round_now: Option<round_now::RoundNow>,
     reach: Option<reach::Reach>,
     chip: Option<drag_chip::DragChip>,
+    edge_len: edge_len::EdgeLen,
     ambient: ambient::Ambient,
     issues: Vec<FeatureIssue>,
     undo: UndoStack,
@@ -544,6 +548,7 @@ impl Viewport {
             reach: None,
             next_pull: None,
             chip: None,
+            edge_len: Default::default(),
             ambient: Default::default(),
             issues: Vec::new(),
             undo: UndoStack::default(),
@@ -1009,6 +1014,7 @@ impl Viewport {
             (None, Some((_, Err(_)))) => {}
             (None, None) => {}
         }
+        parts.extend(self.len_status());
         parts.extend(self.area_status());
         parts.extend(self.blend_status());
         if let Some(s) = self.sketch_status() {
@@ -1087,6 +1093,7 @@ impl Viewport {
                     self.reach = self.reach.take().and_then(|mut r| r.failed(revision).then_some(r));
                     self.carry.landing = None;
                     self.blend_reply(revision, None, cx);
+                    self.len_failed(revision, &message, cx);
                     log::warn!("{message}");
                     if let Some(id) = &feature_id {
                         issues::failed(&mut self.issues, id, &message);
@@ -1113,6 +1120,7 @@ impl Viewport {
                     self.build_seen.stopped = self.build_seen.stopped.max(revision);
                     self.build_stopped(revision, cx);
                     self.reach_stopped(revision);
+                    self.len_stopped(revision);
                     self.stream_drop(Some(revision));
                 }
             }
@@ -1121,6 +1129,7 @@ impl Viewport {
             self.apply_mesh(mesh, cx);
         }
         self.next_pull_go(cx);
+        self.len_tick(cx);
         self.round_sync();
         cx.notify();
     }
@@ -1172,6 +1181,7 @@ impl Viewport {
         self.profiles_built(cx);
         self.joint_built(&mesh, cx);
         self.mechanism_built(cx);
+        self.len_built(mesh.revision, cx);
         self.repick = true;
         cx.notify();
     }
@@ -1644,6 +1654,9 @@ impl Viewport {
 
     /// Moves the held face under the cursor, snapped unless `fine`, which steps a tenth as far and snaps to nothing.
     fn push_to(&mut self, position: Point<Pixels>, fine: bool, cx: &mut Context<Self>) {
+        if self.len_holds_push() {
+            return;
+        }
         let Some((anchor, axis)) = self.push.as_ref().map(|p| (p.anchor, p.axis)) else { return };
         let Some(t) = self.push_travel(anchor, axis, position) else { return };
         let Some(p) = &mut self.push else { return };
@@ -1726,22 +1739,23 @@ impl Viewport {
         self.blend_release(cx);
         if let Some(p) = self.push.as_mut().filter(|p| !p.released) {
             p.released = true;
-            let mut run = None;
-            if self.session.as_ref().is_some_and(|s| s.doc != p.before) {
-                self.undo.record(p.before.clone(), Some(p.key.clone()), None);
-                run = Some(drag_chip::DragChip {
-                    key: p.key.clone(),
-                    before: p.before.clone(),
-                    first: p.grip.clone(),
-                    alt: p.alt.clone(),
-                    value: p.value,
-                    flipped: false,
-                    at: p.anchor + p.axis * p.grip.travel(p.value),
-                });
-            }
+            let run = drag_chip::DragChip {
+                key: p.key.clone(),
+                before: p.before.clone(),
+                first: p.grip.clone(),
+                alt: p.alt.clone(),
+                value: p.value,
+                flipped: false,
+                at: p.anchor + p.axis * p.grip.travel(p.value),
+            };
             let settled = p.settled();
-            if run.is_some() {
-                self.chip = run;
+            let dragged = self.session.as_ref().is_some_and(|s| s.doc != p.before);
+            if dragged {
+                self.undo.record(p.before.clone(), Some(p.key.clone()), None);
+            }
+            self.len_let_go(&run);
+            if dragged {
+                self.chip = Some(run);
             }
             if settled {
                 self.push_settle(cx);
@@ -2141,6 +2155,7 @@ impl Render for Viewport {
                             this.paint_area(bounds, picked, window);
                             this.paint_point_pick([picked, hover, bg], window);
                             this.paint_section([picked, hover, bg], window);
+                            this.paint_len([picked, hover, bg], window);
                             this.paint_hooks(window);
                             this.win.motion.painted(began.elapsed());
                             if began.elapsed().as_millis() >= SLOW_MS {

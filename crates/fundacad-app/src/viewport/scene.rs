@@ -136,7 +136,6 @@ impl SceneBody {
         self.sharp.get()
     }
 
-    #[cfg(test)]
     pub(super) fn warm_sharpness(&self) {
         self.sharp.get_or_init(|| super::edge_sharp::of_body(&self.source, &self.lines));
     }

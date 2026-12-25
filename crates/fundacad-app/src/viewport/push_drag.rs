@@ -170,6 +170,9 @@ impl Viewport {
     pub fn choose_free(&mut self, target: &str, name: &str, cx: &mut Context<Self>) {
         self.free_picks.insert(target.to_string(), name.to_string());
         self.hover = None;
+        if self.len_chosen(cx) {
+            return;
+        }
         self.say(tr!("viewport.push.chosen", name = target, var = name), cx);
     }
 

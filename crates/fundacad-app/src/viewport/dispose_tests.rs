@@ -154,6 +154,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
         flipped: false,
         at: point,
     });
+    v.edge_len.use_some();
     v.picking.selection.picks = vec![crate::selection::Pick::Sketch { feature: "sketch1".into() }];
     v._wake = Some(cx.spawn(async |_, _| {}));
     v._demo = Some(cx.spawn(async |_, _| {}));
@@ -188,6 +189,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         round_now,
         reach,
         chip,
+        edge_len,
         ambient,
         issues,
         undo,
@@ -262,6 +264,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("round_now", round_now.is_some()),
         ("reach", reach.is_some()),
         ("chip", chip.is_some()),
+        ("edge_len", edge_len.used()),
         ("ambient", ambient.computed != 0),
         ("issues", !issues.is_empty()),
         ("undo", undo.open_key().is_some()),
