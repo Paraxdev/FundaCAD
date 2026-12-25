@@ -607,10 +607,13 @@ pub(super) fn section(t: &Theme, cx: &App) -> AnyElement {
     let mut key_context = KeyContext::default();
     key_context.add(crate::commands::TYPES_AHEAD);
     key_context.add(reach::OWNS_TAB);
+    key_context.add(reach::OWNS_ESC);
     let body = body
         .key_context(key_context)
         .on_key_down(|e, window, cx| {
-            if let Some(back) = reach::tab(e) {
+            if reach::leave(e, window, cx) {
+                cx.stop_propagation();
+            } else if let Some(back) = reach::tab(e) {
                 cx.stop_propagation();
                 reach::step(None, back, window, cx);
             }

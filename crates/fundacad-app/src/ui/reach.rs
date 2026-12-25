@@ -12,8 +12,13 @@ use crate::theme::ActiveTheme as _;
 /// The key context of an element that hears Tab as a key, for [`step`].
 pub const OWNS_TAB: &str = "OwnsTab";
 
-/// The window root binds Tab to a focus walk of its own, which would take the key before any key listener.
+/// The key context of an element that hears Esc as a key, for [`leave`].
+pub const OWNS_ESC: &str = "OwnsEsc";
+
+/// The window root binds Tab to a focus walk of its own and the shell Esc to its command, which would take the keys
+/// before any key listener.
 pub fn init(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("escape", NoAction, Some(OWNS_ESC))]);
     cx.bind_keys(["tab", "shift-tab"].map(|k| KeyBinding::new(k, NoAction, Some(OWNS_TAB))));
 }
 
@@ -204,6 +209,15 @@ pub fn step(root: Option<&FocusHandle>, back: bool, window: &mut Window, cx: &mu
 pub fn tab(e: &KeyDownEvent) -> Option<bool> {
     let m = e.keystroke.modifiers;
     (e.keystroke.key == "tab" && !(m.control || m.platform || m.alt)).then_some(m.shift)
+}
+
+/// Esc on a control of a [`section`] gives the keys back to the view, true when `e` is that.
+pub fn leave(e: &KeyDownEvent, window: &mut Window, cx: &mut App) -> bool {
+    let out = e.keystroke.key == "escape" && !e.keystroke.modifiers.modified();
+    if out {
+        window.blur(cx);
+    }
+    out
 }
 
 /// How far a pane moves so that `item` shows whole with `margin` round it, its top first when it is too tall.

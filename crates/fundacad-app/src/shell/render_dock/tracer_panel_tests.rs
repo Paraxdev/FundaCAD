@@ -423,3 +423,40 @@ fn a_pointer_pick_in_the_denoiser_list_gives_the_keys_back(app: &mut TestAppCont
     assert_eq!(limits::current(Side::View).denoiser, Engine::Funda);
     assert!(focused_is(cx, "rd-tracer-denoiser"));
 }
+
+#[gpui::test]
+fn esc_on_a_control_gives_the_keys_back_to_the_view(app: &mut TestAppContext) {
+    let Some((_vp, cx)) = open(app) else { return };
+    run(TRACER, cx);
+    limits::edit(Side::View, |l| l.denoise = Denoise::High);
+    cx.update(|_, cx| panel(cx).advanced = true);
+    draw(cx);
+    let controls = [
+        "rd-tracer-side-0",
+        "rd-tracer-noiseOn",
+        "rd-tracer-denoiser",
+        "rd-tracer-guides-2",
+        "rd-tracer-advanced",
+        "rd-tracer-copy",
+    ];
+    for name in controls {
+        if name != "rd-tracer-side-0" {
+            assert!(tab_to(name, cx), "{name}");
+        }
+        let before = limits::current(Side::View);
+        keys("escape", cx);
+        assert!(controls.iter().all(|c| !focused_is(cx, c)), "{name}");
+        assert_eq!(limits::current(Side::View), before, "{name}");
+        assert!(shown("rd-tracer", cx), "{name}");
+        keys("tab", cx);
+        assert!(focused_is(cx, "rd-tracer-side-0"), "the shell has the keys and Tab goes in again, {name}");
+    }
+
+    assert!(tab_to("rd-tracer-denoiser", cx));
+    keys("enter", cx);
+    keys("escape", cx);
+    assert!(!cx.update(|_, cx| crate::ui::select::is_open(cx)));
+    assert!(focused_is(cx, "rd-tracer-denoiser"), "the first Esc closes only the list");
+    keys("escape", cx);
+    assert!(!focused_is(cx, "rd-tracer-denoiser"));
+}
