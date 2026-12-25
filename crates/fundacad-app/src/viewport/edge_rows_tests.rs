@@ -35,10 +35,25 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
 #[test]
 fn bodies_lie_one_after_the_other_in_the_order_of_their_ids() {
     let (a, b) = (read(body("b2", 4.0)), read(body("b10", 9.0)));
-    let (rows, bases) = packed([(&"b2".to_string(), &a), (&"b10".to_string(), &b)].into_iter());
+    let (rows, bases) = packed([(&"b2".to_string(), &a), (&"b10".to_string(), &b)].into_iter(), 100_000);
     assert_eq!((bases["b10"], bases["b2"]), (0, b.rows.len() as u32));
     assert_eq!(rows, [&b.rows[..], &a.rows[..]].concat());
-    assert!(packed(std::iter::empty()).0.is_empty());
+    assert!(packed(std::iter::empty(), 9).0.is_empty());
+}
+
+#[test]
+fn rows_past_the_device_leave_the_cells_out_before_the_trees() {
+    let go = AtomicBool::new(false);
+    let trees = [read(body("b1", 4.0)), read(body("b2", 9.0))];
+    let full = trees.each_ref().map(|h| celled(h, [2.0, 1.0], &go).unwrap());
+    let ids = ["b1", "b2"].map(String::from);
+    let of = |h: &[Held; 2], most: usize| packed(ids.iter().zip(h), most);
+    let count = |h: &[Held; 2]| h.iter().map(|h| h.rows.len()).sum::<usize>();
+    assert!(count(&full) > count(&trees));
+    assert_eq!(of(&full, count(&full)).0, [&full[0].rows[..], &full[1].rows[..]].concat());
+    assert_eq!(of(&full, count(&full) - 1), of(&trees, usize::MAX));
+    assert_eq!(of(&full, count(&trees)), of(&trees, usize::MAX));
+    assert_eq!(of(&full, count(&trees) - 1), (vec![], HashMap::new()));
 }
 
 #[test]

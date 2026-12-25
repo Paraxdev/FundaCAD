@@ -89,14 +89,28 @@ fn celled(held: &Held, cells: [f32; 2], stop: &AtomicBool) -> Option<Held> {
     done.then(|| Held { source: held.source.clone(), rows: Arc::new(rows), tree: held.tree, cells })
 }
 
-/// The rows one after the other and where each body's start.
-fn packed<'a>(held: impl Iterator<Item = (&'a String, &'a Held)>) -> (Vec<[f32; 4]>, HashMap<String, u32>) {
+/// The rows one after the other and where each body's start. Past `most` rows the cells stay out, and with the trees
+/// alone still past it there are none.
+fn packed<'a>(
+    held: impl Iterator<Item = (&'a String, &'a Held)>,
+    most: usize,
+) -> (Vec<[f32; 4]>, HashMap<String, u32>) {
     let mut all: Vec<_> = held.collect();
     all.sort_by_key(|(id, _)| *id);
     let (mut rows, mut bases) = (vec![], HashMap::new());
+    let trees = all.iter().map(|(_, h)| h.tree).sum::<usize>();
+    if trees > most {
+        log::warn!("wear: {trees} edge rows are more than the {most} the device holds");
+        return (rows, bases);
+    }
+    let whole = all.iter().map(|(_, h)| h.rows.len()).sum::<usize>() <= most;
     for (id, h) in all {
         bases.insert(id.clone(), rows.len() as u32);
-        rows.extend_from_slice(&h.rows);
+        if whole {
+            rows.extend_from_slice(&h.rows);
+        } else {
+            rows.extend(h.bare());
+        }
     }
     (rows, bases)
 }
@@ -162,14 +176,9 @@ impl EdgeRows {
         if !self.gather(wearing, now) {
             return false;
         }
-        let (mut rows, bases) = packed(self.held.iter());
-        self.bases = bases;
         let most = (device.limits().max_texture_dimension_2d * WIDE) as usize;
-        if rows.len() > most {
-            log::warn!("wear: {} edge rows are more than the {most} the device holds", rows.len());
-            self.bases.clear();
-            rows.clear();
-        }
+        let (mut rows, bases) = packed(self.held.iter(), most);
+        self.bases = bases;
         let height = (rows.len() as u32).div_ceil(WIDE).max(1);
         rows.resize((WIDE * height) as usize, [0.0; 4]);
         let t = texture(device, height);
