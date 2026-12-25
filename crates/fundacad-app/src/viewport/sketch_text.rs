@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use glam::DVec2;
 use gpui::*;
-use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{IndentInline, InputEvent, InputState, OutdentInline, Textarea, TextareaState};
 use gpui_kit::component::Sizable as _;
 use serde_json::{Map, Value};
 
@@ -388,7 +388,16 @@ impl Viewport {
         let area = {
             let focus = inputs.area.focus_handle(cx).is_focused(window);
             let l = field::look(&t, Kind::Text, Check::Fine, Status { focus, ..Status::REST });
-            l.apply(div()).child(
+            // The multiline input would indent on Tab.
+            let next = cx.listener(|this: &mut Self, _: &IndentInline, w, cx| {
+                this.text_walk(false, w, cx);
+                cx.stop_propagation();
+            });
+            let previous = cx.listener(|this: &mut Self, _: &OutdentInline, w, cx| {
+                this.text_walk(true, w, cx);
+                cx.stop_propagation();
+            });
+            l.apply(div()).capture_action(next).capture_action(previous).child(
                 Textarea::new(&inputs.area).appearance(false).bordered(false).xsmall().p_0().text_size(px(l.text)),
             )
         };
@@ -478,6 +487,16 @@ impl Viewport {
         Some(panel)
     }
 
+    /// Moves to the next field of the form, or the previous one.
+    fn text_walk(&self, back: bool, window: &mut Window, cx: &mut App) -> bool {
+        let Some(inputs) = self.sketch_text.inputs.as_ref() else { return false };
+        let handles = inputs.handles(cx);
+        let from = handles.iter().position(|h| h.is_focused(window));
+        let Some(next) = walk(handles.len(), from, back) else { return false };
+        inputs.focus(next, window, cx);
+        true
+    }
+
     /// Tab, Enter and Esc for the open form, true when it took the key.
     pub(super) fn text_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.sketch_text.form.is_none() {
@@ -496,11 +515,9 @@ impl Viewport {
         }
         match ks.key.as_str() {
             "tab" => {
-                let Some(inputs) = self.sketch_text.inputs.as_ref() else { return false };
-                let handles = inputs.handles(cx);
-                let from = handles.iter().position(|h| h.is_focused(window));
-                let Some(next) = walk(handles.len(), from, m.shift) else { return false };
-                inputs.focus(next, window, cx);
+                if !self.text_walk(m.shift, window, cx) {
+                    return false;
+                }
             }
             "enter" if in_area => return false,
             "enter" if !m.shift => self.text_add(cx),

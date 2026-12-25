@@ -126,3 +126,24 @@ fn add_waits_for_words_and_an_emptied_text_stays_open(app: &mut TestAppContext) 
     assert!(!open(cx));
     assert_eq!(editor(&v, cx, |e| (e.entities.len(), e.entities[0]["text"].clone())), (1, " OAK".into()));
 }
+
+#[gpui::test]
+fn tab_in_the_text_moves_to_the_size_and_shift_tab_to_the_width(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mid = placed(&v, cx);
+    let at = spot(&v, cx, mid.x + 31.0, mid.y + 23.0);
+    let mut added = |key: &str| {
+        run(cx, "text");
+        click(cx, at);
+        cx.simulate_input("OAK");
+        keys(cx, key);
+        cx.simulate_input("17.5");
+        keys(cx, "ctrl-enter");
+        let e = editor(&v, cx, |e| e.entities.last().unwrap().clone());
+        keys(cx, "ctrl-z");
+        [e["text"].clone(), e["height"].clone(), e["boxWidth"].clone()]
+    };
+    assert_eq!(added("tab"), [json!("OAK"), json!(17.5), json!(null)]);
+    assert_eq!(added("shift-tab"), [json!("OAK"), json!(10.0), json!(17.5)]);
+}
