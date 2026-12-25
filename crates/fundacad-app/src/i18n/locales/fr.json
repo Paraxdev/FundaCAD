@@ -4222,6 +4222,7 @@
   "viewport.cube.reset": "Rétablir la vue par défaut",
   "viewport.cube.setFromFace": "Définir « {side} » à partir d'une face…",
   "viewport.edgeFallback": "Arête",
+  "viewport.edgeLen.edit": "Saisir une autre taille",
   "viewport.edgeLen.end": "Aucune face plane à déplacer à cette extrémité",
   "viewport.edgeLen.ends": "Aucune face plane à déplacer aux extrémités",
   "viewport.edgeLen.freeform": "Cette arête n'est ni droite ni ronde",

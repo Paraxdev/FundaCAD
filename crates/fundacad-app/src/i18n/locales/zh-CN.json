@@ -4222,6 +4222,7 @@
   "viewport.cube.reset": "重置为默认值",
   "viewport.cube.setFromFace": "从面设置“{side}”…",
   "viewport.edgeFallback": "边",
+  "viewport.edgeLen.edit": "输入其他尺寸",
   "viewport.edgeLen.end": "这一端没有可移动的平面",
   "viewport.edgeLen.ends": "两端都没有可移动的平面",
   "viewport.edgeLen.freeform": "此边既不是直线也不是圆",

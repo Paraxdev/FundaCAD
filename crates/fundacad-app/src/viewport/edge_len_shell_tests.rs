@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use crate::selection::Pick;
 use crate::shell::test_app::{open, wait};
+use crate::viewport::inspecting::Card;
 use crate::viewport::Viewport;
 
 struct Rig<'a> {
@@ -93,4 +94,20 @@ fn typed_keys_set_the_length_of_a_clicked_edge(app: &mut TestAppContext) {
     r.built();
     crate::settings::write("unit", &"mm");
     assert!((r.feature(0)["width"].as_f64().unwrap() - 25.4).abs() < 1e-9, "{}", r.feature(0));
+}
+
+#[gpui::test]
+fn the_length_in_the_measure_card_opens_the_same_box(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.act(|v, cx| v.open_card(Some(Card::Measure), cx));
+    let at = r.edge(18.0);
+    r.click(at);
+    r.cx.simulate_keystrokes("7");
+    assert_eq!(r.text(), None, "Measure keeps its keys");
+    let row = r.cx.debug_bounds("measure:size").expect("the length can be clicked").center();
+    r.click(row);
+    assert_eq!(r.text().as_deref(), Some("18"));
+    r.cx.simulate_keystrokes("7 enter");
+    r.built();
+    assert_eq!(r.feature(0)["width"].as_f64(), Some(7.0));
 }

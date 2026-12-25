@@ -4222,6 +4222,7 @@
   "viewport.cube.reset": "Restablecer el predeterminado",
   "viewport.cube.setFromFace": "Definir «{side}» desde una cara…",
   "viewport.edgeFallback": "Arista",
+  "viewport.edgeLen.edit": "Escribir otro tamaño",
   "viewport.edgeLen.end": "No hay una cara plana que mover en este extremo",
   "viewport.edgeLen.ends": "No hay una cara plana que mover en ningún extremo",
   "viewport.edgeLen.freeform": "Esta arista no es recta ni redonda",

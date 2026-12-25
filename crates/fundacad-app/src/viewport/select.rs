@@ -361,6 +361,9 @@ impl Viewport {
         let (face, ranked) = self.picks_ranked(position, self.edge_reach());
         let hit = ranked.as_ref().map(|(bi, ei, p, _)| (*bi, *ei, p.clone()));
         if self.inspect_takes_click() {
+            if let Some((_, _, edge)) = &hit {
+                self.len_spot(edge, position);
+            }
             return self.inspect_click(face, hit, cx);
         }
         let edge = hit.as_ref().map(|(_, _, p)| p.clone());

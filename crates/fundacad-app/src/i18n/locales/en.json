@@ -4222,6 +4222,7 @@
   "viewport.cube.reset": "Reset to default",
   "viewport.cube.setFromFace": "Set \"{side}\" from face…",
   "viewport.edgeFallback": "Edge",
+  "viewport.edgeLen.edit": "Type another size",
   "viewport.edgeLen.end": "No flat face at this end to move",
   "viewport.edgeLen.ends": "No flat face at either end to move",
   "viewport.edgeLen.freeform": "This edge is neither straight nor round",

@@ -4222,6 +4222,7 @@
   "viewport.cube.reset": "デフォルトにリセット",
   "viewport.cube.setFromFace": "「{side}」を面から設定…",
   "viewport.edgeFallback": "エッジ",
+  "viewport.edgeLen.edit": "別のサイズを入力",
   "viewport.edgeLen.end": "この端には動かせる平らな面がありません",
   "viewport.edgeLen.ends": "どちらの端にも動かせる平らな面がありません",
   "viewport.edgeLen.freeform": "このエッジは直線でも円でもありません",

@@ -231,6 +231,16 @@ impl Viewport {
         self.live_chip().or_else(|| ended().filter(|_| self.push.is_none()))
     }
 
+    /// The edge Measure's only probe came from, when its length or diameter can be typed, and that row's name.
+    pub fn len_measured(&self) -> Option<(Pick, String)> {
+        let [crate::inspect::measure::Probe::Edge { .. }] = &self.inspecting().probes[..] else { return None };
+        let pick = self.edge_len.spot.as_ref()?.0.clone();
+        match self.len_read(&pick).ok()? {
+            Found::Line { .. } => Some((pick, i18n::t("field.length"))),
+            Found::Round(c) => c.closed.then(|| (pick, i18n::t("field.diameter"))),
+        }
+    }
+
     pub(super) fn len_close(&mut self) {
         self.edge_len.open = None;
     }
@@ -290,6 +300,15 @@ impl Viewport {
         }
         cx.notify();
         true
+    }
+
+    /// Opens the box on `pick`, for the length in the Measure card.
+    pub fn len_edit(&mut self, pick: Pick, cx: &mut Context<Self>) {
+        self.open_card(None, cx);
+        self.set_selection(vec![pick], cx);
+        if self.len_free() {
+            self.len_begin(None, cx);
+        }
     }
 
     pub(super) fn len_read(&self, pick: &Pick) -> Result<Found, String> {

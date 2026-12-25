@@ -4222,6 +4222,7 @@
   "viewport.cube.reset": "Auf Standard zurücksetzen",
   "viewport.cube.setFromFace": "„{side}“ von einer Fläche festlegen…",
   "viewport.edgeFallback": "Kante",
+  "viewport.edgeLen.edit": "Andere Größe eingeben",
   "viewport.edgeLen.end": "An diesem Ende ist keine ebene Fläche zum Bewegen",
   "viewport.edgeLen.ends": "An keinem Ende ist eine ebene Fläche zum Bewegen",
   "viewport.edgeLen.freeform": "Diese Kante ist weder gerade noch rund",
