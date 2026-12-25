@@ -41,6 +41,7 @@ const ONES: [f32; 4] = [1.0; 4];
 /// The ops that sample a pattern or a picture at the place AT sets.
 fn placed(code: f32) -> bool {
     [NOISE, VORONOI, WAVE, SCRATCHES, BRUSHED, NOISE_KIND, CELLS, PICTURE].contains(&code)
+        || [patterns::TILES, patterns::CELL_MORE, patterns::RANDOM, patterns::FLAKES, patterns::GROWN].contains(&code)
 }
 
 fn three(n: &Node, base: &str) -> [f32; 3] {
@@ -149,6 +150,7 @@ impl<'a> Compiler<'a> {
                 self.konst([x, y, z, 1.0])
             }
             (Socket::Vector, "mapping" | "split") => self.surface_point(false),
+            (Socket::Vector, "fade") => self.surface_point(true),
             (Socket::Color, _) => {
                 let c = shader_graph::colour_param(n, &shader_graph::colour_key(key), shader_graph::UNPLUGGED);
                 self.konst(look::linear(c, 1.0))
@@ -176,7 +178,7 @@ impl<'a> Compiler<'a> {
             "mapping" => self.mapping(n),
             "vectormath" => self.vector_math(n),
             "switch" => self.switch(n),
-            _ => None,
+            _ => self.built(n, key),
         }
     }
 
@@ -265,7 +267,7 @@ impl<'a> Compiler<'a> {
     pub(super) fn seen(&mut self, n: &Node, v: V) -> Option<V> {
         let half = match n.kind.as_str() {
             "combine" => return Some(v),
-            "direction" => 0.5,
+            "direction" | "flakes" => 0.5,
             "vectormath" if n.choice("op") == "normalize" => 0.5,
             _ => 0.05,
         };

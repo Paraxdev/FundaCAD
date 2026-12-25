@@ -1213,6 +1213,7 @@ impl Viewport {
                 .iter()
                 .map(|faces| faces.iter().map(|(face, f)| (*face, material::gpu(Some(f)))).collect())
                 .collect(),
+            body_numbers: self.scene.bodies.iter().map(|b| fundacad_tracer::body_number(&b.source.id)).collect(),
             graphs: self
                 .body_finishes()
                 .iter()

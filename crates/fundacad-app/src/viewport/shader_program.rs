@@ -10,6 +10,8 @@ mod tests;
 
 #[path = "shader_blend.rs"]
 pub mod blend;
+#[path = "shader_patterns.rs"]
+pub mod patterns;
 #[path = "shader_tools.rs"]
 pub mod tools;
 #[path = "shader_vectors.rs"]
@@ -84,9 +86,10 @@ impl Program {
         self.ops() == 0
     }
 
-    /// Puts the program after `rows` for a body whose box is `lo` to `hi`, which its pictures are projected from.
-    /// The body's own row: its steps, 0 for none, its first row, then what it draws as numbers to compare.
-    pub fn place(&self, (lo, hi): (glam::Vec3, glam::Vec3), rows: &mut Vec<[f32; 4]>) -> [f32; 4] {
+    /// Puts the program after `rows` for a body whose box is `lo` to `hi`, which its pictures are projected from, and
+    /// whose own number is `number`. The body's own row: its steps, 0 for none, its first row, then what it draws as
+    /// numbers to compare.
+    pub fn place(&self, (lo, hi): (glam::Vec3, glam::Vec3), number: f32, rows: &mut Vec<[f32; 4]>) -> [f32; 4] {
         use std::hash::{Hash, Hasher};
         if self.is_empty() {
             return [0.0; 4];
@@ -95,7 +98,7 @@ impl Program {
         let (center, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
         rows.push([self.0[0][0], center.x, center.y, center.z]);
         rows.extend_from_slice(&self.used()[1..]);
-        rows.push(half.extend(0.0).to_array());
+        rows.push(half.extend(number).to_array());
         let mut h = std::hash::DefaultHasher::new();
         rows[first..].as_flattened().iter().for_each(|v| v.to_bits().hash(&mut h));
         let h = h.finish();
@@ -468,7 +471,8 @@ impl<'a> Compiler<'a> {
     /// The value of output `key` of `n`.
     fn given(&mut self, n: &'a Node, key: &'static str) -> Option<V> {
         let name = n.reference(key);
-        if name == n.id || !matches!(n.kind.as_str(), "picture" | "position" | "direction" | "split") {
+        let single = matches!(n.kind.as_str(), "vectormath" | "switch" | "mapping" | "combine");
+        if name == n.id || single {
             return self.node(n);
         }
         let name = self.name(&name);
@@ -476,6 +480,10 @@ impl<'a> Compiler<'a> {
             return Some(*r);
         }
         let r = match key {
+            "random" if n.kind == "voronoi" => {
+                let metric = CELL_METRICS.iter().position(|o| *o == n.choice("metric")).unwrap_or(0) as f32;
+                self.cell_more(n, metric, false)?
+            }
             _ if n.kind != "picture" => self.vector_output(n, key)?,
             "normal" => self.picture(n, true)?,
             "alpha" => {
@@ -538,7 +546,9 @@ impl<'a> Compiler<'a> {
                 let at = self.place_of(n)?;
                 let metric = CELL_METRICS.iter().position(|o| *o == n.choice("metric")).unwrap_or(0) as f32;
                 let feature = CELL_FEATURES.iter().position(|o| *o == n.choice("feature")).unwrap_or(0) as f32;
-                if metric == 0.0 && feature == 0.0 {
+                if n.choice("feature") == "rounded" {
+                    self.cell_more(n, metric, true)?
+                } else if metric == 0.0 && feature == 0.0 {
                     self.pattern(at, VORONOI, None, None, pat)?
                 } else {
                     self.pattern(at, CELLS, None, None, [param(n, "scale"), metric, feature, 0.0])?

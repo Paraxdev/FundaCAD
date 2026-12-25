@@ -204,7 +204,11 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
         ("output", "color") | ("principled", "baseColor" | "tint" | "subsurfaceRadius") => "colour",
         ("output", "surface") | ("mixmaterials", "a" | "b") => "shader",
         ("principled", "normal") => "normal",
-        ("noise" | "voronoi" | "wave" | "scratches" | "brushed" | "picture" | "mapping", "position")
+        (
+            "noise" | "voronoi" | "wave" | "scratches" | "brushed" | "picture" | "mapping" | "brick" | "tiles"
+            | "checker" | "dots" | "fade" | "wood" | "marble" | "whitenoise" | "flakes",
+            "position",
+        )
         | ("split", "vector")
         | ("vectormath", "a" | "b") => "vector",
         ("switch", "i1" | "i2" | "i3" | "i4" | "i5" | "i6")
@@ -247,12 +251,17 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
         "position" => return named("world", &["body"]).then_some("vector"),
         "direction" => return named("facing", &["view"]).then_some("vector"),
         "split" => return named("x", &["y", "z"]).then_some("number"),
-        "combine" if output == Some("color") => return Some("colour"),
+        "brick" | "tiles" if matches!(output, Some("value" | "random" | "joint")) => return Some("number"),
+        "checker" | "wood" | "marble" if output == Some("value") => return Some("number"),
+        "voronoi" | "dots" if output == Some("random") => return Some("number"),
+        "flakes" if output == Some("normal") => return Some("vector"),
+        "whitenoise" | "combine" if output == Some("color") => return Some("colour"),
         _ => {}
     }
     let set = |key: &str| node["params"][key].as_str().unwrap_or_default();
     let first = match kind {
-        "ramp" | "colorramp" | "rgb" | "blend" | "invert" | "huesat" | "brightness" | "gamma" | "curve" => "colour",
+        "ramp" | "colorramp" | "rgb" | "blend" | "invert" | "huesat" | "brightness" | "gamma" | "curve" | "brick"
+        | "tiles" | "checker" | "wood" | "marble" => "colour",
         "principled" | "mixmaterials" | "librarymaterial" => "shader",
         "bump" => "normal",
         "vectormath" if ["dot", "length", "distance"].contains(&set("op")) => "number",
@@ -280,15 +289,17 @@ fn wire<'a>(by_id: &BTreeMap<&str, &'a Value>, from: &'a str) -> Option<(&'a Val
 const PICTURE_CHOICES: [(&str, &[&str]); 5] = [
     ("use", &["asColor", "asData", "asNormal"]),
     ("projection", &["box", "flat", "cylinder", "sphere"]),
-    ("axis", &["alongZ", "alongX", "alongY"]),
+    ("axis", AXES),
     ("repeat", &["tile", "mirror", "once"]),
     ("pixels", &["smooth", "sharp"]),
 ];
 
 const CLAMPS: &[&str] = &["unclamped", "clamped"];
 
+const AXES: &[&str] = &["alongZ", "alongX", "alongY"];
+
 /// The choices of the nodes that have them, the Picture's apart.
-const NODE_CHOICES: [(&str, &str, &[&str]); 7] = [
+const NODE_CHOICES: [(&str, &str, &[&str]); 11] = [
     (
         "math",
         "op",
@@ -363,6 +374,10 @@ const NODE_CHOICES: [(&str, &str, &[&str]); 7] = [
         ],
     ),
     ("switch", "kind", &["asValue", "asColor", "asVector"]),
+    ("tiles", "shape", &["square", "hexagon", "herringbone"]),
+    ("fade", "way", &["linear", "ball", "tube"]),
+    ("fade", "axis", AXES),
+    ("wood", "axis", AXES),
 ];
 
 fn choice_fault(id: &str, kind: &str, params: &Value) -> Option<String> {

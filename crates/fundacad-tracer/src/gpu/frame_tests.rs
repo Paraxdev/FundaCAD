@@ -274,6 +274,15 @@ fn a_moved_pattern_and_a_set_normal_run_in_the_kernel_with_the_vector_ops() {
     let picture = [[14.0, 2.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0]];
     let (pictured, _) = show(&[wave, color, picture, normal].concat());
     assert_eq!(pictured, Draws::Pictures, "a normal map draws in the kernel it always had");
+    // Checks smaller than a pixel by far read as their mean, checks wider than the quad as one color.
+    let checks = |width: f32| [[60.0, 0.0, 0.0, 3.0], [width, width, 0.0, 0.0]];
+    let first = [[20.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]];
+    let (built, wide) = show(&[checks(2.0), first].concat());
+    let (_, fine) = show(&[checks(1e-4), first].concat());
+    assert!(built == Draws::Patterns && wide != fine && fine != own);
+    let number = [[64.0, 0.0, 0.0, 0.0], [0.0; 4]];
+    let (counted, _) = show(&[number, first].concat());
+    assert_eq!(counted, Draws::Patterns);
 }
 
 /// The kernel without the Picture op shades every other program as the one with it does.

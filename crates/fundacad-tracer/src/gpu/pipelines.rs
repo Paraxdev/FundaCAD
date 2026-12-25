@@ -8,6 +8,7 @@ pub(super) enum Draws {
     Plain,
     Pictures,
     Vectors,
+    Patterns,
 }
 
 pub(super) struct Pipelines {
@@ -15,6 +16,7 @@ pub(super) struct Pipelines {
     /// The kernels that draw material pictures, and vector nodes too, each built once a scene needs it.
     pictured: Option<wgpu::ComputePipeline>,
     vectored: Option<wgpu::ComputePipeline>,
+    patterned: Option<wgpu::ComputePipeline>,
     pub photons: wgpu::ComputePipeline,
     pub trace_bgl: wgpu::BindGroupLayout,
     pub resolve: wgpu::ComputePipeline,
@@ -42,7 +44,8 @@ pub(super) fn trace_source(path: Path, cpu: bool, draws: Draws) -> String {
         match draws {
             Draws::Plain => crate::GRAPH_PLAIN_WGSL.to_string(),
             Draws::Pictures => format!("{}\n{FOOT}", crate::GRAPH_PICTURE_WGSL),
-            Draws::Vectors => format!("{}\n{FOOT}", crate::GRAPH_WGSL),
+            Draws::Vectors => format!("{}\n{FOOT}", crate::GRAPH_VECTOR_WGSL),
+            Draws::Patterns => format!("{}\n{FOOT}", crate::GRAPH_WGSL),
         }
     )
 }
@@ -70,7 +73,18 @@ impl Pipelines {
         });
         let glow_src = format!("{}\n{}", include_str!("../resolve.wgsl"), include_str!("../resolve_bloom.wgsl"));
         let glow = pipeline_at(device, &glow_bgl, &glow_src, "tracer-resolve-bloom", "main_bloom");
-        Pipelines { trace, pictured: None, vectored: None, photons, trace_bgl, resolve, resolve_bgl, glow, glow_bgl }
+        Pipelines {
+            trace,
+            pictured: None,
+            vectored: None,
+            patterned: None,
+            photons,
+            trace_bgl,
+            resolve,
+            resolve_bgl,
+            glow,
+            glow_bgl,
+        }
     }
 
     pub(super) fn need(&mut self, draws: Draws, device: &wgpu::Device, path: Path, cpu: bool) {
@@ -78,6 +92,7 @@ impl Pipelines {
             Draws::Plain => return,
             Draws::Pictures => (&mut self.pictured, "tracer-trace-pictures"),
             Draws::Vectors => (&mut self.vectored, "tracer-trace-vectors"),
+            Draws::Patterns => (&mut self.patterned, "tracer-trace-patterns"),
         };
         slot.get_or_insert_with(|| pipeline(device, &self.trace_bgl, &trace_source(path, cpu, draws), label));
     }
@@ -87,6 +102,7 @@ impl Pipelines {
             Draws::Plain => None,
             Draws::Pictures => self.pictured.as_ref(),
             Draws::Vectors => self.vectored.as_ref(),
+            Draws::Patterns => self.patterned.as_ref(),
         };
         built.unwrap_or(&self.trace)
     }

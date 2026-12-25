@@ -63,6 +63,7 @@ fn the_software_kernels_compile_for_dx12_fxc() {
         ("trace", trace_source(Path::Software, false, Draws::Plain), "main"),
         ("trace-pictures", trace_source(Path::Software, false, Draws::Pictures), "main"),
         ("trace-vectors", trace_source(Path::Software, false, Draws::Vectors), "main"),
+        ("trace-patterns", trace_source(Path::Software, false, Draws::Patterns), "main"),
         ("photons", trace_source(Path::Software, false, Draws::Plain), "photons"),
         ("cpu-trace", trace_source(Path::Software, true, Draws::Plain), "main"),
         ("cpu-photons", trace_source(Path::Software, true, Draws::Plain), "photons"),
@@ -79,7 +80,7 @@ fn the_software_kernels_compile_for_dx12_fxc() {
 
 #[test]
 fn the_ray_query_kernel_writes_hlsl() {
-    for draws in [Draws::Plain, Draws::Pictures, Draws::Vectors] {
+    for draws in [Draws::Plain, Draws::Pictures, Draws::Vectors, Draws::Patterns] {
         let src = trace_source(Path::RayQuery, false, draws);
         assert!(to_hlsl(&src, hlsl::ShaderModel::V6_5).contains("RayQuery"));
     }

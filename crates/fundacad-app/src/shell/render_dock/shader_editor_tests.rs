@@ -102,9 +102,9 @@ fn a_focused_field_keeps_its_keys_but_the_editors_own_input_does_not_count() {
 /// Every node, socket and param the editor can draw has its own plain name in every shipped language.
 #[test]
 fn every_node_part_has_a_plain_name_in_every_language() {
-    use crate::viewport::shader_graph::{Param, SPECS};
+    use crate::viewport::shader_graph::{specs, Param};
     let mut keys = vec![];
-    for s in &SPECS {
+    for s in specs() {
         keys.push(format!("shader.node.{}", s.kind));
         keys.extend(s.inputs.iter().map(|i| format!("shader.in.{}", i.key)));
         keys.extend(s.params.iter().map(|p| format!("shader.param.{}", p.0)));

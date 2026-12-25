@@ -20,7 +20,7 @@ A new graph has a Material node wired into Surface out. The Material node holds 
 
 | Kind | Nodes |
 | --- | --- |
-| Pattern | Picture, Noise pattern, Cell pattern, Wave pattern, Scratch pattern, Brushed pattern |
+| Pattern | Picture, Noise pattern, Cell pattern, Wave pattern, Scratch pattern, Brushed pattern, Brick, Tiles, Checker, Dots, Gradient by position, Wood, Marble, White noise, Flakes, Random per body |
 | Colour | Gradient, Two colour blend, Blend, Colour, Color blend, Invert, Hue and saturation, Brightness and contrast, Gamma, Curve |
 | Convert | Edge angle, Calculate, Remap, Bump, Switch |
 | Material | Mix materials, Library material |
@@ -28,6 +28,26 @@ A new graph has a Material node wired into Surface out. The Material node holds 
 | Input | Number |
 
 Bump turns a height into a bumped normal for the Material node's Normal input.
+
+## Build with bricks, tiles and grain
+
+Every size is in mm. A pattern too small to see from where you stand turns into its average color, so it does not flicker.
+
+| Node | What it draws |
+| --- | --- |
+| Brick | Rows of bricks. Row shift sets how far each row is moved, 0.5 is half a brick |
+| Tiles | Square, Hexagon or Herringbone. Herringbone also has a height, its width is rounded to a whole number of heights |
+| Checker | Two colors in squares |
+| Dots | Round dots in rows, 1 on a dot and 0 between them |
+| Gradient by position | From 0 to 1 along an axis, from the center of the body or around an axis |
+| Wood, Marble | A block with the grain running through it, so a cut face shows it go on |
+| White noise | A random number for each small cube |
+| Flakes | Small flakes that each face their own way, for metallic paint |
+| Random per body | One number for each body, so copies can differ |
+
+Brick, Tiles, Dots and Cell pattern have a Random output, a number for each brick, tile, dot or cell. Joint is 1 between tiles. Wire Value into Bump for relief, and Normal of Flakes into the Material node's Normal.
+
+Edge blend softens where the six sides meet on a round part.
 
 ## Calculate, Remap and change colors
 

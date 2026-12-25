@@ -375,6 +375,8 @@ pub struct Overlay {
     pub face_materials: Vec<Vec<(u32, super::material::Rows)>>,
     /// Each body's material graph program by scene index, then per dressed face as `face_materials` lists them.
     pub graphs: Vec<super::shader_program::Program>,
+    /// Each body's own number for its graphs, see `fundacad_tracer::body_number`.
+    pub body_numbers: Vec<f32>,
     pub face_graphs: Vec<Vec<super::shader_program::Program>>,
     /// Each body's render flags by scene index, as the Realtime look draws them.
     pub flags: Vec<super::lights::Flags>,
@@ -1739,6 +1741,7 @@ impl Renderer {
                 let [paint, finish, optics, scatter, absorb] =
                     overlay.materials.get(i).copied().unwrap_or([[0.0; 4]; 5]);
                 let offset = moved.extend(i as f32).into();
+                let number = overlay.body_numbers.get(i).copied().unwrap_or(0.0);
                 let u = BodyUniforms {
                     offset,
                     hover,
@@ -1752,7 +1755,10 @@ impl Renderer {
                     scatter,
                     absorb,
                     place,
-                    graph: overlay.graphs.get(i).map_or([0.0; 4], |g| g.place(stretched(bounds, moved), &mut rows)),
+                    graph: overlay
+                        .graphs
+                        .get(i)
+                        .map_or([0.0; 4], |g| g.place(stretched(bounds, moved), number, &mut rows)),
                 };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();
@@ -1761,7 +1767,7 @@ impl Renderer {
                     worn.zip(&face_slots[i]).enumerate()
                 {
                     let u = BodyUniforms {
-                        graph: graphs.get(k).map_or([0.0; 4], |g| g.place(stretched(bounds, moved), &mut rows)),
+                        graph: graphs.get(k).map_or([0.0; 4], |g| g.place(stretched(bounds, moved), number, &mut rows)),
                         paint: *paint,
                         finish: *finish,
                         optics: *optics,

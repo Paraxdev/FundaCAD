@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 #[path = "shader_tools_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 use super::*;
 use crate::viewport::shader_curve;

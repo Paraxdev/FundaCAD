@@ -18,17 +18,17 @@ pub(super) struct Emitters {
 }
 
 /// A material's place, its program and the box its pictures are projected from.
-type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2]);
+type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2], f32);
 
 /// The graph programs after the materials, a material's ten rows at a time, each material told where its own starts.
 /// A program is stored per body, with the box its pictures are projected from.
 fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
-    for (at, program, [lo, hi]) in graphs {
+    for (at, program, [lo, hi], number) in graphs {
         let mut program = program.to_vec();
         for k in 0..3 {
             program[0][k + 1] = 0.5 * (lo[k] + hi[k]);
         }
-        program.push([0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1]), 0.5 * (hi[2] - lo[2]), 0.0]);
+        program.push([0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1]), 0.5 * (hi[2] - lo[2]), *number]);
         let first = mats.len() as u32;
         for chunk in program.chunks(10) {
             let mut r = [[0.0f32; 4]; 10];
@@ -76,14 +76,16 @@ fn shows_picture(program: &[[f32; 4]]) -> bool {
 }
 
 /// Whether a program uses an op of vectors.wgsl.
-fn uses_vectors(program: &[[f32; 4]]) -> bool {
+fn uses_from(program: &[[f32; 4]], op: f32) -> bool {
     let ops = program.first().map_or(0, |h| h[0] as usize);
     let rows = program.get(1..1 + 2 * ops).unwrap_or(&[]);
-    rows.chunks_exact(2).any(|r| r[0][0] >= crate::GRAPH_VECTOR_OP)
+    rows.chunks_exact(2).any(|r| r[0][0] >= op)
 }
 
 fn draws(program: &[[f32; 4]]) -> Draws {
-    if uses_vectors(program) {
+    if uses_from(program, crate::GRAPH_BUILT_OP) {
+        Draws::Patterns
+    } else if uses_from(program, crate::GRAPH_VECTOR_OP) {
         Draws::Vectors
     } else if shows_picture(program) || crowded(program) || driven(program).next().is_some() {
         Draws::Pictures
@@ -287,7 +289,7 @@ impl Tracer {
                     .iter()
                     .enumerate()
                     .filter(|m| !m.1.graph.is_empty())
-                    .map(|(k, m)| (at + k, m.graph.as_slice(), own)),
+                    .map(|(k, m)| (at + k, m.graph.as_slice(), own, crate::body_number(&inst.body.id))),
             );
             mats.extend(body);
         }

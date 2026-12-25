@@ -593,3 +593,50 @@ fn the_maths_and_color_nodes_take_their_wires_choices_and_points() {
         assert!(why.contains(word), "{bad}: {why}");
     }
 }
+
+#[test]
+fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
+    let made = |node: Value, input: &str, output: &str| {
+        let graph = json!({"nodes": [
+            {"id": "n", "type": "noise"},
+            {"id": "at", "type": "position"},
+            {"id": "b", "type": "bump", "in": {"height": if input == "height" { output } else { "n" }}},
+            node,
+            {"id": "m", "type": "principled", "in": {if input == "height" { "roughness" } else { input }: if input == "height" { "n" } else { output }}},
+            {"id": "o", "type": "output", "in": {"surface": "m"}}
+        ], "output": "o"});
+        let got = set(&mut new_document(), &args(json!({"name": "Laid", "surfaceGraph": graph})));
+        got.map(|_| ()).map_err(|e| e.to_string())
+    };
+    let kinds = ["brick", "tiles", "checker", "dots", "fade", "wood", "marble", "whitenoise", "flakes"];
+    for kind in kinds {
+        let node = json!({"id": "v", "type": kind, "in": {"position": "at:body"}});
+        let color = matches!(kind, "brick" | "tiles" | "checker" | "wood" | "marble");
+        made(node, if color { "baseColor" } else { "roughness" }, "v").unwrap_or_else(|e| panic!("{kind}: {e}"));
+    }
+    for (kind, output, input) in [
+        ("brick", "random", "roughness"),
+        ("tiles", "joint", "metallic"),
+        ("tiles", "value", "height"),
+        ("checker", "value", "roughness"),
+        ("dots", "random", "roughness"),
+        ("voronoi", "random", "roughness"),
+        ("wood", "value", "height"),
+        ("marble", "value", "roughness"),
+        ("whitenoise", "color", "baseColor"),
+        ("flakes", "normal", "normal"),
+    ] {
+        made(json!({"id": "v", "type": kind}), input, &format!("v:{output}")).unwrap_or_else(|e| panic!("{kind}: {e}"));
+    }
+    made(json!({"id": "v", "type": "bodyrandom"}), "roughness", "v").unwrap();
+    for (bad, input, output, word) in [
+        (json!({"id": "v", "type": "tiles", "params": {"shape": "octagon"}}), "baseColor", "v", "takes shape as"),
+        (json!({"id": "v", "type": "wood", "params": {"axis": "alongW"}}), "baseColor", "v", "takes axis as"),
+        (json!({"id": "v", "type": "bodyrandom", "in": {"position": "at"}}), "roughness", "v", "no input position"),
+        (json!({"id": "v", "type": "wood"}), "roughness", "v:joint", "does not give"),
+        (json!({"id": "v", "type": "tiles", "in": {"position": "b"}}), "baseColor", "v", "takes a vector"),
+    ] {
+        let why = made(bad.clone(), input, output).unwrap_err();
+        assert!(why.contains(word), "{bad}: {why}");
+    }
+}

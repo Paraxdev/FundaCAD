@@ -13,7 +13,7 @@ mod tests;
 const WORKGROUP: u32 = 8;
 
 /// The ops that sample a pattern, their k.x the feature scale in mm, as graph.wgsl reads them.
-const PATTERNS: [f32; 7] = [2.0, 3.0, 4.0, 5.0, 6.0, 12.0, 13.0];
+const PATTERNS: [f32; 10] = [2.0, 3.0, 4.0, 5.0, 6.0, 12.0, 13.0, 61.0, 62.0, 63.0];
 
 /// The side in mm a program's preview covers: `least`, widened so the largest pattern in it shows ten features.
 pub fn span(program: &[[f32; 4]], least: f32) -> f32 {
@@ -22,6 +22,9 @@ pub fn span(program: &[[f32; 4]], least: f32) -> f32 {
         .filter_map(|i| Some((program.get(1 + 2 * i)?, program.get(2 + 2 * i)?)))
         .filter_map(|(h, k)| match h[0] {
             PICTURE => Some(k[0] * 1.1),
+            TILES => Some(k[0] * 4.0),
+            GROWN => Some(k[0] * if k[3] > 3.5 { 2.5 } else { 10.0 }),
+            FADE => Some(k[1]),
             op => PATTERNS.contains(&op).then_some(k[0] * 10.0),
         })
         .fold(least, f32::max)
@@ -29,6 +32,10 @@ pub fn span(program: &[[f32; 4]], least: f32) -> f32 {
 
 /// The Picture op, its k.x the picture's width in mm. The square shows it once.
 const PICTURE: f32 = 14.0;
+/// The tiles, wood and marble, and the gradient by position, whose length is in k.y.
+const TILES: f32 = 60.0;
+const GROWN: f32 = 65.0;
+const FADE: f32 = 66.0;
 
 const MAIN: &str = r#"
 struct Params { side: u32, span: f32, pad0: u32, pad1: u32 }
@@ -37,8 +44,17 @@ struct Params { side: u32, span: f32, pad0: u32, pad1: u32 }
 @group(0) @binding(2) var<storage, read_write> pixels: array<u32>;
 @group(0) @binding(3) var graph_pictures: texture_2d_array<f32>;
 
+const TILT = 0.6;
+fn middle() -> vec3f {
+  return vec3f(0.0, 0.0, 0.37 * params.span + 1.3);
+}
+// The square stands in for a body around its middle, with a number of its own.
 fn graph_op(i: u32) -> vec4f {
-  return program[min(i, arrayLength(&program) - 1u)];
+  let row = program[min(i, arrayLength(&program) - 1u)];
+  if (i == 0u) {
+    return vec4f(row.x, middle());
+  }
+  return select(row, vec4f(vec3f(0.5 * params.span), 0.5), i > 2u * u32(program[0].x));
 }
 
 fn to_srgb(c: f32) -> f32 {
@@ -56,10 +72,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let s = vec2f(uv.x - 0.5, 0.5 - uv.y) * params.span;
   // A plane tilted off z = 0 and lifted off it, so a 2D noise (flat along z) and a 3D one differ, and the eye close
   // over its middle, so the view angle and a Fresnel's rise change across it.
-  let tilt = 0.6;
-  let along = vec3f(0.0, cos(tilt), sin(tilt));
-  let n = vec3f(0.0, -sin(tilt), cos(tilt));
-  let mid = vec3f(0.0, 0.0, 0.37 * params.span + 1.3);
+  let along = vec3f(0.0, cos(TILT), sin(TILT));
+  let n = vec3f(0.0, -sin(TILT), cos(TILT));
+  let mid = middle();
   let p = mid + vec3f(s.x, 0.0, 0.0) + along * s.y;
   let v = normalize(mid + n * (0.3 * params.span) - p);
   g_flat = true;

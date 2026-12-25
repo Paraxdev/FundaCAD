@@ -110,7 +110,7 @@ const fn float(key: &'static str, lo: f32, hi: f32, default: f32) -> Input {
 }
 
 /// Where a pattern is drawn, the surface point without a wire.
-const POSITION: Input = typed("position", Socket::Vector);
+pub(super) const POSITION: Input = typed("position", Socket::Vector);
 
 const fn typed(key: &'static str, socket: Socket) -> Input {
     Input { key, socket, lo: 0.0, hi: 1.0, default: 0.0 }
@@ -188,7 +188,10 @@ const COLOR_OUT: &[(&str, Socket)] = &[("color", Socket::Color)];
 pub const NOISE_DIMS: [&str; 3] = ["3d", "2d", "4d"];
 pub const NOISE_KINDS: [&str; 5] = ["fractal", "multifractal", "ridged", "hybrid", "hetero"];
 pub const CELL_METRICS: [&str; 3] = ["straight", "block", "axis"];
-pub const CELL_FEATURES: [&str; 4] = ["nearest", "second", "edge", "smooth"];
+pub const CELL_FEATURES: [&str; 5] = ["nearest", "second", "edge", "smooth", "rounded"];
+pub const TILE_SHAPES: [&str; 3] = ["square", "hexagon", "herringbone"];
+/// Along the axis, out from the middle, and out from the line the axis is.
+pub const FADE_WAYS: [&str; 3] = ["linear", "ball", "tube"];
 /// The wave's shapes: straight bands, or rings around the grain axis that show on its end faces too.
 pub const WAVE_PROFILES: [&str; 2] = ["bands", "rings"];
 const PATTERN: &[(&str, Param)] = &[
@@ -270,7 +273,7 @@ const MAPPING: &[(&str, Param)] = &[
 ];
 const STOPS: &str = "0:#000000;1:#ffffff";
 
-pub const SPECS: [Spec; 32] = [
+const SPECS: [Spec; 32] = [
     Spec { kind: PRINCIPLED, outputs: &[("surface", Socket::Shader)], inputs: &PRINCIPLED_INPUTS, params: &[] },
     Spec { kind: OUTPUT, outputs: &[], inputs: &[typed("surface", Socket::Shader)], params: &[] },
     Spec {
@@ -291,7 +294,7 @@ pub const SPECS: [Spec; 32] = [
     },
     Spec {
         kind: "voronoi",
-        outputs: &[("value", Socket::Float)],
+        outputs: &[("value", Socket::Float), ("random", Socket::Float)],
         inputs: &[POSITION],
         params: &[
             ("metric", Param::Choice(&CELL_METRICS)),
@@ -577,13 +580,18 @@ pub fn pluggable(socket: Socket) -> Vec<&'static str> {
 const LEGACY_OUTPUT: [Input; 3] =
     [typed("roughness", Socket::Float), typed("bump", Socket::Float), typed("color", Socket::Color)];
 
+/// Every node, those of the built patterns after the others.
+pub fn specs() -> impl Iterator<Item = &'static Spec> {
+    SPECS.iter().chain(&super::shader_program::patterns::SPECS)
+}
+
 pub fn spec(kind: &str) -> Option<&'static Spec> {
-    SPECS.iter().find(|s| s.kind == kind)
+    specs().find(|s| s.kind == kind)
 }
 
 /// The kinds the add menu offers, in its order.
 pub fn addable() -> impl Iterator<Item = &'static str> {
-    SPECS.iter().map(|s| s.kind).filter(|k| *k != PRINCIPLED && *k != OUTPUT)
+    specs().map(|s| s.kind).filter(|k| *k != PRINCIPLED && *k != OUTPUT)
 }
 
 /// The material field behind a Material node input, `baseColor` being the material's `color`.
@@ -662,6 +670,11 @@ impl Node {
         self.inputs().into_iter().find(|i| i.key == key)
     }
 
+    /// The wires that are drawn, by input.
+    pub fn shown_links(&self) -> impl Iterator<Item = (&String, &String)> {
+        self.links.iter().filter(|(k, _)| self.input(k).is_some())
+    }
+
     /// Whether a wire into `key` is kept but not drawn, as into a Switch input past its count.
     fn hides(&self, key: &str) -> bool {
         self.spec().is_some() && self.input(key).is_none()
@@ -693,6 +706,8 @@ impl Node {
             ("switch", k) if k.starts_with('i') => {
                 self.input(&k[..2]).is_some_and(|i| i.socket == Socket::Vector) && !self.links.contains_key(&k[..2])
             }
+            ("tiles", "height") => self.choice("shape") == "herringbone",
+            ("fade", "axis") => self.choice("way") != "ball",
             ("picture", "axis") => self.choice("projection") != "box",
             ("picture", "blend") => matches!(self.choice("projection"), "box" | "cylinder"),
             ("picture", "strength") => self.choice("use") == "asNormal",
@@ -1423,7 +1438,27 @@ pub mod layout {
 
 /// The add menu's groups in their order, each named by `shader.group.<key>`. Every addable kind is in one.
 pub const ADD_GROUPS: [(&str, &[&str]); 5] = [
-    ("patterns", &["picture", "noise", "voronoi", "wave", "scratches", "brushed"]),
+    (
+        "patterns",
+        &[
+            "picture",
+            "noise",
+            "voronoi",
+            "wave",
+            "scratches",
+            "brushed",
+            "brick",
+            "tiles",
+            "checker",
+            "dots",
+            "fade",
+            "wood",
+            "marble",
+            "whitenoise",
+            "flakes",
+            "bodyrandom",
+        ],
+    ),
     ("colour", &["colorramp", "ramp", "rgb", "blend", "invert", "huesat", "brightness", "gamma", "curve"]),
     ("maths", &["value", "math", "mix", "remap", "switch"]),
     ("vectors", &["position", "direction", "mapping", "vectormath", "split", "combine"]),

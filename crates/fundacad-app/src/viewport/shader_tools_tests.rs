@@ -95,7 +95,7 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
 }
 
 /// What each program writes as height, from the interpreter the renderers run. None without a GPU.
-fn on_gpu(programs: &[f32], cases: usize) -> Option<Vec<f32>> {
+pub(in crate::viewport) fn on_gpu(main: &str, programs: &[f32], cases: usize) -> Option<Vec<f32>> {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = fundacad_tracer::graph_preview::backends();
     let instance = wgpu::Instance::new(desc);
@@ -127,7 +127,7 @@ fn on_gpu(programs: &[f32], cases: usize) -> Option<Vec<f32>> {
     });
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
-        source: wgpu::ShaderSource::Wgsl(format!("{}\n{MAIN}", fundacad_tracer::GRAPH_WGSL).into()),
+        source: wgpu::ShaderSource::Wgsl(format!("{}\n{main}", fundacad_tracer::GRAPH_WGSL).into()),
     });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: None,
@@ -272,7 +272,7 @@ fn the_interpreter_agrees_with_the_cpu_and_stays_finite_on_awkward_values() {
         push(&mut programs, ops, 3.0, c, case.scale);
         cases.push(case);
     }
-    let Some(got) = on_gpu(&programs, cases.len()) else {
+    let Some(got) = on_gpu(MAIN, &programs, cases.len()) else {
         eprintln!("no GPU, the interpreter is not checked against the CPU");
         return;
     };

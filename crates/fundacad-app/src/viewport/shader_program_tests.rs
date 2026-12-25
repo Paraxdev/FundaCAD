@@ -391,12 +391,12 @@ fn a_placed_program_ends_in_the_body_box() {
     let p = pictured(json!({}), json!({"baseColor": "p"}));
     let n = p.ops();
     let mut rows = vec![[7.0; 4]; 3];
-    let body = p.place((glam::vec3(-1.0, 2.0, 3.0), glam::vec3(5.0, 4.0, 13.0)), &mut rows);
+    let body = p.place((glam::vec3(-1.0, 2.0, 3.0), glam::vec3(5.0, 4.0, 13.0)), 0.25, &mut rows);
     assert_eq!(body[..2], [n as f32, 3.0], "its steps and where it starts");
     assert_eq!(rows[3], [n as f32, 2.0, 3.0, 8.0]);
     assert_eq!(rows[4..4 + 2 * n], p.used()[1..]);
-    assert_eq!(rows[4 + 2 * n..], [[3.0, 1.0, 5.0, 0.0]]);
-    let none = compile(&Graph::implicit()).place((glam::Vec3::ZERO, glam::Vec3::ONE), &mut rows);
+    assert_eq!(rows[4 + 2 * n..], [[3.0, 1.0, 5.0, 0.25]]);
+    let none = compile(&Graph::implicit()).place((glam::Vec3::ZERO, glam::Vec3::ONE), 0.25, &mut rows);
     assert_eq!((none, rows.len()), ([0.0; 4], 5 + 2 * n), "a plain body adds nothing");
 }
 

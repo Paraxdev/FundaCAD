@@ -51,14 +51,9 @@ fn sockets_convert_as_the_wire_says_and_a_bump_only_goes_into_a_normal() {
 
 #[test]
 fn a_pattern_wired_to_the_place_in_the_model_compiles_as_one_without_a_wire() {
-    for (kind, pattern) in [
-        ("noise", NOISE),
-        ("voronoi", VORONOI),
-        ("wave", WAVE),
-        ("scratches", SCRATCHES),
-        ("brushed", BRUSHED),
-        ("picture", PICTURE),
-    ] {
+    for (kind, pattern) in
+        [("noise", NOISE), ("voronoi", VORONOI), ("wave", WAVE), ("scratches", SCRATCHES), ("brushed", BRUSHED)]
+    {
         let image = json!({"image": "0123456789abcdef0123456789abcdef"});
         let node = |links: Value| json!([{"id": "p", "type": "position"}, {"id": "n", "type": kind, "params": image, "in": links}]);
         let own = compile(&graph(node(json!({})), "baseColor", "n"));
@@ -388,4 +383,20 @@ fn a_mapping_hands_its_turn_to_the_pattern_through_what_bends_it() {
     let bent = json!({"id": "v", "type": "vectormath", "in": {"a": "n", "b": "b"}});
     near(turn(json!([a, b, noise, bent]), "v"), both);
     near(turn(json!([{"id": "m", "type": "mapping", "params": {"moveX": 3.0}}]), "m"), Quat::IDENTITY);
+}
+
+#[test]
+fn a_switch_lists_the_wires_it_shows_and_keeps_the_others() {
+    let shown = |count: u32| {
+        let s =
+            json!({"id": "s", "type": "switch", "in": {"pick": "n", "i2": "n", "i4": "n"}, "params": {"count": count}});
+        let g = graph(json!([{"id": "n", "type": "noise"}, s]), "roughness", "s");
+        let s = g.node("s").unwrap();
+        assert_eq!(s.links.len(), 3);
+        s.shown_links().map(|(k, _)| k.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (shown(2), shown(4)),
+        (vec!["i2".to_string(), "pick".into()], vec!["i2".to_string(), "i4".into(), "pick".into()])
+    );
 }

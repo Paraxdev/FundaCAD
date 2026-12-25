@@ -181,6 +181,17 @@ def build():
     I["node-gamma"] = ui(stroke("M4 4v16h16"), stroke("M4 20C5 11 11 5.5 20 4.5"))
     I["node-curve"] = ui(stroke("M4 19C10 19 14 5 20 5"), dot(4, 19, 2), dot(12, 12, 2), dot(20, 5, 2))
 
+    I["node-brick"] = ui(stroke("M3 5h18v14H3zM3 9.7h18M3 14.3h18M12 5v4.7M7.5 9.7v4.6M16.5 9.7v4.6M12 14.3V19"))
+    I["node-tiles"] = ui(stroke("M8 4.5h8l4 7.5-4 7.5H8L4 12z"), stroke("M8 4.5L6.5 2M16 4.5L17.5 2M20 12h3M16 19.5l1.5 2.5M8 19.5L6.5 22M4 12H1"))
+    I["node-checker"] = ui(stroke(rr(4, 4, 16, 16, 1)), fill("M4 4h8v8H4zM12 12h8v8h-8z"))
+    I["node-dots"] = ui(*[dot(x, y, 1.9) for x in (5.5, 12, 18.5) for y in (5.5, 12, 18.5)])
+    I["node-fade"] = ui(stroke(rr(3, 6, 18, 12, 1)), fill("M3 6h5v12H3z"), stroke("M11 6v12M14.5 6v12M17.5 6v12"))
+    I["node-wood"] = ui(circle(12, 12, 9), circle(11, 12.5, 5.5), circle(10.5, 13, 2.2))
+    I["node-marble"] = ui(stroke(rr(4, 4, 16, 16, 2)), stroke("M4 9c5 0 5 5 9 5s4-3 7-3M9 4c0 4 5 4 6 8s-1 5 1 8"))
+    I["node-whitenoise"] = ui(fill("M4 4h4v4H4zM12 4h4v4h-4zM8 8h4v4H8zM16 12h4v4h-4zM4 12h4v4H4zM12 16h4v4h-4zM16 6h4v2h-4zM6 18h4v2H6z"))
+    I["node-flakes"] = ui(stroke("M4 8l4-4 3 4-4 3zM14 6l5-1 1 4-5 1zM5 16l3-2 3 4-4 2zM14 15l3-2 4 3-3 4z"))
+    I["node-bodyrandom"] = ui(stroke(rr(4, 4, 16, 16, 3)), dot(8.5, 8.5, 1.6), dot(15.5, 8.5, 1.6), dot(12, 12, 1.6), dot(8.5, 15.5, 1.6), dot(15.5, 15.5, 1.6))
+
     # sketch entities: the drawn entity in the accent, its defining points in the ink
     pt = lambda x, y, r=1.9: dot(x, y, r)
     I["line"] = tool(acc=[stroke("M4.5 19.5L19.5 4.5")], points=[pt(4.5, 19.5), pt(19.5, 4.5)])

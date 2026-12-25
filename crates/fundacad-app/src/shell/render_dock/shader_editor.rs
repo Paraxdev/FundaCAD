@@ -1182,7 +1182,7 @@ fn socket_of(n: &Node, output: &str) -> Socket {
 
 fn output_label(key: &str, s: Socket) -> String {
     t_(match s {
-        _ if matches!(key, "alpha" | "world" | "body" | "facing" | "view" | "x" | "y" | "z") => {
+        _ if matches!(key, "alpha" | "random" | "joint" | "world" | "body" | "facing" | "view" | "x" | "y" | "z") => {
             return t_(&format!("shader.out.{key}"));
         }
         Socket::Vector if key != "normal" => "shader.out.vector",
