@@ -1,10 +1,18 @@
 # Install
 
-FundaCAD 2 is early and experimental. Its files are on the [v2-experimental release](https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental), which is rebuilt as changes land. Some features are still missing or broken, so keep backups of your parts. There is no account to make.
+FundaCAD 2 is early and experimental. Some features are still missing or broken, so keep backups of your parts. There is no account to make.
 
 The builds are not code signed, so each system warns you once.
 
 Want something settled? [FundaCAD 1](#fundacad-1) stays the stable choice, and both can sit on one computer.
+
+## Download
+
+1. **Stable**: there is no finished FundaCAD 2 version yet. A finished version gets its own release named after it, such as `v2.0.0`, on the [releases page](https://github.com/Paraxdev/fundacad/releases).
+2. **Release Candidate**: there is no release candidate yet. Each one gets its own release, such as `v2.0.0-rc.1`, on the same page.
+3. **Develop**: the [v2-experimental release](https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental), rebuilt as changes land. This is the one to take today.
+
+The file names below are the same in all three.
 
 ## Windows
 
