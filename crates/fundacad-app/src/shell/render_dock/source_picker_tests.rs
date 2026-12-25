@@ -216,6 +216,23 @@ fn the_keys_search_walk_and_pick_and_the_row_has_the_focus_again(app: &mut TestA
 }
 
 #[gpui::test]
+fn leaving_the_panel_by_key_closes_the_picker(app: &mut TestAppContext) {
+    let Some(mut r) = panel(app) else { return };
+    let before = r.doc();
+    for f6 in [true, false] {
+        press("rd-plug-baseColor", r.cx);
+        assert!(r.picker());
+        match f6 {
+            true => r.keys("f6"),
+            false => r.run("go-menubar"),
+        }
+        r.redraw();
+        assert!(!r.picker(), "F6: {f6}");
+        assert_eq!(r.doc(), before, "F6: {f6}");
+    }
+}
+
+#[gpui::test]
 fn a_press_beside_the_picker_only_closes_it(app: &mut TestAppContext) {
     let Some(mut r) = panel(app) else { return };
     let before = r.doc();
