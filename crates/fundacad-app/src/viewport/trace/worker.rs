@@ -256,6 +256,7 @@ fn self_check(t: &mut Tracer) -> Result<(), String> {
     }
     let c = t.self_check_here()?;
     if !c.passed {
+        log::warn!("tracer: self check on {} ({:?}) drew {}", t.adapter(), t.path(), c.report());
         return Err(format!("the self check drew {:.1} off where {:.1} is allowed", c.diff, c.threshold));
     }
     if let Some(key) = &remembered {
