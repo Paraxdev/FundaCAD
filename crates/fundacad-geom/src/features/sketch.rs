@@ -890,12 +890,25 @@ fn path_wire(edges: &[Shape], plane: &Frame) -> Option<Shape> {
     plane.locate(best?.1).ok()
 }
 
+fn draws_text(f: &SketchFeature) -> bool {
+    f.entities
+        .iter()
+        .any(|e| matches!(e, SketchEntity::Text(t) if t.construction != Some(true) && !t.text.trim().is_empty()))
+}
+
 pub fn handle(ctx: &mut Ctx, f: &SketchFeature) -> FResult {
     let followed = face_anchor_plane(ctx, &f.id, f.face.as_ref(), f.at.as_ref(), &f.plane, "Sketch");
     if let Some(p) = followed {
         ctx.sketch_planes.insert(f.id.clone(), p.wire());
     }
     let entry = build(ctx, f, followed)?;
+    if draws_text(f) && crate::text::fonts::library().is_empty() {
+        const NO_FONT: &str = "no font was found on this device, so the text of this sketch cannot be drawn";
+        if entry.sketch.is_none() && entry.edges.is_empty() {
+            return Err(Fail::msg(NO_FONT));
+        }
+        ctx.advise(&f.id, "textNoFont", NO_FONT.to_string());
+    }
     ctx.sketches.insert(f.id.clone(), entry);
     Ok(())
 }
