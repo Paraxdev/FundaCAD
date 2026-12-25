@@ -33,7 +33,7 @@ impl Bench<'_> {
         self.edge_where(move |a, b| a.z.min(b.z) < low + 6.0)
     }
 
-    fn edge_where(&mut self, take: impl Fn(Vec3, Vec3) -> bool) -> (Point<Pixels>, Vec2) {
+    pub(super) fn edge_where(&mut self, take: impl Fn(Vec3, Vec3) -> bool) -> (Point<Pixels>, Vec2) {
         self.act(|v, _| {
             v.scene.bodies[0].warm_sharpness();
             let centre = v.win.bounds.center();

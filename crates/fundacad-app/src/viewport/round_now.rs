@@ -36,6 +36,15 @@ pub(super) struct RoundNow {
     held: Vec<Arc<Body>>,
     /// The last size drawn here.
     drawn: Option<f64>,
+    /// The document without the dragged feature.
+    others: Doc,
+    /// The first revision that has `others` as they are now.
+    since: u64,
+    /// The revisions `bases` and `held` were read from, older than `since` while the engine is behind on `others`.
+    bases_at: u64,
+    held_at: u64,
+    /// The treatment and size each edit sent, by revision. The engine's rounds can be of any of these.
+    sent: Vec<(u64, (Treatment, f64))>,
 }
 
 /// The treatment and size of feature `id`, a size of 0 once it is gone. None for one with a section the app does not
@@ -55,6 +64,22 @@ fn size_in(doc: &Doc, id: &str, kind: Treatment) -> Option<(Treatment, f64)> {
         && is("sizeType", &["radius"])
         && is("continuity", &["G1"]);
     plain.then(|| f.get(kind.field())?.as_f64().map(|v| (kind, v.max(0.0))))?
+}
+
+/// The features of `doc` but `id`, and the rest of the document.
+fn split<'a>(
+    doc: &'a Doc,
+    id: &'a str,
+) -> (impl Iterator<Item = &'a Value>, impl Iterator<Item = (&'a String, &'a Value)>) {
+    let features = tools::features(doc).iter().filter(move |f| f.get("id").and_then(Value::as_str) != Some(id));
+    (features, doc.iter().filter(|(k, _)| *k != "features"))
+}
+
+fn others(doc: &Doc, id: &str) -> Doc {
+    let (features, rest) = split(doc, id);
+    let mut all: Doc = rest.map(|(k, v)| (k.clone(), v.clone())).collect();
+    all.insert("features".into(), features.cloned().collect());
+    all
 }
 
 /// Whether `bases` round each of `lines` and no other edge.
@@ -81,11 +106,55 @@ impl RoundNow {
             refused: None,
             held: Vec::new(),
             drawn: None,
+            others: Doc::new(),
+            since: 0,
+            bases_at: 0,
+            held_at: 0,
+            sent: Vec::new(),
         }
     }
 }
 
+impl RoundNow {
+    /// Takes note of the document of revision `sent`.
+    fn follow(&mut self, doc: &Doc, sent: u64, asked: Option<(Treatment, f64)>) {
+        let same = {
+            let ((was, was_rest), (now, now_rest)) = (split(&self.others, &self.feature), split(doc, &self.feature));
+            was.eq(now) && was_rest.eq(now_rest)
+        };
+        if !same {
+            self.others = others(doc, &self.feature);
+            self.since = sent;
+        }
+        if let Some(size) = asked.filter(|a| self.sent.last().is_none_or(|(_, last)| last != a)) {
+            self.sent.push((sent, size));
+        }
+    }
+
+    /// The treatment and size the engine's bodies of revision `at` have.
+    fn built_at(&mut self, at: u64) -> (Treatment, f64) {
+        let gone = self.sent.iter().take_while(|(r, _)| *r <= at).count().saturating_sub(1);
+        self.sent.drain(..gone);
+        self.sent.first().filter(|(r, _)| *r <= at).map_or((self.kind, self.good), |s| s.1)
+    }
+}
+
 impl Viewport {
+    /// The revision of the bodies the engine has on screen.
+    fn mesh_at(&self) -> u64 {
+        self.datums.mesh.as_ref().map_or(0, |m| m.revision)
+    }
+
+    /// The last revision from before the drag, whose first edit is sent by now.
+    fn sent_before(&self) -> u64 {
+        let first = match (&self.blend, &self.push) {
+            (Some(b), _) => b.first_sent(),
+            (_, Some(p)) => p.sent.first().map(|(r, _)| *r),
+            _ => None,
+        };
+        first.map_or_else(|| self.session.as_ref().map_or(0, |s| s.sent), |r| r.saturating_sub(1))
+    }
+
     /// The fillet or chamfer a drag sizes right now, with the lines of its sharp edges where they are known.
     fn round_dragged(&self) -> Option<(String, Vec<Vec<Vec3>>)> {
         if let Some(b) = &self.blend {
@@ -124,6 +193,7 @@ impl Viewport {
             let before = self.blend.as_ref().map(|b| b.before()).or(self.push.as_ref().map(|p| &p.before));
             let was = before.or(self.doc()).and_then(|d| size_in(d, id, Treatment::Fillet));
             let (kind, good) = was.unwrap_or((Treatment::Fillet, 0.0));
+            let at = self.mesh_at();
             self.round_now = Some(RoundNow {
                 feature: id.clone(),
                 kind,
@@ -136,6 +206,11 @@ impl Viewport {
                 refused: None,
                 held: self.built.clone(),
                 drawn: None,
+                others: self.doc().map(|d| others(d, id)).unwrap_or_default(),
+                since: self.sent_before(),
+                bases_at: at,
+                held_at: at,
+                sent: vec![(0, (kind, good))],
             });
         }
         if (dragged.is_none() && !behind) || self.win.display.view_mode == ViewMode::Pathtraced {
@@ -158,11 +233,16 @@ impl Viewport {
         if let Some((kind, _)) = asked.filter(|(k, _)| *k != r.kind) {
             (r.kind, r.refused, r.good, r.drawn) = (kind, None, 0.0, None);
         }
+        if let Some((doc, session)) = self.doc().zip(self.session.as_ref()) {
+            r.follow(doc, session.sent, asked);
+        }
+        let at = self.mesh_at();
         let failed = self.issues.iter().any(|i| i.feature_id == r.feature && !i.warning && !i.note);
         let fresh = self.faces.builds != r.build;
         r.build = self.faces.builds;
         if fresh && !failed {
             r.held.clone_from(&self.built);
+            r.held_at = at;
         }
         if let Some((_, size)) = asked.filter(|_| !behind && fresh) {
             match failed {
@@ -177,11 +257,9 @@ impl Viewport {
         if dragging && self.doc().is_some_and(|d| tools::feature(d, &r.feature).is_some()) {
             // Materials on single faces go by the numbers of the newest mesh.
             let own_faces = fresh && !failed && self.face_finishes().iter().any(|f| !f.is_empty());
-            if r.bases.as_ref().is_none_or(|b| b.is_empty() && fresh) || own_faces {
-                let found = self.round_bases(r, &lines, &[]);
-                if r.bases.is_none() || !found.is_empty() {
-                    r.bases = Some(found);
-                }
+            let stale = fresh && r.bases_at < r.since;
+            if r.bases.as_ref().is_none_or(|b| b.is_empty() && fresh) || own_faces || stale {
+                self.round_remake(r, &lines, at, failed);
             }
         }
         if !behind && !failed {
@@ -205,15 +283,17 @@ impl Viewport {
         let mut covers = covers.unwrap_or_default();
         covers.extend(r.rest.iter().filter_map(|b| Some((b.body_id().to_string(), b.at(r.kind, 0.0)?))));
         // What is not drawn here holds the engine's last shape through a build that refused the size.
-        let hold: Vec<SceneBody> = (0..self.scene.bodies.len())
-            .filter(|_| failed)
+        let hold: Vec<Arc<Body>> = (0..self.scene.bodies.len())
+            .filter(|_| failed && r.held_at >= r.since)
             .filter_map(|i| {
                 let now = &self.scene.engine_body(i).source;
                 let was = r.held.iter().find(|h| h.id == now.id)?;
                 let ours = covers.iter().any(|(id, _)| *id == now.id) || Arc::ptr_eq(was, now);
-                (!ours).then(|| SceneBody::new(was.clone()))
+                (!ours).then(|| was.clone())
             })
             .collect();
+        let hold = hold.into_iter().map(|b| self.scene.take_cover(&b).unwrap_or_else(|| SceneBody::new(b)));
+        let hold: Vec<SceneBody> = hold.collect();
         let all: Vec<SceneBody> = covers.into_iter().map(|c| c.1).chain(hold).collect();
         let mut any = self.scene.uncover();
         for body in all {
@@ -224,6 +304,29 @@ impl Viewport {
         }
         if any {
             self.round_shown();
+        }
+    }
+
+    /// Reads the bases off the engine's bodies of revision `at`.
+    fn round_remake(&self, r: &mut RoundNow, lines: &[Vec<Vec3>], at: u64, failed: bool) {
+        // A refused round is not on the bodies at all, so its edges are told by the bases before.
+        let edges: Vec<Vec<Vec3>> = match &r.bases {
+            Some(old) if failed && lines.is_empty() => old.iter().flat_map(Base::sharp_lines).collect(),
+            _ => lines.to_vec(),
+        };
+        let built = r.built_at(at);
+        let found = self.round_bases(r, built, &edges, &[]);
+        let caught_up = at >= r.since && !failed;
+        if r.bases.is_none() || !found.is_empty() || (r.bases_at < r.since && caught_up) {
+            if r.bases_at < r.since {
+                let engine = |b: &Base| {
+                    let i = self.scene.body_index(b.body_id())?;
+                    Base::new(self.scene.engine_body(i), &r.feature, built, &[])
+                };
+                r.rest = r.rest.iter().filter_map(engine).collect();
+            }
+            r.bases = Some(found);
+            r.bases_at = at;
         }
     }
 
@@ -247,7 +350,7 @@ impl Viewport {
         (r.refused, r.drawn) = (None, None);
         let old: Vec<Base> = old.into_iter().chain(std::mem::take(&mut r.rest)).collect();
         // Without lines nothing tells whether the round on screen is on the new edges.
-        let found = if lines.is_empty() { Vec::new() } else { self.round_bases(r, lines, &old) };
+        let found = if lines.is_empty() { Vec::new() } else { self.round_bases(r, (r.kind, r.good), lines, &old) };
         if !found.is_empty() {
             r.rest = old.into_iter().filter(|o| found.iter().all(|f| f.body_id() != o.body_id())).collect();
         }
@@ -256,7 +359,7 @@ impl Viewport {
 
     /// The bodies whose dragged edges the app can round, each with all of its edges or not at all. A body in `old` is
     /// taken from there, as the engine's can still have the round on other edges.
-    fn round_bases(&self, r: &RoundNow, lines: &[Vec<Vec3>], old: &[Base]) -> Vec<Base> {
+    fn round_bases(&self, r: &RoundNow, built: (Treatment, f64), lines: &[Vec<Vec3>], old: &[Base]) -> Vec<Base> {
         let entries = self.doc().map(|d| tools::entries(d, &r.feature, "edges")).unwrap_or_default();
         // A body that touches the picked one can have the same line.
         let on = |b: &SceneBody| entries.iter().any(|e| e["body"].as_str().is_none_or(|id| id == b.source.id));
@@ -271,7 +374,7 @@ impl Viewport {
                 Some(o) => resharpened(o),
                 None => {
                     let mine = picked(b);
-                    let base = Base::new(b, &r.feature, (r.kind, r.good), &mine);
+                    let base = Base::new(b, &r.feature, built, &mine);
                     edges += base.as_ref().map_or(mine.len(), Base::edges);
                     let whole = |b: &Base| lines.is_empty() || b.only_on(lines) && mine.iter().all(|l| b.has(l));
                     base.and_then(|b| if whole(&b) { Some(b) } else { resharpened(&b) })

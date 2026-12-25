@@ -644,6 +644,10 @@ impl Base {
         self.edges.len()
     }
 
+    pub fn sharp_lines(&self) -> Vec<Vec<Vec3>> {
+        self.edges.iter().map(|e| vec![e.from.as_vec3(), e.to.as_vec3()]).collect()
+    }
+
     /// Whether `line` runs along one of the edges.
     pub fn has(&self, line: &[Vec3]) -> bool {
         self.edges.iter().any(|e| along(line, e.from, e.to, self.tol * NEAR))

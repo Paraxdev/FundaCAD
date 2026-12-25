@@ -229,6 +229,14 @@ impl Scene {
         any
     }
 
+    /// Takes back the stand in made from `source`, if one is up.
+    pub(super) fn take_cover(&mut self, source: &Arc<Body>) -> Option<SceneBody> {
+        let k = self.under.iter().position(|(i, _)| Arc::ptr_eq(&self.bodies[*i].source, source))?;
+        let (i, was) = self.under.swap_remove(k);
+        self.revision += 1;
+        Some(std::mem::replace(&mut self.bodies[i], was))
+    }
+
     pub(super) fn covered(&self) -> bool {
         !self.under.is_empty()
     }

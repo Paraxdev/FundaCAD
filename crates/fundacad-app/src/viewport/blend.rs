@@ -266,6 +266,10 @@ impl Blend {
         Some(format!("The size follows the parameter {p}, so it stays a {}", self.kind.other().label().to_lowercase()))
     }
 
+    pub(super) fn first_sent(&self) -> Option<u64> {
+        self.sent.first().map(|(r, _)| *r)
+    }
+
     fn sent_at(&self, revision: u64) -> Option<&Option<Value>> {
         self.sent.iter().rev().find(|(r, _)| *r <= revision).map(|(_, f)| f)
     }

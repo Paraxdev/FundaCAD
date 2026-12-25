@@ -596,7 +596,7 @@ fn pull_edge(b: &mut Bench, (at, along): (Point<Pixels>, Vec2)) -> (String, Vec3
     b.down(at);
     // Far enough to start, too little for a size.
     b.to(away(at, along.perp() * 4.05));
-    assert!(b.act(|v, _| v.blend.is_some()) && radius(b) == 0.0);
+    assert!(b.act(|v, _| v.blend.as_ref().is_some_and(|x| x.signed() == 0.0)));
     b.to(away(at, along.perp() * 20.0));
     let way = if b.act(|v, _| v.blend.as_ref().unwrap().signed()) > 0.0 { along.perp() } else { -along.perp() };
     b.to(away(at, way * 30.0));
@@ -729,4 +729,192 @@ fn a_size_that_builds_past_a_refused_one_lifts_the_limit(app: &mut TestAppContex
     assert!((got - 6.5).abs() < 0.05, "{got} once 6 was built");
     b.drop_at(s.at);
     b.built();
+}
+
+/// The box with round `old` of 3 and round `other` of 2 on an edge away from it.
+fn two_rounds() -> Value {
+    let edge = |x: i32, y: i32| json!([{"kind": "edge", "by": "nearest", "point": [x, y, 0], "body": "body1"}]);
+    let mut f = turned_box();
+    let list = f.as_array_mut().unwrap();
+    list.insert(1, json!({"id": "old", "type": "fillet", "radius": 3, "edges": edge(15, -12)}));
+    list.insert(2, json!({"id": "other", "type": "fillet", "radius": 2, "edges": edge(-15, -12)}));
+    f
+}
+
+/// The radius on screen of each round, by the feature that owns it.
+fn radii(b: &mut Bench) -> std::collections::BTreeMap<String, f32> {
+    b.act(|v, _| {
+        let body = &v.scene.bodies[0];
+        let mut all = std::collections::BTreeMap::new();
+        for at in &body.vertices {
+            let Some(owner) = body.owner(at.face).filter(|o| !all.contains_key(*o)) else { continue };
+            if let Shape::Round { radius, .. } = drag::shape(body, at.face, at.normal(), at.position()) {
+                all.insert(owner.to_string(), radius);
+            }
+        }
+        all
+    })
+}
+
+/// Binds `old` to a parameter of `r`.
+fn param(b: &mut Bench, r: f64) {
+    b.act(|v, cx| {
+        let set = move |d: &mut crate::tools::Doc| {
+            d["parameters"]["r"] = json!(r);
+            d["features"][1]["radius"] = json!("r");
+            Ok(())
+        };
+        v.edit(set, cx).unwrap();
+    });
+}
+
+/// How the part got its round `old` back to 3 with the engine still at 5.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Back {
+    Esc,
+    Undo,
+    Param,
+}
+
+/// The part with `old` drawn at 5 and back at 3 in the document alone.
+fn behind(app: &mut TestAppContext, how: Back) -> Option<Bench<'_>> {
+    let mut b = bench(app, two_rounds())?;
+    match how {
+        Back::Esc => {
+            let s = b.find(round_of(3.0, false));
+            b.down(s.at);
+            b.to(away(s.at, Vec2::new(5.0, 0.0)));
+            b.act(|v, cx| v.set_value(5.0, cx));
+            b.built();
+            assert!((radii(&mut b)["old"] - 5.0).abs() < 0.05);
+            b.cx.simulate_keystrokes("escape");
+            b.drop_at(s.at);
+        }
+        Back::Undo => {
+            let s = b.find(round_of(3.0, false));
+            b.down(s.at);
+            b.to(away(s.at, Vec2::new(5.0, 0.0)));
+            b.act(|v, cx| v.set_value(5.0, cx));
+            b.drop_at(s.at);
+            b.built();
+            b.act(|v, cx| v.undo(cx));
+        }
+        Back::Param => {
+            param(&mut b, 5.0);
+            b.built();
+            assert!((radii(&mut b)["old"] - 5.0).abs() < 0.05);
+            param(&mut b, 3.0);
+        }
+    }
+    assert_eq!(b.errors(), Vec::<String>::new());
+    assert!(b.act(|v, _| v.engine_behind()), "{how:?}");
+    Some(b)
+}
+
+/// An edge that ends away from both rounds.
+fn far_edge(b: &mut Bench) -> (Point<Pixels>, Vec2) {
+    let rounds: Vec<Vec3> = b.act(|v, _| {
+        let body = &v.scene.bodies[0];
+        let round = |f| matches!(body.owner(f), Some("old" | "other"));
+        body.vertices
+            .iter()
+            .filter(|p| {
+                round(p.face) && !matches!(drag::shape(body, p.face, p.normal(), p.position()), Shape::Flat { .. })
+            })
+            .map(|p| p.position())
+            .collect()
+    });
+    let far = move |p: Vec3| rounds.iter().all(|q| q.distance(p) > 1.0);
+    b.edge_where(move |p, q| far(p) && far(q))
+}
+
+/// Checks that from the first answer on every frame has `old` at 3 and `id` at its own size.
+fn stays_back(b: &mut Bench, id: &str, when: &str) {
+    let got = radii(b);
+    let f = b.feature(id);
+    let want = f["radius"].as_f64().unwrap() as f32;
+    assert!((got["old"] - 3.0).abs() < 0.05, "{when}: {got:?}");
+    assert!((got[id] - want).abs() < 0.01 * want + 0.01, "{when}: {got:?} for {want}");
+}
+
+#[gpui::test]
+fn an_undone_size_of_another_round_stays_away_while_an_edge_is_dragged(app: &mut TestAppContext) {
+    for how in [Back::Esc, Back::Undo, Back::Param] {
+        let Some(mut b) = behind(app, how) else { return };
+        let spot = far_edge(&mut b);
+        let (id, _, way) = pull_edge(&mut b, spot);
+        assert!(b.act(|v, _| v.round_drawn()), "{how:?}");
+        for px in [40.0, 50.0, 25.0] {
+            b.built();
+            stays_back(&mut b, &id, &format!("{how:?}, built"));
+            b.to(away(spot.0, way * px));
+            assert!(b.act(|v, _| v.round_drawn()), "{how:?} at {px}");
+            stays_back(&mut b, &id, &format!("{how:?} at {px}"));
+        }
+        b.drop_at(away(spot.0, way * 25.0));
+        b.built();
+        stays_back(&mut b, &id, &format!("{how:?}, let go"));
+    }
+}
+
+#[gpui::test]
+fn an_undone_size_of_another_round_stays_away_while_a_round_is_dragged(app: &mut TestAppContext) {
+    for how in [Back::Esc, Back::Undo, Back::Param] {
+        for refused in [false, true] {
+            let Some(mut b) = behind(app, how) else { return };
+            let s = b.find(round_of(2.0, false));
+            b.down(s.at);
+            b.to(away(s.at, Vec2::new(5.0, 0.0)));
+            assert_eq!(b.act(|v, _| v.push.as_ref().map(|p| p.grip.feature.clone())).as_deref(), Some("other"));
+            if refused {
+                b.act(|v, cx| v.set_value(300.0, cx));
+                b.built();
+                assert!(!b.errors().is_empty(), "{how:?}");
+                let got = radii(&mut b);
+                let near = |id: &str, r: f32| (got[id] - r).abs() < 0.05;
+                assert!(near("old", 3.0) && near("other", 2.0), "{how:?}, refused: {got:?}");
+            }
+            for size in [2.5, 4.0, 1.5] {
+                b.act(|v, cx| v.set_value(size, cx));
+                if size != 2.5 {
+                    assert!(b.act(|v, _| v.round_drawn()), "{how:?} at {size}");
+                    stays_back(&mut b, "other", &format!("{how:?} at {size}, refused {refused}"));
+                }
+                b.built();
+                stays_back(&mut b, "other", &format!("{how:?} at {size}, built, refused {refused}"));
+            }
+            b.drop_at(s.at);
+            b.built();
+        }
+    }
+}
+
+#[gpui::test]
+fn an_undone_size_of_another_round_stays_away_while_the_arrow_is_dragged(app: &mut TestAppContext) {
+    for kind in [Treatment::Fillet, Treatment::Chamfer] {
+        let Some(mut b) = bench(app, two_rounds()) else { return };
+        param(&mut b, 5.0);
+        b.built();
+        let mid = far_edge(&mut b).0;
+        let line = b.act(|v, _| {
+            let at = |l: &Vec<Vec3>| v.to_screen((l[0] + *l.last().unwrap()) * 0.5).unwrap() + v.win.bounds.origin;
+            v.scene.bodies[0].lines.iter().position(|l| l.len() == 2 && at(l) == mid).unwrap()
+        });
+        let picks = picks(&mut b, &[line]);
+        let (at, dir) = arrow(&mut b, &picks, kind);
+        param(&mut b, 3.0);
+        b.down(at);
+        for px in [8.0, 14.0, 5.0] {
+            b.act(|v, cx| v.blend_handle_move(away(at, dir * px), false, cx));
+            assert!(b.act(|v, _| v.round_drawn()), "{kind:?} at {px}");
+            if px != 8.0 {
+                assert!((radii(&mut b)["old"] - 3.0).abs() < 0.05, "{kind:?} at {px}: {:?}", radii(&mut b));
+            }
+            b.built();
+            assert!((radii(&mut b)["old"] - 3.0).abs() < 0.05, "{kind:?} at {px}, built: {:?}", radii(&mut b));
+        }
+        b.drop_at(at);
+        b.built();
+        assert_eq!(b.errors(), Vec::<String>::new());
+    }
 }
