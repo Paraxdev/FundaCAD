@@ -294,3 +294,15 @@ fn the_english_name_finds_a_translated_command() {
     assert_eq!(ids(&german), ["extrude"]);
     assert_eq!(ids("zz"), Vec::<&str>::new());
 }
+
+#[test]
+fn the_last_message_says_so_when_there_was_none() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::i18n::init);
+    let (cx, _overlay) = super::test_window(&mut app);
+    cx.update(|_, cx| {
+        super::show_last(cx);
+        super::show_last(cx);
+    });
+    assert_eq!(cx.read(super::toasts), ["No messages yet"]);
+}
