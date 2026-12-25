@@ -78,6 +78,14 @@ impl Channel {
         from == self || (self == Channel::Rc && from == Channel::Stable)
     }
 
+    pub fn icon(self) -> &'static str {
+        match self {
+            Channel::Stable => "check",
+            Channel::Rc => "search",
+            Channel::Develop => "bug",
+        }
+    }
+
     pub fn label_key(self) -> &'static str {
         match self {
             Channel::Stable => "prefs.updates.channel.stable",

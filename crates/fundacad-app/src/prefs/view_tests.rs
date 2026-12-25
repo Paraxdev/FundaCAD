@@ -458,6 +458,30 @@ fn a_click_picks_the_channel_and_drops_what_the_last_one_said() {
 }
 
 #[test]
+fn each_channel_segment_has_its_own_icon() {
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Updates);
+    for (i, icon) in ["icon-check", "icon-search", "icon-bug"].into_iter().enumerate() {
+        let segment = cx.debug_bounds(format!("prefs-updates-channel-{i}").leak()).expect("segment");
+        let glyph = cx.debug_bounds(icon).expect(icon);
+        assert!(segment.contains(&glyph.center()), "{icon} {glyph:?} in {segment:?}");
+    }
+}
+
+#[test]
+fn escape_still_closes_after_each_channel_click() {
+    for i in 0..3 {
+        let mut app = TestAppContext::single();
+        let cx = key_prefs(&mut app, Page::Updates);
+        click(cx, format!("prefs-updates-channel-{i}").leak());
+        assert!(cx.update(|_, cx| view(cx).is_some()), "open");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| view(cx).is_none()), "channel {i} lost Esc");
+    }
+}
+
+#[test]
 fn a_check_running_across_a_channel_change_asks_the_new_channel() {
     use crate::diag::update::{self, Channel};
     use crate::diag::updater;
