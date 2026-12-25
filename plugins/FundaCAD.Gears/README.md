@@ -23,7 +23,7 @@ bodies in the app's language, in `bodyNames`.
 
 - Module and pressure angle are measured across the tooth.
 - `backlash` is the play of the pair in all, half of it on each gear.
-- A small gear is shifted outwards by itself so its teeth are not undercut.
+- A small gear is shifted outward by itself so its teeth are not undercut.
 - With an outer mate, shifted teeth are cut a little shorter at the tip, so a
   quarter of a module stays free at the roots. A gear on its own keeps the full
   height. A pair whose teeth would then lose contact is refused.
@@ -36,7 +36,7 @@ bodies in the app's language, in `bodyNames`.
 - The gear is always the first body, with or without its mate, so its body id
   never changes.
 - A pulley's grooves are arcs, HTD's with straight flanks, measured down from
-  the outer circle. `clearance` moves their outline outwards and leaves the
+  the outer circle. `clearance` moves their outline outward and leaves the
   lip's radius as it is.
 - The toothed part is 1 mm longer than the belt is wide. A flange is 1 mm thick
   at its rim and stands `flangeHeight` out past the teeth. The upper one slopes

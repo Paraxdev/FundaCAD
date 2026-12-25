@@ -24,7 +24,7 @@ fn built<T>(values: Option<&Values>, read: impl Fn(&Values) -> Result<T, String>
 /// `rim` is the material outside a ring's teeth, none for an outer gear.
 fn wheel(w: &Wheel, rim: Option<f64>, mark: &str) -> Vec<Value> {
     let mut rows = vec![json!({"label": "panel.pitch", "value": mm(2.0 * w.pitch_radius, mark)})];
-    // A ring's teeth point inwards, so its cut's root is where their tips are.
+    // A ring's teeth point inward, so its cut's root is where their tips are.
     match rim {
         Some(rim) => {
             rows.push(json!({"label": "panel.inside", "value": mm(2.0 * w.root, mark)}));

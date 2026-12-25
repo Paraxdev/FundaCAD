@@ -80,7 +80,7 @@ impl Belt {
         f64::from(teeth) * self.pitch / (2.0 * PI) - self.pitch_line
     }
 
-    /// `clearance` moves the outline outwards, the lip keeps its radius. None when no lip fits.
+    /// `clearance` moves the outline outward, the lip keeps its radius. None when no lip fits.
     fn groove(&self, teeth: u32, clearance: f64) -> Option<Groove> {
         let r = self.outer(teeth);
         let lip = self.lip;
