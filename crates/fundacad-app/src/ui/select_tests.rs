@@ -63,3 +63,70 @@ fn type_ahead_cycles_a_repeated_letter_and_keeps_a_fitting_word() {
     assert_eq!(type_ahead("pi", Some(0), &rows), None);
     assert_eq!(type_ahead("n", None, &rows), Some(0));
 }
+
+struct Page {
+    /// The dialog's focus, or the view's when the list is outside one.
+    root: FocusHandle,
+    dialog: bool,
+    value: SharedString,
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let me = cx.entity();
+        let options = ["a", "b", "c"].map(|v| Choice::new(v, v)).to_vec();
+        let select = Select::new("page-select", options, self.value.clone())
+            .on_change(move |v, _, cx| me.update(cx, |p, _| p.value = v.clone()));
+        let page = div().size_full().track_focus(&self.root).p(px(17.)).child(div().w(px(150.)).child(select));
+        if self.dialog {
+            reach::dialog(&self.root, page).into_any_element()
+        } else {
+            page.into_any_element()
+        }
+    }
+}
+
+fn press(at: Point<Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_click(at, Modifiers::none());
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
+/// Opens the list with the pointer, closes it by `close`, and says what is picked, whether the list is open and
+/// whether the select still has the keys.
+fn after(dialog: bool, close: impl FnOnce(&mut VisualTestContext)) -> (String, bool, bool) {
+    let mut app = TestAppContext::single();
+    app.update(|cx| crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx));
+    let (page, cx) = app.add_window_view(|_, cx| Page { root: cx.focus_handle(), dialog, value: "a".into() });
+    cx.run_until_parked();
+    let at = cx.debug_bounds("page-select").expect("drawn").center();
+    press(at, cx);
+    assert!(cx.update(|_, cx| is_open(cx)), "a press opens it");
+    assert!(cx.update(|window, cx| window.focused(cx).is_some()), "the open list has the keys");
+    close(cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let picked = cx.read(|cx| page.read(cx).value.to_string());
+    let open = cx.update(|_, cx| is_open(cx));
+    (picked, open, cx.update(|window, cx| window.focused(cx).is_some()))
+}
+
+fn row(i: usize) -> &'static str {
+    child_id(&child_id(&"page-select".into(), 1), i).to_string().leak()
+}
+
+#[test]
+fn a_list_opened_with_the_pointer_hands_the_keys_back_outside_a_dialog() {
+    type Close = fn(&mut VisualTestContext);
+    let ways: [(&str, Close, &str); 5] = [
+        ("a row", |cx| press(cx.debug_bounds(row(2)).expect("the row is drawn").center(), cx), "c"),
+        ("elsewhere", |cx| press(point(px(600.), px(500.)), cx), "a"),
+        ("the trigger", |cx| press(cx.debug_bounds("page-select").unwrap().center(), cx), "a"),
+        ("enter", |cx| cx.simulate_keystrokes("down enter"), "b"),
+        ("escape", |cx| cx.simulate_keystrokes("down escape"), "a"),
+    ];
+    for (way, close, picked) in ways {
+        assert_eq!(after(false, close), (picked.to_string(), false, false), "{way}");
+        assert_eq!(after(true, close), (picked.to_string(), false, true), "{way} in a dialog");
+    }
+}

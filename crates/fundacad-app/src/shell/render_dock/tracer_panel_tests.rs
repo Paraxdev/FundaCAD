@@ -6,6 +6,7 @@ use gpui::{px, Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualT
 use super::{engines, number_rows, panel};
 use crate::shell::render_dock::{tab_now, Tab, TRACER};
 use crate::shell::test_app;
+use crate::ui::look::child_id;
 use crate::ui::reach::focused_is;
 use crate::viewport::trace::limits::{self, Limit, Limits, Side};
 use crate::viewport::trace::prefs::Denoise;
@@ -395,4 +396,30 @@ fn the_camera_tab_opens_at_its_top_after_it_was_left(app: &mut TestAppContext) {
         run(back, cx);
         assert_eq!(top(cx), pane.top() + px(crate::theme::S_3), "{away}");
     }
+}
+
+#[gpui::test]
+fn a_pointer_pick_in_the_denoiser_list_gives_the_keys_back(app: &mut TestAppContext) {
+    let Some((_vp, cx)) = open(app) else { return };
+    run(TRACER, cx);
+    limits::edit(Side::View, |l| l.denoise = Denoise::High);
+    draw(cx);
+    click("rd-tracer-denoiser", cx);
+    assert!(cx.update(|_, cx| crate::ui::select::is_open(cx)));
+    let list = child_id(&"rd-tracer-denoiser".into(), 1);
+    click(child_id(&list, 2).to_string().leak(), cx);
+    assert_eq!(limits::current(Side::View).denoiser, Engine::Filter);
+    assert!(!focused_is(cx, "rd-tracer-denoiser"));
+    keys("space", cx);
+    assert!(!cx.update(|_, cx| crate::ui::select::is_open(cx)), "Space is the view's again");
+
+    // Opened by the keyboard, the control keeps the keys.
+    cx.update(|_, cx| super::enter(cx));
+    draw(cx);
+    assert!(tab_to("rd-tracer-denoiser", cx));
+    keys("enter", cx);
+    keys("up", cx);
+    keys("enter", cx);
+    assert_eq!(limits::current(Side::View).denoiser, Engine::Funda);
+    assert!(focused_is(cx, "rd-tracer-denoiser"));
 }
