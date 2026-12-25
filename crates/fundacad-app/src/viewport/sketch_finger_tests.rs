@@ -341,3 +341,26 @@ fn the_tick_is_as_big_as_a_finger_and_takes_every_tap(app: &mut TestAppContext) 
     hand.tap(cx, ok);
     assert_eq!(editor(&v, cx, |e| e.clicks.len()), 1, "a later tap draws again");
 }
+
+#[gpui::test]
+fn two_fingers_about_the_box_still_move_the_view(app: &mut TestAppContext) {
+    let Some((v, cx)) = phone(app) else { return };
+    sketch_on_xy(&v, cx);
+    let mut hand = Hand::new();
+    half_circle(&mut hand, &v, cx);
+    let ok = tick(cx, "circle");
+    let (was, clicks) = (read(&v, cx, |v| v.win.camera.clone()), editor(&v, cx, |e| e.clicks.clone()));
+    let at = |x: f32, y: f32| ok + point(px(x), px(y));
+    hand.down(cx, 1, at(-90., 0.));
+    hand.down(cx, 2, at(90., 0.));
+    hand.moved(cx, &[(1, at(-170., 0.)), (2, at(170., 0.))]);
+    settle(&v, cx);
+    let near = read(&v, cx, |v| v.win.camera.clone());
+    assert_ne!(near.distance, was.distance, "a pinch");
+    hand.moved(cx, &[(1, at(-170., 15.)), (2, at(170., 15.))]);
+    settle(&v, cx);
+    assert_ne!(read(&v, cx, |v| v.win.camera.target), near.target, "a pan");
+    hand.up(cx, 1, at(-170., 15.));
+    hand.up(cx, 2, at(170., 15.));
+    assert_eq!((shapes(&v, cx), editor(&v, cx, |e| e.clicks.clone())), (0, clicks));
+}

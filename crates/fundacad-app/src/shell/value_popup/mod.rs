@@ -400,7 +400,11 @@ impl ValuePopup {
             .bg(t.float_chip_bg)
             .shadow(t.float_shadow.clone())
             .when_some(cap, |d, w| d.flex_wrap().max_w(px(w)))
-            .when(!self.following, |d| d.occlude())
+            .map(|d| match (self.following, fingers) {
+                (true, _) => d,
+                (_, true) => d.block_mouse_except_scroll(),
+                _ => d.occlude(),
+            })
             .children(fields)
             .children(opts)
             .child(tick)
