@@ -47,15 +47,22 @@ fn three(n: &Node, base: &str) -> [f32; 3] {
     ["X", "Y", "Z"].map(|axis| param(n, &format!("{base}{axis}")))
 }
 
+/// The inverse of a Mapping node's turn, what carries the surface to where the pattern lies unturned.
+fn turned_back(n: &Node) -> Quat {
+    let [x, y, z] = three(n, "turn");
+    Quat::from_euler(EulerRot::ZYX, z, y, x).conjugate()
+}
+
 /// The steps with an AT before each one drawn at another place than the step before it.
-pub(super) fn place_steps(steps: Vec<&Op>) -> Vec<Op> {
+pub(super) fn place_steps(steps: Vec<&Op>, turns: &HashMap<V, [f32; 3]>) -> Vec<Op> {
     let mut now = None;
     let mut out = Vec::with_capacity(steps.len());
     for op in steps {
         let mut op = op.clone();
         if placed(op.code) && op.at != now {
             now = op.at;
-            let k = [f32::from(u8::from(now.is_some())), 0.0, 0.0, 0.0];
+            let [x, y, z] = now.and_then(|v| turns.get(&v)).copied().unwrap_or_default();
+            let k = [f32::from(u8::from(now.is_some())), x, y, z];
             out.push(Op { code: AT, dst: None, a: now, b: None, t: None, at: None, w: 0.0, k });
         }
         op.at = None;
@@ -66,13 +73,40 @@ pub(super) fn place_steps(steps: Vec<&Op>) -> Vec<Op> {
 
 impl<'a> Compiler<'a> {
     /// What feeds the pattern's Position, None where it is drawn at the surface point as without a wire.
+    /// A picture counts from the middle of the body, so every place behind its Position does too.
     pub(super) fn place_of(&mut self, n: &Node) -> Option<Option<V>> {
         if self.source(n, "position").is_none() {
             return Some(None);
         }
-        let v = self.input(n, "position")?;
-        let plain = self.ops.iter().any(|op| op.dst == Some(v) && op.code == PLACE && op.k[0] == 0.0);
-        Some((!plain).then_some(v))
+        let outer = std::mem::replace(&mut self.from_body, n.kind == "picture");
+        let v = self.input(n, "position");
+        let own = f32::from(u8::from(std::mem::replace(&mut self.from_body, outer)));
+        let v = v?;
+        let plain = self.ops.iter().any(|op| op.dst == Some(v) && op.code == PLACE && op.k[0] == own);
+        if plain {
+            return Some(None);
+        }
+        let turn = self.turn_behind(n, "position", 0);
+        let turn = if turn.w < 0.0 { -turn } else { turn };
+        self.turns.insert(v, turn.xyz().to_array());
+        Some(Some(v))
+    }
+
+    /// The turn the Mapping nodes behind `key` give a pattern's place, through what is added to it on the way.
+    fn turn_behind(&self, n: &Node, key: &str, deep: usize) -> Quat {
+        let Some(src) = self.source(n, key).filter(|_| deep < 32) else { return Quat::IDENTITY };
+        match (src.kind.as_str(), src.choice("op")) {
+            ("mapping", _) => turned_back(src) * self.turn_behind(src, "position", deep + 1),
+            ("vectormath", "add" | "subtract") => {
+                let a = self.turn_behind(src, "a", deep + 1);
+                if a == Quat::IDENTITY {
+                    self.turn_behind(src, "b", deep + 1)
+                } else {
+                    a
+                }
+            }
+            _ => Quat::IDENTITY,
+        }
     }
 
     /// A pattern's step, drawn at `at`.
@@ -103,7 +137,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn surface_point(&mut self, from_body: bool) -> Option<V> {
-        self.out(PLACE, None, None, [f32::from(u8::from(from_body)), 0.0, 0.0, 0.0])
+        self.out(PLACE, None, None, [f32::from(u8::from(from_body || self.from_body)), 0.0, 0.0, 0.0])
     }
 
     /// What input `key` of `n` holds without a wire.
@@ -166,10 +200,8 @@ impl<'a> Compiler<'a> {
             let by = self.konst([x, y, z, 0.0])?;
             v = self.math(SUBTRACT, v, by)?;
         }
-        let [x, y, z] = three(n, "turn");
-        if [x, y, z] != [0.0; 3] {
-            let q = Quat::from_euler(EulerRot::ZYX, z, y, x).conjugate();
-            v = self.out(ROTATE, Some(v), None, q.to_array())?;
+        if three(n, "turn") != [0.0; 3] {
+            v = self.out(ROTATE, Some(v), None, turned_back(n).to_array())?;
         }
         let [x, y, z] = three(n, "scale").map(|s| 1.0 / if s.abs() < 0.001 { 0.001 } else { s });
         if [x, y, z] != [1.0; 3] {

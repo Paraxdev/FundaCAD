@@ -1,10 +1,28 @@
 // The material graph's vector nodes and Switch, in both renderers and the node previews.
 
-// Where the patterns are drawn, moved by op 30.
+// Where the patterns are drawn, moved by op 30, the turn a mapping gave them as a quaternion, and whether it is set.
 var<private> g_at: vec3f = vec3f(0.0);
+var<private> g_spin: vec4f = vec4f(0.0, 0.0, 0.0, 1.0);
+var<private> g_moved: bool = false;
 
 fn g_begin(p: vec3f) {
   g_at = p;
+  g_spin = vec4f(0.0, 0.0, 0.0, 1.0);
+  g_moved = false;
+}
+fn g_spun(q: vec4f, a: vec3f) -> vec3f {
+  return a + 2.0 * cross(q.xyz, cross(q.xyz, a) + q.w * a);
+}
+// A direction of the surface as the turned pattern sees it, and back.
+fn g_turned(a: vec3f) -> vec3f {
+  return g_spun(g_spin, a);
+}
+fn g_unturned(a: vec3f) -> vec3f {
+  return g_spun(vec4f(-g_spin.xyz, g_spin.w), a);
+}
+// The body's center where a pattern is drawn from it. A wired place counts from the center already.
+fn g_middle(c: vec3f) -> vec3f {
+  return select(c, vec3f(0.0), g_moved);
 }
 fn g_place(p: vec3f) -> vec3f {
   return g_at;
@@ -33,6 +51,8 @@ fn g_vectors(op: u32, p: vec3f, n: vec3f, v: vec3f, c: vec3f, k: vec4f, a: vec4f
   switch op {
     case 30u: {
       g_at = select(p, clamp(a.xyz, vec3f(-1e7), vec3f(1e7)), k.x > 0.5);
+      g_moved = k.x > 0.5;
+      g_spin = vec4f(k.yzw, sqrt(max(1.0 - dot(k.yzw, k.yzw), 0.0)));
       return a;
     }
     case 31u: { return vec4f(p - c * k.x, 1.0); }

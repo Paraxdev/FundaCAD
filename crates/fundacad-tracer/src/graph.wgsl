@@ -300,7 +300,7 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       // A colour linked into a value input reads as its luminance, the colour being linear.
       case 11u: { x = vec4f(dot(a.rgb, vec3f(0.2126, 0.7152, 0.0722))); }
       // The picture's number in h.w, its settings in a.
-      case 14u: { x = g_picture(at, n, k, i32(h.w), a, head.yzw, graph_op(1u + 2u * count).xyz); }
+      case 14u: { x = g_picture(at, g_turned(n), k, i32(h.w), a, g_middle(head.yzw), graph_op(1u + 2u * count).xyz); }
       case 15u: { x = vec4f(dot(a, k)); }
       case 16u: { x = vec4f(n, 1.0); }
       // k.y 2 lets the material's own color through where a picture is transparent.

@@ -218,6 +218,11 @@ struct Compiler<'a> {
     /// The values known already, which later steps fold into.
     known: HashMap<V, [f32; 4]>,
     visiting: HashSet<String>,
+    /// How a mapping turns the patterns drawn at a place, the imaginary parts of a quaternion whose real one is not
+    /// negative.
+    turns: HashMap<V, [f32; 3]>,
+    /// Places count from the middle of the body, as behind a picture's Position.
+    from_body: bool,
     /// The last sink failed for want of room.
     full: bool,
 }
@@ -354,6 +359,8 @@ impl<'a> Compiler<'a> {
             ramps: HashMap::new(),
             known: HashMap::new(),
             visiting: HashSet::new(),
+            turns: HashMap::new(),
+            from_body: false,
             full: false,
         }
     }
@@ -449,12 +456,22 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// What a value is kept under, one node's place being another behind a picture.
+    fn name(&self, reference: &str) -> String {
+        if self.from_body {
+            format!("body {reference}")
+        } else {
+            reference.to_string()
+        }
+    }
+
     /// The value of output `key` of `n`.
     fn given(&mut self, n: &'a Node, key: &'static str) -> Option<V> {
         let name = n.reference(key);
         if name == n.id || !matches!(n.kind.as_str(), "picture" | "position" | "direction" | "split") {
             return self.node(n);
         }
+        let name = self.name(&name);
         if let Some(r) = self.done.get(&name) {
             return Some(*r);
         }
@@ -484,7 +501,8 @@ impl<'a> Compiler<'a> {
     }
 
     fn node(&mut self, n: &'a Node) -> Option<V> {
-        if let Some(r) = self.done.get(&n.id) {
+        let name = self.name(&n.id);
+        if let Some(r) = self.done.get(&name) {
             return Some(*r);
         }
         // A stored graph may loop even though the editor refuses to link one.
@@ -494,7 +512,7 @@ impl<'a> Compiler<'a> {
         let r = self.node_ops(n);
         self.visiting.remove(&n.id);
         let r = r?;
-        self.done.insert(n.id.clone(), r);
+        self.done.insert(name, r);
         Some(r)
     }
 
@@ -618,7 +636,7 @@ impl<'a> Compiler<'a> {
 
     fn sink_value(&mut self, op: f32, r: V, k: [f32; 4]) -> Option<()> {
         self.emit(Op { code: op, dst: None, a: Some(r), b: None, t: None, at: None, w: 0.0, k })?;
-        self.full |= vectors::place_steps(self.live()).len() > MAX_OPS;
+        self.full |= vectors::place_steps(self.live(), &self.turns).len() > MAX_OPS;
         (!self.full).then_some(())
     }
 
@@ -698,7 +716,7 @@ impl<'a> Compiler<'a> {
 
     /// The ops with registers given out, each freed after its last read; None when more are live at once than fit.
     fn allocate(&self) -> Option<Program> {
-        let ops = vectors::place_steps(self.live());
+        let ops = vectors::place_steps(self.live(), &self.turns);
         if ops.len() > MAX_OPS {
             return None;
         }

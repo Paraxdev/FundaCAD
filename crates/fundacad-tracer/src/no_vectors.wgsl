@@ -4,6 +4,15 @@ fn g_begin(p: vec3f) {}
 fn g_place(p: vec3f) -> vec3f {
   return p;
 }
+fn g_turned(a: vec3f) -> vec3f {
+  return a;
+}
+fn g_unturned(a: vec3f) -> vec3f {
+  return a;
+}
+fn g_middle(c: vec3f) -> vec3f {
+  return c;
+}
 fn g_curve(so_far: vec4f, a: vec4f, x0: f32, k: vec4f) -> vec4f {
   return so_far;
 }

@@ -197,7 +197,7 @@ fn g_picture(p0: vec3f, n: vec3f, k: vec4f, id: i32, s: vec4f, center: vec3f, ha
     }
   }
   if (bends) {
-    return vec4f(normalize(n + bend), 1.0);
+    return vec4f(g_unturned(normalize(n + bend)), 1.0);
   }
   if (data) {
     return sum;

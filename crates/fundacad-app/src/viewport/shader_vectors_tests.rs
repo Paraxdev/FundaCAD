@@ -336,3 +336,56 @@ fn a_vector_node_has_a_preview_and_the_step_codes_are_known_to_both_renderers() 
         assert!(!(40.0..50.0).contains(&code), "{code} is kept for other nodes");
     }
 }
+
+#[test]
+fn a_picture_with_a_place_counts_from_the_body_and_a_noise_beside_it_from_the_model() {
+    let nodes = json!([
+        {"id": "m", "type": "mapping", "params": {"scaleX": 2.0, "scaleY": 2.0, "scaleZ": 2.0}},
+        {"id": "i", "type": "picture", "in": {"position": "m"}},
+        {"id": "n", "type": "noise", "in": {"position": "m"}},
+        {"id": "x", "type": "mix", "in": {"a": "n", "b": "i:value", "t": "n"}},
+    ]);
+    let p = compile(&graph(nodes, "roughness", "x"));
+    let mut from = vec![];
+    for r in p.used()[1..].chunks_exact(2).filter(|r| r[0][0] == PLACE) {
+        from.push(r[1][0]);
+    }
+    from.sort_by(f32::total_cmp);
+    assert_eq!(from, [0.0, 1.0], "one node, two places: {:?}", codes(&p));
+
+    let same = |from: &str| {
+        let nodes = json!([
+            {"id": "p", "type": "position"},
+            {"id": "m", "type": "mapping"},
+            {"id": "i", "type": "picture", "in": {"position": from}},
+        ]);
+        compile(&graph(nodes, "baseColor", "i"))
+    };
+    let bare = compile(&graph(json!([{"id": "i", "type": "picture"}]), "baseColor", "i"));
+    for from in ["p", "p:body", "m"] {
+        assert_eq!(same(from), bare, "{from} leaves the picture where it is without a wire");
+    }
+}
+
+#[test]
+fn a_mapping_hands_its_turn_to_the_pattern_through_what_bends_it() {
+    let turn = |nodes: Value, from: &str| {
+        let mut all = nodes;
+        let own = json!({"id": "i", "type": "picture", "params": {"use": "asNormal"}, "in": {"position": from}});
+        all.as_array_mut().unwrap().push(own);
+        let k = row(&compile(&graph(all, "normal", "i:normal")), AT);
+        Quat::from_xyzw(k[1], k[2], k[3], (1.0 - k[1] * k[1] - k[2] * k[2] - k[3] * k[3]).max(0.0).sqrt())
+    };
+    let a = json!({"id": "a", "type": "mapping", "params": {"turnX": 0.4, "turnY": -0.7, "turnZ": 2.9}});
+    let b = json!({"id": "b", "type": "mapping", "params": {"turnZ": 1.3}, "in": {"position": "a"}});
+    let first = Quat::from_euler(EulerRot::ZYX, 2.9, -0.7, 0.4).inverse();
+    let both = Quat::from_rotation_z(-1.3) * first;
+    let n = glam::vec3(0.3, -0.5, 0.8);
+    let near = |q: Quat, want: Quat| assert!((q * n).distance(want * n) < 1e-3, "{q} {want}");
+    near(turn(json!([a]), "a"), first);
+    near(turn(json!([a, b]), "b"), both);
+    let noise = json!({"id": "n", "type": "noise"});
+    let bent = json!({"id": "v", "type": "vectormath", "in": {"a": "n", "b": "b"}});
+    near(turn(json!([a, b, noise, bent]), "v"), both);
+    near(turn(json!([{"id": "m", "type": "mapping", "params": {"moveX": 3.0}}]), "m"), Quat::IDENTITY);
+}
