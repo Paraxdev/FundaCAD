@@ -25,6 +25,9 @@ const OPEN: &str = "the part is open on the far side";
 const FILLS_HOLE: &str = "The wall fills a hole it passes over.";
 
 const LEAVES_OUT: &str = "A line has no floor under it and makes no wall";
+const LINE_INSIDE: &str = "A line lies inside the part, there is nothing to fill";
+const STOPS_SHORT: &str = "Depth ends above the floor under a line, so that line makes no wall";
+const BURIED: &str = "lies inside the part, there is nothing to fill";
 
 /// The wanted wall, read once.
 struct Spec<'a> {
@@ -353,8 +356,15 @@ fn inside(s: &Shape, p: DVec3, tol: f64) -> bool {
 struct Filled {
     rooms: Vec<Shape>,
     hole: bool,
-    /// The curves whose wall has nothing to stand on beside others that have.
-    left_out: Vec<String>,
+    /// The curves that make no wall beside others that do.
+    left_out: Vec<(LeftOut, String)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum LeftOut {
+    NoFloor,
+    Buried,
+    Short,
 }
 
 /// Whether a room touches the part, or stands over a closed hole with nothing under it.
@@ -455,7 +465,7 @@ fn filled(
         return Err(Fail::msg(if open {
             format!("the wall from curve {} has no closed room to fill, {OPEN}", chains[i].links[0].curve)
         } else {
-            format!("curve {} lies inside the part, there is nothing to fill", chains[i].links[0].curve)
+            format!("curve {} {BURIED}", chains[i].links[0].curve)
         }));
     }
     let mut out = Filled { hole: sealed.fills, ..Filled::default() };
@@ -693,7 +703,17 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
                         }
                         Err(e) if !matches!(e, Fail::Value { .. }) => return Err(e),
                         other => {
-                            all.left_out.extend(group.chains.iter().map(|c| c.links[0].curve.to_owned()));
+                            let cause = match &other {
+                                Err(Fail::Value { message, .. }) if message.ends_with(BURIED) => LeftOut::Buried,
+                                // It has a wall with no depth set, so the depth is what stops it.
+                                _ if depth.is_some()
+                                    && grown(group, k, None, true).is_ok_and(|f| !f.rooms.is_empty()) =>
+                                {
+                                    LeftOut::Short
+                                }
+                                _ => LeftOut::NoFloor,
+                            };
+                            all.left_out.extend(group.chains.iter().map(|c| (cause, c.links[0].curve.to_owned())));
                             why = why.or(other.err());
                         }
                     }
@@ -730,8 +750,15 @@ pub fn handle(ctx: &mut Ctx, f: &Rib) -> FResult {
     if !joined && !boolean::join_flush(ctx, &f.id, target, &rooms)? {
         return Err(Fail::msg(format!("the {} does not touch the part, {NEVER_MEETS}", spec.word)));
     }
-    if !left_out.is_empty() {
-        ctx.advise(&f.id, "wallLeavesLineOut", format!("{LEAVES_OUT}: {}.", left_out.join(", ")));
+    for (cause, code, said) in [
+        (LeftOut::NoFloor, "wallLeavesLineOut", LEAVES_OUT),
+        (LeftOut::Buried, "wallLineInside", LINE_INSIDE),
+        (LeftOut::Short, "wallStopsShort", STOPS_SHORT),
+    ] {
+        let curves: Vec<&str> = left_out.iter().filter(|l| l.0 == cause).map(|l| l.1.as_str()).collect();
+        if !curves.is_empty() {
+            ctx.advise(&f.id, code, format!("{said}: {}.", curves.join(", ")));
+        }
     }
     if hole {
         ctx.advise(&f.id, "wallFillsHole", FILLS_HOLE.to_owned());

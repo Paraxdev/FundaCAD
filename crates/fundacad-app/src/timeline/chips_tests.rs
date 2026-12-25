@@ -76,6 +76,8 @@ fn the_tooltip_reads_place_and_type_then_each_mark() {
     );
     let advisory = Marks { warning: Some("sealed a void".into()), advisory: true, ..Marks::default() };
     assert_eq!(tip(3, &advisory).as_deref(), Some("4 · Extrude\nNote: sealed a void"));
+    let two = Marks { warning: Some("one left out\na hole filled".into()), advisory: true, ..Marks::default() };
+    assert_eq!(tip(3, &two).as_deref(), Some("4 · Extrude\nNote: one left out\nNote: a hole filled"));
     let warned = Marks { warning: Some("faces left plain".into()), ..Marks::default() };
     assert_eq!(tip(3, &warned).as_deref(), Some("4 · Extrude\nWarning: faces left plain"));
     let stopped = Marks { unbuilt: true, ..Marks::default() };

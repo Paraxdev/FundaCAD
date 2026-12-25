@@ -442,3 +442,39 @@ fn another_document_drops_a_pattern_of_a_rib(app: &mut TestAppContext) {
     assert!(!b.read(|v| v.running().is_some()));
     assert_eq!(b.read(|v| v.doc().unwrap()["features"].clone()), json!([]));
 }
+
+/// Two stubs on a plate: one over a blind hole, which it fills, one over a hole through, which it cannot.
+#[gpui::test]
+fn every_note_of_a_web_reaches_its_step_and_its_card(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let top = |z: f64| json!({"origin": [0.0, 0.0, z], "normal": [0.0, 0.0, 1.0], "xdir": [1.0, 0.0, 0.0]});
+    let sk = |id: &str, z: f64, ents: Value| json!({"id": id, "type": "sketch", "plane": top(z), "entities": ents});
+    let ring = |x: f64| json!([{"id": "c", "type": "circle", "x": x, "y": 3.0, "radius": 3.0}]);
+    let plate = json!([{"id": "r", "type": "rectangle", "x": 6.0, "y": -4.0, "width": 100.0, "height": 50.0}]);
+    let stubs = json!([line("i", [-21.0, 3.2], [-19.0, 3.2]), line("j", [19.0, 3.2], [21.0, 3.2])]);
+    let mut doc = crate::files::new_document();
+    doc.insert(
+        "features".into(),
+        json!([
+            sk("a", 0.0, plate),
+            {"id": "x1", "type": "extrude", "sketch": "a", "distance": 25.0, "operation": "new"},
+            sk("b", 5.0, ring(-20.0)),
+            {"id": "x2", "type": "extrude", "sketch": "b", "distance": 80.0, "operation": "cut"},
+            sk("c", -5.0, ring(20.0)),
+            {"id": "x3", "type": "extrude", "sketch": "c", "distance": 80.0, "operation": "cut"},
+            sk("s", 40.0, stubs),
+            {"id": "w1", "type": "rib", "kind": "web", "sketch": "s", "thickness": 4},
+        ]),
+    );
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    wait("a note on the web", cx, |cx| !v.read(cx).feature_issues().is_empty());
+    let want = [crate::i18n::t("tool.rib.leavesLineOut"), crate::i18n::t("tool.rib.fillsHole")].join("\n");
+    cx.read(|cx| {
+        let v = v.read(cx);
+        let doc = v.doc().unwrap();
+        let card = crate::inspector::rows(doc, "w1", v.feature_issues());
+        assert!(card.contains(&crate::inspector::Row::Note { text: want.clone(), warning: true }));
+        let step = crate::timeline::chips::marks(doc, v.feature_issues());
+        assert_eq!(step.last().unwrap().warning.as_deref(), Some(want.as_str()));
+    });
+}
