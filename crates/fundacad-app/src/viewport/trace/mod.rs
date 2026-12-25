@@ -23,6 +23,8 @@ mod checked_tests;
 #[cfg(test)]
 mod feed_tests;
 #[cfg(test)]
+mod host_tests;
+#[cfg(test)]
 mod limits_tests;
 #[cfg(test)]
 mod picture_tests;
