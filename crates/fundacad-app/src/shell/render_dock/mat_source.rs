@@ -137,7 +137,7 @@ impl Shell {
                     });
                     let value =
                         self.value_field(t, (&e.id, &src.id, key), (lo, hi), now, format!("{now:.2}"), None, cx);
-                    line(slide(t, static_id(id), slider_frac(lo, hi, now), set), Some(value))
+                    line(slide(t, &self.viewport, static_id(id), slider_frac(lo, hi, now), set), Some(value))
                 }
                 Param::Colour(default) => {
                     let now = shader_graph::colour_param(src, key, default);

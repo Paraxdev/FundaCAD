@@ -114,6 +114,16 @@ fn sh_light(d: vec3<f32>) -> vec3<f32> {
 // How much of the key reaches `world`, 3x3 compared taps for a soft edge as scene.ts key.shadow.radius gives.
 // params.x is 0 with no key map, 1 with one for the catcher alone and 2 when the bodies cast shadows on each other too.
 fn key_lit(world: vec3<f32>, n: vec3<f32>, need: f32) -> f32 {
+  return key_past(world, n, need, GLASS_SHADOW);
+}
+
+// The catcher keeps the whole shadow of the glass as the tracer's does, its bodies' shares would leave clear glass
+// floating.
+fn floor_key_lit(world: vec3<f32>) -> f32 {
+  return key_past(world, vec3<f32>(0.0, 0.0, 1.0), 0.5, 1.0);
+}
+
+fn key_past(world: vec3<f32>, n: vec3<f32>, need: f32, glass: f32) -> f32 {
   if (studio.params.x < need) {
     return 1.0;
   }
@@ -134,7 +144,7 @@ fn key_lit(world: vec3<f32>, n: vec3<f32>, need: f32) -> f32 {
       clear += textureSampleCompareLevel(glass_map, key_cmp, uv + o, ndc.z - 0.0006);
     }
   }
-  return lit / 9.0 * (1.0 - GLASS_SHADOW * (1.0 - clear / 9.0));
+  return lit / 9.0 * (1.0 - glass * (1.0 - clear / 9.0));
 }
 
 fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
@@ -434,56 +444,121 @@ fn graph_foot(world: vec3<f32>) -> f32 {
 }
 
 fn graph_op(i: u32) -> vec4<f32> {
-  return body.graph[min(i, 47u)];
+  return body.graph[min(i, 65u)];
+}
+
+// edge_rows.rs's texture.
+@group(1) @binding(1) var edge_map: texture_2d<f32>;
+
+fn graph_edge(i: u32) -> vec4<f32> {
+  return textureLoad(edge_map, vec2<u32>(i % 2048u, i / 2048u), 0);
+}
+
+// The surface as the material graph sees it. A body that wears is seen in its own place, so the wear goes along with
+// a Move drag; `back` is the inverse of the matrix that carries the body, by columns.
+struct GraphAt {
+  p: vec3<f32>,
+  n: vec3<f32>,
+  v: vec3<f32>,
+  back: mat3x3<f32>,
+}
+
+fn graph_at(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, edges: bool) -> GraphAt {
+  var at = GraphAt(world, n, v, mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0));
+  // None near, also while the body's edges are still read.
+  g_outer_a.w = -1.0;
+  g_inner_a.w = -1.0;
+  if (body.wear.y + body.wear.z > 0.0) {
+    let a = body.place[0].xyz;
+    let b = body.place[1].xyz;
+    let c = body.place[2].xyz;
+    at.back = mat3x3<f32>(cross(b, c), cross(c, a), cross(a, b)) * (1.0 / dot(a, cross(b, c)));
+    at.p = at.back * (world - vec3<f32>(body.place[0].w, body.place[1].w, body.place[2].w));
+    at.n = normalize(a * n.x + b * n.y + c * n.z);
+    at.v = normalize(at.back * v);
+    if (edges) {
+      graph_wear(at.p, at.n, u32(body.wear.x), body.wear.yz);
+    }
+  }
+  return at;
+}
+
+// What a point of a body is made of: its material with the graph's changes, an analysis color or the Printed look.
+struct Surface {
+  base: vec3<f32>,
+  metal: f32,
+  rough: f32,
+  coat: f32,
+  // how much a print line's groove darkens the color
+  cavity: f32,
+  // turned to the eye
+  n: vec3<f32>,
+}
+
+// Every body's light reads this, also the glass layers glass_walk.wgsl bends rays through. `raw` points out.
+fn surface_at(world: vec3<f32>, raw: vec3<f32>, v: vec3<f32>, foot: vec3<f32>) -> Surface {
+  let inside = dot(raw, v) < 0.0;
+  let n = select(raw, -raw, inside);
+  let gray = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564);
+  var s = Surface(gray, 0.1, 0.55, 0.0, 1.0, n);
+  if (worn()) {
+    s.base = body.paint.rgb;
+    s.metal = body.finish.x;
+    s.rough = body.finish.y;
+    s.coat = body.finish.w;
+    if (g_wear_kept) {
+      s = wear_worn(s);
+    } else if (body.graph[0].x > 0.0) {
+      let at = graph_at(world, n, v, true);
+      let go = graph_surface(at.p, at.n, at.v);
+      s.base = mix(s.base, go.base.rgb, go.base.w);
+      s.rough = mix(s.rough, go.rough.x, go.rough.y);
+      s.metal = mix(s.metal, go.metal.x, go.metal.y);
+      s.n = select(go.normal.xyz, normalize(go.normal.xyz * at.back), body.wear.y + body.wear.z > 0.0);
+    }
+  }
+  // The Printed look keeps a picked material's finish, else the body reads as PLA.
+  if (print_on()) {
+    let p = printed(world, raw, foot);
+    s.n = select(p.n, -p.n, inside);
+    s.cavity = p.cavity;
+    if (!worn()) {
+      s.metal = 0.0;
+      s.rough = p.rough;
+    }
+  }
+  return s;
 }
 
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
 // and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
 fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: vec3<f32>) -> vec3<f32> {
+  let l = studio_lit(in, foot, ao_in, ssr, bounce);
+  return l.room + l.own;
+}
+
+// `own` is the lamps' light and the glow, which clear glass shows as much as a solid does.
+struct Lit {
+  room: vec3<f32>,
+  own: vec3<f32>,
+}
+
+fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: vec3<f32>) -> Lit {
   let raw = normalize(in.normal);
-  var n = raw;
   let v = to_eye(in.world);
-  let inside = dot(n, v) < 0.0;
-  if (inside) {
-    n = -n;
-  }
-  let geo = n;
+  let geo = select(raw, -raw, dot(raw, v) < 0.0);
   var paint = vec4<f32>(0.0);
   if (!BOUNCE_CAPTURE) {
     paint = painted(in.face, in.selected);
   }
-  var base = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564);
-  var metal = 0.1;
-  var rough = 0.55;
-  var coat = 0.0;
-  if (worn()) {
-    base = body.paint.rgb;
-    metal = body.finish.x;
-    // three's roughness floor, so a mirror finish keeps a highlight of a pixel or more.
-    rough = body.finish.y;
-    coat = body.finish.w;
-    if (body.graph[0].x > 0.0) {
-      let go = graph_surface(in.world, n, v);
-      base = mix(base, go.base.rgb, go.base.w);
-      rough = mix(rough, go.rough.x, go.rough.y);
-      metal = mix(metal, go.metal.x, go.metal.y);
-      n = go.normal.xyz;
-    }
-    rough = max(rough, 0.0525);
-  }
-  // The Printed look keeps a picked material's finish, else the body reads as PLA.
   let print = print_on();
-  var cavity = 1.0;
-  if (print) {
-    let p = printed(in.world, raw, foot);
-    n = select(p.n, -p.n, inside);
-    cavity = p.cavity;
-    if (!worn()) {
-      metal = 0.0;
-      rough = p.rough;
-    }
-  }
-  let albedo = mix(base * cavity, paint.rgb, paint.a);
+  let s = surface_at(in.world, raw, v, foot);
+  let n = s.n;
+  let metal = s.metal;
+  let coat = s.coat;
+  // three's roughness floor, so a mirror finish keeps a highlight of a pixel or more.
+  let rough = max(s.rough, 0.0525);
+  let albedo = mix(s.base * s.cavity, paint.rgb, paint.a);
   var sss = 0.0;
   var diffuse = albedo * (1.0 - metal);
   if (worn()) {
@@ -545,7 +620,7 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
     c = c * (1.0 - coat * fc) + top * coat;
     lamps *= 1.0 - coat * fc;
   }
-  return c * u.light.x + lamps + emission();
+  return Lit(c * u.light.x, lamps + emission());
 }
 
 fn studio_colour(in: Varying, foot: vec3<f32>) -> vec4<f32> {
@@ -555,12 +630,17 @@ fn studio_colour(in: Varying, foot: vec3<f32>) -> vec4<f32> {
   return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy), ssr_at(in.clip.xy), bounce_at(in.clip.xy)))), 1.0);
 }
 
-// reflect.rs: the floor's mirror. A part under the floor would show in it as a copy standing above.
+// A part under the floor would show in its mirror as a copy standing above.
+fn under_floor(world: vec3<f32>) -> bool {
+  return world.z < studio.floor.z - 1e-4 * studio.floor.w;
+}
+
+// reflect.rs: the floor's mirror.
 @fragment
 fn fs_mirror(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
   g_foot = graph_foot(in.world);
-  if (in.world.z < studio.floor.z - 1e-4 * studio.floor.w || (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world))) {
+  if (under_floor(in.world) || (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world))) {
     discard;
   }
   return studio_colour(in, foot);
@@ -633,7 +713,9 @@ fn fs_ao_prepass(in: Varying) -> AoPrepass {
   if (REFLECT_ROUGH && worn() && body.selected.w < 0.5) {
     rough = body.finish.y;
     if (body.graph[0].x > 0.0) {
-      let go = graph_run(in.world, n, v);
+      // Edges cost too much to look for twice, so reflections take the roughness without wear.
+      let at = graph_at(in.world, n, v, false);
+      let go = graph_run(at.p, at.n, at.v);
       rough = mix(rough, go.rough.x, go.rough.y);
     }
     rough = max(rough, 0.0525);
@@ -686,19 +768,9 @@ fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
   return vec4<f32>(encode(neutral(body.optics.w * lit)), 1.0);
 }
 
-// refract.rs: the solid scene behind the glass with a mip chain, and the glass bodies' nearest back faces.
+// refract.rs: the solid scene behind the glass with a mip chain.
 @group(3) @binding(0) var behind: texture_2d<f32>;
 @group(3) @binding(1) var behind_smp: sampler;
-@group(3) @binding(2) var back_map: texture_2d<f32>;
-
-// How far along its eye ray a point lies, the eye's distance or, looking along an axis, the depth along it.
-fn ray_depth(p: vec3<f32>) -> f32 {
-  let eye = u.eye;
-  if (u.view_axis.w > 0.5) {
-    return dot(eye.xyz - p, u.view_axis.xyz);
-  }
-  return length(p - eye.xyz);
-}
 
 fn screen_uv(p: vec3<f32>) -> vec2<f32> {
   let c = u.view_proj * vec4<f32>(p, 1.0);
@@ -726,28 +798,9 @@ fn unoct(e: vec2<f32>) -> vec3<f32> {
   return normalize(n);
 }
 
-@fragment
-fn fs_glass_back(in: Varying) -> @location(0) vec4<f32> {
-  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
-    discard;
-  }
-  let n = normalize(in.normal);
-  if (dot(n, to_eye(in.world)) >= 0.0) {
-    discard;
-  }
-  return vec4<f32>(oct(n), ray_depth(in.world), body.offset.w);
-}
-
-fn back_at(uv: vec2<f32>) -> vec4<f32> {
-  let size = vec2<i32>(textureDimensions(back_map));
-  return textureLoad(back_map, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1), 0);
-}
-
-// glassThickness.ts on MeshPhysicalMaterial transmission: the ray bends into the body, crosses it to its back face
-// and bends out again, then reads the solid scene there, blurred by roughness. Without a back face it takes the
-// body's mean thickness and one bend. A closed body draws its front faces alone, the back pass stands in for the rest.
-@fragment
-fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
+// glassThickness.ts on MeshPhysicalMaterial transmission: one bend over the body's mean thickness into the solid
+// scene, blurred by roughness. Performance mode, open bodies and section cuts take it, the rest glass_walk.wgsl.
+fn bent_glass(in: Varying) -> vec4<f32> {
   let foot = print_foot(in.world);
   g_foot = graph_foot(in.world);
   let clipping = dot(u.clip.xyz, u.clip.xyz) > 0.0;
@@ -769,43 +822,10 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   var at = here;
   var travel = 0.0;
   var out_dir = -v;
-  var inside = false;
   if (solid && body.optics.x > 0.0) {
-    var thick = body.glow.w;
-    var hit = false;
-    var back_n = -n;
-    if (textureDimensions(back_map).x > 1u) {
-      let b = back_at(here);
-      let front = ray_depth(in.world);
-      // A closed body's faces alternate along the ray, so a front face past its own nearest back face is a farther
-      // fold of a concave body. Glass writes no depth, so edges stay visible through it, and this keeps the nearest.
-      if (abs(b.w - body.offset.w) < 0.5 && front > b.z * 1.0005 + 1e-4) {
-        discard;
-      }
-      if (abs(b.w - body.offset.w) < 0.5 && b.z > front) {
-        thick = b.z - front;
-        hit = true;
-        back_n = unoct(b.xy);
-      }
-    }
-    let r1 = normalize(refract(-v, n, 1.0 / ior));
-    var p = in.world + r1 * thick;
-    travel = thick;
-    out_dir = r1;
-    if (hit) {
-      let exit = in.world + r1 * (thick / max(dot(r1, -v), 0.2));
-      let eb = back_at(screen_uv(exit));
-      let ne = select(back_n, unoct(eb.xy), abs(eb.w - body.offset.w) < 0.5);
-      let r2 = refract(r1, -ne, ior);
-      if (dot(r2, r2) < 1e-6) {
-        inside = true;
-        out_dir = reflect(r1, -ne);
-      } else {
-        out_dir = normalize(r2);
-      }
-      p = exit + (out_dir + v) * thick;
-      travel = length(exit - in.world);
-    }
+    travel = body.glow.w;
+    out_dir = normalize(refract(-v, n, 1.0 / ior));
+    let p = in.world + out_dir * travel;
     at = screen_uv(p);
   }
   let rough = body.finish.y;
@@ -816,9 +836,7 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let room = neutral(env_light(out_dir, rough) * u.light.x);
   // The viewport background is the world behind the glass, the full room would turn clear glass milky over it.
   let shown = studio.lamp_count.w > 0.5;
-  let empty_bg = select(studio.back.rgb + 0.15 * room, room, shown);
-  // Past the critical angle the ray bounces back through the body, still reading the screen along it but brighter.
-  let empty = select(empty_bg, studio.back.rgb + 0.4 * room, inside && !shown);
+  let empty = select(studio.back.rgb + 0.15 * room, room, shown);
   var seen = empty;
   if (all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0))) {
     let s = textureSampleLevel(behind, behind_smp, at, lod);
@@ -839,6 +857,11 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let mirror = (1.0 - a) * fr * env_light(reflect(-v, n), rough) * u.light.x;
   let c = neutral(a * studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) + mirror) + a * body.optics.x * through + (1.0 - a) * straight;
   return vec4<f32>(encode(c), 1.0);
+}
+
+@fragment
+fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
+  return bent_glass(in);
 }
 
 // The bloom's source (bloom.rs): the same light before the tone map, through UnrealBloomPass's high pass at the
@@ -886,6 +909,27 @@ const FLOOR_F0: f32 = 0.04;
 const FLOOR_TAPS: i32 = 6;
 const FLOOR_BLUR: f32 = 0.003;
 
+// x: the share of its light the key and the room lose at a floor point, y: the light they bring an open floor.
+fn floor_missing(at: vec3<f32>) -> vec2<f32> {
+  let up = vec3<f32>(0.0, 0.0, 1.0);
+  let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+  let key = max(studio.key.z, 0.0) * studio.key.w / PI * u.light.x;
+  let room = (max(studio.fill.z, 0.0) * studio.fill.w / PI + dot(sh_light(up), lum)) * u.light.x;
+  let p = studio.contact_view_proj * vec4<f32>(at, 1.0);
+  let sky = textureSampleLevel(sky_map, contact_smp, p.xy / p.w * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5), 0.0).r;
+  let gone = key * (1.0 - floor_key_lit(at)) + room * sky;
+  return vec2<f32>(select(sky, gone / (key + room), key + room > 1e-6), key + room);
+}
+
+// The tracer dims the backdrop's light by what the floor misses, before the tone map: this is the share of the shown
+// color that takes, in linear light.
+fn floor_shade(at: vec3<f32>, missing: f32) -> f32 {
+  let bare = behind_pixel(at);
+  let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+  let open = dot(bare, lum);
+  return select(missing, 1.0 - dot(neutral(unneutral(bare) * (1.0 - missing)), lum) / open, open > 1e-4);
+}
+
 // contactShadow.ts: the catcher shows only the light it does not get, black over whatever is behind.
 @fragment
 fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
@@ -906,11 +950,9 @@ fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
   // the key and the lamps behind their cast shadows and the room's sky and fill behind the bodies over the floor.
   let up = vec3<f32>(0.0, 0.0, 1.0);
   let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
-  let key = max(studio.key.z, 0.0) * studio.key.w / PI * u.light.x;
-  let room = (max(studio.fill.z, 0.0) * studio.fill.w / PI + dot(sh_light(up), lum)) * u.light.x;
-  let sky = textureSampleLevel(sky_map, contact_smp, uv, 0.0).r;
-  var total = key + room;
-  var gone = key * (1.0 - key_lit(in.world, up, 0.5)) + room * sky;
+  let own = floor_missing(in.world);
+  var total = own.y;
+  var gone = own.x * own.y;
   let spin = lamp_spin(in.clip.xy);
   for (var i = 0; i < i32(studio.lamp_count.x); i++) {
     let li = lamp_in(i, in.world);
@@ -920,7 +962,7 @@ fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
       gone += w * (1.0 - lamp_lit(i, in.world, up, 0.5, spin));
     }
   }
-  let missing = select(sky, gone / total, total > 1e-6);
+  let missing = 1.0 - encode(vec3<f32>(1.0 - floor_shade(in.world, select(own.x, gone / total, total > 1e-6)))).x;
   let edge = max(abs(in.world.x - studio.floor.x), abs(in.world.y - studio.floor.y)) / studio.floor.w;
   let keep = 1.0 - smoothstep(0.85, 1.0, edge);
   let a = (1.0 - (1.0 - contact) * (1.0 - missing)) * keep;

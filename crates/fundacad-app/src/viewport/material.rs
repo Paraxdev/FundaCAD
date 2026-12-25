@@ -17,7 +17,7 @@ pub type Doc = Map<String, Value>;
 pub const LIBRARY_KEY: &str = "materials";
 /// Which starter set the stored library has had the chance to hold, so a starter deleted from it stays deleted.
 const SET_KEY: &str = "materialsSet";
-const STARTER_SET: u32 = 2;
+const STARTER_SET: u32 = 3;
 pub const ASSIGN_KEY: &str = "bodyMaterial";
 pub const FACE_KEY: &str = "faceMaterials";
 /// Where FundaCAD 1 last found each dressed face, kept by key beside [`FACE_KEY`].
@@ -63,7 +63,7 @@ pub struct Finish {
     pub film_ior: f32,
     pub alpha: f32,
     pub casts_light: bool,
-    /// The node graph's program for the renderers, empty when the material has none.
+    /// The node graph's program for the renderers with the wear drawn over it, empty when the material has neither.
     pub graph: super::shader_program::Program,
 }
 
@@ -228,7 +228,7 @@ const fn p(
     Preset { id, name, color, fields, extra: &[] }
 }
 
-pub const STARTER: [Preset; 33] = [
+pub const STARTER: [Preset; 36] = [
     p("m-aluminium", "Aluminum", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
     p("m-steel", "Steel", "#8f959b", &[("metalness", 0.95), ("roughness", 0.28)]),
     p("m-brass", "Brass", "#c9a227", &[("metalness", 0.9), ("roughness", 0.3)]),
@@ -308,9 +308,43 @@ pub const STARTER: [Preset; 33] = [
     p("m-cork", "Cork", "#a87b4f", &[("metalness", 0.0), ("roughness", 0.95)]),
     p("m-leather", "Leather, brown", "#64402a", &[("metalness", 0.0), ("roughness", 0.6)]),
     p("m-plastic-textured", "Plastic, textured", "#2a2b2d", &[("metalness", 0.02), ("roughness", 0.7)]),
+    Preset {
+        id: "m-steel-painted-worn",
+        name: "Painted steel, worn",
+        color: "#3f6b52",
+        fields: &[("metalness", 0.0), ("roughness", 0.42), ("wearAmount", 0.55), ("wearWidth", 1.2)],
+        extra: &[("wearColor", "#8f959b"), ("dirtAmount", "0.4")],
+    },
+    Preset {
+        id: "m-brass-used",
+        name: "Brass, used",
+        color: "#8a6a2c",
+        fields: &[("metalness", 0.9), ("roughness", 0.48), ("wearAmount", 0.7), ("wearWidth", 1.5)],
+        extra: &[
+            ("wearBreakup", "0.3"),
+            ("wearColor", "#e0bb4a"),
+            ("wearMetalness", "0.9"),
+            ("wearRoughness", "0.18"),
+            ("dirtAmount", "0.7"),
+        ],
+    },
+    Preset {
+        id: "m-plastic-old",
+        name: "Plastic, old",
+        color: "#d8cdaa",
+        fields: &[("metalness", 0.02), ("roughness", 0.6), ("wearAmount", 0.5), ("wearWidth", 2.0)],
+        extra: &[
+            ("wearBreakup", "0.2"),
+            ("wearColor", "#e8e2cc"),
+            ("wearMetalness", "0"),
+            ("wearRoughness", "0.25"),
+            ("dirtAmount", "0.6"),
+            ("dirtColor", "#6b5a3c"),
+        ],
+    },
 ];
 
-fn number(v: f64) -> Value {
+pub(super) fn number(v: f64) -> Value {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         json!(v as i64)
     } else {
@@ -354,26 +388,29 @@ pub fn starter_json() -> Vec<Value> {
     SET.get_or_init(|| STARTER.iter().map(Preset::to_json).collect()).clone()
 }
 
-/// How many starter rows the set had before it grew node graphs and the patterned materials.
-const PLAIN_STARTER_LEN: usize = 22;
+/// How many starter rows the set had before each time it grew: node graphs and patterned materials, then worn ones.
+const STARTER_LENS: [usize; 2] = [22, 33];
 
 /// The starter set as documents saved before it had node graphs hold it, still read as the starter set.
 fn plain_starter_json() -> Vec<Value> {
-    STARTER[..PLAIN_STARTER_LEN].iter().map(Preset::plain_json).collect()
+    STARTER[..STARTER_LENS[0]].iter().map(Preset::plain_json).collect()
 }
 
-/// The stored library was written since the patterned materials joined the starter set.
-fn has_whole_set(doc: &Doc) -> bool {
-    doc.get(SET_KEY).and_then(Value::as_u64).is_some_and(|n| n >= STARTER_SET.into())
+/// The starter set the stored library was written with, 1 for one from before the mark.
+fn set_of(doc: &Doc) -> usize {
+    doc.get(SET_KEY).and_then(Value::as_u64).map_or(1, |n| (n as usize).max(1))
 }
 
-/// A library saved before the patterned materials, holding every old starter id and none of the new ones, gains
-/// the new ones after its own entries, which stay as stored.
-fn with_new_starters(mut list: Vec<Value>) -> Vec<Value> {
-    let holds = |id: &str| list.iter().any(|m| id_of(m) == Some(id));
-    let (old, new) = STARTER.split_at(PLAIN_STARTER_LEN);
-    if old.iter().all(|p| holds(p.id)) && !new.iter().any(|p| holds(p.id)) {
-        list.extend_from_slice(&starter_json()[PLAIN_STARTER_LEN..]);
+/// A library written with starter set `set`, holding every starter id of then and none of a later set, gains the
+/// later ones after its own entries, which stay as stored.
+fn with_new_starters(mut list: Vec<Value>, set: usize) -> Vec<Value> {
+    for (i, len) in STARTER_LENS.iter().enumerate().skip(set - 1) {
+        let holds = |id: &str| list.iter().any(|m| id_of(m) == Some(id));
+        let until = STARTER_LENS.get(i + 1).copied().unwrap_or(STARTER.len());
+        let new = *len..until;
+        if STARTER[..*len].iter().all(|p| holds(p.id)) && !STARTER[new.clone()].iter().any(|p| holds(p.id)) {
+            list.extend_from_slice(&starter_json()[new]);
+        }
     }
     list
 }
@@ -400,7 +437,7 @@ fn unit(m: &Map<String, Value>, key: &str, default: f32) -> f32 {
     ranged(m, key, default, (0.0, 1.0))
 }
 
-fn ranged(m: &Map<String, Value>, key: &str, default: f32, (lo, hi): (f32, f32)) -> f32 {
+pub(super) fn ranged(m: &Map<String, Value>, key: &str, default: f32, (lo, hi): (f32, f32)) -> f32 {
     m.get(key).and_then(Value::as_f64).filter(|v| v.is_finite()).map_or(default, |v| (v as f32).clamp(lo, hi))
 }
 
@@ -476,7 +513,7 @@ pub fn finish_of(m: &Value) -> Option<Finish> {
         alpha,
         casts_light: m.get("castsLight").and_then(Value::as_bool).unwrap_or(true),
         dispersion: ranged(m, Field::Dispersion.key(), 0.0, Field::Dispersion.range()),
-        graph,
+        graph: super::wear::Wear::of(m).over(graph),
     })
 }
 
@@ -504,10 +541,8 @@ pub fn library(doc: Option<&Doc>) -> Vec<Value> {
     let list: Vec<Value> = held.into_iter().flatten().filter(|m| id_of(m).is_some()).cloned().collect();
     if list.is_empty() {
         starter_json()
-    } else if doc.is_some_and(has_whole_set) {
-        list
     } else {
-        with_new_starters(list)
+        with_new_starters(list, doc.map_or(1, set_of))
     }
 }
 
@@ -557,11 +592,9 @@ fn settle_library(doc: &mut Doc) {
         }
     }
     let worn = |k: &str| doc.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
-    let untouched = !has_whole_set(doc);
     let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| {
-        is_set(l, &starter_json())
-            || (untouched && is_set(l, &plain_starter_json()))
-            || is_set(l, &with_new_starters(plain_starter_json()))
+        let l = with_new_starters(l.clone(), set_of(doc));
+        is_set(&l, &starter_json()) || is_set(&l, &with_new_starters(plain_starter_json(), 1))
     });
     if default && !(worn(ASSIGN_KEY) || worn(FACE_KEY)) {
         doc.remove(LIBRARY_KEY);
@@ -575,8 +608,8 @@ fn library_mut(doc: &mut Doc) -> &mut Vec<Value> {
     let held = doc.get(LIBRARY_KEY).and_then(Value::as_array);
     if !held.is_some_and(|l| l.iter().any(|m| id_of(m).is_some())) {
         doc.insert(LIBRARY_KEY.into(), Value::Array(starter_json()));
-    } else if let Some(list) = held.filter(|_| !has_whole_set(doc)).cloned() {
-        let grown = with_new_starters(list);
+    } else if let Some(list) = held.cloned() {
+        let grown = with_new_starters(list, set_of(doc));
         doc.insert(LIBRARY_KEY.into(), Value::Array(grown));
     }
     doc.insert(SET_KEY.into(), json!(STARTER_SET));
@@ -1009,6 +1042,17 @@ fn entry_mut<'a>(doc: &'a mut Doc, material: &str) -> Result<&'a mut Map<String,
         m.insert(Field::Transmission.key().into(), number(1.0));
     }
     Ok(m)
+}
+
+/// Writes a key of the entry, None takes it off.
+pub(super) fn set_key(doc: &mut Doc, material: &str, key: &str, v: Option<Value>) -> Result<(), String> {
+    let m = entry_mut(doc, material)?;
+    match v {
+        Some(v) => m.insert(key.into(), v),
+        None => m.remove(key),
+    };
+    settle_library(doc);
+    Ok(())
 }
 
 /// RenderMaterials.vue set('color' | 'attenuationColor'): a first tint brings [`TINT_DEPTH`] when the entry has no

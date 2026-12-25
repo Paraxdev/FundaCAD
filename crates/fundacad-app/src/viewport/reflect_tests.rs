@@ -251,7 +251,7 @@ fn the_reflections_build_and_draw_on_every_backend() {
                 };
                 r.trace(&device, &queue, &mut encoder, &trace);
             }
-            studio.mirror(&queue, &mut encoder, &[0u8; 384], |_| {});
+            studio.mirror(&queue, &mut encoder, &[0u8; 384], |_, _| {}, |_, _| {});
             r.clear(&mut encoder, true, true);
             queue.submit(Some(encoder.finish()));
             device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");

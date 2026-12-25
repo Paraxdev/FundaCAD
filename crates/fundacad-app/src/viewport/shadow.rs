@@ -124,7 +124,7 @@ pub struct StudioGpu {
     key_bake: (wgpu::Buffer, wgpu::BindGroup),
     contact_bake: (wgpu::Buffer, wgpu::BindGroup),
     key_pipeline: wgpu::RenderPipeline,
-    contact_pipeline: wgpu::RenderPipeline,
+    contact_pipeline: [wgpu::RenderPipeline; 2],
     sky_bake: (wgpu::Buffer, wgpu::BindGroup),
     sky_pipeline: wgpu::RenderPipeline,
     body: wgpu::RenderPipeline,
@@ -132,6 +132,7 @@ pub struct StudioGpu {
     glass_light: wgpu::RenderPipeline,
     floor: wgpu::RenderPipeline,
     refract: super::refract::RefractGpu,
+    wear_map: super::wear_map::WearMap,
     /// None when FUNDACAD_REALTIME_AO=0, so a GPU that cannot draw its float buffers never builds them.
     ao: Option<super::ao::AoGpu>,
     ao_open: wgpu::TextureView,
@@ -498,31 +499,36 @@ impl StudioGpu {
             multiview_mask: None,
             cache: None,
         });
-        let contact_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("studio contact bake"),
-            layout: Some(&bake_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &bake_module,
-                entry_point: Some("vs_bake"),
-                compilation_options: Default::default(),
-                buffers: &positions,
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &bake_module,
-                entry_point: Some("fs_contact"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: maps,
-                    blend: Some(wgpu::BlendState { color: MAX, alpha: MAX }),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let contact = |write_mask| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("studio contact bake"),
+                layout: Some(&bake_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &bake_module,
+                    entry_point: Some("vs_bake"),
+                    compilation_options: Default::default(),
+                    buffers: &positions,
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &bake_module,
+                    entry_point: Some("fs_contact"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: maps,
+                        blend: Some(wgpu::BlendState { color: MAX, alpha: MAX }),
+                        write_mask,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        // The catcher takes glass for solid as the tracer's does, but its contact, the red channel, is a solid body's.
+        let contact_pipeline =
+            [contact(wgpu::ColorWrites::ALL), contact(wgpu::ColorWrites::ALL - wgpu::ColorWrites::RED)];
         let sky_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("studio sky bake"),
             entries: &[
@@ -675,19 +681,18 @@ impl StudioGpu {
             Some(wgpu::BlendState::ALPHA_BLENDING),
         );
 
-        let refract = super::refract::RefractGpu::new(
-            device,
-            super::refract::Shared {
-                module: &module,
-                main,
-                body,
-                studio: &layout,
-                body_buffers: &body_buffers,
-                format: targets.format,
-                depth: targets.depth,
-                samples: targets.samples,
-            },
-        );
+        let shared = super::refract::Shared {
+            module: &module,
+            main,
+            body,
+            studio: &layout,
+            body_buffers: &body_buffers,
+            format: targets.format,
+            depth: targets.depth,
+            samples: targets.samples,
+        };
+        let refract = super::refract::RefractGpu::new(device, shared);
+        let wear_map = super::wear_map::WearMap::new(device, shared);
 
         let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let no_map = square(device, "studio no key map", 1, MAP_DEPTH, wgpu::TextureUsages::TEXTURE_BINDING);
@@ -841,6 +846,7 @@ impl StudioGpu {
             glass_light,
             floor,
             refract,
+            wear_map,
             ao,
             ao_open,
             no_map,
@@ -1050,9 +1056,11 @@ impl StudioGpu {
                     color_attachments: &[target(&self.contact)],
                     ..Default::default()
                 });
-                pass.set_pipeline(&self.contact_pipeline);
+                pass.set_pipeline(&self.contact_pipeline[0]);
                 pass.set_bind_group(0, &self.contact_bake.1, &[]);
                 draw(&mut pass);
+                pass.set_pipeline(&self.contact_pipeline[1]);
+                draw_some(&mut pass, true);
             }
             let contact = glam::Mat4::from_cols_array_2d(&u.contact_view_proj);
             let sky = SkyBake {
@@ -1074,7 +1082,7 @@ impl StudioGpu {
         true
     }
 
-    /// Glass stays out of the lamp maps, as it does of the contact and sky bakes.
+    /// Glass stays out of the lamp maps.
     fn prepare_lamps(
         &mut self,
         device: &wgpu::Device,
@@ -1261,16 +1269,18 @@ impl StudioGpu {
         }
     }
 
-    /// The floor's mirror, drawn with `main` as the mirrored camera's group 0 bytes.
+    /// The floor's mirror, drawn with `main` as the mirrored camera's group 0 bytes. `ahead` encodes what it reads, that
+    /// group 0 given, `draw` is given the bodies' pipeline.
     pub fn mirror(
         &self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         main: &[u8],
-        draw: impl Fn(&mut wgpu::RenderPass<'_>),
+        ahead: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::BindGroup),
+        draw: impl Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline),
     ) {
         if let Some(r) = &self.reflect {
-            r.mirror(queue, encoder, main, &self.mirror_group, draw);
+            r.mirror(queue, encoder, main, &self.mirror_group, ahead, draw);
         }
     }
 
@@ -1334,6 +1344,14 @@ impl StudioGpu {
 
     pub fn glass_light(&self) -> &wgpu::RenderPipeline {
         &self.glass_light
+    }
+
+    pub fn wear_map(&self) -> &super::wear_map::WearMap {
+        &self.wear_map
+    }
+
+    pub fn wear_map_mut(&mut self) -> &mut super::wear_map::WearMap {
+        &mut self.wear_map
     }
 
     pub fn refract(&self) -> &super::refract::RefractGpu {

@@ -54,6 +54,8 @@ fn fxc_compiles(hlsl: &str, entry: &str, name: &str) {
     );
 }
 
+const ALL: Extras = Extras { rich: true, pictures: true, wear: true };
+
 #[test]
 fn the_software_kernels_compile_for_dx12_fxc() {
     let resolve = include_str!("../resolve.wgsl");
@@ -62,11 +64,22 @@ fn the_software_kernels_compile_for_dx12_fxc() {
     for (name, src, entry) in [
         ("trace", trace_source(Path::Software, false, Extras::default()), "main"),
         ("trace-rich", trace_source(Path::Software, false, RICH_ONLY), "main"),
-        ("trace-pictures", trace_source(Path::Software, false, Extras { rich: false, pictures: true }), "main"),
-        ("trace-both", trace_source(Path::Software, false, Extras { rich: true, pictures: true }), "main"),
+        (
+            "trace-pictures",
+            trace_source(Path::Software, false, Extras { rich: false, pictures: true, wear: false }),
+            "main",
+        ),
+        ("trace-both", trace_source(Path::Software, false, Extras { rich: true, pictures: true, wear: false }), "main"),
+        ("trace-worn", trace_source(Path::Software, false, Extras { wear: true, ..Extras::default() }), "main"),
+        ("trace-all", trace_source(Path::Software, false, ALL), "main"),
         ("photons", trace_source(Path::Software, false, Extras::default()), "photons"),
         ("cpu-trace", trace_source(Path::Software, true, RICH_ONLY), "main"),
-        ("cpu-pictures", trace_source(Path::Software, true, Extras { rich: true, pictures: true }), "main"),
+        (
+            "cpu-pictures",
+            trace_source(Path::Software, true, Extras { rich: true, pictures: true, wear: false }),
+            "main",
+        ),
+        ("cpu-all", trace_source(Path::Software, true, ALL), "main"),
         ("cpu-photons", trace_source(Path::Software, true, RICH_ONLY), "photons"),
         ("resolve", resolve.to_string(), "main"),
         ("glow", glow, "main_bloom"),
@@ -81,8 +94,9 @@ fn the_software_kernels_compile_for_dx12_fxc() {
 
 #[test]
 fn the_ray_query_kernel_writes_hlsl() {
-    for (rich, pictures) in [(false, false), (true, false), (false, true), (true, true)] {
-        let src = trace_source(Path::RayQuery, false, Extras { rich, pictures });
+    for bits in 0..8 {
+        let extras = Extras { rich: bits & 1 != 0, pictures: bits & 2 != 0, wear: bits & 4 != 0 };
+        let src = trace_source(Path::RayQuery, false, extras);
         assert!(to_hlsl(&src, hlsl::ShaderModel::V6_5).contains("RayQuery"));
     }
 }

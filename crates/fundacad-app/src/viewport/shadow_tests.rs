@@ -66,7 +66,7 @@ fn the_studio_shader_has_the_refracting_glass_and_both_fallback_passes() {
     assert!(names.contains(&"fs_studio_glass_tint"), "{names:?}");
     assert!(names.contains(&"fs_studio_glass_light"), "{names:?}");
     assert!(names.contains(&"fs_studio_glass"), "{names:?}");
-    assert!(names.contains(&"fs_glass_back"), "{names:?}");
+    assert!(names.contains(&"fs_glass_walk"), "{names:?}");
 }
 
 #[test]

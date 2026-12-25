@@ -10,26 +10,27 @@ mod tests;
 use super::look;
 use super::pictures::{self, Use};
 use super::shader_graph::{
-    self, Convert, Graph, Node, Param, Socket, AXES, CELL_FEATURES, CELL_METRICS, MATH_OPS, NOISE_DIMS, NOISE_KINDS,
-    OUTPUT, PRINCIPLED, PROJECTIONS, REPEATS, WAVE_PROFILES,
+    self, Convert, Graph, Node, Param, Socket, AXES, CELL_FEATURES, CELL_METRICS, EDGE_SIDES, MATH_OPS, NOISE_DIMS,
+    NOISE_KINDS, OUTPUT, PRINCIPLED, PROJECTIONS, REPEATS, WAVE_PROFILES,
 };
 
 /// The program's vec4s: a header, then two per instruction.
-pub const LEN: usize = 48;
-const MAX_OPS: usize = (LEN - 1) / 2;
+pub const LEN: usize = 66;
+/// What a graph may take of it, the rest is for the wear drawn over it, [`super::wear`].
+pub const MAX_OPS: usize = 23;
 const REGS: usize = 12;
 /// Where sinks write the value nothing reads.
 const SCRATCH: usize = REGS - 1;
 
-const CONST: f32 = 1.0;
-const NOISE: f32 = 2.0;
+pub const CONST: f32 = 1.0;
+pub const NOISE: f32 = 2.0;
 const VORONOI: f32 = 3.0;
 const WAVE: f32 = 4.0;
 const SCRATCHES: f32 = 5.0;
 const BRUSHED: f32 = 6.0;
 const FRESNEL: f32 = 7.0;
 const MIX: f32 = 8.0;
-const SEGMENT: f32 = 9.0;
+pub const SEGMENT: f32 = 9.0;
 const MATH: f32 = 10.0;
 const LUMINANCE: f32 = 11.0;
 const NOISE_KIND: f32 = 12.0;
@@ -38,14 +39,44 @@ const PICTURE: f32 = 14.0;
 const CHANNEL: f32 = 15.0;
 /// Every op code the compiler emits, each one graph.wgsl must interpret.
 #[cfg(test)]
-pub const CODES: [f32; 20] = [
-    CONST, NOISE, VORONOI, WAVE, SCRATCHES, BRUSHED, FRESNEL, MIX, SEGMENT, MATH, LUMINANCE, NOISE_KIND, CELLS,
-    PICTURE, CHANNEL, OUT_BASE, OUT_ROUGH, OUT_METAL, OUT_HEIGHT, OUT_NORMAL,
+pub const CODES: [f32; 25] = [
+    CONST,
+    NOISE,
+    VORONOI,
+    WAVE,
+    SCRATCHES,
+    BRUSHED,
+    FRESNEL,
+    MIX,
+    SEGMENT,
+    MATH,
+    LUMINANCE,
+    NOISE_KIND,
+    CELLS,
+    PICTURE,
+    CHANNEL,
+    OUT_BASE,
+    OUT_ROUGH,
+    OUT_METAL,
+    OUT_HEIGHT,
+    OUT_NORMAL,
+    EDGE,
+    OCCLUSION,
+    OVER,
+    OVER_FINISH,
+    NEAR,
 ];
 const OUT_BASE: f32 = 20.0;
 const OUT_ROUGH: f32 = 21.0;
 const OUT_METAL: f32 = 22.0;
 const OUT_HEIGHT: f32 = 23.0;
+pub const EDGE: f32 = fundacad_tracer::wear::OP_EDGE;
+pub const OCCLUSION: f32 = fundacad_tracer::wear::OP_OCCLUSION;
+/// A layer over the color, and over the roughness and metal, the sinks have set so far.
+pub const OVER: f32 = 42.0;
+pub const OVER_FINISH: f32 = 43.0;
+/// Ends the program where no edge is in reach.
+pub const NEAR: f32 = 44.0;
 const OUT_NORMAL: f32 = 24.0;
 /// A picture into the base color: its transparent parts keep the material's own.
 const SEE_THROUGH: f32 = 2.0;
@@ -404,6 +435,12 @@ impl<'a> Compiler<'a> {
             "scratches" => self.out(SCRATCHES, None, None, pat)?,
             "brushed" => self.out(BRUSHED, None, None, pat)?,
             "fresnel" => self.out(FRESNEL, None, None, [param(n, "power").max(0.01), 0.0, 0.0, 0.0])?,
+            "edge" => {
+                let side = EDGE_SIDES.iter().position(|o| *o == n.choice("side")).unwrap_or(0) as f32;
+                let a = self.input(n, "breakup")?;
+                self.out(EDGE, Some(a), None, [param(n, "width"), param(n, "softness"), side, 1.0])?
+            }
+            "occlusion" => self.out(OCCLUSION, None, None, [param(n, "reach"), 0.0, 0.0, 0.0])?,
             "rgb" => self.konst(colour(n, "color"))?,
             "value" => self.konst([param(n, "value"); 4])?,
             "ramp" => {
@@ -548,7 +585,7 @@ impl<'a> Compiler<'a> {
             }
             p.0[2 + 2 * i] = k;
         }
-        (self.ops.iter().any(|op| op.code >= OUT_BASE)).then_some(p)
+        (self.ops.iter().any(|op| (OUT_BASE..EDGE).contains(&op.code))).then_some(p)
     }
 }
 

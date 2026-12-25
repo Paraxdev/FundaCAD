@@ -39,6 +39,7 @@ mod drag_chip;
 pub(crate) mod dwell;
 mod edge_band;
 mod edge_drag;
+mod edge_rows;
 mod edge_sharp;
 mod edges;
 pub mod env_library;
@@ -59,6 +60,9 @@ mod gesture;
 mod gizmo;
 mod gizmo_joint;
 mod gizmo_revolve;
+#[cfg(test)]
+#[path = "glass_look_tests.rs"]
+mod glass_look_tests;
 #[cfg(test)]
 #[path = "leave_hover_tests.rs"]
 mod leave_hover_tests;
@@ -197,6 +201,8 @@ mod view_override;
 mod view_step;
 mod views;
 mod visible;
+pub mod wear;
+mod wear_map;
 mod wire;
 
 pub use sketching::install as install_sketch;

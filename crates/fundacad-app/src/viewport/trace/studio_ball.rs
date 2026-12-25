@@ -36,10 +36,62 @@ pub const ENV_INTENSITY: f32 = 0.03;
 pub const BOUNCES: u32 = 12;
 
 const BALL_KEY: &str = "studio-ball";
+/// What a material that reads edges is shown on, a ball has none.
+const BOX_KEY: &str = "studio-box";
+const BOX_HALF: [f32; 3] = [7.6, 7.6, 7.6];
+const BOX_ROUND: f32 = 0.8;
+const BOX_TURN: f32 = 0.6;
 const SWEEP_KEY: &str = "studio-sweep";
 
 pub fn ball() -> Mesh {
     selfcheck::sphere(RADIUS, 64, 32)
+}
+
+/// A box about the origin with every edge and corner rounded by `r`, each flat, round and corner a face.
+pub fn soft_box(half: [f32; 3], r: f32) -> Mesh {
+    const N: usize = 6;
+    let quarter = |i: usize| i as f32 / N as f32 * FRAC_PI_2;
+    let columns: Vec<_> = (0..4).flat_map(|q| (0..=N).map(move |i| (q, i))).collect();
+    let rows: Vec<(f32, [f32; 2])> = (0..=N)
+        .map(|i| (-1.0, [quarter(i).sin(), -quarter(i).cos()]))
+        .chain((0..=N).map(|i| (1.0, [quarter(i).cos(), quarter(i).sin()])))
+        .collect();
+    let turn = |[x, y]: [f32; 2], q: usize| (0..q).fold([x, y], |[x, y], _| [-y, x]);
+    let corner = |(q, i): (usize, usize), (up, [out, z]): (f32, [f32; 2])| {
+        let ([sx, sy], [nx, ny]) = (turn([1.0, 1.0], q), turn([quarter(i).cos() * out, quarter(i).sin() * out], q));
+        let (s, n) = ([sx, sy, up], [nx, ny, z]);
+        ([0, 1, 2].map(|k| s[k] * (half[k] - r) + n[k] * r), n)
+    };
+    let mut m = Mesh::default();
+    let mut quad = |c: [([f32; 3], [f32; 3]); 4], face: u32| {
+        for t in [[0, 1, 2], [0, 2, 3]] {
+            let [a, b, d] = t.map(|k| c[k].0);
+            if cross(sub(b, a), sub(d, a)).iter().any(|v| v.abs() > 1e-6) {
+                for k in t {
+                    m.indices.push(m.positions.len() as u32);
+                    m.positions.push(c[k].0);
+                    m.normals.push(c[k].1);
+                }
+                m.faces.push(face);
+            }
+        }
+    };
+    for (c, (q, i)) in columns.iter().enumerate() {
+        let next = columns[(c + 1) % columns.len()];
+        for (v, w) in rows.windows(2).enumerate() {
+            let band = v.cmp(&N) as i32 + 1;
+            let face = (q * 2 + usize::from(*i == N)) as u32 * 3 + band as u32;
+            quad([corner((*q, *i), w[0]), corner(next, w[0]), corner(next, w[1]), corner((*q, *i), w[1])], face);
+        }
+    }
+    for (end, face) in [(rows[2 * N + 1], 24), (rows[0], 25)] {
+        let mut c = [0, 1, 2, 3].map(|q| corner((q, 0), end));
+        if end.0 < 0.0 {
+            c.reverse();
+        }
+        quad(c, face);
+    }
+    m
 }
 
 /// Every floor cell is its own quad, so neighbouring vertex colours never blend across a cell edge.
@@ -136,14 +188,16 @@ pub fn floor_material() -> PageMaterial {
 }
 
 pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
+    let (key, matrix) = if fundacad_tracer::wear::reach(&m.graph) == [0.0; 2] {
+        (BALL_KEY, at(CENTRE))
+    } else {
+        let (s, c) = BOX_TURN.sin_cos();
+        let mut turned = at([CENTRE[0], CENTRE[1], BOX_HALF[2]]);
+        (turned[0], turned[1], turned[4], turned[5]) = (c, s, -s, c);
+        (BOX_KEY, turned)
+    };
     vec![
-        BodyDesc {
-            id: BALL_KEY.into(),
-            key: BALL_KEY.into(),
-            matrix: at(CENTRE),
-            materials: vec![m],
-            ..Default::default()
-        },
+        BodyDesc { id: BALL_KEY.into(), key: key.into(), matrix, materials: vec![m], ..Default::default() },
         BodyDesc {
             id: SWEEP_KEY.into(),
             key: SWEEP_KEY.into(),
@@ -154,7 +208,7 @@ pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
     ]
 }
 
-/// Sets up `t` to trace `m` on the ball; the meshes are only sent the first time.
+/// Sets up `t` to trace `m` on the ball or the box; the meshes are only sent the first time.
 pub fn stage(t: &mut Tracer, m: PageMaterial, (w, h): (u32, u32)) {
     t.set_environment(Some(environment()));
     t.set_look(look());
@@ -162,7 +216,12 @@ pub fn stage(t: &mut Tracer, m: PageMaterial, (w, h): (u32, u32)) {
     t.resize(w, h);
     t.set_pictures(&crate::viewport::pictures::atlas(std::iter::once(m.graph.as_slice())));
     for key in t.set_bodies(bodies(m)) {
-        t.add_mesh(&key, if key == BALL_KEY { ball() } else { sweep() });
+        let mesh = match key.as_str() {
+            BALL_KEY => ball(),
+            BOX_KEY => soft_box(BOX_HALF, BOX_ROUND),
+            _ => sweep(),
+        };
+        t.add_mesh(&key, mesh);
     }
     t.apply();
 }

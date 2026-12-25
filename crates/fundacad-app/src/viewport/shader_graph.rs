@@ -105,6 +105,8 @@ pub const CELL_METRICS: [&str; 3] = ["straight", "block", "axis"];
 pub const CELL_FEATURES: [&str; 4] = ["nearest", "second", "edge", "smooth"];
 /// The wave's shapes: straight bands, or rings around the grain axis that show on its end faces too.
 pub const WAVE_PROFILES: [&str; 2] = ["bands", "rings"];
+/// The edges an Edge node measures to: sharp or slightly rounded ones, or the corners two faces meet in.
+pub const EDGE_SIDES: [&str; 2] = ["outer", "inner"];
 const PATTERN: &[(&str, Param)] = &[
     ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
     ("angle", Param::Float { lo: 0.0, hi: 3.15, default: 0.0 }),
@@ -138,7 +140,7 @@ const PICTURE: &[(&str, Param)] = &[
 ];
 const STOPS: &str = "0:#000000;1:#ffffff";
 
-pub const SPECS: [Spec; 16] = [
+pub const SPECS: [Spec; 18] = [
     Spec {
         kind: PRINCIPLED,
         group: "surface",
@@ -196,6 +198,24 @@ pub const SPECS: [Spec; 16] = [
         outputs: &[("value", Socket::Float)],
         inputs: &[],
         params: &[("power", Param::Float { lo: 0.1, hi: 10.0, default: 5.0 })],
+    },
+    Spec {
+        kind: "edge",
+        group: "edges",
+        outputs: &[("value", Socket::Float)],
+        inputs: &[float("breakup", 0.0, 1.0, 1.0)],
+        params: &[
+            ("side", Param::Choice(&EDGE_SIDES)),
+            ("width", Param::Float { lo: 0.1, hi: 20.0, default: 1.0 }),
+            ("softness", Param::Float { lo: 0.0, hi: 1.0, default: 0.5 }),
+        ],
+    },
+    Spec {
+        kind: "occlusion",
+        group: "edges",
+        outputs: &[("value", Socket::Float)],
+        inputs: &[],
+        params: &[("reach", Param::Float { lo: 0.1, hi: 50.0, default: 5.0 })],
     },
     Spec {
         kind: "colorramp",

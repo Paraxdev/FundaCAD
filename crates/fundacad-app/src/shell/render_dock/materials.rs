@@ -24,6 +24,8 @@ pub(super) mod mat_state;
 mod mat_target;
 #[path = "mat_tiles.rs"]
 pub(super) mod mat_tiles;
+#[path = "mat_wear.rs"]
+mod mat_wear;
 
 use std::collections::{HashMap, HashSet};
 

@@ -426,6 +426,30 @@ fn the_paint_for_view_reads_the_assignments_and_skips_what_it_cannot_place() {
     assert!(held["body1"].faces.is_empty() && !held.contains_key("body3"), "{held:?}");
 }
 
+#[test]
+fn wear_and_the_edge_nodes_are_stored_and_wrong_ones_are_said() {
+    let mut doc = new_document();
+    let graph = |port: &str| {
+        json!({"nodes": [
+            {"id": "n", "type": "noise"},
+            {"id": "e", "type": "edge", "params": {"side": "inner", "width": 2}, "in": {port: "n"}},
+            {"id": "a", "type": "occlusion", "params": {"reach": 8}},
+            {"id": "m", "type": "mix", "in": {"a": "e", "b": "a"}},
+            {"id": "o", "type": "output", "in": {"roughness": "m"}}
+        ], "output": "o"})
+    };
+    let wear = json!({"name": "Worn", "color": "#3f6b52", "wearAmount": 1.4, "wearWidth": 1, "wearColor": "#8F959B",
+        "dirtAmount": 0.3, "surfaceGraph": graph("breakup")});
+    let out = set(&mut doc, &args(wear)).unwrap();
+    assert_eq!(out.material["surfaceGraph"]["nodes"].as_array().unwrap().len(), 5);
+    assert!(out.notes.iter().any(|n| n.contains("wearAmount")), "{:?}", out.notes);
+    let m = &out.material;
+    assert_eq!((&m["wearAmount"], &m["wearColor"], &m["dirtAmount"]), (&json!(1), &json!("#8f959b"), &json!(0.3)));
+    assert!(m.get("wearWidth").is_none(), "a value at its default is left out");
+    let e = set(&mut doc, &args(json!({"name": "B", "surfaceGraph": graph("height")}))).unwrap_err().0;
+    assert!(e.contains("height"), "{e}");
+}
+
 fn pictured(params: Value, links: Value) -> Result<(), String> {
     let graph = json!({"nodes": [
         {"id": "pic", "type": "picture", "params": params},

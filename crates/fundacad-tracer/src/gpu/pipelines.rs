@@ -9,23 +9,25 @@ pub(super) struct Extras {
     pub rich: bool,
     /// A Picture node.
     pub pictures: bool,
+    /// Worn edges or dirty corners.
+    pub wear: bool,
 }
 
 /// How many trace kernels there are, one per `Extras`.
-pub const KERNELS: usize = 4;
+pub const KERNELS: usize = 8;
 
 impl Extras {
     pub(super) fn index(self) -> usize {
-        self.rich as usize | (self.pictures as usize) << 1
+        self.rich as usize | (self.pictures as usize) << 1 | (self.wear as usize) << 2
     }
 
     fn at(index: usize) -> Extras {
-        Extras { rich: index & 1 != 0, pictures: index & 2 != 0 }
+        Extras { rich: index & 1 != 0, pictures: index & 2 != 0, wear: index & 4 != 0 }
     }
 }
 
 #[cfg(test)]
-const RICH_ONLY: Extras = Extras { rich: true, pictures: false };
+const RICH_ONLY: Extras = Extras { rich: true, pictures: false, wear: false };
 
 pub(super) struct Pipelines {
     trace: wgpu::ComputePipeline,
@@ -66,7 +68,7 @@ pub(super) fn trace_source(path: Path, cpu: bool, extras: Extras) -> String {
         crate::caustics::REGIONS,
         body,
         include_str!("../photon.wgsl"),
-        if extras.pictures { graph_with_pictures() } else { crate::GRAPH_PLAIN_WGSL.to_string() },
+        edges(if extras.pictures { graph_with_pictures() } else { crate::GRAPH_PLAIN_WGSL.to_string() }, extras.wear),
         crate::FILM_WGSL
     )
 }
@@ -75,8 +77,18 @@ fn graph_with_pictures() -> String {
     format!("{}\n{}", crate::GRAPH_WGSL, include_str!("../picture_foot.wgsl"))
 }
 
+fn edges(graph: String, on: bool) -> String {
+    if on {
+        graph
+    } else {
+        graph.replace(EDGES_ON, EDGES_OFF)
+    }
+}
+
 const TRACE: &str = include_str!("../trace.wgsl");
 const BLUE_DIMS: &str = "const BLUE_DIMS = 12u;";
+const EDGES_ON: &str = "const G_EDGES: bool = true;";
+const EDGES_OFF: &str = "const G_EDGES: bool = false;";
 const RICH: &str = "const RICH = true;";
 
 impl Pipelines {
@@ -85,7 +97,7 @@ impl Pipelines {
         let e = bindings::entry;
         let trace_bgl = bindings::trace_layout(device, path);
         // A software adapter compiles for a minute, once at the warm up, so its first kernel has the rough glass too.
-        let extras = Extras { rich: cpu, pictures: false };
+        let extras = Extras { rich: cpu, ..Extras::default() };
         let src = trace_source(path, cpu, extras);
         let trace = pipeline(device, &trace_bgl, &src, "tracer-trace");
         let photons = pipeline_at(device, &trace_bgl, &src, "tracer-photons", "photons");
@@ -183,6 +195,27 @@ fn the_plain_kernel_leaves_the_rough_glass_samples_out() {
     assert!(trace_source(Path::Software, false, RICH_ONLY).contains(RICH));
     assert!(trace_source(Path::Software, false, Extras::default()).contains("const RICH = false;"));
     assert!(!trace_source(Path::Software, false, Extras::default()).contains(RICH));
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_wearing_kernel_holds_the_edge_code() {
+    for pictures in [false, true] {
+        let of = |wear| trace_source(Path::RayQuery, false, Extras { pictures, wear, rich: false });
+        let (off, on) = (of(false), of(true));
+        assert!(off.contains(EDGES_OFF) && !off.contains(EDGES_ON));
+        assert!(on.contains(EDGES_ON) && !on.contains(EDGES_OFF));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn every_kernel_has_a_place_of_its_own() {
+    for i in 0..KERNELS {
+        assert_eq!(Extras::at(i).index(), i);
+    }
+    let all = Extras { rich: true, pictures: true, wear: true };
+    assert_eq!(Extras::at(KERNELS - 1), all);
 }
 
 #[cfg(test)]

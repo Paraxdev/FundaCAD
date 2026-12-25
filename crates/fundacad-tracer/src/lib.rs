@@ -19,6 +19,7 @@ pub use gpu::pictures_entry;
 pub mod pictures;
 pub mod scene;
 pub mod selfcheck;
+pub mod wear;
 pub mod wire;
 
 /// The material graph interpreter, which the viewport's studio shader shares.

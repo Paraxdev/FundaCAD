@@ -79,8 +79,8 @@ impl Floor {
 }
 
 /// The sky bake's directions and steps along each, shadow.wgsl SKY_DIRS and SKY_STEPS.
-pub const SKY_DIRS: usize = 16;
-pub const SKY_STEPS: usize = 8;
+pub const SKY_DIRS: usize = 32;
+pub const SKY_STEPS: usize = 24;
 /// The side of the baked floor sky map.
 pub const SKY_MAP: u32 = 128;
 

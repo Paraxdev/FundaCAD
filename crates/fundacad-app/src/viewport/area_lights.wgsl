@@ -110,6 +110,10 @@ fn area_lamp(i: i32, world: vec3<f32>, lt: Ltc, diffuse: vec3<f32>) -> vec4<f32>
 }
 
 // The glowing bodies' boxes, unshadowed.
+fn emitters_on() -> bool {
+  return area.info.y > 0.5;
+}
+
 fn emitters_light(world: vec3<f32>, lt: Ltc, diffuse: vec3<f32>) -> vec3<f32> {
   var c = vec3<f32>(0.0);
   for (var k = 0; k < i32(area.info.y); k++) {

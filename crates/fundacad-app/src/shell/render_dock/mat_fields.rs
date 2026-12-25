@@ -7,9 +7,10 @@ use gpui::*;
 use serde_json::Value;
 
 use super::material::{self, Colour, Finish, TINT_DEPTH_RANGE};
-use super::{mat_state, set_colour};
+use super::{mat_state, mat_wear, set_colour};
 use crate::i18n::t as t_;
 use crate::motion::{self, Paint, Transition};
+use crate::shell::render_dock::custom_env::own_step;
 use crate::shell::render_dock::{
     hint, shader_editor, slider, slider_frac, slider_value, value_field, Shell, CONTROL_R,
 };
@@ -18,7 +19,7 @@ use crate::ui::colour_picker::ColourPicker;
 use crate::ui::tokens::focus_inset;
 use crate::ui::{icon, text, tooltip};
 use crate::viewport::shader_graph::{self, Graph, Section, Socket, Store};
-use crate::viewport::shader_guide;
+use crate::viewport::{shader_guide, Viewport};
 
 /// The height of every small control in a row, and the width of the square ones.
 pub(super) const BOX: f32 = 26.;
@@ -110,8 +111,9 @@ pub(super) fn grid(
         .children(value)
 }
 
-pub(super) fn slide(t: &Theme, id: &'static str, frac: f32, set: Setter) -> AnyElement {
-    div().px(px(KNOB)).child(slider(t, id, frac, Some(set))).into_any_element()
+/// A slider each drag of which is an undo step of its own.
+pub(super) fn slide(t: &Theme, vp: &Entity<Viewport>, id: &'static str, frac: f32, set: Setter) -> AnyElement {
+    div().px(px(KNOB)).child(own_step(vp, slider(t, id, frac, Some(set)))).into_any_element()
 }
 
 /// A color's swatch with its hex beside it.
@@ -122,6 +124,66 @@ pub(super) fn swatch(t: &Theme, picker: ColourPicker, rgb: u32) -> Div {
         .gap(px(S_2))
         .child(picker)
         .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{rgb:06x}")))
+}
+
+/// The title of a section, a click on which folds or opens the rows under it.
+pub(super) struct Fold {
+    pub key: &'static str,
+    pub title: String,
+    /// What it says of itself while folded.
+    pub summary: String,
+    /// It does something to the material.
+    pub live: bool,
+}
+
+impl Fold {
+    pub(super) fn draw(self, t: &Theme, cx: &App, rows: impl FnOnce() -> Vec<AnyElement>) -> AnyElement {
+        let Fold { key, title, summary, live } = self;
+        let open = mat_state::is_open(key, live, cx);
+        let (name, ring) = (format!("rd-sec-{key}"), t.accent);
+        let title_name = format!("{name}-title");
+        let id = SharedString::from(name.clone());
+        let head = text(t, FS_SMALL)
+            .id(id.clone())
+            .debug_selector(move || name)
+            .tab_index(0)
+            .border_1()
+            .border_color(crate::theme::Rgb::TRANSPARENT)
+            .focus_visible(move |s| s.border_color(ring))
+            .h(px(HEAD_H))
+            .mx(px(-S_1))
+            .px(px(S_1))
+            .flex()
+            .items_center()
+            .gap(px(S_1))
+            .rounded(px(CONTROL_R))
+            .squircle()
+            .cursor_pointer()
+            .child(icon(if open { "caretDown" } else { "caretRight" }, 12., t.text_mute))
+            .child(
+                div()
+                    .debug_selector(move || title_name)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(W_SEMIBOLD)
+                    .text_color(if live || open { t.text } else { t.text_dim })
+                    .child(title),
+            )
+            .when(!open, |d| {
+                let words = text(t, FS_MICRO).flex_none().max_w(px(SUMMARY_W)).truncate().text_color(t.text_mute);
+                d.child(words.child(summary))
+            })
+            .on_click(move |_, _, cx| mat_state::set_open(key, !open, cx));
+        let head = motion::hover_wash(id, head, motion::Wash::bg(t.hover_wash));
+        let rows = open.then(|| div().flex().flex_col().pb(px(S_2)).children(rows()));
+        div()
+            .py(px(S_1 / 2.))
+            .when(key != shader_graph::SECTIONS[0].key, |d| d.border_t_1().border_color(t.line))
+            .child(head)
+            .children(rows)
+            .into_any_element()
+    }
 }
 
 /// What a folded section says about itself.
@@ -167,58 +229,13 @@ impl Shell {
             .flex()
             .flex_col()
             .children(shader_graph::SECTIONS.iter().map(|s| self.section_of(t, s, &e, cx)))
+            .children(mat_wear::section(t, &self.viewport, m, cx))
             .children(shader_editor::not_drawn(&e.graph).map(|line| hint(t, line).mt(px(S_2))))
     }
 
     fn section_of(&self, t: &Theme, s: &'static Section, e: &Edited, cx: &App) -> AnyElement {
-        let live = live(s, e);
-        let open = mat_state::is_open(s.key, live, cx);
-        let title = title_of(s);
-        let (name, ring) = (format!("rd-sec-{}", s.key), t.accent);
-        let title_name = format!("{name}-title");
-        let id = SharedString::from(name.clone());
-        let head = text(t, FS_SMALL)
-            .id(id.clone())
-            .debug_selector(move || name)
-            .tab_index(0)
-            .border_1()
-            .border_color(crate::theme::Rgb::TRANSPARENT)
-            .focus_visible(move |s| s.border_color(ring))
-            .h(px(HEAD_H))
-            .mx(px(-S_1))
-            .px(px(S_1))
-            .flex()
-            .items_center()
-            .gap(px(S_1))
-            .rounded(px(CONTROL_R))
-            .squircle()
-            .cursor_pointer()
-            .child(icon(if open { "caretDown" } else { "caretRight" }, 12., t.text_mute))
-            .child(
-                div()
-                    .debug_selector(move || title_name)
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(W_SEMIBOLD)
-                    .text_color(if live || open { t.text } else { t.text_dim })
-                    .child(title),
-            )
-            .when(!open, |d| {
-                let words = text(t, FS_MICRO).flex_none().max_w(px(SUMMARY_W)).truncate().text_color(t.text_mute);
-                d.child(words.child(summary(s, e)))
-            })
-            .on_click(move |_, _, cx| mat_state::set_open(s.key, !open, cx));
-        let head = motion::hover_wash(id, head, motion::Wash::bg(t.hover_wash));
-        let rows = open.then(|| {
-            div().flex().flex_col().pb(px(S_2)).children(s.inputs.iter().map(|i| self.input_row(t, s, i, e, cx)))
-        });
-        div()
-            .py(px(S_1 / 2.))
-            .when(s.key != shader_graph::SECTIONS[0].key, |d| d.border_t_1().border_color(t.line))
-            .child(head)
-            .children(rows)
-            .into_any_element()
+        let fold = Fold { key: s.key, title: title_of(s), summary: summary(s, e), live: live(s, e) };
+        fold.draw(t, cx, || s.inputs.iter().map(|i| self.input_row(t, s, i, e, cx)).collect())
     }
 
     fn input_row(
@@ -282,7 +299,10 @@ impl Shell {
                     _ => format!("{now:.2}"),
                 };
                 let value = self.value_field(t, (&e.id, &e.bsdf, key), (lo, hi), now, readout, held, cx);
-                (slide(t, static_id(format!("rd-mat-{key}")), slider_frac(lo, hi, now), set), Some(value))
+                (
+                    slide(t, &self.viewport, static_id(format!("rd-mat-{key}")), slider_frac(lo, hi, now), set),
+                    Some(value),
+                )
             }
             (Socket::Color, Some(Store::Colour(which))) => {
                 let now = match which {
@@ -321,29 +341,44 @@ impl Shell {
         held: Option<&'static str>,
         cx: &App,
     ) -> AnyElement {
-        let id = format!("rd-val-{node}-{key}");
         let (vp, mid, nid, k) = (self.viewport.clone(), material.to_string(), node.to_string(), key.to_string());
-        let (field_id, name, ring) = (id.clone(), format!("rd-val-{key}"), t.accent);
-        value_field::field(t, 1.0, &id, shown, (VALUE_W, BOX), cx)
-            .debug_selector(move || name)
-            .squircle()
-            .tab_index(0)
-            .focus_visible(move |s| s.border_color(ring))
-            .on_click(move |_, _, cx| {
-                let (vp, mid, nid, k) = (vp.clone(), mid.clone(), nid.clone(), k.clone());
-                let commit = Rc::new(move |v, cx: &mut App| {
-                    if let Some(section) = held {
-                        mat_state::hold_open(section, cx);
-                    }
-                    shader_editor::set_typed(&vp, &mid, &nid, &k, v, cx)
-                });
-                let entry = value_field::Entry::new(field_id.clone(), format!("{now:.2}"), range, commit).tab_goes_on();
-                if !value_field::is_active(cx, &field_id) {
-                    value_field::begin(entry, cx);
-                }
-            })
-            .into_any_element()
+        let commit = Rc::new(move |v, cx: &mut App| {
+            if let Some(section) = held {
+                mat_state::hold_open(section, cx);
+            }
+            shader_editor::set_typed(&vp, &mid, &nid, &k, v, cx)
+        });
+        value_box(t, format!("rd-val-{node}-{key}"), format!("rd-val-{key}"), range, now, shown, commit, cx)
     }
+}
+
+type Commit = Rc<dyn Fn(f32, &mut App)>;
+
+/// The field a value is typed into.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn value_box(
+    t: &Theme,
+    id: String,
+    name: String,
+    range: (f32, f32),
+    now: f32,
+    shown: String,
+    commit: Commit,
+    cx: &App,
+) -> AnyElement {
+    let ring = t.accent;
+    value_field::field(t, 1.0, &id, shown, (VALUE_W, BOX), cx)
+        .debug_selector(move || name)
+        .squircle()
+        .tab_index(0)
+        .focus_visible(move |s| s.border_color(ring))
+        .on_click(move |_, _, cx| {
+            if !value_field::is_active(cx, &id) {
+                let entry = value_field::Entry::new(id.clone(), format!("{now:.2}"), range, commit.clone());
+                value_field::begin(entry.tab_goes_on(), cx);
+            }
+        })
+        .into_any_element()
 }
 
 /// Slider ids are static, these few (input times param) are made once.

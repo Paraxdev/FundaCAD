@@ -13,7 +13,7 @@ mod on {
 
     use gpui_wgpu::wgpu;
 
-    const MOST: u32 = 256;
+    const MOST: u32 = 512;
 
     struct Marks {
         set: wgpu::QuerySet,

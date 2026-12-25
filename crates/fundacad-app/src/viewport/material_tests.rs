@@ -8,7 +8,7 @@ fn doc() -> Doc {
 #[test]
 fn the_starter_set_is_fundacad_1s_in_its_order_and_normal_form() {
     let ids: Vec<_> = STARTER.iter().map(|p| p.id).collect();
-    assert_eq!(ids.len(), 33);
+    assert_eq!(ids.len(), 36);
     assert_eq!((ids[0], ids[7], ids[18]), ("m-aluminium", "m-carpaint", "m-emitter"));
     let unique: std::collections::HashSet<_> = ids.iter().collect();
     assert_eq!(unique.len(), ids.len());
@@ -750,7 +750,7 @@ fn plain_starter() -> Vec<Value> {
     STARTER[..22].iter().map(Preset::plain_json).collect()
 }
 
-/// The eleven patterned materials as the starter set appends them.
+/// The patterned and the worn materials as the starter set appends them.
 fn new_starters() -> Vec<Value> {
     starter_json()[22..].to_vec()
 }
@@ -831,7 +831,7 @@ fn deleting_every_patterned_starter_keeps_them_deleted() {
         if let Some(l) = stored {
             d.insert(LIBRARY_KEY.into(), Value::Array(l));
         }
-        assert_eq!(library(Some(&d)).len(), 33);
+        assert_eq!(library(Some(&d)).len(), 36);
         remove(&mut d, &gone);
         assert_eq!(library(Some(&d)), kept);
         assign(&mut d, &["b7".into()], Some("m-gold"));
@@ -851,9 +851,42 @@ fn the_starter_set_mark_leaves_with_the_library() {
     let mut d = doc();
     let clean = d.clone();
     assign(&mut d, &["b2".into()], Some("m-gold"));
-    assert_eq!(d["materialsSet"], json!(2));
+    assert_eq!(d["materialsSet"], json!(3));
     assign(&mut d, &["b2".into()], None);
     assert_eq!(d, clean);
+}
+
+#[test]
+fn a_library_saved_with_the_patterned_set_gains_only_the_worn_materials() {
+    let saved = |list: &[Value]| {
+        let mut d = doc();
+        d.insert(LIBRARY_KEY.into(), Value::Array(list.to_vec()));
+        d.insert("materialsSet".into(), json!(2));
+        d.insert(ASSIGN_KEY.into(), json!({"b7": "m-gold"}));
+        d
+    };
+    let mut d = saved(&starter_json()[..33]);
+    assert_eq!(library(Some(&d)), starter_json());
+    remove(&mut d, &["m-brass-used".into()]);
+    let kept = library(Some(&d));
+    assert_eq!((kept.len(), d["materialsSet"].clone()), (35, json!(3)));
+    assign(&mut d, &["b9".into()], Some("m-oak"));
+    assert_eq!(library(Some(&d)), kept, "a removed worn material stays removed");
+    // The patterned ones were deleted before, they do not come back.
+    let d = saved(&starter_json()[..22]);
+    assert_eq!(library(Some(&d)), starter_json()[..22]);
+}
+
+#[test]
+fn the_worn_starters_wear_at_the_edges_and_hold_dirt_in_the_corners() {
+    for p in &STARTER[33..] {
+        let f = finish_of(&p.to_json()).unwrap();
+        let [outer, inner] = fundacad_tracer::wear::reach(f.graph.used());
+        assert!(outer > 0.0 && inner > 0.0, "{}", p.id);
+    }
+    assert!(STARTER[..33]
+        .iter()
+        .all(|p| { fundacad_tracer::wear::reach(finish_of(&p.to_json()).unwrap().graph.used()) == [0.0; 2] }));
 }
 
 #[test]

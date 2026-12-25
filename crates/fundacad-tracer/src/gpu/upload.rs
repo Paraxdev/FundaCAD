@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::material::{pack_material, tri_slots, GpuMaterial, PageMaterial, FLAG_SOLID};
-use crate::scene::{pack_inst, GpuInst, Mesh, INST_EMITTERS};
+use crate::scene::{pack_inst, BodyDesc, GpuInst, Mesh, INST_EMITTERS};
+use crate::wear;
 
 use super::accel::GpuBlas;
 use super::pipelines::Extras;
@@ -17,13 +18,14 @@ pub(super) struct Emitters {
     pub(super) total: f32,
 }
 
-/// A material's place, its program and the box its pictures are projected from.
-type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2]);
+/// A material's place, its program, the box its pictures are projected from and where its body's edges start.
+type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2], Option<u32>);
 
 /// The graph programs after the materials, a material's ten rows at a time, each material told where its own starts.
 /// A program is stored per body, with the box its pictures are projected from.
 fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
-    for (at, program, [lo, hi]) in graphs {
+    for (at, program, [lo, hi], edges) in graphs {
+        let [outer, inner] = edges.map_or([0.0; 2], |_| wear::reach(program));
         let mut program = program.to_vec();
         for k in 0..3 {
             program[0][k + 1] = 0.5 * (lo[k] + hi[k]);
@@ -46,13 +48,18 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
                 graph: r[9],
             });
         }
-        mats[*at].graph = [f32::from_bits(first), 1.0, 0.0, 0.0];
+        mats[*at].graph = [f32::from_bits(first), 1.0 + edges.unwrap_or(0) as f32, outer, inner];
     }
 }
 
 /// Whether a graph program has a Picture op: after its header each instruction's first row starts with its op.
 fn shows_picture(program: &[[f32; 4]]) -> bool {
     program.iter().skip(1).step_by(2).any(|r| r[0] == crate::GRAPH_PICTURE_OP)
+}
+
+/// Whether a material measures to the edges of its body.
+fn wears(m: &PageMaterial) -> bool {
+    wear::reach(&m.graph) != [0.0; 2]
 }
 
 fn extras_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> Extras {
@@ -63,6 +70,7 @@ fn extras_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> Extras {
         packed.graph[1] = if m.graph.is_empty() { 0.0 } else { 1.0 };
         e.rich |= packed.rich();
         e.pictures |= shows_picture(&m.graph);
+        e.wear |= wears(m);
     }
     e
 }
@@ -147,13 +155,30 @@ pub(super) struct Shading {
     pub(super) order: wgpu::Buffer,
     /// vertex base, index base, triangle base, node base per mesh key
     pub(super) offsets: HashMap<String, [u32; 4]>,
+    /// Where the edges of each mesh whose material wears start in `pos`, ahead of the vertices.
+    pub(super) worn: BTreeMap<String, u32>,
 }
 
 impl Tracer {
+    /// The meshes of the bodies whose material measures to their edges.
+    pub(super) fn wearing(&self) -> BTreeSet<String> {
+        let wears = |b: &BodyDesc| b.materials.iter().any(wears);
+        self.scene.instances().iter().filter(|i| wears(i.body)).map(|i| i.body.key.clone()).collect()
+    }
+
     pub(super) fn upload_geometry(&mut self) {
         let (mut pos, mut nrm, mut idx, mut slots, mut cols, mut nodes, mut order) =
             (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
         let mut offsets = HashMap::new();
+        let mut worn = BTreeMap::new();
+        for key in self.wearing() {
+            let Some(m) = self.scene.mesh(&key) else { continue };
+            let rows = wear::field(m);
+            worn.insert(key, (pos.len() / 4) as u32);
+            pos.extend(rows.into_iter().flatten());
+            nrm.resize(pos.len(), 0.0);
+            cols.resize(pos.len() / 4, u32::MAX);
+        }
         for (key, m, blas) in self.scene.meshes() {
             let vb = (pos.len() / 4) as u32;
             let ib = idx.len() as u32;
@@ -202,6 +227,7 @@ impl Tracer {
             nodes: buffer(d, q, bytes(&nodes), u),
             order: buffer(d, q, bytes(&order), u),
             offsets,
+            worn,
         };
         self.bind = None;
     }
@@ -258,6 +284,7 @@ impl Tracer {
             }
             rows.push(row);
             let at = mats.len();
+            let edges = self.shading.worn.get(&inst.body.key).copied();
             // In the mesh's own space, where the graph is evaluated.
             let own = inst.body.materials.iter().any(|m| !m.graph.is_empty()).then(|| self.scene.mesh(&inst.body.key));
             let own = own.flatten().map_or([[0.0; 3]; 2], |m| own_box(&m.positions));
@@ -267,7 +294,7 @@ impl Tracer {
                     .iter()
                     .enumerate()
                     .filter(|m| !m.1.graph.is_empty())
-                    .map(|(k, m)| (at + k, m.graph.as_slice(), own)),
+                    .map(|(k, m)| (at + k, m.graph.as_slice(), own, edges)),
             );
             mats.extend(body);
         }
@@ -328,6 +355,20 @@ mod tests {
         for (g, p) in got.iter().zip(powers) {
             assert!((g - p as f64 / 10.0).abs() < 1e-6, "{got:?}");
         }
+    }
+
+    #[test]
+    fn a_scene_waits_for_the_kernel_with_the_edges_only_when_a_material_reads_them() {
+        let op = |code: f32, k: f32| vec![[1.0, 0.0, 0.0, 0.0], [code, 0.0, 0.0, 0.0], [k, 0.0, 0.0, 0.0]];
+        let of = |graph| extras_of([PageMaterial { graph, ..Default::default() }].iter());
+        let near = |far: f32| {
+            let mut p = op(wear::OP_EDGE, 0.0);
+            p[2][0] = far;
+            p
+        };
+        assert_eq!(of(vec![]), Extras::default());
+        assert!(!of(op(crate::GRAPH_PICTURE_OP, 3.7)).wear);
+        assert_eq!(of(near(2.3)), Extras { wear: true, ..Extras::default() });
     }
 
     #[test]

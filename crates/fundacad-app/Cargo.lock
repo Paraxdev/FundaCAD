@@ -2783,6 +2783,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "futures-executor",
+ "glam 0.30.10",
  "libloading",
  "log",
  "png 0.17.16",

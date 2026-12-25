@@ -288,6 +288,7 @@ fn dressed(vp: &Entity<Viewport>, cx: &mut VisualTestContext) {
     let full = serde_json::json!({
         "id": "m-a", "name": "Brushed anodised aluminium with a long name", "color": "#336699",
         "transmissionWeight": 0.6, "subsurfaceWeight": 0.4, "clearcoat": 0.5, "emissive": 0.3, "attenuationColor": "#88aacc", "attenuationDistance": 120.0,
+        "wearAmount": 0.4, "dirtAmount": 0.3,
         "surfaceGraph": {"nodes": [
             {"id": "n", "type": "noise"},
             {"id": "bsdf", "type": "principled", "in": {"roughness": "n"}},
@@ -368,7 +369,22 @@ fn every_part_of_the_material_tab_keeps_inside_the_dock(app: &mut TestAppContext
         assert!(apply.size.width > gpui::px(90.), "{}", why("apply"));
         assert!((more.right() - head.right() + gpui::px(12.)).abs() < gpui::px(1.), "{}", why("more"));
         let right = at("rd-val-metallic", cx).right();
-        for key in ["metallic", "ior", "dispersion", "tintDepth", "transmission", "subsurface", "coat", "emission"] {
+        for key in [
+            "metallic",
+            "ior",
+            "dispersion",
+            "tintDepth",
+            "transmission",
+            "subsurface",
+            "coat",
+            "emission",
+            "wearAmount",
+            "wearWidth",
+            "wearBreakup",
+            "wearMetalness",
+            "wearRoughness",
+            "dirtAmount",
+        ] {
             let row = at(format!("rd-row-{key}").leak(), cx);
             let value = at(format!("rd-val-{key}").leak(), cx);
             assert_eq!(value.right(), right, "{}", why(key));

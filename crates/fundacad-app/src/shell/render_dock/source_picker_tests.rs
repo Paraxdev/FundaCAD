@@ -415,7 +415,7 @@ fn in_view(r: &mut Rig, tile: &Tile) -> bool {
 #[gpui::test]
 fn the_picker_opens_with_the_plugged_kind_in_view(app: &mut TestAppContext) {
     let Some(mut r) = panel(app) else { return };
-    for kind in ["noise", "fresnel", "mix", "math"] {
+    for kind in ["noise", "fresnel", "edge", "occlusion", "mix", "math"] {
         let mut d = doc();
         let plug = Edit::Plug { kind: kind.into(), to: "bsdf".into(), input: "baseColor".into() };
         shader_graph::apply(&mut d, MATERIAL, &plug).unwrap();
@@ -508,5 +508,39 @@ fn a_picture_is_picked_from_the_panel_and_its_file_is_asked_for_there(app: &mut 
     r.redraw();
     for section in ["rd-sec-coat", "rd-sec-film"] {
         assert!(r.cx.debug_bounds(section).is_some(), "{section}");
+    }
+}
+
+#[gpui::test]
+fn the_sources_that_read_edges_go_in_and_out_like_the_others(app: &mut TestAppContext) {
+    let Some(mut r) = panel(app) else { return };
+    let before = r.doc();
+    let edges = tiles(&graph(), &input("roughness"), "").into_iter().find(|g| g.0 == "edges").unwrap().1;
+    assert_eq!(edges, ["fresnel", "edge", "occlusion"].map(|k| Tile::Kind(shader_graph::spec(k).unwrap().kind)));
+    for (kind, tile, row) in [
+        ("edge", "sp-tile-edge", "rd-sub-roughness-width"),
+        ("occlusion", "sp-tile-occlusion", "rd-sub-roughness-reach"),
+    ] {
+        assert_eq!(glyph(kind), format!("node-{kind}"), "an icon of its own");
+        assert!(samples().nodes.iter().any(|n| n.kind == kind), "{kind} has a picture");
+        for away in ["sp-disconnect", "sp-remove"] {
+            press("rd-plug-roughness", r.cx);
+            r.cx.simulate_input(&super::node_name(kind));
+            r.redraw();
+            press(tile, r.cx);
+            r.redraw();
+            let src = fed(&mut r, "roughness").unwrap();
+            assert_eq!(r.graph().source_node(&src).unwrap().kind, kind);
+            let control = row.replace("rd-sub-", "rd-row-");
+            assert!(r.cx.debug_bounds(control.leak()).is_some(), "{kind} shows its settings");
+            press("rd-plug-roughness", r.cx);
+            press(away, r.cx);
+            r.redraw();
+            assert_eq!(fed(&mut r, "roughness"), None, "{kind} {away}");
+            assert_eq!(r.graph().nodes.iter().any(|n| n.kind == kind), away == "sp-disconnect", "{kind} {away}");
+            r.undo();
+            r.undo();
+            assert_eq!(r.doc(), before, "{kind} {away} is one step, as is plugging it in");
+        }
     }
 }

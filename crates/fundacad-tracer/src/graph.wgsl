@@ -4,7 +4,9 @@
 // instruction, (op, dst, a, b) and its constants, then half the box's size. Positions are in mm, a pattern's scale is its feature size.
 
 const G_REGS: u32 = 12u;
-const G_MAX: u32 = 23u;
+const G_MAX: u32 = 32u;
+// The tracer sets it off while no material wears, the edge code alone slows its kernel.
+const G_EDGES: bool = true;
 const G_TAU: f32 = 6.283185307;
 
 // Each sink's value and how much of it replaces the material's own: base colour, roughness, metallic, and the bump's
@@ -258,6 +260,134 @@ fn g_math(op: u32, a: vec4f, b: vec4f) -> vec4f {
     default: { return a + b; }
   }
 }
+// The nearest outer and inner stretch of edge graph_wear found: one end with the radius in w, less than 0 for none,
+// and the other end.
+var<private> g_outer_a: vec4f;
+var<private> g_outer_b: vec3f;
+var<private> g_inner_a: vec4f;
+var<private> g_inner_b: vec3f;
+
+// A round wears whole up to the reach and fades out to this many times it.
+const G_ROUND: f32 = 1.3;
+
+// How far `p` lies from where the flats beside a stretch end, 0 all across a round. A stretch off the surface, as on
+// the other side of a thin wall, counts as further away. An inner corner that ends at an open face, square to it, does
+// not lie on that face at all.
+fn g_gap(p: vec3f, n: vec3f, a: vec3f, b: vec3f, r: f32, inner: bool) -> f32 {
+  let ab = b - a;
+  if (inner && abs(dot(n, ab)) > 0.7 * length(ab)) { return 1e9; }
+  let to = a + ab * clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0) - p;
+  return sqrt(max(dot(to, to) - r * r, 0.0)) + 2.0 * abs(abs(dot(n, to)) - r);
+}
+fn g_box(p: vec3f, lo: vec3f, hi: vec3f) -> f32 {
+  let gap = max(max(lo - p, p - hi), vec3f(0.0));
+  return dot(gap, gap);
+}
+fn g_near(p: vec3f, n: vec3f, a: vec4f, b: vec4f, inner: bool, best: f32) -> f32 {
+  let d = g_gap(p, n, a.xyz, b.xyz, b.w, inner);
+  if (d >= best) { return best; }
+  if (inner) {
+    g_inner_a = vec4f(a.xyz, b.w);
+    g_inner_b = b.xyz;
+  } else {
+    g_outer_a = vec4f(a.xyz, b.w);
+    g_outer_b = b.xyz;
+  }
+  return d;
+}
+// The same from the cell `p` lies in, wear_cells.rs, false where it holds none and the tree has to be walked.
+fn graph_wear_cell(p: vec3f, n: vec3f, base: u32, reach: vec2f) -> bool {
+  let at = graph_edge(base + 1u);
+  let size = graph_edge(base + 2u);
+  var q = (p - at.yzw) / max(size.x, 1e-12);
+  if (at.x < 0.5 || any(reach > size.yz) || any(q < vec3f(0.0)) || any(q >= vec3f(1.0))) { return false; }
+  var held = at.x;
+  for (var k = 0u; k < 9u && held > 0.0; k++) {
+    q *= 4.0;
+    let c = min(vec3u(q), vec3u(3u));
+    q -= vec3f(c);
+    held = graph_edge(base + u32(held) + c.y + 4u * c.z)[c.x];
+  }
+  if (held >= 0.0) { return false; }
+  var i = base + u32(-held);
+  let count = vec2u(graph_edge(i).xy);
+  var best = reach.x;
+  i += 1u;
+  for (var k = 0u; k < count.x + count.y; k++) {
+    let inner = k >= count.x;
+    if (k == count.x) { best = reach.y; }
+    let b = graph_edge(i + 1u);
+    if (b.w < G_ROUND * select(reach.x, reach.y, inner)) { best = g_near(p, n, graph_edge(i), b, inner, best); }
+    i += 2u;
+  }
+  return true;
+}
+// Finds the edges the program's Edge and Occlusion instructions measure to, once per shaded point. The rows from
+// `base` are wear.rs's, read by the host's graph_edge(i); `reach` is how far to look for outer and inner ones.
+fn graph_wear(p: vec3f, n: vec3f, base: u32, reach: vec2f) {
+  g_outer_a = vec4f(0.0, 0.0, 0.0, -1.0);
+  g_inner_a = g_outer_a;
+  if (graph_wear_cell(p, n, base, reach)) { return; }
+  let ends = graph_edge(base);
+  for (var side = 0u; side < 2u; side++) {
+    let far = select(reach.x, reach.y, side == 1u);
+    if (far <= 0.0) { continue; }
+    let most = G_ROUND * far;
+    let span = select(ends.xy, ends.zw, side == 1u);
+    var best = far;
+    var i = u32(span.x);
+    var end = u32(span.y);
+    if (i >= end) { continue; }
+    // The leaf down the nearer boxes goes first, so the walk over all of them skips most.
+    for (var k = 0u; k < 24u; k++) {
+      let a = graph_edge(base + i + 2u);
+      if (a.w < 0.5) { break; }
+      let other = u32(a.w);
+      let here = g_box(p, a.xyz, graph_edge(base + i + 3u).xyz);
+      let there = g_box(p, graph_edge(base + other).xyz, graph_edge(base + other + 1u).xyz);
+      if (min(here, there) > far * far + most * most) { break; }
+      i = select(i + 2u, other, there < here);
+    }
+    end = min(u32(graph_edge(base + i).w), i + 8u);
+    i += 2u;
+    var all = false;
+    loop {
+      if (i >= end) {
+        if (all) { break; }
+        all = true;
+        i = u32(span.x);
+        end = u32(span.y);
+      }
+      let a = graph_edge(base + i);
+      let b = graph_edge(base + i + 1u);
+      i += 2u;
+      if (a.w > 0.5) {
+        let r = min(b.w, most);
+        if (g_box(p, a.xyz, b.xyz) > best * best + r * r) { i = u32(a.w); }
+      } else if (b.w < most) {
+        best = g_near(p, n, a, b, side == 1u, best);
+      }
+    }
+  }
+}
+// 1 at an edge to 0 at k.x mm from it less the share `less`, k.y the share of that the fade takes. `a` breaks it up:
+// where it is 0 the width loses k.w of itself. Occlusion is the share of the sky a wall k.x high hides at that distance
+// from it.
+fn g_worn(p: vec3f, n: vec3f, k: vec4f, a: f32, less: f32, occlusion: bool) -> f32 {
+  let inner = occlusion || k.z > 0.5;
+  let ea = select(g_outer_a, g_inner_a, inner);
+  let eb = select(g_outer_b, g_inner_b, inner);
+  if (ea.w < 0.0 || k.x <= 0.0) { return 0.0; }
+  let d = g_gap(p, n, ea.xyz, eb, ea.w, inner);
+  let small = 1.0 - smoothstep(k.x * select(1.0, 0.7, occlusion), k.x * select(G_ROUND, 1.0, occlusion), ea.w);
+  if (occlusion) {
+    let x = min(d / k.x, 1.0);
+    return small * (0.70710678 - x / sqrt(x * x + 1.0)) / 0.70710678;
+  }
+  let w = k.x * (1.0 - clamp(less, 0.0, 1.0)) * (1.0 - clamp(k.w, 0.0, 1.0) * (1.0 - clamp(a, 0.0, 1.0)));
+  if (w < 1e-3 * k.x) { return 0.0; }
+  return small * (1.0 - smoothstep(w * (1.0 - clamp(k.y, 0.01, 1.0)), w, d));
+}
 fn g_reg(f: f32) -> u32 {
   return min(u32(max(f, 0.0)), G_REGS - 1u);
 }
@@ -270,6 +400,8 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
   let count = min(u32(head.x), G_MAX);
   for (var i = 0u; i < count; i++) {
     let h = graph_op(1u + 2u * i);
+    // The rest is wear, and no edge is near.
+    if (G_EDGES && h.x == 44.0 && max(g_outer_a.w, g_inner_a.w) < 0.0) { break; }
     let k = graph_op(2u + 2u * i);
     let dst = g_reg(h.y);
     let a = r[g_reg(h.z)];
@@ -302,6 +434,26 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 22u: { o.metal = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 23u: { o.height = vec2f(a.x * k.y, k.x); }
       case 24u: { o.normal = vec4f(a.xyz, 1.0); }
+      case 40u: { if (G_EDGES) { x = vec4f(g_worn(p, n, k, a.x, h.w, false)); } }
+      case 41u: { if (G_EDGES) { x = vec4f(g_worn(p, n, k, a.x, 0.0, true)); } }
+      // A layer over what the graph has set so far, a times k.w of it: k's color, then its roughness and metal.
+      case 42u: {
+        if (G_EDGES) {
+          let m = a.x * k.w;
+          let w = mix(o.base.w, 1.0, m);
+          o.base = vec4f((o.base.rgb * o.base.w * (1.0 - m) + k.rgb * m) / max(w, 1e-5), w);
+        }
+      }
+      case 43u: {
+        if (G_EDGES) {
+          let m = a.x * k.w;
+          let w = vec2f(mix(o.rough.y, 1.0, m), mix(o.metal.y, 1.0, m));
+          let x = vec2f(o.rough.x * o.rough.y, o.metal.x * o.metal.y) * (1.0 - m) + k.xy * m;
+          o.rough = vec2f(x.x / max(w.x, 1e-5), w.x);
+          o.metal = vec2f(x.y / max(w.y, 1e-5), w.y);
+        }
+      }
+      case 44u: {}
       default: {}
     }
     r[dst] = x;

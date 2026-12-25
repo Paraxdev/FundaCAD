@@ -30,7 +30,7 @@ pub const EDGE: f32 = 0.06;
 pub const TOP: f32 = 0.98;
 
 const SSR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const MIRROR_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub(super) const MIRROR_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// FUNDACAD_REALTIME_REFLECTIONS=0 turns the march and the floor's mirror off.
 pub fn enabled() -> bool {
@@ -554,13 +554,15 @@ impl ReflectGpu {
         encoder: &mut wgpu::CommandEncoder,
         main: &[u8],
         studio: &wgpu::BindGroup,
-        draw: impl Fn(&mut wgpu::RenderPass<'_>),
+        ahead: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::BindGroup),
+        draw: impl Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline),
     ) {
         let (Some(m), Some((buffer, group))) = (&self.mirror_target, &self.mirror_main) else { return };
         if buffer.size() != main.len() as u64 {
             return;
         }
         queue.write_buffer(buffer, 0, main);
+        ahead(encoder, group);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("realtime floor mirror"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -582,7 +584,7 @@ impl ReflectGpu {
         pass.set_pipeline(&self.mirror);
         pass.set_bind_group(0, group, &[]);
         pass.set_bind_group(2, studio, &[]);
-        draw(&mut pass);
+        draw(&mut pass, &self.mirror);
         self.mirror_live.store(true, Ordering::Relaxed);
     }
 

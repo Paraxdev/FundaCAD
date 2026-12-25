@@ -47,8 +47,8 @@ fn vs_sky(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
   return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
-const SKY_DIRS: i32 = 16;
-const SKY_STEPS: i32 = 8;
+const SKY_DIRS: i32 = 32;
+const SKY_STEPS: i32 = 24;
 
 // The lowest and highest body over q, z under 0.5 where none covers it.
 fn column(q: vec2<f32>) -> vec3<f32> {

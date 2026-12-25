@@ -577,7 +577,7 @@ pub(crate) fn check_key(adapter: &str, driver: &str, path: Path, cpu: bool) -> S
         adapter,
         driver,
         env!("CARGO_PKG_VERSION"),
-        &pipelines::trace_source(path, cpu, pipelines::Extras { rich: true, pictures: false }),
+        &pipelines::trace_source(path, cpu, pipelines::Extras { rich: true, pictures: false, wear: true }),
         include_str!("../resolve.wgsl"),
         include_str!("../resolve_bloom.wgsl"),
         &format!("{} {} {}", crate::selfcheck::W, crate::selfcheck::H, crate::selfcheck::CPU_SPP),
@@ -674,6 +674,7 @@ impl Tracer {
             nodes: empty(&device),
             order: empty(&device),
             offsets: HashMap::new(),
+            worn: Default::default(),
         };
         let mut accel = GpuAccel { device: device.clone(), queue: queue.clone(), hw, tlas: None };
         if hw {
@@ -919,7 +920,8 @@ impl Tracer {
     pub fn apply(&mut self) -> Commit {
         let started = Instant::now();
         let c = self.scene.commit();
-        if c.geometry || c.blas_built > 0 {
+        let wearing = c.instances && self.wearing() != self.shading.worn.keys().cloned().collect();
+        if c.geometry || c.blas_built > 0 || wearing {
             self.upload_geometry();
         }
         if c.instances || c.geometry || c.blas_built > 0 || c.tlas_built {
