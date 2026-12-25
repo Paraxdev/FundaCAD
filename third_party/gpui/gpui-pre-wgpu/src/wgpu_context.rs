@@ -1,5 +1,5 @@
 // Modified by FundaCAD: contexts are shared with the app, and GL adapters without storage buffers take the WebGL2 limits.
-// Modified by FundaCAD: the instance has the Metal backend on macOS.
+// Modified by FundaCAD: the instance has the Metal backend on macOS, and one with OpenGL on Windows is never dropped.
 // Modified for gpui-pre (snapshot of zed@f126950): adapt device queues and sRGB detection to wgpu 30.0.1.
 #[cfg(not(target_family = "wasm"))]
 use crate::{WgpuRenderer, WgpuSurfaceConfig};
@@ -504,7 +504,7 @@ impl WgpuContext {
 
     #[cfg(not(target_family = "wasm"))]
     pub fn instance(display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -> wgpu::Instance {
-        wgpu::Instance::new(wgpu::InstanceDescriptor {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: if cfg!(target_os = "macos") {
                 wgpu::Backends::METAL
             } else {
@@ -514,7 +514,13 @@ impl WgpuContext {
             backend_options: wgpu::BackendOptions::default(),
             memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
             display,
-        })
+        });
+        // Note: a dropped instance ends its WGL thread, whose exit waits in the NVIDIA driver with the loader lock held.
+        // A Vulkan device made on another thread then needs that lock, and the whole process stops for good.
+        if cfg!(windows) {
+            std::mem::forget(instance.clone());
+        }
+        instance
     }
 
     pub fn check_compatible_with_surface(&self, surface: &wgpu::Surface<'_>) -> anyhow::Result<()> {

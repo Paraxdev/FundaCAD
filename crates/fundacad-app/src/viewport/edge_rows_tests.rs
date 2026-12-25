@@ -24,7 +24,10 @@ fn far(b: &Arc<Body>) -> Wearing {
 }
 
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    // Note: without GL, whose thread on its way out can deadlock the driver with a Vulkan device made beside it.
+    desc.backends = wgpu::Backends::PRIMARY;
+    let instance = wgpu::Instance::new(desc);
     let Ok(adapter) = now(instance.request_adapter(&Default::default())) else {
         eprintln!("no GPU, the edge rows are not checked");
         return None;
