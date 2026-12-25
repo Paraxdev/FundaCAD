@@ -75,11 +75,11 @@ fn shows_picture(program: &[[f32; 4]]) -> bool {
     program.iter().skip(1).step_by(2).any(|r| r[0] == crate::GRAPH_PICTURE_OP)
 }
 
-/// Whether a program uses an op of vectors.wgsl, or sets a normal, which that file keeps on the surface's side.
+/// Whether a program uses an op of vectors.wgsl.
 fn uses_vectors(program: &[[f32; 4]]) -> bool {
     let ops = program.first().map_or(0, |h| h[0] as usize);
     let rows = program.get(1..1 + 2 * ops).unwrap_or(&[]);
-    rows.chunks_exact(2).any(|r| r[0][0] == crate::GRAPH_NORMAL_OP || r[0][0] >= crate::GRAPH_VECTOR_OP)
+    rows.chunks_exact(2).any(|r| r[0][0] >= crate::GRAPH_VECTOR_OP)
 }
 
 fn draws(program: &[[f32; 4]]) -> Draws {

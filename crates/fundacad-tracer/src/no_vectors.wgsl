@@ -4,9 +4,6 @@ fn g_begin(p: vec3f) {}
 fn g_place(p: vec3f) -> vec3f {
   return p;
 }
-fn g_normal(a: vec3f, n: vec3f) -> vec3f {
-  return normalize(a);
-}
-fn g_vectors(op: u32, p: vec3f, v: vec3f, c: vec3f, k: vec4f, a: vec4f, b: vec4f, t: f32) -> vec4f {
+fn g_vectors(op: u32, p: vec3f, n: vec3f, v: vec3f, c: vec3f, k: vec4f, a: vec4f, b: vec4f, t: f32) -> vec4f {
   return a;
 }

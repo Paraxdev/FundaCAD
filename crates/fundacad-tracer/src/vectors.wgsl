@@ -29,7 +29,7 @@ fn g_normal(a: vec3f, n: vec3f) -> vec3f {
   return select(x, normalize(x + n * (0.02 - up)), up < 0.02);
 }
 // `c` is the middle of the body's box and `t` the value in the register k.x names.
-fn g_vectors(op: u32, p: vec3f, v: vec3f, c: vec3f, k: vec4f, a: vec4f, b: vec4f, t: f32) -> vec4f {
+fn g_vectors(op: u32, p: vec3f, n: vec3f, v: vec3f, c: vec3f, k: vec4f, a: vec4f, b: vec4f, t: f32) -> vec4f {
   switch op {
     case 30u: {
       g_at = select(p, a.xyz, k.x > 0.5);
@@ -42,6 +42,7 @@ fn g_vectors(op: u32, p: vec3f, v: vec3f, c: vec3f, k: vec4f, a: vec4f, b: vec4f
     // The Switch: b from the whole number k.y on, else a.
     case 35u: { return select(a, b, floor(t + 0.5) >= k.y); }
     case 36u: { return vec4f(a.x, b.x, t, 1.0); }
+    case 37u: { return vec4f(g_normal(a.xyz, n), 1.0); }
     default: { return a; }
   }
 }

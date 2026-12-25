@@ -609,6 +609,7 @@ impl<'a> Compiler<'a> {
     fn sink(&mut self, op: f32, from: Sink<'a>, k: [f32; 4]) -> Option<()> {
         let r = match from {
             Sink::Input(n, key) => self.input(n, key)?,
+            Sink::Normal(p) => self.normal(p)?,
             Sink::Color(n, key) => {
                 let (output, _) = self.fed(n, key)?;
                 self.given(self.source(n, key)?, output)?
@@ -673,7 +674,7 @@ impl<'a> Compiler<'a> {
                 out.push(("normal", OUT_HEIGHT, Sink::Input(b, "height"), k));
             }
             Some(_) if self.fed(p, "normal").is_some_and(|f| f.1 == Socket::Vector) => {
-                out.push(("normal", OUT_NORMAL, Sink::Input(p, "normal"), [1.0, 0.0, 0.0, 0.0]));
+                out.push(("normal", OUT_NORMAL, Sink::Normal(p), [1.0, 0.0, 0.0, 0.0]));
             }
             Some(_) if self.fed(p, "normal").is_some_and(|f| matches!(f.1, Socket::Float | Socket::Color)) => {
                 let k = [param_default("bump", "strength"), param_default("bump", "distance"), 0.0, 0.0];
@@ -757,6 +758,8 @@ impl<'a> Compiler<'a> {
 #[derive(Clone, Copy)]
 enum Sink<'a> {
     Input(&'a Node, &'static str),
+    /// What bends the Material node's surface, see [`Compiler::normal`].
+    Normal(&'a Node),
     /// A color source as it is, into an input that reads a value as well.
     Color(&'a Node, &'static str),
 }

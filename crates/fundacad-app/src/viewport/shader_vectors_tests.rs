@@ -160,6 +160,12 @@ fn a_switch_passes_on_the_input_its_number_names_and_holds_at_either_end() {
 }
 
 #[test]
+fn a_normal_map_draws_without_a_vector_step() {
+    let nodes = json!([{"id": "i", "type": "picture", "params": {"use": "asNormal"}}]);
+    assert_eq!(codes(&compile(&graph(nodes, "normal", "i:normal"))), [CONST, PICTURE, OUT_NORMAL]);
+}
+
+#[test]
 fn a_switch_and_the_vector_math_show_only_what_they_read() {
     let mut g = Graph::implicit();
     let s = g.add("switch", (0.0, 0.0)).unwrap();
@@ -203,7 +209,7 @@ fn a_vector_math_wire_stays_when_its_operation_gives_a_number_instead() {
 #[test]
 fn a_vector_drives_the_normal_and_a_bump_stays_out_of_the_vector_inputs() {
     let p = compile(&graph(json!([{"id": "d", "type": "direction"}]), "normal", "d:view"));
-    assert_eq!(codes(&p), [VIEW, OUT_NORMAL]);
+    assert_eq!(codes(&p), [VIEW, NORMAL, OUT_NORMAL]);
     let mut g = graph(json!([{"id": "b", "type": "bump"}, {"id": "m", "type": "mapping"}]), "baseColor", "m");
     assert!(g.link("b", "m", "position").is_err());
 }

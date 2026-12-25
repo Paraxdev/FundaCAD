@@ -264,9 +264,16 @@ fn a_moved_pattern_and_a_set_normal_run_in_the_kernel_with_the_vector_ops() {
     let (full, back) = show(&[far, at(1.0), at(0.0), wave, color].concat());
     assert!(full == Draws::Vectors && back == own, "taken back, the pattern lies where it did");
     let up = [[1.0, 2.0, 0.0, 0.0], [0.0; 4]];
+    let kept = [[37.0, 2.0, 2.0, 0.0], [0.0; 4]];
     let normal = [[24.0, 3.0, 2.0, 0.0], [0.0; 4]];
-    let (full, unset) = show(&[wave, color, up, normal].concat());
+    let (full, unset) = show(&[wave, color, up, kept, normal].concat());
     assert!(full == Draws::Vectors && unset == own, "a direction of no length keeps the surface's own");
+    let facing = [[16.0, 2.0, 0.0, 0.0], [0.0; 4]];
+    let (plain, set) = show(&[wave, color, facing, normal].concat());
+    assert!(plain == Draws::Plain && set == own, "a normal alone needs no vector ops: {plain:?}");
+    let picture = [[14.0, 2.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0]];
+    let (pictured, _) = show(&[wave, color, picture, normal].concat());
+    assert_eq!(pictured, Draws::Pictures, "a normal map draws in the kernel it always had");
 }
 
 /// The kernel without the Picture op shades every other program as the one with it does.

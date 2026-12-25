@@ -608,6 +608,7 @@ impl<'a> Compiler<'a> {
                 let glow = key == "emission" && self.fed(p, key).is_some_and(|f| f.1 == Socket::Color);
                 let v = match key {
                     "height" => self.height(p, src),
+                    "normal" => self.normal(p),
                     _ if glow => self.fed(p, key).and_then(|f| self.given(src, f.0)),
                     _ => self.input(p, key),
                 };

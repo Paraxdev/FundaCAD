@@ -19,8 +19,10 @@ const VECTOR: f32 = 33.0;
 const ROTATE: f32 = 34.0;
 const CHOOSE: f32 = 35.0;
 const COMBINE: f32 = 36.0;
+/// A vector as a normal, kept on the side the surface faces.
+const NORMAL: f32 = 37.0;
 #[cfg(test)]
-pub const CODES: [f32; 7] = [AT, PLACE, VIEW, VECTOR, ROTATE, CHOOSE, COMBINE];
+pub const CODES: [f32; 8] = [AT, PLACE, VIEW, VECTOR, ROTATE, CHOOSE, COMBINE, NORMAL];
 
 /// VECTOR's kinds, as graph.wgsl's g_vector counts them.
 const DOT: f32 = 0.0;
@@ -84,6 +86,16 @@ impl<'a> Compiler<'a> {
 
     fn vector(&mut self, op: f32, a: V, b: Option<V>) -> Option<V> {
         self.out(VECTOR, Some(a), b, [0.0, op, 0.0, 0.0])
+    }
+
+    /// The normal wired into the Material node `p`. A normal map is one already, and without a vector step it draws
+    /// in the tracer's faster kernel.
+    pub(super) fn normal(&mut self, p: &Node) -> Option<V> {
+        let v = self.input(p, "normal")?;
+        if self.source(p, "normal").is_some_and(|s| s.kind == "picture") {
+            return Some(v);
+        }
+        self.out(NORMAL, Some(v), None, [0.0; 4])
     }
 
     pub(super) fn length(&mut self, a: V) -> Option<V> {

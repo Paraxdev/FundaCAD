@@ -303,11 +303,11 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 21u: { o.rough = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 22u: { o.metal = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 23u: { o.height = vec2f(a.x * k.y, k.x); }
-      case 24u: { o.normal = vec4f(g_normal(a.xyz, n), 1.0); }
+      case 24u: { o.normal = vec4f(normalize(a.xyz), 1.0); }
       // Another input of the Material node: its slot in k.x, the range it holds to in k.y and k.z, times k.w.
       case 25u: { graph_param(u32(k.x), clamp(a, vec4f(k.y), vec4f(k.z)) * k.w); }
       // The vector nodes and the Switch, in vectors.wgsl.
-      default: { x = g_vectors(u32(h.x), p, v, head.yzw, k, a, b, r[g_reg(k.x)].x); }
+      default: { x = g_vectors(u32(h.x), p, n, v, head.yzw, k, a, b, r[g_reg(k.x)].x); }
     }
     r[dst] = x;
   }

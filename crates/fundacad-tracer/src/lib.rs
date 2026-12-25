@@ -33,8 +33,7 @@ pub(crate) const GRAPH_PLAIN_WGSL: &str =
     concat!(include_str!("graph.wgsl"), "\n", include_str!("no_vectors.wgsl"), "\n", include_str!("no_picture.wgsl"));
 /// The op of a program's Picture node.
 pub const GRAPH_PICTURE_OP: f32 = 14.0;
-/// The op that sets a normal, and the first of vectors.wgsl's own.
-pub(crate) const GRAPH_NORMAL_OP: f32 = 24.0;
+/// The first op of vectors.wgsl's own.
 pub(crate) const GRAPH_VECTOR_OP: f32 = 30.0;
 /// graph.wgsl's op that drives an input of the material other than its color, roughness, metalness and normal.
 pub const GRAPH_PARAM_OP: f32 = 25.0;
