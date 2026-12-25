@@ -2,6 +2,7 @@
 //! A texture and not a storage buffer, which OpenGL devices here have none of.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
@@ -27,15 +28,39 @@ pub type Wearing = (Arc<Body>, [f32; 2]);
 struct Held {
     source: Arc<Body>,
     rows: Rows,
+    /// How many of the rows are the trees, the cells follow them.
+    tree: usize,
     /// The reaches the rows hold cells for, 0 for none yet.
     cells: [f32; 2],
+}
+
+impl Held {
+    /// The trees without the cells.
+    fn bare(&self) -> Vec<[f32; 4]> {
+        let mut rows = self.rows[..self.tree].to_vec();
+        rows[1..3].fill([0.0; 4]);
+        rows
+    }
+}
+
+/// The cells a thread works out, which stops when this goes.
+struct Asked {
+    source: Arc<Body>,
+    cells: [f32; 2],
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 pub struct EdgeRows {
     held: HashMap<String, Held>,
     asked: HashMap<String, Arc<Body>>,
-    /// The cells a thread works out or gave, which change the speed and not the look.
-    cells: HashMap<String, Wearing>,
+    /// They change the speed and not the look.
+    cells: HashMap<String, Asked>,
     /// Tests have the cells at once.
     #[cfg(test)]
     pub cells_now: bool,
@@ -46,15 +71,22 @@ pub struct EdgeRows {
     done: (Sender<Held>, Receiver<Held>),
 }
 
+#[cfg(test)]
+thread_local!(static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
 fn read(source: Arc<Body>) -> Held {
+    #[cfg(test)]
+    READS.set(READS.get() + 1);
     let rows = Arc::new(wear::field(&super::trace::feed::mesh_of(&source, &[])));
-    Held { source, rows, cells: [0.0; 2] }
+    Held { source, tree: rows.len(), rows, cells: [0.0; 2] }
 }
 
-fn celled((source, cells): Wearing, rows: &Rows) -> Held {
-    let mut rows = rows.to_vec();
-    wear::cells::add(&mut rows, &super::trace::feed::mesh_of(&source, &[]), cells);
-    Held { source, rows: Arc::new(rows), cells }
+/// `held` with cells for the reaches `cells`, None when stopped.
+fn celled(held: &Held, cells: [f32; 2], stop: &AtomicBool) -> Option<Held> {
+    let mut rows = held.bare();
+    wear::cells::add(&mut rows, &super::trace::feed::mesh_of(&held.source, &[]), cells, stop);
+    let done = !stop.load(Ordering::Relaxed);
+    done.then(|| Held { source: held.source.clone(), rows: Arc::new(rows), tree: held.tree, cells })
 }
 
 /// The rows one after the other and where each body's start.
@@ -153,13 +185,13 @@ impl EdgeRows {
         let worn = |id: &String| wearing.iter().any(|(b, _)| b.id == *id);
         self.held.retain(|id, _| worn(id));
         self.asked.retain(|id, _| worn(id));
-        self.cells.retain(|id, _| worn(id));
+        self.cells.retain(|_, a| wearing.iter().any(|(b, _)| Arc::ptr_eq(b, &a.source)));
         let mut changed = self.held.len() != count;
         while let Ok(h) = self.done.1.try_recv() {
             if h.cells != [0.0; 2] {
                 let asked = self.cells.get(&h.source.id);
-                let old = self.held.get(&h.source.id).is_some_and(|o| Arc::ptr_eq(&o.source, &h.source));
-                if old && asked.is_some_and(|(b, r)| Arc::ptr_eq(b, &h.source) && *r == h.cells) {
+                if asked.is_some_and(|a| Arc::ptr_eq(&a.source, &h.source) && a.cells == h.cells) {
+                    self.cells.remove(&h.source.id);
                     self.held.insert(h.source.id.clone(), h);
                     changed = true;
                 }
@@ -201,21 +233,26 @@ impl EdgeRows {
         for (b, reach) in wearing {
             let Some(h) = self.held.get(&b.id).filter(|h| Arc::ptr_eq(&h.source, b)) else { continue };
             let want = wear::cells::wanted(*reach);
-            let holds =
-                |(o, r): &Wearing| Arc::ptr_eq(o, b) && (0..2).all(|k| r[k] >= want[k] && r[k] <= 4.0 * want[k]);
-            if want == [0.0; 2] || self.cells.get(&b.id).is_some_and(holds) {
+            let holds = |r: [f32; 2]| (0..2).all(|k| r[k] >= want[k] && r[k] <= 4.0 * want[k]);
+            if want == [0.0; 2] || holds(h.cells) {
+                self.cells.remove(&b.id);
                 continue;
             }
-            let (one, rows) = ((b.clone(), want), h.rows.clone());
-            self.cells.insert(b.id.clone(), one.clone());
-            let tree = if h.cells == [0.0; 2] { rows } else { read(b.clone()).rows };
+            if self.cells.get(&b.id).is_some_and(|a| Arc::ptr_eq(&a.source, b) && holds(a.cells)) {
+                continue;
+            }
+            let from = Held { source: b.clone(), rows: h.rows.clone(), ..*h };
+            let stop = Arc::new(AtomicBool::new(false));
             if at_once {
-                self.held.insert(b.id.clone(), celled(one, &tree));
+                self.held.extend(celled(&from, want, &stop).map(|h| (b.id.clone(), h)));
                 changed = true;
             } else {
+                self.cells.insert(b.id.clone(), Asked { source: b.clone(), cells: want, stop: stop.clone() });
                 let tx = self.done.0.clone();
                 std::thread::spawn(move || {
-                    let _ = tx.send(celled(one, &tree));
+                    if let Some(h) = celled(&from, want, &stop) {
+                        let _ = tx.send(h);
+                    }
                 });
             }
         }

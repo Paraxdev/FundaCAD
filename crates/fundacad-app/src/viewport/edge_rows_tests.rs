@@ -42,6 +42,29 @@ fn bodies_lie_one_after_the_other_in_the_order_of_their_ids() {
 }
 
 #[test]
+fn cells_no_body_waits_for_are_stopped() {
+    let Some((d, _)) = device() else { return };
+    let mut e = EdgeRows::new(&d);
+    let b = body("b1", 6.0);
+    let ask = |e: &mut EdgeRows, wearing: &[Wearing]| {
+        e.gather(wearing, false);
+        e.cells.get("b1").map(|a| (a.cells, a.stop.clone()))
+    };
+    let stopped = |s: &Arc<AtomicBool>| s.load(Ordering::Relaxed);
+    let (reach, first) = ask(&mut e, &[(b.clone(), [1.5, 0.0])]).unwrap();
+    assert!(reach == [2.0, 0.0] && !stopped(&first));
+    let (reach, wider) = ask(&mut e, &[(b.clone(), [30.0, 0.0])]).unwrap();
+    assert!(reach == [32.0, 0.0] && stopped(&first) && !stopped(&wider));
+    let rebuilt = body("b1", 8.0);
+    let (_, again) = ask(&mut e, &[(rebuilt.clone(), [30.0, 0.0])]).unwrap();
+    assert!(stopped(&wider) && !stopped(&again));
+    assert!(ask(&mut e, &[]).is_none() && stopped(&again));
+    let (_, last) = ask(&mut e, &[(rebuilt, [30.0, 0.0])]).unwrap();
+    drop(e);
+    assert!(stopped(&last));
+}
+
+#[test]
 fn the_rows_follow_a_rebuilt_body_and_leave_with_the_last_wearer() {
     let Some((device, queue)) = device() else { return };
     let mut e = EdgeRows::new(&device);
@@ -80,9 +103,12 @@ fn the_cells_come_from_a_thread_and_grow_with_the_reach() {
     assert!(settle(&mut e, [1.5, 0.0]));
     assert_eq!(e.held["b1"].cells, [2.0, 0.0]);
     assert!(e.held["b1"].rows[1][0] > 0.0);
-    assert!(!e.gather(&[(b.clone(), [1.9, 0.0])], false) && e.cells["b1"].1 == [2.0, 0.0], "near enough");
+    assert!(!e.gather(&[(b.clone(), [1.9, 0.0])], false) && e.cells.is_empty(), "near enough");
+    READS.set(0);
+    e.gather(&[(b.clone(), [2.5, 0.7])], false);
+    assert_eq!(READS.get(), 0, "a wider reach reads no body again in the frame");
     assert!(settle(&mut e, [2.5, 0.7]));
     let want = [4.0, 1.0];
-    let fresh = celled((b.clone(), want), &read(b.clone()).rows);
+    let fresh = celled(&read(b.clone()), want, &AtomicBool::new(false)).unwrap();
     assert_eq!((e.held["b1"].cells, &e.held["b1"].rows), (want, &fresh.rows));
 }

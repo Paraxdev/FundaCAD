@@ -3,6 +3,7 @@
 //! none and graph.wgsl walks the tree there.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use glam::Vec3;
 
@@ -254,7 +255,8 @@ impl Build<'_> {
 
 /// Adds the cells of `m` to the rows [`super::field`] gave for it, good for reaches up to `want` for outer and inner
 /// edges. Graph.wgsl reads them from rows 1 and 2: where the first node is, the cube, its side and the reaches.
-pub fn add(rows: &mut Vec<[f32; 4]>, m: &Mesh, want: [f32; 2]) {
+/// Leaves the rows as they are once `stop` is set.
+pub fn add(rows: &mut Vec<[f32; 4]>, m: &Mesh, want: [f32; 2], stop: &AtomicBool) {
     let count = m.indices.len() / 3;
     if count == 0 || count > DENSE || rows.len() < 4 {
         return;
@@ -287,6 +289,9 @@ pub fn add(rows: &mut Vec<[f32; 4]>, m: &Mesh, want: [f32; 2]) {
     let mut queue = VecDeque::from([Cell { at: [usize::MAX, 0], lo, size: side, tris: all }]);
     let mut left = BUDGET;
     while let Some(mut c) = queue.pop_front() {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
         let root = c.at[0] == usize::MAX;
         let held = if root { Held::Split } else { build.hold(&mut c) };
         let put = match held {

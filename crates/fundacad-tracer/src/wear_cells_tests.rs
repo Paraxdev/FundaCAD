@@ -86,7 +86,7 @@ fn agrees(name: &str, m: &Mesh, want: [f32; 2], each: usize) -> (f32, f32) {
     let mut rows = field(m);
     let tree = rows.len();
     let began = std::time::Instant::now();
-    add(&mut rows, m, want);
+    add(&mut rows, m, want, &AtomicBool::new(false));
     let took = began.elapsed().as_secs_f32() * 1e3;
     let lists = crate::wear::stretches(m);
     let (mut all, mut held, mut tested) = (0, 0, 0);
@@ -144,13 +144,21 @@ fn a_cell_holds_the_nearest_stretch_for_every_reach() {
 #[test]
 fn a_mesh_without_edges_or_triangles_gets_by() {
     let mut rows = field(&Mesh::default());
-    add(&mut rows, &Mesh::default(), [2.0, 2.0]);
+    add(&mut rows, &Mesh::default(), [2.0, 2.0], &AtomicBool::new(false));
     assert_eq!(rows, field(&Mesh::default()));
     let ball = crate::selfcheck::sphere(7.0, 32, 16);
     let mut rows = field(&ball);
-    add(&mut rows, &ball, [2.0, 2.0]);
+    add(&mut rows, &ball, [2.0, 2.0], &AtomicBool::new(false));
     assert!(spots(&ball, 3).all(|(p, _)| cell(&rows, p).is_none_or(|l| l == [vec![], vec![]])));
     assert!(rows.iter().flatten().all(|v| v.is_finite()));
+}
+
+#[test]
+fn stopped_cells_leave_the_tree_alone() {
+    let m = gear(14);
+    let (mut rows, tree) = (field(&m), field(&m));
+    add(&mut rows, &m, [2.0, 4.0], &AtomicBool::new(true));
+    assert_eq!(rows, tree);
 }
 
 #[test]
