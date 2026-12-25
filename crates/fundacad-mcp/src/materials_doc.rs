@@ -207,13 +207,20 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
         ("noise" | "voronoi" | "wave" | "scratches" | "brushed" | "picture" | "mapping", "position")
         | ("split", "vector")
         | ("vectormath", "a" | "b") => "vector",
-        ("switch", "i1" | "i2" | "i3" | "i4" | "i5" | "i6") => "any",
+        ("switch", "i1" | "i2" | "i3" | "i4" | "i5" | "i6")
+        | ("blend", "a" | "b")
+        | ("invert" | "huesat" | "brightness" | "gamma" | "curve", "color") => "any",
         ("combine", "x" | "y" | "z") | ("vectormath", "t" | "angle") | ("switch", "pick") | ("noise", "w") => "number",
         ("output", "roughness" | "bump")
         | ("ramp" | "colorramp", "t")
         | ("mix", "a" | "b" | "t")
         | ("mixmaterials", "t")
-        | ("math", "a" | "b")
+        | ("math", "a" | "b" | "tolerance" | "soft" | "low")
+        | ("remap", "value" | "fromMin" | "fromMax" | "toMin" | "toMax")
+        | ("blend" | "invert", "t")
+        | ("huesat", "hue" | "saturation" | "value")
+        | ("brightness", "brightness" | "contrast")
+        | ("gamma", "gamma")
         | ("bump", "height")
         | (
             "principled",
@@ -245,7 +252,7 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
     }
     let set = |key: &str| node["params"][key].as_str().unwrap_or_default();
     let first = match kind {
-        "ramp" | "colorramp" | "rgb" => "colour",
+        "ramp" | "colorramp" | "rgb" | "blend" | "invert" | "huesat" | "brightness" | "gamma" | "curve" => "colour",
         "principled" | "mixmaterials" | "librarymaterial" => "shader",
         "bump" => "normal",
         "vectormath" if ["dot", "length", "distance"].contains(&set("op")) => "number",
@@ -278,23 +285,98 @@ const PICTURE_CHOICES: [(&str, &[&str]); 5] = [
     ("pixels", &["smooth", "sharp"]),
 ];
 
-/// The choices of the vector nodes and the Switch.
-const VECTOR_CHOICES: [(&str, &str, &[&str]); 2] = [
+const CLAMPS: &[&str] = &["unclamped", "clamped"];
+
+/// The choices of the nodes that have them, the Picture's apart.
+const NODE_CHOICES: [(&str, &str, &[&str]); 7] = [
+    (
+        "math",
+        "op",
+        &[
+            "add",
+            "subtract",
+            "multiply",
+            "divide",
+            "pow",
+            "log",
+            "sqrt",
+            "absolute",
+            "sign",
+            "min",
+            "max",
+            "smoothmin",
+            "smoothmax",
+            "greater",
+            "less",
+            "compare",
+            "round",
+            "floor",
+            "ceil",
+            "fraction",
+            "modulo",
+            "wrap",
+            "pingpong",
+            "snap",
+            "sine",
+            "cosine",
+            "tangent",
+        ],
+    ),
+    ("math", "clamp", CLAMPS),
+    ("remap", "kind", &["linear", "smooth", "stepped"]),
+    ("remap", "clamp", CLAMPS),
+    (
+        "blend",
+        "mode",
+        &[
+            "mix",
+            "multiply",
+            "screen",
+            "overlay",
+            "add",
+            "subtract",
+            "darken",
+            "lighten",
+            "difference",
+            "softlight",
+            "hue",
+            "saturation",
+            "color",
+            "value",
+        ],
+    ),
     (
         "vectormath",
         "op",
         &[
-            "add", "subtract", "multiply", "scale", "dot", "cross", "length", "distance", "normalize", "reflect",
+            "add",
+            "subtract",
+            "multiply",
+            "scale",
+            "dot",
+            "cross",
+            "length",
+            "distance",
+            "normalize",
+            "reflect",
             "turnabout",
         ],
     ),
     ("switch", "kind", &["asValue", "asColor", "asVector"]),
 ];
 
-fn vector_fault(id: &str, kind: &str, params: &Value) -> Option<String> {
-    let (_, key, takes) = VECTOR_CHOICES.iter().find(|c| c.0 == kind)?;
-    let good = params.get(key).is_none_or(|v| v.as_str().is_some_and(|s| takes.contains(&s)));
-    (!good).then(|| format!("{id} takes {key} as {}", takes.join(", ")))
+fn choice_fault(id: &str, kind: &str, params: &Value) -> Option<String> {
+    NODE_CHOICES.iter().filter(|c| c.0 == kind).find_map(|(_, key, takes)| {
+        let good = params.get(key).is_none_or(|v| v.as_str().is_some_and(|s| takes.contains(&s)));
+        (!good).then(|| format!("{id} takes {key} as {}", takes.join(", ")))
+    })
+}
+
+/// A curve's points as `x:y` pairs from 0 to 1.
+fn points_read(raw: &str) -> bool {
+    let unit = |s: &str| s.trim().parse::<f64>().is_ok_and(|v| (0.0..=1.0).contains(&v));
+    let parts: Vec<&str> = raw.split(';').collect();
+    (2..=8).contains(&parts.len()) && parts.iter().all(|p| p.split_once(':').is_some_and(|(x, y)| unit(x) && unit(y)))
 }
 
 /// Whether a wire that gives `gives` may go into a port that takes `wants`.
@@ -380,7 +462,10 @@ fn graph_fault(graph: &Value) -> Option<String> {
                 return Some(why);
             }
         }
-        if let Some(why) = vector_fault(&id, kind, params) {
+        if kind == "curve" && params.get("points").is_some_and(|p| !p.as_str().is_some_and(points_read)) {
+            return Some(format!("{id} needs points as \"0:0;0.5:0.8;1:1\", 2 to 8 of them, each from 0 to 1"));
+        }
+        if let Some(why) = choice_fault(&id, kind, params) {
             return Some(why);
         }
         for (port, src) in n["in"].as_object().into_iter().flatten() {

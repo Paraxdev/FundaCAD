@@ -21,13 +21,32 @@ A new graph has a Material node wired into Surface out. The Material node holds 
 | Kind | Nodes |
 | --- | --- |
 | Pattern | Picture, Noise pattern, Cell pattern, Wave pattern, Scratch pattern, Brushed pattern |
-| Colour | Gradient, Two colour blend, Blend, Colour |
-| Convert | Edge angle, Calculate, Bump, Switch |
+| Colour | Gradient, Two colour blend, Blend, Colour, Color blend, Invert, Hue and saturation, Brightness and contrast, Gamma, Curve |
+| Convert | Edge angle, Calculate, Remap, Bump, Switch |
 | Material | Mix materials, Library material |
 | Vectors | Position, Surface direction, Vector math, Split, Combine, "Move, turn, scale" |
 | Input | Number |
 
-Calculate takes Add, Subtract, Multiply, Minimum, Maximum or Power. Bump turns a height into a bumped normal for the Material node's Normal input.
+Bump turns a height into a bumped normal for the Material node's Normal input.
+
+## Calculate, Remap and change colors
+
+Calculate lists its operations in four groups.
+
+| Group | Operations |
+| --- | --- |
+| Arithmetic | Add, Subtract, Multiply, Divide, Power, Logarithm, Square root, Absolute, Sign |
+| Compare | Minimum, Maximum, Smooth minimum, Smooth maximum, Greater than, Less than, Equal |
+| Rounding | Round, Round down, Round up, Fraction, Remainder, Wrap, Ping-pong, Snap to step |
+| Angles | Sine, Cosine, Tangent, in radians |
+
+Greater than, Less than and Equal give 1 or 0, Equal within its Tolerance. An operation that reads one number shows only A. A result with no value, such as a division by 0, is 0. Keep 0 to 1 holds the result in that range.
+
+Remap carries a number from one range to another. Linear keeps going past the ends unless Keep 0 to 1 is set, Smooth eases into both ends and Stepped jumps in as many steps as you give it.
+
+Color blend puts color B over color A by Amount, with Mix, Multiply, Screen, Overlay, Add, Subtract, Darken, Lighten, Difference, Soft light, Hue, Saturation, Color or Value.
+
+Invert, Hue and saturation, Brightness and contrast, Gamma and Curve change one color. Curve shows a small plot: click the line to add a point, drag a point to move it, and press Delete to remove the picked one. A curve holds 2 to 8 points and changes red, green and blue alike.
 
 ## Put a picture on a part
 

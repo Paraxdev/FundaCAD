@@ -555,3 +555,41 @@ fn a_removed_material_stays_as_the_last_look_where_it_was_brought_in() {
     assert_eq!(outer["surfaceGraph"]["nodes"][1]["params"].get("last"), None);
     set(&mut doc, &args(json!({"id": "m-outer", "roughness": 0.2}))).unwrap();
 }
+
+#[test]
+fn the_maths_and_color_nodes_take_their_wires_choices_and_points() {
+    let made = |node: Value| {
+        let number = matches!(node["type"].as_str(), Some("math" | "remap"));
+        let into = if number { "roughness" } else { "baseColor" };
+        let graph = json!({"nodes": [
+            {"id": "n", "type": "noise"},
+            node,
+            {"id": "m", "type": "principled", "in": {into: "v"}},
+            {"id": "o", "type": "output", "in": {"surface": "m"}}
+        ], "output": "o"});
+        let got = set(&mut new_document(), &args(json!({"name": "Toned", "surfaceGraph": graph})));
+        got.map(|_| ()).map_err(|e| e.to_string())
+    };
+    for good in [
+        json!({"id": "v", "type": "math", "in": {"a": "n", "soft": "n"}, "params": {"op": "smoothmin", "clamp": "clamped"}}),
+        json!({"id": "v", "type": "remap", "in": {"value": "n", "toMax": "n"}, "params": {"kind": "stepped"}}),
+        json!({"id": "v", "type": "blend", "in": {"a": "n", "b": "n", "t": "n"}, "params": {"mode": "softlight"}}),
+        json!({"id": "v", "type": "huesat", "in": {"color": "n", "hue": "n"}}),
+        json!({"id": "v", "type": "curve", "in": {"color": "n"}, "params": {"points": "0:0.1;0.35:0.8;1:0.9"}}),
+    ] {
+        made(good.clone()).unwrap_or_else(|e| panic!("{good}: {e}"));
+    }
+    for (bad, word) in [
+        (json!({"id": "v", "type": "math", "params": {"op": "exp"}}), "takes op as"),
+        (json!({"id": "v", "type": "math", "params": {"clamp": "yes"}}), "takes clamp as"),
+        (json!({"id": "v", "type": "remap", "params": {"kind": "cubic"}}), "takes kind as"),
+        (json!({"id": "v", "type": "blend", "params": {"mode": "burn"}}), "takes mode as"),
+        (json!({"id": "v", "type": "invert", "in": {"fac": "n"}}), "no input fac"),
+        (json!({"id": "v", "type": "curve", "params": {"points": "0:0"}}), "needs points"),
+        (json!({"id": "v", "type": "curve", "params": {"points": "0:0;1:2"}}), "needs points"),
+        (json!({"id": "v", "type": "curve", "params": {"points": [[0, 0], [1, 1]]}}), "needs points"),
+    ] {
+        let why = made(bad.clone()).unwrap_err();
+        assert!(why.contains(word), "{bad}: {why}");
+    }
+}

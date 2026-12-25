@@ -253,7 +253,11 @@ fn g_math(op: u32, a: vec4f, b: vec4f) -> vec4f {
     case 2u: { return a * b; }
     case 3u: { return min(a, b); }
     case 4u: { return max(a, b); }
-    case 5u: { return pow(max(a, vec4f(0.0)), b); }
+    // A negative base counts as zero, and zero to a negative power is held rather than infinite.
+    case 5u: {
+      let x = max(a, vec4f(0.0));
+      return select(min(pow(max(x, vec4f(1e-12)), b), vec4f(1e18)), vec4f(0.0), (x <= vec4f(0.0)) & (b > vec4f(0.0)));
+    }
     default: { return a + b; }
   }
 }
@@ -288,7 +292,8 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 8u: { x = mix(a, b, clamp(r[g_reg(k.x)].x, 0.0, 1.0)); }
       // A colour ramp's segment: toward stop k.rgb at k.w from the one at h.w, held past either end.
       case 9u: { x = mix(r[dst], vec4f(k.rgb, 1.0), clamp((a.x - h.w) / max(k.w - h.w, 1e-5), 0.0, 1.0)); }
-      case 10u: { x = g_math(u32(k.x), a, b); }
+      // Held, so no chain of them runs past what a float can.
+      case 10u: { x = clamp(g_math(u32(k.x), a, b), vec4f(-1e18), vec4f(1e18)); }
       // A noise kind other than the plain 3D fractal: its extra settings in a, the fourth coordinate in b.
       case 12u: { x = vec4f(g_noise_kind(q, b.x, k.y, k.z, k.w, a)); }
       case 13u: { x = vec4f(g_cells(q, u32(k.y), u32(k.z))); }
@@ -302,11 +307,13 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 20u: { o.base = vec4f(clamp(a.rgb, vec3f(0.0), vec3f(1.0)), k.x * mix(1.0, clamp(a.w, 0.0, 1.0), max(k.y - 1.0, 0.0))); }
       case 21u: { o.rough = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 22u: { o.metal = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
-      case 23u: { o.height = vec2f(a.x * k.y, k.x); }
+      case 23u: { o.height = vec2f(clamp(a.x * k.y, -1e4, 1e4), k.x); }
       case 24u: { o.normal = vec4f(normalize(a.xyz), 1.0); }
       // Another input of the Material node: its slot in k.x, the range it holds to in k.y and k.z, times k.w.
       case 25u: { graph_param(u32(k.x), clamp(a, vec4f(k.y), vec4f(k.z)) * k.w); }
-      // The vector nodes and the Switch, in vectors.wgsl.
+      // A curve's segment, in tools.wgsl.
+      case 53u: { x = g_curve(r[dst], a, h.w, k); }
+      // The vector nodes and the Switch, in vectors.wgsl, and the rest in tools.wgsl.
       default: { x = g_vectors(u32(h.x), p, n, v, head.yzw, k, a, b, r[g_reg(k.x)].x); }
     }
     r[dst] = x;

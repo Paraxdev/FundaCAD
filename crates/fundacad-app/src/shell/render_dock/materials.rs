@@ -21,6 +21,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::Value;
 
+use super::curve_editor;
 use super::custom_env::own_step;
 use super::previews::{self, key::appearance_key, Scope, Shown};
 use super::ramp_editor;
@@ -1033,6 +1034,19 @@ impl Shell {
                             .mb(px(S_1))
                             .child(div().flex().child(bar))
                             .child(div().flex().child(stop))
+                            .into_any_element()
+                    }
+                    Param::Curve => {
+                        let id = format!("rd-sub-{input}-{key}");
+                        let plot = curve_editor::plot(t, 1.0, &id, &self.viewport, material, src, cx);
+                        let point = curve_editor::point_row(t, 1.0, &id, &self.viewport, material, src, cx);
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(S_1))
+                            .mb(px(S_1))
+                            .child(div().flex().child(plot))
+                            .child(div().flex().child(point))
                             .into_any_element()
                     }
                 };

@@ -173,6 +173,13 @@ def build():
     I["node-scratches"] = ui(stroke("M5 17L11 5M10 19l7-12M15 19l4-8"))
     I["node-voronoi"] = ui(stroke("M12 3.5l7.5 4.3v8.4L12 20.5l-7.5-4.3V7.8z"), stroke("M12 12l7.5-4.2M12 12v8.5M12 12L4.5 7.8"))
     I["node-wave"] = ui(stroke("M3 12c1.5-5 4.5-5 6 0s4.5 5 6 0 4.5-5 6 0"))
+    I["node-remap"] = ui(stroke("M5 4v16M19 4v16M5 7l14 4M5 17l14-4"))
+    I["node-blend"] = ui(stroke(rr(3.5, 3.5, 11, 11, 2)), stroke(rr(9.5, 9.5, 11, 11, 2)), fill("M9.5 9.5h5v5h-5z"))
+    I["node-invert"] = ui(stroke(rr(4, 4, 16, 16, 2)), fill("M5 5h14L5 19z"))
+    I["node-huesat"] = ui(circle(12, 12, 8), stroke("M12 12V4M12 12l6.9 4M12 12l-6.9 4"))
+    I["node-brightness"] = ui(circle(12, 12, 4), stroke("M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"))
+    I["node-gamma"] = ui(stroke("M4 4v16h16"), stroke("M4 20C5 11 11 5.5 20 4.5"))
+    I["node-curve"] = ui(stroke("M4 19C10 19 14 5 20 5"), dot(4, 19, 2), dot(12, 12, 2), dot(20, 5, 2))
 
     # sketch entities: the drawn entity in the accent, its defining points in the ink
     pt = lambda x, y, r=1.9: dot(x, y, r)

@@ -421,6 +421,7 @@ impl Render for Shell {
         let gap = px(FLOAT_GAP);
         render_dock::value_field::sweep(cx);
         render_dock::ramp_editor::sweep(cx);
+        render_dock::curve_editor::sweep(cx);
         self.ensure_fields(window, cx);
         self.suppressible.set(!self.picked_steps(cx).is_empty());
         self.viewport.update(cx, |v, cx| {
@@ -579,6 +580,7 @@ impl Render for Shell {
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if render_dock::value_field::key(&ev.keystroke, cx)
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
+                    || render_dock::curve_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || render_dock::shader_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || this.walk_key(&ev.keystroke, window, cx)
                     || this.popup_key(&ev.keystroke, window, cx)

@@ -101,7 +101,7 @@ pub const KNOWN_KEYS: [&str; 25] = [
 
 pub const SURFACE_KINDS: [&str; 5] = ["noise", "scratches", "brushed", "voronoi", "wave"];
 
-pub const NODE_TYPES: [&str; 25] = [
+pub const NODE_TYPES: [&str; 32] = [
     "noise",
     "scratches",
     "brushed",
@@ -112,6 +112,13 @@ pub const NODE_TYPES: [&str; 25] = [
     "colorramp",
     "mix",
     "math",
+    "remap",
+    "blend",
+    "invert",
+    "huesat",
+    "brightness",
+    "gamma",
+    "curve",
     "output",
     "principled",
     "rgb",

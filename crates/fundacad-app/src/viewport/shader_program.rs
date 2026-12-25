@@ -10,14 +10,16 @@ mod tests;
 
 #[path = "shader_blend.rs"]
 pub mod blend;
+#[path = "shader_tools.rs"]
+pub mod tools;
 #[path = "shader_vectors.rs"]
 pub mod vectors;
 
 use super::look;
 use super::pictures::{self, Use};
 use super::shader_graph::{
-    self, Convert, Graph, Node, Param, Socket, AXES, CELL_FEATURES, CELL_METRICS, MATH_OPS, NOISE_DIMS, NOISE_KINDS,
-    OUTPUT, PRINCIPLED, PROJECTIONS, REPEATS, WAVE_PROFILES,
+    self, Convert, Graph, Node, Param, Socket, AXES, CELL_FEATURES, CELL_METRICS, NOISE_DIMS, NOISE_KINDS, OUTPUT,
+    PRINCIPLED, PROJECTIONS, REPEATS, WAVE_PROFILES,
 };
 use super::shader_mean::{self, Driven};
 
@@ -199,8 +201,8 @@ struct Op {
 
 impl Op {
     fn reads(&self) -> impl Iterator<Item = V> + '_ {
-        // SEGMENT folds into the register it writes, so it reads it too.
-        let own = (self.code == SEGMENT).then_some(self.dst).flatten();
+        // SEGMENT and CURVE fold into the register they write, so they read it too.
+        let own = (self.code == SEGMENT || self.code == tools::CURVE).then_some(self.dst).flatten();
         [self.a, self.b, self.t, self.at, own].into_iter().flatten()
     }
 }
@@ -581,11 +583,7 @@ impl<'a> Compiler<'a> {
                 self.ramps.insert(same, r);
                 r
             }
-            "math" => {
-                let (a, b) = (self.input(n, "a")?, self.input(n, "b")?);
-                let op = n.text("op").and_then(|o| MATH_OPS.iter().position(|m| *m == o)).unwrap_or(0);
-                self.out(MATH, Some(a), Some(b), [op as f32, 0.0, 0.0, 0.0])?
-            }
+            "math" | "remap" | "blend" | "invert" | "huesat" | "brightness" | "gamma" | "curve" => self.tool_node(n)?,
             _ => self.vector_output(n, n.outputs().first()?.0)?,
         })
     }
@@ -743,7 +741,7 @@ impl<'a> Compiler<'a> {
                 k[0] = t;
             }
             p[1 + 2 * i] = [op.code, dst as f32, a, b];
-            if op.code == SEGMENT || op.code == PICTURE {
+            if [SEGMENT, PICTURE, tools::CURVE].contains(&op.code) {
                 p[1 + 2 * i][3] = op.w;
             }
             p[2 + 2 * i] = k;

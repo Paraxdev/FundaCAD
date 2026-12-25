@@ -125,6 +125,7 @@ mod screw;
 pub mod section_tool;
 mod select;
 mod session;
+pub mod shader_curve;
 pub mod shader_graph;
 pub mod shader_guide;
 pub mod shader_mean;

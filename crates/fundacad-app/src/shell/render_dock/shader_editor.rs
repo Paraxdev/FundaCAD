@@ -14,6 +14,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Value};
 
+use super::curve_editor;
 use super::material_parts;
 use super::node_previews;
 use super::picture_node;
@@ -309,6 +310,7 @@ pub fn prune(e: &mut Editor, material: &str, g: &Graph) -> bool {
 pub fn wants_keys(cx: &App) -> bool {
     value_field::active(cx).is_some()
         || ramp_editor::wants_keys(cx)
+        || curve_editor::wants_keys(cx)
         || cx
             .try_global::<Editor>()
             .filter(|e| e.shown && e.material.is_some())
@@ -457,6 +459,24 @@ pub fn choice_options(n: &Node, key: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// A choice list's columns, each its caption's key and how many of the `len` options it holds. The long lists stand
+/// side by side, so none of them scrolls.
+pub fn choice_columns(kind: &str, key: &str, len: usize) -> Vec<(Option<&'static str>, usize)> {
+    match (kind, key) {
+        ("math", "op") => shader_graph::MATH_GROUPS.iter().map(|(name, n)| (Some(*name), *n)).collect(),
+        ("blend", "mode") => vec![(None, len.div_ceil(2)), (None, len / 2)],
+        _ => vec![(None, len)],
+    }
+}
+
+/// The option in the next column over from `at`, as far down as `at` is in its own.
+pub fn beside(columns: &[(Option<&str>, usize)], at: usize, right: bool) -> usize {
+    let starts: Vec<usize> = columns.iter().scan(0, |sum, c| Some(std::mem::replace(sum, *sum + c.1))).collect();
+    let Some(now) = starts.iter().rposition(|s| *s <= at) else { return at };
+    let next = if right { (now + 1).min(columns.len() - 1) } else { now.saturating_sub(1) };
+    starts[next] + (at - starts[now]).min(columns[next].1.saturating_sub(1))
+}
+
 /// The list a press on a choice field opens, the keyboard starting on the option shown.
 pub fn open_choice(n: &Node, key: &str) -> Option<ChoiceMenu> {
     let options = choice_options(n, key)?;
@@ -561,7 +581,7 @@ pub fn slider_range(n: &Node, row: &Row) -> Option<(f32, f32)> {
             let i = n.input(key)?;
             (matches!(i.socket, Socket::Float | Socket::Whole) && !n.links.contains_key(*key)).then_some((i.lo, i.hi))
         }
-        Row::Output(_) | Row::Stop => None,
+        Row::Output(_) | Row::Stop | Row::Plot(_) | Row::Point => None,
     }
 }
 
@@ -640,7 +660,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                 } else if let Some((lo, hi)) = slider_range(n, &row) {
                     let key = match row {
                         Row::Param(k) | Row::Input(k) => k.to_string(),
-                        Row::Output(_) | Row::Stop => unreachable!(),
+                        Row::Output(_) | Row::Stop | Row::Plot(_) | Row::Point => unreachable!(),
                     };
                     match row_press(n, p.0, lo, hi) {
                         RowPress::Track => {
@@ -663,7 +683,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                     } else if !matches!(choice, Some(Param::Colour(_) | Param::Stops | Param::Material)) {
                         next.drag = node_drag(&g, &next.selected, p);
                     }
-                } else if row != Row::Stop
+                } else if !matches!(row, Row::Stop | Row::Plot(_) | Row::Point)
                     && !matches!(row, Row::Input(k) if n.input(k).is_some_and(|i| i.socket == Socket::Color))
                 {
                     next.drag = node_drag(&g, &next.selected, p);
@@ -874,6 +894,7 @@ fn add_from_menu(vp: &Entity<Viewport>, kind: &str, cx: &mut App) {
     e.menu = None;
     e.selected = vec![id];
     ramp_editor::let_go(cx);
+    curve_editor::let_go(cx);
     cx.refresh_windows();
 }
 
@@ -973,6 +994,11 @@ pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut
             "down" => (open.active + 1).min(last),
             "home" => 0,
             "end" => last,
+            "left" | "right" => {
+                let kind = graph_of(vp, &material, cx).and_then(|(g, _)| Some(g.node(&open.node)?.kind.clone()));
+                let columns = choice_columns(kind.as_deref().unwrap_or(""), &open.key, options.len());
+                beside(&columns, open.active, ks.key == "right")
+            }
             _ => return false,
         };
         cx.global_mut::<Editor>().choice = Some(ChoiceMenu { active, ..open });
@@ -1583,8 +1609,17 @@ fn node_box(
                             .into_any_element()
                     }
                     Some(Param::Stops) => ramp_editor::bar(t, z, &id, vp, material, n, cx).into_any_element(),
-                    None => div().into_any_element(),
+                    Some(Param::Curve) | None => div().into_any_element(),
                 }
+            }
+            Row::Plot(0) => {
+                let id = field_id(&n.id, "points");
+                curve_editor::plot(t, z, &id, vp, material, n, cx).into_any_element()
+            }
+            Row::Plot(_) => div().into_any_element(),
+            Row::Point => {
+                let id = field_id(&n.id, "points");
+                curve_editor::point_row(t, z, &id, vp, material, n, cx).into_any_element()
             }
             Row::Stop => {
                 let id = field_id(&n.id, "stops");
@@ -1665,6 +1700,7 @@ fn node_box(
             .when(inner, |d| d.pl(px((ROW_PAD + CARET) * z)))
             .flex()
             .items_center()
+            .when(matches!(row, Row::Plot(0)), |d| d.items_start())
             .children(lead)
             .child(content)
     });
@@ -1726,7 +1762,7 @@ fn node_box(
                     sockets.push(dot(i.socket, Some(*key), y, &n.id));
                 }
             }
-            Row::Param(_) | Row::Stop => {}
+            Row::Param(_) | Row::Stop | Row::Plot(_) | Row::Point => {}
         }
     }
     let title = title_look(t);
@@ -1843,19 +1879,38 @@ fn menu_box(t: &Theme, e: &Editor, menu: &Menu, vp: &Entity<Viewport>) -> Div {
 }
 
 /// The open choice field's list, the kit's select list at its own size under the field, over every card and wire.
-fn choice_box(e: &Editor, g: &Graph, vp: &Entity<Viewport>, material: &str) -> Option<AnyElement> {
+const COLUMN_W: f32 = 128.0;
+
+fn choice_box(t: &Theme, e: &Editor, g: &Graph, vp: &Entity<Viewport>, material: &str) -> Option<AnyElement> {
     let open = e.choice.as_ref()?;
     let n = g.node(&open.node)?;
     let options = choice_options(n, &open.key)?;
     let (x, y) = e.to_area(choice_anchor(n, &open.key)?);
     let at = point(e.area.origin.x + px(x), e.area.origin.y + px(y + S_1));
     let id = ElementId::from(SharedString::from(format!("sh-choice-{}-{}", n.id, open.key)));
-    let rows = options.iter().map(|o| Choice::new(*o, t_(&format!("shader.op.{o}")))).collect();
-    let (vp, mid, nid, key) = (vp.clone(), material.to_string(), n.id.clone(), open.key.clone());
-    let list = ChoiceList::new(child_id(&id, 1), rows, n.choice(&open.key))
-        .active(Some(open.active))
-        .on_change(move |v, _, cx| pick_choice(&vp, &mid, &nid, &key, v, cx));
-    let pop = Popover::new(child_id(&id, 2)).kind(popover::Kind::Select).min_width(VALUE_W * e.zoom).child(list);
+    let columns = choice_columns(&n.kind, &open.key, options.len());
+    let wide = columns.len() > 1;
+    let mut start = 0;
+    let lists = columns.into_iter().enumerate().map(|(column, (caption, len))| {
+        let first = start;
+        start += len;
+        let rows = options.iter().skip(first).take(len).map(|o| Choice::new(*o, t_(&format!("shader.op.{o}"))));
+        let (vp, mid, nid, key) = (vp.clone(), material.to_string(), n.id.clone(), open.key.clone());
+        let list = ChoiceList::new(child_id(&id, 3 + column), rows.collect(), n.choice(&open.key))
+            .active(open.active.checked_sub(first).filter(|k| *k < len))
+            .on_change(move |v, _, cx| pick_choice(&vp, &mid, &nid, &key, v, cx));
+        let caption = caption.map(|c| {
+            div()
+                .px(px(S_3))
+                .py(px(S_1))
+                .text_size(px(FS_11))
+                .text_color(t.text_mute)
+                .child(t_(&format!("shader.math.{c}")))
+        });
+        div().flex().flex_col().when(wide, |d| d.min_w(px(COLUMN_W))).children(caption).child(list)
+    });
+    let body = div().flex().items_start().gap(px(S_1)).children(lists);
+    let pop = Popover::new(child_id(&id, 2)).kind(popover::Kind::Select).min_width(VALUE_W * e.zoom).child(body);
     // A press anywhere else only closes the list, so it does not also act on the card under it.
     let pop = div().child(pop).on_mouse_down_out(|_, _, cx| {
         cx.stop_propagation();
@@ -2039,7 +2094,7 @@ impl Shell {
             .children(nodes)
             .child(front)
             .children(e.menu.as_ref().map(|m| menu_box(t, &e, m, &vd)))
-            .children(choice_box(&e, &g, &vd, &material))
+            .children(choice_box(t, &e, &g, &vd, &material))
             // The well's outline goes on last, so no node or wire is drawn over its edge.
             .child(
                 div().absolute().inset_0().rounded(px(well)).squircle().border(px(BORDER)).border_color(t.float_line()),

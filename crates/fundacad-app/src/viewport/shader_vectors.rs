@@ -137,16 +137,20 @@ impl<'a> Compiler<'a> {
             }
             "combine" => {
                 let [x, y, z] = [self.input(n, "x")?, self.input(n, "y")?, self.input(n, "z")?];
-                if let [Some(x), Some(y), Some(z)] = [x, y, z].map(|v| self.value(v)) {
-                    return self.konst([x[0], y[0], z[0], 1.0]);
-                }
-                self.three_way(COMBINE, x, y, z, 0.0)
+                self.combine(x, y, z)
             }
             "mapping" => self.mapping(n),
             "vectormath" => self.vector_math(n),
             "switch" => self.switch(n),
             _ => None,
         }
+    }
+
+    pub(super) fn combine(&mut self, x: V, y: V, z: V) -> Option<V> {
+        if let [Some(x), Some(y), Some(z)] = [x, y, z].map(|v| self.value(v)) {
+            return self.konst([x[0], y[0], z[0], 1.0]);
+        }
+        self.three_way(COMBINE, x, y, z, 0.0)
     }
 
     fn three_way(&mut self, code: f32, a: V, b: V, t: V, k: f32) -> Option<V> {

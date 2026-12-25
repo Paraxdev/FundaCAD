@@ -7,7 +7,7 @@ use fundacad_tracer::GRAPH_PARAM_OP;
 #[path = "shader_mean_tests.rs"]
 mod tests;
 
-use super::shader_program::REGS;
+use super::shader_program::{tools, REGS};
 
 /// The slots of graph.wgsl's g_drive the host reads too.
 pub const TRANSMISSION: u32 = 0;
@@ -44,9 +44,17 @@ pub fn fold(code: f32, a: [f32; 4], b: [f32; 4], k: [f32; 4]) -> Option<[f32; 4]
             2 => each(|a, b| a * b),
             3 => each(f32::min),
             4 => each(f32::max),
-            5 => each(|a, b| a.max(0.0).powf(b)),
+            5 => each(|a, b| {
+                let x = a.max(0.0);
+                if x <= 0.0 && b > 0.0 {
+                    0.0
+                } else {
+                    x.max(1e-12).powf(b)
+                }
+            }),
             _ => each(|a, b| a + b),
-        },
+        }
+        .map(|x| x.clamp(-1e18, 1e18)),
         11 => [0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]; 4],
         33 => return super::shader_program::vectors::fold_vector(k[1], a, b),
         15 => [(0..4).map(|i| a[i] * k[i]).sum(); 4],
@@ -94,6 +102,8 @@ pub fn driven(program: &[[f32; 4]]) -> Driven {
                 35 if (reg(k[0])[0] + 0.5).floor() >= k[1] => reg(b),
                 35 => reg(a),
                 36 => [reg(a)[0], reg(b)[0], reg(k[0])[0], 1.0],
+                50..=52 | 54 => tools::eval(code, reg(a), reg(b), reg(k[0])[0], k),
+                53 => tools::curve_step(reg(dst), reg(a), b, k),
                 25 => {
                     let i = (k[0] as usize).min(9);
                     out.slots |= 1 << i;

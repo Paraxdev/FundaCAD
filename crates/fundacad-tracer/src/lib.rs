@@ -23,8 +23,15 @@ pub mod wire;
 
 /// The material graph interpreter, which the viewport's studio shader shares.
 /// The host declares `graph_pictures`, a `texture_2d_array<f32>` of [`pictures::upload`].
-pub const GRAPH_WGSL: &str =
-    concat!(include_str!("graph.wgsl"), "\n", include_str!("vectors.wgsl"), "\n", include_str!("picture.wgsl"));
+pub const GRAPH_WGSL: &str = concat!(
+    include_str!("graph.wgsl"),
+    "\n",
+    include_str!("vectors.wgsl"),
+    "\n",
+    include_str!("tools.wgsl"),
+    "\n",
+    include_str!("picture.wgsl")
+);
 /// The same without the vector ops, for a kernel that draws none.
 pub(crate) const GRAPH_PICTURE_WGSL: &str =
     concat!(include_str!("graph.wgsl"), "\n", include_str!("no_vectors.wgsl"), "\n", include_str!("picture.wgsl"));

@@ -87,6 +87,8 @@ pub enum Param {
     Colour(u32),
     Choice(&'static [&'static str]),
     Stops,
+    /// The Curve node's points, see shader_curve.rs.
+    Curve,
     /// A file in the blob store by its hash, its name in the `name` param.
     Picture,
     /// Another material of the library, by its id.
@@ -128,7 +130,60 @@ impl Spec {
     }
 }
 
-pub const MATH_OPS: [&str; 6] = ["add", "subtract", "multiply", "min", "max", "pow"];
+/// Calculate's operations in the order its list shows them, under the names of [`MATH_GROUPS`].
+pub const MATH_OPS: [&str; 27] = [
+    "add",
+    "subtract",
+    "multiply",
+    "divide",
+    "pow",
+    "log",
+    "sqrt",
+    "absolute",
+    "sign",
+    "min",
+    "max",
+    "smoothmin",
+    "smoothmax",
+    "greater",
+    "less",
+    "compare",
+    "round",
+    "floor",
+    "ceil",
+    "fraction",
+    "modulo",
+    "wrap",
+    "pingpong",
+    "snap",
+    "sine",
+    "cosine",
+    "tangent",
+];
+/// Each group's name and how many of [`MATH_OPS`] it holds.
+pub const MATH_GROUPS: [(&str, usize); 4] = [("arithmetic", 9), ("compare", 7), ("rounding", 8), ("angle", 3)];
+/// Whether a result is held to 0 to 1.
+pub const CLAMPS: [&str; 2] = ["unclamped", "clamped"];
+pub const REMAP_KINDS: [&str; 3] = ["linear", "smooth", "stepped"];
+/// Color blend's modes, in tools.wgsl's g_blend order.
+pub const BLEND_MODES: [&str; 14] = [
+    "mix",
+    "multiply",
+    "screen",
+    "overlay",
+    "add",
+    "subtract",
+    "darken",
+    "lighten",
+    "difference",
+    "softlight",
+    "hue",
+    "saturation",
+    "color",
+    "value",
+];
+const COLOR_IN: Input = typed("color", Socket::Color);
+const COLOR_OUT: &[(&str, Socket)] = &[("color", Socket::Color)];
 /// The Noise pattern's choices, the first of each what a node stored without it draws.
 pub const NOISE_DIMS: [&str; 3] = ["3d", "2d", "4d"];
 pub const NOISE_KINDS: [&str; 5] = ["fractal", "multifractal", "ridged", "hybrid", "hetero"];
@@ -215,7 +270,7 @@ const MAPPING: &[(&str, Param)] = &[
 ];
 const STOPS: &str = "0:#000000;1:#ffffff";
 
-pub const SPECS: [Spec; 25] = [
+pub const SPECS: [Spec; 32] = [
     Spec { kind: PRINCIPLED, outputs: &[("surface", Socket::Shader)], inputs: &PRINCIPLED_INPUTS, params: &[] },
     Spec { kind: OUTPUT, outputs: &[], inputs: &[typed("surface", Socket::Shader)], params: &[] },
     Spec {
@@ -285,9 +340,57 @@ pub const SPECS: [Spec; 25] = [
     Spec {
         kind: "math",
         outputs: &[("value", Socket::Float)],
-        inputs: &[float("a", 0.0, 1.0, 0.5), float("b", 0.0, 1.0, 0.5)],
-        params: &[("op", Param::Choice(&MATH_OPS))],
+        inputs: &[
+            float("a", 0.0, 1.0, 0.5),
+            float("b", 0.0, 1.0, 0.5),
+            float("tolerance", 0.0, 1.0, 0.01),
+            float("soft", 0.0, 1.0, 0.1),
+            float("low", -100.0, 100.0, 0.0),
+        ],
+        params: &[("op", Param::Choice(&MATH_OPS)), ("clamp", Param::Choice(&CLAMPS))],
     },
+    Spec {
+        kind: "remap",
+        outputs: &[("value", Socket::Float)],
+        inputs: &[
+            float("value", -100.0, 100.0, 0.5),
+            float("fromMin", -100.0, 100.0, 0.0),
+            float("fromMax", -100.0, 100.0, 1.0),
+            float("toMin", -100.0, 100.0, 0.0),
+            float("toMax", -100.0, 100.0, 1.0),
+        ],
+        params: &[
+            ("kind", Param::Choice(&REMAP_KINDS)),
+            ("steps", Param::Whole { lo: 1.0, hi: 32.0, default: 4.0 }),
+            ("clamp", Param::Choice(&CLAMPS)),
+        ],
+    },
+    Spec {
+        kind: "blend",
+        outputs: COLOR_OUT,
+        inputs: &[float("t", 0.0, 1.0, 0.5), typed("a", Socket::Color), typed("b", Socket::Color)],
+        params: &[("mode", Param::Choice(&BLEND_MODES))],
+    },
+    Spec { kind: "invert", outputs: COLOR_OUT, inputs: &[float("t", 0.0, 1.0, 1.0), COLOR_IN], params: &[] },
+    Spec {
+        kind: "huesat",
+        outputs: COLOR_OUT,
+        inputs: &[
+            float("hue", -0.5, 0.5, 0.0),
+            float("saturation", 0.0, 2.0, 1.0),
+            float("value", 0.0, 2.0, 1.0),
+            COLOR_IN,
+        ],
+        params: &[],
+    },
+    Spec {
+        kind: "brightness",
+        outputs: COLOR_OUT,
+        inputs: &[float("brightness", -1.0, 1.0, 0.0), float("contrast", -1.0, 2.0, 0.0), COLOR_IN],
+        params: &[],
+    },
+    Spec { kind: "gamma", outputs: COLOR_OUT, inputs: &[float("gamma", 0.1, 5.0, 1.0), COLOR_IN], params: &[] },
+    Spec { kind: "curve", outputs: COLOR_OUT, inputs: &[COLOR_IN], params: &[("points", Param::Curve)] },
     Spec {
         kind: "rgb",
         outputs: &[("color", Socket::Color)],
@@ -565,7 +668,8 @@ impl Node {
     }
 
     pub fn number(&self, key: &str, default: f32) -> f32 {
-        self.params.get(key).and_then(Value::as_f64).map_or(default, |v| v as f32)
+        // Held, since a file may hold a number too large for an f32.
+        self.params.get(key).and_then(Value::as_f64).map_or(default, |v| (v as f32).clamp(-1e9, 1e9))
     }
 
     /// A choice param's option, the first one when unset or unknown.
@@ -580,6 +684,8 @@ impl Node {
     /// Whether the card shows param `key`, a noise's offset and gain only for the kinds that use them.
     pub fn shows(&self, key: &str) -> bool {
         match (self.kind.as_str(), key) {
+            ("remap", "steps") => self.choice("kind") == "stepped",
+            ("remap", "clamp") => self.choice("kind") == "linear",
             ("noise", "gain") => matches!(self.choice("kind"), "ridged" | "hybrid"),
             ("vectormath", k) if k.starts_with(['a', 'b']) => {
                 self.input(&k[..1]).is_some() && !self.links.contains_key(&k[..1])
@@ -1072,8 +1178,14 @@ pub mod layout {
         Param(&'static str),
         /// The picked stop of a gradient, under its bar.
         Stop,
+        /// One of the [`PLOT_ROWS`] rows a curve's plot stands on, the first of them drawing all of it.
+        Plot(u8),
+        /// The picked point of a curve, under its plot.
+        Point,
         Input(&'static str),
     }
+
+    pub const PLOT_ROWS: u8 = 6;
 
     pub fn width(n: &Node) -> f32 {
         if n.kind == PRINCIPLED {
@@ -1108,6 +1220,11 @@ pub mod layout {
         out.extend(n.outputs().into_iter().map(|o| Row::Output(o.0)));
         if let Some(s) = n.spec() {
             for p in s.params.iter().filter(|p| n.shows(p.0)) {
+                if p.1 == super::Param::Curve {
+                    out.extend((0..PLOT_ROWS).map(Row::Plot));
+                    out.push(Row::Point);
+                    continue;
+                }
                 out.push(Row::Param(p.0));
                 if p.1 == super::Param::Stops {
                     out.push(Row::Stop);
@@ -1307,8 +1424,8 @@ pub mod layout {
 /// The add menu's groups in their order, each named by `shader.group.<key>`. Every addable kind is in one.
 pub const ADD_GROUPS: [(&str, &[&str]); 5] = [
     ("patterns", &["picture", "noise", "voronoi", "wave", "scratches", "brushed"]),
-    ("colour", &["colorramp", "ramp", "rgb"]),
-    ("maths", &["value", "math", "mix", "switch"]),
+    ("colour", &["colorramp", "ramp", "rgb", "blend", "invert", "huesat", "brightness", "gamma", "curve"]),
+    ("maths", &["value", "math", "mix", "remap", "switch"]),
     ("vectors", &["position", "direction", "mapping", "vectormath", "split", "combine"]),
     ("surface", &["fresnel", "bump", MIX_MATERIALS, LIBRARY]),
 ];

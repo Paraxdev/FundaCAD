@@ -40,6 +40,9 @@ impl Node {
 
     /// Leaves the inputs a Vector math node's operation reads, and those a Switch counts, of the kind it passes on.
     pub(super) fn fit_vector_inputs(&self, out: &mut Vec<Input>) {
+        if self.kind == "math" {
+            super::shader_program::tools::fit_math(self.choice("op"), out);
+        }
         if self.kind == "vectormath" {
             let op = self.choice("op");
             out.retain(|i| match i.key {
