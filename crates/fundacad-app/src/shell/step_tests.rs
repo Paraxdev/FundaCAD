@@ -376,7 +376,7 @@ fn a_number_typed_after_a_second_pick_by_key_is_the_value() {
             assert_eq!(valued(&v, cx, value, picks).1, 1, "{id}");
             keys(cx, "]");
             keys(cx, take);
-            assert_eq!(fillet_state(&v, cx).2, true, "{id} has the keyboard in its box after {take}");
+            assert!(fillet_state(&v, cx).2, "{id} has the keyboard in its box after {take}");
             keys(cx, "3 . 5 enter");
             assert_eq!(valued(&v, cx, value, picks), (Some(3.5), 2), "{id} {take}");
             assert!(!fillet_state(&v, cx).0, "{id} {take} is applied");
