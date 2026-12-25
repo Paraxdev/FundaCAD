@@ -152,7 +152,7 @@ fn address_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
     input(
         |b| &mut b.address,
         |w, cx| {
-            let mut s = InputState::new(w, cx).placeholder(catalog::DEFAULT_INDEX);
+            let mut s = InputState::new(w, cx).placeholder(catalog::default_index());
             let stored = crate::settings::read::<String>(catalog::INDEX_KEY).unwrap_or_default();
             s.set_value(stored, w, cx);
             s
