@@ -233,6 +233,7 @@ impl Shell {
                     cx.stop_propagation();
                     return;
                 }
+                regions::tabbed(cx);
                 v.update(cx, |v, cx| v.sketch_tab(&e.keystroke, window, cx));
             }
         })
@@ -634,7 +635,6 @@ impl Render for Shell {
             .on_action(|_: &mac_menu::Zoom, window, _| window.zoom_window())
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
             .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                regions::pressed(cx);
                 this.step_pointer(ev.position, true, cx);
             }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.step_pointer(ev.position, false, cx)))
@@ -657,6 +657,7 @@ impl Render for Shell {
             .font_family(UI_FONT)
             .bg(t.bg)
             .text_color(t.text)
+            .child(regions::presses())
             .child(self.titlebar(t, menu_ring, cx))
             .child(
                 div()

@@ -91,6 +91,8 @@ struct Regions {
     handles: HashMap<Region, FocusHandle>,
     /// The part a key or command moved to, which wears the ring until a press.
     ringed: Option<Region>,
+    /// Whether a key or command moved the focus last, not a press.
+    by_key: bool,
 }
 
 impl Global for Regions {}
@@ -153,8 +155,27 @@ pub(super) fn on(region: Region, window: &Window, cx: &App) -> bool {
     cx.try_global::<Regions>().and_then(|r| r.handles.get(&region)).is_some_and(|h| h.is_focused(window))
 }
 
+/// Tab moves the focus on, from a part a press left it on too.
+pub(super) fn tabbed(cx: &mut App) {
+    cx.default_global::<Regions>().by_key = true;
+}
+
+/// Hears every press in the window.
+pub(super) fn presses() -> impl IntoElement {
+    // Note: `capture_any_mouse_down` on the root misses a press on a float, which occludes what lies under it.
+    let listen = |_, _, window: &mut Window, _: &mut App| {
+        window.on_mouse_event(|_: &MouseDownEvent, phase, _, cx| {
+            if phase == DispatchPhase::Capture {
+                pressed(cx);
+            }
+        });
+    };
+    canvas(|_, _, _| (), listen).absolute().size_0()
+}
+
 /// A press takes the ring off, as :focus-visible does.
-pub(super) fn pressed(cx: &mut App) {
+fn pressed(cx: &mut App) {
+    cx.default_global::<Regions>().by_key = false;
     if cx.try_global::<Regions>().is_some_and(|r| r.ringed.is_some()) {
         cx.default_global::<Regions>().ringed = None;
         cx.refresh_windows();
@@ -167,9 +188,10 @@ fn current(window: &Window) -> Option<Region> {
     stack.iter().rev().find_map(|c| Region::ALL.into_iter().find(|r| c.contains(r.context())))
 }
 
-/// Whether the focus is on a part with keys of its own, away from the model and the panels of a running tool.
-pub(super) fn off_model(window: &Window) -> bool {
-    !matches!(current(window), None | Some(Region::Model | Region::Panel(_)))
+/// Whether the keyboard moved to a part with keys of its own, away from the model and the panels of a running tool.
+pub(super) fn off_model(window: &Window, cx: &App) -> bool {
+    let by_key = cx.try_global::<Regions>().is_some_and(|r| r.by_key);
+    by_key && !matches!(current(window), None | Some(Region::Model | Region::Panel(_)))
 }
 
 /// The part after `from` among `shown`, round the ends. With the focus in none, the first or the last.
@@ -188,6 +210,7 @@ fn focus(region: Region, window: &mut Window, cx: &mut App) {
     let r = cx.default_global::<Regions>();
     r.handles.insert(region, handle.clone());
     r.ringed = Some(region);
+    r.by_key = true;
     // These hold the keys without the focus, so moving it would not end them.
     super::render_dock::shader_editor::close_menus(cx);
     super::render_dock::value_field::commit(cx);

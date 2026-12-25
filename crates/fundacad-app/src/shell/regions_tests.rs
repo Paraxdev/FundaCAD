@@ -3,6 +3,7 @@ use std::sync::Arc;
 use fundacad_client::Body;
 use glam::Vec3;
 use gpui::{point, px, size, AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use serde_json::json;
 use std::prelude::v1::test;
 
 use super::{current, next, Panel, Region};
@@ -155,7 +156,9 @@ fn an_open_panel_joins_the_walk_and_a_closed_one_is_skipped() {
 /// Extrude on a slanted block's face, its value box focused.
 fn in_a_value_box(app: &mut TestAppContext) -> Option<Opened<'_>> {
     let lid = Body { id: "a".into(), ..block(Vec3::new(3.5, -7.25, 1.5), Vec3::new(9., 4., 2.5), "ex1") };
-    let (v, shell, cx) = with_bodies(app, crate::files::new_document(), vec![lid])?;
+    let mut doc = crate::files::new_document();
+    doc.insert("features".into(), json!([{"id": "ex1", "type": "box", "length": 9.0, "width": 4.0, "height": 2.5}]));
+    let (v, shell, cx) = with_bodies(app, doc, vec![lid])?;
     let face = Pick::Face { body: "a".into(), face: 0, point: [3.5, -7., 2.5], normal: [0., 0., 1.] };
     cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(vec![face], cx)));
     go(cx, "extrude");
@@ -163,6 +166,11 @@ fn in_a_value_box(app: &mut TestAppContext) -> Option<Opened<'_>> {
     cx.run_until_parked();
     assert!(typing(cx), "the value box has the keyboard");
     Some((v, shell, cx))
+}
+
+/// The distance of the extrude the box is for.
+fn extruded(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Option<f64> {
+    cx.read(|cx| v.read(cx).doc().unwrap()["features"][1]["distance"].as_f64())
 }
 
 fn typing(cx: &mut VisualTestContext) -> bool {
@@ -178,7 +186,7 @@ fn f6_leaves_a_value_box_from_the_model_it_floats_over_and_keeps_what_was_typed(
         cx.simulate_keystrokes("7 . 5");
         assert_eq!((press(cx, key), typing(cx)), (Some(to), false), "{key}");
         assert!(cx.debug_bounds("ring").is_some(), "{key}");
-        let distance = cx.read(|cx| v.read(cx).doc().unwrap()["features"][0]["distance"].as_f64());
+        let distance = extruded(&v, cx);
         assert_eq!(distance, Some(7.5), "{key}");
     }
 }
@@ -289,8 +297,32 @@ fn enter_on_a_part_of_its_own_leaves_the_running_tool() {
         assert_eq!(go(cx, "go-model"), Some(Region::Model));
         press(cx, "enter");
         assert!(!runs(cx), "Enter on the model applies it after {id}");
-        let distance = cx.read(|cx| v.read(cx).doc().unwrap()["features"][0]["distance"].as_f64());
+        let distance = extruded(&v, cx);
         assert_eq!(distance, Some(7.5), "{id}");
+    }
+}
+
+#[test]
+fn a_click_on_a_row_or_a_button_leaves_enter_to_the_running_tool() {
+    for (part, spot) in [("go-items", "row-b:a"), ("go-history", "step-ex1"), ("go-tools", "rail:section")] {
+        for back_by_key in [false, true] {
+            let mut app = TestAppContext::single();
+            let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
+            cx.simulate_keystrokes("7 . 5");
+            go(cx, part);
+            let b = cx.debug_bounds(spot).unwrap_or_else(|| panic!("{spot} is drawn"));
+            cx.simulate_click(b.origin + point(px(15.), b.size.height / 2.), Modifiers::none());
+            cx.run_until_parked();
+            assert!(cx.read(|cx| v.read(cx).running().is_some()), "{spot} leaves the tool running");
+            if back_by_key {
+                go(cx, part);
+            }
+            let before = said(cx);
+            press(cx, "enter");
+            assert_eq!(cx.read(|cx| v.read(cx).running().is_some()), back_by_key, "{spot}");
+            assert_eq!(said(cx), before, "{spot}");
+            assert_eq!(extruded(&v, cx), Some(7.5), "{spot}");
+        }
     }
 }
 
