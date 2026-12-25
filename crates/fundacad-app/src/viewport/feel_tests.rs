@@ -65,3 +65,24 @@ fn the_cost_of_a_pointer_event(app: &mut TestAppContext) {
         println!("{name}: median {:.3} ms, p90 {:.3} ms", took[150], took[270]);
     }
 }
+
+#[gpui::test]
+fn a_bare_edge_drag_starts_past_four_px_and_at_zero(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, turned_box()) else { return };
+    let (edge, along) = b.edge_spot();
+    for side in [1.0, -1.0] {
+        let way = along.perp() * side;
+        b.act(|v, _| v.scene.bodies[0].warm_sharpness());
+        b.down(edge);
+        let mut held = Vec::new();
+        for px_off in [1.0, 2.5, 3.9, 4.2, 5.0] {
+            b.to(away(edge, way * px_off));
+            held.push(b.act(|v, _| v.blend.as_ref().map(|b| b.signed())));
+        }
+        assert_eq!(held, [None, None, None, Some(0.0), Some(0.0)]);
+        b.drop_at(edge);
+        assert!(b.act(|v, _| v.blend.is_none() && !v.blend_open()), "let go at 0 it leaves nothing");
+        b.built();
+        assert_eq!(b.doc()["features"].as_array().unwrap().len(), 2);
+    }
+}

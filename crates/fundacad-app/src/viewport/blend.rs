@@ -152,6 +152,11 @@ impl Blend {
         (self.signed.abs() * 1000.0).round() / 1000.0
     }
 
+    #[cfg(test)]
+    pub(super) fn signed(&self) -> f64 {
+        self.signed
+    }
+
     fn neutral(&self) -> bool {
         self.value() < ed::MIN_EDGE_VALUE
     }
@@ -700,6 +705,13 @@ impl Viewport {
 
     pub(super) fn blend_held(&self) -> bool {
         self.blend.as_ref().is_some_and(|b| b.grab.is_some())
+    }
+
+    /// The held blend is a drag already, so letting go at 0 ends it and opens no value box.
+    pub(super) fn blend_dragged(&mut self) {
+        if let Some(b) = self.blend.as_mut() {
+            b.moved = true;
+        }
     }
 
     pub(super) fn blend_to(&mut self, position: Point<Pixels>, fine: bool, cx: &mut Context<Self>) {

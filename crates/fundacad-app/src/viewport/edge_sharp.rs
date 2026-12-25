@@ -12,8 +12,8 @@ use glam::{IVec3, Vec2, Vec3};
 /// The material angle an edge's faces may meet at, in degrees: a box edge is 90.
 pub const MIN_ANGLE: f32 = 60.0;
 pub const MAX_ANGLE: f32 = 120.0;
-/// Past a click's jitter, the screen travel before a press on an edge becomes its fillet.
-pub const DRAG_PX: f32 = 10.0;
+/// Past a click's jitter, the screen travel at which a press on an edge becomes its fillet or a select.
+pub const DRAG_PX: f32 = 4.0;
 /// Within this many degrees of the edge on screen a drag runs along it, which selects or box selects instead.
 const ALONG_DEG: f32 = 45.0;
 /// Beyond this a body is an import too big to read on the UI thread, none of its edges drag.
@@ -221,14 +221,12 @@ pub fn intent(travel: Vec2, along: Option<Vec2>) -> Intent {
     let Some(along) = along.filter(|a| a.length() >= END_ON_PX).and_then(Vec2::try_normalize) else {
         return Intent::Pass;
     };
-    if len <= f32::EPSILON {
+    if len < DRAG_PX {
         return Intent::Wait;
     }
     let off = (travel.dot(along).abs() / len).clamp(0.0, 1.0).acos().to_degrees();
-    if len > 2.0 && off < ALONG_DEG {
+    if off < ALONG_DEG {
         Intent::Pass
-    } else if len < DRAG_PX {
-        Intent::Wait
     } else {
         Intent::Blend
     }

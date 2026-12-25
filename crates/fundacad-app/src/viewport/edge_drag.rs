@@ -107,6 +107,7 @@ impl Viewport {
         at: Point<Pixels>,
         to: Point<Pixels>,
         mods: Mods,
+        fine: bool,
         cx: &mut Context<Self>,
     ) -> bool {
         let grab = match &self.picking.edge_press {
@@ -132,8 +133,11 @@ impl Viewport {
                 self.picking.pressed = None;
                 self.picking.edge_press = None;
                 let t = Target { edges: grab.pick.selector().into_iter().collect(), anchor, tangent: Some(tangent) };
-                if self.blend_start(t, at, false, cx) {
-                    self.blend_to(to, false, cx);
+                // It counts from where the travel became a drag, so the size starts at 0.
+                let from = at + (to - at) * (edge_sharp::DRAG_PX / (here - from).length());
+                if self.blend_start(t, from, false, cx) {
+                    self.blend_dragged();
+                    self.blend_to(to, fine, cx);
                 }
                 true
             }

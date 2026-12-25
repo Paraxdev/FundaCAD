@@ -1749,7 +1749,9 @@ impl Viewport {
             return;
         }
         if let Some((at, mods)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
-            if !self.edge_drag_move(at, event.position, mods, cx) && Self::dragged(at, event.position) {
+            if !self.edge_drag_move(at, event.position, mods, event.modifiers.shift, cx)
+                && Self::dragged(at, event.position)
+            {
                 self.picking.pressed = None;
                 self.press(at, mods.shift, cx);
                 if self.area_allowed() {
