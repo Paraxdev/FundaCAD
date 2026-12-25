@@ -53,6 +53,8 @@ pub(super) struct Sealed {
     pub fills: bool,
     /// What stops the wall at the far end of those that run right through.
     pub caps: Vec<Shape>,
+    /// Slots and grooves that count as cavities only for how far they run across the wall.
+    pub slots: Vec<Hollow>,
 }
 
 impl Hollow {
@@ -75,6 +77,62 @@ impl Hollow {
         })
     }
 
+    /// Whether a face of `room` lies on one of its walls.
+    pub fn lines(&self, room: &Shape) -> bool {
+        let skin = skin(room);
+        self.faces.iter().any(|f| lined_by(&skin, f))
+    }
+
+    /// Whether no place in its mouth is wider than a hole may be, however far it runs. Measured the way it is widest, as
+    /// a rib can look into it at a slant.
+    fn is_slot(&self, body: &Shape, wall: &Wall) -> FResult<bool> {
+        let half = HOLE_WIDTHS * wall.thickness / 2.0 + TOUCH;
+        let mut mouths = self.mouth();
+        let mut seen = vec![self.down];
+        for face in &self.faces {
+            for way in ways(face, self.down)? {
+                if !seen.iter().any(|s| s.dot(way).abs() > 1.0 - 1e-6) {
+                    seen.push(way);
+                    mouths.extend(shallowest(&outline(body, &self.faces, way, wall.wide)?));
+                }
+            }
+        }
+        for f in mouths {
+            let rims: Vec<Shape> = edges_of(&f)?.into_iter().map(|e| e.shape).collect();
+            let rims = kernel::compound(&rims);
+            let room = |p: DVec3| kernel::distance_to_point(&rims, p.to_array()).unwrap_or(0.0);
+            let mut spots: Vec<(f64, DVec3)> = inner_points(&f, 12).into_iter().map(|p| (room(p), p)).collect();
+            spots.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let x = self.down.any_orthonormal_vector();
+            let y = self.down.cross(x);
+            // Climbs from the best few spots, a step shorter than the way to the rim never leaves the mouth.
+            for (mut most, mut p) in spots.into_iter().take(4) {
+                let mut step = most * 0.9;
+                while step > 1e-4 && most <= half {
+                    let next = (0..8)
+                        .map(|k| f64::from(k) * std::f64::consts::FRAC_PI_4)
+                        .map(|a| p + (x * a.cos() + y * a.sin()) * step)
+                        .map(|q| (room(q), q))
+                        .max_by(|a, b| a.0.total_cmp(&b.0));
+                    match next.filter(|n| n.0 > most) {
+                        Some(n) => (most, p) = n,
+                        None => step /= 2.0,
+                    }
+                    step = step.min(most * 0.9);
+                }
+                if most > half {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(!self.outline.is_empty())
+    }
+
+    /// The open space where it starts.
+    fn mouth(&self) -> Vec<Shape> {
+        shallowest(&self.outline)
+    }
+
     /// A point in the open space of the hollow.
     fn middle(&self) -> Option<DVec3> {
         match self.outline.first() {
@@ -93,10 +151,7 @@ impl Hollow {
 
     fn is_hole(&self, body: &Shape, wall: &Wall) -> FResult<bool> {
         let Some(mid) = self.middle() else { return Ok(false) };
-        let mouth: Vec<Shape> = match self.outline.first() {
-            Some((top, _)) => self.outline.iter().filter(|(o, _)| o == top).map(|(_, f)| f.clone()).collect(),
-            None => self.faces.clone(),
-        };
+        let mouth = if self.outline.is_empty() { self.faces.clone() } else { self.mouth() };
         let width = kernel::axial_extent(&kernel::compound(&mouth), mid.to_array(), (wall.across)(mid).to_array());
         if width.is_some_and(|(a, b)| b - a <= HOLE_WIDTHS * wall.thickness + TOUCH) {
             return Ok(true);
@@ -172,17 +227,24 @@ type Rooms<'a> = dyn Fn(&Shape, &[Shape]) -> FResult<Vec<Shape>> + 'a;
 
 /// `body` with every hole closed that the rooms `rooms` finds beside it run into.
 pub(super) fn sealed(body: &Shape, wall: &Wall, rooms: &Rooms) -> FResult<Sealed> {
-    let mut out = Sealed { body: body.clone(), fills: false, caps: Vec::new() };
+    let mut out = Sealed { body: body.clone(), fills: false, caps: Vec::new(), slots: Vec::new() };
     let mut settled: Vec<DVec3> = Vec::new();
     loop {
         let skin: Vec<(DVec3, DVec3)> = rooms(&out.body, &out.caps)?.iter().flat_map(skin).collect();
-        let mut holes = Vec::new();
+        let (mut holes, mut rest) = (Vec::new(), Vec::new());
         for h in entered(&out.body, &skin, wall.dir, wall.wide)? {
-            if !settled.iter().any(|p| h.holds(*p)) && h.is_hole(&out.body, wall)? {
-                holes.push(h);
+            if settled.iter().any(|p| h.holds(*p)) {
+                continue;
             }
+            let of = if h.is_hole(&out.body, wall)? { &mut holes } else { &mut rest };
+            of.push(h);
         }
         if holes.is_empty() {
+            for h in rest {
+                if h.is_slot(&out.body, wall)? {
+                    out.slots.push(h);
+                }
+            }
             return Ok(out);
         }
         let own = |h: &Hollow| inner_point(&h.faces[0]).map(|(p, _)| p);
@@ -437,6 +499,11 @@ fn entered(body: &Shape, skin: &[(DVec3, DVec3)], down: DVec3, wide: f64) -> FRe
         }
     }
     Ok(out)
+}
+
+fn shallowest(outline: &[(DVec3, Shape)]) -> Vec<Shape> {
+    let top = outline.first().map(|(o, _)| *o);
+    outline.iter().filter(|(o, _)| Some(*o) == top).map(|(_, f)| f.clone()).collect()
 }
 
 fn outline(body: &Shape, faces: &[Shape], down: DVec3, wide: f64) -> FResult<Vec<(DVec3, Shape)>> {

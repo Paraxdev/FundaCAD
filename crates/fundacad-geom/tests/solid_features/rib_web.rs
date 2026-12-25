@@ -1230,6 +1230,49 @@ fn a_web_line_with_no_floor_under_it_never_takes_a_good_one_with_it() {
 }
 
 #[test]
+fn a_slot_or_ring_groove_wider_across_the_wall_than_a_hole_is_filled_with_a_note() {
+    let plate = || raised("x1", 0., vec![rect("r", 6., -4., 100., 50.)], 25., "new");
+    let circle = |id: &str, r: f64| json!({"id": id, "type": "circle", "x": 10, "y": -3, "radius": r});
+    let slot = |wide: f64| plus(plate(), raised("x2", 5., vec![rect("q", 10., -3., wide, 20.)], 40., "cut"));
+    // The groove is the ring between the circles.
+    let groove = |r: [f64; 2]| {
+        plus(
+            plus(plate(), raised("x2", 5., ring(10., -3., r[1]), 40., "cut")),
+            raised("x3", 5., vec![circle("c", r[0])], 20., "join"),
+        )
+    };
+    let wall = |z: f64| web_at(z, vec![line("h", [-30., -2.6], [42., -2.6])]);
+    let ringed = |r: [f64; 2]| -> Height {
+        match r {
+            [13.0, 15.0] => |x, y| if (13.0..15.0).contains(&(x - 10.0).hypot(y + 3.0)) { 5.0 } else { 25.0 },
+            _ => |x, y| if (1.0..14.5).contains(&(x - 10.0).hypot(y + 3.0)) { 5.0 } else { 25.0 },
+        }
+    };
+    let over = |z: f64| if z > 25.0 { 72.0 * 4.0 * 15.0 } else { 0.0 };
+    // A thickness of 4 calls up to 12 a hole.
+    for z in [40.0, 25.0] {
+        for (wide, noted) in [(3.0, true), (11.5, true), (12.6, false)] {
+            let f = plus(slot(wide), wall(z));
+            assert_eq!(notes(&build(json!({}), f.clone())).contains(&"wallFillsHole"), noted, "slot {wide} at {z}");
+            near(added(json!({}), f), over(z) + wide * 4.0 * 20.0);
+        }
+        for (r, noted) in [([13.0, 15.0], true), ([1.0, 14.5], false)] {
+            let f = plus(groove(r), wall(z));
+            assert_eq!(notes(&build(json!({}), f.clone())).contains(&"wallFillsHole"), noted, "groove {r:?} at {z}");
+            let want = over(z) + under([-30., 42.], [-4.6, -0.6], ringed(r)) - 72.0 * 4.0 * 15.0;
+            let got = added(json!({}), f);
+            assert!((got - want).abs() < 2e-3 * want, "groove {r:?} at {z}: {got} != {want}");
+        }
+        // Along the slot it is a hole and stays open, beside it nothing is filled.
+        for at in [10.2, 30.0] {
+            let f = plus(slot(3.0), web_at(40., vec![line("h", [at, -20.], [at, 15.])]));
+            assert!(notes(&build(json!({}), f.clone())).is_empty());
+            near(added(json!({}), f), 35.0 * 4.0 * 15.0);
+        }
+    }
+}
+
+#[test]
 fn a_web_in_a_narrow_box_leaves_the_bolt_hole_in_its_floor_open() {
     let part = plus(
         raised("x1", 0., vec![rect("r", 3., 7., 60., 18.)], 25., "new"),

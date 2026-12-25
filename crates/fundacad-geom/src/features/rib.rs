@@ -461,6 +461,7 @@ fn filled(
     let mut out = Filled { hole: sealed.fills, ..Filled::default() };
     for room in kept {
         if !sink || stands(body, &room)? {
+            out.hole = out.hole || sealed.slots.iter().any(|h| h.lines(&room));
             out.rooms.push(room);
             continue;
         }
