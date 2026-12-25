@@ -20,7 +20,22 @@ on:
       - "packaging/fc2/**"
       - "plugins/**"
       - ".github/workflows/fc2-app.yml"
+  # By hand it runs the tests, or makes a FundaCAD 2 release candidate or finished release from main, docs/PACKAGING.md.
   workflow_dispatch:
+    inputs:
+      kind:
+        description: What to do
+        type: choice
+        options: [tests, rc, stable]
+        default: tests
+      version:
+        description: The version of the release, 2.0.0-rc.1 or 2.0.0
+        type: string
+        default: ""
+      dry_run:
+        description: Build and check the release, upload nothing
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -88,20 +103,67 @@ jobs:
 
       - name: Update feed and release guard tests
         if: runner.os == 'Linux'
-        run: python3 scripts/test_update_feed.py
+        run: |
+          python3 scripts/test_update_feed.py
+          python3 scripts/test_fc2_release.py
 
       - name: Windows installer file type tests
         if: runner.os == 'Linux'
         run: python3 packaging/fc2/windows/test_installer.py
 
+  # The version and the tag every job below builds for. Develop's comes from crates/fundacad-app/VERSION, a release's
+  # from the person who started it. The jobs that need this one are skipped when it is.
+  fc2-version:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+      || (github.event_name == 'workflow_dispatch' && inputs.kind != 'tests')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+      tag: ${{ steps.pick.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            packaging/fc2
+            crates/fundacad-app
+
+      - name: Pick the version and the tag
+        id: pick
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          KIND: ${{ inputs.kind }}
+          RELEASE: ${{ inputs.version }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          RUN: ${{ github.run_number }}
+          SIGNING: ${{ vars.UPDATER_SIGNING }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            base=$(tr -d '[:space:]' < crates/fundacad-app/VERSION)
+            VERSION="${base%.*}.$RUN"
+            echo "tag=v2-experimental" >> "$GITHUB_OUTPUT"
+          else
+            VERSION="$RELEASE"
+            VERSION="$VERSION" bash packaging/fc2/release.sh check > tag.txt
+            cat tag.txt >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
   # Every green push to dev republishes `v2-experimental`, the FundaCAD 2 development build.
   # Shipped builds read its feed and plugin list by that tag name. It is never the latest release, and
   # its latest.json is FundaCAD 2's Develop feed, whose fc2-* keys no FundaCAD 1 reads.
-  # Each publish is 2.0.0-indev.<run>, so an installed build sees the next as newer.
+  # Each publish is the VERSION file's with the run number at its end, so an installed build sees the next as newer.
   # The platforms marked `new` have not shipped a green build yet, so their failure keeps the others' release.
   # Packaging runs beside fc2-app's tests, fc2-sign and fc2-experimental wait for them to pass.
   fc2-package:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: fc2-version
     strategy:
       fail-fast: false
       matrix:
@@ -146,7 +208,7 @@ jobs:
       APP_TARGET: target-fc2
       DIR: FundaCAD-2-experimental
       # Read by crates/fundacad-app/build.rs.
-      FUNDACAD_VERSION: 2.0.0-indev.${{ github.run_number }}
+      FUNDACAD_VERSION: ${{ needs.fc2-version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -228,6 +290,9 @@ jobs:
 
           Start fundacad-app. Keep the three programs in the same folder.
           TXT
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            printf 'FundaCAD %s\n\nStart fundacad-app. Keep the three programs in the same folder.\n' "$FUNDACAD_VERSION" > "pkg/$DIR/README.txt"
+          fi
           cd pkg
           if [ "$RUNNER_OS" = Windows ]; then
             7z a -tzip "${{ matrix.pkg }}" "$DIR" >/dev/null
@@ -249,7 +314,9 @@ jobs:
         env:
           TOOLS: ${{ runner.temp }}/nsis-tools
         run: |
-          bash packaging/fc2/windows/build-installer.sh "pkg/$DIR" "pkg/${{ matrix.setup }}" "experimental-${GITHUB_SHA::9}"
+          label="experimental-${GITHUB_SHA::9}"
+          [ "$GITHUB_EVENT_NAME" = push ] || label="$FUNDACAD_VERSION"
+          bash packaging/fc2/windows/build-installer.sh "pkg/$DIR" "pkg/${{ matrix.setup }}" "$label"
           ls -lh "pkg/${{ matrix.setup }}"
 
       # fundacad-app with the engine and the MCP server linked in (the `portable` feature), so the one exe is all three.
@@ -322,7 +389,7 @@ jobs:
   # components are rebuilt from source and packed reproducibly, with the index
   # fundacad-2-plugins.json the app reads to offer them.
   fc2-fplugins:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: fc2-version
     runs-on: ubuntu-22.04
     concurrency:
       group: fc2-fplugins-${{ github.ref }}
@@ -360,8 +427,9 @@ jobs:
       - name: Pack the plugins and write the index
         env:
           R: ${{ github.repository }}
+          TAG: ${{ needs.fc2-version.outputs.tag }}
         run: |
-          python3 scripts/pack-fplugins.py --out fplugins --tag v2-experimental --repo "$R"
+          python3 scripts/pack-fplugins.py --out fplugins --tag "$TAG" --repo "$R"
           python3 scripts/pack-fplugins.py --check fplugins
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -373,7 +441,7 @@ jobs:
   # Built from source in the sandbox with no network, the crates come from
   # cargo-sources-*.json, generated from both Cargo.lock files first.
   fc2-flatpak:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: fc2-version
     runs-on: ubuntu-24.04
     concurrency:
       group: fc2-flatpak-${{ github.ref }}
@@ -404,6 +472,13 @@ jobs:
           flatpak-builder --version
           appstreamcli validate --no-net --explain "packaging/fc2/$APP_ID.metainfo.xml"
           desktop-file-validate "packaging/fc2/$APP_ID.desktop"
+
+      # The sandbox sees no FUNDACAD_VERSION, so the app takes a release's version from the file.
+      - name: Stamp the release version
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ needs.fc2-version.outputs.version }}
+        run: printf '%s\n' "$VERSION" > crates/fundacad-app/VERSION
 
       - name: Generate the cargo sources
         shell: bash
@@ -489,7 +564,6 @@ jobs:
   # The trusted comment names the file as signed, which the app checks against the url, so files keep their names.
   fc2-sign:
     needs: [fc2-app, fc2-package, fc2-fplugins, fc2-flatpak]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     environment: updater-signing
@@ -546,9 +620,9 @@ jobs:
 
   # A failed fc2-sign still publishes the downloads, with no latest.json, as FundaCAD 1 does.
   fc2-experimental:
-    needs: [fc2-app, fc2-package, fc2-fplugins, fc2-flatpak, fc2-sign]
+    needs: [fc2-version, fc2-app, fc2-package, fc2-fplugins, fc2-flatpak, fc2-sign]
     if: >-
-      always() && needs.fc2-app.result == 'success'
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.fc2-app.result == 'success'
       && needs.fc2-package.result == 'success' && needs.fc2-fplugins.result == 'success'
       && needs.fc2-flatpak.result == 'success'
       && (needs.fc2-sign.result == 'success' || needs.fc2-sign.result == 'failure')
@@ -565,7 +639,7 @@ jobs:
       TAG: v2-experimental
       LATEST: "false"
       SHA: ${{ github.sha }}
-      VERSION: 2.0.0-indev.${{ github.run_number }}
+      VERSION: ${{ needs.fc2-version.outputs.version }}
       SIGNING: ${{ vars.UPDATER_SIGNING == 'true' }}
       SIGN_RESULT: ${{ needs.fc2-sign.result }}
     steps:
@@ -685,3 +759,40 @@ jobs:
               *) gh release delete-asset "$TAG" "$a" --repo "$R" --yes ;;
             esac
           done
+
+  # A release candidate or finished release, started by hand. packaging/fc2/release.sh decides what goes where and in
+  # which order, scripts/test_fc2_release.py runs it against a fake gh.
+  fc2-release:
+    needs: [fc2-version, fc2-app, fc2-package, fc2-fplugins, fc2-flatpak, fc2-sign]
+    if: github.event_name == 'workflow_dispatch' && inputs.kind != 'tests'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: fc2-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging/fc2
+          path: src
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          KIND: ${{ inputs.kind }}
+          VERSION: ${{ needs.fc2-version.outputs.version }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SIGN_RESULT: ${{ vars.UPDATER_SIGNING == 'true' && needs.fc2-sign.result || 'signing is off' }}
+        run: bash src/packaging/fc2/release.sh publish dist

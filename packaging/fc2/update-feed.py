@@ -3,6 +3,8 @@
 
 Usage: update-feed.py <dir> <version> <download base url> <out latest.json>
        update-feed.py --newer <live latest.json> <version>
+       update-feed.py --after <version> <other version>
+       update-feed.py --feed-version <latest.json>
        update-feed.py --check <latest.json>
        update-feed.py --check-release <tag> <version> <latest: true or false>
 
@@ -11,6 +13,7 @@ which reads windows-x86_64 and the like, never takes one. Exits 1 when no file w
 made with another key than the one the app ships.
 
 --newer exits 0 when the live feed's version is newer than <version>, 1 when it is not.
+--after exits 0 when <version> is newer than <other version>, 1 when it is not. --feed-version prints a feed's version.
 --check exits 4 for a feed FundaCAD 1 could act on, --check-release for a release that would reach its feeds. A feed
 that fails --check is never written.
 """
@@ -37,6 +40,10 @@ KEY_ID = 0x57D9422B3DE4A056
 
 # The releases whose latest.json every installed FundaCAD 1 reads.
 V1_TAGS = ("beta", "development")
+
+FINISHED = r"\d+\.\d+\.\d+"
+# What a rolling tag's feed may hold. Release Candidate ends in the finished version.
+ROLLING = {"v2-rc": rf"{FINISHED}(-rc\.\d+)?", "v2-experimental": rf"{FINISHED}-indev\.\d+"}
 
 
 def key_id(signature: str) -> int:
@@ -87,8 +94,15 @@ def release_problems(tag: str, version: str, latest: str) -> list:
         errs.append(f"the tag {name} belongs to FundaCAD 1, its installs read their updates there")
     if latest not in ("true", "false"):
         errs.append(f"latest is {latest!r}, not true or false")
-    if latest == "true" and not re.fullmatch(r"v?\d+\.\d+\.\d+", version.strip()):
+    if latest == "true" and not re.fullmatch(f"v?{FINISHED}", version.strip()):
         errs.append(f"{version} is not a plain release version, so it may not be marked Latest")
+    if name in ROLLING:
+        if not re.fullmatch(ROLLING[name], version.strip()):
+            errs.append(f"{version} does not belong on {name}")
+        if latest == "true":
+            errs.append(f"{name} is a rolling tag, so it may not be marked Latest")
+    elif re.match(r"v\d+\.", name) and name != f"v{version.strip().removeprefix('v')}":
+        errs.append(f"the tag {name} does not name the version {version}")
     return errs
 
 
@@ -101,6 +115,11 @@ def report(errs: list) -> int:
 def main() -> int:
     if len(sys.argv) == 4 and sys.argv[1] == "--newer":
         return newer(Path(sys.argv[2]), sys.argv[3])
+    if len(sys.argv) == 4 and sys.argv[1] == "--after":
+        return 0 if version_key(sys.argv[2]) > version_key(sys.argv[3]) else 1
+    if len(sys.argv) == 3 and sys.argv[1] == "--feed-version":
+        print(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))["version"])
+        return 0
     if len(sys.argv) == 3 and sys.argv[1] == "--check":
         return report(feed_problems(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))))
     if len(sys.argv) == 5 and sys.argv[1] == "--check-release":

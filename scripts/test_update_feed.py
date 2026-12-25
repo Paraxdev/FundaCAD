@@ -88,6 +88,16 @@ class ReleaseTests(unittest.TestCase):
             ("development", "2.0.0", "false", 4),
             ("refs/tags/beta", "2.0.0", "false", 4),
             ("v2-beta", "2.0.0-beta.1", "true", 4),
+            ("v2.0.0-rc.1", "2.0.0-rc.1", "false", 0),
+            ("v2.0.0-rc.1", "2.0.0-rc.1", "true", 4),
+            ("v2.0.0-rc.1", "2.0.0-rc.2", "false", 4),
+            ("v2.0.0", "2.0.1", "true", 4),
+            ("v2-rc", "2.0.0-rc.1", "false", 0),
+            ("v2-rc", "2.0.0", "false", 0),
+            ("v2-rc", "2.0.0", "true", 4),
+            ("v2-rc", "2.1.0-indev.4", "false", 4),
+            ("v2-experimental", "2.0.0-rc.1", "false", 4),
+            ("v2-experimental", "2.0.0", "false", 4),
             ("v2.0.0", "2.0", "true", 4),
             ("v2.0.0", "", "true", 4),
             ("v2.0.0", "2.0.0", "", 4),
@@ -97,9 +107,21 @@ class ReleaseTests(unittest.TestCase):
             got = run("--check-release", tag, version, latest).returncode
             self.assertEqual(got, want, (tag, version, latest))
 
+    def test_versions_sort_from_develop_over_the_candidate_to_the_finished_one(self):
+        order = ["2.0.0-indev.900", "2.0.0-rc.2", "2.0.0-rc.10", "2.0.0", "2.1.0-indev.901", "2.1.0-rc.1"]
+        for i, a in enumerate(order):
+            for j, b in enumerate(order):
+                self.assertEqual(run("--after", a, "v" + b).returncode, 0 if i > j else 1, (a, b))
+
+    def test_develops_version_is_in_one_place(self):
+        with open(os.path.join(REPO, "crates", "fundacad-app", "VERSION"), encoding="utf-8") as fh:
+            self.assertRegex(fh.read(), r"^\d+\.\d+\.\d+-indev\.0\n$")
+        with open(WORKFLOW, encoding="utf-8") as fh:
+            self.assertNotRegex(fh.read(), r"\d-indev")
+
     def test_the_publish_job_checks_the_values_it_publishes_with_first(self):
         with open(WORKFLOW, encoding="utf-8") as fh:
-            job = fh.read().split("\n  fc2-experimental:\n")[1]
+            job = fh.read().split("\n  fc2-experimental:\n")[1].split("\n  fc2-release:\n")[0]
         guard = job.index('--check-release "$TAG" "$VERSION" "$LATEST"')
         writes = [m.start() for m in re.finditer(r"gh release (?:create|edit|upload|delete-asset)|gh api -X", job)]
         self.assertGreater(len(writes), 5)
