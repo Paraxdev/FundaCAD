@@ -100,9 +100,9 @@ At a large size, or in a small window, the tool rail and the view controls on th
 1. **Check for updates automatically** is on to start with. Off, nothing is sent until you use Help > Check for Updates….
 2. **Check** picks how often: Every launch, Daily or Weekly. Daily is the default, and it is grayed out while the automatic check is off.
 3. **Channel** picks where new versions come from, and a build starts on the channel it came from. Changing it can install an older version, and FundaCAD asks first.
-    - **Stable** gets finished versions only.
-    - **Release Candidate** gets the next version early for testing, then the finished version.
-    - **Develop** gets every new build first, and some things in it may not work yet.
+    1. **Stable** gets finished versions only.
+    2. **Release Candidate** gets the next version early for testing, then the finished version.
+    3. **Develop** gets every new build first, and some things in it may not work yet.
 4. **Check now** looks at once. The card above it shows your version and when FundaCAD last looked.
 
 When a newer build is found, Restart & update installs it. An install that does not update itself, such as the zip, the `.deb`, the `.rpm` or the Flatpak, says so here and offers the download page instead. See [Install](../start/install.md#updates).
