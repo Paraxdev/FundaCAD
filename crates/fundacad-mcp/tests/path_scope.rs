@@ -6,7 +6,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::{env, Mcp};
-use fundacad_mcp::app_session::APP_IDENTIFIER;
+use fundacad_core::app_folder::APP_DIR;
 use serde_json::json;
 
 /// A server whose temp, blob dir and working folder are all inside `own`, so
@@ -72,9 +72,14 @@ fn by_default_the_tools_reach_any_plain_folder() {
     } else if cfg!(target_os = "macos") {
         home.join("Library").join("Application Support")
     } else {
-        home.join("data")
+        home.join("config")
     }
-    .join(APP_IDENTIFIER);
+    .join(APP_DIR);
+    let v1 = if cfg!(any(windows, target_os = "macos")) {
+        data.with_file_name("dev.fundacad.app")
+    } else {
+        home.join("data").join("dev.fundacad.app")
+    };
     let startup = roaming.join("Microsoft").join("Windows").join("Start Menu").join("Programs").join("Startup");
     let autostart = home.join("config").join("autostart");
     for d in [&documents, &data.join("recovery"), &startup, &autostart] {
@@ -106,6 +111,8 @@ fn by_default_the_tools_reach_any_plain_folder() {
     assert!(!home.join("a.funda").exists());
     for (p, why) in [
         (data.join("a.funda"), "the app's own data folder"),
+        (v1.join("recovery").join("a.funda"), "FundaCAD 1's data folder"),
+        (v1.with_file_name("dev.fundacad.app.dev").join("a.funda"), "FundaCAD 1's data folder"),
         (startup.join("a.funda"), "run at login"),
         (autostart.join("a.funda"), "run at login"),
     ] {

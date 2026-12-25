@@ -19,7 +19,7 @@ pub const KEEP: usize = 3;
 /// Tests and test runs point this at a temp folder, so they never write the real log.
 pub const DIR_ENV: &str = "FUNDA_LOG_DIR";
 const RING: usize = 500;
-pub const APP_DIR: &str = "FundaCAD 2";
+pub const APP_DIR: &str = fundacad_core::app_folder::APP_DIR;
 
 /// Where FundaCAD 1 kept its log (Tauri's app_log_dir), under FundaCAD 2's own name.
 pub fn log_dir() -> Option<PathBuf> {

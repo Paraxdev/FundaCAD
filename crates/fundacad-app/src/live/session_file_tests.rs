@@ -4,14 +4,14 @@ use std::path::PathBuf;
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("fundacad-live-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    dir.join("sub").join(FILE)
+    dir.join("sub").join("session.json")
 }
 
 #[test]
-fn the_file_sits_where_fundacad_mcp_looks_unless_the_env_names_one() {
-    let data = PathBuf::from("data");
-    assert_eq!(path_from(None, data.clone()), data.join("dev.fundacad.app").join("session.json"));
-    assert_eq!(path_from(Some(PathBuf::from("x.json")), data), PathBuf::from("x.json"));
+fn the_file_sits_in_the_folder_the_settings_and_plugins_use() {
+    let named = std::env::var_os("FUNDACAD_SESSION_FILE").filter(|v| !v.is_empty()).map(PathBuf::from);
+    let own = crate::settings::config_dir().map(|d| d.join("session.json"));
+    assert_eq!(path(), named.or(own));
 }
 
 #[test]

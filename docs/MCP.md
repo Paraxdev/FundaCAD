@@ -237,9 +237,9 @@ can reach.)
 
 ### How it finds a running window
 
-A running app writes `session.json` into its app data directory naming its
+A running app writes `session.json` into its own folder naming its
 engine's port and token, and removes it on the way out
-(`src-tauri/src/session_file.rs`). `crates/fundacad-mcp/src/app_session.rs`
+(`crates/fundacad-app/src/live/session_file.rs`). `crates/fundacad-mcp/src/app_session.rs`
 reads it and then does the thing that actually settles the question: dials that
 port with that token and pings. The file is a hint, it survives a crash, so a
 stale one costs one connect and is then ignored. An assistant that started
@@ -254,13 +254,21 @@ that it is visible and revocable, not that it is small.
 ### The window's half
 
 In FundaCAD 2 (`crates/fundacad-app/src/live`) the window starts a `fundacad-engine --ws` of its own on a loopback
-port the OS picks, with a random token, writes `session.json` under `dev.fundacad.app` (or at
+port the OS picks, with a random token, writes `session.json` in FundaCAD 2's own folder (or at
 `FUNDACAD_SESSION_FILE`), and hosts its open document on that engine over the same socket, polling for proposals.
 An assistant's edit goes through the window's own edit path, so it is one undo step and the timeline and viewport
 follow. The settings are `mcpReach` and `mcpLive` in its `settings.json`; with nothing chosen a development build
 shares with edits allowed and a release build shares nothing until both are turned on in Preferences. A host
 leaves `document` out of `session_host` while it is unchanged, and the engine keeps the one it has. Turning either off stops the engine and removes the file,
-as quitting does. The rest of this section describes FundaCAD 1.
+as quitting does.
+
+That folder is `%APPDATA%\FundaCAD 2` on Windows, `~/Library/Application Support/FundaCAD 2` on macOS and
+`~/.config/FundaCAD 2` on Linux, or the one `FUNDA_CONFIG_DIR` names. It also holds the settings and plugins, and the
+app and the server take it from one place, `crates/fundacad-core/src/app_folder.rs`. FundaCAD 1 uses `dev.fundacad.app`,
+which this server neither reads nor writes, so it never joins an open FundaCAD 1. A portable copy with its `portable`
+file keeps its session in its own `data` folder, and only its own `--mcp` finds it.
+
+The rest of this section describes FundaCAD 1.
 
 **Let AI assistants reach this window** is on by default. Off, the engine worker
 is started with an empty live token, so it opens no port, runs no live session
