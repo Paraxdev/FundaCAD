@@ -71,6 +71,15 @@ fn scrubbing_a_field_moves_a_fraction_as_fast_as_its_track_and_clamps() {
 }
 
 #[test]
+fn scrubbing_a_place_starts_fine_enough_for_a_direction_and_still_crosses_its_range() {
+    let by = |start: f32, dx: f32| scrub_value(start, dx, -250.0, 250.0);
+    assert_eq!([by(0.0, 10.0), by(0.0, -10.0), by(0.3, 20.0)], [0.06, -0.06, 0.8]);
+    assert_eq!(by(-250.0, super::SCRUB_SPAN), 250.0);
+    assert!((20.0..30.0).contains(&by(0.0, 73.0)));
+    assert_eq!(scrub_value(0.0, 20.0, -3.15, 3.15), 0.63, "a turn scrubs evenly");
+}
+
+#[test]
 fn a_linked_input_is_no_slider() {
     let mut g = Graph::implicit();
     let v = g.add("value", (-200.0, 0.0)).unwrap();

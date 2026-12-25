@@ -62,6 +62,8 @@ const NODE_SLOP: f32 = 3.0;
 const SCRUB_SLOP: f32 = 3.0;
 /// The drag across a number field, in graph units, that scrubs it over its whole range.
 const SCRUB_SPAN: f32 = 200.0;
+/// From this range on, about zero, a scrub starts slow, so both a direction and a place in mm can be dragged.
+const WIDE: f32 = 200.0;
 const MENU_W: f32 = 200.0;
 /// The add list's group caption and its tallest height, its rows are [`MENU_DENSE_ROW`] high.
 const GROUP_H: f32 = 22.0;
@@ -507,7 +509,9 @@ pub fn slider_value(n: &Node, x: f32, lo: f32, hi: f32) -> f32 {
 /// The value a drag of `dx` graph units across a value field scrubs `start` to, a fraction row as fast as its track.
 pub fn scrub_value(start: f32, dx: f32, lo: f32, hi: f32) -> f32 {
     let span = if value_field::is_fraction(lo, hi) { TRACK_W } else { SCRUB_SPAN };
-    hundredths(start + dx * (hi - lo) / span).clamp(lo, hi)
+    let part = dx / span;
+    let part = if lo < 0.0 && hi - lo >= WIDE { part.powi(3) } else { part };
+    hundredths(start + part * (hi - lo)).clamp(lo, hi)
 }
 
 /// What a press at `x` on a float row of `n` from `lo` to `hi` does.
