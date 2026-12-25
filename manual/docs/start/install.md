@@ -11,7 +11,7 @@ Want something settled? [FundaCAD 1](#fundacad-1) stays the stable choice, and b
 1. Run `fundacad-2-experimental-windows-x64-setup.exe`. It installs for your user only, no admin rights needed.
 2. When Windows protects your PC, click More info, then Run anyway.
 
-The installer adds a Start menu entry and an uninstaller, and opens `.funda`, `.fundacad`, `.fundab` and `.fplugin` files with FundaCAD 2.
+The installer adds a Start menu entry and an uninstaller, and opens `.funda`, `.fundacad`, `.fundab` and `.fplugin` files with FundaCAD 2. If you give `.funda` or `.fundab` files to another app later, updates leave that choice alone.
 
 The other Windows files:
 
@@ -88,4 +88,13 @@ The log is `fundacad.log`. [Report a problem](report.md) attaches its end, with 
 
 FundaCAD 1 is the stable release, [v1.0.739](https://github.com/Paraxdev/fundacad/releases/tag/v1.0.739), and stays downloadable. Its files start with `FundaCAD-`, for example `FundaCAD-windows-x64-setup.exe`, `FundaCAD-macos-arm64.dmg` and `FundaCAD-linux-x86_64.flatpak`.
 
-Documents saved in FundaCAD 1 open in FundaCAD 2 as they are, and FundaCAD 2 saves the same `.funda` files.
+FundaCAD 2 installs beside FundaCAD 1 and does not update or remove it. Settings, shortcuts, themes and plugins are not taken over, so set them again in FundaCAD 2 and install its own plugins.
+
+Documents saved in FundaCAD 1 open in FundaCAD 2 as they are, and FundaCAD 2 saves the same `.funda` files. A part saved in FundaCAD 2 can come out different in FundaCAD 1, which ignores these four options without a message:
+
+1. A face with fillets or chamfers around it, [dragged with no tool open](../model/drag.md). FundaCAD 2 moves the fillets and chamfers along with the face.
+2. Offset in [Split Body](../model/split.md).
+3. Symmetric in the sketch's [Rect Pattern](../sketch/patterns.md).
+4. Symmetric in the sketch's [Circular Pat.](../sketch/patterns.md)
+
+Keep a copy of every part you use in both versions.

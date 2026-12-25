@@ -619,7 +619,7 @@ jobs:
           fi
           {
             printf '> [!CAUTION]\n'
-            printf '> **FundaCAD 2 is still in development.** Some features are missing or unfinished, and parts saved here may not open in later builds. Keep backups. It never updates a FundaCAD 1 install. [FundaCAD 1](https://github.com/%s/releases/latest) stays the supported release.\n\n' "$R"
+            printf '> **FundaCAD 2 is still in development.** Some features are missing or unfinished, and parts saved here may not open in later builds. Keep backups. [FundaCAD 1](https://github.com/%s/releases/latest) stays the supported release.\n\n' "$R"
             printf 'FundaCAD 2 development build %s, the native Rust app, rebuilt from `dev` at [`%s`](https://github.com/%s/commit/%s).\n\n' "$VERSION" "${SHA:0:9}" "$R" "$SHA"
             printf -- '- **Windows**: unzip `fundacad-2-experimental-windows-x64.zip` and start `fundacad-app.exe`, with `fundacad-engine` and `fundacad-mcp` left beside it. Unsigned, so SmartScreen may warn on first start.\n'
             printf -- '- **Windows installer**: `fundacad-2-experimental-windows-x64-setup.exe` installs the same app for your user only, with a Start menu entry, an uninstaller and Open With for `.funda`, `.fundacad`, `.fundab` and `.fplugin`. Unsigned.\n'
@@ -638,6 +638,12 @@ jobs:
             fi
             printf -- '- **Plugins**: each `.fplugin` file is one plugin for every system. Open it in FundaCAD 2 or drop it on the window, and it asks before it installs. `fundacad-2-plugins.json` lists them.\n'
             printf -- '- **Updates**: the setup, portable, AppImage and macOS builds update themselves on the Develop channel, Preferences > Updates. `latest.json` and the `.sig` files are for that.\n\n'
+            printf 'FundaCAD 2 installs beside FundaCAD 1 and does not update or remove it. Settings, shortcuts, themes and plugins are not taken over.\n\n'
+            printf 'A part saved in FundaCAD 2 can come out different in FundaCAD 1, which ignores these four options without a message. Keep a copy of every part you use in both versions.\n\n'
+            printf -- '- A face with fillets or chamfers around it, dragged with no tool open, where FundaCAD 2 moves them along with the face\n'
+            printf -- '- Offset in Split Body\n'
+            printf -- '- Symmetric in the Rect Pattern of a sketch\n'
+            printf -- '- Symmetric in the Circular Pat. of a sketch\n\n'
             printf 'Check a download against `SHA256SUMS.txt`.\n'
           } > notes.md
 
