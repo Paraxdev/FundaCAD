@@ -45,7 +45,7 @@ fn the_feed_is_judged_honestly() {
     assert_eq!(judge(Some(200), &feed("2.0.1"), ""), newer("2.0.1", dev, false, true));
     assert_eq!(judge(Some(200), &feed("v2.1.0"), ""), newer("2.1.0", dev, false, true));
     assert_eq!(judge(Some(200), &feed("1.4.0"), ""), Outcome::UpToDate);
-    assert_eq!(judge(Some(404), "Not Found", ""), Outcome::NoRelease);
+    assert_eq!(judge(Some(404), "Not Found", ""), Outcome::NoRelease(dev));
     assert_eq!(judge(None, "", "Could not resolve host"), Outcome::Offline("Could not resolve host".into()));
     assert!(matches!(judge(Some(200), "<html>", ""), Outcome::Failed(_)));
     assert!(matches!(judge(Some(500), "", ""), Outcome::Failed(_)));
@@ -85,7 +85,24 @@ fn the_build_says_its_channel_until_one_is_picked() {
     assert_eq!(picked(None, "2.0.0"), Channel::Stable);
     assert_eq!(picked(Some("develop"), "2.0.0"), Channel::Develop);
     assert_eq!(picked(Some("nightly"), "2.0.0-indev.0"), Channel::Develop);
-    assert_ne!(Channel::Stable.feed(), Channel::Develop.feed());
+    for (version, from) in [
+        ("2.0.0-rc.1", Channel::Rc),
+        ("v2.1.0-rc.12+build.3", Channel::Rc),
+        ("2.0.0+rc.1", Channel::Stable),
+        ("2.0.0-rcx.1", Channel::Develop),
+        ("2.0.0-indev.rc", Channel::Develop),
+        ("2.0.0-beta.1", Channel::Develop),
+        ("rc", Channel::Develop),
+    ] {
+        assert_eq!(Channel::of_version(version), from, "{version}");
+        assert_eq!(picked(None, version), from, "{version}");
+    }
+    assert_eq!(picked(Some("rc"), "2.0.0"), Channel::Rc);
+    let feeds = Channel::ALL.map(Channel::feed);
+    assert_eq!(
+        feeds.map(|f| f.trim_start_matches("https://github.com/Paraxdev/fundacad/releases/")),
+        ["latest/download/latest.json", "download/v2-rc/latest.json", "download/v2-experimental/latest.json"]
+    );
 }
 
 #[test]
@@ -114,7 +131,7 @@ fn a_failed_check_waits_an_hour() {
 fn a_newer_version_names_both() {
     let r = Release { version: "2.0.1".into(), channel: Channel::Stable, downgrade: false, asset: None };
     assert_eq!(Outcome::Newer(r).message("2.0.0"), "FundaCAD 2.0.1 is out, this is 2.0.0");
-    assert!(Outcome::NoRelease.reached());
+    assert!(Outcome::NoRelease(Channel::Rc).reached());
     assert!(!Outcome::Offline("x".into()).reached());
 }
 
@@ -148,8 +165,74 @@ fn a_check_reads_the_picked_channels_feed() {
     net.pages.insert(Channel::Develop.feed().into(), (Some(200), feed("2.0.0-indev.9")));
     let got = check(&net, "2.0.0-indev.1", Channel::Develop, Some(KEY));
     assert_eq!(got, newer("2.0.0-indev.9", Channel::Develop, false, true));
-    assert_eq!(check(&net, "2.0.0-indev.1", Channel::Stable, Some(KEY)), Outcome::NoRelease);
+    assert_eq!(check(&net, "2.0.0-indev.1", Channel::Stable, Some(KEY)), Outcome::NoRelease(Channel::Stable));
     assert_eq!(*net.asked.lock().unwrap(), [Channel::Develop.feed(), Channel::Stable.feed()]);
+}
+
+fn feeds(stable: Option<&str>, rc: Option<&str>, develop: Option<&str>) -> FakeNet {
+    let mut net = FakeNet::default();
+    for (channel, version) in Channel::ALL.into_iter().zip([stable, rc, develop]) {
+        if let Some(v) = version {
+            net.pages.insert(channel.feed().into(), (Some(200), feed(v)));
+        }
+    }
+    net
+}
+
+#[test]
+fn each_channel_offers_its_own_versions() {
+    use Channel::*;
+    let offered = |net: &FakeNet, now: &str, on: Channel| check(net, now, on, Some(KEY));
+    assert_eq!(compare("2.0.0-rc.1", "2.0.0-indev.900"), Some(Greater));
+    assert_eq!(compare("2.0.0-rc.10", "2.0.0-rc.9"), Some(Greater));
+
+    let testing = feeds(None, Some("2.0.0-rc.2"), Some("2.1.0-indev.301"));
+    assert_eq!(offered(&testing, "2.0.0-indev.300", Rc), newer("2.0.0-rc.2", Rc, false, true));
+    assert_eq!(offered(&testing, "2.0.0-indev.300", Develop), newer("2.1.0-indev.301", Develop, false, true));
+    assert_eq!(offered(&testing, "2.0.0-rc.1", Rc), newer("2.0.0-rc.2", Rc, false, true));
+    assert_eq!(offered(&testing, "2.0.0-rc.2", Rc), Outcome::UpToDate);
+    assert_eq!(offered(&testing, "2.0.0-rc.2", Stable), Outcome::NoRelease(Stable));
+
+    let out = feeds(Some("2.0.0"), Some("2.0.0"), Some("2.1.0-indev.310"));
+    assert_eq!(offered(&out, "2.0.0-rc.2", Rc), newer("2.0.0", Rc, false, true));
+    assert_eq!(offered(&out, "2.0.0-rc.2", Stable), newer("2.0.0", Stable, false, true));
+    assert_eq!(offered(&out, "2.0.0", Rc), Outcome::UpToDate);
+    assert_eq!(offered(&out, "2.0.0", Stable), Outcome::UpToDate);
+    assert_eq!(offered(&out, "2.1.0-indev.301", Develop), newer("2.1.0-indev.310", Develop, false, true));
+    assert_eq!(offered(&out, "2.1.0-indev.310", Develop), Outcome::UpToDate);
+    assert_eq!(offered(&out, "2.1.0-indev.310", Stable), newer("2.0.0", Stable, true, true));
+    assert_eq!(offered(&out, "2.1.0-indev.310", Rc), newer("2.0.0", Rc, true, true));
+
+    let next = feeds(Some("2.0.1"), Some("2.1.0-rc.1"), Some("2.2.0-indev.400"));
+    assert_eq!(offered(&next, "2.0.0", Stable), newer("2.0.1", Stable, false, true));
+    assert_eq!(offered(&next, "2.0.0", Rc), newer("2.1.0-rc.1", Rc, false, true));
+    assert_eq!(offered(&next, "2.1.0-rc.1", Stable), newer("2.0.1", Stable, true, true));
+}
+
+#[test]
+fn a_finished_version_is_not_taken_back_to_an_older_candidate() {
+    let net = feeds(Some("2.0.0"), Some("2.0.0-rc.3"), None);
+    assert_eq!(check(&net, "2.0.0", Channel::Rc, Some(KEY)), Outcome::UpToDate);
+    assert_eq!(check(&net, "2.0.0-rc.3", Channel::Rc, Some(KEY)), Outcome::UpToDate);
+}
+
+#[test]
+fn a_feed_never_offers_what_its_channel_does_not_give() {
+    let net = feeds(Some("2.1.0-rc.1"), Some("2.1.0-indev.5"), None);
+    assert_eq!(check(&net, "2.0.0", Channel::Stable, Some(KEY)), Outcome::NoRelease(Channel::Stable));
+    assert_eq!(check(&net, "2.0.0-rc.1", Channel::Rc, Some(KEY)), Outcome::NoRelease(Channel::Rc));
+    let junk = feeds(Some("soon"), None, None);
+    assert!(matches!(check(&junk, "2.0.0", Channel::Stable, Some(KEY)), Outcome::Failed(_)));
+}
+
+#[test]
+fn an_empty_feed_says_which_release_is_not_there_yet() {
+    let net = FakeNet::default();
+    let said = Channel::ALL.map(|c| check(&net, "2.0.0-rc.1", c, Some(KEY)).message("2.0.0-rc.1"));
+    assert_eq!(
+        said,
+        ["No stable release yet", "No release candidate yet", "There is no FundaCAD release to check against yet"]
+    );
 }
 
 #[test]

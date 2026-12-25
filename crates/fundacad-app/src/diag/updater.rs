@@ -118,7 +118,7 @@ pub fn toast_for(outcome: &Outcome, interactive: bool) -> Option<Toast> {
             )
         }
         _ if !interactive => return None,
-        Outcome::UpToDate | Outcome::NoRelease => Toast::info(message),
+        Outcome::UpToDate | Outcome::NoRelease(_) => Toast::info(message),
         Outcome::Offline(_) | Outcome::Failed(_) => download_page(Toast::warning(message)),
     })
 }

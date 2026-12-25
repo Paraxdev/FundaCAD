@@ -34,15 +34,17 @@ pub const RETRY_SECS: u64 = 3600;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
     Stable,
+    Rc,
     Develop,
 }
 
 impl Channel {
-    pub const ALL: [Channel; 2] = [Channel::Stable, Channel::Develop];
+    pub const ALL: [Channel; 3] = [Channel::Stable, Channel::Rc, Channel::Develop];
 
     pub fn id(self) -> &'static str {
         match self {
             Channel::Stable => "stable",
+            Channel::Rc => "rc",
             Channel::Develop => "develop",
         }
     }
@@ -52,25 +54,34 @@ impl Channel {
     }
 
     /// Note: the stable feed is also FundaCAD 1's, whose platform keys FundaCAD 2 never asks for, so it cannot pick
-    /// up a FundaCAD 1 installer. Develop is the rolling FundaCAD 2 build.
+    /// up a FundaCAD 1 installer. `v2-rc` holds only the feed and the plugin list, its files are on each version's tag.
     pub fn feed(self) -> &'static str {
         match self {
             Channel::Stable => "https://github.com/Paraxdev/fundacad/releases/latest/download/latest.json",
+            Channel::Rc => "https://github.com/Paraxdev/fundacad/releases/download/v2-rc/latest.json",
             Channel::Develop => "https://github.com/Paraxdev/fundacad/releases/download/v2-experimental/latest.json",
         }
     }
 
-    /// A build with a pre-release version, 2.0.0-indev.3, came from Develop.
+    /// 2.0.0 came from Stable, 2.0.0-rc.1 from Release Candidate, any other suffix from Develop.
     pub fn of_version(v: &str) -> Channel {
         match parse(v) {
             Some(v) if v.pre.is_empty() => Channel::Stable,
+            Some(v) if v.pre[0] == "rc" => Channel::Rc,
             _ => Channel::Develop,
         }
+    }
+
+    /// Whether a build of version `v` can have come over this channel. Release Candidate ends in the finished version.
+    fn gives(self, v: &str) -> bool {
+        let from = Channel::of_version(v);
+        from == self || (self == Channel::Rc && from == Channel::Stable)
     }
 
     pub fn label_key(self) -> &'static str {
         match self {
             Channel::Stable => "prefs.updates.channel.stable",
+            Channel::Rc => "prefs.updates.channel.rc",
             Channel::Develop => "prefs.updates.channel.develop",
         }
     }
@@ -206,7 +217,7 @@ impl Release {
 pub enum Outcome {
     Newer(Release),
     UpToDate,
-    NoRelease,
+    NoRelease(Channel),
     Offline(String),
     Failed(String),
 }
@@ -219,7 +230,11 @@ impl Outcome {
             }
             Outcome::Newer(r) => tr!("updates.newer", version = r.version.as_str(), current = current),
             Outcome::UpToDate => tr!("updates.latest", current = current),
-            Outcome::NoRelease => crate::i18n::t("updates.noRelease"),
+            Outcome::NoRelease(channel) => crate::i18n::t(match channel {
+                Channel::Stable => "prefs.updates.channel.noStable",
+                Channel::Rc => "prefs.updates.channel.noRc",
+                Channel::Develop => "updates.noRelease",
+            }),
             Outcome::Offline(why) => tr!("updates.offline", why = why),
             Outcome::Failed(why) => tr!("updates.checkFailedWhy", why = why),
         }
@@ -227,7 +242,7 @@ impl Outcome {
 
     /// Whether the feed answered, which is what an automatic check records.
     pub fn reached(&self) -> bool {
-        matches!(self, Outcome::Newer(_) | Outcome::UpToDate | Outcome::NoRelease)
+        matches!(self, Outcome::Newer(_) | Outcome::UpToDate | Outcome::NoRelease(_))
     }
 }
 
@@ -243,14 +258,18 @@ pub fn judge(
 ) -> Outcome {
     match status {
         None => Outcome::Offline(if transport.is_empty() { "no answer".into() } else { transport.to_string() }),
-        Some(404) => Outcome::NoRelease,
+        Some(404) => Outcome::NoRelease(channel),
         Some(200) => {
             let json = serde_json::from_str::<serde_json::Value>(body).ok();
             let Some(version) = json.as_ref().and_then(|j| j.get("version")?.as_str()) else {
                 return Outcome::Failed("the release has no readable latest.json".into());
             };
-            let may_go_back = channel != Channel::of_version(current);
-            let downgrade = match compare(version, current) {
+            let order = compare(version, current);
+            if order.is_some() && channel != Channel::Develop && !channel.gives(version) {
+                return Outcome::NoRelease(channel);
+            }
+            let may_go_back = !channel.gives(current);
+            let downgrade = match order {
                 Some(Ordering::Greater) => false,
                 Some(Ordering::Less) if may_go_back => true,
                 Some(_) => return Outcome::UpToDate,

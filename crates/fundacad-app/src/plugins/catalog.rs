@@ -15,6 +15,7 @@ use super::{manifest, package};
 use crate::diag::update::Channel;
 
 const STABLE_INDEX: &str = "https://github.com/Paraxdev/FundaCAD/releases/latest/download/fundacad-2-plugins.json";
+const RC_INDEX: &str = "https://github.com/Paraxdev/FundaCAD/releases/download/v2-rc/fundacad-2-plugins.json";
 const DEVELOP_INDEX: &str =
     "https://github.com/Paraxdev/FundaCAD/releases/download/v2-experimental/fundacad-2-plugins.json";
 pub const INDEX_KEY: &str = "pluginIndexUrl";
@@ -137,6 +138,7 @@ pub fn matches(e: &Entry, query: &str) -> bool {
 fn index_for(version: &str) -> &'static str {
     match Channel::of_version(version) {
         Channel::Stable => STABLE_INDEX,
+        Channel::Rc => RC_INDEX,
         Channel::Develop => DEVELOP_INDEX,
     }
 }

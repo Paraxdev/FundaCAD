@@ -407,7 +407,7 @@ impl gpui::Render for Lettered {
 }
 
 #[test]
-fn every_experimental_control_stays_in_its_card_in_the_smallest_window() {
+fn every_experimental_and_channel_control_stays_in_its_card_in_the_smallest_window() {
     let mut out = vec![];
     for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
         crate::i18n::speak(code);
@@ -420,10 +420,13 @@ fn every_experimental_control_stays_in_its_card_in_the_smallest_window() {
         });
         let (_host, cx) = app.add_window_view(|_, _| Lettered);
         cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(640.)));
-        cx.update(|window, cx| open_at(Page::Experimental, window, cx));
-        let levels =
-            (0..crate::diag::logfile::Level::ALL.len()).map(|i| ("pc-log-level", format!("prefs-log-level-{i}")));
-        for (card, control) in levels.chain([("pc-tracer", "prefs-open-tracer".into())]) {
+        let levels = (0..crate::diag::logfile::Level::ALL.len())
+            .map(|i| (Page::Experimental, "pc-log-level", format!("prefs-log-level-{i}")));
+        let tracer = (Page::Experimental, "pc-tracer", "prefs-open-tracer".into());
+        let channels = (0..3).map(|i| (Page::Updates, "pc-updates-channel", format!("prefs-updates-channel-{i}")));
+        for (page, card, control) in levels.chain([tracer]).chain(channels) {
+            cx.update(|window, cx| open_at(page, window, cx));
+            cx.run_until_parked();
             let control: &'static str = control.leak();
             assert!(shows(cx, card), "{card}");
             let (c, b) = (cx.debug_bounds(card).unwrap(), cx.debug_bounds(control).expect(control));
@@ -434,4 +437,22 @@ fn every_experimental_control_stays_in_its_card_in_the_smallest_window() {
         }
     }
     assert!(out.is_empty(), "{out:#?}");
+}
+
+#[test]
+fn a_click_picks_the_channel_and_drops_what_the_last_one_said() {
+    use crate::diag::{update, updater};
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Updates);
+    let ids = ["stable", "rc", "develop"];
+    for (i, id) in ids.into_iter().enumerate().rev() {
+        cx.update(|_, cx| cx.default_global::<updater::State>().said = Some("No stable release yet".into()));
+        click(cx, format!("prefs-updates-channel-{i}").leak());
+        cx.update(|_, cx| {
+            assert_eq!(updater::channel(cx).id(), id);
+            assert_eq!(crate::settings::get::<String>(cx, update::CHANNEL_KEY).as_deref(), Some(id));
+            let state = updater::state(cx).expect("a state");
+            assert!(state.said.is_none() && state.found.is_none());
+        });
+    }
 }

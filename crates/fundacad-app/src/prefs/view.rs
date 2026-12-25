@@ -635,11 +635,14 @@ impl PrefsWindow {
         let channels = Channel::ALL.map(|c| (c, updater::channel_label(c)));
         let channel = seg("prefs-updates-channel", channels, updater::channel(cx), |c, _, cx| {
             crate::settings::set(cx, update::CHANNEL_KEY, &c.id());
-            cx.default_global::<updater::State>().found = None;
+            let state = cx.default_global::<updater::State>();
+            state.found = None;
+            state.said = None;
             cx.refresh_windows();
         });
         let channel_card = PrefsCard::new("pc-updates-channel", t("prefs.updates.channel"))
             .child(div().flex().child(channel))
+            .children(Channel::ALL.map(|c| prefs_card::hint(t_, t(&format!("{}.hint", c.label_key())))))
             .child(prefs_card::hint(t_, t("prefs.updates.channelPick")));
         let (phase, found, said) =
             updater::state(cx).map(|s| (s.phase.clone(), s.found.clone(), s.said.clone())).unwrap_or_default();
