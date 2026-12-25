@@ -228,7 +228,8 @@ impl Shell {
         cx.intercept_keystrokes(move |e, window, cx| {
             let m = e.keystroke.modifiers;
             if e.keystroke.key == "tab" && !(m.control || m.alt || m.platform || m.function) {
-                if v.update(cx, |v, cx| v.area_tab(cx)) {
+                // The root binds Tab to walk the focus, so the capture hook never sees it.
+                if render_dock::value_field::key(&e.keystroke, cx) || v.update(cx, |v, cx| v.area_tab(cx)) {
                     cx.stop_propagation();
                     return;
                 }
@@ -629,6 +630,8 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .key_context(crate::commands::key_context(cx))
             .on_action(crate::commands::on_run)
+            .on_action(|_: &mac_menu::Minimize, window, _| window.minimize_window())
+            .on_action(|_: &mac_menu::Zoom, window, _| window.zoom_window())
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
             .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
                 regions::pressed(cx);
@@ -639,7 +642,7 @@ impl Render for Shell {
                 if this.step_spent()
                     || render_dock::value_field::key(&ev.keystroke, cx)
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
-                    || render_dock::shader_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
+                    || render_dock::shader_editor::key(&ev.keystroke, &this.viewport, window, cx)
                     || this.walk_key(&ev.keystroke, window, cx)
                     || this.popup_key(&ev.keystroke, window, cx)
                     || this.field_escape(&ev.keystroke, window, cx)
@@ -697,6 +700,7 @@ impl Render for Shell {
             .child(frost_flush(self.viewport.clone()))
             .child(crate::files::drop::hint(t, self.drop_says(cx)))
             .children(crate::diag::view(cx))
+            .children(render_dock::source_picker::view(t, &self.viewport, window, cx))
             .child(self.bench.overlay.clone())
     }
 }

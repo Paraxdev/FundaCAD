@@ -68,6 +68,7 @@ pub fn init(cx: &mut App) {
         crate::commands::Group::View,
         |_, cx| show_last(cx),
     );
+    crate::shell::render_dock::source_picker::bind(cx);
 }
 
 /// Made with the shell, which draws it.

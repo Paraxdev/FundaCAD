@@ -464,6 +464,7 @@ impl WgpuRenderer {
             wgpu::CompositeAlphaMode::Inherit,
             // Metal offers only this one: it makes the layer see-through, and straight alpha
             // blending over a clear target leaves the premultiplied colors Core Animation takes.
+            #[cfg(target_os = "macos")]
             wgpu::CompositeAlphaMode::PostMultiplied,
         ])?;
 

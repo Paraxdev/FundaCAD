@@ -2,6 +2,8 @@
 //! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
 
 pub(in crate::shell) mod custom_env;
+#[cfg(test)]
+mod dock_corners_tests;
 mod materials;
 #[cfg(test)]
 mod node_perf_tests;
@@ -10,8 +12,10 @@ mod node_previews;
 mod panel_tests;
 pub(crate) mod picture_node;
 pub(super) mod previews;
+mod printed;
 pub(crate) mod ramp_editor;
 pub(crate) mod shader_editor;
+pub(crate) mod source_picker;
 #[cfg(test)]
 #[path = "render_dock_tests.rs"]
 mod tests;
@@ -34,10 +38,10 @@ use crate::prefs::render_mode::{self, RenderMode};
 use crate::prefs::Background;
 use crate::theme::ActiveTheme as _;
 use crate::theme::{
-    inner_radius, Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, S_0, S_1,
-    S_2, S_3, S_4, S_6, W_BOLD, W_MEDIUM, W_SEMIBOLD,
+    inner_radius, Rgb, Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, R_LG, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, S_5,
+    W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
-use crate::ui::tokens::BORDER;
+use crate::ui::tokens::{BORDER, S_1_5};
 use crate::ui::{icon, solid_card, text, Button, Control as _};
 use crate::viewport::studio::{
     Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
@@ -48,6 +52,23 @@ pub(super) use materials::selected_bodies;
 /// _renderdock.scss `#renderdock` width.
 pub const DOCK_W: f32 = 300.;
 const DISABLED: f32 = 0.55;
+
+/// The dock's corners: FLOAT_RADIUS around it, this on its tiles, and `CONTROL_R` on all that is pressed or typed in.
+const TILE_R: f32 = R_LG;
+const TILE_PAD: f32 = S_1;
+const PICTURE_R: f32 = inner_radius(TILE_R, TILE_PAD + BORDER);
+const CONTROL_R: f32 = R_MD;
+
+const SECTION_GAP: f32 = S_5;
+const ROW_GAP: f32 = S_2;
+/// The height of a chip, and so of the first line of every row.
+const LINE_H: f32 = 22.;
+const TAB_H: f32 = 28.;
+/// A panorama is twice as wide as tall, and the rooms beside it are as high.
+const LIGHT_PICTURE: f32 = 72.;
+const FADE_H: f32 = S_5;
+/// Where the bottom corner has cut in no further than `S_1`, so a scroll ending here draws nothing over the curve.
+const FOOT_GAP: f32 = S_4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -478,55 +499,79 @@ fn pane(id: impl Into<SharedString>) -> Stateful<Div> {
         .overflow_y_scroll()
         .pt(px(S_3))
         .px(px(S_3))
-        .pb(px(S_6))
+        .pb(px(FADE_H))
         .flex()
         .flex_col()
-        .gap(px(S_4))
+        .gap(px(SECTION_GAP))
+}
+
+/// A `pane` whose content fades into `bg` over the last `h` at the lower edge.
+fn faded(bg: Rgb, h: f32, panes: impl IntoIterator<Item = AnyElement>) -> Div {
+    let fade = linear_gradient(180., linear_color_stop(bg.alpha(0.), 0.), linear_color_stop(bg, 1.));
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .children(panes)
+        .child(div().absolute().left(px(S_1)).right(px(S_1)).bottom_0().h(px(h)).bg(fade))
 }
 
 fn hint(t: &Theme, body: String) -> Div {
-    text(t, 11.).text_color(t.text_dim).child(body)
+    let name = format!("rd-hint-{body}");
+    text(t, 11.).debug_selector(move || name).text_color(t.text_dim).child(body)
 }
 
 fn section(t: &Theme, title: &str, rows: Vec<AnyElement>) -> AnyElement {
-    div().flex().flex_col().child(head(t, t_(title))).children(rows).into_any_element()
-}
-
-/// `#renderdock .prefs-row`: a 72px label, the control, then an optional readout.
-fn row(t: &Theme, label: String, control: impl IntoElement, value: Option<String>) -> AnyElement {
     div()
+        .debug_selector(|| format!("rd-section-{title}"))
         .flex()
-        .items_center()
-        .gap(px(S_2))
-        .mb(px(S_1))
-        .child(text(t, FS_SMALL).w(px(DOCK_LABEL_W)).flex_none().text_color(t.text_dim).child(label))
-        .child(div().flex_1().min_w_0().child(control))
-        .children(value.map(|v| text(t, 11.).min_w(px(34.)).flex_none().text_right().text_color(t.text_mute).child(v)))
+        .flex_col()
+        .child(head(t, t_(title)))
+        .child(div().flex().flex_col().gap(px(ROW_GAP)).children(rows))
         .into_any_element()
 }
 
-/// A [`row`] whose readout is the value field, typed into on a click.
-fn field_row(t: &Theme, label: String, control: impl IntoElement, value: impl IntoElement) -> AnyElement {
+/// `#renderdock .prefs-row`: the label, the control, then an optional readout, all level with the control's first line.
+fn row(t: &Theme, label: String, control: impl IntoElement, value: Option<String>) -> AnyElement {
+    let line = |d: Div| d.min_h(px(LINE_H)).flex().items_center();
+    let name = format!("rd-label-{label}");
     div()
         .flex()
-        .items_center()
+        .items_start()
         .gap(px(S_2))
-        .mb(px(S_1))
-        .child(text(t, FS_SMALL).w(px(DOCK_LABEL_W)).flex_none().text_color(t.text_dim).child(label))
-        .child(div().flex_1().min_w_0().child(control))
-        .child(value)
+        .child(
+            line(text(t, FS_SMALL))
+                .debug_selector(move || name)
+                .w(px(DOCK_LABEL_W))
+                .flex_none()
+                .text_color(t.text_dim)
+                .child(div().w_full().child(label)),
+        )
+        .child(line(div()).flex_1().min_w_0().child(control))
+        .children(
+            value.map(|v| {
+                line(text(t, FS_MICRO)).justify_end().min_w(px(34.)).flex_none().text_color(t.text_mute).child(v)
+            }),
+        )
         .into_any_element()
 }
 
 /// `.rd-chip`.
 fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: bool) -> Transition<Stateful<Div>> {
     let id = id.into();
-    let el = text(t, 11.)
+    let name = id.to_string();
+    let el = text(t, FS_MICRO)
         .id(id.clone())
+        .debug_selector(move || name)
+        .min_h(px(LINE_H))
+        .flex()
+        .items_center()
         .px(px(S_2))
-        .py(px(3.))
+        .py(px(S_0))
         .border_1()
-        .rounded(px(FLOAT_CHIP_RADIUS))
+        .rounded(px(CONTROL_R))
         .squircle()
         .child(label);
     let el = if enabled { el.when(!on, |d| d.cursor_pointer()) } else { el.opacity(DISABLED) };
@@ -537,7 +582,7 @@ fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: b
 }
 
 fn chips(items: impl IntoIterator<Item = Transition<Stateful<Div>>>) -> Div {
-    div().flex().flex_wrap().gap(px(S_1)).mb(px(S_2)).children(items)
+    div().flex().flex_wrap().gap(px(S_1)).children(items)
 }
 
 thread_local! {
@@ -635,42 +680,61 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
     }
 }
 
-/// `.rd-tile` with its `.rd-ball`.
-fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), selected: bool) -> Transition<Stateful<Div>> {
-    let fill = linear_gradient(angle, linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
-    let name = SharedString::from(format!("rd-env-{id}"));
-    let el = div()
-        .id(name.clone())
-        .debug_selector(move || format!("rd-env-{id}"))
+/// The frame of every tile in the dock, a picture over its words.
+fn tile_frame(t: &Theme, id: SharedString, on: bool) -> Stateful<Div> {
+    let name = id.to_string();
+    div()
+        .id(id)
+        .debug_selector(move || name)
         .flex()
         .flex_col()
-        .gap(px(2.))
-        .p(px(S_2))
-        .border_1()
-        .rounded(px(FLOAT_TILE_RADIUS))
+        .gap(px(S_0))
+        .p(px(TILE_PAD))
+        .border(px(BORDER))
+        .rounded(px(TILE_R))
         .squircle()
-        .border_color(if selected { t.accent } else { t.line })
-        .bg(t.panel_2)
+        .border_color(if on { t.accent } else { Rgb::TRANSPARENT })
+        .bg(if on { t.accent_tint_2 } else { t.panel_2 })
         .cursor_pointer()
-        .child(
-            div()
-                .w_full()
-                .aspect_square()
-                .rounded(px(inner_radius(FLOAT_TILE_RADIUS, S_2 + BORDER)))
-                .squircle()
-                .bg(fill),
-        )
-        .child(text(t, 11.5).px(px(S_1)).truncate().child(t_(&format!("prefs.env.{id}"))))
-        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(t_(&format!("prefs.env.{id}.note"))));
-    motion::hover_wash(name, el, tile_wash(t, selected))
 }
 
-/// `.rd-tile:hover`, which a selected tile does not take.
+/// `.rd-tile` for what lights the model: `fill` or a picture of it, its name and a note, as many lines as they need.
+fn light_tile(
+    t: &Theme,
+    id: SharedString,
+    fill: gpui::Background,
+    picture: Option<std::sync::Arc<RenderImage>>,
+    (label, note): (String, String),
+    selected: bool,
+) -> Transition<Stateful<Div>> {
+    let well =
+        div().flex_none().w_full().h(px(LIGHT_PICTURE)).rounded(px(PICTURE_R)).squircle().bg(fill).children(
+            picture.map(|p| img(p).size_full().rounded(px(PICTURE_R)).squircle().object_fit(ObjectFit::Cover)),
+        );
+    let words = |fs: f32, part: &str| {
+        let name = format!("{id}-{part}");
+        text(t, fs).debug_selector(move || name).px(px(S_1)).w_full()
+    };
+    let el = tile_frame(t, id.clone(), selected)
+        .child(well)
+        .child(words(FS_SMALL, "name").child(label))
+        .child(words(10., "note").text_color(t.text_mute).child(note));
+    motion::hover_wash(id, el, tile_wash(t, selected))
+}
+
+fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), selected: bool) -> Transition<Stateful<Div>> {
+    let fill = linear_gradient(angle, linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
+    let words = (t_(&format!("prefs.env.{id}")), t_(&format!("prefs.env.{id}.note")));
+    light_tile(t, format!("rd-env-{id}").into(), fill, None, words, selected)
+}
+
+/// `.rd-tile:hover`, which a selected tile does not take. A light theme's lifted fill is as white as the dock, so the
+/// outline has to show the tile.
 fn tile_wash(t: &Theme, selected: bool) -> motion::Wash {
     if selected {
         motion::Wash::default()
     } else {
-        motion::Wash::bg(t.raised)
+        motion::Wash::bg(t.raised).edge(t.line_strong)
     }
 }
 
@@ -699,16 +763,20 @@ impl Shell {
         let tabs = Tab::ALL.map(|tab| {
             let on = tab == now;
             let tab_id = SharedString::from(format!("rd-tab-{}", tab.id()));
+            let (name, words) = (tab_id.to_string(), format!("{tab_id}-label"));
             let el = text(t, 11.5)
                 .id(tab_id.clone())
-                .flex_1()
+                .debug_selector(move || name)
+                .flex_auto()
+                .h(px(t.hit(TAB_H)))
                 .flex()
                 .items_center()
                 .justify_center()
                 .gap(px(S_1))
-                .py(px(S_2))
-                .px(px(S_1))
-                .border_b_2()
+                .px(px(S_1_5))
+                .rounded(px(CONTROL_R))
+                .squircle()
+                .whitespace_nowrap()
                 .when(!on, |d| d.cursor_pointer())
                 .on_click(move |_, _, cx| {
                     cx.default_global::<DockState>().tab = tab;
@@ -718,12 +786,14 @@ impl Shell {
             let (rest, lift, lit) = (
                 Paint::new(none, t.text_mute, none),
                 Paint::new(t.raised, t.text_dim, none),
-                Paint::new(none, t.accent_hot, t.accent),
+                Paint::new(t.accent_tint_2, t.accent_hot, none),
             );
             let (glyph, label) = (tab.icon(), t_(&format!("render.tab.{}", tab.id())));
             motion::hover(tab_id, el, move |d, m| {
                 let p = rest.toward(lift, m.hover * (1. - m.on)).toward(lit, m.on);
-                d.bg(p.bg).border_color(p.edge).text_color(p.fg).child(icon(glyph, 14., p.fg)).child(label.clone())
+                let words = words.clone();
+                let label = div().debug_selector(move || words).child(label.clone());
+                d.bg(p.bg).text_color(p.fg).child(icon(glyph, 14., p.fg)).child(label)
             })
             .on(on)
         });
@@ -732,9 +802,15 @@ impl Shell {
             Tab::Environment => vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()],
             Tab::Camera => vec![pane("rd-scroll").children(self.camera_tab(t, cx)).into_any_element()],
         };
+        let body = match now {
+            Tab::Material => body,
+            // The id keeps one tab's scroll from the next.
+            _ => vec![faded(t.float_bg_solid, FADE_H, body).id(now.id()).mb(px(FOOT_GAP)).into_any_element()],
+        };
         Some(
             solid_card(t)
                 .id("renderdock")
+                .debug_selector(|| "renderdock".into())
                 .w(px(DOCK_W))
                 .flex_none()
                 .m(px(S_3))
@@ -742,7 +818,17 @@ impl Shell {
                 .bg(t.float_bg_solid)
                 .border_color(t.line)
                 .text_color(t.text)
-                .child(div().flex().flex_none().border_b_1().border_color(t.line).children(tabs))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .gap(px(S_0))
+                        .px(px(S_3))
+                        .py(px(S_1_5))
+                        .border_b_1()
+                        .border_color(t.line)
+                        .children(tabs),
+                )
                 .children(body)
                 .key_context(super::regions::context(super::regions::Region::Render))
                 .child(super::regions::mark(super::regions::Region::Render, window, cx))
@@ -842,7 +928,7 @@ impl Shell {
             section(
                 t,
                 "render.studio.title",
-                vec![div().grid().grid_cols(2).gap(px(S_2)).mb(px(S_2)).children(tiles).into_any_element()],
+                vec![div().grid().grid_cols(2).gap(px(S_2)).children(tiles).into_any_element()],
             ),
             section(t, "render.custom.title", self.custom_env_rows(t, cx)),
             section(
@@ -871,8 +957,8 @@ impl Shell {
                 t,
                 "render.ground.title",
                 vec![
-                    row(t, t_("render.backdrop"), chips(backdrops).mb_0(), None),
-                    row(t, t_("render.floor"), chips(floors).mb_0(), None),
+                    row(t, t_("render.backdrop"), chips(backdrops), None),
+                    row(t, t_("render.floor"), chips(floors), None),
                     hint(t, t_("render.ground.hint")).into_any_element(),
                 ],
             ),
@@ -900,6 +986,7 @@ impl Shell {
                 "render.shadows.title",
                 vec![chips([shadows]).into_any_element(), hint(t, t_(shadows_hint)).into_any_element()],
             ),
+            self.printed_section(t, cx),
         ]
     }
 
@@ -969,7 +1056,7 @@ impl Shell {
                     })
                 })
             });
-            row(t, t_("render.camera.samples"), chips(chips_row).mb_0(), None)
+            row(t, t_("render.camera.samples"), chips(chips_row), None)
         });
         let progress = job.map(|j| {
             div()
@@ -977,7 +1064,6 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(px(S_2))
-                .mt(px(S_2))
                 .child(div().h(px(S_1)).flex_1().rounded(px(R_PILL)).bg(t.line).child(
                     div().h_full().w(relative(traced::fraction(j.done, j.total))).rounded(px(R_PILL)).bg(t.accent),
                 ))
@@ -986,20 +1072,19 @@ impl Shell {
         let v = self.viewport.clone();
         let mut save = Button::new("rd-take-picture", t_(button_key(saving, !idle))).primary();
         save = if saving && idle { save.disabled(true) } else { save.on_click(move |_, _, cx| save_picture(&v, cx)) };
-        let mut picture =
-            vec![chips(scales).mb(px(S_1)).into_any_element(), hint(t, pixels).mb(px(S_2)).into_any_element()];
+        let mut picture = vec![chips(scales).into_any_element(), hint(t, pixels).into_any_element()];
         picture.extend(traced_toggle.map(IntoElement::into_any_element));
         picture.extend(sample_chips);
         if !traced {
             picture.push(edge_toggle.into_any_element());
             picture.extend(references.map(IntoElement::into_any_element));
         }
-        picture.push(div().flex().mt(px(S_3)).child(save).into_any_element());
+        picture.push(div().flex().child(save).into_any_element());
         picture.extend(progress.map(IntoElement::into_any_element));
         if traced {
-            picture.push(hint(t, t_("render.camera.tracedHint")).mt(px(S_2)).into_any_element());
+            picture.push(hint(t, t_("render.camera.tracedHint")).into_any_element());
         }
-        picture.push(hint(t, t_("render.camera.leftOut")).mt(px(S_2)).into_any_element());
+        picture.push(hint(t, t_("render.camera.leftOut")).into_any_element());
         let trace = self.viewport.read(cx).display().trace;
         let v = self.viewport.clone();
         let set_blur: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
@@ -1021,7 +1106,7 @@ impl Shell {
                 slider(t, "rd-blur", trace.focus_blur, Some(set_blur)),
                 Some(blur_text(trace.focus_blur)),
             ),
-            row(t, t_("render.camera.aperture"), chips(stops).mb_0(), None),
+            row(t, t_("render.camera.aperture"), chips(stops), None),
             hint(t, t_("render.camera.apertureReason")).when(blurred, |d| d.hidden()).into_any_element(),
             hint(t, t_("render.camera.focusHint")).into_any_element(),
             hint(t, t_("render.camera.blurTraced")).into_any_element(),

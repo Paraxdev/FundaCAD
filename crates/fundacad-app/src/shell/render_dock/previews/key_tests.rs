@@ -1,4 +1,4 @@
-use super::{appearance_key, file_name, version_of, RENDER_VERSION};
+use super::{appearance_key, file_name, size, version_of, wide, RENDER_VERSION};
 use crate::viewport::material::finish_of;
 use crate::viewport::trace::feed::page_material;
 use serde_json::{json, Value};
@@ -54,6 +54,16 @@ fn only_preview_names_have_a_version() {
     let names =
         ["v7-0f3a.jpg", "v12-0f3a.jpg", "v1-0f3a.png", "vx-0f3a.jpg", "0f3a.jpg", "v1-0f3a.jpg.42.0.tmp", "", "v-.jpg"];
     assert_eq!(names.map(version_of), [Some(7), Some(12), None, None, None, None, None, None]);
+}
+
+#[test]
+fn a_wide_picture_has_a_key_a_file_and_a_shape_of_its_own() {
+    let key = key_of(&green("a", "a", 0.4));
+    let big = wide(&key);
+    assert_ne!(file_name(&big), file_name(&key));
+    assert_eq!(version_of(&file_name(&big)), Some(RENDER_VERSION));
+    let ((w, h), (sw, sh)) = (size(&big), size(&key));
+    assert!(w > 2 * h && sw == sh, "{w} by {h}, {sw} by {sh}");
 }
 
 #[test]

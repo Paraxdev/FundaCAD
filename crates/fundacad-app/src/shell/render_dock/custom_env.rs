@@ -12,20 +12,16 @@ use std::sync::{Arc, Mutex};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{chip, chips, hint, row, slider, slider_frac, slider_value, tile_wash, Shell};
+use super::{chip, chips, hint, light_tile, row, slider, slider_frac, slider_value, Shell};
 use crate::i18n::{t as t_, tr};
-use crate::motion::{self, Transition};
+use crate::motion::Transition;
 use crate::overlay::{self, Choice, Toast};
-use crate::theme::{inner_radius, Theme, FLOAT_TILE_RADIUS, S_1, S_2};
-use crate::ui::text;
-use crate::ui::tokens::BORDER;
+use crate::theme::{Theme, S_2};
 use crate::viewport::env_library::{self, Saved};
 use crate::viewport::panorama::{self, shown_name, DocEnv, MAX_EXPOSURE, MIN_EXPOSURE};
 use crate::viewport::Viewport;
 
 const TURN_STEP: f32 = 5.;
-/// A panorama is twice as wide as tall, a square ball would show only its middle.
-const TILE_PICTURE: f32 = 72.;
 const EXPOSURE_STEP: f32 = 0.25;
 
 /// `.rd-tile` for a panorama: its picture, or its sky's colour over its ground's until that is read.
@@ -40,37 +36,7 @@ pub(super) fn pano_tile(
     selected: bool,
 ) -> Transition<Stateful<Div>> {
     let fill = linear_gradient(180., linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
-    let el = div()
-        .id(id.clone())
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .p(px(S_2))
-        .border_1()
-        .rounded(px(FLOAT_TILE_RADIUS))
-        .squircle()
-        .border_color(if selected { t.accent } else { t.line })
-        .bg(t.panel_2)
-        .cursor_pointer()
-        .child(
-            div()
-                .w_full()
-                .h(px(TILE_PICTURE))
-                .rounded(px(inner_radius(FLOAT_TILE_RADIUS, S_2 + BORDER)))
-                .squircle()
-                .overflow_hidden()
-                .bg(fill)
-                .children(picture.map(|p| {
-                    img(p)
-                        .size_full()
-                        .rounded(px(inner_radius(FLOAT_TILE_RADIUS, S_2 + BORDER)))
-                        .squircle()
-                        .object_fit(ObjectFit::Cover)
-                })),
-        )
-        .child(text(t, 11.5).px(px(S_1)).truncate().child(label))
-        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(note));
-    motion::hover_wash(id, el, tile_wash(t, selected))
+    light_tile(t, id, fill, picture, (label, note), selected)
 }
 
 pub fn turn_text(deg: f32) -> String {
@@ -379,7 +345,7 @@ impl Shell {
             tiles.push(tile.on_click(move |_, _, cx| use_saved(&v, saved.clone(), cx)));
         }
         if !tiles.is_empty() {
-            out.push(div().grid().grid_cols(2).gap(px(S_2)).mb(px(S_2)).children(tiles).into_any_element());
+            out.push(div().grid().grid_cols(2).gap(px(S_2)).children(tiles).into_any_element());
         }
         let v = self.viewport.clone();
         let import =

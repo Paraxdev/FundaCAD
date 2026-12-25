@@ -1,4 +1,5 @@
 // Modified by FundaCAD: PlatformInputHandler converts its bounds and points by Window::set_ui_zoom.
+// Modified by FundaCAD: on_quit_request and cancel_quit let the app answer the system's request to quit.
 mod app_menu;
 mod keyboard;
 mod keystroke;
@@ -490,6 +491,10 @@ pub trait Platform: 'static {
     fn open_with_system(&self, path: &Path);
 
     fn on_quit(&self, callback: Box<dyn FnMut() -> bool>);
+    /// Registers the callback asked before the system ends the app. See [`App::on_quit_request`].
+    fn on_quit_request(&self, _callback: Box<dyn FnMut() -> bool>) {}
+    /// Refuses the quit request that is waiting, if any. See [`App::cancel_quit`].
+    fn cancel_quit(&self) {}
     fn on_reopen(&self, callback: Box<dyn FnMut()>);
     /// Registers the callback invoked when the system is about to sleep.
     fn on_system_sleep(&self, callback: Box<dyn FnMut()>);

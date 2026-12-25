@@ -164,7 +164,7 @@ impl Cache {
 }
 
 /// The programs the cards on screen show now, the only ones worth the GPU.
-type Wanted = Arc<Mutex<HashSet<u64>>>;
+type Wanted = Arc<Mutex<HashMap<&'static str, HashSet<u64>>>>;
 
 type Jobs = (Receiver<(u64, Vec<[f32; 4]>)>, async_channel::Sender<Out>);
 
@@ -333,7 +333,7 @@ fn work<R: Render>(
     make: impl FnOnce() -> Result<R, String>,
     jobs: &Receiver<(u64, Vec<[f32; 4]>)>,
     out: &async_channel::Sender<Out>,
-    wanted: &Mutex<HashSet<u64>>,
+    wanted: &Mutex<HashMap<&'static str, HashSet<u64>>>,
 ) -> Option<String> {
     let gpu = match make() {
         Ok(g) => g,
@@ -348,7 +348,7 @@ fn work<R: Render>(
             if !seen.insert(k) {
                 continue;
             }
-            if !wanted.lock().unwrap_or_else(|p| p.into_inner()).contains(&k) {
+            if !wanted.lock().unwrap_or_else(|p| p.into_inner()).values().any(|w| w.contains(&k)) {
                 if out.send_blocking(Out::Dropped(k)).is_err() {
                     return None;
                 }
@@ -370,8 +370,10 @@ fn work<R: Render>(
 }
 
 /// Each node's preview picture in `material`, asked of the GPU when not made yet, the node's last one meanwhile.
+/// `view` is who shows them, each keeps its own list of what the worker may still render.
 /// Programs compile again only when the graph's revision moves, and a node `visible` leaves out is not asked for.
 pub fn pictures(
+    view: &'static str,
     material: &str,
     g: &Graph,
     visible: impl Fn(&Node) -> bool,
@@ -410,7 +412,7 @@ pub fn pictures(
             pic
         })
         .collect();
-    *np.wanted.lock().unwrap_or_else(|p| p.into_inner()) = wanted;
+    np.wanted.lock().unwrap_or_else(|p| p.into_inner()).insert(view, wanted);
     for (k, program) in asks {
         if !np.ask(k, program) {
             c.dead = true;
@@ -419,4 +421,11 @@ pub fn pictures(
     drop(c);
     drop_images(gone, cx);
     out
+}
+
+/// Drops what views named after `view` asked for, so the worker renders none of it.
+pub fn unwant(view: &str, cx: &App) {
+    if let Some(np) = cx.try_global::<NodePreviews>() {
+        np.wanted.lock().unwrap_or_else(|p| p.into_inner()).retain(|v, _| !v.starts_with(view));
+    }
 }
