@@ -2,9 +2,10 @@
 //! handful of them and not a whole tree. What a cell holds is never a guess: where too many could be nearest it holds
 //! none and graph.wgsl walks the tree there.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Condvar, LazyLock, Mutex};
+use std::time::Duration;
 
 use glam::Vec3;
 
@@ -253,9 +254,11 @@ impl Build<'_> {
         Held::Leaf(out)
     }
 
-    /// What each cell holds, worked out on `threads` threads. None once `stop` is set.
-    fn hold_all(&self, cells: &mut [Cell], threads: usize, stop: &AtomicBool) -> Option<Vec<Held>> {
-        let each = cells.len().div_ceil(threads * 16);
+    /// What each cell holds, worked out on the threads `limit` has free. None once `stop` is set.
+    fn hold_all(&self, cells: &mut [Cell], limit: &Limit, stop: &AtomicBool) -> Option<Vec<Held>> {
+        let turn = limit.take(cells.len(), stop)?;
+        let threads = turn.threads;
+        let each = cells.len().div_ceil(limit.most * 16);
         let parts = Mutex::new(cells.chunks_mut(each).enumerate());
         let done = Mutex::new(vec![]);
         std::thread::scope(|s| {
@@ -282,19 +285,74 @@ impl Build<'_> {
     }
 }
 
+/// How many threads all bodies together may work on, handed out in the order asked for.
+struct Limit {
+    most: usize,
+    /// Threads at work, the next ticket and the tickets waiting.
+    state: Mutex<(usize, u64, VecDeque<u64>)>,
+    free: Condvar,
+}
+
+/// The threads taken from a [`Limit`], given back when this goes.
+pub struct Turn<'a> {
+    limit: &'a Limit,
+    pub threads: usize,
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.limit.state.lock().unwrap().0 -= self.threads;
+        self.limit.free.notify_all();
+    }
+}
+
+impl Limit {
+    fn new(most: usize) -> Self {
+        Limit { most, state: Mutex::new((0, 0, VecDeque::new())), free: Condvar::new() }
+    }
+
+    /// Waits for at least one free thread and takes up to `want`. None once `stop` is set.
+    fn take(&self, want: usize, stop: &AtomicBool) -> Option<Turn<'_>> {
+        let mut state = self.state.lock().unwrap();
+        let ticket = state.1;
+        state.1 += 1;
+        state.2.push_back(ticket);
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                state.2.retain(|t| *t != ticket);
+                self.free.notify_all();
+                return None;
+            }
+            if state.2.front() == Some(&ticket) && state.0 < self.most {
+                state.2.pop_front();
+                let threads = want.clamp(1, self.most - state.0);
+                state.0 += threads;
+                self.free.notify_all();
+                return Some(Turn { limit: self, threads });
+            }
+            // `stop` is set without a wake up.
+            state = self.free.wait_timeout(state, Duration::from_millis(20)).unwrap().0;
+        }
+    }
+}
+
 /// Half the cores, so the view keeps the rest.
-fn threads() -> usize {
-    std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 12)
+static LIMIT: LazyLock<Limit> =
+    LazyLock::new(|| Limit::new(std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 12)));
+
+/// One thread of the limit the cells work under, for other work on a body. None once `stop` is set.
+pub fn turn(stop: &AtomicBool) -> Option<Turn<'static>> {
+    LIMIT.take(1, stop)
 }
 
 /// Adds the cells of `m` to the rows [`super::field`] gave for it, good for reaches up to `want` for outer and inner
 /// edges. Graph.wgsl reads them from rows 1 and 2: where the first node is, the cube, its side and the reaches.
 /// Leaves the rows as they are once `stop` is set.
 pub fn add(rows: &mut Vec<[f32; 4]>, m: &Mesh, want: [f32; 2], stop: &AtomicBool) {
-    add_on(rows, m, want, threads(), stop);
+    add_on(rows, m, want, &LIMIT, stop);
 }
 
-fn add_on(rows: &mut Vec<[f32; 4]>, m: &Mesh, want: [f32; 2], threads: usize, stop: &AtomicBool) {
+fn add_on(rows: &mut Vec<[f32; 4]>, m: &Mesh, want: [f32; 2], limit: &Limit, stop: &AtomicBool) {
     let count = m.indices.len() / 3;
     if count == 0 || count > DENSE || rows.len() < 4 {
         return;
@@ -385,7 +443,7 @@ fn add_on(rows: &mut Vec<[f32; 4]>, m: &Mesh, want: [f32; 2], threads: usize, st
         if next.is_empty() {
             break;
         }
-        let Some(all) = build.hold_all(&mut next, threads, stop) else { return };
+        let Some(all) = build.hold_all(&mut next, limit, stop) else { return };
         (level, held) = (next, all);
     }
     rows.extend(new);
