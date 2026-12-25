@@ -1,12 +1,13 @@
 //! The Text tool in the view, sketchMode.ts's text placement: a click places text at the point or in the rectangle
 //! around it, a drag draws its box, a click on a text edits it, and the form's values preview live.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Instant;
 
 use glam::DVec2;
 use gpui::*;
-use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{IndentInline, InputEvent, InputState, OutdentInline, Textarea, TextareaState};
 use gpui_kit::component::Sizable as _;
 use serde_json::{Map, Value};
 
@@ -66,7 +67,7 @@ pub(super) struct TextUi {
     form: Option<Form>,
     inputs: Option<Inputs>,
     subs: Vec<Subscription>,
-    cache: HashMap<String, Vec<Vec<DVec2>>>,
+    cache: Arc<text::Outlines>,
     asked: HashSet<String>,
     fonts: Vec<String>,
     fonts_asked: bool,
@@ -98,26 +99,6 @@ impl Viewport {
         d.y.atan2(d.x)
     }
 
-    /// The stored text whose outline box holds `p`.
-    fn text_at(&self, p: DVec2) -> Option<Value> {
-        let e = self.sketch.as_ref()?;
-        e.entities
-            .iter()
-            .rev()
-            .find(|x| {
-                x["type"] == "text"
-                    && self.sketch_text.cache.get(&text::cache_key(x)).is_some_and(|polys| {
-                        let o = text::anchor(x);
-                        let pts = polys.iter().flatten();
-                        let (lo, hi) = pts.fold((DVec2::splat(f64::MAX), DVec2::splat(f64::MIN)), |(lo, hi), q| {
-                            (lo.min(*q + o), hi.max(*q + o))
-                        });
-                        p.cmpge(lo).all() && p.cmple(hi).all()
-                    })
-            })
-            .cloned()
-    }
-
     /// A press with Text armed, true when it took it.
     pub(super) fn text_press(&mut self, position: Point<Pixels>, p: DVec2, cx: &mut Context<Self>) -> bool {
         if !self.texting() {
@@ -126,7 +107,7 @@ impl Viewport {
         if self.text_form_open() {
             self.text_commit(cx);
         }
-        if let Some(found) = self.text_at(p) {
+        if let Some(found) = self.sketch.as_ref().and_then(|e| e.text_at(p, 0.)).cloned() {
             let phi = self.view_right_angle(position).to_degrees();
             if let Some((place, values)) = Placement::edit(&found, phi) {
                 self.text_open(place, values, position, cx);
@@ -200,6 +181,17 @@ impl Viewport {
         self.sketch_do(cx, |e| e.text_commit(entity));
     }
 
+    fn text_blank(&self) -> bool {
+        self.sketch_text.form.as_ref().is_some_and(|f| f.values.text.trim().is_empty())
+    }
+
+    /// Add and its keys: the form stays open until it holds words.
+    fn text_add(&mut self, cx: &mut Context<Self>) {
+        if !self.text_blank() {
+            self.text_commit(cx);
+        }
+    }
+
     /// Drops the open form or a box being drawn, true when there was one.
     pub(super) fn text_cancel(&mut self, cx: &mut Context<Self>) -> bool {
         let had = self.sketch_text.form.take().is_some() || self.sketch_text.start.take().is_some();
@@ -265,7 +257,8 @@ impl Viewport {
 
     /// Asks the engine for each outline not cached yet, as FC1's warmText does on paint.
     pub(super) fn text_warm(&mut self, cx: &mut Context<Self>) {
-        let Some(e) = self.sketch.as_ref() else { return };
+        let Some(e) = self.sketch.as_mut() else { return };
+        e.texts = self.sketch_text.cache.clone();
         let preview = self.sketch_text.form.as_ref().map(|f| f.place.build(&f.values));
         let wanted: Vec<Value> =
             e.entities.iter().filter(|x| x["type"] == "text").chain(preview.iter()).cloned().collect();
@@ -294,7 +287,7 @@ impl Viewport {
                     match polys {
                         Ok(polys) => {
                             v.sketch_text.backoff.ok(&key);
-                            v.sketch_text.cache.insert(key, polys);
+                            Arc::make_mut(&mut v.sketch_text.cache).insert(key, polys);
                             cx.notify();
                             None
                         }
@@ -347,7 +340,7 @@ impl Viewport {
                         cx.notify();
                     }
                 }
-                InputEvent::PressEnter { secondary: true, .. } => this.text_commit(cx),
+                InputEvent::PressEnter { secondary: true, .. } => this.text_add(cx),
                 _ => {}
             });
             self.sketch_text.subs.push(sub);
@@ -395,7 +388,16 @@ impl Viewport {
         let area = {
             let focus = inputs.area.focus_handle(cx).is_focused(window);
             let l = field::look(&t, Kind::Text, Check::Fine, Status { focus, ..Status::REST });
-            l.apply(div()).child(
+            // The multiline input would indent on Tab.
+            let next = cx.listener(|this: &mut Self, _: &IndentInline, w, cx| {
+                this.text_walk(false, w, cx);
+                cx.stop_propagation();
+            });
+            let previous = cx.listener(|this: &mut Self, _: &OutdentInline, w, cx| {
+                this.text_walk(true, w, cx);
+                cx.stop_propagation();
+            });
+            l.apply(div()).capture_action(next).capture_action(previous).child(
                 Textarea::new(&inputs.area).appearance(false).bordered(false).xsmall().p_0().text_size(px(l.text)),
             )
         };
@@ -451,7 +453,8 @@ impl Viewport {
         let add = Button::new("text-add", i18n::t("textTool.add"))
             .primary()
             .icon("check")
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.text_commit(cx)));
+            .disabled(self.text_blank())
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.text_add(cx)));
         let cancel = IconButton::new("text-cancel", "close").card().title(i18n::t("common.cancel")).on_click(
             cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.text_cancel(cx);
@@ -484,6 +487,16 @@ impl Viewport {
         Some(panel)
     }
 
+    /// Moves to the next field of the form, or the previous one.
+    fn text_walk(&self, back: bool, window: &mut Window, cx: &mut App) -> bool {
+        let Some(inputs) = self.sketch_text.inputs.as_ref() else { return false };
+        let handles = inputs.handles(cx);
+        let from = handles.iter().position(|h| h.is_focused(window));
+        let Some(next) = walk(handles.len(), from, back) else { return false };
+        inputs.focus(next, window, cx);
+        true
+    }
+
     /// Tab, Enter and Esc for the open form, true when it took the key.
     pub(super) fn text_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.sketch_text.form.is_none() {
@@ -493,7 +506,7 @@ impl Viewport {
         let in_area = self.sketch_text.inputs.as_ref().is_some_and(|i| i.area.focus_handle(cx).is_focused(window));
         // TextToolPanel.vue: Enter is a new line in the text, Ctrl or Cmd with Enter adds.
         if ks.key == "enter" && (m.control || m.platform) && !m.alt {
-            self.text_commit(cx);
+            self.text_add(cx);
             cx.stop_propagation();
             return true;
         }
@@ -502,14 +515,12 @@ impl Viewport {
         }
         match ks.key.as_str() {
             "tab" => {
-                let Some(inputs) = self.sketch_text.inputs.as_ref() else { return false };
-                let handles = inputs.handles(cx);
-                let from = handles.iter().position(|h| h.is_focused(window));
-                let Some(next) = walk(handles.len(), from, m.shift) else { return false };
-                inputs.focus(next, window, cx);
+                if !self.text_walk(m.shift, window, cx) {
+                    return false;
+                }
             }
             "enter" if in_area => return false,
-            "enter" if !m.shift => self.text_commit(cx),
+            "enter" if !m.shift => self.text_add(cx),
             "escape" => {
                 if !crate::ui::select::close_open(cx) {
                     self.text_cancel(cx);

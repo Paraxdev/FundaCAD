@@ -316,9 +316,12 @@ impl Refusal {
     }
 }
 
-/// The MIME type the first bytes show, PNG or JPEG only.
+/// The MIME type the first bytes show, of a PNG, a JPEG or a WebP.
 pub fn sniff(head: &[u8]) -> Option<&'static str> {
     use crate::home::background::{sniff, ImageKind};
+    if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP") {
+        return Some("image/webp");
+    }
     match sniff(head)? {
         ImageKind::Png => Some("image/png"),
         ImageKind::Jpeg => Some("image/jpeg"),
@@ -327,7 +330,8 @@ pub fn sniff(head: &[u8]) -> Option<&'static str> {
 
 /// The bytes' MIME type, or why they cannot be a reference image.
 pub fn check(bytes: &[u8]) -> Result<&'static str, Refusal> {
-    let mime = sniff(bytes).ok_or(Refusal::Type)?;
+    // A WebP reference image would not open in the builds before it could be read, material pictures take one.
+    let mime = sniff(bytes).filter(|m| *m != "image/webp").ok_or(Refusal::Type)?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err(Refusal::TooLarge);
     }

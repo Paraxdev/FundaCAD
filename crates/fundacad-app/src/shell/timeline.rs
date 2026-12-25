@@ -15,6 +15,8 @@ use crate::selection::Pick;
 use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels, ops};
 
+const RELATED_KEY: &str = "history.related";
+
 #[derive(Default)]
 pub(super) struct Timeline {
     pub rows: Rows,
@@ -27,11 +29,16 @@ pub(super) struct Timeline {
     pub list: ScrollHandle,
     /// The row the list scrolls to on its next draw.
     pub reveal: Cell<Option<String>>,
+    /// The row last scrolled to, kept in view as the busy chip takes room from the list.
+    pub revealed: RefCell<Option<String>>,
+    pub chip_drawn: Cell<bool>,
     /// The document the rows were drawn from, shared with the drag callbacks.
     pub doc: Rc<Doc>,
     pub clicks: Clicks,
     /// Closes the edited row once the double click time has passed with no second click.
     pub closer: Option<Task<()>>,
+    /// Opens or closes a step once the value the running edit holds is answered.
+    pub waiting: Option<Subscription>,
     /// The last `related` worked out: the document, the seeds and the rows.
     pub related_memo: RefCell<Option<RelatedMemo>>,
     /// How long the running rebuild has taken, for the busy chip.
@@ -41,6 +48,25 @@ pub(super) struct Timeline {
 }
 
 impl Timeline {
+    pub fn restored() -> Self {
+        Self { related_off: !crate::settings::read(RELATED_KEY).unwrap_or(true), ..Self::default() }
+    }
+
+    pub fn toggle_related(&mut self) {
+        self.related_off = !self.related_off;
+        crate::settings::write(RELATED_KEY, &!self.related_off);
+    }
+
+    /// Whether the list's child was in view when last drawn.
+    pub fn in_view(&self, at: usize) -> bool {
+        let (list, shift) = (self.list.bounds(), self.list.offset().y);
+        // A row scrolled to sits flush with the edge, where rounding can put it a hair outside.
+        let slack = px(0.5);
+        self.list
+            .bounds_for_item(at)
+            .is_some_and(|row| row.top() + shift + slack >= list.top() && row.bottom() + shift <= list.bottom() + slack)
+    }
+
     /// The related filter and the busy clock are the window's, the rest starts anew with a document.
     pub fn forget(&mut self) {
         *self = Self {
@@ -106,9 +132,9 @@ fn off(label: &str) -> Entry {
     Entry::Item { act: None, label: label.into(), keys: "", danger: false }
 }
 
-/// The right click menu over `targets`, as openMenu and openMultiMenu in TimelineBar.vue. Edit and Repick wait for
-/// the inspector.
-pub(super) fn menu(doc: &Doc, targets: &[String]) -> Vec<Entry> {
+/// The right click menu over `targets`, as openMenu and openMultiMenu in TimelineBar.vue. `edits` says
+/// whether a plugin's step type can be edited. Repick is still to come.
+pub(super) fn menu(doc: &Doc, targets: &[String], edits: impl Fn(&str) -> bool) -> Vec<Entry> {
     let suppressed = |id: &String| {
         doc.get("suppressed").and_then(|s| s.as_array()).is_some_and(|s| s.iter().any(|v| v.as_str() == Some(id)))
     };
@@ -120,7 +146,10 @@ pub(super) fn menu(doc: &Doc, targets: &[String]) -> Vec<Entry> {
             let named = step.and_then(labels::own_name);
             let note = ops::note(doc, id);
             let mut out = Vec::new();
-            if step.and_then(|f| f.get("type")?.as_str()).is_some_and(crate::plugins::reopens) {
+            let editable = |f: &crate::timeline::Feature| {
+                crate::document::built_in(f).is_some() || f.get("type").and_then(|t| t.as_str()).is_some_and(&edits)
+            };
+            if step.is_some_and(editable) {
                 out.push(item(Act::Edit, t("history.menu.edit")));
             }
             out.push(Entry::Item {
@@ -385,10 +414,30 @@ impl Shell {
         shown_from(&self.timeline.doc, self.related_rows(seeds), self.timeline.related_off)
     }
 
+    /// `ids` without the steps the related filter hides, which no key or menu may change unseen.
+    fn only_drawn(&self, mut ids: Vec<String>, cx: &App) -> Vec<String> {
+        if !ids.is_empty() {
+            let drawn = self.shown_rows(&self.selection_seeds(cx).all());
+            ids.retain(|id| drawn.contains(id));
+        }
+        ids
+    }
+
+    /// The picked steps History draws.
+    pub(super) fn picked_steps(&self, cx: &App) -> Vec<String> {
+        self.only_drawn(self.timeline.rows.keys.clone(), cx)
+    }
+
     /// Called from sync once the document changed.
-    pub(super) fn timeline_synced(&mut self, doc: &Doc) {
-        self.timeline.doc = Rc::new(doc.clone());
+    pub(super) fn timeline_synced(&mut self, doc: &Doc, same_document: bool) {
         let have = steps::ids(doc);
+        if same_document {
+            let had: std::collections::HashSet<String> = steps::ids(&self.timeline.doc).into_iter().collect();
+            if let Some(added) = have.iter().rev().find(|id| !had.contains(*id)) {
+                self.timeline.reveal.set(Some(added.clone()));
+            }
+        }
+        self.timeline.doc = Rc::new(doc.clone());
         self.timeline.rows.keep(&have);
         if self.timeline.menu.as_ref().is_some_and(|m| m.targets.iter().any(|id| !have.contains(id))) {
             self.timeline.menu = None;
@@ -464,15 +513,19 @@ impl Shell {
         self.timeline.closer = None;
         self.timeline.menu = None;
         let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
+        // Before the open, so a value box it opens keeps the keys.
+        window.focus(&self.focus, cx);
         // The edit that stays keeps its row open, the first click of the pair having picked the other one.
         let open = match self.open_step_after_edit(&id, window, cx) {
             Some(_) => Some(id).filter(|id| !self.timeline.rows.keys.contains(id)),
-            None => editing,
+            None => {
+                self.viewport.update(cx, |v, cx| v.focus_value_box(window, cx));
+                editing
+            }
         };
         if let Some(id) = open {
             self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id) };
         }
-        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -489,10 +542,15 @@ impl Shell {
             None => editing,
         };
         if let Some(id) = open {
-            self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
-            self.timeline.reveal.set(Some(id));
+            self.pick_opened(id);
         }
         cx.notify();
+    }
+
+    /// Picks the History row of the step an edit opened. Esc puts back what its fields held through that row.
+    pub(super) fn pick_opened(&mut self, id: String) {
+        self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
+        self.timeline.reveal.set(Some(id));
     }
 
     pub(super) fn click_row(&mut self, id: &str, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -512,6 +570,12 @@ impl Shell {
                 let order = self.shown_rows(&self.selection_seeds(cx).all());
                 let order = if self.source.is_some() { order } else { self.row_ids() };
                 self.timeline.rows = pick(&self.timeline.rows, &order, id, toggle, range);
+                // Delete takes a selected light before the rows, so the light must be the later pick of the two.
+                self.viewport.update(cx, |v, cx| {
+                    if v.selected_light().is_some() {
+                        v.select_light(None, cx);
+                    }
+                });
             }
         }
         self.timeline.menu = None;
@@ -528,39 +592,70 @@ impl Shell {
         }
         if self.viewport.update(cx, |v, cx| v.end_editing(cx)) {
             self.timeline.rows = Rows::default();
+        } else if self.viewport.read(cx).commit_waits() {
+            self.once_answered(window, cx, |s, _, _| s.timeline.rows = Rows::default());
         }
         cx.notify();
     }
 
     /// Opens step `id` for editing once another running edit has ended as Enter would. None while that edit stays,
-    /// as when a value was refused.
+    /// as when a value was refused, or while its value waits on the engine, which opens the step once answered.
     pub(super) fn open_step_after_edit(
         &mut self,
         id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<bool> {
+        self.timeline.waiting = None;
         let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
         if editing.as_deref().is_some_and(|e| e != id) {
-            if !self.popup_enter_fields(window, cx) || !self.viewport.update(cx, |v, cx| v.end_editing(cx)) {
+            if !self.popup_enter_fields(window, cx) {
+                return None;
+            }
+            if !self.viewport.update(cx, |v, cx| v.end_editing(cx)) {
+                if self.viewport.read(cx).commit_waits() {
+                    let id = id.to_owned();
+                    self.once_answered(window, cx, move |s, window, cx| s.canvas_open(&id, window, cx));
+                }
                 return None;
             }
         }
         Some(self.viewport.update(cx, |v, cx| v.open_step(id, window, cx)))
     }
 
+    /// Runs `then` once the engine has answered the value the running edit holds and that edit has ended.
+    fn once_answered(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let viewport = self.viewport.clone();
+        self.timeline.waiting = Some(cx.observe_in(&viewport, window, move |s, v, window, cx| {
+            if v.read(cx).commit_waits() || s.timeline.waiting.take().is_none() {
+                return;
+            }
+            // Still editing means the engine refused the value.
+            if v.read(cx).editing_step().is_none() {
+                then(s, window, cx);
+                cx.notify();
+            }
+        }));
+    }
+
     pub(super) fn open_menu(&mut self, id: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
         if self.source.is_none() || self.timeline.field.is_some() {
             return;
         }
-        let targets = steps::in_order(&self.timeline.doc, &self.timeline.rows.act_on(id));
+        let targets = self.only_drawn(self.timeline.rows.act_on(id), cx);
+        let targets = steps::in_order(&self.timeline.doc, &targets);
         self.timeline.menu = Some(Menu { at, targets });
         cx.notify();
     }
 
     /// Edit > Suppress / Unsuppress on the History rows picked: all of them back on when every one is off.
     pub(super) fn suppress_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let targets = steps::in_order(&self.timeline.doc, &self.timeline.rows.keys);
+        let targets = steps::in_order(&self.timeline.doc, &self.picked_steps(cx));
         if self.source.is_none() || targets.is_empty() {
             return;
         }
@@ -575,7 +670,8 @@ impl Shell {
         let at = steps::ids(&doc).iter().position(|id| *id == first).unwrap_or(0);
         match act {
             Act::Edit => {
-                self.viewport.update(cx, |v, cx| v.open_hook_step(&first, cx));
+                window.focus(&self.focus, cx);
+                self.canvas_open(&first, window, cx);
             }
             Act::Rename => self.open_field(first, FieldKind::Rename, window, cx),
             Act::Note => self.open_field(first, FieldKind::Note, window, cx),
@@ -674,6 +770,8 @@ impl Shell {
     /// Ends the rename or note field, writing what was typed when `keep`.
     pub(super) fn close_field(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(field) = self.timeline.field.take() else { return };
+        // A blur arrives after what was clicked has the focus, which it keeps.
+        let held = field.input.focus_handle(cx).is_focused(window);
         let typed = field.input.read(cx).value().to_string();
         let edit = typed_edit(&self.timeline.doc, field.kind, &field.id, &typed).filter(|_| keep);
         if let Some(text) = edit {
@@ -689,11 +787,13 @@ impl Shell {
                 return cx.notify();
             }
         }
-        window.focus(&self.focus, cx);
+        if held {
+            window.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 
-    /// F2, Delete and Escape on the History selection, while no field has the keys.
+    /// Escape in the rename or note field, and F2 on the History selection.
     pub(super) fn history_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
         if self.timeline.field.is_some() {
@@ -703,27 +803,24 @@ impl Shell {
             }
             return;
         }
-        if !self.focus.is_focused(window) || self.source.is_none() {
+        let ours = self.focus.is_focused(window) || super::regions::on(super::regions::Region::History, window, cx);
+        if !ours || self.source.is_none() || self.view_ctl.history_hidden {
             return;
         }
-        match key {
-            "escape" if self.timeline.menu.is_some() => self.timeline.menu = None,
-            "escape" if !self.timeline.rows.keys.is_empty() => self.timeline.rows = Rows::default(),
-            "f2" => match self.timeline.rows.sole().map(str::to_owned) {
-                Some(id) => self.open_field(id, FieldKind::Rename, window, cx),
-                None => return,
-            },
-            "delete" if !self.timeline.rows.keys.is_empty() => {
-                let picked = self.timeline.rows.keys.clone();
-                self.delete_rows(picked, cx);
-            }
-            _ => return,
+        // The sketch palette takes History's place.
+        if key != "f2" || self.viewport.read(cx).sketching() {
+            return;
         }
+        let Ok([id]) = <[String; 1]>::try_from(self.picked_steps(cx)) else { return };
+        self.open_field(id, FieldKind::Rename, window, cx);
         cx.stop_propagation();
         cx.notify();
     }
 }
 
+#[cfg(test)]
+#[path = "history_click_tests.rs"]
+mod click_tests;
 #[cfg(test)]
 #[path = "timeline_state_tests.rs"]
 mod tests;

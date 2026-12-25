@@ -178,7 +178,7 @@ with `--ws` and talks to it over the same loopback socket a live session uses,
 so the two worlds are one code path and an OpenCASCADE abort takes the engine
 rather than the conversation. The binary to spawn is named by
 `FUNDACAD_ENGINE_CMD`, or found next to this one: `fundacad-engine`, then the
-app itself (`fundacad --engine --ws`, recognised by the `engine_attach` command in
+app itself (`fundacad --engine --ws`, recognized by the `engine_attach` command in
 its bytes, so a legacy window running the sidecar is never started by mistake), then the
 workspace `target/` directories. The spawned engine is told the app's plugin
 directory unless `FUNDACAD_PLUGIN_DIR` is already set. It runs the plugins the
@@ -304,11 +304,14 @@ the section view and the rest of the project state stay as they are. A window th
 does not know the edit takes the document beside it, as for any other proposal. The
 wire key is `edit` because a socket request's `op` is the operation's name.
 
-On Windows the engine a private session spawns is put in a job object with
-`KILL_ON_JOB_CLOSE`, so it dies with this process however this process dies.
-That is not housekeeping: an MCP host kills its servers with `TerminateProcess`,
-which runs no cleanup. Measured without it: 46 orphaned worker processes, after
-which a fresh engine could no longer start one and every build failed.
+The engine a private session spawns dies with this process however this process
+dies: the server holds its stdin pipe (docs/ENGINE.md, section 2.1), and on
+Windows it is also put in a job object with `KILL_ON_JOB_CLOSE`. That is not
+housekeeping: an MCP host kills its servers with `TerminateProcess` or
+`SIGKILL`, which runs no cleanup. Measured without it: 46 orphaned worker
+processes, after which a fresh engine could no longer start one and every build
+failed. An engine the server only joined, the app's or one named in the
+environment, is left alone.
 
 ## The tools
 
@@ -323,15 +326,15 @@ which a fresh engine could no longer start one and every build failed.
 | `build` | rebuild, and say what came out and what failed. After the first build it lists only the bodies that changed; `full` lists them all, one row per body. A feature of a type this build does not know (a file from a newer FundaCAD) reads `SKIPPED (id): unknown feature type: X, kept in the document but not built`, and like a failure it sets isError |
 | `interference` | which bodies overlap and by how much, and which come closer than a clearance, once or at every step of a parameter (`sweep`). A body that is not a closed solid is named as not checked, with why. Changes nothing |
 | `section` | cut the bodies with a plane: the outline as closed loops of points, and area, centroid, second moments, section modulus and polar moment for beam checks |
-| `stress` | a linear static stress analysis of one body: hold faces (`fixed`, or `supports` that are fixed, pinned or slider), load others with a force or a pressure, add its weight with `gravity`, pick a material, and get the peak von Mises stress and where, the largest deflection, the safety factor against yield, the load balance with the reaction at each support, warnings, and a PNG coloured by stress. Changes nothing |
-| `printability` | what would go wrong printing the parts on an FDM printer: overhangs past 45 deg, walls under two nozzle widths, floors under two layers, gaps that would fuse, long bridges and open shells, each with its face and a `view` focus. As modelled or laid flat as `export` would. Changes nothing |
+| `stress` | a linear static stress analysis of one body: hold faces (`fixed`, or `supports` that are fixed, pinned or slider), load others with a force or a pressure, add its weight with `gravity`, pick a material, and get the peak von Mises stress and where, the largest deflection, the safety factor against yield, the load balance with the reaction at each support, warnings, and a PNG colored by stress. Changes nothing |
+| `printability` | what would go wrong printing the parts on an FDM printer: overhangs past 45 deg, walls under two nozzle widths, floors under two layers, gaps that would fuse, long bridges and open shells, each with its face and a `view` focus. As modeled or laid flat as `export` would. Changes nothing |
 | `inspect` | exact volume, area, bbox, and every face and edge with a ready-made selector |
-| `measure` | exact measurements on the B-rep. One thing (`a`): a face's surface, area, outward normal, radius and axis; an edge's length, direction, circle and arc; a body's volume, area and size. Two (`a`, `b`): the minimum distance with both closest points, the gap between parallel planar faces (a wall), centre to centre or axis to axis distance (a hole pitch), and the angle between planes, straight edges and axes. A thing is a face or edge selector from `inspect` with its `body`, `{body, face: n}` or `{body, edge: n}` (inspect's F and E numbers, for the current build only), a body id or name, or `{point: [x, y, z]}`; `want` narrows it to `distance`, `angle` or `centres`. Text in mm and degrees to 3 places, then a `raw:` line with the unrounded reply. Changes nothing |
+| `measure` | exact measurements on the B-rep. One thing (`a`): a face's surface, area, outward normal, radius and axis; an edge's length, direction, circle and arc; a body's volume, area and size. Two (`a`, `b`): the minimum distance with both closest points, the gap between parallel planar faces (a wall), center to center or axis to axis distance (a hole pitch), and the angle between planes, straight edges and axes. A thing is a face or edge selector from `inspect` with its `body`, `{body, face: n}` or `{body, edge: n}` (inspect's F and E numbers, for the current build only), a body id or name, or `{point: [x, y, z]}`; `want` narrows it to `distance`, `angle` or `centers`. Text in mm and degrees to 3 places, then a `raw:` line with the unrounded reply. Changes nothing |
 | `material_list` | the render materials of the document with every set field, which bodies and faces wear each, and the starter materials to copy from. Changes nothing. The stress tool's material is another thing and is not here, and names a saved face that a rebuild left on no face |
 | `material_set` | create or edit one render material with any field the app has, including `surface` and `surfaceGraph` as the node editor saves them; `schema("material")` explains the finer fields and the patterns. An `id` that exists edits it and keeps the fields left out, a field sent as null goes back to its default, `from` starts from a copy. Values are normalized like the app's (`src/document/materials.ts`, pinned by `tests/vectors/materials.json`) and the reply says what was clamped or dropped; an unknown field or a graph the app could not compile is refused |
 | `material_remove` | delete materials by id, along with the body and face assignments that wore them |
 | `material_assign` | put a material on `bodies` and `faces`, or clear them with material null. A face is a selector from `inspect` with its `body`, or `{body, face: n}`. It is saved with the print the app finds the face by, so it stays on its face through a later fillet. Faces are refused while the document has `rollback` or `suppressed` set, since the MCP builds the whole timeline and its face numbers would not be the app's |
-| `view` | a PNG: orthographic, flat-shaded, with sections, body filtering and zoom. Bodies and faces show the plain colour of their assigned material, not its metal or glass shading |
+| `view` | a PNG: orthographic, flat-shaded, with sections, body filtering and zoom. Bodies and faces show the plain color of their assigned material, not its metal or glass shading |
 | `doc_import` | read a STEP, STL, 3MF, OBJ, BREP or GLB file in as a body to model against, by `path` or as inline `content`, compressed and in pieces if it is large |
 | `export` | STEP, STL, 3MF, DXF, SVG, to a path with that format's extension. `separate` writes a file per body named after it, `body` one body, `layFlat` turns each part onto a flat face for printing |
 | `guide_highlight` / `guide_wait` / `guide_clear` | guide mode, below: show the user a step in their own window and wait for them |
@@ -426,7 +429,7 @@ one of them, with a warning, and one that is nowhere near the body is refused.
 
 `gravity: true` pulls with 9.81 m/s2 along -Z, or give `[gx, gy, gz]` in m/s2.
 It needs the material's density in g/cm3: the presets carry one (PLA 1.24,
-PETG 1.27, ABS 1.04, ASA 1.07, PA12 nylon 1.01, PC 1.20, aluminium 6061-T6
+PETG 1.27, ABS 1.04, ASA 1.07, PA12 nylon 1.01, PC 1.20, aluminum 6061-T6
 2.70, steel S235 7.85) and a material of your own takes `density`. With gravity
 on, `loads` may be left out. `[0, 0, 0]` pulls nowhere and counts as no gravity.
 
@@ -458,7 +461,7 @@ only purpose is to be undone on this side.
 **Compression.** `compression: "gzip"` or `"zip"`, or a name ending `.gz`,
 `.zip` or `.stpz`. A STEP file is text and gzips about tenfold, so this is the
 single biggest lever on whether a part fits in a message at all. gzip is also
-recognised from its first two bytes, since nothing we read begins `1f 8b`. A
+recognized from its first two bytes, since nothing we read begins `1f 8b`. A
 zip is never assumed, only ever declared: a 3MF **is** a zip archive and the
 engine reads it as one, so unpacking anything that merely looked like a zip
 would turn a 3MF import into whatever happened to sit inside it.
@@ -532,12 +535,12 @@ The thing an agent most often needs to see is inside. `view` takes:
   which half survives: `below`/`min`/`near` or `above`/`max`/`far`. A word it does
   not know is refused, not guessed at.
 - `bodies: [...]`, draw one part of an assembly.
-- `focus: {at, size}`, a window that many millimetres across. A 1.5 mm thread on
+- `focus: {at, size}`, a window that many millimeters across. A 1.5 mm thread on
   a 200 mm spool is four pixels of a fitted view.
 - `highlight_faces: [...]`, paint named faces orange, to answer "which one is
   face 7".
 
-The renderer is a z-buffered flat rasteriser (`crates/fundacad-mcp/src/render.rs`,
+The renderer is a z-buffered flat rasterizer (`crates/fundacad-mcp/src/render.rs`,
 the PNG from `png.rs`): arrays in and an image out, no browser and no GPU. It is
 deliberately plain. The app's own renderer stays the authority for what a person
 sees; this answers "did that do what I meant".
@@ -605,7 +608,7 @@ one-shot calls is not a session, use `--script`, which is either a JSON array of
 ## Things that are true here and not in every CAD
 
 - **Z is up.** A sketch on XY is a floor plan; a sketch on XZ is a side elevation.
-- **`box`, `cylinder` and `sphere` are centred on the origin.** Use a `move`
+- **`box`, `cylinder` and `sphere` are centered on the origin.** Use a `move`
   feature to place them.
 - **Body ids are not feature ids.** `body1`, `body2`, … are handed out at build
   time; read them back from `build` or `inspect`. The document remembers them
@@ -628,7 +631,7 @@ one-shot calls is not a session, use `--script`, which is either a JSON array of
 - **A sketch outline can be written as a `polyline`**, a list of points with
   `closed: true`, and a rectangle by two corners with `from` and `to`. Neither is
   stored: the polyline becomes `line` entities `id_1`, `id_2`, … whose shared
-  ends are the same values, and the rectangle its centre form, and the reply
+  ends are the same values, and the rectangle its center form, and the reply
   says so. New entities are checked when a sketch is added or its entities are
   updated, so a misspelt type or field is refused there rather than drawing
   nothing at build time. Entities sent back as `doc_get` gave them pass, and
@@ -645,7 +648,7 @@ one-shot calls is not a session, use `--script`, which is either a JSON array of
 | `src/link.rs` | finding and spawning the engine, its lifetime, the Windows job object |
 | `src/app_session.rs`, `src/live.rs` | finding a running window and the live session |
 | `src/model.rs` | the document: ids, the timeline, the parameter table, validation |
-| `src/render.rs`, `src/png.rs` | the rasteriser and its PNG |
+| `src/render.rs`, `src/png.rs` | the rasterizer and its PNG |
 | `src/describe.rs` | turning an `inspect` report into something worth reading |
 | `src/measure.rs` | the `measure` tool's request and its text |
 | `src/materials.rs`, `src/materials_doc.rs` | the app's material rules and the material tools' edits on the document |

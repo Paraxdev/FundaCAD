@@ -141,6 +141,26 @@ impl Shown {
     }
 }
 
+/// The trace waiting for the kernel its scene needs to be built.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Preparing {
+    mark: Option<u64>,
+}
+
+impl Preparing {
+    /// `kernels` are the built ones, none before a tracer opened, and `sampled` whether `mark` has a sample yet. Once
+    /// a mark waited it counts as waiting up to its first sample, so the held picture does not drop out in between.
+    pub fn step(&mut self, mark: u64, kernels: &[bool], need: usize, sampled: bool) -> bool {
+        let missing = kernels.contains(&true) && !kernels[need];
+        if sampled {
+            self.mark = None;
+        } else if missing {
+            self.mark = Some(mark);
+        }
+        self.mark == Some(mark)
+    }
+}
+
 /// How far a frame that just replaced another is in, 0 to 1.
 pub fn crossfade(since_ms: f64) -> f32 {
     (since_ms / CROSSFADE_MS).clamp(0.0, 1.0) as f32

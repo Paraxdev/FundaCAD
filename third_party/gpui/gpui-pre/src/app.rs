@@ -1,3 +1,5 @@
+// Modified by FundaCAD: KeystrokeEvent says whether the key repeats.
+// Modified by FundaCAD: App::on_quit_request and App::cancel_quit answer the system's request to quit.
 use scheduler::Instant;
 use std::{
     any::{TypeId, type_name},
@@ -1348,6 +1350,23 @@ impl App {
     /// Gracefully quit the application via the platform's standard routine.
     pub fn quit(&self) {
         self.platform.quit();
+    }
+
+    /// Registers the handler asked when the system wants the app to quit: Quit in the Dock menu,
+    /// logout and shutdown on macOS, nothing on the other systems. It returns whether the app may
+    /// quit now. If not, the system waits until [`App::quit`] or [`App::cancel_quit`] answers it.
+    pub fn on_quit_request(&self, mut handler: impl FnMut(&mut App) -> bool + 'static) {
+        let cx = self.to_async();
+        self.platform.on_quit_request(Box::new(move || {
+            cx.app
+                .upgrade()
+                .is_none_or(|app| app.borrow_mut().update(|cx| handler(cx)))
+        }));
+    }
+
+    /// Tells a system that waits for an answer to its quit request that the app keeps running.
+    pub fn cancel_quit(&self) {
+        self.platform.cancel_quit();
     }
 
     /// Switches the platform between headless and windowed modes.
@@ -3697,6 +3716,9 @@ pub enum InputPreference {
 pub struct KeystrokeEvent {
     /// The keystroke that occurred
     pub keystroke: Keystroke,
+
+    /// Whether the key repeats while held. Only interceptors are told, observers always read false.
+    pub is_held: bool,
 
     /// Whether this keystroke should prefer character input or key bindings.
     /// This is [`InputPreference::CharacterInput`] when the platform prefers text for the key

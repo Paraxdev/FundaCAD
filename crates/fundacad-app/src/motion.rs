@@ -6,6 +6,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use crate::theme::{ease, eased, Rgb, T_FAST, T_MED};
@@ -433,6 +434,58 @@ pub fn wash(d: &mut impl Styled, to: Wash, p: f32) {
 /// The solid background `d` was given before the animator runs, transparent without one.
 pub fn base_bg(d: &mut impl Styled) -> Rgb {
     d.style().background.as_ref().and_then(|f| f.color()).and_then(|b| b.as_solid()).map_or(Rgb::TRANSPARENT, Rgb::from)
+}
+
+/// Where the height of a [`grow`] is on its way.
+#[derive(Default)]
+struct Height {
+    natural: Option<Pixels>,
+    from: Pixels,
+    since: Option<Instant>,
+}
+
+impl Height {
+    /// The height now and whether it has arrived, None until the content was measured once.
+    fn now(&self, now: Instant) -> Option<(Pixels, bool)> {
+        let to = self.natural?;
+        let Some(since) = self.since else { return Some((to, true)) };
+        let t = now.saturating_duration_since(since).as_secs_f32() / T_MED.as_secs_f32();
+        Some(if t >= 1. { (to, true) } else { (self.from + (to - self.from) * ease(t), false) })
+    }
+
+    /// Takes a newly measured height. True when another frame has to draw it.
+    fn measure(&mut self, h: Pixels, now: Instant, snap: bool) -> bool {
+        if self.natural.is_some_and(|n| (n - h).abs() < px(0.5)) {
+            return false;
+        }
+        let at = self.now(now);
+        (self.from, self.since) = (at.map_or(h, |(at, _)| at), at.filter(|_| !snap).map(|_| now));
+        self.natural = Some(h);
+        true
+    }
+}
+
+/// A box as tall as `el` that eases over --t-med when `el` grows or shrinks, so what is below glides instead of jumps.
+pub fn grow(id: impl Into<ElementId>, el: impl IntoElement, window: &mut Window, cx: &mut App) -> Div {
+    let state = window.use_keyed_state(id, cx, |_, _| Height::default());
+    let at = state.read(cx).now(cx.background_executor().now());
+    if at.is_some_and(|(_, there)| !there) {
+        window.request_animation_frame();
+    }
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .overflow_hidden()
+        .when_some(at, |d, (h, _)| d.h(h))
+        .on_children_prepainted(move |bounds, window, cx| {
+            let Some(b) = bounds.first() else { return };
+            let (now, snap) = (cx.background_executor().now(), cx.reduce_motion());
+            if state.update(cx, |s, _| s.measure(b.size.height, now, snap)) {
+                window.request_animation_frame();
+            }
+        })
+        .child(div().flex_none().child(el))
 }
 
 /// An exit: the element stays drawn, fading, until `d` has passed since `start`.

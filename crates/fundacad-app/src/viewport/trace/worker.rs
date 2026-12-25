@@ -1,6 +1,10 @@
 //! The thread that owns the tracer, after FundaCAD 1's frames/tracer.rs: made within CREATE_LIMIT, traced in
 //! TRACE_BUDGET slices, a panic or GPU fault caught and reported, let go after IDLE_DISPOSE_MS out of the mode.
 
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod tests;
+
 use super::avail::{self, Avail};
 use super::feed;
 use super::prefs::{TracePrefs, TracerPref};
@@ -8,7 +12,10 @@ use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
 use crate::viewport::scene::Body;
-use fundacad_tracer::{Bloom, Camera, Denoiser, Look, Quality, Refusal, Tracer, TracerOptions, Tuning, CPU_WARM_LIMIT};
+use fundacad_core::qos;
+use fundacad_tracer::{
+    Bloom, Camera, Denoiser, Look, Quality, Refusal, Sampling, Tracer, TracerOptions, Tuning, CPU_WARM_LIMIT,
+};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -40,12 +47,37 @@ pub enum Run {
     Off,
 }
 
+/// What of the view's values keeps the samples, beside their count and the time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Denoising {
+    pub quality: Quality,
+    pub tuning: Tuning,
+    pub sampling: Sampling,
+    /// The sample the denoise starts at while more come, 0 to wait for the last.
+    pub start: u32,
+}
+
+impl Denoising {
+    pub fn of(l: &super::limits::Limits) -> Self {
+        Denoising { quality: l.denoise.quality(), tuning: l.tuning(), sampling: l.sampling(), start: l.denoise_start }
+    }
+
+    fn give(&self, t: &mut Tracer) {
+        t.set_denoise(self.quality);
+        t.set_denoise_tuning(self.tuning);
+        t.set_sampling(self.sampling);
+        t.set_early_denoise(self.start);
+    }
+}
+
 pub enum Cmd {
     Bodies(Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>),
     Camera(Camera),
     Look(Look),
     Room(feed::Lighting),
-    Denoise(Quality, Tuning),
+    Denoise(Denoising),
+    /// Seconds after which a still view settles with the samples it has, 0 for none.
+    TimeLimit(u32),
     Bloom(Option<Bloom>),
     /// The samples a still view settles at, kept with the samples so far.
     Cap(u32),
@@ -77,12 +109,16 @@ pub struct Frame {
 pub struct Status {
     pub denoiser: Option<Denoiser>,
     pub denoise_error: Option<String>,
+    /// The view's last sample is in and its denoise runs.
+    pub denoising: bool,
     pub fault: Option<String>,
     pub faults: u32,
     pub adapter: String,
     pub cpu: bool,
     /// The largest buffer the tracer binds, 0 before one was made.
     pub buffer_limit: u64,
+    /// The tracer's `Tracer::kernels`, none before it opened.
+    pub kernels: [bool; fundacad_tracer::KERNELS],
 }
 
 #[derive(Default)]
@@ -214,16 +250,15 @@ fn refused(r: &Refusal) -> Avail {
     Avail::Refused { class: r.class(), storage: r.storage_buffers(), text: r.to_string() }
 }
 
-#[derive(Default)]
 struct Wanted {
     bodies: Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>,
     camera: Option<Camera>,
     look: Option<Look>,
     room: feed::Lighting,
-    denoise: Quality,
-    tuning: Tuning,
+    denoise: Denoising,
     bloom: Option<Bloom>,
     cap: u32,
+    time_limit: u32,
     size: (u32, u32),
 }
 
@@ -234,6 +269,8 @@ struct Loop {
     spare: Option<Tracer>,
     wanted: Wanted,
     running: bool,
+    /// The time this restart has traced for, against the time limit.
+    spent: Duration,
     /// A command came since the last slice, so a settled picture is resolved again.
     poked: bool,
     mark: u64,
@@ -241,7 +278,8 @@ struct Loop {
     off_since: Option<Instant>,
     trace_since: Option<Instant>,
     checked: bool,
-    published: Option<(u32, bool, u64, u64)>,
+    /// The samples, denoised, settled, generation and mark of the frame sent last.
+    published: Option<(u32, bool, bool, u64, u64)>,
     seq: u64,
     faults: u32,
     prof: Option<super::prof::WorkerProf>,
@@ -269,9 +307,27 @@ struct Taking {
     p: fundacad_tracer::Picture,
     best: u32,
     stalled: u32,
+    started: Instant,
+    time_limit: u32,
+}
+
+/// Whether `spent` used up a limit of `seconds`, 0 for none.
+pub fn out_of_time(spent: Duration, seconds: u32) -> bool {
+    seconds > 0 && spent >= Duration::from_secs(seconds.into())
+}
+
+/// A view out of time ends at the samples it has. Note: the tracer drops a finished picture once its cap goes above
+/// the samples taken, so the cap may not go up and come down again.
+fn cap_in_time(w: &Wanted, spent: Duration, samples: u32) -> u32 {
+    if samples > 0 && out_of_time(spent, w.time_limit) {
+        samples.min(w.cap)
+    } else {
+        w.cap
+    }
 }
 
 fn run(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
+    qos::set(qos::Class::Waited);
     let s = shared.clone();
     if let Err(p) = catch_unwind(AssertUnwindSafe(|| serve(rx, s, pref))) {
         log::warn!("tracer thread panicked: {}", panic_text(p.as_ref()));
@@ -286,32 +342,7 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
             log::warn!("tracer: Open Image Denoise did not load: {e}");
         }
     }
-    let mut l = Loop {
-        shared,
-        tracer: None,
-        spare: None,
-        wanted: Wanted { cap: super::state::CAP, ..Default::default() },
-        running: false,
-        poked: false,
-        mark: 0,
-        traced_mark: 0,
-        off_since: None,
-        trace_since: None,
-        checked: false,
-        published: None,
-        seq: 0,
-        faults: 0,
-        prof: super::prof::on().then(super::prof::WorkerProf::new),
-        moved_at: None,
-        pref,
-        reprobe: true,
-        probed: None,
-        use_cpu: false,
-        gpu_fails: 0,
-        picture_wanted: None,
-        picture: None,
-        deferred: false,
-    };
+    let mut l = Loop::new(shared, pref);
     loop {
         if std::mem::take(&mut l.reprobe) {
             let mut cmds = Vec::new();
@@ -368,6 +399,46 @@ fn flatten(c: Cmd, into: &mut Vec<Cmd>) {
 }
 
 impl Loop {
+    fn new(shared: Arc<Shared>, pref: TracerPref) -> Self {
+        Loop {
+            shared,
+            tracer: None,
+            spare: None,
+            wanted: Wanted {
+                bodies: Vec::new(),
+                camera: None,
+                look: None,
+                room: Default::default(),
+                denoise: Denoising::of(&super::limits::DEFAULT),
+                bloom: None,
+                cap: super::state::CAP,
+                time_limit: 0,
+                size: (0, 0),
+            },
+            spent: Duration::ZERO,
+            running: false,
+            poked: false,
+            mark: 0,
+            traced_mark: 0,
+            off_since: None,
+            trace_since: None,
+            checked: false,
+            published: None,
+            seq: 0,
+            faults: 0,
+            prof: super::prof::on().then(super::prof::WorkerProf::new),
+            moved_at: None,
+            pref,
+            reprobe: true,
+            probed: None,
+            use_cpu: false,
+            gpu_fails: 0,
+            picture_wanted: None,
+            picture: None,
+            deferred: false,
+        }
+    }
+
     /// Until the next command, or until a moving view comes to rest so it traces at full quality again at once.
     fn wait(&self) -> Duration {
         if self.busy() {
@@ -387,7 +458,7 @@ impl Loop {
     fn settled(&self, t: &Tracer) -> bool {
         t.done()
             && !t.denoising()
-            && (t.denoised() || self.wanted.denoise == Quality::Off || t.denoise_error().is_some())
+            && (t.denoised() || self.wanted.denoise.quality == Quality::Off || t.denoise_error().is_some())
     }
 
     fn take(&mut self, c: Cmd) {
@@ -428,12 +499,16 @@ impl Loop {
                     }
                 }
             }
-            Cmd::Denoise(q, tuning) => {
-                self.wanted.denoise = q;
-                self.wanted.tuning = tuning;
+            Cmd::Denoise(d) => {
+                self.wanted.denoise = d;
                 if let Some(t) = t {
-                    t.set_denoise(q);
-                    t.set_denoise_tuning(tuning);
+                    d.give(t);
+                }
+            }
+            Cmd::TimeLimit(s) => {
+                self.wanted.time_limit = s;
+                if let Some(t) = t {
+                    t.set_cap(cap_in_time(&self.wanted, self.spent, t.samples()));
                 }
             }
             Cmd::Bloom(b) => {
@@ -447,7 +522,7 @@ impl Loop {
             Cmd::Cap(c) => {
                 self.wanted.cap = c;
                 if let Some(t) = t {
-                    t.set_cap(c);
+                    t.set_cap(cap_in_time(&self.wanted, self.spent, t.samples()));
                 }
             }
             Cmd::Size(w, h) => self.wanted.size = (w.max(1), h.max(1)),
@@ -553,6 +628,10 @@ impl Loop {
         // The samples taken while moving are cheaper, so a view that came to rest traces again even when they settled.
         let rested = t.moving() && !moving;
         t.set_moving(moving);
+        if rested || self.traced_mark != self.mark {
+            self.spent = Duration::ZERO;
+        }
+        t.set_cap(cap_in_time(&self.wanted, self.spent, t.samples()));
         let poked = std::mem::take(&mut self.poked) || rested;
         if !poked && self.traced_mark == self.mark {
             let t = self.tracer.as_mut().expect("opened above");
@@ -562,7 +641,9 @@ impl Loop {
                     std::thread::sleep(DENOISE_POLL);
                     return;
                 }
-            } else if self.published.is_some() && self.settled(self.tracer.as_ref().expect("opened above")) {
+            } else if self.published.is_some_and(|(_, _, settled, ..)| settled)
+                && self.settled(self.tracer.as_ref().expect("opened above"))
+            {
                 return;
             }
         }
@@ -575,12 +656,21 @@ impl Loop {
                 p.marked(self.mark);
             }
         }
-        let started = *self.trace_since.get_or_insert_with(Instant::now);
+        let mut started = *self.trace_since.get_or_insert_with(Instant::now);
         let advancing = Instant::now();
         let budget = if moving { MOVING_BUDGET } else { TRACE_BUDGET };
         let out = catch_unwind(AssertUnwindSafe(|| t.advance(w, h, budget)));
+        let took = advancing.elapsed();
+        // The first scene that needs a kernel waits for it to be built, which is neither a stuck GPU nor time traced.
+        let built = t.take_build_time();
+        if !built.is_zero() {
+            log::info!("tracer: a trace kernel was built in {:.1} s", built.as_secs_f64());
+            started += built;
+            self.trace_since = Some(started);
+        }
+        self.spent += took.saturating_sub(built) + SLICE_GAP;
         if let Some(p) = self.prof.as_mut() {
-            p.advanced(advancing.elapsed());
+            p.advanced(took);
             p.tick((w, h));
         }
         let fault = match &out {
@@ -598,8 +688,10 @@ impl Loop {
         }
         let (samples, denoised) = (t.samples(), t.denoised());
         let (by, error) = (t.denoised_by(), t.denoise_error().map(str::to_string));
-        let key = (samples, denoised, t.generation(), self.traced_mark);
+        let (generation, denoising, kernels) = (t.generation(), t.done() && t.denoising(), t.kernels());
         let settled = self.settled(self.tracer.as_ref().expect("opened above"));
+        // A view settles without a new sample when its time runs out or its count is lowered.
+        let key = (samples, denoised, settled, generation, self.traced_mark);
         if let Some(pixels) = out.filter(|p| self.published != Some(key) && super::feed::every_pixel_sampled(p, w, h)) {
             self.published = Some(key);
             self.seq += 1;
@@ -613,6 +705,8 @@ impl Loop {
         self.status(|s| {
             s.denoiser = by.or(s.denoiser);
             s.denoise_error = error;
+            s.denoising = denoising;
+            s.kernels = kernels;
         });
         if self.busy() {
             std::thread::sleep(SLICE_GAP);
@@ -638,6 +732,8 @@ impl Loop {
             if let Some(t) = self.tracer.as_mut() {
                 send_bodies(t, &self.wanted.bodies);
                 t.set_environment(Some(feed::environment_of(self.wanted.room)));
+                t.set_cap(self.wanted.cap);
+                self.spent = Duration::ZERO;
             }
         }
     }
@@ -675,12 +771,20 @@ impl Loop {
                 return false;
             }
             let t = self.tracer.as_mut().expect("opened above");
-            // Note: FundaCAD 1 cleans pictures with the large weights whatever the view's Denoise is; the tracer's
-            // tuning, which begin_picture copies, carries the denoiser chosen in Preferences.
-            match t.begin_picture(r.width, r.height, r.samples, Quality::High) {
-                Ok(p) => {
+            let l = r.limits;
+            match t.begin_picture(r.width, r.height, l.sample_cap, l.denoise.quality()) {
+                Ok(mut p) => {
+                    let look = feed::traced_look(self.wanted.look.unwrap_or_default(), &l);
+                    p.configure(look, l.tuning(), l.sampling());
                     self.publish_picture(r.id, Phase::Tracing { samples: 0, total: p.total() });
-                    self.picture = Some(Taking { id: r.id, p, best: 0, stalled: 0 });
+                    self.picture = Some(Taking {
+                        id: r.id,
+                        p,
+                        best: 0,
+                        stalled: 0,
+                        started: Instant::now(),
+                        time_limit: l.time_limit,
+                    });
                 }
                 Err(e) => {
                     self.fail_picture(r.id, e);
@@ -689,6 +793,8 @@ impl Loop {
             }
         }
         let Some(mut k) = self.picture.take() else { return false };
+        // For this slice only, the view's own frames come between them.
+        let _class = qos::enter(qos::Class::Background);
         if self.cancelled(k.id) {
             self.end_picture();
             return false;
@@ -698,7 +804,13 @@ impl Loop {
             self.fail_picture(k.id, "the native tracer stopped".into());
             return false;
         };
+        if out_of_time(k.started.elapsed(), k.time_limit) {
+            k.p.stop();
+        }
         let traced = catch_unwind(AssertUnwindSafe(|| t.trace_picture(&mut k.p, PICTURE_SLICE)));
+        let built = t.take_build_time();
+        k.started += built;
+        self.trace_since = self.trace_since.map(|s| s + built);
         let fault = match &traced {
             Err(e) => Some(panic_text(e.as_ref())),
             Ok(_) => t.fault(),
@@ -742,6 +854,7 @@ impl Loop {
 
     /// A fresh tracer given everything wanted so far, after the session's self check.
     fn open(&mut self) -> bool {
+        self.status(|s| s.kernels = Default::default());
         let made = match self.spare.take() {
             Some(t) => Ok(t),
             None => create(CREATE_LIMIT, if self.use_cpu { TracerPref::Cpu } else { self.pref }),
@@ -761,8 +874,9 @@ impl Loop {
         self.note_adapter(&t);
         let w = &self.wanted;
         t.set_cap(w.cap);
-        t.set_denoise(w.denoise);
-        t.set_denoise_tuning(w.tuning);
+        // Turning the denoise on then needs no new samples.
+        t.set_keep_guides(true);
+        w.denoise.give(&mut t);
         t.set_bloom(w.bloom);
         t.set_environment(Some(feed::environment_of(w.room)));
         if let Some(c) = w.camera {
@@ -773,10 +887,12 @@ impl Loop {
         }
         send_bodies(&mut t, &w.bodies);
         self.status(|s| {
+            s.kernels = t.kernels();
             s.fault = None;
-            s.denoiser = Some(fundacad_tracer::denoise::active_for(w.tuning.engine));
+            s.denoiser = Some(fundacad_tracer::denoise::active_for(w.denoise.tuning.engine));
         });
         self.published = None;
+        self.spent = Duration::ZERO;
         self.trace_since = Some(Instant::now());
         self.tracer = Some(t);
         true
@@ -886,6 +1002,9 @@ impl Loop {
 }
 
 fn send_bodies(t: &mut Tracer, bodies: &[(Arc<Body>, Option<Finish>, Flags, feed::Faces)]) {
+    let own = bodies.iter().filter_map(|b| b.1.as_ref());
+    let programs = own.chain(bodies.iter().flat_map(|b| b.3.iter().map(|f| &f.1))).map(|f| f.graph.used());
+    t.set_pictures(&crate::viewport::pictures::atlas(programs));
     let missing =
         t.set_bodies(bodies.iter().map(|(b, f, r, faces)| feed::body_desc(b, f.as_ref(), *r, faces)).collect());
     if missing.is_empty() {

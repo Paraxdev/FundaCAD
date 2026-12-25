@@ -193,6 +193,34 @@ def test_a_hard_killed_python_takes_its_children_with_it(tmp_path):
         k32.CloseHandle(ctypes.c_void_p(handle))
 
 
+@pytest.mark.skipif(os.name == "nt", reason="there the job object ends the child before it can say so")
+def test_a_hard_killed_python_closes_the_pipe_of_what_it_owns(tmp_path):
+    marker = tmp_path / "ended"
+    owned = (f"import os, sys; sys.stdin.read();"
+             f" open({str(marker)!r}, 'w').write(os.environ['FUNDACAD_ENGINE_OWNER'])")
+    parent = subprocess.Popen(
+        [sys.executable, "-c", (
+            "import os, sys, time\n"
+            "from pathlib import Path\n"
+            "from fundacad_harness.launch import spawn\n"
+            f"p = spawn('owned', [sys.executable, '-c', {owned!r}], Path.cwd(), dict(os.environ),"
+            f" Path({str(tmp_path / 'owned.log')!r}), owned=True)\n"
+            "print(p.pid, flush=True)\n"
+            "time.sleep(60)\n"
+        )],
+        stdout=subprocess.PIPE, text=True,
+    )
+    parent.stdout.readline()
+    time.sleep(0.5)
+    assert not marker.exists(), "the pipe closed while its owner lived"
+    parent.kill()
+    parent.wait(10)
+    deadline = time.time() + 10
+    while not (marker.exists() and marker.read_text()) and time.time() < deadline:
+        time.sleep(0.05)
+    assert marker.read_text() == "stdin"
+
+
 @pytest.mark.skipif(os.name != "nt", reason="the Windows process tree")
 def test_stop_takes_the_child_and_what_it_started(tmp_path):
     import ctypes

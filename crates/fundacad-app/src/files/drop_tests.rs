@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{leftovers, plan, takes_any, Plan};
+use super::{leftovers, plan, says, takes_any, Goes, Plan, Says};
 
 fn paths(names: &[&str]) -> Vec<PathBuf> {
     names.iter().map(PathBuf::from).collect()
@@ -118,7 +118,7 @@ mod window {
             div()
                 .size_full()
                 .child(div().id("panel").absolute().left(px(40.)).top(px(30.)).w(px(220.)).h(px(310.)).occlude())
-                .child(layer(&t, move |p, _, _| got.borrow_mut().push(p.paths().to_vec())))
+                .child(layer(&t, None, move |p, _, _| got.borrow_mut().push(p.paths().to_vec())))
         }
     }
 
@@ -168,4 +168,77 @@ fn the_long_document_name_opens_like_a_funda() {
     let p = plan(&paths(&["D:/w/bracket.fundacad", "D:/w/BRACKET.FUNDACAD"]));
     assert_eq!(p.open, Some(PathBuf::from("D:/w/bracket.fundacad")));
     assert_eq!(p.skipped, paths(&["D:/w/BRACKET.FUNDACAD"]));
+}
+
+fn said(names: &[&str], waits: bool, goes: Goes) -> Says {
+    says(&paths(names), waits, true, |_| goes)
+}
+
+fn hint(lines: &[(&'static str, &str)]) -> Says {
+    let lines = lines.iter().map(|(i, l)| (*i, l.to_string())).collect();
+    Says { title: "Drop to open or import".into(), lines, takes: true }
+}
+
+#[test]
+fn the_hint_says_what_each_file_will_do() {
+    let into = || Goes::Into("Bracket v3".into());
+    assert_eq!(
+        said(&["E:/a/one.funda", "E:/a/bolt.step", "E:/a/two.funda", "E:/a/sky.hdr", "E:/a/x.txt"], false, into()),
+        hint(&[
+            ("open", "Opens one.funda"),
+            ("import", "Adds bolt.step to Bracket v3"),
+            ("lightSun", "Lights the view with sky.hdr"),
+            ("warning", "Leaves out 2 files"),
+        ])
+    );
+    assert_eq!(said(&["a.stl", "b.dxf"], false, into()), hint(&[("import", "Adds 2 files to Bracket v3")]));
+    assert_eq!(said(&["a.stl"], false, Goes::Ask), hint(&[("import", "Asks where a.stl goes")]));
+    assert_eq!(said(&["a.stl"], false, Goes::New), hint(&[("import", "Starts a new document with a.stl")]));
+    assert_eq!(
+        said(&["day.hdr", "dusk.exr"], false, into()),
+        hint(&[("lightSun", "Lights the view with dusk.exr"), ("warning", "Leaves out day.hdr")])
+    );
+}
+
+#[test]
+fn the_hint_names_a_file_it_cannot_read_and_says_when_a_drop_waits() {
+    let unknown = |title: &str| Says { title: title.into(), lines: vec![], takes: false };
+    assert_eq!(said(&["E:/a/x.txt"], false, Goes::New), unknown("FundaCAD cannot read x.txt"));
+    assert_eq!(said(&["x.txt", "README"], true, Goes::New), unknown("FundaCAD cannot read these 2 files"));
+    assert_eq!(
+        said(&["a.stl"], true, Goes::Into("Lid".into())),
+        hint(&[("import", "Adds a.stl to Lid"), ("history", "The files open once the current task is done.")])
+    );
+    assert_eq!(
+        said(&["gears.fplugin", "b.fplugin"], true, Goes::New),
+        hint(&[("settings", "Shows the plugin gears.fplugin in Preferences"), ("warning", "Leaves out b.fplugin")])
+    );
+}
+
+#[test]
+fn without_a_document_a_panorama_lights_only_what_the_drop_brings() {
+    let bare = |names: &[&str], waits| says(&paths(names), waits, false, |_| Goes::New);
+    let needs = "Open a FundaCAD document first.";
+    let alone = |lines: &[(&'static str, &str)]| Says { takes: false, title: needs.into(), ..hint(lines) };
+    assert_eq!(bare(&["E:/sky/dusk.hdr"], false), alone(&[]));
+    assert_eq!(bare(&["dusk.hdr", "x.txt"], false), alone(&[("warning", "Leaves out x.txt")]));
+    assert_eq!(
+        bare(&["gears.fplugin", "dusk.hdr"], false),
+        hint(&[("settings", "Shows the plugin gears.fplugin in Preferences"), ("warning", needs)])
+    );
+    assert_eq!(
+        bare(&["a.stl", "dusk.hdr"], false),
+        hint(&[("import", "Starts a new document with a.stl"), ("lightSun", "Lights the view with dusk.hdr")])
+    );
+    assert_eq!(
+        bare(&["Lid.funda", "dusk.hdr"], false),
+        hint(&[("open", "Opens Lid.funda"), ("lightSun", "Lights the view with dusk.hdr")])
+    );
+    assert_eq!(
+        bare(&["dusk.hdr"], true),
+        hint(&[
+            ("lightSun", "Lights the view with dusk.hdr"),
+            ("history", "The files open once the current task is done.")
+        ])
+    );
 }

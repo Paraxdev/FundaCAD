@@ -192,18 +192,19 @@ impl Viewport {
         }
     }
 
-    pub fn delete_light(&mut self, id: &str, cx: &mut Context<Self>) {
-        let gone = id.to_string();
+    /// Deletes the lights `ids` as one undo step.
+    pub fn delete_lights(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        let gone = ids.to_vec();
         let edited = self.edit_step(
             None,
             Some(t("light.delete")),
             move |d| {
-                lights::remove(d, &gone);
+                gone.iter().for_each(|id| lights::remove(d, id));
                 Ok(())
             },
             cx,
         );
-        if edited.is_ok() && self.light.as_deref() == Some(id) {
+        if edited.is_ok() && self.light.as_ref().is_some_and(|l| ids.contains(l)) {
             self.light = None;
             cx.notify();
         }
@@ -212,7 +213,7 @@ impl Viewport {
     /// Deletes the selected light, false when none is selected.
     pub fn delete_selected_light(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.light.clone() else { return false };
-        self.delete_light(&id, cx);
+        self.delete_lights(&[id], cx);
         true
     }
 

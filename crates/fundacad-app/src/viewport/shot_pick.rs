@@ -1,7 +1,7 @@
 //! The shot run's `select:` and `light:` steps, which pick by scene index with no pointer: `b<body>`, `f<body>.<face>`
 //! and `e<body>.<edge>`, `k<sketch id>` for a finished sketch, comma separated, `s<shape id>` for a sketch shape while
 //! sketching, `p<shape id>:<pole>` for a control point of a selected one, or `t<x>:<y>:<text>` to place text while
-//! Text is armed.
+//! Text is armed. `o<step id>` opens a joint or a mechanism as a double click on it in History does.
 
 use gpui::{App, Context, Entity, WeakEntity};
 
@@ -22,6 +22,20 @@ pub fn run(spec: &str, light: bool, cx: &mut App) {
     v.update(cx, |v, cx| v.shot_picks(spec, light, cx));
 }
 
+/// Opens the source picker of `<material>:<input>` at `<x>,<y>`.
+pub fn source(spec: &str, window: &mut gpui::Window, cx: &mut App) {
+    use crate::shell::render_dock::{shader_editor, source_picker};
+    let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
+    let mut parts = spec.split([':', ',']).map(str::trim);
+    let (Some(material), Some(input)) = (parts.next(), parts.next()) else { return };
+    let mut side = || parts.next().and_then(|n| n.parse().ok()).map(gpui::px).unwrap_or_default();
+    let at = gpui::point(side(), side());
+    let to = shader_editor::graph_of(&v, material, cx).and_then(|(g, _)| g.principled().map(|n| n.id.clone()));
+    let Some(to) = to else { return };
+    let what = source_picker::For::Input { to, input: input.into(), panel: true };
+    source_picker::open(&v, material, what, source_picker::beside(at), window, cx);
+}
+
 /// Gives the viewport the keyboard focus a click in it would, so key steps reach the sketch tools.
 pub fn focus(window: &mut gpui::Window, cx: &mut App) {
     let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
@@ -31,6 +45,24 @@ pub fn focus(window: &mut gpui::Window, cx: &mut App) {
 
 impl Viewport {
     fn shot_picks(&mut self, spec: &str, light: bool, cx: &mut Context<Self>) {
+        if let Some(id) = spec.strip_prefix('o') {
+            let _ = self.open_joint_step(id, cx) || self.open_mechanism_step(id, cx);
+            return;
+        }
+        // While a mechanism is made, `select:` clicks edges as `e<body>.<edge>` and takes choices as `c<number>`.
+        if self.mechanism_picking() {
+            for token in spec.split(',').map(str::trim) {
+                if let Some(n) = token.strip_prefix('c').and_then(|n| n.parse::<usize>().ok()) {
+                    self.mechanism_choose(n.saturating_sub(1), cx);
+                } else if let Some((b, e)) = token.strip_prefix('e').and_then(|r| r.split_once('.')) {
+                    let pick = b.parse().ok().zip(e.parse().ok()).and_then(|(b, e)| self.edge_pick(b, e));
+                    if let Some(pick) = pick {
+                        self.mechanism_take(&pick, cx);
+                    }
+                }
+            }
+            return;
+        }
         // While Text is armed, `select:t<x>:<y>:<text>` clicks at sketch point x, y, fills the form and adds the text,
         // `light:` leaves the form open on it.
         if let Some(rest) = spec.strip_prefix('t').filter(|_| self.texting()) {

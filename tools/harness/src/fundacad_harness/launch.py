@@ -217,14 +217,18 @@ class Proc:
             pass
 
 
-def spawn(name: str, cmd: list[str], cwd: Path, env: dict, log: Path, ready_prefix: str | None = None) -> Proc:
+def spawn(name: str, cmd: list[str], cwd: Path, env: dict, log: Path, ready_prefix: str | None = None,
+          owned: bool = False) -> Proc:
     log.parent.mkdir(parents=True, exist_ok=True)
     out = open(log, "w", encoding="utf-8", errors="replace")
+    if owned:
+        # The engine ends when this pipe closes, which also happens when this Python is killed outright.
+        env = {**env, "FUNDACAD_ENGINE_OWNER": "stdin"}
     popen = subprocess.Popen(
         cmd,
         cwd=str(cwd),
         env=env,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.PIPE if owned else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -293,7 +297,8 @@ def start_engine(cmd: list[str], repo: Path, work: Path, vite_port: int, timeout
     for attempt in range(2):
         port = free_port()
         env = engine_env(dict(os.environ), port, token, vite_port, work, repo)
-        proc = spawn("engine", [*cmd, "--ws"], repo, env, work / "engine.log", ready_prefix="LISTENING")
+        proc = spawn("engine", [*cmd, "--ws"], repo, env, work / "engine.log", ready_prefix="LISTENING",
+                     owned=True)
         try:
             wait_ready(proc, timeout)
             return proc, port, token

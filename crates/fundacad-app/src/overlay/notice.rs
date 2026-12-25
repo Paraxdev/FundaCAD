@@ -17,6 +17,8 @@ pub struct Notice {
     pub action: Option<ToastAction>,
     /// Changes on every error, so the timer of an earlier one lets it be.
     pub seq: u64,
+    /// No timer runs, so it has a button to close it.
+    pub stays: bool,
     /// The seq it arrived with, kept through a burst so it pops in once.
     pub first: u64,
 }
@@ -33,7 +35,7 @@ impl Slot {
     pub fn show(&mut self, message: SharedString, action: Option<ToastAction>) -> u64 {
         self.seq += 1;
         let (count, first) = self.current.as_ref().map_or((1, self.seq), |n| (n.count + 1, n.first));
-        self.current = Some(Notice { message, count, action, seq: self.seq, first });
+        self.current = Some(Notice { message, count, action, seq: self.seq, stays: false, first });
         self.seq
     }
 
@@ -63,8 +65,13 @@ impl super::Overlay {
     }
 
     fn time_notice(&mut self, seq: u64, cx: &mut gpui::Context<Self>) {
+        let hold = super::toast::NoticeTime::saved().stretch(HOLD);
+        if let Some(n) = &mut self.notice.current {
+            n.stays = hold.is_none();
+        }
+        let Some(hold) = hold else { return };
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(HOLD).await;
+            cx.background_executor().timer(hold).await;
             let _ = this.update(cx, |o, cx| {
                 if o.notice.expire(seq) {
                     cx.notify();
@@ -77,7 +84,8 @@ impl super::Overlay {
 
 /// `.notice-slot`: the title bar's free middle, `flex: 1; min-width: 0`, the notice centred in it when there is one.
 pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
-    use crate::theme::{FLOAT_CHIP_RADIUS, FS_SMALL, R_XS, S_1, S_2, S_3, W_MEDIUM};
+    use crate::theme::{FLOAT_CHIP_RADIUS, FS_SMALL, R_PILL, S_1, S_2, S_3, W_MEDIUM};
+    use crate::ui::tokens::focus_outline;
     use gpui::prelude::FluentBuilder as _;
     use gpui::*;
     let slot = div().flex_1().min_w_0().h_full().flex().items_center().justify_center();
@@ -93,6 +101,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
         .min_w_0()
         .px(px(S_3))
         .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .bg(t.error_tint)
         .border_1()
         .border_color(t.error.alpha(0.38))
@@ -106,6 +115,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
                 o.notice.held = over;
                 if let (false, Some(seq)) = (over, o.notice.current.as_ref().map(|n| n.seq)) {
                     o.time_notice(seq, cx);
+                    cx.notify();
                 }
             });
         })
@@ -115,7 +125,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
                 crate::ui::text(t, FS_SMALL)
                     .flex_none()
                     .px(px(S_1 + 2.))
-                    .rounded(px(R_XS))
+                    .rounded(px(R_PILL))
                     .bg(t.error.alpha(0.22))
                     .text_color(t.error)
                     .child(n.count.to_string()),
@@ -138,6 +148,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
             .flex()
             .items_center()
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .text_size(px(12.))
             .font_weight(W_MEDIUM)
             .text_color(t.text)
@@ -154,6 +165,30 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
                 window.defer(cx, move |window, cx| run(window, cx));
             })
     });
-    let row = div().flex().items_center().gap(px(S_2)).min_w_0().child(chip).when_some(action, |d, a| d.child(a));
+    let close = n.stays.then(|| {
+        let shut = overlay.downgrade();
+        let ring = focus_outline(t);
+        crate::ui::icon_button(t, "error-notice-dismiss", "close", 24., 12., t.text_dim)
+            .debug_selector(|| "error-notice-dismiss".into())
+            .tab_index(0)
+            .focus_visible(|s| s.shadow(ring))
+            .cursor_pointer()
+            .tooltip(crate::ui::tooltip::text(crate::i18n::t("toast.dismiss")))
+            .on_click(move |_, _, cx| {
+                let _ = shut.update(cx, |o, cx| {
+                    o.notice.held = false;
+                    o.notice.dismiss();
+                    cx.notify();
+                });
+            })
+    });
+    let row = div()
+        .flex()
+        .items_center()
+        .gap(px(S_2))
+        .min_w_0()
+        .child(chip)
+        .when_some(action, |d, a| d.child(a))
+        .children(close);
     slot.child(crate::motion::pop_in(("error-notice-in", n.first), row))
 }

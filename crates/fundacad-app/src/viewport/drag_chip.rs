@@ -220,6 +220,7 @@ fn button(t: &Theme, id: &'static str, label: String) -> Stateful<Div> {
         .flex()
         .items_center()
         .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .bg(t.field_bg)
         .text_color(t.accent)
         .font_weight(W_SEMIBOLD)

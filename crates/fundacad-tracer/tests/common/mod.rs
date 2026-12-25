@@ -11,6 +11,11 @@ use std::time::{Duration, Instant};
 pub const REF_SCENES: [&str; 6] = ["golden", "studio", "hdr-sun", "emitter", "glass", "metal"];
 pub const REF_SPP: u32 = 16384;
 
+/// The adapter named in FUNDACAD_TEST_ADAPTER, a part of its name.
+pub fn adapter() -> Option<&'static str> {
+    std::env::var("FUNDACAD_TEST_ADAPTER").ok().map(|s| &*s.leak())
+}
+
 /// How long a test exe may go on after its last tracer was made. One test may run
 /// long on a single tracer: the environment NEE check takes about 77 s on lavapipe.
 pub const HANG_LIMIT: Duration = Duration::from_secs(300);
@@ -18,7 +23,7 @@ pub const HANG_LIMIT: Duration = Duration::from_secs(300);
 /// Tracer::new with the hang watchdog armed first.
 pub fn tracer(opts: TracerOptions) -> Result<Tracer, Refusal> {
     watchdog();
-    Tracer::new(opts)
+    Tracer::new(TracerOptions { adapter: opts.adapter.or(adapter()), ..opts })
 }
 
 /// Aborts the exe with a message once HANG_LIMIT passes after the last call.
@@ -406,4 +411,58 @@ pub fn blotch(img: &[[f32; 3]], reference: &[[f32; 3]], mask: &[bool], w: usize,
     }
     let mean = (mean / n).max(1e-6);
     ((lo / n).sqrt() / mean, (hi / n).sqrt() / mean)
+}
+
+/// A hollow pot: its half section from the axis out and up, then back down inside, turned round. Smooth along each
+/// side, sharp at the corners.
+pub fn pot(su: u32) -> Mesh {
+    let out: Vec<[f32; 2]> = (0..=40)
+        .map(|k| {
+            let z = k as f32 / 40.0;
+            [0.62 + 0.38 * (std::f32::consts::PI * (z * 0.9 + 0.12)).sin() - 0.12 * z, 2.0 * z]
+        })
+        .collect();
+    let inner: Vec<[f32; 2]> =
+        out.iter().rev().map(|p| [p[0] - 0.07, p[1].max(0.07)]).filter(|p| p[1] > 0.07).collect();
+    let runs = [
+        vec![[0.0, 0.0], out[0]],
+        out.clone(),
+        vec![*out.last().unwrap(), inner[0]],
+        [inner.clone(), vec![[inner.last().unwrap()[0], 0.07]]].concat(),
+        vec![[inner.last().unwrap()[0], 0.07], [0.0, 0.07]],
+    ];
+    let mut m = Mesh::default();
+    for run in &runs {
+        let base = m.positions.len() as u32;
+        for (k, p) in run.iter().enumerate() {
+            let (a, b) = (run[k.saturating_sub(1)], run[(k + 1).min(run.len() - 1)]);
+            let t = [b[0] - a[0], b[1] - a[1]];
+            let l = (t[0] * t[0] + t[1] * t[1]).sqrt();
+            for i in 0..=su {
+                let (s, c) = (std::f32::consts::TAU * i as f32 / su as f32).sin_cos();
+                m.positions.push([p[0] * c, p[0] * s, p[1]]);
+                m.normals.push([t[1] / l * c, t[1] / l * s, -t[0] / l]);
+            }
+        }
+        for k in 0..run.len() as u32 - 1 {
+            for i in 0..su {
+                let a = base + k * (su + 1) + i;
+                let b = a + su + 1;
+                m.indices.extend([a, a + 1, b, a + 1, b + 1, b]);
+            }
+        }
+    }
+    m
+}
+
+/// Frosted glass, `dispersion` 0 to 10.
+pub fn frosted(roughness: f32, dispersion: f32) -> PageMaterial {
+    PageMaterial {
+        color: Some([0.95; 3]),
+        roughness: Some(roughness),
+        transmission: Some(1.0),
+        ior: Some(1.5),
+        dispersion: Some(dispersion),
+        ..Default::default()
+    }
 }

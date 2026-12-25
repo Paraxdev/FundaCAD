@@ -3,6 +3,7 @@
 
 pub mod arrow_drag;
 pub mod arrows;
+pub mod colouring;
 pub mod gpu;
 pub mod pick;
 pub mod pins;
@@ -19,29 +20,11 @@ use std::time::Instant;
 use gpui::{Context, DispatchPhase, Entity, Hitbox, MouseButton, MouseMoveEvent, MouseUpEvent, Window};
 
 use super::Viewport;
-
-/// Blue, cyan, green, yellow, red, in sRGB, evenly spaced: the usual FEA ramp, low stress cold and the peak hot.
-pub const STOPS: [[f32; 3]; 5] = [[0., 0., 1.], [0., 1., 1.], [0., 1., 0.], [1., 1., 0.], [1., 0., 0.]];
+use colouring::Colouring;
 
 pub const SWING_PERIOD_MS: f64 = 1600.;
 /// The full pose, the still shape's, so Play from still never jumps.
 const REST_PHASE: f64 = SWING_PERIOD_MS / 2.;
-
-/// sRGB 0..1 for a value 0..1 along the ramp, clamped, NaN reading as 0.
-pub fn stress_color(t: f64) -> [f32; 3] {
-    let c = if t.is_finite() { t.clamp(0., 1.) as f32 } else { 0. };
-    let x = c * (STOPS.len() - 1) as f32;
-    let i = (x.floor() as usize).min(STOPS.len() - 2);
-    let f = x - i as f32;
-    let (a, b) = (STOPS[i], STOPS[i + 1]);
-    [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * f)
-}
-
-/// One sRGB triple per value over [min, max]. A flat field is all blue rather than a division by zero.
-pub fn stress_colors(values: &[f64], min: f64, max: f64) -> Vec<[f32; 3]> {
-    let span = max - min;
-    values.iter().map(|&v| stress_color(if span > 0. { (v - min) / span } else { 0. })).collect()
-}
 
 fn linear(c: f32) -> f32 {
     if c <= 0.04045 {
@@ -113,6 +96,7 @@ pub fn swing_scale(time_ms: f64, scale: f64) -> f64 {
 }
 
 /// The engine's surface, which readings come from.
+#[derive(Clone)]
 pub struct EngineSurface {
     pub positions: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
@@ -129,6 +113,7 @@ pub fn drawn_triangles(scene: usize, stress: Option<&StressMesh>) -> usize {
 
 /// The overlay's surface: the engine's mesh subdivided for drawing, with a linear colour per vertex and its
 /// displacement, zero when none.
+#[derive(Clone)]
 pub struct StressMesh {
     pub positions: Vec<[f32; 3]>,
     pub displacement: Vec<[f32; 3]>,
@@ -140,9 +125,17 @@ pub struct StressMesh {
     pub engine: EngineSurface,
     /// Whether the reply carried a displacement, so a probe can say how far a point moved.
     pub moves: bool,
+    /// Each drawn vertex's value and the range they are coloured over.
+    values: Vec<f64>,
+    range: (f64, f64),
 }
 
 impl StressMesh {
+    pub fn paint(&mut self, look: Colouring) {
+        let colours = look.colours(&self.values, self.range.0, self.range.1);
+        self.colors = colours.into_iter().map(|c| c.map(linear)).collect();
+    }
+
     /// The engine's surface as it is. None unless there is a value per vertex, a whole triangle and every index is in
     /// range.
     #[cfg(test)]
@@ -204,16 +197,20 @@ impl StressMesh {
             level,
         );
         let drawn = d.positions.len() / 3;
-        Some(Self {
+        let mut mesh = Self {
             positions: triples(&d.positions),
             displacement: d.displacement.as_deref().map_or_else(|| vec![[0.; 3]; drawn], triples),
-            colors: stress_colors(&d.values, range.0, range.1).into_iter().map(|c| c.map(linear)).collect(),
+            colors: Vec::new(),
             indices: d.indices,
             parent: d.parent,
             local: d.local.iter().map(|l| l.map(|x| x as f32)).collect(),
             engine,
             moves,
-        })
+            values: d.values,
+            range,
+        };
+        mesh.paint(Colouring::default());
+        Some(mesh)
     }
 }
 
@@ -290,6 +287,14 @@ impl Viewport {
             self.show_built();
         }
         cx.notify();
+    }
+
+    /// The same surface recoloured, the swing keeping its phase.
+    pub fn repaint_stress(&mut self, mesh: Arc<StressMesh>, cx: &mut Context<Self>) {
+        if let Some(s) = &mut self.stress.shown {
+            s.mesh = mesh;
+            cx.notify();
+        }
     }
 
     pub fn has_stress(&self) -> bool {

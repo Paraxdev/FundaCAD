@@ -2,6 +2,7 @@
 //! Properties, Overhang, Interference, Printability and Bed Fit, plus the Isolate and Section chips.
 
 mod cards;
+mod remembered;
 mod section;
 
 use gpui::prelude::FluentBuilder as _;
@@ -13,14 +14,14 @@ use crate::i18n::{self, tr, Label};
 use crate::inspect::filament::Prefs as Filament;
 use crate::inspect::printcheck::Settings;
 use crate::inspect::{bedfit, isolate, Row};
-use crate::motion::{glass_in, pop_in};
+use crate::motion::{glass_in, hover_wash, layer, pop_in, Transition, Wash};
 use crate::overlay::{self, Toast};
-use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, R_MD, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, R_LG, R_MD, R_PILL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, text};
 use crate::viewport::inspecting::Card;
 use crate::viewport::Viewport;
 
-/// What the cards remember between openings, for the session.
+/// What the cards remember between openings. The print estimate and the bed are kept in the settings too.
 pub(super) struct Prefs {
     pub filament: Filament,
     pub bed: &'static str,
@@ -48,7 +49,7 @@ fn toast(cx: &mut App, words: &str) {
 }
 
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
-    cx.set_global(Prefs::default());
+    cx.set_global(remembered::read());
     let cards = [
         ("measure", "tool.measure", Card::Measure),
         ("properties", "tool.properties", Card::Properties),
@@ -96,25 +97,35 @@ fn open(viewport: &Entity<Viewport>, card: Card, cx: &mut App) {
     }
 }
 
+/// `fill`, with the hover wash laid over it under the pointer.
+fn washed(d: Stateful<Div>, t: &Theme, id: &str, fill: Rgb) -> Transition<Stateful<Div>> {
+    hover_wash(SharedString::from(format!("{id}-wash")), d.bg(fill), Wash::bg(layer(t.hover_wash, fill)))
+}
+
 pub(super) fn button(
     t: &Theme,
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     primary: bool,
-) -> Stateful<Div> {
+) -> Transition<Stateful<Div>> {
+    let id: SharedString = id.into();
+    let (selector, wash) = (id.clone(), id.clone());
     text(t, FS_SMALL)
-        .id(ElementId::Name(id.into()))
+        .id(ElementId::Name(id))
+        .debug_selector(move || selector.to_string())
         .h(px(26.))
         .px(px(S_3))
         .flex()
         .items_center()
-        .rounded(px(FLOAT_CHIP_RADIUS))
+        .rounded(px(R_LG))
+        .squircle()
         .font_weight(W_SEMIBOLD)
         .cursor_pointer()
         .map(|d| match primary {
-            true => d.bg(t.accent).text_color(t.on_accent),
-            false => d.bg(t.field_bg).border_1().border_color(t.control_edge).text_color(t.text),
+            true => d.text_color(t.on_accent),
+            false => d.border_1().border_color(t.control_edge).text_color(t.text),
         })
+        .map(|d| washed(d, t, &wash, if primary { t.accent } else { t.field_bg }))
         .child(label.into())
 }
 
@@ -124,20 +135,25 @@ pub(super) fn choice(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     on: bool,
-) -> Stateful<Div> {
+) -> Transition<Stateful<Div>> {
+    let id: SharedString = id.into();
+    let (selector, wash) = (id.clone(), id.clone());
     text(t, FS_SMALL)
-        .id(ElementId::Name(id.into()))
+        .id(ElementId::Name(id))
+        .debug_selector(move || selector.to_string())
         .h(px(24.))
         .px(px(S_2))
         .flex()
         .items_center()
         .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .border_1()
         .cursor_pointer()
         .map(|d| match on {
-            true => d.border_color(t.accent).bg(t.accent_wash).text_color(t.text),
-            false => d.border_color(t.control_edge).bg(t.field_bg).text_color(t.text_dim),
+            true => d.border_color(t.accent).text_color(t.text),
+            false => d.border_color(t.control_edge).text_color(t.text_dim),
         })
+        .map(|d| washed(d, t, &wash, if on { t.accent_wash } else { t.field_bg }))
         .child(label.into())
 }
 
@@ -158,7 +174,7 @@ pub(super) fn rows(t: &Theme, rows: &[Row]) -> Div {
 }
 
 pub(super) fn swatch(rgb: u32) -> Div {
-    div().flex_none().size(px(10.)).rounded(px(R_SM)).bg(Rgb::hex(rgb))
+    div().flex_none().size(px(10.)).rounded(px(R_PILL)).bg(Rgb::hex(rgb))
 }
 
 /// A number with a minus and a plus, `on` gets -1 or 1.
@@ -171,17 +187,20 @@ pub(super) fn stepper(
 ) -> Div {
     let (down, up) = (on.clone(), on);
     let small = |label: &'static str, key: String| {
+        let (selector, wash) = (key.clone(), key.clone());
         text(t, FS_SMALL)
             .id(ElementId::Name(key.into()))
+            .debug_selector(move || selector)
             .size(px(22.))
             .flex()
             .items_center()
             .justify_center()
             .rounded(px(R_MD))
-            .bg(t.field_bg)
+            .squircle()
             .border_1()
             .border_color(t.control_edge)
             .cursor_pointer()
+            .map(|d| washed(d, t, &wash, t.field_bg))
             .child(label)
     };
     div()
@@ -291,6 +310,9 @@ pub(in crate::shell) fn shown(v: &Viewport) -> bool {
     i.card.is_some() || i.section.is_some() || v.isolated().is_some()
 }
 
+#[cfg(test)]
+#[path = "clash_check_tests.rs"]
+mod clash_check_tests;
 #[cfg(test)]
 #[path = "toggle_commands_tests.rs"]
 mod tests;

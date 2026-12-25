@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::bloom::{Bloom, Chain};
 use crate::denoise::{self, Denoiser, Quality, Tuning};
 
-use super::{storage, Camera, Held, Job, Look, Tracer};
+use super::{storage, Camera, Held, Job, Look, Sampling, Tracer};
 
 /// Bytes per pixel in the largest buffer a trace binds: the AOVs, three vec4.
 const AOV_BYTES: u64 = 48;
@@ -40,6 +40,7 @@ pub(super) struct Target {
     bloom: Option<Bloom>,
     quality: Quality,
     tuning: Tuning,
+    sampling: Option<Sampling>,
     denoise_error: Option<String>,
 }
 
@@ -63,6 +64,22 @@ impl Picture {
     pub fn done(&self) -> bool {
         self.target.sample >= self.target.cap
     }
+    /// The picture's own look, denoise and sampling in place of the view's it began with. Before its first sample.
+    pub fn configure(&mut self, look: Look, tuning: Tuning, sampling: Sampling) {
+        self.target.look = look;
+        self.target.tuning = tuning;
+        self.target.sampling = Some(sampling);
+    }
+
+    /// Ends it with the samples it has, false while it has none. The next `trace_picture` reads the denoise input.
+    pub fn stop(&mut self) -> bool {
+        if self.target.sample == 0 {
+            return false;
+        }
+        self.target.cap = self.target.sample.min(self.target.cap);
+        true
+    }
+
     /// What cleaned it, once `denoise` ran.
     pub fn denoised_by(&self) -> Option<Denoiser> {
         self.denoised.as_ref().map(|d| d.1)
@@ -155,6 +172,7 @@ impl Tracer {
             bloom: self.bloom,
             quality,
             tuning: self.tuning,
+            sampling: self.sampling,
             denoise_error: None,
         };
         // Note (tracer-relief): the ray cone pixel spread is to be set per
@@ -180,11 +198,13 @@ impl Tracer {
             enc.clear_buffer(&p.target.aov, 0, None);
             self.queue.submit([enc.finish()]);
         }
-        if p.done() {
+        if p.done() && (p.input.is_some() || p.target.quality == Quality::Off) {
             return true;
         }
         self.swap(&mut p.target);
-        self.trace_for(budget);
+        if !self.done() {
+            self.trace_for(budget);
+        }
         let done = self.done();
         if done && self.quality != Quality::Off && p.input.is_none() {
             p.input = Some(self.denoise_input());
@@ -256,6 +276,7 @@ impl Tracer {
         swap(&mut self.bloom, &mut t.bloom);
         swap(&mut self.quality, &mut t.quality);
         swap(&mut self.tuning, &mut t.tuning);
+        swap(&mut self.sampling, &mut t.sampling);
         swap(&mut self.denoise_error, &mut t.denoise_error);
     }
 }

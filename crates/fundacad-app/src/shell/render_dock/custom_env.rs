@@ -12,19 +12,16 @@ use std::sync::{Arc, Mutex};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{chip, chips, hint, row, slider, slider_frac, slider_value, tile_wash, Shell};
+use super::{chip, chips, hint, light_tile, row, slider, slider_frac, slider_value, Shell};
 use crate::i18n::{t as t_, tr};
-use crate::motion::{self, Transition};
-use crate::overlay::{self, Toast};
-use crate::theme::{Theme, FLOAT_TILE_RADIUS, S_1, S_2};
-use crate::ui::text;
+use crate::motion::Transition;
+use crate::overlay::{self, Choice, Toast};
+use crate::theme::{Theme, S_2};
 use crate::viewport::env_library::{self, Saved};
 use crate::viewport::panorama::{self, shown_name, DocEnv, MAX_EXPOSURE, MIN_EXPOSURE};
 use crate::viewport::Viewport;
 
 const TURN_STEP: f32 = 5.;
-/// A panorama is twice as wide as tall, a square ball would show only its middle.
-const TILE_PICTURE: f32 = 72.;
 const EXPOSURE_STEP: f32 = 0.25;
 
 /// `.rd-tile` for a panorama: its picture, or its sky's colour over its ground's until that is read.
@@ -39,34 +36,7 @@ pub(super) fn pano_tile(
     selected: bool,
 ) -> Transition<Stateful<Div>> {
     let fill = linear_gradient(180., linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
-    let el = div()
-        .id(id.clone())
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .p(px(S_2))
-        .border_1()
-        .rounded(px(FLOAT_TILE_RADIUS))
-        .squircle()
-        .border_color(if selected { t.accent } else { t.line })
-        .bg(t.panel_2)
-        .cursor_pointer()
-        .child(
-            div()
-                .w_full()
-                .h(px(TILE_PICTURE))
-                .rounded(px(FLOAT_TILE_RADIUS - S_2))
-                .squircle()
-                .overflow_hidden()
-                .bg(fill)
-                .children(
-                    picture
-                        .map(|p| img(p).size_full().rounded(px(FLOAT_TILE_RADIUS - S_2)).object_fit(ObjectFit::Cover)),
-                ),
-        )
-        .child(text(t, 11.5).px(px(S_1)).truncate().child(label))
-        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(note));
-    motion::hover_wash(id, el, tile_wash(t, selected))
+    light_tile(t, id, fill, picture, (label, note), selected)
 }
 
 pub fn turn_text(deg: f32) -> String {
@@ -93,7 +63,7 @@ pub(super) fn import(viewport: &Entity<Viewport>, cx: &mut App) {
         let Some(picked) = dialog.pick_file().await else { return };
         let _ = cx.update(|cx| {
             if viewport.read(cx).opened() == opened {
-                use_file(&viewport, picked.path().to_path_buf(), cx);
+                use_file(&viewport, picked.path().to_path_buf(), cx).detach();
             }
         });
     })
@@ -101,14 +71,20 @@ pub(super) fn import(viewport: &Entity<Viewport>, cx: &mut App) {
 }
 
 /// Lights the document with the .hdr or .exr at `path`, stored in the document.
-pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx: &mut App) {
+pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx: &mut App) -> Task<()> {
     let Some(dir) = viewport.read(cx).blob_dir().map(PathBuf::from) else {
         overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
-        return;
+        return Task::ready(());
     };
     let viewport = viewport.clone();
     let opened = viewport.read(cx).opened();
+    #[cfg(test)]
+    let gate = crate::shell::test_app::LIGHT_GATE.take();
     cx.spawn(async move |cx| {
+        #[cfg(test)]
+        if let Some(gate) = gate {
+            let _ = gate.recv().await;
+        }
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let got = cx
             .background_spawn(async move {
@@ -134,7 +110,6 @@ pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx:
             }
         });
     })
-    .detach();
 }
 
 /// Lights the document with a saved look, its panorama copied into the document's blob store.
@@ -144,6 +119,7 @@ fn use_saved(viewport: &Entity<Viewport>, saved: Saved, cx: &mut App) {
         return;
     };
     let viewport = viewport.clone();
+    let opened = viewport.read(cx).opened();
     let name = saved.name.clone();
     cx.spawn(async move |cx| {
         let got = cx
@@ -160,6 +136,7 @@ fn use_saved(viewport: &Entity<Viewport>, saved: Saved, cx: &mut App) {
             })
             .await;
         let _ = cx.update(|cx| match got {
+            _ if viewport.read(cx).opened() != opened => {}
             Ok((env, size)) => {
                 if let Err(why) = viewport.update(cx, |v, cx| v.set_env(Some(env), Some(size), None, cx)) {
                     overlay::toast(cx, Toast::error(why));
@@ -185,6 +162,7 @@ fn save_as(viewport: &Entity<Viewport>, cx: &mut App) {
     let dir = vp.blob_dir().map(PathBuf::from);
     let tint = panorama::held(env.look().id).map_or((0x8a8f98, 0x3a3d42), |h| h.tint);
     let viewport = viewport.clone();
+    let opened = viewport.read(cx).opened();
     cx.spawn(async move |cx| {
         let keep = env.clone();
         let saved = cx
@@ -199,7 +177,9 @@ fn save_as(viewport: &Entity<Viewport>, cx: &mut App) {
             match saved {
                 Ok(s) => {
                     let named = DocEnv { saved: Some(s.name.clone()), ..env };
-                    let _ = viewport.update(cx, |v, cx| v.set_env(Some(named), None, None, cx));
+                    if viewport.read(cx).opened() == opened {
+                        let _ = viewport.update(cx, |v, cx| v.set_env(Some(named), None, None, cx));
+                    }
                     overlay::toast(cx, Toast::info(tr!("render.saved.done", name = s.name)));
                 }
                 Err(why) => {
@@ -213,6 +193,23 @@ fn save_as(viewport: &Entity<Viewport>, cx: &mut App) {
     .detach();
 }
 
+/// The library has no undo, so it asks first.
+fn ask_delete(viewport: &Entity<Viewport>, name: String, window: &mut Window, cx: &mut App) {
+    let choices = vec![
+        Choice::danger(t_("render.delete.action")).hint(t_("render.delete.body")),
+        Choice::plain(t_("common.cancel")),
+    ];
+    let answer = overlay::confirm(window, cx, tr!("render.delete.title", name = &name), choices);
+    let viewport = viewport.clone();
+    window
+        .spawn(cx, async move |cx| {
+            if answer.recv().await.ok().flatten() == Some(0) {
+                let _ = cx.update(|_, cx| delete(&viewport, &name, cx));
+            }
+        })
+        .detach();
+}
+
 fn delete(viewport: &Entity<Viewport>, name: &str, cx: &mut App) {
     let Some(lib) = env_library::dir() else { return };
     if env_library::remove(&lib, name).is_err() {
@@ -222,7 +219,7 @@ fn delete(viewport: &Entity<Viewport>, name: &str, cx: &mut App) {
     env_library::forget_shown();
     overlay::toast(cx, Toast::info(tr!("render.delete.done", name = name)));
     viewport.update(cx, |v, cx| {
-        if let Some(d) = v.doc_env() {
+        if let Some(d) = v.doc_env().filter(|d| d.saved.as_deref() == Some(name)) {
             let _ = v.set_env(Some(DocEnv { saved: None, ..d }), None, None, cx);
         }
     });
@@ -348,7 +345,7 @@ impl Shell {
             tiles.push(tile.on_click(move |_, _, cx| use_saved(&v, saved.clone(), cx)));
         }
         if !tiles.is_empty() {
-            out.push(div().grid().grid_cols(2).gap(px(S_2)).mb(px(S_2)).children(tiles).into_any_element());
+            out.push(div().grid().grid_cols(2).gap(px(S_2)).children(tiles).into_any_element());
         }
         let v = self.viewport.clone();
         let import =
@@ -362,7 +359,8 @@ impl Shell {
             let v = self.viewport.clone();
             row_chips.push(
                 chip(t, "rd-env-delete", t_("render.delete.action"), false, true)
-                    .on_click(move |_, _, cx| delete(&v, &saved.name, cx)),
+                    .map(|c| c.debug_selector(|| "rd-env-delete".into()))
+                    .on_click(move |_, window, cx| ask_delete(&v, saved.name.clone(), window, cx)),
             );
         }
         out.push(chips(row_chips).into_any_element());

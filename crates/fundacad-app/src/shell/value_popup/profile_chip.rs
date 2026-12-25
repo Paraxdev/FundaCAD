@@ -19,7 +19,7 @@ use super::blend::{
 };
 use crate::i18n::{self, tr};
 use crate::motion::{hover_wash, Transition, Wash};
-use crate::theme::{ActiveTheme, Rgb, Theme, R_SM, S_0, S_1, S_2, S_3, S_7};
+use crate::theme::{ActiveTheme, Rgb, Theme, FLOAT_CHIP_RADIUS, R_LG, R_PILL, S_0, S_1, S_2, S_3, S_7};
 use crate::ui::tokens::{FS_10_5, FS_11};
 
 /// profileChip.ts: a press that moves less than this is still a click.
@@ -304,7 +304,8 @@ impl RenderOnce for Panel {
             .id("profile-typed")
             .w(px(BOX_W))
             .px(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(R_LG))
+            .squircle()
             .border_1()
             .border_color(if invalid.is_some() { t.error } else { t.control_edge })
             .bg(t.raised)
@@ -347,7 +348,8 @@ impl RenderOnce for Panel {
                 .gap(px(S_0))
                 .pt(px(S_1))
                 .pb(px(TILE_PB))
-                .rounded(px(R_SM))
+                .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .cursor_pointer()
                 .text_size(px(FS_10_5))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -457,7 +459,7 @@ fn slider(profile: f64, set: SetProfile, t: &Theme) -> impl IntoElement {
             .left(relative(l))
             .w(relative(w))
             .h(px(S_1))
-            .rounded(px(S_0))
+            .rounded(px(R_PILL))
             .bg(c)
     };
     let round_tick = div()

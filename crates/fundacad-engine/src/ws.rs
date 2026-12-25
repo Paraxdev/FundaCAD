@@ -4,7 +4,7 @@
 //! non-blocking mode, so an idle connection never holds a writer back.
 
 use crate::{Client, Engine, EngineOptions, Jobs, Outbox, Respawn};
-use fundacad_protocol::{Message, MAX_FRAME};
+use fundacad_protocol::{Message, MAX_FRAME, OWNER_ENV, OWNER_STDIN};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
@@ -250,9 +250,26 @@ impl Server {
     }
 }
 
+/// Watched on a thread of its own, so a running job does not delay it.
+fn end_with_owner() {
+    if std::env::var(OWNER_ENV).ok().as_deref() != Some(OWNER_STDIN) {
+        return;
+    }
+    let watch = || {
+        let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+        // SAFETY: ends the process at once. Not exit(), whose static destructors would run under a busy kernel call.
+        unsafe { libc::_exit(0) }
+    };
+    if let Err(e) = std::thread::Builder::new().name("owner-watch".into()).spawn(watch) {
+        eprintln!("FATAL: cannot watch the engine's owner: {e}");
+        std::process::exit(1);
+    }
+}
+
 /// `fundacad-engine --ws`: the environment, the readiness lines and the exit
 /// codes of the engine that serves its own socket.
 pub fn run<J: Jobs + Default>(jobs: J) -> ! {
+    end_with_owner();
     let token = match engine_env("TOKEN").filter(|t| !t.is_empty()) {
         Some(t) => t,
         None => match mint_token() {

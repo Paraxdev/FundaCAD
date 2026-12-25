@@ -26,7 +26,7 @@ Hover over an underlined word anywhere in the manual to see its meaning from thi
 
 **Version.** A saved snapshot of the document that you can return to.
 
-## Modelling
+## Modeling
 
 **Body.** One solid shape in your model.
 

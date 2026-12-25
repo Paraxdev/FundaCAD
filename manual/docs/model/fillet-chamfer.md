@@ -52,7 +52,7 @@ G2 and G3 need both faces flat across the edge. That holds for:
 2. a flat face meeting a cylinder or cone around its rim
 3. the corner where three square faces meet with equal radii
 
-On an edge that runs along a curved face, G2 and G3 are greyed out and their tooltip says why. That is a flat face meeting a cylinder along its length, or any edge of a sphere, torus or freeform face. Adding such an edge while G2 or G3 is chosen turns the fillet back to G1, and the prompt says so.
+On an edge that runs along a curved face, G2 and G3 are grayed out and their tooltip says why. That is a flat face meeting a cylinder along its length, or any edge of a sphere, torus or freeform face. Adding such an edge while G2 or G3 is chosen turns the fillet back to G1, and the prompt says so.
 
 ## Rows of the step
 

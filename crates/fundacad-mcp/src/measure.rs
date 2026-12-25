@@ -20,10 +20,13 @@ pub fn request_of(args: &JsonObject) -> Result<Map<String, Value>, String> {
     }
     if let Some(w) = args.get("want").filter(|v| !v.is_null()) {
         match w.as_str() {
-            Some("distance" | "angle" | "centres") => {
+            Some("distance" | "angle") => {
                 out.insert("want".into(), w.clone());
             }
-            _ => return Err(format!("`want` is distance, angle or centres, got {w}")),
+            Some("centers" | "centres") => {
+                out.insert("want".into(), json!("centres"));
+            }
+            _ => return Err(format!("`want` is distance, angle or centers, got {w}")),
         }
     }
     Ok(out)
@@ -53,7 +56,7 @@ fn round(item: &Value, out: &mut String) {
         out.push_str(&format!(", radius {} mm (diameter {})", n(item.get("radius")), n(item.get("diameter"))));
     }
     if let Some(c) = item.get("centre") {
-        out.push_str(&format!(", centre {}", point(c)));
+        out.push_str(&format!(", center {}", point(c)));
     }
 }
 
@@ -156,7 +159,7 @@ pub fn report(r: &Value) -> String {
         lines.push(format!("plane gap {} mm (parallel faces)", n(g.get("value"))));
     }
     if let Some(c) = between.get("centres") {
-        let how = c.get("how").and_then(Value::as_str).unwrap_or("centres");
+        let how = c.get("how").and_then(Value::as_str).unwrap_or("centers");
         let parallel = if c["parallel"] == json!(true) { " (parallel axes)" } else { "" };
         lines.push(format!("{how} {} mm{parallel}, {}", n(c.get("value")), from_to(c)));
     }

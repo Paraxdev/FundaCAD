@@ -4,6 +4,8 @@
 mod busy;
 mod dropped;
 mod export;
+mod export_rows;
+mod export_view;
 mod import;
 pub(super) mod logic;
 mod picker;
@@ -11,7 +13,12 @@ mod picker;
 #[cfg(test)]
 mod busy_tests;
 #[cfg(test)]
+#[path = "dialog_tests.rs"]
+mod dialog_tests;
+#[cfg(test)]
 mod dropped_tests;
+#[cfg(test)]
+mod export_view_tests;
 #[cfg(test)]
 mod logic_tests;
 #[cfg(test)]
@@ -139,11 +146,14 @@ pub struct Transfer {
     modal: Option<Modal>,
     focus: FocusHandle,
     tokens: busy::Tokens,
+    /// The newest drop, which holds the ones before it so they land in order.
+    drops: Option<Task<()>>,
+    dropping: usize,
 }
 
 impl Transfer {
     pub fn new(cx: &mut App) -> Self {
-        Self { modal: None, focus: cx.focus_handle(), tokens: busy::Tokens::default() }
+        Self { modal: None, focus: cx.focus_handle(), tokens: busy::Tokens::default(), drops: None, dropping: 0 }
     }
 
     /// Closes the Export dialog, whose list is of the last document's bodies. A task under way keeps its own.
@@ -182,22 +192,19 @@ pub fn install(shell: WeakEntity<Shell>, cx: &mut App) {
 
 impl Shell {
     /// The open dialog, over everything but the overlay.
-    pub(super) fn transfer_modal(&mut self, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn transfer_modal(&mut self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let close = {
             let this = cx.entity().downgrade();
             move |window: &mut Window, cx: &mut App| {
                 let _ = this.update(cx, |s, cx| s.close_modal(window, cx));
             }
         };
-        let cancel = |id: &'static str, cx: &mut Context<Self>| {
-            button(t, id, tr!("common.cancel"), false, true)
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_modal(window, cx)))
-                .into_any_element()
-        };
         let (title, body, buttons): (SharedString, AnyElement, Vec<AnyElement>) = match self.transfer.modal.as_ref()? {
             Modal::Export(d) => {
-                let (body, ok) = self.export_view(d, t, cx);
-                (tr!("export.title").into(), body, vec![cancel("export-cancel", cx), ok])
+                let (body, buttons) = self.export_view(d, t, window, cx);
+                let title = tr!("export.title");
+                let card = modal::modal_wide(t, export_view::WIDTH, &self.transfer.focus, title, body, buttons, close);
+                return Some(card.on_key_down(cx.listener(Self::modal_key)));
             }
             Modal::Busy { label, stage, cancelling, .. } => {
                 let body = match stage {
@@ -210,10 +217,23 @@ impl Shell {
                     Some((what, None)) if !*cancelling => note(t, what.clone()),
                     _ => note(t, tr!(if *cancelling { "files.busy.cancelling" } else { "files.busy.working" })),
                 };
-                (label.clone().into(), body.into_any_element(), vec![cancel("busy-cancel", cx)])
+                let cancel = button(t, "busy-cancel", tr!("common.cancel"), false, true)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_modal(window, cx)));
+                (label.clone().into(), body.into_any_element(), vec![cancel.into_any_element()])
             }
         };
-        Some(modal::modal(t, &self.transfer.focus, title, body, buttons, close))
+        let card = modal::modal(t, &self.transfer.focus, title, body, buttons, close);
+        Some(card.on_key_down(cx.listener(Self::modal_key)))
+    }
+
+    /// Enter runs Export from anywhere in the dialog but Cancel and More options, its text fields included.
+    fn modal_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let k = &e.keystroke;
+        let ready = matches!(&self.transfer.modal, Some(Modal::Export(d)) if d.ready());
+        if ready && k.key == "enter" && !k.modifiers.modified() && !e.is_held {
+            cx.stop_propagation();
+            self.run_export(window, cx);
+        }
     }
 
     fn open_modal(&mut self, m: Modal, window: &mut Window, cx: &mut Context<Self>) {
@@ -233,6 +253,10 @@ impl Shell {
             window.focus(&self.focus, cx);
         }
         cx.notify();
+    }
+
+    pub(super) fn importing(&self) -> bool {
+        matches!(self.transfer.modal, Some(Modal::Busy { .. }))
     }
 
     /// Opens the busy dialog, the task keeps its token to end it and the stop to see Cancel.

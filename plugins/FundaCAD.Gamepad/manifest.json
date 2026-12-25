@@ -3,7 +3,7 @@
   "name": "Game controller",
   "version": "1.0.0",
   "kind": "builtin",
-  "summary": "Flies the view and runs commands from a game controller or a Steam Deck.",
+  "summary": "Moves the view and runs commands with a game controller or a Steam Deck.",
   "enabledByDefault": true,
   "grants": [
     "device.input",

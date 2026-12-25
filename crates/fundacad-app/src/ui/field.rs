@@ -6,6 +6,7 @@ use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
 
 use super::look::*;
+use super::reach;
 use super::tokens::*;
 use crate::theme::{ActiveTheme, Theme};
 
@@ -48,7 +49,8 @@ pub fn look(t: &Theme, kind: Kind, check: Check, s: Status) -> Look {
     let mut l = Look::new(t);
     l.bg = t.panel_2;
     l.edge_w = BORDER;
-    l.radius = R_MD;
+    l.radius = R_LG;
+    l.squircle = true;
     l.pad = Pad::yx(S_2, S_3);
     l.text = match kind {
         Kind::Text => FS_11,
@@ -166,10 +168,19 @@ impl Control for Field {
 }
 
 impl RenderOnce for Field {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Field { ctl, kind, check, input, value, placeholder, unit } = self;
-        let el = ctl.root().flex_1().min_w_0().flex().items_center().overflow_hidden();
+        let Field { mut ctl, kind, check, input, value, placeholder, unit } = self;
+        let focus = input.as_ref().filter(|_| reach::active()).map(|i| i.focus_handle(cx));
+        ctl.status.focus |= focus.as_ref().is_some_and(|f| f.is_focused(window));
+        let el = ctl
+            .root()
+            .children(focus.and_then(|f| reach::probe(&f)))
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .overflow_hidden();
         let tf = t.clone();
         let field = stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
             let l = look(&tf, kind, check, s);

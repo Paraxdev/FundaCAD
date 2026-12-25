@@ -1,6 +1,6 @@
 use super::{
-    caret_at, field_span, keep_visible, menu_fit, menu_row_span, prune, row_press, scrub_value, slider_range,
-    slider_value, toggle_group, track_span, typed_elsewhere, ChoiceMenu, Editor, RowPress, MAX_ZOOM,
+    caret_at, field_span, prune, row_press, scrub_value, slider_range, slider_value, toggle_group, track_span,
+    typed_elsewhere, ChoiceMenu, Editor, RowPress, MAX_ZOOM,
 };
 use crate::viewport::shader_graph::layout::{self, Row};
 use crate::viewport::shader_graph::Graph;
@@ -44,7 +44,7 @@ fn slider_rows_map_the_press_across_their_track() {
     assert_eq!(slider_value(p, x1 + 5.0, lo, hi), 1.0);
     assert_eq!(slider_value(p, (x0 + x1) / 2.0, lo, hi), 0.5);
     assert_eq!(slider_range(p, &Row::Input("baseColor")), None);
-    assert_eq!(slider_range(p, &Row::Output), None);
+    assert_eq!(slider_range(p, &Row::Output("surface")), None);
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn every_node_part_has_a_plain_name_in_every_language() {
     }
     keys.extend(["fac", "color", "normal", "bsdf"].map(|k| format!("shader.out.{k}")));
     keys.extend(["roughness", "bump", "color"].map(|k| format!("shader.in.{k}")));
-    keys.extend(crate::viewport::shader_graph::ADD_GROUPS.iter().map(|(g, _)| format!("shader.group.{g}")));
+    keys.extend(crate::viewport::shader_graph::groups().iter().map(|g| format!("shader.group.{g}")));
     keys.push("render.value.tip".into());
     let old = ["bsdf", "principled", "texture", "fresnel", "voronoi", "shader", "fac"];
     for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
@@ -138,8 +138,8 @@ fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_ro
     for k in ["transmission", "subsurface", "baseColor", "normal"] {
         assert!(shut.contains(&k), "{k} shows while folded");
     }
-    for (_, rest) in layout::GROUPS {
-        assert!(rest.iter().all(|k| !shut.contains(k) && layout::input_socket(&n, k).is_none()));
+    for (_, rest) in layout::groups() {
+        assert!(rest.iter().all(|i| !shut.contains(&i.key) && layout::input_socket(&n, i.key).is_none()));
     }
     let row = Row::Input("transmission");
     let y = layout::row_y(&n, layout::rows(&n).iter().position(|r| *r == row).unwrap()) + 1.0;
@@ -153,22 +153,26 @@ fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_ro
     g.nodes.iter_mut().find(|n| n.id == "bsdf").unwrap().open = vec!["transmission".into()];
     let open = g.node("bsdf").unwrap();
     let shown = inputs(open);
-    assert_eq!(shown.len(), shut.len() + layout::GROUPS[0].1.len());
+    let detail: Vec<&str> = layout::groups().next().unwrap().1.iter().map(|i| i.key).collect();
+    assert_eq!(shown.len(), shut.len() + detail.len());
     let at = shown.iter().position(|k| *k == "transmission").unwrap();
-    assert_eq!(&shown[at + 1..at + 5], layout::GROUPS[0].1, "the detail sits right under its lead");
+    assert_eq!(shown[at + 1..at + 5], detail, "the detail sits right under its lead");
     assert!(layout::height(open) > layout::height(&n));
     toggle_group(&mut e, "m", "bsdf", "transmission");
     assert!(e.open.is_empty());
 }
 
 #[test]
-fn a_linked_detail_input_holds_its_group_open_so_its_wire_has_a_socket() {
+fn a_linked_detail_input_keeps_its_row_and_socket_in_a_folded_group() {
     let mut g = Graph::implicit();
     let noise = g.add("noise", (0.0, 0.0)).unwrap();
     g.link(&noise, "bsdf", "ior").unwrap();
     let n = g.node("bsdf").unwrap();
-    assert!(layout::is_open(n, "transmission") && !layout::is_open(n, "subsurface"));
-    assert!(layout::input_socket(n, "ior").is_some());
+    assert!(!layout::is_open(n, "transmission"));
+    let hidden = |k: &&'static str| !matches!(*k, "ior") && layout::input_socket(n, k).is_none();
+    let detail = layout::group(n, "transmission").unwrap();
+    assert!(detail.len() > 1 && layout::input_socket(n, "ior").is_some());
+    assert_eq!(detail.iter().filter(|i| hidden(&i.key)).count(), detail.len() - 1, "the others stay folded");
 }
 
 fn fixture() -> Graph {
@@ -184,7 +188,7 @@ fn fixture() -> Graph {
 
 fn opened(n: &crate::viewport::shader_graph::Node) -> crate::viewport::shader_graph::Node {
     let mut n = n.clone();
-    n.open = layout::GROUPS.iter().map(|(lead, _)| lead.to_string()).collect();
+    n.open = layout::groups().map(|(lead, _)| lead.to_string()).collect();
     n
 }
 
@@ -418,42 +422,6 @@ fn a_node_preview_toggle_is_view_state_and_ignored_while_all_are_hidden() {
         e.hide_previews = false;
     });
     assert!(!app.update(|cx| shown("m-a", cx)).1, "a press while all are hidden does nothing");
-}
-
-#[test]
-fn the_add_list_walks_from_one_group_into_the_next() {
-    use crate::viewport::shader_graph::search_groups;
-    let groups = search_groups("", |k| k.to_string());
-    let items = crate::viewport::shader_graph::search("", |k| k.to_string());
-    let last_pattern = groups[0].1.len() - 1;
-    assert_eq!(items[last_pattern], *groups[0].1.last().unwrap());
-    assert_eq!(items[last_pattern + 1], groups[1].1[0], "down from a group's last row lands on the next group");
-    let (top, bottom) = menu_row_span(&groups, last_pattern + 1);
-    let (_, above) = menu_row_span(&groups, last_pattern);
-    assert_eq!(top, above, "the first row of a group brings its caption into view");
-    assert_eq!(bottom - top, super::GROUP_H + crate::ui::tokens::MENU_DENSE_ROW);
-}
-
-#[test]
-fn the_add_list_scrolls_just_enough_to_keep_the_highlighted_row_in_view() {
-    let view = 100.0;
-    assert_eq!(keep_visible(0.0, (40.0, 72.0), view), 0.0, "a row in view does not scroll");
-    assert_eq!(keep_visible(0.0, (90.0, 122.0), view), 22.0, "a row below scrolls up to the bottom edge");
-    assert_eq!(keep_visible(60.0, (20.0, 52.0), view), 20.0, "a row above scrolls down to the top edge");
-    let groups = crate::viewport::shader_graph::search_groups("", |k| k.to_string());
-    let last = crate::viewport::shader_graph::search("", |k| k.to_string()).len() - 1;
-    let span = menu_row_span(&groups, last);
-    let to = keep_visible(0.0, span, view);
-    assert!(span.0 >= to && span.1 <= to + view);
-}
-
-#[test]
-fn the_add_menu_fits_the_editor_and_its_list_scrolls_past_the_room() {
-    let (top, list) = menu_fit(200.0, 300.0, 600.0);
-    assert!(list < 600.0 && top >= crate::theme::S_2);
-    assert!(top + list + super::SEARCH_H < 300.0, "{top} {list}");
-    let (top, list) = menu_fit(20.0, 900.0, 120.0);
-    assert_eq!((top, list), (20.0, 120.0), "a short list opens where asked at its own height");
 }
 
 #[test]

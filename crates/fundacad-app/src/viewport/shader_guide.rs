@@ -22,13 +22,13 @@ pub fn best_input(g: &Graph, node: &str, from: Socket) -> Option<&'static str> {
 /// could change what else the material draws.
 pub fn splice(g: &mut Graph, node: &str, to: &str, input: &str) -> Result<(), String> {
     let from = g.node(to).and_then(|n| n.links.get(input)).cloned().ok_or("no such wire")?;
-    if from == node || to == node {
+    if g.source_node(&from).is_some_and(|n| n.id == node) || to == node {
         return Err("the node is an end of the wire".into());
     }
-    if g.links().iter().any(|(a, b, _)| a == node || b == node) {
+    if g.links().iter().any(|(a, b, _)| b == node || g.source_node(a).is_some_and(|n| n.id == node)) {
         return Err("the node is wired already".into());
     }
-    let gives = g.node(&from).and_then(|n| n.output()).ok_or("the wire carries nothing")?;
+    let gives = g.gives(&from).ok_or("the wire carries nothing")?;
     let into = best_input(g, node, gives).ok_or("no input takes the wire")?;
     let mut next = g.clone();
     next.link(&from, node, into).map_err(|e| format!("{e:?}"))?;
@@ -44,8 +44,7 @@ pub fn wire_under(g: &Graph, node: &str) -> Option<(String, String)> {
     let mid = (x + w / 2.0, y + h / 2.0);
     let mut best: Option<(f32, (String, String))> = None;
     for (from, to, input) in g.links() {
-        let ends =
-            (g.node(&from).and_then(layout::output_socket), g.node(&to).and_then(|n| layout::input_socket(n, &input)));
+        let ends = (layout::wire_start(g, &from), g.node(&to).and_then(|n| layout::input_socket(n, &input)));
         let (Some(a), Some(b)) = ends else { continue };
         let near = layout::curve(a, b, 48)
             .into_iter()
@@ -60,8 +59,8 @@ pub fn wire_under(g: &Graph, node: &str) -> Option<(String, String)> {
     best.map(|b| b.1)
 }
 
-/// Whether the wire dragged off `from`'s output, or off the `to` input, may end at `node`'s socket, its output when
-/// `input` is None.
+/// Whether the wire dragged off the output `from` names, or off the `to` input, may end at `node`'s socket, `node`
+/// naming one of its outputs when `input` is None.
 pub fn fits(g: &Graph, from: Option<&str>, to: Option<(&str, &str)>, node: &str, input: Option<&str>) -> bool {
     match (from, to, input) {
         (Some(from), _, Some(input)) => g.can_link(from, node, input).is_ok(),

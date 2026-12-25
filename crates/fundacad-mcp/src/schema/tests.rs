@@ -143,7 +143,7 @@ fn the_working_order_says_the_things_that_are_easy_to_get_wrong() {
     // Three facts that cost a build each to discover: Z is up, primitives are centred, body ids are not feature ids.
     let how = s::how_to();
     assert!(how.contains("Z is up"));
-    assert!(how.contains("CENTRED ON THE ORIGIN"));
+    assert!(how.contains("CENTERED ON THE ORIGIN"));
     assert!(how.contains("body1"));
 }
 
@@ -210,7 +210,7 @@ fn the_server_instructions_survive_a_host_that_keeps_2048_characters() {
         assert!(text.chars().count() <= 2048, "live={live}: {} characters", text.chars().count());
         for rule in [
             "Z is up",
-            "CENTRED ON THE ORIGIN",
+            "CENTERED ON THE ORIGIN",
             "`move`",
             "body1",
             "ABOVE",

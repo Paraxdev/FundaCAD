@@ -17,24 +17,21 @@ use crate::diag::logfile::{self, Level as LogLevel};
 use crate::home::background::{self as home_bg, Background as HomeBg};
 use crate::i18n::{self, t, tr};
 use crate::motion::{self, mix, Transition};
-use crate::overlay::{self, Choice, Toast};
+use crate::overlay::{self, Choice, NoticeTime, Toast, NOTICE_TIME_KEY};
 use crate::shell::render_dock::{slider, slider_frac, slider_value};
 use crate::theme::{self, custom, ActiveTheme as _, Contrast, Rgb, Theme};
 use crate::ui::button::{Button, Size, Variant};
-use crate::ui::field::Kind as FieldKind;
+use crate::ui::controls::CHECK_R;
 use crate::ui::prefs_card::{self, NavButton};
+use crate::ui::reach::{self, reached, Reached};
 use crate::ui::toggle::SwitchKind;
 use crate::ui::tokens::*;
-use gpui_kit::component::input::{InputEvent, InputState};
 
-use crate::ui::{
-    card, icon, text, Choice as Opt, Control as _, Field, IconButton, PrefsCard, Segmented, Select, Switch,
-};
+use crate::ui::{card, icon, text, Choice as Opt, Control as _, IconButton, PrefsCard, Segmented, Select, Switch};
 use crate::viewport::dwell;
 use crate::viewport::look::Tangent;
 use crate::viewport::studio::{BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
-use crate::viewport::trace::limits::{self, Limit};
-use crate::viewport::trace::prefs::{Denoise, TracePrefs, TracerPref};
+use crate::viewport::trace::prefs::{TracePrefs, TracerPref};
 use crate::viewport::trace::rooms::Room;
 
 /// FundaCAD 1's categories in its order, then FundaCAD 2's keyboard shortcuts, which open their own window.
@@ -110,8 +107,9 @@ pub struct PrefsWindow {
     /// Why the last Home picture was refused.
     home_image_error: Option<String>,
     host: Host,
-    /// The Experimental limit fields, made when the page is first drawn.
-    limits: Vec<(Limit, Entity<InputState>, Subscription)>,
+    scroll: ScrollHandle,
+    nav_scroll: ScrollHandle,
+    _focus_lost: Subscription,
 }
 
 #[derive(Default)]
@@ -137,6 +135,7 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
     if let Some(open) = view(cx) {
         open.update(cx, |p, cx| {
             p.page = page;
+            p.scroll.set_offset(Point::default());
             cx.notify();
         });
         let focus = open.read(cx).focus.clone();
@@ -151,7 +150,14 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
         theme_error: None,
         home_image_error: None,
         host: Host::ClaudeCode,
-        limits: Vec::new(),
+        scroll: ScrollHandle::new(),
+        nav_scroll: ScrollHandle::new(),
+        // A focused control can go away under the keys, which the shell behind would then take.
+        _focus_lost: cx.on_focus_lost(window, |this: &mut PrefsWindow, window, cx| {
+            if super::shortcuts::view(cx).is_none() {
+                window.focus(&this.focus, cx);
+            }
+        }),
     });
     let focus = entity.read(cx).focus.clone();
     cx.set_global(Open(Some(entity)));
@@ -178,13 +184,9 @@ impl PrefsWindow {
             if !crate::ui::select::close_open(cx) {
                 window.defer(cx, close);
             }
-        } else if k.key == "tab" && !(m.control || m.platform || m.alt) {
+        } else if let Some(back) = reach::tab(e) {
             cx.stop_propagation();
-            if m.shift {
-                window.focus_prev(cx);
-            } else {
-                window.focus_next(cx);
-            }
+            reach::step(Some(&self.focus), back, window, cx);
         }
     }
 
@@ -314,7 +316,8 @@ impl PrefsWindow {
         let pick_home = cx.listener(|this, b: &HomeBg, w, cx| this.pick_home_background(*b, w, cx));
         let home = seg("prefs-home-background", HomeBg::ALL.map(|b| (b, b.label())), home_now, move |b, w, cx| {
             pick_home(&b, w, cx)
-        });
+        })
+        .manual();
         let home_card = PrefsCard::new("pc-home-background", t("prefs.homeBackground.title"))
             .control(home)
             .hint(t("prefs.homeBackground.hint"))
@@ -371,11 +374,16 @@ impl PrefsWindow {
                     }
                 });
             });
-            (now, slider(t_, "prefs-brightness", slider_frac(MIN_BRIGHTNESS, MAX_BRIGHTNESS, now), Some(set)))
+            let step = BRIGHTNESS_STEP / (MAX_BRIGHTNESS - MIN_BRIGHTNESS);
+            let at = slider_frac(MIN_BRIGHTNESS, MAX_BRIGHTNESS, now);
+            (now, key_slider(t_, "prefs-brightness", at, step, set).into_any_element())
         });
         let (bright_now, bright) = match brightness {
             Some((now, s)) => (now, s),
-            None => (1., slider(t_, "prefs-brightness", slider_frac(MIN_BRIGHTNESS, MAX_BRIGHTNESS, 1.), None)),
+            None => {
+                let at = slider_frac(MIN_BRIGHTNESS, MAX_BRIGHTNESS, 1.);
+                (1., slider(t_, "prefs-brightness", at, None).into_any_element())
+            }
         };
         let trace = crate::files::current(cx)
             .map(|f| f.read(cx).viewport().read(cx).display().trace)
@@ -414,7 +422,7 @@ impl PrefsWindow {
             cell(
                 PrefsCard::new("pc-bloom", t("prefs.bloom.title"))
                     .control(prefs_card::readout(t_, format!("{}%", (trace.bloom * 100.).round())))
-                    .child(slider(t_, "prefs-bloom", trace.bloom, Some(set_bloom)))
+                    .child(key_slider(t_, "prefs-bloom", trace.bloom, 0.05, set_bloom))
                     .child(prefs_card::hint(t_, t("prefs.bloom.hint"))),
             ),
             cell(
@@ -483,6 +491,18 @@ impl PrefsWindow {
         let contrast =
             seg("prefs-contrast", contrasts, s.contrast, |c, _, cx| super::set_theme(cx, |s| s.contrast = c));
         let (motion, targets) = (s.motion, s.large_targets);
+        let times = NoticeTime::ALL.map(|n| {
+            let key = match n {
+                NoticeTime::Normal => "prefs.notice.normal",
+                NoticeTime::Longer => "prefs.notice.longer",
+                NoticeTime::UntilDismissed => "prefs.notice.untilDismissed",
+            };
+            (n.id(), t(key))
+        });
+        let notice = select("prefs-notice-time", times.to_vec(), &NoticeTime::saved().id(), |id, _, cx| {
+            crate::settings::set(cx, NOTICE_TIME_KEY, &id);
+            cx.refresh_windows();
+        });
         let single = commands::single_keys(cx);
         let wait = dwell::hover_dwell().as_millis() as u64;
         let last = (DWELLS.len() - 1) as f32;
@@ -502,7 +522,7 @@ impl PrefsWindow {
             cell(
                 PrefsCard::new("pc-hover-dwell", t("prefs.hover.title"))
                     .control(prefs_card::readout(t_, format!("{:.2} s", wait as f32 / 1000.)))
-                    .child(slider(t_, "prefs-hover-dwell", at as f32 / last, Some(set_dwell)))
+                    .child(key_slider(t_, "prefs-hover-dwell", at as f32 / last, 1. / last, set_dwell))
                     .child(prefs_card::hint(t_, t("prefs.hover.hint"))),
             ),
             cell(switch_card("targets", t("prefs.targets.title"), t("prefs.targets.hint"), targets, move |cx| {
@@ -515,6 +535,9 @@ impl PrefsWindow {
                 single,
                 move |cx| commands::set_single_keys(cx, !single),
             )),
+            wide(
+                PrefsCard::new("pc-notice-time", t("prefs.notice.title")).control(notice).hint(t("prefs.notice.hint")),
+            ),
         ]
     }
 
@@ -567,6 +590,7 @@ impl PrefsWindow {
                         div()
                             .p(px(S_2))
                             .rounded(px(R_MD))
+                            .squircle()
                             .bg(t_.panel)
                             .border(px(BORDER))
                             .border_color(t_.line)
@@ -664,7 +688,6 @@ impl PrefsWindow {
         }
         let installed = wide(
             PrefsCard::new("pc-plugins", t("plugins.title"))
-                .hint(t("plugins.installedHint"))
                 .child(crate::plugins::manager::list(t_, cx))
                 .child(prefs_card::hint(t_, t("plugins.offKeepsData"))),
         );
@@ -676,37 +699,7 @@ impl PrefsWindow {
         cards
     }
 
-    /// Each limit's field, a value stored when it is left or Enter is pressed and shown again as kept.
-    fn limit_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<(Limit, Entity<InputState>)> {
-        if self.limits.is_empty() {
-            self.limits = Limit::ALL
-                .into_iter()
-                .map(|k| {
-                    let input = cx.new(|cx| {
-                        let s = InputState::new(window, cx);
-                        if k == Limit::TraceScale {
-                            s.placeholder(t("prefs.experimental.auto"))
-                        } else {
-                            s
-                        }
-                    });
-                    let sub = cx.subscribe_in(&input, window, move |_, input, e: &InputEvent, window, cx| {
-                        if !matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                            return;
-                        }
-                        limits::commit(k, &input.read(cx).value());
-                        let text = k.text(&limits::current());
-                        input.update(cx, |s, cx| s.set_value(text, window, cx));
-                        cx.refresh_windows();
-                    });
-                    (k, input, sub)
-                })
-                .collect();
-        }
-        self.limits.iter().map(|(k, i, _)| (*k, i.clone())).collect()
-    }
-
-    fn experimental(&mut self, t_: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn experimental(&self, t_: &Theme, cx: &App) -> Vec<AnyElement> {
         let mut cards = vec![wide(prefs_card::warning(t_, t("prefs.experimental.warning")))];
         let levels = LogLevel::ALL.map(|l| (l, t(&format!("prefs.experimental.logLevel.{}", l.id()))));
         let level = seg("prefs-log-level", levels, logfile::level(), |l, _, cx| {
@@ -723,59 +716,17 @@ impl PrefsWindow {
         cards.push(wide(
             PrefsCard::new("pc-log-level", t("prefs.experimental.logLevel.title")).control(level).hint(hint),
         ));
-        let locked = crate::safe_mode::active().is_some();
-        if locked {
-            cards.push(wide(prefs_card::warning(t_, t("prefs.experimental.locked"))));
-        }
-        let now = limits::current();
-        for (k, input) in self.limit_inputs(window, cx) {
-            let key = k.id();
-            let text = k.text(&now);
-            if !input.focus_handle(cx).is_focused(window) && input.read(cx).value() != text.as_str() {
-                input.update(cx, |s, cx| s.set_value(text.clone(), window, cx));
-            }
-            let id = SharedString::from(format!("prefs-x-{key}"));
-            let field = if locked {
-                Field::new(id).kind(FieldKind::Pref).value(k.text(&limits::DEFAULT))
-            } else {
-                Field::new(id).kind(FieldKind::Pref).input(input)
-            };
-            let auto = k == Limit::TraceScale && text.is_empty();
-            let field = div()
-                .flex()
-                .items_center()
-                .gap(px(S_2))
-                .child(field)
-                .when(!auto, |d| d.child(prefs_card::readout(t_, t(&format!("prefs.experimental.{key}.unit")))));
-            let default = match k.text(&limits::DEFAULT) {
-                d if d.is_empty() => t("prefs.experimental.auto"),
-                d => d,
-            };
-            let h = format!(
-                "{} {}",
-                t(&format!("prefs.experimental.{key}.hint")),
-                tr!("prefs.experimental.default", value = default)
-            );
-            let card = PrefsCard::new(
-                SharedString::from(format!("pc-x-{key}")),
-                t(&format!("prefs.experimental.{key}.title")),
-            )
-            .control(field)
-            .hint(h);
-            cards.push(if locked { cell(off(card)) } else { cell(card) });
-        }
-        cards.extend(denoise_cards(&now, locked, cx));
-        let reset = Button::new("prefs-experimental-reset", t("prefs.experimental.reset")).variant(Variant::Secondary);
-        let quality = TracePrefs::default().denoise;
-        cards.push(if locked || (!limits::changed() && denoise_quality(cx) == quality) {
-            wide(off(div().flex().child(reset)))
-        } else {
-            wide(div().flex().child(reset.on_click(move |_, _, cx| {
-                limits::reset();
-                edit_trace(cx, |p| p.denoise = quality);
-                cx.refresh_windows();
-            })))
-        });
+        let open = Button::new("prefs-open-tracer", t("render.tracer.open"))
+            .icon("view-pathtraced")
+            .size(Size::Pref)
+            .disabled(crate::home::is_shown(cx))
+            .on_click(|_, window, cx| {
+                close(window, cx);
+                crate::commands::run_later(crate::shell::render_dock::TRACER, window, cx);
+            });
+        cards.push(wide(
+            PrefsCard::new("pc-tracer", t("render.tracer.heading")).control(open).hint(t("render.tracer.moved")),
+        ));
         cards
     }
 }
@@ -786,6 +737,7 @@ impl Render for PrefsWindow {
         let t_ = &t_;
         let mut context = KeyContext::default();
         context.add(MODAL);
+        context.add(reach::OWNS_TAB);
         let cards = match self.page {
             Page::Appearance => self.appearance(t_, cx),
             Page::Viewport => self.viewport(t_, cx),
@@ -794,7 +746,7 @@ impl Render for PrefsWindow {
             Page::Mcp => self.mcp(t_, cx),
             Page::Plugins => self.plugins(t_, window, cx),
             Page::Updates => self.updates(t_, cx),
-            Page::Experimental => self.experimental(t_, window, cx),
+            Page::Experimental => self.experimental(t_, cx),
             Page::Shortcuts => Vec::new(),
         };
         let nav = Page::ALL.into_iter().enumerate().map(|(i, page)| {
@@ -815,18 +767,28 @@ impl Render for PrefsWindow {
             .on_key_down(cx.listener(Self::on_key))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                div().flex().flex_1().min_h_0().child(nav_column("prefs-nav", t_).children(nav)).child(
-                    div()
-                        .id("prefs-pane")
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_y_scroll()
-                        .p(px(S_5))
-                        .flex()
-                        .flex_col()
-                        .child(prefs_card::pane_title(t_, self.page.label()).mb(px(S_4)))
-                        .child(div().flex().flex_wrap().gap(px(S_3)).children(cards)),
-                ),
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(reach::pane(
+                        &self.nav_scroll,
+                        nav_column("prefs-nav", t_).track_scroll(&self.nav_scroll).children(nav),
+                    ))
+                    .child(reach::pane(
+                        &self.scroll,
+                        div()
+                            .id("prefs-pane")
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .p(px(S_5))
+                            .flex()
+                            .flex_col()
+                            .child(prefs_card::pane_title(t_, self.page.label()).mb(px(S_4)))
+                            .child(div().flex().flex_wrap().gap(px(S_3)).children(cards)),
+                    )),
             )
             .child(foot(t_).child(
                 Button::new("done", t("prefs.done")).primary().size(Size::Pref).on_click(|_, w, cx| close(w, cx)),
@@ -841,7 +803,7 @@ impl Render for PrefsWindow {
             .bg(hsla(0., 0., 0., 0.45))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, w, cx| close(w, cx))
-            .child(panel)
+            .child(reach::dialog(&self.focus, panel))
     }
 }
 
@@ -953,8 +915,15 @@ fn switch_card(
     on: bool,
     flip: impl Fn(&mut App) + 'static,
 ) -> PrefsCard {
+    let flip = Rc::new(flip);
+    let pressed = flip.clone();
+    let switch = Switch::new(id, on).kind(SwitchKind::Param).on_click(move |_, _, cx| {
+        // The head would flip it back.
+        cx.stop_propagation();
+        pressed(cx)
+    });
     let card = PrefsCard::new(SharedString::from(format!("pc-{id}")), title)
-        .control(Switch::new(id, on).kind(SwitchKind::Param))
+        .control(switch)
         .on_head_click(move |_, _, cx| flip(cx));
     match hint.into() {
         Some(h) => card.hint(h),
@@ -971,11 +940,6 @@ pub(crate) fn row(items: impl IntoIterator<Item = AnyElement>) -> AnyElement {
     div().flex().flex_wrap().gap(px(S_1)).children(items).into_any_element()
 }
 
-/// A control with nothing behind it in FundaCAD 2 yet: shown as FundaCAD 1 has it, dimmed and inert.
-fn off(el: impl IntoElement) -> Div {
-    div().size_full().opacity(DISABLED).child(el)
-}
-
 /// `.pref-card` in `.prefs-grid`: half the pane, two to a row, the last one alone keeping its half.
 fn cell(el: impl IntoElement) -> AnyElement {
     div().flex_grow(1.).flex_basis(relative(0.45)).max_w(relative(0.5)).min_w_0().child(el).into_any_element()
@@ -986,12 +950,23 @@ fn wide(el: impl IntoElement) -> AnyElement {
     div().w_full().flex_basis(relative(1.)).child(el).into_any_element()
 }
 
+/// A render dock slider that also takes the arrow keys, `step` of its range a press.
+pub(crate) fn key_slider(
+    t_: &Theme,
+    id: &'static str,
+    frac: f32,
+    step: f32,
+    set: reach::SetFrac,
+) -> Reached<Stateful<Div>> {
+    reach::slider(id, slider(t_, id, frac, Some(set.clone())), frac, step.max(0.01), set)
+}
+
 pub(crate) fn chip(
     t_: &Theme,
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     on: bool,
-) -> Transition<Stateful<Div>> {
+) -> Reached<Transition<Stateful<Div>>> {
     let (hover, edge, accent, wash, hot, dim) =
         (t_.hover_wash, t_.control_edge, t_.accent, t_.accent_wash, t_.accent_hot, t_.text_dim);
     let id = id.into();
@@ -1002,17 +977,19 @@ pub(crate) fn chip(
         .flex()
         .items_center()
         .rounded(px(R_LG))
+        .squircle()
         .border_1()
         .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
         .when(!on, |d| d.cursor_pointer())
         .child(label.into());
     // `.ui-segment`: background and colour on --t-fast, the hover wash only while not selected.
-    motion::hover(id, el, move |d, m| {
+    let el = motion::hover(id.clone(), el, move |d, m| {
         d.bg(mix(mix(Rgb::TRANSPARENT, hover, m.hover * (1. - m.on)), wash, m.on))
             .border_color(mix(edge, accent, m.on))
             .text_color(mix(dim, hot, m.on))
     })
-    .on(on)
+    .on(on);
+    reached(id, el)
 }
 
 /// A themed checkbox with its label, the whole row toggling it.
@@ -1021,13 +998,22 @@ pub(crate) fn checkbox(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     on: bool,
-) -> Stateful<Div> {
-    checkbox_with(t_, id.into(), label.into(), on)
+) -> Reached<Stateful<Div>> {
+    let id = id.into();
+    reached(id.clone(), checkbox_with(t_, id, label.into(), on).rounded(px(R_SM)).squircle())
 }
 
 fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool) -> Stateful<Div> {
     let (edge, accent, ink) = (t_.control_edge, t_.accent, t_.on_accent);
-    let mark = div().size(px(16.)).flex_none().flex().items_center().justify_center().rounded(px(R_SM)).border_1();
+    let mark = div()
+        .size(px(16.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(CHECK_R))
+        .squircle()
+        .border_1();
     // `.ui-checkbox-mark`: the fill on --t-fast, the tick fading in from 0.6 of its size.
     let mark = motion::toggle((id.clone(), "mark"), on, mark, move |d, m| {
         d.bg(mix(Rgb::TRANSPARENT, accent, m.on))
@@ -1044,56 +1030,6 @@ fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool) -> St
         .font_weight(W_MEDIUM)
         .child(mark)
         .child(label)
-}
-
-/// The denoiser, its quality and its guides, beside the numeric limits.
-fn denoise_cards(now: &limits::Limits, locked: bool, cx: &App) -> Vec<AnyElement> {
-    use fundacad_tracer::Engine;
-    let quality = denoise_quality(cx);
-    let engines = [Engine::Auto, Engine::Funda, Engine::Filter, Engine::Oidn];
-    let engines = engines.map(|e| (e, t(&format!("prefs.experimental.denoiser.{}", engine_id(e))))).to_vec();
-    // Four long labels overflow a segmented row and clip the last choice.
-    let engine = select("prefs-x-denoiser", engines, &now.denoiser, |e, _, cx| {
-        limits::set_denoiser(e);
-        cx.refresh_windows();
-    });
-    let qualities = Denoise::ALL.map(|q| (q, t(q.key())));
-    let quality = seg("prefs-x-denoise-quality", qualities, quality, |q, _, cx| edit_trace(cx, |p| p.denoise = q));
-    let guides = [(true, t("prefs.experimental.denoiseGuides.on")), (false, t("prefs.experimental.denoiseGuides.off"))];
-    let guides = seg("prefs-x-denoise-guides", guides, now.denoise_guides, |on, _, cx| {
-        limits::set_guides(on);
-        cx.refresh_windows();
-    });
-    let card = |id: &'static str, key: &str, control: AnyElement| {
-        let c = PrefsCard::new(id, t(&format!("prefs.experimental.{key}.title")))
-            .control(control)
-            .hint(t(&format!("prefs.experimental.{key}.hint")));
-        if locked {
-            cell(off(c))
-        } else {
-            cell(c)
-        }
-    };
-    vec![
-        card("pc-x-denoiser", "denoiser", engine),
-        card("pc-x-denoise-quality", "denoiseQuality", quality.into_any_element()),
-        card("pc-x-denoise-guides", "denoiseGuides", guides.into_any_element()),
-    ]
-}
-
-fn denoise_quality(cx: &App) -> Denoise {
-    crate::files::current(cx)
-        .map(|f| f.read(cx).viewport().read(cx).display().trace.denoise)
-        .unwrap_or_else(|| TracePrefs::load().denoise)
-}
-
-fn engine_id(e: fundacad_tracer::Engine) -> &'static str {
-    match e {
-        fundacad_tracer::Engine::Auto => "auto",
-        fundacad_tracer::Engine::Filter => "filter",
-        fundacad_tracer::Engine::Oidn => "oidn",
-        fundacad_tracer::Engine::Funda => "funda",
-    }
 }
 
 /// Changes the render preferences the tracer backs on the open viewport, which saves them.

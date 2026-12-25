@@ -15,7 +15,24 @@ const BAND: usize = 256;
 const SIGMA: f32 = 4.0;
 const FIREFLY: f32 = 6.0;
 
+/// How the passes keep a pixel, before funda.wgsl. The half floats hold the spread, a variance runs out of their range.
+const FULL: &str = "
+alias Px = vec4f;
+fn px(v: vec4f) -> Px { return v; }
+fn src_at(i: u32) -> vec4f { return src[i]; }
+";
+const HALF: &str = "enable f16;
+alias Px = vec4<f16>;
+fn px(v: vec4f) -> Px { return Px(vec4f(clamp(v.rgb, vec3f(0.0), vec3f(65504.0)), min(sqrt(max(v.w, 0.0)), 65504.0))); }
+fn src_at(i: u32) -> vec4f { let v = vec4f(src[i]); return vec4f(v.rgb, v.w * v.w); }
+";
+
+pub(crate) fn source(half: bool) -> String {
+    format!("{}{}", if half { HALF } else { FULL }, include_str!("funda.wgsl"))
+}
+
 pub struct Gpu {
+    half: bool,
     device: wgpu::Device,
     queue: wgpu::Queue,
     bgl: wgpu::BindGroupLayout,
@@ -66,9 +83,11 @@ impl Gpu {
                 buf(6, wgpu::BufferBindingType::Storage { read_only: false }, false),
             ],
         });
-        let src = include_str!("funda.wgsl");
-        let pipe = |entry: &str| pipeline_at(device, &bgl, src, &format!("tracer-funda-{entry}"), entry);
+        let half = device.features().contains(wgpu::Features::SHADER_F16);
+        let src = source(half);
+        let pipe = |entry: &str| pipeline_at(device, &bgl, &src, &format!("tracer-funda-{entry}"), entry);
         let gpu = Gpu {
+            half,
             prep: pipe("prep"),
             firefly: pipe("firefly"),
             atrous: pipe("atrous"),
@@ -106,27 +125,28 @@ impl Gpu {
         let mut col = Vec::with_capacity(n * 4);
         let mut g0 = Vec::with_capacity(n * 4);
         let mut g1 = Vec::with_capacity(n * 4);
+        let mut g1_half: Vec<u16> = Vec::new();
         let mut g2 = Vec::with_capacity(n * 4);
         for i in 0..n {
             let s = surface[i];
             col.extend([input.color[i * 3], input.color[i * 3 + 1], input.color[i * 3 + 2], s[3]]);
             g0.extend([input.albedo[i * 3], input.albedo[i * 3 + 1], input.albedo[i * 3 + 2], input.depth[i]]);
-            g1.extend([input.normal[i * 3], input.normal[i * 3 + 1], input.normal[i * 3 + 2], 0.0]);
+            let nrm = [input.normal[i * 3], input.normal[i * 3 + 1], input.normal[i * 3 + 2], 0.0];
+            if self.half {
+                g1_half.extend(nrm.map(to_half));
+            } else {
+                g1.extend(nrm);
+            }
             g2.extend([s[0], s[1], s[2], 0.0]);
         }
         let usage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
-        let up = |data: &[f32]| {
-            let b = d.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("tracer-funda-in"),
-                size: (data.len() * 4) as u64,
-                usage,
-                mapped_at_creation: false,
-            });
-            self.queue.write_buffer(&b, 0, crate::gpu::bytes(data));
-            b
+        let up = |data: &[u8]| crate::gpu::buffer(d, &self.queue, data, usage);
+        let (col, g0, g1, g2) = {
+            use crate::gpu::bytes;
+            let g1 = if self.half { up(bytes(&g1_half)) } else { up(bytes(&g1)) };
+            (up(bytes(&col)), up(bytes(&g0)), g1, up(bytes(&g2)))
         };
-        let (col, g0, g1, g2) = (up(&col), up(&g0), up(&g1), up(&g2));
-        let size = (n * 16) as u64;
+        let size = (n * if self.half { 8 } else { 16 }) as u64;
         let ping = |label| {
             d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -252,12 +272,40 @@ impl Gpu {
             let raw = staging.slice(..).get_mapped_range().map_err(|e| e.to_string())?.to_vec();
             staging.unmap();
             let mut out = Vec::with_capacity(n * 3);
+            if self.half {
+                for px in raw.chunks_exact(8) {
+                    let f = |k: usize| from_half(u16::from_le_bytes([px[k * 2], px[k * 2 + 1]]));
+                    out.extend([f(0), f(1), f(2)]);
+                }
+                return Ok(out);
+            }
             for px in raw.chunks_exact(16) {
                 let f = |k: usize| f32::from_le_bytes(px[k * 4..k * 4 + 4].try_into().unwrap());
                 out.extend([f(0), f(1), f(2)]);
             }
             Ok(out)
         }
+    }
+}
+
+/// The nearest half of a value a normal's axis can take, up to 1 either way.
+fn to_half(v: f32) -> u16 {
+    let sign = if v < 0.0 { 0x8000 } else { 0 };
+    let a = v.abs().min(1.0);
+    if a < 1.0 / 16384.0 {
+        return sign | (a * 16_777_216.0).round() as u16;
+    }
+    let bits = a.to_bits() + 0x1000;
+    sign | ((bits >> 13) - (112 << 10)) as u16
+}
+
+fn from_half(h: u16) -> f32 {
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let (e, m) = ((h >> 10 & 31) as u32, (h & 1023) as u32);
+    sign * match e {
+        0 => m as f32 / 16_777_216.0,
+        31 => f32::INFINITY,
+        _ => f32::from_bits((e + 112) << 23 | m << 13),
     }
 }
 
@@ -288,3 +336,7 @@ impl Scope {
 fn entry(binding: u32, b: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }
 }
+
+#[cfg(test)]
+#[path = "funda_tests.rs"]
+mod tests;

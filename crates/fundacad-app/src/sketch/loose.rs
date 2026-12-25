@@ -115,10 +115,7 @@ pub fn polyline(x: &Entity) -> Option<Vec<DVec2>> {
         })
         .or_else(|| super::regions::path(x))
         .or_else(|| match x {
-            Entity::Spline { points, .. } => {
-                Some(super::draw::spline_polyline(&points.iter().map(|p| DVec2::new(p.x, p.y)).collect::<Vec<_>>()))
-            }
-            Entity::Bspline { .. } => super::curves::pick_path(x),
+            Entity::Spline { .. } | Entity::Bspline { .. } => super::curves::pick_path(x),
             _ => None,
         })
 }

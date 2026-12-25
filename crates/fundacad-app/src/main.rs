@@ -53,6 +53,11 @@ fn main() -> std::process::ExitCode {
     if let Some(code) = files::thumbnail::dispatch() {
         return code;
     }
+    #[cfg(not(feature = "shot"))]
+    if std::env::var_os("FUNDA_SHOT").is_some() {
+        eprintln!("FUNDA_SHOT needs a build with --features shot");
+        return std::process::ExitCode::from(2);
+    }
     app();
     std::process::ExitCode::SUCCESS
 }
@@ -84,6 +89,7 @@ fn app() {
     });
     application.run(move |cx| {
         gpui_kit::init(cx);
+        ui::reach::init(cx);
         // FC1 draws grayscale text in WebView2, ClearType subpixel text leaves red and blue fringes on the dark UI.
         cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
         settings::init(cx);
@@ -100,6 +106,9 @@ fn app() {
         overlay::init(cx);
         prefs::install(cx);
         commands::bind(cx);
+        if cfg!(target_os = "macos") {
+            shell::mac_menu::install(cx);
+        }
         diag::init(cx);
         home::init(cx, home::welcome::shows_at_launch(path.is_some(), home::welcome::on_startup()));
         files::set_startup(cx, path);

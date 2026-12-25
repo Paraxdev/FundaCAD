@@ -1,7 +1,7 @@
 # Stress samples
 
 Two small synthetic parts with a stress study already saved in the file, so the
-Stress panel opens set up and needs only Run. Both were modelled over MCP from
+Stress panel opens set up and needs only Run. Both were modeled over MCP from
 named parameters. Every supported or loaded face is a selector from `inspect`,
 except the lever's pin hole, which is given by a point on its surface
 (`by: "nearest"`, point (-4, 0, 5)). The hole is one face that wraps all the

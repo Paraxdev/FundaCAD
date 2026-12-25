@@ -402,6 +402,15 @@ impl Viewport {
         cx.notify();
     }
 
+    /// Drops an open box, leaving the selection as it was. False with none open.
+    pub(super) fn area_cancel(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.picking.area.take().is_some();
+        if open {
+            cx.notify();
+        }
+        open
+    }
+
     /// The release keeps what the box showed, as one selection change.
     pub(super) fn area_end(&mut self, cx: &mut Context<Self>) {
         if let Some(d) = self.picking.area.take() {

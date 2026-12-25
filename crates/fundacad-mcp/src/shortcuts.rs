@@ -207,7 +207,7 @@ fn corners(sid: &str, e: &mut Map<String, Value>) -> Result<Option<String>, Stri
     if e.get("angle").is_some_and(|a| a.as_f64() != Some(0.0)) {
         return Err(format!(
             "{sid}: corners make a rectangle square to the sketch axes. For a turned one give width, height, \
-             x, y (its centre) and angle"
+             x, y (its center) and angle"
         ));
     }
     let num = |k: &str| -> Result<(f64, f64), String> {
@@ -216,7 +216,7 @@ fn corners(sid: &str, e: &mut Map<String, Value>) -> Result<Option<String>, Stri
             (Some(x), Some(y)) => Ok((x, y)),
             _ => Err(format!(
                 "{sid}: corners have to be numbers. To size a rectangle by parameters, write it as width, \
-                 height and x, y (its centre)"
+                 height and x, y (its center)"
             )),
         }
     };
@@ -241,7 +241,7 @@ fn corners(sid: &str, e: &mut Map<String, Value>) -> Result<Option<String>, Stri
     e.insert("y".into(), json!(r((a.1 + b.1) / 2.0)));
     let id = e.get("id").and_then(Value::as_str).unwrap_or("rectangle");
     Ok(Some(format!(
-        "{id} from corners became {} x {} centred at ({}, {})",
+        "{id} from corners became {} x {} centered at ({}, {})",
         crate::describe::g_format(r(w)),
         crate::describe::g_format(r(h)),
         crate::describe::g_format(r((a.0 + b.0) / 2.0)),

@@ -1,15 +1,21 @@
-//! Press/Pull's Ctrl-click, as pressPullTool.ts: another face on the same body joins the push at the one distance.
+//! The face tools' Ctrl-click, as pressPullTool.ts and faceOffsetTool.ts: another face joins at the one value.
 
 #[cfg(test)]
 #[path = "push_faces_tests.rs"]
 mod tests;
 
+use std::sync::Arc;
+
+use fundacad_client::Body;
 use glam::Vec3;
 use gpui::Context;
-use serde_json::Value;
+use serde_json::{json, Value};
 
+use super::gizmo::{draft_delta, draft_lever, push_key};
+use super::resolve::closest_on_triangle;
 use super::Viewport;
-use crate::selection::Pick;
+use crate::i18n;
+use crate::selection::{Pick, PickKind};
 use crate::tools;
 
 /// How far off a pushed face's plane, in mm, a click still counts as on that face.
@@ -50,12 +56,198 @@ pub fn ctrl_push(f: &Value, face: Option<&Pick>) -> Option<Option<Value>> {
     Some(face.and_then(|p| with_face(f, p)))
 }
 
+const FACE_TOOLS: [&str; 4] = ["shell", "draft", "offsetFace", "thicken"];
+
+/// How far off a face of the model before the preview, in mm, a click still counts as on it, past the difference
+/// between two meshes of one curved face.
+const ON_MODEL: f32 = 0.02;
+
+fn face_tool(f: &Value) -> Option<&str> {
+    f.get("type").and_then(Value::as_str).filter(|t| FACE_TOOLS.contains(t))
+}
+
+/// Whether the armed pick is a face tool's first.
+pub(super) fn awaits_first(r: &tools::run::Run, d: &tools::Doc) -> bool {
+    r.arm.is_some_and(|a| a.field == "faces" && a.kind == PickKind::Face)
+        && tools::feature(d, &r.feature).is_some_and(|f| face_tool(f).is_some() && tools::empty(f, "faces"))
+}
+
+/// As faceOffsetTool.ts takeFaces, the first face ends the pick, so the preview and its arrow show. The feature takes
+/// the body and the pull axis its starter would read off a face picked before it.
+pub(super) fn first_face_picked(r: &mut tools::run::Run, d: &mut tools::Doc, face: &Pick) {
+    let Some(mut f) = tools::feature(d, &r.feature).filter(|f| !tools::empty(f, "faces")).cloned() else { return };
+    if let Pick::Face { body, normal, .. } = face {
+        match face_tool(&f) {
+            Some("offsetFace" | "thicken") => f["body"] = json!(body),
+            Some("draft") => f["axis"] = json!(tools::pull_axis(*normal)),
+            _ => {}
+        }
+    }
+    // The feature is there, it was just read.
+    let _ = tools::replace(d, &r.feature, f);
+    r.set_arm(d, None);
+}
+
+struct Tri {
+    face: u32,
+    corners: [Vec3; 3],
+    normal: Vec3,
+}
+
+fn triangles(b: &Body) -> impl Iterator<Item = Tri> + '_ {
+    let at = |i: u32| b.positions.get(i as usize * 3..i as usize * 3 + 3).map(Vec3::from_slice);
+    b.indices.chunks_exact(3).zip(&b.face_ids).filter_map(move |(t, face)| {
+        let [p, q, r] = [at(t[0])?, at(t[1])?, at(t[2])?];
+        Some(Tri { face: *face, corners: [p, q, r], normal: (q - p).cross(r - p).try_normalize()? })
+    })
+}
+
+fn nearest(b: &Body, p: Vec3) -> Option<(Tri, f32)> {
+    let off = |t: &Tri| closest_on_triangle(p, t.corners[0], t.corners[1], t.corners[2]).distance(p);
+    triangles(b).map(|t| (off(&t), t)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(d, t)| (t, d))
+}
+
+fn point_of(s: &Value) -> Option<Vec3> {
+    let a: Vec<f32> = s.get("point")?.as_array()?.iter().filter_map(Value::as_f64).map(|c| c as f32).collect();
+    (a.len() == 3).then(|| Vec3::from_slice(&a))
+}
+
+/// The outward normal the face `selector` means has on `model`.
+pub(super) fn normal_before(model: &[Arc<Body>], selector: &Value) -> Option<Vec3> {
+    let id = selector.get("body")?.as_str()?;
+    nearest(model.iter().find(|b| b.id == id)?, point_of(selector)?).map(|(t, _)| t.normal)
+}
+
+/// How far the preview of `f` moved a picked face of `b` along its normal, at the height of `p`.
+fn moved(f: &Value, b: &Body, p: Vec3) -> f32 {
+    let num = |k: &str| f.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+    match face_tool(f) {
+        Some("shell") | None => 0.0,
+        Some("draft") => {
+            let low = b.positions.chunks_exact(3).map(Vec3::from_slice).reduce(Vec3::min).unwrap_or_default();
+            let axis = f.get("axis").and_then(Value::as_str).unwrap_or("Z");
+            draft_delta(num("angle"), draft_lever(p, low, axis)) as f32
+        }
+        // Grown both ways, the outer side is the one in sight.
+        Some("thicken") if f.get("symmetric").and_then(Value::as_bool) == Some(true) => num("thickness").abs() as f32,
+        _ => num(push_key(f)) as f32,
+    }
+}
+
+/// The face of `b`, the body before the preview of `f`, that a click at `p` on the preview means, `held` being the
+/// picked ones, and a point on it. None for a spot only the preview has.
+fn meant(f: &Value, b: &Body, held: &[u32], p: Vec3, n: Vec3) -> Option<(u32, Vec3)> {
+    let shell = face_tool(f) == Some("shell");
+    let slack = match shell {
+        true => ON_MODEL.min(f.get("thickness").and_then(Value::as_f64).map_or(ON_MODEL, |t| t.abs() as f32 * 0.5)),
+        false => ON_MODEL,
+    };
+    let by = moved(f, b, p);
+    let mut best: Option<(f32, u32, Vec3)> = None;
+    for t in triangles(b) {
+        let held = held.contains(&t.face);
+        // A drafted face leans up to 60 degrees off its old normal.
+        if t.normal.dot(n) < if held { 0.45 } else { 0.9 } {
+            continue;
+        }
+        let shifts = if held { &[0.0, by][..] } else { &[0.0][..] };
+        for q in shifts.iter().map(|s| p - t.normal * *s) {
+            if (q - t.corners[0]).dot(t.normal).abs() > slack {
+                continue;
+            }
+            let on = closest_on_triangle(q, t.corners[0], t.corners[1], t.corners[2]);
+            let off = on.distance(q);
+            if best.is_none_or(|(d, ..)| off < d) {
+                let inside = (t.corners[0] + t.corners[1] + t.corners[2]) / 3.0;
+                best = Some((off, t.face, if off <= slack { q } else { inside }));
+            }
+        }
+    }
+    match best {
+        Some((off, face, at)) if !shell || off <= slack => Some((face, at)),
+        _ if shell => None,
+        // The engine reads a pick on the model before the preview, so this is the face it would take.
+        _ => nearest(b, p).map(|(t, _)| (t.face, (t.corners[0] + t.corners[1] + t.corners[2]) / 3.0)),
+    }
+}
+
+/// What a Ctrl-click does to a running face tool.
+#[derive(Debug, PartialEq)]
+pub enum Tap {
+    Set(Value),
+    Say(&'static str),
+    Nothing,
+}
+
+/// A Ctrl-click on `face` of the preview of `f`, `before` the bodies without it: the face joins or, when picked
+/// already, leaves, never the last one. None when `f` is no Shell, Draft, Offset Face or Thicken.
+pub fn tap_face(f: &Value, before: &[Arc<Body>], face: Option<&Pick>) -> Option<Tap> {
+    let ty = face_tool(f)?;
+    let Some(Pick::Face { body, point, normal, face: shown }) = face else { return Some(Tap::Nothing) };
+    let stored: Vec<Value> = match f.get("faces") {
+        Some(Value::Array(a)) => a.clone(),
+        Some(Value::Null) | None => Vec::new(),
+        Some(one) => vec![one.clone()],
+    };
+    let named = |s: &Value| s.get("body").and_then(Value::as_str).map(str::to_owned);
+    let own = named(f).or_else(|| stored.first().and_then(named));
+    let find = |id: &str| before.iter().find(|b| b.id == id);
+    // A thickened face may stand on a body only the preview has.
+    let id = match find(body) {
+        None if ty != "shell" => own.clone().unwrap_or_else(|| body.clone()),
+        _ => body.clone(),
+    };
+    if ty != "shell" && own.as_ref().is_some_and(|o| *o != id) {
+        return Some(Tap::Say("tool.offsetFace.oneBody"));
+    }
+    let Some(b) = find(&id) else { return Some(Tap::Nothing) };
+    let on = |s: &Value| {
+        let here = named(s).or_else(|| own.clone()).is_none_or(|o| o == id);
+        point_of(s).filter(|_| here).and_then(|p| nearest(b, p)).map(|(t, _)| t.face)
+    };
+    let held: Vec<u32> = stored.iter().filter_map(on).collect();
+    let Some((hit, at)) = meant(f, b, &held, Vec3::from(*point), Vec3::from(*normal).normalize_or_zero()) else {
+        return Some(Tap::Say("tool.offsetFace.inside"));
+    };
+    let mut faces = stored;
+    if held.contains(&hit) {
+        faces.retain(|s| on(s) != Some(hit));
+        if faces.is_empty() {
+            return Some(Tap::Nothing);
+        }
+    } else {
+        faces.extend(Pick::Face { body: id.clone(), face: *shown, point: at.to_array(), normal: *normal }.selector());
+    }
+    let mut out = f.clone();
+    out["faces"] = Value::Array(faces);
+    Some(Tap::Set(out))
+}
+
 impl Viewport {
-    /// A Ctrl-click during a running Press/Pull is taken whatever it hits, so it never commits the push.
+    pub(super) fn takes_faces(&self) -> bool {
+        let f = self.running().and_then(|r| tools::feature(self.doc()?, &r.feature));
+        f.is_some_and(|f| face_tool(f).is_some() || ctrl_push(f, None).is_some())
+    }
+
+    /// A Ctrl-click during a running face tool is taken whatever it hits, so it never commits.
     pub(super) fn ctrl_push_face(&mut self, face: Option<&Pick>, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.running().filter(|r| r.arm.is_none()).map(|r| r.feature.clone()) else { return false };
         let Some(f) = self.doc().and_then(|d| tools::feature(d, &id)) else { return false };
-        let Some(next) = ctrl_push(f, face) else { return false };
+        if self.takes_faces() {
+            cx.emit(super::PopupPicked);
+        }
+        let next = match tap_face(f, self.before_model.as_deref().unwrap_or(&self.built), face) {
+            Some(Tap::Set(next)) => Some(next),
+            Some(Tap::Say(key)) => {
+                self.say(i18n::t(key), cx);
+                return true;
+            }
+            Some(Tap::Nothing) => return true,
+            None => match ctrl_push(f, face) {
+                Some(next) => next,
+                None => return false,
+            },
+        };
         if let Some(next) = next {
             self.push_rings_take(&next);
             if let Err(e) = self.edit(move |d| tools::replace(d, &id, next.clone()), cx) {

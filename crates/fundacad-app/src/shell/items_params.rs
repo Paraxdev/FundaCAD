@@ -1,20 +1,27 @@
 //! The Parameters section of the Items panel, FundaCAD 1's ExtraParameters ParametersSection.vue: a folder with the
 //! count of user parameters, a box for each plain number and an fx row for each one an expression drives.
 
+use std::collections::HashMap;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::Input;
 
 use super::Shell;
 use crate::i18n::{self, tr};
+use crate::inspector::Kind;
 use crate::items;
 use crate::plugins::extra_params::{self, model};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::{icon, icon_button, text};
 
 const KEY: &str = "Parameters";
 const FIELD: &str = "param:";
 const ROW: f32 = 33.;
+
+pub(super) fn is_param(key: &str) -> bool {
+    key.starts_with(FIELD)
+}
 
 /// Where the section goes among the Items rows: after the Origin folder and its planes, as FundaCAD 1 lists it.
 pub(super) fn insert_at(nodes: &[items::Node]) -> usize {
@@ -22,9 +29,14 @@ pub(super) fn insert_at(nodes: &[items::Node]) -> usize {
     nodes.iter().position(|n| n.depth == 0 && !BEFORE.contains(&n.k.as_str())).unwrap_or(nodes.len())
 }
 
+/// A value as its box shows it in a language that writes `mark`.
+pub(super) fn shown(value: f64, mark: char) -> String {
+    i18n::show_stored(&model::spell(value), mark)
+}
+
 /// The fx row's figure: four places at most, trailing zeros dropped, as `Number(v.toFixed(4))`.
 pub(super) fn fx_text(value: f64, unit: &str) -> String {
-    let v = model::spell((value * 1e4).round() / 1e4);
+    let v = shown((value * 1e4).round() / 1e4, i18n::decimal_mark());
     if unit.is_empty() {
         format!("fx {v}")
     } else {
@@ -85,10 +97,13 @@ impl Shell {
     }
 
     fn param_head(&self, t: &Theme, collapsed: bool, warn: bool, count: usize, cx: &mut Context<Self>) -> AnyElement {
-        let setup = icon_button(t, "params-setup", "properties", 22., 14., t.text_mute).on_click(|_, window, cx| {
-            cx.stop_propagation();
-            crate::commands::run("parameter-setup", window, cx);
-        });
+        let setup = icon_button(t, "params-setup", "properties", 22., 14., t.text_mute)
+            .debug_selector(|| "params-setup".into())
+            .tooltip(crate::ui::tooltip::text(i18n::t("extraParams.title.setup")))
+            .on_click(|_, window, cx| {
+                cx.stop_propagation();
+                crate::commands::run("parameter-setup", window, cx);
+            });
         div()
             .id("row-f:Parameters")
             .flex_none()
@@ -99,6 +114,7 @@ impl Shell {
             .pr(px(6.))
             .gap(px(8.))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .on_click(cx.listener(|this, _, _, cx| {
                 this.items.collapse.toggle(KEY);
                 cx.notify();
@@ -162,7 +178,16 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name_ink: Hsla = if r.problem.is_some() { t.error.into() } else { t.text_dim.into() };
-        let name = div().flex_none().w(relative(0.38)).min_w_0().truncate().text_color(name_ink).child(r.name.clone());
+        let name = div()
+            .id(SharedString::from(format!("param-name-{}", r.name)))
+            .debug_selector(|| format!("param-name-{}", r.name))
+            .flex_none()
+            .w(relative(0.38))
+            .min_w_0()
+            .truncate()
+            .text_color(name_ink)
+            .tooltip(crate::ui::tooltip::text(r.name.clone()))
+            .child(r.name.clone());
         let value: AnyElement = if !r.editable {
             div()
                 .flex_1()
@@ -178,23 +203,26 @@ impl Shell {
                 .into_any_element()
         } else {
             let key = format!("{FIELD}{}", r.name);
-            let shown = model::spell(r.value);
-            let input = self.field(&key, &shown, window, cx);
-            let focused = input.read(cx).focus_handle(cx).is_focused(window);
-            if !focused && input.read(cx).value() != shown {
-                input.update(cx, |i, cx| i.set_value(shown, window, cx));
-            }
+            let input = self.field(&key, &shown(r.value, i18n::decimal_mark()), window, cx);
+            let problem = self.inspector_problem(&key);
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(div().flex_1().min_w_0().child(Input::new(&input).text_size(px(FS_SMALL))))
+                .child(
+                    div().debug_selector(|| format!("param-box-{}", r.name)).flex_1().min_w_0().child(
+                        Input::new(&input)
+                            .text_size(px(FS_SMALL))
+                            .when(problem.is_some(), |i| i.border_color(t.error).focus_bordered(false)),
+                    ),
+                )
                 .when(!r.unit.is_empty(), |d| d.child(text(t, FS_SMALL).text_color(t.text_mute).child(r.unit)))
                 .into_any_element()
         };
-        text(t, FS_BODY)
+        let problem = self.inspector_problem(&format!("{FIELD}{}", r.name));
+        let row = text(t, FS_BODY)
             .flex_none()
             .h(px(ROW))
             .flex()
@@ -203,8 +231,16 @@ impl Shell {
             .pl(px(items::row_indent(depth)))
             .pr(px(8.))
             .child(name)
-            .child(value)
-            .into_any_element()
+            .child(value);
+        let Some(why) = problem else { return row.into_any_element() };
+        let why = text(t, FS_SMALL)
+            .debug_selector(|| "param-problem".into())
+            .pl(px(items::row_indent(depth)))
+            .pr(px(S_2))
+            .pb(px(S_1))
+            .text_color(t.error)
+            .child(why);
+        div().flex_none().flex().flex_col().child(row).child(why).into_any_element()
     }
 
     fn param_set(&mut self, name: String, value: f64, cx: &mut Context<Self>) {
@@ -218,21 +254,46 @@ impl Shell {
         }
     }
 
-    /// The boxes' texts, so a document change keeps them rather than dropping them as stale.
-    pub(super) fn param_texts(&self, cx: &App) -> Vec<(String, String)> {
-        if !crate::plugins::enabled(cx, extra_params::ID) {
-            return Vec::new();
+    /// Shows the values a document change made in their boxes. What was typed or refused stays while its own value is
+    /// the same: a click can change the document, or draw again, before the box it left hears its blur.
+    pub(super) fn sync_param_boxes(
+        &mut self,
+        was: &HashMap<String, String>,
+        now: &HashMap<String, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for (key, text) in now {
+            let Some(input) = self.fields.get(key).map(|f| f.input.clone()) else { continue };
+            let held = input.read(cx).value().to_string();
+            let old = was.get(key);
+            let typed = old != Some(&held);
+            if typed && (old == Some(text) || input.focus_handle(cx).is_focused(window)) {
+                continue;
+            }
+            self.forget_problem(key);
+            if held != *text {
+                input.update(cx, |i, cx| i.set_value(text.clone(), window, cx));
+            }
         }
-        let Some(doc) = self.source.as_ref() else { return Vec::new() };
+    }
+
+    /// The boxes' texts, so a document change keeps them rather than dropping them as stale.
+    pub(super) fn param_texts(&self, cx: &App) -> HashMap<String, String> {
+        if !crate::plugins::enabled(cx, extra_params::ID) {
+            return HashMap::new();
+        }
+        let Some(doc) = self.source.as_ref() else { return HashMap::new() };
+        let mark = i18n::decimal_mark();
         model::tune_groups(doc)
             .into_iter()
             .flat_map(|g| g.rows)
             .filter(|r| r.editable && r.control != model::Control::Toggle)
-            .map(|r| (format!("{FIELD}{}", r.name), model::spell(r.value)))
+            .map(|r| (format!("{FIELD}{}", r.name), shown(r.value, mark)))
             .collect()
     }
 
-    /// Sets what was typed in a parameter's box, or puts the value back when it is not a number.
+    /// Sets what was typed in a parameter's box, or keeps it with the reason it was refused.
     pub(super) fn param_commit(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(name) = key.strip_prefix(FIELD) else { return false };
         let Some(field) = self.fields.get(key) else { return true };
@@ -241,10 +302,21 @@ impl Shell {
         let Some(row) = model::tune_groups(&doc).into_iter().flat_map(|g| g.rows).find(|r| r.name == name) else {
             return true;
         };
-        match crate::document::parse_value(&typed) {
-            Some(v) if v != row.value => self.param_set(name.to_owned(), v, cx),
-            _ => {}
+        let kind = match row.unit {
+            "mm" => Kind::Length,
+            "°" => Kind::Angle,
+            _ => Kind::Count,
+        };
+        match crate::inspector::parse(kind, &typed) {
+            Ok(v) if v != row.value => self.param_set(name.to_owned(), v, cx),
+            Ok(_) => {}
+            Err(why) => {
+                self.set_problem(key, why);
+                cx.notify();
+                return true;
+            }
         }
+        self.forget_problem(key);
         let doc = self.viewport.read(cx).doc().cloned().unwrap_or_default();
         let now = model::tune_groups(&doc)
             .into_iter()
@@ -252,7 +324,7 @@ impl Shell {
             .find(|r| r.name == name)
             .map_or(row.value, |r| r.value);
         if let Some(f) = self.fields.get(key) {
-            f.input.update(cx, |i, cx| i.set_value(model::spell(now), window, cx));
+            f.input.update(cx, |i, cx| i.set_value(shown(now, i18n::decimal_mark()), window, cx));
         }
         true
     }

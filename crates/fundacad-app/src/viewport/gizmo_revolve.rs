@@ -5,31 +5,21 @@
 #[path = "gizmo_revolve_tests.rs"]
 mod tests;
 
-use glam::{DVec2, DVec3, Vec2, Vec3};
+use glam::{DVec2, DVec3, Vec2};
 use gpui::{rgb, Bounds, Context, CursorStyle, Hsla, Pixels, Point, Window};
 use serde_json::{json, Value};
 
-use super::drag::axis_travel;
+use super::axis_handles::{self as ax, rounded, write, Held, Ink, Part, ANGLE_STEP};
 use super::gizmo::feel;
-use super::screw::{self, clamp_drag_angle, clamp_drag_pitch, pitch_from_rise, rise_of, screw_path, unwrap_turn};
+use super::screw::{self, clamp_drag_angle, clamp_drag_pitch, pitch_from_rise, rise_of, screw_path};
 use super::Viewport;
 use crate::edgedrag as ed;
 use crate::sketch::{regions, Editor};
 use crate::tools::{self, Doc};
 
 const ARC_PX: f64 = 72.0;
-const ARC_GRAB_PX: f32 = 9.0;
 const ARC_SEGMENTS: usize = 20;
-const ANGLE_STEP: f64 = 15.0;
 const FINE_ANGLE: f64 = 1.0;
-/// Under this a ray runs too close along the arc's plane to read a turn, the move rings' rule.
-const EDGE_ON: f64 = 0.1;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Part {
-    Pitch,
-    Angle,
-}
 
 #[derive(Default)]
 pub(super) struct Handles {
@@ -43,23 +33,10 @@ struct Grab {
     min_pitch: f64,
     /// The value last written, pitch or angle.
     last: f64,
-    drag: Drag,
-}
-
-enum Drag {
-    /// Measured along the line through the sweep end, held still while the arrow is held.
-    Pitch { rise: f64, proj: f64, end: Vec3, dir: Vec3, angle: f64 },
-    /// Read on the plane square to the axis through `base`, from the turn at the press.
-    Angle { base: DVec3, dir: DVec3, zero: DVec3, from: f64, turn: f64, angle: f64, pitch: f64 },
-}
-
-impl Grab {
-    fn part(&self) -> Part {
-        match self.drag {
-            Drag::Pitch { .. } => Part::Pitch,
-            Drag::Angle { .. } => Part::Angle,
-        }
-    }
+    /// The angle and pitch at the press.
+    angle: f64,
+    pitch: f64,
+    held: Held,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,21 +78,9 @@ pub(super) fn frame_of(f: &Value, profile: DVec3) -> Option<Frame> {
     Some(Frame { origin, at: profile, dir, angle, pitch, end, arrow })
 }
 
-fn rounded(v: f64) -> f64 {
-    (v * 1e6).round() / 1e6
-}
-
 /// Pitch 0 removes the key, so a revolve dragged back flat reads as one never given a pitch.
 pub(super) fn with_pitch(f: &Value, pitch: f64) -> Value {
-    let mut f = f.clone();
-    let Some(o) = f.as_object_mut() else { return f };
-    let pitch = rounded(pitch);
-    if pitch == 0.0 {
-        o.remove("pitch");
-    } else {
-        o.insert("pitch".into(), json!(pitch));
-    }
-    f
+    ax::with_value(f, "pitch", pitch)
 }
 
 pub(super) fn with_angle(f: &Value, deg: f64) -> Value {
@@ -124,37 +89,6 @@ pub(super) fn with_angle(f: &Value, deg: f64) -> Value {
         o.insert("angle".into(), json!(rounded(deg)));
     }
     f
-}
-
-fn segment_distance(a: Vec2, b: Vec2, p: Vec2) -> f32 {
-    let ab = b - a;
-    let t = if ab.length_squared() > 0.0 { ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
-    p.distance(a + ab * t)
-}
-
-/// Whether `at` lies within ARC_GRAB_PX of the arc drawn through `arc`, in screen pixels.
-pub(super) fn arc_hit(arc: &[Vec2], at: Vec2) -> bool {
-    arc.windows(2).any(|w| segment_distance(w[0], w[1], at) <= ARC_GRAB_PX)
-}
-
-/// Degrees round `dir` from `zero` to where the ray from `eye` meets the plane through `base` square to `dir`. None
-/// edge on, behind the eye, or on the axis.
-pub(super) fn cursor_turn(base: DVec3, dir: DVec3, zero: DVec3, eye: DVec3, ray: DVec3) -> Option<f64> {
-    let (dir, ray) = (dir.try_normalize()?, ray.try_normalize()?);
-    let across = ray.dot(dir);
-    if across.abs() < EDGE_ON {
-        return None;
-    }
-    let t = (base - eye).dot(dir) / across;
-    if t <= 0.0 {
-        return None;
-    }
-    let v = eye + ray * t - base;
-    let v = v - dir * v.dot(dir);
-    if v.length() < 1e-9 {
-        return None;
-    }
-    Some(dir.dot(zero.cross(v)).atan2(zero.dot(v)).to_degrees())
 }
 
 fn point(v: &Value) -> Option<DVec3> {
@@ -190,17 +124,6 @@ pub(super) fn min_pitch(doc: &Doc, f: &Value, dir: DVec3) -> f64 {
     screw::axial_extent(&loops, dir)
 }
 
-pub(super) fn write(d: &mut Doc, id: &str, edit: impl FnOnce(&Value) -> Value) -> Result<(), String> {
-    let at = tools::index_of(d, id).ok_or("the tool's feature is gone")?;
-    let list = d.get_mut("features").and_then(Value::as_array_mut).ok_or("the document has no features")?;
-    list[at] = edit(&list[at]);
-    Ok(())
-}
-
-fn flat(p: Point<Pixels>) -> Vec2 {
-    Vec2::new(p.x.as_f32(), p.y.as_f32())
-}
-
 impl Viewport {
     fn ours_revolve(&self) -> bool {
         self.tool.as_ref().is_some_and(|t| t.feature == self.revolve.feature)
@@ -221,57 +144,29 @@ impl Viewport {
         frame_of(f, profile_point(doc, f)?)
     }
 
-    /// World points to window pixels, None when any of them does not project.
-    fn revolve_screen(&self, pts: &[DVec3]) -> Option<Vec<Vec2>> {
-        pts.iter().map(|p| self.to_screen(p.as_vec3()).map(flat)).collect()
-    }
-
     /// A fixed screen length on round from the sweep's end, the way the sweep turns.
     fn revolve_arc(&self, f: &Frame) -> Option<Vec<Vec2>> {
         let span = screw::arc_span_deg(f.zero().length(), self.mm_per_px(f.end.as_vec3()), ARC_PX);
         let span = if f.angle < 0.0 { -span } else { span };
         let pts = screw::sweep_arc(f.at, (f.origin, f.dir), f.angle, f.pitch, span, ARC_SEGMENTS);
-        self.revolve_screen(&pts).filter(|a| a.len() >= 2)
+        self.axis_screen(pts.iter().map(|p| p.as_vec3()))
     }
 
     fn revolve_part(&self, f: &Frame, position: Point<Pixels>) -> Option<Part> {
-        let reach = self.handle_reach(f.end.as_vec3(), f.arrow.as_vec3(), self.local(position));
-        if reach.is_some_and(|r| r <= 0.0) {
-            return Some(Part::Pitch);
+        self.axis_part(Some((f.end.as_vec3(), f.arrow.as_vec3())), self.revolve_arc(f).as_deref(), position)
+    }
+
+    fn revolve_grab(&self, f: &Frame, part: Part, position: Point<Pixels>) -> Option<Held> {
+        match part {
+            Part::Arrow => self.arrow_grab(f.end.as_vec3(), f.dir.as_vec3(), position),
+            Part::Arc => self.arc_grab(f.base(), f.dir, f.zero(), position),
         }
-        self.revolve_arc(f).filter(|a| arc_hit(a, flat(position))).map(|_| Part::Angle)
-    }
-
-    fn revolve_travel(&self, end: Vec3, dir: Vec3, position: Point<Pixels>) -> Option<f64> {
-        let (origin, ray) = self.ray_at(position);
-        axis_travel(end, dir, origin, ray).map(f64::from)
-    }
-
-    fn revolve_turn(&self, base: DVec3, dir: DVec3, zero: DVec3, position: Point<Pixels>) -> Option<f64> {
-        let (eye, ray) = self.ray_at(position);
-        cursor_turn(base, dir, zero, eye.as_dvec3(), ray.as_dvec3())
-    }
-
-    fn revolve_grab(&self, f: &Frame, part: Part, position: Point<Pixels>) -> Option<Drag> {
-        Some(match part {
-            Part::Pitch => {
-                let (end, dir) = (f.end.as_vec3(), f.dir.as_vec3());
-                let proj = self.revolve_travel(end, dir, position)?;
-                Drag::Pitch { rise: rise_of(f.angle, f.pitch), proj, end, dir, angle: f.angle }
-            }
-            Part::Angle => {
-                let (base, zero) = (f.base(), f.zero());
-                let turn = self.revolve_turn(base, f.dir, zero, position)?;
-                Drag::Angle { base, dir: f.dir, zero, from: turn, turn, angle: f.angle, pitch: f.pitch }
-            }
-        })
     }
 
     pub(super) fn revolve_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         let Some(f) = self.revolve_frame() else { return false };
         let Some(part) = self.revolve_part(&f, position) else { return false };
-        // Edge on, the arc reads no turn, so the press is left to the orbit.
-        let Some(drag) = self.revolve_grab(&f, part, position) else { return false };
+        let Some(held) = self.revolve_grab(&f, part, position) else { return false };
         let Some(tool) = self.tool.as_ref() else { return false };
         let id = tool.feature.clone();
         let armed = tool.arm.is_some();
@@ -279,8 +174,9 @@ impl Viewport {
         if armed {
             self.set_arm(None, cx);
         }
-        let last = if part == Part::Pitch { f.pitch } else { f.angle };
-        self.revolve = Handles { feature: id, grab: Some(Grab { min_pitch, last, drag }), hot: Some(part) };
+        let last = if part == Part::Arrow { f.pitch } else { f.angle };
+        let grab = Grab { min_pitch, last, angle: f.angle, pitch: f.pitch, held };
+        self.revolve = Handles { feature: id, grab: Some(grab), hot: Some(part) };
         self.hover = None;
         cx.notify();
         true
@@ -296,31 +192,28 @@ impl Viewport {
             }
             return false;
         };
-        let min_pitch = g.min_pitch;
-        let value = match g.drag {
-            Drag::Pitch { rise, proj: from, end, dir, angle } => {
-                let Some(proj) = self.revolve_travel(end, dir, position) else { return true };
-                let Some(pitch) = pitch_from_rise(rise + proj - from, angle) else { return true };
-                let pitch = ed::snap(pitch, ed::snap_step(self.mm_per_px(end), fine));
+        let Grab { min_pitch, angle, pitch, held, .. } = *g;
+        let Some((delta, now)) = self.axis_delta(held, position) else { return true };
+        if let Some(g) = self.revolve.grab.as_mut() {
+            g.held = now;
+        }
+        let value = match held {
+            Held::Arrow { root, .. } => {
+                let Some(pitch) = pitch_from_rise(rise_of(angle, pitch) + delta, angle) else { return true };
+                let pitch = ed::snap(pitch, ed::snap_step(self.mm_per_px(root), fine));
                 clamp_drag_pitch(pitch, min_pitch, angle)
             }
-            Drag::Angle { base, dir, zero, from, turn, angle, pitch } => {
-                let Some(now) = self.revolve_turn(base, dir, zero, position) else { return true };
-                let turn = unwrap_turn(turn, now);
-                if let Some(Grab { drag: Drag::Angle { turn: held, .. }, .. }) = self.revolve.grab.as_mut() {
-                    *held = turn;
-                }
+            Held::Arc { .. } => {
                 let step = if fine { FINE_ANGLE } else { ANGLE_STEP };
-                clamp_drag_angle(ed::snap(angle + turn - from, step), pitch, min_pitch)
+                clamp_drag_angle(ed::snap(angle + delta, step), pitch, min_pitch)
             }
         };
         let Some(g) = self.revolve.grab.as_mut().filter(|g| g.last != value) else { return true };
         g.last = value;
-        let part = g.part();
         let written = self.run_edit(
-            |r, d| match part {
-                Part::Pitch => write(d, &r.feature, |f| with_pitch(f, value)),
-                Part::Angle => write(d, &r.feature, |f| with_angle(f, value)),
+            |r, d| match held.part() {
+                Part::Arrow => write(d, &r.feature, |f| with_pitch(f, value)),
+                Part::Arc => write(d, &r.feature, |f| with_angle(f, value)),
             },
             cx,
         );
@@ -344,44 +237,28 @@ impl Viewport {
 
     fn revolve_lit(&self) -> Option<Part> {
         match self.revolve.grab.as_ref().filter(|_| self.ours_revolve()) {
-            Some(g) => Some(g.part()),
+            Some(g) => Some(g.held.part()),
             None => self.revolve.hot,
         }
     }
 
     pub(super) fn revolve_cursor(&self) -> Option<CursorStyle> {
-        match (self.revolve_held(), self.revolve.hot.is_some() && self.revolve_frame().is_some()) {
-            (true, _) => Some(CursorStyle::ClosedHand),
-            (false, true) => Some(CursorStyle::OpenHand),
-            _ => None,
-        }
+        ax::cursor(self.revolve_held(), self.revolve.hot.is_some() && self.revolve_frame().is_some())
     }
 
     /// The arrow and the arc, lit while hovered or held and in `cut` while the build refuses the revolve. A held
     /// handle dashes a climbing sweep's helix, so the coil reads before a slow build lands.
     pub(super) fn paint_revolve(&self, bounds: Bounds<Pixels>, [idle, hot, cut, bg]: [Hsla; 4], window: &mut Window) {
         let Some(f) = self.revolve_frame() else { return };
-        let id = self.tool.as_ref().map(|t| t.feature.as_str()).unwrap_or_default();
-        let refused = self.issues.iter().any(|i| i.feature_id == id && !i.warning);
-        let lit = self.revolve_lit();
-        let color = |part| match (refused, lit == Some(part)) {
-            (true, _) => cut,
-            (false, true) => hot,
-            (false, false) => idle,
-        };
         if self.revolve_held() && f.pitch != 0.0 {
             let path = screw_path(f.at, (f.origin, f.dir), f.angle, f.pitch, screw::helix_segments(f.angle));
-            if let Some(line) = self.revolve_screen(&path) {
+            if let Some(line) = self.axis_screen(path.iter().map(|p| p.as_vec3())) {
                 let white = Hsla::from(rgb(0xffffff)).opacity(feel::TAPER_GUIDE_OPACITY);
                 super::gizmo::shape(window, &line, Some((1.0, feel::TAPER_GUIDE_DASH)), white);
             }
         }
-        if let Some(arc) = self.revolve_arc(&f) {
-            super::gizmo::paint_taper_arc(window, &arc, color(Part::Angle));
-        }
-        let end = f.end.as_vec3();
-        let Some((a, k)) = self.handle_px(end, f.arrow.as_vec3()) else { return };
-        let o = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
-        super::gizmo::drag_handle(window, a + o, k + o, self.handle_scale(end), color(Part::Pitch), bg);
+        let ink = Ink { idle, hot, cut, bg, lit: self.revolve_lit(), refused: self.tool_refused() };
+        let arrow = Some((f.end.as_vec3(), f.arrow.as_vec3()));
+        self.paint_axis_handles(bounds, arrow, self.revolve_arc(&f).as_deref(), ink, window);
     }
 }

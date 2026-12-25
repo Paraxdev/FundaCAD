@@ -14,7 +14,7 @@ The handles:
 2. Squares slide in a plane.
 3. Rings turn the body.
 4. Cubes resize it.
-5. The centre moves the point the other handles act about.
+5. The center moves the point the other handles act about.
 
 To type an exact value, click an arrow, a ring or a cube first, then type it in Move, Angle or Scale in the box.
 

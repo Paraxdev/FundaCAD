@@ -22,7 +22,7 @@ use crate::settings;
 use crate::theme::{self, custom, Contrast, Theme};
 use crate::viewport::look::Tangent;
 
-pub(crate) use view::{checkbox, chip, row};
+pub(crate) use view::{checkbox, chip, key_slider, row};
 pub use view::{open_at, view, Page};
 
 pub const SIZES: [u32; 8] = [80, 90, 100, 110, 125, 150, 175, 200];
@@ -258,6 +258,13 @@ pub fn install(cx: &mut App) {
     icons::apply_stored();
     tangent().set();
     register(cx, "preferences", Label::Command("command.preferences"), Group::Edit, view::open);
+    register(
+        cx,
+        "accessibility-settings",
+        Label::Command("command.accessibilitySettings"),
+        Group::Edit,
+        |window, cx| view::open_at(Page::Access, window, cx),
+    );
     register(cx, "shortcut-help", Label::Command("command.shortcutHelp"), Group::Help, shortcuts::toggle);
     #[cfg(feature = "shot")]
     for page in Page::ALL {

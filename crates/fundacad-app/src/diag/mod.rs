@@ -19,9 +19,8 @@ use crate::commands::{register, Group, Run};
 use crate::i18n::{self, Label};
 use crate::overlay::{self, Toast};
 use crate::shell::modal::{button, modal, note};
-use crate::theme::{
-    ActiveTheme as _, Theme, FS_BODY, FS_MICRO, FS_SMALL, MONO_FONT, R_MD, R_SM, S_1, S_2, S_3, W_SEMIBOLD,
-};
+use crate::theme::{ActiveTheme as _, Theme, FS_BODY, FS_MICRO, FS_SMALL, MONO_FONT, R_MD, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::ui::controls::CHECK_R;
 use crate::ui::{icon_button, solid_card, text};
 
 /// FundaCAD 1's LOG_TAIL.
@@ -138,6 +137,11 @@ pub fn open_console(cx: &mut App) {
     }
 }
 
+#[cfg(test)]
+pub fn console_open(cx: &App) -> bool {
+    view(cx).is_some_and(|d| d.read(cx).console)
+}
+
 /// Drawn by the shell over everything but the toasts.
 pub fn view(cx: &App) -> Option<Entity<Diag>> {
     cx.try_global::<Handle>().map(|h| h.0.clone())
@@ -231,7 +235,7 @@ impl Diag {
         cx.write_to_clipboard(ClipboardItem::new_string(built.text));
         cx.open_url(&link.url);
         let message = if link.report_in { i18n::t("diag.reportOpened") } else { i18n::t("diag.reportTooLong") };
-        overlay::toast(cx, Toast::info(message));
+        overlay::toast(cx, Toast::info(message).lasting(std::time::Duration::from_secs(15)));
         self.close_report(cx);
     }
 
@@ -267,6 +271,7 @@ impl Diag {
                     .overflow_y_scroll()
                     .p(px(S_2))
                     .rounded(px(R_MD))
+                    .squircle()
                     .bg(t.raised)
                     .font_family(MONO_FONT)
                     .text_size(px(FS_MICRO))
@@ -298,7 +303,8 @@ impl Diag {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(R_SM))
+            .rounded(px(CHECK_R))
+            .squircle()
             .border_1()
             .border_color(if on { t.accent } else { t.control_edge })
             .when(on, |d| d.bg(t.accent).text_color(t.on_accent).text_size(px(FS_MICRO)).child("\u{2713}"));

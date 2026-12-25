@@ -129,7 +129,7 @@ pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
 
 /// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply", and the clean
 /// click off the handles that ends moveTool.ts, planeOffsetTool.ts and datumPoseTool.ts.
-const CLICK_COMMITS: [&str; 14] = [
+const CLICK_COMMITS: [&str; 16] = [
     "extrude",
     "rib",
     "thread",
@@ -144,6 +144,8 @@ const CLICK_COMMITS: [&str; 14] = [
     "move",
     "duplicate",
     "datumPlane",
+    "joint",
+    "mechanism",
 ];
 
 /// Whether a click commits a running `ty` tool, `on_model` when it lands on the part: a circular pattern keeps those
@@ -184,6 +186,11 @@ pub struct PopupCommit;
 
 impl EventEmitter<PopupCommit> for Viewport {}
 
+/// The running tool took a pick or gave one back, so what is typed next belongs in its value box again.
+pub struct PopupPicked;
+
+impl EventEmitter<PopupPicked> for Viewport {}
+
 impl Viewport {
     /// Asks for the running popup tool's commit on a click that picks nothing for it, true when the click goes no
     /// further.
@@ -222,6 +229,9 @@ impl Viewport {
         if let Some((o, n)) = rib.then(root).flatten() {
             let at = o + n * gizmo::along(gizmo::Kind::Rib, f, 0.0) as f32;
             return Some((self.to_screen(at)?, [28., 28.]));
+        }
+        if let Some(j) = self.joint_frame() {
+            return Some((self.to_screen(j.at.as_vec3())?, [72. + CURSOR, CURSOR]));
         }
         let shown = self.shown_bodies();
         let (at, offset) = model_point(f, &shown).or_else(|| body_centre(f, &shown).map(|c| (c, [CURSOR, CURSOR])))?;

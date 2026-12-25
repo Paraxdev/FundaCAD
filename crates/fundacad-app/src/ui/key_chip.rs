@@ -47,6 +47,7 @@ pub fn sc_kbd_look(t: &Theme) -> Look {
     l.edge_w = BORDER;
     l.edge = t.line_strong;
     l.radius = R_SM;
+    l.squircle = true;
     l.bg = t.bg;
     l.fg = t.accent_hot;
     l.text = FS_12;
@@ -69,6 +70,42 @@ pub fn sc_key_look(t: &Theme, unset: bool, s: Status) -> Look {
 /// `.sc-row kbd`, its bottom edge twice as thick.
 pub fn sc_kbd(t: &Theme, key: impl Into<SharedString>) -> Div {
     sc_kbd_look(t).apply(div()).border_b(px(BAR)).flex().justify_center().child(key.into())
+}
+
+/// `<button class="sc-key">`: selected while it waits for its new key.
+#[derive(IntoElement)]
+pub struct ScKey {
+    ctl: Ctl,
+    shown: SharedString,
+    unset: bool,
+    tip: SharedString,
+}
+
+impl ScKey {
+    pub fn new(id: impl Into<ElementId>, shown: impl Into<SharedString>, tip: impl Into<SharedString>) -> Self {
+        ScKey { ctl: Ctl::new(id), shown: shown.into(), unset: false, tip: tip.into() }
+    }
+    pub fn unset(mut self, unset: bool) -> Self {
+        self.unset = unset;
+        self
+    }
+}
+
+impl Control for ScKey {
+    fn ctl(&mut self) -> &mut Ctl {
+        &mut self.ctl
+    }
+}
+
+impl RenderOnce for ScKey {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.theme().clone();
+        let ScKey { mut ctl, shown, unset, tip } = self;
+        let el = ctl.stop(window, cx).flex().items_center().justify_center().tooltip(super::tooltip::text(tip));
+        stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
+            sc_key_look(&t, unset, s).apply(d).border_b(px(BAR)).child(shown.clone())
+        })
+    }
 }
 
 #[derive(IntoElement)]

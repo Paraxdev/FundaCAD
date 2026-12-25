@@ -8,7 +8,7 @@ size = [748, 417]
 theme = "fundacad"
 crop = "region"
 around = ".export-dialog"
-# The odd height around a whole pixel centre lands on half pixels and the rounding drops a row, so it moves by half.
+# The odd height around a whole pixel center lands on half pixels and the rounding drops a row, so it moves by half.
 offset = [0, 0.5]
 park = [1400, 860]
 # The cards are closed so the margin around the window shows only the canvas.

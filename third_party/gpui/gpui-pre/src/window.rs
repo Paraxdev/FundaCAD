@@ -1,6 +1,7 @@
 // Modified by FundaCAD: Window::paint_external_texture paints a texture the app renders itself.
 // Modified by FundaCAD: box shadows are clipped to outside the casting element, as in CSS.
 // Modified by FundaCAD: Window::set_ui_zoom scales the whole UI, as a browser's page zoom.
+// Modified by FundaCAD: keystroke interceptors are told when the key repeats.
 // Modified by FundaCAD: Window::paint_shaped_quad and the shadow painters take a CornerShape.
 // Modified by FundaCAD: Window::with_element_opacity and element_opacity are public, so an external texture can fade
 // and a glass surface can report how faded it is.
@@ -2947,6 +2948,7 @@ impl Window {
             (callback)(
                 &KeystrokeEvent {
                     keystroke: keystroke.clone(),
+                    is_held: false,
                     input_preference,
                     action: action.map(|action| action.boxed_clone()),
                     context_stack: context_stack.clone(),
@@ -2960,6 +2962,7 @@ impl Window {
     pub(crate) fn dispatch_keystroke_interceptors(
         &mut self,
         keystroke: &Keystroke,
+        is_held: bool,
         input_preference: InputPreference,
         context_stack: Vec<KeyContext>,
         cx: &mut App,
@@ -2968,6 +2971,7 @@ impl Window {
             (callback)(
                 &KeystrokeEvent {
                     keystroke: keystroke.clone(),
+                    is_held,
                     input_preference,
                     action: None,
                     context_stack: context_stack.clone(),
@@ -5030,6 +5034,20 @@ impl Window {
                 continue;
             }
             let blur_radius = shadow.blur_radius.scale(scale_factor);
+            // As CSS, a rounded corner grows with the spread, a square one stays square.
+            let grown = |radius: Pixels| {
+                if radius > Pixels::ZERO {
+                    (radius + shadow.spread_radius).max(Pixels::ZERO)
+                } else {
+                    Pixels::ZERO
+                }
+            };
+            let shape_corner_radii = Corners {
+                top_left: grown(corner_radii.top_left),
+                top_right: grown(corner_radii.top_right),
+                bottom_right: grown(corner_radii.bottom_right),
+                bottom_left: grown(corner_radii.bottom_left),
+            };
             self.next_frame.scene.insert_primitive(Shadow {
                 order: 0,
                 blur_radius,
@@ -5039,7 +5057,7 @@ impl Window {
                 corner_radii: caster_corner_radii,
                 color: shadow.color.opacity(opacity),
                 shape_bounds,
-                shape_corner_radii: caster_corner_radii,
+                shape_corner_radii: shape_corner_radii.scale(scale_factor),
                 caster_bounds,
                 inset: false.into(),
                 corner_shape,
@@ -6688,8 +6706,10 @@ impl Window {
         let input_preference = self.input_preference(event, cx);
 
         cx.propagate_event = true;
+        let is_held = event.downcast_ref::<KeyDownEvent>().is_some_and(|e| e.is_held);
         self.dispatch_keystroke_interceptors(
             &keystroke,
+            is_held,
             input_preference,
             self.context_stack(),
             cx,
@@ -10599,6 +10619,27 @@ mod tests {
                 assert_eq!(snapped.right().0, (30.375 * scale).ceil());
                 assert_eq!(snapped.bottom().0, (40.375 * scale).ceil());
             });
+        });
+    }
+
+    #[gpui::test]
+    fn test_shadow_corners_grow_with_the_spread(cx: &mut TestAppContext) {
+        test_paint_at_scales(cx, |window| {
+            let scale = window.scale_factor();
+            let bounds = Bounds::new(point(px(30.), px(40.)), size(px(60.), px(60.)));
+            let radii = Corners {
+                top_left: px(12.),
+                top_right: px(3.),
+                bottom_right: px(0.),
+                bottom_left: px(6.),
+            };
+            for (spread, want) in [(4., [16., 7., 0., 10.]), (-4., [8., 0., 0., 2.])] {
+                let shadow = crate::BoxShadow::new(px(0.), px(0.), crate::red()).spread_radius(px(spread));
+                window.paint_drop_shadows(bounds, radii, CornerShape::Squircle, &[shadow]);
+                let c = window.next_frame.scene.shadows.last().unwrap().shape_corner_radii;
+                let got = [c.top_left, c.top_right, c.bottom_right, c.bottom_left].map(|r| r.0);
+                assert_eq!(got, want.map(|r| r * scale));
+            }
         });
     }
 

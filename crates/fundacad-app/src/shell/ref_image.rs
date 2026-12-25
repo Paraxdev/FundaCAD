@@ -17,8 +17,10 @@ use crate::motion::{hover_bg, row_bg};
 use crate::overlay::{self, Toast};
 use crate::refimage::{self, decode, RefImage, Refusal};
 use crate::theme::{
-    Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_1, S_2, S_3, W_SEMIBOLD,
+    Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_3,
+    W_SEMIBOLD,
 };
+use crate::ui::controls::CHECK_R;
 use crate::ui::{chip, icon, text};
 use crate::viewport::{Calibrating, Viewport};
 
@@ -125,6 +127,11 @@ fn change(k: &str, v: Value) -> Map<String, Value> {
     m
 }
 
+/// Whether `key` is the box asking for the calibrated distance.
+pub(super) fn calibrates(key: &str) -> bool {
+    key.starts_with("ri:") && key.ends_with(CALIB)
+}
+
 /// The opacity under `x` on a track spanning `left` to `left + width`.
 pub(super) fn opacity_at(x: f32, left: f32, width: f32) -> f64 {
     let f = ((x - left) / width.max(1.)).clamp(0., 1.) as f64;
@@ -156,7 +163,7 @@ impl Shell {
             Some((id, Calibrating::Distance(..))) => Some(field_key(&id, CALIB)),
             _ => None,
         };
-        self.fields.retain(|k, _| !(k.starts_with("ri:") && k.ends_with(CALIB)) || Some(k) == asking.as_ref());
+        self.fields.retain(|k, _| !calibrates(k) || Some(k) == asking.as_ref());
         if let Some(key) = asking.filter(|k| !self.fields.contains_key(k)) {
             let input = self.field(&key, "", window, cx);
             input.update(cx, |i, cx| i.focus(window, cx));
@@ -212,7 +219,7 @@ impl Shell {
             .flex()
             .items_center()
             .gap(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(R_LG))
             .squircle()
             .bg(t.field_bg)
             .border_1()
@@ -239,7 +246,7 @@ impl Shell {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(R_SM))
+            .rounded(px(CHECK_R))
             .squircle()
             .border_1()
             .map(|d| match on {
@@ -351,7 +358,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(px(FLOAT_TILE_RADIUS))
+                    .squircle()
                     .cursor_pointer()
                     .child(icon("close", 14., t.text_mute))
                     .on_click(cx.listener(|this, _, _, cx| {

@@ -4,14 +4,17 @@
 #[path = "material_drop_tests.rs"]
 mod tests;
 
+use std::time::Duration;
+
 use fundacad_client::Doc;
 use gpui::*;
 
 use super::renderer::WHOLE;
 use super::{material, Hit, Viewport};
-use crate::i18n::t as t_;
-use crate::theme::{ActiveTheme as _, FLOAT_CHIP_RADIUS, FS_SMALL, R_PILL, S_0, S_1, S_2, S_3};
-use crate::ui::text;
+use crate::i18n::{t as t_, t_with};
+use crate::overlay::{self, Toast};
+use crate::theme::{ActiveTheme as _, FLOAT_CHIP_RADIUS, FS_SMALL, R_PILL, S_0, S_1, S_2, S_3, S_4};
+use crate::ui::{icon, text};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MaterialCarried {
@@ -76,12 +79,66 @@ pub fn knows(doc: &Doc, id: &str) -> bool {
     material::library(Some(doc)).iter().any(|m| material::id_of(m) == Some(id))
 }
 
-pub struct Ghost(pub MaterialCarried);
+/// Writes `id` on every face of `bodies`, their faces' own materials cleared.
+pub fn whole_body(doc: &mut Doc, bodies: &[String], id: &str) {
+    if knows(doc, id) {
+        material::assign(doc, bodies, Some(id));
+        material::clear_faces(doc, bodies);
+    }
+}
+
+/// Whether a face of `bodies` that `exists` has a material of its own that `id` on the body will not cover.
+/// Note: a rebuild can leave materials on face numbers the body no longer has.
+pub fn keeps_own(doc: &Doc, bodies: &[String], id: &str, exists: impl Fn(&str, u32) -> bool) -> bool {
+    let faces = doc.get(material::FACE_KEY).and_then(serde_json::Value::as_object);
+    faces
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, _)| material::parse_face_key(k))
+        .filter(|&(b, f)| bodies.iter().any(|x| x == b) && exists(b, f))
+        .any(|(b, f)| material::face_material(doc, b, f).is_some_and(|own| own != id))
+}
+
+/// How often the ghost looks at Shift and Alt, a key alone redraws nothing while a drag runs.
+const KEY_POLL: Duration = Duration::from_millis(40);
+
+pub struct Ghost {
+    pub carried: MaterialCarried,
+    pub scope: DropScope,
+    watching: bool,
+}
+
+impl Ghost {
+    fn watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.watching, true) {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| loop {
+            cx.background_executor().timer(KEY_POLL).await;
+            let looked = this.update_in(cx, |g, window, _| {
+                if scope_for(&window.modifiers()) != g.scope {
+                    window.refresh();
+                }
+            });
+            if looked.is_err() {
+                break;
+            }
+        })
+        .detach();
+    }
+}
 
 impl Render for Ghost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.watch(window, cx);
+        self.scope = scope_for(&window.modifiers());
         let t = cx.theme();
+        let (glyph, words) = match self.scope {
+            DropScope::Face => ("face", t_("selectionTarget.face")),
+            DropScope::Body => ("body", t_with("render.mat.wholeBody", &[("n", 1.into())])),
+        };
         div()
+            .debug_selector(|| format!("material-ghost-{glyph}"))
             .flex()
             .items_center()
             .gap(px(S_1))
@@ -90,9 +147,12 @@ impl Render for Ghost {
             .border_1()
             .border_color(t.line)
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .bg(t.panel_2)
-            .child(div().size(px(S_3 + S_0)).flex_none().rounded(px(R_PILL)).bg(rgb(self.0.color)))
-            .child(text(t, FS_SMALL).child(self.0.name.clone()))
+            .child(div().size(px(S_3 + S_0)).flex_none().rounded(px(R_PILL)).bg(rgb(self.carried.color)))
+            .child(text(t, FS_SMALL).child(self.carried.name.clone()))
+            .child(div().flex_none().ml(px(S_1)).child(icon(glyph, S_4, t.text_dim)))
+            .child(text(t, FS_SMALL).text_color(t.text_dim).child(words))
     }
 }
 
@@ -102,7 +162,7 @@ thread_local! {
 }
 
 pub fn ghost(c: &MaterialCarried, cx: &mut App) -> Entity<Ghost> {
-    let g = cx.new(|_| Ghost(c.clone()));
+    let g = cx.new(|_| Ghost { carried: c.clone(), scope: DropScope::Face, watching: false });
     IN_FLIGHT.set(Some(g.downgrade()));
     g
 }
@@ -141,6 +201,14 @@ impl Viewport {
         }
     }
 
+    /// Shift or Alt pressed or let go with the pointer at rest.
+    pub(super) fn material_reaim(&mut self, position: Point<Pixels>, m: &Modifiers, cx: &mut Context<Self>) {
+        let other = |(_, face): (usize, u32)| (face == WHOLE) != (scope_for(m) == DropScope::Body);
+        if self.material_aim.is_some_and(other) {
+            self.material_over(position, m, cx);
+        }
+    }
+
     pub(super) fn material_aim_clear(&mut self, cx: &mut Context<Self>) {
         if self.material_aim.take().is_some() {
             cx.notify();
@@ -154,21 +222,109 @@ impl Viewport {
         let Some((body, face)) = aim else { return };
         let Some(b) = self.scene.bodies.get(body) else { return };
         let faces = (face != WHOLE).then(|| face_band(&b.source.fields, face));
+        let written = faces.clone();
         let (body, id) = (b.source.id.clone(), c.id.clone());
         if !self.doc().is_some_and(|d| knows(d, &id)) {
+            return;
+        }
+        let (on, put) = (body.clone(), id.clone());
+        let edited = self.edit_step(
+            None,
+            Some(t_("render.tab.material")),
+            move |d| {
+                dress(d, &on, faces.as_deref(), &put);
+                Ok(())
+            },
+            cx,
+        );
+        match (edited, written) {
+            (Err(e), _) => log::warn!("material: drop not applied: {e}"),
+            (Ok(_), Some(faces)) => {
+                let faces: Vec<(String, u32)> = faces.into_iter().map(|f| (body.clone(), f)).collect();
+                self.say_on_faces(&faces, &id, cx);
+            }
+            (Ok(_), None) => self.say_faces_kept(&[body], &id, cx),
+        }
+    }
+
+    fn face_count(&self, body: &str) -> Option<u64> {
+        self.bodies().iter().find(|b| b.id == body)?.fields.get("faceCount")?.as_u64()
+    }
+
+    /// Whether `body` is on the model and has a face of that number.
+    pub fn has_face(&self, body: &str, face: u32) -> bool {
+        self.bodies().iter().any(|b| b.id == body) && self.face_count(body).is_none_or(|n| u64::from(face) < n)
+    }
+
+    /// Says a material went on part of a body, with the way to the whole body. False when no body was only partly
+    /// dressed, so nothing was said.
+    pub fn say_on_faces(&mut self, faces: &[(String, u32)], id: &str, cx: &mut Context<Self>) -> bool {
+        let mut bodies: Vec<String> = Vec::new();
+        for (b, _) in faces {
+            if !bodies.contains(b) {
+                bodies.push(b.clone());
+            }
+        }
+        let part = bodies.iter().any(|body| {
+            self.face_count(body).is_none_or(|n| (faces.iter().filter(|f| &f.0 == body).count() as u64) < n)
+        });
+        let Some(entry) = material::entry(self.doc(), id).filter(|_| part) else { return false };
+        let name = material::name_of(&entry).to_string();
+        let message = t_with("render.mat.wentOn", &[("n", faces.len().into()), ("name", name.into())]);
+        let label = t_with("render.mat.wholeBody", &[("n", bodies.len().into())]);
+        let (view, opened, id) = (cx.weak_entity(), self.opened(), id.to_string());
+        let toast = Toast::info(message).with_action(label, move |_, cx| {
+            view.update(cx, |v, cx| {
+                if v.opened() != opened {
+                    return;
+                }
+                let id = id.clone();
+                v.material_step(bodies.clone(), move |d, bodies| whole_body(d, bodies, &id), cx);
+            })
+            .ok();
+        });
+        overlay::toast(cx, toast);
+        true
+    }
+
+    /// Says a material put on `bodies` left faces wearing their own, with the way to clear them.
+    pub fn say_faces_kept(&mut self, bodies: &[String], id: &str, cx: &mut Context<Self>) {
+        if !self.doc().is_some_and(|d| keeps_own(d, bodies, id, |b, f| self.has_face(b, f))) {
+            return;
+        }
+        let (view, opened, bodies) = (cx.weak_entity(), self.opened(), bodies.to_vec());
+        let toast = Toast::info(t_("render.mat.facesKeep")).with_action(t_("render.mat.clearFaces"), move |_, cx| {
+            view.update(cx, |v, cx| {
+                if v.opened() == opened {
+                    v.material_step(bodies.clone(), material::clear_faces, cx);
+                }
+            })
+            .ok();
+        });
+        overlay::toast(cx, toast);
+    }
+
+    fn material_step(
+        &mut self,
+        mut bodies: Vec<String>,
+        f: impl Fn(&mut Doc, &[String]) + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        bodies.retain(|id| self.bodies().iter().any(|b| &b.id == id));
+        if bodies.is_empty() {
             return;
         }
         let edited = self.edit_step(
             None,
             Some(t_("render.tab.material")),
             move |d| {
-                dress(d, &body, faces.as_deref(), &id);
+                f(d, &bodies);
                 Ok(())
             },
             cx,
         );
         if let Err(e) = edited {
-            log::warn!("material: drop not applied: {e}");
+            log::warn!("material: not applied to the body: {e}");
         }
     }
 }

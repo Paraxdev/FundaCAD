@@ -131,7 +131,7 @@ impl Tracer {
             Estimator::Mis => 3,
         };
         // The guides cost a write per pixel and sample, so only a frame that will be denoised keeps them.
-        let guides = block == 1 && self.quality != crate::denoise::Quality::Off;
+        let guides = block == 1 && self.guided();
         let flags = guides as u32 | est << 1 | block << 3;
         let bounces = if self.moving { l.bounces.min(crate::bsdf::MOVING_BOUNCES) } else { l.bounces };
         let ints = [self.w, self.h, self.sample, self.row0, rows, self.n_inst, bounces.max(1), flags];
@@ -197,8 +197,9 @@ impl Tracer {
             lights.iter().map(|x| power(x.color) * norm(x.direction)[2].max(0.0)).sum::<f32>() + env_up + sky_up;
         let ground_on = g.is_some() && (up_light > 0.0 || !lamps.is_empty());
         let g = g.unwrap_or_default();
+        let run = l.seed.min(super::MAX_SEED) * 2 + l.random_pattern as u32;
         data.extend([g.centre[0], g.centre[1], g.z, g.extent * 0.5]);
-        data.extend([ground_on as u32 as f32, env_up, sky_up, 0.0]);
+        data.extend([ground_on as u32 as f32, env_up, sky_up, run as f32]);
         // The lamps take half the light samples left after the emitters when the discs or the map share them.
         let p_lamps: f32 = if lamps.is_empty() {
             0.0
@@ -237,7 +238,7 @@ impl Tracer {
         {
             let timestamp_writes = self.prof.as_mut().and_then(|p| p.writes(Pass::Trace));
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes });
-            pass.set_pipeline(&self.pipes.trace);
+            pass.set_pipeline(self.pipes.trace());
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(self.w.div_ceil(block).div_ceil(8), rows.div_ceil(8), 1);
         }
@@ -391,7 +392,8 @@ impl Tracer {
         if self.sample == 0 && self.fault().is_none() {
             return None;
         }
-        let pixels = self.resolve();
+        // At the cap the early denoise stays up until the last one is in, so the picture does not turn noisy again.
+        let pixels = self.early_frame().unwrap_or_else(|| self.resolve());
         self.held =
             Some(Held { key: self.key(), pixels: pixels.clone(), denoised: false, bloom: self.bloom, denoise: None });
         if self.done() {
@@ -420,7 +422,7 @@ impl Tracer {
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
-            pass.set_pipeline(&self.pipes.trace);
+            pass.set_pipeline(self.pipes.trace());
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(1, 1, 1);
             // No glass, so every photon returns at once.
@@ -624,7 +626,7 @@ impl Tracer {
 
     /// The samples each pixel took, which adaptive sampling lets fall behind the passes.
     pub fn read_counts(&self) -> Vec<f32> {
-        if self.quality == crate::denoise::Quality::Off {
+        if !self.guided() {
             let raw = self.read(&self.accum, self.w as u64 * self.h as u64 * 16);
             return raw.chunks_exact(16).map(|c| f32::from_le_bytes(c[12..16].try_into().unwrap())).collect();
         }

@@ -80,6 +80,10 @@ fn resize_in(part: &Shape, faces: &[Shape], d: f64, follow: bool) -> Resize {
     if let Some(f) = refusal::size_guard(&s, delta) {
         return Resize::Refused(f);
     }
+    // The kernel leaves a whole ball fused with the shell around it in two solids, so the bigger ball stands for both.
+    if let (Surf::Sphere { c, r }, false, true) = (s, cave, surface::faces_of(part).len() == 1) {
+        return Resize::Built(Shape::sphere(r + delta).at(c).build());
+    }
     let lost = left_behind(&s, &nbs, delta);
     if lost.is_empty() {
         return cells::cells(part, &group, &s, &nbs, delta, cut).into();

@@ -37,7 +37,7 @@ impl Editor {
     }
 
     /// The shape a Select click or right click at `p` takes: a point entity within `tol` first, as it has no extent
-    /// a curve through it could otherwise always win, else the nearest curve.
+    /// a curve through it could otherwise always win, then the nearest curve, then the text whose block holds `p`.
     pub fn pick_at(&self, p: DVec2, tol: f64) -> Option<String> {
         let point = self
             .solved
@@ -49,7 +49,10 @@ impl Editor {
             })
             .filter(|(_, d)| *d <= tol)
             .min_by(|a, b| a.1.total_cmp(&b.1));
-        point.map(|(id, _)| id.clone()).or_else(|| self.nearest(p, tol))
+        point
+            .map(|(id, _)| id.clone())
+            .or_else(|| self.nearest(p, tol))
+            .or_else(|| self.text_at(p, tol)?["id"].as_str().map(str::to_string))
     }
 
     /// A Select click on `hit`, the shape under the cursor if any.

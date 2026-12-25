@@ -380,7 +380,7 @@ pub const SHIPPED: &[Shipped] = &[
     Shipped {
         id: "colorblind-safe",
         label_key: "prefs.theme.name.colourBlindSafe",
-        label: "Colour-Blind Safe",
+        label: "Color-Blind Safe",
         mode: Mode::Dark,
         palette: COLORBLIND_SAFE,
     },

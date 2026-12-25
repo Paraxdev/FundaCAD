@@ -6,6 +6,8 @@
 #[path = "logic_tests.rs"]
 pub(crate) mod tests;
 
+mod clock;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,6 +18,8 @@ use std::time::{Duration, Instant};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+
+pub use clock::Clock;
 
 mod wit {
     wasmtime::component::bindgen!({ world: "app", path: "wit" });
@@ -29,6 +33,8 @@ pub const EVENT_BUDGET: Duration = Duration::from_millis(50);
 pub const VIEW_BUDGET: Duration = Duration::from_millis(8);
 /// A call this many budgets long is stopped, one past its budget only warns.
 const HARD_FACTOR: u32 = 10;
+/// Budgets count the time the plugin's thread ran. A call is stopped after this long whatever it ran.
+const WALL_LIMIT: Duration = Duration::from_secs(2);
 /// Overruns in a row before the plugin is unloaded.
 pub const MAX_OVERRUNS: u32 = 3;
 pub const MEMORY_LIMIT: usize = 256 << 20;
@@ -188,9 +194,10 @@ pub struct State {
     wasi: WasiCtx,
     table: ResourceTable,
     limits: Limits,
-    started: Instant,
+    clock: Clock,
     budget: Duration,
-    overran: bool,
+    #[cfg(test)]
+    pretend: Option<Duration>,
     setup: Setup,
     settings: BTreeMap<String, String>,
     settings_bytes: usize,
@@ -675,9 +682,10 @@ impl Logic {
             wasi,
             table: ResourceTable::new(),
             limits,
-            started: Instant::now(),
+            clock: Clock::start(),
             budget: EVENT_BUDGET,
-            overran: false,
+            #[cfg(test)]
+            pretend: None,
             setup,
             settings,
             settings_bytes,
@@ -694,17 +702,15 @@ impl Logic {
         store.limiter(|s| &mut s.limits);
         store.epoch_deadline_callback(|mut ctx| {
             let s = ctx.data_mut();
-            let spent = s.started.elapsed();
-            if spent > s.budget * HARD_FACTOR {
-                return Err(wasmtime::Error::msg(format!(
-                    "the plugin ran past {} ms and was stopped",
-                    (s.budget * HARD_FACTOR).as_millis()
-                )));
-            }
-            if spent > s.budget {
-                s.overran = true;
-            }
-            Ok(UpdateDeadline::Continue(1))
+            let hard = s.budget * HARD_FACTOR;
+            let limit = if s.clock.wall() > WALL_LIMIT {
+                WALL_LIMIT
+            } else if s.ran() > hard {
+                hard
+            } else {
+                return Ok(UpdateDeadline::Continue(1));
+            };
+            Err(wasmtime::Error::msg(format!("the plugin ran past {} ms and was stopped", limit.as_millis())))
         });
         let linker = linker()?;
         let _t = Ticking::start();
@@ -723,6 +729,12 @@ impl Logic {
         self.overruns
     }
 
+    /// Every later call counts as this long, whatever the machine is busy with.
+    #[cfg(test)]
+    pub fn pretend(&mut self, ran: Duration) {
+        self.store.data_mut().pretend = Some(ran);
+    }
+
     pub fn take_outbox(&mut self) -> Outbox {
         std::mem::take(&mut self.store.data_mut().out)
     }
@@ -738,6 +750,7 @@ impl Logic {
         let _t = Ticking::start();
         arm(&mut self.store, budget);
         let result = f(&self.world, &mut self.store);
+        let overran = self.store.data().ran() > budget;
         let id = self.store.data().setup.id.clone();
         // Written once the call returns, so the disk's pace never counts against the plugin's budget.
         let s = self.store.data_mut();
@@ -746,7 +759,7 @@ impl Logic {
         }
         match result {
             Ok(r) => {
-                if std::mem::take(&mut self.store.data_mut().overran) {
+                if overran {
                     self.overruns += 1;
                     log::warn!("plugin {id} ran past its {} ms budget", budget.as_millis());
                     if self.overruns >= MAX_OVERRUNS {
@@ -814,13 +827,20 @@ impl Drop for Logic {
 
 fn arm(store: &mut Store<State>, budget: Duration) {
     let s = store.data_mut();
-    s.started = Instant::now();
+    s.clock = Clock::start();
     s.budget = budget;
-    s.overran = false;
     store.set_epoch_deadline(1);
 }
 
 impl State {
+    fn ran(&self) -> Duration {
+        #[cfg(test)]
+        if let Some(ran) = self.pretend {
+            return ran;
+        }
+        self.clock.ran()
+    }
+
     /// The checks shape.insert and shape.replace share, then the request queued for the app.
     fn queue(
         &mut self,

@@ -1,6 +1,6 @@
 //! The Shader Editor: the picked material as a node graph over the lower part of the stage, the same material the
-//! Material tab shows as fields. Middle drag pans, the wheel zooms, Home frames all, Shift+A adds, X or Delete
-//! deletes, M mutes, a drag from a socket links, a drag off a linked input unlinks and Ctrl+right drag cuts.
+//! Material tab shows as fields. Middle drag pans, the wheel zooms, Home frames all, Shift+A adds, X or Delete deletes, M mutes, a click
+//! on a socket asks what to plug in, a drag from it links, a drag off a linked input unlinks and Ctrl+right drag cuts.
 
 #[cfg(test)]
 #[path = "shader_editor_tests.rs"]
@@ -8,34 +8,36 @@ mod tests;
 
 #[cfg(test)]
 #[path = "node_pointer_tests.rs"]
-mod pointer_tests;
+pub(super) mod pointer_tests;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Value};
 
 use super::node_previews;
+use super::picture_node;
 use super::ramp_editor;
+use super::source_picker::{self, For};
 use super::value_field;
 use super::Shell;
 use crate::i18n::t as t_;
 use crate::motion;
-use crate::theme::{Rgb, Theme, FLOAT_RADIUS, R_SM, S_0, S_1, S_2, S_3};
+use crate::theme::{inner_radius, Rgb, Theme, FLOAT_RADIUS, R_PILL, R_SM, S_0, S_1, S_2, S_3};
 use crate::ui::button::Size as ButtonSize;
 use crate::ui::choice_list::{Choice, ChoiceList};
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::look::{child_id, Look, Status};
-use crate::ui::menu as kit_menu;
 use crate::ui::popover::{self, Popover};
 use crate::ui::tokens::{
-    css_shadow, Fc1Colors, BORDER, CARD_HEAD_PAD_L, DISABLED, FIELD_RING, FLOAT_LIST_PAD, FS_10, FS_11, FS_11_5, FS_12,
-    MENU_DENSE_ROW, R_MD, S_1_5, S_2_5, W_600, Z_MODAL,
+    css_shadow, Fc1Colors, BORDER, CARD_HEAD_PAD_L, DISABLED, FIELD_RING, FS_10, FS_11, FS_11_5, FS_12, R_MD, S_1_5,
+    S_2_5, W_600, Z_MODAL,
 };
 use crate::ui::{card, field, rows, tooltip, Button, Control, IconButton, KeyChip, Variant};
 use crate::viewport::material::{self, Colour, Finish};
 use crate::viewport::shader_graph::layout::{self, Hit, Row};
 use crate::viewport::shader_graph::{self, Convert, Edit, Graph, Node, Param, Socket, OUTPUT, PRINCIPLED};
 use crate::viewport::shader_guide;
+use crate::viewport::shader_source::End;
 use crate::viewport::Viewport;
 
 pub const MIN_ZOOM: f32 = 0.3;
@@ -44,11 +46,13 @@ const WHEEL_LINE: f32 = 20.0;
 const CUT_W: f32 = 1.5;
 const DASH: (f32, f32) = (5.0, 4.0);
 /// Clears the socket on the card edge with the same gap on both sides.
-const ROW_PAD: f32 = layout::SOCKET_R + S_1_5;
+const ROW_PAD: f32 = layout::SOCKET_R + S_2;
 /// The fold caret's slot at the front of a group's lead row, also its press target.
 const CARET: f32 = 14.0;
 const FIELD_H: f32 = layout::ROW - 2.0 * S_0;
 const VALUE_W: f32 = 64.0;
+/// A list of choices, whose words are longer than a number.
+const CHOICE_W: f32 = 104.0;
 /// A fraction row's slider track, between its label and its value field.
 const TRACK_W: f32 = 44.0;
 /// The kit slider's track and knob, `.sm-slider`.
@@ -60,11 +64,6 @@ const NODE_SLOP: f32 = 3.0;
 const SCRUB_SLOP: f32 = 3.0;
 /// The drag across a number field, in graph units, that scrubs it over its whole range.
 const SCRUB_SPAN: f32 = 200.0;
-const MENU_W: f32 = 200.0;
-/// The add list's group caption and its tallest height, its rows are [`MENU_DENSE_ROW`] high.
-const GROUP_H: f32 = 22.0;
-const MENU_LIST_MAX: f32 = 320.0;
-const SEARCH_H: f32 = 28.0;
 const GRID: f32 = 24.0;
 const GRID_MAJOR: i32 = 5;
 /// Below this spacing in pixels only every major grid line is drawn.
@@ -105,13 +104,6 @@ pub enum Drag {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Menu {
-    pub at: (f32, f32),
-    pub query: String,
-    pub pick: usize,
-}
-
 /// The open list of a choice field, `active` the row the keyboard is on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChoiceMenu {
@@ -128,14 +120,13 @@ pub struct Editor {
     pub zoom: f32,
     pub selected: Vec<String>,
     pub drag: Drag,
-    pub menu: Option<Menu>,
     pub choice: Option<ChoiceMenu>,
     pub mouse: (f32, f32),
     pub hovered: bool,
     pub shown: bool,
     pub frame_next: bool,
     pub area: Bounds<Pixels>,
-    /// The (material, node, lead input) row groups shown open, see [`layout::GROUPS`].
+    /// The (material, node, lead input) row groups shown open, see [`layout::groups`].
     pub open: Vec<(String, String, String)>,
     /// Where the nodes of a graph whose stored cards overlap are shown, laid out when the editor opened. The first
     /// node drag writes them, so the layout the user then sees is the one kept.
@@ -148,8 +139,8 @@ pub struct Editor {
     pub hide_previews: bool,
     /// The (material, node) pairs whose preview the user hid, view state that is never saved.
     pub hidden: Vec<(String, String)>,
-    /// The add list's scroll, kept so the keyboard's row stays in view.
-    pub menu_scroll: ScrollHandle,
+    /// The socket the wire being dragged was taken from, and where the press was.
+    pub press: Option<(End, (f32, f32))>,
 }
 
 impl Default for Editor {
@@ -160,7 +151,6 @@ impl Default for Editor {
             zoom: 1.0,
             selected: vec![],
             drag: Drag::None,
-            menu: None,
             choice: None,
             mouse: (0.0, 0.0),
             hovered: false,
@@ -173,7 +163,7 @@ impl Default for Editor {
             into: None,
             hide_previews: false,
             hidden: vec![],
-            menu_scroll: ScrollHandle::new(),
+            press: None,
         }
     }
 }
@@ -235,9 +225,15 @@ impl Editor {
         self.drag = Drag::None;
         self.live.clear();
         self.into = None;
+        self.press = None;
     }
 
-    fn local(&self, p: Point<Pixels>) -> (f32, f32) {
+    /// Whether a press at `from` that is now at `to` is still a click.
+    fn still(&self, from: (f32, f32), to: (f32, f32)) -> bool {
+        (to.0 - from.0).hypot(to.1 - from.1) * self.zoom <= NODE_SLOP
+    }
+
+    pub(super) fn local(&self, p: Point<Pixels>) -> (f32, f32) {
         ((p.x - self.area.origin.x).as_f32(), (p.y - self.area.origin.y).as_f32())
     }
 }
@@ -251,7 +247,6 @@ pub fn open(material: String, cx: &mut App) {
         e.frame_next = true;
     }
     e.material = Some(material);
-    e.menu = None;
     e.choice = None;
     value_field::cancel_under(FIELD, cx);
     cx.refresh_windows();
@@ -262,7 +257,6 @@ fn hide(cx: &mut App) {
     let e = cx.default_global::<Editor>();
     e.shown = false;
     e.hovered = false;
-    e.menu = None;
     e.choice = None;
     e.stop_drag();
     value_field::cancel_under(FIELD, cx);
@@ -271,16 +265,25 @@ fn hide(cx: &mut App) {
 pub fn close(cx: &mut App) {
     let e = cx.default_global::<Editor>();
     e.material = None;
-    e.menu = None;
     e.choice = None;
     e.stop_drag();
     value_field::cancel_under(FIELD, cx);
     cx.refresh_windows();
 }
 
+/// Closes the source picker and the choice list, whichever is open.
+pub fn close_menus(cx: &mut App) {
+    source_picker::forget(cx);
+    if menu_open(cx) {
+        cx.global_mut::<Editor>().choice = None;
+        cx.refresh_windows();
+    }
+}
+
 /// Closes the editor and forgets every graph's view state, for a document whose ids mean other nodes.
 pub fn forget_document(cx: &mut App) {
     drop_pending();
+    source_picker::forget(cx);
     if let Some(e) = cx.try_global::<Editor>() {
         let hide_previews = e.hide_previews;
         cx.set_global(Editor { hide_previews, ..Default::default() });
@@ -304,20 +307,26 @@ pub fn prune(e: &mut Editor, material: &str, g: &Graph) -> bool {
 /// Whether the editor takes the plain keys, so the shortcut table lets them through as it does for a focused field.
 pub fn wants_keys(cx: &App) -> bool {
     value_field::active(cx).is_some()
+        || source_picker::is_open(cx)
         || ramp_editor::wants_keys(cx)
         || cx
             .try_global::<Editor>()
             .filter(|e| e.shown && e.material.is_some())
-            .is_some_and(|e| e.hovered || e.drag != Drag::None || e.menu.is_some() || e.choice.is_some())
+            .is_some_and(|e| e.hovered || e.drag != Drag::None || e.choice.is_some())
 }
 
-/// Whether the add menu or a choice list is open, which then takes every key.
+/// Whether the source picker or a choice list is open, which then takes every key.
 pub fn menu_open(cx: &App) -> bool {
-    cx.try_global::<Editor>()
-        .is_some_and(|e| e.shown && e.material.is_some() && (e.menu.is_some() || e.choice.is_some()))
+    source_picker::is_open(cx)
+        || cx.try_global::<Editor>().is_some_and(|e| e.shown && e.material.is_some() && e.choice.is_some())
 }
 
-fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Option<(Graph, Finish)> {
+/// Whether the editor is on screen with `material`.
+pub fn shows(material: &str, cx: &App) -> bool {
+    cx.try_global::<Editor>().is_some_and(|e| e.shown && e.material.as_deref() == Some(material))
+}
+
+pub fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Option<(Graph, Finish)> {
     let v = vp.read(cx);
     let doc = v.doc();
     let m = &material::entry(doc, material)?;
@@ -399,11 +408,11 @@ pub fn press_in(node: &str, cx: &mut App) {
         return;
     }
     let e = cx.global_mut::<Editor>();
-    (e.menu, e.choice) = (None, None);
+    e.choice = None;
     select(e, node, false);
 }
 
-fn close_step(vp: &Entity<Viewport>, cx: &mut App) {
+pub fn close_step(vp: &Entity<Viewport>, cx: &mut App) {
     vp.update(cx, |v, _| v.close_step());
 }
 
@@ -431,7 +440,7 @@ fn set_base_colour(vp: &Entity<Viewport>, material: &str, which: Colour, rgb: u3
             cx,
         );
         if let Err(e) = edited {
-            log::warn!("shader graph: colour not set: {e}");
+            log::warn!("shader graph: color not set: {e}");
         }
         if done {
             v.close_step();
@@ -463,7 +472,7 @@ pub fn open_choice(n: &Node, key: &str) -> Option<ChoiceMenu> {
 /// The bottom left corner of a choice row's value box in graph units, where its list opens.
 pub fn choice_anchor(n: &Node, key: &str) -> Option<(f32, f32)> {
     let k = layout::rows(n).iter().position(|r| matches!(r, Row::Param(p) if *p == key))?;
-    let x = n.pos.0 + layout::width(n) - ROW_PAD - VALUE_W;
+    let x = n.pos.0 + layout::width(n) - ROW_PAD - CHOICE_W;
     Some((x, layout::row_y(n, k) + (layout::ROW + FIELD_H) / 2.0))
 }
 
@@ -555,7 +564,7 @@ pub fn slider_range(n: &Node, row: &Row) -> Option<(f32, f32)> {
             let i = n.input(key)?;
             (i.socket == Socket::Float && !n.links.contains_key(*key)).then_some((i.lo, i.hi))
         }
-        Row::Output | Row::Stop => None,
+        Row::Output(_) | Row::Stop => None,
     }
 }
 
@@ -594,22 +603,25 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
     let local = e.local(ev.position);
     let p = e.to_graph(local);
     let mut next = e.clone();
-    next.menu = None;
     next.choice = None;
     // Note: a Material tab slider leaves its step open, Esc on this drag must not take that one back.
     if ev.button == MouseButton::Left {
         close_step(vp, cx);
     }
+    let mut pick = None;
     match ev.button {
         MouseButton::Middle => next.drag = Drag::Pan(ev.position),
         MouseButton::Right if ev.modifiers.control => next.drag = Drag::Cut(vec![p]),
         MouseButton::Left => match layout::hit(&stacked(&g, &e.selected), p) {
-            Hit::Output(id) => next.drag = Drag::Link { from: Some(id), to: None, at: p },
+            Hit::Output(id) => {
+                next.press = Some((End::From(id.clone()), p));
+                next.drag = Drag::Link { from: Some(id), to: None, at: p };
+            }
             Hit::Input(id, input) => {
+                next.press = Some((End::Into(id.clone(), input.clone()), p));
                 let n = g.node(&id);
                 let fed = n.filter(|n| !n.legacy(&input)).and_then(|n| n.links.get(&input)).cloned();
                 if let Some(from) = fed {
-                    edit(vp, &material, Edit::Unlink { to: id, input }, Some("relink".into()), cx);
                     next.drag = Drag::Link { from: Some(from), to: None, at: p };
                 } else {
                     next.drag = Drag::Link { from: None, to: Some((id, input)), at: p };
@@ -623,7 +635,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                 } else if let Some((lo, hi)) = slider_range(n, &row) {
                     let key = match row {
                         Row::Param(k) | Row::Input(k) => k.to_string(),
-                        Row::Output | Row::Stop => unreachable!(),
+                        Row::Output(_) | Row::Stop => unreachable!(),
                     };
                     match row_press(n, p.0, lo, hi) {
                         RowPress::Track => {
@@ -641,6 +653,8 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                     let choice = n.spec().and_then(|s| s.params.iter().find(|q| q.0 == key)).map(|q| q.1);
                     if matches!(choice, Some(Param::Choice(_))) {
                         next.choice = open_choice(n, key);
+                    } else if matches!(choice, Some(Param::Picture)) {
+                        pick = Some(id.clone());
                     } else if !matches!(choice, Some(Param::Colour(_) | Param::Stops)) {
                         next.drag = node_drag(&g, &next.selected, p);
                     }
@@ -665,6 +679,9 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
     }
     *cx.global_mut::<Editor>() = next;
     cx.refresh_windows();
+    if let Some(node) = pick {
+        picture_node::choose(vp, &material, &node, cx);
+    }
 }
 
 fn node_drag(g: &Graph, selected: &[String], start: (f32, f32)) -> Drag {
@@ -674,7 +691,7 @@ fn node_drag(g: &Graph, selected: &[String], start: (f32, f32)) -> Drag {
 
 fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     if ev.pressed_button.is_none() {
-        lost_up(vp, cx);
+        lost_up(vp, window, cx);
     }
     let Some(e) = cx.try_global::<Editor>().cloned() else { return };
     let Some(material) = e.material.clone() else { return };
@@ -715,7 +732,10 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
                 });
             }
         }
-        Drag::Link { from, to, .. } => next.drag = Drag::Link { from: from.clone(), to: to.clone(), at: p },
+        Drag::Link { from, to, .. } => {
+            take_off(vp, &material, &e, p, cx);
+            next.drag = Drag::Link { from: from.clone(), to: to.clone(), at: p };
+        }
         Drag::Cut(points) => {
             let mut points = points.clone();
             points.push(p);
@@ -745,6 +765,20 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
     cx.refresh_windows();
 }
 
+/// Takes a wire off the input it was pressed on as the pointer leaves the socket for `p`. A click never gets here, a
+/// write would end the redo history.
+fn take_off(vp: &Entity<Viewport>, material: &str, e: &Editor, p: (f32, f32), cx: &mut App) {
+    let Drag::Link { from: Some(from), at, .. } = &e.drag else { return };
+    let Some((End::Into(to, input), start)) = &e.press else { return };
+    if !e.still(*start, *at) || e.still(*start, p) {
+        return;
+    }
+    let on = graph_of(vp, material, cx).is_some_and(|(g, _)| g.node(to).and_then(|n| n.links.get(input)) == Some(from));
+    if on {
+        edit(vp, material, Edit::Unlink { to: to.clone(), input: input.clone() }, Some("relink".into()), cx);
+    }
+}
+
 /// Takes back what the drag wrote and ends it.
 fn cancel_drag(vp: &Entity<Viewport>, cx: &mut App) {
     drop_pending();
@@ -758,7 +792,7 @@ fn cancel_drag(vp: &Entity<Viewport>, cx: &mut App) {
 
 /// Ends a drag whose release never came, as over another window. Where it was let go is unknown, so moved nodes and
 /// values stay as last shown but no wire is made, cut or spliced.
-fn lost_up(vp: &Entity<Viewport>, cx: &mut App) {
+fn lost_up(vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     let Some(e) = cx.try_global::<Editor>() else { return };
     let last = e.to_graph(e.mouse);
     match e.drag {
@@ -766,24 +800,36 @@ fn lost_up(vp: &Entity<Viewport>, cx: &mut App) {
         Drag::Link { .. } | Drag::Cut(_) | Drag::Field { moved: false, .. } => cancel_drag(vp, cx),
         _ => {
             cx.global_mut::<Editor>().into = None;
-            let_go(last, vp, cx);
+            let_go(last, vp, window, cx);
         }
     }
 }
 
-fn on_up(ev: &MouseUpEvent, vp: &Entity<Viewport>, cx: &mut App) {
+fn on_up(ev: &MouseUpEvent, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     let Some(e) = cx.try_global::<Editor>() else { return };
-    let_go(e.to_graph(e.local(ev.position)), vp, cx);
+    let_go(e.to_graph(e.local(ev.position)), vp, window, cx);
 }
 
 /// Ends the drag at `p` in graph units.
-fn let_go(p: (f32, f32), vp: &Entity<Viewport>, cx: &mut App) {
+fn let_go(p: (f32, f32), vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     let Some(e) = cx.try_global::<Editor>().cloned() else { return };
     let Some(material) = e.material.clone() else { return };
     if e.drag == Drag::None {
         return;
     }
     flush(cx);
+    // A click on a socket, which leaves its wire alone and asks what to plug in.
+    if let Some((end, at)) = e.press.as_ref().filter(|(_, at)| matches!(e.drag, Drag::Link { .. }) && e.still(*at, p)) {
+        cancel_drag(vp, cx);
+        let what = match end {
+            End::Into(to, input) => For::Input { to: to.clone(), input: input.clone(), panel: false },
+            End::From(_) => For::Loose(end.clone(), (at.0 + layout::COL_GAP, at.1)),
+        };
+        let anchor = if matches!(end, End::Into(..)) { Anchor::TopRight } else { Anchor::TopLeft };
+        pick_source(vp, &material, what, p, anchor, window, cx);
+        return;
+    }
+    let mut loose = None;
     match &e.drag {
         Drag::Nodes { from, .. } if !e.live.is_empty() => {
             let at = e.live.clone();
@@ -797,10 +843,16 @@ fn let_go(p: (f32, f32), vp: &Entity<Viewport>, cx: &mut App) {
             cx.global_mut::<Editor>().placed.clear();
         }
         Drag::Link { from, to, .. } => {
+            take_off(vp, &material, &e, p, cx);
             if let Some((g, _)) = graph_of(vp, &material, cx) {
                 let link = match (from, to, layout::hit(&stacked(&g, &e.selected), p)) {
                     (Some(from), None, Hit::Input(to, input)) => Some((from.clone(), to, input)),
                     (None, Some((to, input)), Hit::Output(from)) => Some((from, to.clone(), input.clone())),
+                    // A wire pulled off an input that was fed is only taken out.
+                    (_, _, Hit::None) if from.is_none() || matches!(e.press, Some((End::From(_), _))) => {
+                        loose = e.press.as_ref().map(|(end, _)| end.clone());
+                        None
+                    }
                     _ => None,
                 };
                 if let Some((from, to, input)) = link.filter(|(f, t, i)| g.can_link(f, t, i).is_ok()) {
@@ -828,7 +880,26 @@ fn let_go(p: (f32, f32), vp: &Entity<Viewport>, cx: &mut App) {
     }
     close_step(vp, cx);
     cx.global_mut::<Editor>().stop_drag();
+    if let Some(end) = loose {
+        pick_source(vp, &material, For::Loose(end, p), p, Anchor::TopLeft, window, cx);
+    }
     cx.refresh_windows();
+}
+
+/// Opens the source picker at `p` of the graph.
+fn pick_source(
+    vp: &Entity<Viewport>,
+    material: &str,
+    what: For,
+    p: (f32, f32),
+    anchor: Anchor,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let e = cx.global::<Editor>();
+    let gap = if anchor == Anchor::TopLeft { S_2 } else { -S_2 };
+    let at = to_window(e, e.area.origin, p) + point(px(gap), px(S_2));
+    source_picker::open(vp, material, what, (at, anchor), window, cx);
 }
 
 fn on_wheel(ev: &ScrollEvent, cx: &mut App) {
@@ -842,78 +913,11 @@ fn on_wheel(ev: &ScrollEvent, cx: &mut App) {
     cx.refresh_windows();
 }
 
-fn add_from_menu(vp: &Entity<Viewport>, kind: &str, cx: &mut App) {
-    let Some(e) = cx.try_global::<Editor>().cloned() else { return };
-    let (Some(material), Some(menu)) = (e.material.clone(), e.menu.clone()) else { return };
-    let Some((g, _)) = graph_of(vp, &material, cx) else { return };
-    let id = g.next_id(kind);
-    edit(vp, &material, Edit::Add { kind: kind.into(), pos: menu.at }, None, cx);
-    let e = cx.global_mut::<Editor>();
-    e.menu = None;
-    e.selected = vec![id];
-    ramp_editor::let_go(cx);
-    cx.refresh_windows();
-}
-
 pub fn node_name(kind: &str) -> String {
     match shader_graph::spec(kind) {
         Some(_) => t_(&format!("shader.node.{kind}")),
         None => t_("shader.node.unknown"),
     }
-}
-
-fn menu_items(query: &str) -> Vec<&'static str> {
-    shader_graph::search(query, node_name)
-}
-
-fn menu_groups(query: &str) -> Vec<(&'static str, Vec<&'static str>)> {
-    shader_graph::search_groups(query, node_name)
-}
-
-/// Where the add list's row `pick` runs, from its top to its bottom in the list. The first row of a group takes its
-/// caption with it, so walking into a group shows the group's name.
-pub fn menu_row_span(groups: &[(&str, Vec<&str>)], pick: usize) -> (f32, f32) {
-    let (mut y, mut k) = (0.0, 0);
-    for (_, kinds) in groups {
-        if pick < k + kinds.len() {
-            let at = pick - k;
-            let top = y + GROUP_H + at as f32 * MENU_DENSE_ROW;
-            return (if at == 0 { y } else { top }, top + MENU_DENSE_ROW);
-        }
-        y += GROUP_H + kinds.len() as f32 * MENU_DENSE_ROW;
-        k += kinds.len();
-    }
-    (y, y)
-}
-
-/// How far a list `view` high is scrolled so the span from `top` to `bottom` shows, moving as little as it can.
-pub fn keep_visible(scrolled: f32, (top, bottom): (f32, f32), view: f32) -> f32 {
-    if top < scrolled {
-        top
-    } else if bottom > scrolled + view {
-        bottom - view
-    } else {
-        scrolled
-    }
-}
-
-/// The add menu's top in the editor area and its list's height: it opens at `y`, moves up to fit and its list
-/// scrolls past what the editor has room for.
-pub fn menu_fit(y: f32, area_h: f32, content_h: f32) -> (f32, f32) {
-    let chrome = SEARCH_H + S_1 + 2.0 * FLOAT_LIST_PAD;
-    let room = (area_h - 2.0 * S_2 - chrome).max(GROUP_H + MENU_DENSE_ROW);
-    let list = content_h.min(MENU_LIST_MAX).min(room);
-    (y.min(area_h - S_2 - chrome - list).max(S_2), list)
-}
-
-fn show_pick(e: &Editor, query: &str, pick: usize) {
-    let view = e.menu_scroll.bounds().size.height.as_f32();
-    if view <= 0.0 {
-        return;
-    }
-    let scrolled = -e.menu_scroll.offset().y.as_f32();
-    let to = keep_visible(scrolled, menu_row_span(&menu_groups(query), pick), view);
-    e.menu_scroll.set_offset(point(Pixels::ZERO, -px(to)));
 }
 
 /// Whether a text field or dialog holds the keys. The workspace root adds Input itself while the editor wants keys,
@@ -922,11 +926,11 @@ pub fn typed_elsewhere(stack: &[KeyContext]) -> bool {
     stack.iter().any(|c| !c.contains("Workspace") && (c.contains("Input") || c.contains(crate::commands::MODAL)))
 }
 
-/// The editor's keys while the pointer is over it or drags from it, or while its add menu is open. True when used.
-pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut App) -> bool {
+/// The editor's keys while the pointer is over it or drags from it. True when used.
+pub fn key(ks: &Keystroke, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
     let Some(e) = cx.try_global::<Editor>().cloned() else { return false };
     let Some(material) = e.material.clone().filter(|_| e.shown) else { return false };
-    if typed_elsewhere(stack) {
+    if source_picker::is_open(cx) || typed_elsewhere(&window.context_stack()) {
         return false;
     }
     let m = &ks.modifiers;
@@ -957,40 +961,6 @@ pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut
         cx.refresh_windows();
         return true;
     }
-    if let Some(menu) = e.menu.clone() {
-        let items = menu_items(&menu.query);
-        let mut next = menu.clone();
-        match ks.key.as_str() {
-            "escape" => {
-                cx.global_mut::<Editor>().menu = None;
-                cx.refresh_windows();
-                return true;
-            }
-            "enter" => {
-                if let Some(kind) = items.get(menu.pick) {
-                    add_from_menu(vp, kind, cx);
-                }
-                return true;
-            }
-            "up" => next.pick = menu.pick.saturating_sub(1),
-            "down" => next.pick = (menu.pick + 1).min(items.len().saturating_sub(1)),
-            "backspace" => {
-                next.query.pop();
-                next.pick = 0;
-            }
-            _ => match ks.key_char.as_deref().filter(|_| !m.control && !m.alt && !m.platform) {
-                Some(c) if c.chars().all(|c| !c.is_control()) => {
-                    next.query.push_str(c);
-                    next.pick = 0;
-                }
-                _ => return false,
-            },
-        }
-        show_pick(&e, &next.query, next.pick);
-        cx.global_mut::<Editor>().menu = Some(next);
-        cx.refresh_windows();
-        return true;
-    }
     if m.control || m.alt || m.platform {
         return false;
     }
@@ -1006,8 +976,7 @@ pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut
         ("a", true) | ("x" | "delete" | "m" | "home", false) if crate::ui::colour_picker::any_open(cx) => {}
         ("a", true) => {
             let at = e.to_graph(e.mouse);
-            e.menu_scroll.set_offset(Point::default());
-            cx.global_mut::<Editor>().menu = Some(Menu { at, query: String::new(), pick: 0 });
+            pick_source(vp, &material, For::Add(at), at, Anchor::TopLeft, window, cx);
         }
         ("x" | "delete", false) => {
             if !e.selected.is_empty() {
@@ -1095,6 +1064,7 @@ pub fn field_look(t: &Theme, hover: bool) -> Look {
     let s = if hover { Status::HOVER } else { Status::REST };
     let mut l = field::look(t, field::Kind::Param, field::Check::Fine, s);
     l.radius = R_SM;
+    l.squircle = true;
     l.text = FS_11;
     l
 }
@@ -1117,8 +1087,13 @@ fn zoomed<E: Styled>(l: &Look, z: f32, e: E) -> E {
     }
 }
 
-fn output_label(s: Socket) -> String {
+fn socket_of(n: &Node, output: &str) -> Socket {
+    n.outputs().iter().find(|o| o.0 == output).map_or(Socket::Float, |o| o.1)
+}
+
+fn output_label(key: &str, s: Socket) -> String {
     t_(match s {
+        _ if key == "alpha" => "shader.out.alpha",
         Socket::Float => "shader.out.fac",
         Socket::Color => "shader.out.color",
         Socket::Vector => "shader.out.normal",
@@ -1212,9 +1187,9 @@ fn paint_back(t: &Theme, g: &Graph, e: &Editor, bounds: Bounds<Pixels>, window: 
         }
     }
     for (from, to, input) in g.links() {
-        let (Some(a), Some(b)) = (g.node(&from), g.node(&to)) else { continue };
-        let (Some(pa), Some(pb)) = (layout::output_socket(a), layout::input_socket(b, &input)) else { continue };
-        let colour = socket_colour(t, a.output().unwrap_or(Socket::Float));
+        let (Some(a), Some(b)) = (g.source_node(&from), g.node(&to)) else { continue };
+        let (Some(pa), Some(pb)) = (layout::wire_start(g, &from), layout::input_socket(b, &input)) else { continue };
+        let colour = socket_colour(t, g.gives(&from).unwrap_or(Socket::Float));
         let fade = |c: Rgb| if a.muted { c.alpha(0.35) } else { c };
         let into = b.input(&input).map(|i| socket_colour(t, i.socket));
         match into.filter(|_| g.link_conversion(&to, &input).is_some_and(|c| c != Convert::Same)) {
@@ -1228,7 +1203,7 @@ fn paint_back(t: &Theme, g: &Graph, e: &Editor, bounds: Bounds<Pixels>, window: 
 fn paint_front(t: &Theme, g: &Graph, e: &Editor, origin: Point<Pixels>, window: &mut Window) {
     match &e.drag {
         Drag::Link { from: Some(from), at: p, .. } => {
-            if let Some(a) = g.node(from).and_then(layout::output_socket) {
+            if let Some(a) = layout::wire_start(g, from) {
                 noodle(e, origin, a, *p, t.accent, window);
             }
         }
@@ -1240,8 +1215,7 @@ fn paint_front(t: &Theme, g: &Graph, e: &Editor, origin: Point<Pixels>, window: 
         Drag::Nodes { .. } => {
             let wire = e.into.as_ref().and_then(|(to, input)| {
                 let b = g.node(to)?;
-                let a = g.node(b.links.get(input)?)?;
-                Some((layout::output_socket(a)?, layout::input_socket(b, input)?))
+                Some((layout::wire_start(g, b.links.get(input)?)?, layout::input_socket(b, input)?))
             });
             if let Some(ends) = wire {
                 stroke(e, origin, ends, 8.0, t.accent.alpha(0.25), window);
@@ -1297,7 +1271,7 @@ fn value_box(t: &Theme, z: f32, id: String, value: impl IntoElement) -> motion::
     let el = zoomed(&rest, z, div().id(SharedString::from(id.clone())));
     motion::hover_wash(SharedString::from(format!("{id}-wash")), el, wash)
         .flex_none()
-        .w(px(VALUE_W * z))
+        .w(px(CHOICE_W * z))
         .h(px(FIELD_H * z))
         .px(px(S_2 * z))
         .flex()
@@ -1332,9 +1306,9 @@ fn track(t: &Theme, z: f32, frac: f32) -> Div {
             div()
                 .w_full()
                 .h(px(TRACK_H * z))
-                .rounded(px(TRACK_H * z))
+                .rounded(px(R_PILL))
                 .bg(t.line)
-                .child(div().h_full().w(relative(frac)).rounded(px(TRACK_H * z)).bg(t.accent)),
+                .child(div().h_full().w(relative(frac)).rounded(px(R_PILL)).bg(t.accent)),
         )
         .child(
             div()
@@ -1370,7 +1344,7 @@ fn preview_band(t: &Theme, z: f32, n: &Node, pic: Option<std::sync::Arc<RenderIm
     let frame = zoomed(&well, z, div())
         .size(px(side))
         .overflow_hidden()
-        .children(pic.map(|i| img(i).size_full().rounded(px(well.radius * z)).object_fit(ObjectFit::Cover)));
+        .children(pic.map(|i| img(i).size_full().rounded(px(well.radius * z)).squircle().object_fit(ObjectFit::Cover)));
     div()
         .id(SharedString::from(format!("sh-pic-{}", n.id)))
         .h(px(layout::PREVIEW * z))
@@ -1393,8 +1367,18 @@ fn eye(t: &Theme, z: f32, n: &Node, shown: bool) -> motion::Transition<Stateful<
         .items_center()
         .justify_center()
         .rounded(px(R_SM * z))
+        .squircle()
         .tooltip(tooltip::text(tip))
         .child(crate::ui::icon(if shown { "visible" } else { "hidden" }, (12.0 * z).max(4.0), t.text_mute))
+}
+
+/// Which color of the material the Material node's `key` is, and the one it has.
+pub fn principled_color(key: &str, f: &Finish) -> (Colour, u32) {
+    match shader_graph::principled_store(key) {
+        Some(shader_graph::Store::Colour(Colour::Tint)) => (Colour::Tint, f.absorption_color),
+        Some(shader_graph::Store::Colour(Colour::Scatter)) => (Colour::Scatter, material::scatter_colour(f)),
+        _ => (Colour::Base, f.base_color),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1413,11 +1397,24 @@ fn node_box(
     let z = e.zoom;
     let (sx, sy) = e.to_area(n.pos);
     let selected = e.selected.contains(&n.id);
-    let rows = layout::rows(n).into_iter().map(|row| {
+    let edge = node_look(t).edge_w;
+    // Note: rows in a column would each round to a whole pixel and drift off their sockets, so both are put at their
+    // own place. That place is inside the card's edge.
+    let slot = |k: usize| {
+        let y = layout::top(n) + layout::HEADER + k as f32 * layout::ROW;
+        div().absolute().top(px(y * z - edge)).h(px(layout::ROW * z)).flex().items_center()
+    };
+    let rows = layout::rows(n).into_iter().enumerate().map(|(k, row)| {
         let content: AnyElement = match &row {
-            Row::Output => {
-                let s = n.output().unwrap_or(Socket::Float);
-                div().flex_1().flex().justify_end().text_color(t.text_dim).child(output_label(s)).into_any_element()
+            Row::Output(key) => {
+                let s = socket_of(n, key);
+                div()
+                    .flex_1()
+                    .flex()
+                    .justify_end()
+                    .text_color(t.text_dim)
+                    .child(output_label(key, s))
+                    .into_any_element()
             }
             Row::Param(key) => {
                 let spec = n.spec().and_then(|s| s.params.iter().find(|p| p.0 == *key)).map(|p| p.1);
@@ -1451,10 +1448,10 @@ fn node_box(
                         let now = n.text(key).filter(|v| options.contains(v)).unwrap_or(options[0]);
                         let value = div()
                             .flex_1()
+                            .min_w_0()
                             .flex()
                             .items_center()
-                            .justify_between()
-                            .child(div().truncate().child(t_(&format!("shader.op.{now}"))))
+                            .child(div().flex_1().min_w_0().truncate().child(t_(&format!("shader.op.{now}"))))
                             .child(crate::ui::icon("caretDown", FS_10 * z, t.text_dim));
                         let open = e.choice.as_ref().is_some_and(|c| c.node == n.id && c.key == *key);
                         div()
@@ -1465,6 +1462,34 @@ fn node_box(
                             .cursor_pointer()
                             .child(row_label(t, label))
                             .child(value_box(t, z, id, value).when(open, |d| d.border_color(t.accent)))
+                            .into_any_element()
+                    }
+                    Some(Param::Picture) => {
+                        let row = picture_node::file_row(n);
+                        let ink = if row.warns { t.warn } else { t.text_dim };
+                        let value = div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_1 * z))
+                            .child(crate::ui::icon(if row.warns { "warning" } else { "refImage" }, FS_10 * z, ink))
+                            .child(
+                                div().min_w_0().truncate().when(row.warns, |d| d.text_color(t.warn)).child(row.text),
+                            );
+                        let tip = row.note;
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_2 * z))
+                            .cursor_pointer()
+                            .child(row_label(t, label))
+                            .child(
+                                value_box(t, z, id, value)
+                                    .when(row.warns, |d| d.border_color(t.warn))
+                                    .when_some(tip, |d, tip| d.tooltip(crate::ui::tooltip::text(tip))),
+                            )
                             .into_any_element()
                     }
                     Some(Param::Stops) => ramp_editor::bar(t, z, &id, vp, material, n, cx).into_any_element(),
@@ -1486,15 +1511,7 @@ fn node_box(
                     }
                     Socket::Color if !linked && n.kind == PRINCIPLED => {
                         let (vp, mid) = (vp.clone(), material.to_string());
-                        let which = match shader_graph::principled_store(key) {
-                            Some(shader_graph::Store::Colour(c)) => c,
-                            _ => Colour::Base,
-                        };
-                        let now = match which {
-                            Colour::Base => f.base_color,
-                            Colour::Tint => f.absorption_color,
-                            Colour::Scatter => material::scatter_colour(f),
-                        };
+                        let (which, now) = principled_color(key, f);
                         let pid =
                             if which == Colour::Base { format!("sh-base-{mid}") } else { format!("sh-{key}-{mid}") };
                         let picker = swatch(t, z, ColourPicker::new(SharedString::from(pid), now))
@@ -1524,13 +1541,13 @@ fn node_box(
                 t.text_dim,
             ))
         });
-        let inner = layout::GROUPS.iter().any(|(_, rest)| rest.contains(&key));
-        div()
-            .h(px(layout::ROW * z))
+        let inner = layout::groups().any(|(_, rest)| rest.iter().any(|i| i.key == key));
+        slot(k)
+            .debug_selector(|| format!("sh-row-{}-{k}", n.id))
+            .left_0()
+            .right_0()
             .px(px(ROW_PAD * z))
             .when(inner, |d| d.pl(px((ROW_PAD + CARET) * z)))
-            .flex()
-            .items_center()
             .children(lead)
             .child(content)
     });
@@ -1542,20 +1559,21 @@ fn node_box(
         }
         _ => None,
     };
-    let dot = |s: Socket, input: Option<&str>, y: f32| {
+    // `end` is what a wire on this socket stores: the node of an input, an output as a link names it.
+    let dot = |s: Socket, input: Option<&str>, k: usize, end: &str| {
         let left = input.is_some();
         let fits = wire.map(|(from, to)| {
             // The socket the wire hangs on keeps its look.
             let own = match input {
                 Some(key) => to == Some((n.id.as_str(), key)),
-                None => from == Some(n.id.as_str()),
+                None => from == Some(end),
             };
-            (own, shader_guide::fits(g, from, to, &n.id, input))
+            (own, shader_guide::fits(g, from, to, end, input))
         });
         let r = layout::SOCKET_R * z * if matches!(fits, Some((_, true))) { 1.3 } else { 1.0 };
         let d = div()
-            .absolute()
-            .top(px(y * z - r))
+            .debug_selector(|| format!("sh-dot-{}-{k}", n.id))
+            .flex_none()
             .size(px(r + r))
             .rounded_full()
             .border(px(BORDER))
@@ -1569,20 +1587,20 @@ fn node_box(
                 Some((false, false)) => d.bg(socket_colour(t, s).mix(0.25, node_look(t).bg)),
                 _ => d,
             });
+        let d = slot(k).child(d);
         if left {
-            d.left(-px(r))
+            d.left(-px(r + edge))
         } else {
-            d.right(-px(r))
+            d.right(-px(r + edge))
         }
     };
     let mut sockets = vec![];
     for (k, row) in layout::rows(n).iter().enumerate() {
-        let y = layout::top(n) + layout::HEADER + k as f32 * layout::ROW + layout::ROW / 2.0;
         match row {
-            Row::Output => sockets.push(dot(n.output().unwrap_or(Socket::Float), None, y)),
+            Row::Output(key) => sockets.push(dot(socket_of(n, key), None, k, &n.reference(key))),
             Row::Input(key) => {
                 if let Some(i) = n.input(key) {
-                    sockets.push(dot(i.socket, Some(*key), y));
+                    sockets.push(dot(i.socket, Some(*key), k, &n.id));
                 }
             }
             Row::Param(_) | Row::Stop => {}
@@ -1621,86 +1639,6 @@ fn node_box(
         .children(sockets)
 }
 
-fn menu_box(t: &Theme, e: &Editor, menu: &Menu, vp: &Entity<Viewport>) -> Div {
-    let groups = menu_groups(&menu.query);
-    let (x, y) = e.to_area(menu.at);
-    let hot = kit_menu::dense_item_look(t, false, Status::HOVER);
-    let caption = crate::ui::section::look(t, crate::ui::section::Section::Caption);
-    let content: f32 = groups.iter().map(|(_, k)| GROUP_H + k.len() as f32 * MENU_DENSE_ROW).sum();
-    let (top, list_h) = menu_fit(y, e.area.size.height.as_f32(), content);
-    let mut k = 0;
-    let mut list = vec![];
-    for (group, kinds) in &groups {
-        list.push(
-            div()
-                .flex_none()
-                .h(px(GROUP_H))
-                .px(px(S_3))
-                .flex()
-                .items_end()
-                .pb(px(S_1))
-                .text_size(px(caption.text))
-                .text_color(caption.fg)
-                .child(t_(&format!("shader.group.{group}")).to_uppercase())
-                .into_any_element(),
-        );
-        for kind in kinds {
-            let (vp, kind_s) = (vp.clone(), kind.to_string());
-            let l = kit_menu::dense_item_look(t, false, Status::REST.with_on(k == menu.pick));
-            let wash = motion::Wash::bg(hot.bg).fg(hot.fg);
-            let row = l.apply(div().id(SharedString::from(format!("sh-add-{kind}"))));
-            list.push(
-                motion::hover_wash(SharedString::from(format!("sh-add-wash-{kind}")), row, wash)
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                        cx.stop_propagation();
-                        add_from_menu(&vp, &kind_s, cx);
-                    })
-                    .child(node_name(kind))
-                    .into_any_element(),
-            );
-            k += 1;
-        }
-    }
-    let typed = !menu.query.is_empty();
-    let query = if typed { menu.query.clone() } else { t_("shader.search") };
-    let search = field::look(t, field::Kind::Text, field::Check::Fine, Status::FOCUS)
-        .apply(div())
-        .flex_none()
-        .h(px(SEARCH_H))
-        .py_0()
-        .flex()
-        .items_center()
-        .mb(px(S_1))
-        .text_color(if typed { t.text } else { t.text_mute })
-        .child(query);
-    let list = div()
-        .id("sh-add-list")
-        .flex_none()
-        .h(px(list_h))
-        .flex()
-        .flex_col()
-        .overflow_y_scroll()
-        .track_scroll(&e.menu_scroll)
-        .children(list);
-    kit_menu::menu_look(t)
-        .apply(div())
-        .absolute()
-        .left(px(x))
-        .top(px(top))
-        .w(px(MENU_W))
-        .flex()
-        .flex_col()
-        .occlude()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_scroll(|_, _, cx| cx.stop_propagation())
-        .child(search)
-        .child(list)
-}
-
 /// The open choice field's list, the kit's select list at its own size under the field, over every card and wire.
 fn choice_box(e: &Editor, g: &Graph, vp: &Entity<Viewport>, material: &str) -> Option<AnyElement> {
     let open = e.choice.as_ref()?;
@@ -1714,7 +1652,7 @@ fn choice_box(e: &Editor, g: &Graph, vp: &Entity<Viewport>, material: &str) -> O
     let list = ChoiceList::new(child_id(&id, 1), rows, n.choice(&open.key))
         .active(Some(open.active))
         .on_change(move |v, _, cx| pick_choice(&vp, &mid, &nid, &key, v, cx));
-    let pop = Popover::new(child_id(&id, 2)).kind(popover::Kind::Select).min_width(VALUE_W * e.zoom).child(list);
+    let pop = Popover::new(child_id(&id, 2)).kind(popover::Kind::Select).min_width(CHOICE_W * e.zoom).child(list);
     // A press anywhere else only closes the list, so it does not also act on the card under it.
     let pop = div().child(pop).on_mouse_down_out(|_, _, cx| {
         cx.stop_propagation();
@@ -1728,17 +1666,9 @@ fn choice_box(e: &Editor, g: &Graph, vp: &Entity<Viewport>, material: &str) -> O
     )
 }
 
-fn open_menu(cx: &mut App) {
-    let e = cx.default_global::<Editor>();
-    let mid = (e.area.size.width.as_f32() / 2.0 - MENU_W / 2.0, e.area.size.height.as_f32() / 3.0);
-    let at = e.to_graph(mid);
-    e.menu = Some(Menu { at, query: String::new(), pick: 0 });
-    e.menu_scroll.set_offset(Point::default());
-    cx.refresh_windows();
-}
-
 /// The card head, laid out as the kit's `.float-card-head`: title, material, a key hint, then Add and close.
-fn head(t: &Theme, name: String, undrawn: Option<String>, hide_previews: bool) -> Div {
+fn head(t: &Theme, vp: &Entity<Viewport>, name: String, undrawn: Option<String>, hide_previews: bool) -> Div {
+    let vp = vp.clone();
     let tip = t_(if hide_previews { "shader.previews.show" } else { "shader.previews.hide" });
     let previews = IconButton::new("sh-previews", if hide_previews { "hidden" } else { "visible" })
         .card()
@@ -1770,7 +1700,14 @@ fn head(t: &Theme, name: String, undrawn: Option<String>, hide_previews: bool) -
                 .variant(Variant::Secondary)
                 .size(ButtonSize::Pref)
                 .icon("plus")
-                .on_click(|_, _, cx| open_menu(cx)),
+                .on_click(move |_, window, cx| {
+                    let e = cx.global::<Editor>();
+                    let size = e.area.size;
+                    let at = e.to_graph((size.width.as_f32() / 3.0, size.height.as_f32() / 3.0));
+                    if let Some(material) = e.material.clone() {
+                        pick_source(&vp, &material, For::Add(at), at, Anchor::TopLeft, window, cx);
+                    }
+                }),
         )
         .child(previews)
         .child(IconButton::new("sh-close", "close").card().title(t_("shader.close")).on_click(|_, _, cx| close(cx)))
@@ -1806,7 +1743,7 @@ impl Shell {
         }
         .unwrap_or_default();
         let vp = self.viewport.clone();
-        let bar = head(t, name, not_drawn(&g), e.hide_previews);
+        let bar = head(t, &vp, name, not_drawn(&g), e.hide_previews);
         let (gl, el, tl) = (g.clone(), e.clone(), t.clone());
         let back = canvas(
             move |bounds, window, cx| {
@@ -1835,16 +1772,9 @@ impl Shell {
                         on_move(ev, &vm, window, cx);
                     }
                 });
-                window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
+                window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, cx| {
                     if phase == DispatchPhase::Bubble {
-                        on_up(ev, &vu, cx);
-                    }
-                });
-                window.on_mouse_event(move |ev: &MouseDownEvent, phase, _, cx| {
-                    let e = cx.global::<Editor>();
-                    if phase == DispatchPhase::Capture && e.menu.is_some() && !e.area.contains(&ev.position) {
-                        cx.global_mut::<Editor>().menu = None;
-                        cx.refresh_windows();
+                        on_up(ev, &vu, window, cx);
                     }
                 });
                 window.on_mouse_event(move |_: &MouseExitEvent, _, _, cx| {
@@ -1857,20 +1787,26 @@ impl Shell {
         )
         .absolute()
         .size_full();
-        let (gf, ef, tf) = (g.clone(), e.clone(), t.clone());
+        let (gf, mut ef, tf) = (g.clone(), e.clone(), t.clone());
+        // The wire let go over nothing hangs there while its source is picked.
+        match source_picker::loose(cx) {
+            Some((End::From(from), at)) => ef.drag = Drag::Link { from: Some(from), to: None, at },
+            Some((End::Into(to, input), at)) => ef.drag = Drag::Link { from: None, to: Some((to, input)), at },
+            None => {}
+        }
         let front = canvas(|_, _, _| (), move |bounds, _, window, _| paint_front(&tf, &gf, &ef, bounds.origin, window))
             .absolute()
             .size_full();
         let vp = self.viewport.clone();
         let (vd, vk) = (vp.clone(), vp.clone());
-        let pics = node_previews::pictures(&material, &g, |n| e.on_screen(n), cx);
+        let pics = node_previews::pictures("editor", &material, &g, |n| e.on_screen(n), cx);
         let nodes: Vec<_> = g
             .nodes
             .iter()
             .zip(pics)
             .map(|(n, pic)| node_box(t, &e, &g, n, name_of(&n.id), &f, &vp, &material, pic, cx))
             .collect();
-        let well = FLOAT_RADIUS - S_2;
+        let well = inner_radius(FLOAT_RADIUS, S_2 + BORDER);
         let area = div()
             .id("sh-area")
             .relative()
@@ -1896,7 +1832,6 @@ impl Shell {
             .child(back)
             .children(nodes)
             .child(front)
-            .children(e.menu.as_ref().map(|m| menu_box(t, &e, m, &vd)))
             .children(choice_box(&e, &g, &vd, &material))
             // The well's outline goes on last, so no node or wire is drawn over its edge.
             .child(

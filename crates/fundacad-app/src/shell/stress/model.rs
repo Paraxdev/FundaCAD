@@ -38,7 +38,8 @@ pub struct Preset {
     pub density: f64,
 }
 
-/// The engine's presets, by the names it takes.
+/// The engine's presets, by the names a study stores. Note: the engine answers "aluminum 6061-T6", the study keeps the
+/// old spelling so earlier versions read it.
 pub const MATERIALS: [Preset; 8] = [
     Preset { name: "PLA", e: 3500., nu: 0.36, yield_: 50., density: 1.24 },
     Preset { name: "PETG", e: 2100., nu: 0.38, yield_: 50., density: 1.27 },
@@ -51,7 +52,14 @@ pub const MATERIALS: [Preset; 8] = [
 ];
 
 pub fn preset(name: &str) -> Option<&'static Preset> {
-    MATERIALS.iter().find(|m| m.name == name)
+    MATERIALS.iter().find(|m| m.name == stored_name(name))
+}
+
+fn stored_name(name: &str) -> &str {
+    match name {
+        "aluminum 6061-T6" => "aluminium 6061-T6",
+        other => other,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -420,7 +428,8 @@ impl Setup {
                     .and_then(Axis::of)
                     .unwrap_or(Axis::NegZ),
             },
-            material: study.get("material").and_then(Value::as_str).unwrap_or(defaults::MATERIAL).to_string(),
+            material: stored_name(study.get("material").and_then(Value::as_str).unwrap_or(defaults::MATERIAL))
+                .to_string(),
             custom: CustomMaterial {
                 e: num(c.and_then(|c| c.get("E")), base.custom.e),
                 nu: num(c.and_then(|c| c.get("nu")), base.custom.nu),
@@ -635,7 +644,7 @@ impl Owner {
 
 /// The display name of a material, which is stored by its English name.
 pub fn material_label(name: &str) -> String {
-    match name {
+    match stored_name(name) {
         CUSTOM => t("stress.material.custom"),
         "aluminium 6061-T6" => t("stress.material.aluminium"),
         "steel S235" => t("stress.material.steel"),

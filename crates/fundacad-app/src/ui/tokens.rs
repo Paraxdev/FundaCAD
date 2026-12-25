@@ -14,7 +14,6 @@ pub const BAR: f32 = 2.;
 
 /// `:focus-visible` in _base.scss, `0 0 0 2px var(--bg), 0 0 0 4px var(--accent-glow)`.
 pub const FOCUS_GAP: f32 = 2.;
-pub const FOCUS_RING: f32 = 4.;
 /// `.param-row input:focus` and `.param-switch input:focus-visible`, `0 0 0 3px var(--accent-tint)`.
 pub const FIELD_RING: f32 = 3.;
 
@@ -106,8 +105,10 @@ pub const SELECT_POP_MAX_H: f32 = 360.;
 /// The padding of a select list or a context menu, which insets its rows from the edge.
 pub const FLOAT_LIST_PAD: f32 = S_2;
 /// A row's radius is its list's less the inset from the outer edge, so the corners nest.
-pub const OPT_ROW_RADIUS: f32 = FLOAT_RADIUS - FLOAT_LIST_PAD - BORDER;
-pub const MENU_ITEM_RADIUS: f32 = FLOAT_TILE_RADIUS - FLOAT_LIST_PAD - BORDER;
+pub const OPT_ROW_RADIUS: f32 = inner_radius(FLOAT_RADIUS, FLOAT_LIST_PAD + BORDER);
+pub const MENU_ITEM_RADIUS: f32 = inner_radius(FLOAT_TILE_RADIUS, FLOAT_LIST_PAD + BORDER);
+/// The padding of `.float-group`, the column of view controls.
+pub const GROUP_PAD: f32 = 3.;
 pub const MENU_MIN_W: f32 = 168.;
 /// A dense menu row, as the tool rail's flyouts list their tools.
 pub const MENU_DENSE_ROW: f32 = 32.;
@@ -143,6 +144,16 @@ pub fn css_shadow(x: f32, y: f32, blur: f32, spread: f32, c: Rgb) -> BoxShadow {
 /// `--shadow-1: none`. --shadow-2, --shadow-3, --shadow-pill and --float-shadow are `Theme` fields, since light
 /// mode inks them in the text colour.
 pub const SHADOW_1: [BoxShadow; 0] = [];
+
+/// The one focus outline: `outline: var(--focus-ring-width) solid var(--accent)` past a gap in the background color.
+pub fn focus_outline(t: &Theme) -> Vec<BoxShadow> {
+    vec![css_shadow(0., 0., 0., FOCUS_GAP + t.focus_ring_width, t.accent), css_shadow(0., 0., 0., FOCUS_GAP, t.bg)]
+}
+
+/// [`focus_outline`] drawn inside the edge, for an item its row would clip.
+pub fn focus_inset(t: &Theme) -> BoxShadow {
+    BoxShadow { inset: true, ..css_shadow(0., 0., 0., t.focus_ring_width, t.accent) }
+}
 
 /// The colour tokens of _tokens.scss the theme has no field for, derived as FC1 does.
 pub trait Fc1Colors {

@@ -14,8 +14,6 @@ pub enum Denoise {
 }
 
 impl Denoise {
-    pub const ALL: [Denoise; 3] = [Denoise::Off, Denoise::Standard, Denoise::High];
-
     pub fn quality(self) -> fundacad_tracer::Quality {
         match self {
             Denoise::Off => fundacad_tracer::Quality::Off,
@@ -62,7 +60,6 @@ impl TracerPref {
 pub struct TracePrefs {
     pub room: Room,
     pub bloom: f32,
-    pub denoise: Denoise,
     pub tracer: TracerPref,
     pub realtime_while_moving: bool,
     /// Depth of field, 0 for none to 1.
@@ -93,7 +90,6 @@ impl Default for TracePrefs {
         TracePrefs {
             room: Room::Studio,
             bloom: super::feed::DEFAULT_BLOOM,
-            denoise: Denoise::Standard,
             tracer: TracerPref::Auto,
             realtime_while_moving: true,
             focus_blur: 0.0,
@@ -108,7 +104,6 @@ impl Default for TracePrefs {
 const ENVIRONMENT_KEY: &str = "environment";
 const TURN_KEY: &str = "envRotation";
 const BLOOM_KEY: &str = "bloom";
-const DENOISE_KEY: &str = "denoise";
 const TRACER_KEY: &str = "tracer";
 const MOVING_KEY: &str = "realtimeWhileMoving";
 const FOCUS_BLUR_KEY: &str = "focusBlur";
@@ -120,7 +115,6 @@ impl TracePrefs {
         TracePrefs {
             room: settings::read(ENVIRONMENT_KEY).unwrap_or(d.room),
             bloom: settings::read::<f64>(BLOOM_KEY).map_or(d.bloom, |b| (b as f32).clamp(0.0, 1.0)),
-            denoise: settings::read(DENOISE_KEY).unwrap_or(d.denoise),
             tracer: settings::read(TRACER_KEY).unwrap_or(d.tracer),
             realtime_while_moving: settings::read(MOVING_KEY).unwrap_or(d.realtime_while_moving),
             focus_blur: settings::read::<f64>(FOCUS_BLUR_KEY).map_or(d.focus_blur, |b| (b as f32).clamp(0.0, 1.0)),
@@ -137,7 +131,6 @@ impl TracePrefs {
         settings::write(ENVIRONMENT_KEY, &self.room);
         settings::write(TURN_KEY, &self.turn);
         settings::write(BLOOM_KEY, &self.bloom);
-        settings::write(DENOISE_KEY, &self.denoise);
         settings::write(TRACER_KEY, &self.tracer);
         settings::write(MOVING_KEY, &self.realtime_while_moving);
         settings::write(FOCUS_BLUR_KEY, &self.focus_blur);

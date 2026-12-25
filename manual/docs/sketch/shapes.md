@@ -8,10 +8,10 @@ While a sketch is open, the rail holds the drawing tools. The line at the bottom
 | --- | --- |
 | Line (L) | A point per click, Enter or Esc to stop |
 | Rectangle (R) | Two corners |
-| Circle (C) | The centre, then a point on the rim |
+| Circle (C) | The center, then a point on the rim |
 | Arc (A) | The start, the end, then a point the arc passes through |
-| Polygon | The centre, then a corner |
-| Slot | The two arc centres, then the width |
+| Polygon | The center, then a corner |
+| Slot | The two arc centers, then the width |
 | Spline | The points it passes through, Enter to finish |
 | Point | One click per point |
 | Text | Where the text goes, or drag a box for it |

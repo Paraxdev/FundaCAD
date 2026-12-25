@@ -15,6 +15,10 @@ pub use crate::tools::run::Run as ToolRun;
 #[path = "session_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "session_flow_tests.rs"]
+mod flow_tests;
+
 /// FundaCAD 1's labelFor: a body by its name, a face or an edge by its body, and an entry this build cannot place
 /// marked rather than hidden, or a set of four shown as three would lose one on the next OK.
 pub(super) fn row_label(
@@ -39,9 +43,14 @@ pub(super) fn row_label(
     }
 }
 
-/// An ambient Move that moved nothing and scaled nothing finishes as Cancel, as FC1 wrote nothing then.
-pub(super) fn finish_ok(ok: bool, ambient: bool, still: bool, companion: bool) -> bool {
-    ok && !(ambient && still && !companion)
+/// A Move that moved nothing and scaled nothing finishes as Cancel when it is ambient or this run added it, as FC1
+/// wrote nothing then.
+pub(super) fn finish_ok(ok: bool, ambient: bool, added: bool, still: bool, companion: bool) -> bool {
+    ok && !((ambient || added) && still && !companion)
+}
+
+fn unscaled(f: &serde_json::Value) -> bool {
+    f.get("scale").and_then(serde_json::Value::as_f64).is_none_or(|s| (s - 1.0).abs() <= 1e-9)
 }
 
 /// Whether a tool opening `after` from `before` only added a Move that moves and scales nothing, which builds the
@@ -49,12 +58,11 @@ pub(super) fn finish_ok(ok: bool, ambient: bool, still: bool, companion: bool) -
 pub(super) fn opens_still(before: &tools::Doc, after: &tools::Doc, feature: &str) -> bool {
     let count = |d: &tools::Doc| d.get("features").and_then(serde_json::Value::as_array).map_or(0, Vec::len);
     let Some(f) = tools::feature(after, feature) else { return false };
-    let unscaled = f.get("scale").and_then(serde_json::Value::as_f64).is_none_or(|s| (s - 1.0).abs() <= 1e-9);
     count(after) == count(before) + 1
         && tools::feature(before, feature).is_none()
         && super::move_preview::previews(f)
         && super::gizmo::still_move(f)
-        && unscaled
+        && unscaled(f)
 }
 
 pub(super) fn click_settles(run: Option<&ToolRun>) -> bool {
@@ -100,7 +108,11 @@ impl Viewport {
         }
         if self.tool.is_some() {
             let missing = self.tool.as_ref().zip(self.doc()).is_some_and(|(t, d)| t.missing(d).is_some());
-            self.finish(!missing, cx);
+            let ok = !missing && !self.zero_depth();
+            if !ok {
+                self.keep_lent();
+            }
+            self.finish(ok, cx);
             if self.tool.is_some() {
                 return false;
             }
@@ -111,18 +123,36 @@ impl Viewport {
         self.editing_step().is_none()
     }
 
+    /// Hands the selection to the running tool, for a cancel to put back.
+    pub fn lend_selection(&mut self, cx: &mut Context<Self>) {
+        let picks = self.picking.selection.picks.clone();
+        if let Some(t) = self.tool.as_mut() {
+            t.lent = picks;
+        }
+        self.clear_selection(cx);
+    }
+
+    /// Another step opens next, so a cancel of this one leaves the selection alone.
+    pub(super) fn keep_lent(&mut self) {
+        if let Some(t) = self.tool.as_mut() {
+            t.lent.clear();
+        }
+    }
+
     pub fn mark_ambient(&mut self, on: bool) {
         if let Some(t) = self.tool.as_mut() {
             t.ambient = on;
         }
     }
 
-    /// Whether the running tool is ambient, its feature a still move, and a scale companion was written.
-    fn unmoved_facts(&self) -> (bool, bool, bool) {
-        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return (false, false, false) };
-        let still = tools::feature(doc, &tool.feature).is_some_and(super::gizmo::still_move);
+    /// Whether the running tool is ambient, this run added its feature, that is a still move, and a scale companion was
+    /// written.
+    fn unmoved_facts(&self) -> (bool, bool, bool, bool) {
+        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return (false, false, false, false) };
+        let added = tools::feature(&tool.before, &tool.feature).is_none();
+        let still = tools::feature(doc, &tool.feature).is_some_and(|f| super::gizmo::still_move(f) && unscaled(f));
         let companion = super::gizmo::parts::companion(doc, &tool.before, &tool.feature).is_some();
-        (tool.ambient, still, companion)
+        (tool.ambient, added, still, companion)
     }
 
     pub fn pin_operation(&mut self) {
@@ -176,16 +206,59 @@ impl Viewport {
         session.signed = tools::build::SignedOp::for_run(&before, &opened, &feature);
         self.win.changes += 1;
         self.undo.close();
+        self.before_model = tools::feature(&before, &feature).is_none().then(|| self.built.clone());
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
-        self.point_pick = None;
+        self.win.runs += 1;
+        self.end_pick_run();
+        self.end_plane_pick();
         self.gizmo_reset();
         self.blend_handle_reset();
-        self.hover = None;
         self.blend_ghosts_rescan();
         self.blend_seed_chains(cx);
         self.blend_seed_faces(cx);
         cx.notify();
         Ok(())
+    }
+
+    /// Opens an extrude, revolve, hole or datum plane step in its own tool again, with its handles and picks.
+    pub fn open_tool_step(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let Some(doc) = self.doc().filter(|d| super::canvas_open::openable(d, id)) else { return false };
+        let Some(f) = tools::feature(doc, id) else { return false };
+        let Some((title, need, arm)) = tools::build::reopen(f) else { return false };
+        // What a parameter drives stays with the value rows. A datum and an extrude's taper lock the one handle.
+        let driven = crate::inspector::driven_fields(doc, id);
+        let is = |k: &str| driven.iter().any(|d| d == k);
+        let held = match f["type"].as_str() {
+            Some("extrude") => is("distance"),
+            Some("revolve") => is("angle") || is("pitch"),
+            Some("hole") => !driven.is_empty(),
+            Some("datumPlane") => ["offset", "tiltX", "tiltY", "spin"].iter().all(|k| is(k)),
+            _ => false,
+        };
+        if held {
+            return false;
+        }
+        let label = tr!("step.label.editStep", step = crate::timeline::labels::name_of(doc, id));
+        if let Err(why) = self.begin_tool(i18n::t(title), label, id.to_owned(), need, |_| Ok(()), cx) {
+            self.say(why, cx);
+            return false;
+        }
+        self.lend_selection(cx);
+        self.set_arm(arm, cx);
+        true
+    }
+
+    /// Whether the running tool is a push or an extrude by a plain distance that is still zero, which builds nothing.
+    fn zero_depth(&self) -> bool {
+        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return false };
+        let Some(f) = tools::feature(doc, &tool.feature) else { return false };
+        let plain = match f["type"].as_str() {
+            Some("extrude") => f["endType"].as_str().is_none_or(|e| e == "distance"),
+            Some("press-pull") => ["upTo", "upToPlane", "upToPoint"].iter().all(|k| f[*k].is_null()),
+            _ => false,
+        };
+        let zero = f["distance"].as_f64().is_some_and(|d| d.abs() < 1e-3);
+        plain && zero && tool.missing(doc).is_none()
     }
 
     /// Runs `f` on the tool and a copy of the document, and sends the copy on when it changed.
@@ -197,7 +270,11 @@ impl Viewport {
         self.drop_hint();
         let (tool, session) = (self.tool.as_mut()?, self.session.as_mut()?);
         let mut doc = session.doc.clone();
+        let armed = tool.arm.is_some();
         let out = f(tool, &mut doc);
+        if armed && tool.arm.is_none() && self.before_model.is_none() {
+            self.before_model = Some(self.built.clone());
+        }
         super::mirror::preview(tool, &mut doc);
         if doc != session.doc {
             match session.edit(move |d| {
@@ -281,9 +358,8 @@ impl Viewport {
         let had = self.doc().and_then(|d| {
             let held = tools::entries(d, &tool.feature, arm.field);
             if let (PickKind::Point, Pick::Face { point, .. }) = (arm.kind, &pick) {
-                // At least 8 pixels, so a small hole is still a target, and about an M3 hole's radius.
-                let reach = (self.win.camera.per_pixel(self.win.bounds.size.height.as_f32()) * 8.0).max(1.7);
-                return tools::build::point_near(&held, *point, reach as f64);
+                let reach = self.hole_reach(tools::feature(d, &tool.feature)?);
+                return tools::build::point_near(&held, *point, reach);
             }
             held.into_iter().find(|e| {
                 resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| p.same(&pick))
@@ -305,6 +381,7 @@ impl Viewport {
                 }
             }
             let had_none = super::blend_tool::no_edges(r, d);
+            let first_face = super::push_faces::awaits_first(r, d);
             r.pick(d, value.clone(), had.clone())?;
             if had.is_none() {
                 tools::build::after_pick(d, &feature, field, &picked);
@@ -316,6 +393,9 @@ impl Viewport {
                 c.apply(r, d)?;
             }
             super::blend_tool::first_edge_picked(r, d, had_none);
+            if first_face {
+                super::push_faces::first_face_picked(r, d, &picked);
+            }
             Ok(())
         };
         match self.run_edit(edit, cx) {
@@ -324,6 +404,7 @@ impl Viewport {
                 if let Some(c) = &chain {
                     self.picking.ghosts.note(c);
                 }
+                self.joint_picked(cx);
             }
             None => {}
         }
@@ -336,21 +417,27 @@ impl Viewport {
         }
     }
 
-    /// OK records what the tool did as one undo step, Cancel puts the document back. OK waits for the needed targets.
+    /// OK records what the tool did as one undo step, Cancel puts the document back. OK waits for the needed targets,
+    /// and for a depth.
     pub fn finish(&mut self, ok: bool, cx: &mut Context<Self>) {
+        if ok && self.zero_depth() {
+            return;
+        }
         self.hook_finishing(cx);
         self.move_preview_release(ok, cx);
         self.reach = None;
         let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
-        let (ambient, still, companion) = self.unmoved_facts();
-        let ok = finish_ok(ok, ambient, still, companion);
+        let (ambient, added, still, companion) = self.unmoved_facts();
+        let ok = finish_ok(ok, ambient, added, still, companion) && self.drive_unedited().is_none();
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),
             Some(Ok(Some((before, label)))) => self.undo.record(before, None, Some(label)),
             Some(Ok(None)) => {}
         }
-        self.tool = None;
+        let lent = self.tool.take().filter(|_| !ok).map(|t| t.lent).unwrap_or_default();
+        self.before_model = None;
+        self.drive = None;
         if let Some(s) = self.session.as_mut() {
             s.signed = None;
         }
@@ -360,12 +447,18 @@ impl Viewport {
         self.hover = None;
         self.drop_held(cx);
         self.show_built();
+        if !lent.is_empty() && self.picking.selection.picks.is_empty() {
+            self.set_selection(lent, cx);
+        }
         cx.notify();
     }
 
     /// The targets of the running feature on the current build, to light while picking: the armed field's and the
     /// needed ones already filled.
     pub(super) fn arm_picks(&self) -> Vec<Pick> {
+        if self.mechanism_picking() {
+            return self.mechanism_picks();
+        }
         let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return Vec::new() };
         let Some(arm) = tool.arm else { return Vec::new() };
         let mut fields: Vec<&str> = tool.need.iter().map(|t| t.field).collect();
@@ -375,7 +468,7 @@ impl Viewport {
         fields
             .into_iter()
             .flat_map(|f| tools::entries(doc, &tool.feature, f))
-            .filter_map(|e| resolve(&self.scene, self.picking.lines(), &e))
+            .filter_map(|e| resolve(&self.scene, self.picking.lines(), tools::joint::face_of(&e)))
             .collect()
     }
 

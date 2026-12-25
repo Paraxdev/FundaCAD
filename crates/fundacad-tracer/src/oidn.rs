@@ -9,7 +9,7 @@ use std::sync::{Mutex, OnceLock};
 
 use sha2::{Digest, Sha256};
 
-use crate::denoise::{Input, Quality};
+use crate::denoise::{Guides, Input, Quality};
 
 pub const VERSION: &str = "2.5.1";
 
@@ -225,7 +225,7 @@ impl Api {
     }
 
     /// The ray tracing filter on linear HDR colour, with clean albedo and normal guides when `guides`.
-    pub fn denoise(&self, input: &Input, quality: Quality, guides: bool) -> Result<Vec<f32>, String> {
+    pub fn denoise(&self, input: &Input, quality: Quality, guides: Guides) -> Result<Vec<f32>, String> {
         let n = input.width * input.height * 3;
         if input.color.len() != n || input.albedo.len() != n || input.normal.len() != n {
             return Err("the denoise buffers do not match the frame".into());
@@ -243,8 +243,12 @@ impl Api {
             } else {
                 let (w, h) = (input.width, input.height);
                 let mut images = vec![("color", &mut color), ("output", &mut out)];
-                if guides {
-                    images.extend([("albedo", &mut albedo), ("normal", &mut normal)]);
+                // Note: the library takes an albedo alone, but no normal without one.
+                if guides != Guides::None {
+                    images.push(("albedo", &mut albedo));
+                }
+                if guides == Guides::ColorNormal {
+                    images.push(("normal", &mut normal));
                 }
                 for (name, buf) in images {
                     (self.set_image)(f, c(name).as_ptr(), buf.as_mut_ptr().cast(), FORMAT_FLOAT3, w, h, 0, 0, 0);

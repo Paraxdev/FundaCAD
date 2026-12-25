@@ -3,7 +3,7 @@ use fundacad_mcp::printrep::*;
 use serde_json::{json, Value};
 
 const HEAD: &str =
-    "Printability, +Z up as modelled, bed at z = -1.5; nozzle 0.4, layer 0.2, overhang 45 deg, gap 0.2, bridge 10 mm:";
+    "Printability, +Z up as modeled, bed at z = -1.5; nozzle 0.4, layer 0.2, overhang 45 deg, gap 0.2, bridge 10 mm:";
 
 struct Part {
     id: String,

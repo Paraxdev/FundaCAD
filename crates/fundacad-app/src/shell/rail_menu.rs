@@ -405,9 +405,9 @@ impl Shell {
     }
 
     fn rail_button(&self, t: &Theme, b: Button, act: Act, compact: bool, cx: &mut Context<Self>) -> AnyElement {
-        let id = ElementId::Name(format!("rail:{}", b.id).into());
+        let id = SharedString::from(format!("rail:{}", b.id));
         // The tile and the pill occlude the view, which would hide the row's own hitbox, so a cover on top takes the click.
-        let cover = div().id(id).absolute().inset_0();
+        let cover = div().id(id.clone()).debug_selector(move || id.to_string()).absolute().inset_0();
         let cover = if b.muted {
             cover
         } else {

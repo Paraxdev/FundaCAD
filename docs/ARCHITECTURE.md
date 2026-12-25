@@ -87,10 +87,10 @@ reason, not a quick patch.
    to the engine, and are threaded explicitly through the calls that need them
    (e.g. `exportWith`). Elements (`src/document/elements.ts`) are the strongest
    case for the rule: they exist so a several-thousand-body import can be sorted
-   into something navigable, and organising a model must never be able to change
+   into something navigable, and organizing a model must never be able to change
    its geometry. A document with every element deleted rebuilds byte-identically
    to one that never had any. Materials (`src/document/materials.ts`) are the
-   same bargain in the other direction: they are appearance only, a colour and a
+   same bargain in the other direction: they are appearance only, a color and a
    finish, never a physical property, and they are deliberately NOT the filament
    `palette`, which means "make this part from filament N". Where a body carries both, the palette slot is preferred on
    screen; the render bridge is the one place that decides.
@@ -115,7 +115,7 @@ locator and no container.
   `new MoveTool(viewport, store)` or `new SectionTool(viewport, { toolBusy })`. A
   dependency that would be circular is passed as a late-bound function
   (`toolBusy: () => e.toolBusy()`) rather than as the object.
-- **Behaviour spread over the engine** is a factory that takes the engine and
+- **Behavior spread over the engine** is a factory that takes the engine and
   returns functions: `createToolBusy(e)`, `createFeatureStarters({...})`,
   `installViewportWiring(e)`.
 - **Vue components** get the engine through `useEngine()` and talk to each other

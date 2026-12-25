@@ -168,3 +168,42 @@ fn losing_the_window_focus_closes_the_ring_and_runs_nothing() {
     assert!(!cx.update(|_, cx| super::radial_open(cx)));
     assert!(!ran.get());
 }
+
+struct Under {
+    overlay: gpui::Entity<crate::overlay::Overlay>,
+    presses: usize,
+}
+
+impl gpui::Render for Under {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.presses += 1))
+            .child(self.overlay.clone())
+    }
+}
+
+#[test]
+fn a_click_on_the_hub_closes_the_ring_and_stops_there() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(|cx| crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx));
+    let (under, cx) = app.add_window_view(|_, cx| Under { overlay: crate::overlay::new(cx), presses: 0 });
+    let click = |cx: &mut gpui::VisualTestContext, at| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+        cx.simulate_mouse_down(at, MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    let presses = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| under.read(cx).presses);
+    click(cx, centre());
+    assert_eq!(presses(cx), 1, "with no ring the view under it takes the press");
+
+    cx.update(|window, cx| super::open_radial(window, cx, centre(), items(4), None));
+    cx.run_until_parked();
+    click(cx, off(5., -3.));
+    assert!(!cx.update(|_, cx| super::radial_open(cx)));
+    assert_eq!(presses(cx), 1);
+}

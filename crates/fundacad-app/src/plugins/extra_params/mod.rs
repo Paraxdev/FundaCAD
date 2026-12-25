@@ -15,7 +15,9 @@ use super::manager::switch;
 use super::Native;
 use crate::commands::Group as CmdGroup;
 use crate::i18n::{self, tr};
-use crate::theme::{ActiveTheme as _, Theme, FS_BODY, FS_MICRO, FS_SMALL, R_MD, S_1, S_2, S_3, S_4, W_SEMIBOLD};
+use crate::theme::{
+    ActiveTheme as _, Theme, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_PILL, S_1, S_2, S_3, S_4, W_SEMIBOLD,
+};
 use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{Control, Row};
@@ -161,15 +163,17 @@ impl Tune {
                                 .absolute()
                                 .size_full(),
                             )
-                            .child(div().w_full().h(px(4.)).rounded(px(2.)).bg(t.raised_2))
-                            .child(div().absolute().left_0().w(relative(frac)).h(px(4.)).rounded(px(2.)).bg(t.accent))
+                            .child(div().w_full().h(px(4.)).rounded(px(R_PILL)).bg(t.raised_2))
+                            .child(
+                                div().absolute().left_0().w(relative(frac)).h(px(4.)).rounded(px(R_PILL)).bg(t.accent),
+                            )
                             .child(
                                 div()
                                     .absolute()
                                     .left(relative(frac))
                                     .ml(px(-6.))
                                     .size(px(12.))
-                                    .rounded(px(6.))
+                                    .rounded(px(R_PILL))
                                     .bg(t.text),
                             )
                             .on_mouse_down(
@@ -348,6 +352,7 @@ pub fn pill(t: &Theme, id: impl Into<ElementId>, label: &str, on: bool) -> crate
         .flex()
         .items_center()
         .rounded(px(R_MD))
+        .squircle()
         .text_color(if on { t.on_accent } else { t.text })
         .child(label.to_string());
     // A picked chip keeps its fill under the pointer, the hover grey would wash its light text out.

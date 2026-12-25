@@ -9,14 +9,14 @@ Click a tile in the Library and the panel under the grid shows its settings. A c
 | Setting | What it does |
 |---|---|
 | Name | The name on the tile. |
-| Colour | The base colour. |
+| Color | The base color. |
 | Metalness | Runs from plastic to bare metal. |
 | Roughness | Runs from mirror to matte. |
 | Transmission | How see-through it is, high gives glass. |
 | Emission | Makes the material glow. |
 | Clearcoat | A shiny layer on top, like lacquer. |
 | Thin film | A soap bubble shimmer. |
-| Highlight tint | Colours the reflections, Clear sets them back to white. |
+| Highlight tint | Colors the reflections, Clear sets them back to white. |
 
 Advanced opens Sheen and Anisotropy, and Scatter (mm) on glass.
 
@@ -33,8 +33,8 @@ A see-through material that is not metal gets Glass settings.
 
 1. Water, Glass, Crystal and Diamond set how strongly it bends light. The IOR slider sets it by number.
 2. Thickness is how much glass the light passes through. It is auto, measured on each body, until you move it, and Auto sets it back.
-3. Dispersion splits the light into rainbow colours, it shows on thick glass.
-4. Tint colours the glass the deeper the light goes, Tint depth sets how deep.
+3. Dispersion splits the light into rainbow colors, it shows on thick glass.
+4. Tint colors the glass the deeper the light goes, Tint depth sets how deep.
 5. Roughness frosts the glass.
 
 Performance mode, under Viewport in Preferences, draws glass as plain see-through.
