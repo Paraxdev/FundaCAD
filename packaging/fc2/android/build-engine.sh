@@ -5,7 +5,7 @@
 #   static  one file with no libraries, which runs under qemu-aarch64 without an Android system
 # Both when none is named. Everything goes into <work-dir>: the NDK, a Rust toolchain, the kernel and the builds, about
 # 13 GB. Needs rustup, cmake, make, unzip and curl. ANDROID_NDK_HOME takes an unpacked NDK instead of a download, JOBS
-# sets how many jobs run at once, CPU a -march value such as armv8.2-a+dotprod+fp16.
+# sets how many jobs run at once, CPU a -march value such as armv8.2-a+dotprod+fp16, which goes into the file's name.
 set -euo pipefail
 
 [ $# -ge 1 ] || { sed -n '2,/^set/{/^set/!s/^# \{0,1\}//p}' "$0" >&2; exit 2; }
@@ -106,9 +106,9 @@ for kind in "$@"; do
   rm -rf "$work/kernel-$cpu/$triple/OCCT/build"
   built=$CARGO_TARGET_DIR/$triple/release/fundacad-engine
   mkdir -p "$work/out"
+  [ "$cpu" = armv8-a ] && suffix= || suffix=-$cpu
   # An app may run only files the installer unpacked from the APK, which must be named lib*.so.
-  case $kind in app) out=$work/out/libfundacad_engine.so ;; static) out=$work/out/fundacad-engine-static ;; esac
-  [ "$cpu" = armv8-a ] || out=$out.$cpu
+  case $kind in app) out=$work/out/libfundacad_engine$suffix.so ;; static) out=$work/out/fundacad-engine-static$suffix ;; esac
   "$llvm/llvm-strip" -o "$out" "$built"
   echo "$kind: $(stat -c %s "$built") bytes, stripped $(stat -c %s "$out"), $out"
 done

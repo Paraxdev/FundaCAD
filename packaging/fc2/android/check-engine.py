@@ -118,7 +118,8 @@ def facts(engine, document):
         raise RuntimeError(f"rebuild: {errors}")
     bodies = engine.ask("inspect", document=document)["bodies"]
     return [
-        {k: b.get(k) for k in ("volume", "area", "faceCount", "edgeCount", "solidCount", "fault")} | {"size": b["bbox"]["size"]}
+        {k: b.get(k) for k in ("volume", "area", "faceCount", "edgeCount", "solidCount", "fault")}
+        | {"min": b["bbox"]["min"], "max": b["bbox"]["max"]}
         for b in bodies
     ]
 
@@ -155,10 +156,11 @@ def run(command, repo):
     note("STEP export and back", lambda: round_trip("box, cut and fillet"))
     note("STEP export and back, text", lambda: round_trip("text"))
     try:
-        out["clean exit"] = engine.close()
+        code = engine.close()
+        out["clean exit"] = code if code == 0 else f"failed: exit code {code}"
     except (OSError, subprocess.TimeoutExpired) as e:
         engine.child.kill()
-        out["clean exit"] = repr(e)
+        out["clean exit"] = f"failed: {e!r}"
     return out, engine.log.name
 
 
