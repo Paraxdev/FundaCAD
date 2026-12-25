@@ -336,6 +336,7 @@ impl ValuePopup {
         .ml(px(GROUP_GAP))
         .justify_center()
         .tooltip(crate::ui::tooltip::text(crate::i18n::t("dim.confirm")))
+        .debug_selector(|| format!("{}:ok", self.id))
         .child(icon("check", 15., t.ok))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();

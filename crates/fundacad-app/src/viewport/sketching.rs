@@ -1044,13 +1044,13 @@ impl Viewport {
         Some((h, at, (s.x.as_f32(), gap, self.win.bounds.origin.x.as_f32())))
     }
 
-    /// The box's tick, as Enter.
+    /// The box's tick, as Enter. With no size typed it takes the shape as drawn.
     pub fn sketch_box_ok(&mut self, cx: &mut Context<Self>) {
         let unit = crate::prefs::units::current().to_mm(1.);
         let mark = i18n::decimal_mark();
         self.sketch_do(cx, |e| match e.point_box.is_some() {
             true => e.point_key("enter", None, (unit, unit), mark),
-            false => e.dims_key("enter", None, false, unit).flatten(),
+            false => e.size_ok(unit),
         });
     }
 
@@ -1902,6 +1902,10 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
 #[cfg(test)]
 #[path = "sketch_polish_tests.rs"]
 mod polish_tests;
+
+#[cfg(test)]
+#[path = "sketch_finger_tests.rs"]
+mod finger_tests;
 
 #[cfg(test)]
 #[path = "sketch_pattern_tests.rs"]
