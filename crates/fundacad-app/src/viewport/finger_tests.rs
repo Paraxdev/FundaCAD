@@ -165,6 +165,30 @@ fn a_finger_orbits_right_after_a_key(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_finger_pushes_a_face_only_while_face_drags_are_on(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    show_box(&v, cx);
+    let mut hand = Hand::new();
+    let up = point(px(0.), px(-64.));
+    for on in [true, false] {
+        cx.update(|_, _| DirectEdit { face_drag: on, edge_drag: true }.put());
+        let at = on_top(&v, cx);
+        hand.pull(cx, at, up);
+        assert_eq!((pushing(&v, cx), orbiting(&v, cx)), (on, !on), "face drags {on}");
+        hand.up(cx, 1, at + up);
+        settled(&v, cx);
+    }
+    let made = steps(&v, cx);
+    assert_eq!((made.len(), made[2]["type"].as_str()), (3, Some("press-pull")));
+
+    cx.update(|_, _| DirectEdit { face_drag: true, edge_drag: true }.put());
+    let at = beside(&v, cx);
+    hand.pull(cx, at, point(px(60.), px(30.)));
+    assert!(orbiting(&v, cx) && !boxing(&v, cx));
+    hand.up(cx, 1, at + point(px(60.), px(30.)));
+}
+
+#[gpui::test]
 fn the_rail_claims_a_finger_only_with_tools_out_of_sight(app: &mut TestAppContext) {
     let Some((_files, v, cx)) = open(app, None) else { return };
     show_box(&v, cx);

@@ -1743,12 +1743,14 @@ impl Viewport {
             if !self.edge_drag_move(at, event.position, mods, cx) && Self::dragged(at, event.position) {
                 self.picking.pressed = None;
                 let orbits = self.touched == Some(at) && !self.sketch_locked();
-                if orbits && self.area_allowed() {
+                if orbits && self.area_allowed() && !crate::prefs::direct_edit::face_drag() {
                     self.touch_orbit(at, event, cx);
                     return;
                 }
                 self.press(at, mods.shift, cx);
-                if self.area_allowed() {
+                if orbits && self.area_allowed() {
+                    self.touch_orbit(at, event, cx);
+                } else if self.area_allowed() {
                     self.area_begin(at, mods);
                     self.area_to(event.position, cx);
                 } else {
