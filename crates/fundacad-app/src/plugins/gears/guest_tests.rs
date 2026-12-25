@@ -56,11 +56,15 @@ fn load() -> (Logic, Outbox) {
 }
 
 fn load_running(tool: &'static str) -> (Logic, Outbox) {
+    load_with(tool, None)
+}
+
+fn load_with(tool: &'static str, settings: Option<PathBuf>) -> (Logic, Outbox) {
     let setup = Setup {
         id: "FundaCAD.Gears".into(),
         grants: ["document.read", "document.write"].map(str::to_owned).into(),
         assets: None,
-        settings: None,
+        settings,
         broker: Box::new(Running(tool)),
         generators: Default::default(),
     };
@@ -291,7 +295,7 @@ fn a_closed_panel_stays_closed_until_its_tool_runs_again() {
 }
 
 #[test]
-fn the_settings_hold_what_was_saved_and_refuse_a_negative_play() {
+fn the_settings_hold_what_was_saved_within_their_range() {
     let (mut l, _) = load();
     let held = |l: &mut Logic| -> Vec<Option<Value>> {
         let tree = ui_tree::parse(&l.render("settings").unwrap()).unwrap();
@@ -300,8 +304,60 @@ fn the_settings_hold_what_was_saved_and_refuse_a_negative_play() {
     };
     assert_eq!(held(&mut l), [0.2, 0.1, 0.2, 0.2].map(|v| Some(json!(v))));
     ui(&mut l, "settings", "boreClearance", "change", json!(0.35));
-    ui(&mut l, "settings", "backlash", "change", json!(-0.1));
-    assert_eq!(held(&mut l), [0.2, 0.1, 0.2, 0.35].map(|v| Some(json!(v))));
+    ui(&mut l, "settings", "backlash", "change", json!("wide"));
+    ui(&mut l, "settings", "beltClearance", "change", json!(0.15000000000000002));
+    assert_eq!(held(&mut l), [0.2, 0.15, 0.2, 0.35].map(|v| Some(json!(v))));
+    for (key, below, above) in CLEARANCES.map(|(_, key, ..)| (key, json!(-0.1), json!(7.5))) {
+        ui(&mut l, "settings", key, "change", below);
+        let least = held(&mut l);
+        ui(&mut l, "settings", key, "change", above);
+        assert_ne!(held(&mut l), least, "{key}");
+    }
+    assert_eq!(held(&mut l), [1.0, 0.16, 0.32, 1.0].map(|v| Some(json!(v))));
+}
+
+/// (tool, setting, field, least, most).
+const CLEARANCES: [(&str, &str, &str, f64, f64); 4] = [
+    ("gear", "backlash", "backlash", 0.0, 1.0),
+    ("beltPulley", "beltClearance", "clearance", 0.0, 0.16),
+    ("printedBearing", "bearingClearance", "clearance", 0.01, 0.32),
+    ("printedBearing", "boreClearance", "boreClearance", 0.0, 1.0),
+];
+
+/// The step a new tool starts with, its form's own values and `more`.
+fn fresh(ty: &str, more: Value) -> Value {
+    let json = std::fs::read_to_string(package().join(format!("ui/{ty}.json"))).unwrap();
+    let (tree, meta) = forms::parse(&json).unwrap();
+    let kind = forms::build(ty, tree, meta, Strings::read(&package(), "en")).unwrap();
+    let mut f = kind.form.unwrap().start(&crate::selection::Selection::default()).feature;
+    f.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    f
+}
+
+#[test]
+fn no_clearance_that_can_be_saved_makes_a_new_part_start_refused() {
+    let dir = std::env::temp_dir().join(format!("funda-gears-settings-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.json");
+    for (ty, key, field, least, most) in CLEARANCES {
+        // What an older version may have kept.
+        for (kept, want) in [(-3.0, least), (0.0, least), (2.5, most)] {
+            std::fs::write(&file, json!({ key: format!("{kept:?}") }).to_string()).unwrap();
+            let (mut l, _) = load_with(ty, Some(file.clone()));
+            let belts: &[&str] = if ty == "beltPulley" { &["GT2", "HTD3M", "HTD5M"] } else { &[""] };
+            for belt in belts {
+                let step = fresh(ty, if belt.is_empty() { json!({}) } else { json!({"belt": belt}) });
+                let event = json!({"feature": {"id": "n1", "values": step}, "params": {}, "first": true, "new": true});
+                let written = ui(&mut l, "view", "", "start", event).tool_edit;
+                assert_eq!(written.expect("it differs from the form's")[field], json!(want), "{ty} {belt} {kept}");
+                let surface =
+                    ["gear", "pulley", "bearing"].into_iter().find(|s| ty.to_lowercase().contains(s)).unwrap();
+                let sizes = panel_of(&mut l, surface);
+                assert!(sizes[0].0 != "help", "{ty} {belt} with {key} {want}: {sizes:?}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

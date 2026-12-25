@@ -30,13 +30,62 @@ const TOOLS: [(&str, &str, &str, &str); 3] = [
     ("printed-bearing", "tool.bearing", "printedBearing", "bearing"),
 ];
 
-/// (setting, the field it fills, its default, the feature types that take it).
-const SAVED: [(&str, &str, f64, &[&str]); 4] = [
-    ("backlash", "backlash", 0.2, &["gear"]),
-    ("beltClearance", "clearance", 0.1, &["beltPulley"]),
-    ("bearingClearance", "clearance", 0.2, &["printedBearing"]),
-    ("boreClearance", "boreClearance", 0.2, &["gear", "beltPulley", "printedBearing"]),
+/// A clearance new steps start with. Everything from `min` to `max` builds with the forms' other values, any belt
+/// included.
+struct Saved {
+    setting: &'static str,
+    field: &'static str,
+    default: f64,
+    min: f64,
+    max: f64,
+    step: f64,
+    types: &'static [&'static str],
+}
+
+const SAVED: [Saved; 4] = [
+    Saved { setting: "backlash", field: "backlash", default: 0.2, min: 0.0, max: 1.0, step: 0.05, types: &["gear"] },
+    Saved {
+        setting: "beltClearance",
+        field: "clearance",
+        default: 0.1,
+        min: 0.0,
+        max: 0.16,
+        step: 0.01,
+        types: &["beltPulley"],
+    },
+    Saved {
+        setting: "bearingClearance",
+        field: "clearance",
+        default: 0.2,
+        min: 0.01,
+        max: 0.32,
+        step: 0.01,
+        types: &["printedBearing"],
+    },
+    Saved {
+        setting: "boreClearance",
+        field: "boreClearance",
+        default: 0.2,
+        min: 0.0,
+        max: 1.0,
+        step: 0.05,
+        types: &["gear", "beltPulley", "printedBearing"],
+    },
 ];
+
+impl Saved {
+    /// Rounded too, since the row's steps add up to numbers like 0.15000000000000002.
+    fn within(&self, v: f64) -> Option<f64> {
+        v.is_finite().then(|| (v.clamp(self.min, self.max) * 1e4).round() / 1e4)
+    }
+
+    fn value(&self) -> f64 {
+        host::settings_get(self.setting)
+            .and_then(|s| serde_json::from_str::<f64>(&s).ok())
+            .and_then(|v| self.within(v))
+            .unwrap_or(self.default)
+    }
+}
 
 #[derive(Default)]
 struct State {
@@ -49,19 +98,13 @@ thread_local! {
     static STATE: RefCell<State> = RefCell::default();
 }
 
-fn saved(key: &str, default: f64) -> f64 {
-    host::settings_get(key)
-        .and_then(|s| serde_json::from_str::<f64>(&s).ok())
-        .filter(|v| v.is_finite() && *v >= 0.0)
-        .unwrap_or(default)
-}
-
 fn settings() -> Value {
     let mut rows: Vec<Value> = SAVED
         .iter()
-        .map(|(key, _, default, _)| {
+        .map(|s| {
+            let key = s.setting;
             json!({"type": "number", "id": key, "field": key, "label": format!("settings.{key}"), "kind": "length",
-                   "min": 0, "default": saved(key, *default)})
+                   "min": s.min, "max": s.max, "step": s.step, "default": s.value()})
         })
         .collect();
     rows.push(json!({"type": "help", "id": "note", "text": "settings.note", "tone": "dim"}));
@@ -71,10 +114,10 @@ fn settings() -> Value {
 /// Writes the saved clearances into a step the tool just made.
 fn fill(ty: &str, values: &mut Values) {
     let mut changed = false;
-    for (key, field, default, types) in SAVED {
-        let v = saved(key, default);
-        if types.contains(&ty) && values.fields.get(field).and_then(Value::as_f64) != Some(v) {
-            values.fields.insert(field.into(), json!(v));
+    for s in SAVED.iter().filter(|s| s.types.contains(&ty)) {
+        let v = s.value();
+        if values.fields.get(s.field).and_then(Value::as_f64) != Some(v) {
+            values.fields.insert(s.field.into(), json!(v));
             changed = true;
         }
     }
@@ -154,8 +197,8 @@ impl Guest for Gears {
             }
             Event::Ui(u) if u.surface == "view" => on_view(&u.action, &u.value),
             Event::Ui(u) if u.surface == "settings" && u.action == "change" => {
-                let v = serde_json::from_str::<f64>(&u.value).ok().filter(|v| v.is_finite() && *v >= 0.0);
-                let (Some(v), true) = (v, SAVED.iter().any(|s| s.0 == u.node)) else { return };
+                let Some(s) = SAVED.iter().find(|s| s.setting == u.node) else { return };
+                let Some(v) = serde_json::from_str(&u.value).ok().and_then(|v| s.within(v)) else { return };
                 if let Err(e) = host::settings_set(&u.node, &json!(v).to_string()) {
                     host::log(&format!("the setting was not kept: {e:?}"));
                 }
