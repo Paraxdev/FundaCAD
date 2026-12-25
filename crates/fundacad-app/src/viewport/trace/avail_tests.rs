@@ -6,6 +6,9 @@ fn each_refusal_greys_path_traced_with_its_own_reason() {
     assert_eq!(block_of(&Avail::Ready), None);
     assert_eq!(block_of(&Avail::Probing), Some(("viewMode.blocked.probing", None)));
     assert_eq!(block_of(&Avail::Preparing), Some(("viewMode.blocked.preparing", None)));
+    assert_eq!(block_of(&Avail::Late), Some(("viewMode.blocked.late", None)));
+    assert_eq!(block_of(&Avail::StandIn), Some(("viewMode.blocked.standIn", None)));
+    assert!(Avail::Late.starting() && Avail::StandIn.starting() && !Avail::Fault.starting());
     assert!(Avail::Probing.starting() && Avail::Preparing.starting() && !Avail::Ready.starting());
     assert_eq!(block_of(&Avail::Fault), Some(("viewMode.blocked.fault", None)));
     assert_eq!(block_of(&refused(Some("noadapter"), None)), Some(("viewMode.blocked.noAdapter", None)));
