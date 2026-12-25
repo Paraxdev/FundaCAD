@@ -7,6 +7,7 @@ use serde_json::json;
 
 use super::{field_id, graph_of, to_window, Drag, Editor};
 use crate::shell::render_dock::materials::mat_library;
+use crate::viewport::finger_tests::Hand;
 use crate::viewport::material::{Doc, LIBRARY_KEY};
 use crate::viewport::shader_graph::{self, layout, Edit, Graph};
 use crate::viewport::shader_ramp::Stops;
@@ -598,4 +599,43 @@ fn a_dialog_keeps_its_keys_from_the_picked_stop(app: &mut TestAppContext) {
     }
     r.keys("escape");
     assert!(!r.dialog_open());
+}
+
+#[gpui::test]
+fn a_finger_moves_and_wires_nodes_as_the_mouse_does(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let math = r.id("math");
+    let mut hand = Hand::new();
+    for by in [point(px(80.), px(10.)), point(px(10.), px(60.))] {
+        let (from, pos) = (r.header("math"), r.graph().node(&math).unwrap().pos);
+        let (pan, zoom) = (r.ed().pan, r.ed().zoom);
+        hand.drag(r.cx, from, by);
+        r.redraw();
+        let now = r.graph().node(&math).unwrap().pos;
+        let moved = (now.0 - pos.0, now.1 - pos.1);
+        let want = (by.x.as_f32() / zoom, by.y.as_f32() / zoom);
+        assert!((moved.0 - want.0).abs() < 1. && (moved.1 - want.1).abs() < 1., "{moved:?} for {want:?}");
+        assert_eq!((r.ed().pan, r.ed().zoom), (pan, zoom));
+    }
+    let (from, noise) = (r.output("noise"), r.id("noise"));
+    hand.pull(r.cx, from, point(px(30.), px(60.)));
+    assert!(matches!(r.ed().drag, Drag::Link { from: Some(id), .. } if id == noise));
+    hand.up(r.cx, 1, from + point(px(30.), px(60.)));
+}
+
+#[gpui::test]
+fn two_fingers_pan_and_pinch_the_nodes(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let mut hand = Hand::new();
+    let (a, e) = (r.header("math"), r.ed());
+    let b = a + point(px(100.), px(0.));
+    hand.down(r.cx, 1, a);
+    hand.down(r.cx, 2, b);
+    let by = point(px(30.), px(-24.));
+    hand.moved(r.cx, &[(1, a + by), (2, b + by)]);
+    let panned = r.ed();
+    assert_eq!((panned.pan, panned.zoom), ((e.pan.0 + 30., e.pan.1 - 24.), e.zoom));
+    let wide = point(px(25.), px(0.));
+    hand.moved(r.cx, &[(1, a + by - wide), (2, b + by + wide)]);
+    assert!((r.ed().zoom / e.zoom - 1.5).abs() < 1e-3);
 }

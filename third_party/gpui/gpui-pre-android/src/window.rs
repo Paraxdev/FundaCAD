@@ -163,7 +163,7 @@ impl WindowShared {
             self.tapped.set(true);
         }
         self.dispatch(event)
-            .map(|result| Answer { stopped: !result.propagate, claimed: result.default_prevented })
+            .map(|result| Answer { claimed: result.default_prevented })
             .unwrap_or_default()
     }
 

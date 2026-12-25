@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui::{Pixels, PlatformInput, Point, ScrollDelta, point, px};
+use gpui::{point, px, Pixels, PlatformInput, Point, ScrollDelta};
 
 use super::{Answer, Fingers};
 
@@ -54,7 +54,7 @@ impl Screen {
                 _ => panic!("no such event from a finger"),
             };
             log.push(line);
-            Answer { stopped: false, claimed }
+            Answer { claimed }
         });
         std::mem::take(&mut self.log)
     }

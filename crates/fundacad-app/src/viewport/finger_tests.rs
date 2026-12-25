@@ -1,0 +1,171 @@
+use std::time::Duration;
+
+use glam::Vec3;
+use gpui::{
+    point, px, Entity, Modifiers, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
+    TouchDragEvent, TouchPhase, VisualTestContext,
+};
+use serde_json::{json, Value};
+
+use super::fingers::{Answer, Fingers};
+use super::{Nav, Viewport};
+use crate::prefs::direct_edit::DirectEdit;
+use crate::selection::Pick;
+use crate::shell::test_app::{open, wait};
+
+/// Android's recognizer wired to a test window as its window wires it.
+pub(crate) struct Hand {
+    fingers: Fingers,
+    now: Duration,
+}
+
+type Send<'a> = &'a mut dyn FnMut(PlatformInput) -> Answer;
+
+impl Hand {
+    pub fn new() -> Self {
+        Self { fingers: Fingers::default(), now: Duration::from_secs(100) }
+    }
+
+    fn act(&mut self, cx: &mut VisualTestContext, run: impl FnOnce(&mut Fingers, Duration, Send)) {
+        cx.update(|window, cx| {
+            run(&mut self.fingers, self.now, &mut |e| Answer {
+                claimed: window.dispatch_event(e, cx).default_prevented,
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        self.now += Duration::from_millis(16);
+    }
+
+    pub fn down(&mut self, cx: &mut VisualTestContext, id: u64, at: Point<Pixels>) {
+        self.act(cx, |f, now, s| f.down(id, at, now, s));
+    }
+
+    pub fn moved(&mut self, cx: &mut VisualTestContext, moves: &[(u64, Point<Pixels>)]) {
+        self.act(cx, |f, now, s| f.moved(moves, now, s));
+    }
+
+    pub fn up(&mut self, cx: &mut VisualTestContext, id: u64, at: Point<Pixels>) {
+        self.act(cx, |f, now, s| f.up(id, at, now, s));
+    }
+
+    /// Down at `from` and along `by` in eight steps, still down.
+    pub fn pull(&mut self, cx: &mut VisualTestContext, from: Point<Pixels>, by: Point<Pixels>) {
+        self.now += Duration::from_secs(1);
+        self.down(cx, 1, from);
+        for i in 1..=8 {
+            self.moved(cx, &[(1, from + by * (i as f32 / 8.))]);
+        }
+    }
+
+    pub fn drag(&mut self, cx: &mut VisualTestContext, from: Point<Pixels>, by: Point<Pixels>) {
+        self.pull(cx, from, by);
+        self.up(cx, 1, from + by);
+    }
+}
+
+fn settled(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    wait("built", cx, |cx| {
+        let v = v.read(cx);
+        v.shows_model() && !v.building()
+    });
+}
+
+/// A slanted box off the origin.
+fn show_box(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    let mut doc = crate::files::new_document();
+    doc.insert(
+        "features".into(),
+        json!([{"id": "f1", "type": "box", "length": 30.0, "width": 24.0, "height": 20.0},
+            {"id": "f2", "type": "move", "bodies": ["body1"], "dx": 7.0, "dy": -4.0, "dz": 3.0, "rz": 12.0, "rx": 4.0}]),
+    );
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    settled(v, cx);
+}
+
+/// A spot well inside the box's top.
+fn on_top(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Point<Pixels> {
+    cx.update(|_, cx| {
+        let v = v.read(cx);
+        let b = v.win.bounds;
+        let on = |at: Point<Pixels>| {
+            matches!(v.picks_ranked(at, v.edge_reach()),
+                (Some(Pick::Face { normal, .. }), None) if Vec3::from(normal).dot(Vec3::Z) > 0.9)
+        };
+        let all: Vec<_> = (0..10_000)
+            .map(|k| {
+                b.origin + point(b.size.width * ((k % 100) as f32 / 100.), b.size.height * ((k / 100) as f32 / 100.))
+            })
+            .filter(|at| {
+                [(-12., 0.), (12., 0.), (0., -12.), (0., 12.)].iter().all(|(x, y)| on(*at + point(px(*x), px(*y))))
+            })
+            .collect();
+        all[all.len() / 2]
+    })
+}
+
+fn camera(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> String {
+    cx.update(|_, cx| format!("{:?}", v.read(cx).win.camera))
+}
+
+fn steps(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Vec<Value> {
+    cx.update(|_, cx| v.read(cx).doc().unwrap()["features"].as_array().unwrap().clone())
+}
+
+/// A spot in the view clear of the body and of everything drawn over the view.
+fn beside(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Point<Pixels> {
+    let b = cx.update(|_, cx| v.read(cx).win.bounds);
+    let mut free = |at: Point<Pixels>| {
+        let bare = cx.update(|_, cx| {
+            let v = v.read(cx);
+            matches!(v.picks_ranked(at, v.edge_reach()), (None, None))
+        });
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        let mut say = |phase| {
+            let e = PlatformInput::TouchDrag(TouchDragEvent { phase, start_position: at, position: at });
+            cx.update(|window, cx| window.dispatch_event(e, cx).default_prevented)
+        };
+        let claimed = say(TouchPhase::Started);
+        say(TouchPhase::Cancelled);
+        bare && claimed
+    };
+    let spots = (1..10).flat_map(|j| (1..10).map(move |i| (i as f32 / 10., j as f32 / 10.)));
+    let mut spots = spots.map(|(x, y)| b.origin + point(b.size.width * x, b.size.height * y));
+    spots.find(|at| free(*at)).expect("a bare spot")
+}
+
+fn orbiting(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|_, cx| v.read(cx).nav.as_ref().is_some_and(|d| d.kind == Nav::Orbit))
+}
+
+fn boxing(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|_, cx| v.read(cx).picking.area.is_some())
+}
+
+fn pushing(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|_, cx| v.read(cx).push.as_ref().is_some_and(|p| !p.released))
+}
+
+#[gpui::test]
+fn the_rail_claims_a_finger_only_with_tools_out_of_sight(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    show_box(&v, cx);
+    let mut claims = |tall: f32| {
+        cx.simulate_resize(gpui::size(px(1200.), px(tall)));
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        (0..40).any(|i| {
+            let e = ScrollEvent {
+                position: point(px(40.), px(tall * i as f32 / 40.)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(-1.))),
+                touch_phase: TouchPhase::Started,
+                source: ScrollSource::Touch,
+                ..Default::default()
+            };
+            cx.update(|window, cx| window.dispatch_event(PlatformInput::Scroll(e), cx).default_prevented)
+        })
+    };
+    assert_eq!((claims(420.), claims(2400.)), (true, false));
+}

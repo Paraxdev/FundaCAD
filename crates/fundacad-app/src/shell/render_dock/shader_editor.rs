@@ -833,6 +833,15 @@ fn let_go(p: (f32, f32), vp: &Entity<Viewport>, cx: &mut App) {
 
 fn on_wheel(ev: &ScrollEvent, cx: &mut App) {
     let e = cx.default_global::<Editor>();
+    if ev.source == ScrollSource::Touch {
+        // Note: Started also comes for one finger, to ask whether something here scrolls.
+        if ev.touch_phase == TouchPhase::Moved {
+            let d = ev.delta.pixel_delta(px(WHEEL_LINE));
+            e.pan = (e.pan.0 + d.x.as_f32(), e.pan.1 + d.y.as_f32());
+            cx.refresh_windows();
+        }
+        return;
+    }
     let dy = ev.delta.pixel_delta(px(WHEEL_LINE)).y.as_f32();
     if dy == 0.0 {
         return;
@@ -1892,6 +1901,12 @@ impl Shell {
             .on_scroll(|ev, _, cx| {
                 cx.stop_propagation();
                 on_wheel(ev, cx);
+            })
+            .on_pinch(|ev, _, cx| {
+                cx.stop_propagation();
+                let e = cx.default_global::<Editor>();
+                e.zoom_at(e.local(ev.position), 1.0 + ev.delta);
+                cx.refresh_windows();
             })
             .child(back)
             .children(nodes)

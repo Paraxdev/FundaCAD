@@ -8,9 +8,9 @@ mod tests;
 use std::time::Duration;
 
 use gpui::{
-    LongPressEvent, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PinchEvent,
-    Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, ScrollSource, TouchDragEvent, TouchEvent, TouchId,
-    TouchPhase, point, px,
+    point, px, LongPressEvent, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
+    PinchEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, ScrollSource, TouchDragEvent, TouchEvent,
+    TouchId, TouchPhase,
 };
 
 const SLOP: f32 = 8.;
@@ -24,7 +24,6 @@ const GLIDE: Duration = Duration::from_secs(4);
 /// What GPUI made of an event.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Answer {
-    pub stopped: bool,
     pub claimed: bool,
 }
 
@@ -320,7 +319,7 @@ impl Fingers {
             };
             let answer = send(scroll(TouchPhase::Started, start, step));
             send(scroll(TouchPhase::Ended, start, point(px(0.), px(0.))));
-            if answer.claimed || answer.stopped {
+            if answer.claimed {
                 send(raw(id, TouchPhase::Started, start));
                 send(raw(id, TouchPhase::Moved, at));
                 self.state = State::Scroll { id };

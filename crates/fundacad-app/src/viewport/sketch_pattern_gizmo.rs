@@ -382,6 +382,9 @@ impl Viewport {
                 )
                 .when(count, |d| {
                     d.on_scroll(move |e, window, cx| {
+                        if e.source == gpui::ScrollSource::Touch {
+                            return;
+                        }
                         cx.stop_propagation();
                         let dy = e.delta.pixel_delta(px(WHEEL_LINE_PX)).y.as_f32();
                         if dy == 0. {
