@@ -32,7 +32,7 @@ const VALUE_W: f32 = 90.;
 const DEL_W: f32 = 24.;
 const FIELD_H: f32 = 28.;
 /// The rows' fixed columns, their gaps and some of each field, the body scrolls sideways in a narrower panel.
-const ROW_MIN: f32 = NAME_W + VALUE_W + DEL_W + 4. * S_3 + 2. * 48.;
+const ROW_MIN: f32 = NAME_W + VALUE_W + DEL_W + 4. * S_3 + 2. * 96.;
 
 struct Field {
     input: Entity<InputState>,
@@ -387,6 +387,7 @@ impl ParamsPanel {
         let (fill, hot, ink) = if refused { (t.error, t.error, t.on_accent) } else { (t.raised, t.raised_2, t.text) };
         let add = text(t, FS_SMALL)
             .id("params-add-el")
+            .debug_selector(|| "params-add".into())
             .h(px(FIELD_H))
             .px(px(S_3))
             .flex()
@@ -455,6 +456,7 @@ impl Render for ParamsPanel {
             .flex_col()
             .flex_none()
             .min_w(px(ROW_MIN))
+            .debug_selector(|| "params-rows".into())
             .child(section(t, &i18n::t("params.user")))
             .child(head_row(t));
         for r in &self.rows.user {
@@ -486,6 +488,9 @@ impl Render for ParamsPanel {
     }
 }
 
+#[cfg(test)]
+#[path = "add_row_tests.rs"]
+mod add_row_tests;
 #[cfg(test)]
 #[path = "escape_tests.rs"]
 mod escape_tests;
