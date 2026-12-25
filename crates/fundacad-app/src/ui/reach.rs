@@ -155,7 +155,7 @@ pub fn active() -> bool {
     SCOPES.with(|s| !s.borrow().is_empty())
 }
 
-fn in_section() -> bool {
+pub fn in_section() -> bool {
     SCOPES.with(|s| s.borrow().last().is_some_and(|s| s.root.is_none()))
 }
 

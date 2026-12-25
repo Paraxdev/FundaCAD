@@ -128,6 +128,55 @@ fn add_waits_for_words_and_an_emptied_text_stays_open(app: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn a_list_of_the_form_gives_the_keys_back_to_the_field_typed_in(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let mid = placed(&v, cx);
+    let at = spot(&v, cx, mid.x + 31.0, mid.y + 23.0);
+    let was = editor(&v, cx, |e| e.entities.clone());
+    let open = |cx: &mut VisualTestContext| cx.update(|_, cx| v.read(cx).text_form_open());
+    let center = |cx: &mut VisualTestContext, id: String| cx.debug_bounds(id.leak()).expect("drawn").center();
+    for (select, row, align) in [("text-align", 1, "center"), ("text-font", 0, "left")] {
+        for close in ["row", "trigger", "elsewhere", "enter", "escape"] {
+            let case = format!("{select} closed by {close}");
+            run(cx, "text");
+            click(cx, at);
+            assert!(open(cx), "{case}");
+            cx.simulate_input("OAK");
+            let trigger = center(cx, select.into());
+            click(cx, trigger);
+            assert!(cx.update(|_, cx| crate::ui::select::is_open(cx)), "{case}");
+            match close {
+                "row" => {
+                    let list = crate::ui::look::child_id(&select.into(), 1);
+                    let to = center(cx, crate::ui::look::child_id(&list, row).to_string());
+                    click(cx, to);
+                }
+                "trigger" => click(cx, trigger),
+                "elsewhere" => click(cx, at + point(px(-60.), px(-60.))),
+                key => keys(cx, key),
+            }
+            assert!(!cx.update(|_, cx| crate::ui::select::is_open(cx)), "{case}");
+            cx.simulate_input("l");
+            assert!(open(cx), "{case}");
+            keys(cx, "tab");
+            cx.simulate_input("23");
+            keys(cx, "ctrl-enter");
+            assert!(!open(cx), "{case}");
+            let now = editor(&v, cx, |e| e.entities.clone());
+            assert_eq!(now.len(), was.len() + 1, "{case}");
+            let added = now.last().unwrap();
+            assert_eq!((&added["text"], &added["height"]), (&json!("OAKl"), &json!(23.0)), "{case}");
+            if close == "row" {
+                assert_eq!(added["align"], align, "{case}");
+            }
+            keys(cx, "ctrl-z");
+            assert_eq!(editor(&v, cx, |e| e.entities.clone()), was, "{case}");
+        }
+    }
+}
+
+#[gpui::test]
 fn tab_in_the_text_moves_to_the_size_and_shift_tab_to_the_width(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);

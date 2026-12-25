@@ -102,8 +102,28 @@ struct Nav {
     active: Option<usize>,
     buffer: String,
     typed: Option<Instant>,
-    /// Opened with the pointer, so outside a dialog the keys go back to the view with the list.
-    pressed: bool,
+    /// Set when the pointer opened the list outside a dialog.
+    back: Option<Back>,
+}
+
+/// Who takes the keys when the list closes.
+#[derive(Clone)]
+enum Back {
+    View,
+    Focus(WeakFocusHandle),
+}
+
+impl Back {
+    fn give(back: Option<Back>, window: &mut Window, cx: &mut App) {
+        match back {
+            None => {}
+            Some(Back::View) => window.blur(cx),
+            Some(Back::Focus(f)) => match f.upgrade() {
+                Some(f) => window.focus(&f, cx),
+                None => window.blur(cx),
+            },
+        }
+    }
 }
 
 impl Nav {
@@ -197,7 +217,7 @@ impl RenderOnce for Select {
         let nav = window.use_keyed_state(child_id(&ctl.id, 4), cx, |_, _| Nav::default());
         let really_open = *open.read(cx);
         ctl.status.focus = !ctl.status.disabled && focus.is_focused(window) && window.last_input_was_keyboard();
-        let in_dialog = reach::root().is_some();
+        let (in_dialog, in_section) = (reach::root().is_some(), reach::in_section());
         let is_open = really_open || ctl.forced.is_some_and(|s| s.on > 0.);
         ctl.status = ctl.status.with_on(is_open);
         let shown = options.iter().find(|o| o.value == value).map_or(value.clone(), |o| o.label.clone());
@@ -207,9 +227,9 @@ impl RenderOnce for Select {
         if !ctl.status.disabled {
             let (open_keys, nav_keys) = (open.clone(), nav.clone());
             let (open, nav, flags) = (open.clone(), nav.clone(), disabled.clone());
-            let toggle = move |cx: &mut App| {
+            let toggle = move |back: Option<Back>, cx: &mut App| {
                 let at = roving_stop(selected, &flags);
-                nav.update(cx, |n, _| *n = Nav { active: at, pressed: true, ..Nav::default() });
+                nav.update(cx, |n, _| *n = Nav { active: at, back, ..Nav::default() });
                 open.update(cx, |o, cx| {
                     *o = !*o;
                     cx.notify();
@@ -228,16 +248,22 @@ impl RenderOnce for Select {
                 .children(reach::probe(&focus))
                 .key_context(context)
                 .when(!in_dialog, |el| {
-                    el.on_mouse_down(MouseButton::Left, |_, window, cx| {
-                        window.blur(cx);
+                    el.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        if in_section {
+                            window.blur(cx);
+                        }
                         window.prevent_default();
                     })
                 })
                 .on_click(move |e, window, cx| {
                     // Enter and Space reach the trigger as keys, which `keys` takes, not as a click.
                     if !e.is_keyboard() {
+                        let back = (!in_dialog).then(|| match window.focused(cx) {
+                            Some(f) if !in_section => Back::Focus(f.downgrade()),
+                            _ => Back::View,
+                        });
                         window.focus(&focus, cx);
-                        toggle(cx)
+                        toggle(back, cx)
                     }
                 })
                 .on_key_down(keys);
@@ -255,12 +281,16 @@ impl RenderOnce for Select {
                 OPEN.with(|o| *o.borrow_mut() = Some(open.downgrade()));
                 let close = open.clone();
                 let active = nav.read(cx).active;
+                let nav = nav.clone();
+                let hand_back = Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let back = nav.read(cx).back.clone().or(in_section.then_some(Back::View));
+                    Back::give(back, window, cx)
+                });
+                let on_pick = hand_back.clone();
                 let list =
                     ChoiceList::new(child_id(&ctl.id, 1), options, value).active(active).on_change(move |v, w, cx| {
                         set_open(&close, false, cx);
-                        if !in_dialog {
-                            w.blur(cx);
-                        }
+                        on_pick(w, cx);
                         if let Some(p) = &pick {
                             p(v, w, cx);
                         }
@@ -272,9 +302,7 @@ impl RenderOnce for Select {
                 let pop = div().child(pop).on_mouse_down_out(move |_, window, cx| {
                     cx.stop_propagation();
                     set_open(&shut, false, cx);
-                    if !in_dialog {
-                        window.blur(cx);
-                    }
+                    hand_back(window, cx);
                 });
                 div().absolute().top_full().left_0().mt(px(S_1)).child(
                     deferred(anchored().snap_to_window_with_margin(px(S_2)).child(pop)).with_priority(Z_MODAL + 1),
@@ -334,13 +362,11 @@ fn keys(
             return;
         }
         let buffering = nav.read(cx).buffering();
-        let to_view = nav.read(cx).pressed && root.is_none();
+        let back = nav.read(cx).back.clone();
         let pick_active = (key == "up" && m.alt) || key == "enter" || (key == "space" && !buffering);
         if pick_active {
             set_open(&open, false, cx);
-            if to_view {
-                window.blur(cx);
-            }
+            Back::give(back, window, cx);
             let chosen =
                 nav.read(cx).active.filter(|&i| disabled.get(i) == Some(&false)).and_then(|i| values.get(i).cloned());
             if let (Some(v), Some(p)) = (chosen, &pick) {
@@ -348,9 +374,7 @@ fn keys(
             }
         } else if key == "escape" {
             set_open(&open, false, cx);
-            if to_view {
-                window.blur(cx);
-            }
+            Back::give(back, window, cx);
         } else if m.alt {
             return;
         } else if let Some(next) = roving(key, nav.read(cx).active, &disabled) {
