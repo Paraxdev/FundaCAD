@@ -49,12 +49,9 @@ impl Viewport {
         self.edge_under(position)
     }
 
-    /// The press must land on the model, where only the narrow band over a face takes an edge, so a box select
-    /// started just off a silhouette stays one.
+    /// By the rule the hover lights an edge with, off the model beside an outline too.
     pub(super) fn edge_under(&self, position: Point<Pixels>) -> Option<Grab> {
-        let (face, edge) = self.picks_at(position, EdgeReach::View);
-        face?;
-        let (bi, ei, pick) = edge?;
+        let (bi, ei, pick) = self.picks_at(position, EdgeReach::View).1?;
         if self.picking.selection.has(&pick) || !self.edge_drags(bi, ei) {
             return None;
         }
@@ -66,7 +63,7 @@ impl Viewport {
         let next = self
             .picking
             .hover_edge
-            .filter(|_| self.edge_drag_open() && self.hover.is_some())
+            .filter(|_| self.edge_drag_open())
             .filter(|&(bi, ei)| self.edge_drags(bi, ei))
             .filter(|&(bi, ei)| self.edge_pick(bi, ei).is_none_or(|p| !self.picking.selection.has(&p)));
         if next != self.picking.drag_edge {

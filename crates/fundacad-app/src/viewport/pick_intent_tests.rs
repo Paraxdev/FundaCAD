@@ -69,14 +69,14 @@ fn edge_of(v: &Viewport, cursor: Point<Pixels>, reach: EdgeReach) -> Option<(usi
     v.picks_ranked(cursor, reach).1.map(|(bi, ei, ..)| (bi, ei))
 }
 
-/// The plate with sharp edges 4.5 and 5.5 px from the cursor on either side and a smooth one 2 px off, as a vent
-/// grid or a filleted rim puts them, and the cursor point on the plate.
+/// The plate with a sharp edge `near_sharp` px from the cursor, another a pixel further on the other side and a smooth
+/// one 2 px off, as a vent grid or a filleted rim puts them, and the cursor point on the plate.
 fn dense(near_sharp: f32) -> (Viewport, Point<Pixels>, Vec<Vec<Vec3>>) {
     let probe = view(vec![plate("a", CENTRE, U, W, &[], &[])]);
     let p = CENTRE + U * 0.21 - W * 0.13;
     let lines = vec![
         line_px_off(&probe, p, W, U, near_sharp),
-        line_px_off(&probe, p, -W, U, 5.5),
+        line_px_off(&probe, p, -W, U, near_sharp + 1.0),
         line_px_off(&probe, p, U, W, 2.0),
     ];
     let v = reshow(probe, vec![plate("a", CENTRE, U, W, &lines, &[2])]);
@@ -86,16 +86,16 @@ fn dense(near_sharp: f32) -> (Viewport, Point<Pixels>, Vec<Vec<Vec3>>) {
 
 #[test]
 fn over_a_face_an_edge_is_taken_only_within_its_band() {
-    let (v, cursor, lines) = dense(4.5);
+    let (v, cursor, lines) = dense(8.0);
     let d: Vec<f32> = lines.iter().map(|l| (screen_px(&v, cursor, l) * 10.0).round() / 10.0).collect();
-    assert_eq!(d, vec![4.5, 5.5, 2.0]);
+    assert_eq!(d, vec![8.0, 9.0, 2.0]);
     let (face, edge) = v.picks_ranked(cursor, EdgeReach::View);
     assert!(matches!(face, Some(Pick::Face { ref body, face: 0, .. }) if body == "a"), "{face:?}");
     assert!(edge.is_none());
     // The edge tools keep the whole grab radius, a smooth edge ranked 6 px back.
     assert_eq!(edge_of(&v, cursor, EdgeReach::Tool), Some((0, 0)));
 
-    let (v, cursor, _) = dense(2.0);
+    let (v, cursor, _) = dense(6.5);
     assert_eq!(edge_of(&v, cursor, EdgeReach::View), Some((0, 0)));
 }
 
@@ -103,7 +103,7 @@ fn over_a_face_an_edge_is_taken_only_within_its_band() {
 fn a_click_on_a_face_among_dense_edges_selects_the_body() {
     let mut app = TestAppContext::single();
     let (cx, _overlay) = test_window(&mut app);
-    let (v, cursor, _) = dense(4.5);
+    let (v, cursor, _) = dense(8.0);
     let v = cx.update(|_, cx| cx.new(|_| v));
     let picks = cx.update(|_, cx| {
         v.update(cx, |v, cx| {
@@ -115,16 +115,32 @@ fn a_click_on_a_face_among_dense_edges_selects_the_body() {
 }
 
 #[test]
-fn off_the_model_an_edge_is_taken_across_the_grab_radius() {
+fn off_the_model_an_edge_is_taken_as_far_out_as_on_it() {
     let border = vec![CENTRE + U - W, CENTRE + U + W];
     let v = view(vec![plate("a", CENTRE, U, W, &[border.clone()], &[])]);
     let p = CENTRE + U + W * 0.3;
-    for (off, want) in [(10.0, Some((0, 0))), (12.5, Some((0, 0))), (13.6, None)] {
+    for (off, want) in [(4.0, Some((0, 0))), (6.8, Some((0, 0))), (7.2, None)] {
         let shifted = line_px_off(&v, p, U, W, off);
         let cursor = at(&v, shifted[0].lerp(shifted[1], 0.5));
         assert!(v.picks_ranked(cursor, EdgeReach::View).0.is_none(), "{off} px out is off the plate");
         assert_eq!(edge_of(&v, cursor, EdgeReach::View), want, "{off} px");
     }
+}
+
+#[test]
+fn a_narrow_face_keeps_its_middle_third() {
+    // 12 px across, long and turned on screen, so its box is wide and only the strip itself is narrow.
+    let off = |v: &Viewport, px_off: f32| line_px_off(v, CENTRE, U, W, px_off)[0];
+    let v = view(vec![plate("a", CENTRE, U, W, &[], &[])]);
+    let half = (off(&v, 6.0) - CENTRE).dot(U.normalize()) * U.normalize();
+    let sides = [-1.0, 1.0].map(|s| vec![CENTRE + half * s - W, CENTRE + half * s + W]);
+    let v = reshow(v, vec![plate("a", CENTRE, half, W, &sides, &[])]);
+    v.scene.bodies[0].warm_sharpness();
+    let got = [-5.0, -3.0, -1.0, 1.0, 3.0, 5.0].map(|px_off: f32| {
+        let l = line_px_off(&v, CENTRE, U * px_off.signum(), W, px_off.abs());
+        edge_of(&v, at(&v, l[0].lerp(l[1], 0.5)), EdgeReach::View)
+    });
+    assert_eq!(got, [Some((0, 0)), Some((0, 0)), None, None, Some((0, 1)), Some((0, 1))]);
 }
 
 /// Moved `depth` straight away from the eye along its own sight line, so it stays on the same pixels.
@@ -158,14 +174,14 @@ fn an_edge_behind_the_front_face_is_not_picked() {
 #[test]
 fn beside_a_silhouette_an_edge_behind_the_body_is_not_picked() {
     let probe = view(vec![plate("front", CENTRE, U, W, &[], &[])]);
-    let inside = CENTRE + U * 0.98 + W * 0.2;
+    let inside = CENTRE + U * 0.99 + W * 0.2;
     let hidden: Vec<Vec3> = [inside - W * 0.4, inside + W * 0.4].map(|q| behind(&probe, q, 40.0)).to_vec();
-    let outside = CENTRE + U * 1.03 + W * 0.2;
+    let outside = CENTRE + U * 1.01 + W * 0.2;
     let back = plate("back", CENTRE, Vec3::ZERO, Vec3::ZERO, &[hidden.clone()], &[]);
     let v = reshow(probe, vec![plate("front", CENTRE, U, W, &[], &[]), back.clone()]);
     let cursor = at(&v, outside);
     let d = screen_px(&v, cursor, &hidden);
-    assert!(d > 1.0 && d < edges::GRAB_PX, "{d}");
+    assert!(d > 1.0 && d < edges::NEAR_PX, "{d}");
     assert!(v.picks_ranked(cursor, EdgeReach::View).0.is_none(), "no face under the cursor");
     assert_eq!(edge_of(&v, cursor, EdgeReach::View), None);
     assert_eq!(edge_of(&v, cursor, EdgeReach::Tool), None);
@@ -313,7 +329,7 @@ fn with_edge_drag_off_a_selected_edge_shows_no_handle() {
 fn with_face_drag_off_a_face_press_makes_no_grip_and_says_nothing() {
     let mut app = TestAppContext::single();
     let (cx, _overlay) = test_window(&mut app);
-    let (v, cursor, _) = dense(5.5);
+    let (v, cursor, _) = dense(8.0);
     let v = cx.update(|_, cx| cx.new(|_| v));
     let (grip, pushed, prompt) = cx.update(|_, cx| {
         v.update(cx, |v, cx| {

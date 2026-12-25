@@ -79,7 +79,6 @@ struct ScreenCache {
     boxes: Vec<Option<Option<(Vec2, Vec2)>>>,
     groups: HashMap<usize, Vec<Option<Option<(Vec2, Vec2)>>>>,
     lines: HashMap<(usize, usize), Vec<edges::ScreenLine>>,
-    face_extent: HashMap<(usize, u32), Option<f32>>,
 }
 
 impl ScreenCache {
@@ -274,19 +273,14 @@ impl Viewport {
         drop(cache);
         cands.sort_by(|a, b| a.2.total_cmp(&b.2));
         let banded = reach == EdgeReach::View && hit.is_some();
-        let mut face_band = None;
         let mut spent = 0;
         let best = cands.into_iter().find(|(bi, n, _)| {
-            if banded {
-                let band = *face_band.get_or_insert_with(|| edges::band_px(hit.and_then(|h| self.face_extent_px(&h))));
-                let smooth = self.scene.bodies[*bi].source.edges.smooth.contains(&(n.edge as u32));
-                let boost = match smooth {
-                    true => 0.0,
-                    false => edges::short_boost_px(self.edge_length_px(*bi, n.edge)),
-                };
-                if n.distance > edges::band_for(band, boost, smooth) {
-                    return false;
-                }
+            let smooth = self.scene.bodies[*bi].source.edges.smooth.contains(&(n.edge as u32));
+            if reach == EdgeReach::View && n.distance > edges::band_px(smooth && hit.is_some()) {
+                return false;
+            }
+            if hit.filter(|_| banded).is_some_and(|h| !self.wide_enough(&h, cursor, n.point)) {
+                return false;
             }
             if spent >= edges::SIGHT_BUDGET {
                 return false;
@@ -306,36 +300,12 @@ impl Viewport {
         !edges::occluded((p - origin).dot(dir), surface, self.radius * 2.0)
     }
 
-    /// The short side of the face's box on screen, from up to 256 of its triangles, FC1's faceScreenExtentPx.
-    fn face_extent_px(&self, hit: &super::pick::Hit) -> Option<f32> {
-        let key = (hit.body, hit.face);
-        if let Some(known) = self.picking.screen.borrow().face_extent.get(&key) {
-            return *known;
-        }
-        let extent = self.measure_face_extent_px(hit);
-        self.picking.screen.borrow_mut().face_extent.insert(key, extent);
-        extent
-    }
-
-    fn measure_face_extent_px(&self, hit: &super::pick::Hit) -> Option<f32> {
-        let body = self.scene.bodies.get(hit.body)?;
-        let tris: Vec<usize> = (0..body.indices.len() / 3)
-            .filter(|t| body.vertices[body.indices[t * 3] as usize].face == hit.face)
-            .collect();
-        let project = self.screen();
-        let corners = edges::sample_indices(tris.len(), 256)
-            .into_iter()
-            .map(|k| tris[k])
-            .flat_map(|k| (0..3).map(move |c| k * 3 + c))
-            .filter_map(|i| project(body.vertices[body.indices[i] as usize].position()));
-        edges::screen_extent(corners).map(|(min, _)| min)
-    }
-
-    /// The long side of the edge's box on screen, small only for an edge seen nearly end on.
-    fn edge_length_px(&self, bi: usize, ei: usize) -> Option<f32> {
-        let line = self.picking.lines.get(bi)?.get(ei)?;
-        let project = self.screen();
-        edges::screen_extent(line.iter().filter_map(|p| project(*p))).map(|(_, max)| max)
+    /// Whether the hit face still lies twice as far from the edge point `p` past the cursor, so a narrow face keeps its
+    /// middle third.
+    fn wide_enough(&self, hit: &super::pick::Hit, cursor: Vec2, p: Vec3) -> bool {
+        let Some(probe) = self.screen()(p).and_then(|e| edges::third_probe(cursor, e)) else { return true };
+        let (origin, dir) = self.ray_at(self.win.bounds.origin + point(px(probe.x), px(probe.y)));
+        self.pick_ray(origin, dir).is_some_and(|h| (h.body, h.face) == (hit.body, hit.face))
     }
 
     pub(super) fn edge_pick(&self, bi: usize, ei: usize) -> Option<Pick> {

@@ -12,6 +12,9 @@ use crate::viewport::drag;
 use crate::viewport::section_tool::tests::mounted;
 use crate::viewport::Viewport;
 
+#[path = "feel_tests.rs"]
+mod feel;
+
 struct Bench<'a> {
     v: Entity<Viewport>,
     cx: &'a mut VisualTestContext,
