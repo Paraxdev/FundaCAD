@@ -20,6 +20,9 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre-wgpu | src/wgpu_renderer/readback.rs | new: `WgpuRenderer::render_to_image` draws a scene offscreen and reads it back, behind `test-support` |
 | gpui-pre-wgpu | src/shaders.wgsl | drop shadows are clipped to outside the casting element, as in CSS; rounded corners are squircles (CSS `corner-shape: squircle`) unless the radius makes a pill or a circle, or always with `CornerShape::Squircle`, which quads read from the border style word's second byte and shadows from their last word; blurred and inset shadows and dashed border spacing still model circular corners, close enough at UI sizes; the DirectX path keeps circles |
 | gpui-pre-wgpu | src/shaders_webgl.wgsl | the `Shadow` record read is 32 words, with `caster_bounds` |
+| gpui-pre | src/gpui.rs | the priority queue is there on Android too |
+| gpui-pre | src/interactive.rs, src/elements/div.rs, src/elements/list.rs | `ScrollEvent::starts_touch_along`: a container with room to scroll answers a finger's first scroll event along its axis with `prevent_default`, so gpui-pre-android tells a scroll from the drag of what the finger is on |
+| gpui-pre-wgpu | src/cosmic_text_system.rs | `CosmicTextSystem::new_with_font_dir` reads the fonts of one folder, for Android |
 | gpui-pre-windows | Cargo.toml | depends on gpui-pre-wgpu; `test-support` turns on its readback |
 | gpui-pre-windows | src/win_renderer.rs | new: windows draw through gpui-pre-wgpu, `FUNDA_GPUI_RENDERER=dx` keeps DirectX 11 |
 | gpui-pre-windows | src/window.rs | uses `WinRenderer`; no `WS_EX_NOREDIRECTIONBITMAP` with wgpu, since Vulkan and GL cannot present without it |
@@ -33,3 +36,18 @@ Findings behind these: the spike notes in breadcrumb mcanqs62 (viewport) and fas
 
 To move to a newer GPUI, diff this folder against the 0.3.14 sources from crates.io to list the changes, then carry
 them over to the new snapshots by hand.
+
+## gpui-pre-android
+
+GPUI's window, input and life cycle on Android, written for FundaCAD and pulled in by `crates/fundacad-app` as a path
+dependency. GPUI itself has no Android part. `callback_slot`, `clipboard`, `dispatcher`, `display`, `keys`, `platform`,
+`raw_window` and `window` are adapted from `gpui_platform_android` of [pgpui](https://github.com/tridtsatx/pgpui)
+(crate pgpui-platform-android 0.3.0-pled.2, commit d7d2171815432f78a69e7899ccc296265662659c), Apache-2.0, which is in
+`gpui-pre-android/LICENSE-APACHE`. Its touch, text, mouse and file parts and the Java half are FundaCAD's own, under the
+same license. Three others were looked at and not used: gpui-pre-mobile (its source is AGPL now), parallax-android (a
+large Java embedding of its own) and gpui-android (Android views behind GPUI's names, not GPUI).
+
+- `java/dev/fundacad/gpui` holds the activity (a `NativeActivity`), the file picker and the provider that lends a file to
+  another app. `packaging/fc2/android/build-apk.sh` compiles them with the app.
+- A finger is a mouse: a tap clicks, holding still is the right button, moving drags or scrolls, two fingers pan and
+  pinch as a touchpad does.
