@@ -9,6 +9,7 @@ fn a_dialog_or_a_field_keeps_enter_and_tab_from_the_running_tool() {
     assert!(!typed_elsewhere(&[ctx("Workspace"), ctx("Viewport")]));
     assert!(typed_elsewhere(&[ctx("Workspace"), ctx("Modal")]));
     assert!(typed_elsewhere(&[ctx("Palette"), ctx("Input")]));
+    assert!(typed_elsewhere(&[ctx("Workspace"), ctx("Home")]));
 }
 
 #[test]

@@ -381,3 +381,22 @@ fn esc_in_a_field_gives_the_keys_back_and_the_next_one_cancels_the_tool(app: &mu
         assert_eq!(doc(&vp, cx), empty, "{command}");
     }
 }
+
+#[gpui::test]
+fn enter_on_home_leaves_a_running_step_alone(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    run("gear", cx);
+    built(&vp, 1, cx);
+    let running = |cx: &VisualTestContext| cx.read(|cx| vp.read(cx).running().is_some());
+    run("home", cx);
+    assert!(cx.read(crate::home::is_shown));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(running(cx), "Home is in front, so the form behind it hears nothing");
+    run("home", cx);
+    assert!(!cx.read(crate::home::is_shown));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(!running(cx));
+    assert_eq!(steps(&vp, cx).len(), 1);
+}

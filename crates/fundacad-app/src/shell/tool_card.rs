@@ -94,9 +94,9 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
     });
 }
 
-/// A field being typed in, or a dialog, menu or palette on top, keeps its keys from the running tool.
+/// A field being typed in, or Home, a dialog, menu or palette on top, keeps its keys from the running tool.
 pub(super) fn typed_elsewhere(stack: &[KeyContext]) -> bool {
-    stack.iter().any(|c| c.contains("Input") || c.contains(crate::commands::MODAL))
+    stack.iter().any(|c| ["Input", crate::commands::MODAL, crate::home::CONTEXT].iter().any(|k| c.contains(k)))
 }
 
 /// A key the running tool answers, kept from the key table: [ ] - + and up and down for a pattern's count, X for a

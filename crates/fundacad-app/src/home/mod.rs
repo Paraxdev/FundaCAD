@@ -97,7 +97,7 @@ pub fn example_doc(example: &Example) -> Option<Doc> {
 
 actions!(home, [FocusSearch, Back]);
 
-const CONTEXT: &str = "Home";
+pub(crate) const CONTEXT: &str = "Home";
 
 struct State {
     shown: bool,
