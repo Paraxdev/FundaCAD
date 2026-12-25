@@ -166,6 +166,8 @@ impl Fingers {
                 }
                 self.state = State::Waiting { id, start: at, since: now, glide };
             }
+            // What a finger drags stays its own under a second one, unless it says the view has it.
+            State::Drag { id, start, claimed } if !(claimed && self.gives_up(id, start, send)) => {}
             State::Waiting { .. } | State::Drag { .. } | State::Scroll { .. } => {
                 self.finish(false, now, send);
                 if let [(a, pa), (b, pb)] = self.down[..] {
@@ -185,6 +187,11 @@ impl Fingers {
             }
             State::Done => {}
         }
+    }
+
+    fn gives_up(&self, id: u64, start: Point<Pixels>, send: &mut dyn FnMut(PlatformInput) -> Answer) -> bool {
+        let at = self.down.iter().find(|(i, _)| *i == id).map_or(start, |(_, p)| *p);
+        send(drag(TouchPhase::Moved, start, at)).claimed
     }
 
     /// Every finger that moved in one report of the screen, so two fingers count as one step.
@@ -255,6 +262,10 @@ impl Fingers {
                     send(release(MouseButton::Left, start, count));
                     send(gone(start));
                 }
+            }
+            State::Drag { id: own, .. } if own != id => {
+                self.down.retain(|(i, _)| *i != id);
+                return;
             }
             State::Idle | State::Done => {}
             _ => self.finish(true, now, send),

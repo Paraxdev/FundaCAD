@@ -23,6 +23,8 @@ pub(super) fn claim(view: Entity<Viewport>, hitbox: Hitbox, window: &mut Window)
                 window.prevent_default();
                 view.update(cx, |v, _| v.touched = Some(e.start_position));
             }
+            // Says whether a second finger may take over: from an orbit, not from what a tool drags.
+            TouchPhase::Moved if view.read(cx).finger_orbits() => window.prevent_default(),
             TouchPhase::Ended | TouchPhase::Cancelled => view.update(cx, |v, _| v.touched = None),
             _ => {}
         }
@@ -30,6 +32,10 @@ pub(super) fn claim(view: Entity<Viewport>, hitbox: Hitbox, window: &mut Window)
 }
 
 impl Viewport {
+    fn finger_orbits(&self) -> bool {
+        self.touched.is_some() && self.nav.as_ref().is_some_and(|d| d.button == MouseButton::Left)
+    }
+
     pub(super) fn touch_orbit(&mut self, at: Point<Pixels>, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         self.nav_press(Nav::Orbit, at, MouseButton::Left);
         super::display::set_orbiting(self.orbiting());

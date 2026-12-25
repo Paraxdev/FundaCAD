@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui::{point, px, Pixels, PlatformInput, Point, ScrollDelta};
+use gpui::{point, px, Pixels, PlatformInput, Point, ScrollDelta, TouchPhase};
 
 use super::{Answer, Fingers};
 
@@ -15,6 +15,8 @@ enum Under {
 struct Screen {
     fingers: Fingers,
     under: Under,
+    /// A tool holds the drag on the view, so it does not give the finger up.
+    tool: bool,
     log: Vec<String>,
 }
 
@@ -28,11 +30,11 @@ fn ms(t: u64) -> Duration {
 
 impl Screen {
     fn new(under: Under) -> Self {
-        Self { fingers: Fingers::default(), under, log: Vec::new() }
+        Self { fingers: Fingers::default(), under, tool: false, log: Vec::new() }
     }
 
     fn act(&mut self, f: impl FnOnce(&mut Fingers, &mut dyn FnMut(PlatformInput) -> Answer)) -> Vec<String> {
-        let (under, log) = (self.under, &mut self.log);
+        let (under, tool, log) = (self.under, self.tool, &mut self.log);
         f(&mut self.fingers, &mut |e| {
             let (line, claimed) = match e {
                 PlatformInput::MouseMove(e) => {
@@ -42,7 +44,10 @@ impl Screen {
                 PlatformInput::MouseDown(e) => (format!("down {:?} {}", e.button, e.click_count), false),
                 PlatformInput::MouseUp(e) => (format!("up {:?}", e.button), false),
                 PlatformInput::MouseExited(_) => ("gone".into(), false),
-                PlatformInput::TouchDrag(e) => (format!("take {:?}", e.phase), under == Under::View),
+                PlatformInput::TouchDrag(e) => {
+                    let claimed = under == Under::View && !(tool && e.phase == TouchPhase::Moved);
+                    (format!("take {:?}", e.phase), claimed)
+                }
                 PlatformInput::LongPress(e) => (format!("long {:?}", e.phase), false),
                 PlatformInput::Touch(e) => (format!("raw {:?}", e.phase), false),
                 PlatformInput::Pinch(e) => (format!("pinch {:?} {:.2}", e.phase, e.delta), false),
@@ -149,12 +154,31 @@ fn two_fingers_pan_and_pinch_and_never_click() {
 }
 
 #[test]
-fn a_second_finger_ends_the_drag_of_the_first() {
+fn a_second_finger_takes_the_view_from_the_first() {
     let mut s = Screen::new(Under::View);
     s.down(1, at(100., 100.), 0);
     s.moved(&[(1, at(140., 100.))], 16);
-    assert_eq!(s.down(2, at(240., 100.), 40), ["up Left", "take Cancelled", "gone"]);
+    assert_eq!(s.down(2, at(240., 100.), 40), ["take Moved", "up Left", "take Cancelled", "gone"]);
     assert_eq!(s.moved(&[(1, at(140., 130.)), (2, at(240., 130.))], 56).len(), 2);
+}
+
+#[test]
+fn a_second_finger_leaves_a_tools_drag_alone() {
+    for (under, asked) in [(Under::View, vec!["take Moved"]), (Under::Plain, vec![])] {
+        let mut s = Screen::new(under);
+        s.tool = true;
+        s.down(1, at(100., 100.), 0);
+        s.moved(&[(1, at(140., 100.))], 16);
+        assert_eq!(s.down(2, at(240., 100.), 40), asked);
+        let both = s.moved(&[(1, at(140., 130.)), (2, at(240., 190.))], 56);
+        assert_eq!(both.last().unwrap(), "drag 140 130");
+        assert!(!both.iter().any(|l| l.starts_with("scroll") || l.starts_with("pinch")));
+        assert!(!s.up(2, at(240., 190.), 60).contains(&"up Left".into()));
+        assert_eq!(s.moved(&[(1, at(150., 135.))], 72).last().unwrap(), "drag 150 135");
+        assert!(s.up(1, at(150., 135.), 90).contains(&"up Left".into()));
+        assert!(s.down(1, at(100., 100.), 2000).is_empty());
+        assert_eq!(s.up(1, at(100., 100.), 2050)[1], "down Left 1");
+    }
 }
 
 #[test]

@@ -189,6 +189,44 @@ fn a_finger_pushes_a_face_only_while_face_drags_are_on(app: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_second_finger_leaves_a_push_alone_and_pans_from_an_orbit(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    show_box(&v, cx);
+    let mut hand = Hand::new();
+    let (by, beside) = (point(px(0.), px(-48.)), point(px(150.), px(20.)));
+
+    cx.update(|_, _| DirectEdit { face_drag: true, edge_drag: true }.put());
+    let (at, before) = (on_top(&v, cx), camera(&v, cx));
+    hand.pull(cx, at, by);
+    let value = |cx: &mut VisualTestContext| cx.update(|_, cx| v.read(cx).push.as_ref().unwrap().value);
+    let held = value(cx);
+    hand.down(cx, 2, at + beside);
+    assert!(pushing(&v, cx));
+    hand.moved(cx, &[(1, at + by * 2.), (2, at + beside * 2.)]);
+    hand.up(cx, 2, at + beside * 2.);
+    assert!(pushing(&v, cx) && value(cx) > held);
+    assert_eq!(camera(&v, cx), before);
+    hand.up(cx, 1, at + by * 2.);
+    settled(&v, cx);
+    assert_eq!(steps(&v, cx).len(), 3);
+
+    cx.update(|_, _| DirectEdit { face_drag: false, edge_drag: true }.put());
+    let at = on_top(&v, cx);
+    hand.pull(cx, at, by);
+    hand.down(cx, 2, at + beside);
+    let panning = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let v = v.read(cx);
+            (v.nav.is_some(), v.win.motion.scroll_held(&v.win.camera))
+        })
+    };
+    assert_eq!(panning(cx), (false, false));
+    let far = point(px(40.), px(30.));
+    hand.moved(cx, &[(1, at + by + far), (2, at + beside + far)]);
+    assert_eq!(panning(cx), (false, true));
+}
+
+#[gpui::test]
 fn the_rail_claims_a_finger_only_with_tools_out_of_sight(app: &mut TestAppContext) {
     let Some((_files, v, cx)) = open(app, None) else { return };
     show_box(&v, cx);
