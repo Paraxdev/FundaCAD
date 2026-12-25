@@ -15,6 +15,8 @@ use crate::shell::test_app::{open, wait};
 
 /// Android's recognizer wired to a test window as its window wires it.
 pub(crate) struct Hand {
+    /// Whether the last press read as a finger's, when a text field asks for the keyboard.
+    pub touched: bool,
     fingers: Fingers,
     now: Duration,
 }
@@ -23,13 +25,16 @@ type Send<'a> = &'a mut dyn FnMut(PlatformInput) -> Answer;
 
 impl Hand {
     pub fn new() -> Self {
-        Self { fingers: Fingers::default(), now: Duration::from_secs(100) }
+        Self { touched: false, fingers: Fingers::default(), now: Duration::from_secs(100) }
     }
 
     fn act(&mut self, cx: &mut VisualTestContext, run: impl FnOnce(&mut Fingers, Duration, Send)) {
         cx.update(|window, cx| {
-            run(&mut self.fingers, self.now, &mut |e| Answer {
-                claimed: window.dispatch_event(e, cx).default_prevented,
+            run(&mut self.fingers, self.now, &mut |e| {
+                if matches!(e, PlatformInput::MouseDown(_)) {
+                    self.touched = gpui_kit::base::GlobalState::is_touch_press(cx);
+                }
+                Answer { claimed: window.dispatch_event(e, cx).default_prevented }
             })
         });
         cx.run_until_parked();
@@ -48,6 +53,19 @@ impl Hand {
 
     pub fn up(&mut self, cx: &mut VisualTestContext, id: u64, at: Point<Pixels>) {
         self.act(cx, |f, now, s| f.up(id, at, now, s));
+    }
+
+    pub fn tap(&mut self, cx: &mut VisualTestContext, at: Point<Pixels>) {
+        self.down(cx, 1, at);
+        self.up(cx, 1, at);
+    }
+
+    /// A tap that stays down past a long press.
+    pub fn rest(&mut self, cx: &mut VisualTestContext, at: Point<Pixels>) {
+        self.now += Duration::from_secs(1);
+        self.down(cx, 1, at);
+        self.now += Duration::from_millis(600);
+        self.up(cx, 1, at);
     }
 
     /// Down at `from` and along `by` in eight steps, still down.

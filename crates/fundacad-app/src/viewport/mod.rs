@@ -335,7 +335,7 @@ pub(crate) struct ViewWindow {
     motion: motion::Motion,
     lowered: power::Lowered,
     renderer: Option<Renderer>,
-    bounds: Bounds<Pixels>,
+    pub(crate) bounds: Bounds<Pixels>,
     backend: Option<String>,
     /// Where the pointer last moved over the view with no button held, None once it left or pressed.
     pointer: Option<Point<Pixels>>,

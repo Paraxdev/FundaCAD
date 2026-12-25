@@ -69,6 +69,8 @@ pub(super) struct Ui {
     pub(super) armed: Option<Tool>,
     focus: Option<FocusHandle>,
     pub(super) left_down: bool,
+    /// A finger just took the size box's tick or cross.
+    ticked: bool,
     /// The shapes a hovered Relations row acts on.
     lit: Vec<String>,
     /// The constraint whose glyph is under the pointer.
@@ -421,6 +423,10 @@ impl Viewport {
         }
         if self.sketch.is_none() {
             return false;
+        }
+        // The second tap of a double tap on the box, which went with the first.
+        if std::mem::take(&mut self.sketch_ui.ticked) && click_count > 1 && self.touched != Some(position) {
+            return true;
         }
         self.sketch_ui.left_down = true;
         if let Some(f) = &self.sketch_ui.focus {
@@ -1074,7 +1080,6 @@ impl Viewport {
         true
     }
 
-    /// The floating value box's content while a sketch tool draws by keys, with its window spot and flip room.
     /// A tap on field `i` of the sketch's value box, which types into it from then on.
     pub fn sketch_field_tapped(&mut self, i: usize, cx: &mut Context<Self>) {
         if let Some(e) = &mut self.sketch {
@@ -1087,6 +1092,7 @@ impl Viewport {
         self.value_tapped(cx);
     }
 
+    /// The floating value box's content while a sketch tool draws by keys, with its window spot and flip room.
     pub fn sketch_readout(&self) -> Option<(sketch::heads::Heads, Point<Pixels>, (f32, f32, f32))> {
         let e = self.sketch.as_ref()?;
         let h = sketch::heads::heads(e, crate::prefs::units::current(), i18n::decimal_mark())?;
@@ -1098,6 +1104,7 @@ impl Viewport {
 
     /// The box's tick, as Enter. With no size typed it takes the shape as drawn.
     pub fn sketch_box_ok(&mut self, cx: &mut Context<Self>) {
+        self.sketch_ui.ticked = crate::ui::for_fingers(cx);
         let unit = crate::prefs::units::current().to_mm(1.);
         let mark = i18n::decimal_mark();
         self.sketch_do(cx, |e| match e.point_box.is_some() {
@@ -1108,6 +1115,7 @@ impl Viewport {
 
     /// The box's cross, as Esc in the box.
     pub fn sketch_box_cancel(&mut self, cx: &mut Context<Self>) {
+        self.sketch_ui.ticked = crate::ui::for_fingers(cx);
         match self.sketch.as_mut().filter(|e| e.point_box.is_some()) {
             Some(e) => {
                 e.point_box = None;
@@ -1966,7 +1974,7 @@ mod polish_tests;
 
 #[cfg(test)]
 #[path = "sketch_finger_tests.rs"]
-mod finger_tests;
+pub(super) mod finger_tests;
 
 #[cfg(test)]
 #[path = "sketch_pattern_tests.rs"]

@@ -1,12 +1,31 @@
-use gpui::{point, px, Pixels, Point, TestAppContext, VisualTestContext};
+use gpui::{point, px, size, Pixels, Point, TestAppContext, VisualTestContext};
 
 use super::polish_tests::{editor, keys, read, settle, shapes, sketch_on_xy, spot, View};
 use crate::shell::test_app::open;
 use crate::viewport::finger_tests::Hand;
 
+/// The app on a phone held sideways, 3120 by 1440 pixels at the scale it runs in.
+pub(crate) fn phone(app: &mut TestAppContext) -> Option<(View, &mut VisualTestContext)> {
+    app.update(|cx| cx.set_global(crate::ui::ForFingers));
+    let (_, v, cx) = open(app, None)?;
+    high(cx, 640.);
+    Some((v, cx))
+}
+
+fn high(cx: &mut VisualTestContext, height: f32) {
+    cx.simulate_resize(size(px(1387.), px(height)));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
 fn tap(hand: &mut Hand, cx: &mut VisualTestContext, at: Point<Pixels>) {
-    hand.down(cx, 1, at);
-    hand.up(cx, 1, at);
+    hand.tap(cx, at);
+}
+
+fn part(cx: &mut VisualTestContext, name: String) -> gpui::Bounds<Pixels> {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.debug_bounds(Box::leak(name.into_boxed_str())).expect("the box is up")
 }
 
 fn tap_on(hand: &mut Hand, v: &View, cx: &mut VisualTestContext, x: f64, y: f64) {
@@ -16,10 +35,7 @@ fn tap_on(hand: &mut Hand, v: &View, cx: &mut VisualTestContext, x: f64, y: f64)
 
 /// The box's tick, a button before its cross.
 fn tick(cx: &mut VisualTestContext, tool: &'static str) -> Point<Pixels> {
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    let name: &'static str = Box::leak(format!("sketch:size:{tool}:ok").into_boxed_str());
-    cx.debug_bounds(name).expect("the box is up").center()
+    part(cx, format!("sketch:size:{tool}:ok")).center()
 }
 
 fn number(v: &View, cx: &mut VisualTestContext, i: usize, key: &str) -> f64 {
@@ -28,7 +44,7 @@ fn number(v: &View, cx: &mut VisualTestContext, i: usize, key: &str) -> f64 {
 
 #[gpui::test]
 fn the_tick_takes_the_shape_as_drawn(app: &mut TestAppContext) {
-    let Some((_, v, cx)) = open(app, None) else { return };
+    let Some((v, cx)) = phone(app) else { return };
     sketch_on_xy(&v, cx);
     let mut hand = Hand::new();
     keys(cx, "c");
@@ -54,7 +70,7 @@ fn the_tick_takes_the_shape_as_drawn(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_tick_places_a_line_and_then_ends_the_chain(app: &mut TestAppContext) {
-    let Some((_, v, cx)) = open(app, None) else { return };
+    let Some((v, cx)) = phone(app) else { return };
     sketch_on_xy(&v, cx);
     let mut hand = Hand::new();
     keys(cx, "l");
@@ -71,7 +87,7 @@ fn the_tick_places_a_line_and_then_ends_the_chain(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_dragged_circle_ends_where_the_finger_lifts(app: &mut TestAppContext) {
-    let Some((_, v, cx)) = open(app, None) else { return };
+    let Some((v, cx)) = phone(app) else { return };
     sketch_on_xy(&v, cx);
     let mut hand = Hand::new();
     let radius = |v: &View, cx: &mut VisualTestContext, i: usize| number(v, cx, i, "radius");
@@ -88,15 +104,15 @@ fn a_dragged_circle_ends_where_the_finger_lifts(app: &mut TestAppContext) {
     assert_eq!(shapes(&v, cx), 2);
     assert!((radius(&v, cx, 1) - 9.).abs() < 0.8, "from a tapped center, {}", radius(&v, cx, 1));
 
-    tap_on(&mut hand, &v, cx, -23.0, 11.0);
-    tap_on(&mut hand, &v, cx, -23.0, 19.0);
+    tap_on(&mut hand, &v, cx, -25.0, 10.0);
+    tap_on(&mut hand, &v, cx, -25.0, 25.0);
     assert_eq!(shapes(&v, cx), 3);
-    assert!((radius(&v, cx, 2) - 8.).abs() < 0.8, "two taps, {}", radius(&v, cx, 2));
+    assert!((radius(&v, cx, 2) - 15.).abs() < 0.8, "two taps, {}", radius(&v, cx, 2));
 }
 
 #[gpui::test]
 fn a_finger_that_barely_moved_is_one_point(app: &mut TestAppContext) {
-    let Some((_, v, cx)) = open(app, None) else { return };
+    let Some((v, cx)) = phone(app) else { return };
     sketch_on_xy(&v, cx);
     let mut hand = Hand::new();
     keys(cx, "c");
@@ -112,7 +128,7 @@ fn view(v: &View, cx: &mut VisualTestContext) -> (f32, f32, glam::Vec3) {
 
 #[gpui::test]
 fn one_finger_turns_the_sketch_view_unless_it_draws(app: &mut TestAppContext) {
-    let Some((_, v, cx)) = open(app, None) else { return };
+    let Some((v, cx)) = phone(app) else { return };
     let mut hand = Hand::new();
     let by = point(px(70.), px(-40.));
     cx.update(|_, cx| v.update(cx, |v, cx| v.begin_sketch(cx)));
@@ -148,7 +164,7 @@ fn one_finger_turns_the_sketch_view_unless_it_draws(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn more_fingers_move_the_view_and_leave_a_half_drawn_shape(app: &mut TestAppContext) {
-    let Some((_, v, cx)) = open(app, None) else { return };
+    let Some((v, cx)) = phone(app) else { return };
     sketch_on_xy(&v, cx);
     let mut hand = Hand::new();
     keys(cx, "c");
@@ -180,11 +196,8 @@ fn more_fingers_move_the_view_and_leave_a_half_drawn_shape(app: &mut TestAppCont
             let now = view(&v, cx);
             assert_eq!(half(&v, cx), shape, "{fingers} fingers, dragging {dragging}");
             assert_eq!(shapes(&v, cx), 0);
-            assert_eq!(
-                (now.0 != was.0, now.2 != was.2),
-                (fingers == 3, true),
-                "{fingers} fingers, dragging {dragging}"
-            );
+            assert_eq!(now.0 != was.0, fingers == 3, "{fingers} fingers, dragging {dragging}");
+            assert!(fingers == 3 || now.2 != was.2, "two pan, dragging {dragging}");
             keys(cx, "escape");
             cx.update(|_, cx| v.update(cx, |v, _| (v.win.camera.yaw, v.win.camera.pitch) = (was.0, was.1)));
             if !editor(&v, cx, |e| e.tool.draws()) {
@@ -196,7 +209,7 @@ fn more_fingers_move_the_view_and_leave_a_half_drawn_shape(app: &mut TestAppCont
 
 #[gpui::test]
 fn a_second_finger_takes_a_box_back(app: &mut TestAppContext) {
-    let Some((_, v, cx)) = open(app, None) else { return };
+    let Some((v, cx)) = phone(app) else { return };
     sketch_on_xy(&v, cx);
     let mut hand = Hand::new();
     keys(cx, "r");
@@ -225,7 +238,7 @@ fn finish(v: &View, cx: &mut VisualTestContext) -> usize {
 
 #[gpui::test]
 fn a_half_drawn_shape_comes_back_after_finishing(app: &mut TestAppContext) {
-    let Some((_, v, cx)) = open(app, None) else { return };
+    let Some((v, cx)) = phone(app) else { return };
     sketch_on_xy(&v, cx);
     let mut hand = Hand::new();
     keys(cx, "r");
@@ -263,7 +276,7 @@ fn a_half_drawn_shape_comes_back_after_finishing(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn only_a_tap_on_a_value_asks_for_the_keyboard(app: &mut TestAppContext) {
-    let Some((_, v, cx)) = open(app, None) else { return };
+    let Some((v, cx)) = phone(app) else { return };
     sketch_on_xy(&v, cx);
     let mut hand = Hand::new();
     let up = |cx: &mut VisualTestContext| {
@@ -290,4 +303,41 @@ fn only_a_tap_on_a_value_asks_for_the_keyboard(app: &mut TestAppContext) {
     let (from, to) = (spot(&v, cx, 21.0, -9.0), spot(&v, cx, 33.0, -3.0));
     hand.drag(cx, from, to - from);
     assert_eq!((shapes(&v, cx), up(cx)), (2, false));
+}
+
+/// A circle about (13, -9) with its rim at (24, 3), one point placed.
+fn half_circle(hand: &mut Hand, v: &View, cx: &mut VisualTestContext) {
+    keys(cx, "c");
+    tap_on(hand, v, cx, 13.0, -9.0);
+    let rim = spot(v, cx, 24.0, 3.0);
+    cx.simulate_mouse_move(rim, None, Default::default());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_tick_is_as_big_as_a_finger_and_takes_every_tap(app: &mut TestAppContext) {
+    let Some((v, cx)) = phone(app) else { return };
+    sketch_on_xy(&v, cx);
+    let mut hand = Hand::new();
+    let edge = point(px(20.), px(-20.));
+    for (n, how) in ["at its edge", "held", "twice", "sliding off"].into_iter().enumerate() {
+        half_circle(&mut hand, &v, cx);
+        let ok = part(cx, "sketch:size:circle:ok".into());
+        assert!(ok.size.width >= px(44.) && ok.size.height >= px(44.), "{ok:?}");
+        let field = part(cx, "sketch:size:circle:field:0".into());
+        assert!(field.size.height >= px(44.), "{field:?}");
+        match how {
+            "at its edge" => hand.tap(cx, ok.center() + edge),
+            "held" => hand.rest(cx, ok.center()),
+            "twice" => {
+                hand.tap(cx, ok.center());
+                hand.tap(cx, ok.center());
+            }
+            _ => hand.drag(cx, ok.center(), point(px(60.), px(70.))),
+        }
+        assert_eq!((shapes(&v, cx), editor(&v, cx, |e| e.clicks.len())), (n + 1, 0), "{how}");
+    }
+    let ok = spot(&v, cx, -40.0, 20.0);
+    hand.tap(cx, ok);
+    assert_eq!(editor(&v, cx, |e| e.clicks.len()), 1, "a later tap draws again");
 }

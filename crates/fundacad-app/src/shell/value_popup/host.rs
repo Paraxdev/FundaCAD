@@ -285,6 +285,11 @@ impl Shell {
                 .on_tap(move |_, cx| drop(vp.update(cx, |v, cx| v.sketch_field_tapped(i, cx))))
         });
         let popup = fields.fold(ValuePopup::new(h.id).at(Some(at)).beside(Some(beside)), ValuePopup::field);
+        // A finger draws under a box beside the point, so it stands at the top of the view instead.
+        let popup = match crate::ui::for_fingers(cx) {
+            true => popup.docked(super::room::dock(self.viewport.read(cx).win.bounds, crate::theme::S_3)),
+            false => popup,
+        };
         Some(popup.problem(h.problem.map(SharedString::from)))
     }
 
