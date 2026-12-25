@@ -301,30 +301,32 @@ fn switched_off_in_a_config_folder(app: &mut TestAppContext) {
         assert!([has("belt-pulley"), has("printed-bearing")].iter().all(|o| *o == has("gear")));
         has("gear")
     };
-    run("gear", cx);
-    built(&vp, 1, cx);
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    assert!(cx.read(|cx| vp.read(cx).running().is_none()));
-    assert!(cx.read(offered));
-    let before = steps(&vp, cx);
-
-    cx.update(|_, cx| plugins::set_enabled(cx, ID, false));
-    cx.run_until_parked();
-    assert!(!cx.read(offered), "neither the rail nor the palette offers it");
-    let slab = json!({"type": "box", "id": "f2", "length": 31, "width": 17, "height": 9});
-    cx.update(|_, cx| vp.update(cx, |v, cx| v.edit(move |d| crate::tools::insert(d, slab.clone()), cx)).unwrap());
-    wait("the note", cx, |cx| issue(&vp, cx).is_some());
-    let want =
-        "Not included: it needs the \"Gears\" plugin, which is not running here. It is kept and saved with the file.";
-    assert_eq!(cx.read(|cx| issue(&vp, cx)), Some((want.to_owned(), true)));
-    assert_eq!(steps(&vp, cx)[0], before[0], "the step is kept");
-
     let switch = |on: bool, cx: &mut VisualTestContext| {
         cx.update(|_, cx| plugins::set_enabled(cx, ID, on));
         cx.run_until_parked();
     };
+    let slab = json!({"type": "box", "id": "f1", "length": 31, "width": 17, "height": 9});
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.edit(move |d| crate::tools::insert(d, slab.clone()), cx)).unwrap());
+    built(&vp, 1, cx);
+    run("gear", cx);
+    built(&vp, 2, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.read(|cx| vp.read(cx).running().is_none()));
+    assert!(cx.read(offered));
+    let before = doc(&vp, cx);
+
+    switch(false, cx);
+    assert!(!cx.read(offered), "neither the rail nor the palette offers it");
+    built(&vp, 1, cx);
+    let want =
+        "Not included: it needs the \"Gears\" plugin, which is not running here. It is kept and saved with the file.";
+    assert_eq!(cx.read(|cx| issue(&vp, cx)), Some((want.to_owned(), true)));
     switch(true, cx);
+    built(&vp, 2, cx);
+    assert_eq!(cx.read(|cx| issue(&vp, cx)), None, "switched on again it is built");
+    assert_eq!(doc(&vp, cx), before);
+
     cx.update(|_, cx| running::change_setting(ID, "backlash", json!(0.3), cx));
     run("gear", cx);
     wait("the panel", cx, |cx| !panel(cx).is_empty());

@@ -410,18 +410,39 @@ pub fn found(cx: &App) -> Vec<Found> {
 
 pub fn set_enabled(cx: &mut App, id: &str, on: bool) {
     let host = cx.default_global::<Host>();
+    let before = host.off.clone();
     if on {
         host.off.retain(|o| !manifest::same_id(o, id));
     } else {
         host.off.insert(id.to_owned());
     }
     let off = host.off.clone();
+    let changed = off != before;
     let mut found = std::mem::take(&mut host.found);
     running::sync(&mut found, &off, cx);
     cx.default_global::<Host>().found = found;
     crate::settings::set(cx, DISABLED_KEY, &off);
     tell_engine(&off);
+    if changed {
+        rebuild_steps(id, cx);
+    }
     cx.refresh_windows();
+}
+
+/// Rebuilds a document with a step of plugin `id`. The engine looks at the switches only when it builds.
+fn rebuild_steps(id: &str, cx: &mut App) {
+    let found = found(cx);
+    let Some(f) = found.iter().find(|f| manifest::same_id(&f.manifest.id, id)) else { return };
+    let types = &f.manifest.feature_types;
+    let Some(v) = running::viewport(cx) else { return };
+    let has = v
+        .read(cx)
+        .doc()
+        .and_then(|d| d.get("features")?.as_array())
+        .is_some_and(|all| all.iter().any(|f| f["type"].as_str().is_some_and(|ty| types.iter().any(|t| t == ty))));
+    if has {
+        cx.defer(move |cx| v.read(cx).build_again());
+    }
 }
 
 fn tell_engine(off: &BTreeSet<String>) {

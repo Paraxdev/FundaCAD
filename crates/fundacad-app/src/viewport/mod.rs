@@ -1682,6 +1682,13 @@ impl Viewport {
         true
     }
 
+    /// Builds the document again as it is, for a change outside it that the engine's cache keys tell apart.
+    pub(crate) fn build_again(&self) {
+        if let Some(s) = &self.session {
+            s.client.rebuild();
+        }
+    }
+
     /// A release ends any drag, so its last edit should not wait behind a stale rebuild.
     fn hurry_build(&self) {
         if let Some(s) = &self.session {
