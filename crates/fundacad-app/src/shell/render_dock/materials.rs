@@ -1052,7 +1052,7 @@ impl Shell {
                 };
                 body = body.child(el);
             }
-            for (k, from) in &src.links {
+            for (k, from) in src.links.iter().filter(|(k, _)| src.input(k).is_some()) {
                 let Some(from) = g.source_node(from) else { continue };
                 let line = format!(
                     "{}: {}",
