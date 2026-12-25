@@ -83,6 +83,15 @@ enum Tone {
     Danger,
 }
 
+/// A footer button's fill at rest and under the pointer, and its ink.
+fn tones(t: &Theme, tone: Tone) -> (Rgb, Rgb, Rgb) {
+    match tone {
+        Tone::Primary => (t.accent, t.accent_hot, t.on_accent),
+        Tone::Plain => (t.raised, t.raised_2, t.text),
+        Tone::Danger => (t.error_tint, t.error_tint.alpha(t.error_tint.a * 1.6), t.error),
+    }
+}
+
 /// A footer button with no icon, for Cancel, Done and the like. One that acts takes `action` or `danger`.
 pub fn button(
     t: &Theme,
@@ -124,11 +133,7 @@ fn face(
     tone: Tone,
     enabled: bool,
 ) -> Transition<Stateful<Div>> {
-    let (rest, hover, ink) = match tone {
-        Tone::Primary => (t.accent, t.accent_hot, t.on_accent),
-        Tone::Plain => (t.raised, t.raised_2, t.text),
-        Tone::Danger => (t.error_tint, t.error_tint, t.error),
-    };
+    let (rest, hover, ink) = tones(t, tone);
     let id = id.into();
     let el = text(t, FS_BODY)
         .id(id.clone())
