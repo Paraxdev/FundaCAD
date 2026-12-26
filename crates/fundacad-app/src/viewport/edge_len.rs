@@ -10,9 +10,11 @@ mod tests;
 mod shell_tests;
 
 use fundacad_client::Doc;
+use fundacad_core::params::{eval_node, parse_expr};
 use glam::{Vec2, Vec3};
 use gpui::*;
 
+use super::bare_lengths;
 use super::drag_chip::DragChip;
 use super::edge_ends::{self, Circle, Found, Why};
 use super::edge_plan::{self, Stop};
@@ -110,7 +112,13 @@ fn value_of(typed: &str, kind: Kind, doc: Option<&Doc>) -> Result<f64, String> {
     let Ok(plain) = i18n::read_typed(text, i18n::decimal_mark()) else { return Err(why) };
     let params = doc.map(crate::sketch::solve::params).unwrap_or_default();
     let named: Vec<(&str, f64)> = params.iter().map(|(k, v)| (k.as_str(), *v)).collect();
-    fundacad_core::params::eval_expr(&plain, &named[..]).map_err(|_| why).and_then(finite)
+    let mut parsed = parse_expr(&plain).map_err(|_| why.clone())?;
+    if bare != 1. {
+        let unit = |name: &str| doc?.get("paramDefs")?.get(name)?.get("unit")?.as_str();
+        let length = |name: &str| params.contains_key(name) && unit(name).is_none_or(|u| u == "mm");
+        parsed = bare_lengths::in_mm(parsed, bare, &length);
+    }
+    eval_node(&parsed, &named[..]).map_err(|_| why).and_then(finite)
 }
 
 fn finite(v: f64) -> Result<f64, String> {

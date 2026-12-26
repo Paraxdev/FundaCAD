@@ -36,7 +36,21 @@ fn units_arithmetic_and_parameters_are_read() {
         assert!(read(typed).is_err(), "{typed}");
     }
     crate::settings::write("unit", &"in");
-    assert!((read("2").unwrap() - 50.8).abs() < 1e-9);
+    for (typed, want) in [
+        ("2", 50.8),
+        ("1+1", 50.8),
+        ("=1+1", 50.8),
+        ("2*3", 152.4),
+        ("1/2", 12.7),
+        ("1 1/2", 38.1),
+        ("10mm", 10.0),
+        ("=wall", 2.5),
+        ("wall*2", 5.0),
+        ("wall+1", 27.9),
+    ] {
+        let got = read(typed).unwrap_or_else(|e| panic!("{typed}: {e}"));
+        assert!((got - want).abs() < 1e-9, "{typed} is {got} mm");
+    }
     assert!((value_of("30", Kind::Angle, None).unwrap() - 30.0).abs() < 1e-9);
     crate::settings::write("unit", &"mm");
 }
