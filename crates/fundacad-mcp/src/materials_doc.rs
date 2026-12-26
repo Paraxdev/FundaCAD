@@ -198,22 +198,39 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
     }
 }
 
-/// What each port takes: a number, a colour, a vector (from bump) or a shader (from principled).
+/// What each port takes: a number, a color, a vector, a normal (from bump) or a shader (from principled or another material).
 fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
     Some(match (kind, port) {
-        ("output", "color") | ("principled", "baseColor") => "color",
-        ("output", "surface") => "shader",
-        ("principled", "normal") => "vector",
+        ("output", "color") | ("principled", "baseColor" | "tint" | "subsurfaceRadius") => "color",
+        ("output", "surface") | ("mixmaterials", "a" | "b") => "shader",
+        ("principled", "normal") => "normal",
+        (
+            "noise" | "voronoi" | "wave" | "scratches" | "brushed" | "picture" | "mapping" | "brick" | "tiles"
+            | "checker" | "dots" | "fade" | "wood" | "marble" | "whitenoise" | "flakes",
+            "position",
+        )
+        | ("split", "vector")
+        | ("vectormath", "a" | "b") => "vector",
+        ("switch", "i1" | "i2" | "i3" | "i4" | "i5" | "i6")
+        | ("blend", "a" | "b")
+        | ("invert" | "huesat" | "brightness" | "gamma" | "curve", "color") => "any",
+        ("combine", "x" | "y" | "z") | ("vectormath", "t" | "angle") | ("switch", "pick") | ("noise", "w") => "number",
         ("output", "roughness" | "bump")
         | ("ramp" | "colorramp", "t")
         | ("mix", "a" | "b" | "t")
-        | ("math", "a" | "b")
+        | ("mixmaterials", "t")
+        | ("math", "a" | "b" | "tolerance" | "soft" | "low")
+        | ("remap", "value" | "fromMin" | "fromMax" | "toMin" | "toMax")
+        | ("blend" | "invert", "t")
+        | ("huesat", "hue" | "saturation" | "value")
+        | ("brightness", "brightness" | "contrast")
+        | ("gamma", "gamma")
         | ("bump", "height")
         | ("edge", "breakup")
         | (
             "principled",
-            "metallic" | "roughness" | "ior" | "transmission" | "subsurface" | "emission" | "coat" | "coatRoughness"
-            | "film" | "filmIor",
+            "metallic" | "roughness" | "ior" | "transmission" | "dispersion" | "tintDepth" | "subsurface" | "emission"
+            | "coat" | "coatRoughness" | "film" | "filmIor",
         ) => "number",
         _ => return None,
     })
@@ -230,10 +247,31 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
             Some(_) => None,
         };
     }
+    let named = |first: &str, outputs: &[&str]| output.is_none_or(|o| o == first || outputs.contains(&o));
+    match kind {
+        "position" => return named("world", &["body"]).then_some("vector"),
+        "direction" => return named("facing", &["view"]).then_some("vector"),
+        "split" => return named("x", &["y", "z"]).then_some("number"),
+        "brick" | "tiles" if matches!(output, Some("value" | "random" | "joint")) => return Some("number"),
+        "checker" | "wood" | "marble" if output == Some("value") => return Some("number"),
+        "voronoi" | "dots" if output == Some("random") => return Some("number"),
+        "flakes" if output == Some("normal") => return Some("vector"),
+        "whitenoise" | "combine" if output == Some("color") => return Some("color"),
+        _ => {}
+    }
+    let set = |key: &str| node["params"][key].as_str().unwrap_or_default();
     let first = match kind {
-        "ramp" | "colorramp" | "rgb" => "color",
-        "principled" => "shader",
-        "bump" => "vector",
+        "ramp" | "colorramp" | "rgb" | "blend" | "invert" | "huesat" | "brightness" | "gamma" | "curve" | "brick"
+        | "tiles" | "checker" | "wood" | "marble" => "color",
+        "principled" | "mixmaterials" | "librarymaterial" => "shader",
+        "bump" => "normal",
+        "vectormath" if ["dot", "length", "distance"].contains(&set("op")) => "number",
+        "mapping" | "combine" | "vectormath" => "vector",
+        "switch" => match set("kind") {
+            "asColor" => "color",
+            "asVector" => "vector",
+            _ => "number",
+        },
         _ => "number",
     };
     output.is_none().then_some(first)
@@ -252,10 +290,120 @@ fn wire<'a>(by_id: &BTreeMap<&str, &'a Value>, from: &'a str) -> Option<(&'a Val
 const PICTURE_CHOICES: [(&str, &[&str]); 5] = [
     ("use", &["asColor", "asData", "asNormal"]),
     ("projection", &["box", "flat", "cylinder", "sphere"]),
-    ("axis", &["alongZ", "alongX", "alongY"]),
+    ("axis", AXES),
     ("repeat", &["tile", "mirror", "once"]),
     ("pixels", &["smooth", "sharp"]),
 ];
+
+const CLAMPS: &[&str] = &["unclamped", "clamped"];
+
+const AXES: &[&str] = &["alongZ", "alongX", "alongY"];
+
+/// The choices of the nodes that have them, the Picture's apart.
+const NODE_CHOICES: [(&str, &str, &[&str]); 11] = [
+    (
+        "math",
+        "op",
+        &[
+            "add",
+            "subtract",
+            "multiply",
+            "divide",
+            "pow",
+            "log",
+            "sqrt",
+            "absolute",
+            "sign",
+            "min",
+            "max",
+            "smoothmin",
+            "smoothmax",
+            "greater",
+            "less",
+            "compare",
+            "round",
+            "floor",
+            "ceil",
+            "fraction",
+            "modulo",
+            "wrap",
+            "pingpong",
+            "snap",
+            "sine",
+            "cosine",
+            "tangent",
+        ],
+    ),
+    ("math", "clamp", CLAMPS),
+    ("remap", "kind", &["linear", "smooth", "stepped"]),
+    ("remap", "clamp", CLAMPS),
+    (
+        "blend",
+        "mode",
+        &[
+            "mix",
+            "multiply",
+            "screen",
+            "overlay",
+            "add",
+            "subtract",
+            "darken",
+            "lighten",
+            "difference",
+            "softlight",
+            "hue",
+            "saturation",
+            "color",
+            "value",
+        ],
+    ),
+    (
+        "vectormath",
+        "op",
+        &[
+            "add",
+            "subtract",
+            "multiply",
+            "scale",
+            "dot",
+            "cross",
+            "length",
+            "distance",
+            "normalize",
+            "reflect",
+            "turnabout",
+        ],
+    ),
+    ("switch", "kind", &["asValue", "asColor", "asVector"]),
+    ("tiles", "shape", &["square", "hexagon", "herringbone"]),
+    ("fade", "way", &["linear", "ball", "tube"]),
+    ("fade", "axis", AXES),
+    ("wood", "axis", AXES),
+];
+
+fn choice_fault(id: &str, kind: &str, params: &Value) -> Option<String> {
+    NODE_CHOICES.iter().filter(|c| c.0 == kind).find_map(|(_, key, takes)| {
+        let good = params.get(key).is_none_or(|v| v.as_str().is_some_and(|s| takes.contains(&s)));
+        (!good).then(|| format!("{id} takes {key} as {}", takes.join(", ")))
+    })
+}
+
+/// A curve's points as `x:y` pairs from 0 to 1.
+fn points_read(raw: &str) -> bool {
+    let unit = |s: &str| s.trim().parse::<f64>().is_ok_and(|v| (0.0..=1.0).contains(&v));
+    let parts: Vec<&str> = raw.split(';').collect();
+    (2..=8).contains(&parts.len()) && parts.iter().all(|p| p.split_once(':').is_some_and(|(x, y)| unit(x) && unit(y)))
+}
+
+/// Whether a wire that gives `gives` may go into a port that takes `wants`.
+fn fits(gives: &str, wants: &str) -> bool {
+    match wants {
+        "any" => ["number", "color", "vector"].contains(&gives),
+        _ if gives == wants => true,
+        "vector" => gives == "number" || gives == "color",
+        _ => gives == "vector" && ["number", "color", "normal"].contains(&wants),
+    }
+}
 
 fn picture_fault(id: &str, params: &Value) -> Option<String> {
     for (key, takes) in PICTURE_CHOICES {
@@ -303,7 +451,7 @@ fn has_loop<'a>(
 }
 
 /// normalizeGraph only checks the shape, since a saved graph may be partial. compileGraph declares one variable per
-/// node, so a wire to nothing, a colour in a number port, a loop or two ids that read alike would not compile.
+/// node, so a wire to nothing, a color in a number port, a loop or two ids that read alike would not compile.
 fn graph_fault(graph: &Value) -> Option<String> {
     let nodes = graph["nodes"].as_array().map_or(&[][..], Vec::as_slice);
     let id_of = |n: &'_ Value| n["id"].as_str().unwrap_or_default().to_string();
@@ -330,6 +478,12 @@ fn graph_fault(graph: &Value) -> Option<String> {
                 return Some(why);
             }
         }
+        if kind == "curve" && params.get("points").is_some_and(|p| !p.as_str().is_some_and(points_read)) {
+            return Some(format!("{id} needs points as \"0:0;0.5:0.8;1:1\", 2 to 8 of them, each from 0 to 1"));
+        }
+        if let Some(why) = choice_fault(&id, kind, params) {
+            return Some(why);
+        }
         for (port, src) in n["in"].as_object().into_iter().flatten() {
             let Some(wants) = port_takes(kind, port) else {
                 return Some(format!("a {kind} node has no input {port}"));
@@ -344,7 +498,8 @@ fn graph_fault(graph: &Value) -> Option<String> {
             let Some(gives) = node_gives(source, output) else {
                 return Some(format!("{id}.{port} is wired to {src}, an output that node does not give"));
             };
-            if gives != wants {
+            let light = kind == "principled" && port == "emission" && gives == "color";
+            if !fits(gives, wants) && !light {
                 return Some(format!("{id}.{port} takes a {wants} but {} gives a {gives}", id_of(source)));
             }
         }
@@ -450,6 +605,10 @@ pub fn set(doc: &mut Doc, args: &Map<String, Value>) -> Result<SetOutcome, Docum
         Some(i) => lib[i] = material.clone(),
         None => lib.push(material.clone()),
     }
+    let graph_given = args.contains_key("surfaceGraph") || from.is_some();
+    if let Some(why) = crate::material_mixes::fault(&material, &lib).filter(|_| graph_given) {
+        return err(format!("`surfaceGraph` is refused: {why}."));
+    }
     write_library(doc, lib);
     Ok(SetOutcome { id, created: at.is_none(), material, notes })
 }
@@ -492,7 +651,9 @@ pub fn remove(doc: &mut Doc, ids: &[String]) -> Result<Uses, DocumentError> {
         })
     });
     edit_map(doc, "facePrints", |m| m.retain(|key, _| !keys.contains(key)));
-    let lib = library(doc).into_iter().filter(|m| !m["id"].as_str().is_some_and(|id| gone.contains(id))).collect();
+    let mut lib = library(doc);
+    crate::material_mixes::keep_last(&mut lib, &gone);
+    let lib = lib.into_iter().filter(|m| !m["id"].as_str().is_some_and(|id| gone.contains(id))).collect();
     write_library(doc, lib);
     Ok(dropped)
 }

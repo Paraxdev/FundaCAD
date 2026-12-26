@@ -12,7 +12,7 @@ use crate::i18n::t as t_;
 use crate::motion::{self, Paint, Transition};
 use crate::shell::render_dock::custom_env::own_step;
 use crate::shell::render_dock::{
-    hint, shader_editor, slider, slider_frac, slider_value, value_field, Shell, CONTROL_R,
+    hint, material_parts, shader_editor, slider, slider_frac, slider_value, value_field, Shell, CONTROL_R,
 };
 use crate::theme::{Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::colour_picker::ColourPicker;
@@ -51,7 +51,7 @@ pub fn depth_write(stored: f32, frac: f32) -> Option<f32> {
 }
 
 /// A square button with a glyph in it, filled while `on`.
-pub(super) fn icon_button(
+pub(in crate::shell::render_dock) fn icon_button(
     t: &Theme,
     id: &str,
     glyph: &'static str,
@@ -215,7 +215,15 @@ pub(in crate::shell::render_dock) fn title_of(s: &Section) -> String {
 }
 
 impl Shell {
-    pub(super) fn material_fields(&self, t: &Theme, m: &Value, f: &Finish, cx: &App) -> Div {
+    /// `parts` are the rows of the materials it is made of, and the library those come from.
+    pub(super) fn material_fields(
+        &self,
+        t: &Theme,
+        m: &Value,
+        f: &Finish,
+        (parts, library): (Vec<AnyElement>, &[Value]),
+        cx: &App,
+    ) -> Div {
         let graph = Graph::of_material(m);
         let e = Edited {
             id: material::id_of(m).unwrap_or_default().to_string(),
@@ -224,13 +232,40 @@ impl Shell {
             m,
             f,
         };
+        let amount = self.mix_amount(t, &e, cx);
+        let own = material_parts::uses_own(&e.graph);
+        let sections = shader_graph::SECTIONS.iter().filter(|_| own).map(|s| self.section_of(t, s, &e, cx));
         div()
             .debug_selector(|| "rd-fields".into())
             .flex()
             .flex_col()
-            .children(shader_graph::SECTIONS.iter().map(|s| self.section_of(t, s, &e, cx)))
+            .children(parts)
+            .children(amount)
+            .children(sections)
             .children(mat_wear::section(t, &self.viewport, m, cx))
-            .children(shader_editor::not_drawn(&e.graph).map(|line| hint(t, line).mt(px(S_2))))
+            .children(shader_editor::not_drawn(&e.id, &e.graph, f, library).map(|line| hint(t, line).mt(px(S_2))))
+    }
+
+    /// How much of a mix's second material shows.
+    fn mix_amount(&self, t: &Theme, e: &Edited, cx: &App) -> Option<AnyElement> {
+        let mix = material_parts::made_of(&e.graph).filter(|n| n.kind == shader_graph::MIX_MATERIALS)?;
+        let input = mix.spec()?.inputs.iter().find(|i| i.key == "t")?;
+        let label = shader_editor::input_label(input.key);
+        let at = Edited { id: e.id.clone(), bsdf: mix.id.clone(), graph: e.graph.clone(), m: e.m, f: e.f };
+        let fed = mix.links.get(input.key).and_then(|from| e.graph.source_node(from)).filter(|n| !n.muted);
+        if let Some(src) = fed {
+            return Some(self.linked_input(t, &at, input, label, src, cx));
+        }
+        let now = mix.number(input.key, 0.5);
+        let (vp, mid, nid) = (self.viewport.clone(), e.id.clone(), mix.id.clone());
+        let set: Setter = Rc::new(move |frac, cx| {
+            let v = (frac * 100.).round() / 100.;
+            shader_editor::set_param(&vp, &mid, &nid, "t", shader_graph::rounded(v), cx);
+        });
+        let value = self.value_field(t, (&e.id, &mix.id, "t"), (0., 1.), now, format!("{now:.2}"), None, cx);
+        let bar = slide(t, &self.viewport, "rd-mat-mix-amount", now, set);
+        let row = grid(t, "mix-amount", label, 0., self.socket(t, &at, input, false), bar, Some(value));
+        Some(row.into_any_element())
     }
 
     fn section_of(&self, t: &Theme, s: &'static Section, e: &Edited, cx: &App) -> AnyElement {

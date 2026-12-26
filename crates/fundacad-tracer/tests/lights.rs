@@ -444,6 +444,93 @@ fn emitter_nee_bsdf_and_mis_agree() {
     }
 }
 
+/// A program with one step ahead of the Material node's input `slot`, held to 0 to 1 and then times `times`.
+fn driving(step: [[f32; 4]; 2], slot: f32, times: f32) -> Vec<[f32; 4]> {
+    vec![[2.0, 0.0, 0.0, 0.0], step[0], step[1], [25.0, 11.0, 0.0, 0.0], [slot, 0.0, 1.0, times], [1.0; 4]]
+}
+
+/// A glow a graph varies over the lamp lights the same whether light samples or bounce rays find it, and a graph that
+/// gives one color is the plain lamp of that color.
+#[test]
+fn a_glow_from_a_graph_lights_as_it_shows() {
+    let Some(mut t) = tracer() else { return };
+    let color = [1.0, 0.9, 0.7];
+    let mut pic = |e: Estimator, m: PageMaterial| {
+        t.set_estimator(e);
+        let hdr = lamp_scene(&mut t, lamp_bodies(m, LAMP_AT, 1.5), 4096);
+        (mean(&hdr), display_blocks(&t.resolve(), 64))
+    };
+    let mad = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<f64>() / a.len() as f64;
+
+    let plain = pic(Estimator::Mis, glowing(color));
+    let one = driving([[1.0, 0.0, 0.0, 0.0], [color[0], color[1], color[2], 1.0]], 9.0, 12.0);
+    let same = pic(Estimator::Mis, PageMaterial { graph: one, ..glowing(color) });
+    assert!(mad(&plain.1, &same.1) < 1.0, "blocks {:.3} of 255 apart", mad(&plain.1, &same.1));
+    assert!((same.0 / plain.0 - 1.0).abs() < 0.005, "{:.4} against {:.4}", same.0, plain.0);
+
+    let noise = driving([[2.0, 0.0, 0.0, 0.0], [0.4, 2.0, 0.5, 0.0]], 9.0, 12.0);
+    let patchy = PageMaterial { graph: noise, ..glowing([0.5; 3]) };
+    let mis = pic(Estimator::Mis, patchy.clone());
+    assert!(mad(&mis.1, &plain.1) > 1.0, "the pattern shows");
+    for e in [Estimator::Nee, Estimator::Bsdf] {
+        let got = pic(e, patchy.clone());
+        let d = mad(&got.1, &mis.1);
+        println!("{e:?}: {:.4} against {:.4}, {d:.3} of 255 apart", got.0, mis.0);
+        assert!(d < 1.0 && (got.0 / mis.0 - 1.0).abs() < 0.006, "{e:?}: {d:.3}, {:.4} and {:.4}", got.0, mis.0);
+    }
+}
+
+/// A path that leaves a body whose graph drives its glow brings none of it to the next body with a graph.
+#[test]
+fn a_driven_glow_stays_on_its_own_body() {
+    let Some(mut t) = tracer() else { return };
+    let mut pic = |graphs: bool| {
+        let with = |step, slot, times| if graphs { driving(step, slot, times) } else { vec![] };
+        let lamp = PageMaterial {
+            color: Some([0.8; 3]),
+            graph: with([[1.0, 0.0, 0.0, 0.0], [1.0; 4]], 9.0, 0.5),
+            ..PageMaterial { emissive_intensity: Some(0.5), ..glowing([1.0; 3]) }
+        };
+        let mut bodies = lamp_bodies(lamp, LAMP_AT, 1.0);
+        if graphs {
+            // The plate's own color again, through op 20.
+            bodies[1].materials[0].graph = vec![
+                [2.0, 0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0, 0.0],
+                [0.7, 0.7, 0.7, 1.0],
+                [20.0, 11.0, 0.0, 0.0],
+                [1.0; 4],
+                [1.0; 4],
+            ];
+        }
+        mean(&lamp_scene(&mut t, bodies, 2048))
+    };
+    let (plain, driven) = (pic(false), pic(true));
+    println!("plain {plain:.4}, driven {driven:.4}");
+    assert!((driven / plain - 1.0).abs() < 0.01, "{driven:.4} against {plain:.4}");
+}
+
+/// Glass from a graph is the glass of that amount, whatever the material's own amount stands for.
+#[test]
+fn glass_from_a_graph_is_the_glass_it_names() {
+    let Some(mut t) = tracer() else { return };
+    let glass = |amount: f32| PageMaterial {
+        color: Some([0.9, 0.95, 1.0]),
+        transmission: Some(amount),
+        roughness: Some(0.3),
+        metalness: Some(0.0),
+        ..Default::default()
+    };
+    let mut pic = |m: PageMaterial| mean(&render(&mut t, sun(2.0), &m, 2048));
+    let full = pic(glass(1.0));
+    let half = pic(glass(0.5));
+    let one = driving([[1.0, 0.0, 0.0, 0.0], [1.0; 4]], 0.0, 1.0);
+    let driven = pic(PageMaterial { graph: one, ..glass(0.5) });
+    println!("full {full:.4}, half {half:.4}, half driven to full {driven:.4}");
+    assert!((half / full - 1.0).abs() > 0.03, "the amounts differ: {half:.4} and {full:.4}");
+    assert!((driven / full - 1.0).abs() < 0.01, "{driven:.4} against {full:.4}");
+}
+
 /// A lamp marked noLight shows its glow to the camera and lights nothing:
 /// every other pixel is the picture of the same lamp switched off.
 #[test]

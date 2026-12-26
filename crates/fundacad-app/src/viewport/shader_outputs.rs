@@ -7,7 +7,7 @@ mod tests;
 
 use serde_json::Value;
 
-use super::shader_graph::{Graph, Node, Socket};
+use super::shader_graph::{Graph, Input, Node, Param, Socket, SWITCH_INPUTS};
 
 impl Node {
     /// What the node gives as it is set now, a further output some settings bring among them.
@@ -16,7 +16,53 @@ impl Node {
         if self.kind == "picture" && self.choice("use") != "asNormal" {
             out.retain(|o| o.0 != "normal");
         }
+        match (self.kind.as_str(), self.choice("op"), self.choice("kind")) {
+            ("vectormath", "dot" | "length" | "distance", _) => out.retain(|o| o.0 == "value"),
+            ("vectormath", ..) => out.retain(|o| o.0 == "vector"),
+            ("switch", _, "asColor") => out.retain(|o| o.0 == "color"),
+            ("switch", _, "asVector") => out.retain(|o| o.0 == "vector"),
+            ("switch", ..) => out.retain(|o| o.0 == "value"),
+            _ => {}
+        }
         out
+    }
+
+    /// How many inputs a Switch shows.
+    pub fn switch_count(&self) -> usize {
+        (self.number("count", 2.0).round() as usize).clamp(2, SWITCH_INPUTS.len())
+    }
+
+    /// Whether param or input `key` counts in steps of 1.
+    pub fn whole(&self, key: &str) -> bool {
+        self.input(key).is_some_and(|i| i.socket == Socket::Whole)
+            || self.spec().is_some_and(|s| s.params.iter().any(|p| p.0 == key && matches!(p.1, Param::Whole { .. })))
+    }
+
+    /// Leaves the inputs a Vector math node's operation reads, and those a Switch counts, of the kind it passes on.
+    pub(super) fn fit_vector_inputs(&self, out: &mut Vec<Input>) {
+        if self.kind == "math" {
+            super::shader_program::tools::fit_math(self.choice("op"), out);
+        }
+        if self.kind == "vectormath" {
+            let op = self.choice("op");
+            out.retain(|i| match i.key {
+                "b" => !matches!(op, "scale" | "length" | "normalize"),
+                "t" => op == "scale",
+                "angle" => op == "turnabout",
+                _ => true,
+            });
+        }
+        if self.kind == "switch" {
+            let count = self.switch_count();
+            out.truncate(1 + count);
+            out[0].hi = count as f32;
+            let socket = match self.choice("kind") {
+                "asColor" => Socket::Color,
+                "asVector" => Socket::Vector,
+                _ => Socket::Float,
+            };
+            out[1..].iter_mut().for_each(|i| i.socket = socket);
+        }
     }
 
     /// The name a link stores for output `key`.

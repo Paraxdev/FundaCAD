@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 
 use super::look;
 use super::material::{self, Doc};
-use super::shader_program::{Program, CONST, EDGE, LEN, NEAR, NOISE, OVER, OVER_FINISH, SEGMENT};
+use super::shader_program::{vectors::AT, Program, CONST, EDGE, NEAR, NOISE, OVER, OVER_FINISH, SEGMENT};
 
 #[cfg(test)]
 #[path = "wear_tests.rs"]
@@ -111,22 +111,23 @@ impl Wear {
 
     /// `p` with the wear drawn over what it gives the surface, `p` itself without any. The program's registers are
     /// all free once its last instruction ran.
-    pub fn over(&self, mut p: Program) -> Program {
+    pub fn over(&self, p: Program) -> Program {
         if !(self.worn() || self.dirty()) {
             return p;
         }
         let [amount, width, breakup, metal, rough, dirt] = self.slides;
+        let mut rows = p.0.to_vec();
+        let moved = rows.iter().skip(1).step_by(2).any(|h| h[0] == AT);
         let mut op = |h: [f32; 4], k: [f32; 4]| {
-            let at = 1 + 2 * p.ops();
-            if at + 2 <= LEN {
-                p.0[at] = h;
-                p.0[at + 1] = k;
-                p.0[0][0] += 1.0;
-            }
+            rows.extend([h, k]);
+            rows[0][0] += 1.0;
         };
         let (noise, chips, mask) = (0.0, 1.0, 2.0);
         op([NEAR, 0.0, 0.0, 0.0], [0.0; 4]);
         if breakup > 0.0 {
+            if moved {
+                op([AT, 0.0, 0.0, 0.0], [0.0; 4]);
+            }
             op([NOISE, noise, 0.0, 0.0], [(1.2 * width).max(0.2), 3.0, 0.6, 0.0]);
             op([CONST, chips, 0.0, 0.0], [0.0; 4]);
             let start = 0.6 - 0.4 * amount.max(dirt);
@@ -148,7 +149,7 @@ impl Wear {
             op([EDGE, mask, chips, 0.0], [width * (1.0 + dirt), 1.0, 1.0, 0.5 * breakup]);
             op([OVER, 0.0, mask, 0.0], [r, g, b, dirt]);
         }
-        p
+        Program(rows.into(), p.1)
     }
 }
 

@@ -393,7 +393,7 @@ fn the_occlusion_restarts_when_a_slot_turns_rougher_but_not_when_it_is_hovered()
     rougher.finish[1] = 0.6;
     assert_ne!(key(&rougher, &u), before);
     let mut graphed = body;
-    graphed.graph[0][0] = 1.0;
+    graphed.graph[0] = 1.0;
     assert_ne!(key(&graphed, &u), before);
     let mut worn = body;
     worn.wear = [0.0, 0.0, 0.0, 2.0];

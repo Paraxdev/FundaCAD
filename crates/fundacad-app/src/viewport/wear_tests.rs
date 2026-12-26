@@ -3,7 +3,7 @@ use serde_json::json;
 use super::*;
 use crate::viewport::material::{body_material, finish_of};
 use crate::viewport::shader_graph::Graph;
-use crate::viewport::shader_program::compile;
+use crate::viewport::shader_program::{compile, MAX_OPS, WEAR_OPS};
 
 fn wear(m: Value) -> Wear {
     Wear::of(m.as_object().unwrap())
@@ -31,7 +31,7 @@ fn a_material_without_wear_keeps_its_program_to_the_bit() {
     let p = compile(&Graph::of_json(&graph).unwrap());
     // Width, break up and colors alone draw nothing.
     let off = json!({"id": "m", "color": "#445566", "wearWidth": 4, "wearBreakup": 1, "wearColor": "#ff0000", "wearAmount": 0});
-    assert_eq!(wear(off.clone()).over(p), p);
+    assert_eq!(wear(off.clone()).over(p.clone()), p);
     assert!(finish_of(&off).unwrap().graph.is_empty());
     let mut on = off;
     on["surfaceGraph"] = graph;
@@ -57,12 +57,14 @@ fn wear_and_dirt_each_draw_their_own_side() {
 
 #[test]
 fn the_longest_graph_still_leaves_room_for_wear_and_dirt() {
-    let mut full = Program::default();
-    full.0[0][0] = crate::viewport::shader_program::MAX_OPS as f32;
+    let mut rows = vec![[0.0; 4]; 1 + 2 * MAX_OPS];
+    rows[0][0] = MAX_OPS as f32;
+    rows[1][0] = AT;
+    let full = Program(rows.into(), Default::default());
     let p = wear(json!({"wearAmount": 1, "dirtAmount": 1})).over(full);
-    assert_eq!(p.ops(), crate::viewport::shader_program::MAX_OPS + 9);
+    assert_eq!((p.ops(), p.0.len()), (MAX_OPS + WEAR_OPS, 1 + 2 * (MAX_OPS + WEAR_OPS)));
     assert_eq!(codes(&p)[p.ops() - 1], OVER);
-    assert!(2 * p.ops() < LEN);
+    assert!(codes(&p)[MAX_OPS..].contains(&AT), "the wear's own noise leaves the place of the last pattern");
 }
 
 #[test]

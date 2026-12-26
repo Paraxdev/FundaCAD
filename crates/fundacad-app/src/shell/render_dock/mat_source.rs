@@ -13,7 +13,7 @@ use super::mat_state;
 use crate::i18n::t as t_;
 use crate::motion::{self, Paint};
 use crate::shell::render_dock::source_picker::{self, For};
-use crate::shell::render_dock::{hint, ramp_editor, shader_editor, slider_frac, Shell, CONTROL_R};
+use crate::shell::render_dock::{curve_editor, hint, ramp_editor, shader_editor, slider_frac, Shell, CONTROL_R};
 use crate::theme::{Theme, DOCK_LABEL_W, FS_SMALL, S_1, S_2};
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::{icon, text, tooltip};
@@ -129,14 +129,15 @@ impl Shell {
                 grid(t, &format!("{input}-{key}"), label.clone(), INDENT, None, control, value).into_any_element()
             };
             body = body.child(match *param {
-                Param::Float { lo, hi, .. } => {
+                Param::Float { lo, hi, .. } | Param::Whole { lo, hi, .. } => {
                     let now = src.value(key, &finish);
+                    let step = if src.whole(key) { 1. } else { 100. };
                     let set: Setter = Rc::new(move |frac, cx| {
-                        let v = ((lo + frac * (hi - lo)) * 100.).round() / 100.;
+                        let v = ((lo + frac * (hi - lo)) * step).round() / step;
                         shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
                     });
-                    let value =
-                        self.value_field(t, (&e.id, &src.id, key), (lo, hi), now, format!("{now:.2}"), None, cx);
+                    let text = shader_editor::shown(src, key, now);
+                    let value = self.value_field(t, (&e.id, &src.id, key), (lo, hi), now, text, None, cx);
                     line(slide(t, &self.viewport, static_id(id), slider_frac(lo, hi, now), set), Some(value))
                 }
                 Param::Colour(default) => {
@@ -172,6 +173,20 @@ impl Shell {
                         .on_click(move |_, window, cx| super::super::picture_node::choose(&vp, &mid, &nid, window, cx));
                     line(word_paint(t, &id, el), None)
                 }
+                // No Library material node gives what an input here takes.
+                Param::Material => div().into_any_element(),
+                Param::Curve => {
+                    let plot = curve_editor::plot(t, 1.0, &id, &self.viewport, &e.id, src, cx);
+                    let point = curve_editor::point_row(t, 1.0, &id, &self.viewport, &e.id, src, cx);
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(S_1))
+                        .mb(px(S_1))
+                        .child(div().flex().child(plot))
+                        .child(div().flex().child(point))
+                        .into_any_element()
+                }
                 Param::Stops => {
                     let bar = ramp_editor::bar(t, 1.0, &id, &self.viewport, &e.id, src, cx);
                     let stop = ramp_editor::stop_row(t, 1.0, &id, &self.viewport, &e.id, src, cx);
@@ -185,7 +200,7 @@ impl Shell {
                 }
             });
         }
-        for (k, from) in &src.links {
+        for (k, from) in src.shown_links() {
             let Some(from) = e.graph.source_node(from) else { continue };
             let line = format!(
                 "{}: {}",

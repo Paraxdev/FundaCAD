@@ -48,6 +48,8 @@ pub const FLAG_VERTEX_COLORS: u32 = 2;
 /// An emitter left out of the light table, the page's userData.noLight.
 pub const FLAG_NO_LIGHT: u32 = 4;
 pub const FLAG_THIN: u32 = 8;
+/// Glass whose look a node graph varies.
+pub const FLAG_DRIVEN_GLASS: u32 = 16;
 
 /// Ten vec4s, 160 bytes, the layout the shader's `Mat` struct reads.
 #[repr(C)]
@@ -69,7 +71,8 @@ pub struct GpuMaterial {
     pub sheen: [f32; 4],
     /// subsurface weight, then its radius per channel already times the scale
     pub subsurface: [f32; 4],
-    /// a thin film's thickness in nm, 0 for none, and its index of refraction
+    /// a thin film's thickness in nm, 0 for none, its index of refraction, the subsurface scale, then 1 when the graph
+    /// drives the emission
     pub film: [f32; 4],
     /// the graph program's first row in the material buffer as bits, 1 when it has one
     pub graph: [f32; 4],
@@ -145,9 +148,12 @@ pub fn pack_material(m: &PageMaterial) -> GpuMaterial {
         specular: [spec[0], spec[1], spec[2], m.sheen.unwrap_or(0.0)],
         sheen: [sheen[0], sheen[1], sheen[2], m.sheen_roughness.unwrap_or(1.0)],
         subsurface: subsurface_row(m),
-        film: match m.iridescence_thickness {
-            Some(nm) if nm > 0.0 => [nm, m.iridescence_ior.unwrap_or(FILM_IOR).max(1.0), 0.0, 0.0],
-            _ => [0.0; 4],
+        film: {
+            let [nm, ior] = match m.iridescence_thickness {
+                Some(nm) if nm > 0.0 => [nm, m.iridescence_ior.unwrap_or(FILM_IOR).max(1.0)],
+                _ => [0.0; 2],
+            };
+            [nm, ior, m.subsurface_scale.unwrap_or(1.0).max(0.0), 0.0]
         },
         graph: [0.0; 4],
     }

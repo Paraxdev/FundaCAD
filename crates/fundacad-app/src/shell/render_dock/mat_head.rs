@@ -14,7 +14,7 @@ use super::previews::{self, key::wide, Shown};
 use super::{material, Finish, Tab};
 use crate::i18n::{t as t_, t_with};
 use crate::motion;
-use crate::shell::render_dock::{head, shader_editor, Shell, CONTROL_R, TILE_R};
+use crate::shell::render_dock::{head, material_parts, shader_editor, Shell, CONTROL_R, TILE_R};
 use crate::theme::{inner_radius, Theme, FS_MICRO, FS_SMALL, S_0, S_1, S_2, S_3};
 use crate::timeline::rows::Rows;
 use crate::ui::look::Control as _;
@@ -71,7 +71,8 @@ impl Shell {
             .overflow_hidden()
             .bg(rgb(BALL_BACKDROP))
             .child(shown)
-            .child(used);
+            .child(used)
+            .child(div().absolute().top(px(S_1)).right(px(S_1)).child(material_parts::mix_chip(t, &self.viewport, id)));
         let away = self.focus.clone();
         let leaving = self.viewport.clone();
         let name = mat_library::name_input(id, cx).map(|input| {

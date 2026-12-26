@@ -11,7 +11,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{shader_editor, value_field};
+use super::{curve_editor, shader_editor, value_field};
 use crate::i18n::t as t_;
 use crate::motion::{hover_wash, Transition, Wash};
 use crate::theme::{inner_radius, Rgb, Theme, R_SM, R_XS, S_0, S_1, S_2};
@@ -125,6 +125,7 @@ fn place(b: Bounds<Pixels>, x: Pixels, z: f32) -> Option<(f32, f32)> {
 
 fn press(vp: &Entity<Viewport>, at: &At, control: &str, (x, reach): (f32, f32), cx: &mut App) {
     shader_editor::press_in(&at.node, cx);
+    curve_editor::let_go(cx);
     let Some(stops) = stops_of(vp, at, cx) else { return };
     close_step(vp, cx);
     let stop = match shader_ramp::grab(&stops, x, reach) {
@@ -150,6 +151,7 @@ fn press_row(at: &At, control: &str, stop: usize, cx: &mut App) {
     if colour_picker::any_open(cx) {
         return;
     }
+    curve_editor::let_go(cx);
     let p = cx.default_global::<Pick>();
     if p.at != *at {
         (p.at, p.stop) = (at.clone(), stop);

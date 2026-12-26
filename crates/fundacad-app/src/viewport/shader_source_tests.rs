@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::viewport::material::{Doc, LIBRARY_KEY};
-use crate::viewport::shader_graph::{apply, of_doc, pluggable, spec, Edit};
+use crate::viewport::shader_graph::{apply, of_doc, pluggable, spec, Edit, LIBRARY, MIX_MATERIALS};
 
 const M: &str = "m-a";
 
@@ -12,8 +12,8 @@ fn doc() -> Doc {
         {"id": "w", "type": "wave", "x": -900.0, "y": 71.0},
         {"id": "n", "type": "noise", "x": -610.0, "y": 33.0,
          "params": {"dims": "4d", "scale": 7.25}, "in": {"w": "w"}},
-        {"id": "v", "type": "voronoi", "x": -911.0, "y": 402.0},
-        {"id": "r", "type": "colorramp", "x": -603.0, "y": 397.0, "in": {"t": "v"}},
+        {"id": "v", "type": "voronoi", "x": -911.0, "y": 702.0},
+        {"id": "r", "type": "colorramp", "x": -603.0, "y": 697.0, "in": {"t": "v"}},
         {"id": "bsdf", "type": "principled", "x": 13.0, "y": -17.0,
          "in": {"roughness": "n", "coat": "n", "baseColor": "r"}},
         {"id": "out", "type": "output", "x": 400.0, "y": 0.0, "in": {"surface": "bsdf"}}
@@ -90,6 +90,25 @@ fn a_swap_keeps_the_shared_settings_and_the_wires_that_fit() {
     plug(&mut g, "math", "bsdf", "baseColor").unwrap();
     let new = g.source_of("baseColor").unwrap();
     assert_eq!(new.links.get("a").map(String::as_str), Some("v"), "the first input that takes it");
+}
+
+#[test]
+fn a_mix_plugged_into_the_surface_takes_the_material_that_was_there() {
+    let mut g = graph();
+    plug(&mut g, MIX_MATERIALS, "out", "surface").unwrap();
+    let mix = source(&g, "out", "surface").unwrap();
+    assert_eq!((mix.kind.as_str(), mix.links.len()), (MIX_MATERIALS, 1));
+    assert_eq!(mix.links["a"], "bsdf");
+    assert!(g.source_of("roughness").is_some() && !g.overlapping());
+    plug(&mut g, LIBRARY, "out", "surface").unwrap();
+    assert!(g.nodes.iter().all(|n| n.kind != MIX_MATERIALS) && g.node("bsdf").is_some());
+}
+
+#[test]
+fn a_value_is_never_handed_to_a_pattern_as_its_place() {
+    let mut g = graph();
+    plug(&mut g, "noise", "bsdf", "baseColor").unwrap();
+    assert!(g.source_of("baseColor").unwrap().links.is_empty());
 }
 
 #[test]

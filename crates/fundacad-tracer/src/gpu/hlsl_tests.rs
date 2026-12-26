@@ -54,7 +54,11 @@ fn fxc_compiles(hlsl: &str, entry: &str, name: &str) {
     );
 }
 
-const ALL: Extras = Extras { rich: true, pictures: true, wear: true };
+const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true };
+
+fn with(draws: Draws) -> Extras {
+    Extras { draws, ..Extras::default() }
+}
 
 #[test]
 fn the_software_kernels_compile_for_dx12_fxc() {
@@ -66,17 +70,23 @@ fn the_software_kernels_compile_for_dx12_fxc() {
         ("trace-rich", trace_source(Path::Software, false, RICH_ONLY), "main"),
         (
             "trace-pictures",
-            trace_source(Path::Software, false, Extras { rich: false, pictures: true, wear: false }),
+            trace_source(Path::Software, false, Extras { rich: false, draws: Draws::Pictures, wear: false }),
             "main",
         ),
-        ("trace-both", trace_source(Path::Software, false, Extras { rich: true, pictures: true, wear: false }), "main"),
+        (
+            "trace-both",
+            trace_source(Path::Software, false, Extras { rich: true, draws: Draws::Pictures, wear: false }),
+            "main",
+        ),
+        ("trace-vectors", trace_source(Path::Software, false, with(Draws::Vectors)), "main"),
+        ("trace-patterns", trace_source(Path::Software, false, with(Draws::Patterns)), "main"),
         ("trace-worn", trace_source(Path::Software, false, Extras { wear: true, ..Extras::default() }), "main"),
         ("trace-all", trace_source(Path::Software, false, ALL), "main"),
         ("photons", trace_source(Path::Software, false, Extras::default()), "photons"),
         ("cpu-trace", trace_source(Path::Software, true, RICH_ONLY), "main"),
         (
             "cpu-pictures",
-            trace_source(Path::Software, true, Extras { rich: true, pictures: true, wear: false }),
+            trace_source(Path::Software, true, Extras { rich: true, draws: Draws::Pictures, wear: false }),
             "main",
         ),
         ("cpu-all", trace_source(Path::Software, true, ALL), "main"),
@@ -94,9 +104,8 @@ fn the_software_kernels_compile_for_dx12_fxc() {
 
 #[test]
 fn the_ray_query_kernel_writes_hlsl() {
-    for bits in 0..8 {
-        let extras = Extras { rich: bits & 1 != 0, pictures: bits & 2 != 0, wear: bits & 4 != 0 };
-        let src = trace_source(Path::RayQuery, false, extras);
+    for i in 0..super::KERNELS {
+        let src = trace_source(Path::RayQuery, false, Extras::at(i));
         assert!(to_hlsl(&src, hlsl::ShaderModel::V6_5).contains("RayQuery"));
     }
 }

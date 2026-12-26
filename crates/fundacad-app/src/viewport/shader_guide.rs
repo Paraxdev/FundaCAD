@@ -5,15 +5,26 @@
 #[path = "shader_guide_tests.rs"]
 mod tests;
 
-use super::shader_graph::{conversion, layout, Convert, Graph, Socket};
+use super::shader_graph::{conversion, layout, Convert, Graph, Socket, MIX_MATERIALS};
+
+/// Whether a wire may take the input `key` without being dropped on it. A value would bend a whole pattern to one
+/// place, so only a vector goes into its Position.
+pub fn goes_unasked(from: Socket, key: &str) -> bool {
+    key != "position" || from == Socket::Vector
+}
 
 /// The input a value of `from` goes into when its wire is dropped on the node: one that takes it as it is before one
-/// that converts it, and a blend's first value before its amount.
+/// that converts it, and a blend's first value or a color tool's color before its amounts.
 pub fn best_input(g: &Graph, node: &str, from: Socket) -> Option<&'static str> {
     let n = g.node(node)?;
+    let first = match n.kind.as_str() {
+        "mix" | "blend" | MIX_MATERIALS => "a",
+        "invert" | "huesat" | "brightness" | "gamma" => "color",
+        _ => "",
+    };
     let rank = |key: &str, socket: Socket| match conversion(from, socket)? {
-        Convert::Same => Some((0, n.kind == "mix" && key != "a")),
-        _ => Some((1, n.kind == "mix" && key != "a")),
+        _ if !goes_unasked(from, key) => None,
+        how => Some((key != first, how != Convert::Same)),
     };
     n.inputs().iter().filter_map(|i| Some((rank(i.key, i.socket)?, i.key))).min_by_key(|(r, _)| *r).map(|(_, k)| k)
 }

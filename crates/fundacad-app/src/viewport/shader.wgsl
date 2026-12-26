@@ -43,8 +43,8 @@ struct Body {
   film: vec4<f32>,
   // rows of the affine a Move drag carries the body by, identity otherwise
   place: array<vec4<f32>, 3>,
-  // the material graph's program, graph.wgsl
-  graph: array<vec4<f32>, 66>,
+  // the material graph's steps, 0 for none, and its first row in studio.wgsl's graph_rows
+  graph: vec4<f32>,
   // x: where the body's edges start in edge_map, y and z: how far the program looks for outer and inner ones, w: a
   // number no other draw has, which changes with the map
   wear: vec4<f32>,

@@ -12,8 +12,11 @@ use std::time::{Duration, Instant};
 
 use fundacad_tracer::graph_preview::{self, Failure, GraphPreview};
 use gpui::{App, Global, RenderImage};
+use serde_json::Value;
 
-use crate::viewport::shader_graph::{layout, Graph, Node};
+use crate::viewport::material::Finish;
+use crate::viewport::shader_graph::{layout, Graph, Node, LIBRARY, MIX_MATERIALS};
+use crate::viewport::shader_program::blend::Whole;
 use crate::viewport::shader_program::{self, Program};
 use crate::viewport::trace::avail;
 
@@ -56,7 +59,6 @@ pub(super) fn revision(g: &Graph) -> u64 {
 }
 
 fn hash_value(v: &serde_json::Value, h: &mut DefaultHasher) {
-    use serde_json::Value;
     std::mem::discriminant(v).hash(h);
     match v {
         Value::Null => {}
@@ -369,18 +371,29 @@ fn work<R: Render>(
     None
 }
 
+/// The graph with the materials it brings in, None for one without any.
+fn whole(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Option<(Whole, u64)> {
+    g.nodes.iter().find(|n| n.kind == MIX_MATERIALS || n.kind == LIBRARY)?;
+    let w = Whole::new(material, g, own, lib);
+    let mut h = DefaultHasher::new();
+    revision(w.graph()).hash(&mut h);
+    w.fields().for_each(|f| format!("{f:?}").hash(&mut h));
+    Some((w, h.finish()))
+}
+
 /// Each node's preview picture in `material`, asked of the GPU when not made yet, the node's last one meanwhile.
 /// `view` is who shows them, each keeps its own list of what the worker may still render.
 /// Programs compile again only when the graph's revision moves, and a node `visible` leaves out is not asked for.
 pub fn pictures(
     view: &'static str,
     material: &str,
-    g: &Graph,
+    (g, own, lib): (&Graph, &Finish, &[Value]),
     visible: impl Fn(&Node) -> bool,
     cx: &mut App,
 ) -> Vec<Option<Arc<RenderImage>>> {
     init(cx);
-    let rev = revision(g);
+    let whole = whole(material, g, own, lib);
+    let rev = whole.as_ref().map_or_else(|| revision(g), |w| w.1);
     let np = cx.global::<NodePreviews>();
     let mut c = np.cache.borrow_mut();
     let mut gone = vec![];
@@ -395,10 +408,13 @@ pub fn pictures(
             }
             let at = (material.to_string(), n.id.clone());
             let p = match c.programs.get(&at) {
-                Some((r, p)) if *r == rev => *p,
+                Some((r, p)) if *r == rev => p.clone(),
                 _ => {
-                    let p = shader_program::preview(g, &n.id);
-                    c.programs.insert(at.clone(), (rev, p));
+                    let p = match &whole {
+                        Some((w, _)) => w.preview(&n.id),
+                        None => shader_program::preview(g, &n.id),
+                    };
+                    c.programs.insert(at.clone(), (rev, p.clone()));
                     p
                 }
             }?;

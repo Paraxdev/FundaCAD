@@ -14,6 +14,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Value};
 
+use super::curve_editor;
+use super::material_parts;
 use super::node_previews;
 use super::picture_node;
 use super::ramp_editor;
@@ -64,6 +66,8 @@ const NODE_SLOP: f32 = 3.0;
 const SCRUB_SLOP: f32 = 3.0;
 /// The drag across a number field, in graph units, that scrubs it over its whole range.
 const SCRUB_SPAN: f32 = 200.0;
+/// From this range on, about zero, a scrub starts slow, so both a direction and a place in mm can be dragged.
+const WIDE: f32 = 200.0;
 const GRID: f32 = 24.0;
 const GRID_MAJOR: i32 = 5;
 /// Below this spacing in pixels only every major grid line is drawn.
@@ -309,6 +313,7 @@ pub fn wants_keys(cx: &App) -> bool {
     value_field::active(cx).is_some()
         || source_picker::is_open(cx)
         || ramp_editor::wants_keys(cx)
+        || curve_editor::wants_keys(cx)
         || cx
             .try_global::<Editor>()
             .filter(|e| e.shown && e.material.is_some())
@@ -344,7 +349,7 @@ pub fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Option<(Grap
         g.place(&e.placed);
         g.place(&e.live);
     }
-    Some((g, material::finish_of(m)?))
+    Some((g, material::own_finish(m)?))
 }
 
 /// The group lead whose fold caret lies under `x` (graph units) on `row`.
@@ -462,6 +467,24 @@ pub fn choice_options(n: &Node, key: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// A choice list's columns, each its caption's key and how many of the `len` options it holds. The long lists stand
+/// side by side, so none of them scrolls.
+pub fn choice_columns(kind: &str, key: &str, len: usize) -> Vec<(Option<&'static str>, usize)> {
+    match (kind, key) {
+        ("math", "op") => shader_graph::MATH_GROUPS.iter().map(|(name, n)| (Some(*name), *n)).collect(),
+        ("blend", "mode") => vec![(None, len.div_ceil(2)), (None, len / 2)],
+        _ => vec![(None, len)],
+    }
+}
+
+/// The option in the next column over from `at`, as far down as `at` is in its own.
+pub fn beside(columns: &[(Option<&str>, usize)], at: usize, right: bool) -> usize {
+    let starts: Vec<usize> = columns.iter().scan(0, |sum, c| Some(std::mem::replace(sum, *sum + c.1))).collect();
+    let Some(now) = starts.iter().rposition(|s| *s <= at) else { return at };
+    let next = if right { (now + 1).min(columns.len() - 1) } else { now.saturating_sub(1) };
+    starts[next] + (at - starts[now]).min(columns[next].1.saturating_sub(1))
+}
+
 /// The list a press on a choice field opens, the keyboard starting on the option shown.
 pub fn open_choice(n: &Node, key: &str) -> Option<ChoiceMenu> {
     let options = choice_options(n, key)?;
@@ -514,7 +537,9 @@ pub fn slider_value(n: &Node, x: f32, lo: f32, hi: f32) -> f32 {
 /// The value a drag of `dx` graph units across a value field scrubs `start` to, a fraction row as fast as its track.
 pub fn scrub_value(start: f32, dx: f32, lo: f32, hi: f32) -> f32 {
     let span = if value_field::is_fraction(lo, hi) { TRACK_W } else { SCRUB_SPAN };
-    hundredths(start + dx * (hi - lo) / span).clamp(lo, hi)
+    let part = dx / span;
+    let part = if lo < 0.0 && hi - lo >= WIDE { part.powi(3) } else { part };
+    hundredths(start + part * (hi - lo)).clamp(lo, hi)
 }
 
 /// What a press at `x` on a float row of `n` from `lo` to `hi` does.
@@ -557,18 +582,28 @@ fn field_id(node: &str, key: &str) -> String {
 pub fn slider_range(n: &Node, row: &Row) -> Option<(f32, f32)> {
     match row {
         Row::Param(key) => n.spec()?.params.iter().find(|p| p.0 == *key).and_then(|p| match p.1 {
-            Param::Float { lo, hi, .. } => Some((lo, hi)),
+            Param::Float { lo, hi, .. } | Param::Whole { lo, hi, .. } => Some((lo, hi)),
             _ => None,
         }),
         Row::Input(key) => {
             let i = n.input(key)?;
-            (i.socket == Socket::Float && !n.links.contains_key(*key)).then_some((i.lo, i.hi))
+            (matches!(i.socket, Socket::Float | Socket::Whole) && !n.links.contains_key(*key)).then_some((i.lo, i.hi))
         }
-        Row::Output(_) | Row::Stop => None,
+        Row::Output(_) | Row::Stop | Row::Plot(_) | Row::Point => None,
+    }
+}
+
+/// A number row's text, a whole number without a fraction.
+pub fn shown(n: &Node, key: &str, v: f32) -> String {
+    if n.whole(key) {
+        format!("{v:.0}")
+    } else {
+        format!("{v:.2}")
     }
 }
 
 fn write_value(vp: &Entity<Viewport>, material: &str, n: &Node, key: &str, v: f32, cx: &mut App) {
+    let v = if n.whole(key) { v.round() } else { v };
     if n.kind == PRINCIPLED {
         set_principled(vp, material, key, v, cx);
     } else {
@@ -635,7 +670,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
                 } else if let Some((lo, hi)) = slider_range(n, &row) {
                     let key = match row {
                         Row::Param(k) | Row::Input(k) => k.to_string(),
-                        Row::Output(_) | Row::Stop => unreachable!(),
+                        Row::Output(_) | Row::Stop | Row::Plot(_) | Row::Point => unreachable!(),
                     };
                     match row_press(n, p.0, lo, hi) {
                         RowPress::Track => {
@@ -655,10 +690,10 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
                         next.choice = open_choice(n, key);
                     } else if matches!(choice, Some(Param::Picture)) {
                         pick = Some(id.clone());
-                    } else if !matches!(choice, Some(Param::Colour(_) | Param::Stops)) {
+                    } else if !matches!(choice, Some(Param::Colour(_) | Param::Stops | Param::Material)) {
                         next.drag = node_drag(&g, &next.selected, p);
                     }
-                } else if row != Row::Stop
+                } else if !matches!(row, Row::Stop | Row::Plot(_) | Row::Point)
                     && !matches!(row, Row::Input(k) if n.input(k).is_some_and(|i| i.socket == Socket::Color))
                 {
                     next.drag = node_drag(&g, &next.selected, p);
@@ -869,12 +904,12 @@ fn let_go(p: (f32, f32), vp: &Entity<Viewport>, window: &mut Window, cx: &mut Ap
             }
         }
         Drag::Field { node, key, lo, hi, start, moved: false, .. } => {
+            let text = graph_of(vp, &material, cx)
+                .and_then(|(g, _)| g.node(node).map(|n| shown(n, key, *start)))
+                .unwrap_or_default();
             let (v, mid, nid, k) = (vp.clone(), material.clone(), node.clone(), key.clone());
             let commit = std::rc::Rc::new(move |x, cx: &mut App| set_typed(&v, &mid, &nid, &k, x, cx));
-            value_field::begin(
-                value_field::Entry::new(field_id(node, key), format!("{start:.2}"), (*lo, *hi), commit),
-                cx,
-            );
+            value_field::begin(value_field::Entry::new(field_id(node, key), text, (*lo, *hi), commit), cx);
         }
         _ => {}
     }
@@ -955,6 +990,11 @@ pub fn key(ks: &Keystroke, vp: &Entity<Viewport>, window: &mut Window, cx: &mut 
             "down" => (open.active + 1).min(last),
             "home" => 0,
             "end" => last,
+            "left" | "right" => {
+                let kind = graph_of(vp, &material, cx).and_then(|(g, _)| Some(g.node(&open.node)?.kind.clone()));
+                let columns = choice_columns(kind.as_deref().unwrap_or(""), &open.key, options.len());
+                beside(&columns, open.active, ks.key == "right")
+            }
             _ => return false,
         };
         cx.global_mut::<Editor>().choice = Some(ChoiceMenu { active, ..open });
@@ -1004,11 +1044,16 @@ pub fn key(ks: &Keystroke, vp: &Entity<Viewport>, window: &mut Window, cx: &mut 
 pub fn socket_colour(t: &Theme, s: Socket) -> Rgb {
     match s {
         Socket::Float => t.text_dim,
+        Socket::Whole => t.axis_x,
         Socket::Color => t.warn,
-        Socket::Vector => t.axis_z,
+        Socket::Vector => t.axis_y,
+        Socket::Normal => t.axis_z,
         Socket::Shader => t.accent,
     }
 }
+
+/// The corners of a vector's socket, a soft square where every other one is a dot.
+const VECTOR_ROUND: f32 = 0.3;
 
 /// The dot before a node's title: the accent on the material and its output, else the colour of what it gives.
 pub fn mark_colour(t: &Theme, n: &Node) -> Rgb {
@@ -1093,10 +1138,13 @@ fn socket_of(n: &Node, output: &str) -> Socket {
 
 fn output_label(key: &str, s: Socket) -> String {
     t_(match s {
-        _ if key == "alpha" => "shader.out.alpha",
-        Socket::Float => "shader.out.fac",
+        _ if matches!(key, "alpha" | "random" | "joint" | "world" | "body" | "facing" | "view" | "x" | "y" | "z") => {
+            return t_(&format!("shader.out.{key}"));
+        }
+        Socket::Vector if key != "normal" => "shader.out.vector",
+        Socket::Float | Socket::Whole => "shader.out.fac",
         Socket::Color => "shader.out.color",
-        Socket::Vector => "shader.out.normal",
+        Socket::Vector | Socket::Normal => "shader.out.normal",
         Socket::Shader => "shader.out.bsdf",
     })
 }
@@ -1105,16 +1153,23 @@ pub fn input_label(key: &str) -> String {
     t_(&format!("shader.in.{key}"))
 }
 
-/// The line naming the inputs the renderers leave undrawn, None when they draw all of the graph.
-pub fn not_drawn(g: &Graph) -> Option<String> {
-    let (_, skipped) = crate::viewport::shader_program::compile_report(g);
-    let mut names: Vec<String> = Vec::new();
-    for label in skipped.iter().map(|k| input_label(k)) {
-        if !names.contains(&label) {
-            names.push(label);
+/// The line naming the inputs the renderers leave undrawn and why, None when they draw all of the graph.
+pub fn not_drawn(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Option<String> {
+    use crate::viewport::shader_program::{blend::Whole, report};
+    let mixed = material_parts::made_of(g).and_then(|_| Whole::new(material, g, own, lib).draw());
+    let r = mixed.map_or_else(|| report(g), |d| d.1);
+    let line = |key: &str, inputs: &[&str]| {
+        let mut names: Vec<String> = Vec::new();
+        for label in inputs.iter().map(|k| input_label(k)) {
+            if !names.contains(&label) {
+                names.push(label);
+            }
         }
-    }
-    (!names.is_empty()).then(|| crate::i18n::t_with("shader.notDrawn", &[("inputs", names.join(", ").into())]))
+        (!names.is_empty()).then(|| crate::i18n::t_with(key, &[("inputs", names.join(", ").into())]))
+    };
+    let lines: Vec<String> =
+        [line("shader.tooBig", &r.too_big), line("shader.notDrawn", &r.undrawn)].into_iter().flatten().collect();
+    (!lines.is_empty()).then(|| lines.join(". "))
 }
 
 /// The graph in drawing order, back to front: the selected nodes last, so a picked or dragged node sits above its
@@ -1324,7 +1379,9 @@ fn track(t: &Theme, z: f32, frac: f32) -> Div {
 }
 
 /// A float row: its label, a slider track for a fraction, then the value field a click types into.
-fn float_row(t: &Theme, z: f32, id: String, label: String, v: f32, (lo, hi): (f32, f32), cx: &App) -> Div {
+#[allow(clippy::too_many_arguments)]
+fn float_row(t: &Theme, z: f32, n: &Node, key: &str, label: String, v: f32, (lo, hi): (f32, f32), cx: &App) -> Div {
+    let id = field_id(&n.id, key);
     let frac = super::slider_frac(lo, hi, v);
     div()
         .flex_1()
@@ -1334,7 +1391,7 @@ fn float_row(t: &Theme, z: f32, id: String, label: String, v: f32, (lo, hi): (f3
         .gap(px(S_2 * z))
         .child(row_label(t, label))
         .when(value_field::is_fraction(lo, hi), |d| d.child(track(t, z, frac)))
-        .child(value_field::field(t, z, &id, format!("{v:.2}"), (value_field::W, FIELD_H), cx))
+        .child(value_field::field(t, z, &id, shown(n, key, v), (value_field::W, FIELD_H), cx))
 }
 
 /// The band over a card's header with the node's output picture, an empty well until the GPU has made it.
@@ -1421,8 +1478,8 @@ fn node_box(
                 let label = t_(&format!("shader.param.{key}"));
                 let id = field_id(&n.id, key);
                 match spec {
-                    Some(Param::Float { lo, hi, .. }) => {
-                        float_row(t, z, id, label, n.value(key, f), (lo, hi), cx).into_any_element()
+                    Some(Param::Float { lo, hi, .. } | Param::Whole { lo, hi, .. }) => {
+                        float_row(t, z, n, key, label, n.value(key, f), (lo, hi), cx).into_any_element()
                     }
                     Some(Param::Colour(default)) => {
                         let now = shader_graph::colour_param(n, key, default);
@@ -1492,9 +1549,50 @@ fn node_box(
                             )
                             .into_any_element()
                     }
+                    Some(Param::Material) => {
+                        let row = material_parts::name_row(n, &material::library(vp.read(cx).doc()));
+                        let ink = if row.warns { t.warn } else { t.text_dim };
+                        let value = div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_1 * z))
+                            .child(crate::ui::icon(if row.warns { "warning" } else { "material" }, FS_10 * z, ink))
+                            .child(
+                                div().min_w_0().truncate().when(row.warns, |d| d.text_color(t.warn)).child(row.text),
+                            );
+                        let (tip, vp, mid, nid) = (row.note, vp.clone(), material.to_string(), n.id.clone());
+                        div()
+                            .id(SharedString::from(format!("{id}-row")))
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_2 * z))
+                            .cursor_pointer()
+                            .on_click(move |e, window, cx| {
+                                material_parts::choose(&vp, &mid, &nid, e.position(), window, cx)
+                            })
+                            .child(row_label(t, label))
+                            .child(
+                                value_box(t, z, id, value)
+                                    .when(row.warns, |d| d.border_color(t.warn))
+                                    .when_some(tip, |d, tip| d.tooltip(crate::ui::tooltip::text(tip))),
+                            )
+                            .into_any_element()
+                    }
                     Some(Param::Stops) => ramp_editor::bar(t, z, &id, vp, material, n, cx).into_any_element(),
-                    None => div().into_any_element(),
+                    Some(Param::Curve) | None => div().into_any_element(),
                 }
+            }
+            Row::Plot(0) => {
+                let id = field_id(&n.id, "points");
+                curve_editor::plot(t, z, &id, vp, material, n, cx).into_any_element()
+            }
+            Row::Plot(_) => div().into_any_element(),
+            Row::Point => {
+                let id = field_id(&n.id, "points");
+                curve_editor::point_row(t, z, &id, vp, material, n, cx).into_any_element()
             }
             Row::Stop => {
                 let id = field_id(&n.id, "stops");
@@ -1505,9 +1603,28 @@ fn node_box(
                 let label = input_label(key);
                 let linked = n.links.contains_key(*key);
                 match input.socket {
-                    Socket::Float if !linked => {
-                        let id = field_id(&n.id, key);
-                        float_row(t, z, id, label, n.value(key, f), (input.lo, input.hi), cx).into_any_element()
+                    Socket::Float | Socket::Whole if !linked => {
+                        float_row(t, z, n, key, label, n.value(key, f), (input.lo, input.hi), cx).into_any_element()
+                    }
+                    Socket::Color if !linked && n.kind != PRINCIPLED && n.kind != OUTPUT => {
+                        let own = shader_graph::colour_key(key);
+                        let now = shader_graph::colour_param(n, &own, shader_graph::UNPLUGGED);
+                        let (vp, mid, nid) = (vp.clone(), material.to_string(), n.id.clone());
+                        let id = SharedString::from(field_id(&n.id, key));
+                        let picker = swatch(t, z, ColourPicker::new(id, now)).on_change(move |rgb, done, cx| {
+                            set_param(&vp, &mid, &nid, &own, shader_graph::hex(rgb), cx);
+                            if done {
+                                close_step(&vp, cx);
+                            }
+                        });
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_2 * z))
+                            .child(row_label(t, label))
+                            .child(picker)
+                            .into_any_element()
                     }
                     Socket::Color if !linked && n.kind == PRINCIPLED => {
                         let (vp, mid) = (vp.clone(), material.to_string());
@@ -1548,6 +1665,7 @@ fn node_box(
             .right_0()
             .px(px(ROW_PAD * z))
             .when(inner, |d| d.pl(px((ROW_PAD + CARET) * z)))
+            .when(matches!(row, Row::Plot(0)), |d| d.items_start())
             .children(lead)
             .child(content)
     });
@@ -1575,10 +1693,16 @@ fn node_box(
             .debug_selector(|| format!("sh-dot-{}-{k}", n.id))
             .flex_none()
             .size(px(r + r))
-            .rounded_full()
+            .map(|d| if s == Socket::Vector { d.rounded(px(r * VECTOR_ROUND)).squircle() } else { d.rounded_full() })
             .border(px(BORDER))
             .border_color(ring)
             .bg(socket_colour(t, s))
+            .when(s == Socket::Whole, |d| {
+                d.flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().size(px(r * 0.6)).rounded_full().bg(node_look(t).bg))
+            })
             .map(|d| match fits {
                 Some((_, true)) => {
                     d.border_color(t.accent).shadow(vec![css_shadow(0., 0., 0., FIELD_RING, t.accent_mix(0.35))])
@@ -1603,7 +1727,7 @@ fn node_box(
                     sockets.push(dot(i.socket, Some(*key), k, &n.id));
                 }
             }
-            Row::Param(_) | Row::Stop => {}
+            Row::Param(_) | Row::Stop | Row::Plot(_) | Row::Point => {}
         }
     }
     let title = title_look(t);
@@ -1640,19 +1764,38 @@ fn node_box(
 }
 
 /// The open choice field's list, the kit's select list at its own size under the field, over every card and wire.
-fn choice_box(e: &Editor, g: &Graph, vp: &Entity<Viewport>, material: &str) -> Option<AnyElement> {
+const COLUMN_W: f32 = 128.0;
+
+fn choice_box(t: &Theme, e: &Editor, g: &Graph, vp: &Entity<Viewport>, material: &str) -> Option<AnyElement> {
     let open = e.choice.as_ref()?;
     let n = g.node(&open.node)?;
     let options = choice_options(n, &open.key)?;
     let (x, y) = e.to_area(choice_anchor(n, &open.key)?);
     let at = point(e.area.origin.x + px(x), e.area.origin.y + px(y + S_1));
     let id = ElementId::from(SharedString::from(format!("sh-choice-{}-{}", n.id, open.key)));
-    let rows = options.iter().map(|o| Choice::new(*o, t_(&format!("shader.op.{o}")))).collect();
-    let (vp, mid, nid, key) = (vp.clone(), material.to_string(), n.id.clone(), open.key.clone());
-    let list = ChoiceList::new(child_id(&id, 1), rows, n.choice(&open.key))
-        .active(Some(open.active))
-        .on_change(move |v, _, cx| pick_choice(&vp, &mid, &nid, &key, v, cx));
-    let pop = Popover::new(child_id(&id, 2)).kind(popover::Kind::Select).min_width(CHOICE_W * e.zoom).child(list);
+    let columns = choice_columns(&n.kind, &open.key, options.len());
+    let wide = columns.len() > 1;
+    let mut start = 0;
+    let lists = columns.into_iter().enumerate().map(|(column, (caption, len))| {
+        let first = start;
+        start += len;
+        let rows = options.iter().skip(first).take(len).map(|o| Choice::new(*o, t_(&format!("shader.op.{o}"))));
+        let (vp, mid, nid, key) = (vp.clone(), material.to_string(), n.id.clone(), open.key.clone());
+        let list = ChoiceList::new(child_id(&id, 3 + column), rows.collect(), n.choice(&open.key))
+            .active(open.active.checked_sub(first).filter(|k| *k < len))
+            .on_change(move |v, _, cx| pick_choice(&vp, &mid, &nid, &key, v, cx));
+        let caption = caption.map(|c| {
+            div()
+                .px(px(S_3))
+                .py(px(S_1))
+                .text_size(px(FS_11))
+                .text_color(t.text_mute)
+                .child(t_(&format!("shader.math.{c}")))
+        });
+        div().flex().flex_col().when(wide, |d| d.min_w(px(COLUMN_W))).children(caption).child(list)
+    });
+    let body = div().flex().items_start().gap(px(S_1)).children(lists);
+    let pop = Popover::new(child_id(&id, 2)).kind(popover::Kind::Select).min_width(CHOICE_W * e.zoom).child(body);
     // A press anywhere else only closes the list, so it does not also act on the card under it.
     let pop = div().child(pop).on_mouse_down_out(|_, _, cx| {
         cx.stop_propagation();
@@ -1734,6 +1877,7 @@ impl Shell {
         }
         let e = cx.default_global::<Editor>();
         let e = e.clone();
+        let library = material::library(self.viewport.read(cx).doc());
         let names = shader_guide::names(&g, node_name);
         let name_of = |id: &str| names.iter().find(|n| n.0 == id).map(|n| n.1.clone()).unwrap_or_default();
         let g = stacked(&g, &e.selected);
@@ -1743,7 +1887,7 @@ impl Shell {
         }
         .unwrap_or_default();
         let vp = self.viewport.clone();
-        let bar = head(t, &vp, name, not_drawn(&g), e.hide_previews);
+        let bar = head(t, &vp, name, not_drawn(&material, &g, &f, &library), e.hide_previews);
         let (gl, el, tl) = (g.clone(), e.clone(), t.clone());
         let back = canvas(
             move |bounds, window, cx| {
@@ -1799,7 +1943,7 @@ impl Shell {
             .size_full();
         let vp = self.viewport.clone();
         let (vd, vk) = (vp.clone(), vp.clone());
-        let pics = node_previews::pictures("editor", &material, &g, |n| e.on_screen(n), cx);
+        let pics = node_previews::pictures("editor", &material, (&g, &f, &library), |n| e.on_screen(n), cx);
         let nodes: Vec<_> = g
             .nodes
             .iter()
@@ -1832,7 +1976,7 @@ impl Shell {
             .child(back)
             .children(nodes)
             .child(front)
-            .children(choice_box(&e, &g, &vd, &material))
+            .children(choice_box(t, &e, &g, &vd, &material))
             // The well's outline goes on last, so no node or wire is drawn over its edge.
             .child(
                 div().absolute().inset_0().rounded(px(well)).squircle().border(px(BORDER)).border_color(t.float_line()),

@@ -712,14 +712,14 @@ fn fs_glass_walk(in: Varying) -> @location(0) vec4<f32> {
     let a = body.optics.w;
     return vec4<f32>(encode(neutral(a * lit + (1.0 - a) * mirror) + (1.0 - a) * w.rgb), 1.0);
   }
-  var shown = w.rgb;
-  if (body.optics.x < 1.0 || studio.lamp_count.x > 0.5 || emitters_on() || body.finish.z > 0.0) {
+  var seen = w.rgb;
+  if (body.optics.x < 1.0 || body.graph.x > 0.0 || studio.lamp_count.x > 0.5 || emitters_on() || body.finish.z > 0.0) {
     let lit = studio_lit(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
-    shown = neutral(mix(lit.room, unneutral(shown), body.optics.x) + lit.own);
+    seen = neutral(mix(lit.room, unneutral(seen), shown.trans) + lit.own);
   }
   if (body.optics.w < 1.0) {
     let b = textureLoad(behind, at, 0);
-    shown = mix(b.rgb + (1.0 - b.a) * studio.back.rgb, shown, body.optics.w);
+    seen = mix(b.rgb + (1.0 - b.a) * studio.back.rgb, seen, body.optics.w);
   }
-  return vec4<f32>(encode(shown), 1.0);
+  return vec4<f32>(encode(seen), 1.0);
 }

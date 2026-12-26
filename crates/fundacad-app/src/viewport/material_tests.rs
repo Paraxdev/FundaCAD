@@ -8,7 +8,7 @@ fn doc() -> Doc {
 #[test]
 fn the_starter_set_is_fundacad_1s_in_its_order_and_normal_form() {
     let ids: Vec<_> = STARTER.iter().map(|p| p.id).collect();
-    assert_eq!(ids.len(), 36);
+    assert_eq!(ids.len(), 60);
     assert_eq!((ids[0], ids[7], ids[18]), ("m-aluminium", "m-carpaint", "m-emitter"));
     let unique: std::collections::HashSet<_> = ids.iter().collect();
     assert_eq!(unique.len(), ids.len());
@@ -113,7 +113,7 @@ fn a_fundacad_1_file_dresses_its_bodies() {
     assert_eq!((f["b1"].metallic, f["b1"].emission_strength, f["b1"].casts_light), (1.0, 1.0, false));
     let rows = per_body(d.as_object(), ["b2", "b1"].into_iter());
     assert_eq!(rows[0], None);
-    assert_eq!(rows[1], Some(f["b1"]));
+    assert_eq!(rows[1], Some(f["b1"].clone()));
 }
 
 #[test]
@@ -659,7 +659,7 @@ fn an_untinted_material_shows_the_neutral_tint_seed_not_white() {
 #[test]
 fn every_starter_graph_compiles_whole_with_ops_the_interpreter_runs() {
     use crate::viewport::shader_graph::{Graph, GRAPH_KEY};
-    use crate::viewport::shader_program::{compile_report, drawn, CODES};
+    use crate::viewport::shader_program::{blend::Whole, compile_report, drawn, patterns, tools, vectors, CODES};
     let wgsl = fundacad_tracer::GRAPH_WGSL;
     let mut patterned = 0;
     for p in &STARTER {
@@ -667,14 +667,26 @@ fn every_starter_graph_compiles_whole_with_ops_the_interpreter_runs() {
         let Some(raw) = m.get(GRAPH_KEY) else { continue };
         patterned += 1;
         let g = Graph::of_json(raw).expect(p.id);
-        let (program, skipped) = compile_report(&g);
+        let (program, skipped) = match m["id"].as_str() {
+            Some("m-paint-chipped" | "m-plastic-dusty") => {
+                let whole = Whole::new(p.id, &g, &own_finish(&m).unwrap(), &[]);
+                let (_, r) = whole.draw().expect(p.id);
+                assert!(r.too_big.is_empty(), "{}", p.id);
+                (r.program, r.undrawn)
+            }
+            _ => compile_report(&g),
+        };
         assert!(skipped.is_empty(), "{} leaves {skipped:?} undrawn", p.id);
         assert!(!program.is_empty(), "{} compiles to nothing", p.id);
         let linked = g.principled().unwrap().links.keys();
         assert!(linked.clone().all(|k| drawn(k)), "{}: {:?}", p.id, linked.collect::<Vec<_>>());
         for i in 0..program.ops() {
             let code = program.0[1 + 2 * i][0];
-            assert!(CODES.contains(&code), "{} emits {code}", p.id);
+            assert!(
+                [&CODES[..], &vectors::CODES, &tools::CODES, &patterns::CODES].iter().any(|c| c.contains(&code)),
+                "{} emits {code}",
+                p.id
+            );
             assert!(wgsl.contains(&format!("case {}u", code as u32)), "{} op {code} is not interpreted", p.id);
         }
         assert!(!g.overlapping(), "{} lays its cards over each other", p.id);
@@ -750,7 +762,7 @@ fn plain_starter() -> Vec<Value> {
     STARTER[..22].iter().map(Preset::plain_json).collect()
 }
 
-/// The patterned and the worn materials as the starter set appends them.
+/// The patterned, the worn and the mixed materials as the starter set appends them.
 fn new_starters() -> Vec<Value> {
     starter_json()[22..].to_vec()
 }
@@ -781,7 +793,7 @@ fn a_stored_starter_set_under_the_british_names_is_still_the_starter_set() {
         let mut old = set.clone();
         for m in &mut old {
             let name = m["name"].as_str().unwrap();
-            let name = name.replace("Aluminum", "Aluminium").replace("gray", "grey");
+            let name = name.replace("Aluminum", "Aluminium").replace("Felt, gray", "Felt, grey");
             m["name"] = json!(name);
         }
         assert_ne!(old, set);
@@ -831,7 +843,7 @@ fn deleting_every_patterned_starter_keeps_them_deleted() {
         if let Some(l) = stored {
             d.insert(LIBRARY_KEY.into(), Value::Array(l));
         }
-        assert_eq!(library(Some(&d)).len(), 36);
+        assert_eq!(library(Some(&d)).len(), 60);
         remove(&mut d, &gone);
         assert_eq!(library(Some(&d)), kept);
         assign(&mut d, &["b7".into()], Some("m-gold"));
@@ -851,13 +863,13 @@ fn the_starter_set_mark_leaves_with_the_library() {
     let mut d = doc();
     let clean = d.clone();
     assign(&mut d, &["b2".into()], Some("m-gold"));
-    assert_eq!(d["materialsSet"], json!(3));
+    assert_eq!(d["materialsSet"], json!(4));
     assign(&mut d, &["b2".into()], None);
     assert_eq!(d, clean);
 }
 
 #[test]
-fn a_library_saved_with_the_patterned_set_gains_only_the_worn_materials() {
+fn a_library_saved_with_the_patterned_set_gains_only_the_later_materials() {
     let saved = |list: &[Value]| {
         let mut d = doc();
         d.insert(LIBRARY_KEY.into(), Value::Array(list.to_vec()));
@@ -869,7 +881,7 @@ fn a_library_saved_with_the_patterned_set_gains_only_the_worn_materials() {
     assert_eq!(library(Some(&d)), starter_json());
     remove(&mut d, &["m-brass-used".into()]);
     let kept = library(Some(&d));
-    assert_eq!((kept.len(), d["materialsSet"].clone()), (35, json!(3)));
+    assert_eq!((kept.len(), d["materialsSet"].clone()), (59, json!(4)));
     assign(&mut d, &["b9".into()], Some("m-oak"));
     assert_eq!(library(Some(&d)), kept, "a removed worn material stays removed");
     // The patterned ones were deleted before, they do not come back.
@@ -879,13 +891,14 @@ fn a_library_saved_with_the_patterned_set_gains_only_the_worn_materials() {
 
 #[test]
 fn the_worn_starters_wear_at_the_edges_and_hold_dirt_in_the_corners() {
-    for p in &STARTER[33..] {
+    for p in &STARTER[33..36] {
         let f = finish_of(&p.to_json()).unwrap();
         let [outer, inner] = fundacad_tracer::wear::reach(f.graph.used());
         assert!(outer > 0.0 && inner > 0.0, "{}", p.id);
     }
     assert!(STARTER[..33]
         .iter()
+        .chain(&STARTER[36..])
         .all(|p| { fundacad_tracer::wear::reach(finish_of(&p.to_json()).unwrap().graph.used()) == [0.0; 2] }));
 }
 
@@ -920,4 +933,17 @@ fn a_file_without_a_film_has_none() {
     }
     let old = finish_of(&json!({"id": "a", "color": "#808080", "iridescence": 0.7})).unwrap();
     assert_eq!(old.film_thickness, 0.0, "the old strength alone draws nothing, as before");
+}
+
+#[test]
+fn chipped_paint_shows_the_steel_of_the_library_and_keeps_it_when_that_goes() {
+    let mut d = doc();
+    assign(&mut d, &["b7".into()], Some("m-paint-chipped"));
+    let before = finishes(&d)["b7"].clone();
+    set_colour(&mut d, "m-steel", Colour::Base, Some(0x203040)).unwrap();
+    set_graph(&mut d, "m-steel", None).unwrap();
+    let edited = finishes(&d)["b7"].clone();
+    assert!(edited.graph != before.graph, "the chips follow an edit of the steel");
+    remove(&mut d, &["m-steel".into()]);
+    assert_eq!(finishes(&d)["b7"], edited);
 }

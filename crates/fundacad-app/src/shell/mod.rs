@@ -453,6 +453,7 @@ impl Render for Shell {
         render_dock::value_field::sweep(cx);
         render_dock::ramp_editor::sweep(cx);
         regions::begin_frame(cx);
+        render_dock::curve_editor::sweep(cx);
         self.ensure_fields(window, cx);
         self.step_follow(window, cx);
         self.suppressible.set(!self.picked_steps(cx).is_empty());
@@ -647,6 +648,7 @@ impl Render for Shell {
                 if this.step_spent()
                     || render_dock::value_field::key(&ev.keystroke, cx)
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
+                    || render_dock::curve_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || render_dock::shader_editor::key(&ev.keystroke, &this.viewport, window, cx)
                     || this.walk_key(&ev.keystroke, window, cx)
                     || this.popup_key(&ev.keystroke, window, cx)

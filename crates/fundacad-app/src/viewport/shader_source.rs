@@ -6,8 +6,8 @@ mod tests;
 
 use serde_json::{json, Value};
 
-use super::shader_graph::{conversion, layout, Graph, Node, Param, Socket};
-use super::shader_guide::best_input;
+use super::shader_graph::{layout, Graph, Input, Node, Param, Socket};
+use super::shader_guide::{best_input, goes_unasked};
 
 /// The nodes of the graph that could feed `to`'s `input`, the one that does left out.
 pub fn reusable(g: &Graph, to: &str, input: &str) -> Vec<String> {
@@ -60,7 +60,7 @@ pub fn other_uses(g: &Graph, to: &str, input: &str) -> usize {
 pub fn bumps(g: &Graph, to: &str, input: &str) -> bool {
     let src = source(g, to, input).map(|n| &n.id);
     let normal =
-        |to: &str, input: &str| g.node(to).and_then(|n| n.input(input)).is_some_and(|i| i.socket == Socket::Vector);
+        |to: &str, input: &str| g.node(to).and_then(|n| n.input(input)).is_some_and(|i| i.socket == Socket::Normal);
     wires(g).iter().any(|(from, to, input)| Some(from) == src && normal(to, input))
 }
 
@@ -71,15 +71,21 @@ fn wires(g: &Graph) -> Vec<(String, String, String)> {
 }
 
 /// Plugs a new `kind` node into `to`'s `input`. What fed it goes when it fed nothing else, and hands on the settings
-/// and the wires the new node can take.
+/// and the wires the new node can take. A material goes into a mix plugged in its place.
 pub fn plug(g: &mut Graph, kind: &str, to: &str, input: &str) -> Result<(), String> {
     let mut next = g.clone();
     let n = next.node(to).ok_or("no such node")?.clone();
     let old = source(&next, to, input).cloned();
-    let freed = old.as_ref().is_some_and(|_| other_uses(&next, to, input) == 0);
     let id = next.add(kind, (n.pos.0, n.pos.1)).ok_or("no such node")?;
+    let into = old
+        .as_ref()
+        .filter(|o| o.output() == Some(Socket::Shader))
+        .and_then(|_| best_input(&next, &id, Socket::Shader));
+    let freed = old.as_ref().is_some_and(|o| into.is_none() && !o.protected() && other_uses(&next, to, input) == 0);
     next.link(&id, to, input).map_err(|e| format!("{e:?}"))?;
-    if let Some(old) = &old {
+    if let (Some(old), Some(into)) = (&old, into) {
+        next.link(&old.id, &id, into).map_err(|e| format!("{e:?}"))?;
+    } else if let Some(old) = &old {
         hand_on(&mut next, old, &id);
         if freed {
             next.delete(std::slice::from_ref(&old.id));
@@ -111,7 +117,10 @@ fn hand_on(g: &mut Graph, old: &Node, id: &str) {
             (Param::Choice(options), Some(Param::Choice(_))) => {
                 v.as_str().filter(|o| options.contains(o)).map(|o| json!(o))
             }
-            (Param::Colour(_), Some(Param::Colour(_))) | (Param::Stops, Some(Param::Stops)) => Some(v.clone()),
+            (Param::Whole { lo, hi, .. }, Some(Param::Whole { .. })) => within(v, lo, hi),
+            (Param::Colour(_), Some(Param::Colour(_)))
+            | (Param::Stops, Some(Param::Stops))
+            | (Param::Curve, Some(Param::Curve)) => Some(v.clone()),
             _ => None,
         };
         new.params.extend(kept.map(|v| (key.to_string(), v)));
@@ -128,7 +137,11 @@ fn hand_on(g: &mut Graph, old: &Node, id: &str) {
     }
     for from in left {
         let Some(n) = g.node(id) else { return };
-        let free = n.inputs().into_iter().find(|i| !n.links.contains_key(i.key) && g.can_link(from, id, i.key).is_ok());
+        let Some(gives) = g.gives(from) else { continue };
+        let fits = |i: &Input| {
+            !n.links.contains_key(i.key) && goes_unasked(gives, i.key) && g.can_link(from, id, i.key).is_ok()
+        };
+        let free = n.inputs().into_iter().find(fits);
         if let Some(i) = free {
             let _ = g.link(from, id, i.key);
         }
@@ -155,9 +168,9 @@ pub fn takes(g: &Graph, end: &End) -> Vec<&'static str> {
     match end {
         End::From(from) => {
             let Some(gives) = g.gives(from) else { return vec![] };
-            let takes = |k: &&str| {
-                let inputs = super::shader_graph::spec(k).map(|s| s.inputs).unwrap_or_default();
-                inputs.iter().any(|i| conversion(gives, i.socket).is_some() && shown_at_first(k, i.key))
+            let takes = |kind: &&str| {
+                let mut g = Graph::implicit();
+                g.add(kind, (0.0, 0.0)).is_some_and(|id| best_input(&g, &id, gives).is_some())
             };
             kinds.filter(takes).collect()
         }
@@ -166,12 +179,6 @@ pub fn takes(g: &Graph, end: &End) -> Vec<&'static str> {
             None => vec![],
         },
     }
-}
-
-/// Whether a new `kind` node has `input`, some come only with a setting.
-fn shown_at_first(kind: &str, input: &str) -> bool {
-    let mut g = Graph::implicit();
-    g.add(kind, (0.0, 0.0)).and_then(|id| g.node(&id)?.input(input)).is_some()
 }
 
 /// Adds a `kind` node on the loose end of a wire, its socket at `at`.

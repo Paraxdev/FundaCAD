@@ -39,13 +39,14 @@ use super::previews::{
     key::{appearance_key, wide},
     Scope,
 };
-use super::{faded, hint, pane, source_picker, Shell, FADE_H};
+use super::{faded, hint, material_parts, pane, source_picker, Shell, FADE_H};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
 use crate::theme::{Theme, S_0};
 use crate::timeline::rows::Rows;
 use crate::viewport::material::{self, Colour, Finish};
 use crate::viewport::material_drop;
+use crate::viewport::shader_graph::Graph;
 use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -345,20 +346,30 @@ impl Shell {
         let (picks, picked, worn) = focus(v, &library, cx);
         let usage = usage(v.doc(), v.bodies().iter().map(|b| b.id.as_str()));
         let scope: Scope = (self.viewport.entity_id().as_u64(), v.opened());
-        let looks: Vec<(String, String, PageMaterial)> = library
+        let mut looks: Vec<(String, String, PageMaterial)> = library
             .iter()
             .filter_map(|m| {
-                let page = page_material(Some(&material::finish_of(m)?));
+                let page = page_material(Some(&material::finish_in(m, &library)?));
                 Some((material::id_of(m)?.to_string(), appearance_key(&page), page))
             })
             .collect();
+        let entry = library.iter().find(|m| material::id_of(m) == picked.as_deref());
+        let sides = entry.and_then(|m| {
+            let own = material::own_finish(m)?;
+            Some(material_parts::sides(material::id_of(m)?, &Graph::of_material(m), &own, &library))
+        });
+        let sides = sides.unwrap_or_default();
+        for side in &sides {
+            let page = page_material(Some(&side.look));
+            let id = material_parts::side_id(picked.as_deref().unwrap_or_default(), side.key);
+            looks.push((id, appearance_key(&page), page));
+        }
         let first = looks.iter().find(|l| picked.as_deref() == Some(l.0.as_str()));
         let wide = first.map(|l| (wide(&l.1), l.2.clone()));
         let others = looks.iter().filter(|l| picked.as_deref() != Some(l.0.as_str()));
         let tiles = first.into_iter().chain(others).map(|l| (l.1.clone(), l.2.clone()));
-        let entry = library.iter().find(|m| material::id_of(m) == picked.as_deref());
         let trial = entry.and_then(|m| source_picker::trial(m, cx)).and_then(|m| {
-            let page = page_material(Some(&material::finish_of(&m)?));
+            let page = page_material(Some(&material::finish_in(&m, &library)?));
             Some((appearance_key(&page), page))
         });
         let tried = trial.as_ref().map(|(key, page)| (self::wide(key), page.clone()));
@@ -370,13 +381,18 @@ impl Shell {
         let mut out = vec![self.library_part(t, &tab, cx), mat_state::divider(t)];
         let edited = tab.picked.as_ref().and_then(|id| {
             let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
-            Some((id, m, material::finish_of(m)?))
+            Some((id, m, material::own_finish(m)?))
         });
         let mut rows = Vec::new();
         if let Some((id, m, f)) = edited {
             out.push(self.editor_head(t, &tab, id, m, &f, cx));
             rows.extend(mat_target::reach_line(v, t, &tab.target, id, material::name_of(m)));
-            rows.push(self.material_fields(t, m, &f, cx).into_any_element());
+            let parts = sides.iter().map(|side| {
+                let at = material_parts::side_id(id, side.key);
+                let shown = previews::shown(tab.scope, &at, tab.key_of(&at), cx);
+                material_parts::side_row(t, &self.viewport, id, side, &library, shown)
+            });
+            rows.push(self.material_fields(t, m, &f, (parts.collect(), &library), cx).into_any_element());
         } else if tab.many() {
             rows.push(self.picked_section(&tab.picks.keys, &tab.usage, t).into_any_element());
         } else {

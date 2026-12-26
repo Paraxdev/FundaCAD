@@ -101,3 +101,18 @@ fn only_the_second_of_a_type_is_numbered() {
     g.delete(&["noise2".into()]);
     assert_eq!(name_of(&g, "noise3", kind), "NOISE 2", "the number is a place among its type, not the id");
 }
+
+#[test]
+fn a_value_let_go_over_a_color_tool_is_the_color_it_changes() {
+    let mut g = Graph::implicit();
+    for (kind, into) in
+        [("invert", "color"), ("huesat", "color"), ("brightness", "color"), ("gamma", "color"), ("blend", "a")]
+    {
+        let id = g.add(kind, (0.0, 0.0)).unwrap();
+        for from in [Socket::Float, Socket::Color, Socket::Vector] {
+            assert_eq!(best_input(&g, &id, from), Some(into), "{kind} from {from:?}");
+        }
+    }
+    let mix = g.add(MIX_MATERIALS, (0.0, 0.0)).unwrap();
+    assert_eq!(best_input(&g, &mix, Socket::Float), Some("t"), "a value is no material");
+}

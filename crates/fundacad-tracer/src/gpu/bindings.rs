@@ -153,13 +153,13 @@ impl Tracer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gpu::pipelines::{trace_source, Extras};
+    use crate::gpu::pipelines::{trace_source, Draws, Extras};
+
+    const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true };
 
     /// What the assembled kernel declares: slot, name and kind per global.
     fn declared(path: Path) -> Vec<(u32, String, Kind)> {
-        let m =
-            naga::front::wgsl::parse_str(&trace_source(path, false, Extras { rich: true, pictures: true, wear: true }))
-                .expect("the trace kernel parses");
+        let m = naga::front::wgsl::parse_str(&trace_source(path, false, ALL)).expect("the trace kernel parses");
         let mut v: Vec<_> = m
             .global_variables
             .iter()
@@ -203,9 +203,7 @@ mod tests {
     }
 
     fn span(path: Path, name: &str) -> u32 {
-        let m =
-            naga::front::wgsl::parse_str(&trace_source(path, false, Extras { rich: true, pictures: true, wear: true }))
-                .unwrap();
+        let m = naga::front::wgsl::parse_str(&trace_source(path, false, ALL)).unwrap();
         let mut l = naga::proc::Layouter::default();
         l.update(m.to_ctx()).unwrap();
         let (h, _) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some(name)).expect(name);

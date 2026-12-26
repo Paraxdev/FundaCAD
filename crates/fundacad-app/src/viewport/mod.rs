@@ -118,6 +118,7 @@ mod over_trace;
 pub mod paint;
 pub mod panorama;
 mod pass_time;
+pub mod pattern_graphs;
 mod pick;
 mod pick_color;
 mod pick_scope;
@@ -159,8 +160,10 @@ mod screw;
 pub mod section_tool;
 mod select;
 mod session;
+pub mod shader_curve;
 pub mod shader_graph;
 pub mod shader_guide;
+pub mod shader_mean;
 pub mod shader_outputs;
 pub mod shader_program;
 pub mod shader_ramp;
@@ -1304,11 +1307,16 @@ impl Viewport {
                 .iter()
                 .map(|faces| faces.iter().map(|(face, f)| (*face, material::gpu(Some(f)))).collect())
                 .collect(),
-            graphs: self.body_finishes().iter().map(|f| f.map(|f| f.graph).unwrap_or_default()).collect(),
+            body_numbers: self.scene.bodies.iter().map(|b| fundacad_tracer::body_number(&b.source.id)).collect(),
+            graphs: self
+                .body_finishes()
+                .iter()
+                .map(|f| f.as_ref().map(|f| f.graph.clone()).unwrap_or_default())
+                .collect(),
             face_graphs: self
                 .face_finishes()
                 .iter()
-                .map(|faces| faces.iter().map(|(_, f)| f.graph).collect())
+                .map(|faces| faces.iter().map(|(_, f)| f.graph.clone()).collect())
                 .collect(),
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lights: lights::lights(self.doc()).into_iter().filter(|l| l.visible).collect(),

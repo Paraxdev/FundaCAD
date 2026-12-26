@@ -577,7 +577,7 @@ pub(crate) fn check_key(adapter: &str, driver: &str, path: Path, cpu: bool) -> S
         adapter,
         driver,
         env!("CARGO_PKG_VERSION"),
-        &pipelines::trace_source(path, cpu, pipelines::Extras { rich: true, pictures: false, wear: true }),
+        &pipelines::trace_source(path, cpu, pipelines::Extras { rich: true, wear: true, ..Default::default() }),
         include_str!("../resolve.wgsl"),
         include_str!("../resolve_bloom.wgsl"),
         &format!("{} {} {}", crate::selfcheck::W, crate::selfcheck::H, crate::selfcheck::CPU_SPP),

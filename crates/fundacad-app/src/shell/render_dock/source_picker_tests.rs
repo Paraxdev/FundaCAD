@@ -39,7 +39,7 @@ fn names(list: &[(&'static str, Vec<Tile>)]) -> Vec<&'static str> {
 fn an_input_lists_the_plain_value_then_the_nodes_there_then_the_kinds_that_fit() {
     let g = graph();
     let all = tiles(&g, &input("coat"), "");
-    assert_eq!(names(&all), ["", "here", "patterns", "edges", "colour", "maths"]);
+    assert_eq!(names(&all), ["", "here", "patterns", "edges", "colour", "maths", "vectors"]);
     assert_eq!(all[0].1, [Tile::Plain]);
     assert_eq!(all[1].1, [Tile::Node("w".into()), Tile::Node("n".into())]);
     let kinds: Vec<_> = all[2..].iter().flat_map(|g| g.1.clone()).collect();
@@ -378,7 +378,8 @@ fn the_wire_into_the_surface_cannot_lose_the_material_and_a_click_plugs_it_back(
     let before = r.doc();
     click_input(&mut r, "out", "surface");
     assert!(r.cx.debug_bounds("sp-remove").is_none(), "the material node cannot be removed");
-    assert_eq!((r.picker(), r.doc() == before), (false, true));
+    assert_eq!((r.picker(), r.doc() == before), (true, true));
+    r.keys("escape");
 
     let at = layout::input_socket(r.graph().node("out").unwrap(), "surface").unwrap();
     let at = r.at(at);

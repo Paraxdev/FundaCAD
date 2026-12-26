@@ -2,32 +2,43 @@ use super::bindings::{self, Kind};
 use super::Path;
 use std::time::{Duration, Instant};
 
+/// What the materials of a scene need the graph interpreter to draw, each holding all of the one before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Draws {
+    #[default]
+    Plain,
+    /// A Picture node, an input the plain kernel does not drive or many values at once.
+    Pictures,
+    Vectors,
+    Patterns,
+}
+
 /// What a scene's materials need beyond the plain trace kernel, which is faster without.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Extras {
     /// Rough glass and thin films, `GpuMaterial::rich`.
     pub rich: bool,
-    /// A Picture node.
-    pub pictures: bool,
+    pub draws: Draws,
     /// Worn edges or dirty corners.
     pub wear: bool,
 }
 
 /// How many trace kernels there are, one per `Extras`.
-pub const KERNELS: usize = 8;
+pub const KERNELS: usize = 16;
 
 impl Extras {
     pub(super) fn index(self) -> usize {
-        self.rich as usize | (self.pictures as usize) << 1 | (self.wear as usize) << 2
+        self.rich as usize | (self.wear as usize) << 1 | (self.draws as usize) << 2
     }
 
     fn at(index: usize) -> Extras {
-        Extras { rich: index & 1 != 0, pictures: index & 2 != 0, wear: index & 4 != 0 }
+        let draws = [Draws::Plain, Draws::Pictures, Draws::Vectors, Draws::Patterns][index >> 2 & 3];
+        Extras { rich: index & 1 != 0, wear: index & 2 != 0, draws }
     }
 }
 
 #[cfg(test)]
-const RICH_ONLY: Extras = Extras { rich: true, pictures: false, wear: false };
+const RICH_ONLY: Extras = Extras { rich: true, draws: Draws::Plain, wear: false };
 
 pub(super) struct Pipelines {
     trace: wgpu::ComputePipeline,
@@ -68,14 +79,17 @@ pub(super) fn trace_source(path: Path, cpu: bool, extras: Extras) -> String {
         crate::caustics::REGIONS,
         body,
         include_str!("../photon.wgsl"),
-        edges(if extras.pictures { graph_with_pictures() } else { crate::GRAPH_PLAIN_WGSL.to_string() }, extras.wear),
+        match extras.draws {
+            Draws::Plain => edges(crate::GRAPH_PLAIN_WGSL.to_string(), extras.wear),
+            Draws::Pictures => edges(format!("{}\n{FOOT}", crate::GRAPH_PICTURE_WGSL), extras.wear),
+            Draws::Vectors => edges(format!("{}\n{FOOT}", crate::GRAPH_VECTOR_WGSL), extras.wear),
+            Draws::Patterns => edges(format!("{}\n{FOOT}", crate::GRAPH_WGSL), extras.wear),
+        },
         crate::FILM_WGSL
     )
 }
 
-fn graph_with_pictures() -> String {
-    format!("{}\n{}", crate::GRAPH_WGSL, include_str!("../picture_foot.wgsl"))
-}
+const FOOT: &str = include_str!("../picture_foot.wgsl");
 
 fn edges(graph: String, on: bool) -> String {
     if on {
@@ -200,8 +214,8 @@ fn the_plain_kernel_leaves_the_rough_glass_samples_out() {
 #[cfg(test)]
 #[test]
 fn only_the_wearing_kernel_holds_the_edge_code() {
-    for pictures in [false, true] {
-        let of = |wear| trace_source(Path::RayQuery, false, Extras { pictures, wear, rich: false });
+    for draws in [Draws::Plain, Draws::Pictures, Draws::Vectors, Draws::Patterns] {
+        let of = |wear| trace_source(Path::RayQuery, false, Extras { draws, wear, rich: false });
         let (off, on) = (of(false), of(true));
         assert!(off.contains(EDGES_OFF) && !off.contains(EDGES_ON));
         assert!(on.contains(EDGES_ON) && !on.contains(EDGES_OFF));
@@ -214,7 +228,7 @@ fn every_kernel_has_a_place_of_its_own() {
     for i in 0..KERNELS {
         assert_eq!(Extras::at(i).index(), i);
     }
-    let all = Extras { rich: true, pictures: true, wear: true };
+    let all = Extras { rich: true, draws: Draws::Patterns, wear: true };
     assert_eq!(Extras::at(KERNELS - 1), all);
 }
 

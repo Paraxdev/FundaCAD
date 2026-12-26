@@ -10,7 +10,7 @@ fn the_pack_is_ten_vec4_with_subsurface_film_and_graph_zero() {
     assert_eq!(std::mem::size_of::<GpuMaterial>(), 160);
     let m = parse(r#"{"color":[0.2,0.3,0.4],"transmission":1,"sheen":0.5}"#);
     assert_eq!(m.subsurface, [0.0; 4]);
-    assert_eq!(m.film, [0.0; 4]);
+    assert_eq!(m.film, [0.0, 0.0, 1.0, 0.0], "no film, and the subsurface scale of 1");
     assert_eq!(m.graph, [0.0; 4]);
     assert_eq!(m.flags() & FLAG_NO_LIGHT, 0);
 }
