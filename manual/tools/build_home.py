@@ -312,7 +312,7 @@ def download_page() -> str:
 <h2>Code signing policy</h2>
 <p>{SIGNING_CREDIT}. {SIGNING_STATE} <a href="../code-signing/">Who reviews and approves releases</a>, <a href="../privacy/">privacy policy</a>.</p>
 </div>
-<p class="fc-more fc-rise" style="--i:6"><a href="{DOCS}start/install/">How to install</a><a href="{releases}">All releases</a></p>
+<p class="fc-more fc-rise" style="--i:6"><a href="../{DOCS}start/install/">How to install</a><a href="{releases}">All releases</a></p>
 </section>"""
 
 
@@ -343,19 +343,21 @@ def code_signing_page() -> str:
 def privacy_page() -> str:
     github = '<a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>'
     return text_page("Privacy policy", f"""
-<p>FundaCAD needs no account and collects no usage data or crash reports. Your files stay on your computer. It connects to other systems only in the cases below.</p>
+<p>FundaCAD needs no account and collects no usage data or crash reports. Your files are not uploaded unless you send them. It connects to other systems only in the cases below.</p>
 <h2>The app</h2>
 <ol>
 <li><strong>Update check.</strong> FundaCAD asks GitHub from time to time whether a newer version is out, and downloads it if you choose to install it. It is on to start with. Turn off <strong>Check for updates automatically</strong> in Preferences, Updates, and nothing is sent until you check by hand.</li>
-<li><strong>Plugins.</strong> The plugin list and the plugins you install are downloaded from GitHub.</li>
+<li><strong>Plugins.</strong> The plugin list and the plugins you install are downloaded from GitHub, or from an address you enter.</li>
+<li><strong>Denoiser.</strong> In FundaCAD 1, High quality denoise downloads Open Image Denoise from GitHub when you click it.</li>
+<li><strong>Installing.</strong> On Windows, the FundaCAD 1 installer downloads Microsoft's WebView2 runtime if your system lacks it.</li>
 <li><strong>Onshape import.</strong> When you import from an Onshape link, FundaCAD connects to that Onshape server with the API keys you entered.</li>
 <li><strong>Printing.</strong> Send to Printer talks to the printer you set up, on your local network.</li>
-<li><strong>AI assistants.</strong> FundaCAD talks to an assistant you connect over a connection on your own computer. What the assistant reads from your document goes to that assistant's provider, under its terms. You can turn sharing off on the AI assistants page of Preferences.</li>
-<li><strong>Problem reports and links.</strong> Report a problem opens a GitHub issue form in your browser, filled in with details about your system and the end of the app log, with user names hidden. GitHub receives that text when the page opens, and it is public once you submit it.</li>
+<li><strong>AI assistants.</strong> FundaCAD talks to an assistant you connect over a connection on your own computer. What the assistant reads from your files goes to that assistant's provider, under its terms. Turning off sharing on the AI assistants page of Preferences keeps it out of the open window, but it can still work on files on your computer.</li>
+<li><strong>Problem reports and links.</strong> Report a problem copies a report with the end of the app log to your clipboard and opens a GitHub issue form in your browser. GitHub receives your description and system details when the form opens, and the log when you paste it (a very short report is filled in for you). User names in file paths are hidden. The issue is public once you submit it.</li>
 </ol>
 <p>Downloads and reports that reach GitHub fall under the {github}.</p>
 <h2>This website</h2>
-<p>The website sets no cookies and runs no analytics. It is hosted on GitHub Pages, so GitHub sees your address when you visit, under the {github}. Fonts load from Google Fonts, and the Download page asks GitHub for the list of release files. Your light or dark choice is kept in your browser.</p>
+<p>The website sets no cookies and runs no analytics. It is hosted on GitHub Pages, so GitHub sees your address when you visit, under the {github}. Fonts load from Google Fonts. The Download page and the manual ask GitHub for release and repository details. Your light or dark choice is kept in your browser.</p>
 <h2>Questions</h2>
 <p>Ask in a <a href="{REPO_URL}/issues">GitHub issue</a>.</p>
 """)
