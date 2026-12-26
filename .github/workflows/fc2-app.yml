@@ -89,7 +89,9 @@ jobs:
         shell: bash
         run: cargo fmt --check --manifest-path crates/fundacad-app/Cargo.toml
 
+      # A push to dev builds the real app in fc2-package, and publishes nothing unless that passes.
       - name: Build
+        if: github.event_name != 'push' || github.ref != 'refs/heads/dev'
         shell: bash
         run: cargo build --locked --manifest-path crates/fundacad-app/Cargo.toml
 
