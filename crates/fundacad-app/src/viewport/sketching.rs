@@ -1524,14 +1524,16 @@ impl Viewport {
                         .border_color(rgb(ACCENT))
                         .text_size(px(12.))
                         .text_color(rgb(ACCENT))
-                        .occlude()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|v, _, _, cx| {
-                                cx.stop_propagation();
-                                v.value_tapped(cx);
-                            }),
-                        )
+                        // The chip follows the cursor, so a mouse draws on through it.
+                        .when(crate::ui::for_fingers(cx), |d| {
+                            d.occlude().on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|v, _, _, cx| {
+                                    cx.stop_propagation();
+                                    v.value_tapped(cx);
+                                }),
+                            )
+                        })
                         .debug_selector(|| "sketch-entry".into())
                         .child(format!("{what} {text}|")),
                 );

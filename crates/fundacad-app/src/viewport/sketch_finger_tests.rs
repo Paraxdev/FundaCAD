@@ -440,6 +440,46 @@ fn with_a_mouse_the_cross_offers_the_shape_and_esc_does_not(app: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_mouse_draws_on_through_the_chip_of_a_typed_value(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    keys(cx, "c");
+    super::polish_tests::click_on(&v, cx, 13.0, -9.0);
+    super::polish_tests::click_on(&v, cx, 24.0, 3.0);
+    keys(cx, "escape");
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.sketch_do(cx, |e| {
+                e.set_tool(crate::sketch::Tool::Offset);
+                None
+            })
+        })
+    });
+    super::polish_tests::click_on(&v, cx, 24.0, 3.0);
+    let away = spot(&v, cx, 27.0, 6.0);
+    cx.simulate_mouse_move(away, None, Default::default());
+    let chip = part(cx, "sketch-entry".into()).center();
+    cx.simulate_mouse_move(chip, None, Default::default());
+    let (at, cursor) = (read(&v, cx, |v| v.sketch_point(chip)), editor(&v, cx, |e| e.cursor.clone()));
+    assert!(cursor.unwrap().p.distance(at.unwrap()) < 1., "the preview follows");
+    super::polish_tests::click(cx, chip);
+    assert_eq!(shapes(&v, cx), 2);
+}
+
+#[gpui::test]
+fn a_mouse_on_the_size_box_does_what_it_did(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    keys(cx, "r");
+    super::polish_tests::click_on(&v, cx, -9.0, 7.0);
+    let corner = spot(&v, cx, 16.0, 21.0);
+    cx.simulate_mouse_move(corner, None, Default::default());
+    let field = part(cx, "sketch:size:rectangle:field:1".into()).center();
+    super::polish_tests::click(cx, field);
+    assert_eq!(editor(&v, cx, |e| (e.dims_in.as_ref().unwrap().focus, e.clicks.len())), (0, 1));
+}
+
+#[gpui::test]
 fn the_keyboard_coming_and_going_changes_no_shape(app: &mut TestAppContext) {
     let Some((v, cx)) = phone(app) else { return };
     sketch_on_xy(&v, cx);

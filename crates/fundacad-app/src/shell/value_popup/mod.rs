@@ -562,7 +562,7 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
         .child(name)
         .child(value)
         .children(unit)
-        .when_some(f.tap.clone(), |d, tap| {
+        .when_some(f.tap.clone().filter(|_| for_fingers(cx)), |d, tap| {
             d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 cx.stop_propagation();
                 tap(window, cx)
