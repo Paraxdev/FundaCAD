@@ -124,6 +124,7 @@ fn add(vp: &Entity<Viewport>, seed: Option<&Value>, name: &str, label: &str, cx:
     let Some(id) = material::id_of(&entry).map(str::to_string) else { return };
     if edit(vp, label, move |d| material::add(d, &entry), cx) {
         set_picks(only(&id), cx);
+        super::super::show_fields(true, cx);
         // The new tile is the library's last.
         if let Some(p) = cx.try_global::<Pane>() {
             p.scroll.scroll_to_bottom();

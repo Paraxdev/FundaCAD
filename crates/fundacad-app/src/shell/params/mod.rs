@@ -369,7 +369,8 @@ impl ParamsPanel {
                     let el = text(t, FS_MICRO)
                         .id(unit)
                         .px(px(S_2))
-                        .h(px(FIELD_H - 6.))
+                        .h(px(compact::press(FIELD_H - 6.)))
+                        .when(compact::on(), |d| d.min_w(px(compact::TARGET)).justify_center())
                         .flex()
                         .items_center()
                         .rounded(px(inner_radius(R_LG, S_0)))
@@ -437,7 +438,10 @@ impl Render for ParamsPanel {
         let size = window.viewport_size();
         let window_w = super::stage_w(window);
         let card = if super::inspect::shown(self.viewport.read(cx)) { place::card_w(window_w) } else { 0. };
-        let stage_h = (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.);
+        let stage_h = match compact::on() {
+            true => super::sheets::stage_h(),
+            false => (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.),
+        };
         let (left, top, width) = place::place(window_w, stage_h, card, place::card_h());
         let room = px((stage_h - top - FLOAT_GAP).max(0.));
         let t = cx.theme().clone();
@@ -471,9 +475,10 @@ impl Render for ParamsPanel {
         }
         body = body.child(text(t, FS_MICRO).mt(px(S_3)).text_color(t.text_mute).child(i18n::t(HINT)));
         let card = solid_card(t)
+            .debug_selector(|| "params-panel".into())
             .bg(t.float_bg_solid)
             .w(px(width))
-            .max_h((size.height * 0.7).min(room))
+            .max_h(if compact::on() { room } else { (size.height * 0.7).min(room) })
             .p(px(S_4))
             .child(head)
             .child(div().id("params-body").flex().flex_col().min_h_0().overflow_scroll().child(body));

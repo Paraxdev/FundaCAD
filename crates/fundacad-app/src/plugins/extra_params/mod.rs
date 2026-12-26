@@ -571,16 +571,14 @@ impl Render for Tune {
                 )),
             ));
         }
-        div()
-            .absolute()
-            .top(px(56.))
-            .bottom(px(56.))
-            .left(px(470.))
-            .w(px(420.))
-            .flex()
-            .flex_col()
+        let place = match crate::ui::compact::on() {
+            true => crate::shell::sheets::stand(div()),
+            false => div().absolute().top(px(56.)).bottom(px(56.)).left(px(470.)).w(px(420.)).flex().flex_col(),
+        };
+        place
             .child(
                 solid_card(t)
+                    .debug_selector(|| "tune-panel".into())
                     .max_h_full()
                     .min_h_0()
                     .p(px(S_4))

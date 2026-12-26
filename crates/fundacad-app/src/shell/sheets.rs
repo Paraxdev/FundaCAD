@@ -69,7 +69,7 @@ fn foot_h() -> f32 {
     }
 }
 
-fn stage_h() -> f32 {
+pub(super) fn stage_h() -> f32 {
     let now = compact::now();
     now.h - now.safe.top - now.safe.bottom - title_h() - foot_h()
 }
@@ -92,7 +92,7 @@ fn actions_h() -> f32 {
 pub(super) fn span() -> (f32, f32) {
     let (rail, now) = (2. * GAP + RAIL_W, compact::now());
     if now.upright {
-        return if SHEET.get() { (GAP, GAP) } else { (rail, GAP + TARGET + 8. + GAP) };
+        return (rail, GAP + TARGET + 8. + GAP);
     }
     let column = if SHEET.get() { compact::card_w(0.) + 2. * GAP } else { 2. * GAP + TARGET + 8. };
     (rail, column.max(ACTIONS_W.get() + 2. * GAP))
@@ -103,6 +103,22 @@ pub(super) fn floor() -> f32 {
     let now = compact::now();
     let under = if now.upright && SHEET.get() { sheet_h() + GAP } else { 0. };
     GAP + if now.upright { actions_h() + under } else { 0. }
+}
+
+/// The most height a panel beside the cards gets in the compact shell.
+pub(crate) fn stand_h() -> f32 {
+    match compact::now().upright {
+        true => sheet_h(),
+        false => stage_h() - 2. * GAP - actions_h(),
+    }
+}
+
+/// Where such a panel stands, over the sheet's place and as wide: from the top of the view sideways, on an upright one
+/// the lower part, so what it asks to pick stays in sight.
+pub(crate) fn stand(panel: Div) -> Div {
+    let panel = panel.absolute().right(px(GAP)).bottom(px(GAP + actions_h()));
+    let panel = panel.w(px(compact::card_w(0.))).h(px(stand_h())).flex().flex_col();
+    panel.when(compact::now().upright, |d| d.justify_end())
 }
 
 /// The parts of a compact stage, each already built.

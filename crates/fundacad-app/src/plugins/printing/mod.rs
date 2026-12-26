@@ -1345,6 +1345,7 @@ impl Printing {
             .id("printer-camera")
             .occlude()
             .w(px(480.))
+            .max_w_full()
             .bg(t.float_bg_solid)
             .p(px(S_3))
             .gap(px(S_2))

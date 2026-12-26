@@ -39,7 +39,7 @@ pub(crate) mod regions;
 mod remembered_tests;
 pub(crate) mod render_dock;
 mod safe_banner;
-mod sheets;
+pub(crate) mod sheets;
 mod sketch;
 #[cfg(test)]
 mod sketch_tab_tests;

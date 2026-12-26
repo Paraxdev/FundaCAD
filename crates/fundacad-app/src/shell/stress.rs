@@ -721,6 +721,7 @@ impl Render for StressPanel {
             } else {
                 row.child(
                     action(t, "stress-run", "play", i18n::t("stress.frame.run"), true)
+                        .debug_selector(|| "stress-run".into())
                         .flex_1()
                         .justify_center()
                         .h(px(compact::press(32.)))
@@ -731,8 +732,10 @@ impl Render for StressPanel {
         let card = solid_card(t)
             .debug_selector(|| "stress-panel".into())
             .bg(t.float_bg_solid)
-            .w(px(width))
-            .max_h(px(room.max(160.)))
+            .map(|d| match compact::on() {
+                true => d.w_full().max_h(px(super::sheets::stand_h())),
+                false => d.w(px(width)).max_h(px(room.max(160.))),
+            })
             .p(px(S_4))
             .gap(px(S_2))
             .child(head)
@@ -741,10 +744,10 @@ impl Render for StressPanel {
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()))
             .children(foot);
         let region = super::regions::Region::Panel(super::regions::Panel::Stress);
-        super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx)
-            .absolute()
-            .top(px(top))
-            .right(px(right))
-            .into_any_element()
+        let card = super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx);
+        match compact::on() {
+            true => super::sheets::stand(div()).child(card).into_any_element(),
+            false => card.absolute().top(px(top)).right(px(right)).into_any_element(),
+        }
     }
 }

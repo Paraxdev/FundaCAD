@@ -479,17 +479,18 @@ impl Shell {
 
     /// A variants tile's corner caret: a hover on it shows the variants until the pointer leaves, a press pins them or
     /// closes pinned ones, the rest of the tile runs the face.
-    fn caret(&self, t: &Theme, f: &Family, size: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    fn caret(&self, t: &Theme, f: &Family, size: f32, cx: &mut Context<Self>) -> AnyElement {
         const ZONE: f32 = 15.;
         let (press, hover) = (f.id.clone(), f.id.clone());
-        div()
-            .id(ElementId::Name(format!("rail-caret:{}", f.id).into()))
-            .absolute()
-            .left(px(size - ZONE - 3.))
-            .top(px(size - ZONE - 3.))
-            .size(px(ZONE))
+        let at = px(size - ZONE - 3.);
+        let mark = div().absolute().left(at).top(at).size(px(ZONE));
+        let mark = mark.child(super::value_popup::corner_caret(t.text_mute));
+        if crate::ui::compact::on() {
+            // Too small for a finger, which holds the tile instead.
+            return mark.into_any_element();
+        }
+        mark.id(ElementId::Name(format!("rail-caret:{}", f.id).into()))
             .cursor_pointer()
-            .child(super::value_popup::corner_caret(t.text_mute))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
@@ -502,6 +503,7 @@ impl Shell {
                     this.show_variants(hover.clone(), true, window, cx);
                 }
             }))
+            .into_any_element()
     }
 
     fn show_variants(&mut self, group: SharedString, hover: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -662,6 +664,8 @@ impl Shell {
                             .when(scrolls, |d| d.mb_0())
                             .flex()
                             .flex_col()
+                            // The head's label would make every tile under it as wide, over the view.
+                            .when(phone, |d| d.items_start())
                             .gap(px(gap))
                             .children(list)
                             .child(super::value_popup::room::measure_box("rail", super::value_popup::room::Side::Left)),
@@ -679,23 +683,25 @@ impl Shell {
                         )
                     }),
             )
-            .child(div().absolute().inset_0().on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
-                let list = &this.rail.list;
-                if !scrolls || e.position.y > list.bounds().bottom() {
-                    return;
-                }
-                if e.starts_touch_along(false, list.max_offset().y > px(0.)) {
-                    window.prevent_default();
-                }
-                let mut at = list.offset();
-                let y = (at.y + e.delta.pixel_delta(window.line_height()).y).clamp(-list.max_offset().y, px(0.));
-                if y != at.y {
-                    at.y = y;
-                    list.set_offset(at);
-                    cx.notify();
-                }
-                cx.stop_propagation();
-            })))
+            .child(div().absolute().inset_0().when(phone, |d| d.right_auto().w(px(RAIL_TILE))).on_scroll(cx.listener(
+                move |this, e: &ScrollEvent, window, cx| {
+                    let list = &this.rail.list;
+                    if !scrolls || e.position.y > list.bounds().bottom() {
+                        return;
+                    }
+                    if e.starts_touch_along(false, list.max_offset().y > px(0.)) {
+                        window.prevent_default();
+                    }
+                    let mut at = list.offset();
+                    let y = (at.y + e.delta.pixel_delta(window.line_height()).y).clamp(-list.max_offset().y, px(0.));
+                    if y != at.y {
+                        at.y = y;
+                        list.set_offset(at);
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                },
+            )))
             .children(flyout)
     }
 

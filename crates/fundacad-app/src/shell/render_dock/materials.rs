@@ -39,11 +39,13 @@ use super::previews::{
     key::{appearance_key, wide},
     Scope,
 };
-use super::{faded, hint, material_parts, pane, source_picker, Shell, FADE_H};
+use super::{faded, hint, material_parts, pane, show_fields, source_picker, DockState, Shell, FADE_H};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
-use crate::theme::{Theme, S_0};
+use crate::theme::{Theme, S_0, S_2, S_3};
 use crate::timeline::rows::Rows;
+use crate::ui::compact;
+use crate::ui::controls::Segmented;
 use crate::viewport::material::{self, Colour, Finish};
 use crate::viewport::material_drop;
 use crate::viewport::shader_graph::Graph;
@@ -378,7 +380,15 @@ impl Shell {
         let trial = trial.map(|t| t.0);
         let target = targets(v, cx);
         let tab = Tab { library: &library, picks, picked, worn, usage, scope, looks: &looks, trial, target };
-        let mut out = vec![self.library_part(t, &tab, cx), mat_state::divider(t)];
+        if compact::on() && !cx.try_global::<DockState>().is_some_and(|d| d.fields) {
+            let scroll = cx.try_global::<mat_library::Pane>().map(|p| p.scroll.clone());
+            let library = self.library_part(t, &tab, cx);
+            return vec![part_sheet(t, "library", scroll, vec![library]), self.foot(t, &tab, cx)];
+        }
+        let mut out = Vec::new();
+        if !compact::on() {
+            out.extend([self.library_part(t, &tab, cx), mat_state::divider(t)]);
+        }
         let edited = tab.picked.as_ref().and_then(|id| {
             let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
             Some((id, m, material::own_finish(m)?))
@@ -398,6 +408,12 @@ impl Shell {
         } else {
             rows.push(hint(t, t_("render.mat.howto")).into_any_element());
         }
+        if compact::on() {
+            let scroll = cx.try_global::<mat_state::Fields>().map(|f| f.scroll.clone());
+            let gap = px(super::SECTION_GAP);
+            out.push(div().px(px(S_3)).flex().flex_col().gap(gap).children(rows).into_any_element());
+            return vec![part_sheet(t, "fields", scroll, out)];
+        }
         let details = pane("rd-details")
             .pt(px(S_0))
             .when_some(cx.try_global::<mat_state::Fields>(), |d, f| d.track_scroll(&f.scroll))
@@ -406,6 +422,24 @@ impl Shell {
         out.push(self.foot(t, &tab, cx));
         out
     }
+}
+
+/// The compact tab's library or fields, scrolled as one with the switch between them.
+fn part_sheet(t: &Theme, shown: &'static str, scroll: Option<ScrollHandle>, parts: Vec<AnyElement>) -> AnyElement {
+    let switch = Segmented::new("rd-mat-part", shown)
+        .option("library", t_("render.mat.library"))
+        .icon_last("material")
+        .option("fields", t_("tool.properties"))
+        .icon_last("properties")
+        .full_width()
+        .on_change(|v, _, cx| show_fields(v.as_ref() == "fields", cx));
+    let body = pane(if shown == "library" { "rd-library" } else { "rd-details" })
+        .px_0()
+        .gap(px(S_2))
+        .when_some(scroll, |d, s| d.track_scroll(&s))
+        .child(div().flex_none().px(px(S_3)).child(switch))
+        .children(parts);
+    faded(t.float_bg_solid, FADE_H, [body.into_any_element()]).into_any_element()
 }
 
 /// What a frame of the Material tab is drawn from.

@@ -177,6 +177,15 @@ fn every_target_is_a_fingers_and_stays_in_the_window() {
             settle(cx);
             assert_eq!(open(&shell, cx), Some(Sheet::Render), "{at:?} {tab}");
             look(tab, cx);
+            if tab == "material" {
+                assert!(cx.debug_bounds("rd-library").is_some() && cx.debug_bounds("rd-details").is_none(), "{at:?}");
+                cx.update(|_, cx| crate::shell::render_dock::show_fields(true, cx));
+                settle(cx);
+                look("fields", cx);
+                assert!(cx.debug_bounds("rd-library").is_none(), "{at:?}");
+                assert!(cx.debug_bounds("rd-details").unwrap().size.height >= px(120.), "{at:?} room for the fields");
+                cx.update(|_, cx| crate::shell::render_dock::show_fields(false, cx));
+            }
         }
         cx.update(|window, cx| run("workspace-model", window, cx));
         settle(cx);
@@ -189,6 +198,73 @@ fn every_target_is_a_fingers_and_stays_in_the_window() {
         look("question", cx);
         cx.simulate_keystrokes("escape");
         settle(cx);
+    }
+    assert!(wrong.is_empty(), "{} faults\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn a_sketchs_options_stay_in_their_sheet_clear_of_finish() {
+    let mut app = TestAppContext::single();
+    let (v, shell, cx) = bare(&mut app);
+    let doc = serde_json::json!({"features": [{"id": "sketch1", "type": "sketch", "plane": "XY", "entities": [
+        {"type": "rectangle", "id": "r1", "x": 3.5, "y": -2.0, "width": 7.0, "height": 4.0}]}]});
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.open_doc(doc.as_object().unwrap().clone(), cx).unwrap();
+            v.ignore_builds();
+            v.edit_sketch("sketch1", cx);
+        })
+    });
+    for at in SIZES {
+        fit(cx, at, bars(at), 0.);
+        press(cx, "sheet-side");
+        assert_eq!(open(&shell, cx), Some(Sheet::Side), "{at:?}");
+        let [sheet, options, finish] =
+            ["sheet", "sketch-options", "act-finish"].map(|id| cx.debug_bounds(id).unwrap_or_else(|| panic!("{id}")));
+        assert!(inside(sheet, at, bars(at)) && inside(finish, at, bars(at)), "{at:?} {sheet:?} {finish:?}");
+        assert!((sheet.size.height - options.size.height).abs() < px(3.), "{at:?} {options:?}");
+        assert!(sheet.bottom() <= finish.top(), "{at:?} {sheet:?} {finish:?}");
+        assert_eq!(faults(cx, at), Vec::<String>::new(), "{at:?}");
+        press(cx, "sheet-side");
+        assert_eq!(faults(cx, at), Vec::<String>::new(), "{at:?} without the sheet");
+        let tile = cx.debug_bounds("rail:construction").unwrap();
+        assert_eq!(tile.size.width, px(crate::theme::RAIL_TILE), "{at:?} the view beside a tile is free");
+    }
+}
+
+#[test]
+fn panels_beside_the_sheets_stay_in_the_window_with_their_last_button() {
+    let mut app = TestAppContext::single();
+    let (v, _, cx) = bare(&mut app);
+    let doc = serde_json::json!({"parameters": {"width": 20.0}, "features": [
+        {"id": "box1", "type": "box", "length": 10, "width": 10, "height": 10}]});
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.open_doc(doc.as_object().unwrap().clone(), cx).unwrap();
+            v.ignore_builds();
+        })
+    });
+    let mut wrong = Vec::new();
+    let panels = [
+        ("stress", "stress-panel", Some("stress-run")),
+        ("parameters", "params-panel", None),
+        ("parameter-setup", "tune-panel", None),
+    ];
+    for at in SIZES {
+        fit(cx, at, bars(at), 0.);
+        for (command, panel, last) in panels {
+            cx.update(|window, cx| run(command, window, cx));
+            settle(cx);
+            let card = cx.debug_bounds(panel).unwrap_or_else(|| panic!("{at:?} no {panel}"));
+            assert!(inside(card, at, bars(at)), "{at:?} {panel} {card:?}");
+            if let Some(last) = last {
+                let b = cx.debug_bounds(last).unwrap_or_else(|| panic!("{at:?} no {last}"));
+                assert!(card.intersect(&b) == b, "{at:?} {last} {b:?} in {card:?}");
+            }
+            wrong.extend(faults(cx, at).into_iter().map(|f| format!("{}x{} {panel}: {f}", at.0, at.1)));
+            cx.update(|window, cx| run(command, window, cx));
+            settle(cx);
+        }
     }
     assert!(wrong.is_empty(), "{} faults\n{}", wrong.len(), wrong.join("\n"));
 }

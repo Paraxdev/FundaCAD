@@ -371,6 +371,7 @@ impl Diag {
             div().absolute().left(px(S_3)).right(px(S_3)).bottom(px(S_3)).flex().justify_center().child(
                 solid_card(t)
                     .w(px(760.))
+                    .max_w_full()
                     .h(px(300.))
                     .p(px(S_3))
                     .gap(px(S_1))

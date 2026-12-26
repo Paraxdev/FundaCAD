@@ -9,7 +9,8 @@ use crate::i18n::tr;
 use crate::motion::{self, hover_bg, mix};
 use crate::sketch::palette::TOGGLES;
 use crate::sketch::relations::{Row, State};
-use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_MARK, R_SM, S_2, S_3, S_4, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_MARK, R_SM, S_1, S_2, S_3, S_4, W_SEMIBOLD};
+use crate::ui::compact;
 use crate::ui::controls::CHECK_R;
 use crate::ui::{float_card, icon, text};
 
@@ -50,8 +51,11 @@ impl Shell {
             .w_full()
             .mb(px(S_3))
             .py(px(6.))
+            .min_h(px(compact::press(0.)))
             .flex()
+            .items_center()
             .justify_center()
+            .gap(px(S_1))
             .rounded(px(R_LG))
             .squircle()
             .border_1()
@@ -60,6 +64,7 @@ impl Shell {
             .text_size(px(FS_SMALL))
             .font_weight(FontWeight(550.))
             .text_color(t.text)
+            .when(compact::on(), |d| d.child(icon("view-front", 16., t.text_dim)))
             .child(crate::i18n::t("sketchPalette.lookAt"))
             .on_click(move |_, _, cx| v2.update(cx, |v, cx| v.sketch_look_at(cx)));
         let look = hover_bg("palette-look-at-bg", look, t.raised_2, t.raised);
@@ -74,6 +79,7 @@ impl Shell {
                 .justify_between()
                 .px(px(S_3))
                 .py(px(S_2))
+                .min_h(px(compact::press(0.)))
                 .mx(px(-S_3))
                 .rounded(px(FLOAT_CHIP_RADIUS))
                 .squircle()
@@ -86,48 +92,58 @@ impl Shell {
             hover_bg((id, "bg"), row, Rgb::TRANSPARENT, t.raised)
         });
         // `.float-right .palette`: in History's place it takes the floating cards' look, 240 wide.
-        let mut card = float_card(t)
-            .id("sketch-palette")
-            .w(px(crate::ui::compact::card_w(240.)))
-            .max_h_full()
-            .p(px(S_4))
-            .child(title)
-            .child(section("sketchPalette.options", false))
-            .child(look)
-            .children(toggles);
+        let card = float_card(t).id("sketch-palette").w(px(compact::card_w(240.)));
+        let mut body: Vec<AnyElement> = vec![
+            title.into_any_element(),
+            section("sketchPalette.options", false).into_any_element(),
+            look.into_any_element(),
+        ];
+        body.extend(toggles.map(IntoElement::into_any_element));
         if palette.constraints {
-            card = card.child(section("sketchPalette.relations", true)).child(
+            body.push(section("sketchPalette.relations", true).into_any_element());
+            body.push(
                 div()
                     .mb(px(S_2))
                     .text_size(px(11.5))
                     .font_weight(W_SEMIBOLD)
                     .text_color(if conflict { t.error } else { t.text_dim })
-                    .child(summary),
+                    .child(summary)
+                    .into_any_element(),
             );
-            card = if rows.is_empty() {
-                card.child(
-                    text(t, 11.)
-                        .line_height(rems(1.45))
-                        .text_color(t.text_mute)
-                        .child(crate::i18n::t("sketchPalette.rel.empty")),
-                )
+            body.push(if rows.is_empty() {
+                text(t, 11.)
+                    .line_height(rems(1.45))
+                    .text_color(t.text_mute)
+                    .child(crate::i18n::t("sketchPalette.rel.empty"))
+                    .into_any_element()
             } else {
-                card.child(
-                    div()
-                        .id("palette-relations")
-                        .mx(px(-S_3))
-                        .max_h(px(216.))
-                        .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .children(rows.into_iter().enumerate().map(|(i, r)| relation(t, i, r, &viewport))),
-                )
-            };
+                div()
+                    .id("palette-relations")
+                    .mx(px(-S_3))
+                    .when(!compact::on(), |d| d.max_h(px(216.)).overflow_y_scroll())
+                    .flex()
+                    .flex_col()
+                    .children(rows.into_iter().enumerate().map(|(i, r)| relation(t, i, r, &viewport)))
+                    .into_any_element()
+            });
         }
+        let card = if compact::on() {
+            card.h_full().child(
+                div()
+                    .id("sketch-options")
+                    .debug_selector(|| "sketch-options".into())
+                    .size_full()
+                    .overflow_y_scroll()
+                    .p(px(S_4))
+                    .child(div().children(body)),
+            )
+        } else {
+            card.max_h_full().p(px(S_4)).children(body)
+        };
         let card = motion::glass_in("sketch-palette-in", card);
         let measure = super::value_popup::room::measure_box("palette", super::value_popup::room::Side::Right);
         let card = super::regions::around(super::regions::Region::Palette, card.into_any_element(), window, cx);
-        Some(card.relative().child(measure).into_any_element())
+        Some(card.relative().map(|d| if compact::on() { d.size_full() } else { d.child(measure) }).into_any_element())
     }
 }
 
@@ -213,6 +229,7 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
         .gap(px(S_2))
         .px(px(S_3))
         .py(px(S_2))
+        .min_h(px(compact::press(0.)))
         .rounded(px(FLOAT_CHIP_RADIUS))
         .squircle()
         .cursor_pointer()

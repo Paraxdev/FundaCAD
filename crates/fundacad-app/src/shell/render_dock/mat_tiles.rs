@@ -151,15 +151,24 @@ impl Shell {
         div()
             .debug_selector(|| "rd-mat-library".into())
             .relative()
-            .h(px(mat_state::library_height(cx)))
             .flex_none()
             .flex()
             .flex_col()
-            .bg(t.panel)
-            .border_b_1()
-            .border_color(t.line)
+            .when(!compact::on(), |d| {
+                d.h(px(mat_state::library_height(cx))).bg(t.panel).border_b_1().border_color(t.line)
+            })
             .child(mat_state::library_top())
-            .child(div().flex_none().flex().gap(px(S_1)).px(px(S_3)).pt(px(S_3)).pb(px(S_1)).child(search).child(new))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .gap(px(S_1))
+                    .px(px(S_3))
+                    .pt(px(if compact::on() { 0. } else { S_3 }))
+                    .pb(px(S_1))
+                    .child(search)
+                    .child(new),
+            )
             .child(
                 div()
                     .flex_1()
@@ -168,16 +177,20 @@ impl Shell {
                     .flex_col()
                     .when_some(pane_state, |d, p| d.track_focus(&p.focus))
                     .child(strip)
-                    .child(faded(
-                        t.panel,
-                        LIBRARY_FADE,
-                        [pane("rd-library")
-                            .pt(px(S_1))
-                            .pb(px(FADE_H))
-                            .when_some(pane_state, |d, p| d.track_scroll(&p.scroll))
-                            .child(list)
-                            .into_any_element()],
-                    )),
+                    .child(if compact::on() {
+                        div().px(px(S_3)).pt(px(S_1)).child(list)
+                    } else {
+                        faded(
+                            t.panel,
+                            LIBRARY_FADE,
+                            [pane("rd-library")
+                                .pt(px(S_1))
+                                .pb(px(FADE_H))
+                                .when_some(pane_state, |d, p| d.track_scroll(&p.scroll))
+                                .child(list)
+                                .into_any_element()],
+                        )
+                    }),
             )
             .into_any_element()
     }

@@ -234,6 +234,8 @@ struct DockState {
     /// Path traced is ticked, which takes effect only while the view is path traced.
     traced: bool,
     job: Option<Job>,
+    /// The compact Material tab shows the material's fields in place of the library.
+    fields: bool,
 }
 
 impl Default for DockState {
@@ -246,6 +248,7 @@ impl Default for DockState {
             saving: false,
             traced: true,
             job: None,
+            fields: false,
         }
     }
 }
@@ -549,6 +552,11 @@ fn pane(id: impl Into<SharedString>) -> Stateful<Div> {
         .flex()
         .flex_col()
         .gap(px(SECTION_GAP))
+}
+
+pub(in crate::shell) fn show_fields(on: bool, cx: &mut App) {
+    cx.default_global::<DockState>().fields = on;
+    cx.refresh_windows();
 }
 
 /// A `pane` whose content fades into `bg` over the last `h` at the lower edge.
