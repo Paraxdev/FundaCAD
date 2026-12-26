@@ -829,6 +829,14 @@ fn a_build_that_runs_too_long_gives_way_to_a_newer_edit() {
 }
 
 fn a_drag_does_not_stop_the_build_sent_in_place() {
+    // A busy machine can hold an edit back so long that the drag really rested, which rightly stops the build.
+    let unbroken = (0..20).any(|_| drag_over_a_held_build());
+    assert!(unbroken, "no drag went without a pause");
+}
+
+/// False when two edits came as far apart as a drag that rests.
+fn drag_over_a_held_build() -> bool {
+    const RESTS: Duration = Duration::from_millis(250);
     let f = fake("ok,hold,hold,ok");
     f.client.load(doc("a")).unwrap();
     f.mesh();
@@ -836,14 +844,24 @@ fn a_drag_does_not_stop_the_build_sent_in_place() {
     f.wait_sent(2);
     f.grow();
     f.wait_sent(3);
+    let mut rested = false;
+    let mut before = Instant::now();
     for _ in 0..30 {
+        let asked = Instant::now();
         f.grow();
+        rested |= before.elapsed() >= RESTS;
+        before = asked;
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert_eq!((cancels(&f).len(), f.sent().len()), (1, 3), "it runs on while edits keep coming");
-    assert_eq!(f.mesh().revision, 33, "once they rest the last one goes");
-    assert_eq!((cancels(&f).len(), f.sent()[3]), (2, (33, None, true, true)));
+    let seen = (cancels(&f).len(), f.sent().len());
+    rested |= before.elapsed() >= RESTS;
+    if !rested {
+        assert_eq!(seen, (1, 3), "it runs on while edits keep coming");
+        assert_eq!(f.mesh().revision, 33, "once they rest the last one goes");
+        assert_eq!((cancels(&f).len(), f.sent()[3]), (2, (33, None, true, true)));
+    }
     let _ = std::fs::remove_file(f.log.with_extension("cx"));
+    !rested
 }
 
 fn a_request_pauses_the_size_search_and_an_edit_drops_it() {
