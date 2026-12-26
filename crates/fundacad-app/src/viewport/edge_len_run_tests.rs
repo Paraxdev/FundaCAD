@@ -531,3 +531,52 @@ fn a_sketch_dimension_driven_by_a_parameter_takes_a_size(app: &mut TestAppContex
         b.act(|v, cx| v.set_selection(vec![], cx));
     }
 }
+
+#[gpui::test]
+fn a_turned_body_takes_a_length_at_the_end_clicked(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, json!([])) else { return };
+    let load = |b: &mut Bench, [w, h]: [f64; 2], moves: Value| {
+        let mut f = json!([
+            {"id": "sk", "type": "sketch", "plane": "XY", "entities": [
+                {"id": "r1", "type": "rectangle", "x": 3, "y": -2, "width": w, "height": h}]},
+            {"id": "ex", "type": "extrude", "sketch": "sk", "distance": 12, "operation": "new"}]);
+        f.as_array_mut().unwrap().extend(moves.as_array().unwrap().iter().cloned());
+        with_params(b, json!({"turn": 90}), json!({}), f);
+        assert_eq!(b.errors(), Vec::<String>::new());
+    };
+    let turn = |id: &str, rz: Value| json!({"id": id, "type": "move", "dx": 4, "dy": 1, "dz": 0, "rz": rz});
+    let far = json!({"id": "bx", "type": "box", "length": 5, "width": 5, "height": 5});
+    for (size, moves, field) in [
+        ([20.0, 20.0], json!([turn("m", json!(90))]), "height"),
+        ([20.0, 20.0], json!([turn("m", json!("turn"))]), "height"),
+        ([20.0, 20.0], json!([turn("m", json!(45)), turn("n", json!(45))]), "height"),
+        ([30.0, 20.0], json!([turn("m", json!(180))]), "width"),
+        ([20.0, 20.0], json!([far, {"id": "m", "type": "move", "dx": 90, "rz": 90}]), "width"),
+    ] {
+        for way in [Vec3::X, Vec3::NEG_X] {
+            load(&mut b, size, moves.clone());
+            b.click_edge(straight(way));
+            let was = b.far_end();
+            let still = if way.x > 0.0 { was[0].x.min(was[1].x) } else { was[0].x.max(was[1].x) };
+            b.keys("4 0 enter");
+            b.built();
+            assert_eq!((b.said(), b.problem()), (None, None), "{moves} {way}");
+            assert!((b.size() - 40.0).abs() < 1e-3, "{moves} {way}");
+            assert_eq!(b.feature("sk")["entities"][0][field].as_f64(), Some(40.0), "{moves} {way}");
+            let now = b.far_end();
+            assert!(now.iter().any(|p| (p.x - still).abs() < 1e-3), "{moves} {way}: {was:?} {now:?}");
+            b.act(|v, cx| v.set_selection(vec![], cx));
+        }
+    }
+
+    let hole = json!([
+        {"id": "s2", "type": "sketch", "plane": "XY", "entities": [
+            {"id": "c1", "type": "circle", "x": 6, "y": -4, "radius": 4}]},
+        {"id": "ct", "type": "extrude", "sketch": "s2", "distance": 40, "operation": "cut"},
+        turn("m", json!(90))]);
+    load(&mut b, [40.0, 30.0], hole);
+    b.look(Vec3::new(0.3, -0.35, 0.8));
+    b.click_edge(ring(4.0));
+    let f = b.sets("1 1", 11.0);
+    assert_eq!(f[2]["entities"][0]["radius"].as_f64(), Some(5.5), "{f}");
+}

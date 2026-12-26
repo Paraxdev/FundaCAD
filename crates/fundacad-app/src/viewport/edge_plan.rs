@@ -4,11 +4,12 @@
 use std::collections::HashMap;
 
 use fundacad_client::Doc;
-use glam::{DVec2, Vec3};
+use glam::{DMat4, DVec2, Vec3};
 use serde_json::{json, Value};
 
 use super::drag;
 use super::edge_ends::{Circle, End, Found};
+use super::move_preview;
 use super::scene::SceneBody;
 use crate::i18n::{self, tr};
 use crate::plastic::{self, Driver, Grip, Motion, Shape};
@@ -67,6 +68,12 @@ fn carried_out(doc: &mut Doc) {
     solve::resolve_sketches(doc);
 }
 
+struct Made {
+    sketch: String,
+    /// Takes the body from where it shows back to where the sketch's extrude made it.
+    back: DMat4,
+}
+
 struct Ask<'a> {
     doc: &'a Doc,
     /// The parameter chosen for each expression, by target.
@@ -94,8 +101,8 @@ impl Ask<'_> {
     fn line(&self, ends: &[End; 2], end: usize, length: f64, wanted: f64) -> Result<Plan, Stop> {
         let delta = wanted - length;
         let wall = ends[end].wall.ok_or_else(|| i18n::t("viewport.edgeLen.end"))?;
-        for sketch in self.sketches(wall.face) {
-            if let Some(done) = self.line_dim(&sketch, ends, end, delta) {
+        for made in self.sketches(wall.face) {
+            if let Some(done) = self.line_dim(&made, ends, end, delta) {
                 return done;
             }
         }
@@ -132,8 +139,8 @@ impl Ask<'_> {
     fn round(&self, c: &Circle, wanted: f64) -> Result<Plan, Stop> {
         let radius = if c.closed { wanted / 2.0 } else { wanted };
         let grown = radius - c.radius as f64;
-        for sketch in self.sketches(c.face) {
-            if let Some(done) = self.circle_dim(&sketch, c, grown) {
+        for made in self.sketches(c.face) {
+            if let Some(done) = self.circle_dim(&made, c, grown) {
                 return done;
             }
         }
@@ -184,30 +191,73 @@ impl Ask<'_> {
     }
 
     /// The sketches whose extrude may have made `face`, also one a later fillet, chamfer or hole only trimmed.
-    fn sketches(&self, face: u32) -> Vec<String> {
+    fn sketches(&self, face: u32) -> Vec<Made> {
         let Some(owner) = self.body.owner(face) else { return Vec::new() };
         let features = crate::tools::features(self.doc);
         let of = |f: &Value, k: &str| f.get(k).and_then(Value::as_str).map(str::to_string);
-        let sketch = |f: &Value| (of(f, "type").as_deref() == Some("extrude")).then(|| of(f, "sketch")).flatten();
+        let made = |i: usize| {
+            let f = &features[i];
+            let sketch = (of(f, "type").as_deref() == Some("extrude")).then(|| of(f, "sketch")).flatten()?;
+            Some(Made { sketch, back: self.placed_after(i)?.inverse() })
+        };
         let Some(at) = features.iter().position(|f| of(f, "id").as_deref() == Some(owner)) else { return Vec::new() };
         match of(&features[at], "type").as_deref() {
-            Some("extrude") => sketch(&features[at]).into_iter().collect(),
-            Some("fillet" | "chamfer" | "hole") => features[..at].iter().rev().filter_map(sketch).collect(),
+            Some("extrude") => made(at).into_iter().collect(),
+            Some("fillet" | "chamfer" | "hole") => (0..at).rev().filter_map(made).collect(),
             _ => Vec::new(),
         }
     }
 
+    /// What the Move steps after feature `at` did to the body, None when one of their numbers does not read.
+    fn placed_after(&self, at: usize) -> Option<DMat4> {
+        let features = crate::tools::features(self.doc);
+        let of = |f: &Value, k: &str| f.get(k).and_then(Value::as_str).map(str::to_string);
+        let off = self.doc.get("suppressed").and_then(Value::as_array);
+        let live = |f: &Value| off.is_none_or(|l| !l.iter().any(|id| Some(id) == f.get("id")));
+        let marker = self.doc.get("rollback").and_then(Value::as_f64).map_or(features.len(), |r| r.max(0.0) as usize);
+        let mut placed = DMat4::IDENTITY;
+        // A move that lists no body takes the one made last.
+        let mut last = true;
+        for f in features.iter().take(marker).skip(at + 1).filter(|f| live(f)) {
+            let kind = of(f, "type").unwrap_or_default();
+            if kind != "move" {
+                last &= !makes_a_body(&kind, of(f, "operation").as_deref());
+                continue;
+            }
+            let bodies = move_preview::bodies(f);
+            if if bodies.is_empty() { last } else { bodies.contains(&self.body.source.id) } {
+                placed = move_preview::placement(&self.numbers(f)?) * placed;
+            }
+        }
+        Some(placed)
+    }
+
+    /// Move `f` with its parameters read.
+    fn numbers(&self, f: &Value) -> Option<Value> {
+        let mut out = f.clone();
+        for k in ["dx", "dy", "dz", "rx", "ry", "rz"] {
+            if let Some(name) = f.get(k).and_then(Value::as_str) {
+                out[k] = self.doc.get("parameters")?.get(name).filter(|v| v.is_number())?.clone();
+            }
+        }
+        Some(out)
+    }
+
     /// Writes the dimension of `sketch` that spans the edge between its walls, None when none does.
-    fn line_dim(&self, sketch: &str, ends: &[End; 2], end: usize, delta: f64) -> Option<Result<Plan, Stop>> {
+    fn line_dim(&self, made: &Made, ends: &[End; 2], end: usize, delta: f64) -> Option<Result<Plan, Stop>> {
+        let sketch = made.sketch.as_str();
         let ed = Editor::open(self.doc, sketch)?;
         let p = &ed.plane;
         let flat = |v: glam::DVec3| DVec2::new(v.dot(p.u), v.dot(p.v));
-        let out = ends[end].out.as_dvec3();
+        let out = made.back.transform_vector3(ends[end].out.as_dvec3());
         if out.dot(p.n).abs() > 1e-4 {
             return None;
         }
-        let out = flat(out).try_normalize()?;
-        let corner = |e: &End| flat(e.wall.map_or(e.at, |w| w.corner).as_dvec3() - p.origin);
+        // A turned mesh gives an edge along an axis a trace of the other one.
+        let along = flat(out).try_normalize()?;
+        let out = DVec2::from_array(along.to_array().map(|c| if c.abs() < 1e-6 { 0.0 } else { c }));
+        let corner =
+            |e: &End| flat(made.back.transform_point3(e.wall.map_or(e.at, |w| w.corner).as_dvec3()) - p.origin);
         let (here, there) = (corner(&ends[end]), corner(&ends[1 - end]));
         let span = |d: &dims::Dim| {
             let (a, b) = (d.from.dot(out), d.to.dot(out));
@@ -249,13 +299,14 @@ impl Ask<'_> {
         Some(result)
     }
 
-    fn circle_dim(&self, sketch: &str, c: &Circle, grown: f64) -> Option<Result<Plan, Stop>> {
+    fn circle_dim(&self, made: &Made, c: &Circle, grown: f64) -> Option<Result<Plan, Stop>> {
+        let sketch = made.sketch.as_str();
         let ed = Editor::open(self.doc, sketch)?;
         let p = &ed.plane;
-        if c.axis.as_dvec3().dot(p.n).abs() < 0.9999 {
+        if made.back.transform_vector3(c.axis.as_dvec3()).dot(p.n).abs() < 0.9999 {
             return None;
         }
-        let at = c.center.as_dvec3() - p.origin;
+        let at = made.back.transform_point3(c.center.as_dvec3()) - p.origin;
         let center = DVec2::new(at.dot(p.u), at.dot(p.v));
         let times = |d: &dims::Dim| if d.diameter { 2.0 } else { 1.0 };
         let fits = |d: &dims::Dim| {
@@ -298,6 +349,16 @@ impl Ask<'_> {
             }
         }
         Ok(doc)
+    }
+}
+
+fn makes_a_body(kind: &str, operation: Option<&str>) -> bool {
+    match kind {
+        "extrude" | "revolve" | "sweep" | "loft" | "box" | "cylinder" | "cone" | "sphere" | "torus" => {
+            operation.is_none_or(|o| o == "new")
+        }
+        "import" | "duplicate" | "mirror" | "split" | "separate" => true,
+        _ => kind.starts_with("pattern"),
     }
 }
 
