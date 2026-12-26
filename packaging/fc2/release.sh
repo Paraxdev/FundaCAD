@@ -77,6 +77,7 @@ notes() {
   else
     printf 'FundaCAD %s, built at [`%s`](https://github.com/%s/commit/%s).\n\n' "$VERSION" "${SHA:0:9}" "$R" "$SHA"
   fi
+  bash "$here/changelog.sh" "$SHA" "$KIND" || echo "::warning::no changelog for these notes" >&2
   printf 'The [install page](https://fundacad.dev/start/install/) says which file to take for Windows, macOS and Linux.\n\n'
   if [ -f fundacad-2-experimental-android-arm64.apk ]; then
     printf -- '- `fundacad-2-experimental-android-arm64.apk` is for Android 10 and later on 64 bit ARM. It has no updater, install a newer APK over it.\n'

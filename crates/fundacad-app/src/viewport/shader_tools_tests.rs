@@ -1,3 +1,6 @@
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
 use gpui_wgpu::wgpu;
 use serde_json::{json, Value};
 
@@ -95,13 +98,42 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
     }
 }
 
-/// What each program writes as height, from the interpreter the renderers run. None without a GPU.
-pub(in crate::viewport) fn on_gpu(main: &str, programs: &[f32], cases: usize) -> Option<Vec<f32>> {
+struct Built {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipeline: wgpu::ComputePipeline,
+}
+
+fn build(main: &str) -> Option<Built> {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = fundacad_tracer::graph_preview::backends();
     let instance = wgpu::Instance::new(desc);
     let adapter = now(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = now(adapter.request_device(&Default::default())).ok()?;
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(format!("{}\n{NO_EDGES}\n{main}", fundacad_tracer::GRAPH_WGSL).into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &module,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    Some(Built { device, queue, pipeline })
+}
+
+/// What each program writes as height, from the interpreter the renderers run. None without a GPU.
+pub(in crate::viewport) fn on_gpu(main: &str, programs: &[f32], cases: usize) -> Option<Vec<f32>> {
+    // Each shader is compiled once: the older DirectX compiler, all a Windows runner has, takes over a minute on it.
+    static SHADERS: Mutex<BTreeMap<String, Arc<OnceLock<Option<Mutex<Built>>>>>> = Mutex::new(BTreeMap::new());
+    let shader = SHADERS.lock().unwrap_or_else(PoisonError::into_inner).entry(main.into()).or_default().clone();
+    // One test at a time on a device, as a poll on another thread can take this one's map callback.
+    let built = shader.get_or_init(|| build(main).map(Mutex::new)).as_ref()?;
+    let built = built.lock().unwrap_or_else(PoisonError::into_inner);
+    let Built { device, queue, pipeline } = &*built;
     let buffer = |size: u64, usage| {
         device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation: false })
     };
@@ -126,18 +158,6 @@ pub(in crate::viewport) fn on_gpu(main: &str, programs: &[f32], cases: usize) ->
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
     });
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: None,
-        source: wgpu::ShaderSource::Wgsl(format!("{}\n{NO_EDGES}\n{main}", fundacad_tracer::GRAPH_WGSL).into()),
-    });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: None,
-        layout: None,
-        module: &module,
-        entry_point: Some("main"),
-        compilation_options: Default::default(),
-        cache: None,
-    });
     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
@@ -150,7 +170,7 @@ pub(in crate::viewport) fn on_gpu(main: &str, programs: &[f32], cases: usize) ->
     let mut encoder = device.create_command_encoder(&Default::default());
     {
         let mut pass = encoder.begin_compute_pass(&Default::default());
-        pass.set_pipeline(&pipeline);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bind, &[]);
         pass.dispatch_workgroups(cases as u32, 1, 1);
     }
