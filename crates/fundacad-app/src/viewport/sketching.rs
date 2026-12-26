@@ -1124,14 +1124,16 @@ impl Viewport {
         Some((h, at, (s.x.as_f32(), gap, self.win.bounds.origin.x.as_f32())))
     }
 
-    /// The box's tick, as Enter. With no size typed it takes the shape as drawn.
+    /// The box's tick, as Enter. With no size typed a finger's takes the shape as drawn.
     pub fn sketch_box_ok(&mut self, cx: &mut Context<Self>) {
-        self.sketch_ui.ticked = crate::ui::for_fingers(cx);
+        let fingers = crate::ui::for_fingers(cx);
+        self.sketch_ui.ticked = fingers;
         let unit = crate::prefs::units::current().to_mm(1.);
         let mark = i18n::decimal_mark();
         self.sketch_do(cx, |e| match e.point_box.is_some() {
             true => e.point_key("enter", None, (unit, unit), mark),
-            false => e.size_ok(unit),
+            false if fingers => e.size_ok(unit),
+            false => e.dims_key("enter", None, false, unit).flatten(),
         });
     }
 

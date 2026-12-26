@@ -477,6 +477,10 @@ fn a_mouse_on_the_size_box_does_what_it_did(app: &mut TestAppContext) {
     let field = part(cx, "sketch:size:rectangle:field:1".into()).center();
     super::polish_tests::click(cx, field);
     assert_eq!(editor(&v, cx, |e| (e.dims_in.as_ref().unwrap().focus, e.clicks.len())), (0, 1));
+    cx.simulate_mouse_move(corner, None, Default::default());
+    let at = tick(cx, "rectangle");
+    super::polish_tests::click(cx, at);
+    assert_eq!((shapes(&v, cx), editor(&v, cx, |e| e.clicks.len())), (0, 1), "the tick waits for a size");
 }
 
 #[gpui::test]
