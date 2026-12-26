@@ -754,6 +754,153 @@ h3 {
   corner-shape: squircle;
 }
 
+/* Pictures of the whole window run past the text column, to the right edge of the page grid. */
+.fc-prose .fc-wide {
+  width: min(1220px - 2 * var(--gutter), 100vw - 2 * var(--gutter));
+  max-width: none;
+}
+
+.fc-prose img.fc-wide {
+  display: block;
+}
+
+.fc-compare {
+  display: grid;
+  gap: 10px;
+  margin: 2em 0;
+}
+
+.fc-prose .fc-compare-label {
+  margin: 0;
+  color: var(--fc-text);
+  font: 700 15px var(--fc-display);
+}
+
+.fc-compare img {
+  display: block;
+  width: 100%;
+}
+
+.fc-prose .fc-compare-side + .fc-compare-side .fc-compare-label {
+  color: var(--fc-accent);
+}
+
+.fc-compare figcaption {
+  color: var(--fc-text-dim);
+  font-size: 15px;
+}
+
+.fc-compare-on {
+  grid-template-columns: 1fr 1fr;
+}
+
+.fc-compare-on .fc-compare-side {
+  display: contents;
+}
+
+.fc-compare-on .fc-compare-label {
+  grid-row: 1;
+}
+
+.fc-compare-on .fc-compare-side + .fc-compare-side .fc-compare-label {
+  justify-self: end;
+}
+
+.fc-compare-on img,
+.fc-compare-range,
+.fc-compare-handle {
+  grid-area: 2 / 1 / 3 / -1;
+}
+
+.fc-compare-on .fc-compare-side + .fc-compare-side img {
+  clip-path: inset(0 0 0 var(--at));
+}
+
+.fc-compare-on figcaption {
+  grid-column: 1 / -1;
+}
+
+.fc-compare-range {
+  -webkit-appearance: none;
+  appearance: none;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+/* As thin as a thumb gets, a wider one would drift away from the drawn line toward either end. */
+.fc-compare-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 1px;
+  height: 100%;
+  opacity: 0;
+}
+
+.fc-compare-range::-moz-range-thumb {
+  width: 1px;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+}
+
+.fc-compare-range::-moz-range-track {
+  background: none;
+}
+
+.fc-compare-handle {
+  position: relative;
+  z-index: 1;
+  left: var(--at);
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--fc-accent);
+  pointer-events: none;
+}
+
+.fc-compare-handle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 40px;
+  height: 40px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: var(--fc-accent);
+}
+
+.fc-compare-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 12px;
+  translate: -50% -50%;
+  background: var(--fc-on-accent);
+  clip-path: polygon(0 50%, 36% 0, 36% 100%, 0 50%, 100% 50%, 64% 0, 64% 100%, 100% 50%);
+}
+
+.fc-compare-range:focus-visible + .fc-compare-handle::before {
+  outline: 3px solid var(--fc-text);
+  outline-offset: 3px;
+}
+
+@media (forced-colors: active) {
+  .fc-compare-handle,
+  .fc-compare-handle::before {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}
+
 .fc-back {
   margin: 0 0 24px;
 }

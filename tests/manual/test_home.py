@@ -3,6 +3,7 @@
     python3 tests/manual/test_home.py
 """
 
+import re
 import sys
 import tempfile
 import unittest
@@ -65,6 +66,28 @@ class Build(unittest.TestCase):
             self.assertEqual(content.get("{http://www.w3.org/XML/1998/namespace}base"), link)
         for name in ("site.css", "home.css", "home.js", "hero-fc2.jpg"):
             self.assertTrue((out / "static" / name).is_file(), name)
+
+    def test_a_comparison_names_both_versions_and_reads_without_javascript(self):
+        out = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        paths = bh.build(out, SITE)
+        found = 0
+        for path in paths:
+            page = (out / path / "index.html").read_text(encoding="utf-8")
+            for figure in re.findall(r'<figure class="fc-compare.*?</figure>', page, re.S):
+                found += 1
+                self.assertEqual(re.findall(r'<p class="fc-compare-label">(.*?)</p>', figure), ["FundaCAD 1", "FundaCAD 2"])
+                pictures = [dict(re.findall(r'(\w+)="([^"]*)"', tag)) for tag in re.findall(r"<img [^>]*>", figure)]
+                self.assertEqual(len(pictures), 2)
+                self.assertEqual(*[(p["width"], p["height"]) for p in pictures])
+                for picture in pictures:
+                    self.assertTrue(picture["alt"])
+                    self.assertTrue((out / path / picture["src"]).is_file(), picture["src"])
+                self.assertNotIn("<input", figure)
+        self.assertGreaterEqual(found, 2)
+        self.assertIn('"fc-compare-label"', (out / "news" / "feed.xml").read_text(encoding="utf-8").replace("&quot;", '"'))
+        script = (out / "static" / "home.js").read_text(encoding="utf-8")
+        self.assertIn('range.type = "range"', script)
+        self.assertIn('"aria-label"', script)
 
     def test_the_download_page_keeps_the_candidate_card_hidden_until_one_is_out(self):
         page = bh.download_page()
