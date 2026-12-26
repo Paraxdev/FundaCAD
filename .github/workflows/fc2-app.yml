@@ -106,6 +106,7 @@ jobs:
         run: |
           python3 scripts/test_update_feed.py
           python3 scripts/test_fc2_release.py
+          python3 scripts/test_early_release.py
 
       - name: Windows installer file type tests
         if: runner.os == 'Linux'
@@ -757,6 +758,36 @@ jobs:
           path: sigs/*.sig
 
   # A failed fc2-sign still publishes the downloads, with no latest.json, as FundaCAD 1 does.
+  # Hands out each download of a dev run as soon as it is built, on a pre-release of its own. A newer push stops the
+  # one still running. packaging/fc2/early.sh, scripts/test_early_release.py runs it against a fake gh.
+  fc2-early:
+    needs: fc2-version
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-22.04
+    # fc2-package may queue behind the last run's package legs before it builds.
+    timeout-minutes: 350
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: fc2-early
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging/fc2
+
+      - name: Post each download as it is built
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          VERSION: ${{ needs.fc2-version.outputs.version }}
+        run: bash packaging/fc2/early.sh
+
   fc2-experimental:
     needs: [fc2-version, fc2-app, fc2-package, fc2-fplugins, fc2-flatpak, fc2-sign]
     if: >-
