@@ -123,6 +123,36 @@ fn editing_the_last_feature_replays_only_it_and_matches_a_cold_build() {
     assert_eq!(cache.stats.meshed, 0);
 }
 
+/// Copies of one body share their faces, and a resume copies every body, many at once.
+#[test]
+fn a_resume_over_many_bodies_that_share_faces_matches_a_cold_build() {
+    let mut features = vec![
+        json!({"id": "f1", "type": "sketch",
+         "plane": {"origin": [31.0, -12.0, 7.0], "normal": [0.48, 0.6, 0.64], "xdir": [0.8, -0.64, 0.0]},
+         "entities": [{"type": "rectangle", "id": "r", "width": 8, "height": 6, "x": 3, "y": -4},
+                      {"type": "circle", "id": "c", "radius": 1.5, "x": 4, "y": -4}]}),
+        json!({"id": "f2", "type": "extrude", "sketch": "f1", "distance": 5, "operation": "new"}),
+    ];
+    for i in 1..=24 {
+        features.push(json!({"id": format!("d{i}"), "type": "duplicate", "bodies": ["body1"], "dx": 21 * i, "rz": i}));
+    }
+    features.push(json!({"id": "last", "type": "fillet", "radius": 0.6,
+        "edges": {"kind": "edge", "by": "all", "body": "body1"}}));
+    let last = features.len() - 1;
+    let raw = json!({"parameters": {}, "features": features});
+    let mut cache = RebuildCache::new(None);
+    let (first, _) = warm(&mut cache, &raw);
+    assert_eq!(first["errors"], json!([]));
+    assert_eq!(first["bodies"].as_array().map(Vec::len), Some(25));
+    let edited = edit(&raw, last, "radius", json!(0.9));
+    for _ in 0..3 {
+        let (resumed, replayed) = warm(&mut cache, &edited);
+        assert!(replayed.is_empty() || replayed == [last]);
+        assert_eq!(resumed, cold(&edited));
+        assert_ne!(resumed["etags"], first["etags"]);
+    }
+}
+
 /// `tests/faces/split_wall.brep`: one body whose side is two faces of one surface, which puts `faceBands` in its
 /// payload. faces_parity covers the memory tier, this covers the artifact written to a real store.
 fn split_wall() -> opencascade::primitives::Shape {

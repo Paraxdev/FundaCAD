@@ -244,7 +244,7 @@ impl RebuildCache {
             if let Some(Some(snap)) = self.ring.get(common - 1) {
                 if builder::ids_resumable(doc, snap) {
                     let mut snap = snap.clone();
-                    snap.bodies = snap.bodies.iter().map(builder::Body::detached).collect();
+                    snap.bodies = builder::Body::detached(&snap.bodies);
                     resume = Some((common, snap));
                     source = Source::Ram;
                 }
@@ -292,7 +292,7 @@ impl RebuildCache {
             (source == Source::Disk).then(|| resume.as_ref().map(|(at, snap)| (*at, snap.clone()))).flatten();
         // A clone shares the TShapes the build writes pcurves and tolerances into, so the build gets copies.
         if let (Some(_), Some((_, snap))) = (&restored, resume.as_mut()) {
-            snap.bodies = snap.bodies.iter().map(builder::Body::detached).collect();
+            snap.bodies = builder::Body::detached(&snap.bodies);
         }
 
         let began = Instant::now();
@@ -425,7 +425,7 @@ impl RebuildCache {
         let common = keys[..at].iter().zip(&self.ring_keys).take_while(|(a, b)| a == b).count();
         let resume = self.ring[..common].iter().enumerate().rev().find_map(|(i, s)| {
             let mut snap = s.as_ref().filter(|s| builder::ids_resumable(doc, s))?.clone();
-            snap.bodies = snap.bodies.iter().map(builder::Body::detached).collect();
+            snap.bodies = builder::Body::detached(&snap.bodies);
             Some((i + 1, snap))
         });
         let r = builder::rebuild_from(&cut, &raw, &Searching(watch), resume, &mut builder::NoTap)?;

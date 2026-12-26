@@ -166,11 +166,18 @@ impl Body {
         (self.uid, self.generation)
     }
 
-    /// The same body over a copy of its shape. OCCT writes p-curves and tolerances into the shapes it is handed,
+    /// The same bodies over copies of their shapes. OCCT writes p-curves and tolerances into the shapes it is handed,
     /// and a cached body is handed to every rebuild that resumes from it.
-    pub fn detached(&self) -> Body {
-        let shape = kernel::copy_topology(&self.shape).unwrap_or_else(|_| self.shape.clone());
-        Body { shape, ..self.clone() }
+    pub fn detached(bodies: &[Body]) -> Vec<Body> {
+        let shapes = crate::par::Shared(bodies.iter().map(|b| &b.shape).collect::<Vec<_>>());
+        let copies = crate::par::map_indexed(bodies.len(), move |i| {
+            crate::par::Shared(kernel::copy_topology(shapes.get()[i]).ok())
+        });
+        let whole = |(b, copy): (&Body, crate::par::Shared<Option<Shape>>)| Body {
+            shape: copy.0.unwrap_or_else(|| b.shape.clone()),
+            ..b.clone()
+        };
+        bodies.iter().zip(copies).map(whole).collect()
     }
 
     /// The owner of each face in face order, when worked out for the shape the body holds now.
