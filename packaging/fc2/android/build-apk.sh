@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Builds the Android app of FundaCAD 2 as one APK for 64 bit ARM (Android 10 and later), on x86_64 Linux, no Gradle.
-# Usage: build-apk.sh <work-dir>
+# Usage: build-apk.sh <work-dir> [--unsigned]
 # Runs build-engine.sh in the same folder first when <work-dir>/out/libfundacad_engine.so is missing, delete that file
 # to build the engine again. Needs what build-engine.sh needs, a JDK from 11 on and zip. JOBS sets how many jobs run.
-# The APK is signed with a key made here on the first run, for trials only. Keep <work-dir>/trial.keystore: Android
-# takes an update only when the same key signed it.
+# sign-apk.sh signs it, with KEYSTORE when that is set, else with a trial key. --unsigned stops before that and leaves
+# <work-dir>/out/android-unsigned.apk for a sign-apk.sh somewhere else, so no build step sees the key.
+# FUNDACAD_VERSION sets the version. VERSION_CODE is the number Android compares, the count of commits unless set.
 set -euo pipefail
 
-[ $# -eq 1 ] || { sed -n '2,/^set/{/^set/!s/^# \{0,1\}//p}' "$0" >&2; exit 2; }
+[ $# -eq 1 ] || [ "$#:${2:-}" = 2:--unsigned ] || { sed -n '2,/^set/{/^set/!s/^# \{0,1\}//p}' "$0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 mkdir -p "$1"
@@ -17,21 +18,9 @@ api=29
 rust=1.100.1
 [ -f "$work/out/libfundacad_engine.so" ] || bash "$here/build-engine.sh" "$work" app
 
-# fetch <file> <sha256> <folder>
-fetch() {
-  [ ! -d "$work/$3" ] || return 0
-  curl -fsSL -o "$work/$1" "https://dl.google.com/android/repository/$1"
-  echo "$2  $work/$1" | sha256sum -c -
-  rm -rf "$work/$3.part"
-  unzip -q "$work/$1" -d "$work/$3.part"
-  mv "$work/$3.part"/* "$work/$3"
-  rm -r "$work/$1" "$work/$3.part"
-}
-# Google publishes only SHA-1, b0b6376977657e8ad9b969bacf4093601da2c6fb and 1f2e9478d6a7601425ceaa553311dc43191f103d.
-# These are the SHA-256 of the same files.
-fetch build-tools_r36_linux.zip 5d9ac77fb6ff43d9da518a337b4fcf8f9097113df531d99ccefe80ef7ce8250b build-tools-36
+. "$here/sdk.sh"
+# Google publishes only SHA-1, 1f2e9478d6a7601425ceaa553311dc43191f103d. This is the SHA-256 of the same file.
 fetch platform-34-ext7_r03.zip 16fdb74c55e59ae3ef52def135aec713508467bd56d7dabcd8c9be31fa8b20f3 platform-34
-tools=$work/build-tools-36
 jar=$work/platform-34/android.jar
 
 llvm=${ANDROID_NDK_HOME:-$work/android-ndk-r30}/toolchains/llvm/prebuilt/linux-x86_64/bin
@@ -80,8 +69,8 @@ cp "$work/out/libfundacad_engine.so" "$apk/lib/arm64-v8a/"
 cp -r "$here/res/." "$apk/res/"
 cp "$repo/crates/fundacad-app/assets/brand/icons/fundacad-512.png" "$apk/res/drawable/icon.png"
 
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$repo/crates/fundacad-app/Cargo.toml" | head -1)
-code=$(git -C "$repo" rev-list --count HEAD)
+version=${FUNDACAD_VERSION:-$(tr -d '[:space:]' < "$repo/crates/fundacad-app/VERSION")}
+code=${VERSION_CODE:-$(git -C "$repo" rev-list --count HEAD)}
 "$tools/aapt2" compile --dir "$apk/res" -o "$apk/res.zip"
 "$tools/aapt2" link -I "$jar" --manifest "$here/AndroidManifest.xml" --version-name "$version" --version-code "$code" \
   -o "$apk/unsigned.apk" "$apk/res.zip"
@@ -90,15 +79,7 @@ javac -nowarn --release 11 -Xlint:-options -cp "$jar" -d "$apk/classes" @"$apk/s
 find "$apk/classes" -name '*.class' > "$apk/compiled"
 "$tools/d8" --release --min-api "$api" --lib "$jar" --output "$apk" @"$apk/compiled"
 (cd "$apk" && zip -q -X unsigned.apk classes.dex lib/arm64-v8a/*.so)
-"$tools/zipalign" -f -P 16 4 "$apk/unsigned.apk" "$apk/aligned.apk"
-
-key=$work/trial.keystore
-[ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias trial \
-  -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=FundaCAD trial build" 2>/dev/null
-out=$work/out/FundaCAD-$version-arm64.apk
-"$tools/apksigner" sign --ks "$key" --ks-pass pass:android --min-sdk-version "$api" --out "$out" "$apk/aligned.apk"
-rm -f "$out.idsig"
-
-"$tools/apksigner" verify --verbose --min-sdk-version "$api" "$out"
-"$tools/aapt2" dump badging "$out"
-echo "$out: $(stat -c %s "$out") bytes, SHA-256 $(sha256sum "$out" | cut -d' ' -f1)"
+"$tools/zipalign" -f -P 16 4 "$apk/unsigned.apk" "$work/out/android-unsigned.apk"
+"$tools/aapt2" dump badging "$work/out/android-unsigned.apk"
+[ $# -eq 1 ] || exit 0
+bash "$here/sign-apk.sh" "$work" "$work/out/android-unsigned.apk" "$work/out/FundaCAD-$version-arm64.apk"
