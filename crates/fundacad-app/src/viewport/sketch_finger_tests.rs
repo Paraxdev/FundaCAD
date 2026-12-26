@@ -276,6 +276,21 @@ fn a_half_drawn_shape_comes_back_after_finishing(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_notice_of_another_document_brings_no_shape_back(app: &mut TestAppContext) {
+    let Some((v, cx)) = phone(app) else { return };
+    sketch_on_xy(&v, cx);
+    half_circle(&mut Hand::new(), &v, cx);
+    assert!(finish(&v, cx));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());
+    settle(&v, cx);
+    sketch_on_xy(&v, cx);
+    assert!(!finish(&v, cx));
+    cx.update(crate::overlay::press_toast);
+    settle(&v, cx);
+    assert!(read(&v, cx, |v| v.sketch.is_none()));
+}
+
+#[gpui::test]
 fn only_a_tap_on_a_value_asks_for_the_keyboard(app: &mut TestAppContext) {
     let Some((v, cx)) = phone(app) else { return };
     sketch_on_xy(&v, cx);

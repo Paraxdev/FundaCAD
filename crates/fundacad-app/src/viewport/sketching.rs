@@ -298,11 +298,14 @@ impl Viewport {
     /// Finishing drops a shape still being drawn, which on a phone is easily the only one.
     fn offer_half(&mut self, half: sketch::half::Half, cx: &mut Context<Self>) {
         self.dropped = self.session.as_ref().map(|s| (half.clone(), s.doc.clone()));
-        let vp = cx.entity().downgrade();
+        let (vp, opened) = (cx.entity().downgrade(), self.win.opened);
         let toast = crate::overlay::Toast::info(i18n::t("sketch.leftOut")).with_action(
             i18n::t("command.undo"),
             move |window, cx| {
                 let _ = vp.update(cx, |v, cx| {
+                    if v.win.opened != opened {
+                        return;
+                    }
                     let open = v.sketch.as_ref().is_some_and(|e| e.feature == half.feature);
                     if open || v.open_step(&half.feature, window, cx) {
                         v.take_up(half.clone(), cx);
