@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{typable, value_of};
+use super::{told_apart, typable, value_of};
 use crate::inspector::Kind;
 
 #[test]
@@ -13,6 +13,21 @@ fn a_number_opens_the_box_and_a_letter_does_not() {
         assert!(typable(c, true), "{c}");
     }
     assert!(!typable('\n', true));
+}
+
+#[test]
+fn two_sizes_never_read_the_same() {
+    for (unit, got, wanted, says) in [
+        ("mm", 21.0, 21.002, ["21 mm", "21.002 mm"]),
+        ("mm", 20.0, 30.0, ["20 mm", "30 mm"]),
+        ("mm", 5.0, 5.0012, ["5 mm", "5.001 mm"]),
+        ("in", 25.402, 25.4, ["1.0001 in", "1 in"]),
+        ("in", 25.4, 26.0, ["1 in", "1.024 in"]),
+    ] {
+        crate::settings::write("unit", &unit);
+        assert_eq!(told_apart(got, wanted), says);
+    }
+    crate::settings::write("unit", &"mm");
 }
 
 #[test]

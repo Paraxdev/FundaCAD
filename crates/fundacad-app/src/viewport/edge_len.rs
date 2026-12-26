@@ -23,6 +23,7 @@ use super::push_drag::FreeChoice;
 use super::section_tool::Readout;
 use super::{edges, Viewport};
 use crate::i18n::{self, tr};
+use crate::inspect::spell_to;
 use crate::inspector::{parse_in, Kind};
 use crate::plastic::{Driver, Grip, Motion};
 use crate::prefs::units;
@@ -84,6 +85,13 @@ fn alike(was: &Found, now: &Found) -> bool {
         (Found::Round(a), Found::Round(b)) => a.closed == b.closed && a.axis.dot(b.axis).abs() > 0.9999,
         _ => false,
     }
+}
+
+/// Both sizes with as many decimals as it takes to tell them apart.
+fn told_apart(got: f64, wanted: f64) -> [String; 2] {
+    let unit = units::current();
+    let spelled = |places| [got, wanted].map(|v| format!("{} {}", spell_to(unit.length(v), places), unit.id()));
+    (3..6).map(spelled).find(|[a, b]| a != b).unwrap_or_else(|| spelled(6))
 }
 
 /// What the build of a typed size has to show.
@@ -644,9 +652,8 @@ impl Viewport {
                 self.edge_len.spot = Some((pick, spot));
             }
             Some((_, size, _)) if own.is_none() && first.is_none() => {
-                let unit = units::current();
-                let why =
-                    tr!("viewport.edgeLen.off", got = unit.spell_length(size), wanted = unit.spell_length(edge.wanted));
+                let [got, wanted] = told_apart(size, edge.wanted);
+                let why = tr!("viewport.edgeLen.off", got = got, wanted = wanted);
                 self.len_take_back(check, why, cx);
             }
             _ => {
