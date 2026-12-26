@@ -46,17 +46,23 @@ if args[0] == "api":
         save()
         sys.exit(0)
     path = args[1]
-    if path.endswith("/jobs?per_page=100"):
+    if path.endswith("&per_page=1"):
+        print(st["newest"])
+    elif path.endswith("/jobs?per_page=100"):
         print(1 if now["signing"] else 0)
     elif path.endswith("/artifacts?per_page=100"):
+        if now.get("unlisted"):
+            st["look"] += 1
+            print('{"message": "Server Error"}')
+            fail("HTTP 502")
         for i, name in enumerate(st["artifacts"]):
             if name in now["made"] and name.lower().startswith("fundacad-2-experimental-"):
                 print(i, name)
         st["look"] += 1
     else:
         name = st["artifacts"][int(path.split("/")[-2])]
-        if name in st["breaks_once"]:
-            st["breaks_once"].remove(name)
+        if name in st["breaks"]:
+            st["breaks"].remove(name)
             fail("download failed")
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:
@@ -92,11 +98,11 @@ UNSIGNED = "fc2-android-unsigned"
 
 
 class Early(unittest.TestCase):
-    def run_script(self, passes, releases=None, breaks_once=(), code=0):
+    def run_script(self, passes, releases=None, breaks=(), code=0, newest=7):
         with tempfile.TemporaryDirectory() as tmp:
             state = os.path.join(tmp, "state.json")
             with open(state, "w", encoding="utf-8") as fh:
-                json.dump({"releases": releases or {}, "passes": passes, "look": 0, "tag_moves": 0, "breaks_once": list(breaks_once),
+                json.dump({"releases": releases or {}, "passes": passes, "look": 0, "tag_moves": 0, "breaks": list(breaks), "newest": newest,
                            "artifacts": [APK, ZIP, BUNDLE, UNSIGNED]}, fh)
             fake = os.path.join(tmp, "fake.py")
             with open(fake, "w", encoding="utf-8") as fh:
@@ -145,16 +151,27 @@ class Early(unittest.TestCase):
         self.assertEqual(st["releases"]["v2-early"]["assets"], [ZIP])
         self.assertEqual(st["tag_moves"], 0)
 
+\
     def test_a_download_that_never_goes_up_fails_the_job(self):
         st, out = self.run_script(
-            [{"made": [APK], "signing": True}], releases={"v2-early": {"assets": [ZIP]}}, breaks_once=[APK], code=1)
+            [{"made": [APK], "signing": True}], releases={"v2-early": {"assets": [ZIP]}}, breaks=[APK] * 5, code=1)
         self.assertEqual(st["releases"]["v2-early"]["assets"], [ZIP])
+        self.assertEqual(st["look"], 5)
 
-    def test_a_failed_download_is_tried_again(self):
-        st, out = self.run_script(
-            [{"made": [APK], "signing": False}, {"made": [APK], "signing": True}], breaks_once=[APK])
+    def test_a_failed_download_is_tried_again_after_the_last_build(self):
+        st, out = self.run_script([{"made": [APK], "signing": True}], breaks=[APK])
         self.assertEqual(st["releases"]["v2-early"]["assets"], [APK])
         self.assertIn("could not post", out)
+
+    def test_a_failed_listing_is_tried_again(self):
+        st, _ = self.run_script([{"made": [APK], "signing": True, "unlisted": True}, {"made": [APK], "signing": True}])
+        self.assertEqual(st["releases"]["v2-early"]["assets"], [APK])
+
+    def test_an_older_run_started_again_changes_nothing(self):
+        st, _ = self.run_script(
+            [{"made": [APK], "signing": True}], releases={"v2-early": {"assets": [ZIP]}}, newest=8)
+        self.assertEqual(st["releases"]["v2-early"]["assets"], [ZIP])
+        self.assertEqual(st["tag_moves"], 0)
 
 
 if __name__ == "__main__":

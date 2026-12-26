@@ -43,11 +43,21 @@ post() {
   gh release upload "$TAG" --repo "$R" --clobber "$work"/a/*
 }
 
+tries=0
 while :; do
-  # fc2-sign is listed once every build job has ended, so the pass that sees it is the last one.
-  built=$(gh api "repos/$R/actions/runs/$RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name == "fc2-sign")] | length' || echo 0)
+  # A re-run of an older push must not put its files back, and a running one hands over to the newer push.
+  if newest=$(gh api "repos/$R/actions/workflows/fc2-app.yml/runs?branch=dev&event=push&per_page=1" \
+    --jq '.workflow_runs[0].id') && [ "$newest" -gt "$RUN_ID" ]; then
+    echo "::notice::a newer push to dev has the $TAG release now"
+    exit 0
+  fi
+  # fc2-sign is listed once every build job has ended, so a pass that sees it has every file there will be.
+  built=$(gh api "repos/$R/actions/runs/$RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name == "fc2-sign")] | length') ||
+    built=0
+  listed=yes
   list=$(gh api "repos/$R/actions/runs/$RUN_ID/artifacts?per_page=100" \
-    --jq '.artifacts[] | select(.name | test("^(fundacad|FundaCAD)-2-experimental-")) | "\(.id) \(.name)"' || true)
+    --jq '.artifacts[] | select(.name | test("^(fundacad|FundaCAD)-2-experimental-")) | "\(.id) \(.name)"') ||
+    { listed=no list=; }
   missed=0
   while read -r id name; do
     if [ -z "$id" ] || [ -n "${posted[$id]:-}" ]; then continue; fi
@@ -59,11 +69,13 @@ while :; do
       echo "::warning::could not post $name"
     fi
   done <<< "$list"
-  [ "$built" != 1 ] || break
+  if [ "$built" = 1 ]; then
+    [ "$listed" = yes ] && [ "$missed" = 0 ] && break
+    tries=$((tries + 1))
+    if [ "$tries" = 5 ]; then
+      echo "::error::some downloads of this run are not on $TAG"
+      exit 1
+    fi
+  fi
   sleep "${INTERVAL:-45}"
 done
-
-if [ "$missed" != 0 ]; then
-  echo "::error::$missed downloads are not on $TAG"
-  exit 1
-fi

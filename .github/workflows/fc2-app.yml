@@ -757,9 +757,8 @@ jobs:
           if-no-files-found: error
           path: sigs/*.sig
 
-  # A failed fc2-sign still publishes the downloads, with no latest.json, as FundaCAD 1 does.
-  # Hands out each download of a dev run as soon as it is built, on a pre-release of its own. A newer push stops the
-  # one still running. packaging/fc2/early.sh, scripts/test_early_release.py runs it against a fake gh.
+  # Hands out each download of a dev run as soon as it is built, on a pre-release of its own:
+  # packaging/fc2/early.sh, scripts/test_early_release.py runs it against a fake gh.
   fc2-early:
     needs: fc2-version
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
@@ -769,9 +768,6 @@ jobs:
     permissions:
       contents: write
       actions: read
-    concurrency:
-      group: fc2-early
-      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -788,6 +784,7 @@ jobs:
           VERSION: ${{ needs.fc2-version.outputs.version }}
         run: bash packaging/fc2/early.sh
 
+  # A failed fc2-sign still publishes the downloads, with no latest.json, as FundaCAD 1 does.
   fc2-experimental:
     needs: [fc2-version, fc2-app, fc2-package, fc2-fplugins, fc2-flatpak, fc2-sign]
     if: >-
