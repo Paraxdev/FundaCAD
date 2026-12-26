@@ -311,6 +311,7 @@ fn an_extrude_let_go_with_no_depth_says_so_and_is_not_saved(app: &mut TestAppCon
     let mut hand = Hand::new();
     load(&v, cx, doc(&[]));
     let was = features(&v, cx);
+    let opened = cx.update(|_, cx| v.read(cx).doc().unwrap().clone());
     start(&v, cx, "extrude");
     let at = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(25.0, -16.0, 33.0)).unwrap());
     hand.tap(cx, at);
@@ -329,7 +330,7 @@ fn an_extrude_let_go_with_no_depth_says_so_and_is_not_saved(app: &mut TestAppCon
         cx.update(|_, cx| {
             let v = v.read(cx);
             let doc = v.doc_for_save().unwrap()["features"].clone();
-            assert_eq!(v.without_empty_depth().map(|d| &d["features"]), (doc == was).then_some(&doc));
+            assert_eq!(v.without_empty_depth(), (doc == was).then(|| opened.clone()));
             doc
         })
     };
@@ -371,6 +372,51 @@ fn an_extrude_let_go_with_no_depth_says_so_and_is_not_saved(app: &mut TestAppCon
     settled(&v, cx);
     let message = cx.update(|_, cx| v.read(cx).message.clone());
     assert!(message.is_some_and(|m| m.contains("must not be 0")), "accepted with no depth");
+}
+
+#[gpui::test]
+fn edits_beside_an_extrude_with_no_depth_are_saved(app: &mut TestAppContext) {
+    let Some((v, cx)) = crate::viewport::sketching::finger_tests::phone(app) else { return };
+    load(&v, cx, doc(&[]));
+    let mut kept = cx.update(|_, cx| v.read(cx).doc().unwrap().clone());
+    start(&v, cx, "extrude");
+    let at = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(25.0, -16.0, 33.0)).unwrap());
+    Hand::new().tap(cx, at);
+    settled(&v, cx);
+    let id = running(&v, cx).expect("the extrude").0;
+    let saved = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let v = v.read(cx);
+            (v.doc_for_save().unwrap().into_owned(), v.without_empty_depth(), v.doc().unwrap().clone())
+        })
+    };
+    let add = |cx: &mut VisualTestContext, step: Value| {
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                v.edit(
+                    move |d| {
+                        d.insert("parameters".into(), json!({"wall": "4"}));
+                        d["features"].as_array_mut().unwrap().push(step.clone());
+                        Ok(())
+                    },
+                    cx,
+                )
+            })
+        })
+        .unwrap();
+        settled(&v, cx);
+    };
+    let late = json!({"id": "late", "type": "box", "length": 5.0, "width": 5.0, "height": 5.0});
+    add(cx, late.clone());
+    kept.insert("parameters".into(), json!({"wall": "4"}));
+    kept["features"].as_array_mut().unwrap().push(late);
+    let (file, recovered, _) = saved(cx);
+    assert_eq!((&file, recovered.as_ref()), (&kept, Some(&kept)));
+
+    add(cx, json!({"id": "user", "type": "shell", "thickness": 1.0, "faces": [], "of": id}));
+    let (file, recovered, open) = saved(cx);
+    assert_eq!((&file, recovered), (&open, None), "a step that another names stays");
+    assert!(crate::tools::feature(&file, &id).is_some());
 }
 
 fn set(doc: &mut crate::tools::Doc, id: &str, distance: f64) {

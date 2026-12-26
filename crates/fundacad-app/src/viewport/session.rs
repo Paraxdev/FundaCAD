@@ -287,9 +287,17 @@ impl Viewport {
     }
 
     /// The document without the step the running tool added while that has no depth, which would not build on reopening.
-    pub fn without_empty_depth(&self) -> Option<&tools::Doc> {
-        let tool = self.tool.as_ref().filter(|_| self.zero_depth())?;
-        tools::feature(&tool.before, &tool.feature).is_none().then_some(&tool.before)
+    /// None too once another step refers to it, which would lose what it names.
+    pub fn without_empty_depth(&self) -> Option<tools::Doc> {
+        let (tool, doc) = (self.tool.as_ref().filter(|_| self.zero_depth())?, self.doc()?);
+        let gone = std::slice::from_ref(&tool.feature);
+        let added = tools::feature(&tool.before, &tool.feature).is_none();
+        if !added || !crate::timeline::deps::dependents(doc, gone).is_empty() {
+            return None;
+        }
+        let mut kept = tool.for_save(doc).unwrap_or_else(|| doc.clone());
+        crate::timeline::ops::delete(&mut kept, gone).ok()?;
+        Some(kept)
     }
 
     fn plain_depth(&self) -> Option<f64> {
