@@ -54,6 +54,19 @@ fn tidy(v: f64, scale: f64) -> f64 {
     }
 }
 
+/// `doc` with every sketch as its parameters say, since writing a parameter only reaches the features it drives.
+fn carried_out(doc: &mut Doc) {
+    // `recompute` writes the table anew and leaves out a parameter that has no definition.
+    let defined = |name: &String| doc.get("paramDefs").is_some_and(|d| d.get(name).is_some());
+    let mut loose = doc.get("parameters").and_then(Value::as_object).cloned().unwrap_or_default();
+    loose.retain(|name, _| !defined(name));
+    fundacad_core::params::edit::recompute(doc);
+    if let Some(now) = doc.get_mut("parameters").and_then(Value::as_object_mut) {
+        now.extend(loose);
+    }
+    solve::resolve_sketches(doc);
+}
+
 struct Ask<'a> {
     doc: &'a Doc,
     /// The parameter chosen for each expression, by target.
@@ -155,6 +168,9 @@ impl Ask<'_> {
         self.settle(&mut grip)?;
         let mut doc = self.doc.clone();
         grip.apply(&mut doc, value)?;
+        if grip.driver.param().is_some() {
+            carried_out(&mut doc);
+        }
         Ok(Plan { doc, moves, feature: grip.feature })
     }
 
@@ -273,7 +289,7 @@ impl Ask<'_> {
                 let mut grip = sized(sketch, driver, start);
                 self.settle(&mut grip)?;
                 grip.apply(&mut doc, if halved { value / 2.0 } else { value })?;
-                solve::resolve_sketches(&mut doc);
+                carried_out(&mut doc);
             }
             None => {
                 let mut ed = Editor::open(self.doc, sketch).ok_or("the sketch is gone".to_string())?;

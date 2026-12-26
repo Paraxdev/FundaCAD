@@ -498,3 +498,36 @@ fn the_box_closes_when_something_else_changes_the_selection(app: &mut TestAppCon
     b.keys("7");
     assert_eq!(b.act(|v, _| v.len_readout().map(|r| r.text)), Some("7|".into()), "a new box, not the digits before");
 }
+
+#[gpui::test]
+fn a_sketch_dimension_driven_by_a_parameter_takes_a_size(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, json!([])) else { return };
+    let mm = |v: f64| json!({"expr": v.to_string(), "unit": "mm", "value": v});
+    let rule = json!({"kind": "constraint", "sketch": "sk", "constraint": "c1"});
+    for (expr, w, name, want) in
+        [("30", 7.0, "d1", 40.0), ("w", 30.0, "w", 40.0), ("w / 2 + 3", 54.0, "w", 74.0), ("w + k", 28.0, "k", 12.0)]
+    {
+        let defs = json!({"w": mm(w), "k": mm(2.0),
+            "d1": {"expr": expr, "unit": "mm", "value": 30.0, "target": rule}});
+        let mut f = plate();
+        f[0]["constraints"] = json!([{"type": "distance", "id": "c1", "line": "r1~0", "value": 30}]);
+        with_params(&mut b, json!({"w": w, "k": 2.0, "d1": 30.0}), defs, f);
+        b.click_edge(straight(Vec3::X));
+        b.keys("4 0 enter");
+        if expr == "w + k" {
+            assert!(b.act(|v, _| v.len_open()), "it asks first");
+            b.act(|v, cx| v.choose_free("d1", "k", cx));
+        }
+        b.built();
+        assert_eq!((b.said(), b.problem()), (None, None), "{expr}");
+        assert!((b.size() - 40.0).abs() < 1e-3, "{expr}: {}", b.size());
+        let doc = b.doc();
+        assert!((doc["parameters"][name].as_f64().unwrap() - want).abs() < 1e-9, "{expr}: {}", doc["parameters"]);
+        assert_eq!(doc["parameters"]["d1"].as_f64(), Some(40.0), "{expr}");
+        if expr != "30" {
+            assert_eq!(doc["paramDefs"]["d1"]["expr"], expr, "the expression stays");
+        }
+        assert!(b.far_end().iter().any(|p| (p.x - 17.0).abs() < 1e-3), "{expr}: {:?}", b.far_end());
+        b.act(|v, cx| v.set_selection(vec![], cx));
+    }
+}
