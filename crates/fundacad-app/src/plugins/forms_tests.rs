@@ -219,6 +219,36 @@ fn an_optional_target_never_leaves_the_form_short_and_a_hint_names_what_to_pick(
     assert!(k.form.unwrap().needs_body(), "optional bodies still need one to act on");
 }
 
+#[test]
+fn a_form_that_stands_alone_starts_with_nothing_picked_and_takes_one_picked_face() {
+    let form = |form: &str, max: u32| {
+        let json = format!(
+            r#"{{"type": "column", "id": "n", "label": "n", "form": {form}, "children": [
+            {{"type": "target", "id": "c7", "label": "x", "field": "face", "pick": "faces", "min": 0, "max": {max}}}]}}"#
+        );
+        let (tree, meta) = super::parse(&json)?;
+        build("thing", tree, meta, Strings::default())
+    };
+    let picks = vec![face("b1", 1.5), face("b1", 4.)];
+    let sel = Selection { picks: picks.clone() };
+    let one = form(r#"{"standsAlone": true}"#, 1).unwrap().form.unwrap();
+    assert!(!one.needs_body());
+    let s = one.start(&Selection::default());
+    assert!(s.need.is_empty() && s.feature.get("face").is_none(), "{s:?}");
+    let s = one.start(&sel);
+    assert!(s.need.is_empty());
+    assert_eq!(s.feature["face"], picks[0].selector().unwrap());
+    let many = form(r#"{"standsAlone": true}"#, 8).unwrap().form.unwrap().start(&sel);
+    assert_eq!(many.feature["face"], json!([picks[0].selector().unwrap(), picks[1].selector().unwrap()]));
+    let plain = form("{}", 1).unwrap().form.unwrap();
+    assert!(plain.needs_body());
+    assert_eq!(plain.start(&Selection::default()).need.len(), 1, "without the key it asks for its face");
+    let json = r#"{"type": "column", "id": "n", "label": "n", "form": {"standsAlone": true}, "children": [
+        {"type": "target", "id": "c8", "label": "x", "field": "face", "pick": "faces"}]}"#;
+    let (tree, meta) = super::parse(json).unwrap();
+    assert!(build("thing", tree, meta, Strings::default()).is_err(), "it needs a face to build");
+}
+
 fn organic_form() -> FeatureKind {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.Organic");
     let json = std::fs::read_to_string(dir.join("ui/organic.json")).unwrap();
@@ -242,7 +272,13 @@ fn the_organic_form_repeats_nine_rows_for_every_node_with_the_geometrys_rules() 
     let f = f.as_object().unwrap();
     let rows = form.more(f);
     assert_eq!(rows.len(), 27);
-    assert_eq!((rows[0].0.as_str(), rows[0].1.as_str(), rows[0].2), ("nodes.n1.x", "n1 X", Kind::Length));
+    assert_eq!((rows[0].0.as_str(), rows[0].1.as_str(), rows[0].2), ("nodes.n1.x", "Node 1 X", Kind::Length));
+    assert_eq!((rows[12].0.as_str(), rows[12].1.as_str()), ("nodes.n7.sx", "Node 2 Radius X"));
+    assert_eq!(
+        (rows[26].0.as_str(), rows[26].1.as_str()),
+        ("nodes.n2.rz", "Node 5 Turn Z"),
+        "the place counts every item"
+    );
     assert!(rows.iter().all(|r| !r.0.starts_with("nodes.a.b")));
     assert!(form.more(&Map::new()).is_empty());
     assert_eq!(form.rule("blend"), Rule { at_least: Some(0.), ..Rule::default() });
@@ -297,7 +333,7 @@ fn the_organic_form_refuses_ok_with_no_node_or_a_flat_one() {
     assert_eq!(short(json!({"type": "organic", "nodes": []})).as_deref(), Some("Add at least one node"));
     let n = |sx: serde_json::Value| json!({"type": "organic", "nodes": [{"id": "n1", "x": 0, "y": 0, "z": 0, "sx": sx, "sy": 2, "sz": 2}]});
     let flat = short(n(json!(0))).expect("a radius of 0 is refused");
-    assert!(flat.contains("n1 Radius X"), "{flat}");
+    assert!(flat.contains("Node 1 Radius X"), "{flat}");
     assert!(short(n(json!(-1))).is_some());
     assert_eq!(short(n(json!(3))), None);
     assert_eq!(short(n(json!("r * 2"))), None, "a bound radius is the engine's to judge");

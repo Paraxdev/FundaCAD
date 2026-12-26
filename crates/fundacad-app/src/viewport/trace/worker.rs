@@ -1,14 +1,22 @@
-//! The thread that owns the tracer, after FundaCAD 1's frames/tracer.rs: made within CREATE_LIMIT, traced in
+//! The thread that owns the tracer, after FundaCAD 1's frames/tracer.rs: made by `start`, traced in
 //! TRACE_BUDGET slices, a panic or GPU fault caught and reported, let go after IDLE_DISPOSE_MS out of the mode.
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod tests;
 
 use super::avail::{self, Avail};
 use super::feed;
 use super::prefs::{TracePrefs, TracerPref};
+use super::start::{self, Fail, Made, Make, Start, Step};
 use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
 use crate::viewport::scene::Body;
-use fundacad_tracer::{Bloom, Camera, Denoiser, Look, Quality, Refusal, Tracer, TracerOptions, Tuning};
+use fundacad_core::qos;
+use fundacad_tracer::{
+    Bloom, Camera, Denoiser, Look, Quality, Refusal, Sampling, Tracer, TracerOptions, Tuning, CPU_WARM_LIMIT,
+};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -22,11 +30,16 @@ const MOVING_BUDGET: Duration = Duration::from_millis(4);
 const MOVING_FOR: Duration = Duration::from_millis(100);
 /// Between slices, so the GPU is never held flat out and the viewport's own frames get through.
 const SLICE_GAP: Duration = Duration::from_millis(4);
-pub const CREATE_LIMIT: Duration = Duration::from_secs(60);
-/// FundaCAD 1's probeNative gives up after 8 s, so a stuck driver greys the mode for no longer.
-const PROBE_LIMIT: Duration = Duration::from_secs(8);
-/// The software adapter compiles the kernels on the CPU, which takes half a minute on a fast machine.
+#[cfg(test)]
+const CREATE_LIMIT: Duration = Duration::from_secs(60);
+/// FundaCAD 1's probeNative gave up after 8 s, which is when the mode says that the driver is late.
+const LATE_AFTER: Duration = Duration::from_secs(8);
+/// A driver that hung for this long under Auto gets the software adapter beside it.
+const STAND_IN_AFTER: Duration = Duration::from_secs(60);
+/// A software tracer's first sample, once its kernels are compiled.
 const CPU_LIMIT: Duration = Duration::from_secs(120);
+/// How often a tracer on its way is looked for.
+const START_POLL: Duration = Duration::from_millis(20);
 const DENOISE_POLL: Duration = Duration::from_millis(16);
 /// A Save picture's slice, longer than the view's as nothing waits on its frames.
 const PICTURE_SLICE: Duration = Duration::from_millis(40);
@@ -40,12 +53,37 @@ pub enum Run {
     Off,
 }
 
+/// What of the view's values keeps the samples, beside their count and the time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Denoising {
+    pub quality: Quality,
+    pub tuning: Tuning,
+    pub sampling: Sampling,
+    /// The sample the denoise starts at while more come, 0 to wait for the last.
+    pub start: u32,
+}
+
+impl Denoising {
+    pub fn of(l: &super::limits::Limits) -> Self {
+        Denoising { quality: l.denoise.quality(), tuning: l.tuning(), sampling: l.sampling(), start: l.denoise_start }
+    }
+
+    fn give(&self, t: &mut Tracer) {
+        t.set_denoise(self.quality);
+        t.set_denoise_tuning(self.tuning);
+        t.set_sampling(self.sampling);
+        t.set_early_denoise(self.start);
+    }
+}
+
 pub enum Cmd {
     Bodies(Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>),
     Camera(Camera),
     Look(Look),
     Room(feed::Lighting),
-    Denoise(Quality, Tuning),
+    Denoise(Denoising),
+    /// Seconds after which a still view settles with the samples it has, 0 for none.
+    TimeLimit(u32),
     Bloom(Option<Bloom>),
     /// The samples a still view settles at, kept with the samples so far.
     Cap(u32),
@@ -55,6 +93,8 @@ pub enum Cmd {
     Mark(u64),
     /// Lets the tracer go and probes again where the new choice runs.
     Tracer(TracerPref),
+    /// Starts again after a refusal that can be tried again.
+    Retry,
     /// Render's Save picture, traced beside the view and denoised once at the end.
     Picture(super::picture::Request),
     CancelPicture(u64),
@@ -77,12 +117,16 @@ pub struct Frame {
 pub struct Status {
     pub denoiser: Option<Denoiser>,
     pub denoise_error: Option<String>,
+    /// The view's last sample is in and its denoise runs.
+    pub denoising: bool,
     pub fault: Option<String>,
     pub faults: u32,
     pub adapter: String,
     pub cpu: bool,
     /// The largest buffer the tracer binds, 0 before one was made.
     pub buffer_limit: u64,
+    /// The tracer's `Tracer::kernels`, none before it opened.
+    pub kernels: [bool; fundacad_tracer::KERNELS],
 }
 
 #[derive(Default)]
@@ -125,6 +169,15 @@ pub fn set_pref(p: TracerPref) {
     let was = PREF.lock().unwrap_or_else(|e| e.into_inner()).replace(p);
     if was != Some(p) {
         worker().send(Cmd::Tracer(p));
+    } else {
+        retry();
+    }
+}
+
+/// Starts the tracer again once it stopped or was refused for a reason that may be gone.
+pub fn retry() {
+    if avail::claim_retry() {
+        worker().send(Cmd::Retry);
     }
 }
 
@@ -146,84 +199,73 @@ pub fn worker() -> &'static Worker {
     })
 }
 
-/// `f` on its own thread, given up on after `limit`.
-fn within<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Refusal> {
-    let (tx, rx) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("tracer start".into())
-        .spawn(move || {
-            let _ = tx.send(f());
-        })
-        .map_err(|e| Refusal::Device(format!("no thread to start the tracer on ({e})")))?;
-    rx.recv_timeout(limit).map_err(|e| match e {
+/// A tracer on the GPU, given up on after `limit`.
+/// FUNDACAD_TRACER=software keeps the BVH path on a ray query adapter, off refuses, both for measuring.
+pub(crate) fn create(limit: Duration) -> Result<Tracer, Refusal> {
+    start::launch(|| make(false))?.recv_timeout(limit).map_err(|e| match e {
         RecvTimeoutError::Timeout => {
             Refusal::Device(format!("the graphics driver did not make a device within {} s", limit.as_secs()))
         }
         RecvTimeoutError::Disconnected => Refusal::Device("the tracer panicked while starting".into()),
-    })
+    })?
 }
 
-/// Whether each attempt for `pref` is on the software adapter, in order; a later one runs when the one before
-/// is refused.
-pub fn attempts(pref: TracerPref) -> &'static [bool] {
-    match pref {
-        TracerPref::Auto => &[false, true],
-        TracerPref::Gpu => &[false],
-        TracerPref::Cpu => &[true],
-    }
-}
-
-/// Why every attempt was refused: the GPU's reason, unless it only found software graphics and the software
-/// adapter then failed too.
-pub fn reason(refusals: Vec<Refusal>) -> Refusal {
-    let mut it = refusals.into_iter();
-    match (it.next(), it.last()) {
-        (Some(Refusal::Cpu { .. }), Some(last)) => last,
-        (Some(first), _) => first,
-        (None, _) => Refusal::NoAdapter,
-    }
-}
-
-/// FUNDACAD_TRACER=software keeps the BVH path on a ray query adapter, off refuses, both for measuring.
-pub(crate) fn create(limit: Duration, pref: TracerPref) -> Result<Tracer, Refusal> {
+fn make(cpu: bool) -> Result<Tracer, Refusal> {
     let mode = std::env::var("FUNDACAD_TRACER").unwrap_or_default();
     if mode == "off" {
         return Err(Refusal::Device("the native tracer is off (FUNDACAD_TRACER=off)".into()));
     }
-    let mut refusals = Vec::new();
-    for &cpu in attempts(pref) {
-        let opts = TracerOptions { software: mode == "software", cpu, ..Default::default() };
-        let limit = if cpu { limit.max(CPU_LIMIT) } else { limit };
-        match within(limit, move || Tracer::new(opts)).unwrap_or_else(Err) {
-            Ok(t) => return Ok(t),
-            Err(e) => {
-                log::info!("tracer: {} refused, {e}", if cpu { "software adapter" } else { "GPU" });
-                refusals.push(e);
-            }
-        }
+    Tracer::new(TracerOptions { software: mode == "software", cpu, ..Default::default() })
+}
+
+/// An attempt of `Start`. WARP compiles the kernels for minutes at their first dispatch, so a software tracer comes
+/// out of it with its kernels run and its self check passed.
+fn make_ready(cpu: bool) -> Result<Tracer, Fail> {
+    let mut t = make(cpu).map_err(Fail::Refused)?;
+    if t.on_cpu() {
+        log::info!("tracer: the kernels compile on {}", t.adapter());
+        warm(&mut t)?;
+        self_check(&mut t).map_err(|why| Fail::Refused(Refusal::SelfCheck(why)))?;
     }
-    Err(reason(refusals))
+    Ok(t)
 }
 
-/// A software tracer for Auto once the GPU failed its self check.
-fn cpu_after_self_check(pref: TracerPref, t: &Tracer) -> bool {
-    pref == TracerPref::Auto && !t.on_cpu()
+fn warm(t: &mut Tracer) -> Result<(), Fail> {
+    let took = t.warm_up(CPU_WARM_LIMIT).map_err(|e| {
+        let minutes = CPU_WARM_LIMIT.as_secs() / 60;
+        Fail::WarmUp(format!("the software adapter did not compile the kernels within {minutes} minutes, {e}"))
+    })?;
+    log::info!("tracer: the software adapter compiled its kernels in {:.0} s", took.as_secs_f64());
+    Ok(())
 }
 
-fn refused(r: &Refusal) -> Avail {
-    Avail::Refused { class: r.class(), storage: r.storage_buffers(), text: r.to_string() }
+/// Traced on `t` itself, which needs no second device. A software tracer's pass is remembered for its adapter,
+/// driver, kernels and this build.
+fn self_check(t: &mut Tracer) -> Result<(), String> {
+    let remembered = t.on_cpu().then(|| super::checked::key(t));
+    if remembered.as_deref().is_some_and(super::checked::passed) {
+        log::info!("tracer: the self check passed before on {}", t.adapter());
+        return Ok(());
+    }
+    let c = t.self_check_here()?;
+    if !c.passed {
+        return Err(format!("the self check drew {:.1} off where {:.1} is allowed", c.diff, c.threshold));
+    }
+    if let Some(key) = &remembered {
+        super::checked::remember(key);
+    }
+    Ok(())
 }
 
-#[derive(Default)]
 struct Wanted {
     bodies: Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>,
     camera: Option<Camera>,
     look: Option<Look>,
     room: feed::Lighting,
-    denoise: Quality,
-    tuning: Tuning,
+    denoise: Denoising,
     bloom: Option<Bloom>,
     cap: u32,
+    time_limit: u32,
     size: (u32, u32),
 }
 
@@ -234,6 +276,8 @@ struct Loop {
     spare: Option<Tracer>,
     wanted: Wanted,
     running: bool,
+    /// The time this restart has traced for, against the time limit.
+    spent: Duration,
     /// A command came since the last slice, so a settled picture is resolved again.
     poked: bool,
     mark: u64,
@@ -241,7 +285,13 @@ struct Loop {
     off_since: Option<Instant>,
     trace_since: Option<Instant>,
     checked: bool,
-    published: Option<(u32, bool, u64, u64)>,
+    /// `tracer` or `spare` came ready from the software adapter, its self check passed.
+    from_cpu: bool,
+    start: Start<Tracer>,
+    /// No tracer or choice yet, so a refusal only greys the mode.
+    quiet: bool,
+    /// The samples, denoised, settled, generation and mark of the frame sent last.
+    published: Option<(u32, bool, bool, u64, u64)>,
     seq: u64,
     faults: u32,
     prof: Option<super::prof::WorkerProf>,
@@ -269,49 +319,42 @@ struct Taking {
     p: fundacad_tracer::Picture,
     best: u32,
     stalled: u32,
+    started: Instant,
+    time_limit: u32,
 }
 
-fn run(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
-    let s = shared.clone();
-    if let Err(p) = catch_unwind(AssertUnwindSafe(|| serve(rx, s, pref))) {
-        log::warn!("tracer thread panicked: {}", panic_text(p.as_ref()));
-        *shared.frame.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        avail::set(Avail::Fault);
+/// Whether `spent` used up a limit of `seconds`, 0 for none.
+pub fn out_of_time(spent: Duration, seconds: u32) -> bool {
+    seconds > 0 && spent >= Duration::from_secs(seconds.into())
+}
+
+/// A view out of time ends at the samples it has. Note: the tracer drops a finished picture once its cap goes above
+/// the samples taken, so the cap may not go up and come down again.
+fn cap_in_time(w: &Wanted, spent: Duration, samples: u32) -> u32 {
+    if samples > 0 && out_of_time(spent, w.time_limit) {
+        samples.min(w.cap)
+    } else {
+        w.cap
     }
 }
 
-fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
+fn run(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
+    qos::set(qos::Class::Waited);
     if let Some(dir) = crate::settings::user_dir().map(|d| fundacad_tracer::oidn::dir_in(&d)).filter(|d| d.is_dir()) {
         if let Err(e) = fundacad_tracer::oidn::load(&dir) {
             log::warn!("tracer: Open Image Denoise did not load: {e}");
         }
     }
-    let mut l = Loop {
-        shared,
-        tracer: None,
-        spare: None,
-        wanted: Wanted { cap: super::state::CAP, ..Default::default() },
-        running: false,
-        poked: false,
-        mark: 0,
-        traced_mark: 0,
-        off_since: None,
-        trace_since: None,
-        checked: false,
-        published: None,
-        seq: 0,
-        faults: 0,
-        prof: super::prof::on().then(super::prof::WorkerProf::new),
-        moved_at: None,
-        pref,
-        reprobe: true,
-        probed: None,
-        use_cpu: false,
-        gpu_fails: 0,
-        picture_wanted: None,
-        picture: None,
-        deferred: false,
-    };
+    let mut l = Loop::new(shared, pref);
+    while let Err(p) = catch_unwind(AssertUnwindSafe(|| serve(&rx, &mut l))) {
+        log::warn!("tracer thread panicked: {}", panic_text(p.as_ref()));
+        (l.tracer, l.spare) = (None, None);
+        l.clear_frame();
+        avail::set(Avail::Fault);
+    }
+}
+
+fn serve(rx: &Receiver<Cmd>, l: &mut Loop) {
     loop {
         if std::mem::take(&mut l.reprobe) {
             let mut cmds = Vec::new();
@@ -319,13 +362,7 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
             cmds.into_iter().for_each(|c| l.take(c));
             if l.probed != Some(l.pref) {
                 l.probed = Some(l.pref);
-                if let Err(p) = catch_unwind(AssertUnwindSafe(|| l.probe())) {
-                    l.tracer = None;
-                    l.spare = None;
-                    let r = Refusal::Device(format!("the tracer panicked while starting: {}", panic_text(p.as_ref())));
-                    log::warn!("tracer: {r}");
-                    avail::set(refused(&r));
-                }
+                l.probe();
             }
             continue;
         }
@@ -344,14 +381,19 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
             for c in cmds {
                 l.take(c);
             }
-            if avail::get() != Avail::Ready {
-                l.tracer = None;
-                l.spare = None;
-                l.abandon_picture();
+            if l.reprobe {
                 return;
             }
-            if !l.reprobe {
-                l.step();
+            l.step_start();
+            let now = avail::get();
+            if now == Avail::Ready {
+                return l.step();
+            }
+            l.tracer = None;
+            l.spare = None;
+            // A picture asked for while the tracer starts waits for it.
+            if !now.starting() || l.picture.is_some() {
+                l.abandon_picture();
             }
         }));
         if let Err(p) = stepped {
@@ -368,8 +410,58 @@ fn flatten(c: Cmd, into: &mut Vec<Cmd>) {
 }
 
 impl Loop {
+    fn new(shared: Arc<Shared>, pref: TracerPref) -> Self {
+        Self::making(shared, pref, Arc::new(make_ready))
+    }
+
+    fn making(shared: Arc<Shared>, pref: TracerPref, make: Make<Tracer>) -> Self {
+        Loop {
+            shared,
+            tracer: None,
+            spare: None,
+            wanted: Wanted {
+                bodies: Vec::new(),
+                camera: None,
+                look: None,
+                room: Default::default(),
+                denoise: Denoising::of(&super::limits::DEFAULT),
+                bloom: None,
+                cap: super::state::CAP,
+                time_limit: 0,
+                size: (0, 0),
+            },
+            spent: Duration::ZERO,
+            running: false,
+            poked: false,
+            mark: 0,
+            traced_mark: 0,
+            off_since: None,
+            trace_since: None,
+            checked: false,
+            from_cpu: false,
+            start: Start::new(make, start::Limits { late: LATE_AFTER, stand_in: STAND_IN_AFTER }),
+            quiet: true,
+            published: None,
+            seq: 0,
+            faults: 0,
+            prof: super::prof::on().then(super::prof::WorkerProf::new),
+            moved_at: None,
+            pref,
+            reprobe: true,
+            probed: None,
+            use_cpu: false,
+            gpu_fails: 0,
+            picture_wanted: None,
+            picture: None,
+            deferred: false,
+        }
+    }
+
     /// Until the next command, or until a moving view comes to rest so it traces at full quality again at once.
     fn wait(&self) -> Duration {
+        if self.start.waiting() && self.tracer.is_none() {
+            return START_POLL;
+        }
         if self.busy() {
             return Duration::ZERO;
         }
@@ -387,7 +479,7 @@ impl Loop {
     fn settled(&self, t: &Tracer) -> bool {
         t.done()
             && !t.denoising()
-            && (t.denoised() || self.wanted.denoise == Quality::Off || t.denoise_error().is_some())
+            && (t.denoised() || self.wanted.denoise.quality == Quality::Off || t.denoise_error().is_some())
     }
 
     fn take(&mut self, c: Cmd) {
@@ -428,12 +520,16 @@ impl Loop {
                     }
                 }
             }
-            Cmd::Denoise(q, tuning) => {
-                self.wanted.denoise = q;
-                self.wanted.tuning = tuning;
+            Cmd::Denoise(d) => {
+                self.wanted.denoise = d;
                 if let Some(t) = t {
-                    t.set_denoise(q);
-                    t.set_denoise_tuning(tuning);
+                    d.give(t);
+                }
+            }
+            Cmd::TimeLimit(s) => {
+                self.wanted.time_limit = s;
+                if let Some(t) = t {
+                    t.set_cap(cap_in_time(&self.wanted, self.spent, t.samples()));
                 }
             }
             Cmd::Bloom(b) => {
@@ -447,7 +543,7 @@ impl Loop {
             Cmd::Cap(c) => {
                 self.wanted.cap = c;
                 if let Some(t) = t {
-                    t.set_cap(c);
+                    t.set_cap(cap_in_time(&self.wanted, self.spent, t.samples()));
                 }
             }
             Cmd::Size(w, h) => self.wanted.size = (w.max(1), h.max(1)),
@@ -467,7 +563,13 @@ impl Loop {
                 if p != self.pref {
                     self.pref = p;
                     self.reprobe = true;
+                    self.quiet = false;
                 }
+            }
+            Cmd::Retry => {
+                self.probed = None;
+                self.reprobe = true;
+                self.quiet = false;
             }
             Cmd::Picture(r) => {
                 self.picture = None;
@@ -478,7 +580,7 @@ impl Loop {
         }
     }
 
-    /// Makes the spare tracer where the choice runs. The mode stays up through a probe that follows a working one,
+    /// Starts a tracer where the choice runs. The mode stays up through a probe that follows a working one,
     /// so changing the choice while tracing does not drop to Realtime unless the new choice is refused.
     fn probe(&mut self) {
         self.tracer = None;
@@ -488,26 +590,70 @@ impl Loop {
         self.gpu_fails = 0;
         self.faults = 0;
         self.published = None;
-        *self.shared.frame.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        self.clear_frame();
         if avail::get() != Avail::Ready {
             avail::set(Avail::Probing);
         }
-        match create(PROBE_LIMIT, self.pref) {
-            Ok(t) => {
-                self.note_adapter(&t);
-                // The software adapter compiles the kernels at their first dispatch, so the check runs here, where
-                // the mode still reads as probing, and the first trace starts at once.
-                let t = if t.on_cpu() { self.check(t) } else { Some(t) };
-                if let Some(t) = t {
-                    self.spare = Some(t);
-                    avail::set(Avail::Ready);
+        self.start.begin(self.pref);
+    }
+
+    fn step_start(&mut self) {
+        // A picture under way keeps its tracer to the end.
+        if self.tracer.is_some() && (self.picture.is_some() || self.picture_wanted.is_some()) {
+            return;
+        }
+        match self.start.poll(Instant::now()) {
+            Step::Idle => {}
+            // A tracer remade while the mode is up keeps it up until its start takes long.
+            Step::Wait(Avail::Probing) if avail::get() == Avail::Ready => {}
+            Step::Wait(a) => {
+                if avail::get() != a {
+                    if a == Avail::Late {
+                        log::warn!("tracer: the graphics driver made no device yet, still waiting");
+                    }
+                    avail::set(a);
                 }
             }
-            Err(e) => {
-                log::warn!("tracer: none, {e}");
-                avail::set(refused(&e));
-            }
+            Step::Made(t, made) => self.made(t, made),
+            Step::Failed(f) => self.refuse(f),
         }
+    }
+
+    fn made(&mut self, mut t: Tracer, made: Made) {
+        if self.tracer.is_some() || self.spare.is_some() {
+            // The stand in goes only once the GPU draws right.
+            if let Err(why) = self_check(&mut t) {
+                log::warn!("tracer: self check failed on the GPU, {why}, staying on the CPU");
+                self.gpu_fails += 1;
+                self.use_cpu = true;
+                return;
+            }
+            self.checked = true;
+        }
+        self.note_adapter(&t);
+        self.from_cpu = made == Made::Cpu;
+        self.tracer = None;
+        self.spare = Some(t);
+        self.trace_since = None;
+        self.published = None;
+        self.faults = 0;
+        self.quiet = false;
+        avail::set(Avail::Ready);
+    }
+
+    fn refuse(&mut self, f: Fail) {
+        let why = f.text();
+        log::warn!("tracer: none, {why}");
+        let a = f.avail();
+        let told = matches!(a, Avail::Refused { class: Some("warmup" | "selfcheck"), .. });
+        avail::set(a);
+        if told || !self.quiet {
+            avail::notice(crate::i18n::t_with("render.trace.couldNotStart", &[("reason", why.into())]));
+        }
+    }
+
+    fn clear_frame(&self) {
+        *self.shared.frame.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
 
     fn status(&self, f: impl FnOnce(&mut Status)) {
@@ -524,13 +670,13 @@ impl Loop {
                 self.off_since = None;
                 let retry = self.use_cpu && self.gpu_fails < 2;
                 let on_cpu = self.tracer.as_ref().or(self.spare.as_ref()).is_some_and(Tracer::on_cpu);
-                // A new software tracer would compile its kernels again for half a minute, so it is kept.
+                // A new software tracer would compile its kernels again for minutes, so it is kept.
                 if on_cpu && !retry {
                     return;
                 }
                 self.tracer = None;
                 self.spare = None;
-                *self.shared.frame.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                self.clear_frame();
                 if retry {
                     self.use_cpu = false;
                     self.checked = false;
@@ -546,6 +692,10 @@ impl Loop {
         // The samples taken while moving are cheaper, so a view that came to rest traces again even when they settled.
         let rested = t.moving() && !moving;
         t.set_moving(moving);
+        if rested || self.traced_mark != self.mark {
+            self.spent = Duration::ZERO;
+        }
+        t.set_cap(cap_in_time(&self.wanted, self.spent, t.samples()));
         let poked = std::mem::take(&mut self.poked) || rested;
         if !poked && self.traced_mark == self.mark {
             let t = self.tracer.as_mut().expect("opened above");
@@ -555,7 +705,9 @@ impl Loop {
                     std::thread::sleep(DENOISE_POLL);
                     return;
                 }
-            } else if self.published.is_some() && self.settled(self.tracer.as_ref().expect("opened above")) {
+            } else if self.published.is_some_and(|(_, _, settled, ..)| settled)
+                && self.settled(self.tracer.as_ref().expect("opened above"))
+            {
                 return;
             }
         }
@@ -568,12 +720,21 @@ impl Loop {
                 p.marked(self.mark);
             }
         }
-        let started = *self.trace_since.get_or_insert_with(Instant::now);
+        let mut started = *self.trace_since.get_or_insert_with(Instant::now);
         let advancing = Instant::now();
         let budget = if moving { MOVING_BUDGET } else { TRACE_BUDGET };
         let out = catch_unwind(AssertUnwindSafe(|| t.advance(w, h, budget)));
+        let took = advancing.elapsed();
+        // The first scene that needs a kernel waits for it to be built, which is neither a stuck GPU nor time traced.
+        let built = t.take_build_time();
+        if !built.is_zero() {
+            log::info!("tracer: a trace kernel was built in {:.1} s", built.as_secs_f64());
+            started += built;
+            self.trace_since = Some(started);
+        }
+        self.spent += took.saturating_sub(built) + SLICE_GAP;
         if let Some(p) = self.prof.as_mut() {
-            p.advanced(advancing.elapsed());
+            p.advanced(took);
             p.tick((w, h));
         }
         let fault = match &out {
@@ -591,8 +752,10 @@ impl Loop {
         }
         let (samples, denoised) = (t.samples(), t.denoised());
         let (by, error) = (t.denoised_by(), t.denoise_error().map(str::to_string));
-        let key = (samples, denoised, t.generation(), self.traced_mark);
+        let (generation, denoising, kernels) = (t.generation(), t.done() && t.denoising(), t.kernels());
         let settled = self.settled(self.tracer.as_ref().expect("opened above"));
+        // A view settles without a new sample when its time runs out or its count is lowered.
+        let key = (samples, denoised, settled, generation, self.traced_mark);
         if let Some(pixels) = out.filter(|p| self.published != Some(key) && super::feed::every_pixel_sampled(p, w, h)) {
             self.published = Some(key);
             self.seq += 1;
@@ -606,6 +769,8 @@ impl Loop {
         self.status(|s| {
             s.denoiser = by.or(s.denoiser);
             s.denoise_error = error;
+            s.denoising = denoising;
+            s.kernels = kernels;
         });
         if self.busy() {
             std::thread::sleep(SLICE_GAP);
@@ -631,6 +796,8 @@ impl Loop {
             if let Some(t) = self.tracer.as_mut() {
                 send_bodies(t, &self.wanted.bodies);
                 t.set_environment(Some(feed::environment_of(self.wanted.room)));
+                t.set_cap(self.wanted.cap);
+                self.spent = Duration::ZERO;
             }
         }
     }
@@ -663,17 +830,29 @@ impl Loop {
         use super::picture::{stall_slices, stalled_after, Phase, Shot};
         if let Some(r) = self.picture_wanted.take().filter(|r| !self.cancelled(r.id)) {
             if self.tracer.is_none() && !self.open() {
+                if self.start.waiting() {
+                    self.picture_wanted = Some(r);
+                    return false;
+                }
                 let why = avail::block_text().unwrap_or_else(|| "the native tracer did not start".into());
                 self.fail_picture(r.id, why);
                 return false;
             }
             let t = self.tracer.as_mut().expect("opened above");
-            // Note: FundaCAD 1 cleans pictures with the large weights whatever the view's Denoise is; the tracer's
-            // tuning, which begin_picture copies, carries the denoiser chosen in Preferences.
-            match t.begin_picture(r.width, r.height, r.samples, Quality::High) {
-                Ok(p) => {
+            let l = r.limits;
+            match t.begin_picture(r.width, r.height, l.sample_cap, l.denoise.quality()) {
+                Ok(mut p) => {
+                    let look = feed::traced_look(self.wanted.look.unwrap_or_default(), &l);
+                    p.configure(look, l.tuning(), l.sampling());
                     self.publish_picture(r.id, Phase::Tracing { samples: 0, total: p.total() });
-                    self.picture = Some(Taking { id: r.id, p, best: 0, stalled: 0 });
+                    self.picture = Some(Taking {
+                        id: r.id,
+                        p,
+                        best: 0,
+                        stalled: 0,
+                        started: Instant::now(),
+                        time_limit: l.time_limit,
+                    });
                 }
                 Err(e) => {
                     self.fail_picture(r.id, e);
@@ -682,6 +861,8 @@ impl Loop {
             }
         }
         let Some(mut k) = self.picture.take() else { return false };
+        // For this slice only, the view's own frames come between them.
+        let _class = qos::enter(qos::Class::Background);
         if self.cancelled(k.id) {
             self.end_picture();
             return false;
@@ -691,7 +872,13 @@ impl Loop {
             self.fail_picture(k.id, "the native tracer stopped".into());
             return false;
         };
+        if out_of_time(k.started.elapsed(), k.time_limit) {
+            k.p.stop();
+        }
         let traced = catch_unwind(AssertUnwindSafe(|| t.trace_picture(&mut k.p, PICTURE_SLICE)));
+        let built = t.take_build_time();
+        k.started += built;
+        self.trace_since = self.trace_since.map(|s| s + built);
         let fault = match &traced {
             Err(e) => Some(panic_text(e.as_ref())),
             Ok(_) => t.fault(),
@@ -733,26 +920,28 @@ impl Loop {
         true
     }
 
-    /// A fresh tracer given everything wanted so far, after the session's self check.
+    /// A fresh tracer given everything wanted so far, after the session's self check. False while one is made.
     fn open(&mut self) -> bool {
-        let made = match self.spare.take() {
-            Some(t) => Ok(t),
-            None => create(CREATE_LIMIT, if self.use_cpu { TracerPref::Cpu } else { self.pref }),
+        self.status(|s| s.kernels = Default::default());
+        let Some(mut t) = self.spare.take() else {
+            if !self.start.waiting() {
+                self.start.begin(if self.use_cpu { TracerPref::Cpu } else { self.pref });
+            }
+            return false;
         };
-        let t = match made {
-            Ok(t) => t,
-            Err(e) => {
-                avail::notice(crate::i18n::t_with("render.trace.couldNotStart", &[("reason", e.to_string().into())]));
-                avail::set(refused(&e));
+        if !self.from_cpu && !self.checked {
+            if let Err(why) = self_check(&mut t) {
+                self.failed_check(why);
                 return false;
             }
-        };
-        let Some(mut t) = self.check(t) else { return false };
+            self.checked = true;
+        }
         self.note_adapter(&t);
         let w = &self.wanted;
         t.set_cap(w.cap);
-        t.set_denoise(w.denoise);
-        t.set_denoise_tuning(w.tuning);
+        // Turning the denoise on then needs no new samples.
+        t.set_keep_guides(true);
+        w.denoise.give(&mut t);
         t.set_bloom(w.bloom);
         t.set_environment(Some(feed::environment_of(w.room)));
         if let Some(c) = w.camera {
@@ -763,53 +952,33 @@ impl Loop {
         }
         send_bodies(&mut t, &w.bodies);
         self.status(|s| {
+            s.kernels = t.kernels();
             s.fault = None;
-            s.denoiser = Some(fundacad_tracer::denoise::active_for(w.tuning.engine));
+            s.denoiser = Some(fundacad_tracer::denoise::active_for(w.denoise.tuning.engine));
         });
         self.published = None;
+        self.spent = Duration::ZERO;
         self.trace_since = Some(Instant::now());
         self.tracer = Some(t);
         true
     }
 
-    /// The self check, once a probe and again when the GPU is retried. Under Auto a GPU that fails it gives way to
-    /// the CPU. A software tracer checks on itself, so its kernels compile once. None when refused.
-    fn check(&mut self, mut t: Tracer) -> Option<Tracer> {
-        if self.checked {
-            return Some(t);
+    /// Under Auto a GPU that fails its self check gives way to the CPU.
+    fn failed_check(&mut self, why: String) {
+        let f = Fail::Refused(Refusal::SelfCheck(why));
+        if self.pref != TracerPref::Auto {
+            return self.refuse(f);
         }
-        self.checked = true;
-        let c = if t.on_cpu() { t.self_check_here() } else { t.self_check() };
-        match c {
-            Ok(c) if !c.passed && cpu_after_self_check(self.pref, &t) => {
-                log::warn!("tracer: self check failed on the GPU, {} over {}, trying the CPU", c.diff, c.threshold);
-                drop(t);
-                self.gpu_fails += 1;
-                match create(CREATE_LIMIT, TracerPref::Cpu) {
-                    Ok(cpu) => {
-                        self.use_cpu = true;
-                        self.checked = false;
-                        self.note_adapter(&cpu);
-                        self.check(cpu)
-                    }
-                    Err(_) => self.refuse_self_check(),
-                }
-            }
-            Ok(c) if !c.passed => {
-                log::warn!("tracer: self check failed, {} over {}", c.diff, c.threshold);
-                self.refuse_self_check()
-            }
-            Ok(_) => Some(t),
-            Err(e) => {
-                log::warn!("tracer: no self check, {e}");
-                Some(t)
-            }
-        }
+        log::warn!("tracer: self check failed on the GPU, {}, trying the CPU", f.text());
+        self.gpu_fails += 1;
+        self.use_cpu = true;
+        self.start.begin_without_gpu(f);
     }
 
     fn note_adapter(&self, t: &Tracer) {
         log::info!("tracer: {} ({:?})", t.adapter(), t.path());
         let (adapter, cpu, buffer_limit) = (t.adapter().to_string(), t.on_cpu(), t.buffer_limit());
+        avail::set_adapter(adapter.clone());
         self.status(|s| {
             s.adapter = adapter;
             s.cpu = cpu;
@@ -817,19 +986,12 @@ impl Loop {
         });
     }
 
-    fn refuse_self_check(&self) -> Option<Tracer> {
-        let why = "the self check failed".to_string();
-        avail::notice(crate::i18n::t_with("render.trace.couldNotStart", &[("reason", why.clone().into())]));
-        avail::set(Avail::Refused { class: Some("selfcheck"), storage: None, text: why });
-        None
-    }
-
-    /// The first fault lets the tracer go for a fresh one; a second keeps Path traced off until restart.
+    /// The first fault lets the tracer go for a fresh one; a second keeps Path traced off until it is chosen again.
     fn fault(&mut self, text: String) {
         log::warn!("tracer fault: {text}");
         self.tracer = None;
         self.faults += 1;
-        *self.shared.frame.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        self.clear_frame();
         let faults = self.faults;
         self.status(|s| {
             s.fault = Some(text.clone());
@@ -842,6 +1004,9 @@ impl Loop {
 }
 
 fn send_bodies(t: &mut Tracer, bodies: &[(Arc<Body>, Option<Finish>, Flags, feed::Faces)]) {
+    let own = bodies.iter().filter_map(|b| b.1.as_ref());
+    let programs = own.chain(bodies.iter().flat_map(|b| b.3.iter().map(|f| &f.1))).map(|f| f.graph.used());
+    t.set_pictures(&crate::viewport::pictures::atlas(programs));
     let missing =
         t.set_bodies(bodies.iter().map(|(b, f, r, faces)| feed::body_desc(b, f.as_ref(), *r, faces)).collect());
     if missing.is_empty() {

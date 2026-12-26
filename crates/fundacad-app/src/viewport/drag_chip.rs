@@ -12,6 +12,7 @@ use gpui::*;
 
 use super::Viewport;
 use crate::i18n::{self, tr};
+use crate::motion::{self, Wash};
 use crate::plastic::{pin, Driver, Grip};
 use crate::theme::{ActiveTheme, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::timeline::labels::name_of;
@@ -58,14 +59,27 @@ impl DragChip {
             None if self.first.adds() => {
                 tr!("viewport.chip.added", feature = name_of(now, &self.first.feature), mm = self.value)
             }
-            None => tr!("viewport.chip.edited", what = self.what(now), from = self.first.start, to = self.value),
+            None => {
+                let (from, to) = self.span(now);
+                tr!("viewport.chip.edited", what = self.what(now), from = from, to = to)
+            }
+        }
+    }
+
+    /// The edited number before and after: the face's value, or the parameter an expression rests on.
+    fn span(&self, now: &Doc) -> (f64, f64) {
+        let Driver::Free { name, .. } = &self.first.driver else { return (self.first.start, self.value) };
+        let read = |d: &Doc| d.get("paramDefs").and_then(|p| p.get(name)?.get("value")?.as_f64());
+        match (read(&self.before), read(now)) {
+            (Some(a), Some(b)) => (a, b),
+            _ => (self.first.start, self.value),
         }
     }
 
     fn what(&self, now: &Doc) -> String {
         match &self.first.driver {
             Driver::Field { feature, field } => format!("{} {field}", name_of(now, feature)),
-            Driver::Param(name) | Driver::Pinned { name, .. } => name.clone(),
+            Driver::Param(name) | Driver::Pinned { name, .. } | Driver::Free { name, .. } => name.clone(),
         }
     }
 
@@ -111,7 +125,7 @@ impl Viewport {
         let doc = match c.flip_doc() {
             Ok(doc) => doc,
             Err(e) => {
-                self.message = Some(e);
+                self.refuse(e, cx);
                 cx.notify();
                 return;
             }
@@ -124,12 +138,12 @@ impl Viewport {
             Ok(())
         }) {
             Ok(Some(_)) => {
-                self.changes += 1;
+                self.win.changes += 1;
                 self.undo.record(before, Some(key), None);
             }
             Ok(None) => {}
             Err(e) => {
-                self.message = Some(e);
+                self.refuse(e, cx);
                 cx.notify();
                 return;
             }
@@ -161,10 +175,12 @@ impl Viewport {
         let t = cx.theme().clone();
         let flip = c.alt.as_ref().map(|_| {
             let label = i18n::t(if c.flipped { "viewport.chip.toOriginal" } else { "viewport.chip.toDirect" });
-            button(&t, "drag-chip-flip", label).on_click(cx.listener(|this, _, _, cx| this.flip_chip(cx)))
+            let b = button(&t, "drag-chip-flip", "mirror", label)
+                .on_click(cx.listener(|this, _, _, cx| this.flip_chip(cx)));
+            motion::hover_wash("drag-chip-flip-wash", b, Wash::bg(t.control_edge))
         });
         let win = window.viewport_size();
-        let b = self.bounds;
+        let b = self.win.bounds;
         let (left, right) = crate::shell::status::span(crate::shell::stage_w(window));
         let right = right + crate::shell::dock_reserved();
         let clear = crate::shell::tool_chrome::pill::prompt_clear(win.height / px(1.));
@@ -197,7 +213,7 @@ impl Viewport {
     }
 }
 
-fn button(t: &Theme, id: &'static str, label: String) -> Stateful<Div> {
+fn button(t: &Theme, id: &'static str, glyph: &str, label: String) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(22.))
@@ -205,11 +221,13 @@ fn button(t: &Theme, id: &'static str, label: String) -> Stateful<Div> {
         .flex()
         .items_center()
         .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .bg(t.field_bg)
         .text_color(t.accent)
         .font_weight(W_SEMIBOLD)
         .cursor_pointer()
-        .hover(|d| d.bg(t.control_edge))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .gap(px(S_1))
+        .child(crate::ui::icon(glyph, 14., t.accent))
         .child(label)
 }

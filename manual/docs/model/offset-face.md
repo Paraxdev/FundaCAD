@@ -1,6 +1,6 @@
 # Offset face
 
-Offset Face moves faces along their normals while the body stays closed, and the neighbouring faces stretch to follow. It works on flat and cylindrical faces, under Modify on the rail in the Shell group.
+Offset Face moves faces along their normals while the body stays closed, and the neighboring faces stretch to follow. It works on flat and cylindrical faces, under Modify on the rail in the Shell group.
 
 <!-- shot: offset-face | block face offset outward -->
 

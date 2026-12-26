@@ -17,7 +17,6 @@ use crate::selection::Pick;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Card {
     Measure,
-    Section,
     Properties,
     Overhang,
     Interference,
@@ -52,8 +51,7 @@ pub struct Inspecting {
     /// The face each probe came from, by body id and face index, None for an edge.
     pub probe_faces: Vec<Option<(String, u32)>>,
     pub section: Option<Section>,
-    /// A click picks the face the Section plane lies on.
-    pub section_face: bool,
+    pub(super) cutting: super::section_tool::Cutting,
     /// What Isolate kept, on only while the eyes still match it, see `Viewport::isolated`.
     pub isolate: Option<Vec<String>>,
     /// The view before Isolate framed what it kept, and the view it framed.
@@ -63,6 +61,8 @@ pub struct Inspecting {
     pub asked: Option<(Card, Asked)>,
     ticket: u64,
     _task: Option<Task<()>>,
+    #[cfg(test)]
+    last_ask: Option<(&'static str, Map<String, Value>)>,
 }
 
 impl Inspecting {
@@ -114,13 +114,16 @@ impl Viewport {
             d.body_colors = false;
             self.set_display(d, cx);
         }
+        self.end_section_aim();
+        if card == Some(Card::Measure) {
+            self.end_pick_run();
+        }
         let i = &mut self.inspect;
         // As FundaCAD 1's measureTool, Measure starts and ends with nothing selected.
         let measure = i.card == Some(Card::Measure) || card == Some(Card::Measure);
         i.card = card;
         i.probes.clear();
         i.probe_faces.clear();
-        i.section_face = false;
         if i.asked.as_ref().is_some_and(|(c, _)| Some(*c) != card) {
             i.asked = None;
         }
@@ -135,21 +138,10 @@ impl Viewport {
         cx.notify();
     }
 
-    pub fn set_section(&mut self, section: Option<Section>, cx: &mut Context<Self>) {
-        if self.inspect.section != section {
-            // Saved with the document, so Files looks again at whether it differs from the file.
-            self.changes += 1;
-        }
-        self.inspect.section = section;
-        self.inspect.section_face = false;
-        self.hover = None;
-        cx.notify();
-    }
-
-    /// The document as a save writes it, with the cut shown now and the user's rollback marker in place of the one a
-    /// running tool's pick or blend handle origin holds.
+    /// The document as a save writes it, with the cut shown now, the user's rollback marker in place of the one a
+    /// running tool's pick or blend handle origin holds, and without the value an untouched drive opened with.
     pub fn doc_for_save(&self) -> Option<std::borrow::Cow<'_, Map<String, Value>>> {
-        if let Some(d) = self.blend_unedited() {
+        if let Some(d) = self.blend_unedited().or_else(|| self.drive_unedited()) {
             return Some(section::for_save(d, self.inspect.section.as_ref()));
         }
         let doc = self.doc()?;
@@ -157,16 +149,6 @@ impl Viewport {
             return Some(section::for_save(doc, self.inspect.section.as_ref()));
         };
         Some(std::borrow::Cow::Owned(section::for_save(&held, self.inspect.section.as_ref()).into_owned()))
-    }
-
-    pub fn pick_section_face(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.inspect.section_face = on;
-        cx.notify();
-    }
-
-    /// The scene's centre and radius, for cuts through the middle and their steps.
-    pub fn extent(&self) -> Option<(Vec3, f32)> {
-        self.scene.bounds()
     }
 
     fn body_eyes(&self) -> std::collections::BTreeMap<String, bool> {
@@ -213,7 +195,7 @@ impl Viewport {
 
     /// As FundaCAD 1's isolateCamera: Isolate frames what it keeps, remembering the view it came from.
     fn frame_isolated(&mut self, b: (Vec3, Vec3), cx: &mut Context<Self>) {
-        let from = self.motion.heading().unwrap_or(&self.camera).clone();
+        let from = self.win.motion.heading().unwrap_or(&self.win.camera).clone();
         let framed = self.framing(from.clone(), b);
         let before = self.inspect.isolate_view.take().map_or(from, |(before, _)| before);
         self.inspect.isolate_view = Some((before, framed.clone()));
@@ -223,8 +205,8 @@ impl Viewport {
     /// Ending Isolate puts the view back, unless it was moved since Isolate framed it.
     fn isolate_ended(&mut self, reduce: bool) {
         let Some((before, framed)) = self.inspect.isolate_view.take() else { return };
-        if same_view(self.motion.heading().unwrap_or(&self.camera), &framed) {
-            self.motion.fly(&mut self.camera, before, reduce);
+        if same_view(self.win.motion.heading().unwrap_or(&self.win.camera), &framed) {
+            self.win.motion.fly(&mut self.win.camera, before, reduce);
         }
     }
 
@@ -266,7 +248,7 @@ impl Viewport {
 
     /// Whether a click goes to an Inspect card instead of the selection.
     pub(super) fn inspect_takes_click(&self) -> bool {
-        self.inspect.card == Some(Card::Measure) || self.inspect.section_face
+        self.inspect.card == Some(Card::Measure) || self.section_aiming()
     }
 
     pub(super) fn inspect_click(
@@ -275,13 +257,6 @@ impl Viewport {
         edge: Option<(usize, usize, Pick)>,
         cx: &mut Context<Self>,
     ) {
-        if self.inspect.section_face {
-            if let Some(Pick::Face { point, normal, .. }) = face {
-                let s = Section::on_face(Vec3::from(point), Vec3::from(normal));
-                self.set_section(s, cx);
-            }
-            return;
-        }
         let (probe, from) = match (edge, face) {
             (Some((bi, ei, _)), _) => {
                 (self.picking.lines().get(bi).and_then(|l| l.get(ei)).cloned().and_then(measure::edge_probe), None)
@@ -309,8 +284,18 @@ impl Viewport {
         cx.notify();
     }
 
+    /// The op and fields `ask` was last given, taken.
+    #[cfg(test)]
+    pub(crate) fn take_last_ask(&mut self) -> Option<(&'static str, Map<String, Value>)> {
+        self.inspect.last_ask.take()
+    }
+
     /// Runs an engine check for `card` off the UI thread, a later one replacing it.
     pub fn ask(&mut self, card: Card, op: &'static str, fields: Map<String, Value>, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        {
+            self.inspect.last_ask = Some((op, fields.clone()));
+        }
         let Some(client) = self.session.as_ref().map(|s| s.client.clone()) else {
             self.inspect.asked = Some((card, Asked::Failed(crate::i18n::t("tool.openDocumentFirst"))));
             return cx.notify();

@@ -5,7 +5,7 @@ preview and its specs, then insert it into the model or drag it onto a face.
 
 Open it from INSERT, Fasteners.
 
-## What is in the catalogue
+## What is in the catalog
 
 Metric from M1.6 to M24 where the standard defines the size, inch from #2 to 1/2, with the
 standard lengths for each size.
@@ -42,7 +42,7 @@ body is an ordinary imported body from then on: move it, cut with it, export it.
 builds on a machine without this plugin. The spec it was made from is kept on the feature, so
 right-clicking the body and choosing Fastener Specs shows what it is.
 
-With one flat face selected, Insert puts the fastener at the centre of that face with its axis along
+With one flat face selected, Insert puts the fastener at the center of that face with its axis along
 the face normal. A drop puts it where the pointer is on the face. Otherwise it goes to the origin.
 Screws hang from the face with the head on it, a countersunk head sits flush, nuts and washers stand
 on it, an insert goes into it.
@@ -51,17 +51,17 @@ on it, an insert goes into it.
 
 Simplified by default: a plain cylinder at the nominal (major) diameter, for screws and for the holes
 in nuts and inserts, so a screw in its nut does not show as a clash and a clearance hole checked
-against it is checked against the outside of the thread. Choose Modelled helix for a real 60 degree
+against it is checked against the outside of the thread. Choose Modeled helix for a real 60 degree
 thread, cut to the ISO 68-1 basic depth, right or left hand. It is slower to build and much heavier.
 
 ## Your own fasteners
 
-My fasteners, New fastener, or Make a custom one from this on any catalogue item. The form asks for
+My fasteners, New fastener, or Make a custom one from this on any catalog item. The form asks for
 everything the kind and head need: head type and its dimensions, drive type and size, thread
-diameter, pitch (or threads per inch), hand, thread length, simplified or modelled, length, point,
+diameter, pitch (or threads per inch), hand, thread length, simplified or modeled, length, point,
 units, a name and notes. It refuses a fastener that is incomplete or cannot exist, a head narrower
 than its shank, a thread longer than the shank, a drive that does not fit. Saved fasteners show in
-the catalogue list with a Custom badge, and are exported and imported as a JSON file.
+the catalog list with a Custom badge, and are exported and imported as a JSON file.
 
 They are kept in this app's settings on this machine. A fastener you inserted is in the document
 regardless.

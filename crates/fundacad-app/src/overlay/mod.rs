@@ -3,6 +3,15 @@
 //! functions here takes the keyboard until it closes.
 
 mod confirm;
+#[cfg(test)]
+#[path = "confirm_layout_tests.rs"]
+mod confirm_layout_tests;
+#[cfg(test)]
+#[path = "held_tests.rs"]
+mod held_tests;
+#[cfg(test)]
+#[path = "keys_tests.rs"]
+mod keys_tests;
 mod menu;
 mod menubar;
 #[cfg(test)]
@@ -20,6 +29,8 @@ mod score;
 mod tests;
 mod toast;
 
+use std::collections::VecDeque;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
@@ -27,10 +38,11 @@ pub use confirm::Choice;
 pub use menu::{MenuItem, MenuRow};
 pub use menubar::menubar;
 pub use notice::notice_slot;
-pub use toast::Toast;
+pub use toast::{NoticeTime, Toast, NOTICE_TIME_KEY};
 
 use crate::commands::MODAL;
 use crate::theme::ActiveTheme as _;
+use crate::ui::reach;
 
 /// Drawn here rather than with gpui-kit's menu, dialog and notification: those carry the kit's own look and focus rules,
 /// these copy FundaCAD 1's (ContextMenu.vue, ConfirmDialog.vue, the toast stack), give the keyboard back to where it
@@ -40,7 +52,11 @@ pub struct Overlay {
     radial: Option<radial::Ring>,
     palette: Option<palette::Palette>,
     confirm: Option<confirm::Confirm>,
+    /// Asked while a held question was open, each shown once the one before it is answered.
+    waiting: VecDeque<confirm::Confirm>,
     toasts: toast::Stack,
+    /// The newest message, without its button, for Show Last Message.
+    last: Option<Toast>,
     notice: notice::Slot,
     focus: FocusHandle,
     /// Where the keyboard was before the first overlay opened, given back when the last one closes.
@@ -55,6 +71,14 @@ impl Global for Handle {}
 
 pub fn init(cx: &mut App) {
     palette::bind(cx);
+    crate::commands::register(
+        cx,
+        "show-last-message",
+        crate::i18n::Label::Command("command.showLastMessage"),
+        crate::commands::Group::View,
+        |_, cx| show_last(cx),
+    );
+    crate::shell::render_dock::source_picker::bind(cx);
 }
 
 /// Made with the shell, which draws it.
@@ -64,7 +88,9 @@ pub fn new(cx: &mut App) -> Entity<Overlay> {
         radial: None,
         palette: None,
         confirm: None,
+        waiting: VecDeque::new(),
         toasts: toast::Stack::default(),
+        last: None,
         notice: notice::Slot::default(),
         focus: cx.focus_handle(),
         restore: None,
@@ -86,7 +112,19 @@ pub fn toast(cx: &mut App, toast: Toast) {
         log::info!("toast: {}", toast.message);
     }
     let Some(overlay) = handle(cx) else { return };
-    overlay.update(cx, |o, cx| o.push_toast(toast, cx));
+    overlay.update(cx, |o, cx| {
+        o.last = Some(Toast { action: None, ..toast.clone() });
+        o.push_toast(toast, cx)
+    });
+}
+
+/// Shows the newest message again. Its button is gone, the step it would undo may be too.
+fn show_last(cx: &mut App) {
+    let Some(overlay) = handle(cx) else { return };
+    overlay.update(cx, |o, cx| {
+        let last = o.last.clone().unwrap_or_else(|| Toast::info(crate::i18n::t("toast.noMessages")));
+        o.push_toast(last, cx)
+    });
 }
 
 /// Asks a question. The answer is the index of the choice picked, None when it was cancelled with Escape.
@@ -96,12 +134,61 @@ pub fn confirm(
     question: impl Into<SharedString>,
     choices: Vec<Choice>,
 ) -> async_channel::Receiver<Option<usize>> {
+    ask(window, cx, question.into(), choices, false, None)
+}
+
+/// [`confirm`] that stands only while `still` holds for `of`: one that had to wait and finds it gone by its turn is
+/// answered with `otherwise` unasked.
+pub fn confirm_while<T: 'static>(
+    window: &mut Window,
+    cx: &mut App,
+    question: impl Into<SharedString>,
+    choices: Vec<Choice>,
+    of: &Entity<T>,
+    still: fn(&T) -> bool,
+    otherwise: usize,
+) -> async_channel::Receiver<Option<usize>> {
+    let of = of.clone();
+    let waited: Waited = Box::new(move |window, cx| {
+        let watch = cx.observe_in(&of, window, |o, _, window, cx| o.answer_moot(window, cx));
+        confirm::Moot { gone: Box::new(move |cx| !still(of.read(cx))), answer: otherwise, _watch: watch }
+    });
+    ask(window, cx, question.into(), choices, false, Some(waited))
+}
+
+/// A question no later one may replace, as a replaced one reads as cancelled: those wait for its answer.
+pub fn confirm_held(
+    window: &mut Window,
+    cx: &mut App,
+    question: impl Into<SharedString>,
+    choices: Vec<Choice>,
+) -> async_channel::Receiver<Option<usize>> {
+    ask(window, cx, question.into(), choices, true, None)
+}
+
+type Waited = Box<dyn FnOnce(&mut Window, &mut Context<Overlay>) -> confirm::Moot>;
+
+fn ask(
+    window: &mut Window,
+    cx: &mut App,
+    question: SharedString,
+    choices: Vec<Choice>,
+    held: bool,
+    waited: Option<Waited>,
+) -> async_channel::Receiver<Option<usize>> {
     let (tx, rx) = async_channel::bounded(1);
     match handle(cx) {
         Some(overlay) => overlay.update(cx, |o, cx| {
-            o.take_keyboard(window, cx);
-            o.confirm = Some(confirm::Confirm::new(question.into(), choices, tx));
-            cx.notify();
+            let mut next = confirm::Confirm::new(question, choices, tx);
+            next.held = held;
+            if o.confirm.as_ref().is_some_and(|c| c.held) {
+                next.moot = waited.map(|w| w(window, cx));
+                o.waiting.push_back(next);
+            } else {
+                o.take_keyboard(window, cx);
+                o.confirm = Some(next);
+                cx.notify();
+            }
         }),
         None => {
             let _ = tx.try_send(None);
@@ -178,8 +265,21 @@ pub fn close_menu_lit(window: &mut Window, cx: &mut App) {
     });
 }
 
+/// Closes the open menu or ring, whose rows name what the document they were opened over holds.
+pub fn close_menus(window: &mut Window, cx: &mut App) {
+    let Some(overlay) = handle(cx) else { return };
+    overlay.update(cx, |o, cx| {
+        o.close_menu(window, cx);
+        o.close_radial(window, cx);
+    });
+}
+
+#[cfg(test)]
+pub fn menu_open(cx: &App) -> bool {
+    handle(cx).is_some_and(|o| o.read(cx).menu.is_some())
+}
+
 /// Opens the menu bar's menu at `i`, File first.
-#[cfg_attr(not(feature = "shot"), allow(dead_code, reason = "the shot feature drives it"))]
 pub fn open_bar(window: &mut Window, cx: &mut App, i: usize) {
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| o.open_bar(i, window, cx));
@@ -232,22 +332,20 @@ impl Overlay {
         }
         let hold = toast.hold();
         let (id, generation) = self.toasts.push_at(toast, Some(cx.background_executor().now()));
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(hold).await;
-            let _ = this.update(cx, |o, cx| {
-                if o.toasts.expire(id, generation, Some(&**cx)) {
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        let mut arms = self.toasts.resume_due();
+        arms.extend(hold.map(|hold| (id, generation, hold)));
+        self.arm_toasts(arms, cx);
         cx.notify();
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
+        let tab = reach::tab(event);
+        if tab.is_some() {
+            cx.stop_propagation();
+        }
         if self.confirm.is_some() {
-            self.confirm_key(key, window, cx);
+            self.confirm_key(if tab == Some(true) { "left" } else { key }, window, cx);
         } else if self.menu.is_some() {
             self.menu_key(key, window, cx);
         } else if self.radial.is_some() {
@@ -263,6 +361,7 @@ impl Render for Overlay {
         let modal = self.modal();
         let mut context = KeyContext::default();
         context.add(MODAL);
+        context.add(reach::OWNS_TAB);
         div()
             .absolute()
             .inset_0()

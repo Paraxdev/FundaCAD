@@ -114,11 +114,11 @@ finds or builds the kernel like this:
   rustup MSVC toolchain; a `cargo` that defaults to `windows-gnu` (a GNU rustup
   default, or another Rust install earlier on PATH) builds that target, which the build script refuses because that
   kernel crashes in ordinary fillets.
-- **Optimisation on Windows.** The `cmake` crate, left to pick the Visual
+- **Optimization on Windows.** The `cmake` crate, left to pick the Visual
   Studio generator itself, replaces the Release flags with the compiler's own
-  minus every `/O`, which compiled the kernel with no optimisation at all. The
+  minus every `/O`, which compiled the kernel with no optimization at all. The
   build script names that same generator, so CMake's Release flags
-  (`/O2 /Ob2`) stay in place. A kernel built the old way is recognised by the
+  (`/O2 /Ob2`) stay in place. A kernel built the old way is recognized by the
   flags in its `build/CMakeCache.txt` and rebuilt once, which a cargo warning
   announces; the `release-flags` stamp in `.fundacad` keeps that to once.
 - **Checked reads.** The kernel is configured with
@@ -128,7 +128,7 @@ finds or builds the kernel like this:
   `stream >> char_array` in the shape readers stops at the array's size. A
   kernel whose `build/CMakeCache.txt` holds other values is rebuilt once; the
   `checked-reads` stamp in `.fundacad` keeps that to once. A cached kernel
-  without its `build` directory is not recognised, which is why the CI cache
+  without its `build` directory is not recognized, which is why the CI cache
   key carries a version token.
 - **CMake 4.** `CMAKE_POLICY_VERSION_MINIMUM=3.5` (set by the root
   `.cargo/config.toml`) lets CMake 4 configure OCCT 7.8.1, whose declared
@@ -175,7 +175,55 @@ Plugins are separate downloads, none ships inside the app. `fc2-fplugins` builds
 components, and `scripts/pack-fplugins.py` packs each into `<id>-<version>.fplugin` (docs/fc2/plugin-api.md) and writes
 `fundacad-2-plugins.json`, the index the app reads, with each package's download URL, sha256 and size. Its `--check`
 mode and `scripts/test_pack_fplugins.py` run in CI. `fc2-experimental` uploads the packages and the index with the
-app, and deletes any release asset this build did not make, so a plugin no longer built drops off the release.
+app, and deletes any release asset this build did not make, so a plugin no longer built drops off the release. A
+build reads the index of the channel its version came from (`crates/fundacad-app/src/plugins/catalog.rs`), see the
+next section.
+
+Every installed FundaCAD 1 reads `latest.json` on the tags `beta` and `development`. `packaging/fc2/update-feed.py`
+refuses a feed with a key outside `fc2-` or a download on those tags, and `--check-release` stops `fc2-experimental`
+and `fc2-release` before the first upload when the tag is one of them, when the tag and the version do not belong
+together, or when it would mark a version with a suffix as Latest.
+
+## FundaCAD 2 release channels
+
+| Channel | Versions | Feed and plugin list | Downloads |
+| --- | --- | --- | --- |
+| Stable | `2.0.0` | the Latest release | the same release, `v2.0.0` |
+| Release Candidate | `2.0.0-rc.1`, then `2.0.0` | `v2-rc` | `v2.0.0-rc.1`, then `v2.0.0` |
+| Develop | `2.1.0-indev.412` | `v2-experimental` | `v2-experimental` |
+
+`2.0.0-indev.N` sorts below `2.0.0-rc.N`, which sorts below `2.0.0`. `crates/fundacad-app/src/diag/update.rs` reads
+the channel of a build from its version and uses it until the person picks one in Preferences > Updates. So a person
+who only downloaded a candidate is on Stable once `2.0.0` is installed, and one who picked Release Candidate gets
+`2.1.0-rc.1` next. `v2-rc` holds only `latest.json` and `fundacad-2-plugins.json`, both name files on the version's
+own tag.
+
+### Making a candidate or a finished release
+
+1. Merge the commit to release into `main`. The workflow refuses every other branch.
+2. Actions, fc2-app, Run workflow on `main`: kind `rc` with version `2.0.0-rc.1`, or kind `stable` with `2.0.0`. Leave
+   `dry_run` on. It builds, tests, signs and checks everything and uploads nothing to a release.
+3. Read the end of the `fc2-release` log, which lists the files and the notes. A platform that did not build is named
+   as left out of the feed. Linux ARM64, Windows ARM64 and macOS do not stop a release when they fail.
+4. Run it again with `dry_run` off. This builds everything a second time.
+
+`packaging/fc2/release.sh` makes the decisions, before the build and again before the upload. The version has to fit
+the kind and be newer than what is out, a candidate newer than every release and a finished version newer than every
+finished one. Signing has to be on (`UPDATER_SIGNING`, see [The updater](#the-updater)).
+
+The files go into a draft first and `latest.json` last, then the draft is published, as a prerelease for a candidate
+or as Latest for a finished version. After that `v2-rc` gets the plugin list and then the feed. A finished `2.0.1`
+leaves `v2-rc` alone while `2.1.0-rc.1` is on it. When the job breaks off, use Re-run failed jobs: it goes on with the
+same files, also when the version is already out and only `v2-rc` is missing.
+`python scripts/test_fc2_release.py` runs the script against a fake `gh`.
+
+### Moving Develop on
+
+Develop's version is in `crates/fundacad-app/VERSION`, and CI puts the run number in place of its last number. Change
+that line to `2.1.0-indev.0` on `dev` when `2.0.0-rc.1` goes out. Until then the candidate is newer than Develop.
+
+Never mark a FundaCAD 1 release Latest after FundaCAD 2.0. Stable reads its feed and its plugin list from the Latest
+release, so its updates would stop until a FundaCAD 2 release is Latest again.
 
 ## Sizes
 
@@ -217,7 +265,7 @@ platform, `application/x-fundacad` and `application/x-fundacad-bundle`, and
 |---|---|---|
 | NSIS `.exe` (Windows) | `Software\Classes\.funda` and `.fundab` (under HKCU for a per user install, HKLM for all users) point at the ProgIDs `FundaCAD document` and `FundaCAD binary document`, whose description is the Explorer Type column, `DefaultIcon` is `fundacad.exe,0` (the app icon) and `shell\open\command` is `<install dir>\fundacad.exe "%1"`. The uninstaller removes them. | argv. The exe is unquoted in that command, so an install path with spaces reaches argv in pieces; only arguments that name a document are kept, so the pieces drop out. |
 | WiX `.msi` (Windows) | advertised ProgIDs `FundaCAD.funda` and `FundaCAD.fundab` with the description, and an `open` verb `"<install dir>\fundacad.exe" "%1"`. The template names no icon for them. | argv. |
-| FundaCAD 2 NSIS `setup.exe` (Windows) | the same keys under HKCU for `.funda`, `.fundacad`, `.fundab` and `.fplugin`, with ProgIDs of its own (`FundaCAD2Experimental.funda` and so on) so it installs beside FundaCAD 1, and the previous ProgID kept in `<ProgID>_backup`, which the uninstaller puts back. `DefaultIcon` is the exe's icon resource 1, built from `crates/fundacad-app/assets/brand/icons/fundacad.ico`. The command quotes the exe, `"<install dir>\fundacad-app.exe" "%1"`. | argv, the first argument. |
+| FundaCAD 2 NSIS `setup.exe` (Windows) | the same keys under HKCU for `.funda`, `.fundacad`, `.fundab` and `.fplugin`, with ProgIDs of its own (`FundaCAD2Experimental.funda` and so on) so it installs beside FundaCAD 1, and the previous ProgID kept in `<ProgID>_backup`, which the uninstaller puts back when that class still exists. A silent update leaves `.funda` and `.fundab` with an owner whose class exists. At start an installed copy takes them back from a class that is gone (`crates/fundacad-app/src/diag/file_types.rs`), as FundaCAD 1's uninstaller can leave them. `DefaultIcon` is the exe's icon resource 1, built from `crates/fundacad-app/assets/brand/icons/fundacad.ico`. The command quotes the exe, `"<install dir>\fundacad-app.exe" "%1"`. | argv, the first argument. |
 | FundaCAD 2 `.app` / `.dmg` (macOS) | `CFBundleDocumentTypes` for `.funda`, `.fundacad`, `.fundab` and `.fplugin` with the `FundaCAD.icns` document icon, FundaCAD 1's `dev.fundacad.app.funda` and `.fundab` types imported rather than exported and ranked Default so FundaCAD 1 stays their owner, `.fundacad` exported as `dev.fundacad.experimental.fundacad` conforming to the `.funda` type, and `dev.fundacad.app.fplugin` exported. | `on_open_urls` with `file://` URLs, handed to the open window. |
 | FundaCAD 2 `.deb` / `.rpm` / Flatpak (Linux) | `packaging/fc2/dev.fundacad.Experimental.mime.xml`, FundaCAD 1's MIME types with `.fundacad` added and `application/x-fundacad-plugin`, the PNG icon set in hicolor, and `MimeType=` in the desktop file. The `.deb` and `.rpm` also install a thumbnailer that runs `fundacad-app --thumbnail`, which serves the picture Home keeps for a document it has opened. Flatpak does not export thumbnailers. | `fundacad-app %f`, argv. |
 | portable `fundacad.exe` | nothing. | Open With, Choose another app, still starts it with the path in argv. |

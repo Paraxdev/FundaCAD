@@ -86,7 +86,7 @@ pub fn measure_mode() -> Option<String> {
 pub async fn measure(this: WeakEntity<Viewport>, cx: &mut AsyncApp, mode: String) {
     loop {
         cx.background_executor().timer(FRAME).await;
-        match this.update(cx, |v, _| v.rebuild_ms.is_some() && v.bounds.size.width.as_f32() > 0.0) {
+        match this.update(cx, |v, _| v.rebuild_ms.is_some() && v.win.bounds.size.width.as_f32() > 0.0) {
             Ok(true) => break,
             Ok(false) => {}
             Err(_) => return,
@@ -138,7 +138,7 @@ async fn push(
     let found = loop {
         cx.background_executor().timer(FRAME).await;
         let Ok(state) = this.update(cx, |v, _| {
-            (v.rebuild_ms.is_some() && v.push.is_none() && v.bounds.size.width.as_f32() > 0.0)
+            (v.rebuild_ms.is_some() && v.push.is_none() && v.win.bounds.size.width.as_f32() > 0.0)
                 .then(|| v.candidate(wanted, press))
         }) else {
             return None;
@@ -208,7 +208,7 @@ async fn push(
 impl Viewport {
     /// Measure's picks for `mode` on the first body: `gap` its top and bottom, `round` a round face, `angle` its top
     /// and a wall.
-    fn demo_probes(&mut self, mode: &str, cx: &mut gpui::Context<Self>) {
+    pub(crate) fn demo_probes(&mut self, mode: &str, cx: &mut gpui::Context<Self>) {
         use crate::inspect::measure;
         self.open_card(Some(super::inspecting::Card::Measure), cx);
         let Some(body) = self.scene.bodies.first() else { return };
@@ -265,7 +265,7 @@ impl Viewport {
                 }
                 let faces = plastic::Faces { id: &body.source.id, owners: &body.source.face_owners };
                 let grip = match press {
-                    true => plastic::pick(doc, owner, faces, normal, point, drag::flat(body, face, normal))
+                    true => plastic::pick(doc, owner, faces, normal, point, drag::shape(body, face, normal, point))
                         .and_then(|g| if g.adds() { Ok(g) } else { Err("it pushes, no press pull".into()) }),
                     false => plastic::grip(doc, owner.unwrap_or_default(), faces, normal, point),
                 };

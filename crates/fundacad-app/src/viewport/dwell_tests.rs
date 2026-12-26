@@ -53,8 +53,8 @@ mod viewport {
         b.edges.points = vec![0.0, 0.0, 5.0, 10.0, 0.0, 5.0];
         b.edges.counts = vec![2];
         v.show(&[Arc::new(b)]);
-        v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
-        v.camera = Camera { target: Vec3::new(5.0, 5.0, 2.5), yaw: 0.0, pitch: 1.55, distance: 60.0 };
+        v.win.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+        v.win.camera = Camera { target: Vec3::new(5.0, 5.0, 2.5), yaw: 0.0, pitch: 1.55, distance: 60.0 };
     }
 
     fn middle(v: &Viewport) -> gpui::Point<gpui::Pixels> {

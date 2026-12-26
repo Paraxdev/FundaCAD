@@ -162,7 +162,7 @@ pub async fn lay_flat(
     if notes.is_empty() {
         line = String::from("Laid flat: none of the bodies has a flat face.");
     } else if !unflat.is_empty() {
-        line.push_str(&format!(" No flat face on {}, set on the bed as modelled.", unflat.join(", ")));
+        line.push_str(&format!(" No flat face on {}, set on the bed as modeled.", unflat.join(", ")));
     }
     Ok(line)
 }

@@ -47,7 +47,7 @@ fn rounds_that_would_carve_away_each_others_faces_are_refused_with_the_size_that
         let said = messages(&r);
         assert_eq!(said.len(), 1, "r {radius}: built volume {} without a word", volume(&r));
         assert_eq!(r.errors[0].code.as_deref(), Some("blendTooLarge"), "r {radius}: {said:?}");
-        assert!(said[0].contains("neighbouring edge"), "r {radius}: {said:?}");
+        assert!(said[0].contains("neighboring edge"), "r {radius}: {said:?}");
         let fits = offered(said[0]).unwrap_or_else(|| panic!("r {radius}: no size offered: {said:?}"));
         assert!((19.9..=20.1).contains(&fits), "r {radius}: offers {fits}");
         let at = box_fillet(fits, z_edges());
@@ -78,7 +78,7 @@ fn chamfers_that_cross_on_a_side_face_are_refused() {
     ]}));
     let said = messages(&r);
     assert_eq!(said.len(), 1, "built volume {} without a word", volume(&r));
-    assert!(said[0].contains("chamfer on the neighbouring edge"), "{said:?}");
+    assert!(said[0].contains("chamfer on the neighboring edge"), "{said:?}");
 }
 
 fn cube_fillet(side: f64, radius: f64) -> Rebuild {
@@ -96,7 +96,7 @@ fn rounds_a_hair_past_meeting_are_refused_and_the_offered_size_builds_the_ball()
         let r = cube_fillet(side, radius);
         let said = messages(&r);
         assert_eq!(said.len(), 1, "cube {side} r {radius}: built volume {} without a word", volume(&r));
-        assert!(said[0].contains("neighbouring edge"), "cube {side} r {radius}: {said:?}");
+        assert!(said[0].contains("neighboring edge"), "cube {side} r {radius}: {said:?}");
         let fits = offered(said[0]).unwrap_or_else(|| panic!("cube {side} r {radius}: no size offered: {said:?}"));
         let half = side / 2.0;
         assert!(fits <= half && fits > half - 0.1, "cube {side} r {radius}: offers {fits}");
@@ -216,7 +216,7 @@ fn rounds_that_cross_near_an_end_are_refused_with_the_size_that_keeps_them_apart
             let said = messages(&r);
             assert_eq!(said.len(), 1, "{:?} r {radius}: built volume {} without a word", c.near, volume(&r));
             assert_eq!(r.errors[0].code.as_deref(), Some("blendTooLarge"), "r {radius}: {said:?}");
-            assert!(said[0].contains("neighbouring edge"), "{:?} r {radius}: {said:?}", c.near);
+            assert!(said[0].contains("neighboring edge"), "{:?} r {radius}: {said:?}", c.near);
             let fits = offered(said[0]).unwrap_or_else(|| panic!("r {radius}: no size offered: {said:?}"));
             assert!(fits <= c.limit + 1e-9 && fits > c.limit - 0.011, "{:?} r {radius}: offers {fits}", c.near);
             let offer = at(fits);

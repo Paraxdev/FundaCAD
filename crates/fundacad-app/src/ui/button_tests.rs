@@ -32,3 +32,18 @@ fn a_link_is_bare_text() {
     assert_eq!((rest.edge_w, rest.pad, rest.h, rest.text, rest.fg), (0., Pad::ZERO, None, FS_12, t.text_dim));
     assert_eq!(look(&t, Variant::Link, Size::Default, Status::HOVER).fg, t.text);
 }
+
+#[test]
+fn a_pressed_button_shrinks_to_0_97_and_a_link_stays() {
+    let t = theme(NOIR_ID);
+    for v in [Variant::Plain, Variant::Secondary, Variant::Primary, Variant::Danger] {
+        let (rest, l) = (look(&t, v, Size::Pref, Status::HOVER), look(&t, v, Size::Pref, Status::ACTIVE));
+        let d = rest.h.unwrap() * 0.015;
+        assert!((l.inset.1 - d).abs() < 1e-4 && (l.h.unwrap() - rest.h.unwrap() * 0.97).abs() < 1e-4, "{v:?}");
+        assert_eq!(l.pad, Pad(0., S_4 - l.inset.0, 0., S_4 - l.inset.0), "{v:?}");
+    }
+    let l = look(&t, Variant::Secondary, Size::Default, Status::ACTIVE);
+    assert!(l.inset.1 > 0. && l.pad.0 < S_3, "{:?}", (l.inset, l.pad));
+    let link = look(&t, Variant::Link, Size::Default, Status::ACTIVE);
+    assert_eq!(link, look(&t, Variant::Link, Size::Default, Status::HOVER));
+}

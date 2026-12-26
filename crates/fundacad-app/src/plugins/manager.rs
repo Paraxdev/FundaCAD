@@ -10,10 +10,11 @@ use gpui::*;
 use super::package::{self, Candidate, Trust};
 use super::{Found, Manifest};
 use crate::commands::Group;
+use crate::files::dialog::file_dialog;
 use crate::i18n::{self, t, tr, Label};
 use crate::motion::{self, mix, Transition};
 use crate::overlay::{self, Choice, Toast};
-use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, R_PILL, S_2, S_3, W_SEMIBOLD};
 use crate::ui::button::Size;
 use crate::ui::{text, Button, Checkbox, Control as _, Variant};
 
@@ -94,7 +95,7 @@ pub fn open_package(path: &Path, window: &mut Window, cx: &mut App) {
 }
 
 fn choose_file(window: &mut Window, cx: &mut App) {
-    let dialog = rfd::AsyncFileDialog::new().add_filter(t("plugins.bundleFilter"), &[package::EXT]);
+    let dialog = file_dialog(window).add_filter(t("plugins.bundleFilter"), &[package::EXT]);
     window
         .spawn(cx, async move |cx| {
             let Some(picked) = dialog.pick_file().await else { return };
@@ -130,7 +131,10 @@ fn remove(dir: PathBuf, id: String, name: String, window: &mut Window, cx: &mut 
         window,
         cx,
         tr!("plugins.remove.title", name = name.clone()),
-        vec![Choice::danger(t("plugins.remove")).hint(t("plugins.remove.body")), Choice::plain(t("plugins.cancel"))],
+        vec![
+            Choice::danger(t("plugins.remove")).icon("trash").hint(t("plugins.remove.body")),
+            Choice::plain(t("plugins.cancel")),
+        ],
     );
     window
         .spawn(cx, async move |cx| {
@@ -210,6 +214,7 @@ fn uses(t_: &Theme, m: &Manifest, can_head: String, core: bool) -> Div {
         .gap(px(S_2))
         .p(px(S_3))
         .rounded(px(R_MD))
+        .squircle()
         .bg(t_.raised)
         .children(bullets(t_, can_head, can))
         .children(bullets(t_, t("plugins.itCannot"), cannot))
@@ -220,11 +225,13 @@ fn uses(t_: &Theme, m: &Manifest, can_head: String, core: bool) -> Div {
 pub fn switch(t: &Theme, id: impl Into<ElementId>, on: bool) -> Transition<Stateful<Div>> {
     let (track_off, track_on, knob_off, knob_on) = (t.raised_2, t.accent, t.text_dim, t.on_accent);
     let id = id.into();
-    let el = div().id(id.clone()).w(px(30.)).h(px(16.)).flex_none().flex().items_center().px(px(2.)).rounded(px(8.));
+    let el =
+        div().id(id.clone()).w(px(30.)).h(px(16.)).flex_none().flex().items_center().px(px(2.)).rounded(px(R_PILL));
     // `.ui-switch-knob`: a 14px slide on --t-fast, the track and knob colours with it.
     motion::toggle(id, on, el, move |d, m| {
-        d.bg(mix(track_off, track_on, m.on))
-            .child(div().size(px(12.)).rounded(px(6.)).left(px(14. * m.on)).bg(mix(knob_off, knob_on, m.on)))
+        d.bg(mix(track_off, track_on, m.on)).child(
+            div().size(px(12.)).rounded(px(R_PILL)).squircle().left(px(14. * m.on)).bg(mix(knob_off, knob_on, m.on)),
+        )
     })
 }
 
@@ -283,8 +290,9 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
         let id = id.clone();
         controls = controls.child(
             Button::new(rid("remove"), t("plugins.remove"))
+                .icon("trash")
                 .size(Size::Pref)
-                .variant(Variant::Secondary)
+                .variant(Variant::Danger)
                 .on_click(move |_, w, cx| remove(dir.clone(), id.clone(), name.clone(), w, cx)),
         );
     }
@@ -394,6 +402,7 @@ pub fn add(t_: &Theme, cx: &mut App) -> AnyElement {
         )
         .child(
             Button::new("plugins-candidate-install", t("plugins.install"))
+                .icon("import")
                 .size(Size::Pref)
                 .primary()
                 .on_click(|_, _, cx| accept(cx)),

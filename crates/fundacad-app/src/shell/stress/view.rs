@@ -7,18 +7,19 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 use serde_json::{Map, Value};
 
 use super::StressPanel;
 use crate::i18n::{t as tx, tr};
-use crate::shell::inspect::{button, line};
+use crate::shell::inspect::{action, button, line};
 use crate::shell::view_controls::units::display_round;
 use crate::shell::view_controls::widgets;
 use crate::theme::{Theme, FS_SMALL, R_PILL, R_XS, S_1, S_2};
-use crate::ui::{icon, icon_button, text};
+use crate::ui::toggle::SwitchKind;
+use crate::ui::{icon, icon_button, text, Choice, Control as _, Select, Switch};
+use crate::viewport::stress_overlay::colouring::{Colouring, Ramp};
 use crate::viewport::stress_overlay::pick::{corner, nearest_vertex, SurfacePoint};
-use crate::viewport::stress_overlay::{auto_deform_scale, deform_label, deform_slider_max, StressMesh, STOPS};
+use crate::viewport::stress_overlay::{auto_deform_scale, deform_label, deform_slider_max, StressMesh};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Colours {
@@ -83,9 +84,11 @@ impl Drawn {
         let displacement = numbers(s.get("displacement"));
         let face_ids: Vec<u32> = numbers(s.get("faceIds")).into_iter().map(|i| i as u32).collect();
         let legend = value_range(&values);
-        let Some(mesh) = StressMesh::refined(&positions, &indices, &face_ids, &values, &displacement, legend) else {
+        let Some(mut mesh) = StressMesh::refined(&positions, &indices, &face_ids, &values, &displacement, legend)
+        else {
             return Self::default();
         };
+        mesh.paint(Colouring::saved());
         let peak = m.get("maxVonMises").and_then(|p| p.get("at")).map(|a| numbers(Some(a)));
         let weak = peak
             .filter(|a| a.len() == 3)
@@ -187,8 +190,58 @@ impl StressPanel {
         cx.notify();
     }
 
+    pub(super) fn set_colouring(&mut self, look: Colouring, cx: &mut Context<Self>) {
+        look.save();
+        if let Some(mesh) = &self.drawn.mesh {
+            let mut mesh = StressMesh::clone(mesh);
+            mesh.paint(look);
+            let mesh = Arc::new(mesh);
+            self.drawn.mesh = Some(mesh.clone());
+            if self.drawn.up {
+                self.viewport.update(cx, |v, cx| v.repaint_stress(mesh, cx));
+            }
+        }
+        cx.notify();
+    }
+
+    fn look_rows(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let look = Colouring::saved();
+        let panel = cx.entity().downgrade();
+        let maps = Ramp::ALL.map(|r| Choice::new(r.id(), tx(r.key()))).to_vec();
+        let map = Select::new("stress-colour-map", maps, look.ramp.id()).on_change(move |id, _, cx| {
+            let Some(ramp) = Ramp::parse(id) else { return };
+            let _ = panel.update(cx, |p, cx| p.set_colouring(Colouring { ramp, ..Colouring::saved() }, cx));
+        });
+        let focus = self.bands_focus.clone();
+        let ring = focus.is_focused(window) && window.last_input_was_keyboard();
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(S_2))
+            .child(text(t, FS_SMALL).text_color(t.text_mute).child(tx("stress.legend.colourMap")))
+            .child(div().flex_1().min_w_0().child(map))
+            .child(
+                div()
+                    .id("stress-bands")
+                    .debug_selector(|| "stress-bands".into())
+                    .track_focus(&focus)
+                    .flex()
+                    .items_center()
+                    .gap(px(S_1))
+                    .cursor_pointer()
+                    .tooltip(crate::ui::tooltip::text(tx("stress.legend.bandsTip")))
+                    .child(Switch::new("stress-bands-switch", look.bands).kind(SwitchKind::Param).focused(ring))
+                    .child(text(t, FS_SMALL).child(tx("stress.legend.bands")))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let look = Colouring::saved();
+                        this.set_colouring(Colouring { bands: !look.bands, ..look }, cx)
+                    })),
+            )
+    }
+
     /// The Exaggeration rows and the Colours switch, left out once the model changed since the Run.
-    pub(super) fn view_rows(&self, t: &Theme, model_changed: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn view_rows(&self, t: &Theme, model_changed: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let d = &self.drawn;
         let mut col = div().flex().flex_col().gap(px(S_2));
         if model_changed || d.colours == Colours::None {
@@ -222,7 +275,7 @@ impl StressPanel {
                     )
                     .child(slider(t, frac, set))
                     .child(
-                        button(t, "stress-true-scale", tx("stress.results.trueSize"), false)
+                        action(t, "stress-true-scale", "scale", tx("stress.results.trueSize"), false)
                             .on_click(cx.listener(|this, _, _, cx| this.set_deformation(1., cx))),
                     ),
             );
@@ -241,9 +294,9 @@ impl StressPanel {
                         .on_click(cx.listener(move |this, _, _, cx| this.set_colours(!on, cx))),
                 )
                 .child(
-                    button(t, "stress-probe", tx("stress.results.probe"), false)
+                    action(t, "stress-probe", "datumPoint", tx("stress.results.probe"), false)
                         .when(probing, |b| b.border_color(t.accent).bg(t.accent_wash))
-                        .tooltip(|window, cx| Tooltip::new(tx("stress.results.probeTip")).build(window, cx))
+                        .tooltip(crate::ui::tooltip::text(tx("stress.results.probeTip")))
                         .on_click(cx.listener(move |this, _, _, cx| this.set_probe(!probing, cx))),
                 ),
         );
@@ -263,25 +316,29 @@ impl StressPanel {
             );
         }
         if on {
-            col = col.child(legend(t, d.legend));
+            col = col.child(legend(t, d.legend, Colouring::saved())).child(self.look_rows(t, window, cx));
         }
         col
     }
 }
 
 /// `.stress-legend` and its labels: the ramp left (low) to right (high), MPa at the ends.
-fn legend(t: &Theme, range: (f64, f64)) -> Div {
+fn legend(t: &Theme, range: (f64, f64), look: Colouring) -> Div {
     let stop = |c: [f32; 3]| Hsla::from(Rgba { r: c[0], g: c[1], b: c[2], a: 1. });
-    let bands = STOPS.windows(2).map(|w| {
-        let fill = linear_gradient(90., linear_color_stop(stop(w[0]), 0.), linear_color_stop(stop(w[1]), 1.));
-        div().flex_1().h_full().bg(fill)
+    let legend = look.legend();
+    let n = legend.len();
+    let bands = legend.into_iter().enumerate().map(|(i, [a, b])| {
+        let fill = linear_gradient(90., linear_color_stop(stop(a), 0.), linear_color_stop(stop(b), 1.));
+        crate::ui::band_end(div().flex_1().h_full().bg(fill), i, n, R_XS)
     });
     let [lo, hi] = legend_ends(range);
     div()
         .flex()
         .flex_col()
         .gap(px(S_1))
-        .child(div().id("stress-legend").h(px(10.)).flex().rounded(px(R_XS)).overflow_hidden().children(bands))
+        .child(
+            div().id("stress-legend").h(px(10.)).flex().rounded(px(R_XS)).squircle().overflow_hidden().children(bands),
+        )
         .child(
             div()
                 .flex()

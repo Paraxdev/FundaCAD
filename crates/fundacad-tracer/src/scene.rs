@@ -108,11 +108,17 @@ impl Default for BodyDesc {
 }
 
 impl BodyDesc {
-    /// The ray mask the shader culls by: RAY_CAMERA, RAY_SHADOW or RAY_NO_SHADOW, and RAY_BOUNCE.
+    /// The ray mask the shader culls by: RAY_CAMERA, RAY_SHADOW, RAY_GLASS or RAY_NO_SHADOW, and RAY_BOUNCE.
     pub fn ray_mask(&self) -> u32 {
+        let glass =
+            self.materials.iter().any(|m| m.transmission.unwrap_or(0.0) * (1.0 - m.metalness.unwrap_or(0.0)) > 0.0);
         RAY_BOUNCE
             | if self.camera { RAY_CAMERA } else { 0 }
-            | if self.cast_shadow { RAY_SHADOW } else { RAY_NO_SHADOW }
+            | match (self.cast_shadow, glass) {
+                (false, _) => RAY_NO_SHADOW,
+                (true, false) => RAY_SHADOW,
+                (true, true) => RAY_GLASS,
+            }
     }
 
     /// The INST_ bits the render flags add, the ray mask in bits 8 to 15.
@@ -149,6 +155,8 @@ pub const RAY_SHADOW: u32 = 2;
 pub const RAY_BOUNCE: u32 = 4;
 /// Only bodies that cast no shadow, so a light sample can tell whether a bounce ray would stop short of it.
 pub const RAY_NO_SHADOW: u32 = 8;
+/// Bodies casting shadows that let light through, which light samples walk through in order.
+pub const RAY_GLASS: u32 = 16;
 /// `GpuInst::extra[3]` for a body without an emitter table.
 pub const NO_EMITTERS: u32 = u32::MAX;
 

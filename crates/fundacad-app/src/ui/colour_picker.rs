@@ -80,11 +80,18 @@ pub struct ColourPicker {
     id: ElementId,
     value: u32,
     change: Option<Change>,
+    /// The swatch's width, height and corner radius.
+    swatch: (f32, f32, f32),
 }
 
 impl ColourPicker {
     pub fn new(id: impl Into<ElementId>, value: u32) -> Self {
-        ColourPicker { id: id.into(), value, change: None }
+        ColourPicker { id: id.into(), value, change: None, swatch: (SWATCH, SWATCH, R_SM) }
+    }
+    /// A swatch of another size, for a field that scales with its canvas.
+    pub fn swatch(mut self, w: f32, h: f32, radius: f32) -> Self {
+        self.swatch = (w, h, radius);
+        self
     }
     pub fn on_change(mut self, f: impl Fn(u32, bool, &mut App) + 'static) -> Self {
         self.change = Some(Rc::new(f));
@@ -177,8 +184,9 @@ fn panel(t: &Theme, id: &ElementId, state: &Entity<Pick>, cx: &App) -> Popover {
         .w_full()
         .h(px(SQUARE_H))
         .rounded(px(R_SM))
+        .squircle()
         .bg(linear_gradient(90., linear_color_stop(white(), 0.), linear_color_stop(rgb(pure), 1.)))
-        .child(div().absolute().inset_0().rounded(px(R_SM)).bg(linear_gradient(
+        .child(div().absolute().inset_0().rounded(px(R_SM)).squircle().bg(linear_gradient(
             180.,
             linear_color_stop(black().opacity(0.), 0.),
             linear_color_stop(black(), 1.),
@@ -187,7 +195,12 @@ fn panel(t: &Theme, id: &ElementId, state: &Entity<Pick>, cx: &App) -> Popover {
     // Six two stop bands, as a gradient here takes only two stops.
     let bands = (0..6).map(|i| {
         let (a, b) = (hsv_to_rgb([i as f32 * 60., 1., 1.]), hsv_to_rgb([(i + 1) as f32 * 60., 1., 1.]));
-        div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(rgb(a), 0.), linear_color_stop(rgb(b), 1.)))
+        let band = div().flex_1().h_full().bg(linear_gradient(
+            90.,
+            linear_color_stop(rgb(a), 0.),
+            linear_color_stop(rgb(b), 1.),
+        ));
+        super::band_end(band, i, 6, R_PILL)
     });
     let hue = div()
         .w_full()
@@ -200,7 +213,16 @@ fn panel(t: &Theme, id: &ElementId, state: &Entity<Pick>, cx: &App) -> Popover {
         .flex()
         .items_center()
         .gap(px(S_2))
-        .child(div().size(px(SWATCH)).flex_none().rounded(px(R_SM)).border_1().border_color(t.line).bg(rgb(p.shown)))
+        .child(
+            div()
+                .size(px(SWATCH))
+                .flex_none()
+                .rounded(px(R_SM))
+                .squircle()
+                .border_1()
+                .border_color(t.line)
+                .bg(rgb(p.shown)),
+        )
         .child(Field::new(child_id(id, 3)).input(p.hex.clone()));
     Popover::new(child_id(id, 2))
         .child(div().flex().flex_col().gap(px(S_3)).child(area(Part::Square, state, square)).child(area(
@@ -214,7 +236,7 @@ fn panel(t: &Theme, id: &ElementId, state: &Entity<Pick>, cx: &App) -> Popover {
 impl RenderOnce for ColourPicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let ColourPicker { id, value, change } = self;
+        let ColourPicker { id, value, change, swatch: (w, h, radius) } = self;
         let state = window.use_keyed_state(child_id(&id, 0), cx, |window, cx| {
             let hex = cx.new(|cx| InputState::new(window, cx).default_value(to_hex(value)));
             let events = cx.subscribe_in(&hex, window, |p: &mut Pick, input, e: &InputEvent, window, cx| {
@@ -245,25 +267,30 @@ impl RenderOnce for ColourPicker {
         let toggle = state.clone();
         let trigger = div()
             .id(id.clone())
-            .size(px(SWATCH))
+            .w(px(w))
+            .h(px(h))
             .flex_none()
-            .rounded(px(R_SM))
+            .rounded(px(radius))
+            .squircle()
             .border_1()
             .border_color(if open { t.accent } else { t.line_strong })
             .bg(rgb(value));
+        let ring = t.accent;
         let trigger = match change {
             None => trigger.opacity(DISABLED),
-            Some(_) => trigger.cursor_pointer().on_click(move |_, _, cx| {
-                let opening = !toggle.read(cx).open;
-                if opening {
-                    close_open(cx);
-                    OPEN.with(|o| *o.borrow_mut() = Some(toggle.downgrade()));
-                }
-                toggle.update(cx, |p, cx| {
-                    p.open = opening;
-                    cx.notify();
-                });
-            }),
+            Some(_) => trigger.tab_index(0).focus_visible(move |s| s.border_color(ring)).cursor_pointer().on_click(
+                move |_, _, cx| {
+                    let opening = !toggle.read(cx).open;
+                    if opening {
+                        close_open(cx);
+                        OPEN.with(|o| *o.borrow_mut() = Some(toggle.downgrade()));
+                    }
+                    toggle.update(cx, |p, cx| {
+                        p.open = opening;
+                        cx.notify();
+                    });
+                },
+            ),
         };
         let pop =
             open.then(|| {

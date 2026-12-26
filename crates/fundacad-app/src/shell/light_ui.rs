@@ -11,7 +11,11 @@ use gpui_kit::component::input::Input;
 use super::Shell;
 use crate::commands::{register, Group};
 use crate::i18n::{t as tx, Label};
-use crate::theme::{Theme, FS_BODY, FS_MICRO, FS_SMALL, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::motion::{hover_wash, Wash};
+use crate::theme::{
+    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, S_1, S_2, S_3, W_SEMIBOLD,
+};
+use crate::ui::colour_picker::ColourPicker;
 use crate::ui::{chip, icon, text};
 use crate::viewport::lights::{Kind, Light};
 use crate::viewport::Viewport;
@@ -159,7 +163,8 @@ impl Shell {
 
     fn light_texts(&self, cx: &App) -> Vec<(String, String)> {
         let Some(l) = self.selected_light(cx) else { return Vec::new() };
-        fields_of(l.kind).iter().map(|w| (field_key(&l.id, w), text_of(&l, w))).collect()
+        let typed = fields_of(l.kind).iter().filter(|w| **w != "color");
+        typed.map(|w| (field_key(&l.id, w), text_of(&l, w))).collect()
     }
 
     pub(super) fn ensure_light_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -207,7 +212,7 @@ impl Shell {
             .flex()
             .items_center()
             .gap(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(R_LG))
             .squircle()
             .bg(t.field_bg)
             .border_1()
@@ -226,6 +231,23 @@ impl Shell {
         card_row(t, label).child(boxed)
     }
 
+    /// The light's colour as the kit's swatch and picker, its hex beside it.
+    fn light_colour(&self, t: &Theme, l: &Light) -> Div {
+        let (vp, id) = (self.viewport.clone(), l.id.clone());
+        let picker = ColourPicker::new(SharedString::from(format!("light-colour-{}", l.id)), l.color & 0xffffff)
+            .on_change(move |rgb, done, cx| {
+                let id = id.clone();
+                vp.update(cx, |v, cx| {
+                    v.edit_light(&id, Some(format!("light:{id}:color")), t_edit(), move |l| l.color = rgb, cx);
+                    if done {
+                        v.close_step();
+                    }
+                });
+            });
+        let hex = text(t, FS_MICRO).text_color(t.text_mute).child(text_of(l, "color"));
+        card_row(t, tx("light.color")).child(div().flex().items_center().gap(px(S_2)).child(picker).child(hex))
+    }
+
     fn kind_chips(&self, t: &Theme, l: &Light, cx: &mut Context<Self>) -> Div {
         let chips = Kind::ALL.into_iter().map(|kind| {
             let on = kind == l.kind;
@@ -236,17 +258,16 @@ impl Shell {
                 Kind::Area => "lightArea",
                 Kind::Sun => "lightSun",
             };
-            div()
-                .id(SharedString::from(format!("light-kind-{}", kind.key())))
+            let tile = div().id(SharedString::from(format!("light-kind-{}", kind.key())));
+            hover_wash(SharedString::from(format!("light-kind-wash-{}", kind.key())), tile, Wash::bg(t.hover_wash))
                 .size(px(28.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(R_SM))
+                .rounded(px(FLOAT_CHIP_RADIUS))
                 .squircle()
                 .cursor_pointer()
                 .when(on, |d| d.bg(t.accent_wash))
-                .hover(|d| d.bg(t.hover_wash))
                 .child(icon(glyph, 16., if on { t.accent } else { t.text_dim }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if on {
@@ -282,7 +303,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(px(FLOAT_TILE_RADIUS))
+                    .squircle()
                     .cursor_pointer()
                     .child(icon("close", 14., t.text_mute))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -302,6 +324,10 @@ impl Shell {
             .child(title)
             .child(self.kind_chips(t, &l, cx));
         for what in fields_of(l.kind) {
+            if *what == "color" {
+                card = card.child(self.light_colour(t, &l));
+                continue;
+            }
             card = card.child(self.light_field(
                 t,
                 tx(label_key(l.kind, what)),

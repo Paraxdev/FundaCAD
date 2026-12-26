@@ -66,7 +66,9 @@ pub fn tooltip(f: &Map<String, Value>, i: usize, m: &Marks) -> String {
     }
     match (&m.failed, &m.warning) {
         (Some(why), _) => lines.push(tr!("history.chip.failed", message = why)),
-        (None, Some(why)) if m.advisory => lines.push(tr!("history.chip.note", message = why)),
+        (None, Some(why)) if m.advisory => {
+            lines.extend(why.lines().map(|l| tr!("history.chip.note", message = l)));
+        }
         (None, Some(why)) => lines.push(tr!("history.chip.warning", message = why)),
         (None, None) => {}
     }

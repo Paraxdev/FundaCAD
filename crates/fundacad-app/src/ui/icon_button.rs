@@ -24,7 +24,7 @@ pub fn look(t: &Theme, card: bool, s: Status) -> Look {
     } else {
         l.w = Some(ICON_BTN);
         l.h = Some(ICON_BTN);
-        l.radius = FLOAT_RADIUS - S_1;
+        l.radius = inner_radius(FLOAT_RADIUS, GROUP_PAD + BORDER);
         l.fg = lerp(t.text_dim, t.text, hot);
         l.bg = lerp(Rgb::TRANSPARENT, t.raised, hot);
         if s.on > 0. && !s.disabled {
@@ -43,7 +43,8 @@ pub fn look(t: &Theme, card: bool, s: Status) -> Look {
         l.fg = if card { t.text_mute } else { t.text_dim };
         l.opacity = if card { DISABLED } else { DISABLED_ICON };
     }
-    l.focus_ring(t, s.focus)
+    // `.icon-btn:active`, `.float-card-close:active` and `.float-card-more:active`.
+    l.press(0.94, s).focus_ring(t, s.focus)
 }
 
 trait OverFloat {
@@ -118,10 +119,10 @@ pub fn badge(t: &Theme, text: SharedString) -> Div {
 }
 
 impl RenderOnce for IconButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let IconButton { ctl, icon, title, size, badge: count, card } = self;
-        let mut el = ctl.root().relative().flex().items_center().justify_center();
+        let IconButton { mut ctl, icon, title, size, badge: count, card } = self;
+        let mut el = ctl.stop(window, cx).relative().flex().items_center().justify_center();
         if let Some(tip) = title {
             el = el.tooltip(super::tooltip::text(tip));
         }

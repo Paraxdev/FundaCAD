@@ -36,6 +36,11 @@ impl Viewport {
         if self.mirror_shows_all_planes() {
             return super::mirror::with_origin_planes(marks);
         }
+        if let Some(lit) = self.picking.lit_plane.as_deref() {
+            if !marks.iter().any(|m| m.id() == lit) {
+                marks.extend(super::mirror::with_origin_planes(Vec::new()).into_iter().filter(|m| m.id() == lit));
+            }
+        }
         marks
     }
 
@@ -71,6 +76,7 @@ impl Viewport {
             || self.arm_planes().iter().any(|q| q == id)
             || self.mirror_picked_plane() == Some(id)
             || self.mirror_hover_plane() == Some(id)
+            || self.picking.lit_plane.as_deref() == Some(id)
             || self.sketch_ui.datum_hover.as_deref() == Some(id)
     }
 
@@ -99,13 +105,14 @@ impl Viewport {
         let mut out = Vec::new();
         let mut rest = Vec::new();
         let marks = self.datum_marks();
-        let on_top =
-            self.sketch_ui.picking || self.tool.as_ref().and_then(|t| t.arm).is_some_and(|a| a.kind == PickKind::Plane);
+        let on_top = self.sketch_ui.picking
+            || self.section_aiming()
+            || self.tool.as_ref().and_then(|t| t.arm).is_some_and(|a| a.kind == PickKind::Plane);
         if marks.is_empty() {
             return (out, 0, on_top);
         }
         let half = self.datum_half();
-        let view = draw::View::new(&self.camera, self.bounds.size.height.as_f32());
+        let view = draw::View::new(&self.win.camera, self.win.bounds.size.height.as_f32());
         for m in &marks {
             let lit = self.lit_datum(m.id());
             match m {

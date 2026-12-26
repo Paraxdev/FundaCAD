@@ -10,11 +10,11 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 use serde_json::{json, Value};
 
 use crate::i18n::{self, tr};
-use crate::theme::{ActiveTheme, R_SM, S_0, S_1, S_2, S_3};
+use crate::motion::{hover_wash, Transition, Wash};
+use crate::theme::{ActiveTheme, FLOAT_CHIP_RADIUS, S_0, S_1, S_2, S_3};
 use crate::ui::tokens::FS_10_5;
 
 pub const LEVELS: [&str; 3] = ["G1", "G2", "G3"];
@@ -181,13 +181,13 @@ pub fn wrap(
     level: &'static str,
     flat: bool,
     set: SetContinuity,
-) -> impl Fn(Stateful<Div>) -> AnyElement {
+) -> impl Fn(Transition<Stateful<Div>>) -> AnyElement {
     move |d| Chip { d, id: id.clone(), level, flat, set: set.clone() }.into_any_element()
 }
 
 #[derive(IntoElement)]
 struct Chip {
-    d: Stateful<Div>,
+    d: Transition<Stateful<Div>>,
     id: SharedString,
     level: &'static str,
     flat: bool,
@@ -222,7 +222,7 @@ impl RenderOnce for Chip {
             .child(level)
             .child(super::corner_caret(color))
             .when(flat, |d| d.opacity(0.5).cursor_default())
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(tip))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 cx.stop_propagation();
                 if flat {
@@ -265,8 +265,9 @@ impl RenderOnce for Panel {
             let on = l == level;
             let color = if on { t.accent_hot } else { t.text_dim };
             let tip: SharedString = level_tip(l).into();
-            div()
-                .id(ElementId::Name(format!("continuity:{l}").into()))
+            let wash = if on { Wash::default() } else { Wash::bg(t.hover_wash).fg(t.text) };
+            let tile = div().id(ElementId::Name(format!("continuity:{l}").into()));
+            hover_wash(ElementId::Name(format!("continuity-wash:{l}").into()), tile, wash)
                 .w(px(TILE_W))
                 .flex()
                 .flex_col()
@@ -274,16 +275,14 @@ impl RenderOnce for Panel {
                 .gap(px(S_0))
                 .pt(px(S_1))
                 .pb(px(S_1))
-                .rounded(px(R_SM))
+                .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .cursor_pointer()
                 .text_size(px(FS_10_5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color)
-                .map(|d| match on {
-                    true => d.bg(t.accent.mix(0.24, t.panel)),
-                    false => d.hover(|s| s.text_color(t.text).bg(t.hover_wash)),
-                })
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .when(on, |d| d.bg(t.accent.mix(0.24, t.panel)))
+                .tooltip(crate::ui::tooltip::text(tip))
                 .child(glyph(l, TILE_GLYPH_PX, Hsla::from(color)))
                 .child(l)
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {

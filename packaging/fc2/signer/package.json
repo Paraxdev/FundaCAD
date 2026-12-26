@@ -1,0 +1,8 @@
+{
+  "name": "fundacad-2-update-signer",
+  "private": true,
+  "description": "The tauri CLI, locked, for its minisign signer only.",
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

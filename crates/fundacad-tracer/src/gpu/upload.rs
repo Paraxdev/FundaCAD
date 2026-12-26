@@ -1,9 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::material::{pack_material, tri_slots, GpuMaterial};
-use crate::scene::{pack_inst, GpuInst, Mesh, INST_EMITTERS};
+use crate::material::{pack_material, tri_slots, GpuMaterial, PageMaterial, FLAG_SOLID};
+use crate::scene::{pack_inst, BodyDesc, GpuInst, Mesh, INST_EMITTERS};
+use crate::wear;
 
 use super::accel::GpuBlas;
+use super::pipelines::Extras;
 use super::{buffer, bytes, storage, Tracer};
 
 /// Every triangle that lights the scene, in world space, as the alias table
@@ -16,9 +18,19 @@ pub(super) struct Emitters {
     pub(super) total: f32,
 }
 
+/// A material's place, its program, the box its pictures are projected from and where its body's edges start.
+type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2], Option<u32>);
+
 /// The graph programs after the materials, a material's ten rows at a time, each material told where its own starts.
-fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[(usize, &[[f32; 4]])]) {
-    for (at, program) in graphs {
+/// A program is stored per body, with the box its pictures are projected from.
+fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
+    for (at, program, [lo, hi], edges) in graphs {
+        let [outer, inner] = edges.map_or([0.0; 2], |_| wear::reach(program));
+        let mut program = program.to_vec();
+        for k in 0..3 {
+            program[0][k + 1] = 0.5 * (lo[k] + hi[k]);
+        }
+        program.push([0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1]), 0.5 * (hi[2] - lo[2]), 0.0]);
         let first = mats.len() as u32;
         for chunk in program.chunks(10) {
             let mut r = [[0.0f32; 4]; 10];
@@ -32,12 +44,47 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[(usize, &[[f32; 4]])]) {
                 specular: r[5],
                 sheen: r[6],
                 subsurface: r[7],
-                finish: r[8],
+                film: r[8],
                 graph: r[9],
             });
         }
-        mats[*at].graph = [f32::from_bits(first), 1.0, 0.0, 0.0];
+        mats[*at].graph = [f32::from_bits(first), 1.0 + edges.unwrap_or(0) as f32, outer, inner];
     }
+}
+
+/// Whether a graph program has a Picture op: after its header each instruction's first row starts with its op.
+fn shows_picture(program: &[[f32; 4]]) -> bool {
+    program.iter().skip(1).step_by(2).any(|r| r[0] == crate::GRAPH_PICTURE_OP)
+}
+
+/// Whether a material measures to the edges of its body.
+fn wears(m: &PageMaterial) -> bool {
+    wear::reach(&m.graph) != [0.0; 2]
+}
+
+fn extras_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> Extras {
+    let mut e = Extras::default();
+    for m in materials {
+        let mut packed = pack_material(m);
+        // The row append_graphs fills in, which `rich` reads.
+        packed.graph[1] = if m.graph.is_empty() { 0.0 } else { 1.0 };
+        e.rich |= packed.rich();
+        e.pictures |= shows_picture(&m.graph);
+        e.wear |= wears(m);
+    }
+    e
+}
+
+/// The place in `Tracer::kernels` of the trace kernel a scene of these materials runs on.
+pub fn kernel_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> usize {
+    extras_of(materials).index()
+}
+
+fn own_box(points: &[[f32; 3]]) -> [[f32; 3]; 2] {
+    let Some(first) = points.first() else { return [[0.0; 3]; 2] };
+    points
+        .iter()
+        .fold([*first; 2], |[lo, hi], p| [[0, 1, 2].map(|k| lo[k].min(p[k])), [0, 1, 2].map(|k| hi[k].max(p[k]))])
 }
 
 fn world(xf: &[f32; 12], p: [f32; 3]) -> [f32; 3] {
@@ -108,13 +155,30 @@ pub(super) struct Shading {
     pub(super) order: wgpu::Buffer,
     /// vertex base, index base, triangle base, node base per mesh key
     pub(super) offsets: HashMap<String, [u32; 4]>,
+    /// Where the edges of each mesh whose material wears start in `pos`, ahead of the vertices.
+    pub(super) worn: BTreeMap<String, u32>,
 }
 
 impl Tracer {
+    /// The meshes of the bodies whose material measures to their edges.
+    pub(super) fn wearing(&self) -> BTreeSet<String> {
+        let wears = |b: &BodyDesc| b.materials.iter().any(wears);
+        self.scene.instances().iter().filter(|i| wears(i.body)).map(|i| i.body.key.clone()).collect()
+    }
+
     pub(super) fn upload_geometry(&mut self) {
         let (mut pos, mut nrm, mut idx, mut slots, mut cols, mut nodes, mut order) =
             (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
         let mut offsets = HashMap::new();
+        let mut worn = BTreeMap::new();
+        for key in self.wearing() {
+            let Some(m) = self.scene.mesh(&key) else { continue };
+            let rows = wear::field(m);
+            worn.insert(key, (pos.len() / 4) as u32);
+            pos.extend(rows.into_iter().flatten());
+            nrm.resize(pos.len(), 0.0);
+            cols.resize(pos.len() / 4, u32::MAX);
+        }
         for (key, m, blas) in self.scene.meshes() {
             let vb = (pos.len() / 4) as u32;
             let ib = idx.len() as u32;
@@ -163,6 +227,7 @@ impl Tracer {
             nodes: buffer(d, q, bytes(&nodes), u),
             order: buffer(d, q, bytes(&order), u),
             offsets,
+            worn,
         };
         self.bind = None;
     }
@@ -171,16 +236,20 @@ impl Tracer {
         let mut rows: Vec<GpuInst> = vec![];
         let mut mats: Vec<GpuMaterial> = vec![];
         let mut emitting: Vec<(u32, u32, f32)> = vec![];
-        let mut graphs: Vec<(usize, &[[f32; 4]])> = vec![];
+        let mut graphs: Vec<Graph> = vec![];
         let insts = self.scene.instances();
         let mut bounds: Option<[[f32; 3]; 2]> = None;
+        let mut glass = vec![];
         for inst in &insts {
+            let mut own: Option<[[f32; 3]; 2]> = None;
             if let Some(mesh) = self.scene.mesh(&inst.body.key) {
                 for p in mesh.positions.iter().map(|p| world(&inst.xf, *p)) {
-                    let b = bounds.get_or_insert([p, p]);
-                    for k in 0..3 {
-                        b[0][k] = b[0][k].min(p[k]);
-                        b[1][k] = b[1][k].max(p[k]);
+                    for b in [&mut bounds, &mut own] {
+                        let b = b.get_or_insert([p, p]);
+                        for k in 0..3 {
+                            b[0][k] = b[0][k].min(p[k]);
+                            b[1][k] = b[1][k].max(p[k]);
+                        }
                     }
                 }
             }
@@ -189,6 +258,10 @@ impl Tracer {
             let mut body: Vec<GpuMaterial> = inst.body.materials.iter().map(pack_material).collect();
             if body.is_empty() {
                 body.push(pack_material(&Default::default()));
+            }
+            let solid_glass = |m: &GpuMaterial| m.flags() & FLAG_SOLID != 0 && m.pbr[2] * (1.0 - m.pbr[0]) > 0.0;
+            if let Some([lo, hi]) = own.filter(|_| inst.body.cast_shadow && body.iter().any(solid_glass)) {
+                glass.push(crate::caustics::sphere_of(lo, hi));
             }
             let mut row = pack_inst(&inst.xf, off, base, body.len() as u32);
             row.extra[2] |= inst.body.render_bits();
@@ -211,20 +284,27 @@ impl Tracer {
             }
             rows.push(row);
             let at = mats.len();
+            let edges = self.shading.worn.get(&inst.body.key).copied();
+            // In the mesh's own space, where the graph is evaluated.
+            let own = inst.body.materials.iter().any(|m| !m.graph.is_empty()).then(|| self.scene.mesh(&inst.body.key));
+            let own = own.flatten().map_or([[0.0; 3]; 2], |m| own_box(&m.positions));
             graphs.extend(
                 inst.body
                     .materials
                     .iter()
                     .enumerate()
                     .filter(|m| !m.1.graph.is_empty())
-                    .map(|(k, m)| (at + k, m.graph.as_slice())),
+                    .map(|(k, m)| (at + k, m.graph.as_slice(), own, edges)),
             );
             mats.extend(body);
         }
         append_graphs(&mut mats, &graphs);
+        self.pipes.set_extras(&self.device, extras_of(insts.iter().flat_map(|i| &i.body.materials)));
         self.bounds = bounds;
         self.emitters = alias_table(&emitting);
+        let any_glass = insts.iter().any(|i| i.body.ray_mask() & crate::scene::RAY_GLASS != 0);
         self.n_inst = insts.len() as u32;
+        self.set_glass(glass, any_glass);
         // A runtime array binding needs room for one element even when the
         // loop traces before the first mesh lands; n_inst keeps it unread.
         if rows.is_empty() {
@@ -275,6 +355,20 @@ mod tests {
         for (g, p) in got.iter().zip(powers) {
             assert!((g - p as f64 / 10.0).abs() < 1e-6, "{got:?}");
         }
+    }
+
+    #[test]
+    fn a_scene_waits_for_the_kernel_with_the_edges_only_when_a_material_reads_them() {
+        let op = |code: f32, k: f32| vec![[1.0, 0.0, 0.0, 0.0], [code, 0.0, 0.0, 0.0], [k, 0.0, 0.0, 0.0]];
+        let of = |graph| extras_of([PageMaterial { graph, ..Default::default() }].iter());
+        let near = |far: f32| {
+            let mut p = op(wear::OP_EDGE, 0.0);
+            p[2][0] = far;
+            p
+        };
+        assert_eq!(of(vec![]), Extras::default());
+        assert!(!of(op(crate::GRAPH_PICTURE_OP, 3.7)).wear);
+        assert_eq!(of(near(2.3)), Extras { wear: true, ..Extras::default() });
     }
 
     #[test]

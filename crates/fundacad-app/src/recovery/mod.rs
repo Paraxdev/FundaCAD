@@ -185,7 +185,7 @@ fn recover(autosave: &Entity<Autosave>, first: &Leftover, window: &mut Window, c
 
 fn adopt(autosave: &Entity<Autosave>, id: String, cx: &mut App) {
     autosave.update(cx, |a, _| a.clock.adopted = Some(id));
-    overlay::toast(cx, Toast::info(t("recovery.recovered")));
+    overlay::toast(cx, Toast::info(t("recovery.recovered")).lasting(Duration::from_secs(8)));
 }
 
 fn offer_leftover(autosave: Entity<Autosave>, dir: PathBuf, window: &mut Window, cx: &mut App) {
@@ -194,8 +194,8 @@ fn offer_leftover(autosave: Entity<Autosave>, dir: PathBuf, window: &mut Window,
     let Some(first) = store::leftovers(&dir, own.as_deref()).into_iter().next() else { return };
     let question = store::question(&first.envelope, store::now_ms());
     let choices = vec![
-        Choice::primary(t("recovery.recover")).hint(t("recovery.recoverHint")),
-        Choice::danger(t("recovery.discard")).hint(t("recovery.discardHint")),
+        Choice::primary(t("recovery.recover")).icon("history").hint(t("recovery.recoverHint")),
+        Choice::danger(t("recovery.discard")).icon("trash").hint(t("recovery.discardHint")),
     ];
     let answer = overlay::confirm(window, cx, question, choices);
     window

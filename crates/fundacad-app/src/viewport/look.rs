@@ -90,6 +90,8 @@ impl Look {
             .then(|| super::studio_look::StudioLook {
                 room: d.trace.room,
                 pano: d.trace.pano,
+                turn: d.trace.turn,
+                behind: d.trace.behind,
                 key: d.studio.key(),
                 shadows: d.studio.shadows,
                 floor: d.studio.ground == super::studio::Ground::Shadow,

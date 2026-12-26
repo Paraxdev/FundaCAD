@@ -11,20 +11,22 @@ use serde_json::Value;
 use super::history::format_value;
 use super::Shell;
 use crate::document::Param;
+use crate::files::dialog::file_dialog;
 use crate::i18n::{self, tr};
 use crate::inspector::{self as model, ChoiceRow, Kind, NumRow, Row, Rule};
 use crate::motion::{self, mix, Transition};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_MD, R_PILL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::ui::tokens::BORDER;
 use crate::ui::{icon, text};
 
 #[derive(Default)]
 pub(super) struct Ui {
     /// The choice whose options are listed, as `feature:field`.
-    open_choice: Option<String>,
+    pub(super) open_choice: Option<String>,
     /// Why a typed value was refused, by `Target::key`.
     problems: HashMap<String, String>,
     /// The decimal mark the fields were last written with.
-    mark: Option<char>,
+    pub(super) mark: Option<char>,
 }
 
 /// Before a document is open the step's own values stand in, edited by the shell's plain commit.
@@ -86,6 +88,28 @@ impl Shell {
         })
     }
 
+    pub(super) fn set_problem(&mut self, key: &str, why: String) {
+        self.inspector.problems.insert(key.to_string(), why);
+    }
+
+    pub(super) fn forget_problem(&mut self, key: &str) {
+        self.inspector.problems.remove(key);
+    }
+
+    /// Closes the choice list drawn now, false when none is: one left open on a folded step shows nothing.
+    pub(super) fn close_choice(&mut self, cx: &App) -> bool {
+        let Some(key) = self.inspector.open_choice.as_deref() else { return false };
+        let history = !self.view_ctl.history_hidden && self.viewport.read(cx).sketch_rail().is_none();
+        let shown = (history || self.tool_feature(cx).is_some())
+            && self.open_rows(cx).is_some_and(|(id, rows)| {
+                rows.iter().any(|r| matches!(r, Row::Choice(c) if format!("{id}:{}", c.field) == key))
+            });
+        if shown {
+            self.inspector.open_choice = None;
+        }
+        shown
+    }
+
     pub(super) fn ensure_inspector_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(feature = "shot")]
         {
@@ -105,6 +129,14 @@ impl Shell {
         let rows = self.open_rows(cx).map(|(_, rows)| rows).unwrap_or_default();
         let mark = crate::i18n::decimal_mark();
         let remark = self.inspector.mark.replace(mark).is_some_and(|m| m != mark);
+        if remark {
+            for (key, text) in self.param_texts(cx) {
+                let Some(f) = self.fields.get(&key).filter(|_| !self.inspector.problems.contains_key(&key)) else {
+                    continue;
+                };
+                f.input.update(cx, |i, cx| i.set_value(text, window, cx));
+            }
+        }
         let mut keys = HashSet::new();
         for row in rows {
             let Row::Number(n) = row else { continue };
@@ -119,29 +151,31 @@ impl Shell {
             }
             keys.insert(key);
         }
-        self.inspector.problems.retain(|k, _| keys.contains(k));
+        self.inspector.problems.retain(|k, _| keys.contains(k) || super::items_params::is_param(k));
     }
 
     /// Checks what was typed into an open step's number, false when the row is not the inspector's.
-    /// The running extrude's depth or taper row behind `key`, with the field's name: the values FC1's value box
+    /// The running extrude's depth or taper row, or a rib's thickness, behind `key`, with the field's name: the values FC1's value box
     /// previews while typed and steps with Up and Down.
-    fn extrude_row(&self, key: &str, cx: &App) -> Option<(NumRow, String)> {
+    fn live_row(&self, key: &str, cx: &App) -> Option<(NumRow, String)> {
         let id = self.tool_feature(cx)?;
         let v = self.viewport.read(cx);
         let f = crate::tools::feature(v.doc()?, &id)?;
         let thin = f.get("thin").and_then(Value::as_bool) == Some(true);
-        if f.get("type").and_then(Value::as_str) != Some("extrude") || thin {
-            return None;
-        }
+        let live: &[&str] = match f.get("type").and_then(Value::as_str) {
+            Some("extrude") if !thin => &["distance", "taper"],
+            Some("rib") => &["thickness"],
+            _ => return None,
+        };
         let n = self.open_number(key, cx)?;
         let Some(crate::document::Target::Field { feature, key: field }) = n.target.clone() else { return None };
-        (feature == id && matches!(field.as_str(), "distance" | "taper")).then_some((n, field))
+        (feature == id && live.contains(&field.as_str())).then_some((n, field))
     }
 
     /// As extrudeTool.ts onTypedDistance, an extrude's depth and taper show on the model while they are typed, before
     /// Enter. A value that does not read yet leaves the last one standing.
     pub(super) fn typed_live(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some((n, _)) = self.extrude_row(key, cx) else { return };
+        let Some((n, _)) = self.live_row(key, cx) else { return };
         let (Some(input), Some(target)) = (self.fields.get(key), n.target.clone()) else { return };
         let typed = input.input.read(cx).value().to_string();
         let Ok(value) = model::parse(n.kind, &typed) else { return };
@@ -161,7 +195,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some((n, field)) = self.extrude_row(key, cx) else { return false };
+        let Some((n, field)) = self.live_row(key, cx) else { return false };
         let step = match field.as_str() {
             "distance" => match self.viewport.read(cx).extrude_depth_step(fine) {
                 Some(s) => s,
@@ -189,6 +223,17 @@ impl Shell {
         self.viewport.update(cx, |v, _| v.field_typed(key));
         self.typed_live(key, cx);
         true
+    }
+
+    /// What each number row of the open step or running tool that takes typing shows, by its field key.
+    pub(super) fn number_row_texts(&self, cx: &App) -> Vec<(String, String)> {
+        let rows = self.open_rows(cx).map(|(_, rows)| rows).unwrap_or_default();
+        rows.iter()
+            .filter_map(|r| match r {
+                Row::Number(n) => Some((typed_key(n)?, shown(n))),
+                _ => None,
+            })
+            .collect()
     }
 
     /// What each text row of the open step or running tool holds, by its field key.
@@ -264,7 +309,9 @@ impl Shell {
         let typed = super::move_scale::typed_of(&target);
         let let_go = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let noted = let_go.clone();
+        let hole = super::hole_offset::axis_of(&target);
         let edited = self.viewport.update(cx, |v, cx| match (typed, super::move_scale::axis_of(&target)) {
+            _ if hole.is_some() => v.set_hole_offset(hole.unwrap_or_default(), value, cx),
             (Some(which), _) => v.set_move_typed(which, value, cx),
             (_, Some(k)) => v.set_move_factor(k, value, cx),
             _ => {
@@ -365,6 +412,7 @@ impl Shell {
                     .px(px(S_2))
                     .py(px(S_1 + S_0))
                     .rounded(px(FLOAT_CHIP_RADIUS))
+                    .squircle()
                     .bg(c.fade(0.12))
                     .child(icon(if *warning { "warning" } else { "error" }, 14., c).flex_none().mt(px(1.)))
                     .child(text(t, FS_SMALL).flex_1().min_w_0().text_color(t.text).child(words.clone()))
@@ -398,20 +446,27 @@ impl Shell {
                     .flex()
                     .items_center()
                     .overflow_hidden()
-                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .rounded(px(R_LG))
+                    .squircle()
                     .bg(t.field_bg)
                     .border_1()
                     .border_color(t.control_edge)
                     .cursor_pointer()
                     .text_color(if path.is_some() { t.text } else { t.text_mute })
                     .child(div().truncate().child(shown))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        let dialog = rfd::AsyncFileDialog::new().add_filter(i18n::t(filter.0), filter.1);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let dialog = file_dialog(window).add_filter(i18n::t(filter.0), filter.1);
                         let id = id.clone();
+                        let viewport = this.viewport.clone();
+                        let opened = viewport.read(cx).opened();
                         cx.spawn(async move |this, cx| {
                             let Some(picked) = dialog.pick_file().await else { return };
                             let path = Value::String(picked.path().to_string_lossy().into_owned());
-                            let _ = this.update(cx, |this, cx| this.apply_option(id, field, path, cx));
+                            let _ = this.update(cx, |this, cx| {
+                                if viewport.read(cx).opened() == opened {
+                                    this.apply_option(id, field, path, cx);
+                                }
+                            });
                         })
                         .detach();
                     }));
@@ -460,7 +515,8 @@ impl Shell {
             .px(px(S_3))
             .flex()
             .items_center()
-            .rounded(px(FLOAT_CHIP_RADIUS))
+            .rounded(px(R_LG))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .child(shown);
@@ -481,6 +537,7 @@ impl Shell {
         let flip = key.clone();
         let button = text(t, FS_SMALL)
             .id(ElementId::Name(format!("choice:{key}").into()))
+            .debug_selector(|| format!("choice:{key}"))
             .w(px(120.))
             .h(px(32.))
             .flex_none()
@@ -489,7 +546,8 @@ impl Shell {
             .items_center()
             .justify_between()
             .gap(px(S_1))
-            .rounded(px(FLOAT_CHIP_RADIUS))
+            .rounded(px(R_LG))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .border_color(if open { t.accent } else { t.control_edge })
@@ -511,7 +569,8 @@ impl Shell {
                 .id(ElementId::Name(format!("option:{key}:{n}").into()))
                 .px(px(S_2))
                 .py(px(S_1))
-                .rounded(px(R_MD))
+                .rounded(px(inner_radius(FLOAT_CHIP_RADIUS, S_1 + BORDER)))
+                .squircle()
                 .text_color(t.text)
                 .child(o.label.clone());
             let bg = ElementId::Name(format!("option-bg:{key}:{n}").into());
@@ -529,6 +588,7 @@ impl Shell {
             .gap(px(S_0))
             .p(px(S_1))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .bg(t.raised)
             .border_1()
             .border_color(t.line)
@@ -568,6 +628,7 @@ impl Shell {
         let field_id = SharedString::from(format!("inspector-field:{}", n.field));
         let field = text(t, FS_SMALL)
             .id(field_id.clone())
+            .debug_selector(|| field_id.to_string())
             .w(px(120.))
             .h(px(32.))
             .flex_none()
@@ -575,7 +636,8 @@ impl Shell {
             .flex()
             .items_center()
             .justify_between()
-            .rounded(px(FLOAT_CHIP_RADIUS))
+            .rounded(px(R_LG))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .child(shown)
@@ -617,6 +679,7 @@ fn switch(t: &Theme, id: ElementId, on: bool) -> Transition<Stateful<Div>> {
                 .left(px(2. + 16. * m.on))
                 .size(px(14.))
                 .rounded(px(R_PILL))
+                .squircle()
                 .bg(mix(knob_off, knob_on, m.on)),
         )
     })

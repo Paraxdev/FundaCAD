@@ -329,7 +329,12 @@ impl super::Editor {
         let d = self.dims_in.as_mut()?;
         match d.key(key, ch, back, length_unit) {
             super::dim_fields::Step::Pass => None,
-            super::dim_fields::Step::Kept => Some(None),
+            super::dim_fields::Step::Kept => {
+                if key == "enter" {
+                    self.notice = d.problem.clone();
+                }
+                Some(None)
+            }
             super::dim_fields::Step::Commit => Some(self.dims_end().and_then(|p| self.place_typed(p))),
         }
     }

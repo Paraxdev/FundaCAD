@@ -15,7 +15,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use crate::i18n;
 use crate::motion::{glass_in, hover_bg, row_bg, Leave};
 use crate::theme::{
-    ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_MD, S_1, S_2, S_3, S_4, T_FAST, W_SEMIBOLD,
+    inner_radius, ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_LG, S_0, S_1, S_2, S_3, S_4,
+    T_FAST, W_SEMIBOLD,
 };
 use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::Viewport;
@@ -31,7 +32,7 @@ const VALUE_W: f32 = 90.;
 const DEL_W: f32 = 24.;
 const FIELD_H: f32 = 28.;
 /// The rows' fixed columns, their gaps and some of each field, the body scrolls sideways in a narrower panel.
-const ROW_MIN: f32 = NAME_W + VALUE_W + DEL_W + 4. * S_3 + 2. * 48.;
+const ROW_MIN: f32 = NAME_W + VALUE_W + DEL_W + 4. * S_3 + 2. * 96.;
 
 struct Field {
     input: Entity<InputState>,
@@ -40,10 +41,12 @@ struct Field {
 
 pub struct ParamsPanel {
     viewport: Entity<Viewport>,
-    open: bool,
+    pub(super) open: bool,
     leave: Leave,
     /// The document `rows` were read from.
     source: Option<Doc>,
+    /// The viewport's count of documents opened when they were.
+    opened: u64,
     rows: Rows,
     fields: HashMap<Key, Field>,
     notes: Notes,
@@ -61,10 +64,15 @@ impl ParamsPanel {
         });
         // Before dispatch and without stopping it, as FundaCAD 1's panels did: Esc closes whatever has focus.
         let panel = cx.entity().downgrade();
-        let escape = cx.intercept_keystrokes(move |e, _, cx| {
-            if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
+        let escape = cx.intercept_keystrokes(move |e, window, cx| {
+            if e.keystroke.key == "escape"
+                && !e.keystroke.modifiers.modified()
+                && !crate::shell::panel_keys::escape_kept()
+                && !crate::ui::select::is_open(cx)
+            {
                 let _ = panel.update(cx, |p, cx| {
                     if p.open {
+                        p.drop_typed(window, cx);
                         p.toggle(cx);
                     }
                 });
@@ -76,6 +84,7 @@ impl ParamsPanel {
             open: std::env::var("FUNDA_PANEL").is_ok_and(|p| p == "params"),
             leave: Leave::default(),
             source: None,
+            opened: 0,
             rows: Rows::default(),
             fields: HashMap::new(),
             notes: Notes::default(),
@@ -95,10 +104,28 @@ impl ParamsPanel {
         cx.notify();
     }
 
+    /// Drops the row field being typed in, so the blur once the panel has faded enters nothing. The next draw makes it
+    /// again with the stored text.
+    fn drop_typed(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let held = |(k, f): &(&Key, &Field)| matches!(k, Key::Row(..)) && f.input.focus_handle(cx).is_focused(window);
+        let Some(key) = self.fields.iter().find(held).map(|(k, _)| k.clone()) else { return };
+        self.fields.remove(&key);
+        self.notes.problems.remove(&key);
+        self.notes.preview.remove(&key);
+    }
+
     /// Reads the rows again when the document changed, true when it did.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let viewport = self.viewport.read(cx);
-        let Some(doc) = viewport.doc() else { return false };
+        let empty = Doc::new();
+        let doc = viewport.doc().unwrap_or(&empty);
+        let opened = viewport.opened();
+        if opened != self.opened {
+            self.opened = opened;
+            self.source = None;
+            self.fields.clear();
+            self.notes = Notes::default();
+        }
         if self.source.as_ref() == Some(doc) {
             return false;
         }
@@ -235,12 +262,14 @@ impl ParamsPanel {
         let id = SharedString::from(format!("param-field:{key:?}"));
         let el = div()
             .id(id.clone())
+            .debug_selector(|| id.to_string())
             .h(px(FIELD_H))
             .min_w_0()
             .px(px(S_2))
             .flex()
             .items_center()
-            .rounded(px(R_MD))
+            .rounded(px(R_LG))
+            .squircle()
             .bg(t.field_bg)
             .border_1()
             .when_some(field, |d, f| {
@@ -333,37 +362,43 @@ impl ParamsPanel {
     }
 
     fn add_row(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        let units = div().flex().flex_none().gap(px(2.)).p(px(2.)).rounded(px(R_MD)).bg(t.field_bg).children(
-            UNITS.map(|(unit, label)| {
-                let on = self.unit == unit;
-                let el = text(t, FS_MICRO)
-                    .id(unit)
-                    .px(px(S_2))
-                    .h(px(FIELD_H - 6.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(R_MD - 2.))
-                    .text_color(if on { t.text } else { t.text_dim })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.unit = unit;
-                        cx.notify();
-                    }))
-                    .child(i18n::t(label));
-                row_bg(SharedString::from(format!("unit-bg-{unit}")), el, on, t.hover_wash, t.raised)
-            }),
-        );
+        let units =
+            div().flex().flex_none().gap(px(2.)).p(px(2.)).rounded(px(R_LG)).squircle().bg(t.field_bg).children(
+                UNITS.map(|(unit, label)| {
+                    let on = self.unit == unit;
+                    let el = text(t, FS_MICRO)
+                        .id(unit)
+                        .px(px(S_2))
+                        .h(px(FIELD_H - 6.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(inner_radius(R_LG, S_0)))
+                        .squircle()
+                        .text_color(if on { t.text } else { t.text_dim })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.unit = unit;
+                            cx.notify();
+                        }))
+                        .child(i18n::t(label));
+                    row_bg(SharedString::from(format!("unit-bg-{unit}")), el, on, t.hover_wash, t.raised)
+                }),
+            );
         let refused = self.notes.problems.contains_key(&Key::Add);
         let (fill, hot, ink) = if refused { (t.error, t.error, t.on_accent) } else { (t.raised, t.raised_2, t.text) };
         let add = text(t, FS_SMALL)
             .id("params-add-el")
+            .debug_selector(|| "params-add".into())
             .h(px(FIELD_H))
             .px(px(S_3))
             .flex()
             .flex_none()
             .items_center()
-            .rounded(px(R_MD))
+            .gap(px(S_1))
+            .rounded(px(R_LG))
+            .squircle()
             .text_color(ink)
             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx)))
+            .child(crate::ui::icon("plus", 14., ink))
             .child(i18n::t("params.add"));
         let add = hover_bg("params-add", add, fill, hot);
         let preview = self
@@ -421,6 +456,7 @@ impl Render for ParamsPanel {
             .flex_col()
             .flex_none()
             .min_w(px(ROW_MIN))
+            .debug_selector(|| "params-rows".into())
             .child(section(t, &i18n::t("params.user")))
             .child(head_row(t));
         for r in &self.rows.user {
@@ -441,13 +477,21 @@ impl Render for ParamsPanel {
             .p(px(S_4))
             .child(head)
             .child(div().id("params-body").flex().flex_col().min_h_0().overflow_scroll().child(body));
-        div()
-            .absolute()
+        let region = super::regions::Region::Panel(super::regions::Panel::Parameters);
+        let card = glass_in("params-in", card).into_any_element();
+        let card = if self.open { super::regions::around(region, card, window, cx) } else { div().child(card) };
+        card.absolute()
             .top(px(top))
             .left(px(left))
             .opacity(fade)
-            .child(glass_in("params-in", card))
             .when(!self.open, |d| d.child(div().absolute().inset_0().occlude()))
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+#[path = "add_row_tests.rs"]
+mod add_row_tests;
+#[cfg(test)]
+#[path = "escape_tests.rs"]
+mod escape_tests;

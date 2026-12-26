@@ -3,6 +3,7 @@
 
 use gpui::*;
 
+use super::reach::{self, Stop};
 use super::tokens::*;
 use crate::motion;
 use crate::theme::{Rgb, Theme};
@@ -99,6 +100,8 @@ pub struct Look {
     pub weight: FontWeight,
     pub opacity: f32,
     pub shadow: Vec<BoxShadow>,
+    /// The margin a pressed box takes each side, x then y, see [`Look::press`].
+    pub inset: (f32, f32),
 }
 
 impl Look {
@@ -119,14 +122,46 @@ impl Look {
             weight: W_REGULAR,
             opacity: 1.,
             shadow: vec![],
+            inset: (0., 0.),
         }
+    }
+
+    /// `:active:not(:disabled) { transform: scale(scale) }`. GPUI has no transform on a div, so the box shrinks inside
+    /// a margin that keeps its footprint; an auto sized side gives the inset up from its padding, its content keeps
+    /// its size, and an auto width is taken as the height.
+    pub fn press(mut self, scale: f32, s: Status) -> Look {
+        let k = motion::press_scale(scale, s.pressed());
+        if k >= 1. {
+            return self;
+        }
+        let auto_h = self.pad.0 + self.pad.2 + f32::from(line_normal(self.text)) + 2. * self.edge_w;
+        let h = self.h.or(self.min_h).unwrap_or(auto_h);
+        let (mut dx, mut dy) = motion::press_inset(self.w.unwrap_or(h), h, k);
+        match self.w {
+            Some(w) => self.w = Some(w - 2. * dx),
+            None => {
+                dx = dx.min(self.pad.1).min(self.pad.3);
+                self.pad.1 -= dx;
+                self.pad.3 -= dx;
+            }
+        }
+        match self.h {
+            Some(h) => self.h = Some(h - 2. * dy),
+            None => {
+                dy = dy.min(self.pad.0).min(self.pad.2);
+                self.pad.0 -= dy;
+                self.pad.2 -= dy;
+                self.min_h = self.min_h.map(|h| h - 2. * dy);
+            }
+        }
+        self.inset = (dx, dy);
+        self
     }
 
     /// The `:focus-visible` ring of _base.scss, outside the box.
     pub fn focus_ring(mut self, t: &Theme, on: bool) -> Look {
         if on {
-            self.shadow.push(css_shadow(0., 0., 0., FOCUS_GAP, t.bg));
-            self.shadow.push(css_shadow(0., 0., 0., FOCUS_RING, t.accent_glow()));
+            self.shadow.extend(focus_outline(t));
         }
         self
     }
@@ -163,6 +198,9 @@ impl Look {
         if let Some(h) = self.min_h {
             e = e.min_h(px(h));
         }
+        if self.inset != (0., 0.) {
+            e = e.mx(px(self.inset.0)).my(px(self.inset.1));
+        }
         e
     }
 }
@@ -194,11 +232,12 @@ pub struct Ctl {
     pub status: Status,
     pub forced: Option<Status>,
     pub click: Option<ClickFn>,
+    pub stop: Stop,
 }
 
 impl Ctl {
     pub fn new(id: impl Into<ElementId>) -> Ctl {
-        Ctl { id: id.into(), status: Status::REST, forced: None, click: None }
+        Ctl { id: id.into(), status: Status::REST, forced: None, click: None, stop: Stop::Own }
     }
 
     /// The element the component builds on, clickable unless disabled.
@@ -212,6 +251,23 @@ impl Ctl {
             d = d.cursor_pointer().on_click(move |e, w, cx| f(e, w, cx));
         }
         d
+    }
+
+    /// [`Self::root`] as a Tab stop inside a dialog, see [`reach`]. A disabled one keeps a focus it already has, so
+    /// the keys stay in the dialog while a button waits.
+    pub fn stop(&mut self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+        let d = self.root();
+        if self.click.is_none() || self.forced.is_some() || !reach::active() {
+            return d;
+        }
+        let focus = match &self.stop {
+            Stop::Own => reach::handle(&self.id, window, cx),
+            Stop::Row(focus) => focus.clone(),
+            Stop::Skip => return d,
+        };
+        let focus = focus.tab_stop(!self.status.disabled);
+        self.status.focus |= reach::ringed(&focus, window);
+        reach::tracked(d, &focus)
     }
 
     /// The state a style function sees when nothing eases it, the given one or the forced one.

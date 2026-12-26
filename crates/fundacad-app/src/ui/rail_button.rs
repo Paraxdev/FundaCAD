@@ -41,7 +41,7 @@ pub fn tile_look(t: &Theme, s: Status) -> Look {
     if s.disabled {
         l.opacity = DISABLED;
     }
-    l.focus_ring(t, s.focus)
+    l.press(0.94, s).focus_ring(t, s.focus)
 }
 
 pub fn pill_look(t: &Theme, s: Status) -> Look {

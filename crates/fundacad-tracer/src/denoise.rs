@@ -104,19 +104,30 @@ pub enum Engine {
     Funda,
 }
 
+/// What steers the denoise beside the color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Guides {
+    None,
+    /// The surfaces' own color, keeping texture.
+    Color,
+    /// And their direction, keeping edges and relief.
+    #[default]
+    ColorNormal,
+}
+
 /// How the denoise runs beside its quality.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tuning {
     pub engine: Engine,
-    /// Albedo and normal guide the denoise, keeping texture and edges the colour alone would smear.
-    pub guides: bool,
+    pub guides: Guides,
     /// 0 keeps the raw samples, 1 the denoised picture, between them a mix.
     pub strength: f32,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
-        Tuning { engine: Engine::Auto, guides: true, strength: 1.0 }
+        Tuning { engine: Engine::Auto, guides: Guides::ColorNormal, strength: 1.0 }
     }
 }
 
@@ -124,11 +135,16 @@ impl Default for Tuning {
 /// to the filter when no device runs it.
 pub fn run(input: &Input, quality: Quality, tuning: Tuning) -> (Vec<f32>, Denoiser, Option<String>) {
     let plain;
-    let input = if tuning.guides {
-        input
-    } else {
-        plain = unguided(input);
-        &plain
+    let input = match tuning.guides {
+        Guides::ColorNormal => input,
+        Guides::Color => {
+            plain = without_normals(input);
+            &plain
+        }
+        Guides::None => {
+            plain = unguided(input);
+            &plain
+        }
     };
     let (c, by, note) = clean(input, quality, tuning);
     (blend(&input.color, c, tuning.strength), by, note)
@@ -156,6 +172,21 @@ fn clean(input: &Input, quality: Quality, tuning: Tuning) -> (Vec<f32>, Denoiser
         None => {}
     }
     (crate::atrous::filter(input, input.samples), Denoiser::Filter, note)
+}
+
+/// The input with one normal everywhere, the albedo and the surfaces kept.
+fn without_normals(input: &Input) -> Input {
+    Input {
+        width: input.width,
+        height: input.height,
+        color: input.color.clone(),
+        albedo: input.albedo.clone(),
+        normal: [0.0, 0.0, 1.0].repeat(input.width * input.height),
+        depth: input.depth.clone(),
+        samples: input.samples,
+        surface: input.surface.clone(),
+        gpu: input.gpu.clone(),
+    }
 }
 
 /// The input with flat guides: a white albedo and one normal, so only colour and depth steer the filter.

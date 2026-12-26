@@ -108,7 +108,7 @@ impl super::Viewport {
     /// Whether the document's face keys changed since the last follow of this document's builds.
     fn faces_edited(&self) -> bool {
         let Some(doc) = self.doc() else { return false };
-        self.faces.opened == self.opened && self.faces.saved.as_ref() != Some(&keys(doc))
+        self.faces.opened == self.win.opened && self.faces.saved.as_ref() != Some(&keys(doc))
     }
 
     /// Follows the face keys onto the build on screen and saves the result in the document, outside any undo step.
@@ -116,7 +116,7 @@ impl super::Viewport {
     /// document only takes note of the faces its saved keys already lost, and a `quiet` one, of an empty or failed
     /// build, keeps the lost faces of the follow before, so neither tells of a loss.
     pub(super) fn follow_faces(&mut self, quiet: bool) -> usize {
-        let opened = self.opened;
+        let opened = self.win.opened;
         if self.faces.opened != opened {
             self.faces = FaceFollow { opened, builds: self.faces.builds, ..Default::default() };
         }
@@ -195,7 +195,9 @@ impl super::Viewport {
     pub(super) fn face_finishes_cached(&self, read: impl FnOnce() -> FaceFinishes) -> FaceFinishes {
         let Some(doc) = self.doc() else { return read() };
         let library = doc.get(super::material::LIBRARY_KEY);
-        let (builds, opened, scene) = (self.faces.builds, self.opened, self.scene_revision);
+        // A picture that finished loading changes its materials' programs.
+        let builds = self.faces.builds + super::pictures::revision();
+        let (opened, scene) = (self.win.opened, self.win.scene_revision);
         let hit = |(at, lib, s, _): &&(Stamp, Option<Value>, u64, FaceFinishes)| {
             stamped(at, doc, builds, opened) && lib.as_ref() == library && *s == scene
         };
@@ -209,6 +211,6 @@ impl super::Viewport {
     }
 
     pub(super) fn worn_faces(&self) -> Worn {
-        self.faces.worn(self.doc(), &self.built, self.opened)
+        self.faces.worn(self.doc(), &self.built, self.win.opened)
     }
 }

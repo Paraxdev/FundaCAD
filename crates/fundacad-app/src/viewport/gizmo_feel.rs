@@ -113,7 +113,7 @@ pub fn grab(h: Handle) -> f32 {
         Handle::Arrow(_) => ARROW_GRAB,
         Handle::Ring(_) => RING_GRAB,
         Handle::Plane(_) | Handle::Cube(_) => 0.0,
-        Handle::Origin => ORIGIN_R,
+        Handle::Origin | Handle::Free => ORIGIN_R,
         Handle::Taper => TAPER_GRAB,
         Handle::Push(_) => PUSH_GRAB,
     }

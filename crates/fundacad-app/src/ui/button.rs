@@ -35,6 +35,10 @@ pub enum Size {
     Default,
     /// `.pref-card .btn`, 30px tall at 13px.
     Pref,
+    /// As tall as the text field it stands beside.
+    Row,
+    /// The foot of a docked panel, room for a second line.
+    Foot,
 }
 
 /// The _glass.scss finish on `.btn`: a squircle with a top sheen.
@@ -58,6 +62,10 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
         l.pad = Pad::yx(0., S_4);
         l.h = Some(t.hit(PREF_CONTROL));
         l.text = FS_13;
+    }
+    if let Size::Row | Size::Foot = size {
+        l.pad = Pad::yx(0., S_2 + 2.);
+        l.h = Some(if size == Size::Row { 32. } else { 40. });
     }
     match v {
         Variant::Plain => {
@@ -116,12 +124,22 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
             l.fg = lerp(t.error, t.error.mix(0.7, t.text), hot);
         }
     }
+    if size == Size::Row {
+        l.radius = R_MD;
+    }
+    if let Size::Row | Size::Foot = size {
+        l.squircle = true;
+    }
     if s.disabled {
         l.opacity = DISABLED;
     }
     // _glass.scss `.btn:focus-visible` and `.pop-wide:focus-visible` replace the sheen and glow with the ring.
     if s.focus && v != Variant::Plain {
         l.shadow.clear();
+    }
+    // `.btn-sm:active` and `.btn-md:active`, a link is not a `.btn`.
+    if v != Variant::Link {
+        l = l.press(0.97, s);
     }
     l.focus_ring(t, s.focus)
 }
@@ -131,10 +149,12 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
 pub struct Button {
     ctl: Ctl,
     label: SharedString,
+    sub: Option<SharedString>,
     variant: Variant,
     size: Size,
     icon: Option<SharedString>,
     full: bool,
+    tab_stop: bool,
 }
 
 impl Button {
@@ -142,14 +162,26 @@ impl Button {
         Button {
             ctl: Ctl::new(id),
             label: label.into(),
+            sub: None,
             variant: Variant::Plain,
             size: Size::Default,
             icon: None,
             full: false,
+            tab_stop: false,
         }
     }
     pub fn variant(mut self, v: Variant) -> Self {
         self.variant = v;
+        self
+    }
+    /// A small second line under the label.
+    pub fn sub(mut self, words: impl Into<SharedString>) -> Self {
+        self.sub = Some(words.into());
+        self
+    }
+    /// Takes part in the Tab order.
+    pub fn tab_stop(mut self) -> Self {
+        self.tab_stop = true;
         self
     }
     pub fn primary(self) -> Self {
@@ -178,17 +210,33 @@ impl Control for Button {
 }
 
 impl RenderOnce for Button {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let mut el = self.ctl.root().flex().flex_none().items_center().justify_center().gap(px(S_2));
+        let mut el = self.ctl.stop(window, cx).flex().flex_none().items_center().justify_center().gap(px(S_2));
         if self.full {
-            el = el.w_full();
+            el = el.w_full().min_w_0();
         }
-        let Button { ctl, label, variant, size, icon, .. } = self;
+        if self.tab_stop && !self.ctl.status.disabled {
+            let ring = look(&t, self.variant, self.size, Status::FOCUS).shadow;
+            el = el.tab_index(0).focus_visible(move |s| s.shadow(ring));
+        }
+        let Button { ctl, label, sub, variant, size, icon, .. } = self;
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
             let l = look(&t, variant, size, s);
             let d = l.apply(d).when(variant == Variant::Link, |d| d.underline());
-            d.when_some(icon.clone(), |d, i| d.child(super::icon(&i, S_4, l.fg))).child(label.clone())
+            d.when_some(icon.clone(), |d, i| d.child(super::icon(&i, S_4, l.fg))).map(|d| match &sub {
+                Some(sub) => d.child(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .line_height(relative(1.2))
+                        .child(div().truncate().child(label.clone()))
+                        .child(div().truncate().text_size(px(FS_11)).font_weight(W_REGULAR).child(sub.clone())),
+                ),
+                None if label.is_empty() => d,
+                None => d.child(label.clone()),
+            })
         })
     }
 }

@@ -146,6 +146,87 @@ fn the_material_reaches_the_ball_unchanged() {
 }
 
 #[test]
-fn the_render_is_version_two_at_160_px_and_256_samples() {
-    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (2, 160, 256));
+fn the_render_is_version_four_at_160_px_and_256_samples() {
+    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (4, 160, 256));
+}
+
+#[test]
+fn a_material_that_reads_edges_is_shown_on_the_box_and_any_other_on_the_ball() {
+    let plain = PageMaterial {
+        graph: vec![[1.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0], [3.0, 2.0, 0.5, 0.0]],
+        ..Default::default()
+    };
+    let worn = PageMaterial {
+        graph: vec![[1.0, 0.0, 0.0, 0.0], [40.0, 0.0, 0.0, 0.0], [1.5, 0.5, 0.0, 1.0]],
+        ..Default::default()
+    };
+    assert_eq!(bodies(plain)[0].key, "studio-ball");
+    assert_eq!(bodies(worn)[0].key, "studio-box");
+}
+
+#[test]
+fn the_soft_box_is_closed_faces_out_and_has_its_rounds_for_edges() {
+    let half = [7.0, 5.0, 3.0];
+    let m = soft_box(half, 0.75);
+    assert_eq!(m.faces.len(), m.indices.len() / 3);
+    let mut volume = 0.0;
+    for t in m.indices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|k| m.positions[t[k] as usize]);
+        let (u, v) = (sub(b, a), sub(c, a));
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        assert!(dot(n, m.normals[t[0] as usize]) > 0.0, "{a:?} {b:?} {c:?}");
+        volume += dot(a, n) / 6.0;
+    }
+    assert!((volume - 8.0 * 7.0 * 5.0 * 3.0 + 20.0).abs() < 20.0, "{volume}");
+    for k in 0..3 {
+        assert!(near(m.positions.iter().fold(0.0f32, |s, p| s.max(p[k])), half[k]));
+    }
+    let [outer, inner] = fundacad_tracer::wear::stretches(&m);
+    let long = |s: &&fundacad_tracer::wear::Stretch| s.a.distance(s.b) > 1.0;
+    assert_eq!(outer.iter().filter(long).count(), 12, "{outer:?}");
+    assert!(inner.is_empty() && outer.iter().all(|s| near(s.radius, 0.75)));
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn the_turned_box_wears_like_the_same_box_built_turned() {
+    use fundacad_tracer::Tracer;
+    let f = crate::viewport::material::finish_of(&serde_json::json!({"id": "m", "color": "#2f5f8f", "metalness": 0,
+        "roughness": 0.45, "wearAmount": 1.0, "wearWidth": 1.5, "wearBreakup": 0}))
+    .unwrap();
+    let worn = super::feed::page_material(Some(&f));
+    let bare = PageMaterial { graph: vec![], ..worn.clone() };
+    let draw = |m: &PageMaterial, built: bool| {
+        let mut t = Tracer::new(Default::default()).expect("a tracer");
+        stage(&mut t, worn.clone(), (160, 160));
+        let mut list = bodies(worn.clone());
+        list[0].materials = vec![m.clone()];
+        let place = list[0].matrix;
+        if built {
+            list[0].key = "built".into();
+            list[0].matrix = list[1].matrix;
+        }
+        for key in t.set_bodies(list) {
+            assert_eq!(key, "built");
+            let mut mesh = soft_box([7.6; 3], 0.8);
+            let turn = |p: [f32; 3], w: f32| {
+                [0, 1, 2].map(|k| place[k] * p[0] + place[4 + k] * p[1] + place[8 + k] * p[2] + place[12 + k] * w)
+            };
+            mesh.positions.iter_mut().for_each(|p| *p = turn(*p, 1.0));
+            mesh.normals.iter_mut().for_each(|n| *n = turn(*n, 0.0));
+            t.add_mesh(&key, mesh);
+        }
+        t.apply();
+        for _ in 0..4 {
+            t.render_samples(64);
+        }
+        t.resolve()
+    };
+    let differ = |a: &[u8], b: &[u8]| {
+        a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) > 24)).count()
+    };
+    let (turned, built, plain) = (draw(&worn, false), draw(&worn, true), draw(&bare, false));
+    let (off, wears) = (differ(&turned, &built), differ(&turned, &plain));
+    println!("{off} pixels differ, {wears} wear");
+    assert!(wears > 500 && off * 50 < wears, "{off} of {wears}");
 }

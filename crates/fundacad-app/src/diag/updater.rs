@@ -17,7 +17,7 @@ use crate::i18n::{self, t, tr};
 use crate::overlay::{self, Choice, Toast};
 use crate::settings;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = env!("FUNDACAD_VERSION");
 const PRODUCT: &str = "FundaCAD";
 /// The timer looks again this often, so a changed setting or a laptop that slept is caught up soon.
 const TICK: Duration = Duration::from_secs(60);
@@ -94,7 +94,7 @@ pub fn manual_reason() -> Option<String> {
 }
 
 fn download_page(toast: Toast) -> Toast {
-    toast.with_action(t("updates.downloadPage"), |_, cx| cx.open_url(update::DOWNLOAD_URL))
+    toast.with_action("import", t("updates.downloadPage"), |_, cx| cx.open_url(update::DOWNLOAD_URL))
 }
 
 /// What a finished check shows. None for a quiet automatic check that found nothing.
@@ -102,20 +102,31 @@ pub fn toast_for(outcome: &Outcome, interactive: bool) -> Option<Toast> {
     let message = outcome.message(VERSION);
     Some(match outcome {
         Outcome::Newer(r) if r.asset.is_none() => {
-            Toast::info(message).with_action(t("updates.download"), |_, cx| cx.open_url(update::DOWNLOAD_URL))
+            Toast::info(message).with_action("import", t("updates.download"), |_, cx| cx.open_url(update::DOWNLOAD_URL))
         }
         Outcome::Newer(r) if r.downgrade => {
             let r = r.clone();
-            Toast::info(message).with_action(t("updates.installOlder"), move |w, cx| confirm_older(r.clone(), w, cx))
+            Toast::info(message)
+                .with_action("history", t("updates.installOlder"), move |w, cx| confirm_older(r.clone(), w, cx))
         }
         Outcome::Newer(r) => {
             let r = r.clone();
-            Toast::info(tr!("updates.available", product = PRODUCT, version = r.version.as_str()))
-                .with_action(t("updates.restart"), move |_, cx| start_install(r.clone(), cx))
+            Toast::info(tr!("updates.available", product = PRODUCT, version = r.version.as_str())).with_action(
+                "sync",
+                t("updates.restart"),
+                move |_, cx| start_install(r.clone(), cx),
+            )
         }
         _ if !interactive => return None,
-        Outcome::UpToDate | Outcome::NoRelease => Toast::info(message),
+        Outcome::UpToDate | Outcome::NoRelease(_) => Toast::info(message),
         Outcome::Offline(_) | Outcome::Failed(_) => download_page(Toast::warning(message)),
+    })
+}
+
+fn ask(channel: Channel, cx: &mut App) -> Task<Outcome> {
+    cx.background_executor().spawn(async move {
+        let key = install::this_platform_key();
+        update::check(&*update::net(), VERSION, channel, key.as_deref())
     })
 }
 
@@ -128,14 +139,19 @@ pub fn check(interactive: bool, cx: &mut App) -> Task<bool> {
         return Task::ready(false);
     }
     set_phase(cx, Phase::Checking);
-    let picked = channel(cx);
-    let task = cx.background_executor().spawn(async move {
-        let key = install::this_platform_key();
-        update::check(&*update::net(), VERSION, picked, key.as_deref())
-    });
+    let mut asked = channel(cx);
+    let mut task = ask(asked, cx);
     cx.spawn(async move |cx| {
-        let outcome = task.await;
-        log::info!("update check of {}: {outcome:?}", picked.id());
+        let outcome = loop {
+            let outcome = task.await;
+            log::info!("update check of {}: {outcome:?}", asked.id());
+            let now = cx.update(|cx| channel(cx));
+            if now == asked {
+                break outcome;
+            }
+            asked = now;
+            task = cx.update(|cx| ask(now, cx));
+        };
         let reached = outcome.reached();
         let _ = cx.update(|cx| {
             let s = cx.default_global::<State>();
@@ -191,7 +207,11 @@ pub fn schedule(cx: &mut App, first_wait: Duration) {
 fn confirm_older(release: Release, window: &mut Window, cx: &mut App) {
     let question = tr!("updates.olderTitle", channel = release.channel_label(), version = release.version.as_str());
     let choices = vec![
-        Choice::danger(t("updates.installOlder")).hint(tr!("updates.olderBody", product = PRODUCT, version = VERSION)),
+        Choice::danger(t("updates.installOlder")).icon("history").hint(tr!(
+            "updates.olderBody",
+            product = PRODUCT,
+            version = VERSION
+        )),
         Choice::plain(t("common.cancel")),
     ];
     let answer = overlay::confirm(window, cx, question, choices);
@@ -226,6 +246,11 @@ pub fn fail_toast(fail: &Fail) -> Toast {
 
 /// Downloads and checks `release`, asks about unsaved work, installs it and starts the new version.
 pub fn start_install(release: Release, cx: &mut App) {
+    // An offer can stay on screen after another channel was picked.
+    if release.channel != channel(cx) {
+        check_now(cx);
+        return;
+    }
     let (Ok(target), Some(asset)) = (install::detect(), release.asset.clone()) else {
         cx.open_url(update::DOWNLOAD_URL);
         return;

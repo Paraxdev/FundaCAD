@@ -1,6 +1,6 @@
 [package]
 name = "screws-logic"
-description = "Fasteners' logic.wasm: the Library panel over the standards catalogue, inserting the chosen fastener"
+description = "Fasteners' logic.wasm: the Library panel over the standards catalog, inserting the chosen fastener"
 version = "1.2.0"
 edition = "2021"
 license = "AGPL-3.0-only"

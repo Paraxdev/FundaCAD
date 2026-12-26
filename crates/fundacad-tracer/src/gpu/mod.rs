@@ -1,13 +1,17 @@
 mod accel;
 mod adapter;
 mod bindings;
+pub use bindings::pictures_entry;
 mod envmap;
 mod frame;
+mod photons;
 mod picture;
 mod pipelines;
 mod prof;
 pub use prof::wanted as profiling;
 mod upload;
+pub use pipelines::KERNELS;
+pub use upload::kernel_of;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,6 +44,12 @@ pub struct TracerOptions {
     pub software: bool,
     /// Only the system's software adapter (WARP, llvmpipe), on the software path.
     pub cpu: bool,
+    /// Only adapters with this in their name, for benches and tests.
+    pub adapter: Option<&'static str>,
+    /// Copies uploads through staging buffers even where the GPU shares the CPU's memory.
+    pub staged: bool,
+    /// Keeps the denoise in full floats even where the GPU has half ones.
+    pub full: bool,
 }
 
 impl Default for TracerOptions {
@@ -50,6 +60,9 @@ impl Default for TracerOptions {
             backends: wgpu::Backends::VULKAN | wgpu::Backends::DX12 | wgpu::Backends::METAL,
             software: false,
             cpu: false,
+            adapter: None,
+            staged: false,
+            full: false,
         }
     }
 }
@@ -108,8 +121,10 @@ pub const MAX_LIGHTS: usize = 4;
 /// Windows resets a GPU that runs one dispatch past about 2 s, so a band that
 /// has not finished by this is stuck behind another process or a lost device.
 pub const WAIT_LIMIT: Duration = Duration::from_secs(10);
-/// A software adapter compiles each kernel at its first dispatch, which can take a minute.
+/// A software adapter's band, after `warm_up` compiled the kernels.
 pub const CPU_WAIT_LIMIT: Duration = Duration::from_secs(120);
+/// WARP compiles the trace kernel at its first dispatch on one core, about 85 s on a fast desktop.
+pub const CPU_WARM_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Up to MAX_LIGHTS lights, held inline so a Look stays Copy. A longer list
 /// keeps its strongest; a dark light or one with no direction is left out,
@@ -169,11 +184,26 @@ pub struct Look {
     pub lights: Option<Lights>,
     /// What camera rays that miss show, linear. Absent, they show the sky.
     pub background: Option<[f32; 3]>,
+    /// Degrees a Z up environment map is turned, azimuth a showing what it held at a + env_turn.
+    pub env_turn: f32,
     /// Camera misses show the environment map over the background.
     pub environment_behind: bool,
     pub ground: Option<Ground>,
     /// Scene lights, sampled beside the discs and the map.
     pub lamps: crate::lamps::Lamps,
+    /// Which run of random numbers the paths take, at most MAX_SEED.
+    pub seed: u32,
+    /// Plain random numbers in place of the blue noise. The software adapter always takes them.
+    pub random_pattern: bool,
+}
+
+/// How samples are spread over the picture, apart from their count.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sampling {
+    /// The relative error at which a tile slows down, 0 to take every sample everywhere.
+    pub noise_limit: f32,
+    /// The samples every tile takes before it is judged.
+    pub fewest: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
@@ -249,11 +279,44 @@ impl Default for Look {
             roulette_start: 3,
             lights: None,
             background: None,
+            env_turn: 0.0,
             environment_behind: false,
             ground: None,
             lamps: Default::default(),
+            seed: 0,
+            random_pattern: false,
         }
     }
+}
+
+/// The uniform holds twice the seed as a float, exact up to 2^24.
+pub const MAX_SEED: u32 = 999_999;
+
+/// The relative error of a tile's mean adaptive sampling slows a tile down at, for Standard and High.
+pub const ADAPTIVE_TARGET: f32 = 0.01;
+pub const ADAPTIVE_FINE: f32 = 0.005;
+/// The relative luminance noise per sample at and above which a tile takes every sample.
+pub const ADAPTIVE_FULL: f32 = 0.4;
+/// How much of the per sample variance the blue noise sequence leaves in a pixel's mean, measured on the blotch lab.
+/// Only a pixel that took every sample, has enough of them and smooth, low noise around it keeps that share.
+pub const STRATIFIED: f32 = 0.5;
+pub const STRATIFIED_FROM: u32 = 16;
+/// The relative luminance noise per sample above which a pixel's spread is fireflies or caustics, not smooth noise.
+pub const STRATIFIED_NOISE: f32 = 1.0;
+/// Samples every tile takes before its error is trusted.
+pub const ADAPTIVE_FROM: u32 = 8;
+/// The side of an adaptive sampling tile, the trace kernel's workgroup.
+pub const TILE: u32 = 8;
+
+/// The tiles across and down a frame.
+pub fn tiles(w: u32, h: u32) -> (u32, u32) {
+    (w.div_ceil(TILE), h.div_ceil(TILE))
+}
+
+/// The AOV buffer: three vec4 per pixel, then a vec4 per tile for each sample parity, trace.wgsl tile_slot.
+pub(crate) fn aov_bytes(w: u32, h: u32) -> u64 {
+    let (tw, th) = tiles(w, h);
+    w as u64 * h as u64 * 48 + tw as u64 * th as u64 * 32
 }
 
 pub(crate) fn bytes<T: Copy>(v: &[T]) -> &[u8] {
@@ -261,14 +324,37 @@ pub(crate) fn bytes<T: Copy>(v: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
 }
 
-fn buffer(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
+/// MAPPABLE_PRIMARY_BUFFERS where the GPU has no memory of its own: `buffer` then writes the GPU's copy in place.
+/// On a discrete GPU a mappable buffer sits behind the bus and slows every read down.
+fn sharing(features: wgpu::Features, device_type: wgpu::DeviceType) -> wgpu::Features {
+    match device_type {
+        wgpu::DeviceType::IntegratedGpu => features & wgpu::Features::MAPPABLE_PRIMARY_BUFFERS,
+        _ => wgpu::Features::empty(),
+    }
+}
+
+pub(crate) fn buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    data: &[u8],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let direct = !data.is_empty() && device.features().contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS);
     let b = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: (data.len() as u64).max(16).next_multiple_of(16),
-        usage,
-        mapped_at_creation: false,
+        usage: if direct { usage | wgpu::BufferUsages::MAP_WRITE } else { usage },
+        mapped_at_creation: direct,
     });
-    queue.write_buffer(&b, 0, data);
+    if direct {
+        // Only a buffer the device refused has no range, its error is already on the way to the tracer's fault.
+        if let Ok(mut to) = b.get_mapped_range_mut(..data.len() as u64) {
+            to.copy_from_slice(data);
+        }
+        b.unmap();
+    } else {
+        queue.write_buffer(&b, 0, data);
+    }
     b
 }
 
@@ -286,6 +372,8 @@ pub struct Tracer {
     queue: wgpu::Queue,
     path: Path,
     adapter: String,
+    driver: String,
+    warm: bool,
     cpu: bool,
     scene: Scene<GpuAccel>,
     pipes: Pipelines,
@@ -298,7 +386,15 @@ pub struct Tracer {
     insts: wgpu::Buffer,
     mats: wgpu::Buffer,
     env: EnvMap,
+    blue: wgpu::TextureView,
+    /// The material graphs' pictures and the atlas they came from.
+    pictures: (u64, wgpu::TextureView),
+    adaptive: bool,
+    /// Set, it takes the place of `adaptive` and of what the quality implies.
+    sampling: Option<Sampling>,
+    keep_guides: bool,
     emitters: upload::Emitters,
+    caustics: photons::Caustics,
     /// World box of the visible bodies, min and max.
     bounds: Option<[[f32; 3]; 2]>,
     instance_uploads: u64,
@@ -333,6 +429,8 @@ pub struct Tracer {
     quality: Quality,
     tuning: Tuning,
     job: Option<Job>,
+    early_from: u32,
+    early: Early,
     denoise_error: Option<String>,
     fault: Arc<Mutex<Fault>>,
     buffer_limit: u64,
@@ -378,12 +476,21 @@ struct Job {
     rx: mpsc::Receiver<Result<Denoised, String>>,
 }
 
+/// The denoise shown while the samples still come: the newest result and the one under way.
+#[derive(Default)]
+struct Early {
+    job: Option<mpsc::Receiver<Result<Denoised, String>>>,
+    /// The samples the newest was started at.
+    at: u32,
+    shown: Option<(Denoised, Vec<u8>, Option<Bloom>)>,
+}
+
 /// Every adapter of `backends`, from one instance at a time. Note: two
 /// threads making Vulkan instances at once on Windows sometimes get none
 /// back, and the tracer then lands on DX12, whose FXC compiler refuses the
 /// trace kernel. A missing Vulkan is asked for once more for the same reason,
 /// since the app's own renderer makes instances outside this lock.
-fn enumerate(backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
+pub(crate) fn enumerate(backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
     static LOCK: Mutex<()> = Mutex::new(());
     let _held = LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let once = || {
@@ -463,12 +570,31 @@ fn dxc_path() -> Option<std::path::PathBuf> {
     beside.into_iter().chain(on_path).chain(sdk).find(|p| p.is_file() && p.with_file_name("dxil.dll").is_file())
 }
 
+pub(crate) fn check_key(adapter: &str, driver: &str, path: Path, cpu: bool) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for part in [
+        adapter,
+        driver,
+        env!("CARGO_PKG_VERSION"),
+        &pipelines::trace_source(path, cpu, pipelines::Extras { rich: true, pictures: false, wear: true }),
+        include_str!("../resolve.wgsl"),
+        include_str!("../resolve_bloom.wgsl"),
+        &format!("{} {} {}", crate::selfcheck::W, crate::selfcheck::H, crate::selfcheck::CPU_SPP),
+    ] {
+        h.update((part.len() as u64).to_le_bytes());
+        h.update(part.as_bytes());
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
 impl Tracer {
     pub fn new(opts: TracerOptions) -> Result<Tracer, Refusal> {
         let adapter = if opts.cpu {
             software_adapter(opts.backends)?
         } else {
             let mut adapters = enumerate(opts.backends);
+            adapters.retain(|a| opts.adapter.is_none_or(|n| a.get_info().name.contains(n)));
             let allow_cpu = std::env::var_os("FUNDACAD_TRACER_ALLOW_CPU").is_some();
             let found: Vec<Candidate> = adapters.iter().map(Candidate::of).collect();
             adapters.swap_remove(choose(&found, allow_cpu)?)
@@ -479,12 +605,16 @@ impl Tracer {
         let timestamps =
             if profiled { adapter.features() & wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() };
         let info = adapter.get_info();
+        let shared = if opts.staged { wgpu::Features::empty() } else { sharing(adapter.features(), info.device_type) };
+        let half = if opts.full { wgpu::Features::empty() } else { adapter.features() & wgpu::Features::SHADER_F16 };
         // Default limits leave every acceleration structure limit at 0 and
         // allow 8 storage buffers where the software path binds 11, so the
         // device takes the adapter's own.
         let (device, queue) = futures_executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("fundacad-tracer"),
             required_features: timestamps
+                | shared
+                | half
                 | if hw { wgpu::Features::EXPERIMENTAL_RAY_QUERY } else { wgpu::Features::empty() },
             required_limits: adapter.limits(),
             experimental_features: if hw {
@@ -510,7 +640,7 @@ impl Tracer {
             f.error.get_or_insert_with(|| e.to_string());
         }));
 
-        let pipes = Pipelines::new(&device, path);
+        let pipes = Pipelines::new(&device, path, cpu);
         let prof = profiled.then(|| prof::Prof::new(&device, &queue));
 
         let glow_uniform = device.create_buffer(&wgpu::BufferDescriptor {
@@ -544,12 +674,16 @@ impl Tracer {
             nodes: empty(&device),
             order: empty(&device),
             offsets: HashMap::new(),
+            worn: Default::default(),
         };
         let mut accel = GpuAccel { device: device.clone(), queue: queue.clone(), hw, tlas: None };
         if hw {
             accel.tlas = Some(make_tlas(&device, &queue, &[]));
         }
         let env = EnvMap::new(&device, &queue, None);
+        let blue = crate::blue::texture(&device, &queue);
+        let pictures = (0, crate::pictures::upload(&device, &queue, &Default::default()));
+        let caustics = photons::Caustics::new(&device, path, cpu);
         let mut t = Tracer {
             env,
             insts: empty(&device),
@@ -562,6 +696,8 @@ impl Tracer {
             queue,
             path,
             adapter: adapter_label(&info.name, info.backend, info.device_type),
+            warm: false,
+            driver: format!("{} {}", info.driver, info.driver_info).trim().to_string(),
             cpu,
             scene: Scene::new(accel),
             pipes,
@@ -569,6 +705,7 @@ impl Tracer {
             resolve_uniform,
             shading,
             emitters: Default::default(),
+            caustics,
             bounds: None,
             instance_uploads: 0,
             n_inst: 0,
@@ -581,7 +718,8 @@ impl Tracer {
             h: 0,
             sample: 0,
             row0: 0,
-            rows: 0,
+            // A software adapter's first band is small, its later ones follow adapt_rows.
+            rows: if cpu { 8 } else { 0 },
             coarse_out: false,
             moving: false,
             sample_cost: None,
@@ -595,12 +733,19 @@ impl Tracer {
             quality: Quality::default(),
             tuning: Tuning::default(),
             job: None,
+            early_from: 0,
+            early: Early::default(),
             denoise_error: None,
             fault,
             buffer_limit,
             stalled: false,
             prof,
             funda: std::sync::OnceLock::new(),
+            blue,
+            pictures,
+            adaptive: false,
+            sampling: None,
+            keep_guides: false,
         };
         t.resize(64, 64);
         Ok(t)
@@ -621,6 +766,17 @@ impl Tracer {
     }
     /// How many times the instance rows and the emitter table were uploaded.
     #[doc(hidden)]
+    /// Which trace kernels are built, at `kernel_of` the one a scene runs on. The rest are built when a scene first
+    /// needs them, which holds `apply` up for seconds.
+    pub fn kernels(&self) -> [bool; KERNELS] {
+        self.pipes.ready()
+    }
+
+    /// The time building kernels took since the last call.
+    pub fn take_build_time(&mut self) -> Duration {
+        std::mem::take(&mut self.pipes.built)
+    }
+
     pub fn instance_uploads(&self) -> u64 {
         self.instance_uploads
     }
@@ -637,6 +793,18 @@ impl Tracer {
     }
     pub fn adapter(&self) -> &str {
         &self.adapter
+    }
+    /// The driver's name and version as the adapter reports them, empty when it reports none.
+    pub fn driver(&self) -> &str {
+        &self.driver
+    }
+    /// Each kernel has run once, see `warm_up`.
+    pub fn warm(&self) -> bool {
+        self.warm
+    }
+    /// What a passed self check holds for: this adapter, its driver, this tracer and its kernels.
+    pub fn check_key(&self) -> String {
+        check_key(&self.adapter, &self.driver, self.path, self.cpu)
     }
     pub fn samples(&self) -> u32 {
         self.sample
@@ -661,7 +829,7 @@ impl Tracer {
         (self.w, self.h) = (w, h);
         let px = w as u64 * h as u64;
         self.accum = storage(&self.device, px * 16, wgpu::BufferUsages::COPY_SRC);
-        self.aov = storage(&self.device, px * 48, wgpu::BufferUsages::COPY_SRC);
+        self.aov = storage(&self.device, aov_bytes(w, h), wgpu::BufferUsages::COPY_SRC);
         self.out = storage(&self.device, px * 4, wgpu::BufferUsages::COPY_SRC);
         self.hdr = storage(&self.device, px * 16, wgpu::BufferUsages::empty());
         if self.rows == 0 {
@@ -679,7 +847,12 @@ impl Tracer {
     }
 
     pub fn set_cap(&mut self, cap: u32) {
+        let done = self.done();
         self.cap = cap.max(1);
+        // The frame held was not denoised, as the samples were still coming when it was made.
+        if !done && self.done() {
+            self.held = None;
+        }
     }
 
     pub fn set_camera(&mut self, c: Camera) {
@@ -707,6 +880,15 @@ impl Tracer {
             self.moving = on;
             std::mem::swap(&mut self.sample_cost, &mut self.other_cost);
             self.reset();
+        }
+    }
+
+    /// The pictures the material graphs sample. A new set starts the picture over.
+    pub fn set_pictures(&mut self, atlas: &crate::pictures::Atlas) {
+        if self.pictures.0 != atlas.key {
+            self.pictures = (atlas.key, crate::pictures::upload(&self.device, &self.queue, atlas));
+            self.bind = None;
+            self.scene.touch();
         }
     }
 
@@ -738,7 +920,8 @@ impl Tracer {
     pub fn apply(&mut self) -> Commit {
         let started = Instant::now();
         let c = self.scene.commit();
-        if c.geometry || c.blas_built > 0 {
+        let wearing = c.instances && self.wearing() != self.shading.worn.keys().cloned().collect();
+        if c.geometry || c.blas_built > 0 || wearing {
             self.upload_geometry();
         }
         if c.instances || c.geometry || c.blas_built > 0 || c.tlas_built {
@@ -756,6 +939,7 @@ impl Tracer {
     fn clear_accum(&self) {
         let mut enc = self.device.create_command_encoder(&Default::default());
         enc.clear_buffer(&self.accum, 0, None);
+        enc.clear_buffer(&self.aov, self.w as u64 * self.h as u64 * 48, None);
         self.queue.submit([enc.finish()]);
     }
 
@@ -765,6 +949,7 @@ impl Tracer {
         }
         self.sample = 0;
         self.row0 = 0;
+        self.early = Early::default();
         self.coarse_out = false;
         self.spent = Duration::ZERO;
         self.clear_accum();
@@ -803,16 +988,83 @@ impl Tracer {
         self.held = Some(h);
     }
 
+    /// Adaptive sampling beside the denoise quality: High always takes it, `on` adds it to Standard. The samples
+    /// held stay, a held denoise of them goes.
+    pub fn set_adaptive(&mut self, on: bool) {
+        let was = self.adaptive();
+        self.adaptive = on;
+        if self.adaptive() != was {
+            self.job = None;
+            self.held = None;
+        }
+    }
+
+    /// How the samples are spread, whatever the denoise quality is. The samples held stay.
+    pub fn set_sampling(&mut self, s: Sampling) {
+        if self.sampling == Some(s) {
+            return;
+        }
+        let guided = self.guided();
+        self.sampling = Some(s);
+        self.job = None;
+        self.held = None;
+        if !guided && self.guided() {
+            self.reset();
+        }
+    }
+
+    /// Keeps the guides with the denoise off too, so turning it on needs no new samples.
+    pub fn set_keep_guides(&mut self, on: bool) {
+        let guided = self.guided();
+        self.keep_guides = on;
+        if !guided && self.guided() {
+            self.reset();
+        }
+    }
+
+    /// Whether each sample adds to the guides, a running mean that has to start with the first one.
+    pub(super) fn guided(&self) -> bool {
+        self.quality != Quality::Off || self.keep_guides || self.adaptive()
+    }
+
+    /// Denoises from `sample` on while the samples still come, again at each doubling, 0 to wait for the cap.
+    pub fn set_early_denoise(&mut self, sample: u32) {
+        if self.early_from != sample {
+            self.early_from = sample;
+            self.early = Early::default();
+        }
+    }
+
+    pub fn adaptive(&self) -> bool {
+        if let Some(s) = self.sampling {
+            return s.noise_limit > 0.0;
+        }
+        self.quality != Quality::Off && (self.adaptive || self.quality == Quality::High)
+    }
+
+    /// The relative error a pixel's mean aims for, the samples before it is judged and the noise per sample that
+    /// takes every sample, zeros when off. It needs the guides' mean squared luminance.
+    pub(super) fn adaptive_target(&self, guides: bool) -> (f32, f32, f32) {
+        if !guides || !self.adaptive() {
+            return (0.0, 0.0, 0.0);
+        }
+        if let Some(s) = self.sampling {
+            return (s.noise_limit, s.fewest.max(1) as f32, ADAPTIVE_FULL);
+        }
+        let target = if self.quality == Quality::High { ADAPTIVE_FINE } else { ADAPTIVE_TARGET };
+        (target, ADAPTIVE_FROM as f32, ADAPTIVE_FULL)
+    }
+
     /// The weights the cap is denoised with; a change drops a held result and
     /// denoises again, keeping the samples.
     pub fn set_denoise(&mut self, q: Quality) {
         if q == self.quality {
             return;
         }
-        let guided = self.quality != Quality::Off;
+        let guided = self.guided();
         self.quality = q;
         self.job = None;
-        // The guides are a running mean over the samples, none were kept while the denoise was off.
+        self.early = Early::default();
         if !guided {
             self.reset();
         }
@@ -827,6 +1079,7 @@ impl Tracer {
         }
         self.tuning = t;
         self.job = None;
+        self.early = Early::default();
         self.held = None;
     }
 
@@ -853,15 +1106,45 @@ impl Tracer {
     fn denoise_input(&self) -> denoise::Input {
         let aov = self.read_aovs();
         let e2 = self.look.exposure * self.look.exposure;
+        let color: Vec<f32> = self.read_hdr().into_iter().flatten().collect();
+        let mut surface: Vec<[f32; 4]> =
+            aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2], p[2][3] * e2]).collect();
+        let lums: Vec<f32> = color.chunks_exact(3).map(|c| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).collect();
+        let noise: Vec<f32> =
+            surface.iter().zip(&lums).map(|(s, l)| (s[3] - l * l).abs().sqrt() / (l.max(0.0) + 0.02)).collect();
+        let tile = self.read_tiles();
+        let (w, h) = (self.w as usize, self.h as usize);
+        let tw = tiles(self.w, self.h).0 as usize;
+        let all = self.sample.max(1) as f32;
+        for (i, s) in surface.iter_mut().enumerate() {
+            let (x, y) = (i % w, i / w);
+            let mean_var = tile[(y / TILE as usize) * tw + x / TILE as usize][1];
+            // A tile that took every sample at chance 1 has a mean's variance of exactly 1 / all of one sample's.
+            let full = mean_var <= 0.0 || mean_var * all <= 1.001;
+            // The denoise reads one count for every pixel, so a thinned tile's spread is scaled to its mean's error.
+            let scale = if full { 1.0 } else { mean_var * all };
+            // The per sample spread overstates the error of a stratified mean, but only where the noise is smooth.
+            let glass = s[0] >= 8_388_608.0 && s[0] as u32 & 1 == 1;
+            // The software adapter's kernel has no blue noise, see trace_source.
+            let smooth = full
+                && !self.cpu
+                && !self.look.random_pattern
+                && !glass
+                && self.sample >= STRATIFIED_FROM
+                && (y.saturating_sub(1)..(y + 2).min(h))
+                    .all(|v| (x.saturating_sub(1)..(x + 2).min(w)).all(|u| noise[v * w + u] < STRATIFIED_NOISE));
+            let l = lums[i];
+            s[3] = l * l + (s[3] - l * l).abs() * scale * if smooth { STRATIFIED } else { 1.0 };
+        }
         denoise::Input {
             width: self.w as usize,
             height: self.h as usize,
-            color: self.read_hdr().into_iter().flatten().collect(),
+            color,
             albedo: aov.chunks_exact(3).flat_map(|p| [p[0][0], p[0][1], p[0][2]]).collect(),
             normal: aov.chunks_exact(3).flat_map(|p| [p[1][0], p[1][1], p[1][2]]).collect(),
             depth: aov.chunks_exact(3).map(|p| if p[1][3] > 0.0 { p[0][3] / p[1][3] } else { 0.0 }).collect(),
             samples: self.sample,
-            surface: Some(aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2], p[2][3] * e2]).collect()),
+            surface: Some(surface),
             gpu: self.funda_gpu(),
         }
     }
@@ -869,8 +1152,8 @@ impl Tracer {
     /// The FundaCAD denoise's pipelines, built the first time a denoise may take them.
     fn funda_gpu(&self) -> Option<Arc<crate::funda::Gpu>> {
         let engine = self.tuning.engine;
-        let wanted = engine == denoise::Engine::Funda
-            || (engine != denoise::Engine::Filter && crate::oidn::api().is_none());
+        let wanted =
+            engine == denoise::Engine::Funda || (engine != denoise::Engine::Filter && crate::oidn::api().is_none());
         if !wanted {
             return None;
         }
@@ -881,6 +1164,13 @@ impl Tracer {
         if self.quality == Quality::Off {
             return;
         }
+        match self.spawn_denoise() {
+            Ok(rx) => self.job = Some(Job { key: self.key(), rx }),
+            Err(e) => self.denoise_error = Some(e),
+        }
+    }
+
+    fn spawn_denoise(&self) -> Result<mpsc::Receiver<Result<Denoised, String>>, String> {
         let input = self.denoise_input();
         let (tx, rx) = mpsc::channel();
         let quality = self.quality;
@@ -897,10 +1187,41 @@ impl Tracer {
             };
             let _ = tx.send(Ok(d));
         });
-        match spawned {
-            Ok(_) => self.job = Some(Job { key: self.key(), rx }),
-            Err(e) => self.denoise_error = Some(e.to_string()),
+        spawned.map(|_| rx).map_err(|e| e.to_string())
+    }
+
+    /// The newest early denoise at the current bloom, None before the first. Starts the next one when it is due.
+    fn early_frame(&mut self) -> Option<Vec<u8>> {
+        if self.early_from == 0 || self.quality == Quality::Off || self.moving {
+            return None;
         }
+        match self.early.job.as_ref().map(|rx| rx.try_recv()) {
+            Some(Ok(Ok(d))) => {
+                self.early.job = None;
+                if d.plain.len() == (self.w * self.h * 4) as usize {
+                    self.early.shown = Some((d, Vec::new(), None));
+                }
+            }
+            Some(Ok(Err(_)) | Err(mpsc::TryRecvError::Disconnected)) => self.early.job = None,
+            Some(Err(mpsc::TryRecvError::Empty)) | None => {}
+        }
+        let due = self.early_from.max(self.early.at.saturating_mul(2));
+        if self.early.job.is_none() && !self.done() && self.sample >= due {
+            self.early.at = self.sample;
+            self.early.job = self.spawn_denoise().ok();
+        }
+        let (d, mut pixels, bloom) = self.early.shown.take()?;
+        if pixels.is_empty() || bloom != self.bloom {
+            pixels = if self.bloom.is_some() {
+                self.queue.write_buffer(&self.hdr, 0, bytes(&d.hdr));
+                self.resolve_from(true)
+            } else {
+                d.plain.clone()
+            };
+        }
+        let out = pixels.clone();
+        self.early.shown = Some((d, pixels, self.bloom));
+        Some(out)
     }
 
     /// Takes a finished denoise into the held frame without tracing, for a
@@ -949,6 +1270,16 @@ impl Tracer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_check_key_changes_with_the_adapter_and_the_driver() {
+        let k = check_key("WARP (Dx12, software)", "10.0.26100.9818", Path::Software, true);
+        assert_eq!(k, check_key("WARP (Dx12, software)", "10.0.26100.9818", Path::Software, true));
+        assert_eq!(k.len(), 64);
+        assert_ne!(k, check_key("llvmpipe (Vulkan, software)", "10.0.26100.9818", Path::Software, true));
+        assert_ne!(k, check_key("WARP (Dx12, software)", "10.0.26100.9819", Path::Software, true));
+        assert_ne!(k, check_key("WARP (Dx12, software)", "10.0.26100.9818", Path::RayQuery, true));
+    }
 
     #[test]
     fn a_poll_that_times_out_names_the_limit() {
@@ -1007,3 +1338,7 @@ mod tests {
         assert_eq!(t.frame(48, 32, Duration::ZERO), plain);
     }
 }
+
+#[cfg(test)]
+#[path = "memory_tests.rs"]
+mod memory_tests;

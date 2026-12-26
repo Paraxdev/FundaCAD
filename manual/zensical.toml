@@ -1,7 +1,7 @@
 [project]
 site_name = "FundaCAD"
 site_url = "https://fundacad.dev/"
-site_description = "FundaCAD is free, open source parametric CAD for 3D printing on Windows, macOS and Linux. This manual covers installing it, sketching, modelling and exporting for your slicer."
+site_description = "FundaCAD is free, open source parametric CAD for 3D printing on Windows, macOS and Linux. This manual covers installing it, sketching, modeling and exporting for your slicer."
 docs_dir = "docs"
 repo_url = "https://github.com/Paraxdev/fundacad"
 repo_name = "Paraxdev/fundacad"
@@ -15,10 +15,11 @@ nav = [
     { "Rules" = ["sketch/constraints.md", "sketch/dimensions.md"] },
     { "Repeating" = ["sketch/patterns.md", "sketch/hole-patterns.md"] },
   ] },
-  { "Modelling" = [
-    { "Create" = ["model/extrude.md", "model/primitives.md", "model/revolve.md", "model/loft-sweep.md"] },
+  { "Modeling" = [
+    { "Create" = ["model/extrude.md", "model/primitives.md", "model/revolve.md", "model/loft-sweep.md", "model/rib-web.md"] },
     { "Modify" = [
       "model/press-pull.md",
+      "model/drag.md",
       "model/fillet-chamfer.md",
       "model/hole.md",
       "model/move.md",
@@ -32,7 +33,7 @@ nav = [
       "model/joint.md",
     ] },
     { "Construct" = ["model/construct.md"] },
-    { "Organise" = ["model/items.md", "model/picking.md"] },
+    { "Organize" = ["model/items.md", "model/picking.md", "model/view-controls.md"] },
     { "History" = ["model/timeline.md", "model/suppress.md"] },
     { "Parameters" = ["model/parameters.md", "model/expressions.md"] },
   ] },
@@ -41,22 +42,22 @@ nav = [
     { "Print checks" = ["inspect/overhang.md", "inspect/printability.md", "inspect/bed-fit.md"] },
     { "Stress" = ["inspect/stress.md", "inspect/stress-results.md"] },
   ] },
-  { "Render" = ["render/materials.md", "render/editing.md", "render/graph.md", "render/environment.md", "render/view-modes.md"] },
-  { "Files" = ["files/home.md", "files/save.md", "files/versions.md", "files/link.md", "files/import.md", "files/export.md"] },
+  { "Render" = ["render/materials.md", "render/editing.md", "render/graph.md", "render/environment.md", "render/lights.md", "render/view-modes.md"] },
+  { "Files" = ["files/home.md", "files/save.md", "files/versions.md", "files/link.md", "files/import.md", "files/mesh-tools.md", "files/export.md"] },
   { "Plugins" = [
     "plugins/index.md",
     "plugins/extra-parameters.md",
     "plugins/screws.md",
+    "plugins/gears.md",
     "plugins/texture.md",
     "plugins/organic.md",
     "plugins/print-toolbox.md",
     "plugins/printing.md",
-    "plugins/multicolor.md",
     "plugins/gamepad.md",
     "plugins/spacemouse.md",
   ] },
   { "AI assistants" = ["ai/connect.md", "ai/sharing.md", "ai/guide.md", "ai/without-sight.md"] },
-  { "Reference" = ["reference/shortcuts.md", "reference/preferences.md", "reference/accessibility.md", "reference/glossary.md"] },
+  { "Reference" = ["reference/shortcuts.md", "reference/console.md", "reference/preferences.md", "reference/accessibility.md", "reference/glossary.md"] },
 ]
 
 [project.theme]

@@ -12,14 +12,14 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::blend::{
     describe_profile, format_profile, fraction_from, profile_from, profile_on_track, scrub_fraction, section_points,
     snap_profile, typed_profile, wheel_step, PANEL, PROFILE_DETENT,
 };
 use crate::i18n::{self, tr};
-use crate::theme::{ActiveTheme, Rgb, Theme, R_SM, S_0, S_1, S_2, S_3, S_7};
+use crate::motion::{hover_wash, Transition, Wash};
+use crate::theme::{ActiveTheme, Rgb, Theme, FLOAT_CHIP_RADIUS, R_LG, R_PILL, S_0, S_1, S_2, S_3, S_7};
 use crate::ui::tokens::{FS_10_5, FS_11};
 
 /// profileChip.ts: a press that moves less than this is still a click.
@@ -165,13 +165,13 @@ fn glyph(p: f64, size: f32, fill: Hsla, t: &Theme) -> impl IntoElement {
 
 /// The chip `d` with the glyph, the scrub, the wheel and the panel, for the popup `id` on a fillet whose profile is
 /// `profile`.
-pub fn wrap(id: SharedString, profile: f64, set: SetProfile) -> impl Fn(Stateful<Div>) -> AnyElement {
+pub fn wrap(id: SharedString, profile: f64, set: SetProfile) -> impl Fn(Transition<Stateful<Div>>) -> AnyElement {
     move |d| Chip { d, id: id.clone(), profile, set: set.clone() }.into_any_element()
 }
 
 #[derive(IntoElement)]
 struct Chip {
-    d: Stateful<Div>,
+    d: Transition<Stateful<Div>>,
     id: SharedString,
     profile: f64,
     set: SetProfile,
@@ -202,7 +202,7 @@ impl RenderOnce for Chip {
             .child(glyph(profile, CHIP_GLYPH_PX, Hsla::from(color), &t))
             .child(div().min_w(px(READOUT_W)).child(readout))
             .child(super::corner_caret(color))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(tip))
             .on_mouse_down(MouseButton::Left, move |e, window, cx| {
                 cx.stop_propagation();
                 STATE.with_borrow_mut(|s| s.scrub = Some(Scrub::new(e.position.x.as_f32(), profile)));
@@ -304,7 +304,8 @@ impl RenderOnce for Panel {
             .id("profile-typed")
             .w(px(BOX_W))
             .px(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(R_LG))
+            .squircle()
             .border_1()
             .border_color(if invalid.is_some() { t.error } else { t.control_edge })
             .bg(t.raised)
@@ -313,7 +314,7 @@ impl RenderOnce for Panel {
             .child(Input::new(&input).appearance(false).bordered(false).focus_bordered(false).p_0())
             .map(|d| {
                 let why: SharedString = invalid.clone().unwrap_or_else(|| i18n::t("fillet.profile.valueTip")).into();
-                d.tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx))
+                d.tooltip(crate::ui::tooltip::text(why))
             });
         let head = div()
             .flex()
@@ -336,8 +337,9 @@ impl RenderOnce for Panel {
             let tip: SharedString =
                 tr!("fillet.profile.presetTip", label = label.clone(), value = format_profile(value)).into();
             let color = if on { t.accent_hot } else { t.text_dim };
-            div()
-                .id(ElementId::Name(format!("profile-preset:{key}").into()))
+            let wash = if on { Wash::default() } else { Wash::bg(t.hover_wash).fg(t.text) };
+            let tile = div().id(ElementId::Name(format!("profile-preset:{key}").into()));
+            hover_wash(ElementId::Name(format!("profile-preset-wash:{key}").into()), tile, wash)
                 .flex_1()
                 .min_w(px(S_7))
                 .flex()
@@ -346,16 +348,14 @@ impl RenderOnce for Panel {
                 .gap(px(S_0))
                 .pt(px(S_1))
                 .pb(px(TILE_PB))
-                .rounded(px(R_SM))
+                .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .cursor_pointer()
                 .text_size(px(FS_10_5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color)
-                .map(|d| match on {
-                    true => d.bg(t.accent.mix(0.24, t.panel)),
-                    false => d.hover(|s| s.text_color(t.text).bg(t.hover_wash)),
-                })
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .when(on, |d| d.bg(t.accent.mix(0.24, t.panel)))
+                .tooltip(crate::ui::tooltip::text(tip))
                 .child(glyph(value, TILE_GLYPH_PX, Hsla::from(color), &t))
                 .child(label)
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -459,7 +459,7 @@ fn slider(profile: f64, set: SetProfile, t: &Theme) -> impl IntoElement {
             .left(relative(l))
             .w(relative(w))
             .h(px(S_1))
-            .rounded(px(S_0))
+            .rounded(px(R_PILL))
             .bg(c)
     };
     let round_tick = div()

@@ -36,6 +36,7 @@ impl Saved {
             turn: self.turn,
             exposure: self.exposure,
             saved: Some(self.name.clone()),
+            behind: None,
         }
     }
 
@@ -46,7 +47,25 @@ impl Saved {
 }
 
 pub fn dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(dir) = test_dir() {
+        return Some(dir);
+    }
     crate::settings::config_dir().map(|d| d.join("environments"))
+}
+
+#[cfg(test)]
+thread_local!(static TEST_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) });
+
+/// Gives this test's thread a library of its own, tests having no config folder.
+#[cfg(test)]
+pub fn use_test_dir(dir: PathBuf) {
+    TEST_DIR.set(Some(dir));
+}
+
+#[cfg(test)]
+fn test_dir() -> Option<PathBuf> {
+    TEST_DIR.with_borrow(Clone::clone)
 }
 
 pub fn file_of(dir: &Path, hash: &str) -> PathBuf {
@@ -140,6 +159,11 @@ static SHOWN: Mutex<Option<Vec<Saved>>> = Mutex::new(None);
 
 /// The saved looks the dock shows, read once.
 pub fn shown() -> Vec<Saved> {
+    // The cache is shared by every test's thread.
+    #[cfg(test)]
+    if let Some(dir) = test_dir() {
+        return read(&dir);
+    }
     let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
     shown.get_or_insert_with(|| dir().map(|d| read(&d)).unwrap_or_default()).clone()
 }

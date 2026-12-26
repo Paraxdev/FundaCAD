@@ -23,14 +23,6 @@ fn says<T>(r: Result<T, Failure>, ok: impl FnOnce(T) -> String) -> String {
     }
 }
 
-fn spin_for(ms: u128) {
-    let start = std::time::Instant::now();
-    let mut x = 0u64;
-    while start.elapsed().as_millis() < ms {
-        x = std::hint::black_box(x.wrapping_add(1));
-    }
-}
-
 fn run(c: &str) {
     let (verb, arg) = c.split_once(':').unwrap_or((c, ""));
     let last = match verb {
@@ -42,10 +34,6 @@ fn run(c: &str) {
         "spin" => loop {
             std::hint::black_box(());
         },
-        "slow" => {
-            spin_for(arg.parse().unwrap_or(80));
-            "slow".into()
-        }
         "grow" => {
             let v = vec![1u8; 300 << 20];
             format!("grew {}", std::hint::black_box(v).len())

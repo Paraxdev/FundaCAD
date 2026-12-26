@@ -276,7 +276,7 @@ impl Viewport {
         if let Some(p) = hole(body, hit.face, dir) {
             return Some((p, None));
         }
-        let local = position - self.bounds.origin;
+        let local = position - self.win.bounds.origin;
         let at = Vec2::new(local.x.as_f32(), local.y.as_f32());
         let snapped = nearest(&snaps(body, hit.face), self.screen(), at, SNAP_PX);
         let origin = snapped.map_or(hit.point, |s| s.0);
@@ -310,7 +310,7 @@ impl Viewport {
     /// edge, None for any other selection.
     pub fn selected_placement(&self) -> Option<Placement> {
         use crate::selection::Pick;
-        let view = self.camera.target - self.camera.eye();
+        let view = self.win.camera.target - self.win.camera.eye();
         match self.picking.selection.picks.as_slice() {
             [Pick::Face { body, face, point, normal }] => {
                 let b = &self.scene.bodies[self.scene.body_index(body)?];
@@ -386,7 +386,7 @@ impl Viewport {
     }
 
     pub(super) fn drag_over(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let shown = self.bounds.contains(&position).then(|| self.placement_at(position, None)).flatten();
+        let shown = self.win.bounds.contains(&position).then(|| self.placement_at(position, None)).flatten();
         if shown != self.carry.shown {
             self.carry.shown = shown;
             cx.notify();

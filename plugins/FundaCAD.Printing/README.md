@@ -61,8 +61,8 @@ filament it has loaded. Every sentence in it is about a printer.
 
 ## Why it offers `filaments` rather than drawing the palette
 
-A palette is a list of colours in a document, which belongs to the capability
-that owns colours; what is actually loaded in toolhead 3 right now can only be
+A palette is a list of colors in a document, which belongs to the capability
+that owns colors; what is actually loaded in toolhead 3 right now can only be
 answered here. Neither can draw that panel alone and neither should import the
 other, so the panel belongs to the one that owns the data and this contributes
 the answer under a name the two agree on.

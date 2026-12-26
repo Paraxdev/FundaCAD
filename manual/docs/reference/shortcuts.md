@@ -1,6 +1,6 @@
 # Shortcuts
 
-Press ? or use Help, Keyboard Shortcuts to see every key. On a Mac, use Cmd for Ctrl. Single letters are ignored while you type in a box.
+Press ? or use Help > Keyboard Shortcuts to see every key. The same list is the Keyboard shortcuts page of Preferences. On a Mac, use Cmd for Ctrl. Single letters are ignored while you type in a box.
 
 ![The keyboard shortcut list shown over the viewport](../img/shortcuts-overlay.png)
 
@@ -11,7 +11,7 @@ Press ? or use Help, Keyboard Shortcuts to see every key. On a Mac, use Cmd for 
 3. Press the new keys, or Esc to cancel.
 4. If another command has those keys, pick Replace or Cancel.
 
-Reset puts one key back, Reset all a whole page, after it asks. A key marked fixed cannot be changed. A plugin with its own keys gets its own page.
+Clear leaves a command with no key. Reset puts one key back, Reset all a whole page, after it asks. A key marked fixed cannot be changed. A plugin with its own keys gets its own page.
 
 The window reads in the language you chose in Preferences. Key names stay as they are on the keyboard, and the English name of a command still finds it in the search.
 
@@ -32,6 +32,7 @@ The window reads in the language you chose in Preferences. Key names stay as the
 | Ctrl+U, Ctrl+B, Ctrl+I | Union, Subtract, Intersect |
 | L, R, C, A, P | Start a sketch with Line, Rectangle, Circle, Arc or Project |
 | H, Shift+H | Hide selected bodies, show all bodies |
+| W | Radial menu, from the Mouse and keys plugin |
 | 1, 2, 3 | Select faces, bodies, or a body then its faces |
 | X, Shift+X | See through, wireframe |
 
@@ -44,6 +45,7 @@ The window reads in the language you chose in Preferences. Key names stay as the
 | F | Sketch Fillet |
 | P | Project |
 | M | Move/Rotate |
+| K | Mirror |
 | E, Q | Finish and start Extrude or Press/Pull |
 | H, V | Horizontal, Vertical |
 | I | Coincident or on curve |
@@ -62,20 +64,22 @@ The window reads in the language you chose in Preferences. Key names stay as the
 
 | Key | Anywhere |
 | --- | --- |
-| Ctrl+K or Ctrl+F | Command palette |
-| Ctrl+Z, Ctrl+Y | Undo, Redo |
+| Ctrl+K | Command palette |
+| Ctrl+F | Find |
+| Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | Undo, Redo |
 | Ctrl+S, Ctrl+Shift+S | Save, Save As |
 | Ctrl+N, Ctrl+O, Ctrl+E | New, Open, Export |
 | Ctrl+, | Preferences |
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Larger Interface, Smaller Interface, Reset Interface Size |
-| Ctrl+Alt+S, Ctrl+Alt+H | Show or hide the items and the history |
+| Ctrl+Shift+1, Ctrl+Shift+2 | Show or hide Items and History |
+| Ctrl+` | Console |
 | Home, Shift+Home | Fit view, reset camera |
 | Ctrl+1 to Ctrl+7 | Front, Back, Left, Right, Top, Bottom and Isometric view. They leave a sketch open and work from a value box |
 | F6, Shift+F6 | Next and previous region, such as the tools, Items and the 3D view |
 | Arrow keys | Turn or tilt the view 15°, 5° with Shift. With Line, Rectangle or Circle armed they move the sketch cursor instead |
 | Z, Shift+Z | Next and previous view mode |
 | Shift+V | Clean view, hides every overlay until pressed again |
-| Del | Delete the selected face or feature |
+| Del, Backspace | Delete the selected face or feature |
 | Esc | Cancel the tool or clear the selection |
 | Tab | While box selecting, choose what the box takes. With a sketch cursor moved by arrows, the next snap. In Extrude, the next profile |
 
@@ -100,7 +104,7 @@ Show Last Message in the command palette says the newest message again and shows
 
 Describe Model and Describe Selection read the model and the selection as text, see [the view as text](../model/picking.md#the-view-as-text). They are in the View menu and the command palette, and have no key until you give them one.
 
-Show Console in the command palette opens the console and puts focus on its heading. The console shortcut does the same, except inside a text box, where they open it without taking focus. Closing the console puts focus back where it was. A screen reader says Error, Warning or Info before each line.
+Show Console in the command palette opens the console and puts focus on its heading. Ctrl+` does the same, except inside a text box, where they open it without taking focus. Closing the console puts focus back where it was. A screen reader says Error, Warning or Info before each line.
 
 ## Value box keys
 

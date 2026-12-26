@@ -15,6 +15,9 @@ use super::look;
 pub type Doc = Map<String, Value>;
 
 pub const LIBRARY_KEY: &str = "materials";
+/// Which starter set the stored library has had the chance to hold, so a starter deleted from it stays deleted.
+const SET_KEY: &str = "materialsSet";
+const STARTER_SET: u32 = 3;
 pub const ASSIGN_KEY: &str = "bodyMaterial";
 pub const FACE_KEY: &str = "faceMaterials";
 /// Where FundaCAD 1 last found each dressed face, kept by key beside [`FACE_KEY`].
@@ -29,7 +32,7 @@ pub const MAX_EMISSIVE_INTENSITY: f32 = 4.0;
 pub const METALNESS: f32 = 0.1;
 pub const ROUGHNESS: f32 = 0.55;
 
-/// The Principled BSDF a body wears, its fields named after Blender's sockets so a node graph can feed them by name.
+/// The surface a body wears, its fields named after the Material node's inputs so a node graph can feed them by name.
 /// The document keeps FundaCAD 1's keys for the fields it had (see [`Field::key`]), the newer ones are the sockets in
 /// camelCase.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,7 +40,7 @@ pub struct Finish {
     /// sRGB, also the Emission Color.
     pub base_color: u32,
     pub metallic: f32,
-    /// Shared by the specular and transmission lobes, as in Blender 4.
+    /// Shared by the specular and transmission lobes.
     pub roughness: f32,
     pub ior: f32,
     pub transmission_weight: f32,
@@ -55,14 +58,18 @@ pub struct Finish {
     pub coat_roughness: f32,
     /// Times the base colour, 0 to [`MAX_EMISSIVE_INTENSITY`].
     pub emission_strength: f32,
+    /// A thin film under the coat, in nm, 0 for none, and its index of refraction.
+    pub film_thickness: f32,
+    pub film_ior: f32,
     pub alpha: f32,
     pub casts_light: bool,
-    /// The node graph's program for the renderers, empty when the material has none.
+    /// The node graph's program for the renderers with the wear drawn over it, empty when the material has neither.
     pub graph: super::shader_program::Program,
 }
 
 pub const IOR: f32 = 1.5;
-/// Blender's Principled default radius.
+pub use fundacad_tracer::material::FILM_IOR;
+/// The default scatter radius per channel, red reaching furthest.
 pub const SUBSURFACE_RADIUS: [f32; 3] = [1.0, 0.2, 0.1];
 pub const SUBSURFACE_SCALE: f32 = 0.05;
 
@@ -83,6 +90,8 @@ impl Finish {
             subsurface_scale: SUBSURFACE_SCALE,
             coat_weight: 0.0,
             coat_roughness: 0.0,
+            film_thickness: 0.0,
+            film_ior: FILM_IOR,
             emission_strength: 0.0,
             alpha: 1.0,
             casts_light: true,
@@ -102,12 +111,15 @@ pub enum Field {
     Subsurface,
     Emission,
     Coat,
+    CoatRoughness,
+    Film,
+    FilmIor,
     Dispersion,
 }
 
 impl Field {
     #[cfg(test)]
-    pub const ALL: [Field; 8] = [
+    pub const ALL: [Field; 11] = [
         Field::Metallic,
         Field::Roughness,
         Field::Transmission,
@@ -115,6 +127,9 @@ impl Field {
         Field::Subsurface,
         Field::Emission,
         Field::Coat,
+        Field::CoatRoughness,
+        Field::Film,
+        Field::FilmIor,
         Field::Dispersion,
     ];
 
@@ -128,11 +143,14 @@ impl Field {
             Field::Subsurface => "subsurfaceWeight",
             Field::Emission => "emissive",
             Field::Coat => "clearcoat",
+            Field::CoatRoughness => "clearcoatRoughness",
+            Field::Film => "iridescenceThickness",
+            Field::FilmIor => "iridescenceIor",
             Field::Dispersion => "dispersion",
         }
     }
 
-    /// The Principled BSDF socket it feeds.
+    /// The Material node input it feeds.
     pub fn socket(self) -> &'static str {
         match self {
             Field::Metallic => "Metallic",
@@ -142,6 +160,9 @@ impl Field {
             Field::Subsurface => "Subsurface Weight",
             Field::Emission => "Emission Strength",
             Field::Coat => "Coat Weight",
+            Field::CoatRoughness => "Coat Roughness",
+            Field::Film => "Thin Film Thickness",
+            Field::FilmIor => "Thin Film IOR",
             Field::Dispersion => "Dispersion",
         }
     }
@@ -151,14 +172,22 @@ impl Field {
             Field::Metallic => METALNESS,
             Field::Roughness => ROUGHNESS,
             Field::Ior => IOR,
-            Field::Transmission | Field::Subsurface | Field::Emission | Field::Coat | Field::Dispersion => 0.0,
+            Field::FilmIor => FILM_IOR,
+            Field::Transmission
+            | Field::Subsurface
+            | Field::Emission
+            | Field::Coat
+            | Field::CoatRoughness
+            | Field::Film
+            | Field::Dispersion => 0.0,
         }
     }
 
     /// What the document holds, the Emission slider's 0 to 1 included.
     pub fn range(self) -> (f32, f32) {
         match self {
-            Field::Ior => (1.0, 2.5),
+            Field::Ior | Field::FilmIor => (1.0, 2.5),
+            Field::Film => (0.0, 1000.0),
             Field::Dispersion => (0.0, 10.0),
             _ => (0.0, 1.0),
         }
@@ -173,6 +202,9 @@ impl Field {
             Field::Subsurface => f.subsurface_weight,
             Field::Emission => f.emission_strength / MAX_EMISSIVE_INTENSITY,
             Field::Coat => f.coat_weight,
+            Field::CoatRoughness => f.coat_roughness,
+            Field::Film => f.film_thickness,
+            Field::FilmIor => f.film_ior,
             Field::Dispersion => f.dispersion,
         }
     }
@@ -196,8 +228,8 @@ const fn p(
     Preset { id, name, color, fields, extra: &[] }
 }
 
-pub const STARTER: [Preset; 22] = [
-    p("m-aluminium", "Aluminium", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
+pub const STARTER: [Preset; 36] = [
+    p("m-aluminium", "Aluminum", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
     p("m-steel", "Steel", "#8f959b", &[("metalness", 0.95), ("roughness", 0.28)]),
     p("m-brass", "Brass", "#c9a227", &[("metalness", 0.9), ("roughness", 0.3)]),
     p("m-copper", "Copper", "#b06a3b", &[("metalness", 0.95), ("roughness", 0.25)]),
@@ -265,9 +297,54 @@ pub const STARTER: [Preset; 22] = [
         fields: &[("metalness", 0.0), ("roughness", 0.12), ("subsurfaceWeight", 1.0)],
         extra: &[("subsurfaceRadius", "[0.45, 1, 0.6]"), ("subsurfaceScale", "2")],
     },
+    p("m-oak", "Oak", "#c49a6c", &[("metalness", 0.0), ("roughness", 0.58)]),
+    p("m-walnut", "Walnut", "#5b3a26", &[("metalness", 0.0), ("roughness", 0.5)]),
+    p("m-concrete", "Concrete", "#a3a09a", &[("metalness", 0.0), ("roughness", 0.9)]),
+    p("m-aluminium-brushed", "Aluminum, brushed", "#b4b8bc", &[("metalness", 0.9), ("roughness", 0.3)]),
+    p("m-steel-rusty", "Steel, rusty", "#7a4a30", &[("metalness", 0.5), ("roughness", 0.7)]),
+    p("m-cast-iron", "Cast iron", "#4b4d50", &[("metalness", 0.75), ("roughness", 0.65)]),
+    p("m-granite", "Granite", "#8a837d", &[("metalness", 0.0), ("roughness", 0.17)]),
+    p("m-felt", "Felt, gray", "#6f7378", &[("metalness", 0.0), ("roughness", 1.0)]),
+    p("m-cork", "Cork", "#a87b4f", &[("metalness", 0.0), ("roughness", 0.95)]),
+    p("m-leather", "Leather, brown", "#64402a", &[("metalness", 0.0), ("roughness", 0.6)]),
+    p("m-plastic-textured", "Plastic, textured", "#2a2b2d", &[("metalness", 0.02), ("roughness", 0.7)]),
+    Preset {
+        id: "m-steel-painted-worn",
+        name: "Painted steel, worn",
+        color: "#3f6b52",
+        fields: &[("metalness", 0.0), ("roughness", 0.42), ("wearAmount", 0.55), ("wearWidth", 1.2)],
+        extra: &[("wearColor", "#8f959b"), ("dirtAmount", "0.4")],
+    },
+    Preset {
+        id: "m-brass-used",
+        name: "Brass, used",
+        color: "#8a6a2c",
+        fields: &[("metalness", 0.9), ("roughness", 0.48), ("wearAmount", 0.7), ("wearWidth", 1.5)],
+        extra: &[
+            ("wearBreakup", "0.3"),
+            ("wearColor", "#e0bb4a"),
+            ("wearMetalness", "0.9"),
+            ("wearRoughness", "0.18"),
+            ("dirtAmount", "0.7"),
+        ],
+    },
+    Preset {
+        id: "m-plastic-old",
+        name: "Plastic, old",
+        color: "#d8cdaa",
+        fields: &[("metalness", 0.02), ("roughness", 0.6), ("wearAmount", 0.5), ("wearWidth", 2.0)],
+        extra: &[
+            ("wearBreakup", "0.2"),
+            ("wearColor", "#e8e2cc"),
+            ("wearMetalness", "0"),
+            ("wearRoughness", "0.25"),
+            ("dirtAmount", "0.6"),
+            ("dirtColor", "#6b5a3c"),
+        ],
+    },
 ];
 
-fn number(v: f64) -> Value {
+pub(super) fn number(v: f64) -> Value {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         json!(v as i64)
     } else {
@@ -276,7 +353,17 @@ fn number(v: f64) -> Value {
 }
 
 impl Preset {
+    /// The entry with its starter node graph, if it has one.
     pub fn to_json(&self) -> Value {
+        let mut m = self.plain_json();
+        if let (Some(g), Some(o)) = (super::material_graphs::starter_graph(self.id), m.as_object_mut()) {
+            o.insert(super::shader_graph::GRAPH_KEY.into(), g);
+        }
+        m
+    }
+
+    /// The entry as it was before the starter set had node graphs.
+    fn plain_json(&self) -> Value {
         let mut m = Map::new();
         m.insert("id".into(), json!(self.id));
         m.insert("name".into(), json!(self.name));
@@ -297,7 +384,35 @@ impl Preset {
 }
 
 pub fn starter_json() -> Vec<Value> {
-    STARTER.iter().map(Preset::to_json).collect()
+    static SET: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    SET.get_or_init(|| STARTER.iter().map(Preset::to_json).collect()).clone()
+}
+
+/// How many starter rows the set had before each time it grew: node graphs and patterned materials, then worn ones.
+const STARTER_LENS: [usize; 2] = [22, 33];
+
+/// The starter set as documents saved before it had node graphs hold it, still read as the starter set.
+fn plain_starter_json() -> Vec<Value> {
+    STARTER[..STARTER_LENS[0]].iter().map(Preset::plain_json).collect()
+}
+
+/// The starter set the stored library was written with, 1 for one from before the mark.
+fn set_of(doc: &Doc) -> usize {
+    doc.get(SET_KEY).and_then(Value::as_u64).map_or(1, |n| (n as usize).max(1))
+}
+
+/// A library written with starter set `set`, holding every starter id of then and none of a later set, gains the
+/// later ones after its own entries, which stay as stored.
+fn with_new_starters(mut list: Vec<Value>, set: usize) -> Vec<Value> {
+    for (i, len) in STARTER_LENS.iter().enumerate().skip(set - 1) {
+        let holds = |id: &str| list.iter().any(|m| id_of(m) == Some(id));
+        let until = STARTER_LENS.get(i + 1).copied().unwrap_or(STARTER.len());
+        let new = *len..until;
+        if STARTER[..*len].iter().all(|p| holds(p.id)) && !STARTER[new.clone()].iter().any(|p| holds(p.id)) {
+            list.extend_from_slice(&starter_json()[new]);
+        }
+    }
+    list
 }
 
 /// materials.ts asHex: `#rgb`, `rgb` and `#rrggbb` in any case, as a library file typed by hand has them.
@@ -322,7 +437,7 @@ fn unit(m: &Map<String, Value>, key: &str, default: f32) -> f32 {
     ranged(m, key, default, (0.0, 1.0))
 }
 
-fn ranged(m: &Map<String, Value>, key: &str, default: f32, (lo, hi): (f32, f32)) -> f32 {
+pub(super) fn ranged(m: &Map<String, Value>, key: &str, default: f32, (lo, hi): (f32, f32)) -> f32 {
     m.get(key).and_then(Value::as_f64).filter(|v| v.is_finite()).map_or(default, |v| (v as f32).clamp(lo, hi))
 }
 
@@ -343,11 +458,32 @@ fn radius(m: &Map<String, Value>) -> [f32; 3] {
 /// `transmissionWeight` they read as the glass they stand for.
 const LEGACY_GLASS: [&str; 5] = ["m-glass", "m-glass-frosted", "m-glass-tinted", "m-diamond", "m-acrylic"];
 
+/// The program of `id`'s stored graph, compiled again only when the graph is another one than at the last call, as
+/// the panel reads every finish of the library several times a frame.
+fn program_of(id: &str, graph: &Value) -> super::shader_program::Program {
+    type Seen = HashMap<String, (Value, u64, super::shader_program::Program)>;
+    let pictures = super::pictures::revision();
+    thread_local! {
+        static SEEN: std::cell::RefCell<Seen> = Default::default();
+    }
+    SEEN.with_borrow_mut(|seen| {
+        if let Some((g, at, p)) = seen.get(id) {
+            if g == graph && *at == pictures {
+                return *p;
+            }
+        }
+        let p = super::shader_graph::Graph::of_json(graph).map(|g| super::shader_program::compile(&g));
+        let p = p.unwrap_or_default();
+        seen.insert(id.to_string(), (graph.clone(), pictures, p));
+        p
+    })
+}
+
 /// materials.ts finishOf, None for an entry without a usable colour, which assigns but changes nothing.
 pub fn finish_of(m: &Value) -> Option<Finish> {
     let id = id_of(m);
-    let graph = m.get(super::shader_graph::GRAPH_KEY).and_then(super::shader_graph::Graph::of_json);
-    let graph = graph.map(|g| super::shader_program::compile(&g)).unwrap_or_default();
+    let graph =
+        m.get(super::shader_graph::GRAPH_KEY).map(|g| program_of(id.unwrap_or_default(), g)).unwrap_or_default();
     let m = m.as_object()?;
     let color = ["color", "colour", "hex"].iter().find_map(|k| m.get(*k).and_then(as_hex))?;
     let mut alpha = unit(m, "opacity", 1.0);
@@ -370,12 +506,14 @@ pub fn finish_of(m: &Value) -> Option<Finish> {
         subsurface_radius: radius(m),
         subsurface_scale: ranged(m, "subsurfaceScale", SUBSURFACE_SCALE, (0.0, f32::MAX)),
         coat_weight: unit(m, Field::Coat.key(), 0.0),
-        coat_roughness: unit(m, "clearcoatRoughness", 0.0),
+        coat_roughness: unit(m, Field::CoatRoughness.key(), 0.0),
+        film_thickness: ranged(m, Field::Film.key(), 0.0, Field::Film.range()),
+        film_ior: ranged(m, Field::FilmIor.key(), FILM_IOR, Field::FilmIor.range()),
         emission_strength: unit(m, Field::Emission.key(), 0.0) * MAX_EMISSIVE_INTENSITY,
         alpha,
         casts_light: m.get("castsLight").and_then(Value::as_bool).unwrap_or(true),
         dispersion: ranged(m, Field::Dispersion.key(), 0.0, Field::Dispersion.range()),
-        graph,
+        graph: super::wear::Wear::of(m).over(graph),
     })
 }
 
@@ -404,8 +542,15 @@ pub fn library(doc: Option<&Doc>) -> Vec<Value> {
     if list.is_empty() {
         starter_json()
     } else {
-        list
+        with_new_starters(list, doc.map_or(1, set_of))
     }
+}
+
+/// One material of the library, read without copying the others.
+pub fn entry(doc: Option<&Doc>, id: &str) -> Option<Value> {
+    let held = doc.and_then(|d| d.get(LIBRARY_KEY)).and_then(Value::as_array);
+    let found = held.into_iter().flatten().find(|m| id_of(m) == Some(id)).cloned();
+    found.or_else(|| library(doc).into_iter().find(|m| id_of(m) == Some(id)))
 }
 
 /// store.ts bodyMaterialOf: an assignment naming a material that is gone is the same as none.
@@ -422,6 +567,23 @@ pub fn finishes(doc: &Doc) -> HashMap<String, Finish> {
     assigned.iter().filter_map(|(body, id)| Some((body.clone(), *by_id.get(id.as_str()?)?))).collect()
 }
 
+/// The starter names of before FundaCAD wrote American English, which stored libraries hold.
+const OLD_NAMES: [(&str, &str); 3] =
+    [("m-aluminium", "Aluminium"), ("m-aluminium-brushed", "Aluminium, brushed"), ("m-felt", "Felt, grey")];
+
+/// The stored library is `set`, under today's names or the old ones.
+fn is_set(stored: &[Value], set: &[Value]) -> bool {
+    let renamed = |s: &Value, t: &Value| {
+        let old = OLD_NAMES.iter().any(|(id, name)| id_of(s) == Some(id) && s.get("name") == Some(&json!(name)));
+        old && {
+            let mut s = s.clone();
+            s["name"] = t["name"].clone();
+            s == *t
+        }
+    };
+    stored.len() == set.len() && stored.iter().zip(set).all(|(s, t)| s == t || renamed(s, t))
+}
+
 /// store.ts toJSON: the library is written while a body or face wears one or it differs from the starter set.
 fn settle_library(doc: &mut Doc) {
     for k in [ASSIGN_KEY, FACE_KEY, PRINTS_KEY] {
@@ -430,9 +592,15 @@ fn settle_library(doc: &mut Doc) {
         }
     }
     let worn = |k: &str| doc.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
-    let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| *l == starter_json());
+    let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| {
+        let l = with_new_starters(l.clone(), set_of(doc));
+        is_set(&l, &starter_json()) || is_set(&l, &with_new_starters(plain_starter_json(), 1))
+    });
     if default && !(worn(ASSIGN_KEY) || worn(FACE_KEY)) {
         doc.remove(LIBRARY_KEY);
+    }
+    if !doc.contains_key(LIBRARY_KEY) {
+        doc.remove(SET_KEY);
     }
 }
 
@@ -440,7 +608,11 @@ fn library_mut(doc: &mut Doc) -> &mut Vec<Value> {
     let held = doc.get(LIBRARY_KEY).and_then(Value::as_array);
     if !held.is_some_and(|l| l.iter().any(|m| id_of(m).is_some())) {
         doc.insert(LIBRARY_KEY.into(), Value::Array(starter_json()));
+    } else if let Some(list) = held.cloned() {
+        let grown = with_new_starters(list, set_of(doc));
+        doc.insert(LIBRARY_KEY.into(), Value::Array(grown));
     }
+    doc.insert(SET_KEY.into(), json!(STARTER_SET));
     doc.get_mut(LIBRARY_KEY).and_then(Value::as_array_mut).expect("just written")
 }
 
@@ -756,14 +928,15 @@ pub fn set_graph(doc: &mut Doc, material: &str, graph: Option<Value>) -> Result<
 }
 
 /// The body uniform's material rows, see [`gpu`].
-pub type Rows = [[f32; 4]; 5];
+pub type Rows = [[f32; 4]; 6];
 
 /// The body uniform's material rows: linear colour with w 1 when it wears one, then metallic, roughness, emission
-/// strength and coat, then transmission, IOR, subsurface and alpha, then the scatter tint, then the glass's linear
-/// absorption colour and its distance, 0 for none. Zero rows draw the plain body.
+/// strength and coat, then transmission, IOR, subsurface and alpha, then the scatter tint with w 1 when a glow lights
+/// nothing else, then the glass's linear absorption colour and its distance, 0 for none, then the thin film's thickness in
+/// nm and IOR and the coat's roughness. Zero rows draw the plain body.
 pub fn gpu(f: Option<&Finish>) -> Rows {
     match f {
-        None => [[0.0; 4]; 5],
+        None => [[0.0; 4]; 6],
         Some(f) => {
             let [r, g, b, _] = look::linear(f.base_color, 1.0);
             let [sr, sg, sb] = scatter_tint(f);
@@ -771,8 +944,9 @@ pub fn gpu(f: Option<&Finish>) -> Rows {
                 [r, g, b, 1.0],
                 [f.metallic, f.roughness, f.emission_strength, f.coat_weight],
                 [f.transmission_weight * (1.0 - f.metallic), f.ior, f.subsurface_weight, f.alpha],
-                [sr, sg, sb, 0.0],
+                [sr, sg, sb, if f.casts_light { 0.0 } else { 1.0 }],
                 absorb_row(f),
+                [f.film_thickness, f.film_ior, f.coat_roughness, 0.0],
             ]
         }
     }
@@ -796,27 +970,21 @@ fn tint(r: [f32; 3]) -> [f32; 3] {
     r.map(|c| c / top)
 }
 
-pub fn scatter_swatch(radius: [f32; 3]) -> u32 {
-    let [r, g, b] = tint(radius).map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u32);
+/// The scatter radius as the colour its row shows, each channel's reach as that channel's brightness.
+pub fn scatter_colour(f: &Finish) -> u32 {
+    let [r, g, b] = f.subsurface_radius.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u32);
     (r << 16) | (g << 8) | b
 }
 
-/// Sets one channel of `subsurfaceRadius` to [0.01, 1] in steps of 0.01, keeping the other two as stored.
-pub fn set_subsurface_channel(doc: &mut Doc, material: &str, channel: usize, value: f32) -> Result<(), String> {
-    if channel > 2 {
-        return Err(format!("no subsurface channel {channel}"));
-    }
+/// Sets `subsurfaceRadius` from a colour, each channel to [0.01, 1] in steps of 0.01. The default leaves the entry.
+pub fn set_scatter_colour(doc: &mut Doc, material: &str, rgb: u32) -> Result<(), String> {
     let lib = library_mut(doc);
     let m = lib.iter_mut().find(|m| id_of(m) == Some(material)).and_then(Value::as_object_mut);
     let m = m.ok_or("the material is gone")?;
-    let stored = m.get("subsurfaceRadius").and_then(Value::as_array).filter(|r| r.len() == 3);
-    let mut r = SUBSURFACE_RADIUS.map(|c| (f64::from(c) * 100.0).round() / 100.0);
-    for (o, v) in r.iter_mut().zip(stored.into_iter().flatten()) {
-        if let Some(v) = v.as_f64().filter(|v| v.is_finite() && *v > 0.0) {
-            *o = v;
-        }
-    }
-    r[channel] = (f64::from(value.clamp(0.01, 1.0)) * 100.0).round() / 100.0;
+    let r = [16, 8, 0].map(|shift| {
+        let c = f64::from((rgb >> shift) & 0xff) / 255.0;
+        (c.clamp(0.01, 1.0) * 100.0).round() / 100.0
+    });
     if r.iter().zip(SUBSURFACE_RADIUS).all(|(a, b)| (a - f64::from(b)).abs() < 1e-6) {
         m.remove("subsurfaceRadius");
     } else {
@@ -835,6 +1003,8 @@ pub enum Colour {
     Base,
     /// The glass tint, `attenuationColor`.
     Tint,
+    /// The subsurface scatter radius, `subsurfaceRadius`, shown as a colour.
+    Scatter,
 }
 
 impl Colour {
@@ -842,6 +1012,7 @@ impl Colour {
         match self {
             Colour::Base => "color",
             Colour::Tint => "attenuationColor",
+            Colour::Scatter => "subsurfaceRadius",
         }
     }
 }
@@ -853,6 +1024,11 @@ pub const TINT_COLOUR: u32 = 0x2a8f6a;
 /// Whether the entry holds a tint of its own, for FC1's `v-if="selected.attenuationColor"`.
 pub fn has_tint(m: &Value) -> bool {
     m.get(Colour::Tint.key()).and_then(as_hex).is_some()
+}
+
+/// The colour the tint picker shows, [`TINT_COLOUR`] while the entry has no tint so untinted never reads as tinted.
+pub fn shown_tint(m: &Value) -> u32 {
+    m.get(Colour::Tint.key()).and_then(as_hex).unwrap_or(TINT_COLOUR)
 }
 
 fn entry_mut<'a>(doc: &'a mut Doc, material: &str) -> Result<&'a mut Map<String, Value>, String> {
@@ -868,11 +1044,25 @@ fn entry_mut<'a>(doc: &'a mut Doc, material: &str) -> Result<&'a mut Map<String,
     Ok(m)
 }
 
+/// Writes a key of the entry, None takes it off.
+pub(super) fn set_key(doc: &mut Doc, material: &str, key: &str, v: Option<Value>) -> Result<(), String> {
+    let m = entry_mut(doc, material)?;
+    match v {
+        Some(v) => m.insert(key.into(), v),
+        None => m.remove(key),
+    };
+    settle_library(doc);
+    Ok(())
+}
+
 /// RenderMaterials.vue set('color' | 'attenuationColor'): a first tint brings [`TINT_DEPTH`] when the entry has no
 /// depth, None clears the tint and keeps its depth. The base colour cannot be cleared.
 pub fn set_colour(doc: &mut Doc, material: &str, which: Colour, rgb: Option<u32>) -> Result<(), String> {
-    if which == Colour::Base && rgb.is_none() {
-        return Err("a material keeps its colour".into());
+    if which != Colour::Tint && rgb.is_none() {
+        return Err("a material keeps its color".into());
+    }
+    if which == Colour::Scatter {
+        return set_scatter_colour(doc, material, rgb.unwrap_or_default());
     }
     let m = entry_mut(doc, material)?;
     match rgb {
@@ -910,6 +1100,11 @@ pub fn see_through(rows: &Rows) -> bool {
 /// GlowMask's rule: only a face with Emission blooms in the realtime view.
 pub fn glows(rows: &Rows) -> bool {
     rows[0][3] > 0.5 && rows[1][2] > 0.0
+}
+
+/// A glow that lights the scene around it, as the tracer's `no_light` leaves out the rest.
+pub fn lights_others(rows: &Rows) -> bool {
+    glows(rows) && rows[3][3] < 0.5
 }
 
 #[derive(Default)]

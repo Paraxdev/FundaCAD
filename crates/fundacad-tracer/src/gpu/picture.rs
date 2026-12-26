@@ -7,8 +7,7 @@ use std::time::Duration;
 use crate::bloom::{Bloom, Chain};
 use crate::denoise::{self, Denoiser, Quality, Tuning};
 
-use super::frame::MIN_BAND_PATHS;
-use super::{storage, Camera, Held, Job, Look, Tracer};
+use super::{storage, Camera, Held, Job, Look, Sampling, Tracer};
 
 /// Bytes per pixel in the largest buffer a trace binds: the AOVs, three vec4.
 const AOV_BYTES: u64 = 48;
@@ -41,6 +40,7 @@ pub(super) struct Target {
     bloom: Option<Bloom>,
     quality: Quality,
     tuning: Tuning,
+    sampling: Option<Sampling>,
     denoise_error: Option<String>,
 }
 
@@ -64,6 +64,22 @@ impl Picture {
     pub fn done(&self) -> bool {
         self.target.sample >= self.target.cap
     }
+    /// The picture's own look, denoise and sampling in place of the view's it began with. Before its first sample.
+    pub fn configure(&mut self, look: Look, tuning: Tuning, sampling: Sampling) {
+        self.target.look = look;
+        self.target.tuning = tuning;
+        self.target.sampling = Some(sampling);
+    }
+
+    /// Ends it with the samples it has, false while it has none. The next `trace_picture` reads the denoise input.
+    pub fn stop(&mut self) -> bool {
+        if self.target.sample == 0 {
+            return false;
+        }
+        self.target.cap = self.target.sample.min(self.target.cap);
+        true
+    }
+
     /// What cleaned it, once `denoise` ran.
     pub fn denoised_by(&self) -> Option<Denoiser> {
         self.denoised.as_ref().map(|d| d.1)
@@ -83,14 +99,15 @@ impl Picture {
 /// bytes each, or None when it can.
 pub fn picture_refusal(w: u32, h: u32, limit: u64) -> Option<String> {
     let px = w as u64 * h as u64;
-    let need = px * AOV_BYTES;
+    let need = super::aov_bytes(w, h);
     (need > limit).then(|| {
         let mib = |b: u64| b as f64 / (1024.0 * 1024.0);
-        let side = ((limit / AOV_BYTES) as f64 / px as f64).sqrt();
+        // The tile map adds half a byte a pixel, one more leaves room for tiles cut by the edge.
+        let side = ((limit / (AOV_BYTES + 1)) as f64 / px as f64).sqrt();
         format!(
             "a {w}x{h} picture needs a {:.0} MiB buffer ({:.0} MiB in all) and this GPU binds at most {:.0} MiB, take it at {}x{} or smaller",
             mib(need),
-            mib(px * TARGET_BYTES),
+            mib(need + px * (TARGET_BYTES - AOV_BYTES)),
             mib(limit),
             (w as f64 * side).floor() as u32,
             (h as f64 * side).floor() as u32,
@@ -121,16 +138,18 @@ impl Tracer {
         }
         let px = w as u64 * h as u64;
         let accum = storage(&self.device, px * 16, wgpu::BufferUsages::COPY_SRC);
+        let aov = storage(&self.device, super::aov_bytes(w, h), wgpu::BufferUsages::COPY_SRC);
         let mut enc = self.device.create_command_encoder(&Default::default());
         enc.clear_buffer(&accum, 0, None);
+        enc.clear_buffer(&aov, px * AOV_BYTES, None);
         self.queue.submit([enc.finish()]);
         // The first band traces about what the viewport's does, so a 4K
         // picture never starts with a whole frame in one dispatch.
-        let paths = (self.rows as u64 * self.w as u64).max(MIN_BAND_PATHS as u64);
+        let paths = (self.rows as u64 * self.w as u64).max(self.min_band_paths() as u64);
         let rows = ((paths / w as u64) as u32).clamp(8, h.next_multiple_of(8)).next_multiple_of(8);
         let target = Target {
             accum,
-            aov: storage(&self.device, px * AOV_BYTES, wgpu::BufferUsages::COPY_SRC),
+            aov,
             out: storage(&self.device, px * 4, wgpu::BufferUsages::COPY_SRC),
             hdr: storage(&self.device, px * 16, wgpu::BufferUsages::empty()),
             w,
@@ -153,6 +172,7 @@ impl Tracer {
             bloom: self.bloom,
             quality,
             tuning: self.tuning,
+            sampling: self.sampling,
             denoise_error: None,
         };
         // Note (tracer-relief): the ray cone pixel spread is to be set per
@@ -175,13 +195,16 @@ impl Tracer {
             p.input = None;
             let mut enc = self.device.create_command_encoder(&Default::default());
             enc.clear_buffer(&p.target.accum, 0, None);
+            enc.clear_buffer(&p.target.aov, 0, None);
             self.queue.submit([enc.finish()]);
         }
-        if p.done() {
+        if p.done() && (p.input.is_some() || p.target.quality == Quality::Off) {
             return true;
         }
         self.swap(&mut p.target);
-        self.trace_for(budget);
+        if !self.done() {
+            self.trace_for(budget);
+        }
         let done = self.done();
         if done && self.quality != Quality::Off && p.input.is_none() {
             p.input = Some(self.denoise_input());
@@ -253,6 +276,7 @@ impl Tracer {
         swap(&mut self.bloom, &mut t.bloom);
         swap(&mut self.quality, &mut t.quality);
         swap(&mut self.tuning, &mut t.tuning);
+        swap(&mut self.sampling, &mut t.sampling);
         swap(&mut self.denoise_error, &mut t.denoise_error);
     }
 }

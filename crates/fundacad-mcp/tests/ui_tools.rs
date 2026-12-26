@@ -161,6 +161,34 @@ fn the_child_dies_with_the_server() {
     }
 }
 
+#[test]
+fn a_server_whose_client_left_lets_the_app_copy_close_itself() {
+    // Killed before that, a real harness leaves its browser and vite behind on Linux and macOS.
+    let work = tempfile::tempdir().unwrap();
+    let closed = work.path().join("closed");
+    let mut mcp = standalone(&[("FAKE_HARNESS_CLOSED", &closed.to_string_lossy())]);
+    assert!(!mcp.call("ui_open", json!({})).is_error);
+    mcp.hang_up();
+    assert!(mcp.exited_within(Duration::from_secs(40)), "{}", mcp.log());
+    assert!(closed.is_file(), "the harness was killed while it closed");
+}
+
+#[test]
+fn the_app_copy_saves_every_file_asked_for_before_the_client_left() {
+    let work = tempfile::tempdir().unwrap();
+    let files = ["one", "two", "three"].map(|n| work.path().join(format!("{n}.funda")));
+    let mut mcp = standalone(&[("FAKE_HARNESS_SAVES", "1")]);
+    assert!(!mcp.call("ui_open", json!({})).is_error);
+    for file in &files {
+        mcp.ask("ui_do", json!({"steps": [{"do": "save_as", "path": file.to_string_lossy()}]}));
+    }
+    mcp.hang_up();
+    assert!(mcp.exited_within(Duration::from_secs(40)), "{}", mcp.log());
+    for file in &files {
+        assert!(file.is_file(), "{} was lost\n{}", file.display(), mcp.log());
+    }
+}
+
 fn wait_gone(pid: u32) -> bool {
     let deadline = Instant::now() + Duration::from_secs(20);
     while Instant::now() < deadline {
@@ -204,7 +232,7 @@ fn ui_do_save_as_follows_the_doc_save_rules_before_the_harness_is_asked() {
     } else {
         xdg.clone()
     }
-    .join(fundacad_mcp::app_session::APP_IDENTIFIER);
+    .join(fundacad_core::app_folder::APP_DIR);
     let (parts, recovery) = (work.path().join("parts"), data.join("recovery"));
     std::fs::create_dir_all(&parts).unwrap();
     std::fs::create_dir_all(&recovery).unwrap();
@@ -212,7 +240,7 @@ fn ui_do_save_as_follows_the_doc_save_rules_before_the_harness_is_asked() {
     std::fs::write(&notes, "my notes, not a model").unwrap();
     let s = |p: &Path| p.to_string_lossy().replace('\\', "/");
     let (h, r, x) = (s(&home), s(&roam), s(&xdg));
-    let mut mcp = standalone(&[("USERPROFILE", &h), ("HOME", &h), ("APPDATA", &r), ("XDG_DATA_HOME", &x)]);
+    let mut mcp = standalone(&[("USERPROFILE", &h), ("HOME", &h), ("APPDATA", &r), ("XDG_CONFIG_HOME", &x)]);
     let save = |p: &Path, overwrite: bool| json!({"steps": [{"do": "save_as", "path": s(p), "overwrite": overwrite}]});
     for (path, why) in [
         (parts.join("a.txt"), "writes only .funda"),
@@ -242,7 +270,7 @@ fn ui_open_record_follows_the_save_rules_before_the_harness_is_asked() {
     } else {
         xdg.clone()
     }
-    .join(fundacad_mcp::app_session::APP_IDENTIFIER);
+    .join(fundacad_core::app_folder::APP_DIR);
     let (scripts, recovery) = (work.path().join("scripts"), data.join("recovery"));
     std::fs::create_dir_all(&scripts).unwrap();
     std::fs::create_dir_all(&recovery).unwrap();
@@ -252,7 +280,7 @@ fn ui_open_record_follows_the_save_rules_before_the_harness_is_asked() {
     std::fs::write(&earlier, "# Recorded by fundacad-harness 0.1.0, driver api 1\n").unwrap();
     let s = |p: &Path| p.to_string_lossy().replace('\\', "/");
     let (h, r, x) = (s(&home), s(&roam), s(&xdg));
-    let mut mcp = standalone(&[("USERPROFILE", &h), ("HOME", &h), ("APPDATA", &r), ("XDG_DATA_HOME", &x)]);
+    let mut mcp = standalone(&[("USERPROFILE", &h), ("HOME", &h), ("APPDATA", &r), ("XDG_CONFIG_HOME", &x)]);
     for (path, why) in [
         (scripts.join("steps.txt"), "writes only .py"),
         (mine.clone(), "already holds a file"),

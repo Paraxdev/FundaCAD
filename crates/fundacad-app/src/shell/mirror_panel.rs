@@ -3,12 +3,12 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 
+use super::mirror_card::button;
 use super::Shell;
 use crate::i18n::{self, tr};
-use crate::motion::{hover_bg, pop_in, tinted, Paint};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, R_SM, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::motion::{hover_wash, pop_in, tinted, Paint, Wash};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, clear_button, remove_button, text};
 use crate::viewport::mirror::{MirrorView, BASE_PLANES};
 
@@ -55,34 +55,11 @@ impl Shell {
             .filter(|_| !m.ready)
             .map(|k| SharedString::from(tr!("mirror.waiting", missing = k, what = "plane")));
         let ready = m.ready;
-        let button = |id: &'static str, label: String, primary: bool, tip: Option<SharedString>| {
-            let (rest, lit) = match primary {
-                true => (t.accent, t.accent_hot),
-                false => (t.field_bg, crate::motion::layer(t.hover_wash, t.field_bg)),
-            };
-            let el = text(t, FS_SMALL)
-                .id(id)
-                .flex_1()
-                .h(px(28.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(FLOAT_CHIP_RADIUS))
-                .squircle()
-                .cursor_pointer()
-                .map(|d| match primary {
-                    true => d.text_color(t.on_accent).font_weight(W_SEMIBOLD),
-                    false => d.border_1().border_color(t.line_strong).text_color(t.text_dim),
-                })
-                .child(label)
-                .when_some(tip, |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
-            hover_bg(ElementId::Name(format!("{id}-bg").into()), el, rest, lit)
-        };
         let actions = div()
             .flex()
             .gap(px(S_2))
             .child(
-                button("mirror3d-apply", i18n::t("mirror.apply"), true, waiting)
+                button(t, "mirror3d-apply", Some("mirror"), i18n::t("mirror.apply"), true, waiting)
                     .when(!ready, |d| d.opacity(0.45))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if ready {
@@ -90,7 +67,7 @@ impl Shell {
                         }
                     })),
             )
-            .child(button("mirror3d-cancel", i18n::t("common.cancel"), false, None).on_click(cx.listener(
+            .child(button(t, "mirror3d-cancel", None, i18n::t("common.cancel"), false, None).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.viewport.update(cx, |v, cx| v.finish(false, cx));
                 },
@@ -138,13 +115,14 @@ impl Shell {
             .id(clear_id.clone())
             .px(px(S_2))
             .py(px(S_0))
-            .rounded(px(R_SM))
+            .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .border_1()
             .child(i18n::t("ui.pickList.clearAll"))
             .map(|d| match has {
                 true => d
                     .cursor_pointer()
-                    .tooltip(|window, cx| Tooltip::new(i18n::t("ui.pickList.clearAllTip")).build(window, cx))
+                    .tooltip(crate::ui::tooltip::text(i18n::t("ui.pickList.clearAllTip")))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.viewport.update(cx, |v, cx| v.mirror_clear(is_plane, cx));
                         cx.stop_propagation();
@@ -174,7 +152,7 @@ impl Shell {
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .tooltip(|window, cx| Tooltip::new(i18n::t("ui.pickList.removeOne")).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(i18n::t("ui.pickList.removeOne")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.viewport.update(cx, |v, cx| match is_plane {
                         true => v.mirror_unset(cx),
@@ -183,21 +161,25 @@ impl Shell {
                     cx.stop_propagation();
                 }));
             let remove = remove_button(remove_id, t, remove);
-            text(t, FS_SMALL)
-                .id(ElementId::Name(format!("mirror3d-item:{key}:{i}").into()))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(S_2))
-                .px(px(S_2))
-                .py(px(S_1))
-                .rounded(px(R_SM))
-                .border_1()
-                .border_color(transparent_black())
-                .hover(|s| s.bg(t.accent_tint).border_color(t.accent))
-                .child(div().min_w_0().truncate().child(r.clone()))
-                .child(remove)
-                .into_any_element()
+            let row = text(t, FS_SMALL).id(ElementId::Name(format!("mirror3d-item:{key}:{i}").into()));
+            hover_wash(
+                ElementId::Name(format!("mirror3d-item-wash:{key}:{i}").into()),
+                row,
+                Wash::bg(t.accent_tint).edge(t.accent),
+            )
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(S_2))
+            .px(px(S_2))
+            .py(px(S_1))
+            .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
+            .border_1()
+            .border_color(transparent_black())
+            .child(div().min_w_0().truncate().child(r.clone()))
+            .child(remove)
+            .into_any_element()
         });
         let none = (!has).then(|| text(t, FS_SMALL).p(px(S_2)).italic().text_color(t.text_mute).child(empty));
         div()

@@ -2,7 +2,6 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::model::{
     face_count_label, preset, Axis, Direction, LoadKind, Setup, SupportKind, CUSTOM, GRAVITY_COLOR, LOAD_COLOR,
@@ -11,7 +10,7 @@ use super::model::{
 use super::{caption, Key, StressPanel, Target};
 use crate::i18n::{t as tx, tr};
 use crate::overlay::{open_menu, MenuItem, MenuRow};
-use crate::shell::inspect::{button, swatch};
+use crate::shell::inspect::{action, swatch};
 use crate::shell::items::picker;
 use crate::shell::view_controls::units::display_round;
 use crate::shell::view_controls::widgets;
@@ -109,7 +108,7 @@ impl StressPanel {
                     move |s, k| s.supports.iter_mut().filter(|x| x.id == id).for_each(|x| x.kind = k),
                 )
                 .w(px(KIND_W))
-                .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx));
+                .tooltip(crate::ui::tooltip::text(hint));
             let head = div()
                 .flex()
                 .items_center()
@@ -212,20 +211,22 @@ impl StressPanel {
         let placing = self.placing == Some(target);
         let actions = div()
             .flex()
+            .flex_wrap()
             .gap(px(S_1))
             .child(
-                button(
+                action(
                     t,
                     format!("stress-place-{name}"),
+                    "datumPoint",
                     if placing { tx("stress.setup.placing") } else { tx("stress.setup.clickOnBody") },
                     false,
                 )
                 .when(placing, |b| b.border_color(t.accent).bg(t.accent_wash))
-                .tooltip(|window, cx| Tooltip::new(tx("stress.setup.clickOnBodyTip")).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(tx("stress.setup.clickOnBodyTip")))
                 .on_click(cx.listener(move |this, _, _, cx| this.place(target, cx))),
             )
             .child(
-                button(t, format!("stress-set-{name}"), tx("stress.setup.useSelected"), false)
+                action(t, format!("stress-set-{name}"), "select-all", tx("stress.setup.useSelected"), false)
                     .on_click(cx.listener(move |this, _, _, cx| this.use_selected(target, cx))),
             );
         let mut col = div().flex().flex_col().gap(px(S_1)).child(
@@ -319,7 +320,7 @@ impl StressPanel {
                     )
                     .flex_1()
                     .min_w_0()
-                    .tooltip(|window, cx| Tooltip::new(tx("stress.setup.direction")).build(window, cx));
+                    .tooltip(crate::ui::tooltip::text(tx("stress.setup.direction")));
                 el = el.child(
                     labelled(t, &tx("stress.setup.force"))
                         .child(self.field(t, Key::Force(id), Some("N"), NUM_W, window, cx))
@@ -365,7 +366,7 @@ impl StressPanel {
                 |s, a| s.gravity.direction = a,
             )
             .w(px(KIND_W))
-            .tooltip(|window, cx| Tooltip::new(tx("stress.setup.whichWayDown")).build(window, cx));
+            .tooltip(crate::ui::tooltip::text(tx("stress.setup.whichWayDown")));
         div()
             .flex()
             .items_center()

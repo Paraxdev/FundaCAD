@@ -3,6 +3,13 @@ include!("../fundacad-engine/build_identity.rs");
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=VERSION");
+    // CI stamps each published build with its own version, so the updater sees it as newer: a Develop build is VERSION
+    // with the run number in place of its last number.
+    println!("cargo:rerun-if-env-changed=FUNDACAD_VERSION");
+    let version = std::env::var("FUNDACAD_VERSION").ok().filter(|v| !v.trim().is_empty());
+    let version = version.unwrap_or_else(|| include_str!("VERSION").into());
+    println!("cargo:rustc-env=FUNDACAD_VERSION={}", version.trim());
     if std::env::var_os("CARGO_FEATURE_PORTABLE").is_some() {
         emit_engine_build();
     }

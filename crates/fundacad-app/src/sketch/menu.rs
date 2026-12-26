@@ -297,10 +297,11 @@ impl Editor {
     /// Puts the offset on the other side of its curve. A typed distance owns the side through its sign, so its sign
     /// turns with it.
     pub fn flip_offset(&mut self) {
+        let signed = self.typed().is_some_and(|v| v.is_ok_and(|v| v != 0.0));
         let Some(o) = &mut self.offset else { return };
         o.side = -o.side;
         if let Some(text) = &mut self.entry {
-            if text.trim().parse::<f64>().is_ok_and(|v| v != 0.0) {
+            if signed {
                 *text = match text.trim().strip_prefix('-') {
                     Some(rest) => rest.to_string(),
                     None => format!("-{}", text.trim()),

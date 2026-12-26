@@ -130,7 +130,8 @@ inline int po_surface(const TopoDS_Shape &face, rust::Slice<double> out) {
     if (t == GeomAbs_Plane) {
       gp_Pln p = s.Plane();
       gp_Dir n = p.Axis().Direction();
-      double sign = face.Orientation() == TopAbs_REVERSED ? -1.0 : 1.0;
+      // Note: a mirrored body keeps left handed planes, whose axis points into the material.
+      double sign = (face.Orientation() == TopAbs_REVERSED) == p.Direct() ? -1.0 : 1.0;
       gp_Pnt o = p.Location();
       out[0] = o.X(); out[1] = o.Y(); out[2] = o.Z();
       out[3] = sign * n.X(); out[4] = sign * n.Y(); out[5] = sign * n.Z();

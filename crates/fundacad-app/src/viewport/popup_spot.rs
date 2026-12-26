@@ -129,8 +129,9 @@ pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
 
 /// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply", and the clean
 /// click off the handles that ends moveTool.ts, planeOffsetTool.ts and datumPoseTool.ts.
-const CLICK_COMMITS: [&str; 13] = [
+const CLICK_COMMITS: [&str; 16] = [
     "extrude",
+    "rib",
     "thread",
     "press-pull",
     "shell",
@@ -143,12 +144,15 @@ const CLICK_COMMITS: [&str; 13] = [
     "move",
     "duplicate",
     "datumPlane",
+    "joint",
+    "mechanism",
 ];
 
 /// Whether a click commits a running `ty` tool, `on_model` when it lands on the part: a circular pattern keeps those
-/// for its axis, FC1's "click an edge or face to turn about it".
+/// for its axis, FC1's "click an edge or face to turn about it". A click on nothing ends every tool, primitives and a
+/// plugin's parts too, which have only the card's OK otherwise.
 pub fn click_commits(ty: &str, on_model: bool) -> bool {
-    CLICK_COMMITS.contains(&ty) && !(ty == "patternCircular" && on_model)
+    !on_model || (CLICK_COMMITS.contains(&ty) && ty != "patternCircular")
 }
 
 /// Whether the click that commits `ty` still selects what it lands on, as moveTool.ts replays it through.
@@ -182,6 +186,11 @@ pub struct PopupCommit;
 
 impl EventEmitter<PopupCommit> for Viewport {}
 
+/// The running tool took a pick or gave one back, so what is typed next belongs in its value box again.
+pub struct PopupPicked;
+
+impl EventEmitter<PopupPicked> for Viewport {}
+
 impl Viewport {
     /// Asks for the running popup tool's commit on a click that picks nothing for it, true when the click goes no
     /// further.
@@ -205,7 +214,7 @@ impl Viewport {
     /// of it the popup starts and the view's left, for the shell to flip it left when the view controls are in the way.
     pub fn popup_place(&self) -> Option<(Point<Pixels>, (f32, f32, f32))> {
         let (s, [dx, dy]) = self.popup_anchor()?;
-        Some((point(s.x + px(dx), s.y + px(dy)), (s.x.as_f32(), dx, self.bounds.origin.x.as_f32())))
+        Some((point(s.x + px(dx), s.y + px(dy)), (s.x.as_f32(), dx, self.win.bounds.origin.x.as_f32())))
     }
 
     fn popup_anchor(&self) -> Option<(Point<Pixels>, [f32; 2])> {
@@ -214,6 +223,15 @@ impl Viewport {
         // dimInput.ts position: the blend's popup stands by its handle's root.
         if let Some(h) = self.blend_handle_frame() {
             return Some((self.to_screen(h.anchor)?, [CURSOR, CURSOR]));
+        }
+        let rib = f.get("type").and_then(Value::as_str) == Some("rib");
+        let root = || self.gizmo.root(gizmo::Kind::Rib, &run.feature, f).or_else(|| tools::rib::frame(self.doc()?, f));
+        if let Some((o, n)) = rib.then(root).flatten() {
+            let at = o + n * gizmo::along(gizmo::Kind::Rib, f, 0.0) as f32;
+            return Some((self.to_screen(at)?, [28., 28.]));
+        }
+        if let Some(j) = self.joint_frame() {
+            return Some((self.to_screen(j.at.as_vec3())?, [72. + CURSOR, CURSOR]));
         }
         let shown = self.shown_bodies();
         let (at, offset) = model_point(f, &shown).or_else(|| body_centre(f, &shown).map(|c| (c, [CURSOR, CURSOR])))?;

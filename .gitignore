@@ -114,3 +114,5 @@ packaging/fc2/flatpak/cargo-sources-*.json
 
 # Zensical output of the user manual
 manual/site/
+target/
+plugins/disabled_ids.json

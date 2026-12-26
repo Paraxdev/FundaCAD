@@ -8,7 +8,7 @@ fn doc() -> Doc {
 #[test]
 fn the_starter_set_is_fundacad_1s_in_its_order_and_normal_form() {
     let ids: Vec<_> = STARTER.iter().map(|p| p.id).collect();
-    assert_eq!(ids.len(), 22);
+    assert_eq!(ids.len(), 36);
     assert_eq!((ids[0], ids[7], ids[18]), ("m-aluminium", "m-carpaint", "m-emitter"));
     let unique: std::collections::HashSet<_> = ids.iter().collect();
     assert_eq!(unique.len(), ids.len());
@@ -119,7 +119,7 @@ fn a_fundacad_1_file_dresses_its_bodies() {
 #[test]
 fn only_an_emissive_material_glows() {
     let plain = gpu(None);
-    assert_eq!(plain, [[0.0; 4]; 5]);
+    assert_eq!(plain, [[0.0; 4]; 6]);
     assert!(!glows(&plain));
     let chrome = finish_of(&STARTER[5].to_json()).unwrap();
     assert!(!glows(&gpu(Some(&chrome))), "a mirror reaches a glow's brightness but is not one");
@@ -246,7 +246,7 @@ fn an_old_glass_can_be_turned_off_and_stays_off() {
 #[test]
 fn a_worn_body_is_see_through_from_any_transmission_or_alpha_below_one() {
     let rows = |worn: f32, t: f32, alpha: f32| {
-        [[0.3, 0.6, 0.2, worn], [0.1, 0.4, 0.0, 0.0], [t, 1.5, 0.0, alpha], [1.0, 0.2, 0.1, 0.0], [0.0; 4]]
+        [[0.3, 0.6, 0.2, worn], [0.1, 0.4, 0.0, 0.0], [t, 1.5, 0.0, alpha], [1.0, 0.2, 0.1, 0.0], [0.0; 4], [0.0; 4]]
     };
     assert!(!see_through(&rows(1.0, 0.0, 1.0)));
     assert!(see_through(&rows(1.0, 0.01, 1.0)));
@@ -263,57 +263,34 @@ fn radius_of(d: &Doc, id: &str) -> Option<Value> {
 }
 
 #[test]
-fn a_subsurface_channel_is_set_alone_and_the_default_leaves_the_entry() {
+fn the_scatter_colour_writes_all_three_radii_and_the_default_leaves_the_entry() {
     let mut d = doc();
-    set_subsurface_channel(&mut d, "m-plastic-white", 1, 0.37).unwrap();
+    set_scatter_colour(&mut d, "m-plastic-white", 0xff5e1a).unwrap();
     let mut want = STARTER.iter().find(|p| p.id == "m-plastic-white").unwrap().to_json();
     want["subsurfaceRadius"] = json!([1, 0.37, 0.1]);
     assert_eq!(starter_in(&d, "m-plastic-white"), want);
-    set_subsurface_channel(&mut d, "m-plastic-white", 0, 1.6).unwrap();
-    assert_eq!(radius_of(&d, "m-plastic-white"), Some(json!([1, 0.37, 0.1])), "1.6 clamps to 1.0");
-    set_subsurface_channel(&mut d, "m-plastic-white", 2, 0.0).unwrap();
-    assert_eq!(radius_of(&d, "m-plastic-white"), Some(json!([1, 0.37, 0.01])));
-    set_subsurface_channel(&mut d, "m-plastic-white", 2, 0.01).unwrap();
-    assert_eq!(radius_of(&d, "m-plastic-white"), Some(json!([1, 0.37, 0.01])), "0.01 is the floor itself");
-    set_subsurface_channel(&mut d, "m-plastic-white", 2, 0.0149).unwrap();
-    assert_eq!(radius_of(&d, "m-plastic-white"), Some(json!([1, 0.37, 0.01])), "rounds to 0.01");
-    set_subsurface_channel(&mut d, "m-plastic-white", 2, 0.1).unwrap();
-    set_subsurface_channel(&mut d, "m-plastic-white", 1, 0.2).unwrap();
+    set_scatter_colour(&mut d, "m-plastic-white", 0xff5e00).unwrap();
+    assert_eq!(radius_of(&d, "m-plastic-white"), Some(json!([1, 0.37, 0.01])), "black reaches the floor");
+    set_scatter_colour(&mut d, "m-plastic-white", 0xff331a).unwrap();
     assert_eq!(radius_of(&d, "m-plastic-white"), None, "back at the default the key goes");
-    assert_eq!(
-        starter_in(&d, "m-plastic-white"),
-        STARTER.iter().find(|p| p.id == "m-plastic-white").unwrap().to_json()
-    );
+    assert!(set_scatter_colour(&mut d, "m-nothing", 0xffffff).is_err());
+    assert!(set_colour(&mut d, "m-plastic-white", Colour::Scatter, None).is_err());
 }
 
 #[test]
-fn a_channel_keeps_the_others_as_stored_and_a_bad_array_starts_from_the_default() {
-    let mut d = json!({"version": 10, "parameters": {}, "features": [], "materials": [
-        {"id": "m-mine", "name": "Mine", "color": "#c08040", "subsurfaceWeight": 0.6, "subsurfaceRadius": [2.0, 0.5, 0.3]},
-        {"id": "m-bad", "name": "Bad", "color": "#40c080", "subsurfaceRadius": [1, "a", -2]},
-        {"id": "m-short", "name": "Short", "color": "#4080c0", "subsurfaceRadius": [0.5, 0.5]}
-    ]})
-    .as_object()
-    .unwrap()
-    .clone();
-    let before = d.clone();
-    set_subsurface_channel(&mut d, "m-mine", 2, 0.73).unwrap();
-    assert_eq!(radius_of(&d, "m-mine"), Some(json!([2, 0.5, 0.73])));
-    assert_eq!(radius_of(&before, "m-mine"), Some(json!([2.0, 0.5, 0.3])), "the copy is untouched");
-    set_subsurface_channel(&mut d, "m-bad", 0, 0.5).unwrap();
-    assert_eq!(radius_of(&d, "m-bad"), Some(json!([0.5, 0.2, 0.1])));
-    set_subsurface_channel(&mut d, "m-short", 1, 0.64).unwrap();
-    assert_eq!(radius_of(&d, "m-short"), Some(json!([1, 0.64, 0.1])));
-    assert!(set_subsurface_channel(&mut d, "m-nothing", 0, 0.5).is_err());
-    assert!(set_subsurface_channel(&mut d, "m-mine", 3, 0.5).is_err());
-    assert_eq!(radius_of(&d, "m-mine"), Some(json!([2, 0.5, 0.73])), "a refused edit writes nothing");
+fn the_scatter_colour_shows_the_stored_radii_and_old_entries_load_unchanged() {
+    let m = json!({"id": "m-mine", "color": "#c08040", "subsurfaceRadius": [2.0, 0.5, 0.3]});
+    let f = finish_of(&m).unwrap();
+    assert_eq!(f.subsurface_radius, [2.0, 0.5, 0.3]);
+    assert_eq!(scatter_colour(&f), 0xff804d, "a reach past 1 shows as full");
+    assert_eq!(scatter_colour(&Finish::plain(0x808080)), 0xff331a);
 }
 
 #[test]
 fn a_second_document_reads_its_own_radius() {
     let mut first = doc();
     assign(&mut first, &["b1".into()], Some("m-plastic-white"));
-    set_subsurface_channel(&mut first, "m-plastic-white", 0, 0.42).unwrap();
+    set_scatter_colour(&mut first, "m-plastic-white", 0x6b331a).unwrap();
     let a = per_body(Some(&first), ["b1"].into_iter());
     assert_eq!(a[0].as_ref().unwrap().subsurface_radius, [0.42, 0.2, 0.1]);
     let mut second = doc();
@@ -329,15 +306,7 @@ fn the_scatter_row_is_the_radius_over_its_largest_channel() {
     assert_eq!(gpu(Some(&with([2.0, 0.5, 0.25])))[3], [1.0, 0.25, 0.125, 0.0]);
     assert_eq!(scatter_tint(&with([0.5, 4.0, 1.5])), [0.125, 1.0, 0.375]);
     assert_eq!(gpu(Some(&starter("m-plastic-white")))[3], [1.0, 0.2, 0.1, 0.0], "no radius takes the default tint");
-    assert_eq!(gpu(None), [[0.0; 4]; 5]);
-}
-
-#[test]
-fn the_scatter_swatch_is_the_radius_over_its_largest_channel_in_whole_bytes() {
-    assert_eq!(scatter_swatch([1.0, 0.2, 0.1]), 0xff331a);
-    assert_eq!(scatter_swatch([0.45, 1.0, 0.6]), 0x73ff99);
-    assert_eq!(scatter_swatch([0.75, 3.0, 1.5]), 0x40ff80);
-    assert_eq!(scatter_swatch([2.0, 2.0, 2.0]), 0xffffff);
+    assert_eq!(gpu(None), [[0.0; 4]; 6]);
 }
 
 fn lib_doc(entries: Value) -> Doc {
@@ -679,4 +648,276 @@ fn a_made_up_id_does_not_write_over_a_material_of_the_same_name() {
     assert_eq!(id_of(&again[0]), Some("m-material-2"));
     let (read, _) = parse_library(r##"[{"id": "m-material", "color": "#333333"}]"##, &library(Some(&d)));
     assert_eq!(id_of(&read[0]), Some("m-material"));
+}
+
+#[test]
+fn an_untinted_material_shows_the_neutral_tint_seed_not_white() {
+    assert_eq!(shown_tint(&json!({"id": "m", "color": "#808080"})), TINT_COLOUR);
+    assert_eq!(shown_tint(&json!({"id": "m", "attenuationColor": "#ff0000"})), 0xff0000);
+}
+
+#[test]
+fn every_starter_graph_compiles_whole_with_ops_the_interpreter_runs() {
+    use crate::viewport::shader_graph::{Graph, GRAPH_KEY};
+    use crate::viewport::shader_program::{compile_report, drawn, CODES};
+    let wgsl = fundacad_tracer::GRAPH_WGSL;
+    let mut patterned = 0;
+    for p in &STARTER {
+        let m = p.to_json();
+        let Some(raw) = m.get(GRAPH_KEY) else { continue };
+        patterned += 1;
+        let g = Graph::of_json(raw).expect(p.id);
+        let (program, skipped) = compile_report(&g);
+        assert!(skipped.is_empty(), "{} leaves {skipped:?} undrawn", p.id);
+        assert!(!program.is_empty(), "{} compiles to nothing", p.id);
+        let linked = g.principled().unwrap().links.keys();
+        assert!(linked.clone().all(|k| drawn(k)), "{}: {:?}", p.id, linked.collect::<Vec<_>>());
+        for i in 0..program.ops() {
+            let code = program.0[1 + 2 * i][0];
+            assert!(CODES.contains(&code), "{} emits {code}", p.id);
+            assert!(wgsl.contains(&format!("case {}u", code as u32)), "{} op {code} is not interpreted", p.id);
+        }
+        assert!(!g.overlapping(), "{} lays its cards over each other", p.id);
+        assert_eq!(finish_of(&m).unwrap().graph, program, "{} reads its graph", p.id);
+    }
+    assert!(patterned >= 25, "{patterned}");
+    for id in ["m-carpaint", "m-ceramic", "m-glass", "m-emitter", "m-diamond"] {
+        let p = STARTER.iter().find(|p| p.id == id).unwrap();
+        assert!(p.to_json().get(GRAPH_KEY).is_none(), "{id} stays a clean finish");
+    }
+}
+
+#[test]
+fn the_patterned_starters_are_in_the_library() {
+    let lib = library(None);
+    for id in [
+        "m-oak",
+        "m-walnut",
+        "m-concrete",
+        "m-aluminium-brushed",
+        "m-steel-rusty",
+        "m-cast-iron",
+        "m-granite",
+        "m-felt",
+        "m-cork",
+        "m-leather",
+        "m-plastic-textured",
+    ] {
+        let m = lib.iter().find(|m| id_of(m) == Some(id)).expect(id);
+        assert!(m.get(crate::viewport::shader_graph::GRAPH_KEY).is_some(), "{id}");
+        assert!(finish_of(m).is_some_and(|f| !f.graph.is_empty()), "{id}");
+    }
+    assert_eq!(starter_json(), STARTER.iter().map(Preset::to_json).collect::<Vec<_>>());
+}
+
+fn graph_node(id: &str, node: &str) -> Value {
+    let p = STARTER.iter().find(|p| p.id == id).unwrap();
+    let g = p.to_json()[crate::viewport::shader_graph::GRAPH_KEY].clone();
+    g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == node).expect(node).clone()
+}
+
+#[test]
+fn aluminium_stays_below_the_clip_of_the_key_light() {
+    let linear = |hex: &Value| {
+        let c = as_hex(hex).unwrap();
+        let ch = |s: u32| ((c >> s) & 0xff) as f64 / 255.0;
+        let lin = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        0.2126 * lin(ch(16)) + 0.7152 * lin(ch(8)) + 0.0722 * lin(ch(0))
+    };
+    for id in ["m-aluminium", "m-aluminium-brushed"] {
+        let tone = graph_node(id, "tone");
+        for k in ["colorA", "colorB"] {
+            assert!(linear(&tone["params"][k]) <= 0.4, "{id} {k} is too bright for a metal under the key light");
+        }
+        let rough = &graph_node(id, "rough")["params"];
+        let lo = rough["a"].as_f64().unwrap().min(rough["b"].as_f64().unwrap());
+        assert!(lo >= 0.36, "{id} roughness {lo} focuses the key light into a clipped highlight");
+    }
+}
+
+#[test]
+fn wood_grows_rings_around_the_axis_its_fibres_run_along() {
+    for id in ["m-wood", "m-oak", "m-walnut"] {
+        let rings = graph_node(id, "rings");
+        assert_eq!(rings["params"]["profile"], "rings", "{id} shows its rings on end faces too");
+        let fibres = graph_node(id, "fibres");
+        assert_eq!(rings["params"]["angle"], fibres["params"]["angle"], "{id} fibres follow the ring axis");
+    }
+}
+
+/// The starter set as a document saved before the graphs holds it.
+fn plain_starter() -> Vec<Value> {
+    STARTER[..22].iter().map(Preset::plain_json).collect()
+}
+
+/// The patterned and the worn materials as the starter set appends them.
+fn new_starters() -> Vec<Value> {
+    starter_json()[22..].to_vec()
+}
+
+#[test]
+fn a_document_holding_the_old_starter_set_gains_the_new_materials_while_a_body_wears_one() {
+    let mut d = doc();
+    d.insert(LIBRARY_KEY.into(), Value::Array(plain_starter()));
+    d.insert(ASSIGN_KEY.into(), json!({"b1": "m-wood", "b2": "m-aluminium"}));
+    let read = library(Some(&d));
+    assert_eq!(read[..22], plain_starter()[..], "the stored entries are read untouched");
+    assert_eq!(read[22..], new_starters()[..], "the new materials follow them");
+    let worn = finishes(&d);
+    assert!(worn.values().all(|f| f.graph.is_empty()), "an old wood keeps its plain finish");
+    assert_eq!(worn["b1"].base_color, 0x9a6b3f);
+    assign(&mut d, &["b3".into()], Some("m-oak"));
+    assert_eq!(body_material(&d, "b3").as_deref(), Some("m-oak"), "a new material can be worn");
+    assert!(!finishes(&d)["b3"].graph.is_empty());
+    assert_eq!(library(Some(&d)), read);
+    unassign(&mut d, &["m-wood".into(), "m-aluminium".into(), "m-oak".into()]);
+    assert!(d.get(LIBRARY_KEY).is_none(), "the untouched old set gives way to the new one: {d:?}");
+    assert_eq!(library(Some(&d)), starter_json());
+}
+
+#[test]
+fn a_stored_starter_set_under_the_british_names_is_still_the_starter_set() {
+    for set in [plain_starter(), starter_json()] {
+        let mut old = set.clone();
+        for m in &mut old {
+            let name = m["name"].as_str().unwrap();
+            let name = name.replace("Aluminum", "Aluminium").replace("gray", "grey");
+            m["name"] = json!(name);
+        }
+        assert_ne!(old, set);
+        let mut d = doc();
+        d.insert(LIBRARY_KEY.into(), Value::Array(old));
+        d.insert(ASSIGN_KEY.into(), json!({"b1": "m-aluminium"}));
+        assert_eq!(finishes(&d)["b1"].base_color, 0xb8bcc0);
+        unassign(&mut d, &["m-aluminium".into()]);
+        assert!(d.get(LIBRARY_KEY).is_none(), "{d:?}");
+    }
+}
+
+#[test]
+fn a_customised_old_library_keeps_its_own_entries_and_gains_the_new_ones() {
+    let mut lib = plain_starter();
+    lib[12]["color"] = json!("#123456");
+    let mut d = doc();
+    d.insert(LIBRARY_KEY.into(), Value::Array(lib.clone()));
+    d.insert(ASSIGN_KEY.into(), json!({"b1": "m-wood"}));
+    assert_eq!(finishes(&d)["b1"].base_color, 0x123456);
+    unassign(&mut d, &["m-wood".into()]);
+    let read = library(Some(&d));
+    assert_eq!(read[..22], lib[..], "a customised set is the document's own");
+    assert_eq!(read[22..], new_starters()[..]);
+}
+
+#[test]
+fn a_library_of_its_own_or_one_that_already_has_a_new_material_gains_nothing() {
+    let mut d = doc();
+    let own = vec![json!({"id": "m-mine", "name": "Mine", "color": "#112233"})];
+    d.insert(LIBRARY_KEY.into(), Value::Array(own.clone()));
+    assert_eq!(library(Some(&d)), own);
+    let mut trimmed = starter_json();
+    trimmed.retain(|m| id_of(m) != Some("m-oak"));
+    d.insert(LIBRARY_KEY.into(), Value::Array(trimmed.clone()));
+    assert_eq!(library(Some(&d)), trimmed, "a removed new material stays removed");
+}
+
+#[test]
+fn deleting_every_patterned_starter_keeps_them_deleted() {
+    let gone: Vec<String> = new_starters().iter().filter_map(id_of).map(str::to_string).collect();
+    let mut customised = plain_starter();
+    customised[12]["color"] = json!("#123456");
+    for stored in [None, Some(plain_starter()), Some(customised), Some(starter_json())] {
+        let kept = stored.as_ref().map_or_else(|| starter_json()[..22].to_vec(), |l| l[..22].to_vec());
+        let mut d = doc();
+        if let Some(l) = stored {
+            d.insert(LIBRARY_KEY.into(), Value::Array(l));
+        }
+        assert_eq!(library(Some(&d)).len(), 36);
+        remove(&mut d, &gone);
+        assert_eq!(library(Some(&d)), kept);
+        assign(&mut d, &["b7".into()], Some("m-gold"));
+        assert_eq!(library(Some(&d)), kept, "the next edit does not bring them back either");
+        unassign(&mut d, &["m-gold".into()]);
+        assert_eq!(library(Some(&d)), kept);
+    }
+    let mut one_by_one = doc();
+    for id in &gone {
+        remove(&mut one_by_one, std::slice::from_ref(id));
+    }
+    assert_eq!(library(Some(&one_by_one)), starter_json()[..22]);
+}
+
+#[test]
+fn the_starter_set_mark_leaves_with_the_library() {
+    let mut d = doc();
+    let clean = d.clone();
+    assign(&mut d, &["b2".into()], Some("m-gold"));
+    assert_eq!(d["materialsSet"], json!(3));
+    assign(&mut d, &["b2".into()], None);
+    assert_eq!(d, clean);
+}
+
+#[test]
+fn a_library_saved_with_the_patterned_set_gains_only_the_worn_materials() {
+    let saved = |list: &[Value]| {
+        let mut d = doc();
+        d.insert(LIBRARY_KEY.into(), Value::Array(list.to_vec()));
+        d.insert("materialsSet".into(), json!(2));
+        d.insert(ASSIGN_KEY.into(), json!({"b7": "m-gold"}));
+        d
+    };
+    let mut d = saved(&starter_json()[..33]);
+    assert_eq!(library(Some(&d)), starter_json());
+    remove(&mut d, &["m-brass-used".into()]);
+    let kept = library(Some(&d));
+    assert_eq!((kept.len(), d["materialsSet"].clone()), (35, json!(3)));
+    assign(&mut d, &["b9".into()], Some("m-oak"));
+    assert_eq!(library(Some(&d)), kept, "a removed worn material stays removed");
+    // The patterned ones were deleted before, they do not come back.
+    let d = saved(&starter_json()[..22]);
+    assert_eq!(library(Some(&d)), starter_json()[..22]);
+}
+
+#[test]
+fn the_worn_starters_wear_at_the_edges_and_hold_dirt_in_the_corners() {
+    for p in &STARTER[33..] {
+        let f = finish_of(&p.to_json()).unwrap();
+        let [outer, inner] = fundacad_tracer::wear::reach(f.graph.used());
+        assert!(outer > 0.0 && inner > 0.0, "{}", p.id);
+    }
+    assert!(STARTER[..33]
+        .iter()
+        .all(|p| { fundacad_tracer::wear::reach(finish_of(&p.to_json()).unwrap().graph.used()) == [0.0; 2] }));
+}
+
+#[test]
+fn coat_roughness_and_the_thin_film_go_from_the_file_to_both_renderers() {
+    let mut d = doc();
+    for (field, v) in [(Field::Coat, 1.0), (Field::CoatRoughness, 0.35), (Field::Film, 420.0), (Field::FilmIor, 1.8)] {
+        set_field(&mut d, "m-steel", field, v).unwrap();
+    }
+    let m = starter_in(&d, "m-steel");
+    assert_eq!((&m["clearcoatRoughness"], &m["iridescenceThickness"]), (&json!(0.35), &json!(420)));
+    assert_eq!(m["iridescenceIor"], json!(1.8));
+    let f = finish_of(&m).unwrap();
+    assert_eq!((f.coat_roughness, f.film_thickness, f.film_ior), (0.35, 420.0, 1.8));
+    assert_eq!(gpu(Some(&f))[5], [420.0, 1.8, 0.35, 0.0]);
+    let page = crate::viewport::trace::feed::page_material(Some(&f));
+    assert_eq!((page.iridescence_thickness, page.iridescence_ior), (Some(420.0), Some(1.8)));
+    assert_eq!(page.clearcoat_roughness, Some(0.35));
+
+    set_field(&mut d, "m-steel", Field::Film, 4000.0).unwrap();
+    assert_eq!(starter_in(&d, "m-steel")["iridescenceThickness"], json!(1000), "held to its range");
+    set_field(&mut d, "m-steel", Field::Film, 0.0).unwrap();
+    assert!(starter_in(&d, "m-steel").get("iridescenceThickness").is_none(), "0 removes it");
+}
+
+#[test]
+fn a_file_without_a_film_has_none() {
+    for m in starter_json() {
+        let f = finish_of(&m).unwrap();
+        assert_eq!((f.film_thickness, f.film_ior, f.coat_roughness), (0.0, FILM_IOR, 0.0), "{m}");
+        assert_eq!(crate::viewport::trace::feed::page_material(Some(&f)).iridescence_thickness, None);
+    }
+    let old = finish_of(&json!({"id": "a", "color": "#808080", "iridescence": 0.7})).unwrap();
+    assert_eq!(old.film_thickness, 0.0, "the old strength alone draws nothing, as before");
 }

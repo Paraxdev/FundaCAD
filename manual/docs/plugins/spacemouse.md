@@ -37,7 +37,7 @@ The Flatpak reaches the mouse only through `spacenavd`, so start it as in step 1
 To read the device without `spacenavd`, give the Flatpak every device with this command, then restart FundaCAD. It needs the device rule from step 2 as well.
 
 ```bash
-flatpak override --user --device=all dev.fundacad.app
+flatpak override --user --device=all dev.fundacad.Experimental
 ```
 
-To take that right back, run `flatpak override --user --reset dev.fundacad.app`.
+To take that right back, run `flatpak override --user --reset dev.fundacad.Experimental`.

@@ -8,9 +8,10 @@ use super::{
 fn the_dock_commands_open_their_workspace_and_tab() {
     assert_eq!(command_target("workspace-model"), Some((Workspace::Model, None)));
     assert_eq!(command_target("workspace-render"), Some((Workspace::Render, None)));
-    assert_eq!(command_target("materials"), Some((Workspace::Render, None)));
+    assert_eq!(command_target("materials"), Some((Workspace::Render, Some(Tab::Material))));
     assert_eq!(command_target("render-tab-camera"), Some((Workspace::Render, Some(Tab::Camera))));
     assert_eq!(command_target("render-tab-material"), Some((Workspace::Render, Some(Tab::Material))));
+    assert_eq!(command_target("render-tracer"), Some((Workspace::Render, Some(Tab::Camera))));
     assert_eq!(command_target("render-tab-nope"), None);
 }
 
@@ -166,12 +167,12 @@ fn the_progress_row_counts_samples_then_says_denoising() {
 fn the_traced_picture_lines_are_in_all_six_languages() {
     let keys = [
         "render.camera.pathTraced",
-        "render.camera.samples",
         "render.camera.tracedHint",
         "render.camera.failed",
         "render.picture.cancel",
         "render.progress.samples",
         "render.progress.denoising",
+        "render.progress.preparing",
         "render.progress.cancelled",
         "render.picture.traceNotReady",
     ];
@@ -188,5 +189,60 @@ fn the_traced_picture_lines_are_in_all_six_languages() {
             let line = table.get(k).unwrap_or_else(|| panic!("{code} has no {k}"));
             assert!(!line.contains(" - ") && !line.contains('\u{2014}') && !line.contains('\u{2013}'), "{code} {k}");
         }
+    }
+}
+
+#[test]
+fn a_tile_lifts_under_the_pointer_unless_it_is_the_selected_one() {
+    for theme in crate::theme::palette::SHIPPED {
+        let t = crate::ui::tokens::tests::theme(theme.id);
+        let lifted = crate::motion::Wash::bg(t.raised).edge(t.line_strong);
+        assert_eq!(super::tile_wash(&t, false), lifted, "{}", theme.id);
+        assert!(t.line_strong != t.float_bg_solid && t.line_strong != t.raised, "{}: the outline shows", theme.id);
+        assert_eq!(super::tile_wash(&t, true), crate::motion::Wash::default());
+    }
+}
+
+#[test]
+fn a_render_command_finishes_the_sketch_and_lands_in_render() {
+    use gpui::{px, AppContext as _, TestAppContext};
+
+    use crate::viewport::Viewport;
+    if fundacad_client::WorkerCommand::locate().is_err() {
+        eprintln!("skipped: no fundacad-engine to open a document in");
+        return;
+    }
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), vec![], cx);
+        crate::theme::kit::bind(cx);
+        crate::overlay::init(cx);
+        crate::prefs::install(cx);
+        crate::commands::bind(cx);
+    });
+    let vp = app.update(|cx| cx.new(|_| Viewport::new()));
+    let view = vp.clone();
+    let (_, cx) = app.add_window_view(|window, cx| {
+        crate::shell::Shell::new(view, crate::document::Document::named("a".into()), window, cx)
+    });
+    cx.simulate_resize(gpui::size(px(1440.), px(1000.)));
+    let doc = serde_json::json!({"features": [{"id": "sketch1", "type": "sketch", "plane": "XY", "entities": [
+        {"type": "rectangle", "x": 3.5, "y": -2.0, "width": 7.0, "height": 4.0}]}]});
+    cx.update(|_, cx| {
+        vp.update(cx, |v, cx| {
+            v.open_doc(doc.as_object().unwrap().clone(), cx).unwrap();
+            v.ignore_builds();
+            v.edit_sketch("sketch1", cx);
+            assert!(v.sketching());
+        })
+    });
+    for command in ["materials", "workspace-render"] {
+        cx.update(|window, cx| crate::commands::run(command, window, cx));
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let v = vp.read(cx);
+            assert_eq!((v.sketching(), v.display().workspace), (false, Workspace::Render), "{command}");
+        });
     }
 }

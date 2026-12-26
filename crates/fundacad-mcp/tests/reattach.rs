@@ -393,10 +393,13 @@ fn the_session_file_is_read_and_a_broken_one_is_not_believed() {
 }
 
 #[test]
-fn the_app_data_directory_is_the_one_tauri_derives() {
-    // Tauri joins the bundle identifier onto the platform data directory and this re-derives it;
-    // getting it wrong means silently never finding a running app.
+fn the_server_looks_where_the_app_writes_and_never_in_fundacad_1s_folder() {
+    use fundacad_core::app_folder;
+    use fundacad_mcp::app_session::{app_data_dir, session_file_path};
     let _serial = serial();
-    let dir = fundacad_mcp::app_session::app_data_dir();
-    assert!(dir.ends_with(fundacad_mcp::app_session::app_identifier()), "{}", dir.display());
+    let env = app_folder::process_env;
+    let folder = app_folder::folder(app_folder::Os::HERE, &env).expect("the test account has a home folder");
+    assert_eq!(app_data_dir(), folder);
+    assert_eq!(Some(session_file_path(None)), app_folder::session_file(&env, Some(folder)));
+    assert!(!session_file_path(None).to_string_lossy().contains("dev.fundacad.app"));
 }

@@ -85,7 +85,7 @@ impl Viewport {
     /// Whether the view takes input: not while a sketch's flight to its plane is in the air. Input while a sketch is
     /// open counts as navigating it, which keeps the view where the user took it on exit.
     pub(super) fn nav_input_open(&mut self) -> bool {
-        if self.motion.locked() {
+        if self.win.motion.locked() {
             return false;
         }
         if self.sketch.is_some() {
@@ -97,7 +97,7 @@ impl Viewport {
 
     /// An orbit drag has begun, or its easing has not finished.
     pub(super) fn orbiting(&self) -> bool {
-        self.motion.orbiting() || self.nav.as_ref().is_some_and(|d| d.orbited)
+        self.win.motion.orbiting() || self.nav.as_ref().is_some_and(|d| d.orbited)
     }
 
     /// The drag the right or middle button holds, its pivot or grab taken now if it has not moved yet, as FundaCAD 1's
@@ -123,12 +123,12 @@ impl Viewport {
     }
 
     pub(super) fn view_size(&self) -> Vec2 {
-        let s = self.bounds.size;
+        let s = self.win.bounds.size;
         Vec2::new(s.width.as_f32().max(1.0), s.height.as_f32().max(1.0))
     }
 
     pub(super) fn nav_ctx<R>(&self, f: impl FnOnce(&Ctx) -> R) -> R {
-        self.nav_ctx_at(&self.camera, f)
+        self.nav_ctx_at(&self.win.camera, f)
     }
 
     pub(super) fn nav_ctx_at<R>(&self, cam: &super::camera::Camera, f: impl FnOnce(&Ctx) -> R) -> R {
@@ -136,7 +136,7 @@ impl Viewport {
         let aabb = self.scene.aabb();
         let plane = match &self.sketch {
             Some(e) => Some((e.plane.origin.as_vec3(), e.plane.n.as_vec3())),
-            None if self.display.shows(super::display::OverlayKind::Grid) => Some(super::anchor::ground(aabb)),
+            None if self.win.display.shows(super::display::OverlayKind::Grid) => Some(super::anchor::ground(aabb)),
             None => None,
         };
         let ortho = super::display::projection().ortho_for(cam);
@@ -233,7 +233,7 @@ impl Viewport {
             let from = drag.last;
             let grab = *drag.grab.get_or_insert_with(|| self.pan_grab(from));
             let cursor = self.local(event.position);
-            self.motion.pan_to(&self.camera, grab, cursor, size);
+            self.win.motion.pan_to(&self.win.camera, grab, cursor, size);
         } else if !self.sketch_locked() {
             if drag.grab.take().is_some() {
                 drag.flick.stop();
@@ -241,7 +241,7 @@ impl Viewport {
             drag.orbited = true;
             let from = drag.last;
             let pivot = *drag.pivot.get_or_insert_with(|| self.orbit_pivot(from));
-            self.motion.orbit_about(&self.camera, pivot, delta, size.y);
+            self.win.motion.orbit_about(&self.win.camera, pivot, delta, size.y);
             drag.flick.add(delta, dt);
         }
         drag.last = event.position;

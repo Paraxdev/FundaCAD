@@ -192,6 +192,12 @@ pub fn surface_distance(face: &Shape, p: [f64; 3]) -> f64 {
     ffi::sa_surface_distance(&face.inner, p[0], p[1], p[2])
 }
 
+/// The face's surface without its trimming, bounded `reach` past the face where it would run on for ever.
+pub fn untrimmed(face: &Shape, reach: f64) -> Option<Shape> {
+    let inner = ffi::sa_untrimmed(&face.inner, reach);
+    (!inner.is_null()).then_some(Shape { inner })
+}
+
 /// The optimal bounding box's diagonal, 1.0 for an empty shape.
 pub fn bbox_diagonal(shape: &Shape) -> f64 {
     ffi::sa_bbox_diag(&shape.inner)

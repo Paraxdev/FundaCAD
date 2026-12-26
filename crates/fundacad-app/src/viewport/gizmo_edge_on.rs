@@ -82,7 +82,7 @@ impl Viewport {
             .filter_map(|p| Some((p, screen(p)?)))
             .min_by(|a, b| a.1.distance_squared(press).total_cmp(&b.1.distance_squared(press)))?;
         let ahead = axis.cross((grab - at) / r) * r;
-        let forward = -self.camera.view().row(2).truncate().normalize();
+        let forward = -self.win.camera.view().row(2).truncate().normalize();
         let t = tangent(screen(at)?, grab_px, screen(grab + ahead)?, ahead.dot(forward) < 0.0);
         Some((EdgeOn { press, tangent: t, radius_px }, angle_at(grab, at, axis)))
     }

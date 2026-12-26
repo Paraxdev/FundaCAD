@@ -9,6 +9,8 @@ use crate::{BodyDesc, Camera, Look, Mesh, PageMaterial, Path, Tracer, TracerOpti
 pub const W: u32 = 96;
 pub const H: u32 = 64;
 pub const SPP: u32 = 64;
+/// A software adapter's check, its threshold grows with the noise of the fewer samples.
+pub const CPU_SPP: u32 = 16;
 const REFERENCE: &[u8] = include_bytes!("../tests/refs/golden.png");
 
 /// Noise is read off the two halves of the samples, and the difference of a
@@ -195,10 +197,11 @@ impl Tracer {
     fn check_against(&mut self, reference: &Reference, start: Instant) -> Result<SelfCheck, String> {
         let t = self;
         build_golden(t);
-        t.set_cap(SPP);
-        t.render_samples(SPP / 2);
+        let spp = if t.on_cpu() { CPU_SPP } else { SPP };
+        t.set_cap(spp);
+        t.render_samples(spp / 2);
         let first = t.read_hdr();
-        t.render_samples(SPP);
+        t.render_samples(spp);
         let all = t.read_hdr();
         let picture = t.resolve();
         if let Some(f) = t.fault() {

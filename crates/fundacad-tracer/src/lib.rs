@@ -3,28 +3,42 @@
 
 pub mod atrous;
 pub mod bloom;
+pub mod blue;
 pub mod bsdf;
 pub mod bvh;
+pub mod caustics;
 pub mod denoise;
 pub mod env;
 pub mod funda;
 mod gpu;
+pub mod graph_preview;
 pub mod lamps;
 pub mod material;
 pub mod oidn;
+pub use gpu::pictures_entry;
+pub mod pictures;
 pub mod scene;
 pub mod selfcheck;
+pub mod wear;
 pub mod wire;
 
 /// The material graph interpreter, which the viewport's studio shader shares.
-pub const GRAPH_WGSL: &str = include_str!("graph.wgsl");
+/// The host declares `graph_pictures`, a `texture_2d_array<f32>` of [`pictures::upload`].
+pub const GRAPH_WGSL: &str = concat!(include_str!("graph.wgsl"), "\n", include_str!("picture.wgsl"));
+/// The same without the Picture op, for a kernel that draws none.
+pub(crate) const GRAPH_PLAIN_WGSL: &str = concat!(include_str!("graph.wgsl"), "\n", include_str!("no_picture.wgsl"));
+/// The op of a program's Picture node.
+pub const GRAPH_PICTURE_OP: f32 = 14.0;
+/// The color of a thin film, for the tracer and the studio view alike.
+pub const FILM_WGSL: &str = include_str!("film.wgsl");
 
 pub use bloom::Bloom;
-pub use denoise::{Denoiser, Engine, Quality, Tuning};
+pub use denoise::{Denoiser, Engine, Guides, Quality, Tuning};
 pub use env::{Environment, Up};
 pub use gpu::{
-    choose, encode_png, picture_refusal, profiling, Camera, Candidate, Estimator, Ground, GroundMode, Lens, LightDesc,
-    Lights, Look, Ortho, Path, Picture, Refusal, Tracer, TracerOptions, MAX_BOUNCES, WAIT_LIMIT,
+    choose, encode_png, kernel_of, picture_refusal, profiling, Camera, Candidate, Estimator, Ground, GroundMode, Lens,
+    LightDesc, Lights, Look, Ortho, Path, Picture, Refusal, Sampling, Tracer, TracerOptions, CPU_WARM_LIMIT, KERNELS,
+    MAX_BOUNCES, MAX_SEED, WAIT_LIMIT,
 };
 pub use lamps::{Lamp, LampKind, Lamps};
 pub use material::{pack_material, tri_slots, GpuMaterial, Group, PageMaterial};

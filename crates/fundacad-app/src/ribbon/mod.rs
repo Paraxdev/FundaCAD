@@ -58,6 +58,8 @@ pub const MODEL: &[Group] = &[
             one("revolve", "tool.revolve", "revolve"),
             one("sweep", "tool.sweep", "sweep"),
             one("loft", "tool.loft", "loft"),
+            one("rib", "tool.rib", "rib"),
+            one("web", "tool.web", "web"),
             Item::Gap,
             Item::Family {
                 id: "primitive",
@@ -203,6 +205,16 @@ pub const MODEL: &[Group] = &[
             one("insert-document", "tool.insertDocument", "insertDocument"),
             one("insert-reference-image", "tool.insertReferenceImage", "refImage"),
             one("fasteners", "screws.tool.fasteners", "screws/fasteners"),
+            Item::Family {
+                id: "gears",
+                label: "tool.family.gears",
+                glyph: "gears/gear",
+                children: &[
+                    tool("gear", "gears.tool.gear", "gears/gear"),
+                    tool("belt-pulley", "gears.tool.pulley", "gears/pulley"),
+                    tool("printed-bearing", "gears.tool.bearing", "gears/bearing"),
+                ],
+            },
             Item::Gap,
             Item::Family {
                 id: "light",

@@ -7,14 +7,18 @@ use super::timeline::Entry;
 use super::Shell;
 use crate::motion::{hover, mix, pop_in};
 use crate::theme::{
-    ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, S_1, S_2, S_3, S_4,
+    inner_radius, ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, S_1, S_2, S_3,
+    S_4,
 };
 use crate::ui::{icon, text};
+
+/// `.ui-menu`, `padding: 5px`.
+const MENU_PAD: f32 = 5.;
 
 impl Shell {
     pub(super) fn history_menu(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.timeline.menu.as_ref()?;
-        let entries = super::timeline::menu(&self.timeline.doc, &menu.targets);
+        let entries = super::timeline::menu(&self.timeline.doc, &menu.targets, |ty| crate::plugins::edits(cx, ty));
         let key = SharedString::from(format!(
             "history-menu-in:{}:{}",
             f32::from(menu.at.x) as i32,
@@ -23,10 +27,11 @@ impl Shell {
         let mut list = div()
             .id("history-menu")
             .min_w(px(168.))
-            .p(px(5.))
+            .p(px(MENU_PAD))
             .flex()
             .flex_col()
             .rounded(px(FLOAT_TILE_RADIUS))
+            .squircle()
             // `.ui-menu` blurs what is behind it, an opaque panel stands in for the blur.
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
@@ -47,12 +52,14 @@ impl Shell {
                     let targets = menu.targets.clone();
                     text(t, FS_BODY)
                         .id(("history-menu-item", i))
+                        .debug_selector(|| format!("history-menu:{label}"))
                         .flex()
                         .items_center()
                         .gap(px(S_3))
                         .py(px(S_3))
                         .px(px(S_4))
-                        .rounded(px(FLOAT_CHIP_RADIUS))
+                        .rounded(px(inner_radius(FLOAT_TILE_RADIUS, MENU_PAD)))
+                        .squircle()
                         .whitespace_nowrap()
                         .text_color(colour)
                         .child(div().flex_1().child(label))
@@ -98,6 +105,7 @@ impl Render for DragRow {
             .h(px(30.))
             .px(px(S_2))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
             .opacity(0.9)

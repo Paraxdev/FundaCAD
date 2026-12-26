@@ -1,7 +1,8 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use glam::{IVec3, Vec3};
+use glam::{DVec3, IVec3, Vec3};
 
+use super::round_face::Round;
 use super::scene::{SceneBody, Vertex};
 
 /// Faces whose normals are this close to the push axis count as caps.
@@ -46,6 +47,62 @@ pub fn face_plane(body: &SceneBody, face: u32, axis: Vec3) -> Option<f32> {
 /// Whether every vertex of `face` faces `normal`.
 pub fn flat(body: &SceneBody, face: u32, normal: Vec3) -> bool {
     body.vertices.iter().filter(|v| v.face == face).all(|v| v.normal().dot(normal) > PARALLEL)
+}
+
+/// The shape of `face` around the picked `at` facing `normal`: flat, a fitted round, or curved toward or away.
+pub fn shape(body: &SceneBody, face: u32, normal: Vec3, at: Vec3) -> crate::plastic::Shape {
+    use crate::plastic::Shape;
+    if flat(body, face, normal) {
+        return Shape::Flat;
+    }
+    let (points, normals): (Vec<DVec3>, Vec<DVec3>) = body
+        .vertices
+        .iter()
+        .filter(|v| v.face == face)
+        .map(|v| (v.position().as_dvec3(), v.normal().as_dvec3()))
+        .unzip();
+    match super::round_face::fit(&points, &normals) {
+        Some(fit) => {
+            let (axis, radius) = match fit.round {
+                Round::Cylinder { axis, radius, .. } => (Some(axis.as_vec3()), radius),
+                Round::Sphere { radius, .. } => (None, radius),
+            };
+            Shape::Round { axis, radius: radius as f32, convex: fit.solid_inside }
+        }
+        None => {
+            // The face bends away behind its tangent plane at the pick where the solid is inside it.
+            let behind: f32 = points.iter().map(|p| (p.as_vec3() - at).dot(normal)).sum();
+            Shape::Curved { convex: behind <= 0.0 }
+        }
+    }
+}
+
+/// Whether another surface runs on smoothly from the curved `face`, not counting the rest of a round cut in pieces.
+pub fn runs_smooth(body: &SceneBody, face: u32, normal: Vec3, at: Vec3) -> bool {
+    use crate::plastic::Shape;
+    let key = |p: Vec3| (p * 1e3).round().as_ivec3();
+    let mut edge: HashMap<IVec3, Vec<Vec3>> = HashMap::new();
+    for v in body.vertices.iter().filter(|v| v.face == face) {
+        edge.entry(key(v.position())).or_default().push(v.normal());
+    }
+    let mut met: HashMap<u32, (Vec3, Vec3)> = HashMap::new();
+    for v in body.vertices.iter().filter(|v| v.face != face) {
+        let smooth = |ns: &Vec<Vec3>| ns.iter().any(|n| n.dot(v.normal()) > PARALLEL);
+        if edge.get(&key(v.position())).is_some_and(smooth) {
+            met.entry(v.face).or_insert((v.normal(), v.position()));
+        }
+    }
+    let own = shape(body, face, normal, at);
+    met.into_iter().any(|(f, (n, p))| match (own, shape(body, f, n, p)) {
+        (Shape::Round { axis: a, radius: r, convex: c }, Shape::Round { axis: a2, radius: r2, convex: c2 }) => {
+            let along = match (a, a2) {
+                (Some(a), Some(b)) => a.dot(b).abs() > PARALLEL,
+                (a, b) => a.is_none() && b.is_none(),
+            };
+            !(along && c == c2 && (r - r2).abs() < 1e-2 * r)
+        }
+        _ => true,
+    })
 }
 
 fn mask(body: &SceneBody, axis: Vec3, plane: f32, tolerance: f32, picked: impl Fn(&Vertex) -> bool) -> Vec<f32> {

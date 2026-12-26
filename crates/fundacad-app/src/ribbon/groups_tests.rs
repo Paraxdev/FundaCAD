@@ -12,7 +12,7 @@ fn the_rail_has_seven_categories_after_sketch() {
     let labels: Vec<&str> = MODEL.iter().map(|g| g.label).collect();
     assert_eq!(labels, ["Create", "Modify", "Combine", "Transform", "Assemble", "Inspect", "Insert"]);
     assert!(group("Print").is_none());
-    assert_eq!(&actions("Create")[..4], ["extrude", "revolve", "sweep", "loft"]);
+    assert_eq!(&actions("Create")[..6], ["extrude", "revolve", "sweep", "loft", "rib", "web"]);
     assert_eq!(
         actions("Modify"),
         [

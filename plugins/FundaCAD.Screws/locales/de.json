@@ -81,7 +81,6 @@
   "form.notNumber": "Keine Zahl",
   "form.partType": "Typ ({part})",
   "form.problemsMore": "{first} und {count} weitere",
-  "form.ready": "Alles, was zum Erstellen nötig ist, ist vorhanden.",
   "form.refusal": "{label}: {why}",
   "form.save": "Änderungen speichern",
   "insert.couldNot": "{name} konnte nicht eingefügt werden",

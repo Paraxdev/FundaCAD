@@ -6,16 +6,16 @@ use glam::DVec2;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::tooltip::Tooltip;
 use serde_json::Value;
 
 use super::gizmo::feel;
 use super::Viewport;
 use crate::i18n;
+use crate::motion::{self, Wash};
 use crate::shell::value_popup::{self, corner_caret, Field};
 use crate::sketch::pattern::gizmo::Grip;
 use crate::sketch::pattern::{fields, Pending, Unit, CENTRE_GRAB_PX};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, R_SM, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::tokens::FS_10_5;
 
 const SWEEP_GRAB_PX: f32 = 11.;
@@ -461,26 +461,25 @@ impl Viewport {
         let color = if open || scrubbing { t.accent_hot } else { t.text_mute };
         let tip: SharedString =
             i18n::t(if count { "sketch.pattern.countTip" } else { "sketch.pattern.sweepTip" }).into();
-        div()
+        let el = div()
             .id(SharedString::from(format!("pattern-chip-name:{name}")))
             .flex()
             .flex_none()
             .items_center()
             .h(px(CHIP_H))
             .px(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(inner_radius(FLOAT_CHIP_RADIUS, CHIP_PAD)))
             .squircle()
             .text_size(px(NAME_TEXT))
             .font_weight(FontWeight::BOLD)
             .text_color(color)
             .when(open || scrubbing, |d| d.bg(t.accent.mix(0.24, t.panel)))
-            .when(!open && !scrubbing, |d| d.hover(|s| s.bg(t.hover_wash)))
             .cursor(if count { CursorStyle::ResizeLeftRight } else { CursorStyle::PointingHand })
             .map(|d| match icon {
                 Some(i) => d.child(crate::ui::icon(i, 11., color)),
                 None => d.child(i18n::t(label)),
             })
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(tip))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, e: &MouseDownEvent, _, cx| {
@@ -495,8 +494,9 @@ impl Viewport {
                     }
                     cx.notify();
                 }),
-            )
-            .into_any_element()
+            );
+        let wash = if open || scrubbing { Wash::default() } else { Wash::bg(t.hover_wash) };
+        motion::hover_wash(SharedString::from(format!("pattern-chip-wash:{name}")), el, wash).into_any_element()
     }
 
     fn pattern_menu(
@@ -513,7 +513,7 @@ impl Viewport {
         let rows = items.map(|(key, pick)| {
             let on = picked(q, pick);
             let this = this.clone();
-            div()
+            let row = div()
                 .id(SharedString::from(format!("pattern-menu:{key}")))
                 .flex()
                 .items_center()
@@ -521,16 +521,13 @@ impl Viewport {
                 .gap(px(S_2))
                 .h(px(CHIP_H))
                 .px(px(S_2))
-                .rounded(px(R_SM))
+                .rounded(px(FLOAT_CHIP_RADIUS))
                 .squircle()
                 .cursor_pointer()
                 .text_size(px(FS_10_5))
                 .font_weight(W_SEMIBOLD)
                 .text_color(if on { t.accent_hot } else { t.text_dim })
-                .map(|d| match on {
-                    true => d.bg(t.accent.mix(0.24, t.panel)),
-                    false => d.hover(|s| s.text_color(t.text).bg(t.hover_wash)),
-                })
+                .when(on, |d| d.bg(t.accent.mix(0.24, t.panel)))
                 .child(i18n::t(key))
                 .when(on, |d| d.child(crate::ui::icon("check", 12., t.accent_hot)))
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -546,7 +543,9 @@ impl Viewport {
                         });
                         cx.notify();
                     });
-                })
+                });
+            let wash = if on { Wash::default() } else { Wash::bg(t.hover_wash).fg(t.text) };
+            motion::hover_wash(SharedString::from(format!("pattern-menu-wash:{key}")), row, wash)
         });
         let body = div()
             .min_w(px(MENU_W))

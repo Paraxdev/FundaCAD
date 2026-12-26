@@ -8,6 +8,7 @@ mod tests;
 use glam::{Vec2, Vec3};
 use gpui::{point, px, rgb, Context, Hsla, MouseButton, MouseMoveEvent, PathBuilder, Pixels, Point, Window};
 
+use super::gizmo::{self, feel, free};
 use super::lights::{self, Kind, Light};
 use super::Viewport;
 use crate::i18n::t;
@@ -191,18 +192,19 @@ impl Viewport {
         }
     }
 
-    pub fn delete_light(&mut self, id: &str, cx: &mut Context<Self>) {
-        let gone = id.to_string();
+    /// Deletes the lights `ids` as one undo step.
+    pub fn delete_lights(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        let gone = ids.to_vec();
         let edited = self.edit_step(
             None,
             Some(t("light.delete")),
             move |d| {
-                lights::remove(d, &gone);
+                gone.iter().for_each(|id| lights::remove(d, id));
                 Ok(())
             },
             cx,
         );
-        if edited.is_ok() && self.light.as_deref() == Some(id) {
+        if edited.is_ok() && self.light.as_ref().is_some_and(|l| ids.contains(l)) {
             self.light = None;
             cx.notify();
         }
@@ -211,7 +213,7 @@ impl Viewport {
     /// Deletes the selected light, false when none is selected.
     pub fn delete_selected_light(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.light.clone() else { return false };
-        self.delete_light(&id, cx);
+        self.delete_lights(&[id], cx);
         true
     }
 
@@ -223,7 +225,7 @@ impl Viewport {
         let Some(id) = pick(&self.light_glyphs(), at) else { return false };
         let Some(light) = lights::lights(self.doc()).into_iter().find(|l| l.id == id) else { return false };
         let p = world(light.position);
-        let forward = -self.camera.view().inverse().z_axis.truncate().normalize();
+        let forward = -self.win.camera.view().inverse().z_axis.truncate().normalize();
         let grab = self.to_screen(p).map_or(Vec2::ZERO, |s| at - vec2(s));
         self.light_drag = Some(LightDrag { id: id.clone(), grab, plane: (p, forward) });
         self.undo.close();
@@ -240,12 +242,13 @@ impl Viewport {
         let (id, (origin, normal)) = (drag.id.clone(), drag.plane);
         let target = e.position - point(px(drag.grab.x), px(drag.grab.y));
         let (o, d) = self.ray_at(target);
-        let denom = d.dot(normal);
-        let along = (origin - o).dot(normal) / denom;
-        if denom.abs() < 1e-6 || along <= 0.0 {
-            return true;
-        }
-        let now = o + d * along;
+        let Some(now) = free::view_plane_point(o, d, origin, normal) else { return true };
+        // As a body's free drag: on whole steps, Ctrl exactly under the cursor.
+        let step = (!free::loose(&e.modifiers))
+            .then(|| feel::step(gizmo::Kind::Move, self.world_per_px(origin).unwrap_or(0.1), false));
+        let view = self.win.camera.view();
+        let (right, up) = (view.row(0).truncate().normalize(), view.row(1).truncate().normalize());
+        let now = origin + free::snapped_in_plane(now - origin, right, up, step);
         let (centre, _) = self.model_centre();
         let key = Some(format!("light:{id}:move"));
         self.edit_light(&id, key, t("light.move"), move |l| *l = moved(l, now, centre), cx);

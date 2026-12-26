@@ -168,3 +168,25 @@ fn a_package_address_stays_where_the_list_allows() {
     assert!(resolve(&list, "sub/../../x.fplugin").is_err());
     assert!(resolve(&list, "https://example.invalid/x.fplugin").is_ok());
 }
+
+#[test]
+fn a_build_reads_the_list_of_the_release_it_came_from() {
+    let latest = "https://github.com/Paraxdev/FundaCAD/releases/latest/download/fundacad-2-plugins.json";
+    let develop = "https://github.com/Paraxdev/FundaCAD/releases/download/v2-experimental/fundacad-2-plugins.json";
+    let rc = "https://github.com/Paraxdev/FundaCAD/releases/download/v2-rc/fundacad-2-plugins.json";
+    for (version, want) in [
+        ("2.0.0", latest),
+        ("v2.1.3", latest),
+        ("2.0.0+build.7", latest),
+        ("2.0.0-indev.227", develop),
+        ("2.0.0-beta.1", develop),
+        ("2.0.0-rc.12", rc),
+        ("2.1.0-rc.1+x", rc),
+        ("junk", develop),
+    ] {
+        assert_eq!(index_for(version), want, "{version}");
+        assert_eq!(index_or(None, index_for(version)), want);
+        assert_eq!(index_or(Some("  ".into()), index_for(version)), want);
+        assert_eq!(index_or(Some("D:/lists/mine.json".into()), index_for(version)), "D:/lists/mine.json");
+    }
+}

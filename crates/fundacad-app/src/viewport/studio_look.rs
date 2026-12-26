@@ -5,7 +5,7 @@
 #[path = "studio_look_tests.rs"]
 mod tests;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use std::sync::OnceLock;
 
 use super::trace::rooms::{self, Room};
@@ -19,12 +19,11 @@ pub const FILL_DIRECTION: [f32; 3] = [-50.0, 40.0, 20.0];
 pub const KEY_MAP: u32 = 2048;
 /// The contact bake's side; FundaCAD 1 bakes 512 and blurs it, the floor's wide taps stand in for the blur.
 pub const CONTACT_MAP: u32 = 256;
-/// contactShadow.ts EXTENT_SCALE, MIN_EXTENT, REACH, DARKNESS and KEY_SHADOW_OPACITY.
+/// contactShadow.ts EXTENT_SCALE, MIN_EXTENT, REACH and DARKNESS.
 pub const EXTENT_SCALE: f32 = 1.6;
 pub const MIN_EXTENT: f32 = 1.0;
 pub const REACH: f32 = 0.3;
 pub const DARKNESS: f32 = 0.65;
-pub const KEY_SHADOW_OPACITY: f32 = 0.3;
 /// How far the floor's contact taps reach, in contact texels.
 const CONTACT_BLUR_TEXELS: f32 = 8.0;
 
@@ -34,6 +33,10 @@ pub struct StudioLook {
     pub room: Room,
     /// An imported panorama lights in place of the room, on its own as FundaCAD 1's hdrAlone: no key and no fill.
     pub pano: Option<super::panorama::PanoLook>,
+    /// The room's turn in degrees, a panorama carries its own.
+    pub turn: f32,
+    /// The environment shows behind the model.
+    pub behind: bool,
     /// Toward the key light.
     pub key: [f32; 3],
     pub shadows: bool,
@@ -41,6 +44,16 @@ pub struct StudioLook {
     /// renderPrefs.ts bloom, the slider's 0 to 1.
     pub bloom: f32,
     pub refraction: super::refract::Refraction,
+}
+
+impl StudioLook {
+    /// Degrees the environment is turned.
+    pub fn env_turn(&self) -> f32 {
+        match self.pano.filter(|p| super::panorama::held(p.id).is_some()) {
+            Some(p) => p.turn,
+            None => self.turn,
+        }
+    }
 }
 
 /// contactShadow.ts CatcherPlane: a square under the model's footprint, on its lowest point.
@@ -58,6 +71,61 @@ impl Floor {
     pub fn reach(self) -> f32 {
         self.height.min(self.extent * REACH).max(1e-3)
     }
+
+    /// How far around a floor point [`floor_sky_occlusion`] looks for bodies hiding its sky.
+    pub fn sky_reach(self) -> f32 {
+        self.height.clamp(self.extent * 0.05, self.extent * 0.5)
+    }
+}
+
+/// The sky bake's directions and steps along each, shadow.wgsl SKY_DIRS and SKY_STEPS.
+pub const SKY_DIRS: usize = 32;
+pub const SKY_STEPS: usize = 24;
+/// The side of the baked floor sky map.
+pub const SKY_MAP: u32 = 128;
+
+/// The share of a cosine weighted sky that bodies hide from the floor at `p`, the CPU twin of shadow.wgsl's
+/// `sky_hidden`. `under` gives the lowest and highest body over a floor point, None where there is none. A body over
+/// a ring of the floor hides the elevations between its bottom seen across the ring's far edge and its top seen
+/// across the near edge, d² / (d² + h²) being the light above elevation atan(h / d).
+pub fn floor_sky_occlusion(p: Vec2, reach: f32, under: impl Fn(Vec2) -> Option<(f32, f32)>) -> f32 {
+    if reach <= 0.0 {
+        return 0.0;
+    }
+    let steps = SKY_STEPS as f32;
+    let hidden: f32 = (0..SKY_DIRS)
+        .map(|i| {
+            let a = (i as f32 + 0.5) * std::f32::consts::TAU / SKY_DIRS as f32;
+            let dir = Vec2::new(a.cos(), a.sin());
+            let mut spans: Vec<(f32, f32)> = (0..SKY_STEPS)
+                .filter_map(|k| {
+                    let t = (k as f32 + 0.5) / steps;
+                    let (low, top) = under(p + dir * t * t * reach)?;
+                    let near = (k as f32 / steps).powi(2) * reach;
+                    let far = ((k + 1) as f32 / steps).powi(2) * reach;
+                    let s = near * near / (near * near + top * top + 1e-12);
+                    let e = far * far / (far * far + low * low + 1e-12);
+                    (e > s).then_some((s, e))
+                })
+                .collect();
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut end = 0.0f32;
+            spans
+                .into_iter()
+                .map(|(s, e)| {
+                    let open = (e - s.max(end)).max(0.0);
+                    end = end.max(e);
+                    open
+                })
+                .sum::<f32>()
+        })
+        .sum();
+    hidden / SKY_DIRS as f32
+}
+
+/// What the stored heights in the contact map are a share of, so they hold in any unit and any size.
+pub fn height_scale(f: Floor) -> f32 {
+    f.height.max(f.extent * 1e-3).max(1e-6)
 }
 
 /// contactShadow.ts catcherPlane for the model box `lo` to `hi`, None with no model.
@@ -84,10 +152,7 @@ fn corners(lo: Vec3, hi: Vec3) -> [Vec3; 8] {
     })
 }
 
-/// The key light's orthographic view, fitted round the model box and the floor so neither is clipped and a small
-/// part still gets a crisp shadow, as scene.ts frameKeyShadow. Also the world size of one shadow texel.
-pub fn key_fit(lo: Vec3, hi: Vec3, floor: Option<Floor>, toward: Vec3) -> (Mat4, f32) {
-    let dir = toward.try_normalize().unwrap_or(Vec3::Z);
+pub fn fit_points(lo: Vec3, hi: Vec3, floor: Option<Floor>) -> Vec<Vec3> {
     let mut points = corners(lo, hi).to_vec();
     if let Some(f) = floor {
         let h = f.extent * 0.5;
@@ -95,6 +160,20 @@ pub fn key_fit(lo: Vec3, hi: Vec3, floor: Option<Floor>, toward: Vec3) -> (Mat4,
             (Vec3::new(f.centre[0] - h, f.centre[1] - h, f.z), Vec3::new(f.centre[0] + h, f.centre[1] + h, f.z));
         points.extend_from_slice(&corners(lo, hi)[..4]);
     }
+    points
+}
+
+/// The key light's orthographic view, fitted round the model box and the floor so neither is clipped and a small
+/// part still gets a crisp shadow, as scene.ts frameKeyShadow. Also the world size of one shadow texel.
+pub fn key_fit(lo: Vec3, hi: Vec3, floor: Option<Floor>, toward: Vec3) -> (Mat4, f32) {
+    let (m, side, _) = ortho_fit(lo, hi, floor, toward);
+    (m, side / KEY_MAP as f32)
+}
+
+/// [`key_fit`]'s view with the world side of the square it covers and the depth from its near plane to its far one.
+pub fn ortho_fit(lo: Vec3, hi: Vec3, floor: Option<Floor>, toward: Vec3) -> (Mat4, f32, f32) {
+    let dir = toward.try_normalize().unwrap_or(Vec3::Z);
+    let points = fit_points(lo, hi, floor);
     let centre = (lo + hi) * 0.5;
     let radius = points.iter().map(|p| p.distance(centre)).fold(1e-3, f32::max);
     let up = if dir.z.abs() > 0.99 { Vec3::Y } else { Vec3::Z };
@@ -109,7 +188,7 @@ pub fn key_fit(lo: Vec3, hi: Vec3, floor: Option<Floor>, toward: Vec3) -> (Mat4,
     let (near, far) = (-max.z - pad * 2.0, -min.z + pad * 2.0);
     let projection = Mat4::orthographic_rh(min.x - pad, max.x + pad, min.y - pad, max.y + pad, near, far);
     let side = (max.x - min.x).max(max.y - min.y) + pad * 2.0;
-    (projection * view, side / KEY_MAP as f32)
+    (projection * view, side, far - near)
 }
 
 /// The contact bake's view: from the floor looking up, as far as the reach.
@@ -118,7 +197,7 @@ pub fn contact_fit(f: Floor) -> Mat4 {
     let lift = f.extent * 1e-3;
     let eye = Vec3::new(f.centre[0], f.centre[1], f.z - lift);
     let view = Mat4::look_at_rh(eye, eye + Vec3::Z, Vec3::Y);
-    Mat4::orthographic_rh(-h, h, -h, h, 0.0, f.reach() + lift) * view
+    Mat4::orthographic_rh(-h, h, -h, h, 0.0, f.height.max(f.reach()) + lift) * view
 }
 
 /// The nine real spherical harmonic basis functions at a unit direction.
@@ -172,6 +251,20 @@ pub fn eval_sh(sh: &[[f32; 3]; 9], d: Vec3) -> [f32; 3] {
     [0, 1, 2].map(|i| (0..9).map(|k| sh[k][i] * y[k]).sum())
 }
 
+/// The light of `sh` turned as [`super::panorama::uv`] turns a picture: azimuth a gets what a + `turn` had.
+pub fn turned_sh(sh: [[f32; 3]; 9], turn: f32) -> [[f32; 3]; 9] {
+    let mut out = sh;
+    // Each pair's sine and cosine terms in the azimuth, and how many times they go round.
+    for (sine, cosine, m) in [(1, 3, 1.0), (5, 7, 1.0), (4, 8, 2.0f32)] {
+        let (s, c) = (m * turn.to_radians()).sin_cos();
+        for i in 0..3 {
+            out[cosine][i] = sh[cosine][i] * c + sh[sine][i] * s;
+            out[sine][i] = sh[sine][i] * c - sh[cosine][i] * s;
+        }
+    }
+    out
+}
+
 /// A room's diffuse light, the same radiance the tracer reflects, worked out once per room.
 pub fn room_sh(room: Room) -> &'static [[f32; 3]; 9] {
     static ROOMS: OnceLock<Vec<[[f32; 3]; 9]>> = OnceLock::new();
@@ -183,6 +276,7 @@ pub fn room_sh(room: Room) -> &'static [[f32; 3]; 9] {
 
 /// The panorama's diffuse light, worked out again only when its look changes. None while it is not decoded.
 pub fn pano_sh(look: super::panorama::PanoLook) -> Option<[[f32; 3]; 9]> {
+    let look = look.unturned();
     static LAST: std::sync::Mutex<Option<(super::panorama::PanoLook, [[f32; 3]; 9])>> = std::sync::Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((l, sh)) = *last {
@@ -208,13 +302,14 @@ pub struct StudioUniforms {
     pub fill: [f32; 4],
     /// The floor's middle, height and half side.
     pub floor: [f32; 4],
-    /// x 1 with cast shadows, y a shadow texel's world size, z the contact taps' reach in uv, w the floor's reach.
+    /// x 2 with cast shadows, 1 with the key map for the catcher alone, y a shadow texel's world size, z the contact taps' reach in uv, w the floor's reach.
     pub params: [f32; 4],
-    /// contactShadow.ts DARKNESS and KEY_SHADOW_OPACITY, z the bloom's threshold.
+    /// x contactShadow.ts DARKNESS, z the bloom's threshold, w how far round a floor point the sky bake looks.
     pub catcher: [f32; 4],
-    /// The background in linear light, what a holdout body shows.
+    /// The background in linear light, what a holdout body shows, w half the lens's height at unit distance.
     pub back: [f32; 4],
-    /// x the number of lamps, [`super::studio_lamps::pack`]; y is 1 once the room's env map is uploaded.
+    /// x the number of lamps, [`super::studio_lamps::pack`]; y is 1 once the room's env map is uploaded,
+    /// z its turn in revolutions and w 1 when it shows behind the model.
     pub lamp_count: [f32; 4],
     pub lamps: super::studio_lamps::Packed,
 }
@@ -222,7 +317,7 @@ pub struct StudioUniforms {
 /// Everything the studio pipelines read, for the model box `lo` to `hi`.
 pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniforms {
     let alone = look.pano.and_then(pano_sh);
-    let sh = alone.unwrap_or(*room_sh(look.room)).map(|[r, g, b]| [r, g, b, 0.0]);
+    let sh = turned_sh(alone.unwrap_or(*room_sh(look.room)), look.env_turn()).map(|[r, g, b]| [r, g, b, 0.0]);
     let rig = if alone.is_some() { 0.0 } else { 1.0 };
     let fill = Vec3::from(FILL_DIRECTION).normalize();
     let key = Vec3::from(look.key).try_normalize().unwrap_or(Vec3::Z);
@@ -237,10 +332,21 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
         key: key.extend(KEY_INTENSITY * rig).into(),
         fill: fill.extend(FILL_INTENSITY * rig).into(),
         floor: [f.centre[0], f.centre[1], f.z, f.extent * 0.5],
-        params: [f32::from(u8::from(look.shadows)), texel, CONTACT_BLUR_TEXELS / CONTACT_MAP as f32, f.reach()],
-        catcher: [DARKNESS, KEY_SHADOW_OPACITY, 0.0, 0.0],
+        params: [
+            if look.shadows {
+                2.0
+            } else if look.floor {
+                1.0
+            } else {
+                0.0
+            },
+            texel,
+            CONTACT_BLUR_TEXELS / CONTACT_MAP as f32,
+            f.reach(),
+        ],
+        catcher: [DARKNESS, 0.0, 0.0, if floor.is_some() { f.sky_reach() } else { 0.0 }],
         back: [0.0; 4],
-        lamp_count: [0.0; 4],
+        lamp_count: [0.0, 0.0, look.env_turn() / 360.0, f32::from(look.behind)],
         lamps: [[0.0; 4]; super::studio_lamps::MAX * 3],
     }
 }

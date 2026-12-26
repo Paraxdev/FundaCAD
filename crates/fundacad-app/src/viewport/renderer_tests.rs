@@ -1,9 +1,9 @@
 use bytemuck::Zeroable;
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 
 use super::{
-    body_cap, cap_quad, face_draws, face_runs, face_slots, hatch, pack_body_uniform, straddles, stretched,
-    BodyUniforms, Overlay, Uniforms,
+    body_cap, bounce_key, cap_quad, caster_key, face_draws, face_runs, face_slots, hatch, pack_body_uniform, rough_key,
+    straddles, stretched, BodyUniforms, Overlay, Uniforms,
 };
 
 #[test]
@@ -177,8 +177,10 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
         ("optics", offset_of!(BodyUniforms, optics)),
         ("scatter", offset_of!(BodyUniforms, scatter)),
         ("absorb", offset_of!(BodyUniforms, absorb)),
+        ("film", offset_of!(BodyUniforms, film)),
         ("place", offset_of!(BodyUniforms, place)),
         ("graph", offset_of!(BodyUniforms, graph)),
+        ("wear", offset_of!(BodyUniforms, wear)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
     assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());
@@ -186,7 +188,7 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
 }
 
 #[test]
-fn the_overlay_reads_casters_and_unseen_bodies_from_the_flags() {
+fn the_overlay_reads_unseen_bodies_from_the_flags() {
     use crate::viewport::lights::Flags;
     let o = Overlay {
         flags: vec![
@@ -196,8 +198,26 @@ fn the_overlay_reads_casters_and_unseen_bodies_from_the_flags() {
         ],
         ..Default::default()
     };
-    assert_eq!(o.caster_bits(4), 0b1101);
     assert!(o.unseen(2) && !o.unseen(0) && !o.unseen(9));
+}
+
+#[test]
+fn the_shadow_bake_key_follows_each_face_and_every_body() {
+    let solid = [(0, 0, 30, false), (0, 30, 6, false)];
+    assert_eq!(caster_key(solid), caster_key(solid));
+    assert_ne!(caster_key(solid), caster_key([(0, 0, 30, false), (0, 30, 6, true)]));
+    assert_ne!(caster_key([(64, 0, 6, false)]), caster_key([(65, 0, 6, false)]));
+    assert_ne!(caster_key([(70, 0, 6, false)]), caster_key([(70, 0, 6, false), (71, 0, 6, false)]));
+}
+
+#[test]
+fn the_studio_turns_only_the_solid_bodies_round() {
+    use super::{draw_list, last_wins, Draw};
+    let mut list = draw_list(&[2, 0, 1, 3], |i| i != 3, |i| i == 3 || i == 0);
+    let glass = list[3..].to_vec();
+    last_wins(&mut list);
+    assert_eq!(list[..3], [(1, Draw::Shaded), (0, Draw::Shaded), (2, Draw::Shaded)]);
+    assert_eq!(list[3..], glass);
 }
 
 #[test]
@@ -264,7 +284,7 @@ fn face_runs_follow_the_triangles_of_each_face_in_index_order() {
 
 #[test]
 fn dressed_faces_take_slots_after_the_bodies() {
-    let rows = [[0.25; 4]; 5];
+    let rows = [[0.25; 4]; 6];
     let worn = vec![vec![], vec![(5, rows), (9, rows)], vec![], vec![(2, rows)]];
     assert_eq!(face_slots(4, &worn), vec![vec![], vec![(5, 4), (9, 5)], vec![], vec![(2, 6)]]);
     assert_eq!(face_slots(3, &[]), vec![vec![], vec![], vec![]]);
@@ -299,4 +319,195 @@ fn refracting_splits_the_draws_around_the_copy() {
     assert_eq!(of(Stage::All), list);
     assert_eq!(of(Stage::Solid), [(0, Draw::Shaded), (1, Draw::Shaded)]);
     assert_eq!(of(Stage::Glass), [(1, Draw::GlassTint)]);
+}
+
+#[test]
+fn a_rendered_picture_keeps_the_scene_and_its_analysis_and_drops_every_editing_overlay() {
+    let mark = vec![super::DatumVertex::default(); 3];
+    let mesh = super::super::stress_overlay::StressMesh::new(
+        &[0., 0., 0., 1., 0., 0., 0., 1., 0.],
+        &[0, 1, 2],
+        &[0., 1., 2.],
+        &[],
+        (0., 2.),
+    )
+    .expect("one triangle");
+    let stress = super::super::stress_overlay::StressDraw { mesh: std::sync::Arc::new(mesh), scale: 1.0, paint: None };
+    let image = super::super::refimages::gpu::RefQuad {
+        hash: "ref".into(),
+        corners: [Vec3::ZERO, Vec3::X, Vec3::ONE, Vec3::Y],
+        opacity: 1.0,
+        highlight: None,
+        pixels: None,
+    };
+    let shown = Overlay {
+        hover: [Some((0, 1, true, 1.0)), None],
+        stretch: Some((0, Vec3::X)),
+        moved: Some((vec![true], glam::Mat4::IDENTITY)),
+        datums: mark.clone(),
+        datum_planes: 1,
+        edges: true,
+        edges_pickable: true,
+        grid: Some(Default::default()),
+        sketch_grid: mark.clone(),
+        triad: [mark.clone(), mark.clone()],
+        sketches: mark.clone(),
+        clip: Some([0.0, 0.0, 1.0, 2.0]),
+        materials: vec![[[0.5; 4]; 6]],
+        accent: 7,
+        stress: Some(stress.clone()),
+        ref_images: vec![image.clone()],
+        ..Default::default()
+    };
+    let picture = shown.for_render(false, true);
+    let clean = Overlay {
+        edges: false,
+        clip: shown.clip,
+        materials: shown.materials.clone(),
+        accent: 7,
+        stress: Some(stress),
+        ref_images: vec![image],
+        ..Default::default()
+    };
+    assert_eq!(picture, clean);
+    let bare = shown.for_render(true, false);
+    assert!(bare.edges);
+    assert!(bare.ref_images.is_empty());
+}
+
+#[test]
+fn the_occlusion_restarts_when_a_slot_turns_rougher_but_not_when_it_is_hovered() {
+    let size = std::mem::size_of::<BodyUniforms>();
+    let stride = size.next_multiple_of(256);
+    let u = Uniforms::zeroed();
+    let mut body = BodyUniforms::zeroed();
+    body.paint = [0.5, 0.5, 0.5, 1.0];
+    body.finish = [0.0, 0.2, 0.0, 0.0];
+    let key = |b: &BodyUniforms, u: &Uniforms| {
+        let mut bytes = vec![0; stride * 2];
+        pack_body_uniform(&mut bytes, stride, 1, b);
+        rough_key(&bytes, stride, u)
+    };
+    let before = key(&body, &u);
+    let mut rougher = body;
+    rougher.finish[1] = 0.6;
+    assert_ne!(key(&rougher, &u), before);
+    let mut graphed = body;
+    graphed.graph[0][0] = 1.0;
+    assert_ne!(key(&graphed, &u), before);
+    let mut worn = body;
+    worn.wear = [0.0, 0.0, 0.0, 2.0];
+    assert_ne!(key(&worn, &u), before, "the edges arrived");
+    let mut shaded = u;
+    shaded.shade = [1.0, 0.0, 0.0, 0.0];
+    assert_ne!(key(&body, &shaded), before);
+    let mut hovered = body;
+    hovered.hover = [3, 1, -1, 0];
+    hovered.fade = [0.5, 0.0, 1.0, 0.0];
+    assert_eq!(key(&hovered, &u), before);
+}
+
+#[test]
+fn the_bounce_key_ignores_the_view_but_not_the_material() {
+    let size = std::mem::size_of::<BodyUniforms>();
+    let stride = size.next_multiple_of(256);
+    let mut body = BodyUniforms::zeroed();
+    body.paint = [0.5, 0.5, 0.5, 1.0];
+    let key = |b: &BodyUniforms, u: &Uniforms| {
+        let mut bytes = vec![0; stride * 2];
+        pack_body_uniform(&mut bytes, stride, 1, b);
+        bounce_key(&bytes, stride, u, &[1, 2])
+    };
+    let u = Uniforms::zeroed();
+    let before = key(&body, &u);
+    let mut turned = u;
+    turned.view_proj = Mat4::from_rotation_z(0.7).to_cols_array_2d();
+    turned.eye = [3.0, -2.0, 1.0, 0.01];
+    turned.view_axis = [0.0, 1.0, 0.0, 1.0];
+    turned.view_up = [1.0, 0.0, 0.0, 0.0];
+    assert_eq!(key(&body, &turned), before);
+    let mut red = body;
+    red.paint = [0.8, 0.1, 0.1, 1.0];
+    assert_ne!(key(&red, &u), before);
+    let mut worn = body;
+    worn.wear = [0.0, 0.0, 0.0, 2.0];
+    assert_ne!(key(&worn, &u), before);
+}
+
+fn drawn(camera: super::super::camera::Camera, overlay: Overlay) -> super::Drawn {
+    super::Drawn {
+        camera,
+        size: gpui::Size { width: gpui::DevicePixels(640), height: gpui::DevicePixels(480) },
+        scene_revision: 3,
+        uploaded: 2,
+        overlay,
+        background: [20, 30, 40],
+        frost: Vec::new(),
+        scale: 1.0,
+        tangent: super::look::Tangent::now(),
+        traced: false,
+    }
+}
+
+#[test]
+fn only_the_camera_a_move_drag_and_the_overlays_over_the_history_count_as_motion() {
+    use super::super::camera::Camera;
+    use super::DatumVertex;
+    let base = Overlay::default();
+    let grid = Some(super::super::ground::Grid { half: 10.0, cell: 1.0, ..Default::default() });
+    let vertex = DatumVertex::default();
+    let overlay = |f: &dyn Fn(&mut Overlay)| {
+        let mut o = base.clone();
+        f(&mut o);
+        o
+    };
+    let turned = Camera { yaw: 1.0, ..Camera::default() };
+    let cases: Vec<(&str, Camera, Overlay, bool, bool)> = vec![
+        ("nothing", Camera::default(), base.clone(), false, true),
+        ("camera", turned.clone(), base.clone(), false, true),
+        (
+            "moved",
+            Camera::default(),
+            overlay(&|o| o.moved = Some((vec![true], Mat4::from_translation(Vec3::X)))),
+            false,
+            true,
+        ),
+        ("datums", Camera::default(), overlay(&|o| o.datums = vec![vertex]), false, true),
+        ("datum planes", Camera::default(), overlay(&|o| o.datum_planes = 4), false, true),
+        ("datums on top", Camera::default(), overlay(&|o| o.datums_on_top = true), false, true),
+        ("edges", Camera::default(), overlay(&|o| o.edges = !o.edges), false, true),
+        ("pickable edges", Camera::default(), overlay(&|o| o.edges_pickable = true), false, true),
+        ("thin edges", Camera::default(), overlay(&|o| o.thin_edges = 1.0), false, true),
+        ("sketch grid", Camera::default(), overlay(&|o| o.sketch_grid = vec![vertex]), false, true),
+        ("triad", Camera::default(), overlay(&|o| o.triad[0] = vec![vertex]), false, true),
+        ("sketches", Camera::default(), overlay(&|o| o.sketches = vec![vertex]), false, true),
+        ("sketches on top", Camera::default(), overlay(&|o| o.sketches_on_top = true), false, true),
+        ("grid over the history", Camera::default(), overlay(&|o| o.grid = grid), false, true),
+        ("grid in the scene", Camera::default(), overlay(&|o| o.grid = grid), true, false),
+        ("camera with the grid in the scene", turned.clone(), base.clone(), true, true),
+        ("clip", Camera::default(), overlay(&|o| o.clip = Some([0.0, 0.0, 1.0, 0.5])), false, false),
+        ("look", Camera::default(), overlay(&|o| o.look.zebra = true), false, false),
+        (
+            "lights",
+            Camera::default(),
+            overlay(&|o| {
+                o.lights = vec![super::super::lights::Light::new(super::super::lights::Kind::Point, "a", "A")]
+            }),
+            false,
+            false,
+        ),
+        ("materials", Camera::default(), overlay(&|o| o.materials = vec![[[0.5; 4]; 6]]), false, false),
+        ("hover", Camera::default(), overlay(&|o| o.hover[0] = Some((0, 1, false, 1.0))), false, false),
+        ("stretch", Camera::default(), overlay(&|o| o.stretch = Some((0, Vec3::Z))), false, false),
+        ("shade", Camera::default(), overlay(&|o| o.shade = Some([1.0; 4])), false, false),
+        ("accent", Camera::default(), overlay(&|o| o.accent = 0xff0000), false, false),
+        ("selection", Camera::default(), overlay(&|o| o.selection_revision = 9), false, false),
+    ];
+    for (name, camera, next, grid_in_scene, want) in cases {
+        let mut last = drawn(Camera::default(), base.clone());
+        let mut next = drawn(camera, next);
+        let kept = next.overlay.clone();
+        assert_eq!(super::moved_only(&mut last, &mut next, grid_in_scene), want, "{name}");
+        assert!(last.overlay == base && next.overlay == kept, "{name}: the swap is undone");
+    }
 }

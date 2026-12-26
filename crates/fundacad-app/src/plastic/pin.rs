@@ -60,7 +60,7 @@ impl Target {
                     refs.ok().filter(|r| !r.is_empty()).map_or_else(|| e.to_string(), |r| r.join(", "))
                 })
             }
-            Driver::Pinned { name, .. } => Some(name.clone()),
+            Driver::Pinned { name, .. } | Driver::Free { name, .. } => Some(name.clone()),
             Driver::Param(name) => (!is_model(doc, name)).then(|| name.clone()),
         }
     }
@@ -151,7 +151,7 @@ fn hint(doc: &Doc, driver: &Driver) -> String {
             .and_then(|d| d.get("target"))
             .and_then(|t| t.get("field"))
             .and_then(Value::as_str),
-        Driver::Pinned { .. } => None,
+        Driver::Pinned { .. } | Driver::Free { .. } => None,
     };
     field.unwrap_or("size").into()
 }
@@ -199,7 +199,7 @@ fn field_value(doc: &Doc, driver: &Driver) -> Result<f64, String> {
                 .and_then(|fs| fs.iter().find(|f| super::id(f) == Some(feature)).and_then(|f| f.get(field.as_str())));
             Ok(number(doc, feature, field, f.or(Some(&Value::from(0))))?.1)
         }
-        Driver::Param(name) | Driver::Pinned { name, .. } => {
+        Driver::Param(name) | Driver::Pinned { name, .. } | Driver::Free { target: name, .. } => {
             let v = doc.get("paramDefs").and_then(|d| d.get(name)).and_then(|d| d.get("value"));
             v.and_then(Value::as_f64).ok_or_else(|| format!("no parameter {name}"))
         }

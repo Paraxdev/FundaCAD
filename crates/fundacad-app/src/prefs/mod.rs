@@ -22,7 +22,7 @@ use crate::settings;
 use crate::theme::{self, custom, Contrast, Theme};
 use crate::viewport::look::Tangent;
 
-pub(crate) use view::{checkbox, chip, row};
+pub(crate) use view::{checkbox, chip, key_slider, row};
 pub use view::{open_at, view, Page};
 
 pub const SIZES: [u32; 8] = [80, 90, 100, 110, 125, 150, 175, 200];
@@ -67,10 +67,16 @@ pub enum Background {
     Dark,
     Grey,
     Light,
+    /// The room or panorama that lights the model, before the colour chosen last outside the Render workspace.
+    Environment,
 }
 
 impl Background {
-    pub const ALL: [Background; 4] = [Background::Theme, Background::Dark, Background::Grey, Background::Light];
+    pub const ALL: [Background; 5] =
+        [Background::Theme, Background::Dark, Background::Grey, Background::Light, Background::Environment];
+
+    /// What Preferences offers, the environment shows in the Render workspace alone.
+    pub const COLOURS: [Background; 4] = [Background::Theme, Background::Dark, Background::Grey, Background::Light];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -78,6 +84,7 @@ impl Background {
             Background::Dark => "dark",
             Background::Grey => "grey",
             Background::Light => "light",
+            Background::Environment => "environment",
         }
     }
 
@@ -88,7 +95,7 @@ impl Background {
     /// FundaCAD 1's BACKGROUND_COLOR, None for the theme's own.
     pub fn rgb(self) -> Option<[u8; 3]> {
         match self {
-            Background::Theme => None,
+            Background::Theme | Background::Environment => None,
             Background::Dark => Some([0x0e, 0x10, 0x13]),
             Background::Grey => Some([0x4a, 0x4f, 0x57]),
             Background::Light => Some([0xd8, 0xdb, 0xe0]),
@@ -96,18 +103,39 @@ impl Background {
     }
 }
 
+/// FundaCAD 1's own key for showing the environment, beside the colour it stands in front of.
+const ENV_BACKGROUND_KEY: &str = "envBackground";
+
 pub fn background() -> Background {
+    if settings::read::<bool>(ENV_BACKGROUND_KEY).unwrap_or(false) {
+        return Background::Environment;
+    }
+    backdrop_colour()
+}
+
+/// The colour chosen last, which still stands behind the model outside the Render workspace.
+pub fn backdrop_colour() -> Background {
     Background::parse(settings::read::<String>(BACKGROUND_KEY).as_deref())
 }
 
 pub fn set_background(b: Background, cx: &mut App) {
+    settings::write(ENV_BACKGROUND_KEY, &(b == Background::Environment));
+    if b == Background::Environment {
+        cx.refresh_windows();
+    } else {
+        set_backdrop_colour(b, cx);
+    }
+}
+
+/// Sets the colour alone, the environment stays in front of it in the Render workspace while it is shown.
+pub fn set_backdrop_colour(b: Background, cx: &mut App) {
     settings::write(BACKGROUND_KEY, &b.id());
     cx.refresh_windows();
 }
 
 /// What the viewport is drawn against.
 pub fn viewport_bg(t: &Theme) -> [u8; 3] {
-    background().rgb().unwrap_or_else(|| t.viewport_bg.bytes())
+    backdrop_colour().rgb().unwrap_or_else(|| t.viewport_bg.bytes())
 }
 
 pub fn tangent_id(t: Tangent) -> &'static str {
@@ -230,6 +258,13 @@ pub fn install(cx: &mut App) {
     icons::apply_stored();
     tangent().set();
     register(cx, "preferences", Label::Command("command.preferences"), Group::Edit, view::open);
+    register(
+        cx,
+        "accessibility-settings",
+        Label::Command("command.accessibilitySettings"),
+        Group::Edit,
+        |window, cx| view::open_at(Page::Access, window, cx),
+    );
     register(cx, "shortcut-help", Label::Command("command.shortcutHelp"), Group::Help, shortcuts::toggle);
     #[cfg(feature = "shot")]
     for page in Page::ALL {

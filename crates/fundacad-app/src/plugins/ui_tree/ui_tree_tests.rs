@@ -100,6 +100,26 @@ fn a_choice_needs_options() {
 }
 
 #[test]
+fn a_list_items_label_and_detail_take_data_from_its_label_args() {
+    let tree = |args: Value| {
+        json!({"type": "list", "id": "l", "items": [
+            {"id": "n7", "label": "k.node", "detail": "k.size", "labelArgs": args}, {"id": "n2", "label": "k.node"}]})
+        .to_string()
+    };
+    let n = parse(&tree(json!({"place": "3", "size": "{place}"}))).unwrap();
+    let Kind::List { items, .. } = &n.kind else { panic!("{n:?}") };
+    let s = Strings::from_maps(
+        BTreeMap::new(),
+        BTreeMap::from([("k.node".into(), "Node {place}".into()), ("k.size".into(), "{size} mm".into())]),
+    );
+    assert_eq!(s.fill(&items[0].label, &items[0].label_args), "Node 3");
+    assert_eq!(s.fill(items[0].detail.as_deref().unwrap(), &items[0].label_args), "{place} mm", "data is never filled");
+    assert!(items[1].label_args.is_empty());
+    assert!(parse(&tree(json!({"place": 3}))).unwrap_err().contains("not a string"));
+    assert!(parse(&tree(json!(["3"]))).unwrap_err().contains("not an object"));
+}
+
+#[test]
 fn size_depth_and_count_are_capped() {
     let mut deep = json!({"type": "column", "id": "leaf"});
     for i in 0..MAX_DEPTH {
@@ -387,4 +407,59 @@ fn a_repeat_holds_plain_number_rows_that_alone_may_carry_label_args() {
     assert!(parse(r#"{"type":"number","id":"x","field":"x","label":"l","labelArgs":{"axis":"X"}}"#)
         .unwrap_err()
         .contains("unknown key"));
+}
+
+struct Chips {
+    focus: gpui::FocusHandle,
+    node: Node,
+    picked: std::rc::Rc<std::cell::RefCell<Vec<Value>>>,
+}
+
+impl gpui::Render for Chips {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+        use crate::theme::ActiveTheme as _;
+        use gpui::{InteractiveElement as _, ParentElement as _};
+        let (strings, picked) = (Strings::default(), self.picked.clone());
+        let emit: super::draw::Emit = std::rc::Rc::new(move |a, _, _| picked.borrow_mut().push(a.value));
+        let surface = super::draw::Surface { key: "t", strings: &strings, values: &Map::new(), emit };
+        let drawn = super::draw::draw(cx.theme(), &self.node, &surface);
+        crate::ui::reach::dialog(&self.focus, gpui::div().track_focus(&self.focus).child(drawn))
+    }
+}
+
+#[test]
+fn chip_choices_are_tab_stops_in_a_dialog_unless_disabled() {
+    let picks = |enabled: bool| {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx));
+        let mut node = parse(
+            &json!({"type": "choice", "id": "size", "field": "size", "label": "l", "style": "chips",
+            "options": [{"value": "s", "label": "a"}, {"value": "m", "label": "b"}]})
+            .to_string(),
+        )
+        .unwrap();
+        node.enabled = enabled;
+        let picked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let log = picked.clone();
+        let (view, cx) = app.add_window_view(|_, cx| Chips { focus: cx.focus_handle(), node, picked: log });
+        let root = cx.read(|cx| view.read(cx).focus.clone());
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.focus(&root, cx);
+        });
+        for _ in 0..2 {
+            cx.update(|window, cx| {
+                window.refresh();
+                crate::ui::reach::step(Some(&root), false, window, cx);
+            });
+            cx.run_until_parked();
+            cx.simulate_keystrokes("enter");
+            cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("enter").unwrap() });
+            cx.run_until_parked();
+        }
+        let got = picked.borrow().clone();
+        got
+    };
+    assert_eq!(picks(true), [json!("s"), json!("m")]);
+    assert!(picks(false).is_empty());
 }

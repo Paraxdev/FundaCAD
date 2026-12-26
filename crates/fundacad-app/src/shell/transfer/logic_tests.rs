@@ -1,4 +1,4 @@
-use fundacad_client::transfer::export::{BodyScope, ExportFormat, FlatSource};
+use fundacad_client::transfer::export::{ExportFormat, FlatSource};
 use fundacad_client::transfer::insert::{InsertError, StaleLinks};
 use fundacad_client::{Doc, Refused};
 use serde_json::{json, Value};
@@ -26,13 +26,6 @@ fn every_sketch_is_a_flat_source_named_by_its_name_or_id() {
         ]
     );
     assert!(flat_sources(&Doc::new()).is_empty());
-}
-
-#[test]
-fn selected_scopes_need_a_selection() {
-    let scopes = |s| scope_choices(s).into_iter().map(|(s, _)| s).collect::<Vec<_>>();
-    assert_eq!(scopes(0), [BodyScope::All, BodyScope::Separate]);
-    assert_eq!(scopes(2).len(), 4);
 }
 
 #[test]

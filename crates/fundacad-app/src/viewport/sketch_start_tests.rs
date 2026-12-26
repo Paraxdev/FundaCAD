@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::{tangent_plane, Route, Target};
 use crate::selection::Pick;
+use crate::shell::test_app::open;
 use crate::sketch::Plane;
 use crate::viewport::origin_tiles as tiles;
 use crate::viewport::renderer::WHOLE;
@@ -63,8 +64,8 @@ fn slab(v: &mut Viewport, bent: bool) {
         }
     }
     v.show(&[Arc::new(b)]);
-    v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
-    v.camera = Camera { target: Vec3::new(5.0, 5.0, 0.0), yaw: 0.6, pitch: 0.5, distance: 150.0 };
+    v.win.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+    v.win.camera = Camera { target: Vec3::new(5.0, 5.0, 0.0), yaw: 0.6, pitch: 0.5, distance: 150.0 };
 }
 
 fn at(v: &Viewport, p: Vec3) -> Point<Pixels> {
@@ -75,6 +76,11 @@ fn at(v: &Viewport, p: Vec3) -> Point<Pixels> {
 fn xy_tile(v: &Viewport) -> Point<Pixels> {
     let unit = v.tile_unit().unwrap() as f64;
     at(v, (tiles::tile_pose(0).centre * unit).as_vec3())
+}
+
+fn keys(cx: &mut gpui::VisualTestContext, keys: &str) {
+    cx.simulate_keystrokes(keys);
+    cx.run_until_parked();
 }
 
 fn with_view(f: impl FnOnce(&mut Viewport, &mut gpui::Context<Viewport>) + 'static) {
@@ -164,7 +170,7 @@ fn a_view_square_to_each_side_sketches_on_the_plane_facing_the_eye() {
         slab(v, false);
         for (side, normal) in sides {
             let (yaw, pitch) = side.angles();
-            v.camera = Camera { target: Vec3::new(7.0, -3.0, 2.0), yaw, pitch, distance: 120.0 };
+            v.win.camera = Camera { target: Vec3::new(7.0, -3.0, 2.0), yaw, pitch, distance: 120.0 };
             let Route::Snapped(spec) = v.sketch_route() else { panic!("{side:?} snaps") };
             let plane = Plane::from_spec(&spec).unwrap();
             assert!(close(plane.n, normal) && close(plane.origin, DVec3::ZERO), "{side:?}: {spec}");
@@ -177,12 +183,63 @@ fn a_selected_flat_face_is_preferred_over_a_snapped_view() {
     with_view(|v, _| {
         slab(v, false);
         let (yaw, pitch) = View::Top.angles();
-        v.camera.yaw = yaw;
-        v.camera.pitch = pitch;
+        v.win.camera.yaw = yaw;
+        v.win.camera.pitch = pitch;
         v.picking.selection.picks =
             vec![Pick::Face { body: "body1".into(), face: 5, point: [12.5, -4.0, 8.0], normal: [0.0, 0.0, 1.0] }];
         let want = v.selected_face_plane().expect("a flat face");
         assert_eq!(want["face"]["point"], json!([12.5, -4.0, 8.0]));
         assert_eq!(v.sketch_route(), Route::Selected(want));
+    });
+}
+
+#[gpui::test]
+fn a_tool_started_during_the_plane_pick_ends_it(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    cx.update(|_, cx| v.update(cx, |v, _| (v.win.camera.yaw, v.win.camera.pitch) = (0.6, 0.5)));
+    for first in ["s", "l"] {
+        keys(cx, first);
+        assert!(cx.update(|_, cx| v.read(cx).sketch_ui.picking), "{first}");
+        begin_box(&v, cx);
+        cx.update(|_, cx| {
+            let v = v.read(cx);
+            assert_eq!((v.tool.is_some(), v.sketch_ui.picking, v.sketch_ui.armed), (true, false, None), "{first}");
+        });
+        cx.update(|_, cx| v.update(cx, |v, cx| v.finish(false, cx)));
+        cx.update(|_, cx| assert!(v.read(cx).doc().unwrap()["features"].as_array().unwrap().is_empty(), "{first}"));
+    }
+}
+
+fn begin_box(v: &gpui::Entity<Viewport>, cx: &mut gpui::VisualTestContext) {
+    let feature = json!({"id": "box1", "type": "box", "width": 12, "height": 7, "depth": 5});
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let add = move |d: &mut crate::tools::Doc| crate::tools::insert(d, feature.clone());
+            v.begin_tool("Box".into(), "Add Box".into(), "box1".into(), Vec::new(), add, cx)
+        })
+    })
+    .unwrap();
+}
+
+#[gpui::test]
+fn a_sketch_is_refused_while_a_tool_runs_and_ends_an_ambient_move(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    cx.update(|_, cx| v.update(cx, |v, _| (v.win.camera.yaw, v.win.camera.pitch) = (0.6, 0.5)));
+    begin_box(&v, cx);
+    for id in ["sketch", "sketch-xy", "line"] {
+        cx.update(|window, cx| crate::commands::run(id, window, cx));
+        cx.update(|_, cx| {
+            let v = v.read(cx);
+            assert!(v.tool.is_some() && v.sketch.is_none() && !v.sketch_ui.picking, "{id}");
+            assert_eq!(v.said, Some(crate::i18n::t("ctx.busy")), "{id}");
+            assert_eq!(v.doc().unwrap()["features"].as_array().unwrap().len(), 1, "{id}");
+        });
+    }
+    cx.update(|window, cx| {
+        v.update(cx, |v, _| v.mark_ambient(true));
+        crate::commands::run("sketch", window, cx);
+        let v = v.read(cx);
+        assert_eq!((v.tool.is_some(), v.sketch_ui.picking), (false, true));
+        assert_eq!(v.doc().unwrap()["features"][0]["id"], "box1");
     });
 }

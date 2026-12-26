@@ -41,6 +41,10 @@ fn main() {
         ("a_load_forgets_how_long_builds_took", a_load_forgets_how_long_builds_took),
         ("a_second_cancel_sends_nothing_more", a_second_cancel_sends_nothing_more),
         ("a_stopped_build_that_crashes_is_not_resent", a_stopped_build_that_crashes_is_not_resent),
+        ("a_draft_is_meshed_in_full_once_the_edits_rest", a_draft_is_meshed_in_full_once_the_edits_rest),
+        ("a_drag_of_drafts_is_meshed_in_full_once_at_its_end", a_drag_of_drafts_is_meshed_in_full_once_at_its_end),
+        ("an_edit_or_a_request_goes_before_the_full_mesh", an_edit_or_a_request_goes_before_the_full_mesh),
+        ("a_full_mesh_that_fails_leaves_the_draft_quietly", a_full_mesh_that_fails_leaves_the_draft_quietly),
         ("only_importing_frames_of_a_request_become_stages", only_importing_frames_of_a_request_become_stages),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
@@ -86,6 +90,7 @@ fn fake_worker(script: &str, log: &PathBuf) {
             "full": doc.is_some(),
             "bodyIds": doc.and_then(|d| d.get("bodyIds")).is_some(),
             "fresh": req["op"] == "computeAll",
+            "draft": req["draft"] == true,
             "features": match doc {
                 Some(d) => json!(d["features"].as_array().map_or(0, Vec::len)),
                 None => req["ops"]["length"].clone(),
@@ -110,6 +115,11 @@ fn fake_worker(script: &str, log: &PathBuf) {
             }
             "slow" => {
                 std::thread::sleep(Duration::from_millis(400));
+                ok
+            }
+            "draft" => {
+                let mut ok = ok;
+                ok["result"]["draft"] = json!(true);
                 ok
             }
             "resync" => json!({"id": id, "ok": true, "result": {"resync": true}}),
@@ -247,6 +257,17 @@ impl Fake {
     /// Which requests were a computeAll.
     fn fresh_sent(&self) -> Vec<bool> {
         std::fs::read_to_string(&self.log).unwrap_or_default().lines().map(|l| l.contains("\"fresh\":true")).collect()
+    }
+
+    /// Which requests took a draft.
+    fn drafts_sent(&self) -> Vec<bool> {
+        std::fs::read_to_string(&self.log).unwrap_or_default().lines().map(|l| l.contains("\"draft\":true")).collect()
+    }
+
+    fn wait_sent(&self, n: usize) {
+        while self.sent().len() < n {
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// How many features each request carried, the document's or the delta's length.
@@ -670,6 +691,63 @@ fn a_stopped_build_that_crashes_is_not_resent() {
     // The stop may land before the send, before the crash or during the restart, none of them sends it again.
     assert!(f.sent().len() <= 2, "a stopped build is not sent again after the crash");
     let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn a_draft_is_meshed_in_full_once_the_edits_rest() {
+    let f = fake("draft,ok,ok");
+    f.client.load(doc("a")).unwrap();
+    assert_eq!(f.mesh().revision, 1);
+    assert_eq!(f.mesh().revision, 1, "the full mesh is of the same document");
+    assert_eq!((f.sent()[1], f.drafts_sent()), ((1, Some(1), false, false), vec![true, false]));
+    f.grow();
+    assert_eq!(f.mesh().revision, 2);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(f.sent().len(), 3, "a reply that is no draft asks for nothing more");
+}
+
+fn a_drag_of_drafts_is_meshed_in_full_once_at_its_end() {
+    let f = fake("draft,draft,draft,draft,draft,draft,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    for _ in 0..5 {
+        f.grow();
+        f.mesh();
+    }
+    let last = f.mesh();
+    assert_eq!(last.revision, 6);
+    assert_eq!(f.drafts_sent(), [true, true, true, true, true, true, false]);
+}
+
+fn an_edit_or_a_request_goes_before_the_full_mesh() {
+    let f = fake("draft,hold,draft,hold,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.wait_sent(2);
+    f.grow();
+    assert_eq!(f.mesh().revision, 2, "the edit is shown, not the mesh it replaced");
+    assert_eq!((cancels(&f).len(), f.sent()[2]), (1, (2, None, true, true)));
+    f.wait_sent(4);
+    f.client.request("export", Map::new()).unwrap();
+    assert_eq!(cancels(&f).len(), 2);
+    assert_eq!(f.mesh().revision, 2, "the full mesh comes after the request");
+    assert_eq!(f.drafts_sent(), [true, false, true, false, false]);
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn a_full_mesh_that_fails_leaves_the_draft_quietly() {
+    for how in ["fail", "crash", "garbage"] {
+        let f = fake(&format!("draft,{how},ok"));
+        f.client.load(doc("a")).unwrap();
+        f.mesh();
+        f.wait_sent(2);
+        if how == "crash" {
+            assert!(matches!(f.event(), Event::WorkerRestarted { .. }));
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(f.sent().len(), 2, "{how}: it is not tried again");
+        f.grow();
+        assert_eq!(f.mesh().revision, 2, "{how}");
+    }
 }
 
 fn only_importing_frames_of_a_request_become_stages() {

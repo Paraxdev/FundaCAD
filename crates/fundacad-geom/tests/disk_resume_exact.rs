@@ -37,7 +37,8 @@ fn turned_cylinder_cut(slot: f64) -> Value {
 
 /// Every body's id and mesh vertex coordinates as bits, what a study meshes.
 fn surfaces(r: &Rebuild) -> Vec<(String, Vec<u64>)> {
-    let params = MeshParams { linear: 0.05, angular: 0.25, relative: false, display: false, force_remesh: true };
+    let params =
+        MeshParams { linear: 0.05, angular: 0.25, interior: 1.0, relative: false, display: false, force_remesh: true };
     r.bodies
         .iter()
         .map(|b| {

@@ -107,6 +107,38 @@ fn a_plane_through_three_points_follows_the_face_they_sit_on() {
     assert!(near(r.datum_planes["p3"].normal, [1.0, 0.0, 0.0]), "faces the cached side");
 }
 
+/// A corner as the app's point pick writes it: the edge it sits on by the nearest point to its middle.
+fn corner_on(mid: [f64; 3], corner: [f64; 3], end: &str) -> Value {
+    json!({"edge": {"kind": "edge", "by": "nearest", "point": mid, "body": "body1"}, "end": end, "point": corner})
+}
+
+#[test]
+fn a_plane_through_three_picked_corners_follows_a_size_change() {
+    let d = |l| {
+        doc(
+            l,
+            json!([plane(
+                "p3",
+                json!({"kind": "points", "points": [
+                    corner_on([20.0, 10.0, 0.0], [20.0, 10.0, 10.0], "end"),
+                    corner_on([20.0, -10.0, 0.0], [20.0, -10.0, -10.0], "start"),
+                    corner_on([-20.0, 10.0, 0.0], [-20.0, 10.0, -10.0], "start"),
+                ]}),
+                json!({})
+            )]),
+        )
+    };
+    for l in [40.0, 50.0] {
+        let r = build(d(l));
+        let p = &r.datum_planes["p3"];
+        let h = l / 2.0;
+        for c in [[h, 10.0, 10.0], [h, -10.0, -10.0], [-h, 10.0, -10.0]] {
+            let off: f64 = (0..3).map(|i| (c[i] - p.origin[i]) * p.normal[i]).sum();
+            assert!(off.abs() < 1e-6, "l={l} {c:?} off by {off}, {p:?}");
+        }
+    }
+}
+
 #[test]
 fn a_datum_point_on_an_edge_end_follows_it() {
     let d = |l| {

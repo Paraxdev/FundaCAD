@@ -151,7 +151,7 @@ fn label_low(dir: &Path) -> Result<(), String> {
         }
     };
     unsafe { LocalFree(sd) };
-    done.map_err(|e| failed(&format!("labelling {} for the engine", dir.display()), e))
+    done.map_err(|e| failed(&format!("labeling {} for the engine", dir.display()), e))
 }
 
 fn lower_token() -> Result<(), String> {

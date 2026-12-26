@@ -2,7 +2,7 @@
 
 Steps can be dragged to a new place, switched off, or made conditional.
 
-<!-- shot: suppress-step | greyed step with right-click menu -->
+<!-- shot: suppress-step | grayed step with right-click menu -->
 
 ## Reorder
 
@@ -18,7 +18,7 @@ Suppress on a step's right-click menu turns it off without deleting it. It is a 
 2. An Active when row appears in its values, set to 1.
 3. Type an expression there, such as `thick > 2`.
 
-The step runs only while that value is not zero. A switched off step is greyed, and hovering it says why. Remove condition on the menu takes the row away.
+The step runs only while that value is not zero. A switched off step is grayed, and hovering it says why. Remove condition on the menu takes the row away.
 
 ## Re-pick face
 

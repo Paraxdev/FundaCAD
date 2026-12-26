@@ -53,10 +53,11 @@ impl Held {
 
 /// Top level keys the engine never reads, so an edit of only these has nothing to build. The materials and body paint
 /// are render only, as in FundaCAD 1, and an export reads them from the document it is sent.
-const UNBUILT_KEYS: [&str; 10] = [
+const UNBUILT_KEYS: [&str; 11] = [
     "environment",
     "referenceImages",
     "materials",
+    "materialsSet",
     "bodyMaterial",
     "faceMaterials",
     "facePrints",
@@ -157,6 +158,7 @@ mod tests {
         assert!(!builds_same(&a, &b));
         let mut m = a.clone();
         m.insert("materials".into(), json!([{"id": "m1", "color": "#ff0000", "metalness": 0.4}]));
+        m.insert("materialsSet".into(), json!(2));
         m.insert("bodyMaterial".into(), json!({"b1": "m1"}));
         m.insert("faceMaterials".into(), json!({"b1": {"0": "m1"}}));
         m.insert("bodyColors".into(), json!({"b1": 2}));

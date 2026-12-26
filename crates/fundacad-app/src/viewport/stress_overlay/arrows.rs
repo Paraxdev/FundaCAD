@@ -112,7 +112,7 @@ impl Viewport {
     /// World length of one view pixel at `at`, across the view.
     pub(super) fn stress_world_per_px(&self, at: Vec3) -> Option<f32> {
         let project = self.screen();
-        let right = self.camera.view().row(0).truncate().normalize_or_zero();
+        let right = self.win.camera.view().row(0).truncate().normalize_or_zero();
         let d = project(at + right)?.distance(project(at)?);
         (d > 1e-6).then(|| 1. / d)
     }

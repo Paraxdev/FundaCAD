@@ -46,6 +46,7 @@ pub struct Form {
     /// Fields whose start value is read from the view, in place of their default.
     from_view: Vec<(&'static str, View)>,
     pub reopens: bool,
+    stands_alone: bool,
     waits_for: Option<&'static str>,
     /// What OK says while the `waitsFor` list is empty, which it then refuses.
     waits_hint: Option<&'static str>,
@@ -59,6 +60,8 @@ struct Aim {
     pick: PickKind,
     optional: bool,
     many: bool,
+    /// Its `max` is 1.
+    one: bool,
     hint: Option<&'static str>,
 }
 
@@ -93,6 +96,9 @@ pub struct Meta {
     pub from_view: Vec<(String, View)>,
     /// History's Edit reopens a saved step in the tool, while the package's logic holds the view for the type.
     pub reopens: bool,
+    /// The feature is whole without any pick: it starts on an empty document and its tool asks for none. What is
+    /// picked already still goes into its optional targets.
+    pub stands_alone: bool,
     /// A repeated list that leaves a step waiting for its first item while it is empty.
     pub waits_for: Option<String>,
     /// A key into the package's locales, said by OK while the `waitsFor` list is empty.
@@ -126,6 +132,7 @@ pub fn parse(json: &str) -> Result<(ui_tree::Node, Meta), String> {
                 },
                 "addAtOnce" => meta.at_once = x.as_bool().ok_or("root.form.addAtOnce is not true or false")?,
                 "reopens" => meta.reopens = x.as_bool().ok_or("root.form.reopens is not true or false")?,
+                "standsAlone" => meta.stands_alone = x.as_bool().ok_or("root.form.standsAlone is not true or false")?,
                 "waitsFor" => match x.as_str() {
                     Some(f) if !f.is_empty() && f.len() <= 64 => meta.waits_for = Some(f.to_owned()),
                     _ => return Err("root.form.waitsFor is not a field name".into()),
@@ -189,7 +196,10 @@ impl Form {
         let mut out = Vec::new();
         for r in &self.repeats {
             let items = v.get(r.field).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-            for key in items.iter().filter_map(|i| i.get(&r.key)?.as_str()).filter(|k| ui_tree::plain(k)) {
+            for (at, item) in items.iter().enumerate() {
+                let Some(key) = item.get(&r.key).and_then(Value::as_str).filter(|k| ui_tree::plain(k)) else {
+                    continue;
+                };
                 for row in &r.rows {
                     let (Some(f), Node::Number { kind, .. } | Node::Slider { kind, .. }) = (row.field(), &row.kind)
                     else {
@@ -197,6 +207,7 @@ impl Form {
                     };
                     let mut args = row.label_args.clone();
                     args.push((r.key.clone(), key.to_owned()));
+                    args.push(("place".into(), (at + 1).to_string()));
                     let label = row.label.as_deref().map_or_else(String::new, |l| self.strings.fill(l, &args));
                     out.push((format!("{}.{key}.{f}", r.field), label, num_kind(*kind)));
                 }
@@ -330,7 +341,9 @@ impl Form {
                 .collect();
             let faces_picked = !faces.is_empty();
             if faces_picked {
-                feature.insert(field.into(), Value::Array(faces));
+                let one = self.stands_alone && self.aim(PickKind::Face).is_some_and(|a| a.one);
+                let value = if one { faces.into_iter().next().unwrap_or_default() } else { Value::Array(faces) };
+                feature.insert(field.into(), value);
             }
             if faces_picked || body.is_none() || body_field.is_none() {
                 need.push(Target { field, kind: PickKind::Face, many: true });
@@ -356,12 +369,18 @@ impl Form {
             }
             need.push(Target { field, kind: PickKind::Edge, many: true });
         }
+        if self.stands_alone {
+            need.clear();
+        }
         Start { feature: Value::Object(feature), need }
     }
 
-    /// Whether a tool start on this document can build at all: a form that picks on bodies needs one, unless its
-    /// bodies are optional and it builds from its own `waitsFor` items.
+    /// Whether a tool start on this document can build at all: a form that picks on bodies needs one, unless it stands
+    /// alone or its bodies are optional and it builds from its own `waitsFor` items.
     pub fn needs_body(&self) -> bool {
+        if self.stands_alone {
+            return false;
+        }
         self.targets.iter().any(|t| !t.optional) || (!self.targets.is_empty() && self.waits_for.is_none())
     }
 }
@@ -448,6 +467,7 @@ pub fn build(ty: &str, tree: ui_tree::Node, meta: Meta, strings: Strings) -> Res
                     pick: p,
                     optional: *min == Some(0.),
                     many: p == PickKind::Body && max.is_some_and(|m| m > 1.),
+                    one: *max == Some(1.),
                     hint: hint.as_deref().map(t),
                 });
                 let when_empty = empty.as_deref().map(t);
@@ -478,6 +498,9 @@ pub fn build(ty: &str, tree: ui_tree::Node, meta: Meta, strings: Strings) -> Res
     if picks.iter().any(|a| a.many) && picks.iter().any(|a| a.pick == PickKind::Face) {
         return Err(format!("ui/{ty}.json: a bodies target taking many bodies cannot sit beside a faces target"));
     }
+    if meta.stands_alone && picks.iter().any(|a| !a.optional) {
+        return Err(format!("ui/{ty}.json: form.standsAlone needs every target to have `min` 0"));
+    }
     let mut from_view = Vec::new();
     for (field, view) in meta.from_view {
         if !matches!(fields.get(&field).map(|n| &n.kind), Some(Node::Choice { .. })) {
@@ -505,6 +528,7 @@ pub fn build(ty: &str, tree: ui_tree::Node, meta: Meta, strings: Strings) -> Res
         at_once: meta.at_once,
         from_view,
         reopens: meta.reopens,
+        stands_alone: meta.stands_alone,
         waits_for,
         waits_hint,
         tool: Tool { id: ty, label: name, start: no_start },

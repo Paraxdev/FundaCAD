@@ -10,9 +10,12 @@ use serde_json::Value;
 /// Types a PLUGIN owns outright (docs/PLUGINS.md): unknown to the core schema, so not in `Feature::KNOWN`.
 /// An entry claims this build ships that plugin, worth failing on if it stops being true.
 const PLUGIN_TYPES: &[&str] = &[
+    "beltPulley",
     "counterboreBridge",
     "elephantFootChamfer",
+    "gear",
     "organic",
+    "printedBearing",
     "roofBridge",
     "sacrificialLayer",
     "teardropHole",
@@ -143,7 +146,7 @@ fn the_working_order_says_the_things_that_are_easy_to_get_wrong() {
     // Three facts that cost a build each to discover: Z is up, primitives are centred, body ids are not feature ids.
     let how = s::how_to();
     assert!(how.contains("Z is up"));
-    assert!(how.contains("CENTRED ON THE ORIGIN"));
+    assert!(how.contains("CENTERED ON THE ORIGIN"));
     assert!(how.contains("body1"));
 }
 
@@ -210,7 +213,7 @@ fn the_server_instructions_survive_a_host_that_keeps_2048_characters() {
         assert!(text.chars().count() <= 2048, "live={live}: {} characters", text.chars().count());
         for rule in [
             "Z is up",
-            "CENTRED ON THE ORIGIN",
+            "CENTERED ON THE ORIGIN",
             "`move`",
             "body1",
             "ABOVE",
@@ -236,7 +239,12 @@ fn a_type_quotes_a_shared_note_by_its_first_line_and_the_lines_naming_it() {
     assert!(!one.contains("bounding boxes"), "a line that only says boxes was kept for box: {one}");
     let extrude = s::schema_text(Some("extrude"));
     assert!(extrude.contains("On extrude and sweep `operation` is REQUIRED"), "{extrude}");
+    let rib = s::schema_text(Some("rib"));
+    for said in ["  kind:", "  thickness:", "  depth:", "  flip:", "  side:", "  body:", "  curves:"] {
+        assert!(rib.contains(said), "{said} is not in {rib}");
+    }
     let overview = s::schema_text(None);
+    assert!(overview.contains("rib"));
     assert!(overview.contains(operation) && overview.contains(s::common()["targets"].as_str().expect("shared")));
     assert!(one.len() < 1100, "schema box is {} bytes", one.len());
 }
@@ -255,7 +263,7 @@ fn the_tool_list_has_no_space_runs_no_empty_required_and_stays_small() {
             assert!(json.len() < 6300, "stress is {} bytes", json.len());
         }
     }
-    assert!(total < 46400, "tools/list is {total} bytes");
+    assert!(total < 46800, "tools/list is {total} bytes");
 }
 
 #[test]

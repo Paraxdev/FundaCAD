@@ -20,9 +20,9 @@ use crate::selection::{Filter, Pick, PickKind, Selection};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
 use crate::ui::{chip, text};
-use crate::viewport::{GizmoGrab, Viewport};
+use crate::viewport::{GizmoGrab, MechanismMade, PointsPicked, Viewport};
 
-pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
+pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx: &mut App) {
     for tool in tools::TOOLS.iter().filter(|t| !tools::HELD.contains(&t.id)) {
         let v = viewport.clone();
         register(cx, tool.id, Label::Key(tool.label), Group::Tools, move |_, cx| start(&v, tool, cx));
@@ -36,16 +36,23 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         });
     }
     let v = viewport.clone();
+    register(cx, "selmode", Label::Command("command.selmode"), Group::Edit, move |_, cx| {
+        v.update(cx, |v, cx| v.set_filter(v.filter().next(), cx))
+    });
+    let v = viewport.clone();
+    let steps = shell.clone();
     cx.intercept_keystrokes(move |e, window, cx| {
         let k = &e.keystroke;
+        if steps.update(cx, |s, cx| s.step_take_key(k, e.is_held, window, cx)).unwrap_or(false) {
+            return cx.stop_propagation();
+        }
         let m = k.modifiers;
         // Shift = types + on most layouts.
         let key = if m.shift && (k.key == "=" || k.key_char.as_deref() == Some("+")) { "+" } else { k.key.as_str() };
         let held = m.control || m.alt || m.platform || m.function || (m.shift && key != "+");
-        if held || typed_elsewhere(&window.context_stack()) {
-            return;
-        }
-        if v.update(cx, |v, cx| tool_key(v, key, cx)) {
+        let typing = typed_elsewhere(&window.context_stack());
+        let taken = !held && !typing && v.update(cx, |v, cx| tool_key(v, key, cx));
+        if taken || steps.update(cx, |s, cx| s.step_key(k, typing, window, cx)).unwrap_or(false) {
             cx.stop_propagation();
         }
     })
@@ -53,6 +60,12 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     cx.subscribe(viewport, |v, grab: &GizmoGrab, cx| {
         start_from_gizmo(&v, cx);
         v.update(cx, |v, cx| v.grab_gizmo(grab, cx));
+    })
+    .detach();
+    cx.subscribe(viewport, |v, done: &PointsPicked, cx| points_picked(&v, done, cx)).detach();
+    cx.subscribe(viewport, |v, made: &MechanismMade, cx| {
+        COMMITTING.set(Some(made.0.clone()));
+        v.update(cx, |_, cx| cx.notify());
     })
     .detach();
     let v = viewport.clone();
@@ -74,16 +87,23 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         if !free || super::render_dock::escape_picture(&v, cx) {
             return;
         }
-        v.update(cx, |v, cx| match v.inspecting().card.is_some() {
-            true => v.open_card(None, cx),
-            false => v.clear_selection(cx),
-        })
+        let card = v.update(cx, |v, cx| {
+            let card = v.inspecting().card.is_some();
+            match card {
+                true => v.open_card(None, cx),
+                false => v.clear_selection(cx),
+            }
+            card
+        });
+        if !card {
+            let _ = shell.update(cx, |s, cx| s.clear_picked(cx));
+        }
     });
 }
 
-/// A field being typed in, or a dialog, menu or palette on top, keeps its keys from the running tool.
+/// A field being typed in, or Home, a dialog, menu or palette on top, keeps its keys from the running tool.
 pub(super) fn typed_elsewhere(stack: &[KeyContext]) -> bool {
-    stack.iter().any(|c| c.contains("Input") || c.contains(crate::commands::MODAL))
+    stack.iter().any(|c| ["Input", crate::commands::MODAL, crate::home::CONTEXT].iter().any(|k| c.contains(k)))
 }
 
 /// A key the running tool answers, kept from the key table: [ ] - + and up and down for a pattern's count, X for a
@@ -91,6 +111,9 @@ pub(super) fn typed_elsewhere(stack: &[KeyContext]) -> bool {
 pub(super) fn tool_key(v: &mut Viewport, key: &str, cx: &mut Context<Viewport>) -> bool {
     if v.mirroring() {
         return v.mirror_key(key, cx);
+    }
+    if v.mechanism_picking() {
+        return v.mechanism_key(key, cx);
     }
     let Some(id) = v.running().map(|r| r.feature.clone()) else { return false };
     let Some(f) = v.doc().and_then(|d| tools::feature(d, &id)).cloned() else { return false };
@@ -162,7 +185,7 @@ pub(crate) fn ambient_step(running: Option<(&str, bool)>, tool: &str) -> Step {
 }
 
 /// Claims or commits an ambient run ahead of a tool start or an Items selection.
-fn settle_ambient(viewport: &Entity<Viewport>, tool: Option<&str>, cx: &mut App) -> Step {
+pub(super) fn settle_ambient(viewport: &Entity<Viewport>, tool: Option<&str>, cx: &mut App) -> Step {
     let step = {
         let v = viewport.read(cx);
         let running = v.running().map(|r| {
@@ -184,7 +207,27 @@ pub(crate) fn done_at_once(boolean: bool, at_once: bool, start: &tools::Start) -
     (boolean || at_once) && start.arm().is_none()
 }
 
+/// The point tools' start once the last point is clicked, the selection no longer mattering.
+fn points_picked(viewport: &Entity<Viewport>, done: &PointsPicked, cx: &mut App) {
+    let Some(tool) = tools::tool(done.tool) else { return };
+    match tools::from_points(done.tool, &done.spots) {
+        Ok(start) => begin_with(viewport, tool, Some(start), false, false, cx),
+        Err(why) => toast(cx, why),
+    }
+}
+
 fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool, keep_selection: bool, cx: &mut App) {
+    begin_with(viewport, tool, None, at_once, keep_selection, cx)
+}
+
+fn begin_with(
+    viewport: &Entity<Viewport>,
+    tool: &'static tools::Tool,
+    ready: Option<tools::Start>,
+    at_once: bool,
+    keep_selection: bool,
+    cx: &mut App,
+) {
     if settle_ambient(viewport, Some(tool.id), cx) == Step::Claim {
         return;
     }
@@ -205,15 +248,35 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
     let v = viewport.read(cx);
     let Some(doc) = v.doc() else { return toast(cx, i18n::t("tool.openDocumentFirst")) };
     let boolean = tool.id.starts_with("boolean-");
-    if boolean && v.body_count() < 2 {
+    let joins = matches!(tool.id, "joint" | "mechanism");
+    if joins && v.body_count() == 0 {
+        return toast(cx, i18n::t("tool.needBody"));
+    }
+    if (boolean || joins) && v.body_count() < 2 {
         return toast(cx, tr!("tool.boolean.needTwo", tool = i18n::t(tool.label)));
+    }
+    if tool.id == "mechanism" {
+        if let Err(why) = viewport.update(cx, |v, cx| v.start_mechanism(cx)) {
+            toast(cx, why);
+        }
+        return;
     }
     if let Some(why) = tools::whole::refusal(tool.id, v.body_count()) {
         return toast(cx, i18n::t(why));
     }
     let at_once = at_once || tools::whole::adds_at_once(tool.id);
     let sel = plane_picks(tool.id, v.selection(), |p| v.flat_face(p));
-    let (id, start) = match tools::started(tool, doc, &sel) {
+    if let Some(need) = ready.is_none().then(|| tools::points_needed(tool.id, &sel)).flatten() {
+        if let Err(why) = viewport.update(cx, |v, cx| v.start_point_pick(tool.id, need, cx)) {
+            toast(cx, why);
+        }
+        return;
+    }
+    let started = match ready {
+        Some(start) => Ok(tools::stamped(doc, start)),
+        None => tools::started(tool, doc, &sel),
+    };
+    let (id, start) = match started {
         Ok(s) => s,
         Err(why) => return toast(cx, why),
     };
@@ -226,6 +289,7 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
     let _ = tools::insert(&mut shown, start.feature.clone());
     let label = tr!("step.label.add", step = crate::timeline::labels::name_of(&shown, &id));
     let feature = start.feature.clone();
+    let pushes = feature["type"] == "press-pull";
     let offered = tools::offer(tool.id, &sel);
     let begun = viewport.update(cx, |v, cx| {
         let need = start.need.clone();
@@ -241,7 +305,7 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
             cx,
         )?;
         if !keep_selection {
-            v.clear_selection(cx);
+            v.lend_selection(cx);
         }
         if at_once {
             COMMITTING.set(Some(id.clone()));
@@ -257,8 +321,12 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
         }
         Ok::<(), String>(())
     });
-    if let Err(why) = begun {
-        toast(cx, why);
+    match begun {
+        Err(why) => toast(cx, why),
+        Ok(()) if pushes && tools::build::leaves_faces_out(&sel) => {
+            viewport.update(cx, |v, cx| v.say(i18n::t("tool.pressPull.leftOut"), cx))
+        }
+        Ok(()) => {}
     }
 }
 
@@ -288,6 +356,10 @@ fn target_of(field: &'static str, kind: model::TargetKind) -> Target {
 
 pub(super) fn prompt(arm: &Target) -> String {
     tr!("tool.target.click", many = if arm.many { "yes" } else { "no" }, kind = tools::run::noun(arm.kind, false))
+}
+
+pub(super) fn forget_committing() {
+    COMMITTING.set(None);
 }
 
 impl Shell {
@@ -336,6 +408,12 @@ impl Shell {
     pub(super) fn picks_from_items(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.source.as_ref() else { return };
         let picks = item_picks(doc, &self.items.selection.keys);
+        if self.viewport.update(cx, |v, cx| v.section_take_row(picks.last(), cx)) {
+            return;
+        }
+        if self.viewport.update(cx, |v, cx| v.mechanism_take_row(picks.last(), cx)) {
+            return;
+        }
         settle_ambient(&self.viewport, None, cx);
         self.viewport.update(cx, |v, cx| {
             if v.running().is_none() {
@@ -365,6 +443,7 @@ impl Shell {
             .px(px(S_2))
             .py(px(S_1))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .border_1()
             .border_color(if on { t.accent } else { t.line })
             .when(on, |d| d.bg(t.accent_wash))
@@ -379,6 +458,9 @@ impl Shell {
         if let Some(view) = v.mirror_view() {
             return Some(self.mirror_panel(t, view, cx));
         }
+        if let Some(m) = v.mechanism_view() {
+            return Some(self.mechanism_panel(t, m, cx));
+        }
         if let Some(m) = v.blend_members() {
             return (!m.resolved.is_empty()).then(|| self.blend_panel(t, m, cx));
         }
@@ -391,8 +473,9 @@ impl Shell {
         let missing = v.doc().and_then(|d| s.missing(d));
         let (listed, has) = (v.target_rows(), v.holds_targets());
         let rows = self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
-        let rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
-        let button = |label: &'static str, primary: bool| {
+        let centre = rows.iter().position(super::hole_offset::ends);
+        let mut rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
+        let button = |label: &'static str, glyph: Option<&'static str>, primary: bool| {
             let (rest, lit) = match primary {
                 true => (t.accent, t.accent_hot),
                 false => (t.field_bg, crate::motion::layer(t.hover_wash, t.field_bg)),
@@ -403,16 +486,26 @@ impl Shell {
                 .px(px(S_3))
                 .flex()
                 .items_center()
+                .gap(px(S_1))
                 .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .font_weight(W_SEMIBOLD)
                 .cursor_pointer()
                 .map(|d| match primary {
                     true => d.text_color(t.on_accent),
                     false => d.border_1().border_color(t.control_edge).text_color(t.text),
                 })
+                .children(glyph.map(|g| crate::ui::icon(g, 14., if primary { t.on_accent } else { t.text })))
                 .child(i18n::t(label));
             hover_bg(ElementId::Name(format!("tool-bg:{label}").into()), el, rest, lit)
         };
+        if let Some(i) = centre {
+            let el = button("field.option.centre", Some("faceCenter"), false)
+                .debug_selector(|| "hole-centre".into())
+                .tooltip(crate::ui::tooltip::text(i18n::t("tool.hole.centre")))
+                .on_click(cx.listener(|this, _, window, cx| this.centre_hole(window, cx)));
+            rows.insert(i + 1, div().flex().justify_end().child(el).into_any_element());
+        }
         let head = div()
             .flex()
             .items_center()
@@ -426,7 +519,7 @@ impl Shell {
                 div().flex_none().flex().items_center().gap(px(S_1)).child(self.clear_all(t, has, cx)).when(
                     a.many,
                     |d| {
-                        d.child(button("common.done", false).on_click(cx.listener(|this, _, _, cx| {
+                        d.child(button("common.done", Some("check"), false).on_click(cx.listener(|this, _, _, cx| {
                             this.viewport.update(cx, |v, cx| v.set_arm(None, cx));
                         })))
                     },
@@ -442,14 +535,14 @@ impl Shell {
             .flex()
             .justify_end()
             .gap(px(S_2))
-            .child(button("common.cancel", false).on_click(cx.listener(|this, _, _, cx| {
+            .child(button("common.cancel", None, false).on_click(cx.listener(|this, _, _, cx| {
                 this.viewport.update(cx, |v, cx| v.finish(false, cx));
             })))
-            .child(button("common.ok", true).when(missing.is_some(), |d| d.opacity(0.5)).on_click(cx.listener(
-                |this, _, _, cx| {
+            .child(button("common.ok", Some("check"), true).when(missing.is_some(), |d| d.opacity(0.5)).on_click(
+                cx.listener(|this, _, _, cx| {
                     this.viewport.update(cx, |v, cx| v.finish(true, cx));
-                },
-            )));
+                }),
+            ));
         // FundaCAD 1's .tgt-panel: parked under Items, not beside the view controls, its height capped so the
         // rows scroll and Items gives way rather than the card.
         let cap = (window.viewport_size().height * 0.46).min(px(360.));

@@ -79,7 +79,7 @@ impl Viewport {
         color: Hsla,
         window: &mut Window,
     ) {
-        if self.display.view_mode == super::display::ViewMode::Pathtraced {
+        if self.win.display.view_mode == super::display::ViewMode::Pathtraced {
             return;
         }
         let at = |v: Vec2| point(bounds.origin.x + px(v.x), bounds.origin.y + px(v.y));

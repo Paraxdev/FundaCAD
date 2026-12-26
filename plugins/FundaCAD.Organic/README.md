@@ -21,16 +21,17 @@ With "Link new nodes" on, each new node extends the chain from the picked one,
 so a limb is drawn by clicking along it. The picked node shows its size next to
 it, and a dashed frame around all the nodes keeps the whole shape in view.
 
-Every position, radius and turn is a row of the feature (`n3 Radius X`), so any
-of them can be bound to a parameter from the properties panel. A binding names
-the node by its id, never by its place in the list. A blend above 0 rounds the
+Every position, radius and turn is a row of the feature (`Node 3 Radius X`), so
+any of them can be bound to a parameter from the properties panel. A node is
+called by its place in the list; a binding follows the node itself, so it stays
+right when an earlier node is removed. A blend above 0 rounds the
 junctions where limbs meet; when the kernel cannot round one, the body is kept
 as it is and the feature says so.
 
 ## How the shape is made
 
 A limb is a single smooth loft through an ellipse at every node, each normal to
-the spine through the node centres and cut from that node's own ellipsoid, with
+the spine through the node centers and cut from that node's own ellipsoid, with
 sections placed between nodes so the surface follows the spine. The caps are
 further sections of the end nodes' ellipsoids closing to a point, so tube and
 cap are one surface with no seam. A lone node is its ellipsoid.

@@ -24,7 +24,7 @@ The image scales about the first point, so that point stays put. To set a size w
 
 | Field | What it does |
 | --- | --- |
-| Width | the size, about the centre; the Height follows the picture |
+| Width | the size, about the center; the Height follows the picture |
 | Angle | turns the image on its plane, in degrees |
 | Opacity | how much of the model and the grid shows through |
 | Flip X, Y | mirrors a photo taken from the other side |

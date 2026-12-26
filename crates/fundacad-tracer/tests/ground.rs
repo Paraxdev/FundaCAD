@@ -222,7 +222,8 @@ fn a_low_light_shadow_fades_before_the_catcher_edge() {
             64,
         );
         let at = |p: [f32; 3]| img[pixel(p)][1] / BG;
-        let (shadow, rim, outside) = (at([0.0, 1.2, 0.0]), at([0.0, 1.58, 0.0]), at([0.0, 1.65, 0.0]));
+        // The last probe's pixel is 3 px past the catcher edge, where no jittered sample reaches the plane.
+        let (shadow, rim, outside) = (at([0.0, 1.2, 0.0]), at([0.0, 1.58, 0.0]), at([0.0, 1.9, 0.0]));
         eprintln!("{:?}: low light shadow {shadow} at the rim {rim} past it {outside}", t.path());
         assert!(shadow < 0.8, "{:?}: no long shadow, {shadow}", t.path());
         assert!(rim > 0.95, "{:?}: the shadow ends in a seam at the edge, {rim} inside it", t.path());
@@ -254,6 +255,56 @@ fn a_grazing_sun_is_not_lit_by_giving_up() {
         eprintln!("{:?}: grazing sun shadow {shadow}", t.path());
         // The sky's share of the light on an up face is about 0.15 and the wall takes some of it.
         assert!(shadow < 0.22, "{:?}: the sun shadow reads {shadow}, given up draws count as lit", t.path());
+    }
+}
+
+#[test]
+fn a_box_reaching_below_the_plane_shows_all_of_itself() {
+    // Points on the faces the camera sees, all under the plane, some past its near edge.
+    let seen = |z: f32| [[0.1, 1.0, z], [-0.7, 1.0, z - 0.3], [-1.0, 0.4, z], [-1.0, -0.6, z - 0.3]];
+    for mut t in tracers() {
+        for (at, z) in [([0.0, 0.0, 0.3], -0.2), ([0.0, 0.0, -1.4], -0.9)] {
+            let with = render(&mut t, page_look(CATCHER), at, 256);
+            let open = render(&mut t, page_look(""), at, 256);
+            for p in seen(z) {
+                let (a, b) = (around(&with, p), around(&open, p));
+                assert!((a - b).abs() < 0.03, "{:?}: box at {at:?} reads {a} at {p:?}, {b} with no plane", t.path());
+            }
+        }
+        let with = render(&mut t, page_look(CATCHER), [0.0, 0.0, 0.3], 64);
+        let shade = with[pixel([0.0, 1.15, 0.0])][1] / BG;
+        assert!(shade < 0.8, "{:?}: the plane keeps its shadow round the box, {shade}", t.path());
+    }
+}
+
+#[test]
+fn a_clear_body_flush_with_the_plane_shows_it_as_one_a_hair_above_does() {
+    let clear = PageMaterial { opacity: Some(0.0), ..common::matte([0.8; 3]) };
+    for mut t in tracers() {
+        let solid = common::place("b0", "box", 1.0, [0.0, -0.3, 1.0], common::matte([0.8; 3]));
+        let mut shots = Vec::new();
+        for lift in [0.01, 0.0] {
+            let over = common::place("b1", "box", 0.5, [0.2, 1.3, 0.5 + lift], clear.clone());
+            t.resize(W, H);
+            t.set_look(page_look(CATCHER));
+            for key in t.set_bodies(vec![solid.clone(), over]) {
+                t.add_mesh(&key, common::cuboid(1.0, 1.0, 1.0));
+            }
+            t.apply();
+            t.set_camera(CAMERA);
+            t.set_cap(256);
+            t.render_samples(256);
+            shots.push(t.read_hdr());
+        }
+        for p in [[0.0, 0.95, 0.0], [0.3, 1.1, 0.0], [0.1, 1.5, 0.0]] {
+            let (a, b) = (around(&shots[1], p), around(&shots[0], p));
+            assert!(
+                (a - b).abs() < 0.03,
+                "{:?}: {a} through the flush box at {p:?}, {b} through the lifted one",
+                t.path()
+            );
+        }
+        assert!(around(&shots[0], [0.0, 0.95, 0.0]) < 0.8, "{:?}: no shadow there to keep", t.path());
     }
 }
 

@@ -16,7 +16,7 @@ it sees the reshaped hole and an export carries it.
 | Elephant-Foot Chamfer | chamfers the outer edges of the lowest face opposite the build direction, to cancel first-layer squish | the body, or its bottom face |
 | Vertical Edge Fillet | fillets every edge of a body that runs parallel to the build direction, optionally convex edges only | the body |
 | Bed Fit Check | a toast, not a feature: reports whether the model's bounding box fits a printer bed and, if not, the scale that would make it fit | (no pick, uses the built model) |
-| Printability | a panel, not a feature: runs the engine's printability check with the nozzle, layer, overhang angle, gap and bridge limits and which way is up set in the panel, lists overhangs, thin walls and floors, gaps that would fuse, long bridges and open shells by body, and tints their faces one colour per kind; hovering a line picks out its face, clicking it turns the view to it | the selected bodies, or every body when none is selected |
+| Printability | a panel, not a feature: runs the engine's printability check with the nozzle, layer, overhang angle, gap and bridge limits and which way is up set in the panel, lists overhangs, thin walls and floors, gaps that would fuse, long bridges and open shells by body, and tints their faces one color per kind; hovering a line picks out its face, clicking it turns the view to it | the selected bodies, or every body when none is selected |
 
 All ten live in the PRINT ribbon group. The first six are offered when faces
 are selected; the chamfer and fillet act on the selected bodies, or the active

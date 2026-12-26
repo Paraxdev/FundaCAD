@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use fundacad_core::qos;
 use fundacad_tracer::{PageMaterial, Quality, Tracer};
 use image::Frame;
 
 use super::{codec, key, store};
-use crate::viewport::trace::prefs::TracerPref;
 use crate::viewport::trace::{studio_ball, worker::create};
 
 pub const SLICE: Duration = Duration::from_millis(4);
@@ -127,6 +127,7 @@ struct Worker {
 }
 
 fn run(rx: Receiver<Vec<(String, PageMaterial)>>, out: async_channel::Sender<Out>) {
+    qos::set(qos::Class::Background);
     let mut w = Worker {
         rx,
         out,
@@ -195,7 +196,7 @@ impl Worker {
         if self.tracer.is_none() {
             // Only on a GPU whatever the choice: a preview on the software adapter outlasts PREVIEW_LIMIT, and its
             // compile would race the viewport's.
-            match create(CREATE_LIMIT, TracerPref::Gpu) {
+            match create(CREATE_LIMIT) {
                 Ok(t) => self.tracer = Some(t),
                 Err(e) => {
                     log::info!("previews: no tracer, {e}");
@@ -228,12 +229,13 @@ impl Worker {
     // Traced in short slices with rests between, and given up when the newest list no longer wants it.
     fn trace(&mut self, k: &str, m: PageMaterial) -> Rendered {
         let started = Instant::now();
+        let (w, h) = key::size(k);
         let t = self.tracer.as_mut().expect("made in render");
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            studio_ball::stage(t, m);
+            studio_ball::stage(t, m, (w, h));
             t.set_bloom(None);
             t.set_denoise(Quality::Standard);
-            t.begin_picture(studio_ball::SIDE, studio_ball::SIDE, studio_ball::SAMPLES, Quality::Standard)
+            t.begin_picture(w, h, studio_ball::SAMPLES, Quality::Standard)
         }));
         let mut p = match run {
             Ok(Ok(p)) => p,
@@ -274,8 +276,8 @@ impl Worker {
     }
 
     fn land(&mut self, k: String, rgba: &[u8]) {
-        let side = studio_ball::SIDE;
-        let bytes = match codec::encode(rgba, side, side) {
+        let (w, h) = key::size(&k);
+        let bytes = match codec::encode(rgba, w, h) {
             Ok(b) => b,
             Err(e) => {
                 log::warn!("previews: {k} not encoded, {e}");

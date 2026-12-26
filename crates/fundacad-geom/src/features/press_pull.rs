@@ -30,8 +30,8 @@ use crate::select::Resolver;
 
 const CANT_OFFSET: &str = "can't offset this face by that amount";
 const RAN_PAST: &str = "that offset ran past what this surface can hold, try a smaller amount";
-const SWEEP_REFUSAL: &str = "can't press/pull this face, it is freeform and wraps around, so there is no one direction to push it in. Try a neighbouring face instead.";
-const SWEEP_INVALID: &str = "can't press/pull this face, pushed straight out along its normal it leaves no valid solid. Try a smaller distance or a neighbouring face instead.";
+const SWEEP_REFUSAL: &str = "can't press/pull this face, it is freeform and wraps around, so there is no one direction to push it in. Try a neighboring face instead.";
+const SWEEP_INVALID: &str = "can't press/pull this face, pushed straight out along its normal it leaves no valid solid. Try a smaller distance or a neighboring face instead.";
 
 fn v3(a: [f64; 3]) -> DVec3 {
     dvec3(a[0], a[1], a[2])
@@ -160,9 +160,34 @@ fn slab_face(slab: &Shape, face: &Shape, dir: DVec3, along: f64) -> Option<Shape
         .find(|f| normal(f).dot(dir) > 0.999 && ((centre(f) - origin).dot(dir) - along).abs() < 0.5 * along)
 }
 
+/// How far around a pushed face the first step keeps the body.
+const NEAR_FACE: f64 = 2.0;
+
+/// Offsetting a whole body with this many freeform faces takes half a minute, as long when it fails.
+const MANY_FREEFORM: usize = 8;
+
+fn many_freeform(part: &Shape) -> bool {
+    let free = |f: &Shape| matches!(surface_type(f), Some(SurfaceType::BezierSurface | SurfaceType::BSplineSurface));
+    faces_of(part).into_iter().filter(free).count() >= MANY_FREEFORM
+}
+
+/// The body around `face`, and `face` on it. Cutting a body down can change what the kernel makes of the faces
+/// beside `face`, so this is only for the bodies too slow to offset whole.
+fn near_face(part: &Shape, face: &Shape) -> Option<(Shape, Shape)> {
+    let b = kernel::bbox(face)?;
+    let around = Shape::box_from_corners(dvec3(b[0], b[1], b[2]) - NEAR_FACE, dvec3(b[3], b[4], b[5]) + NEAR_FACE);
+    let piece = kernel::unwrap_compound(&kernel::boolean_op(part, &[&around], BoolKind::Common).ok()?);
+    if kernel::count(&piece, Kind::Solid) != 1 || !valid(&piece) {
+        return None;
+    }
+    // Note: by identity only, the face around a narrow groove has the same centre and normal as the pad inside it.
+    let same = faces_of(&piece).into_iter().find(|f| f.is_same(face))?;
+    Some((piece, same))
+}
+
 /// A flat face moved along its normal with each neighbour carried along its own surface to meet it, so a slope
 /// stays a slope. Offsetting in the body fails once it hits another part, so only a short first step is offset
-/// there and its slab is pushed on alone, then merged. None when the face cannot follow its neighbours at all.
+/// near the face and its slab is pushed on alone, then merged. None when the face cannot follow its neighbours at all.
 fn follow_neighbours(part: &Shape, face: &Shape, d: f64) -> FResult<Option<Shape>> {
     // A round running into the face tangentially has no slope to carry on, so
     // the face sinks or rises inside it as a straight recess or boss.
@@ -172,14 +197,25 @@ fn follow_neighbours(part: &Shape, face: &Shape, d: f64) -> FResult<Option<Shape
     if smooth {
         return Ok(None);
     }
+    if let Some((piece, on_piece)) = many_freeform(part).then(|| near_face(part, face)).flatten() {
+        // The whole body has the last word on whether a push closes in.
+        if let Ok(out) = follow_from(part, face, &piece, &on_piece, d) {
+            return Ok(out);
+        }
+    }
+    follow_from(part, face, part, face, d)
+}
+
+/// `follow_neighbours` with the first step taken on `base`, which holds `on_base`, the same face as `face`.
+fn follow_from(part: &Shape, face: &Shape, base: &Shape, on_base: &Shape, d: f64) -> FResult<Option<Shape>> {
     let step = FIRST_STEP.min(0.5 * d.abs());
-    let Ok(stepped) = offset_faces(part, &[(face.clone(), step.copysign(d))]) else {
+    let Ok(stepped) = offset_faces(base, &[(on_base.clone(), step.copysign(d))]) else {
         return Ok(None);
     };
     let slab = if d > 0.0 {
-        kernel::boolean_op(&stepped, &[part], BoolKind::Cut)
+        kernel::boolean_op(&stepped, &[base], BoolKind::Cut)
     } else {
-        kernel::boolean_op(part, &[&stepped], BoolKind::Cut)
+        kernel::boolean_op(base, &[&stepped], BoolKind::Cut)
     };
     let Ok(slab) = slab.map(|s| kernel::unwrap_compound(&s)) else {
         return Ok(None);
@@ -266,6 +302,45 @@ fn built(r: Resize) -> FResult<Shape> {
         Resize::Refused(f) => Err(f),
         Resize::Failed => Err(resize::resize_invalid()),
     }
+}
+
+fn apart(a: &Shape, b: &Shape) -> bool {
+    let (Some(a), Some(b)) = (kernel::coarse_bbox(a), kernel::coarse_bbox(b)) else { return false };
+    (0..3).any(|i| a[i + 3] + 1e-6 < b[i] || b[i + 3] + 1e-6 < a[i])
+}
+
+/// `resize` run on the one piece of `part` that holds `faces`, since a resize counts solids to tell whether it cut
+/// the body apart. A piece that grows into others joins them.
+fn in_piece(
+    part: &Shape,
+    faces: &[Shape],
+    grow: bool,
+    resize: impl FnOnce(&Shape) -> FResult<Shape>,
+) -> FResult<Shape> {
+    let mut pieces = kernel::subshapes(part, Kind::Solid);
+    let holds = |s: &Shape| {
+        let own = faces_of(s);
+        faces.iter().all(|f| own.iter().any(|o| o.is_same(f)))
+    };
+    // Loose faces beside the solids would be lost, such a body is resized whole.
+    let whole = pieces.len() < 2 || kernel::count(&kernel::compound(&pieces), Kind::Face) != faces_of(part).len();
+    let Some(at) = (!whole).then(|| pieces.iter().position(holds)).flatten() else { return resize(part) };
+    let mut out = resize(&pieces[at])?;
+    if grow {
+        pieces.remove(at);
+        let (rest, met): (Vec<_>, Vec<_>) = pieces.into_iter().partition(|p| apart(&out, p));
+        pieces = rest;
+        if !met.is_empty() {
+            out = kernel::boolean_op(&out, &met.iter().collect::<Vec<_>>(), BoolKind::Fuse)?;
+            if !valid(&out) {
+                return Err(resize::resize_invalid());
+            }
+        }
+        pieces.insert(at.min(pieces.len()), out);
+    } else {
+        pieces[at] = out;
+    }
+    Ok(kernel::compound(&pieces.iter().flat_map(|p| kernel::subshapes(p, Kind::Solid)).collect::<Vec<_>>()))
 }
 
 /// A cylinder, cone, sphere or torus face resized about its own axis or centre. Where that cannot be built, a face
@@ -376,7 +451,7 @@ fn press_pull_shape(
         return fused(part, &prism, dd > 0.0);
     }
     if offsettable_curved(t) {
-        return resize_round(part, face, d, follow);
+        return in_piece(part, std::slice::from_ref(face), d > 0.0, |p| resize_round(p, face, d, follow));
     }
     if let Some(out) = regrow::regrow(part, face, d, body) {
         return out;
@@ -523,7 +598,7 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
             skip = taken;
         }
         for run in runs {
-            let out = built(resize::resize(&act_shape, &run, dist, follow))?;
+            let out = in_piece(&act_shape, &run, dist > 0.0, |p| built(resize::resize(p, &run, dist, follow)))?;
             if !warned && dist < 0.0 && broke_through(&act_shape, &out, &kernel::compound(&run)) {
                 warned = true;
                 let name = ctx.bodies[act].name.clone();
@@ -819,7 +894,7 @@ pub fn offset_face(ctx: &mut Ctx, f: &OffsetFace) -> FResult {
             at += p.len();
         }
         for run in runs {
-            let out = built(resize::resize(&shape, &run, d, follow))?;
+            let out = in_piece(&shape, &run, d > 0.0, |p| built(resize::resize(p, &run, d, follow)))?;
             if !warned && d < 0.0 && broke_through(&shape, &out, &kernel::compound(&run)) {
                 warned = true;
             }
@@ -850,4 +925,37 @@ pub fn offset_face(ctx: &mut Ctx, f: &OffsetFace) -> FResult {
     }
     ctx.set_shape(act, shape);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_step_keeps_only_the_body_around_the_face() {
+        let bar = Shape::box_from_corners(dvec3(0.0, 0.0, 0.0), dvec3(100.0, 10.0, 10.0));
+        let end = faces_of(&bar).into_iter().find(|f| normal(f).x > 0.9).expect("the far end");
+        let (piece, on) = near_face(&bar, &end).expect("a piece around the face");
+        assert!((kernel::volume(&piece) - NEAR_FACE * 100.0).abs() < 1e-6);
+        assert!(centre(&on).distance(centre(&end)) < 1e-9);
+        assert!(!many_freeform(&bar));
+    }
+
+    #[test]
+    fn a_pad_inside_a_narrow_groove_is_not_taken_for_the_face_around_it() {
+        let disc = Shape::cylinder_radius_height(19.0, 10.0);
+        let at = dvec3(0.0, 0.0, 9.0);
+        let wide = Shape::cylinder(at, 4.0, DVec3::Z, 2.0);
+        let narrow = Shape::cylinder(at, 3.0, DVec3::Z, 2.0);
+        let ring = kernel::boolean_op(&wide, &[&narrow], BoolKind::Cut).expect("a ring");
+        let part = kernel::unwrap_compound(&kernel::boolean_op(&disc, &[&ring], BoolKind::Cut).expect("a groove"));
+        let top = |f: &Shape| normal(f).z > 0.9 && (centre(f).z - 10.0).abs() < 1e-6;
+        let pad = faces_of(&part)
+            .into_iter()
+            .filter(top)
+            .min_by(|a, b| kernel::bbox(a).map_or(0.0, |x| x[3]).total_cmp(&kernel::bbox(b).map_or(0.0, |x| x[3])))
+            .expect("the pad");
+        let (_, on) = near_face(&part, &pad).expect("a piece around the pad");
+        assert!(on.is_same(&pad));
+    }
 }

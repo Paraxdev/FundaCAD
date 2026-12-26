@@ -20,7 +20,49 @@ pub enum Kind {
 #[derive(Clone)]
 pub struct ToastAction {
     pub label: SharedString,
+    pub icon: &'static str,
     pub run: Rc<dyn Fn(&mut Window, &mut App)>,
+}
+
+pub const NOTICE_TIME_KEY: &str = "a11y.noticeTime";
+const LONGER: u32 = 3;
+
+/// How long a toast or the title bar notice stays, FundaCAD 1's ui/noticeTime.ts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NoticeTime {
+    #[default]
+    Normal,
+    Longer,
+    UntilDismissed,
+}
+
+impl NoticeTime {
+    pub const ALL: [NoticeTime; 3] = [NoticeTime::Normal, NoticeTime::Longer, NoticeTime::UntilDismissed];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            NoticeTime::Normal => "normal",
+            NoticeTime::Longer => "longer",
+            NoticeTime::UntilDismissed => "until-dismissed",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.id() == id)
+    }
+
+    pub fn saved() -> Self {
+        crate::settings::read::<String>(NOTICE_TIME_KEY).and_then(|id| Self::parse(&id)).unwrap_or_default()
+    }
+
+    /// `normal` as chosen, None for no timer.
+    pub fn stretch(self, normal: Duration) -> Option<Duration> {
+        match self {
+            NoticeTime::Normal => Some(normal),
+            NoticeTime::Longer => Some(normal * LONGER),
+            NoticeTime::UntilDismissed => None,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -28,41 +70,48 @@ pub struct Toast {
     pub message: SharedString,
     pub kind: Kind,
     pub action: Option<ToastAction>,
+    /// A time of its own, which only ever lengthens the kind's.
+    pub own: Option<Duration>,
 }
 
 impl Toast {
     pub fn info(message: impl Into<SharedString>) -> Self {
-        Self { message: message.into(), kind: Kind::Info, action: None }
+        Self { message: message.into(), kind: Kind::Info, action: None, own: None }
     }
 
     pub fn warning(message: impl Into<SharedString>) -> Self {
-        Self { message: message.into(), kind: Kind::Warning, action: None }
+        Self { message: message.into(), kind: Kind::Warning, action: None, own: None }
     }
 
     pub fn error(message: impl Into<SharedString>) -> Self {
-        Self { message: message.into(), kind: Kind::Error, action: None }
+        Self { message: message.into(), kind: Kind::Error, action: None, own: None }
     }
 
     /// A button, such as Undo, that runs `run` and closes the toast.
     pub fn with_action(
         mut self,
+        icon: &'static str,
         label: impl Into<SharedString>,
         run: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
-        self.action = Some(ToastAction { label: label.into(), run: Rc::new(run) });
+        self.action = Some(ToastAction { label: label.into(), icon, run: Rc::new(run) });
         self
     }
 
-    /// How long it stays, FundaCAD 1's ui/toast.ts: 9 s with an action, else 6 s for a warning and 3.5 s for info.
-    /// An error is the title bar notice instead.
-    pub fn hold(&self) -> Duration {
+    pub fn lasting(mut self, time: Duration) -> Self {
+        self.own = Some(time);
+        self
+    }
+
+    /// None stays until dismissed. An error is the title bar notice instead.
+    pub fn hold(&self) -> Option<Duration> {
         let ms = match (self.action.is_some(), self.kind) {
-            (true, _) => 9000,
-            (false, Kind::Warning) => 6000,
-            (false, Kind::Info) => 3500,
+            (true, _) => 15000,
+            (false, Kind::Warning) => 8000,
+            (false, Kind::Info) => 5000,
             (false, Kind::Error) => super::notice::HOLD.as_millis() as u64,
         };
-        Duration::from_millis(ms)
+        NoticeTime::saved().stretch(Duration::from_millis(ms).max(self.own.unwrap_or_default()))
     }
 
     fn same(&self, other: &Toast) -> bool {
@@ -85,7 +134,13 @@ pub struct Stack {
     /// Gone from `items` and fading out, `.toast-out`, each with the place it held.
     leaving: Vec<(usize, Item, Leave)>,
     next: u64,
+    /// The card under the pointer, which holds every timer, as FundaCAD 1's stack pauses while hovered.
+    hovered: Option<u64>,
+    resume_due: bool,
 }
+
+/// A toast's id, generation and hold, for a timer to expire it by.
+pub type Arm = (u64, u64, Duration);
 
 fn clock(cx: &App) -> Instant {
     cx.background_executor().now()
@@ -132,6 +187,10 @@ impl Stack {
 
     fn leave(&mut self, at: usize, now: Option<Instant>) {
         let item = self.items.remove(at);
+        if self.hovered == Some(item.id) {
+            self.hovered = None;
+            self.resume_due = true;
+        }
         if let Some(now) = now {
             self.leaving.push((at, item, Leave::since(now)));
         }
@@ -144,6 +203,9 @@ impl Stack {
 
     /// Removes the toast if no later push of it started its time again.
     pub fn expire(&mut self, id: u64, generation: u64, cx: Option<&App>) -> bool {
+        if self.hovered.is_some() {
+            return false;
+        }
         match self.items.iter().position(|i| i.id == id && i.generation == generation) {
             Some(at) => {
                 self.leave(at, cx.map(clock));
@@ -154,7 +216,49 @@ impl Stack {
     }
 }
 
+impl Stack {
+    /// The timers to start when the pointer leaves the hovered card: each toast gets its whole hold again, as
+    /// FundaCAD 1's resume() arms them afresh.
+    pub fn hover(&mut self, id: u64, on: bool) -> Vec<Arm> {
+        if on {
+            self.hovered = Some(id);
+        } else if self.hovered == Some(id) {
+            self.hovered = None;
+            self.resume_due = true;
+        }
+        self.resume_due()
+    }
+
+    /// The timers to start once the hovered card went away under the pointer.
+    pub fn resume_due(&mut self) -> Vec<Arm> {
+        if !std::mem::take(&mut self.resume_due) || self.hovered.is_some() {
+            return Vec::new();
+        }
+        self.items
+            .iter_mut()
+            .filter_map(|i| {
+                i.generation += 1;
+                Some((i.id, i.generation, i.toast.hold()?))
+            })
+            .collect()
+    }
+}
+
 impl super::Overlay {
+    pub(super) fn arm_toasts(&mut self, arms: Vec<Arm>, cx: &mut gpui::Context<Self>) {
+        for (id, generation, hold) in arms {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(hold).await;
+                let _ = this.update(cx, |o, cx| {
+                    if o.toasts.expire(id, generation, Some(&**cx)) {
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
     /// `.toast-stack`: bottom centre of the stretch the cards leave free, newest last. A toast pops in, `.toast`,
     /// and fades out where it stood.
     pub(super) fn render_toasts(
@@ -183,7 +287,7 @@ impl super::Overlay {
         let mut leaving: Vec<(usize, AnyElement)> = Vec::new();
         self.toasts.leaving.retain_mut(|(at, item, leave)| match leave.opacity(T_TOAST_OUT, window, cx) {
             Some(o) => {
-                leaving.push((*at, toast_card(t, item, None, cx).opacity(o).into_any_element()));
+                leaving.push((*at, toast_card(t, item, false, cx).opacity(o).into_any_element()));
                 true
             }
             None => false,
@@ -193,8 +297,11 @@ impl super::Overlay {
             .items
             .iter()
             .map(|item| {
-                let action = item.toast.action.clone();
-                let el = toast_card(t, item, action, cx);
+                let id = item.id;
+                let el = toast_card(t, item, true, cx).on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                    let arms = this.toasts.hover(id, *on);
+                    this.arm_toasts(arms, cx);
+                }));
                 crate::motion::pop_in(("toast-in", item.id), el).into_any_element()
             })
             .collect();
@@ -207,13 +314,25 @@ impl super::Overlay {
     }
 }
 
+impl super::Overlay {
+    fn dismiss_toast(&mut self, id: u64, cx: &mut gpui::Context<Self>) {
+        if self.toasts.dismiss_fading(id, Some(&**cx)) {
+            let arms = self.toasts.resume_due();
+            self.arm_toasts(arms, cx);
+            cx.notify();
+        }
+    }
+}
+
+/// A card on its way out is not `live`: it keeps its look and lets clicks through.
 fn toast_card(
     t: &crate::theme::Theme,
     item: &Item,
-    action: Option<ToastAction>,
+    live: bool,
     cx: &mut gpui::Context<super::Overlay>,
 ) -> gpui::Stateful<gpui::Div> {
     use crate::theme::{FS_BODY, R_LG, R_MD, S_2, S_3, S_4};
+    use crate::ui::tokens::focus_outline;
     use gpui::prelude::FluentBuilder as _;
     use gpui::*;
     let id = item.id;
@@ -225,7 +344,7 @@ fn toast_card(
     let bg: Hsla = if item.toast.kind == Kind::Error { t.error_tint.into() } else { t.panel_2.into() };
     crate::ui::text(t, FS_BODY)
         .id(("toast", id))
-        .occlude()
+        .when(live, |d| d.occlude())
         .flex()
         .items_center()
         .gap(px(S_4))
@@ -233,32 +352,53 @@ fn toast_card(
         .py(px(S_3))
         .px(px(S_4))
         .rounded(px(R_LG))
+        .squircle()
         .bg(bg)
         .border_1()
         .border_color(border)
         .shadow(t.shadow_3.clone())
         .child(div().flex_1().min_w_0().child(item.toast.message.clone()))
-        .when_some(action, |d, a| {
+        .when_some(item.toast.action.clone(), |d, a| {
             let wash = t.accent_wash;
             let link = div()
                 .id(("toast-action", id))
+                .debug_selector(|| "toast-action".into())
                 .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(crate::ui::tokens::S_1_5))
                 .px(px(S_2))
                 .rounded(px(R_MD))
+                .squircle()
                 .text_color(t.accent)
-                .cursor_pointer()
-                .child(a.label.clone())
-                .on_click(cx.listener(move |this, _, window, cx| {
+                .child(crate::ui::icon(a.icon, crate::ui::tokens::S_4, t.accent))
+                .child(a.label.clone());
+            let link = link.when(live, |l| {
+                l.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
                     this.toasts.dismiss_fading(id, Some(&**cx));
+                    let arms = this.toasts.resume_due();
+                    this.arm_toasts(arms, cx);
                     cx.notify();
                     let run = a.run.clone();
                     window.defer(cx, move |window, cx| run(window, cx));
-                }));
+                }))
+            });
             d.child(crate::motion::hover_bg(("toast-action-bg", id), link, crate::theme::Rgb::TRANSPARENT, wash))
         })
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if this.toasts.dismiss_fading(id, Some(&**cx)) {
-                cx.notify();
-            }
-        }))
+        .when(item.toast.hold().is_none(), |d| {
+            let ring = focus_outline(t);
+            let close = crate::ui::icon_button(t, ("toast-dismiss", id), "close", 24., 12., t.text_dim)
+                .debug_selector(|| "toast-dismiss".into());
+            d.child(close.when(live, |b| {
+                b.tab_index(0)
+                    .focus_visible(|s| s.shadow(ring))
+                    .cursor_pointer()
+                    .tooltip(crate::ui::tooltip::text(crate::i18n::t("toast.dismiss")))
+                    // Else the press takes the focus out of a field being typed in.
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    // The press goes on to the card, which closes the toast; a key press ends here.
+                    .on_click(cx.listener(move |this, _, _, cx| this.dismiss_toast(id, cx)))
+            }))
+        })
+        .when(live, |d| d.on_click(cx.listener(move |this, _, _, cx| this.dismiss_toast(id, cx))))
 }

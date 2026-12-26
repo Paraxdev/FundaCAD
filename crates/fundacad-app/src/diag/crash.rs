@@ -34,7 +34,7 @@ pub fn now_stamp() -> String {
 pub fn crash_text(stamp: &str, thread: &str, message: &str, location: &str, backtrace: &str) -> String {
     format!(
         "FundaCAD {} crashed at {stamp}\nthread '{thread}' panicked at {location}:\n{message}\n\nbacktrace:\n{backtrace}\n",
-        env!("CARGO_PKG_VERSION")
+        env!("FUNDACAD_VERSION")
     )
 }
 
@@ -42,6 +42,9 @@ fn payload_text(info: &std::panic::PanicHookInfo) -> String {
     let p = info.payload();
     p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default()
 }
+
+/// Threads that catch their own panics and carry on without them, so theirs is no crash of the app.
+const RECOVERS: [&str; 1] = ["node previews"];
 
 /// Chained before the default hook, which still prints to stderr.
 pub fn install(dir: Option<PathBuf>) {
@@ -52,7 +55,7 @@ pub fn install(dir: Option<PathBuf>) {
         let backtrace = std::backtrace::Backtrace::force_capture().to_string();
         let text = crash_text(&now_stamp(), &thread, &payload_text(info), &location, &backtrace);
         // Note: the file goes first, a panic inside the logger would block log::error! on its own lock.
-        if let Some(dir) = &dir {
+        if let Some(dir) = dir.as_ref().filter(|_| !RECOVERS.contains(&thread.as_str())) {
             let _ = std::fs::create_dir_all(dir);
             let _ = std::fs::write(dir.join(NAME), &text);
         }

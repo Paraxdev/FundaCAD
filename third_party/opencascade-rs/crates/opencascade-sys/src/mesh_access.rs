@@ -9,6 +9,7 @@ mod inner {
         include!("opencascade-sys/include/mesh_access.hxx");
 
         type TopoDS_Shape = crate::topo_ds::TopoDS_Shape;
+        type Message_ProgressRange = crate::message::Message_ProgressRange;
 
         type MeshAccess;
 
@@ -19,8 +20,12 @@ mod inner {
             relative: bool,
             angular: f64,
             parallel: bool,
+            interior: f64,
             clean_first: bool,
+            progress: &Message_ProgressRange,
         ) -> bool;
+        pub fn mesh_access_stored_angle(m: &MeshAccess) -> f64;
+        pub fn mesh_access_spline_spans(shape: &TopoDS_Shape) -> i32;
         pub fn mesh_access_read_brep(text: &str) -> UniquePtr<TopoDS_Shape>;
         pub fn mesh_access_bnd_box(shape: &TopoDS_Shape, out: &mut Vec<f64>) -> bool;
 

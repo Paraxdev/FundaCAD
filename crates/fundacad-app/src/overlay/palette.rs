@@ -6,14 +6,21 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::{score, Overlay};
 use crate::commands;
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, S_5};
+use crate::motion::{self, Paint};
+use crate::theme::{inner_radius, Rgb, Theme, FLOAT_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, S_5};
 use crate::ui::text;
-use crate::ui::tokens::Z_MODAL;
+use crate::ui::tokens::{BORDER, Z_MODAL};
 
 actions!(palette, [Up, Down, Pick, Close]);
 
+#[cfg(test)]
+#[path = "palette_tests.rs"]
+mod tests;
+
 const CONTEXT: &str = "Palette";
 const SHOWN: usize = 40;
+/// `.cmdk-backdrop`, the same in every theme.
+pub const SCRIM: Rgb = Rgb::rgba(0, 0, 0, 0.45);
 
 /// After gpui_kit::init, so these beat the text field's own up, down and escape.
 pub fn bind(cx: &mut App) {
@@ -29,6 +36,7 @@ pub fn bind(cx: &mut App) {
 pub struct Palette {
     input: Entity<InputState>,
     active: usize,
+    scroll: ScrollHandle,
     _events: Subscription,
 }
 
@@ -40,11 +48,12 @@ impl Palette {
             if matches!(e, InputEvent::Change) {
                 if let Some(p) = &mut this.palette {
                     p.active = 0;
+                    p.scroll.scroll_to_item(0);
                 }
                 cx.notify();
             }
         });
-        Self { input, active: 0, _events: events }
+        Self { input, active: 0, scroll: ScrollHandle::new(), _events: events }
     }
 }
 
@@ -53,14 +62,17 @@ impl Palette {
 pub struct Hit {
     pub id: &'static str,
     pub label: SharedString,
+    /// Also searched, so a tool's English name finds it in any language.
+    pub english: SharedString,
     pub group: SharedString,
 }
 
 /// The best `SHOWN` of `rows` for `query`, best first, the order given kept between equals.
 pub fn rank(rows: Vec<Hit>, query: &str) -> Vec<Hit> {
     let query = query.to_lowercase();
+    let of = |name: &str| score::score(&query, &name.to_lowercase());
     let mut scored: Vec<(f32, Hit)> =
-        rows.into_iter().map(|h| (score::score(&query, &h.label.to_lowercase()), h)).filter(|(s, _)| *s > 0.).collect();
+        rows.into_iter().map(|h| (of(&h.label).max(of(&h.english)), h)).filter(|(s, _)| *s > 0.).collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
     scored.into_iter().take(SHOWN).map(|(_, h)| h).collect()
 }
@@ -68,6 +80,16 @@ pub fn rank(rows: Vec<Hit>, query: &str) -> Vec<Hit> {
 /// FundaCAD 1 lists the ribbon's tools before the menus' commands, so an empty query opens on Sketch and Extrude.
 pub fn leads(group: commands::Group) -> bool {
     matches!(group, commands::Group::Tools | commands::Group::Sketch)
+}
+
+/// A row at rest, under the pointer and active, `.opt-row` and `.cmdk-item.is-active`.
+pub fn row_paints(t: &Theme) -> [Paint; 3] {
+    let clear = Rgb::TRANSPARENT;
+    [
+        Paint::new(clear, t.text, clear),
+        Paint::new(t.hover_wash, t.text, clear),
+        Paint::new(t.accent_wash, t.accent_hot, clear),
+    ]
 }
 
 impl Overlay {
@@ -83,7 +105,10 @@ impl Overlay {
         let query = p.input.read(cx).value();
         let mut cmds = commands::available(cx);
         cmds.sort_by_key(|c| !leads(c.group));
-        let rows = cmds.into_iter().map(|c| Hit { id: c.id, label: c.label, group: c.group.label() }).collect();
+        let rows = cmds
+            .into_iter()
+            .map(|c| Hit { id: c.id, english: c.english(), label: c.label, group: c.group.label() })
+            .collect();
         rank(rows, query.trim())
     }
 
@@ -96,6 +121,7 @@ impl Overlay {
         let n = self.hits(cx).len() as isize;
         if let (Some(p), true) = (&mut self.palette, n > 0) {
             p.active = (p.active as isize + by).rem_euclid(n) as usize;
+            p.scroll.scroll_to_item(p.active);
             cx.notify();
         }
     }
@@ -104,28 +130,38 @@ impl Overlay {
         let p = self.palette.as_ref()?;
         let hits = self.hits(cx);
         let active = p.active.min(hits.len().saturating_sub(1));
-        let mut list = div().id("palette-list").flex().flex_col().max_h(px(360.)).overflow_y_scroll().p(px(S_1));
+        let mut list = div()
+            .id("palette-list")
+            .debug_selector(|| "palette-list".into())
+            .flex()
+            .flex_col()
+            .max_h(px(360.))
+            .overflow_y_scroll()
+            .track_scroll(&p.scroll)
+            .p(px(S_1));
         if hits.is_empty() {
             list =
                 list.child(text(t, FS_SMALL).text_color(t.text_mute).p(px(S_3)).child(crate::i18n::t("palette.empty")));
         }
+        let [rest, hover, lit] = row_paints(t);
         for (i, hit) in hits.into_iter().enumerate() {
             let id = hit.id;
-            let wash = t.accent_wash;
+            let row = text(t, FS_BODY)
+                .id(("hit", i))
+                .debug_selector(move || format!("hit-{i}"))
+                .flex()
+                .items_center()
+                .gap(px(S_3))
+                .px(px(S_4))
+                .py(px(S_3))
+                .rounded(px(inner_radius(FLOAT_RADIUS, S_1 + BORDER)))
+                .squircle()
+                .cursor_pointer()
+                .child(div().flex_1().child(hit.label))
+                .child(text(t, 11.).text_color(t.text_mute).child(hit.group.to_uppercase()))
+                .when_some(commands::hint(cx, id), |d, k| d.child(text(t, 11.).text_color(t.text_mute).child(k)));
             list = list.child(
-                text(t, FS_BODY)
-                    .id(("hit", i))
-                    .flex()
-                    .items_center()
-                    .gap(px(S_3))
-                    .px(px(S_4))
-                    .py(px(S_3))
-                    .rounded(px(FLOAT_CHIP_RADIUS))
-                    .cursor_pointer()
-                    .when(i == active, |d| d.bg(wash).text_color(t.accent_hot))
-                    .child(div().flex_1().child(hit.label))
-                    .child(text(t, 11.).text_color(t.text_mute).child(hit.group.to_uppercase()))
-                    .when_some(commands::hint(cx, id), |d, k| d.child(text(t, 11.).text_color(t.text_mute).child(k)))
+                motion::tinted(("hit-bg", i), row, i == active, rest, hover, lit)
                     .on_click(cx.listener(move |this, _, window, cx| this.run_hit(id, window, cx))),
             );
         }
@@ -139,6 +175,7 @@ impl Overlay {
                 .flex()
                 .flex_col()
                 .rounded(px(FLOAT_RADIUS))
+                .squircle()
                 .bg(t.panel_2)
                 .border_1()
                 .border_color(t.line_strong)
@@ -166,10 +203,11 @@ impl Overlay {
             .items_center()
             .occlude()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_palette(window, cx)))
-            .child(crate::motion::pop_in(
+            .child(motion::pop_in(
                 "palette-in",
                 card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             ));
-        Some(deferred(scrim).with_priority(Z_MODAL).into_any_element())
+        // GPUI has no backdrop-filter, so FC1's 2px blur under the scrim is left out.
+        Some(deferred(motion::scrim_in("palette-scrim-in", scrim, SCRIM)).with_priority(Z_MODAL).into_any_element())
     }
 }

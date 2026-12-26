@@ -9,6 +9,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
+use fundacad_protocol::{OWNER_ENV, OWNER_STDIN};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Map, Value};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -480,6 +481,8 @@ impl EngineLink {
                 cmd.env("FUNDACAD_PLUGIN_DIR", plugins);
             }
         }
+        // The stdin pipe stays open inside the Child, so the engine ends with it or with this process.
+        cmd.env(OWNER_ENV, OWNER_STDIN).stdin(Stdio::piped());
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.kill_on_drop(true);
         let mut child = cmd.spawn().map_err(|e| engine_spawn_error(&argv[0], e))?;
@@ -654,8 +657,8 @@ pub fn build_mismatch(app: &Value, private: &Value) -> Option<String> {
 
 #[cfg(windows)]
 pub mod job {
-    //! Makes the engine die with this process: hosts kill servers with TerminateProcess, and die-with-parent covers
-    //! only Linux and macOS. Without it the Python engine once left 46 orphaned workers and could start no more.
+    //! Makes what it adopts die with this process: hosts kill servers with TerminateProcess, and without this the
+    //! Python engine once left 46 orphaned workers and could start no more. The engine also watches its owner pipe.
 
     use std::sync::Mutex;
 

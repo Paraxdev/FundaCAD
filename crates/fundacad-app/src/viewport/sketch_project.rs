@@ -147,6 +147,15 @@ impl Viewport {
         }
     }
 
+    /// Forgets what Project lit, so coming back over the same edge lights it again.
+    pub(super) fn project_forget(&mut self, cx: &mut Context<Self>) {
+        if let Some(old) = self.sketch_project.lit.take() {
+            self.clear_highlight(&old, cx);
+        }
+        self.sketch_project.curve = None;
+        self.sketch_project.edge = None;
+    }
+
     /// projectFlow.ts projectHover's preview: the hovered curve of another shown sketch, on its own plane.
     pub(super) fn project_hover_lines(&self) -> Option<(crate::sketch::Plane, Vec<Vec<glam::DVec2>>)> {
         let (sketch, entity) = self.sketch_project.curve.as_ref().filter(|_| self.projecting())?;
@@ -188,7 +197,7 @@ impl Viewport {
         if !self.projecting() {
             return None;
         }
-        let at = chips_at(self.bounds, crate::shell::value_popup::room::size().0);
+        let at = chips_at(self.win.bounds, crate::shell::value_popup::room::size().0);
         let mut popup = crate::shell::value_popup::ValuePopup::new("project-filter").at(Some(at));
         for (filter, key) in project::Filter::CHIPS {
             let me = cx.entity().downgrade();
@@ -237,7 +246,7 @@ impl Viewport {
         let Some(e) = self.sketch.as_ref() else { return };
         let ptrs: Vec<usize> = self.scene.bodies.iter().map(|b| std::sync::Arc::as_ptr(&b.lines) as usize).collect();
         let (o, n) = (e.plane.origin, e.plane.n);
-        let key = (ptrs, [o.x, o.y, o.z, n.x, n.y, n.z], self.scene_revision);
+        let key = (ptrs, [o.x, o.y, o.z, n.x, n.y, n.z], self.win.scene_revision);
         if e.edges_key.as_ref() == Some(&key) {
             return;
         }
@@ -267,9 +276,10 @@ impl Viewport {
         let Some(client) = self.session.as_ref().map(|s| s.client.clone()) else { return };
         let sketch = e.feature.clone();
         let Some(req) = self.sketch.as_mut().map(|e| e.begin_edge_request()) else { return };
+        let opened = self.win.opened;
         cx.spawn(async move |this, cx| {
             let answer = cx.background_spawn(async move { client.request("projectGeometry", fields) }).await;
-            let _ = this.update(cx, |v, cx| {
+            Self::while_open(&this, opened, cx, |v, cx| {
                 let Some(e) = v.sketch.as_mut().filter(|e| e.feature == sketch) else { return };
                 match projected_curves(answer.map_err(|r| r.message), sources.len()) {
                     Ok(curves) => {
@@ -295,9 +305,10 @@ impl Viewport {
         let client = session.client.clone();
         let sketch = e.feature.clone();
         self.sketch_project.busy = true;
+        let opened = self.win.opened;
         cx.spawn(async move |this, cx| {
             let answer = cx.background_spawn(async move { client.request("projectGeometry", fields) }).await;
-            let _ = this.update(cx, |v, cx| {
+            Self::while_open(&this, opened, cx, |v, cx| {
                 v.sketch_project.busy = false;
                 // A reply that lands after the sketch closed or the tool changed is dropped, as FC1 does.
                 if !v.sketch.as_ref().is_some_and(|e| e.feature == sketch && e.tool == Tool::Project) {
@@ -316,18 +327,20 @@ impl Viewport {
     /// Patches projected curves from a rebuild's `projectionUpdates`, out of undo as FC1's derived commit is.
     pub(super) fn apply_projection_updates(&mut self, result: &Map<String, Value>, cx: &mut Context<Self>) {
         let updates = result.get("projectionUpdates").and_then(Value::as_array).cloned().unwrap_or_default();
-        match self.sketch_project.valve(self.changes, !updates.is_empty()) {
+        match self.sketch_project.valve(self.win.changes, !updates.is_empty()) {
             Valve::Apply => {}
             Valve::Skip => return,
             Valve::Paused => return self.say(i18n::t("sketch.project.paused"), cx),
         }
         let Some(session) = self.session.as_mut() else { return };
+        let mut lost = false;
         for sid in project::went_stale(&updates) {
             let name = crate::sketch::feature(&session.doc, &sid)
                 .and_then(|f| f.get("name").and_then(Value::as_str))
                 .unwrap_or(&sid)
                 .to_string();
             self.said = Some(tr!("sketch.project.lostSource", sketch = name));
+            lost = true;
         }
         let edited = session.edit(move |d| {
             let Some(fs) = d.get_mut("features").and_then(Value::as_array_mut) else { return Ok(()) };
@@ -342,6 +355,9 @@ impl Viewport {
         if let Ok(Some(_)) = edited {
             self.sketch_project.streak += 1;
             self.sketch_sync(cx);
+        }
+        if lost {
+            self.fade_said(cx);
         }
     }
 }

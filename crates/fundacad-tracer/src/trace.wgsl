@@ -15,7 +15,9 @@ struct U {
   // flags: bit 0 writes the AOVs, bits 1 and 2 pick the estimator, above them the side of a coarse block
   rows: u32, n_inst: u32, bounces: u32, flags: u32,
   // eye.w the lens aperture radius, fwd.w its focus distance; fwd is unit
+  // up.w scales an ortho view plane to the lens its backdrop is seen through, else 0
   eye: vec4f, fwd: vec4f, right: vec4f, up: vec4f,
+  // sky_bottom.w a Z up map's turn, in revolutions
   sky_top: vec4f, sky_bottom: vec4f,
   // tone.y 1 for ortho, tone.z how far behind the eye ortho rays start, tone.w the firefly clamp
   tone: vec4f,
@@ -31,16 +33,28 @@ struct U {
   // the ground's centre, height and half its side
   ground0: vec4f,
   // x 1 when camera rays show its shadow, y the map's luminance irradiance on
-  // it, z the gradient's when no map is held
+  // it, z the gradient's when no map is held, w twice the seed, one more without the blue noise
   ground1: vec4f,
   // lamps, the chance a light sample after the emitters picks one as f32 bits, the subsurface walk's step cap and the
   // scene's diagonal as f32 bits (0 when it holds nothing)
   lamp_n: vec4u,
   // the most diffuse, glossy and transmission bounces, and the bounce Russian roulette starts at
   limits: vec4u,
-  // x the firefly clamp on direct light, f32 max when off
+  // x the firefly clamp on direct light, f32 max when off, y the adaptive sampling target error (0 off), z the samples
+  // before it starts, w the noise per sample that takes every sample
   clamps: vec4f,
   lamps: array<Lamp, 16>,
+  // The caustic photon pass, caustics.rs: x the gather radius (0 when it is off), y the flux a stored photon power
+  // unit carries, z 1 when a
+  // body casting shadows lets light through
+  caustic: vec4f,
+  // targets, light and target pairs, photons a pass traces
+  caustic_n: vec4u,
+  // Bounding spheres of the solid glass bodies, centre and radius.
+  targets: array<vec4f, 8>,
+  // Per pair: its running chance, the light (a disc below 4, else 4 plus the lamp) and the target as bits, and its
+  // luminance flux.
+  pairs: array<vec4f, 32>,
 }
 struct Inst {
   o2w0: vec4f, o2w1: vec4f, o2w2: vec4f,
@@ -59,7 +73,8 @@ struct Mat {
   // subsurface weight, then its radius per channel
   sss: vec4f,
   // anisotropy, scatter distance, flakes, flake size
-  finish: vec4f,
+  // a thin film's thickness in nm and its index
+  film: vec4f,
   // the graph program's first row in mats as bits, y 1 when it has one
   graph: vec4f,
 }
@@ -96,9 +111,75 @@ const RAY_CAMERA = 1u;
 const RAY_SHADOW = 2u;
 const RAY_BOUNCE = 4u;
 const RAY_NO_SHADOW = 8u;
+// Bodies that cast shadows and let light through, which RAY_SHADOW leaves out.
+const RAY_GLASS = 16u;
+// What a path met in glass since it last scattered off an opaque surface: a transmission, a reflection, solid glass,
+// rough glass.
+const CH_T = 1u;
+const CH_R = 2u;
+const CH_S = 4u;
+const CH_X = 8u;
+const SHADOW_GLASS = 16u;
+
+@group(0) @binding(15) var blue: texture_2d<f32>;
+@group(0) @binding(16) var graph_pictures: texture_2d_array<f32>;
 
 var<private> seed: u32;
+// The camera path's first dimensions come in pairs from a shuffled, scrambled Sobol set, the same set in every
+// pixel turned by the pixel's blue noise: unbiased in each pixel, while neighbours' errors cancel at low
+// frequencies. Later dimensions, and the photon pass, use the hash.
+const BLUE_DIMS = 12u;
+var<private> blue_dim: u32 = BLUE_DIMS;
+var<private> blue_v: array<f32, 12>;
+fn pcg(v: u32) -> u32 {
+  let s = v * 747796405u + 2891336453u;
+  let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+fn laine_karras(x0: u32, s: u32) -> u32 {
+  var x = x0 + s;
+  x ^= x * 0x6c50b47cu;
+  x ^= x * 0xb82f1e52u;
+  x ^= x * 0xc7afe638u;
+  x ^= x * 0x8d22f6e6u;
+  return x;
+}
+fn owen(x: u32, s: u32) -> u32 { return reverseBits(laine_karras(reverseBits(x), s)); }
+fn sobol2(i0: u32) -> u32 {
+  var i = i0;
+  var v = 0x80000000u;
+  var r = 0u;
+  while (i != 0u) {
+    if ((i & 1u) != 0u) { r ^= v; }
+    i >>= 1u;
+    v ^= v >> 1u;
+  }
+  return r;
+}
+// Sample n of the pixel at px, all BLUE_DIMS at once so rnd() only indexes them.
+fn blue_set(px: vec2u, n: u32) {
+  let run = u32(u.ground1.w);
+  if ((run & 1u) != 0u) { return; }
+  // Seed 0 leaves every hash and the texture's place as they are.
+  let turn = select(0u, pcg(run), run != 0u);
+  for (var pair = 0u; pair < BLUE_DIMS / 2u; pair++) {
+    let ps = pcg(pair + 0x632be5abu) ^ turn;
+    let i = owen(n, ps);
+    let b = textureLoad(blue, vec2i((px + pair * vec2u(23u, 41u) + vec2u(turn & 63u, (turn >> 6u) & 63u)) & vec2u(63u)), 0);
+    let c = (pair * 2u) & 3u;
+    let vx = owen(reverseBits(i), pcg(ps ^ (pair * 2u + 1u))) + u32(b[c] * 4294967040.0);
+    let vy = owen(sobol2(i), pcg(ps ^ (pair * 2u + 2u))) + u32(b[c + 1u] * 4294967040.0);
+    blue_v[pair * 2u] = f32(vx >> 8u) / 16777216.0;
+    blue_v[pair * 2u + 1u] = f32(vy >> 8u) / 16777216.0;
+  }
+  blue_dim = 0u;
+}
 fn rnd() -> f32 {
+  if (blue_dim < BLUE_DIMS) {
+    let v = blue_v[blue_dim];
+    blue_dim++;
+    return v;
+  }
   seed = seed * 747796405u + 2891336453u;
   var w = ((seed >> ((seed >> 28u) + 4u)) ^ seed) * 277803737u;
   w = (w >> 22u) ^ w;
@@ -156,7 +237,7 @@ fn env_uv(d: vec3f) -> vec2f {
   if (u.n_lights.y == 1u) {
     return vec2f(fract(atan2(d.z, d.x) / (2.0 * PI) + 0.5), 1.0 - acos(clamp(d.y, -1.0, 1.0)) / PI);
   }
-  return vec2f(fract(atan2(-d.y, d.x) / (2.0 * PI)), acos(clamp(d.z, -1.0, 1.0)) / PI);
+  return vec2f(fract(atan2(-d.y, d.x) / (2.0 * PI) - u.sky_bottom.w), acos(clamp(d.z, -1.0, 1.0)) / PI);
 }
 fn env_dir(uv: vec2f) -> vec3f {
   if (u.n_lights.y == 1u) {
@@ -165,7 +246,7 @@ fn env_dir(uv: vec2f) -> vec3f {
     return vec3f(sin(p) * cos(t), cos(p), sin(p) * sin(t));
   }
   let th = uv.y * PI;
-  let az = -2.0 * PI * uv.x;
+  let az = -2.0 * PI * (uv.x + u.sky_bottom.w);
   return vec3f(sin(th) * cos(az), sin(th) * sin(az), cos(th));
 }
 fn env_texel(uv: vec2f) -> vec2u {
@@ -303,12 +384,29 @@ fn backdrop(d: vec3f) -> vec3f {
   return select(sky, u.background.rgb, u.background.w > 0.0 && u.n_lights.w == 0u);
 }
 fn mis(a: f32, b: f32) -> f32 { return a * a / (a * a + b * b); }
-// A dispersed path carries one channel at three times its weight, so it is held to the
-// light it stands for, else green, the brightest by luminance, is clamped most and glass turns purple.
+// The colour a path at `hue`, 0 the red end and 1 the blue, carries for white light: each channel's mean over the
+// range is 1.
+fn hue_rgb(hue: f32) -> vec3f {
+  let c = cos(PI * hue);
+  let c2 = c * c;
+  return vec3f(select(0.0, 4.0 * c2, hue < 0.5), 2.0 - 2.0 * c2, select(4.0 * c2, 0.0, hue < 0.5));
+}
+// A colour's index of refraction, `ior` in the middle of the range.
+fn hue_iors(ior: f32, dispersion: f32, hue: vec4f) -> vec4f {
+  return ior + (2.0 * hue - 1.0) * (ior - 1.0) * 0.025 * dispersion;
+}
+// A dispersed path's four hues, so evenly spaced that at equal shares they add to white.
+fn hue_set(u0: f32) -> vec4f { return 1.0 - abs(2.0 * fract(u0 + vec4f(0.0, 0.25, 0.5, 0.75)) - 1.0); }
+// Their colour at `share`, which adds to 1.
+fn hue_mix(hues: vec4f, share: vec4f) -> vec3f {
+  return hue_rgb(hues.x) * share.x + hue_rgb(hues.y) * share.y + hue_rgb(hues.z) * share.z + hue_rgb(hues.w) * share.w;
+}
+// `tone` is what dispersion makes of white light on this path: it is held to the light it stands for, else the hues
+// bright by luminance are clamped most and glass turns purple.
 // indirect picks the clamp: tone.w for light that took a bounce, clamps.x for direct light.
-fn add(c: vec3f, indirect: bool, clamp_on: bool, channel: u32) -> vec3f {
-  var l = lum(c);
-  if (channel < 3u) { l = c[channel] / 3.0; }
+fn add(c0: vec3f, indirect: bool, clamp_on: bool, tone: vec3f) -> vec3f {
+  let c = c0 * tone;
+  let l = lum(c) / lum(tone);
   let k = select(u.clamps.x, u.tone.w, indirect);
   if (clamp_on && l > k) { return c * (k / l); }
   return c;
@@ -488,6 +586,58 @@ fn pick_lamp() -> u32 {
   return k;
 }
 
+fn rough_glass(m: Mat) -> bool { return m.pbr.y * m.pbr.y >= 1e-3; }
+
+// What reaches o + d * tmax: rgb the share of the light the glass on the way lets through, w 0 when the ray met no
+// glass, 1 when it passed only thin sheets and 2 when it passed solid glass. Smooth glass is passed straight, unbent,
+// with its Fresnel, tint and absorption, so it casts a coloured, lighter shadow; an opaque body or rough glass blocks
+// it. With `solid_stops` the caller drops the light past solid glass, so meeting any ends the walk; with `opaque` all
+// glass blocks it.
+fn shadow(o: vec3f, d: vec3f, tmax: f32, solid_stops: bool, opaque: bool) -> vec4f {
+  var tr = vec3f(1.0);
+  var kind = 0.0;
+  var p = o;
+  var left = tmax;
+  // The first trace takes any opaque blocker, the rest the glass in order. One trace in the loop keeps the kernel
+  // small.
+  var first = true;
+  for (var k = 0u; k <= SHADOW_GLASS; k++) {
+    let h = trace(p, d, left, first, select(RAY_GLASS, RAY_SHADOW | select(0u, RAY_GLASS, opaque), first));
+    if (first) {
+      if (h.ok) { return vec4f(0.0); }
+      if (opaque || !glass_in_scene()) { return vec4f(1.0, 1.0, 1.0, 0.0); }
+      first = false;
+      continue;
+    }
+    if (!h.ok) { return vec4f(tr, kind); }
+    let m = tri_mat(insts[h.inst], h.prim);
+    let trans = m.pbr.z * (1.0 - m.pbr.x);
+    if (trans <= 0.0 || rough_glass(m)) { return vec4f(0.0); }
+    let flags = bitcast<u32>(m.emission.w);
+    let thin = (flags & THIN) != 0u;
+    if (solid_stops && !thin) { return vec4f(0.0, 0.0, 0.0, 2.0); }
+    kind = max(kind, 1.0);
+    let s = surf(h, p, d);
+    let ci = abs(dot(s.ns, d));
+    var t = vec3f(trans * (1.0 - fresnel(ci, 1.0 / m.pbr.w)));
+    if (RICH && m.film.x > 0.0) { t *= film_share(m.film.xy, 0.0, ci, 1.0 / m.pbr.w, true); }
+    if (thin || s.front) { t *= m.base.rgb; }
+    if (!thin) {
+      kind = 2.0;
+      if (!s.front && (flags & SOLID) != 0u) {
+        t *= pow(max(m.attenuation.rgb, vec3f(1e-4)), vec3f(h.t / m.attenuation.w));
+      }
+    }
+    tr *= (1.0 - m.base.a) + m.base.a * t;
+    if (max(tr.x, max(tr.y, tr.z)) < 1e-4) { return vec4f(0.0); }
+    let eps = 1e-4 * max(1.0, max(abs(s.p.x), max(abs(s.p.y), abs(s.p.z))));
+    p = s.p + d * eps;
+    left -= h.t + eps;
+    if (left <= 0.0) { return vec4f(tr, kind); }
+  }
+  return vec4f(0.0);
+}
+
 // Draws before the last upward one is kept: a map whose light grazes the
 // plane rarely passes the cosine coin.
 const GROUND_TRIES = 256u;
@@ -556,7 +706,7 @@ fn ground_lit(q: vec3f) -> f32 {
   }
   if (!picked || l.z <= 0.0) { return 1.0; }
   let eps = 1e-4 * max(1.0, max(abs(q.x), max(abs(q.y), abs(q.z))));
-  return select(1.0, 0.0, trace(q + vec3f(0.0, 0.0, eps), l, tl, true, RAY_SHADOW).ok);
+  return select(1.0, 0.0, trace(q + vec3f(0.0, 0.0, eps), l, tl, true, RAY_SHADOW | RAY_GLASS).ok);
 }
 // One light picked by power and a direction inside its disc. e is radiance
 // over pdf; pdf is 0 for a delta light, which no bounce can find.
@@ -583,6 +733,10 @@ fn light_along(d: vec3f) -> vec4f {
   let pe = env_chance();
   return vec4f(env_light(d) + lc.rgb, pe * env_pdf(d) + (1.0 - pe) * lc.w);
 }
+// The pdf of the light samples' picks from the discs and the map.
+fn sky_pdf(d: vec3f) -> f32 {
+  return n_samples() * light_along(d).w * (1.0 - em_chance()) * (1.0 - lamp_chance());
+}
 fn em_chance() -> f32 { return bitcast<f32>(u.emit.z); }
 // Light samples per bounce: two with emitters, where half of a closed
 // emitter's area faces away and its samples are lost to its own shadow.
@@ -606,10 +760,11 @@ fn graph_op(i: u32) -> vec4f {
     case 5u: { return mats[k].specular; }
     case 6u: { return mats[k].sheen; }
     case 7u: { return mats[k].sss; }
-    case 8u: { return mats[k].finish; }
+    case 8u: { return mats[k].film; }
     default: { return mats[k].graph; }
   }
 }
+fn graph_edge(i: u32) -> vec4f { return pos[i]; }
 fn tri_mat(it: Inst, tri: u32) -> Mat {
   var slot = slots[it.base.w + tri] & 0xffffu;
   if (slot >= it.extra.y) { slot = 0u; }
@@ -629,17 +784,17 @@ fn surface_id(inst: u32, tri: u32, m: Mat) -> f32 {
 }
 // The denoise guides as means over the pixel's samples, so they blur across an edge as the colour does: albedo and
 // depth (0 for a miss), normal and the share that hit, then the first sample's id, the first other id, the share on
-// the first id and the mean squared luminance.
-fn write_guides(pix: u32, a: vec4f, n: vec4f, id: f32, l: f32) {
+// the first id and the mean squared luminance. `taken` is the samples before this one.
+fn write_guides(pix: u32, a: vec4f, n: vec4f, id: f32, l: f32, taken: f32) {
   let i = pix * 3u;
   let l2 = min(l * l, 1e30);
-  if (u.sample == 0u) {
+  if (taken < 0.5) {
     aov[i] = a;
     aov[i + 1u] = n;
     aov[i + 2u] = vec4f(id, id, 1.0, l2);
     return;
   }
-  let k = 1.0 / f32(u.sample + 1u);
+  let k = 1.0 / (taken + 1.0);
   aov[i] += (a - aov[i]) * k;
   aov[i + 1u] += (n - aov[i + 1u]) * k;
   var g = aov[i + 2u];
@@ -647,6 +802,41 @@ fn write_guides(pix: u32, a: vec4f, n: vec4f, id: f32, l: f32) {
   g.z += (select(0.0, 1.0, id == g.x) - g.z) * k;
   g.w += (l2 - g.w) * k;
   aov[i + 2u] = g;
+}
+// After the guides, per 8 x 8 tile and sample parity: the mean luminance noise per sample over the tile's pixels as
+// a share of their exposed luminance, the variance of their mean over one sample's, and the samples the tile took.
+// A pass reads its sample's parity and writes the other, so no tile reads what another writes in the same pass.
+const ADAPTIVE_FLOOR = 0.125;
+fn tiles_wide() -> u32 { return (u.w + 7u) / 8u; }
+fn tile_slot(parity: u32, t: u32) -> u32 {
+  return u.w * u.h * 3u + (parity & 1u) * tiles_wide() * ((u.h + 7u) / 8u) + t;
+}
+fn pixel_noise(j: u32) -> f32 {
+  let a = accum[j];
+  let m = lum(a.rgb) / max(a.w, 1.0);
+  // The squared mean is over the samples taken, the mean is weighted by chance, so on a thinned tile they can
+  // disagree either way and the disagreement counts as noise.
+  let sigma = sqrt(abs(aov[j * 3u + 2u].w - m * m)) * u.tone.x / (max(m, 0.0) * u.tone.x + 0.02);
+  return min(sigma, 1e9);
+}
+// Adaptive sampling: a tile takes this sample with a chance of the noisiest of the tiles around it over clamps.w,
+// ADAPTIVE_FLOOR once its mean is within the clamps.y target, all from earlier samples. Never under 1 / (samples + 1),
+// so the gain below stays at most 1 and the mean never leaves its samples' range.
+fn tile_chance(tx: u32, ty: u32, cur: vec4f) -> f32 {
+  if (u.clamps.y <= 0.0 || f32(u.sample) < max(u.clamps.z, 1.0)) { return 1.0; }
+  let tw = i32(tiles_wide());
+  let th = i32((u.h + 7u) / 8u);
+  var worst = 0.0;
+  for (var dy = -1; dy <= 1; dy++) {
+    for (var dx = -1; dx <= 1; dx++) {
+      let q = vec2i(i32(tx) + dx, i32(ty) + dy);
+      if (q.x < 0 || q.y < 0 || q.x >= tw || q.y >= th) { continue; }
+      worst = max(worst, aov[tile_slot(u.sample, u32(q.y * tw + q.x))].x);
+    }
+  }
+  let chance = select(clamp(worst / u.clamps.w, ADAPTIVE_FLOOR, 1.0), ADAPTIVE_FLOOR, worst * sqrt(cur.y) < u.clamps.y);
+  // No taken sample moves the mean by more than a quarter of the way.
+  return max(chance, 4.0 / f32(u.sample + 1u));
 }
 // The solid angle pdf a light sample picks an emitter point t away with,
 // seen at cosine c to its face: its area pdf is its luminance over the
@@ -677,7 +867,13 @@ fn sample_emitter(p: vec3f) -> LightSample {
   if (t <= 0.0 || !(pdf > 0.0) || pdf > 1e30) { return LightSample(l, 1.0, vec3f(0.0), 0.0); }
   return LightSample(l, pdf, tri_mat(it, tri).emission.rgb / pdf, t * (1.0 - 1e-3));
 }
+// The part of the last sample_lights' e from the discs and the lamps, the lights the photon pass covers.
+var<private> lit_photon: vec3f;
+// It came from the discs or the map, which lie past the ground.
+var<private> lit_sky: bool;
 fn sample_lights(p: vec3f) -> LightSample {
+  lit_photon = vec3f(0.0);
+  lit_sky = false;
   let pm = em_chance();
   if (pm > 0.0 && rnd() < pm) { return sample_emitter(p); }
   let pl = lamp_chance();
@@ -685,38 +881,149 @@ fn sample_lights(p: vec3f) -> LightSample {
     let k = pick_lamp();
     let s = sample_lamp(k, p);
     let pick = (1.0 - pm) * pl * u.lamps[k].c.w;
+    lit_photon = s.e / pick;
     return LightSample(s.l, s.pdf * pick, s.e / pick, s.t);
   }
+  lit_sky = true;
   let pe = select(0.0, env_chance(), env_on());
   var l: vec3f;
   if (rnd() < pe) {
     l = sample_env();
   } else {
     let s = sample_light();
-    if (s.pdf <= 0.0) { return LightSample(s.l, 0.0, s.e / ((1.0 - pe) * (1.0 - pm) * (1.0 - pl)), 1e30); }
+    if (s.pdf <= 0.0) {
+      lit_photon = s.e / ((1.0 - pe) * (1.0 - pm) * (1.0 - pl));
+      return LightSample(s.l, 0.0, lit_photon, 1e30);
+    }
     l = s.l;
   }
   let c = light_along(l);
   if (c.w <= 0.0) { return LightSample(l, 0.0, vec3f(0.0), 1e30); }
   let pdf = c.w * (1.0 - pm) * (1.0 - pl);
+  lit_photon = discs(l).rgb / pdf;
   return LightSample(l, pdf, c.rgb / pdf, 1e30);
 }
 
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let block = u.flags >> 3u;
-  let x = id.x * block;
-  let y = id.y * block + u.row0;
-  if (x >= u.w || y >= u.h || id.y >= u.rows) { return; }
-  let pix = y * u.w + x;
-  seed = pix * 9781u + u.sample * 6271u + 1u;
+fn lights_on() -> bool {
+  return u.n_lights.x > 0u || (env_on() && env_chance() > 0.0) || u.emit.y > 0u || u.lamp_n.x > 0u;
+}
+fn map_seen() -> bool { return env_on() && !(u.background.w > 0.0 && u.n_lights.w == 0u); }
+// The map as a ray the camera sees through glass finds it, none where such a ray sees the plain background. `fan` as
+// in shade.
+fn seen_map(d: vec3f, fan: vec3f) -> vec3f {
+  if (!map_seen()) { return vec3f(0.0); }
+  return env_view(normalize(d + fan));
+}
+// Where the ground may shade what such a ray finds, bounces alone find it.
+fn under_ground(d: vec3f) -> bool { return u.ground1.x > 0.0 && d.z < 0.0; }
+
+// Light found through glass after an opaque scatter that a light sample or the photons already gave: through smooth
+// glass only by transmission the light sample passes it (x, all but the discs and the lamps), and the photons take the
+// discs and lamps past solid glass the diffuse lobe sees (y, those).
+fn through_glass(chain: u32, unshadowed: bool, soft: bool, gathered: bool, via_diffuse: bool) -> vec2<bool> {
+  if (chain == 0u || ((u.flags >> 1u) & 3u) == EST_BSDF) { return vec2<bool>(false, false); }
+  let np = (chain & CH_T) != 0u && (chain & CH_R) == 0u && (unshadowed || (soft && (chain & CH_X) == 0u));
+  return vec2<bool>(np, select(np, via_diffuse, (chain & CH_S) != 0u && gathered));
+}
+
+// Light samples at rough glass, and thin films. A scene without either runs a kernel that has none of their code,
+// whose registers slow every ray by a tenth and more.
+const RICH = true;
+// The lobe a path takes at glass: its coat's reflection, else the interface's two ways. eta is the index on the
+// path's side over the far one's for each of the path's hues, share the chance the path had by each hue over the sum:
+// a rough interface sends every hue every way, so one path carries them all (Wilkie et al. 2014). It goes by the first.
+// `film` is the film's thickness and index, `gain` what it may add to the reflection, 0 for none.
+struct Glass {
+  film: vec2f, gain: f32,
+  coated: bool, thin: bool, front: bool,
+  a: f32, eta: vec4f, share: vec4f, tint: vec3f,
+}
+// The chance a path takes to reflect, near what a film reflects at its strongest.
+fn glass_chance(c: f32, eta: f32, gain: f32) -> f32 { return 1.0 - (1.0 - fresnel(c, eta)) * (1.0 - gain); }
+fn film_gain(film: vec2f, ior: f32) -> f32 {
+  if (film.x <= 0.0) { return 0.0; }
+  let q = (film.y * film.y - ior) / (film.y * film.y + ior);
+  return min(q * q, 0.5);
+}
+// What the film makes of the way a path took over the chance it had, c the cosine to the facet.
+fn film_share(layer: vec2f, gain: f32, c: f32, eta: f32, across: bool) -> vec3f {
+  let ior = max(eta, 1.0 / eta);
+  var out = c;
+  if (eta > 1.0) {
+    let k = 1.0 - eta * eta * (1.0 - c * c);
+    // All of it reflects, film or not.
+    if (k <= 0.0) { return vec3f(1.0); }
+    out = sqrt(k);
+  }
+  let q = (ior - 1.0) / (ior + 1.0);
+  let r = film(out, layer.x, layer.y, vec3f(q * q));
+  let p = glass_chance(c, eta, gain);
+  return select(r / max(p, 1e-4), (1.0 - r) / max(1.0 - p, 1e-4), across);
+}
+fn glass_facet(g: Glass, eta: f32, n: vec3f, v: vec3f, l: vec3f, across: bool) -> vec3f {
+  if (across && g.thin) { return normalize(v + l - 2.0 * dot(l, n) * n); }
+  if (!across) { return normalize(v + l); }
+  let h = eta * v + l;
+  return h * inverseSqrt(max(dot(h, h), 1e-20)) * select(1.0, -1.0, dot(h, n) < 0.0);
+}
+fn glass_pdf(g: Glass, eta: f32, n: vec3f, v: vec3f, l: vec3f, nv: f32, across: bool) -> f32 {
+  let h = glass_facet(g, eta, n, v, l, across);
+  if (across && !g.thin) {
+    let vh = dot(v, h);
+    let lh = -dot(l, h);
+    if (vh <= 0.0 || lh <= 0.0) { return 0.0; }
+    let q = eta * vh - lh;
+    return (1.0 - glass_chance(vh, eta, g.gain)) * g1(nv, g.a) * d_ggx(n, h, g.a) * vh * lh / max(nv * q * q, 1e-20);
+  }
+  let fr = glass_chance(dot(v, h), eta, g.gain);
+  return select(select(fr, 1.0 - fr, across), 1.0, g.coated) * g1(nv, g.a) * d_ggx(n, h, g.a) / (4.0 * nv);
+}
+// The pdf l is sampled with by each hue times its share. The lobe times the cosine is the pdf times glass_weight.
+fn glass_pdfs(g: Glass, n: vec3f, v: vec3f, l: vec3f, nv: f32, across: bool) -> vec4f {
+  var r = vec4f(0.0);
+  for (var k = 0u; k < 4u; k++) {
+    if (g.share[k] <= 0.0) { continue; }
+    let p = min(g.share[k] * glass_pdf(g, g.eta[k], n, v, l, nv, across), 1e30);
+    // FXC rejects a vector component written through a runtime index.
+    r += select(vec4f(0.0), vec4f(p), vec4u(k) == vec4u(0u, 1u, 2u, 3u));
+  }
+  return r;
+}
+fn glass_weight(g: Glass, n: vec3f, v: vec3f, l: vec3f, across: bool) -> vec3f {
+  var w = select(vec3f(1.0), g.tint, across && (g.thin || g.front));
+  var h = n;
+  if (g.a >= 1e-3) {
+    w *= g1(abs(dot(n, l)), g.a);
+    h = glass_facet(g, g.eta.x, n, v, l, across);
+  }
+  if (g.film.x > 0.0) { w *= film_share(g.film, g.gain, max(dot(v, h), 0.0), g.eta.x, across); }
+  return w;
+}
+// The ways a light sample takes: not into the glass, whose own far side stands before every light, nor where the
+// shading and the true normal disagree.
+fn glass_lit(g: Glass, ng: vec3f, n: vec3f, l: vec3f) -> bool {
+  let across = dot(l, ng) < 0.0;
+  return across == (dot(l, n) < 0.0) && !(across && g.coated) && (g.thin || across != g.front);
+}
+// How far a ray leaving glass along d looks for a body touching its face.
+fn touch_reach(d: vec3f, ng: vec3f, eps: f32) -> f32 { return 3.0 * eps / max(abs(dot(d, ng)), 0.1); }
+
+struct Shade { col: vec3f, a: vec4f, n: vec4f, id: f32 }
+
+// One path through the pixel at x, y, its first dimensions from sample n of the blue noise set.
+fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
+  let run = u32(u.ground1.w) >> 1u;
+  seed = pix * 9781u + u.sample * 6271u + 1u + select(0u, pcg(run), run != 0u);
   _ = rnd();
+  blue_set(vec2u(x, y), n);
   let px = (f32(x) + rnd() * f32(block)) / f32(u.w) * 2.0 - 1.0;
   let py = 1.0 - (f32(y) + rnd() * f32(block)) / f32(u.h) * 2.0;
   var o = u.eye.xyz;
   var d = normalize(u.fwd.xyz + px * u.right.xyz + py * u.up.xyz);
   // The view plane, tone.z behind the eye so bodies behind it still show.
   let plane = u.eye.xyz - u.fwd.xyz * u.tone.z;
+  // Ortho rays are parallel and would all see one texel, so the backdrop is looked up as a lens there would see it.
+  let fan = (px * u.right.xyz + py * u.up.xyz) * u.up.w;
   if (u.tone.y > 0.0) {
     o = plane + px * u.right.xyz + py * u.up.xyz;
     d = u.fwd.xyz;
@@ -728,9 +1035,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     o += r * (cos(a) * normalize(u.right.xyz) + sin(a) * normalize(u.up.xyz));
     d = normalize(focus - o);
   }
+  graph_start();
   var thr = vec3f(1.0);
   var col = vec3f(0.0);
-  var channel = 3u;
+  // The path's places in the spectrum once glass dispersed it, below 0 before, and how much it has of each.
+  var hues = vec4f(-1.0);
+  var share = vec4f(1.0, 0.0, 0.0, 0.0);
+  var tone = vec3f(1.0);
   let est = (u.flags >> 1u) & 3u;
   let clamp_on = est == 0u;
   // 0 from the camera, below 0 from a scatter with no light sample, else the
@@ -738,8 +1049,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var last_pdf = 0.0;
   // From the camera through specular transmission only, where a noLight glow shows.
   var seen = true;
-  // A rough scatter in glass takes no light sample, so a light it finds by chance is held to the indirect clamp.
+  // A rough scatter into glass takes no light sample, so a light it finds by chance is held to the indirect clamp.
   var lone = false;
+  // last_pdf is a rough scatter's off glass.
+  var frosted = false;
   var n_diffuse = 0u;
   var n_glossy = 0u;
   var n_trans = 0u;
@@ -751,7 +1064,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var touch_o = vec3f(0.0);
   var touch_inst = 0u;
   var touch_t = 0.0;
+  var chain = 0u;
+  // The last opaque scatter gathered the photons, so they hold its caustic.
+  var gathered = false;
+  // Its light samples pass smooth glass, which it does where the diffuse lobe dominates; else glass blocks them.
+  var soft = false;
+  // Its light samples skip the shadow test.
+  var unshadowed = false;
+  var via_diffuse = false;
+  // Where the camera's own view went down through the ground, w 1 once it did.
+  var crossed = vec4f(0.0);
   for (var b = 0u; b < u.bounces; b++) {
+    let skip = through_glass(select(chain, 0u, seen), unshadowed, soft, gathered, via_diffuse);
+    let skip_np = skip.x;
+    let skip_p = skip.y;
     let mask = select(RAY_BOUNCE, RAY_CAMERA, b == 0u);
     var h: Hit;
     h.ok = false;
@@ -765,37 +1091,46 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     if (!h.ok) { h = trace(o, d, 1e30, false, mask); }
     // Lamps are not seen by the camera and block nothing.
-    if (last_pdf != 0.0 && u.lamp_n.x > 0u) {
-      col += add(thr * lamps_along(o, d, select(1e30, h.t, h.ok), last_pdf, est), b >= 2u || lone, clamp_on, channel);
+    if (last_pdf != 0.0 && u.lamp_n.x > 0u && !skip_p) {
+      col += add(thr * lamps_along(o, d, select(1e30, h.t, h.ok), last_pdf, est), b >= 2u || lone, clamp_on, tone);
     }
     // Through glass the camera still sees what it sees around it: the ground, from above only, and the backdrop,
     // else a clear body looking down shows the lower sky instead of the floor beside it. last_pdf stays 0 past a
     // cutout, which is still the camera's own view.
-    let view = last_pdf == 0.0 || (seen && last_pdf < 0.0);
+    let view = last_pdf == 0.0 || seen;
     let gt = (u.ground0.z - go.z) / d.z;
     let gq = go + d * gt;
-    let on_ground = view && u.ground1.x > 0.0 && d.z < 0.0 && gt > 0.0
-      && all(abs(gq.xy - u.ground0.xy) <= vec2f(u.ground0.w)) && (!h.ok || gt < h.t);
+    let flush = 1e-4 * max(1.0, max(abs(gq.x), max(abs(gq.y), abs(gq.z))));
+    if (view && u.ground1.x > 0.0 && d.z < 0.0 && gt > 0.0
+      && all(abs(gq.xy - u.ground0.xy) <= vec2f(u.ground0.w)) && (!h.ok || gt < h.t + flush)) {
+      crossed = vec4f(gq, 1.0);
+    }
+    // The ground shades only the backdrop: a body under it shows, and a clear one flush with it does not lose it.
+    let on_ground = view && !h.ok && d.z < 0.0 && crossed.w > 0.0;
     if (!h.ok || on_ground) {
       if (view) {
-        let bg = backdrop(d);
+        let bg = backdrop(normalize(d + fan));
         // Straight from the camera the backdrop is exact, through glass it is light like any other.
         let raw = last_pdf == 0.0;
         // The discs are not in the backdrop; seen in or through glass they are its highlights.
-        if (!raw && !on_ground) { col += add(thr * discs(d).rgb, b >= 2u || lone, clamp_on, channel); }
+        var w = 1.0;
+        if (last_pdf > 0.0 && !under_ground(d)) {
+          if (est == EST_NEE) { w = 0.0; } else if (est != EST_BSDF) { w = mis(last_pdf, sky_pdf(d)); }
+        }
+        if (!raw && !on_ground) { col += add(thr * discs(d).rgb * w, b >= 2u || lone, clamp_on, tone); }
         if (on_ground) {
-          let edge = max(abs(gq.x - u.ground0.x), abs(gq.y - u.ground0.y)) / u.ground0.w;
+          let edge = max(abs(crossed.x - u.ground0.x), abs(crossed.y - u.ground0.y)) / u.ground0.w;
           // 1 - f (1 - lit) keeps an open plane exactly the background.
-          let gc = thr * bg * (1.0 - (1.0 - smoothstep(GROUND_FADE, 1.0, edge)) * (1.0 - ground_lit(gq)));
-          col += select(add(gc, b >= 2u || lone, clamp_on, channel), gc, raw);
+          let gc = thr * bg * (1.0 - (1.0 - smoothstep(GROUND_FADE, 1.0, edge)) * (1.0 - ground_lit(crossed.xyz)));
+          col += select(add(gc, b >= 2u || lone, clamp_on, tone), gc, raw);
           if (raw && b == 0u) {
-            g_a = vec4f(bg, dot(gq - plane, u.fwd.xyz));
+            g_a = vec4f(bg, dot(crossed.xyz - plane, u.fwd.xyz));
             g_n = vec4f(0.0, 0.0, 1.0, 1.0);
             g_id = 1.0;
           }
           break;
         }
-        col += select(add(thr * bg, b >= 2u || lone, clamp_on, channel), thr * bg, raw);
+        col += select(add(thr * bg * select(1.0, w, map_seen()), b >= 2u || lone, clamp_on, tone), thr * bg, raw);
         if (raw && b == 0u) {
           g_a = vec4f(bg, 0.0);
         }
@@ -807,17 +1142,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       if (lc.w > 0.0) {
         var w = 1.0;
         if (last_pdf > 0.0) {
-          if (est == EST_NEE) { w = 0.0; } else if (est != EST_BSDF) { w = mis(last_pdf, n_samples() * lc.w * (1.0 - em_chance()) * (1.0 - lamp_chance())); }
+          if (est == EST_NEE) { w = 0.0; } else if (est != EST_BSDF) { w = mis(last_pdf, sky_pdf(d)); }
         }
-        c += lc.rgb * w;
+        let dl = discs(d).rgb;
+        c += (select(lc.rgb - dl, vec3f(0.0), skip_np) + select(dl, vec3f(0.0), skip_p)) * w;
       }
-      col += add(thr * c, b >= 2u || lone, clamp_on, channel);
+      col += add(thr * c, b >= 2u || lone, clamp_on, tone);
       break;
     }
     let it = insts[h.inst];
     if (b == 0u && (it.extra.z & INST_HOLDOUT) != 0u) {
-      col += backdrop(d);
-      g_a = vec4f(backdrop(d), 0.0);
+      let bg = backdrop(normalize(d + fan));
+      col += bg;
+      g_a = vec4f(bg, 0.0);
       break;
     }
     let tri = h.prim;
@@ -838,15 +1175,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     var metal = m.pbr.x;
     var roughness = m.pbr.y;
+    graph_went(h.t);
     if (m.graph.y > 0.0) {
       g_base = bitcast<u32>(m.graph.x);
       let q = w2o(it, p);
-      let go = graph_run(q, ns, -d);
+      let qn = normalize(ns.x * it.o2w0.xyz + ns.y * it.o2w1.xyz + ns.z * it.o2w2.xyz);
+      let qv = -normalize(vec3f(dot(it.w2o0.xyz, d), dot(it.w2o1.xyz, d), dot(it.w2o2.xyz, d)));
+      if (G_EDGES && m.graph.z + m.graph.w > 0.0) { graph_wear(q, qn, u32(m.graph.y) - 1u, m.graph.zw); }
+      let go = graph_surface(q, qn, qv);
       albedo = mix(albedo, go.base.rgb, go.base.w);
       roughness = mix(roughness, go.rough.x, go.rough.y);
       metal = mix(metal, go.metal.x, go.metal.y);
-      let bent = graph_normal(q, ns, -d, go);
-      ns = select(ns, bent, dot(bent, ng) > 0.0);
+      let gn = normalize(go.normal.x * it.w2o0.xyz + go.normal.y * it.w2o1.xyz + go.normal.z * it.w2o2.xyz);
+      ns = select(ns, gn, dot(gn, ng) > 0.0);
     }
     if (b == 0u) {
       g_a = vec4f(albedo, dot(p - plane, u.fwd.xyz));
@@ -858,15 +1199,22 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       thr *= pow(max(m.attenuation.rgb, vec3f(1e-4)), vec3f(h.t / m.attenuation.w));
     }
     if ((flags & NO_LIGHT) != 0u) {
-      if (seen) { col += thr * m.emission.rgb; }
+      if (seen) { col += thr * tone * m.emission.rgb; }
     } else {
       var we = 1.0;
       if (last_pdf > 0.0 && (it.extra.z & 2u) != 0u && lum(m.emission.rgb) > 0.0) {
         if (est == EST_NEE) { we = 0.0; } else if (est != EST_BSDF) { we = mis(last_pdf, n_samples() * em_pdf(m, h.t, abs(dot(ng, d)))); }
       }
-      col += add(thr * m.emission.rgb * we, b >= 2u, clamp_on, channel);
+      if (skip_np && (it.extra.z & 2u) != 0u) { we = 0.0; }
+      col += add(thr * m.emission.rgb * we, b >= 2u, clamp_on, tone);
     }
     if (rnd() > m.base.a) {
+      // shadow() passes this share of glass too.
+      if (m.pbr.z * (1.0 - m.pbr.x) > 0.0) {
+        chain |= CH_T | select(0u, CH_S, (flags & SOLID) != 0u) | select(0u, CH_X, rough_glass(m));
+      }
+      // No light sample passes the cut out share.
+      if (frosted) { last_pdf = -1.0; }
       o = p + d * eps;
       continue;
     }
@@ -874,63 +1222,39 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     var nv = max(dot(ns, v), 1e-4);
     let alpha = max(roughness * roughness, 1e-4);
     let trans = m.pbr.z * (1.0 - metal);
-    if (rnd() < trans) {
+    let glass = rnd() < trans;
+    var s: Bsdf;
+    var gl: Glass;
+    if (glass) {
       last_pdf = -1.0;
       n_trans++;
       if (n_trans > u.limits.z) { break; }
-      if (m.coat.x > 0.0 && rnd() < m.coat.x * schlick(vec3f(0.04), 1.0, nv).x) {
-        d = reflect(d, vndf(ns, v, max(m.coat.y * m.coat.y, 1e-4)));
-        if (dot(d, ng) <= 0.0) { break; }
-        o = p + ng * eps;
-        continue;
-      }
-      var ior = m.pbr.w;
-      if (m.coat.z > 0.0) {
-        if (channel == 3u) {
-          channel = min(u32(rnd() * 3.0), 2u);
-          // FXC rejects a vector component written through a runtime index.
-          thr *= select(vec3f(0.0), vec3f(3.0), vec3u(channel) == vec3u(0u, 1u, 2u));
+      chain |= select(0u, CH_S, (flags & SOLID) != 0u) | select(0u, CH_X, rough_glass(m));
+      gl.front = front;
+      gl.thin = (flags & THIN) != 0u;
+      gl.coated = m.coat.x > 0.0 && rnd() < m.coat.x * schlick(vec3f(0.04), 1.0, nv).x;
+      gl.a = select(alpha, max(m.coat.y * m.coat.y, 1e-4), gl.coated);
+      gl.tint = albedo;
+      var ior = vec4f(m.pbr.w);
+      if (m.coat.z > 0.0 && !gl.coated) {
+        if (hues.x < 0.0) {
+          hues = hue_set(rnd());
+          share = vec4f(0.25);
         }
-        let half = (ior - 1.0) * 0.025 * m.coat.z;
-        ior += (f32(channel) - 1.0) * half;
+        ior = hue_iors(m.pbr.w, m.coat.z, hues);
       }
-      let thin = (flags & THIN) != 0u;
-      let eta = select(select(ior, 1.0 / ior, front), 1.0 / ior, thin);
-      let rough = alpha >= 1e-3;
-      let hm = select(vndf(ns, v, alpha), ns, !rough);
-      let ci = dot(v, hm);
-      if (rnd() < fresnel(ci, eta)) {
-        d = reflect(d, hm);
-        o = p + ng * eps;
-      } else if (thin) {
-        // Both faces of the sheet at once: the reflected direction mirrored through it, so it is not bent.
-        let r = reflect(d, hm);
-        d = r - 2.0 * dot(r, ns) * ns;
-        o = p - ng * eps;
-        thr *= albedo;
-        touch_o = p + ng * eps;
-        touch_inst = h.inst;
-        touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
-      } else {
-        d = refract(d, hm, eta);
-        if (dot(d, d) < 1e-8) { d = reflect(-v, hm); o = p + ng * eps; }
-        else {
-          o = p - ng * eps;
-          if (front) { thr *= albedo; } else {
-            touch_o = p + ng * eps;
-            touch_inst = h.inst;
-            touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
-          }
-        }
+      if (RICH && !gl.coated) {
+        gl.film = m.film.xy;
+        gl.gain = film_gain(gl.film, m.pbr.w);
       }
-      if (rough) {
-        thr *= g1(abs(dot(ns, d)), alpha);
-        lone = true;
-      }
+      gl.eta = select(ior, 1.0 / ior, front || gl.thin);
+      gl.share = share;
     } else {
-      var s: Bsdf;
       s.f0 = mix(vec3f(0.04 * m.coat.w) * m.specular.rgb, albedo, metal);
       s.f90 = mix(m.coat.w, 1.0, metal);
+      if (RICH && m.film.x > 0.0) {
+        s.f0 = film_f0(film(nv, m.film.x, m.film.y, s.f0), nv) * s.f90;
+      }
       let fv = schlick(s.f0, s.f90, nv);
       let sss = m.sss.x * (1.0 - metal);
       s.diffuse = albedo * (1.0 - metal) * (1.0 - fv) * (1.0 - m.sss.x);
@@ -941,6 +1265,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       s.pc = m.coat.x * schlick(vec3f(0.04), 1.0, nv).x;
       s.base = 1.0 - s.pc;
       seen = false;
+      frosted = false;
+      chain = 0u;
       if (sss > 0.0) {
         // Under the surface with the chance of the light the specular lets in, else the layers above it.
         let p_sss = sss * (1.0 - lum(fv));
@@ -974,29 +1300,117 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           s.ps = mix(clamp(lum(fv) / max(lum(fv) + lum(s.diffuse), 1e-4), 0.05, 0.95), 1.0, metal);
         }
       }
-      if ((u.n_lights.x > 0u || (env_on() && env_chance() > 0.0) || u.emit.y > 0u || u.lamp_n.x > 0u) && est != EST_BSDF) {
-        let n = n_samples();
-        for (var k = 0.0; k < n; k += 1.0) {
-          let ls = sample_lights(p);
-          if (dot(ls.l, ng) > 0.0 && ls.t > 0.0) {
-            let f = bsdf_eval(s, ns, v, ls.l, nv);
-            if (!any(f.rgb > vec3f(0.0))) { continue; }
-            // A bounce ray stops at every body. Where this sample gets past one that a bounce cannot
-            // (no shadow test here, or a body casting none), only the sample finds the light, at weight 1.
-            let so = p + ng * eps;
-            var reach = true;
-            if ((it.extra.z & INST_NO_RECEIVE) != 0u) {
-              reach = ls.pdf <= 0.0 || est == EST_NEE || !trace(so, ls.l, ls.t, true, RAY_BOUNCE).ok;
-            } else if (trace(so, ls.l, ls.t, true, RAY_SHADOW).ok) {
-              continue;
-            } else if (ls.pdf > 0.0 && est != EST_NEE) {
-              reach = !trace(so, ls.l, ls.t, true, RAY_NO_SHADOW).ok;
-            }
-            var w = 1.0;
-            if (ls.pdf > 0.0 && est != EST_NEE && reach) { w = mis(n * ls.pdf, f.w); }
-            col += add(thr * f.rgb * ls.e * (w / n), b >= 1u, clamp_on, channel);
-          }
+      // Only the first diffuse scatter gathers: deeper ones add little to the caustic and cost as much.
+      unshadowed = (it.extra.z & INST_NO_RECEIVE) != 0u;
+      gathered = caustics_on() && n_diffuse == 0u && !unshadowed && any(s.diffuse > vec3f(0.0));
+      soft = (1.0 - s.pc) * (1.0 - s.ps) >= 0.5;
+    }
+    if (lights_on() && est != EST_BSDF && (!glass || (RICH && gl.a >= 1e-3))) {
+      let n = n_samples();
+      let frost = RICH && glass;
+      for (var k = 0.0; k < n; k += 1.0) {
+        let ls = sample_lights(p);
+        if (ls.t <= 0.0) { continue; }
+        let across = dot(ls.l, ng) <= 0.0;
+        if (across && !frost) { continue; }
+        var f: vec4f;
+        var lit = tone;
+        if (frost) {
+          if (!glass_lit(gl, ng, ns, ls.l)) { continue; }
+          let ps = glass_pdfs(gl, ns, v, ls.l, nv, across);
+          let pdf = dot(ps, vec4f(1.0));
+          f = vec4f(glass_weight(gl, ns, v, ls.l, across) * pdf, pdf);
+          if (hues.x >= 0.0) { lit = hue_mix(hues, ps / max(pdf, 1e-30)); }
+        } else {
+          f = bsdf_eval(s, ns, v, ls.l, nv);
         }
+        if (!any(f.rgb > vec3f(0.0))) { continue; }
+        let so = p + ng * select(eps, -eps, across);
+        // A bounce ray stops at every body. Where this sample gets past one that a bounce cannot
+        // (no shadow test here, or a body casting none), only the sample finds the light, at weight 1.
+        let weigh = ls.pdf > 0.0 && est != EST_NEE;
+        var reach = weigh;
+        var probe = 0u;
+        var e = ls.e;
+        if (frost) {
+          // What a bounce this way would find, and past the same bodies.
+          probe = RAY_BOUNCE;
+          if (seen) {
+            if (lit_sky) {
+              if (under_ground(ls.l)) { continue; }
+              if (ls.pdf > 0.0) { e = (discs(ls.l).rgb + seen_map(ls.l, fan)) / ls.pdf; }
+            }
+          } else {
+            let skip = through_glass(chain | select(CH_R, CH_T, across), unshadowed, soft, gathered, via_diffuse);
+            e = select(e - lit_photon, vec3f(0.0), skip.x) + select(lit_photon, vec3f(0.0), skip.y);
+          }
+          if (!any(e > vec3f(0.0))) { continue; }
+          if (across && trace_other(p + ng * eps, ls.l, touch_reach(ls.l, ng, eps), h.inst, RAY_BOUNCE).ok) { continue; }
+        } else if (unshadowed) {
+          probe = select(0u, RAY_BOUNCE, weigh);
+        } else {
+          let stops = gathered && all(lit_photon == ls.e);
+          let sh = shadow(so, ls.l, ls.t, stops, !soft);
+          // Glass in the way: a bounce through it finds no light (skip_np, skip_p), so the sample takes it all.
+          // The discs and the lamps past solid glass are the photons' caustic.
+          if (sh.w > 1.5 && gathered) { e = max(e - lit_photon, vec3f(0.0)); }
+          e *= sh.rgb;
+          if (!any(e > vec3f(0.0))) { continue; }
+          if (sh.w > 0.0) { reach = false; } else { probe = select(0u, RAY_NO_SHADOW, weigh); }
+        }
+        if (probe != 0u && trace(so, ls.l, ls.t, true, probe).ok) {
+          if (frost) { continue; }
+          reach = false;
+        }
+        var w = 1.0;
+        if (reach) { w = mis(n * ls.pdf, f.w); }
+        col += add(thr * f.rgb * e * (w / n), b >= 1u || (frost && lone), clamp_on, lit);
+      }
+    }
+    if (glass) {
+      let rough = RICH && gl.a >= 1e-3;
+      let hm = select(vndf(ns, v, gl.a), ns, !rough && !gl.coated);
+      var across = false;
+      if (gl.coated || rnd() < glass_chance(dot(v, hm), gl.eta.x, gl.gain)) {
+        chain |= CH_R;
+        d = reflect(d, hm);
+        if (gl.coated && dot(d, ng) <= 0.0) { break; }
+        o = p + ng * eps;
+      } else {
+        across = true;
+        if (gl.thin) {
+          // Both faces of the sheet at once: the reflected direction mirrored through it, so it is not bent.
+          let r = reflect(d, hm);
+          d = r - 2.0 * dot(r, ns) * ns;
+        } else {
+          d = refract(d, hm, gl.eta.x);
+          if (dot(d, d) < 1e-8) { d = reflect(-v, hm); across = false; }
+        }
+        chain |= select(CH_R, CH_T, across);
+        o = p + ng * select(eps, -eps, across);
+        if (across && (gl.thin || !front)) {
+          touch_o = p + ng * eps;
+          touch_inst = h.inst;
+          touch_t = touch_reach(d, ng, eps);
+        }
+      }
+      thr *= glass_weight(gl, ns, v, d, across);
+      if (rough) {
+        let ps = glass_pdfs(gl, ns, v, d, nv, across);
+        let pdf = dot(ps, vec4f(1.0));
+        if (pdf > 0.0) { share = ps / pdf; }
+        if (pdf > 0.0 && lights_on() && glass_lit(gl, ng, ns, d)) { last_pdf = pdf; }
+        frosted = last_pdf > 0.0;
+        lone = lone || !frosted;
+      } else {
+        // Each hue leaves a smooth interface its own way.
+        if (!gl.coated) { share = vec4f(1.0, 0.0, 0.0, 0.0); }
+      }
+      if (hues.x >= 0.0) { tone = hue_mix(hues, share); }
+    } else {
+      if (gathered) {
+        let lc = thr * s.base * s.diffuse / PI * caustic_gather(p, ng);
+        col += add(lc, b >= 1u || lone, clamp_on, tone);
       }
       var l: vec3f;
       var diffuse = false;
@@ -1011,6 +1425,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         l = onb(ns, vec3f(sr * cos(r2), sr * sin(r2), sqrt(1.0 - r1)));
       }
       if (dot(l, ng) <= 0.0) { break; }
+      via_diffuse = diffuse;
       if (diffuse) { n_diffuse++; } else { n_glossy++; }
       if (n_diffuse > u.limits.x || n_glossy > u.limits.y) { break; }
       let f = bsdf_eval(s, ns, v, l, nv);
@@ -1028,14 +1443,77 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   // A NaN or infinity would spread through the filter; the exponent test holds where the compiler folds x != x.
   if (any((bitcast<vec3u>(col) & vec3u(0x7f800000u)) == vec3u(0x7f800000u))) { col = vec3f(0.0); }
-  if (block == 1u) {
-    if ((u.flags & 1u) != 0u) { write_guides(pix, g_a, g_n, g_id, lum(col)); }
-    accum[pix] += vec4f(col, 1.0);
+  return Shade(col, g_a, g_n, g_id);
+}
+
+// The tile's noise sum in fixed point, 64 pixels of NOISE_TOP fitting in 32 bits.
+var<workgroup> tile_noise: atomic<u32>;
+const NOISE_TOP = 64.0;
+const NOISE_FIXED = 65536.0;
+
+@compute @workgroup_size(8, 8)
+fn main(
+  @builtin(global_invocation_id) id: vec3u,
+  @builtin(workgroup_id) wg: vec3u,
+  @builtin(local_invocation_index) li: u32,
+) {
+  let block = u.flags >> 3u;
+  let x = id.x * block;
+  let y = id.y * block + u.row0;
+  let inside = x < u.w && y < u.h && id.y < u.rows;
+  let pix = y * u.w + x;
+  // Bands start on a multiple of 8 rows, so a workgroup is one tile. Every pixel counts every pass and a tile that
+  // takes the sample with chance p moves its mean by (sample - mean) / (p passes): unbiased, as p comes from
+  // earlier samples only, and a skipped tile's whole workgroup traces nothing.
+  let mapped = block == 1u && (u.flags & 1u) != 0u;
+  let tx = wg.x;
+  let ty = (u.row0 >> 3u) + wg.y;
+  let t = ty * tiles_wide() + tx;
+  var cur = vec4f(0.0, 1.0, f32(u.sample), 0.0);
+  var chance = 1.0;
+  var take = true;
+  if (mapped) {
+    cur = aov[tile_slot(u.sample, t)];
+    chance = tile_chance(tx, ty, cur);
+    take = chance >= 1.0 || f32(pcg(pcg(u.sample) ^ t) >> 8u) / 16777216.0 < chance;
+  }
+  // One call site, as the DX12 compiler inlines the whole path at each.
+  var s: Shade;
+  if (inside && take) { s = shade(x, y, pix, block, u32(cur.z)); }
+  if (!mapped) {
+    if (inside) {
+      if (block == 1u) {
+        accum[pix] += vec4f(s.col, 1.0);
+      } else {
+        for (var j = y; j < min(y + block, u.h); j++) {
+          for (var i = x; i < min(x + block, u.w); i++) {
+            accum[j * u.w + i] = vec4f(s.col, 1.0);
+          }
+        }
+      }
+    }
     return;
   }
-  for (var j = y; j < min(y + block, u.h); j++) {
-    for (var i = x; i < min(x + block, u.w); i++) {
-      accum[j * u.w + i] = vec4f(col, 1.0);
+  if (inside) {
+    let a = accum[pix];
+    let m = a.rgb / max(a.w, 1.0);
+    var add = m;
+    if (take) {
+      write_guides(pix, s.a, s.n, s.id, lum(s.col), cur.z);
+      add = select(m + (s.col - m) / chance, s.col, chance >= 1.0);
     }
+    accum[pix] = vec4f(max(a.rgb + add, vec3f(0.0)), a.w + 1.0);
+    atomicAdd(&tile_noise, u32(min(pixel_noise(pix), NOISE_TOP) * NOISE_FIXED));
+  }
+  workgroupBarrier();
+  if (li == 0u) {
+    var g = cur.y;
+    if (take) {
+      let gain = 1.0 / (chance * f32(u.sample + 1u));
+      g = (1.0 - gain) * (1.0 - gain) * g + gain * gain;
+    }
+    let px = min(8u, u.w - tx * 8u) * min(8u, u.h - ty * 8u);
+    let noise = f32(atomicLoad(&tile_noise)) / (NOISE_FIXED * f32(px));
+    aov[tile_slot(u.sample + 1u, t)] = vec4f(noise, g, cur.z + select(0.0, 1.0, take), 0.0);
   }
 }

@@ -87,7 +87,7 @@ impl Surf {
     }
 
     /// Unit direction at `p` away from the axis, centre or tube circle.
-    pub(super) fn away(&self, p: DVec3) -> DVec3 {
+    pub(crate) fn away(&self, p: DVec3) -> DVec3 {
         match *self {
             Surf::Cyl { dir, loc, .. } => radial(dir, loc, p).normalize_or_zero(),
             Surf::Sphere { c, .. } => (p - c).normalize_or_zero(),
@@ -130,7 +130,7 @@ impl Surf {
         }
     }
 
-    pub(super) fn axis(&self) -> Option<(DVec3, DVec3)> {
+    pub(crate) fn axis(&self) -> Option<(DVec3, DVec3)> {
         match *self {
             Surf::Cyl { dir, loc, .. } | Surf::Torus { dir, loc, .. } => Some((loc, dir)),
             Surf::Cone { dir, apex, .. } => Some((apex, dir)),
@@ -144,7 +144,7 @@ impl Surf {
 }
 
 /// A point inside the face's trimmed boundary and the outward normal there.
-pub(super) fn inner_point(face: &Shape) -> Option<(DVec3, DVec3)> {
+pub(crate) fn inner_point(face: &Shape) -> Option<(DVec3, DVec3)> {
     let f = face.as_face()?;
     let b = f.uv_bounds().ok()?;
     let at = |s: f64, t: f64| (b.u_min + s * (b.u_max - b.u_min), b.v_min + t * (b.v_max - b.v_min));
@@ -156,7 +156,7 @@ pub(super) fn inner_point(face: &Shape) -> Option<(DVec3, DVec3)> {
 }
 
 /// Points strictly inside the face's trimmed boundary, from an `n` by `n` grid over its UV box.
-pub(super) fn inner_points(face: &Shape, n: i32) -> Vec<DVec3> {
+pub(crate) fn inner_points(face: &Shape, n: i32) -> Vec<DVec3> {
     let Some(f) = face.as_face() else { return vec![] };
     let Ok(b) = f.uv_bounds() else { return vec![] };
     let mut out = Vec::new();

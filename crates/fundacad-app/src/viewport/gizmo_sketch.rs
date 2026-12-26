@@ -47,7 +47,7 @@ pub fn outline(at: DVec2, mm_per_px: f64) -> Vec<(Handle, Vec<DVec2>)> {
                     .collect(),
                 Handle::Plane(_) => square(at + DVec2::splat(m(feel::PLANE_AT)), m(feel::PLANE_HIT)),
                 Handle::Cube(k) => square(at + axis(k) * m(feel::SCALE_AT), m(feel::SCALE_BOX)),
-                Handle::Origin | Handle::Push(_) | Handle::Taper => vec![at],
+                Handle::Origin | Handle::Push(_) | Handle::Taper | Handle::Free => vec![at],
             };
             (h, line)
         })
@@ -101,7 +101,7 @@ impl Drag {
                     s.f = parts::snap_scale_factor(f, extent, step).max(parts::MIN_SCALE);
                 }
             }
-            Handle::Origin | Handle::Push(_) | Handle::Taper => {}
+            Handle::Origin | Handle::Push(_) | Handle::Taper | Handle::Free => {}
         }
         s
     }
@@ -257,13 +257,13 @@ impl Viewport {
         let s = self.sketch.as_ref()?.gizmo?;
         let out = f64::from(feel::RING + feel::DIAL_LABEL_OUT) * d.mm_per_px;
         let p = self.to_screen(self.sketch.as_ref()?.plane.to_3d(d.pivot + s.t + DVec2::new(out, -out)).as_vec3())?;
-        Some(paint::readout(p - self.bounds.origin, reading(d.handle, &s, crate::prefs::units::current()), cx))
+        Some(paint::readout(p - self.win.bounds.origin, reading(d.handle, &s, crate::prefs::units::current()), cx))
     }
 }
 
 fn axis_of(h: Handle) -> usize {
     match h {
         Handle::Arrow(k) | Handle::Ring(k) | Handle::Plane(k) | Handle::Cube(k) | Handle::Push(k) => k,
-        Handle::Origin | Handle::Taper => 0,
+        Handle::Origin | Handle::Taper | Handle::Free => 0,
     }
 }

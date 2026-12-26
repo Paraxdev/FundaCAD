@@ -4,6 +4,9 @@
 
 mod arrows;
 mod drag;
+#[cfg(test)]
+#[path = "stress_look_tests.rs"]
+mod look_tests;
 mod model;
 mod pins;
 mod probe;
@@ -26,14 +29,14 @@ use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use serde_json::{json, Value};
 
-use super::inspect::button;
+use super::inspect::{action, button};
 use super::params::place::RIGHT_CLEAR;
 use crate::commands::{register, Group};
 use crate::i18n::{self, Label};
 use crate::motion::glass_in;
 use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind};
-use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_MD, R_PILL, S_1, S_2, S_4, W_SEMIBOLD};
+use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_4, W_SEMIBOLD};
 use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
@@ -83,7 +86,7 @@ struct Ran {
 
 pub struct StressPanel {
     viewport: Entity<Viewport>,
-    open: bool,
+    pub(super) open: bool,
     step: Step,
     setup: Option<Setup>,
     /// The document's `stress` value the setup was last read from or saved as.
@@ -115,6 +118,7 @@ pub struct StressPanel {
     arrow: Option<model::Load>,
     /// The setup and the body the load arrows were last worked out for, and the arrows.
     glyphs_for: Option<(Setup, Arc<Body>, probe::Glyphs)>,
+    bands_focus: FocusHandle,
     _escape: Subscription,
 }
 
@@ -226,12 +230,19 @@ impl StressPanel {
                 this.load(cx);
                 this.sync_view(cx);
                 cx.notify();
+            } else if this.setup.is_some() && this.viewport.read(cx).opened() != this.opened {
+                this.setup = None;
+                this.forget_results();
             }
         })
         .detach();
         let panel = cx.entity().downgrade();
         let escape = cx.intercept_keystrokes(move |e, _, cx| {
-            if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
+            if e.keystroke.key == "escape"
+                && !e.keystroke.modifiers.modified()
+                && !super::panel_keys::escape_kept()
+                && !crate::ui::select::is_open(cx)
+            {
                 let _ = panel.update(cx, |p, cx| {
                     if p.viewport.read(cx).stress_rim_dragging() {
                         p.viewport.update(cx, |v, cx| v.stress_rim_cancel(cx));
@@ -273,6 +284,7 @@ impl StressPanel {
             save_refused: false,
             rim: None,
             arrow: None,
+            bands_focus: cx.focus_handle().tab_stop(true),
             _escape: escape,
         }
     }
@@ -337,20 +349,26 @@ impl StressPanel {
         self.arrow = None;
         self.placing = None;
         if other_doc {
-            self.pins.clear();
-            self.probe = false;
-            self.ticket += 1;
-            self.running = false;
-            self.task = None;
-            self.result = None;
-            self.ran = None;
-            self.drawn = Default::default();
-            self.error = None;
-            self.step = Step::Setup;
+            self.forget_results();
         }
         self.loaded = saved;
         self.opened = opened;
         self.fields.clear();
+    }
+
+    /// What a run of the last document left, which holds its model.
+    fn forget_results(&mut self) {
+        self.pins.clear();
+        self.probe = false;
+        self.ticket += 1;
+        self.running = false;
+        self.task = None;
+        self.result = None;
+        self.ran = None;
+        self.drawn = Default::default();
+        self.glyphs_for = None;
+        self.error = None;
+        self.step = Step::Setup;
     }
 
     fn edit(&mut self, f: impl FnOnce(&mut Setup), cx: &mut Context<Self>) {
@@ -582,7 +600,7 @@ impl StressPanel {
                     .px(px(S_2))
                     .flex()
                     .items_center()
-                    .rounded(px(R_MD))
+                    .rounded(px(R_LG))
                     .squircle()
                     .bg(t.field_bg)
                     .border_1()
@@ -690,7 +708,7 @@ impl Render for StressPanel {
                     .when(has_result, |d| d.on_click(cx.listener(|this, _, _, cx| this.show_step(Step::Results, cx)))),
             );
         let body = match self.step {
-            Step::Results if has_result => self.results(t, cx).into_any_element(),
+            Step::Results if has_result => self.results(t, window, cx).into_any_element(),
             _ => self.setup_step(t, window, cx).into_any_element(),
         };
         let foot = (self.step == Step::Setup).then(|| {
@@ -702,7 +720,7 @@ impl Render for StressPanel {
                 )
             } else {
                 row.child(
-                    button(t, "stress-run", i18n::t("stress.frame.run"), true)
+                    action(t, "stress-run", "play", i18n::t("stress.frame.run"), true)
                         .flex_1()
                         .justify_center()
                         .h(px(32.))
@@ -711,6 +729,7 @@ impl Render for StressPanel {
             }
         });
         let card = solid_card(t)
+            .debug_selector(|| "stress-panel".into())
             .bg(t.float_bg_solid)
             .w(px(width))
             .max_h(px(room.max(160.)))
@@ -721,6 +740,11 @@ impl Render for StressPanel {
             .child(div().id("stress-body").flex().flex_col().min_h_0().overflow_y_scroll().child(body))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()))
             .children(foot);
-        div().absolute().top(px(top)).right(px(right)).child(glass_in("stress-in", card)).into_any_element()
+        let region = super::regions::Region::Panel(super::regions::Panel::Stress);
+        super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx)
+            .absolute()
+            .top(px(top))
+            .right(px(right))
+            .into_any_element()
     }
 }

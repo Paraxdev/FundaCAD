@@ -103,7 +103,7 @@ impl Viewport {
             Handle::Arrow(_) => 1,
             Handle::Cube(_) => 2,
             Handle::Plane(_) => 3,
-            Handle::Origin => 4,
+            Handle::Origin | Handle::Free => 4,
             Handle::Push(_) => 5,
             Handle::Taper => 6,
         };
@@ -164,7 +164,9 @@ impl Viewport {
                     shape(window, &small, None, feel::axis(n).opacity(opacity));
                 }
                 (Handle::Origin, &[c]) => {
-                    let color = match (on, self.gizmo.snapped) {
+                    let free = self.gizmo.drag.as_ref().filter(|d| d.handle == Handle::Free);
+                    let color = match (on || free.is_some(), self.gizmo.snapped) {
+                        _ if free.is_some_and(|d| d.snapped) => feel::SNAPPED,
                         (true, _) => feel::HOT,
                         (false, true) => feel::SNAPPED,
                         (false, false) => feel::ORIGIN_IDLE,
@@ -256,7 +258,7 @@ impl Viewport {
         let a = (d.first + d.turned).to_radians() as f32;
         let p =
             self.to_screen(d.at + (u * a.cos() + v * a.sin()) * (feel::DIAL_RADIUS + feel::DIAL_LABEL_OUT) * wpp)?;
-        Some(readout(p - self.bounds.origin, feel::format_turn(d.turned), cx))
+        Some(readout(p - self.win.bounds.origin, feel::format_turn(d.turned), cx))
     }
 }
 

@@ -19,3 +19,11 @@ fn rail_states_use_the_tokens() {
     let pill = pill_look(&t, Status::REST);
     assert_eq!((pill.min_h, pill.text, pill.weight), (Some(RAIL_PILL_MIN_H), FS_12_5, W_600));
 }
+
+#[test]
+fn a_pressed_rail_tile_shrinks_to_0_94() {
+    let t = theme(NOIR_ID);
+    let l = tile_look(&t, Status::ACTIVE);
+    assert!((l.w.unwrap() - RAIL_TILE * 0.94).abs() < 1e-4 && (l.inset.1 - RAIL_TILE * 0.03).abs() < 1e-4);
+    assert_eq!(pill_look(&t, Status::ACTIVE).inset, (0., 0.));
+}

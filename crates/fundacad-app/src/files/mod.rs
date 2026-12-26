@@ -1,6 +1,16 @@
 //! The document's file: New, Open, Save and Save As, the unsaved changes guard, the window title and recent files.
 
+pub mod dialog;
 pub mod drop;
+#[cfg(test)]
+#[path = "drop_window_tests.rs"]
+mod drop_window_tests;
+#[cfg(test)]
+#[path = "import_as_new_tests.rs"]
+mod import_as_new_tests;
+#[cfg(test)]
+#[path = "open_again_tests.rs"]
+mod open_again_tests;
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -9,14 +19,19 @@ pub mod thumbnail;
 #[cfg(test)]
 #[path = "thumbnail_tests.rs"]
 mod thumbnail_tests;
+#[cfg(test)]
+#[path = "waiting_question_tests.rs"]
+mod waiting_question_tests;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use fundacad_client::transfer::files::{route_dropped_name, DropAction, IMPORT_EXTS};
 use fundacad_client::Doc;
 use gpui::*;
 use serde_json::{json, Value};
 
+use crate::files::dialog::file_dialog;
 use crate::i18n::{t, tr, Label};
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
@@ -163,6 +178,8 @@ pub struct Files {
     dirty: bool,
     /// The window may close without asking, the person has answered already.
     closing: bool,
+    /// The question before closing is open.
+    close_asked: bool,
     title: String,
     /// The viewport's change count `dirty` was worked out at, None when it must be worked out again.
     checked: Option<u64>,
@@ -188,6 +205,7 @@ impl Files {
             saved: None,
             dirty: false,
             closing: false,
+            close_asked: false,
             title: String::new(),
             checked: None,
             unpictured: None,
@@ -220,6 +238,11 @@ impl Files {
 
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    /// The folder a document not yet saved is meant for.
+    pub fn save_folder(&self) -> Option<&Path> {
+        self.save_folder.as_deref()
     }
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -259,7 +282,8 @@ impl Files {
         let Some(picture) = self.viewport.update(cx, |v, _| v.thumbnail()) else { return };
         cx.spawn(async move |_, cx| {
             let at = path.clone();
-            match cx.background_spawn(async move { crate::home::thumbs::store(&at, taken, picture) }).await {
+            let store = async move { crate::home::thumbs::store(&at, taken, picture) };
+            match cx.background_executor().spawn_with_priority(gpui::Priority::Low, store).await {
                 Ok(()) => cx.update(|cx| crate::home::picture_stored(cx, &path)),
                 Err(e) => log::warn!("the Home picture of {} was not stored: {e}", path.display()),
             }
@@ -390,6 +414,13 @@ impl Files {
         }
     }
 
+    /// Shows a new document whose session was started beside the open one, once it has something to hold.
+    pub fn show_new(&mut self, waiting: crate::engine::Waiting, window: &mut Window, cx: &mut Context<Self>) {
+        self.viewport.update(cx, |v, cx| v.open_waiting(waiting, cx));
+        self.mark_saved(None, window, cx);
+        opened(true, cx);
+    }
+
     fn write_now(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let viewport = self.viewport.read(cx);
         let Some(doc) = viewport.doc_for_save() else {
@@ -411,15 +442,22 @@ impl Files {
     }
 }
 
-/// Opens the command line's file, or an empty untitled document.
+fn imports(path: &Path) -> bool {
+    route_dropped_name(&path.to_string_lossy()) == DropAction::Import
+}
+
+/// Opens the command line's file, or an empty untitled document, which a mesh or CAD file is imported into.
 pub fn start(files: &Entity<Files>, window: &mut Window, cx: &mut App) {
     let path = cx.try_global::<Startup>().and_then(|s| s.0.clone());
     files.update(cx, |f, cx| {
-        let opened = path.is_some_and(|p| f.open_now(&p, window, cx));
+        let opened = path.as_ref().is_some_and(|p| !imports(p) && f.open_now(p, window, cx));
         if !opened {
             f.new_now(None, window, cx);
         }
     });
+    if let Some(p) = path.filter(|p| imports(p)) {
+        drop::open_paths(vec![p], window, cx);
+    }
 }
 
 /// Any New or Open the person asked for closes Home, once it went through, as in FC1.
@@ -431,19 +469,28 @@ fn opened(done: bool, cx: &mut App) {
 
 async fn may_discard(files: &Entity<Files>, question: String, cx: &mut AsyncWindowContext) -> bool {
     let dirty = cx.update(|_, cx| files.read(cx).dirty).unwrap_or(false);
-    ask_discard(dirty, question, cx).await
+    ask_discard(dirty, question, Some(files), cx).await
 }
 
 /// Asks before unsaved changes are lost. True when the work may go.
-pub(crate) async fn ask_discard(dirty: bool, question: String, cx: &mut AsyncWindowContext) -> bool {
+pub(crate) async fn ask_discard(
+    dirty: bool,
+    question: String,
+    files: Option<&Entity<Files>>,
+    cx: &mut AsyncWindowContext,
+) -> bool {
     if !dirty {
         return true;
     }
     let choices = vec![
-        Choice::danger(t("document.discard.label")).hint(t("document.discard.hint")),
+        Choice::danger(t("document.discard.label")).icon("trash").hint(t("document.discard.hint")),
         Choice::plain(t("common.cancel")),
     ];
-    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else { return false };
+    let asked = cx.update(|window, cx| match files {
+        Some(files) => overlay::confirm_while(window, cx, question, choices, files, Files::dirty, 0),
+        None => overlay::confirm(window, cx, question, choices),
+    });
+    let Ok(answer) = asked else { return false };
     answer.recv().await.ok().flatten() == Some(0)
 }
 
@@ -478,10 +525,12 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
             if !may_discard(&files, t("document.discard.openAnother"), cx).await {
                 return;
             }
-            let mut dialog = rfd::AsyncFileDialog::new()
+            let Ok(dialog) = cx.update(|window, _| file_dialog(window)) else { return };
+            let mut dialog = dialog
                 .set_title(Label::Command("command.open").text().to_string())
+                .add_filter(t("files.filter.allSupported"), &openable())
                 .add_filter(t("files.filter.document"), &DOC_EXTS)
-                .add_filter(t("files.filter.stl"), &["stl"])
+                .add_filter(t("files.filter.meshCad"), &IMPORT_EXTS)
                 .add_filter(t("plugins.bundleFilter"), &[crate::plugins::package::EXT]);
             if let Some(dir) = dir {
                 dialog = dialog.set_directory(dir);
@@ -492,19 +541,40 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
                 let _ = cx.update(|window, cx| crate::plugins::open_package(&path, window, cx));
                 return;
             }
+            if imports(&path) {
+                import_as_new(path, cx);
+                return;
+            }
             let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.open_now(&path, window, cx)), cx));
         })
         .detach();
 }
 
+/// Every extension Open takes, the first filter of its dialog.
+fn openable() -> Vec<&'static str> {
+    DOC_EXTS.iter().chain(&IMPORT_EXTS).copied().chain([crate::plugins::package::EXT]).collect()
+}
+
+/// A mesh or CAD file as a new document of its own, once unsaved changes may go.
+fn import_as_new(path: PathBuf, cx: &mut AsyncWindowContext) {
+    let _ = cx.update(|window, cx| crate::shell::import_as_new(path, window, cx));
+}
+
 /// Opens a recent file. One that is gone stays in the list until the person removes it, it may be on a drive that is
 /// not plugged in.
 pub fn open_recent(files: Entity<Files>, path: PathBuf, window: &mut Window, cx: &mut App) {
+    if files.read(cx).is_at(&path) {
+        opened(true, cx);
+        return;
+    }
     if !path.exists() {
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into());
         let gone = path.clone();
-        let toast = Toast::warning(tr!("home.missing.title", name = &name))
-            .with_action(t("home.missing.remove"), move |_, cx| recent::forget(cx, &gone));
+        let toast = Toast::warning(tr!("home.missing.title", name = &name)).with_action(
+            "minus",
+            t("home.missing.remove"),
+            move |_, cx| recent::forget(cx, &gone),
+        );
         overlay::toast(cx, toast);
         return;
     }
@@ -526,17 +596,9 @@ pub async fn open_guarded(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWi
     .unwrap_or(false)
 }
 
-/// A new empty document once unsaved changes may go. True when it is on screen.
-pub async fn new_guarded(files: &Entity<Files>, cx: &mut AsyncWindowContext) -> bool {
-    if !may_discard(files, t("document.discard.newDocument"), cx).await {
-        return false;
-    }
-    cx.update(|window, cx| {
-        let ok = files.update(cx, |f, cx| f.new_now(None, window, cx));
-        opened(ok, cx);
-        ok
-    })
-    .unwrap_or(false)
+/// Whether a new document may take the open one's place, asked before unsaved changes are lost.
+pub async fn may_start_new(files: &Entity<Files>, cx: &mut AsyncWindowContext) -> bool {
+    may_discard(files, t("document.discard.newDocument"), cx).await
 }
 
 /// The document at `path` on screen for a version to come back into: the open one as it is, unsaved versions and
@@ -601,7 +663,8 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
     let target = match path.filter(|p| !force_ask && saves_in_place(Some(p))) {
         Some(p) => p,
         None => {
-            let mut dialog = rfd::AsyncFileDialog::new()
+            let Ok(dialog) = cx.update(|window, _| file_dialog(window)) else { return false };
+            let mut dialog = dialog
                 .set_title(Label::Command("command.saveAs").text().to_string())
                 .add_filter(t("files.filter.document"), &[DOC_EXT])
                 .set_file_name(format!("{name}.{DOC_EXT}"));
@@ -632,11 +695,11 @@ pub fn save(files: Entity<Files>, as_new: bool, window: &mut Window, cx: &mut Ap
 
 pub(crate) async fn ask_close(question: String, cx: &mut AsyncWindowContext) -> Close {
     let choices = vec![
-        Choice::primary(t("command.save")),
-        Choice::danger(t("unsaved.dontSave")).hint(t("unsaved.beforeCloseHint")),
+        Choice::primary(t("command.save")).icon("save"),
+        Choice::danger(t("unsaved.dontSave")).icon("trash").hint(t("unsaved.beforeCloseHint")),
         Choice::plain(t("common.cancel")),
     ];
-    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else {
+    let Ok(answer) = cx.update(|window, cx| overlay::confirm_held(window, cx, question, choices)) else {
         return Close::Stay;
     };
     match answer.recv().await.ok().flatten() {
@@ -653,11 +716,18 @@ pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) ->
         crate::recovery::give_up(cx);
         return true;
     }
+    // Asked again, the first question would read its loss as Cancel and answer a system that waits to quit.
+    if f.close_asked {
+        return false;
+    }
     let question = tr!("unsaved.beforeClose", name = f.name().to_string());
+    files.update(cx, |f, _| f.close_asked = true);
     let files = files.clone();
     window
         .spawn(cx, async move |cx| {
-            let go = match ask_close(question, cx).await {
+            let answer = ask_close(question, cx).await;
+            let _ = cx.update(|_, cx| files.update(cx, |f, _| f.close_asked = false));
+            let go = match answer {
                 Close::Save => save_async(&files, false, cx).await,
                 Close::Discard => true,
                 Close::Stay => false,
@@ -668,6 +738,8 @@ pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) ->
                     files.update(cx, |f, _| f.closing = true);
                     window.remove_window();
                 });
+            } else {
+                let _ = cx.update(|_, cx| cx.cancel_quit());
             }
         })
         .detach();

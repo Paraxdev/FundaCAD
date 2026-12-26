@@ -18,7 +18,9 @@ while read -r sha file url; do
 done < <(grep -v -e '^#' -e '^[[:space:]]*$' "$pins")
 (cd "$tools" && grep -v -e '^#' -e '^[[:space:]]*$' "$pins" | awk '{ print $1 "  " $2 }' | sha256sum -c --strict --quiet -)
 rm -rf "$tools/nsis"
-unzip -q "$tools/nsis-3.11.zip" -d "$tools/nsis"
+mkdir "$tools/nsis"
+# Git Bash on the CI images has no unzip and its own tar reads no zip, the one in System32 does.
+"$(cygpath -S)/tar.exe" -xf "$(cygpath -w "$tools/nsis-3.11.zip")" -C "$(cygpath -w "$tools/nsis")"
 
 "$tools/nsis/nsis-3.11/makensis.exe" -V2 -NOCD "-DSRC=$src" "-DOUT=$out" "-DVERSION=$version" \
   "$(cygpath -w "$here/installer.nsi")"

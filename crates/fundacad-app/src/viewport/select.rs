@@ -49,6 +49,8 @@ pub struct Picking {
     pub choice: Option<super::choice::EdgeChoice>,
     /// The edge a menu or pick list row names, drawn over everything.
     pub lit_edge: Option<(usize, usize)>,
+    /// The plane the bracket keys light.
+    pub lit_plane: Option<String>,
     /// Whether the face highlight is a row's, so clearing a row leaves another owner's highlight alone.
     lit_face: bool,
     /// The tool card's pick list row a click pinned lit.
@@ -62,6 +64,8 @@ pub struct Picking {
     groups: Vec<std::sync::Arc<Vec<edges::Group>>>,
     pub ghosts: super::blend_tool::Ghosts,
     pub revision: u64,
+    /// How many of those changes a rebuild made, by hiding or taking what was picked.
+    dropped: u64,
     screen: RefCell<ScreenCache>,
     /// The last ray `pick_ray` cast and its hit, since a hover asks the same ray for the face and again for the edges.
     pub(super) last_ray: Cell<Option<(RayKey, Option<super::pick::Hit>)>>,
@@ -110,6 +114,7 @@ impl Picking {
         });
         if self.selection.picks != before {
             self.revision += 1;
+            self.dropped += 1;
         }
     }
 
@@ -162,6 +167,16 @@ impl Viewport {
         &self.picking.selection
     }
 
+    /// Bumped by every change of the selection but a rebuild's, and by a click on nothing.
+    pub fn selection_revision(&self) -> u64 {
+        self.picking.revision - self.picking.dropped
+    }
+
+    /// Bumped when a rebuild changes the selection, as when a picked body is hidden or gone.
+    pub fn dropped_revision(&self) -> u64 {
+        self.picking.dropped
+    }
+
     pub fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.picking.filter = filter;
         self.say(tr!("viewport.filterSaid", filter = filter.label()), cx);
@@ -183,9 +198,9 @@ impl Viewport {
     }
 
     fn screen_camera(&self) -> (Mat4, Vec2) {
-        let b = self.bounds;
+        let b = self.win.bounds;
         let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
-        (self.camera.projection(w / h) * self.camera.view(), Vec2::new(w, h))
+        (self.win.camera.projection(w / h) * self.win.camera.view(), Vec2::new(w, h))
     }
 
     pub(super) fn screen(&self) -> impl Fn(Vec3) -> Option<Vec2> + '_ {
@@ -227,7 +242,7 @@ impl Viewport {
             let body = self.scene.bodies[h.body].source.id.clone();
             Pick::Face { body, face: h.face, point: h.point.to_array(), normal: h.normal.to_array() }
         });
-        let local = position - self.bounds.origin;
+        let local = position - self.win.bounds.origin;
         let cursor = Vec2::new(local.x.as_f32(), local.y.as_f32());
         let project = self.screen();
         let mut cands: Vec<(usize, edges::Near, f32)> = Vec::new();
@@ -288,7 +303,7 @@ impl Viewport {
     /// Whether nothing on the sight line from the eye to `p` lies in front of it, FC1's pointVisible.
     pub(super) fn sees(&self, p: Vec3) -> bool {
         let Some(s) = self.screen()(p) else { return false };
-        let (origin, dir) = self.ray_at(self.bounds.origin + point(px(s.x), px(s.y)));
+        let (origin, dir) = self.ray_at(self.win.bounds.origin + point(px(s.x), px(s.y)));
         let surface = self.pick_ray(origin, dir).map(|h| (h.point - origin).dot(dir));
         !edges::occluded((p - origin).dot(dir), surface, self.radius * 2.0)
     }
@@ -338,11 +353,19 @@ impl Viewport {
             Some(Pick::Edge { body, edge, .. }) => self.scene.body_index(body).map(|b| (b, *edge as usize)),
             _ => None,
         };
+        let plane = match &pick {
+            Some(Pick::Plane { id }) => Some(id.clone()),
+            _ => None,
+        };
         let face = match pick {
             Some(Pick::Face { body, face, .. }) => Some((body, face)),
             Some(Pick::Body { body }) => Some((body, super::renderer::WHOLE)),
             _ => None,
         };
+        if plane != self.picking.lit_plane {
+            self.picking.lit_plane = plane;
+            cx.notify();
+        }
         if edge != self.picking.lit_edge {
             self.picking.lit_edge = edge;
             cx.notify();
@@ -380,7 +403,8 @@ impl Viewport {
         }
         let edge = hit.as_ref().map(|(_, _, p)| p.clone());
         // As FC1 toolBusy, a click away from a Move the selection gizmo started commits it, then selects as usual.
-        if super::session::click_settles(self.running()) {
+        // A joint or a drive goes through `popup_click` below, which enters what its box holds first.
+        if super::session::click_settles(self.running()) && !self.axis_placing() {
             self.finish(true, cx);
         }
         if let Some(arm) = self.arm() {
@@ -391,14 +415,15 @@ impl Viewport {
                 }
                 return;
             }
+            let on_model = face.is_some() || edge.is_some();
             let pick = match arm.kind {
-                PickKind::Edge if arm.field == "axisRef" => edge.or(face),
+                PickKind::Edge if arm.field == "axisRef" => edge.or_else(|| face.clone()),
                 PickKind::Edge => edge,
-                PickKind::Face if self.arm_takes_plane() => self.plane_pick(position).or(face),
-                PickKind::Face | PickKind::Point => face,
+                PickKind::Face if self.arm_takes_plane() => self.plane_pick(position).or_else(|| face.clone()),
+                PickKind::Face | PickKind::Point => face.clone(),
                 PickKind::Body => body,
                 PickKind::Area => self.area_pick(position),
-                PickKind::Plane => self.plane_pick(position).or(face),
+                PickKind::Plane => self.plane_pick(position).or_else(|| face.clone()),
                 PickKind::Sketch => self.sketch_curve_pick(position),
             };
             match pick {
@@ -415,8 +440,11 @@ impl Viewport {
                         self.set_arm(None, cx);
                     }
                 }
-                None if arm.kind == PickKind::Area => {
-                    self.popup_click(false, cx);
+                None if arm.kind == PickKind::Area || (!on_model && self.holds_targets()) => {
+                    self.popup_click(on_model, cx);
+                }
+                None if arm == crate::tools::joint::MATE || arm == crate::tools::joint::TO => {
+                    self.say(crate::i18n::t("tool.joint.noBody"), cx);
                 }
                 None => {}
             }
@@ -428,7 +456,8 @@ impl Viewport {
         if (mods.ctrl || mods.shift) && self.regather_area(position, cx) {
             return;
         }
-        if self.blend_click(position, ranked.as_ref(), mods.shift, cx) {
+        let on_model = face.is_some() || edge.is_some();
+        if self.blend_click(position, ranked.as_ref(), on_model, mods.shift, cx) {
             return;
         }
         if self.carry_click(position, face.as_ref(), edge.is_some(), cx) {
@@ -442,7 +471,7 @@ impl Viewport {
                 cx.notify();
             }
         }
-        if self.popup_click(face.is_some() || edge.is_some(), cx) {
+        if self.popup_click(on_model, cx) {
             return;
         }
         let additive = mods.ctrl || mods.shift;
@@ -457,8 +486,10 @@ impl Viewport {
             return;
         }
         let before = self.picking.selection.clone();
+        // Counted even with nothing picked, as an Items row the view cannot show clears by it too.
+        let cleared = pick.is_none() && !additive;
         self.picking.selection.click(pick, mods);
-        if before != self.picking.selection {
+        if cleared || before != self.picking.selection {
             self.picking.revision += 1;
             cx.notify();
         }

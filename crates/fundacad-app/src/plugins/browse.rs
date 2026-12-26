@@ -11,7 +11,7 @@ use crate::i18n::{t, tr};
 use crate::overlay::{self, Toast};
 use crate::theme::{Theme, FS_MICRO, FS_SMALL, S_0, S_2, S_3, W_SEMIBOLD};
 use crate::ui::button::Size;
-use crate::ui::{text, Button, Control as _, Field, PrefsCard, Variant};
+use crate::ui::{follow_language, text, Button, Control as _, Field, PrefsCard, Variant};
 
 #[derive(Default)]
 struct Browse {
@@ -24,6 +24,8 @@ struct Browse {
     fail: Option<Fail>,
     downloading: Option<String>,
     search: Option<(Entity<InputState>, Subscription)>,
+    /// The language the search field's placeholder reads in.
+    search_language: String,
     address: Option<(Entity<InputState>, Subscription)>,
 }
 
@@ -128,7 +130,7 @@ fn input(
 }
 
 fn search_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
-    input(
+    let search = input(
         |b| &mut b.search,
         |w, cx| InputState::new(w, cx).placeholder(t("plugins.browse.search")),
         |_, e, cx| {
@@ -138,14 +140,19 @@ fn search_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
         },
         window,
         cx,
-    )
+    );
+    let shown = cx.default_global::<Browse>().search_language.clone();
+    if let Some(now) = follow_language(&search, &shown, "plugins.browse.search", window, cx) {
+        cx.default_global::<Browse>().search_language = now;
+    }
+    search
 }
 
 fn address_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
     input(
         |b| &mut b.address,
         |w, cx| {
-            let mut s = InputState::new(w, cx).placeholder(catalog::DEFAULT_INDEX);
+            let mut s = InputState::new(w, cx).placeholder(catalog::default_index());
             let stored = crate::settings::read::<String>(catalog::INDEX_KEY).unwrap_or_default();
             s.set_value(stored, w, cx);
             s
@@ -181,14 +188,16 @@ fn card(t_: &Theme, e: &Entry, state: State, busy: bool, last: bool) -> AnyEleme
     let id = |s: &str| SharedString::from(format!("browse-{s}-{}", e.id));
     let button = match state {
         _ if busy => Button::new(id("act"), t("plugins.browse.downloading")).variant(Variant::Secondary).disabled(true),
-        State::Install => Button::new(id("act"), t("plugins.install")).primary(),
-        State::Update => Button::new(id("act"), t("plugins.browse.update")).primary(),
-        State::Installed => {
-            Button::new(id("act"), t("plugins.browse.installed")).variant(Variant::Secondary).disabled(true)
-        }
-        State::Incompatible => {
-            Button::new(id("act"), t("plugins.browse.incompatible")).variant(Variant::Secondary).disabled(true)
-        }
+        State::Install => Button::new(id("act"), t("plugins.install")).icon("import").primary(),
+        State::Update => Button::new(id("act"), t("plugins.browse.update")).icon("sync").primary(),
+        State::Installed => Button::new(id("act"), t("plugins.browse.installed"))
+            .icon("check")
+            .variant(Variant::Secondary)
+            .disabled(true),
+        State::Incompatible => Button::new(id("act"), t("plugins.browse.incompatible"))
+            .icon("warning")
+            .variant(Variant::Secondary)
+            .disabled(true),
     }
     .size(Size::Pref);
     let button = if matches!(state, State::Install | State::Update) && !busy {
@@ -281,6 +290,7 @@ pub fn view(t_: &Theme, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     let b = cx.default_global::<Browse>();
     let loading = b.loading;
     let refresh_btn = Button::new("plugins-browse-refresh", t("plugins.browse.refresh"))
+        .icon("sync")
         .size(Size::Pref)
         .variant(Variant::Secondary)
         .disabled(loading)
@@ -324,3 +334,7 @@ pub fn view(t_: &Theme, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .child(div().flex().child(Field::new("plugins-browse-source").input(address)));
     vec![list.into_any_element(), source.into_any_element()]
 }
+
+#[cfg(test)]
+#[path = "browse_tests.rs"]
+mod tests;

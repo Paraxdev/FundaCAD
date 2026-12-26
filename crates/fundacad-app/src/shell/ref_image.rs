@@ -12,13 +12,16 @@ use serde_json::{json, Map, Value};
 
 use super::Shell;
 use crate::commands::{register, Group};
+use crate::files::dialog::file_dialog;
 use crate::i18n::{t, Label};
 use crate::motion::{hover_bg, row_bg};
 use crate::overlay::{self, Toast};
 use crate::refimage::{self, decode, RefImage, Refusal};
 use crate::theme::{
-    Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_1, S_2, S_3, W_SEMIBOLD,
+    Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_3,
+    W_SEMIBOLD,
 };
+use crate::ui::controls::CHECK_R;
 use crate::ui::{chip, icon, text};
 use crate::viewport::{Calibrating, Viewport};
 
@@ -62,32 +65,31 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     #[cfg(feature = "shot")]
     VIEWPORT.set(Some(viewport.downgrade()));
     let v = viewport.downgrade();
-    register(cx, "insert-reference-image", Label::Key("tool.insertReferenceImage"), Group::File, move |_, cx| {
-        insert(v.clone(), None, cx)
+    register(cx, "insert-reference-image", Label::Key("tool.insertReferenceImage"), Group::File, move |window, cx| {
+        insert(v.clone(), None, window, cx)
     });
 }
 
 /// Inserts the picture at `path` as the Insert command would, without its file dialog, for shots.
 #[cfg(feature = "shot")]
-pub fn insert_path(path: PathBuf, cx: &mut App) {
+pub fn insert_path(path: PathBuf, window: &mut Window, cx: &mut App) {
     let Some(v) = VIEWPORT.with_borrow(Clone::clone) else { return };
-    insert(v, Some(path), cx);
+    insert(v, Some(path), window, cx);
 }
 
 /// `path` None asks for the file.
-fn insert(v: WeakEntity<Viewport>, path: Option<PathBuf>, cx: &mut App) {
+fn insert(v: WeakEntity<Viewport>, path: Option<PathBuf>, window: &mut Window, cx: &mut App) {
     let Some(viewport) = v.upgrade() else { return };
-    let (dir, anchor) = {
+    let (dir, anchor, opened) = {
         let vp = viewport.read(cx);
-        (vp.blob_dir().map(Path::to_path_buf), vp.ref_anchor())
+        (vp.blob_dir().map(Path::to_path_buf), vp.ref_anchor(), vp.opened())
     };
     let Some(dir) = dir else {
         overlay::toast(cx, Toast::error(t("files.openDocumentFirst")));
         return;
     };
-    let dialog = rfd::AsyncFileDialog::new()
-        .set_title(t("refImage.pick"))
-        .add_filter(t("refImage.filter"), &["png", "jpg", "jpeg"]);
+    let dialog =
+        file_dialog(window).set_title(t("refImage.pick")).add_filter(t("refImage.filter"), &["png", "jpg", "jpeg"]);
     cx.spawn(async move |cx| {
         let path: PathBuf = match path {
             Some(p) => p,
@@ -100,6 +102,7 @@ fn insert(v: WeakEntity<Viewport>, path: Option<PathBuf>, cx: &mut App) {
         let read = path.clone();
         let loaded = cx.background_spawn(async move { load(&read, &dir) }).await;
         let _ = cx.update(|cx| match loaded {
+            _ if viewport.read(cx).opened() != opened => {}
             Ok(l) => {
                 let px = l.px;
                 let pixels = Some(std::sync::Arc::new(l.pixels));
@@ -122,6 +125,11 @@ fn change(k: &str, v: Value) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert(k.into(), v);
     m
+}
+
+/// Whether `key` is the box asking for the calibrated distance.
+pub(super) fn calibrates(key: &str) -> bool {
+    key.starts_with("ri:") && key.ends_with(CALIB)
 }
 
 /// The opacity under `x` on a track spanning `left` to `left + width`.
@@ -155,7 +163,7 @@ impl Shell {
             Some((id, Calibrating::Distance(..))) => Some(field_key(&id, CALIB)),
             _ => None,
         };
-        self.fields.retain(|k, _| !(k.starts_with("ri:") && k.ends_with(CALIB)) || Some(k) == asking.as_ref());
+        self.fields.retain(|k, _| !calibrates(k) || Some(k) == asking.as_ref());
         if let Some(key) = asking.filter(|k| !self.fields.contains_key(k)) {
             let input = self.field(&key, "", window, cx);
             input.update(cx, |i, cx| i.focus(window, cx));
@@ -211,7 +219,7 @@ impl Shell {
             .flex()
             .items_center()
             .gap(px(S_1))
-            .rounded(px(R_SM))
+            .rounded(px(R_LG))
             .squircle()
             .bg(t.field_bg)
             .border_1()
@@ -238,7 +246,7 @@ impl Shell {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(R_SM))
+            .rounded(px(CHECK_R))
             .squircle()
             .border_1()
             .map(|d| match on {
@@ -350,7 +358,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(px(FLOAT_TILE_RADIUS))
+                    .squircle()
                     .cursor_pointer()
                     .child(icon("close", 14., t.text_mute))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -412,8 +421,8 @@ impl Shell {
         let id = r.id.clone();
         let Some(step) = step else {
             let enabled = !r.locked;
-            let button =
-                super::modal::button(t, "ref-calibrate", t_("refImage.calibrate"), false, enabled).when(enabled, |b| {
+            let button = super::modal::action(t, "ref-calibrate", "measure", t_("refImage.calibrate"), false, enabled)
+                .when(enabled, |b| {
                     b.on_click(cx.listener(move |this, _, _, cx| {
                         if let Err(why) = this.viewport.update(cx, |v, cx| v.start_calibrate(&id, cx)) {
                             overlay::toast(cx, Toast::error(why));
@@ -527,7 +536,7 @@ impl Shell {
                 .rounded(px(FLOAT_CHIP_RADIUS))
                 .squircle()
                 .cursor_pointer()
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(tip))
                 .child(icon(name, 13., t.text_mute));
             hover_bg(SharedString::from(format!("{id}-bg")), b, Rgb::TRANSPARENT, raised)
         };
@@ -580,7 +589,7 @@ impl Shell {
             .squircle()
             .when(missing, |d| {
                 let tip = t_("refImage.missingTip");
-                d.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                d.tooltip(crate::ui::tooltip::text(tip))
             })
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 if ev.click_count() >= 2 {

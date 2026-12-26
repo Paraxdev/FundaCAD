@@ -55,3 +55,72 @@ fn repeat_names_the_last_command_and_is_greyed_before_any() {
     cx.update(|window, cx| run("shell", window, cx));
     assert_eq!(row(cx), ("Repeat Shell".to_string(), false));
 }
+
+#[test]
+fn hide_selected_hides_the_selected_bodies_in_one_undo_step_and_asks_for_some_when_there_are_none() {
+    use crate::selection::Pick;
+    use crate::viewport::Viewport;
+    use gpui::{AppContext as _, VisualTestContext};
+
+    if fundacad_client::WorkerCommand::locate().is_err() {
+        eprintln!("skipped: no fundacad-engine to open a document in");
+        return;
+    }
+    let mut app = gpui::TestAppContext::single();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), vec![], cx);
+        crate::theme::kit::bind(cx);
+        crate::overlay::init(cx);
+        crate::prefs::install(cx);
+        crate::commands::bind(cx);
+    });
+    let vp = app.update(|cx| cx.new(|_| Viewport::new()));
+    let view = vp.clone();
+    let (_, cx) = app.add_window_view(|window, cx| {
+        crate::shell::Shell::new(view, crate::document::Document::named("hide".into()), window, cx)
+    });
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx).unwrap()));
+    cx.run_until_parked();
+    let hide = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| crate::commands::run("hide-selected", window, cx));
+        cx.run_until_parked();
+    };
+    let hidden = |cx: &VisualTestContext| -> Vec<String> {
+        cx.read(|cx| {
+            let doc = vp.read(cx).doc().expect("a document is open");
+            let mut out: Vec<String> = doc
+                .get("bodyVisibility")
+                .and_then(|v| v.as_object())
+                .into_iter()
+                .flatten()
+                .filter(|(_, on)| **on == serde_json::json!(false))
+                .map(|(id, _)| id.clone())
+                .collect();
+            out.sort();
+            out
+        })
+    };
+    hide(cx);
+    assert!(hidden(cx).is_empty());
+    let said = cx.read(|cx| crate::overlay::toasts(cx));
+    assert!(said.iter().any(|s| s.contains("select bodies first")), "{said:?}");
+
+    let body = |id: &str| Pick::Body { body: id.into() };
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.set_selection(vec![body("body1"), body("body2")], cx)));
+    hide(cx);
+    assert_eq!(hidden(cx), ["body1", "body2"]);
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.undo(cx)));
+    cx.run_until_parked();
+    assert!(hidden(cx).is_empty(), "one undo brings both back");
+
+    cx.update(|_, cx| {
+        vp.update(cx, |v, cx| {
+            v.new_sketch(serde_json::json!("XY"), cx);
+            v.set_selection(vec![body("body1")], cx);
+            assert!(v.busy());
+        })
+    });
+    hide(cx);
+    assert!(hidden(cx).is_empty(), "an open sketch keeps the edit out, it would not be a step of its own");
+}

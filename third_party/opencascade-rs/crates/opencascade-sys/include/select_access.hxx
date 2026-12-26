@@ -8,6 +8,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepGProp.hxx>
@@ -22,8 +23,10 @@
 #include <GeomAbs_SurfaceType.hxx>
 #include <GeomLib_IsPlanarSurface.hxx>
 #include <Geom_CylindricalSurface.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom_SphericalSurface.hxx>
 #include <Geom_Surface.hxx>
+#include <Precision.hxx>
 #include <TopAbs.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -301,6 +304,29 @@ inline double sa_surface_distance(const TopoDS_Shape &shape, double x, double y,
     return proj.LowerDistance();
   } catch (...) {
     return std::numeric_limits<double>::infinity();
+  }
+}
+
+// The face's surface without its trimming wires. A direction it runs on in for
+// ever is bounded `reach` past the face. Null where no face can be made.
+inline std::unique_ptr<TopoDS_Shape> sa_untrimmed(const TopoDS_Shape &shape, double reach) {
+  try {
+    if (shape.IsNull() || shape.ShapeType() != TopAbs_FACE) return nullptr;
+    const TopoDS_Face &face = TopoDS::Face(shape);
+    Handle(Geom_Surface) surf = BRep_Tool::Surface(face);
+    Handle(Geom_RectangularTrimmedSurface) trimmed = Handle(Geom_RectangularTrimmedSurface)::DownCast(surf);
+    if (!trimmed.IsNull()) surf = trimmed->BasisSurface();
+    if (surf.IsNull()) return nullptr;
+    double s[4], f[4];
+    surf->Bounds(s[0], s[1], s[2], s[3]);
+    BRepTools::UVBounds(face, f[0], f[1], f[2], f[3]);
+    for (int k = 0; k < 4; ++k)
+      if (Precision::IsInfinite(s[k])) s[k] = f[k] + (k % 2 == 0 ? -reach : reach);
+    BRepBuilderAPI_MakeFace make(surf, s[0], s[1], s[2], s[3], 1e-7);
+    if (!make.IsDone()) return nullptr;
+    return std::unique_ptr<TopoDS_Shape>(new TopoDS_Shape(make.Shape()));
+  } catch (...) {
+    return nullptr;
   }
 }
 

@@ -7,16 +7,26 @@ use std::path::Path;
 
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
+use fundacad_geom::cache::store::GeomStore;
+use fundacad_geom::cache::RebuildCache;
 use fundacad_geom::kernel;
+use fundacad_geom::mesh::{mesh_result, mesh_result_full, MeshBody, NoPayloadCache, DRAFT};
+use fundacad_geom::reply::mesh_body;
 use serde_json::{json, Value};
 
 fn built() -> bool {
     fundacad_geom::plugins::load();
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.Organic/geometry.wasm");
-    if !p.is_file() {
+    let Ok(made) = p.metadata().and_then(|m| m.modified()) else {
         eprintln!("skipped: build FundaCAD.Organic with scripts/build-plugin-wasm.py");
+        return false;
+    };
+    for f in std::fs::read_dir(p.with_file_name("geometry-rs").join("src")).expect("the sources") {
+        let f = f.expect("a source");
+        let edited = f.metadata().and_then(|m| m.modified()).expect("a time");
+        assert!(edited <= made, "{:?} is newer than geometry.wasm, run scripts/build-plugin-wasm.py", f.file_name());
     }
-    p.is_file()
+    true
 }
 
 fn build_with(parameters: Value, features: Vec<Value>) -> Rebuild {
@@ -175,6 +185,163 @@ fn a_long_span_meshes_whole() {
     assert!((mesh - brep).abs() < 0.01 * brep, "mesh {mesh} vs {brep}");
 }
 
+/// A limb winding through `n` slanted nodes.
+fn winding(n: usize) -> Value {
+    let nodes = (0..n).map(|i| {
+        let t = i as f64;
+        let (at, r) =
+            ([7.0 + 14.0 * t, 3.0 + 9.0 * (t * 0.7).sin(), -5.0 + 6.0 * (t * 0.45).cos()], 5.0 + (i % 3) as f64);
+        let mut n = node(&format!("n{}", i + 1), at, [r, r * 0.8, r * 1.1]);
+        n["ry"] = json!(12);
+        n["rz"] = json!(20);
+        n
+    });
+    let ids: Vec<String> = (1..=n).map(|i| format!("n{i}")).collect();
+    body(nodes.collect(), json!([ids]))
+}
+
+/// Documents saved before nodes had shown names, and before drafts, with what they built then.
+#[test]
+fn a_saved_body_keeps_its_volume_and_bounds() {
+    if !built() {
+        return;
+    }
+    for (n, volume, lo, hi) in [
+        (2, 1926.309, [2.086, -1.126, -6.217], [26.897, 13.750, 7.081]),
+        (10, 14328.894, [2.086, -10.738, -18.132], [137.913, 17.574, 6.973]),
+    ] {
+        let r = build(vec![winding(n)]);
+        let v = one_solid(&r);
+        assert!((v - volume).abs() < 0.01, "{n} nodes: {v}");
+        let b = kernel::bbox(&r.bodies[0].shape).expect("a box");
+        for (got, want) in [(&b[..3], lo), (&b[3..], hi)] {
+            for (g, w) in got.iter().zip(want) {
+                assert!((g - w).abs() < 0.002, "{n} nodes: {got:?} is not {want:?}");
+            }
+        }
+    }
+}
+
+/// The volume a closed mesh holds.
+fn held(m: &fundacad_protocol::MeshResult) -> f64 {
+    let fundacad_protocol::WireBody::Full(b) = &m.bodies[0] else { panic!("a stub") };
+    let p = |i: u32| {
+        let k = i as usize * 3;
+        glam::DVec3::new(b.positions[k].into(), b.positions[k + 1].into(), b.positions[k + 2].into())
+    };
+    b.indices.chunks_exact(3).map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2])))).sum::<f64>() / 6.0
+}
+
+#[test]
+fn a_draft_shows_the_whole_limb() {
+    if !built() {
+        return;
+    }
+    let mut short = Vec::new();
+    for (n, dy) in
+        [(4, 0.0), (10, -6.0), (12, 12.0), (16, 0.0), (20, 0.0), (20, 6.0), (30, 0.0), (30, -12.0), (30, 12.0)]
+    {
+        let mut f = winding(n);
+        let y = f["nodes"][n / 2]["y"].as_f64().expect("a number");
+        f["nodes"][n / 2]["y"] = json!(y + dy);
+        let r = build(vec![f]);
+        let brep = one_solid(&r);
+        let bodies = [MeshBody { draft: true, ..mesh_body(&r.bodies[0]) }];
+        let m = mesh_result_full(&bodies, 0.1, &serde_json::Map::new(), &mut NoPayloadCache, &mut |_, _| {});
+        assert_eq!(m.fields.get(DRAFT), Some(&json!(true)), "{n} nodes at {dy} are not drafted");
+        let off = 1.0 - held(&m) / brep;
+        if off.abs() > 0.05 {
+            short.push(format!("{n} nodes at {dy}: {:.1} % short", 100.0 * off));
+        }
+    }
+    assert!(short.is_empty(), "{short:#?}");
+}
+
+fn triangles(m: &fundacad_protocol::MeshResult) -> usize {
+    let fundacad_protocol::WireBody::Full(b) = &m.bodies[0] else { panic!("a stub") };
+    b.indices.len() / 3
+}
+
+#[test]
+fn a_heavy_body_is_drafted_only_when_asked_and_then_meshed_as_if_never_drafted() {
+    if !built() {
+        return;
+    }
+    let known = serde_json::Map::new();
+    let build = |cache: &mut RebuildCache, f: Value| {
+        let raw = json!({"parameters": {}, "features": [f]});
+        let typed: CadDocument = serde_json::from_value(raw.clone()).expect("parses");
+        cache.rebuild(&typed, &raw, &NoWatch).expect("not cancelled")
+    };
+    let mut cache = RebuildCache::new(None);
+    let r = build(&mut cache, winding(10));
+    let mut mesh = |r: &Rebuild, draft: bool| {
+        cache.draft = draft;
+        cache.mesh(r, 0.1, &known, &mut |_, _| {})
+    };
+    let draft = mesh(&r, true);
+    let full = mesh(&r, false);
+    let kept = mesh(&r, true);
+    let fresh = mesh_result(&[mesh_body(&build_with(json!({}), vec![winding(10)]).bodies[0])], 0.1, &known);
+    assert_eq!(draft.fields.get(DRAFT), Some(&json!(true)));
+    assert_eq!((full.fields.get(DRAFT), kept.fields.get(DRAFT)), (None, None), "a full mesh made is kept");
+    assert!(triangles(&draft) * 3 < triangles(&full), "{} and {}", triangles(&draft), triangles(&full));
+    assert_eq!((triangles(&full), triangles(&kept)), (triangles(&fresh), triangles(&fresh)));
+
+    let mut cache = RebuildCache::new(None);
+    let r =
+        build(&mut cache, json!({"id": "b1", "type": "box", "width": 7, "height": 5, "depth": 9, "operation": "new"}));
+    cache.draft = true;
+    assert_eq!(cache.mesh(&r, 0.1, &known, &mut |_, _| {}).fields.get(DRAFT), None, "a light body needs none");
+}
+
+/// The stored bytes keep a mesh but not the angle it was made at.
+#[test]
+fn a_body_stored_while_it_shows_a_draft_is_meshed_in_full_after_a_restore() {
+    if !built() {
+        return;
+    }
+    let known = serde_json::Map::new();
+    let root = std::env::temp_dir().join(format!("fundacad-draft-blob-{}", std::process::id()));
+    let store = GeomStore::open(&root).expect("a store");
+    let r = build(vec![winding(4)]);
+    let bodies = [MeshBody { draft: true, ..mesh_body(&r.bodies[0]) }];
+    let draft = mesh_result_full(&bodies, 0.1, &known, &mut NoPayloadCache, &mut |_, _| {});
+    let key = "5c".repeat(16);
+    store.put_blob(&key, &r.bodies[0].shape).expect("stored");
+    let restored = store.get_blob(&key).expect("restored");
+    let again = mesh_result(&[MeshBody { shape: Some(&restored), ..mesh_body(&r.bodies[0]) }], 0.1, &known);
+    let fresh = mesh_result(&[mesh_body(&build(vec![winding(4)]).bodies[0])], 0.1, &known);
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(triangles(&draft) < triangles(&fresh));
+    assert_eq!(triangles(&again), triangles(&fresh));
+}
+
+#[test]
+fn a_cancel_stops_the_mesh_of_a_heavy_body_and_the_next_one_is_whole() {
+    if !built() {
+        return;
+    }
+    let r = build(vec![winding(10)]);
+    let bodies = [mesh_body(&r.bodies[0])];
+    let known = serde_json::Map::new();
+    let token = fundacad_protocol::CancelToken::default();
+    let cancel = fundacad_geom::cancel::install(Some(token.clone()));
+    let canceller = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        token.cancel();
+        std::time::Instant::now()
+    });
+    let stopped = mesh_result(&bodies, 0.1, &known);
+    let late = std::time::Instant::now().saturating_duration_since(canceller.join().unwrap());
+    drop(cancel);
+    assert!(stopped.bodies.is_empty(), "the mesh finished before the cancel, the test proves nothing");
+    assert!(late < std::time::Duration::from_millis(400), "it ran on for {late:?}");
+    let again = mesh_result(&bodies, 0.1, &known);
+    let fresh = mesh_result(&[mesh_body(&build(vec![winding(10)]).bodies[0])], 0.1, &known);
+    assert_eq!(triangles(&again), triangles(&fresh));
+}
+
 #[test]
 fn a_box_cutting_a_limb_in_two_keeps_both_pieces() {
     if !built() {
@@ -257,7 +424,17 @@ fn bad_chains_are_named() {
         return;
     }
     let r = build(vec![body(vec![node("a", [0.0; 3], [5.0; 3])], json!([["a", "zz"]]))]);
-    assert!(r.errors[0].message.contains("zz"), "{}", r.errors[0].message);
+    let said = &r.errors[0].message;
+    assert!(said.contains("chain 1 runs through a node that is not in the list") && !said.contains("zz"), "{said}");
+    let mut flat = node("n9", [31.0, -4.0, 7.0], [5.0; 3]);
+    flat["sy"] = json!(0);
+    let r = build(vec![body(vec![node("n4", [2.0, 1.0, 3.0], [5.0; 3]), flat], json!([]))]);
+    let said = &r.errors[0].message;
+    assert!(said.contains("node 2 radius Y must be greater than 0") && !said.contains("n9"), "{said}");
+    let twin = |id: &str| node(id, [12.0, -7.0, 4.0], [5.0; 3]);
+    let r = build(vec![body(vec![twin("n8"), twin("n3")], json!([["n8", "n3"]]))]);
+    let said = &r.errors[0].message;
+    assert!(said.contains("nodes 1 and 2 sit on the same point"), "{said}");
     let r = build(vec![body(vec![], json!([]))]);
     assert!(r.errors[0].message.contains("node"), "{}", r.errors[0].message);
 }

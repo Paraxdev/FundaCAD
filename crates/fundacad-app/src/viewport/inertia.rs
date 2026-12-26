@@ -2,7 +2,7 @@
 //! speed and dies away. Under the Classic smoothing it is FundaCAD 1's (navigator.ts): an orbit turns on by what the
 //! drag's velocity covers in INERTIA_S, about the same pivot, and a pan stops.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 use std::time::Instant;
 
 use glam::Vec2;
@@ -19,14 +19,16 @@ pub const INERTIA_S: f32 = 0.3;
 /// The velocity estimate follows the drag over about this many seconds.
 const FOLLOW_S: f32 = 0.05;
 
-static ON: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    static ON: Cell<bool> = const { Cell::new(false) };
+}
 
 pub fn set_on(on: bool) {
-    ON.store(on, Ordering::Relaxed);
+    ON.set(on);
 }
 
 pub fn on() -> bool {
-    ON.load(Ordering::Relaxed)
+    ON.get()
 }
 
 /// A drag's velocity in pixels a second, smoothed as FundaCAD 1's dragTo smooths it.
@@ -90,7 +92,7 @@ impl Default for Flick {
 impl Viewport {
     /// A navigating press takes the view: an orbit still coasting stops where it is.
     pub(super) fn nav_press(&mut self, kind: super::Nav, at: gpui::Point<gpui::Pixels>, button: gpui::MouseButton) {
-        self.motion.halt_orbit(&self.camera);
+        self.win.motion.halt_orbit(&self.win.camera);
         self.nav = Some(super::navigate::NavDrag::new(kind, at, button));
     }
 
@@ -102,8 +104,8 @@ impl Viewport {
     }
 
     pub(super) fn coast(&mut self, drag: &super::navigate::NavDrag) {
-        self.motion.let_go();
-        if !on() || self.motion.locked() {
+        self.win.motion.let_go();
+        if !on() || self.win.motion.locked() {
             return;
         }
         let now = Instant::now();
@@ -112,7 +114,7 @@ impl Viewport {
             let Some(pivot) = drag.pivot.filter(|_| drag.orbited) else { return };
             let d = drag.flick.coast_at(now);
             if d != Vec2::ZERO && !self.sketch_locked() {
-                self.motion.orbit_about(&self.camera, pivot, d, height);
+                self.win.motion.orbit_about(&self.win.camera, pivot, d, height);
             }
             return;
         }
@@ -121,6 +123,6 @@ impl Viewport {
             (None, Some(grab)) => Glide::Pan { grab, cursor: self.local(drag.last), size: self.view_size() },
             _ => return,
         };
-        self.motion.glide(&self.camera, kind, drag.flick.speed_at(now), false);
+        self.win.motion.glide(&self.win.camera, kind, drag.flick.speed_at(now), false);
     }
 }

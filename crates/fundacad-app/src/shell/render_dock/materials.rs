@@ -5,39 +5,50 @@
 #[path = "materials_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "dispose_tests.rs"]
+mod dispose_tests;
+#[path = "mat_fields.rs"]
+pub(super) mod mat_fields;
+#[path = "mat_foot.rs"]
+mod mat_foot;
+#[path = "mat_head.rs"]
+pub(super) mod mat_head;
 #[path = "mat_library.rs"]
-mod mat_library;
+pub(super) mod mat_library;
+#[path = "mat_source.rs"]
+mod mat_source;
+#[path = "mat_state.rs"]
+pub(super) mod mat_state;
+#[path = "mat_target.rs"]
+mod mat_target;
+#[path = "mat_tiles.rs"]
+pub(super) mod mat_tiles;
+#[path = "mat_wear.rs"]
+mod mat_wear;
 
-use std::collections::HashMap;
-use std::rc::Rc;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
 
 use fundacad_tracer::PageMaterial;
-
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::Value;
 
-use super::previews::{self, key::appearance_key, Scope, Shown};
-use super::{chip, edit, head, hint, row, shader_editor, slider, slider_frac, slider_value, Shell};
+use super::previews::{
+    self,
+    key::{appearance_key, wide},
+    Scope,
+};
+use super::{faded, hint, pane, source_picker, Shell, FADE_H};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
-use crate::shell::view_controls::widgets;
-use crate::theme::{
-    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_0, S_1, S_2, S_4, S_6, S_7,
-};
+use crate::theme::{Theme, S_0};
 use crate::timeline::rows::Rows;
-use crate::ui::colour_picker::ColourPicker;
-use crate::ui::look::Control as _;
-use crate::ui::{button::Button, icon, text};
-use crate::viewport::material::{self, Colour, Field, Finish, TINT_DEPTH_RANGE};
-use crate::viewport::material_drop::{self, MaterialCarried};
-use crate::viewport::shader_graph::{self, Graph, Node, Param};
-use crate::viewport::studio::{LAYER_HEIGHT_STEP, MAX_LAYER_HEIGHT, MIN_LAYER_HEIGHT};
+use crate::viewport::material::{self, Colour, Finish};
+use crate::viewport::material_drop;
 use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::input::{InputEvent, InputState};
 
 struct Search(Entity<InputState>, #[allow(dead_code)] Subscription, String);
 
@@ -53,7 +64,9 @@ pub(in crate::shell) fn ensure_search(viewport: &Entity<Viewport>, window: &mut 
         let m = picked.and_then(|id| library.iter().find(|m| material::id_of(m) == Some(id.as_str())));
         m.and_then(|m| Some((material::id_of(m)?.to_string(), material::name_of(m).to_string())))
     };
+    mat_state::ensure(shown.as_ref().map(|s| s.0.as_str()), window, cx);
     mat_library::ensure_name(viewport, shown, window, cx);
+    mat_library::ensure_pane(cx);
     let language = crate::i18n::language();
     if let Some(s) = cx.try_global::<Search>() {
         if s.2 != language {
@@ -72,6 +85,10 @@ pub(in crate::shell) fn ensure_search(viewport: &Entity<Viewport>, window: &mut 
     cx.set_global(Search(input, sub, language));
 }
 
+pub(super) fn forget_document(cx: &mut App) {
+    mat_library::forget_document(cx);
+}
+
 fn query(cx: &App) -> String {
     cx.try_global::<Search>().map(|s| s.0.read(cx).value().to_string()).unwrap_or_default()
 }
@@ -79,7 +96,13 @@ fn query(cx: &App) -> String {
 /// RenderMaterials.vue matches: the query, trimmed and in any case, anywhere in the name, the finish or the colour.
 pub fn matches(query: &str, name: &str, words: &str, color: u32) -> bool {
     let q = query.trim().to_lowercase();
-    q.is_empty() || format!("{name} {words} #{color:06x}").to_lowercase().contains(&q)
+    let text = format!("{name} {words} #{color:06x}").to_lowercase();
+    text.contains(&q) || american(&text).contains(&american(&q))
+}
+
+/// Both spellings of the starter names as one, stored libraries hold the British ones.
+fn american(text: &str) -> String {
+    text.replace("aluminium", "aluminum").replace("grey", "gray")
 }
 
 /// The tiles picked, those gone from the library left out, the one material the fields edit, the picked one or what
@@ -88,7 +111,7 @@ fn focus(v: &Viewport, library: &[Value], cx: &App) -> (Rows, Option<String>, Op
     let have: Vec<String> = library.iter().filter_map(material::id_of).map(str::to_string).collect();
     let mut picks = mat_library::picks(cx);
     picks.keep(&have);
-    let (bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
+    let (bodies, faces) = picked(v, cx);
     let worn = if faces.is_empty() { worn_by(v.doc(), &bodies) } else { worn_by_faces(v.doc(), &faces) };
     let one = match picks.keys.len() {
         0 => worn.clone(),
@@ -97,7 +120,14 @@ fn focus(v: &Viewport, library: &[Value], cx: &App) -> (Rows, Option<String>, Op
     (picks, one, worn)
 }
 
-/// What Apply dresses: the picked faces when there are any, else the picked bodies, with the words its label takes.
+/// The bodies and faces selected, as the switch over the tab takes them.
+fn picked(v: &Viewport, cx: &App) -> (Vec<String>, Vec<(String, u32)>) {
+    let (bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
+    mat_target::redirect(bodies, faces, v, cx)
+}
+
+/// What Apply dresses: the picked faces with their bands when there are any, else the picked bodies, with the words
+/// its label takes.
 pub(super) struct Targets {
     pub faces: Vec<(String, u32)>,
     pub bodies: Vec<String>,
@@ -105,12 +135,13 @@ pub(super) struct Targets {
     pub n: usize,
 }
 
-pub(super) fn targets(v: &Viewport) -> Targets {
-    let (bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
+pub(super) fn targets(v: &Viewport, cx: &App) -> Targets {
+    let (bodies, faces) = picked(v, cx);
+    let faces = face_targets(v, &faces);
     let (what, n) = match (faces.len(), bodies.len()) {
         (0, 0) => ("selection", 0),
         (0, n) => ("body", n),
-        (_, _) => ("face", face_targets(v, &faces).len()),
+        (n, _) => ("face", n),
     };
     Targets { faces, bodies, what, n }
 }
@@ -131,9 +162,10 @@ pub fn selected_bodies(picks: &[Pick]) -> Vec<String> {
 /// The faces the selection holds, once each, as FundaCAD 1's viewport.getSelectedFaceIds.
 pub fn selected_faces(picks: &[Pick]) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = Vec::new();
+    let mut seen = HashSet::new();
     for p in picks {
         if let Pick::Face { body, face, .. } = p {
-            if !out.iter().any(|(b, f)| b == body && f == face) {
+            if seen.insert((body.as_str(), *face)) {
                 out.push((body.clone(), *face));
             }
         }
@@ -176,13 +208,14 @@ pub fn usage<'a>(
 /// cylinder the kernel split in two is dressed whole.
 fn face_targets(v: &Viewport, faces: &[(String, u32)]) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = Vec::new();
+    let mut seen = HashSet::new();
     for (body, face) in faces {
         let band = match v.bodies().iter().find(|b| &b.id == body) {
             Some(b) => material_drop::face_band(&b.fields, *face),
             None => vec![*face],
         };
         for f in band {
-            if !out.iter().any(|(b, x)| b == body && *x == f) {
+            if seen.insert((body.as_str(), f)) {
                 out.push((body.clone(), f));
             }
         }
@@ -196,17 +229,25 @@ fn apply_faces(viewport: &Entity<Viewport>, faces: Vec<(String, u32)>, id: Optio
     }
     viewport.update(cx, |v, cx| {
         let faces = face_targets(v, &faces);
+        let (on, put) = (faces.clone(), id.clone());
         let edited = v.edit_step(
             None,
             Some(t_("render.tab.material")),
             move |d| {
-                material::assign_faces(d, &faces, id.as_deref());
+                material::assign_faces(d, &on, put.as_deref());
                 Ok(())
             },
             cx,
         );
-        if let Err(e) = edited {
-            log::warn!("material: not applied to faces: {e}");
+        match (edited, id) {
+            (Err(e), _) => log::warn!("material: not applied to faces: {e}"),
+            (Ok(_), Some(id)) => {
+                let selection = Some((v.opened(), v.selection_revision()));
+                if v.material_told != selection && v.say_on_faces(&faces, &id, cx) {
+                    v.material_told = selection;
+                }
+            }
+            (Ok(_), None) => {}
         }
     });
 }
@@ -223,6 +264,15 @@ fn apply_picks(
         apply(viewport, bodies, id, cx);
     } else {
         apply_faces(viewport, faces, id, cx);
+    }
+}
+
+/// Why Apply cannot be pressed, None while it can.
+pub fn apply_reason(targets: usize, picked: bool) -> Option<&'static str> {
+    match (targets, picked) {
+        (0, _) => Some("render.mat.applyReason"),
+        (_, false) => Some("render.mat.applyPick"),
+        _ => None,
     }
 }
 
@@ -250,46 +300,20 @@ fn apply(viewport: &Entity<Viewport>, bodies: Vec<String>, id: Option<String>, c
         return;
     }
     viewport.update(cx, |v, cx| {
+        let (on, put) = (bodies.clone(), id.clone());
         let edited = v.edit_step(
             None,
             Some(t_("render.tab.material")),
             move |d| {
-                material::assign(d, &bodies, id.as_deref());
+                material::assign(d, &on, put.as_deref());
                 Ok(())
             },
             cx,
         );
-        if let Err(e) = edited {
-            log::warn!("material: not applied: {e}");
-        }
-    });
-}
-
-fn set_field(viewport: &Entity<Viewport>, id: String, field: Field, value: f32, cx: &mut App) {
-    viewport.update(cx, |v, cx| {
-        let key = format!("material:{id}:{}", field.key());
-        let edited = v.edit_step(
-            Some(key),
-            Some(t_("render.tab.material")),
-            move |d| material::set_field(d, &id, field, value),
-            cx,
-        );
-        if let Err(e) = edited {
-            log::warn!("material: {} not set: {e}", field.key());
-        }
-    });
-}
-
-fn set_radius(viewport: &Entity<Viewport>, id: String, channel: usize, value: f32, cx: &mut App) {
-    viewport.update(cx, |v, cx| {
-        let edited = v.edit_step(
-            Some(format!("material:{id}:subsurfaceRadius")),
-            Some(t_("render.tab.material")),
-            move |d| material::set_subsurface_channel(d, &id, channel, value),
-            cx,
-        );
-        if let Err(e) = edited {
-            log::warn!("material: subsurfaceRadius not set: {e}");
+        match (edited, id) {
+            (Err(e), _) => log::warn!("material: not applied: {e}"),
+            (Ok(_), Some(id)) => v.say_faces_kept(&bodies, &id, cx),
+            (Ok(_), None) => {}
         }
     });
 }
@@ -312,623 +336,91 @@ fn set_colour(viewport: &Entity<Viewport>, id: String, which: Colour, rgb: Optio
     });
 }
 
-fn set_depth(viewport: &Entity<Viewport>, id: String, mm: f32, cx: &mut App) {
-    viewport.update(cx, |v, cx| {
-        let edited = v.edit_step(
-            Some(format!("material:{id}:attenuationDistance")),
-            Some(t_("render.tab.material")),
-            move |d| material::set_tint_depth(d, &id, mm),
-            cx,
-        );
-        if let Err(e) = edited {
-            log::warn!("material: attenuationDistance not set: {e}");
-        }
-    });
-}
-
-/// The tint depth slider's write for a press at `frac`, None when it lands on the depth shown.
-pub fn depth_write(stored: f32, frac: f32) -> Option<f32> {
-    let (lo, hi) = TINT_DEPTH_RANGE;
-    let v = slider_value(lo, hi, 1.0, frac);
-    ((v - stored.clamp(lo, hi)).abs() > 1e-4).then_some(v)
-}
-
-const SCATTER_MIN: f32 = 0.01;
-
-pub fn shows_scatter(f: &Finish) -> bool {
-    f.subsurface_weight > 0.0
-}
-
-pub fn channel_frac(stored: f32) -> f32 {
-    slider_frac(SCATTER_MIN, 1.0, stored)
-}
-
-/// Compared with the value the thumb shows, so a click on the thumb of a radius stored above the track keeps it.
-pub fn channel_write(stored: f32, frac: f32) -> Option<f32> {
-    let v = slider_value(SCATTER_MIN, 1.0, 0.01, frac);
-    ((v - stored.clamp(SCATTER_MIN, 1.0)).abs() > 1e-4).then_some(v)
-}
-
-fn ball(color: u32, size: f32) -> Div {
-    div().size(px(size)).flex_none().rounded(px(R_PILL)).bg(rgb(color))
-}
-
-fn preview(shown: Shown<Arc<RenderImage>>, color: u32, side: f32, dot: f32) -> Div {
-    let frame = div().size(px(side)).flex_none().flex().items_center().justify_center();
-    match shown {
-        Shown::Image(i) | Shown::Held(i) => frame
-            .rounded(px(FLOAT_CHIP_RADIUS))
-            .squircle()
-            .overflow_hidden()
-            .child(img(i).size_full().rounded(px(FLOAT_CHIP_RADIUS)).object_fit(ObjectFit::Cover)),
-        Shown::Dot => frame.child(ball(color, dot)),
-    }
-}
-
-/// As FC1's library tile, the preview fills the tile's width; without a render it is a flat colour square, not an
-/// empty box that reads as a failed image.
-fn tile_preview(shown: Shown<Arc<RenderImage>>, color: u32, t: &Theme) -> Div {
-    let frame = div().w_full().aspect_square().flex_none().rounded(px(R_SM)).squircle().overflow_hidden();
-    match shown {
-        Shown::Image(i) | Shown::Held(i) => {
-            frame.bg(rgb(BALL_BACKDROP)).child(img(i).size_full().rounded(px(R_SM)).object_fit(ObjectFit::Cover))
-        }
-        Shown::Dot => frame.border_1().border_color(t.line).bg(rgb(color)),
-    }
-}
-
-const BALL_BACKDROP: u32 = 0x24272b;
-
 impl Shell {
+    /// The library's tiles over the head, the fields and the foot of the picked material. Only the tiles and the
+    /// fields scroll, so what is edited and what can be done with it stay in sight.
     pub(super) fn material_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
         let v = self.viewport.read(cx);
-        let doc = v.doc();
-        let library = material::library(doc);
+        let library = material::library(v.doc());
         let (picks, picked, worn) = focus(v, &library, cx);
-        let many = picks.keys.len() > 1;
-        let usage = usage(doc, v.bodies().iter().map(|b| b.id.as_str()));
-        let bloom_on = v.display().trace.bloom > 0.0;
+        let usage = usage(v.doc(), v.bodies().iter().map(|b| b.id.as_str()));
         let scope: Scope = (self.viewport.entity_id().as_u64(), v.opened());
         let looks: Vec<(String, String, PageMaterial)> = library
             .iter()
             .filter_map(|m| {
-                let f = material::finish_of(m)?;
-                let page = page_material(Some(&f));
+                let page = page_material(Some(&material::finish_of(m)?));
                 Some((material::id_of(m)?.to_string(), appearance_key(&page), page))
             })
             .collect();
-        let picked_first = looks.iter().filter(|l| picked.as_deref() == Some(l.0.as_str()));
+        let first = looks.iter().find(|l| picked.as_deref() == Some(l.0.as_str()));
+        let wide = first.map(|l| (wide(&l.1), l.2.clone()));
         let others = looks.iter().filter(|l| picked.as_deref() != Some(l.0.as_str()));
-        previews::want(picked_first.chain(others).map(|l| (l.1.clone(), l.2.clone())).collect(), cx);
-        let lit = |id: &str| if many { picks.has(id) } else { picked.as_deref() == Some(id) };
-
-        let q = query(cx);
-        let shows = |m: &Value| {
-            material::finish_of(m).is_some_and(|f| matches(&q, material::name_of(m), &finish_words(&f), f.base_color))
-        };
-        let search = div()
-            .flex()
-            .items_center()
-            .gap(px(S_1))
-            .px(px(S_2))
-            .border_1()
-            .border_color(t.line)
-            .rounded(px(FLOAT_CHIP_RADIUS))
-            .squircle()
-            .bg(t.panel_2)
-            .child(icon("search", S_4, t.text_mute))
-            .children(cx.try_global::<Search>().map(|s| {
-                div().flex_1().min_w_0().child(
-                    Input::new(&s.0).appearance(false).bordered(false).focus_bordered(false).text_size(px(FS_SMALL)),
-                )
-            }));
-
-        let key_of = |id: &str| looks.iter().find(|l| l.0 == id).map(|l| l.1.as_str()).unwrap_or_default();
-        let shown_ids: Rc<Vec<String>> =
-            Rc::new(library.iter().filter(|m| shows(m)).filter_map(material::id_of).map(str::to_string).collect());
-        let used_ids: Rc<Vec<String>> =
-            Rc::new(shown_ids.iter().filter(|id| usage.contains_key(*id)).cloned().collect());
-        let target = targets(v);
-        let tiles = library.iter().filter(|m| shows(m)).filter_map(|m| {
-            let id = material::id_of(m)?.to_string();
-            let f = material::finish_of(m)?;
-            let shown = previews::shown(scope, &id, key_of(&id), cx);
-            let name = material::name_of(m).to_string();
-            let words = finish_words(&f);
-            let on = lit(&id);
-            let is_worn = worn.as_deref() == Some(id.as_str());
-            let (vp, apply_to, apply_faces_to) = (self.viewport.clone(), target.bodies.clone(), target.faces.clone());
-            let carried = MaterialCarried { id: id.clone(), name: name.clone().into(), color: f.base_color };
-            let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), shown_ids.clone());
-            Some(
-                div()
-                    .id(SharedString::from(format!("rd-mat-{id}")))
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .gap(px(S_0))
-                    .p(px(S_1))
-                    .border_1()
-                    .rounded(px(FLOAT_TILE_RADIUS))
-                    .squircle()
-                    .border_color(if on { t.accent } else { t.line })
-                    .bg(if on { t.accent_tint_2 } else { t.panel_2 })
-                    .cursor_pointer()
-                    .child(tile_preview(shown, f.base_color, t))
-                    .child(text(t, FS_MICRO).w_full().truncate().text_color(t.text_mute).child(words))
-                    .child(text(t, FS_SMALL).w_full().truncate().child(name))
-                    .when(is_worn, |d| {
-                        d.child(div().absolute().top(px(S_2)).right(px(S_2)).child(icon(
-                            "check",
-                            S_2 + S_1,
-                            t.accent_hot,
-                        )))
-                    })
-                    .on_drag(carried, |c, _, _, cx| material_drop::ghost(c, cx))
-                    .tooltip(|window, cx| Tooltip::new(t_("render.mat.tileDrag")).build(window, cx))
-                    .on_mouse_down(MouseButton::Right, move |e, window, cx| {
-                        cx.stop_propagation();
-                        mat_library::tile_menu(&menu_vp, &menu_id, e.position, window, cx)
-                    })
-                    .on_click(move |e, _, cx| {
-                        if e.click_count() >= 2 {
-                            mat_library::set_picks(mat_library::only(&id), cx);
-                            apply_picks(&vp, apply_faces_to.clone(), apply_to.clone(), Some(id.clone()), cx);
-                        } else {
-                            mat_library::click(&order, &id, e, cx);
-                        }
-                    }),
-            )
+        let tiles = first.into_iter().chain(others).map(|l| (l.1.clone(), l.2.clone()));
+        let entry = library.iter().find(|m| material::id_of(m) == picked.as_deref());
+        let trial = entry.and_then(|m| source_picker::trial(m, cx)).and_then(|m| {
+            let page = page_material(Some(&material::finish_of(&m)?));
+            Some((appearance_key(&page), page))
         });
-        let grid = div().grid().grid_cols(2).gap(px(S_2)).children(tiles);
-        let vp = self.viewport.clone();
-        let like = picked.as_ref().filter(|_| !many).and_then(|id| {
+        let tried = trial.as_ref().map(|(key, page)| (self::wide(key), page.clone()));
+        previews::want(tried.into_iter().chain(wide).chain(tiles).collect(), cx);
+
+        let trial = trial.map(|t| t.0);
+        let target = targets(v, cx);
+        let tab = Tab { library: &library, picks, picked, worn, usage, scope, looks: &looks, trial, target };
+        let mut out = vec![self.library_part(t, &tab, cx), mat_state::divider(t)];
+        let edited = tab.picked.as_ref().and_then(|id| {
             let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
-            Some((id.clone(), material::name_of(m).to_string()))
+            Some((id, m, material::finish_of(m)?))
         });
-        let new = chip(t, "rd-mat-new", format!("+ {}", t_("render.mat.new")), false, true)
-            .tooltip(|window, cx| Tooltip::new(t_("render.mat.newTitle")).build(window, cx))
-            .on_click(move |e, window, cx| mat_library::new_menu(&vp, like.clone(), e.position(), window, cx));
-        let lib_head = div()
-            .flex()
-            .items_start()
-            .justify_between()
-            .child(head(t, format!("{} {}", t_("render.mat.library"), library.len())))
-            .child(new);
-        let used: Vec<AnyElement> = library
-            .iter()
-            .filter(|m| shows(m))
-            .filter_map(|m| {
-                let id = material::id_of(m)?.to_string();
-                let &(n_bodies, n_faces) = usage.get(&id)?;
-                let f = material::finish_of(m)?;
-                let on = lit(&id);
-                let mut counts = div().flex().flex_col().items_end().flex_none().text_color(t.text_mute);
-                if n_bodies > 0 {
-                    counts = counts.child(t_with("render.mat.usedBodies", &[("n", n_bodies.into())]));
-                }
-                if n_faces > 0 {
-                    counts = counts.child(t_with("render.mat.usedFaces", &[("n", n_faces.into())]));
-                }
-                let carried = MaterialCarried {
-                    id: id.clone(),
-                    name: material::name_of(m).to_string().into(),
-                    color: f.base_color,
-                };
-                let shown = previews::shown(scope, &id, key_of(&id), cx);
-                let text_col = div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(text(t, FS_SMALL).truncate().child(material::name_of(m).to_string()))
-                    .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).child(finish_words(&f)));
-                let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), used_ids.clone());
-                Some(
-                    div()
-                        .id(SharedString::from(format!("rd-used-{id}")))
-                        .flex()
-                        .items_center()
-                        .gap(px(S_2))
-                        .px(px(S_1))
-                        .py(px(S_0))
-                        .rounded(px(FLOAT_CHIP_RADIUS))
-                        .squircle()
-                        .when(on, |d| d.bg(t.accent_tint_2))
-                        .cursor_pointer()
-                        .child(preview(shown, f.base_color, S_7, S_4))
-                        .child(text_col)
-                        .child(text(t, FS_MICRO).child(counts))
-                        .on_drag(carried, |c, _, _, cx| material_drop::ghost(c, cx))
-                        .on_mouse_down(MouseButton::Right, move |e, window, cx| {
-                            cx.stop_propagation();
-                            mat_library::tile_menu(&menu_vp, &menu_id, e.position, window, cx)
-                        })
-                        .on_click(move |e, _, cx| mat_library::click(&order, &id, e, cx))
-                        .into_any_element(),
-                )
-            })
-            .collect();
-        let mut out = vec![search.into_any_element()];
-        if !used.is_empty() {
-            let used_head = head(t, format!("{} {}", t_("render.mat.inDocument"), used.len()));
-            out.push(div().flex().flex_col().gap(px(S_0)).child(used_head).children(used).into_any_element());
-        }
-        out.push(div().flex().flex_col().child(lib_head).child(grid).into_any_element());
-        if shown_ids.is_empty() {
-            let empty = if q.trim().is_empty() { "render.mat.none" } else { "render.mat.noMatch" };
-            out.push(hint(t, t_(empty)).into_any_element());
-        }
-        out.push(hint(t, t_("render.mat.howto")).into_any_element());
-
-        if many {
-            out.push(self.picked_section(&picks.keys, &usage, t).into_any_element());
-        }
-        if let Some((m, f)) = picked.as_ref().and_then(|id| {
-            let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
-            Some((m, material::finish_of(m)?))
-        }) {
-            let id = material::id_of(m).unwrap_or_default();
-            let shown = previews::shown(scope, id, key_of(id), cx);
-            out.push(self.material_fields(t, m, &f, shown, bloom_on, cx).into_any_element());
-        }
-
-        let Targets { faces, bodies, what, n } = target;
-        let vp = self.viewport.clone();
-        let chosen = picked.clone();
-        let (apply_to, apply_faces_to) = (bodies.clone(), faces.clone());
-        let mut apply_button =
-            Button::new("rd-mat-apply", t_with("render.mat.applyTo", &[("what", what.into()), ("n", n.into())]))
-                .primary()
-                .full_width();
-        apply_button = if n > 0 && chosen.is_some() {
-            apply_button.on_click(move |_, _, cx| {
-                apply_picks(&vp, apply_faces_to.clone(), apply_to.clone(), chosen.clone(), cx)
-            })
+        let mut rows = Vec::new();
+        if let Some((id, m, f)) = edited {
+            out.push(self.editor_head(t, &tab, id, m, &f, cx));
+            rows.extend(mat_target::reach_line(v, t, &tab.target, id, material::name_of(m)));
+            rows.push(self.material_fields(t, m, &f, cx).into_any_element());
+        } else if tab.many() {
+            rows.push(self.picked_section(&tab.picks.keys, &tab.usage, t).into_any_element());
         } else {
-            apply_button.disabled(true)
-        };
-        let vp = self.viewport.clone();
-        let (clear_from, clear_faces) = (bodies.clone(), faces.clone());
-        let mut clear = Button::new("rd-mat-clear", t_("render.mat.clearSelection"));
-        let clearable = match doc {
-            Some(d) if !faces.is_empty() => faces.iter().any(|(b, f)| material::face_material(d, b, *f).is_some()),
-            Some(d) => bodies.iter().any(|b| material::body_material(d, b).is_some()),
-            None => false,
-        };
-        clear = if clearable {
-            clear.on_click(move |_, _, cx| apply_picks(&vp, clear_faces.clone(), clear_from.clone(), None, cx))
-        } else {
-            clear.disabled(true)
-        };
-        let delete = picked.clone().map(|id| {
-            let vp = self.viewport.clone();
-            Button::new("rd-mat-delete", t_("render.mat.delete"))
-                .on_click(move |_, window, cx| mat_library::delete(&vp, vec![id.clone()], window, cx))
-        });
-        out.push(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(S_1))
-                .child(
-                    div().flex().gap(px(S_1)).child(div().flex_1().child(apply_button)).child(clear).children(delete),
-                )
-                .when(n == 0, |d| d.child(hint(t, t_("render.mat.applyReason"))))
-                .into_any_element(),
-        );
-        let (vp_in, vp_out) = (self.viewport.clone(), self.viewport.clone());
-        out.push(
-            div()
-                .flex()
-                .gap(px(S_1))
-                .child(
-                    Button::new("rd-mat-import", t_("render.mat.import"))
-                        .on_click(move |_, _, cx| mat_library::import(&vp_in, cx)),
-                )
-                .child(
-                    Button::new("rd-mat-export", t_("render.mat.export"))
-                        .on_click(move |_, _, cx| mat_library::export(&vp_out, cx)),
-                )
-                .into_any_element(),
-        );
-        out.push(self.printed_section(t, cx));
+            rows.push(hint(t, t_("render.mat.howto")).into_any_element());
+        }
+        let details = pane("rd-details")
+            .pt(px(S_0))
+            .when_some(cx.try_global::<mat_state::Fields>(), |d, f| d.track_scroll(&f.scroll))
+            .children(rows);
+        out.push(faded(t.float_bg_solid, FADE_H, [details.into_any_element()]).into_any_element());
+        out.push(self.foot(t, &tab, cx));
         out
-    }
-
-    /// RenderMaterials.vue's "N materials picked": what can be done to several at once.
-    fn picked_section(&self, ids: &[String], usage: &HashMap<String, (usize, usize)>, t: &Theme) -> Div {
-        let worn = mat_library::worn_among(usage, ids);
-        let (vp, all) = (self.viewport.clone(), ids.to_vec());
-        let mut off = Button::new("rd-mat-unassign", t_("render.mat.unassignPicked"));
-        off = if worn.is_empty() {
-            off.disabled(true)
-        } else {
-            off.on_click(move |_, _, cx| mat_library::unassign(&vp, worn.clone(), cx))
-        };
-        let vp = self.viewport.clone();
-        let delete = Button::new("rd-mat-delete-picked", t_("render.mat.delete"))
-            .on_click(move |_, window, cx| mat_library::delete(&vp, all.clone(), window, cx));
-        let deselect = Button::new("rd-mat-deselect", t_("render.mat.deselect"))
-            .on_click(|_, _, cx| mat_library::set_picks(Rows::default(), cx));
-        div()
-            .flex()
-            .flex_col()
-            .child(head(t, t_with("render.mat.picked", &[("n", ids.len().into())])))
-            .child(div().flex().flex_wrap().gap(px(S_1)).child(off).child(delete).child(deselect))
-    }
-
-    /// The Printed look: the switch and its layer height.
-    fn printed_section(&self, t: &Theme, cx: &App) -> AnyElement {
-        let studio = self.viewport.read(cx).display().studio;
-        let vp = self.viewport.clone();
-        let toggle = widgets::toggle(t, "rd-printed", t_("render.printed.toggle"), studio.printed, true)
-            .mx(-px(S_2))
-            .on_click(move |_, _, cx| edit(&vp, cx, |d| d.studio.printed = !d.studio.printed));
-        let vp = self.viewport.clone();
-        let set_height: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
-            let h = slider_value(MIN_LAYER_HEIGHT, MAX_LAYER_HEIGHT, LAYER_HEIGHT_STEP, f);
-            if (vp.read(cx).display().studio.layer_height - h).abs() > 1e-4 {
-                edit(&vp, cx, |d| d.studio.layer_height = h);
-            }
-        });
-        let frac = slider_frac(MIN_LAYER_HEIGHT, MAX_LAYER_HEIGHT, studio.layer_height);
-        let height = row(
-            t,
-            t_("toolbox.field.layerHeight"),
-            slider(t, "rd-layer-height", frac, studio.printed.then_some(set_height)),
-            Some(format!("{:.2} mm", studio.layer_height)),
-        );
-        div()
-            .flex()
-            .flex_col()
-            .child(head(t, t_("render.printed.title")))
-            .child(toggle)
-            .child(height)
-            .child(hint(t, t_("render.printed.hint")))
-            .into_any_element()
-    }
-
-    fn picker(&self, id: &str, which: Colour, value: u32) -> ColourPicker {
-        let (vp, id) = (self.viewport.clone(), id.to_string());
-        ColourPicker::new(SharedString::from(format!("rd-mat-{}-{id}", which.key())), value)
-            .on_change(move |rgb, done, cx| set_colour(&vp, id.clone(), which, Some(rgb), done, cx))
-    }
-
-    fn material_fields(
-        &self,
-        t: &Theme,
-        m: &Value,
-        f: &Finish,
-        shown: Shown<Arc<RenderImage>>,
-        bloom_on: bool,
-        cx: &App,
-    ) -> Div {
-        let id = material::id_of(m).unwrap_or_default().to_string();
-        let name = mat_library::name_input(&id, cx).map(|input| {
-            let field =
-                div().border_1().border_color(t.line).rounded(px(FLOAT_CHIP_RADIUS)).squircle().bg(t.panel_2).child(
-                    Input::new(&input).appearance(false).bordered(false).focus_bordered(false).text_size(px(FS_SMALL)),
-                );
-            row(t, t_("render.mat.name"), field, None)
-        });
-        let graph = Graph::of_material(m);
-        let linked = |input: &str, label: String| {
-            let src = graph.source_of(input)?;
-            Some(self.linked_input(t, &id, (input, label), (&graph, src), cx))
-        };
-        let colour = div()
-            .flex()
-            .items_center()
-            .gap(px(S_2))
-            .child(preview(shown, f.base_color, 2. * S_6, S_7 + S_2))
-            .child(self.picker(&id, Colour::Base, f.base_color))
-            .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.base_color)));
-        let tinted = material::has_tint(m);
-        let tint = |d: Div| {
-            let shown = if tinted { f.absorption_color } else { material::TINT_COLOUR };
-            let (vp, mid) = (self.viewport.clone(), id.clone());
-            let clear = chip(t, "rd-mat-tint-clear", t_("render.mat.clearColour"), false, true)
-                .on_click(move |_, _, cx| set_colour(&vp, mid.clone(), Colour::Tint, None, true, cx));
-            let (vp, mid) = (self.viewport.clone(), id.clone());
-            let add = chip(t, "rd-mat-tint-add", t_("render.mat.addTint"), false, true).on_click(move |_, _, cx| {
-                set_colour(&vp, mid.clone(), Colour::Tint, Some(material::TINT_COLOUR), true, cx)
-            });
-            let control = div()
-                .flex()
-                .items_center()
-                .gap(px(S_2))
-                .child(self.picker(&id, Colour::Tint, shown))
-                .when(tinted, |d| d.child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{shown:06x}"))))
-                .when(tinted, |d| d.child(clear))
-                .when(!tinted, |d| d.child(add));
-            let d = d.child(row(t, t_("render.mat.tint"), control, None));
-            if !tinted {
-                return d;
-            }
-            let (vp, mid) = (self.viewport.clone(), id.clone());
-            let now = f.absorption_distance;
-            let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
-                if let Some(mm) = depth_write(now, frac) {
-                    set_depth(&vp, mid.clone(), mm, cx);
-                }
-            });
-            let (lo, hi) = TINT_DEPTH_RANGE;
-            let label = t_with("render.mat.tintDepth", &[("mm", format!("{}", now.clamp(lo, hi).round()).into())]);
-            d.child(row(t, label, slider(t, "rd-mat-tint-depth", slider_frac(lo, hi, now), Some(set)), None))
-        };
-        let field_row = |field: Field, label: &str, slider_id: &'static str| {
-            if let Some(sub) = linked(shader_graph::principled_key(field), t_(label)) {
-                return sub;
-            }
-            let vp = self.viewport.clone();
-            let id = id.clone();
-            let now = field.of(f);
-            let (lo, hi) = field.range();
-            let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
-                let v = ((lo + frac * (hi - lo)) * 100.).round() / 100.;
-                if (v - now).abs() > 1e-4 {
-                    set_field(&vp, id.clone(), field, v, cx);
-                }
-            });
-            let frac = (now - lo) / (hi - lo);
-            row(t, t_(label), slider(t, slider_id, frac, Some(set)), Some(format!("{now:.2}")))
-        };
-        let scatter = |d: Div| {
-            let swatch = material::scatter_swatch(f.subsurface_radius);
-            let colour = div()
-                .flex()
-                .items_center()
-                .gap(px(S_2))
-                .child(ball(swatch, S_4))
-                .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{swatch:06x}")));
-            let channels = [("R", "rd-mat-scatter-r"), ("G", "rd-mat-scatter-g"), ("B", "rd-mat-scatter-b")];
-            let label = text(t, FS_SMALL).text_color(t.text_dim).child(t_("render.mat.subsurfaceColour"));
-            d.child(div().flex().items_center().gap(px(S_2)).mb(px(S_1)).child(label).child(colour)).children(
-                channels.into_iter().enumerate().map(|(channel, (label, slider_id))| {
-                    let (vp, id) = (self.viewport.clone(), id.clone());
-                    let now = f.subsurface_radius[channel];
-                    let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
-                        if let Some(v) = channel_write(now, frac) {
-                            set_radius(&vp, id.clone(), channel, v, cx);
-                        }
-                    });
-                    row(t, label.into(), slider(t, slider_id, channel_frac(now), Some(set)), Some(format!("{now:.2}")))
-                }),
-            )
-        };
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                div().flex().items_center().justify_between().child(head(t, material::name_of(m).to_string())).child(
-                    chip(t, "rd-mat-edit-nodes", t_("render.mat.editNodes"), false, true).on_click({
-                        let id = id.clone();
-                        move |_, _, cx| shader_editor::open(id.clone(), cx)
-                    }),
-                ),
-            )
-            .children(name)
-            .child(
-                linked("baseColor", t_("render.mat.colour"))
-                    .unwrap_or_else(|| row(t, t_("render.mat.colour"), colour, None)),
-            )
-            .child(field_row(Field::Metallic, "render.mat.metalness", "rd-mat-metalness"))
-            .child(field_row(Field::Roughness, "render.mat.roughness", "rd-mat-roughness"))
-            .child(field_row(Field::Transmission, "render.mat.transmission", "rd-mat-transmission"))
-            .when(f.transmission_weight > 0.0, |d| d.child(field_row(Field::Ior, "render.mat.iorLabel", "rd-mat-ior")))
-            .when(f.transmission_weight > 0.0, |d| {
-                d.child(field_row(Field::Dispersion, "render.mat.dispersion", "rd-mat-dispersion"))
-            })
-            .when(f.transmission_weight > 0.0, tint)
-            .child(field_row(Field::Subsurface, "render.mat.subsurface", "rd-mat-subsurface"))
-            .when(shows_scatter(f), scatter)
-            .child(field_row(Field::Emission, "render.mat.emission", "rd-mat-emission"))
-            .when(f.emission_strength > 0.0 && !bloom_on, |d| d.child(hint(t, t_("render.mat.emissionBloom"))))
-            .child(field_row(Field::Coat, "render.mat.clearcoat", "rd-mat-clearcoat"))
-            .children(linked("normal", t_("shader.in.normal")))
-            .children(shader_editor::not_drawn(&graph).map(|line| hint(t, line)))
-    }
-
-    /// A Principled input fed by a node: its source as a sub panel holding the source's settings, folded by a click.
-    fn linked_input(
-        &self,
-        t: &Theme,
-        material: &str,
-        (input, label): (&str, String),
-        (g, src): (&Graph, &Node),
-        cx: &App,
-    ) -> AnyElement {
-        let fold_key = format!("{material}:{input}");
-        let open = !cx.try_global::<Folded>().is_some_and(|f| f.0.contains(&fold_key));
-        let title =
-            format!("{} {label}: {}", if open { "\u{25be}" } else { "\u{25b8}" }, shader_editor::node_name(&src.kind));
-        let header = text(t, FS_SMALL)
-            .id(SharedString::from(format!("rd-sub-{input}")))
-            .cursor_pointer()
-            .text_color(t.text_dim)
-            .child(title)
-            .on_click(move |_, _, cx| {
-                let f = &mut cx.default_global::<Folded>().0;
-                if !f.remove(&fold_key) {
-                    f.insert(fold_key.clone());
-                }
-                cx.refresh_windows();
-            });
-        let mut body = div().flex().flex_col().pl(px(S_2)).ml(px(S_1)).border_l_1().border_color(t.line);
-        if open {
-            let finish = Finish::plain(0);
-            for (key, param) in src.spec().map(|s| s.params).unwrap_or_default() {
-                let label = t_(&format!("shader.param.{key}"));
-                let (vp, mid, nid) = (self.viewport.clone(), material.to_string(), src.id.clone());
-                let el = match *param {
-                    Param::Float { lo, hi, .. } => {
-                        let now = src.value(key, &finish);
-                        let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
-                            let v = ((lo + frac * (hi - lo)) * 100.).round() / 100.;
-                            shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
-                        });
-                        let sid = static_id(format!("rd-sub-{input}-{key}"));
-                        row(t, label, slider(t, sid, slider_frac(lo, hi, now), Some(set)), Some(format!("{now:.2}")))
-                    }
-                    Param::Colour(default) => {
-                        let now = shader_graph::colour_param(src, key, default);
-                        let picker = ColourPicker::new(SharedString::from(format!("rd-sub-{input}-{key}")), now)
-                            .on_change(move |rgb, done, cx| {
-                                shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::hex(rgb), cx);
-                                if done {
-                                    vp.update(cx, |v, _| v.close_step());
-                                }
-                            });
-                        row(t, label, picker, None)
-                    }
-                    Param::Choice(options) => {
-                        let now = src.text(key).and_then(|v| options.iter().position(|o| *o == v)).unwrap_or(0);
-                        let next = options[(now + 1) % options.len()];
-                        let c = chip(
-                            t,
-                            static_id(format!("rd-sub-{input}-{key}")),
-                            t_(&format!("shader.op.{}", options[now])),
-                            false,
-                            true,
-                        )
-                        .on_click(move |_, _, cx| {
-                            shader_editor::set_param(&vp, &mid, &nid, key, Value::from(next), cx);
-                            vp.update(cx, |v, _| v.close_step());
-                        });
-                        row(t, label, c, None)
-                    }
-                    Param::Stops => continue,
-                };
-                body = body.child(el);
-            }
-            for (k, from) in &src.links {
-                let Some(from) = g.node(from) else { continue };
-                let line = format!("{}: {}", shader_editor::input_label(k), shader_editor::node_name(&from.kind));
-                body = body.child(hint(t, line));
-            }
-        }
-        div().flex().flex_col().mb(px(S_1)).child(header).when(open, |d| d.child(body)).into_any_element()
     }
 }
 
-#[derive(Default)]
-struct Folded(std::collections::HashSet<String>);
+/// What a frame of the Material tab is drawn from.
+struct Tab<'a> {
+    library: &'a [Value],
+    picks: Rows,
+    picked: Option<String>,
+    worn: Option<String>,
+    usage: HashMap<String, (usize, usize)>,
+    scope: Scope,
+    /// Each material's id, the key of its preview and what the tracer is sent for it.
+    looks: &'a [(String, String, PageMaterial)],
+    /// The preview's key of the picked material with the source the pointer is on in the picker.
+    trial: Option<String>,
+    target: Targets,
+}
 
-impl Global for Folded {}
-
-/// Slider ids are static, these few (input times param) are made once.
-fn static_id(id: String) -> &'static str {
-    thread_local! {
-        static IDS: std::cell::RefCell<std::collections::HashSet<&'static str>> = Default::default();
+impl Tab<'_> {
+    fn many(&self) -> bool {
+        self.picks.keys.len() > 1
     }
-    IDS.with(|ids| {
-        let mut ids = ids.borrow_mut();
-        if let Some(found) = ids.get(id.as_str()) {
-            return *found;
+
+    fn lit(&self, id: &str) -> bool {
+        if self.many() {
+            self.picks.has(id)
+        } else {
+            self.picked.as_deref() == Some(id)
         }
-        let leaked: &'static str = Box::leak(id.into_boxed_str());
-        ids.insert(leaked);
-        leaked
-    })
+    }
+
+    fn key_of(&self, id: &str) -> &str {
+        self.looks.iter().find(|l| l.0 == id).map(|l| l.1.as_str()).unwrap_or_default()
+    }
 }

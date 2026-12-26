@@ -20,7 +20,7 @@ The Studio section of the Environment tab has six built in rooms. A metal is alm
 1. Under Your environments, press Import HDR... and pick an .hdr or .exr panorama. You can also drop the file on the window.
 2. Turn Rotation to swing the panorama round the part.
 3. Use Exposure to even out how bright the file itself is, in stops.
-4. Press Backdrop colour behind to show the panorama behind the model instead.
+4. Press Backdrop color behind to show the panorama behind the model instead.
 5. Press Save as... and type a name to keep the whole look. Saved rooms have Rename and Delete.
 
 A document lit by an HDR carries it, so it opens with the same light on another computer. An HDR lights the scene alone, with no key light.
@@ -28,7 +28,7 @@ A document lit by an HDR carries it, so it opens with the same light on another 
 ## Brightness, backdrop and floor
 
 1. Environment brightness: Amount sets how strongly the room, the key light and the fill light the model and show in its reflections, from 0.00x to 2.00x. At 0.00x only your scene lights and glowing faces light the model, so with no scene lights it renders black. Scene lights keep their own strength at any brightness. The Model workspace never goes darker than 0.40x.
-2. Backdrop: the colour behind the model, Theme, Dark, Mid grey or Light.
+2. Backdrop: the color behind the model, Theme, Dark, Mid gray or Light.
 3. Floor: None, or Shadow catcher for an invisible floor that shows only the model's shadow. The Model and Render workspaces each keep their own floor, None by default. Performance mode has no floor.
 
 ## Key light, bloom and shadows
@@ -51,7 +51,7 @@ Denoise and Tracer on this tab set up Path traced, see [View modes](view-modes.m
 ![The Camera tab of the Render workspace with the Field of view slider](../img/render-camera-tab.png)
 
 1. Field of view runs from 15° to 70°, 45° by default. A low value keeps edges nearly parallel, like a technical drawing, a high one throws the near corner at you, like a product shot.
-2. Depth of field: Blur is off at zero. Turn it up, then pick an Aperture from f/1.4 to f/22. What the view is centred on stays sharp, so aim at what you want in focus.
+2. Depth of field: Blur is off at zero. Turn it up, then pick an Aperture from f/1.4 to f/22. What the view is centered on stays sharp, so aim at what you want in focus.
 
 A straight-on view has no lens, so neither setting does anything there.
 
@@ -63,4 +63,4 @@ A straight-on view has no lens, so neither setting does anything there.
 4. For a plain picture, stay in Realtime or Matcap, or turn Path traced off. Edge lines adds the outlines, and Reference images keeps your reference images in, when the model has some.
 5. Press Save picture… and choose where the file goes.
 
-While it traces, the button reads Cancel render and a bar under it counts the samples, press the button again (Enter or Space), or Escape anywhere in the Camera tab, to cancel. At Normal a screen reader says when the picture starts, finishes or is cancelled, Verbose adds each quarter of the samples, and Errors says only a failure, see Announcements under [Preferences](../reference/preferences.md#speech). While the picture is being saved the button reads Saving picture… and waits. The grid, the origin arrows and the sketch planes are always left out.
+While it traces, the button reads Cancel render and a bar under it counts the samples, press the button again (Enter or Space), or Escape anywhere in the Camera tab, to cancel. While the picture is being saved the button reads Saving picture… and waits. The grid, the origin arrows and the sketch planes are always left out.

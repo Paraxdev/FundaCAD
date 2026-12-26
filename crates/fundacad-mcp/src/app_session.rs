@@ -1,34 +1,14 @@
-//! Is FundaCAD open? The app's session file (src-tauri/src/session_file.rs) is only a hint, stale after
+//! Is FundaCAD open? The app's session file is only a hint, stale after
 //! any kill, so the answer is a dial to its port with its token.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use fundacad_core::app_folder;
 use serde_json::Value;
-
-/// From src-tauri/tauri.conf.json: Tauri derives the app data directory from it, so the two must agree.
-pub const APP_IDENTIFIER: &str = "dev.fundacad.app";
-
-static IDENTIFIER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-
-/// The app sets the identifier its build config carries, since the development build has its own
-/// (src-tauri/tauri.dev-product.conf.json). Before any directory is resolved; a later call is ignored.
-pub fn set_app_identifier(id: &str) {
-    let _ = IDENTIFIER.set(id.to_string());
-}
-
-pub fn app_identifier() -> &'static str {
-    IDENTIFIER.get().map_or(APP_IDENTIFIER, String::as_str)
-}
-
-/// Written by session_file.rs. Named there too; change one, change both.
-pub const SESSION_FILE: &str = "session.json";
 
 /// A "the file is stale" timeout, not a slow network one: loopback and already listening.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
-
-/// Points discovery at another file, for a test or a probe that wants a session of its own.
-pub const SESSION_FILE_ENV: &str = "FUNDACAD_SESSION_FILE";
 
 #[derive(Debug, Clone)]
 pub struct AppSession {
@@ -41,36 +21,31 @@ pub struct AppSession {
     pub export_dir: Option<PathBuf>,
 }
 
-/// The directory Tauri's `app_data_dir()` resolves to, without Tauri. Getting a
-/// platform's branch wrong means never finding a running app there, silently.
+/// FundaCAD 2's own folder, by the definition the app uses.
 pub fn app_data_dir() -> PathBuf {
-    let base = if cfg!(windows) {
-        // FOLDERID_RoamingAppData. Tauri uses the roaming one, not Local.
-        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData").join("Roaming"))
-    } else if cfg!(target_os = "macos") {
-        home().join("Library").join("Application Support")
-    } else {
-        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local").join("share"))
-    };
-    base.join(app_identifier())
+    app_folder::folder(app_folder::Os::HERE, &app_folder::process_env)
+        .unwrap_or_else(|| PathBuf::from(".").join(app_folder::APP_DIR))
 }
 
-fn home() -> PathBuf {
-    std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map_or_else(|| PathBuf::from("."), PathBuf::from)
+/// FundaCAD 1's data folders, its development build's too. Named only to keep an assistant's files out of them.
+pub fn v1_data_dirs(home: Option<&Path>) -> Vec<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let base = if cfg!(windows) {
+        env("APPDATA").or_else(|| home.map(|h| h.join("AppData").join("Roaming")))
+    } else if cfg!(target_os = "macos") {
+        home.map(|h| h.join("Library").join("Application Support"))
+    } else {
+        env("XDG_DATA_HOME").or_else(|| home.map(|h| h.join(".local").join("share")))
+    };
+    base.map_or_else(Vec::new, |b| vec![b.join("dev.fundacad.app"), b.join("dev.fundacad.app.dev")])
 }
 
 /// Its own function so a log line can name it: when nothing is found, APPDATA usually differed
 /// between the app and whatever launched this server.
 pub fn session_file_path(path: Option<&Path>) -> PathBuf {
-    if let Some(p) = path {
-        return p.to_path_buf();
-    }
-    if let Some(v) = std::env::var_os(SESSION_FILE_ENV) {
-        return PathBuf::from(v);
-    }
-    app_data_dir().join(SESSION_FILE)
+    path.map(Path::to_path_buf)
+        .or_else(|| app_folder::session_file(&app_folder::process_env, Some(app_data_dir())))
+        .unwrap_or_default()
 }
 
 /// Every failure is None and ordinary: no file, someone else's, or a half written one that lost the rename race.

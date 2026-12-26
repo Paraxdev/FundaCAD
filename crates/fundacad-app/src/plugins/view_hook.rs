@@ -69,6 +69,7 @@ pub struct Tag {
     pub at: [f64; 3],
     /// A key into the package's locales, or data shown as it is.
     pub text: String,
+    pub args: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -168,12 +169,13 @@ pub fn parse(json: &str) -> Result<Overlay, String> {
     for (i, t) in list(o, "labels", MAX_LABELS)?.iter().enumerate() {
         let at = format!("labels[{i}]");
         let to = t.as_object().ok_or_else(|| format!("{at} is not an object"))?;
-        keys(to, &["at", "text"], &at)?;
+        keys(to, &["at", "text", "labelArgs"], &at)?;
         let text = to.get("text").and_then(Value::as_str).ok_or_else(|| format!("{at}.text is not a text"))?;
         if text.len() > MAX_LABEL_TEXT {
             return Err(format!("{at}.text is longer than {MAX_LABEL_TEXT} bytes"));
         }
-        out.labels.push(Tag { at: point3(to.get("at"), &format!("{at}.at"))?, text: text.to_owned() });
+        let args = super::ui_tree::label_args(to, &at)?;
+        out.labels.push(Tag { at: point3(to.get("at"), &format!("{at}.at"))?, text: text.to_owned(), args });
     }
     Ok(out)
 }
@@ -479,9 +481,13 @@ pub struct PackageView {
     camera: Cell<ViewCamera>,
     /// The running feature's build error as the plugin was last told it.
     issue: RefCell<Option<String>>,
+    /// The running feature's values and the parameters as the plugin was last told them.
+    told: RefCell<Option<Told>>,
     typing: RefCell<Typing>,
     me: Weak<PackageView>,
 }
+
+type Told = (Map<String, Value>, HashMap<String, f64>);
 
 fn now_ms() -> u64 {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -510,6 +516,7 @@ impl PackageView {
             seen: RefCell::default(),
             camera: Cell::default(),
             issue: RefCell::default(),
+            told: RefCell::default(),
             typing: RefCell::default(),
             me: me.clone(),
         })
@@ -582,6 +589,8 @@ impl PackageView {
         let Some(r) = self.run.upgrade().filter(|r| !r.stopped()) else { return false };
         if !matches!(phase, "hover" | "camera" | "end") {
             value["params"] = json!(params(v));
+            value["decimalMark"] = json!(crate::i18n::decimal_mark());
+            *self.told.borrow_mut() = self.feature(v).map(|(_, f)| (f, params(v)));
         }
         if phase != "end" {
             let issue = value["feature"]["id"].as_str().and_then(|id| issue_of(v, id));
@@ -639,11 +648,13 @@ impl PackageView {
         Some(value_json(phase, [0., 0.], (Vec3::ZERO, Vec3::ZERO), None, false, false, &v.view_camera(), &id, &values))
     }
 
-    /// Tells the plugin when its tool started or ended since the last frame.
+    /// Tells the plugin when its tool started or ended since the last frame. A pick ends and starts it again within
+    /// one run, only the first start of a run says so.
     fn lifecycle(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
         let now = self.live(v).map(|(_, id, _)| id);
         let was = self.seen.replace(now.clone());
-        if now == was {
+        let first = now.is_some() && v.running().is_some_and(|r| !r.told.get());
+        if now == was && !first {
             return;
         }
         self.flush(v, cx);
@@ -652,7 +663,12 @@ impl PackageView {
         if let Some(old) = was {
             self.send("end", json!({"phase": "end", "feature": {"id": old}}), v, cx);
         }
-        if let Some(e) = self.event("start", v) {
+        if let Some(mut e) = self.event("start", v) {
+            if let Some(r) = v.running() {
+                r.told.set(true);
+                e["first"] = json!(first);
+                e["new"] = json!(crate::tools::feature(&r.before, &r.feature).is_none());
+            }
             self.send("start", e, v, cx);
         }
     }
@@ -675,6 +691,19 @@ impl PackageView {
         }
         if let Some(e) = self.event("issue", v) {
             self.send("issue", e, v, cx);
+        }
+    }
+
+    /// A value typed in the card or a parameter changed since the last event. The plugin's own edits come back too,
+    /// once they are in the document.
+    fn refresh_values(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
+        let Some((_, _, now)) = self.live(v) else { return };
+        let same = self.told.borrow().as_ref().is_some_and(|(f, p)| *f == now && *p == params(v));
+        if self.pressed.get() || same {
+            return;
+        }
+        if let Some(e) = self.event("values", v) {
+            self.send("values", e, v, cx);
         }
     }
 
@@ -889,11 +918,12 @@ impl ViewHook for PackageView {
                     .top(p.y - origin.y - px(22.))
                     .px_1()
                     .rounded(px(crate::theme::R_SM))
+                    .squircle()
                     .bg(rgba(0x15131cd9))
                     .text_size(px(12.))
                     .text_color(rgb(0xf2f0f7))
                     .whitespace_nowrap()
-                    .child(r.text(&l.text)),
+                    .child(r.filled(&l.text, &l.args)),
             )
         });
         Some(div().absolute().size_full().children(tags).into_any_element())
@@ -903,6 +933,7 @@ impl ViewHook for PackageView {
         self.lifecycle(v, cx);
         self.refresh_camera(v, cx);
         self.refresh_issue(v, cx);
+        self.refresh_values(v, cx);
         let Some(p) = self.typing.borrow().popup.clone() else {
             let held = std::mem::take(&mut self.typing.borrow_mut().held);
             let fields = self.typing.borrow().fields.clone();

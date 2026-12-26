@@ -274,7 +274,7 @@ fn flip_turns_a_typed_distance_and_cancel_drops_the_pick() {
 fn each_row_reads_fundacad_1s_label() {
     assert_eq!(Entry::Exit.label(), "Exit Sketching");
     assert_eq!(Entry::BreakLink(2).label(), "Break Link (2)");
-    assert_eq!(Entry::Fix { p: 2, label: "fixCentre" }.label(), "Fix centre");
+    assert_eq!(Entry::Fix { p: 2, label: "fixCentre" }.label(), "Fix center");
     assert_eq!(Entry::Driven(true).label(), "Driven (reference)");
     assert_eq!(Entry::Chain(true).label(), "Chain Selection");
     assert_eq!(Entry::Flip { enabled: true }.label(), "Flip");

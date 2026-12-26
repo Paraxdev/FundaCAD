@@ -7,6 +7,8 @@ pub mod capture;
 #[path = "capture_tests.rs"]
 mod capture_tests;
 #[cfg(test)]
+mod retry_tests;
+#[cfg(test)]
 #[path = "popover_tests.rs"]
 mod tests;
 pub mod units;
@@ -15,14 +17,16 @@ pub(super) mod widgets;
 use std::time::{Duration, Instant};
 
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::Shell;
 use crate::commands::{self, register, Group};
 use crate::i18n::{tr, Label};
 use crate::motion::{self, mix};
 use crate::selection::Filter;
-use crate::theme::{Rgb, Theme, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, MONO_FONT, R_MD, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{
+    inner_radius, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, MONO_FONT, S_1, S_2, W_SEMIBOLD,
+};
+use crate::ui::tokens::{BORDER, GROUP_PAD};
 use crate::ui::{float_group, icon};
 use crate::viewport::inspecting::Card;
 use crate::viewport::{Display, Matcap, OverlayKind, Projection, ViewMode, Viewport};
@@ -59,7 +63,26 @@ pub(super) struct State {
     saving: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
+const ITEMS_KEY: &str = "shell.items";
+const HISTORY_KEY: &str = "shell.history";
+
 impl State {
+    /// The Items and History cards as they were left, open the first time.
+    pub(super) fn restored() -> Self {
+        let hidden = |key| !crate::settings::read(key).unwrap_or(true);
+        Self { items_hidden: hidden(ITEMS_KEY), history_hidden: hidden(HISTORY_KEY), ..Self::default() }
+    }
+
+    pub(super) fn toggle_items(&mut self) {
+        self.items_hidden = !self.items_hidden;
+        crate::settings::write(ITEMS_KEY, &!self.items_hidden);
+    }
+
+    pub(super) fn toggle_history(&mut self) {
+        self.history_hidden = !self.history_hidden;
+        crate::settings::write(HISTORY_KEY, &!self.history_hidden);
+    }
+
     /// What a click on `pop`'s button does to the open popover.
     pub(super) fn toggle(&mut self, pop: Pop, now: Instant) {
         let just_closed = self.closed.take().is_some_and(|(p, at)| p == pop && now - at < Duration::from_millis(400));
@@ -86,11 +109,12 @@ const FILTERS: [(Filter, &str, Option<&str>); 3] = [
 
 /// The view commands the column and its keys share.
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
-    let edits: [(&'static str, &'static str, fn(&mut Display)); 8] = [
+    let edits: [(&'static str, &'static str, fn(&mut Display)); 9] = [
+        ("persp", "command.persp", |d| d.projection = d.projection.next()),
         ("toggle-xray", "viewControls.display.xray", |d| d.xray = !d.xray),
         ("viewmode-matcap", "command.viewmodeMatcap", |d| d.view_mode = ViewMode::Matcap),
         ("viewmode-realtime", "command.viewmodeRealtime", |d| d.view_mode = ViewMode::Realtime),
-        ("viewmode-pathtraced", "command.viewmodePathtraced", |d| d.view_mode = ViewMode::Pathtraced),
+        ("viewmode-pathtraced", "command.viewmodePathtraced", |d| d.view_mode = ViewMode::Pathtraced.chosen()),
         ("toggle-wireframe", "viewControls.display.wireframe", |d| d.wireframe = !d.wireframe),
         ("clean-view", "viewControls.overlays.clean", |d| d.overlays.on = !d.overlays.on),
         ("viewmode-cycle", "command.viewmodeCycle", |d| d.view_mode = d.view_mode.cycle(false)),
@@ -139,6 +163,11 @@ fn edit_display(v: &mut Viewport, f: impl FnOnce(&mut Display), cx: &mut Context
 impl Shell {
     fn display(&self, cx: &mut Context<Self>, f: impl FnOnce(&mut Display)) {
         self.viewport.update(cx, |v, cx| edit_display(v, f, cx));
+    }
+
+    fn choose_mode(&mut self, m: ViewMode, cx: &mut Context<Self>) {
+        self.display(cx, |d| d.view_mode = m.chosen());
+        cx.notify();
     }
 
     fn pop_button(
@@ -215,13 +244,13 @@ impl Shell {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(FLOAT_RADIUS - 4.))
+            .rounded(px(inner_radius(FLOAT_RADIUS, GROUP_PAD + BORDER)))
             .squircle()
             .font_family(MONO_FONT)
             .text_size(px(FS_MICRO))
             .font_weight(W_SEMIBOLD)
             .cursor_pointer()
-            .tooltip(|window, cx| Tooltip::new(tr!("viewControls.grid.title")).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(tr!("viewControls.grid.title")))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.view_ctl.toggle(Pop::Grid, Instant::now());
                 cx.notify();
@@ -260,9 +289,11 @@ impl Shell {
             .on_click(|_, window, cx| commands::run("reset-camera", window, cx));
 
         let modes = ViewMode::ALL.map(|m| match m.block() {
+            Some(why) if m.can_retry() => column_button(t, m.icon(), why, false)
+                .on_click(cx.listener(move |this, _, _, cx| this.choose_mode(m, cx))),
             Some(why) => blocked_button(t, m.icon(), SharedString::from(why)),
             None => column_button(t, m.icon(), m.label(), mode == m)
-                .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.view_mode = m))),
+                .on_click(cx.listener(move |this, _, _, cx| this.choose_mode(m, cx))),
         });
         let sketching = self.viewport.read(cx).sketching();
         let history_on = !self.view_ctl.history_hidden;
@@ -288,7 +319,7 @@ impl Shell {
                     )
                     .child(column_button(t, "history", history_tip, history_on).on_click(cx.listener(
                         |this, _, _, cx| {
-                            this.view_ctl.history_hidden = !this.view_ctl.history_hidden;
+                            this.view_ctl.toggle_history();
                             cx.notify();
                         },
                     ))),
@@ -327,7 +358,7 @@ impl Shell {
         let step = units::fmt_length(self.viewport.read(cx).grid_step_mm(), unit);
         let mut rows = vec![section(t, &tr!("viewControls.grid.units"))];
         rows.extend(Unit::ALL.map(|u| {
-            choice(t, u.id(), &u.label(), None, u == unit, true)
+            choice(t, u.id(), None, &u.label(), None, u == unit, true)
                 .on_click(cx.listener(move |_, _, _, cx| crate::prefs::units::set(u, cx)))
                 .into_any_element()
         }));
@@ -385,7 +416,7 @@ impl Shell {
             rows.push(section(t, &tr!("viewControls.projection")));
             rows.extend(Projection::ALL.map(|p| {
                 let id = SharedString::from(format!("proj-{}", p.id()));
-                choice(t, id, &p.label(), p.hint().as_deref(), p == projection, true)
+                choice(t, id, None, &p.label(), p.hint().as_deref(), p == projection, true)
                     .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.projection = p)))
                     .into_any_element()
             }));
@@ -393,7 +424,13 @@ impl Shell {
             rows.push(section(t, &tr!("viewControls.select")));
             rows.extend(FILTERS.map(|(f, label, hint)| {
                 let hint = hint.map(|h| tr!(h));
-                choice(t, SharedString::from(format!("sel-{label}")), &tr!(label), hint.as_deref(), f == filter, true)
+                let glyph = Some(match f {
+                    Filter::Auto => "select-all",
+                    Filter::Faces => "face",
+                    Filter::Bodies => "body",
+                });
+                let id = SharedString::from(format!("sel-{label}"));
+                choice(t, id, glyph, &tr!(label), hint.as_deref(), f == filter, true)
                     .on_click(cx.listener(move |this, _, _, cx| this.viewport.update(cx, |v, cx| v.set_filter(f, cx))))
                     .into_any_element()
             }));
@@ -406,11 +443,15 @@ impl Shell {
         let mut rows = vec![section(t, &tr!("viewControls.display.shading"))];
         rows.extend(ViewMode::ALL.map(|m| {
             let block = m.block();
-            let el = choice(t, m.icon(), &m.label(), block.as_deref(), m == d.view_mode, block.is_none());
-            if block.is_some() {
-                el.into_any_element()
+            let (glyph, on) = (Some(m.icon()), m == d.view_mode);
+            let free = block.is_none() || m.can_retry();
+            let el = choice(t, m.icon(), glyph, &m.label(), block.as_deref(), on, free);
+            #[cfg(test)]
+            let el = el.debug_selector(|| format!("mode-{}-{}", m.icon(), if free { "free" } else { "blocked" }));
+            if free {
+                el.on_click(cx.listener(move |this, _, _, cx| this.choose_mode(m, cx))).into_any_element()
             } else {
-                el.on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.view_mode = m))).into_any_element()
+                el.into_any_element()
             }
         }));
         if d.view_mode == ViewMode::Pathtraced {
@@ -418,7 +459,7 @@ impl Shell {
             let tip = crate::i18n::t("viewControls.display.realtimeMovingTip");
             rows.push(
                 toggle(t, "realtime-moving", crate::i18n::t("viewControls.display.realtimeMoving"), on, true)
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(crate::ui::tooltip::text(tip))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.display(cx, |d| d.trace.realtime_while_moving = !on)),
                     )
@@ -435,7 +476,7 @@ impl Shell {
                 };
                 let tip = m.label();
                 swatch(t, id, m.swatch(), m == d.matcap)
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(crate::ui::tooltip::text(tip))
                     .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.matcap = m)))
             });
             rows.push(div().flex().gap(px(S_2)).px(px(S_2)).py(px(S_1)).children(balls).into_any_element());
@@ -504,8 +545,14 @@ impl Shell {
 fn column_button(t: &Theme, glyph: &'static str, tip: impl Into<SharedString>, on: bool) -> Stateful<Div> {
     let tip = tip.into();
     let (hover, text_hover, dim, hot, wash) = (t.raised, t.text, t.text_dim, t.accent_hot, t.accent_wash);
-    let el =
-        div().id(glyph).size(px(40.)).flex().items_center().justify_center().rounded(px(FLOAT_RADIUS - 4.)).squircle();
+    let el = div()
+        .id(glyph)
+        .size(px(40.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(inner_radius(FLOAT_RADIUS, GROUP_PAD + BORDER)))
+        .squircle();
     let el = motion::hover(SharedString::from(format!("view-bg-{glyph}")), el, move |d, m| {
         let lift = m.hover * (1. - m.on);
         d.bg(mix(mix(Rgb::TRANSPARENT, hover, lift), wash, m.on)).child(icon(
@@ -515,10 +562,7 @@ fn column_button(t: &Theme, glyph: &'static str, tip: impl Into<SharedString>, o
         ))
     })
     .on(on);
-    div()
-        .id(SharedString::from(format!("vc-{glyph}")))
-        .child(el)
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+    div().id(SharedString::from(format!("vc-{glyph}"))).child(el).tooltip(crate::ui::tooltip::text(tip))
 }
 
 /// A column button greyed out with the reason in its tooltip, as FundaCAD 1 shows a blocked Path traced.
@@ -531,7 +575,7 @@ fn blocked_button(t: &Theme, glyph: &'static str, why: SharedString) -> Stateful
         .justify_center()
         .opacity(0.45)
         .child(icon(glyph, 18., t.text_dim))
-        .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx))
+        .tooltip(crate::ui::tooltip::text(why))
 }
 
 fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) -> motion::Transition<Stateful<Div>> {
@@ -542,7 +586,8 @@ fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) ->
         .gap(px(S_2))
         .h(px(t.hit(28.)))
         .px(px(S_2))
-        .rounded(px(R_MD))
+        .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .cursor_pointer()
         .child(icon(glyph, 18., t.text_dim))
         .child(label.to_string());

@@ -56,6 +56,19 @@ impl ViewMode {
         }
     }
 
+    /// Blocked, but choosing it starts the tracer again.
+    pub fn can_retry(self) -> bool {
+        self == ViewMode::Pathtraced && super::trace::avail::get().can_retry()
+    }
+
+    /// The mode as someone chose it, which starts a tracer that stopped again.
+    pub fn chosen(self) -> ViewMode {
+        if self == ViewMode::Pathtraced {
+            super::trace::worker::retry();
+        }
+        self
+    }
+
     /// The next mode that can be chosen, skipping blocked ones.
     pub fn cycle(self, back: bool) -> ViewMode {
         let mut m = self.step(back);
@@ -121,6 +134,11 @@ pub enum Projection {
 
 impl Projection {
     pub const ALL: [Projection; 3] = [Projection::Persp, Projection::Ortho, Projection::Auto];
+
+    pub fn next(self) -> Projection {
+        let at = Self::ALL.iter().position(|p| *p == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
 
     pub fn id(self) -> &'static str {
         match self {
@@ -343,16 +361,16 @@ impl Viewport {
     }
 
     pub fn display(&self) -> &Display {
-        &self.display
+        &self.win.display
     }
 
     pub fn set_display(&mut self, d: Display, cx: &mut Context<Self>) {
-        if d == self.display {
+        if d == self.win.display {
             return;
         }
         d.save();
         publish(d.projection);
-        self.display = d;
+        self.win.display = d;
         self.apply_sketch_switches();
         cx.notify();
     }
@@ -363,6 +381,6 @@ impl Viewport {
 
     /// One square of the ground grid at the orbit target in millimetres, as FundaCAD 1's readout shows it.
     pub fn grid_step_mm(&self) -> f64 {
-        super::ground::cell(self.camera.per_pixel(self.bounds.size.height.as_f32())) as f64
+        super::ground::cell(self.win.camera.per_pixel(self.win.bounds.size.height.as_f32())) as f64
     }
 }

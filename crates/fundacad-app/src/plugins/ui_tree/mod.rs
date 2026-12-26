@@ -62,6 +62,8 @@ pub struct Item {
     pub label: String,
     pub detail: Option<String>,
     pub icon: Option<String>,
+    /// What `{name}` in the label and the detail stands for, data and not a key.
+    pub label_args: Vec<(String, String)>,
 }
 
 /// Conditions nest at most this deep and hold at most this many parts in all.
@@ -302,6 +304,21 @@ struct Reader {
 }
 
 pub const MAX_LABEL_ARGS: usize = 8;
+
+/// The `labelArgs` of a node, a list item or a view label.
+pub(super) fn label_args(o: &Map<String, Value>, at: &str) -> Result<Vec<(String, String)>, String> {
+    match o.get("labelArgs") {
+        None => Ok(vec![]),
+        Some(Value::Object(m)) if m.len() <= MAX_LABEL_ARGS => m
+            .iter()
+            .map(|(k, v)| {
+                let v = v.as_str().ok_or_else(|| format!("{at}.labelArgs.{k} is not a string"))?;
+                Ok((text_ok(k, at)?, text_ok(v, at)?))
+            })
+            .collect(),
+        Some(_) => Err(format!("{at}.labelArgs is not an object of at most {MAX_LABEL_ARGS} texts")),
+    }
+}
 
 /// A name that sits between the dots of a field path.
 pub fn plain(s: &str) -> bool {
@@ -566,6 +583,7 @@ impl Reader {
                         label: need_str(io, "label", &at)?,
                         detail: str_of(io, "detail", &at)?,
                         icon: str_of(io, "icon", &at)?,
+                        label_args: label_args(io, &at)?,
                     });
                 }
                 Kind::List {
@@ -639,17 +657,6 @@ impl Reader {
                 .collect::<Result<_, String>>()?,
             Some(_) => return Err(format!("{at}.labelWhen is not a list")),
         };
-        let mut label_args = Vec::new();
-        match o.get("labelArgs") {
-            None => {}
-            Some(Value::Object(m)) if m.len() <= MAX_LABEL_ARGS => {
-                for (k, v) in m {
-                    let v = v.as_str().ok_or_else(|| format!("{at}.labelArgs.{k} is not a string"))?;
-                    label_args.push((text_ok(k, &at)?, text_ok(v, &at)?));
-                }
-            }
-            Some(_) => return Err(format!("{at}.labelArgs is not an object of at most {MAX_LABEL_ARGS} texts")),
-        }
         Ok(Node {
             id,
             kind,
@@ -660,7 +667,7 @@ impl Reader {
             value: o.get("value").cloned(),
             visible_when: o.get("visibleWhen").map(|c| cond(c, &format!("{at}.visibleWhen"))).transpose()?,
             label_when,
-            label_args,
+            label_args: label_args(o, &at)?,
         })
     }
 }

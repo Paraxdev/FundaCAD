@@ -95,7 +95,14 @@ pub fn export_mesh_with(shape: &Shape, opts: &MeshOptions, passes: &[Value]) -> 
     let t = claims.tessellate(
         shape,
         &access,
-        MeshParams { linear: opts.tol, angular: opts.ang, relative: false, display: false, force_remesh: false },
+        MeshParams {
+            linear: opts.tol,
+            angular: opts.ang,
+            interior: 1.0,
+            relative: false,
+            display: false,
+            force_remesh: false,
+        },
         EXPORT_DENSITY_CAP_PER_FACE as u32,
     );
     if opts.max_edge > 0.0 {
@@ -254,17 +261,14 @@ impl Exporter<'_> {
     /// One object per body, its palette slot as its extruder, in millimetres whatever the unit.
     fn project(&mut self, bodies: &[ExportBody<'_>], path: &Path) -> Result<(), Failure> {
         let palette = project3mf::sanitize_palette(&self.palette);
-        let doc = self.document;
-        let names = doc.get("bodyNames").and_then(Value::as_object);
         let colors = std::mem::take(&mut self.body_colors);
         let mut meshes: Vec<Option<(String, usize, Vec<f64>, Vec<u32>)>> = vec![None; bodies.len()];
         let at = |id: &str| bodies.iter().position(|b| b.id == id);
         self.meshes(bodies, |b, pos, idx| {
             let (pos, idx) = weld(&pos, &idx);
-            let name = names.and_then(|n| n.get(b.id)).and_then(Value::as_str).filter(|s| !s.is_empty());
             let slot = project3mf::slot_of(&colors, b.id, palette.len());
             if let Some(i) = at(b.id) {
-                meshes[i] = Some((name.unwrap_or(b.name).to_owned(), slot, pos, idx));
+                meshes[i] = Some((b.name.to_owned(), slot, pos, idx));
             }
         })?;
         self.body_colors = colors;
@@ -321,7 +325,7 @@ impl Exporter<'_> {
             project3mf::FORMAT => self.project(std::slice::from_ref(b), path),
             "stl" | "3mf" => self.merged(std::slice::from_ref(b), path),
             "step" => {
-                step::write_shape(b.shape, path)?;
+                step::write_body(self.document, b, path)?;
                 Ok(())
             }
             other => Err(Failure(format!("unknown export format: {other}"))),
@@ -399,7 +403,6 @@ fn export_inner(
         if bodies.is_empty() {
             return Err(Failure("nothing to export, no bodies".into()));
         }
-        let names = ex.document.get("bodyNames").and_then(Value::as_object);
         let (base, ext) = py_splitext(path);
         let outdir = PathBuf::from(base);
         match std::fs::create_dir(&outdir) {
@@ -416,9 +419,7 @@ fn export_inner(
         let mut written = Vec::new();
         let mut used = std::collections::HashSet::new();
         for b in bodies {
-            let label =
-                names.and_then(|n| n.get(b.id)).and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(b.name);
-            let name = names::safe_part_filename(label, b.id);
+            let name = names::safe_part_filename(b.name, b.id);
             let mut cand = name.clone();
             let mut i = 2;
             while used.contains(&cand.to_lowercase()) {
@@ -521,11 +522,13 @@ pub fn export_built(
         warnings: errors.iter().map(builder::FeatureError::wire).collect(),
         document: doc,
     };
+    let names = doc.get("bodyNames").and_then(Value::as_object);
+    let given = |id: &str| names.and_then(|n| n.get(id)).and_then(Value::as_str).filter(|s| !s.is_empty());
     let bodies: Vec<ExportBody<'_>> = built
         .iter()
         .map(|b| ExportBody {
             id: &b.id,
-            name: &b.name,
+            name: given(&b.id).unwrap_or(&b.name),
             shape: &b.shape,
             node_ref: b.node_ref.as_deref(),
             mesh_passes: &b.mesh_passes,

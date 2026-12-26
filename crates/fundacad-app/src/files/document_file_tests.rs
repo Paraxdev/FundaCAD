@@ -148,7 +148,9 @@ mod guard {
         let got = Rc::new(RefCell::new(None));
         let g = got.clone();
         cx.update(|window, cx| {
-            window.spawn(cx, async move |cx| *g.borrow_mut() = Some(ask_discard(dirty, "Discard it?".into(), cx).await))
+            window.spawn(cx, async move |cx| {
+                *g.borrow_mut() = Some(ask_discard(dirty, "Discard it?".into(), None, cx).await)
+            })
         })
         .detach();
         cx.run_until_parked();
@@ -267,4 +269,15 @@ fn a_copy_opened_at_a_version_is_clean_and_saves_beside_the_original() {
         assert_eq!(f.save_folder.as_deref(), Some(Path::new("D:/parts")));
         assert!(!f.dirty());
     });
+}
+
+#[test]
+fn open_offers_cad_files_and_routes_a_step_to_an_import() {
+    use fundacad_client::transfer::files::{route_dropped_name, DropAction};
+    let offered = super::openable();
+    for ext in ["funda", "step", "stp", "iges", "stl", "3mf", crate::plugins::package::EXT] {
+        assert!(offered.contains(&ext), "{ext}");
+    }
+    assert_eq!(route_dropped_name("D:/parts/Bracket.STEP"), DropAction::Import);
+    assert_eq!(route_dropped_name("D:/parts/Bracket.funda"), DropAction::Open);
 }

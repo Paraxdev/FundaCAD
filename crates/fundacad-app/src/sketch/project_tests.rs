@@ -135,3 +135,29 @@ fn a_hovered_sketch_curve_draws_whole_and_closed() {
     assert_eq!(e.shape_lines("p")[0].len(), 7);
     assert!(e.shape_lines("gone").is_empty());
 }
+
+#[test]
+fn every_curve_project_can_take_previews_on_hover() {
+    let mut e = editor();
+    let pts = json!([{"x": 3, "y": -4}, {"x": 11, "y": 6}, {"x": 24, "y": 1.5}]);
+    e.entities.push(json!({"id": "s1", "type": "spline", "points": pts}));
+    e.entities.push(json!({"id": "b1", "type": "bspline", "poles": pts}));
+    let curves = [
+        ("p1", json!({"kind": "line", "x1": 2, "y1": 40, "x2": 17, "y2": 47})),
+        ("p2", json!({"kind": "circle", "x": -30, "y": 12, "r": 5})),
+        ("p3", json!({"kind": "poly", "pts": [[-8, -9], [-3, -14], [4, -21]]})),
+    ];
+    let source = Target::Silhouette { body: "b1".into() }.source();
+    for (id, curve) in &curves {
+        e.entities.push(json!({"id": id, "type": "projected", "curve": curve, "source": source}));
+    }
+    e.resolve(true);
+    for x in &e.solved.entities {
+        let want = crate::sketch::curves::pick_path(x).unwrap();
+        let lines = e.shape_lines(x.id());
+        assert_eq!((lines.len(), want.len() > 1), (1, true), "{x:?}");
+        let near = |p: &glam::DVec2| lines[0].iter().any(|q| p.distance(*q) < 0.6);
+        assert!(want.iter().all(near), "{x:?}: {lines:?}");
+    }
+    assert_eq!(e.solved.entities.len(), 5);
+}

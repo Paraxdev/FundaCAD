@@ -63,6 +63,14 @@ distributing FundaCAD under its own terms.
   (and its `-parse-float`, `-parse-integer`, `-util`, `-write-float`, `-write-integer` crates),
   **minimal-lexical**, **matrixmultiply** and **rawpointer**, MIT OR Apache-2.0; **wide** and
   **safe_arch**, Zlib OR Apache-2.0 OR MIT
+- **LTC GGX tables** (the Realtime view's area lights, crates/fundacad-app/src/viewport/ltc_ggx.bin,
+  and the edge integral and horizon clip in area_lights.wgsl and area_lights.rs), taken from
+  three.js 0.186.1 examples/jsm/lights/RectAreaLightTexturesLib.js and its RectAreaLight shader
+  chunk, MIT, Copyright © 2010-2026 three.js authors, https://github.com/mrdoob/three.js. The
+  tables are the fit from "Real-Time Polygonal-Light Shading with Linearly Transformed Cosines"
+  by Eric Heitz, Jonathan Dupuy, Stephen Hill and David Neubelt, https://github.com/selfshadow/ltc_code,
+  BSD-3-Clause style, Copyright (c) 2017, Eric Heitz, Jonathan Dupuy, Stephen Hill and David
+  Neubelt. All rights reserved.
 - **axe-core** 4.10.2 (the accessibility smoke test, vendored unchanged as
   tools/harness/src/fundacad_harness/vendor/axe-4.10.2.min.js), MPL-2.0, source at
   https://github.com/dequelabs/axe-core. Test tooling, not shipped with the app

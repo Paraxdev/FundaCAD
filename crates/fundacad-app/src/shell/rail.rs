@@ -118,6 +118,7 @@ pub(super) fn key_chips(t: &Theme, keys: &str) -> Div {
             .h(px(16.))
             .px(px(4.))
             .rounded(px(R_MD))
+            .squircle()
             .bg(t.field_bg)
             .font_family(MONO_FONT)
             .text_size(px(FS_MICRO))

@@ -65,6 +65,8 @@ struct Registry {
     entries: Vec<Entry>,
     discovered: bool,
     checked: Option<Instant>,
+    /// The switch lists as they were at the last look.
+    switches: Vec<(u64, Option<SystemTime>)>,
 }
 
 const RESCAN_EVERY: Duration = Duration::from_secs(1);
@@ -96,6 +98,7 @@ impl Registry {
             return;
         }
         self.checked = Some(Instant::now());
+        self.switches = switch_stamps();
         let found = discover();
         let same = found.len() == self.entries.len() && found.iter().zip(&self.entries).all(|(a, b)| *a == b.declared);
         if !same {
@@ -125,6 +128,7 @@ pub fn load() {
     }
     reg.discovered = true;
     reg.checked = Some(Instant::now());
+    reg.switches = switch_stamps();
     let found = discover();
     reg.replace(found);
 }
@@ -202,6 +206,10 @@ fn strings(man: &Value, key: &str) -> Vec<String> {
 
 fn file_stamp(path: &Path) -> (u64, Option<SystemTime>) {
     std::fs::metadata(path).map_or((0, None), |m| (m.len(), m.modified().ok()))
+}
+
+fn switch_stamps() -> Vec<(u64, Option<SystemTime>)> {
+    plugin_roots().iter().filter(|r| r.records).map(|r| file_stamp(&r.dir.join(DISABLED))).collect()
 }
 
 /// The component inside the plugin dir that the manifest names, by the rule src-tauri's bundle.rs `safe_entry`
@@ -601,9 +609,13 @@ fn identity(entry: &mut Entry) -> String {
 }
 
 /// Each declared feature type to its bundle's identity, so a cached build of a plugin feature is keyed
-/// on the code that made it.
+/// on the code that made it. A switch in the window rebuilds at once, so it is not left for the rescan interval.
 pub fn feature_identities() -> HashMap<String, String> {
-    let mut reg = current();
+    let mut reg = registry();
+    if reg.discovered && reg.switches != switch_stamps() {
+        reg.checked = None;
+    }
+    reg.rescan();
     let mut out = HashMap::new();
     for e in reg.entries.iter_mut() {
         if e.declared.types.is_empty() || e.declared.clash.is_some() {

@@ -12,7 +12,7 @@ turn it into a solid and export a file for your slicer. Windows, macOS and Linux
   <a href="https://github.com/Paraxdev/fundacad/releases/tag/development"><img alt="Download the development build" src="https://img.shields.io/badge/bleeding%20edge-development-8a8a8a"></a>
   <a href="https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental"><img alt="FundaCAD 2 experimental, unfinished" src="https://img.shields.io/badge/FundaCAD%202%20experimental-unfinished%20WIP-d62d20"></a>
   <a href="https://fundacad.dev/"><img alt="Read the manual" src="https://img.shields.io/badge/docs-manual-2f6fed"></a>
-  <a href="LICENSE"><img alt="Licence AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"></a>
+  <a href="LICENSE"><img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
   <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey">
 </p>
 
@@ -41,9 +41,9 @@ change the day it lands. It is the bleeding edge and can be broken.
 
 ## Build from source
 
-The desktop app is being rebuilt as FundaCAD 2, a native app (see [docs/dev/NATIVE-DIRECTION.md](docs/dev/NATIVE-DIRECTION.md)).
-Until it lands, this branch builds the engine, the CLI and the MCP server. The first build compiles the
-Open CASCADE kernel and takes about twenty minutes.
+FundaCAD 2 is a native app. The first build compiles the Open CASCADE kernel and takes about twenty minutes.
+These commands make one executable that holds the app, the engine and the MCP server.
+It lands in `crates/fundacad-app/target/release`, named `fundacad-app.exe` on Windows and `fundacad-app` elsewhere.
 
 ```
 # Windows (PowerShell), open a new terminal after the installs
@@ -51,20 +51,22 @@ winget install Kitware.CMake Rustlang.Rustup Git.Git
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 git clone https://github.com/Paraxdev/fundacad.git C:\src\fundacad
 cd C:\src\fundacad
-cargo build --release -p fundacad-cli -p fundacad-mcp
+cargo build --release --features portable --manifest-path crates/fundacad-app/Cargo.toml
 
 # macOS
 xcode-select --install
 brew install cmake
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && . "$HOME/.cargo/env"
 git clone https://github.com/Paraxdev/fundacad.git && cd fundacad
-cargo build --release -p fundacad-cli -p fundacad-mcp
+cargo build --release --features portable --manifest-path crates/fundacad-app/Cargo.toml
 
 # Linux (Debian, Ubuntu)
-sudo apt-get install -y build-essential cmake git
+sudo apt-get install -y build-essential cmake git curl pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+  libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libxcursor-dev \
+  libxi-dev libudev-dev libdbus-1-dev
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && . "$HOME/.cargo/env"
 git clone https://github.com/Paraxdev/fundacad.git && cd fundacad
-cargo build --release -p fundacad-cli -p fundacad-mcp
+cargo build --release --features portable --manifest-path crates/fundacad-app/Cargo.toml
 ```
 
 ## What you can do
@@ -136,7 +138,7 @@ You may use AI to write features and pull requests. You are responsible for what
 
 If you use AI to write an issue or a bug report, read it first and make sure you can reproduce what it says. A vague or incoherent report takes much longer to understand and fix.
 
-## Licence
+## License
 
 AGPL-3.0, see [LICENSE](LICENSE). FundaCAD started as a fork of
 [SindriCAD](https://github.com/MakerViking/sindricad) and has moved a long way since, mainly in

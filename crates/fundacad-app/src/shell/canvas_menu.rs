@@ -1,6 +1,9 @@
 //! The viewport's right click menus for a body, a face, an edge, a plane and empty space, FundaCAD 1's
 //! ui/contextMenus.ts on the shared overlay menu. Every row runs an existing command or an Items or History edit.
 
+#[cfg(test)]
+#[path = "body_delete_tests.rs"]
+mod delete_tests;
 mod sketch;
 #[cfg(test)]
 #[path = "canvas_menu_tests.rs"]
@@ -15,6 +18,7 @@ use serde_json::json;
 use super::transfer::logic::face_source;
 
 use super::items::Act;
+use super::render_dock::selected_bodies;
 use super::Shell;
 use crate::commands::{self, register, Group};
 use crate::i18n::{self, tr, Label};
@@ -23,7 +27,9 @@ use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::timeline::rows::Rows;
 use crate::viewport::lights::{self, Flag};
-use crate::viewport::{CanvasClick, CanvasOpen, CanvasTarget, EdgeChoice, ProfileExtrude, SketchMenu, Viewport};
+use crate::viewport::{
+    CanvasClick, CanvasOpen, CanvasTarget, EdgeChoice, FreeChoice, ProfileExtrude, SketchMenu, Viewport,
+};
 
 const WORLD: [&str; 3] = ["XY", "XZ", "YZ"];
 
@@ -35,6 +41,8 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     .detach();
     cx.subscribe_in(viewport, window, |this, _, e: &EdgeChoice, window, cx| edge_choice(&this.viewport, e, window, cx))
         .detach();
+    cx.subscribe_in(viewport, window, |this, _, e: &FreeChoice, window, cx| free_choice(&this.viewport, e, window, cx))
+        .detach();
     cx.subscribe_in(viewport, window, |this, _, e: &CanvasOpen, window, cx| this.canvas_open(&e.id, window, cx))
         .detach();
     cx.subscribe_in(viewport, window, |_, _, _: &ProfileExtrude, window, cx| {
@@ -42,9 +50,29 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     })
     .detach();
     let shell = cx.weak_entity();
+    let to_all = shell.clone();
     register(cx, "show-all-bodies", Label::Command("command.showAllBodies"), Group::View, move |w, cx| {
-        let _ = shell.update(cx, |s, cx| s.act(Act::ShowAll(Category::Bodies), w, cx));
+        let _ = to_all.update(cx, |s, cx| s.act(Act::ShowAll(Category::Bodies), w, cx));
     });
+    register(cx, "hide-selected", Label::Key("items.more.hideSelected"), Group::View, move |w, cx| {
+        let _ = shell.update(cx, |s, cx| s.hide_selected_bodies(w, cx));
+    });
+}
+
+impl Shell {
+    fn hide_selected_bodies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Edits made while a tool or a sketch is open are not undo steps of their own.
+        if self.viewport.read(cx).busy() {
+            return;
+        }
+        let bodies = selected_bodies(&self.viewport.read(cx).selection().picks);
+        if bodies.is_empty() {
+            overlay::toast(cx, overlay::Toast::info(i18n::t("tool.hide.selectBodies")));
+            return;
+        }
+        let changes = bodies.into_iter().map(|b| (b, false)).collect();
+        self.act(Act::Vis(vec![(Category::Bodies, changes, HashMap::new())]), window, cx);
+    }
 }
 
 /// The tied edges' menu, the edge a row names lit while the row is.
@@ -65,6 +93,20 @@ fn edge_choice(v: &Entity<Viewport>, e: &EdgeChoice, window: &mut Window, cx: &m
             let _ = lit.update(cx, |v, cx| v.light_edge_choice(row, cx));
         }),
     );
+}
+
+/// Which parameter a face drag changes, when the size it drags follows an expression of more than one.
+fn free_choice(v: &Entity<Viewport>, e: &FreeChoice, window: &mut Window, cx: &mut App) {
+    let rows = e
+        .names
+        .iter()
+        .map(|name| {
+            let (v, target, name) = (v.clone(), e.target.clone(), name.clone());
+            let label = tr!("viewport.push.change", var = name.as_str());
+            MenuRow::Item(MenuItem::call(label, move |_, cx| v.update(cx, |v, cx| v.choose_free(&target, &name, cx))))
+        })
+        .collect();
+    overlay::open_menu(window, cx, e.at, rows);
 }
 
 /// A command's row, its key hint and greying kept, `pick` selected alone first so the command acts on it.
@@ -305,6 +347,7 @@ impl Shell {
         let shell = cx.weak_entity();
         rows.push(act(&shell, i18n::t("ctx.hideBody"), hide(Category::Bodies, body)));
         rows.push(act(&shell, i18n::t("ctx.isolateBody"), Act::ShowOnly(Category::Bodies, vec![body.clone()])));
+        rows.push(self.delete_bodies_row(body, cx));
         rows.push(MenuRow::Separator);
         let target = pick.clone();
         rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.face.delete"), move |_, cx| {
@@ -353,6 +396,7 @@ impl Shell {
             let id = id.clone();
             let _ = renamer.update(cx, |s, cx| {
                 s.items_tab = 0;
+                s.view_ctl.items_hidden = false;
                 s.reveal_body(&id, cx);
                 s.act(Act::Rename(format!("b:{id}")), w, cx)
             });
@@ -389,16 +433,23 @@ impl Shell {
             let copied = copied.clone();
             viewport.update(cx, |v, cx| v.edit(move |d| crate::tools::duplicate_body(d, &copied).map(drop), cx)).ok();
         })));
-        let removed = body.to_string();
-        rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.body.remove"), move |_, cx| {
-            let removed = removed.clone();
-            v.update(cx, |v, cx| {
-                if v.edit(move |d| crate::tools::remove_body(d, &removed).map(drop), cx).is_ok() {
-                    v.clear_selection(cx);
-                }
-            })
-        })));
+        rows.push(self.delete_bodies_row(body, cx));
         rows
+    }
+
+    /// Delete body for the picked bodies when `body` is one of them, else for `body` alone, as the Delete key does.
+    fn delete_bodies_row(&self, body: &str, cx: &mut Context<Self>) -> MenuRow {
+        let mut bodies = selected_bodies(&self.viewport.read(cx).selection().picks);
+        if !bodies.iter().any(|b| b == body) {
+            bodies = vec![body.to_string()];
+        }
+        let label = tr!("ctx.body.delete", n = bodies.len());
+        let keys: Vec<String> = bodies.iter().map(|b| format!("b:{b}")).collect();
+        let shell = cx.weak_entity();
+        MenuRow::Item(MenuItem::call(label, move |_, cx| {
+            let keys = keys.clone();
+            let _ = shell.update(cx, |s, cx| s.delete_rows_of_items(keys, Vec::new(), cx));
+        }))
     }
 
     fn empty_menu(&mut self, cx: &mut Context<Self>) -> Vec<MenuRow> {
@@ -427,7 +478,7 @@ impl Shell {
     }
 
     /// Picks the feature's History step alone and scrolls to it, which shows its values for editing.
-    fn open_feature(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn open_feature(&mut self, id: &str, cx: &mut Context<Self>) {
         self.timeline.rows = Rows { keys: vec![id.to_string()], anchor: Some(id.to_string()) };
         self.timeline.reveal.set(Some(id.to_string()));
         cx.notify();

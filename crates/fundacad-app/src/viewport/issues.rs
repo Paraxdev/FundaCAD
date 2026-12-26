@@ -1,4 +1,8 @@
+use gpui::App;
 use serde_json::{Map, Value};
+
+use crate::i18n::t;
+use crate::plugins::Found;
 
 /// A build problem of one feature, for History to mark its step.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,8 +34,8 @@ pub fn of_result(result: &Map<String, Value>) -> Vec<FeatureIssue> {
     out
 }
 
-/// One advisory per feature with a reason, none for a failed one, as featureNotes in src/ui/featureNotes.ts: the
-/// first reason wins, except that a coded advisory replaces one from a lossy match, since it says what was built.
+/// One note per feature, none for a failed one: the first reason, then every other coded advisory on a line of its own.
+/// A coded advisory replaces one from a lossy match, since it says what was built.
 fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<FeatureIssue> {
     let mut out: Vec<(FeatureIssue, bool)> = Vec::new();
     for d in result.get("diagnostics").and_then(Value::as_array).into_iter().flatten() {
@@ -43,16 +47,47 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
         if reason.is_empty() || issues.iter().any(|i| i.feature_id == id && !i.warning) {
             continue;
         }
-        let coded = d.get("code").and_then(Value::as_str).is_some_and(|c| !c.is_empty());
+        let code = d.get("code").and_then(Value::as_str).unwrap_or_default();
+        let coded = !code.is_empty();
         let lossy = d.get("lossy").and_then(Value::as_bool) == Some(true) && !coded;
-        let issue = FeatureIssue { feature_id: id.to_owned(), message: reason.to_owned(), warning: true, note: true };
+        let message = match code {
+            "wallFillsHole" => t("tool.rib.fillsHole"),
+            "wallLeavesLineOut" => t("tool.rib.leavesLineOut"),
+            "wallLineInside" => t("tool.rib.lineInside"),
+            "wallStopsShort" => t("tool.rib.stopsShort"),
+            _ => reason.to_owned(),
+        };
+        let issue = FeatureIssue { feature_id: id.to_owned(), message, warning: true, note: true };
         match out.iter_mut().find(|(i, _)| i.feature_id == id) {
             Some(slot) if coded && slot.1 => *slot = (issue, lossy),
+            Some((had, _)) if coded && !had.message.lines().any(|l| l == issue.message) => {
+                had.message = format!("{}\n{}", had.message, issue.message);
+            }
             Some(_) => {}
             None => out.push((issue, lossy)),
         }
     }
     out.into_iter().map(|(i, _)| i).collect()
+}
+
+/// A step the engine skipped says which plugin it needs, when one found here owns its type and does not run.
+pub fn name_missing(issues: &mut [FeatureIssue], type_of: impl Fn(&str) -> Option<String>, found: &[Found], cx: &App) {
+    for i in issues.iter_mut().filter(|i| i.warning && !i.note) {
+        let Some(ty) = type_of(&i.feature_id) else { continue };
+        let owner = found.iter().find(|f| f.manifest.feature_types.contains(&ty));
+        if let Some(f) = owner.filter(|f| !crate::plugins::ready(cx, &f.manifest.id)) {
+            let plugin = f.manifest.name_in(&crate::i18n::language()).to_owned();
+            i.message = crate::i18n::tr!("feature.note.needsPlugin", plugin = plugin);
+        }
+    }
+}
+
+impl super::Viewport {
+    pub(super) fn name_missing_plugins(&mut self, cx: &App) {
+        let Some(session) = &self.session else { return };
+        let type_of = |id: &str| crate::tools::feature(&session.doc, id)?.get("type")?.as_str().map(str::to_owned);
+        name_missing(&mut self.issues, type_of, &crate::plugins::found(cx), cx);
+    }
 }
 
 /// A failed rebuild keeps the last mesh, so the issues it had stay and the failing feature gets an error.

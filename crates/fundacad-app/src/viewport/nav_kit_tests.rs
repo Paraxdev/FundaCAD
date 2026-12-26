@@ -10,7 +10,7 @@ use super::{Anchor, Ctx};
 use crate::viewport::camera::Camera;
 use crate::viewport::clip;
 use crate::viewport::motion::snap::{Look, RAY_BUDGET};
-use crate::viewport::motion::{zoom_log, Motion};
+use crate::viewport::motion::{zoom_log, Motion, SMOOTH_TIME};
 
 pub type Box3 = (Vec3, Vec3);
 
@@ -70,7 +70,11 @@ impl Sim {
         let now = Instant::now();
         Self {
             cam,
-            motion: Motion::default(),
+            motion: {
+                let mut m = Motion::default();
+                m.smooth = Some(SMOOTH_TIME);
+                m
+            },
             boxes,
             size,
             plane: None,

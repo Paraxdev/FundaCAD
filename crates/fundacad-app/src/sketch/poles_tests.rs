@@ -319,3 +319,34 @@ fn a_right_click_picks_a_pole_of_a_selected_curve_and_only_selects_an_unselected
     e.menu(Some(DVec2::new(31.3, 22.5)), 0.5);
     assert_eq!(e.selected_pole(), Some(("b1".into(), 3)));
 }
+
+#[test]
+fn a_selected_spline_shows_its_fit_points_and_an_inner_one_drags_alone() {
+    let line = json!({"id": "l1", "type": "line", "x1": 70, "y1": -9, "x2": 82, "y2": 13.5});
+    let wavy: Value = serde_json::from_str(WAVY).unwrap();
+    let mut e = editor(json!([{"id": "s1", "type": "spline", "points": wavy}, line]), json!([]));
+    let was = pts(&wavy);
+    assert_eq!(e.pole_marks(), vec![]);
+    e.selected = vec!["s1".into(), "l1".into()];
+    let marks = PoleMarks { polygon: None, poles: was.iter().map(|q| (*q, false)).collect() };
+    assert_eq!(e.pole_marks(), vec![marks]);
+
+    e.selected.clear();
+    assert!(!e.drag_start(DVec2::new(21.5, 11.5), 2.0));
+    assert!(e.drag_start(DVec2::new(21.0, 9.75), 2.0));
+    assert_eq!(e.grabbed_spline().as_deref(), Some("s1"));
+    e.drag_snapped(DVec2::new(22.0, 9.5), 10.0, false);
+    let near = pts(&e.entities[0]["points"])[2];
+    assert!(near.distance(DVec2::new(22.0, 9.5)) < 1e-6, "it does not snap back to where it was: {near}");
+    e.drag_snapped(DVec2::new(24.25, -3.5), 10.0, true);
+    assert_eq!(e.drag_end(), Some(crate::i18n::t("sketch.step.drag")));
+    let mut want = was.clone();
+    want[2] = DVec2::new(24.25, -3.5);
+    let now = pts(&e.entities[0]["points"]);
+    assert_eq!(now.len(), 5);
+    assert!(now.iter().zip(&want).all(|(a, b)| a.distance(*b) < 1e-6), "{now:?}");
+    assert_eq!(e.entities[1], line);
+
+    assert!(e.drag_start(DVec2::new(-12.5, 4.5), 2.0));
+    assert_eq!(e.grabbed_spline(), None, "an end is shared with other shapes, it selects nothing");
+}

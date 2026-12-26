@@ -9,12 +9,13 @@ use crate::i18n::tr;
 use crate::motion::{self, hover_bg, mix};
 use crate::sketch::palette::TOGGLES;
 use crate::sketch::relations::{Row, State};
-use crate::theme::{Rgb, Theme, FS_SMALL, R_MD, R_SM, S_2, S_3, S_4, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_MARK, R_SM, S_2, S_3, S_4, W_SEMIBOLD};
+use crate::ui::controls::CHECK_R;
 use crate::ui::{float_card, icon, text};
 
 impl Shell {
     /// The Sketch Palette, which takes History's place while sketching. None while not sketching.
-    pub(super) fn sketch_palette(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn sketch_palette(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let v = self.viewport.read(cx);
         let (_, _, construction) = v.sketch_rail()?;
         let palette = v.sketch_palette();
@@ -29,7 +30,7 @@ impl Shell {
             .text_size(px(10.))
             .font_weight(FontWeight::BOLD)
             .text_color(t.text_dim)
-            .child(div().size(px(6.)).rounded(px(2.)).bg(t.accent))
+            .child(div().size(px(6.)).rounded(px(R_MARK)).squircle().bg(t.accent))
             .child(t_upper("sketchPalette.title"));
         let section = |key: &str, gap: bool| {
             div()
@@ -51,7 +52,8 @@ impl Shell {
             .py(px(6.))
             .flex()
             .justify_center()
-            .rounded(px(R_MD))
+            .rounded(px(R_LG))
+            .squircle()
             .border_1()
             .border_color(t.control_edge)
             .cursor_pointer()
@@ -73,7 +75,8 @@ impl Shell {
                 .px(px(S_3))
                 .py(px(S_2))
                 .mx(px(-S_3))
-                .rounded(px(R_SM))
+                .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .cursor_pointer()
                 .text_size(px(12.5))
                 .text_color(t.text)
@@ -123,7 +126,8 @@ impl Shell {
         }
         let card = motion::glass_in("sketch-palette-in", card);
         let measure = super::value_popup::room::measure_box("palette", super::value_popup::room::Side::Right);
-        Some(div().flex_none().relative().child(card).child(measure).into_any_element())
+        let card = super::regions::around(super::regions::Region::Palette, card.into_any_element(), window, cx);
+        Some(card.relative().child(measure).into_any_element())
     }
 }
 
@@ -134,7 +138,15 @@ fn t_upper(key: &str) -> String {
 /// `.palette-switch`: a 15px checkbox in the accent.
 fn check(t: &Theme, id: impl Into<ElementId>, on: bool) -> impl IntoElement {
     let (edge, accent, ink) = (t.control_edge, t.accent, t.on_accent);
-    let mark = div().size(px(15.)).flex_none().flex().items_center().justify_center().rounded(px(R_SM)).border_1();
+    let mark = div()
+        .size(px(15.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(CHECK_R))
+        .squircle()
+        .border_1();
     motion::toggle(id, on, mark, move |d, m| {
         d.bg(mix(Rgb::TRANSPARENT, accent, m.on))
             .border_color(mix(edge, accent, m.on))
@@ -165,6 +177,7 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
         .border_color(ring)
         .when(implied || r.soft, |d| d.border_dashed())
         .rounded(px(R_SM))
+        .squircle()
         .child(icon(r.icon, 12., glyph));
     let detail = if implied {
         tr!("sketchPalette.rel.impliedDetail", detail = r.detail.clone())
@@ -200,7 +213,8 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
         .gap(px(S_2))
         .px(px(S_3))
         .py(px(S_2))
-        .rounded(px(R_SM))
+        .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
         .cursor_pointer()
         .child(sym)
         .child(words)
@@ -216,10 +230,7 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
                     .opacity(0.)
                     .group_hover(group.clone(), |s| s.opacity(1.))
                     .child(icon("fix", 12., t.text_mute))
-                    .tooltip(|window, cx| {
-                        let tip = crate::i18n::t("sketchPalette.rel.keep");
-                        gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
-                    })
+                    .tooltip(crate::ui::tooltip::text(crate::i18n::t("sketchPalette.rel.keep")))
                     .on_click(move |_, _, cx| {
                         cx.stop_propagation();
                         v4.update(cx, |v, cx| v.keep_sketch_constraint(index, cx));

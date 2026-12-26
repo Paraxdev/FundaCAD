@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use crate::bloom::{self, Bloom, Chain};
 
+use super::photons;
 use super::prof::{Cpu, Pass};
 use super::{bytes, Estimator, FrameKey, GroundMode, Held, Tracer, CPU_WAIT_LIMIT, MAX_LIGHTS, WAIT_LIMIT};
 
@@ -22,16 +23,18 @@ pub(super) fn settle(polled: Result<wgpu::PollStatus, wgpu::PollError>, limit: D
 }
 
 /// Scaled towards `target`, at most doubling per step so one fast band over the sky cannot jump to a full frame over
-/// the model, in multiples of 8 rows. Never under MIN_BAND_PATHS: on a shared GPU a band mostly waits its turn.
-pub fn adapt_rows(rows: u32, width: u32, height: u32, took: Duration, target: Duration) -> u32 {
+/// the model, in multiples of 8 rows. Never under `floor_paths`: on a shared GPU a band mostly waits its turn.
+pub fn adapt_rows(rows: u32, width: u32, height: u32, took: Duration, target: Duration, floor_paths: u32) -> u32 {
     let ratio = (target.as_secs_f64() / took.as_secs_f64().max(1e-6)).clamp(0.25, 2.0);
     let want = (rows as f64 * ratio).round() as u32;
     let top = height.next_multiple_of(8).max(8);
-    let floor = (MIN_BAND_PATHS / width.max(1)).clamp(8, top);
+    let floor = (floor_paths / width.max(1)).clamp(8, top);
     want.clamp(floor, top).next_multiple_of(8)
 }
 
 pub const MIN_BAND_PATHS: u32 = 65_536;
+/// A software adapter shares no GPU and a slow CPU takes seconds over a GPU's band, so its bands start smaller.
+pub const CPU_MIN_BAND_PATHS: u32 = 4_096;
 
 const MAX_BATCH: u32 = 16;
 
@@ -55,9 +58,16 @@ fn coarse_block(rows: u32, height: u32, sample_cost: Option<Duration>) -> Option
 }
 
 /// U in trace.wgsl: 8 words, 7 vec4s, 4 lights of 2 vec4s, the light count,
-/// the background, the emitter table, the ground's two, the lamp counts, the bounce limits and the clamps.
-pub(super) const UNIFORM_SIZE: u64 =
-    32 + 7 * 16 + 8 * 16 + 5 * 16 + 16 + 2 * 16 + (crate::lamps::MAX_LAMPS * crate::lamps::LAMP_VEC4S) as u64 * 16;
+/// the background, the emitter table, the ground's two, the lamp counts, the bounce limits, the clamps, the lamps and
+/// the caustic pass.
+pub(super) const UNIFORM_SIZE: u64 = 32
+    + 7 * 16
+    + 8 * 16
+    + 5 * 16
+    + 16
+    + 2 * 16
+    + (crate::lamps::MAX_LAMPS * crate::lamps::LAMP_VEC4S) as u64 * 16
+    + crate::caustics::UNIFORM_VEC4S as u64 * 16;
 
 /// What is left of `budget` after `spent`, None once it has run out.
 pub(super) fn time_left(budget: Duration, spent: Duration) -> Option<Duration> {
@@ -70,7 +80,7 @@ fn power(c: [f32; 3]) -> f32 {
 }
 
 impl Tracer {
-    fn write_uniform(&self, rows: u32, block: u32) {
+    fn write_uniform(&self, rows: u32, block: u32) -> photons::Pass {
         let c = &self.camera;
         let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
         let norm = |a: [f32; 3]| {
@@ -121,7 +131,7 @@ impl Tracer {
             Estimator::Mis => 3,
         };
         // The guides cost a write per pixel and sample, so only a frame that will be denoised keeps them.
-        let guides = block == 1 && self.quality != crate::denoise::Quality::Off;
+        let guides = block == 1 && self.guided();
         let flags = guides as u32 | est << 1 | block << 3;
         let bounces = if self.moving { l.bounces.min(crate::bsdf::MOVING_BOUNCES) } else { l.bounces };
         let ints = [self.w, self.h, self.sample, self.row0, rows, self.n_inst, bounces.max(1), flags];
@@ -131,9 +141,9 @@ impl Tracer {
             v4(c.eye, aperture),
             v4(fwd, focus),
             v4(right.map(|x| x * th * aspect), 0.0),
-            v4(up.map(|x| x * th), 0.0),
+            v4(up.map(|x| x * th), if ortho > 0.0 { (c.fov.to_radians() * 0.5).tan() / th.max(1e-9) } else { 0.0 }),
             v4(l.sky_top, l.env_intensity),
-            v4(l.sky_bottom, 0.0),
+            v4(l.sky_bottom, (l.env_turn / 360.0).rem_euclid(1.0)),
             [l.exposure, ortho, pull, off(l.firefly)],
         ] {
             data.extend(v);
@@ -187,8 +197,9 @@ impl Tracer {
             lights.iter().map(|x| power(x.color) * norm(x.direction)[2].max(0.0)).sum::<f32>() + env_up + sky_up;
         let ground_on = g.is_some() && (up_light > 0.0 || !lamps.is_empty());
         let g = g.unwrap_or_default();
+        let run = l.seed.min(super::MAX_SEED) * 2 + l.random_pattern as u32;
         data.extend([g.centre[0], g.centre[1], g.z, g.extent * 0.5]);
-        data.extend([ground_on as u32 as f32, env_up, sky_up, 0.0]);
+        data.extend([ground_on as u32 as f32, env_up, sky_up, run as f32]);
         // The lamps take half the light samples left after the emitters when the discs or the map share them.
         let p_lamps: f32 = if lamps.is_empty() {
             0.0
@@ -202,23 +213,32 @@ impl Tracer {
         data.extend(
             [l.diffuse_bounces, l.glossy_bounces, l.transmission_bounces, l.roulette_start.max(1)].map(f32::from_bits),
         );
-        data.extend([off(l.firefly_direct), 0.0, 0.0, 0.0]);
+        let (target, from, full) = self.adaptive_target(guides);
+        data.extend([off(l.firefly_direct), target, from, full]);
         let centre = self.bounds.map_or([0.0; 3], |[lo, hi]| [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5));
-        for v in crate::lamps::pack(lamps, centre) {
+        let packed = crate::lamps::pack(lamps, centre);
+        for v in &packed {
             data.extend(v);
         }
+        let discs: Vec<[f32; 3]> = lights.iter().take(MAX_LIGHTS).map(|x| x.color).collect();
+        let pass = self.photon_pass(block, &discs, &packed[..lamps.len() * crate::lamps::LAMP_VEC4S]);
+        data.extend(&pass.words);
         debug_assert_eq!(data.len() * 4, UNIFORM_SIZE as usize);
         self.queue.write_buffer(&self.uniform, 0, bytes(&data));
+        pass
     }
 
     fn dispatch(&mut self, rows: u32, block: u32) {
-        self.write_uniform(rows, block);
+        let photons = self.write_uniform(rows, block);
         let bind = self.bind_group();
         let mut enc = self.device.create_command_encoder(&Default::default());
+        if photons.live && self.row0 == 0 {
+            self.trace_photons(&mut enc, &bind, photons.photons);
+        }
         {
             let timestamp_writes = self.prof.as_mut().and_then(|p| p.writes(Pass::Trace));
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes });
-            pass.set_pipeline(&self.pipes.trace);
+            pass.set_pipeline(self.pipes.trace());
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(self.w.div_ceil(block).div_ceil(8), rows.div_ceil(8), 1);
         }
@@ -243,7 +263,9 @@ impl Tracer {
         if self.sample >= self.cap {
             return false;
         }
-        let rows = self.rows.min(self.h - self.row0);
+        // Bands start on a multiple of 8 rows, so a trace workgroup is one adaptive tile.
+        let left = self.h - self.row0;
+        let rows = if self.rows < left { (self.rows / super::TILE * super::TILE).max(super::TILE) } else { left };
         self.dispatch(rows, 1);
         self.row0 += rows;
         if self.row0 >= self.h {
@@ -282,7 +304,7 @@ impl Tracer {
         }
         let took = t.elapsed() / batch;
         self.time_band(took);
-        self.rows = adapt_rows(self.rows, self.w, self.h, took, BAND_TARGET);
+        self.rows = adapt_rows(self.rows, self.w, self.h, took, BAND_TARGET, self.min_band_paths());
         true
     }
 
@@ -343,7 +365,7 @@ impl Tracer {
         self.clear_accum();
         self.coarse_out = true;
         // The rows of the full size with this many paths, so the bands keep following the adapter while none runs.
-        self.rows = adapt_rows(self.h / (block * block), self.w, self.h, took, BAND_TARGET);
+        self.rows = adapt_rows(self.h / (block * block), self.w, self.h, took, BAND_TARGET, self.min_band_paths());
         Some(pixels)
     }
 
@@ -370,7 +392,8 @@ impl Tracer {
         if self.sample == 0 && self.fault().is_none() {
             return None;
         }
-        let pixels = self.resolve();
+        // At the cap the early denoise stays up until the last one is in, so the picture does not turn noisy again.
+        let pixels = self.early_frame().unwrap_or_else(|| self.resolve());
         self.held =
             Some(Held { key: self.key(), pixels: pixels.clone(), denoised: false, bloom: self.bloom, denoise: None });
         if self.done() {
@@ -387,12 +410,57 @@ impl Tracer {
         self.rows
     }
 
+    /// One workgroup of each kernel, waited on for up to `limit`. WARP compiles a kernel at its first dispatch, for
+    /// a minute or more on one core, and a frame's wait would give up on it. The size and scene stay, the samples and
+    /// the accumulation start over.
+    pub fn warm_up(&mut self, limit: Duration) -> Result<Duration, String> {
+        let started = Instant::now();
+        let (w, h) = (self.w, self.h);
+        self.resize(8, 8);
+        let photons = self.write_uniform(8, 1);
+        let bind = self.bind_group();
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+            pass.set_pipeline(self.pipes.trace());
+            pass.set_bind_group(0, &bind, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+            // No glass, so every photon returns at once.
+            if !photons.live {
+                pass.set_pipeline(&self.pipes.photons);
+                pass.dispatch_workgroups(1, 1, 1);
+            }
+        }
+        self.queue.submit([enc.finish()]);
+        let polled = self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(limit) });
+        let r = settle(polled, limit).inspect_err(|e| {
+            let mut f = self.fault.lock().unwrap_or_else(|p| p.into_inner());
+            f.lost.get_or_insert_with(|| e.clone());
+        });
+        if r.is_ok() {
+            self.resolve();
+        }
+        self.resize(w, h);
+        self.reset_untimed();
+        r?;
+        self.warm = true;
+        self.fault().map_or(Ok(started.elapsed()), Err)
+    }
+
     /// Stops early on a fault, which `fault()` then names.
     pub fn render_samples(&mut self, n: u32) {
         while self.sample < n.min(self.cap) && self.fault().is_none() && self.step() {
             if self.wait().is_err() {
                 break;
             }
+        }
+    }
+
+    pub(super) fn min_band_paths(&self) -> u32 {
+        if self.cpu {
+            CPU_MIN_BAND_PATHS
+        } else {
+            MIN_BAND_PATHS
         }
     }
 
@@ -423,15 +491,19 @@ impl Tracer {
     }
 
     fn read(&self, src: &wgpu::Buffer, size: u64) -> Vec<u8> {
+        self.read_at(src, 0, size)
+    }
+
+    fn read_at(&self, src: &wgpu::Buffer, offset: u64, size: u64) -> Vec<u8> {
         let started = Instant::now();
-        let v = self.read_raw(src, size);
+        let v = self.read_raw(src, offset, size);
         if let Some(p) = &self.prof {
             p.cpu(Cpu::Readback, started.elapsed());
         }
         v
     }
 
-    fn read_raw(&self, src: &wgpu::Buffer, size: u64) -> Vec<u8> {
+    fn read_raw(&self, src: &wgpu::Buffer, offset: u64, size: u64) -> Vec<u8> {
         let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size,
@@ -439,7 +511,7 @@ impl Tracer {
             mapped_at_creation: false,
         });
         let mut enc = self.device.create_command_encoder(&Default::default());
-        enc.copy_buffer_to_buffer(src, 0, &staging, 0, size);
+        enc.copy_buffer_to_buffer(src, offset, &staging, 0, size);
         self.queue.submit([enc.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
         staging.slice(..).map_async(wgpu::MapMode::Read, move |r| {
@@ -549,6 +621,31 @@ impl Tracer {
                 let n = f(3).max(1.0);
                 [f(0) / n * e, f(1) / n * e, f(2) / n * e]
             })
+            .collect()
+    }
+
+    /// The samples each pixel took, which adaptive sampling lets fall behind the passes.
+    pub fn read_counts(&self) -> Vec<f32> {
+        if !self.guided() {
+            let raw = self.read(&self.accum, self.w as u64 * self.h as u64 * 16);
+            return raw.chunks_exact(16).map(|c| f32::from_le_bytes(c[12..16].try_into().unwrap())).collect();
+        }
+        let tiles = self.read_tiles();
+        let tw = super::tiles(self.w, self.h).0;
+        (0..self.w * self.h)
+            .map(|i| tiles[((i / self.w / super::TILE) * tw + i % self.w / super::TILE) as usize][2])
+            .collect()
+    }
+
+    /// Per adaptive tile after the last whole sample, as trace.wgsl tile_slot keeps them: the mean relative noise per
+    /// sample, the variance of the mean over one sample's, the samples taken.
+    pub fn read_tiles(&self) -> Vec<[f32; 4]> {
+        let (tw, th) = super::tiles(self.w, self.h);
+        let n = tw as u64 * th as u64;
+        let at = self.w as u64 * self.h as u64 * 48 + (self.sample & 1) as u64 * n * 16;
+        self.read_at(&self.aov, at, n * 16)
+            .chunks_exact(16)
+            .map(|c| [0, 1, 2, 3].map(|k| f32::from_le_bytes(c[k * 4..k * 4 + 4].try_into().unwrap())))
             .collect()
     }
 

@@ -1,6 +1,7 @@
 // Modified by FundaCAD: texture lookups fall back to the app's external textures, and mod readback.
 // Modified by FundaCAD: box shadows are clipped to outside the casting element, as in CSS.
 // Modified by FundaCAD: the quad tests carry a CornerShape.
+// Modified by FundaCAD: on macOS a renderer draws on a CAMetalLayer, and text keeps the coverage Core Graphics gave it.
 // Modified for gpui-pre (snapshot of zed@f126950): adapt device queues and sRGB detection to wgpu 30.0.1.
 use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};
@@ -12,7 +13,7 @@ use gpui::{
 };
 use log::warn;
 #[cfg(not(target_family = "wasm"))]
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
 use smallvec::SmallVec;
 
 #[cfg(all(not(target_family = "wasm"), any(test, feature = "test-support")))]
@@ -312,13 +313,36 @@ impl WgpuRenderer {
         let window_handle = window
             .window_handle()
             .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
+        Self::new_on(
+            gpu_context,
+            SurfaceSource::Window(window_handle.as_raw()),
+            Some(Box::new(window.clone())),
+            config,
+            compositor_gpu,
+        )
+    }
 
-        let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-            // Fall back to the display handle already provided via InstanceDescriptor::display.
-            raw_display_handle: None,
-            raw_window_handle: window_handle.as_raw(),
-        };
+    /// As [`new`](Self::new), on a `CAMetalLayer`, which must outlive the returned renderer.
+    ///
+    /// # Safety
+    /// `layer` must point to a live `CAMetalLayer`.
+    #[cfg(target_os = "macos")]
+    pub unsafe fn new_on_layer(
+        gpu_context: GpuContext,
+        layer: *mut std::ffi::c_void,
+        config: WgpuSurfaceConfig,
+    ) -> anyhow::Result<Self> {
+        Self::new_on(gpu_context, SurfaceSource::Layer(layer), None, config, None)
+    }
 
+    #[cfg(not(target_family = "wasm"))]
+    fn new_on(
+        gpu_context: GpuContext,
+        source: SurfaceSource,
+        display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>,
+        config: WgpuSurfaceConfig,
+        compositor_gpu: Option<CompositorGpuHint>,
+    ) -> anyhow::Result<Self> {
         // Use the existing context's instance if available, otherwise create a new one.
         // The surface must be created with the same instance that will be used for
         // adapter selection, otherwise wgpu will panic.
@@ -326,16 +350,11 @@ impl WgpuRenderer {
             .borrow()
             .as_ref()
             .map(|ctx| ctx.instance.clone())
-            .unwrap_or_else(|| WgpuContext::instance(Some(Box::new(window.clone()))));
+            .unwrap_or_else(|| WgpuContext::instance(display));
 
-        // Safety: The caller guarantees that the window handle is valid for the
-        // lifetime of this renderer. In practice, the RawWindow struct is created
-        // from the native window handles and the surface is dropped before the window.
-        let surface = unsafe {
-            instance
-                .create_surface_unsafe(target)
-                .map_err(|e| anyhow::anyhow!("Failed to create surface: {e}"))?
-        };
+        // The caller guarantees that the window handle or layer is valid for the
+        // lifetime of this renderer.
+        let surface = create_surface(&instance, source)?;
 
         let mut ctx_ref = gpu_context.borrow_mut();
         let surface_configured = ctx_ref.is_none();
@@ -443,6 +462,10 @@ impl WgpuRenderer {
         let transparent_alpha_mode = pick_alpha_mode(&[
             wgpu::CompositeAlphaMode::PreMultiplied,
             wgpu::CompositeAlphaMode::Inherit,
+            // Metal offers only this one: it makes the layer see-through, and straight alpha
+            // blending over a clear target leaves the premultiplied colors Core Animation takes.
+            #[cfg(target_os = "macos")]
+            wgpu::CompositeAlphaMode::PostMultiplied,
         ])?;
 
         let opaque_alpha_mode = pick_alpha_mode(&[
@@ -2114,7 +2137,7 @@ impl WgpuRenderer {
             .window_handle()
             .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
 
-        let surface = create_surface(instance, window_handle.as_raw())?;
+        let surface = create_surface(instance, SurfaceSource::Window(window_handle.as_raw()))?;
 
         let width = (config.size.width.0 as u32).max(1);
         let height = (config.size.height.0 as u32).max(1);
@@ -2184,6 +2207,30 @@ impl WgpuRenderer {
     where
         W: HasWindowHandle + HasDisplayHandle + std::fmt::Debug + Send + Sync + Clone + 'static,
     {
+        let window_handle = window
+            .window_handle()
+            .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
+        self.recover_on(
+            SurfaceSource::Window(window_handle.as_raw()),
+            Some(Box::new(window.clone())),
+        )
+    }
+
+    /// As [`recover`](Self::recover), for a renderer made with [`new_on_layer`](Self::new_on_layer).
+    ///
+    /// # Safety
+    /// `layer` must point to a live `CAMetalLayer`.
+    #[cfg(target_os = "macos")]
+    pub unsafe fn recover_on_layer(&mut self, layer: *mut std::ffi::c_void) -> anyhow::Result<()> {
+        self.recover_on(SurfaceSource::Layer(layer), None)
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn recover_on(
+        &mut self,
+        source: SurfaceSource,
+        display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>,
+    ) -> anyhow::Result<()> {
         let gpu_context = self.context.as_ref().expect("recover requires gpu_context");
 
         // Check if another window already recovered the context
@@ -2191,10 +2238,6 @@ impl WgpuRenderer {
             .borrow()
             .as_ref()
             .is_none_or(|ctx| ctx.device_lost());
-
-        let window_handle = window
-            .window_handle()
-            .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
 
         let config = WgpuSurfaceConfig {
             size: gpui::Size {
@@ -2218,20 +2261,24 @@ impl WgpuRenderer {
             // may need more time to come back (e.g. after suspend/resume).
             std::thread::sleep(std::time::Duration::from_millis(350));
 
-            let instance = WgpuContext::instance(Some(Box::new(window.clone())));
-            let surface = create_surface(&instance, window_handle.as_raw())?;
-            let new_context = WgpuContext::new_rejecting_software(
-                instance,
-                &surface,
-                &config,
-                self.compositor_gpu,
-            )?;
+            let instance = WgpuContext::instance(display);
+            let made = create_surface(&instance, source).and_then(|surface| {
+                let context = WgpuContext::new_rejecting_software(
+                    instance,
+                    &surface,
+                    &config,
+                    self.compositor_gpu,
+                )?;
+                Ok((surface, context))
+            });
+            WgpuContext::recovery_ended(made.is_ok());
+            let (surface, new_context) = made?;
             *gpu_context.borrow_mut() = Some(new_context);
             surface
         } else {
             let ctx_ref = gpu_context.borrow();
             let instance = &ctx_ref.as_ref().unwrap().instance;
-            create_surface(instance, window_handle.as_raw())?
+            create_surface(instance, source)?
         };
 
         let gpu_context = Rc::clone(gpu_context);
@@ -2530,17 +2577,28 @@ fn instance_range(range: Range<usize>) -> Range<u32> {
 #[cfg(not(target_family = "wasm"))]
 fn create_surface(
     instance: &wgpu::Instance,
-    raw_window_handle: raw_window_handle::RawWindowHandle,
+    source: SurfaceSource,
 ) -> anyhow::Result<wgpu::Surface<'static>> {
-    unsafe {
-        instance
-            .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
-                // Fall back to the display handle already provided via InstanceDescriptor::display.
-                raw_display_handle: None,
-                raw_window_handle,
-            })
-            .map_err(|e| anyhow::anyhow!("{e}"))
-    }
+    let target = match source {
+        SurfaceSource::Window(raw_window_handle) => wgpu::SurfaceTargetUnsafe::RawHandle {
+            // Fall back to the display handle already provided via InstanceDescriptor::display.
+            raw_display_handle: None,
+            raw_window_handle,
+        },
+        #[cfg(target_os = "macos")]
+        SurfaceSource::Layer(layer) => wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer),
+    };
+    unsafe { instance.create_surface_unsafe(target) }
+        .map_err(|e| anyhow::anyhow!("Failed to create surface: {e}"))
+}
+
+/// What a surface is made on.
+#[cfg(not(target_family = "wasm"))]
+#[derive(Clone, Copy)]
+enum SurfaceSource {
+    Window(RawWindowHandle),
+    #[cfg(target_os = "macos")]
+    Layer(*mut std::ffi::c_void),
 }
 
 struct RenderingParameters {
@@ -2549,6 +2607,10 @@ struct RenderingParameters {
     subpixel_enhanced_contrast: f32,
 }
 
+// Core Graphics' glyphs already have the weight macOS wants, so there no correction is added.
+const TEXT_GAMMA: f32 = if cfg!(target_os = "macos") { 1.0 } else { 1.8 };
+const GRAYSCALE_CONTRAST: f32 = if cfg!(target_os = "macos") { 0.0 } else { 1.0 };
+
 impl RenderingParameters {
     fn new() -> Self {
         use std::env;
@@ -2556,14 +2618,14 @@ impl RenderingParameters {
         let gamma = env::var("ZED_FONTS_GAMMA")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(1.8_f32)
+            .unwrap_or(TEXT_GAMMA)
             .clamp(1.0, 2.2);
         let gamma_ratios = get_gamma_correction_ratios(gamma);
 
         let grayscale_enhanced_contrast = env::var("ZED_FONTS_GRAYSCALE_ENHANCED_CONTRAST")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(1.0_f32)
+            .unwrap_or(GRAYSCALE_CONTRAST)
             .max(0.0);
 
         let subpixel_enhanced_contrast = env::var("ZED_FONTS_SUBPIXEL_ENHANCED_CONTRAST")

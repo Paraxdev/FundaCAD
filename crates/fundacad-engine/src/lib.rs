@@ -67,6 +67,8 @@ pub struct Progress {
     beats: AtomicU64,
     /// The request asked for `engineTiming`, so meshing notes when it began.
     timed: AtomicBool,
+    /// The rebuild said `draft`: a coarse mesh of a heavy body will do, and the reply says so when it holds one.
+    pub draft: AtomicBool,
     mesh_at: OnceLock<Instant>,
 }
 
@@ -630,6 +632,7 @@ fn run_one<J: Jobs>(pool: &Arc<Pool<J>>, jobs: &mut J, docs: &mut Docs, q: Queue
     let progress = Arc::new(Progress::default());
     let timed = matches!(op.as_str(), "rebuild" | "computeAll") && truthy(req.get("timing"));
     progress.timed.store(timed, Ordering::Relaxed);
+    progress.draft.store(truthy(req.get("draft")), Ordering::Relaxed);
     progress.reset();
     let ctx = JobContext { cancel: cancel.clone(), progress: progress.clone() };
     let claimed = Arc::new(AtomicBool::new(false));

@@ -178,6 +178,7 @@ impl Viewport {
         let list = self.ref_images();
         self.ref_images_state.forget_gone(&list);
         let Some(dir) = self.blob_dir().map(|d| d.to_path_buf()) else { return };
+        let opened = self.win.opened;
         for r in list {
             if r.hidden || self.ref_images_state.pixels.contains_key(&r.image) {
                 continue;
@@ -191,7 +192,7 @@ impl Viewport {
                         std::fs::read(&path).ok().and_then(|b| refimage::decode::pixels(&b).ok())
                     })
                     .await;
-                let _ = this.update(cx, |v, cx| {
+                Self::while_open(&this, opened, cx, |v, cx| {
                     let slot = decoded.map_or(Slot::Missing, |p| Slot::Ready(Arc::new(p)));
                     v.ref_images_state.pixels.insert(hash, slot);
                     cx.notify();
@@ -203,12 +204,12 @@ impl Viewport {
 
     /// The visible images as the renderer draws them.
     pub(super) fn ref_quads(&self, accent: u32) -> Vec<RefQuad> {
-        if !self.display.shows(OverlayKind::References) {
+        if !self.win.display.shows(OverlayKind::References) {
             return Vec::new();
         }
         let empty = Map::new();
         let result = self.datums.mesh.as_ref().map_or(&empty, |m| &m.result);
-        let lit = self.ref_images_state.selected.as_deref().filter(|_| self.display.shows(OverlayKind::Highlight));
+        let lit = self.ref_images_state.selected.as_deref().filter(|_| self.win.display.shows(OverlayKind::Highlight));
         self.ref_images()
             .into_iter()
             .filter(|r| !r.hidden)
@@ -313,8 +314,8 @@ impl Viewport {
     /// A Shift press on the selected image starts a drag, true when it took the press. Asked after the sketch and the
     /// gizmo, and never while a tool runs, as FundaCAD 1's toolBusy.
     pub(super) fn ref_drag_press(&mut self, position: Point<Pixels>, shift: bool) -> bool {
-        let busy = self.tool.is_some() || self.sketch.is_some() || self.sketch_ui.picking;
-        if !shift || busy || !self.display.shows(OverlayKind::References) {
+        let busy = self.tool.is_some() || self.sketch.is_some() || self.sketch_ui.picking || self.section_aiming();
+        if !shift || busy || !self.win.display.shows(OverlayKind::References) {
             return false;
         }
         let Some(r) = self.ref_selected().filter(|r| !r.locked && !r.hidden) else { return false };
@@ -383,7 +384,7 @@ impl Viewport {
         }) {
             log::info!("the reference image did not go back: {why}");
         }
-        self.changes += 1;
+        self.win.changes += 1;
         self.show_built();
         cx.notify();
     }

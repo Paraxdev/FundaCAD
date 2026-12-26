@@ -69,9 +69,13 @@ struct Unit {
 }
 
 impl Viewport {
+    pub fn walks_profiles(&self) -> bool {
+        self.arm().is_some() && self.arm() == self.extrude_regions()
+    }
+
     /// The running extrude's keys while it picks its profiles, false when the key is not the walk's.
     pub fn profile_walk_key(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
-        if self.arm().is_none() || self.arm() != self.extrude_regions() {
+        if !self.walks_profiles() {
             return false;
         }
         let Some(feature) = self.tool.as_ref().map(|t| t.feature.clone()) else { return false };
@@ -88,14 +92,14 @@ impl Viewport {
                 self.profiles.lit = Some((feature, u.sketch.clone(), u.point));
                 self.profiles.hover = Some((u.sketch.clone(), u.point));
                 let words = self.walk_words(&units, i);
-                self.say(words, cx);
+                self.hint(words, cx);
             }
             Act::Toggle(i) => {
                 self.pick_target(pick(&units[i]), false, cx);
                 let picked = (0..units.len()).filter(|&n| self.unit_held(&units[n])).count();
                 let walk = self.walk_words(&units, i);
                 let args = [("walk", Arg::from(walk)), ("picked", picked.into()), ("total", units.len().into())];
-                self.say(i18n::t_with("tool.extrude.pickedOf", &args), cx);
+                self.hint(i18n::t_with("tool.extrude.pickedOf", &args), cx);
             }
             Act::Take(i) => {
                 self.profiles.lit = None;

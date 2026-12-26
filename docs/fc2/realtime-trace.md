@@ -116,12 +116,12 @@ reset, for the denoiser. The moving path needs it every frame, which is a store 
 
 | Buffer                                                | Format                                          | Written by                         |
 | ----------------------------------------------------- | ----------------------------------------------- | ---------------------------------- |
-| Noisy colour of this frame (not summed)               | rgba16f                                         | trace                              |
+| Noisy color of this frame (not summed)               | rgba16f                                         | trace                              |
 | Albedo of the first hit                               | rgba8                                           | trace                              |
 | Normal (octahedral) and linear depth                  | rg16f + r32f                                    | trace                              |
 | Mesh or body id                                       | r32u                                            | trace                              |
 | Previous view projection                              | uniform                                         | host, from the last frame's camera |
-| History colour, first and second moment, sample count | rgba16f + rg16f + r16f, two of each (ping pong) | reproject                          |
+| History color, first and second moment, sample count | rgba16f + rg16f + r16f, two of each (ping pong) | reproject                          |
 
 Motion comes from the previous view projection: the scene is static while orbiting, so reprojecting the first hit's
 world position is exact and no motion vector buffer is needed. Edits restart as today.
@@ -130,10 +130,10 @@ world position is exact and no motion vector buffer is needed. Edits restart as 
 
 | #   | Pass                                                                                                                                                                  | Reads                    | Writes                  | Budget at 1920x1080                                      |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ----------------------- | -------------------------------------------------------- |
-| 1   | Trace 1 spp (more if the slice allows)                                                                                                                                | scene                    | colour, guides          | 2.3 ms per spp (0.315 ms at 1440x783 scaled up, capsule) |
-| 2   | Reproject and blend: find the pixel last frame, reject on depth, normal or id mismatch, blend at 1/(n+1) up to n = 32                                                 | colour, guides, history  | history, moments, count | 0.3 ms                                                   |
+| 1   | Trace 1 spp (more if the slice allows)                                                                                                                                | scene                    | color, guides          | 2.3 ms per spp (0.315 ms at 1440x783 scaled up, capsule) |
+| 2   | Reproject and blend: find the pixel last frame, reject on depth, normal or id mismatch, blend at 1/(n+1) up to n = 32                                                 | color, guides, history  | history, moments, count | 0.3 ms                                                   |
 | 3   | Variance: from moments, or a 7x7 spatial estimate where the count is under 4                                                                                          | moments, guides          | variance                | 0.2 ms                                                   |
-| 4   | A-trous, 5 rounds of a 5x5 kernel, steps 1 to 16, edge stops on depth, normal and luminance against variance; the first round's output feeds the next frame's history | colour, guides, variance | filtered                | 5 x 0.25 ms                                              |
+| 4   | A-trous, 5 rounds of a 5x5 kernel, steps 1 to 16, edge stops on depth, normal and luminance against variance; the first round's output feeds the next frame's history | color, guides, variance | filtered                | 5 x 0.25 ms                                              |
 | 5   | Modulate by albedo, tone map, write the display texture                                                                                                               | filtered, albedo         | display                 | 0.1 ms                                                   |
 
 Total about 4.5 ms a frame at 1080p with 1 spp, inside the 4 ms moving slice at 1440x783.

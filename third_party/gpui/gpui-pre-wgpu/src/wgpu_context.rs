@@ -1,4 +1,5 @@
 // Modified by FundaCAD: contexts are shared with the app, and GL adapters without storage buffers take the WebGL2 limits.
+// Modified by FundaCAD: the instance has the Metal backend on macOS, and Windows keeps one for the process.
 // Modified for gpui-pre (snapshot of zed@f126950): adapt device queues and sRGB detection to wgpu 30.0.1.
 #[cfg(not(target_family = "wasm"))]
 use crate::{WgpuRenderer, WgpuSurfaceConfig};
@@ -10,6 +11,9 @@ use parking_lot::Mutex;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use wgpu::TextureFormat;
+
+#[cfg(not(target_family = "wasm"))]
+static KEPT: Mutex<crate::KeptInstance<wgpu::Instance>> = Mutex::new(crate::KeptInstance::new());
 
 #[derive(Clone)]
 pub struct WgpuContext {
@@ -503,8 +507,30 @@ impl WgpuContext {
 
     #[cfg(not(target_family = "wasm"))]
     pub fn instance(display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -> wgpu::Instance {
+        // Note: a dropped instance ends its WGL thread, whose exit waits in the NVIDIA driver with the loader lock held.
+        // A Vulkan device made on another thread then needs that lock, and the whole process stops for good.
+        // Windows ignores the display handle, so the first caller's instance serves every later one.
+        if cfg!(windows) {
+            KEPT.lock().get(|| Self::new_instance(display))
+        } else {
+            Self::new_instance(display)
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn recovery_ended(worked: bool) {
+        let mut kept = KEPT.lock();
+        if worked { kept.recovered() } else { kept.recovery_failed() }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn new_instance(display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -> wgpu::Instance {
         wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
+            backends: if cfg!(target_os = "macos") {
+                wgpu::Backends::METAL
+            } else {
+                wgpu::Backends::VULKAN | wgpu::Backends::GL
+            },
             flags: wgpu::InstanceFlags::default(),
             backend_options: wgpu::BackendOptions::default(),
             memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),

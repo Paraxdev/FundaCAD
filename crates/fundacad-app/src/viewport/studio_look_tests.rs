@@ -58,11 +58,11 @@ fn nearer_the_key_reads_shallower_in_its_map() {
 }
 
 #[test]
-fn the_contact_view_looks_up_from_the_floor_to_its_reach() {
+fn the_contact_view_looks_up_from_the_floor_to_the_model_top() {
     let f = Floor { centre: [3.0, 4.0], z: 2.0, extent: 10.0, height: 5.0 };
     let m = contact_fit(f);
     let on = m.project_point3(Vec3::new(3.0, 4.0, 2.0));
-    let top = m.project_point3(Vec3::new(3.0, 4.0, 2.0 + f.reach()));
+    let top = m.project_point3(Vec3::new(3.0, 4.0, 2.0 + f.height));
     assert!(on.z >= 0.0 && on.z < 0.01);
     assert!(top.z > 0.99 && top.z <= 1.0);
     let corner = m.project_point3(Vec3::new(8.0, 9.0, 2.5));
@@ -102,6 +102,8 @@ fn the_uniform_carries_the_switches_and_lights() {
     let look = StudioLook {
         room: Room::Studio,
         pano: None,
+        turn: 0.0,
+        behind: false,
         key: [0.0, 0.0, 2.0],
         shadows: true,
         floor: true,
@@ -110,13 +112,14 @@ fn the_uniform_carries_the_switches_and_lights() {
     };
     let u = uniforms(look, Some((Vec3::ZERO, Vec3::splat(10.0))));
     assert_eq!(u.key, [0.0, 0.0, 1.0, KEY_INTENSITY]);
-    assert_eq!(u.params[0], 1.0);
+    assert_eq!(u.params[0], 2.0);
     assert!(u.params[1] > 0.0);
     assert_eq!(u.floor[2], 0.0);
     assert!(close(u.floor[3], 8.0, 1e-4));
     let off = uniforms(StudioLook { shadows: false, ..look }, None);
-    assert_eq!(off.params[0], 0.0);
+    assert_eq!(off.params[0], 1.0, "the catcher keeps the key's shadow, as the tracer's does");
     assert_eq!(off.floor[3], 0.0);
+    assert_eq!(uniforms(StudioLook { shadows: false, floor: false, ..look }, None).params[0], 0.0);
 }
 
 #[test]
@@ -129,6 +132,8 @@ fn an_imported_panorama_lights_alone_with_its_own_diffuse_light() {
     let look = StudioLook {
         room: Room::Studio,
         pano: Some(pano),
+        turn: 0.0,
+        behind: false,
         key: [0.0, 0.0, 1.0],
         shadows: true,
         floor: true,
@@ -144,4 +149,87 @@ fn an_imported_panorama_lights_alone_with_its_own_diffuse_light() {
     assert!((up - 4.0).abs() < 0.5 && down < 0.5, "{up} {down}");
     let unknown = PanoLook { id: id + 1, ..pano };
     assert_eq!(uniforms(StudioLook { pano: Some(unknown), ..look }, None).key[3], KEY_INTENSITY);
+}
+
+#[test]
+fn an_open_floor_sees_its_whole_sky() {
+    assert_eq!(floor_sky_occlusion(Vec2::ZERO, 5.0, |_| None), 0.0);
+    assert_eq!(floor_sky_occlusion(Vec2::ZERO, 0.0, |_| Some((0.1, 0.2))), 0.0);
+}
+
+#[test]
+fn the_floor_under_an_overhang_is_darkest_in_the_middle_and_open_far_from_it() {
+    let slab = |q: Vec2| (q.x.abs() < 3.0 && q.y.abs() < 3.0).then_some((1.0, 1.2));
+    let middle = floor_sky_occlusion(Vec2::ZERO, 4.0, slab);
+    let edge = floor_sky_occlusion(Vec2::new(2.9, 0.0), 4.0, slab);
+    let beside = floor_sky_occlusion(Vec2::new(3.5, 0.0), 4.0, slab);
+    let far = floor_sky_occlusion(Vec2::new(9.0, 0.0), 4.0, slab);
+    assert!(middle > 0.8, "{middle}");
+    assert!(middle > edge && edge > beside && beside > far, "{middle} {edge} {beside} {far}");
+    assert_eq!(far, 0.0);
+}
+
+#[test]
+fn a_body_standing_on_the_floor_hides_more_sky_than_one_held_high() {
+    let low = floor_sky_occlusion(Vec2::ZERO, 4.0, |q: Vec2| (q.x > 0.5 && q.x < 1.5).then_some((0.0, 1.0)));
+    let high = floor_sky_occlusion(Vec2::ZERO, 4.0, |q: Vec2| (q.x > 0.5 && q.x < 1.5).then_some((2.0, 3.0)));
+    assert!(low > high && high > 0.0, "{low} {high}");
+}
+
+#[test]
+fn a_thin_plate_on_the_floor_hides_only_the_low_sky_beside_it() {
+    let plate = |q: Vec2| (q.x > 0.5 && q.x < 4.0 && q.y.abs() < 4.0).then_some((0.0, 0.02));
+    let block = |q: Vec2| (q.x > 0.5 && q.x < 4.0 && q.y.abs() < 4.0).then_some((0.0, 3.0));
+    let thin = floor_sky_occlusion(Vec2::ZERO, 4.0, plate);
+    let tall = floor_sky_occlusion(Vec2::ZERO, 4.0, block);
+    assert!(thin < 0.01 && tall > 0.2, "{thin} {tall}");
+}
+
+#[test]
+fn rings_that_overlap_in_elevation_count_once() {
+    let wall = |q: Vec2| (q.x > 0.5).then_some((0.0, 100.0));
+    let hidden = floor_sky_occlusion(Vec2::ZERO, 4.0, wall);
+    // A tall wall beside the point hides about half the sky, never more for adding rings behind it.
+    assert!(hidden > 0.3 && hidden <= 0.5001, "{hidden}");
+}
+
+#[test]
+fn the_stored_heights_are_a_share_of_the_model_in_any_unit() {
+    let f = |extent: f32, height: f32| Floor { centre: [0.0; 2], z: 0.0, extent, height };
+    assert_eq!(height_scale(f(48_000.0, 30_000.0)), 30_000.0);
+    assert!(height_scale(f(10.0, 0.0)) > 0.0);
+}
+
+#[test]
+fn turned_coefficients_are_those_of_the_turned_light() {
+    use crate::viewport::panorama::uv;
+    let of = |turn: f32| {
+        move |d: Vec3| {
+            let (u, v) = uv(d, turn);
+            let a = u * std::f32::consts::TAU;
+            [1.0 + a.cos() * (1.0 - v), 1.0 + a.sin() * v, 1.0 + (2.0 * a).sin()]
+        }
+    };
+    let (got, want) = (turned_sh(irradiance_sh(of(0.0)), 70.0), irradiance_sh(of(70.0)));
+    for k in 0..9 {
+        (0..3).for_each(|i| assert!((got[k][i] - want[k][i]).abs() < 1e-2, "{k} {i}: {got:?} {want:?}"));
+    }
+}
+
+#[test]
+fn a_room_turns_by_its_setting_and_the_shader_is_told() {
+    let look = StudioLook {
+        room: Room::Warm,
+        pano: None,
+        turn: 90.0,
+        behind: true,
+        key: [0.0, 0.0, 1.0],
+        shadows: false,
+        floor: false,
+        bloom: 0.0,
+        refraction: Default::default(),
+    };
+    let u = uniforms(look, None);
+    assert_eq!(&u.lamp_count[2..], &[0.25, 1.0]);
+    assert_ne!(u.sh, uniforms(StudioLook { turn: 0.0, ..look }, None).sh);
 }

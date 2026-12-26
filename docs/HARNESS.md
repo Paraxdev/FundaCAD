@@ -202,7 +202,7 @@ one line on what is still busy, for example `building, 2 requests in flight, soc
 work may still finish after that: `wait_for` a label, settle again, or open the session with a
 longer `settle_timeout`, which a recording keeps.
 
-If vite reloads the page, while it optimises dependencies on a cold start or after an edit it
+If vite reloads the page, while it optimizes dependencies on a cold start or after an edit it
 cannot hot swap, the session waits for the app again and closes the start screen again. The next
 step line says so, since a browser tab keeps no document over a reload. A second reload within
 30 s is an error.
@@ -224,7 +224,7 @@ with Session() as s:
     s.type("field:distance", "4", enter=True)  # "D"
 ```
 
-A control found by its label is written by its ref, with the label in a comment, so a relabelled
+A control found by its label is written by its ref, with the label in a comment, so a relabeled
 button still replays. Face and edge selectors, tool labels and menu paths stay as written. A file
 inside the checkout is written relative to it. Readouts are not recorded, `wait_for` and
 `settle()` are, so a loop that polls `status()` replays only if a `settle()` or `wait_for` ends it.

@@ -106,3 +106,33 @@ fn junk_is_refused_not_panicked_on() {
         assert!(verify(&key, junk, &SETUP, &mut b"x".as_slice()).is_err(), "{junk}");
     }
 }
+
+/// `tauri signer sign` 2.13.0 with a throwaway key and an empty password, as CI signs, then packaging/fc2/update-feed.py.
+const TAURI_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENBRURGRjgzRjEwQTg4NkQKUldSdGlBcnhnLy90eWtnT1NONGxSSWczSVJIUVhJNkFwVEozclp4N2tyTnAxNlFjbkY3d0NndjcK";
+const TAURI_FEED: &str = r#"{
+  "version": "2.0.0-indev.7",
+  "pub_date": "2026-12-07T16:48:28Z",
+  "platforms": {
+    "fc2-windows-x86_64-setup": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSdGlBcnhnLy90eW82QkNKYjFYRHIveXEvSEFJa1dsYTNFSnZzVFdCQXpoM0hPWmM5cXdxZDNqZzJCTXlQNlNUSFlYbHQ2aGtGR2MzT3R0NW5ScEtXN2VSSkhSdjMveXdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjYyMDQ4CWZpbGU6ZnVuZGFjYWQtMi1leHBlcmltZW50YWwtd2luZG93cy14NjQtc2V0dXAuZXhlCkhaK1dIQlZyQ1JzN0M3TC94Yk0zRkZXd0dpZ1hNRUJoWW1ubGY3WitwTy9aR1ZRdFpsUTRUblhxOTJTaTA1T0pvNDk4THoxZnJROUhZYVhPc3NnQUNBPT0K",
+      "url": "https://github.com/Paraxdev/fundacad/releases/download/v2-experimental/fundacad-2-experimental-windows-x64-setup.exe"
+    }
+  }
+}"#;
+
+#[test]
+fn the_ci_feed_and_tauri_signature_pass() {
+    use super::super::update::{judge, Channel, Outcome};
+    let platform = Some("fc2-windows-x86_64-setup");
+    let Outcome::Newer(r) = judge("2.0.0-indev.6", Channel::Develop, platform, Some(200), TAURI_FEED, "") else {
+        panic!("indev.7 is newer than indev.6");
+    };
+    let asset = r.asset.expect("the feed has this platform");
+    let expect = super::super::update_install::expect(&asset, &r.version);
+    let key = parse_key(TAURI_KEY).unwrap();
+    let data = b"hello fundacad 2 update\n";
+    assert_eq!(verify(&key, &asset.signature, &expect, &mut data.as_slice()), Ok(()));
+    assert!(verify(&key, &asset.signature, &expect, &mut b"hello fundacad 2 updatf\n".as_slice()).is_err());
+    let elsewhere = Expect { file: "fundacad-2-experimental-windows-x64-portable.exe", version: &r.version };
+    assert!(verify(&key, &asset.signature, &elsewhere, &mut data.as_slice()).is_err());
+}

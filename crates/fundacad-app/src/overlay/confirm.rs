@@ -5,9 +5,9 @@ use gpui::*;
 
 use super::Overlay;
 use crate::motion::{hover_bg, Transition};
-use crate::theme::{Theme, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_TITLE, R_MD, S_1, S_2, S_3, S_5, W_MEDIUM};
-use crate::ui::text;
-use crate::ui::tokens::Z_MODAL;
+use crate::theme::{Theme, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_TITLE, R_LG, S_1, S_2, S_3, S_5, W_MEDIUM};
+use crate::ui::tokens::{S_1_5, S_4, Z_MODAL};
+use crate::ui::{icon, text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChoiceKind {
@@ -21,19 +21,25 @@ pub struct Choice {
     pub label: SharedString,
     pub hint: Option<SharedString>,
     pub kind: ChoiceKind,
+    pub icon: Option<&'static str>,
 }
 
 impl Choice {
     pub fn primary(label: impl Into<SharedString>) -> Self {
-        Self { label: label.into(), hint: None, kind: ChoiceKind::Primary }
+        Self { label: label.into(), hint: None, kind: ChoiceKind::Primary, icon: None }
     }
 
     pub fn danger(label: impl Into<SharedString>) -> Self {
-        Self { label: label.into(), hint: None, kind: ChoiceKind::Danger }
+        Self { label: label.into(), hint: None, kind: ChoiceKind::Danger, icon: None }
     }
 
     pub fn plain(label: impl Into<SharedString>) -> Self {
-        Self { label: label.into(), hint: None, kind: ChoiceKind::Plain }
+        Self { label: label.into(), hint: None, kind: ChoiceKind::Plain, icon: None }
+    }
+
+    pub fn icon(mut self, name: &'static str) -> Self {
+        self.icon = Some(name);
+        self
     }
 
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
@@ -48,12 +54,21 @@ pub struct Confirm {
     pub tx: async_channel::Sender<Option<usize>>,
     /// The button Enter presses, the primary one at first, else the last, which is Cancel by habit.
     pub active: usize,
+    pub held: bool,
+    pub moot: Option<Moot>,
+}
+
+/// When a question that waited no longer needs asking, and what it is answered with then.
+pub struct Moot {
+    pub gone: Box<dyn Fn(&App) -> bool>,
+    pub answer: usize,
+    pub _watch: Subscription,
 }
 
 impl Confirm {
     pub fn new(question: SharedString, choices: Vec<Choice>, tx: async_channel::Sender<Option<usize>>) -> Self {
         let active = first_active(&choices);
-        Self { question, choices, tx, active }
+        Self { question, choices, tx, active, held: false, moot: None }
     }
 }
 
@@ -65,8 +80,17 @@ impl Overlay {
     fn answer(&mut self, pick: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(c) = self.confirm.take() {
             let _ = c.tx.try_send(pick);
+            self.confirm = self.waiting.pop_front();
             self.release_keyboard(window, cx);
             cx.notify();
+            self.answer_moot(window, cx);
+        }
+    }
+
+    pub(super) fn answer_moot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let moot = self.confirm.as_ref().and_then(|c| c.moot.as_ref());
+        if let Some(answer) = moot.filter(|m| (m.gone)(cx)).map(|m| m.answer) {
+            self.answer(Some(answer), window, cx);
         }
     }
 
@@ -88,7 +112,7 @@ impl Overlay {
 
     pub(super) fn render_confirm(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let c = self.confirm.as_ref()?;
-        let mut row = div().flex().gap(px(S_2)).mt(px(S_5));
+        let mut row = div().flex().flex_wrap().gap(px(S_2)).mt(px(S_5));
         for (i, choice) in c.choices.iter().enumerate() {
             row = row.child(
                 button(t, i, choice, i == c.active)
@@ -101,10 +125,13 @@ impl Overlay {
             .w(px(420.))
             .p(px(S_5))
             .rounded(px(FLOAT_RADIUS))
+            .squircle()
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
             .child(text(t, FS_TITLE).font_weight(W_MEDIUM).child(c.question.clone()))
             .child(row);
+        #[cfg(test)]
+        let card = card.debug_selector(|| "confirm-card".into());
         let scrim = div()
             .id("confirm-scrim")
             .absolute()
@@ -123,7 +150,7 @@ impl Overlay {
 fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stateful<Div>> {
     let (bg, fg, hover) = match choice.kind {
         ChoiceKind::Primary => (t.accent, t.bg, t.accent_hot),
-        ChoiceKind::Danger => (t.error_tint, t.error, t.error_tint),
+        ChoiceKind::Danger => (t.error_tint, t.error, t.error_tint.alpha(1.5)),
         ChoiceKind::Plain => (t.raised, t.text, t.hover_wash),
     };
     let fg: Hsla = fg.into();
@@ -131,6 +158,7 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
     let el = text(t, FS_BODY)
         .id(("choice", i))
         .flex_1()
+        .max_w_full()
         .flex()
         .flex_col()
         .items_center()
@@ -138,13 +166,22 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
         .gap(px(S_1 / 2.))
         .py(px(S_2))
         .px(px(S_3))
-        .rounded(px(R_MD))
+        .rounded(px(R_LG))
+        .squircle()
         .text_color(fg)
         .font_weight(W_MEDIUM)
         .border_1()
         .border_color(if active { ring } else { transparent_black() })
         .cursor_pointer()
-        .child(choice.label.clone())
+        .child(
+            div()
+                .max_w_full()
+                .flex()
+                .items_center()
+                .gap(px(S_1_5))
+                .children(choice.icon.map(|g| icon(g, S_4, fg)))
+                .child(div().min_w_0().child(choice.label.clone())),
+        )
         .when_some(choice.hint.clone(), |d, h| d.child(text(t, FS_MICRO).text_color(fg.opacity(0.8)).child(h)));
     #[cfg(test)]
     let el = el.debug_selector(move || format!("confirm-choice-{i}"));

@@ -14,13 +14,11 @@ Press Z for the next mode and Shift+Z for the one before. The Model and Render w
 
 ## Where Path traced runs
 
-Pick the tracer under Preferences, Viewport, Path tracer, or under Tracer in the Render workspace.
+Pick the tracer under Preferences, Viewport, Path tracer.
 
-1. **Native** traces in FundaCAD itself.
-2. **WebGPU** traces in the viewport's web view.
-3. **Auto** picks the faster one this computer has.
-
-If the tracer you picked is missing, or hits a graphics error, FundaCAD uses the other one.
+1. **GPU** traces on the graphics card.
+2. **CPU** needs no graphics card but is much slower.
+3. **Auto** uses the CPU only when the GPU fails, or when its driver has not answered for a minute. Once the driver answers, it moves to the GPU.
 
 ## Denoise
 
@@ -33,18 +31,20 @@ On the native tracer an edge aware filter cleans the picture, keeping edges and 
 
 The line under Denoise names the denoiser in use, and says why when a download fails. The download is not offered on macOS yet.
 
-## When Path traced is greyed out
+## When Path traced is grayed out
 
 Hover the Path traced button to read why.
 
 1. FundaCAD is still checking whether this system can path trace, just after it starts.
-2. The system has no GPU tracer.
+2. The tracer could not start. Click Path traced to try again.
 3. Performance mode is on, or FundaCAD found the computer low powered. Click Path traced, then click it again while the warning shows, to trace anyway until FundaCAD restarts.
 4. No graphics card was found.
 5. The computer only offers software graphics, which is too slow to path trace.
 6. The graphics card binds too few storage buffers. The tooltip names how many it has, path tracing needs 12.
 7. The graphics card drew the tracer's test scene wrong.
-8. Path traced stopped twice after a graphics error. It stays off until FundaCAD restarts.
+8. Path traced stopped twice after a graphics error. Click it to try again.
+9. The graphics driver has not answered yet. Path traced turns on once it does.
+10. The CPU is getting ready, which can take many minutes. After 30 minutes it stops, click Path traced to try again.
 
 If FundaCAD closed while path tracing was starting, it opens in Realtime next time and says so.
 

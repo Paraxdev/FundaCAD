@@ -169,6 +169,10 @@ impl Running {
         self.strings.t(key).to_owned()
     }
 
+    pub(super) fn filled(&self, key: &str, args: &[(String, String)]) -> String {
+        self.strings.fill(key, args)
+    }
+
     pub(super) fn stopped(&self) -> bool {
         self.logic.borrow().as_ref().is_none_or(|l| l.dead().is_some())
     }
@@ -285,6 +289,8 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
         if found.iter().any(|f| wanted(f) && manifest::same_id(&f.manifest.id, &r.id)) {
             keep.push(r);
         } else {
+            let open = &mut cx.default_global::<OpenPanel>().0;
+            *open = open.take().filter(|(id, _)| !manifest::same_id(id, &r.id));
             r.stop();
         }
     }
@@ -620,11 +626,15 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
     };
     let fields = generate_request(&ins);
     let plugin = r.id.clone();
+    let opened = v.read(cx).opened();
     cx.spawn(async move |cx| {
         let client = link.client.clone();
         let answer = cx.background_spawn(async move { client.request("generateShape", fields) }).await;
         let _ = cx.update(|cx| {
             let request = ins.request;
+            if v.read(cx).opened() != opened {
+                return reply(request, Err(NO_DOCUMENT.into()), cx);
+            }
             let made = match answer {
                 Ok(m) => m,
                 Err(e) => {
@@ -685,6 +695,16 @@ pub fn panel_place(stage_w: f32) -> (f32, f32, f32) {
     (MARGIN + SIZE + FLOAT_GAP, right, width)
 }
 
+/// The panel's X: takes it off the screen and tells its plugin.
+pub(super) fn dismiss_panel(cx: &mut App) {
+    let Some((id, surface)) = cx.default_global::<OpenPanel>().0.take() else { return };
+    if let Some(r) = running(cx, &id) {
+        let e = UiEvent { surface, node: String::new(), action: "close".into(), value: "null".into() };
+        send(&r, Event::Ui(e), cx);
+    }
+    cx.refresh_windows();
+}
+
 fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
     use crate::theme::{ActiveTheme as _, FLOAT_GAP, FS_BODY, S_2, S_4, W_SEMIBOLD};
     let (id, surface) = cx.try_global::<OpenPanel>()?.0.clone()?;
@@ -694,7 +714,6 @@ fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
     let (top, right, width) = panel_place(stage_w);
     let title = tree.label.as_deref().map_or_else(|| r.name.clone(), |k| r.strings.t(k).to_owned());
     let body = surface_element(&r, &surface, &tree, &t);
-    let rr = r.clone();
     let close = crate::ui::icon_button(
         &t,
         ElementId::Name(format!("plugin-panel:{id}:close").into()),
@@ -703,12 +722,7 @@ fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
         14.,
         t.text_mute,
     )
-    .on_click(move |_, _, cx| {
-        cx.default_global::<OpenPanel>().0 = None;
-        let e = UiEvent { surface: surface.clone(), node: String::new(), action: "close".into(), value: "null".into() };
-        send(&rr, Event::Ui(e), cx);
-        cx.refresh_windows();
-    });
+    .on_click(move |_, _, cx| dismiss_panel(cx));
     let head = div()
         .flex()
         .items_center()
@@ -734,6 +748,26 @@ fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
             .child(crate::ui::solid_card(&t).max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll))
             .into_any_element(),
     )
+}
+
+/// The open panel's surface and tree, for tests.
+#[cfg(test)]
+pub(super) fn open_panel(cx: &App) -> Option<(String, Rc<ui_tree::Node>)> {
+    let (id, surface) = cx.try_global::<OpenPanel>()?.0.clone()?;
+    let tree = running(cx, &id)?.tree(&surface)?;
+    Some((surface, tree))
+}
+
+/// Sends the package `id` a change of one of its settings, as its row in Preferences does.
+#[cfg(test)]
+pub(super) fn change_setting(id: &str, node: &str, value: Value, cx: &mut App) {
+    let e = UiEvent {
+        surface: SETTINGS_SURFACE.into(),
+        node: node.into(),
+        action: "change".into(),
+        value: value.to_string(),
+    };
+    send(&running(cx, id).expect("it runs"), Event::Ui(e), cx);
 }
 
 fn start_tool(r: &Running, ty: &str, cx: &mut App) {

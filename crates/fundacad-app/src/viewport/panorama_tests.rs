@@ -87,6 +87,7 @@ fn the_document_round_trips_its_panorama_and_keeps_unknown_fields() {
         turn: 45.0,
         exposure: -1.5,
         saved: None,
+        behind: None,
     };
     write(&mut doc, Some(&env), Some((2048, 1024)));
     doc.get_mut(KEY).unwrap()["settings"]["bloom"] = json!(0.3);
@@ -94,7 +95,7 @@ fn the_document_round_trips_its_panorama_and_keeps_unknown_fields() {
     let text = serde_json::to_string(&doc).unwrap();
     let back: Doc = serde_json::from_str(&text).unwrap();
     assert_eq!(read(&back), Some(env.clone()));
-    let turned = DocEnv { turn: 90.0, saved: Some("Sky".into()), ..env.clone() };
+    let turned = DocEnv { turn: 90.0, saved: Some("Sky".into()), behind: Some(true), ..env.clone() };
     write(&mut doc, Some(&turned), None);
     assert_eq!(read(&doc), Some(turned));
     assert_eq!(doc[KEY]["settings"]["bloom"], json!(0.3));
@@ -102,6 +103,11 @@ fn the_document_round_trips_its_panorama_and_keeps_unknown_fields() {
     write(&mut doc, None, None);
     assert_eq!(read(&doc), None);
     assert!(doc.get(KEY).is_none());
+}
+
+#[test]
+fn a_turn_keeps_both_ends_and_wraps_past_them() {
+    assert_eq!([0.0, 45.0, 360.0, 365.0, -90.0, -360.0].map(turn_of), [0.0, 45.0, 360.0, 5.0, 270.0, 0.0]);
 }
 
 #[test]
@@ -116,11 +122,11 @@ fn a_fundacad_1_inline_panorama_is_read() {
     let mut doc = Doc::new();
     doc.insert(
         KEY.into(),
-        json!({"settings": {"environment": format!("hdr:{sha}"), "envRotation": 400}, "hdr": {
+        json!({"settings": {"environment": format!("hdr:{sha}"), "envRotation": 400, "envBackground": true}, "hdr": {
             "name": "old.hdr", "width": 16, "height": 8, "encoding": "rgbe-deflate-base64", "sha256": sha, "data": data}}),
     );
     let env = read(&doc).unwrap();
-    assert_eq!((env.name.as_str(), env.turn), ("old.hdr", 40.0));
+    assert_eq!((env.name.as_str(), env.turn, env.behind), ("old.hdr", 40.0, Some(true)));
     assert_eq!(bytes_of(&doc, None, &env.hash), Some(rgbe));
 }
 
@@ -162,4 +168,13 @@ fn a_blob_name_that_is_not_a_hash_is_not_read() {
     assert_eq!(bytes_of(&doc, Some(std::path::Path::new(".")), &sha), None);
     doc.insert(KEY.into(), json!({"settings": {"environment": "hdr:0123456789abcdef"}}));
     assert_eq!(read(&doc), None, "16 hex is neither a blob hash nor a sha256");
+}
+
+#[test]
+fn a_thumbnail_shows_the_picture_and_not_one_colour() {
+    let t = thumbnail(&gradient(1024, 512));
+    assert_eq!(t.dimensions(), (THUMB_WIDTH, THUMB_WIDTH / 2));
+    let (left, right) = (t.get_pixel(10, 60).0, t.get_pixel(THUMB_WIDTH - 10, 60).0);
+    assert!(right[2] > left[2] + 60, "red grows to the right: {left:?} {right:?}");
+    assert_eq!((left[3], right[3]), (255, 255));
 }

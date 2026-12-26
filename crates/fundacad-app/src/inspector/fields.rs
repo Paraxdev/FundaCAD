@@ -77,6 +77,7 @@ fn table(ty: &str) -> Option<Fields> {
         "shell" => &[("thickness", "field.thickness", L)],
         "offsetFace" => &[("distance", "field.distance", L)],
         "thicken" => &[("thickness", "field.thickness", L)],
+        "rib" => &[("thickness", "field.thickness", L), ("depth", "field.ribDepth", L)],
         "draft" => &[("angle", "field.angle", A)],
         "thread" => &[
             ("pitch", "field.pitch", L),
@@ -259,7 +260,8 @@ pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
         return k.absent(field);
     }
     let pose = ty == "datumPlane" && matches!(field, "offset" | "tiltX" | "tiltY" | "spin" | "shiftX" | "shiftY");
-    ((ty == "fillet" && field == "profile") || (ty == "split" && field == "offset") || pose).then_some(0.)
+    let absent = matches!((ty, field), ("fillet", "profile") | ("split", "offset") | ("rib", "depth"));
+    (absent || pose).then_some(0.)
 }
 
 /// How the inspector shows a stored value, as `stored * scale + offset`: a fillet's profile is stored -1 (chamfer)
@@ -316,8 +318,14 @@ pub fn value_rule(ty: &str, field: &str) -> Rule {
     }
     let positive = matches!(
         (ty, field),
-        ("fillet", "radius") | ("chamfer", "distance" | "distance2") | ("scale", "factor" | "sx" | "sy" | "sz")
+        ("fillet", "radius")
+            | ("chamfer", "distance" | "distance2")
+            | ("scale", "factor" | "sx" | "sy" | "sz")
+            | ("rib", "thickness")
     );
+    if (ty, field) == ("rib", "depth") {
+        return Rule { at_least: Some(0.), ..Rule::default() };
+    }
     if (ty, field) == ("fillet", "profile") {
         return Rule { at_least: Some(0.), at_most: Some(1.), ..Rule::default() };
     }

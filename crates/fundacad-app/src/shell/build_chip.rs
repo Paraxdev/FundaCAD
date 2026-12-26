@@ -4,13 +4,13 @@
 use std::time::{Duration, Instant};
 
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::Shell;
 use crate::i18n;
-use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{inner_radius, Theme, FLOAT_RADIUS, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::timeline::build_busy::{elapsed_text, DELAY};
 use crate::timeline::{self as steps, labels};
+use crate::ui::tokens::BORDER;
 use crate::ui::{icon, text, Button, Control as _, Variant};
 use crate::viewport::build_wait::build_progress;
 
@@ -72,11 +72,13 @@ impl Shell {
         let stopping = v.build_stopping();
         let me = self.viewport.downgrade();
         let label = i18n::t(if stopping { "history.build.stopping" } else { "history.cancel" });
-        let cancel = Button::new("history-build-cancel", label).variant(Variant::Danger).disabled(stopping).on_click(
-            move |_, _, cx| {
+        let cancel = Button::new("history-build-cancel", label)
+            .icon("close")
+            .variant(Variant::Danger)
+            .disabled(stopping)
+            .on_click(move |_, _, cx| {
                 let _ = me.update(cx, |v, cx| v.stop_build(cx));
-            },
-        );
+            });
         let head = div()
             .flex()
             .items_center()
@@ -96,18 +98,19 @@ impl Shell {
             .id("history-build-stage")
             .truncate()
             .text_color(t.text_dim)
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(tip))
             .child(what);
         let bar = super::transfer::busy_bar(t, pct);
         let foot = div().flex().items_center().gap(px(S_2)).child(div().flex_1().min_w_0().child(bar)).child(
             div()
                 .id("history-build-stop")
-                .tooltip(|window, cx| Tooltip::new(i18n::t("history.busy.stop")).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(i18n::t("history.busy.stop")))
                 .child(cancel),
         );
         Some(
             div()
                 .id("history-build")
+                .debug_selector(|| "history-build".into())
                 .flex_none()
                 .mx(px(S_2))
                 .mb(px(S_2))
@@ -115,7 +118,8 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .gap(px(S_1))
-                .rounded(px(R_MD))
+                .rounded(px(inner_radius(FLOAT_RADIUS, S_2 + BORDER)))
+                .squircle()
                 .bg(t.float_chip_bg)
                 .child(head)
                 .child(stage)

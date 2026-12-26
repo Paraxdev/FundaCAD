@@ -1,8 +1,8 @@
 use super::confirm::{first_active, Choice};
 use super::menu::{step, MenuItem, MenuRow};
-use super::palette::{leads, rank, Hit};
+use super::palette::{leads, rank, row_paints, Hit, SCRIM};
 use super::score::score;
-use super::toast::{Kind, Stack, Toast, MAX};
+use super::toast::{Kind, Stack, Toast, MAX, NOTICE_TIME_KEY};
 
 #[test]
 fn score_prefers_a_start_and_a_run() {
@@ -16,7 +16,7 @@ fn score_prefers_a_start_and_a_run() {
 }
 
 fn hit(id: &'static str, label: &str) -> Hit {
-    Hit { id, label: label.to_string().into(), group: "View".into() }
+    Hit { id, label: label.to_string().into(), english: label.to_string().into(), group: "View".into() }
 }
 
 #[test]
@@ -35,7 +35,7 @@ fn rank_keeps_matches_best_first_and_caps_at_forty() {
 fn toasts_stop_at_three_and_push_out_one_without_a_button() {
     let mut s = Stack::default();
     assert_eq!(s.push(Toast::info("a")), (1, 0));
-    s.push(Toast::warning("b").with_action("Undo", |_, _| {}));
+    s.push(Toast::warning("b").with_action("undo", "Undo", |_, _| {}));
     s.push(Toast::error("c"));
     assert_eq!(s.items.len(), MAX);
     assert_eq!(s.push(Toast::info("d")), (4, 0));
@@ -47,7 +47,7 @@ fn toasts_stop_at_three_and_push_out_one_without_a_button() {
 fn toasts_all_with_buttons_lose_the_oldest() {
     let mut s = Stack::default();
     for m in ["a", "b", "c", "d"] {
-        s.push(Toast::info(m).with_action("Undo", |_, _| {}));
+        s.push(Toast::info(m).with_action("undo", "Undo", |_, _| {}));
     }
     let ids: Vec<_> = s.items.iter().map(|i| i.id).collect();
     assert_eq!(ids, vec![2, 3, 4]);
@@ -67,11 +67,81 @@ fn the_same_toast_again_starts_its_time_again() {
 
 #[test]
 fn toast_hold_times_follow_kind_and_button() {
-    let ms = |t: Toast| t.hold().as_millis();
-    assert_eq!(ms(Toast::info("a")), 3500);
-    assert_eq!(ms(Toast::warning("a")), 6000);
-    assert_eq!(ms(Toast::info("a").with_action("Undo", |_, _| {})), 9000);
-    assert_eq!(ms(Toast::warning("a").with_action("Undo", |_, _| {})), 9000);
+    let ms = |t: Toast| t.hold().unwrap().as_millis();
+    assert_eq!(ms(Toast::info("a")), 5000);
+    assert_eq!(ms(Toast::warning("a")), 8000);
+    assert_eq!(ms(Toast::info("a").with_action("undo", "Undo", |_, _| {})), 15000);
+    assert_eq!(ms(Toast::warning("a").with_action("undo", "Undo", |_, _| {})), 15000);
+}
+
+#[test]
+fn the_notice_time_stretches_every_hold_or_drops_it() {
+    use std::time::Duration;
+    let toasts = || {
+        [
+            Toast::info("a"),
+            Toast::warning("a").with_action("undo", "Undo", |_, _| {}),
+            Toast::info("a").lasting(Duration::from_secs(12)),
+            Toast::warning("a").lasting(Duration::from_secs(2)),
+        ]
+    };
+    let holds = || toasts().map(|t| t.hold().map(|d| d.as_secs()));
+    assert_eq!(holds(), [Some(5), Some(15), Some(12), Some(8)]);
+    for (stored, want) in [
+        ("longer", [Some(15), Some(45), Some(36), Some(24)]),
+        ("until-dismissed", [None; 4]),
+        ("normal", [Some(5), Some(15), Some(12), Some(8)]),
+        ("forever", [Some(5), Some(15), Some(12), Some(8)]),
+    ] {
+        crate::settings::write(NOTICE_TIME_KEY, &stored);
+        assert_eq!(holds(), want, "{stored}");
+    }
+    crate::settings::write(NOTICE_TIME_KEY, &3);
+    assert_eq!(holds(), [Some(5), Some(15), Some(12), Some(8)]);
+}
+
+fn hold_ms(arms: Vec<(u64, u64, std::time::Duration)>) -> Vec<(u64, u64, u128)> {
+    arms.into_iter().map(|(id, g, d)| (id, g, d.as_millis())).collect()
+}
+
+#[test]
+fn a_hovered_toast_pauses_the_stack_and_leaving_rearms_each_with_its_whole_hold() {
+    let mut s = Stack::default();
+    s.push(Toast::info("saved"));
+    s.push(Toast::warning("slow").with_action("undo", "Undo", |_, _| {}));
+    s.push(Toast::warning("check"));
+    assert!(hold_ms(s.hover(2, true)).is_empty());
+    assert!(!s.expire(1, 0, None));
+    assert!(!s.expire(3, 0, None));
+    assert_eq!(s.items.len(), 3);
+    // Leaving another card than the hovered one keeps the pause.
+    assert!(hold_ms(s.hover(3, false)).is_empty());
+    assert!(!s.expire(1, 0, None));
+    assert_eq!(hold_ms(s.hover(2, false)), vec![(1, 1, 5000), (2, 1, 15000), (3, 1, 8000)]);
+    assert!(!s.expire(1, 0, None));
+    assert!(s.expire(1, 1, None));
+    assert_eq!(s.items.iter().map(|i| i.id).collect::<Vec<_>>(), vec![2, 3]);
+    assert!(hold_ms(s.hover(2, false)).is_empty());
+}
+
+#[test]
+fn a_hovered_toast_that_goes_resumes_the_rest() {
+    let mut s = Stack::default();
+    s.push(Toast::info("one"));
+    s.push(Toast::info("two"));
+    s.hover(1, true);
+    assert!(s.dismiss(1));
+    assert_eq!(hold_ms(s.resume_due()), vec![(2, 1, 5000)]);
+    assert!(hold_ms(s.resume_due()).is_empty());
+    assert!(s.expire(2, 1, None));
+
+    let mut s = Stack::default();
+    for m in ["a", "b", "c"] {
+        s.push(Toast::info(m));
+    }
+    s.hover(1, true);
+    s.push(Toast::info("d"));
+    assert_eq!(hold_ms(s.resume_due()), vec![(2, 1, 5000), (3, 1, 5000), (4, 1, 5000)]);
 }
 
 fn row(label: &str, disabled: bool) -> MenuRow {
@@ -182,4 +252,57 @@ fn the_palette_lists_tools_before_menu_commands() {
     use crate::commands::Group;
     assert!(leads(Group::Tools) && leads(Group::Sketch));
     assert!(![Group::File, Group::Edit, Group::View, Group::Go, Group::Help].into_iter().any(leads));
+}
+
+#[test]
+fn the_palette_scrim_dims_by_045_and_fades_in_with_the_card() {
+    use crate::theme::Rgb;
+    assert_eq!(SCRIM, Rgb { r: 0., g: 0., b: 0., a: 0.45 });
+    assert_eq!(SCRIM.fade(0.), Rgb::TRANSPARENT);
+    let half = SCRIM.fade(0.37);
+    assert!((half.a - 0.45 * 0.37).abs() < 1e-5 && half.r == 0. && half.g == 0. && half.b == 0., "{half:?}");
+}
+
+#[test]
+fn palette_rows_wash_under_the_pointer_and_tint_while_active_in_both_themes() {
+    use crate::theme::{OsAppearance, Rgb, Settings, ThemeState};
+    for dark in [true, false] {
+        let t = ThemeState::build(&Settings::default(), OsAppearance { dark, contrast: false }, &[]);
+        let [rest, hover, lit] = row_paints(&t);
+        let clear = Rgb::TRANSPARENT;
+        assert_eq!([rest.bg, rest.fg, rest.edge], [clear, t.text, clear]);
+        assert_eq!([hover.bg, hover.fg, hover.edge], [t.hover_wash, t.text, clear]);
+        assert_eq!([lit.bg, lit.fg, lit.edge], [t.accent_wash, t.accent_hot, clear]);
+        assert_ne!(hover.bg, clear, "dark {dark}: a hover with no wash shows nothing");
+        assert_ne!(hover.bg, lit.bg, "dark {dark}");
+    }
+}
+
+#[test]
+fn the_english_name_finds_a_translated_command() {
+    use crate::i18n::{Catalog, Label};
+    let german = Catalog::new("de", None).text("tool.extrude", &[]);
+    let english = Label::Command("tool.extrude").english();
+    assert_eq!(english.as_ref(), "Extrude");
+    assert_ne!(german, "Extrude");
+    let rows = vec![
+        Hit { id: "extrude", label: german.clone().into(), english, group: "Tools".into() },
+        hit("save", "Speichern"),
+    ];
+    let ids = |q: &str| rank(rows.clone(), q).into_iter().map(|h| h.id).collect::<Vec<_>>();
+    assert_eq!(ids("extrude"), ["extrude"]);
+    assert_eq!(ids(&german), ["extrude"]);
+    assert_eq!(ids("zz"), Vec::<&str>::new());
+}
+
+#[test]
+fn the_last_message_says_so_when_there_was_none() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::i18n::init);
+    let (cx, _overlay) = super::test_window(&mut app);
+    cx.update(|_, cx| {
+        super::show_last(cx);
+        super::show_last(cx);
+    });
+    assert_eq!(cx.read(super::toasts), ["No messages yet"]);
 }

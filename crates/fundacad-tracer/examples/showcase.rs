@@ -1318,6 +1318,7 @@ fn main() {
     load_oidn();
 
     let mut t = Tracer::new(TracerOptions::default()).expect("adapter");
+    t.set_caustics(env("SHOW_CAUSTICS", "1") != "0");
     eprintln!("adapter {} path {:?}", t.adapter(), t.path());
     t.resize(w, h);
     let mut rows = vec![];

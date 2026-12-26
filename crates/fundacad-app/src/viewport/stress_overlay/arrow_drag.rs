@@ -170,7 +170,7 @@ pub struct ArrowDrags {
 
 impl Viewport {
     fn view_dir(&self) -> Vec3 {
-        (self.camera.target - self.camera.eye()).normalize_or_zero()
+        (self.win.camera.target - self.win.camera.eye()).normalize_or_zero()
     }
 
     /// The force arrow whose grab ball is nearest `position`, within reach, and its root.

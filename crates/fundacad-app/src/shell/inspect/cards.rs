@@ -1,13 +1,12 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{button, choice, frame, line, rows, stepper, swatch, Prefs};
+use super::{action, choice, frame, line, remembered, rows, stepper, swatch, wrapping_action, Prefs};
 use crate::i18n::{self, tr};
-use crate::inspect::section::{self, Section};
 use crate::inspect::{bedfit, clash, filament, measure, overhang, printcheck, props, spell};
 use crate::selection::Pick;
 use crate::shell::Shell;
-use crate::theme::{Theme, FS_SMALL, R_LG, R_MD, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::text;
 use crate::viewport::inspecting::{Asked, Card, Shade};
 use crate::viewport::Viewport;
@@ -17,19 +16,18 @@ fn selected_bodies(v: &Viewport) -> Vec<String> {
 }
 
 fn prefs(cx: &mut App, f: impl FnOnce(&mut Prefs)) {
-    cx.update_global::<Prefs, _>(|p, _| f(p));
+    cx.update_global::<Prefs, _>(|p, _| {
+        f(p);
+        remembered::write(p);
+    });
     cx.refresh_windows();
 }
 
 pub(super) fn check_interference(viewport: &Entity<Viewport>, cx: &mut App) {
     let clearance = cx.global::<Prefs>().clearance;
-    let picked = selected_bodies(viewport.read(cx));
     let mut fields = serde_json::Map::new();
     if let Some(gap) = clearance {
         fields.insert("clearance".into(), gap.into());
-    }
-    if picked.len() >= 2 {
-        fields.insert("bodies".into(), picked.into());
     }
     viewport.update(cx, |v, cx| v.ask(Card::Interference, "interference", fields, cx));
 }
@@ -53,7 +51,6 @@ impl Shell {
     pub(super) fn card(&self, t: &Theme, card: Card, cx: &mut Context<Self>) -> Stateful<Div> {
         match card {
             Card::Measure => self.measure_card(t, cx),
-            Card::Section => self.section_card(t, cx),
             Card::Properties => self.properties_card(t, cx),
             Card::Overhang => self.overhang_card(t, cx),
             Card::Interference => self.interference_card(t, cx),
@@ -77,80 +74,25 @@ impl Shell {
                 d.child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .justify_end()
                         .gap(px(S_2))
                         .when(can_pin, |d| {
-                            d.child(button(t, "measure:pin", i18n::t("inspect.pin.button"), false).on_click(
+                            let pin = wrapping_action(t, "measure:pin", "plus", i18n::t("inspect.pin.button"));
+                            d.child(pin.on_click(
                                 cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.pin_measure(cx))),
                             ))
                         })
-                        .child(button(t, "measure:clear", i18n::t("tool.target.clear"), false).on_click(cx.listener(
-                            |this, _, _, cx| {
+                        .child(action(t, "measure:clear", "minus", i18n::t("tool.target.clear"), false).on_click(
+                            cx.listener(|this, _, _, cx| {
                                 this.viewport.update(cx, |v, cx| {
                                     v.open_card(None, cx);
                                     v.open_card(Some(Card::Measure), cx);
                                 })
-                            },
-                        ))),
+                            }),
+                        )),
                 )
             })
-    }
-
-    fn section_card(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let v = self.viewport.read(cx);
-        let (centre, radius) = v.extent().unwrap_or((glam::Vec3::ZERO, 10.0));
-        let s = v.inspecting().section;
-        let picking = v.inspecting().section_face;
-        let step = section::step(radius);
-        let axis = s.map(|s| s.axis());
-        let mut axes = div().flex().gap(px(S_1));
-        for (i, name) in ["X", "Y", "Z"].into_iter().enumerate() {
-            axes = axes.child(choice(t, format!("section:{name}"), name, axis == Some(name)).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.viewport.update(cx, |v, cx| v.set_section(Some(Section::along(i, centre)), cx))
-                },
-            )));
-        }
-        axes = axes.child(
-            choice(t, "section:face", i18n::t("field.option.face"), picking || axis == Some("Face")).on_click(
-                cx.listener(move |this, _, _, cx| this.viewport.update(cx, |v, cx| v.pick_section_face(!picking, cx))),
-            ),
-        );
-        let vp = self.viewport.clone();
-        let offset = s.map_or(i18n::t("shell.section.off"), |s| format!("{} mm", spell(s.slide() as f64)));
-        frame(t, &i18n::t("rail.sectionView"), "inspect-section", cx)
-            .child(axes)
-            .when(picking, |d| {
-                d.child(text(t, FS_SMALL).text_color(t.accent).child(i18n::t("inspect.section.pickFace")))
-            })
-            .child(stepper(t, "section:offset", i18n::t("field.offset"), offset, move |dir, cx| {
-                vp.update(cx, |v, cx| {
-                    let s = v.inspecting().section.map(|s| Section { offset: s.offset + step * dir as f32, ..s });
-                    v.set_section(s, cx);
-                })
-            }))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(S_2))
-                    .child(button(t, "section:flip2", i18n::t("shell.section.flip"), false).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.viewport.update(cx, |v, cx| {
-                                let s = v.inspecting().section.map(|s| Section { flip: !s.flip, ..s });
-                                v.set_section(s, cx);
-                            })
-                        },
-                    )))
-                    .child(button(t, "section:off2", i18n::t("shell.section.off"), false).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.viewport.update(cx, |v, cx| {
-                                v.set_section(None, cx);
-                                v.open_card(None, cx);
-                            })
-                        },
-                    ))),
-            )
     }
 
     fn properties_card(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -187,7 +129,10 @@ impl Shell {
                     i18n::t("properties.density"),
                     format!("{} g/cm³", spell(f.custom_density)),
                     |dir, cx| {
-                        prefs(cx, |p| p.filament.custom_density = (p.filament.custom_density + 0.01 * dir).max(0.01))
+                        prefs(cx, |p| {
+                            let next = p.filament.custom_density + 0.01 * dir;
+                            p.filament.custom_density = next.clamp(0.01, remembered::MAX_DENSITY)
+                        })
                     },
                 ))
             })
@@ -203,7 +148,11 @@ impl Shell {
                 "wall",
                 i18n::t("properties.wallThickness"),
                 format!("{} mm", spell(f.wall_mm)),
-                |dir, cx| prefs(cx, |p| p.filament.wall_mm = (p.filament.wall_mm + 0.4 * dir).max(0.0)),
+                |dir, cx| {
+                    prefs(cx, |p| {
+                        p.filament.wall_mm = (p.filament.wall_mm + 0.4 * dir).clamp(0.0, remembered::MAX_WALL)
+                    })
+                },
             ))
             .child(rows(t, &filament::rows(found.volume, found.area, &f)))
     }
@@ -250,21 +199,29 @@ impl Shell {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
+                    .gap(px(S_2))
                     .child(choice(t, "clearance", i18n::t("interference.clearanceMode"), gap.is_some()).on_click(
-                        |_, _, cx| prefs(cx, |p| p.clearance = if p.clearance.is_some() { None } else { Some(0.2) }),
+                        cx.listener(|this, _, _, cx| {
+                            prefs(cx, |p| p.clearance = if p.clearance.is_some() { None } else { Some(0.2) });
+                            check_interference(&this.viewport, cx);
+                        }),
                     ))
                     .child(
-                        button(t, "interference:check", i18n::t("inspect.check"), true)
+                        action(t, "interference:check", "check", i18n::t("inspect.check"), true)
+                            .ml_auto()
                             .on_click(cx.listener(|this, _, _, cx| check_interference(&this.viewport, cx))),
                     ),
             )
             .when_some(gap, |d, g| {
-                d.child(stepper(t, "gap", i18n::t("inspect.gap"), format!("{} mm", spell(g)), |dir, cx| {
+                let viewport = self.viewport.clone();
+                d.child(stepper(t, "gap", i18n::t("inspect.gap"), format!("{} mm", spell(g)), move |dir, cx| {
                     prefs(cx, |p| {
                         p.clearance = p.clearance.map(|g| ((g + 0.05 * dir) * 100.0).round().max(5.0) / 100.0)
-                    })
+                    });
+                    check_interference(&viewport, cx);
                 }))
             });
         let report = match state {
@@ -281,7 +238,8 @@ impl Shell {
                     .id(ElementId::Name(format!("clash:{k}").into()))
                     .px(px(S_2))
                     .py(px(S_1))
-                    .rounded(px(R_LG))
+                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .squircle()
                     .border_1()
                     .border_color(if on { t.accent } else { t.line })
                     .when(on, |d| d.bg(t.accent_wash))
@@ -341,7 +299,7 @@ impl Shell {
             }))
             .child(
                 div().flex().justify_end().child(
-                    button(t, "print:check", i18n::t("inspect.check"), true)
+                    action(t, "print:check", "check", i18n::t("inspect.check"), true)
                         .on_click(cx.listener(|this, _, _, cx| check_print(&this.viewport, cx))),
                 ),
             );
@@ -362,7 +320,8 @@ impl Shell {
                     .flex()
                     .gap(px(S_2))
                     .px(px(S_1))
-                    .rounded(px(R_MD))
+                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .squircle()
                     .cursor_pointer();
                 card = card.child(
                     crate::motion::hover_bg(
@@ -418,7 +377,11 @@ impl Shell {
                         &format!("bed{i}"),
                         i18n::t(name),
                         format!("{} mm", spell(custom[i])),
-                        move |dir, cx| prefs(cx, |p| p.custom_bed[i] = (p.custom_bed[i] + 10.0 * dir).max(10.0)),
+                        move |dir, cx| {
+                            prefs(cx, |p| {
+                                p.custom_bed[i] = (p.custom_bed[i] + 10.0 * dir).clamp(10.0, remembered::MAX_BED)
+                            })
+                        },
                     ));
                 }
                 d

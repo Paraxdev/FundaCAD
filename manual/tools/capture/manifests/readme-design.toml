@@ -158,6 +158,22 @@ show = "The link preview card of the manual site (1200x630 JPEG, og:image). Not 
 uses = ["manual/overrides/main.html"]
 
 [[shot]]
+file = "manual/docs/img/parameters-fc2.jpg"
+size = [1600, 1000]
+theme = "fundacad"
+crop = "keep"
+show = "The Model step of the site home page (STEPS in manual/tools/build_home.py). Not a screenshot entry: FundaCAD 2 with a capsule holder, its parameters, expressions and values in the side panel, saved as a 1600x1000 JPEG."
+uses = []
+
+[[shot]]
+file = "manual/docs/img/export-3mf-fc2.jpg"
+size = [1600, 1000]
+theme = "fundacad"
+crop = "keep"
+show = "The Print step of the site home page (STEPS in manual/tools/build_home.py). Not a screenshot entry: the FundaCAD 2 export dialog with 3MF picked over a screw top capsule holder, saved as a 1600x1000 JPEG."
+uses = []
+
+[[shot]]
 file = "assets/readme/render-materials.png"
 size = [1600, 1000]
 theme = "fundacad"

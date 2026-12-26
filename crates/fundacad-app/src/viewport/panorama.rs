@@ -15,6 +15,8 @@ use glam::Vec3;
 use serde_json::{json, Map, Value};
 use std::f32::consts::PI;
 
+use super::trace::rooms::{self, Room};
+
 pub const KEY: &str = "environment";
 /// FundaCAD 1's hdrStoredWidth.
 pub const STORED_WIDTH: u32 = 2048;
@@ -71,6 +73,11 @@ pub struct PanoLook {
 }
 
 impl PanoLook {
+    /// What a map of it is kept by, its turn is applied where the map is read.
+    pub fn unturned(self) -> Self {
+        PanoLook { turn: 0.0, ..self }
+    }
+
     pub fn gain(self) -> f32 {
         self.exposure.exp2()
     }
@@ -227,6 +234,24 @@ pub fn id_of(hash: &str) -> u64 {
     })
 }
 
+pub const THUMB_WIDTH: u32 = 256;
+
+/// The picture small and evened out for a tile, BGRA as GPUI's images take it.
+pub fn thumbnail(p: &Pano) -> image::RgbaImage {
+    let small = fit(p, THUMB_WIDTH);
+    let luma = |c: &[f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let logs: f32 = small.rgb.iter().map(|c| (luma(c) + 1e-4).ln()).sum();
+    let k = 0.3 / (logs / small.rgb.len().max(1) as f32).exp();
+    let byte = |v: f32| {
+        let v = v * k;
+        ((v / (1.0 + v)).powf(1.0 / 2.2) * 255.0).round() as u8
+    };
+    image::RgbaImage::from_fn(small.width, small.height, |x, y| {
+        let [r, g, b] = small.rgb[(y * small.width + x) as usize];
+        image::Rgba([byte(b), byte(g), byte(r), 255])
+    })
+}
+
 fn srgb_hex(c: [f32; 3]) -> u32 {
     let peak = c.iter().copied().fold(1.0f32, f32::max);
     c.map(|v| {
@@ -275,11 +300,23 @@ pub struct DocEnv {
     pub exposure: f32,
     /// The saved environment's name, when it came from the library.
     pub saved: Option<String>,
+    /// Whether it shows behind the model, FundaCAD 1's envBackground. None follows the setting, and [`write`] leaves
+    /// what the document has.
+    pub behind: Option<bool>,
 }
 
 impl DocEnv {
     pub fn look(&self) -> PanoLook {
         PanoLook { id: id_of(&self.hash), turn: self.turn, exposure: self.exposure }
+    }
+}
+
+/// A turn brought into 0 to 360, the far end kept so a slider left there does not jump to the near one.
+pub fn turn_of(deg: f32) -> f32 {
+    if (0.0..=360.0).contains(&deg) {
+        deg
+    } else {
+        deg.rem_euclid(360.0)
     }
 }
 
@@ -299,9 +336,10 @@ pub fn read(doc: &Doc) -> Option<DocEnv> {
     Some(DocEnv {
         hash: hash.to_ascii_lowercase(),
         name: name.to_string(),
-        turn: finite(s.get("envRotation")).unwrap_or(0.0).rem_euclid(360.0),
+        turn: turn_of(finite(s.get("envRotation")).unwrap_or(0.0)),
         exposure: finite(s.get("envExposure")).unwrap_or(0.0).clamp(MIN_EXPOSURE, MAX_EXPOSURE),
         saved: e.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).map(str::to_string),
+        behind: s.get("envBackground").and_then(Value::as_bool),
     })
 }
 
@@ -329,6 +367,9 @@ pub fn write(doc: &mut Doc, env: Option<&DocEnv>, size: Option<(u32, u32)>) {
     s.insert("environment".into(), json!(format!("{PREFIX}{}", env.hash)));
     s.insert("envRotation".into(), json!(env.turn));
     s.insert("envExposure".into(), json!(env.exposure));
+    if let Some(behind) = env.behind {
+        s.insert("envBackground".into(), json!(behind));
+    }
     match &env.saved {
         Some(n) => e.insert("name".into(), json!(n)),
         None => e.remove("name"),
@@ -401,4 +442,48 @@ pub fn import_bytes(bytes: &[u8], blob_dir: &Path) -> Result<Imported, Refusal> 
     let rgbe = encode(&pano)?;
     let hash = crate::refimage::store_blob(blob_dir, &rgbe).map_err(|_| Refusal::NotSaved)?;
     Ok(Imported { pano, hash, shrunk_from })
+}
+
+pub const ROOM_WIDTH: u32 = 2048;
+/// The panels have hard edges, which stair step behind the model unless a texel averages this many looks a side.
+const ROOM_TAPS: u32 = 3;
+
+/// The room as a panorama laid out as an imported one, for showing it. The last one made is kept for the other view.
+pub fn of_room(room: Room) -> Arc<Pano> {
+    static LAST: Mutex<Option<(Room, Arc<Pano>)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, p)) = last.as_ref().filter(|(r, _)| *r == room) {
+        return p.clone();
+    }
+    let p = Arc::new(drawn_room(room, ROOM_WIDTH));
+    *last = Some((room, p.clone()));
+    p
+}
+
+fn drawn_room(room: Room, width: u32) -> Pano {
+    let height = width / 2;
+    let fine = |i: u32, tap: u32, n: u32| (i as f32 + (tap as f32 + 0.5) / ROOM_TAPS as f32) / n as f32;
+    let texel = |col: u32, row: u32| {
+        let mut sum = [0.0; 3];
+        for (i, j) in (0..ROOM_TAPS).flat_map(|j| (0..ROOM_TAPS).map(move |i| (i, j))) {
+            let (st, ct) = (fine(row, j, height) * PI).sin_cos();
+            let (sa, ca) = ((0.5 - fine(col, i, width)) * 2.0 * PI).sin_cos();
+            let c = rooms::radiance(room, [st * ca, st * sa, ct]);
+            (0..3).for_each(|k| sum[k] += c[k]);
+        }
+        sum.map(|c| c / (ROOM_TAPS * ROOM_TAPS) as f32)
+    };
+    let mut rgb = vec![[0.0; 3]; (width * height) as usize];
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let rows = (height as usize).div_ceil(threads);
+    std::thread::scope(|s| {
+        for (part, out) in rgb.chunks_mut(rows * width as usize).enumerate() {
+            s.spawn(move || {
+                for (i, c) in out.iter_mut().enumerate() {
+                    *c = texel(i as u32 % width, (part * rows) as u32 + i as u32 / width);
+                }
+            });
+        }
+    });
+    Pano { width, height, rgb }
 }

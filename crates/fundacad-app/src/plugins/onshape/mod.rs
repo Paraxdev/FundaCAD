@@ -6,6 +6,9 @@
 mod client;
 #[cfg(test)]
 mod fake;
+#[cfg(test)]
+#[path = "import_tests.rs"]
+mod import_tests;
 mod keystore;
 mod sign;
 mod translate;
@@ -14,7 +17,7 @@ mod web;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use fundacad_client::transfer::import::{feature_ids, import_features, import_fields};
@@ -27,8 +30,9 @@ use super::{Manifest, Native};
 use crate::commands::Group;
 use crate::i18n::{t, tr};
 use crate::overlay::{self, Toast};
-use crate::shell::modal::{button, modal, note, row};
-use crate::theme::{ActiveTheme as _, Theme, FS_SMALL, R_SM, S_1, S_2, W_SEMIBOLD};
+use crate::shell::modal::{action, button, danger, modal, note, row};
+use crate::theme::{ActiveTheme as _, Theme, FS_SMALL, S_1, S_2, W_SEMIBOLD};
+use crate::ui::controls::CHECK_R;
 use crate::ui::text;
 use crate::viewport::Viewport;
 use client::{Client, Error, Keys, Transport, WebRequest, WebResponse};
@@ -55,10 +59,18 @@ enum KeysState {
     Failed(String),
 }
 
+struct Busy {
+    label: String,
+    stop: Arc<AtomicBool>,
+    /// The document it was started in, and that document's engine.
+    opened: u64,
+    engine: Weak<fundacad_client::Client>,
+}
+
 pub struct Onshape {
     viewport: WeakEntity<Viewport>,
     ask: Option<Ask>,
-    busy: Option<(String, Arc<AtomicBool>)>,
+    busy: Option<Busy>,
     /// The key store is being read for the dialog, off the UI thread as a keychain may prompt or a bus may hang.
     loading: bool,
     keys: KeysState,
@@ -112,17 +124,7 @@ fn with_client<R>(
 }
 
 fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> AnyView {
-    let view = cx.new(|cx| Onshape {
-        viewport: viewport.downgrade(),
-        ask: None,
-        busy: None,
-        loading: false,
-        keys: KeysState::Unknown,
-        focus: cx.focus_handle(),
-        link: cx.new(|cx| InputState::new(window, cx).placeholder("https://cad.onshape.com/documents/...")),
-        access: cx.new(|cx| InputState::new(window, cx)),
-        secret: cx.new(|cx| InputState::new(window, cx).masked(true)),
-    });
+    let view = cx.new(|cx| Onshape::new(viewport, window, cx));
     let v = view.clone();
     super::command(cx, ID, "import-onshape", "onshape.command.import", Group::File, move |window, cx| {
         v.update(cx, |o, cx| o.start(window, cx))
@@ -138,6 +140,21 @@ fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> An
 }
 
 impl Onshape {
+    fn new(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.observe(viewport, |o, vp, cx| o.end_with_document(vp.read(cx).opened(), cx)).detach();
+        Onshape {
+            viewport: viewport.downgrade(),
+            ask: None,
+            busy: None,
+            loading: false,
+            keys: KeysState::Unknown,
+            focus: cx.focus_handle(),
+            link: cx.new(|cx| InputState::new(window, cx).placeholder("https://cad.onshape.com/documents/...")),
+            access: cx.new(|cx| InputState::new(window, cx)),
+            secret: cx.new(|cx| InputState::new(window, cx).masked(true)),
+        }
+    }
+
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.ask.is_some() || self.busy.is_some() || self.loading {
             return;
@@ -215,8 +232,8 @@ impl Onshape {
     }
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, stop)) = &self.busy {
-            stop.store(true, Ordering::Relaxed);
+        if let Some(busy) = &self.busy {
+            busy.stop.store(true, Ordering::Relaxed);
         }
         if self.ask.take().is_some() {
             for s in [&self.access, &self.secret] {
@@ -226,17 +243,45 @@ impl Onshape {
         cx.notify();
     }
 
+    fn end_with_document(&mut self, opened: u64, cx: &mut Context<Self>) {
+        let Some(busy) = self.busy.take_if(|b| b.opened != opened) else { return };
+        busy.stop.store(true, Ordering::Relaxed);
+        if let Some(engine) = busy.engine.upgrade() {
+            engine.cancel_requests();
+        }
+        overlay::toast(cx, Toast::info(t("import.stopped")));
+        cx.notify();
+    }
+
     fn run_import(&mut self, link: url::Link, keys: Keys, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(downloads) = downloads_dir() else { return };
+        let web = Arc::new(web::Web { hosts: hosts(), downloads: downloads.clone() });
+        self.import_over(web, downloads, link, keys, window, cx);
+    }
+
+    fn import_over(
+        &mut self,
+        web: Arc<dyn Transport + Send + Sync>,
+        downloads: PathBuf,
+        link: url::Link,
+        keys: Keys,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(vp) = self.viewport.upgrade() else { return };
         let Some(engine) = vp.read(cx).session_link(None) else {
             overlay::toast(cx, Toast::error(t("field.problem.noDocument")));
             return;
         };
-        let Some(downloads) = downloads_dir() else { return };
         let stop = Arc::new(AtomicBool::new(false));
-        self.busy = Some((t("onshape.busy.reading"), stop.clone()));
+        self.busy = Some(Busy {
+            label: t("onshape.busy.reading"),
+            stop: stop.clone(),
+            opened: vp.read(cx).opened(),
+            engine: Arc::downgrade(&engine.client),
+        });
+        let engine = Arc::downgrade(&engine.client);
         cx.notify();
-        let web: Arc<dyn Transport + Send + Sync> = Arc::new(web::Web { hosts: hosts(), downloads: downloads.clone() });
         let keys = Arc::new(keys);
         cx.spawn_in(window, async move |this, cx| {
             let (w, k, s) = (web.clone(), keys.clone(), stop.clone());
@@ -245,7 +290,7 @@ impl Onshape {
             let mut failed = studios.as_ref().err().cloned().map(|e| e.text());
             for studio in studios.unwrap_or_default() {
                 let label = tr!("onshape.busy.exporting", name = &studio.name);
-                if this.update(cx, |o, cx| o.label(label, cx)).is_err() || stop.load(Ordering::Relaxed) {
+                if stop.load(Ordering::Relaxed) || this.update(cx, |o, cx| o.label(label, cx)).is_err() {
                     break;
                 }
                 let (w, k, s, st) = (web.clone(), keys.clone(), stop.clone(), studio.clone());
@@ -263,19 +308,19 @@ impl Onshape {
                         break;
                     }
                 };
-                let (client, file, s) = (engine.client.clone(), path.to_string_lossy().into_owned(), stop.clone());
+                let (client, file, s) = (engine.clone(), path.to_string_lossy().into_owned(), stop.clone());
                 let reply = cx
                     .background_spawn(async move {
                         if s.load(Ordering::Relaxed) {
                             return None;
                         }
-                        Some(client.request("import", import_fields(&file, "step", None)))
+                        Some(client.upgrade()?.request("import", import_fields(&file, "step", None)))
                     })
                     .await;
                 web::remove_download(&downloads, &path);
                 let reply = match reply {
-                    None => break,
-                    Some(Ok(r)) => r,
+                    Some(Ok(r)) if !stop.load(Ordering::Relaxed) => r,
+                    None | Some(Ok(_)) => break,
                     Some(Err(r)) => {
                         if !r.cancelled {
                             failed = Some(r.message);
@@ -291,7 +336,7 @@ impl Onshape {
                 }
             }
             let _ = this.update(cx, |o, cx| {
-                o.busy = None;
+                o.busy.take_if(|b| Arc::ptr_eq(&b.stop, &stop));
                 if let Some(e) = failed.filter(|_| !stop.load(Ordering::Relaxed)) {
                     overlay::toast(cx, Toast::error(tr!("onshape.failed", error = e)));
                 }
@@ -302,8 +347,8 @@ impl Onshape {
     }
 
     fn label(&mut self, label: String, cx: &mut Context<Self>) {
-        if let Some((l, _)) = &mut self.busy {
-            *l = label;
+        if let Some(busy) = &mut self.busy {
+            busy.label = label;
             cx.notify();
         }
     }
@@ -398,7 +443,7 @@ fn keys_card(view: &Entity<Onshape>, t_: &Theme, cx: &mut App) -> AnyElement {
                 .child(text(t_, FS_SMALL).font_weight(W_SEMIBOLD).child(t("onshape.keys.title")))
                 .when(state == KeysState::Stored, |d| {
                     d.child(
-                        button(t_, "onshape-forget", t("onshape.keys.forget"), false, true)
+                        danger(t_, "onshape-forget", "trash", t("onshape.keys.forget"), true)
                             .on_click(move |_, _, cx| v.update(cx, |o, cx| o.forget_keys(cx))),
                     )
                 }),
@@ -415,7 +460,8 @@ fn check(t: &Theme, on: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(R_SM))
+        .rounded(px(CHECK_R))
+        .squircle()
         .border_1()
         .border_color(if on { t.accent } else { t.control_edge })
         .when(on, |d| d.bg(t.accent).child(crate::ui::icon("check", 10., t.on_accent)))
@@ -471,7 +517,7 @@ impl Onshape {
             button(t_, "onshape-cancel", t("common.cancel"), false, true)
                 .on_click(cx.listener(|o, _, window, cx| o.cancel(window, cx)))
                 .into_any_element(),
-            button(t_, "onshape-import", t("onshape.dialog.import"), true, true)
+            action(t_, "onshape-import", "import", t("onshape.dialog.import"), true, true)
                 .on_click(cx.listener(|o, _, window, cx| o.confirm(window, cx)))
                 .into_any_element(),
         ];
@@ -504,8 +550,8 @@ impl Render for Onshape {
             return div();
         }
         let t_ = cx.theme().clone();
-        let dialog = if let Some((label, _)) = &self.busy {
-            let label = label.clone();
+        let dialog = if let Some(busy) = &self.busy {
+            let label = busy.label.clone();
             Some(self.render_busy(&t_, &label, cx))
         } else if let Some(ask) = self.ask.take() {
             let out = self.render_ask(&t_, &ask, cx);

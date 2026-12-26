@@ -584,3 +584,16 @@ fn thicken_rides_the_face_offset_arrow_on_its_signed_thickness() {
     assert_eq!(p.get("distance"), None);
     assert_eq!(push_key(&json!({"type": "offsetFace"})), "distance");
 }
+
+#[test]
+fn a_ribs_arrow_carries_half_the_thickness_when_centred_and_all_of_it_on_a_side() {
+    let f = json!({"type": "rib", "sketch": "s1", "thickness": 5.0, "side": "center"});
+    assert_eq!(kind(&f), Some(Kind::Rib));
+    assert_eq!(kind(&json!({"type": "rib", "thickness": 5.0})), None, "no line yet, nowhere to stand");
+    let mut side = f.clone();
+    side["side"] = json!("outside");
+    assert_eq!((along(Kind::Rib, &f, 0.0), along(Kind::Rib, &side, 0.0)), (2.5, 5.0));
+    let to = |f: &Value, travel: f64| pushed(Kind::Rib, f, 0.0, travel, 1.0, false)["thickness"].as_f64().unwrap();
+    assert_eq!((to(&f, 1.6), to(&side, 1.6)), (8.0, 7.0));
+    assert_eq!((to(&f, -40.0), to(&side, -40.0)), (1.0, 1.0), "never thinner than a step");
+}

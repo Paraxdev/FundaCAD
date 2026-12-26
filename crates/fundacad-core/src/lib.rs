@@ -2,12 +2,14 @@
 //! parameter expression language, body ids and face colour packing. No kernel
 //! (docs/ENGINE.md, section 2.2).
 
+pub mod app_folder;
 pub mod body_ids;
 pub mod face_colors;
 pub mod face_prints;
 pub mod hole_standards;
 pub mod migrate;
 pub mod params;
+pub mod qos;
 pub mod schema;
 
 pub use schema::CadDocument;

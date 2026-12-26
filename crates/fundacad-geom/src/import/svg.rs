@@ -787,7 +787,7 @@ pub fn read_svg(data: &[u8]) -> Result<SvgRead, String> {
     }
     if ctx.colours.len() > 1 {
         notes.push(format!(
-            "{} fill colours, every filled shape became material, a light shape on top is not cut out",
+            "{} fill colors, every filled shape became material, a light shape on top is not cut out",
             ctx.colours.len()
         ));
     }

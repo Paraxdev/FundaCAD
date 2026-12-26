@@ -36,7 +36,7 @@ pub fn zip_tie_channel(f: &F) -> Result<(), String> {
             let Some((n, _)) = plane_of(fc) else {
                 return Err(format!("{label}: pick a flat face for the zip-tie channel"));
             };
-            let center = fc.center().ok_or_else(|| format!("{label}: the picked face has no centre"))?;
+            let center = fc.center().ok_or_else(|| format!("{label}: the picked face has no center"))?;
             let inward = g::mul(n, -1.0);
             let (along, across) = g::perp_frame_rotated(n, angle);
             let rect = |c: V, half_along: f64| -> Vec<V> {

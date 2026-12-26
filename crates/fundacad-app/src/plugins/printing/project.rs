@@ -55,6 +55,11 @@ fn wanted(doc: &Doc, body: &str) -> Option<Filament> {
 /// The `palette` and `bodyColors` of the export request for `bodies`. A body with neither slot nor material prints
 /// with the first filament, as before, and a document where no body has either sends its palette as it stands.
 pub fn filaments(doc: Option<&Doc>, bodies: &[&str]) -> (Value, Value) {
+    colors(doc, bodies, MAX_FILAMENTS)
+}
+
+/// [`filaments`] for a format that takes `max` colors.
+pub fn colors(doc: Option<&Doc>, bodies: &[&str], max: usize) -> (Value, Value) {
     let Some(doc) = doc else { return (json!([]), json!({})) };
     let asked: Vec<Option<Filament>> = bodies.iter().map(|b| wanted(doc, b)).collect();
     if asked.iter().all(Option::is_none) {
@@ -79,7 +84,7 @@ pub fn filaments(doc: Option<&Doc>, bodies: &[&str]) -> (Value, Value) {
         let same = |f: &Filament| f.color == want.color && f.material == want.material;
         let slot = match list.iter().position(same) {
             Some(i) => i,
-            None if list.len() < MAX_FILAMENTS => {
+            None if list.len() < max => {
                 list.push(want);
                 list.len() - 1
             }

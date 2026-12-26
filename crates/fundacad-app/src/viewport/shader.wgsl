@@ -39,17 +39,22 @@ struct Body {
   scatter: vec4<f32>,
   // the glass's linear absorption colour, w the distance it takes, 0 for none
   absorb: vec4<f32>,
+  // the thin film's thickness in nm, 0 for none, and its index, the coat's roughness
+  film: vec4<f32>,
   // rows of the affine a Move drag carries the body by, identity otherwise
   place: array<vec4<f32>, 3>,
   // the material graph's program, graph.wgsl
-  graph: array<vec4<f32>, 48>,
+  graph: array<vec4<f32>, 66>,
+  // x: where the body's edges start in edge_map, y and z: how far the program looks for outer and inner ones, w: a
+  // number no other draw has, which changes with the map
+  wear: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(1) @binding(0) var<uniform> body: Body;
 
 struct Varying {
-  @builtin(position) clip: vec4<f32>,
+  @builtin(position) @invariant clip: vec4<f32>,
   @location(0) world: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) @interpolate(flat) face: u32,
@@ -502,6 +507,13 @@ fn fs_glow(in: Varying) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_depth(in: Varying) {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+}
+
+@fragment
 fn fs_count(in: Varying) {
   if (cut(in.world)) {
     discard;
@@ -523,6 +535,16 @@ fn vs_cap(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
   );
   let c = corners[i];
   return u.view_proj * vec4<f32>(body.cap.xyz + s * c.x + t * c.y, 1.0);
+}
+
+// The half a section cuts away, blended by the blend constant.
+@fragment
+fn fs_ghost(in: Varying) -> @location(0) vec4<f32> {
+  if (!cut(in.world)) {
+    discard;
+  }
+  let facing = abs(dot(normalize(in.normal), to_eye(in.world)));
+  return vec4<f32>(encode(vec3<f32>(0.3239, 0.3864, 0.4564) * (0.55 + 0.45 * facing)), 1.0);
 }
 
 // FundaCAD 1's section cap, unlit 45 degree stripes at a fixed pixel pitch.

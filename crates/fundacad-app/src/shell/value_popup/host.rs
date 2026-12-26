@@ -11,27 +11,35 @@ use super::tools::{self as spec, ChipSpec};
 use super::{Act, Field, ValuePopup};
 use crate::i18n;
 use crate::inspector::Row;
+use crate::prefs::units;
 use crate::shell::Shell;
 use crate::theme::Theme;
 use crate::tools;
-use crate::viewport::{CarryOn, PopupCommit, Viewport};
+use crate::viewport::{CarryOn, PopupCommit, PopupPicked, Viewport};
 
 #[cfg(test)]
 #[path = "host_tests.rs"]
 mod tests;
 
+/// A popup's id, field keys and inputs.
+type Shown = (SharedString, Vec<String>, Vec<EntityId>);
+
 thread_local! {
-    /// The showing that last took focus and its field keys, so a popup takes focus once and not on every frame, and
-    /// gives it back when it goes.
-    static SHOWN: RefCell<Option<(SharedString, Vec<String>)>> = const { RefCell::new(None) };
+    /// The showing that last took focus, its field keys and inputs, so a popup takes focus once and not on every
+    /// frame, and gives it back when it goes.
+    static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
     /// The edge drag's popup last shown, so its profile panel is dropped when another takes its place.
     static EDGE_SHOWN: RefCell<Option<SharedString>> = const { RefCell::new(None) };
 }
+
+/// How far right of and below the cursor the popup rides during a drag, DimInput.position's cursor offset.
+const FOLLOW_GAP: f32 = 16.;
 
 /// A click on the view that commits the popup tool enters what its fields hold first, as the tick does.
 pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut Context<Shell>) {
     cx.subscribe_in(viewport, window, |this, _, _: &PopupCommit, window, cx| this.popup_commit(false, window, cx))
         .detach();
+    cx.subscribe_in(viewport, window, |this, _, _: &PopupPicked, window, cx| this.popup_refocus(window, cx)).detach();
 }
 
 /// The running feature's type when it takes the popup.
@@ -59,9 +67,13 @@ impl Shell {
             return None;
         }
         let id = run.feature.clone();
-        let (at, beside) = v.popup_place().unzip();
+        let following = v.move_drag_cursor().is_some();
+        let (at, beside) = match v.move_drag_cursor() {
+            Some((cursor, view)) => (Some(super::room::follow_at(cursor, view, FOLLOW_GAP, crate::theme::S_3)), None),
+            None => v.popup_place().unzip(),
+        };
         let rows = self.source.as_ref().map(|d| self.tool_rows(d, &id, cx)).unwrap_or_default();
-        let mut popup = ValuePopup::new(format!("tool:{id}")).at(at).beside(beside);
+        let mut popup = ValuePopup::new(format!("tool:{id}")).at(at).beside(beside).following(following);
         let mut keys = Vec::new();
         for s in fields {
             let text = rows.iter().find_map(|r| match r {
@@ -163,15 +175,18 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let Some((popup, keys)) = self.popup_parts(cx) else {
-            if let Some((_, keys)) = SHOWN.take() {
+            if let Some((_, keys, _)) = SHOWN.take() {
                 cx.defer_in(window, move |this, window, cx| this.popup_release(&keys, window, cx));
             }
             return self.edge_popup_card(t, window, cx);
         };
-        let was = SHOWN.replace(Some((popup.id().clone(), keys)));
+        let inputs: Vec<EntityId> = popup.inputs().iter().map(|i| i.entity_id()).collect();
+        let was = SHOWN.replace(Some((popup.id().clone(), keys, inputs.clone())));
+        // A rebuild that adds a body replaces the inputs, which would leave focus on one that is gone.
+        let lost = was.as_ref().is_some_and(|(.., old)| *old != inputs) && popup.focused(window, cx).is_none();
         // The edge popup's id repeats for the same edge, so one shown again after this one starts afresh.
         let edge_was = EDGE_SHOWN.take().is_some();
-        if edge_was || was.is_none_or(|(id, _)| &id != popup.id()) {
+        if edge_was || lost || was.is_none_or(|(id, ..)| &id != popup.id()) {
             super::profile_chip::forget();
             super::continuity_chip::forget();
             let first = popup.clone();
@@ -261,7 +276,7 @@ impl Shell {
     }
 
     fn sketch_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let popup = self.sketch_popup(cx)?;
+        let Some(popup) = self.sketch_popup(cx) else { return self.section_popup_card(t, window, cx) };
         let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
         Some(popup.render(
             t,
@@ -272,6 +287,30 @@ impl Shell {
             },
             move |_, cx| {
                 let _ = cancel.update(cx, |v, cx| v.sketch_box_cancel(cx));
+            },
+        ))
+    }
+
+    /// The offset of the cut whose arrow shows. Its tick and its cross both keep the cut, as Enter and Esc do.
+    fn section_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let r = self.viewport.read(cx).section_readout()?;
+        let field = Field::new(i18n::t("field.offset"), units::current().id())
+            .icon(Some("offsetPlane"))
+            .text(r.text)
+            .keyed(true)
+            .active(true)
+            .held(r.held);
+        let popup = ValuePopup::new("section").at(Some(r.at)).beside(Some(r.beside)).field(field);
+        let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
+        Some(popup.render(
+            t,
+            window,
+            cx,
+            move |_, cx| {
+                let _ = ok.update(cx, |v, cx| v.keep_section(cx));
+            },
+            move |_, cx| {
+                let _ = cancel.update(cx, |v, cx| v.keep_section(cx));
             },
         ))
     }
@@ -294,7 +333,7 @@ impl Shell {
     /// body move a value keeps it running, as moveTool.ts settleTyped reopens.
     fn popup_commit(&mut self, step: bool, window: &mut Window, cx: &mut Context<Self>) {
         let carry = self.viewport.update(cx, |v, _| v.take_carry_on());
-        let Some((_, keys)) = self.popup_parts(cx) else { return };
+        let keys = self.popup_parts(cx).map(|(_, keys)| keys).unwrap_or_default();
         let before = self.viewport.read(cx).doc().cloned();
         for key in &keys {
             self.commit(key, window, cx);
@@ -385,6 +424,21 @@ impl Shell {
         });
     }
 
+    /// Back into the value box after a pick, which left the keyboard on the model.
+    fn popup_refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = self.tool_popup(cx) else { return };
+        if popup.focused(window, cx).is_none() && keys_reach(false, &window.context_stack()) {
+            popup.focus_first(window, cx);
+        }
+    }
+
+    /// Whether the keyboard is in a number field of the running tool's box.
+    pub(in crate::shell) fn in_value_box(&self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let Some((popup, keys)) = self.popup_parts(cx) else { return false };
+        let held = popup.focused(window, cx).and_then(|at| keys.get(at));
+        held.is_some_and(|k| !k.starts_with("text:"))
+    }
+
     /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric and Alt+O for its operation, and the keys the
     /// running tool answers that a focused field would otherwise take as typing.
     /// The extrude's profile walk while it picks, ahead of the popup a Ctrl-click gathering shows, as its Enter
@@ -395,7 +449,7 @@ impl Shell {
         if m.control || m.alt || m.platform || (held.is_some() && ks.key == "space") {
             return false;
         }
-        if !keys_reach(held.is_some(), &window.context_stack()) {
+        if !keys_reach(held.is_some(), &window.context_stack()) || own_key(ks, window, cx) {
             return false;
         }
         self.viewport.update(cx, |v, cx| v.profile_walk_key(&ks.key, m.shift, cx))
@@ -404,13 +458,14 @@ impl Shell {
     pub(in crate::shell) fn popup_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((popup, keys)) = self.popup_parts(cx) else { return false };
         let held = popup.focused(window, cx);
-        if !keys_reach(held.is_some(), &window.context_stack()) {
+        if !keys_reach(held.is_some(), &window.context_stack()) || own_key(ks, window, cx) {
             return false;
         }
         // Letters typed into a text field are the text, not the tool's keys.
         let held = held.filter(|at| !keys.get(*at).is_some_and(|k| k.starts_with("text:")));
-        // The flip ran in the shell's interceptor, before the root's Tab binding walks focus away.
-        if ks.key == "tab" && popup_blend(self, cx) {
+        // The shell's interceptor already answered Tab, and the hook still sees the key after it.
+        let m = ks.modifiers;
+        if ks.key == "tab" && !(m.control || m.alt || m.platform || m.function) {
             return true;
         }
         if ks.modifiers.alt && ks.key == "s" {
@@ -433,7 +488,7 @@ impl Shell {
         };
         if let Some(at) = held.filter(|at| matches!(ks.key.as_str(), "[" | "]" | "x" | "c") || stop(at)) {
             if !self.viewport.update(cx, |v, cx| crate::shell::tool_card::tool_key(v, &ks.key, cx)) {
-                return false;
+                return matches!(ks.key.as_str(), "[" | "]") && self.viewport.update(cx, |v, cx| v.refuse_step(cx));
             }
             // The sync leaves a focused field alone, so the count a key just changed would show stale and Enter
             // would put the old one back.
@@ -473,6 +528,37 @@ impl Shell {
             None => false,
         }
     }
+
+    fn runs_a_form(&self, cx: &App) -> bool {
+        let v = self.viewport.read(cx);
+        let ty = v.running().and_then(|r| crate::tools::feature(v.doc()?, &r.feature)?.get("type")?.as_str());
+        ty.is_some_and(|ty| crate::plugins::forms::form(ty).is_some())
+    }
+
+    /// Enter keeps a plugin form's step, which has no popup to take it. A held key does not count, it may have
+    /// started the tool.
+    pub(in crate::shell) fn form_enter(&mut self, ev: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) -> bool {
+        let keep = ev.keystroke.key == "enter"
+            && !ev.is_held
+            && !ev.keystroke.modifiers.modified()
+            && keys_reach(false, &window.context_stack())
+            && self.runs_a_form(cx)
+            && {
+                let v = self.viewport.read(cx);
+                v.running().zip(v.doc()).is_some_and(|(r, d)| r.missing(d).is_none())
+            };
+        if keep {
+            self.viewport.update(cx, |v, cx| v.finish(true, cx));
+        }
+        keep
+    }
+
+    /// Gives the keys back once a form's row took its value, so the next Enter keeps the step.
+    pub(in crate::shell) fn form_entered(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.runs_a_form(cx) && self.inspector_problem(key).is_none() {
+            window.focus(&self.focus, cx);
+        }
+    }
 }
 
 pub(in crate::shell) fn popup_blend(s: &Shell, cx: &App) -> bool {
@@ -485,6 +571,11 @@ pub(in crate::shell) fn popup_blend(s: &Shell, cx: &App) -> bool {
 /// typed in, those keep their own Tab, Enter and Esc.
 pub(in crate::shell) fn keys_reach(held: bool, stack: &[KeyContext]) -> bool {
     held || !crate::shell::tool_card::typed_elsewhere(stack)
+}
+
+/// Enter and Space act on the menu bar, Tools, History or Items once the keyboard moved there, not on the running tool.
+fn own_key(ks: &Keystroke, window: &Window, cx: &App) -> bool {
+    ["enter", "space"].contains(&ks.key.as_str()) && crate::shell::regions::off_model(window, cx)
 }
 
 fn popup_chip_of(s: &Shell, cx: &App) -> Option<ChipSpec> {

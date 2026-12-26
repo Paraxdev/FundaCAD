@@ -118,9 +118,23 @@ fn shader_texel(d: Vec3) -> (u32, u32) {
 }
 
 #[test]
+fn the_shaders_turn_goes_the_way_a_panorama_turns() {
+    use crate::viewport::panorama;
+    let turn = 70.0_f32;
+    for d in [Vec3::new(1.0, 0.2, 0.1), Vec3::new(-0.4, -0.9, 0.3), Vec3::Y] {
+        let a = d.y.atan2(d.x) + turn.to_radians();
+        let read = Vec3::new(a.cos() * d.truncate().length(), a.sin() * d.truncate().length(), d.z);
+        let (got, want) = (panorama::uv(read, 0.0), panorama::uv(d, turn));
+        let gap = (got.0 - want.0 + 0.5).rem_euclid(1.0) - 0.5;
+        assert!(gap.abs() < 1e-5 && (got.1 - want.1).abs() < 1e-5, "{d}: {got:?} {want:?}");
+    }
+}
+
+#[test]
 fn the_softbox_panels_land_where_the_shader_looks() {
-    assert!(include_str!("studio.wgsl")
-        .contains("let uv = vec2<f32>(atan2(d.y, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.z, -1.0, 1.0)) / PI);"));
+    assert!(include_str!("studio.wgsl").contains(
+        "let uv = vec2<f32>(atan2(d.y, d.x) / (2.0 * PI) + 0.5 + studio.lamp_count.z, acos(clamp(d.z, -1.0, 1.0)) / PI);"
+    ));
     let top = &baked(Room::Softbox)[0];
     let at = |(col, row): (u32, u32)| top[(row * SIZE.0 + col) as usize];
     // Key panel at (-4, -3, 8) intensity 9, side panel at (6, 2, 1) intensity 1.1, floor panel under (1, -2, -8) 0.5.
@@ -156,4 +170,47 @@ fn a_room_bakes_off_the_calling_thread_once() {
     assert_eq!(landed, want.as_slice());
     assert!(std::ptr::eq(landed, ready(Room::Dusk).unwrap()));
     assert!(ready(Room::Bright).is_none());
+}
+
+/// The split sum's prefiltered radiance: the n.l weighted mean of `radiance` over the GGX lobe with n, v and r made one.
+fn ggx_reference(radiance: impl Fn(Vec3) -> [f32; 3], n: Vec3, alpha: f32) -> [f32; 3] {
+    let t = if n.z.abs() < 0.999 { Vec3::Z.cross(n).normalize() } else { Vec3::X };
+    let b = n.cross(t);
+    let count = 16384;
+    let (mut sum, mut weight) = ([0.0f64; 3], 0.0f64);
+    for i in 0..count {
+        let (a, e) = hammersley(i, count);
+        let phi = 2.0 * PI * a;
+        let cos = ((1.0 - e) / (1.0 + (alpha * alpha - 1.0) * e)).sqrt();
+        let sin = (1.0 - cos * cos).max(0.0).sqrt();
+        let l = 2.0 * cos * Vec3::new(sin * phi.cos(), sin * phi.sin(), cos) - Vec3::Z;
+        if l.z <= 0.0 {
+            continue;
+        }
+        let c = radiance(t * l.x + b * l.y + n * l.z);
+        (0..3).for_each(|k| sum[k] += (c[k] * l.z) as f64);
+        weight += l.z as f64;
+    }
+    sum.map(|v| (v / weight) as f32)
+}
+
+#[test]
+fn prefiltered_levels_match_a_brute_force_ggx_integral() {
+    let sun = Vec3::new(0.3, -0.4, 0.8).normalize();
+    let radiance = move |d: Vec3| {
+        let k = d.dot(sun).max(0.0).powi(6) * 3.0 + 0.2 + 0.1 * d.z;
+        [k, k * 0.8, k * 0.6]
+    };
+    let levels = bake_with(radiance);
+    let dirs = [sun, Vec3::new(-0.5, 0.2, 0.6).normalize(), Vec3::new(0.8, 0.1, -0.3).normalize()];
+    for level in [1, 3, 6] {
+        let alpha = (level as f32 / (MIPS - 1) as f32).powi(2);
+        for n in dirs {
+            let got = sample(&levels[level as usize], level_size(level), n);
+            let want = ggx_reference(radiance, n, alpha);
+            // The last mip is 8x4 texels, so reading it bilinearly costs a few percent on its own.
+            let tol = if level == MIPS - 1 { 0.07 } else { 0.02 };
+            assert!(close(got, want, tol), "level {level} at {n}: {got:?} against {want:?}");
+        }
+    }
 }

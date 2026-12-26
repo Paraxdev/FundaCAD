@@ -13,7 +13,9 @@ use crate::i18n;
 use crate::items::geometry::{self as geo, Facing, Filters, GeomKind, GeomRow, RowType, PAGE_SIZE};
 use crate::items::{self, features, str_of};
 use crate::motion::row_bg;
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{
+    inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_0, S_1, S_2, W_SEMIBOLD,
+};
 use crate::ui::text;
 
 #[derive(Clone, Copy)]
@@ -50,8 +52,37 @@ fn feature_names(doc: &Doc) -> std::collections::HashMap<String, String> {
         .collect()
 }
 
+impl GeoState {
+    pub(super) fn kind(&self) -> GeomKind {
+        self.kind
+    }
+
+    pub(super) fn filters(&self) -> Filters {
+        self.filters
+    }
+
+    pub(super) fn body(&self) -> Option<&str> {
+        self.body.as_deref()
+    }
+
+    pub(super) fn set_kind(&mut self, kind: GeomKind) {
+        if self.kind != kind {
+            *self = GeoState { kind, body: self.body.take(), cache: self.cache.take(), ..GeoState::default() };
+        }
+    }
+
+    /// Marks the row `key`, the `i`th the filter leaves, and turns to its page.
+    pub(super) fn show_row(&mut self, body: Option<&str>, key: &str, i: usize) {
+        if let Some(body) = body {
+            self.body = Some(body.to_string());
+        }
+        self.selected = Some(key.to_string());
+        self.page = i / PAGE_SIZE;
+    }
+}
+
 impl Shell {
-    fn geo_rows(&mut self, body: Option<&Arc<Body>>) -> Rc<Vec<GeomRow>> {
+    pub(super) fn geo_rows(&mut self, body: Option<&Arc<Body>>) -> Rc<Vec<GeomRow>> {
         let empty = Doc::new();
         let doc = self.source.as_ref().unwrap_or(&empty);
         let kind = self.items.geo.kind;
@@ -153,6 +184,7 @@ impl Shell {
             .flex()
             .gap(px(2.))
             .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
             .bg(t.field_bg)
             .children(geo::KINDS.iter().copied().map(|k| {
                 let on = k == kind;
@@ -163,15 +195,12 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .rounded(px(inner_radius(FLOAT_CHIP_RADIUS, S_0)))
+                    .squircle()
                     .font_weight(W_SEMIBOLD)
                     .text_color(if on { t.text } else { t.text_dim })
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let g = &mut this.items.geo;
-                        if g.kind != k {
-                            *g =
-                                GeoState { kind: k, body: g.body.take(), cache: g.cache.take(), ..GeoState::default() };
-                        }
+                        this.items.geo.set_kind(k);
                         cx.notify();
                     }))
                     .child(k.label());
@@ -270,6 +299,7 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
                 .when_some(face, |d, face| {
                     d.on_hover(move |on, _, cx| {
                         let face = face.clone();

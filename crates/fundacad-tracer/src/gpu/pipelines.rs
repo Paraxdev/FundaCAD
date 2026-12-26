@@ -1,8 +1,43 @@
 use super::bindings::{self, Kind};
 use super::Path;
+use std::time::{Duration, Instant};
+
+/// What a scene's materials need beyond the plain trace kernel, which is faster without.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Extras {
+    /// Rough glass and thin films, `GpuMaterial::rich`.
+    pub rich: bool,
+    /// A Picture node.
+    pub pictures: bool,
+    /// Worn edges or dirty corners.
+    pub wear: bool,
+}
+
+/// How many trace kernels there are, one per `Extras`.
+pub const KERNELS: usize = 8;
+
+impl Extras {
+    pub(super) fn index(self) -> usize {
+        self.rich as usize | (self.pictures as usize) << 1 | (self.wear as usize) << 2
+    }
+
+    fn at(index: usize) -> Extras {
+        Extras { rich: index & 1 != 0, pictures: index & 2 != 0, wear: index & 4 != 0 }
+    }
+}
+
+#[cfg(test)]
+const RICH_ONLY: Extras = Extras { rich: true, pictures: false, wear: false };
 
 pub(super) struct Pipelines {
-    pub trace: wgpu::ComputePipeline,
+    trace: wgpu::ComputePipeline,
+    /// The trace kernel with more in it, each built when the first scene needs it.
+    fuller: Vec<(Extras, wgpu::ComputePipeline)>,
+    extras: Extras,
+    pub built: Duration,
+    path: Path,
+    cpu: bool,
+    pub photons: wgpu::ComputePipeline,
     pub trace_bgl: wgpu::BindGroupLayout,
     pub resolve: wgpu::ComputePipeline,
     pub resolve_bgl: wgpu::BindGroupLayout,
@@ -12,20 +47,60 @@ pub(super) struct Pipelines {
 
 /// The trace kernel for a path: its `trace` function, then the shared body.
 /// The software walk sizes its stack by the depth the BVH build allows.
-pub(super) fn trace_source(path: Path) -> String {
+/// Note: WARP draws every sample black once the blue noise sampler is in the kernel (driver 10.0.26100.9818), while
+/// the same sampler alone runs right on it, so a software adapter samples with the hash only.
+pub(super) fn trace_source(path: Path, cpu: bool, extras: Extras) -> String {
     let walk = match path {
         Path::RayQuery => include_str!("../rq.wgsl").to_string(),
         Path::Software => format!("const STACK: u32 = {}u;\n{}", crate::bvh::STACK, include_str!("../sw.wgsl")),
     };
-    format!("{walk}\n{}\n{}", include_str!("../trace.wgsl"), crate::GRAPH_WGSL)
+    let mut body = TRACE.to_string();
+    if cpu {
+        body = body.replace(BLUE_DIMS, "const BLUE_DIMS = 0u;");
+    }
+    if !extras.rich {
+        body = body.replace(RICH, "const RICH = false;");
+    }
+    format!(
+        "{walk}\nconst PHOTON_BUCKETS: u32 = {}u;\nconst PHOTON_SLOTS: u32 = {}u;\nconst PHOTON_REGIONS: u32 = {}u;\n{}\n{}\n{}\n{}",
+        crate::caustics::BUCKETS,
+        crate::caustics::SLOTS,
+        crate::caustics::REGIONS,
+        body,
+        include_str!("../photon.wgsl"),
+        edges(if extras.pictures { graph_with_pictures() } else { crate::GRAPH_PLAIN_WGSL.to_string() }, extras.wear),
+        crate::FILM_WGSL
+    )
 }
 
+fn graph_with_pictures() -> String {
+    format!("{}\n{}", crate::GRAPH_WGSL, include_str!("../picture_foot.wgsl"))
+}
+
+fn edges(graph: String, on: bool) -> String {
+    if on {
+        graph
+    } else {
+        graph.replace(EDGES_ON, EDGES_OFF)
+    }
+}
+
+const TRACE: &str = include_str!("../trace.wgsl");
+const BLUE_DIMS: &str = "const BLUE_DIMS = 12u;";
+const EDGES_ON: &str = "const G_EDGES: bool = true;";
+const EDGES_OFF: &str = "const G_EDGES: bool = false;";
+const RICH: &str = "const RICH = true;";
+
 impl Pipelines {
-    pub(super) fn new(device: &wgpu::Device, path: Path) -> Pipelines {
+    pub(super) fn new(device: &wgpu::Device, path: Path, cpu: bool) -> Pipelines {
         let (uni, ro, rw) = (Kind::Uniform, Kind::Storage { write: false }, Kind::Storage { write: true });
         let e = bindings::entry;
         let trace_bgl = bindings::trace_layout(device, path);
-        let trace = pipeline(device, &trace_bgl, &trace_source(path), "tracer-trace");
+        // A software adapter compiles for a minute, once at the warm up, so its first kernel has the rough glass too.
+        let extras = Extras { rich: cpu, ..Extras::default() };
+        let src = trace_source(path, cpu, extras);
+        let trace = pipeline(device, &trace_bgl, &src, "tracer-trace");
+        let photons = pipeline_at(device, &trace_bgl, &src, "tracer-photons", "photons");
         let resolve_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[e(0, uni), e(1, ro), e(2, rw)],
@@ -37,7 +112,41 @@ impl Pipelines {
         });
         let glow_src = format!("{}\n{}", include_str!("../resolve.wgsl"), include_str!("../resolve_bloom.wgsl"));
         let glow = pipeline_at(device, &glow_bgl, &glow_src, "tracer-resolve-bloom", "main_bloom");
-        Pipelines { trace, trace_bgl, resolve, resolve_bgl, glow, glow_bgl }
+        let (fuller, built) = (vec![], Duration::ZERO);
+        Pipelines { trace, fuller, extras, built, path, cpu, photons, trace_bgl, resolve, resolve_bgl, glow, glow_bgl }
+    }
+
+    pub(super) fn trace(&self) -> &wgpu::ComputePipeline {
+        self.fuller.iter().find(|(e, _)| *e == self.extras).map_or(&self.trace, |(_, p)| p)
+    }
+
+    #[cfg(test)]
+    pub(super) fn extras(&self) -> Extras {
+        self.extras
+    }
+
+    fn run_as(&self, wanted: Extras) -> Extras {
+        Extras { rich: wanted.rich || self.cpu, ..wanted }
+    }
+
+    fn has(&self, extras: Extras) -> bool {
+        extras == self.run_as(Extras::default()) || self.fuller.iter().any(|(e, _)| *e == extras)
+    }
+
+    /// Which kernels are built, by `Extras::index`.
+    pub(super) fn ready(&self) -> [bool; KERNELS] {
+        std::array::from_fn(|i| self.has(self.run_as(Extras::at(i))))
+    }
+
+    /// Picks the kernel for a scene and builds it the first time.
+    pub(super) fn set_extras(&mut self, device: &wgpu::Device, wanted: Extras) {
+        self.extras = self.run_as(wanted);
+        if !self.has(self.extras) {
+            let started = Instant::now();
+            let src = trace_source(self.path, self.cpu, self.extras);
+            self.fuller.push((self.extras, pipeline(device, &self.trace_bgl, &src, "tracer-trace-fuller")));
+            self.built += started.elapsed();
+        }
     }
 }
 
@@ -69,6 +178,44 @@ pub(crate) fn pipeline_at(
         compilation_options: Default::default(),
         cache: None,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn a_software_adapter_kernel_leaves_the_blue_noise_out() {
+    assert!(TRACE.contains(BLUE_DIMS));
+    assert!(trace_source(Path::Software, false, Extras::default()).contains(BLUE_DIMS));
+    assert!(trace_source(Path::Software, true, RICH_ONLY).contains("const BLUE_DIMS = 0u;"));
+    assert!(!trace_source(Path::Software, true, RICH_ONLY).contains(BLUE_DIMS));
+}
+
+#[cfg(test)]
+#[test]
+fn the_plain_kernel_leaves_the_rough_glass_samples_out() {
+    assert!(trace_source(Path::Software, false, RICH_ONLY).contains(RICH));
+    assert!(trace_source(Path::Software, false, Extras::default()).contains("const RICH = false;"));
+    assert!(!trace_source(Path::Software, false, Extras::default()).contains(RICH));
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_wearing_kernel_holds_the_edge_code() {
+    for pictures in [false, true] {
+        let of = |wear| trace_source(Path::RayQuery, false, Extras { pictures, wear, rich: false });
+        let (off, on) = (of(false), of(true));
+        assert!(off.contains(EDGES_OFF) && !off.contains(EDGES_ON));
+        assert!(on.contains(EDGES_ON) && !on.contains(EDGES_OFF));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn every_kernel_has_a_place_of_its_own() {
+    for i in 0..KERNELS {
+        assert_eq!(Extras::at(i).index(), i);
+    }
+    let all = Extras { rich: true, pictures: true, wear: true };
+    assert_eq!(Extras::at(KERNELS - 1), all);
 }
 
 #[cfg(test)]
