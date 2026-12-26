@@ -371,7 +371,8 @@ impl Viewport {
                 first.update(cx, |i, cx| {
                     i.focus(window, cx);
                     i.select_all(window, cx);
-                })
+                });
+                window.dismiss_virtual_keyboard();
             });
             self.sketch_text.inputs = Some(Inputs { id, area, nums });
         }

@@ -1391,6 +1391,7 @@ impl Viewport {
             return;
         }
         let Some(drag) = self.gizmo.drag.take() else { return };
+        self.depth_let_go(cx);
         let stale = self.drag_stale(&drag);
         self.move_preview_release(!stale, cx);
         if stale {

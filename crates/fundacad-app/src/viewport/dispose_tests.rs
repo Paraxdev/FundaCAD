@@ -57,6 +57,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.nav = Some(navigate::NavDrag::new(Nav::Orbit, at, MouseButton::Right));
     v.cube_pick = Some(view_override::CubePick { side: "top", missed: true });
     v.repick = true;
+    v.touched = Some(at);
     v.material_aim = Some((0, 3));
     v.free_picks.insert("w".into(), "h".into());
     v.move_preview = Some(move_preview::MovePreview {
@@ -92,7 +93,15 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     });
     v.highlight = Some(("old".into(), 2));
     v.sketch = crate::sketch::Editor::open(&sketched(), "sketch1");
-    assert!(v.sketch.is_some());
+    let e = v.sketch.as_mut().unwrap();
+    e.set_tool(crate::sketch::Tool::Circle);
+    for (n, at) in [(1.5, 4.0), (8.0, -3.0)].into_iter().enumerate() {
+        e.hover(at.into(), 100.0);
+        if n == 0 {
+            e.click_with(at.into(), 100.0, false);
+        }
+    }
+    v.dropped = v.sketch.as_ref().and_then(|e| e.half()).map(|half| (half, sketched()));
     v.sketch_ui.picking = true;
     v.sketch_ui.armed = Some(crate::sketch::Tool::Line);
     v.sketch_project.filter = crate::sketch::project::Filter::default();
@@ -172,6 +181,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         fitted: _,
         flat_pending,
         pre_sketch,
+        dropped,
         sketch_navigated,
         unsettled,
         nav,
@@ -235,6 +245,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         carry,
         carry_on,
         right: _,
+        touched,
         _wake: _,
         _demo,
         _refused,
@@ -246,6 +257,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("select_fade", select_fade.t != 1.0),
         ("flat_pending", *flat_pending),
         ("pre_sketch", pre_sketch.is_some()),
+        ("dropped", dropped.is_some()),
         ("sketch_navigated", *sketch_navigated),
         ("unsettled", *unsettled),
         ("nav", nav.is_some()),
@@ -293,6 +305,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("blend_ask", blend_ask.is_some()),
         ("carry", carry.landing.is_some()),
         ("carry_on", carry_on.is_some()),
+        ("touched", touched.is_some()),
         ("demo", _demo.is_some()),
         ("refused", _refused.is_some()),
         ("said_timer", _said.is_some()),

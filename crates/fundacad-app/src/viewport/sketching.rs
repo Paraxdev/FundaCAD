@@ -68,7 +68,9 @@ pub(super) struct Ui {
     /// The tool to arm once the plane pick has opened a sketch.
     pub(super) armed: Option<Tool>,
     focus: Option<FocusHandle>,
-    left_down: bool,
+    pub(super) left_down: bool,
+    /// A finger just took the size box's tick or cross.
+    ticked: bool,
     /// The shapes a hovered Relations row acts on.
     lit: Vec<String>,
     /// The constraint whose glyph is under the pointer.
@@ -85,6 +87,7 @@ pub(super) struct Ui {
     /// The sketch gizmo's held handle, and the one under the pointer.
     pub(super) gizmo: Option<super::gizmo::sketch::Drag>,
     pub(super) gizmo_hover: Option<super::gizmo::Handle>,
+    pub(super) drawing: Option<super::touch::Drawing>,
 }
 
 /// A dimension as drawn this frame, its label clear of the badges and of the labels before it.
@@ -275,6 +278,9 @@ impl Viewport {
             if let Some(label) = self.sketch.as_mut().and_then(Editor::pattern_commit) {
                 self.commit_sketch(label, cx);
             }
+            if let Some(half) = self.sketch.as_ref().and_then(Editor::half) {
+                self.offer_half(half, cx);
+            }
         }
         let was_open = self.sketch.take().is_some();
         self.undo.release();
@@ -287,6 +293,51 @@ impl Viewport {
         self.sketch_ui = Ui { focus: self.sketch_ui.focus.take(), ..Default::default() };
         commands::set_mode(cx, Mode::Model);
         cx.notify();
+    }
+
+    /// Finishing drops a shape still being drawn, which on a phone is easily the only one.
+    fn offer_half(&mut self, half: sketch::half::Half, cx: &mut Context<Self>) {
+        self.dropped = self.session.as_ref().map(|s| (half.clone(), s.doc.clone()));
+        let (vp, opened) = (cx.entity().downgrade(), self.win.opened);
+        let toast = crate::overlay::Toast::info(i18n::t("sketch.leftOut")).with_action(
+            "undo",
+            i18n::t("command.undo"),
+            move |window, cx| {
+                let _ = vp.update(cx, |v, cx| {
+                    if v.win.opened != opened {
+                        return;
+                    }
+                    let open = v.sketch.as_ref().is_some_and(|e| e.feature == half.feature);
+                    if open || v.open_step(&half.feature, window, cx) {
+                        v.take_up(half.clone(), cx);
+                    }
+                });
+            },
+        );
+        cx.defer(move |cx| crate::overlay::toast(cx, toast));
+    }
+
+    fn take_up(&mut self, half: sketch::half::Half, cx: &mut Context<Self>) -> bool {
+        let taken = self.sketch.as_mut().is_some_and(|e| e.half().is_none() && e.take_up(half));
+        if taken {
+            self.dropped = None;
+            cx.notify();
+        }
+        taken
+    }
+
+    /// Undo's first step after a shape was dropped half drawn, unless something else was done since.
+    pub(super) fn undo_drop(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((half, doc)) = self.dropped.take() else { return false };
+        if self.session.as_ref().is_none_or(|s| s.doc != doc) {
+            return false;
+        }
+        match &self.sketch {
+            Some(e) if e.feature != half.feature || !e.clicks.is_empty() => return false,
+            Some(_) => {}
+            None => drop(self.open_sketch_step(&half.feature, cx)),
+        }
+        self.take_up(half, cx)
     }
 
     fn look_at_plane(&mut self, plane: &Plane, reduce: bool) {
@@ -388,6 +439,9 @@ impl Viewport {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.sketch_ui.picking {
+            if self.finger_turns(position) {
+                return true;
+            }
             if let Some(spec) = self.sketch_target(position).and_then(Target::spec) {
                 self.new_sketch(spec, cx);
             }
@@ -395,6 +449,10 @@ impl Viewport {
         }
         if self.sketch.is_none() {
             return false;
+        }
+        // The second tap of a double tap on the box, which went with the first.
+        if std::mem::take(&mut self.sketch_ui.ticked) && click_count > 1 && self.touched != Some(position) {
+            return true;
         }
         self.sketch_ui.left_down = true;
         if let Some(f) = &self.sketch_ui.focus {
@@ -411,6 +469,9 @@ impl Viewport {
             return true;
         }
         let Some(p) = self.sketch_point(position) else {
+            if self.finger_turns(position) {
+                return true;
+            }
             if let Some(e) = self.sketch.as_mut() {
                 e.pointer_pressed();
             }
@@ -492,6 +553,12 @@ impl Viewport {
                 cx.notify();
                 return true;
             }
+        }
+        if self.finger_draws(position, p, cx) {
+            return true;
+        }
+        if self.sketch.as_ref().is_some_and(|e| e.pick_at(p, tol).is_none()) && self.finger_turns(position) {
+            return true;
         }
         let mods = window.modifiers();
         self.sketch_box_arm(position, p, &mods);
@@ -584,6 +651,7 @@ impl Viewport {
         if self.set_typed(cx) {
             if let Some(label) = label {
                 self.open_dim(label);
+                self.value_tapped(cx);
             } else if let Some(id) = shape {
                 self.sketch_do(cx, |e| e.dim_one(&id));
             }
@@ -640,8 +708,12 @@ impl Viewport {
                 place::LabelEnd::Placed => {
                     self.commit_sketch_as(own.then(|| DIM_STEP.into()), i18n::t("sketch.step.placeDim"), cx);
                 }
-                place::LabelEnd::Click(key) if self.typed_key() == Some(&key) => {}
-                place::LabelEnd::Click(key) => self.open_dim(key),
+                place::LabelEnd::Click(key) => {
+                    if self.typed_key() != Some(&key) {
+                        self.open_dim(key);
+                    }
+                    self.value_tapped(cx);
+                }
                 place::LabelEnd::Unchanged => {}
             }
             cx.notify();
@@ -1016,7 +1088,7 @@ impl Viewport {
             || self.stop_pick_escape(cx)
             || self.carry_cancel(cx)
             || self.hook_escape(cx)
-            || self.sketch_escape(cx)
+            || self.sketch_escape(crate::ui::for_fingers(cx), cx)
     }
 
     fn aim_escape(&mut self, cx: &mut Context<Self>) -> bool {
@@ -1034,6 +1106,18 @@ impl Viewport {
         true
     }
 
+    /// A tap on field `i` of the sketch's value box, which types into it from then on.
+    pub fn sketch_field_tapped(&mut self, i: usize, cx: &mut Context<Self>) {
+        if let Some(e) = &mut self.sketch {
+            if let Some(b) = &mut e.point_box {
+                b.field = if i == 0 { point_entry::Field::X } else { point_entry::Field::Y };
+            } else if let Some(d) = e.dims_in.as_mut().filter(|d| i < d.fields.len()) {
+                d.focus = i;
+            }
+        }
+        self.value_tapped(cx);
+    }
+
     /// The floating value box's content while a sketch tool draws by keys, with its window spot and flip room.
     pub fn sketch_readout(&self) -> Option<(sketch::heads::Heads, Point<Pixels>, (f32, f32, f32))> {
         let e = self.sketch.as_ref()?;
@@ -1044,28 +1128,41 @@ impl Viewport {
         Some((h, at, (s.x.as_f32(), gap, self.win.bounds.origin.x.as_f32())))
     }
 
-    /// The box's tick, as Enter.
+    /// The box's tick, as Enter. With no size typed a finger's takes the shape as drawn.
     pub fn sketch_box_ok(&mut self, cx: &mut Context<Self>) {
+        let fingers = crate::ui::for_fingers(cx);
+        self.sketch_ui.ticked = fingers;
         let unit = crate::prefs::units::current().to_mm(1.);
         let mark = i18n::decimal_mark();
         self.sketch_do(cx, |e| match e.point_box.is_some() {
             true => e.point_key("enter", None, (unit, unit), mark),
+            false if fingers => e.size_ok(unit),
             false => e.dims_key("enter", None, false, unit).flatten(),
         });
     }
 
-    /// The box's cross, as Esc in the box.
+    /// The box's cross, as Esc in the box, with a notice that brings the shape back.
     pub fn sketch_box_cancel(&mut self, cx: &mut Context<Self>) {
+        self.sketch_ui.ticked = crate::ui::for_fingers(cx);
         match self.sketch.as_mut().filter(|e| e.point_box.is_some()) {
             Some(e) => {
                 e.point_box = None;
                 cx.notify();
             }
-            None => drop(self.sketch_escape(cx)),
+            None => drop(self.sketch_escape(true, cx)),
         }
     }
 
-    fn sketch_escape(&mut self, cx: &mut Context<Self>) -> bool {
+    fn sketch_escape(&mut self, offer: bool, cx: &mut Context<Self>) -> bool {
+        let half = self.sketch.as_ref().filter(|_| offer).and_then(Editor::half);
+        let took = self.sketch_peel(cx);
+        if let Some(half) = half.filter(|_| self.sketch.as_ref().is_some_and(|e| e.half().is_none())) {
+            self.offer_half(half, cx);
+        }
+        took
+    }
+
+    fn sketch_peel(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
             self.end_plane_pick();
             cx.notify();
@@ -1438,6 +1535,17 @@ impl Viewport {
                         .border_color(rgb(ACCENT))
                         .text_size(px(12.))
                         .text_color(rgb(ACCENT))
+                        // The chip follows the cursor, so a mouse draws on through it.
+                        .when(crate::ui::for_fingers(cx), |d| {
+                            d.occlude().on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|v, _, _, cx| {
+                                    cx.stop_propagation();
+                                    v.value_tapped(cx);
+                                }),
+                            )
+                        })
+                        .debug_selector(|| "sketch-entry".into())
                         .child(format!("{what} {text}|")),
                 );
             }
@@ -1911,6 +2019,10 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
 #[cfg(test)]
 #[path = "sketch_polish_tests.rs"]
 mod polish_tests;
+
+#[cfg(test)]
+#[path = "sketch_finger_tests.rs"]
+pub(super) mod finger_tests;
 
 #[cfg(test)]
 #[path = "sketch_pattern_tests.rs"]

@@ -94,6 +94,13 @@ mod env_backdrop;
 #[cfg(test)]
 #[path = "face_tools_tests.rs"]
 mod face_tools_tests;
+#[cfg(test)]
+#[path = "finger_tests.rs"]
+pub(crate) mod finger_tests;
+/// Android's finger recognizer, so tests here send what a real finger sends.
+#[cfg(test)]
+#[path = "../../../../third_party/gpui/gpui-pre-android/src/touch.rs"]
+pub(crate) mod fingers;
 mod ground;
 mod highlight;
 mod hole_spots;
@@ -201,6 +208,7 @@ pub mod thumbnail;
 #[cfg(test)]
 #[path = "tinted_tests.rs"]
 mod tinted_tests;
+mod touch;
 pub mod trace;
 mod undo;
 mod view_override;
@@ -349,7 +357,7 @@ pub(crate) struct ViewWindow {
     motion: motion::Motion,
     lowered: power::Lowered,
     renderer: Option<Renderer>,
-    bounds: Bounds<Pixels>,
+    pub(crate) bounds: Bounds<Pixels>,
     backend: Option<String>,
     /// Where the pointer last moved over the view with no button held, None once it left or pressed.
     pointer: Option<Point<Pixels>>,
@@ -371,6 +379,9 @@ pub(crate) struct ViewWindow {
     trace: trace::Host,
     /// The window's scale factor at the last paint, which sizes the traced picture.
     trace_scale: f32,
+    /// The on screen keyboard was asked for, and a tap on a value just now asked for it.
+    keyboard: bool,
+    value_tap: bool,
 }
 
 impl ViewWindow {
@@ -397,6 +408,8 @@ impl ViewWindow {
             display,
             trace: trace::Host::new(MAIN_TEXTURE + 1),
             trace_scale: 1.0,
+            keyboard: false,
+            value_tap: false,
         }
     }
 }
@@ -413,6 +426,8 @@ pub struct Viewport {
     flat_pending: bool,
     /// The way the view looked before the open sketch, and whether the view was navigated since.
     pre_sketch: Option<(f32, f32)>,
+    /// The shape last dropped half drawn, and the document then.
+    dropped: Option<(crate::sketch::half::Half, crate::tools::Doc)>,
     sketch_navigated: bool,
     /// A gesture moved the view since the last flight, so a named view first settles the target.
     unsettled: bool,
@@ -491,6 +506,8 @@ pub struct Viewport {
     carry: placing::Carry,
     carry_on: Option<carry_on::CarryOn>,
     right: context::RightPress,
+    /// Where a finger went down that drags in the view now.
+    touched: Option<Point<Pixels>>,
     _wake: Option<Task<()>>,
     _demo: Option<Task<()>>,
     _refused: Option<Task<()>>,
@@ -540,6 +557,7 @@ impl Viewport {
             fitted: false,
             flat_pending: false,
             pre_sketch: None,
+            dropped: None,
             sketch_navigated: false,
             unsettled: false,
             nav: None,
@@ -603,6 +621,7 @@ impl Viewport {
             carry: Default::default(),
             carry_on: None,
             right: Default::default(),
+            touched: None,
             _wake: None,
             _demo: None,
             _refused: None,
@@ -907,7 +926,7 @@ impl Viewport {
     #[allow(dead_code, reason = "fc2/shell grays its undo button with it")]
     pub fn can_undo(&self) -> bool {
         // Stays on in a sketch so the command reaches the line saying there is nothing left.
-        self.sketch.is_some() || self.undo.can_undo() || self.mechanism_picking()
+        self.sketch.is_some() || self.undo.can_undo() || self.mechanism_picking() || self.dropped.is_some()
     }
 
     #[allow(dead_code, reason = "fc2/shell grays its redo button with it")]
@@ -947,6 +966,9 @@ impl Viewport {
                 self.move_forget_entered();
                 self.finish(false, cx);
             }
+            return;
+        }
+        if undo && self.undo_drop(cx) {
             return;
         }
         let at_start = if undo { !self.undo.can_undo() } else { !self.undo.can_redo() };
@@ -1086,6 +1108,12 @@ impl Viewport {
                     self.build_settled(mesh.revision, mesh.computed_all);
                     self.issues = issues::of_result(&mesh.result);
                     self.name_missing_plugins(cx);
+                    if let Some(id) = self.depth_pending(mesh.revision) {
+                        if let Some(i) = self.issues.iter().find(|i| i.feature_id == id && !i.warning) {
+                            self.depth_hush(mesh.revision, i.message.clone());
+                        }
+                        self.issues.retain(|i| i.feature_id != id);
+                    }
                     latest = Some(mesh);
                 }
                 Event::Failed { message, feature_id, revision } => {
@@ -1096,11 +1124,15 @@ impl Viewport {
                     self.reach = self.reach.take().and_then(|mut r| r.failed(revision).then_some(r));
                     self.carry.landing = None;
                     self.blend_reply(revision, None, cx);
-                    log::warn!("{message}");
-                    if let Some(id) = &feature_id {
-                        issues::failed(&mut self.issues, id, &message);
+                    if feature_id.is_none() || feature_id != self.depth_pending(revision) {
+                        log::warn!("{message}");
+                        if let Some(id) = &feature_id {
+                            issues::failed(&mut self.issues, id, &message);
+                        }
+                        self.message = Some(message.clone());
+                    } else {
+                        self.depth_hush(revision, message.clone());
                     }
-                    self.message = Some(message.clone());
                     self.push_refused(revision, message, cx);
                 }
                 Event::WorkerRestarted { cause, .. } => {
@@ -1779,13 +1811,23 @@ impl Viewport {
         if let Some((at, mods)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
             if !self.edge_drag_move(at, event.position, mods, cx) && Self::dragged(at, event.position) {
                 self.picking.pressed = None;
+                let orbits = self.touched == Some(at) && !self.sketch_locked();
+                if orbits && self.area_allowed() && !crate::prefs::direct_edit::face_drag() {
+                    self.touch_orbit(at, event, cx);
+                    return;
+                }
                 self.press(at, mods.shift, cx);
-                if self.area_allowed() {
+                if orbits && self.area_allowed() {
+                    self.touch_orbit(at, event, cx);
+                } else if self.area_allowed() {
                     self.area_begin(at, mods);
                     self.area_to(event.position, cx);
                 } else {
                     self.push_to(event.position, event.modifiers.shift, cx);
                     self.blend_to(event.position, event.modifiers.shift, cx);
+                    if orbits && self.push.is_none() && !self.blend_held() {
+                        self.touch_orbit(at, event, cx);
+                    }
                 }
             }
         } else if self.picking.area.is_some() {
@@ -1818,13 +1860,15 @@ impl Viewport {
             return;
         }
         let nav = crate::prefs::navigation::current();
-        let touchpad = nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control);
+        // Two fingers on the screen pan and three orbit, whatever the wheel and the touchpad are set to.
+        let fingers = event.source == ScrollSource::Touch;
+        let touchpad = fingers || nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control);
         let line = if touchpad { px(20.) } else { px(motion::WHEEL_LINE_PX) };
         let delta = event.delta.pixel_delta(line);
         if touchpad {
             let d = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
             let height = self.win.bounds.size.height.as_f32();
-            if nav.pans(event.modifiers.shift) {
+            if if fingers { !event.modifiers.shift } else { nav.pans(event.modifiers.shift) } {
                 let (at, size) = (self.local(event.position), self.view_size());
                 let fresh = (!self.win.motion.scroll_held(&self.win.camera)).then(|| self.pan_grab(event.position));
                 self.win.motion.scroll_pan(&self.win.camera, at, d, size, fresh);
@@ -1860,6 +1904,7 @@ impl Render for Viewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
         self.sync_sketch_chrome(cx);
+        self.sync_touch_keyboard(window);
         if self.section_watch() {
             let id = cx.entity_id();
             cx.defer(move |cx| cx.notify(id));
@@ -2010,6 +2055,11 @@ impl Render for Viewport {
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
                     this.hurry_build();
+                    if this.nav.as_ref().is_some_and(|d| d.button == MouseButton::Left) {
+                        this.nav_release(MouseButton::Left);
+                        display::set_orbiting(this.orbiting());
+                        cx.notify();
+                    }
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.key_aim_release(e.position, cx);
                     this.point_pick_up_out();
@@ -2157,6 +2207,7 @@ impl Render for Viewport {
                                 log::info!("slow paint {:.0} ms", began.elapsed().as_secs_f64() * 1000.0);
                             }
                         });
+                        touch::claim(entity.clone(), hitbox.clone(), window);
                         if entity.read(cx).stress_drag_held() {
                             stress_overlay::capture_drag(entity.clone(), hitbox, window);
                         }

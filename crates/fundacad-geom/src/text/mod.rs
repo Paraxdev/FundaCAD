@@ -2,6 +2,10 @@
 //! `kern` pairs, lines centred, the block aligned on its ink box), each segment an exact line or Bezier edge.
 
 pub mod fonts;
+mod union;
+#[cfg(test)]
+#[path = "union_tests.rs"]
+mod union_tests;
 
 use opencascade::primitives::Shape;
 use opencascade_sys::sketch_ops as ffi;
@@ -375,6 +379,7 @@ pub fn glyphs(spec: &TextSpec, path: Option<&TextPath<'_>>) -> Vec<Glyph> {
     let Some(mut out) = with_face(lib, spec, |face, synth| lay_out(face, &text, spec.size, synth)) else {
         return Vec::new();
     };
+    out = out.into_iter().map(union::joined).collect();
     let Some(b) = bbox_of(&out) else {
         return Vec::new();
     };
@@ -450,7 +455,7 @@ fn inside(poly: &[P], p: P) -> bool {
 }
 
 /// `(boundary, holes)`: a contour is a hole of the smallest face-bounding contour around it winding the
-/// other way, so TrueType and CFF windings work and overlapping variable font outlines stay separate faces.
+/// other way, so TrueType and CFF windings work.
 pub fn faces_of(g: &Glyph) -> Vec<(usize, Vec<usize>)> {
     let polys: Vec<Vec<P>> = g.contours.iter().map(|c| c.polygon(12)).collect();
     let areas: Vec<f64> = polys.iter().map(|p| signed_area(p)).collect();

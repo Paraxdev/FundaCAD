@@ -32,7 +32,6 @@ fundacad-tracer = { path = "../fundacad-tracer" }
 fundacad-sketch = { path = "../fundacad-sketch" }
 serde = { version = "1", features = ["derive"] }
 dirs = "6"
-rfd = "0.17"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 rust-embed = "8.14"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "hdr", "exr"] }
@@ -48,9 +47,6 @@ httpdate = "1"
 getrandom = "0.3"
 # The live document's client side of the engine socket fundacad-mcp also dials.
 tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
-# The 3D mouse, read off the UI thread. The native backends need no C toolchain or libudev headers.
-hidapi = { version = "2.6", default-features = false, features = ["windows-native", "linux-native-basic-udev"] }
 # Game controllers, off the UI thread. On Linux it links libudev, so the build needs libudev-dev.
 gilrs = "0.11"
 # .fplugin packages: a zip, its digest and an optional ed25519 signature.
@@ -79,6 +75,16 @@ shot = ["gpui/test-support", "gpui_macos/test-support", "gpui_windows/test-suppo
 dev-plugins = []
 # One executable that is the app, `--engine --stdio` (or `--ws`) and `--mcp`. It links OpenCASCADE, so dev builds leave it off.
 portable = ["dep:fundacad-engine", "dep:fundacad-geom", "dep:fundacad-mcp"]
+
+# Android has none of these, src/files/dialog.rs and the plugins' own files stand in.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd = "0.17"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+# The 3D mouse, read off the UI thread. The native backends need no C toolchain or libudev headers.
+hidapi = { version = "2.6", default-features = false, features = ["windows-native", "linux-native-basic-udev"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+gpui_android = { package = "gpui-pre-android", path = "../../third_party/gpui/gpui-pre-android" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fundacad-spnav = { path = "../fundacad-spnav" }

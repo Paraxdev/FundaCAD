@@ -56,8 +56,16 @@ pub fn library() -> &'static Library {
     LIBRARY.get_or_init(|| {
         let mut db = fontdb::Database::new();
         db.load_system_fonts();
+        // fontdb knows no font folder on Android.
+        #[cfg(target_os = "android")]
+        db.load_fonts_dir("/system/fonts");
         Library::build(db)
     })
+}
+
+/// Draws with these fonts instead of the system's, false once those were read.
+pub fn use_library(lib: Library) -> bool {
+    LIBRARY.set(lib).is_ok()
 }
 
 const ALIASES: &[(&str, &str)] = &[
@@ -75,6 +83,13 @@ const ALIASES: &[(&str, &str)] = &[
     ("liberation sans", "arial"),
     ("liberation serif", "times new roman"),
     ("liberation mono", "courier new"),
+    // What every Android device carries. Last, so a shipped or installed match of the real name wins.
+    #[cfg(target_os = "android")]
+    ("arial", "roboto"),
+    #[cfg(target_os = "android")]
+    ("times new roman", "noto serif"),
+    #[cfg(target_os = "android")]
+    ("courier new", "droid sans mono"),
 ];
 
 impl Library {
@@ -120,6 +135,10 @@ impl Library {
         if slot.is_none() {
             *slot = Some(face);
         }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.fonts.is_empty()
     }
 
     /// Sorted and deduplicated.

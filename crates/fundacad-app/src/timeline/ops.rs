@@ -58,9 +58,13 @@ pub fn delete(doc: &mut Map<String, Value>, gone: &[String]) -> Result<(), Strin
     if let (Some(r), Some(n)) = (doc.get("rollback").and_then(Value::as_u64), before_marker) {
         set_rollback(doc, r as usize - n);
     }
-    let suppressed = listed(doc, "suppressed").into_iter().filter(|id| !gone.contains(id)).collect();
-    put_list(doc, "suppressed", suppressed);
-    if let Some(notes) = doc.get_mut(NOTES).and_then(Value::as_object_mut) {
+    let mut suppressed = listed(doc, "suppressed");
+    if suppressed.iter().any(|id| gone.contains(id)) {
+        suppressed.retain(|id| !gone.contains(id));
+        put_list(doc, "suppressed", suppressed);
+    }
+    let noted = |notes: &&mut Map<String, Value>| gone.iter().any(|id| notes.contains_key(id));
+    if let Some(notes) = doc.get_mut(NOTES).and_then(Value::as_object_mut).filter(noted) {
         notes.retain(|id, _| !gone.contains(id));
         if notes.is_empty() {
             doc.remove(NOTES);

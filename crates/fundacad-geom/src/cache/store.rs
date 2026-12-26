@@ -59,10 +59,10 @@ pub struct Stats {
 }
 
 pub fn default_root() -> PathBuf {
-    let base = std::env::var_os("XDG_CACHE_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
-        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
-        PathBuf::from(home).join(".cache")
-    });
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::home_dir().join(".cache"));
     // Apart from the Python engine's `geom`: its SQLite eviction reclaims every blob
     // no row of its own references, which would be all of these.
     base.join("fundacad").join("engine-geom")

@@ -521,7 +521,7 @@ pub fn memory_limit_under(cap: u64) -> u64 {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn available_memory() -> Option<u64> {
     let info = std::fs::read_to_string("/proc/meminfo").ok()?;
     let line = info.lines().find(|l| l.starts_with("MemAvailable:"))?;
@@ -529,7 +529,7 @@ fn available_memory() -> Option<u64> {
     Some(kb * 1024)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn available_memory() -> Option<u64> {
     None
 }

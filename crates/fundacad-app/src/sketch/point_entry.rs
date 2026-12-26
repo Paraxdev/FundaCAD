@@ -339,6 +339,37 @@ impl super::Editor {
         }
     }
 
+    /// The size box's tick: the typed size, else the shape as it is drawn. On a chain's last point it ends the chain.
+    pub fn size_ok(&mut self, length_unit: f64) -> Option<String> {
+        if let Some(done) = self.dims_key("enter", None, false, length_unit) {
+            return done;
+        }
+        let (last, at) = (self.clicks.last()?.p, self.cursor.as_ref()?.p);
+        if self.chain_going() && last.distance(at) < super::draw::SMALLEST {
+            self.clicks.clear();
+            self.dims_in = None;
+            return None;
+        }
+        self.place_shown()
+    }
+
+    /// Whether the point in flight is the end of a line drawn before it.
+    pub fn chain_going(&self) -> bool {
+        self.tool == Tool::Line && self.clicks.first().is_some_and(|c| c.p.distance(self.chain_start) > 1e-3)
+    }
+
+    /// Takes the next point where the shape in flight is shown to end, with the snap it is shown on.
+    pub fn place_shown(&mut self) -> Option<String> {
+        if let Some(p) = self.dims_end() {
+            return self.place_typed(p);
+        }
+        let at = self.cursor.clone()?;
+        let p = at.p;
+        let r = self.click_at(at, p, super::snap::PIXEL_TOL / self.pick_tol, false);
+        self.track_dims();
+        r
+    }
+
     /// Places a typed point as a click there, with no snapping to what is near it.
     pub fn place_typed(&mut self, p: DVec2) -> Option<String> {
         let at = super::snap::Snap::free(p);

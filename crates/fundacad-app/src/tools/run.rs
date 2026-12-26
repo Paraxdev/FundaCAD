@@ -34,6 +34,10 @@ pub struct Run {
     pub told: std::cell::Cell<bool>,
     /// The selection the tool was started on, which Cancel puts back. Runtime only, never saved.
     pub lent: Vec<Pick>,
+    /// A drag or OK left the depth at zero, so the step's error is no longer held back.
+    pub let_go: bool,
+    /// The error held back while the step had no depth yet, and the build it came from.
+    pub hushed: Option<(u64, String)>,
     /// The user's rollback marker while arming rolls the build back, put back when it disarms.
     held: Option<Option<Value>>,
     /// The user's rollback marker while the blend handle sits on the origin and the build stops before the blend.
@@ -88,6 +92,8 @@ impl Run {
             ambient: false,
             told: Default::default(),
             lent: Vec::new(),
+            let_go: false,
+            hushed: None,
             held: None,
             origin: None,
             offered: None,

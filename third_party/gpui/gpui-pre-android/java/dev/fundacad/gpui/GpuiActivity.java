@@ -1,0 +1,249 @@
+package dev.fundacad.gpui;
+
+import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.text.InputType;
+import android.util.Log;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.FrameLayout;
+import java.io.File;
+
+/** The window GPUI draws in: full screen, with the keyboard, the file picker and links it cannot reach natively. */
+public class GpuiActivity extends NativeActivity {
+    static final String TAG = "gpui";
+    private static final int COMMIT = 0, COMPOSE = 1, SETTLE = 2, DELETE = 3;
+
+    static native void onText(int kind, String text, int before, int after);
+
+    static native void onKeyboard(int bottom);
+
+    static native void onFiles(int request, String paths);
+
+    private Keyboard keyboard;
+    private Documents documents;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        // The native main loop runs on a thread Rust starts, whose 2 MB of stack is a quarter of a desktop's.
+        try {
+            Os.setenv("RUST_MIN_STACK", "8388608", true);
+        } catch (ErrnoException e) {
+            Log.w(TAG, e);
+        }
+        // NativeActivity opens the library itself, which does not let Java find the native methods above.
+        System.loadLibrary(libraryName());
+        documents = new Documents(this);
+        super.onCreate(state);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        keyboard = new Keyboard(this);
+        addContentView(keyboard, new FrameLayout.LayoutParams(1, 1));
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
+            onKeyboard(keyboardHeight(insets));
+            return view.onApplyWindowInsets(insets);
+        });
+        fullScreen();
+    }
+
+    private String libraryName() {
+        try {
+            ActivityInfo info =
+                    getPackageManager().getActivityInfo(getComponentName(), PackageManager.GET_META_DATA);
+            return info.metaData.getString(META_DATA_LIB_NAME);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static int keyboardHeight(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return insets.isVisible(WindowInsets.Type.ime()) ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
+        }
+        Insets all = insets.getSystemWindowInsets();
+        return all.bottom > insets.getStableInsetBottom() ? all.bottom : 0;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void fullScreen() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController bars = getWindow().getInsetsController();
+            if (bars != null) {
+                bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                bars.hide(WindowInsets.Type.systemBars());
+            }
+            return;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) {
+            fullScreen();
+        }
+    }
+
+    /** Back sends the app to the background. Closing it here would drop unsaved work. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        moveTaskToBack(true);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        documents.answered(request, result == RESULT_OK ? data : null);
+    }
+
+    public void showKeyboard() {
+        runOnUiThread(() -> {
+            keyboard.requestFocus();
+            manager().showSoftInput(keyboard, 0);
+        });
+    }
+
+    public void hideKeyboard() {
+        runOnUiThread(() -> manager().hideSoftInputFromWindow(keyboard.getWindowToken(), 0));
+    }
+
+    private InputMethodManager manager() {
+        return (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+    }
+
+    public void openUrl(String url) {
+        start(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+    }
+
+    public void pickFiles(int request, boolean many) {
+        runOnUiThread(() -> documents.pick(request, many));
+    }
+
+    public void createFile(int request, String name) {
+        runOnUiThread(() -> documents.create(request, name));
+    }
+
+    public void shareFile(String path) {
+        File file = new File(path);
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("application/octet-stream");
+        send.putExtra(Intent.EXTRA_STREAM, SharedFiles.uri(this, file));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(android.content.ClipData.newRawUri(file.getName(), SharedFiles.uri(this, file)));
+        start(Intent.createChooser(send, file.getName()));
+    }
+
+    private void start(Intent intent) {
+        runOnUiThread(() -> {
+            try {
+                startActivity(intent);
+            } catch (ActivityNotFoundException e) {
+                Log.w(TAG, "nothing opens " + intent.getAction());
+            }
+        });
+    }
+
+    /** Takes the keyboard's focus, since the surface GPUI draws on is no text field to the system. */
+    private static final class Keyboard extends View {
+        Keyboard(Context context) {
+            super(context);
+            setFocusable(true);
+            setFocusableInTouchMode(true);
+        }
+
+        @Override
+        public boolean onCheckIsTextEditor() {
+            return true;
+        }
+
+        @Override
+        public InputConnection onCreateInputConnection(EditorInfo info) {
+            info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+            info.imeOptions = EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_FULLSCREEN
+                    | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+            return new Connection(this);
+        }
+    }
+
+    private static final class Connection extends BaseInputConnection {
+        Connection(View view) {
+            super(view, false);
+        }
+
+        @Override
+        public boolean commitText(CharSequence text, int cursor) {
+            onText(COMMIT, text.toString(), 0, 0);
+            return true;
+        }
+
+        @Override
+        public boolean setComposingText(CharSequence text, int cursor) {
+            onText(COMPOSE, text.toString(), 0, 0);
+            return true;
+        }
+
+        @Override
+        public boolean finishComposingText() {
+            onText(SETTLE, null, 0, 0);
+            return true;
+        }
+
+        @Override
+        public boolean deleteSurroundingText(int before, int after) {
+            onText(DELETE, null, before, after);
+            return true;
+        }
+
+        @Override
+        public boolean performEditorAction(int action) {
+            onText(COMMIT, "\n", 0, 0);
+            return true;
+        }
+
+        @Override
+        public boolean sendKeyEvent(KeyEvent event) {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) {
+                return true;
+            }
+            switch (event.getKeyCode()) {
+                case KeyEvent.KEYCODE_DEL:
+                    onText(DELETE, null, 1, 0);
+                    return true;
+                case KeyEvent.KEYCODE_FORWARD_DEL:
+                    onText(DELETE, null, 0, 1);
+                    return true;
+                case KeyEvent.KEYCODE_ENTER:
+                    onText(COMMIT, "\n", 0, 0);
+                    return true;
+                default:
+                    int typed = event.getUnicodeChar();
+                    if (typed != 0) {
+                        onText(COMMIT, new String(Character.toChars(typed)), 0, 0);
+                    }
+                    return true;
+            }
+        }
+    }
+}
