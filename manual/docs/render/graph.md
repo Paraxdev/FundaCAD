@@ -84,10 +84,10 @@ The picture is kept inside the .funda file and in an exported material library. 
 
 Every pattern and the Picture node has a Position input. Unplugged, the pattern is drawn at the point of the surface. A wire says where to read it instead.
 
-- Position gives that point in mm. World counts from the model's origin, Body from the middle of the body.
-- Move, turn, scale places the pattern: it is moved, turned around X, Y and Z, and enlarged.
-- Surface direction gives the way the surface faces, and the way to the viewer.
-- Vector math adds, scales, turns and measures vectors. Split and Combine take one apart into X, Y and Z and put it back together. A direction of zero length counts as Z.
+1. Position gives that point in mm. World counts from the model's origin, Body from the middle of the body.
+2. Move, turn, scale places the pattern: it is moved, turned around X, Y and Z, and enlarged.
+3. Surface direction gives the way the surface faces, and the way to the viewer.
+4. Vector math adds, scales, turns and measures vectors. Split and Combine take one apart into X, Y and Z and put it back together. A direction of zero length counts as Z.
 
 To bend a wave into marble:
 
