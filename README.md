@@ -41,8 +41,11 @@ change the day it lands. It is the bleeding edge and can be broken.
 
 ## Code signing policy
 
+**Note: this policy is published ahead of time. FundaCAD has not been accepted by SignPath Foundation yet, so current
+builds are not signed.**
+
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/). Signing is still being set up, current builds are not signed yet.
+[SignPath Foundation](https://signpath.org/).
 [Code signing policy](https://fundacad.dev/code-signing/), [privacy policy](https://fundacad.dev/privacy/).
 
 ## Build from source

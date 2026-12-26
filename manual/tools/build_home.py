@@ -27,7 +27,8 @@ DISCORD_URL = "https://discord.gg/Hu86UjRwMD"
 DOCS = "beta/"
 SIGNING_CREDIT = ('Free code signing provided by <a href="https://about.signpath.io/">SignPath.io</a>, '
                   'certificate by <a href="https://signpath.org/">SignPath Foundation</a>')
-SIGNING_STATE = "Signing is still being set up, current builds are not signed yet."
+SIGNING_STATE = ("Note: this policy is published ahead of time. FundaCAD has not been accepted by SignPath Foundation "
+                 "yet, so current builds are not signed.")
 FC2_TAG = "v2-experimental"
 FC1_TAG = "v1.0.739"
 POST_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})-([a-z0-9-]+)\.md$")
@@ -310,7 +311,8 @@ def download_page() -> str:
 </details>
 <div class="fc-prose fc-rise" style="--i:5">
 <h2>Code signing policy</h2>
-<p>{SIGNING_CREDIT}. {SIGNING_STATE} <a href="../code-signing/">Who reviews and approves releases</a>, <a href="../privacy/">privacy policy</a>.</p>
+<p><strong>{SIGNING_STATE}</strong></p>
+<p>{SIGNING_CREDIT}. <a href="../code-signing/">Who reviews and approves releases</a>, <a href="../privacy/">privacy policy</a>.</p>
 </div>
 <p class="fc-more fc-rise" style="--i:6"><a href="../{DOCS}start/install/">How to install</a><a href="{releases}">All releases</a></p>
 </section>"""
@@ -326,8 +328,8 @@ def text_page(title: str, prose: str) -> str:
 def code_signing_page() -> str:
     owner = '<a href="https://github.com/Paraxdev">Paraxdev</a>'
     return text_page("Code signing policy", f"""
+<p><strong>{SIGNING_STATE}</strong></p>
 <p>{SIGNING_CREDIT}.</p>
-<p>{SIGNING_STATE}</p>
 <p>Signed files are built by GitHub Actions from the source and build scripts in the <a href="{REPO_URL}">FundaCAD repository</a>. Every release is approved by hand before it is signed.</p>
 <h2>Team</h2>
 <ol>
