@@ -90,6 +90,18 @@ fn g_laid(at: vec2f, k: vec4f, s: vec4f) -> vec3f {
   let high = select(1.0, mix(0.35, 1.0, rise), s.y > 1e-3) * (1.0 - gap);
   return vec3f(mix(t.area, high, shown), mix(0.5, g_rand(vec3f(t.id, 11.0)).x, shown), mix(1.0 - t.area, gap, shown));
 }
+// One side of the box the tiles are laid on from. Note: FXC fails on a loop over the sides ("no storage type for block
+// output"), so g_tiles names all three.
+fn g_tiles_side(p: vec3f, n: vec3f, i: u32, weight: f32, k: vec4f, s: vec4f) -> vec3f {
+  if (weight <= 0.0) {
+    return vec3f(0.0);
+  }
+  var at = vec2f(p.x, p.y / G_SQUARE.x);
+  if (!g_flat) {
+    at = g_side(p, i, dot(n, g_unit(i)) < 0.0).at;
+  }
+  return weight * g_laid(at, k, s);
+}
 // The tiles on from six sides, blended as the Picture node's box is.
 fn g_tiles(p: vec3f, n: vec3f, k: vec4f, s: vec4f) -> vec4f {
   var w = abs(n) * vec3f(1.0, 1.0002, 1.0004);
@@ -98,18 +110,7 @@ fn g_tiles(p: vec3f, n: vec3f, k: vec4f, s: vec4f) -> vec4f {
     w = vec3f(1.0, 0.0, 0.0);
   }
   w /= w.x + w.y + w.z;
-  let sides = select(3u, 1u, w.x >= 1.0);
-  var sum = vec3f(0.0);
-  for (var i = 0u; i < sides; i++) {
-    if (w[i] <= 0.0) {
-      continue;
-    }
-    var at = vec2f(p.x, p.y / G_SQUARE.x);
-    if (!g_flat) {
-      at = g_side(p, i, dot(n, g_unit(i)) < 0.0).at;
-    }
-    sum += w[i] * g_laid(at, k, s);
-  }
+  let sum = g_tiles_side(p, n, 0u, w.x, k, s) + g_tiles_side(p, n, 1u, w.y, k, s) + g_tiles_side(p, n, 2u, w.z, k, s);
   return vec4f(sum, 1.0);
 }
 // The random number of the nearest cell, or with `round` set how far its edge is, the corners rounded.

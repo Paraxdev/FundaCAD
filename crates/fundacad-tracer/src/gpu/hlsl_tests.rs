@@ -115,3 +115,9 @@ fn the_half_float_denoise_writes_hlsl() {
     let out = to_hlsl(&crate::funda::source(true), hlsl::ShaderModel::V6_2);
     assert!(out.contains("half4") || out.contains("float16_t4") || out.contains("vector<half, 4>"), "no half floats");
 }
+
+/// Note: the previews compile without optimizing in a debug build, and FXC fails on some code either way.
+#[test]
+fn the_node_preview_compiles_for_dx12_fxc() {
+    fxc_compiles(&to_hlsl(&crate::graph_preview::shader_source(), hlsl::ShaderModel::V5_1), "main", "preview");
+}
