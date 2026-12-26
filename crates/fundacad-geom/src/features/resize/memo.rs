@@ -71,6 +71,9 @@ fn remembered<K, T: Clone>(
         return v;
     }
     let v = make();
+    if crate::cancel::requested() {
+        return v;
+    }
     memo.with(|m| {
         let mut m = m.borrow_mut();
         if m.len() >= KEEP {

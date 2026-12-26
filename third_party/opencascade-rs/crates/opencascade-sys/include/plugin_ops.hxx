@@ -411,8 +411,7 @@ inline PoShape po_boolean(int kind, const TopoDS_Shape &base, const TopoDS_Shape
     if (kind == 2) {
       TopoDS_Iterator it(tools);
       if (!it.More()) return po_null();
-      BRepAlgoAPI_Common op(base, it.Value());
-      op.Build();
+      BRepAlgoAPI_Common op(base, it.Value(), fc_range());
       if (!op.IsDone()) return po_null();
       out = op.Shape();
     } else {
@@ -427,7 +426,7 @@ inline PoShape po_boolean(int kind, const TopoDS_Shape &base, const TopoDS_Shape
       op->SetArguments(args);
       op->SetTools(tl);
       op->SetRunParallel(true);
-      op->Build();
+      op->Build(fc_range());
       if (!op->IsDone()) return po_null();
       out = op->Shape();
     }
@@ -720,13 +719,13 @@ inline PoShape po_helical_sweep(const TopoDS_Shape &profile, double ox, double o
         if (ex.Current().IsSame(outer)) continue;
         TopoDS_Shape hole = swept(TopoDS::Wire(ex.Current()));
         if (hole.IsNull()) return po_null();
-        BRepAlgoAPI_Cut cut(solid, hole);
+        BRepAlgoAPI_Cut cut(solid, hole, fc_range());
         solid = bo_unwrap(bo_unify(cut.Shape()));
       }
       if (out.IsNull()) {
         out = solid;
       } else {
-        BRepAlgoAPI_Fuse fuse(out, solid);
+        BRepAlgoAPI_Fuse fuse(out, solid, fc_range());
         out = bo_unwrap(bo_unify(fuse.Shape()));
       }
     }

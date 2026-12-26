@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn main() {
     if let Ok(script) = std::env::var("FC_FAKE_SCRIPT") {
@@ -51,6 +51,8 @@ fn main() {
             "a_request_pauses_the_size_search_and_an_edit_drops_it",
             a_request_pauses_the_size_search_and_an_edit_drops_it,
         ),
+        ("a_build_that_runs_too_long_gives_way_to_a_newer_edit", a_build_that_runs_too_long_gives_way_to_a_newer_edit),
+        ("a_drag_does_not_stop_the_build_sent_in_place", a_drag_does_not_stop_the_build_sent_in_place),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut ran = 0;
@@ -801,6 +803,47 @@ fn the_size_that_fits_comes_once_the_edits_rest() {
     std::thread::sleep(Duration::from_millis(400));
     assert!(f.rx.try_recv().is_err(), "the search an edit dropped never answers");
     assert_eq!((f.sent().len(), cancels(&f).len()), (3, 0));
+}
+
+fn a_build_that_runs_too_long_gives_way_to_a_newer_edit() {
+    let f = fake("ok,ok,hold,ok,hold,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.mesh();
+    let mut revision = 2;
+    for stopped in 1..=2 {
+        f.grow();
+        f.wait_sent(1 + 2 * stopped);
+        let began = Instant::now();
+        std::thread::sleep(Duration::from_millis(700 * (stopped as u64 - 1)));
+        assert_eq!(cancels(&f).len(), stopped - 1, "nothing newer waits for it");
+        f.grow();
+        revision += 2;
+        assert_eq!(f.mesh().revision, revision);
+        let took = began.elapsed();
+        assert!(took > Duration::from_millis(450) && took < Duration::from_millis(950), "{took:?}");
+        assert_eq!(cancels(&f).len(), stopped);
+    }
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn a_drag_does_not_stop_the_build_sent_in_place() {
+    let f = fake("ok,hold,hold,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.wait_sent(2);
+    f.grow();
+    f.wait_sent(3);
+    for _ in 0..30 {
+        f.grow();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!((cancels(&f).len(), f.sent().len()), (1, 3), "it runs on while edits keep coming");
+    assert_eq!(f.mesh().revision, 33, "once they rest the last one goes");
+    assert_eq!((cancels(&f).len(), f.sent()[3]), (2, (33, None, true, true)));
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
 }
 
 fn a_request_pauses_the_size_search_and_an_edit_drops_it() {

@@ -7,6 +7,7 @@ mod isolated;
 mod body_names;
 mod boolean_missing_tools;
 mod builder_parity;
+mod cancelled_build;
 mod duplicate_ids;
 mod error_detail;
 mod face_owner_after_move;

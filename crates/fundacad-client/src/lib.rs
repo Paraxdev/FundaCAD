@@ -34,6 +34,8 @@ const HEALTHY_AFTER: Duration = Duration::from_secs(30);
 /// What stopping a stale rebuild and sending the newest costs over letting it finish: the cancel's round trip and
 /// the document sent whole.
 const SUPERSEDE_COST: Duration = Duration::from_millis(4);
+/// A rebuild that runs at least this long, and twice as long as they take lately, gives way to a newer edit.
+const OVERRUN_FLOOR: Duration = Duration::from_millis(500);
 /// How long the document rests before a draft is meshed in full, past the steps of a drag.
 const REFINE_AFTER: Duration = Duration::from_millis(250);
 
@@ -153,7 +155,9 @@ pub(crate) enum Input {
 /// as soon as the worker is free and never queues up stale ones. A rebuild whose edit came to an idle worker and that
 /// a newer edit overtakes while most of its expected time is still ahead is cancelled and the newest sent in its
 /// place. A rebuild carrying edits that waited runs on, so a steady drag keeps its mesh rate; [`Client::hurry`] lifts
-/// that for the edit that ends a drag. A heavy body comes as a draft first, and in full once no edit came for
+/// that for the edit that ends a drag. Any rebuild gives way once it runs far longer than they usually take, but the
+/// one sent in its place only when the edits rested, and each one stopped that way doubles the time the next gets, so
+/// one always finishes. A heavy body comes as a draft first, and in full once no edit came for
 /// [`REFINE_AFTER`]; the next edit cancels that. A worker that dies is restarted and the rebuild it was on is sent again,
 /// once.
 ///
@@ -215,6 +219,8 @@ impl Client {
             next_id: 0,
             requests: HashMap::new(),
             build_time: None,
+            overran: Duration::ZERO,
+            changed_at: Instant::now(),
             superseding: false,
             hurry: false,
             lone: false,
@@ -420,6 +426,10 @@ struct Driver {
     requests: HashMap<String, Sender<Answer>>,
     /// How long a rebuild has taken lately, from send to the last frame.
     build_time: Option<Duration>,
+    /// How long rebuilds ran that were stopped for running too long, since one last finished.
+    overran: Duration,
+    /// When the document last changed.
+    changed_at: Instant,
     /// The last rebuild sent was cancelled for a newer edit.
     superseding: bool,
     /// [`Client::hurry`] asked since the last rebuild was sent.
@@ -435,7 +445,14 @@ struct Driver {
 impl Driver {
     fn run(&mut self, rx: Receiver<Input>) {
         loop {
-            let input = match self.restart_at.into_iter().chain(self.refine_at).chain(self.fit_at).min() {
+            let input = match self
+                .restart_at
+                .into_iter()
+                .chain(self.refine_at)
+                .chain(self.fit_at)
+                .chain(self.overrun_at())
+                .min()
+            {
                 Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                     Ok(i) => i,
                     Err(RecvTimeoutError::Timeout) => {
@@ -507,6 +524,7 @@ impl Driver {
 
     fn wanted(&mut self) {
         self.dirty = true;
+        self.changed_at = Instant::now();
         if self.edit_at.is_none() {
             self.lone = self.flight.is_none();
         }
@@ -526,6 +544,7 @@ impl Driver {
                 self.fresh = false;
                 self.superseding = false;
                 self.build_time = None;
+                self.overran = Duration::ZERO;
                 self.wanted();
                 let _ = reply.send(self.revision);
             }
@@ -843,21 +862,33 @@ impl Driver {
         }
     }
 
+    /// When the rebuild in flight has run too long for the edit waiting. A computeAll would start from nothing again,
+    /// so it runs on.
+    fn overrun_at(&self) -> Option<Instant> {
+        let f = self.flight.as_ref().filter(|_| self.dirty && self.worker.is_some())?;
+        if f.stopped.is_some() || f.superseded || f.answering || f.refine || f.fresh {
+            return None;
+        }
+        let limit = OVERRUN_FLOOR.max(self.build_time.unwrap_or_default().max(self.overran) * 2);
+        let at = f.sent_at + limit;
+        Some(if f.replaces && !self.hurry { at.max(self.changed_at + REFINE_AFTER) } else { at })
+    }
+
     /// Cancels the rebuild in flight for the edit waiting, see [`Client`]. The cancelled reply sends the newest
     /// whole, since the worker may or may not have taken the cancelled delta.
     fn supersede(&mut self) {
+        let overrun = self.overrun_at().is_some_and(|t| t <= Instant::now());
         let (Some(worker), Some(f)) = (self.worker.as_mut(), self.flight.as_mut()) else { return };
         if f.stopped.is_some() || f.superseded || f.answering {
             return;
         }
-        if !f.refine {
-            let Some(build) = self.build_time else { return };
-            if !self.hurry && (f.replaces || !f.lone) {
-                return;
-            }
-            if f.sent_at.elapsed() + SUPERSEDE_COST >= build.saturating_sub(SUPERSEDE_COST) {
-                return;
-            }
+        let ran = f.sent_at.elapsed();
+        let young = (self.hurry || (!f.replaces && f.lone))
+            && self.build_time.is_some_and(|b| ran + SUPERSEDE_COST < b.saturating_sub(SUPERSEDE_COST));
+        if overrun {
+            self.overran = ran;
+        } else if !f.refine && !young {
+            return;
         }
         f.superseded = true;
         self.next_id += 1;
@@ -1030,6 +1061,9 @@ impl Driver {
         let now = Instant::now();
         if a.result.get("draft").and_then(Value::as_bool) == Some(true) && !f.refine && f.stopped.is_none() {
             self.refine_at = Some(now + REFINE_AFTER);
+        }
+        if !f.refine {
+            self.overran = Duration::ZERO;
         }
         // An open, or a whole resend after a crash or resync, takes much longer than a drag's rebuild.
         if !opened && !f.refine && (!f.full || f.replaces) {

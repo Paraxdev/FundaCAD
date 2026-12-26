@@ -22,6 +22,14 @@ pub struct Progress {
 unsafe impl Send for Progress {}
 unsafe impl Sync for Progress {}
 
+/// While it lives, the long kernel calls on this thread that take no range stop with its [`Progress`]. Guards on one
+/// thread must drop in the reverse order they were made.
+pub struct Listening {
+    // Declared before the progress it points into, so it drops first.
+    _guard: UniquePtr<ffi::message_progress::FcListening>,
+    _progress: Progress,
+}
+
 /// The range an operation reports into, borrowed from its [`Progress`].
 pub struct ProgressRange<'a> {
     pub(crate) inner: UniquePtr<ffi::message::Message_ProgressRange>,
@@ -45,6 +53,10 @@ impl Progress {
             inner: ffi::message_progress::FcProgress_start(&self.inner),
             _progress: PhantomData,
         }
+    }
+
+    pub fn listen(self) -> Listening {
+        Listening { _guard: ffi::message_progress::FcProgress_listen(&self.inner), _progress: self }
     }
 
     /// 0 to 1 over the last started range.

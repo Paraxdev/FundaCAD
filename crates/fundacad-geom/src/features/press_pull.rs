@@ -7,7 +7,6 @@ use fundacad_core::schema::{OffsetFace, Operation, PressPull, Selector};
 use glam::{dvec3, DVec3};
 use opencascade::modify::{OffsetJoin, OffsetOptions};
 use opencascade::primitives::{Shape, ShapeType, SurfaceType};
-use opencascade::progress::ProgressRange;
 use opencascade::query::PointState;
 use opencascade::shape_io::BrepWriteOptions;
 use opencascade_sys as ffi;
@@ -90,12 +89,13 @@ enum Refusal {
 
 /// offset_child.py `run`: every face offset in one BRepOffset pass.
 fn offset_pass(part: &Shape, faces: &[Shape], dists: &[f64]) -> Result<Shape, Refusal> {
-    let detached = ProgressRange::detached();
+    let progress = crate::cancel::progress();
     let mut bundle = vec![part.clone()];
     bundle.extend(faces.iter().cloned());
-    let text =
-        kernel::compound(&bundle).to_brep_text(BrepWriteOptions::default(), &detached).map_err(|_| Refusal::Refused)?;
-    let read = Shape::from_brep_text(&text, &detached).map_err(|_| Refusal::Refused)?;
+    let text = kernel::compound(&bundle)
+        .to_brep_text(BrepWriteOptions::default(), &progress.start())
+        .map_err(|_| Refusal::Refused)?;
+    let read = Shape::from_brep_text(&text, &progress.start()).map_err(|_| Refusal::Refused)?;
     let kids = kernel::children(&read);
     if kids.len() != dists.len() + 1 {
         return Err(Refusal::Refused);
@@ -111,15 +111,15 @@ fn offset_pass(part: &Shape, faces: &[Shape], dists: &[f64]) -> Result<Shape, Re
     }
     let pairs: Vec<_> = pairs.iter().map(|(f, d)| (f, *d)).collect();
     let options = OffsetOptions { tolerance: 1e-4, join: OffsetJoin::Intersection, ..Default::default() };
-    let mut out = part.offset_shape(0.0, &pairs, options, &detached).map_err(|_| Refusal::Refused)?;
+    let mut out = part.offset_shape(0.0, &pairs, options, &progress.start()).map_err(|_| Refusal::Refused)?;
     if out.shape_type() == ShapeType::Shell {
         out = solid_from_shell(&out).ok_or(Refusal::Refused)?;
     }
     if !valid(&out) {
         return Err(Refusal::Invalid);
     }
-    let text = out.to_brep_text(BrepWriteOptions::default(), &detached).map_err(|_| Refusal::Refused)?;
-    Shape::from_brep_text(&text, &detached).map_err(|_| Refusal::Refused)
+    let text = out.to_brep_text(BrepWriteOptions::default(), &progress.start()).map_err(|_| Refusal::Refused)?;
+    Shape::from_brep_text(&text, &progress.start()).map_err(|_| Refusal::Refused)
 }
 
 /// `_offset_faces`.
@@ -252,7 +252,7 @@ fn square_sides(part: &Shape, face: &Shape) -> bool {
 /// where the sides close in, which goes no further however far it is asked.
 fn collapsed(slab: &Shape, front: &Shape, face: &Shape, dir: DVec3, reach: f64) -> Option<Shape> {
     let front = front.as_face()?;
-    let out = slab.remove_features(&[&front], true, &ProgressRange::detached()).ok()?.shape;
+    let out = slab.remove_features(&[&front], true, &crate::cancel::progress().start()).ok()?.shape;
     let closed = kernel::count(&out, Kind::Face) < kernel::count(slab, Kind::Face)
         && valid(&out)
         && kernel::volume(&out) > kernel::volume(slab);
@@ -264,8 +264,9 @@ fn collapsed(slab: &Shape, front: &Shape, face: &Shape, dir: DVec3, reach: f64) 
 fn thicken_press_pull(part: &Shape, face: &Shape, d: f64) -> FResult<Shape> {
     let options =
         OffsetOptions { tolerance: 1e-4, join: OffsetJoin::Intersection, thickening: true, ..Default::default() };
-    let slab =
-        face.offset_thick_solid(d, &[], options, &ProgressRange::detached()).map_err(|_| Fail::msg(CANT_OFFSET))?;
+    let slab = face
+        .offset_thick_solid(d, &[], options, &crate::cancel::progress().start())
+        .map_err(|_| Fail::msg(CANT_OFFSET))?;
     // OCCT hands the slab back inside out for one sign, and fusing that erases the body.
     let slab = if kernel::volume(&slab) < 0.0 { slab.reversed() } else { slab };
     let out = fused(part, &slab, d > 0.0)?;

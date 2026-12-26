@@ -7,7 +7,6 @@ use fundacad_core::schema::{Imprint, Separate, Split};
 use glam::DVec3;
 use opencascade::boolean_op::{BooleanKind, BooleanOp, BooleanOptions};
 use opencascade::primitives::{Shape, ShapeType};
-use opencascade::progress::ProgressRange;
 use serde_json::{json, Value};
 
 use super::sketch::require;
@@ -34,7 +33,7 @@ pub(crate) fn split_by(shape: &Shape, tool: &Shape) -> FResult<Vec<Shape>> {
 /// What `kind` leaves of `shape`, with no clean and no check of the volume, so an edge can be the shape.
 pub(crate) fn raw_boolean(kind: BooleanKind, shape: &Shape, tool: &Shape) -> FResult<Vec<Shape>> {
     let internal = |e: opencascade::Error| Fail::Internal(super::solid_ops::occt_class(&e));
-    let op = BooleanOp::run(kind, [shape], [tool], BooleanOptions::default(), &ProgressRange::detached())
+    let op = BooleanOp::run(kind, [shape], [tool], BooleanOptions::default(), &crate::cancel::progress().start())
         .map_err(internal)?;
     let mut parts = Vec::new();
     leaves(&op.shape().map_err(internal)?, &mut parts);
@@ -230,7 +229,7 @@ pub fn imprint(ctx: &mut Ctx, f: &Imprint) -> FResult {
         fuzzy: kernel::sketch_fuzz(kernel::extent(&shape)),
         ..Default::default()
     };
-    let op = BooleanOp::run(BooleanKind::Split, [&shape], edges.iter(), options, &ProgressRange::detached())
+    let op = BooleanOp::run(BooleanKind::Split, [&shape], edges.iter(), options, &crate::cancel::progress().start())
         .map_err(|_| Fail::msg("Divide: the sketch curves could not be imprinted onto the face"))?;
     let out = op.shape().ok().filter(|s| !kernel::is_null(s)).unwrap_or(shape);
     let after = kernel::count(&out, Kind::Face);

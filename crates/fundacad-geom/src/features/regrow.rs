@@ -5,7 +5,6 @@ use std::cell::RefCell;
 
 use glam::DVec3;
 use opencascade::primitives::{Shape, SurfaceType};
-use opencascade::progress::ProgressRange;
 
 use super::blend::ops as blend_ops;
 use super::blend::SectionErr;
@@ -143,6 +142,9 @@ pub fn blend_of(part: &Shape, face: &Shape, body: Option<(u64, u64)>) -> Option<
         return b;
     }
     let b = crate::bench::phase("blend_of", || find(part, face));
+    if crate::cancel::requested() {
+        return b;
+    }
     FOUND.with(|m| {
         let mut m = m.borrow_mut();
         if m.len() >= KEEP {
@@ -157,7 +159,7 @@ fn find(part: &Shape, face: &Shape) -> Option<Blend> {
     let (group, seams) = blend_faces(part, face)?;
     let faces: Vec<_> = group.iter().filter_map(Shape::as_face).collect();
     let refs: Vec<_> = faces.iter().collect();
-    let removed = part.remove_features(&refs, true, &ProgressRange::detached()).ok()?.shape;
+    let removed = part.remove_features(&refs, true, &crate::cancel::progress().start()).ok()?.shape;
     let corner = one_solid(&removed)?;
     if kernel::count(&corner, Kind::Face) >= kernel::count(part, Kind::Face) {
         return None;
@@ -304,7 +306,7 @@ pub fn group(part: &Shape, face: &Shape) -> Vec<Shape> {
 pub fn sharp_all(part: &Shape, faces: &[Shape]) -> FResult<Shape> {
     let fs: Vec<_> = faces.iter().filter_map(Shape::as_face).collect();
     let refs: Vec<_> = fs.iter().collect();
-    part.remove_features(&refs, true, &ProgressRange::detached())
+    part.remove_features(&refs, true, &crate::cancel::progress().start())
         .ok()
         .and_then(|r| one_solid(&r.shape))
         .filter(|c| kernel::count(c, Kind::Face) < kernel::count(part, Kind::Face))

@@ -330,7 +330,11 @@ impl RebuildCache {
             self.stats = CacheStats { source, resumed_at: start, replayed, ..CacheStats::default() };
             return built;
         }
-        let r = built?;
+        // What a cancelled build got done is kept, the build in its place starts from there.
+        let done = if built.is_ok() { n } else { tap.replayed.last().map_or(start, |i| i + 1) };
+        if built.is_err() && tap.snaps.is_empty() {
+            return built;
+        }
 
         let mut old = std::mem::take(&mut self.ring);
         let mut ring: Vec<Option<Snapshot>> = if source == Source::Ram {
@@ -347,7 +351,7 @@ impl RebuildCache {
             ring.resize_with(i, || None);
             ring.push(Some(snap));
         }
-        ring.resize_with(n, || None);
+        ring.resize_with(done, || None);
         let sketches = tap.sketches.take();
         let sketches_rebuilt = sketches.as_ref().map_or(0, HashMap::len);
         if let Some((at, mut snap)) = restored {
@@ -366,7 +370,8 @@ impl RebuildCache {
 
         let mut written = 0;
         if let Some(mut p) = tap.persist.take() {
-            let slow = elapsed >= self.tip_after || p.acc_ms >= self.tip_after.as_secs_f64() * 1000.0;
+            let slow =
+                built.is_ok() && (elapsed >= self.tip_after || p.acc_ms >= self.tip_after.as_secs_f64() * 1000.0);
             if slow && p.last_saved != Some(n - 1) {
                 if let Some(Some(tip)) = ring.last() {
                     p.save(n - 1, tip);
@@ -378,7 +383,7 @@ impl RebuildCache {
             self.stored.clear();
         }
         let (replayed, slowest) = (tap.replayed, tap.slowest);
-        self.proj_quiet = r.projection_updates.is_empty();
+        self.proj_quiet = built.as_ref().is_ok_and(|r| r.projection_updates.is_empty());
         self.disk_from = match source {
             Source::Full => None,
             Source::Ram => self.disk_from.filter(|&d| d < start),
@@ -386,6 +391,7 @@ impl RebuildCache {
         };
         self.ring = ring;
         self.ring_keys = keys;
+        self.ring_keys.truncate(done);
         self.stats = CacheStats {
             source,
             resumed_at: start,
@@ -397,7 +403,7 @@ impl RebuildCache {
             sketches_rebuilt,
             ..CacheStats::default()
         };
-        Ok(r)
+        built
     }
 
     /// The refusal of feature `id` with its search done, None when it builds. Resumes from the nearest snapshot in

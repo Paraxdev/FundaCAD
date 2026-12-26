@@ -4,6 +4,7 @@
 #pragma once
 #include "rust/cxx.h"
 #include <bindings_common.hxx>
+#include "message_progress.hxx"
 
 #include <BOPAlgo_BOP.hxx>
 #include <BOPAlgo_Builder.hxx>
@@ -1078,6 +1079,7 @@ inline TopoDS_Shape bo_unify(const TopoDS_Shape &s) {
   ShapeUpgrade_UnifySameDomain up(s, true, true, true);
   up.AllowInternalEdges(false);
   try {
+    fc_range();
     up.Build();
     return up.Shape();
   } catch (...) {
@@ -1188,7 +1190,7 @@ inline TopoDS_Shape bo_checked(const TopoDS_Shape &result, const TopoDS_Shape &b
     inside.SetTools(objs);
     inside.SetRunParallel(parallel);
     if (fuzzy > 0) inside.SetFuzzyValue(fuzzy);
-    inside.Build();
+    inside.Build(fc_range());
     ok = inside.IsDone() && bo_volume(inside.Shape()) > sum - 1e-6 * (a + sum) - 1e-9;
   }
   auto contained = [&](const TopoDS_Shape &s) { return kind != 1 || !(a > 0) || bo_cut_inside(base, s); };
@@ -1200,7 +1202,7 @@ inline TopoDS_Shape bo_checked(const TopoDS_Shape &result, const TopoDS_Shape &b
   bop.SetOperation(kind == 0 ? BOPAlgo_FUSE : kind == 1 ? BOPAlgo_CUT21 : BOPAlgo_COMMON);
   bop.SetRunParallel(parallel);
   if (fuzzy > 0) bop.SetFuzzyValue(fuzzy);
-  bop.Perform();
+  bop.Perform(fc_range());
   auto good = [&](double v) { return bo_volume_plausible(kind, a, tv, v) && !(kind == 0 && v <= r); };
   if (!bop.HasErrors()) {
     double r2 = bo_volume(bop.Shape());
@@ -1273,7 +1275,7 @@ inline TopoDS_Shape bo_bool_run(const TopoDS_Shape &base, const TopTools_ListOfS
   op->SetTools(tl);
   op->SetRunParallel(parallel);
   if (fuzzy > 0) op->SetFuzzyValue(fuzzy);
-  op->Build();
+  op->Build(fc_range());
   if (!op->IsDone()) throw std::runtime_error("StdFail_NotDone");
   return op->Shape();
 }
@@ -1412,7 +1414,7 @@ inline BoShape bo_unify_body_known(const TopoDS_Shape &shape, double known) {
       BRepAlgoAPI_Fuse op;
       op.SetArguments(args);
       op.SetTools(tools);
-      op.Build();
+      op.Build(fc_range());
       if (!op.IsDone()) return bo_own(shape);
       try {
         op.SimplifyResult();
@@ -1631,7 +1633,7 @@ inline BoShapes bo_subdivide(const TopoDS_Shape &edges) {
     for (TopoDS_Iterator it(edges); it.More(); it.Next()) tools.Append(it.Value());
     sp.SetArguments(args);
     sp.SetTools(tools);
-    sp.Perform();
+    sp.Perform(fc_range());
     TopoDS_Shape res = sp.Shape();
     double bx0 = cx - w / 2, bx1 = cx + w / 2, by0 = cy - h / 2, by1 = cy + h / 2;
     for (TopExp_Explorer ex(res, TopAbs_FACE); ex.More(); ex.Next()) {
@@ -1683,7 +1685,7 @@ inline std::vector<TopoDS_Shape> profile_cut_edges(const TopoDS_Shape &shapes, c
   if (support.size() > 1) {
     BOPAlgo_Builder gf;
     for (int i = 1; i <= edges.Extent(); ++i) gf.AddArgument(edges.FindKey(i));
-    gf.Perform();
+    gf.Perform(fc_range());
     if (!gf.HasErrors()) TopExp::MapShapes(gf.Shape(), TopAbs_EDGE, pieces);
   }
   if (pieces.IsEmpty()) pieces = edges;
@@ -1748,7 +1750,7 @@ inline BoShapes bo_split_profile_cells(const TopoDS_Shape &cells, double ox, dou
     sp.SetArguments(args);
     sp.SetTools(tools);
     if (fuzz > 0) sp.SetFuzzyValue(fuzz);
-    sp.Perform();
+    sp.Perform(fc_range());
     if (sp.HasErrors()) return out;
     std::vector<TopoDS_Shape> split;
     for (TopExp_Explorer ex(sp.Shape(), TopAbs_FACE); ex.More(); ex.Next()) split.push_back(ex.Current());

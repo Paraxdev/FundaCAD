@@ -5,7 +5,6 @@ use glam::DVec3;
 use opencascade::heal::FixOptions;
 use opencascade::modify::{OffsetJoin, OffsetOptions};
 use opencascade::primitives::{Shape, ShapeType, SurfaceType};
-use opencascade::progress::ProgressRange;
 
 use super::boolean::combine;
 use crate::builder::{py_g, Ctx, FResult, Fail};
@@ -93,10 +92,13 @@ fn offset_3d(solid: &Shape, openings: &[Shape], amount: f64) -> Result<Shape, St
         remove_internal_edges: true,
         ..Default::default()
     };
-    let out = solid.thick_solid_by_join(&refs, amount, options, &ProgressRange::detached()).map_err(|e| match &e {
-        opencascade::Error::Occt(m) if m.contains("did not finish") => "RuntimeError".to_owned(),
-        _ => occt_class(&e),
-    })?;
+    let out =
+        solid.thick_solid_by_join(&refs, amount, options, &crate::cancel::progress().start()).map_err(
+            |e| match &e {
+                opencascade::Error::Occt(m) if m.contains("did not finish") => "RuntimeError".to_owned(),
+                _ => occt_class(&e),
+            },
+        )?;
     let out = if out.volume() < 0.0 { out.reversed() } else { out };
     if out.is_valid().unwrap_or(false) {
         return Ok(out);
@@ -168,7 +170,7 @@ fn thicken_face(face: &Shape, depth: f64) -> FResult<Shape> {
         remove_internal_edges: true,
         ..Default::default()
     };
-    let out = face.offset_shape(depth, &[], options, &ProgressRange::detached()).map_err(|e| match e {
+    let out = face.offset_shape(depth, &[], options, &crate::cancel::progress().start()).map_err(|e| match e {
         opencascade::Error::Occt(m) if m.starts_with("BRepOffset_MakeOffset error") => {
             Fail::Internal("RuntimeError".into())
         }

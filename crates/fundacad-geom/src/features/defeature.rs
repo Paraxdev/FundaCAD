@@ -7,7 +7,6 @@ use fundacad_core::schema::{DeleteFace, Selector};
 use glam::{dvec3, DVec3};
 use opencascade::boolean_op::{BooleanKind, BooleanOp, BooleanOptions};
 use opencascade::primitives::{Shape, ShapeType, SurfaceType};
-use opencascade::progress::ProgressRange;
 use opencascade::select_access as sa;
 use opencascade::topology::{AncestorMap, ShapeMap};
 use serde_json::{json, Value};
@@ -109,7 +108,7 @@ pub(super) fn remove_features(shape: &Shape, faces: &[Shape]) -> (Option<Shape>,
     let keys = |lines: &[String]| -> Vec<String> {
         lines.iter().filter_map(|l| l.split_once(' ').map(|(_, k)| k.to_owned())).collect()
     };
-    let removed = match shape.remove_features(&refs, true, &ProgressRange::detached()) {
+    let removed = match shape.remove_features(&refs, true, &crate::cancel::progress().start()) {
         Ok(r) => r,
         Err(opencascade::Error::Occt(m)) => {
             let lines: Vec<String> = m.split(", ").map(str::to_owned).collect();
@@ -363,7 +362,8 @@ fn tool_fill(shape: &Shape, targets: &[Shape], feature_faces: &[Shape]) -> Optio
         return None;
     }
     let options = BooleanOptions { fuzzy: 1e-5, ..Default::default() };
-    let op = BooleanOp::run(BooleanKind::Fuse, [comp], voids.iter(), options, &ProgressRange::detached()).ok()?;
+    let op =
+        BooleanOp::run(BooleanKind::Fuse, [comp], voids.iter(), options, &crate::cancel::progress().start()).ok()?;
     let result = op.shape().ok()?;
     if kernel::is_null(&result) || solids(&result).len() != solids(comp).len() {
         return None;
@@ -459,7 +459,7 @@ fn tool_cut(shape: &Shape, targets: &[Shape]) -> Option<Shape> {
     // A plain cut: the cleaned operator merges coplanar faces everywhere and
     // would dissolve the band topology the next remnant is recognised by.
     let options = BooleanOptions { fuzzy: 1e-5, ..Default::default() };
-    let op = BooleanOp::run(BooleanKind::Cut, [comp], [&tool], options, &ProgressRange::detached()).ok()?;
+    let op = BooleanOp::run(BooleanKind::Cut, [comp], [&tool], options, &crate::cancel::progress().start()).ok()?;
     let result = op.shape().ok()?;
     if kernel::is_null(&result) {
         return None;

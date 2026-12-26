@@ -5,7 +5,6 @@ use std::collections::HashMap;
 
 use glam::{dvec3, DVec3};
 use opencascade::primitives::{Shape, ShapeType, SurfaceType};
-use opencascade::progress::ProgressRange;
 
 use super::blend::ops::{self as blend_ops, Built};
 use super::solid_ops::{faces_of, surface_type};
@@ -212,7 +211,7 @@ fn made_face(shape: &Shape, p: DVec3, made: Made) -> Option<Shape> {
 fn remove(part: &Shape, faces: &[Shape]) -> Option<Shape> {
     let faces: Vec<_> = faces.iter().filter_map(Shape::as_face).collect();
     let refs: Vec<_> = faces.iter().collect();
-    let out = part.remove_features(&refs, true, &ProgressRange::detached()).ok()?.shape;
+    let out = part.remove_features(&refs, true, &crate::cancel::progress().start()).ok()?.shape;
     (out.is_valid().unwrap_or(false) && kernel::count(&out, Kind::Solid) == 1).then_some(out)
 }
 

@@ -1290,6 +1290,10 @@ pub fn rebuild_from(
         if ran {
             note_unread(&mut ctx, f, fid.unwrap_or(""), type_name.unwrap_or(""));
         }
+        // What came after the feature may have been cut short as well.
+        if watch.cancelled() {
+            return Err(Cancelled);
+        }
         crate::bench::phase("after_feature", || {
             tap.after_feature(i, &State { ctx: &ctx, errors: &errors }, began.elapsed());
         });

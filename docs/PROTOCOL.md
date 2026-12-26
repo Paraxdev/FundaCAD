@@ -1154,7 +1154,8 @@ that started meanwhile). Omitting `target` cancels whatever this connection has 
 A cancel only ever reaches the connection's own requests: another client's job on the
 same engine is never stopped by it. A `target` still waiting in the queue is withdrawn
 and answered `{ "ok": false, "cancelled": true, ... }` at once, before the ack.
-The engine cannot interrupt a running kernel call any other way, so a cancel not
+Booleans, defeaturing and meshing stop inside the kernel call. The engine cannot
+interrupt the others, such as a blend or a sweep, so a cancel not
 honored within a grace period makes the app's supervisor kill and respawn the worker
 process (an engine on `--ws`, which nothing supervises, abandons its job thread instead); the operation it
 was running then answers `{ "ok": false, "cancelled": true, ... }` rather than the

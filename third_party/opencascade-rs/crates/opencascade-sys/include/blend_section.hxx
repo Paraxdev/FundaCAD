@@ -2827,11 +2827,11 @@ inline double split_limit(const TopoDS_Shape &shape, const std::vector<TopoDS_Sh
     }
     return true;
   };
-  // The second size builds on its own thread, which no cancel reaches, so it
-  // is always the smaller, quicker one.
   auto both = [&](long a, long b, bool quick, bool &oka, bool &okb) {
     std::exception_ptr failed;
+    const Message_ProgressRange range = next_range();
     std::thread other([&]() {
+      CancelScope cancel(range);
       try {
         okb = builds(b, quick);
       } catch (...) {

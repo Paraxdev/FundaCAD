@@ -3,7 +3,6 @@
 
 use opencascade::boolean_op::{bop_split, BooleanKind, BooleanOp, BooleanOptions, Glue};
 use opencascade::primitives::Shape;
-use opencascade::progress::ProgressRange;
 use opencascade::query::PointState;
 use opencascade_sys::builder_ops as ffi;
 
@@ -48,7 +47,7 @@ pub(super) fn apply(body: &Shape, keep: &[Shape], cut: bool, e: &Expect) -> Resu
     let glued = crate::bench::phase("resize_glued", || {
         let kind = if cut { BooleanKind::Cut } else { BooleanKind::Fuse };
         let options = BooleanOptions { glue: Glue::Shift, parallel: true, ..BooleanOptions::default() };
-        let op = BooleanOp::run(kind, [body], [&tools], options, &ProgressRange::detached()).ok()?;
+        let op = BooleanOp::run(kind, [body], [&tools], options, &crate::cancel::progress().start()).ok()?;
         let out = kernel::unwrap_compound(&op.shape().ok()?);
         let v = kernel::volume(&out);
         if (v - want).abs() > 1e-6 * a.max(cells) + 1e-3 * cells {
@@ -128,7 +127,7 @@ pub(super) fn split_keep(
     } else {
         crate::bench::phase("resize_split", || {
             let options = BooleanOptions { parallel: true, ..BooleanOptions::default() };
-            bop_split([&pieces], tools.iter(), options, &ProgressRange::detached())
+            bop_split([&pieces], tools.iter(), options, &crate::cancel::progress().start())
         })
         .map_err(|_| Bad::Failed)?
     };

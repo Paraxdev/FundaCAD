@@ -2,7 +2,7 @@
 //! seconds after the user moved on. A feature asks here between kernel calls and, through [`progress`], inside them.
 
 use fundacad_protocol::CancelToken;
-use opencascade::progress::Progress;
+use opencascade::progress::{Listening, Progress};
 use std::cell::RefCell;
 
 thread_local! {
@@ -10,18 +10,22 @@ thread_local! {
 }
 
 /// Restores the token the thread had before `install`.
-pub struct Installed(Option<CancelToken>);
+pub struct Installed {
+    before: Option<CancelToken>,
+    _listening: Listening,
+}
 
 impl Drop for Installed {
     fn drop(&mut self) {
-        let prev = self.0.take();
+        let prev = self.before.take();
         TOKEN.with(|t| *t.borrow_mut() = prev);
     }
 }
 
 /// Make `token` the cancel for work on this thread until the guard drops.
 pub fn install(token: Option<CancelToken>) -> Installed {
-    Installed(TOKEN.with(|t| std::mem::replace(&mut *t.borrow_mut(), token)))
+    let before = TOKEN.with(|t| std::mem::replace(&mut *t.borrow_mut(), token));
+    Installed { before, _listening: progress().listen() }
 }
 
 /// The token installed on this thread, for work this thread hands to others.
