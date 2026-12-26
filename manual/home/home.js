@@ -67,7 +67,7 @@
   const megabytes = (bytes) => `${Math.round(bytes / 1048576)} MB`;
   const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-  function render(box, release, { early, primary = early }) {
+  function render(box, release, { early, primary }) {
     const files = [];
     for (const asset of release.assets || []) {
       const kind = KINDS.find((k) => k.test.test(asset.name));

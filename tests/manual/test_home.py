@@ -71,6 +71,13 @@ class Build(unittest.TestCase):
         self.assertIn("data-fc-candidate hidden>", page)
         self.assertIn('<p class="fc-badge">Release candidate</p>', page)
 
+    def test_the_development_build_is_folded_away(self):
+        page = bh.download_page()
+        fold = page[page.index("<details"):page.index("</details>")]
+        self.assertIn(f'data-fc-tag="{bh.FC2_TAG}"', fold)
+        self.assertNotIn(bh.FC2_TAG, page[:page.index("<details")])
+        self.assertNotIn(bh.FC1_TAG, fold)
+
     def test_the_root_holds_the_landing_in_place_of_the_redirect(self):
         out = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (out / "beta").mkdir()

@@ -788,6 +788,20 @@ h3 {
   color: var(--fc-text-dim);
 }
 
+.fc-dev {
+  margin-bottom: 28px;
+}
+
+.fc-dev summary {
+  cursor: pointer;
+  color: var(--fc-text-mute);
+  font-size: 14px;
+}
+
+.fc-dev .fc-release {
+  margin: 16px 0 0;
+}
+
 .fc-others summary {
   cursor: pointer;
   color: var(--fc-text-dim);
