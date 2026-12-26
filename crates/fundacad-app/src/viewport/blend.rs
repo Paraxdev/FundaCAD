@@ -803,6 +803,7 @@ impl Viewport {
         let key = current.as_ref().map(ed::feature_key);
         b.outcomes.refresh(key.as_deref());
         if b.verdict() == Verdict::Refused {
+            self.blend_search();
             cx.notify();
             return;
         }
@@ -811,6 +812,18 @@ impl Viewport {
             Err(e) => return self.say(e, cx),
         };
         self.blend_send(doc, current, cx);
+    }
+
+    /// Asks again for the size that fits when the handle is back on a refusal whose search an edit dropped.
+    fn blend_search(&mut self) {
+        let (Some(b), Some(session)) = (self.blend.as_ref(), self.session.as_ref()) else { return };
+        let Some(sent) = b.current() else { return };
+        let key = ed::feature_key(&sent);
+        let asked = self.blend_fit.as_ref().map(|a| &a.sent);
+        let Some(revision) = b.outcomes.search_due(&key, asked) else { return };
+        let (Ok(doc), Some(said)) = (b.doc_with(Some(&sent)), b.outcomes.refusal.clone()) else { return };
+        session.client.find_fit(revision, doc, &b.id);
+        self.blend_fit = Some(FitAsked { revision, sent, kind: b.kind, edges: b.edges.len(), said });
     }
 
     fn blend_send(&mut self, doc: Doc, preview: Option<Value>, cx: &mut Context<Self>) {
@@ -825,6 +838,8 @@ impl Viewport {
             Ok(Some(revision)) => {
                 b.sent.push((revision, preview));
                 self.win.changes += 1;
+                // The client drops the search with any edit.
+                self.blend_fit = None;
             }
             Ok(None) => {}
             Err(e) => self.refuse(e, cx),
@@ -901,6 +916,9 @@ impl Viewport {
         };
         let refused = matches!(reply, Reply::Refused(_));
         b.outcomes.note(sent.as_ref(), reply);
+        if let Some(a) = &asked {
+            b.outcomes.owe(&a.sent, a.revision);
+        }
         let key = b.current().map(|f| ed::feature_key(&f));
         b.outcomes.refresh(key.as_deref());
         let last = b.sent.last().is_none_or(|(r, _)| *r <= revision);
@@ -925,6 +943,7 @@ impl Viewport {
                 session.client.find_fit(asked.revision, doc, &id);
                 self.blend_fit = Some(asked);
             }
+            self.blend_search();
         }
         refused
     }

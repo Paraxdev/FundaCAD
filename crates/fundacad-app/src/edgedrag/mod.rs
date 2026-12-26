@@ -380,6 +380,8 @@ pub struct Outcomes {
     pub refusal: Option<String>,
     refused: HashMap<String, String>,
     built: HashSet<String>,
+    /// The refused values no size search has answered for, with the revision that refused each.
+    owed: HashMap<String, u64>,
 }
 
 impl Outcomes {
@@ -388,6 +390,7 @@ impl Outcomes {
         self.shown = None;
         self.refused.clear();
         self.built.clear();
+        self.owed.clear();
     }
 
     /// The reply for the preview it was sent, which in a fast drag is often not the one on the handle any more.
@@ -404,6 +407,18 @@ impl Outcomes {
         }
     }
 
+    /// The refusal of `sent` at `revision` waits for the size that fits.
+    pub fn owe(&mut self, sent: &Value, revision: u64) {
+        self.owed.insert(feature_key(sent), revision);
+    }
+
+    /// The revision to search a size for while the handle rests on `key`, None when none is owed or `asked`, the one
+    /// being searched, is it.
+    pub fn search_due(&self, key: &str, asked: Option<&Value>) -> Option<u64> {
+        let revision = self.owed.get(key)?;
+        (asked.map(feature_key).as_deref() != Some(key)).then_some(*revision)
+    }
+
     pub fn verdict(&self, key: &str) -> Verdict {
         if self.refused.contains_key(key) {
             Verdict::Refused
@@ -417,6 +432,7 @@ impl Outcomes {
     /// The refusal of `sent` in other words, on screen too while it shows there.
     pub fn reword(&mut self, sent: &Value, why: &str) {
         let key = feature_key(sent);
+        self.owed.remove(&key);
         let Some(was) = self.refused.get_mut(&key) else { return };
         if self.refusal.as_ref() == Some(was) {
             self.refusal = Some(why.to_owned());

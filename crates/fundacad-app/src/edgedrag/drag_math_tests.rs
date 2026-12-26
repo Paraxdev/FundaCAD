@@ -100,6 +100,25 @@ fn a_refusal_still_searched_claims_neither_too_large_nor_no_size() {
 }
 
 #[test]
+fn a_dropped_size_search_is_due_again_until_it_answers() {
+    let (big, small) = (json!({"type": "fillet", "radius": 14}), json!({"type": "fillet", "radius": 10}));
+    let (at_big, at_small) = (feature_key(&big), feature_key(&small));
+    let mut o = Outcomes::default();
+    o.note(Some(&big), Reply::Refused("waiting".into()));
+    o.owe(&big, 3);
+    assert_eq!(o.search_due(&at_big, Some(&big)), None, "it runs already");
+    o.note(Some(&small), Reply::Built);
+    assert_eq!(o.search_due(&at_small, None), None);
+    assert_eq!(o.search_due(&at_big, None), Some(3), "the edit back to 10 dropped it");
+    assert_eq!(o.search_due(&at_big, Some(&small)), Some(3));
+    o.reword(&big, "it fits up to 12 mm");
+    assert_eq!(o.search_due(&at_big, None), None);
+    o.owe(&big, 4);
+    o.forget();
+    assert_eq!(o.search_due(&at_big, None), None);
+}
+
+#[test]
 fn a_size_found_later_replaces_the_refusal_that_named_none() {
     let said = |m: &str| refusal_reason(Treatment::Fillet, 1, Some("blendTooLarge"), m);
     let waiting = said("Fillet of 35mm failed: it does not fit the faces here");
