@@ -67,7 +67,7 @@
   const megabytes = (bytes) => `${Math.round(bytes / 1048576)} MB`;
   const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-  function render(box, release, early) {
+  function render(box, release, { early, primary = early }) {
     const files = [];
     for (const asset of release.assets || []) {
       const kind = KINDS.find((k) => k.test.test(asset.name));
@@ -89,7 +89,7 @@
     } else {
       const os = visitorOs();
       const main = files.find((f) => f.os === os && !f.arm);
-      const button = early ? "fc-btn-primary" : "fc-btn-ghost";
+      const button = primary ? "fc-btn-primary" : "fc-btn-ghost";
       const pick = main
         ? `<a class="fc-btn ${button} fc-btn-big" href="${esc(main.url)}">Download for ${OS_NAMES[main.os]}</a>
            <p class="fc-file">${esc(main.name)}, ${megabytes(main.size)}</p>`
@@ -120,7 +120,7 @@
         return response.json();
       })
       .then((release) => {
-        if (release) render(box, release, early);
+        if (release) render(box, release, { early });
         else status.innerHTML = `This release is not on GitHub right now. Look on the <a href="https://github.com/${esc(repo)}/releases">releases page</a>.`;
       })
       .catch(() => {
@@ -128,10 +128,39 @@
       });
   }
 
+  // A finished version sorts above its own candidates, so a candidate is only offered until that version is out.
+  function newestCandidate(releases) {
+    const versions = releases
+      .filter((release) => !release.draft)
+      .map((release) => {
+        const m = /^v(2)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/.exec(release.tag_name);
+        return m && { release, parts: [+m[1], +m[2], +m[3], m[4] ? +m[4] : Infinity] };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.parts.reduce((order, part, i) => order || part - a.parts[i] || 0, 0));
+    const newest = versions[0];
+    return newest && newest.parts[3] !== Infinity ? newest.release : null;
+  }
+
+  function offerCandidate(box, repo) {
+    fetch(`https://api.github.com/repos/${repo}/releases?per_page=100`, { headers: { Accept: "application/vnd.github+json" } })
+      .then((response) => (response.ok ? response.json() : []))
+      .then((releases) => {
+        const release = newestCandidate(releases);
+        if (!release) return;
+        box.querySelector("h2").textContent = `FundaCAD ${release.tag_name.slice(1)}`;
+        render(box, release, { early: false, primary: true });
+        box.hidden = false;
+      })
+      .catch(() => {});
+  }
+
   function download() {
     const page = document.querySelector(".fc-download");
     if (!page) return;
     for (const box of page.querySelectorAll(".fc-release[data-fc-tag]")) lookUp(box, page.dataset.fcRepo);
+    const candidate = page.querySelector("[data-fc-candidate]");
+    if (candidate) offerCandidate(candidate, page.dataset.fcRepo);
   }
 
   palette();

@@ -286,6 +286,12 @@ def download_page() -> str:
     return f"""<section class="fc-page fc-download" data-fc-repo="Paraxdev/fundacad">
 <div class="fc-head fc-rise" style="--i:0"><h1>Download FundaCAD</h1>{dim()}</div>
 <p class="fc-lead fc-rise" style="--i:1">Free for Windows, macOS and Linux, no account needed. Try the new FundaCAD 2 early, or stay on FundaCAD 1, the stable release.</p>
+<div class="fc-release fc-card fc-glass fc-marks fc-rise" style="--i:2" aria-live="polite" data-fc-candidate hidden>
+<p class="fc-badge">Release candidate</p>
+<h2>FundaCAD 2</h2>
+<p class="fc-release-note">The next finished version, out early for testing. Keep a copy of the parts you save in it, and <a href="{REPO_URL}/issues">report what breaks</a>.</p>
+<p class="fc-release-status"></p>
+</div>
 <div class="fc-release fc-card fc-glass fc-marks fc-rise" style="--i:2" aria-live="polite" data-fc-tag="{FC2_TAG}" data-fc-early>
 <h2>FundaCAD 2, early and experimental</h2>
 <p class="fc-release-note">The new native app, rebuilt as changes land. Some features are missing or broken, so keep backups of your parts.</p>

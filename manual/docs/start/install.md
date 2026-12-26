@@ -9,7 +9,7 @@ Want something settled? [FundaCAD 1](#fundacad-1) stays the stable choice, and b
 ## Download
 
 1. **Stable**: there is no finished FundaCAD 2 version yet. A finished version gets its own release named after it, such as `v2.0.0`, on the [releases page](https://github.com/Paraxdev/fundacad/releases).
-2. **Release Candidate**: there is no release candidate yet. Each one gets its own release, such as `v2.0.0-rc.1`, on the same page.
+2. **Release Candidate**: the next finished version, out early for testing. Each one gets its own release, such as `v2.0.0-rc.1`, on the same page, and the [download page](https://fundacad.dev/download/) offers the newest one until that version is finished.
 3. **Develop**: the [v2-experimental release](https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental), rebuilt as changes land. This is the one to take today.
 
 The file names below are the same in all three.
