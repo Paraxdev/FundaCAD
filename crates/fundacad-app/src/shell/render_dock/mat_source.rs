@@ -16,7 +16,7 @@ use crate::shell::render_dock::source_picker::{self, For};
 use crate::shell::render_dock::{curve_editor, hint, ramp_editor, shader_editor, slider_frac, Shell, CONTROL_R};
 use crate::theme::{Theme, DOCK_LABEL_W, FS_SMALL, S_1, S_2};
 use crate::ui::colour_picker::ColourPicker;
-use crate::ui::{icon, text, tooltip};
+use crate::ui::{compact, icon, text, tooltip};
 use crate::viewport::material::Finish;
 use crate::viewport::shader_graph::{self, Edit, Node, Param};
 use crate::viewport::{shader_guide, shader_program};
@@ -35,7 +35,7 @@ fn word_button(t: &Theme, id: &str, tip: Option<String>) -> Stateful<Div> {
             let ring = t.accent;
             move |s| s.border_color(ring)
         })
-        .h(px(BOX))
+        .h(px(compact::press(BOX)))
         .w_full()
         .min_w_0()
         .flex()

@@ -8,7 +8,7 @@ use crate::i18n;
 use crate::motion::pop_in;
 use crate::theme::{Theme, FS_BODY, FS_SMALL, R_SM, S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD};
 use crate::tools::mechanism::{JointLine, Step};
-use crate::ui::{chip, icon, remove_button, text, Button, Control as _, OptRow};
+use crate::ui::{chip, compact, icon, remove_button, text, Button, Control as _, OptRow};
 use crate::viewport::mechanism_pick::MechanismView;
 
 /// More joints than this scroll, so the choices under them stay in view.
@@ -20,7 +20,7 @@ fn line(t: &Theme, name: &'static str, main: String, rest: String) -> Div {
         .items_center()
         .gap(px(S_2))
         .min_w_0()
-        .min_h(px(S_5))
+        .min_h(px(compact::press(S_5)))
         .px(px(S_2))
         .rounded(px(R_SM))
         .squircle()
@@ -105,7 +105,7 @@ impl Shell {
         let card = chip(t)
             .id("mechanism-card")
             .debug_selector(|| "mechanism-card".into())
-            .w(px(super::items::WIDTH))
+            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
             .flex_none()
             .p(px(S_3))
             .flex()
@@ -116,7 +116,7 @@ impl Shell {
             .children(ground)
             .children(list)
             .children(choices)
-            .child(div().flex().justify_end().child(cancel));
+            .when(!crate::ui::compact::on(), |d| d.child(div().flex().justify_end().child(cancel)));
         pop_in("mechanism-card-in", card).into_any_element()
     }
 }

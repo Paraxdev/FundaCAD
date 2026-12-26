@@ -75,7 +75,7 @@ impl Shell {
         let hint = text(t, 10.).text_color(t.text_mute).child(i18n::t("mirror.panelHint"));
         let card = chip(t)
             .id("mirror3d-card")
-            .w(px(super::items::WIDTH))
+            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
             .flex_none()
             .p(px(S_3))
             .flex()
@@ -86,7 +86,7 @@ impl Shell {
             .child(objects)
             .child(plane)
             .child(planes)
-            .child(actions)
+            .when(!crate::ui::compact::on(), |d| d.child(actions))
             .child(hint);
         pop_in("mirror3d-card-in", card).into_any_element()
     }

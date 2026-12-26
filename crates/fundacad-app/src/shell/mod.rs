@@ -39,6 +39,7 @@ pub(crate) mod regions;
 mod remembered_tests;
 pub(crate) mod render_dock;
 mod safe_banner;
+mod sheets;
 mod sketch;
 #[cfg(test)]
 mod sketch_tab_tests;
@@ -119,7 +120,8 @@ pub struct Shell {
 
 /// The stage's width: the window's, less what the Render dock takes beside it.
 pub fn stage_w(window: &Window) -> f32 {
-    window.viewport_size().width / px(1.) - render_dock::reserved()
+    let safe = crate::ui::compact::now().safe;
+    window.viewport_size().width / px(1.) - render_dock::reserved() - safe.left - safe.right
 }
 
 /// What the Render dock takes off the window's right edge.
@@ -170,7 +172,9 @@ impl Shell {
             }
             let stack = window.context_stack();
             let typing = tool_card::typed_elsewhere(&stack);
-            let kept = me.update(cx, |s, cx| s.escape_menu(&stack, typing, cx) || s.rail_escape(typing, cx));
+            let kept = me.update(cx, |s, cx| {
+                s.escape_menu(&stack, typing, cx) || s.rail_escape(typing, cx) || s.sheet_escape(typing, cx)
+            });
             if kept.unwrap_or(false) {
                 panel_keys::keep_escape(cx);
                 cx.stop_propagation();
@@ -447,6 +451,7 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = crate::ui::compact::begin(window, cx).on;
         let t = cx.theme().clone();
         let t = &t;
         let gap = px(FLOAT_GAP);
@@ -464,21 +469,33 @@ impl Render for Shell {
         if self.workspace(cx) == crate::viewport::studio::Workspace::Render {
             render_dock::ensure_search(&self.viewport.clone(), window, cx);
         }
-        let dock = self.render_dock(t, window, cx);
-
-        let items = (!self.view_ctl.items_hidden).then(|| {
-            let card = self.items_card(t, window, cx).key_context(regions::context(Region::Items));
-            card.child(match self.items_tab {
-                1 => regions::mark_by(Region::Items, &self.geo_focus, window, cx),
-                _ => regions::held(Region::Items, &self.items.focus, window, cx),
-            })
-        });
         let cards = [
             (Panel::Tool, self.tool_card(t, window, cx)),
             (Panel::SketchMirror, self.mirror_card(t, cx)),
             (Panel::Reference, self.ref_image_card(t, cx)),
             (Panel::Light, self.light_card(t, cx)),
         ];
+        let sketch = self.viewport.read(cx).sketch_rail().is_some();
+        let card = if sketch && !compact { None } else { self.inspect_card(t, cx) };
+        let mut up: Vec<(Panel, bool)> = Vec::new();
+        {
+            let v = self.viewport.read(cx);
+            let asks = v.mirror_view().is_some()
+                || v.mechanism_view().is_some()
+                || v.running().is_some_and(|run| run.arm.is_none());
+            up.extend(cards.iter().filter(|(_, c)| c.is_some()).map(|(p, _)| (*p, *p != Panel::Tool || asks)));
+            up.extend(card.as_ref().map(|_| (Panel::Inspect, v.inspecting().card.is_some())));
+        }
+        self.sheets_follow(&up, self.workspace(cx) == crate::viewport::studio::Workspace::Render);
+        let dock = self.render_dock(t, window, cx);
+
+        let items = self.view_ctl.items_shown().then(|| {
+            let card = self.items_card(t, window, cx).key_context(regions::context(Region::Items));
+            card.child(match self.items_tab {
+                1 => regions::mark_by(Region::Items, &self.geo_focus, window, cx),
+                _ => regions::held(Region::Items, &self.items.focus, window, cx),
+            })
+        });
         let cards: Vec<Div> = cards
             .into_iter()
             .filter_map(|(p, card)| Some(regions::around(Region::Panel(p), card?, window, cx)))
@@ -487,94 +504,54 @@ impl Render for Shell {
             .tool_rail(t, window, cx)
             .key_context(regions::context(Region::Tools))
             .child(regions::mark(Region::Tools, window, cx).inset(-px(S_1)));
-        let left = div()
-            .absolute()
-            .top(gap)
-            .bottom(gap)
-            .left(gap)
-            .flex()
-            .gap(gap)
-            .child(
-                div()
-                    .relative()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .gap(gap)
-                    .child(
-                        canvas(
-                            |b, window, _| {
-                                value_popup::room::set_panel_right(b.right().as_f32());
-                                if value_popup::room::set_box("panel", Side::Left, Some(b)) {
-                                    window.refresh();
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
-                    .children(items)
-                    .children(cards),
-            )
-            .child(rail);
-        let palette = self.sketch_palette(t, window, cx);
-        if palette.is_some() || self.view_ctl.history_hidden {
-            value_popup::room::set_box("history", Side::Right, None);
-        }
-        if palette.is_none() {
-            value_popup::room::set_box("palette", Side::Right, None);
-        }
-        let card = if palette.is_some() { None } else { self.inspect_card(t, cx) };
-        let card = card.map(|c| regions::around(Region::Panel(Panel::Inspect), c, window, cx));
-        if card.is_none() {
-            params::place::set_card_h(None);
-            value_popup::room::set_card(None);
-        }
-        let right = div()
-            .absolute()
-            .top(gap)
-            .bottom(gap)
-            .right(gap)
-            .flex()
-            .items_start()
-            .gap(gap)
-            // FundaCAD 1's narrow stage rule: a card opens to the left of the view controls, which keep their place.
-            .child(
-                div()
-                    .relative()
-                    .child(self.view_controls(t, cx))
-                    .child(
-                        canvas(
-                            |b, window, _| {
-                                value_popup::room::set_rail_left(b.origin.x.as_f32());
-                                if value_popup::room::set_box("controls", Side::Right, Some(b)) {
-                                    window.refresh();
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(view_cube::MARGIN - FLOAT_GAP))
-                            .right(relative(1.))
-                            .pr(px(view_cube::MARGIN))
-                            .child(self.view_cube(t, cx))
-                            .child(value_popup::room::measure(value_popup::room::set_cube)),
-                    )
-                    .children(card.map(|c| {
-                        let w = params::place::card_w(stage_w(window));
-                        // Under the view cube, as FundaCAD 1's floating panels sit.
-                        let top = view_cube::MARGIN + view_cube::SIZE + FLOAT_GAP;
-                        div().absolute().top(px(top)).right(relative(1.)).w(px(w + FLOAT_GAP)).pr(gap).child(c).child(
+        let has_cards = !up.is_empty();
+        let mut dock = dock;
+        let stage_cards: Vec<AnyElement> = if compact {
+            let whole = |el: AnyElement| div().flex_1().min_h_0().w_full().child(el).into_any_element();
+            let shown = match self.sheet() {
+                None => None,
+                Some(sheets::Sheet::Items) => items.map(|i| vec![i.into_any_element()]),
+                Some(sheets::Sheet::Render) => dock.take().map(|d| vec![d]),
+                Some(sheets::Sheet::Tool) => {
+                    let card = card.map(|c| regions::around(Region::Panel(Panel::Inspect), c, window, cx));
+                    has_cards.then(|| cards.into_iter().chain(card).map(IntoElement::into_any_element).collect())
+                }
+                Some(sheets::Sheet::Side) => Some(vec![whole(match self.sketch_palette(t, window, cx) {
+                    Some(p) => p,
+                    None => self
+                        .history_card(t, window, cx)
+                        .key_context(regions::context(Region::History))
+                        .child(regions::mark(Region::History, window, cx))
+                        .into_any_element(),
+                })]),
+            };
+            let parts = sheets::Parts {
+                rail,
+                sheet: shown,
+                column: self.view_controls(t, cx),
+                cube: self.view_cube(t, cx).into_any_element(),
+            };
+            self.compact_stage(parts)
+        } else {
+            let left = div()
+                .absolute()
+                .top(gap)
+                .bottom(gap)
+                .left(gap)
+                .flex()
+                .gap(gap)
+                .child(
+                    div()
+                        .relative()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .gap(gap)
+                        .child(
                             canvas(
-                                move |bounds, window, _| {
-                                    let moved = value_popup::room::set_card(Some(bounds));
-                                    if params::place::set_card_h(Some(top + bounds.size.height / px(1.))) || moved {
+                                |b, window, _| {
+                                    value_popup::room::set_panel_right(b.right().as_f32());
+                                    if value_popup::room::set_box("panel", Side::Left, Some(b)) {
                                         window.refresh();
                                     }
                                 },
@@ -583,24 +560,106 @@ impl Render for Shell {
                             .absolute()
                             .size_full(),
                         )
-                    })),
-            )
-            .children(match palette {
-                Some(p) => Some(p),
-                None => (!self.view_ctl.history_hidden).then(|| {
-                    self.history_card(t, window, cx)
-                        .key_context(regions::context(Region::History))
-                        .child(regions::mark(Region::History, window, cx))
-                        .child(value_popup::room::measure_box("history", Side::Right))
-                        .into_any_element()
-                }),
-            });
+                        .children(items)
+                        .children(cards),
+                )
+                .child(rail);
+            let palette = self.sketch_palette(t, window, cx);
+            if palette.is_some() || !self.view_ctl.history_shown() {
+                value_popup::room::set_box("history", Side::Right, None);
+            }
+            if palette.is_none() {
+                value_popup::room::set_box("palette", Side::Right, None);
+            }
+            let card = card.map(|c| regions::around(Region::Panel(Panel::Inspect), c, window, cx));
+            if card.is_none() {
+                params::place::set_card_h(None);
+                value_popup::room::set_card(None);
+            }
+            let right = div()
+                .absolute()
+                .top(gap)
+                .bottom(gap)
+                .right(gap)
+                .flex()
+                .items_start()
+                .gap(gap)
+                // FundaCAD 1's narrow stage rule: a card opens to the left of the view controls, which keep their place.
+                .child(
+                    div()
+                        .relative()
+                        .child(self.view_controls(t, cx))
+                        .child(
+                            canvas(
+                                |b, window, _| {
+                                    value_popup::room::set_rail_left(b.origin.x.as_f32());
+                                    if value_popup::room::set_box("controls", Side::Right, Some(b)) {
+                                        window.refresh();
+                                    }
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(view_cube::MARGIN - FLOAT_GAP))
+                                .right(relative(1.))
+                                .pr(px(view_cube::MARGIN))
+                                .child(self.view_cube(t, cx))
+                                .child(value_popup::room::measure(value_popup::room::set_cube)),
+                        )
+                        .children(card.map(|c| {
+                            let w = params::place::card_w(stage_w(window));
+                            // Under the view cube, as FundaCAD 1's floating panels sit.
+                            let top = view_cube::MARGIN + view_cube::SIZE + FLOAT_GAP;
+                            div()
+                                .absolute()
+                                .top(px(top))
+                                .right(relative(1.))
+                                .w(px(w + FLOAT_GAP))
+                                .pr(gap)
+                                .child(c)
+                                .child(
+                                    canvas(
+                                        move |bounds, window, _| {
+                                            let moved = value_popup::room::set_card(Some(bounds));
+                                            if params::place::set_card_h(Some(top + bounds.size.height / px(1.)))
+                                                || moved
+                                            {
+                                                window.refresh();
+                                            }
+                                        },
+                                        |_, _, _, _| {},
+                                    )
+                                    .absolute()
+                                    .size_full(),
+                                )
+                        })),
+                )
+                .children(match palette {
+                    Some(p) => Some(p),
+                    None => self.view_ctl.history_shown().then(|| {
+                        self.history_card(t, window, cx)
+                            .key_context(regions::context(Region::History))
+                            .child(regions::mark(Region::History, window, cx))
+                            .child(value_popup::room::measure_box("history", Side::Right))
+                            .into_any_element()
+                    }),
+                });
+            vec![left.into_any_element(), right.into_any_element()]
+        };
         // The value box floats over the model and counts as part of it for F6, though it draws above the cards.
         let popup = self
             .popup_card(t, window, cx)
             .map(|p| div().absolute().size_full().key_context(regions::context(Region::Model)).child(p));
-        let prompt =
-            tool_chrome::current(self.viewport.read(cx), cx).map(|c| tool_chrome::pill::pill(t, &c, stage_w(window)));
+        // A phone has no room for the hints beside a value box.
+        let hints = !(crate::ui::compact::now().tight || compact && popup.is_some());
+        let prompt = tool_chrome::current(self.viewport.read(cx), cx)
+            .filter(|_| hints)
+            .map(|c| tool_chrome::pill::pill(t, &c, stage_w(window)));
         if prompt.is_none() {
             tool_chrome::pill::set_top(None);
         }
@@ -616,10 +675,12 @@ impl Render for Shell {
                 .into(),
                 selection: v.selection_readout(),
                 // The sketch's line leaves the armed tool's prompt to the pill, so it stays beside it.
-                prompt: if prompt.is_some() && v.sketch_rail().is_none() { None } else { v.prompt() },
+                prompt: v.prompt().filter(|_| hints && (prompt.is_none() || v.sketch_rail().is_some())),
             };
             status::readouts(t, readouts, window)
         };
+
+        let actions = if compact { self.action_row(t, cx) } else { None };
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() || render_dock::focus_lost(&self.viewport, window, cx) {
@@ -628,6 +689,17 @@ impl Render for Shell {
         let stage = self.viewport.update(cx, |v, cx| v.canvas_focus(cx));
         let stage_ring = regions::held(Region::Model, &stage, window, cx);
         let menu_ring = regions::mark(Region::Menubar, window, cx);
+        let (bar, foot) = match compact {
+            true => (self.compact_titlebar(t, menu_ring, has_cards, cx), self.compact_foot(t, has_cards, cx)),
+            false => (Some(self.titlebar(t, menu_ring, cx)), None),
+        };
+        // The title bar holds the notices, the compact one has no room for them.
+        let notice = compact.then(|| {
+            let slot = crate::overlay::notice_slot(t, cx).h(px(crate::ui::compact::TARGET));
+            let (left, right) = status::span(stage_w(window));
+            div().absolute().top(px(S_1)).left(px(left)).right(px(right)).flex().child(slot)
+        });
+        let safe = crate::ui::compact::now().safe;
         let params = self.params.clone();
         let files = self.bench.files.read(cx);
         (self.doc.name, self.doc.dirty) = (files.name(), files.dirty());
@@ -666,10 +738,14 @@ impl Render for Shell {
             .flex()
             .flex_col()
             .font_family(UI_FONT)
-            .bg(t.bg)
+            .pt(px(safe.top))
+            .pr(px(safe.right))
+            .pb(px(safe.bottom))
+            .pl(px(safe.left))
+            .bg(if compact { t.panel } else { t.bg })
             .text_color(t.text)
             .child(regions::presses())
-            .child(self.titlebar(t, menu_ring, cx))
+            .children(bar)
             .child(
                 div()
                     .flex_1()
@@ -686,15 +762,17 @@ impl Render for Shell {
                                     .absolute()
                                     .size_full()
                                     .key_context(regions::context(Region::Model))
+                                    .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.view_pressed(cx)))
                                     .child(self.viewport.clone())
                                     .child(stage_ring),
                             )
                             .children(self.combs_layer(cx))
-                            .child(left)
-                            .child(right)
+                            .children(stage_cards)
                             .child(status)
                             .children(prompt)
                             .children(popup)
+                            .children(actions)
+                            .children(notice)
                             .child(self.params.clone())
                             .children(stress::view(cx))
                             .children(self.shader_editor(t, cx))
@@ -704,6 +782,7 @@ impl Render for Shell {
                     )
                     .children(dock),
             )
+            .children(foot)
             .children(self.history_menu(t, cx))
             .children(self.transfer_modal(t, window, cx))
             .children(self.description_dialog(t, cx))
@@ -729,7 +808,12 @@ mod tests {
     fn every_glyph_is_in_the_icon_pack() {
         let fixed = [
             "caretDown",
+            "caretLeft",
             "caretRight",
+            "menu",
+            "screenLandscape",
+            "screenPortrait",
+            "screenTurn",
             "close",
             "error",
             "warning",

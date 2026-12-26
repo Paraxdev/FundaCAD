@@ -18,7 +18,7 @@ use crate::ui::look::Control as _;
 use crate::ui::tokens::BORDER;
 use crate::ui::{
     button::{Button, Size},
-    icon, text,
+    compact, icon, text,
 };
 use crate::viewport::material_drop::{self, MaterialCarried};
 use gpui_kit::component::input::Input;
@@ -61,7 +61,7 @@ pub(in crate::shell::render_dock) fn picture(
 /// The caption over a list and what stands at its right end, a fixed height so the library's edge can be placed.
 fn part_head(t: &Theme, label: String) -> Div {
     div()
-        .h(px(HEAD_H))
+        .h(px(compact::press(HEAD_H)))
         .flex_none()
         .flex()
         .items_center()
@@ -86,7 +86,7 @@ impl Shell {
 
         let search = div()
             .debug_selector(|| "rd-mat-search".into())
-            .h(px(SEARCH_H))
+            .h(px(compact::press(SEARCH_H)))
             .flex_1()
             .min_w_0()
             .flex()

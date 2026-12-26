@@ -21,7 +21,7 @@ use crate::theme::{
     W_SEMIBOLD,
 };
 use crate::ui::reach::{self, reached, Row};
-use crate::ui::{field::Kind, icon, text, tooltip, Button, Choice, Control as _, Field, Segmented, Select};
+use crate::ui::{compact, field::Kind, icon, text, tooltip, Button, Choice, Control as _, Field, Segmented, Select};
 use crate::viewport::trace::limits::{self, Limit, Limits, Side};
 use crate::viewport::trace::prefs::Denoise;
 use crate::viewport::trace::worker::worker;
@@ -350,7 +350,7 @@ impl Rows<'_> {
             chosen: values.iter().position(|v| *v == now),
             pick: Rc::new(move |i, cx| change(side, cx, |l| set(l, values[i]))),
         };
-        part(t, name, now != default, px(LINE_H).into(), tipped_row(t, words, Some(tip), row, None))
+        part(t, name, now != default, px(compact::press(LINE_H)).into(), tipped_row(t, words, Some(tip), row, None))
     }
 
     fn sampling(&self) -> Vec<AnyElement> {

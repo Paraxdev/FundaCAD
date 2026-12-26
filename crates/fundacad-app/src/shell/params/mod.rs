@@ -18,7 +18,7 @@ use crate::theme::{
     inner_radius, ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_LG, S_0, S_1, S_2, S_3, S_4,
     T_FAST, W_SEMIBOLD,
 };
-use crate::ui::{icon_button, solid_card, text};
+use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use rows::{value_text, Row, Rows};
 use state::{Change, Col, Key, Notes};
@@ -263,7 +263,7 @@ impl ParamsPanel {
         let el = div()
             .id(id.clone())
             .debug_selector(|| id.to_string())
-            .h(px(FIELD_H))
+            .h(px(compact::press(FIELD_H)))
             .min_w_0()
             .px(px(S_2))
             .flex()
@@ -388,7 +388,7 @@ impl ParamsPanel {
         let add = text(t, FS_SMALL)
             .id("params-add-el")
             .debug_selector(|| "params-add".into())
-            .h(px(FIELD_H))
+            .h(px(compact::press(FIELD_H)))
             .px(px(S_3))
             .flex()
             .flex_none()

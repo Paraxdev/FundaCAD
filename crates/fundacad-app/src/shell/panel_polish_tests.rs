@@ -102,9 +102,9 @@ fn history_edit_opens_a_sketch_and_shows_a_plain_steps_values(app: &mut TestAppC
 #[gpui::test]
 fn rename_from_the_body_menu_shows_items_and_scrolls_to_the_row(app: &mut TestAppContext) {
     let Some(mut r) = built(app) else { return };
-    r.cx.simulate_resize(size(px(1600.), px(520.)));
+    r.cx.simulate_resize(size(px(1600.), px(640.)));
     let params: serde_json::Map<String, Value> =
-        (0..14).map(|i| (format!("p{i:02}"), json!({"expr": "2.5", "value": 2.5, "unit": "mm"}))).collect();
+        (0..24).map(|i| (format!("p{i:02}"), json!({"expr": "2.5", "value": 2.5, "unit": "mm"}))).collect();
     let before = r.doc();
     r.cx.update(|_, cx| {
         r.v.update(cx, |v, cx| {
@@ -143,7 +143,7 @@ impl Rig<'_> {
 #[gpui::test]
 fn history_scrolls_to_a_step_as_it_is_added(app: &mut TestAppContext) {
     let Some(mut r) = rig(app, sketches(30)) else { return };
-    r.cx.simulate_resize(size(px(1600.), px(600.)));
+    r.cx.simulate_resize(size(px(1600.), px(640.)));
     r.redraw();
     assert!(!r.within("step-s30", "history-steps"), "too many to show");
     r.add_step(sketch(31), None);
@@ -158,7 +158,7 @@ fn history_scrolls_to_a_step_as_it_is_added(app: &mut TestAppContext) {
 #[gpui::test]
 fn the_added_step_stays_in_view_as_the_busy_chip_shows(app: &mut TestAppContext) {
     let Some(mut r) = rig(app, sketches(30)) else { return };
-    r.cx.simulate_resize(size(px(1600.), px(600.)));
+    r.cx.simulate_resize(size(px(1600.), px(640.)));
     r.settle();
     let chip = |r: &mut Rig, on: bool| {
         r.cx.update(|_, cx| {

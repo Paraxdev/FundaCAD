@@ -17,7 +17,7 @@ use crate::inspector::{self as model, ChoiceRow, Kind, NumRow, Row, Rule};
 use crate::motion::{self, mix, Transition};
 use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::tokens::BORDER;
-use crate::ui::{icon, text};
+use crate::ui::{compact, icon, text};
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -99,7 +99,7 @@ impl Shell {
     /// Closes the choice list drawn now, false when none is: one left open on a folded step shows nothing.
     pub(super) fn close_choice(&mut self, cx: &App) -> bool {
         let Some(key) = self.inspector.open_choice.as_deref() else { return false };
-        let history = !self.view_ctl.history_hidden && self.viewport.read(cx).sketch_rail().is_none();
+        let history = self.view_ctl.history_shown() && self.viewport.read(cx).sketch_rail().is_none();
         let shown = (history || self.tool_feature(cx).is_some())
             && self.open_rows(cx).is_some_and(|(id, rows)| {
                 rows.iter().any(|r| matches!(r, Row::Choice(c) if format!("{id}:{}", c.field) == key))
@@ -440,7 +440,7 @@ impl Shell {
                 let button = text(t, FS_SMALL)
                     .id(ElementId::Name(format!("file:{id}:{field}").into()))
                     .w(px(120.))
-                    .h(px(32.))
+                    .h(px(compact::press(32.)))
                     .flex_none()
                     .px(px(S_3))
                     .flex()
@@ -511,7 +511,7 @@ impl Shell {
             .id(field_id.clone())
             .flex_1()
             .min_w(px(120.))
-            .h(px(32.))
+            .h(px(compact::press(32.)))
             .px(px(S_3))
             .flex()
             .items_center()
@@ -539,7 +539,7 @@ impl Shell {
             .id(ElementId::Name(format!("choice:{key}").into()))
             .debug_selector(|| format!("choice:{key}"))
             .w(px(120.))
-            .h(px(32.))
+            .h(px(compact::press(32.)))
             .flex_none()
             .px(px(S_3))
             .flex()
@@ -630,7 +630,7 @@ impl Shell {
             .id(field_id.clone())
             .debug_selector(|| field_id.to_string())
             .w(px(120.))
-            .h(px(32.))
+            .h(px(compact::press(32.)))
             .flex_none()
             .px(px(S_3))
             .flex()

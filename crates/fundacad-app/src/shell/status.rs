@@ -9,7 +9,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::params::place::{LEFT_CLEAR, RIGHT_CLEAR};
-use crate::theme::{line_normal, Theme, FLOAT_GAP, MONO_FONT, R_PILL, S_0, S_3, S_4, S_5};
+use crate::theme::{line_normal, Theme, FLOAT_GAP, MONO_FONT, R_PILL, S_0, S_2, S_3, S_4, S_5};
 use crate::ui::{chip, frost, text};
 
 const MAX_W: f32 = 560.;
@@ -23,12 +23,16 @@ const SEL_OFFSET: f32 = 64.;
 
 thread_local! {
     static PROMPTING: Cell<bool> = const { Cell::new(false) };
+    static SELECTED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// How far up from the bottom of the window the readouts reach, or the prompt over them when one shows, with a gap
 /// above. The toast stack starts no lower, as FundaCAD 1's did over its prompt (--prompt-clear).
 pub fn reach() -> Pixels {
     let readout = px(S_4) + line_normal(READOUT_FS) + px(2. * S_0 + 2. + FLOAT_GAP);
+    if crate::ui::compact::on() {
+        return px(super::sheets::floor() + if SELECTED.get() { line_normal(READOUT_FS) / px(1.) + S_2 } else { 0. });
+    }
     if PROMPTING.get() {
         return readout.max(px(FLOAT_GAP + PROMPT_LIFT) + line_normal(PROMPT_FS) + px(2. * S_3 + 2. + FLOAT_GAP));
     }
@@ -38,6 +42,9 @@ pub fn reach() -> Pixels {
 /// The left and right insets of the free stretch in a stage `width` wide. Below `MAX_W` of room the right inset
 /// gives way first, then the left, as promptInsets did.
 pub fn span(width: f32) -> (f32, f32) {
+    if crate::ui::compact::on() {
+        return super::sheets::span();
+    }
     let (mut left, mut right) = (LEFT_CLEAR, RIGHT_CLEAR);
     let mut short = MAX_W.min(width - 2. * FLOAT_GAP) - (width - left - right);
     if short > 0. {
@@ -70,6 +77,10 @@ pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
     let width = super::stage_w(window);
     let (left, right) = span(width);
     PROMPTING.set(r.prompt.is_some());
+    SELECTED.set(r.selection.is_some());
+    if crate::ui::compact::on() {
+        return compact_readouts(t, r, left, right);
+    }
     let info = r.render_info.clone();
     let dim: Hsla = t.text_dim.into();
     let render = pill(t, dim, r.render).id("render-readout").tooltip(crate::ui::tooltip::text(info));
@@ -94,6 +105,21 @@ pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
                     .child(prompt(t, p)),
             )
         })
+}
+
+/// The compact shell's: the selection, and the sketch's line over it. The build and the frame rate stay out.
+fn compact_readouts(t: &Theme, r: Readouts, left: f32, right: f32) -> Div {
+    let row = |bottom: Pixels, child: Div| {
+        div().absolute().left(px(left)).right(px(right)).bottom(bottom).flex().justify_center().child(child)
+    };
+    let tight = crate::ui::compact::now().tight;
+    div()
+        .absolute()
+        .inset_0()
+        .when_some(r.selection.filter(|_| !tight), |d, s| {
+            d.child(row(px(super::sheets::floor()), pill(t, t.text.into(), s).min_w_0().overflow_hidden()))
+        })
+        .when_some(r.prompt.filter(|_| !tight), |d, p| d.child(row(reach(), prompt(t, p))))
 }
 
 /// Reads the frame meter four times a second and repaints only when the text changes, so an idle window stays idle.

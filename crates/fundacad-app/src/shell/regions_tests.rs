@@ -19,6 +19,7 @@ pub(in crate::shell) type Opened<'a> = (Entity<Viewport>, Entity<Shell>, &'a mut
 /// The shell with every command of the app and no document, none of which needs an engine.
 pub(in crate::shell) fn bare(app: &mut TestAppContext) -> Opened<'_> {
     app.executor().allow_parking();
+    crate::ui::compact::INSETS.set(None);
     app.update(|cx| {
         gpui_kit::init(cx);
         crate::settings::init(cx);
@@ -154,7 +155,7 @@ fn an_open_panel_joins_the_walk_and_a_closed_one_is_skipped() {
 }
 
 /// Extrude on a slanted block's face, its value box focused.
-fn in_a_value_box(app: &mut TestAppContext) -> Option<Opened<'_>> {
+pub(in crate::shell) fn in_a_value_box(app: &mut TestAppContext) -> Option<Opened<'_>> {
     let lid = Body { id: "a".into(), ..block(Vec3::new(3.5, -7.25, 1.5), Vec3::new(9., 4., 2.5), "ex1") };
     let mut doc = crate::files::new_document();
     doc.insert("features".into(), json!([{"id": "ex1", "type": "box", "length": 9.0, "width": 4.0, "height": 2.5}]));

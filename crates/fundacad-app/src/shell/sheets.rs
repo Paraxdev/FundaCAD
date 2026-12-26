@@ -1,0 +1,536 @@
+//! The compact shell: the view keeps the window, and one card at a time stands over it as a sheet, at the right of a
+//! window held sideways and at the bottom of an upright one. A bar switches between them, and the running tool's
+//! buttons stay at the bottom corner under the thumb.
+
+#[cfg(test)]
+#[path = "sheets_tests.rs"]
+pub(super) mod tests;
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+
+use super::regions::Panel;
+use super::value_popup::room::{self, Side};
+use super::{view_cube, Shell};
+use crate::i18n::t as t_;
+use crate::motion::{self, Paint};
+use crate::theme::{Rgb, Theme, FS_SMALL, R_MD, S_1, S_2, W_MEDIUM, W_SEMIBOLD};
+use crate::ui::compact::{self, TARGET};
+use crate::ui::{float_group, icon, icon_button, text, Button, Control as _};
+use crate::viewport::studio::Workspace;
+
+const GAP: f32 = S_2;
+const RAIL_W: f32 = crate::theme::RAIL_TILE;
+/// The bar under an upright view, and the title bar with its hairline.
+const BAR: f32 = TARGET + 1.;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::shell) enum Sheet {
+    Items,
+    /// History, or the sketch's options while one is open.
+    Side,
+    /// What the running tool, the picked light or image and the inspect tools show.
+    Tool,
+    Render,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Sheets {
+    pub open: Option<Sheet>,
+    /// The cards that opened the Tool sheet by coming up, so one that was closed stays closed.
+    came: Vec<Panel>,
+    rendering: bool,
+}
+
+thread_local! {
+    static ACTIONS_W: Cell<f32> = const { Cell::new(0.) };
+    static SHEET: Cell<bool> = const { Cell::new(false) };
+}
+
+/// How high the title bar is.
+pub(super) fn title_h() -> f32 {
+    match compact::now() {
+        n if !n.on => super::titlebar::HEIGHT,
+        n if n.tight => 0.,
+        _ => BAR,
+    }
+}
+
+/// How high the bar under an upright view is.
+fn foot_h() -> f32 {
+    let now = compact::now();
+    if now.upright && !now.typing {
+        BAR
+    } else {
+        0.
+    }
+}
+
+fn stage_h() -> f32 {
+    let now = compact::now();
+    now.h - now.safe.top - now.safe.bottom - title_h() - foot_h()
+}
+
+/// An upright sheet's height, more of the little a keyboard leaves.
+fn sheet_h() -> f32 {
+    let share = if compact::now().typing { 0.62 } else { 0.5 };
+    (stage_h() * share).round()
+}
+
+fn actions_h() -> f32 {
+    if ACTIONS_W.get() > 0. {
+        TARGET + 8. + GAP
+    } else {
+        0.
+    }
+}
+
+/// The left and right insets of what stands at the bottom middle, between the rail and what is at the right.
+pub(super) fn span() -> (f32, f32) {
+    let (rail, now) = (2. * GAP + RAIL_W, compact::now());
+    if now.upright {
+        return if SHEET.get() { (GAP, GAP) } else { (rail, GAP + TARGET + 8. + GAP) };
+    }
+    let column = if SHEET.get() { compact::card_w(0.) + 2. * GAP } else { 2. * GAP + TARGET + 8. };
+    (rail, column.max(ACTIONS_W.get() + 2. * GAP))
+}
+
+/// How far up from the window's bottom that stretch starts: over the running tool's buttons and an upright sheet.
+pub(super) fn floor() -> f32 {
+    let now = compact::now();
+    let under = if now.upright && SHEET.get() { sheet_h() + GAP } else { 0. };
+    GAP + if now.upright { actions_h() + under } else { 0. }
+}
+
+/// The parts of a compact stage, each already built.
+pub(super) struct Parts {
+    pub rail: Div,
+    pub sheet: Option<Vec<AnyElement>>,
+    pub column: Div,
+    pub cube: AnyElement,
+}
+
+type Act = Rc<dyn Fn(&mut Window, &mut App)>;
+
+struct Action {
+    id: &'static str,
+    label: String,
+    glyph: &'static str,
+    main: bool,
+    enabled: bool,
+    act: Act,
+}
+
+impl Shell {
+    pub(super) fn sheet(&self) -> Option<Sheet> {
+        self.view_ctl.sheets.open.filter(|_| compact::on())
+    }
+
+    /// Opens the Tool sheet as a card comes up and closes it with the last one, and likewise the Render sheet with its
+    /// workspace. `up` holds the cards there are, with whether one opens the sheet by itself.
+    pub(super) fn sheets_follow(&mut self, up: &[(Panel, bool)], rendering: bool) {
+        let s = &mut self.view_ctl.sheets;
+        if !compact::on() {
+            *s = Sheets { rendering, ..Sheets::default() };
+            SHEET.set(false);
+            return;
+        }
+        let came: Vec<Panel> = up.iter().filter(|(_, own)| *own).map(|(p, _)| *p).collect();
+        if came.iter().any(|p| !s.came.contains(p)) {
+            s.open = Some(Sheet::Tool);
+        } else if up.is_empty() && s.open == Some(Sheet::Tool) {
+            s.open = None;
+        }
+        s.came = came;
+        if rendering != s.rendering {
+            s.open = if rendering { Some(Sheet::Render) } else { s.open.filter(|o| *o != Sheet::Render) };
+        }
+        s.rendering = rendering;
+        SHEET.set(s.open.is_some());
+    }
+
+    /// Esc, or a phone's back gesture, closes the sheet before it ends anything else. The running tool's own stays,
+    /// as there the key cancels the tool.
+    pub(super) fn sheet_escape(&mut self, typing: bool, cx: &mut Context<Self>) -> bool {
+        let closes = !typing && self.sheet().is_some_and(|s| s != Sheet::Tool);
+        if closes {
+            self.view_ctl.sheets.open = None;
+            cx.notify();
+        }
+        closes
+    }
+
+    /// A press on the view puts the sheet away, unless its card is about what the press picks.
+    pub(super) fn view_pressed(&mut self, cx: &mut Context<Self>) {
+        let picks = self.viewport.read(cx).inspecting().card.is_some();
+        match self.sheet() {
+            None => {}
+            Some(Sheet::Tool) if picks => {}
+            Some(_) => {
+                self.view_ctl.sheets.open = None;
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn compact_stage(&self, parts: Parts) -> Vec<AnyElement> {
+        let now = compact::now();
+        let open = parts.sheet.is_some();
+        for key in ["panel", "history", "palette", "card"] {
+            room::set_box(key, Side::Right, None);
+        }
+        room::set_card(None);
+        room::set_panel_right(now.safe.left + GAP + RAIL_W);
+        super::params::place::set_card_h(None);
+        let base = GAP + actions_h();
+        let above = base + if now.upright && open { sheet_h() + GAP } else { 0. };
+        let rail = div().absolute().top(px(GAP)).left(px(GAP)).bottom(px(if now.upright { above } else { GAP }));
+        let mut all = Vec::new();
+        if !now.tight {
+            all.push(rail.child(parts.rail).into_any_element());
+        }
+        let column = !(open && !now.upright || now.tight);
+        if column {
+            let col = div()
+                .absolute()
+                .top(px(GAP))
+                .right(px(GAP))
+                .bottom(px(above))
+                .child(
+                    div()
+                        .id("view-column")
+                        .max_h_full()
+                        .overflow_y_scroll()
+                        .rounded(px(crate::theme::FLOAT_RADIUS))
+                        .squircle()
+                        .child(parts.column),
+                )
+                .child(
+                    canvas(
+                        |b, window, _| {
+                            room::set_rail_left(b.origin.x.as_f32());
+                            if room::set_box("controls", Side::Right, Some(b)) {
+                                window.refresh();
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                );
+            let cube = div()
+                .absolute()
+                .top(px(view_cube::MARGIN))
+                .right(px(2. * GAP + TARGET + 8.))
+                .child(parts.cube)
+                .child(room::measure(room::set_cube));
+            all.push(col.into_any_element());
+            all.push(cube.into_any_element());
+        } else {
+            room::clear_cube();
+            room::set_box("controls", Side::Right, None);
+            room::set_rail_left(now.w - now.safe.right);
+        }
+        if let Some(cards) = parts.sheet {
+            let sheet = div()
+                .id("sheet")
+                .debug_selector(|| "sheet".into())
+                .absolute()
+                .right(px(GAP))
+                .bottom(px(base))
+                .w(px(compact::card_w(0.)))
+                .map(|d| match (now.upright, self.sheet()) {
+                    (false, _) => d.top(px(GAP)),
+                    (true, Some(Sheet::Tool)) => d.max_h(px(sheet_h())),
+                    (true, _) => d.h(px(sheet_h())),
+                })
+                .flex()
+                .flex_col()
+                .gap(px(GAP))
+                .when(self.sheet() == Some(Sheet::Tool), |d| d.overflow_y_scroll())
+                .children(cards)
+                .child(
+                    canvas(
+                        |b, window, _| {
+                            let upright = compact::now().upright;
+                            if !upright {
+                                room::set_rail_left(b.origin.x.as_f32());
+                            }
+                            if room::set_box("sheet", if upright { Side::Below } else { Side::Right }, Some(b)) {
+                                window.refresh();
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                );
+            all.push(sheet.into_any_element());
+        } else {
+            room::set_box("sheet", Side::Right, None);
+        }
+        all
+    }
+
+    fn compact_actions(&self, cx: &mut Context<Self>) -> Vec<Action> {
+        let me = cx.entity().downgrade();
+        let act = |f: fn(&mut Shell, &mut Window, &mut Context<Shell>)| -> Act {
+            let me = me.clone();
+            Rc::new(move |window, cx| {
+                let _ = me.update(cx, |s, cx| f(s, window, cx));
+            })
+        };
+        let button =
+            |id, key: &str, glyph, main, enabled, act| Action { id, label: t_(key), glyph, main, enabled, act };
+        let cancel = |act| button("act-cancel", "common.cancel", "close", false, true, act);
+        let v = self.viewport.read(cx);
+        let mut all = Vec::new();
+        if let Some((ok, no)) = super::value_popup::take_ends() {
+            // The cut has one end, it is kept.
+            let word = if no.is_some() { "common.ok" } else { "common.done" };
+            all.extend(no.map(cancel));
+            all.push(button("act-ok", word, "check", true, true, ok));
+        } else if v.mechanism_view().is_some() {
+            all.push(cancel(act(|s, _, cx| {
+                s.viewport.update(cx, |v, cx| {
+                    v.mechanism_cancel(cx);
+                })
+            })));
+        } else if let Some(m) = v.mirror_view() {
+            all.push(cancel(act(|s, _, cx| s.viewport.update(cx, |v, cx| v.finish(false, cx)))));
+            let ok = act(|s, _, cx| s.viewport.update(cx, |v, cx| v.finish(true, cx)));
+            all.push(button("act-ok", "mirror.apply", "mirror", true, m.ready, ok));
+        } else if let Some(s) = v.running() {
+            let ready = v.doc().and_then(|d| s.missing(d)).is_none();
+            all.push(cancel(act(|s, _, cx| s.viewport.update(cx, |v, cx| v.finish(false, cx)))));
+            let ok = act(|s, _, cx| s.viewport.update(cx, |v, cx| v.finish(true, cx)));
+            all.push(button("act-ok", "common.ok", "check", true, ready, ok));
+        } else if let Some(m) = v.sketch_mirror() {
+            all.push(cancel(act(|s, _, cx| {
+                s.viewport.update(cx, |v, cx| {
+                    v.sketch_mirror_do(cx, |e| {
+                        e.mirror_cancel();
+                        None
+                    })
+                })
+            })));
+            let ok = act(|s, _, cx| s.viewport.update(cx, |v, cx| v.sketch_mirror_do(cx, |e| e.mirror_key("enter"))));
+            all.push(button("act-ok", "mirror.apply", "mirror", true, m.ready(), ok));
+        }
+        if v.sketching() {
+            let main = all.is_empty();
+            let run = Rc::new(|window: &mut Window, cx: &mut App| crate::commands::run("finish-sketch", window, cx));
+            all.push(button("act-finish", "command.finish", "check", main, true, run));
+        }
+        all
+    }
+
+    /// The running tool's buttons at the bottom right corner.
+    pub(super) fn action_row(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let actions = self.compact_actions(cx);
+        if actions.is_empty() {
+            if ACTIONS_W.replace(0.) > 0. {
+                cx.notify();
+            }
+            room::set_box("actions", Side::Below, None);
+            return None;
+        }
+        let buttons = actions.into_iter().map(|a| {
+            let b = Button::new(a.id, a.label).icon(a.glyph).size(crate::ui::button::Size::Pref).disabled(!a.enabled);
+            let (b, act) = (if a.main { b.primary() } else { b }, a.act);
+            // The field typed into keeps the focus until the button has read it.
+            div()
+                .debug_selector(|| a.id.into())
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .child(if a.enabled { b.on_click(move |_, window, cx| act(window, cx)) } else { b })
+        });
+        let measure = canvas(
+            |b, window, _| {
+                if ACTIONS_W.replace(b.size.width.as_f32()) != b.size.width.as_f32() {
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+                if room::set_box("actions", Side::Below, Some(b)) {
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
+        let row = float_group(t).flex_row().relative().gap(px(S_1)).children(buttons).child(measure);
+        Some(div().absolute().right(px(GAP)).bottom(px(GAP)).child(row).into_any_element())
+    }
+
+    fn tool_label(&self, cx: &App) -> String {
+        let v = self.viewport.read(cx);
+        if let Some(s) = v.running() {
+            return s.title.to_string();
+        }
+        if v.sketch_mirror().is_some() {
+            return t_("mirror.apply");
+        }
+        match self.view_ctl.sheets.came.first() {
+            Some(Panel::Light) => t_("tool.family.light"),
+            Some(Panel::Reference) => t_("sheets.image"),
+            _ => t_("tool.group.inspect"),
+        }
+    }
+
+    /// The buttons that open and close the sheets, and in an upright window the workspaces beside them.
+    fn switches(&self, t: &Theme, cards: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if crate::home::is_shown(cx) {
+            return Vec::new();
+        }
+        let sketching = self.viewport.read(cx).sketching();
+        let mut all = vec![(Sheet::Items, "items", t_("items.title"))];
+        if self.workspace(cx) == Workspace::Render && !sketching {
+            all.push((Sheet::Render, "material", t_("render.studio.title")));
+        } else if sketching {
+            all.push((Sheet::Side, "sketch", t_("sketchPalette.options")));
+        } else {
+            all.push((Sheet::Side, "history", t_("history.title")));
+        }
+        if cards {
+            all.push((Sheet::Tool, "properties", self.tool_label(cx)));
+        }
+        let open = self.sheet();
+        let buttons = all.into_iter().map(|(sheet, glyph, label)| {
+            let on = open == Some(sheet);
+            let id = SharedString::from(format!("sheet-{sheet:?}").to_lowercase());
+            let name = id.to_string();
+            let el = text(t, FS_SMALL)
+                .id(id.clone())
+                .debug_selector(move || name)
+                .h(px(TARGET - 4.))
+                .min_w(px(TARGET))
+                .px(px(S_2))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(S_1))
+                .rounded(px(R_MD))
+                .squircle()
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let s = &mut this.view_ctl.sheets;
+                    s.open = (s.open != Some(sheet)).then_some(sheet);
+                    cx.notify();
+                }));
+            let none = Rgb::TRANSPARENT;
+            let (rest, lift, lit) = (
+                Paint::new(none, t.text_dim, none),
+                Paint::new(t.hover_wash, t.text, none),
+                Paint::new(t.accent_wash, t.accent_hot, none),
+            );
+            motion::hover(id, el, move |d, m| {
+                let p = rest.toward(lift, m.hover * (1. - m.on)).toward(lit, m.on);
+                d.bg(p.bg).text_color(p.fg).child(icon(glyph, 16., p.fg)).child(label.clone())
+            })
+            .on(on)
+            .into_any_element()
+        });
+        buttons.collect()
+    }
+
+    /// The compact title bar: Home, the menus in one, undo, redo, the document's name, and what the lower bar of an
+    /// upright window holds instead.
+    pub(super) fn compact_titlebar(&self, t: &Theme, ring: Div, cards: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let now = compact::now();
+        if now.tight {
+            return None;
+        }
+        let home_ink = if crate::home::is_shown(cx) { t.accent_hot } else { t.text_dim };
+        let glyph = |id: &'static str, ink: Rgb, on: bool| {
+            icon_button(t, id, id, TARGET, 18., ink)
+                .debug_selector(move || format!("bar-{id}"))
+                .when(!on, |d| d.opacity(0.5))
+                .on_click(move |_, window, cx| crate::commands::run(id, window, cx))
+        };
+        let (can_undo, can_redo) = (crate::commands::enabled(cx, "undo"), crate::commands::enabled(cx, "redo"));
+        let menu = text(t, FS_SMALL)
+            .id("compact-menu")
+            .debug_selector(|| "compact-menu".into())
+            .relative()
+            .h(px(TARGET))
+            .px(px(S_2))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S_1))
+            .rounded(px(R_MD))
+            .squircle()
+            .whitespace_nowrap()
+            .font_weight(W_MEDIUM)
+            .cursor_pointer()
+            .key_context(super::regions::context(super::regions::Region::Menubar))
+            .child(icon("menu", 16., t.text_dim))
+            .child(t_("menu.bar"))
+            .child(ring)
+            .on_click(|_, window, cx| open_menus(window, cx));
+        let doc = &self.doc;
+        let name = text(t, FS_SMALL)
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .font_weight(W_MEDIUM)
+            .text_color(if doc.dirty { t.text } else { t.text_mute })
+            .child(div().min_w_0().truncate().child(doc.name.clone()))
+            .when(doc.dirty, |d| d.child(div().flex_none().text_color(t.accent).child("*")));
+        // A running tool's switch takes the workspaces' place, they wait until it ends.
+        let segments = (!now.upright && !cards).then(|| self.workspace_segments(t, cx)).flatten();
+        let switches = if now.upright { Vec::new() } else { self.switches(t, cards, cx) };
+        Some(
+            div()
+                .h(px(BAR))
+                .flex_none()
+                .flex()
+                .items_center()
+                .px(px(S_1))
+                .bg(t.panel)
+                .border_b_1()
+                .border_color(t.line)
+                .child(glyph("home", home_ink, true))
+                .child(menu)
+                .child(glyph("undo", t.text_dim, can_undo))
+                .child(glyph("redo", t.text_dim, can_redo))
+                .child(name.mx(px(S_2)))
+                .children(segments.map(|s| s.flex_none().mr(px(S_1))))
+                .children(switches),
+        )
+    }
+
+    /// The bar under an upright view.
+    pub(super) fn compact_foot(&self, t: &Theme, cards: bool, cx: &mut Context<Self>) -> Option<Div> {
+        if foot_h() == 0. || crate::home::is_shown(cx) {
+            return None;
+        }
+        let segments = (!cards).then(|| self.workspace_segments(t, cx)).flatten();
+        let bar = div()
+            .h(px(BAR))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(S_1))
+            .px(px(S_1))
+            .bg(t.panel)
+            .border_t_1()
+            .border_color(t.line)
+            .children(segments.map(|s| s.flex_none()))
+            .children(self.switches(t, cards, cx));
+        Some(bar)
+    }
+}
+
+/// The four menus in one, each opening in place of the others.
+fn open_menus(window: &mut Window, cx: &mut App) {
+    let rows = crate::overlay::menus_in_one(cx);
+    let now = compact::now();
+    let at = point(px(now.safe.left + TARGET + S_1), px(now.safe.top + BAR));
+    crate::overlay::open_menu(window, cx, at, rows);
+}

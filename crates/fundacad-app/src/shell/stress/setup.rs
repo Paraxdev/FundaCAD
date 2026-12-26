@@ -15,7 +15,7 @@ use crate::shell::items::picker;
 use crate::shell::view_controls::units::display_round;
 use crate::shell::view_controls::widgets;
 use crate::theme::{Theme, FS_SMALL, R_MD, S_1, S_2, S_3, W_SEMIBOLD};
-use crate::ui::{icon, icon_button, text};
+use crate::ui::{compact, icon, icon_button, text};
 
 const LABEL_W: f32 = 92.;
 const NUM_W: f32 = 72.;
@@ -35,7 +35,7 @@ fn labelled(t: &Theme, label: &str) -> Div {
         .flex()
         .items_center()
         .gap(px(S_2))
-        .min_h(px(28.))
+        .min_h(px(compact::press(28.)))
         .child(text(t, FS_SMALL).w(px(LABEL_W)).flex_none().text_color(t.text_mute).child(label.to_string()))
 }
 

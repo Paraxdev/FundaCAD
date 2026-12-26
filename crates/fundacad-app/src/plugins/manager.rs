@@ -16,6 +16,7 @@ use crate::motion::{self, mix, Transition};
 use crate::overlay::{self, Choice, Toast};
 use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, R_PILL, S_2, S_3, W_SEMIBOLD};
 use crate::ui::button::Size;
+use crate::ui::compact::{self, TARGET};
 use crate::ui::{text, Button, Checkbox, Control as _, Variant};
 
 /// A `.fplugin` the app was started with, opened once the window is up.
@@ -296,9 +297,8 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
                 .on_click(move |_, w, cx| remove(dir.clone(), id.clone(), name.clone(), w, cx)),
         );
     }
-    let head = div()
-        .flex()
-        .items_start()
+    let fingers = |d: Div| d.when(compact::on(), |d| d.min_h(px(TARGET)).items_center());
+    let head = fingers(div().flex().items_start())
         .gap(px(S_3))
         .child(
             div()
@@ -320,10 +320,7 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
         p.showing = if showing { None } else { Some(flip.clone()) };
         cx.refresh_windows();
     });
-    let state = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
+    let state = fingers(div().flex().flex_wrap().items_center())
         .gap(px(S_2))
         .child(div().flex_1().min_w(px(0.)).child(caption(t_, state.join(" \u{b7} "))))
         .child(toggle_uses);

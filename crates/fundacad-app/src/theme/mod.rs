@@ -254,7 +254,7 @@ impl Theme {
 
     /// A control size or hit area, lifted to the minimum hit area, which Larger click targets raises.
     pub fn hit(&self, base: f32) -> f32 {
-        base.max(self.hit_min)
+        crate::ui::compact::press(base.max(self.hit_min))
     }
 
     /// A transition length, near zero with motion off.

@@ -36,7 +36,7 @@ use gpui::*;
 
 pub use confirm::Choice;
 pub use menu::{MenuItem, MenuRow};
-pub use menubar::menubar;
+pub use menubar::{menubar, menus_in_one};
 pub use notice::notice_slot;
 pub use toast::{NoticeTime, Toast, NOTICE_TIME_KEY};
 

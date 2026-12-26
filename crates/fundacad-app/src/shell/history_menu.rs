@@ -10,7 +10,7 @@ use crate::theme::{
     inner_radius, ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, S_1, S_2, S_3,
     S_4,
 };
-use crate::ui::{icon, text};
+use crate::ui::{compact, icon, text};
 
 /// `.ui-menu`, `padding: 5px`.
 const MENU_PAD: f32 = 5.;
@@ -102,7 +102,7 @@ impl Render for DragRow {
             .flex()
             .items_center()
             .gap(px(10.))
-            .h(px(30.))
+            .h(px(compact::press(30.)))
             .px(px(S_2))
             .rounded(px(FLOAT_CHIP_RADIUS))
             .squircle()

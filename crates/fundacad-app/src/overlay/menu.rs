@@ -11,7 +11,7 @@ use crate::commands;
 use crate::motion::{self, mix};
 use crate::theme::{Rgb, Theme, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, S_1, S_2, S_3, S_4};
 use crate::ui::tokens::{FLOAT_LIST_PAD, MENU_ITEM_RADIUS, Z_MENU};
-use crate::ui::{icon, text};
+use crate::ui::{compact, icon, text};
 
 #[derive(Clone)]
 pub enum Run {
@@ -85,7 +85,12 @@ impl MenuItem {
 pub enum MenuRow {
     Item(MenuItem),
     Separator,
-    Submenu { label: SharedString, rows: Vec<MenuRow> },
+    Submenu {
+        label: SharedString,
+        rows: Vec<MenuRow>,
+    },
+    /// Heads a submenu opened in place of its menu, back to the rows it came from.
+    Back,
 }
 
 impl MenuRow {
@@ -93,6 +98,7 @@ impl MenuRow {
         match self {
             MenuRow::Item(i) => !i.disabled,
             MenuRow::Separator => false,
+            MenuRow::Back => true,
             MenuRow::Submenu { rows, .. } => rows.iter().any(MenuRow::usable),
         }
     }
@@ -119,6 +125,8 @@ pub struct OpenMenu {
     /// menu, so a timer left by a closed menu never matches a new one.
     pub close_gen: u64,
     pub pointer_in: bool,
+    /// The rows a submenu took the place of, the compact shell has no room for one beside its menu.
+    trail: Vec<Vec<MenuRow>>,
 }
 
 fn next_gen() -> u64 {
@@ -128,7 +136,30 @@ fn next_gen() -> u64 {
 
 impl OpenMenu {
     pub fn new(rows: Vec<MenuRow>, at: At) -> Self {
-        Self { rows, at, active: None, sub: None, on_active: None, close_gen: next_gen(), pointer_in: false }
+        Self {
+            rows,
+            at,
+            active: None,
+            sub: None,
+            on_active: None,
+            close_gen: next_gen(),
+            pointer_in: false,
+            trail: Vec::new(),
+        }
+    }
+
+    fn enter(&mut self, row: usize) {
+        let Some(MenuRow::Submenu { rows, .. }) = self.rows.get(row) else { return };
+        let rows = std::iter::once(MenuRow::Back).chain(rows.iter().cloned()).collect();
+        self.trail.push(std::mem::replace(&mut self.rows, rows));
+        (self.active, self.sub) = (None, None);
+    }
+
+    /// False in the menu's first rows.
+    fn back(&mut self) -> bool {
+        let Some(rows) = self.trail.pop() else { return false };
+        (self.rows, self.active, self.sub) = (rows, None, None);
+        true
     }
 
     /// A plain row hovered while a flyout is open: hover intent, the row lights now and the flyout waits for
@@ -231,6 +262,21 @@ impl Overlay {
             MenuRow::Submenu { rows, .. } => Some((row, active, rows.clone())),
             _ => None,
         });
+        let compact = compact::on();
+        if compact {
+            let at = m.active.map(|a| &m.rows[a]);
+            let stepped = match (key, at) {
+                ("escape" | "left", _) | ("enter" | "space", Some(MenuRow::Back)) => m.back(),
+                ("right" | "enter" | "space", Some(MenuRow::Submenu { .. })) => {
+                    m.enter(m.active.unwrap_or(0));
+                    true
+                }
+                _ => false,
+            };
+            if stepped {
+                return cx.notify();
+            }
+        }
         match (key, in_sub) {
             ("escape", Some((row, ..))) | ("left", Some((row, ..))) => {
                 m.sub = None;
@@ -287,7 +333,7 @@ impl Overlay {
         };
         let popup = motion::pop_in(key, div().child(self.popup(t, cx)));
         Some(
-            deferred(anchored().position(position).snap_to_window_with_margin(px(S_1)).child(popup))
+            deferred(anchored().position(position).snap_to_window_with_margin(compact::margin(S_1)).child(popup))
                 .with_priority(Z_MENU)
                 .into_any_element(),
         )
@@ -300,6 +346,7 @@ impl Overlay {
         let bar = matches!(m.at, At::Bar(_));
         let mut card = bar_card(card(t), bar)
             .id("menu-card")
+            .map(compact::fit)
             .on_hover(cx.listener(|this, over: &bool, window, cx| {
                 if let Some(m) = &mut this.menu {
                     m.pointer_in = *over;
@@ -319,6 +366,32 @@ impl Overlay {
             let active = m.active == Some(i);
             card = card.child(match row {
                 MenuRow::Separator => separator(t).into_any_element(),
+                MenuRow::Back => {
+                    let look = RowLook { icon: Some("caretLeft"), ..RowLook::default() };
+                    let el = row_element(t, ("row", i), &crate::i18n::t("menu.back").into(), look)
+                        .debug_selector(|| "menu-back".into())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.menu.as_mut().is_some_and(OpenMenu::back) {
+                                cx.notify();
+                            }
+                        }));
+                    lit(t, ("row-lit", i), active, false, el).into_any_element()
+                }
+                MenuRow::Submenu { label, rows } if compact::on() => {
+                    let look = RowLook { disabled: !row.usable(), ..RowLook::default() };
+                    let el = row_element(t, ("row", i), label, look)
+                        .debug_selector(|| format!("menu-{label}"))
+                        .child(icon("caretRight", 12., t.text_dim))
+                        .when(!rows.is_empty(), |d| {
+                            d.on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(m) = &mut this.menu {
+                                    m.enter(i);
+                                    cx.notify();
+                                }
+                            }))
+                        });
+                    lit(t, ("row-lit", i), active, false, el).into_any_element()
+                }
                 MenuRow::Item(item) => {
                     let item2 = item.clone();
                     let el = row_element(t, ("row", i), &item.label, item.look());
@@ -493,7 +566,10 @@ fn row_element(t: &Theme, id: impl Into<ElementId>, label: &SharedString, look: 
         .items_center()
         .gap(px(S_3))
         .px(px(S_4))
-        .py(px(S_2 - 2.))
+        .map(|d| match compact::on() {
+            true => d.h(px(compact::TARGET)).flex_none(),
+            false => d.py(px(S_2 - 2.)),
+        })
         .rounded(px(MENU_ITEM_RADIUS))
         .squircle()
         .whitespace_nowrap()
@@ -503,7 +579,7 @@ fn row_element(t: &Theme, id: impl Into<ElementId>, label: &SharedString, look: 
         })
         .when(danger, |d| d.text_color(t.error))
         .when_some(glyph, |d, i| d.child(icon(i, 14., if danger { t.error } else { t.text_dim })))
-        .child(div().flex_1().child(label.clone()))
+        .child(div().flex_1().when(compact::on(), |d| d.min_w_0().truncate()).child(label.clone()))
         .when_some(hint, |d, h| d.child(text(t, FS_MICRO).flex_none().pl(px(S_4)).text_color(t.text_dim).child(h)))
 }
 

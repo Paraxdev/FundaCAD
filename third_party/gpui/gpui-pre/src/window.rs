@@ -3604,11 +3604,18 @@ impl Window {
         self.rendered_frame.press_spot(position, self.press_reach).unwrap_or(position)
     }
 
-    /// The controls that act on a press, as far as they show, for tests.
+    /// The controls a press can reach, each with what cuts it off, for tests.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn press_targets(&self) -> Vec<Bounds<Pixels>> {
-        let shown = self.rendered_frame.hitboxes.iter().filter(|h| h.press_target);
-        shown.map(|h| h.bounds.intersect(&h.content_mask.bounds)).collect()
+    pub fn press_targets(&self) -> Vec<(Bounds<Pixels>, Bounds<Pixels>)> {
+        let targets = self.rendered_frame.hitboxes.iter().filter(|h| h.press_target);
+        let reached = targets.filter(|h| {
+            let seen = h.bounds.intersect(&h.content_mask.bounds);
+            let hit = self.rendered_frame.hit_test(seen.center());
+            seen.size.width > px(0.)
+                && seen.size.height > px(0.)
+                && hit.ids[..hit.hover_hitbox_count].contains(&h.id)
+        });
+        reached.map(|h| (h.bounds, h.content_mask.bounds)).collect()
     }
 
     /// Scrolls the containers around the focused field until it shows, over the next few frames as they settle.

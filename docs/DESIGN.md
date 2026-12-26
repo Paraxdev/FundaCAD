@@ -658,6 +658,11 @@ where a neighbor or a scroller edge is closer (`_touch.scss`):
 :root[data-pointer="touch"] .your-btn::before { content: ""; position: absolute; inset: -8px -6px; }
 ```
 
+In FundaCAD 2 the window does this for every control. `ui::compact::begin` sets `Window::set_press_reach` to 44 when the
+last input was a finger or the compact shell is on, and a press that misses goes to the nearest control within reach, so
+two neighbors never both take it. Rows and buttons a finger uses in the compact shell are also laid out 44 high, through
+`Theme::hit` or `compact::press`, never with a second size of their own.
+
 The floor is 36px for anything over the model. A hover that moves things
 (`translateY`) is canceled under touch; a hover only affordance needs a
 `@media (hover: none)` fallback that shows it.
@@ -673,6 +678,18 @@ The floor is 36px for anything over the model. A hover that moves things
 | Short stage | `.tool-rail.compact` (JS, by height) | 32px tiles |
 
 Nothing changes above the breakpoints. There are no container queries.
+
+FundaCAD 2 has one breakpoint, `ui::compact::DESKTOP`: a window narrower than 1000 or lower than 640, at the app's zoom,
+gets the compact shell on every system. The window's size alone decides, never the operating system.
+
+- One card at a time stands over the view as a sheet, from the right in a window held sideways and from the bottom in an
+  upright one. A press on the view, the sheet's own button or Esc puts it away. A card the running tool needs opens by
+  itself.
+- The running tool's Cancel and OK, and Finish of a sketch, stay at the bottom right corner, over the keyboard and clear
+  of the system bars (`Window::insets`). The cards leave their own copies out.
+- Under 280 high, a phone sideways with its keyboard up, only the view, the field and those buttons are left.
+- Menus and popovers go through `compact::fit` and `compact::margin`, dialogs through `modal`, so they scroll instead of
+  leaving the window.
 
 ## 7. Component recipes
 

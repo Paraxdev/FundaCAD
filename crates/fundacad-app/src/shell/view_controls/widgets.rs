@@ -30,13 +30,14 @@ pub fn popover(
         .text_color(t.text)
         .on_mouse_down_out(close)
         .occlude()
+        .map(crate::ui::compact::fit)
         .children(rows);
     // The anchor is the column's left edge, the group's padding and the float gap out from the button.
     div().absolute().top_0().left(px(-(FLOAT_GAP + 3.))).child(
         deferred(
             anchored()
                 .anchor(Anchor::TopRight)
-                .snap_to_window_with_margin(px(8.))
+                .snap_to_window_with_margin(crate::ui::compact::margin(8.))
                 .child(glass_in(SharedString::from(format!("vc-pop-{key}")), card)),
         )
         .with_priority(1),

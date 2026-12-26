@@ -8,7 +8,7 @@ use super::Shell;
 use crate::i18n::{self, tr};
 use crate::motion::{hover_bg, hover_wash, pop_in, Transition, Wash};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
-use crate::ui::{chip, clear_button, remove_button, text};
+use crate::ui::{chip, clear_button, compact, remove_button, text};
 
 impl Shell {
     pub(super) fn mirror_card(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -58,7 +58,7 @@ impl Shell {
         let hint = text(t, 10.).text_color(t.text_mute).child(i18n::t("mirror.panelHint"));
         let card = chip(t)
             .id("mirror-card")
-            .w(px(super::items::WIDTH))
+            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
             .flex_none()
             .p(px(S_3))
             .flex()
@@ -68,7 +68,7 @@ impl Shell {
             .child(head)
             .child(objects)
             .child(line)
-            .child(actions)
+            .when(!crate::ui::compact::on(), |d| d.child(actions))
             .child(hint);
         Some(pop_in("mirror-card-in", card).into_any_element())
     }
@@ -205,7 +205,7 @@ pub(super) fn button(
         .id(id)
         .debug_selector(|| id.into())
         .flex_1()
-        .h(px(28.))
+        .h(px(compact::press(28.)))
         .px(px(S_2))
         .whitespace_nowrap()
         .flex()

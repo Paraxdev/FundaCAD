@@ -1,6 +1,7 @@
 //! The error notice in the middle of the title bar, FundaCAD 1's ui/errorNotice.ts and ErrorNotice.vue. One at a
 //! time: a newer error replaces the text and counts, so a burst is one notice saying how many, not a stack.
 
+use crate::ui::compact;
 use std::time::Duration;
 
 use gpui::SharedString;
@@ -97,7 +98,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
         .flex()
         .items_center()
         .gap(px(S_2))
-        .h(px(26.))
+        .h(px(compact::press(26.)))
         .min_w_0()
         .px(px(S_3))
         .rounded(px(FLOAT_CHIP_RADIUS))
@@ -144,7 +145,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
             .id("error-notice-action")
             .flex_none()
             .px(px(S_2))
-            .h(px(26.))
+            .h(px(compact::press(26.)))
             .flex()
             .items_center()
             .rounded(px(FLOAT_CHIP_RADIUS))

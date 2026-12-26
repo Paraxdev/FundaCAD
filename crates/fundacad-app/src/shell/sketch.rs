@@ -88,7 +88,7 @@ impl Shell {
         // `.float-right .palette`: in History's place it takes the floating cards' look, 240 wide.
         let mut card = float_card(t)
             .id("sketch-palette")
-            .w(px(240.))
+            .w(px(crate::ui::compact::card_w(240.)))
             .max_h_full()
             .p(px(S_4))
             .child(title)
@@ -222,12 +222,12 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
             d.child(
                 div()
                     .id(ElementId::Name(format!("rel-keep:{i}").into()))
-                    .size(px(18.))
+                    .size(px(t.hit(18.)))
                     .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .opacity(0.)
+                    .opacity(if crate::ui::compact::on() { 1. } else { 0. })
                     .group_hover(group.clone(), |s| s.opacity(1.))
                     .child(icon("fix", 12., t.text_mute))
                     .tooltip(crate::ui::tooltip::text(crate::i18n::t("sketchPalette.rel.keep")))
@@ -241,12 +241,12 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
             d.child(
                 div()
                     .id(ElementId::Name(format!("rel-del:{i}").into()))
-                    .size(px(18.))
+                    .size(px(t.hit(18.)))
                     .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .opacity(0.)
+                    .opacity(if crate::ui::compact::on() { 1. } else { 0. })
                     .group_hover(group.clone(), |s| s.opacity(1.))
                     .child(icon("close", 12., t.text_mute))
                     .on_click(move |_, _, cx| {

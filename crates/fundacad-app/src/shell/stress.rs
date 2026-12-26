@@ -37,7 +37,7 @@ use crate::motion::glass_in;
 use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind};
 use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_4, W_SEMIBOLD};
-use crate::ui::{icon_button, solid_card, text};
+use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
 use verdict::{format_result, panel_message, sentence, ResultView};
@@ -596,7 +596,7 @@ impl StressPanel {
             .child(
                 div()
                     .w(px(w))
-                    .h(px(26.))
+                    .h(px(compact::press(26.)))
                     .px(px(S_2))
                     .flex()
                     .items_center()
@@ -723,7 +723,7 @@ impl Render for StressPanel {
                     action(t, "stress-run", "play", i18n::t("stress.frame.run"), true)
                         .flex_1()
                         .justify_center()
-                        .h(px(32.))
+                        .h(px(compact::press(32.)))
                         .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
                 )
             }

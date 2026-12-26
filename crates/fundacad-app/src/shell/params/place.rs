@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use crate::theme::FLOAT_GAP;
+use crate::theme::{FLOAT_GAP, S_2};
 
 /// Past the Items card and the rail with its labels.
 pub(crate) const LEFT_CLEAR: f32 = 468.;
@@ -41,6 +41,10 @@ pub(in crate::shell) fn card_h() -> Option<f32> {
 /// The panel's left edge, top and width in a window `window_w` wide, with an inspect card `card` px wide and
 /// `card_h` tall (once painted) left of the view controls, over a stage `stage_h` tall down to the status line.
 pub fn place(window_w: f32, stage_h: f32, card: f32, card_h: Option<f32>) -> (f32, f32, f32) {
+    if crate::ui::compact::on() {
+        let w = (window_w - 2. * S_2).min(MAX_W);
+        return ((window_w - w) / 2., S_2, w);
+    }
     let beside = RIGHT_CLEAR + if card > 0. { card + FLOAT_GAP } else { 0. };
     let mut spans = vec![(FLOAT_GAP, window_w - LEFT_CLEAR - beside)];
     if let (true, Some(h)) = (card > 0., card_h) {

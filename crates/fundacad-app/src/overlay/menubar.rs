@@ -123,6 +123,11 @@ pub fn menus(cx: &App) -> [Vec<MenuRow>; 4] {
     ]
 }
 
+/// The four menus as one, each a submenu.
+pub fn menus_in_one(cx: &App) -> Vec<MenuRow> {
+    TITLES.into_iter().zip(menus(cx)).map(|(title, rows)| MenuRow::Submenu { label: t(title).into(), rows }).collect()
+}
+
 trait More {
     fn label_more(self) -> Self;
     fn relabel(self, label: String) -> Self;

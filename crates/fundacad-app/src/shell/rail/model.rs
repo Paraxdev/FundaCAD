@@ -251,13 +251,15 @@ pub fn follow_armed(entries: &[Entry], chosen: &mut HashMap<SharedString, Shared
 }
 
 /// A flyout row's height, the kit's dense menu row.
-pub const FLYOUT_ROW: f32 = crate::ui::tokens::MENU_DENSE_ROW;
+pub fn flyout_row() -> f32 {
+    crate::ui::compact::press(crate::ui::tokens::MENU_DENSE_ROW)
+}
 /// What a card adds around its rows, its padding and the gap to the next card.
 pub const FLYOUT_CARD: f32 = 2. * crate::ui::tokens::FLOAT_LIST_PAD + 2. + 6.;
 
 /// Rows one flyout column holds in a window this tall, at least one.
 pub fn flyout_rows(window_h: f32) -> usize {
-    let fit = ((window_h - 2. * FLYOUT_CARD) / FLYOUT_ROW).floor().max(0.) as usize;
+    let fit = ((window_h - 2. * FLYOUT_CARD) / flyout_row()).floor().max(0.) as usize;
     fit.max(1)
 }
 
@@ -270,7 +272,7 @@ pub fn cards(entries: &[Entry]) -> Vec<&[Entry]> {
 /// card moves whole to the next column, and a card taller than a column is cut. Each column lists (card, from, to).
 pub fn pack(cards: &[usize], rows: usize) -> Vec<Vec<(usize, usize, usize)>> {
     let rows = rows.max(1);
-    let over = FLYOUT_CARD / FLYOUT_ROW;
+    let over = FLYOUT_CARD / flyout_row();
     let cap = rows as f32 + over;
     let mut cols: Vec<Vec<(usize, usize, usize)>> = vec![Vec::new()];
     let mut used = 0f32;

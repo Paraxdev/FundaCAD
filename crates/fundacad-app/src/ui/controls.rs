@@ -131,7 +131,7 @@ impl RenderOnce for Checkbox {
 
 pub fn seg_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
-    l.min_w = Some(SEG_MIN_W);
+    l.min_w = Some(super::compact::press(SEG_MIN_W));
     l.h = Some(t.hit(PREF_CONTROL) - 2. * (SEG_INSET + BORDER));
     l.radius = inner_radius(R_LG, SEG_INSET);
     l.squircle = true;
