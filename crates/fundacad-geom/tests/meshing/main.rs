@@ -4,6 +4,7 @@
 mod isolated;
 
 mod flat_triangles;
+mod holed_plate;
 mod mesh_beats;
 mod mesh_face_tier;
 mod mesh_import;
