@@ -221,7 +221,9 @@ fn a_warm_up_that_ran_out_is_told_while_the_card_may_still_come_and_can_be_tried
     b.none_started();
     b.start.begin(Auto);
     assert_eq!(b.at(1902), STAND_IN);
-    assert!(b.started().0, "only the CPU starts again, the card is still asked");
+    // The sender stays, a dropped one answers as a refusal and can beat the card.
+    let (cpu, _software) = b.started();
+    assert!(cpu, "only the CPU starts again, the card is still asked");
     gpu.send(Ok("card")).unwrap();
     assert_eq!(b.next(1903, STAND_IN), Step::Made("card", Made::Gpu));
 }
