@@ -21,7 +21,7 @@ use crate::ui::button::{Button, Size, Variant};
 use crate::ui::key_chip::{sc_kbd, ScKey};
 use crate::ui::prefs_card::{self, NavButton};
 use crate::ui::tokens::*;
-use crate::ui::{reach, text, Control as _, Field, PrefsCard};
+use crate::ui::{compact, reach, text, Control as _, Field, PrefsCard};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
@@ -515,7 +515,8 @@ impl Render for ShortcutsWindow {
             .when(shown.is_empty(), |d| d.child(text(t_, FS_12_5).text_color(t_.text_mute).child(t("shortcuts.empty"))))
             .when(!shown.is_empty(), |d| d.child(head).child(div().flex().flex_wrap().gap(px(S_3)).children(cards)));
 
-        div()
+        let compact = compact::on();
+        compact::scrim(div(), 0.)
             .absolute()
             .inset_0()
             .flex()
@@ -542,17 +543,19 @@ impl Render for ShortcutsWindow {
                             .flex()
                             .flex_1()
                             .min_h_0()
-                            .child(nav_column("sc-nav", t_).child(nav))
+                            .when(!compact, |d| d.child(nav_column("sc-nav", t_).child(nav)))
                             .child(reach::pane(&self.scroll, pane)),
                     )
-                    .child(
-                        foot(t_).child(
-                            Button::new("sc-done", t("shortcuts.done"))
-                                .primary()
-                                .size(Size::Pref)
-                                .on_click(|_, w, cx| close(w, cx)),
-                        ),
-                    ),
+                    .when(!compact, |d| {
+                        d.child(
+                            foot(t_).child(
+                                Button::new("sc-done", t("shortcuts.done"))
+                                    .primary()
+                                    .size(Size::Pref)
+                                    .on_click(|_, w, cx| close(w, cx)),
+                            ),
+                        )
+                    }),
             ))
     }
 }

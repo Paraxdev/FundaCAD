@@ -116,6 +116,7 @@ fn app() {
         theme::kit::bind(cx);
         overlay::init(cx);
         prefs::install(cx);
+        prefs::rotation::apply();
         commands::bind(cx);
         if cfg!(target_os = "macos") {
             shell::mac_menu::install(cx);
@@ -132,10 +133,13 @@ fn app() {
         let start_size = size(px(1440.), px(900.));
         #[cfg(feature = "shot")]
         let start_size = shot::window_size().unwrap_or(start_size);
+        let min_size = Some(size(px(ui::compact::DESKTOP.0), px(ui::compact::DESKTOP.1)));
+        #[cfg(feature = "shot")]
+        let min_size = min_size.filter(|_| shot::window_size().is_none());
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, start_size, cx))),
             // Below this the left and right float clusters overlap.
-            window_min_size: Some(size(px(1000.), px(640.))),
+            window_min_size: min_size,
             titlebar: Some(TitlebarOptions { title: Some(title.clone()), ..Default::default() }),
             app_id: Some(APP_ID.into()),
             icon: window_icon(),

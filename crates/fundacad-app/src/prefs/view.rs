@@ -10,6 +10,7 @@ use super::direct_edit;
 use super::mcp::{self, Host};
 use super::navigation::{self, PivotPref, Smoothing, TwoFinger, Wheel};
 use super::render_mode::{self, RenderMode};
+use super::rotation::{self, Rotation};
 use super::units::{self, Unit};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
@@ -28,7 +29,9 @@ use crate::ui::reach::{self, reached, Reached};
 use crate::ui::toggle::SwitchKind;
 use crate::ui::tokens::*;
 
-use crate::ui::{card, icon, text, Choice as Opt, Control as _, IconButton, PrefsCard, Segmented, Select, Switch};
+use crate::ui::{
+    card, compact, icon, text, Choice as Opt, Control as _, IconButton, PrefsCard, Segmented, Select, Switch,
+};
 use crate::viewport::dwell;
 use crate::viewport::look::Tangent;
 use crate::viewport::studio::{BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
@@ -334,7 +337,7 @@ impl PrefsWindow {
                 )
             })
             .children(self.home_image_error.clone().map(|e| prefs_card::error(t_, e)));
-        vec![
+        let mut cards = vec![
             wide(theme_card),
             cell(PrefsCard::new("pc-icons", t("prefs.icons.title")).control(icons)),
             wide(home_card),
@@ -349,7 +352,12 @@ impl PrefsWindow {
                     .control(size)
                     .hint(tr!("prefs.size.hint", keys = t("prefs.size.keys"))),
             ),
-        ]
+        ];
+        // Only a phone or tablet turns its screen.
+        if crate::ui::for_fingers(cx) {
+            cards.insert(0, wide(rotation_card()));
+        }
+        cards
     }
 
     fn viewport(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -773,6 +781,7 @@ impl Render for PrefsWindow {
                 },
             ))
         });
+        let (compact, now) = (compact::on(), compact::now());
         let panel = frame(t_, "prefs", t("prefs.title"), |w, cx| close(w, cx))
             .track_focus(&self.focus)
             .key_context(context)
@@ -781,31 +790,38 @@ impl Render for PrefsWindow {
             .child(
                 div()
                     .flex()
+                    .when(now.upright, |d| d.flex_col())
                     .flex_1()
                     .min_h_0()
-                    .child(reach::pane(
-                        &self.nav_scroll,
-                        nav_column("prefs-nav", t_).track_scroll(&self.nav_scroll).children(nav),
-                    ))
+                    .when(!now.tight, |d| {
+                        d.child(reach::pane(
+                            &self.nav_scroll,
+                            nav_column("prefs-nav", t_).track_scroll(&self.nav_scroll).children(nav),
+                        ))
+                    })
                     .child(reach::pane(
                         &self.scroll,
                         div()
                             .id("prefs-pane")
                             .flex_1()
                             .min_w_0()
+                            .min_h_0()
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll)
-                            .p(px(S_5))
+                            .p(px(if compact { S_3 } else { S_5 }))
                             .flex()
                             .flex_col()
                             .child(prefs_card::pane_title(t_, self.page.label()).mb(px(S_4)))
                             .child(div().flex().flex_wrap().gap(px(S_3)).children(cards)),
                     )),
             )
-            .child(foot(t_).child(
-                Button::new("done", t("prefs.done")).primary().size(Size::Pref).on_click(|_, w, cx| close(w, cx)),
-            ));
-        div()
+            // Its close mark does the same and a low window has no height for both.
+            .when(!compact, |d| {
+                d.child(foot(t_).child(
+                    Button::new("done", t("prefs.done")).primary().size(Size::Pref).on_click(|_, w, cx| close(w, cx)),
+                ))
+            });
+        compact::scrim(div(), 0.)
             .id("prefs-scrim")
             .absolute()
             .inset_0()
@@ -839,12 +855,14 @@ pub(super) fn frame(
         .h(px(prefs_card::PANEL_H))
         .max_w(relative(prefs_card::PANEL_MAX.0))
         .max_h(relative(prefs_card::PANEL_MAX.1))
+        .when(compact::on(), |d| d.size_full().max_w_full().max_h_full())
         .child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
                 .p(px(S_5))
+                .when(compact::on(), |d| d.py(px(S_1)).pl(px(S_4)).pr(px(S_1)))
                 .border_b(px(BORDER))
                 .border_color(t_.line)
                 .child(prefs_card::title_look(t_).apply(div()).child(title))
@@ -859,13 +877,12 @@ pub(super) fn frame(
 
 /// `.prefs-nav`.
 pub(super) fn nav_column(id: &'static str, t_: &Theme) -> Stateful<Div> {
-    div()
-        .id(id)
-        .w(px(prefs_card::NAV_W))
-        .flex_none()
-        .flex()
+    let nav = div().id(id).flex_none().flex().gap(px(S_1));
+    if compact::now().upright {
+        return nav.p(px(S_1)).border_b(px(BORDER)).border_color(t_.line).overflow_x_scroll();
+    }
+    nav.w(px(prefs_card::NAV_W))
         .flex_col()
-        .gap(px(S_1))
         .px(px(S_3))
         .py(px(S_4))
         .border_r(px(BORDER))
@@ -876,6 +893,20 @@ pub(super) fn nav_column(id: &'static str, t_: &Theme) -> Stateful<Div> {
 /// `.modal-foot`.
 pub(super) fn foot(t_: &Theme) -> Div {
     div().flex().justify_end().gap(px(S_3)).p(px(S_5)).border_t(px(BORDER)).border_color(t_.line)
+}
+
+fn rotation_card() -> PrefsCard {
+    let now = rotation::current();
+    let choices = Rotation::ALL.into_iter().map(|r| {
+        Button::new(format!("prefs-rotation-{}", r.id()), t(&format!("prefs.rotation.{}", r.id())))
+            .icon(r.icon())
+            .size(Size::Pref)
+            .selected(r == now)
+            .tab_stop()
+            .on_click(move |_, _, cx| rotation::set(r, cx))
+            .into_any_element()
+    });
+    PrefsCard::new("pc-rotation", t("prefs.rotation.title")).hint(t("prefs.rotation.hint")).child(row(choices))
 }
 
 /// A `.pref-seg` over `items`, `now` on, calling `pick` with the one pressed.
@@ -969,8 +1000,14 @@ pub(crate) fn row(items: impl IntoIterator<Item = AnyElement>) -> AnyElement {
     div().flex().flex_wrap().gap(px(S_1)).children(items).into_any_element()
 }
 
+/// The compact window that still fits two cards beside each other.
+const TWO_COLUMNS: f32 = 800.;
+
 /// `.pref-card` in `.prefs-grid`: half the pane, two to a row, the last one alone keeping its half.
 fn cell(el: impl IntoElement) -> AnyElement {
+    if compact::on() && compact::now().w < TWO_COLUMNS {
+        return wide(el);
+    }
     div().flex_grow(1.).flex_basis(relative(0.45)).max_w(relative(0.5)).min_w_0().child(el).into_any_element()
 }
 
