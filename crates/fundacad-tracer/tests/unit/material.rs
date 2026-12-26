@@ -122,8 +122,8 @@ fn only_glass_that_is_or_may_be_rough_needs_the_rich_kernel() {
 #[test]
 fn a_thin_film_packs_its_thickness_and_index_and_needs_the_rich_kernel() {
     let film = parse(r#"{"iridescenceThickness":320}"#);
-    assert_eq!(film.film, [320.0, 1.33, 0.0, 0.0]);
+    assert_eq!(film.film, [320.0, 1.33, 1.0, 0.0]);
     assert!(film.rich());
     assert_eq!(parse(r#"{"iridescenceThickness":320,"iridescenceIor":2.4}"#).film[1], 2.4);
-    assert_eq!(parse(r#"{"iridescenceThickness":0,"iridescenceIor":2.4}"#).film, [0.0; 4]);
+    assert_eq!(parse(r#"{"iridescenceThickness":0,"iridescenceIor":2.4}"#).film, [0.0, 0.0, 1.0, 0.0]);
 }
