@@ -78,7 +78,7 @@
       files.push({ ...kind, label, arm, rank, name: asset.name, url: asset.browser_download_url, size: asset.size });
     }
     files.sort((a, b) => a.rank - b.rank);
-    const when = new Date(release.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+    const when = new Date(release.published_at).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" });
     const meta = document.createElement("p");
     meta.className = "fc-release-meta";
     meta.innerHTML = `${early ? "Built" : "Released"} ${esc(when)}. <a href="${esc(release.html_url)}">Release notes</a>`;
