@@ -6,20 +6,12 @@ licensing clean.
 ## License of your contributions
 
 FundaCAD is released under **AGPL-3.0-only** (see [`LICENSE`](LICENSE)). By submitting a
-contribution (a pull request, a patch, or any code or content), you agree that:
+contribution (a pull request, a patch, or any code or content), you agree that it is licensed
+to the project and its users under **AGPL-3.0-only**, and you confirm you have the right to
+do so, meaning the work is yours or your employer has authorized it.
 
-1. Your contribution is licensed to the project and its users under **AGPL-3.0-only**.
-2. You grant the project maintainer (the copyright holder) a perpetual, irrevocable,
-   worldwide, royalty-free right to **relicense your contribution under other terms**,
-   including a commercial license.
-
-This is what lets FundaCAD stay open source under the AGPL while the maintainer can also
-offer a commercial license to organizations that cannot use AGPL software. It is the same
-inbound-relicensable model used by projects like GitLab and Qt. You confirm you have the
-right to grant this, meaning the work is yours or your employer has authorized it.
-
-> This is a lightweight contributor agreement, not legal advice. A formal CLA or DCO
-> document may replace it later.
+> This is a lightweight contributor agreement, not legal advice. A DCO sign-off may be
+> added later.
 
 ## Before you open a pull request
 
