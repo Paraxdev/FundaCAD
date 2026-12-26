@@ -419,3 +419,82 @@ fn an_edge_built_a_hair_off_the_number_goes_back(app: &mut TestAppContext) {
         }
     }
 }
+
+/// Selects the first edge `take` agrees with, as a click before the build is back would.
+fn select(b: &mut Bench, take: impl Fn(&[Vec3]) -> Option<Vec3>) {
+    b.act(|v, cx| {
+        let edge = v.picking.lines()[0].iter().position(|l| take(l).is_some()).unwrap();
+        let pick = v.edge_pick(0, edge).unwrap();
+        v.set_selection(vec![pick], cx);
+    });
+}
+
+#[gpui::test]
+fn a_build_that_lands_between_two_digits_leaves_them_on_their_edge(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, plate()) else { return };
+    for (z, up) in [(0.0, "2 0 enter"), (12.0, "2 0 enter"), (12.0, "9 0 enter")] {
+        let before = b.doc();
+        b.click_edge(straight(Vec3::Z));
+        b.keys(up);
+        select(&mut b, |l| straight(Vec3::X)(l).filter(|p| (p.z - z).abs() < 1e-2 && p.y < -10.0));
+        b.keys("4");
+        b.built();
+        b.look(Vec3::new(0.55, -0.65, 0.5));
+        assert_eq!(b.act(|v, _| v.len_readout().map(|r| r.text)), Some("4|".into()), "{z}, {up}");
+        b.keys("5 enter");
+        b.built();
+        assert!((b.size() - 45.0).abs() < 1e-3, "{z}, {up}: {}", b.size());
+        assert!(b.far_end().iter().all(|p| (p.z > 1.0) == (z > 1.0) && p.y < -10.0), "{z}, {up}: {:?}", b.far_end());
+        let tall = if up.starts_with('2') { 20.0 } else { 90.0 };
+        assert_eq!(b.feature("ex")["distance"].as_f64(), Some(tall), "{z}");
+        assert_eq!(b.feature("sk")["entities"][0]["width"].as_f64(), Some(45.0), "{z}, {up}");
+        b.act(|v, cx| v.undo(cx));
+        b.act(|v, cx| v.undo(cx));
+        assert_eq!(b.doc(), before);
+        b.act(|v, cx| v.set_selection(vec![], cx));
+        b.built();
+    }
+}
+
+#[gpui::test]
+fn digits_typed_on_the_same_edge_before_the_build_are_its_next_size(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, plate()) else { return };
+    b.click_edge(straight(Vec3::Z));
+    b.keys("2 0 enter 3");
+    b.built();
+    b.keys("5 enter");
+    b.built();
+    assert_eq!((b.feature("ex")["distance"].as_f64(), b.size()), (Some(35.0), 35.0));
+}
+
+#[gpui::test]
+fn a_selection_cleared_before_the_build_stays_cleared(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, plate()) else { return };
+    b.click_edge(straight(Vec3::Z));
+    b.keys("1 5 enter");
+    b.act(|v, cx| v.set_selection(vec![], cx));
+    b.built();
+    assert_eq!(b.feature("ex")["distance"].as_f64(), Some(15.0));
+    assert_eq!(b.act(|v, _| v.selection().picks.len()), 0);
+}
+
+#[gpui::test]
+fn the_box_closes_when_something_else_changes_the_selection(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, plate()) else { return };
+    let before = b.doc();
+    for other in [false, true] {
+        b.click_edge(straight(Vec3::Z));
+        b.keys("5");
+        assert!(b.act(|v, _| v.len_open()));
+        match other {
+            true => select(&mut b, straight(Vec3::X)),
+            false => b.act(|v, cx| v.set_selection(vec![], cx)),
+        }
+        assert!(b.act(|v, _| !v.len_open() && v.len_readout().is_none()));
+        b.act(|v, cx| v.len_enter(cx));
+        b.built();
+        assert_eq!(b.doc(), before, "{other}");
+    }
+    b.keys("7");
+    assert_eq!(b.act(|v, _| v.len_readout().map(|r| r.text)), Some("7|".into()), "a new box, not the digits before");
+}

@@ -44,6 +44,8 @@ pub(super) struct EdgeLen {
 
 struct Open {
     target: Target,
+    /// `selection_revision` the box was opened at, any other closes it.
+    at: u64,
     /// None while the box still shows the size as it is.
     typed: Option<String>,
     problem: Option<String>,
@@ -71,11 +73,24 @@ struct Held {
     end: usize,
     /// Which ends the number moves, the other one too where the feature grows both ways.
     moves: [bool; 2],
+    /// How many edges the body had, a rebuild that keeps the number keeps their order.
+    edges: usize,
+}
+
+/// Whether `now` can be the edge `was` was read from, moved or resized.
+fn alike(was: &Found, now: &Found) -> bool {
+    match (was, now) {
+        (Found::Line { ends: a, .. }, Found::Line { ends: b, .. }) => a[1].out.dot(b[1].out) > 0.9999,
+        (Found::Round(a), Found::Round(b)) => a.closed == b.closed && a.axis.dot(b.axis).abs() > 0.9999,
+        _ => false,
+    }
 }
 
 /// What the build of a typed size has to show.
 struct Check {
     revision: u64,
+    /// `selection_revision` at Enter. Whoever selects something else since keeps it.
+    selected: u64,
     key: String,
     feature: String,
     /// The features that already failed before.
@@ -164,7 +179,12 @@ impl EdgeLen {
 
 impl Viewport {
     pub fn len_open(&self) -> bool {
-        self.edge_len.open.is_some()
+        self.edge_len.open.as_ref().is_some_and(|o| self.len_kept(o))
+    }
+
+    /// Whether the selection is still the one the box was opened on.
+    fn len_kept(&self, open: &Open) -> bool {
+        self.push.is_some() || open.at == self.selection_revision()
     }
 
     fn len_free(&self) -> bool {
@@ -198,7 +218,7 @@ impl Viewport {
         if !self.len_free() || self.push.is_some() {
             return None;
         }
-        match self.edge_len.open.as_ref().map(|o| &o.target) {
+        match self.edge_len.open.as_ref().filter(|o| self.len_kept(o)).map(|o| &o.target) {
             Some(Target::Edge(held)) => {
                 let both = matches!(&held.found, Found::Line { ends, .. } if ends.iter().all(|e| e.wall.is_some()));
                 both.then(|| i18n::t("viewport.edgeLen.tab"))
@@ -219,8 +239,9 @@ impl Viewport {
     /// The held face was let go, its size can still be typed.
     pub(super) fn len_let_go(&mut self, run: &DragChip) {
         self.edge_len.dragged = Some(self.picking.revision);
+        let at = self.selection_revision();
         if let Some(open) = self.edge_len.open.as_mut().filter(|o| matches!(o.target, Target::Face)) {
-            open.ended = Some(run.clone());
+            (open.ended, open.at) = (Some(run.clone()), at);
         }
     }
 
@@ -260,7 +281,7 @@ impl Viewport {
 
     /// A key for the box, or one that opens it. True when used.
     pub fn len_key(&mut self, key: &str, text: Option<&str>, cx: &mut Context<Self>) -> bool {
-        if self.edge_len.open.is_some() && !self.len_free() {
+        if self.edge_len.open.is_some() && !(self.len_free() && self.len_open()) {
             self.len_close();
         }
         let c = text.and_then(|t| t.chars().next());
@@ -302,7 +323,8 @@ impl Viewport {
         match target {
             Ok(target) => {
                 let typed = c.map(String::from);
-                self.edge_len.open = Some(Open { target, typed, problem: None, ended: None, waits: None });
+                let at = self.selection_revision();
+                self.edge_len.open = Some(Open { target, at, typed, problem: None, ended: None, waits: None });
             }
             Err(why) => self.say(why, cx),
         }
@@ -344,9 +366,15 @@ impl Viewport {
                 end = 1 - end;
             }
         }
-        let mut held = Held { pick, found, end, moves: [true; 2] };
+        let edges = self.len_count(&pick);
+        let mut held = Held { pick, found, end, moves: [true; 2], edges };
         held.moves = self.len_moves(&held);
         Ok(held)
+    }
+
+    fn len_count(&self, pick: &Pick) -> usize {
+        let body = pick.body().and_then(|b| self.scene.body_index(b));
+        body.and_then(|bi| self.picking.lines().get(bi)).map_or(0, |l| l.len())
     }
 
     fn len_plan(&self, held: &Held, wanted: f64) -> Result<edge_plan::Plan, Stop> {
@@ -373,7 +401,7 @@ impl Viewport {
         if ends[end].wall.is_none() {
             return self.say(i18n::t("viewport.edgeLen.end"), cx);
         }
-        let mut next = Held { pick: held.pick.clone(), found: held.found, end, moves: held.moves };
+        let mut next = Held { pick: held.pick.clone(), end, ..**held };
         next.moves = self.len_moves(&next);
         if next.moves == held.moves && !held.moves[end] {
             self.say(i18n::t("viewport.edgeLen.oneEnd"), cx);
@@ -410,9 +438,10 @@ impl Viewport {
 
     /// Enter, or the box's tick: applies the number, and closes the box where nothing was typed.
     pub fn len_enter(&mut self, cx: &mut Context<Self>) {
+        let kept = self.len_open();
         let face = match self.edge_len.open.as_ref() {
             None => return,
-            Some(Open { typed: None, .. }) => {
+            Some(o) if o.typed.is_none() || !kept => {
                 self.len_close();
                 return cx.notify();
             }
@@ -480,7 +509,8 @@ impl Viewport {
         };
         match self.edit_step(Some(key.clone()), None, write, cx) {
             Ok(Some(revision)) => {
-                self.edge_len.check = Some(Check { revision, key, feature: plan.feature, failing, edge, face: None });
+                let (feature, selected) = (plan.feature, self.selection_revision());
+                self.edge_len.check = Some(Check { revision, selected, key, feature, failing, edge, face: None });
                 self.len_close();
             }
             Ok(None) => self.len_close(),
@@ -520,8 +550,9 @@ impl Viewport {
         match self.edit_step(Some(key.clone()), None, write, cx) {
             Ok(edited) => {
                 self.chip = Some(chip);
+                let selected = self.selection_revision();
                 self.edge_len.check =
-                    edited.map(|revision| Check { revision, key, feature, failing, edge: None, face });
+                    edited.map(|revision| Check { revision, selected, key, feature, failing, edge: None, face });
                 self.len_close();
             }
             Err(why) => self.len_refuse(why, cx),
@@ -548,6 +579,9 @@ impl Viewport {
         if self.push.is_some() || self.len_unbuilt() {
             return;
         }
+        if !self.len_open() {
+            return self.len_close();
+        }
         if let Target::Edge(held) = &open.target {
             let now = match &held.pick {
                 Pick::Edge { body, edge, .. } => {
@@ -555,19 +589,30 @@ impl Viewport {
                 }
                 _ => None,
             };
-            let same = now.as_ref() == Some(&held.pick) && self.len_edges().as_ref() == Ok(&held.pick);
-            let found = same.then(|| self.len_read(&held.pick).ok()).flatten();
-            let end = held.end;
-            match (self.edge_len.open.as_mut().map(|o| &mut o.target), found) {
-                (Some(Target::Edge(held)), Some(found)) => (held.found, held.end) = (found, end),
-                _ => return self.len_close(),
-            }
+            let now = now.filter(|p| *p == held.pick || self.len_count(p) == held.edges);
+            let read = now.and_then(|p| Some((self.len_read(&p).ok()?, p)));
+            let Some((found, pick)) = read.filter(|(f, _)| alike(&held.found, f)) else { return self.len_close() };
+            self.len_carry(pick, found, cx);
         }
         if waits {
             if let Some(o) = self.edge_len.open.as_mut() {
                 o.waits = None;
             }
             self.len_enter(cx);
+        }
+    }
+
+    /// The open box goes on with its edge as a rebuild left it.
+    fn len_carry(&mut self, pick: Pick, found: Found, cx: &mut Context<Self>) {
+        self.set_selection(vec![pick.clone()], cx);
+        let (at, edges) = (self.selection_revision(), self.len_count(&pick));
+        if let Some(Open { target: Target::Edge(held), at: opened, .. }) = self.edge_len.open.as_mut() {
+            if let (Found::Line { ends: was, .. }, Found::Line { ends: now, .. }) = (&held.found, &found) {
+                if was[held.end].out.dot(now[held.end].out) < 0.0 {
+                    held.end = 1 - held.end;
+                }
+            }
+            (held.pick, held.found, held.edges, *opened) = (pick, found, edges, at);
         }
     }
 
@@ -589,7 +634,13 @@ impl Viewport {
         let near = self.len_find(edge);
         match near {
             Some((pick, size, spot)) if own.is_none() && (size - edge.wanted).abs() <= exact => {
-                self.set_selection(vec![pick.clone()], cx);
+                if self.selection_revision() != check.selected {
+                    return;
+                }
+                match self.len_read(&pick) {
+                    Ok(found) if self.len_open() => self.len_carry(pick.clone(), found, cx),
+                    _ => self.set_selection(vec![pick.clone()], cx),
+                }
                 self.edge_len.spot = Some((pick, spot));
             }
             Some((_, size, _)) if own.is_none() && first.is_none() => {
@@ -733,7 +784,7 @@ impl Viewport {
     }
 
     pub fn len_readout(&self) -> Option<Readout> {
-        let open = self.edge_len.open.as_ref().filter(|_| self.len_free())?;
+        let open = self.edge_len.open.as_ref().filter(|o| self.len_free() && self.len_kept(o))?;
         let (shown, spots) = match &open.target {
             Target::Edge(held) => (held.found.size() as f64, self.len_arrows()),
             Target::Face => {
@@ -765,7 +816,7 @@ impl Viewport {
     }
 
     pub(super) fn paint_len(&self, [color, _, bg]: [Hsla; 3], window: &mut Window) {
-        if !self.len_free() {
+        if !(self.len_free() && self.len_open()) {
             return;
         }
         for (root, tip) in self.len_arrows() {
