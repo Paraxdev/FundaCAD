@@ -71,6 +71,15 @@ pub(super) struct Blend {
     extras: Map<String, Value>,
 }
 
+/// A refusal on screen that names no size yet, for the engine's later answer to replace.
+pub(super) struct FitAsked {
+    revision: u64,
+    sent: Value,
+    kind: Treatment,
+    edges: usize,
+    said: String,
+}
+
 /// A fillet or chamfer opened from History, FundaCAD 1's startEdit: while it is live the model stops just after it,
 /// over the sharp edges it rounds drawn as a ghost.
 pub(super) struct Edit {
@@ -809,6 +818,7 @@ impl Viewport {
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(b) = self.blend.as_mut() else { return false };
+        let mut asked = None;
         let reply = match (&sent, result) {
             (_, None) => Reply::Failed,
             (None, Some(_)) => Reply::Built,
@@ -824,7 +834,12 @@ impl Viewport {
                         let kind = Treatment::of(f["type"].as_str().unwrap_or_default()).unwrap_or(b.kind);
                         let code = e.get("code").and_then(Value::as_str);
                         let message = e.get("message").and_then(Value::as_str).unwrap_or_default();
-                        Reply::Refused(ed::refusal_reason(kind, b.edges.len(), code, message))
+                        let said = ed::refusal_reason(kind, b.edges.len(), code, message);
+                        if e.get("searching") == Some(&Value::Bool(true)) {
+                            let (sent, edges) = (f.clone(), b.edges.len());
+                            asked = Some(FitAsked { revision, sent, kind, edges, said: said.clone() });
+                        }
+                        Reply::Refused(said)
                     }
                 }
             }
@@ -845,11 +860,32 @@ impl Viewport {
                 (None, Some(_)) => Ok(b.before.clone()),
                 _ => b.doc_with(shown.as_ref()),
             };
+            let refused_doc = asked.as_ref().and_then(|a| b.doc_with(Some(&a.sent)).ok());
+            let id = b.id.clone();
             if let Ok(doc) = doc {
                 self.blend_send(doc, shown, cx);
             }
+            // Any edit drops the search, so it is asked for after the one above.
+            if let (Some(asked), Some(doc), Some(session)) = (asked, refused_doc, &self.session) {
+                session.client.find_fit(asked.revision, doc, &id);
+                self.blend_fit = Some(asked);
+            }
         }
         refused
+    }
+
+    /// The refusal of `revision` with the size that fits, put where the one without it still shows.
+    pub(super) fn blend_fitted(&mut self, revision: u64, refusal: &Map<String, Value>, cx: &mut Context<Self>) {
+        let Some(asked) = self.blend_fit.take_if(|a| a.revision == revision) else { return };
+        let text = |k: &str| refusal.get(k).and_then(Value::as_str);
+        let why = ed::refusal_reason(asked.kind, asked.edges, text("code"), text("message").unwrap_or_default());
+        if let Some(b) = self.blend.as_mut() {
+            b.outcomes.reword(&asked.sent, &why);
+        }
+        if self.said.as_ref() == Some(&asked.said) {
+            self.say(why, cx);
+        }
+        cx.notify();
     }
 
     fn blend_record(&mut self) {

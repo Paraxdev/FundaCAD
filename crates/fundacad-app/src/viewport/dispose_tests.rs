@@ -191,6 +191,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         undo,
         message: _,
         said,
+        blend_fit,
         hinted,
         rebuild_ms,
         build_seen,
@@ -262,6 +263,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("issues", !issues.is_empty()),
         ("undo", undo.open_key().is_some()),
         ("said", said.is_some()),
+        ("blend_fit", blend_fit.is_some()),
         ("hinted", *hinted),
         ("rebuild_ms", rebuild_ms.is_some()),
         ("build_seen", *build_seen != seen),
@@ -325,6 +327,7 @@ fn a_second_document_finds_nothing_of_the_first() {
             let private = [
                 "sketch_navigated",
                 "reach",
+                "blend_fit",
                 "light_drag",
                 "point_pick",
                 "mechanism",

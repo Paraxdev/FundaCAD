@@ -85,6 +85,28 @@ fn a_too_large_blend_says_what_it_fits_up_to() {
 }
 
 #[test]
+fn a_size_found_later_replaces_the_refusal_that_named_none() {
+    let said = |m: &str| refusal_reason(Treatment::Fillet, 1, Some("blendTooLarge"), m);
+    let waiting = said("Fillet of 35mm failed: it does not fit the faces here");
+    assert_eq!(waiting, "Radius too large for the faces around this edge");
+    let found = said("Fillet failed. It fits up to 19.9mm");
+    let (sent, other) = (json!({"type": "fillet", "radius": 35.5}), json!({"type": "fillet", "radius": 41.5}));
+    let mut o = Outcomes::default();
+    o.note(Some(&sent), Reply::Refused(waiting.clone()));
+    o.note(Some(&other), Reply::Refused("the faces do not meet".into()));
+    o.refresh(Some(&feature_key(&sent)));
+    assert_eq!(o.refusal.as_deref(), Some(waiting.as_str()));
+    o.reword(&sent, &found);
+    assert_eq!(o.refusal.as_deref(), Some("Radius too large for the faces around this edge, it fits up to 19.9 mm"));
+    assert_eq!(o.verdict(&feature_key(&sent)), Verdict::Refused);
+    o.refresh(Some(&feature_key(&other)));
+    o.reword(&sent, "changed");
+    assert_eq!(o.refusal.as_deref(), Some("the faces do not meet"), "another refusal on screen stays");
+    o.reword(&json!({"type": "fillet", "radius": 7.5}), "changed");
+    assert!(!o.refresh(Some(&feature_key(&other))));
+}
+
+#[test]
 fn other_refusals_never_say_go_smaller() {
     let smooth = refusal_reason(Treatment::Fillet, 1, Some("edgeAlreadySmooth"), "x");
     assert_eq!(smooth, "This edge is already smooth, there is no corner to round");

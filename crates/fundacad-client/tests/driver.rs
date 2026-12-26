@@ -46,6 +46,11 @@ fn main() {
         ("an_edit_or_a_request_goes_before_the_full_mesh", an_edit_or_a_request_goes_before_the_full_mesh),
         ("a_full_mesh_that_fails_leaves_the_draft_quietly", a_full_mesh_that_fails_leaves_the_draft_quietly),
         ("only_importing_frames_of_a_request_become_stages", only_importing_frames_of_a_request_become_stages),
+        ("the_size_that_fits_comes_once_the_edits_rest", the_size_that_fits_comes_once_the_edits_rest),
+        (
+            "a_request_pauses_the_size_search_and_an_edit_drops_it",
+            a_request_pauses_the_size_search_and_an_edit_drops_it,
+        ),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut ran = 0;
@@ -75,6 +80,10 @@ fn fake_worker(script: &str, log: &PathBuf) {
                 let no = json!({"id": id, "ok": false, "cancelled": true, "error": {"message": "cancelled"}});
                 write_message(&mut stdout, &Message::Text(no.to_string())).unwrap();
             }
+            continue;
+        }
+        if req["op"] == "blendFit" && req["document"]["name"] == "held" {
+            held = Some(req["id"].clone());
             continue;
         }
         if req["op"] != "rebuild" && req["op"] != "computeAll" {
@@ -189,6 +198,12 @@ fn one_shot(req: &Value, out: &mut impl std::io::Write) {
             say(out, json!({"id": id, "status": "importing", "phase": "heal", "label": "Healing", "pct": -1}));
             say(out, json!({"id": id, "ok": true, "result": {"name": req["path"], "geom": {}}}));
         }
+        "blendFit" => say(
+            out,
+            json!({"id": id, "ok": true, "result": {"refusal": {
+                "feature_id": req["feature"], "message": format!("{} fits", req["document"]["name"]),
+            }}}),
+        ),
         "refuse" => say(out, json!({"id": id, "ok": false, "error": {"message": "no such body"}})),
         "cancel" => say(out, json!({"id": id, "ok": true, "result": {"cancelled": false}})),
         "stop" => say(out, json!({"id": id, "ok": false, "cancelled": true, "error": {"message": "cancelled"}})),
@@ -765,4 +780,42 @@ fn only_importing_frames_of_a_request_become_stages() {
             })
             .collect();
     assert_eq!(stages, [("Reading".to_owned(), 37), ("Healing".to_owned(), -1)]);
+}
+
+fn the_size_that_fits_comes_once_the_edits_rest() {
+    let f = fake("ok,draft,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.client.find_fit(1, doc("refused"), "f7");
+    f.grow();
+    f.client.find_fit(2, doc("newer"), "f8");
+    assert_eq!(f.mesh().revision, 2);
+    assert_eq!(f.mesh().revision, 2, "the full mesh goes before the search");
+    match f.event() {
+        Event::Fit { revision, refusal } => {
+            assert_eq!((revision, &refusal["feature_id"]), (2, &json!("f8")));
+            assert_eq!(refusal["message"], json!("\"newer\" fits"));
+        }
+        e => panic!("expected the size that fits, got {e:?}"),
+    }
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(f.rx.try_recv().is_err(), "the search an edit dropped never answers");
+    assert_eq!((f.sent().len(), cancels(&f).len()), (3, 0));
+}
+
+fn a_request_pauses_the_size_search_and_an_edit_drops_it() {
+    let f = fake("ok,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.client.find_fit(1, doc("held"), "f7");
+    std::thread::sleep(Duration::from_millis(400));
+    f.client.request("export", Map::new()).unwrap();
+    assert_eq!(cancels(&f), ["\"ft2\""], "a request does not wait for the search");
+    std::thread::sleep(Duration::from_millis(400));
+    f.grow();
+    assert_eq!(f.mesh().revision, 2);
+    assert_eq!(cancels(&f).len(), 2, "the search had started over, and the edit stopped it");
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(f.rx.try_recv().is_err());
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
 }

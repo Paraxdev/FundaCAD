@@ -54,7 +54,8 @@ mod inner {
         /// Never throws: `status` 0 built, 1 SectionBlendError, 2 another
         /// exception, 3 cancelled through `progress`, checked between its steps
         /// and inside every boolean. `one_shot` false skips cutting every tool
-        /// at once, for when that answer left faces lying on each other.
+        /// at once, for when that answer left faces lying on each other. `sizing`
+        /// false leaves out the search for a size that fits.
         #[allow(clippy::too_many_arguments)]
         pub fn blend_section(
             shape: &TopoDS_Shape,
@@ -67,6 +68,7 @@ mod inner {
             draft: bool,
             profile: f64,
             one_shot: bool,
+            sizing: bool,
             progress: &Message_ProgressRange,
             status: &mut i32,
             message: &mut String,

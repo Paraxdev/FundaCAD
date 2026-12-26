@@ -102,6 +102,8 @@ pub struct FeatureError {
     /// The kernel calls, bodies and parameter values when it failed, for the error report.
     /// `None` for errors restored from an older checkpoint.
     pub detail: Option<Value>,
+    /// A draft build's refused blend whose search for a size that fits is still owed.
+    pub searching: bool,
 }
 
 impl FeatureError {
@@ -122,6 +124,9 @@ impl FeatureError {
         let mut v = self.wire();
         if let (Some(detail), Value::Object(m)) = (&self.detail, &mut v) {
             m.insert("detail".into(), detail.clone());
+        }
+        if self.searching {
+            v["searching"] = Value::Bool(true);
         }
         v
     }
@@ -1221,7 +1226,9 @@ pub fn rebuild_from(
         let id_mark = ctx.ids.mark();
 
         ctx.rigid_moves.clear();
-        let (outcome, fallbacks) = kernel::noting_fallbacks(|| run_feature(&mut ctx, f, type_name, watch));
+        let ((outcome, searching), fallbacks) = kernel::noting_fallbacks(|| {
+            features::blend::refusal::searching(watch.draft(), || run_feature(&mut ctx, f, type_name, watch))
+        });
         // A feature a cancel cut short failed for no reason of its own, and
         // must not reach the cache as though it had.
         if watch.cancelled() {
@@ -1260,12 +1267,14 @@ pub fn rebuild_from(
                 message,
                 code: code.map(str::to_owned),
                 detail: detail(),
+                searching,
             }),
             Err(Fail::Missing(key)) => errors.push(FeatureError {
                 feature_id: fid.map(str::to_owned),
                 message: format!("{label} is missing the field \"{key}\""),
                 code: Some(BAD_REQUEST.to_owned()),
                 detail: detail(),
+                searching: false,
             }),
             Err(Fail::Internal(name)) => {
                 eprintln!("feature {} ({label}) failed: {name}", fid.unwrap_or("None"));
@@ -1274,6 +1283,7 @@ pub fn rebuild_from(
                     message: format!("{label} failed ({name})"),
                     code: None,
                     detail: detail(),
+                    searching: false,
                 });
             }
         }

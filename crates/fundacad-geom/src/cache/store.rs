@@ -224,6 +224,14 @@ impl GeomStore {
         self.atomic_write(&path, &data)
     }
 
+    /// Writes the errors of a checkpoint anew, when there is one.
+    pub fn amend_errors(&self, chain_key: &str, errors: Value) {
+        if let Some(mut cp) = self.read_checkpoint(chain_key) {
+            cp.state["errors"] = errors;
+            let _ = self.save_checkpoint(chain_key, cp);
+        }
+    }
+
     fn read_checkpoint(&self, chain_key: &str) -> Option<Checkpoint> {
         let data = fs::read(self.checkpoint_path(chain_key)?).ok()?;
         serde_json::from_slice(&data).ok()

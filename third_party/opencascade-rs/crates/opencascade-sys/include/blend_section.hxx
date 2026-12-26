@@ -2978,10 +2978,11 @@ inline double split_limit(const TopoDS_Shape &shape, const std::vector<TopoDS_Sh
 // the shape returned is then the body built at fits, when the search built it).
 // Built, the message may be "overrun fits x y z": a round there runs past one
 // of its faces, and fits is the largest size at which it rests on both.
+// Without `sizing` that search is left out and fits is -2.
 // `unit` is the size asked for, which `sizes` and `size2` scale with.
 inline std::unique_ptr<TopoDS_Shape> blend_section(const TopoDS_Shape &shape, const TopoDS_Shape &edges, bool chamfer,
                                                    rust::Slice<const double> sizes, double size2, double unit, int32_t cont,
-                                                   bool draft, double profile, bool one_shot,
+                                                   bool draft, double profile, bool one_shot, bool sizing,
                                                    const Message_ProgressRange &progress, int32_t &status,
                                                    rust::String &message) {
   secblend::CancelScope cancel(progress);
@@ -3031,6 +3032,8 @@ inline std::unique_ptr<TopoDS_Shape> blend_section(const TopoDS_Shape &shape, co
         BRepAdaptor_Curve crv(TopoDS::Edge(es.front()));
         e.at = crv.Value(0.5 * (crv.FirstParameter() + crv.LastParameter()));
       }
+      e.fits = secblend::FITS_UNKNOWN;
+      if (!sizing) throw;
       e.fits = secblend::split_limit(pristine.Shape(), pristine_es, chamfer, size2, cont, sz, unit, draft, profile,
                                      one_shot, secs, e.why == secblend::Misfit::Overlap, secblend::blamed(), &fitted);
       throw;

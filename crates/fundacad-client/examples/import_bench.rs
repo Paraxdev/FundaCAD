@@ -93,7 +93,7 @@ fn main() {
             Ok(Event::Mesh(m)) if !m.bodies.is_empty() => break m,
             Ok(Event::Mesh(_)) => {}
             Ok(Event::Progress { .. }) => progress += 1,
-            Ok(Event::Partial { .. } | Event::Stage { .. } | Event::Stopped { .. }) => {}
+            Ok(Event::Partial { .. } | Event::Fit { .. } | Event::Stage { .. } | Event::Stopped { .. }) => {}
             Ok(Event::Failed { message, .. }) => {
                 println!("{}", json!({"file": path, "import_ms": import_ms, "error": message}));
                 std::process::exit(1)

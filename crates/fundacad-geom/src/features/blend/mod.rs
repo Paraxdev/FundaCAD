@@ -5,13 +5,12 @@ pub mod apex;
 pub mod eval;
 pub mod ops;
 pub mod overlap;
+pub mod refusal;
 pub mod smooth;
 
 use fundacad_core::schema::{Chamfer, Fillet, OneOrMany, Selector};
 use glam::DVec3;
 use opencascade::primitives::Shape;
-use opencascade::progress::ProgressRange;
-use opencascade::shape_io::BrepWriteOptions;
 use serde_json::{json, Map, Value};
 
 use crate::builder::{py_g, Ctx, FResult, Fail};
@@ -238,6 +237,11 @@ pub fn fillet(ctx: &mut Ctx, f: &Fillet) -> FResult {
         Some(n) => ctx.val(n)?,
         None => 0.0,
     };
+    let key = format!("{r:?}|{raw:?}|{}", serde_json::to_string(f).unwrap_or_default());
+    refusal::held(ctx, &key, &f.edges, "Fillet", |ctx| fillet_at(ctx, f, r, raw))
+}
+
+fn fillet_at(ctx: &mut Ctx, f: &Fillet, r: f64, raw: f64) -> FResult {
     let p = clamp_profile(raw);
     let cont = continuity_of(f.continuity.as_deref());
     let smooth = cont > 1;
@@ -293,20 +297,24 @@ pub fn fillet(ctx: &mut Ctx, f: &Fillet) -> FResult {
     ) {
         Err(Fail::Value { message, code: Some(CONIC_NOT_APPLICABLE) }) => {
             let _ = message;
-            match blend_edges(
-                ctx,
-                &f.id,
-                &f.edges,
-                "Fillet",
-                &format!("conic round {p} {chord}"),
-                &op,
-                r,
-                draft,
-                Some(&section),
-                true,
-                false,
-                None,
-            ) {
+            // Its refusal is dropped for the plain section's below, so it never searches for a size.
+            let sectioned = refusal::searching(true, || {
+                blend_edges(
+                    ctx,
+                    &f.id,
+                    &f.edges,
+                    "Fillet",
+                    &format!("conic round {p} {chord}"),
+                    &op,
+                    r,
+                    draft,
+                    Some(&section),
+                    true,
+                    false,
+                    None,
+                )
+            });
+            match sectioned.0 {
                 Ok(()) => Ok(()),
                 Err(_) => {
                     let section = section_at(0.0);
@@ -400,6 +408,11 @@ pub fn chamfer(ctx: &mut Ctx, f: &Chamfer) -> FResult {
         (Some(t), Some(n)) if t == "twoDistance" => Some(ctx.val(n)?),
         _ => None,
     };
+    let key = format!("{d:?}|{d2:?}|{}", serde_json::to_string(f).unwrap_or_default());
+    refusal::held(ctx, &key, &f.edges, "Chamfer", |ctx| chamfer_at(ctx, f, d, d2))
+}
+
+fn chamfer_at(ctx: &mut Ctx, f: &Chamfer, d: f64, d2: Option<f64>) -> FResult {
     let draft = f.draft == Some(true);
     // All edges in one call, so three edges meeting at a corner end in one triangle. build123d's combined chamfer
     // refused here ("Nothing to chamfer"), which is why the Python engine's corners came out pointed.
@@ -779,6 +792,12 @@ fn blend_failure(
     blend_size: f64,
     err: &BlendErr,
 ) -> Fail {
+    if refusal::owe() {
+        return value_err(
+            format!("{label} failed on {}: {}", body.name, kernel_sentence(err.text())),
+            Some(BLEND_TOO_LARGE),
+        );
+    }
     let probed = size_probe(body.shape, blend_size);
     let helps = match probed {
         Some(small) if unresolved.len() <= 8 => {
@@ -873,11 +892,11 @@ fn short_edge_at(body: &Shape, edges: &[Shape], at: &[[f64; 3]], blend_size: f64
 }
 
 /// `_report_edge_failures`.
-fn report_edge_failures(diag: &mut Vec<Value>, fid: &str, edges: &[Shape], try_one: &dyn Fn(&Shape) -> bool) {
+fn report_edge_failures(diag: &mut Vec<Value>, fid: &str, edges: &[Shape], builds: &dyn Fn(&Shape) -> bool) {
     if edges.len() > 32 {
         return;
     }
-    let failed: Vec<&Shape> = edges.iter().filter(|e| !try_one(e)).collect();
+    let failed: Vec<&Shape> = edges.iter().filter(|e| !builds(e)).collect();
     let probed: Vec<&Shape> = if failed.is_empty() { edges.iter().collect() } else { failed.clone() };
     let mids: Vec<Value> = probed
         .iter()
@@ -949,52 +968,6 @@ fn kernel_size(size: f64, quick: bool, builds: &dyn Fn(f64) -> bool) -> Option<f
 /// Builds the bisection may try, by count and not by time, so the size offered is the same on a slow or busy
 /// machine. Fourteen halvings reach the 0.01 grid under 163.84.
 const KERNEL_SIZE_STEPS: usize = 14;
-
-/// The sizes full builds offered, so a rebuild that runs an unchanged refused chamfer again does not search again.
-static KERNEL_OFFERS: std::sync::Mutex<Vec<KernelOffer>> = std::sync::Mutex::new(Vec::new());
-const KERNEL_OFFERS_HELD: usize = 32;
-
-struct KernelOffer {
-    key: String,
-    size: u64,
-    body: String,
-    fits: Option<f64>,
-}
-
-/// `kernel_size`, looked up first for a full build by `key`, the size asked and the body's shape.
-fn kernel_offer(key: &str, size: f64, draft: bool, body: &Shape, builds: &dyn Fn(f64) -> bool) -> Option<f64> {
-    if draft {
-        return kernel_size(size, true, builds);
-    }
-    held_offer(key, size, body, &|| kernel_size(size, false, builds))
-}
-
-/// What `find` offers, looked up first by `key`, the size asked and the body's shape.
-fn held_offer(key: &str, size: f64, body: &Shape, find: &dyn Fn() -> Option<f64>) -> Option<f64> {
-    let Some(digest) = shape_digest(body) else {
-        return find();
-    };
-    let held = |o: &KernelOffer| o.key == key && o.size == size.to_bits() && o.body == digest;
-    if let Some(fits) = KERNEL_OFFERS.lock().ok().and_then(|v| v.iter().find(|o| held(o)).map(|o| o.fits)) {
-        return fits;
-    }
-    let fits = find();
-    if checkpoint().is_ok() {
-        if let Ok(mut v) = KERNEL_OFFERS.lock() {
-            if v.len() >= KERNEL_OFFERS_HELD {
-                v.remove(0);
-            }
-            v.push(KernelOffer { key: key.to_owned(), size: size.to_bits(), body: digest, fits });
-        }
-    }
-    fits
-}
-
-fn shape_digest(s: &Shape) -> Option<String> {
-    let options = BrepWriteOptions { with_triangles: false, with_normals: false, version: 0 };
-    let bytes = s.to_brep_bytes(options, &ProgressRange::detached()).ok()?;
-    Some(crate::cache::keys::hash_hex(&[&bytes]))
-}
 
 /// A blend over an edge whose faces turn tangent that came out rippled, or did not build. `found` is `None` when
 /// no smaller size was tried, and `Some(None)` when none tried built smooth.
@@ -1164,7 +1137,7 @@ fn blend_edges(
             by_kernel || section_builds(size)
         };
         let uneven = || {
-            let found = (!draft).then(|| smooth_size(blend_size, &builds_smooth));
+            let found = (!draft && !refusal::owe()).then(|| smooth_size(blend_size, &builds_smooth));
             uneven_error(label, &body_name, blend_size, rippled.get(), found, &pair)
         };
         let apex = (label == "Chamfer").then(|| apex::convex_apex(&body_shape, &edges)).flatten();
@@ -1195,8 +1168,8 @@ fn blend_edges(
         // these chamfers, often stops only at the asked size, so the offer is the largest size OCCT builds.
         let refused = |(why, fits, at): (Misfit, Fits, [f64; 3])| {
             let fits = match fits {
-                Fits::Unknown if label == "Chamfer" && (apex.is_some() || meeting(at) < 4) => {
-                    kernel_offer(&fell_back, blend_size, draft, &body_shape, &kernel_builds).map_or(fits, Fits::Built)
+                Fits::Unknown if label == "Chamfer" && (apex.is_some() || meeting(at) < 4) && !refusal::owe() => {
+                    kernel_size(blend_size, draft, &kernel_builds).map_or(fits, Fits::Built)
                 }
                 // The section build sizes a chamfer by its overlaps and splits alone, so a corner it cannot mitre
                 // refuses the size it found. That size is offered only once the whole chamfer builds there, else
@@ -1204,13 +1177,13 @@ fn blend_edges(
                 Fits::UpTo(k) if label == "Chamfer" && !draft => {
                     let v = shown_fits(why, k);
                     let whole = |size: f64| kernel_builds(size) || (apex.is_none() && section_builds(size));
-                    let find = || match v > 0.0 {
+                    let found = match v > 0.0 {
+                        _ if refusal::owe() => None,
                         true if whole(v) => Some(v),
                         true => kernel_size(v, false, &kernel_builds),
                         false => kernel_size(blend_size, false, &kernel_builds),
                     };
-                    held_offer(&format!("{fell_back}|{v}"), blend_size, &body_shape, &find)
-                        .map_or(Fits::Unknown, Fits::Built)
+                    found.map_or(Fits::Unknown, Fits::Built)
                 }
                 _ => fits,
             };
@@ -1248,8 +1221,10 @@ fn blend_edges(
                         continue;
                     }
                     checkpoint()?;
+                    // Edges tried one at a time that all failed on the body as it was are known to fail alone.
+                    let tried = !(draft && section.is_some()) && out.is_same(&work);
                     report_edge_failures(&mut ctx.diagnostics, fid, &unresolved, &|e| {
-                        one_edge_at(&work, e, blend_size).is_ok()
+                        !tried && one_edge_at(&work, e, blend_size).is_ok()
                     });
                     if fades {
                         return Err(uneven());

@@ -434,6 +434,8 @@ pub struct Viewport {
     message: Option<String>,
     /// What the last undo, redo or panel edit said, kept past the rebuild it starts.
     said: Option<String>,
+    /// The refused blend whose size that fits the engine still looks for.
+    blend_fit: Option<blend::FitAsked>,
     /// `said` tells what the running tool waits for, so it holds until the tool changes or ends.
     hinted: bool,
     rebuild_ms: Option<f64>,
@@ -556,6 +558,7 @@ impl Viewport {
             undo: UndoStack::default(),
             message: None,
             said: None,
+            blend_fit: None,
             hinted: false,
             rebuild_ms: None,
             build_seen: Default::default(),
@@ -1113,6 +1116,7 @@ impl Viewport {
                     self.build_seen.report = Some((revision, report));
                 }
                 Event::Stage { label, pct } => self.build_seen.stage = Some((label, pct)),
+                Event::Fit { revision, refusal } => self.blend_fitted(revision, &refusal, cx),
                 Event::Partial { revision, bodies, .. } => self.stream_partial(revision, bodies, cx),
                 Event::Stopped { revision } => {
                     log::info!("rebuild r{revision} stopped");

@@ -79,6 +79,11 @@ pub enum Event {
     Stopped {
         revision: u64,
     },
+    /// The size search [`Client::find_fit`] asked for ended: the refusal of `revision` as it stands now.
+    Fit {
+        revision: u64,
+        refusal: Map<String, Value>,
+    },
     /// An `importing` frame of a one-shot request; `pct` is -1 while the stage has no measure.
     Stage {
         label: String,
@@ -127,9 +132,16 @@ enum Cmd {
     Request { op: String, fields: Map<String, Value>, with_doc: bool, reply: Sender<Answer> },
     CancelRequests,
     CancelBuild,
+    Fit(FitAsk),
     Hurry,
     KillWorker,
     Shutdown,
+}
+
+struct FitAsk {
+    revision: u64,
+    doc: Doc,
+    feature_id: String,
 }
 
 pub(crate) enum Input {
@@ -186,6 +198,9 @@ impl Client {
             generation: 1,
             restart_at: None,
             refine_at: None,
+            fit: None,
+            fit_at: None,
+            fitting: None,
             restart_delay: RESTART_FLOOR,
             doc: None,
             loads: 0,
@@ -309,6 +324,12 @@ impl Client {
         self.send(Cmd::Hurry);
     }
 
+    /// Searches the size a refused blend fits, for a document that is no longer the open one: `doc` is what
+    /// `revision` built. It runs once the engine rests, any edit drops it, and [`Event::Fit`] brings the answer.
+    pub fn find_fit(&self, revision: u64, doc: Doc, feature_id: &str) {
+        self.send(Cmd::Fit(FitAsk { revision, doc: doc::built(&doc).into_owned(), feature_id: feature_id.to_owned() }));
+    }
+
     /// Kills the worker as a crash would, for tests and the harness.
     pub fn kill_worker(&self) {
         self.send(Cmd::KillWorker);
@@ -381,6 +402,10 @@ struct Driver {
     held: Option<Held>,
     /// When the draft last shown is meshed in full, unless an edit comes first.
     refine_at: Option<Instant>,
+    /// The size search still owed, when it is due and the id it runs under.
+    fit: Option<FitAsk>,
+    fit_at: Option<Instant>,
+    fitting: Option<String>,
     /// The document changed since the last rebuild was sent.
     dirty: bool,
     /// The document before held edits that no rebuild has carried yet.
@@ -410,7 +435,7 @@ struct Driver {
 impl Driver {
     fn run(&mut self, rx: Receiver<Input>) {
         loop {
-            let input = match self.restart_at.into_iter().chain(self.refine_at).min() {
+            let input = match self.restart_at.into_iter().chain(self.refine_at).chain(self.fit_at).min() {
                 Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                     Ok(i) => i,
                     Err(RecvTimeoutError::Timeout) => {
@@ -425,6 +450,9 @@ impl Driver {
                             if self.flight.is_none() && self.worker.is_some() {
                                 self.send_rebuild(true);
                             }
+                        }
+                        if self.fit_at.is_some_and(|t| t <= now) {
+                            self.send_fit();
                         }
                         continue;
                     }
@@ -488,6 +516,7 @@ impl Driver {
     fn command(&mut self, c: Cmd) {
         match c {
             Cmd::Load(d, reply) => {
+                self.drop_fit();
                 self.doc = Some(d);
                 self.unbuilt = None;
                 self.loads += 1;
@@ -516,6 +545,11 @@ impl Driver {
             Cmd::Request { op, fields, with_doc, reply } => self.request(op, fields, with_doc, reply),
             Cmd::CancelRequests => self.cancel_requests(),
             Cmd::CancelBuild => self.cancel_build(),
+            Cmd::Fit(ask) => {
+                self.pause_fit();
+                self.fit = Some(ask);
+                self.fit_at = Some(Instant::now() + REFINE_AFTER);
+            }
             Cmd::Hurry => self.hurry = self.flight.is_some(),
             Cmd::KillWorker => {
                 if let Some(w) = self.worker.as_mut() {
@@ -547,6 +581,7 @@ impl Driver {
             return Ok(Some(self.revision));
         }
         self.revision += 1;
+        self.drop_fit();
         self.wanted();
         Ok(Some(self.revision))
     }
@@ -562,6 +597,7 @@ impl Driver {
             fields.insert("document".into(), Value::Object(sent));
         }
         self.pause_refine();
+        self.pause_fit();
         let Some(worker) = self.worker.as_mut() else {
             let _ = reply.send(Err(refused("the engine is restarting, try again in a moment")));
             return;
@@ -596,6 +632,7 @@ impl Driver {
     fn cancel_build(&mut self) {
         let through = self.revision;
         self.refine_at = None;
+        self.drop_fit();
         let dropped = std::mem::take(&mut self.dirty);
         if dropped {
             self.edit_at = None;
@@ -759,6 +796,53 @@ impl Driver {
         let _ = worker.send(text);
     }
 
+    /// Asks for the owed size search once nothing else waits for the engine, else looks again later.
+    fn send_fit(&mut self) {
+        self.fit_at = None;
+        let Some(ask) = self.fit.as_ref() else { return };
+        let busy = self.dirty || self.flight.is_some() || self.refine_at.is_some() || !self.requests.is_empty();
+        let Some(worker) = self.worker.as_mut().filter(|_| !busy) else {
+            self.fit_at = Some(Instant::now() + REFINE_AFTER);
+            return;
+        };
+        self.next_id += 1;
+        let id = format!("ft{}", self.next_id);
+        let ask = json!({"op": "blendFit", "id": id, "document": ask.doc, "feature": ask.feature_id});
+        if worker.send(ask.to_string()).is_ok() {
+            self.fitting = Some(id);
+        }
+    }
+
+    /// Stops a running size search for work someone waits for, it starts over once the engine rests.
+    fn pause_fit(&mut self) {
+        let Some(target) = self.fitting.take() else { return };
+        self.fit_at = Some(Instant::now() + REFINE_AFTER);
+        let Some(worker) = self.worker.as_mut() else { return };
+        self.next_id += 1;
+        let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": target}).to_string();
+        let _ = worker.send(text);
+    }
+
+    fn drop_fit(&mut self) {
+        self.pause_fit();
+        self.fit = None;
+        self.fit_at = None;
+    }
+
+    fn fitted(&mut self, m: Message) {
+        let Message::Text(t) = m else { return };
+        let v: Value = serde_json::from_str(&t).unwrap_or_default();
+        if v.get("status").is_some() {
+            return;
+        }
+        self.fitting = None;
+        let Some(ask) = self.fit.take() else { return };
+        let ok = v.get("ok").and_then(Value::as_bool) == Some(true);
+        if let Some(Value::Object(refusal)) = v.pointer("/result/refusal").filter(|_| ok) {
+            self.emit(Event::Fit { revision: ask.revision, refusal: refusal.clone() });
+        }
+    }
+
     /// Cancels the rebuild in flight for the edit waiting, see [`Client`]. The cancelled reply sends the newest
     /// whole, since the worker may or may not have taken the cancelled delta.
     fn supersede(&mut self) {
@@ -811,6 +895,9 @@ impl Driver {
             if self.requests.contains_key(id) {
                 let id = id.to_owned();
                 return self.answer(&id, m);
+            }
+            if self.fitting.as_deref() == Some(id) {
+                return self.fitted(m);
             }
         }
         let Some(f) = self.flight.as_mut() else { return };
@@ -994,6 +1081,10 @@ impl Driver {
         let _ = writeln!(io::stderr(), "[client] worker ended: {how} ({why})");
         self.held = None;
         self.superseding = false;
+        // A search that took the engine down is not asked for again.
+        if self.fitting.take().is_some() {
+            self.fit = None;
+        }
         for (_, r) in self.requests.drain() {
             let _ = r.send(Err(refused("the geometry kernel stopped while working on this")));
         }

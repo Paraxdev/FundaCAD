@@ -269,6 +269,7 @@ fn section_with(
             draft,
             profile,
             one_shot,
+            !super::refusal::later(),
             range.raw(),
             &mut status,
             &mut message,
@@ -295,6 +296,9 @@ fn section_with(
                     let fitted = Fitted { body: shape.clone(), edges: edges.to_vec(), size: fits, least, built };
                     FITTED.with(|c| c.set(Some(fitted)));
                 }
+            }
+            if matches!(n.as_slice(), [why, fits, ..] if matches!(*why as i32, 5 | 6) && *fits <= -1.5) {
+                super::refusal::owe();
             }
             match n.as_slice() {
                 [why, fits, x, y, z] => Err(SectionErr::TooLarge {

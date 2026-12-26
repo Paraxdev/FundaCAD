@@ -125,8 +125,8 @@ fn a_rebuild_of_an_unchanged_refused_chamfer_offers_what_its_last_search_found()
     let fid = "offer-memo";
     assert_eq!(l_plate_chamfer(fid, 10.0, 5.0), Some(4.99));
     // A changed offer read back shows the rebuild did not search again.
-    for held in KERNEL_OFFERS.lock().unwrap().iter_mut().filter(|o| o.key.starts_with(fid)) {
-        held.fits = Some(1.23);
+    for held in refusal::HELD.lock().unwrap().iter_mut().filter(|h| h.key.contains(fid)) {
+        held.message = held.message.replace("4.99mm", "1.23mm");
     }
     let got = [l_plate_chamfer(fid, 10.0, 5.0), l_plate_chamfer(fid, 11.0, 5.0), l_plate_chamfer("other", 10.0, 5.0)];
     assert_eq!(got, [Some(1.23), Some(4.99), Some(4.99)]);

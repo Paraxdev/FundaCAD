@@ -15,7 +15,7 @@ use fundacad_core::CadDocument;
 use fundacad_protocol::MeshResult;
 use serde_json::{json, Map, Value};
 
-use crate::builder::{self, Cancelled, Rebuild, SketchEntry, Snapshot, State, Tap, Watch};
+use crate::builder::{self, Cancelled, FeatureError, Rebuild, SketchEntry, Snapshot, State, Tap, Watch};
 use crate::import::blobstore::{self, BlobStore};
 use crate::mesh::{self, MeshBody};
 use checkpoint::{Modified, Persist};
@@ -99,6 +99,23 @@ impl Tap for CacheTap<'_> {
         if let Some(p) = self.persist.as_mut() {
             p.tick(index, state, elapsed);
         }
+    }
+}
+
+/// Passes on only the cancel and the signs of life of the watch it wraps, never its draft.
+struct Searching<'a>(&'a dyn Watch);
+
+impl Watch for Searching<'_> {
+    fn cancelled(&self) -> bool {
+        self.0.cancelled()
+    }
+
+    fn cancel_token(&self) -> Option<fundacad_protocol::CancelToken> {
+        self.0.cancel_token()
+    }
+
+    fn heartbeat(&self) -> Option<crate::heartbeat::Beat> {
+        self.0.heartbeat()
     }
 }
 
@@ -381,6 +398,58 @@ impl RebuildCache {
             ..CacheStats::default()
         };
         Ok(r)
+    }
+
+    /// The refusal of feature `id` with its search done, None when it builds. Resumes from the nearest snapshot in
+    /// memory and keeps nothing.
+    pub fn refusal(
+        &mut self,
+        doc: &CadDocument,
+        raw: &Value,
+        watch: &dyn Watch,
+        id: &str,
+    ) -> Result<Option<FeatureError>, Cancelled> {
+        let mut raw = raw.clone();
+        let of = |f: &Value| f.get("id").and_then(Value::as_str) == Some(id);
+        let Some(list) = raw.get_mut("features").and_then(Value::as_array_mut) else { return Ok(None) };
+        let Some(at) = list.iter().position(of) else { return Ok(None) };
+        list.truncate(at + 1);
+        let Ok(cut) = CadDocument::from_value_lenient(&raw) else { return Ok(None) };
+        let keys = self.chain_keys(&raw);
+        let common = keys[..at].iter().zip(&self.ring_keys).take_while(|(a, b)| a == b).count();
+        let resume = self.ring[..common].iter().enumerate().rev().find_map(|(i, s)| {
+            let mut snap = s.as_ref().filter(|s| builder::ids_resumable(doc, s))?.clone();
+            snap.bodies = snap.bodies.iter().map(builder::Body::detached).collect();
+            Some((i + 1, snap))
+        });
+        let r = builder::rebuild_from(&cut, &raw, &Searching(watch), resume, &mut builder::NoTap)?;
+        Ok(r.errors.into_iter().find(|e| e.feature_id.as_deref() == Some(id)))
+    }
+
+    /// Finishes the refusals a draft build left with their search owed, in `r` and in everything kept of it. A refused
+    /// blend leaves the bodies as they were, so nothing after it is built again.
+    pub fn settle(
+        &mut self,
+        doc: &CadDocument,
+        raw: &Value,
+        watch: &dyn Watch,
+        r: &mut Rebuild,
+    ) -> Result<(), Cancelled> {
+        let owed: Vec<FeatureError> = r.errors.iter().filter(|e| e.searching).cloned().collect();
+        for was in &owed {
+            let Some(id) = &was.feature_id else { continue };
+            let Some(found) = self.refusal(doc, raw, watch, id)? else { continue };
+            let kept = self.ring.iter_mut().flatten().map(|s| &mut s.errors);
+            for errors in kept.chain([&mut r.errors]) {
+                for e in errors.iter_mut().filter(|e| e.searching && e.feature_id == was.feature_id) {
+                    *e = found.clone();
+                }
+            }
+        }
+        if let (false, Some(store), Some(key)) = (owed.is_empty(), &self.store, self.ring_keys.last()) {
+            store.amend_errors(key, r.errors.iter().map(FeatureError::wire_full).collect());
+        }
+        Ok(())
     }
 
     /// The bodies a feature added after the document's last one starts from,

@@ -158,6 +158,11 @@ pub fn copy_topology(s: &Shape) -> KResult<Shape> {
     run("BRepBuilderAPI_Copy", || format!("shape={}", describe(s)), || ffi::bo_copy_topology(s.raw()))
 }
 
+/// `copy_topology` left out of the list of kernel calls an error shows.
+pub fn copy_topology_unlisted(s: &Shape) -> KResult<Shape> {
+    wrap(ffi::bo_copy_topology(s.raw()))
+}
+
 pub fn volume(s: &Shape) -> f64 {
     ffi::bo_volume(s.raw())
 }

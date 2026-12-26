@@ -269,6 +269,18 @@ full send, never a delta:
 Reply shape is identical to `rebuild`'s built/fatal cases above (protocol v2, no
 resync case since this is always a full send). Streams the same progress frames.
 
+### `blendFit`
+
+A rebuild asked for with `"draft": true` refuses a fillet or chamfer that does not fit without searching for the
+size that would: its error carries `"searching": true` and the result `"draft": true`. The same rebuild without
+`draft` does the search, and this op does it for a document that is no longer the open one:
+
+```jsonc
+{ "op": "blendFit", "id": "...", "document": { /* CadDocument */ }, "feature": "<feature id>" }
+```
+
+Reply: `{ "refusal": { /* as in featureErrors */ } }`, or `{}` when the feature builds. A cancel stops the search.
+
 ### `export`
 
 Rebuilds (from the warm in-worker cache, not a cold rebuild) and writes one file.

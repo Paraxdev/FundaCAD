@@ -427,6 +427,15 @@ impl Outcomes {
         }
     }
 
+    /// The refusal of `sent` in other words, on screen too while it shows there.
+    pub fn reword(&mut self, sent: &Value, why: &str) {
+        let Some(was) = self.refused.get_mut(&feature_key(sent)) else { return };
+        if self.refusal.as_ref() == Some(was) {
+            self.refusal = Some(why.to_owned());
+        }
+        *was = why.to_owned();
+    }
+
     /// The reply for this very preview has landed and is on screen.
     pub fn settled(&self, key: &str) -> bool {
         self.shown.as_ref().is_some_and(|f| feature_key(f) == key)

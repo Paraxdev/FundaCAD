@@ -146,6 +146,7 @@ fn parse_error(v: &Value) -> Option<FeatureError> {
         feature_id: v.get("feature_id").and_then(Value::as_str).map(str::to_owned),
         code: v.get("code").and_then(Value::as_str).map(str::to_owned),
         detail: v.get("detail").cloned(),
+        searching: v.get("searching") == Some(&Value::Bool(true)),
     })
 }
 
