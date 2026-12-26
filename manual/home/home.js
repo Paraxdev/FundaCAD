@@ -163,7 +163,38 @@
     if (candidate) offerCandidate(candidate, page.dataset.fcRepo);
   }
 
+  // Two .fc-compare-side blocks, each a label and a picture, are stacked with a range input that says how much of the
+  // left one shows. Without this they stay one above the other.
+  function compare() {
+    for (const figure of document.querySelectorAll(".fc-compare")) {
+      const sides = [...figure.querySelectorAll(".fc-compare-side")];
+      if (sides.length !== 2) continue;
+      const [left, right] = sides.map((side) => side.querySelector(".fc-compare-label").textContent.trim());
+      const range = document.createElement("input");
+      range.type = "range";
+      range.className = "fc-compare-range";
+      range.min = 0;
+      range.max = 100;
+      range.step = "any";
+      range.value = figure.dataset.fcAt || 50;
+      range.setAttribute("aria-label", `How much of ${left} shows over ${right}`);
+      const handle = document.createElement("span");
+      handle.className = "fc-compare-handle";
+      handle.setAttribute("aria-hidden", "true");
+      const show = () => {
+        const at = Number(range.value);
+        figure.style.setProperty("--at", `${at}%`);
+        range.setAttribute("aria-valuetext", `${Math.round(at)}% ${left}, ${100 - Math.round(at)}% ${right}`);
+      };
+      range.addEventListener("input", show);
+      sides[1].after(range, handle);
+      show();
+      figure.classList.add("fc-compare-on");
+    }
+  }
+
   palette();
   download();
+  compare();
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("fc-ready")));
 })();

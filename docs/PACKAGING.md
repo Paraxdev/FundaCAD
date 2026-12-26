@@ -205,6 +205,13 @@ refuses a feed with a key outside `fc2-` or a download on those tags, and `--che
 and `fc2-release` before the first upload when the tag is one of them, when the tag and the version do not belong
 together, or when it would mark a version with a suffix as Latest.
 
+### Early files from a `dev` push
+
+The `fc2-early` job puts each download on the `v2-early` pre-release as soon as its job finishes, the Android APK
+first, without waiting for the tests. They are untested and have no signature files, so installed copies are never
+offered them: download and install by hand. `v2-experimental` still changes only after every job has passed. A newer
+push empties `v2-early` and fills it again.
+
 ## FundaCAD 2 release channels
 
 | Channel | Versions | Feed and plugin list | Downloads |
@@ -218,6 +225,21 @@ the channel of a build from its version and uses it until the person picks one i
 who only downloaded a candidate is on Stable once `2.0.0` is installed, and one who picked Release Candidate gets
 `2.1.0-rc.1` next. `v2-rc` holds only `latest.json` and `fundacad-2-plugins.json`, both name files on the version's
 own tag.
+
+### The changelog
+
+Release notes come from changelog commits, not from a file. When something a user would notice lands, add one empty
+commit for it beside the work:
+
+```
+git commit --allow-empty -m "changelog(new): Select an edge and type a number to set its length"
+```
+
+The kinds are `new`, `faster` and `fix`, listed as New, Faster and Fixed. Write one entry per thing the user notices,
+and none for a fix to something no release has had. `packaging/fc2/changelog.sh` collects them: a candidate and the
+Develop build list what came since the newest release or candidate, a finished release what came since the last
+finished one. A pushed entry is not rewritten, correct the text of the release instead. `CHANGELOG.md` belongs to
+FundaCAD 1.
 
 ### Making a candidate or a finished release
 
