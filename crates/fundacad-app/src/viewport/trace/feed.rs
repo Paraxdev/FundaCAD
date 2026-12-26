@@ -85,7 +85,9 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
             ..Default::default()
         };
     };
+    let f = &*f.averaged();
     let color = linear(f.base_color);
+    let light = f.graph.1.mean(crate::viewport::shader_mean::GLOW);
     let glow = f.emission_strength > 0.0;
     let transmissive = f.transmission_weight > 0.0;
     let absorbs = transmissive && f.absorption_distance > 0.0;
@@ -104,8 +106,8 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
         iridescence_thickness: (f.film_thickness > 0.0).then_some(f.film_thickness),
         iridescence_ior: (f.film_thickness > 0.0).then_some(f.film_ior),
         opacity: (f.alpha < 1.0).then_some(f.alpha),
-        emissive: glow.then_some(color),
-        emissive_intensity: glow.then_some(f.emission_strength),
+        emissive: glow.then_some(light.unwrap_or(color)),
+        emissive_intensity: glow.then_some(if light.is_some() { 1.0 } else { f.emission_strength }),
         subsurface: subsurface.then_some(f.subsurface_weight),
         subsurface_radius: subsurface.then_some(f.subsurface_radius),
         subsurface_scale: subsurface.then_some(f.subsurface_scale),

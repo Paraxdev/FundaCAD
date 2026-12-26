@@ -17,6 +17,7 @@ pub mod fill;
 pub mod glyphs;
 pub mod graze;
 pub mod grid;
+pub mod half;
 pub mod heads;
 pub mod infer_line;
 pub mod key_cursor;
@@ -142,6 +143,26 @@ impl Tool {
             Tool::Scale => "scale",
             _ => self.action().unwrap_or("select"),
         }
+    }
+
+    /// The tools whose clicks are points of a new shape.
+    pub fn draws(self) -> bool {
+        matches!(
+            self,
+            Tool::Line
+                | Tool::Rectangle
+                | Tool::Circle
+                | Tool::Arc
+                | Tool::Polygon
+                | Tool::Spline
+                | Tool::Bspline
+                | Tool::Point
+                | Tool::Slot
+                | Tool::CenterRectangle
+                | Tool::Rectangle3
+                | Tool::Circle2
+                | Tool::Circle3
+        )
     }
 
     /// The modify tools, which pick whole shapes.

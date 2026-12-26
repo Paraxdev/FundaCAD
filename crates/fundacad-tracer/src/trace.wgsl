@@ -100,6 +100,7 @@ const SOLID = 1u;
 const VERTEX_COLORS = 2u;
 const NO_LIGHT = 4u;
 const THIN = 8u;
+const DRIVEN_GLASS = 16u;
 // As bsdf.rs: the walk's shortest mean free path as a share of the scene's diagonal and in ray offsets at its entry.
 const WALK_MIN_SHARE = 1e-4;
 const WALK_EPS_PATHS = 4.0;
@@ -586,7 +587,10 @@ fn pick_lamp() -> u32 {
   return k;
 }
 
-fn rough_glass(m: Mat) -> bool { return m.pbr.y * m.pbr.y >= 1e-3; }
+// Glass a node graph varies counts as rough too: a shadow ray would need the graph at every surface it crosses.
+fn rough_glass(m: Mat) -> bool {
+  return m.pbr.y * m.pbr.y >= 1e-3 || (bitcast<u32>(m.emission.w) & DRIVEN_GLASS) != 0u;
+}
 
 // What reaches o + d * tmax: rgb the share of the light the glass on the way lets through, w 0 when the ray met no
 // glass, 1 when it passed only thin sheets and 2 when it passed solid glass. Smooth glass is passed straight, unbent,
@@ -841,8 +845,8 @@ fn tile_chance(tx: u32, ty: u32, cur: vec4f) -> f32 {
 // The solid angle pdf a light sample picks an emitter point t away with,
 // seen at cosine c to its face: its area pdf is its luminance over the
 // table's power, the triangle picked by area times luminance.
-fn em_pdf(m: Mat, t: f32, c: f32) -> f32 {
-  return em_chance() * lum(m.emission.rgb) / bitcast<f32>(u.emit.w) * t * t / max(c, 1e-8);
+fn em_pdf(glow: vec3f, t: f32, c: f32) -> f32 {
+  return em_chance() * lum(glow) / bitcast<f32>(u.emit.w) * t * t / max(c, 1e-8);
 }
 // A point on an emitting triangle picked by power, seen from p.
 fn sample_emitter(p: vec3f) -> LightSample {
@@ -863,9 +867,11 @@ fn sample_emitter(p: vec3f) -> LightSample {
   let t = length(dv);
   let l = dv / max(t, 1e-20);
   let n = cross(e1, e2);
-  let pdf = em_pdf(tri_mat(it, tri), t, abs(dot(n, l)) / max(length(n), 1e-20));
+  let m = tri_mat(it, tri);
+  let pdf = em_pdf(m.emission.rgb, t, abs(dot(n, l)) / max(length(n), 1e-20));
   if (t <= 0.0 || !(pdf > 0.0) || pdf > 1e30) { return LightSample(l, 1.0, vec3f(0.0), 0.0); }
-  return LightSample(l, pdf, tri_mat(it, tri).emission.rgb / pdf, t * (1.0 - 1e-3));
+  let nq = n / max(length(n), 1e-20);
+  return LightSample(l, pdf, graph_light(m, it, q, select(nq, -nq, dot(nq, l) > 0.0), -l) / pdf, t * (1.0 - 1e-3));
 }
 // The part of the last sample_lights' e from the discs and the lamps, the lights the photon pass covers.
 var<private> lit_photon: vec3f;
@@ -1167,7 +1173,9 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     var p = sf.p;
     let front = sf.front;
     let eps = 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z))));
-    let m = tri_mat(it, tri);
+    var m = tri_mat(it, tri);
+    // The light table holds the mean glow, so the weights go by it and not by what a graph gives this point.
+    let mean_glow = m.emission.rgb;
     let flags = bitcast<u32>(m.emission.w);
     var albedo = m.base.rgb;
     if ((flags & VERTEX_COLORS) != 0u) {
@@ -1188,6 +1196,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       metal = mix(metal, go.metal.x, go.metal.y);
       let gn = normalize(go.normal.x * it.w2o0.xyz + go.normal.y * it.w2o1.xyz + go.normal.z * it.w2o2.xyz);
       ns = select(ns, gn, dot(gn, ng) > 0.0);
+      graph_mat(&m, albedo);
     }
     if (b == 0u) {
       g_a = vec4f(albedo, dot(p - plane, u.fwd.xyz));
@@ -1202,8 +1211,8 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       if (seen) { col += thr * tone * m.emission.rgb; }
     } else {
       var we = 1.0;
-      if (last_pdf > 0.0 && (it.extra.z & 2u) != 0u && lum(m.emission.rgb) > 0.0) {
-        if (est == EST_NEE) { we = 0.0; } else if (est != EST_BSDF) { we = mis(last_pdf, n_samples() * em_pdf(m, h.t, abs(dot(ng, d)))); }
+      if (last_pdf > 0.0 && (it.extra.z & 2u) != 0u && lum(mean_glow) > 0.0) {
+        if (est == EST_NEE) { we = 0.0; } else if (est != EST_BSDF) { we = mis(last_pdf, n_samples() * em_pdf(mean_glow, h.t, abs(dot(ng, d)))); }
       }
       if (skip_np && (it.extra.z & 2u) != 0u) { we = 0.0; }
       col += add(thr * m.emission.rgb * we, b >= 2u, clamp_on, tone);

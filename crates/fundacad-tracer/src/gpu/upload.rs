@@ -1,11 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::material::{pack_material, tri_slots, GpuMaterial, PageMaterial, FLAG_SOLID};
+use crate::material::{pack_material, tri_slots, GpuMaterial, PageMaterial, FLAG_DRIVEN_GLASS, FLAG_SOLID};
 use crate::scene::{pack_inst, BodyDesc, GpuInst, Mesh, INST_EMITTERS};
 use crate::wear;
 
 use super::accel::GpuBlas;
-use super::pipelines::Extras;
+use super::pipelines::{Draws, Extras};
 use super::{buffer, bytes, storage, Tracer};
 
 /// Every triangle that lights the scene, in world space, as the alias table
@@ -18,19 +18,20 @@ pub(super) struct Emitters {
     pub(super) total: f32,
 }
 
-/// A material's place, its program, the box its pictures are projected from and where its body's edges start.
-type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2], Option<u32>);
+/// A material's place, its program, the box its pictures are projected from, where its body's edges start and the
+/// body's own number.
+type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2], Option<u32>, f32);
 
 /// The graph programs after the materials, a material's ten rows at a time, each material told where its own starts.
 /// A program is stored per body, with the box its pictures are projected from.
 fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
-    for (at, program, [lo, hi], edges) in graphs {
+    for (at, program, [lo, hi], edges, number) in graphs {
         let [outer, inner] = edges.map_or([0.0; 2], |_| wear::reach(program));
         let mut program = program.to_vec();
         for k in 0..3 {
             program[0][k + 1] = 0.5 * (lo[k] + hi[k]);
         }
-        program.push([0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1]), 0.5 * (hi[2] - lo[2]), 0.0]);
+        program.push([0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1]), 0.5 * (hi[2] - lo[2]), *number]);
         let first = mats.len() as u32;
         for chunk in program.chunks(10) {
             let mut r = [[0.0f32; 4]; 10];
@@ -48,8 +49,33 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
                 graph: r[9],
             });
         }
-        mats[*at].graph = [f32::from_bits(first), 1.0 + edges.unwrap_or(0) as f32, outer, inner];
+        let m = &mut mats[*at];
+        m.graph = [f32::from_bits(first), 1.0 + edges.unwrap_or(0) as f32, outer, inner];
+        if driven(&program).any(|slot| slot == 7 || slot == 9) {
+            m.film[3] = 1.0;
+        }
+        if driven(&program).any(|slot| slot <= 4) {
+            m.emission[3] = f32::from_bits(m.flags() | FLAG_DRIVEN_GLASS);
+        }
     }
+}
+
+/// The slots of the material's inputs a program drives through graph.wgsl's op 25.
+fn driven(program: &[[f32; 4]]) -> impl Iterator<Item = u32> + '_ {
+    let ops = program.first().map_or(0, |h| h[0] as usize);
+    let rows = program.get(1..1 + 2 * ops).unwrap_or(&[]);
+    rows.chunks_exact(2).filter(|r| r[0][0] == crate::GRAPH_PARAM_OP).map(|r| r[1][0] as u32)
+}
+
+/// graph.wgsl's Edge, Occlusion and what follows them, which every kernel draws once it wears.
+const WEAR_OPS: std::ops::RangeInclusive<f32> = 40.0..=44.0;
+
+/// Whether a program holds more values at once than the plain kernel has room for, no_picture.wgsl's G_REGS less the
+/// one the outputs write to.
+fn crowded(program: &[[f32; 4]]) -> bool {
+    let ops = program.first().map_or(0, |h| h[0] as usize);
+    let rows = program.get(1..1 + 2 * ops).unwrap_or(&[]);
+    rows.chunks_exact(2).any(|r| (r[0][0] < 20.0 || WEAR_OPS.contains(&r[0][0])) && r[0][1] >= 11.0)
 }
 
 /// Whether a graph program has a Picture op: after its header each instruction's first row starts with its op.
@@ -68,8 +94,9 @@ fn extras_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> Extras {
         let mut packed = pack_material(m);
         // The row append_graphs fills in, which `rich` reads.
         packed.graph[1] = if m.graph.is_empty() { 0.0 } else { 1.0 };
-        e.rich |= packed.rich();
-        e.pictures |= shows_picture(&m.graph);
+        // Slot 0 is the transmission, which may make glass of a material that has none.
+        e.rich |= packed.rich() || driven(&m.graph).any(|slot| slot == 0);
+        e.draws = e.draws.max(draws(&m.graph));
         e.wear |= wears(m);
     }
     e
@@ -78,6 +105,25 @@ fn extras_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> Extras {
 /// The place in `Tracer::kernels` of the trace kernel a scene of these materials runs on.
 pub fn kernel_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> usize {
     extras_of(materials).index()
+}
+
+/// Whether a program uses an op from `op` on that is not the wear's.
+fn uses_from(program: &[[f32; 4]], op: f32) -> bool {
+    let ops = program.first().map_or(0, |h| h[0] as usize);
+    let rows = program.get(1..1 + 2 * ops).unwrap_or(&[]);
+    rows.chunks_exact(2).any(|r| r[0][0] >= op && !WEAR_OPS.contains(&r[0][0]))
+}
+
+fn draws(program: &[[f32; 4]]) -> Draws {
+    if uses_from(program, crate::GRAPH_BUILT_OP) {
+        Draws::Patterns
+    } else if uses_from(program, crate::GRAPH_VECTOR_OP) {
+        Draws::Vectors
+    } else if shows_picture(program) || crowded(program) || driven(program).next().is_some() {
+        Draws::Pictures
+    } else {
+        Draws::Plain
+    }
 }
 
 fn own_box(points: &[[f32; 3]]) -> [[f32; 3]; 2] {
@@ -294,7 +340,7 @@ impl Tracer {
                     .iter()
                     .enumerate()
                     .filter(|m| !m.1.graph.is_empty())
-                    .map(|(k, m)| (at + k, m.graph.as_slice(), own, edges)),
+                    .map(|(k, m)| (at + k, m.graph.as_slice(), own, edges, crate::body_number(&inst.body.id))),
             );
             mats.extend(body);
         }

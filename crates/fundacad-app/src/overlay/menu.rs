@@ -300,11 +300,12 @@ impl Overlay {
         let bar = matches!(m.at, At::Bar(_));
         let mut card = bar_card(card(t), bar)
             .id("menu-card")
-            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+            .on_hover(cx.listener(|this, over: &bool, window, cx| {
                 if let Some(m) = &mut this.menu {
                     m.pointer_in = *over;
                 }
-                if !*over {
+                // Note: GPUI ends every hover on a key press, which must not take the row the key just lit.
+                if !*over && !window.last_input_was_keyboard() {
                     this.pointer_left(cx);
                 }
             }))

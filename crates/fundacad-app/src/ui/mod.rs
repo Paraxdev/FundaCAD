@@ -48,6 +48,23 @@ pub mod tokens;
 #[allow(dead_code)]
 pub mod tooltip;
 
+/// Lays a test's window out for fingers, as Android's is.
+#[cfg(test)]
+pub(crate) struct ForFingers;
+
+#[cfg(test)]
+impl gpui::Global for ForFingers {}
+
+/// Whether what is pressed must be big enough for a finger.
+pub fn for_fingers(cx: &gpui::App) -> bool {
+    #[cfg(test)]
+    if cx.has_global::<ForFingers>() {
+        return true;
+    }
+    let _ = cx;
+    cfg!(target_os = "android")
+}
+
 #[cfg(test)]
 #[path = "frost_tests.rs"]
 mod frost_tests;

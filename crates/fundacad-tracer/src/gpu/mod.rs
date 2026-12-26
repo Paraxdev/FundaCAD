@@ -42,6 +42,8 @@ pub struct TracerOptions {
     pub backends: wgpu::Backends,
     /// Never take ray queries even when the adapter has them.
     pub software: bool,
+    /// Never take ray queries where this says so of the adapter's `check_key` for them.
+    pub avoid_rays: Option<fn(&str) -> bool>,
     /// Only the system's software adapter (WARP, llvmpipe), on the software path.
     pub cpu: bool,
     /// Only adapters with this in their name, for benches and tests.
@@ -59,6 +61,7 @@ impl Default for TracerOptions {
         TracerOptions {
             backends: wgpu::Backends::VULKAN | wgpu::Backends::DX12 | wgpu::Backends::METAL,
             software: false,
+            avoid_rays: None,
             cpu: false,
             adapter: None,
             staged: false,
@@ -577,7 +580,7 @@ pub(crate) fn check_key(adapter: &str, driver: &str, path: Path, cpu: bool) -> S
         adapter,
         driver,
         env!("CARGO_PKG_VERSION"),
-        &pipelines::trace_source(path, cpu, pipelines::Extras { rich: true, pictures: false, wear: true }),
+        &pipelines::trace_source(path, cpu, pipelines::Extras { rich: true, wear: true, ..Default::default() }),
         include_str!("../resolve.wgsl"),
         include_str!("../resolve_bloom.wgsl"),
         &format!("{} {} {}", crate::selfcheck::W, crate::selfcheck::H, crate::selfcheck::CPU_SPP),
@@ -600,15 +603,20 @@ impl Tracer {
             adapters.swap_remove(choose(&found, allow_cpu)?)
         };
         let cpu = adapter.get_info().device_type == wgpu::DeviceType::Cpu;
-        let hw = !opts.software && !cpu && adapter.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
         let profiled = prof::wanted();
         let timestamps =
             if profiled { adapter.features() & wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() };
         let info = adapter.get_info();
+        let label = adapter_label(&info.name, info.backend, info.device_type);
+        let driver = format!("{} {}", info.driver, info.driver_info).trim().to_string();
+        let hw = !opts.software
+            && !cpu
+            && adapter.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
+            && !opts.avoid_rays.is_some_and(|avoid| avoid(&check_key(&label, &driver, Path::RayQuery, cpu)));
         let shared = if opts.staged { wgpu::Features::empty() } else { sharing(adapter.features(), info.device_type) };
         let half = if opts.full { wgpu::Features::empty() } else { adapter.features() & wgpu::Features::SHADER_F16 };
         // Default limits leave every acceleration structure limit at 0 and
-        // allow 8 storage buffers where the software path binds 11, so the
+        // allow 8 storage buffers where the software path binds 13, so the
         // device takes the adapter's own.
         let (device, queue) = futures_executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("fundacad-tracer"),
@@ -695,9 +703,9 @@ impl Tracer {
             device,
             queue,
             path,
-            adapter: adapter_label(&info.name, info.backend, info.device_type),
+            adapter: label,
             warm: false,
-            driver: format!("{} {}", info.driver, info.driver_info).trim().to_string(),
+            driver,
             cpu,
             scene: Scene::new(accel),
             pipes,

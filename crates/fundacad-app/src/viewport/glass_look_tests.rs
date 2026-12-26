@@ -232,7 +232,7 @@ fn cases(aspect: f32) -> Vec<Case> {
             "cup",
             vec![
                 (Arc::new(cup("cup", Vec3::new(10.0, -12.0, 0.0), (20.0, 17.0, 46.0, 4.0))), None),
-                (block([-34.0, 18.0, 0.0], [0.0, 44.0, 30.0], "block"), Some(red)),
+                (block([-34.0, 18.0, 0.0], [0.0, 44.0, 30.0], "block"), Some(red.clone())),
             ],
         ),
     ];
@@ -252,7 +252,8 @@ fn cases(aspect: f32) -> Vec<Case> {
     let mut out = vec![];
     for (shape, parts) in &shapes {
         for (finish, g) in &finishes {
-            let bodies: Vec<_> = parts.iter().map(|(b, f)| (b.clone(), f.unwrap_or(*g))).collect();
+            let bodies: Vec<_> =
+                parts.iter().map(|(b, f)| (b.clone(), f.clone().unwrap_or_else(|| g.clone()))).collect();
             let cam = framed(&bodies, aspect);
             for (tag, back, room, behind) in [
                 ("dark", DARK, Room::None, false),
@@ -769,8 +770,8 @@ fn a_graph_the_printed_look_and_body_colors_show_on_clear_glass_in_both_ways() {
     .graph;
     type With<'a> = &'a dyn Fn(&mut Overlay);
     let ways: [(&str, With, usize); 4] = [
-        ("roughness", &|o| o.graphs = vec![rough], 5000),
-        ("color", &|o| o.graphs = vec![color], 20000),
+        ("roughness", &|o| o.graphs = vec![rough.clone()], 5000),
+        ("color", &|o| o.graphs = vec![color.clone()], 20000),
         ("printed", &|o| o.look.printed = 0.6, 5000),
         ("body-colors", &|o| o.look.body_colors = true, 20000),
     ];

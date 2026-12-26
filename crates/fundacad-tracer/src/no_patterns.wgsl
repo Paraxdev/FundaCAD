@@ -1,0 +1,4 @@
+// Stands in for patterns.wgsl in the tracer's kernels while no material uses one of its steps.
+fn g_pattern(op: u32, n: vec3f, k: vec4f, a: vec4f) -> vec4f {
+  return a;
+}

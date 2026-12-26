@@ -3,41 +3,49 @@
 
 use serde_json::{json, Value};
 
-use super::shader_graph::{Graph, OUTPUT, PRINCIPLED};
+use super::shader_graph::{Graph, LIBRARY, MIX_MATERIALS, OUTPUT, PRINCIPLED};
 
-fn node(id: &str, kind: &str, params: Value, links: Value) -> Value {
+pub(super) fn node(id: &str, kind: &str, params: Value, links: Value) -> Value {
     json!({"id": id, "type": kind, "params": params, "in": links})
 }
 
-fn noise(id: &str, scale: f64, detail: f64, rough: f64) -> Value {
+pub(super) fn noise(id: &str, scale: f64, detail: f64, rough: f64) -> Value {
     node(id, "noise", json!({"scale": scale, "detail": detail, "roughness": rough}), json!({}))
 }
 
 /// `a` where `t` is 0, `b` where it is 1.
-fn mix(id: &str, t: &str, a: f64, b: f64) -> Value {
+pub(super) fn mix(id: &str, t: &str, a: f64, b: f64) -> Value {
     node(id, "mix", json!({"a": a, "b": b}), json!({"t": t}))
 }
 
 /// `a` and `b` weighed by a fixed `t`.
-fn blend(id: &str, t: f64, a: &str, b: &str) -> Value {
+pub(super) fn blend(id: &str, t: f64, a: &str, b: &str) -> Value {
     node(id, "mix", json!({"t": t}), json!({"a": a, "b": b}))
 }
 
-fn ramp(id: &str, t: &str, a: &str, b: &str) -> Value {
+pub(super) fn ramp(id: &str, t: &str, a: &str, b: &str) -> Value {
     node(id, "ramp", json!({"colorA": a, "colorB": b}), json!({"t": t}))
 }
 
-fn stops(id: &str, t: &str, stops: &str) -> Value {
+pub(super) fn stops(id: &str, t: &str, stops: &str) -> Value {
     node(id, "colorramp", json!({"stops": stops}), json!({"t": t}))
 }
 
-fn bump(id: &str, height: &str, strength: f64, depth: f64) -> Value {
+pub(super) fn bump(id: &str, height: &str, strength: f64, depth: f64) -> Value {
     node(id, "bump", json!({"strength": strength, "distance": depth}), json!({"height": height}))
 }
 
-fn graph(mut nodes: Vec<Value>, material: Value) -> Value {
+pub(super) fn graph(mut nodes: Vec<Value>, material: Value) -> Value {
     nodes.push(json!({"id": "bsdf", "type": PRINCIPLED, "in": material}));
     nodes.push(json!({"id": "out", "type": OUTPUT, "in": {"surface": "bsdf"}}));
+    let raw = json!({"nodes": nodes, "output": "out"});
+    Graph::of_json(&raw).map_or(raw, |g| g.to_json())
+}
+
+/// The node `a` with `b` over it where `t` is 1, both of `nodes` and each a material.
+fn over(mut nodes: Vec<Value>, a: &str, b: &str, t: &str) -> Value {
+    nodes.push(node("mix", MIX_MATERIALS, json!({}), json!({"a": a, "b": b, "t": t})));
+    nodes.push(node("out", OUTPUT, json!({}), json!({"surface": "mix"})));
     let raw = json!({"nodes": nodes, "output": "out"});
     Graph::of_json(&raw).map_or(raw, |g| g.to_json())
 }
@@ -205,6 +213,24 @@ pub fn starter_graph(id: &str) -> Option<Value> {
             ],
             json!({"baseColor": "tone", "roughness": "rough"}),
         ),
+        // The place the bands are drawn at is pushed up to 9 mm to either side by a noise, which bends them into veins.
+        "m-marble" => graph(
+            vec![
+                node("place", "position", json!({}), json!({})),
+                noise("swirl", 16.0, 5.0, 0.55),
+                node(
+                    "middle",
+                    "vectormath",
+                    json!({"op": "subtract", "bX": 0.5, "bY": 0.5, "bZ": 0.5}),
+                    json!({"a": "swirl"}),
+                ),
+                node("push", "vectormath", json!({"op": "scale", "t": 55}), json!({"a": "middle"})),
+                node("bent", "vectormath", json!({"op": "add"}), json!({"a": "place", "b": "push"})),
+                node("veins", "wave", json!({"scale": 22, "angle": 0.6}), json!({"position": "bent"})),
+                stops("tone", "veins", "0:#6d7278;0.03:#92959a;0.12:#c3c3c1;0.35:#dedcd7;1:#eeece7"),
+            ],
+            json!({"baseColor": "tone"}),
+        ),
         "m-felt" => graph(
             vec![
                 noise("fibres", 0.25, 4.0, 0.7),
@@ -237,6 +263,34 @@ pub fn starter_graph(id: &str) -> Option<Value> {
             json!({"baseColor": "tone", "roughness": "rough", "normal": "bump"}),
         ),
         "m-plastic-textured" => grained(0.3, 0.5, 0.02, 0.62, 0.78),
-        _ => return None,
+        "m-paint-chipped" => over(
+            vec![
+                noise("chips", 12.0, 4.0, 0.6),
+                stops("bare", "chips", "0.55:#000000;0.57:#ffffff"),
+                stops("coat", "chips", "0.54:#ffffff;0.56:#000000"),
+                bump("rim", "coat", 0.6, 0.1),
+                node("bsdf", PRINCIPLED, json!({}), json!({"normal": "rim"})),
+                node("steel", LIBRARY, json!({"material": "m-steel"}), json!({})),
+            ],
+            "bsdf",
+            "steel",
+            "bare",
+        ),
+        "m-plastic-dusty" => over(
+            vec![
+                noise("patches", 28.0, 4.0, 0.5),
+                noise("specks", 0.8, 3.0, 0.7),
+                blend("lies", 0.3, "patches", "specks"),
+                stops("cover", "lies", "0.35:#4c4c4c;0.5:#6e6e6e;0.7:#a0a0a0"),
+                node("bsdf", PRINCIPLED, json!({}), json!({})),
+                node("tone", "rgb", json!({"color": "#a8a298"}), json!({})),
+                node("matte", "value", json!({"value": 0.95}), json!({})),
+                node("dust", PRINCIPLED, json!({}), json!({"baseColor": "tone", "roughness": "matte"})),
+            ],
+            "bsdf",
+            "dust",
+            "cover",
+        ),
+        _ => return super::pattern_graphs::starter(id),
     })
 }

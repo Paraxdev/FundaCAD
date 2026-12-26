@@ -151,3 +151,23 @@ fn outer_and_inner_edges_take_turns_across_a_preview() {
     let at = show(41.0, 0.0);
     assert_eq!(at.map(|v| v > 150), [false, true, false], "occlusion reads the inner ones: {at:?}");
 }
+
+#[test]
+fn a_gradient_runs_through_the_middle_of_the_preview_and_a_body_has_a_number() {
+    let Ok(p) = GraphPreview::new(None) else {
+        eprintln!("no GPU, the preview render is not checked");
+        return;
+    };
+    let shade = |steps: &[[f32; 4]]| {
+        let last = steps.len() as f32 / 2.0 - 1.0;
+        let out = [[20.0, 11.0, last, 0.0], [1.0, 1.0, 0.0, 0.0]];
+        let px = p.render(&[&[[last + 2.0, 0.0, 0.0, 0.0]], steps, &out].concat(), 64, 20.0).expect("renders");
+        [2, 32, 61].map(|y| px[(y * 64 + 20) * 4])
+    };
+    // From 10 mm below the middle over 20 mm along z.
+    let [top, middle, foot] =
+        shade(&[[31.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [66.0, 1.0, 0.0, 0.0], [2.0, 20.0, -10.0, 0.0]]);
+    assert!((184..=191).contains(&middle), "half way in the middle: {middle}");
+    assert!(top > 215 && foot < 145, "{top} {foot}");
+    assert_eq!(shade(&[[64.0, 0.0, 0.0, 0.0], [0.0; 4]]), [188; 3]);
+}

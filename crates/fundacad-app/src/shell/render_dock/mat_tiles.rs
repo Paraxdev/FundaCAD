@@ -40,7 +40,12 @@ pub(super) const ABOVE_TILES: f32 = S_3 + SEARCH_H + S_1 + HEAD_H + USED_H + S_2
 
 /// The preview filling its box, rounded itself as a clip only cuts straight. Without a render it is a flat color,
 /// not an empty box that reads as a failed image.
-pub(super) fn picture(shown: Shown<Arc<RenderImage>>, color: u32, radius: f32, t: &Theme) -> Div {
+pub(in crate::shell::render_dock) fn picture(
+    shown: Shown<Arc<RenderImage>>,
+    color: u32,
+    radius: f32,
+    t: &Theme,
+) -> Div {
     let frame = div().relative().flex_none().overflow_hidden().rounded(px(radius)).squircle();
     match shown {
         Shown::Image(i) | Shown::Held(i) => {
@@ -68,7 +73,8 @@ impl Shell {
     pub(super) fn library_part(&self, t: &Theme, tab: &Tab, cx: &App) -> AnyElement {
         let q = query(cx);
         let shows = |m: &&Value| {
-            material::finish_of(m).is_some_and(|f| matches(&q, material::name_of(m), &finish_words(&f), f.base_color))
+            material::finish_in(m, tab.library)
+                .is_some_and(|f| matches(&q, material::name_of(m), &finish_words(&f), f.base_color))
         };
         let shown: Vec<&Value> = tab.library.iter().filter(shows).collect();
         let used: Vec<&Value> =
@@ -135,7 +141,8 @@ impl Shell {
             let empty = if q.trim().is_empty() { "render.mat.none" } else { "render.mat.noMatch" };
             list.child(hint(t, t_(empty)))
         } else {
-            let words = |i: usize| shown.get(i).and_then(|m| material::finish_of(m)).map(|f| finish_words(&f));
+            let words =
+                |i: usize| shown.get(i).and_then(|m| material::finish_in(m, tab.library)).map(|f| finish_words(&f));
             let tile = |(i, m): (usize, &&Value)| self.tile_of(t, tab, m, words(i ^ 1), &shown_ids, cx);
             let tiles: Vec<AnyElement> = shown.iter().enumerate().filter_map(tile).collect();
             list.child(div().grid().grid_cols(2).gap(px(TILE_GAP)).children(tiles))
@@ -191,7 +198,7 @@ impl Shell {
         cx: &App,
     ) -> Option<AnyElement> {
         let id = material::id_of(m)?.to_string();
-        let f = material::finish_of(m)?;
+        let f = material::finish_in(m, tab.library)?;
         let shown = previews::shown(tab.scope, &id, tab.key_of(&id), cx);
         let on = tab.lit(&id);
         let is_worn = tab.worn.as_deref() == Some(id.as_str());
@@ -258,7 +265,7 @@ impl Shell {
     fn used_chip(&self, t: &Theme, tab: &Tab, m: &Value, order: &Rc<Vec<String>>, cx: &App) -> Option<AnyElement> {
         let id = material::id_of(m)?.to_string();
         let &(bodies, faces) = tab.usage.get(&id)?;
-        let f = material::finish_of(m)?;
+        let f = material::finish_in(m, tab.library)?;
         let on = tab.lit(&id);
         let shown = previews::shown(tab.scope, &id, tab.key_of(&id), cx);
         let count_name = format!("rd-used-{id}-count");

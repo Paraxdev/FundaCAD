@@ -1,5 +1,8 @@
-// Stands in for picture.wgsl in the tracer's kernel while no material shows a picture: that code alone costs plain
-// materials about a tenth of the speed, even never run.
+// Stands in for picture.wgsl in the tracer's kernel while no material shows a picture, drives more than its color,
+// roughness, metalness and normal or holds more than 11 values at once: that code alone costs plain materials about a
+// tenth of the speed, even never run.
+const G_REGS: u32 = 12u;
+
 fn graph_start() {}
 fn graph_went(t: f32) {}
 
@@ -24,4 +27,10 @@ fn graph_surface(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
   let g = (vec2f(h1, h2) - o.height.x) / e;
   o.normal = vec4f(normalize(o.normal.xyz - o.height.y * (g.x * t1 + g.y * t2)), 1.0);
   return o;
+}
+
+fn graph_param(slot: u32, value: vec4f) {}
+fn graph_mat(m: ptr<function, Mat>, albedo: vec3f) {}
+fn graph_light(m: Mat, it: Inst, q: vec3f, n: vec3f, v: vec3f) -> vec3f {
+  return m.emission.rgb;
 }

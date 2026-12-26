@@ -12,6 +12,15 @@ use crate::viewport::drag;
 use crate::viewport::section_tool::tests::mounted;
 use crate::viewport::Viewport;
 
+#[path = "edge_len_run_tests.rs"]
+mod edge_len;
+#[path = "feel_tests.rs"]
+mod feel;
+#[path = "next_pull_tests.rs"]
+mod next_pull;
+#[path = "round_now_tests.rs"]
+mod round_now;
+
 struct Bench<'a> {
     v: Entity<Viewport>,
     cx: &'a mut VisualTestContext,

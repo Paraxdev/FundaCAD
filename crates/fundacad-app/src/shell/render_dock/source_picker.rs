@@ -13,7 +13,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use serde_json::{json, Value};
 
 use super::shader_editor::{self, node_name, Editor};
-use super::{node_previews, ramp_editor};
+use super::{curve_editor, node_previews, ramp_editor};
 use crate::i18n::{t as t_, t_with};
 use crate::theme::{inner_radius, Theme, FS_MICRO, FS_SMALL, R_MD, S_0, S_1, S_2, S_3};
 use crate::ui::button::Size as ButtonSize;
@@ -338,6 +338,7 @@ fn apply(vp: &Entity<Viewport>, e: Edit, window: &mut Window, cx: &mut App) {
     if !panel && !new.is_empty() {
         cx.default_global::<Editor>().selected = new;
         ramp_editor::let_go(cx);
+        curve_editor::let_go(cx);
     }
     cx.refresh_windows();
 }
@@ -368,7 +369,7 @@ pub fn samples() -> Graph {
     }
     let id = |g: &Graph, kind: &str| g.nodes.iter().find(|n| n.kind == kind).map(|n| n.id.clone());
     let (Some(noise), Some(wave)) = (id(&g, "noise"), id(&g, "wave")) else { return g };
-    let work = |n: &&Node| n.spec().is_some_and(|s| ["colour", "maths"].contains(&s.group));
+    let work = |n: &&Node| n.spec().is_some_and(|s| ["colour", "maths", "vectors"].contains(&s.group));
     for n in g.nodes.iter().filter(work).cloned().collect::<Vec<_>>() {
         for (i, from) in n.inputs().iter().filter(|i| i.key != "fac").zip([&noise, &wave]) {
             let _ = g.link(from, &n.id, i.key);
@@ -378,7 +379,12 @@ pub fn samples() -> Graph {
 }
 
 /// The pictures of the tiles, from the node previews' worker.
-fn thumbs(g: &Graph, material: &str, tiles: &[Tile], cx: &mut App) -> Vec<Option<Arc<RenderImage>>> {
+fn thumbs(
+    (g, f, library): (&Graph, &Finish, &[Value]),
+    material: &str,
+    tiles: &[Tile],
+    cx: &mut App,
+) -> Vec<Option<Arc<RenderImage>>> {
     // No test may ask for a GPU device.
     if cfg!(test) {
         return vec![None; tiles.len()];
@@ -388,8 +394,8 @@ fn thumbs(g: &Graph, material: &str, tiles: &[Tile], cx: &mut App) -> Vec<Option
     own.nodes.iter_mut().for_each(|n| n.no_preview = false);
     let kinds = |n: &Node| tiles.iter().any(|t| matches!(t, Tile::Kind(k) if *k == n.kind));
     let nodes = |n: &Node| tiles.iter().any(|t| matches!(t, Tile::Node(id) if *id == n.id));
-    let of_kind = node_previews::pictures("picker", SAMPLES, &sample, kinds, cx);
-    let of_node = node_previews::pictures("picker-own", &format!("\u{1}{material}"), &own, nodes, cx);
+    let of_kind = node_previews::pictures("picker", SAMPLES, (&sample, &Finish::plain(0xcccccc), &[]), kinds, cx);
+    let of_node = node_previews::pictures("picker-own", &format!("\u{1}{material}"), (&own, f, library), nodes, cx);
     let find = |t: &Tile| match t {
         Tile::Plain => None,
         Tile::Kind(k) => sample.nodes.iter().position(|n| n.kind == *k).and_then(|i| of_kind[i].clone()),
@@ -412,6 +418,7 @@ pub fn glyph(kind: &str) -> SharedString {
         Some("edges") => "node-fresnel",
         Some("maths") => "node-math",
         Some("colour") => "node-mix",
+        Some("vectors") => "node-vectormath",
         _ => "material",
     }
     .into()
@@ -461,7 +468,8 @@ pub fn view(t: &Theme, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App)
     }
     let (g, f, groups) = listed(vp, cx)?;
     let flat: Vec<Tile> = groups.iter().flat_map(|(_, t)| t.clone()).collect();
-    let pics = thumbs(&g, &now(cx)?.material.clone(), &flat, cx);
+    let library = material::library(vp.read(cx).doc());
+    let pics = thumbs((&g, &f, &library), &now(cx)?.material.clone(), &flat, cx);
     let p = now(cx)?;
     let (at, anchor) = p.at;
     let on = plugged(&g, &p.what);
@@ -701,7 +709,10 @@ fn head(t: &Theme, g: &Graph, what: &For, material: &str, src: &Node, name: Stri
                 .flex()
                 .gap(px(S_1))
                 .child(action("sp-disconnect", "unlink", "shader.pick.disconnect", kept, Variant::Plain, off))
-                .child(action("sp-remove", "trash", "shader.pick.remove", gone, Variant::Danger, away)),
+                .children(
+                    (!src.protected())
+                        .then(|| action("sp-remove", "trash", "shader.pick.remove", gone, Variant::Danger, away)),
+                ),
         )
 }
 

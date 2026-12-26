@@ -254,6 +254,26 @@ fn a_graph_the_shader_could_not_compile_is_refused() {
 }
 
 #[test]
+fn every_input_of_the_material_node_takes_a_wire_of_its_kind() {
+    let wired = |port: &str, src: &str| {
+        let graph = json!({"nodes": [
+            {"id": "v", "type": "noise"},
+            {"id": "c", "type": "rgb", "params": {"color": "#a51321"}},
+            {"id": "m", "type": "principled", "in": {port: src}},
+            {"id": "o", "type": "output", "in": {"surface": "m"}}
+        ], "output": "o"});
+        set(&mut new_document(), &args(json!({"name": "A", "surfaceGraph": graph}))).is_ok()
+    };
+    for port in ["transmission", "ior", "dispersion", "tintDepth", "subsurface", "coat"] {
+        assert!(wired(port, "v") && !wired(port, "c"), "{port} takes a number");
+    }
+    for port in ["tint", "subsurfaceRadius"] {
+        assert!(wired(port, "c") && !wired(port, "v"), "{port} takes a colour");
+    }
+    assert!(wired("emission", "v") && wired("emission", "c"), "a strength or the light itself");
+}
+
+#[test]
 fn a_node_editor_graph_with_the_principled_bsdf_is_kept_whole() {
     let graph = json!({"nodes": [
         {"id": "bsdf", "type": "principled", "x": 0, "y": 0, "in": {"roughness": "v", "baseColor": "c", "normal": "b"}},
@@ -477,5 +497,181 @@ fn a_wire_names_an_output_of_a_picture() {
     ] {
         let why = pictured(params, links).unwrap_err();
         assert!(why.contains(word), "{word}: {why}");
+    }
+}
+
+#[test]
+fn the_vector_nodes_and_the_switch_take_what_the_app_wires() {
+    let made = |nodes: Value, input: &str, from: &str| {
+        let mut all = nodes.as_array().unwrap().clone();
+        all.push(json!({"id": "b", "type": "bump"}));
+        all.push(json!({"id": "m", "type": "principled", "in": {input: from}}));
+        all.push(json!({"id": "o", "type": "output", "in": {"surface": "m"}}));
+        let graph = json!({"nodes": all, "output": "o"});
+        let got = set(&mut new_document(), &args(json!({"name": "Bent", "surfaceGraph": graph})));
+        got.map(|_| ()).map_err(|e| e.to_string())
+    };
+    let place = json!({"id": "p", "type": "position"});
+    let bent = json!([
+        place,
+        {"id": "n", "type": "noise", "in": {"position": "p:body"}},
+        {"id": "s", "type": "vectormath", "params": {"op": "scale", "t": 5}, "in": {"a": "n"}},
+        {"id": "a", "type": "vectormath", "in": {"a": "p", "b": "s"}},
+        {"id": "t", "type": "mapping", "in": {"position": "a"}, "params": {"turnZ": 1}},
+        {"id": "w", "type": "wave", "in": {"position": "t"}},
+        {"id": "l", "type": "split", "in": {"vector": "a"}},
+        {"id": "c", "type": "combine", "in": {"x": "w", "y": "l:z"}},
+        {"id": "x", "type": "switch", "in": {"pick": "w", "i1": "c:color"},
+         "params": {"kind": "asColor", "count": 2, "i2Color": "#ff0000"}}
+    ]);
+    made(bent, "baseColor", "x").unwrap();
+    made(json!([{"id": "d", "type": "direction"}]), "normal", "d:view").unwrap();
+    for (nodes, input, from, word) in [
+        (json!([place]), "baseColor", "p:nowhere", "does not give"),
+        (json!([{"id": "w", "type": "wave", "in": {"position": "b"}}]), "roughness", "w", "takes a vector"),
+        (json!([{"id": "v", "type": "vectormath", "params": {"op": "divide"}}]), "baseColor", "v", "takes op as"),
+        (json!([{"id": "s", "type": "switch", "in": {"i7": "b"}}]), "roughness", "s", "no input i7"),
+        (json!([{"id": "s", "type": "switch", "in": {"i1": "b"}}]), "roughness", "s", "takes a"),
+    ] {
+        let why = made(nodes, input, from).unwrap_err();
+        assert!(why.contains(word), "{word}: {why}");
+    }
+}
+
+fn mixed_of(id: &str, a: &str, b: &str) -> serde_json::Map<String, Value> {
+    let library = |id: &str, m: &str| json!({"id": id, "type": "librarymaterial", "params": {"material": m}});
+    let graph = json!({"nodes": [
+        library("la", a),
+        library("lb", b),
+        {"id": "n", "type": "noise"},
+        {"id": "x", "type": "mixmaterials", "in": {"a": "la", "b": "lb", "t": "n"}},
+        {"id": "o", "type": "output", "in": {"surface": "x"}}
+    ], "output": "o"});
+    args(json!({"id": id, "name": id, "surfaceGraph": graph}))
+}
+
+#[test]
+fn a_mix_brings_in_materials_of_the_document_but_never_itself() {
+    let mut doc = new_document();
+    set(&mut doc, &mixed_of("m-worn", "m-steel", "m-rubber")).unwrap();
+    set(&mut doc, &mixed_of("m-outer", "m-worn", "m-gold")).unwrap();
+    for (id, a, word) in [
+        ("m-worn", "m-worn", "itself"),
+        ("m-worn", "m-outer", "itself"),
+        ("m-new", "m-nowhere", "not in this document"),
+        ("m-new", "", "needs material"),
+    ] {
+        let before = doc.clone();
+        let why = set(&mut doc, &mixed_of(id, a, "m-steel")).unwrap_err().0;
+        assert!(why.contains(word), "{why}");
+        assert_eq!(doc, before);
+    }
+    let bad = json!({"nodes": [
+        {"id": "n", "type": "noise"},
+        {"id": "x", "type": "mixmaterials", "in": {"a": "n"}},
+        {"id": "o", "type": "output", "in": {"surface": "x"}}
+    ], "output": "o"});
+    let why = set(&mut doc, &args(json!({"name": "A", "surfaceGraph": bad}))).unwrap_err().0;
+    assert!(why.contains("takes a shader"), "{why}");
+}
+
+#[test]
+fn a_removed_material_stays_as_the_last_look_where_it_was_brought_in() {
+    let mut doc = new_document();
+    set(&mut doc, &mixed_of("m-worn", "m-steel", "m-rubber")).unwrap();
+    set(&mut doc, &mixed_of("m-outer", "m-worn", "m-gold")).unwrap();
+    remove(&mut doc, &["m-worn".into(), "m-steel".into()]).unwrap();
+    let outer = find(&doc, "m-outer");
+    let kept = &outer["surfaceGraph"]["nodes"][0]["params"]["last"];
+    assert_eq!((&kept["id"], &kept["color"]), (&json!("m-worn"), &json!("#9aa7b4")));
+    let inner = &kept["surfaceGraph"]["nodes"];
+    assert_eq!(inner[0]["params"]["last"]["id"], "m-steel");
+    assert_eq!(inner[1]["params"].get("last"), None, "rubber is still there");
+    assert_eq!(outer["surfaceGraph"]["nodes"][1]["params"].get("last"), None);
+    set(&mut doc, &args(json!({"id": "m-outer", "roughness": 0.2}))).unwrap();
+}
+
+#[test]
+fn the_maths_and_color_nodes_take_their_wires_choices_and_points() {
+    let made = |node: Value| {
+        let number = matches!(node["type"].as_str(), Some("math" | "remap"));
+        let into = if number { "roughness" } else { "baseColor" };
+        let graph = json!({"nodes": [
+            {"id": "n", "type": "noise"},
+            node,
+            {"id": "m", "type": "principled", "in": {into: "v"}},
+            {"id": "o", "type": "output", "in": {"surface": "m"}}
+        ], "output": "o"});
+        let got = set(&mut new_document(), &args(json!({"name": "Toned", "surfaceGraph": graph})));
+        got.map(|_| ()).map_err(|e| e.to_string())
+    };
+    for good in [
+        json!({"id": "v", "type": "math", "in": {"a": "n", "soft": "n"}, "params": {"op": "smoothmin", "clamp": "clamped"}}),
+        json!({"id": "v", "type": "remap", "in": {"value": "n", "toMax": "n"}, "params": {"kind": "stepped"}}),
+        json!({"id": "v", "type": "blend", "in": {"a": "n", "b": "n", "t": "n"}, "params": {"mode": "softlight"}}),
+        json!({"id": "v", "type": "huesat", "in": {"color": "n", "hue": "n"}}),
+        json!({"id": "v", "type": "curve", "in": {"color": "n"}, "params": {"points": "0:0.1;0.35:0.8;1:0.9"}}),
+    ] {
+        made(good.clone()).unwrap_or_else(|e| panic!("{good}: {e}"));
+    }
+    for (bad, word) in [
+        (json!({"id": "v", "type": "math", "params": {"op": "exp"}}), "takes op as"),
+        (json!({"id": "v", "type": "math", "params": {"clamp": "yes"}}), "takes clamp as"),
+        (json!({"id": "v", "type": "remap", "params": {"kind": "cubic"}}), "takes kind as"),
+        (json!({"id": "v", "type": "blend", "params": {"mode": "burn"}}), "takes mode as"),
+        (json!({"id": "v", "type": "invert", "in": {"fac": "n"}}), "no input fac"),
+        (json!({"id": "v", "type": "curve", "params": {"points": "0:0"}}), "needs points"),
+        (json!({"id": "v", "type": "curve", "params": {"points": "0:0;1:2"}}), "needs points"),
+        (json!({"id": "v", "type": "curve", "params": {"points": [[0, 0], [1, 1]]}}), "needs points"),
+    ] {
+        let why = made(bad.clone()).unwrap_err();
+        assert!(why.contains(word), "{bad}: {why}");
+    }
+}
+
+#[test]
+fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
+    let made = |node: Value, input: &str, output: &str| {
+        let graph = json!({"nodes": [
+            {"id": "n", "type": "noise"},
+            {"id": "at", "type": "position"},
+            {"id": "b", "type": "bump", "in": {"height": if input == "height" { output } else { "n" }}},
+            node,
+            {"id": "m", "type": "principled", "in": {if input == "height" { "roughness" } else { input }: if input == "height" { "n" } else { output }}},
+            {"id": "o", "type": "output", "in": {"surface": "m"}}
+        ], "output": "o"});
+        let got = set(&mut new_document(), &args(json!({"name": "Laid", "surfaceGraph": graph})));
+        got.map(|_| ()).map_err(|e| e.to_string())
+    };
+    let kinds = ["brick", "tiles", "checker", "dots", "fade", "wood", "marble", "whitenoise", "flakes"];
+    for kind in kinds {
+        let node = json!({"id": "v", "type": kind, "in": {"position": "at:body"}});
+        let color = matches!(kind, "brick" | "tiles" | "checker" | "wood" | "marble");
+        made(node, if color { "baseColor" } else { "roughness" }, "v").unwrap_or_else(|e| panic!("{kind}: {e}"));
+    }
+    for (kind, output, input) in [
+        ("brick", "random", "roughness"),
+        ("tiles", "joint", "metallic"),
+        ("tiles", "value", "height"),
+        ("checker", "value", "roughness"),
+        ("dots", "random", "roughness"),
+        ("voronoi", "random", "roughness"),
+        ("wood", "value", "height"),
+        ("marble", "value", "roughness"),
+        ("whitenoise", "color", "baseColor"),
+        ("flakes", "normal", "normal"),
+    ] {
+        made(json!({"id": "v", "type": kind}), input, &format!("v:{output}")).unwrap_or_else(|e| panic!("{kind}: {e}"));
+    }
+    made(json!({"id": "v", "type": "bodyrandom"}), "roughness", "v").unwrap();
+    for (bad, input, output, word) in [
+        (json!({"id": "v", "type": "tiles", "params": {"shape": "octagon"}}), "baseColor", "v", "takes shape as"),
+        (json!({"id": "v", "type": "wood", "params": {"axis": "alongW"}}), "baseColor", "v", "takes axis as"),
+        (json!({"id": "v", "type": "bodyrandom", "in": {"position": "at"}}), "roughness", "v", "no input position"),
+        (json!({"id": "v", "type": "wood"}), "roughness", "v:joint", "does not give"),
+        (json!({"id": "v", "type": "tiles", "in": {"position": "b"}}), "baseColor", "v", "takes a vector"),
+    ] {
+        let why = made(bad.clone(), input, output).unwrap_err();
+        assert!(why.contains(word), "{bad}: {why}");
     }
 }

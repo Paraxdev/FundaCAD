@@ -669,6 +669,9 @@ impl Shell {
                 if !scrolls || e.position.y > list.bounds().bottom() {
                     return;
                 }
+                if e.starts_touch_along(false, list.max_offset().y > px(0.)) {
+                    window.prevent_default();
+                }
                 let mut at = list.offset();
                 let y = (at.y + e.delta.pixel_delta(window.line_height()).y).clamp(-list.max_offset().y, px(0.));
                 if y != at.y {

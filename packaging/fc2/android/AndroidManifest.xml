@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- build-apk.sh sets the version. Target 34 keeps the window under the app's own full screen rules. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.fundacad.experimental">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
+    <uses-feature android:name="android.hardware.vulkan.level" android:version="0" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- The engine is a program of its own, which runs only when the installer unpacks it. -->
+    <application
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:hasCode="true"
+        android:icon="@mipmap/icon"
+        android:label="FundaCAD"
+        android:largeHeap="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <!-- Every change is taken in place: a second activity in the same process would start the app again. -->
+        <activity
+            android:name="dev.fundacad.gpui.GpuiActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale|touchscreen|colorMode|mcc|mnc"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true">
+            <meta-data android:name="android.app.lib_name" android:value="fundacad_app" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Its own icon and process, so a log can be sent when the app does not start. -->
+        <activity
+            android:name="dev.fundacad.app.SendLog"
+            android:exported="true"
+            android:label="@string/log_name"
+            android:process=":log"
+            android:taskAffinity="dev.fundacad.experimental.log"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <provider
+            android:name="dev.fundacad.gpui.SharedFiles"
+            android:authorities="dev.fundacad.experimental.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

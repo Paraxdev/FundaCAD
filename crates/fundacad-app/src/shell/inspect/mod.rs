@@ -2,6 +2,7 @@
 //! Properties, Overhang, Interference, Printability and Bed Fit, plus the Isolate and Section chips.
 
 mod cards;
+mod edge_len;
 mod remembered;
 mod section;
 
@@ -67,6 +68,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         section::run(&v, window, cx);
     });
     section::install_keys(viewport, cx);
+    edge_len::install_keys(viewport, cx);
     let v = viewport.clone();
     register(cx, "isolate", Label::Key("rail.isolate"), Group::Tools, move |_, cx| {
         let view = v.read(cx);

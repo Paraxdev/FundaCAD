@@ -227,6 +227,13 @@ pub fn toasts(cx: &App) -> Vec<SharedString> {
     handle(cx).map_or_else(Vec::new, |o| o.read(cx).toasts.items.iter().map(|i| i.toast.message.clone()).collect())
 }
 
+/// Presses the button of the newest toast, for tests.
+#[cfg(test)]
+pub fn press_toast(window: &mut Window, cx: &mut App) {
+    let item = handle(cx).and_then(|o| o.update(cx, |o, _| o.toasts.items.pop())).expect("a toast is up");
+    (item.toast.action.expect("it has a button").run)(window, cx);
+}
+
 /// Presses a key on the question asked now, as GPUI names it ("enter", "escape", "right"), for tests.
 #[cfg(test)]
 pub fn press(window: &mut Window, cx: &mut App, key: &str) {

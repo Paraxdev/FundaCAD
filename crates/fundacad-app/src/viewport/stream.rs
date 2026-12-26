@@ -140,6 +140,7 @@ impl Viewport {
         if let Some(mesh) = held {
             self.stream = None;
             self.apply_mesh(mesh, cx);
+            self.next_pull_go(cx);
         }
         cx.notify();
     }

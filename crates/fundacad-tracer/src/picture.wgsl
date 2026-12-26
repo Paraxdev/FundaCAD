@@ -7,6 +7,8 @@ var<private> g_foot: f32 = 0.0;
 // The node preview's flat square, every projection laid out on it.
 var<private> g_flat: bool = false;
 
+const G_REGS: u32 = 24u;
+
 const G_SQUARE: vec2f = vec2f(0.8253356, 0.5646425);
 
 struct GPic { base: vec2i, size: vec2i, tail: vec2i, layer: vec2i, levels: i32 }
@@ -195,7 +197,7 @@ fn g_picture(p0: vec3f, n: vec3f, k: vec4f, id: i32, s: vec4f, center: vec3f, ha
     }
   }
   if (bends) {
-    return vec4f(normalize(n + bend), 1.0);
+    return vec4f(g_unturned(normalize(n + bend)), 1.0);
   }
   if (data) {
     return sum;
@@ -212,6 +214,7 @@ fn graph_surface(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
   var o: GraphOut;
   var g = vec3f(0.0);
   var steps = 1u;
+  g_driven = 0u;
   for (var i = 0u; i < steps; i++) {
     let s = graph_run(p + select(vec3f(0.0), select(t2, t1, i == 1u), i > 0u) * e, n, v);
     if (i > 0u) {
@@ -228,4 +231,27 @@ fn graph_surface(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
     o.normal = vec4f(normalize(o.normal.xyz - o.height.y * g), 1.0);
   }
   return o;
+}
+
+// What the last graph_surface gave the Material node's other inputs, a bit of g_driven for each slot set, the slots
+// as shader_program.rs PARAMS lists them.
+var<private> g_drive: array<vec4f, 10>;
+var<private> g_driven: u32;
+fn graph_param(slot: u32, value: vec4f) {
+  let i = min(slot, 9u);
+  g_drive[i] = value;
+  g_driven |= 1u << i;
+}
+fn graph_drives(slot: u32) -> bool {
+  return (g_driven & (1u << slot)) != 0u;
+}
+fn graph_or(slot: u32, own: f32) -> f32 {
+  return select(own, g_drive[slot].x, graph_drives(slot));
+}
+fn graph_or3(slot: u32, own: vec3f) -> vec3f {
+  return select(own, g_drive[slot].rgb, graph_drives(slot));
+}
+// The light a surface of color `base` gives off: a value drives its strength, a color the light itself.
+fn graph_glow(base: vec3f, own: vec3f) -> vec3f {
+  return graph_or3(9u, select(own, base * g_drive[7].x, graph_drives(7u)));
 }

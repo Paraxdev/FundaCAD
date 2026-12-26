@@ -6,6 +6,8 @@
 #[path = "drag_math_tests.rs"]
 mod tests;
 
+pub mod follow;
+
 use std::collections::{HashMap, HashSet};
 
 use glam::Vec2;
@@ -253,40 +255,27 @@ pub struct Scrub {
     /// The swipe in mm at grab time, and now.
     pub grab_proj: f64,
     pub proj: f64,
-    /// The snap granularity in mm.
-    pub step: f64,
+    /// Millimeters per screen pixel of the swipe.
+    pub per_px: f64,
+    pub fine: bool,
+    /// What the value gains per mm swiped, on the positive and the negative side.
+    pub rates: [f64; 2],
     /// The largest magnitude the drag may reach, either side of the origin.
     pub limit: f64,
 }
 
-/// Relative to the grab so taking hold never makes the value jump, snapped to a clean step, held inside the limit.
-/// Exactly 0 within one step of the origin, too fine a detent would not let the gesture be abandoned. Off it the step
-/// also shrinks with the size, so a small blend is set as finely as a large one.
+/// Relative to the grab so taking hold never makes the value jump, following the swipe as `follow` keeps a value, held
+/// inside the limit.
 pub fn scrub_signed(s: &Scrub) -> f64 {
-    let raw = s.grab_signed + (s.proj - s.grab_proj);
+    let rate = |v: f64| s.rates[usize::from(v < 0.0)];
+    let swiped = s.grab_signed / rate(s.grab_signed) + (s.proj - s.grab_proj);
+    let raw = swiped * rate(swiped);
     if !raw.is_finite() {
         return 0.0;
     }
-    let dead = if s.step > 0.0 && s.step.is_finite() { s.step } else { MIN_EDGE_VALUE };
-    if raw.abs() < dead {
-        return 0.0;
-    }
-    let stepped = snap(raw, s.step.min(size_step(raw.abs())));
+    let v = follow::follow(raw, s.grab_signed, s.per_px * rate(swiped), s.fine);
     let limit = if s.limit > 0.0 { s.limit } else { f64::INFINITY };
-    stepped.signum() * stepped.abs().min(limit)
-}
-
-/// The screen pixels one drag step spans at most.
-const SNAP_PX: f64 = 4.0;
-
-/// The 1, 2, 5 step no larger than a tenth of `size`, a thousandth of a mm at the least.
-pub fn size_step(size: f64) -> f64 {
-    let want = size / 10.0;
-    if !(want.is_finite() && want > 1e-3) {
-        return 1e-3;
-    }
-    let decade = 10f64.powf(want.log10().floor());
-    [5.0, 2.0, 1.0].iter().map(|m| m * decade).find(|s| *s <= want * 1.001).unwrap_or(decade)
+    v.clamp(-limit, limit)
 }
 
 pub fn snap(v: f64, step: f64) -> f64 {
@@ -296,18 +285,6 @@ pub fn snap(v: f64, step: f64) -> f64 {
         (n * 1e6).round() / 1e6
     } else {
         v
-    }
-}
-
-/// The 1, 2, 5 step a few pixels make at the handle, a tenth of it with Shift held.
-pub fn snap_step(mm_per_px: f64, fine: bool) -> f64 {
-    let want = (mm_per_px * SNAP_PX).max(1e-4);
-    let decade = 10f64.powf(want.log10().floor());
-    let step = [1.0, 2.0, 5.0, 10.0].iter().map(|m| m * decade).find(|s| *s >= want * 0.999).unwrap_or(decade * 10.0);
-    if fine {
-        step / 10.0
-    } else {
-        step
     }
 }
 

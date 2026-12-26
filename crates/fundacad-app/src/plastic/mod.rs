@@ -12,6 +12,8 @@ pub mod snap;
 const SNAP: f64 = 0.1;
 /// Steps of SNAP per mm, dividing by it keeps snapped values exact tenths in the file.
 const PER_MM: f64 = 10.0;
+/// The least distance a press-pull crossing zero keeps.
+const LEAST: f64 = 0.01;
 const ALIGNED: f32 = 0.999;
 
 /// A number in the document: a feature's own field, or the parameter it reads.
@@ -154,10 +156,10 @@ impl Grip {
                 Some(s) => v.min(s),
                 None => v,
             };
-            return match (v.abs() < SNAP * 0.5, pp.new) {
+            return match (v.abs() < LEAST * 0.5, pp.new) {
                 (false, _) => v,
                 (true, true) => 0.0,
-                (true, false) => SNAP.copysign(raw),
+                (true, false) => LEAST.copysign(raw),
             };
         }
         let sign = self.sign();
@@ -1002,21 +1004,53 @@ fn plain(expr: &str) -> bool {
 /// pinned parameter it reads, so the next recompute does not undo the edit.
 fn number(doc: &Doc, feature: &str, field: &str, v: Option<&Value>) -> Result<(Driver, f64), String> {
     if let Some((model, def)) = bound(doc, feature, field) {
-        let expr = def.get("expr").and_then(Value::as_str).unwrap_or_default();
-        let defs = doc.get("paramDefs").and_then(Value::as_object);
-        let value = |d: &Value| d.get("value").and_then(Value::as_f64).unwrap_or(0.0);
-        if plain(expr) {
-            return Ok((Driver::Param(model.clone()), value(def)));
-        }
-        let pinned = pin::read(expr).and_then(|(name, scale)| {
-            let d = defs?.get(name)?;
-            plain(d.get("expr")?.as_str()?).then(|| (Driver::Pinned { name: name.into(), scale }, value(d) * scale))
-        });
-        if let Some(p) = pinned {
-            return Ok(p);
-        }
-        return free::driver(doc, model, expr).map(|d| (d, value(def)));
+        return bound_number(doc, model, def);
     }
+    read_number(doc, feature, field, v)
+}
+
+fn bound_number(doc: &Doc, model: &str, def: &Value) -> Result<(Driver, f64), String> {
+    let expr = def.get("expr").and_then(Value::as_str).unwrap_or_default();
+    let defs = doc.get("paramDefs").and_then(Value::as_object);
+    let value = |d: &Value| d.get("value").and_then(Value::as_f64).unwrap_or(0.0);
+    if plain(expr) {
+        return Ok((Driver::Param(model.into()), value(def)));
+    }
+    let pinned = pin::read(expr).and_then(|(name, scale)| {
+        let d = defs?.get(name)?;
+        plain(d.get("expr")?.as_str()?).then(|| (Driver::Pinned { name: name.into(), scale }, value(d) * scale))
+    });
+    if let Some(p) = pinned {
+        return Ok(p);
+    }
+    free::driver(doc, model, expr).map(|d| (d, value(def)))
+}
+
+/// What drives the number `field` of a sketch's `list` ("entities" or "constraints") entry `item`, None when it is a
+/// plain number no parameter writes.
+pub fn sketch_driver(
+    doc: &Doc,
+    sketch: &str,
+    list: &str,
+    item: &str,
+    field: &str,
+    raw: Option<&Value>,
+) -> Option<Result<(Driver, f64), String>> {
+    let kind = if list == "entities" { "entity" } else { "constraint" };
+    let bound = doc.get("paramDefs").and_then(Value::as_object).into_iter().flatten().find(|(_, d)| {
+        let t = |k: &str| d.get("target").and_then(|t| t.get(k)).and_then(Value::as_str);
+        t("kind") == Some(kind)
+            && t("sketch") == Some(sketch)
+            && t(kind) == Some(item)
+            && (kind == "constraint" || t("field") == Some(field))
+    });
+    match bound {
+        Some((model, def)) => Some(bound_number(doc, model, def)),
+        None => raw.filter(|v| v.is_string()).map(|v| read_number(doc, item, field, Some(v))),
+    }
+}
+
+fn read_number(doc: &Doc, feature: &str, field: &str, v: Option<&Value>) -> Result<(Driver, f64), String> {
     match v {
         Some(Value::Number(n)) => {
             let driver = Driver::Field { feature: feature.into(), field: field.into() };

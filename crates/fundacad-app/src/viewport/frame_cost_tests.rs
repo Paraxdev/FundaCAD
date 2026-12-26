@@ -92,10 +92,10 @@ fn cases(aspect: f32) -> Vec<Case> {
     let wall = Arc::new(wall);
     let mut out = Vec::new();
     for (name, zoom, bodies, finishes) in [
-        ("opaque", 1.0, vec![pot.clone()], vec![metal]),
-        ("glass", 1.0, vec![pot.clone()], vec![glass]),
+        ("opaque", 1.0, vec![pot.clone()], vec![metal.clone()]),
+        ("glass", 1.0, vec![pot.clone()], vec![glass.clone()]),
         ("close opaque", 0.35, vec![pot.clone()], vec![metal]),
-        ("close glass", 0.35, vec![pot.clone()], vec![glass]),
+        ("close glass", 0.35, vec![pot.clone()], vec![glass.clone()]),
         ("close glass and wall", 0.35, vec![pot, wall], vec![glass, blue]),
     ] {
         let mut scene = Scene::default();

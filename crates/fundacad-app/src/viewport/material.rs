@@ -17,7 +17,7 @@ pub type Doc = Map<String, Value>;
 pub const LIBRARY_KEY: &str = "materials";
 /// Which starter set the stored library has had the chance to hold, so a starter deleted from it stays deleted.
 const SET_KEY: &str = "materialsSet";
-const STARTER_SET: u32 = 3;
+const STARTER_SET: u32 = 4;
 pub const ASSIGN_KEY: &str = "bodyMaterial";
 pub const FACE_KEY: &str = "faceMaterials";
 /// Where FundaCAD 1 last found each dressed face, kept by key beside [`FACE_KEY`].
@@ -35,7 +35,7 @@ pub const ROUGHNESS: f32 = 0.55;
 /// The surface a body wears, its fields named after the Material node's inputs so a node graph can feed them by name.
 /// The document keeps FundaCAD 1's keys for the fields it had (see [`Field::key`]), the newer ones are the sockets in
 /// camelCase.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Finish {
     /// sRGB, also the Emission Color.
     pub base_color: u32,
@@ -74,6 +74,36 @@ pub const SUBSURFACE_RADIUS: [f32; 3] = [1.0, 0.2, 0.1];
 pub const SUBSURFACE_SCALE: f32 = 0.05;
 
 impl Finish {
+    /// The finish with the mean of what its graph drives, by which a body counts as glass, as an emitter and by how
+    /// much. The shaders put the graph's own value back at every point.
+    pub fn averaged(&self) -> std::borrow::Cow<'_, Finish> {
+        use super::shader_mean as mean;
+        use std::borrow::Cow;
+        let driven = self.graph.1;
+        if driven.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut f = self.clone();
+        if let Some([t, ..]) = driven.mean(mean::TRANSMISSION) {
+            f.transmission_weight = t;
+        }
+        if f.absorption_distance <= 0.0 && [mean::TINT, mean::TINT_DEPTH].iter().any(|s| driven.mean(*s).is_some()) {
+            f.absorption_distance = TINT_DEPTH as f32;
+        }
+        if let Some([s, ..]) = driven.mean(mean::SUBSURFACE) {
+            f.subsurface_weight = s;
+        }
+        if let Some([e, ..]) = driven.mean(mean::EMISSION) {
+            f.emission_strength = e;
+        }
+        if let Some(glow) = driven.mean(mean::GLOW) {
+            let lum = |[r, g, b]: [f32; 3]| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            let [r, g, b, _] = look::linear(f.base_color, 1.0);
+            f.emission_strength = lum(glow) / lum([r, g, b]).max(0.02);
+        }
+        Cow::Owned(f)
+    }
+
     /// materials.ts FINISH in `color`, what a body painted without a material wears.
     pub fn plain(color: u32) -> Self {
         Finish {
@@ -228,7 +258,7 @@ const fn p(
     Preset { id, name, color, fields, extra: &[] }
 }
 
-pub const STARTER: [Preset; 36] = [
+pub const STARTER: [Preset; 60] = [
     p("m-aluminium", "Aluminum", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
     p("m-steel", "Steel", "#8f959b", &[("metalness", 0.95), ("roughness", 0.28)]),
     p("m-brass", "Brass", "#c9a227", &[("metalness", 0.9), ("roughness", 0.3)]),
@@ -342,6 +372,40 @@ pub const STARTER: [Preset; 36] = [
             ("dirtColor", "#6b5a3c"),
         ],
     },
+    p("m-paint-chipped", "Chipped paint on steel", "#1f5fa8", &[("metalness", 0.0), ("roughness", 0.35)]),
+    p("m-plastic-dusty", "Dusty plastic", "#26384a", &[("metalness", 0.02), ("roughness", 0.32)]),
+    p("m-marble", "Marble", "#dcdad5", &[("metalness", 0.0), ("roughness", 0.12)]),
+    p("m-brick-red", "Brick, red", "#a2553f", &[("metalness", 0.0), ("roughness", 0.85)]),
+    p("m-brick-white", "Brick, painted white", "#dedbd3", &[("metalness", 0.0), ("roughness", 0.6)]),
+    p("m-tiles-white", "Tiles, white square", "#e6e4de", &[("metalness", 0.0), ("roughness", 0.15)]),
+    p("m-tiles-hexagon", "Tiles, green hexagon", "#4f7f72", &[("metalness", 0.0), ("roughness", 0.2)]),
+    p("m-parquet", "Parquet, herringbone", "#a8713f", &[("metalness", 0.0), ("roughness", 0.45)]),
+    p("m-checker-floor", "Checker floor, black and white", "#85837f", &[("metalness", 0.0), ("roughness", 0.18)]),
+    p("m-checker-soft", "Checker, light gray", "#b4b6b8", &[("metalness", 0.0), ("roughness", 0.6)]),
+    p("m-rubber-studded", "Rubber, studded", "#1d1f22", &[("metalness", 0.0), ("roughness", 0.9)]),
+    p("m-enamel-dotted", "Enamel, dotted", "#b3262d", &[("metalness", 0.0), ("roughness", 0.25)]),
+    p("m-anodized-fade", "Anodized, blue to violet", "#3f55b0", &[("metalness", 0.85), ("roughness", 0.35)]),
+    p("m-steel-heated", "Steel, heat tinted", "#9a8a78", &[("metalness", 0.9), ("roughness", 0.28)]),
+    p("m-pine", "Pine", "#cda066", &[("metalness", 0.0), ("roughness", 0.5)]),
+    p("m-mahogany", "Mahogany", "#6b2f1c", &[("metalness", 0.0), ("roughness", 0.38)]),
+    p("m-marble-black", "Marble, black", "#17181b", &[("metalness", 0.0), ("roughness", 0.1)]),
+    p("m-marble-green", "Marble, green", "#28493c", &[("metalness", 0.0), ("roughness", 0.12)]),
+    p("m-sandpaper", "Sandpaper", "#8a5a38", &[("metalness", 0.0), ("roughness", 1.0)]),
+    p("m-terrazzo", "Terrazzo", "#cfcac0", &[("metalness", 0.0), ("roughness", 0.25)]),
+    p(
+        "m-paint-metallic-blue",
+        "Car paint, metallic blue",
+        "#1c3f7c",
+        &[("metalness", 0.7), ("roughness", 0.32), ("clearcoat", 1.0)],
+    ),
+    p(
+        "m-paint-metallic-silver",
+        "Car paint, metallic silver",
+        "#a9adb2",
+        &[("metalness", 0.8), ("roughness", 0.34), ("clearcoat", 1.0)],
+    ),
+    p("m-plastic-mixed", "Plastic, a color per body", "#d0463c", &[("metalness", 0.02), ("roughness", 0.45)]),
+    p("m-wood-mixed", "Wood, a tone per body", "#a6764a", &[("metalness", 0.0), ("roughness", 0.5)]),
 ];
 
 pub(super) fn number(v: f64) -> Value {
@@ -388,8 +452,9 @@ pub fn starter_json() -> Vec<Value> {
     SET.get_or_init(|| STARTER.iter().map(Preset::to_json).collect()).clone()
 }
 
-/// How many starter rows the set had before each time it grew: node graphs and patterned materials, then worn ones.
-const STARTER_LENS: [usize; 2] = [22, 33];
+/// How many starter rows the set had before each time it grew: node graphs and patterned materials, worn ones, then
+/// mixed ones, bricks, tiles and grain.
+const STARTER_LENS: [usize; 3] = [22, 33, 36];
 
 /// The starter set as documents saved before it had node graphs hold it, still read as the starter set.
 fn plain_starter_json() -> Vec<Value> {
@@ -469,21 +534,64 @@ fn program_of(id: &str, graph: &Value) -> super::shader_program::Program {
     SEEN.with_borrow_mut(|seen| {
         if let Some((g, at, p)) = seen.get(id) {
             if g == graph && *at == pictures {
-                return *p;
+                return p.clone();
             }
         }
         let p = super::shader_graph::Graph::of_json(graph).map(|g| super::shader_program::compile(&g));
         let p = p.unwrap_or_default();
-        seen.insert(id.to_string(), (graph.clone(), pictures, p));
+        seen.insert(id.to_string(), (graph.clone(), pictures, p.clone()));
         p
     })
 }
 
-/// materials.ts finishOf, None for an entry without a usable colour, which assigns but changes nothing.
+/// The mixes compiled so far by id: the entry, the entries it brings in, and what came of them.
+type Mixes = HashMap<String, (Value, Vec<Value>, u64, Finish)>;
+
+/// materials.ts finishOf, None for an entry without a usable color, which assigns but changes nothing. `lib` holds the
+/// materials its graph may bring in.
+pub fn finish_in(m: &Value, lib: &[Value]) -> Option<Finish> {
+    let f = unworn_in(m, lib)?;
+    let graph = super::wear::Wear::of(m.as_object()?).over(f.graph);
+    Some(Finish { graph, ..f })
+}
+
+/// [`finish_in`] before the entry's own wear.
+fn unworn_in(m: &Value, lib: &[Value]) -> Option<Finish> {
+    use super::shader_graph::{Graph, GRAPH_KEY};
+    use super::shader_program::blend;
+    let own = own_finish(m)?;
+    let id = id_of(m).unwrap_or_default();
+    if !blend::mixes(m) {
+        let graph = m.get(GRAPH_KEY).map(|g| program_of(id, g)).unwrap_or_default();
+        return Some(Finish { graph, ..own });
+    }
+    thread_local! {
+        static SEEN: std::cell::RefCell<Mixes> = Default::default();
+    }
+    let (parts, pictures) = (blend::parts(m, lib), super::pictures::revision());
+    SEEN.with_borrow_mut(|seen| {
+        if let Some((was, had, at, f)) = seen.get(id) {
+            if was == m && *had == parts && *at == pictures {
+                return Some(f.clone());
+            }
+        }
+        let g = Graph::of_material(m);
+        let mixed = blend::Whole::new(id, &g, &own, lib).draw();
+        let f = mixed.map_or_else(|| Finish { graph: super::shader_program::compile(&g), ..own }, |d| d.0);
+        seen.insert(id.to_string(), (m.clone(), parts, pictures, f.clone()));
+        Some(f)
+    })
+}
+
+/// [`finish_in`] a library that holds nothing else.
+#[cfg(test)]
 pub fn finish_of(m: &Value) -> Option<Finish> {
+    finish_in(m, &[])
+}
+
+/// The entry's fields without its graph.
+pub fn own_finish(m: &Value) -> Option<Finish> {
     let id = id_of(m);
-    let graph =
-        m.get(super::shader_graph::GRAPH_KEY).map(|g| program_of(id.unwrap_or_default(), g)).unwrap_or_default();
     let m = m.as_object()?;
     let color = ["color", "colour", "hex"].iter().find_map(|k| m.get(*k).and_then(as_hex))?;
     let mut alpha = unit(m, "opacity", 1.0);
@@ -513,7 +621,7 @@ pub fn finish_of(m: &Value) -> Option<Finish> {
         alpha,
         casts_light: m.get("castsLight").and_then(Value::as_bool).unwrap_or(true),
         dispersion: ranged(m, Field::Dispersion.key(), 0.0, Field::Dispersion.range()),
-        graph: super::wear::Wear::of(m).over(graph),
+        graph: Default::default(),
     })
 }
 
@@ -563,8 +671,8 @@ pub fn body_material(doc: &Doc, body: &str) -> Option<String> {
 pub fn finishes(doc: &Doc) -> HashMap<String, Finish> {
     let Some(assigned) = doc.get(ASSIGN_KEY).and_then(Value::as_object) else { return HashMap::new() };
     let lib = library(Some(doc));
-    let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_of(m)?))).collect();
-    assigned.iter().filter_map(|(body, id)| Some((body.clone(), *by_id.get(id.as_str()?)?))).collect()
+    let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_in(m, &lib)?))).collect();
+    assigned.iter().filter_map(|(body, id)| Some((body.clone(), by_id.get(id.as_str()?)?.clone()))).collect()
 }
 
 /// The starter names of before FundaCAD wrote American English, which stored libraries hold.
@@ -811,7 +919,9 @@ pub fn remove(doc: &mut Doc, ids: &[String]) {
     if !library(Some(doc)).iter().any(|m| id_of(m).is_some_and(|id| ids.iter().any(|x| x == id))) {
         return;
     }
-    library_mut(doc).retain(|m| !id_of(m).is_some_and(|id| ids.iter().any(|x| x == id)));
+    let lib = library_mut(doc);
+    super::shader_program::blend::keep_last(lib, ids);
+    lib.retain(|m| !id_of(m).is_some_and(|id| ids.iter().any(|x| x == id)));
     drop_uses(doc, ids);
     settle_library(doc);
 }
@@ -938,6 +1048,7 @@ pub fn gpu(f: Option<&Finish>) -> Rows {
     match f {
         None => [[0.0; 4]; 6],
         Some(f) => {
+            let f = &*f.averaged();
             let [r, g, b, _] = look::linear(f.base_color, 1.0);
             let [sr, sg, sb] = scatter_tint(f);
             [
@@ -1107,6 +1218,14 @@ pub fn lights_others(rows: &Rows) -> bool {
     glows(rows) && rows[3][3] < 0.5
 }
 
+/// The mean light a face sends on the scene around it, None when it sends none. A graph that drives the emission as a
+/// color lights in that color, however dark the material's own is.
+pub fn radiance(rows: &Rows, graph: Option<&super::shader_program::Program>) -> Option<glam::Vec3> {
+    use glam::Vec3;
+    let glow = graph.and_then(|g| g.1.mean(super::shader_mean::GLOW)).map(Vec3::from);
+    lights_others(rows).then(|| glow.unwrap_or(Vec3::new(rows[0][0], rows[0][1], rows[0][2]) * rows[1][2]))
+}
+
 #[derive(Default)]
 struct Cache {
     library: Option<Value>,
@@ -1197,11 +1316,11 @@ impl super::Viewport {
     fn read_face_finishes(&self) -> Vec<Vec<(u32, Finish)>> {
         let Some(doc) = self.doc().filter(|d| d.contains_key(FACE_KEY)) else { return Vec::new() };
         let lib = library(Some(doc));
-        let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_of(m)?))).collect();
+        let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_in(m, &lib)?))).collect();
         let worn = self.worn_faces();
         let finishes = |b: &super::scene::SceneBody| {
             let faces = worn.get(b.source.id.as_str()).map_or(&[][..], Vec::as_slice);
-            faces.iter().filter_map(|(face, id)| Some((*face, *by_id.get(id.as_str())?))).collect()
+            faces.iter().filter_map(|(face, id)| Some((*face, by_id.get(id.as_str())?.clone()))).collect()
         };
         self.scene.bodies.iter().map(finishes).collect()
     }

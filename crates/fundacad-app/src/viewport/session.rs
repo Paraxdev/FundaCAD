@@ -250,15 +250,66 @@ impl Viewport {
 
     /// Whether the running tool is a push or an extrude by a plain distance that is still zero, which builds nothing.
     fn zero_depth(&self) -> bool {
-        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return false };
-        let Some(f) = tools::feature(doc, &tool.feature) else { return false };
+        self.plain_depth().is_some_and(|d| d.abs() < 1e-3)
+    }
+
+    /// The step this run added when its depth is still zero, or could have been in the build of `revision`. It has no
+    /// error to show for that until a drag or OK leaves it so.
+    pub(super) fn depth_pending(&self, revision: u64) -> Option<String> {
+        self.plain_depth()?;
+        let (tool, session) = (self.tool.as_ref()?, self.session.as_ref()?);
+        let added = tools::feature(&tool.before, &tool.feature).is_none();
+        let held = self.gizmo_dragging() || self.radial_held();
+        let pending = match self.zero_depth() {
+            true => held || !tool.let_go,
+            false => revision < session.sent,
+        };
+        (added && pending).then(|| tool.feature.clone())
+    }
+
+    pub(super) fn depth_hush(&mut self, revision: u64, message: String) {
+        if let Some(tool) = &mut self.tool {
+            tool.hushed = Some((revision, message));
+        }
+    }
+
+    /// The person left the depth at zero, so the step says what is wrong with it.
+    pub(super) fn depth_let_go(&mut self, cx: &mut Context<Self>) {
+        if !self.zero_depth() {
+            return;
+        }
+        let (Some(tool), Some(session)) = (self.tool.as_mut(), self.session.as_ref()) else { return };
+        tool.let_go = true;
+        if let Some((_, message)) = tool.hushed.take().filter(|(revision, _)| *revision >= session.sent) {
+            super::issues::failed(&mut self.issues, &tool.feature, &message);
+            self.message = Some(message);
+        }
+        cx.notify();
+    }
+
+    /// The document without the step the running tool added while that has no depth, which would not build on reopening.
+    /// None too once another step refers to it, which would lose what it names.
+    pub fn without_empty_depth(&self) -> Option<tools::Doc> {
+        let (tool, doc) = (self.tool.as_ref().filter(|_| self.zero_depth())?, self.doc()?);
+        let gone = std::slice::from_ref(&tool.feature);
+        let added = tools::feature(&tool.before, &tool.feature).is_none();
+        if !added || !crate::timeline::deps::dependents(doc, gone).is_empty() {
+            return None;
+        }
+        let mut kept = tool.for_save(doc).unwrap_or_else(|| doc.clone());
+        crate::timeline::ops::delete(&mut kept, gone).ok()?;
+        Some(kept)
+    }
+
+    fn plain_depth(&self) -> Option<f64> {
+        let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
+        let f = tools::feature(doc, &tool.feature)?;
         let plain = match f["type"].as_str() {
             Some("extrude") => f["endType"].as_str().is_none_or(|e| e == "distance"),
             Some("press-pull") => ["upTo", "upToPlane", "upToPoint"].iter().all(|k| f[*k].is_null()),
             _ => false,
         };
-        let zero = f["distance"].as_f64().is_some_and(|d| d.abs() < 1e-3);
-        plain && zero && tool.missing(doc).is_none()
+        f["distance"].as_f64().filter(|_| plain && tool.missing(doc).is_none())
     }
 
     /// Runs `f` on the tool and a copy of the document, and sends the copy on when it changed.
@@ -421,6 +472,7 @@ impl Viewport {
     /// and for a depth.
     pub fn finish(&mut self, ok: bool, cx: &mut Context<Self>) {
         if ok && self.zero_depth() {
+            self.depth_let_go(cx);
             return;
         }
         self.hook_finishing(cx);

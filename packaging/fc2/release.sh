@@ -78,6 +78,9 @@ notes() {
     printf 'FundaCAD %s, built at [`%s`](https://github.com/%s/commit/%s).\n\n' "$VERSION" "${SHA:0:9}" "$R" "$SHA"
   fi
   printf 'The [install page](https://fundacad.dev/start/install/) says which file to take for Windows, macOS and Linux.\n\n'
+  if [ -f fundacad-2-experimental-android-arm64.apk ]; then
+    printf -- '- `fundacad-2-experimental-android-arm64.apk` is for Android 10 and later on 64 bit ARM. It has no updater, install a newer APK over it.\n'
+  fi
   printf -- '- The setup, portable, AppImage and macOS builds update themselves, Preferences > Updates. `latest.json` and the `.sig` files are for that.\n'
   printf -- '- Each `.fplugin` file is one plugin for every system. Open it in FundaCAD 2, and it asks before it installs.\n'
   printf -- '- FundaCAD 2 installs beside FundaCAD 1 and does not update or remove it. Settings, shortcuts, themes and plugins are not taken over.\n'

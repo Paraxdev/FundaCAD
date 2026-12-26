@@ -40,7 +40,7 @@ Hover the Path traced button to read why.
 3. Performance mode is on, or FundaCAD found the computer low powered. Click Path traced, then click it again while the warning shows, to trace anyway until FundaCAD restarts.
 4. No graphics card was found.
 5. The computer only offers software graphics, which is too slow to path trace.
-6. The graphics card binds too few storage buffers. The tooltip names how many it has, path tracing needs 12.
+6. The graphics card binds too few storage buffers. The tooltip names how many it has, path tracing needs 13.
 7. The graphics card drew the tracer's test scene wrong.
 8. Path traced stopped twice after a graphics error. Click it to try again.
 9. The graphics driver has not answered yet. Path traced turns on once it does.

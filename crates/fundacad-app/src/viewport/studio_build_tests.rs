@@ -30,7 +30,7 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
     }
 }
 
-fn renderer() -> Renderer {
+pub(super) fn renderer() -> Renderer {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL;
     let instance = wgpu::Instance::new(desc);

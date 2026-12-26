@@ -194,12 +194,17 @@ pub fn restart_normally() -> Result<(), String> {
                 .collect()
         })
         .unwrap_or_default();
-    let spawned = std::env::current_exe().and_then(|exe| {
-        let args = restart_args(std::env::args_os().collect());
-        std::process::Command::new(exe).args(args.iter().skip(1)).env_remove(ENV).spawn()
-    });
+    let spawned = if cfg!(target_os = "android") {
+        // An Android app cannot start itself, it closes and the person opens it again.
+        Ok(())
+    } else {
+        std::env::current_exe().and_then(|exe| {
+            let args = restart_args(std::env::args_os().collect());
+            std::process::Command::new(exe).args(args.iter().skip(1)).env_remove(ENV).spawn().map(|_| ())
+        })
+    };
     match spawned {
-        Ok(_) => {
+        Ok(()) => {
             for (_, aside) in held {
                 let _ = std::fs::remove_file(aside);
             }

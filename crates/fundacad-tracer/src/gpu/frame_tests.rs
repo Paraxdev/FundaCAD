@@ -1,5 +1,5 @@
 use super::*;
-use crate::gpu::pipelines::Extras;
+use crate::gpu::pipelines::{Draws, Extras};
 use crate::gpu::Estimator;
 use crate::{decode_mesh, BodyDesc, Camera, Quality, TracerOptions};
 
@@ -17,6 +17,15 @@ fn a_software_band_follows_the_dispatch_time() {
     // 65536 paths at 1920 wide is 34 rows, 40 on the workgroup grid.
     assert_eq!(adapt_rows(48, 1920, 1080, ms(400), ms(10), MIN_BAND_PATHS), 40);
     assert_eq!(adapt_rows(8, 64, 48, ms(400), ms(10), MIN_BAND_PATHS), 48);
+}
+
+#[test]
+fn a_card_too_slow_for_the_smallest_band_gets_smaller_ones() {
+    let next = |rows, took| adapt_rows(rows, 1920, 1080, took, ms(10), MIN_BAND_PATHS);
+    assert_eq!(next(40, ms(560)), 40, "34 rows take under half a second");
+    assert_eq!(next(40, ms(1000)), 16);
+    assert_eq!(next(16, ms(400)), 8, "it stays small while a full band would be too long");
+    assert_eq!(next(8, ms(20)), 40, "the wait is over");
 }
 
 #[test]
@@ -281,11 +290,61 @@ fn a_kernel_is_built_once_and_its_time_told_once() {
     assert!(!built(&plain).0 && !built(&frosted).0, "kept for the next time");
 }
 
+/// A wave moved by half its length swaps light and dark, which only the kernel with the vector ops can do.
+#[test]
+fn a_moved_pattern_and_a_set_normal_run_in_the_kernel_with_the_vector_ops() {
+    let Some(mut s) = traced_quad() else { return };
+    s.set_look(new_look());
+    let mut show = |rows: &[[f32; 4]]| {
+        let mut b: BodyDesc = serde_json::from_str(
+            r#"{"id":"body1","key":"body1:e1:7:0:0","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"materials":[{}]}"#,
+        )
+        .unwrap();
+        b.materials[0].graph = [&[[(rows.len() / 2) as f32, 0.0, 0.0, 0.0]], rows].concat();
+        s.set_bodies(vec![b]);
+        s.apply();
+        s.reset();
+        s.set_cap(16);
+        while s.step() {}
+        (s.pipes.extras().draws, s.resolve())
+    };
+    let wave = [[4.0, 0.0, 0.0, 0.0], [1.5, 0.0, 0.0, 0.0]];
+    let color = [[20.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]];
+    let far = [[1.0, 2.0, 0.0, 0.0], [40.3, 17.1, 9.7, 0.0]];
+    let at = |on: f32| [[30.0, 3.0, 2.0, 0.0], [on, 0.0, 0.0, 0.0]];
+    let (plain, own) = show(&[wave, color].concat());
+    assert_eq!(plain, Draws::Plain);
+    let (full, moved) = show(&[far, at(1.0), wave, color].concat());
+    assert!(full == Draws::Vectors && moved != own);
+    let (full, back) = show(&[far, at(1.0), at(0.0), wave, color].concat());
+    assert!(full == Draws::Vectors && back == own, "taken back, the pattern lies where it did");
+    let up = [[1.0, 2.0, 0.0, 0.0], [0.0; 4]];
+    let kept = [[37.0, 2.0, 2.0, 0.0], [0.0; 4]];
+    let normal = [[24.0, 3.0, 2.0, 0.0], [0.0; 4]];
+    let (full, unset) = show(&[wave, color, up, kept, normal].concat());
+    assert!(full == Draws::Vectors && unset == own, "a direction of no length keeps the surface's own");
+    let facing = [[16.0, 2.0, 0.0, 0.0], [0.0; 4]];
+    let (plain, set) = show(&[wave, color, facing, normal].concat());
+    assert!(plain == Draws::Plain && set == own, "a normal alone needs no vector ops: {plain:?}");
+    let picture = [[14.0, 2.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0]];
+    let (pictured, _) = show(&[wave, color, picture, normal].concat());
+    assert_eq!(pictured, Draws::Pictures, "a normal map draws in the kernel it always had");
+    // Checks smaller than a pixel by far read as their mean, checks wider than the quad as one color.
+    let checks = |width: f32| [[60.0, 0.0, 0.0, 3.0], [width, width, 0.0, 0.0]];
+    let first = [[20.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]];
+    let (built, wide) = show(&[checks(2.0), first].concat());
+    let (_, fine) = show(&[checks(1e-4), first].concat());
+    assert!(built == Draws::Patterns && wide != fine && fine != own);
+    let number = [[64.0, 0.0, 0.0, 0.0], [0.0; 4]];
+    let (counted, _) = show(&[number, first].concat());
+    assert_eq!(counted, Draws::Patterns);
+}
+
 /// The kernel without the Picture op shades every other program as the one with it does.
 #[test]
 fn the_picture_kernel_runs_for_a_picture_only_and_draws_the_rest_alike() {
     let Some(mut s) = traced_quad() else { return };
-    assert!(!s.pipes.extras().pictures);
+    assert_eq!(s.pipes.extras().draws, Draws::Plain);
     s.set_look(new_look());
     let show = |s: &mut Tracer, graph: Vec<[f32; 4]>| {
         let mut b: BodyDesc = serde_json::from_str(
@@ -310,9 +369,9 @@ fn the_picture_kernel_runs_for_a_picture_only_and_draws_the_rest_alike() {
     show(&mut s, flat);
     let without = draw(&mut s);
     show(&mut s, bumped);
-    assert!(!s.pipes.extras().pictures);
+    assert_eq!(s.pipes.extras().draws, Draws::Plain);
     let plain = draw(&mut s);
-    let more = Extras { pictures: true, ..s.pipes.extras() };
+    let more = Extras { draws: Draws::Pictures, ..s.pipes.extras() };
     s.pipes.set_extras(&s.device, more);
     let other = draw(&mut s);
     let off =
@@ -322,5 +381,22 @@ fn the_picture_kernel_runs_for_a_picture_only_and_draws_the_rest_alike() {
 
     let picture = [[1.0, 0.0, 0.0, 0.0], [14.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0]];
     show(&mut s, [picture.to_vec(), color.to_vec()].concat());
-    assert!(s.pipes.extras().pictures);
+    assert_eq!(s.pipes.extras().draws, Draws::Pictures);
+
+    let held_in = |dst: f32| {
+        let noise = [[2.0, dst, 0.0, 0.0], noise[1]];
+        let color = [[20.0, 23.0, dst, 0.0], color[1]];
+        [vec![[2.0, 0.0, 0.0, 0.0]], noise.to_vec(), color.to_vec()].concat()
+    };
+    show(&mut s, held_in(10.0));
+    assert_eq!(
+        s.pipes.extras().draws,
+        Draws::Plain,
+        "the plain kernel holds 11 values beside the one the outputs write to"
+    );
+    let plain = draw(&mut s);
+    show(&mut s, held_in(11.0));
+    assert_eq!(s.pipes.extras().draws, Draws::Pictures, "a value past them needs the other kernel");
+    let more = draw(&mut s);
+    assert!(off(&plain, &more) < 0.1, "{}", off(&plain, &more));
 }

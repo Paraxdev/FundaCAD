@@ -256,6 +256,25 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(set(self.feed("v2-rc")["platforms"]), set(uf.PLATFORMS))
         self.assertEqual(sorted(st["releases"]["v2-rc"]["assets"]), ["fundacad-2-plugins.json", "latest.json"])
 
+    def test_the_android_app_goes_out_when_it_was_built_and_is_no_part_of_the_feed(self):
+        apk = "fundacad-2-experimental-android-arm64.apk"
+        self.dist("2.0.0-rc.1")
+        self.assertEqual(self.run_script("publish", "rc", "2.0.0-rc.1", DRY_RUN="true"), 0, self.said)
+        self.assertNotIn("android", self.said.lower())
+        self.write(f"dist/{apk}", "apk")
+        self.assertNotEqual(self.run_script("publish", "rc", "2.0.0-rc.1"), 0)
+        self.refused(f"{apk} has no signature")
+        self.write(f"dist/{apk}.sig", signature())
+        # What the build job hands to the signing job lands in the same folder.
+        self.write("dist/android-unsigned.apk", "unsigned")
+        self.assertEqual(self.run_script("publish", "rc", "2.0.0-rc.1", DRY_RUN="true"), 0, self.said)
+        self.assertIn(f"`{apk}` is for Android 10", self.said)
+        self.assertEqual(self.run_script("publish", "rc", "2.0.0-rc.1"), 0, self.said)
+        assets = self.state()["releases"]["v2.0.0-rc.1"]["assets"]
+        self.assertIn(apk, assets["SHA256SUMS.txt"])
+        self.assertEqual([n for n in assets if "android" in n], [apk, f"{apk}.sig"])
+        self.assertEqual(set(self.feed("v2.0.0-rc.1")["platforms"]), set(uf.PLATFORMS))
+
     def candidate(self):
         self.state(add={"v2.0.0-rc.1": release("2.0.0-rc.1"), "v2-rc": release("2.0.0-rc.1", "v2-rc")})
 
@@ -404,6 +423,52 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(needs, self.jobs[job])
         gate = self.jobs["fc2-experimental"].split("runs-on")[0]
         self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/dev'", gate)
+
+    def gate(self, job):
+        return self.jobs[job].split("    runs-on")[0]
+
+    def test_a_failed_android_build_stops_no_release(self):
+        for job in ("fc2-android", "fc2-android-sign"):
+            self.assertIn("    continue-on-error: true\n", self.jobs[job])
+        for job in ("fc2-sign", "fc2-release"):
+            gate = self.gate(job)
+            self.assertIn("!cancelled() &&", gate)
+            named = re.findall(r"needs\.(fc2-[\w-]+)\.result == 'success'", gate)
+            needs = re.search(r"needs: \[(.*)\]", gate)[1].split(", ")
+            self.assertEqual(sorted(named), sorted(n for n in needs if "android" not in n), job)
+        self.assertNotIn("android", self.gate("fc2-experimental"))
+        # Else the updater's signatures would not wait for the APK.
+        self.assertIn("fc2-android-sign", self.gate("fc2-sign"))
+
+    def test_only_the_signing_job_sees_the_android_key_and_nothing_goes_out_without_it(self):
+        with_key = [n for n, job in self.jobs.items() if "secrets.ANDROID_KEYSTORE" in job]
+        self.assertEqual(with_key, ["fc2-android-sign"])
+        sign, build = self.jobs["fc2-android-sign"], self.jobs["fc2-android"]
+        self.assertIn("environment: updater-signing", sign)
+        self.assertNotIn("environment:", build)
+        self.assertIn("--unsigned", build)
+        self.assertIn("rm -rf dist/android-unsigned.apk", self.jobs["fc2-sign"])
+        self.assertRegex(sign, r"upload-artifact@.*\n\s+if: steps\.sign\.outputs\.signed == 'true'")
+        step = textwrap.dedent(re.search(r"        run: \|\n(.*?)(?=\n      - )", sign, re.S)[1])
+        for key, password in (("", ""), ("eA==", ""), ("", "x")):
+            with tempfile.TemporaryDirectory() as home:
+                got = subprocess.run([BASH, "-c", step], cwd=home, capture_output=True, encoding="utf-8", env={
+                    **os.environ, "GITHUB_OUTPUT": "out", "ANDROID_KEYSTORE_BASE64": key, "KEYSTORE_PASSWORD": password,
+                    "KEYSTORE": "key.p12", "APK": "out.apk"})
+                self.assertEqual((got.returncode, os.listdir(home)), (0, []), got.stderr)
+                self.assertIn("publishes no APK", got.stdout)
+
+    def test_the_android_version_code_rises_and_is_above_a_build_by_hand(self):
+        step = re.search(r"        run: \|\n(.*?)\n\n", self.jobs["fc2-android"], re.S)[1]
+        codes = []
+        for run in ("9", "10", "4000"):
+            with tempfile.TemporaryDirectory() as home:
+                env = {**os.environ, "GITHUB_RUN_NUMBER": run, "RUNNER_TEMP": "t", "JAVA_HOME_17_X64": "j",
+                       "GITHUB_ENV": "env", "GITHUB_PATH": "path"}
+                subprocess.run([BASH, "-eu", "-c", textwrap.dedent(step)], cwd=home, env=env, check=True)
+                with open(os.path.join(home, "env"), encoding="utf-8") as fh:
+                    codes.append(int(dict(line.strip().split("=", 1) for line in fh)["VERSION_CODE"]))
+        self.assertEqual(codes, [100009, 100010, 104000])
 
     def pick(self, **env):
         """Runs the step that picks the version, with a release.sh that only echoes."""

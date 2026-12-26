@@ -2,23 +2,36 @@
 //! the tracer draw the same patterns from one storage of the program, with no shader built per material.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 #[cfg(test)]
 #[path = "shader_program_tests.rs"]
 mod tests;
 
+#[path = "shader_blend.rs"]
+pub mod blend;
+#[path = "shader_patterns.rs"]
+pub mod patterns;
+#[path = "shader_tools.rs"]
+pub mod tools;
+#[path = "shader_vectors.rs"]
+pub mod vectors;
+
 use super::look;
 use super::pictures::{self, Use};
 use super::shader_graph::{
-    self, Convert, Graph, Node, Param, Socket, AXES, CELL_FEATURES, CELL_METRICS, EDGE_SIDES, MATH_OPS, NOISE_DIMS,
-    NOISE_KINDS, OUTPUT, PRINCIPLED, PROJECTIONS, REPEATS, WAVE_PROFILES,
+    self, Convert, Graph, Node, Param, Socket, AXES, CELL_FEATURES, CELL_METRICS, EDGE_SIDES, NOISE_DIMS, NOISE_KINDS,
+    OUTPUT, PRINCIPLED, PROJECTIONS, REPEATS, WAVE_PROFILES,
 };
+use super::shader_mean::{self, Driven};
 
-/// The program's vec4s: a header, then two per instruction.
-pub const LEN: usize = 66;
-/// What a graph may take of it, the rest is for the wear drawn over it, [`super::wear`].
-pub const MAX_OPS: usize = 23;
-const REGS: usize = 12;
+/// The steps a graph may have and the values it may hold at once, as graph.wgsl's G_REGS.
+pub const MAX_OPS: usize = 128;
+pub const REGS: usize = 24;
+/// The steps [`super::wear`] takes past those, G_MAX being both.
+pub const WEAR_OPS: usize = 10;
+/// Where the compiler gives up on a graph before it looks at which steps anything reads.
+const MAX_EMITTED: usize = 4096;
 /// Where sinks write the value nothing reads.
 const SCRATCH: usize = REGS - 1;
 
@@ -37,9 +50,11 @@ const NOISE_KIND: f32 = 12.0;
 const CELLS: f32 = 13.0;
 const PICTURE: f32 = 14.0;
 const CHANNEL: f32 = 15.0;
+/// The surface's own direction, what a normal map is blended against.
+const FACING: f32 = 16.0;
 /// Every op code the compiler emits, each one graph.wgsl must interpret.
 #[cfg(test)]
-pub const CODES: [f32; 25] = [
+pub const CODES: [f32; 27] = [
     CONST,
     NOISE,
     VORONOI,
@@ -55,11 +70,13 @@ pub const CODES: [f32; 25] = [
     CELLS,
     PICTURE,
     CHANNEL,
+    FACING,
     OUT_BASE,
     OUT_ROUGH,
     OUT_METAL,
     OUT_HEIGHT,
     OUT_NORMAL,
+    OUT_PARAM,
     EDGE,
     OCCLUSION,
     OVER,
@@ -78,15 +95,19 @@ pub const OVER_FINISH: f32 = 43.0;
 /// Ends the program where no edge is in reach.
 pub const NEAR: f32 = 44.0;
 const OUT_NORMAL: f32 = 24.0;
+/// Another input of the material: its slot, the range it holds to and what it is multiplied by.
+const OUT_PARAM: f32 = 25.0;
 /// A picture into the base color: its transparent parts keep the material's own.
 const SEE_THROUGH: f32 = 2.0;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Program(pub [[f32; 4]; LEN]);
+/// The header, then two rows per instruction, and what the program drives beyond the picture's color.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Program(pub Arc<[[f32; 4]]>, pub Driven);
 
 impl Default for Program {
     fn default() -> Self {
-        Program([[0.0; 4]; LEN])
+        static EMPTY: std::sync::OnceLock<Arc<[[f32; 4]]>> = std::sync::OnceLock::new();
+        Program(EMPTY.get_or_init(|| Arc::new([[0.0; 4]])).clone(), Driven::default())
     }
 }
 
@@ -99,14 +120,29 @@ impl Program {
         self.ops() == 0
     }
 
-    /// The program for a body whose box is `lo` to `hi`, which its pictures are projected from.
-    pub fn placed(mut self, (lo, hi): (glam::Vec3, glam::Vec3)) -> Program {
-        if !self.is_empty() {
-            let (center, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
-            self.0[0][1..].copy_from_slice(&center.to_array());
-            self.0[1 + 2 * self.ops()] = half.extend(0.0).to_array();
+    /// Whether it sets an input besides the color, the roughness, the metalness and the normal.
+    pub fn drives(&self) -> bool {
+        !self.1.is_empty()
+    }
+
+    /// Puts the program after `rows` for a body whose box is `lo` to `hi`, which its pictures are projected from, and
+    /// whose own number is `number`. The body's own row: its steps, 0 for none, its first row, then what it draws as
+    /// numbers to compare.
+    pub fn place(&self, (lo, hi): (glam::Vec3, glam::Vec3), number: f32, rows: &mut Vec<[f32; 4]>) -> [f32; 4] {
+        use std::hash::{Hash, Hasher};
+        if self.is_empty() {
+            return [0.0; 4];
         }
-        self
+        let first = rows.len();
+        let (center, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+        rows.push([self.0[0][0], center.x, center.y, center.z]);
+        rows.extend_from_slice(&self.used()[1..]);
+        rows.push(half.extend(number).to_array());
+        let mut h = std::hash::DefaultHasher::new();
+        rows[first..].as_flattened().iter().for_each(|v| v.to_bits().hash(&mut h));
+        let h = h.finish();
+        // Below 2^24, so an f32 holds them whole.
+        [self.0[0][0], first as f32, (h & 0xff_ffff) as f32, (h >> 40) as f32]
     }
 
     /// The header and the instructions, what the tracer uploads; empty for no program.
@@ -149,46 +185,41 @@ pub fn compile(g: &Graph) -> Program {
     compile_report(g).0
 }
 
-/// The program for `g` and the inputs it leaves undrawn: a linked one the renderers do not take yet, or one whose
-/// nodes do not fit the program or are not drawn, which is dropped alone.
+/// The program for `g` and the inputs it leaves undrawn, one whose nodes do not fit the program or are not drawn,
+/// each dropped alone.
 pub fn compile_report(g: &Graph) -> (Program, Vec<&'static str>) {
-    let mut c =
-        Compiler { g, ops: vec![], vregs: 0, done: HashMap::new(), konsts: HashMap::new(), visiting: HashSet::new() };
+    let r = report(g);
+    let skipped = r.undrawn.into_iter().chain(r.too_big).collect();
+    (r.program, skipped)
+}
+
+/// What a graph compiles to: the inputs left out because a node behind them is not drawn, and because the nodes
+/// behind them take more steps, or hold more values at once, than a program has.
+pub struct Report {
+    pub program: Program,
+    pub undrawn: Vec<&'static str>,
+    pub too_big: Vec<&'static str>,
+}
+
+pub fn report(g: &Graph) -> Report {
+    let c = Compiler::new(g);
     let mut skipped = vec![];
-    let mut sinks = vec![];
-    for (key, op, from, k) in c.sinks(&mut skipped) {
-        let mark = c.mark();
-        if c.sink(op, from, k).is_some() {
-            sinks.push((key, mark));
-        } else {
-            c.back_to(mark);
-            skipped.push(key);
-        }
-    }
-    let program = loop {
-        if let Some(p) = c.allocate() {
-            break p;
-        }
-        // More values live at once than there are registers: the last sink goes, and the ones before it stay.
-        let Some((key, mark)) = sinks.pop() else { break Program::default() };
-        c.back_to(mark);
-        skipped.push(key);
-    };
-    (program, skipped)
+    let sinks = c.sinks(&mut skipped);
+    c.report(sinks, skipped)
 }
 
 /// The program that ends at `node`'s output, written to the base colour sink, what its preview shows. None for a
-/// node with no value or colour output, or one whose chain does not fit the program.
+/// node with no value, color or vector output, or one whose chain does not fit the program.
 pub fn preview(g: &Graph, node: &str) -> Option<Program> {
     let n = g.node(node)?;
-    if !matches!(n.output(), Some(Socket::Float | Socket::Color)) {
-        return None;
+    let gives = n.output().filter(|s| matches!(s, Socket::Float | Socket::Color | Socket::Vector))?;
+    let mut c = Compiler::new(g);
+    let mut r = c.node(n)?;
+    if gives == Socket::Vector {
+        r = c.seen(n, r)?;
     }
-    let mut c =
-        Compiler { g, ops: vec![], vregs: 0, done: HashMap::new(), konsts: HashMap::new(), visiting: HashSet::new() };
-    let r = c.node(n)?;
     let k = [1.0, if n.kind == "picture" { SEE_THROUGH } else { 0.0 }, 0.0, 0.0];
-    c.emit(Op { code: OUT_BASE, dst: None, a: Some(r), b: None, t: None, w: 0.0, k })?;
+    c.emit(Op { code: OUT_BASE, dst: None, a: Some(r), b: None, t: None, at: None, w: 0.0, k })?;
     c.allocate()
 }
 
@@ -201,8 +232,10 @@ struct Op {
     dst: Option<V>,
     a: Option<V>,
     b: Option<V>,
-    /// MIX reads its factor from k.x, a register too.
+    /// A third register to read, in k.x: MIX's factor, the Switch's number, a turn's angle.
     t: Option<V>,
+    /// The place a pattern is drawn at, None for the surface point.
+    at: Option<V>,
     /// SEGMENT's start position or PICTURE's number, in the header's w.
     w: f32,
     k: [f32; 4],
@@ -210,9 +243,9 @@ struct Op {
 
 impl Op {
     fn reads(&self) -> impl Iterator<Item = V> + '_ {
-        // SEGMENT folds into the register it writes, so it reads it too.
-        let own = (self.code == SEGMENT).then_some(self.dst).flatten();
-        [self.a, self.b, self.t, own].into_iter().flatten()
+        // SEGMENT and CURVE fold into the register they write, so they read it too.
+        let own = (self.code == SEGMENT || self.code == tools::CURVE).then_some(self.dst).flatten();
+        [self.a, self.b, self.t, self.at, own].into_iter().flatten()
     }
 }
 
@@ -221,14 +254,29 @@ struct Compiler<'a> {
     ops: Vec<Op>,
     vregs: usize,
     done: HashMap<String, V>,
-    konsts: HashMap<[u32; 4], V>,
+    /// The value each step gives, so an equal step is taken once however many nodes ask for it.
+    shared: HashMap<Step, V>,
+    ramps: HashMap<(V, String), V>,
+    /// The values known already, which later steps fold into.
+    known: HashMap<V, [f32; 4]>,
     visiting: HashSet<String>,
+    /// How a mapping turns the patterns drawn at a place, the imaginary parts of a quaternion whose real one is not
+    /// negative.
+    turns: HashMap<V, [f32; 3]>,
+    /// Places count from the middle of the body, as behind a picture's Position.
+    from_body: bool,
+    /// The last sink failed for want of room.
+    full: bool,
 }
+
+/// A step's op, what it reads and its constants, as bits.
+type Step = (u32, [Option<V>; 4], [u32; 5]);
 
 struct Mark {
     ops: usize,
     done: HashMap<String, V>,
-    konsts: HashMap<[u32; 4], V>,
+    shared: HashMap<Step, V>,
+    ramps: HashMap<(V, String), V>,
 }
 
 fn param(n: &Node, key: &str) -> f32 {
@@ -257,41 +305,140 @@ fn colour(n: &Node, key: &str) -> [f32; 4] {
     look::linear(shader_graph::colour_param(n, key, default), 1.0)
 }
 
-/// The Material node inputs the renderers take from the graph, and the ones they do not yet.
+/// The Material node inputs the renderers take from the graph on their own steps.
 const DRAWN: [(&str, f32); 3] = [("baseColor", OUT_BASE), ("roughness", OUT_ROUGH), ("metallic", OUT_METAL)];
-const UNDRAWN: [&str; 12] = [
-    "ior",
-    "transmission",
-    "dispersion",
-    "tint",
-    "tintDepth",
-    "subsurface",
-    "subsurfaceRadius",
-    "emission",
-    "coat",
-    "coatRoughness",
-    "film",
-    "filmIor",
-];
 
-/// Whether the renderers draw what a link into the Material node's `key` input carries.
-pub fn drawn(key: &str) -> bool {
-    key == "normal" || DRAWN.iter().any(|d| d.0 == key)
+/// An input of the Material node that goes through OUT_PARAM: its slot in graph.wgsl's g_drive, the range it holds to
+/// and what it is multiplied by. A new input of the material is a row here and its read in picture_foot.wgsl's
+/// graph_mat and studio.wgsl's studio_light.
+struct Slot {
+    key: &'static str,
+    slot: u32,
+    range: (f32, f32),
+    times: f32,
 }
 
+const fn slot(key: &'static str, slot: u32, range: (f32, f32), times: f32) -> Slot {
+    Slot { key, slot, range, times }
+}
+
+const PARAMS: [Slot; 9] = [
+    slot("transmission", shader_mean::TRANSMISSION, (0.0, 1.0), 1.0),
+    slot("ior", 1, (1.0, 2.5), 1.0),
+    slot("dispersion", 2, (0.0, 10.0), 1.0),
+    slot("tint", shader_mean::TINT, (0.0, 1.0), 1.0),
+    slot("tintDepth", shader_mean::TINT_DEPTH, super::material::TINT_DEPTH_RANGE, 1.0),
+    slot("subsurface", shader_mean::SUBSURFACE, (0.0, 1.0), 1.0),
+    slot("subsurfaceRadius", 6, (0.0, 1.0), 1.0),
+    slot("emission", shader_mean::EMISSION, (0.0, 1.0), super::material::MAX_EMISSIVE_INTENSITY),
+    slot("coat", 8, (0.0, 1.0), 1.0),
+];
+
+fn older_amount(o: &Node, key: &str) -> f32 {
+    o.number(key, 0.5).clamp(0.0, 1.0)
+}
+
+/// Whether the renderers draw what a link into the Material node's `key` input, or a mix's amount, carries.
+pub fn drawn(key: &str) -> bool {
+    key == "normal" || key == "t" || DRAWN.iter().any(|d| d.0 == key) || PARAMS.iter().any(|p| p.key == key)
+}
+
+/// The Material Output's older inputs: each with its amount, its op and the input of the material it goes over.
+const OLDER: [(&str, &str, f32, &str); 3] = [
+    ("color", "colorAmount", OUT_BASE, "baseColor"),
+    ("roughness", "roughAmount", OUT_ROUGH, "roughness"),
+    ("bump", "bumpAmount", OUT_HEIGHT, "height"),
+];
+
+/// The output node that feeds each of [`OLDER`].
+type Older<'a> = [Option<&'a Node>; 3];
+
+type Wanted<'a> = (&'static str, f32, Sink<'a>, [f32; 4]);
+
 impl<'a> Compiler<'a> {
+    fn report(mut self, wanted: Vec<Wanted<'a>>, mut skipped: Vec<&'static str>) -> Report {
+        let mut too_big = vec![];
+        let mut sinks = vec![];
+        for (key, op, from, k) in wanted {
+            let mark = self.mark();
+            self.full = false;
+            if self.sink(op, from, k).is_some() {
+                sinks.push((key, mark));
+            } else {
+                self.back_to(mark);
+                let to = if self.full { &mut too_big } else { &mut skipped };
+                to.push(key);
+            }
+        }
+        self.settle(sinks, skipped, too_big)
+    }
+
+    fn settle(
+        mut self,
+        mut sinks: Vec<(&'static str, Mark)>,
+        undrawn: Vec<&'static str>,
+        mut too_big: Vec<&'static str>,
+    ) -> Report {
+        let program = loop {
+            if let Some(p) = self.allocate() {
+                break p;
+            }
+            // More values live at once than there are registers: the last sink goes, and the ones before it stay.
+            let Some((key, mark)) = sinks.pop() else { break Program::default() };
+            self.back_to(mark);
+            too_big.push(key);
+        };
+        Report { program, undrawn, too_big }
+    }
+
+    fn new(g: &'a Graph) -> Self {
+        Compiler {
+            g,
+            ops: vec![],
+            vregs: 0,
+            done: HashMap::new(),
+            shared: HashMap::new(),
+            ramps: HashMap::new(),
+            known: HashMap::new(),
+            visiting: HashSet::new(),
+            turns: HashMap::new(),
+            from_body: false,
+            full: false,
+        }
+    }
+
     fn mark(&self) -> Mark {
-        Mark { ops: self.ops.len(), done: self.done.clone(), konsts: self.konsts.clone() }
+        Mark { ops: self.ops.len(), done: self.done.clone(), shared: self.shared.clone(), ramps: self.ramps.clone() }
     }
 
     fn back_to(&mut self, m: Mark) {
         self.ops.truncate(m.ops);
         self.done = m.done;
-        self.konsts = m.konsts;
+        self.shared = m.shared;
+        self.ramps = m.ramps;
     }
 
     fn emit(&mut self, op: Op) -> Option<()> {
-        (self.ops.len() < MAX_OPS).then(|| self.ops.push(op))
+        self.full |= self.ops.len() >= MAX_EMITTED;
+        (!self.full).then(|| self.ops.push(op))
+    }
+
+    /// The value `op` gives, from an equal step taken before when there is one.
+    fn step(&mut self, mut op: Op) -> Option<V> {
+        let [x, y, z, w] = op.k.map(f32::to_bits);
+        let step = (op.code.to_bits(), [op.a, op.b, op.t, op.at], [x, y, z, w, op.w.to_bits()]);
+        if let Some(v) = self.shared.get(&step) {
+            return Some(*v);
+        }
+        let dst = self.fresh();
+        op.dst = Some(dst);
+        self.emit(op)?;
+        self.shared.insert(step, dst);
+        Some(dst)
+    }
+
+    fn value(&self, v: V) -> Option<[f32; 4]> {
+        self.known.get(&v).copied()
     }
 
     fn fresh(&mut self) -> V {
@@ -300,18 +447,16 @@ impl<'a> Compiler<'a> {
     }
 
     fn out(&mut self, code: f32, a: Option<V>, b: Option<V>, k: [f32; 4]) -> Option<V> {
-        let dst = self.fresh();
-        self.emit(Op { code, dst: Some(dst), a, b, t: None, w: 0.0, k })?;
-        Some(dst)
+        let known = |v: Option<V>| v.map_or(Some([0.0; 4]), |v| self.value(v));
+        if let Some(v) = known(a).zip(known(b)).and_then(|(a, b)| shader_mean::fold(code, a, b, k)) {
+            return self.konst(v);
+        }
+        self.step(Op { code, dst: None, a, b, t: None, at: None, w: 0.0, k })
     }
 
     fn konst(&mut self, v: [f32; 4]) -> Option<V> {
-        let bits = v.map(f32::to_bits);
-        if let Some(r) = self.konsts.get(&bits) {
-            return Some(*r);
-        }
-        let r = self.out(CONST, None, None, v)?;
-        self.konsts.insert(bits, r);
+        let r = self.step(Op { code: CONST, dst: None, a: None, b: None, t: None, at: None, w: 0.0, k: v })?;
+        self.known.insert(r, v);
         Some(r)
     }
 
@@ -334,7 +479,11 @@ impl<'a> Compiler<'a> {
                 let r = self.given(src, output)?;
                 let want = n.input(key).map(|i| i.socket);
                 // A value is held in every channel, so it already reads as grey and as a height.
-                let luminance = match want.and_then(|want| shader_graph::conversion(gives, want)) {
+                let turned = want.and_then(|want| shader_graph::conversion(gives, want));
+                if turned == Some(Convert::Length) {
+                    return self.length(r);
+                }
+                let luminance = match turned {
                     Some(Convert::Luminance) => true,
                     Some(Convert::Height) => gives == Socket::Color,
                     _ => false,
@@ -345,23 +494,36 @@ impl<'a> Compiler<'a> {
                     Some(r)
                 }
             }
-            None => {
-                let d = n.input(key).map_or(0.0, |i| n.number(key, i.default));
-                self.konst([d; 4])
-            }
+            None => self.unplugged(n, key),
+        }
+    }
+
+    /// What a value is kept under, one node's place being another behind a picture.
+    fn name(&self, reference: &str) -> String {
+        if self.from_body {
+            format!("body {reference}")
+        } else {
+            reference.to_string()
         }
     }
 
     /// The value of output `key` of `n`.
     fn given(&mut self, n: &'a Node, key: &'static str) -> Option<V> {
-        if n.kind != "picture" || key == "color" {
+        let name = n.reference(key);
+        let single = matches!(n.kind.as_str(), "vectormath" | "switch" | "mapping" | "combine");
+        if name == n.id || single {
             return self.node(n);
         }
-        let name = n.reference(key);
+        let name = self.name(&name);
         if let Some(r) = self.done.get(&name) {
             return Some(*r);
         }
         let r = match key {
+            "random" if n.kind == "voronoi" => {
+                let metric = CELL_METRICS.iter().position(|o| *o == n.choice("metric")).unwrap_or(0) as f32;
+                self.cell_more(n, metric, false)?
+            }
+            _ if n.kind != "picture" => self.vector_output(n, key)?,
             "normal" => self.picture(n, true)?,
             "alpha" => {
                 let p = self.node(n)?;
@@ -377,17 +539,17 @@ impl<'a> Compiler<'a> {
     }
 
     fn picture(&mut self, n: &Node, bends: bool) -> Option<V> {
+        let at = self.place_of(n)?;
         let how = if n.choice("use") == "asColor" { Use::Color } else { Use::Data };
         let id = n.text("image").map_or(0, |hash| pictures::number(hash, how));
         let a = self.konst([picture_settings(n, bends), param(n, "blend"), param(n, "strength"), 0.0])?;
-        let dst = self.fresh();
         let k = [param(n, "width").max(0.01), param(n, "turn"), param(n, "offsetX"), param(n, "offsetY")];
-        self.emit(Op { code: PICTURE, dst: Some(dst), a: Some(a), b: None, t: None, w: id as f32, k })?;
-        Some(dst)
+        self.step(Op { code: PICTURE, dst: None, a: Some(a), b: None, t: None, at, w: id as f32, k })
     }
 
     fn node(&mut self, n: &'a Node) -> Option<V> {
-        if let Some(r) = self.done.get(&n.id) {
+        let name = self.name(&n.id);
+        if let Some(r) = self.done.get(&name) {
             return Some(*r);
         }
         // A stored graph may loop even though the editor refuses to link one.
@@ -397,7 +559,7 @@ impl<'a> Compiler<'a> {
         let r = self.node_ops(n);
         self.visiting.remove(&n.id);
         let r = r?;
-        self.done.insert(n.id.clone(), r);
+        self.done.insert(name, r);
         Some(r)
     }
 
@@ -407,33 +569,41 @@ impl<'a> Compiler<'a> {
             "noise" => {
                 let k = [param(n, "scale"), param(n, "detail"), param(n, "roughness"), param(n, "distortion")];
                 let lacunarity = param(n, "lacunarity");
+                let at = self.place_of(n)?;
                 let (dims, kind) = (n.choice("dims"), n.choice("kind"));
                 if dims == "3d" && kind == "fractal" && lacunarity == 2.0 {
-                    self.out(NOISE, None, None, k)?
+                    self.pattern(at, NOISE, None, None, k)?
                 } else {
                     let kind = NOISE_KINDS.iter().position(|o| *o == kind).unwrap_or(0) as f32;
                     let dims = NOISE_DIMS.iter().position(|o| *o == dims).unwrap_or(0) as f32;
                     let x = self.konst([lacunarity, param(n, "offset"), param(n, "gain"), kind + 8.0 * dims])?;
                     let w = if n.input("w").is_some() { Some(self.input(n, "w")?) } else { None };
-                    self.out(NOISE_KIND, Some(x), w, k)?
+                    self.pattern(at, NOISE_KIND, Some(x), w, k)?
                 }
             }
             "voronoi" => {
+                let at = self.place_of(n)?;
                 let metric = CELL_METRICS.iter().position(|o| *o == n.choice("metric")).unwrap_or(0) as f32;
                 let feature = CELL_FEATURES.iter().position(|o| *o == n.choice("feature")).unwrap_or(0) as f32;
-                if metric == 0.0 && feature == 0.0 {
-                    self.out(VORONOI, None, None, pat)?
+                if n.choice("feature") == "rounded" {
+                    self.cell_more(n, metric, true)?
+                } else if metric == 0.0 && feature == 0.0 {
+                    self.pattern(at, VORONOI, None, None, pat)?
                 } else {
-                    self.out(CELLS, None, None, [param(n, "scale"), metric, feature, 0.0])?
+                    self.pattern(at, CELLS, None, None, [param(n, "scale"), metric, feature, 0.0])?
                 }
             }
             "wave" => {
+                let at = self.place_of(n)?;
                 let profile = WAVE_PROFILES.iter().position(|o| *o == n.choice("profile")).unwrap_or(0) as f32;
-                self.out(WAVE, None, None, [pat[0], pat[1], param(n, "distortion"), profile])?
+                self.pattern(at, WAVE, None, None, [pat[0], pat[1], param(n, "distortion"), profile])?
             }
             "picture" => self.picture(n, false)?,
-            "scratches" => self.out(SCRATCHES, None, None, pat)?,
-            "brushed" => self.out(BRUSHED, None, None, pat)?,
+            "scratches" | "brushed" => {
+                let at = self.place_of(n)?;
+                let code = if n.kind == "brushed" { BRUSHED } else { SCRATCHES };
+                self.pattern(at, code, None, None, pat)?
+            }
             "fresnel" => self.out(FRESNEL, None, None, [param(n, "power").max(0.01), 0.0, 0.0, 0.0])?,
             "edge" => {
                 let side = EDGE_SIDES.iter().position(|o| *o == n.choice("side")).unwrap_or(0) as f32;
@@ -454,10 +624,21 @@ impl<'a> Compiler<'a> {
             }
             "colorramp" => {
                 let t = self.input(n, "t")?;
-                let stops = shader_graph::stops(n.text("stops"));
+                let text = n.text("stops");
+                let same = (t, text.unwrap_or_default().to_string());
+                if let Some(r) = self.ramps.get(&same) {
+                    return Some(*r);
+                }
+                let stops = shader_graph::stops(text);
                 let first = stops.first().map_or(0, |s| s.1);
+                if let Some([t, ..]) = self.value(t) {
+                    let colors: Vec<_> = stops.iter().map(|s| (s.0, look::linear(s.1, 1.0))).collect();
+                    return self.konst(shader_mean::ramp_at(&colors, t));
+                }
                 // Its own CONST, not a shared one, since the segments fold into it.
-                let r = self.out(CONST, None, None, look::linear(first, 1.0))?;
+                let r = self.fresh();
+                let k = look::linear(first, 1.0);
+                self.emit(Op { code: CONST, dst: Some(r), a: None, b: None, t: None, at: None, w: 0.0, k })?;
                 for w in stops.windows(2) {
                     let [cr, cg, cb, _] = look::linear(w[1].1, 1.0);
                     let op = Op {
@@ -466,92 +647,147 @@ impl<'a> Compiler<'a> {
                         a: Some(t),
                         b: None,
                         t: None,
+                        at: None,
                         w: w[0].0,
                         k: [cr, cg, cb, w[1].0],
                     };
                     self.emit(op)?;
                 }
+                self.ramps.insert(same, r);
                 r
             }
-            "math" => {
-                let (a, b) = (self.input(n, "a")?, self.input(n, "b")?);
-                let op = n.text("op").and_then(|o| MATH_OPS.iter().position(|m| *m == o)).unwrap_or(0);
-                self.out(MATH, Some(a), Some(b), [op as f32, 0.0, 0.0, 0.0])?
-            }
-            _ => return None,
+            "math" | "remap" | "blend" | "invert" | "huesat" | "brightness" | "gamma" | "curve" => self.tool_node(n)?,
+            _ => self.vector_output(n, n.outputs().first()?.0)?,
         })
     }
 
     fn mix(&mut self, t: V, a: V, b: V) -> Option<V> {
-        let dst = self.fresh();
-        self.emit(Op { code: MIX, dst: Some(dst), a: Some(a), b: Some(b), t: Some(t), w: 0.0, k: [0.0; 4] })?;
-        Some(dst)
+        if a == b {
+            return Some(a);
+        }
+        if let Some([t, ..]) = self.value(t) {
+            let t = t.clamp(0.0, 1.0);
+            if t <= 0.0 || t >= 1.0 {
+                return Some(if t <= 0.0 { a } else { b });
+            }
+            if let Some((a, b)) = self.value(a).zip(self.value(b)) {
+                return self.konst(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t));
+            }
+        }
+        self.step(Op { code: MIX, dst: None, a: Some(a), b: Some(b), t: Some(t), at: None, w: 0.0, k: [0.0; 4] })
     }
 
     fn sink(&mut self, op: f32, from: Sink<'a>, k: [f32; 4]) -> Option<()> {
-        let Sink::Input(n, key) = from;
-        let r = self.input(n, key)?;
-        self.emit(Op { code: op, dst: None, a: Some(r), b: None, t: None, w: 0.0, k })
+        let r = match from {
+            Sink::Input(n, key) => self.input(n, key)?,
+            Sink::Normal(p) => self.normal(p)?,
+            Sink::Color(n, key) => {
+                let (output, _) = self.fed(n, key)?;
+                self.given(self.source(n, key)?, output)?
+            }
+        };
+        self.sink_value(op, r, k)
+    }
+
+    fn sink_value(&mut self, op: f32, r: V, k: [f32; 4]) -> Option<()> {
+        self.emit(Op { code: op, dst: None, a: Some(r), b: None, t: None, at: None, w: 0.0, k })?;
+        self.full |= vectors::place_steps(self.live(), &self.turns).len() > MAX_OPS;
+        (!self.full).then_some(())
+    }
+
+    /// The steps something reads, in order: folded values leave their parts behind.
+    fn live(&self) -> Vec<&Op> {
+        let mut read = HashSet::new();
+        let mut out: Vec<&Op> = vec![];
+        for op in self.ops.iter().rev() {
+            if op.dst.is_none_or(|v| read.contains(&v)) {
+                read.extend(op.reads());
+                out.push(op);
+            }
+        }
+        out.reverse();
+        out
     }
 
     /// What the Material node's linked inputs and the output's older inputs take from the graph, each with the
     /// input it stands for; the linked inputs no sink takes go to `skipped`.
-    fn sinks(&self, skipped: &mut Vec<&'static str>) -> Vec<(&'static str, f32, Sink<'a>, [f32; 4])> {
+    fn sinks(&self, skipped: &mut Vec<&'static str>) -> Vec<Wanted<'a>> {
         let mut out = vec![];
         let Some(o) = self.g.node(&self.g.output).filter(|n| n.kind == OUTPUT) else { return out };
         if let Some(p) = self.source(o, "surface").filter(|p| p.kind == PRINCIPLED) {
-            for (key, op) in DRAWN {
-                if let Some(src) = self.source(p, key) {
-                    let clear =
-                        op == OUT_BASE && src.kind == "picture" && self.fed(p, key).is_some_and(|f| f.0 == "color");
-                    let k = [1.0, if clear { SEE_THROUGH } else { 0.0 }, 0.0, 0.0];
-                    out.push((key, op, Sink::Input(p, key), k));
-                }
-            }
-            match self.source(p, "normal") {
-                Some(b) if b.kind == "bump" => {
-                    let k = [param(b, "strength"), param(b, "distance"), 0.0, 0.0];
-                    out.push(("normal", OUT_HEIGHT, Sink::Input(b, "height"), k));
-                }
-                Some(src) if src.kind == "picture" && self.fed(p, "normal").is_some_and(|f| f.1 == Socket::Vector) => {
-                    out.push(("normal", OUT_NORMAL, Sink::Input(p, "normal"), [1.0, 0.0, 0.0, 0.0]));
-                }
-                Some(_) if self.fed(p, "normal").is_some_and(|f| matches!(f.1, Socket::Float | Socket::Color)) => {
-                    let k = [param_default("bump", "strength"), param_default("bump", "distance"), 0.0, 0.0];
-                    out.push(("normal", OUT_HEIGHT, Sink::Input(p, "normal"), k));
-                }
-                Some(_) => skipped.push("normal"),
-                None => {}
-            }
-            skipped.extend(UNDRAWN.into_iter().filter(|key| self.source(p, key).is_some()));
+            out = self.material_sinks(p, skipped);
         }
-        for (key, amount, op) in [
-            ("color", "colorAmount", OUT_BASE),
-            ("roughness", "roughAmount", OUT_ROUGH),
-            ("bump", "bumpAmount", OUT_HEIGHT),
-        ] {
-            if self.source(o, key).is_none() {
-                continue;
+        out.extend(self.older_sinks([Some(o); 3]));
+        out
+    }
+
+    fn older_sinks(&self, older: Older<'a>) -> Vec<Wanted<'a>> {
+        let fed = OLDER.iter().zip(older).filter_map(|((key, amount, op, _), o)| {
+            let o = o.filter(|o| self.source(o, key).is_some())?;
+            Some((*key, *op, Sink::Input(o, key), [older_amount(o, amount), 1.0, 0.0, 0.0]))
+        });
+        fed.collect()
+    }
+
+    /// What the Material node `p` takes from the graph.
+    fn material_sinks(&self, p: &'a Node, skipped: &mut Vec<&'static str>) -> Vec<Wanted<'a>> {
+        let mut out = vec![];
+        for (key, op) in DRAWN {
+            if let Some(src) = self.source(p, key) {
+                let clear = op == OUT_BASE && src.kind == "picture" && self.fed(p, key).is_some_and(|f| f.0 == "color");
+                let k = [1.0, if clear { SEE_THROUGH } else { 0.0 }, 0.0, 0.0];
+                out.push((key, op, Sink::Input(p, key), k));
             }
-            let a = o.number(amount, 0.5).clamp(0.0, 1.0);
-            out.push((key, op, Sink::Input(o, key), [a, 1.0, 0.0, 0.0]));
+        }
+        match self.source(p, "normal") {
+            Some(b) if b.kind == "bump" => {
+                let k = [param(b, "strength"), param(b, "distance"), 0.0, 0.0];
+                out.push(("normal", OUT_HEIGHT, Sink::Input(b, "height"), k));
+            }
+            Some(_) if self.fed(p, "normal").is_some_and(|f| f.1 == Socket::Vector) => {
+                out.push(("normal", OUT_NORMAL, Sink::Normal(p), [1.0, 0.0, 0.0, 0.0]));
+            }
+            Some(_) if self.fed(p, "normal").is_some_and(|f| matches!(f.1, Socket::Float | Socket::Color)) => {
+                let k = [param_default("bump", "strength"), param_default("bump", "distance"), 0.0, 0.0];
+                out.push(("normal", OUT_HEIGHT, Sink::Input(p, "normal"), k));
+            }
+            Some(_) => skipped.push("normal"),
+            None => {}
+        }
+        let inputs = p.spec().map(|s| s.inputs).unwrap_or_default();
+        skipped.extend(inputs.iter().map(|i| i.key).filter(|k| !drawn(k) && self.source(p, k).is_some()));
+        for s in PARAMS {
+            let Some(src) = self.source(p, s.key) else { continue };
+            let k = [s.slot as f32, s.range.0, s.range.1, s.times];
+            // A color drives the light itself, its hue and its strength, a value the strength of the base color.
+            let glows = s.key == "emission" && self.fed(p, s.key).is_some_and(|f| f.1 == Socket::Color);
+            if glows && src.spec().is_some() {
+                let k = [shader_mean::GLOW as f32, k[1], k[2], k[3]];
+                out.push((s.key, OUT_PARAM, Sink::Color(p, s.key), k));
+            } else {
+                out.push((s.key, OUT_PARAM, Sink::Input(p, s.key), k));
+            }
         }
         out
     }
 
     /// The ops with registers given out, each freed after its last read; None when more are live at once than fit.
     fn allocate(&self) -> Option<Program> {
+        let ops = vectors::place_steps(self.live(), &self.turns);
+        if ops.len() > MAX_OPS {
+            return None;
+        }
         let mut last = HashMap::new();
-        for (i, op) in self.ops.iter().enumerate() {
+        for (i, op) in ops.iter().enumerate() {
             for v in op.reads().chain(op.dst) {
                 last.insert(v, i);
             }
         }
         let mut free: Vec<usize> = (0..SCRATCH).rev().collect();
         let mut held: HashMap<V, usize> = HashMap::new();
-        let mut p = Program::default();
-        p.0[0][0] = self.ops.len() as f32;
-        for (i, op) in self.ops.iter().enumerate() {
+        let mut p = vec![[0.0f32; 4]; 1 + 2 * ops.len()];
+        p[0][0] = ops.len() as f32;
+        for (i, op) in ops.iter().enumerate() {
             let reg = |v: Option<V>| v.and_then(|v| held.get(&v)).map_or(0.0, |r| *r as f32);
             let (a, b, t) = (reg(op.a), reg(op.b), reg(op.t));
             // The interpreter reads every operand before it writes, so what dies here frees its register for dst.
@@ -576,20 +812,27 @@ impl<'a> Compiler<'a> {
                 free.extend(held.remove(&v));
             }
             let mut k = op.k;
-            if op.code == MIX {
+            if op.t.is_some() {
                 k[0] = t;
             }
-            p.0[1 + 2 * i] = [op.code, dst as f32, a, b];
-            if op.code == SEGMENT || op.code == PICTURE {
-                p.0[1 + 2 * i][3] = op.w;
+            p[1 + 2 * i] = [op.code, dst as f32, a, b];
+            if [SEGMENT, PICTURE, tools::CURVE].contains(&op.code) {
+                p[1 + 2 * i][3] = op.w;
             }
-            p.0[2 + 2 * i] = k;
+            p[2 + 2 * i] = k;
         }
-        (self.ops.iter().any(|op| (OUT_BASE..EDGE).contains(&op.code))).then_some(p)
+        ops.iter().any(|op| (OUT_BASE..=OUT_PARAM).contains(&op.code)).then(|| {
+            let driven = shader_mean::driven(&p);
+            Program(p.into(), driven)
+        })
     }
 }
 
 #[derive(Clone, Copy)]
 enum Sink<'a> {
     Input(&'a Node, &'static str),
+    /// What bends the Material node's surface, see [`Compiler::normal`].
+    Normal(&'a Node),
+    /// A color source as it is, into an input that reads a value as well.
+    Color(&'a Node, &'static str),
 }

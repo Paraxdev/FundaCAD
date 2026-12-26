@@ -716,7 +716,7 @@
      "nodes": [
       {
        "id": "a",
-       "type": "marble"
+       "type": "granite"
       },
       {
        "type": "noise"
@@ -783,7 +783,7 @@
      "nodes": [
       {
        "id": "o",
-       "type": "marble"
+       "type": "granite"
       }
      ],
      "output": "o"

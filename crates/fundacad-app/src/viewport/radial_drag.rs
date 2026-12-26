@@ -219,7 +219,7 @@ impl Viewport {
         let RoundFrame { fit, base, .. } = g.frame;
         let limit = ed::drag_limit(Some(f64::from(self.radius) * 2.0));
         let delta = (g.delta + now - g.from).min(limit);
-        let delta = rf::snap_size(base, delta, ed::snap_step(self.mm_per_px(g.anchor), fine), fit.full);
+        let delta = rf::follow_size(base, g.delta, delta, self.mm_per_px(g.anchor), fine, fit.full);
         let distance = (rf::radial_resize(base, delta, fit.solid_inside).distance * 1e6).round() / 1e6;
         let Some(g) = self.radial.grab.as_mut().filter(|g| g.last != distance) else { return true };
         g.last = distance;
@@ -234,6 +234,7 @@ impl Viewport {
         if self.radial.grab.take().is_none() {
             return false;
         }
+        self.depth_let_go(cx);
         cx.notify();
         true
     }

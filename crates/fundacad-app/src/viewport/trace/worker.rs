@@ -10,6 +10,7 @@ use super::feed;
 use super::prefs::{TracePrefs, TracerPref};
 use super::start::{self, Fail, Made, Make, Start, Step};
 use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
+use super::ways::{self, Bad, Card, Failed, Verdict, Ways};
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
 use crate::viewport::scene::Body;
@@ -210,12 +211,28 @@ pub(crate) fn create(limit: Duration) -> Result<Tracer, Refusal> {
     })?
 }
 
+static FAILED: Failed = Failed::new();
+
+fn avoid_rays(key: &str) -> bool {
+    ways::avoids_rays(&FAILED, crate::settings::user_dir(), &super::checked::full_key(key))
+}
+
+impl Card for Tracer {
+    fn uses_rays(&self) -> bool {
+        self.path() == fundacad_tracer::Path::RayQuery
+    }
+
+    fn key(&self) -> String {
+        super::checked::key(self)
+    }
+}
+
 fn make(cpu: bool) -> Result<Tracer, Refusal> {
     let mode = std::env::var("FUNDACAD_TRACER").unwrap_or_default();
     if mode == "off" {
         return Err(Refusal::Device("the native tracer is off (FUNDACAD_TRACER=off)".into()));
     }
-    Tracer::new(TracerOptions { software: mode == "software", cpu, ..Default::default() })
+    Tracer::new(TracerOptions { software: mode == "software", cpu, avoid_rays: Some(avoid_rays), ..Default::default() })
 }
 
 /// An attempt of `Start`. WARP compiles the kernels for minutes at their first dispatch, so a software tracer comes
@@ -225,31 +242,55 @@ fn make_ready(cpu: bool) -> Result<Tracer, Fail> {
     if t.on_cpu() {
         log::info!("tracer: the kernels compile on {}", t.adapter());
         warm(&mut t)?;
-        self_check(&mut t).map_err(|why| Fail::Refused(Refusal::SelfCheck(why)))?;
+        self_check(&mut t).map_err(cpu_failed)?;
     }
     Ok(t)
 }
 
+/// A check that never got to a picture says nothing about the drawing, so it can be tried again.
+fn cpu_failed(bad: Bad) -> Fail {
+    match bad {
+        Bad::Drew(why) => Fail::Refused(Refusal::SelfCheck(why)),
+        Bad::Stopped(why) => Fail::WarmUp(why),
+    }
+}
+
+fn gpu_failed(bad: Bad) -> Fail {
+    Fail::Refused(match bad {
+        Bad::Drew(why) => Refusal::SelfCheck(why),
+        Bad::Stopped(why) => Refusal::Device(why),
+    })
+}
+
 fn warm(t: &mut Tracer) -> Result<(), Fail> {
-    let took = t.warm_up(CPU_WARM_LIMIT).map_err(|e| {
-        let minutes = CPU_WARM_LIMIT.as_secs() / 60;
-        Fail::WarmUp(format!("the software adapter did not compile the kernels within {minutes} minutes, {e}"))
-    })?;
+    let started = Instant::now();
+    let took = t.warm_up(CPU_WARM_LIMIT).map_err(|e| Fail::WarmUp(not_warm(&e, started.elapsed(), CPU_WARM_LIMIT)))?;
     log::info!("tracer: the software adapter compiled its kernels in {:.0} s", took.as_secs_f64());
     Ok(())
 }
 
+/// Why the kernels are not ready: the wait ran out, or the adapter failed with `e` before that.
+fn not_warm(e: &str, took: Duration, limit: Duration) -> String {
+    if took >= limit {
+        format!("the software adapter did not compile the kernels within {} minutes", limit.as_secs() / 60)
+    } else {
+        format!("the software adapter could not compile the kernels, {e}")
+    }
+}
+
 /// Traced on `t` itself, which needs no second device. A software tracer's pass is remembered for its adapter,
 /// driver, kernels and this build.
-fn self_check(t: &mut Tracer) -> Result<(), String> {
+fn self_check(t: &mut Tracer) -> Result<(), Bad> {
     let remembered = t.on_cpu().then(|| super::checked::key(t));
     if remembered.as_deref().is_some_and(super::checked::passed) {
         log::info!("tracer: the self check passed before on {}", t.adapter());
         return Ok(());
     }
-    let c = t.self_check_here()?;
+    let c = t.self_check_here().map_err(Bad::Stopped)?;
     if !c.passed {
-        return Err(format!("the self check drew {:.1} off where {:.1} is allowed", c.diff, c.threshold));
+        log::warn!("tracer: self check on {} ({:?}) drew {}", t.adapter(), t.path(), c.report());
+        let why = format!("the self check drew {:.1} off where {:.1} is allowed", c.diff, c.threshold);
+        return Err(Bad::Drew(why));
     }
     if let Some(key) = &remembered {
         super::checked::remember(key);
@@ -285,6 +326,8 @@ struct Loop {
     off_since: Option<Instant>,
     trace_since: Option<Instant>,
     checked: bool,
+    ways: Ways,
+    check: fn(&mut Tracer) -> Result<(), Bad>,
     /// `tracer` or `spare` came ready from the software adapter, its self check passed.
     from_cpu: bool,
     start: Start<Tracer>,
@@ -438,6 +481,8 @@ impl Loop {
             off_since: None,
             trace_since: None,
             checked: false,
+            ways: Ways::new(&FAILED, crate::settings::user_dir()),
+            check: self_check,
             from_cpu: false,
             start: Start::new(make, start::Limits { late: LATE_AFTER, stand_in: STAND_IN_AFTER }),
             quiet: true,
@@ -622,11 +667,19 @@ impl Loop {
     fn made(&mut self, mut t: Tracer, made: Made) {
         if self.tracer.is_some() || self.spare.is_some() {
             // The stand in goes only once the GPU draws right.
-            if let Err(why) = self_check(&mut t) {
-                log::warn!("tracer: self check failed on the GPU, {why}, staying on the CPU");
-                self.gpu_fails += 1;
-                self.use_cpu = true;
-                return;
+            match self.ways.judge(&mut t, self.check) {
+                Verdict::Good => {}
+                Verdict::Again(why) => {
+                    log::warn!("tracer: {why} with the GPU's ray queries, trying the own BVH on it");
+                    drop(t);
+                    return self.start.begin_behind(Instant::now());
+                }
+                Verdict::Bad(bad) => {
+                    log::warn!("tracer: self check failed on the GPU, {}, staying on the CPU", bad.text());
+                    self.gpu_fails += 1;
+                    self.use_cpu = true;
+                    return;
+                }
             }
             self.checked = true;
         }
@@ -930,9 +983,17 @@ impl Loop {
             return false;
         };
         if !self.from_cpu && !self.checked {
-            if let Err(why) = self_check(&mut t) {
-                self.failed_check(why);
-                return false;
+            match self.ways.judge(&mut t, self.check) {
+                Verdict::Good => {}
+                Verdict::Again(why) => {
+                    log::warn!("tracer: {why} with the GPU's ray queries, trying the own BVH on it");
+                    self.start.begin(self.pref);
+                    return false;
+                }
+                Verdict::Bad(bad) => {
+                    self.failed_check(bad);
+                    return false;
+                }
             }
             self.checked = true;
         }
@@ -964,8 +1025,8 @@ impl Loop {
     }
 
     /// Under Auto a GPU that fails its self check gives way to the CPU.
-    fn failed_check(&mut self, why: String) {
-        let f = Fail::Refused(Refusal::SelfCheck(why));
+    fn failed_check(&mut self, bad: Bad) {
+        let f = gpu_failed(bad);
         if self.pref != TracerPref::Auto {
             return self.refuse(f);
         }

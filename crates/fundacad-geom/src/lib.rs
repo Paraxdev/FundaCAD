@@ -37,5 +37,18 @@ pub fn engine_writes() -> Vec<std::path::PathBuf> {
     vec![import::blobstore::default_root(), cache::store::default_root(), std::env::temp_dir()]
 }
 
+/// The folder the default stores live under.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn home_dir() -> std::path::PathBuf {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default().into()
+}
+
+/// An Android app has no HOME and a shell's is the read only root, so the app's own TMPDIR stands in.
+#[cfg(target_os = "android")]
+pub(crate) fn home_dir() -> std::path::PathBuf {
+    let home = std::env::var_os("HOME").filter(|h| !h.is_empty() && h != "/");
+    home.map_or_else(std::env::temp_dir, Into::into)
+}
+
 /// Build time constant from the `occt-sys` crate, the number to quote in a geometry bug report.
 pub const OCCT_VERSION: &str = "7.8.1";

@@ -134,7 +134,7 @@ pub const KNOWN_KEYS: [&str; 36] = [
 
 pub const SURFACE_KINDS: [&str; 5] = ["noise", "scratches", "brushed", "voronoi", "wave"];
 
-pub const NODE_TYPES: [&str; 18] = [
+pub const NODE_TYPES: [&str; 44] = [
     "noise",
     "scratches",
     "brushed",
@@ -145,6 +145,13 @@ pub const NODE_TYPES: [&str; 18] = [
     "colorramp",
     "mix",
     "math",
+    "remap",
+    "blend",
+    "invert",
+    "huesat",
+    "brightness",
+    "gamma",
+    "curve",
     "output",
     "principled",
     "rgb",
@@ -153,6 +160,25 @@ pub const NODE_TYPES: [&str; 18] = [
     "edge",
     "occlusion",
     "picture",
+    "mixmaterials",
+    "librarymaterial",
+    "position",
+    "direction",
+    "mapping",
+    "split",
+    "combine",
+    "vectormath",
+    "switch",
+    "brick",
+    "tiles",
+    "checker",
+    "dots",
+    "fade",
+    "wood",
+    "marble",
+    "whitenoise",
+    "flakes",
+    "bodyrandom",
 ];
 
 /// JavaScript's String.prototype.trim set, which differs from char::is_whitespace on U+0085 and U+FEFF.

@@ -118,9 +118,8 @@ impl Viewport {
         let depth = f.get("distance").and_then(Value::as_f64).unwrap_or(0.0) as f32;
         let (from, mut depth) = follow_depth(self.gizmo.follow_from, depth, reach);
         self.gizmo.follow_from = Some(from);
-        // pressPullTool.ts snaps its moves to the step, each new depth rebuilds the body.
         if kind == Kind::OffsetFace {
-            depth = super::snap(f64::from(depth), super::feel::move_step(wpp, false)) as f32;
+            depth = crate::edgedrag::follow::follow(f64::from(depth), f64::NAN, f64::from(wpp), false) as f32;
         }
         let next = followed(&f, depth);
         let revision = self.gizmo_apply(&next, cx);

@@ -80,6 +80,11 @@ Set FUNDACAD_ALLOW_WINDOWS_GNU=1 to build it anyway.
         println!("cargo:rustc-link-lib=dylib=advapi32");
     }
 
+    // OCCT writes its messages to the system log there.
+    if target.contains("android") {
+        println!("cargo:rustc-link-lib=dylib=log");
+    }
+
     // Every bridge file in src/, so a new bridge needs no edit here. A build
     // script binary shared between checkouts then builds whichever set of
     // bridges the checkout it runs in has.

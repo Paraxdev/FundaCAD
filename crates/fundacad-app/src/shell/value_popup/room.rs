@@ -220,6 +220,12 @@ pub fn fit(at: Point<Pixels>, beside: Option<(f32, f32, f32)>, margin: f32) -> (
     (Point { x: px(s.x), y: px(s.y) }, s.cap)
 }
 
+/// The top right corner of a popup at the top of `view`, about centred there.
+pub fn dock(view: Bounds<Pixels>, margin: f32) -> Point<Pixels> {
+    let x = (view.center().x + px(130.)).min(view.right() - px(margin));
+    Point { x, y: view.top() + px(margin) }
+}
+
 /// A box to keep a following popup clear of, as left, top, right and bottom.
 pub type Rect = (f32, f32, f32, f32);
 

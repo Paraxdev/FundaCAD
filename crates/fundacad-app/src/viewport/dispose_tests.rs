@@ -57,8 +57,10 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.nav = Some(navigate::NavDrag::new(Nav::Orbit, at, MouseButton::Right));
     v.cube_pick = Some(view_override::CubePick { side: "top", missed: true });
     v.repick = true;
+    v.touched = Some(at);
     v.material_aim = Some((0, 3));
     v.free_picks.insert("w".into(), "h".into());
+    v.round_now = Some(round_now::RoundNow::blank("f1"));
     v.move_preview = Some(move_preview::MovePreview {
         feature: "m1".into(),
         bodies: vec!["old".into()],
@@ -92,7 +94,15 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     });
     v.highlight = Some(("old".into(), 2));
     v.sketch = crate::sketch::Editor::open(&sketched(), "sketch1");
-    assert!(v.sketch.is_some());
+    let e = v.sketch.as_mut().unwrap();
+    e.set_tool(crate::sketch::Tool::Circle);
+    for (n, at) in [(1.5, 4.0), (8.0, -3.0)].into_iter().enumerate() {
+        e.hover(at.into(), 100.0);
+        if n == 0 {
+            e.click_with(at.into(), 100.0, false);
+        }
+    }
+    v.dropped = v.sketch.as_ref().and_then(|e| e.half()).map(|half| (half, sketched()));
     v.sketch_ui.picking = true;
     v.sketch_ui.armed = Some(crate::sketch::Tool::Line);
     v.sketch_project.filter = crate::sketch::project::Filter::default();
@@ -124,7 +134,6 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.push = Some(Push {
         good: 0.0,
         why: None,
-        merged: false,
         grip: grip.clone(),
         body: "old".into(),
         axis: normal,
@@ -154,6 +163,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
         flipped: false,
         at: point,
     });
+    v.edge_len.use_some();
     v.picking.selection.picks = vec![crate::selection::Pick::Sketch { feature: "sketch1".into() }];
     v._wake = Some(cx.spawn(async |_, _| {}));
     v._demo = Some(cx.spawn(async |_, _| {}));
@@ -172,6 +182,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         fitted: _,
         flat_pending,
         pre_sketch,
+        dropped,
         sketch_navigated,
         unsettled,
         nav,
@@ -182,10 +193,13 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         material_aim,
         material_told: _,
         push,
+        next_pull,
         free_picks,
         move_preview,
+        round_now,
         reach,
         chip,
+        edge_len,
         ambient,
         issues,
         undo,
@@ -236,6 +250,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         carry,
         carry_on,
         right: _,
+        touched,
         _wake: _,
         _demo,
         _refused,
@@ -247,6 +262,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("select_fade", select_fade.t != 1.0),
         ("flat_pending", *flat_pending),
         ("pre_sketch", pre_sketch.is_some()),
+        ("dropped", dropped.is_some()),
         ("sketch_navigated", *sketch_navigated),
         ("unsettled", *unsettled),
         ("nav", nav.is_some()),
@@ -255,10 +271,13 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("repick", *repick),
         ("material_aim", material_aim.is_some()),
         ("push", push.is_some()),
+        ("next_pull", next_pull.is_some()),
         ("free_picks", !free_picks.is_empty()),
         ("move_preview", move_preview.is_some()),
+        ("round_now", round_now.is_some()),
         ("reach", reach.is_some()),
         ("chip", chip.is_some()),
+        ("edge_len", edge_len.used()),
         ("ambient", ambient.computed != 0),
         ("issues", !issues.is_empty()),
         ("undo", undo.open_key().is_some()),
@@ -295,6 +314,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("blend_ask", blend_ask.is_some()),
         ("carry", carry.landing.is_some()),
         ("carry_on", carry_on.is_some()),
+        ("touched", touched.is_some()),
         ("demo", _demo.is_some()),
         ("refused", _refused.is_some()),
         ("said_timer", _said.is_some()),
@@ -326,6 +346,7 @@ fn a_second_document_finds_nothing_of_the_first() {
             use_all(v, cx);
             let private = [
                 "sketch_navigated",
+                "next_pull",
                 "reach",
                 "blend_fit",
                 "light_drag",

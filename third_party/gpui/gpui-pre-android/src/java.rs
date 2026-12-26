@@ -1,0 +1,137 @@
+//! The way into `GpuiActivity` and back. Java calls from the UI thread, so what it says waits in a queue for the loop.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use android_activity::{AndroidApp, AndroidAppWaker};
+use jni::{
+    Env, EnvUnowned, JavaVM,
+    errors::{Error, LogErrorAndDefault},
+    jni_sig, jni_str,
+    objects::{JClass, JObject, JString},
+    sys::jint,
+};
+
+use crate::text::Edit;
+
+pub(crate) enum News {
+    Text(Edit),
+    /// The height the on screen keyboard covers, in physical pixels.
+    Keyboard(i32),
+    Files(i32, Vec<PathBuf>),
+}
+
+static INBOX: Mutex<Vec<News>> = Mutex::new(Vec::new());
+static WAKER: Mutex<Option<AndroidAppWaker>> = Mutex::new(None);
+
+pub(crate) fn wake_with(waker: AndroidAppWaker) {
+    *WAKER.lock().unwrap_or_else(|e| e.into_inner()) = Some(waker);
+}
+
+pub(crate) fn news() -> Vec<News> {
+    std::mem::take(&mut *INBOX.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+fn tell(news: News) {
+    INBOX.lock().unwrap_or_else(|e| e.into_inner()).push(news);
+    if let Some(waker) = &*WAKER.lock().unwrap_or_else(|e| e.into_inner()) {
+        waker.wake();
+    }
+}
+
+fn string(env: &mut EnvUnowned<'_>, text: JString<'_>) -> Option<String> {
+    env.with_env(|env| -> Result<_, Error> {
+        if text.is_null() { Ok(None) } else { text.try_to_string(env).map(Some) }
+    })
+    .resolve::<LogErrorAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onText<'a>(
+    mut env: EnvUnowned<'a>,
+    _class: JClass<'a>,
+    kind: jint,
+    text: JString<'a>,
+    before: jint,
+    after: jint,
+) {
+    let text = string(&mut env, text).unwrap_or_default();
+    let count = |n: jint| n.clamp(0, 1000) as usize;
+    tell(News::Text(match kind {
+        0 => Edit::Commit(text),
+        1 => Edit::Compose(text),
+        2 => Edit::Settle,
+        _ => Edit::Delete { before: count(before), after: count(after) },
+    }));
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onKeyboard<'a>(
+    _env: EnvUnowned<'a>,
+    _class: JClass<'a>,
+    bottom: jint,
+) {
+    tell(News::Keyboard(bottom.max(0)));
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onFiles<'a>(
+    mut env: EnvUnowned<'a>,
+    _class: JClass<'a>,
+    request: jint,
+    paths: JString<'a>,
+) {
+    let paths = string(&mut env, paths).unwrap_or_default();
+    tell(News::Files(request, paths.lines().map(PathBuf::from).collect()));
+}
+
+/// Runs `body` with the activity. A failure is logged as `what`, a Java exception with it.
+pub(crate) fn with_activity<T>(
+    app: &AndroidApp,
+    what: &str,
+    body: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> Result<T, Error>,
+) -> Option<T> {
+    let result = JavaVM::singleton().and_then(|vm| {
+        vm.attach_current_thread(|env| -> Result<T, Error> {
+            let raw = app.activity_as_ptr() as jni::sys::jobject;
+            // SAFETY: a global reference of android-activity that lives as long as `app`, and `Cast` never deletes it.
+            let activity = unsafe { env.as_cast_raw::<JObject>(&raw)? };
+            body(env, &activity)
+        })
+    });
+    result.map_err(|e| log::warn!("{what} failed: {e}")).ok()
+}
+
+/// Calls a method of `GpuiActivity` that takes one text and returns nothing.
+pub(crate) fn call_with_text(app: &AndroidApp, method: &'static jni::strings::JNIStr, text: &str) {
+    with_activity(app, "calling the activity", |env, activity| {
+        let text = env.new_string(text)?;
+        env.call_method(activity, method, jni_sig!((text: "java.lang.String") -> void), &[(&text).into()])?;
+        Ok(())
+    });
+}
+
+pub(crate) fn show_keyboard(app: &AndroidApp, shown: bool) {
+    let method = if shown { jni_str!("showKeyboard") } else { jni_str!("hideKeyboard") };
+    with_activity(app, "asking for the keyboard", |env, activity| {
+        env.call_method(activity, method, jni_sig!(() -> void), &[])?;
+        Ok(())
+    });
+}
+
+/// Where the installer unpacked the app's native files, the only place it may run a program from.
+pub fn native_library_dir(app: &AndroidApp) -> Option<PathBuf> {
+    with_activity(app, "finding the native folder", |env, activity| {
+        let info = env
+            .call_method(
+                activity,
+                jni_str!("getApplicationInfo"),
+                jni_sig!(() -> "android.content.pm.ApplicationInfo"),
+                &[],
+            )?
+            .l()?;
+        let dir = env.get_field(&info, jni_str!("nativeLibraryDir"), jni_sig!("java.lang.String"))?.l()?;
+        env.cast_local::<JString>(dir)?.try_to_string(env)
+    })
+    .map(PathBuf::from)
+}

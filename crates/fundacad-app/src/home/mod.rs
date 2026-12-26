@@ -915,9 +915,12 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
                 });
         reach::reached(("home-nav-folder", i), row)
     });
-    let add_row = nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false)
-        .on_click(|_, window, cx| add_folder(window, cx));
-    let add_row = reach::reached("home-nav-add", add_row);
+    // Android gives an app single files, never a folder.
+    let add_row = (!cfg!(target_os = "android")).then(|| {
+        let row = nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false)
+            .on_click(|_, window, cx| add_folder(window, cx));
+        reach::reached("home-nav-add", row)
+    });
     solid_card(t)
         .bg(t.float_bg_solid)
         .w(px(SIDE_W))
@@ -950,7 +953,7 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
                 .child(recent_row)
                 .child(nav_heading(t, "home.nav.folders").mt(px(S_3)))
                 .children(folder_rows)
-                .child(add_row),
+                .children(add_row),
         )
 }
 

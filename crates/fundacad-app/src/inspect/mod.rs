@@ -20,11 +20,16 @@ pub type Row = (String, String);
 
 /// A number as the readouts print it, three decimals at most and no trailing zeros, FundaCAD 1's spellRounded.
 pub fn spell(v: f64) -> String {
+    spell_to(v, 3)
+}
+
+/// As [`spell`] with up to `places` decimals.
+pub fn spell_to(v: f64, places: usize) -> String {
     if !v.is_finite() {
         return "?".into();
     }
-    let s = format!("{v:.3}");
-    let s = s.trim_end_matches('0').trim_end_matches('.');
+    let s = format!("{v:.places$}");
+    let s = if places > 0 { s.trim_end_matches('0').trim_end_matches('.') } else { &s };
     if s == "-0" { "0" } else { s }.to_string()
 }
 
