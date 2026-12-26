@@ -1,5 +1,8 @@
 use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
+use fundacad_isolated_test::isolated_test as test;
 use fundacad_protocol::JobResult;
 use serde_json::{json, Map, Value};
 
@@ -118,6 +121,49 @@ fn a_search_of_its_own_finds_what_a_full_build_says() {
     assert_eq!(found["refusal"]["message"], error(&whole)["message"]);
     assert_eq!(fit(&mut cache, &doc("own-search", "chamfer", 2.0, 2.0), "own-search", &NoWatch), Map::new());
     assert_eq!(fit(&mut cache, &raw, "gone", &NoWatch), Map::new());
+}
+
+/// Counts the signs of life a build gives.
+struct Beating(Arc<AtomicUsize>);
+
+impl Watch for Beating {
+    fn heartbeat(&self) -> Option<crate::heartbeat::Beat> {
+        let n = self.0.clone();
+        Some(Arc::new(move || {
+            n.fetch_add(1, Ordering::Relaxed);
+        }))
+    }
+}
+
+#[test]
+fn a_search_shows_life_at_every_feature_it_replays() {
+    let beats = |id: &str, boxes: usize| {
+        let mut raw = doc(id, "chamfer", 5.0, 2.0);
+        let list = raw["features"].as_array_mut().unwrap();
+        for i in 0..boxes {
+            let b = json!({"id": format!("b{i}"), "type": "box", "width": 2, "depth": 3, "height": 4, "x": 90 + 7 * i});
+            list.insert(2, b);
+        }
+        let n = Arc::new(AtomicUsize::new(0));
+        let found = fit(&mut RebuildCache::new(None), &raw, id, &Beating(n.clone()));
+        assert!(found.contains_key("refusal"), "{found:?}");
+        n.load(Ordering::Relaxed)
+    };
+    let (few, many) = (beats("beats-few", 0), beats("beats-many", 40));
+    assert!(many >= few + 40, "{few} beats, {many} with 40 more features");
+}
+
+#[test]
+fn a_cache_reset_tries_a_refused_blend_again() {
+    let id = "reset-held";
+    let raw = doc(id, "chamfer", 5.0, 2.0);
+    let mut cache = RebuildCache::new(None);
+    for drop_all in [RebuildCache::reset, |c: &mut RebuildCache| c.purge(&doc("reset-held", "chamfer", 5.0, 2.0))] {
+        build(&mut cache, &raw, &NoWatch);
+        assert!(super::HELD.lock().unwrap().iter().any(|h| h.key.contains(id)));
+        drop_all(&mut cache);
+        assert!(!super::HELD.lock().unwrap().iter().any(|h| h.key.contains(id)));
+    }
 }
 
 #[test]

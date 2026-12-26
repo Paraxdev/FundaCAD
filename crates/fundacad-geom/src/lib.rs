@@ -52,3 +52,7 @@ pub(crate) fn home_dir() -> std::path::PathBuf {
 
 /// Build time constant from the `occt-sys` crate, the number to quote in a geometry bug report.
 pub const OCCT_VERSION: &str = "7.8.1";
+
+#[cfg(test)]
+#[path = "../tests/support/isolated.rs"]
+mod isolated;

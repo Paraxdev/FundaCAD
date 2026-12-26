@@ -67,6 +67,13 @@ pub(super) struct Held {
     diagnostics: Vec<Value>,
 }
 
+/// The next build tries every held blend again.
+pub(crate) fn forget() {
+    if let Ok(mut v) = HELD.lock() {
+        v.clear();
+    }
+}
+
 /// Runs one blend feature, or refuses it as the last full build did when `key` and the bodies it blends are the same.
 pub(super) fn held(
     ctx: &mut Ctx,

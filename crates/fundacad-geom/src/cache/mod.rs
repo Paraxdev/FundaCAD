@@ -106,6 +106,13 @@ impl Tap for CacheTap<'_> {
 struct Searching<'a>(&'a dyn Watch);
 
 impl Watch for Searching<'_> {
+    /// The replay's place in the timeline is not the build's, so it only shows as a sign of life.
+    fn feature_started(&self, _index: usize) {
+        if let Some(beat) = self.0.heartbeat() {
+            beat();
+        }
+    }
+
     fn cancelled(&self) -> bool {
         self.0.cancelled()
     }
@@ -180,6 +187,7 @@ impl RebuildCache {
         self.disk_from = None;
         self.payloads.clear();
         self.brep_sigs.clear();
+        crate::features::blend::refusal::forget();
     }
 
     /// No document is open any more: the snapshots and payloads it held go, the disk checkpoints stay for a reopen.

@@ -120,7 +120,7 @@ fn l_plate_said(fid: &str, height: f64, distance: f64) -> Option<String> {
     built.errors.first().map(|e| e.message.clone())
 }
 
-#[test]
+#[fundacad_isolated_test::isolated_test]
 fn a_rebuild_of_an_unchanged_refused_chamfer_offers_what_its_last_search_found() {
     let fid = "offer-memo";
     assert_eq!(l_plate_chamfer(fid, 10.0, 5.0), Some(4.99));
