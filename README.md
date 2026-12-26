@@ -17,7 +17,7 @@ turn it into a solid and export a file for your slicer. Windows, macOS and Linux
 </p>
 
 <p align="center">
-  <img src="assets/readme/ui-overview.png" width="1000" alt="FundaCAD main window with an exploded planetary gearbox, the Items card, the tool rail and the History">
+  <img src="assets/readme/ui-overview.png" width="1000" alt="FundaCAD 2 main window with a snail that carries a lighthouse, the Items card, the tool rail and the History">
 </p>
 
 > [!NOTE]
