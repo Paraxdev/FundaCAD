@@ -117,7 +117,7 @@ pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
     if x + w <= right {
         return x;
     }
-    let flipped = anchor - dx - w;
+    let flipped = (anchor - dx - w).min(right - w);
     if flipped >= left {
         flipped
     } else if left + w <= anchor {
