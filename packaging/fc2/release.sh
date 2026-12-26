@@ -102,7 +102,7 @@ publish_version() {
     return
   fi
   cp latest.json fundacad-2-plugins.json "$tmp/out/"
-  local title="FundaCAD $VERSION" old
+  local title="FundaCAD ${VERSION/-rc./ Release Candidate }" old
   if [ "$own" = draft ]; then
     gh release edit "$TAG" --repo "$R" --target "$SHA" --title "$title" --notes-file "$tmp/notes.md"
     gh release view "$TAG" --repo "$R" --json assets --jq '.assets[].name' > "$tmp/old.txt"
@@ -125,7 +125,7 @@ refresh_rc() {
     echo "::notice::people on Release Candidate already have $rc_feed, so $RC_TAG stays as it is"
     return
   fi
-  local title='FundaCAD 2 release candidate feed (rolling)'
+  local title='Updater files for Release Candidate (not for download)'
   printf 'FundaCAD on the Release Candidate channel reads its updates and its plugin list here. The downloads are on [%s](https://github.com/%s/releases/tag/%s).\n' \
     "$TAG" "$R" "$TAG" > "$tmp/rc.md"
   if [ "$rc_release" = yes ]; then

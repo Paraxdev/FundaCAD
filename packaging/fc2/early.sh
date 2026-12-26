@@ -19,7 +19,7 @@ start() {
     gh api -X POST "repos/$R/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" > /dev/null 2>&1 ||
     echo "::warning::the $TAG tag could not be moved to $SHA"
 
-  local flags=(--repo "$R" --prerelease --latest=false --title 'FundaCAD 2 early build (untested)' --notes-file "$work/notes.md")
+  local flags=(--repo "$R" --prerelease --latest=false --title 'FundaCAD 2 Develop, untested' --notes-file "$work/notes.md")
   local old a
   if gh release view "$TAG" --repo "$R" > /dev/null 2>&1; then
     old=$(gh release view "$TAG" --repo "$R" --json assets --jq '.assets[].name') || return 1
