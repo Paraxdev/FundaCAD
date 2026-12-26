@@ -58,7 +58,7 @@ class Build(unittest.TestCase):
             self.assertIn('class="fc-site-nav"', page)
         feed = ET.parse(out / "news" / "feed.xml").getroot()
         entries = feed.findall("{http://www.w3.org/2005/Atom}entry")
-        self.assertEqual(len(entries), len(paths) - 3)
+        self.assertEqual(len(entries), len(paths) - len(bh.PAGES))
         for entry in entries:
             link = entry.find("{http://www.w3.org/2005/Atom}link").get("href")
             content = entry.find("{http://www.w3.org/2005/Atom}content")
@@ -70,6 +70,13 @@ class Build(unittest.TestCase):
         page = bh.download_page()
         self.assertIn("data-fc-candidate hidden>", page)
         self.assertIn('<p class="fc-badge">Release candidate</p>', page)
+
+    def test_the_download_page_and_every_footer_carry_the_code_signing_policy(self):
+        out = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for path in bh.build(out, SITE):
+            self.assertIn(">Code signing policy</a>", (out / path / "index.html").read_text(encoding="utf-8"), path)
+        self.assertIn(bh.SIGNING_CREDIT, bh.download_page())
+        self.assertIn(bh.SIGNING_CREDIT, (out / "code-signing" / "index.html").read_text(encoding="utf-8"))
 
     def test_the_development_build_is_folded_away(self):
         page = bh.download_page()
