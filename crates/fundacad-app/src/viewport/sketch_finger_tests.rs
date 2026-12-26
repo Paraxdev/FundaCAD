@@ -127,6 +127,21 @@ fn view(v: &View, cx: &mut VisualTestContext) -> (f32, f32, glam::Vec3) {
 }
 
 #[gpui::test]
+fn a_drag_whose_tool_ended_places_nothing(app: &mut TestAppContext) {
+    let Some((v, cx)) = phone(app) else { return };
+    sketch_on_xy(&v, cx);
+    let mut hand = Hand::new();
+    let (from, to) = (spot(&v, cx, 13.0, -9.0), spot(&v, cx, 24.0, 3.0));
+    for key in ["l", "c", "escape"] {
+        keys(cx, "c");
+        hand.pull(cx, from, to - from);
+        keys(cx, key);
+        hand.up(cx, 1, to);
+        assert_eq!((shapes(&v, cx), editor(&v, cx, |e| e.clicks.len())), (0, 0), "{key}");
+    }
+}
+
+#[gpui::test]
 fn one_finger_turns_the_sketch_view_unless_it_draws(app: &mut TestAppContext) {
     let Some((v, cx)) = phone(app) else { return };
     let mut hand = Hand::new();

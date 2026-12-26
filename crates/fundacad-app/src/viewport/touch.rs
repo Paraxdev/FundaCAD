@@ -21,6 +21,8 @@ pub(super) struct Drawing {
     /// Its press was the shape's first point.
     started: bool,
     cursor: Option<Snap>,
+    /// What it draws with and on, a tool switched or Back pressed meanwhile ended that.
+    with: (Tool, usize),
 }
 
 /// Takes a finger's drag before it becomes a scroll. The press it turns into comes right after.
@@ -88,13 +90,17 @@ impl Viewport {
         } else {
             e.hover(p, ppm);
         }
-        self.sketch_ui.drawing = Some(Drawing { started, cursor });
+        let with = (e.tool, e.clicks.len());
+        self.sketch_ui.drawing = Some(Drawing { started, cursor, with });
         cx.notify();
         true
     }
 
     fn finger_drew(&mut self, drag: &gpui::TouchDragEvent, cx: &mut Context<Self>) {
         let Some(was) = self.sketch_ui.drawing.take() else { return };
+        if self.sketch.as_ref().is_none_or(|e| (e.tool, e.clicks.len()) != was.with) {
+            return;
+        }
         let d = drag.position - drag.start_position;
         let near = d.x.as_f32().hypot(d.y.as_f32()) < DREW_PX;
         if drag.phase == TouchPhase::Ended {
