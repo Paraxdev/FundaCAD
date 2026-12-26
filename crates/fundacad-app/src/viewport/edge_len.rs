@@ -10,7 +10,7 @@ mod tests;
 mod shell_tests;
 
 use fundacad_client::Doc;
-use fundacad_core::params::{eval_node, parse_expr};
+use fundacad_core::params::{eval_node, parse_expr, refs_of, Expr};
 use glam::{Vec2, Vec3};
 use gpui::*;
 
@@ -130,10 +130,21 @@ fn value_of(typed: &str, kind: Kind, doc: Option<&Doc>) -> Result<f64, String> {
     let params = doc.map(crate::sketch::solve::params).unwrap_or_default();
     let named: Vec<(&str, f64)> = params.iter().map(|(k, v)| (k.as_str(), *v)).collect();
     let mut parsed = parse_expr(&plain).map_err(|_| why.clone())?;
-    if bare != 1. {
+    if kind == Kind::Length {
         let unit = |name: &str| doc?.get("paramDefs")?.get(name)?.get("unit")?.as_str();
-        let length = |name: &str| params.contains_key(name) && unit(name).is_none_or(|u| u == "mm");
-        parsed = bare_lengths::in_mm(parsed, bare, &length);
+        let dim = |name: &str| match unit(name) {
+            _ if !params.contains_key(name) => bare_lengths::PLAIN,
+            None | Some("mm") => bare_lengths::LENGTH,
+            Some("deg") => bare_lengths::ANGLE,
+            Some(_) => bare_lengths::PLAIN,
+        };
+        let value = |e: &Expr| eval_node(e, &named[..]).ok();
+        // A parameter without a definition may be a count or an angle, in mm nothing depends on which.
+        let loose = bare == 1. && refs_of(&parsed).iter().any(|n| params.contains_key(n) && unit(n).is_none());
+        if !loose {
+            let whole = bare_lengths::Reader { bare, dim: &dim, value: &value }.in_mm(parsed);
+            parsed = whole.ok_or_else(|| i18n::t("viewport.edgeLen.notLength"))?;
+        }
     }
     eval_node(&parsed, &named[..]).map_err(|_| why).and_then(finite)
 }

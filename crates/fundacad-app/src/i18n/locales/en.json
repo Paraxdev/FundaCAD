@@ -4229,6 +4229,7 @@
   "viewport.edgeLen.gone": "the edge did not survive it",
   "viewport.edgeLen.hint": "type a number to set its size",
   "viewport.edgeLen.lost": "This edge changed too much to follow, select it again",
+  "viewport.edgeLen.notLength": "this does not come to a length",
   "viewport.edgeLen.off": "the edge came out at {got}, not {wanted}",
   "viewport.edgeLen.oneEnd": "Only this end can move",
   "viewport.edgeLen.seam": "This is only the seam of a round face",

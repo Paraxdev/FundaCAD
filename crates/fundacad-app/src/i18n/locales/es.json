@@ -4229,6 +4229,7 @@
   "viewport.edgeLen.gone": "la arista no se conservó",
   "viewport.edgeLen.hint": "escribe un número para fijar su tamaño",
   "viewport.edgeLen.lost": "Esta arista cambió demasiado para seguirla, selecciónala de nuevo",
+  "viewport.edgeLen.notLength": "esto no da una longitud",
   "viewport.edgeLen.off": "la arista quedó en {got}, no en {wanted}",
   "viewport.edgeLen.oneEnd": "Solo se puede mover este extremo",
   "viewport.edgeLen.seam": "Es solo la costura de una cara redonda",

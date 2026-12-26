@@ -50,8 +50,19 @@ fn units_arithmetic_and_parameters_are_read() {
     for typed in ["", "=", "5 bananas", "gap", "1/0"] {
         assert!(read(typed).is_err(), "{typed}");
     }
+    for typed in ["30deg", "wall*wall"] {
+        assert_eq!(read(typed).is_err(), typed == "30deg", "{typed}");
+    }
+    let mm = json!({"unit": "mm", "expr": "2.5", "value": 2.5});
+    let defined = json!({"parameters": {"wall": 2.5}, "paramDefs": {"wall": mm}, "features": []});
+    for typed in ["wall*wall", "wall*2mm", "1/wall"] {
+        assert!(value_of(typed, Kind::Length, defined.as_object()).is_err(), "{typed} is no length");
+    }
+    assert!((value_of("wall*2mm/wall", Kind::Length, defined.as_object()).unwrap() - 2.0).abs() < 1e-9);
     crate::settings::write("unit", &"in");
     for (typed, want) in [
+        ("wall*wall/wall", 2.5),
+        ("sqrt((3in)^2+4^2)", 127.0),
         ("2", 50.8),
         ("1+1", 50.8),
         ("=1+1", 50.8),
