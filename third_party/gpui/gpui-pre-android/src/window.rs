@@ -20,10 +20,10 @@ use android_activity::{
 use anyhow::{Context as _, Result};
 use futures::channel::oneshot;
 use gpui::{
-    Bounds, Capslock, DevicePixels, DispatchEventResult, FrameRequestSource, GpuSpecs, Modifiers, Pixels,
+    Bounds, Capslock, DevicePixels, DispatchEventResult, Edges, FrameRequestSource, GpuSpecs, Modifiers, Pixels,
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
     PromptLevel, RequestFrameOptions, Scene, Size, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowVisibility, point, px,
+    WindowInsets, WindowVisibility, point, px,
 };
 use gpui_wgpu::{GpuContext, WgpuRenderer, WgpuSurfaceConfig};
 use raw_window_handle as rwh;
@@ -34,7 +34,7 @@ use crate::{
     keyboard::Keyboard,
     keys,
     mouse::Mouse,
-    platform::appearance_of,
+    platform::{EDGES, FONT, appearance_of},
     raw_window::RawWindow,
     text::{self, Edit},
     touch::{Answer, Fingers},
@@ -51,6 +51,9 @@ pub(crate) struct WindowShared {
     scale: Cell<f32>,
     /// What the on screen keyboard covers of the surface, in physical pixels. The app is laid out above it.
     covered: Cell<i32>,
+    /// What system bars and cutouts cover, left, top, right and bottom in physical pixels.
+    edges: Cell<[i32; 4]>,
+    font: Cell<f32>,
     visibility: Cell<WindowVisibility>,
     active: Cell<bool>,
     pointer: Cell<Point<Pixels>>,
@@ -67,6 +70,7 @@ pub(crate) struct WindowShared {
     active_status: CallbackSlot<Box<dyn FnMut(bool)>>,
     visibility_changed: CallbackSlot<Box<dyn FnMut(WindowVisibility)>>,
     resize: CallbackSlot<Box<dyn FnMut(Size<Pixels>, f32)>>,
+    insets_changed: CallbackSlot<Box<dyn FnMut(WindowInsets)>>,
     appearance_changed: CallbackSlot<Box<dyn FnMut()>>,
     close: CallbackSlot<Box<dyn FnOnce()>>,
 }
@@ -77,7 +81,7 @@ impl WindowShared {
         let native = app.native_window().context("the activity has no native window to draw on")?;
         let raw = RawWindow(native);
         let size = physical_size(&raw);
-        let scale = display::scale_factor(&app, size.width.0, size.height.0);
+        let scale = display::scale_factor(&app, FONT.get(), size.width.0, size.height.0);
 
         let gpu_context = GpuContext::default();
         let renderer = WgpuRenderer::new(
@@ -99,6 +103,8 @@ impl WindowShared {
             bounds: Cell::new(logical_bounds(size, scale, 0)),
             scale: Cell::new(scale),
             covered: Cell::new(0),
+            edges: Cell::new(EDGES.get()),
+            font: Cell::new(FONT.get()),
             visibility: Cell::new(WindowVisibility::Visible),
             active: Cell::new(true),
             pointer: Cell::new(Point::default()),
@@ -115,6 +121,7 @@ impl WindowShared {
             active_status: CallbackSlot::default(),
             visibility_changed: CallbackSlot::default(),
             resize: CallbackSlot::default(),
+            insets_changed: CallbackSlot::default(),
             appearance_changed: CallbackSlot::default(),
             close: CallbackSlot::default(),
         });
@@ -322,6 +329,36 @@ impl WindowShared {
         }
     }
 
+    pub(crate) fn edges_covered(&self, edges: [i32; 4]) {
+        if self.edges.replace(edges) != edges {
+            self.tell_insets();
+            self.want_frame();
+        }
+    }
+
+    pub(crate) fn font_scaled(&self, scale: f32) {
+        if self.font.replace(scale) != scale {
+            self.geometry_changed();
+        }
+    }
+
+    /// The keyboard's strip is out of the window already, so `ime` says how much taller the window is without it.
+    fn insets(&self) -> WindowInsets {
+        let scale = self.scale.get();
+        let [left, top, right, bottom] = self.edges.get().map(|v| px(v as f32 / scale));
+        let covered = px(self.covered.get() as f32 / scale);
+        WindowInsets {
+            safe_area: Edges { left, top, right, bottom: (bottom - covered).max(px(0.)) },
+            ime: Edges { bottom: covered, ..Edges::default() },
+            ..WindowInsets::default()
+        }
+    }
+
+    fn tell_insets(&self) {
+        let insets = self.insets();
+        self.insets_changed.with(|callback| callback(insets));
+    }
+
     /// Back is Escape to the app, once the keyboard is out of the way. Unclaimed, the system sends the app to the
     /// background.
     pub(crate) fn handle_back(&self) -> bool {
@@ -386,7 +423,7 @@ impl WindowShared {
     }
 
     fn apply_geometry(&self, size: Size<DevicePixels>) {
-        let scale = display::scale_factor(&self.app, size.width.0, size.height.0);
+        let scale = display::scale_factor(&self.app, self.font.get(), size.width.0, size.height.0);
         let bounds = logical_bounds(size, scale, self.covered.get());
         if bounds == self.bounds.get() && scale == self.scale.get() {
             return;
@@ -394,6 +431,7 @@ impl WindowShared {
         self.renderer.borrow_mut().update_drawable_size(size);
         self.bounds.set(bounds);
         self.scale.set(scale);
+        self.tell_insets();
         self.resize.with(|callback| callback(bounds.size, scale));
         self.force_next_frame.set(true);
         self.want_frame();
@@ -603,6 +641,14 @@ impl PlatformWindow for AndroidWindow {
 
     fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>) {
         self.shared.resize.set(callback);
+    }
+
+    fn insets(&self) -> WindowInsets {
+        self.shared.insets()
+    }
+
+    fn on_insets_changed(&self, callback: Box<dyn FnMut(WindowInsets)>) {
+        self.shared.insets_changed.set(callback);
     }
 
     fn on_moved(&self, _callback: Box<dyn FnMut()>) {}

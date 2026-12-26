@@ -47,6 +47,12 @@ const MIN_FRAME_SPACING: Duration = Duration::from_millis(4);
 /// How long foreground tasks may run before the loop looks at input and frames again.
 const MAIN_QUEUE_BUDGET: Duration = Duration::from_millis(6);
 
+thread_local! {
+    /// What the activity said before the window opened.
+    pub(crate) static EDGES: Cell<[i32; 4]> = const { Cell::new([0; 4]) };
+    pub(crate) static FONT: Cell<f32> = const { Cell::new(1.) };
+}
+
 static APP: Mutex<Option<AndroidApp>> = Mutex::new(None);
 
 /// Hands the activity to GPUI. Call it first thing in `android_main`.
@@ -242,6 +248,10 @@ impl PlatformState {
                 (News::Files(request, paths), _) => crate::files::answered(request, paths),
                 (News::Text(edit), Some(window)) => window.handle_edit(edit),
                 (News::Keyboard(bottom), Some(window)) => window.keyboard_covers(bottom),
+                (News::Edges(edges), Some(window)) => window.edges_covered(edges),
+                (News::Font(scale), Some(window)) => window.font_scaled(scale),
+                (News::Edges(edges), None) => EDGES.set(edges),
+                (News::Font(scale), None) => FONT.set(scale),
                 (_, None) => {}
             }
         }
