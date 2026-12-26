@@ -109,6 +109,7 @@ jobs:
           python3 scripts/test_update_feed.py
           python3 scripts/test_fc2_release.py
           python3 scripts/test_early_release.py
+          python3 scripts/test_changelog.py
 
       - name: Windows installer file type tests
         if: runner.os == 'Linux'
@@ -816,6 +817,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: packaging/fc2
           path: src
+          # The changelog is read from the commits and tags.
+          fetch-depth: 0
 
       - name: Refuse a release FundaCAD 1 would read
         run: python3 src/packaging/fc2/update-feed.py --check-release "$TAG" "$VERSION" "$LATEST"
@@ -867,6 +870,7 @@ jobs:
             printf '> [!CAUTION]\n'
             printf '> **FundaCAD 2 is still in development.** Some features are missing or unfinished, and parts saved here may not open in later builds. Keep backups. [FundaCAD 1](https://github.com/%s/releases/latest) stays the supported release.\n\n' "$R"
             printf 'FundaCAD 2 development build %s, the native Rust app, rebuilt from `dev` at [`%s`](https://github.com/%s/commit/%s).\n\n' "$VERSION" "${SHA:0:9}" "$R" "$SHA"
+            bash ../src/packaging/fc2/changelog.sh "$SHA" || echo "::warning::no changelog for these notes" >&2
             printf -- '- **Windows**: unzip `fundacad-2-experimental-windows-x64.zip` and start `fundacad-app.exe`, with `fundacad-engine` and `fundacad-mcp` left beside it. Unsigned, so SmartScreen may warn on first start.\n'
             printf -- '- **Windows installer**: `fundacad-2-experimental-windows-x64-setup.exe` installs the same app for your user only, with a Start menu entry, an uninstaller and Open With for `.funda`, `.fundacad`, `.fundab` and `.fplugin`. Unsigned.\n'
             printf -- '- **Windows portable**: `fundacad-2-experimental-windows-x64-portable.exe` is the app, its engine and the MCP server in one file (`--mcp`). Put an empty file named `portable` beside it to keep settings and logs in a `data` folder there. Unsigned.\n'
@@ -958,6 +962,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: packaging/fc2
           path: src
+          # The changelog is read from the commits and tags.
+          fetch-depth: 0
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

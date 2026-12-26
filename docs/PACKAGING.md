@@ -226,6 +226,21 @@ who only downloaded a candidate is on Stable once `2.0.0` is installed, and one 
 `2.1.0-rc.1` next. `v2-rc` holds only `latest.json` and `fundacad-2-plugins.json`, both name files on the version's
 own tag.
 
+### The changelog
+
+Release notes come from changelog commits, not from a file. When something a user would notice lands, add one empty
+commit for it beside the work:
+
+```
+git commit --allow-empty -m "changelog(new): Select an edge and type a number to set its length"
+```
+
+The kinds are `new`, `faster` and `fix`, listed as New, Faster and Fixed. Write one entry per thing the user notices,
+and none for a fix to something no release has had. `packaging/fc2/changelog.sh` collects them: a candidate and the
+Develop build list what came since the newest release or candidate, a finished release what came since the last
+finished one. A pushed entry is not rewritten, correct the text of the release instead. `CHANGELOG.md` belongs to
+FundaCAD 1.
+
 ### Making a candidate or a finished release
 
 1. Merge the commit to release into `main`. The workflow refuses every other branch.
