@@ -3,6 +3,7 @@
 
 use super::avail::Avail;
 use super::prefs::TracerPref;
+use fundacad_core::qos;
 use fundacad_tracer::Refusal;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fail {
     Refused(Refusal),
-    /// The software adapter did not compile its kernels in time.
+    /// The software adapter did not get its kernels ready.
     WarmUp(String),
 }
 
@@ -104,6 +105,7 @@ pub fn launch<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> Resu
     std::thread::Builder::new()
         .name("tracer start".into())
         .spawn(move || {
+            qos::set(qos::Class::Waited);
             let _ = tx.send(f());
         })
         .map_err(|e| Refusal::Device(format!("no thread to start the tracer on ({e})")))?;
@@ -138,6 +140,12 @@ impl<T: Send + 'static> Start<T> {
     /// Auto without the graphics card, which failed for `why`.
     pub fn begin_without_gpu(&mut self, why: Fail) {
         self.goal = Some(Goal { pref: TracerPref::Auto, gpu: Some(why), cpu: None, answered: false });
+    }
+
+    /// The graphics card once more behind a stand-in that traces on, which only another tracer then replaces.
+    pub fn begin_behind(&mut self, now: Instant) {
+        self.gpu.start(&self.make, false, now);
+        self.goal = Some(Goal { pref: TracerPref::Auto, gpu: None, cpu: None, answered: true });
     }
 
     /// While neither a tracer nor a refusal came yet.

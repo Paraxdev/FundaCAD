@@ -1,5 +1,5 @@
-//! A software tracer's passed self check, remembered so later starts skip it until the adapter, its driver, the
-//! kernels or this build change.
+//! What the self checks found, remembered until the adapter, its driver, the kernels or this build change: the
+//! software tracers that passed, which later starts then skip, and the cards that only pass with the own BVH.
 
 use fundacad_tracer::Tracer;
 use std::path::Path;
@@ -9,12 +9,22 @@ const FILE: &str = "tracer-check.json";
 const KEEP: usize = 8;
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
-struct Stored {
+#[serde(default)]
+pub(super) struct Stored {
     passed: Vec<String>,
+    own_bvh: Vec<String>,
 }
 
+pub(super) type List = fn(&mut Stored) -> &mut Vec<String>;
+pub(super) const PASSED: List = |s| &mut s.passed;
+pub(super) const OWN_BVH: List = |s| &mut s.own_bvh;
+
 pub fn key(t: &Tracer) -> String {
-    key_of(&t.check_key(), env!("FUNDACAD_VERSION"), &build_stamp())
+    full_key(&t.check_key())
+}
+
+pub(super) fn full_key(tracer: &str) -> String {
+    key_of(tracer, env!("FUNDACAD_VERSION"), &build_stamp())
 }
 
 /// Dev builds share a version, so the executable's size and time tell one build from the next.
@@ -30,26 +40,27 @@ pub(super) fn key_of(tracer: &str, version: &str, stamp: &str) -> String {
 }
 
 pub fn passed(key: &str) -> bool {
-    crate::settings::user_dir().is_some_and(|d| passed_in(&d, key))
+    crate::settings::user_dir().is_some_and(|d| passed_in(&d, key, PASSED))
 }
 
 pub fn remember(key: &str) {
     let Some(dir) = crate::settings::user_dir() else { return };
-    if let Err(e) = remember_in(&dir, key) {
+    if let Err(e) = remember_in(&dir, key, PASSED) {
         log::warn!("tracer: the passed self check was not saved, {e}");
     }
 }
 
-pub(super) fn passed_in(dir: &Path, key: &str) -> bool {
-    read(dir).passed.iter().any(|k| k == key)
+pub(super) fn passed_in(dir: &Path, key: &str, list: List) -> bool {
+    list(&mut read(dir)).iter().any(|k| k == key)
 }
 
-pub(super) fn remember_in(dir: &Path, key: &str) -> std::io::Result<()> {
+pub(super) fn remember_in(dir: &Path, key: &str, list: List) -> std::io::Result<()> {
     let mut s = read(dir);
-    s.passed.retain(|k| k != key);
-    s.passed.push(key.to_string());
-    let extra = s.passed.len().saturating_sub(KEEP);
-    s.passed.drain(..extra);
+    let keys = list(&mut s);
+    keys.retain(|k| k != key);
+    keys.push(key.to_string());
+    let extra = keys.len().saturating_sub(KEEP);
+    keys.drain(..extra);
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!("{FILE}.tmp"));
     std::fs::write(&tmp, serde_json::to_vec_pretty(&s).map_err(std::io::Error::other)?)?;

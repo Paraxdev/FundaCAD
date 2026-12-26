@@ -2,6 +2,10 @@
 //! traced on a tracer of its own, on the same path as the viewport's, against
 //! the committed converged reference.
 
+#[cfg(test)]
+#[path = "selfcheck_tests.rs"]
+mod tests;
+
 use std::time::Instant;
 
 use crate::{BodyDesc, Camera, Look, Mesh, PageMaterial, Path, Tracer, TracerOptions};
@@ -91,21 +95,21 @@ fn place(id: &str, at: [f32; 3], mat: PageMaterial) -> BodyDesc {
     }
 }
 
+const FLOOR_SIZE: f32 = 20.0;
+
+fn golden_camera() -> Camera {
+    Camera { eye: [4.0, -6.0, 3.0], target: [0.0, 0.0, 0.8], up: [0.0, 0.0, 1.0], fov: 40.0, ..Default::default() }
+}
+
 /// The golden scene at 96x64, committed. The sample cap is the caller's.
 pub fn build_golden(t: &mut Tracer) {
     t.resize(W, H);
-    t.set_camera(Camera {
-        eye: [4.0, -6.0, 3.0],
-        target: [0.0, 0.0, 0.8],
-        up: [0.0, 0.0, 1.0],
-        fov: 40.0,
-        ..Default::default()
-    });
+    t.set_camera(golden_camera());
     t.set_look(Look { sun_dir: [0.4, -0.3, 1.0], sun_color: [2.0; 3], ..Look::default() });
     let bodies =
         vec![place("ball", [0.0, 0.0, 1.0], matte([0.8, 0.3, 0.2])), place("floor", [0.0; 3], matte([0.7; 3]))];
     for key in t.set_bodies(bodies) {
-        t.add_mesh(&key, if key.starts_with("floor") { floor(20.0) } else { sphere(1.0, 48, 24) });
+        t.add_mesh(&key, if key.starts_with("floor") { floor(FLOOR_SIZE) } else { sphere(1.0, 48, 24) });
     }
     t.apply();
 }
@@ -140,6 +144,92 @@ pub struct SelfCheck {
     pub ms: f64,
     pub path: Path,
     pub passed: bool,
+    /// The share of the 4x4 blocks further off than the threshold.
+    pub wrong: f64,
+    pub black: bool,
+    /// Pixels whose light is not a finite number.
+    pub nan: usize,
+    /// The mean of the picture and of the reference, of 255.
+    pub drawn: f64,
+    pub expected: f64,
+    /// The first step that went wrong, None when the check passed.
+    pub step: Option<&'static str>,
+}
+
+impl SelfCheck {
+    /// One line on a failed check, for the log.
+    pub fn report(&self) -> String {
+        format!(
+            "{:.1} off where {:.1} is allowed, {:.0} % of the picture is wrong, {}, {} pixels are not a number, mean \
+             {:.1} where {:.1} is expected, noise {:.2}, the first wrong step is {}",
+            self.diff,
+            self.threshold,
+            self.wrong * 100.0,
+            if self.black { "all black" } else { "not all black" },
+            self.nan,
+            self.drawn,
+            self.expected,
+            self.noise,
+            self.step.unwrap_or("none"),
+        )
+    }
+}
+
+/// The share of first hits that may differ from the scene's own shapes, at their edges.
+const HITS_OFF: f64 = 0.08;
+
+type V = [f32; 3];
+
+fn dot(a: V, b: V) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: V, b: V) -> V {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn unit(a: V) -> V {
+    let l = dot(a, a).sqrt();
+    a.map(|v| v / l)
+}
+
+/// The normal of the golden scene where the middle of each pixel sees it, zero for the sky.
+fn golden_normals() -> Vec<V> {
+    let c = golden_camera();
+    let fwd = unit([0, 1, 2].map(|k| c.target[k] - c.eye[k]));
+    let right = unit(cross(fwd, c.up));
+    let up = cross(right, fwd);
+    let half = (c.fov.to_radians() / 2.0).tan();
+    let seen = |x: u32, y: u32| {
+        let sy = (1.0 - 2.0 * (y as f32 + 0.5) / H as f32) * half;
+        let sx = (2.0 * (x as f32 + 0.5) / W as f32 - 1.0) * half * W as f32 / H as f32;
+        let d = unit([0, 1, 2].map(|k| fwd[k] + right[k] * sx + up[k] * sy));
+        let from = [c.eye[0], c.eye[1], c.eye[2] - 1.0];
+        let b = dot(from, d);
+        let disc = b * b - dot(from, from) + 1.0;
+        if disc > 0.0 {
+            return [0, 1, 2].map(|k| from[k] + d[k] * (-b - disc.sqrt()));
+        }
+        let t = -c.eye[2] / d[2];
+        let on_floor = t > 0.0 && (0..2).all(|k| (c.eye[k] + d[k] * t).abs() < FLOOR_SIZE);
+        if on_floor {
+            [0.0, 0.0, 1.0]
+        } else {
+            [0.0; 3]
+        }
+    };
+    (0..H).flat_map(|y| (0..W).map(move |x| (x, y))).map(|(x, y)| seen(x, y)).collect()
+}
+
+/// The share of the pixels whose first hit, as the guides kept it, is not the scene's.
+fn hits_off(guides: &[[f32; 4]]) -> f64 {
+    let want = golden_normals();
+    let off = want.iter().zip(guides.chunks_exact(3)).filter(|(n, g)| {
+        let far = [0, 1, 2].map(|k| g[1][k] - n[k]);
+        let d = dot(far, far);
+        d.is_nan() || d >= 0.25 * 0.25
+    });
+    off.count() as f64 / want.len() as f64
 }
 
 fn down(rgb: &[f32]) -> Vec<f32> {
@@ -165,12 +255,33 @@ fn tone(hdr: &[[f32; 3]]) -> Vec<f32> {
 
 /// `picture` is the resolved RGBA8 of all samples, `first` and `all` linear means of the first half and of every
 /// sample. The second half is what is left of `all`, and the two halves differ by twice the noise of `all`.
-fn judge(picture: &[u8], first: &[[f32; 3]], all: &[[f32; 3]], reference: &Reference) -> (f64, f64) {
+fn judge(picture: &[u8], first: &[[f32; 3]], all: &[[f32; 3]], reference: &Reference) -> SelfCheck {
     let second: Vec<[f32; 3]> =
         first.iter().zip(all).map(|(a, m)| [0, 1, 2].map(|k| (2.0 * m[k] - a[k]).max(0.0))).collect();
     let noise = mean_abs(&down(&tone(first)), &down(&tone(&second))) / 2.0;
     let rgb: Vec<f32> = picture.chunks_exact(4).flat_map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
-    (mean_abs(&down(&rgb), &down(&reference.rgb)), noise)
+    let (drawn, want) = (down(&rgb), down(&reference.rgb));
+    let diff = mean_abs(&drawn, &want);
+    let threshold = NOISE_FACTOR * noise + FLOOR;
+    let passed = diff <= threshold;
+    let blocks = drawn.chunks_exact(3).zip(want.chunks_exact(3));
+    let wrong = blocks.filter(|(a, b)| mean_abs(a, b) > threshold).count();
+    let mean = |v: &[f32]| v.iter().map(|v| *v as f64).sum::<f64>() / v.len() as f64;
+    let traced_right = mean_abs(&down(&tone(all)), &want) <= threshold;
+    SelfCheck {
+        diff,
+        threshold,
+        noise,
+        ms: 0.0,
+        path: Path::Software,
+        passed,
+        wrong: wrong as f64 / (drawn.len() / 3) as f64,
+        black: rgb.iter().all(|v| *v == 0.0),
+        nan: all.iter().filter(|c| c.iter().any(|v| !v.is_finite())).count(),
+        drawn: mean(&drawn),
+        expected: mean(&want),
+        step: (!passed).then_some(if traced_right { "the tone mapping" } else { "the light" }),
+    }
 }
 
 impl Tracer {
@@ -207,15 +318,12 @@ impl Tracer {
         if let Some(f) = t.fault() {
             return Err(format!("the self check tracer failed: {f}"));
         }
-        let (diff, noise) = judge(&picture, &first, &all, reference);
-        let threshold = NOISE_FACTOR * noise + FLOOR;
-        Ok(SelfCheck {
-            diff,
-            threshold,
-            noise,
-            ms: start.elapsed().as_secs_f64() * 1e3,
-            path: t.path(),
-            passed: diff <= threshold,
-        })
+        let mut c = judge(&picture, &first, &all, reference);
+        c.path = t.path();
+        if !c.passed && t.guided() && hits_off(&t.read_aovs()) > HITS_OFF {
+            c.step = Some("the camera rays");
+        }
+        c.ms = start.elapsed().as_secs_f64() * 1e3;
+        Ok(c)
     }
 }

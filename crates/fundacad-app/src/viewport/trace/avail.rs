@@ -34,6 +34,11 @@ impl Avail {
     pub fn can_retry(&self) -> bool {
         matches!(self, Avail::Fault | Avail::Refused { class: None | Some("warmup"), .. })
     }
+
+    /// Refused for good, a new start would end the same.
+    pub fn is_final(&self) -> bool {
+        matches!(self, Avail::Refused { .. }) && !self.can_retry()
+    }
 }
 
 static AVAIL: Mutex<Avail> = Mutex::new(Avail::Probing);

@@ -8,8 +8,10 @@ use super::progress::Progress;
 use super::worker::{worker, Frame};
 use super::{avail, limits, Host, TracePrefs, View};
 use crate::viewport::camera::Camera;
+use crate::viewport::display::{Display, ViewMode};
 use crate::viewport::material::{finish_of, Finish, STARTER};
 use crate::viewport::scene::Scene;
+use crate::viewport::Viewport;
 
 const CAP: u32 = 300;
 
@@ -116,6 +118,48 @@ fn the_picture_stays_up_while_the_kernel_of_a_new_material_is_built() {
 }
 
 #[test]
+fn only_a_refusal_for_good_is_saved_over_the_path_traced_choice() {
+    const ALONE: &str = "FUNDA_TEST_TRACE_SAVED";
+    if std::env::var_os(ALONE).is_none() {
+        let name = "viewport::trace::host_tests::only_a_refusal_for_good_is_saved_over_the_path_traced_choice";
+        let ran = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+        assert!(ran.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&ran.stderr));
+        return;
+    }
+    let refused = |class| avail::Avail::Refused { class, storage: None, text: String::new() };
+    let mut vp = Viewport::new();
+    let mut dropped = |a: avail::Avail| {
+        avail::set(avail::Avail::Probing);
+        vp.win.display.pick(ViewMode::Pathtraced);
+        vp.win.display.save();
+        vp.trace_update();
+        assert_eq!(vp.win.display.view_mode, ViewMode::Pathtraced);
+        avail::set(a);
+        vp.trace_update();
+        assert_eq!(vp.win.display.view_mode, ViewMode::Realtime);
+        let saved = Display::load().view_mode;
+        // Another setting changed later saves them all.
+        vp.win.display.save();
+        assert_eq!(Display::load().view_mode, saved);
+        vp.win.display.pick(ViewMode::Realtime);
+        vp.win.display.save();
+        assert_eq!(Display::load().view_mode, ViewMode::Realtime, "Realtime chosen over the one kept");
+        saved
+    };
+    for a in [refused(None), refused(Some("warmup")), avail::Avail::Fault] {
+        assert_eq!(dropped(a.clone()), ViewMode::Pathtraced, "{a:?}");
+    }
+    for class in ["noadapter", "cpu", "limits", "selfcheck"] {
+        assert_eq!(dropped(refused(Some(class))), ViewMode::Realtime, "{class}");
+    }
+}
+
+#[test]
 fn only_a_refusal_drops_the_view_to_realtime() {
     const ALONE: &str = "FUNDA_TEST_TRACE_DROP";
     if std::env::var_os(ALONE).is_none() {
@@ -129,10 +173,15 @@ fn only_a_refusal_drops_the_view_to_realtime() {
         return;
     }
     let mut host = Host::new(0);
+    // As the viewport does: a drop leaves Path traced, and choosing it again starts a new tracer.
+    let mut pathtraced = true;
     let mut dropped = |a: avail::Avail| {
+        pathtraced |= a == avail::Avail::Probing;
         avail::set(a);
-        host.watch_faults(true);
-        host.take_dropped()
+        host.watch_faults(pathtraced);
+        let dropped = host.take_dropped();
+        pathtraced &= !dropped;
+        dropped
     };
     assert!(!dropped(avail::Avail::Ready));
     for a in [avail::Avail::Late, avail::Avail::StandIn, avail::Avail::Ready, avail::Avail::Preparing] {
@@ -140,5 +189,11 @@ fn only_a_refusal_drops_the_view_to_realtime() {
     }
     let refused = avail::Avail::Refused { class: Some("warmup"), storage: None, text: String::new() };
     assert!(dropped(refused.clone()), "it had traced before");
-    assert!(!dropped(refused), "once");
+    assert!(!dropped(refused.clone()), "once");
+    assert!(!dropped(avail::Avail::Probing) && !dropped(avail::Avail::Preparing), "the new start may work");
+    assert!(dropped(refused.clone()), "the new start was refused");
+    assert!(!dropped(avail::Avail::Probing) && !dropped(avail::Avail::Ready));
+    assert!(dropped(avail::Avail::Fault), "it stopped after two faults");
+    assert!(!dropped(avail::Avail::Probing));
+    assert!(dropped(refused), "a start refused after a fault");
 }

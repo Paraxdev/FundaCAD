@@ -48,5 +48,7 @@ fn the_check_flags_a_reference_that_is_not_the_scene() {
         let c = t.self_check_against(&r).unwrap();
         println!("{:?}: diff {:.3}, threshold {:.3}", c.path, c.diff, c.threshold);
         assert!(!c.passed && c.diff > c.threshold, "{:?} took a dimmed reference: {c:?}", c.path);
+        // Its rays hit what the scene has, only the light is not the reference's.
+        assert_eq!(c.step, Some("the light"), "{}", c.report());
     });
 }

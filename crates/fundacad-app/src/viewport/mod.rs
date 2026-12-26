@@ -1450,8 +1450,7 @@ impl Viewport {
         };
         let more = self.win.trace.update(&view);
         if self.win.trace.take_dropped() && self.win.display.view_mode == ViewMode::Pathtraced {
-            self.win.display.view_mode = ViewMode::Realtime;
-            self.win.display.save();
+            self.win.display.drop_trace(trace::avail::get().is_final());
         }
         more
     }

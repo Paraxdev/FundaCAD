@@ -9,6 +9,8 @@ use super::{bytes, Estimator, FrameKey, GroundMode, Held, Tracer, CPU_WAIT_LIMIT
 /// What one dispatch aims for, short enough that the compositor and
 /// the WebGPU viewport keep their frames, long enough to amortise a submit.
 pub const BAND_TARGET: Duration = Duration::from_millis(10);
+/// A dispatch as long as this holds up the whole screen, and a driver resets the device after a few seconds of one.
+const BAND_LONGEST: Duration = Duration::from_millis(500);
 
 /// What a bounded poll means for the frame: a timeout names the limit, so the
 /// greyed Path traced says why.
@@ -23,12 +25,16 @@ pub(super) fn settle(polled: Result<wgpu::PollStatus, wgpu::PollError>, limit: D
 }
 
 /// Scaled towards `target`, at most doubling per step so one fast band over the sky cannot jump to a full frame over
-/// the model, in multiples of 8 rows. Never under `floor_paths`: on a shared GPU a band mostly waits its turn.
+/// the model, in multiples of 8 rows. Never under `floor_paths`, on a shared GPU a band mostly waits its turn, unless
+/// a band that small would go on past BAND_LONGEST.
 pub fn adapt_rows(rows: u32, width: u32, height: u32, took: Duration, target: Duration, floor_paths: u32) -> u32 {
     let ratio = (target.as_secs_f64() / took.as_secs_f64().max(1e-6)).clamp(0.25, 2.0);
     let want = (rows as f64 * ratio).round() as u32;
     let top = height.next_multiple_of(8).max(8);
-    let floor = (floor_paths / width.max(1)).clamp(8, top);
+    let rows_of = |paths: u32| (paths / width.max(1)).clamp(8, top);
+    let floor = rows_of(floor_paths);
+    let slow = took.mul_f64(floor as f64 / rows.max(1) as f64) > BAND_LONGEST;
+    let floor = if slow { rows_of(CPU_MIN_BAND_PATHS).min(floor) } else { floor };
     want.clamp(floor, top).next_multiple_of(8)
 }
 

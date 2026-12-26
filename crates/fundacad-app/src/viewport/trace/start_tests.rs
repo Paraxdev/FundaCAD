@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::avail::Avail;
 use super::prefs::TracerPref::{Auto, Cpu, Gpu};
-use super::start::{reason, Fail, Limits, Made, Start, Step};
+use super::start::{launch, reason, Fail, Limits, Made, Start, Step};
 use fundacad_tracer::Refusal;
 
 type Answer = Result<&'static str, Fail>;
@@ -221,7 +221,8 @@ fn a_warm_up_that_ran_out_is_told_while_the_card_may_still_come_and_can_be_tried
     b.none_started();
     b.start.begin(Auto);
     assert_eq!(b.at(1902), STAND_IN);
-    assert!(b.started().0, "only the CPU starts again, the card is still asked");
+    let (cpu, _software) = b.started();
+    assert!(cpu, "only the CPU starts again, the card is still asked");
     gpu.send(Ok("card")).unwrap();
     assert_eq!(b.next(1903, STAND_IN), Step::Made("card", Made::Gpu));
 }
@@ -258,4 +259,28 @@ fn a_refused_auto_greys_the_mode_for_the_gpu_unless_only_software_was_found() {
     assert_eq!(reason(Some(cpu.clone()), None), cpu);
     assert_eq!(reason(None, Some(no("lost"))), no("lost"));
     assert_eq!(reason(None, None), Fail::Refused(Refusal::NoAdapter));
+}
+
+#[test]
+fn a_start_runs_on_a_thread_the_system_does_not_throttle() {
+    let held = launch(|| fundacad_core::qos::holds(fundacad_core::qos::Class::Waited)).unwrap();
+    assert_eq!(held.recv_timeout(Duration::from_secs(10)), Ok(true));
+}
+
+#[test]
+fn a_card_asked_again_behind_a_stand_in_only_ever_brings_a_tracer() {
+    let mut b = Bench::new();
+    b.start.begin_behind(b.zero);
+    let (cpu, card) = b.started();
+    assert!(!cpu && !b.start.waiting());
+    assert_eq!(b.at(100), Step::Idle, "no lateness and no second software tracer");
+    card.send(Ok("card")).unwrap();
+    assert_eq!(b.next(101, Step::Idle), Step::Made("card", Made::Gpu));
+
+    b.start.begin_behind(b.zero);
+    let (_, card) = b.started();
+    card.send(Err(no("lost"))).unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!((b.at(1), b.at(2)), (Step::Idle, Step::Idle), "the stand-in stays without a word");
+    b.none_started();
 }
