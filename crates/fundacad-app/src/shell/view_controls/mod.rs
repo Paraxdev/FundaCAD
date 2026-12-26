@@ -112,13 +112,13 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     let edits: [(&'static str, &'static str, fn(&mut Display)); 9] = [
         ("persp", "command.persp", |d| d.projection = d.projection.next()),
         ("toggle-xray", "viewControls.display.xray", |d| d.xray = !d.xray),
-        ("viewmode-matcap", "command.viewmodeMatcap", |d| d.view_mode = ViewMode::Matcap),
-        ("viewmode-realtime", "command.viewmodeRealtime", |d| d.view_mode = ViewMode::Realtime),
-        ("viewmode-pathtraced", "command.viewmodePathtraced", |d| d.view_mode = ViewMode::Pathtraced.chosen()),
+        ("viewmode-matcap", "command.viewmodeMatcap", |d| d.pick(ViewMode::Matcap)),
+        ("viewmode-realtime", "command.viewmodeRealtime", |d| d.pick(ViewMode::Realtime)),
+        ("viewmode-pathtraced", "command.viewmodePathtraced", |d| d.pick(ViewMode::Pathtraced.chosen())),
         ("toggle-wireframe", "viewControls.display.wireframe", |d| d.wireframe = !d.wireframe),
         ("clean-view", "viewControls.overlays.clean", |d| d.overlays.on = !d.overlays.on),
-        ("viewmode-cycle", "command.viewmodeCycle", |d| d.view_mode = d.view_mode.cycle(false)),
-        ("viewmode-cycle-back", "shortcuts.action.viewmodeBack", |d| d.view_mode = d.view_mode.cycle(true)),
+        ("viewmode-cycle", "command.viewmodeCycle", |d| d.pick(d.view_mode.cycle(false))),
+        ("viewmode-cycle-back", "shortcuts.action.viewmodeBack", |d| d.pick(d.view_mode.cycle(true))),
     ];
     for (id, label, edit) in edits {
         let v = viewport.clone();
@@ -166,7 +166,7 @@ impl Shell {
     }
 
     fn choose_mode(&mut self, m: ViewMode, cx: &mut Context<Self>) {
-        self.display(cx, |d| d.view_mode = m.chosen());
+        self.display(cx, |d| d.pick(m.chosen()));
         cx.notify();
     }
 

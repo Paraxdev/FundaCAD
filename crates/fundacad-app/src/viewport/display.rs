@@ -258,6 +258,8 @@ impl Overlays {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Display {
     pub view_mode: ViewMode,
+    /// The choice the settings keep while Realtime stands in for it.
+    kept_mode: Option<ViewMode>,
     pub matcap: Matcap,
     pub matcap_tint: bool,
     pub overlays: Overlays,
@@ -286,6 +288,7 @@ impl Display {
     pub fn load() -> Self {
         Self {
             view_mode: settings::read(VIEW_MODE_KEY).unwrap_or_default(),
+            kept_mode: None,
             matcap: settings::read(MATCAP_KEY).unwrap_or_default(),
             matcap_tint: settings::read(TINT_KEY).unwrap_or(true),
             overlays: settings::read(OVERLAYS_KEY).unwrap_or_default(),
@@ -303,7 +306,7 @@ impl Display {
     }
 
     pub fn save(&self) {
-        settings::write(VIEW_MODE_KEY, &self.view_mode);
+        settings::write(VIEW_MODE_KEY, &self.kept_mode.unwrap_or(self.view_mode));
         settings::write(MATCAP_KEY, &self.matcap);
         settings::write(TINT_KEY, &self.matcap_tint);
         settings::write(OVERLAYS_KEY, &self.overlays);
@@ -311,6 +314,21 @@ impl Display {
         settings::write(SKETCH_KEY, &self.sketch);
         self.studio.save();
         self.trace.save();
+    }
+
+    /// The mode as someone chose it, which the settings then hold.
+    pub fn pick(&mut self, m: ViewMode) {
+        self.view_mode = m;
+        self.kept_mode = None;
+    }
+
+    /// Path traced gives way to Realtime, `for_good` also in the settings.
+    pub(super) fn drop_trace(&mut self, for_good: bool) {
+        self.kept_mode = (!for_good).then_some(self.view_mode);
+        self.view_mode = ViewMode::Realtime;
+        if for_good {
+            self.save();
+        }
     }
 
     /// Whether an overlay draws: its own switch under the master one.

@@ -8,8 +8,10 @@ use super::progress::Progress;
 use super::worker::{worker, Frame};
 use super::{avail, limits, Host, TracePrefs, View};
 use crate::viewport::camera::Camera;
+use crate::viewport::display::{Display, ViewMode};
 use crate::viewport::material::{finish_of, Finish, STARTER};
 use crate::viewport::scene::Scene;
+use crate::viewport::Viewport;
 
 const CAP: u32 = 300;
 
@@ -113,6 +115,48 @@ fn the_picture_stays_up_while_the_kernel_of_a_new_material_is_built() {
     update(&mut host, "m-glass-frosted");
     update(&mut host, "m-glass-frosted");
     assert_eq!((host.shown.on, host.progress()), (false, at(0, false)), "a built kernel is not waited for");
+}
+
+#[test]
+fn only_a_refusal_for_good_is_saved_over_the_path_traced_choice() {
+    const ALONE: &str = "FUNDA_TEST_TRACE_SAVED";
+    if std::env::var_os(ALONE).is_none() {
+        let name = "viewport::trace::host_tests::only_a_refusal_for_good_is_saved_over_the_path_traced_choice";
+        let ran = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+        assert!(ran.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&ran.stderr));
+        return;
+    }
+    let refused = |class| avail::Avail::Refused { class, storage: None, text: String::new() };
+    let mut vp = Viewport::new();
+    let mut dropped = |a: avail::Avail| {
+        avail::set(avail::Avail::Probing);
+        vp.win.display.pick(ViewMode::Pathtraced);
+        vp.win.display.save();
+        vp.trace_update();
+        assert_eq!(vp.win.display.view_mode, ViewMode::Pathtraced);
+        avail::set(a);
+        vp.trace_update();
+        assert_eq!(vp.win.display.view_mode, ViewMode::Realtime);
+        let saved = Display::load().view_mode;
+        // Another setting changed later saves them all.
+        vp.win.display.save();
+        assert_eq!(Display::load().view_mode, saved);
+        vp.win.display.pick(ViewMode::Realtime);
+        vp.win.display.save();
+        assert_eq!(Display::load().view_mode, ViewMode::Realtime, "Realtime chosen over the one kept");
+        saved
+    };
+    for a in [refused(None), refused(Some("warmup")), avail::Avail::Fault] {
+        assert_eq!(dropped(a.clone()), ViewMode::Pathtraced, "{a:?}");
+    }
+    for class in ["noadapter", "cpu", "limits", "selfcheck"] {
+        assert_eq!(dropped(refused(Some(class))), ViewMode::Realtime, "{class}");
+    }
 }
 
 #[test]
