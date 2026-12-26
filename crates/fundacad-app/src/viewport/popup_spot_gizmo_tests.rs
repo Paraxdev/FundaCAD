@@ -35,6 +35,12 @@ fn a_popup_that_would_run_under_the_view_controls_flips_left_of_the_gizmo_or_is_
 }
 
 #[test]
+fn a_popup_of_a_point_past_the_right_edge_ends_before_it() {
+    assert_eq!(fit_x(1137., 16., 146., 12., 1065.), 919.);
+    assert_eq!(fit_x(1500., 16., 146., 12., 1065.), 919.);
+}
+
+#[test]
 fn a_gizmo_under_the_left_cards_keeps_its_popup_against_their_edge() {
     assert_eq!(fit_x(100., 50., 200., 288., 1068.), 288.);
     assert_eq!(fit_x(250., 104., 200., 288., 1068.), 354.);

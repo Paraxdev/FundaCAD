@@ -68,7 +68,7 @@ impl Shell {
         let why = pin.as_ref().and_then(|p| p.as_ref().err().cloned());
         let can_pin = matches!(pin, Some(Ok(_)));
         frame(t, &i18n::t("tool.measure"), "inspect-measure", cx)
-            .child(rows(t, &shown))
+            .child(self.measured(t, &shown, cx))
             .when_some(why, |d, why| d.child(text(t, FS_SMALL).text_color(t.text_mute).child(why)))
             .when(any, |d| {
                 d.child(

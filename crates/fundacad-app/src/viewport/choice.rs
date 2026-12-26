@@ -159,6 +159,7 @@ impl Viewport {
         self.light(None, cx);
         let Some((_, pick)) = choice.rows.into_iter().nth(i) else { return };
         let before = self.picking.selection.clone();
+        self.len_spot(&pick, choice.at - point(px(MENU_OFFSET), px(MENU_OFFSET)));
         self.picking.selection.click(Some(pick), choice.mods);
         if before != self.picking.selection {
             self.picking.revision += 1;

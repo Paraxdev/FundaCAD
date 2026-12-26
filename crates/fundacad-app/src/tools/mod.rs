@@ -104,7 +104,7 @@ pub fn next_id(doc: &Doc) -> String {
     format!("f{n}")
 }
 
-fn features(doc: &Doc) -> &[Value] {
+pub fn features(doc: &Doc) -> &[Value] {
     doc.get("features").and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 

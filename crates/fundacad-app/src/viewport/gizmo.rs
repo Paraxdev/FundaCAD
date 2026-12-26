@@ -976,6 +976,10 @@ impl Viewport {
             Handle::Cube(k) => (AXES[k], false),
             Handle::Plane(_) | Handle::Origin | Handle::Push(_) | Handle::Free => return None,
         };
+        if !angular && kind.along_normal() && handle != Handle::Taper {
+            // Straight down the arrow the axis alone reads nothing.
+            return self.push_travel(at, axis, position).map(f64::from);
+        }
         if !angular {
             return super::drag::axis_travel(at, axis, o, d).map(f64::from);
         }

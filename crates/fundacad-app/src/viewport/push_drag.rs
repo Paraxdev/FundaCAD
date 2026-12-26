@@ -10,7 +10,6 @@ use crate::i18n::{self, tr};
 use crate::plastic::snap::{self, Snapped, Snaps};
 use crate::plastic::{Driver, Grip, Motion};
 
-const SNAP_REACH_PX: f32 = 6.0;
 /// The menu opens down and right of the press, so it does not cover the face.
 const MENU_OFFSET: f32 = 16.0;
 
@@ -24,7 +23,7 @@ pub struct FreeChoice {
 impl EventEmitter<FreeChoice> for Viewport {}
 
 fn number(v: f64) -> String {
-    format!("{}", (v * 1000.0).round() / 1000.0 + 0.0)
+    format!("{}", (v * 1e4).round() / 1e4 + 0.0)
 }
 
 pub(super) fn readout(p: &Push, doc: Option<&fundacad_client::Doc>) -> String {
@@ -118,15 +117,14 @@ impl Viewport {
             return self.refuse(e, cx);
         }
         self.win.changes += 1;
-        let gone = still && !p.merged;
         if !last {
-            self.undo.amend(&p.key, gone, |d| {
+            self.undo.amend(&p.key, still, |d| {
                 if let Err(e) = p.grip.apply(d, p.good) {
                     log::info!("an older step keeps the refused distance: {e}");
                 }
             });
             self.chip = None;
-        } else if gone {
+        } else if still {
             self.undo.take_open(&p.key);
             self.chip = None;
         } else if let Some(c) = self.chip.as_mut() {
@@ -139,9 +137,9 @@ impl Viewport {
 
     pub(super) fn push_snaps(&self, grip: &Grip, at: glam::Vec3, axis: glam::Vec3) -> Snaps {
         let per_px = self.world_per_px(at).unwrap_or(0.0);
-        let step = snap::step(per_px as f64 * grip.rate);
+        let per_px = per_px as f64 * grip.rate;
         if grip.motion != Motion::Slide {
-            return Snaps { step, ..Default::default() };
+            return Snaps { per_px, ..Default::default() };
         }
         // Tight, so a curved face near its pole adds no plane.
         let square = |n: glam::Vec3| n.dot(axis).abs() >= 1.0 - 1e-5;
@@ -151,12 +149,12 @@ impl Viewport {
             .iter()
             .flat_map(|b| b.vertices.iter().filter(|v| square(v.normal())).map(|v| v.position().dot(axis)));
         Snaps {
-            step,
+            per_px,
+            fine: false,
             planes: snap::planes(offsets),
             grid: (self.win.display.shows(OverlayKind::Grid) && self.sketch.is_none())
                 .then(|| snap::grid_along(axis, self.grid_step_mm() as f32))
                 .flatten(),
-            reach: per_px * SNAP_REACH_PX,
         }
     }
 
@@ -172,6 +170,9 @@ impl Viewport {
     pub fn choose_free(&mut self, target: &str, name: &str, cx: &mut Context<Self>) {
         self.free_picks.insert(target.to_string(), name.to_string());
         self.hover = None;
+        if self.len_chosen(cx) {
+            return;
+        }
         self.say(tr!("viewport.push.chosen", name = target, var = name), cx);
     }
 
@@ -184,6 +185,9 @@ impl Viewport {
     }
 
     pub(super) fn push_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.next_pull_escape() {
+            return true;
+        }
         let Some(p) = self.push.take_if(|p| !p.released) else { return false };
         let mut failed = None;
         if let Some(session) = self.session.as_mut().filter(|s| s.doc != p.before) {

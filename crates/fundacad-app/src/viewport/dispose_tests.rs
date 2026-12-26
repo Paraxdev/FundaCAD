@@ -60,6 +60,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.touched = Some(at);
     v.material_aim = Some((0, 3));
     v.free_picks.insert("w".into(), "h".into());
+    v.round_now = Some(round_now::RoundNow::blank("f1"));
     v.move_preview = Some(move_preview::MovePreview {
         feature: "m1".into(),
         bodies: vec!["old".into()],
@@ -133,7 +134,6 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.push = Some(Push {
         good: 0.0,
         why: None,
-        merged: false,
         grip: grip.clone(),
         body: "old".into(),
         axis: normal,
@@ -163,6 +163,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
         flipped: false,
         at: point,
     });
+    v.edge_len.use_some();
     v.picking.selection.picks = vec![crate::selection::Pick::Sketch { feature: "sketch1".into() }];
     v._wake = Some(cx.spawn(async |_, _| {}));
     v._demo = Some(cx.spawn(async |_, _| {}));
@@ -192,10 +193,13 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         material_aim,
         material_told: _,
         push,
+        next_pull,
         free_picks,
         move_preview,
+        round_now,
         reach,
         chip,
+        edge_len,
         ambient,
         issues,
         undo,
@@ -266,10 +270,13 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("repick", *repick),
         ("material_aim", material_aim.is_some()),
         ("push", push.is_some()),
+        ("next_pull", next_pull.is_some()),
         ("free_picks", !free_picks.is_empty()),
         ("move_preview", move_preview.is_some()),
+        ("round_now", round_now.is_some()),
         ("reach", reach.is_some()),
         ("chip", chip.is_some()),
+        ("edge_len", edge_len.used()),
         ("ambient", ambient.computed != 0),
         ("issues", !issues.is_empty()),
         ("undo", undo.open_key().is_some()),
@@ -337,6 +344,7 @@ fn a_second_document_finds_nothing_of_the_first() {
             use_all(v, cx);
             let private = [
                 "sketch_navigated",
+                "next_pull",
                 "reach",
                 "light_drag",
                 "point_pick",

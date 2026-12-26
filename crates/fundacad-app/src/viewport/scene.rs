@@ -72,14 +72,27 @@ impl SceneBody {
                 indices.push(index);
             }
         }
+        let segments = super::wire::segments(b);
+        let closed = closed(b);
+        let lines = super::edges::polylines(b);
+        Self::made(source, vertices, indices, segments, lines, closed)
+    }
+
+    /// From parts that already match `source`.
+    pub(super) fn made(
+        source: Arc<Body>,
+        vertices: Vec<Vertex>,
+        indices: Vec<u32>,
+        segments: Vec<super::wire::Segment>,
+        lines: Vec<Vec<Vec3>>,
+        closed: bool,
+    ) -> Self {
         let extent = span(vertices.iter().map(Vertex::position));
         let reach = extent.map(|(lo, hi)| {
             let pad = (hi - lo).max_element().max(lo.abs().max(hi.abs()).max_element()) * 1e-5 + 1e-12;
             (lo - Vec3::splat(pad), hi + Vec3::splat(pad))
         });
-        let segments = super::wire::segments(b);
-        let closed = closed(b);
-        let lines = Arc::new(super::edges::polylines(b));
+        let lines = Arc::new(lines);
         let lines_reach = super::edges::span_of(&lines);
         let line_groups = Arc::new(super::edges::groups(&lines));
         Self {
@@ -123,7 +136,6 @@ impl SceneBody {
         self.sharp.get()
     }
 
-    #[cfg(test)]
     pub(super) fn warm_sharpness(&self) {
         self.sharp.get_or_init(|| super::edge_sharp::of_body(&self.source, &self.lines));
     }
@@ -171,12 +183,15 @@ pub struct Scene {
     ids: HashMap<String, usize>,
     /// Bodies built ahead for the next `set`, replacements for shown ones that must not show before it.
     spare: Vec<SceneBody>,
+    /// The engine's bodies that a stand in covers, by index.
+    under: Vec<(usize, SceneBody)>,
 }
 
 impl Scene {
     pub fn set(&mut self, bodies: &[Arc<Body>]) {
         let mut old: Vec<Option<SceneBody>> = std::mem::take(&mut self.bodies).into_iter().map(Some).collect();
         old.extend(std::mem::take(&mut self.spare).into_iter().map(Some));
+        old.extend(std::mem::take(&mut self.under).into_iter().map(|(_, b)| Some(b)));
         let mut slots: Vec<Option<SceneBody>> = bodies
             .iter()
             .map(|b| old.iter_mut().find(|o| o.as_ref().is_some_and(|o| Arc::ptr_eq(&o.source, b)))?.take())
@@ -192,6 +207,42 @@ impl Scene {
             self.ids.entry(b.source.id.clone()).or_insert(i);
         }
         self.revision += 1;
+    }
+
+    /// Shows `body` in place of the one at `i` until the next `set` or `uncover`.
+    pub(super) fn cover(&mut self, i: usize, body: SceneBody) {
+        let was = std::mem::replace(&mut self.bodies[i], body);
+        if !self.under.iter().any(|(at, _)| *at == i) {
+            self.under.push((i, was));
+        }
+        self.revision += 1;
+    }
+
+    /// Puts the engine's own bodies back. False when none was covered.
+    pub(super) fn uncover(&mut self) -> bool {
+        let any = !self.under.is_empty();
+        for (i, b) in std::mem::take(&mut self.under) {
+            self.bodies[i] = b;
+        }
+        self.revision += u64::from(any);
+        any
+    }
+
+    /// Takes back the stand in made from `source`, if one is up.
+    pub(super) fn take_cover(&mut self, source: &Arc<Body>) -> Option<SceneBody> {
+        let k = self.under.iter().position(|(i, _)| Arc::ptr_eq(&self.bodies[*i].source, source))?;
+        let (i, was) = self.under.swap_remove(k);
+        self.revision += 1;
+        Some(std::mem::replace(&mut self.bodies[i], was))
+    }
+
+    pub(super) fn covered(&self) -> bool {
+        !self.under.is_empty()
+    }
+
+    /// The engine's body at `i`, also while a stand in covers it.
+    pub(super) fn engine_body(&self, i: usize) -> &SceneBody {
+        self.under.iter().find(|(at, _)| *at == i).map_or(&self.bodies[i], |(_, b)| b)
     }
 
     /// Adds bodies built off the UI thread after every body already shown, so no shown index moves.
@@ -239,7 +290,11 @@ impl Scene {
     }
 
     pub fn holds(&self, body: &Arc<Body>) -> bool {
-        self.bodies.iter().chain(&self.spare).any(|b| Arc::ptr_eq(&b.source, body))
+        self.bodies
+            .iter()
+            .chain(&self.spare)
+            .chain(self.under.iter().map(|(_, b)| b))
+            .any(|b| Arc::ptr_eq(&b.source, body))
     }
 
     pub fn body_index(&self, id: &str) -> Option<usize> {

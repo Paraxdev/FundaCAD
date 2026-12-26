@@ -153,26 +153,14 @@ fn the_cull_never_drops_an_edge_within_reaches() {
 }
 
 #[test]
-fn the_band_is_fc1s_three_px_narrowed_on_a_small_face() {
-    let got: Vec<f32> =
-        [None, Some(f32::NAN), Some(400.0), Some(15.0), Some(14.0), Some(7.5), Some(3.75), Some(2.0), Some(0.0)]
-            .into_iter()
-            .map(band_px)
-            .collect();
-    assert_eq!(got, vec![3.0, 3.0, 3.0, 3.0, 2.8, 1.5, 0.75, 0.75, 0.75]);
+fn a_sharp_edge_is_taken_seven_px_out_and_a_smooth_one_on_the_face_only_one() {
+    assert_eq!([band_px(false), band_px(true)], [7.0, 1.0]);
 }
 
 #[test]
-fn a_foreshortened_edge_gets_up_to_six_px_more_and_a_smooth_one_at_most_one() {
-    let boost: Vec<f32> = [None, Some(40.0), Some(15.0), Some(12.0), Some(7.5), Some(0.0), Some(-3.0)]
-        .into_iter()
-        .map(short_boost_px)
-        .collect();
-    assert_eq!(boost, vec![0.0, 0.0, 0.0, 1.1999999, 3.0, 6.0, 6.0]);
-    assert_eq!(
-        [band_for(3.0, 1.2, false), band_for(3.0, 1.2, true), band_for(0.75, 6.0, true), band_for(2.2, 0.0, false)],
-        [4.2, 1.0, 0.75, 2.2]
-    );
+fn the_probe_stands_three_times_as_far_from_the_edge_as_the_cursor() {
+    assert_eq!(third_probe(Vec2::new(13.0, 24.0), Vec2::new(10.0, 20.0)), Some(Vec2::new(19.0, 32.0)));
+    assert_eq!(third_probe(Vec2::new(10.3, 20.0), Vec2::new(10.0, 20.0)), None);
 }
 
 #[test]
@@ -188,18 +176,6 @@ fn an_edge_is_occluded_past_two_thousandths_of_the_diagonal_behind_the_surface()
         occluded(42.0, Some(57.0), d),
     ];
     assert_eq!(cases, [false, true, true, false, false, true, false]);
-}
-
-#[test]
-fn samples_spread_over_the_whole_range() {
-    assert_eq!(sample_indices(0, 4), Vec::<usize>::new());
-    assert_eq!(sample_indices(3, 4), vec![0, 1, 2]);
-    assert_eq!(sample_indices(10, 4), vec![0, 2, 5, 7]);
-    assert_eq!(screen_extent([]), None);
-    assert_eq!(
-        screen_extent([Vec2::new(3.0, 7.0), Vec2::new(11.0, 4.5), Vec2::new(f32::NAN, 0.0), Vec2::new(5.0, 9.5)]),
-        Some((5.0, 8.0))
-    );
 }
 
 #[test]

@@ -1081,6 +1081,7 @@ impl Viewport {
             || self.point_pick_escape(cx)
             || self.mechanism_cancel(cx)
             || self.gizmo_escape(cx)
+            || self.len_escape(cx)
             || self.push_escape(cx)
             || self.hole_escape(cx)
             || self.section_escape(cx)

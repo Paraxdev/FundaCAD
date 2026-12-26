@@ -17,11 +17,12 @@ use crate::plastic::{pin, Driver, Grip};
 use crate::theme::{ActiveTheme, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::timeline::labels::name_of;
 
-/// One run of merged drags of a face.
+/// One drag of a face.
+#[derive(Clone)]
 pub(super) struct DragChip {
-    /// The undo merge key of the run, the chip lives while that step is still open.
+    /// The key of the drag's undo step, the chip lives while that step is still open.
     pub key: String,
-    /// The document before the run's first drag.
+    /// The document before the drag.
     pub before: Doc,
     pub first: Grip,
     /// The press-pull of the same face, when the drag edited a feature and the face is flat.
@@ -37,7 +38,7 @@ impl DragChip {
         self.first.travel(self.value)
     }
 
-    /// The document with the run done the other way: from `before`, as a press-pull when it edited the original,
+    /// The document with the drag done the other way: from `before`, as a press-pull when it edited the original,
     /// and back again.
     pub fn flip_doc(&self) -> Result<Doc, String> {
         let mut doc = self.before.clone();
@@ -96,17 +97,7 @@ impl DragChip {
 }
 
 impl Viewport {
-    /// After a released drag changed the document: a new chip, or the run's chip updated when the drag merged.
-    pub(super) fn chip_after_drag(&mut self, merged: bool, run: DragChip) {
-        if let Some(c) = self.chip.as_mut().filter(|c| merged && c.key == run.key && !c.flipped) {
-            c.value = run.value;
-            c.at = run.at;
-            return;
-        }
-        self.chip = Some(run);
-    }
-
-    fn live_chip(&self) -> Option<&DragChip> {
+    pub(super) fn live_chip(&self) -> Option<&DragChip> {
         // A run that added a press-pull and dragged it back to zero has nothing left to name.
         self.chip.as_ref().filter(|c| {
             self.push.is_none()
@@ -115,7 +106,7 @@ impl Viewport {
         })
     }
 
-    /// Redoes the run the other way, folded into the run's undo step.
+    /// Redoes the drag the other way, folded into its undo step.
     pub(super) fn flip_chip(&mut self, cx: &mut Context<Self>) {
         self.blend_settle();
         if self.blend.is_some() || self.tool.is_some() {

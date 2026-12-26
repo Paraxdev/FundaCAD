@@ -312,7 +312,7 @@ impl Shell {
 
     /// The offset of the cut whose arrow shows. Its tick and its cross both keep the cut, as Enter and Esc do.
     fn section_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let r = self.viewport.read(cx).section_readout()?;
+        let Some(r) = self.viewport.read(cx).section_readout() else { return self.len_popup_card(t, window, cx) };
         let field = Field::new(i18n::t("field.offset"), units::current().id())
             .icon(Some("offsetPlane"))
             .text(r.text)
@@ -331,6 +331,27 @@ impl Shell {
             },
             move |_, cx| {
                 let _ = cancel.update(cx, |v, cx| v.keep_section(cx));
+            },
+        ))
+    }
+
+    /// The size typed on a selected edge or a dragged face.
+    fn len_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let v = self.viewport.read(cx);
+        let r = v.len_readout()?;
+        let field = Field::new(v.len_label(), v.len_unit()).text(r.text).keyed(true).active(true).held(r.held);
+        let popup = ValuePopup::new("edge-length").at(Some(r.at)).beside(Some(r.beside)).field(field);
+        let popup = popup.problem(v.len_problem().map(SharedString::from));
+        let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
+        Some(popup.render(
+            t,
+            window,
+            cx,
+            move |_, cx| {
+                let _ = ok.update(cx, |v, cx| v.len_enter(cx));
+            },
+            move |_, cx| {
+                let _ = cancel.update(cx, |v, cx| v.len_escape(cx));
             },
         ))
     }
