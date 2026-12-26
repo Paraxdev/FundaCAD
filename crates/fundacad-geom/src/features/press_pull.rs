@@ -163,8 +163,16 @@ fn slab_face(slab: &Shape, face: &Shape, dir: DVec3, along: f64) -> Option<Shape
 /// How far around a pushed face the first step keeps the body.
 const NEAR_FACE: f64 = 2.0;
 
-/// The body around `face`, and `face` on it. Offsetting a whole body with many freeform faces takes half a minute,
-/// as long when it fails, and the first step only depends on what touches the face.
+/// Offsetting a whole body with this many freeform faces takes half a minute, as long when it fails.
+const MANY_FREEFORM: usize = 8;
+
+fn many_freeform(part: &Shape) -> bool {
+    let free = |f: &Shape| matches!(surface_type(f), Some(SurfaceType::BezierSurface | SurfaceType::BSplineSurface));
+    faces_of(part).into_iter().filter(free).count() >= MANY_FREEFORM
+}
+
+/// The body around `face`, and `face` on it. Cutting a body down can change what the kernel makes of the faces
+/// beside `face`, so this is only for the bodies too slow to offset whole.
 fn near_face(part: &Shape, face: &Shape) -> Option<(Shape, Shape)> {
     let b = kernel::bbox(face)?;
     let around = Shape::box_from_corners(dvec3(b[0], b[1], b[2]) - NEAR_FACE, dvec3(b[3], b[4], b[5]) + NEAR_FACE);
@@ -172,8 +180,8 @@ fn near_face(part: &Shape, face: &Shape) -> Option<(Shape, Shape)> {
     if kernel::count(&piece, Kind::Solid) != 1 || !valid(&piece) {
         return None;
     }
-    let (c, n) = (centre(face), normal(face));
-    let same = faces_of(&piece).into_iter().find(|f| centre(f).distance(c) < 1e-4 && normal(f).dot(n) > 0.999)?;
+    // Note: by identity only, the face around a narrow groove has the same centre and normal as the pad inside it.
+    let same = faces_of(&piece).into_iter().find(|f| f.is_same(face))?;
     Some((piece, same))
 }
 
@@ -189,15 +197,25 @@ fn follow_neighbours(part: &Shape, face: &Shape, d: f64) -> FResult<Option<Shape
     if smooth {
         return Ok(None);
     }
+    if let Some((piece, on_piece)) = many_freeform(part).then(|| near_face(part, face)).flatten() {
+        // The whole body has the last word on whether a push closes in.
+        if let Ok(out) = follow_from(part, face, &piece, &on_piece, d) {
+            return Ok(out);
+        }
+    }
+    follow_from(part, face, part, face, d)
+}
+
+/// `follow_neighbours` with the first step taken on `base`, which holds `on_base`, the same face as `face`.
+fn follow_from(part: &Shape, face: &Shape, base: &Shape, on_base: &Shape, d: f64) -> FResult<Option<Shape>> {
     let step = FIRST_STEP.min(0.5 * d.abs());
-    let (base, on_base) = near_face(part, face).unwrap_or_else(|| (part.clone(), face.clone()));
-    let Ok(stepped) = offset_faces(&base, &[(on_base, step.copysign(d))]) else {
+    let Ok(stepped) = offset_faces(base, &[(on_base.clone(), step.copysign(d))]) else {
         return Ok(None);
     };
     let slab = if d > 0.0 {
-        kernel::boolean_op(&stepped, &[&base], BoolKind::Cut)
+        kernel::boolean_op(&stepped, &[base], BoolKind::Cut)
     } else {
-        kernel::boolean_op(&base, &[&stepped], BoolKind::Cut)
+        kernel::boolean_op(base, &[&stepped], BoolKind::Cut)
     };
     let Ok(slab) = slab.map(|s| kernel::unwrap_compound(&s)) else {
         return Ok(None);
@@ -920,5 +938,24 @@ mod tests {
         let (piece, on) = near_face(&bar, &end).expect("a piece around the face");
         assert!((kernel::volume(&piece) - NEAR_FACE * 100.0).abs() < 1e-6);
         assert!(centre(&on).distance(centre(&end)) < 1e-9);
+        assert!(!many_freeform(&bar));
+    }
+
+    #[test]
+    fn a_pad_inside_a_narrow_groove_is_not_taken_for_the_face_around_it() {
+        let disc = Shape::cylinder_radius_height(19.0, 10.0);
+        let at = dvec3(0.0, 0.0, 9.0);
+        let wide = Shape::cylinder(at, 4.0, DVec3::Z, 2.0);
+        let narrow = Shape::cylinder(at, 3.0, DVec3::Z, 2.0);
+        let ring = kernel::boolean_op(&wide, &[&narrow], BoolKind::Cut).expect("a ring");
+        let part = kernel::unwrap_compound(&kernel::boolean_op(&disc, &[&ring], BoolKind::Cut).expect("a groove"));
+        let top = |f: &Shape| normal(f).z > 0.9 && (centre(f).z - 10.0).abs() < 1e-6;
+        let pad = faces_of(&part)
+            .into_iter()
+            .filter(top)
+            .min_by(|a, b| kernel::bbox(a).map_or(0.0, |x| x[3]).total_cmp(&kernel::bbox(b).map_or(0.0, |x| x[3])))
+            .expect("the pad");
+        let (_, on) = near_face(&part, &pad).expect("a piece around the pad");
+        assert!(on.is_same(&pad));
     }
 }
