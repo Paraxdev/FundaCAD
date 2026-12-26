@@ -4228,6 +4228,7 @@
   "viewport.edgeLen.freeform": "このエッジは直線でも円でもありません",
   "viewport.edgeLen.gone": "エッジが残りませんでした",
   "viewport.edgeLen.hint": "数値を入力してサイズを設定",
+  "viewport.edgeLen.lost": "このエッジは大きく変わったため追えません。もう一度選択してください",
   "viewport.edgeLen.off": "エッジは {wanted} ではなく {got} になりました",
   "viewport.edgeLen.oneEnd": "動かせるのはこの端だけです",
   "viewport.edgeLen.seam": "これは丸い面の継ぎ目です",

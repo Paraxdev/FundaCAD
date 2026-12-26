@@ -4228,6 +4228,7 @@
   "viewport.edgeLen.freeform": "Diese Kante ist weder gerade noch rund",
   "viewport.edgeLen.gone": "die Kante blieb dabei nicht erhalten",
   "viewport.edgeLen.hint": "Zahl eingeben, um die Größe zu setzen",
+  "viewport.edgeLen.lost": "Diese Kante hat sich zu stark verändert, wählen Sie sie erneut aus",
   "viewport.edgeLen.off": "die Kante wurde {got} statt {wanted}",
   "viewport.edgeLen.oneEnd": "Nur dieses Ende lässt sich bewegen",
   "viewport.edgeLen.seam": "Das ist nur die Naht einer runden Fläche",

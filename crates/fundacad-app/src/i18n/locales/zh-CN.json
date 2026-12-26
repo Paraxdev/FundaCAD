@@ -4228,6 +4228,7 @@
   "viewport.edgeLen.freeform": "此边既不是直线也不是圆",
   "viewport.edgeLen.gone": "该边未能保留",
   "viewport.edgeLen.hint": "输入数字以设置其尺寸",
+  "viewport.edgeLen.lost": "此边变化过大，无法跟踪，请重新选择",
   "viewport.edgeLen.off": "边的尺寸为 {got}，而不是 {wanted}",
   "viewport.edgeLen.oneEnd": "只有这一端可以移动",
   "viewport.edgeLen.seam": "这只是圆面的接缝",

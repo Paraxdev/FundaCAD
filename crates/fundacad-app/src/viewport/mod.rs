@@ -42,6 +42,7 @@ pub(crate) mod dwell;
 mod edge_band;
 mod edge_drag;
 mod edge_ends;
+mod edge_follow;
 pub mod edge_len;
 mod edge_plan;
 mod edge_sharp;

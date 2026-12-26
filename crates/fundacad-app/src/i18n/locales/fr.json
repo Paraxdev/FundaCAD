@@ -4228,6 +4228,7 @@
   "viewport.edgeLen.freeform": "Cette arête n'est ni droite ni ronde",
   "viewport.edgeLen.gone": "l'arête n'a pas été conservée",
   "viewport.edgeLen.hint": "saisissez un nombre pour fixer sa taille",
+  "viewport.edgeLen.lost": "Cette arête a trop changé pour être suivie, sélectionnez-la à nouveau",
   "viewport.edgeLen.off": "l'arête mesure {got} au lieu de {wanted}",
   "viewport.edgeLen.oneEnd": "Seule cette extrémité peut bouger",
   "viewport.edgeLen.seam": "Ce n'est que la couture d'une face ronde",

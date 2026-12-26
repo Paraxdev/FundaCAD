@@ -17,6 +17,7 @@ use gpui::*;
 use super::bare_lengths;
 use super::drag_chip::DragChip;
 use super::edge_ends::{self, Circle, Found, Why};
+use super::edge_follow::Drift;
 use super::edge_plan::{self, Stop};
 use super::gizmo::{drag_handle, feel};
 use super::push_drag::FreeChoice;
@@ -40,6 +41,8 @@ pub(super) struct EdgeLen {
     /// The selection's revision when the last face drag was let go, digits are its size until another pick.
     dragged: Option<u64>,
     check: Option<Check>,
+    /// What the sizes typed since the model on screen was built did.
+    drift: Drift,
     steps: u64,
 }
 
@@ -74,17 +77,8 @@ struct Held {
     end: usize,
     /// Which ends the number moves, the other one too where the feature grows both ways.
     moves: [bool; 2],
-    /// How many edges the body had, a rebuild that keeps the number keeps their order.
-    edges: usize,
-}
-
-/// Whether `now` can be the edge `was` was read from, moved or resized.
-fn alike(was: &Found, now: &Found) -> bool {
-    match (was, now) {
-        (Found::Line { ends: a, .. }, Found::Line { ends: b, .. }) => a[1].out.dot(b[1].out) > 0.9999,
-        (Found::Round(a), Found::Round(b)) => a.closed == b.closed && a.axis.dot(b.axis).abs() > 0.9999,
-        _ => false,
-    }
+    /// The body's edges when this one was read.
+    lines: edges::Lines,
 }
 
 /// Both sizes with as many decimals as it takes to tell them apart.
@@ -374,15 +368,24 @@ impl Viewport {
                 end = 1 - end;
             }
         }
-        let edges = self.len_count(&pick);
-        let mut held = Held { pick, found, end, moves: [true; 2], edges };
+        let lines = self.len_lines(&pick).cloned().ok_or_else(|| why_not(Why::Seam))?;
+        let mut held = Held { pick, found, end, moves: [true; 2], lines };
         held.moves = self.len_moves(&held);
         Ok(held)
     }
 
-    fn len_count(&self, pick: &Pick) -> usize {
-        let body = pick.body().and_then(|b| self.scene.body_index(b));
-        body.and_then(|bi| self.picking.lines().get(bi)).map_or(0, |l| l.len())
+    fn len_lines(&self, pick: &Pick) -> Option<&edges::Lines> {
+        self.picking.lines().get(self.scene.body_index(pick.body()?)?)
+    }
+
+    /// The edge as the build on screen has it, None when it cannot be told for certain.
+    fn len_again(&self, held: &Held) -> Option<(Pick, Found)> {
+        let Pick::Edge { body, edge, .. } = &held.pick else { return None };
+        let tol = (self.radius * 1e-5).max(EXACT as f32);
+        let ei = self.edge_len.drift.find(&held.lines, *edge as usize, self.len_lines(&held.pick)?, tol)?;
+        let pick = self.edge_pick(self.scene.body_index(body)?, ei)?;
+        let found = self.len_read(&pick).ok()?;
+        Some((pick, found))
     }
 
     fn len_plan(&self, held: &Held, wanted: f64) -> Result<edge_plan::Plan, Stop> {
@@ -409,7 +412,7 @@ impl Viewport {
         if ends[end].wall.is_none() {
             return self.say(i18n::t("viewport.edgeLen.end"), cx);
         }
-        let mut next = Held { pick: held.pick.clone(), end, ..**held };
+        let mut next = Held { pick: held.pick.clone(), end, lines: held.lines.clone(), ..**held };
         next.moves = self.len_moves(&next);
         if next.moves == held.moves && !held.moves[end] {
             self.say(i18n::t("viewport.edgeLen.oneEnd"), cx);
@@ -496,12 +499,17 @@ impl Viewport {
             self.len_close();
             return cx.notify();
         }
+        let mut drift = self.edge_len.drift.clone();
         let shape = match held.found {
-            Found::Round(c) => Shape::Round(c),
+            Found::Round(c) => {
+                drift.grew(if c.closed { wanted as f32 / 2.0 } else { wanted as f32 } - c.radius);
+                Shape::Round(c)
+            }
             Found::Line { ends, length } => {
                 let grown = (wanted - length as f64) as f32;
                 let each = if plan.moves == [true; 2] { grown * 0.5 } else { grown };
                 let at = |i: usize| ends[i].at + ends[i].out * if plan.moves[i] { each } else { 0.0 };
+                drift.moved([0, 1].map(|i| at(i) - ends[i].at));
                 Shape::Line([at(held.end), at(1 - held.end)])
             }
         };
@@ -519,6 +527,7 @@ impl Viewport {
             Ok(Some(revision)) => {
                 let (feature, selected) = (plan.feature, self.selection_revision());
                 self.edge_len.check = Some(Check { revision, selected, key, feature, failing, edge, face: None });
+                self.edge_len.drift = drift;
                 self.len_close();
             }
             Ok(None) => self.len_close(),
@@ -582,25 +591,26 @@ impl Viewport {
 
     /// Reads the edge again once a build is on screen, and applies a number whose Enter waited for it.
     pub(super) fn len_tick(&mut self, cx: &mut Context<Self>) {
-        let Some(open) = self.edge_len.open.as_ref() else { return };
-        let waits = open.waits == Some(Waits::Build);
         if self.push.is_some() || self.len_unbuilt() {
             return;
         }
+        let Some(open) = self.edge_len.open.as_ref() else {
+            self.edge_len.drift = Drift::default();
+            return;
+        };
+        let waits = open.waits == Some(Waits::Build);
         if !self.len_open() {
             return self.len_close();
         }
         if let Target::Edge(held) = &open.target {
-            let now = match &held.pick {
-                Pick::Edge { body, edge, .. } => {
-                    self.scene.body_index(body).and_then(|bi| self.edge_pick(bi, *edge as usize))
-                }
-                _ => None,
+            let Some((pick, found)) = self.len_again(held) else {
+                self.len_close();
+                // The rest of the digits would open a new box on whatever is selected now.
+                self.set_selection(vec![], cx);
+                return self.say(i18n::t("viewport.edgeLen.lost"), cx);
             };
-            let now = now.filter(|p| *p == held.pick || self.len_count(p) == held.edges);
-            let read = now.and_then(|p| Some((self.len_read(&p).ok()?, p)));
-            let Some((found, pick)) = read.filter(|(f, _)| alike(&held.found, f)) else { return self.len_close() };
             self.len_carry(pick, found, cx);
+            self.edge_len.drift = Drift::default();
         }
         if waits {
             if let Some(o) = self.edge_len.open.as_mut() {
@@ -613,14 +623,15 @@ impl Viewport {
     /// The open box goes on with its edge as a rebuild left it.
     fn len_carry(&mut self, pick: Pick, found: Found, cx: &mut Context<Self>) {
         self.set_selection(vec![pick.clone()], cx);
-        let (at, edges) = (self.selection_revision(), self.len_count(&pick));
+        let at = self.selection_revision();
+        let Some(lines) = self.len_lines(&pick).cloned() else { return self.len_close() };
         if let Some(Open { target: Target::Edge(held), at: opened, .. }) = self.edge_len.open.as_mut() {
             if let (Found::Line { ends: was, .. }, Found::Line { ends: now, .. }) = (&held.found, &found) {
                 if was[held.end].out.dot(now[held.end].out) < 0.0 {
                     held.end = 1 - held.end;
                 }
             }
-            (held.pick, held.found, held.edges, *opened) = (pick, found, edges, at);
+            (held.pick, held.found, held.lines, *opened) = (pick, found, lines, at);
         }
     }
 
@@ -642,13 +653,11 @@ impl Viewport {
         let near = self.len_find(edge);
         match near {
             Some((pick, size, spot)) if own.is_none() && (size - edge.wanted).abs() <= exact => {
-                if self.selection_revision() != check.selected {
+                // An open box looks for its own edge.
+                if self.len_open() || self.selection_revision() != check.selected {
                     return;
                 }
-                match self.len_read(&pick) {
-                    Ok(found) if self.len_open() => self.len_carry(pick.clone(), found, cx),
-                    _ => self.set_selection(vec![pick.clone()], cx),
-                }
+                self.set_selection(vec![pick.clone()], cx);
                 self.edge_len.spot = Some((pick, spot));
             }
             Some((_, size, _)) if own.is_none() && first.is_none() => {

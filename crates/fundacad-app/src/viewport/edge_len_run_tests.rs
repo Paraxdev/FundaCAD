@@ -456,6 +456,85 @@ fn a_build_that_lands_between_two_digits_leaves_them_on_their_edge(app: &mut Tes
     }
 }
 
+/// The plate with a notch cut into its front right corner.
+fn notched() -> Value {
+    let mut features = plate();
+    let more = json!([
+        {"id": "s2", "type": "sketch", "plane": "XY", "entities": [
+            {"id": "n", "type": "rectangle", "x": 47, "y": -9, "width": 10, "height": 6}]},
+        {"id": "ct", "type": "extrude", "sketch": "s2", "distance": 12, "operation": "cut"}
+    ]);
+    features.as_array_mut().unwrap().extend(more.as_array().unwrap().iter().cloned());
+    features
+}
+
+/// Sizes the front edge to 60 and selects edge `ei` before the build is back. Gives its ends.
+fn size_and_go_on(b: &mut Bench, ei: usize) -> [Vec3; 2] {
+    b.act(|v, cx| v.set_selection(vec![], cx));
+    b.look(Vec3::new(0.55, -0.65, 0.5));
+    b.click_edge(|l| straight(Vec3::X)(l).filter(|p| p.y < -17.9 && l[0].distance(l[1]) > 29.0));
+    b.keys("6 0 enter");
+    b.act(|v, cx| {
+        let pick = v.edge_pick(0, ei).unwrap();
+        v.set_selection(vec![pick], cx);
+    });
+    b.far_end()
+}
+
+#[gpui::test]
+fn digits_stay_on_their_edge_or_go_when_the_build_numbers_the_edges_anew(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, notched()) else { return };
+    let lines = b.act(|v, _| v.picking.lines()[0].clone());
+    assert_eq!(lines.len(), 24);
+    let (mut kept, mut renumbered) = (0, 0);
+    for ei in 0..lines.len() {
+        let was = size_and_go_on(&mut b, ei);
+        b.keys("4");
+        b.built();
+        let after = b.doc();
+        if b.act(|v, _| v.len_open()) {
+            let now = b.far_end();
+            let on = |p: Vec3| was.iter().any(|w| same(*w, p) || same(*w + Vec3::X * 30.0, p));
+            assert!(now.iter().all(|p| on(*p)), "{ei}: {was:?} is now {now:?}");
+            let way = |e: [Vec3; 2]| (e[1] - e[0]).normalize().dot(Vec3::ONE.normalize()).abs();
+            assert!((way(was) - way(now)).abs() < 1e-3, "{ei}: {was:?} is now {now:?}");
+            b.look(Vec3::new(0.55, -0.65, 0.5));
+            assert_eq!(b.act(|v, _| v.len_readout().map(|r| r.text)), Some("4|".into()), "{ei}");
+            b.act(|v, _| v.len_close());
+            kept += 1;
+            renumbered += usize::from(!matches!(b.act(|v, _| v.selection().picks[0].clone()),
+                Pick::Edge { edge, .. } if edge as usize == ei));
+        } else {
+            assert!(b.said().is_some(), "{ei}");
+            b.act(|v, cx| {
+                assert!(v.selection().picks.is_empty());
+                assert!(!v.len_key("5", Some("5"), cx) && !v.len_key("enter", None, cx));
+            });
+            b.built();
+        }
+        assert_eq!(b.doc(), after, "{ei}: nothing is applied without Enter");
+        b.act(|v, cx| v.undo(cx));
+        b.built();
+    }
+    assert!(kept >= 18 && renumbered > 0, "{kept} kept, {renumbered} renumbered");
+}
+
+#[gpui::test]
+fn a_number_goes_to_the_long_edge_and_not_to_the_notch(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, notched()) else { return };
+    let back = |l: &Vec<Vec3>| l.iter().all(|p| p.y > -0.1 && p.z > 11.9) && l[0].distance(l[1]) > 29.0;
+    let ei = b.act(|v, _| v.picking.lines()[0].iter().position(back)).unwrap();
+    size_and_go_on(&mut b, ei);
+    b.keys("4");
+    b.built();
+    b.keys("5 enter");
+    b.built();
+    assert_eq!((b.said(), b.errors()), (None, vec![]));
+    assert!((b.size() - 45.0).abs() < 1e-3, "{}", b.size());
+    assert!(b.far_end().iter().all(|p| p.y > -0.1 && p.z > 11.9), "{:?}", b.far_end());
+    assert_eq!(b.feature("s2"), notched()[2], "the notch stays");
+}
+
 #[gpui::test]
 fn digits_typed_on_the_same_edge_before_the_build_are_its_next_size(app: &mut TestAppContext) {
     let Some(mut b) = bench(app, plate()) else { return };
