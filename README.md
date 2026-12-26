@@ -39,6 +39,12 @@ change the day it lands. It is the bleeding edge and can be broken.
 3. The builds are not code signed, so Windows and macOS warn you on the first start.
    The [install page](https://fundacad.dev/start/install/) shows how to get past that.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/). Signing is still being set up, current builds are not signed yet.
+[Code signing policy](https://fundacad.dev/code-signing/), [privacy policy](https://fundacad.dev/privacy/).
+
 ## Build from source
 
 FundaCAD 2 is a native app. The first build compiles the Open CASCADE kernel and takes about twenty minutes.
