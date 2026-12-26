@@ -139,9 +139,11 @@ impl Viewport {
     }
 
     /// The document as a save writes it, with the cut shown now, the user's rollback marker in place of the one a
-    /// running tool's pick or blend handle origin holds, and without the value an untouched drive opened with.
+    /// running tool's pick or blend handle origin holds, and without the value an untouched drive opened with or an
+    /// added step that has no depth yet.
     pub fn doc_for_save(&self) -> Option<std::borrow::Cow<'_, Map<String, Value>>> {
-        if let Some(d) = self.blend_unedited().or_else(|| self.drive_unedited()) {
+        if let Some(d) = self.blend_unedited().or_else(|| self.drive_unedited()).or_else(|| self.without_empty_depth())
+        {
             return Some(section::for_save(d, self.inspect.section.as_ref()));
         }
         let doc = self.doc()?;

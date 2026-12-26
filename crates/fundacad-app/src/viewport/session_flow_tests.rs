@@ -305,6 +305,74 @@ fn a_finger_starts_an_extrude_without_an_error(app: &mut TestAppContext) {
     assert!(hand.touched, "the field asks for the keyboard");
 }
 
+#[gpui::test]
+fn an_extrude_let_go_with_no_depth_says_so_and_is_not_saved(app: &mut TestAppContext) {
+    let Some((v, cx)) = crate::viewport::sketching::finger_tests::phone(app) else { return };
+    let mut hand = Hand::new();
+    load(&v, cx, doc(&[]));
+    let was = features(&v, cx);
+    start(&v, cx, "extrude");
+    let at = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(25.0, -16.0, 33.0)).unwrap());
+    hand.tap(cx, at);
+    settled(&v, cx);
+    let id = running(&v, cx).expect("the extrude").0;
+    let said = |cx: &mut VisualTestContext| {
+        settled(&v, cx);
+        let (message, wrong) = cx.update(|_, cx| {
+            let v = v.read(cx);
+            (v.message.clone(), v.issues.iter().any(|i| i.feature_id == id && !i.warning))
+        });
+        assert_eq!(message.is_some(), wrong, "{message:?}");
+        message.is_some_and(|m| m.contains("must not be 0"))
+    };
+    let saved = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let v = v.read(cx);
+            let doc = v.doc_for_save().unwrap()["features"].clone();
+            assert_eq!(v.without_empty_depth().map(|d| &d["features"]), (doc == was).then_some(&doc));
+            doc
+        })
+    };
+    assert!(!said(cx));
+    assert_eq!(saved(cx), was);
+    let grip = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            v.update(cx, |v, _| {
+                let (kind, f, at) = v.gizmo_target().expect("the depth arrow");
+                let line = &v.gizmo_shapes(kind, &f, at).unwrap()[0].1;
+                let mid = line.iter().sum::<glam::Vec2>() / line.len() as f32;
+                let along = (line[line.len() - 1] - line[0]).normalize();
+                (point(px(mid.x), px(mid.y)), point(px(along.x), px(along.y)))
+            })
+        })
+    };
+    let depth = |cx: &mut VisualTestContext| step(&v, cx, &id)["distance"].as_f64().unwrap();
+    let (from, along) = grip(cx);
+    hand.down(cx, 1, from);
+    for far in [15., 30., 15., 0.] {
+        hand.moved(cx, &[(1, from + along * far)]);
+        assert!(!said(cx), "{far} px");
+    }
+    assert_eq!(depth(cx), 0.0);
+    hand.up(cx, 1, from);
+    assert!(said(cx), "lifted at zero");
+    assert_eq!(saved(cx), was);
+
+    let (from, along) = grip(cx);
+    hand.drag(cx, from, along * 30.);
+    assert!(!said(cx) && depth(cx).abs() > 1.);
+    assert_ne!(saved(cx), was);
+
+    load(&v, cx, doc(&[]));
+    start(&v, cx, "extrude");
+    hand.tap(cx, at);
+    settled(&v, cx);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.finish(true, cx)));
+    settled(&v, cx);
+    let message = cx.update(|_, cx| v.read(cx).message.clone());
+    assert!(message.is_some_and(|m| m.contains("must not be 0")), "accepted with no depth");
+}
+
 fn set(doc: &mut crate::tools::Doc, id: &str, distance: f64) {
     let features = doc["features"].as_array_mut().unwrap();
     features.iter_mut().find(|f| f["id"] == id).unwrap()["distance"] = json!(distance);

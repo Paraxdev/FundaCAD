@@ -234,6 +234,7 @@ impl Viewport {
         if self.radial.grab.take().is_none() {
             return false;
         }
+        self.depth_let_go(cx);
         cx.notify();
         true
     }

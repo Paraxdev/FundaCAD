@@ -137,7 +137,7 @@ impl Autosave {
             Next::Clear { adopted } => return self.delete(adopted),
             Next::Write(changes) => changes,
         };
-        let (Some(doc), Some(own)) = (viewport.doc().cloned(), &self.own) else {
+        let (Some(doc), Some(own)) = (viewport.without_empty_depth().or(viewport.doc()).cloned(), &self.own) else {
             self.clock.writing = false;
             return;
         };

@@ -1077,6 +1077,9 @@ impl Viewport {
                     self.build_settled(mesh.revision, mesh.computed_all);
                     self.issues = issues::of_result(&mesh.result);
                     if let Some(id) = self.depth_pending(mesh.revision) {
+                        if let Some(i) = self.issues.iter().find(|i| i.feature_id == id && !i.warning) {
+                            self.depth_hush(mesh.revision, i.message.clone());
+                        }
                         self.issues.retain(|i| i.feature_id != id);
                     }
                     latest = Some(mesh);
@@ -1095,6 +1098,8 @@ impl Viewport {
                             issues::failed(&mut self.issues, id, &message);
                         }
                         self.message = Some(message);
+                    } else {
+                        self.depth_hush(revision, message);
                     }
                     if self.push.as_ref().is_some_and(|p| p.released) {
                         self.push = None;
