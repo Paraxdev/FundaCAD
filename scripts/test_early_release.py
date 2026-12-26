@@ -151,7 +151,6 @@ class Early(unittest.TestCase):
         self.assertEqual(st["releases"]["v2-early"]["assets"], [ZIP])
         self.assertEqual(st["tag_moves"], 0)
 
-\
     def test_a_download_that_never_goes_up_fails_the_job(self):
         st, out = self.run_script(
             [{"made": [APK], "signing": True}], releases={"v2-early": {"assets": [ZIP]}}, breaks=[APK] * 5, code=1)
