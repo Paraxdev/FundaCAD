@@ -4236,7 +4236,7 @@
   "viewMode.blocked.cpu": "Este equipo solo ofrece gráficos por software, elige CPU como trazador en Preferencias para trazar con él",
   "viewMode.blocked.fault": "El trazado de trayectorias se detuvo tras un error de GPU. Elige Trazado de trayectorias para volver a intentarlo",
   "viewMode.blocked.late": "El controlador gráfico aún no ha respondido. El trazado de trayectorias empieza en cuanto responda, o elige CPU como trazador en Preferencias",
-  "viewMode.blocked.limits": "Esta tarjeta gráfica enlaza {n, number} búferes de almacenamiento y el trazado de trayectorias necesita 12",
+  "viewMode.blocked.limits": "Esta tarjeta gráfica enlaza {n, number} búferes de almacenamiento y el trazado de trayectorias necesita 13",
   "viewMode.blocked.noAdapter": "El trazado de trayectorias necesita una tarjeta gráfica, y FundaCAD no ha encontrado ninguna en este equipo",
   "viewMode.blocked.noGpu": "El trazado de trayectorias no pudo iniciarse en este equipo. Elige Trazado de trayectorias para volver a intentarlo",
   "viewMode.blocked.off": "Para evitar bloqueos o congelaciones involuntarias, el trazado de trayectorias se ha desactivado. Para volver a activarlo, desactive el modo de rendimiento.",

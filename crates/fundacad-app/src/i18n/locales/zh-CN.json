@@ -4236,7 +4236,7 @@
   "viewMode.blocked.cpu": "此计算机仅提供软件图形渲染，在偏好设置中将路径追踪器设为 CPU 即可在其上追踪",
   "viewMode.blocked.fault": "路径追踪因 GPU 错误而停止。选择路径追踪可重试",
   "viewMode.blocked.late": "显卡驱动尚未响应。驱动响应后路径追踪就会启动，也可以在偏好设置中将路径追踪器设为 CPU",
-  "viewMode.blocked.limits": "此显卡可绑定 {n, number} 个存储缓冲区，而路径追踪需要 12 个",
+  "viewMode.blocked.limits": "此显卡可绑定 {n, number} 个存储缓冲区，而路径追踪需要 13 个",
   "viewMode.blocked.noAdapter": "路径追踪需要显卡，但 FundaCAD 在此计算机上未找到",
   "viewMode.blocked.noGpu": "路径追踪无法在此计算机上启动。选择路径追踪可重试",
   "viewMode.blocked.off": "为避免崩溃或意外卡死，路径追踪已关闭。要重新启用，请关闭性能模式。",

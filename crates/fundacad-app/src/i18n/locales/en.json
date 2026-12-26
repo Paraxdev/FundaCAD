@@ -4236,7 +4236,7 @@
   "viewMode.blocked.cpu": "This computer only offers software graphics, choose CPU as the Path tracer in Preferences to trace on it",
   "viewMode.blocked.fault": "Path tracing stopped after a GPU error. Choose Path traced to try again",
   "viewMode.blocked.late": "The graphics driver has not answered yet. Path tracing starts once it does, or choose CPU as the Path tracer in Preferences",
-  "viewMode.blocked.limits": "This graphics card binds {n, number} storage buffers and path tracing needs 12",
+  "viewMode.blocked.limits": "This graphics card binds {n, number} storage buffers and path tracing needs 13",
   "viewMode.blocked.noAdapter": "Path tracing needs a graphics card, and FundaCAD found none on this computer",
   "viewMode.blocked.noGpu": "Path tracing could not start on this computer. Choose Path traced to try again",
   "viewMode.blocked.off": "To avoid crashes or unintentional freezes path tracing has been turned off. To re-enable, turn off performance mode.",

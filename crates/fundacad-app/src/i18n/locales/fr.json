@@ -4236,7 +4236,7 @@
   "viewMode.blocked.cpu": "Cet ordinateur n'offre qu'un rendu graphique logiciel, choisissez CPU comme moteur de tracé dans les Préférences pour l'utiliser",
   "viewMode.blocked.fault": "Le tracé de chemins s'est arrêté après une erreur GPU. Choisissez Tracé de chemins pour réessayer",
   "viewMode.blocked.late": "Le pilote graphique n'a pas encore répondu. Le tracé de chemins démarre dès qu'il répond, ou choisissez CPU comme moteur de tracé dans les Préférences",
-  "viewMode.blocked.limits": "Cette carte graphique lie {n, number} tampons de stockage et le tracé de chemins en nécessite 12",
+  "viewMode.blocked.limits": "Cette carte graphique lie {n, number} tampons de stockage et le tracé de chemins en nécessite 13",
   "viewMode.blocked.noAdapter": "Le tracé de chemins nécessite une carte graphique, et FundaCAD n'en a trouvé aucune sur cet ordinateur",
   "viewMode.blocked.noGpu": "Le tracé de chemins n'a pas pu démarrer sur cet ordinateur. Choisissez Tracé de chemins pour réessayer",
   "viewMode.blocked.off": "Pour éviter les plantages ou les blocages involontaires, le tracé de chemins a été désactivé. Pour le réactiver, désactivez le mode performance.",
