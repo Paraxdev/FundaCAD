@@ -41,10 +41,17 @@ fn lower(_: &Shape, piece: &Shape) -> KResult<Shape> {
     kernel::make_box(7.0, 9.0, 11.0 - width)
 }
 
+fn slicings<'a>(
+    attempts: impl IntoIterator<Item = Vec<Shape>> + 'a,
+    boolean: &'a dyn Fn(&Shape, &Shape) -> KResult<Shape>,
+) -> impl Iterator<Item = Option<Slicing>> + 'a {
+    attempts.into_iter().map(move |pieces| Slicing::made(&body(), &pieces, boolean, &vol))
+}
+
 fn run(attempts: Vec<Vec<Shape>>) -> (Option<SlicedCut>, usize) {
     let drawn = Cell::new(0);
     let lazily = attempts.into_iter().inspect(|_| drawn.set(drawn.get() + 1));
-    let got = sliced_cut(&body(), lazily, &lower, &vol).unwrap();
+    let got = sliced_cut(vol(&body()), slicings(lazily, &lower)).unwrap();
     (got, drawn.get())
 }
 
@@ -106,10 +113,10 @@ fn a_slicing_the_kernel_refuses_does_not_hide_one_that_ran() {
             lower(a, p)
         }
     };
-    let got = sliced_cut(&body(), [taking(42.0), taking(42.0)], &boolean, &vol).unwrap();
+    let got = sliced_cut(vol(&body()), slicings([taking(42.0), taking(42.0)], &boolean)).unwrap();
     assert!(got.is_some());
     let refuse = |_: &Shape, _: &Shape| Err(KernelError("BOPAlgo_ImpossibleResult".into()));
-    assert!(sliced_cut(&body(), [taking(42.0)], &refuse, &vol).is_err());
+    assert!(sliced_cut(vol(&body()), slicings([taking(42.0)], &refuse)).is_err());
 }
 
 #[test]
@@ -162,8 +169,55 @@ fn a_lone_slicing_beside_one_the_kernel_refused_is_doubtful_until_another_agrees
     };
     let outcome = |attempts: Vec<Vec<Shape>>| {
         tried.set(0);
-        kept(sliced_cut(&body(), attempts, &refuse_first, &vol).unwrap())
+        kept(sliced_cut(vol(&body()), slicings(attempts, &refuse_first)).unwrap())
     };
     assert_eq!(outcome(vec![taking(42.0), taking(42.0)]), Some((651.0, true)));
     assert_eq!(outcome(vec![taking(42.0), taking(42.0), taking(42.0)]), Some((651.0, false)));
+}
+
+/// A slanted slab off the origin and a rod that goes through it askew.
+fn slab_and_rod() -> (Shape, Shape) {
+    let centred = |s: Shape| {
+        let b = kernel::bbox(&s).unwrap();
+        kernel::translated(&s, [0, 1, 2].map(|k| -(b[k] + b[k + 3]) / 2.0)).unwrap()
+    };
+    let turned = |s: &Shape, by| kernel::rotated(s, by).unwrap();
+    let slab = turned(&centred(kernel::make_box(30.0, 22.0, 6.0).unwrap()), [21.0, -34.0, 12.0]);
+    let rod = turned(&centred(kernel::make_cylinder(2.5, 40.0).unwrap()), [-15.0, 25.0, 30.0]);
+    let away = [41.0, -13.0, 27.0];
+    (kernel::translated(&slab, away).unwrap(), kernel::translated(&rod, away).unwrap())
+}
+
+#[test]
+fn slicings_run_side_by_side_cut_the_same_as_one_after_the_other() {
+    let (slab, rod) = slab_and_rod();
+    let boolean = |a: &Shape, b: &Shape| kernel::serial_bool(a, &[b], BoolKind::Cut);
+    let slicing = |rank| Slicing::made(&slab, &in_slices(&rod, 2, rank), &boolean, &vol);
+    let whole = vol(&slab) - vol(&boolean(&slab, &rod).unwrap());
+    assert!(whole > 100.0, "the rod removes {whole}");
+    let (first, second) = slicings_beside(&slab, &rod, &slicing);
+    for (beside, alone) in [(first, slicing(0)), (second, slicing(1))] {
+        let (beside, alone) = (beside.unwrap(), alone.unwrap());
+        assert_eq!(beside.pieces, alone.pieces);
+        let ((a, left), (b, want)) = (beside.cut.unwrap(), alone.cut.unwrap());
+        assert!((left - want).abs() < 1e-9 * want && (vol(&slab) - left - whole).abs() < 1e-6 * whole);
+        for kind in [Kind::Solid, Kind::Face, Kind::Edge] {
+            assert_eq!(kernel::count(&a, kind), kernel::count(&b, kind), "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn a_cancel_stops_the_slicings() {
+    let (slab, rod) = slab_and_rod();
+    let token = fundacad_protocol::CancelToken::new();
+    let _installed = crate::cancel::install(Some(token.clone()));
+    let boolean = |a: &Shape, b: &Shape| kernel::serial_bool(a, &[b], BoolKind::Cut);
+    let slicing = |rank| {
+        let pieces = in_slices(&rod, 2, rank);
+        token.cancel();
+        Slicing::made(&slab, &pieces, &boolean, &vol)
+    };
+    let (first, _) = slicings_beside(&slab, &rod, &slicing);
+    assert!(first.unwrap().cut.is_err());
 }

@@ -10,6 +10,7 @@ use serde_json::json;
 
 use crate::builder::{Ctx, FResult, Fail};
 use crate::kernel::{self, BoolKind, KResult, Kind};
+use crate::par::Shared;
 
 /// A change smaller than this counts as nothing happening.
 fn noop_eps(reference: f64) -> f64 {
@@ -112,8 +113,19 @@ fn retried_in_slices(
 ) -> KResult<Option<(Shape, bool)>> {
     let boolean = |a: &Shape, b: &Shape| kernel::serial_bool(a, &[b], kind);
     let got = match (kind, accept) {
-        (BoolKind::Cut, None) => sliced_cut(shape, (0..3).map(|rank| in_slices(tool, 2, rank)), &boolean, &vol)?
-            .map(|c| (c.shape, c.pieces, c.doubtful, c.confirmed)),
+        (BoolKind::Cut, None) => {
+            let slicing = |rank| Slicing::made(shape, &in_slices(tool, 2, rank), &boolean, &vol);
+            let (first, second) = slicings_beside(shape, tool, &slicing);
+            let third = std::iter::once_with(|| slicing(2));
+            let mut best = sliced_cut(vol(shape), [first, second].into_iter().chain(third))?;
+            // The second was cut from a copy, a body keeps its own faces.
+            if let Some(c) = best.as_mut().filter(|c| c.attempt == 1) {
+                if let Some(Slicing { cut: Ok((own, _)), .. }) = slicing(1) {
+                    c.shape = own;
+                }
+            }
+            best.map(|c| (c.shape, c.pieces, c.doubtful, c.confirmed))
+        }
         _ => {
             let changed = |s: &Shape| (vol(s) - vol(shape)).abs() > noop_eps(vol(shape));
             let attempts = [2usize, 4].into_iter().map(|n| in_slices(tool, n, 0));
@@ -132,8 +144,64 @@ fn retried_in_slices(
 /// noise between whole cuts is under 0.5 %, the partial ones seen lose 25 % or more.
 const SLICINGS_AGREE: f64 = 0.02;
 
+/// What cutting with one slicing's pieces gave, and its volume.
+struct Slicing {
+    pieces: usize,
+    cut: KResult<(Shape, f64)>,
+}
+
+impl Slicing {
+    /// Nothing when the planes missed the tool.
+    fn made(
+        shape: &Shape,
+        pieces: &[Shape],
+        boolean: &dyn Fn(&Shape, &Shape) -> KResult<Shape>,
+        volume: &dyn Fn(&Shape) -> f64,
+    ) -> Option<Slicing> {
+        let cut = || {
+            let out = pieces.iter().try_fold(shape.clone(), |out, piece| boolean(&out, piece))?;
+            let left = volume(&out);
+            Ok((out, left))
+        };
+        (pieces.len() >= 2).then(|| Slicing { pieces: pieces.len(), cut: cut() })
+    }
+}
+
+/// The slicings across the two longest axes, side by side, since at least two are always compared. The second works
+/// on copies, two threads must not meet in one shape.
+fn slicings_beside(
+    shape: &Shape,
+    tool: &Shape,
+    slicing: &dyn Fn(usize) -> Option<Slicing>,
+) -> (Option<Slicing>, Option<Slicing>) {
+    let (Ok(shape), Ok(tool)) = (kernel::copy_topology(shape), kernel::copy_topology(tool)) else {
+        return (slicing(0), slicing(1));
+    };
+    let copies = Shared((shape, tool));
+    let (token, beat) = (crate::cancel::token(), crate::heartbeat::current());
+    std::thread::scope(|s| {
+        let second = s.spawn(move || {
+            let _cancel = crate::cancel::install(token);
+            let _beat = crate::heartbeat::install(beat);
+            let (shape, tool) = copies.get();
+            let boolean = |a: &Shape, b: &Shape| kernel::serial_bool(a, &[b], BoolKind::Cut);
+            Shared(kernel::noting_fallbacks(|| Slicing::made(shape, &in_slices(tool, 2, 1), &boolean, &vol)))
+        });
+        let first = slicing(0);
+        let Ok(Shared((second, notes))) = second.join() else {
+            return (first, slicing(1));
+        };
+        for f in notes {
+            kernel::note_fallback(f.kind, f.rung);
+        }
+        (first, second)
+    })
+}
+
 struct SlicedCut {
     shape: Shape,
+    /// Which of the attempts it came from.
+    attempt: usize,
     pieces: usize,
     doubtful: bool,
     confirmed: bool,
@@ -144,42 +212,35 @@ struct SlicedCut {
 /// remove too much, so the largest is kept. It is only trusted once a second slicing agrees; with none agreeing after
 /// two or more ran, or after the kernel refused another, it is `doubtful`. A lone slicing is trusted when every other
 /// axis's planes missed the tool, since nothing contradicts it.
-fn sliced_cut(
-    shape: &Shape,
-    attempts: impl IntoIterator<Item = Vec<Shape>>,
-    boolean: &dyn Fn(&Shape, &Shape) -> KResult<Shape>,
-    volume: &dyn Fn(&Shape) -> f64,
-) -> KResult<Option<SlicedCut>> {
-    let before = volume(shape);
-    let mut best: Option<(Shape, usize, f64)> = None;
+fn sliced_cut(before: f64, attempts: impl IntoIterator<Item = Option<Slicing>>) -> KResult<Option<SlicedCut>> {
+    let mut best: Option<(Shape, usize, usize, f64)> = None;
     let (mut ran, mut agreed) = (0, false);
     let mut refused = None;
-    for pieces in attempts {
-        if pieces.len() < 2 {
-            continue;
-        }
-        let out = match pieces.iter().try_fold(shape.clone(), |out, piece| boolean(&out, piece)) {
-            Ok(out) => out,
+    for (attempt, slicing) in attempts.into_iter().enumerate() {
+        let Some(Slicing { pieces, cut }) = slicing else { continue };
+        let (out, left) = match cut {
+            Ok(cut) => cut,
             Err(e) => {
                 refused = Some(e);
                 continue;
             }
         };
         ran += 1;
-        let removed = before - volume(&out);
-        if let Some((_, _, top)) = &best {
+        let removed = before - left;
+        if let Some((.., top)) = &best {
             if (removed - top).abs() <= SLICINGS_AGREE * removed.max(*top) {
                 agreed = true;
                 break;
             }
         }
-        if removed > noop_eps(before) && best.as_ref().is_none_or(|(_, _, top)| removed > *top) {
-            best = Some((out, pieces.len(), removed));
+        if removed > noop_eps(before) && best.as_ref().is_none_or(|(.., top)| removed > *top) {
+            best = Some((out, attempt, pieces, removed));
         }
     }
     match (best, refused) {
-        (Some((shape, pieces, _)), refused) => Ok(Some(SlicedCut {
+        (Some((shape, attempt, pieces, _)), refused) => Ok(Some(SlicedCut {
             shape,
+            attempt,
             pieces,
             doubtful: !agreed && (ran >= 2 || refused.is_some()),
             confirmed: agreed,
