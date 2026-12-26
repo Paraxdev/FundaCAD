@@ -242,9 +242,24 @@ fn make_ready(cpu: bool) -> Result<Tracer, Fail> {
     if t.on_cpu() {
         log::info!("tracer: the kernels compile on {}", t.adapter());
         warm(&mut t)?;
-        self_check(&mut t).map_err(|b| Fail::Refused(Refusal::SelfCheck(b.text().into())))?;
+        self_check(&mut t).map_err(cpu_failed)?;
     }
     Ok(t)
+}
+
+/// A check that never got to a picture says nothing about the drawing, so it can be tried again.
+fn cpu_failed(bad: Bad) -> Fail {
+    match bad {
+        Bad::Drew(why) => Fail::Refused(Refusal::SelfCheck(why)),
+        Bad::Stopped(why) => Fail::WarmUp(why),
+    }
+}
+
+fn gpu_failed(bad: Bad) -> Fail {
+    Fail::Refused(match bad {
+        Bad::Drew(why) => Refusal::SelfCheck(why),
+        Bad::Stopped(why) => Refusal::Device(why),
+    })
 }
 
 fn warm(t: &mut Tracer) -> Result<(), Fail> {
@@ -659,8 +674,8 @@ impl Loop {
                     drop(t);
                     return self.start.begin_behind(Instant::now());
                 }
-                Verdict::Bad(why) => {
-                    log::warn!("tracer: self check failed on the GPU, {why}, staying on the CPU");
+                Verdict::Bad(bad) => {
+                    log::warn!("tracer: self check failed on the GPU, {}, staying on the CPU", bad.text());
                     self.gpu_fails += 1;
                     self.use_cpu = true;
                     return;
@@ -975,8 +990,8 @@ impl Loop {
                     self.start.begin(self.pref);
                     return false;
                 }
-                Verdict::Bad(why) => {
-                    self.failed_check(why);
+                Verdict::Bad(bad) => {
+                    self.failed_check(bad);
                     return false;
                 }
             }
@@ -1010,8 +1025,8 @@ impl Loop {
     }
 
     /// Under Auto a GPU that fails its self check gives way to the CPU.
-    fn failed_check(&mut self, why: String) {
-        let f = Fail::Refused(Refusal::SelfCheck(why));
+    fn failed_check(&mut self, bad: Bad) {
+        let f = gpu_failed(bad);
         if self.pref != TracerPref::Auto {
             return self.refuse(f);
         }

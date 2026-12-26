@@ -78,7 +78,7 @@ fn wrong_rays_go_over_to_the_own_bvh_and_the_next_start_goes_straight_there() {
 fn a_card_wrong_on_both_ways_is_bad_and_tried_again_at_the_next_start() {
     let d = dir("both");
     for _ in 0..2 {
-        assert_eq!(session(&d, "1", wrong(), wrong()), ("rays bvh ".into(), Verdict::Bad("wrong".into())));
+        assert_eq!(session(&d, "1", wrong(), wrong()), ("rays bvh ".into(), Verdict::Bad(Bad::Drew("wrong".into()))));
     }
     let _ = std::fs::remove_dir_all(&d);
 }

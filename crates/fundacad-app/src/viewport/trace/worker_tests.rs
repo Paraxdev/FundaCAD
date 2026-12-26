@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use super::start::{Fail, Limits as StartLimits, Made, Step};
 use super::ways::Bad;
 use super::{
-    avail, create, feed, not_warm, serve, Avail, Cmd, Denoising, Finish, Frame, Loop, Refusal, Run, Shared, Tracer,
-    CREATE_LIMIT, SLICE_GAP,
+    avail, cpu_failed, create, feed, not_warm, self_check, serve, Avail, Cmd, Denoising, Finish, Frame, Loop, Refusal,
+    Run, Shared, Tracer, CREATE_LIMIT, SLICE_GAP,
 };
 use crate::viewport::trace::limits::{Limits, Side};
 use crate::viewport::trace::prefs::{Denoise, TracerPref};
@@ -353,6 +353,38 @@ fn only_the_own_bvh(t: &mut Tracer) -> Result<(), Bad> {
     } else {
         Ok(())
     }
+}
+
+#[test]
+fn a_device_lost_in_the_check_can_be_tried_again() {
+    let stopped = Bad::Stopped("the device was lost".into());
+    assert!(cpu_failed(stopped).avail().can_retry());
+    assert!(cpu_failed(Bad::Drew("off".into())).avail().is_final());
+    if elsewhere("a_device_lost_in_the_check_can_be_tried_again") {
+        return;
+    }
+    if create(CREATE_LIMIT).is_err() {
+        return eprintln!("skipped: no tracer");
+    }
+    let mut l = Loop::new(Arc::new(Shared::default()), TracerPref::Gpu);
+    l.check = |t| {
+        t.lose_device_for_test();
+        self_check(t)
+    };
+    l.take(Cmd::Run(Run::Trace));
+    l.probe();
+    started(&mut l, |_| matches!(avail::get(), Avail::Refused { .. }));
+    assert!(matches!(avail::get(), Avail::Refused { class: None, .. }), "{:?}", avail::get());
+    assert_eq!(avail::take_notices().len(), 1);
+
+    assert!(avail::claim_retry());
+    l.check = |_| Ok(());
+    l.take(Cmd::Retry);
+    l.probe();
+    started(&mut l, |l| l.tracer.is_some());
+
+    l.failed_check(Bad::Drew("off".into()));
+    assert!(avail::get().is_final(), "a wrong picture stays refused");
 }
 
 fn with_wrong_rays(pref: TracerPref) -> Option<Loop> {

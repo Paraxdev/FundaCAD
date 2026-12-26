@@ -33,7 +33,7 @@ pub enum Verdict {
     Good,
     /// Its ray queries failed, a tracer made again takes the own BVH.
     Again(String),
-    Bad(String),
+    Bad(Bad),
 }
 
 /// The cards whose ray queries failed in this session.
@@ -81,7 +81,7 @@ impl Ways {
         };
         if !t.uses_rays() {
             self.pending = None;
-            return Verdict::Bad(bad.text().into());
+            return Verdict::Bad(bad);
         }
         let key = t.key();
         self.failed.add(key.clone());
