@@ -179,6 +179,27 @@ app, and deletes any release asset this build did not make, so a plugin no longe
 build reads the index of the channel its version came from (`crates/fundacad-app/src/plugins/catalog.rs`), see the
 next section.
 
+### Android
+
+`fc2-android` builds `fundacad-2-experimental-android-arm64.apk` for Android 10 and later on 64 bit ARM, with
+`packaging/fc2/android/build-apk.sh <work-dir> --unsigned`. That downloads the NDK and the SDK parts against pinned
+SHA-256 sums and builds the engine with `build-engine.sh` first. `fc2-android-sign` then signs the APK, builds nothing
+and is the only job that sees the Android key. The APK goes on `v2-experimental` and on every candidate and finished
+release with the other files. It has no entry in `latest.json`, people install a newer APK over the old one.
+
+- **A failure** of either job leaves the APK out, the release goes on. `v2-experimental` then keeps its last good APK.
+- **The key** is a PKCS12 keystore with the alias `fundacad`, in the secrets `ANDROID_KEYSTORE_BASE64` and
+  `ANDROID_KEYSTORE_PASSWORD` of the `updater-signing` environment. Without them the APK is built and not published.
+  `packaging/fc2/android/release-cert.sha256` holds the SHA-256 of its certificate, which is public, and an APK signed
+  with another key is refused. Android takes an update only from the same key, so keep a copy of the keystore.
+- **The version code** is 100000 plus the workflow's run number, so every later run installs over every earlier one, on
+  all channels. Renaming `fc2-app.yml` starts the run number again at 1, raise the 100000 then.
+
+By hand, on x86_64 Linux, `build-apk.sh <work-dir>` signs with a trial key it makes in the work folder, and the version
+code is the count of commits. To sign with another key set `KEYSTORE`, `KEYSTORE_PASSWORD` and, when it is not
+`fundacad`, `KEYSTORE_ALIAS`. An APK signed with another key installs only after the old one is uninstalled, which
+deletes the app's own files.
+
 Every installed FundaCAD 1 reads `latest.json` on the tags `beta` and `development`. `packaging/fc2/update-feed.py`
 refuses a feed with a key outside `fc2-` or a download on those tags, and `--check-release` stops `fc2-experimental`
 and `fc2-release` before the first upload when the tag is one of them, when the tag and the version do not belong
@@ -204,7 +225,7 @@ own tag.
 2. Actions, fc2-app, Run workflow on `main`: kind `rc` with version `2.0.0-rc.1`, or kind `stable` with `2.0.0`. Leave
    `dry_run` on. It builds, tests, signs and checks everything and uploads nothing to a release.
 3. Read the end of the `fc2-release` log, which lists the files and the notes. A platform that did not build is named
-   as left out of the feed. Linux ARM64, Windows ARM64 and macOS do not stop a release when they fail.
+   as left out of the feed. Linux ARM64, Windows ARM64, macOS and Android do not stop a release when they fail.
 4. Run it again with `dry_run` off. This builds everything a second time.
 
 `packaging/fc2/release.sh` makes the decisions, before the build and again before the upload. The version has to fit
@@ -321,7 +342,8 @@ trojaned bundle signed. The key never reaches that code, the bytes do.
 Signing needs a one time setup in the repository settings:
 
 - an environment `updater-signing` holding the secrets
-  `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, with
+  `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and
+  for FundaCAD 2's APK the two of [Android](#android), with
   deployment rules for the branches `dev` and `main` and the tags `v1.*`;
 - the repository variable `UPDATER_SIGNING` set to `true`;
 - the old repository level copies of both secrets deleted.
