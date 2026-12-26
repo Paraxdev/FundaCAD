@@ -4,7 +4,7 @@ FundaCAD is a free, open source CAD program for designing parts you want to 3D p
 
 This manual is for FundaCAD 2, the new native app. It is early and experimental, so some features are still missing or broken. FundaCAD 1 stays the stable release, see [Install](start/install.md#fundacad-1).
 
-![FundaCAD with a gearbox open, showing the Items card, the tool rail and the History card](img/ui-overview.png)
+![FundaCAD with a snail that carries a lighthouse, showing the Items card, the tool rail and the History card](img/ui-overview.png)
 
 Every step stays in the History, so you can change a number later and the rest of the part rebuilds. The tools are on the rail down the left side, and Ctrl+K finds any of them by name.
 
