@@ -176,6 +176,10 @@ impl Blend {
         &self.before
     }
 
+    pub(super) fn param(&self) -> Option<&str> {
+        self.edit.as_ref()?.param.as_deref()
+    }
+
     pub(super) fn is_released(&self) -> bool {
         self.released
     }

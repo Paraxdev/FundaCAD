@@ -918,3 +918,24 @@ fn an_undone_size_of_another_round_stays_away_while_the_arrow_is_dragged(app: &m
         assert_eq!(b.errors(), Vec::<String>::new());
     }
 }
+
+#[gpui::test]
+fn a_round_whose_radius_is_a_parameter_stays_past_its_limit(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, two_rounds()) else { return };
+    param(&mut b, 3.0);
+    b.built();
+    let s = b.find(round_of(3.0, false));
+    b.down(s.at);
+    b.to(away(s.at, Vec2::new(5.0, 0.0)));
+    for (size, shows) in [(4.0, 4.0), (6.0, 6.0), (80.0, 6.0), (90.0, 6.0), (5.0, 5.0), (85.0, 5.0)] {
+        b.act(|v, cx| v.set_value(size, cx));
+        assert_eq!(b.doc()["parameters"]["r"].as_f64(), Some(size));
+        b.built();
+        let all = radii(&mut b);
+        assert!(all.get("old").is_some_and(|r| (r - shows).abs() < 0.05), "{size}: {all:?}");
+        assert!(all.get("other").is_some_and(|r| (r - 2.0).abs() < 0.05), "{size}: {all:?}");
+        assert_eq!(b.errors().is_empty(), size < 80.0, "{size}");
+    }
+    b.drop_at(s.at);
+    b.built();
+}

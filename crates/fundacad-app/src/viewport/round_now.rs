@@ -40,6 +40,8 @@ pub(super) struct RoundNow {
     others: Doc,
     /// The first revision that has `others` as they are now.
     since: u64,
+    /// The same, not counting what the parameter the drag writes changed, so a refused size keeps `held`.
+    held_since: u64,
     /// The revisions `bases` and `held` were read from, older than `since` while the engine is behind on `others`.
     bases_at: u64,
     held_at: u64,
@@ -82,6 +84,18 @@ fn others(doc: &Doc, id: &str) -> Doc {
     all
 }
 
+/// `was` with parameter `name` as `now` has it.
+fn with_param_of(was: &Doc, name: &str, now: &Doc) -> Option<Doc> {
+    let mut doc = was.clone();
+    fundacad_client::set_param(&mut doc, name, now.get("parameters")?.get(name)?.as_f64()?).ok()?;
+    for table in ["parameters", "paramDefs"] {
+        if let Some(v) = now.get(table).and_then(|t| t.get(name)) {
+            doc.get_mut(table)?.as_object_mut()?.insert(name.into(), v.clone());
+        }
+    }
+    Some(doc)
+}
+
 /// Whether `bases` round each of `lines` and no other edge.
 fn fits(bases: &[Base], lines: &[Vec<Vec3>]) -> bool {
     bases.iter().all(|b| b.only_on(lines)) && lines.iter().all(|l| bases.iter().any(|b| b.has(l)))
@@ -108,6 +122,7 @@ impl RoundNow {
             drawn: None,
             others: Doc::new(),
             since: 0,
+            held_since: 0,
             bases_at: 0,
             held_at: 0,
             sent: Vec::new(),
@@ -116,13 +131,18 @@ impl RoundNow {
 }
 
 impl RoundNow {
-    /// Takes note of the document of revision `sent`.
-    fn follow(&mut self, doc: &Doc, sent: u64, asked: Option<(Treatment, f64)>) {
-        let same = {
-            let ((was, was_rest), (now, now_rest)) = (split(&self.others, &self.feature), split(doc, &self.feature));
-            was.eq(now) && was_rest.eq(now_rest)
-        };
-        if !same {
+    fn same_others(&self, others: &Doc, doc: &Doc) -> bool {
+        let ((was, was_rest), (now, now_rest)) = (split(others, &self.feature), split(doc, &self.feature));
+        was.eq(now) && was_rest.eq(now_rest)
+    }
+
+    /// Takes note of the document of revision `sent`. `param` is the parameter the drag writes.
+    fn follow(&mut self, doc: &Doc, sent: u64, asked: Option<(Treatment, f64)>, param: Option<&str>) {
+        if !self.same_others(&self.others, doc) {
+            let own = param.and_then(|p| with_param_of(&self.others, p, doc));
+            if own.is_none_or(|o| !self.same_others(&o, doc)) {
+                self.held_since = sent;
+            }
             self.others = others(doc, &self.feature);
             self.since = sent;
         }
@@ -169,6 +189,17 @@ impl Viewport {
         Some((id.clone(), self.tool_lines(id)))
     }
 
+    /// The parameter that the drag of feature `id` writes its size to.
+    fn round_param(&self, id: &str, kind: Treatment) -> Option<String> {
+        if let Some(b) = &self.blend {
+            return b.param().map(str::to_string);
+        }
+        if let Some(p) = &self.push {
+            return p.grip.driver.param().map(str::to_string);
+        }
+        super::blend::bound_param(self.doc()?, id, kind.field()).ok()?
+    }
+
     /// The sharp edges the running tool picked for feature `id`, empty unless each of them is known.
     fn tool_lines(&self, id: &str) -> Vec<Vec<Vec3>> {
         let Some(doc) = self.doc().filter(|_| self.tool.as_ref().is_some_and(|t| t.feature == id)) else {
@@ -208,6 +239,7 @@ impl Viewport {
                 drawn: None,
                 others: self.doc().map(|d| others(d, id)).unwrap_or_default(),
                 since: self.sent_before(),
+                held_since: self.sent_before(),
                 bases_at: at,
                 held_at: at,
                 sent: vec![(0, (kind, good))],
@@ -234,7 +266,7 @@ impl Viewport {
             (r.kind, r.refused, r.good, r.drawn) = (kind, None, 0.0, None);
         }
         if let Some((doc, session)) = self.doc().zip(self.session.as_ref()) {
-            r.follow(doc, session.sent, asked);
+            r.follow(doc, session.sent, asked, self.round_param(&r.feature, r.kind).as_deref());
         }
         let at = self.mesh_at();
         let failed = self.issues.iter().any(|i| i.feature_id == r.feature && !i.warning && !i.note);
@@ -284,7 +316,7 @@ impl Viewport {
         covers.extend(r.rest.iter().filter_map(|b| Some((b.body_id().to_string(), b.at(r.kind, 0.0)?))));
         // What is not drawn here holds the engine's last shape through a build that refused the size.
         let hold: Vec<Arc<Body>> = (0..self.scene.bodies.len())
-            .filter(|_| failed && r.held_at >= r.since)
+            .filter(|_| failed && r.held_at >= r.held_since)
             .filter_map(|i| {
                 let now = &self.scene.engine_body(i).source;
                 let was = r.held.iter().find(|h| h.id == now.id)?;
