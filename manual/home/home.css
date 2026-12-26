@@ -792,7 +792,7 @@ h3 {
   margin-bottom: 28px;
 }
 
-.fc-dev summary {
+.fc-dev > summary {
   cursor: pointer;
   color: var(--fc-text-mute);
   font-size: 14px;
