@@ -1467,6 +1467,7 @@
   "params.sketchConflict": "{named, select, yes {The dimensions in {name} conflict, so the sketch was left as it was} other {The dimensions in a sketch conflict, so the sketch was left as it was}}",
   "params.unitless": "unitless",
   "params.user": "User Parameters",
+  "pick.blendNotAtSize": "The {kind, select, chamfer {chamfer} other {fillet}} does not fit {n, plural, one {this edge} other {these edges}} at this size",
   "pick.blendThen": "{then, select, type {type a smaller {field, select, distance {distance} other {radius}}} keep {keeping {size}} other {drag smaller}}",
   "pick.blendTooLarge": "{kind, select, chamfer {Distance} other {Radius}} too large for the faces around {n, plural, one {this edge} other {these edges}}{fits, select, yes {, it fits up to {size}} pair {, it fits up to {size} with distance 2 at {size2}} other {}}",
   "pick.busyTool": "Finish the active tool first, or press Esc",

@@ -1467,6 +1467,7 @@
   "params.sketchConflict": "{named, select, yes {Les cotations de {name} se contredisent, l'esquisse reste donc telle quelle} other {Les cotations d'une esquisse se contredisent, l'esquisse reste donc telle quelle}}",
   "params.unitless": "sans unité",
   "params.user": "Paramètres utilisateur",
+  "pick.blendNotAtSize": "Le {kind, select, chamfer {chanfrein} other {congé}} ne convient pas à {n, plural, one {cette arête} other {ces arêtes}} avec cette taille",
   "pick.blendThen": "{then, select, type {saisissez {field, select, distance {une distance plus petite} other {un rayon plus petit}}} keep {{size} est conservé} other {faites glisser moins loin}}",
   "pick.blendTooLarge": "{kind, select, chamfer {Distance trop grande} other {Rayon trop grand}} pour les faces autour de {n, plural, one {cette arête} other {ces arêtes}}{fits, select, yes {, {size} au maximum} pair {, {size} au maximum avec une distance 2 de {size2}} other {}}",
   "pick.busyTool": "Terminez d'abord l'outil actif, ou appuyez sur Échap",

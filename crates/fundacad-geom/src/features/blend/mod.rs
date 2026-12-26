@@ -183,6 +183,7 @@ fn misfit_error(label: &str, body: &str, size: f64, why: Misfit, fits: Fits, at:
             },
             Some(BLEND_TOO_LARGE),
         ),
+        Fits::Unknown if refusal::owed() => value_err(head, None),
         Fits::Unknown => value_err(format!("{head} Try a smaller value."), Some(BLEND_TOO_LARGE)),
         _ => value_err(format!("{head} No size fits it here."), Some(BLEND_HAS_NO_END)),
     }
@@ -794,8 +795,8 @@ fn blend_failure(
 ) -> Fail {
     if refusal::owe() {
         return value_err(
-            format!("{label} failed on {}: {}", body.name, kernel_sentence(err.text())),
-            Some(BLEND_TOO_LARGE),
+            format!("{label} failed on {}: at {}mm it does not build here.", body.name, py_g(blend_size)),
+            None,
         );
     }
     let probed = size_probe(body.shape, blend_size);
@@ -993,6 +994,7 @@ fn uneven_error(label: &str, body: &str, size: f64, rippled: bool, found: Option
             ),
             Some(BLEND_HAS_NO_END),
         ),
+        None if refusal::owed() => value_err(format!("{head}."), None),
         None => value_err(format!("{head}. Try a smaller value."), Some(BLEND_TOO_LARGE)),
     }
 }

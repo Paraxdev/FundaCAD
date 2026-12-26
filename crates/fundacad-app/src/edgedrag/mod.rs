@@ -249,6 +249,16 @@ pub fn refusal_reason(kind: Treatment, n: usize, code: Option<&str>, message: &s
     message.to_string()
 }
 
+/// What to say of a refusal whose search for a size that fits still runs: that search decides between too large and
+/// no size at all, so until then only what is certain is said.
+pub fn waiting_reason(kind: Treatment, n: usize, code: Option<&str>, message: &str) -> String {
+    let certain = matches!(code, Some("edgeAlreadySmooth" | "edgeIsSeam" | "blendFoldsOver"));
+    if certain || fits_up_to(message).0.is_some() {
+        return refusal_reason(kind, n, code, message);
+    }
+    tr!("pick.blendNotAtSize", kind = kind.kind(), n = n)
+}
+
 pub struct Scrub {
     /// The signed offset in mm when the handle was grabbed.
     pub grab_signed: f64,
@@ -406,7 +416,8 @@ impl Outcomes {
 
     /// The refusal of `sent` in other words, on screen too while it shows there.
     pub fn reword(&mut self, sent: &Value, why: &str) {
-        let Some(was) = self.refused.get_mut(&feature_key(sent)) else { return };
+        let key = feature_key(sent);
+        let Some(was) = self.refused.get_mut(&key) else { return };
         if self.refusal.as_ref() == Some(was) {
             self.refusal = Some(why.to_owned());
         }

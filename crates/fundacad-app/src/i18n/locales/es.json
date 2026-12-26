@@ -1467,6 +1467,7 @@
   "params.sketchConflict": "{named, select, yes {Las cotas de {name} se contradicen, así que el boceto se queda como estaba} other {Las cotas de un boceto se contradicen, así que el boceto se queda como estaba}}",
   "params.unitless": "sin unidad",
   "params.user": "Parámetros de usuario",
+  "pick.blendNotAtSize": "El {kind, select, chamfer {chaflán} other {redondeo}} no cabe en {n, plural, one {esta arista} other {estas aristas}} con este tamaño",
   "pick.blendThen": "{then, select, type {escriba {field, select, distance {una distancia menor} other {un radio menor}}} keep {se mantiene {size}} other {arrastre menos}}",
   "pick.blendTooLarge": "{kind, select, chamfer {Distancia demasiado grande} other {Radio demasiado grande}} para las caras alrededor de {n, plural, one {esta arista} other {estas aristas}}{fits, select, yes {, cabe como máximo {size}} pair {, cabe como máximo {size} con distancia 2 de {size2}} other {}}",
   "pick.busyTool": "Primero termine la herramienta activa, o pulse Esc",

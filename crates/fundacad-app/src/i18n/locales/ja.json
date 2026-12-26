@@ -1467,6 +1467,7 @@
   "params.sketchConflict": "{named, select, yes {{name} の寸法が矛盾しているため、スケッチは変更されていません} other {スケッチの寸法が矛盾しているため、スケッチは変更されていません}}",
   "params.unitless": "単位なし",
   "params.user": "ユーザーパラメーター",
+  "pick.blendNotAtSize": "このサイズの{kind, select, chamfer {面取り} other {フィレット}}は{n, plural, =1 {このエッジ} other {これらのエッジ}}に収まりません",
   "pick.blendThen": "{then, select, type {より小さい{field, select, distance {距離} other {半径}}を入力してください} keep {{size} のままです} other {もっと小さくドラッグしてください}}",
   "pick.blendTooLarge": "{kind, select, chamfer {距離} other {半径}}が{n, plural, =1 {このエッジ} other {これらのエッジ}}の周りの面に対して大きすぎます{fits, select, yes {。収まるのは最大 {size} です} pair {。収まるのは最大 {size}、距離 2 は {size2} です} other {}}",
   "pick.busyTool": "先に使用中のツールを終了するか、Esc を押してください",

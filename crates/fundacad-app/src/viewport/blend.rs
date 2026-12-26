@@ -887,8 +887,10 @@ impl Viewport {
                         let kind = Treatment::of(f["type"].as_str().unwrap_or_default()).unwrap_or(b.kind);
                         let code = e.get("code").and_then(Value::as_str);
                         let message = e.get("message").and_then(Value::as_str).unwrap_or_default();
-                        let said = ed::refusal_reason(kind, b.edges.len(), code, message);
-                        if e.get("searching") == Some(&Value::Bool(true)) {
+                        let searching = e.get("searching") == Some(&Value::Bool(true));
+                        let reason = if searching { ed::waiting_reason } else { ed::refusal_reason };
+                        let said = reason(kind, b.edges.len(), code, message);
+                        if searching {
                             let (sent, edges) = (f.clone(), b.edges.len());
                             asked = Some(FitAsked { revision, sent, kind, edges, said: said.clone() });
                         }

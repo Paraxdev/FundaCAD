@@ -82,12 +82,10 @@ fn a_draft_refuses_without_a_size_and_the_full_build_fills_it_in_everywhere() {
         let mut cache = RebuildCache::new(None);
         let first = build(&mut cache, &raw, &Draft);
         let quick = error(&first);
-        assert_eq!(
-            (&first["draft"], &quick["searching"], &quick["code"]),
-            (&json!(true), &json!(true), &json!("blendTooLarge"))
-        );
+        assert_eq!((&first["draft"], &quick["searching"], &quick["code"]), (&json!(true), &json!(true), &Value::Null));
         let said = quick["message"].as_str().unwrap();
         assert!(!said.contains("fits up to") && !said.contains("ANY") && !said.contains("any size"), "{said}");
+        assert!(!said.contains("smaller"), "too large is not known yet: {said}");
 
         let full = build(&mut cache, &raw, &NoWatch);
         let found = error(&full);

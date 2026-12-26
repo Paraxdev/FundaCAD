@@ -272,8 +272,9 @@ resync case since this is always a full send). Streams the same progress frames.
 ### `blendFit`
 
 A rebuild asked for with `"draft": true` refuses a fillet or chamfer that does not fit without searching for the
-size that would: its error carries `"searching": true` and the result `"draft": true`. The same rebuild without
-`draft` does the search, and this op does it for a document that is no longer the open one:
+size that would: its error carries `"searching": true`, with no `code` and no advice on the size where the search
+decides them, and the result `"draft": true`. The same rebuild without `draft` does the search, and this op does it
+for a document that is no longer the open one:
 
 ```jsonc
 { "op": "blendFit", "id": "...", "document": { /* CadDocument */ }, "feature": "<feature id>" }

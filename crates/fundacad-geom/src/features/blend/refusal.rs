@@ -55,6 +55,11 @@ pub(super) fn owe() -> bool {
     later()
 }
 
+/// True when this blend has left a search out, so what it says of a size is not known yet.
+pub(super) fn owed() -> bool {
+    SEARCH.get() == Search::Owed
+}
+
 /// The refusals full builds ended with, so a build that runs an unchanged one again does not search again.
 pub(super) static HELD: Mutex<Vec<Held>> = Mutex::new(Vec::new());
 const HELD_MOST: usize = 32;

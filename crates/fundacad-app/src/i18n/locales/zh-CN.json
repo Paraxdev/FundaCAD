@@ -1467,6 +1467,7 @@
   "params.sketchConflict": "{named, select, yes {{name} 中的尺寸相互冲突，因此草图保持原样} other {某个草图中的尺寸相互冲突，因此草图保持原样}}",
   "params.unitless": "无单位",
   "params.user": "用户参数",
+  "pick.blendNotAtSize": "此大小的{kind, select, chamfer {倒角} other {圆角}}不适合{n, plural, =1 {这条边} other {这些边}}",
   "pick.blendThen": "{then, select, type {请输入更小的{field, select, distance {距离} other {半径}}} keep {保持 {size}} other {请拖得更小}}",
   "pick.blendTooLarge": "{kind, select, chamfer {距离} other {半径}}对{n, plural, =1 {这条边} other {这些边}}周围的面来说过大{fits, select, yes {，最大可为 {size}} pair {，最大可为 {size}，距离 2 为 {size2}} other {}}",
   "pick.busyTool": "请先结束当前工具，或按 Esc",

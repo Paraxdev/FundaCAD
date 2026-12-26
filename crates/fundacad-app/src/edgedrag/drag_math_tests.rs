@@ -85,6 +85,21 @@ fn a_too_large_blend_says_what_it_fits_up_to() {
 }
 
 #[test]
+fn a_refusal_still_searched_claims_neither_too_large_nor_no_size() {
+    let kernel = "Fillet failed on Box: Failed creating a fillet, try a smaller value";
+    for code in [None, Some("blendTooLarge"), Some("blendHasNoEnd")] {
+        let said = waiting_reason(Treatment::Fillet, 1, code, kernel);
+        assert_eq!(said, "The fillet does not fit this edge at this size");
+    }
+    let many = waiting_reason(Treatment::Chamfer, 2, None, kernel);
+    assert_eq!(many, "The chamfer does not fit these edges at this size");
+    let sized = waiting_reason(Treatment::Fillet, 1, Some("blendTooLarge"), "It fits up to 4.99mm");
+    assert_eq!(sized, "Radius too large for the faces around this edge, it fits up to 4.99 mm");
+    let smooth = waiting_reason(Treatment::Fillet, 1, Some("edgeAlreadySmooth"), "x");
+    assert_eq!(smooth, "This edge is already smooth, there is no corner to round");
+}
+
+#[test]
 fn a_size_found_later_replaces_the_refusal_that_named_none() {
     let said = |m: &str| refusal_reason(Treatment::Fillet, 1, Some("blendTooLarge"), m);
     let waiting = said("Fillet of 35mm failed: it does not fit the faces here");

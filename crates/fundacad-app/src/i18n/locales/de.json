@@ -1467,6 +1467,7 @@
   "params.sketchConflict": "{named, select, yes {Die Bemaßungen in {name} widersprechen sich, daher bleibt die Skizze unverändert} other {Die Bemaßungen in einer Skizze widersprechen sich, daher bleibt die Skizze unverändert}}",
   "params.unitless": "ohne Einheit",
   "params.user": "Benutzerparameter",
+  "pick.blendNotAtSize": "{kind, select, chamfer {Die Fase} other {Die Verrundung}} passt in dieser Größe nicht an {n, plural, one {diese Kante} other {diese Kanten}}",
   "pick.blendThen": "{then, select, type {geben Sie einen kleineren {field, select, distance {Abstand} other {Radius}} ein} keep {es bleibt bei {size}} other {ziehen Sie kleiner}}",
   "pick.blendTooLarge": "{kind, select, chamfer {Abstand} other {Radius}} zu groß für die Flächen an {n, plural, one {dieser Kante} other {diesen Kanten}}{fits, select, yes {, es passen höchstens {size}} pair {, es passen höchstens {size} mit Abstand 2 bei {size2}} other {}}",
   "pick.busyTool": "Beenden Sie zuerst das aktive Werkzeug oder drücken Sie Esc",
