@@ -54,7 +54,7 @@ pub fn probe_point(points: &[Vec3]) -> Option<[f64; 3]> {
     Some([m.x, m.y, m.z])
 }
 
-/// One body's edges as the scene holds them, and whether its faces came in from a mesh file.
+/// One body's edges as the scene holds them, and whether to skip straight facet sides.
 pub struct BodyEdges<'a> {
     pub id: &'a str,
     pub lines: &'a [Vec<Vec3>],
@@ -62,8 +62,8 @@ pub struct BodyEdges<'a> {
 }
 
 /// Every edge whose every sample lies within the tolerance of `plane`: an edge crossing the plane passes a single
-/// point test at the crossing, so a datum plane cutting through a body takes none. A mesh import's straight edges
-/// are facet sides, not designed boundaries, so they are left out; a curved one came from real modelling.
+/// point test at the crossing, so a datum plane cutting through a body takes none. Curved edges survive even
+/// when straight facets would overwhelm the sketch.
 pub fn plane_edges<'a>(
     bodies: impl IntoIterator<Item = BodyEdges<'a>>,
     plane: &Plane,
@@ -87,14 +87,31 @@ pub fn plane_edges<'a>(
     out
 }
 
-/// The bodies carrying faces read in from a mesh file, by id.
-pub fn mesh_imports(doc: &Map<String, Value>) -> Vec<String> {
-    let Some(fs) = doc.get("features").and_then(Value::as_array) else { return Vec::new() };
-    fs.iter()
-        .filter(|f| f["type"] == "import")
-        .filter(|f| f["format"].as_str().is_some_and(|x| MESH_FORMATS.contains(&x.to_ascii_lowercase().as_str())))
-        .filter_map(|f| f["id"].as_str().map(str::to_string))
-        .collect()
+#[derive(Default)]
+pub struct MeshImports {
+    solid_by_feature: std::collections::HashMap<String, bool>,
+}
+
+impl MeshImports {
+    pub fn skip_facets(&self, owner: &str, edges: usize) -> bool {
+        // A planar reconstruction has at most 2,048 corners shared by pairs of faces.
+        self.solid_by_feature.get(owner).is_some_and(|solid| !solid || edges > 1024)
+    }
+}
+
+/// A converted STL or OBJ can have ordinary model edges, including the straight outline of a sketch face.
+pub fn mesh_imports(doc: &Map<String, Value>) -> MeshImports {
+    let mut imports = MeshImports::default();
+    let Some(fs) = doc.get("features").and_then(Value::as_array) else { return imports };
+    for f in fs.iter().filter(|f| f["type"] == "import") {
+        let (Some(format), Some(id)) = (f["format"].as_str(), f["id"].as_str()) else { continue };
+        let format = format.to_ascii_lowercase();
+        if MESH_FORMATS.contains(&format.as_str()) {
+            let solid = matches!(format.as_str(), "stl" | "obj") && f["solid"] == true && f["scan"] != true;
+            imports.solid_by_feature.insert(id.to_owned(), solid);
+        }
+    }
+    imports
 }
 
 fn seg_dist(p: DVec2, a: DVec2, b: DVec2) -> f64 {
