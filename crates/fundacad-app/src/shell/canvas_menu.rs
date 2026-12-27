@@ -25,7 +25,6 @@ use crate::i18n::{self, tr, Label};
 use crate::items::Category;
 use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
-use crate::timeline::rows::Rows;
 use crate::viewport::lights::{self, Flag};
 use crate::viewport::{
     CanvasClick, CanvasOpen, CanvasTarget, EdgeChoice, FreeChoice, ProfileExtrude, SketchMenu, Viewport,
@@ -479,8 +478,7 @@ impl Shell {
 
     /// Picks the feature's History step alone and scrolls to it, which shows its values for editing.
     pub(super) fn open_feature(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.timeline.rows = Rows { keys: vec![id.to_string()], anchor: Some(id.to_string()) };
-        self.timeline.show_step(id.to_string());
+        self.pick_opened(id.to_owned(), cx);
         cx.notify();
     }
 }

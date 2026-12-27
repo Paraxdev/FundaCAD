@@ -25,6 +25,8 @@ pub(super) struct Timeline {
     pub field: Option<RowField>,
     /// The related filter is on unless turned off, as in FundaCAD 1. It filters only while the viewport has a pick.
     pub related_off: bool,
+    /// An explicit jump may show one unrelated step while that step and the original selection are still picked.
+    jump: Option<(String, Vec<String>)>,
     /// Which failed step the error chip picks next.
     pub err_cycle: usize,
     pub list: ScrollHandle,
@@ -53,7 +55,9 @@ impl Timeline {
         Self { related_off: !crate::settings::read(RELATED_KEY).unwrap_or(true), ..Self::default() }
     }
 
-    pub fn show_step(&mut self, id: String) {
+    fn show_step(&mut self, id: String, seeds: Vec<String>) {
+        self.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
+        self.jump = (!self.related_off && !seeds.is_empty()).then(|| (id.clone(), seeds));
         if self.tools.picks().is_some() || !self.tools.query().is_empty() {
             let layout = steps::groups::layout(&self.doc, None, self.tools.query(), &self.tools.folded, false);
             if self.tools.picks().is_some() || !layout.shown.contains(&id) {
@@ -69,7 +73,28 @@ impl Timeline {
         self.reveal.set(Some(id));
     }
 
+    fn extra_step(&self, seeds: &[String]) -> Option<&str> {
+        let (id, original) = self.jump.as_ref()?;
+        (original == seeds && self.rows.sole() == Some(id.as_str())).then_some(id.as_str())
+    }
+
+    /// The drawn list and keyboard or menu actions share this filter. Keep the Related count and preference intact.
+    pub(super) fn layout(&self, seeds: &[String], related: Option<&[String]>) -> steps::groups::Layout {
+        let filter = related.filter(|_| !self.related_off);
+        let mut expanded;
+        let filter = match (filter, self.extra_step(seeds)) {
+            (Some(near), Some(id)) if !near.iter().any(|key| key == id) => {
+                expanded = near.to_vec();
+                expanded.push(id.to_owned());
+                Some(expanded.as_slice())
+            }
+            _ => filter,
+        };
+        steps::groups::layout(&self.doc, filter, self.tools.query(), &self.tools.folded, self.tools.picks().is_some())
+    }
+
     pub fn toggle_related(&mut self) {
+        self.jump = None;
         self.related_off = !self.related_off;
         crate::settings::write(RELATED_KEY, &!self.related_off);
     }
@@ -429,10 +454,13 @@ impl Shell {
     /// The rows available for selection, including any search or collapsed folders.
     pub(super) fn shown_rows(&self, seeds: &[String]) -> Vec<String> {
         let related = self.related_rows(seeds);
-        if self.timeline.tools.query().is_empty() && self.timeline.tools.folded.is_empty() {
+        if self.timeline.tools.query().is_empty()
+            && self.timeline.tools.folded.is_empty()
+            && self.timeline.extra_step(seeds).is_none()
+        {
             return shown_from(&self.timeline.doc, related, self.timeline.related_off);
         }
-        let layout = self.history_layout(related.as_deref());
+        let layout = self.timeline.layout(seeds, related.as_deref());
         steps::ids(&self.timeline.doc).into_iter().filter(|id| layout.shown.contains(id)).collect()
     }
 
@@ -568,15 +596,15 @@ impl Shell {
             None => editing,
         };
         if let Some(id) = open {
-            self.pick_opened(id);
+            self.pick_opened(id, cx);
         }
         cx.notify();
     }
 
     /// Picks the History row of the step an edit opened. Esc puts back what its fields held through that row.
-    pub(super) fn pick_opened(&mut self, id: String) {
-        self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
-        self.timeline.show_step(id);
+    pub(super) fn pick_opened(&mut self, id: String, cx: &App) {
+        let seeds = self.selection_seeds(cx).all();
+        self.timeline.show_step(id, seeds);
     }
 
     pub(super) fn click_row(&mut self, id: &str, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -602,6 +630,9 @@ impl Shell {
                 let order = self.shown_rows(&self.selection_seeds(cx).all());
                 let order = if self.source.is_some() { order } else { self.row_ids() };
                 self.timeline.rows = pick(&self.timeline.rows, &order, id, toggle, range);
+                if self.timeline.jump.as_ref().is_some_and(|(key, _)| self.timeline.rows.sole() != Some(key.as_str())) {
+                    self.timeline.jump = None;
+                }
                 // Delete takes a selected light before the rows, so the light must be the later pick of the two.
                 self.viewport.update(cx, |v, cx| {
                     if v.selected_light().is_some() {

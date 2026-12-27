@@ -54,12 +54,6 @@ impl Tools {
 }
 
 impl Shell {
-    pub(super) fn history_layout(&self, related: Option<&[String]>) -> groups::Layout {
-        let tools = &self.timeline.tools;
-        let filter = related.filter(|_| !self.timeline.related_off);
-        groups::layout(&self.timeline.doc, filter, tools.query(), &tools.folded, tools.picks().is_some())
-    }
-
     pub(super) fn history_buttons(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         let tools = &self.timeline.tools;
         let grouping = tools.picks().is_some();
