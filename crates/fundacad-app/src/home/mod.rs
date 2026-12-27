@@ -128,6 +128,8 @@ struct State {
     drawer_closed: Option<PathBuf>,
     /// Files that failed to open this run, badged on their cards.
     unreadable: HashSet<PathBuf>,
+    // Check case variants once per visit. Opening a card checks the actual file again.
+    aliases: HashMap<(PathBuf, PathBuf), bool>,
     /// Follows the card Tab reaches.
     scroll: ScrollHandle,
 }
@@ -159,6 +161,7 @@ pub fn init(cx: &mut App, shown: bool) {
         drawer: None,
         drawer_closed: None,
         unreadable: HashSet::new(),
+        aliases: HashMap::new(),
         scroll: ScrollHandle::new(),
     });
     // Home's own context is deeper than the workspace's, so these win over Find and the Cancel command.
@@ -235,6 +238,7 @@ pub fn set(cx: &mut App, shown: bool) {
         s.claim = shown && !s.shown;
         s.shown = shown;
         if !shown {
+            s.aliases.clear();
             s.search = None;
             s.folder = None;
             s.news_timer = None;
@@ -558,7 +562,19 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             let here = crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf));
             let unreadable = cx.global::<State>().unreadable.clone();
             let cards = entries.iter().zip(pics).enumerate().map(|(i, (e, pic))| {
-                let b = badge(here.as_deref() == Some(e.path.as_path()), e.missing, unreadable.contains(&e.path));
+                let open = here.as_deref().is_some_and(|path| {
+                    if path == e.path {
+                        return true;
+                    }
+                    if !cfg!(windows) || !folders::same_path(path, &e.path) {
+                        return false;
+                    }
+                    *cx.global_mut::<State>()
+                        .aliases
+                        .entry((path.to_owned(), e.path.clone()))
+                        .or_insert_with(|| crate::files::same_document(path, &e.path))
+                });
+                let b = badge(open, e.missing, unreadable.contains(&e.path));
                 let place = CardPlace { in_folder, badge: b, keys: drawer_closed.as_ref() == Some(&e.path) };
                 doc_card(t, i, e, pic, now, place)
             });

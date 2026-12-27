@@ -147,6 +147,18 @@ pub fn current(cx: &App) -> Option<Entity<Files>> {
     cx.try_global::<Current>()?.0.upgrade()
 }
 
+pub(crate) fn same_document(a: &Path, b: &Path) -> bool {
+    use crate::home::thumbs::spelled;
+    let (a, b) = (spelled(a), spelled(b));
+    if a == b {
+        return true;
+    }
+    // A Windows directory can hold two files differing only in case.
+    cfg!(windows)
+        && crate::home::folders::same_path(&a, &b)
+        && a.canonicalize().is_ok_and(|at| b.canonicalize().is_ok_and(|other| at == other))
+}
+
 pub fn open_recent_path(path: PathBuf, window: &mut Window, cx: &mut App) {
     if let Some(files) = current(cx) {
         open_recent(files, path, window, cx);
@@ -223,8 +235,7 @@ impl Files {
 
     /// The open document is the file at `path`, however its slashes are spelled.
     pub fn is_at(&self, path: &Path) -> bool {
-        use crate::home::thumbs::spelled;
-        self.path.as_deref().is_some_and(|p| spelled(p) == spelled(path))
+        self.path.as_deref().is_some_and(|p| same_document(p, path))
     }
 
     /// The open document's versions, read live since it may hold ones its file does not, None for another file.
