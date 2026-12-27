@@ -432,6 +432,58 @@ fn the_pad_edits_the_extrude_field_without_the_system_keyboard() {
 }
 
 #[test]
+fn the_short_phone_pad_keeps_zero_and_decimal_above_its_actions() {
+    let mut app = TestAppContext::single();
+    let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
+    let size = (568., 320.);
+    fit(cx, size, bars(size), 0.);
+    cx.update(|_, cx| crate::shell::numpad::set_mode(1, cx));
+    let id = cx.read(|cx| format!("tool:{}:field:0", v.read(cx).running().unwrap().feature));
+    press(cx, id.leak());
+    let card = cx.debug_bounds("number-pad").unwrap();
+    assert!(inside(card, size, bars(size)));
+    assert!(cx.debug_bounds("act-ok").is_none());
+    assert!(cx.debug_bounds("act-cancel").is_none());
+    let cancel = cx.debug_bounds("pad-key-38").unwrap();
+    for key in ["pad-key-24", "pad-key-25"] {
+        let digit = cx.debug_bounds(key).unwrap();
+        assert!(digit.bottom() <= cancel.top() && digit.size.height >= px(TARGET), "{digit:?} {cancel:?}");
+    }
+    for key in ["pad-key-17", "pad-key-24", "pad-key-25", "pad-key-20", "pad-key-39"] {
+        press(cx, key);
+    }
+    assert_eq!(cx.read(|cx| v.read(cx).doc().unwrap()["features"][1]["distance"].as_f64()), Some(0.3));
+    cx.update(|_, cx| crate::shell::numpad::set_mode(0, cx));
+}
+
+#[test]
+fn the_draft_pad_blocks_the_old_tool_confirmation_until_cancel() {
+    use crate::shell::numpad;
+    let mut app = TestAppContext::single();
+    let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
+    let size = (915., 412.);
+    fit(cx, size, bars(size), 0.);
+    let old_ok = cx.debug_bounds("act-ok").unwrap().center();
+    cx.update(|w, cx| {
+        numpad::set_mode(1, cx);
+        numpad::keyed("2", "mm", point(px(100.), px(320.)), w, cx);
+    });
+    settle(cx);
+    assert!(!cx.debug_bounds("number-pad").unwrap().contains(&old_ok));
+    for key in ["pad-key-17", "pad-key-25", "pad-key-20"] {
+        press(cx, key);
+    }
+    assert!(cx.debug_bounds("act-ok").is_none());
+    cx.simulate_click(old_ok, Modifiers::none());
+    settle(cx);
+    assert!(numpad::editing_draft() && gpui::virtual_keyboard_held());
+    assert!(cx.read(|cx| v.read(cx).running().is_some()));
+    press(cx, "pad-key-38");
+    assert!(!numpad::editing_draft() && !gpui::virtual_keyboard_held());
+    cx.update(|_, cx| numpad::set_mode(0, cx));
+}
+
+#[test]
 fn the_tool_sheet_stays_clear_of_the_rail_cube_and_bottom_actions() {
     let edge = |n| point(px(n), px(n));
     let g = super::GAP;

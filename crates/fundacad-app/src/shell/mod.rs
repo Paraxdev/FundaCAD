@@ -686,6 +686,8 @@ impl Render for Shell {
             .map(|p| div().absolute().size_full().key_context(regions::context(Region::Model)).child(p));
         // A phone has no room for the hints beside a value box.
         let hints = !(crate::ui::compact::now().tight || compact && popup.is_some());
+        // Hide the stale viewport readout while the keypad owns the draft.
+        let popup = popup.filter(|_| !numpad::editing_draft());
         let prompt = tool_chrome::current(self.viewport.read(cx), cx)
             .filter(|_| hints)
             .map(|c| tool_chrome::pill::pill(t, &c, stage_w(window)));
@@ -709,7 +711,13 @@ impl Render for Shell {
             status::readouts(t, readouts, window)
         };
 
-        let actions = if compact { self.action_row(t, cx) } else { None };
+        let pad = numpad::view(
+            t,
+            self.viewport.read(cx).extrude_depth_step(false).unwrap_or_else(|| self.viewport.read(cx).grid_step_mm()),
+            window,
+            cx,
+        );
+        let actions = if compact { self.action_row(t, pad.is_some(), cx) } else { None };
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() || render_dock::focus_lost(&self.viewport, window, cx) {
@@ -749,8 +757,8 @@ impl Render for Shell {
             }))
             .capture_key_up(cx.listener(|this, ev: &KeyUpEvent, _, _| this.step_released(Some(&ev.keystroke.key))))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                numpad::keyboard(window);
-                if this.step_spent()
+                if numpad::keyboard(&ev.keystroke, window, cx)
+                    || this.step_spent()
                     || render_dock::value_field::key(&ev.keystroke, cx)
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || render_dock::curve_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
@@ -827,15 +835,7 @@ impl Render for Shell {
             .children(crate::diag::view(cx))
             .children(render_dock::source_picker::view(t, &self.viewport, window, cx))
             .child(self.bench.overlay.clone())
-            .children(numpad::view(
-                t,
-                self.viewport
-                    .read(cx)
-                    .extrude_depth_step(false)
-                    .unwrap_or_else(|| self.viewport.read(cx).grid_step_mm()),
-                window,
-                cx,
-            ))
+            .children(pad)
     }
 }
 

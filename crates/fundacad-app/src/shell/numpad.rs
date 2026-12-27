@@ -16,6 +16,9 @@ use std::cell::{Cell, RefCell};
 #[path = "numpad_tests.rs"]
 mod tests;
 
+mod sketch;
+pub(crate) use sketch::dimension;
+
 const KEY: &str = "numberPad";
 const GAP: f32 = 3.;
 const INSET: f32 = S_2 + 1.;
@@ -99,6 +102,7 @@ struct Target {
     input: WeakEntity<InputState>,
     // Tools which normally read keys from the viewport get an editing buffer until Confirm.
     scratch: Option<Entity<InputState>>,
+    dimension: Option<sketch::Dimension>,
     bare: f64,
     kind: Kind,
     at: Point<Pixels>,
@@ -139,11 +143,49 @@ fn close() {
     release();
     hold_virtual_keyboard(false);
 }
-pub(super) fn keyboard(window: &mut Window) {
-    if !SENDING.get() && TARGET.with_borrow(Option::is_some) {
+/// A live field already owns the text. A viewport draft must keep receiving keys until
+/// the user commits or cancels it, even when switching from touch to a physical keyboard.
+pub(super) fn keyboard(key: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    if SENDING.get() {
+        return false;
+    }
+    let Some(target) = TARGET.with_borrow(Clone::clone) else { return false };
+    let Some(input) = &target.scratch else {
         close();
         window.refresh();
-    }
+        return false;
+    };
+    let m = &key.modifiers;
+    let action = match key.key.as_str() {
+        "enter" => "✓",
+        "escape" => "✕",
+        "tab" if m.shift => "⇤",
+        "tab" => "↹",
+        "backspace" => "⌫",
+        _ => {
+            input.update(cx, |i, cx| {
+                if m.control || m.platform {
+                    match key.key.as_str() {
+                        "a" => i.select_all(window, cx),
+                        "v" => {
+                            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                                i.replace_text_in_range(None, &text, window, cx);
+                            }
+                        }
+                        _ => {}
+                    }
+                } else if let Some(text) =
+                    key.key_char.as_deref().filter(|s| !m.alt && !s.chars().any(char::is_control))
+                {
+                    i.replace_text_in_range(None, text, window, cx);
+                }
+            });
+            window.refresh();
+            return true;
+        }
+    };
+    apply(action, &target, 1., window, cx);
+    true
 }
 
 /// Wrap only numeric inputs. Search, names and other free text still get the system keyboard.
@@ -154,7 +196,14 @@ pub(crate) fn bind<E: InteractiveElement>(el: E, input: &Entity<InputState>, kin
             close();
             return;
         }
-        TARGET.set(Some(Target { input: input.clone(), scratch: None, bare: 1., kind, at: ev.position }));
+        TARGET.set(Some(Target {
+            input: input.clone(),
+            scratch: None,
+            dimension: None,
+            bare: 1.,
+            kind,
+            at: ev.position,
+        }));
         PAGE.set(0);
         hold_virtual_keyboard(true);
         window.dismiss_virtual_keyboard();
@@ -179,6 +228,7 @@ pub(super) fn walked(input: &Entity<InputState>, kind: Kind, window: &Window, cx
         TARGET.set(Some(Target {
             input: input.downgrade(),
             scratch: None,
+            dimension: None,
             bare: 1.,
             kind,
             at: input.read(cx).input_bounds().center(),
@@ -188,8 +238,19 @@ pub(super) fn walked(input: &Entity<InputState>, kind: Kind, window: &Window, cx
 }
 
 pub(super) fn keyed(value: &str, unit: &str, at: Point<Pixels>, w: &mut Window, cx: &mut App) {
+    scratch(value, unit, at, None, w, cx);
+}
+
+fn scratch(
+    value: &str,
+    unit: &str,
+    at: Point<Pixels>,
+    dimension: Option<sketch::Dimension>,
+    w: &mut Window,
+    cx: &mut App,
+) -> bool {
     if !wanted(mode(), last_pointer()) {
-        return;
+        return false;
     }
     let input = cx.new(|cx| InputState::new(w, cx));
     input.update(cx, |i, cx| {
@@ -206,21 +267,35 @@ pub(super) fn keyed(value: &str, unit: &str, at: Point<Pixels>, w: &mut Window, 
         "rad" => 180. / std::f64::consts::PI,
         _ => 1.,
     };
-    TARGET.set(Some(Target { input: input.downgrade(), scratch: Some(input), bare, kind: kind(unit), at }));
+    TARGET.set(Some(Target { input: input.downgrade(), scratch: Some(input), dimension, bare, kind: kind(unit), at }));
     PAGE.set(0);
     hold_virtual_keyboard(true);
     w.dismiss_virtual_keyboard();
     w.refresh();
+    true
+}
+
+pub(super) fn editing_draft() -> bool {
+    TARGET.with_borrow(|target| target.as_ref().is_some_and(|t| t.scratch.is_some()))
+}
+
+// Short landscape screens have space beside the digits for the six mode and unit keys.
+fn footprint(area: compact::Layout) -> (bool, f32, f32) {
+    let available = (area.h - area.safe.top - area.safe.bottom - 10.).max(96.);
+    let side = available < H && area.w - area.safe.left - area.safe.right >= H + 10.;
+    let (width, height) = if side { (H, W) } else { (W, H) };
+    (side, width, height.min(available))
 }
 
 fn place(area: compact::Layout, at: Point<Pixels>, saved: Option<Point<Pixels>>) -> Point<Pixels> {
+    let (_, width, height) = footprint(area);
     let left = area.safe.left + 5.;
-    let right = (area.w - area.safe.right - W - 5.).max(left);
+    let right = (area.w - area.safe.right - width - 5.).max(left);
     let top = area.safe.top + 5.;
-    let bottom = (area.h - area.safe.bottom - H - 5.).max(top);
+    let bottom = (area.h - area.safe.bottom - height - 5.).max(top);
     let x = at.x.as_f32();
     let y = at.y.as_f32();
-    let fits = |l: f32, t: f32| x < l - 32. || x > l + W + 32. || y < t - 24. || y > t + H + 24.;
+    let fits = |l: f32, t: f32| x < l - 32. || x > l + width + 32. || y < t - 24. || y > t + height + 24.;
     if let Some(p) = saved {
         let (l, t) = (p.x.as_f32().clamp(left, right), p.y.as_f32().clamp(top, bottom));
         if fits(l, t) {
@@ -258,6 +333,10 @@ fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut Ap
             PART.set(part);
         }
         "✓" | "✕" | "↹" | "⇤" => {
+            if let Some(dim) = &target.dimension {
+                dim.finish(key, &field, window, cx);
+                return;
+            }
             let action = match key {
                 "✓" => "enter",
                 "✕" => "escape",
@@ -368,7 +447,7 @@ fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut Ap
     window.refresh();
 }
 
-pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> Option<Div> {
+pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let target = TARGET.with_borrow(Clone::clone)?;
     let Some(input) =
         target.input.upgrade().filter(|i| target.scratch.is_some() || i.focus_handle(cx).is_focused(window))
@@ -393,6 +472,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
     let saved = POSITION
         .get()
         .or_else(|| crate::settings::read::<[f32; 2]>("numberPadPosition").map(|[x, y]| point(px(x), px(y))));
+    let (side, pad_width, pad_height) = footprint(compact::now());
     let pos = place(compact::now(), at, saved);
     let mut display = raw.clone();
     if display.is_char_boundary(caret) {
@@ -422,7 +502,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
     };
     let shaped = window.text_system().shape_line(raw.clone().into(), px(FS_18), &[run], None);
     let width = span(4);
-    let start = pos.x + px(INSET + KEY_SIZE + GAP);
+    let start = pos.x + px(INSET + KEY_SIZE + GAP + if side { KEY_SIZE + GAP } else { 0. });
     // Keep the insertion point visible on long expressions.
     let scroll = (shaped.x_for_index(caret) - px(width - FS_18)).max(px(0.));
     let field = text(t, FS_18)
@@ -540,27 +620,36 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
     let tabs = line()
         .children(["123", "fx", "𝑥"].iter().enumerate().map(|(i, k)| key(k, i, k.to_string(), KEY_SIZE)))
         .children(shortcuts.iter().enumerate().map(|(i, k)| key(k, 3 + i, k.to_string(), KEY_SIZE)));
+    let draft = target.scratch.is_some();
     let mut pad = solid_card(t)
         .id("number-pad")
         .debug_selector(|| "number-pad".into())
-        .on_mouse_down_out(|_, w, _| {
-            close();
-            w.refresh();
+        .when(!draft, |pad| {
+            pad.on_mouse_down_out(|_, w, _| {
+                close();
+                w.refresh();
+            })
         })
         .absolute()
         .top(pos.y)
         .left(pos.x)
-        .w(px(W))
-        .h(px(H.min((compact::now().h - compact::now().safe.top - compact::now().safe.bottom - 10.).max(96.))))
-        .p(px(S_2))
+        .w(px(pad_width))
+        .h(px(pad_height))
+        .px(px(S_2))
+        // Preserve the last row of keys when the gesture bar takes a few extra pixels.
+        .py(px(S_2.min(((pad_height - span(if side { 6 } else { 7 })) - 2.) / 2.).max(0.)))
         .gap(px(GAP))
         .bg(t.float_bg_solid.mix(0.92, t.raised))
         .on_mouse_down(MouseButton::Left, |_, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
-        })
-        .child(header)
-        .child(tabs);
+        });
+    let mut main = div().flex().flex_col().gap(px(GAP)).flex_1().min_h_0().child(header);
+    if side {
+        pad = pad.flex_row().child(tabs.flex_col());
+    } else {
+        main = main.child(tabs);
+    }
     let mut body =
         div().id(("number-pad-body", PAGE.get())).flex().flex_col().gap(px(GAP)).flex_1().min_h_0().overflow_y_scroll();
     if PAGE.get() == FRACTIONS {
@@ -632,14 +721,25 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
             );
         }
     }
-    pad = pad.child(body).child(line().child(key("✕", 38, crate::i18n::t("common.cancel"), span(3))).child(key(
+    main = main.child(body).child(line().child(key("✕", 38, crate::i18n::t("common.cancel"), span(3))).child(key(
         "✓",
         39,
         crate::i18n::t("common.ok"),
         span(3),
     )));
-    Some(
-        div().absolute().inset_0().child(pad).child(
+    // A scratch value is only copied to the tool on confirmation. Block presses behind
+    // the pad so tapping the model cannot commit the previous value.
+    let layer = div()
+        .absolute()
+        .inset_0()
+        .when(draft, |d| {
+            d.occlude().on_mouse_down(MouseButton::Left, |_, w, cx| {
+                w.prevent_default();
+                cx.stop_propagation();
+            })
+        })
+        .child(pad.child(main))
+        .child(
             canvas(
                 |_, _, _| (),
                 |_, _, w, _| {
@@ -652,8 +752,8 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
             )
             .absolute()
             .size_full(),
-        ),
-    )
+        );
+    Some(deferred(layer).with_priority(crate::ui::tokens::Z_MODAL + 2).into_any_element())
 }
 
 pub(super) fn moved(ev: &MouseMoveEvent, w: &mut Window) {

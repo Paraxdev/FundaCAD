@@ -539,9 +539,9 @@ impl Shell {
     }
 
     /// The running tool's buttons at the bottom right corner.
-    pub(super) fn action_row(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn action_row(&self, t: &Theme, pad_open: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let actions = self.compact_actions(cx);
-        if actions.is_empty() {
+        if pad_open || actions.is_empty() {
             if ACTIONS_W.replace(0.) > 0. {
                 cx.notify();
             }
