@@ -23,6 +23,7 @@ fundacad-format = { path = "../fundacad-format" }
 fundacad-geom = { path = "../fundacad-geom", features = ["plugins"] }
 fundacad-mcp = { path = "../fundacad-mcp" }
 fundacad-protocol = { path = "../fundacad-protocol" }
+fundacad-sketch = { path = "../fundacad-sketch" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

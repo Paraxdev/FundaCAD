@@ -42,7 +42,8 @@ fundacad-engine export wide.funda --out wide.stl
 Each `--set` takes a different name. The edits run in order, using the
 same expressions as the parameter table. Quote expressions containing
 spaces or shell operators. Dependent values and linked dimensions update
-before the model rebuilds.
+before the model rebuilds. A changed sketch must satisfy its constraints.
+If a fixed point prevents the change, the command leaves the output unwritten.
 
 Choose a new file under an existing directory with `--out` or `-o`.
 Use `.funda` or `.fundacad` for readable JSON and `.fundab` for binary.

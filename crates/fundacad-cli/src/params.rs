@@ -1,6 +1,9 @@
 //! Save a rebuilt parameter variant without overwriting an existing file.
 
-use std::collections::BTreeMap;
+#[path = "params_sketch.rs"]
+mod sketch;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
@@ -97,13 +100,23 @@ fn variant(args: &Args<'_>) -> Result<(), String> {
     let mut raw: Value = serde_json::from_str(&opened.document).map_err(|e| e.to_string())?;
     let model = if raw["document"].is_object() { &mut raw["document"] } else { &mut raw };
     let doc = model.as_object_mut().ok_or("expected a document object")?;
+    let mut changed_sketches = BTreeSet::new();
     for &(name, expr) in &args.edits {
         let changes = edit::set_param_expr(doc, name, expr).map_err(|e| format!("{name}: {e}"))?;
         if let Some((param, issue)) = changes.issues.first() {
             return Err(format!("{param}: {issue}"));
         }
+        changed_sketches.extend(changes.sketches);
         if !doc["paramDefs"].get(name).is_some_and(Value::is_object) {
             return Err(format!("{name}: the parameter has no valid definition or target"));
+        }
+    }
+    let params = doc.get("parameters").cloned().unwrap_or_default();
+    for feature in doc.get_mut("features").and_then(Value::as_array_mut).into_iter().flatten() {
+        let id = feature["id"].as_str().unwrap_or_default();
+        if changed_sketches.contains(id) && feature["type"] == "sketch" {
+            let name = id.to_owned();
+            sketch::solve(feature, &params).map_err(|why| format!("sketch {name}: {why}"))?;
         }
     }
     let built = super::export::rebuild_saved(model)?;

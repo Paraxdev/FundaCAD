@@ -1097,6 +1097,7 @@ dependencies = [
  "fundacad-geom",
  "fundacad-mcp",
  "fundacad-protocol",
+ "fundacad-sketch",
  "libc",
  "serde_json",
  "sha2 0.10.9",

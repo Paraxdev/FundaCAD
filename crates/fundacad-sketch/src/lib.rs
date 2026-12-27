@@ -5,6 +5,7 @@ mod ffi;
 
 pub mod bspline;
 pub mod compile;
+pub mod dimensions;
 pub mod freedom;
 pub mod geom;
 pub mod model;

@@ -100,3 +100,43 @@ fn a_bad_edit_or_failed_rebuild_publishes_nothing() {
     assert!(err.contains("rebuild failed at feature f"), "{err}");
     assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
 }
+
+#[test]
+fn sketch_variants_solve_the_final_dimensions_and_preserve_the_original() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let source = json!({
+        "parameters": {"width": 10, "span": 5},
+        "paramDefs": {
+            "width": {"expr":"10", "value":10, "unit":"mm"},
+            "span": {"expr":"width / 2", "value":5, "unit":"mm",
+                     "target":{"kind":"constraint", "sketch":"s4", "constraint":"c3"}}
+        },
+        "features":[
+            {"id":"s4", "type":"sketch", "plane":"XY", "entities":[
+                {"id":"r3", "type":"rectangle", "x":11, "y":-6, "width":5, "height":9, "angle":27,
+                 "annotation":{"label":"keep"}}
+            ], "constraints":[{"id":"c3", "type":"distance", "line":"r3~0", "value":5}]},
+            {"id":"e5", "type":"extrude", "sketch":"s4", "distance":7}
+        ]
+    });
+    let original = source.to_string();
+    fs::write(dir.join("part.funda"), &original).unwrap();
+    run(dir, &["part.funda", "--set", "width=26", "-o", "variant.funda"], 0);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("variant.funda")).unwrap()).unwrap();
+    let entity = &saved["features"][0]["entities"][0];
+    assert_eq!(saved["features"][0]["constraints"][0]["value"], 13);
+    assert!((entity["width"].as_f64().unwrap() - 13.).abs() < 1e-8);
+    assert!((entity["height"].as_f64().unwrap() - 9.).abs() < 1e-8);
+    assert_eq!(entity["annotation"], json!({"label":"keep"}));
+    assert_eq!(fs::read_to_string(dir.join("part.funda")).unwrap(), original);
+
+    let mut fixed = source;
+    let constraints = fixed["features"][0]["constraints"].as_array_mut().unwrap();
+    constraints.extend([json!({"type":"fix","e":"r3","p":0}), json!({"type":"fix","e":"r3","p":1})]);
+    fs::write(dir.join("fixed.funda"), fixed.to_string()).unwrap();
+    let error = run(dir, &["fixed.funda", "--set", "width=26", "-o", "failed.funda"], 1);
+    assert!(error.contains("sketch s4"), "{error}");
+    assert!(!dir.join("failed.funda").exists());
+    assert_eq!(fs::read_to_string(dir.join("fixed.funda")).unwrap(), fixed.to_string());
+}
