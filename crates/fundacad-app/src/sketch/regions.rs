@@ -101,6 +101,13 @@ pub fn regions(entities: &[Entity], construction: &HashSet<String>) -> Vec<Vec<D
     let mut out: Vec<Vec<DVec2>> = live.iter().filter_map(|e| outline(e).or_else(|| curve_loop(e))).collect();
     let paths: Vec<Vec<DVec2>> =
         live.iter().filter_map(|e| path(e).or_else(|| curve_path(e))).filter(|p| p.len() >= 2).collect();
+    out.extend(path_loops(&paths));
+    out
+}
+
+/// Join paths of at least two points at their ends, walking either direction.
+pub(super) fn path_loops(paths: &[Vec<DVec2>]) -> Vec<Vec<DVec2>> {
+    let mut out = Vec::new();
     let key = |p: DVec2| coinc_key(p.x, p.y);
     let mut at: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (i, p) in paths.iter().enumerate() {

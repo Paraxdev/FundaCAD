@@ -143,6 +143,9 @@ fn the_tag_names_an_anchor_or_the_curve_and_nothing_on_the_grid() {
     assert_eq!(tags, [s("Endpoint"), s("Midpoint"), s("Center"), s("Control Point"), s("On Curve"), None, None, None]);
     let named = |label, kind| tag(&Snap { kind, label: Some(label), ..Snap::free(p(0.0, 0.0)) });
     assert_eq!(named(Name::Origin, Kind::Center), s("Origin"));
+    assert_eq!(named(Name::FaceCenter, Kind::Center), s("Face Center"));
+    assert_eq!(named(Name::FaceCorner, Kind::Endpoint), s("Face Corner"));
+    assert_eq!(named(Name::EdgeMidpoint, Kind::Midpoint), s("Edge Midpoint"));
     assert_eq!(named(Name::Axis(Some('Z')), Kind::Align), s("Z Axis"));
     assert_eq!(named(Name::Axis(None), Kind::Align), s("Axis"));
 }

@@ -314,6 +314,7 @@ pub struct Editor {
     pub pole: Option<(String, usize)>,
     /// The model edges lying in the sketch plane, the host face's outline, set by the view from its scene.
     pub plane_edges: Vec<plane_edges::PlaneEdge>,
+    pub face_anchors: Vec<snap::Cand>,
     /// The plane edges an Offset click would take, lit under the cursor.
     pub edge_hot: Vec<usize>,
     /// Plane edges an Offset click took, waiting for the view to project them.
@@ -513,6 +514,7 @@ impl Editor {
             texts: Default::default(),
             pole: None,
             plane_edges: Vec::new(),
+            face_anchors: Vec::new(),
             edge_hot: Vec::new(),
             edge_ask: None,
             edge_wait: None,
@@ -766,7 +768,8 @@ impl Editor {
                 Snap::free(raw)
             } else {
                 let es = &self.solved.entities;
-                snap::snap(raw, &snap::candidates(es, &self.plane), &snap::curves(es), px_per_mm, self.snap_grid)
+                let drawn = snap::candidates(es, &self.plane);
+                snap::snap(raw, drawn.iter().chain(&self.face_anchors), &snap::curves(es), px_per_mm, self.snap_grid)
             },
         );
         if let Some(c) = self.pick_candidate(raw, snap::PIXEL_TOL / px_per_mm) {
@@ -1385,7 +1388,8 @@ impl Editor {
             .filter(|e| !grab_points(e).iter().any(|q| q.distance(from) <= 1e-9))
             .cloned()
             .collect();
-        let anchors = snap::candidates(&still, &self.plane);
+        let mut anchors = snap::candidates(&still, &self.plane);
+        anchors.extend_from_slice(&self.face_anchors);
         let (entities, constraints) = (self.entities.clone(), self.constraints.clone());
         self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors, body: None });
         true
