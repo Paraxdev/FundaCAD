@@ -43,11 +43,136 @@ pub(super) struct Sheets {
     /// The cards that opened the Tool sheet by coming up, so one that was closed stays closed.
     came: Vec<Panel>,
     rendering: bool,
+    position: Rc<ToolPosition>,
+}
+
+/// Keep the actual bounds separate from where the user left the handle. A keyboard or a taller tool may
+/// temporarily move the sheet. Portrait and landscape have different free directions.
+#[derive(Debug, Default)]
+struct ToolPosition {
+    bounds: Cell<Option<Bounds<Pixels>>>,
+    portrait: Cell<Option<Point<Pixels>>>,
+    landscape: Cell<Option<Point<Pixels>>>,
+    grab: Cell<Option<Point<Pixels>>>,
+}
+
+impl ToolPosition {
+    fn preferred(&self) -> &Cell<Option<Point<Pixels>>> {
+        if compact::now().upright {
+            &self.portrait
+        } else {
+            &self.landscape
+        }
+    }
+
+    fn placed(&self) -> Option<Point<Pixels>> {
+        let now = compact::now();
+        let size = self.bounds.get()?.size;
+        let width = now.w - now.safe.left - now.safe.right;
+        let cap = stand_h().max(0.);
+        Some(clamp_sheet(
+            self.preferred().get()?,
+            size.height.as_f32().min(cap),
+            compact::card_w(0.),
+            width,
+            stage_h() - actions_h(),
+            now.upright,
+            now.tight,
+        ))
+    }
+}
+
+fn clamp_sheet(
+    at: Point<Pixels>,
+    h: f32,
+    w: f32,
+    width: f32,
+    height: f32,
+    upright: bool,
+    tight: bool,
+) -> Point<Pixels> {
+    let right = (width - w - GAP).max(GAP);
+    let bottom = (height - h - GAP).max(GAP);
+    let left = if upright || tight { GAP } else { 2. * GAP + RAIL_W };
+    let top = if upright && !tight { view_cube::MARGIN + view_cube::SIZE + GAP } else { GAP };
+    point(px(at.x.as_f32().clamp(left.min(right), right)), px(at.y.as_f32().clamp(top.min(bottom), bottom)))
+}
+
+/// A handle outside the scroll clip, so the list can still take an ordinary vertical swipe.
+fn handle(t: &Theme, position: Rc<ToolPosition>) -> Div {
+    let grip = position.clone();
+    let listen = canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hit, window, _| {
+            let touch = position.clone();
+            window.on_mouse_event(move |e: &TouchDragEvent, phase, window, _| {
+                if phase != DispatchPhase::Bubble {
+                    return;
+                }
+                match e.phase {
+                    // Android asks before sending a left drag. A swipe elsewhere belongs to the scroll view.
+                    TouchPhase::Started if hit.is_hovered_at(e.start_position, window) => window.prevent_default(),
+                    TouchPhase::Cancelled | TouchPhase::Ended => touch.grab.set(None),
+                    _ => {}
+                }
+            });
+            let moved = position.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                let Some(offset) = moved.grab.get() else { return };
+                if e.pressed_button == Some(MouseButton::Left) {
+                    moved.preferred().set(Some(e.position - offset));
+                    window.refresh();
+                    cx.stop_propagation();
+                } else {
+                    moved.grab.set(None);
+                }
+            });
+            let up = position.clone();
+            window.on_mouse_event(move |e: &MouseUpEvent, phase, _, _| {
+                if phase == DispatchPhase::Capture && e.button == MouseButton::Left {
+                    up.grab.set(None);
+                }
+            });
+            let exit = position.clone();
+            window.on_mouse_event(move |_: &MouseExitEvent, _, _, _| exit.grab.set(None));
+        },
+    )
+    .absolute()
+    .size_full();
+    let thumb = crate::ui::chip(t)
+        .id("tool-sheet-handle")
+        .debug_selector(|| "tool-sheet-handle".into())
+        .relative()
+        .w(px(TARGET * 2.))
+        .h(px(TARGET))
+        .flex()
+        .justify_center()
+        .items_center()
+        .gap(px(S_1))
+        .child(icon("move", 16., t.text_dim))
+        .child(div().w(px(28.)).h(px(4.)).rounded_full().bg(t.text_mute))
+        .child(listen)
+        .on_mouse_down(MouseButton::Left, move |e, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+            if e.click_count >= 2 {
+                grip.preferred().set(None);
+                grip.grab.set(None);
+                window.refresh();
+            } else if let Some(bounds) = grip.bounds.get() {
+                grip.grab.set(Some(e.position - bounds.origin));
+            }
+        });
+    div().flex_none().flex().justify_center().child(thumb)
 }
 
 thread_local! {
     static ACTIONS_W: Cell<f32> = const { Cell::new(0.) };
     static SHEET: Cell<bool> = const { Cell::new(false) };
+    static MOVED: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
 }
 
 /// How high the title bar is.
@@ -94,6 +219,13 @@ pub(super) fn span() -> (f32, f32) {
     if now.upright {
         return (rail, GAP + TARGET + 8. + GAP);
     }
+    if let Some(p) = MOVED.get() {
+        let x = p.x.as_f32();
+        let w = compact::card_w(0.);
+        let width = now.w - now.safe.left - now.safe.right;
+        let actions = ACTIONS_W.get() + 2. * GAP;
+        return if x - rail >= width - x - w - actions { (rail, width - x + GAP) } else { (x + w + GAP, actions) };
+    }
     let column = if SHEET.get() { compact::card_w(0.) + 2. * GAP } else { 2. * GAP + TARGET + 8. };
     (rail, column.max(ACTIONS_W.get() + 2. * GAP))
 }
@@ -111,6 +243,9 @@ pub(super) fn notice_span() -> (f32, f32) {
 /// How far up from the window's bottom that stretch starts: over the running tool's buttons and an upright sheet.
 pub(super) fn floor() -> f32 {
     let now = compact::now();
+    if let Some(at) = MOVED.get().filter(|_| now.upright) {
+        return stage_h() - at.y.as_f32() + GAP;
+    }
     let under = if now.upright && SHEET.get() { sheet_h() + GAP } else { 0. };
     GAP + if now.upright { actions_h() + under } else { 0. }
 }
@@ -159,6 +294,7 @@ impl Shell {
     /// workspace. `up` holds the cards there are, with whether one opens the sheet by itself.
     pub(super) fn sheets_follow(&mut self, up: &[(Panel, bool)], rendering: bool) {
         let s = &mut self.view_ctl.sheets;
+        MOVED.set(None);
         if !compact::on() {
             *s = Sheets { rendering, ..Sheets::default() };
             SHEET.set(false);
@@ -170,11 +306,15 @@ impl Shell {
         } else if up.is_empty() && s.open == Some(Sheet::Tool) {
             s.open = None;
         }
+        let came_changed = s.came != came;
         s.came = came;
         if rendering != s.rendering {
             s.open = if rendering { Some(Sheet::Render) } else { s.open.filter(|o| *o != Sheet::Render) };
         }
         s.rendering = rendering;
+        if s.open != Some(Sheet::Tool) || came_changed {
+            s.position.grab.set(None);
+        }
         SHEET.set(s.open.is_some());
     }
 
@@ -202,7 +342,7 @@ impl Shell {
         }
     }
 
-    pub(super) fn compact_stage(&self, parts: Parts) -> Vec<AnyElement> {
+    pub(super) fn compact_stage(&self, parts: Parts, t: &Theme, _cx: &mut Context<Self>) -> Vec<AnyElement> {
         let now = compact::now();
         let open = parts.sheet.is_some();
         for key in ["panel", "history", "palette", "card"] {
@@ -212,7 +352,18 @@ impl Shell {
         room::set_panel_right(now.safe.left + GAP + RAIL_W);
         super::params::place::set_card_h(None);
         let base = GAP + actions_h();
-        let above = base + if now.upright && open { sheet_h() + GAP } else { 0. };
+        let tool = open && self.sheet() == Some(Sheet::Tool);
+        let motion = self.view_ctl.sheets.position.clone();
+        let movable = tool && stand_h() >= 2. * TARGET + GAP;
+        let at = movable.then(|| motion.placed()).flatten();
+        if !movable {
+            motion.grab.set(None);
+        }
+        MOVED.set(at);
+        let above = match at {
+            Some(p) if now.upright => stage_h() - p.y.as_f32() + GAP,
+            _ => base + if now.upright && open { sheet_h() + GAP } else { 0. },
+        };
         let rail = div().absolute().top(px(GAP)).left(px(GAP)).bottom(px(if now.upright { above } else { GAP }));
         let mut all = Vec::new();
         if !now.tight {
@@ -265,27 +416,60 @@ impl Shell {
                 .id("sheet")
                 .debug_selector(|| "sheet".into())
                 .absolute()
-                .right(px(GAP))
-                .bottom(px(base))
                 .w(px(compact::card_w(0.)))
-                .map(|d| match (now.upright, self.sheet()) {
-                    (false, _) => d.top(px(GAP)),
-                    (true, Some(Sheet::Tool)) => d.max_h(px(sheet_h())),
-                    (true, _) => d.h(px(sheet_h())),
-                })
                 .flex()
                 .flex_col()
                 .gap(px(GAP))
-                .when(self.sheet() == Some(Sheet::Tool), |d| d.overflow_y_scroll())
-                .children(cards)
+                .map(|d| {
+                    if tool {
+                        let body = div()
+                            .id("tool-sheet-body")
+                            .debug_selector(|| "tool-sheet-body".into())
+                            .flex()
+                            .flex_col()
+                            .min_h_0()
+                            .gap(px(GAP))
+                            .overflow_y_scroll()
+                            .children(cards);
+                        return d
+                            .max_h(px(stand_h().max(0.)))
+                            .map(|d| match at {
+                                Some(p) => d.left(p.x).top(p.y),
+                                None if now.upright => d.right(px(GAP)).bottom(px(base)),
+                                None => d.right(px(GAP)).top(px(GAP)),
+                            })
+                            .when(movable, |d| d.child(handle(t, motion.clone())))
+                            .child(body);
+                    }
+                    d.right(px(GAP))
+                        .bottom(px(base))
+                        .map(|d| if now.upright { d.h(px(sheet_h())) } else { d.top(px(GAP)) })
+                        .children(cards)
+                })
                 .child(
                     canvas(
-                        |b, window, _| {
-                            let upright = compact::now().upright;
-                            if !upright {
-                                room::set_rail_left(b.origin.x.as_f32());
+                        move |b, window, _| {
+                            let now = compact::now();
+                            if tool {
+                                let stage = point(px(now.safe.left), px(now.safe.top + title_h()));
+                                let bounds = Bounds::new(b.origin - stage, b.size);
+                                if motion.bounds.replace(Some(bounds)) != Some(bounds)
+                                    && at != motion.placed()
+                                    && movable
+                                {
+                                    window.refresh();
+                                }
                             }
-                            if room::set_box("sheet", if upright { Side::Below } else { Side::Right }, Some(b)) {
+                            let side = if now.upright {
+                                Side::Below
+                            } else if at.is_some() && b.center().x < px(now.w * 0.5) {
+                                room::set_panel_right(b.right().as_f32());
+                                Side::Left
+                            } else {
+                                room::set_rail_left(b.origin.x.as_f32());
+                                Side::Right
+                            };
+                            if room::set_box("sheet", side, Some(b)) {
                                 window.refresh();
                             }
                         },

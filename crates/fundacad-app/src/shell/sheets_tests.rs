@@ -430,3 +430,82 @@ fn the_pad_edits_the_extrude_field_without_the_system_keyboard() {
     assert!(!gpui::virtual_keyboard_held());
     cx.update(|_, cx| crate::shell::numpad::set_mode(0, cx));
 }
+
+#[test]
+fn the_tool_sheet_stays_clear_of_the_rail_cube_and_bottom_actions() {
+    let edge = |n| point(px(n), px(n));
+    let g = super::GAP;
+    let left = super::RAIL_W + 2. * g;
+    let top = super::view_cube::MARGIN + super::view_cube::SIZE + g;
+    let side = |at| super::clamp_sheet(at, 178., 304., 767., 291., false, false);
+    assert_eq!(side(edge(-100.)), point(px(left), px(g)));
+    assert_eq!(side(edge(1100.)), point(px(767. - 304. - g), px(291. - 178. - g)));
+    let upright = |at| super::clamp_sheet(at, 344., 412. - 2. * g, 412., 717., true, false);
+    assert_eq!(upright(edge(-100.)), point(px(g), px(top)));
+    assert_eq!(upright(edge(1100.)), point(px(g), px(717. - 344. - g)));
+}
+
+#[test]
+fn the_tool_sheet_moves_by_its_handle_and_resets_without_ending_the_tool() {
+    use gpui::{InputEvent as _, MouseButton, MouseDownEvent, TouchDragEvent, TouchPhase};
+    let mut app = TestAppContext::single();
+    let Some((v, shell, cx)) = with_bodies(&mut app, crate::files::new_document(), vec![]) else { return };
+    let side = (891., 412.);
+    fit(cx, side, bars(side), 0.);
+    cx.update(|window, cx| run("primitive-box", window, cx));
+    settle(cx);
+    assert_eq!(open(&shell, cx), Some(Sheet::Tool));
+    let sheet = |cx: &mut VisualTestContext| cx.debug_bounds("sheet").expect("sheet");
+    let handle = |cx: &mut VisualTestContext| cx.debug_bounds("tool-sheet-handle").expect("grip");
+    let drag = |cx: &mut VisualTestContext, by| {
+        let grip = handle(cx);
+        assert!(grip.size.height >= px(TARGET));
+        let from = grip.center();
+        let to = from + by;
+        let touch = TouchDragEvent { phase: TouchPhase::Started, start_position: from, position: from };
+        let claimed = cx.update(|window, cx| window.dispatch_event(touch.to_platform_input(), cx).default_prevented);
+        assert!(claimed, "the handle claims a finger swipe before scrolling");
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        cx.simulate_event(TouchDragEvent { phase: TouchPhase::Ended, start_position: from, position: to });
+        settle(cx);
+    };
+    let initial = sheet(cx);
+    drag(cx, point(px(-165.), px(0.)));
+    assert!((sheet(cx).left() - initial.left() + px(165.)).abs() <= px(1.));
+    let moved = sheet(cx);
+    let ok = cx.debug_bounds("act-ok").unwrap();
+    assert!(moved.bottom() <= ok.top());
+    assert!(inside(moved, side, bars(side)));
+    press(cx, "sheet-items");
+    assert_eq!(open(&shell, cx), Some(Sheet::Items));
+    assert!(cx.debug_bounds("tool-sheet-handle").is_none());
+    press(cx, "sheet-tool");
+    assert_eq!(sheet(cx), moved);
+    let up = (412., 891.);
+    fit(cx, up, bars(up), 0.);
+    let bottom = sheet(cx).top();
+    drag(cx, point(px(8.), px(-122.)));
+    assert!(sheet(cx).top() < bottom);
+    assert!(inside(sheet(cx), up, bars(up)));
+    fit(cx, side, bars(side), 198.);
+    assert!(inside(sheet(cx), (side.0, side.1 - 198.), bars(side)));
+    fit(cx, side, bars(side), 0.);
+    assert_eq!(sheet(cx), moved);
+    let position = handle(cx).center();
+    cx.simulate_event(MouseDownEvent {
+        position,
+        button: MouseButton::Left,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert_eq!(sheet(cx), initial);
+    assert!(cx.read(|cx| v.read(cx).running().is_some()));
+    press(cx, "act-cancel");
+    assert!(cx.read(|cx| v.read(cx).running().is_none()));
+    assert!(cx.debug_bounds("tool-sheet-handle").is_none());
+}
