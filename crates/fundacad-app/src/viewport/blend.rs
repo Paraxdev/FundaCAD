@@ -1205,10 +1205,12 @@ impl Viewport {
         let (anchor, axis, refused, held) = match (&self.blend, self.blend_target()) {
             (Some(b), _) => (b.anchor, b.axis(), b.outcomes.refusal.is_some(), b.grab.is_some()),
             (None, Some(t)) => (t.anchor, self.handle_way(t.anchor, t.tangent).axis(Treatment::Fillet), false, false),
-            (None, None) => match self.area_handle() {
-                Some((a, n)) => (a, n, false, false),
-                None => return,
-            },
+            (None, None) => {
+                let Some((a, k, scale)) = self.area_arrow() else { return };
+                let o = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
+                let color = if self.blend_hot { hot } else { idle };
+                return super::gizmo::drag_handle(window, a + o, k + o, scale, color, bg);
+            }
         };
         if let Some(e) = self.blend.as_ref().and_then(|b| b.edit.as_ref()) {
             self.paint_ghost(&e.ghost, bounds, idle.opacity(0.55), window);

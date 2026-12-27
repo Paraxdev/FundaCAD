@@ -12,7 +12,6 @@ use gpui::{Bounds, Context, CursorStyle, Hsla, Pixels, Point, Window};
 use serde_json::{json, Value};
 
 use super::axis_handles::write;
-use super::drag::axis_travel;
 use super::round_face::{self as rf, Fit};
 use super::scene::SceneBody;
 use super::Viewport;
@@ -133,6 +132,10 @@ fn nearest_face(body: &SceneBody, owner: &str, at: Vec3, distance: f32) -> Optio
 
 pub(super) fn round_of(body: &SceneBody, owner: &str, at: DVec3, distance: f64) -> Option<Fit> {
     let face = nearest_face(body, owner, at.as_vec3(), distance as f32)?;
+    round_on(body, face)
+}
+
+fn round_on(body: &SceneBody, face: u32) -> Option<Fit> {
     let (points, normals): (Vec<DVec3>, Vec<DVec3>) = body
         .vertices
         .iter()
@@ -152,6 +155,15 @@ pub(super) fn frame_of(fit: Fit, point: DVec3, distance: f64) -> Option<RoundFra
 }
 
 impl Viewport {
+    /// The radial arrow of a bore points opposite the face normal. Fit once per selection
+    /// so the idle and running tools agree about which side to grab.
+    pub(super) fn selected_round(&self, body: &SceneBody, face: u32, at: Vec3) -> Option<RoundFrame> {
+        let mesh = std::sync::Arc::as_ptr(&body.source) as usize;
+        let key = format!("picked:{}:{face}", self.win.scene_revision);
+        let fit = self.radial.cache.get(&key, mesh, || round_on(body, face))?;
+        frame_of(fit, at.as_dvec3(), 0.)
+    }
+
     fn ours_radial(&self) -> bool {
         self.tool.as_ref().is_some_and(|t| t.feature == self.radial.feature)
     }
@@ -182,13 +194,14 @@ impl Viewport {
     }
 
     fn radial_over(&self, f: &RoundFrame, position: Point<Pixels>) -> bool {
-        let reach = self.handle_reach(f.anchor.as_vec3(), f.out.as_vec3(), self.local(position));
-        reach.is_some_and(|r| r <= 0.0)
+        let anchor = f.anchor.as_vec3();
+        self.face_handle_px(anchor, f.out.as_vec3()).is_some_and(|(root, tip)| {
+            super::gizmo::parts::push_reach(root, tip, self.local(position), self.handle_scale(anchor)) <= 0.
+        })
     }
 
     fn radial_travel(&self, anchor: Vec3, out: Vec3, position: Point<Pixels>) -> Option<f64> {
-        let (origin, ray) = self.ray_at(position);
-        axis_travel(anchor, out, origin, ray).map(f64::from)
+        self.push_travel(anchor, out, position).map(f64::from)
     }
 
     pub(super) fn radial_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
@@ -261,7 +274,7 @@ impl Viewport {
             (false, false) => idle,
         };
         let at = f.anchor.as_vec3();
-        let Some((a, k)) = self.handle_px(at, f.out.as_vec3()) else { return };
+        let Some((a, k)) = self.face_handle_px(at, f.out.as_vec3()) else { return };
         let o = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
         super::gizmo::drag_handle(window, a + o, k + o, self.handle_scale(at), color, bg);
     }

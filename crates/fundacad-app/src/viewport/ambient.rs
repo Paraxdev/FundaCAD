@@ -56,7 +56,7 @@ pub fn centre_of(ids: &[String], shown: &[Arc<Body>]) -> Option<Vec3> {
 
 impl Viewport {
     /// FundaCAD 1 hid the raised gizmo with the handles overlay (moveTool.ts syncHidden) and under any other mode.
-    fn ambient_allowed(&self) -> bool {
+    pub(super) fn ambient_allowed(&self) -> bool {
         self.tool.is_none()
             && !self.sketching()
             && !self.point_picking()

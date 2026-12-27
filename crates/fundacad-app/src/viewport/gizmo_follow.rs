@@ -12,6 +12,19 @@ use crate::viewport::Viewport;
 /// Rays closer to the axis than this cosine read the cursor off the screen instead of off the axis.
 pub const DOWN_AXIS: f32 = 0.95;
 
+const AXIS_SAMPLE: f32 = 40.;
+
+/// Project a fixed screen length. Looking down a face normal, up moves toward the viewer.
+pub(super) fn screen_axis(along: Vec2, toward: bool) -> Vec2 {
+    if along.length_squared() > 36. {
+        along
+    } else if toward {
+        Vec2::NEG_Y * AXIS_SAMPLE
+    } else {
+        Vec2::Y * AXIS_SAMPLE
+    }
+}
+
 /// manipulator.ts axisDragDistance: where the cursor's ray passes the line `anchor + axis * t`. Looking nearly down
 /// the axis it measures the cursor along the axis's screen projection instead, and with no screen extent at all the
 /// vertical motion drives it, up toward the viewer.
@@ -26,15 +39,10 @@ pub fn axis_drag_distance(
     if d.dot(axis).abs() < DOWN_AXIS {
         return super::super::drag::axis_travel(anchor, axis, o, d);
     }
-    let step = world_per_px * 40.0;
+    let step = world_per_px * AXIS_SAMPLE;
     let p0 = screen(anchor)?;
-    let along = screen(anchor + axis * step)? - p0;
-    let len = along.length();
-    if len > 6.0 {
-        return Some((cursor - p0).dot(along) / len * (step / len));
-    }
-    let toward = if axis.dot(d) < 0.0 { 1.0 } else { -1.0 };
-    Some((p0.y - cursor.y) * world_per_px * toward)
+    let along = screen_axis(screen(anchor + axis * step)? - p0, axis.dot(d) < 0.);
+    Some((cursor - p0).dot(along) * step / along.length_squared())
 }
 
 /// The extrude at the depth `reach`, kept to a thousandth as buildFeature writes it. Its sign is the cut's.
@@ -90,6 +98,17 @@ impl Viewport {
     /// gizmoMoveStep at the extrude's arrow, what Up and Down step its depth field by.
     pub fn extrude_depth_step(&self, fine: bool) -> Option<f64> {
         self.world_per_px(self.gizmo.pivot).map(|w| super::feel::move_step(w, fine))
+    }
+
+    /// Use the same vertical fallback as axis_drag_distance when looking straight at the face.
+    /// Keep a full screen-space handle even if the projected normal is very short.
+    pub(in crate::viewport) fn face_handle_px(&self, anchor: Vec3, axis: Vec3) -> Option<(Vec2, Vec2)> {
+        let root = self.project(anchor)?;
+        let step = self.world_per_px(anchor)? * AXIS_SAMPLE;
+        let along = self.project(anchor + axis * step)? - root;
+        let toward = self.ray_at(self.to_screen(anchor)?).1.dot(axis) < 0.;
+        let dir = screen_axis(along, toward).normalize();
+        Some((root, root + dir * super::feel::SHORT_ARROW * self.handle_scale(anchor)))
     }
 
     /// The depth arrow's reading, axisDragDistance as extrudeTool.ts drags it, so it still slides looking down the

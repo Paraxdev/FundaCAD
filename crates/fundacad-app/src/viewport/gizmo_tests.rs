@@ -614,3 +614,11 @@ fn emboss_depth_points_out_and_engrave_depth_points_in_with_positive_values() {
     f["depth"] = json!("height");
     assert_eq!(kind(&f), None);
 }
+
+#[test]
+fn a_head_on_face_arrow_points_in_the_direction_that_increases_depth() {
+    assert_eq!(follow::screen_axis(Vec2::new(0.1, 0.2), true).normalize(), Vec2::NEG_Y);
+    assert_eq!(follow::screen_axis(Vec2::ZERO, false).normalize(), Vec2::Y);
+    let slanted = Vec2::new(7., -18.);
+    assert_eq!(follow::screen_axis(slanted, true), slanted);
+}

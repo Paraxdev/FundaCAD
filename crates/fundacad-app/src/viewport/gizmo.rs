@@ -969,6 +969,14 @@ impl Viewport {
             .filter(|(h, _)| !driven(*h))
             .filter(|(h, _)| !(copy && matches!(h, Handle::Cube(_))))
             .map(|(h, line)| {
+                // A face press starts this tool mid-gesture. Its tip must still be under the pointer.
+                if matches!(h, Handle::Push(_)) && f.get("type").and_then(Value::as_str) == Some("press-pull") {
+                    let axis = if parts::push_tone(kind, f).0 { -self.gizmo.normal } else { self.gizmo.normal };
+                    let (root, tip) = self.face_handle_px(at, axis)?;
+                    let origin = self.win.bounds.origin;
+                    let offset = Vec2::new(origin.x.as_f32(), origin.y.as_f32());
+                    return Some((*h, vec![root + offset, tip + offset]));
+                }
                 let l = line.iter().map(screen).collect::<Option<Vec<_>>>()?;
                 Some((*h, if matches!(h, Handle::Cube(_)) { parts::hull(&l) } else { l }))
             })
@@ -1052,6 +1060,10 @@ impl Viewport {
             Some(_) => Some(gpui::CursorStyle::ClosedHand),
             None => self.gizmo.hover.map(|_| gpui::CursorStyle::OpenHand),
         }
+    }
+
+    pub(super) fn face_arrow_held(&self) -> bool {
+        self.radial_held() || self.gizmo.drag.as_ref().is_some_and(|d| d.start["type"] == "press-pull")
     }
 
     pub(super) fn gizmo_dragging(&self) -> bool {

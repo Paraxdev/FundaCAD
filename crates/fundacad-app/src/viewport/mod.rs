@@ -2012,7 +2012,7 @@ impl Render for Viewport {
                         && !this.joint_press(e.position, cx)
                         && !this.radial_press(e.position, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)
-                        && !this.area_knob_press(e.position, cx)
+                        && !this.area_knob_press(e, cx)
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
                         this.hole_press(e.position);
@@ -2032,6 +2032,7 @@ impl Render for Viewport {
                     if gpui::last_pointer() == gpui::PointerKind::Eraser {
                         return;
                     }
+                    this.area_grab_end();
                     this.hurry_build();
                     if this.hook_pointer(plugin_view::Pointer::Up, e.position, cx) {
                         return;
@@ -2112,6 +2113,7 @@ impl Render for Viewport {
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
+                    this.area_grab_end();
                     this.hurry_build();
                     if this.nav.as_ref().is_some_and(|d| d.button == MouseButton::Left) {
                         this.nav_release(MouseButton::Left);
@@ -2150,8 +2152,8 @@ impl Render for Viewport {
                     this.right = Default::default();
                     this.area_end(cx);
                 }
-                this.area_grab_resume(e, cx);
-                if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
+                if this.area_grab_resume(e, cx)
+                    || this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.key_aim_move(e, cx)
                     || this.point_pick_move(e, cx)
                     || this.mechanism_move(e, cx)
@@ -2282,6 +2284,26 @@ impl Render for Viewport {
                             }
                         });
                         touch::claim(entity.clone(), hitbox.clone(), window);
+                        // The floating distance field can cover the face during a push.
+                        // Keep following a held arrow as the pointer crosses the field.
+                        if entity.read(cx).face_arrow_held() {
+                            let view = entity.clone();
+                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                                if phase == gpui::DispatchPhase::Capture
+                                    && e.pressed_button == Some(MouseButton::Left)
+                                    && view.read(cx).face_arrow_held()
+                                {
+                                    view.update(cx, |v, cx| {
+                                        if v.radial_held() {
+                                            v.radial_move(e.position, e.modifiers.shift, cx);
+                                        } else {
+                                            v.gizmo_move(e, cx);
+                                        }
+                                    });
+                                    cx.stop_propagation();
+                                }
+                            });
+                        }
                         if entity.read(cx).stress_drag_held() {
                             stress_overlay::capture_drag(entity.clone(), hitbox, window);
                         }

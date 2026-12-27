@@ -200,3 +200,16 @@ fn the_flat_caps_arrow_stands_on_the_c_over_the_pick_and_points_up_the_axis() {
     let r = at.truncate().length();
     assert!(r > WALL.0 && r < WALL.1 && (at.z - (10.0 + push as f32)).abs() < 1e-4, "{at:?} is off the raised cap");
 }
+
+#[test]
+fn the_selected_bore_arrow_matches_the_running_radius_handle_across_the_wall() {
+    let v = Viewport::new();
+    let body = pushed_c_wall(3.);
+    let at = Vec3::new(-WALL.0, 0., 11.5);
+    let idle = v.selected_round(&body, 2, at).unwrap();
+    let active = frame_of(round_of(&body, "new", at.as_dvec3(), 0.).unwrap(), at.as_dvec3(), 0.).unwrap();
+    assert!(!idle.fit.solid_inside);
+    assert_eq!(idle, active);
+    assert!(idle.out.abs_diff_eq(DVec3::NEG_X, 1e-5));
+    assert!(v.selected_round(&body, 0, Vec3::new(-10., 0., 13.)).is_none());
+}

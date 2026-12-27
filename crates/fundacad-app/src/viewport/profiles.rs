@@ -7,7 +7,7 @@ mod tests;
 
 use std::collections::HashMap;
 
-use glam::DVec2;
+use glam::{DVec2, Vec2, Vec3};
 use gpui::*;
 use serde_json::{json, Map, Value};
 
@@ -42,7 +42,7 @@ pub struct Profiles {
     pub(super) hover: Option<(String, [f64; 3])>,
     /// The area Tab lit for the running feature, as the feature, its sketch and stored point.
     pub(super) lit: Option<(String, String, [f64; 3])>,
-    /// A press on the picked areas' arrow, handed to the Extrude arrow once the tool runs.
+    /// Hand off the initial press to the running tool on the first drag event.
     grab: Option<Point<Pixels>>,
     /// Bumped by each build, so the model's cut lines under a sketch are asked again.
     built: u64,
@@ -52,7 +52,7 @@ pub struct Profiles {
     asking: std::collections::HashSet<String>,
 }
 
-/// A press on the picked areas' arrow, the shell starts Extrude on them.
+/// The shell starts Extrude on a sketch region or Press/Pull on a solid face.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProfileExtrude;
 
@@ -111,24 +111,76 @@ fn handle_areas(picks: &[Pick], shown: &[Shown]) -> Option<(glam::DVec3, Vec<[f6
 }
 
 impl Viewport {
-    /// FC1's region nudge: the arrow on the picked sketch areas while nothing runs, at their mean point along the
-    /// first one's plane normal. Picked edges take the handle first.
-    pub(super) fn area_handle(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+    /// Press/Pull starts at the first face pick. A centroid can fall in a hole
+    /// or on the far side of the part.
+    pub(super) fn area_handle(&self) -> Option<(Vec3, Vec3)> {
         if self.tool.is_some() || self.sketch.is_some() || self.push.is_some() || self.blend.is_some() {
             return None;
         }
-        let (n, points) = handle_areas(&self.picking.selection.picks, &self.profiles.shown)?;
+        let picks = self.picking.selection.picks.as_slice();
+        if let [Pick::Face { body, face, point, normal }, rest @ ..] = picks {
+            if !self.ambient_allowed()
+                || self.len_open()
+                || !rest.iter().all(|p| matches!(p, Pick::Face { body: b, .. } if b == body))
+            {
+                return None;
+            }
+            let shown = self.scene.bodies.get(self.scene.body_index(body)?)?;
+            let anchor = Vec3::from(*point);
+            if !anchor.is_finite() {
+                return None;
+            }
+            if let Some(frame) = rest.is_empty().then(|| self.selected_round(shown, *face, anchor)).flatten() {
+                return Some((frame.anchor.as_vec3(), frame.out.as_vec3()));
+            }
+            return Some((anchor, Vec3::from(*normal).try_normalize()?));
+        }
+        // Extrude prioritizes a solid face over a region even in a mixed selection.
+        if picks.iter().any(|pick| matches!(pick, Pick::Face { .. })) {
+            return None;
+        }
+        let (n, points) = handle_areas(picks, &self.profiles.shown)?;
         let sum = points.iter().fold(glam::DVec3::ZERO, |m, q| m + glam::DVec3::from(*q));
         Some(((sum / points.len() as f64).as_vec3(), n.as_vec3()))
     }
 
-    pub(super) fn area_on_knob(&self, position: Point<Pixels>) -> bool {
-        let at = self.local(position);
-        self.area_handle().and_then(|(a, n)| self.handle_reach(a, n, at)).is_some_and(|r| r <= 0.0)
+    pub(super) fn area_arrow(&self) -> Option<(Vec2, Vec2, f32)> {
+        let (anchor, axis) = self.area_handle()?;
+        let (root, tip) = if matches!(self.picking.selection.picks.first(), Some(Pick::Face { .. })) {
+            self.face_handle_px(anchor, axis)?
+        } else {
+            self.handle_px(anchor, axis)?
+        };
+        Some((root, tip, self.handle_scale(anchor)))
     }
 
-    /// A press on the areas' arrow starts Extrude, and a drag from it goes on into the depth.
-    pub(super) fn area_knob_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+    pub(super) fn area_on_knob(&self, position: Point<Pixels>) -> bool {
+        self.area_arrow().is_some_and(|(root, tip, scale)| {
+            let p = self.local(position);
+            // Keep the original pick free for a second tap. A short arrow's tip
+            // can still be inside Android's double-tap radius.
+            if matches!(self.picking.selection.picks.first(), Some(Pick::Face { .. }))
+                && !Self::dragged(position, self.win.bounds.origin + point(px(root.x), px(root.y)))
+            {
+                return false;
+            }
+            super::gizmo::parts::push_reach(root, tip, p, scale) <= 0.
+        })
+    }
+
+    pub(super) fn area_grab_end(&mut self) {
+        self.profiles.grab = None;
+    }
+
+    pub(super) fn area_knob_press(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) -> bool {
+        let position = e.position;
+        // Leave modifier selection to picking.
+        let m = e.modifiers;
+        if matches!(self.picking.selection.picks.first(), Some(Pick::Face { .. }))
+            && (m.shift || m.control || m.platform)
+        {
+            return false;
+        }
         if !self.area_on_knob(position) {
             return false;
         }
@@ -137,13 +189,35 @@ impl Viewport {
         true
     }
 
-    /// The first move after the arrow was pressed hands the press to the running Extrude's arrow.
-    pub(super) fn area_grab_resume(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+    /// Hand off the original press and first movement to the tool we opened.
+    pub(super) fn area_grab_resume(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        if self.profiles.grab.is_none() || e.pressed_button != Some(MouseButton::Left) {
+            return false;
+        }
+        if self.tool.is_some() {
+            self.area_grab_move(e, cx);
+        } else {
+            // Android dispatches the press and first move together. Replay that
+            // move after ProfileExtrude, even for a swipe with no second move.
+            let view = cx.entity();
+            let e = e.clone();
+            cx.defer(move |cx| view.update(cx, |v, cx| v.area_grab_move(&e, cx)));
+        }
+        true
+    }
+
+    fn area_grab_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
         let Some(at) = self.profiles.grab.take() else { return };
-        if e.pressed_button == Some(MouseButton::Left) && self.tool.is_some() {
-            self.gizmo_press(at, &Modifiers::default(), cx);
+        if self.tool.is_none() {
+            return;
+        }
+        if self.radial_press(at, cx) {
+            self.radial_move(e.position, e.modifiers.shift, cx);
+        } else if self.gizmo_press(at, &Modifiers::default(), cx) {
+            self.gizmo_move(e, cx);
         }
     }
+
     fn picking_areas(&self) -> bool {
         self.arm().is_some_and(|a| a.kind == PickKind::Area)
     }
