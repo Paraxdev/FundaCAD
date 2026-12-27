@@ -2,6 +2,7 @@
 //! holds the file's triangles, never sewn, never a boolean operand.
 
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -147,6 +148,91 @@ fn payloads(r: &Rebuild) -> Vec<fundacad_protocol::FullBody> {
             WireBody::Stub(_) => panic!("a full body"),
         })
         .collect()
+}
+
+// A slanted block with a separate grid of triangles on each face.
+fn gridded_block() -> (Vec<[f32; 3]>, Vec<[u32; 3]>) {
+    const N: u32 = 112;
+    let mut vertices = Vec::new();
+    let mut triangles = Vec::new();
+    for axis in 0..3 {
+        for high in [false, true] {
+            let start = vertices.len() as u32;
+            for j in 0..=N {
+                for i in 0..=N {
+                    let mut p = [0.0; 3];
+                    p[axis] = if high { N as f32 } else { 0.0 };
+                    p[(axis + 1) % 3] = i as f32;
+                    p[(axis + 2) % 3] = j as f32;
+                    let [x, y, z] = p;
+                    vertices.push([12.5 + x / 4.0 + y / 8.0, -23.25 + y / 8.0, 41.0 + z / 16.0]);
+                    if i < N && j < N {
+                        let a = start + j * (N + 1) + i;
+                        let b = a + 1;
+                        let c = a + N + 1;
+                        let d = c + 1;
+                        triangles.extend(if high { [[a, b, d], [a, d, c]] } else { [[a, d, b], [a, c, d]] });
+                    }
+                }
+            }
+        }
+    }
+    assert!(triangles.len() as u64 > MAX_IMPORT_TRIANGLES);
+    (vertices, triangles)
+}
+
+#[test]
+fn dense_stl_and_obj_blocks_have_six_editable_faces_and_take_a_fillet() {
+    let (vertices, triangles) = gridded_block();
+    for fmt in ["stl", "obj"] {
+        let path = scratch().join(format!("gridded.{fmt}"));
+        if fmt == "stl" {
+            write_stl(&path, &vertices, &triangles);
+            // Binary and ASCII headers can begin with the same word.
+            std::fs::OpenOptions::new().write(true).open(&path).unwrap().write_all(b"solid").unwrap();
+        } else {
+            write_text(&path, fmt, &vertices, &triangles);
+        }
+        let reply = import_file(&path, fmt).unwrap();
+        assert_eq!(reply["solid"], json!(true), "{fmt}");
+        assert_eq!(reply["faces"], json!(6), "{fmt}");
+        assert!(!reply.contains_key("scan"));
+        let part = json!({"id":"part", "type":"import", "format":fmt, "name":reply["name"], "geom":reply["geom"],
+                          "solid":true});
+        let plain = build(vec![part.clone()]);
+        assert!(plain.errors.is_empty(), "{:?}", plain.errors);
+        assert_eq!(plain.bodies.len(), 1);
+        assert!(!plain.bodies[0].scan);
+        let volume = fundacad_geom::kernel::volume(&plain.bodies[0].shape);
+        assert!((volume - 28.0 * 14.0 * 7.0).abs() < 1e-5, "{volume}");
+        let fillet = json!({"id":"round", "type":"fillet", "radius":0.4,
+                            "edges":{"kind":"edge","by":"all","body":"body1"}});
+        let rounded = build(vec![part, fillet]);
+        assert!(rounded.errors.is_empty(), "{:?}", rounded.errors);
+        assert_eq!(rounded.bodies.len(), 1);
+        let reduced = fundacad_geom::kernel::volume(&rounded.bodies[0].shape);
+        assert!((0.95 * volume..volume).contains(&reduced), "{reduced}");
+    }
+}
+
+#[test]
+fn a_dense_part_with_an_open_edge_or_an_extra_face_keeps_the_original_scan() {
+    let (vertices, mut triangles) = gridded_block();
+    let original = triangles.pop().unwrap();
+    for name in ["open", "extra"] {
+        if name == "extra" {
+            triangles.extend([original, original]);
+        }
+        let path = scratch().join(format!("{name}.stl"));
+        write_stl(&path, &vertices, &triangles);
+        let reply = import_file(&path, "stl").unwrap();
+        assert_eq!(reply["scan"], json!(true), "{name}");
+        assert_eq!(reply["solid"], json!(false), "{name}");
+        assert_eq!(reply["triangles"], json!(triangles.len()));
+        let r = build(vec![scan_feature(&reply)]);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(payloads(&r)[0].indices.len(), triangles.len() * 3);
+    }
 }
 
 #[test]
