@@ -8,7 +8,7 @@
   "analysis.draft.on": "Überhang: Rot = ohne Stütze unter {threshold, number}° zur Waagerechten (Druckrichtung {dir})",
   "analysis.zebra.needBody": "Zebra: Erstellen oder importieren Sie zuerst einen Körper",
   "analysis.zebra.toggled": "{on, select, yes {Zebrastreifen eingeschaltet (Flächenstetigkeit)} other {Zebra ausgeschaltet}}",
-  "android.startupError": "Das Hauptfenster ließ sich nicht öffnen. Prüfen Sie die Grafikeinstellungen des Emulators oder senden Sie das FundaCAD-Protokoll.",
+  "android.startupError": "Das Hauptfenster ließ sich nicht öffnen. Öffnen Sie FundaCAD-Protokoll, um einen Diagnosebericht zu senden.",
   "announce.join": "{before}. {after}",
   "announce.mode": "{mode, select, sketch {Skizzenmodus} other {Volumenmodus}}",
   "announce.workspace": "Arbeitsbereich {name}",
