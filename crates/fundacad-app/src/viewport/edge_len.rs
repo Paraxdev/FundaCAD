@@ -203,7 +203,7 @@ impl Viewport {
     }
 
     pub(super) fn len_status(&self) -> Option<String> {
-        if !self.len_free() || self.push.is_some() {
+        if !self.len_free() || self.push.is_some() || crate::ui::touch_prompt() {
             return None;
         }
         match self.edge_len.open.as_ref().filter(|o| self.len_kept(o)).map(|o| &o.target) {

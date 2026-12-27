@@ -56,6 +56,11 @@ pub(crate) struct ForFingers;
 #[cfg(test)]
 impl gpui::Global for ForFingers {}
 
+/// Whether a tool should describe taps and drags.
+pub fn touch_prompt() -> bool {
+    cfg!(target_os = "android") || matches!(gpui::last_pointer(), gpui::PointerKind::Touch | gpui::PointerKind::Pen)
+}
+
 /// Whether what is pressed must be big enough for a finger.
 pub fn for_fingers(cx: &gpui::App) -> bool {
     #[cfg(test)]

@@ -51,6 +51,21 @@ fn the_prompt_is_fc1s_line_with_the_count_the_field_and_an_off_round_profile() {
 }
 
 #[test]
+fn touch_prompt_for_both_blends_guides_picking_then_sizing() {
+    let arm = Target { field: "edges", kind: PickKind::Edge, many: true };
+    gpui::note_pointer(gpui::PointerKind::Pen);
+    let prompts = ["fillet", "chamfer"].map(|kind| {
+        let f = json!({"type": kind});
+        (pick_prompt(&f, &arm), value_prompt(&f, false))
+    });
+    gpui::note_pointer(gpui::PointerKind::Mouse);
+    for (pick, size) in prompts {
+        assert_eq!(pick.as_deref(), Some("Tap an edge"));
+        assert_eq!(size.as_deref(), Some("Drag the arrow · Tap the value to edit"));
+    }
+}
+
+#[test]
 fn a_scrub_moves_the_profile_across_its_range_in_260_pixels_shift_four_times_finer() {
     assert_eq!(fraction_from(0.0), 0.5);
     assert_eq!(fraction_from(-1.0), 0.0);

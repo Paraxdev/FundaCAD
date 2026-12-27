@@ -370,6 +370,7 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
         ("shell", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "shell"),
         ("offsetFace", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "offsetFace"),
         ("thicken", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "thicken"),
+        ("fillet" | "chamfer", PickKind::Edge) if crate::ui::touch_prompt() => i18n::t("tool.fillet.tapEdge"),
         ("fillet" | "chamfer", PickKind::Edge) => i18n::t("tool.fillet.pickEdgeEsc"),
         ("datumPlane", _) if f.get("offset").and_then(Value::as_f64).is_some_and(|o| o != 0.0) => {
             i18n::t("tool.datum.offsetFrom")
@@ -484,6 +485,7 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
             ];
             i18n::t_with("tool.pattern.promptCircular", &args)
         }
+        "fillet" | "chamfer" if crate::ui::touch_prompt() => i18n::t("tool.fillet.tapValue"),
         kind @ ("fillet" | "chamfer") => {
             let profile = blend::prompt_profile(f);
             let args: [(&str, i18n::Arg); 7] = [

@@ -1186,7 +1186,13 @@ impl Viewport {
                 false => format!("{} {}", b.kind.label(), ed::fmt_length(b.value())),
             });
         }
-        self.blend_target().map(|_| "drag the handle: one way fillets, the other chamfers".into())
+        self.blend_target().map(|_| {
+            if crate::ui::touch_prompt() {
+                crate::i18n::t("viewport.edgeLen.tapArrow")
+            } else {
+                "drag the handle: one way fillets, the other chamfers".into()
+            }
+        })
     }
 
     /// The handle's arrow and knob, over the model.

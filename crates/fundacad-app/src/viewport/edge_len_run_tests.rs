@@ -128,6 +128,10 @@ fn five_and_enter_makes_an_edge_of_a_box_five_long(app: &mut TestAppContext) {
     assert!((b.click_edge(long) - 30.0).abs() < 1e-3);
     let hint = b.act(|v, _| v.prompt()).unwrap_or_default();
     assert!(hint.contains("type a number to set its size"), "{hint}");
+    gpui::note_pointer(gpui::PointerKind::Touch);
+    let touch_prompt = b.act(|v, _| (v.len_status(), v.blend_status()));
+    gpui::note_pointer(gpui::PointerKind::Mouse);
+    assert_eq!(touch_prompt, (None, Some("Tap or drag the arrow".into())));
     b.keys("5");
     let r = b.act(|v, _| v.len_readout()).expect("a box");
     assert_eq!((r.text.as_str(), r.held), ("5|", true));

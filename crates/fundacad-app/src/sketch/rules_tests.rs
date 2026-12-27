@@ -108,6 +108,23 @@ fn every_tool_has_fundacad_1_prompt() {
     assert_eq!(Tool::Select.prompt(), "Line (L) · Rectangle (R) · Circle (C) · Arc (A) · Trim (T)");
 }
 
+#[test]
+fn touch_prompt_for_sketch_tools_describes_gestures() {
+    gpui::note_pointer(gpui::PointerKind::Touch);
+    let touch = [Tool::Select, Tool::Rectangle, Tool::Line, Tool::Circle].map(Tool::prompt);
+    gpui::note_pointer(gpui::PointerKind::Mouse);
+    assert_eq!(
+        touch,
+        [
+            "Choose a tool or tap a shape",
+            "Drag between corners · Tap a size to edit",
+            "Tap points or drag · Tap a size to edit",
+            "Drag from the center · Tap a size to edit",
+        ]
+    );
+    assert_eq!(Tool::Rectangle.prompt(), "Click two corners · W Tab H · Enter · Esc");
+}
+
 fn with_projected(e: &mut Editor, id: &str, curve: serde_json::Value) {
     let source = json!({"kind": "edge", "body": "b1", "sel": {"kind": "edge", "by": "nearest", "point": [0, 30, 0]}});
     e.entities.push(json!({"id": id, "type": "projected", "source": source, "curve": curve}));

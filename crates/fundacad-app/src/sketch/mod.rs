@@ -186,7 +186,12 @@ impl Tool {
 
     /// FundaCAD 1's prompt for what the tool wants next, actionTables.ts SKETCH_PROMPTS.
     pub fn prompt(self) -> String {
-        crate::i18n::t(&format!("sketch.hint.{}", self.hint()))
+        let hint = self.hint();
+        let group = match self {
+            Tool::Select | Tool::Line | Tool::Rectangle | Tool::Circle if crate::ui::touch_prompt() => "sketch.touch",
+            _ => "sketch.hint",
+        };
+        crate::i18n::t(&format!("{group}.{hint}"))
     }
 
     pub fn label(self) -> String {
