@@ -182,15 +182,29 @@ fn thicken_face(face: &Shape, depth: f64) -> FResult<Shape> {
     Ok(out)
 }
 
+/// A nearest-point selector must never be resolved against a different body's shape.
+pub(super) fn face_owner(
+    ctx: &Ctx,
+    body: Option<&str>,
+    faces: Option<&OneOrMany<Selector>>,
+    label: &str,
+) -> FResult<usize> {
+    let mut owner = body.filter(|b| !b.is_empty());
+    for id in faces.into_iter().flat_map(|f| f.as_slice()).filter_map(Selector::body).filter(|b| !b.is_empty()) {
+        if owner.is_some_and(|b| b != id) {
+            return Err(Fail::msg(format!("{label}: select faces of one body")));
+        }
+        owner = Some(id);
+    }
+    let index = match owner {
+        Some(id) => ctx.find_body(id).ok_or_else(|| Fail::msg(format!("{label}: the target body no longer exists")))?,
+        None => ctx.require_active(label)?,
+    };
+    ctx.editable(index, label)
+}
+
 pub fn thicken(ctx: &mut Ctx, f: &Thicken) -> FResult {
-    let act = match f.body.as_deref().filter(|b| !b.is_empty()) {
-        Some(id) => ctx.find_body(id),
-        None => Some(ctx.require_active("Thicken")?),
-    };
-    let Some(act) = act else {
-        return Err(Fail::msg("Thicken: the target body no longer exists"));
-    };
-    ctx.editable(act, "Thicken")?;
+    let act = face_owner(ctx, f.body.as_deref(), f.faces.as_ref(), "Thicken")?;
     let part = ctx.bodies[act].shape().clone();
     let faces = match f.faces.as_ref().filter(|s| !s.as_slice().is_empty()) {
         Some(sel) => resolve_field(ctx, &f.id, &part, sel)?,

@@ -855,14 +855,7 @@ fn broke_through(before: &Shape, after: &Shape, pushed: &Shape) -> bool {
 }
 
 pub fn offset_face(ctx: &mut Ctx, f: &OffsetFace) -> FResult {
-    let act = match f.body.as_deref().filter(|b| !b.is_empty()) {
-        Some(id) => ctx.find_body(id),
-        None => Some(ctx.require_active("Offset face")?),
-    };
-    let Some(act) = act else {
-        return Err(Fail::msg("Offset face: the target body no longer exists"));
-    };
-    ctx.editable(act, "Offset face")?;
+    let act = super::solid_ops::face_owner(ctx, f.body.as_deref(), Some(&f.faces), "Offset face")?;
     let part = ctx.bodies[act].shape().clone();
     let faces = resolve_field(ctx, &f.id, &part, &f.faces)?;
     if faces.is_empty() {
