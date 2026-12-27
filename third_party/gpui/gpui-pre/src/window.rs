@@ -3363,6 +3363,9 @@ impl Window {
     /// Call from a user gesture on platforms that require one. The platform may
     /// decline the request; this does not change focus or the layout viewport.
     pub fn request_virtual_keyboard(&self) {
+        if crate::virtual_keyboard_held() {
+            return;
+        }
         self.platform_window.show_soft_keyboard();
     }
 

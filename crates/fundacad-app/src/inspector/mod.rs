@@ -1,7 +1,9 @@
 //! The rows of one feature, FeatureProperties.vue's model: what the build said of it, what it is applied to, its
 //! choices, switches and numbers, and the document edit behind each. A sketch's numbers are its dimensions, file rows come only from plugins.
 
+mod bare_lengths;
 mod build_rows;
+pub(crate) mod expr;
 pub(crate) mod fields;
 mod hole;
 pub(crate) mod options;
@@ -13,7 +15,7 @@ use serde_json::{Map, Value};
 pub use fields::{num_fields, value_problem, Kind, Rule};
 pub use hole::diameter as hole_diameter;
 pub use options::{Choice, ChoiceField, Opt, ToggleField};
-pub use parse::{parse, parse_in};
+pub use parse::{parse, parse_in, parse_with};
 pub use targets::{TargetField, TargetKind};
 
 use crate::document::Target;

@@ -10,11 +10,9 @@ mod tests;
 mod shell_tests;
 
 use fundacad_client::Doc;
-use fundacad_core::params::{eval_node, parse_expr, refs_of, Expr};
 use glam::{Vec2, Vec3};
 use gpui::*;
 
-use super::bare_lengths;
 use super::drag_chip::DragChip;
 use super::edge_ends::{self, Circle, Found, Why};
 use super::edge_follow::Drift;
@@ -25,7 +23,8 @@ use super::section_tool::Readout;
 use super::{edges, Viewport};
 use crate::i18n::{self, tr};
 use crate::inspect::spell_to;
-use crate::inspector::{parse_in, Kind};
+use crate::inspector::expr::Known;
+use crate::inspector::{parse_with, Kind};
 use crate::plastic::{Driver, Grip, Motion};
 use crate::prefs::units;
 use crate::selection::Pick;
@@ -118,35 +117,11 @@ fn typable(c: char, begun: bool) -> bool {
     c.is_ascii_digit() || ".,=".contains(c) || (begun && (c.is_alphanumeric() || " _+-*/^()'\"°".contains(c)))
 }
 
-/// The number in `typed`, in mm or degrees. Arithmetic and parameter names work too, with or without a leading "=".
+/// The number in `typed`, in mm or degrees, with or without a leading "=".
 fn value_of(typed: &str, kind: Kind, doc: Option<&Doc>) -> Result<f64, String> {
     let text = typed.trim().trim_start_matches('=').trim();
     let bare = if kind == Kind::Length { units::current().to_mm(1.) } else { 1. };
-    let why = match parse_in(kind, text, bare) {
-        Ok(v) => return finite(v),
-        Err(why) => why,
-    };
-    let Ok(plain) = i18n::read_typed(text, i18n::decimal_mark()) else { return Err(why) };
-    let params = doc.map(crate::sketch::solve::params).unwrap_or_default();
-    let named: Vec<(&str, f64)> = params.iter().map(|(k, v)| (k.as_str(), *v)).collect();
-    let mut parsed = parse_expr(&plain).map_err(|_| why.clone())?;
-    if kind == Kind::Length {
-        let unit = |name: &str| doc?.get("paramDefs")?.get(name)?.get("unit")?.as_str();
-        let dim = |name: &str| match unit(name) {
-            _ if !params.contains_key(name) => bare_lengths::PLAIN,
-            None | Some("mm") => bare_lengths::LENGTH,
-            Some("deg") => bare_lengths::ANGLE,
-            Some(_) => bare_lengths::PLAIN,
-        };
-        let value = |e: &Expr| eval_node(e, &named[..]).ok();
-        // A parameter without a definition may be a count or an angle, in mm nothing depends on which.
-        let loose = bare == 1. && refs_of(&parsed).iter().any(|n| params.contains_key(n) && unit(n).is_none());
-        if !loose {
-            let whole = bare_lengths::Reader { bare, dim: &dim, value: &value }.in_mm(parsed);
-            parsed = whole.ok_or_else(|| i18n::t("viewport.edgeLen.notLength"))?;
-        }
-    }
-    eval_node(&parsed, &named[..]).map_err(|_| why).and_then(finite)
+    parse_with(kind, text, bare, &Known::of(doc)).and_then(finite)
 }
 
 fn finite(v: f64) -> Result<f64, String> {

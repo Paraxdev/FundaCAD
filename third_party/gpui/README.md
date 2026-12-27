@@ -12,6 +12,7 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre | src/scene.rs | `Shadow` carries `caster_bounds`, the element that casts the shadow |
 | gpui-pre | src/scene.rs, src/window.rs, src/style.rs, src/styled.rs | `CornerShape` (`Auto`, `Squircle`): `Style::corner_shape`, set by `Styled::squircle()`, goes through `Window::paint_shaped_quad` (`PaintQuad` is unchanged, gpui-base builds it) to `Quad` in the second byte of the border style word (`BorderStyle` is a byte now, `Quad` keeps its size) and to `Shadow` in its last word; `paint_drop_shadows` and `paint_inset_shadows` take it |
 | gpui-pre | src/app.rs, src/window.rs | `KeystrokeEvent::is_held` tells keystroke interceptors that a held key repeats |
+| gpui-pre | src/pointer.rs, src/gpui.rs, src/window.rs | new: `last_pointer` tells a mouse press from a finger's or a pen's, and `hold_virtual_keyboard` keeps the virtual keyboard shut while the app shows keys of its own |
 | gpui-pre | src/debug_overlay.rs | its quads carry `CornerShape::Auto` |
 | gpui-pre | src/app.rs, src/platform.rs | `App::on_quit_request` and `App::cancel_quit`: the app is asked before macOS ends it and may answer later |
 | gpui-pre | src/app/test_context.rs, src/platform/test/platform.rs | `simulate_quit_request` and `quit_answer` test the same |
@@ -39,6 +40,7 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre-windows | src/win_renderer.rs | new: windows draw through gpui-pre-wgpu, `FUNDA_GPUI_RENDERER=dx` keeps DirectX 11 |
 | gpui-pre-windows | src/window.rs | uses `WinRenderer`; no `WS_EX_NOREDIRECTIONBITMAP` with wgpu, since Vulkan and GL cannot present without it |
 | gpui-pre-windows | src/window.rs | a normal window opened with `focus: false` goes to the bottom of the z-order before it is shown, so it never covers the active window |
+| gpui-pre-windows | src/events.rs | a press says whether a mouse, a finger or a pen made it |
 | gpui-pre-windows | src/gpui_windows.rs | wires `win_renderer` in |
 | gpui-pre-windows | src/shaders.hlsl | drop shadows are clipped to outside the casting element, as in CSS; the dashed border check reads only the border style word's low byte |
 

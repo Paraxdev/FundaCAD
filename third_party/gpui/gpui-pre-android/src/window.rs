@@ -199,6 +199,9 @@ impl WindowShared {
         let Some(pointer) = event.pointers().next() else { return };
         let at = self.place(pointer.x(), pointer.y());
         self.pointer.set(at);
+        if event.action() == MotionAction::Down {
+            gpui::note_pointer(gpui::PointerKind::Mouse);
+        }
         let events = {
             let mut mouse = self.mouse.borrow_mut();
             match event.action() {
@@ -228,6 +231,8 @@ impl WindowShared {
         let place = |p: &android_activity::input::Pointer<'_>| (p.pointer_id() as u64, self.place(p.x(), p.y()));
         match event.action() {
             MotionAction::Down | MotionAction::PointerDown => {
+                let pen = own.as_ref().is_some_and(|p| matches!(p.tool_type(), ToolType::Stylus | ToolType::Eraser));
+                gpui::note_pointer(if pen { gpui::PointerKind::Pen } else { gpui::PointerKind::Touch });
                 if let Some((id, at)) = own.as_ref().map(place) {
                     self.pointer.set(at);
                     fingers.down(id, at, now, send);
@@ -308,7 +313,7 @@ impl WindowShared {
     }
 
     pub(crate) fn sync_keyboard(&self) {
-        let field = self.input_handler.with(|_| ()).is_some();
+        let field = self.input_handler.with(|_| ()).is_some() && !gpui::virtual_keyboard_held();
         if let Some(shown) = self.keyboard.borrow_mut().sync(field, self.covered.get() != 0) {
             java::show_keyboard(&self.app, shown);
         }

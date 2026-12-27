@@ -7,7 +7,6 @@ mod area;
 mod area_escape_tests;
 mod area_lights;
 mod axis_handles;
-mod bare_lengths;
 mod blend;
 mod blend_chain;
 mod blend_faces;

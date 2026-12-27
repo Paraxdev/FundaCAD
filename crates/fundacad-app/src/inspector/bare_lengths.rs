@@ -54,6 +54,11 @@ impl Reader<'_> {
         }
     }
 
+    /// Whether `e` is a plain number, or with `angle` also an angle.
+    pub fn comes_to(&self, e: Expr, angle: bool) -> bool {
+        self.read(e).is_some_and(|(_, d)| d.near(PLAIN) || (angle && d.near(ANGLE)))
+    }
+
     /// The plain number `e` as one of `dim` in the unit shown.
     fn scaled(&self, e: Expr, dim: Dim) -> Expr {
         let by = self.bare.powf(dim.length);
