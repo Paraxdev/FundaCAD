@@ -4,6 +4,7 @@
 use glam::{DVec2, Vec3};
 use serde_json::{json, Map, Value};
 
+use super::snap::{Cand, Kind, Name};
 use super::Plane;
 
 #[cfg(test)]
@@ -75,7 +76,7 @@ pub fn plane_edges<'a>(
             if line.len() < 2 || (b.mesh && line.len() <= 2) {
                 continue;
             }
-            if line.iter().any(|q| (q.as_dvec3() - plane.origin).dot(plane.n).abs() > tol) {
+            if line.iter().any(|q| !q.is_finite() || (q.as_dvec3() - plane.origin).dot(plane.n).abs() > tol) {
                 continue;
             }
             let Some(probe) = probe_point(line) else { continue };
@@ -118,6 +119,81 @@ pub fn pick_plane_edge(edges: &[PlaneEdge], p: DVec2, tol: f64) -> Option<usize>
 
 fn is_closed(poly: &[DVec2], tol: f64) -> bool {
     poly.len() > 2 && poly[0].distance(poly[poly.len() - 1]) <= tol
+}
+
+/// A curved edge's midpoint is halfway along the sampled path.
+fn edge_midpoint(poly: &[DVec2]) -> Option<DVec2> {
+    let mut left = poly.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>() * 0.5;
+    for w in poly.windows(2) {
+        let length = w[0].distance(w[1]);
+        if length > 0.0 && left <= length {
+            return Some(w[0].lerp(w[1], left / length));
+        }
+        left -= length;
+    }
+    None
+}
+
+/// An area centroid stays put when one side has many more samples than another.
+fn loop_center(poly: &[DVec2]) -> Option<DVec2> {
+    let origin = *poly.first()?;
+    let (mut lo, mut hi) = (origin, origin);
+    let mut twice_area = 0.0;
+    let mut moment = DVec2::ZERO;
+    for pair in poly.windows(2) {
+        lo = lo.min(pair[1]);
+        hi = hi.max(pair[1]);
+        let (a, b) = (pair[0] - origin, pair[1] - origin);
+        let weight = a.perp_dot(b);
+        twice_area += weight;
+        moment += (a + b) * weight;
+    }
+    let size = hi - lo;
+    if twice_area.abs() <= 2e-6 * size.x * size.y {
+        return None;
+    }
+    let center = origin + moment / (3.0 * twice_area);
+    center.is_finite().then_some(center)
+}
+
+/// The model's anchors rank below drawn geometry and above projected curve samples.
+/// Plane edges arrive grouped by body, so touching bodies keep their own loops.
+pub fn face_anchors(edges: &[PlaneEdge]) -> Vec<Cand> {
+    let mut anchors = Vec::new();
+    let mut corners = std::collections::HashSet::new();
+    let mut add = |p, kind, priority, label| {
+        anchors.push(Cand { p, kind, priority, label: Some(label), ..Default::default() });
+    };
+    for body in edges.chunk_by(|a, b| a.body == b.body) {
+        let mut paths = Vec::new();
+        for edge in body {
+            let poly = &edge.poly;
+            if poly.len() < 2 {
+                continue;
+            }
+            if is_closed(poly, EDGE_JOIN_TOL) {
+                // A whole circle or closed spline has a seam where sampling starts.
+                if let Some(p) = loop_center(poly) {
+                    add(p, Kind::Center, 70, Name::FaceCenter);
+                }
+                continue;
+            }
+            let Some(mid) = edge_midpoint(poly) else { continue };
+            for p in [poly[0], poly[poly.len() - 1]] {
+                if corners.insert(fundacad_sketch::geom::coinc_key(p.x, p.y)) {
+                    add(p, Kind::Endpoint, 76, Name::FaceCorner);
+                }
+            }
+            add(mid, Kind::Midpoint, 72, Name::EdgeMidpoint);
+            paths.push(poly.clone());
+        }
+        for ring in super::regions::path_loops(&paths) {
+            if let Some(p) = loop_center(&ring) {
+                add(p, Kind::Center, 70, Name::FaceCenter);
+            }
+        }
+    }
+    anchors
 }
 
 /// `index` first. A closed edge is its own chain, and a vertex shared by three or more edges answers with the clicked

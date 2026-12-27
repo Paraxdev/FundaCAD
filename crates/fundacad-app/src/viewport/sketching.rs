@@ -1756,6 +1756,13 @@ impl Viewport {
         for x in &e.plane_edges {
             line(&x.poly, &plane, 1.5, rgb_a(accent, OUTLINE_ALPHA), false, window);
         }
+        for anchor in &e.face_anchors {
+            if let Some(c) = self.to_screen(plane.to_3d(anchor.p).as_vec3()) {
+                for arm in [size(px(7.), px(1.)), size(px(1.), px(7.))] {
+                    window.paint_quad(gpui::fill(Bounds::centered_at(c, arm), rgb_a(accent, 0.6)));
+                }
+            }
+        }
         for x in e.edge_hot.iter().filter_map(|&k| e.plane_edges.get(k)) {
             line(&x.poly, &plane, 3.0, rgb(PROJECT_HOVER).into(), false, window);
         }

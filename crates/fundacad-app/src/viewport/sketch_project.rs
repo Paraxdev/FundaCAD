@@ -258,6 +258,7 @@ impl Viewport {
         });
         let found = plane_edges::plane_edges(bodies, &e.plane, (self.radius * 2.0) as f64);
         if let Some(e) = self.sketch.as_mut() {
+            e.face_anchors = plane_edges::face_anchors(&found);
             e.plane_edges = found;
             e.edge_hot.clear();
             e.edges_key = Some(key);

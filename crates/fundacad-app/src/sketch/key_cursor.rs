@@ -156,7 +156,9 @@ impl Editor {
     }
 
     fn key_cands(&self) -> Vec<Cand> {
-        snap::candidates(&self.solved.entities, &self.plane)
+        let mut cands = snap::candidates(&self.solved.entities, &self.plane);
+        cands.extend_from_slice(&self.face_anchors);
+        cands
     }
 
     /// The grid spacing on screen at the last hover, which the drawn grid and the snap lattice share.
