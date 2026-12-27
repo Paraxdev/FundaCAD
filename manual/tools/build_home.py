@@ -25,14 +25,10 @@ HOME = MANUAL / "home"
 REPO_URL = "https://github.com/Paraxdev/fundacad"
 DISCORD_URL = "https://discord.gg/Hu86UjRwMD"
 DOCS = "beta/"
-SIGNING_CREDIT = ('Free code signing provided by <a href="https://about.signpath.io/">SignPath.io</a>, '
-                  'certificate by <a href="https://signpath.org/">SignPath Foundation</a>')
-SIGNING_STATE = ("Note: this policy is published ahead of time. FundaCAD has not been accepted by SignPath Foundation "
-                 "yet, so current builds are not signed.")
 FC2_TAG = "v2-experimental"
 FC1_TAG = "v1.0.739"
 POST_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})-([a-z0-9-]+)\.md$")
-PAGES = ("", "download/", "news/", "code-signing/", "privacy/")
+PAGES = ("", "download/", "news/", "privacy/")
 
 
 @dataclass
@@ -177,7 +173,7 @@ def layout(*, root: str, title: str, description: str, current: str, body: str, 
 <div class="fc-footer-brand">
 <p class="fc-footer-name">{MARK}<span>FundaCAD</span></p>
 <p>FundaCAD is free software under the <a href="{REPO_URL}/blob/main/LICENSE">AGPL 3.0</a>.</p>
-<p class="fc-footer-links"><a href="{REPO_URL}">GitHub</a> <a href="{DISCORD_URL}">Discord</a> <a href="{root}news/feed.xml">News feed</a> <a href="{root}{DOCS}">Docs</a> <a href="{root}code-signing/">Code signing policy</a> <a href="{root}privacy/">Privacy policy</a></p>
+<p class="fc-footer-links"><a href="{REPO_URL}">GitHub</a> <a href="{DISCORD_URL}">Discord</a> <a href="{root}news/feed.xml">News feed</a> <a href="{root}{DOCS}">Docs</a> <a href="{root}privacy/">Privacy policy</a></p>
 </div>
 </footer>
 </body>
@@ -309,12 +305,7 @@ def download_page() -> str:
 <p class="fc-release-status">The files are on the <a href="{fc2}">v2-experimental release</a>.</p>
 </div>
 </details>
-<div class="fc-prose fc-rise" style="--i:5">
-<h2>Code signing policy</h2>
-<p><strong>{SIGNING_STATE}</strong></p>
-<p>{SIGNING_CREDIT}. <a href="../code-signing/">Who reviews and approves releases</a>, <a href="../privacy/">privacy policy</a>.</p>
-</div>
-<p class="fc-more fc-rise" style="--i:6"><a href="../{DOCS}start/install/">How to install</a><a href="{releases}">All releases</a></p>
+<p class="fc-more fc-rise" style="--i:5"><a href="../{DOCS}start/install/">How to install</a><a href="{releases}">All releases</a></p>
 </section>"""
 
 
@@ -323,23 +314,6 @@ def text_page(title: str, prose: str) -> str:
 <div class="fc-head fc-rise" style="--i:0"><h1>{title}</h1>{dim()}</div>
 <div class="fc-prose fc-rise" style="--i:1">{prose}</div>
 </section>"""
-
-
-def code_signing_page() -> str:
-    owner = '<a href="https://github.com/Paraxdev">Paraxdev</a>'
-    return text_page("Code signing policy", f"""
-<p><strong>{SIGNING_STATE}</strong></p>
-<p>{SIGNING_CREDIT}.</p>
-<p>Signed files are built by GitHub Actions from the source and build scripts in the <a href="{REPO_URL}">FundaCAD repository</a>. Every release is approved by hand before it is signed.</p>
-<h2>Team</h2>
-<ol>
-<li>Committers: {owner}</li>
-<li>Reviewers, who check every change from anyone else: {owner}</li>
-<li>Approvers, who approve each signing request: {owner}</li>
-</ol>
-<h2>Privacy</h2>
-<p>What FundaCAD sends over the network, and how to turn it off, is in the <a href="../privacy/">privacy policy</a>.</p>
-""")
 
 
 def privacy_page() -> str:
@@ -421,7 +395,6 @@ def build(out: Path, site: str) -> list[str]:
         "": ("FundaCAD: free, open source CAD for 3D printing", meta, "", landing(posts)),
         "download/": ("Download FundaCAD", "Download FundaCAD for Windows, macOS and Linux: the new FundaCAD 2, or FundaCAD 1, the stable release.", "Download", download_page()),
         "news/": ("FundaCAD news", "News about FundaCAD.", "News", news_page(posts)),
-        "code-signing/": ("Code signing policy | FundaCAD", "Who builds, reviews and signs FundaCAD releases.", "", code_signing_page()),
         "privacy/": ("Privacy policy | FundaCAD", "What FundaCAD and fundacad.dev send over the network.", "", privacy_page()),
     }
     for p in posts:
