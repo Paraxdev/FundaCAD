@@ -1095,10 +1095,12 @@ dependencies = [
  "fundacad-engine",
  "fundacad-format",
  "fundacad-geom",
+ "fundacad-mcp",
  "fundacad-protocol",
  "libc",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "zip",
 ]
 
