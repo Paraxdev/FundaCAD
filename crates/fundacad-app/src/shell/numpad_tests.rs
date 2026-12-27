@@ -103,3 +103,33 @@ fn a_mixed_inch_length_is_one_edit_and_an_exact_value() {
         set_mode(0, cx);
     });
 }
+
+#[test]
+fn sign_preserves_simple_and_mixed_inch_lengths_before_and_after_a_fraction_pick() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    cx.update(|w, cx| {
+        set_mode(1, cx);
+        keyed("77|", "mm", point(px(153.), px(92.)), w, cx);
+        let target = TARGET.with_borrow(Clone::clone).unwrap();
+        let field = target.input.upgrade().unwrap();
+        let mut enter = |keys: &[&str], expected: &str, mm: f64| {
+            for k in keys {
+                apply(k, &target, 0.5, w, cx);
+            }
+            let raw = field.read(cx).value().to_string();
+            assert_eq!(raw, expected);
+            let length = inspector::parse_in(Kind::Length, &raw, 1.).unwrap();
+            assert!((length - mm).abs() < 1e-10, "{raw} gave {length} mm");
+        };
+        enter(&["½", "/2", "in", "±"], "-1/2in", -12.7);
+        enter(&["±"], "1/2in", 12.7);
+        enter(&["C", "2", "½", "mixed", "larger", "larger", "/8", "in", "±"], "-2 3/8in", -60.325);
+        enter(&["±"], "2 3/8in", 60.325);
+        enter(&["C", "3", "±", "½", "mixed", "/4", "in"], "-3 1/4in", -82.55);
+        enter(&["C", "2", "+", "3", "±"], "-(2+3)", -5.);
+        enter(&["±"], "2+3", 5.);
+        close();
+        set_mode(0, cx);
+    });
+}

@@ -91,6 +91,12 @@ fn number(t: &str) -> Option<f64> {
     plain(t).or_else(|| fraction(t))
 }
 
+/// A single length may carry its own sign. A mixed fraction loses its meaning inside parentheses.
+pub(crate) fn length_literal(text: &str) -> bool {
+    let t = text.trim();
+    number(t).is_some() || split_unit(t).is_some_and(|(rest, u)| u.kind == Kind::Length && number(rest).is_some())
+}
+
 /// The value in millimetres or degrees, or why the text is no value of this kind.
 pub fn parse(kind: Kind, raw: &str) -> Result<f64, String> {
     parse_in(kind, raw, 1.)

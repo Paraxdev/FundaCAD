@@ -320,7 +320,13 @@ fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut Ap
                 }
                 "±" => {
                     range = 0..raw.len();
-                    if let Some(body) = raw.strip_prefix("-(").and_then(|v| v.strip_suffix(')')) {
+                    if target.kind == Kind::Length && inspector::parse::length_literal(&raw) {
+                        let value = raw.trim();
+                        match value.strip_prefix('-') {
+                            Some(body) => body.trim_start().into(),
+                            None => format!("-{}", value.strip_prefix('+').unwrap_or(value)),
+                        }
+                    } else if let Some(body) = raw.strip_prefix("-(").and_then(|v| v.strip_suffix(')')) {
                         body.into()
                     } else {
                         format!("-({raw})")
