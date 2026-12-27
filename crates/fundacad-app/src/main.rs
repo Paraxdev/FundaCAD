@@ -154,13 +154,25 @@ fn app() {
                     .expect("open the kit gallery");
             return shot::arm(window, cx);
         }
-        let (main_window, _) = gpui_kit::open_window(options, cx, move |window, cx| {
+        let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             prefs::apply_size(window, cx);
             window.on_next_frame(|_, _| safe_mode::mounted());
             let viewport = cx.new(|_| viewport::Viewport::new());
             cx.new(|cx| shell::Shell::new(viewport, doc, window, cx))
-        })
-        .expect("open the main window");
+        });
+        #[cfg(not(target_os = "android"))]
+        let (main_window, _) = opened.expect("open the main window");
+        #[cfg(target_os = "android")]
+        let (main_window, _) = match opened {
+            Ok(window) => window,
+            Err(error) => {
+                log::error!("open the main window: {error:#}");
+                if !gpui_android::show_startup_error(&i18n::t("android.startupError"), &i18n::t("common.close")) {
+                    cx.quit();
+                }
+                return;
+            }
+        };
         diag::updater::set_home(main_window.into(), cx);
         cx.spawn(async move |cx| {
             while let Ok(paths) = opened_rx.recv().await {

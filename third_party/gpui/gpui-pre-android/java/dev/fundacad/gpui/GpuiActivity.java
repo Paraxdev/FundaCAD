@@ -1,5 +1,6 @@
 package dev.fundacad.gpui;
 
+import android.app.AlertDialog;
 import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -222,6 +223,23 @@ public class GpuiActivity extends NativeActivity {
 
     private InputMethodManager manager() {
         return (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+    }
+
+    public void showStartupError(String message, String close) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            try {
+                new AlertDialog.Builder(this)
+                        .setTitle(getApplicationInfo().loadLabel(getPackageManager()))
+                        .setMessage(message)
+                        .setPositiveButton(close, null)
+                        .setOnDismissListener(dialog -> finish())
+                        .show();
+            } catch (WindowManager.BadTokenException error) {
+                Log.w("GpuiActivity", "Cannot show the startup error", error);
+                finish();
+            }
+        });
     }
 
     public void openUrl(String url) {

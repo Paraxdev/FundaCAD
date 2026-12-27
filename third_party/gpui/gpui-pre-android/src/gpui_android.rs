@@ -31,6 +31,6 @@ mod window;
 #[cfg(target_os = "android")]
 pub use android_activity::AndroidApp;
 #[cfg(target_os = "android")]
-pub use java::{Rotation, native_library_dir, set_rotation};
+pub use java::{Rotation, native_library_dir, set_rotation, show_startup_error};
 #[cfg(target_os = "android")]
 pub use platform::{current_platform, init};

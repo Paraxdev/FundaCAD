@@ -164,6 +164,23 @@ pub fn set_rotation(rotation: Rotation) {
     });
 }
 
+/// Returns whether the activity accepted the dialog request.
+pub fn show_startup_error(message: &str, close: &str) -> bool {
+    let Some(app) = crate::platform::app() else { return false };
+    with_activity(&app, "showing the startup error", |env, activity| {
+        let message = env.new_string(message)?;
+        let close = env.new_string(close)?;
+        env.call_method(
+            activity,
+            jni_str!("showStartupError"),
+            jni_sig!((message: "java.lang.String", close: "java.lang.String") -> void),
+            &[(&message).into(), (&close).into()],
+        )?;
+        Ok(())
+    })
+    .is_some()
+}
+
 /// Where the installer unpacked the app's native files, the only place it may run a program from.
 pub fn native_library_dir(app: &AndroidApp) -> Option<PathBuf> {
     with_activity(app, "finding the native folder", |env, activity| {

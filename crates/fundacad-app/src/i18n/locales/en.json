@@ -8,6 +8,7 @@
   "analysis.draft.on": "Overhang: red = unsupported below {threshold, number}° from horizontal (build {dir})",
   "analysis.zebra.needBody": "Zebra: create or import a body first",
   "analysis.zebra.toggled": "{on, select, yes {Zebra stripes on (surface continuity)} other {Zebra off}}",
+  "android.startupError": "FundaCAD could not open its main window. If you’re using an emulator, check its graphics settings. To send a diagnostic report, open FundaCAD log.",
   "announce.join": "{before}. {after}",
   "announce.mode": "{mode, select, sketch {Sketch mode} other {Solid mode}}",
   "announce.workspace": "{name} workspace",
