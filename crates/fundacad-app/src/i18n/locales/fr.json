@@ -8,7 +8,7 @@
   "analysis.draft.on": "Porte-à-faux : rouge = sans support sous {threshold, number}° par rapport à l'horizontale (direction d'impression {dir})",
   "analysis.zebra.needBody": "Zébrure : créez ou importez d'abord un corps",
   "analysis.zebra.toggled": "{on, select, yes {Zébrures activées (continuité des surfaces)} other {Zébrure désactivée}}",
-  "android.startupError": "FundaCAD n’a pas pu ouvrir la fenêtre principale. Si vous utilisez un émulateur, vérifiez ses paramètres graphiques. Pour envoyer un rapport de diagnostic, ouvrez Journal de FundaCAD.",
+  "android.startupError": "Impossible d’ouvrir la fenêtre principale. Vérifiez les réglages graphiques de l’émulateur ou ouvrez Journal de FundaCAD pour l’envoyer.",
   "announce.join": "{before}. {after}",
   "announce.mode": "{mode, select, sketch {Mode esquisse} other {Mode solide}}",
   "announce.workspace": "Espace de travail {name}",

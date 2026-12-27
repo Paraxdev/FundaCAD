@@ -8,7 +8,7 @@
   "analysis.draft.on": "Voladizo: rojo = sin soporte por debajo de {threshold, number}° respecto a la horizontal (dirección de impresión {dir})",
   "analysis.zebra.needBody": "Cebra: primero cree o importe un cuerpo",
   "analysis.zebra.toggled": "{on, select, yes {Rayas de cebra activadas (continuidad de superficies)} other {Cebra desactivada}}",
-  "android.startupError": "FundaCAD no pudo abrir la ventana principal. Si usas un emulador, revisa su configuración gráfica. Para enviar un informe de diagnóstico, abre Registro de FundaCAD.",
+  "android.startupError": "No se pudo abrir la ventana principal. Revisa los ajustes gráficos del emulador o abre Registro de FundaCAD para enviar un informe.",
   "announce.join": "{before}. {after}",
   "announce.mode": "{mode, select, sketch {Modo boceto} other {Modo sólido}}",
   "announce.workspace": "Espacio de trabajo {name}",

@@ -8,7 +8,7 @@
   "analysis.draft.on": "オーバーハング: 赤 = 水平から {threshold, number}° 未満でサポートなし（造形方向 {dir}）",
   "analysis.zebra.needBody": "ゼブラ: 先にボディを作成またはインポートしてください",
   "analysis.zebra.toggled": "{on, select, yes {ゼブラ縞をオン（面の連続性）} other {ゼブラをオフ}}",
-  "android.startupError": "FundaCAD のメインウィンドウを開けませんでした。エミュレーターを使用している場合は、グラフィック設定を確認してください。診断レポートを送信するには、FundaCAD ログを開いてください。",
+  "android.startupError": "メインウィンドウを開けませんでした。エミュレーターのグラフィック設定を確認するか、FundaCAD ログを開いてレポートを送信してください。",
   "announce.join": "{before}。{after}",
   "announce.mode": "{mode, select, sketch {スケッチモード} other {ソリッドモード}}",
   "announce.workspace": "{name} ワークスペース",
