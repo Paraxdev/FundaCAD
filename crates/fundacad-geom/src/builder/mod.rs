@@ -570,9 +570,8 @@ fn unsoundness(s: &Soundness) -> usize {
     }
 }
 
-/// Features that bring in or copy a surface on purpose: an import that does not close, and a duplicate
-/// of a body that already was one.
-const KEEPS_SURFACES: [&str; 2] = ["import", "duplicate"];
+/// These features can intentionally create, import or copy a surface.
+const KEEPS_SURFACES: [&str; 3] = ["import", "duplicate", "fillSurface"];
 
 fn is_sound_solid(shape: &Shape) -> bool {
     let s = crate::soundness::of(shape);

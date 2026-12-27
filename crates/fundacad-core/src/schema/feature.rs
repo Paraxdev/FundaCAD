@@ -177,6 +177,11 @@ pub enum PointRef {
 }
 
 feature_struct!(
+    /// One closed, planar loop on a single body. Produces a separate surface.
+    FillSurface { edges: OneOrMany<Selector> }
+);
+
+feature_struct!(
     /// `profile`: -1 chamfer, 0 circular, +1 sharp corner.
     Fillet {
         edges: OneOrMany<Selector>,
@@ -753,6 +758,7 @@ tagged_enum! {
     pub enum Feature, tag = "type", first = ["id"] {
         Sketch(SketchFeature) = "sketch",
         Extrude(Extrude) = "extrude",
+        FillSurface(FillSurface) = "fillSurface",
         Fillet(Fillet) = "fillet",
         Chamfer(Chamfer) = "chamfer",
         PressPull(PressPull) = "press-pull",
@@ -802,6 +808,7 @@ macro_rules! each_known {
         match $self {
             Feature::Sketch($f) => $e,
             Feature::Extrude($f) => $e,
+            Feature::FillSurface($f) => $e,
             Feature::Fillet($f) => $e,
             Feature::Chamfer($f) => $e,
             Feature::PressPull($f) => $e,
