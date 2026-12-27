@@ -169,15 +169,34 @@ impl Body {
     /// The same bodies over copies of their shapes. OCCT writes p-curves and tolerances into the shapes it is handed,
     /// and a cached body is handed to every rebuild that resumes from it.
     pub fn detached(bodies: &[Body]) -> Vec<Body> {
+        let mut copies = bodies.to_vec();
+        Self::detach_shapes(&mut copies, &NoWatch).expect("no cancellation");
+        copies
+    }
+
+    /// The replay already owns a copy of the metadata. Only topology still needs to be copied.
+    pub(crate) fn detach_shapes(bodies: &mut [Body], watch: &dyn Watch) -> Result<(), Cancelled> {
+        if watch.cancelled() {
+            return Err(Cancelled);
+        }
+        let token = watch.cancel_token();
+        let stopped = || token.as_ref().is_some_and(|t| t.is_cancelled());
         let shapes = crate::par::Shared(bodies.iter().map(|b| &b.shape).collect::<Vec<_>>());
-        let copies = crate::par::map_indexed(bodies.len(), move |i| {
+        let copies = crate::par::map_indexed(bodies.len(), |i| {
+            if stopped() {
+                return crate::par::Shared(None);
+            }
             crate::par::Shared(kernel::copy_topology(shapes.get()[i]).ok())
         });
-        let whole = |(b, copy): (&Body, crate::par::Shared<Option<Shape>>)| Body {
-            shape: copy.0.unwrap_or_else(|| b.shape.clone()),
-            ..b.clone()
-        };
-        bodies.iter().zip(copies).map(whole).collect()
+        if stopped() || watch.cancelled() {
+            return Err(Cancelled);
+        }
+        for (body, copy) in bodies.iter_mut().zip(copies) {
+            if let Some(shape) = copy.0 {
+                body.shape = shape;
+            }
+        }
+        Ok(())
     }
 
     /// The owner of each face in face order, when worked out for the shape the body holds now.

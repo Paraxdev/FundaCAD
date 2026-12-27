@@ -15,7 +15,7 @@ use fundacad_geom::import::{self, blobstore, blobstore::BlobStore};
 use fundacad_geom::kernel;
 use fundacad_geom::measure;
 use fundacad_geom::reply;
-use fundacad_protocol::{JobResult, MeshResult, WireBody};
+use fundacad_protocol::{build_phase, CancelToken, JobResult, MeshResult, WireBody};
 use serde_json::{json, Map, Value};
 
 const TOL: f64 = 0.1;
@@ -281,6 +281,100 @@ fn a_renumbering_body_id_map_is_not_served_from_the_cache() {
     let (got, replayed) = warm(&mut cache, &renumbered);
     assert_eq!(replayed.first(), Some(&0));
     assert_eq!(got, cold(&renumbered));
+}
+
+#[derive(Default)]
+struct CancelAtSave(CancelToken);
+
+impl Watch for CancelAtSave {
+    fn phase(&self, phase: i64) {
+        if phase == build_phase::SAVING {
+            self.0.cancel();
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.0.is_cancelled()
+    }
+
+    fn cancel_token(&self) -> Option<CancelToken> {
+        Some(self.0.clone())
+    }
+}
+
+fn assembly() -> Value {
+    json!({"features": [
+        {"id":"base", "type":"box", "length":32, "width":19, "height":6, "operation":"new"},
+        {"id":"place", "type":"move", "x":31, "y":-54, "z":7, "rx":12, "ry":17},
+        {"id":"copy", "type":"duplicate", "bodies":["body1"], "dx":51, "rz":23}
+    ]})
+}
+
+#[test]
+fn cancelling_a_tip_write_keeps_the_ram_snapshot_and_leaves_no_partial_checkpoint() {
+    let root = scratch("cancel-save");
+    let raw = assembly();
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    cache.budget_ms = 1e12;
+    cache.tip_after = Duration::ZERO;
+    let stop = CancelAtSave::default();
+    assert!(cache.rebuild(&typed(&raw), &raw, &stop).is_err());
+    assert!(stop.cancelled());
+    assert_eq!(cache.stats.checkpoints_written, 0);
+    assert_eq!(cache.store().unwrap().stats(), Default::default());
+
+    let (built, replayed) = warm(&mut cache, &raw);
+    assert!(replayed.is_empty());
+    assert_eq!(cache.stats.source, Source::Ram);
+    assert_eq!(built, cold(&raw));
+    let keys = cache.chain_keys(&raw);
+    let store = cache.store().unwrap();
+    let (_, record) = store.find_checkpoint(&keys).expect("a complete checkpoint after retry");
+    assert_eq!(record.manifest.len(), 2);
+    assert!(record.bytes > 0);
+    assert_eq!(record.bytes, store.stats().bytes);
+    let mut reopened = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    let (disk, replayed) = warm(&mut reopened, &raw);
+    assert_eq!(reopened.stats.source, Source::Disk);
+    assert!(replayed.is_empty());
+    assert_eq!(disk["bodies"], built["bodies"]);
+    assert_eq!(disk["errors"], json!([]));
+}
+
+#[derive(Default)]
+struct CancelAtCopy(CancelToken);
+
+impl Watch for CancelAtCopy {
+    fn cancelled(&self) -> bool {
+        self.0.is_cancelled()
+    }
+
+    fn cancel_token(&self) -> Option<CancelToken> {
+        self.0.cancel();
+        Some(self.0.clone())
+    }
+}
+
+#[test]
+fn cancelling_a_resume_preserves_the_previous_snapshot_in_memory_and_on_disk() {
+    let root = scratch("cancel-copy");
+    let raw = assembly();
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    cache.tip_after = Duration::ZERO;
+    let (built, _) = warm(&mut cache, &raw);
+    // Rotations can round a bit differently on disk. Compare each retry with its own uninterrupted path.
+    let open = || RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    let (disk, _) = warm(&mut open(), &raw);
+    let mut reopened = open();
+    for (cache, source, expected) in [(&mut cache, Source::Ram, built), (&mut reopened, Source::Disk, disk)] {
+        let before = cache.holding();
+        let stop = CancelAtCopy::default();
+        assert!(cache.rebuild(&typed(&raw), &raw, &stop).is_err());
+        assert!(stop.cancelled());
+        assert_eq!(cache.holding(), before);
+        assert_eq!(warm(cache, &raw), (expected, vec![]));
+        assert_eq!(cache.stats.source, source);
+    }
 }
 
 #[test]
