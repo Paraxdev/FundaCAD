@@ -10,6 +10,8 @@ If a panel covers the edge you want, drag its title to a clear spot. The measure
 
 On a phone, drag the handle above the tool settings and double-tap it to reset the position. The confirmation buttons stay at the bottom of the view.
 
+On desktops and larger tablets, drag the move icon beside a value box to park it while you adjust the part. Double-click the icon to put the box back by the part. A new tool starts with automatic placement.
+
 ## Pick modes
 
 | Key | Picks |

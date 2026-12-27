@@ -560,7 +560,7 @@ impl Render for Shell {
                 column: self.view_controls(t, cx),
                 cube: self.view_cube(t, cx).into_any_element(),
             };
-            self.compact_stage(parts, t, cx)
+            self.compact_stage(parts, t)
         } else {
             let left = div()
                 .absolute()

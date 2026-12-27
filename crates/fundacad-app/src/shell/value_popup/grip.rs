@@ -150,7 +150,7 @@ pub(super) fn handle(t: &Theme, state: &Entity<Placement>, size: f32, fingers: b
         .rounded(px(super::BTN_R))
         .cursor(if held { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
         .hover(|d| d.bg(t.hover_wash))
-        .when(!fingers, |d| d.tooltip(crate::ui::tooltip::text(crate::i18n::t("tool.move"))))
+        .when(!fingers, |d| d.tooltip(crate::ui::tooltip::text(crate::i18n::t("tool.movePanel"))))
         .on_mouse_down(MouseButton::Left, move |ev, window, cx| {
             window.prevent_default();
             cx.stop_propagation();

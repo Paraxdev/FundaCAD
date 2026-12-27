@@ -342,7 +342,7 @@ impl Shell {
         }
     }
 
-    pub(super) fn compact_stage(&self, parts: Parts, t: &Theme, _cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn compact_stage(&self, parts: Parts, t: &Theme) -> Vec<AnyElement> {
         let now = compact::now();
         let open = parts.sheet.is_some();
         for key in ["panel", "history", "palette", "card"] {
