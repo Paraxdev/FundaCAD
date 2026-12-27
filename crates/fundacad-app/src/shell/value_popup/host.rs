@@ -177,12 +177,15 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let Some((popup, keys)) = self.popup_parts(cx) else {
+        let Some((mut popup, keys)) = self.popup_parts(cx) else {
             if let Some((_, keys, _)) = SHOWN.take() {
                 cx.defer_in(window, move |this, window, cx| this.popup_release(&keys, window, cx));
             }
             return self.edge_popup_card(t, window, cx);
         };
+        // Keep a grip only on a running tool's settings. Edge drags, section
+        // readouts and sketch dimensions use their own popup paths.
+        super::grip::attach(&mut popup, window, cx);
         let inputs: Vec<EntityId> = popup.inputs().iter().map(|i| i.entity_id()).collect();
         let was = SHOWN.replace(Some((popup.id().clone(), keys, inputs.clone())));
         // A rebuild that adds a body replaces the inputs, which would leave focus on one that is gone.

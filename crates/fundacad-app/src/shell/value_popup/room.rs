@@ -146,6 +146,11 @@ pub fn set_size(w: f32, h: f32, capped: bool) -> bool {
     (ow - w).abs() > 0.5 || (oh - h).abs() > 0.5
 }
 
+/// Keep a manually positioned popup wrapped until its full row fits again.
+pub(super) fn wrap_at(width: f32) -> Option<f32> {
+    (NATURAL.get() > width).then_some(width)
+}
+
 /// The size the popup last laid out at.
 pub fn size() -> (f32, f32) {
     SIZE.get()

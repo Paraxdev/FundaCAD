@@ -6,6 +6,7 @@
 
 mod blend;
 pub mod continuity_chip;
+mod grip;
 mod host;
 pub mod profile_chip;
 pub mod room;
@@ -187,6 +188,7 @@ pub struct ValuePopup {
     pub chips: Vec<Chip>,
     problem: Option<SharedString>,
     following: bool,
+    placement: Option<Entity<grip::Placement>>,
 }
 
 impl ValuePopup {
@@ -201,6 +203,7 @@ impl ValuePopup {
             chips: Vec::new(),
             problem: None,
             following: false,
+            placement: None,
         }
     }
 
@@ -410,7 +413,11 @@ impl ValuePopup {
                 .debug_selector(|| format!("{}:cancel", self.id))
                 .child(icon("close", end_icon, t.error))
                 .map(|d| on_press(d, fingers, move |window, cx| cancel(window, cx)));
-        let (at, cap) = room::fit(self.at.unwrap_or(FALLBACK), self.beside, S_3);
+        let (at, cap) = self
+            .placement
+            .as_ref()
+            .and_then(|state| state.read(cx).placed())
+            .unwrap_or_else(|| room::fit(self.at.unwrap_or(FALLBACK), self.beside, S_3));
         // `.dim-input`: one glass chip holding the flat fields, the options and the two ends.
         let row = div()
             .id(ElementId::Name(format!("value-popup:{}", self.id).into()))
@@ -428,6 +435,7 @@ impl ValuePopup {
                 (_, true) => d.block_mouse_except_scroll(),
                 _ => d.occlude(),
             })
+            .when_some(self.placement.as_ref(), |d, state| d.child(grip::handle(t, state, size, fingers, cx)))
             .children(fields)
             .children(opts)
             .when(!compact, |d| d.child(tick).child(cross));
@@ -446,8 +454,12 @@ impl ValuePopup {
                 .shadow(t.shadow_2.clone())
                 .child(why)
         });
+        let measured = self.placement.clone();
         let measure = canvas(
-            move |bounds, window, _| {
+            move |bounds, window, cx| {
+                if let Some(state) = &measured {
+                    state.update(cx, |p, _| p.popup = bounds);
+                }
                 if room::set_size(bounds.size.width.as_f32(), bounds.size.height.as_f32(), cap.is_some()) {
                     window.refresh();
                 }
@@ -459,14 +471,18 @@ impl ValuePopup {
         let row = div().relative().flex().flex_col().items_start().gap(px(S_1)).child(row).children(problem);
         let row = row.child(measure);
         let corner = if self.docked { Anchor::TopRight } else { Anchor::TopLeft };
-        deferred(
+        let popup = deferred(
             anchored()
                 .anchor(corner)
                 .position(at)
                 .snap_to_window_with_margin(crate::ui::compact::margin(S_3))
                 .child(row),
         )
-        .into_any_element()
+        .into_any_element();
+        match self.placement {
+            Some(state) => grip::in_stage(state, popup),
+            None => popup,
+        }
     }
 }
 
