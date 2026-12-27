@@ -1816,6 +1816,7 @@
   "prefs.pad.always": "Always",
   "prefs.pad.auto": "Automatic",
   "prefs.pad.empty": "This document has no parameters.",
+  "prefs.pad.mixed": "Mixed",
   "prefs.pad.never": "Never",
   "prefs.pad.title": "Floating number pad",
   "prefs.pen.navigation": "Use fingers only to navigate while using a pen",

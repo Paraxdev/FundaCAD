@@ -1816,6 +1816,7 @@
   "prefs.pad.always": "Immer",
   "prefs.pad.auto": "Automatisch",
   "prefs.pad.empty": "Dieses Dokument hat keine Parameter.",
+  "prefs.pad.mixed": "Gemischt",
   "prefs.pad.never": "Nie",
   "prefs.pad.title": "Schwebender Ziffernblock",
   "prefs.pen.navigation": "Bei Stifteingabe mit den Fingern nur navigieren",

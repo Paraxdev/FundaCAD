@@ -1816,6 +1816,7 @@
   "prefs.pad.always": "始终",
   "prefs.pad.auto": "自动",
   "prefs.pad.empty": "此文档没有参数。",
+  "prefs.pad.mixed": "带分数",
   "prefs.pad.never": "从不",
   "prefs.pad.title": "浮动数字键盘",
   "prefs.pen.navigation": "使用触控笔时手指仅用于导航",
