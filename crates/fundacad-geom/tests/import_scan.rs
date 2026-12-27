@@ -216,6 +216,38 @@ fn dense_stl_and_obj_blocks_have_six_editable_faces_and_take_a_fillet() {
 }
 
 #[test]
+fn mixed_obj_whitespace_counts_the_same_faces_before_import() {
+    let path = scratch().join("indented.obj");
+    let text = "v 0 0 0\nv\t1 0 0\n  v 1 1 0\n\tv 0 1 0\n  f 1 2 3\nf\t1 3 4\n";
+    std::fs::write(&path, text).unwrap();
+    assert_eq!(import::mesh::peek_triangle_count(&path, "obj").unwrap(), Some(2));
+    let (_, indices) = import::mesh::obj_triangles(text).unwrap();
+    assert_eq!(indices, [0, 1, 2, 0, 2, 3]);
+}
+
+#[test]
+fn mixed_obj_whitespace_keeps_a_second_shell_beside_a_dense_block() {
+    // An indented or tab-separated second object must prevent the single-shell
+    // reconstruction, even when the first object would rebuild on its own.
+    let (vertices, triangles) = gridded_block();
+    let path = scratch().join("two-shells.obj");
+    write_text(&path, "obj", &vertices, &triangles);
+    let [a, b, c, d] = [1, 2, 3, 4].map(|i| vertices.len() + i);
+    let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    writeln!(file, "o tetrahedron\nv\t0 0 0\n  v 1 0 0\n\tv 0 1 0\nv 0 0 1").unwrap();
+    writeln!(file, "f\t{a} {c} {b}\n  f {a} {b} {d}\n\tf {b} {c} {d}\nf\t{a} {d} {c}").unwrap();
+    drop(file);
+    let reply = import_file(&path, "obj").unwrap();
+    assert_eq!(reply["scan"], true);
+    assert_eq!(reply["triangles"], json!(triangles.len() + 4));
+    let mut feature = scan_feature(&reply);
+    feature["format"] = json!("obj");
+    let r = build(vec![feature]);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(payloads(&r)[0].indices.len(), (triangles.len() + 4) * 3);
+}
+
+#[test]
 fn a_dense_part_with_an_open_edge_or_an_extra_face_keeps_the_original_scan() {
     let (vertices, mut triangles) = gridded_block();
     let original = triangles.pop().unwrap();

@@ -122,7 +122,7 @@ fn declared_triangles(path: &Path, fmt: &str) -> Option<u64> {
             let text = std::fs::read(path).ok()?;
             let mut n = 0;
             for line in text.split(|&b| b == b'\n') {
-                if line.starts_with(b"f ") {
+                if matches!(line.trim_ascii_start(), [b'f', sep, ..] if sep.is_ascii_whitespace()) {
                     n += 1;
                     if n > cap {
                         return Some(n);
@@ -330,16 +330,17 @@ fn threemf_meshes(path: &Path) -> Result<Vec<Triangles>, String> {
 pub fn obj_triangles(text: &str) -> Result<Triangles, String> {
     let mut verts: Vec<[f64; 3]> = Vec::new();
     let mut tris: Vec<i64> = Vec::new();
-    for line in text.split_inclusive('\n') {
-        if let Some(rest) = line.strip_prefix("v ") {
-            let p: Vec<&str> = rest.split_whitespace().collect();
-            if p.len() >= 3 {
+    for line in text.lines() {
+        let mut fields = line.split_whitespace();
+        let kind = fields.next();
+        if kind == Some("v") {
+            if let (Some(x), Some(y), Some(z)) = (fields.next(), fields.next(), fields.next()) {
                 let f = |s: &str| s.parse::<f64>().map_err(|_| format!("could not convert string to float: '{s}'"));
-                verts.push([f(p[0])?, f(p[1])?, f(p[2])?]);
+                verts.push([f(x)?, f(y)?, f(z)?]);
             }
-        } else if let Some(rest) = line.strip_prefix("f ") {
+        } else if kind == Some("f") {
             let mut idx = Vec::new();
-            for tok in rest.split_whitespace() {
+            for tok in fields {
                 let s = tok.split('/').next().unwrap_or("");
                 if s.is_empty() {
                     continue;
