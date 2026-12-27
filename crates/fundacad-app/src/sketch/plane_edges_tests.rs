@@ -204,3 +204,28 @@ fn pointer_tab_and_drag_reach_face_anchors_without_creating_relations() {
     assert_eq!(e.cursor, Some(Snap::free(raw)));
     assert!(e.constraints.is_empty());
 }
+
+#[test]
+fn touching_outlines_keep_their_centers_even_with_a_spur_and_a_closed_hole() {
+    let pl = plane();
+    let lines = vec![
+        world(&pl, &[(9., 3.), (6., 12.)]),
+        world(&pl, &[(3., 3.), (1., 9.)]),
+        world(&pl, &[(9., 3.), (3., 3.)]),
+        world(&pl, &[(3., 3.), (6., 12.)]),
+        world(&pl, &[(3., 3.), (3., -3.)]),
+        world(&pl, &[(3., 3.), (-3., 3.)]),
+        world(&pl, &[(3., -3.), (-3., 3.)]),
+        world(&pl, &[(5., 5.), (6., 6.), (7., 5.), (6., 4.), (5., 5.)]),
+    ];
+    let mut found = edges(&pl, &lines, false);
+    for _ in 0..2 {
+        let centers: Vec<_> =
+            face_anchors(&found).into_iter().filter(|c| c.kind == Kind::Center).map(|c| c.p).collect();
+        assert_eq!(centers.len(), 3);
+        for p in [DVec2::new(6., 6.), DVec2::new(1., 1.), DVec2::new(6., 5.)] {
+            assert!(centers.iter().any(|q| q.distance(p) < 1e-5));
+        }
+        found.reverse();
+    }
+}
