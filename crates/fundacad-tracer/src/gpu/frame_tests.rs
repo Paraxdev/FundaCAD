@@ -29,6 +29,16 @@ fn a_card_too_slow_for_the_smallest_band_gets_smaller_ones() {
 }
 
 #[test]
+fn a_saved_picture_keeps_the_small_band_of_a_slow_card() {
+    use crate::gpu::picture::first_band_paths;
+    let rows = adapt_rows(16, 1920, 1080, ms(400), ms(10), MIN_BAND_PATHS);
+    assert_eq!(first_band_paths(rows, 1920, 1080, MIN_BAND_PATHS), 8 * 1920);
+    assert_eq!(first_band_paths(64, 96, 64, MIN_BAND_PATHS), 65536);
+    assert_eq!(first_band_paths(64, 96, 64, CPU_MIN_BAND_PATHS), 6144);
+    assert_eq!(first_band_paths(128, 1920, 1080, MIN_BAND_PATHS), 128 * 1920);
+}
+
+#[test]
 fn a_coarse_picture_needs_two_bands_and_a_sample_timed_at_40_ms_or_more() {
     let cases = [
         (0, 48, None),
@@ -164,6 +174,17 @@ fn the_first_sample_after_a_scene_change_has_its_coarse_picture() {
     s.rows = 16;
     let px = s.advance(64, 48, Duration::ZERO).expect("no time is known for the new scene");
     assert_eq!(px[3], COARSE_ALPHA);
+}
+
+#[test]
+fn band_timing_uses_the_short_remainder_at_the_end_of_a_sample() {
+    let Some(mut s) = traced_quad() else { return };
+    s.set_camera(camera(0.5));
+    s.set_cap(1);
+    s.rows = 40;
+    assert_eq!(s.step_rows(), 40);
+    assert_eq!(s.step_rows(), 8);
+    assert_eq!(s.step_rows(), 0);
 }
 
 #[test]
