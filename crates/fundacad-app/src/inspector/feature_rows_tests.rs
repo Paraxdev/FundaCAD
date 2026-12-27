@@ -581,3 +581,30 @@ fn a_rib_has_its_thickness_depth_kind_side_flip_and_body() {
     set_number(&mut d, &field("depth"), 0.0).unwrap();
     assert_eq!(feature(&d, "f2").get("depth"), None, "0 runs up to the part again");
 }
+
+#[test]
+fn emboss_has_profile_face_depth_scale_angle_engrave_and_flip_rows() {
+    let mut d = doc(json!([{"id": "s1", "type": "sketch", "plane": "XZ", "entities": []},
+        {"id": "f2", "type": "emboss", "sketch": "s1", "face": {"kind": "face", "body": "body2"},
+            "depth": 0.75, "operation": "cut", "flip": true}]));
+    let r = rows(&d, "f2", &[]);
+    let numbers: Vec<_> = r
+        .iter()
+        .filter_map(|r| match r {
+            Row::Number(n) => Some((n.field.as_str(), n.value)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(numbers, [("depth", Some(0.75)), ("scale", Some(1.0)), ("angle", Some(0.0))]);
+    assert_eq!(choice(&r, "operation").current, "cut");
+    assert!(r.contains(&Row::Toggle { field: "flip", label: "shell.section.flip", on: true }));
+    assert!(r.iter().any(|r| matches!(r, Row::Target { label: "selectionTarget.profile", empty: true, .. })));
+    assert!(r.iter().any(|r| matches!(r, Row::Target { label: "selectionTarget.face", empty: false, .. })));
+    assert!(fields::value_rule("emboss", "depth").positive);
+    assert!(fields::value_rule("emboss", "scale").positive);
+    let scale = Target::Field { feature: "f2".into(), key: "scale".into() };
+    set_number(&mut d, &scale, 0.375).unwrap();
+    assert_eq!(feature(&d, "f2")["scale"], json!(0.375));
+    set_number(&mut d, &scale, 1.0).unwrap();
+    assert!(!feature(&d, "f2").contains_key("scale"));
+}

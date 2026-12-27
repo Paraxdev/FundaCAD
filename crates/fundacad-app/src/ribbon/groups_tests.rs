@@ -26,6 +26,7 @@ fn the_rail_has_seven_categories_after_sketch() {
             "hole",
             "thread",
             "text-on-face",
+            "emboss",
             "texture"
         ]
     );

@@ -264,6 +264,7 @@ pub fn kind(f: &Value) -> Option<Kind> {
         "offsetFace" | "press-pull" => (Kind::OffsetFace, &["distance"]),
         // faceOffsetTool.ts's thicken mode, the same arrow on the thickness.
         "thicken" => (Kind::OffsetFace, &["thickness"]),
+        "emboss" => (Kind::OffsetFace, &["depth"]),
         "shell" => (Kind::Shell, &["thickness"]),
         "rib" if f.get("sketch").is_some_and(Value::is_string) => (Kind::Rib, &["thickness"]),
         "extrude" if f.get("thin") != Some(&Value::Bool(true)) && f.get("sketch").is_some_and(Value::is_string) => {
@@ -312,6 +313,7 @@ pub fn handles(kind: Kind) -> Vec<Handle> {
 pub fn push_key(f: &Value) -> &'static str {
     match f.get("type").and_then(Value::as_str) {
         Some("thicken") => "thickness",
+        Some("emboss") => "depth",
         _ => "distance",
     }
 }
@@ -561,10 +563,16 @@ pub fn draft_angle(delta: f64, lever: f32) -> f64 {
     (-delta).atan2(lever as f64).to_degrees().clamp(-MAX_DRAFT, MAX_DRAFT)
 }
 
+/// Engraving keeps a positive depth in the document while its arrow runs inward.
+fn engraved(f: &Value) -> bool {
+    f.get("type").and_then(Value::as_str) == Some("emboss") && f.get("operation").and_then(Value::as_str) == Some("cut")
+}
+
 /// How far along the normal the arrow stands for the feature's value.
 pub fn along(kind: Kind, f: &Value, lever: f32) -> f64 {
     match kind {
         Kind::Split | Kind::Datum => num(f, "offset"),
+        Kind::OffsetFace if engraved(f) => -num(f, "depth"),
         Kind::OffsetFace | Kind::Extrude => num(f, push_key(f)),
         Kind::Draft => draft_delta(num(f, "angle"), lever),
         Kind::Rib => num(f, "thickness") * rib_share(f),
@@ -593,6 +601,10 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
                 }
                 _ => f["offset"] = json!(v),
             }
+        }
+        Kind::OffsetFace if push_key(start) == "depth" => {
+            let change = if engraved(start) { -travel } else { travel };
+            f["depth"] = json!(snap(num(start, "depth") + change, step).max(step));
         }
         Kind::OffsetFace => {
             let key = push_key(start);

@@ -397,6 +397,9 @@ impl Viewport {
                 PickKind::Face if self.arm_takes_plane() => self.plane_pick(position).or_else(|| face.clone()),
                 PickKind::Face | PickKind::Point => face.clone(),
                 PickKind::Body => body,
+                PickKind::Area if arm == crate::tools::build::EMBOSS_PROFILE => {
+                    self.sketch_curve_pick(position).or_else(|| self.area_pick(position))
+                }
                 PickKind::Area => self.area_pick(position),
                 PickKind::Plane => self.plane_pick(position).or_else(|| face.clone()),
                 PickKind::Sketch => self.sketch_curve_pick(position),

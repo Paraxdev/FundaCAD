@@ -86,6 +86,7 @@ fn table(ty: &str) -> Option<Fields> {
             ("length", "field.length", L),
             ("clearance", "field.printClearance", L),
         ],
+        "emboss" => &[("depth", "field.depth", L), ("scale", "tool.scale", C), ("angle", "field.angle", A)],
         "textOnFace" => &[("height", "field.height", L), ("depth", "field.depth", L), ("angle", "field.angle", A)],
         "hole" => &[
             ("diameter", "field.diameter", L),
@@ -259,8 +260,12 @@ pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
     if let Some(k) = crate::plugins::features::kind(ty) {
         return k.absent(field);
     }
+    if (ty, field) == ("emboss", "scale") {
+        return Some(1.);
+    }
     let pose = ty == "datumPlane" && matches!(field, "offset" | "tiltX" | "tiltY" | "spin" | "shiftX" | "shiftY");
-    let absent = matches!((ty, field), ("fillet", "profile") | ("split", "offset") | ("rib", "depth"));
+    let absent =
+        matches!((ty, field), ("emboss", "angle") | ("fillet", "profile") | ("split", "offset") | ("rib", "depth"));
     (absent || pose).then_some(0.)
 }
 
@@ -320,6 +325,7 @@ pub fn value_rule(ty: &str, field: &str) -> Rule {
         (ty, field),
         ("fillet", "radius")
             | ("chamfer", "distance" | "distance2")
+            | ("emboss", "scale" | "depth")
             | ("scale", "factor" | "sx" | "sy" | "sz")
             | ("rib", "thickness")
     );

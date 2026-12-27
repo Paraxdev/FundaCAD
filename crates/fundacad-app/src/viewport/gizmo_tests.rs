@@ -597,3 +597,20 @@ fn a_ribs_arrow_carries_half_the_thickness_when_centred_and_all_of_it_on_a_side(
     assert_eq!((to(&f, 1.6), to(&side, 1.6)), (8.0, 7.0));
     assert_eq!((to(&f, -40.0), to(&side, -40.0)), (1.0, 1.0), "never thinner than a step");
 }
+
+#[test]
+fn emboss_depth_points_out_and_engrave_depth_points_in_with_positive_values() {
+    let mut f = json!({"type": "emboss", "depth": 1.25, "operation": "join"});
+    assert_eq!(kind(&f), Some(Kind::OffsetFace));
+    let k = Kind::OffsetFace;
+    assert_eq!(along(k, &f, 0.), 1.25);
+    assert_eq!(parts::push_tone(k, &f), (false, false));
+    assert_eq!(pushed(k, &f, 0., 0.75, 0.25, false)["depth"], json!(2.0));
+    f["operation"] = json!("cut");
+    assert_eq!(along(k, &f, 0.), -1.25);
+    assert_eq!(parts::push_tone(k, &f), (true, true));
+    assert_eq!(pushed(k, &f, 0., -0.75, 0.25, false), json!({"type":"emboss", "depth":2.0, "operation":"cut"}));
+    assert_eq!(pushed(k, &f, 0., 2.0, 0.25, false)["depth"], json!(0.25));
+    f["depth"] = json!("height");
+    assert_eq!(kind(&f), None);
+}

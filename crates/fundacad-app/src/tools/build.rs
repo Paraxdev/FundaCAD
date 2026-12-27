@@ -11,6 +11,8 @@ use super::{entries, feature, Doc, Start, Target};
 use crate::i18n::t;
 use crate::selection::{Pick, PickKind, Selection};
 
+/// A single click names the sketch and optionally narrows it to the area under the pointer.
+pub const EMBOSS_PROFILE: Target = Target { field: "sketch", kind: PickKind::Area, many: false };
 const REGIONS: Target = Target { field: "regions", kind: PickKind::Area, many: true };
 /// A datum plane's plane, which a click on a face or on a drawn plane fills.
 pub const PLANE: Target = Target { field: "plane", kind: PickKind::Face, many: false };
@@ -35,7 +37,7 @@ pub fn operation(doc: &Doc) -> &'static str {
     }
 }
 
-fn picked_sketch(s: &Selection) -> Option<&str> {
+pub(super) fn picked_sketch(s: &Selection) -> Option<&str> {
     s.picks.iter().find_map(|p| match p {
         Pick::Sketch { feature } => Some(feature.as_str()),
         _ => None,
@@ -43,7 +45,7 @@ fn picked_sketch(s: &Selection) -> Option<&str> {
 }
 
 /// The areas picked, all of the first sketch picked.
-fn picked_areas(s: &Selection) -> Option<(String, Vec<Value>)> {
+pub(super) fn picked_areas(s: &Selection) -> Option<(String, Vec<Value>)> {
     let sketch = s.picks.iter().find_map(|p| match p {
         Pick::Area { sketch, .. } => Some(sketch.clone()),
         _ => None,
@@ -297,6 +299,7 @@ pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> 
     Some(match f.get("type").and_then(Value::as_str)? {
         "extrude" if f.get("distance").is_some_and(Value::is_number) => ("tool.extrude", areas(), None),
         "revolve" => ("tool.revolve", areas(), None),
+        "emboss" => ("tool.emboss", vec![EMBOSS_PROFILE, super::starters::face_text::FACE], None),
         "hole" if has("face") && !has("sketch") => ("tool.hole", vec![HOLE_FACE, HOLE_POINTS], Some(HOLE_POINTS)),
         "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
         _ => return None,
@@ -339,6 +342,21 @@ fn set(doc: &mut Doc, id: &str, field: &str, value: Value) {
 /// region point and names the sketch, a loft profile or a sweep's sketch; a spot on a face becomes its point. Writes
 /// what the feature needs beside it, and says why a pick does not fit.
 pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<Value, String> {
+    if target == EMBOSS_PROFILE {
+        if let Some(sketch) = value.as_str() {
+            super::starters::face_text::closed(doc, sketch)?;
+            let f = super::feature_mut(doc, id)?;
+            f.remove("regions");
+            f.remove("region");
+            return Ok(value);
+        }
+        let sketch = value.get("sketch").and_then(Value::as_str).ok_or_else(|| t("tool.build.clickArea"))?;
+        let point = value.get("point").ok_or_else(|| t("tool.build.clickArea"))?;
+        let f = super::feature_mut(doc, id)?;
+        f.remove("region");
+        f.insert("regions".into(), json!([point]));
+        return Ok(json!(sketch));
+    }
     if takes_plane(doc, id, target.field) {
         return Ok(plane_placed(doc, id, value));
     }
@@ -449,7 +467,7 @@ pub fn after_pick(doc: &mut Doc, id: &str, field: &str, pick: &Pick) {
             set(doc, id, "plane", plane);
             set(doc, id, "at", at);
         }
-        (Pick::Face { point, .. }, "textOnFace", "face") => {
+        (Pick::Face { point, .. }, "textOnFace" | "emboss", "face") => {
             set(doc, id, "point", json!(round(*point)));
             if let Ok(f) = super::feature_mut(doc, id) {
                 f.remove("at");

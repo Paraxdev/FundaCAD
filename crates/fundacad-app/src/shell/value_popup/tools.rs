@@ -89,6 +89,16 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         "rib" => (const { &[f("thickness", Letter("T"), None)] }, Some(ChipSpec::WallSide)),
         // threadTool.ts: P and L, the hand beside them.
         "thread" => (const { &[f("pitch", Letter("P"), None), f("length", Letter("L"), None)] }, Some(ChipSpec::Hand)),
+        "emboss" => (
+            const {
+                &[
+                    f("depth", Letter("D"), None),
+                    f("scale", Key("tool.scale"), None),
+                    f("angle", Key("field.angle"), ANGLE),
+                ]
+            },
+            Some(ChipSpec::Engrave),
+        ),
         "textOnFace" => (
             const {
                 &[
@@ -147,7 +157,7 @@ pub fn more_chips(ty: &str) -> &'static [ChipSpec] {
     match ty {
         "fillet" => &[ChipSpec::Continuity],
         "offsetFace" => &[ChipSpec::Total],
-        "rib" => &[ChipSpec::Flip],
+        "rib" | "emboss" => &[ChipSpec::Flip],
         "textOnFace" => &[ChipSpec::Align, ChipSpec::Style],
         _ => &[],
     }
@@ -258,6 +268,8 @@ pub fn chip_tip(chip: ChipSpec, ty: &str) -> Option<String> {
     match chip {
         ChipSpec::Total => Some(i18n::t("field.total.tip")),
         ChipSpec::Symmetric if ty == "extrude" => Some(i18n::t("tool.extrude.symmetricTip")),
+        ChipSpec::Engrave if ty == "emboss" => Some(i18n::t("tool.emboss.engraveTip")),
+        ChipSpec::Flip if ty == "emboss" => Some(i18n::t("tool.emboss.flipTip")),
         ChipSpec::Engrave => Some(i18n::t("tool.textOnFace.engraveTip")),
         ChipSpec::WallSide => Some(i18n::t("field.wallSide")),
         ChipSpec::Flip => Some(i18n::t("tool.rib.flipTip")),
@@ -352,6 +364,8 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
         ("press-pull", PickKind::Face) => i18n::t("tool.pressPull.pickFace"),
         ("draft", PickKind::Face) => i18n::t("tool.draft.pick"),
         ("thread", PickKind::Face) => i18n::t("tool.thread.pick"),
+        ("emboss", PickKind::Area) => i18n::t("tool.emboss.profile"),
+        ("emboss", PickKind::Face) => i18n::t("tool.emboss.pick"),
         ("textOnFace", PickKind::Face) => i18n::t("tool.textOnFace.pick"),
         ("shell", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "shell"),
         ("offsetFace", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "offsetFace"),
@@ -434,6 +448,7 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
             _ => i18n::t("tool.mechanism.turn"),
         },
         "thread" => return crate::tools::thread::prompt(f),
+        "emboss" => i18n::t("tool.emboss.prompt"),
         "textOnFace" => {
             let text = f.get("text").and_then(Value::as_str).unwrap_or_default().trim();
             tr!("tool.textOnFace.typePrompt", mode = if engraved(f) { "engrave" } else { "emboss" }, text = text)

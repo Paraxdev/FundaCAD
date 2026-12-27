@@ -65,6 +65,7 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
                 ]
             }
         }
+        "emboss" => const { &[TargetField { also_reads: Some("region"), ..PROFILE }, ONE_FACE] },
         "deleteFace" | "hole" | "textOnFace" | "thread" => const { &[ONE_FACE] },
         // An empty set is a sealed hollow, a legitimate and quite different part.
         "shell" => {
