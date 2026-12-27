@@ -4,9 +4,10 @@
 use crate::inspector::{self, Kind};
 use crate::theme::Theme;
 use crate::ui::compact::TARGET as KEY_SIZE;
-use crate::ui::tokens::{FS_11, FS_13, R_SM, S_0, S_1_5, S_2};
+use crate::ui::tokens::{FS_11, FS_14, FS_18, R_SM, S_1_5, S_2, W_SEMIBOLD};
 use crate::ui::{compact, solid_card, text};
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::InputState;
 use std::cell::{Cell, RefCell};
@@ -16,15 +17,21 @@ use std::cell::{Cell, RefCell};
 mod tests;
 
 const KEY: &str = "numberPad";
-const W: f32 = 284.;
-const H: f32 = 334.;
+const GAP: f32 = 3.;
+const INSET: f32 = S_2 + 1.;
+const fn span(n: usize) -> f32 {
+    n as f32 * (KEY_SIZE + GAP) - GAP
+}
+const W: f32 = span(6) + 2. * INSET;
+const H: f32 = span(7) + 2. * INSET;
+const LENGTHS: [&str; 7] = ["mm", "cm", "in", "m", "ft", "thou", "µm"];
 const DIGITS: [&str; 24] = [
-    "7", "8", "9", "÷", "(", ")", "4", "5", "6", "×", "±", "⌫", "1", "2", "3", "−", "C", "↹", "0", ".", "/", "+", "✕",
-    "✓",
+    "7", "8", "9", "÷", "(", ")", "4", "5", "6", "×", "±", "C", "1", "2", "3", "−", "−Δ", "+Δ", "0", ".", "/", "+",
+    "⇤", "↹",
 ];
 const FUNCTIONS: [&str; 24] = [
     "sin", "cos", "tan", "asin", "acos", "atan", "abs", "sqrt", "floor", "ceil", "round", "PI", "min", "max", "if",
-    ",", ";", "⌫", "<", "≤", "=", "≠", "≥", ">",
+    ",", ";", "±", "<", "≤", "=", "≠", "≥", ">",
 ];
 
 #[derive(Clone)]
@@ -298,12 +305,12 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
     let drag = div()
         .id("number-pad-grip")
         .w(px(KEY_SIZE))
-        .h(px(KEY_SIZE + S_0))
+        .h(px(KEY_SIZE))
         .flex()
         .items_center()
         .justify_center()
         .text_color(t.text_mute)
-        .child("⠿")
+        .child(crate::ui::icon("move", FS_18, t.text_mute))
         .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
@@ -317,23 +324,25 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         underline: None,
         strikethrough: None,
     };
-    let shaped = window.text_system().shape_line(raw.clone().into(), px(FS_13), &[run], None);
-    let width = 220.;
-    let start = pos.x + px(KEY_SIZE + S_1_5);
-    let field = text(t, 13.)
+    let shaped = window.text_system().shape_line(raw.clone().into(), px(FS_18), &[run], None);
+    let width = span(4);
+    let start = pos.x + px(INSET + KEY_SIZE + GAP);
+    // Keep the insertion point visible on long expressions.
+    let scroll = (shaped.x_for_index(caret) - px(width - FS_18)).max(px(0.));
+    let field = text(t, FS_18)
         .id("number-pad-value")
         .w(px(width))
-        .h(px(KEY_SIZE + S_0))
+        .h(px(KEY_SIZE))
         .flex()
         .flex_col()
         .justify_center()
         .overflow_hidden()
-        .child(div().truncate().child(display))
+        .child(div().whitespace_nowrap().ml(-scroll).child(display))
         .child(div().text_size(px(FS_11)).text_color(color).truncate().child(answer))
         .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
-            let p = shaped.closest_index_for_x(ev.position.x - start);
+            let p = shaped.closest_index_for_x(ev.position.x - start + scroll);
             input.update(cx, |i, cx| i.set_selected_range(p..p, cx));
             w.refresh();
         });
@@ -341,18 +350,40 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         let target = target.clone();
         // Keep parameter names such as C and fx distinct from pad commands.
         let token = if id >= 100 { format!("@{s}") } else { s.to_owned() };
-        let selected = matches!((PAGE.get(), s), (0, "123") | (1, "fx") | (2, "𝑥"));
-        let fill = if s == "✓" {
-            t.accent
-        } else if selected {
-            t.raised_2
-        } else {
-            t.raised
+        let selected = id < 3 && PAGE.get() == id || id == 5 && PAGE.get() == 3;
+        let operator = matches!(s, "÷" | "×" | "−" | "+" | "/");
+        let digit = s.len() == 1 && (s.as_bytes()[0].is_ascii_digit() || matches!(s, "." | ","));
+        let fill = match s {
+            "✓" => t.accent,
+            _ if selected || operator => t.accent.mix(if selected { 0.24 } else { 0.12 }, t.raised),
+            _ if digit || id >= 100 => t.raised,
+            _ if id < 6 || s == "⌫" => t.float_bg_solid,
+            _ => t.text.mix(0.06, t.raised),
         };
-        let ink = if s == "✓" { t.on_accent } else { t.text };
-        let hot = t.hover_wash;
-        let down = t.accent;
-        let button = text(t, if label.chars().count() > 3 { 12. } else { 15. })
+        let ink = match s {
+            "✓" => t.on_accent,
+            _ if selected || operator => t.accent_hot,
+            _ if id < 6 => t.text_mute,
+            _ => t.text,
+        };
+        let hot = ink.mix(0.09, fill);
+        let down = ink.mix(0.18, fill);
+        let glyph = match s {
+            "✕" => Some("close"),
+            "✓" => Some("check"),
+            "⇤" => Some("caretLeft"),
+            "↹" => Some("caretRight"),
+            "…" => Some("more"),
+            _ => None,
+        };
+        let size = if digit || operator || s == "⌫" {
+            FS_18
+        } else if label.chars().count() > 4 {
+            12.
+        } else {
+            FS_14
+        };
+        let button = text(t, size)
             .id(("pad-key", id))
             .debug_selector(move || format!("pad-key-{id}"))
             .w(px(width))
@@ -366,7 +397,10 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
             .bg(fill)
             .text_color(ink)
             .active(move |d| d.bg(down))
-            .child(div().truncate().child(label))
+            .gap(px(S_1_5))
+            .when(selected || digit || operator || s == "✓", |d| d.font_weight(W_SEMIBOLD))
+            .children(glyph.map(|g| crate::ui::icon(g, FS_18, ink)))
+            .when(glyph.is_none() || matches!(s, "✓" | "✕"), |d| d.child(div().truncate().child(label)))
             .on_mouse_down(MouseButton::Left, move |_, w, cx| {
                 w.prevent_default();
                 cx.stop_propagation();
@@ -374,6 +408,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
                     "123" => PAGE.set(0),
                     "fx" => PAGE.set(1),
                     "𝑥" => PAGE.set(2),
+                    "…" => PAGE.set(if PAGE.get() == 3 { 0 } else { 3 }),
                     _ => {
                         apply(&token, &target, step, w, cx);
                         if matches!(token.as_str(), "⌫" | "+Δ" | "−Δ") {
@@ -396,8 +431,16 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
             });
         crate::motion::hover_bg(("pad-hover", id), button, fill, if s == "✓" { fill } else { hot })
     };
-    let line = || div().flex().flex_none().gap(px(S_0));
-    let header = line().child(drag).child(field);
+    let line = || div().flex().flex_none().gap(px(GAP));
+    let header = line().child(drag).child(field).child(key("⌫", 37, "⌫".into(), KEY_SIZE));
+    let shortcuts: &[&str] = match target.kind {
+        Kind::Length => &["mm", "in", "…"],
+        Kind::Angle => &["deg", "rad"],
+        Kind::Count => &[],
+    };
+    let tabs = line()
+        .children(["123", "fx", "𝑥"].iter().enumerate().map(|(i, k)| key(k, i, k.to_string(), KEY_SIZE)))
+        .children(shortcuts.iter().enumerate().map(|(i, k)| key(k, 3 + i, k.to_string(), KEY_SIZE)));
     let mut pad = solid_card(t)
         .id("number-pad")
         .debug_selector(|| "number-pad".into())
@@ -410,19 +453,25 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         .left(pos.x)
         .w(px(W))
         .h(px(H.min((compact::now().h - compact::now().safe.top - compact::now().safe.bottom - 10.).max(96.))))
-        .p(px(S_1_5 / 2.))
-        .gap(px(S_0))
-        .bg(t.float_bg_solid)
+        .p(px(S_2))
+        .gap(px(GAP))
+        .bg(t.float_bg_solid.mix(0.92, t.raised))
         .on_mouse_down(MouseButton::Left, |_, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
         })
         .child(header)
-        .child(line().children(
-            ["123", "fx", "𝑥", "−Δ", "+Δ", "⇤"].iter().enumerate().map(|(i, k)| key(k, i, k.to_string(), 44.)),
-        ));
-    let mut body = div().id("number-pad-body").flex().flex_col().gap(px(S_0)).min_h_0().overflow_y_scroll();
-    if PAGE.get() == 2 {
+        .child(tabs);
+    let mut body =
+        div().id(("number-pad-body", PAGE.get())).flex().flex_col().gap(px(GAP)).flex_1().min_h_0().overflow_y_scroll();
+    if PAGE.get() == 3 {
+        for (row, group) in LENGTHS.chunks(3).enumerate() {
+            body = body.child(
+                line()
+                    .children(group.iter().enumerate().map(|(i, k)| key(k, 30 + row * 3 + i, k.to_string(), span(2)))),
+            );
+        }
+    } else if PAGE.get() == 2 {
         let known = inspector::expr::known();
         let values = known.values();
         if values.is_empty() {
@@ -430,8 +479,12 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
                 body.child(text(t, 12.).px(px(S_2)).text_color(t.text_mute).child(crate::i18n::t("prefs.pad.empty")));
         }
         for (i, (name, n)) in values.iter().enumerate() {
-            body =
-                body.child(key(name, 100 + i, format!("{name}   {n} {}", known.unit(name).unwrap_or_default()), 274.));
+            body = body.child(key(
+                name,
+                100 + i,
+                format!("{name}   {n} {}", known.unit(name).unwrap_or_default()),
+                span(6),
+            ));
         }
     } else {
         let mut keys = if PAGE.get() == 1 { FUNCTIONS } else { DIGITS };
@@ -443,21 +496,13 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
                 line().children(chunk.iter().enumerate().map(|(c, k)| key(k, 6 + r * 6 + c, k.to_string(), 44.))),
             );
         }
-        if PAGE.get() == 0 {
-            let units: &[&str] = match target.kind {
-                Kind::Length => &["mm", "cm", "in", "m", "ft", "thou", "µm"],
-                Kind::Angle => &["deg", "rad"],
-                Kind::Count => &[],
-            };
-            for (row, group) in units.chunks(6).enumerate() {
-                body = body.child(
-                    line()
-                        .children(group.iter().enumerate().map(|(i, k)| key(k, 30 + row * 6 + i, k.to_string(), 44.))),
-                );
-            }
-        }
     }
-    pad = pad.child(body);
+    pad = pad.child(body).child(line().child(key("✕", 38, crate::i18n::t("common.cancel"), span(3))).child(key(
+        "✓",
+        39,
+        crate::i18n::t("common.ok"),
+        span(3),
+    )));
     Some(
         div().absolute().inset_0().child(pad).child(
             canvas(

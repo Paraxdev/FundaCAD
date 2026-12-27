@@ -367,7 +367,18 @@ fn the_pad_edits_the_extrude_field_without_the_system_keyboard() {
     assert!(inside(card, size, bars(size)));
     assert!(!card.contains(&field.center()));
     assert!(gpui::virtual_keyboard_held());
-    for name in ["pad-key-22", "pad-key-6", "pad-key-25", "pad-key-13", "pad-key-29"] {
+    let ok = cx.debug_bounds("pad-key-39").unwrap();
+    let cancel = cx.debug_bounds("pad-key-38").unwrap();
+    assert!(cancel.right() < ok.left() && ok.size.height >= px(44.));
+    for page in ["pad-key-1", "pad-key-2", "pad-key-5", "pad-key-0"] {
+        press(cx, page);
+        assert_eq!(cx.debug_bounds("pad-key-39"), Some(ok));
+        assert_eq!(cx.debug_bounds("pad-key-38"), Some(cancel));
+        if page == "pad-key-5" {
+            assert!(card.contains(&cx.debug_bounds("pad-key-36").unwrap().center()));
+        }
+    }
+    for name in ["pad-key-17", "pad-key-6", "pad-key-25", "pad-key-13", "pad-key-39"] {
         press(cx, name);
     }
     assert_eq!(cx.read(|cx| v.read(cx).doc().unwrap()["features"][1]["distance"].as_f64()), Some(7.5));
