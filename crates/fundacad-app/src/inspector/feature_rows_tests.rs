@@ -356,7 +356,8 @@ fn typed_values_of_the_wrong_kind_are_refused() {
     assert_eq!(parse(Kind::Length, "30deg"), Err("° is not a length".into()));
     assert_eq!(parse(Kind::Count, "3mm"), Err("this field is unitless, write a plain number".into()));
     assert_eq!(parse(Kind::Length, "abc"), Err("not a number or a measurement".into()));
-    assert_eq!(parse(Kind::Length, "2 + 3"), Err("not a number or a measurement".into()));
+    assert_eq!(parse(Kind::Length, "2 + 3"), Ok(5.));
+    assert_eq!(parse(Kind::Length, "2 +"), Err("not a number or a measurement".into()));
     assert_eq!(parse(Kind::Length, "  "), Err("empty value".into()));
 }
 

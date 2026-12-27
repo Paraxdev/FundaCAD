@@ -189,7 +189,7 @@ impl Viewport {
 
 #[cfg(test)]
 mod barrel_tests {
-    use super::*;
+    use super::{MouseButton, RightPress};
     #[test]
     fn a_barrel_tap_opens_the_menu_but_a_drag_back_to_the_start_does_not() {
         let mut press = RightPress::default();

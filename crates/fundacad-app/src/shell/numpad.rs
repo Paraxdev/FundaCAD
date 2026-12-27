@@ -3,6 +3,8 @@
 
 use crate::inspector::{self, Kind};
 use crate::theme::Theme;
+use crate::ui::compact::TARGET as KEY_SIZE;
+use crate::ui::tokens::{FS_11, FS_13, R_SM, S_0, S_1_5, S_2};
 use crate::ui::{compact, solid_card, text};
 
 use gpui::*;
@@ -295,8 +297,8 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
     }
     let drag = div()
         .id("number-pad-grip")
-        .w(px(44.))
-        .h(px(46.))
+        .w(px(KEY_SIZE))
+        .h(px(KEY_SIZE + S_0))
         .flex()
         .items_center()
         .justify_center()
@@ -315,19 +317,19 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         underline: None,
         strikethrough: None,
     };
-    let shaped = window.text_system().shape_line(raw.clone().into(), px(13.), &[run], None);
+    let shaped = window.text_system().shape_line(raw.clone().into(), px(FS_13), &[run], None);
     let width = 220.;
-    let start = pos.x + px(50.);
+    let start = pos.x + px(KEY_SIZE + S_1_5);
     let field = text(t, 13.)
         .id("number-pad-value")
         .w(px(width))
-        .h(px(46.))
+        .h(px(KEY_SIZE + S_0))
         .flex()
         .flex_col()
         .justify_center()
         .overflow_hidden()
         .child(div().truncate().child(display))
-        .child(div().text_size(px(11.)).text_color(color).truncate().child(answer))
+        .child(div().text_size(px(FS_11)).text_color(color).truncate().child(answer))
         .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
@@ -350,19 +352,19 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         let ink = if s == "✓" { t.on_accent } else { t.text };
         let hot = t.hover_wash;
         let down = t.accent;
-        text(t, if label.chars().count() > 3 { 12. } else { 15. })
+        let button = text(t, if label.chars().count() > 3 { 12. } else { 15. })
             .id(("pad-key", id))
             .debug_selector(move || format!("pad-key-{id}"))
             .w(px(width))
-            .h(px(44.))
+            .h(px(KEY_SIZE))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(9.))
+            .rounded(px(R_SM))
+            .squircle()
             .bg(fill)
             .text_color(ink)
-            .hover(move |d| d.bg(hot))
             .active(move |d| d.bg(down))
             .child(div().truncate().child(label))
             .on_mouse_down(MouseButton::Left, move |_, w, cx| {
@@ -391,9 +393,10 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
                     }
                 }
                 w.refresh();
-            })
+            });
+        crate::motion::hover_bg(("pad-hover", id), button, fill, if s == "✓" { fill } else { hot })
     };
-    let line = || div().flex().flex_none().gap(px(2.));
+    let line = || div().flex().flex_none().gap(px(S_0));
     let header = line().child(drag).child(field);
     let mut pad = solid_card(t)
         .id("number-pad")
@@ -407,8 +410,8 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         .left(pos.x)
         .w(px(W))
         .h(px(H.min((compact::now().h - compact::now().safe.top - compact::now().safe.bottom - 10.).max(96.))))
-        .p(px(3.))
-        .gap(px(2.))
+        .p(px(S_1_5 / 2.))
+        .gap(px(S_0))
         .bg(t.float_bg_solid)
         .on_mouse_down(MouseButton::Left, |_, w, cx| {
             w.prevent_default();
@@ -418,12 +421,13 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         .child(line().children(
             ["123", "fx", "𝑥", "−Δ", "+Δ", "⇤"].iter().enumerate().map(|(i, k)| key(k, i, k.to_string(), 44.)),
         ));
-    let mut body = div().id("number-pad-body").flex().flex_col().gap(px(2.)).min_h_0().overflow_y_scroll();
+    let mut body = div().id("number-pad-body").flex().flex_col().gap(px(S_0)).min_h_0().overflow_y_scroll();
     if PAGE.get() == 2 {
         let known = inspector::expr::known();
         let values = known.values();
         if values.is_empty() {
-            body = body.child(text(t, 12.).px(px(8.)).text_color(t.text_mute).child(crate::i18n::t("prefs.pad.empty")));
+            body =
+                body.child(text(t, 12.).px(px(S_2)).text_color(t.text_mute).child(crate::i18n::t("prefs.pad.empty")));
         }
         for (i, (name, n)) in values.iter().enumerate() {
             body =

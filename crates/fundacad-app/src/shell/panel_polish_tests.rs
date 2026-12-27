@@ -194,12 +194,16 @@ fn a_parameter_box_evaluates_units_and_keeps_what_it_refuses(app: &mut TestAppCo
     let before = r.doc();
     let key = "param:wall";
     r.set_text(key, "10+2");
-    assert_eq!(r.text(key), "10+2");
+    assert_eq!((r.text(key).as_str(), r.problem(key)), ("12", None));
+    r.undo();
+    assert_eq!(r.doc(), before);
+    r.set_text(key, "10+");
+    assert_eq!(r.text(key), "10+");
     assert!(r.problem(key).is_some());
     assert!(r.drawn("param-problem"));
     assert_eq!(r.doc(), before);
     r.redraw();
-    assert_eq!(r.text(key), "10+2", "still there after the next draw");
+    assert_eq!(r.text(key), "10+", "still there after the next draw");
 
     r.set_text(key, "1 in");
     assert_eq!(r.doc()["paramDefs"]["wall"]["value"], json!(25.4));
@@ -236,9 +240,9 @@ fn leaving_a_parameter_box_by_a_click_enters_what_was_typed(app: &mut TestAppCon
             }
         };
         r.click_box("wall");
-        r.keys("ctrl-a 1 0 + 2");
+        r.keys("ctrl-a 1 0 +");
         leave(&mut r);
-        assert_eq!(r.text(wall), "10+2", "{to}");
+        assert_eq!(r.text(wall), "10+", "{to}");
         assert!(r.problem(wall).is_some() && r.drawn("param-problem"), "{to}");
         assert_eq!(r.doc()["paramDefs"], before["paramDefs"], "{to}");
 
@@ -270,14 +274,14 @@ fn a_refused_parameter_stays_until_its_own_value_changes(app: &mut TestAppContex
     let Some(mut r) = rig(app, features()) else { return };
     let (wall, gap) = ("param:wall", "param:gap");
     r.set_text(wall, "7");
-    r.set_text(wall, "10+2");
+    r.set_text(wall, "10+");
     r.set_text(gap, "9");
     assert_eq!(r.doc()["paramDefs"]["gap"]["value"], json!(9));
-    assert_eq!(r.text(wall), "10+2");
+    assert_eq!(r.text(wall), "10+");
     assert!(r.problem(wall).is_some() && r.drawn("param-problem"));
 
     r.undo();
-    assert_eq!((r.text(gap).as_str(), r.text(wall).as_str()), ("4", "10+2"), "a box with the caret follows undo");
+    assert_eq!((r.text(gap).as_str(), r.text(wall).as_str()), ("4", "10+"), "a box with the caret follows undo");
     r.undo();
     assert_eq!((r.text(wall).as_str(), r.problem(wall)), ("2.5", None), "undo changed the wall itself");
     let undone = r.doc();
@@ -289,7 +293,7 @@ fn a_refused_parameter_stays_until_its_own_value_changes(app: &mut TestAppContex
 fn another_decimal_mark_rewrites_the_parameter_boxes(app: &mut TestAppContext) {
     let Some(mut r) = rig(app, features()) else { return };
     let (wall, gap) = ("param:wall", "param:gap");
-    r.set_text(gap, "10+2");
+    r.set_text(gap, "10+");
     r.click("step-f3");
     r.cx.update(|window, cx| {
         r.s.update(cx, |s, cx| {
@@ -299,7 +303,7 @@ fn another_decimal_mark_rewrites_the_parameter_boxes(app: &mut TestAppContext) {
         })
     });
     r.redraw();
-    assert_eq!((r.text(wall).as_str(), r.text(gap).as_str()), ("2.5", "10+2"), "a refused text stays as typed");
+    assert_eq!((r.text(wall).as_str(), r.text(gap).as_str()), ("2.5", "10+"), "a refused text stays as typed");
 }
 
 #[gpui::test]
