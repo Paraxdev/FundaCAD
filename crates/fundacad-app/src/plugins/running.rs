@@ -775,6 +775,14 @@ pub(super) fn change_setting(id: &str, node: &str, value: Value, cx: &mut App) {
 }
 
 fn start_tool(r: &Running, ty: &str, cx: &mut App) {
+    // Standard Thread uses the host's measured round face and writes the portable thread feature.
+    if super::manifest::same_id(&r.id, "FundaCAD.Screws") && ty == crate::tools::thread::standard::COMMAND {
+        let Some(v) = viewport(cx) else { return };
+        if v.read(cx).doc().is_some() && v.read(cx).body_count() == 0 {
+            return crate::overlay::toast(cx, crate::overlay::Toast::info(r.strings.t("thread.needsBody").to_owned()));
+        }
+        return crate::shell::start_tool(&v, &crate::tools::thread::standard::TOOL, cx);
+    }
     if !may_start(&r.feature_types, ty) {
         return log::warn!("plugin {}: tool.start({ty}) names a feature type it does not declare", r.id);
     }

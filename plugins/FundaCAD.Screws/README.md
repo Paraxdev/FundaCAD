@@ -54,6 +54,20 @@ in nuts and inserts, so a screw in its nut does not show as a clash and a cleara
 against it is checked against the outside of the thread. Choose Modeled helix for a real 60 degree
 thread, cut to the ISO 68-1 basic depth, right or left hand. It is slower to build and much heavier.
 
+## Standard Thread
+
+Choose **Insert > Standard Thread** and pick the round face of a shaft or bore. The size starts
+at the closest ISO metric, UNC or UNF match. You can also choose trapezoidal Tr or ACME.
+For example, a 5 mm shaft starts at M5 and a 5 mm tap hole starts at M6.
+
+For a bore, select **Tap drill** to cut the groove or **Nominal** to add the tooth inside the
+bore. Check the diameter difference before committing. Choose the hand and one to eight starts.
+The lead is the pitch times the number of starts. **Print fit** starts with 0.2 mm radial
+clearance. Adjust the clearance, offset and length in millimeters.
+
+The thread appears in History and stays editable there. The saved profile builds even with
+Fasteners turned off. For a custom pitch use **Modify > Thread**.
+
 ## Your own fasteners
 
 My fasteners, New fastener, or Make a custom one from this on any catalog item. The form asks for
@@ -71,7 +85,7 @@ regardless.
 | grant | what it does with it |
 | --- | --- |
 | `document.read` | reads which face is selected, and which fastener a body came from |
-| `document.write` | adds the inserted fastener to your history |
+| `document.write` | adds a fastener or standard thread to your history |
 | `geometry.build` | builds the preview and the solid in the geometry engine |
 | `files.read` | reads a fastener library file you pick to import |
 | `files.write` | writes your fastener library to a file you pick |

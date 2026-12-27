@@ -359,6 +359,15 @@ impl wit::fundacad::app::host::Host for State {
     }
 
     fn tool_start(&mut self, feature_type: String) -> Result<(), Failure> {
+        if feature_type == crate::tools::thread::standard::COMMAND
+            && super::manifest::same_id(&self.setup.id, "FundaCAD.Screws")
+        {
+            for grant in ["document.read", "document.write"] {
+                if !self.has(grant) {
+                    return Err(refused(grant));
+                }
+            }
+        }
         if feature_type.len() > 64 || self.out.tools.len() >= MAX_OUT {
             return Err(Failure::Failed("too many or too long tool requests in one call".into()));
         }

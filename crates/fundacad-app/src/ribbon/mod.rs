@@ -205,6 +205,7 @@ pub const MODEL: &[Group] = &[
             one("insert-document", "tool.insertDocument", "insertDocument"),
             one("insert-reference-image", "tool.insertReferenceImage", "refImage"),
             one("fasteners", "screws.tool.fasteners", "screws/fasteners"),
+            one("standard-thread", "screws.tool.standardThread", "thread"),
             Item::Family {
                 id: "gears",
                 label: "tool.family.gears",

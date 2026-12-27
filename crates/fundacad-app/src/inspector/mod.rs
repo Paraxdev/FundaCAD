@@ -19,10 +19,12 @@ pub use parse::{parse, parse_in, parse_with};
 pub use targets::{TargetField, TargetKind};
 
 use crate::document::Target;
+use crate::tools::thread::standard;
 use crate::viewport::FeatureIssue;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
+    Readout(String),
     /// What the last build said of the feature, the note its History step carries.
     Note {
         text: String,
@@ -170,6 +172,11 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
         let value = f.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
         out.push(Row::Text { field, label, value });
     }
+    let catalog = ty == "thread" && standard::standard(f);
+    let fixed = |key| bound(doc, id, key) || f.get(key).is_some_and(Value::is_string);
+    if catalog {
+        standard::rows(f, &mut out, fixed("pitch"), fixed("clearance"));
+    }
     for c in options::choice_fields(ty).iter().filter(|c| options::field_applies(ty, c.field, f)) {
         let (options, current) = match (ty, c.field) {
             ("patternCircular", "axis") => options::pattern_axis_choice(f, &all),
@@ -196,7 +203,24 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
     }
     let params = crate::sketch::solve::params(doc);
     for n in num_fields(ty, f, &params).into_iter().filter(|n| options::field_applies(ty, &n.key, f)) {
-        out.push(Row::Number(num_row(doc, f, ty, n)));
+        if catalog
+            && ((n.key == "pitch" && !fixed("pitch"))
+                || (n.key == "clearance"
+                    && !fixed("clearance")
+                    && !f.get("clearance").and_then(Value::as_f64).is_some_and(|v| v > 0.)))
+        {
+            continue;
+        }
+        let mut row = num_row(doc, f, ty, n);
+        if catalog {
+            match row.field.as_str() {
+                "starts" => row.rule.at_most = Some(8.),
+                "offset" | "clearance" => row.rule.at_least = Some(0.),
+                "length" => row.rule.positive = true,
+                _ => {}
+            }
+        }
+        out.push(Row::Number(row));
     }
     out
 }
@@ -251,6 +275,13 @@ pub fn option_patch(doc: &Map<String, Value>, id: &str, field: &str, value: &Val
     }
     let f = features(doc).into_iter().find(|f| id_of(f) == id)?;
     let ty = type_of(f);
+    if ty == "thread" && matches!(field, "threadSystem" | "threadSize" | "boreAt" | "printFit") {
+        let key = if field == "printFit" { "clearance" } else { "pitch" };
+        if !standard::standard(f) || bound(doc, id, key) || f.get(key).is_some_and(Value::is_string) {
+            return None;
+        }
+        return standard::patch(f, field, value);
+    }
     let s = value.as_str().unwrap_or_default();
     let mut patch: options::Patch = vec![(field.to_string(), (!value.is_null()).then(|| value.clone()))];
     if ty == "patternCircular" && field == "axis" {

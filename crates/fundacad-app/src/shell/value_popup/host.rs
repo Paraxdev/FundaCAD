@@ -45,6 +45,9 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut Contex
 /// The running feature's type when it takes the popup.
 pub fn popup_type(f: &Value) -> Option<&str> {
     let ty = f.get("type").and_then(Value::as_str)?;
+    if ty == "thread" && f.as_object().is_some_and(crate::tools::thread::standard::standard) {
+        return None;
+    }
     spec::spec(ty).map(|_| ty)
 }
 

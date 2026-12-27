@@ -8,6 +8,7 @@ pub mod catalogue;
 pub mod library;
 
 pub const COMMAND: &str = "fasteners";
+pub const STANDARD: &str = "standard-thread";
 pub const SPECS_MENU: &str = "specs";
 pub const GENERATOR: &str = "fastener";
 /// Where a fastener stands without a picked face, at the origin along +Z, kept in the feature as the native did.
@@ -114,7 +115,8 @@ mod guest {
             if let Err(e) = host::menu_register(SPECS_MENU, "context.fastenerSpecs") {
                 host::log(&format!("no Fastener Specs row: {e:?}"));
             }
-            host::command_register(COMMAND, "panel.title").map_err(|e| format!("{e:?}"))
+            host::command_register(COMMAND, "panel.title").map_err(|e| format!("{e:?}"))?;
+            host::command_register(STANDARD, "tool.standardThread").map_err(|e| format!("{e:?}"))
         }
 
         fn render(surface: String) -> String {
@@ -126,6 +128,14 @@ mod guest {
 
         fn on_event(e: Event) {
             match e {
+                Event::Command(c) if c == STANDARD => {
+                    if OPEN.replace(false) {
+                        host::panel_close(SURFACE);
+                    }
+                    if let Err(e) = host::tool_start(STANDARD) {
+                        host::log(&format!("Standard Thread could not start: {e:?}"));
+                    }
+                }
                 Event::Command(c) if c == COMMAND => {
                     LIB.with_borrow_mut(|l| l.iter_mut().for_each(|l| l.document = None));
                     let open = !OPEN.get();

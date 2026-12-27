@@ -1,6 +1,9 @@
 //! Thread, FundaCAD 1's threadTool.ts and threadMath.ts: one round face, a coarse ISO pitch for its diameter and the
 //! 60 degree groove the engine sweeps along it. The view measures the face, this side only does the arithmetic.
 
+#[path = "standard_thread.rs"]
+pub mod standard;
+
 #[cfg(test)]
 #[path = "thread_tests.rs"]
 mod tests;
@@ -112,6 +115,9 @@ pub fn start(_: &Doc, s: &Selection) -> Result<Start, String> {
 /// The pitch, groove and axis for the measured face, and the measure kept in `spec` so a new pitch regrooves it. The
 /// thread runs the face's whole length, as FundaCAD 1's.
 pub fn seat(f: &mut Map<String, Value>, round: &Round) -> Result<(), String> {
+    if standard::standard(f) {
+        return standard::seat(f, round);
+    }
     let pitch = coarse_pitch(2.0 * round.radius);
     let profile = groove(round.radius, pitch, round.external).ok_or_else(|| i18n::t("tool.thread.tooCoarse"))?;
     f.insert("pitch".into(), json!(pitch));
@@ -178,6 +184,9 @@ pub fn keep_groove(doc: &mut Doc) {
 /// What OK waits for beyond the face: a pitch the face can take and at least one whole turn.
 pub fn short(f: &Value) -> Option<String> {
     let f = f.as_object()?;
+    if standard::standard(f) {
+        return standard::short(f);
+    }
     let (radius, external) = measured(f)?;
     let pitch = f.get("pitch").and_then(Value::as_f64)?;
     if groove(radius, pitch, external).is_none() {

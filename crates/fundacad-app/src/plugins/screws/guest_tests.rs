@@ -69,6 +69,24 @@ fn the_guest_catalogue_expands_every_choice_as_the_native_does() {
     assert!(guest::expand(&g, &guest::ItemChoice { family: "nope".into(), ..Default::default() }).is_err());
 }
 
+#[test]
+fn standard_thread_starts_from_the_package_only_with_document_grants() {
+    let command = crate::tools::thread::standard::COMMAND;
+    assert_eq!(crate::plugins::command_id(super::ID, command), command);
+    let mut guest = load(&["document.read", "document.write"], None);
+    guest.on_event(&Event::Command("fasteners".into())).unwrap();
+    guest.take_outbox();
+    guest.on_event(&Event::Command(command.into())).unwrap();
+    let out = guest.take_outbox();
+    assert_eq!(out.tools, [command]);
+    assert_eq!(out.panel, Some(("library".into(), false)));
+    for grant in ["document.read", "document.write"] {
+        let mut restricted = load(&[grant], None);
+        restricted.on_event(&Event::Command(command.into())).unwrap();
+        assert!(restricted.take_outbox().tools.is_empty());
+    }
+}
+
 /// Builds plugins/FundaCAD.Screws/logic-rs for wasm32-wasip2 once per test run.
 pub fn screws_logic() -> &'static [u8] {
     static WASM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
@@ -153,7 +171,13 @@ fn press(l: &mut Logic) {
 #[test]
 fn the_command_toggles_the_library_panel_and_its_tree_reads() {
     let mut l = load(&["document.read", "document.write"], None);
-    assert_eq!(l.take_outbox().commands, [("fasteners".to_owned(), "panel.title".to_owned())]);
+    assert_eq!(
+        l.take_outbox().commands,
+        [
+            ("fasteners".to_owned(), "panel.title".to_owned()),
+            ("standard-thread".to_owned(), "tool.standardThread".to_owned())
+        ]
+    );
     let id = crate::plugins::command_id(super::ID, "fasteners");
     assert_eq!(id, "fasteners", "the palette id stays the native one");
     l.on_event(&Event::Command("fasteners".into())).unwrap();
