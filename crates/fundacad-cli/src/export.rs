@@ -97,24 +97,6 @@ fn same_file(doc: &str, out: &str) -> bool {
     }
 }
 
-/// A blob store of its own for this run, removed when dropped.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(parent: &Path, tag: &str) -> Result<TempDir, String> {
-        let dir = parent.join(format!(".fundacad-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-        Ok(TempDir(dir))
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 pub(super) fn rebuild_saved(raw: &Value) -> Result<builder::Rebuild, String> {
     let typed = CadDocument::from_value_lenient(raw).map_err(|e| format!("the document does not parse: {e}"))?;
     let built = builder::rebuild(&typed, raw, &NoWatch).map_err(|_| "the rebuild was canceled".to_string())?;
@@ -133,8 +115,8 @@ fn export(args: &Args) -> Result<Vec<String>, String> {
     if let Some(dir) = &args.blob_dir {
         std::env::set_var("FUNDACAD_BLOB_DIR", dir);
     } else if std::env::var_os("FUNDACAD_BLOB_DIR").is_none_or(|d| d.is_empty()) {
-        let dir = TempDir::new(&std::env::temp_dir(), "export-blobs")?;
-        std::env::set_var("FUNDACAD_BLOB_DIR", &dir.0);
+        let dir = tempfile::tempdir().map_err(|e| format!("cannot create a temporary blob store: {e}"))?;
+        std::env::set_var("FUNDACAD_BLOB_DIR", dir.path());
         _own_blobs = Some(dir);
     }
     let blob_dir = fundacad_geom::import::blobstore::default_root();
@@ -187,8 +169,12 @@ fn export(args: &Args) -> Result<Vec<String>, String> {
     let out = Path::new(&args.out);
     let file_name = out.file_name().ok_or_else(|| format!("--out {} names no file", args.out))?;
     let parent = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let stage = TempDir::new(parent, "export")?;
-    let staged = stage.0.join(file_name);
+    std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    let stage = tempfile::Builder::new()
+        .prefix(".fundacad-export-")
+        .tempdir_in(parent)
+        .map_err(|e| format!("cannot stage the export in {}: {e}", parent.display()))?;
+    let staged = stage.path().join(file_name);
     let staged_str = staged.to_string_lossy();
     let reply = export::export_built(&req, &raw, &args.format, &staged_str, &built.bodies, &built.errors);
     if let Some(e) = reply.get("error") {
