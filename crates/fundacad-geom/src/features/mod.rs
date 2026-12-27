@@ -7,6 +7,7 @@ mod cleanup;
 mod datum;
 mod datum_refs;
 mod defeature;
+mod emboss;
 mod extent;
 mod extrude;
 mod face_anchor;
@@ -69,6 +70,7 @@ fn handle(ctx: &mut Ctx, f: &Feature) -> FResult {
         Feature::Hole(h) => hole::handle(ctx, h),
         Feature::Thread(t) => thread::handle(ctx, t),
         Feature::TextOnFace(t) => text_on_face::handle(ctx, t),
+        Feature::Emboss(e) => text_on_face::emboss(ctx, e),
         Feature::Fillet(b) => blend::fillet(ctx, b),
         Feature::Chamfer(b) => blend::chamfer(ctx, b),
         Feature::Loft(l) => loft_sweep::loft(ctx, l),
