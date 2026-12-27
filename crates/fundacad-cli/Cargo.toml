@@ -21,6 +21,7 @@ fundacad-core = { path = "../fundacad-core" }
 fundacad-engine = { path = "../fundacad-engine", features = ["ws"] }
 fundacad-format = { path = "../fundacad-format" }
 fundacad-geom = { path = "../fundacad-geom", features = ["plugins"] }
+fundacad-mcp = { path = "../fundacad-mcp" }
 fundacad-protocol = { path = "../fundacad-protocol" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
