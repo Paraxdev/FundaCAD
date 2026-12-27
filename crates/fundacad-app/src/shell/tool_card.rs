@@ -374,8 +374,7 @@ impl Shell {
         }
         COMMITTING.set(None);
         if v.doc().is_some_and(|d| tools::feature(d, &id).is_some()) {
-            self.timeline.rows = crate::timeline::rows::Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
-            self.timeline.show_step(id);
+            self.pick_opened(id, cx);
         }
     }
 

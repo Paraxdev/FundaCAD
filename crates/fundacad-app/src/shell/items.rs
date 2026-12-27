@@ -696,8 +696,8 @@ impl Shell {
                             return self.open_feature(&id, cx)
                         }
                         (Some(false), _) => self.start_rename(&node.k, window, cx),
-                        (Some(true), _) | (None, None) => self.pick_opened(id),
-                        (None, Some(editing)) => self.pick_opened(editing),
+                        (Some(true), _) | (None, None) => self.pick_opened(id, cx),
+                        (None, Some(editing)) => self.pick_opened(editing, cx),
                     }
                     return cx.notify();
                 }

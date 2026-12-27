@@ -288,3 +288,29 @@ fn a_thousand_bodies_picked_seed_each_maker_once() {
     assert!(got.near.is_empty(), "a step that made one body first is never also only near");
     assert!(took < std::time::Duration::from_secs(1), "one pass over the bodies, took {took:?}");
 }
+
+#[test]
+fn an_explicit_jump_reveals_only_its_step_without_changing_the_related_filter() {
+    let mut d = doc();
+    d.insert("historyGroups".into(), json!({"hole": "Recess", "bore": "Recess"}));
+    let mut timeline = super::Timeline { doc: d.into(), ..Default::default() };
+    timeline.tools.folded.insert("hole".into());
+    let picked = strings(&["round"]);
+    let near = related(&timeline.doc, &picked);
+    assert_eq!(near, Some(strings(&["pad", "round"])));
+    let drawn = |timeline: &super::Timeline, seeds: &[String]| {
+        let layout = timeline.layout(seeds, related(&timeline.doc, seeds).as_deref());
+        crate::timeline::ids(&timeline.doc).into_iter().filter(|id| layout.shown.contains(id)).collect::<Vec<_>>()
+    };
+    assert_eq!(drawn(&timeline, &picked), strings(&["pad", "round"]));
+    timeline.show_step("bore".into(), picked.clone());
+    assert_eq!(timeline.reveal.take().as_deref(), Some("bore"));
+    assert_eq!(timeline.rows.sole(), Some("bore"));
+    assert!(!timeline.tools.folded.contains("hole"));
+    assert_eq!(drawn(&timeline, &picked), strings(&["pad", "bore", "round"]));
+    assert_eq!(drawn(&timeline, &strings(&["lid"])), strings(&["lid"]));
+    timeline.rows = rows(&["pad"]);
+    assert_eq!(drawn(&timeline, &picked), strings(&["pad", "round"]));
+    assert_eq!(related(&timeline.doc, &picked), near);
+    assert!(!timeline.related_off);
+}

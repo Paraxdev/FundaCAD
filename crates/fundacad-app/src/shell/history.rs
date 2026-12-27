@@ -14,7 +14,6 @@ use crate::theme::{
     Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, R_MARK, R_PILL, S_0, S_1, S_2, S_3, S_4, W_SEMIBOLD,
 };
 use crate::timeline::chips::{self, Marks};
-use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels};
 use crate::ui::{compact, icon, icon_button, text};
 use crate::viewport::FeatureIssue;
@@ -88,7 +87,7 @@ impl Shell {
         let picked = self.selection_seeds(cx);
         let seeds = picked.all();
         let related = if fc { self.related_rows(&seeds) } else { None };
-        let mut layout = self.history_layout(related.as_deref());
+        let mut layout = self.timeline.layout(&seeds, related.as_deref());
         if !fc {
             layout.shown.extend(ids.iter().cloned());
         }
@@ -401,8 +400,7 @@ impl Shell {
         }
         let id = failed[self.timeline.err_cycle % failed.len()].clone();
         self.timeline.err_cycle += 1;
-        self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
-        self.timeline.show_step(id);
+        self.pick_opened(id, cx);
         cx.notify();
     }
 }
