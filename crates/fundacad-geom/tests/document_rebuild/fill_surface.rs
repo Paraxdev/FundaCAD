@@ -16,6 +16,10 @@ fn picks(points: &[[i32; 3]]) -> Vec<Value> {
 
 fn build(mut features: Vec<Value>, edges: Vec<Value>) -> Rebuild {
     features.push(json!({"id":"patch", "type":"fillSurface", "edges":edges}));
+    rebuild(features)
+}
+
+fn rebuild(features: Vec<Value>) -> Rebuild {
     let doc = json!({"parameters":{}, "features":features});
     let typed: CadDocument = serde_json::from_value(doc.clone()).unwrap();
     builder::rebuild(&typed, &doc, &NoWatch).expect("not cancelled")
@@ -54,6 +58,33 @@ fn a_single_circular_edge_caps_a_hole_without_plugging_it() {
     let area = std::f64::consts::PI * 4.;
     check_patch(&r, area, 1);
     assert!((kernel::volume_precise(&r.bodies[0].shape) - (1000. - area * 10.)).abs() < 1e-5);
+}
+
+#[test]
+fn automatic_extrude_targets_leave_the_patch_intact() {
+    // The r2 tool crosses the top patch and extends 1 mm past each side of the cube.
+    let area = std::f64::consts::PI * 4.0;
+    for (operation, expected) in
+        [("cut", 1000.0 - 10.0 * area), ("join", 1000.0 + 2.0 * area), ("intersect", 10.0 * area)]
+    {
+        let r = rebuild(vec![
+            cube(),
+            json!({"id":"patch", "type":"fillSurface", "edges":picks(&TOP)}),
+            json!({"id":"sk", "type":"sketch", "plane":{"origin":[0,0,-6],"normal":[0,0,1],"xdir":[1,0,0]},
+                   "entities":[{"id":"c","type":"circle","radius":2}]}),
+            json!({"id":"post", "type":"extrude", "sketch":"sk", "distance":12, "operation":operation}),
+        ]);
+        assert!(r.errors.is_empty(), "{operation}: {:?}", r.errors);
+        assert_eq!(r.bodies.len(), 2);
+        // Joining can reorder bodies and assign a new id to the combined solid.
+        let solid = &r.bodies.iter().find(|b| b.id != "body2").expect("solid").shape;
+        let patch = &r.bodies.iter().find(|b| b.id == "body2").expect("patch").shape;
+        assert_eq!(kernel::count(solid, Kind::Solid), 1);
+        assert!((kernel::volume_precise(solid) - expected).abs() < 1e-5, "{operation}");
+        assert_eq!(kernel::count(patch, Kind::Face), 1);
+        assert_eq!(kernel::count(patch, Kind::Edge), 4);
+        assert!((patch.surface_area() - 100.0).abs() < 1e-6);
+    }
 }
 
 #[test]

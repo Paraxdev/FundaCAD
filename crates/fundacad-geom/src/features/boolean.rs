@@ -302,7 +302,7 @@ fn cut_missed(extrude: bool, unseen: usize, recorded: bool) -> &'static str {
 }
 
 /// `_combine`: merge a solid a feature made as its `operation` and `targets` ask, `name` labelling a new body.
-/// Named `targets` are acted on hidden or not, otherwise every reached body not in `hidden` (the live eye states
+/// Named `targets` are acted on hidden or not, otherwise every reached solid body not in `hidden` (the live eye states
 /// unless the caller records its own set).
 pub fn combine(
     ctx: &mut Ctx,
@@ -343,7 +343,12 @@ pub fn combine(
             return Err(ctx.scan_refusal(i, "a join, cut or intersect"));
         }
     }
-    candidates.retain(|&i| !ctx.bodies[i].scan);
+    // A standalone face can overlap the extrusion but has no volume to
+    // cut or join. Keep patches out of automatic targets and hidden probes.
+    candidates.retain(|&i| {
+        let body = &ctx.bodies[i];
+        !body.scan && (targets.is_some() || kernel::count(body.shape(), Kind::Solid) > 0)
+    });
     let (skipped, candidates): (Vec<usize>, Vec<usize>) =
         candidates.into_iter().partition(|&i| hidden.contains(&ctx.bodies[i].id));
     let hits: Vec<usize> = crate::bench::phase("combine_bbox", || {
