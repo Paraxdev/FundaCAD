@@ -31,6 +31,6 @@ fn graph_surface(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
 
 fn graph_param(slot: u32, value: vec4f) {}
 fn graph_mat(m: ptr<function, Mat>, albedo: vec3f) {}
-fn graph_light(m: Mat, it: Inst, q: vec3f, n: vec3f, v: vec3f) -> vec3f {
+fn graph_light(m: Mat, it: Inst, q: vec3f, n: vec3f, v: vec3f, ib: u32, bary: vec2f) -> vec3f {
   return m.emission.rgb;
 }

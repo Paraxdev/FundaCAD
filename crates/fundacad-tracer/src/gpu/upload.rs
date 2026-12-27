@@ -191,6 +191,13 @@ fn alias_table(entries: &[(u32, u32, f32)]) -> Emitters {
     Emitters { table, count: n as u32, total: total as f32 }
 }
 
+/// Three equal 10-bit channels keep grays neutral. Square-root spacing gives
+/// the dark end more steps in the same word. See vcol in trace.wgsl.
+fn pack_paint(rgb: &[f32; 3]) -> u32 {
+    let [r, g, b] = rgb.map(|x| (x.clamp(0.0, 1.0).sqrt() * 1023.0).round() as u32);
+    r | (g << 10) | (b << 20)
+}
+
 pub(super) struct Shading {
     pub(super) pos: wgpu::Buffer,
     pub(super) nrm: wgpu::Buffer,
@@ -243,10 +250,7 @@ impl Tracer {
                 tri_slots(&m.groups, m.tri_count()).into_iter().zip(faces).map(|(s, f)| s | (f & 0xffff) << 16),
             );
             match &m.colors {
-                Some(c) if c.len() == m.positions.len() => cols.extend(c.iter().map(|c| {
-                    let q = |x: f32| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
-                    q(c[0]) | (q(c[1]) << 8) | (q(c[2]) << 16) | (255 << 24)
-                })),
+                Some(c) if c.len() == m.positions.len() => cols.extend(c.iter().map(pack_paint)),
                 _ => cols.extend(std::iter::repeat_n(u32::MAX, m.positions.len())),
             }
             if let Some(GpuBlas::Sw(t)) = blas {
@@ -386,6 +390,22 @@ impl Tracer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paint_keeps_dark_fades_and_unpainted_white() {
+        let unpack = |word: u32| [0, 10, 20].map(|s| (((word >> s) & 1023u32) as f32 / 1023.0).powi(2));
+        assert_eq!(unpack(u32::MAX), [1.0; 3]);
+        assert_eq!(unpack(pack_paint(&[-1.0, 1.5, 0.0])), [0.0, 1.0, 0.0]);
+        assert_eq!(unpack(pack_paint(&[1.0, 0.0, 1.0])), [1.0, 0.0, 1.0]);
+        let mut last = -1.0;
+        for i in 0..=100 {
+            let x = i as f32 / 10_000.0;
+            let [r, g, b] = unpack(pack_paint(&[x; 3]));
+            assert!(r >= last && (r - x).abs() < 0.0001, "{x} decoded to {r}");
+            assert_eq!([g, b], [r; 2]);
+            last = r;
+        }
+    }
 
     #[test]
     fn the_alias_table_picks_each_triangle_by_its_power() {
