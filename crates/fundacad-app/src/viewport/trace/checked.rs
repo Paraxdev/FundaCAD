@@ -29,8 +29,12 @@ pub(super) fn full_key(tracer: &str) -> String {
 
 /// Dev builds share a version, so the executable's size and time tell one build from the next.
 fn build_stamp() -> String {
-    let meta = std::env::current_exe().and_then(std::fs::metadata);
-    let Ok(m) = meta else { return String::new() };
+    // Android runs every build inside the same system executable.
+    #[cfg(target_os = "android")]
+    let executable = std::env::var_os("FUNDACAD_APK").map(std::path::PathBuf::from);
+    #[cfg(not(target_os = "android"))]
+    let executable = std::env::current_exe().ok();
+    let Some(m) = executable.and_then(|path| std::fs::metadata(path).ok()) else { return String::new() };
     let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     format!("{} {at}", m.len())
 }

@@ -44,14 +44,28 @@ fn a_wrong_picture_says_how_much_is_off_and_which_step() {
 
 #[test]
 fn first_hits_off_the_ball_and_the_floor_are_counted() {
-    let normals = golden_normals();
-    let (ball, floor) = (normals[(H / 2 * W + W / 2) as usize], normals[N - 1]);
+    let normals = golden_hits();
+    let (ball, floor) = (normals[(H / 2 * W + W / 2) as usize].0, normals[N - 1].0);
     assert!(dot(ball, ball) > 0.99 && ball != floor);
     assert_eq!(floor, [0.0, 0.0, 1.0]);
     let guides = |f: &dyn Fn(V) -> V| -> Vec<[f32; 4]> {
-        normals.iter().flat_map(|n| [[0.0; 4], [f(*n)[0], f(*n)[1], f(*n)[2], 1.0], [0.0; 4]]).collect()
+        normals
+            .iter()
+            .flat_map(|&(n, z)| {
+                let [x, y, w] = f(n);
+                [[0., 0., 0., z], [x, y, w, 1.], [0.; 4]]
+            })
+            .collect()
     };
     assert_eq!(hits_off(&guides(&|n| n)), 0.0);
+    for scale in [0., 0.5, f32::NAN, 1.02] {
+        let mut measured = guides(&|n| n);
+        for pixel in measured.chunks_exact_mut(3) {
+            pixel[0][3] *= scale;
+        }
+        assert_eq!(hits_off(&measured) > HITS_OFF, scale != 1.02);
+    }
+    assert_eq!(hits_off(&[]), 1.0);
     assert!(hits_off(&guides(&|_| [0.0; 3])) > 0.5, "nothing was hit");
     assert_eq!(hits_off(&guides(&|_| [f32::NAN; 3])), 1.0);
 }

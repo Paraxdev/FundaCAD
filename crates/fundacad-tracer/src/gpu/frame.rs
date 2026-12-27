@@ -266,8 +266,12 @@ impl Tracer {
 
     /// One dispatch over a band of rows. False once the sample cap is reached.
     pub fn step(&mut self) -> bool {
+        self.step_rows() != 0
+    }
+
+    fn step_rows(&mut self) -> u32 {
         if self.sample >= self.cap {
-            return false;
+            return 0;
         }
         // Bands start on a multiple of 8 rows, so a trace workgroup is one adaptive tile.
         let left = self.h - self.row0;
@@ -278,7 +282,7 @@ impl Tracer {
             self.row0 = 0;
             self.sample += 1;
         }
-        true
+        rows
     }
 
     /// Dispatches until `budget` has passed or the cap is reached; answers the
@@ -299,7 +303,8 @@ impl Tracer {
     fn trace_band(&mut self, left: Duration) -> bool {
         let t = Instant::now();
         let batch = self.batch(left);
-        if !self.step() {
+        let timed_rows = self.step_rows();
+        if timed_rows == 0 {
             return false;
         }
         for _ in 1..batch {
@@ -310,7 +315,7 @@ impl Tracer {
         }
         let took = t.elapsed() / batch;
         self.time_band(took);
-        self.rows = adapt_rows(self.rows, self.w, self.h, took, BAND_TARGET, self.min_band_paths());
+        self.rows = adapt_rows(timed_rows, self.w, self.h, took, BAND_TARGET, self.min_band_paths());
         true
     }
 

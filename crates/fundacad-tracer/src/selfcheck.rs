@@ -193,8 +193,8 @@ fn unit(a: V) -> V {
     a.map(|v| v / l)
 }
 
-/// The normal of the golden scene where the middle of each pixel sees it, zero for the sky.
-fn golden_normals() -> Vec<V> {
+/// The normal and view depth of the golden scene at each pixel center, both zero for the sky.
+fn golden_hits() -> Vec<(V, f32)> {
     let c = golden_camera();
     let fwd = unit([0, 1, 2].map(|k| c.target[k] - c.eye[k]));
     let right = unit(cross(fwd, c.up));
@@ -208,14 +208,15 @@ fn golden_normals() -> Vec<V> {
         let b = dot(from, d);
         let disc = b * b - dot(from, from) + 1.0;
         if disc > 0.0 {
-            return [0, 1, 2].map(|k| from[k] + d[k] * (-b - disc.sqrt()));
+            let t = -b - disc.sqrt();
+            return ([0, 1, 2].map(|k| from[k] + d[k] * t), t * dot(d, fwd));
         }
         let t = -c.eye[2] / d[2];
         let on_floor = t > 0.0 && (0..2).all(|k| (c.eye[k] + d[k] * t).abs() < FLOOR_SIZE);
         if on_floor {
-            [0.0, 0.0, 1.0]
+            ([0.0, 0.0, 1.0], t * dot(d, fwd))
         } else {
-            [0.0; 3]
+            ([0.0; 3], 0.0)
         }
     };
     (0..H).flat_map(|y| (0..W).map(move |x| (x, y))).map(|(x, y)| seen(x, y)).collect()
@@ -223,11 +224,16 @@ fn golden_normals() -> Vec<V> {
 
 /// The share of the pixels whose first hit, as the guides kept it, is not the scene's.
 fn hits_off(guides: &[[f32; 4]]) -> f64 {
-    let want = golden_normals();
-    let off = want.iter().zip(guides.chunks_exact(3)).filter(|(n, g)| {
+    let want = golden_hits();
+    if guides.len() != 3 * want.len() {
+        return 1.0;
+    }
+    let off = want.iter().copied().zip(guides.chunks_exact(3)).filter(|((n, depth), g)| {
         let far = [0, 1, 2].map(|k| g[1][k] - n[k]);
         let d = dot(far, far);
-        d.is_nan() || d >= 0.25 * 0.25
+        // The guides average jittered samples. Allow for the floor's slope and the faceted sphere.
+        let z = g[0][3];
+        d.is_nan() || d >= 0.25 * 0.25 || !z.is_finite() || (z - depth).abs() > 0.1 * depth.max(1.0)
     });
     off.count() as f64 / want.len() as f64
 }
@@ -315,12 +321,14 @@ impl Tracer {
         t.render_samples(spp);
         let all = t.read_hdr();
         let picture = t.resolve();
+        let wrong_hits = t.guided() && hits_off(&t.read_aovs()) > HITS_OFF;
         if let Some(f) = t.fault() {
             return Err(format!("the self check tracer failed: {f}"));
         }
         let mut c = judge(&picture, &first, &all, reference);
         c.path = t.path();
-        if !c.passed && t.guided() && hits_off(&t.read_aovs()) > HITS_OFF {
+        if wrong_hits {
+            c.passed = false;
             c.step = Some("the camera rays");
         }
         c.ms = start.elapsed().as_secs_f64() * 1e3;
