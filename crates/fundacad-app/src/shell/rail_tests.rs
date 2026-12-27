@@ -181,12 +181,12 @@ mod model {
 
     #[test]
     fn a_flyout_is_one_column_unless_the_window_is_too_short() {
-        let modify = [3, 4, 4];
-        assert_eq!(pack(&modify, flyout_rows(900.)), vec![vec![(0, 0, 3), (1, 0, 4), (2, 0, 4)]]);
+        let modify = [3, 3, 5];
+        assert_eq!(pack(&modify, flyout_rows(900.)), vec![vec![(0, 0, 3), (1, 0, 3), (2, 0, 5)]]);
         let short = flyout_rows(2. * FLYOUT_CARD + 8. * flyout_row());
         assert_eq!(short, 8);
         let cols = pack(&modify, short);
-        assert_eq!(cols, vec![vec![(0, 0, 3), (1, 0, 4)], vec![(2, 0, 4)]], "a card moves whole to the next column");
+        assert_eq!(cols, vec![vec![(0, 0, 3), (1, 0, 3)], vec![(2, 0, 5)]], "a card moves whole to the next column");
         assert_eq!(pack(&[7], 3), vec![vec![(0, 0, 3)], vec![(0, 3, 6)], vec![(0, 6, 7)]], "a card too tall is cut");
         assert_eq!(flyout_rows(10.), 1);
         assert_eq!(pack(&[2, 2], 1), vec![vec![(0, 0, 1)], vec![(0, 1, 2)], vec![(1, 0, 1)], vec![(1, 1, 2)]]);
@@ -198,7 +198,11 @@ mod model {
         let rail = model_rail(&none);
         let modify = find(&rail, "Modify").unwrap();
         let sizes: Vec<usize> = cards(&modify.items).iter().map(|c| c.len()).collect();
-        assert_eq!(sizes, [3, 4, 4]);
+        assert_eq!(sizes, [3, 3, 5]);
+        let mut tools = Vec::new();
+        leaves(&modify.items, &mut tools);
+        assert!(tools.windows(3).any(|s| s == ["offset-face", "fill-surface", "thicken"]));
+        assert!(tools.iter().any(|id| id == "emboss"));
     }
 
     #[test]
