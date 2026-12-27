@@ -403,6 +403,7 @@ impl Shell {
 
     pub(super) fn row(&self, t: &Theme, id: &str, row: &Row, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         match row {
+            Row::Readout(words) => text(t, FS_SMALL).text_color(t.text_mute).child(words.clone()).into_any_element(),
             Row::Note { text: words, warning } => {
                 let c = if *warning { t.warn } else { t.error };
                 div()
