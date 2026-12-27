@@ -605,6 +605,24 @@ feature_struct!(
 );
 
 feature_struct!(
+    /// Closed sketch areas centered at the face anchor. Flip mirrors the sketch horizontally before rotation.
+    Emboss {
+        sketch: String,
+        face: Selector,
+        depth: Num,
+        #[serde(default, skip_serializing_if = "Option::is_none")] region: Option<Vec3>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] regions: Option<Vec<Vec3>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] operation: Option<Operation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] body: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] point: Option<Vec3>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] at: Option<[Num; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] angle: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] scale: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] flip: Option<bool>,
+    }
+);
+
+feature_struct!(
     /// Text laid on a face, wrapped around a round one so the letters keep their size. `at`, in fractions of the face's
     /// (u, v) range, wins over `point`; join embosses, cut engraves.
     TextOnFace {
@@ -764,6 +782,7 @@ tagged_enum! {
         Hole(Hole) = "hole",
         Thread(Thread) = "thread",
         TextOnFace(TextOnFace) = "textOnFace",
+        Emboss(Emboss) = "emboss",
         PatternRect(PatternRect) = "patternRect",
         PatternLinear(PatternLinear) = "patternLinear",
         PatternCircular(PatternCircular) = "patternCircular",
@@ -812,6 +831,7 @@ macro_rules! each_known {
             Feature::Hole($f) => $e,
             Feature::Thread($f) => $e,
             Feature::TextOnFace($f) => $e,
+            Feature::Emboss($f) => $e,
             Feature::PatternRect($f) => $e,
             Feature::PatternLinear($f) => $e,
             Feature::PatternCircular($f) => $e,

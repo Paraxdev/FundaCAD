@@ -63,6 +63,7 @@ pub const FEATURE_NUM_FIELDS: &[(&str, &[(&str, FieldKind)])] = &[
         ],
     ),
     ("textOnFace", &[("height", Length), ("depth", Length), ("angle", Angle)]),
+    ("emboss", &[("depth", Length), ("angle", Angle), ("scale", Count)]),
     ("thread", &[("pitch", Length), ("starts", Count), ("offset", Length), ("length", Length), ("clearance", Length)]),
     ("patternRect", &[("countX", Count), ("countY", Count), ("spacingX", Length), ("spacingY", Length)]),
     ("patternLinear", &[("count", Count), ("spacing", Length)]),
