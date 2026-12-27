@@ -597,7 +597,7 @@ impl Editor {
     /// The live offset side and distance under the cursor, unless a typed value owns them.
     pub(super) fn offset_follow(&mut self, p: DVec2) {
         let typed = self.typed().and_then(Result::ok);
-        let Some(src) = self.offset.as_ref().and_then(|o| self.shape(&o.id)) else { return };
+        let Some(src) = self.offset.as_ref().and_then(|o| self.offset_shape(&o.id)) else { return };
         let signed = modify::signed_offset_at(&src, p);
         let Some(o) = &mut self.offset else { return };
         if let Some(v) = typed {
@@ -613,12 +613,21 @@ impl Editor {
         }
     }
 
+    fn offset_shape(&self, id: &str) -> Option<Value> {
+        if let Some(e @ Entity::Bspline { .. }) = self.solved_of(id) {
+            let samples = super::curves::pick_path(e)?;
+            let points: Vec<Value> = samples.iter().map(|p| json!({"x":p.x,"y":p.y})).collect();
+            return Some(json!({"type":"spline","points":points}));
+        }
+        self.shape(id)
+    }
+
     /// Every shape in document order with its id, as the chain walk reads them.
     fn all_shapes(&self) -> (Vec<String>, Vec<Value>) {
         self.entities
             .iter()
             .filter_map(|e| e.get("id").and_then(Value::as_str))
-            .filter_map(|id| Some((id.to_string(), self.shape(id)?)))
+            .filter_map(|id| Some((id.to_string(), self.offset_shape(id)?)))
             .unzip()
     }
 
@@ -630,12 +639,18 @@ impl Editor {
         }
         if self.offset_chain {
             let (ids, shapes) = self.all_shapes();
-            if let Some(pieces) = ids.iter().position(|i| i == id).and_then(|k| modify::offset_chain(&shapes, k, dist))
-            {
-                return Some((pieces.into_iter().map(|p| (ids[p.src].clone(), p.shape, p.flip)).collect(), true));
+            let k = ids.iter().position(|i| i == id)?;
+            if let Some(pieces) = modify::offset_chain(&shapes, k, dist) {
+                let linked = pieces.iter().all(|p| p.shape["type"] != "spline");
+                return Some((pieces.into_iter().map(|p| (ids[p.src].clone(), p.shape, p.flip)).collect(), linked));
+            }
+            // Never replace a failed spline chain with just the picked edge.
+            let members = modify::chain_members(&shapes, k);
+            if members.len() > 1 && members.iter().any(|&i| shapes[i]["type"] == "spline") {
+                return None;
             }
         }
-        let (copy, linked) = modify::offset(&self.shape(id)?, dist)?;
+        let (copy, linked) = modify::offset(&self.offset_shape(id)?, dist)?;
         Some((vec![(id.to_string(), copy, false)], linked))
     }
 

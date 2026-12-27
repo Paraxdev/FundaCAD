@@ -462,35 +462,8 @@ pub fn offset(e: &Value, dist: f64) -> Option<(Value, bool)> {
             (g.r + dist > 1e-3).then(|| (arc_json(g.c, g.r + dist, g.start, g.delta), true))
         }
         "spline" => {
-            let p = pts(e, "points");
-            if p.len() < 2 {
-                return None;
-            }
-            let n = p.len();
-            let closed = n > 3 && p[0].distance(p[n - 1]) < 1e-9;
-            let moved: Vec<Value> = (0..n)
-                .map(|i| {
-                    let prev = if i > 0 {
-                        p[i - 1]
-                    } else if closed {
-                        p[n - 2]
-                    } else {
-                        p[i]
-                    };
-                    let next = if i + 1 < n {
-                        p[i + 1]
-                    } else if closed {
-                        p[1]
-                    } else {
-                        p[i]
-                    };
-                    let d = next - prev;
-                    let len = if d.length() > 0.0 { d.length() } else { 1.0 };
-                    let q = p[i] + d2(-d.y, d.x) / len * dist;
-                    json!({"x": q.x, "y": q.y})
-                })
-                .collect();
-            Some((json!({"type": "spline", "points": moved}), false))
+            let points = shift_spline(pts(e, "points"), dist)?;
+            Some((spline_json(&points), false))
         }
         "polygon" => {
             let n = num(e, "sides").round().max(3.0);
@@ -500,6 +473,30 @@ pub fn offset(e: &Value, dist: f64) -> Option<(Value, bool)> {
         }
         _ => None,
     }
+}
+
+fn shift_spline(mut points: Vec<DVec2>, dist: f64) -> Option<Vec<DVec2>> {
+    points.dedup_by(|a, b| a.distance(*b) < 1e-9);
+    let n = points.len();
+    if n < 2 {
+        return None;
+    }
+    let closed = n > 3 && points[0].distance(points[n - 1]) < 1e-9;
+    Some(
+        (0..n)
+            .map(|i| {
+                let prev = if i == 0 && closed { n - 2 } else { i.saturating_sub(1) };
+                let next = if i + 1 == n && closed { 1 } else { (i + 1).min(n - 1) };
+                let d = (points[next] - points[prev]).normalize_or_zero();
+                points[i] + d2(-d.y, d.x) * dist
+            })
+            .collect(),
+    )
+}
+
+fn spline_json(points: &[DVec2]) -> Value {
+    let points: Vec<Value> = points.iter().map(|p| json!({"x":p.x,"y":p.y})).collect();
+    json!({"type":"spline","points":points})
 }
 
 /// One curve of an offset chain: its source's index, the copy and whether the copy's radius moves by -value.
@@ -520,34 +517,32 @@ struct Member {
     arc: Option<ArcGeom>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 enum Off {
+    Spline { src: usize, points: Vec<DVec2>, a: DVec2, b: DVec2, lo: f64, hi: f64 },
     Line { src: usize, a: DVec2, b: DVec2, dir: DVec2 },
     Arc { src: usize, a: DVec2, b: DVec2, c: DVec2, r: f64, ccw: bool, flip: bool },
 }
 
-impl Off {
-    fn set_b(&mut self, p: DVec2) {
-        match self {
-            Off::Line { b, .. } | Off::Arc { b, .. } => *b = p,
-        }
-    }
-    fn set_a(&mut self, p: DVec2) {
-        match self {
-            Off::Line { a, .. } | Off::Arc { a, .. } => *a = p,
-        }
-    }
-}
+#[path = "spline_join.rs"]
+mod spline_join;
 
 /// Past this multiple of the distance a corner is left butted, nearly collinear lines meet arbitrarily far away.
 const MITER_LIMIT: f64 = 4.0;
 
 fn ends(e: &Value) -> (DVec2, DVec2) {
+    if let Some(ps) = e["points"].as_array().filter(|ps| !ps.is_empty()) {
+        return (pt(&ps[0], "x", "y"), pt(&ps[ps.len() - 1], "x", "y"));
+    }
     (pt(e, "x1", "y1"), pt(e, "x2", "y2"))
 }
 
 fn is_chain(e: &Value) -> bool {
     matches!(ty(e), "line" | "arc")
+        || (ty(e) == "spline" && e["points"].as_array().is_some_and(|p| p.len() >= 2) && {
+            let (a, b) = ends(e);
+            key(a) != key(b)
+        })
 }
 
 type Key = (i64, i64);
@@ -556,8 +551,7 @@ fn key(p: DVec2) -> Key {
     fundacad_sketch::geom::coinc_key(p.x, p.y)
 }
 
-/// The simple chain of lines and arcs joined end to end through `index`, in walk order, and whether it closes. None
-/// for a lone curve or at a junction, where more than two curves share an end.
+/// Walk the chain through `index` and report whether it closes. Skip lone curves and junctions.
 fn chain_walk(shapes: &[Value], index: usize) -> Option<(Vec<Member>, bool)> {
     if !shapes.get(index).is_some_and(is_chain) {
         return None;
@@ -651,11 +645,11 @@ fn arc_from_ends(c: DVec2, r: f64, a: DVec2, b: DVec2, ccw: bool) -> Option<Valu
     (delta >= 1e-9).then(|| arc_json(c, r, if ccw { s } else { e }, delta))
 }
 
-/// FundaCAD 1's offsetChain: the chain of lines and arcs through `index` offset as one with its corners joined, `dist`
-/// signed as `offset` signs it for the picked curve alone. None for a lone curve or a junction, where the caller falls
-/// back to `offset`, or when the distance swallows the whole chain.
+/// Offset the whole chain, using the picked curve's sign for the distance.
+/// A spline chain with a gap or a collapsed member has no safe offset.
 pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<ChainPiece>> {
     let (path, closed) = chain_walk(shapes, index)?;
+    let has_spline = path.iter().any(|m| ty(&shapes[m.i]) == "spline");
     let value = dist;
     let mut dist = dist;
     if let Some(m) = path.iter().find(|m| m.i == index) {
@@ -666,6 +660,15 @@ pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<Cha
     }
     // Members shift left of the walk, the left normal of a CCW arc points at its centre.
     let offset_one = |m: &Member| -> Option<Off> {
+        if ty(&shapes[m.i]) == "spline" {
+            let mut points = pts(&shapes[m.i], "points");
+            if key(points[0]) != key(m.from) {
+                points.reverse();
+            }
+            let points = shift_spline(points, dist)?;
+            let last = points.len() - 1;
+            return Some(Off::Spline { src: m.i, a: points[0], b: points[last], lo: 0., hi: last as f64, points });
+        }
         let Some(g) = m.arc else {
             let dir = (m.to - m.from).normalize_or_zero();
             let n = d2(-dir.y, dir.x) * dist;
@@ -679,28 +682,18 @@ pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<Cha
         let at = |p: DVec2| polar(g.c, r, (p.y - g.c.y).atan2(p.x - g.c.x));
         Some(Off::Arc { src: m.i, a: at(m.from), b: at(m.to), c: g.c, r, ccw: m.ccw, flip: (dr - value).abs() > 1e-12 })
     };
-    // The root nearest the original corner keeps a line and arc join on the right branch.
-    let join = |s0: &mut Off, s1: &mut Off, corner: DVec2| {
-        let cands = match (*s0, *s1) {
-            (Off::Line { a, b, .. }, Off::Line { a: c, b: d, .. }) => line_intersect(a, b, c, d).into_iter().collect(),
-            (Off::Line { a, b, .. }, Off::Arc { c, r, .. }) | (Off::Arc { c, r, .. }, Off::Line { a, b, .. }) => {
-                line_circle_intersect(a, b, c, r)
-            }
-            (Off::Arc { c, r, .. }, Off::Arc { c: c2, r: r2, .. }) => circle_circle_intersect(c, r, c2, r2),
-        };
-        let Some(best) = cands.into_iter().min_by(|p, q| p.distance(corner).total_cmp(&q.distance(corner))) else {
-            return;
-        };
-        if best.distance(corner) <= MITER_LIMIT * dist.abs() + 1e-9 {
-            s0.set_b(best);
-            s1.set_a(best);
-        }
+    let join = |a: &mut Off, b: &mut Off, corner: DVec2| {
+        let ok = spline_join::join(a, b, corner, MITER_LIMIT * dist.abs() + 1e-9);
+        (ok || !has_spline).then_some(())
     };
     // An inward offset past the smallest feature turns lines backwards, those are dropped and the gap joined again.
     let mut live = path.clone();
     let mut offs: Vec<Off> = Vec::new();
     for _ in 0..=path.len() {
         let built: Vec<Option<Off>> = live.iter().map(offset_one).collect();
+        if has_spline && built.iter().any(Option::is_none) {
+            return None;
+        }
         live = live.iter().zip(&built).filter(|(_, o)| o.is_some()).map(|(m, _)| *m).collect();
         offs = built.into_iter().flatten().collect();
         if offs.is_empty() {
@@ -709,11 +702,11 @@ pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<Cha
         let last = offs.len() - 1;
         for k in 0..last {
             let (l, r) = offs.split_at_mut(k + 1);
-            join(&mut l[k], &mut r[0], live[k].to);
+            join(&mut l[k], &mut r[0], live[k].to)?;
         }
         if closed && last > 0 {
             let (l, r) = offs.split_at_mut(last);
-            join(&mut r[0], &mut l[0], live[last].to);
+            join(&mut r[0], &mut l[0], live[last].to)?;
         }
         let reversed: Vec<usize> = offs
             .iter()
@@ -724,21 +717,26 @@ pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<Cha
         if reversed.is_empty() {
             break;
         }
+        if has_spline {
+            return None;
+        }
         live = live.iter().enumerate().filter(|(k, _)| !reversed.contains(k)).map(|(_, m)| *m).collect();
         if live.is_empty() {
             return None;
         }
     }
-    let pieces: Vec<ChainPiece> = offs
-        .into_iter()
-        .filter_map(|o| match o {
-            Off::Line { src, a, b, .. } => Some(ChainPiece { src, shape: line_json(a, b), flip: false }),
-            Off::Arc { src, a, b, c, r, ccw, flip } => {
-                arc_from_ends(c, r, a, b, ccw).map(|shape| ChainPiece { src, shape, flip })
-            }
-        })
-        .collect();
-    (!pieces.is_empty()).then_some(pieces)
+    let pieces: Vec<ChainPiece> =
+        offs.into_iter()
+            .filter_map(|o| match o {
+                Off::Spline { src, points, a, b, lo, hi } => spline_join::trim(points, a, b, lo, hi)
+                    .map(|p| ChainPiece { src, shape: spline_json(&p), flip: false }),
+                Off::Line { src, a, b, .. } => Some(ChainPiece { src, shape: line_json(a, b), flip: false }),
+                Off::Arc { src, a, b, c, r, ccw, flip } => {
+                    arc_from_ends(c, r, a, b, ccw).map(|shape| ChainPiece { src, shape, flip })
+                }
+            })
+            .collect();
+    (!pieces.is_empty() && (!has_spline || pieces.len() == path.len())).then_some(pieces)
 }
 
 /// Every point of a shape through `f`, the angle of a rectangle or polygon through `turn`.

@@ -114,27 +114,32 @@ pub(super) fn path_loops(paths: &[Vec<DVec2>]) -> Vec<Vec<DVec2>> {
         at.entry(key(p[0])).or_default().push(i);
         at.entry(key(p[p.len() - 1])).or_default().push(i);
     }
+    // Start at junctions first. A ring with a spur can return to that junction
+    // unambiguously, even if its first stored edge is on the other side.
+    let junction = |p: DVec2| at[&key(p)].len() > 2;
+    let forks = paths.iter().enumerate().filter_map(|(i, p)| (junction(p[0]) || junction(p[p.len() - 1])).then_some(i));
     let mut used = vec![false; paths.len()];
-    for start in 0..paths.len() {
+    for start in forks.chain(0..paths.len()) {
         if used[start] {
             continue;
         }
         let mut loop_pts = paths[start].clone();
-        let mut chain = vec![start];
+        if junction(loop_pts[loop_pts.len() - 1]) {
+            loop_pts.reverse();
+        }
         used[start] = true;
         let first = key(loop_pts[0]);
         let closed = loop {
             let end = key(*loop_pts.last().expect("a path has points"));
-            if end == first && chain.len() > 1 {
+            if end == first {
                 break true;
             }
             let ends = &at[&end];
             if ends.len() != 2 {
                 break false;
             }
-            let Some(&next) = ends.iter().find(|&&j| !chain.contains(&j)) else { break end == first };
+            let Some(&next) = ends.iter().find(|&&j| !used[j]) else { break false };
             used[next] = true;
-            chain.push(next);
             let mut p = paths[next].clone();
             if key(p[0]) != end {
                 p.reverse();

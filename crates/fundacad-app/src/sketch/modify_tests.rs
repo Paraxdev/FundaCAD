@@ -299,3 +299,34 @@ fn rotate_and_scale_treat_a_rectangle_as_centred_so_its_corners_follow() {
     assert!(scaled.iter().any(|g| p(g.x, g.y).distance(p(8.0, 4.0)) < 1e-9 && g.x.max(g.y) > 0.0), "{scaled:?}");
     assert!(scaled.iter().any(|g| p(g.x, g.y).distance(p(0.0, 0.0)) < 1e-9), "{scaled:?}");
 }
+
+#[test]
+fn chain_offset_trims_a_reversed_spline_and_joins_the_next_spline() {
+    let path = vec![
+        json!({"type":"line","x1":3,"y1":7,"x2":13,"y2":7}),
+        spline_json(&[p(13., 17.), p(13., 14.), p(13., 7.)]),
+        spline_json(&[p(13., 17.), p(6., 17.), p(2., 17.)]),
+    ];
+    assert_eq!(chain_members(&path, 1), [0, 1, 2]);
+    let pieces = offset_chain(&path, 1, -2.).unwrap();
+    assert_eq!(pieces, offset_chain(&path, 0, 2.).unwrap());
+    assert_eq!(pieces.len(), 3);
+    assert_eq!(ends(&pieces[0].shape), (p(3., 9.), p(11., 9.)));
+    assert_eq!(pts(&pieces[1].shape, "points"), [p(11., 9.), p(11., 14.), p(11., 15.)]);
+    assert_eq!(pts(&pieces[2].shape, "points"), [p(11., 15.), p(6., 15.), p(2., 15.)]);
+    assert!(offset_chain(&path, 0, 6.).is_none());
+}
+
+#[test]
+fn a_curved_spline_meets_an_arc_on_the_offset_circle() {
+    let path = vec![
+        spline_json(&[p(3., 7.), p(7., 9.), p(13., 7.)]),
+        json!({"type":"arc","x1":13,"y1":7,"mx":18,"my":12,"x2":13,"y2":17}),
+    ];
+    let pieces = offset_chain(&path, 0, 1.).unwrap();
+    assert_eq!(pieces.len(), 2);
+    let joined = ends(&pieces[0].shape).1;
+    assert!(joined.distance(ends(&pieces[1].shape).0) < 1e-6);
+    assert!((joined.distance(p(13., 12.)) - 4.).abs() < 1e-6);
+    assert!(joined.distance(p(13., 7.)) < 4.);
+}
