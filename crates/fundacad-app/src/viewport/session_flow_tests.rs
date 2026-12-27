@@ -671,3 +671,29 @@ fn emboss_picks_a_slanted_profile_then_a_face_and_reopens_as_one_undo_step(app: 
     undo(&v, cx);
     assert_eq!(features(&v, cx), was);
 }
+
+#[gpui::test]
+fn emboss_moves_on_the_same_face_in_one_pick_and_cancel_restores_the_anchor(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let mark = json!({"id":"mark", "type":"emboss", "sketch":"s1", "depth":1, "scale":0.5, "angle":0,
+        "operation":"join", "point":[7.,-4.,13.],
+        "face":{"kind":"face", "by":"nearest", "body":"body1", "point":[7.,-4.,13.]}});
+    load(&v, cx, doc(&[mark]));
+    let before = step(&v, cx, "mark");
+    assert!(open_step(&v, cx, "mark"));
+    let arm = crate::tools::Target { field: "face", kind: PickKind::Face, many: false };
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_arm(Some(arm), cx)));
+    settled(&v, cx);
+    let (_, mut pick) = spot(&v, cx, top_of("body1"));
+    if let Pick::Face { point, .. } = &mut pick {
+        *point = [8., -4., 13.];
+    }
+    cx.update(|_, cx| v.update(cx, |v, cx| v.pick_target(pick, false, cx)));
+    settled(&v, cx);
+    assert_eq!(running(&v, cx), Some(("mark".into(), None)));
+    let moved = step(&v, cx, "mark");
+    assert_eq!(moved["face"]["point"], json!([8., -4., 13.]));
+    assert_eq!(moved["point"], moved["face"]["point"]);
+    keys(&v, cx, "escape");
+    assert_eq!(step(&v, cx, "mark"), before);
+}

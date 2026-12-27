@@ -407,6 +407,11 @@ impl Viewport {
             return self.say(i18n::t("tool.pressPull.stopSelf"), cx);
         }
         let had = self.doc().and_then(|d| {
+            // Moving an emboss anchor on its current face replaces the point.
+            // Treating the same face as a toggle would remove the target.
+            if arm.field == "face" && tools::feature(d, &tool.feature)?["type"] == "emboss" {
+                return None;
+            }
             let held = tools::entries(d, &tool.feature, arm.field);
             if let (PickKind::Point, Pick::Face { point, .. }) = (arm.kind, &pick) {
                 let reach = self.hole_reach(tools::feature(d, &tool.feature)?);

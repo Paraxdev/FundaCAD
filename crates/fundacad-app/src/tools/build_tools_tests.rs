@@ -539,3 +539,27 @@ fn emboss_needs_a_closed_area_and_refuses_an_open_sketch_before_the_face_pick() 
         assert_eq!(started(tool("emboss").unwrap(), &d, &sel(picks)).unwrap_err(), t("tool.emboss.needProfile"));
     }
 }
+
+#[test]
+fn emboss_repicking_another_body_replaces_both_old_anchor_overrides() {
+    let mut d = doc(json!({"features": [
+        rect_sketch("s1", "XY", false),
+        {"id":"mark","type":"emboss","sketch":"s1","depth":"=depth","scale":0.5,"angle":30,
+         "body":"body1","at":[0.5,0.5],"operation":"cut",
+         "face":{"kind":"face","by":"nearest","body":"body1","point":[0,0,1]}}
+    ]}));
+    let (_, need, _) = reopen(&last(&d)).unwrap();
+    let mut run = Run::new(d.clone(), "Emboss".into(), "Move".into(), "mark".into(), need);
+    run.set_arm(&mut d, Some(Target { field: "face", kind: PickKind::Face, many: false }));
+    let target = face([4.5, 6., 10.]);
+    run.pick(&mut d, crate::tools::entry(&target).unwrap(), None).unwrap();
+    after_pick(&mut d, "mark", "face", &target);
+    let mark = last(&d);
+    assert_eq!(mark["face"]["body"], "body2");
+    assert_eq!(mark["point"], json!([4.5, 6.0, 10.0]));
+    assert!(mark.get("body").is_none() && mark.get("at").is_none());
+    assert_eq!(mark["depth"], "=depth");
+    assert_eq!(mark["scale"], 0.5);
+    assert_eq!(mark["angle"], 30);
+    assert_eq!(mark["operation"], "cut");
+}

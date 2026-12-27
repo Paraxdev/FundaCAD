@@ -488,6 +488,11 @@ pub fn after_pick(doc: &mut Doc, id: &str, field: &str, pick: &Pick) {
             set(doc, id, "point", json!(round(*point)));
             if let Ok(f) = super::feature_mut(doc, id) {
                 f.remove("at");
+                // The new selector names its body. An older explicit body
+                // would take precedence over it when the engine rebuilds.
+                if f["type"] == "emboss" {
+                    f.remove("body");
+                }
             }
         }
         (_, "revolve", "axisEdge") => {
