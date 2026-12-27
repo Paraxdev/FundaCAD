@@ -1816,6 +1816,7 @@
   "prefs.pad.always": "Siempre",
   "prefs.pad.auto": "Automático",
   "prefs.pad.empty": "Este documento no tiene parámetros.",
+  "prefs.pad.mixed": "Mixta",
   "prefs.pad.never": "Nunca",
   "prefs.pad.title": "Teclado numérico flotante",
   "prefs.pen.navigation": "Usar los dedos solo para navegar al usar el lápiz",

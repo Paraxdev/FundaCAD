@@ -34,6 +34,66 @@ const FUNCTIONS: [&str; 24] = [
     ",", ";", "±", "<", "≤", "=", "≠", "≥", ">",
 ];
 
+const FRACTIONS: usize = 4;
+const DENOMINATORS: [u32; 9] = [2, 4, 8, 16, 32, 64, 128, 256, 512];
+
+/// Leave the field alone until a denominator is chosen so changing pages never commits half a fraction.
+#[derive(Clone, Copy)]
+struct Fraction {
+    whole: Option<u32>,
+    numerator: u32,
+    mixed: bool,
+}
+
+impl Fraction {
+    fn start(raw: &str, range: &mut std::ops::Range<usize>) -> Option<Self> {
+        let single = Self { whole: None, numerator: 1, mixed: false };
+        if range.start != range.end || raw.is_empty() {
+            return Some(single);
+        }
+        let left = raw.get(..range.start)?;
+        if left.ends_with(['+', '-', '*', '(']) && !raw[range.end..].starts_with(|c: char| c.is_ascii_digit()) {
+            return Some(single);
+        }
+        // Keep the sign and any explicit unit outside the replacement.
+        let text = raw.trim_end();
+        let number =
+            LENGTHS.iter().filter_map(|u| text.strip_suffix(*u)).min_by_key(|s| s.len()).unwrap_or(text).trim_end();
+        let end = number.len();
+        if range.end < end {
+            return None;
+        }
+        let number = number.strip_prefix(['-', '+']).unwrap_or(number);
+        let start = end - number.len();
+        let value = match number.split_once('/') {
+            Some((num, den)) if den.bytes().all(|c| c.is_ascii_digit()) => num,
+            Some(_) => return None,
+            None => number,
+        };
+        let (whole, num) = value.split_once(' ').map_or(("", value), |(w, n)| (w, n));
+        let numerator = num.parse::<u32>().ok()?;
+        let mixed = !whole.is_empty();
+        let whole = if mixed { Some(whole.parse::<u32>().ok()?) } else { Some(numerator).filter(|n| *n > 0) };
+        *range = start..end;
+        Some(Self { whole, numerator: numerator.max(1), mixed })
+    }
+
+    fn toggle(&mut self) {
+        if let Some(whole) = self.whole {
+            self.mixed = !self.mixed;
+            self.numerator = if self.mixed { 1 } else { whole };
+        }
+    }
+
+    fn value(self, denominator: u32) -> String {
+        let fraction = format!("{}/{denominator}", self.numerator);
+        match self.whole {
+            Some(n) if self.mixed => format!("{n} {fraction}"),
+            _ => fraction,
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Target {
     input: WeakEntity<InputState>,
@@ -46,6 +106,7 @@ struct Target {
 thread_local! {
  static TARGET: RefCell<Option<Target>> = const { RefCell::new(None) };
  static PAGE: Cell<usize> = const { Cell::new(0) };
+ static PART: Cell<Fraction> = const { Cell::new(Fraction {whole: None, numerator: 1, mixed: false}) };
  static REPLACING: Cell<bool> = const { Cell::new(false) };
  static SENDING: Cell<bool> = const { Cell::new(false) };
  static POSITION: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
@@ -114,6 +175,7 @@ pub(super) fn release() {
 pub(super) fn walked(input: &Entity<InputState>, kind: Kind, window: &Window, cx: &App) {
     if WALK.get() && input.focus_handle(cx).is_focused(window) {
         WALK.set(false);
+        PAGE.set(0);
         TARGET.set(Some(Target {
             input: input.downgrade(),
             scratch: None,
@@ -180,6 +242,21 @@ fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut Ap
         return;
     }
     match key {
+        "½" => {
+            let state = field.read(cx);
+            let Some(part) = Fraction::start(&state.value().to_string(), &mut state.selected_range()) else { return };
+            PART.set(part);
+            PAGE.set(FRACTIONS);
+        }
+        "smaller" | "larger" | "mixed" => {
+            let mut part = PART.get();
+            match key {
+                "smaller" => part.numerator = part.numerator.saturating_sub(1).max(1),
+                "larger" => part.numerator = part.numerator.saturating_add(1),
+                _ => part.toggle(),
+            }
+            PART.set(part);
+        }
         "✓" | "✕" | "↹" | "⇤" => {
             let action = match key {
                 "✓" => "enter",
@@ -219,6 +296,18 @@ fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut Ap
             let mut range = i.selected_range();
             let mut inside = false;
             let token = match key {
+                k if k.starts_with('/') && k.len() > 1 => {
+                    let part = PART.get();
+                    if Fraction::start(&raw, &mut range).is_none() {
+                        return;
+                    }
+                    if k == "/custom" {
+                        format!("{}/", part.numerator)
+                    } else {
+                        let Ok(den) = k[1..].parse() else { return };
+                        part.value(den)
+                    }
+                }
                 "C" => {
                     range = 0..raw.len();
                     String::new()
@@ -284,6 +373,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
     let state = input.read(cx);
     let raw = state.value().to_string();
     let caret = state.cursor();
+    let mut selection = state.selected_range();
     let result = inspector::parse_in(target.kind, &raw, target.bare);
     let color = if result.is_err() { t.error } else { t.accent_hot };
     let answer = result.map_or_else(
@@ -343,6 +433,9 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
             w.prevent_default();
             cx.stop_propagation();
             let p = shaped.closest_index_for_x(ev.position.x - start + scroll);
+            if PAGE.get() == FRACTIONS {
+                PAGE.set(0);
+            }
             input.update(cx, |i, cx| i.set_selected_range(p..p, cx));
             w.refresh();
         });
@@ -350,13 +443,13 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         let target = target.clone();
         // Keep parameter names such as C and fx distinct from pad commands.
         let token = if id >= 100 { format!("@{s}") } else { s.to_owned() };
-        let selected = id < 3 && PAGE.get() == id || id == 5 && PAGE.get() == 3;
-        let operator = matches!(s, "÷" | "×" | "−" | "+" | "/");
+        let selected = id < 3 && PAGE.get() == id || id == 5 && PAGE.get() == 3 || id == 43 && PART.get().mixed;
+        let operator = matches!(s, "÷" | "×" | "−" | "+" | "/" | "½" | "smaller" | "larger");
         let digit = s.len() == 1 && (s.as_bytes()[0].is_ascii_digit() || matches!(s, "." | ","));
         let fill = match s {
             "✓" => t.accent,
             _ if selected || operator => t.accent.mix(if selected { 0.24 } else { 0.12 }, t.raised),
-            _ if digit || id >= 100 => t.raised,
+            _ if digit || id >= 100 || (44..53).contains(&id) => t.raised,
             _ if id < 6 || s == "⌫" => t.float_bg_solid,
             _ => t.text.mix(0.06, t.raised),
         };
@@ -464,7 +557,40 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         .child(tabs);
     let mut body =
         div().id(("number-pad-body", PAGE.get())).flex().flex_col().gap(px(GAP)).flex_1().min_h_0().overflow_y_scroll();
-    if PAGE.get() == 3 {
+    if PAGE.get() == FRACTIONS {
+        let part = PART.get();
+        let number = text(t, FS_18)
+            .w(px(span(2)))
+            .h(px(KEY_SIZE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .font_weight(W_SEMIBOLD)
+            .text_color(t.accent_hot)
+            .child(div().truncate().child(part.numerator.to_string()));
+        let mut controls = line().child(key("smaller", 40, "−".into(), KEY_SIZE)).child(number).child(key(
+            "larger",
+            42,
+            "+".into(),
+            KEY_SIZE,
+        ));
+        if part.whole.is_some() {
+            controls = controls.child(key("mixed", 43, crate::i18n::t("prefs.pad.mixed"), span(2)));
+        } else {
+            controls = controls.child(key("/custom", 43, format!("{}/…", part.numerator), span(2)));
+        }
+        body = body.child(controls);
+        for (row, group) in DENOMINATORS.chunks(3).enumerate() {
+            body = body.child(
+                line().children(
+                    group
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &den)| key(&format!("/{den}"), 44 + row * 3 + i, part.value(den), span(2))),
+                ),
+            );
+        }
+    } else if PAGE.get() == 3 {
         for (row, group) in LENGTHS.chunks(3).enumerate() {
             body = body.child(
                 line()
@@ -488,6 +614,9 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         }
     } else {
         let mut keys = if PAGE.get() == 1 { FUNCTIONS } else { DIGITS };
+        if PAGE.get() == 0 && target.kind == Kind::Length && Fraction::start(&raw, &mut selection).is_some() {
+            keys[20] = "½";
+        }
         if PAGE.get() == 0 && crate::i18n::decimal_mark() == ',' {
             keys[19] = ",";
         }

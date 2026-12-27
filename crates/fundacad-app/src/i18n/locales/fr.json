@@ -1816,6 +1816,7 @@
   "prefs.pad.always": "Toujours",
   "prefs.pad.auto": "Automatique",
   "prefs.pad.empty": "Ce document ne contient aucun paramètre.",
+  "prefs.pad.mixed": "Mixte",
   "prefs.pad.never": "Jamais",
   "prefs.pad.title": "Pavé numérique flottant",
   "prefs.pen.navigation": "Réserver les doigts à la navigation avec le stylet",

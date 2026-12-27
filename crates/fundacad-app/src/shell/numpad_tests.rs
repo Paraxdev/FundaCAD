@@ -53,3 +53,53 @@ fn functions_leave_the_caret_inside_and_step_keys_evaluate_the_result() {
         assert!(!virtual_keyboard_held());
     });
 }
+
+#[test]
+fn the_fraction_picker_keeps_signs_units_and_expressions_separate() {
+    for (raw, expected) in [
+        ("03", "3/16"),
+        ("3/", "3/16"),
+        ("8µm", "8/16µm"),
+        ("-5in", "-5/16in"),
+        ("7/8 mm", "7/16 mm"),
+        ("-2 3/8", "-2 3/16"),
+        ("2*", "2*1/16"),
+    ] {
+        let mut range = raw.len()..raw.len();
+        let part = Fraction::start(raw, &mut range).unwrap();
+        let mut actual = raw.to_owned();
+        actual.replace_range(range, &part.value(16));
+        assert_eq!(actual, expected);
+    }
+    for raw in ["3.25", "2+7", "width", "3/8+2"] {
+        assert!(Fraction::start(raw, &mut (raw.len()..raw.len())).is_none());
+    }
+    assert!(Fraction::start("157", &mut (1..1)).is_none());
+}
+
+#[test]
+fn a_mixed_inch_length_is_one_edit_and_an_exact_value() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    cx.update(|w, cx| {
+        set_mode(1, cx);
+        keyed("77|", "mm", point(px(153.), px(92.)), w, cx);
+        let target = TARGET.with_borrow(Clone::clone).unwrap();
+        let field = target.input.upgrade().unwrap();
+        let mut enter = |keys: &[&str], expected: &str| {
+            for k in keys {
+                apply(k, &target, 0.5, w, cx);
+            }
+            assert_eq!(field.read(cx).value().to_string(), expected);
+        };
+        enter(&["½", "smaller"], "77");
+        enter(&["/512"], "1/512");
+        enter(&["C", "2", "½", "mixed", "larger", "larger"], "2");
+        enter(&["/8", "in"], "2 3/8in");
+        assert_eq!(PAGE.get(), 0);
+        let length = inspector::parse_in(Kind::Length, &field.read(cx).value(), 1.).unwrap();
+        assert!((length - 60.325).abs() < 1e-10);
+        close();
+        set_mode(0, cx);
+    });
+}
