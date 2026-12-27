@@ -3,6 +3,8 @@
 #include "rust/cxx.h"
 #include <bindings_common.hxx>
 
+#include "edge_curvature.hxx"
+
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
@@ -522,6 +524,9 @@ inline BlShapes blend_copy(const TopoDS_Shape &shape, const TopoDS_Shape &edges)
     if (got.Size() == 0) return out;
     copied.push_back(got.First().Oriented(e.Orientation()));
   }
+  // The continuity flags live on shared edges. Only repair the private topology, once per copy,
+  // so a refused blend cannot change a cached body or another caller's view of it.
+  unflag_sharp_edges(mk.Shape());
   out->push_back(mk.Shape());
   for (const TopoDS_Shape &c : copied) out->push_back(c);
   return out;

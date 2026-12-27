@@ -790,6 +790,7 @@ fn blend_failure(
     unresolved: &[Shape],
     one_edge_at: &dyn Fn(&Shape, &Shape, f64) -> Result<Shape, BlendErr>,
     group_op: &BlendOp,
+    largest: &dyn Fn() -> Option<f64>,
     blend_size: f64,
     err: &BlendErr,
 ) -> Fail {
@@ -822,6 +823,18 @@ fn blend_failure(
                     py_g(blend_size),
                     py_g(py_round(len, 2)),
                     py_g(small)
+                ),
+                Some(BLEND_TOO_LARGE),
+            );
+        }
+        // Each edge building alone at a small size says nothing of a size for all of them, so that one is built too.
+        if let Some(fits) = helps.and_then(|_| largest()) {
+            return value_err(
+                format!(
+                    "{label} failed on {}: at {}mm it does not fit here. It fits up to {}mm, so try that or a smaller value.",
+                    body.name,
+                    py_g(blend_size),
+                    py_g(fits)
                 ),
                 Some(BLEND_TOO_LARGE),
             );
@@ -1235,7 +1248,18 @@ fn blend_edges(
                         return Err(refused(m));
                     }
                     let body = BodyRef { name: &body_name, shape: &work };
-                    return Err(blend_failure(label, &body, &unresolved, &one_edge_at, op, blend_size, &combined_err));
+                    let largest =
+                        || (label == "Fillet").then(|| kernel_size(blend_size, draft, &kernel_builds)).flatten();
+                    return Err(blend_failure(
+                        label,
+                        &body,
+                        &unresolved,
+                        &one_edge_at,
+                        op,
+                        &largest,
+                        blend_size,
+                        &combined_err,
+                    ));
                 }
             }
         };

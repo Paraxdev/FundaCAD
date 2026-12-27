@@ -10,6 +10,7 @@ mod blend_options;
 mod blend_overrun;
 mod blend_section_vectors;
 mod conic_profile;
+mod false_tangent_rim;
 mod fillet_into_tangent_seam;
 mod fillet_profile_sweep;
 mod fillet_search_stall;
