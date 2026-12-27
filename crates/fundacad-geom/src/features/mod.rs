@@ -10,6 +10,7 @@ mod defeature;
 mod extent;
 mod extrude;
 mod face_anchor;
+mod fill_surface;
 mod hole;
 mod hollow;
 pub mod import;
@@ -69,6 +70,7 @@ fn handle(ctx: &mut Ctx, f: &Feature) -> FResult {
         Feature::Hole(h) => hole::handle(ctx, h),
         Feature::Thread(t) => thread::handle(ctx, t),
         Feature::TextOnFace(t) => text_on_face::handle(ctx, t),
+        Feature::FillSurface(f) => fill_surface::handle(ctx, f),
         Feature::Fillet(b) => blend::fillet(ctx, b),
         Feature::Chamfer(b) => blend::chamfer(ctx, b),
         Feature::Loft(l) => loft_sweep::loft(ctx, l),
