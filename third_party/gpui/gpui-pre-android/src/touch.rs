@@ -208,6 +208,10 @@ impl Fingers {
         }
     }
 
+    pub(crate) fn tracks(&self, id: u64) -> bool {
+        self.down.iter().any(|(i, _)| *i == id)
+    }
+
     pub(crate) fn touching(&self) -> bool {
         !self.down.is_empty()
     }
@@ -287,6 +291,9 @@ impl Fingers {
         now: Duration,
         send: &mut dyn FnMut(PlatformInput) -> Answer,
     ) {
+        if !self.tracks(id) {
+            return;
+        }
         self.moved(&[(id, at)], now, send);
         match self.state {
             State::Waiting { id: own, start, since, glide } if own == id => {

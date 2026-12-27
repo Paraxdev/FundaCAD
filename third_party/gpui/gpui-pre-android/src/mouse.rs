@@ -16,6 +16,15 @@ use crate::touch::Clicks;
 /// Android's button bits, in the order they are pressed and released here.
 const BUTTONS: [(u32, MouseButton); 3] = [(1, MouseButton::Left), (2, MouseButton::Right), (4, MouseButton::Middle)];
 
+/// Pointer changes identify the contact that changed, which may be a hand beside the pen.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) enum TipMotion {
+    Down { changed: usize, buttons: u32 },
+    Up { changed: usize },
+    Move,
+    Cancel,
+}
+
 #[derive(Default)]
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) struct Mouse {
@@ -60,10 +69,28 @@ impl Mouse {
         out
     }
 
-    // A stylus reports its barrel switches in button_state, not whether its tip is down.
-    pub(crate) fn tip_move(&self, at: Point<Pixels>, modifiers: Modifiers) -> Vec<PlatformInput> {
-        let pressed_button = BUTTONS.iter().find(|(bit, _)| self.held & bit != 0).map(|(_, b)| *b);
-        vec![PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button, modifiers })]
+    pub(crate) fn tip(
+        &mut self,
+        index: usize,
+        at: Point<Pixels>,
+        action: TipMotion,
+        modifiers: Modifiers,
+        now: Duration,
+    ) -> Vec<PlatformInput> {
+        let buttons = match action {
+            TipMotion::Down { changed, .. } | TipMotion::Up { changed } if changed != index => return Vec::new(),
+            TipMotion::Down { buttons, .. } => {
+                if buttons & 0x60 != 0 {
+                    2
+                } else {
+                    1
+                }
+            }
+            TipMotion::Up { .. } | TipMotion::Cancel => 0,
+            // A stylus reports barrel switches in button_state, not whether its tip is down.
+            TipMotion::Move => self.held,
+        };
+        self.at(at, buttons, modifiers, now)
     }
 
     pub(crate) fn wheel(&self, at: Point<Pixels>, x: f32, y: f32, modifiers: Modifiers) -> PlatformInput {

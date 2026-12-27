@@ -211,3 +211,15 @@ fn a_cancelled_finger_leaves_no_button_held() {
     s.down(1, at(100., 100.), 100);
     assert_eq!(s.up(1, at(100., 100.), 120).len(), 6);
 }
+
+#[test]
+fn an_ignored_palm_cannot_tap_or_finish_another_fingers_gesture() {
+    let mut s = Screen::new(Under::View);
+    s.down(3, at(135., 89.), 10);
+    assert!(s.up(4, at(280., 215.), 40).is_empty());
+    assert!(s.fingers.tracks(3));
+    assert_eq!(s.moved(&[(3, at(151., 132.))], 70), ["take Started", "hover 135 89", "down Left 1", "drag 151 132"]);
+    assert!(s.up(5, at(239., 168.), 90).is_empty());
+    assert!(s.up(3, at(154., 145.), 100).contains(&"up Left".into()));
+    assert!(!s.fingers.touching());
+}

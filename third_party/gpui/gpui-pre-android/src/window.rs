@@ -33,7 +33,7 @@ use crate::{
     display, java,
     keyboard::Keyboard,
     keys,
-    mouse::Mouse,
+    mouse::{Mouse, TipMotion},
     platform::{EDGES, FONT, appearance_of},
     raw_window::RawWindow,
     text::{self, Edit},
@@ -186,25 +186,37 @@ impl WindowShared {
             event.action(),
             MotionAction::HoverEnter | MotionAction::HoverMove | MotionAction::HoverExit | MotionAction::Scroll
         );
-        let tool = event.pointers().next().map(|p| p.tool_type());
-        let pen = matches!(tool, Some(ToolType::Stylus | ToolType::Eraser));
-        if pen {
-            gpui::note_pointer(if tool == Some(ToolType::Eraser) {
+        // Android may put a finger first, and may renumber the tip when that finger lifts.
+        if let Some((index, tip)) =
+            event.pointers().enumerate().find(|(_, p)| matches!(p.tool_type(), ToolType::Stylus | ToolType::Eraser))
+        {
+            let changed = event.pointer_index();
+            let action = match event.action() {
+                MotionAction::Down | MotionAction::PointerDown => {
+                    if index == changed && self.fingers.borrow().touching() {
+                        self.fingers.borrow_mut().cancel(self.now(), &mut |event| self.answer(event));
+                        self.fingers_lifted();
+                    }
+                    TipMotion::Down { changed, buttons: event.button_state().0 }
+                }
+                MotionAction::Up | MotionAction::PointerUp => TipMotion::Up { changed },
+                MotionAction::Cancel => TipMotion::Cancel,
+                // A tip normally leaves hover range just before contact. Keep its menu open.
+                MotionAction::HoverExit => return,
+                MotionAction::Scroll => return self.handle_mouse(event, modifiers),
+                _ => TipMotion::Move,
+            };
+            gpui::note_pointer(if tip.tool_type() == ToolType::Eraser {
                 gpui::PointerKind::Eraser
             } else {
                 gpui::PointerKind::Pen
             });
-            // A tip normally leaves hover range just before contact. Keep its menu open.
-            if event.action() != MotionAction::HoverExit {
-                self.handle_mouse(event, modifiers);
+            let at = self.place(tip.x(), tip.y());
+            self.pointer.set(at);
+            let events = self.mouse.borrow_mut().tip(index, at, action, modifiers, self.now());
+            for event in events {
+                self.dispatch(event);
             }
-            return;
-        }
-        if event.action() == MotionAction::Down
-            && (tool == Some(ToolType::Palm)
-                || (gpui::recent_pen()
-                    && event.pointers().next().is_some_and(|p| p.tool_type() == ToolType::Finger && p.size() > 0.65)))
-        {
             return;
         }
         let by_mouse = event.source() == Source::Mouse
@@ -232,7 +244,6 @@ impl WindowShared {
         let Some(pointer) = event.pointers().next() else { return };
         let at = self.place(pointer.x(), pointer.y());
         self.pointer.set(at);
-        let stylus = matches!(pointer.tool_type(), ToolType::Stylus | ToolType::Eraser);
         let events = {
             let mut mouse = self.mouse.borrow_mut();
             match event.action() {
@@ -244,12 +255,6 @@ impl WindowShared {
                 MotionAction::HoverExit if event.button_state().0 != 0 => return,
                 MotionAction::HoverExit => vec![mouse.left(at, modifiers)],
                 MotionAction::Up | MotionAction::Cancel => mouse.at(at, 0, modifiers, self.now()),
-                MotionAction::Down if stylus => {
-                    let button = if event.button_state().0 & 0x60 != 0 { 2 } else { 1 };
-                    mouse.at(at, button, modifiers, self.now())
-                }
-                MotionAction::Move if stylus => mouse.tip_move(at, modifiers),
-                _ if stylus => mouse.at(at, 0, modifiers, self.now()),
                 // Some touchpads report a tap as a press with no button.
                 MotionAction::Down => mouse.at(at, event.button_state().0.max(1), modifiers, self.now()),
                 _ => mouse.at(at, event.button_state().0, modifiers, self.now()),
@@ -268,15 +273,19 @@ impl WindowShared {
         let place = |p: &android_activity::input::Pointer<'_>| (p.pointer_id() as u64, self.place(p.x(), p.y()));
         match event.action() {
             MotionAction::Down | MotionAction::PointerDown => {
-                let pen = own.as_ref().is_some_and(|p| matches!(p.tool_type(), ToolType::Stylus | ToolType::Eraser));
-                gpui::note_pointer(if pen { gpui::PointerKind::Pen } else { gpui::PointerKind::Touch });
-                if let Some((id, at)) = own.as_ref().map(place) {
-                    self.pointer.set(at);
-                    fingers.down(id, at, now, send);
+                let Some(pointer) = own else { return };
+                if pointer.tool_type() == ToolType::Palm
+                    || (gpui::recent_pen() && pointer.tool_type() == ToolType::Finger && pointer.size() > 0.65)
+                {
+                    return;
                 }
+                gpui::note_pointer(gpui::PointerKind::Touch);
+                let (id, at) = place(&pointer);
+                self.pointer.set(at);
+                fingers.down(id, at, now, send);
             }
             MotionAction::Move => {
-                let moves: Vec<_> = event.pointers().map(|p| place(&p)).collect();
+                let moves: Vec<_> = event.pointers().map(|p| place(&p)).filter(|(id, _)| fingers.tracks(*id)).collect();
                 if let Some((_, at)) = moves.first() {
                     self.pointer.set(*at);
                 }
@@ -293,10 +302,14 @@ impl WindowShared {
         let touching = fingers.touching();
         drop(fingers);
         if !touching {
-            let late = self.keyboard.borrow_mut().lifted();
-            if let Some(bottom) = late {
-                self.keyboard_covers(bottom);
-            }
+            self.fingers_lifted();
+        }
+    }
+
+    fn fingers_lifted(&self) {
+        let late = self.keyboard.borrow_mut().lifted();
+        if let Some(bottom) = late {
+            self.keyboard_covers(bottom);
         }
     }
 
