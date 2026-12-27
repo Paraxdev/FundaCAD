@@ -36,6 +36,8 @@ The Versions button on a card lists the document's branches and saved versions.
 2. **Restore** brings a version back into the document, and Ctrl+Z undoes it.
 3. **Open copy** starts a new untitled document from a version, and the file stays as it is.
 
+Use Tab and Shift+Tab to move between actions in Versions. Press Enter to choose one, or Escape to return to the card.
+
 ## Leave Home
 
 Press Esc to go back to your document, and choose File > Home to come back. Turn off Show Home on startup to start on an empty document.
