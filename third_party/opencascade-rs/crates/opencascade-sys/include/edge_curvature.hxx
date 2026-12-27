@@ -4,8 +4,14 @@
 #include <BRepAdaptor_Curve2d.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepLProp_SLProps.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GeomAbs_SurfaceType.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <TopTools_ListOfShape.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <gp_Dir.hxx>
@@ -87,5 +93,49 @@ inline double edge_dihedral_deg(const TopoDS_Edge &edge, const TopoDS_Face &a, c
     return std::acos(std::max(-1.0, std::min(1.0, n[0].Dot(n[1])))) * 180.0 / 3.14159265358979323846;
   } catch (...) {
     return -1.0;
+  }
+}
+
+// Whether the faces, as they are turned in their body, meet at a real angle all along the edge.
+inline bool edge_is_sharp(const TopoDS_Edge &edge, const TopoDS_Face &a, const TopoDS_Face &b) {
+  const double least = 1.0 * 3.14159265358979323846 / 180.0;
+  try {
+    double t0 = 0, t1 = 0;
+    BRep_Tool::Range(edge, t0, t1);
+    const TopoDS_Face *faces[2] = {&a, &b};
+    for (int i = 0; i <= 4; ++i) {
+      double t = t0 + (t1 - t0) * (0.05 + 0.225 * i);
+      gp_Vec n[2];
+      for (int k = 0; k < 2; ++k) {
+        gp_Pnt2d uv = BRepAdaptor_Curve2d(edge, *faces[k]).Value(t);
+        gp_Pnt p;
+        gp_Vec du, dv;
+        BRepAdaptor_Surface(*faces[k]).D1(uv.X(), uv.Y(), p, du, dv);
+        n[k] = du.Crossed(dv);
+        if (n[k].Magnitude() < 1e-12) return false;
+        if (faces[k]->Orientation() == TopAbs_REVERSED) n[k].Reverse();
+      }
+      double angle = n[0].Angle(n[1]);
+      if (angle < least || angle > 3.14159265358979323846 - least) return false;
+    }
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+// Note: a fillet that rolls over a sharp edge beside it leaves its own new piece of that edge flagged tangent. The
+// next fillet trusts the flag, stops there and is refused at every size, so the flag goes where the faces are sharp.
+inline void unflag_sharp_edges(const TopoDS_Shape &shape) {
+  TopTools_IndexedDataMapOfShapeListOfShape map;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, map);
+  BRep_Builder builder;
+  for (int i = 1; i <= map.Extent(); ++i) {
+    const TopTools_ListOfShape &l = map.FindFromIndex(i);
+    if (l.Size() != 2 || l.First().IsSame(l.Last())) continue;
+    const TopoDS_Edge &e = TopoDS::Edge(map.FindKey(i));
+    const TopoDS_Face &a = TopoDS::Face(l.First()), &b = TopoDS::Face(l.Last());
+    if (BRep_Tool::Degenerated(e) || BRep_Tool::Continuity(e, a, b) == GeomAbs_C0) continue;
+    if (edge_is_sharp(e, a, b)) builder.Continuity(e, a, b, GeomAbs_C0);
   }
 }
