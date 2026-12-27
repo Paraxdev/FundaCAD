@@ -302,7 +302,12 @@ fn sample_env() -> vec3f {
   let col = cdf_search(u32(lf(3u)) + row * w, w, rnd());
   return env_dir(vec2f((f32(col) + rnd()) / f32(w), (f32(row) + rnd()) / f32(h)));
 }
-fn vcol(i: u32) -> vec3f { return unpack4x8unorm(cols[i]).rgb; }
+// Decode pack_paint before interpolation so the blend stays linear.
+fn vcol(i: u32) -> vec3f {
+  let bits = cols[i];
+  let rgb = vec3f(vec3u(bits, bits >> 10u, bits >> 20u) & vec3u(1023u)) / 1023.0;
+  return rgb * rgb;
+}
 // Use the same linear paint at ray hits and at points sampled on a lamp.
 fn tri_albedo(m: Mat, it: Inst, ib: u32, bary: vec2f) -> vec3f {
   if ((bitcast<u32>(m.emission.w) & VERTEX_COLORS) == 0u) { return m.base.rgb; }
