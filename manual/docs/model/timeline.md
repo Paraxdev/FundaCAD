@@ -16,6 +16,12 @@ Ctrl+Alt+H shows or hides the card.
 
 Right-click a step for Edit, Rename, Suppress, Add condition, Roll back before this, Roll to here and Delete. Delete, by menu or by the Delete key, says what went, like "Deleted Extrude 1" or "Deleted 3 steps", and the message has an Undo button that stays for 15 seconds. The button only works while the delete is still the last step, so it never takes back something you did after. Ctrl+Z works as always. [Reorder and suppress](suppress.md) has more on suppressing and conditions.
 
+## Find and group steps
+
+In History, choose **Search steps**. Enter a name, step type, ID, note or group name. A search opens folded groups to show matching steps. Clear the search to return to the previous view.
+
+To keep related steps together, choose **Group steps**, enter a group name, select adjacent steps and choose **Save group**. Click the group heading to fold or expand it. **Rename group** changes its label. **Ungroup steps** removes the heading and leaves the steps in their original order.
+
 ## Undo and Redo
 
 Ctrl+Z takes back the last step and Ctrl+Shift+Z puts it back. Both name the step, so a screen reader says "Undid Fillet 2" or "Redid Fillet 2", "Undid edit of Fillet 2" when only a change to it was taken back, and "Nothing to undo" when there is nothing left. In a sketch, Ctrl+Z takes back a sketch edit instead.

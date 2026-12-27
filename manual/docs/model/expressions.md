@@ -14,6 +14,12 @@ Type `width / 4` in the value box of Extrude, and the depth stays tied to width,
 4. Use `+`, `-`, `*`, `/`, `^` for powers, brackets, and `PI`.
 5. In a language that writes a decimal comma, such as Deutsch, Français and Español, type `width * 1,5` and it works. FundaCAD saves it as `width * 1.5`, so the file reads the same in every language. In English a comma in an expression is refused. Saved expressions show back with the comma in those languages, in the Parameters table, the field boxes and the tooltips.
 
+## Fractions on the number pad
+
+For a length, tap **½** to see fractions from halves to 512ths. Use **+** and **−** to change the top number. Each key shows the value it will enter.
+
+For a length of two and three eighths of an inch, enter `2`, tap **½**, then **Mixed**. Tap **+** twice and choose **2 3/8**. Choose **in** in the unit list. The result is 60.325 mm.
+
 ## Functions
 
 | Kind | Functions |

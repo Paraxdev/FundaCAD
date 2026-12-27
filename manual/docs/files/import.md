@@ -26,8 +26,14 @@ From Home, the file starts a new document named after it. If the document behind
 | STL, 3MF, OBJ, PLY, OFF, AMF | Mesh | An AMF file keeps each object's name and color. |
 | glTF (.glb, .gltf), VRML (.wrl, .wrz), X3D (.x3d, .x3dz) | Mesh | None of them say their unit, so FundaCAD asks. |
 | FBX (.fbx), 3DS (.3ds) | Mesh | One body per mesh or object. A 3DS file is read as millimeters. |
-| A mesh over 150,000 triangles | Reference scan | Read only, up to about 10 million triangles. |
+| A mesh over 150,000 triangles | Solid or reference scan | FundaCAD checks dense STL and OBJ parts for flat faces. Reference scans are read only, up to about 10 million triangles. |
 | DXF (.dxf), SVG (.svg) | Sketch | One sketch per layer or top level group, in millimeters. |
+
+## Dense STL and OBJ parts
+
+A flat plate can have thousands of triangles on each face. For files with 150,001 to 400,000 triangles, FundaCAD tries to rebuild the outlines of the flat faces. It checks that the part is closed, forms one solid and keeps its area and volume. You can round an edge of the resulting solid or snap a sketch to a straight edge.
+
+If the part has gaps, contains separate shells or is too complex to rebuild, it opens as a reference scan.
 
 ## Loose STEP faces
 
