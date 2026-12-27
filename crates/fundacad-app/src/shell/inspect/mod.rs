@@ -18,7 +18,7 @@ use crate::inspect::{bedfit, isolate, Row};
 use crate::motion::{glass_in, hover_wash, layer, pop_in, Transition, Wash};
 use crate::overlay::{self, Toast};
 use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, R_LG, R_MD, R_PILL, S_1, S_2, S_3, W_SEMIBOLD};
-use crate::ui::{chip, text};
+use crate::ui::{chip, compact, text};
 use crate::viewport::inspecting::Card;
 use crate::viewport::Viewport;
 
@@ -147,8 +147,8 @@ fn face(
         .id(ElementId::Name(id))
         .debug_selector(move || selector.to_string())
         .map(|d| match wraps {
-            true => d.max_w_full().min_h(px(26.)).py(px(S_1)),
-            false => d.h(px(26.)).whitespace_nowrap(),
+            true => d.max_w_full().min_h(px(compact::press(26.))).py(px(S_1)),
+            false => d.h(px(compact::press(26.))).whitespace_nowrap(),
         })
         .px(px(S_3))
         .flex()
@@ -184,7 +184,7 @@ pub(super) fn choice(
     text(t, FS_SMALL)
         .id(ElementId::Name(id))
         .debug_selector(move || selector.to_string())
-        .h(px(24.))
+        .h(px(compact::press(24.)))
         .px(px(S_2))
         .flex()
         .items_center()

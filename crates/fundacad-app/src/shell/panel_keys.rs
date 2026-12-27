@@ -106,7 +106,7 @@ impl Shell {
 
     fn delete_history_picked(&mut self, cx: &mut Context<Self>) -> bool {
         let picked = self.picked_steps(cx);
-        if picked.is_empty() || self.view_ctl.history_hidden || self.source.is_none() || self.delete_waits(cx) {
+        if picked.is_empty() || !self.view_ctl.history_shown() || self.source.is_none() || self.delete_waits(cx) {
             return false;
         }
         self.delete_rows(picked, cx);
@@ -134,7 +134,7 @@ impl Shell {
             return false;
         }
         let closed = self.timeline.menu.take().is_some()
-            || (!self.view_ctl.items_hidden && self.items.close_menu())
+            || (self.view_ctl.items_shown() && self.items.close_menu())
             // A press elsewhere leaves a choice list open, so a field focused since then answers first.
             || (!typing && self.close_choice(cx))
             || crate::ui::colour_picker::close_open(cx);

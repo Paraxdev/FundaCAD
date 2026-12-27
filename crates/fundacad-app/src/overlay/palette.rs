@@ -7,9 +7,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use super::{score, Overlay};
 use crate::commands;
 use crate::motion::{self, Paint};
-use crate::theme::{inner_radius, Rgb, Theme, FLOAT_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, S_5};
-use crate::ui::text;
+use crate::theme::{inner_radius, Rgb, Theme, FLOAT_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, S_4, S_5};
 use crate::ui::tokens::{BORDER, Z_MODAL};
+use crate::ui::{compact, text};
 
 actions!(palette, [Up, Down, Pick, Close]);
 
@@ -135,7 +135,7 @@ impl Overlay {
             .debug_selector(|| "palette-list".into())
             .flex()
             .flex_col()
-            .max_h(px(360.))
+            .map(|d| if compact::on() { d.min_h_0() } else { d.max_h(px(360.)) })
             .overflow_y_scroll()
             .track_scroll(&p.scroll)
             .p(px(S_1));
@@ -171,7 +171,7 @@ impl Overlay {
                 .key_context(CONTEXT)
                 .occlude()
                 .w(px(560.))
-                .mt(px(96.))
+                .map(|d| if compact::on() { d.max_w_full().max_h_full() } else { d.mt(px(96.)) })
                 .flex()
                 .flex_col()
                 .rounded(px(FLOAT_RADIUS))
@@ -190,11 +190,11 @@ impl Overlay {
                         this.run_hit(hit.id, window, cx);
                     }
                 }))
-                .child(div().p(px(S_5)).border_b_1().border_color(t.line).child(
+                .child(div().p(px(if compact::on() { S_3 } else { S_5 })).border_b_1().border_color(t.line).child(
                     Input::new(&p.input).appearance(false).bordered(false).focus_bordered(false).text_size(px(15.)),
                 ))
                 .child(list);
-        let scrim = div()
+        let scrim = compact::scrim(div(), S_2)
             .id("palette-scrim")
             .absolute()
             .inset_0()

@@ -9,7 +9,7 @@ use crate::theme::{
     Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, FS_TITLE, R_LG, S_1, S_2, S_3, S_4, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::tokens::S_1_5;
-use crate::ui::{reach, solid_card, text};
+use crate::ui::{compact, reach, solid_card, text};
 
 const WIDTH: f32 = 460.;
 
@@ -38,32 +38,42 @@ pub fn modal_wide(
     context.add(crate::commands::MODAL);
     context.add(reach::OWNS_TAB);
     let root = focus.clone();
-    div().absolute().inset_0().flex().items_center().justify_center().bg(hsla(0., 0., 0., 0.45)).occlude().child(
-        reach::dialog(
-            focus,
-            solid_card(t)
-                .id("modal")
-                .track_focus(focus)
-                .key_context(context)
-                .on_key_down(move |e: &KeyDownEvent, window, cx| {
-                    if e.keystroke.key == "escape" {
-                        cx.stop_propagation();
-                        on_close(window, cx);
-                    } else if let Some(back) = reach::tab(e) {
-                        cx.stop_propagation();
-                        reach::step(Some(&root), back, window, cx);
-                    }
-                })
-                .w(px(width))
-                .max_h(relative(0.9))
-                .bg(t.float_bg_solid)
-                .p(px(S_4))
-                .gap(px(S_3))
-                .child(text(t, FS_TITLE).font_weight(W_SEMIBOLD).child(title.into()))
-                .child(div().flex().flex_col().min_h_0().gap(px(S_2)).child(body))
-                .child(div().flex().flex_wrap().justify_end().gap(px(S_2)).pt(px(S_2)).children(buttons)),
-        ),
-    )
+    let compact = compact::on();
+    let scrim = div().absolute().inset_0().flex().items_center().justify_center();
+    compact::scrim(scrim, S_2).bg(hsla(0., 0., 0., 0.45)).occlude().child(reach::dialog(
+        focus,
+        solid_card(t)
+            .id("modal")
+            .track_focus(focus)
+            .key_context(context)
+            .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    on_close(window, cx);
+                } else if let Some(back) = reach::tab(e) {
+                    cx.stop_propagation();
+                    reach::step(Some(&root), back, window, cx);
+                }
+            })
+            .w(px(width))
+            .p(px(S_4))
+            .gap(px(S_3))
+            .max_h(relative(if compact { 1. } else { 0.9 }))
+            .when(compact, |d| d.max_w_full().p(px(S_3)).gap(px(S_2)))
+            .bg(t.float_bg_solid)
+            .child(text(t, FS_TITLE).font_weight(W_SEMIBOLD).child(title.into()))
+            .child(
+                div()
+                    .id("modal-body")
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .gap(px(S_2))
+                    .when(compact, |d| d.overflow_y_scroll())
+                    .child(body),
+            )
+            .child(div().flex().flex_wrap().justify_end().gap(px(S_2)).pt(px(S_2)).children(buttons)),
+    ))
 }
 
 /// A labelled row of the body.

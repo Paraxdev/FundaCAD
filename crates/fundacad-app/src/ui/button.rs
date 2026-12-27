@@ -65,7 +65,7 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
     }
     if let Size::Row | Size::Foot = size {
         l.pad = Pad::yx(0., S_2 + 2.);
-        l.h = Some(if size == Size::Row { 32. } else { 40. });
+        l.h = Some(crate::ui::compact::press(if size == Size::Row { 32. } else { 40. }));
     }
     match v {
         Variant::Plain => {

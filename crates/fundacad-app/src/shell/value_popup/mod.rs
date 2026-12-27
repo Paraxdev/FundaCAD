@@ -34,6 +34,10 @@ pub(crate) fn corner_caret(color: impl Into<Hsla>) -> impl IntoElement {
     div().absolute().right(px(1.)).bottom(px(1.)).child(icon("caretDown", 7., color))
 }
 
+pub(in crate::shell) fn take_ends() -> Option<Ends> {
+    ENDS.take()
+}
+
 /// Any open chip panel closed, true when one was.
 pub fn close_panels() -> bool {
     profile_chip::close() | continuity_chip::close()
@@ -61,9 +65,13 @@ const PROBLEM_W: f32 = 264.;
 /// Where the popup goes when the tool has no model point yet, from the window's top left.
 const FALLBACK: Point<Pixels> = Point { x: px(360.), y: px(140.) };
 
-type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
+pub(in crate::shell) type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
+/// OK, and Cancel where the popup has one.
+pub(in crate::shell) type Ends = (Handler, Option<Handler>);
 
 thread_local! {
+    /// What the popup drawn this frame does on its tick and its cross, for the compact shell's own buttons.
+    static ENDS: std::cell::RefCell<Option<Ends>> = const { std::cell::RefCell::new(None) };
     /// A field of the popup shown was tapped, so the on screen keyboard may stay for the fields that replace it.
     static TAPPED: Cell<bool> = const { Cell::new(false) };
 }
@@ -314,7 +322,12 @@ impl ValuePopup {
         ok: impl Fn(&mut Window, &mut App) + 'static,
         cancel: impl Fn(&mut Window, &mut App) + 'static,
     ) -> AnyElement {
-        let fingers = for_fingers(cx);
+        let (ok, cancel): (Handler, Handler) = (Rc::new(ok), Rc::new(cancel));
+        let compact = crate::ui::compact::on();
+        if compact {
+            ENDS.set(Some((ok.clone(), (self.id != "section").then(|| cancel.clone()))));
+        }
+        let fingers = for_fingers(cx) || compact;
         let size = if fingers { FINGER } else { BTN_W };
         let (chip_icon, end_icon) = if fingers { (22., 22.) } else { (16., 15.) };
         let fields = self.fields.iter().enumerate().map(|(i, f)| {
@@ -377,7 +390,7 @@ impl ValuePopup {
         .when(!fingers, |d| d.tooltip(crate::ui::tooltip::text(crate::i18n::t("dim.confirm"))))
         .debug_selector(|| format!("{}:ok", self.id))
         .child(icon("check", end_icon, t.ok))
-        .map(|d| on_press(d, fingers, ok));
+        .map(|d| on_press(d, fingers, move |window, cx| ok(window, cx)));
         let cross = button(size, ElementId::Name(format!("{}:cancel", self.id).into()));
         let cross =
             hover_wash(ElementId::Name(format!("{}:cancel-wash", self.id).into()), cross, Wash::bg(t.error_tint))
@@ -386,7 +399,7 @@ impl ValuePopup {
                 .when(!fingers, |d| d.tooltip(crate::ui::tooltip::text(crate::i18n::t("common.cancel"))))
                 .debug_selector(|| format!("{}:cancel", self.id))
                 .child(icon("close", end_icon, t.error))
-                .map(|d| on_press(d, fingers, cancel));
+                .map(|d| on_press(d, fingers, move |window, cx| cancel(window, cx)));
         let (at, cap) = room::fit(self.at.unwrap_or(FALLBACK), self.beside, S_3);
         // `.dim-input`: one glass chip holding the flat fields, the options and the two ends.
         let row = div()
@@ -407,8 +420,7 @@ impl ValuePopup {
             })
             .children(fields)
             .children(opts)
-            .child(tick)
-            .child(cross);
+            .when(!compact, |d| d.child(tick).child(cross));
         let problem = self.problem.clone().map(|why| {
             text(t, 10.)
                 .max_w(px(cap.map_or(PROBLEM_W, |c| c.min(PROBLEM_W))))
@@ -437,8 +449,14 @@ impl ValuePopup {
         let row = div().relative().flex().flex_col().items_start().gap(px(S_1)).child(row).children(problem);
         let row = row.child(measure);
         let corner = if self.docked { Anchor::TopRight } else { Anchor::TopLeft };
-        deferred(anchored().anchor(corner).position(at).snap_to_window_with_margin(px(S_3)).child(row))
-            .into_any_element()
+        deferred(
+            anchored()
+                .anchor(corner)
+                .position(at)
+                .snap_to_window_with_margin(crate::ui::compact::margin(S_3))
+                .child(row),
+        )
+        .into_any_element()
     }
 }
 
@@ -499,7 +517,7 @@ fn button(size: f32, id: ElementId) -> Stateful<Div> {
 
 /// `.dim-field`: NAME [value] unit, flat on the box's own fill, the name in micro bold.
 pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
-    let (high, input_high, least) = match for_fingers(cx) {
+    let (high, input_high, least) = match for_fingers(cx) || crate::ui::compact::on() {
         true => (FINGER, FINGER, FINGER),
         false => (FIELD_H, INPUT_H, INPUT_MIN),
     };
@@ -531,7 +549,7 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
                         .focus_bordered(false)
                         .text_size(px(12.))
                         .p_0()
-                        .when(for_fingers(cx), |i| i.h(px(input_high))),
+                        .when(for_fingers(cx) || crate::ui::compact::on(), |i| i.h(px(input_high))),
                 )
         }
         None if f.keyed => div()

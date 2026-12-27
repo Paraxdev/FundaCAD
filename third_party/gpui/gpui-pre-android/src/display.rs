@@ -11,10 +11,10 @@ use uuid::Uuid;
 /// Android's baseline density: one dp is one pixel at 160 dpi.
 const BASELINE_DPI: f32 = 160.0;
 
-/// Physical pixels per logical pixel, for a surface of this size.
-pub(crate) fn scale_factor(app: &AndroidApp, width: i32, height: i32) -> f32 {
+/// Physical pixels per logical pixel, for a surface of this size and the system's font size setting.
+pub(crate) fn scale_factor(app: &AndroidApp, font: f32, width: i32, height: i32) -> f32 {
     let density = app.config().density().map_or(1.0, |dpi| dpi as f32 / BASELINE_DPI);
-    crate::scale::fitted(density, width, height)
+    crate::scale::fitted(density, font, width, height)
 }
 
 pub(crate) struct AndroidDisplay {

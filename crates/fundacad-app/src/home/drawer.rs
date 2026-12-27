@@ -13,7 +13,7 @@ use crate::motion::hover_bg;
 use crate::theme::{
     Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, S_1, S_2, S_3, S_4, W_SEMIBOLD,
 };
-use crate::ui::{icon_button, text};
+use crate::ui::{compact, icon_button, text};
 
 pub(super) enum Read {
     Loading,
@@ -115,7 +115,7 @@ fn act(t: &Theme, id: impl Into<ElementId>, label: String, tip: String) -> crate
     let el = text(t, FS_MICRO)
         .id(id.clone())
         .flex_none()
-        .h(px(24.))
+        .h(px(compact::press(24.)))
         .px(px(S_2))
         .flex()
         .items_center()
@@ -143,6 +143,7 @@ pub(super) fn view(t: &Theme, cx: &App, now: u64) -> Option<Stateful<Div>> {
         .right(px(S_3))
         .bottom(px(S_3))
         .w(px(340.))
+        .when(compact::on(), |d| d.max_w(relative(0.94)))
         .p(px(S_4))
         .flex()
         .flex_col()
@@ -190,6 +191,7 @@ pub(super) fn view(t: &Theme, cx: &App, now: u64) -> Option<Stateful<Div>> {
                         .id(("home-branch", i))
                         .flex_1()
                         .min_w_0()
+                        .min_h(px(compact::press(0.)))
                         .flex()
                         .items_center()
                         .gap(px(S_2))

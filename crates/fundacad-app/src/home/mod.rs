@@ -51,10 +51,11 @@ use crate::theme::{
     S_4, S_5, W_SEMIBOLD,
 };
 use crate::ui::controls::CHECK_R;
-use crate::ui::{follow_language, icon, icon_button, reach, solid_card, text};
+use crate::ui::{compact, follow_language, icon, icon_button, reach, solid_card, text};
 
 const SIDE_W: f32 = 220.;
 const CARD_W: f32 = 200.;
+const CARD_MIN: f32 = 160.;
 const NEW_W: f32 = 90.;
 const NEW_H: f32 = 108.;
 const LOGO_H: f32 = 30.;
@@ -514,6 +515,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     let (all, shown_sort) = documents(cx);
     let has_docs = !all.is_empty();
     let fresh = folder.is_none() && !has_docs;
+    let compact = compact::on();
+    let edge = px(inset());
     let searchable = shows_tools(has_docs, !saved.is_empty());
     let state = cx.global_mut::<State>();
     state.searchable = searchable;
@@ -540,6 +543,7 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
         .flex()
         .flex_col()
         .track_scroll(&scroll_handle)
+        .when(compact && !saved.is_empty(), |d| d.child(places(t, &saved, folder.as_deref())))
         .when(news, |d| d.child(news_card(t)))
         .when(fresh && query.is_empty() && !welcome_hidden, |d| d.child(welcome_block(t)));
     let shown_examples = matching_examples(&query);
@@ -574,6 +578,9 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             scroll = scroll.child(section(t, i18n::t("home.examples"))).child(examples(t, &shown_examples));
         }
     }
+    if compact {
+        scroll = scroll.child(foot(t));
+    }
     let truncated = matches!(&listing, Some(Some(Ok(l))) if l.truncated);
 
     // The drawer covers Home's close, and with no blur behind it a second X would show through beside its own.
@@ -589,9 +596,10 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
                 .flex()
                 .items_start()
                 .gap(px(S_4))
-                .px(px(S_5))
+                .px(edge)
                 .pt(px(S_5))
                 .pb(px(S_3))
+                .when(compact, |d| d.gap(px(S_2)).pt(px(S_2)).pb(px(S_1)))
                 .child(new_strip(t))
                 .child(div().flex_1())
                 .when(!drawer_open, |d| {
@@ -604,7 +612,7 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
         .when(searchable, |d| d.child(tools(t, &search, shown_sort, in_folder)))
         .when(truncated, |d| d.child(empty_line(t, tr!("home.folder.truncated", n = folders::MAX_LISTED)).py(px(S_1))))
         .child(reach::pane(&scroll_handle, scroll))
-        .child(foot(t));
+        .when(!compact, |d| d.child(foot(t)));
 
     let mut context = regions::context(Region::Home);
     context.add(CONTEXT);
@@ -640,7 +648,7 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             .occlude()
             .flex()
             .child(backdrop(t))
-            .child(reachable(side(t, &saved, folder.as_deref())))
+            .when(!compact, |d| d.child(reachable(side(t, &saved, folder.as_deref()))))
             .child(reachable(main))
             .children(drawer::view(t, cx, now))
             .child(ring),
@@ -666,12 +674,21 @@ fn examples_named(catalog: &i18n::Catalog, query: &str) -> Vec<usize> {
     (0..EXAMPLES.len()).filter(hit).collect()
 }
 
+/// The margin at Home's sides.
+fn inset() -> f32 {
+    if compact::on() {
+        S_3
+    } else {
+        S_5
+    }
+}
+
 fn field(t: &Theme) -> Div {
     div()
         .flex()
         .items_center()
         .gap(px(S_2))
-        .h(px(28.))
+        .h(px(compact::press(28.)))
         .px(px(S_3))
         .rounded(px(R_LG))
         .squircle()
@@ -724,7 +741,15 @@ fn tools(t: &Theme, search: &Entity<InputState>, sort: Sort, in_folder: bool) ->
             crate::overlay::open_menu(window, cx, e.position(), rows);
         });
     let sort_el = reach::reached("home-sort", sort_el);
-    div().flex().items_center().gap(px(S_3)).mx(px(S_5)).mb(px(S_2)).p(px(S_2)).child(search).child(sort_el)
+    div()
+        .flex()
+        .items_center()
+        .gap(px(S_3))
+        .mx(px(inset()))
+        .mb(px(S_2))
+        .when(!compact::on(), |d| d.p(px(S_2)))
+        .child(search)
+        .child(sort_el)
 }
 
 fn block(t: &Theme) -> Div {
@@ -733,7 +758,7 @@ fn block(t: &Theme) -> Div {
         .flex_col()
         .gap(px(S_2))
         .max_w(px(720.))
-        .mx(px(S_5))
+        .mx(px(inset()))
         .mt(px(S_3))
         .p(px(S_4))
         .rounded(px(FLOAT_RADIUS))
@@ -849,7 +874,7 @@ fn foot(t: &Theme) -> Div {
             .flex()
             .items_center()
             .gap(px(S_4))
-            .mx(px(S_5))
+            .mx(px(inset()))
             .mt(px(S_2))
             .mb(px(S_4))
             .px(px(S_3))
@@ -862,7 +887,7 @@ fn foot(t: &Theme) -> Div {
 }
 
 fn empty_line(t: &Theme, line: String) -> Div {
-    text(t, FS_SMALL).px(px(S_5)).py(px(S_3)).text_color(t.text_dim).child(line)
+    text(t, FS_SMALL).px(px(inset())).py(px(S_3)).text_color(t.text_dim).child(line)
 }
 
 fn nav_row(t: &Theme, id: impl Into<ElementId>, glyph: &str, label: String, active: bool) -> Transition<Stateful<Div>> {
@@ -876,7 +901,7 @@ fn nav_row(t: &Theme, id: impl Into<ElementId>, glyph: &str, label: String, acti
         .flex()
         .items_center()
         .gap(px(S_2))
-        .h(px(28.))
+        .h(px(compact::press(28.)))
         .px(px(S_3))
         .rounded(px(R_LG))
         .squircle()
@@ -894,10 +919,16 @@ fn nav_heading(t: &Theme, key: &str) -> Div {
     text(t, FS_MICRO).px(px(S_3)).pb(px(S_1)).text_color(t.text_mute).child(i18n::t(key).to_uppercase())
 }
 
-fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
+/// The recent documents and the folders beside each other, where there is no room for [`side`].
+fn places(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Stateful<Div> {
+    let row = div().id("home-places").flex().flex_none().gap(px(S_1)).px(px(inset())).overflow_x_scroll();
+    row.children(place_rows(t, saved, shown).into_iter().map(|r| div().flex_none().child(r)))
+}
+
+fn place_rows(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Vec<AnyElement> {
     let recent_row = nav_row(t, "home-nav-recent", "history", i18n::t("home.nav.recent"), shown.is_none())
         .on_click(|_, _, cx| show_folder(cx, None));
-    let recent_row = reach::reached("home-nav-recent", recent_row);
+    let recent_row = reach::reached("home-nav-recent", recent_row).into_any_element();
     let folder_rows = saved.iter().enumerate().map(|(i, f)| {
         let (open, menu, tip) = (f.path.clone(), f.path.clone(), f.path.display().to_string());
         let row =
@@ -913,8 +944,14 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
                     crate::overlay::open_menu(window, cx, e.position, rows);
                     cx.stop_propagation();
                 });
-        reach::reached(("home-nav-folder", i), row)
+        reach::reached(("home-nav-folder", i), row).into_any_element()
     });
+    std::iter::once(recent_row).chain(folder_rows).collect()
+}
+
+fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
+    let mut rows = place_rows(t, saved, shown).into_iter();
+    let recent_row = rows.next();
     // Android gives an app single files, never a folder.
     let add_row = (!cfg!(target_os = "android")).then(|| {
         let row = nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false)
@@ -950,9 +987,9 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
                 .p(px(S_1))
                 .m(-px(S_1))
                 .child(nav_heading(t, "home.documents"))
-                .child(recent_row)
+                .children(recent_row)
                 .child(nav_heading(t, "home.nav.folders").mt(px(S_3)))
-                .children(folder_rows)
+                .children(rows)
                 .children(add_row),
         )
 }
@@ -960,6 +997,18 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
 /// FundaCAD 1's `.home-new-card`: the glyph over its name, centred, with no picture well.
 fn new_strip(t: &Theme) -> Div {
     let tile = |id: &'static str, glyph: &'static str, name: String, line: Option<String>| {
+        if compact::on() {
+            return card(t, id)
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .h(px(compact::TARGET))
+                .px(px(S_4))
+                .pb(px(0.))
+                .gap(px(S_2))
+                .child(icon(glyph, 18., t.text_dim))
+                .child(text(t, FS_BODY).whitespace_nowrap().child(name));
+        }
         let pic_w = NEW_W - 2. * S_3;
         card(t, id)
             .w(px(NEW_W))
@@ -997,7 +1046,7 @@ fn new_strip(t: &Theme) -> Div {
 }
 
 fn section(t: &Theme, label: String) -> Div {
-    div().flex().px(px(S_5)).pt(px(S_2)).child(
+    div().flex().px(px(inset())).pt(px(S_2)).child(
         div()
             .rounded(px(R_PILL))
             .bg(t.float_bg_solid)
@@ -1007,8 +1056,20 @@ fn section(t: &Theme, label: String) -> Div {
     )
 }
 
+/// A tile's width, in the compact shell as many as fit side by side with none left over.
+fn card_w() -> f32 {
+    let now = compact::now();
+    if !now.on {
+        return CARD_W;
+    }
+    let room = now.w - now.safe.left - now.safe.right - 2. * inset();
+    let across = ((room + S_3) / (CARD_MIN + S_3)).floor().max(1.);
+    ((room - (across - 1.) * S_3) / across).floor()
+}
+
 fn grid() -> Div {
-    div().flex().flex_wrap().gap(px(S_4)).px(px(S_5)).pt(px(S_3)).pb(px(S_5))
+    let gap = if compact::on() { S_3 } else { S_4 };
+    div().flex().flex_wrap().gap(px(gap)).px(px(inset())).pt(px(S_3)).pb(px(inset()))
 }
 
 /// A tile of glass that does not blur, Home scrolls and a blurred patch would not follow the clip.
@@ -1033,7 +1094,7 @@ fn card(t: &Theme, id: impl Into<ElementId>) -> Transition<Stateful<Div>> {
 
 fn picture(t: &Theme, glyph: &str) -> Div {
     div()
-        .h(px(CARD_W * 5. / 8.))
+        .h(px(card_w() * 5. / 8.))
         .mb(px(S_2))
         .flex()
         .items_center()
@@ -1047,7 +1108,7 @@ fn picture(t: &Theme, glyph: &str) -> Div {
 
 /// A document's picture, or FundaCAD 1's placeholder: the body glyph on the 3D view's colour the picture is drawn over.
 fn doc_picture(t: &Theme, pic: Option<Arc<Image>>) -> Div {
-    let d = div().h(px(CARD_W * 5. / 8.)).mb(px(S_2)).flex().items_center().justify_center().bg(t.viewport_bg);
+    let d = div().h(px(card_w() * 5. / 8.)).mb(px(S_2)).flex().items_center().justify_center().bg(t.viewport_bg);
     let d = d.rounded_tl(px(R_LG)).rounded_tr(px(R_LG)).squircle().overflow_hidden();
     match pic {
         Some(pic) => d.child(
@@ -1082,7 +1143,7 @@ fn doc_card(t: &Theme, i: usize, e: &Entry, pic: Option<Arc<Image>>, now: u64, p
     let tip = e.path.display().to_string();
     let when = card_when(now, e.opened_at, e.edited_at);
     let el = card(t, ("home-doc", i))
-        .w(px(CARD_W))
+        .w(px(card_w()))
         .when(missing, |d| d.opacity(0.55))
         .tooltip(crate::ui::tooltip::text(tip))
         .child(doc_picture(t, pic))
@@ -1118,7 +1179,7 @@ fn doc_card(t: &Theme, i: usize, e: &Entry, pic: Option<Arc<Image>>, now: u64, p
                     .absolute()
                     .top(px(S_2))
                     .right(px(S_2))
-                    .opacity(0.5)
+                    .opacity(if compact::on() { 1. } else { 0.5 })
                     .group_hover(CARD_GROUP, |s| s.opacity(1.))
                     .child(
                         reach::reached(
@@ -1178,7 +1239,7 @@ fn examples(t: &Theme, shown: &[usize]) -> Div {
         let ready = ex.text.is_some();
         let hint = ex.line("hint");
         let el = card(t, ex.id)
-            .w(px(CARD_W))
+            .w(px(card_w()))
             .when(!ready, |d| d.opacity(0.55).cursor_default())
             .tooltip(crate::ui::tooltip::text(hint))
             .child(picture(t, ex.icon))

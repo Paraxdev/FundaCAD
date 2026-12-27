@@ -27,7 +27,7 @@ fn anvil_draws_its_own_icons_and_falls_back_to_forge() {
 #[test]
 fn every_anvil_icon_redraws_a_forge_one() {
     let anvil = Assets.list("icons/anvil/").unwrap();
-    assert_eq!(anvil.len(), 14);
+    assert_eq!(anvil.len(), 15);
     for path in anvil {
         let forge = path.replace("icons/anvil/", "icons/forge/");
         assert!(embedded(&forge), "{path} has no forge icon to stand in for");

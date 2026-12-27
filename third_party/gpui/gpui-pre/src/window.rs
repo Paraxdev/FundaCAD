@@ -1,6 +1,8 @@
 // Modified by FundaCAD: Window::paint_external_texture paints a texture the app renders itself.
 // Modified by FundaCAD: box shadows are clipped to outside the casting element, as in CSS.
 // Modified by FundaCAD: Window::set_ui_zoom scales the whole UI, as a browser's page zoom.
+// Modified by FundaCAD: Window::set_press_reach lets small controls take a press beside them.
+// Modified by FundaCAD: Window::reveal_focus scrolls the focused field into view.
 // Modified by FundaCAD: keystroke interceptors are told when the key repeats.
 // Modified by FundaCAD: Window::paint_shaped_quad and the shadow painters take a CornerShape.
 // Modified by FundaCAD: Window::with_element_opacity and element_opacity are public, so an external texture can fade
@@ -860,6 +862,8 @@ pub struct Hitbox {
     pub content_mask: ContentMask<Pixels>,
     /// Flags that specify hitbox behavior.
     pub behavior: HitboxBehavior,
+    /// A control that acts on a press, which `Window::set_press_reach` enlarges.
+    pub press_target: bool,
 }
 
 impl Hitbox {
@@ -1185,6 +1189,54 @@ impl Frame {
             .into_inner()
     }
 
+    /// Where a press at `position` lands when every control reaches at least `reach` by `reach`: on the nearest one,
+    /// a control inside another before the outer one. None when it lands where it is.
+    fn press_spot(&self, position: Point<Pixels>, reach: Pixels) -> Option<Point<Pixels>> {
+        let near: Vec<_> = self
+            .hitboxes
+            .iter()
+            .filter(|h| h.press_target)
+            .filter_map(|h| {
+                let seen = h.bounds.intersect(&h.content_mask.bounds);
+                if seen.size.width <= px(0.) || seen.size.height <= px(0.) {
+                    return None;
+                }
+                let grow = |side: Pixels| ((reach - side) / 2.).max(px(0.));
+                let (x, y) = (grow(seen.size.width), grow(seen.size.height));
+                let taken = Bounds::from_corners(
+                    seen.origin - point(x, y),
+                    seen.bottom_right() + point(x, y),
+                );
+                if !taken.contains(&position) {
+                    return None;
+                }
+                let inner = |v: Pixels, from: Pixels, to: Pixels| {
+                    if v < from { from } else { v.min((to - px(0.5)).max(from)) }
+                };
+                let spot = point(
+                    inner(position.x, seen.left(), seen.right()),
+                    inner(position.y, seen.top(), seen.bottom()),
+                );
+                let hit = self.hit_test(spot);
+                hit.ids[..hit.hover_hitbox_count]
+                    .contains(&h.id)
+                    .then_some((seen, spot))
+            })
+            .collect();
+        let holds = |outer: &Bounds<Pixels>, inner: &Bounds<Pixels>| {
+            outer.size != inner.size
+                && outer.contains(&inner.origin)
+                && inner.right() <= outer.right()
+                && inner.bottom() <= outer.bottom()
+        };
+        let away = |spot: &Point<Pixels>| (*spot - position).magnitude();
+        let (_, spot) = near
+            .iter()
+            .filter(|(seen, _)| !near.iter().any(|(other, _)| holds(seen, other)))
+            .min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)))?;
+        (*spot != position).then_some(*spot)
+    }
+
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
@@ -1290,6 +1342,12 @@ pub struct Window {
     capslock: Capslock,
     scale_factor: f32,
     ui_zoom: f32,
+    press_reach: Pixels,
+    /// Where the button went down and where that press landed instead.
+    pressed_beside: Option<(Point<Pixels>, Point<Pixels>)>,
+    /// The frames left that scroll the focused field into view, and where this frame drew it.
+    revealing: u8,
+    focus_drawn: Option<Bounds<Pixels>>,
     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
@@ -2482,6 +2540,10 @@ impl Window {
             capslock,
             scale_factor,
             ui_zoom: 1.,
+            press_reach: px(0.),
+            pressed_beside: None,
+            revealing: 0,
+            focus_drawn: None,
             bounds_observers: SingleSubscriberSet::new(),
             appearance,
             appearance_observers: SingleSubscriberSet::new(),
@@ -3526,6 +3588,98 @@ impl Window {
         self.bounds_changed(cx);
     }
 
+    /// The least width and height in which a control takes a press, also where it is drawn smaller. Between two
+    /// controls the nearer one takes it. 0, the default, is off.
+    pub fn set_press_reach(&mut self, reach: Pixels) {
+        self.press_reach = reach;
+    }
+
+    /// See [`Window::set_press_reach`].
+    pub fn press_reach(&self) -> Pixels {
+        self.press_reach
+    }
+
+    /// Where a press at `position` lands with the present reach.
+    pub fn press_lands(&self, position: Point<Pixels>) -> Point<Pixels> {
+        if self.press_reach <= px(0.) {
+            return position;
+        }
+        self.rendered_frame.press_spot(position, self.press_reach).unwrap_or(position)
+    }
+
+    /// The controls a press can reach, each with what cuts it off, for tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn press_targets(&self) -> Vec<(Bounds<Pixels>, Bounds<Pixels>)> {
+        let targets = self.rendered_frame.hitboxes.iter().filter(|h| h.press_target);
+        let reached = targets.filter(|h| {
+            let seen = h.bounds.intersect(&h.content_mask.bounds);
+            let hit = self.rendered_frame.hit_test(seen.center());
+            seen.size.width > px(0.)
+                && seen.size.height > px(0.)
+                && hit.ids[..hit.hover_hitbox_count].contains(&h.id)
+        });
+        reached.map(|h| (h.bounds, h.content_mask.bounds)).collect()
+    }
+
+    /// Scrolls the containers around the focused field until it shows, over the next few frames as they settle.
+    pub fn reveal_focus(&mut self) {
+        self.revealing = 4;
+        self.on_next_frame(|window, _| window.refresh());
+    }
+
+    pub(crate) fn focus_drawn_at(&mut self, bounds: Bounds<Pixels>) {
+        if self.revealing > 0 {
+            self.focus_drawn = Some(bounds);
+        }
+    }
+
+    /// How far a container at `container` must scroll for the focused field in it to show.
+    pub(crate) fn reveal_delta(&mut self, container: Bounds<Pixels>) -> Option<Pixels> {
+        let field = self.focus_drawn.filter(|_| self.revealing > 0)?;
+        if field.size.height > container.size.height {
+            return None;
+        }
+        let room = ((container.size.height - field.size.height) / 2.).min(px(8.));
+        let delta = if field.top() < container.top() {
+            container.top() + room - field.top()
+        } else if field.bottom() > container.bottom() {
+            container.bottom() - room - field.bottom()
+        } else {
+            return None;
+        };
+        self.focus_drawn = Some(field + point(px(0.), delta));
+        Some(delta)
+    }
+
+    fn revealed_frame(&mut self) {
+        self.focus_drawn = None;
+        if self.revealing > 0 {
+            self.revealing -= 1;
+            self.on_next_frame(|window, _| window.refresh());
+        }
+    }
+
+    /// The release of a press that did not become a drag lands where the press did.
+    fn landed(&mut self, event: PlatformInput) -> PlatformInput {
+        match event {
+            PlatformInput::MouseDown(mut e) if e.button == MouseButton::Left => {
+                let at = e.position;
+                e.position = self.press_lands(at);
+                self.pressed_beside = (e.position != at).then_some((at, e.position));
+                PlatformInput::MouseDown(e)
+            }
+            PlatformInput::MouseUp(mut e) if e.button == MouseButton::Left => {
+                if let Some((at, spot)) = self.pressed_beside.take() {
+                    if (e.position - at).magnitude() < 10. {
+                        e.position = spot;
+                    }
+                }
+                PlatformInput::MouseUp(e)
+            }
+            event => event,
+        }
+    }
+
     /// The zoom `set_ui_zoom` set, 1 by default.
     pub fn ui_zoom(&self) -> f32 {
         self.ui_zoom
@@ -3910,6 +4064,7 @@ impl Window {
         }
         if !cx.mode.skip_drawing() {
             self.draw_roots(cx);
+            self.revealed_frame();
             #[cfg(feature = "profiler")]
             {
                 let viewport_size = self.viewport_size;
@@ -5893,6 +6048,15 @@ impl Window {
     ///
     /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn insert_hitbox(&mut self, bounds: Bounds<Pixels>, behavior: HitboxBehavior) -> Hitbox {
+        self.insert_hitbox_for(bounds, behavior, false)
+    }
+
+    pub(crate) fn insert_hitbox_for(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        behavior: HitboxBehavior,
+        press_target: bool,
+    ) -> Hitbox {
         self.invalidator.debug_assert_prepaint();
 
         let content_mask = self.content_mask();
@@ -5903,6 +6067,7 @@ impl Window {
             bounds,
             content_mask,
             behavior,
+            press_target,
         };
         self.next_frame.hitboxes.push(hitbox.clone());
         hitbox
@@ -6237,6 +6402,7 @@ impl Window {
         self.default_prevented = false;
 
         let event = if self.ui_zoom == 1. { event } else { unzoomed(event, self.ui_zoom) };
+        let event = self.landed(event);
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform
             // API for the mouse position can only occur on the main thread.

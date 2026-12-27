@@ -10,6 +10,7 @@ fn shape(rows: &[MenuRow]) -> String {
         .map(|r| match r {
             MenuRow::Item(i) => i.label.to_string(),
             MenuRow::Separator => "-".into(),
+            MenuRow::Back => "<".into(),
             MenuRow::Submenu { label, .. } => format!("{label}>"),
         })
         .collect::<Vec<_>>()

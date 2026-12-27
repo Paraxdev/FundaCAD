@@ -396,7 +396,7 @@ impl Shell {
             let id = id.clone();
             let _ = renamer.update(cx, |s, cx| {
                 s.items_tab = 0;
-                s.view_ctl.items_hidden = false;
+                s.view_ctl.show_items();
                 s.reveal_body(&id, cx);
                 s.act(Act::Rename(format!("b:{id}")), w, cx)
             });

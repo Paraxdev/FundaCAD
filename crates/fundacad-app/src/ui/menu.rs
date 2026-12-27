@@ -26,6 +26,9 @@ pub fn menu_look(t: &Theme) -> Look {
 pub fn item_look(t: &Theme, danger: bool, s: Status) -> Look {
     let mut l = Look::new(t);
     l.pad = Pad::yx(S_3, S_4);
+    if super::compact::on() {
+        l.h = Some(super::compact::TARGET);
+    }
     l = item_tone(t, l, danger, s);
     l.focus_ring(t, s.focus)
 }
@@ -34,7 +37,7 @@ pub fn item_look(t: &Theme, danger: bool, s: Status) -> Look {
 pub fn dense_item_look(t: &Theme, danger: bool, s: Status) -> Look {
     let mut l = Look::new(t);
     l.pad = Pad::yx(0., S_3);
-    l.h = Some(MENU_DENSE_ROW);
+    l.h = Some(super::compact::press(MENU_DENSE_ROW));
     l = item_tone(t, l, danger, s);
     l.focus_ring(t, s.focus)
 }
@@ -171,9 +174,11 @@ impl RenderOnce for Menu {
             .child(super::frost(FLOAT_TILE_RADIUS, BORDER));
         let card = crate::motion::pop_in(self.id, card);
         match self.at {
-            Some(p) => deferred(anchored().position(p).snap_to_window_with_margin(px(S_2)).child(card))
-                .with_priority(Z_MENU)
-                .into_any_element(),
+            Some(p) => {
+                deferred(anchored().position(p).snap_to_window_with_margin(super::compact::margin(S_2)).child(card))
+                    .with_priority(Z_MENU)
+                    .into_any_element()
+            }
             None => card.into_any_element(),
         }
     }

@@ -6,14 +6,18 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.text.InputType;
+import android.util.DisplayMetrics;
 import android.util.Log;
+import android.view.DisplayCutout;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
@@ -29,11 +33,18 @@ import java.io.File;
 /** The window GPUI draws in: full screen, with the keyboard, the file picker and links it cannot reach natively. */
 public class GpuiActivity extends NativeActivity {
     static final String TAG = "gpui";
+    /** As `Rotation` in java.rs. */
+    private static final int AUTOMATIC = 0, LANDSCAPE = 1, PORTRAIT = 2;
+    private static final String ROTATION = "rotation";
     private static final int COMMIT = 0, COMPOSE = 1, SETTLE = 2, DELETE = 3;
 
     static native void onText(int kind, String text, int before, int after);
 
     static native void onKeyboard(int bottom);
+
+    static native void onEdges(int left, int top, int right, int bottom);
+
+    static native void onFont(float scale);
 
     static native void onFiles(int request, String paths);
 
@@ -51,15 +62,90 @@ public class GpuiActivity extends NativeActivity {
         // NativeActivity opens the library itself, which does not let Java find the native methods above.
         System.loadLibrary(libraryName());
         documents = new Documents(this);
+        turn();
         super.onCreate(state);
+        onFont(getResources().getConfiguration().fontScale);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         keyboard = new Keyboard(this);
         addContentView(keyboard, new FrameLayout.LayoutParams(1, 1));
         getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
             onKeyboard(keyboardHeight(insets));
+            tellEdges(insets);
             return view.onApplyWindowInsets(insets);
         });
         fullScreen();
+    }
+
+    /** The rotation the app chose, kept here so that the next start asks for it before anything is drawn. */
+    public void setRotation(int rotation) {
+        getPreferences(MODE_PRIVATE).edit().putInt(ROTATION, rotation).apply();
+        runOnUiThread(this::turn);
+    }
+
+    private void turn() {
+        int wanted;
+        switch (getPreferences(MODE_PRIVATE).getInt(ROTATION, AUTOMATIC)) {
+            case LANDSCAPE:
+                wanted = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+                break;
+            case PORTRAIT:
+                wanted = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT;
+                break;
+            case AUTOMATIC:
+                wanted = phone()
+                        ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        : ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
+                break;
+            default:
+                wanted = ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
+        }
+        if (getRequestedOrientation() != wanted) {
+            setRequestedOrientation(wanted);
+        }
+    }
+
+    /** Goes by the whole screen, as a split leaves a tablet's app a phone's width. */
+    @SuppressWarnings("deprecation")
+    private boolean phone() {
+        float density = getResources().getConfiguration().densityDpi / (float) DisplayMetrics.DENSITY_DEFAULT;
+        int shortSide;
+        if (Build.VERSION.SDK_INT >= 30) {
+            Rect screen = getWindowManager().getMaximumWindowMetrics().getBounds();
+            shortSide = Math.min(screen.width(), screen.height());
+        } else {
+            DisplayMetrics screen = new DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(screen);
+            shortSide = Math.min(screen.widthPixels, screen.heightPixels);
+        }
+        return shortSide / density < 600;
+    }
+
+    /** A turn, a fold, a split and the font size setting arrive here, as the manifest lists them all. */
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        turn();
+        onFont(now.fontScale);
+    }
+
+    private static void tellEdges(WindowInsets insets) {
+        int left = 0, top = 0, right = 0, bottom = 0;
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets in = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            left = in.left;
+            top = in.top;
+            right = in.right;
+            bottom = in.bottom;
+        } else {
+            DisplayCutout cut = insets.getDisplayCutout();
+            if (cut != null) {
+                left = cut.getSafeInsetLeft();
+                top = cut.getSafeInsetTop();
+                right = cut.getSafeInsetRight();
+                bottom = cut.getSafeInsetBottom();
+            }
+        }
+        onEdges(left, top, right, bottom);
     }
 
     private String libraryName() {

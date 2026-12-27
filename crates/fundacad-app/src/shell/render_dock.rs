@@ -46,7 +46,7 @@ use crate::theme::{
     W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::tokens::{BORDER, S_1_5};
-use crate::ui::{icon, solid_card, text, tooltip, Button, Control as _};
+use crate::ui::{compact, icon, solid_card, text, tooltip, Button, Control as _};
 use crate::viewport::studio::{
     Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
@@ -234,6 +234,8 @@ struct DockState {
     /// Path traced is ticked, which takes effect only while the view is path traced.
     traced: bool,
     job: Option<Job>,
+    /// The compact Material tab shows the material's fields in place of the library.
+    fields: bool,
 }
 
 impl Default for DockState {
@@ -246,6 +248,7 @@ impl Default for DockState {
             saving: false,
             traced: true,
             job: None,
+            fields: false,
         }
     }
 }
@@ -551,6 +554,11 @@ fn pane(id: impl Into<SharedString>) -> Stateful<Div> {
         .gap(px(SECTION_GAP))
 }
 
+pub(in crate::shell) fn show_fields(on: bool, cx: &mut App) {
+    cx.default_global::<DockState>().fields = on;
+    cx.refresh_windows();
+}
+
 /// A `pane` whose content fades into `bg` over the last `h` at the lower edge.
 fn faded(bg: Rgb, h: f32, panes: impl IntoIterator<Item = AnyElement>) -> Div {
     let fade = linear_gradient(180., linear_color_stop(bg.alpha(0.), 0.), linear_color_stop(bg, 1.));
@@ -592,7 +600,7 @@ fn tipped_row(
     control: impl IntoElement,
     value: Option<String>,
 ) -> AnyElement {
-    let line = |d: Div| d.min_h(px(LINE_H)).flex().items_center();
+    let line = |d: Div| d.min_h(px(compact::press(LINE_H))).flex().items_center();
     let name = format!("rd-label-{label}");
     div()
         .flex()
@@ -646,7 +654,7 @@ fn glyph_chip(
     let el = text(t, FS_MICRO)
         .id(id.clone())
         .debug_selector(move || name)
-        .min_h(px(LINE_H))
+        .min_h(px(compact::press(LINE_H)))
         .flex()
         .items_center()
         .px(px(S_2))
@@ -845,7 +853,11 @@ impl Shell {
             }
             return None;
         }
-        RESERVED.set(DOCK_W + S_3);
+        let compact = crate::ui::compact::on();
+        if compact && self.sheet() != Some(super::sheets::Sheet::Render) {
+            return None;
+        }
+        RESERVED.set(if compact { 0. } else { DOCK_W + S_3 });
         let now = tab_now(cx);
         let tabs = Tab::ALL.map(|tab| {
             let on = tab == now;
@@ -902,10 +914,11 @@ impl Shell {
             solid_card(t)
                 .id("renderdock")
                 .debug_selector(|| "renderdock".into())
-                .w(px(DOCK_W))
-                .flex_none()
-                .m(px(S_3))
-                .ml_0()
+                .w(px(crate::ui::compact::card_w(DOCK_W)))
+                .map(|d| match compact {
+                    true => d.flex_1().min_h_0(),
+                    false => d.flex_none().m(px(S_3)).ml_0(),
+                })
                 .bg(t.float_bg_solid)
                 .border_color(t.line)
                 .text_color(t.text)
@@ -1218,7 +1231,7 @@ impl Shell {
             let seg_id = SharedString::from(format!("workspace-{}", w.id()));
             let el = text(t, FS_SMALL)
                 .id(seg_id.clone())
-                .h(px(20.))
+                .h(px(if crate::ui::compact::on() { 36. } else { 20. }))
                 .px(px(S_2))
                 .flex()
                 .items_center()

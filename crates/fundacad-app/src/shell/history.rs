@@ -16,7 +16,7 @@ use crate::theme::{
 use crate::timeline::chips::{self, Marks};
 use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels};
-use crate::ui::{icon, icon_button, text};
+use crate::ui::{compact, icon, icon_button, text};
 use crate::viewport::FeatureIssue;
 
 pub(super) const WIDTH: f32 = 288.;
@@ -169,7 +169,7 @@ impl Shell {
         // `#timeline { background: var(--panel) }` outranks `.float-card` in the Vue cascade, so History is opaque.
         crate::ui::solid_card(t)
             .bg(t.panel)
-            .w(px(WIDTH))
+            .w(px(crate::ui::compact::card_w(WIDTH)))
             .max_h_full()
             // Captured, since a field under the pointer takes the press for itself before it would bubble here.
             .capture_any_mouse_down(cx.listener(|this, ev, window, cx| this.history_press(ev, window, cx)))
@@ -186,7 +186,7 @@ impl Shell {
         let pill = |id: &'static str| {
             text(t, FS_MICRO)
                 .id(id)
-                .h(px(22.))
+                .h(px(compact::press(22.)))
                 .px(px(S_2))
                 .flex()
                 .items_center()
@@ -221,6 +221,9 @@ impl Shell {
                 .child(icon("warning", 11., t.error))
                 .child(failed.to_string())
         });
+        if compact::on() {
+            return div().flex().gap(px(S_2)).px(px(S_3)).pt(px(S_2)).children(related).children(errors);
+        }
         div()
             .flex()
             .items_center()
@@ -284,7 +287,7 @@ impl Shell {
             .id(("step", i))
             .debug_selector(|| format!("step-{id}"))
             .relative()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex_none()
             .flex()
             .items_center()
@@ -380,7 +383,7 @@ impl Shell {
 /// The rename or note field of a row, `.t-rename` in TimelineBar.vue.
 fn row_field(t: &Theme, input: &Entity<InputState>, cx: &mut Context<Shell>) -> Div {
     div()
-        .h(px(26.))
+        .h(px(compact::press(26.)))
         .px(px(S_2))
         .flex()
         .items_center()

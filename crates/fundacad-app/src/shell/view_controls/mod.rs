@@ -16,8 +16,10 @@ pub(super) mod widgets;
 
 use std::time::{Duration, Instant};
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::sheets::{Sheet, Sheets};
 use super::Shell;
 use crate::commands::{self, register, Group};
 use crate::i18n::{tr, Label};
@@ -27,7 +29,7 @@ use crate::theme::{
     inner_radius, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, MONO_FONT, S_1, S_2, W_SEMIBOLD,
 };
 use crate::ui::tokens::{BORDER, GROUP_PAD};
-use crate::ui::{float_group, icon};
+use crate::ui::{compact, float_group, icon};
 use crate::viewport::inspecting::Card;
 use crate::viewport::{Display, Matcap, OverlayKind, Projection, ViewMode, Viewport};
 use units::Unit;
@@ -61,6 +63,7 @@ pub(super) struct State {
     pub(super) history_hidden: bool,
     pub(super) items_hidden: bool,
     saving: std::rc::Rc<std::cell::Cell<bool>>,
+    pub(super) sheets: Sheets,
 }
 
 const ITEMS_KEY: &str = "shell.items";
@@ -73,12 +76,44 @@ impl State {
         Self { items_hidden: hidden(ITEMS_KEY), history_hidden: hidden(HISTORY_KEY), ..Self::default() }
     }
 
+    pub(super) fn items_shown(&self) -> bool {
+        if compact::on() {
+            return self.sheets.open == Some(Sheet::Items);
+        }
+        !self.items_hidden
+    }
+
+    pub(super) fn history_shown(&self) -> bool {
+        if compact::on() {
+            return self.sheets.open == Some(Sheet::Side);
+        }
+        !self.history_hidden
+    }
+
+    pub(super) fn show_items(&mut self) {
+        if compact::on() {
+            self.sheets.open = Some(Sheet::Items);
+        } else {
+            self.items_hidden = false;
+        }
+    }
+
+    fn flip(&mut self, sheet: Sheet) {
+        self.sheets.open = (self.sheets.open != Some(sheet)).then_some(sheet);
+    }
+
     pub(super) fn toggle_items(&mut self) {
+        if compact::on() {
+            return self.flip(Sheet::Items);
+        }
         self.items_hidden = !self.items_hidden;
         crate::settings::write(ITEMS_KEY, &!self.items_hidden);
     }
 
     pub(super) fn toggle_history(&mut self) {
+        if compact::on() {
+            return self.flip(Sheet::Side);
+        }
         self.history_hidden = !self.history_hidden;
         crate::settings::write(HISTORY_KEY, &!self.history_hidden);
     }
@@ -240,7 +275,7 @@ impl Shell {
         let (raised, wash, dim, hot) = (t.raised, t.accent_wash, t.text_dim, t.accent_hot);
         let grid_el = div()
             .id("grid")
-            .h(px(32.))
+            .h(px(compact::press(32.)))
             .flex()
             .items_center()
             .justify_center()
@@ -301,7 +336,7 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .gap(px(FLOAT_GAP))
+            .gap(px(if compact::on() { S_2 } else { FLOAT_GAP }))
             .child(float_group(t).child(snap).child(grid).child(views).child(reset))
             .child(float_group(t).children(modes))
             .child(
@@ -317,12 +352,14 @@ impl Shell {
                         column_button(t, "versions", tr!("viewControls.versions"), false)
                             .on_click(|_, _, cx| capture::versions(cx)),
                     )
-                    .child(column_button(t, "history", history_tip, history_on).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.view_ctl.toggle_history();
-                            cx.notify();
-                        },
-                    ))),
+                    .when(!compact::on(), |d| {
+                        d.child(column_button(t, "history", history_tip, history_on).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.view_ctl.toggle_history();
+                                cx.notify();
+                            },
+                        )))
+                    }),
             )
             .child(
                 float_group(t).child(
@@ -547,7 +584,7 @@ fn column_button(t: &Theme, glyph: &'static str, tip: impl Into<SharedString>, o
     let (hover, text_hover, dim, hot, wash) = (t.raised, t.text, t.text_dim, t.accent_hot, t.accent_wash);
     let el = div()
         .id(glyph)
-        .size(px(40.))
+        .size(px(compact::press(40.)))
         .flex()
         .items_center()
         .justify_center()
@@ -569,7 +606,7 @@ fn column_button(t: &Theme, glyph: &'static str, tip: impl Into<SharedString>, o
 fn blocked_button(t: &Theme, glyph: &'static str, why: SharedString) -> Stateful<Div> {
     div()
         .id(SharedString::from(format!("vc-{glyph}")))
-        .size(px(40.))
+        .size(px(compact::press(40.)))
         .flex()
         .items_center()
         .justify_center()

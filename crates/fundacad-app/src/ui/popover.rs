@@ -105,9 +105,11 @@ impl RenderOnce for Popover {
             .child(super::frost(FLOAT_RADIUS, BORDER));
         let card = crate::motion::glass_in(self.id, card);
         match self.at {
-            Some(p) => deferred(anchored().position(p).snap_to_window_with_margin(px(S_2)).child(card))
-                .with_priority(Z_POPOVER)
-                .into_any_element(),
+            Some(p) => {
+                deferred(anchored().position(p).snap_to_window_with_margin(super::compact::margin(S_2)).child(card))
+                    .with_priority(Z_POPOVER)
+                    .into_any_element()
+            }
             None => card.into_any_element(),
         }
     }

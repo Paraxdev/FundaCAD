@@ -18,7 +18,7 @@ use crate::i18n::{self, tr};
 use crate::theme::{
     ActiveTheme as _, Theme, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_PILL, S_1, S_2, S_3, S_4, W_SEMIBOLD,
 };
-use crate::ui::{icon_button, solid_card, text};
+use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{Control, Row};
 
@@ -362,7 +362,7 @@ fn face(
     let el = text(t, FS_MICRO)
         .id(id.clone())
         .px(px(S_2))
-        .h(px(20.))
+        .h(px(compact::press(20.)))
         .flex()
         .items_center()
         .rounded(px(R_MD))
@@ -571,16 +571,14 @@ impl Render for Tune {
                 )),
             ));
         }
-        div()
-            .absolute()
-            .top(px(56.))
-            .bottom(px(56.))
-            .left(px(470.))
-            .w(px(420.))
-            .flex()
-            .flex_col()
+        let place = match crate::ui::compact::on() {
+            true => crate::shell::sheets::stand(div()),
+            false => div().absolute().top(px(56.)).bottom(px(56.)).left(px(470.)).w(px(420.)).flex().flex_col(),
+        };
+        place
             .child(
                 solid_card(t)
+                    .debug_selector(|| "tune-panel".into())
                     .max_h_full()
                     .min_h_0()
                     .p(px(S_4))

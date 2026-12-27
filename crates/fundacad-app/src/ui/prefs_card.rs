@@ -147,6 +147,7 @@ impl RenderOnce for NavButton {
         let t = cx.theme().clone();
         let NavButton { mut ctl, label } = self;
         let el = ctl.stop(window, cx).flex().items_center();
+        let el = el.when(super::compact::on(), |d| d.flex_none().min_h(px(super::compact::TARGET)).whitespace_nowrap());
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| nav_look(&t, s).apply(d).child(label.clone()))
     }
 }

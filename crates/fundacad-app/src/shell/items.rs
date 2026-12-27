@@ -24,7 +24,7 @@ use crate::theme::{
     ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_6,
     W_SEMIBOLD,
 };
-use crate::ui::{float_card, icon, icon_button, solid_card, text};
+use crate::ui::{compact, float_card, icon, icon_button, solid_card, text};
 use crate::viewport::scene::Body;
 use crate::viewport::Viewport;
 
@@ -351,7 +351,7 @@ pub(crate) fn menu_row(
     let id = id.into();
     let row = text(t, FS_SMALL)
         .id(id.clone())
-        .h(px(28.))
+        .h(px(compact::press(28.)))
         .px(px(10.))
         .flex()
         .items_center()
@@ -371,7 +371,7 @@ pub(crate) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<Share
         .debug_selector(|| id.to_string())
         .id(id)
         .font_weight(W_SEMIBOLD)
-        .h(px(30.))
+        .h(px(compact::press(30.)))
         .px(px(11.))
         .flex()
         .items_center()
@@ -1021,7 +1021,7 @@ impl Shell {
         let node = &nodes[i];
         if node.kind == Kind::Empty {
             return text(t, FS_SMALL)
-                .h(px(ROW))
+                .h(px(compact::press(ROW)))
                 .flex()
                 .items_center()
                 .pl(px(items::row_indent(node.depth)))
@@ -1125,7 +1125,7 @@ impl Shell {
             .id(SharedString::from(format!("row-{}", node.k)))
             .debug_selector(|| format!("row-{}", node.k))
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .pl(px(indent))
@@ -1223,6 +1223,7 @@ impl Shell {
                 .pt(px(S_1))
                 .px(px(S_2))
                 .pb(px(6.))
+                .when(compact::on(), |d| d.h(px(compact::TARGET)).flex().items_center())
                 .relative()
                 .text_color(if on { t.text } else { t.text_dim })
                 .when(on, |d| {
@@ -1248,10 +1249,10 @@ impl Shell {
         };
         let tabs = div().flex().pl(px(5.)).child(tab(0, "items.tab.items", cx)).child(tab(1, "items.tab.geometry", cx));
         let card = float_card(t)
-            .w(px(WIDTH))
+            .w(px(crate::ui::compact::card_w(WIDTH)))
             .flex_1()
             .min_h_0()
-            .child(card_head(t, "Items", i18n::t("items.title"), "toggle-items"))
+            .when(!compact::on(), |d| d.child(card_head(t, "Items", i18n::t("items.title"), "toggle-items")))
             .child(tabs);
         if self.items_tab == 1 {
             return card.child(self.geometry_tab(t, window, cx));

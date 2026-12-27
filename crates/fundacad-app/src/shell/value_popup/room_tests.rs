@@ -1,4 +1,6 @@
-use super::{follow, place, Card, Foot, Room, Spot};
+use gpui::{px, Bounds};
+
+use super::{follow, over, place, Card, Foot, Room, Spot};
 
 const M: f32 = 12.;
 
@@ -142,4 +144,16 @@ fn a_dragged_chip_steps_to_another_side_of_the_cursor_off_the_inspect_card_and_t
 fn a_dragged_chip_with_no_clear_side_keeps_right_of_and_below_the_cursor() {
     let everywhere = (f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY);
     assert_eq!(follow((400., 300.), (220., 34.), VIEW, 16., &[everywhere]), (416., 316.));
+}
+
+#[test]
+fn a_popup_goes_over_the_buttons_and_the_sheet_under_it() {
+    let at = |x: f32, y: f32, w: f32, h: f32| Bounds::new(gpui::point(px(x), px(y)), gpui::size(px(w), px(h)));
+    let (buttons, sheet) = (at(216., 770., 188., 52.), at(8., 420., 396., 340.));
+    let spot = Spot { x: 118., y: 740., cap: None };
+    assert_eq!(over(spot, (222., 50.), 863., &[], 12.), 740., "nothing below, it stays");
+    assert_eq!(over(spot, (222., 50.), 780., &[], 12.), 730., "the keyboard's edge");
+    assert_eq!(over(spot, (222., 50.), 863., &[sheet, buttons], 12.), 358.);
+    assert_eq!(over(spot, (90., 50.), 863., &[buttons], 12.), 740., "beside the buttons");
+    assert_eq!(over(Spot { y: 300., ..spot }, (222., 50.), 863., &[sheet], 12.), 300.);
 }

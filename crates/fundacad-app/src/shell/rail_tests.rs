@@ -183,7 +183,7 @@ mod model {
     fn a_flyout_is_one_column_unless_the_window_is_too_short() {
         let modify = [3, 4, 4];
         assert_eq!(pack(&modify, flyout_rows(900.)), vec![vec![(0, 0, 3), (1, 0, 4), (2, 0, 4)]]);
-        let short = flyout_rows(2. * FLYOUT_CARD + 8. * FLYOUT_ROW);
+        let short = flyout_rows(2. * FLYOUT_CARD + 8. * flyout_row());
         assert_eq!(short, 8);
         let cols = pack(&modify, short);
         assert_eq!(cols, vec![vec![(0, 0, 3), (1, 0, 4)], vec![(2, 0, 4)]], "a card moves whole to the next column");

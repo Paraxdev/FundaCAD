@@ -37,7 +37,7 @@ use crate::motion::glass_in;
 use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind};
 use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_4, W_SEMIBOLD};
-use crate::ui::{icon_button, solid_card, text};
+use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
 use verdict::{format_result, panel_message, sentence, ResultView};
@@ -596,7 +596,7 @@ impl StressPanel {
             .child(
                 div()
                     .w(px(w))
-                    .h(px(26.))
+                    .h(px(compact::press(26.)))
                     .px(px(S_2))
                     .flex()
                     .items_center()
@@ -721,9 +721,10 @@ impl Render for StressPanel {
             } else {
                 row.child(
                     action(t, "stress-run", "play", i18n::t("stress.frame.run"), true)
+                        .debug_selector(|| "stress-run".into())
                         .flex_1()
                         .justify_center()
-                        .h(px(32.))
+                        .h(px(compact::press(32.)))
                         .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
                 )
             }
@@ -731,8 +732,10 @@ impl Render for StressPanel {
         let card = solid_card(t)
             .debug_selector(|| "stress-panel".into())
             .bg(t.float_bg_solid)
-            .w(px(width))
-            .max_h(px(room.max(160.)))
+            .map(|d| match compact::on() {
+                true => d.w_full().max_h(px(super::sheets::stand_h())),
+                false => d.w(px(width)).max_h(px(room.max(160.))),
+            })
             .p(px(S_4))
             .gap(px(S_2))
             .child(head)
@@ -741,10 +744,10 @@ impl Render for StressPanel {
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()))
             .children(foot);
         let region = super::regions::Region::Panel(super::regions::Panel::Stress);
-        super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx)
-            .absolute()
-            .top(px(top))
-            .right(px(right))
-            .into_any_element()
+        let card = super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx);
+        match compact::on() {
+            true => super::sheets::stand(div()).child(card).into_any_element(),
+            false => card.absolute().top(px(top)).right(px(right)).into_any_element(),
+        }
     }
 }

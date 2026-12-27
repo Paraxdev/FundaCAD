@@ -736,15 +736,19 @@ fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
         .min_h_0()
         .overflow_y_scroll()
         .child(body);
-    Some(
-        div()
+    let place = match crate::ui::compact::on() {
+        true => crate::shell::sheets::stand(div()),
+        false => div()
             .absolute()
             .top(px(top))
             .right(px(right))
             .bottom(crate::shell::status::reach() + px(FLOAT_GAP))
             .w(px(width))
             .flex()
-            .flex_col()
+            .flex_col(),
+    };
+    Some(
+        place
             .child(crate::ui::solid_card(&t).max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll))
             .into_any_element(),
     )

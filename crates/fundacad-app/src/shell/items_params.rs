@@ -13,7 +13,7 @@ use crate::inspector::Kind;
 use crate::items;
 use crate::plugins::extra_params::{self, model};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, W_SEMIBOLD};
-use crate::ui::{icon, icon_button, text};
+use crate::ui::{compact, icon, icon_button, text};
 
 const KEY: &str = "Parameters";
 const FIELD: &str = "param:";
@@ -107,7 +107,7 @@ impl Shell {
         div()
             .id("row-f:Parameters")
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .pl(px(items::folder_indent(0)))
@@ -155,7 +155,7 @@ impl Shell {
         div()
             .id(SharedString::from(format!("row-{key}")))
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .pl(px(items::folder_indent(1)))
@@ -224,7 +224,7 @@ impl Shell {
         let problem = self.inspector_problem(&format!("{FIELD}{}", r.name));
         let row = text(t, FS_BODY)
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .gap(px(6.))

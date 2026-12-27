@@ -8,7 +8,15 @@ use super::Shell;
 use crate::i18n;
 use crate::motion::{hover_wash, Transition, Wash};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, S_0, S_1, S_2};
-use crate::ui::{clear_button, remove_button, text};
+use crate::ui::{clear_button, compact, remove_button, text};
+
+/// A small bordered word or chip, a finger high in the compact shell.
+pub(super) fn finger<E: Styled>(chip: E) -> E {
+    match compact::on() {
+        true => chip.flex().items_center().justify_center().min_w(px(compact::TARGET)).h(px(compact::TARGET)),
+        false => chip.py(px(S_0)),
+    }
+}
 
 impl Shell {
     pub(super) fn clear_all(&self, t: &Theme, has: bool, cx: &mut Context<Self>) -> Transition<Stateful<Div>> {
@@ -16,7 +24,7 @@ impl Shell {
             .id("tool-clear-all")
             .flex_none()
             .px(px(S_2))
-            .py(px(S_0))
+            .map(finger)
             .rounded(px(FLOAT_CHIP_RADIUS))
             .squircle()
             .border_1()
@@ -39,7 +47,7 @@ impl Shell {
             let remove_id = ElementId::from(("tool-pick-remove", i));
             let remove = div()
                 .id(remove_id.clone())
-                .size(px(20.))
+                .size(px(compact::press(20.)))
                 .flex_none()
                 .flex()
                 .items_center()

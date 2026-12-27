@@ -1,4 +1,6 @@
 // Modified by FundaCAD: a scroll container answers a finger's first scroll event with `prevent_default`.
+// Modified by FundaCAD: an element that acts on a press marks its hitbox for `Window::set_press_reach`, and a
+//               scroll container follows `Window::reveal_focus`.
 //! Div is the central, reusable element that most GPUI trees will be built from.
 //! It functions as a container for other elements, and provides a number of
 //! useful features for laying out and styling its children as well as binding
@@ -2115,6 +2117,7 @@ impl Element for Div {
             (child_max - child_min).into()
         };
 
+        let scrolled = self.interactivity.scroll_offset.clone();
         self.interactivity.prepaint(
             global_id,
             inspector_id,
@@ -2148,6 +2151,11 @@ impl Element for Div {
                         listener(children_bounds, window, cx);
                     }
                 });
+                if let Some(offset) = scrolled.as_ref()
+                    && let Some(delta) = window.reveal_delta(bounds)
+                {
+                    offset.borrow_mut().y += delta;
+                }
 
                 hitbox
             },
@@ -2418,6 +2426,9 @@ impl Interactivity {
 
         if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
             window.set_focus_handle(focus_handle, cx);
+            if focus_handle.is_focused(window) {
+                window.focus_drawn_at(bounds);
+            }
 
             if window.a11y.is_active() {
                 if let Some(global_id) = global_id {
@@ -2481,7 +2492,11 @@ impl Interactivity {
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
                             let hitbox = if self.should_insert_hitbox(&style, window, cx) {
-                                Some(window.insert_hitbox(bounds, self.hitbox_behavior))
+                                Some(window.insert_hitbox_for(
+                                    bounds,
+                                    self.hitbox_behavior,
+                                    self.acts_on_press(&style),
+                                ))
                             } else {
                                 None
                             };
@@ -2497,6 +2512,11 @@ impl Interactivity {
                 })
             },
         )
+    }
+
+    fn acts_on_press(&self, style: &Style) -> bool {
+        !self.click_listeners.is_empty()
+            || (style.mouse_cursor.is_some() && !self.mouse_down_listeners.is_empty())
     }
 
     fn should_insert_hitbox(&self, style: &Style, window: &Window, cx: &App) -> bool {

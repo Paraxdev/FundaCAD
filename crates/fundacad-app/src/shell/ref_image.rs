@@ -22,7 +22,7 @@ use crate::theme::{
     W_SEMIBOLD,
 };
 use crate::ui::controls::CHECK_R;
-use crate::ui::{chip, icon, text};
+use crate::ui::{chip, compact, icon, text};
 use crate::viewport::{Calibrating, Viewport};
 
 const FOLDER: &str = "refImages";
@@ -214,7 +214,7 @@ impl Shell {
         let boxed = div()
             .flex_1()
             .min_w_0()
-            .h(px(26.))
+            .h(px(compact::press(26.)))
             .px(px(S_2))
             .flex()
             .items_center()
@@ -397,7 +397,7 @@ impl Shell {
         let calibrate = self.ref_calibrate(t, &r, calibrating, cx);
         let card = chip(t)
             .id("ref-image-card")
-            .w(px(super::items::WIDTH))
+            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
             .flex_none()
             .p(px(S_3))
             .flex()
@@ -473,7 +473,7 @@ impl Shell {
         let folder = div()
             .id("ref-images-folder")
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -579,7 +579,7 @@ impl Shell {
         let row = div()
             .id(SharedString::from(format!("ref-row-{}", r.id)))
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .pl(px(crate::items::row_indent(1)))
@@ -627,7 +627,7 @@ fn ref_row(t: &Theme, label: String) -> Div {
         .flex()
         .items_center()
         .gap(px(6.))
-        .min_h(px(26.))
+        .min_h(px(compact::press(26.)))
         .child(text(t, FS_SMALL).w(px(72.)).flex_none().text_color(t.text_dim).child(label))
 }
 

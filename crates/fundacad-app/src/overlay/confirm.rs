@@ -7,7 +7,7 @@ use super::Overlay;
 use crate::motion::{hover_bg, Transition};
 use crate::theme::{Theme, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_TITLE, R_LG, S_1, S_2, S_3, S_5, W_MEDIUM};
 use crate::ui::tokens::{S_1_5, S_4, Z_MODAL};
-use crate::ui::{icon, text};
+use crate::ui::{compact, icon, text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChoiceKind {
@@ -123,6 +123,7 @@ impl Overlay {
             .id("confirm")
             .occlude()
             .w(px(420.))
+            .when(compact::on(), |d| d.max_w_full().max_h_full().overflow_y_scroll())
             .p(px(S_5))
             .rounded(px(FLOAT_RADIUS))
             .squircle()
@@ -132,7 +133,7 @@ impl Overlay {
             .child(row);
         #[cfg(test)]
         let card = card.debug_selector(|| "confirm-card".into());
-        let scrim = div()
+        let scrim = compact::scrim(div(), S_2)
             .id("confirm-scrim")
             .absolute()
             .inset_0()
@@ -159,6 +160,7 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
         .id(("choice", i))
         .flex_1()
         .max_w_full()
+        .when(compact::on(), |d| d.min_h(px(compact::TARGET)))
         .flex()
         .flex_col()
         .items_center()

@@ -156,7 +156,7 @@ impl Shell {
         let add = hover_bg("blend-add-bg", add, t.raised, crate::motion::layer(t.hover_wash, t.raised));
         let card = chip(t)
             .id("blend-card")
-            .w(px(super::items::WIDTH))
+            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
             .flex_none()
             .flex()
             .flex_col()

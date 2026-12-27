@@ -9,7 +9,7 @@ use jni::{
     errors::{Error, LogErrorAndDefault},
     jni_sig, jni_str,
     objects::{JClass, JObject, JString},
-    sys::jint,
+    sys::{jfloat, jint},
 };
 
 use crate::text::Edit;
@@ -18,6 +18,10 @@ pub(crate) enum News {
     Text(Edit),
     /// The height the on screen keyboard covers, in physical pixels.
     Keyboard(i32),
+    /// What system bars and cutouts cover of the surface, left, top, right and bottom in physical pixels.
+    Edges([i32; 4]),
+    /// The system's font size setting, 1 by default.
+    Font(f32),
     Files(i32, Vec<PathBuf>),
 }
 
@@ -75,6 +79,27 @@ extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onKeyboard<'a>(
 }
 
 #[unsafe(no_mangle)]
+extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onEdges<'a>(
+    _env: EnvUnowned<'a>,
+    _class: JClass<'a>,
+    left: jint,
+    top: jint,
+    right: jint,
+    bottom: jint,
+) {
+    tell(News::Edges([left, top, right, bottom].map(|v| v.max(0))));
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onFont<'a>(
+    _env: EnvUnowned<'a>,
+    _class: JClass<'a>,
+    scale: jfloat,
+) {
+    tell(News::Font(scale));
+}
+
+#[unsafe(no_mangle)]
 extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onFiles<'a>(
     mut env: EnvUnowned<'a>,
     _class: JClass<'a>,
@@ -115,6 +140,26 @@ pub(crate) fn show_keyboard(app: &AndroidApp, shown: bool) {
     let method = if shown { jni_str!("showKeyboard") } else { jni_str!("hideKeyboard") };
     with_activity(app, "asking for the keyboard", |env, activity| {
         env.call_method(activity, method, jni_sig!(() -> void), &[])?;
+        Ok(())
+    });
+}
+
+/// How the screen turns. The activity keeps it, as it asks for it before the app's own settings are read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rotation {
+    /// Sideways on a phone, free on a tablet.
+    Automatic = 0,
+    Landscape = 1,
+    Portrait = 2,
+    /// As the system turns other apps.
+    Device = 3,
+}
+
+pub fn set_rotation(rotation: Rotation) {
+    let Some(app) = crate::platform::app() else { return };
+    with_activity(&app, "turning the screen", |env, activity| {
+        let which = jni::objects::JValue::Int(rotation as jint);
+        env.call_method(activity, jni_str!("setRotation"), jni_sig!((which: jint) -> void), &[which])?;
         Ok(())
     });
 }

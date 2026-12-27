@@ -30,6 +30,8 @@ thread_local! {
 pub enum Side {
     Left,
     Right,
+    /// At the bottom, the popup goes over it.
+    Below,
 }
 
 /// Records the floating box `key` as last laid out, or drops it once it closed. True when it changed.
@@ -114,6 +116,17 @@ pub fn set_cube(b: Bounds<Pixels>) -> bool {
     let cube = card_of(Some(b));
     let moved = set_box("cube", Side::Right, Some(b));
     CUBE.replace(cube) != cube || moved
+}
+
+/// Drops the view cube while the compact shell shows none.
+pub fn clear_cube() {
+    set_box("cube", Side::Right, None);
+    CUBE.set(None);
+}
+
+pub fn clear_foot() {
+    set_box("foot", Side::Left, None);
+    FOOT.set(None);
 }
 
 /// True when the rail's foot moved, so the popup is placed again.
@@ -216,8 +229,23 @@ pub fn fit(at: Point<Pixels>, beside: Option<(f32, f32, f32)>, margin: f32) -> (
         cube: CUBE.get(),
         foot: FOOT.get(),
     };
-    let s = place(anchor, dx, at.y.as_f32(), SIZE.get(), NATURAL.get(), room, margin);
+    let size = SIZE.get();
+    let mut s = place(anchor, dx, at.y.as_f32(), size, NATURAL.get(), room, margin);
+    let now = crate::ui::compact::now();
+    if now.on {
+        s.y = over(s, size, now.h - now.safe.bottom - margin, &boxes(Side::Below), margin);
+    }
     (Point { x: px(s.x), y: px(s.y) }, s.cap)
+}
+
+/// The popup's top once it stays above `bottom` and over the boxes there.
+fn over(s: Spot, (w, h): (f32, f32), bottom: f32, below: &[Bounds<Pixels>], margin: f32) -> f32 {
+    let mut below: Vec<_> = below.iter().filter(|b| s.x < b.right().as_f32() && s.x + w > b.left().as_f32()).collect();
+    below.sort_by(|a, b| b.top().as_f32().total_cmp(&a.top().as_f32()));
+    below.iter().fold(s.y.min(bottom - h), |y, b| match y + h > b.top().as_f32() - margin {
+        true => b.top().as_f32() - margin - h,
+        false => y,
+    })
 }
 
 /// The top right corner of a popup at the top of `view`, about centred there.

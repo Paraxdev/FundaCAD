@@ -279,8 +279,8 @@ impl Shell {
             return toast(cx, Toast::info(t(region.absent())));
         }
         let (hidden, toggle): (bool, fn(&mut super::view_controls::State)) = match region {
-            Region::History => (self.view_ctl.history_hidden, |s| s.toggle_history()),
-            _ => (self.view_ctl.items_hidden, |s| s.toggle_items()),
+            Region::History => (!self.view_ctl.history_shown(), |s| s.toggle_history()),
+            _ => (!self.view_ctl.items_shown(), |s| s.toggle_items()),
         };
         if hidden {
             toggle(&mut self.view_ctl);

@@ -17,7 +17,7 @@ use crate::shell::render_dock::{
 use crate::theme::{Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::tokens::focus_inset;
-use crate::ui::{icon, text, tooltip};
+use crate::ui::{compact, icon, text, tooltip};
 use crate::viewport::shader_graph::{self, Graph, Section, Socket, Store};
 use crate::viewport::{shader_guide, Viewport};
 
@@ -101,7 +101,7 @@ pub(super) fn grid(
     let socket = socket.unwrap_or_else(|| div().size(px(BOX)).flex_none().into_any_element());
     div()
         .debug_selector(move || name)
-        .min_h(px(ROW_H))
+        .min_h(px(compact::press(ROW_H)))
         .flex()
         .items_center()
         .gap(px(S_1))
@@ -150,7 +150,7 @@ impl Fold {
             .border_1()
             .border_color(crate::theme::Rgb::TRANSPARENT)
             .focus_visible(move |s| s.border_color(ring))
-            .h(px(HEAD_H))
+            .h(px(compact::press(HEAD_H)))
             .mx(px(-S_1))
             .px(px(S_1))
             .flex()

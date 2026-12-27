@@ -19,7 +19,7 @@ use crate::overlay::{self, Toast};
 use crate::selection::{Filter, Pick, PickKind, Selection};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
-use crate::ui::{chip, text};
+use crate::ui::{chip, compact, text};
 use crate::viewport::{GizmoGrab, MechanismMade, PointsPicked, Viewport};
 
 pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx: &mut App) {
@@ -482,7 +482,7 @@ impl Shell {
             };
             let el = text(t, FS_SMALL)
                 .id(ElementId::Name(format!("tool:{label}").into()))
-                .h(px(28.))
+                .h(px(compact::press(28.)))
                 .px(px(S_3))
                 .flex()
                 .items_center()
@@ -559,11 +559,12 @@ impl Shell {
                 .px(px(S_2))
                 .children(rows)
         });
+        let compact = crate::ui::compact::on();
         let card = chip(t)
             .id("tool-card")
-            .w(px(super::items::WIDTH))
+            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
             .flex_none()
-            .max_h(cap)
+            .when(!compact, |d| d.max_h(cap))
             .p(px(S_3))
             .flex()
             .flex_col()
@@ -572,7 +573,7 @@ impl Shell {
             .child(head)
             .children(picking)
             .children(rows)
-            .child(foot);
+            .when(!compact, |d| d.child(foot));
         Some(pop_in(SharedString::from(format!("tool-card-in:{title}")), card).into_any_element())
     }
 }

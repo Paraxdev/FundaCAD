@@ -13,6 +13,7 @@ pub mod choice_list;
 pub mod colour;
 pub mod colour_picker;
 #[allow(dead_code)]
+pub mod compact;
 pub mod controls;
 #[allow(dead_code)]
 pub mod field;
@@ -59,6 +60,10 @@ impl gpui::Global for ForFingers {}
 pub fn for_fingers(cx: &gpui::App) -> bool {
     #[cfg(test)]
     if cx.has_global::<ForFingers>() {
+        return true;
+    }
+    #[cfg(feature = "shot")]
+    if crate::shot::insets().is_some() {
         return true;
     }
     let _ = cx;
