@@ -143,6 +143,42 @@ fn a_drawer_opened_by_keyboard_closes_on_escape_and_opens_again_on_enter(app: &m
 }
 
 #[gpui::test]
+fn the_versions_drawer_opens_a_saved_copy_by_keyboard(app: &mut TestAppContext) {
+    let lid = saved("keys-version-copy", "Lid.funda", 37.5);
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&lid).unwrap()).unwrap();
+    let mut version = doc.clone();
+    version["parameters"]["width"] = json!(-12.25);
+    doc["versions"] = json!({
+        "objects": {"r1": version.to_string()},
+        "versions": [{"id": "v1", "branch": "main", "message": "Narrow", "time": 100,
+                      "tree": {"rest": "r1", "features": []}}],
+        "branches": {"main": "v1"}, "current": "main"
+    });
+    std::fs::write(&lid, doc.to_string()).unwrap();
+    let Some((files, v, cx)) = open(app, Some(lid.clone())) else { return };
+    wait("the document", cx, |cx| v.read(cx).doc().is_some());
+    cx.update(|_, cx| super::set(cx, true));
+    settle(cx);
+    tab_to(cx, "tab", "home-doc-versions-0");
+    key(cx, "enter");
+    tab_to(cx, "tab", "home-drawer-close");
+    key(cx, "shift-tab");
+    assert!(focused_is(cx, "home-version-copy-0"));
+    key(cx, "escape");
+    assert!(focused_is(cx, "home-doc-versions-0"));
+
+    key(cx, "enter");
+    tab_to(cx, "tab", "home-branch-0");
+    tab_to(cx, "tab", "home-branch-open-0");
+    tab_to(cx, "tab", "home-version-restore-0");
+    tab_to(cx, "tab", "home-version-copy-0");
+    key(cx, "enter");
+    wait("the copy", cx, |cx| !super::is_shown(cx));
+    assert_eq!(at(&files, &v, cx), (None, json!(-12.25), false));
+    assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(lid).unwrap()).unwrap(), doc);
+}
+
+#[gpui::test]
 fn a_drawer_closing_leaves_the_keys_in_the_search(app: &mut TestAppContext) {
     let Some((_, _, _, _, cx)) = home(app, "keys-drawer-search") else { return };
     tab_to(cx, "tab", "home-doc-versions-0");

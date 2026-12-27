@@ -314,7 +314,7 @@ fn focus_search(window: &mut Window, cx: &mut App) {
 /// Escape clears the search first, a second press closes Home.
 fn back(window: &mut Window, cx: &mut App) {
     if cx.global::<State>().drawer.is_some() {
-        return drawer::close(cx);
+        return drawer::close(window, cx);
     }
     let input = cx.global::<State>().search.as_ref().map(|(i, _)| i.clone());
     match input {
@@ -521,11 +521,12 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     let state = cx.global_mut::<State>();
     state.searchable = searchable;
     let claim = std::mem::take(&mut state.claim);
+    let drawer_focus = state.drawer.as_ref().map(|d| d.focus.clone());
     let drawer_claim = state.drawer.as_mut().is_some_and(|d| std::mem::take(&mut d.claim));
     let drawer_closed = state.drawer_closed.take().filter(|_| focus.is_focused(window));
     let search_focused = search.focus_handle(cx).is_focused(window);
-    if drawer_claim {
-        window.focus(&focus, cx);
+    if let Some(drawer) = drawer_focus.as_ref().filter(|_| drawer_claim) {
+        window.focus(drawer, cx);
     } else if searchable && claim {
         search.update(cx, |s, cx| s.focus(window, cx));
     } else if !searchable && (claim || search_focused) {
@@ -618,7 +619,7 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     context.add(CONTEXT);
     let ring = regions::held(Region::Home, &focus, window, cx);
     context.add(reach::OWNS_TAB);
-    let tab_root = focus.clone();
+    let tab_root = drawer_focus.unwrap_or_else(|| focus.clone());
     // The open drawer covers these, so Tab does not walk what it hides.
     let reachable = |child: Div| match drawer_open {
         true => child.into_any_element(),
