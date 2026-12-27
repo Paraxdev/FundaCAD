@@ -106,6 +106,52 @@ fn mouse_and_disabled_pad_keep_the_keyboard_edit(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_keyboard_can_finish_or_cancel_a_dimension_started_on_the_pad(app: &mut TestAppContext) {
+    let Some((v, cx)) = phone(app) else { return };
+    rectangle(&v, cx);
+    for (digit, keyboard) in [("pad-key-7", "0 enter"), ("pad-key-20", "escape")] {
+        tap_label(&v, cx);
+        tap(cx, &[digit]);
+        keys(cx, keyboard);
+        assert_eq!(editor(&v, cx, |e| e.entities[0]["width"].as_f64()), Some(80.));
+        assert!(cx.debug_bounds("number-pad").is_none());
+        assert!(!virtual_keyboard_held());
+        assert!(!read(&v, cx, |v| v.sketch_typing() || v.win.keyboard));
+    }
+    note_pointer(PointerKind::Mouse);
+}
+
+#[gpui::test]
+fn canceling_a_chamfer_size_keeps_the_picked_lines_and_previous_value(app: &mut TestAppContext) {
+    let Some((v, cx)) = phone(app) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let before = features(&v, cx);
+    run(cx, "chamfer-sketch");
+    click_on(&v, cx, -14., -1.5);
+    click_on(&v, cx, 15., -3.5);
+    keys(cx, "4");
+    let pending = |cx: &mut VisualTestContext| editor(&v, cx, |e| (e.tool, e.fillet.clone(), e.entry.clone()));
+    let picked = pending(cx);
+    assert!(picked.1.is_some());
+    assert_eq!(picked.2.as_deref(), Some("4"));
+    note_pointer(PointerKind::Touch);
+    for draft in [&["pad-key-7"][..], &["pad-key-24", "pad-key-39"][..]] {
+        tap(cx, &["sketch-entry"]);
+        tap(cx, draft);
+        assert!(virtual_keyboard_held());
+        tap(cx, &["pad-key-38"]);
+        assert!(!virtual_keyboard_held());
+        assert!(cx.debug_bounds("number-pad").is_none());
+        assert_eq!(pending(cx), picked);
+        assert_eq!(features(&v, cx), before);
+    }
+    keys(cx, "enter");
+    assert_eq!(editor(&v, cx, |e| (e.entry.clone(), e.entities.len())), (None, 3));
+    note_pointer(PointerKind::Mouse);
+}
+
+#[gpui::test]
 fn the_chamfer_chip_takes_a_size_from_the_pad(app: &mut TestAppContext) {
     let Some((v, cx)) = phone(app) else { return };
     sketch_on_xy(&v, cx);

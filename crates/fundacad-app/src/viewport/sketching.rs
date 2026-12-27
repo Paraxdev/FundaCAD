@@ -748,15 +748,20 @@ impl Viewport {
             if v.sketch.as_ref().is_none_or(|e| e.feature != sketch || e.tool != tool || e.entry.is_none()) {
                 return true;
             }
-            if raw.as_ref().is_some_and(|s| s.trim().is_empty()) {
+            let Some(text) = raw else { return true };
+            if text.trim().is_empty() {
                 return false;
             }
-            v.sketch_do(cx, |e| match raw {
-                Some(text) => {
-                    e.entry = Some(text);
-                    e.entry_key("enter", None)
+            v.sketch_do(cx, |e| {
+                let previous = e.entry.replace(text);
+                let offset = e.offset.clone();
+                let label = e.entry_key("enter", None);
+                // A refused value stays in the keypad. Cancel still leaves the original gesture intact.
+                if e.entry.is_some() {
+                    e.entry = previous;
+                    e.offset = offset;
                 }
-                None => e.entry_key("escape", None),
+                label
             });
             v.sketch.as_ref().is_none_or(|e| e.entry.is_none())
         });
