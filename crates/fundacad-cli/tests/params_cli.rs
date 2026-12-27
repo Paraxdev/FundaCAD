@@ -1,0 +1,100 @@
+//! Exercise variants through the shipped command, including both file formats.
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::{json, Value};
+
+fn run(dir: &Path, args: &[&str], code: i32) -> String {
+    let output =
+        Command::new(env!("CARGO_BIN_EXE_fundacad-engine")).current_dir(dir).arg("params").args(args).output().unwrap();
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(code), "{args:?}: {err}");
+    err.into_owned()
+}
+
+fn part() -> Value {
+    json!({
+        "features": [{"id": "a", "type": "box", "length": 10, "width": 10, "height": 10}],
+        "parameters": {"w": 4, "margin": 2, "span": 10},
+        "paramDefs": {
+            "w": {"expr": "4", "value": 4, "unit": "mm"},
+            "margin": {"expr": "2", "value": 2, "unit": "mm"},
+            "span": {"expr": "w * 2 + margin", "value": 10, "unit": "mm",
+                     "target": {"kind": "feature", "feature": "a", "field": "length"}}
+        }
+    })
+}
+
+#[test]
+fn edits_recompute_dependents_and_keep_the_original_and_metadata() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let original = json!({"document": part(), "extra": [1,2]}).to_string();
+    fs::write(dir.join("part.funda"), &original).unwrap();
+    run(dir, &["part.funda", "--set", "w=6", "--set", "margin=w / 2", "--out", "big.funda"], 0);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("big.funda")).unwrap()).unwrap();
+    assert_eq!(saved["extra"], json!([1, 2]));
+    assert_eq!(saved["document"]["parameters"], json!({"w":6, "margin":3, "span":15}));
+    assert_eq!(saved["document"]["paramDefs"]["margin"]["expr"], "w / 2");
+    assert_eq!(saved["document"]["features"][0]["length"], 15);
+    assert_eq!(fs::read_to_string(dir.join("part.funda")).unwrap(), original);
+}
+
+#[test]
+fn plain_parameters_and_embedded_geometry_survive_a_binary_round_trip() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let original = json!({
+        "features": [], "parameters": {"scale": 1},
+        "geometry": {"cf4ab791c62b8d2b2109c90275287816": "YWJj"}
+    });
+    fs::write(dir.join("part.funda"), original.to_string()).unwrap();
+    run(dir, &["part.funda", "--set", "scale=2", "-o", "large.fundab"], 0);
+    assert!(fundacad_format::fnda::looks_like_fnda(&dir.join("large.fundab")));
+    run(dir, &["large.fundab", "--set", "scale=0.5", "-o", "small.funda"], 0);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("small.funda")).unwrap()).unwrap();
+    assert_eq!(saved["geometry"], original["geometry"]);
+    assert_eq!(saved["parameters"]["scale"], 0.5);
+    assert_eq!(saved["paramDefs"]["scale"]["expr"], "0.5");
+}
+
+#[test]
+fn invalid_arguments_and_existing_destinations_are_refused() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let original = part().to_string();
+    fs::write(dir.join("part.funda"), &original).unwrap();
+    fs::write(dir.join("kept.funda"), "keep").unwrap();
+    run(dir, &["part.funda", "--set", "w=6"], 2);
+    run(dir, &["part.funda", "-o", "new.funda"], 2);
+    run(dir, &["part.funda", "-o", "new.funda", "--set", "w="], 2);
+    run(dir, &["part.funda", "-o", "new.funda", "--set", "w=1", "--set", "w=2"], 2);
+    for dest in ["part.funda", "kept.funda", "new.stl"] {
+        run(dir, &["part.funda", "--set", "w=6", "--out", dest], 2);
+    }
+    assert_eq!(fs::read_to_string(dir.join("kept.funda")).unwrap(), "keep");
+    assert_eq!(fs::read_to_string(dir.join("part.funda")).unwrap(), original);
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+}
+
+#[test]
+fn a_bad_edit_or_failed_rebuild_publishes_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut doc = part();
+    fs::write(dir.join("part.funda"), doc.to_string()).unwrap();
+    for edit in ["missing=1", "margin=span", "margin=3+"] {
+        run(dir, &["part.funda", "--set", "w=6", "--set", edit, "--out", "new.funda"], 1);
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+    }
+    doc["features"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "f", "type": "fillet", "edges": ["no-such-edge"], "radius": 1}));
+    fs::write(dir.join("part.funda"), doc.to_string()).unwrap();
+    let err = run(dir, &["part.funda", "--set", "w=6", "--out", "new.funda"], 1);
+    assert!(err.contains("rebuild failed at feature f"), "{err}");
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+}

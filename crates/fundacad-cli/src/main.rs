@@ -4,6 +4,7 @@
 
 mod export;
 mod golden;
+mod params;
 
 use fundacad_engine::{sandbox, Engine, Outbox};
 use fundacad_geom::jobs::GeomJobs;
@@ -25,6 +26,8 @@ const USAGE: &str = "usage:
                                           default every body; --tolerance is the mesh surface
                                           deviation for STL and 3MF (default 0.02); any
                                           feature that fails to rebuild fails the export
+  fundacad-engine params <doc> --set name=value [--set name=expression ...] --out <new.funda|new.fundab>
+                                          edit existing parameters, rebuild and save a new document
   fundacad-engine rebuild <doc.json> [--json] [--tolerance <t>]
                                           rebuild one document; --json prints the whole reply
   fundacad-engine doc-json <file> [--blob-dir <dir>]
@@ -61,6 +64,7 @@ fn main() -> ExitCode {
         Some("--ws") => fundacad_engine::ws::run(GeomJobs),
         Some("--stdio") => fundacad_engine::stdio::serve(GeomJobs, |_| sandbox::close_network(&entered)),
         Some("export") => export::run(&args[1..]),
+        Some("params") => params::run(&args[1..]),
         Some("rebuild") => rebuild(&args[1..]),
         Some("doc-json") => doc_json(&args[1..]),
         Some("select-eval") => select_eval(&args[1..]),

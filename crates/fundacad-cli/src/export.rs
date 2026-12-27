@@ -115,6 +115,18 @@ impl Drop for TempDir {
     }
 }
 
+pub(super) fn rebuild_saved(raw: &Value) -> Result<builder::Rebuild, String> {
+    let typed = CadDocument::from_value_lenient(raw).map_err(|e| format!("the document does not parse: {e}"))?;
+    let built = builder::rebuild(&typed, raw, &NoWatch).map_err(|_| "the rebuild was canceled".to_string())?;
+    if let Some(e) = built.errors.first() {
+        let wire = e.wire();
+        let feature = wire["feature_id"].as_str().unwrap_or("?");
+        let msg = wire["message"].as_str().unwrap_or("unknown error");
+        return Err(format!("rebuild failed at feature {feature}: {msg}"));
+    }
+    Ok(built)
+}
+
 fn export(args: &Args) -> Result<Vec<String>, String> {
     // Imported geometry resolves through the blob store, so the document's embedded blobs go where the rebuild reads.
     let mut _own_blobs = None;
@@ -133,14 +145,7 @@ fn export(args: &Args) -> Result<Vec<String>, String> {
     if let Some(inner) = raw.get("document").filter(|d| d.is_object()) {
         raw = inner.clone();
     }
-    let typed = CadDocument::from_value_lenient(&raw).map_err(|e| format!("the document does not parse: {e}"))?;
-    let built = builder::rebuild(&typed, &raw, &NoWatch).map_err(|_| "the rebuild was canceled".to_string())?;
-    if let Some(e) = built.errors.first() {
-        let wire = e.wire();
-        let feature = wire["feature_id"].as_str().unwrap_or("?");
-        let msg = wire["message"].as_str().unwrap_or("unknown error");
-        return Err(format!("rebuild failed at feature {feature}: {msg}"));
-    }
+    let built = rebuild_saved(&raw)?;
     let mut warnings: Vec<String> =
         built.skipped.iter().map(|s| format!("{}: {}", s.feature_id, s.message())).collect();
 
