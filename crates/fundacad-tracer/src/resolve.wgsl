@@ -20,12 +20,20 @@ fn neutral(c0: vec3f) -> vec3f {
 fn srgb(c: vec3f) -> vec3f {
   return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
 }
+// One fixed PCG threshold per pixel, as in denoise::dither. Use the same
+// fraction of a code step in each channel, including when bloom is on.
+fn pack_display(c: vec3f, i: u32, samples: f32) -> u32 {
+  let s = i * 747796405u + 2891336453u;
+  let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  let offset = (f32(((w >> 22u) ^ w) & 255u) - 127.5) / (256.0 * 255.0);
+  // Alpha 0 marks a pixel no sample reached, the page never shows a frame with one.
+  return pack4x8unorm(vec4f(c + offset, select(0.0, 1.0, samples > 0.0)));
+}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= r.w || id.y >= r.h) { return; }
   let i = id.y * r.w + id.x;
   let a = accum[i];
   let c = srgb(clamp(neutral(a.rgb / max(a.w, 1.0) * r.exposure), vec3f(0.0), vec3f(1.0)));
-  // Alpha 0 marks a pixel no sample reached, the page never shows a frame with one.
-  outp[i] = pack4x8unorm(vec4f(c, select(0.0, 1.0, a.w > 0.0)));
+  outp[i] = pack_display(c, i, a.w);
 }
