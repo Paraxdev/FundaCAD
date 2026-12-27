@@ -14,17 +14,30 @@ fn area(sketch: &str) -> Area {
 #[test]
 fn a_held_entry_names_its_area_by_region_point_profile_or_sketch_id() {
     let a = area("s1");
-    assert!(names(&a, &json!([13.0, 5.0, 0.0]), Some("s1")));
-    assert!(!names(&a, &json!([13.0, 5.0, 0.0]), Some("s2")), "a point of another sketch");
-    assert!(!names(&a, &json!([30.0, 5.0, 0.0]), Some("s1")), "a point outside the area");
+    let own = json!({"sketch":"s1"});
+    let other = json!({"sketch":"s2"});
+    assert!(names(&a, &json!([13.0, 5.0, 0.0]), Some(&own)));
+    assert!(!names(&a, &json!([13.0, 5.0, 0.0]), Some(&other)), "a point of another sketch");
+    assert!(!names(&a, &json!([30.0, 5.0, 0.0]), Some(&own)), "a point outside the area");
     assert!(!names(&a, &json!([13.0, 5.0, 0.0]), None), "a point with no sketch named");
-    assert!(!names(&a, &json!([13.0, 5.0]), Some("s1")));
+    assert!(!names(&a, &json!([13.0, 5.0]), Some(&own)));
     assert!(names(&a, &json!({"sketch": "s1", "region": [21.0, 9.0, 0.0]}), None));
-    assert!(!names(&a, &json!({"sketch": "s2", "region": [21.0, 9.0, 0.0]}), Some("s1")));
-    assert!(!names(&a, &json!({"sketch": "s1"}), Some("s1")));
+    assert!(!names(&a, &json!({"sketch": "s2", "region": [21.0, 9.0, 0.0]}), Some(&own)));
+    assert!(!names(&a, &json!({"sketch": "s1"}), Some(&own)));
     assert!(names(&a, &json!("s1"), None));
-    assert!(!names(&a, &json!("s2"), Some("s1")));
-    assert!(!names(&a, &json!(null), Some("s1")));
+    assert!(!names(&a, &json!("s2"), Some(&own)));
+    assert!(!names(&a, &json!(null), Some(&own)));
+}
+
+#[test]
+fn sweep_lights_only_the_chosen_area_until_the_whole_sketch_is_selected() {
+    let a = area("s1");
+    let mut f = json!({"type": "sweep", "profile": "s1", "region": [13.0, 5.0, 0.0]});
+    assert!(names(&a, &f["profile"], Some(&f)));
+    f["region"] = json!([30.0, 5.0, 0.0]);
+    assert!(!names(&a, &f["profile"], Some(&f)));
+    f.as_object_mut().unwrap().remove("region");
+    assert!(names(&a, &f["profile"], Some(&f)));
 }
 
 #[test]

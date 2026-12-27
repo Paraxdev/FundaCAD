@@ -60,18 +60,21 @@ impl EventEmitter<ProfileExtrude> for Viewport {}
 
 /// Whether a held entry of `field` names `area`: a region point of the feature's sketch, a loft profile, or a sweep's
 /// sketch id.
-fn names(area: &Area, entry: &Value, sketch: Option<&str>) -> bool {
+fn names(area: &Area, entry: &Value, feature: Option<&Value>) -> bool {
     let point = |v: &Value| -> Option<[f64; 3]> {
         let a = v.as_array()?;
         Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
     };
     match entry {
-        Value::String(s) => *s == area.sketch,
+        Value::String(s) => match feature.filter(|f| f["type"] == "sweep").and_then(|f| f.get("region")) {
+            Some(v) => point(v).is_some_and(|p| area.holds(s, p)),
+            None => *s == area.sketch,
+        },
         Value::Object(o) => {
             let (k, p) = (o.get("sketch").and_then(Value::as_str), o.get("region").and_then(point));
             k.zip(p).is_some_and(|(k, p)| area.holds(k, p))
         }
-        v => sketch.zip(point(v)).is_some_and(|(k, p)| area.holds(k, p)),
+        v => feature.and_then(|f| f["sketch"].as_str()).zip(point(v)).is_some_and(|(k, p)| area.holds(k, p)),
     }
 }
 
@@ -149,11 +152,11 @@ impl Viewport {
         // As FC1's sketchVisibility, a tool picking areas sees only the shown sketches, consumed ones stay hidden.
         let open = self.sketch.as_ref().map(|e| e.feature.clone());
         // As FC1's forcedSketchId, the sketch a running tool builds from shows though building from it hid it.
-        let forced = self
-            .tool
-            .as_ref()
-            .zip(self.doc())
-            .and_then(|(t, d)| tools::feature(d, &t.feature)?.get("sketch")?.as_str().map(String::from));
+        let forced = self.tool.as_ref().zip(self.doc()).and_then(|(t, d)| {
+            let f = tools::feature(d, &t.feature)?;
+            let field = if f["type"] == "sweep" { "profile" } else { "sketch" };
+            f.get(field)?.as_str().map(String::from)
+        });
         let key = Some((self.win.changes, self.win.opened, open.clone(), forced.clone()));
         if self.profiles.key == key {
             return;
@@ -327,8 +330,7 @@ impl Viewport {
     /// Whether the held `entry` of the running feature is the area `pick` landed in, so the click drops it.
     pub(super) fn holds_area(&self, feature: &str, entry: &Value, pick: &Pick) -> bool {
         let Pick::Area { sketch, point } = pick else { return false };
-        let own =
-            self.doc().and_then(|d| tools::feature(d, feature)).and_then(|f| f.get("sketch")).and_then(Value::as_str);
+        let own = self.doc().and_then(|d| tools::feature(d, feature));
         let area = self.profiles.shown.iter().flat_map(|s| &s.areas).find(|a| a.holds(sketch, *point));
         area.is_some_and(|a| names(a, entry, own))
     }
@@ -336,7 +338,7 @@ impl Viewport {
     /// The areas the running feature holds in its area fields.
     pub(super) fn held_areas(&self) -> Vec<&Area> {
         let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return Vec::new() };
-        let own = tools::feature(doc, &tool.feature).and_then(|f| f.get("sketch")).and_then(Value::as_str);
+        let own = tools::feature(doc, &tool.feature);
         let held: Vec<Value> = tool
             .need
             .iter()

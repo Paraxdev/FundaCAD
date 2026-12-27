@@ -193,6 +193,9 @@ pub fn entry(pick: &Pick) -> Option<Value> {
 pub fn set_target(doc: &mut Doc, id: &str, field: &str, value: Value, many: bool, drop: bool) -> Result<(), String> {
     let f = feature_mut(doc, id)?;
     if !many {
+        if drop && field == "profile" && f["type"] == "sweep" {
+            f.remove("region");
+        }
         match drop {
             true => f.remove(field),
             false => f.insert(field.into(), value),

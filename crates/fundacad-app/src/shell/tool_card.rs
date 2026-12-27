@@ -539,11 +539,14 @@ impl Shell {
             .child(button("common.cancel", None, false).on_click(cx.listener(|this, _, _, cx| {
                 this.viewport.update(cx, |v, cx| v.finish(false, cx));
             })))
-            .child(button("common.ok", Some("check"), true).when(missing.is_some(), |d| d.opacity(0.5)).on_click(
-                cx.listener(|this, _, _, cx| {
-                    this.viewport.update(cx, |v, cx| v.finish(true, cx));
-                }),
-            ));
+            .child(
+                button("common.ok", Some("check"), true)
+                    .debug_selector(|| "tool-card-ok".into())
+                    .when(missing.is_some(), |d| d.opacity(0.5))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.viewport.update(cx, |v, cx| v.finish(true, cx));
+                    })),
+            );
         // Keep the title and confirmation buttons in reach while long lists scroll.
         let cap = (window.viewport_size().height * 0.46).min(px(360.));
         // The padding keeps the target rows' outset borders inside the scroll clip, the margin cancels it.

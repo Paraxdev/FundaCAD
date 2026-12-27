@@ -236,7 +236,8 @@ fn sweep_takes_the_only_profile_and_path_or_refuses_without_them() {
     assert_eq!(err, Some(t("tool.sweep.needProfile")));
     let one = doc(json!({"features": [slant_path("p1"), rect_sketch("s1", "XY", false)]}));
     let (_, s) = started(tool("sweep").unwrap(), &one, &sel(vec![])).unwrap();
-    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s1", "path": "p1"}));
+    let point = crate::sketch::areas::shown(&one, false, None)[1].areas[0].point;
+    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s1", "region": point, "path": "p1"}));
     assert_eq!(s.arm(), None);
     let lone = doc(json!({"features": [rect_sketch("s1", "XY", false)]}));
     let err = started(tool("sweep").unwrap(), &lone, &sel(vec![])).err();
@@ -252,7 +253,10 @@ fn sweep_asks_the_profile_in_the_view_then_the_path_when_several_could_be_it() {
     assert_eq!(r.arm, Some(PROFILE));
     assert_eq!(pick_prompt(&s.feature, &PROFILE), Some(t("tool.sweep.pickProfile")));
     r.pick(&mut now, json!({"sketch": "s2", "point": [0.0, 15.5, 7.25]}), None).unwrap();
-    assert_eq!(last(&now), json!({"type": "sweep", "operation": "new", "profile": "s2", "path": null}));
+    assert_eq!(
+        last(&now),
+        json!({"type": "sweep", "operation": "new", "profile": "s2", "region": [0.0, 15.5, 7.25], "path": null})
+    );
     assert_eq!(r.arm, Some(PATH));
     assert_eq!(pick_prompt(&last(&now), &PATH), Some(t("tool.sweep.pickPath")));
     let fid = r.feature.clone();
@@ -261,7 +265,10 @@ fn sweep_asks_the_profile_in_the_view_then_the_path_when_several_could_be_it() {
     let other = Pick::Sketch { feature: "s1".into() };
     assert_eq!(fits(&now, &fid, "path", &other), Ok(()));
     r.pick(&mut now, crate::tools::entry(&other).unwrap(), None).unwrap();
-    assert_eq!(last(&now), json!({"type": "sweep", "operation": "new", "profile": "s2", "path": "s1"}));
+    assert_eq!(
+        last(&now),
+        json!({"type": "sweep", "operation": "new", "profile": "s2", "region": [0.0, 15.5, 7.25], "path": "s1"})
+    );
     assert_eq!((r.arm, r.missing(&now)), (None, None));
     assert_eq!(pick_prompt(&json!({"type": "loft"}), &PROFILE), None);
 }
@@ -283,10 +290,37 @@ fn sweep_refuses_a_profile_with_no_other_sketch_and_keeps_a_picked_path() {
     let d =
         doc(json!({"features": [slant_path("p1"), rect_sketch("s1", "XY", false), rect_sketch("s2", "XZ", false)]}));
     let (_, s) = started(tool("sweep").unwrap(), &d, &sel(vec![area("s2", [13.0, 0.0, 5.0])])).unwrap();
-    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s2"}));
+    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s2", "region": [13.0, 0.0, 5.0]}));
     let picks = vec![Pick::Sketch { feature: "s1".into() }, Pick::Sketch { feature: "s2".into() }];
     let (_, s) = started(tool("sweep").unwrap(), &d, &sel(picks)).unwrap();
     assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s1", "path": "s2"}));
+}
+
+#[test]
+fn sweep_keeps_the_chosen_area_when_the_path_changes_and_drops_it_with_the_profile() {
+    let section = json!({"id": "s", "type": "sketch", "plane": "XY", "entities": [
+        {"id": "a", "type": "circle", "x": 13, "y": -3, "radius": 4},
+        {"id": "b", "type": "circle", "x": 25, "y": 8, "radius": 2}
+    ]});
+    let d = doc(json!({"features": [section, slant_path("p1"), slant_path("p2")]}));
+    let shown = crate::sketch::areas::shown(&d, false, None);
+    let [a, b] = shown[0].areas.as_slice() else { panic!("two areas") };
+    let picks = vec![area("s", a.point), Pick::Sketch { feature: "p1".into() }];
+    let (mut r, mut now, _) = run_of(&d, "sweep", picks);
+    let expected = |region, path: &str| json!({"type": "sweep", "operation": "new", "profile": "s", "region": region, "path": path});
+    assert_eq!(last(&now), expected(a.point, "p1"));
+    r.set_arm(&mut now, Some(PATH));
+    r.clear(&mut now).unwrap();
+    assert_eq!(last(&now), json!({"type":"sweep", "operation":"new", "profile":"s", "region":a.point}));
+    r.pick(&mut now, json!("p2"), None).unwrap();
+    assert_eq!(last(&now), expected(a.point, "p2"));
+    r.set_arm(&mut now, Some(PROFILE));
+    r.pick(&mut now, crate::tools::entry(&area("s", b.point)).unwrap(), None).unwrap();
+    assert_eq!(last(&now), expected(b.point, "p2"));
+    r.set_arm(&mut now, Some(PROFILE));
+    r.clear(&mut now).unwrap();
+    assert_eq!(last(&now), json!({"type":"sweep", "operation":"new", "path":"p2"}));
+    assert!(r.missing(&now).is_some());
 }
 
 #[test]

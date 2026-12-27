@@ -234,32 +234,32 @@ fn sweep_path(doc: &Doc, profile: &str) -> Result<Option<String>, String> {
 /// FC1 startSweep: the picked profile, else the only one shown, else a pick in the view, then the path.
 pub fn sweep(doc: &Doc, s: &Selection) -> Result<Start, String> {
     let mut f = json!({"type": "sweep", "operation": "new"});
-    let sketches: Vec<&str> = s
-        .picks
-        .iter()
-        .filter_map(|p| match p {
-            Pick::Sketch { feature } | Pick::Area { sketch: feature, .. } => Some(feature.as_str()),
-            _ => None,
-        })
-        .collect();
-    let profile = match sketches.first() {
-        Some(p) => Some(p.to_string()),
+    let mut sketches = s.picks.iter().filter_map(|p| match p {
+        Pick::Sketch { feature } => Some((feature.as_str(), None)),
+        Pick::Area { sketch, point } => Some((sketch.as_str(), Some(*point))),
+        _ => None,
+    });
+    let profile = match sketches.next() {
+        Some((id, region)) => Some((id.to_string(), region)),
         None => {
             let shown = crate::sketch::areas::shown(doc, false, None);
             let mut areas = shown.iter().flat_map(|k| &k.areas);
             match (areas.next(), areas.next()) {
                 (None, _) => return Err(t("tool.sweep.needProfile")),
-                (Some(a), None) => Some(a.sketch.clone()),
+                (Some(a), None) => Some((a.sketch.clone(), Some(a.point))),
                 _ => None,
             }
         }
     };
-    if let Some(profile) = profile {
-        let path = match sketches.iter().find(|k| **k != profile) {
-            Some(k) => Some(k.to_string()),
+    if let Some((profile, region)) = profile {
+        let path = match sketches.find(|(k, _)| *k != profile) {
+            Some((k, _)) => Some(k.to_string()),
             None => sweep_path(doc, &profile)?,
         };
         f["profile"] = json!(profile);
+        if let Some(point) = region {
+            f["region"] = json!(point);
+        }
         if let Some(path) = path {
             f["path"] = json!(path);
         }
@@ -398,11 +398,15 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
             Ok(json!({"sketch": sketch, "region": point}))
         }
         "sweep" => {
+            if point.is_null() {
+                return Err(t("tool.build.clickArea"));
+            }
             let path = feature(doc, id).and_then(|f| f.get("path")).and_then(Value::as_str).map(str::to_string);
             if path.as_deref().is_none_or(|p| p == sketch) {
                 let path = sweep_path(doc, &sketch)?;
                 set(doc, id, "path", path.map_or(Value::Null, Value::from));
             }
+            set(doc, id, "region", point);
             Ok(json!(sketch))
         }
         kind => {

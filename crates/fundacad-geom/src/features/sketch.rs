@@ -1054,11 +1054,7 @@ pub fn profile_cuts_result(req: &serde_json::Map<String, serde_json::Value>) -> 
     fundacad_protocol::JobResult::Json(reply.as_object().cloned().unwrap_or_default())
 }
 
-/// `_region_face_at`: the smallest cell containing the point, else the nearest.
-fn region_face_at(cells: &[Cell], p: [f64; 3]) -> Option<Shape> {
-    if cells.is_empty() {
-        return None;
-    }
+fn containing_face(cells: &[Cell], p: [f64; 3]) -> Option<Shape> {
     let mut best: Option<&Cell> = None;
     for c in cells {
         let Some(bb) = c.bbox else { continue };
@@ -1070,8 +1066,25 @@ fn region_face_at(cells: &[Cell], p: [f64; 3]) -> Option<Shape> {
             best = Some(c);
         }
     }
-    if let Some(b) = best {
-        return Some(b.face.clone());
+    best.map(|b| b.face.clone())
+}
+
+/// A missing sweep profile must not switch to a neighboring area.
+pub(super) fn sweep_region(ctx: &Ctx, entry: &SketchEntry, p: [f64; 3]) -> Option<Shape> {
+    // The view rounds each world coordinate to 0.0001 mm.
+    let point = glam::DVec3::from(p);
+    let normal = glam::DVec3::from(entry.plane.z);
+    let height = (point - glam::DVec3::from(entry.plane.origin)).dot(normal);
+    if height.abs() > 1e-4 {
+        return None;
+    }
+    containing_face(&region_cells(ctx, entry), (point - normal * height).to_array())
+}
+
+/// `_region_face_at`: the smallest cell containing the point, else the nearest.
+fn region_face_at(cells: &[Cell], p: [f64; 3]) -> Option<Shape> {
+    if let Some(face) = containing_face(cells, p) {
+        return Some(face);
     }
     let dist = |c: &Cell| {
         kernel::face_area_centre(&c.face)

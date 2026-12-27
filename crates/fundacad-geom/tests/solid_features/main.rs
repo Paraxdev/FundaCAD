@@ -9,6 +9,7 @@ mod hole_follows_face;
 mod hole_plate_chamfer;
 mod loft_cut_volume;
 mod rib_web;
+mod sweep_region;
 mod thin_extrude;
 mod thread_edges;
 mod thread_feature;

@@ -43,8 +43,11 @@ pub fn loft(ctx: &mut Ctx, f: &Loft) -> FResult {
 }
 
 pub fn sweep(ctx: &mut Ctx, f: &Sweep) -> FResult {
-    let Some(profile) = sketch::require(ctx, &f.profile, "sweep")?.sketch.clone() else {
-        return Err(Fail::msg("sweep profile has no closed section"));
+    let entry = sketch::require(ctx, &f.profile, "sweep")?;
+    let profile = match &f.region {
+        Some(p) => sketch::sweep_region(ctx, entry, [p[0].get(), p[1].get(), p[2].get()])
+            .ok_or_else(|| Fail::msg("no profile found under the selected sweep area"))?,
+        None => entry.sketch.clone().ok_or_else(|| Fail::msg("sweep profile has no closed section"))?,
     };
     let Some(path) = sketch::require(ctx, &f.path, "sweep")?.wire.clone() else {
         return Err(Fail::msg("sweep path sketch has no curve to follow"));

@@ -307,6 +307,8 @@ feature_struct!(Loft {
 
 feature_struct!(Sweep {
     profile: String,
+    /// World point inside the chosen area. Without it, sweep the whole sketch.
+    #[serde(default, skip_serializing_if = "Option::is_none")] region: Option<Vec3>,
     path: String,
     operation: Operation,
     #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,

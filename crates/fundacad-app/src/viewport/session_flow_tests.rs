@@ -644,6 +644,43 @@ fn a_reopened_revolve_of_a_whole_sketch_has_its_handles(app: &mut TestAppContext
 }
 
 #[gpui::test]
+fn sweep_picks_one_of_two_areas_in_the_same_sketch_and_undo_restores_both(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let path = json!({"id":"path","type":"sketch",
+        "plane":{"origin":[22.0,-17.6,31.8],"normal":[0,-0.8,-0.6],"xdir":[1,0,0]},
+        "entities":[{"id":"line","type":"line","x1":0,"y1":0,"x2":0,"y2":12.5}]});
+    let mut d = doc(&[path]);
+    d.get_mut("features").unwrap()[2]["entities"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"b","type":"circle","x":-1.0,"y":2.0,"radius":2.0}));
+    let shown = crate::sketch::areas::shown(&d, false, None);
+    let areas = &shown.iter().find(|s| s.sketch == "s1").unwrap().areas;
+    assert_eq!(areas.len(), 2);
+    let inside = Vec3::new(25.0, -16.0, 33.0);
+    let wanted = areas.iter().find(|a| a.holds("s1", inside.as_dvec3().to_array())).unwrap().point;
+    load(&v, cx, d);
+    let was = features(&v, cx);
+    start(&v, cx, "sweep");
+    let (id, arm) = running(&v, cx).unwrap();
+    assert_eq!(arm, Some("profile"));
+    let at = cx.update(|_, cx| v.read(cx).to_screen(inside).unwrap());
+    click(&v, cx, at);
+    assert_eq!(running(&v, cx), Some((id.clone(), None)));
+    let lit = cx.update(|_, cx| v.read(cx).held_areas().iter().map(|a| a.point).collect::<Vec<_>>());
+    assert_eq!(lit, vec![wanted]);
+    chip(&v, cx, "tool-card-ok");
+    assert_eq!(running(&v, cx), None);
+    assert_eq!(
+        step(&v, cx, &id),
+        json!({"id":id,"type":"sweep","operation":"new","profile":"s1",
+        "path":"path","region":wanted})
+    );
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+}
+
+#[gpui::test]
 fn emboss_picks_a_slanted_profile_then_a_face_and_reopens_as_one_undo_step(app: &mut TestAppContext) {
     let Some((_files, v, cx)) = open(app, None) else { return };
     load(&v, cx, doc(&[]));
