@@ -281,3 +281,35 @@ fn open_offers_cad_files_and_routes_a_step_to_an_import() {
     assert_eq!(route_dropped_name("D:/parts/Bracket.STEP"), DropAction::Import);
     assert_eq!(route_dropped_name("D:/parts/Bracket.funda"), DropAction::Open);
 }
+
+#[test]
+fn saved_versions_carry_imports_missing_from_the_current_model() {
+    let dir = std::env::temp_dir().join(format!("fundacad-{}-version-blobs", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = b"imported body from another branch";
+    let digest = fundacad_format::container::hash_bytes(data);
+    let blob = format!("{digest}.bbrep");
+    std::fs::write(dir.join(&blob), data).unwrap();
+    let mut doc = new_document();
+    let import = json!({"id":"part","type":"import","geom":digest});
+    doc.insert(
+        "versions".into(),
+        json!({
+            "versions":[{"id":"v1","tree":{"features":["part-object"]}}],
+            "objects":{"part-object":import.to_string(), "unrelated":"invalid"}
+        }),
+    );
+    for ext in ["funda", "fundab"] {
+        let path = dir.join(format!("transfer.{ext}"));
+        let dest = dir.join(ext);
+        std::fs::create_dir_all(&dest).unwrap();
+        assert!(!dest.join(&blob).exists());
+        write(&path, &doc, Some(&dir)).unwrap();
+        let text = fundacad_format::read_document(&path, &dest).unwrap();
+        let read: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let version = crate::home::versions::snapshot_of(&read["versions"], "v1").unwrap();
+        assert_eq!(version["features"][0], import);
+        assert_eq!(std::fs::read(dest.join(&blob)).unwrap(), data);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
