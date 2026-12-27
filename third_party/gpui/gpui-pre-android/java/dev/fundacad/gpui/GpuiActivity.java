@@ -45,6 +45,7 @@ public class GpuiActivity extends NativeActivity {
         // The native main loop runs on a thread Rust starts, whose 2 MB of stack is a quarter of a desktop's.
         try {
             Os.setenv("RUST_MIN_STACK", "8388608", true);
+            Os.setenv("FUNDACAD_APK", getPackageCodePath(), true);
         } catch (ErrnoException e) {
             Log.w(TAG, e);
         }
