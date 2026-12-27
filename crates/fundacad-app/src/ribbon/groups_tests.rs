@@ -81,6 +81,18 @@ fn every_glyph_is_in_the_icon_pack() {
 }
 
 #[test]
+fn the_plugin_rail_glyphs_ship_both_theme_layers() {
+    for tool in MODEL.iter().flat_map(leaves).chain(PRINT.iter().copied()) {
+        if tool.glyph.contains('/') {
+            let path = crate::ui::icon_path(tool.glyph);
+            assert!(crate::assets::ships(&path), "missing {path}");
+            let accent = crate::ui::accent_path(&path).unwrap();
+            assert!(crate::assets::ships(&accent), "missing {accent}");
+        }
+    }
+}
+
+#[test]
 fn every_label_is_a_catalog_line_and_a_tool_reads_as_its_table_entry() {
     let english = |key: &str| crate::i18n::english(key, &[]);
     let mut keys: Vec<&str> = MODEL.iter().map(|g| g.heading).collect();
