@@ -71,7 +71,36 @@ fn a_mesh_imports_straight_facet_sides_are_left_out_and_its_curves_kept() {
         {"id": "i1", "type": "import", "format": "STL"},
         {"id": "i2", "type": "import", "format": "step"}
     ]});
-    assert_eq!(mesh_imports(doc.as_object().unwrap()), ["i1"]);
+    let mesh = mesh_imports(doc.as_object().unwrap());
+    assert!(mesh.skip_facets("i1", 5));
+    assert!(!mesh.skip_facets("i2", 5));
+}
+
+#[test]
+fn converted_mesh_solids_have_projectable_edges_and_sketch_snaps() {
+    let doc = json!({"features": [
+        {"id": "st", "type": "import", "format": "STL", "solid": true},
+        {"id": "ob", "type": "import", "format": "obj", "solid": true},
+        {"id": "ref", "type": "import", "format": "stl", "solid": true, "scan": true},
+        {"id": "open", "type": "import", "format": "obj", "solid": false},
+        {"id": "other", "type": "import", "format": "ply", "solid": true}
+    ]});
+    let imports = mesh_imports(doc.as_object().unwrap());
+    let pl = plane();
+    let lines = box_lines(&pl);
+    for owner in ["st", "ob"] {
+        let found = edges(&pl, &lines, imports.skip_facets(owner, lines.len()));
+        assert_eq!(found, edges(&pl, &lines, false));
+        assert_eq!(pick_plane_edge(&found, DVec2::new(8.0, 0.3), 0.5), Some(0));
+        assert!(face_anchors(&found)
+            .iter()
+            .any(|a| a.label == Some(Name::EdgeMidpoint) && a.p.distance(DVec2::new(10.0, 0.0)) < 1e-4));
+        assert!(!imports.skip_facets(owner, 1024));
+        assert!(imports.skip_facets(owner, 1025));
+    }
+    for owner in ["ref", "open", "other"] {
+        assert!(imports.skip_facets(owner, lines.len()));
+    }
 }
 
 #[test]
