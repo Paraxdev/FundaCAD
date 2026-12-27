@@ -51,4 +51,15 @@ fn dragging_the_tool_title_moves_only_the_panel_and_remembers_its_position() {
     assert!(cx.debug_bounds("tool-settings").is_none());
     run("primitive-box", cx);
     assert_eq!(cx.debug_bounds("tool-settings").unwrap().origin, moved.origin);
+    let at = cx.debug_bounds("tool-settings-handle").unwrap().center();
+    cx.simulate_event(gpui::MouseDownEvent {
+        position: at,
+        button: MouseButton::Left,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert_eq!(cx.debug_bounds("tool-settings").unwrap().origin, before.origin);
 }

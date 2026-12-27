@@ -15,6 +15,7 @@ pub(super) struct Float {
     // Keep the preferred position through a resize, or when a taller tool needs to move up.
     preferred: Cell<Option<Point<Pixels>>>,
     bounds: Cell<Bounds<Pixels>>,
+    displayed: Cell<Point<Pixels>>,
     from: Cell<Option<Point<Pixels>>>,
 }
 
@@ -37,10 +38,10 @@ impl Float {
         room::set_box("tool-float", Side::Left, None);
     }
 
-    fn listen(&self, ev: &MouseMoveEvent, origin: Point<Pixels>, w: &mut Window) {
+    fn listen(&self, ev: &MouseMoveEvent, w: &mut Window) {
         let Some(grab) = self.from.get() else { return };
         if ev.pressed_button == Some(MouseButton::Left) {
-            self.preferred.set(Some(ev.position - grab - origin));
+            self.preferred.set(Some(ev.position - grab));
             w.refresh();
         } else {
             self.from.set(None);
@@ -104,7 +105,7 @@ impl Shell {
                     state.preferred.set(None);
                     state.from.set(None);
                 } else {
-                    state.from.set(Some(ev.position - state.bounds.get().origin));
+                    state.from.set(Some(ev.position - state.displayed.get()));
                 }
                 w.refresh();
             })
@@ -118,6 +119,9 @@ impl Shell {
         let mut size = state.bounds.get().size;
         size.width = px(super::items::WIDTH);
         let at = place(view.size, size, rail, state.preferred.get());
+        // The drag offset is relative to the stage position we actually rendered.
+        // Measuring a child after the rows would also count their height.
+        state.displayed.set(at);
         let measure = Rc::clone(state);
         let events = Rc::clone(state);
         let footprint = canvas(
@@ -129,6 +133,12 @@ impl Shell {
                 }
             },
             move |_, _, w, _| {
+                let exited = events.clone();
+                w.on_mouse_event(move |_: &MouseExitEvent, _, w, _| {
+                    if exited.from.take().is_some() {
+                        w.refresh();
+                    }
+                });
                 let up = events.clone();
                 w.on_mouse_event(move |e: &MouseUpEvent, phase, w, _| {
                     if phase == DispatchPhase::Capture && e.button == MouseButton::Left && up.from.take().is_some() {
@@ -137,7 +147,7 @@ impl Shell {
                 });
                 w.on_mouse_event(move |e: &MouseMoveEvent, phase, w, _| {
                     if phase == DispatchPhase::Capture {
-                        events.listen(e, view.origin, w);
+                        events.listen(e, w);
                     }
                 });
             },
@@ -152,7 +162,7 @@ impl Shell {
             .max_h((view.size.height - px(2. * FLOAT_GAP)).max(px(64.)))
             .when(size.height >= view.size.height - px(2. * FLOAT_GAP), |d| d.overflow_y_scroll())
             .child(card)
-            .child(footprint.absolute().size_full())
+            .child(footprint.absolute().inset_0())
             .into_any_element()
     }
 }

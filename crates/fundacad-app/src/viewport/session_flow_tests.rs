@@ -649,7 +649,8 @@ fn emboss_picks_a_slanted_profile_then_a_face_and_reopens_as_one_undo_step(app: 
     load(&v, cx, doc(&[]));
     let was = features(&v, cx);
     let (face, _) = spot(&v, cx, top_of("body1"));
-    let area = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(29., -14., 34.5)).unwrap());
+    // The rectangle is centered at (12, 3), so (19, 7.5) would pick its corner.
+    let area = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(25., -16., 33.)).unwrap());
     start(&v, cx, "emboss");
     let id = running(&v, cx).unwrap().0;
     click(&v, cx, area);
