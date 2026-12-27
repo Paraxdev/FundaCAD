@@ -94,12 +94,17 @@ class Build(unittest.TestCase):
         self.assertIn("data-fc-candidate hidden>", page)
         self.assertIn('<p class="fc-badge">Release candidate</p>', page)
 
-    def test_the_download_page_and_every_footer_carry_the_code_signing_policy(self):
+    def test_privacy_stays_linked_without_a_signing_policy_or_credit(self):
         out = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for path in bh.build(out, SITE):
-            self.assertIn(">Code signing policy</a>", (out / path / "index.html").read_text(encoding="utf-8"), path)
-        self.assertIn(bh.SIGNING_CREDIT, bh.download_page())
-        self.assertIn(bh.SIGNING_CREDIT, (out / "code-signing" / "index.html").read_text(encoding="utf-8"))
+        paths = bh.build(out, SITE)
+        self.assertIn("privacy/", paths)
+        self.assertFalse((out / "code-signing" / "index.html").exists())
+        self.assertNotIn("code-signing/", (out / "sitemap-home.xml").read_text(encoding="utf-8"))
+        for path in paths:
+            page = (out / path / "index.html").read_text(encoding="utf-8")
+            self.assertIn(">Privacy policy</a>", page, path)
+            self.assertNotIn("code-signing/", page, path)
+            self.assertNotIn("signpath", page.lower(), path)
 
     def test_the_development_build_is_folded_away(self):
         page = bh.download_page()

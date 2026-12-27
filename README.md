@@ -39,14 +39,7 @@ change the day it lands. It is the bleeding edge and can be broken.
 3. The builds are not code signed, so Windows and macOS warn you on the first start.
    The [install page](https://fundacad.dev/start/install/) shows how to get past that.
 
-## Code signing policy
-
-**Note: this policy is published ahead of time. FundaCAD has not been accepted by SignPath Foundation yet, so current
-builds are not signed.**
-
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/).
-[Code signing policy](https://fundacad.dev/code-signing/), [privacy policy](https://fundacad.dev/privacy/).
+[Privacy policy](https://fundacad.dev/privacy/).
 
 ## Build from source
 
