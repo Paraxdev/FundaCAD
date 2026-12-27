@@ -4,6 +4,7 @@
 pub mod build_busy;
 pub mod chips;
 pub mod deps;
+pub mod groups;
 pub mod labels;
 pub mod ops;
 pub mod rows;

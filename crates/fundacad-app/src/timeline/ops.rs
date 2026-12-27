@@ -64,10 +64,12 @@ pub fn delete(doc: &mut Map<String, Value>, gone: &[String]) -> Result<(), Strin
         put_list(doc, "suppressed", suppressed);
     }
     let noted = |notes: &&mut Map<String, Value>| gone.iter().any(|id| notes.contains_key(id));
-    if let Some(notes) = doc.get_mut(NOTES).and_then(Value::as_object_mut).filter(noted) {
-        notes.retain(|id, _| !gone.contains(id));
-        if notes.is_empty() {
-            doc.remove(NOTES);
+    for key in [NOTES, super::groups::GROUPS] {
+        if let Some(notes) = doc.get_mut(key).and_then(Value::as_object_mut).filter(noted) {
+            notes.retain(|id, _| !gone.contains(id));
+            if notes.is_empty() {
+                doc.remove(key);
+            }
         }
     }
     Ok(())

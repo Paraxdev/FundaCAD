@@ -7,6 +7,7 @@ mod describe;
 mod geometry;
 mod history;
 mod history_menu;
+mod history_tools;
 mod hole_offset;
 mod inspect;
 mod inspector;

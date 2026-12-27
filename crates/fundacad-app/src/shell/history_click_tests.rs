@@ -167,3 +167,35 @@ fn a_click_on_the_edited_row_closes_it_once_its_typed_value_is_answered(app: &mu
     r.redraw();
     assert_eq!((r.rows(), r.radius("f3")), (vec![], 2.0));
 }
+
+#[gpui::test]
+fn folders_keep_their_steps_editable_and_search_reveals_matches(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.press("history-group", 1);
+    r.cx.simulate_keystrokes("r i m");
+    r.redraw();
+    r.press("step-f2", 1);
+    r.press("step-f3", 1);
+    r.press("history-group-save", 1);
+    r.redraw();
+    assert!(r.cx.debug_bounds("history-folder-f2").is_some());
+    r.press("history-folder-f2", 1);
+    assert!(r.cx.debug_bounds("step-f2").is_none());
+    assert!(r.cx.debug_bounds("step-f3").is_none());
+    assert!(r.cx.debug_bounds("step-f4").is_some());
+    r.press("history-search", 1);
+    r.cx.simulate_keystrokes("r i m");
+    r.redraw();
+    assert!(r.cx.debug_bounds("step-f2").is_some());
+    assert!(r.cx.debug_bounds("step-f3").is_some());
+    assert!(r.cx.debug_bounds("step-f4").is_none());
+    r.cx.simulate_keystrokes("z");
+    r.redraw();
+    assert!(r.cx.debug_bounds("history-no-results").is_some());
+    r.press("history-tools-close", 1);
+    assert!(r.cx.debug_bounds("step-f2").is_none());
+    r.press("history-folder-f2", 1);
+    r.press("history-ungroup-1", 1);
+    assert!(r.cx.debug_bounds("history-folder-f2").is_none());
+    r.open("step-f3", "f3");
+}
