@@ -8,6 +8,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::Shell;
 use crate::i18n;
+use crate::motion::{hover_wash, Wash};
 use crate::theme::{Theme, FS_BODY, FS_SMALL, R_LG, S_1, S_2, W_SEMIBOLD};
 use crate::timeline::{groups, rows::Rows};
 use crate::ui::{compact, icon, icon_button, text, tooltip};
@@ -238,7 +239,6 @@ impl Shell {
         let remove = members.clone();
         let count = members.len();
         let caret = if group.collapsed { "caretRight" } else { "caretDown" };
-        let wash = t.raised;
         let label = text(t, FS_BODY)
             .id(("history-folder", i))
             .debug_selector(|| format!("history-folder-{key}"))
@@ -250,8 +250,9 @@ impl Shell {
             .gap(px(S_1))
             .pl(px(S_1))
             .rounded(px(R_LG))
+            .squircle()
             .when(!group.filtered, |d| {
-                d.hover(|d| d.bg(wash)).on_click(cx.listener(move |s, _, _, cx| {
+                d.on_click(cx.listener(move |s, _, _, cx| {
                     if !s.timeline.tools.folded.remove(&key) {
                         s.timeline.tools.folded.insert(key.clone());
                     }
@@ -262,6 +263,11 @@ impl Shell {
             .child(icon("open", 16., t.text_dim))
             .child(text(t, FS_BODY).min_w_0().flex_1().truncate().font_weight(W_SEMIBOLD).child(title.clone()))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(count.to_string()));
+        let label = if group.filtered {
+            label.into_any_element()
+        } else {
+            hover_wash(("history-folder-wash", i), label, Wash::bg(t.raised)).into_any_element()
+        };
         div().flex().flex_none().items_center().h(px(compact::press(34.))).gap(px(S_1)).child(label).when(
             !group.filtered,
             |d| {

@@ -7,7 +7,7 @@ use gpui::*;
 
 use super::value_popup::room::{self, Side};
 use super::Shell;
-use crate::theme::{Theme, FLOAT_GAP, S_1, S_2};
+use crate::theme::{Theme, FLOAT_GAP, R_XS, S_1, S_2};
 use crate::ui::{compact, icon, tooltip};
 
 #[derive(Default)]
@@ -62,7 +62,8 @@ impl Shell {
             .flex()
             .justify_center()
             .items_center()
-            .rounded(px(S_1))
+            .rounded(px(R_XS))
+            .squircle()
             .bg(t.accent_tint_2)
             .child(icon("move", 15., t.accent_hot));
         div()

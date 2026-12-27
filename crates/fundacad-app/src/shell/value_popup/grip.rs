@@ -5,6 +5,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::{room, ValuePopup};
+use crate::motion::{hover_wash, Wash};
 use crate::theme::{Theme, S_3};
 
 #[cfg(test)]
@@ -90,7 +91,7 @@ pub(super) fn in_stage(state: Entity<Placement>, popup: AnyElement) -> AnyElemen
     div().absolute().inset_0().child(stage).child(popup).into_any_element()
 }
 
-pub(super) fn handle(t: &Theme, state: &Entity<Placement>, size: f32, fingers: bool, cx: &App) -> Stateful<Div> {
+pub(super) fn handle(t: &Theme, state: &Entity<Placement>, size: f32, fingers: bool, cx: &App) -> impl IntoElement {
     let held = state.read(cx).drag.is_some();
     let press = state.clone();
     let watch = state.clone();
@@ -138,7 +139,7 @@ pub(super) fn handle(t: &Theme, state: &Entity<Placement>, size: f32, fingers: b
     )
     .absolute()
     .size_full();
-    div()
+    let grip = div()
         .id("tool-popup-grip")
         .debug_selector(|| "tool-popup-grip".to_string())
         .relative()
@@ -148,8 +149,8 @@ pub(super) fn handle(t: &Theme, state: &Entity<Placement>, size: f32, fingers: b
         .justify_center()
         .size(px(size))
         .rounded(px(super::BTN_R))
+        .squircle()
         .cursor(if held { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
-        .hover(|d| d.bg(t.hover_wash))
         .when(!fingers, |d| d.tooltip(crate::ui::tooltip::text(crate::i18n::t("tool.movePanel"))))
         .on_mouse_down(MouseButton::Left, move |ev, window, cx| {
             window.prevent_default();
@@ -160,5 +161,6 @@ pub(super) fn handle(t: &Theme, state: &Entity<Placement>, size: f32, fingers: b
             });
         })
         .child(crate::ui::icon("move", if fingers { 20. } else { 14. }, t.text_mute))
-        .child(events)
+        .child(events);
+    hover_wash("tool-popup-grip-wash", grip, Wash::bg(t.hover_wash))
 }
