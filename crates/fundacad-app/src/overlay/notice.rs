@@ -95,6 +95,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
     let (hover, click, act) = (overlay.downgrade(), overlay.downgrade(), overlay.downgrade());
     let chip = div()
         .id("error-notice")
+        .debug_selector(|| "error-notice".into())
         .flex()
         .items_center()
         .gap(px(S_2))

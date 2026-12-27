@@ -7,7 +7,7 @@ use std::prelude::v1::test;
 
 use super::Sheet;
 use crate::commands::run;
-use crate::shell::regions::tests::{bare, in_a_value_box};
+use crate::shell::regions::tests::{bare, in_a_value_box, with_bodies};
 use crate::shell::Shell;
 use crate::ui::compact::{self, INSETS, TARGET};
 
@@ -135,6 +135,25 @@ fn the_desktop_keeps_its_cards_and_a_smaller_window_shows_one_sheet_at_a_time() 
 }
 
 #[test]
+fn a_long_error_leaves_the_cube_and_the_phone_menu_free() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    let at = (891., 412.);
+    fit(cx, at, bars(at), 0.);
+    cx.update(|_, cx| {
+        crate::overlay::toast(cx, crate::overlay::Toast::error("Failed to open the document. ".repeat(12)))
+    });
+    settle(cx);
+    let notice = cx.debug_bounds("error-notice").expect("error shown");
+    assert!(notice.right() <= px(at.0 - crate::shell::view_cube::SIZE - TARGET));
+    assert!(faults(cx, at).is_empty());
+    press(cx, "compact-menu");
+    assert!(cx.read(crate::overlay::menu_open));
+    assert!(cx.debug_bounds("error-notice").is_none());
+    assert!(faults(cx, at).is_empty());
+}
+
+#[test]
 fn every_target_is_a_fingers_and_stays_in_the_window() {
     let mut app = TestAppContext::single();
     let (_, shell, cx) = bare(&mut app);
@@ -206,16 +225,10 @@ fn every_target_is_a_fingers_and_stays_in_the_window() {
 #[test]
 fn a_sketchs_options_stay_in_their_sheet_clear_of_finish() {
     let mut app = TestAppContext::single();
-    let (v, shell, cx) = bare(&mut app);
     let doc = serde_json::json!({"features": [{"id": "sketch1", "type": "sketch", "plane": "XY", "entities": [
         {"type": "rectangle", "id": "r1", "x": 3.5, "y": -2.0, "width": 7.0, "height": 4.0}]}]});
-    cx.update(|_, cx| {
-        v.update(cx, |v, cx| {
-            v.open_doc(doc.as_object().unwrap().clone(), cx).unwrap();
-            v.ignore_builds();
-            v.edit_sketch("sketch1", cx);
-        })
-    });
+    let Some((v, shell, cx)) = with_bodies(&mut app, doc.as_object().unwrap().clone(), vec![]) else { return };
+    cx.update(|_, cx| v.update(cx, |v, cx| v.edit_sketch("sketch1", cx)));
     for at in SIZES {
         fit(cx, at, bars(at), 0.);
         press(cx, "sheet-side");
@@ -236,15 +249,9 @@ fn a_sketchs_options_stay_in_their_sheet_clear_of_finish() {
 #[test]
 fn panels_beside_the_sheets_stay_in_the_window_with_their_last_button() {
     let mut app = TestAppContext::single();
-    let (v, _, cx) = bare(&mut app);
     let doc = serde_json::json!({"parameters": {"width": 20.0}, "features": [
         {"id": "box1", "type": "box", "length": 10, "width": 10, "height": 10}]});
-    cx.update(|_, cx| {
-        v.update(cx, |v, cx| {
-            v.open_doc(doc.as_object().unwrap().clone(), cx).unwrap();
-            v.ignore_builds();
-        })
-    });
+    let Some((_, _, cx)) = with_bodies(&mut app, doc.as_object().unwrap().clone(), vec![]) else { return };
     let mut wrong = Vec::new();
     let panels = [
         ("stress", "stress-panel", Some("stress-run")),

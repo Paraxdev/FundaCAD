@@ -696,9 +696,9 @@ impl Render for Shell {
             false => (Some(self.titlebar(t, menu_ring, cx)), None),
         };
         // The title bar holds the notices, the compact one has no room for them.
-        let notice = compact.then(|| {
+        let notice = (compact && !crate::overlay::menu_open(cx)).then(|| {
             let slot = crate::overlay::notice_slot(t, cx).h(px(crate::ui::compact::TARGET));
-            let (left, right) = status::span(stage_w(window));
+            let (left, right) = sheets::notice_span();
             div().absolute().top(px(S_1)).left(px(left)).right(px(right)).flex().child(slot)
         });
         let safe = crate::ui::compact::now().safe;

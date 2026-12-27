@@ -281,7 +281,6 @@ pub fn close_menus(window: &mut Window, cx: &mut App) {
     });
 }
 
-#[cfg(test)]
 pub fn menu_open(cx: &App) -> bool {
     handle(cx).is_some_and(|o| o.read(cx).menu.is_some())
 }

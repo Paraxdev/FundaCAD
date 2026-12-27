@@ -98,6 +98,16 @@ pub(super) fn span() -> (f32, f32) {
     (rail, column.max(ACTIONS_W.get() + 2. * GAP))
 }
 
+/// Notices sit at the top, beside the view cube or the open sheet.
+pub(super) fn notice_span() -> (f32, f32) {
+    let (left, right) = span();
+    let now = compact::now();
+    if now.tight || (SHEET.get() && !now.upright) {
+        return (left, right);
+    }
+    (left, right.max(3. * GAP + TARGET + 8. + view_cube::SIZE))
+}
+
 /// How far up from the window's bottom that stretch starts: over the running tool's buttons and an upright sheet.
 pub(super) fn floor() -> f32 {
     let now = compact::now();
