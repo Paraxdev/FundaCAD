@@ -83,7 +83,7 @@ impl Shell {
             .flex_col()
             .gap(px(S_2))
             .occlude()
-            .child(head)
+            .child(self.tool_header(t, head))
             .child(objects)
             .child(plane)
             .child(planes)

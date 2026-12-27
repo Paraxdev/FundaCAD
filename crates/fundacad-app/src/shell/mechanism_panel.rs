@@ -112,7 +112,7 @@ impl Shell {
             .flex_col()
             .gap(px(S_2))
             .occlude()
-            .child(head)
+            .child(self.tool_header(t, head))
             .children(ground)
             .children(list)
             .children(choices)

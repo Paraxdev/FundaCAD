@@ -64,6 +64,10 @@ pub(super) struct RailState {
 }
 
 impl RailState {
+    pub(super) fn right_edge(&self) -> Option<Pixels> {
+        self.rail.get().map(|b| b.right())
+    }
+
     fn unhover(&mut self) {
         (self.by_hover, self.left, self.linger) = (false, None, None);
     }

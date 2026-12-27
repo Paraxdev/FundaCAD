@@ -105,6 +105,7 @@
   "common.cancel": "キャンセル",
   "common.close": "閉じる",
   "common.done": "完了",
+  "tool.movePanel": "ドラッグでツール設定を移動。ダブルクリックで位置をリセット。",
   "common.ok": "OK",
   "console.clear": "クリア",
   "console.copied": "コピーしました",

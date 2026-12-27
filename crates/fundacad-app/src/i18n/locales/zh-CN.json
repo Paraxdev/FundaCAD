@@ -105,6 +105,7 @@
   "common.cancel": "取消",
   "common.close": "关闭",
   "common.done": "完成",
+  "tool.movePanel": "拖动以移动工具设置，双击重置位置。",
   "common.ok": "确定",
   "console.clear": "清除",
   "console.copied": "已复制",

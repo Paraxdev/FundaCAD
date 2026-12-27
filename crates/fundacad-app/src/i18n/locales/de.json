@@ -105,6 +105,7 @@
   "common.cancel": "Abbrechen",
   "common.close": "Schließen",
   "common.done": "Fertig",
+  "tool.movePanel": "Werkzeugeinstellungen ziehen. Doppelklick setzt die Position zurück.",
   "common.ok": "OK",
   "console.clear": "Leeren",
   "console.copied": "Kopiert",

@@ -105,6 +105,7 @@
   "common.cancel": "Cancelar",
   "common.close": "Cerrar",
   "common.done": "Hecho",
+  "tool.movePanel": "Arrastra para mover los ajustes. Haz doble clic para restablecer la posición.",
   "common.ok": "Aceptar",
   "console.clear": "Borrar",
   "console.copied": "Copiado",

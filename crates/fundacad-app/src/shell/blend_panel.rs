@@ -161,7 +161,7 @@ impl Shell {
             .flex()
             .flex_col()
             .occlude()
-            .child(head)
+            .child(self.tool_header(t, head))
             .child(list)
             .child(div().px(px(S_2)).pt(px(6.)).pb(px(S_2)).child(add));
         crate::motion::pop_in("blend-card-in", card).into_any_element()

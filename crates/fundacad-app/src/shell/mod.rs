@@ -53,6 +53,7 @@ pub(crate) mod test_app;
 mod timeline;
 mod titlebar;
 mod tool_card;
+mod tool_float;
 #[cfg(test)]
 pub(crate) use tool_card::done_at_once as tool_card_done_at_once;
 pub(crate) use tool_card::{start as start_tool, start_at_once as start_tool_at_once};
@@ -110,6 +111,7 @@ pub struct Shell {
     params: Entity<params::ParamsPanel>,
     transfer: transfer::Transfer,
     rail: rail_menu::RailState,
+    tool_float: std::rc::Rc<tool_float::Float>,
     view_ctl: view_controls::State,
     cube: view_cube::CubeState,
     cube_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -290,6 +292,7 @@ impl Shell {
             params,
             transfer: transfer::Transfer::new(cx),
             rail: Default::default(),
+            tool_float: Default::default(),
             view_ctl: view_controls::State::restored(),
             cube: Default::default(),
             cube_bounds: Default::default(),
@@ -510,10 +513,22 @@ impl Render for Shell {
                 _ => regions::held(Region::Items, &self.items.focus, window, cx),
             })
         });
+        let mut tool = None;
         let cards: Vec<Div> = cards
             .into_iter()
-            .filter_map(|(p, card)| Some(regions::around(Region::Panel(p), card?, window, cx)))
+            .filter_map(|(p, card)| {
+                let frame = regions::around(Region::Panel(p), card?, window, cx);
+                if p == Panel::Tool && !compact {
+                    tool = Some(frame);
+                    None
+                } else {
+                    Some(frame)
+                }
+            })
             .collect();
+        if tool.is_none() {
+            self.tool_float.hide();
+        }
         let rail = self
             .tool_rail(t, window, cx)
             .key_context(regions::context(Region::Tools))
@@ -545,7 +560,7 @@ impl Render for Shell {
                 column: self.view_controls(t, cx),
                 cube: self.view_cube(t, cx).into_any_element(),
             };
-            self.compact_stage(parts)
+            self.compact_stage(parts, t, cx)
         } else {
             let left = div()
                 .absolute()
@@ -786,6 +801,7 @@ impl Render for Shell {
                             )
                             .children(self.combs_layer(cx))
                             .children(stage_cards)
+                            .children(tool.map(|card| self.floating_tool(card, cx)))
                             .child(status)
                             .children(prompt)
                             .children(popup)

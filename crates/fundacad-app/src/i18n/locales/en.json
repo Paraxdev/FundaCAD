@@ -105,6 +105,7 @@
   "common.cancel": "Cancel",
   "common.close": "Close",
   "common.done": "Done",
+  "tool.movePanel": "Drag to move tool settings. Double-click to reset.",
   "common.ok": "OK",
   "console.clear": "Clear",
   "console.copied": "Copied",

@@ -4,6 +4,12 @@ A click picks a body, and a second click on it picks the face or edge under the 
 
 <!-- shot: picking-face | top face of a block highlighted under the pointer -->
 
+## Move tool settings
+
+If a panel covers the edge you want, drag its title to a clear spot. The measurements and selected faces stay in place. FundaCAD remembers where you put the panel for the rest of the window session. Double-click the title to return it to its starting position.
+
+On a phone, drag the handle above the tool settings and double-tap it to reset the position. The confirmation buttons stay at the bottom of the view.
+
 ## Pick modes
 
 | Key | Picks |

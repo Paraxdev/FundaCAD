@@ -105,6 +105,7 @@
   "common.cancel": "Annuler",
   "common.close": "Fermer",
   "common.done": "Terminé",
+  "tool.movePanel": "Faites glisser les réglages. Double-cliquez pour rétablir leur position.",
   "common.ok": "OK",
   "console.clear": "Effacer",
   "console.copied": "Copié",
