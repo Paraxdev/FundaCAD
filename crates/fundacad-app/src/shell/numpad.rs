@@ -483,7 +483,7 @@ pub(super) fn moved(ev: &MouseMoveEvent, w: &mut Window) {
     }
 }
 
-pub(super) fn kind(unit: &str) -> Kind {
+pub(crate) fn kind(unit: &str) -> Kind {
     match unit {
         "mm" | "in" | "cm" | "m" | "ft" | "µm" | "thou" => Kind::Length,
         "°" | "deg" | "rad" => Kind::Angle,
