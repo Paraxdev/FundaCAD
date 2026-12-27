@@ -94,7 +94,11 @@ pub(crate) fn bind<E: InteractiveElement>(el: E, input: &Entity<InputState>, kin
 
 pub(super) fn release() {
     REPEAT.take();
-    DRAG.set(None);
+    if DRAG.take().is_some() {
+        if let Some(pos) = POSITION.get() {
+            crate::settings::write("numberPadPosition", &[pos.x.as_f32(), pos.y.as_f32()]);
+        }
+    }
 }
 
 /// Moving between numeric fields keeps the pad open. Walking onto a name leaves it to the system keyboard.
@@ -124,6 +128,11 @@ pub(super) fn keyed(value: &str, unit: &str, at: Point<Pixels>, w: &mut Window, 
     let bare = match unit {
         "in" => 25.4,
         "cm" => 10.,
+        "m" => 1000.,
+        "ft" => 304.8,
+        "µm" => 0.001,
+        "thou" => 0.0254,
+        "rad" => 180. / std::f64::consts::PI,
         _ => 1.,
     };
     TARGET.set(Some(Target { input: input.downgrade(), scratch: Some(input), bare, kind: kind(unit), at }));
@@ -191,7 +200,7 @@ fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut Ap
                 }
                 WALK.set(action.ends_with("tab"));
                 w.dispatch_keystroke(Keystroke::parse(action).unwrap(), cx);
-                w.on_next_frame(|_, _| WALK.set(false));
+                WALK.set(false);
                 SENDING.set(false);
                 w.refresh();
             });
@@ -239,7 +248,7 @@ fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut Ap
                     inside = true;
                     format!("{name}()")
                 }
-                other => other.to_owned(),
+                other => other.strip_prefix('@').unwrap_or(other).to_owned(),
             };
             let cursor = range.start + token.len();
             i.set_selected_range(range, cx);
@@ -276,7 +285,10 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         },
     );
     let at = if target.scratch.is_some() { target.at } else { state.input_bounds().center() };
-    let pos = place(compact::now(), at, POSITION.get());
+    let saved = POSITION
+        .get()
+        .or_else(|| crate::settings::read::<[f32; 2]>("numberPadPosition").map(|[x, y]| point(px(x), px(y))));
+    let pos = place(compact::now(), at, saved);
     let mut display = raw.clone();
     if display.is_char_boundary(caret) {
         display.insert(caret, '│');
@@ -325,7 +337,8 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         });
     let key = |s: &str, id: usize, label: String, width: f32| {
         let target = target.clone();
-        let token = s.to_owned();
+        // Keep parameter names such as C and fx distinct from pad commands.
+        let token = if id >= 100 { format!("@{s}") } else { s.to_owned() };
         let selected = matches!((PAGE.get(), s), (0, "123") | (1, "fx") | (2, "𝑥"));
         let fill = if s == "✓" {
             t.accent
@@ -428,12 +441,16 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         }
         if PAGE.get() == 0 {
             let units: &[&str] = match target.kind {
-                Kind::Length => &["mm", "cm", "in", "m", "ft", "thou"],
+                Kind::Length => &["mm", "cm", "in", "m", "ft", "thou", "µm"],
                 Kind::Angle => &["deg", "rad"],
                 Kind::Count => &[],
             };
-            body =
-                body.child(line().children(units.iter().enumerate().map(|(i, k)| key(k, 30 + i, k.to_string(), 44.))));
+            for (row, group) in units.chunks(6).enumerate() {
+                body = body.child(
+                    line()
+                        .children(group.iter().enumerate().map(|(i, k)| key(k, 30 + row * 6 + i, k.to_string(), 44.))),
+                );
+            }
         }
     }
     pad = pad.child(body);
@@ -468,7 +485,7 @@ pub(super) fn moved(ev: &MouseMoveEvent, w: &mut Window) {
 
 pub(super) fn kind(unit: &str) -> Kind {
     match unit {
-        "mm" | "in" | "cm" => Kind::Length,
+        "mm" | "in" | "cm" | "m" | "ft" | "µm" | "thou" => Kind::Length,
         "°" | "deg" | "rad" => Kind::Angle,
         _ => Kind::Count,
     }

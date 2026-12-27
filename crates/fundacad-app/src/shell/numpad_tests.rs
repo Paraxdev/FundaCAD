@@ -47,6 +47,7 @@ fn functions_leave_the_caret_inside_and_step_keys_evaluate_the_result() {
         enter(&["⌫"], "5.8");
         enter(&["±", "±"], "5.8");
         enter(&["C", "1", "≤", "2"], "1<=2");
+        enter(&["C", "@C", "+", "@fx"], "C+fx");
         close();
         set_mode(0, cx);
         assert!(!virtual_keyboard_held());

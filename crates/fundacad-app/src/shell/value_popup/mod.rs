@@ -312,6 +312,9 @@ impl ValuePopup {
                 let inputs = self.inputs();
                 let next = walk(inputs.len(), self.focused(window, cx), m.shift)?;
                 focus(inputs[next], window, cx);
+                if let Some(f) = self.fields.iter().filter(|f| f.input.is_some()).nth(next).filter(|f| f.numeric) {
+                    super::numpad::walked(inputs[next], super::numpad::kind(&f.unit), window, cx);
+                }
                 Some(Act::Walked)
             }
             "enter" if !m.shift => Some(Act::Commit),
@@ -535,9 +538,6 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
     let value = match &f.input {
         Some(input) => {
             let on = input.focus_handle(cx).is_focused(window);
-            if f.numeric {
-                super::numpad::walked(input, super::numpad::kind(&f.unit), window, cx);
-            }
             let chars = input.read(cx).value().chars().count();
             div()
                 .w(px(input_w(chars).max(least)))
