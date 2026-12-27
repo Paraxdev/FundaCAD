@@ -421,6 +421,7 @@ impl ValuePopup {
         // `.dim-input`: one glass chip holding the flat fields, the options and the two ends.
         let row = div()
             .id(ElementId::Name(format!("value-popup:{}", self.id).into()))
+            .debug_selector(|| "value-popup".into())
             .flex()
             .items_center()
             .gap(px(S_0))

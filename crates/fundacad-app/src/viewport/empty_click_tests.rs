@@ -83,8 +83,29 @@ fn confirms(app: &mut TestAppContext, ty: &'static str) {
     cx.run_until_parked();
     assert_eq!(cx.update(|_, cx| v.read(cx).said.clone()), kept, "it holds while the tool runs");
 
-    click(cx, off);
-    assert!(cx.update(|_, cx| v.read(cx).running().is_none()));
+    // The preview brings up floating controls that may cover the original empty spot.
+    if let Some(grip) = cx.debug_bounds("tool-popup-grip") {
+        click(cx, grip.center());
+        assert!(cx.update(|_, cx| v.read(cx).running().is_some()));
+    }
+    let panels = ["tool-settings", "value-popup", "number-pad"]
+        .into_iter()
+        .filter_map(|id| cx.debug_bounds(id))
+        .collect::<Vec<_>>();
+    let blank = cx.update(|_, cx| {
+        let v = v.read(cx);
+        let b = v.win.bounds;
+        (40..160)
+            .flat_map(|j| (40..160).map(move |i| (i, j)))
+            .map(|(i, j)| b.origin + point(b.size.width * (i as f32 / 200.), b.size.height * (j as f32 / 200.)))
+            .find(|at| {
+                !panels.iter().any(|b| b.dilate(px(8.)).contains(at))
+                    && v.picks_ranked(*at, v.edge_reach()) == (None, None)
+            })
+            .expect("an exposed point off the model")
+    });
+    click(cx, blank);
+    assert!(cx.update(|_, cx| v.read(cx).running().is_none()), "{ty} did not confirm at {blank:?}");
     assert_eq!(edges(&v, cx, ty), [1]);
     assert_eq!(cx.update(|_, cx| v.read(cx).said.clone()), None);
     cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
