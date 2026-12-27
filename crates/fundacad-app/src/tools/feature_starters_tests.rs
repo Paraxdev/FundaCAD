@@ -68,6 +68,26 @@ fn a_box_starts_whole_with_its_id_first() {
 }
 
 #[test]
+fn planar_patch_starts_and_reopens_with_one_editable_edge_list() {
+    let d = doc(json!({}));
+    let (_, empty) = run("fill-surface", &d, vec![]).unwrap();
+    assert_eq!(empty.arm(), Some(build::EDGES));
+    let picks = vec![edge("b1", 1, [1., 0., 0.]), face("b2", 2, [0.; 3]), edge("b1", 3, [-1., 0., 0.])];
+    let (_, start) = run("fill-surface", &d, picks).unwrap();
+    assert_eq!(start.feature["type"], "fillSurface");
+    assert_eq!(start.feature["edges"].as_array().unwrap().len(), 2);
+    let prompt = build::pick_prompt(&start.feature, &build::EDGES).unwrap();
+    assert!(prompt.contains('2'), "{prompt}");
+    assert_eq!(build::reopen(&start.feature), Some(("tool.fillSurface", vec![build::EDGES], Some(build::EDGES))));
+    let mut held = d;
+    insert(&mut held, start.feature).unwrap();
+    assert!(build::fits(&held, "f1", "edges", &edge("b1", 7, [0.; 3])).is_ok());
+    assert!(build::fits(&held, "f1", "edges", &edge("b2", 7, [0.; 3])).is_err());
+    let mixed = vec![edge("b1", 1, [0.; 3]), edge("b2", 2, [1.; 3])];
+    assert!(run("fill-surface", &held, mixed).is_err());
+}
+
+#[test]
 fn fillet_takes_the_selected_edges_or_picks_them() {
     let d = doc(json!({}));
     let (_, s) = run("fillet", &d, vec![]).unwrap();

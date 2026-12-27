@@ -114,8 +114,16 @@ pub const MODEL: &[Group] = &[
             Item::Gap,
             one("shell", "tool.shell", "shell"),
             one("draft", "tool.draft", "draft"),
-            one("offset-face", "tool.offsetFace", "offsetFace"),
-            one("thicken", "tool.thicken", "thicken"),
+            Item::Family {
+                id: "surfaces",
+                label: "tool.family.surfaces",
+                glyph: "fillSurface",
+                children: &[
+                    tool("offset-face", "tool.offsetFace", "offsetFace"),
+                    tool("fill-surface", "tool.fillSurface", "fillSurface"),
+                    tool("thicken", "tool.thicken", "thicken"),
+                ],
+            },
             Item::Gap,
             one("hole", "tool.hole", "hole"),
             one("thread", "tool.thread", "thread"),

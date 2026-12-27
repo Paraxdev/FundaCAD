@@ -237,7 +237,8 @@ mod model {
         assert_eq!(on_rail.len(), n, "no tool twice");
         want.sort();
         assert_eq!(on_rail, want);
-        for id in ["fam:primitive", "fam:plane", "fam:axis", "fam:pattern", "fam:analyze", "fam:light"] {
+        for id in ["fam:primitive", "fam:plane", "fam:axis", "fam:surfaces", "fam:pattern", "fam:analyze", "fam:light"]
+        {
             assert_eq!(find(&model_rail(&none), id).map(|f| f.style), Some(Style::Variants), "{id}");
         }
     }
@@ -293,7 +294,7 @@ mod model {
     #[test]
     fn the_selection_offers_follow_its_winning_kind() {
         let edges = Counts { edge: 2, face: 1, ..Default::default() };
-        assert_eq!(offers(edges), vec!["fillet", "chamfer"]);
+        assert_eq!(offers(edges), vec!["fillet", "chamfer", "fill-surface"]);
         let bodies = Counts { body: 2, ..Default::default() };
         let o = offers(bodies);
         assert_eq!(&o[..2], &["fillet", "chamfer"]);
