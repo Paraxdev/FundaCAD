@@ -12,6 +12,7 @@ pub mod ifc;
 pub mod mesh;
 pub mod off;
 pub mod packed;
+mod planar_solid;
 pub mod ply;
 pub mod rhino;
 pub mod scan;
@@ -436,6 +437,8 @@ pub fn import_geometry_in(
             }
             if fmt == "obj" {
                 outward(mesh::read_obj(p)?)
+            } else if fmt == "stl" {
+                outward(mesh::import_stl(p)?)
             } else if peek.is_some() {
                 let (pos, idx) = mesh::read_triangles(p, &fmt)?;
                 let ntri = (idx.len() / 3) as u64;
@@ -450,8 +453,7 @@ pub fn import_geometry_in(
                     }
                 }
             } else {
-                let shape = if fmt == "stl" { mesh::read_stl(p)? } else { mesh::read_3mf(p)? };
-                outward(Imported { shape, fields: Map::new() })
+                outward(Imported { shape: mesh::read_3mf(p)?, fields: Map::new() })
             }
         }
         "glb" => {

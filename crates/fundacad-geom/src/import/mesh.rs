@@ -603,11 +603,34 @@ pub fn object_shapes(objs: &[MeshObject]) -> Result<Vec<Shape>, String> {
     Ok(shapes)
 }
 
+fn stl_body(data: &[u8], pos: &[f64], idx: &[u32]) -> Result<Shape, String> {
+    facet_gate(stl_distinct_normals(data))?;
+    finish_mesh(vec![occ::sew_triangles(pos, idx).map_err(occt)?])
+}
+
 pub fn read_stl(path: &Path) -> Result<Shape, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    facet_gate(stl_distinct_normals(&data))?;
     let (pos, idx) = stl_triangles(&data)?;
-    finish_mesh(vec![occ::sew_triangles(&pos, &idx).map_err(occt)?])
+    stl_body(&data, &pos, &idx)
+}
+
+// The header can start with "solid" even in a binary STL. Route by the actual triangle count.
+pub(super) fn import_stl(path: &Path) -> Result<super::Imported, String> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    let (pos, idx) = stl_triangles(&data)?;
+    if (idx.len() / 3) as u64 > MAX_IMPORT_TRIANGLES {
+        drop(data);
+        return dense_part(&pos, &idx);
+    }
+    Ok(super::Imported { shape: stl_body(&data, &pos, &idx)?, fields: serde_json::Map::new() })
+}
+
+fn dense_part(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
+    super::scan::admit((idx.len() / 3) as u64)?;
+    if let Some(shape) = super::planar_solid::solid(pos, idx) {
+        return Ok(super::Imported { shape, fields: serde_json::Map::new() });
+    }
+    super::scan::scan_imported(pos, idx)
 }
 
 pub fn read_3mf(path: &Path) -> Result<Shape, String> {
@@ -618,9 +641,12 @@ pub fn read_3mf(path: &Path) -> Result<Shape, String> {
     finish_mesh(shapes)
 }
 
-/// An editable OBJ, or a scan past the editable limit.
+/// An editable OBJ when possible, otherwise a reference scan for dense meshes.
 pub fn read_obj(path: &Path) -> Result<super::Imported, String> {
     let (pos, idx) = read_triangles(path, "obj")?;
+    if (idx.len() / 3) as u64 > MAX_IMPORT_TRIANGLES {
+        return dense_part(&pos, &idx);
+    }
     sew_or_scan(&pos, &idx)
 }
 
