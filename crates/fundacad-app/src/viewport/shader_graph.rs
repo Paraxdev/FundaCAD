@@ -210,7 +210,7 @@ const WAVE: &[(&str, Param)] = &[
     ("distortion", Param::Float { lo: 0.0, hi: 10.0, default: 0.0 }),
 ];
 pub const PICTURE_USES: [&str; 3] = ["asColor", "asData", "asNormal"];
-pub const PROJECTIONS: [&str; 4] = ["box", "flat", "cylinder", "sphere"];
+pub const PROJECTIONS: [&str; 6] = ["box", "flat", "cylinder", "sphere", "decalPlus", "decalMinus"];
 /// The way a flat picture is thrown, or the line a cylinder and a sphere turn around.
 pub const AXES: [&str; 3] = ["alongZ", "alongX", "alongY"];
 pub const REPEATS: [&str; 3] = ["tile", "mirror", "once"];
@@ -860,6 +860,7 @@ impl Node {
             }
             ("tiles", "height") => self.choice("shape") == "herringbone",
             ("fade", "axis") => self.choice("way") != "ball",
+            ("picture", "repeat") => !matches!(self.choice("projection"), "decalPlus" | "decalMinus"),
             ("picture", "axis") => self.choice("projection") != "box",
             ("picture", "blend") => matches!(self.choice("projection"), "box" | "cylinder"),
             ("picture", "strength") => self.choice("use") == "asNormal",

@@ -171,9 +171,18 @@ pub fn take_pictures(program: &mut [[f32; 4]]) -> Vec<u32> {
 fn picture_settings(n: &Node, bends: bool) -> f32 {
     let at = |key: &str, options: &[&str]| options.iter().position(|o| *o == n.choice(key)).unwrap_or(0);
     let axis = [2, 0, 1][at("axis", &AXES)];
-    let bits = at("projection", &PROJECTIONS)
+    // A decal uses the flat projection and a single copy. Bits 9 and 10 pick its facing side.
+    let side = match n.choice("projection") {
+        "decalPlus" => 1,
+        "decalMinus" => 2,
+        _ => 0,
+    };
+    let (projection, repeat) =
+        if side == 0 { (at("projection", &PROJECTIONS), at("repeat", &REPEATS)) } else { (1, 2) };
+    let bits = projection
         | axis << 2
-        | at("repeat", &REPEATS) << 4
+        | repeat << 4
+        | side << 9
         | usize::from(n.choice("pixels") == "sharp") << 6
         | usize::from(n.choice("use") != "asColor") << 7
         | usize::from(bends) << 8;

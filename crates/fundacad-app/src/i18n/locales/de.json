@@ -2515,6 +2515,8 @@
   "shader.op.asData": "Daten",
   "shader.op.asNormal": "Normalen-Map",
   "shader.op.box": "Quader",
+  "shader.op.decalPlus": "Aufkleber (+)",
+  "shader.op.decalMinus": "Aufkleber (−)",
   "shader.op.flat": "Flach",
   "shader.op.cylinder": "Zylinder",
   "shader.op.sphere": "Kugel",

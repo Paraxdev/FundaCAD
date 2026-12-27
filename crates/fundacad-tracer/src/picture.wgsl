@@ -149,7 +149,13 @@ fn g_picture(p0: vec3f, n: vec3f, k: vec4f, id: i32, s: vec4f, center: vec3f, ha
   let p = p0 - center;
   // How squarely the surface faces each side, cut off past the blend. A cylinder has its wall and its ends.
   let a = g_unit(axis);
-  let cap = abs(dot(n, a));
+  let side = (bits >> 9u) & 3u;
+  let facing = dot(n, a);
+  if (!g_flat && side != 0u && select(facing, -facing, side == 2u) <= 0.0001) {
+    if (bends) { return vec4f(g_unturned(n), 1.0); }
+    return vec4f(0.0);
+  }
+  let cap = abs(facing);
   var w = abs(n);
   if (way == 2u) {
     w = vec3f(sqrt(max(1.0 - cap * cap, 0.0)), cap, 0.0);
@@ -181,6 +187,7 @@ fn g_picture(p0: vec3f, n: vec3f, k: vec4f, id: i32, s: vec4f, center: vec3f, ha
     let q = f.at - k.zw;
     let uv = vec2f(dot(q, turn) / width + 0.5, 0.5 - (q.y * turn.x - q.x * turn.y) / tall);
     if (pic.levels == 0) {
+      if (side != 0u && any(abs(uv - vec2f(0.5)) > vec2f(0.5))) { continue; }
       let c = vec2i(floor(uv * 8.0));
       sum += part * vec4f(vec3f(select(0.18, 0.42, ((c.x + c.y) & 1) == 0)), 1.0);
       continue;

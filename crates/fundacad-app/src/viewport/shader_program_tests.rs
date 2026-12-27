@@ -389,6 +389,26 @@ fn a_picture_carries_its_place_and_its_settings() {
 }
 
 #[test]
+fn decals_keep_the_picture_transform_and_override_tiling_only_while_active() {
+    for (projection, settings) in [
+        ("flat", 1 | (1 << 2) | (1 << 4)),
+        ("decalPlus", 1 | (1 << 2) | (2 << 4) | (1 << 9)),
+        ("decalMinus", 1 | (1 << 2) | (2 << 4) | (2 << 9)),
+    ] {
+        let p = pictured(
+            json!({"projection":projection, "axis":"alongY", "repeat":"mirror", "width":37, "turn":0.4,
+                   "offsetX":-2, "offsetY":9}),
+            json!({"baseColor":"p"}),
+        );
+        let (head, place) = op(&p, 14);
+        assert_eq!(place, [37., 0.4, -2., 9.]);
+        let packed = (0..p.ops()).find(|&i| p.0[1 + 2 * i][1] == head[2]).unwrap();
+        assert_eq!(p.0[2 + 2 * packed][0], settings as f32);
+        assert_eq!(op(&p, 20).1[1], 2., "transparent pixels keep the underlying color");
+    }
+}
+
+#[test]
 fn only_a_picture_straight_into_the_color_lets_it_through() {
     assert_eq!(op(&pictured(json!({}), json!({"baseColor": "p"})), 20).1[1], 2.0);
     assert_eq!(op(&pictured(json!({}), json!({"baseColor": "p:alpha"})), 20).1[1], 0.0);

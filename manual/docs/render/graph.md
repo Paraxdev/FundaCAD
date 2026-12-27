@@ -78,6 +78,10 @@ Box puts the picture on from six sides and Edge blend softens where they meet. F
 
 Set Use as to Data for a roughness map, and to Normal map for a normal map, which adds a Normal output. For relief from a height map, wire Value into Bump.
 
+For a label on one side, set Projection to **Decal (+)** or **Decal (−)** and choose the axis. For example, on a box with a horizontal lid choose Z and the positive side for the top, or the negative side for the bottom. Only surfaces facing that direction receive the image. This applies to every body using the material.
+
+A decal appears once. Use Width, rotation and the two offsets to place it. Connect the picture directly to Color to let the material show through transparent pixels. Changing back to Flat restores your previous Repeat setting.
+
 The picture is kept inside the .funda file and in an exported material library. If a File row says the file is missing, choose it again.
 
 ## Move and bend a pattern

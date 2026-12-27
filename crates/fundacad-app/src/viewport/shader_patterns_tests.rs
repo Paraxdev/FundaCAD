@@ -300,3 +300,24 @@ fn every_setting_to_its_ends_gives_a_number() {
         assert!(c.iter().all(|c| c.is_finite() && c.min_element() >= 0.0 && c.max_element() <= 1.0), "case {i}: {c:?}");
     }
 }
+
+#[test]
+fn decals_face_one_direction_and_do_not_repeat_past_the_picture() {
+    let projections = ["decalPlus", "decalMinus", "flat"];
+    let programs = projections.map(|projection| {
+        one("picture", json!({"projection":projection,"axis":"alongX","width":12,"offsetX":1.5,"turn":0.35}), "")
+    });
+    let mid = (LO + HI) * 0.5;
+    let n = vec3(0.8, 0.6, 0.);
+    let samples = [
+        (mid + Vec3::X * 20., n, 0.01),
+        (mid - Vec3::X * 20., -n, 0.01),
+        (mid, Vec3::Y, 0.01),
+        (mid + Vec3::Y * 15., n, 0.01),
+    ];
+    let Some(rows) = colors(&programs, &samples) else { return };
+    assert_eq!(
+        rows.iter().map(|row| row.iter().map(|c| c.length() > 0.01).collect::<Vec<_>>()).collect::<Vec<_>>(),
+        [[true, false, false, false], [false, true, false, false], [true, true, true, true]]
+    );
+}

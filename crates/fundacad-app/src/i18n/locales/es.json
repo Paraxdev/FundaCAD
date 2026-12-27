@@ -2515,6 +2515,8 @@
   "shader.op.asData": "Datos",
   "shader.op.asNormal": "Mapa de normales",
   "shader.op.box": "Caja",
+  "shader.op.decalPlus": "Calcomanía (+)",
+  "shader.op.decalMinus": "Calcomanía (−)",
   "shader.op.flat": "Plana",
   "shader.op.cylinder": "Cilindro",
   "shader.op.sphere": "Esfera",

@@ -2515,6 +2515,8 @@
   "shader.op.asData": "データ",
   "shader.op.asNormal": "法線マップ",
   "shader.op.box": "ボックス",
+  "shader.op.decalPlus": "デカール (+)",
+  "shader.op.decalMinus": "デカール (−)",
   "shader.op.flat": "平面",
   "shader.op.cylinder": "円柱",
   "shader.op.sphere": "球",
