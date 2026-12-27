@@ -21,7 +21,7 @@ fn graph_mat(m: ptr<function, Mat>, albedo: vec3f) {
   (*m).coat.x = graph_or(8u, (*m).coat.x);
 }
 // The light a point of an emitter sends along `v`. Its place in the light table goes by the material's mean.
-fn graph_light(m: Mat, it: Inst, q: vec3f, n: vec3f, v: vec3f) -> vec3f {
+fn graph_light(m: Mat, it: Inst, q: vec3f, n: vec3f, v: vec3f, ib: u32, bary: vec2f) -> vec3f {
   if (m.film.w < 0.5) { return m.emission.rgb; }
   g_base = bitcast<u32>(m.graph.x);
   g_driven = 0u;
@@ -30,5 +30,5 @@ fn graph_light(m: Mat, it: Inst, q: vec3f, n: vec3f, v: vec3f) -> vec3f {
   let qv = normalize(vec3f(dot(it.w2o0.xyz, v), dot(it.w2o1.xyz, v), dot(it.w2o2.xyz, v)));
   if (G_EDGES && m.graph.z + m.graph.w > 0.0) { graph_wear(p, qn, u32(m.graph.y) - 1u, m.graph.zw); }
   let o = graph_run(p, qn, qv);
-  return graph_glow(mix(m.base.rgb, o.base.rgb, o.base.w), m.emission.rgb);
+  return graph_glow(mix(tri_albedo(m, it, ib, bary), o.base.rgb, o.base.w), m.emission.rgb);
 }

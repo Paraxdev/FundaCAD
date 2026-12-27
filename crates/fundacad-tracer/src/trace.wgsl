@@ -303,6 +303,14 @@ fn sample_env() -> vec3f {
   return env_dir(vec2f((f32(col) + rnd()) / f32(w), (f32(row) + rnd()) / f32(h)));
 }
 fn vcol(i: u32) -> vec3f { return unpack4x8unorm(cols[i]).rgb; }
+// Use the same linear paint at ray hits and at points sampled on a lamp.
+fn tri_albedo(m: Mat, it: Inst, ib: u32, bary: vec2f) -> vec3f {
+  if ((bitcast<u32>(m.emission.w) & VERTEX_COLORS) == 0u) { return m.base.rgb; }
+  let w0 = 1.0 - bary.x - bary.y;
+  let paint = w0 * vcol(it.base.x + idx[ib]) + bary.x * vcol(it.base.x + idx[ib + 1u])
+    + bary.y * vcol(it.base.x + idx[ib + 2u]);
+  return m.base.rgb * paint;
+}
 struct Surf { p: vec3f, ng: vec3f, ns: vec3f, front: bool }
 // The hit's point and its geometric and shading normals, both turned to face against d.
 fn surf(h: Hit, o: vec3f, d: vec3f) -> Surf {
@@ -862,7 +870,8 @@ fn sample_emitter(p: vec3f) -> LightSample {
   let e2 = o2w(it, pos[it.base.x + idx[ib + 2u]].xyz) - a;
   let su = sqrt(rnd());
   let v = rnd() * su;
-  let q = a + e1 * (1.0 - su) + e2 * v;
+  let bary = vec2f(1.0 - su, v);
+  let q = a + e1 * bary.x + e2 * bary.y;
   let dv = q - p;
   let t = length(dv);
   let l = dv / max(t, 1e-20);
@@ -871,7 +880,8 @@ fn sample_emitter(p: vec3f) -> LightSample {
   let pdf = em_pdf(m.emission.rgb, t, abs(dot(n, l)) / max(length(n), 1e-20));
   if (t <= 0.0 || !(pdf > 0.0) || pdf > 1e30) { return LightSample(l, 1.0, vec3f(0.0), 0.0); }
   let nq = n / max(length(n), 1e-20);
-  return LightSample(l, pdf, graph_light(m, it, q, select(nq, -nq, dot(nq, l) > 0.0), -l) / pdf, t * (1.0 - 1e-3));
+  let glow = graph_light(m, it, q, select(nq, -nq, dot(nq, l) > 0.0), -l, ib, bary);
+  return LightSample(l, pdf, glow / pdf, t * (1.0 - 1e-3));
 }
 // The part of the last sample_lights' e from the discs and the lamps, the lights the photon pass covers.
 var<private> lit_photon: vec3f;
@@ -1165,8 +1175,6 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     }
     let tri = h.prim;
     let ib = it.base.y + tri * 3u;
-    let i0 = it.base.x + idx[ib]; let i1 = it.base.x + idx[ib + 1u]; let i2 = it.base.x + idx[ib + 2u];
-    let w0 = 1.0 - h.bary.x - h.bary.y;
     let sf = surf(h, o, d);
     var ng = sf.ng;
     var ns = sf.ns;
@@ -1177,10 +1185,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     // The light table holds the mean glow, so the weights go by it and not by what a graph gives this point.
     let mean_glow = m.emission.rgb;
     let flags = bitcast<u32>(m.emission.w);
-    var albedo = m.base.rgb;
-    if ((flags & VERTEX_COLORS) != 0u) {
-      albedo *= w0 * vcol(i0) + h.bary.x * vcol(i1) + h.bary.y * vcol(i2);
-    }
+    var albedo = tri_albedo(m, it, ib, h.bary);
     var metal = m.pbr.x;
     var roughness = m.pbr.y;
     graph_went(h.t);

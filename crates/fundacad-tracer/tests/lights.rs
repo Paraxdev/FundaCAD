@@ -400,6 +400,15 @@ fn on_lamp(i: usize) -> bool {
 }
 
 fn lamp_scene(t: &mut Tracer, bodies: Vec<fundacad_tracer::BodyDesc>, spp: u32) -> Vec<[f32; 3]> {
+    painted_lamp_scene(t, bodies, spp, None)
+}
+
+fn painted_lamp_scene(
+    t: &mut Tracer,
+    bodies: Vec<fundacad_tracer::BodyDesc>,
+    spp: u32,
+    paint: Option<[f32; 3]>,
+) -> Vec<[f32; 3]> {
     t.resize(64, 48);
     t.set_camera(fundacad_tracer::Camera {
         eye: LAMP_EYE,
@@ -410,7 +419,14 @@ fn lamp_scene(t: &mut Tracer, bodies: Vec<fundacad_tracer::BodyDesc>, spp: u32) 
     });
     t.set_look(Look { sky_top: [0.02; 3], sky_bottom: [0.02; 3], ..Look::default() });
     for key in t.set_bodies(bodies) {
-        t.add_mesh(&key, if key.starts_with("floor") { floor(20.0) } else { sphere(0.4, 24, 12) });
+        let mesh = if key.starts_with("floor") {
+            floor(20.0)
+        } else {
+            let mut ball = sphere(0.4, 24, 12);
+            ball.colors = paint.map(|color| vec![color; ball.positions.len()]);
+            ball
+        };
+        t.add_mesh(&key, mesh);
     }
     t.apply();
     t.set_cap(spp);
@@ -447,6 +463,31 @@ fn emitter_nee_bsdf_and_mis_agree() {
 /// A program with one step ahead of the Material node's input `slot`, held to 0 to 1 and then times `times`.
 fn driving(step: [[f32; 4]; 2], slot: f32, times: f32) -> Vec<[f32; 4]> {
     vec![[2.0, 0.0, 0.0, 0.0], step[0], step[1], [25.0, 11.0, 0.0, 0.0], [slot, 0.0, 1.0, times], [1.0; 4]]
+}
+
+/// Only light samples can find this lamp. Measure the plate separately so the
+/// red ball itself cannot hide a white reflection.
+#[test]
+fn a_painted_lamp_casts_its_color_when_a_graph_sets_the_strength() {
+    let Some(mut t) = tracer() else { return };
+    t.set_estimator(Estimator::Nee);
+    let lamp = PageMaterial {
+        color: Some([1.0; 3]),
+        vertex_colors: true,
+        graph: driving([[1.0, 0.0, 0.0, 0.0], [1.0; 4]], 7.0, 3.0),
+        emissive_intensity: Some(3.0),
+        ..glowing([1.0; 3])
+    };
+    let hdr = painted_lamp_scene(&mut t, lamp_bodies(lamp, LAMP_AT, 1.0), 256, Some([1.0, 0.0, 0.0]));
+    let mut plate = [0.0; 3];
+    for (i, pixel) in hdr.iter().enumerate() {
+        if !on_lamp(i) {
+            for c in 0..3 {
+                plate[c] += pixel[c] / hdr.len() as f32;
+            }
+        }
+    }
+    assert!(plate[0] > 0.03 && plate[0] > 2.0 * plate[1].max(plate[2]), "plate {plate:?}");
 }
 
 /// A glow a graph varies over the lamp lights the same whether light samples or bounce rays find it, and a graph that

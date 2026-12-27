@@ -231,13 +231,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
       return;
     }
     if ((flags & SOLID) != 0u) { bent = true; }
-    var albedo = m.base.rgb;
-    if ((flags & VERTEX_COLORS) != 0u) {
-      let ib = it.base.y + h.prim * 3u;
-      let w0 = 1.0 - h.bary.x - h.bary.y;
-      albedo *= w0 * vcol(it.base.x + idx[ib]) + h.bary.x * vcol(it.base.x + idx[ib + 1u])
-        + h.bary.y * vcol(it.base.x + idx[ib + 2u]);
-    }
+    let albedo = tri_albedo(m, it, it.base.y + h.prim * 3u, h.bary);
     let v = -d;
     let nv = max(dot(ns, v), 1e-4);
     let alpha = max(m.pbr.y * m.pbr.y, 1e-4);
