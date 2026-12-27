@@ -5,7 +5,7 @@ Use **Emboss** under **Modify** to raise a sketch from a face or cut it into the
 ## Place a mark
 
 1. Draw two circles with the same center, one inside the other. Finish the sketch. You can also use closed outlines from an [imported SVG](../files/import.md).
-2. Choose **Modify** then **Emboss**. Pick the outline for the whole sketch or click inside the ring for that area alone. To use several areas from one sketch, select them before starting Emboss.
+2. Choose **Modify** then **Emboss**. Click inside the ring for that area alone. To use the whole sketch, select it in Items or pick its outline from the outside. To use several areas from one sketch, select them before starting Emboss.
 3. Pick a point on a flat, cylindrical or conical face. This centers the selected outlines on that point.
 4. Drag the arrow or enter a positive depth. Turn on **Engrave** to cut into the face. The arrow now points inward.
 5. Press Enter to apply or Esc to cancel.

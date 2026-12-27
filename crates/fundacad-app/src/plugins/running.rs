@@ -779,7 +779,7 @@ fn start_tool(r: &Running, ty: &str, cx: &mut App) {
     if super::manifest::same_id(&r.id, "FundaCAD.Screws") && ty == crate::tools::thread::standard::COMMAND {
         let Some(v) = viewport(cx) else { return };
         if v.read(cx).doc().is_some() && v.read(cx).body_count() == 0 {
-            return crate::overlay::toast(cx, crate::overlay::Toast::info(r.strings.t("thread.needsBody").to_owned()));
+            return crate::overlay::toast(cx, crate::overlay::Toast::info(r.text("thread.needsBody")));
         }
         return crate::shell::start_tool(&v, &crate::tools::thread::standard::TOOL, cx);
     }
