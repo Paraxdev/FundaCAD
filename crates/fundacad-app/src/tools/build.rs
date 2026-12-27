@@ -11,13 +11,14 @@ use super::{entries, feature, Doc, Start, Target};
 use crate::i18n::t;
 use crate::selection::{Pick, PickKind, Selection};
 
+pub const EDGES: Target = Target { field: "edges", kind: PickKind::Edge, many: true };
 const REGIONS: Target = Target { field: "regions", kind: PickKind::Area, many: true };
 /// A datum plane's plane, which a click on a face or on a drawn plane fills.
 pub const PLANE: Target = Target { field: "plane", kind: PickKind::Face, many: false };
 pub const UP_TO: Target = Target { field: "upTo", kind: PickKind::Face, many: false };
 
 /// The features that make no solid of their own.
-const NO_SOLID: &[&str] = &["sketch", "datumPlane", "datumAxis", "datumPoint", "parameter", "group"];
+const NO_SOLID: &[&str] = &["sketch", "datumPlane", "datumAxis", "datumPoint", "parameter", "group", "fillSurface"];
 
 /// "new" while nothing before the marker makes a solid, else "join", as FundaCAD 1's plannedOperation with no body.
 pub fn operation(doc: &Doc) -> &'static str {
@@ -264,9 +265,17 @@ pub fn sweep(doc: &Doc, s: &Selection) -> Result<Start, String> {
     Ok(Start { feature: f, need: vec![PROFILE, PATH] })
 }
 
-/// FC1's prompts for the sweep's two picks.
+/// Guidance for the target currently being picked.
 pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
     match (f.get("type").and_then(Value::as_str), arm.field) {
+        (Some("fillSurface"), "edges") => {
+            let n = match &f["edges"] {
+                Value::Array(edges) => edges.len(),
+                Value::Null => 0,
+                _ => 1,
+            };
+            Some(crate::i18n::tr!("tool.fillSurface.pick", n = n))
+        }
         (Some("sweep"), "profile") => Some(t("tool.sweep.pickProfile")),
         (Some("sweep"), "path") => Some(t("tool.sweep.pickPath")),
         (Some("rib"), "sketch") => Some(t("tool.rib.pick")),
@@ -297,6 +306,7 @@ pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> 
     Some(match f.get("type").and_then(Value::as_str)? {
         "extrude" if f.get("distance").is_some_and(Value::is_number) => ("tool.extrude", areas(), None),
         "revolve" => ("tool.revolve", areas(), None),
+        "fillSurface" => ("tool.fillSurface", vec![EDGES], Some(EDGES)),
         "hole" if has("face") && !has("sketch") => ("tool.hole", vec![HOLE_FACE, HOLE_POINTS], Some(HOLE_POINTS)),
         "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
         _ => return None,
@@ -422,9 +432,16 @@ fn plane_placed(doc: &mut Doc, id: &str, value: Value) -> Value {
     }
 }
 
-/// Why `pick` cannot go in `field` before anything is written: a revolve axis edge must be straight.
+/// Check the candidate against the feature and its other picks before writing the field.
 pub fn fits(doc: &Doc, id: &str, field: &str, pick: &Pick) -> Result<(), String> {
     match (ty(doc, id), field) {
+        ("fillSurface", "edges") => {
+            let held = entries(doc, id, field);
+            if held.iter().filter_map(|e| e.get("body")?.as_str()).any(|body| Some(body) != pick.body()) {
+                return Err(t("tool.fillSurface.oneBody"));
+            }
+            Ok(())
+        }
         ("revolve", "axisEdge") if edge_axis(pick).is_none() => Err(t(STRAIGHT)),
         ("sweep", "path") => match pick {
             Pick::Sketch { feature: k } if feature(doc, id).and_then(|f| f.get("profile")) == Some(&json!(k)) => {

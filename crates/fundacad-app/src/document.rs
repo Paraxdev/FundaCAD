@@ -190,6 +190,7 @@ pub(crate) fn built_in(f: &Map<String, Value>) -> Option<(&'static str, &'static
         "torus" => ("torus", "Torus"),
         "shell" => ("shell", "Shell"),
         "offsetFace" => ("offsetFace", "Offset Face"),
+        "fillSurface" => ("fillSurface", "Planar Patch"),
         "thicken" => ("thicken", "Thicken"),
         "draft" => ("draft", "Draft"),
         "hole" => ("hole", "Hole"),

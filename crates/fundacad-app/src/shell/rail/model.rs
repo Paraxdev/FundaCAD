@@ -476,6 +476,7 @@ const CAPS: &[(&str, &[Kind], usize)] = &[
     ("boolean-intersect", &[Kind::Body], 2),
     ("shell", &[Kind::Face], 1),
     ("draft", &[Kind::Face], 1),
+    ("fill-surface", &[Kind::Edge], 1),
     ("offset-face", &[Kind::Face], 1),
     ("hole", &[Kind::Face], 1),
     ("texture", &[Kind::Face, Kind::Body], 1),

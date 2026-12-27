@@ -121,6 +121,13 @@ pub const TOOLS: &[Tool] = &[
     t("simplify-mesh", "tool.simplifyMesh", whole::simplify_mesh),
     t("clean-up", "tool.cleanUp", whole::clean_up),
     t("offset-face", "tool.offsetFace", modify::offset_face),
+    t("fill-surface", "tool.fillSurface", |_, s| {
+        let edges = s.of(PickKind::Edge);
+        if edges.windows(2).any(|pair| pair[0].body() != pair[1].body()) {
+            return Err(i18n::t("tool.fillSurface.oneBody"));
+        }
+        edged(json!({"type": "fillSurface"}), s)
+    }),
     t("thicken", "tool.thicken", modify::thicken),
     t("split", "tool.splitBody", modify::split),
     t("separate", "tool.separate", modify::separate),
@@ -349,7 +356,7 @@ fn datum_plane(s: &Selection, offset: f64, name: &str) -> Result<Start, String> 
 fn edged(mut f: Value, s: &Selection) -> Result<Start, String> {
     let edges = selectors(s, PickKind::Edge);
     f["edges"] = Value::Array(edges);
-    Ok(Start { feature: f, need: vec![Target { field: "edges", kind: PickKind::Edge, many: true }] })
+    Ok(Start { feature: f, need: vec![build::EDGES] })
 }
 
 /// The first body picked is kept, the rest are used, as FundaCAD 1's boolean starters.

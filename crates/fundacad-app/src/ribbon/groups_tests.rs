@@ -22,6 +22,7 @@ fn the_rail_has_seven_categories_after_sketch() {
             "shell",
             "draft",
             "offset-face",
+            "fill-surface",
             "thicken",
             "hole",
             "thread",
