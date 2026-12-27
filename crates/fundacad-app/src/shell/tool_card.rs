@@ -249,7 +249,7 @@ fn begin_with(
     let Some(doc) = v.doc() else { return toast(cx, i18n::t("tool.openDocumentFirst")) };
     let boolean = tool.id.starts_with("boolean-");
     let joins = matches!(tool.id, "joint" | "mechanism");
-    if joins && v.body_count() == 0 {
+    if (joins || tool.id == "emboss") && v.body_count() == 0 {
         return toast(cx, i18n::t("tool.needBody"));
     }
     if (boolean || joins) && v.body_count() < 2 {

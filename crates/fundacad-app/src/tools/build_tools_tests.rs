@@ -495,3 +495,47 @@ fn an_edited_or_first_extrude_keeps_its_operation() {
     let edited = doc(json!({"features": [{"id": "e1", "type": "extrude", "distance": 5, "operation": "join"}]}));
     assert_eq!(SignedOp::for_run(&edited, &edited, "e1"), None);
 }
+
+#[test]
+fn emboss_takes_a_whole_sketch_or_the_selected_areas_and_follows_the_face_pick() {
+    let d = doc(json!({"features": [{"id": "b1", "type": "box"}, rect_sketch("s1", "XZ", false)]}));
+    let sketch = Pick::Sketch { feature: "s1".into() };
+    let (_, whole) = started(tool("emboss").unwrap(), &d, &sel(vec![sketch])).unwrap();
+    assert_eq!(whole.arm().map(|t| t.field), Some("face"));
+    assert_eq!(
+        feat(&whole),
+        json!({"type": "emboss", "sketch": "s1", "operation": "join", "depth": 1,
+        "scale": 1, "angle": 0, "flip": false})
+    );
+
+    let target = face([3.125, -2.25, 4.5]);
+    let first = area("s1", [15.0, 0.0, 7.0]);
+    let (_, picked) = started(tool("emboss").unwrap(), &d, &sel(vec![first.clone(), target.clone()])).unwrap();
+    assert_eq!(picked.arm(), None);
+    assert_eq!(
+        feat(&picked),
+        json!({"type": "emboss", "sketch": "s1", "operation": "join", "depth": 1,
+        "scale": 1, "angle": 0, "flip": false, "regions": [[15.0, 0.0, 7.0]], "point": [3.125, -2.25, 4.5],
+        "face": {"kind": "face", "by": "nearest", "body": "body2", "point": [3.125, -2.25, 4.5]}})
+    );
+
+    let (mut run, mut now, start) = run_of(&d, "emboss", vec![]);
+    assert_eq!(start.arm(), Some(EMBOSS_PROFILE));
+    run.pick(&mut now, crate::tools::entry(&first).unwrap(), None).unwrap();
+    assert_eq!(run.arm.map(|a| a.field), Some("face"));
+    run.pick(&mut now, crate::tools::entry(&target).unwrap(), None).unwrap();
+    after_pick(&mut now, &run.feature, "face", &target);
+    assert_eq!((run.arm, last(&now)), (None, feat(&picked)));
+    assert_eq!(run.finish(&mut now, true).unwrap().unwrap().0, d);
+    assert!(!crate::items::sketch_visible(&now, "s1"));
+    assert_eq!(reopen(&last(&now)), Some(("tool.emboss", start.need, None)));
+    assert!(crate::items::sketch_visible(&d, "s1"));
+}
+
+#[test]
+fn emboss_needs_a_closed_area_and_refuses_an_open_sketch_before_the_face_pick() {
+    let d = doc(json!({"features": [path_sketch("open")]}));
+    for picks in [vec![], vec![Pick::Sketch { feature: "open".into() }]] {
+        assert_eq!(started(tool("emboss").unwrap(), &d, &sel(picks)).unwrap_err(), t("tool.emboss.needProfile"));
+    }
+}

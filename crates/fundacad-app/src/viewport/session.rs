@@ -220,7 +220,7 @@ impl Viewport {
         Ok(())
     }
 
-    /// Opens an extrude, revolve, hole or datum plane step in its own tool again, with its handles and picks.
+    /// Opens an extrude, revolve, hole, emboss or datum plane step in its own tool again, with its handles and picks.
     pub fn open_tool_step(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let Some(doc) = self.doc().filter(|d| super::canvas_open::openable(d, id)) else { return false };
         let Some(f) = tools::feature(doc, id) else { return false };
@@ -231,7 +231,7 @@ impl Viewport {
         let held = match f["type"].as_str() {
             Some("extrude") => is("distance"),
             Some("revolve") => is("angle") || is("pitch"),
-            Some("hole") => !driven.is_empty(),
+            Some("hole" | "emboss") => !driven.is_empty(),
             Some("datumPlane") => ["offset", "tiltX", "tiltY", "spin"].iter().all(|k| is(k)),
             _ => false,
         };

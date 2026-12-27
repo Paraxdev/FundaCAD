@@ -195,6 +195,7 @@ pub(crate) fn built_in(f: &Map<String, Value>) -> Option<(&'static str, &'static
         "hole" => ("hole", "Hole"),
         "thread" => ("thread", "Thread"),
         "textOnFace" => ("text", "Text on Face"),
+        "emboss" => ("emboss", "Emboss"),
         "patternRect" => ("patternRect", "Rect Pattern"),
         "patternLinear" => ("patternLinear", "Linear Pattern"),
         "patternCircular" => ("patternCircular", "Circular Pattern"),

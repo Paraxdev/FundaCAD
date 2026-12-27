@@ -642,3 +642,32 @@ fn a_reopened_revolve_of_a_whole_sketch_has_its_handles(app: &mut TestAppContext
     });
     assert!(grabbed);
 }
+
+#[gpui::test]
+fn emboss_picks_a_slanted_profile_then_a_face_and_reopens_as_one_undo_step(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, doc(&[]));
+    let was = features(&v, cx);
+    let (face, _) = spot(&v, cx, top_of("body1"));
+    let area = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(29., -14., 34.5)).unwrap());
+    start(&v, cx, "emboss");
+    let id = running(&v, cx).unwrap().0;
+    click(&v, cx, area);
+    assert_eq!(running(&v, cx), Some((id.clone(), Some("face"))));
+    click(&v, cx, face);
+    assert_eq!(running(&v, cx), Some((id.clone(), None)));
+    chip(&v, cx, "popup-chip-0");
+    chip(&v, cx, "popup-chip-1");
+    keys(&v, cx, "2 enter");
+    let f = step(&v, cx, &id);
+    assert_eq!(running(&v, cx), None);
+    assert_eq!(f["sketch"], "s1");
+    assert_eq!(f["regions"].as_array().map(Vec::len), Some(1));
+    assert_eq!((&f["operation"], &f["flip"], f["depth"].as_f64()), (&json!("cut"), &json!(true), Some(2.0)));
+    assert!(open_step(&v, cx, &id));
+    assert!(!handles(&v, cx).is_empty());
+    keys(&v, cx, "escape");
+    assert_eq!(step(&v, cx, &id), f);
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+}

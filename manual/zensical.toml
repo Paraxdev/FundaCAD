@@ -30,6 +30,7 @@ nav = [
       "model/shell.md",
       "model/offset-face.md",
       "model/draft.md",
+      "model/emboss.md",
       "model/joint.md",
     ] },
     { "Construct" = ["model/construct.md"] },

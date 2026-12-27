@@ -227,3 +227,15 @@ fn text_on_face_types_its_depth_and_switches_to_engrave() {
     assert_eq!(chip_press(ChipSpec::Engrave, &cut), Some(("operation", json!("join"))));
     assert!(value_prompt(&cut, false).unwrap().starts_with("Engrave"));
 }
+
+#[test]
+fn emboss_popup_edits_the_profile_without_letter_or_style_controls() {
+    let (fields, chip) = spec("emboss").unwrap();
+    assert_eq!(fields.iter().map(|f| f.field).collect::<Vec<_>>(), ["depth", "scale", "angle"]);
+    assert_eq!(chip, Some(ChipSpec::Engrave));
+    assert_eq!(super::tools::more_chips("emboss"), &[ChipSpec::Flip]);
+    let f = json!({"type": "emboss", "depth": 2, "operation": "cut", "flip": true});
+    assert_eq!(chip_press(ChipSpec::Engrave, &f), Some(("operation", json!("join"))));
+    assert_eq!(chip_press(ChipSpec::Flip, &f), Some(("flip", json!(false))));
+    assert_eq!(chip_tip(ChipSpec::Flip, "emboss").as_deref(), Some("Mirror the sketch before rotating it"));
+}

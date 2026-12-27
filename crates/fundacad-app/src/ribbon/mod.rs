@@ -120,6 +120,7 @@ pub const MODEL: &[Group] = &[
             one("hole", "tool.hole", "hole"),
             one("thread", "tool.thread", "thread"),
             one("text-on-face", "tool.textOnFace", "text"),
+            one("emboss", "tool.emboss", "emboss"),
             one("texture", "texture.tool.texture", "texture/texture"),
         ],
     },

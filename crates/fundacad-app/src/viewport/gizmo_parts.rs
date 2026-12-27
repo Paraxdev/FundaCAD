@@ -110,7 +110,7 @@ pub fn push_tone(kind: Kind, f: &Value) -> (bool, bool) {
         Kind::Draft => "angle",
         _ => return (false, false),
     };
-    let flip = f.get(key).and_then(Value::as_f64).is_some_and(|v| v < 0.0);
+    let flip = super::engraved(f) || f.get(key).and_then(Value::as_f64).is_some_and(|v| v < 0.0);
     // extrudeTool.ts drawsAsCut: a cut chosen outright is red whichever way it points.
     let chosen = kind == Kind::Extrude && f.get("operation").and_then(Value::as_str) == Some("cut");
     (flip, (flip || chosen) && !matches!(kind, Kind::Split | Kind::Datum))

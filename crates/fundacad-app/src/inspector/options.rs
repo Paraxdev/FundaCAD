@@ -103,6 +103,9 @@ pub const PICKED_POINT: &str = "picked";
 /// An axis that is not one of the choices: a line, a picked edge or a face.
 pub const PLACED_AXIS: &str = "placed";
 
+const RELIEF: ChoiceField =
+    choice("operation", "field.operation", &[("join", "field.option.emboss"), ("cut", "field.option.engrave")], "join");
+
 /// `FEATURE_CHOICE_FIELDS`. No row for a sketch or datum `plane`: it is a placed plane, and three world planes would
 /// silently discard it.
 pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
@@ -138,15 +141,11 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
                 )]
             }
         }
+        "emboss" => const { &[RELIEF] },
         "textOnFace" => {
             const {
                 &[
-                    choice(
-                        "operation",
-                        "field.operation",
-                        &[("join", "field.option.emboss"), ("cut", "field.option.engrave")],
-                        "join",
-                    ),
+                    RELIEF,
                     choice(
                         "align",
                         "field.align",
@@ -309,6 +308,7 @@ pub fn toggle_fields(ty: &str) -> &'static [ToggleField] {
             }
         }
         "thicken" => const { &[toggle("symmetric", "field.symmetric", false)] },
+        "emboss" => const { &[toggle("flip", "shell.section.flip", false)] },
         "rib" => const { &[toggle("flip", "field.flipDirection", false)] },
         "move" | "duplicate" => modify::COPY,
         "fillet" | "chamfer" => const { &[toggle("tangentEdges", "field.includeTangentEdges", true)] },
