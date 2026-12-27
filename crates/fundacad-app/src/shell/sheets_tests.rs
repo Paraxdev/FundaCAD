@@ -231,6 +231,13 @@ fn the_phone_names_the_rail_until_a_canvas_press_and_again_under_the_pen() {
     fit(cx, at, bars(at), 0.);
     let search = |cx: &mut VisualTestContext| cx.debug_bounds("rail:search").unwrap();
     let tile = px(crate::theme::RAIL_TILE);
+    // A build without an engine starts with a notice. Let it expire without a tap on the canvas.
+    if cx.read(crate::overlay::notice).is_some() {
+        assert_eq!(search(cx).size.width, tile, "a startup notice has room beside the icons");
+        cx.executor().advance_clock(Duration::from_secs(10));
+        settle(cx);
+        assert!(cx.read(crate::overlay::notice).is_none());
+    }
     let named = search(cx);
     assert!(named.size.width > tile, "the search name shows before any hover");
     let canvas = point(px(262.), px(416.));
