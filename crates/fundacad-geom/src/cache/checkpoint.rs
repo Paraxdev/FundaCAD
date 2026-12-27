@@ -78,6 +78,9 @@ impl Persist<'_> {
         let Some(chain_key) = self.keys.get(index) else {
             return;
         };
+        if self.watch.cancelled() {
+            return;
+        }
         self.watch.phase(fundacad_protocol::build_phase::SAVING);
         let mut manifest = Vec::new();
         let mut fps = Vec::new();
@@ -92,16 +95,25 @@ impl Persist<'_> {
             })
             .collect();
         // Each blob is synced to disk on its own, so an import of thousands of parts writes them side by side.
+        let token = self.watch.cancel_token();
         let work = crate::par::Shared((self.store, &snap.bodies, &keys));
         let stored = crate::par::map_indexed(snap.bodies.len(), move |i| {
+            if token.as_ref().is_some_and(|t| t.is_cancelled()) {
+                return None;
+            }
             let (store, bodies, keys) = *work.get();
-            store.put_blob(&keys[i], bodies[i].shape()).ok()?;
-            fingerprint(bodies[i].shape())
+            let size = store.put_blob(&keys[i], bodies[i].shape()).ok()?;
+            Some((size, fingerprint(bodies[i].shape())?))
         });
-        for ((b, key), fp) in snap.bodies.iter().zip(keys).zip(stored) {
-            let Some(fp) = fp else {
+        let mut bytes = 0;
+        for ((b, key), stored) in snap.bodies.iter().zip(keys).zip(stored) {
+            let Some((size, fp)) = stored else {
                 return;
             };
+            if self.watch.cancelled() {
+                return;
+            }
+            bytes += size;
             fps.push(fp);
             owners.insert(b.id.clone(), json!(b.owners));
             if let Some(listed) = b.face_owners() {
@@ -131,8 +143,8 @@ impl Persist<'_> {
             "face_owners": face_owners,
             "fps": fps,
         });
-        let record = Checkpoint { feat_index: index, manifest, state, replay_ms: self.acc_ms, bytes: 0, pinned: false };
-        if self.store.save_checkpoint(chain_key, record).is_ok() {
+        let record = Checkpoint { feat_index: index, manifest, state, replay_ms: self.acc_ms, bytes, pinned: false };
+        if !self.watch.cancelled() && self.store.save_sized_checkpoint(chain_key, record).is_ok() {
             self.written += 1;
             self.acc_ms = 0.0;
             self.last_saved = Some(index);
@@ -166,7 +178,15 @@ fn object_map<T: serde::de::DeserializeOwned>(v: &Value) -> Option<IndexMap<Stri
 /// `_restore_from_disk`: the deepest checkpoint of these keys as `(start, snapshot, modified)`. Anything
 /// missing, unreadable or off its fingerprint is a miss for the whole checkpoint.
 pub fn restore(store: &GeomStore, keys: &[String]) -> Option<(usize, Snapshot, Modified)> {
-    let (_, cp) = store.find_checkpoint(keys)?;
+    restore_watched(store, keys, &crate::builder::NoWatch)
+}
+
+pub(super) fn restore_watched(
+    store: &GeomStore,
+    keys: &[String],
+    watch: &dyn Watch,
+) -> Option<(usize, Snapshot, Modified)> {
+    let (_, cp) = store.find_while_active(keys, || watch.cancelled())?;
     let state = &cp.state;
     let fps = state.get("fps")?.as_array()?;
     if fps.len() != cp.manifest.len() {
@@ -175,6 +195,9 @@ pub fn restore(store: &GeomStore, keys: &[String]) -> Option<(usize, Snapshot, M
     let mut bodies = Vec::with_capacity(cp.manifest.len());
     let mut modified = Modified::new();
     for (entry, want) in cp.manifest.iter().zip(fps) {
+        if watch.cancelled() {
+            return None;
+        }
         let shape = store.get_blob(&entry.blob_key)?;
         if !same_fingerprint(&fingerprint(&shape)?, want) {
             return None;

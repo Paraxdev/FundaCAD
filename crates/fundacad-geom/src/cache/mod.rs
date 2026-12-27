@@ -228,6 +228,9 @@ impl RebuildCache {
         watch: &dyn Watch,
         exact: bool,
     ) -> Result<Rebuild, Cancelled> {
+        if watch.cancelled() {
+            return Err(Cancelled);
+        }
         let entered = Instant::now();
         let absent = absent_geometry(raw);
         let keys = self.keys_given(raw, &absent);
@@ -251,16 +254,14 @@ impl RebuildCache {
         if common > 0 {
             if let Some(Some(snap)) = self.ring.get(common - 1) {
                 if builder::ids_resumable(doc, snap) {
-                    let mut snap = snap.clone();
-                    snap.bodies = builder::Body::detached(&snap.bodies);
-                    resume = Some((common, snap));
+                    resume = Some((common, snap.clone()));
                     source = Source::Ram;
                 }
             }
         }
         if resume.is_none() && !exact {
             if let Some(store) = &self.store {
-                if let Some((start, snap, m)) = checkpoint::restore(store, &keys[..cap.unwrap_or(n)]) {
+                if let Some((start, snap, m)) = checkpoint::restore_watched(store, &keys[..cap.unwrap_or(n)], watch) {
                     if builder::ids_resumable(doc, &snap) {
                         resume = Some((start, snap));
                         modified = m;
@@ -268,6 +269,9 @@ impl RebuildCache {
                     }
                 }
             }
+        }
+        if watch.cancelled() {
+            return Err(Cancelled);
         }
         let start = resume.as_ref().map_or(0, |r| r.0);
         // An unchanged body keeps the key the last build stored it under, or every checkpoint after a resume
@@ -299,8 +303,8 @@ impl RebuildCache {
         let restored =
             (source == Source::Disk).then(|| resume.as_ref().map(|(at, snap)| (*at, snap.clone()))).flatten();
         // A clone shares the TShapes the build writes pcurves and tolerances into, so the build gets copies.
-        if let (Some(_), Some((_, snap))) = (&restored, resume.as_mut()) {
-            snap.bodies = builder::Body::detached(&snap.bodies);
+        if let Some((_, snap)) = resume.as_mut() {
+            builder::Body::detach_shapes(&mut snap.bodies, watch)?;
         }
 
         let began = Instant::now();
@@ -411,6 +415,9 @@ impl RebuildCache {
             sketches_rebuilt,
             ..CacheStats::default()
         };
+        if watch.cancelled() {
+            return Err(Cancelled);
+        }
         built
     }
 
@@ -431,11 +438,13 @@ impl RebuildCache {
         let Ok(cut) = CadDocument::from_value_lenient(&raw) else { return Ok(None) };
         let keys = self.chain_keys(&raw);
         let common = keys[..at].iter().zip(&self.ring_keys).take_while(|(a, b)| a == b).count();
-        let resume = self.ring[..common].iter().enumerate().rev().find_map(|(i, s)| {
-            let mut snap = s.as_ref().filter(|s| builder::ids_resumable(doc, s))?.clone();
-            snap.bodies = builder::Body::detached(&snap.bodies);
-            Some((i + 1, snap))
+        let mut resume = self.ring[..common].iter().enumerate().rev().find_map(|(i, s)| {
+            let snap = s.as_ref().filter(|s| builder::ids_resumable(doc, s))?;
+            Some((i + 1, snap.clone()))
         });
+        if let Some((_, snap)) = &mut resume {
+            builder::Body::detach_shapes(&mut snap.bodies, watch)?;
+        }
         let r = builder::rebuild_from(&cut, &raw, &Searching(watch), resume, &mut builder::NoTap)?;
         Ok(r.errors.into_iter().find(|e| e.feature_id.as_deref() == Some(id)))
     }
