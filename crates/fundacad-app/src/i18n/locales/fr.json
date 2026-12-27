@@ -2505,6 +2505,8 @@
   "shader.op.asData": "Données",
   "shader.op.asNormal": "Carte de normales",
   "shader.op.box": "Boîte",
+  "shader.op.decalPlus": "Décalcomanie (+)",
+  "shader.op.decalMinus": "Décalcomanie (−)",
   "shader.op.flat": "À plat",
   "shader.op.cylinder": "Cylindre",
   "shader.op.sphere": "Sphère",

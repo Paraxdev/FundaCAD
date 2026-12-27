@@ -2505,6 +2505,8 @@
   "shader.op.asData": "数据",
   "shader.op.asNormal": "法线贴图",
   "shader.op.box": "长方体",
+  "shader.op.decalPlus": "贴花 (+)",
+  "shader.op.decalMinus": "贴花 (−)",
   "shader.op.flat": "平面",
   "shader.op.cylinder": "圆柱",
   "shader.op.sphere": "球体",
