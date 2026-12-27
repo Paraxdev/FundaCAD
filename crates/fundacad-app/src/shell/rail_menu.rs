@@ -56,8 +56,8 @@ pub(super) struct RailState {
     fly: Spot,
     /// The nested family whose second column is up.
     sub: Option<SharedString>,
-    /// The pointer is over the rail, so the labels show.
-    hover: bool,
+    /// None until the first interaction with the new document.
+    over: Option<bool>,
     list: ScrollHandle,
 }
 
@@ -66,11 +66,36 @@ impl RailState {
         (self.by_hover, self.left, self.linger) = (false, None, None);
     }
 
-    /// A selected face's tools and a sketch's tools keep their names, the model rail shows them on hover.
+    pub(super) fn opened_document(&mut self) {
+        self.over = None;
+        self.pen_hover = None;
+    }
+
     fn labels(&self) -> bool {
-        !crate::ui::compact::on()
-            && self.open.is_none()
-            && (self.hover || matches!(self.mode, Some(Mode::Selection | Mode::Sketch)))
+        self.show_names(crate::ui::compact::on() || cfg!(target_os = "android"))
+    }
+
+    fn show_names(&self, phone: bool) -> bool {
+        if self.open.is_some() {
+            return false;
+        }
+        if phone {
+            // Introduce the tools before the first tap. Keep the drawing area free in a sketch.
+            return matches!(self.mode, Some(Mode::Model | Mode::Selection)) && self.over.unwrap_or(true);
+        }
+        self.over == Some(true) || matches!(self.mode, Some(Mode::Selection | Mode::Sketch))
+    }
+
+    fn point_at(&mut self, at: Point<Pixels>) -> bool {
+        let Some(bounds) = self.rail.get() else { return false };
+        // Include the visible pills, but not the empty rectangle beside a shorter row.
+        let over = bounds.contains(&at)
+            && (!crate::ui::compact::on()
+                || at.x <= bounds.left() + px(RAIL_TILE)
+                || self.tiles.borrow().iter().any(|(_, b)| b.contains(&at)));
+        let before = self.labels();
+        self.over = Some(over);
+        before != self.labels()
     }
 }
 
@@ -326,6 +351,9 @@ impl Shell {
 
     /// A press outside the rail and its flyout closes the flyout, as FundaCAD 1's Popover.
     fn rail_press_outside(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.rail.point_at(at) {
+            cx.notify();
+        }
         if self.rail.open.is_some() && !press_inside(&self.rail.rail, &self.rail.shown, at) {
             self.rail_cancel(cx);
         }
@@ -350,9 +378,7 @@ impl Shell {
 
     /// A hover opened flyout closes once the pointer has been off its tile and the flyout for the grace time.
     fn rail_hover(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let over = self.rail.rail.get().is_some_and(|b| b.contains(&at));
-        if over != self.rail.hover {
-            self.rail.hover = over;
+        if self.rail.point_at(at) {
             cx.notify();
         }
         if !self.rail.by_hover || self.rail.open.is_none() {
@@ -387,7 +413,8 @@ impl Shell {
         let (next, _) = model::hold_step(&self.rail.hold, HoldEvent::Cancel);
         self.close_flyout(cx);
         self.rail.hold = next;
-        self.rail.hover = false;
+        self.rail.over = Some(false);
+        self.rail.pen_hover = None;
     }
 
     /// Opens a nested family's second column, in place of any other.
@@ -418,7 +445,12 @@ impl Shell {
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| this.rail_act(act.clone(), window, cx)))
         };
-        rail::button(t, b, compact, self.rail.labels()).relative().child(cover).into_any_element()
+        let key = b.id.clone();
+        rail::button(t, b, compact, self.rail.labels())
+            .relative()
+            .child(cover)
+            .child(measure(self.rail.tiles.clone(), key))
+            .into_any_element()
     }
 
     fn family_button(&self, t: &Theme, f: &Family, compact: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -448,8 +480,10 @@ impl Shell {
                 return;
             }
             let group = group.clone();
+            // Leave time to read a name before the pen opens its category.
+            let delay = if crate::ui::compact::on() && this.rail.labels() { 450 } else { 150 };
             this.rail.pen_hover = Some(cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
+                cx.background_executor().timer(std::time::Duration::from_millis(delay)).await;
                 let _ = this.update_in(cx, |s, window, cx| {
                     if last_pointer() != PointerKind::Pen || s.rail.pressed || s.rail.open.as_ref() == Some(&group) {
                         return;
@@ -561,6 +595,7 @@ impl Shell {
         if self.rail.mode.replace(mode).is_some_and(|m| m != mode) {
             // A mode swap replaces every button, so a flyout would be hanging off nothing.
             self.close_flyout(cx);
+            self.rail.pen_hover = None;
             self.rail.tiles.borrow_mut().clear();
         }
         let entries = self.rail_entries(mode, cx);
@@ -649,6 +684,12 @@ impl Shell {
                         let _ = moved.update(cx, |s, cx| s.rail_hover(ev.position, window, cx));
                     }
                 });
+                let drag = e.clone();
+                window.on_mouse_event(move |ev: &TouchDragEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture && ev.phase == TouchPhase::Started {
+                        let _ = drag.update(cx, |s, cx| s.rail_press_outside(ev.start_position, cx));
+                    }
+                });
                 let down = e.clone();
                 window.on_mouse_event(move |ev: &MouseDownEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture {
@@ -709,6 +750,9 @@ impl Shell {
             )
             .child(div().absolute().inset_0().when(phone, |d| d.right_auto().w(px(RAIL_TILE))).on_scroll(cx.listener(
                 move |this, e: &ScrollEvent, window, cx| {
+                    if phone && this.rail.point_at(e.position) {
+                        cx.notify();
+                    }
                     let list = &this.rail.list;
                     if !scrolls || e.position.y > list.bounds().bottom() {
                         return;

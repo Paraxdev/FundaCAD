@@ -223,6 +223,36 @@ fn every_target_is_a_fingers_and_stays_in_the_window() {
 }
 
 #[test]
+fn the_phone_names_the_rail_until_a_canvas_press_and_again_under_the_pen() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    let at = (412., 891.);
+    fit(cx, at, bars(at), 0.);
+    let search = |cx: &mut VisualTestContext| cx.debug_bounds("rail:search").unwrap();
+    let tile = px(crate::theme::RAIL_TILE);
+    let named = search(cx);
+    assert!(named.size.width > tile, "the search name shows before any hover");
+    let canvas = point(px(262.), px(416.));
+    gpui::note_pointer(gpui::PointerKind::Touch);
+    cx.simulate_mouse_down(canvas, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(canvas, gpui::MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert_eq!(search(cx).size.width, tile);
+    gpui::note_pointer(gpui::PointerKind::Pen);
+    let icon = search(cx).center();
+    cx.simulate_mouse_move(icon, None, Modifiers::none());
+    settle(cx);
+    assert_eq!(search(cx), named);
+    cx.simulate_mouse_move(point(named.right() - px(3.), named.center().y), None, Modifiers::none());
+    settle(cx);
+    assert_eq!(search(cx), named, "the pen can cross from the icon to its name");
+    cx.simulate_mouse_move(canvas, None, Modifiers::none());
+    settle(cx);
+    gpui::note_pointer(gpui::PointerKind::Mouse);
+    assert_eq!(search(cx).size.width, tile);
+}
+
+#[test]
 fn a_sketchs_options_stay_in_their_sheet_clear_of_finish() {
     let mut app = TestAppContext::single();
     let doc = serde_json::json!({"features": [{"id": "sketch1", "type": "sketch", "plane": "XY", "entities": [

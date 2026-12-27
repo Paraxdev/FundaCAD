@@ -355,6 +355,8 @@ impl Shell {
     /// Starts the panels anew for a document just opened, before anything of the last one can commit into it.
     fn forget_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         crate::overlay::close_menus(window, cx);
+        self.rail_cancel(cx);
+        self.rail.opened_document();
         self.source = None;
         let typing = self.fields.values().any(|f| f.input.focus_handle(cx).is_focused(window));
         self.fields.clear();

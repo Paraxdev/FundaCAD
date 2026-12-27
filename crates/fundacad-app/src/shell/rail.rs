@@ -192,7 +192,7 @@ pub(super) fn button(t: &Theme, b: Button, compact: bool, labels: bool) -> Div {
                         .text_color(label_color)
                         .child(b.label),
                 )
-                .when_some(b.keys, |d, k| d.child(key_chips(t, &k))),
+                .when_some(b.keys.filter(|_| !crate::ui::compact::on()), |d, k| d.child(key_chips(t, &k))),
         )
         .when_some(b.sub, |d, sub| {
             d.child(text(t, FS_MICRO).line_height(px(13.)).whitespace_nowrap().text_color(t.text_mute).child(sub))
