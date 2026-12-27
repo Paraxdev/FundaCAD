@@ -113,6 +113,9 @@ pub fn step_label(before: &Map<String, Value>, after: &Map<String, Value>) -> St
             _ => t("step.label.notes"),
         };
     }
+    if before.get(super::groups::GROUPS) != after.get(super::groups::GROUPS) {
+        return t("history.groups.edit");
+    }
     param_label(before, after).unwrap_or_else(|| t("step.label.edit"))
 }
 

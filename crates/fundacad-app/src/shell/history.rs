@@ -35,6 +35,7 @@ struct Row<'a> {
     lit: bool,
     /// The running build is at this step.
     building: bool,
+    nested: bool,
 }
 
 impl Shell {
@@ -42,48 +43,55 @@ impl Shell {
         let doc = &self.doc;
         let (back, forward) = (doc.can_step_back(), doc.can_step_forward());
         let m = doc.marker;
-        let transport = div().flex().gap(px(S_0)).px(px(S_3)).pb(px(S_2)).children(
-            [
-                ("skipStart", "history.transport.start", back, 0),
-                ("stepBack", "history.transport.back", back, m.saturating_sub(1)),
-                ("stepForward", "history.transport.forward", forward, m + 1),
-                ("skipEnd", "history.transport.end", forward, doc.features.len()),
-            ]
-            .map(|(name, tip, on, to)| {
-                let tip = crate::ui::tooltip::text(i18n::t(tip));
-                if on {
-                    return icon_button(t, name, name, 24., 12., t.text_mute)
-                        .debug_selector(|| format!("transport-{name}"))
-                        .bg(t.float_chip_bg)
+        let transport = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(S_0))
+            .px(px(S_2))
+            .pb(px(S_2))
+            .children(
+                [
+                    ("skipStart", "history.transport.start", back, 0),
+                    ("stepBack", "history.transport.back", back, m.saturating_sub(1)),
+                    ("stepForward", "history.transport.forward", forward, m + 1),
+                    ("skipEnd", "history.transport.end", forward, doc.features.len()),
+                ]
+                .map(|(name, tip, on, to)| {
+                    let tip = crate::ui::tooltip::text(i18n::t(tip));
+                    if on {
+                        return icon_button(t, name, name, 24., 12., t.text_mute)
+                            .debug_selector(|| format!("transport-{name}"))
+                            .bg(t.float_chip_bg)
+                            .tooltip(tip)
+                            .on_click(cx.listener(move |this, _, _, cx| this.roll_to(to, cx)))
+                            .into_any_element();
+                    }
+                    // Not an icon_button, whose hover wash would promise a click.
+                    div()
+                        .id(name)
+                        .debug_selector(|| format!("transport-{name}-off"))
+                        .size(px(t.hit(24.)))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .opacity(0.4)
                         .tooltip(tip)
-                        .on_click(cx.listener(move |this, _, _, cx| this.roll_to(to, cx)))
-                        .into_any_element();
-                }
-                // Not an icon_button, whose hover wash would promise a click.
-                div()
-                    .id(name)
-                    .debug_selector(|| format!("transport-{name}-off"))
-                    .size(px(t.hit(24.)))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .opacity(0.4)
-                    .tooltip(tip)
-                    .child(icon(name, 12., t.text_mute))
-                    .into_any_element()
-            }),
-        );
+                        .child(icon(name, 12., t.text_mute))
+                        .into_any_element()
+                }),
+            )
+            .when(self.source.is_some(), |d| d.child(self.history_buttons(t, cx)));
         let ids = self.row_ids();
         let fc = self.source.is_some();
         let source = &*self.timeline.doc;
         let picked = self.selection_seeds(cx);
         let seeds = picked.all();
         let related = if fc { self.related_rows(&seeds) } else { None };
-        let shown: HashSet<&str> = match &related {
-            Some(near) if fc && !self.timeline.related_off => near.iter().map(String::as_str).collect(),
-            _ => ids.iter().map(String::as_str).collect(),
-        };
+        let mut layout = self.history_layout(related.as_deref());
+        if !fc {
+            layout.shown.extend(ids.iter().cloned());
+        }
         let near: HashSet<&str> = picked.near.iter().map(String::as_str).collect();
         let own: HashSet<&str> = picked.own.iter().map(String::as_str).collect();
         let lit_related: HashSet<&str> = match &related {
@@ -124,7 +132,11 @@ impl Shell {
                 list = list.child(marker(t));
                 drawn += 1;
             }
-            let Some(id) = ids.get(i).filter(|id| shown.contains(id.as_str())) else { continue };
+            if let Some(header) = layout.headers.remove(&i) {
+                list = list.child(self.history_folder(t, i, header, cx));
+                drawn += 1;
+            }
+            let Some(id) = ids.get(i).filter(|id| layout.shown.contains(id.as_str())) else { continue };
             let kept =
                 chip_came && self.timeline.revealed.borrow().as_ref() == Some(id) && self.timeline.in_view(drawn);
             if reveal.as_ref() == Some(id) || kept {
@@ -136,7 +148,8 @@ impl Shell {
                 f,
                 name: names.get(i).cloned().unwrap_or_else(|| f.name.clone()),
                 marks: marks.get(i).cloned().unwrap_or_default(),
-                open: open == Some(i),
+                open: open == Some(i) && self.timeline.tools.picks().is_none(),
+                nested: layout.nested.contains(id),
                 chosen: own.contains(id.as_str()),
                 lit: near.contains(id.as_str()) || lit_related.contains(id.as_str()),
                 building: building.as_deref() == Some(id.as_str()),
@@ -147,12 +160,20 @@ impl Shell {
                 list = list.child(row_field(t, &field.input, cx).ml(px(S_3 + 18.)).mb(px(S_1)));
                 drawn += 1;
             }
-            if let Some(rows) = self.inspector(t, i, window, cx) {
+            if let Some(rows) = self.inspector(t, i, window, cx).filter(|_| self.timeline.tools.picks().is_none()) {
                 list = list.child(rows);
                 drawn += 1;
             }
         }
-        if empty {
+        if !self.timeline.tools.query().is_empty() && layout.shown.is_empty() {
+            list = list.child(
+                text(t, FS_SMALL)
+                    .debug_selector(|| "history-no-results".into())
+                    .px(px(S_2))
+                    .text_color(t.text_mute)
+                    .child(i18n::t("history.noResults")),
+            );
+        } else if empty {
             let hint = tr!("history.empty", sketch = i18n::t("tool.sketch"));
             list = list.child(
                 text(t, FS_SMALL)
@@ -175,6 +196,7 @@ impl Shell {
             .capture_any_mouse_down(cx.listener(|this, ev, window, cx| this.history_press(ev, window, cx)))
             .child(self.history_head(t, related.map(|r| r.len()), &marks, cx))
             .child(transport)
+            .children(self.history_editor(t, cx))
             .child(list)
             .children(chip)
     }
@@ -242,8 +264,9 @@ impl Shell {
     }
 
     fn step(&self, t: &Theme, row: Row, cx: &mut Context<Self>) -> impl IntoElement {
-        let Row { i, id, f, name, marks, open, chosen, lit, building } = row;
-        let picked = chosen || self.timeline.rows.has(id);
+        let Row { i, id, f, name, marks, open, chosen, lit, building, nested } = row;
+        let grouping = self.timeline.tools.picks();
+        let picked = grouping.map_or_else(|| chosen || self.timeline.rows.has(id), |rows| rows.has(id));
         let colour = match f.health {
             _ if marks.failed.is_some() => t.error,
             Health::Error => t.error,
@@ -285,6 +308,7 @@ impl Shell {
         };
         let el = div()
             .id(("step", i))
+            .when(nested, |d| d.ml(px(S_4)))
             .debug_selector(|| format!("step-{id}"))
             .relative()
             .h(px(compact::press(ROW)))
@@ -301,7 +325,7 @@ impl Shell {
                 d.child(div().absolute().left_0().top(px(8.)).bottom(px(8.)).w(px(3.)).rounded(px(R_PILL)).bg(bar))
             })
             .on_click(cx.listener(move |this, ev, window, cx| this.click_row(&key, ev, window, cx)))
-            .when(fc, |d| {
+            .when(fc && grouping.is_none(), |d| {
                 d.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_menu(&menu_key, ev.position, cx)),
@@ -333,7 +357,10 @@ impl Shell {
             .when(marks.file.is_some(), |d| d.child(icon("import", 12., t.text_mute)))
             .when(suppressed, |d| d.child(icon("hidden", 12., t.text_mute)))
             .children(flag)
-            .child(icon(if open { "caretDown" } else { "caretRight" }, 12., t.text_mute));
+            .when(grouping.is_some() && picked, |d| d.child(icon("check", 14., t.accent_hot)))
+            .when(grouping.is_none(), |d| {
+                d.child(icon(if open { "caretDown" } else { "caretRight" }, 12., t.text_mute))
+            });
         row_bg(("step-bg", i), el, picked, hover, selected)
     }
 }
@@ -375,7 +402,7 @@ impl Shell {
         let id = failed[self.timeline.err_cycle % failed.len()].clone();
         self.timeline.err_cycle += 1;
         self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
-        self.timeline.reveal.set(Some(id));
+        self.timeline.show_step(id);
         cx.notify();
     }
 }

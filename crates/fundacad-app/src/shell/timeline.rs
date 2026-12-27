@@ -20,6 +20,7 @@ const RELATED_KEY: &str = "history.related";
 #[derive(Default)]
 pub(super) struct Timeline {
     pub rows: Rows,
+    pub tools: super::history_tools::Tools,
     pub menu: Option<Menu>,
     pub field: Option<RowField>,
     /// The related filter is on unless turned off, as in FundaCAD 1. It filters only while the viewport has a pick.
@@ -50,6 +51,22 @@ pub(super) struct Timeline {
 impl Timeline {
     pub fn restored() -> Self {
         Self { related_off: !crate::settings::read(RELATED_KEY).unwrap_or(true), ..Self::default() }
+    }
+
+    pub fn show_step(&mut self, id: String) {
+        if self.tools.picks().is_some() || !self.tools.query().is_empty() {
+            let layout = steps::groups::layout(&self.doc, None, self.tools.query(), &self.tools.folded, false);
+            if self.tools.picks().is_some() || !layout.shown.contains(&id) {
+                self.tools.close();
+            }
+        }
+        if !self.tools.folded.is_empty() {
+            let layout = steps::groups::layout(&self.doc, None, "", &self.tools.folded, false);
+            for header in layout.headers.values().filter(|h| h.members.contains(&id)) {
+                self.tools.folded.remove(&header.members[0]);
+            }
+        }
+        self.reveal.set(Some(id));
     }
 
     pub fn toggle_related(&mut self) {
@@ -409,9 +426,14 @@ impl Shell {
         near
     }
 
-    /// The rows drawn, as `shown` does.
+    /// The rows available for selection, including any search or collapsed folders.
     pub(super) fn shown_rows(&self, seeds: &[String]) -> Vec<String> {
-        shown_from(&self.timeline.doc, self.related_rows(seeds), self.timeline.related_off)
+        let related = self.related_rows(seeds);
+        if self.timeline.tools.query().is_empty() && self.timeline.tools.folded.is_empty() {
+            return shown_from(&self.timeline.doc, related, self.timeline.related_off);
+        }
+        let layout = self.history_layout(related.as_deref());
+        steps::ids(&self.timeline.doc).into_iter().filter(|id| layout.shown.contains(id)).collect()
     }
 
     /// `ids` without the steps the related filter hides, which no key or menu may change unseen.
@@ -425,6 +447,9 @@ impl Shell {
 
     /// The picked steps History draws.
     pub(super) fn picked_steps(&self, cx: &App) -> Vec<String> {
+        if self.timeline.tools.picks().is_some() {
+            return Vec::new();
+        }
         self.only_drawn(self.timeline.rows.keys.clone(), cx)
     }
 
@@ -439,6 +464,7 @@ impl Shell {
         }
         self.timeline.doc = Rc::new(doc.clone());
         self.timeline.rows.keep(&have);
+        self.timeline.tools.sync(&have);
         if self.timeline.menu.as_ref().is_some_and(|m| m.targets.iter().any(|id| !have.contains(id))) {
             self.timeline.menu = None;
         }
@@ -505,7 +531,7 @@ impl Shell {
 
     /// A left press on the History card: the second click of a pair opens the row the first one landed on.
     pub(super) fn history_press(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if ev.button != MouseButton::Left {
+        if ev.button != MouseButton::Left || self.timeline.tools.picks().is_some() {
             return;
         }
         let Some(id) = self.timeline.clicks.down(ev.click_count) else { return };
@@ -550,12 +576,18 @@ impl Shell {
     /// Picks the History row of the step an edit opened. Esc puts back what its fields held through that row.
     pub(super) fn pick_opened(&mut self, id: String) {
         self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
-        self.timeline.reveal.set(Some(id));
+        self.timeline.show_step(id);
     }
 
     pub(super) fn click_row(&mut self, id: &str, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = ev.modifiers();
         let (toggle, range) = (m.control || m.platform, m.shift);
+        if self.timeline.tools.picks().is_some() {
+            let order = self.shown_rows(&self.selection_seeds(cx).all());
+            self.timeline.tools.pick(&order, id, range);
+            cx.notify();
+            return;
+        }
         let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
         match self.timeline.clicks.up(ev.click_count(), toggle || range, id, editing.as_deref()) {
             RowClick::Ignore => return,
