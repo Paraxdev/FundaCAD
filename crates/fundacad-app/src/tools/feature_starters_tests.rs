@@ -26,6 +26,18 @@ fn ids_count_up_past_taken_ones() {
 }
 
 #[test]
+fn deleted_parameter_targets_do_not_attach_to_new_steps() {
+    let d = doc(json!({
+        "features": [{"id":"f1"}],
+        "paramDefs": {
+            "depth":{"target":{"kind":"feature","feature":"f2","field":"distance"}},
+            "span":{"target":{"kind":"constraint","sketch":"f3","constraint":"d1"}}
+        }
+    }));
+    assert_eq!(next_id(&d), "f4");
+}
+
+#[test]
 fn inserts_at_the_rollback_marker() {
     let mut d = doc(json!({"features": [{"id": "a"}, {"id": "b"}]}));
     insert(&mut d, json!({"id": "c"})).unwrap();

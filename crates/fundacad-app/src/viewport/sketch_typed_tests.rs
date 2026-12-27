@@ -171,6 +171,28 @@ fn values(v: &super::polish_tests::View, cx: &mut VisualTestContext) -> Vec<Opti
 }
 
 #[gpui::test]
+fn a_typed_sketch_formula_reopens_and_undo_restores_the_geometry_and_bindings(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.edit(|doc| fundacad_core::params::edit::add_param(doc, "span", "38", "mm").map(drop), cx).unwrap();
+        })
+    });
+    let before = read(&v, cx, |v| v.doc().unwrap().clone());
+    keys(cx, "escape d");
+    click_on(&v, cx, -14., -1.5);
+    type_size(cx, "span/2");
+    let key = editor(&v, cx, |e| e.dims(0.).into_iter().find(|d| d.constraint.is_some()).unwrap().key);
+    assert_eq!(values(&v, cx), [None, Some(19.)]);
+    cx.update(|_, cx| v.update(cx, |v, _| v.open_dim(key.clone())));
+    assert_eq!(field(&v, cx), Some(("span/2".into(), true)));
+    keys(cx, "escape ctrl-z");
+    assert_eq!(read(&v, cx, |v| v.doc().unwrap().clone()), before);
+}
+
+#[gpui::test]
 fn an_edit_after_the_first_dimension_click_outlives_the_second(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);

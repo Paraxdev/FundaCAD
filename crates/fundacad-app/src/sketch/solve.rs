@@ -260,6 +260,26 @@ pub fn let_go_line(names: &[String]) -> Option<String> {
 /// The sketch feature `id` solved again and its entities rewritten, after one of its numbers changed.
 /// `key` names the dimension that changed, its first point stays put. The names of the soft relations it let go.
 pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>) -> Vec<String> {
+    resolve_feature_inner(doc, id, key, false).unwrap_or_default()
+}
+
+/// Parameter edits must not leave the new value beside the old sketch coordinates.
+pub fn resolve_changed(doc: &mut Map<String, Value>, sketches: &[String]) -> Result<Vec<String>, String> {
+    let mut released = Vec::new();
+    for id in sketches {
+        released.extend(
+            resolve_feature_inner(doc, id, None, true).ok_or_else(|| crate::i18n::t("sketch.problem.conflicts"))?,
+        );
+    }
+    Ok(released)
+}
+
+fn resolve_feature_inner(
+    doc: &mut Map<String, Value>,
+    id: &str,
+    key: Option<&str>,
+    strict: bool,
+) -> Option<Vec<String>> {
     let params = params(doc);
     let Some(f) = doc
         .get_mut("features")
@@ -267,7 +287,7 @@ pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>
         .and_then(|fs| fs.iter_mut().find(|f| f.get("id").and_then(Value::as_str) == Some(id)))
         .and_then(Value::as_object_mut)
     else {
-        return Vec::new();
+        return None;
     };
     if let Some(es) = f.get_mut("entities").and_then(Value::as_array_mut) {
         super::dims::fold_diameters(es);
@@ -277,16 +297,17 @@ pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>
     let anchor =
         key.and_then(|k| super::dims::feature_dims(f, &params).into_iter().find(|d| d.key == k)).map(|d| d.from);
     let (out, mut solved) = solve(&entities, &cs, &params, How::Typed(anchor), false);
-    if solved.ok {
+    if solved.ok && (!strict || solved.conflicts.is_empty()) {
         f.insert("entities".into(), Value::Array(out));
         let mut cs = cs;
         let gone = drop_released(&mut cs, &mut solved);
         if !gone.is_empty() {
             f.insert("constraints".into(), Value::Array(cs));
-            return names_of(&gone);
+            return Some(names_of(&gone));
         }
+        return Some(Vec::new());
     }
-    Vec::new()
+    None
 }
 
 /// Every sketch with constraints solved again, after a parameter changed.

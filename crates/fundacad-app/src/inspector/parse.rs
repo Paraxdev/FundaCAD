@@ -91,6 +91,10 @@ fn number(t: &str) -> Option<f64> {
     plain(t).or_else(|| fraction(t))
 }
 
+pub(crate) fn literal(text: &str) -> bool {
+    number(text).is_some() || split_unit(text).is_some_and(|(rest, _)| number(rest).is_some())
+}
+
 /// A single length may carry its own sign. A mixed fraction loses its meaning inside parentheses.
 pub(crate) fn length_literal(text: &str) -> bool {
     let t = text.trim();

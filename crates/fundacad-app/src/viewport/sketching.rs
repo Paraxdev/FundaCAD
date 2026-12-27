@@ -615,12 +615,33 @@ impl Viewport {
         e.end_dim();
         let unit = crate::prefs::units::current();
         let Some(dim) = e.dims(0.0).into_iter().find(|d| d.key == key) else { return false };
-        if text.trim() == annot::typing_text(dim.value, dim.angle, unit) {
+        let sketch = e.feature.clone();
+        if text.trim() == self.dim_text(&sketch, &dim, unit) {
             return true;
         }
-        match annot::typed_value(&text, dim.angle, unit).and_then(|v| e.set_dim(&key, v)) {
-            Ok(label) => {
-                self.commit_sketch_as(fresh.then(|| DIM_STEP.into()), label, cx);
+        let bound = self.doc().and_then(|d| sketch::dim_expr::binding(d, &sketch, &key)).is_some();
+        let plain =
+            i18n::read_typed(text.trim(), i18n::decimal_mark()).is_ok_and(|s| crate::inspector::parse::literal(&s));
+        if plain && !bound {
+            let set = annot::typed_value(&text, dim.angle, unit)
+                .and_then(|v| self.sketch.as_mut().expect("open above").set_dim(&key, v));
+            match set {
+                Ok(label) => {
+                    self.commit_sketch_as(fresh.then(|| DIM_STEP.into()), label, cx);
+                    return true;
+                }
+                Err(why) => {
+                    self.say(why, cx);
+                    return false;
+                }
+            }
+        }
+        let label = tr!("sketch.step.set", what = dim.label);
+        let step = fresh.then(|| DIM_STEP.into());
+        let edit = move |doc: &mut _| sketch::dim_expr::set(doc, &sketch, &key, &text, unit);
+        match self.edit_step(step, Some(label), edit, cx) {
+            Ok(_) => {
+                self.sketch_sync(cx);
                 true
             }
             Err(why) => {
@@ -667,9 +688,17 @@ impl Viewport {
         if dim.as_ref().is_some_and(|d| d.driven) {
             return;
         }
-        let value = dim.map(|d| annot::typing_text(d.value, d.angle, unit));
+        let value = dim.zip(self.sketch.as_ref()).map(|(d, e)| self.dim_text(&e.feature, &d, unit));
         self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
         self.sketch_ui.typing_all = true;
+    }
+
+    fn dim_text(&self, sketch: &str, dim: &Dim, unit: crate::prefs::units::Unit) -> String {
+        let expr = self.doc().and_then(|d| sketch::dim_expr::binding(d, sketch, &dim.key)).map(|(_, expr)| expr);
+        match expr.filter(|e| annot::is_formula(Some(e))) {
+            Some(expr) => i18n::show_stored(expr, i18n::decimal_mark()),
+            None => annot::typing_text(dim.value, dim.angle, unit),
+        }
     }
 
     /// A pressed label follows the pointer once it moves, its placement written live and committed on release.
@@ -1006,7 +1035,8 @@ impl Viewport {
             let caret = if self.sketch_ui.typing_all { "" } else { "|" };
             let typing =
                 self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == dim.key).map(|(_, t)| format!("{t}{caret}"));
-            let fx = annot::is_formula(dim.expr.as_deref());
+            let bound = self.doc().and_then(|d| sketch::dim_expr::binding(d, &e.feature, &dim.key));
+            let fx = annot::is_formula(bound.map(|(_, expr)| expr).or(dim.expr.as_deref()));
             let text = typing.unwrap_or_else(|| annot::fmt_dim(dim.value, dim.angle, dim.driven, fx, unit));
             let mut drawn = annot::draw(&dim, mm_per_px, 0.);
             let (Some(mut c), Some(ahead)) =

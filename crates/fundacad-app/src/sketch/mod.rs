@@ -7,6 +7,7 @@ pub mod areas;
 pub mod arrange;
 pub mod body_drag;
 pub mod curves;
+pub mod dim_expr;
 pub mod dim_fields;
 pub mod dim_flow;
 pub mod dim_seed;
@@ -397,11 +398,28 @@ pub fn write_patterns(doc: &mut Map<String, Value>, id: &str, patterns: &[Value]
 /// Writes a sketch's entities and constraints into its feature.
 pub fn write(doc: &mut Map<String, Value>, id: &str, entities: &[Value], constraints: &[Value]) -> Result<(), String> {
     let f = feature_mut(doc, id).ok_or("the sketch is gone")?;
-    f.insert("entities".into(), Value::Array(entities.to_vec()));
-    if constraints.is_empty() {
-        f.remove("constraints");
+    let old_entities = f.insert("entities".into(), Value::Array(entities.to_vec()));
+    let old_constraints = if constraints.is_empty() {
+        f.remove("constraints")
     } else {
-        f.insert("constraints".into(), Value::Array(constraints.to_vec()));
+        f.insert("constraints".into(), Value::Array(constraints.to_vec()))
+    };
+
+    // The next dimension or shape can reuse a deleted id. Keep its parameter for other expressions,
+    // but detach the target only if this edit removed it from this sketch.
+    let Some(defs) = doc.get_mut("paramDefs").and_then(Value::as_object_mut) else { return Ok(()) };
+    for def in defs.values_mut().filter_map(Value::as_object_mut) {
+        let Some(target) = def.get("target").filter(|t| t["sketch"] == id) else { continue };
+        let (old, new, key) = match target["kind"].as_str() {
+            Some("constraint") => (&old_constraints, constraints, "constraint"),
+            Some("entity") => (&old_entities, entities, "entity"),
+            _ => continue,
+        };
+        let Some(item) = target[key].as_str() else { continue };
+        let has = |list: &[Value]| list.iter().any(|e| e["id"] == item);
+        if !has(new) && old.as_ref().and_then(Value::as_array).is_some_and(|list| has(list)) {
+            def.remove("target");
+        }
     }
     Ok(())
 }

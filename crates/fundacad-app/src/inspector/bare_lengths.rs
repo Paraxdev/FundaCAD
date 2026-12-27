@@ -65,7 +65,13 @@ impl Reader<'_> {
         if by == 1.0 {
             return e;
         }
-        Expr::Bin { op: BinOp::Mul, l: Box::new(e), r: Box::new(Expr::Num { v: by, unit: None }) }
+        // A saved expression can be opened in a different unit. Keep the conversion factor dimensional.
+        let mut factor = Expr::Num { v: self.bare, unit: Some("mm") };
+        if dim.length != 1.0 {
+            let power = Expr::Num { v: dim.length, unit: None };
+            factor = Expr::Bin { op: BinOp::Pow, l: Box::new(factor), r: Box::new(power) };
+        }
+        Expr::Bin { op: BinOp::Mul, l: Box::new(e), r: Box::new(factor) }
     }
 
     /// All as the same kind of value, which the plain numbers among them take from the others.

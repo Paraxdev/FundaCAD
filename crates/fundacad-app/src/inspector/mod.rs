@@ -2,6 +2,7 @@
 //! choices, switches and numbers, and the document edit behind each. A sketch's numbers are its dimensions, file rows come only from plugins.
 
 mod bare_lengths;
+mod binding;
 mod build_rows;
 pub(crate) mod expr;
 pub(crate) mod fields;
@@ -12,6 +13,7 @@ mod targets;
 
 use serde_json::{Map, Value};
 
+pub use binding::{check_bound_angles, parse_edit, store_formula, Formula};
 pub use fields::{num_fields, value_problem, Kind, Rule};
 pub use hole::diameter as hole_diameter;
 pub use options::{Choice, ChoiceField, Opt, ToggleField};
@@ -237,6 +239,7 @@ fn num_row(doc: &Map<String, Value>, f: &Feature, ty: &str, n: fields::NumField)
     let own = Target::Field { feature: id.to_string(), key: n.key.clone() };
     let (cur, scale) = crate::sketch::dims::virtual_field(f, &n.key)
         .map_or((fields::read_field(f, &n.key), 1.), |(v, k)| (Some(v), k));
+    let sketch_binding = (ty == "sketch").then(|| crate::sketch::dim_expr::binding(doc, id, &n.key)).flatten();
     let (value, expr, target) = match (binding(doc, id, &n.key), cur) {
         (Some((name, d)), _) => {
             let expr = d.get("expr").and_then(Value::as_str).unwrap_or_default();
@@ -256,6 +259,10 @@ fn num_row(doc: &Map<String, Value>, f: &Feature, ty: &str, n: fields::NumField)
             (Some(fields::shown_value(ty, &n.key, v.unwrap_or(0.) * scale)), Some(name.clone()), None)
         }
         (None, _) => (fields::absent_value(ty, &n.key).map(|v| fields::shown_value(ty, &n.key, v)), None, Some(own)),
+    };
+    let (expr, target) = match sketch_binding {
+        Some((_, text)) if !is_plain_number(text) => (Some(text.to_owned()), None),
+        _ => (expr, target),
     };
     NumRow { rule: fields::value_rule(ty, &n.key), field: n.key, label, kind: n.kind, value, expr, target }
 }
@@ -345,6 +352,35 @@ const MAX_DRAFT_DEG: f64 = 60.0;
 /// pressPullTool.ts MAX_PP_TAPER, just under the engine's 89 degree fold.
 pub const MAX_PP_TAPER: f64 = 88.0;
 
+fn angle_limit(ty: &str, key: &str) -> Option<f64> {
+    match (ty, key) {
+        ("draft", "angle") => Some(MAX_DRAFT_DEG),
+        ("press-pull", "taper") => Some(MAX_PP_TAPER),
+        _ => None,
+    }
+}
+
+pub fn apply_edit(
+    doc: &mut Map<String, Value>,
+    target: &Target,
+    kind: Kind,
+    raw: &str,
+    value: f64,
+    formula: Option<&Formula>,
+) -> Result<Vec<String>, String> {
+    if let Target::Field { feature, key } = target {
+        let sketch = crate::sketch::feature(doc, feature).is_some_and(|f| type_of(f) == "sketch");
+        if sketch && (formula.is_some() || crate::sketch::dim_expr::binding(doc, feature, key).is_some()) {
+            crate::sketch::dim_expr::set(doc, feature, key, raw, crate::prefs::units::Unit::Mm)?;
+            return Ok(Vec::new());
+        }
+    }
+    match formula {
+        Some(formula) => binding::bind_field(doc, target, kind, formula),
+        None => set_number_noting(doc, target, value),
+    }
+}
+
 /// A number written where its row points: a parameter through the table, a feature field rounded to what it holds,
 /// and left out again when it is the value an absent field means.
 pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> Result<(), String> {
@@ -358,7 +394,10 @@ pub fn set_number_noting(doc: &mut Map<String, Value>, target: &Target, value: f
             Target::Def(name) => def_stored(doc, name, value),
             _ => value,
         };
-        crate::document::apply(doc, target, value)?;
+        let mut trial = doc.clone();
+        crate::document::apply(&mut trial, target, value)?;
+        check_bound_angles(doc, &trial)?;
+        *doc = trial;
         return Ok(crate::sketch::solve::resolve_sketches(doc));
     };
     if !value.is_finite() {
@@ -374,11 +413,8 @@ pub fn set_number_noting(doc: &mut Map<String, Value>, target: &Target, value: f
     if ty == "fillet" && key == "profile" {
         v = ((v.clamp(-1., 1.) * 50.).round() / 50. * 100.).round() / 100.;
     }
-    if ty == "draft" && key == "angle" {
-        v = v.clamp(-MAX_DRAFT_DEG, MAX_DRAFT_DEG);
-    }
-    if ty == "press-pull" && key == "taper" {
-        v = v.clamp(-MAX_PP_TAPER, MAX_PP_TAPER);
+    if let Some(limit) = angle_limit(&ty, key) {
+        v = v.clamp(-limit, limit);
     }
     let left_out = fields::absent_value(&ty, key) == Some(v) && !fields::written_at_absent(&ty, key);
     let next = (!left_out).then(|| crate::document::number(v));

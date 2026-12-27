@@ -284,11 +284,9 @@ impl Shell {
             self.inspector.problems.remove(key);
             return true;
         }
-        let checked =
-            model::parse(n.kind, &typed).and_then(|v| model::value_problem(&n.label, n.rule, v).map_or(Ok(v), Err));
-        let (value, Some(target)) = (checked, n.target.clone()) else { return true };
-        let value = match value {
-            Ok(v) => v,
+        let Some(target) = n.target.clone() else { return true };
+        let (value, formula) = match n.parse_edit(&typed) {
+            Ok(edit) => edit,
             Err(why) => {
                 self.inspector.problems.insert(key.to_string(), why);
                 cx.notify();
@@ -296,7 +294,7 @@ impl Shell {
             }
         };
         self.inspector.problems.remove(key);
-        if unchanged(n.value, value) {
+        if formula.is_none() && unchanged(n.value, value) {
             let text = shown(&n);
             field.input.update(cx, |i, cx| i.set_value(text, window, cx));
             cx.notify();
@@ -304,19 +302,27 @@ impl Shell {
         }
         let step = self.open_rows(cx).map(|(id, _)| crate::timeline::labels::name_of(&self.timeline.doc, &id));
         let label = step.map(|s| tr!("sketch.name.of", label = &n.label, subject = s));
-        let (target, value) = super::offset_total::untotal(target, value, self.offset_thickness(cx));
-        let (target, value) = super::radial_size::unsize(target, value, self.radial_size(cx));
-        let typed = super::move_scale::typed_of(&target);
+        let (adjusted, value) = super::offset_total::untotal(target.clone(), value, self.offset_thickness(cx));
+        let (adjusted, value) = super::radial_size::unsize(adjusted, value, self.radial_size(cx));
+        let move_typed = super::move_scale::typed_of(&target);
+        let axis = super::move_scale::axis_of(&target);
         let let_go = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let noted = let_go.clone();
         let hole = super::hole_offset::axis_of(&target);
-        let edited = self.viewport.update(cx, |v, cx| match (typed, super::move_scale::axis_of(&target)) {
+        if formula.is_some() && (adjusted != target || move_typed.is_some() || axis.is_some() || hole.is_some()) {
+            self.inspector.problems.insert(key.to_string(), i18n::t("field.problem.noExpressionHere"));
+            cx.notify();
+            return true;
+        }
+        let binding = formula.is_some();
+        let kind = n.kind;
+        let edited = self.viewport.update(cx, |v, cx| match (move_typed, axis) {
             _ if hole.is_some() => v.set_hole_offset(hole.unwrap_or_default(), value, cx),
             (Some(which), _) => v.set_move_typed(which, value, cx),
             (_, Some(k)) => v.set_move_factor(k, value, cx),
             _ => {
                 let set = move |d: &mut _| {
-                    let names = model::set_number_noting(d, &target, value)?;
+                    let names = model::apply_edit(d, &adjusted, kind, &typed, value, formula.as_ref())?;
                     *noted.lock().unwrap_or_else(|e| e.into_inner()) = names;
                     Ok(())
                 };
@@ -330,7 +336,7 @@ impl Shell {
         });
         match edited {
             // Kept as typed, as moveTool.ts flags it, so a handle grabbed next and Enter enter it then.
-            Err(why) if typed.is_some() => {
+            Err(why) if move_typed.is_some() || binding => {
                 self.inspector.problems.insert(key.to_string(), why);
                 cx.notify();
                 return true;
@@ -620,7 +626,9 @@ impl Shell {
                         .p_0(),
                 )
                 .into_any_element(),
-            (_, Some(expr)) => div().min_w_0().truncate().child(expr.clone()).into_any_element(),
+            (_, Some(expr)) => {
+                div().min_w_0().truncate().child(i18n::show_stored(expr, i18n::decimal_mark())).into_any_element()
+            }
             (None, None) => div().child(shown(n)).into_any_element(),
         };
         let problem = key.and_then(|k| self.inspector.problems.get(&k).cloned());
