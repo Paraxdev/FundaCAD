@@ -145,6 +145,7 @@ fn a_long_error_leaves_the_cube_and_the_phone_menu_free() {
     });
     settle(cx);
     let notice = cx.debug_bounds("error-notice").expect("error shown");
+    assert_eq!(cx.debug_bounds("rail:search").unwrap().size.width, px(crate::theme::RAIL_TILE));
     assert!(notice.right() <= px(at.0 - crate::shell::view_cube::SIZE - TARGET));
     assert!(faults(cx, at).is_empty());
     press(cx, "compact-menu");

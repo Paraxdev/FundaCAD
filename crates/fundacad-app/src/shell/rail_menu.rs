@@ -58,6 +58,8 @@ pub(super) struct RailState {
     sub: Option<SharedString>,
     /// None until the first interaction with the new document.
     over: Option<bool>,
+    /// A notice or a panel needs the space beside the phone's icons.
+    covered: bool,
     list: ScrollHandle,
 }
 
@@ -81,7 +83,9 @@ impl RailState {
         }
         if phone {
             // Introduce the tools before the first tap. Keep the drawing area free in a sketch.
-            return matches!(self.mode, Some(Mode::Model | Mode::Selection)) && self.over.unwrap_or(true);
+            return !self.covered
+                && matches!(self.mode, Some(Mode::Model | Mode::Selection))
+                && self.over.unwrap_or(true);
         }
         self.over == Some(true) || matches!(self.mode, Some(Mode::Selection | Mode::Sketch))
     }
@@ -592,6 +596,8 @@ impl Shell {
 
     pub(super) fn tool_rail(&mut self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mode = self.rail_mode(cx);
+        self.rail.covered = crate::ui::compact::on()
+            && (self.params.read(cx).open || self.bench.overlay.read(cx).has_notice() || self.sheet().is_some());
         if self.rail.mode.replace(mode).is_some_and(|m| m != mode) {
             // A mode swap replaces every button, so a flyout would be hanging off nothing.
             self.close_flyout(cx);

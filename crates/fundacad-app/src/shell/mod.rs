@@ -187,6 +187,15 @@ impl Shell {
         cx.observe(&bench.overlay, |_, _, cx| cx.notify()).detach();
         cx.observe(&bench.files, |_, _, cx| cx.notify()).detach();
         let params = cx.new(|cx| params::ParamsPanel::new(viewport.clone(), window, cx));
+        let mut params_open = params.read(cx).open;
+        cx.observe(&params, move |_, panel, cx| {
+            let open = panel.read(cx).open;
+            if open != params_open {
+                params_open = open;
+                cx.notify();
+            }
+        })
+        .detach();
         transfer::install(cx.weak_entity(), cx);
         let p = params.clone();
         crate::commands::register(
