@@ -142,7 +142,7 @@ impl Viewport {
             || self.sketch_readout().is_some()
             || self.edge_readout().is_some()
             || self.section_readout().is_some();
-        let want = open && (tapped || self.win.keyboard);
+        let want = open && !gpui::virtual_keyboard_held() && (tapped || self.win.keyboard);
         let was = std::mem::replace(&mut self.win.keyboard, want);
         if want && tapped {
             window.request_virtual_keyboard();

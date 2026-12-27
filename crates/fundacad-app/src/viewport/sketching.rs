@@ -11,6 +11,7 @@ use super::sketch_start::{Route, Target};
 use super::{drag, pick, Viewport};
 use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
+use crate::shell::numpad;
 use crate::shell::tool_chrome::{self, ToolChrome};
 use crate::sketch::annot::{self, Rect};
 use crate::sketch::dim_flow::DimStep;
@@ -458,7 +459,7 @@ impl Viewport {
         if let Some(f) = &self.sketch_ui.focus {
             window.focus(f, cx);
         }
-        if self.typed_press(position, cx) {
+        if self.typed_press(position, window, cx) {
             return true;
         }
         let m = window.modifiers();
@@ -610,9 +611,21 @@ impl Viewport {
     /// Sets the open field's number and closes it, false when the number was refused.
     fn set_typed(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((key, text)) = self.sketch_ui.typing.take() else { return false };
-        let Some(e) = &mut self.sketch else { return false };
+        let ok = self.apply_dim(key, text, cx);
+        self.close_dim();
+        ok
+    }
+
+    fn close_dim(&mut self) {
+        self.sketch_ui.typing = None;
+        if let Some(e) = &mut self.sketch {
+            e.end_dim();
+        }
+    }
+
+    fn apply_dim(&mut self, key: String, text: String, cx: &mut Context<Self>) -> bool {
+        let Some(e) = &self.sketch else { return false };
         let fresh = e.dim_fresh.as_ref().is_some_and(|f| f.key == key);
-        e.end_dim();
         let unit = crate::prefs::units::current();
         let Some(dim) = e.dims(0.0).into_iter().find(|d| d.key == key) else { return false };
         let sketch = e.feature.clone();
@@ -658,7 +671,7 @@ impl Viewport {
     }
 
     /// A press beside a field with a typed number sets it as Enter does, true when it took the press.
-    fn typed_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+    fn typed_press(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(key) = self.typed_key() else { return false };
         let label = self.dim_at(position);
         if label.as_deref() == Some(key) {
@@ -671,8 +684,7 @@ impl Viewport {
         });
         if self.set_typed(cx) {
             if let Some(label) = label {
-                self.open_dim(label);
-                self.value_tapped(cx);
+                self.tap_dim(label, window, cx);
             } else if let Some(id) = shape {
                 self.sketch_do(cx, |e| e.dim_one(&id));
             }
@@ -691,6 +703,66 @@ impl Viewport {
         let value = dim.zip(self.sketch.as_ref()).map(|(d, e)| self.dim_text(&e.feature, &d, unit));
         self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
         self.sketch_ui.typing_all = true;
+    }
+
+    fn tap_dim(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.typed_key() != Some(&key) {
+            self.open_dim(key.clone());
+        }
+        let Some((_, text)) = self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == key) else { return };
+        let Some(e) = &self.sketch else { return };
+        let Some(dim) = e.dims(0.).into_iter().find(|d| d.key == key && !d.driven) else { return };
+        let unit = if dim.angle { "deg" } else { crate::prefs::units::current().id() };
+        let sketch = e.feature.clone();
+        let opened = numpad::dimension(text, unit, window, cx, move |v, raw, cx| {
+            if v.sketch.as_ref().is_none_or(|e| e.feature != sketch)
+                || v.sketch_ui.typing.as_ref().is_none_or(|(k, _)| *k != key)
+            {
+                return true;
+            }
+            if let Some(text) = raw {
+                if !v.apply_dim(key.clone(), text, cx) {
+                    return false;
+                }
+            }
+            v.close_dim();
+            cx.notify();
+            true
+        });
+        if !opened {
+            self.value_tapped(cx);
+        }
+    }
+
+    fn tap_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(e) = &self.sketch else { return };
+        let Some(text) = &e.entry else { return };
+        let tool = e.tool;
+        let unit = match tool {
+            Tool::Rotate => "deg",
+            Tool::Scale => "",
+            _ => crate::prefs::units::current().id(),
+        };
+        let sketch = e.feature.clone();
+        let opened = numpad::dimension(text, unit, window, cx, move |v, raw, cx| {
+            if v.sketch.as_ref().is_none_or(|e| e.feature != sketch || e.tool != tool || e.entry.is_none()) {
+                return true;
+            }
+            if raw.as_ref().is_some_and(|s| s.trim().is_empty()) {
+                return false;
+            }
+            v.sketch_do(cx, |e| match raw {
+                Some(text) => {
+                    e.entry = Some(text);
+                    e.entry_key("enter", None)
+                }
+                None => e.entry_key("escape", None),
+            });
+            v.sketch.as_ref().is_none_or(|e| e.entry.is_none())
+        });
+        if !opened {
+            self.value_tapped(cx);
+        }
     }
 
     fn dim_text(&self, sketch: &str, dim: &Dim, unit: crate::prefs::units::Unit) -> String {
@@ -722,7 +794,7 @@ impl Viewport {
         }
     }
 
-    pub(super) fn sketch_release(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn sketch_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sketch_ui.left_down = false;
         if self.sketch_gizmo_release(cx) {
             return;
@@ -737,12 +809,7 @@ impl Viewport {
                 place::LabelEnd::Placed => {
                     self.commit_sketch_as(own.then(|| DIM_STEP.into()), i18n::t("sketch.step.placeDim"), cx);
                 }
-                place::LabelEnd::Click(key) => {
-                    if self.typed_key() != Some(&key) {
-                        self.open_dim(key);
-                    }
-                    self.value_tapped(cx);
-                }
+                place::LabelEnd::Click(key) => self.tap_dim(key, window, cx),
                 place::LabelEnd::Unchanged => {}
             }
             cx.notify();
@@ -763,7 +830,7 @@ impl Viewport {
     }
 
     /// The cursor while sketching or picking a plane, true when it took it.
-    pub(super) fn sketch_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+    pub(super) fn sketch_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
             self.pick_hover(event.position, cx);
             return true;
@@ -771,7 +838,7 @@ impl Viewport {
         if event.pressed_button != Some(MouseButton::Left)
             && self.sketch.as_ref().is_some_and(|e| e.label_drag.is_some())
         {
-            self.sketch_release(cx);
+            self.sketch_release(window, cx);
         }
         // A release outside the window never reaches us, so an unpressed move ends a centre drag.
         if event.pressed_button != Some(MouseButton::Left) {
@@ -878,7 +945,7 @@ impl Viewport {
             // AltGr arrives as Ctrl+Alt, and is how @ is typed on many layouts.
             let plain = !m.platform && (!(m.control || m.alt) || (m.control && m.alt && ch == Some("@")));
             let single = crate::commands::single_keys(cx);
-            if crate::shell::numpad::replacing() {
+            if numpad::replacing() {
                 if let Some(b) = e.point_box.as_mut() {
                     match b.field {
                         point_entry::Field::X => b.x_typed = false,
@@ -938,12 +1005,7 @@ impl Viewport {
             "enter" => {
                 self.set_typed(cx);
             }
-            "escape" => {
-                self.sketch_ui.typing = None;
-                if let Some(e) = &mut self.sketch {
-                    e.end_dim();
-                }
-            }
+            "escape" => self.close_dim(),
             "backspace" => {
                 if std::mem::take(&mut self.sketch_ui.typing_all) {
                     text.clear();
@@ -1580,9 +1642,9 @@ impl Viewport {
                         .when(crate::ui::for_fingers(cx), |d| {
                             d.occlude().on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(|v, _, _, cx| {
+                                cx.listener(|v, _, window, cx| {
                                     cx.stop_propagation();
-                                    v.value_tapped(cx);
+                                    v.tap_entry(window, cx);
                                 }),
                             )
                         })
@@ -2079,6 +2141,10 @@ mod pattern_tests;
 #[cfg(test)]
 #[path = "sketch_typed_tests.rs"]
 mod typed_tests;
+
+#[cfg(test)]
+#[path = "sketch_pad_tests.rs"]
+mod pad_tests;
 
 #[cfg(test)]
 #[path = "sketch_text_tests.rs"]

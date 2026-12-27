@@ -2058,7 +2058,7 @@ impl Render for Viewport {
                     {
                         return;
                     }
-                    this.sketch_release(cx);
+                    this.sketch_release(w, cx);
                     this.gizmo_release(cx);
                     this.release(cx);
                     this.blend_ask(w, cx);
@@ -2168,7 +2168,8 @@ impl Render for Viewport {
                 {
                     return;
                 }
-                if this.nav.is_some() || !(this.sketch_move(e, cx) || this.gizmo_move(e, cx) || this.carry_move(e, cx))
+                if this.nav.is_some()
+                    || !(this.sketch_move(e, w, cx) || this.gizmo_move(e, cx) || this.carry_move(e, cx))
                 {
                     let boxing = this.picking.area.is_some();
                     this.mouse_move(e, cx);
