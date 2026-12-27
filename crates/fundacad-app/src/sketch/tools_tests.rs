@@ -881,3 +881,55 @@ fn a_typed_number_is_named_by_what_it_sets() {
     e.click(p(-10.0, 7.0), PPM);
     assert_eq!(e.entry_tag(), crate::i18n::t("tool.offset"));
 }
+
+#[test]
+fn a_projected_spline_chain_previews_and_commits_together_without_an_offset_constraint() {
+    let mut e = editor(json!([
+        {"id":"l1","type":"line","x1":3,"y1":7,"x2":13,"y2":7},
+        {"id":"p1","type":"projected",
+        "source":{"kind":"edge","body":"b1","sel":{"kind":"edge","by":"nearest","point":[13,12,0]}},
+        "curve":{"kind":"poly","pts":[[13,7],[13,12],[13,17]]}},
+        {"id":"l2","type":"line","x1":13,"y1":17,"x2":3,"y2":17}
+    ]));
+    e.arm(Tool::Offset);
+    e.click(p(8., 7.), PPM);
+    assert_eq!(e.picked(), ["l1", "p1", "l2"]);
+    e.hover(p(8., 9.), PPM);
+    let preview = e.modify_preview();
+    assert_eq!(preview.len(), 3);
+    assert_eq!(preview[1]["type"], "spline");
+    assert_eq!(preview[1]["points"], json!([{"x":11.0,"y":9.0},{"x":11.0,"y":12.0},{"x":11.0,"y":15.0}]));
+    assert!(e.click(p(8., 9.), PPM).is_some());
+    assert_eq!(ids(&e), ["l1", "p1", "l2", "line1", "spline1", "line2"]);
+    assert!(!e.constraints.iter().any(|c| c["type"] == "offset"));
+}
+
+#[test]
+fn a_collapsed_spline_chain_does_not_fall_back_to_the_picked_line() {
+    let mut e = editor(json!([
+        {"id":"l1","type":"line","x1":3,"y1":7,"x2":13,"y2":7},
+        {"id":"s1","type":"spline","points":[{"x":13,"y":7},{"x":13,"y":12},{"x":13,"y":17}]},
+        {"id":"l2","type":"line","x1":13,"y1":17,"x2":3,"y2":17}
+    ]));
+    assert!(e.offset_copies("l1", 6.).is_none());
+    e.toggle_offset_chain();
+    assert_eq!(e.offset_copies("l1", 6.).unwrap().0.len(), 1);
+}
+
+#[test]
+fn an_open_control_spline_joins_the_line_at_the_sampled_offset() {
+    let e = editor(json!([
+        {"id":"l1","type":"line","x1":3,"y1":7,"x2":13,"y2":7},
+        {"id":"b1","type":"bspline","poles":[{"x":13,"y":7},{"x":17,"y":12},{"x":13,"y":17}],"degree":2,"closed":false}
+    ]));
+    let (pieces, linked) = e.offset_copies("b1", 1.).unwrap();
+    assert!(!linked);
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(pieces[0].0, "l1");
+    assert_eq!(pieces[1].0, "b1");
+    let end = &pieces[1].1["points"][0];
+    assert_eq!(pieces[0].1["x2"], end["x"]);
+    assert_eq!(pieces[0].1["y2"], end["y"]);
+    assert!((end["y"].as_f64().unwrap() - 8.).abs() < 1e-6);
+    assert!(pieces[1].1["points"].as_array().unwrap().len() > 3);
+}
