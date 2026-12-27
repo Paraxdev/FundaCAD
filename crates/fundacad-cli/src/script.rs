@@ -66,10 +66,7 @@ fn build(path: &Path) -> Result<String, String> {
     if let Some(s) = built.skipped.first() {
         return Err(format!("feature {} was skipped: {}", s.feature_id, s.message()));
     }
-    if let Some(doc) = raw.as_object_mut() {
-        doc.insert("bodyIds".into(), serde_json::json!(built.body_ids));
-        model::write_tracked_faces(doc, &built.tracked_faces.into_iter().collect());
-    }
+    super::export::record_rebuild(&mut raw, built);
     for note in notes {
         eprintln!("note: {note}");
     }

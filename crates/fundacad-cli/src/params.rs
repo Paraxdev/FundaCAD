@@ -107,8 +107,13 @@ fn variant(args: &Args<'_>) -> Result<(), String> {
         }
     }
     let built = super::export::rebuild_saved(model)?;
-    for s in &built.skipped {
-        eprintln!("warning: {}: {}", s.feature_id, s.message());
+    if built.skipped.is_empty() {
+        super::export::record_rebuild(model, built);
+    } else {
+        // A partial rebuild cannot replace the original body's reference map.
+        for s in &built.skipped {
+            eprintln!("warning: {}: {}", s.feature_id, s.message());
+        }
     }
 
     let mut geometry = BTreeMap::new();

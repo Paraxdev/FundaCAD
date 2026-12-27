@@ -39,6 +39,8 @@ fn edits_recompute_dependents_and_keep_the_original_and_metadata() {
     assert_eq!(saved["document"]["parameters"], json!({"w":6, "margin":3, "span":15}));
     assert_eq!(saved["document"]["paramDefs"]["margin"]["expr"], "w / 2");
     assert_eq!(saved["document"]["features"][0]["length"], 15);
+    assert!(!saved["document"]["bodyIds"].as_object().unwrap().is_empty());
+    assert!(saved.get("bodyIds").is_none());
     assert_eq!(fs::read_to_string(dir.join("part.funda")).unwrap(), original);
 }
 

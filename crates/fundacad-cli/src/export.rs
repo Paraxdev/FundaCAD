@@ -109,6 +109,14 @@ pub(super) fn rebuild_saved(raw: &Value) -> Result<builder::Rebuild, String> {
     Ok(built)
 }
 
+/// Keep the same persistent body IDs and face extents as the app after a rebuild.
+pub(super) fn record_rebuild(model: &mut Value, built: builder::Rebuild) {
+    if let Some(doc) = model.as_object_mut() {
+        doc.insert("bodyIds".into(), json!(built.body_ids));
+        fundacad_mcp::model::write_tracked_faces(doc, &built.tracked_faces.into_iter().collect());
+    }
+}
+
 fn export(args: &Args) -> Result<Vec<String>, String> {
     // Imported geometry resolves through the blob store, so the document's embedded blobs go where the rebuild reads.
     let mut _own_blobs = None;
