@@ -26,6 +26,10 @@ fn the_phone_introduces_the_model_rail_then_follows_the_pointer() {
     assert!(!r.show_names(true));
     r.over = Some(true);
     assert!(r.show_names(true));
+    r.covered = true;
+    assert!(!r.show_names(true));
+    r.covered = false;
+    assert!(r.show_names(true));
     r.open = Some("create".into());
     assert!(!r.show_names(true));
     r.open = None;

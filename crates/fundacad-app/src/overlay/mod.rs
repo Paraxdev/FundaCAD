@@ -305,6 +305,10 @@ pub fn toggle_palette(window: &mut Window, cx: &mut App) {
 }
 
 impl Overlay {
+    pub(crate) fn has_notice(&self) -> bool {
+        self.notice.current.is_some()
+    }
+
     fn modal(&self) -> bool {
         self.menu.is_some() || self.radial.is_some() || self.palette.is_some() || self.confirm.is_some()
     }
