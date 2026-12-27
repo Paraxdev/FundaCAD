@@ -164,9 +164,7 @@ impl WindowShared {
 
     /// `dispatch` for the recognizer, which goes by what GPUI made of the event.
     fn answer(&self, event: PlatformInput) -> Answer {
-        self.dispatch(event)
-            .map(|result| Answer { claimed: result.default_prevented })
-            .unwrap_or_default()
+        self.dispatch(event).map(|result| Answer { claimed: result.default_prevented }).unwrap_or_default()
     }
 
     fn now(&self) -> Duration {
@@ -188,9 +186,37 @@ impl WindowShared {
             event.action(),
             MotionAction::HoverEnter | MotionAction::HoverMove | MotionAction::HoverExit | MotionAction::Scroll
         );
+        let tool = event.pointers().next().map(|p| p.tool_type());
+        let pen = matches!(tool, Some(ToolType::Stylus | ToolType::Eraser));
+        if pen {
+            gpui::note_pointer(if tool == Some(ToolType::Eraser) {
+                gpui::PointerKind::Eraser
+            } else {
+                gpui::PointerKind::Pen
+            });
+            // A tip normally leaves hover range just before contact. Keep its menu open.
+            if event.action() != MotionAction::HoverExit {
+                self.handle_mouse(event, modifiers);
+            }
+            return;
+        }
+        if event.action() == MotionAction::Down
+            && (tool == Some(ToolType::Palm)
+                || (gpui::recent_pen()
+                    && event.pointers().next().is_some_and(|p| p.tool_type() == ToolType::Finger && p.size() > 0.65)))
+        {
+            return;
+        }
         let by_mouse = event.source() == Source::Mouse
             || event.pointers().next().is_some_and(|p| p.tool_type() == ToolType::Mouse);
+        if self.mouse.borrow().held() && !by_mouse && event.action() != MotionAction::Cancel {
+            // A palm cannot move or release a pen that is still in contact.
+            return;
+        }
         if hovers || by_mouse || self.mouse.borrow().held() {
+            if by_mouse {
+                gpui::note_pointer(gpui::PointerKind::Mouse);
+            }
             self.handle_mouse(event, modifiers);
         } else {
             self.handle_fingers(event);
@@ -206,9 +232,7 @@ impl WindowShared {
         let Some(pointer) = event.pointers().next() else { return };
         let at = self.place(pointer.x(), pointer.y());
         self.pointer.set(at);
-        if event.action() == MotionAction::Down {
-            gpui::note_pointer(gpui::PointerKind::Mouse);
-        }
+        let stylus = matches!(pointer.tool_type(), ToolType::Stylus | ToolType::Eraser);
         let events = {
             let mut mouse = self.mouse.borrow_mut();
             match event.action() {
@@ -220,6 +244,12 @@ impl WindowShared {
                 MotionAction::HoverExit if event.button_state().0 != 0 => return,
                 MotionAction::HoverExit => vec![mouse.left(at, modifiers)],
                 MotionAction::Up | MotionAction::Cancel => mouse.at(at, 0, modifiers, self.now()),
+                MotionAction::Down if stylus => {
+                    let button = if event.button_state().0 & 0x60 != 0 { 2 } else { 1 };
+                    mouse.at(at, button, modifiers, self.now())
+                }
+                MotionAction::Move if stylus => mouse.tip_move(at, modifiers),
+                _ if stylus => mouse.at(at, 0, modifiers, self.now()),
                 // Some touchpads report a tap as a press with no button.
                 MotionAction::Down => mouse.at(at, event.button_state().0.max(1), modifiers, self.now()),
                 _ => mouse.at(at, event.button_state().0, modifiers, self.now()),

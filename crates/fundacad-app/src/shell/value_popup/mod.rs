@@ -95,6 +95,7 @@ pub struct Field {
     pub held: bool,
     /// What a press on a field its owner types does.
     tap: Option<Handler>,
+    numeric: bool,
 }
 
 impl Field {
@@ -109,7 +110,13 @@ impl Field {
             active: false,
             held: true,
             tap: None,
+            numeric: true,
         }
+    }
+
+    fn free_text(mut self) -> Self {
+        self.numeric = false;
+        self
     }
 
     pub fn keyed(mut self, keyed: bool) -> Self {
@@ -528,6 +535,9 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
     let value = match &f.input {
         Some(input) => {
             let on = input.focus_handle(cx).is_focused(window);
+            if f.numeric {
+                super::numpad::walked(input, super::numpad::kind(&f.unit), window, cx);
+            }
             let chars = input.read(cx).value().chars().count();
             div()
                 .w(px(input_w(chars).max(least)))
@@ -541,6 +551,7 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
                 .border_1()
                 .border_color(transparent_black())
                 .when(on, |d| d.border_color(t.accent))
+                .when(f.numeric, |d| super::numpad::bind(d, input, super::numpad::kind(&f.unit)))
                 .capture_any_mouse_down(|_, _, _| TAPPED.set(true))
                 .child(
                     Input::new(input)
@@ -584,10 +595,23 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
         .child(name)
         .child(value)
         .children(unit)
-        .when_some(f.tap.clone().filter(|_| for_fingers(cx)), |d, tap| {
-            d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                cx.stop_propagation();
-                tap(window, cx)
+        .when(f.keyed || f.tap.is_some(), |d| {
+            let (raw, unit) = (f.text.clone(), f.unit.clone());
+            d.capture_any_mouse_down(move |e, w, cx| {
+                if e.button == MouseButton::Left {
+                    super::numpad::keyed(&raw, &unit, e.position, w, cx)
+                }
             })
         })
+        .when_some(
+            f.tap
+                .clone()
+                .filter(|_| for_fingers(cx) || matches!(last_pointer(), PointerKind::Touch | PointerKind::Pen)),
+            |d, tap| {
+                d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    cx.stop_propagation();
+                    tap(window, cx)
+                })
+            },
+        )
 }

@@ -46,3 +46,15 @@ fn a_wheel_turn_counts_in_lines() {
     };
     assert!(matches!(e.delta, ScrollDelta::Lines(d) if d.y == 1. && d.x == 0.));
 }
+
+#[test]
+fn a_tip_drag_keeps_its_button_until_lift() {
+    let at = point(px(7.), px(9.));
+    for (bit, button) in [(1, "Left"), (2, "Right")] {
+        let mut m = Mouse::default();
+        m.at(at, bit, Modifiers::default(), Duration::ZERO);
+        assert_eq!(names(&m.tip_move(at, Modifiers::default())), [format!("move Some({button})")]);
+        m.at(at, 0, Modifiers::default(), Duration::from_secs(1));
+        assert_eq!(names(&m.tip_move(at, Modifiers::default())), ["move None"]);
+    }
+}

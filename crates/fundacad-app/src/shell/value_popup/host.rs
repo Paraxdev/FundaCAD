@@ -81,7 +81,7 @@ impl Shell {
                 _ => None,
             });
             if let Some((key, input)) = text.and_then(|k| self.fields.get(&k).map(|f| (k, f))) {
-                popup = popup.field(Field::new(s.label.text(), "").input(input.input.clone()));
+                popup = popup.field(Field::new(s.label.text(), "").free_text().input(input.input.clone()));
                 keys.push(key);
                 continue;
             }

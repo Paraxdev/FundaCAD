@@ -1156,6 +1156,9 @@ impl Viewport {
                 let Some(ch) = event.keystroke.key_char.as_deref() else { return true };
                 if ch.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '+' | '-' | '*' | '/' | ' ')) {
                     b.resume_typing();
+                    if crate::shell::numpad::replacing() {
+                        b.typing = None;
+                    }
                     b.typing.get_or_insert_with(String::new).push_str(ch);
                 }
             }

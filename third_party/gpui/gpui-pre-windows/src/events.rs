@@ -385,6 +385,7 @@ impl WindowsWindowInner {
         if pressed_button.is_none() && new_position == self.state.mouse_position.get() {
             return Some(1);
         }
+        note_pointer(pressed_by(unsafe { GetMessageExtraInfo() }.0));
         self.state.mouse_position.set(new_position);
 
         let Some(mut func) = self.state.callbacks.input.take() else {

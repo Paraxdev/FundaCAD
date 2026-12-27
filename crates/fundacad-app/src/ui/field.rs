@@ -181,6 +181,13 @@ impl RenderOnce for Field {
             .flex()
             .items_center()
             .overflow_hidden();
+        let el = match (&input, kind) {
+            (Some(i), Kind::Param | Kind::Pref) => {
+                let unit = unit.as_ref().map_or("", |(u, _)| u.as_ref());
+                crate::shell::numpad::bind(el, i, crate::shell::numpad::kind(unit))
+            }
+            _ => el,
+        };
         let tf = t.clone();
         let field = stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
             let l = look(&tf, kind, check, s);

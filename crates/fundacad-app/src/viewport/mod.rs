@@ -1975,6 +1975,17 @@ impl Render for Viewport {
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, w, cx| {
                     let first = this.picking.first_click.take();
+                    if gpui::last_pointer() == gpui::PointerKind::Eraser {
+                        this.erase_at(e.position, cx);
+                        return;
+                    }
+                    if gpui::last_pointer() == gpui::PointerKind::Touch
+                        && gpui::recent_pen()
+                        && crate::settings::read::<bool>("penNavigation").unwrap_or(true)
+                    {
+                        this.nav_press(Nav::Orbit, e.position, MouseButton::Left);
+                        return;
+                    }
                     if this.cube_pick_press(e.position, cx) {
                         return;
                     }
@@ -2018,6 +2029,9 @@ impl Render for Viewport {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, w, cx| {
+                    if gpui::last_pointer() == gpui::PointerKind::Eraser {
+                        return;
+                    }
                     this.hurry_build();
                     if this.hook_pointer(plugin_view::Pointer::Up, e.position, cx) {
                         return;
@@ -2057,7 +2071,11 @@ impl Render for Viewport {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseDownEvent, _, _| {
-                    this.nav_down(MouseButton::Right, e);
+                    if gpui::last_pointer() == gpui::PointerKind::Pen {
+                        this.right.barrel_down(e.position);
+                    } else {
+                        this.nav_down(MouseButton::Right, e);
+                    }
                 }),
             )
             .on_mouse_down(
@@ -2069,6 +2087,9 @@ impl Render for Viewport {
             .on_mouse_up(
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
+                    if this.right.barrel_origin().is_some() && this.picking.area.is_some() {
+                        this.area_end(cx);
+                    }
                     this.nav_release(MouseButton::Right);
                     display::set_orbiting(this.orbiting());
                     cx.notify();
@@ -2115,6 +2136,20 @@ impl Render for Viewport {
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
+                if let Some(from) = this.right.barrel_origin() {
+                    if e.pressed_button == Some(MouseButton::Right) {
+                        this.right.moved(e.position);
+                        if this.picking.area.is_none() && Self::dragged(from, e.position) && this.area_allowed() {
+                            this.area_begin(from, select::mods(&e.modifiers));
+                        }
+                        if this.picking.area.is_some() {
+                            this.area_to(e.position, cx);
+                        }
+                        return;
+                    }
+                    this.right = Default::default();
+                    this.area_end(cx);
+                }
                 this.area_grab_resume(e, cx);
                 if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.key_aim_move(e, cx)

@@ -1,0 +1,475 @@
+//! Floating calculator for a numeric input. Keep focus in the real field so its edit history, preview and
+//! validation are the same as when typing on a keyboard.
+
+use crate::inspector::{self, Kind};
+use crate::theme::Theme;
+use crate::ui::{compact, solid_card, text};
+
+use gpui::*;
+use gpui_kit::component::input::InputState;
+use std::cell::{Cell, RefCell};
+
+#[cfg(test)]
+#[path = "numpad_tests.rs"]
+mod tests;
+
+const KEY: &str = "numberPad";
+const W: f32 = 284.;
+const H: f32 = 334.;
+const DIGITS: [&str; 24] = [
+    "7", "8", "9", "÷", "(", ")", "4", "5", "6", "×", "±", "⌫", "1", "2", "3", "−", "C", "↹", "0", ".", "/", "+", "✕",
+    "✓",
+];
+const FUNCTIONS: [&str; 24] = [
+    "sin", "cos", "tan", "asin", "acos", "atan", "abs", "sqrt", "floor", "ceil", "round", "PI", "min", "max", "if",
+    ",", ";", "⌫", "<", "≤", "=", "≠", "≥", ">",
+];
+
+#[derive(Clone)]
+struct Target {
+    input: WeakEntity<InputState>,
+    // Tools which normally read keys from the viewport get an editing buffer until Confirm.
+    scratch: Option<Entity<InputState>>,
+    bare: f64,
+    kind: Kind,
+    at: Point<Pixels>,
+}
+thread_local! {
+ static TARGET: RefCell<Option<Target>> = const { RefCell::new(None) };
+ static PAGE: Cell<usize> = const { Cell::new(0) };
+ static REPLACING: Cell<bool> = const { Cell::new(false) };
+ static SENDING: Cell<bool> = const { Cell::new(false) };
+ static POSITION: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+ static REPEAT: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
+ static WALK: Cell<bool> = const { Cell::new(false) };
+ static DRAG: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+}
+
+/// The first digit accepted from the pad replaces any previous typing in a viewport value box.
+pub(crate) fn replacing() -> bool {
+    REPLACING.get()
+}
+
+pub(crate) fn mode() -> usize {
+    crate::settings::read::<usize>(KEY).unwrap_or_default().min(2)
+}
+pub(crate) fn set_mode(value: usize, cx: &mut App) {
+    crate::settings::write(KEY, &value);
+    if value == 2 {
+        close();
+    }
+    cx.refresh_windows();
+}
+
+fn wanted(mode: usize, kind: PointerKind) -> bool {
+    mode == 1 || mode == 0 && matches!(kind, PointerKind::Touch | PointerKind::Pen)
+}
+fn close() {
+    TARGET.set(None);
+    release();
+    hold_virtual_keyboard(false);
+}
+pub(super) fn keyboard(window: &mut Window) {
+    if !SENDING.get() && TARGET.with_borrow(Option::is_some) {
+        close();
+        window.refresh();
+    }
+}
+
+/// Wrap only numeric inputs. Search, names and other free text still get the system keyboard.
+pub(crate) fn bind<E: InteractiveElement>(el: E, input: &Entity<InputState>, kind: Kind) -> E {
+    let input = input.downgrade();
+    el.capture_any_mouse_down(move |ev, window, _| {
+        if ev.button != MouseButton::Left || !wanted(mode(), last_pointer()) {
+            close();
+            return;
+        }
+        TARGET.set(Some(Target { input: input.clone(), scratch: None, bare: 1., kind, at: ev.position }));
+        PAGE.set(0);
+        hold_virtual_keyboard(true);
+        window.dismiss_virtual_keyboard();
+        window.refresh();
+    })
+}
+
+pub(super) fn release() {
+    REPEAT.take();
+    DRAG.set(None);
+}
+
+/// Moving between numeric fields keeps the pad open. Walking onto a name leaves it to the system keyboard.
+pub(super) fn walked(input: &Entity<InputState>, kind: Kind, window: &Window, cx: &App) {
+    if WALK.get() && input.focus_handle(cx).is_focused(window) {
+        WALK.set(false);
+        TARGET.set(Some(Target {
+            input: input.downgrade(),
+            scratch: None,
+            bare: 1.,
+            kind,
+            at: input.read(cx).input_bounds().center(),
+        }));
+        hold_virtual_keyboard(true);
+    }
+}
+
+pub(super) fn keyed(value: &str, unit: &str, at: Point<Pixels>, w: &mut Window, cx: &mut App) {
+    if !wanted(mode(), last_pointer()) {
+        return;
+    }
+    let input = cx.new(|cx| InputState::new(w, cx));
+    input.update(cx, |i, cx| {
+        i.set_value(value.trim_end_matches('|').to_string(), w, cx);
+        i.select_all(w, cx);
+    });
+    let bare = match unit {
+        "in" => 25.4,
+        "cm" => 10.,
+        _ => 1.,
+    };
+    TARGET.set(Some(Target { input: input.downgrade(), scratch: Some(input), bare, kind: kind(unit), at }));
+    PAGE.set(0);
+    hold_virtual_keyboard(true);
+    w.dismiss_virtual_keyboard();
+    w.refresh();
+}
+
+fn place(area: compact::Layout, at: Point<Pixels>, saved: Option<Point<Pixels>>) -> Point<Pixels> {
+    let left = area.safe.left + 5.;
+    let right = (area.w - area.safe.right - W - 5.).max(left);
+    let top = area.safe.top + 5.;
+    let bottom = (area.h - area.safe.bottom - H - 5.).max(top);
+    let x = at.x.as_f32();
+    let y = at.y.as_f32();
+    let fits = |l: f32, t: f32| x < l - 32. || x > l + W + 32. || y < t - 24. || y > t + H + 24.;
+    if let Some(p) = saved {
+        let (l, t) = (p.x.as_f32().clamp(left, right), p.y.as_f32().clamp(top, bottom));
+        if fits(l, t) {
+            return point(px(l), px(t));
+        }
+    }
+    let l = if x < area.w / 2. { right } else { left };
+    let t = if y < area.h / 2. { bottom } else { top };
+    point(px(l), px(t))
+}
+
+fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut App) {
+    let Some(field) = target.input.upgrade() else {
+        close();
+        return;
+    };
+    if target.scratch.is_none() && !field.focus_handle(cx).is_focused(window) {
+        close();
+        return;
+    }
+    match key {
+        "✓" | "✕" | "↹" | "⇤" => {
+            let action = match key {
+                "✓" => "enter",
+                "✕" => "escape",
+                "⇤" => "shift-tab",
+                _ => "tab",
+            };
+            let typed = if target.scratch.is_some() && key != "✕" {
+                let raw = field.read(cx).value().to_string();
+                let Ok(n) = inspector::parse_in(target.kind, &raw, target.bare) else { return };
+                Some((n / target.bare).to_string())
+            } else {
+                None
+            };
+            close();
+            window.defer(cx, move |w, cx| {
+                SENDING.set(true);
+                if let Some(typed) = typed {
+                    for (i, c) in typed.chars().enumerate() {
+                        REPLACING.set(i == 0);
+                        let mut k = Keystroke::parse("0").unwrap();
+                        k.key = c.to_string();
+                        k.key_char = Some(k.key.clone());
+                        w.dispatch_keystroke(k, cx);
+                        REPLACING.set(false);
+                    }
+                }
+                WALK.set(action.ends_with("tab"));
+                w.dispatch_keystroke(Keystroke::parse(action).unwrap(), cx);
+                w.on_next_frame(|_, _| WALK.set(false));
+                SENDING.set(false);
+                w.refresh();
+            });
+        }
+        _ => field.update(cx, |i, cx| {
+            let raw = i.value().to_string();
+            let mut range = i.selected_range();
+            let mut inside = false;
+            let token = match key {
+                "C" => {
+                    range = 0..raw.len();
+                    String::new()
+                }
+                "⌫" => {
+                    if range.is_empty() {
+                        range.start = raw[..range.start].char_indices().next_back().map_or(0, |(j, _)| j);
+                    }
+                    String::new()
+                }
+                "±" => {
+                    range = 0..raw.len();
+                    if let Some(body) = raw.strip_prefix("-(").and_then(|v| v.strip_suffix(')')) {
+                        body.into()
+                    } else {
+                        format!("-({raw})")
+                    }
+                }
+                "−Δ" | "+Δ" => {
+                    let Ok(value) = inspector::parse_in(target.kind, &raw, target.bare) else { return };
+                    range = 0..raw.len();
+                    let delta = if target.kind == Kind::Length { step } else { 1. };
+                    crate::prefs::units::display_round(
+                        (if key == "+Δ" { value + delta } else { value - delta }) / target.bare,
+                    )
+                    .to_string()
+                }
+                "÷" => "/".into(),
+                "×" => "*".into(),
+                "−" => "-".into(),
+                "≤" => "<=".into(),
+                "≥" => ">=".into(),
+                "=" => "==".into(),
+                "≠" => "!=".into(),
+                name if FUNCTIONS[..13].contains(&name) && name != "PI" => {
+                    inside = true;
+                    format!("{name}()")
+                }
+                other => other.to_owned(),
+            };
+            let cursor = range.start + token.len();
+            i.set_selected_range(range, cx);
+            i.replace_text_in_range(None, &token, window, cx);
+            if inside {
+                i.set_selected_range(cursor - 1..cursor - 1, cx);
+            }
+            if PAGE.get() != 0 {
+                PAGE.set(0);
+            }
+        }),
+    }
+    window.refresh();
+}
+
+pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> Option<Div> {
+    let target = TARGET.with_borrow(Clone::clone)?;
+    let Some(input) =
+        target.input.upgrade().filter(|i| target.scratch.is_some() || i.focus_handle(cx).is_focused(window))
+    else {
+        close();
+        return None;
+    };
+    let state = input.read(cx);
+    let raw = state.value().to_string();
+    let caret = state.cursor();
+    let result = inspector::parse_in(target.kind, &raw, target.bare);
+    let color = if result.is_err() { t.error } else { t.accent_hot };
+    let answer = result.map_or_else(
+        |e| e,
+        |n| match target.kind {
+            Kind::Length => crate::prefs::units::current().spell_length(n),
+            _ => format!("{}{}", crate::prefs::units::display_round(n), target.kind.unit()),
+        },
+    );
+    let at = if target.scratch.is_some() { target.at } else { state.input_bounds().center() };
+    let pos = place(compact::now(), at, POSITION.get());
+    let mut display = raw.clone();
+    if display.is_char_boundary(caret) {
+        display.insert(caret, '│');
+    }
+    let drag = div()
+        .id("number-pad-grip")
+        .w(px(44.))
+        .h(px(46.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(t.text_mute)
+        .child("⠿")
+        .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
+            w.prevent_default();
+            cx.stop_propagation();
+            DRAG.set(Some(ev.position - pos));
+        });
+    let run = TextRun {
+        len: raw.len(),
+        font: font(crate::theme::UI_FONT),
+        color: Default::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let shaped = window.text_system().shape_line(raw.clone().into(), px(13.), &[run], None);
+    let width = 220.;
+    let start = pos.x + px(50.);
+    let field = text(t, 13.)
+        .id("number-pad-value")
+        .w(px(width))
+        .h(px(46.))
+        .flex()
+        .flex_col()
+        .justify_center()
+        .overflow_hidden()
+        .child(div().truncate().child(display))
+        .child(div().text_size(px(11.)).text_color(color).truncate().child(answer))
+        .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
+            w.prevent_default();
+            cx.stop_propagation();
+            let p = shaped.closest_index_for_x(ev.position.x - start);
+            input.update(cx, |i, cx| i.set_selected_range(p..p, cx));
+            w.refresh();
+        });
+    let key = |s: &str, id: usize, label: String, width: f32| {
+        let target = target.clone();
+        let token = s.to_owned();
+        let selected = matches!((PAGE.get(), s), (0, "123") | (1, "fx") | (2, "𝑥"));
+        let fill = if s == "✓" {
+            t.accent
+        } else if selected {
+            t.raised_2
+        } else {
+            t.raised
+        };
+        let ink = if s == "✓" { t.on_accent } else { t.text };
+        let hot = t.hover_wash;
+        let down = t.accent;
+        text(t, if label.chars().count() > 3 { 12. } else { 15. })
+            .id(("pad-key", id))
+            .debug_selector(move || format!("pad-key-{id}"))
+            .w(px(width))
+            .h(px(44.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(9.))
+            .bg(fill)
+            .text_color(ink)
+            .hover(move |d| d.bg(hot))
+            .active(move |d| d.bg(down))
+            .child(div().truncate().child(label))
+            .on_mouse_down(MouseButton::Left, move |_, w, cx| {
+                w.prevent_default();
+                cx.stop_propagation();
+                match token.as_str() {
+                    "123" => PAGE.set(0),
+                    "fx" => PAGE.set(1),
+                    "𝑥" => PAGE.set(2),
+                    _ => {
+                        apply(&token, &target, step, w, cx);
+                        if matches!(token.as_str(), "⌫" | "+Δ" | "−Δ") {
+                            let token = token.clone();
+                            let target = target.clone();
+                            REPEAT.set(Some(w.spawn(cx, async move |cx| {
+                                let mut ms = 420;
+                                loop {
+                                    cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
+                                    if cx.update(|w, cx| apply(&token, &target, step, w, cx)).is_err() {
+                                        break;
+                                    }
+                                    ms = 85;
+                                }
+                            })));
+                        }
+                    }
+                }
+                w.refresh();
+            })
+    };
+    let line = || div().flex().flex_none().gap(px(2.));
+    let header = line().child(drag).child(field);
+    let mut pad = solid_card(t)
+        .id("number-pad")
+        .debug_selector(|| "number-pad".into())
+        .on_mouse_down_out(|_, w, _| {
+            close();
+            w.refresh();
+        })
+        .absolute()
+        .top(pos.y)
+        .left(pos.x)
+        .w(px(W))
+        .h(px(H.min((compact::now().h - compact::now().safe.top - compact::now().safe.bottom - 10.).max(96.))))
+        .p(px(3.))
+        .gap(px(2.))
+        .bg(t.float_bg_solid)
+        .on_mouse_down(MouseButton::Left, |_, w, cx| {
+            w.prevent_default();
+            cx.stop_propagation();
+        })
+        .child(header)
+        .child(line().children(
+            ["123", "fx", "𝑥", "−Δ", "+Δ", "⇤"].iter().enumerate().map(|(i, k)| key(k, i, k.to_string(), 44.)),
+        ));
+    let mut body = div().id("number-pad-body").flex().flex_col().gap(px(2.)).min_h_0().overflow_y_scroll();
+    if PAGE.get() == 2 {
+        let known = inspector::expr::known();
+        let values = known.values();
+        if values.is_empty() {
+            body = body.child(text(t, 12.).px(px(8.)).text_color(t.text_mute).child(crate::i18n::t("prefs.pad.empty")));
+        }
+        for (i, (name, n)) in values.iter().enumerate() {
+            body =
+                body.child(key(name, 100 + i, format!("{name}   {n} {}", known.unit(name).unwrap_or_default()), 274.));
+        }
+    } else {
+        let mut keys = if PAGE.get() == 1 { FUNCTIONS } else { DIGITS };
+        if PAGE.get() == 0 && crate::i18n::decimal_mark() == ',' {
+            keys[19] = ",";
+        }
+        for (r, chunk) in keys.chunks(6).enumerate() {
+            body = body.child(
+                line().children(chunk.iter().enumerate().map(|(c, k)| key(k, 6 + r * 6 + c, k.to_string(), 44.))),
+            );
+        }
+        if PAGE.get() == 0 {
+            let units: &[&str] = match target.kind {
+                Kind::Length => &["mm", "cm", "in", "m", "ft", "thou"],
+                Kind::Angle => &["deg", "rad"],
+                Kind::Count => &[],
+            };
+            body =
+                body.child(line().children(units.iter().enumerate().map(|(i, k)| key(k, 30 + i, k.to_string(), 44.))));
+        }
+    }
+    pad = pad.child(body);
+    Some(
+        div().absolute().inset_0().child(pad).child(
+            canvas(
+                |_, _, _| (),
+                |_, _, w, _| {
+                    w.on_mouse_event(|_: &MouseUpEvent, phase, _, _| {
+                        if phase == DispatchPhase::Capture {
+                            release()
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_full(),
+        ),
+    )
+}
+
+pub(super) fn moved(ev: &MouseMoveEvent, w: &mut Window) {
+    if let Some(offset) = DRAG.get() {
+        if ev.pressed_button == Some(MouseButton::Left) {
+            POSITION.set(Some(ev.position - offset));
+            w.refresh();
+        } else {
+            DRAG.set(None);
+        }
+    }
+}
+
+pub(super) fn kind(unit: &str) -> Kind {
+    match unit {
+        "mm" | "in" | "cm" => Kind::Length,
+        "°" | "deg" | "rad" => Kind::Angle,
+        _ => Kind::Count,
+    }
+}

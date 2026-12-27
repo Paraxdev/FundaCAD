@@ -58,6 +58,17 @@ pub(super) fn claim(view: Entity<Viewport>, hitbox: Hitbox, window: &mut Window)
 }
 
 impl Viewport {
+    /// The eraser can only remove the one entity under its tip, never the existing selection or a pattern.
+    pub(super) fn erase_at(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(editor) = self.sketch.as_ref().filter(|e| e.pattern.is_none()) else { return };
+        let Some(point) = self.sketch_point(at) else { return };
+        let Some(id) = editor.pick_at(point, crate::sketch::snap::PIXEL_TOL / self.px_per_mm()) else { return };
+        self.sketch_do(cx, |e| {
+            e.select_click(Some(id), false);
+            e.delete_shapes()
+        });
+    }
+
     fn finger_yields(&mut self) -> bool {
         let orbits = self.nav.as_ref().is_some_and(|d| d.button == MouseButton::Left);
         self.touched.is_some() && (orbits || self.sketch_ui.drawing.is_some() || self.sketch_ui.boxing.is_some())

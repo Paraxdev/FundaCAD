@@ -607,7 +607,7 @@ impl Shell {
             None => d.child(n.label.clone()),
         });
         let shown = match (input, &n.expr) {
-            (Some(input), None) => div()
+            (Some(input), None) => super::numpad::bind(div(), input, n.kind)
                 .flex_1()
                 .min_w_0()
                 .child(

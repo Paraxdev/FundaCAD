@@ -353,6 +353,24 @@ impl PrefsWindow {
                     .hint(tr!("prefs.size.hint", keys = t("prefs.size.keys"))),
             ),
         ];
+        let pad = seg(
+            "prefs-number-pad",
+            [(0, t("prefs.pad.auto")), (1, t("prefs.pad.always")), (2, t("prefs.pad.never"))],
+            crate::shell::numpad::mode(),
+            |value, _, cx| crate::shell::numpad::set_mode(value, cx),
+        );
+        cards.push(wide(PrefsCard::new("pc-number-pad", t("prefs.pad.title")).child(pad)));
+        let navigate = crate::settings::read::<bool>("penNavigation").unwrap_or(true);
+        cards.push(wide(switch_card(
+            "pen-navigation",
+            t("prefs.pen.navigation"),
+            None::<String>,
+            navigate,
+            move |cx| {
+                crate::settings::write("penNavigation", &!navigate);
+                cx.refresh_windows();
+            },
+        )));
         // Only a phone or tablet turns its screen.
         if crate::ui::for_fingers(cx) {
             cards.insert(0, wide(rotation_card()));

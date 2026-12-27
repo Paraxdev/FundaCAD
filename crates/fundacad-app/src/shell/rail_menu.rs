@@ -28,6 +28,7 @@ pub(super) struct RailState {
     hold: Hold,
     pressed: bool,
     timer: Option<Task<()>>,
+    pen_hover: Option<Task<()>>,
     /// The flyout came up from a hover on a caret, so it goes again once the pointer leaves.
     by_hover: bool,
     /// When the pointer left a hover opened flyout and its tile.
@@ -439,6 +440,29 @@ impl Shell {
         let size = if compact { COMPACT_TILE } else { RAIL_TILE };
         let cover =
             div().id(ElementId::Name(format!("rail-family:{}", f.id).into())).absolute().inset_0().cursor_pointer();
+        let group = f.id.clone();
+        let variants = f.style == Style::Variants;
+        let cover = cover.on_hover(cx.listener(move |this, over: &bool, window, cx| {
+            this.rail.pen_hover = None;
+            if !*over || last_pointer() != PointerKind::Pen || this.rail.pressed {
+                return;
+            }
+            let group = group.clone();
+            this.rail.pen_hover = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
+                let _ = this.update_in(cx, |s, window, cx| {
+                    if last_pointer() != PointerKind::Pen || s.rail.pressed || s.rail.open.as_ref() == Some(&group) {
+                        return;
+                    }
+                    if variants {
+                        s.show_variants(group, true, window, cx);
+                    } else {
+                        s.toggle_category(group, cx);
+                        s.rail.by_hover = true;
+                    }
+                });
+            }));
+        }));
         let cover = match f.style {
             Style::Category => {
                 let (left, right) = (f.id.clone(), f.id.clone());

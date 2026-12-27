@@ -594,7 +594,7 @@ impl StressPanel {
             .items_center()
             .gap(px(S_1))
             .child(
-                div()
+                super::numpad::bind(div(), &input, super::numpad::kind(unit.unwrap_or_default()))
                     .w(px(w))
                     .h(px(compact::press(26.)))
                     .px(px(S_2))

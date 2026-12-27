@@ -60,6 +60,12 @@ impl Mouse {
         out
     }
 
+    // A stylus reports its barrel switches in button_state, not whether its tip is down.
+    pub(crate) fn tip_move(&self, at: Point<Pixels>, modifiers: Modifiers) -> Vec<PlatformInput> {
+        let pressed_button = BUTTONS.iter().find(|(bit, _)| self.held & bit != 0).map(|(_, b)| *b);
+        vec![PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button, modifiers })]
+    }
+
     pub(crate) fn wheel(&self, at: Point<Pixels>, x: f32, y: f32, modifiers: Modifiers) -> PlatformInput {
         // Android counts a turn to the right as positive, GPUI the way the content moves.
         PlatformInput::Scroll(ScrollEvent {

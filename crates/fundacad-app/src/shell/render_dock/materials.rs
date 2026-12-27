@@ -411,7 +411,9 @@ impl Shell {
         if compact::on() {
             let scroll = cx.try_global::<mat_state::Fields>().map(|f| f.scroll.clone());
             let gap = px(super::SECTION_GAP);
-            out.push(div().px(px(S_3)).flex().flex_col().gap(gap).children(rows).into_any_element());
+            out.push(div().px(px(S_3)).flex().flex_col().flex_none().gap(gap).children(rows).into_any_element());
+            // Keep the actions reachable after editing without taking space from the short landscape sheet.
+            out.push(self.foot(t, &tab, cx));
             return vec![part_sheet(t, "fields", scroll, out)];
         }
         let details = pane("rd-details")

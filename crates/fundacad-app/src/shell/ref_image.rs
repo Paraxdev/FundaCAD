@@ -226,7 +226,7 @@ impl Shell {
             .border_color(t.line_strong)
             .when(locked, |d| d.opacity(0.5))
             .children(input.map(|i| {
-                div().flex_1().min_w_0().child(
+                super::numpad::bind(div(), &i, super::numpad::kind(unit)).flex_1().min_w_0().child(
                     Input::new(&i)
                         .appearance(false)
                         .bordered(false)

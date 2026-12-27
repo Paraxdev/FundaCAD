@@ -24,6 +24,7 @@ mod mirror_card;
 mod mirror_panel;
 pub mod modal;
 mod move_scale;
+pub(crate) mod numpad;
 pub(crate) mod offset_total;
 mod panel_keys;
 pub(crate) mod params;
@@ -452,6 +453,7 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = crate::ui::compact::begin(window, cx).on;
+        crate::inspector::expr::know(self.viewport.read(cx).doc());
         let t = cx.theme().clone();
         let t = &t;
         let gap = px(FLOAT_GAP);
@@ -714,9 +716,13 @@ impl Render for Shell {
             .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
                 this.step_pointer(ev.position, true, cx);
             }))
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.step_pointer(ev.position, false, cx)))
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
+                numpad::moved(ev, window);
+                this.step_pointer(ev.position, false, cx)
+            }))
             .capture_key_up(cx.listener(|this, ev: &KeyUpEvent, _, _| this.step_released(Some(&ev.keystroke.key))))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                numpad::keyboard(window);
                 if this.step_spent()
                     || render_dock::value_field::key(&ev.keystroke, cx)
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
@@ -793,6 +799,15 @@ impl Render for Shell {
             .children(crate::diag::view(cx))
             .children(render_dock::source_picker::view(t, &self.viewport, window, cx))
             .child(self.bench.overlay.clone())
+            .children(numpad::view(
+                t,
+                self.viewport
+                    .read(cx)
+                    .extrude_depth_step(false)
+                    .unwrap_or_else(|| self.viewport.read(cx).grid_step_mm()),
+                window,
+                cx,
+            ))
     }
 }
 

@@ -273,6 +273,15 @@ impl ParamsPanel {
             .bg(t.field_bg)
             .border_1()
             .when_some(field, |d, f| {
+                let d = match key {
+                    Key::NewExpr => super::numpad::bind(d, &f.input, super::numpad::kind(self.unit)),
+                    Key::Row(name, Col::Expr) => super::numpad::bind(
+                        d,
+                        &f.input,
+                        super::numpad::kind(crate::inspector::expr::known().unit(name).unwrap_or("")),
+                    ),
+                    _ => d,
+                };
                 d.child(
                     Input::new(&f.input)
                         .appearance(false)

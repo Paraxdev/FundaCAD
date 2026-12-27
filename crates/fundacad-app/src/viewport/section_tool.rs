@@ -401,6 +401,9 @@ impl Viewport {
             }
             _ => {
                 let Some(c) = text.and_then(|t| t.chars().next()).filter(|c| typable(*c, begun)) else { return false };
+                if crate::shell::numpad::replacing() {
+                    edit.typed = None;
+                }
                 edit.typed.get_or_insert_default().push(c);
             }
         }

@@ -291,6 +291,9 @@ impl Viewport {
             "delete" => (open.typed, open.problem) = (Some(String::new()), None),
             _ => {
                 let Some(c) = c.filter(|c| typable(*c, true)) else { return false };
+                if crate::shell::numpad::replacing() {
+                    open.typed = None;
+                }
                 open.typed.get_or_insert_default().push(c);
                 open.problem = None;
             }

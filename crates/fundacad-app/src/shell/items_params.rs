@@ -212,11 +212,15 @@ impl Shell {
                 .items_center()
                 .gap(px(6.))
                 .child(
-                    div().debug_selector(|| format!("param-box-{}", r.name)).flex_1().min_w_0().child(
-                        Input::new(&input)
-                            .text_size(px(FS_SMALL))
-                            .when(problem.is_some(), |i| i.border_color(t.error).focus_bordered(false)),
-                    ),
+                    super::numpad::bind(div(), &input, super::numpad::kind(&r.unit))
+                        .debug_selector(|| format!("param-box-{}", r.name))
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            Input::new(&input)
+                                .text_size(px(FS_SMALL))
+                                .when(problem.is_some(), |i| i.border_color(t.error).focus_bordered(false)),
+                        ),
                 )
                 .when(!r.unit.is_empty(), |d| d.child(text(t, FS_SMALL).text_color(t.text_mute).child(r.unit)))
                 .into_any_element()

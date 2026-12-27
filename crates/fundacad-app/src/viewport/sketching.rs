@@ -849,6 +849,16 @@ impl Viewport {
             // AltGr arrives as Ctrl+Alt, and is how @ is typed on many layouts.
             let plain = !m.platform && (!(m.control || m.alt) || (m.control && m.alt && ch == Some("@")));
             let single = crate::commands::single_keys(cx);
+            if crate::shell::numpad::replacing() {
+                if let Some(b) = e.point_box.as_mut() {
+                    match b.field {
+                        point_entry::Field::X => b.x_typed = false,
+                        point_entry::Field::Y => b.y_typed = false,
+                    }
+                } else if let Some(d) = e.dims_in.as_mut() {
+                    d.fields[d.focus].text = None;
+                }
+            }
             let sizes = (e.point_box.is_none() && e.entry.is_none() && e.pattern.is_none() && plain)
                 .then_some(())
                 .filter(|_| {

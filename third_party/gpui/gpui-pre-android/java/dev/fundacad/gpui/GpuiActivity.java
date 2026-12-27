@@ -65,7 +65,11 @@ public class GpuiActivity extends NativeActivity {
         turn();
         super.onCreate(state);
         onFont(getResources().getConfiguration().fontScale);
-        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        // Android 11 and newer tell GPUI the IME inset directly. Keep the surface at its full size so
+        // the app can reveal the field without Android resizing it a second time.
+        getWindow().setSoftInputMode(Build.VERSION.SDK_INT >= 30
+                ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         keyboard = new Keyboard(this);
         addContentView(keyboard, new FrameLayout.LayoutParams(1, 1));
         getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {

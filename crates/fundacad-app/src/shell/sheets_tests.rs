@@ -182,6 +182,7 @@ fn every_target_is_a_fingers_and_stays_in_the_window() {
                 cx.update(|_, cx| crate::shell::render_dock::show_fields(true, cx));
                 settle(cx);
                 look("fields", cx);
+                assert!(cx.debug_bounds("rd-apply").is_some(), "{at:?} material actions stay in the scrollable sheet");
                 assert!(cx.debug_bounds("rd-library").is_none(), "{at:?}");
                 assert!(cx.debug_bounds("rd-details").unwrap().size.height >= px(120.), "{at:?} room for the fields");
                 cx.update(|_, cx| crate::shell::render_dock::show_fields(false, cx));
@@ -349,4 +350,27 @@ fn no_language_pushes_a_bar_or_the_tools_buttons_out_of_a_phone() {
         }
         crate::i18n::speak("en");
     }
+}
+
+#[test]
+fn the_pad_edits_the_extrude_field_without_the_system_keyboard() {
+    let mut app = TestAppContext::single();
+    let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
+    let size = (891., 412.);
+    fit(cx, size, bars(size), 0.);
+    cx.update(|_, cx| crate::shell::numpad::set_mode(1, cx));
+    let id = cx.read(|cx| format!("tool:{}:field:0", v.read(cx).running().unwrap().feature));
+    let field = cx.debug_bounds(id.leak()).unwrap();
+    cx.simulate_click(field.center(), Modifiers::none());
+    settle(cx);
+    let card = cx.debug_bounds("number-pad").expect("numeric field shows pad");
+    assert!(inside(card, size, bars(size)));
+    assert!(!card.contains(&field.center()));
+    assert!(gpui::virtual_keyboard_held());
+    for name in ["pad-key-22", "pad-key-6", "pad-key-25", "pad-key-13", "pad-key-29"] {
+        press(cx, name);
+    }
+    assert_eq!(cx.read(|cx| v.read(cx).doc().unwrap()["features"][1]["distance"].as_f64()), Some(7.5));
+    assert!(!gpui::virtual_keyboard_held());
+    cx.update(|_, cx| crate::shell::numpad::set_mode(0, cx));
 }

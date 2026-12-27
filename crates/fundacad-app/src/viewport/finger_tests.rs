@@ -266,3 +266,21 @@ fn the_rail_claims_a_finger_only_with_tools_out_of_sight(app: &mut TestAppContex
     };
     assert_eq!((claims(420.), claims(2400.)), (true, false));
 }
+
+#[gpui::test]
+fn a_finger_after_a_pen_turns_the_view_without_pulling_the_face(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    show_box(&v, cx);
+    cx.update(|_, _| DirectEdit { face_drag: true, edge_drag: true }.put());
+    let at = on_top(&v, cx);
+    let by = point(px(0.), px(-64.));
+    let mut hand = Hand::new();
+    gpui::note_pointer(gpui::PointerKind::Pen);
+    gpui::note_pointer(gpui::PointerKind::Touch);
+    hand.pull(cx, at, by);
+    assert!(orbiting(&v, cx));
+    assert!(!pushing(&v, cx));
+    hand.up(cx, 1, at + by);
+    assert_eq!(steps(&v, cx).len(), 2);
+    gpui::note_pointer(gpui::PointerKind::Mouse);
+}
