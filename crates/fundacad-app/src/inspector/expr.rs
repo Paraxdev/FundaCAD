@@ -88,7 +88,7 @@ fn spell(expr: &Expr) -> String {
         Expr::Num { v, unit: Some(_) } => format!("{v} mm"),
         Expr::Ref(name) => name.clone(),
         Expr::Call { name, args } => format!("{name}({})", args.iter().map(spell).collect::<Vec<_>>().join("; ")),
-        Expr::Neg(e) => format!("-({})", spell(e)),
+        Expr::Neg(e) => format!("(-({}))", spell(e)),
         Expr::Not(e) => format!("!({})", spell(e)),
         Expr::Bin { op, l, r } => {
             let op = match op {

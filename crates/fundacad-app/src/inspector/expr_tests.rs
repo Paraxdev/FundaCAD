@@ -44,3 +44,12 @@ fn the_parameters_known_are_the_last_documents() {
     know(None);
     assert!(parse(Kind::Length, "wall*3").is_err());
 }
+
+#[test]
+fn a_formula_written_again_in_mm_keeps_its_signs() {
+    let doc = json!({ "parameters": { "w": 50.8 }, "paramDefs": { "w": { "unit": "mm" } } });
+    let known = Known::of(doc.as_object());
+    let kept = super::in_mm("(-w)^2 / w + 1", 25.4, &known).unwrap();
+    let got = parse_with(Kind::Length, &kept, 1., &known).unwrap();
+    assert!((got - 76.2).abs() < 1e-9, "{kept} is {got}");
+}

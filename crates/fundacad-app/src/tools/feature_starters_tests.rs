@@ -38,6 +38,15 @@ fn deleted_parameter_targets_do_not_attach_to_new_steps() {
 }
 
 #[test]
+fn a_new_sketch_does_not_take_the_formulas_of_a_deleted_one() {
+    let mut d = doc(json!({
+        "features": [],
+        "paramDefs": {"span":{"expr":"w*2","target":{"kind":"constraint","sketch":"sketch1","constraint":"d1"}}}
+    }));
+    assert_eq!(crate::sketch::add_sketch(&mut d, json!("XY")).unwrap(), "sketch2");
+}
+
+#[test]
 fn inserts_at_the_rollback_marker() {
     let mut d = doc(json!({"features": [{"id": "a"}, {"id": "b"}]}));
     insert(&mut d, json!({"id": "c"})).unwrap();

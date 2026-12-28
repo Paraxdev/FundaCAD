@@ -94,17 +94,21 @@ pub struct Tool {
     pub start: fn(&Doc, &Selection) -> Result<Start, String>,
 }
 
+/// The ids a new step may not take. History retains parameter definitions after a deletion, and a new step must not
+/// inherit their targets.
+pub fn taken_ids(doc: &Doc) -> Vec<&str> {
+    let defs = doc.get("paramDefs").and_then(Value::as_object).into_iter().flat_map(|d| d.values());
+    let targets = defs.filter_map(|def| {
+        let target = def.get("target")?;
+        target.get("feature").or_else(|| target.get("sketch"))?.as_str()
+    });
+    features(doc).iter().filter_map(|f| f.get("id").and_then(Value::as_str)).chain(targets).collect()
+}
+
 /// `f1`, `f2`, as FundaCAD 1's store.nextId: the count plus one, then up past any taken.
 pub fn next_id(doc: &Doc) -> String {
-    let mut ids: Vec<&str> = features(doc).iter().filter_map(|f| f.get("id").and_then(Value::as_str)).collect();
-    let mut n = ids.len() + 1;
-    // History retains parameter definitions after a deletion. A new step must not inherit their targets.
-    if let Some(defs) = doc.get("paramDefs").and_then(Value::as_object) {
-        ids.extend(defs.values().filter_map(|def| {
-            let target = def.get("target")?;
-            target.get("feature").or_else(|| target.get("sketch"))?.as_str()
-        }));
-    }
+    let ids = taken_ids(doc);
+    let mut n = features(doc).len() + 1;
     while ids.contains(&format!("f{n}").as_str()) {
         n += 1;
     }
