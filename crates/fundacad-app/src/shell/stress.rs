@@ -241,7 +241,7 @@ impl StressPanel {
         let escape = cx.intercept_keystrokes(move |e, _, cx| {
             if e.keystroke.key == "escape"
                 && !e.keystroke.modifiers.modified()
-                && !super::panel_keys::escape_kept()
+                && !super::panel_keys::key_kept()
                 && !crate::ui::select::is_open(cx)
             {
                 let _ = panel.update(cx, |p, cx| {

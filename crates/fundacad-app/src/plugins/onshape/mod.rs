@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use fundacad_client::transfer::import::{feature_ids, import_features, import_fields};
+use fundacad_client::transfer::import::{import_features, import_fields};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::InputState;
@@ -398,7 +398,7 @@ fn add_import(
 ) -> Result<(), String> {
     let features = {
         let doc = vp.read(cx).doc().ok_or_else(|| t("field.problem.noDocument"))?;
-        import_features(reply, "step", source, &feature_ids(doc))
+        import_features(reply, "step", source, &crate::tools::taken_ids(doc))
     };
     if features.is_empty() {
         return Err(t("import.noGeometry"));

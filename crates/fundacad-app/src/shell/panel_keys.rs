@@ -14,18 +14,18 @@ use crate::selection::Pick;
 use crate::viewport::Viewport;
 
 thread_local! {
-    static ESC_KEPT: Cell<bool> = const { Cell::new(false) };
+    static KEY_KEPT: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Whether the Escape being dispatched closed a menu. GPUI runs every interceptor even after one stopped the key, so
-/// the panels that close on Escape ask this first.
-pub(super) fn escape_kept() -> bool {
-    ESC_KEPT.get()
+/// Whether the key being dispatched closed a menu or went into the number pad. GPUI runs every interceptor even after
+/// one stopped the key, so the others ask this first.
+pub(super) fn key_kept() -> bool {
+    KEY_KEPT.get()
 }
 
-pub(super) fn keep_escape(cx: &mut App) {
-    ESC_KEPT.set(true);
-    cx.defer(|_| ESC_KEPT.set(false));
+pub(super) fn keep_key(cx: &mut App) {
+    KEY_KEPT.set(true);
+    cx.defer(|_| KEY_KEPT.set(false));
 }
 
 fn plain_escape(k: &Keystroke) -> bool {

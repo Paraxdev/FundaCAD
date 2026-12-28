@@ -34,7 +34,7 @@ pub(super) fn install(cx: &mut Context<Shell>) {
     cx.intercept_keystrokes(move |e, window, cx| {
         let m = e.keystroke.modifiers;
         // Shift+Tab flips too, as FC1's capture takes any Tab.
-        if e.keystroke.key != "tab" || m.control || m.alt || m.platform || m.function {
+        if super::panel_keys::key_kept() || e.keystroke.key != "tab" || m.control || m.alt || m.platform || m.function {
             return;
         }
         let stack = window.context_stack();

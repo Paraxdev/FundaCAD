@@ -285,6 +285,13 @@ fn scratch(
     true
 }
 
+/// A command may change what the draft was opened for. Only the macOS menu bar still reaches one behind the pad.
+pub(crate) fn drop_draft() {
+    if editing_draft() {
+        close();
+    }
+}
+
 pub(super) fn editing_draft() -> bool {
     TARGET.with_borrow(|target| target.as_ref().is_some_and(|t| t.scratch.is_some()))
 }
@@ -452,8 +459,10 @@ fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut Ap
                 "()" => {
                     let left = &raw[..range.start];
                     let open = left.matches('(').count() > left.matches(')').count();
-                    let ended =
-                        left.trim_end().ends_with(|c: char| c.is_alphanumeric() || matches!(c, ')' | '.' | ','));
+                    let decimal = crate::i18n::decimal_mark();
+                    let ended = left
+                        .trim_end()
+                        .ends_with(|c: char| c.is_alphanumeric() || matches!(c, ')' | '.') || c == decimal);
                     if range.is_empty() && open && ended {
                         // A function brings its own closing bracket, step over it.
                         range.end += usize::from(raw[range.end..].starts_with(')'));
@@ -516,6 +525,8 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         .or_else(|| crate::settings::read::<[f32; 2]>("numberPadPosition").map(|[x, y]| point(px(x), px(y))));
     let Footprint { side, w: pad_width, h: pad_height, .. } = footprint(compact::now());
     let pos = place(compact::now(), at, saved);
+    // Preserve the last row of keys when the gesture bar takes a few extra pixels.
+    let edge = S_2.min(((pad_height - span(if side { 5 } else { 6 })) - 2.) / 2.).max(0.);
     let mut display = raw.clone();
     if display.is_char_boundary(caret) {
         display.insert(caret, '│');
@@ -527,10 +538,11 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         .top_0()
         .left_0()
         .right_0()
-        .h(px(INSET + S_1_5))
+        // No lower than the first row of keys, which is painted below it.
+        .h(px(edge))
         .flex()
         .justify_center()
-        .pt(px(3.))
+        .items_center()
         .cursor_grab()
         .child(div().w(px(32.)).h(px(4.)).rounded(px(R_MARK)).squircle().bg(t.text_mute.fade(0.5)))
         .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
@@ -683,8 +695,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         .w(px(pad_width))
         .h(px(pad_height))
         .px(px(S_2))
-        // Preserve the last row of keys when the gesture bar takes a few extra pixels.
-        .py(px(S_2.min(((pad_height - span(if side { 5 } else { 6 })) - 2.) / 2.).max(0.)))
+        .py(px(edge))
         .gap(px(GAP))
         .bg(t.float_bg_solid.mix(0.92, t.raised))
         .on_mouse_down(MouseButton::Left, |_, w, cx| {

@@ -43,7 +43,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
     let steps = shell.clone();
     cx.intercept_keystrokes(move |e, window, cx| {
         let k = &e.keystroke;
-        if super::panel_keys::escape_kept() {
+        if super::panel_keys::key_kept() {
             return cx.stop_propagation();
         }
         if steps.update(cx, |s, cx| s.step_take_key(k, e.is_held, window, cx)).unwrap_or(false) {
@@ -108,6 +108,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
 /// tool.
 pub(super) fn typed_elsewhere(stack: &[KeyContext]) -> bool {
     super::numpad::editing_draft()
+        || super::panel_keys::key_kept()
         || stack.iter().any(|c| ["Input", crate::commands::MODAL, crate::home::CONTEXT].iter().any(|k| c.contains(k)))
 }
 

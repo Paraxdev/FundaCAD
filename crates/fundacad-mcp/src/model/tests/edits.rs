@@ -178,3 +178,15 @@ fn a_mirror_that_names_bodies_writes_its_plane_as_a_name_object() {
     m::update_feature(&mut d, "m1", &json!({"plane": "XY"}), false).unwrap();
     assert_eq!(f(&d, "m1")["plane"], json!({"name": "XY"}));
 }
+
+#[test]
+fn a_new_id_is_not_one_a_parameter_still_names() {
+    let mut d = doc_with(&[json!({"id": "ex1", "type": "box", "length": 1, "width": 1, "height": 1})]);
+    let defs = json!({
+        "a": {"expr": "3", "target": {"kind": "feature", "feature": "ex2", "field": "distance"}},
+        "b": {"expr": "4", "target": {"kind": "constraint", "sketch": "ex3", "constraint": "d1"}},
+        "c": {"expr": "5"},
+    });
+    d.insert("paramDefs".into(), defs);
+    assert_eq!(m::next_id(&d, "ex"), "ex4");
+}

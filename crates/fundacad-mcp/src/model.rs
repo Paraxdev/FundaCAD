@@ -151,9 +151,13 @@ pub fn find_feature<'a>(doc: &'a Doc, fid: &str) -> Option<(usize, &'a Value)> {
     features(doc).iter().enumerate().find(|(_, f)| str_field(f, "id") == Some(fid))
 }
 
-/// `prefix` plus the lowest free number. Ids are how later features name earlier ones, so never positional.
+/// `prefix` plus the lowest free number. Ids are how later features name earlier ones, so never positional. A parameter
+/// may still drive a deleted feature, whose id stays taken.
 pub fn next_id(doc: &Doc, prefix: &str) -> String {
-    let used: BTreeSet<String> = feature_ids(doc).into_iter().collect();
+    let defs = doc.get("paramDefs").and_then(Value::as_object).into_iter().flat_map(|d| d.values());
+    let driven =
+        defs.filter_map(|d| d.get("target")).filter_map(|t| str_field(t, "feature").or(str_field(t, "sketch")));
+    let used: BTreeSet<String> = feature_ids(doc).into_iter().chain(driven.map(str::to_owned)).collect();
     let mut n = 1;
     loop {
         let candidate = format!("{prefix}{n}");

@@ -496,6 +496,56 @@ fn the_draft_pad_blocks_the_old_tool_confirmation_until_cancel() {
 }
 
 #[test]
+fn a_shortcut_typed_over_the_draft_pad_reaches_only_the_draft() {
+    use crate::shell::numpad;
+    let mut app = TestAppContext::single();
+    let Some((v, _, cx)) = with_bodies(&mut app, crate::files::new_document(), vec![]) else { return };
+    let running = |cx: &mut VisualTestContext| cx.read(|cx| v.read(cx).running().is_some());
+    let open = |cx: &mut VisualTestContext| {
+        cx.update(|w, cx| {
+            numpad::set_mode(1, cx);
+            numpad::keyed("2", "mm", point(px(100.), px(320.)), w, cx);
+        });
+        settle(cx);
+    };
+    open(cx);
+    cx.simulate_keystrokes("e ctrl-z");
+    settle(cx);
+    assert!(numpad::editing_draft() && !running(cx), "the shortcut ran behind the pad");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!numpad::editing_draft());
+
+    // The macOS menu bar runs a command with no key.
+    open(cx);
+    cx.update(|w, cx| crate::commands::on_run(&crate::commands::Run("fit".into()), w, cx));
+    assert!(!numpad::editing_draft(), "a command left the draft of what came before it");
+    cx.update(|_, cx| numpad::set_mode(0, cx));
+}
+
+#[test]
+fn escape_on_the_draft_pad_leaves_the_section_edit_behind_it() {
+    use crate::shell::numpad;
+    let mut app = TestAppContext::single();
+    let body = crate::viewport::scene::tests::block(glam::Vec3::ZERO, glam::Vec3::splat(5.), "f1");
+    let Some((v, _, cx)) = with_bodies(&mut app, crate::files::new_document(), vec![body]) else { return };
+    let editing = |cx: &mut VisualTestContext| cx.read(|cx| v.read(cx).section_editing());
+    cx.update(|w, cx| {
+        v.update(cx, |v, cx| v.section_across(2, cx));
+        numpad::set_mode(1, cx);
+        numpad::keyed("2", "mm", point(px(100.), px(320.)), w, cx);
+    });
+    settle(cx);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!numpad::editing_draft() && editing(cx), "one Escape closed the pad and the section");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!editing(cx));
+    cx.update(|_, cx| numpad::set_mode(0, cx));
+}
+
+#[test]
 fn the_tool_sheet_stays_clear_of_the_rail_cube_and_bottom_actions() {
     let edge = |n| point(px(n), px(n));
     let g = super::GAP;

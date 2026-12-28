@@ -234,6 +234,7 @@ pub fn on_run(action: &Run, window: &mut Window, cx: &mut App) {
     if held_back(action, window, cx) {
         return;
     }
+    crate::shell::numpad::drop_draft();
     as_keyed(|| run(&action.0, window, cx));
 }
 

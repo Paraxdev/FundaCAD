@@ -4,9 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use fundacad_client::transfer::files::{base_name, import_format, DOC_EXTS, IMPORT_EXTS};
-use fundacad_client::transfer::import::{
-    asks_for_unit, feature_ids, free_ids, import_features, import_fields, unit_choices,
-};
+use fundacad_client::transfer::import::{asks_for_unit, free_ids, import_features, import_fields, unit_choices};
 use fundacad_client::transfer::insert::{
     bake, insert_feature, refresh_link, same_path, stale_links, stat_file, unlink, InsertError, InsertMode, LinkStat,
     Source, StaleLinks,
@@ -367,7 +365,7 @@ impl Shell {
         }
     }
 
-    fn add_imported(
+    pub(super) fn add_imported(
         &mut self,
         reply: &Map<String, Value>,
         format: &str,
@@ -376,7 +374,7 @@ impl Shell {
     ) -> Result<Option<u64>, String> {
         let features = {
             let doc = self.viewport.read(cx).doc().ok_or_else(|| tr!("field.problem.noDocument"))?;
-            import_features(reply, format, path, &feature_ids(doc))
+            import_features(reply, format, path, &crate::tools::taken_ids(doc))
         };
         if features.is_empty() {
             return Err(tr!("import.noGeometry"));
@@ -431,7 +429,7 @@ impl Shell {
                 let added = baked.map_err(|e| insert_error_text(&e)).and_then(|(text, stat, baked)| {
                     let feature = {
                         let doc = s.viewport.read(cx).doc().ok_or_else(|| Some(tr!("field.problem.noDocument")))?;
-                        let id = free_ids(feature_ids(doc), 1).remove(0);
+                        let id = free_ids(crate::tools::taken_ids(doc), 1).remove(0);
                         insert_feature(&id, &Source { path: &path, text: &text, stat }, mode, &baked)
                     };
                     s.viewport

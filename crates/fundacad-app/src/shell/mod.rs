@@ -171,12 +171,18 @@ impl Shell {
         let (me, home) = (cx.weak_entity(), window.window_handle());
         cx.intercept_keystrokes(move |e, window, cx| {
             let k = &e.keystroke;
-            if window.window_handle() != home || k.key != "escape" || k.modifiers.modified() {
+            if window.window_handle() != home {
                 return;
             }
-            if numpad::editing_draft() && numpad::keyboard(k, window, cx) {
-                panel_keys::keep_escape(cx);
+            // Every key, not only Esc: a tool's shortcut would send the draft to another tool than it was opened for.
+            // Kept before the pad acts, as OK sends its keys on right after this one.
+            if numpad::editing_draft() {
+                panel_keys::keep_key(cx);
+                numpad::keyboard(k, window, cx);
                 cx.stop_propagation();
+                return;
+            }
+            if k.key != "escape" || k.modifiers.modified() {
                 return;
             }
             let stack = window.context_stack();
@@ -185,7 +191,7 @@ impl Shell {
                 s.escape_menu(&stack, typing, cx) || s.rail_escape(typing, cx) || s.sheet_escape(typing, cx)
             });
             if kept.unwrap_or(false) {
-                panel_keys::keep_escape(cx);
+                panel_keys::keep_key(cx);
                 cx.stop_propagation();
             }
         })
@@ -250,7 +256,8 @@ impl Shell {
         let v = viewport.clone();
         cx.intercept_keystrokes(move |e, window, cx| {
             let m = e.keystroke.modifiers;
-            if e.keystroke.key == "tab" && !(m.control || m.alt || m.platform || m.function) {
+            if e.keystroke.key == "tab" && !panel_keys::key_kept() && !(m.control || m.alt || m.platform || m.function)
+            {
                 // The root binds Tab to walk the focus, so the capture hook never sees it.
                 if render_dock::value_field::key(&e.keystroke, cx) || v.update(cx, |v, cx| v.area_tab(cx)) {
                     cx.stop_propagation();
@@ -763,7 +770,7 @@ impl Render for Shell {
             .capture_key_up(cx.listener(|this, ev: &KeyUpEvent, _, _| this.step_released(Some(&ev.keystroke.key))))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 // A key an interceptor used up still comes by here.
-                if panel_keys::escape_kept()
+                if panel_keys::key_kept()
                     || numpad::keyboard(&ev.keystroke, window, cx)
                     || this.step_spent()
                     || render_dock::value_field::key(&ev.keystroke, cx)

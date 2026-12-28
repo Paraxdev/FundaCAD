@@ -20,6 +20,8 @@ mod dropped_tests;
 #[cfg(test)]
 mod export_view_tests;
 #[cfg(test)]
+mod import_tests;
+#[cfg(test)]
 mod logic_tests;
 #[cfg(test)]
 mod picker_tests;
