@@ -2,25 +2,37 @@
 
 import argparse
 import os
+import runpy
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import arrange  # noqa: E402
+import check  # noqa: E402
+import features  # noqa: E402
 import glyphs  # noqa: E402
+import parts  # noqa: E402
 import solids  # noqa: E402
+import views  # noqa: E402
 
-OUT = os.path.normpath(os.path.join(HERE, "..", "..", "crates", "fundacad-app", "assets", "icons", "app"))
+OUT = os.path.normpath(os.path.join(HERE, "..", "..", "crates", "fundacad-app", "assets", "icons"))
 THEMES = (("Dark", "#1b1826", "#c4bcd0", "#4bf9bc"), ("Light", "#f4f2f7", "#1b1826", "#4a4fb5"))
 
 
-def icons(only=None):
-    defs = {}
-    defs.update(glyphs.build())
-    defs.update(solids.build())
+def icons(only=None, script=None):
+    if script:
+        defs = runpy.run_path(script)["build"]()
+    else:
+        defs = {f"app/{k}": v for k, v in glyphs.build().items()}
+        for module in (solids, features, parts, arrange, views):
+            twice = defs.keys() & (more := module.build()).keys()
+            if twice:
+                sys.exit(f"{module.__name__}.py draws again: {', '.join(sorted(twice))}")
+            defs.update(more)
     out = {}
     for name in sorted(defs):
-        if only and name not in only:
+        if only and name not in only and name.removeprefix("app/") not in only:
             continue
         try:
             out[name] = defs[name].render()
@@ -30,8 +42,8 @@ def icons(only=None):
 
 
 def write(rendered, folder, prune=True):
-    os.makedirs(folder, exist_ok=True)
     for name, (base, accent) in rendered.items():
+        os.makedirs(os.path.dirname(os.path.join(folder, name)), exist_ok=True)
         with open(os.path.join(folder, name + ".svg"), "w", encoding="utf8", newline="\n") as f:
             f.write(base)
         ap = os.path.join(folder, name + ".accent.svg")
@@ -41,11 +53,11 @@ def write(rendered, folder, prune=True):
         elif os.path.exists(ap):
             os.remove(ap)
     if prune:
-        names = set(rendered)
-        for f in os.listdir(folder):
-            stem = f[:-len(".accent.svg")] if f.endswith(".accent.svg") else f[:-4]
-            if f.endswith(".svg") and stem not in names:
-                print("not generated, left alone:", f)
+        for d in sorted({os.path.dirname(n) for n in rendered}):
+            for f in os.listdir(os.path.join(folder, d)):
+                stem = f[:-len(".accent.svg")] if f.endswith(".accent.svg") else f[:-4]
+                if f.endswith(".svg") and f"{d}/{stem}".lstrip("/") not in rendered:
+                    print("not generated, left alone:", f"{d}/{f}".lstrip("/"))
 
 
 def sheet(rendered, path, sizes=(20, 40), cols=18):
@@ -76,13 +88,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default=OUT, help="folder to write the svgs to, the app's icon folder by default")
     ap.add_argument("--sheet", help="also write a contact sheet html to this path")
+    ap.add_argument("--script", help="a python file whose build() returns {name: Scene}, for a plugin's own icons")
     ap.add_argument("names", nargs="*", help="only these icons")
     a = ap.parse_args()
-    rendered = icons(set(a.names) or None)
+    if a.script and a.out == OUT:
+        ap.error("--script needs --out, the plugin's icons folder")
+    rendered = icons(set(a.names) or None, a.script)
     write(rendered, a.out, prune=not a.names)
     if a.sheet:
         sheet(rendered, a.sheet)
     print(f"{len(rendered)} icons, {sum(1 for b, x in rendered.values() if x)} with an accent layer")
+    bad = [f"{n}: {why}" for n, (b, x) in rendered.items() for svg in (b, x) if svg for why in check.faults(svg, svg is b and bool(x))]
+    if bad:
+        sys.exit("\n".join(bad))
 
 
 if __name__ == "__main__":

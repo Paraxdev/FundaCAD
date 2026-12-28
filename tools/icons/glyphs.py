@@ -5,7 +5,7 @@ import math
 from shapely.geometry import LineString
 from shapely.ops import substring, unary_union
 
-from engine import EMPTY, W, Scene, arrow2d, circle, dot, fill, stroke, subpaths
+from engine import W, Scene, arrow2d, circle, dot, fill, stroke, subpaths
 
 def rr(x, y, w, h, r):
     return (f"M{x + r} {y}H{x + w - r}A{r} {r} 0 0 1 {x + w} {y + r}V{y + h - r}A{r} {r} 0 0 1 {x + w - r} {y + h}"
@@ -117,18 +117,13 @@ def build():
     I["parameters"] = ui(stroke("M4 7h3M11 7h9M4 12h9M17 12h3M4 17h1M9 17h11"), circle(9, 7, 2), circle(15, 12, 2), circle(7, 17, 2))
     I["items"] = ui(stroke("M12 3.5l8.5 4.5-8.5 4.5L3.5 8z"), stroke("M3.5 12l8.5 4.5 8.5-4.5"), stroke("M3.5 16l8.5 4.5 8.5-4.5"))
     I["palette"] = ui(stroke(rr(4, 4, 16, 16, 2)), stroke("M4 9.5h16"), dot(8, 14.5, 1.4), dot(12, 14.5, 1.4), dot(16, 14.5, 1.4))
-    I["componentColors"] = ui(stroke(rr(3.5, 3.5, 8.5, 8.5, 1.5)), stroke(rr(12, 12, 8.5, 8.5, 1.5)), stroke(rr(14, 4, 6.5, 6.5, 1.5)))
     I["dice"] = ui(stroke(rr(4, 4, 16, 16, 3)), dot(9, 9, 1.5), dot(15, 15, 1.5), dot(12, 12, 1.5))
     I["filament"] = ui(circle(12, 12, 8.5), circle(12, 12, 3), stroke("M12 3.5v5.5"))
     I["magnet"] = ui(stroke("M6 4.5v7a6 6 0 0 0 12 0v-7"), stroke("M10 4.5v7a2 2 0 0 0 4 0v-7"), stroke("M6 8h4M14 8h4"))
-    I["isolate"] = ui(stroke("M3.5 8V4.5H7M17 4.5h3.5V8M20.5 16v3.5H17M7 19.5H3.5V16"), stroke(rr(8.5, 8.5, 7, 7, 1.5)))
     I["refImage"] = ui(stroke(rr(3.5, 5, 17, 14, 1.5)), circle(9, 10, 1.6), stroke("M4 17.5l5-4.5 3.5 3 3-2.5 4.5 4"))
     I["insertDocument"] = ui(stroke("M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"), stroke("M14 3v5h5"), stroke("M12 11v6M9 14h6"))
-    I["cleanUp"] = ui(stroke("M15 4l1.2 2.8L19 8l-2.8 1.2L15 12l-1.2-2.8L11 8l2.8-1.2z"), stroke("M4 20l5-5M7 20.5l3.5-3.5M4 16.5L7.5 13"))
     I["select-all"] = ui(dash(rr(3, 3, 18, 18, 2), 2.6, 2.2), stroke("M12 7.6l4.2 2.4v4.8L12 17.2l-4.2-2.4V10z"))
-    I["removeBody"] = ui(stroke("M5 7h14"), stroke("M10 7V4.6a.6.6 0 0 1 .6-.6h2.8a.6.6 0 0 1 .6.6V7"), stroke("M6.5 7l.9 12a1 1 0 0 0 1 .95h7.2a1 1 0 0 0 1-.95l.9-12"), stroke("M10.5 10.5v6M13.5 10.5v6"))
     I["text"] = ui(stroke("M5 5.5h14M12 5.5V19"))
-    I["material"] = ui(circle(12, 12, 8.5), stroke("M6.6 8.2a6.6 6.6 0 0 1 4.2-2.6"), stroke("M17.2 15.4a6.6 6.6 0 0 1-4.4 2.9"))
     I["light"] = ui(circle(12, 10, 4.6), stroke("M9.5 17.5h5M10.3 20.5h3.4"), stroke("M12 2v1.4M4.5 5l1.1 1M19.5 5l-1.1 1"))
     I["lightArea"] = ui(stroke(rr(4, 4, 16, 6, 1.4)), stroke("M8 14l-1 6M12 14v6M16 14l1 6"))
     rays = "".join(f"M{12 + 6 * math.cos(a):.2f} {12 + 6 * math.sin(a):.2f}L{12 + 9 * math.cos(a):.2f} {12 + 9 * math.sin(a):.2f}"
@@ -136,14 +131,10 @@ def build():
     I["lightPoint"] = ui(circle(12, 12, 3.2), stroke(rays))
     I["lightSun"] = ui(dot(12, 12, 4.6), stroke(rays.replace("M", "M").replace(" ", " ")))
     I["lightSpot"] = ui(circle(12, 5, 2.2), stroke("M10.2 7.2L4.5 20H19.5L13.8 7.2"))
-    I["mechanism"] = ui(stroke("M3 20.5h18"), circle(6, 17, 1.6), circle(18, 17, 1.6), circle(8, 7, 1.6), circle(16, 9, 1.6),
-                        stroke("M6.3 15.4L7.7 8.6M9.5 7.4l5 1.2M16.4 10.6l1.2 4.8"))
     I["faceCenter"] = ui(stroke(rr(4, 4, 16, 16, 1.5)), stroke("M12 7.5v2.5M12 14v2.5M7.5 12H10M14 12h2.5"), dot(12, 12, 1.2))
     I["view-fit"] = ui(stroke("M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"),
                        stroke("M12 7.5l4 2.25v4.5L12 16.5l-4-2.25v-4.5z"))
     I["view-reset"] = ui(stroke("M5.2 12a6.8 6.8 0 1 0 2-4.8"), stroke("M5.2 3.8v3.9h3.9"), dot(12, 12, 1.6))
-    I["curvature"] = ui(stroke("M3 17Q12 3 21 17"), stroke("M7 11l-1-4M12 8V3.5M17 11l1-4"))
-    I["thicknessTotal"] = ui(stroke("M4 5h16M4 19h16"), stroke("M12 7.5v9"), stroke("M9.5 10L12 7.5 14.5 10M9.5 14L12 16.5 14.5 14"))
     I["depth"] = ui(stroke("M4 5h16"), stroke("M12 8v11"), stroke("M8.5 15.5L12 19l3.5-3.5"))
     I["boltCircle"] = ui(circle(12, 12, 8.5, 1.2), *[dot(12 + 8.5 * math.cos(a), 12 + 8.5 * math.sin(a), 2.1)
                                                       for a in (math.pi / 3 * i - math.pi / 2 for i in range(6))])
@@ -182,7 +173,7 @@ def build():
     I["node-curve"] = ui(stroke("M4 19C10 19 14 5 20 5"), dot(4, 19, 2), dot(12, 12, 2), dot(20, 5, 2))
 
     I["node-brick"] = ui(stroke("M3 5h18v14H3zM3 9.7h18M3 14.3h18M12 5v4.7M7.5 9.7v4.6M16.5 9.7v4.6M12 14.3V19"))
-    I["node-tiles"] = ui(stroke("M8 4.5h8l4 7.5-4 7.5H8L4 12z"), stroke("M8 4.5L6.5 2M16 4.5L17.5 2M20 12h3M16 19.5l1.5 2.5M8 19.5L6.5 22M4 12H1"))
+    I["node-tiles"] = ui(stroke("M8 5.4h8l3.6 6.6-3.6 6.6H8L4.4 12z"), stroke("M8 5.4L6.8 3.4M16 5.4L17.2 3.4M19.6 12h2.4M16 18.6l1.2 2M8 18.6L6.8 20.6M4.4 12H2"))
     I["node-checker"] = ui(stroke(rr(4, 4, 16, 16, 1)), fill("M4 4h8v8H4zM12 12h8v8h-8z"))
     I["node-dots"] = ui(*[dot(x, y, 1.9) for x in (5.5, 12, 18.5) for y in (5.5, 12, 18.5)])
     I["node-fade"] = ui(stroke(rr(3, 6, 18, 12, 1)), fill("M3 6h5v12H3z"), stroke("M11 6v12M14.5 6v12M17.5 6v12"))
