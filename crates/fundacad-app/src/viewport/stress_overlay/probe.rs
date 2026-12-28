@@ -7,6 +7,7 @@ use gpui::*;
 
 use super::pick::{self, Reading, SurfacePoint};
 use crate::selection::Mods;
+use crate::theme::Theme;
 use crate::viewport::Viewport;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -103,15 +104,15 @@ fn round4(v: f32) -> f64 {
     (f64::from(v) * 1e4).round() / 1e4 + 0.
 }
 
-pub(super) fn pill(text: String) -> Div {
+pub(super) fn pill(t: &Theme, text: String) -> Div {
     div()
         .absolute()
         .px_1()
         .rounded(px(crate::theme::R_SM))
         .squircle()
-        .bg(rgba(0x15131cd9))
+        .bg(t.float_bg_solid.fade(0.85))
         .text_size(px(12.))
-        .text_color(rgb(0xf2f0f7))
+        .text_color(t.text)
         .whitespace_nowrap()
         .child(text)
 }
@@ -269,7 +270,7 @@ impl Viewport {
     }
 
     /// The labels of the pins and of the readout beside the cursor.
-    pub(in crate::viewport) fn stress_layer(&self) -> Option<AnyElement> {
+    pub(in crate::viewport) fn stress_layer(&self, t: &Theme) -> Option<AnyElement> {
         let p = &self.stress.probe;
         let shown = self.stress_shown();
         if p.cursor.is_none() && (p.marks.is_empty() || shown.is_none()) {
@@ -287,12 +288,12 @@ impl Viewport {
                     continue;
                 };
                 let text = if m.weak { m.label.clone() } else { format!("{n}  {}", m.label) };
-                let label = pill(text).left(px(s.x + 8.)).top(px(s.y - 8.));
+                let label = pill(t, text).left(px(s.x + 8.)).top(px(s.y - 8.));
                 layer = layer.child(if m.weak { label.font_weight(FontWeight::SEMIBOLD) } else { label });
             }
         }
         if let Some((c, text)) = &p.cursor {
-            layer = layer.child(pill(text.clone()).left(px(c.x + 14.)).top(px(c.y + 14.)));
+            layer = layer.child(pill(t, text.clone()).left(px(c.x + 14.)).top(px(c.y + 14.)));
         }
         Some(layer.into_any_element())
     }

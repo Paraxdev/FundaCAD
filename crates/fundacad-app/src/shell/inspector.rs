@@ -15,7 +15,8 @@ use crate::files::dialog::file_dialog;
 use crate::i18n::{self, tr};
 use crate::inspector::{self as model, ChoiceRow, Kind, NumRow, Row, Rule};
 use crate::motion::{self, mix, Transition};
-use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3};
+use crate::ui::field::Check;
 use crate::ui::tokens::BORDER;
 use crate::ui::{compact, icon, text};
 
@@ -457,7 +458,7 @@ impl Shell {
                     .squircle()
                     .bg(t.field_bg)
                     .border_1()
-                    .border_color(t.control_edge)
+                    .border_color(t.field_edge)
                     .cursor_pointer()
                     .text_color(if path.is_some() { t.text } else { t.text_mute })
                     .child(div().truncate().child(shown))
@@ -512,7 +513,7 @@ impl Shell {
             None => div().min_w_0().truncate().child(value.to_string()).into_any_element(),
         };
         let problem = self.inspector.problems.get(&key).cloned();
-        let (rest, lit) = if problem.is_some() { (t.error, t.error) } else { (t.control_edge, t.accent) };
+        let check = if problem.is_some() { Check::Error } else { Check::Fine };
         let field_id = SharedString::from(format!("inspector-text:{key}"));
         let field = text(t, FS_SMALL)
             .id(field_id.clone())
@@ -524,10 +525,9 @@ impl Shell {
             .items_center()
             .rounded(px(R_LG))
             .squircle()
-            .bg(t.field_bg)
             .border_1()
             .child(shown);
-        let field = motion::toggle(field_id, focused, field, move |d, m| d.border_color(mix(rest, lit, m.on)));
+        let field = motion::toggle(field_id, focused, field, crate::ui::field::paint(t, check));
         div()
             .flex()
             .flex_col()
@@ -557,7 +557,7 @@ impl Shell {
             .squircle()
             .bg(t.field_bg)
             .border_1()
-            .border_color(if open { t.accent } else { t.control_edge })
+            .border_color(if open { t.accent } else { t.field_edge })
             .child(div().min_w_0().truncate().child(current.to_string()))
             .child(icon("caretDown", 12., t.text_mute).flex_none())
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -632,7 +632,7 @@ impl Shell {
             (None, None) => div().child(shown(n)).into_any_element(),
         };
         let problem = key.and_then(|k| self.inspector.problems.get(&k).cloned());
-        let (rest, lit) = if problem.is_some() { (t.error, t.error) } else { (t.control_edge, t.accent) };
+        let check = if problem.is_some() { Check::Error } else { Check::Fine };
         let unit = n.kind.unit();
         let field_id = SharedString::from(format!("inspector-field:{}", n.field));
         let field = text(t, FS_SMALL)
@@ -647,13 +647,10 @@ impl Shell {
             .justify_between()
             .rounded(px(R_LG))
             .squircle()
-            .bg(t.field_bg)
             .border_1()
             .child(shown)
-            .when(!unit.is_empty(), |d| {
-                d.child(div().px(px(S_1)).py(px(2.)).font_weight(W_SEMIBOLD).text_color(t.text_mute).child(unit))
-            });
-        let field = motion::toggle(field_id, focused, field, move |d, m| d.border_color(mix(rest, lit, m.on)));
+            .when(!unit.is_empty(), |d| d.child(div().px(px(S_1)).py(px(2.)).text_color(t.text_mute).child(unit)));
+        let field = motion::toggle(field_id, focused, field, crate::ui::field::paint(t, check));
         div()
             .flex()
             .flex_col()

@@ -1948,7 +1948,7 @@ impl Render for Viewport {
         }
         self.project_unlight(cx);
         let focus = self.sketch_focus(cx);
-        let layer = self.sketch_layer(cx);
+        let layer = self.sketch_layer(window, cx);
         let pattern_popup = self.pattern_popup(window, cx);
         let hook_popups = self.hook_popups(window, cx);
         self.text_warm(cx);
@@ -2318,9 +2318,9 @@ impl Render for Viewport {
             .children(self.chip_layer(window, cx))
             .children(self.gizmo_layer(cx))
             .children(self.sketch_gizmo_layer(cx))
-            .children(self.stress_layer())
-            .children(self.stress_rim_layer())
-            .children(self.stress_arrow_layer())
+            .children(self.stress_layer(crate::theme::ActiveTheme::theme(&**cx)))
+            .children(self.stress_rim_layer(crate::theme::ActiveTheme::theme(&**cx)))
+            .children(self.stress_arrow_layer(crate::theme::ActiveTheme::theme(&**cx)))
             .children(self.hook_layers(cx))
             .children(hook_popups)
     }

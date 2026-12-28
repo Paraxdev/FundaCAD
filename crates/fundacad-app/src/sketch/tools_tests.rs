@@ -875,7 +875,7 @@ fn a_typed_number_is_named_by_what_it_sets() {
         e.click(p(13.0, 30.0), PPM);
         e.entry_tag()
     };
-    assert_eq!([tag(Tool::Chamfer), tag(Tool::Fillet)], ["D", "R"]);
+    assert_eq!([tag(Tool::Chamfer), tag(Tool::Fillet)], ["Distance", "Radius"]);
     let mut e = editor(elbow());
     e.arm(Tool::Offset);
     e.click(p(-10.0, 7.0), PPM);

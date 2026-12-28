@@ -12,7 +12,7 @@ use crate::i18n::{self, tr};
 use crate::selection::PickKind;
 use crate::tools::Target;
 
-/// A number the popup shows: the feature field, FC1's name tag, and an icon drawn in its place.
+/// A number the popup shows: the feature field, its name, and an icon drawn in its place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldSpec {
     pub field: &'static str,
@@ -20,17 +20,15 @@ pub struct FieldSpec {
     pub icon: Option<&'static str>,
 }
 
-/// FundaCAD 1 writes D and T as bare letters, the longer names are words of the catalog.
+/// A value's name, a key of the catalog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Label {
-    Letter(&'static str),
     Key(&'static str),
 }
 
 impl Label {
     pub fn text(self) -> String {
         match self {
-            Label::Letter(l) => l.to_string(),
             Label::Key(k) => i18n::t(k),
         }
     }
@@ -74,25 +72,28 @@ const ANGLE: Option<&str> = Some("angle");
 
 /// The popup of a feature type, None for a tool that keeps the docked card.
 pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
-    use Label::{Key, Letter};
+    use Label::Key;
     Some(match ty {
         "extrude" => (
-            const { &[f("distance", Letter("D"), None), f("taper", Key("field.angle"), ANGLE)] },
+            const { &[f("distance", Key("field.depth"), None), f("taper", Key("field.angle"), ANGLE)] },
             Some(ChipSpec::Symmetric),
         ),
-        "press-pull" => {
-            (const { &[f("distance", Letter("D"), None), f("taper", Key("field.angle"), ANGLE)] }, Some(ChipSpec::Mode))
-        }
-        "shell" => (const { &[f("thickness", Letter("T"), None)] }, None),
-        "offsetFace" => (const { &[f("distance", Letter("D"), None)] }, None),
-        "thicken" => (const { &[f("thickness", Letter("T"), None)] }, Some(ChipSpec::Symmetric)),
-        "rib" => (const { &[f("thickness", Letter("T"), None)] }, Some(ChipSpec::WallSide)),
-        // threadTool.ts: P and L, the hand beside them.
-        "thread" => (const { &[f("pitch", Letter("P"), None), f("length", Letter("L"), None)] }, Some(ChipSpec::Hand)),
+        "press-pull" => (
+            const { &[f("distance", Key("field.distance"), None), f("taper", Key("field.angle"), ANGLE)] },
+            Some(ChipSpec::Mode),
+        ),
+        "shell" => (const { &[f("thickness", Key("field.thickness"), None)] }, None),
+        "offsetFace" => (const { &[f("distance", Key("field.distance"), None)] }, None),
+        "thicken" => (const { &[f("thickness", Key("field.thickness"), None)] }, Some(ChipSpec::Symmetric)),
+        "rib" => (const { &[f("thickness", Key("field.thickness"), None)] }, Some(ChipSpec::WallSide)),
+        "thread" => (
+            const { &[f("pitch", Key("field.pitch"), None), f("length", Key("field.length"), None)] },
+            Some(ChipSpec::Hand),
+        ),
         "emboss" => (
             const {
                 &[
-                    f("depth", Letter("D"), None),
+                    f("depth", Key("field.depth"), None),
                     f("scale", Key("tool.scale"), None),
                     f("angle", Key("field.angle"), ANGLE),
                 ]
@@ -104,7 +105,7 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
                 &[
                     f("text", Key("tool.text"), None),
                     f("height", Key("textTool.size"), None),
-                    f("depth", Letter("D"), None),
+                    f("depth", Key("field.depth"), None),
                     f("angle", Key("field.angle"), ANGLE),
                 ]
             },
@@ -117,8 +118,8 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         "patternCircular" => {
             (const { &[f("angle", Key("field.angle"), None), f("count", Key("tool.pattern.copies"), None)] }, None)
         }
-        "fillet" => (const { &[f("radius", Letter("R"), None)] }, Some(ChipSpec::Profile)),
-        "chamfer" => (const { &[f("distance", Letter("D"), None)] }, None),
+        "fillet" => (const { &[f("radius", Key("field.radius"), None)] }, Some(ChipSpec::Profile)),
+        "chamfer" => (const { &[f("distance", Key("field.distance"), None)] }, None),
         // moveTool.ts: Move, Angle and Scale along the handle last grabbed, the Copy switch. Scale opens the same.
         "move" | "duplicate" => (
             const {

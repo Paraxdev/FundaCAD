@@ -92,10 +92,10 @@ fn every_kind_has_a_sample_and_an_icon_that_ships() {
     let g = samples();
     for kind in shader_graph::addable() {
         assert_eq!(g.nodes.iter().filter(|n| n.kind == kind).count(), 1, "{kind}");
-        assert!(crate::assets::ships(&format!("icons/forge/{}.svg", glyph(kind))), "{kind}");
+        assert!(crate::assets::ships(&crate::ui::icon_path(&glyph(kind))), "{kind}");
     }
     for icon in ["unlink", "trash", "node-value"] {
-        assert!(crate::assets::ships(&format!("icons/forge/{icon}.svg")), "{icon}");
+        assert!(crate::assets::ships(&crate::ui::icon_path(icon)), "{icon}");
     }
     let mix = g.nodes.iter().find(|n| n.kind == "mix").unwrap();
     assert!(!mix.links.is_empty(), "a mix shows something mixed");

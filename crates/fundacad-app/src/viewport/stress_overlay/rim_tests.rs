@@ -54,6 +54,7 @@ fn setup(v: &mut Viewport, cx: &mut gpui::Context<Viewport>) -> gpui::Point<gpui
 #[test]
 fn dragging_a_rim_hands_the_panel_each_radius_and_the_end() {
     let mut app = TestAppContext::single();
+    app.update(|cx| crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx));
     let (cx, _overlay) = crate::overlay::test_window(&mut app);
     let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
     cx.update(|_, cx| {
@@ -72,7 +73,10 @@ fn dragging_a_rim_hands_the_panel_each_radius_and_the_end() {
             let far = v.screen()(right * 8.).unwrap();
             v.rim_move(&moved(point(px(far.x), px(far.y)), true), cx);
             assert_eq!(v.take_stress_rim_events(), vec![RimEvent::Radius { spot: 0, radius: 8. }]);
-            assert!(v.stress_rim_layer().is_some(), "the radius shows beside the cursor");
+            assert!(
+                v.stress_rim_layer(crate::theme::ActiveTheme::theme(&**cx)).is_some(),
+                "the radius shows beside the cursor"
+            );
             assert!(v.rim_release(cx));
             assert_eq!(v.take_stress_rim_events(), vec![RimEvent::End { spot: 0, cancelled: false }]);
             assert!(!v.rim_release(cx) && !v.stress_rim_dragging());

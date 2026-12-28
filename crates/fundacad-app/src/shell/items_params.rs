@@ -5,7 +5,6 @@ use std::collections::HashMap;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::input::Input;
 
 use super::Shell;
 use crate::i18n::{self, tr};
@@ -217,9 +216,9 @@ impl Shell {
                         .flex_1()
                         .min_w_0()
                         .child(
-                            Input::new(&input)
+                            crate::ui::field::boxed(t, &input)
                                 .text_size(px(FS_SMALL))
-                                .when(problem.is_some(), |i| i.border_color(t.error).focus_bordered(false)),
+                                .when(problem.is_some(), |i| i.bg(t.error.mix(0.12, t.field_bg)).focus_bordered(false)),
                         ),
                 )
                 .when(!r.unit.is_empty(), |d| d.child(text(t, FS_SMALL).text_color(t.text_mute).child(r.unit)))

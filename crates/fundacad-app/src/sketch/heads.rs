@@ -2,7 +2,7 @@
 
 use glam::DVec2;
 
-use super::dim_fields::{DimField, Name};
+use super::dim_fields::DimField;
 use super::point_entry::Field;
 use super::Editor;
 use crate::inspector::fields::Kind;
@@ -53,11 +53,6 @@ fn sizes(e: &Editor, unit: Unit, mark: char) -> Option<Heads> {
     let d = e.dims_in.as_ref().filter(|_| !e.clicks.is_empty())?;
     let at = e.cursor.as_ref()?.p;
     let row = |(i, f): (usize, &DimField)| {
-        let (label, icon) = match f.name {
-            Name::Angle => (crate::i18n::t("sketch.dim.angle"), Some("angle")),
-            Name::Diameter => (crate::i18n::t("field.diameter"), Some("diameter")),
-            n => (n.glyph().to_string(), None),
-        };
         let angle = f.name.kind() == Kind::Angle;
         let text = f.text.clone().unwrap_or_else(|| {
             let v = if angle { f.live } else { unit.length(f.live) };
@@ -65,8 +60,8 @@ fn sizes(e: &Editor, unit: Unit, mark: char) -> Option<Heads> {
         });
         let active = d.focus == i;
         Row {
-            label,
-            icon,
+            label: crate::i18n::t(f.name.key()),
+            icon: f.name.icon(),
             unit: if angle { Kind::Angle.unit() } else { unit.id() },
             text: if active { format!("{text}|") } else { text },
             active,

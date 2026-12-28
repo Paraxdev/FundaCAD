@@ -26,18 +26,20 @@ fn a_placed_spot_keeps_four_decimals() {
 fn the_readout_goes_when_the_pointer_leaves_the_view() {
     use gpui::{AppContext as _, TestAppContext};
 
+    use crate::theme::ActiveTheme as _;
     use crate::viewport::Viewport;
 
     let mut app = TestAppContext::single();
+    app.update(|cx| crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx));
     let (cx, _overlay) = crate::overlay::test_window(&mut app);
     let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
     cx.update(|_, cx| {
         v.update(cx, |v, cx| {
             v.stress.probe.mode = super::Mode::Probe;
             v.stress.probe.cursor = Some((glam::Vec2::new(10., 10.), "12 MPa".into()));
-            assert!(v.stress_layer().is_some());
+            assert!(v.stress_layer(cx.theme()).is_some());
             v.stress_left(cx);
-            assert!(v.stress.probe.cursor.is_none() && v.stress_layer().is_none());
+            assert!(v.stress.probe.cursor.is_none() && v.stress_layer(cx.theme()).is_none());
             assert_eq!(v.stress.probe.mode, super::Mode::Probe, "probing goes on");
         })
     });

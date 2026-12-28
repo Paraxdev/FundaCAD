@@ -446,8 +446,8 @@ impl Editor {
             _ if self.offset.is_some() => t("tool.offset"),
             Tool::Rotate => t("tool.rotate"),
             Tool::Scale => t("tool.scale"),
-            Tool::Chamfer => "D".to_string(),
-            _ => "R".to_string(),
+            Tool::Chamfer => t("field.distance"),
+            _ => t("field.radius"),
         }
     }
 

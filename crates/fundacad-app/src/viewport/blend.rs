@@ -11,7 +11,6 @@ use gpui::*;
 use serde_json::{json, Map, Value};
 
 use super::crease::Way;
-use super::pick;
 use super::Viewport;
 use crate::edgedrag::{self as ed, BlendRange, Commit, Gate, Outcomes, Reply, Treatment, Verdict};
 use crate::i18n::tr;
@@ -1270,7 +1269,7 @@ impl Viewport {
         Some(EdgeReadout {
             id: b.id.clone(),
             fillet: b.kind == Treatment::Fillet,
-            letter: b.kind.letter(),
+            name: crate::i18n::t(b.kind.size_key()),
             value,
             feature: b.feature(b.kind, b.value().max(ed::MIN_EDGE_VALUE)),
             at: point(s.x + px(READOUT_GAP), s.y + px(READOUT_GAP)),
@@ -1312,7 +1311,7 @@ const READOUT_GAP: f32 = 16.0;
 pub struct EdgeReadout {
     pub id: String,
     pub fillet: bool,
-    pub letter: &'static str,
+    pub name: String,
     /// The size or the typed text with its caret.
     pub value: String,
     /// The blend as the handle has it, for the switches, with a floor size on the origin.

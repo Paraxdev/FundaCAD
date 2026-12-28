@@ -13,6 +13,7 @@ use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
 use crate::shell::numpad;
 use crate::shell::tool_chrome::{self, ToolChrome};
+use crate::shell::value_popup;
 use crate::sketch::annot::{self, Rect};
 use crate::sketch::dim_flow::DimStep;
 use crate::sketch::dims::Dim;
@@ -1570,7 +1571,7 @@ impl Viewport {
     }
 
     /// The labels and the toolbar over the view, positioned in the view's own coordinates.
-    pub(super) fn sketch_layer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn sketch_layer(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sketch_sync(cx);
         let t = crate::theme::ActiveTheme::theme(&**cx).clone();
         if self.sketch_ui.picking || self.section_aiming() {
@@ -1590,16 +1591,14 @@ impl Viewport {
             let d = &p.dim;
             let typing = self.sketch_ui.typing.as_ref().is_some_and(|(k, _)| *k == d.key);
             let flagged = |set: &std::collections::HashSet<usize>| d.constraint.is_some_and(|i| set.contains(&i));
-            let (line, ink) = if flagged(&e.solved.conflicts) {
-                (t.error, t.error.mix(0.6, t.text))
+            let (fill, ink) = if flagged(&e.solved.conflicts) {
+                (t.error.mix(0.18, t.float_bg_solid), t.error.mix(0.6, t.text))
             } else if flagged(&e.solved.over) {
-                (t.warn, t.warn.mix(0.6, t.text))
+                (t.warn.mix(0.18, t.float_bg_solid), t.warn.mix(0.6, t.text))
             } else if typing {
-                (t.accent_hot, t.accent_hot)
-            } else if d.driven {
-                (t.text_dim, t.text_dim)
+                (t.accent.mix(0.18, t.float_bg_solid), t.accent_hot)
             } else {
-                (t.accent, t.text)
+                (t.float_bg, if d.driven { t.text_dim } else { t.text })
             };
             let size = p.pill.half * 2.;
             layer = layer.child(
@@ -1615,14 +1614,12 @@ impl Viewport {
                     .justify_center()
                     .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                     .squircle()
-                    .bg(t.float_bg)
-                    .border_1()
-                    .border_color(line)
+                    .bg(fill)
                     .shadow(t.float_shadow.clone())
                     .when(!d.driven, |d| d.cursor_pointer())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .text_size(px(11.))
-                    .font_weight(FontWeight(550.))
+                    .text_size(px(crate::theme::FS_SMALL))
+                    .font_weight(crate::theme::W_MEDIUM)
                     .text_color(ink)
                     .child(div().when(typing && self.sketch_ui.typing_all, |d| d.bg(t.accent_wash)).child(p.text)),
             );
@@ -1635,14 +1632,11 @@ impl Viewport {
                         .absolute()
                         .left(s.x - origin.x + px(14.))
                         .top(s.y - origin.y + px(10.))
-                        .px_1()
-                        .rounded(px(crate::theme::R_SM))
+                        .p(px(value_popup::PILL_PAD))
+                        .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                         .squircle()
-                        .bg(rgb_a(0x15131c, 0.85))
-                        .border_1()
-                        .border_color(rgb(ACCENT))
-                        .text_size(px(12.))
-                        .text_color(rgb(ACCENT))
+                        .bg(t.float_chip_bg)
+                        .shadow(t.float_shadow.clone())
                         // The chip follows the cursor, so a mouse draws on through it.
                         .when(crate::ui::for_fingers(cx), |d| {
                             d.occlude().on_mouse_down(
@@ -1654,11 +1648,12 @@ impl Viewport {
                             )
                         })
                         .debug_selector(|| "sketch-entry".into())
-                        .child(format!("{what} {text}|")),
+                        .child(value_popup::typed(&t, what, text, window, cx)),
                 );
             }
         }
         let (accent, hot, error, warn, text, bg) = (t.accent, t.accent_hot, t.error, t.warn, t.text, t.float_bg);
+        let solid = t.float_bg_solid;
         let shadow = t.float_shadow.clone();
         let badges_live = self.sketch.as_ref().is_some_and(|e| e.tool == Tool::Select);
         let mut seen: Vec<usize> = Vec::new();
@@ -1667,12 +1662,12 @@ impl Viewport {
             let nth = seen.iter().filter(|i| **i == g.index).count();
             seen.push(g.index);
             let id = glyphs::key(self.sketch.as_ref().and_then(|e| e.constraints.get(g.index)), g.index, nth);
-            let (line, ink) = match g.state {
-                Some(relations::State::Conflict) => (error, error.mix(0.6, text)),
-                Some(relations::State::Over) => (warn, warn.mix(0.6, text)),
-                None if g.soft => (if hovered { hot } else { accent.mix(0.45, text) }, text.mix(0.7, accent)),
-                None => (if hovered { hot } else { accent }, hot),
+            let (fill, ink) = match g.state {
+                Some(relations::State::Conflict) => (error.mix(0.18, solid), error.mix(0.6, text)),
+                Some(relations::State::Over) => (warn.mix(0.18, solid), warn.mix(0.6, text)),
+                None => (bg, if g.soft { text.mix(0.7, accent) } else { hot }),
             };
+            let fill = if hovered { ink.mix(0.18, fill) } else { fill };
             let tip = SharedString::from(glyphs::title(g.state, g.soft));
             let soft = g.soft && g.state.is_none();
             layer = layer.child(
@@ -1688,10 +1683,8 @@ impl Viewport {
                     .justify_center()
                     .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                     .squircle()
-                    .bg(bg)
-                    .border_1()
-                    .border_color(line)
-                    .when(soft, |d| d.border_dashed())
+                    .bg(fill)
+                    .when(soft, |d| d.border_1().border_dashed().border_color(accent.mix(0.45, text)))
                     .shadow(shadow.clone())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .child(crate::ui::icon(g.icon, 12., ink))
@@ -1713,8 +1706,6 @@ impl Viewport {
                     .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                     .squircle()
                     .bg(bg)
-                    .border_1()
-                    .border_color(accent)
                     .shadow(shadow.clone())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .child(crate::ui::icon(s.0, 12., hot)),
@@ -1736,12 +1727,10 @@ impl Viewport {
                     .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                     .squircle()
                     .bg(bg)
-                    .border_1()
-                    .border_color(accent)
                     .shadow(shadow.clone())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .text_size(px(crate::theme::FS_MICRO))
-                    .font_weight(FontWeight(600.))
+                    .font_weight(crate::theme::W_MEDIUM)
                     .text_color(text)
                     .whitespace_nowrap()
                     .child(tag),
@@ -1763,8 +1752,6 @@ impl Viewport {
                     .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                     .squircle()
                     .bg(bg)
-                    .border_1()
-                    .border_color(accent)
                     .shadow(shadow.clone())
                     .cursor_pointer()
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))

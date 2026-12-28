@@ -8,10 +8,10 @@ use std::prelude::v1::test;
 fn select_states_use_the_tokens() {
     let t = theme(NOIR_ID);
     let rest = look(&t, false, Status::REST);
-    assert_eq!((rest.bg, rest.edge, rest.text, rest.radius), (t.toggle_hover(), t.kbd_line(), FS_11, R_LG));
+    assert_eq!((rest.bg, rest.edge, rest.text, rest.radius), (t.field_bg, t.field_edge, FS_11, R_LG));
     let hover = look(&t, false, Status::HOVER);
-    assert_eq!((hover.edge, hover.bg, hover.weight), (t.edge_hover(), t.raised, W_500));
-    assert_eq!(look(&t, false, Status::FOCUS).edge, t.accent_mix(0.6));
+    assert_eq!((hover.bg, hover.weight), (t.raised, W_500));
+    assert_eq!(look(&t, false, Status::FOCUS).edge, t.accent);
     assert_eq!(look(&t, false, Status::ON).edge, t.accent);
     assert_eq!(look(&t, false, Status::DISABLED).opacity, DISABLED_SELECT);
     let pref = look(&t, true, Status::REST);

@@ -46,7 +46,7 @@ pub struct Param {
 #[derive(Clone, Debug)]
 pub struct Feature {
     pub id: String,
-    /// The forge icon of the feature type.
+    /// The icon of the feature type.
     pub glyph: &'static str,
     pub name: SharedString,
     pub health: Health,
@@ -141,7 +141,7 @@ fn unit_of(def_unit: &str) -> &'static str {
     }
 }
 
-/// The forge icon and the English name of a feature type, as featureMeta in src/ui/featureMeta.ts.
+/// The icon and the English name of a feature type.
 pub(crate) fn meta(f: &Map<String, Value>) -> (&'static str, String) {
     let ty = f.get("type").and_then(Value::as_str).unwrap_or("");
     if let Some((glyph, label)) = built_in(f) {

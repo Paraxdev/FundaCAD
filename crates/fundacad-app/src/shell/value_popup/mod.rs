@@ -1,5 +1,5 @@
-//! FundaCAD 1's floating value popup (sketch/dimInput.ts, `.dim-input`): one row by the model point a tool acts on,
-//! labelled number fields, the tool's switches, a tick and a cross. Tab walks the fields, Enter commits, Esc cancels.
+//! The floating value popup: one pill by the model point a tool acts on, holding its named values, its switches, OK
+//! and Cancel. Tab walks the values, Enter commits, Esc cancels.
 //!
 //! A tool builds a `ValuePopup` each frame from its state, renders it with what OK and Cancel do, and passes its
 //! window's key presses to `key` first so Tab, Enter and Esc reach the popup wherever focus is.
@@ -27,7 +27,10 @@ use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
 
 use crate::motion::{hover_wash, Transition, Wash};
-use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, R_SM, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{
+    inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_SM, S_0, S_1, S_2, S_3, W_MEDIUM,
+    W_SEMIBOLD,
+};
 use crate::ui::{for_fingers, icon, text};
 
 /// The caret in a chip's lower right corner that says a click opens a menu.
@@ -44,23 +47,18 @@ pub fn close_panels() -> bool {
     profile_chip::close() | continuity_chip::close()
 }
 
-/// `.dim-btn`: every option, the tick and the cross are a 24 px square.
-const BTN_W: f32 = 24.;
-/// `.dim-field`'s height and its input's, a pixel inside it.
-const FIELD_H: f32 = 24.;
-const INPUT_H: f32 = 22.;
-/// Every button and field under a finger.
+/// Every value, switch and end is this high, under a pointer and under a finger.
+const CELL: f32 = 28.;
 const FINGER: f32 = 44.;
-/// `.dim-opts` and `.dim-end` stand this far off what comes before them.
-const GROUP_GAP: f32 = 4.;
-// FC1 .dim-input: chip padding 3, field and button radius 7, field padding 0 3 0 5, option label 11.
-const CHIP_PAD: f32 = 3.;
-const BTN_R: f32 = inner_radius(FLOAT_CHIP_RADIUS, CHIP_PAD);
-const FIELD_PL: f32 = 5.;
-const OPT_TEXT: f32 = 11.;
-/// The input's floor and cap, it grows with what is typed as FundaCAD 1's sizeToContent.
-const INPUT_MIN: f32 = 22.;
-const INPUT_MAX: f32 = 140.;
+pub(crate) const PILL_PAD: f32 = 4.;
+pub(crate) const CELL_R: f32 = inner_radius(FLOAT_CHIP_RADIUS, PILL_PAD);
+/// A value's floor and cap, it is as wide as its text between them.
+const VALUE_MIN: f32 = 10.;
+const VALUE_MAX: f32 = 180.;
+/// Note: a left aligned input keeps 10 px free after its text and scrolls once less is left, so its box runs that far
+/// under the unit.
+const INPUT_TAIL: f32 = 10.;
+const CARET_W: f32 = 1.5;
 /// The problem line's widest, it wraps past it and at the popup's cap when that is narrower.
 const PROBLEM_W: f32 = 264.;
 /// Where the popup goes when the tool has no model point yet, from the window's top left.
@@ -77,7 +75,7 @@ thread_local! {
     static TAPPED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// One labelled number: NAME [value] UNIT.
+/// One named number with its unit.
 #[derive(Clone)]
 pub struct Field {
     pub label: SharedString,
@@ -88,9 +86,9 @@ pub struct Field {
     /// Where typing goes. None shows `text` read only, a value bound to an expression.
     pub input: Option<Entity<InputState>>,
     pub text: SharedString,
-    /// Typed by its owner's own keys (the sketch, the edge drag), drawn as an input cell.
+    /// Typed by its owner's own keys (the sketch, the edge drag).
     pub keyed: bool,
-    /// The keyed field the owner's keys type into, outlined in the accent.
+    /// The keyed field the owner's keys type into, washed in the accent. Its text ends in `|` where the caret stands.
     pub active: bool,
     /// False while the value only follows the cursor, drawn muted.
     pub held: bool,
@@ -156,11 +154,11 @@ impl Field {
     }
 }
 
-/// A switch ahead of the tick, `.dim-toggle`: Extrude's Symmetric, Push/Pull's operation.
+/// A switch ahead of OK: Extrude's Symmetric, Push/Pull's operation.
 #[derive(Clone)]
 pub struct Chip {
     pub label: SharedString,
-    /// Drawn alone with the label as its tooltip, as `.dim-btn` shows an option that has an icon.
+    /// Drawn alone with the label as its tooltip.
     pub icon: Option<&'static str>,
     pub on: bool,
     pub tip: Option<SharedString>,
@@ -270,7 +268,7 @@ impl ValuePopup {
         self
     }
 
-    /// A tooltip on the switch added last, as a `.dim-toggle`'s title.
+    /// A tooltip on the switch added last.
     pub fn tip(mut self, tip: impl Into<SharedString>) -> Self {
         if let Some(c) = self.chips.last_mut() {
             c.tip = Some(tip.into());
@@ -278,7 +276,7 @@ impl ValuePopup {
         self
     }
 
-    /// `.dim-problem`: why the value was refused, hung under the row.
+    /// Why the value was refused, hung under the row.
     pub fn problem(mut self, why: Option<SharedString>) -> Self {
         self.problem = why;
         self
@@ -326,7 +324,7 @@ impl ValuePopup {
         }
     }
 
-    /// `.dim-input`: the row, held at its spot and inside the window.
+    /// The row, held at its spot and inside the window.
     pub fn render(
         self,
         t: &Theme,
@@ -341,8 +339,8 @@ impl ValuePopup {
             ENDS.set(Some((ok.clone(), (self.id != "section").then(|| cancel.clone()))));
         }
         let fingers = for_fingers(cx) || compact;
-        let size = if fingers { FINGER } else { BTN_W };
-        let (chip_icon, end_icon) = if fingers { (22., 22.) } else { (16., 15.) };
+        let size = if fingers { FINGER } else { CELL };
+        let (chip_icon, end_icon) = if fingers { (22., 22.) } else { (18., 16.) };
         let fields = self.fields.iter().enumerate().map(|(i, f)| {
             let name = format!("{}:field:{i}", self.id);
             field(t, f, window, cx).debug_selector(|| name)
@@ -358,12 +356,12 @@ impl ValuePopup {
                     None => d
                         .when(fingers, |d| d.min_w(px(size)).justify_center())
                         .px(px(S_2))
-                        .text_size(px(OPT_TEXT))
-                        .font_weight(W_SEMIBOLD),
+                        .text_size(px(if fingers { FS_BODY } else { FS_SMALL }))
+                        .font_weight(W_MEDIUM),
                 })
                 .map(|d| d.debug_selector(move || format!("popup-chip-{n}")))
                 .map(|d| match c.on {
-                    true => d.text_color(t.accent_hot).bg(t.accent.mix(0.24, t.panel)),
+                    true => d.text_color(t.accent_hot).bg(t.accent_tint_2),
                     false => d.text_color(t.text_dim),
                 })
                 .map(|d| match c.icon {
@@ -388,44 +386,40 @@ impl ValuePopup {
                     .into_any_element(),
             }
         });
-        let opts = (!self.chips.is_empty())
-            .then(|| div().flex().items_center().gap(px(S_0)).ml(px(GROUP_GAP)).children(chips));
+        let opts =
+            (!self.chips.is_empty()).then(|| div().flex().items_center().gap(px(S_0)).ml(px(S_1)).children(chips));
         let tick = button(size, ElementId::Name(format!("{}:ok", self.id).into()));
-        let tick = hover_wash(
-            ElementId::Name(format!("{}:ok-wash", self.id).into()),
-            tick,
-            Wash::bg(Hsla::from(t.ok).opacity(0.18)),
-        )
-        .w(px(size))
-        .ml(px(GROUP_GAP))
-        .justify_center()
-        // A long press opens a tooltip and does nothing else.
-        .when(!fingers, |d| d.tooltip(crate::ui::tooltip::text(crate::i18n::t("dim.confirm"))))
-        .debug_selector(|| format!("{}:ok", self.id))
-        .child(icon("check", end_icon, t.ok))
-        .map(|d| on_press(d, fingers, move |window, cx| ok(window, cx)));
+        let tick = hover_wash(ElementId::Name(format!("{}:ok-wash", self.id).into()), tick, Wash::bg(t.accent_hot))
+            .w(px(size))
+            .ml(px(S_1))
+            .bg(t.accent)
+            .justify_center()
+            // A long press opens a tooltip and does nothing else.
+            .when(!fingers, |d| d.tooltip(crate::ui::tooltip::text(crate::i18n::t("dim.confirm"))))
+            .debug_selector(|| format!("{}:ok", self.id))
+            .child(icon("check", end_icon, t.on_accent))
+            .map(|d| on_press(d, fingers, move |window, cx| ok(window, cx)));
         let cross = button(size, ElementId::Name(format!("{}:cancel", self.id).into()));
         let cross =
-            hover_wash(ElementId::Name(format!("{}:cancel-wash", self.id).into()), cross, Wash::bg(t.error_tint))
+            hover_wash(ElementId::Name(format!("{}:cancel-wash", self.id).into()), cross, Wash::bg(t.hover_wash))
                 .w(px(size))
                 .justify_center()
                 .when(!fingers, |d| d.tooltip(crate::ui::tooltip::text(crate::i18n::t("common.cancel"))))
                 .debug_selector(|| format!("{}:cancel", self.id))
-                .child(icon("close", end_icon, t.error))
+                .child(icon("close", end_icon, t.text_dim))
                 .map(|d| on_press(d, fingers, move |window, cx| cancel(window, cx)));
         let (at, cap) = self
             .placement
             .as_ref()
             .and_then(|state| state.read(cx).placed())
             .unwrap_or_else(|| room::fit(self.at.unwrap_or(FALLBACK), self.beside, S_3));
-        // `.dim-input`: one glass chip holding the flat fields, the options and the two ends.
         let row = div()
             .id(ElementId::Name(format!("value-popup:{}", self.id).into()))
             .debug_selector(|| "value-popup".into())
             .flex()
             .items_center()
             .gap(px(S_0))
-            .p(px(CHIP_PAD))
+            .p(px(PILL_PAD))
             .rounded(px(FLOAT_CHIP_RADIUS))
             .squircle()
             .bg(t.float_chip_bg)
@@ -441,15 +435,13 @@ impl ValuePopup {
             .children(opts)
             .when(!compact, |d| d.child(tick).child(cross));
         let problem = self.problem.clone().map(|why| {
-            text(t, 10.)
+            text(t, FS_MICRO)
                 .max_w(px(cap.map_or(PROBLEM_W, |c| c.min(PROBLEM_W))))
                 .px(px(S_2))
                 .py(px(S_1))
                 .font_weight(W_SEMIBOLD)
                 .text_color(t.error)
-                .bg(t.panel)
-                .border_1()
-                .border_color(t.error)
+                .bg(t.error.mix(0.12, t.panel))
                 .rounded(px(R_SM))
                 .squircle()
                 .shadow(t.shadow_2.clone())
@@ -499,9 +491,20 @@ pub fn walk(n: usize, from: Option<usize>, back: bool) -> Option<usize> {
     })
 }
 
-/// The input's width for `chars` characters at 12 px, floored and capped.
-pub fn input_w(chars: usize) -> f32 {
-    (chars as f32 * 7. + 8.).clamp(INPUT_MIN, INPUT_MAX)
+/// How wide `said` runs at `size` in a value's weight, between the floor and the cap.
+pub fn value_w(said: &str, size: f32, window: &Window) -> f32 {
+    let mut face = font(crate::theme::UI_FONT);
+    face.weight = W_SEMIBOLD;
+    let run = TextRun {
+        len: said.len(),
+        font: face,
+        color: Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window.text_system().shape_line(said.to_string().into(), px(size), &[run], None);
+    (line.width().as_f32() + CARET_W).ceil().clamp(VALUE_MIN, VALUE_MAX)
 }
 
 /// Focus nobody tapped for: a keyboard with keys types into it, the on screen one waits for a tap on the field.
@@ -537,98 +540,120 @@ fn on_press<E: InteractiveElement + gpui::prelude::FluentBuilder>(
     })
 }
 
-/// `.dim-btn`: a plain cell on the box's own fill, washed under the pointer.
-fn button(size: f32, id: ElementId) -> Stateful<Div> {
-    div().id(id).flex_none().flex().items_center().h(px(size)).rounded(px(BTN_R)).squircle().cursor_pointer()
+/// The cell of one value its owner's keys type.
+pub(crate) fn typed(t: &Theme, name: String, said: &str, window: &Window, cx: &App) -> Div {
+    field(t, &Field::new(name, "").text(format!("{said}|")).active(true), window, cx)
 }
 
-/// `.dim-field`: NAME [value] unit, flat on the box's own fill, the name in micro bold.
+pub(crate) fn cell_h(cx: &App) -> f32 {
+    if for_fingers(cx) || crate::ui::compact::on() {
+        FINGER
+    } else {
+        CELL
+    }
+}
+
+/// A plain cell on the pill's own fill, washed under the pointer.
+fn button(size: f32, id: ElementId) -> Stateful<Div> {
+    div().id(id).flex_none().flex().items_center().h(px(size)).rounded(px(CELL_R)).squircle().cursor_pointer()
+}
+
+/// One cell of the pill: the name, the value and its unit, all of it a target for the value.
 pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
-    let (high, input_high, least) = match for_fingers(cx) || crate::ui::compact::on() {
-        true => (FINGER, FINGER, FINGER),
-        false => (FIELD_H, INPUT_H, INPUT_MIN),
-    };
+    let fingers = for_fingers(cx) || crate::ui::compact::on();
+    let (high, size, small) = if fingers { (FINGER, FS_TITLE, FS_SMALL) } else { (CELL, FS_BODY, FS_MICRO) };
+    let on = f.active || f.input.as_ref().is_some_and(|i| i.focus_handle(cx).is_focused(window));
+    let quiet = if on { t.accent_hot } else { t.text_dim };
     let name = match f.icon {
-        Some(name) => div().flex_none().child(icon(name, 11., t.text_mute)),
-        None => div().flex_none().child(f.label.clone()),
+        Some(name) => Some(div().flex_none().child(icon(name, if fingers { 18. } else { 14. }, quiet))),
+        None if f.label.is_empty() => None,
+        None => Some(div().flex_none().text_color(quiet).child(f.label.clone())),
     };
+    // An angle nobody set is none at all, so its empty input says 0.
+    let hint = |said: &str| (said.is_empty() && f.unit.as_ref() == "°").then_some("0");
+    let mut tail = 0.;
     let value = match &f.input {
         Some(input) => {
-            let on = input.focus_handle(cx).is_focused(window);
-            let chars = input.read(cx).value().chars().count();
+            let said = input.read(cx).value();
+            let hint = hint(&said);
+            tail = INPUT_TAIL;
             div()
-                .w(px(input_w(chars).max(least)))
-                .h(px(input_high))
+                .relative()
+                .w(px(value_w(hint.unwrap_or(&said), size, window) + tail))
+                .h(px(high))
                 .flex()
                 .items_center()
-                .px(px(S_1))
-                .rounded(px(inner_radius(BTN_R, 1.)))
-                .squircle()
-                .bg(t.field_bg)
-                .border_1()
-                .border_color(transparent_black())
-                .when(on, |d| d.border_color(t.accent))
-                .when(f.numeric, |d| super::numpad::bind(d, input, super::numpad::kind(&f.unit)))
-                .capture_any_mouse_down(|_, _, _| TAPPED.set(true))
+                .children(hint.map(|h| div().absolute().left_0().text_color(t.text_mute).child(h)))
                 .child(
                     Input::new(input)
                         .appearance(false)
                         .bordered(false)
                         .focus_bordered(false)
-                        .text_size(px(12.))
+                        .text_size(px(size))
                         .p_0()
-                        .when(for_fingers(cx) || crate::ui::compact::on(), |i| i.h(px(input_high))),
+                        .when(fingers, |i| i.h(px(high))),
                 )
         }
-        None if f.keyed => div()
-            .min_w(px(input_w(f.text.chars().count()).max(least)))
-            .h(px(input_high))
-            .flex()
-            .items_center()
-            .px(px(S_1))
-            .rounded(px(inner_radius(BTN_R, 1.)))
-            .squircle()
-            .bg(t.field_bg)
-            .border_1()
-            .border_color(if f.active { Hsla::from(t.accent) } else { transparent_black() })
-            .child(f.text.clone()),
-        None => div().px(px(S_1)).child(f.text.clone()),
+        None => {
+            let (said, caret) = match f.text.strip_suffix('|') {
+                Some(said) if f.active => (SharedString::from(said.to_string()), true),
+                _ => (f.text.clone(), false),
+            };
+            let caret =
+                caret.then(|| div().flex_none().w(px(CARET_W)).h(px(size + 2.)).rounded_full().bg(t.accent_hot));
+            div().min_w(px(VALUE_MIN)).flex().items_center().child(said).children(caret)
+        }
     };
-    let ink = if f.held { t.text } else { t.text_mute };
-    let value = value.text_size(px(12.)).font_weight(W_SEMIBOLD).text_color(ink);
-    let unit = (!f.unit.is_empty())
-        .then(|| div().flex_none().px(px(S_0)).font_weight(W_SEMIBOLD).text_color(t.text_mute).child(f.unit.clone()));
-    text(t, 10.)
+    let ink = if f.held { t.text } else { t.text_dim };
+    let value = value.flex_none().text_size(px(size)).font_weight(W_SEMIBOLD).text_color(ink);
+    let gap = if f.unit.as_ref() == "°" { 0. } else { 3. };
+    let unit =
+        (!f.unit.is_empty()).then(|| div().flex_none().ml(px(gap - tail)).text_color(t.text_dim).child(f.unit.clone()));
+    let cell = text(t, small)
+        .flex_none()
         .flex()
         .items_center()
-        .gap(px(CHIP_PAD))
         .h(px(high))
-        .pl(px(FIELD_PL))
-        .pr(px(CHIP_PAD))
-        .rounded(px(BTN_R))
+        .px(px(if fingers { S_3 } else { S_2 }))
+        .rounded(px(CELL_R))
         .squircle()
-        .font_weight(FontWeight::BOLD)
-        .text_color(t.text_mute)
-        .child(name)
+        .font_weight(W_MEDIUM)
+        .when(on, |d| d.bg(t.accent_tint))
+        .children(name.map(|n| n.mr(px(S_1 + S_0))))
         .child(value)
-        .children(unit)
-        .when(f.keyed || f.tap.is_some(), |d| {
-            let (raw, unit) = (f.text.clone(), f.unit.clone());
-            d.capture_any_mouse_down(move |e, w, cx| {
-                if e.button == MouseButton::Left {
-                    super::numpad::keyed(&raw, &unit, e.position, w, cx)
-                }
-            })
-        })
-        .when_some(
-            f.tap
-                .clone()
-                .filter(|_| for_fingers(cx) || matches!(last_pointer(), PointerKind::Touch | PointerKind::Pen)),
-            |d, tap| {
-                d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        .children(unit);
+    let cell = match &f.input {
+        Some(input) => {
+            let cell = if f.numeric { super::numpad::bind(cell, input, super::numpad::kind(&f.unit)) } else { cell };
+            let input = input.clone();
+            cell.cursor_text().capture_any_mouse_down(|_, _, _| TAPPED.set(true)).on_mouse_down(
+                MouseButton::Left,
+                move |_, window, cx| {
+                    if !input.focus_handle(cx).is_focused(window) {
+                        focus(&input, window, cx);
+                    }
+                    window.prevent_default();
                     cx.stop_propagation();
-                    tap(window, cx)
-                })
-            },
-        )
+                },
+            )
+        }
+        None => cell,
+    };
+    cell.when(f.keyed || f.tap.is_some(), |d| {
+        let (raw, unit) = (f.text.clone(), f.unit.clone());
+        d.capture_any_mouse_down(move |e, w, cx| {
+            if e.button == MouseButton::Left {
+                super::numpad::keyed(&raw, &unit, e.position, w, cx)
+            }
+        })
+    })
+    .when_some(
+        f.tap.clone().filter(|_| for_fingers(cx) || matches!(last_pointer(), PointerKind::Touch | PointerKind::Pen)),
+        |d, tap| {
+            d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                tap(window, cx)
+            })
+        },
+    )
 }

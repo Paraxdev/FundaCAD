@@ -11,6 +11,7 @@ use super::probe::pill;
 use super::rim::GRAB_R;
 use super::round_sig;
 use crate::i18n::tr;
+use crate::theme::Theme;
 use crate::viewport::Viewport;
 
 /// The largest force a drag sets, N; past it the field takes a typed value.
@@ -317,9 +318,9 @@ impl Viewport {
     }
 
     /// The force beside the cursor through a drag.
-    pub(in crate::viewport) fn stress_arrow_layer(&self) -> Option<AnyElement> {
+    pub(in crate::viewport) fn stress_arrow_layer(&self, t: &Theme) -> Option<AnyElement> {
         let (c, text) = self.stress.drags.drag.as_ref()?.label.as_ref()?;
-        let label = pill(text.clone()).left(px(c.x + 14.)).top(px(c.y + 14.));
+        let label = pill(t, text.clone()).left(px(c.x + 14.)).top(px(c.y + 14.));
         Some(div().absolute().top_0().left_0().size_full().child(label).into_any_element())
     }
 }

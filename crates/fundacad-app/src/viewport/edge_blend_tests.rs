@@ -161,7 +161,7 @@ fn a_press_on_a_face_the_fillet_owns_far_from_its_handle_takes_no_blend() {
                 ..Default::default()
             };
             v.scene.set(&[Arc::new(body)]);
-            assert!(super::pick::pick(&v.scene, eye, dir).is_some(), "the press lands on the face");
+            assert!(crate::viewport::pick::pick(&v.scene, eye, dir).is_some(), "the press lands on the face");
             assert!(v.press_target(at).is_none());
             v.blend_press(at, false, cx)
         })

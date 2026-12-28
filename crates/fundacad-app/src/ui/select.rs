@@ -10,6 +10,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::choice_list::{Choice, ChoiceList};
+use super::field::{well, Check};
 use super::look::*;
 use super::popover::{Kind, Popover};
 use super::reach;
@@ -25,17 +26,13 @@ pub const PREF_MIN_W: f32 = 150.;
 
 pub fn look(t: &Theme, pref: bool, s: Status) -> Look {
     let mut l = Look::new(t);
-    l.bg = t.panel_2;
     l.edge_w = BORDER;
-    l.edge = lerp(lerp(t.line_strong, t.edge_hover(), s.hot()), t.accent, s.on.max(if s.focus { 1. } else { 0. }));
+    l.radius = R_LG;
+    l.squircle = true;
     l.pad = Pad(S_2, CARET_PAD, S_2, S_3);
-    super::field::glass_input(t, &mut l, s);
-    // A `<button>`: _layout.scss `button:hover` outranks the glass wash, and gives it weight 500.
+    (l.bg, l.edge) = well(t, Check::Fine, s.on.max(if s.focus { 1. } else { 0. }));
     l.bg = lerp(l.bg, t.raised, s.hot());
     l.weight = W_500;
-    if s.on > 0. {
-        l.edge = lerp(l.edge, t.accent, s.on);
-    }
     l.text = FS_11;
     if pref {
         l.h = Some(t.hit(PREF_CONTROL));

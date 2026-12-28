@@ -8,9 +8,9 @@ fn scrub(grab_signed: f64, proj: f64, per_px: f64, fine: bool, limit: f64) -> f6
 }
 
 #[test]
-fn each_treatment_names_its_field_and_letter() {
-    assert_eq!((Treatment::Fillet.field(), Treatment::Fillet.letter()), ("radius", "R"));
-    assert_eq!((Treatment::Chamfer.field(), Treatment::Chamfer.letter()), ("distance", "D"));
+fn each_treatment_names_its_field_and_size() {
+    assert_eq!((Treatment::Fillet.field(), Treatment::Fillet.size_key()), ("radius", "field.radius"));
+    assert_eq!((Treatment::Chamfer.field(), Treatment::Chamfer.size_key()), ("distance", "field.distance"));
     assert_eq!(Treatment::Fillet.other().other(), Treatment::Fillet);
     assert_eq!(Treatment::Chamfer.label(), "Chamfer");
 }

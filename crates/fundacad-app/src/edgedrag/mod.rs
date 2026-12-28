@@ -45,11 +45,11 @@ impl Treatment {
         }
     }
 
-    /// The one-letter label on the heads-up input.
-    pub fn letter(self) -> &'static str {
+    /// The name of its size, a key of the catalog.
+    pub fn size_key(self) -> &'static str {
         match self {
-            Treatment::Fillet => "R",
-            Treatment::Chamfer => "D",
+            Treatment::Fillet => "field.radius",
+            Treatment::Chamfer => "field.distance",
         }
     }
 

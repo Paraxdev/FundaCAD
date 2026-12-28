@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use fundacad_client::transfer::import::{feature_ids, import_features, import_fields};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use serde_json::Value;
 
 use super::{Manifest, Native};
@@ -469,7 +469,7 @@ fn check(t: &Theme, on: bool) -> Div {
 
 impl Onshape {
     fn render_ask(&self, t_: &Theme, ask: &Ask, cx: &mut Context<Self>) -> Div {
-        let field = |s: &Entity<InputState>| Input::new(s).text_size(px(FS_SMALL)).flex_1();
+        let field = |s: &Entity<InputState>| crate::ui::field::boxed(t_, s).text_size(px(FS_SMALL)).flex_1();
         let mut body = div()
             .flex()
             .flex_col()

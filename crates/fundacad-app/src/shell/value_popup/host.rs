@@ -228,7 +228,7 @@ impl Shell {
         let mut popup = ValuePopup::new(id.clone())
             .at(Some(r.at))
             .beside(Some(r.beside))
-            .field(Field::new(r.letter, unit).text(r.value).on_tap(self.value_tap()));
+            .field(Field::new(r.name, unit).text(r.value).on_tap(self.value_tap()));
         if r.fillet {
             let profile = super::blend::profile(&r.feature);
             let vp = self.viewport.downgrade();

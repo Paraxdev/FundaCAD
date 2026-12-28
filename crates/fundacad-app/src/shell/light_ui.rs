@@ -216,7 +216,7 @@ impl Shell {
             .squircle()
             .bg(t.field_bg)
             .border_1()
-            .border_color(t.line_strong)
+            .border_color(t.field_edge)
             .children(input.map(|i| {
                 super::numpad::bind(div(), &i, super::numpad::kind(unit)).flex_1().min_w_0().child(
                     Input::new(&i)

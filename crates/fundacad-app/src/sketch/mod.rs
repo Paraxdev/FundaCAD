@@ -438,9 +438,8 @@ fn ids(vals: &[Value]) -> Vec<&str> {
 pub fn add_sketch(doc: &mut Map<String, Value>, mut plane: Value) -> Result<String, String> {
     let follow: Vec<(&str, Value)> =
         ["face", "at"].into_iter().filter_map(|k| Some((k, plane.as_object_mut()?.remove(k)?))).collect();
+    let id = fresh_id("sketch", &crate::tools::taken_ids(doc));
     let fs = doc.entry("features").or_insert_with(|| json!([])).as_array_mut().ok_or("features is not a list")?;
-    let taken: Vec<&str> = ids(fs);
-    let id = fresh_id("sketch", &taken);
     let n = fs.iter().filter(|f| f.get("type").and_then(Value::as_str) == Some("sketch")).count() + 1;
     let mut f = json!({"id": id, "type": "sketch", "name": format!("Sketch {n}"), "plane": plane, "entities": []});
     for (k, v) in follow {
@@ -1522,8 +1521,8 @@ pub fn add_revolve(
 }
 
 fn add_feature(doc: &mut Map<String, Value>, ty: &str, mut f: Value) -> Result<String, String> {
+    let id = fresh_id(ty, &crate::tools::taken_ids(doc));
     let fs = doc.entry("features").or_insert_with(|| json!([])).as_array_mut().ok_or("features is not a list")?;
-    let id = fresh_id(ty, &ids(fs));
     let n = fs.iter().filter(|f| f.get("type").and_then(Value::as_str) == Some(ty)).count() + 1;
     let mut word = ty.to_string();
     word[..1].make_ascii_uppercase();

@@ -275,7 +275,7 @@ impl RenderOnce for Segmented {
             .gap(px(SEG_INSET))
             .p(px(SEG_INSET))
             .border(px(BORDER))
-            .border_color(t.control_edge)
+            .border_color(t.field_edge)
             .rounded(px(R_LG))
             .squircle()
             .bg(t.field_bg)

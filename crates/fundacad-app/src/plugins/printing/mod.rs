@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 
 use super::Native;
 use crate::commands::Group;
@@ -786,7 +786,7 @@ impl Printing {
             .rounded(px(R_LG))
             .squircle()
             .border_1()
-            .border_color(t.control_edge)
+            .border_color(t.field_edge)
             .bg(t.field_bg)
             .cursor_pointer()
             .child(text(t, FS_SMALL).min_w_0().truncate().child(chosen))
@@ -1082,7 +1082,7 @@ impl Printing {
     }
 
     fn render_edit(&self, t: &Theme, e: &Edit, cx: &mut Context<Self>) -> Div {
-        let field = |s: &Entity<InputState>| Input::new(s).text_size(px(FS_SMALL)).flex_1();
+        let field = |s: &Entity<InputState>| crate::ui::field::boxed(t, s).text_size(px(FS_SMALL)).flex_1();
         let kind = |k: PrinterKind, label: &str, cx: &mut Context<Self>| {
             choice(t, SharedString::from(format!("printer-kind-{k:?}")), i18n::t(label), e.kind == k, true).on_click(
                 cx.listener(move |this, _, _, cx| {
@@ -1253,7 +1253,7 @@ impl Printing {
         let hidden = Checkbox::new("slicer-hidden", on)
             .label(label)
             .on_click(move |_, _, cx| set(Box::new(move |d| d.prefs.include_hidden = !on))(cx));
-        let name = Input::new(&self.file_name).text_size(px(FS_SMALL)).rounded(px(R_LG)).squircle().flex_1();
+        let name = crate::ui::field::boxed(t, &self.file_name).text_size(px(FS_SMALL)).flex_1();
         body = body
             .child(row(t, i18n::t("printing.orca.name"), name))
             .child(row(t, i18n::t("printing.orca.mesh"), mesh))

@@ -183,9 +183,13 @@ pub fn text(t: &Theme, fs: f32) -> Div {
     div().text_size(px(fs)).line_height(line_normal(fs)).text_color(t.text)
 }
 
-/// A bare name is an icon of the chosen pack, `pack/name` one a plugin ships, as `printing/print`.
+/// A bare name is the app's own icon, `plugin/name` one a plugin ships, as `printing/print`.
 pub fn icon_path(name: &str) -> String {
-    crate::prefs::icons::path_for(name, crate::prefs::icons::current(), crate::assets::ships)
+    if name.contains('/') {
+        format!("icons/{name}.svg")
+    } else {
+        format!("icons/app/{name}.svg")
+    }
 }
 
 /// `{name}.accent.svg` beside an icon holds the part a tool changes, painted over the base in the theme accent.

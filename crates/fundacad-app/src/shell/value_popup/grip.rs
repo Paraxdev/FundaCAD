@@ -148,7 +148,7 @@ pub(super) fn handle(t: &Theme, state: &Entity<Placement>, size: f32, fingers: b
         .items_center()
         .justify_center()
         .size(px(size))
-        .rounded(px(super::BTN_R))
+        .rounded(px(super::CELL_R))
         .squircle()
         .cursor(if held { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
         .when(!fingers, |d| d.tooltip(crate::ui::tooltip::text(crate::i18n::t("tool.movePanel"))))

@@ -9,7 +9,7 @@ use std::rc::Rc;
 use fundacad_client::Doc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 
 use super::manager::switch;
 use super::Native;
@@ -515,8 +515,8 @@ impl Render for Tune {
                         .flex()
                         .gap(px(S_2))
                         .mt(px(S_1))
-                        .child(Input::new(&self.check_expr).text_size(px(FS_SMALL)).flex_1())
-                        .child(Input::new(&self.check_message).text_size(px(FS_SMALL)).flex_1())
+                        .child(crate::ui::field::boxed(t, &self.check_expr).text_size(px(FS_SMALL)).flex_1())
+                        .child(crate::ui::field::boxed(t, &self.check_message).text_size(px(FS_SMALL)).flex_1())
                         .child(
                             action(t, "check-add", "plus", &i18n::t("extraParams.check.add"))
                                 .on_click(cx.listener(|this, _, w, cx| this.add_check(w, cx))),

@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::tools::{chip_face, chip_icon, chip_press, chip_tip, spec, step_value, ChipSpec, Label};
-use super::{input_w, walk};
+use super::{value_w, walk, VALUE_MAX, VALUE_MIN};
 
 #[test]
 fn tab_walks_the_fields_round_and_shift_tab_back() {
@@ -13,10 +13,14 @@ fn tab_walks_the_fields_round_and_shift_tab_back() {
 }
 
 #[test]
-fn the_input_grows_with_its_text_between_a_floor_and_a_cap() {
-    assert_eq!(input_w(0), 22.);
-    assert!(input_w(6) > input_w(3));
-    assert_eq!(input_w(400), 140.);
+fn a_value_is_as_wide_as_its_text_between_a_floor_and_a_cap() {
+    let mut app = gpui::TestAppContext::single();
+    app.add_empty_window().update(|window, _| {
+        assert_eq!(value_w("", 13., window), VALUE_MIN);
+        assert!(value_w("123456", 13., window) > value_w("123", 13., window));
+        assert!(value_w("123", 15., window) > value_w("123", 13., window));
+        assert_eq!(value_w(&"8".repeat(400), 13., window), VALUE_MAX);
+    });
 }
 
 #[test]
@@ -28,7 +32,7 @@ fn each_tool_shows_fc1s_fields() {
     assert_eq!(names("patternCircular"), Some(vec!["angle", "count"]));
     assert_eq!(names("mirror"), None);
     let (shell, _) = spec("shell").unwrap();
-    assert_eq!(shell[0].label, Label::Letter("T"));
+    assert_eq!(shell[0].label, Label::Key("field.thickness"));
 }
 
 #[test]
@@ -192,7 +196,7 @@ fn the_extrude_and_press_pull_lines_name_the_drag_the_steps_and_what_a_minus_doe
 
 #[test]
 fn a_field_is_plain_held_text_unless_its_owner_says_otherwise() {
-    let plain = super::Field::new("W", "mm");
+    let plain = super::Field::new("Width", "mm");
     assert_eq!((plain.keyed, plain.active, plain.held), (false, false, true));
     let typed = super::Field::new("X", "in").keyed(true).active(true).held(false);
     assert_eq!((typed.keyed, typed.active, typed.held), (true, true, false));

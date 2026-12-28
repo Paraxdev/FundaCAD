@@ -98,6 +98,8 @@ pub struct Theme {
     palette: Palette,
     pub text_faint: Rgb,
     pub control_edge: Rgb,
+    /// A field's outline at rest, drawn only where the theme or the Contrast setting asks for more contrast.
+    pub field_edge: Rgb,
     pub accent_wash: Rgb,
     pub float_bg: Rgb,
     pub float_bg_solid: Rgb,
@@ -169,6 +171,7 @@ impl Theme {
             palette: p,
             text_faint,
             control_edge: p.control_edge.unwrap_or(control_edge),
+            field_edge: p.control_edge.unwrap_or(Rgb::TRANSPARENT),
             accent_wash,
             float_bg: Rgb::TRANSPARENT,
             float_bg_solid: Rgb::TRANSPARENT,

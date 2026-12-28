@@ -16,9 +16,8 @@ use crate::i18n::t as t_;
 use crate::motion::{hover_wash, Transition, Wash};
 use crate::theme::{inner_radius, Rgb, Theme, R_SM, R_XS, S_0, S_1, S_2};
 use crate::ui::colour_picker::{self, ColourPicker};
-use crate::ui::look::Status;
 use crate::ui::tokens::{Fc1Colors as _, BORDER, DISABLED, FIELD_RING, FS_11};
-use crate::ui::{field, tooltip};
+use crate::ui::tooltip;
 use crate::viewport::shader_graph::{self, Node};
 use crate::viewport::shader_ramp::{self, Stops};
 use crate::viewport::Viewport;
@@ -353,7 +352,7 @@ pub fn bar(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, n
                         .rounded(px(R_SM * z))
                         .squircle()
                         .border(px(BORDER))
-                        .border_color(field::look(t, field::Kind::Param, field::Check::Fine, Status::REST).edge)
+                        .border_color(t.line)
                         .overflow_hidden()
                         .children(strips(&stops, z)),
                 )

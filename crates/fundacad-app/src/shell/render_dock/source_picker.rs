@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use serde_json::{json, Value};
 
 use super::shader_editor::{self, node_name, Editor};
@@ -410,7 +410,7 @@ pub fn glyph(kind: &str) -> SharedString {
         return "refImage".into();
     }
     let own = format!("node-{kind}");
-    if crate::assets::ships(&format!("icons/forge/{own}.svg")) {
+    if crate::assets::ships(&crate::ui::icon_path(&own)) {
         return own.into();
     }
     match shader_graph::spec(kind).map(|s| s.group) {
@@ -522,7 +522,7 @@ pub fn view(t: &Theme, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App)
         .overflow_y_scroll()
         .track_scroll(&p.scroll)
         .children(lines);
-    let search = div().flex_none().child(Input::new(&p.input).text_size(px(FS_SMALL)));
+    let search = div().flex_none().child(crate::ui::field::boxed(t, &p.input).text_size(px(FS_SMALL)));
     let head = on.map(|src| {
         let name = names.iter().find(|n| n.0 == src.id).map(|n| n.1.clone()).unwrap_or_default();
         head(t, &g, &p.what, &p.material, src, name, vp)

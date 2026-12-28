@@ -295,8 +295,8 @@ mod look {
     fn a_value_row_is_the_inspectors_number_field() {
         let t = theme(NOIR_ID);
         let rest = field_look(&t, false);
-        assert_eq!((rest.bg, rest.edge), (t.panel_2, t.line_strong));
-        assert_eq!(field_look(&t, true).edge, t.edge_hover());
+        assert_eq!((rest.bg, rest.edge), (t.field_bg, t.field_edge));
+        assert_ne!(field_look(&t, true).bg, rest.bg);
     }
 
     #[test]

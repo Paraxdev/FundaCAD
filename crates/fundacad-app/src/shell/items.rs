@@ -381,7 +381,7 @@ pub(crate) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<Share
         .squircle()
         .bg(t.field_bg)
         .border_1()
-        .border_color(t.control_edge)
+        .border_color(t.field_edge)
         .child(div().min_w_0().truncate().child(label.into()))
         .child(icon("caretDown", 10., t.text_dim))
 }

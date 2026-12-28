@@ -6,13 +6,13 @@ use crate::selection::PickKind;
 use crate::tools::Target;
 
 #[test]
-fn a_fillet_shows_r_with_the_profile_and_continuity_switches_and_a_chamfer_d_alone() {
+fn a_fillet_names_its_radius_with_the_profile_and_continuity_switches_and_a_chamfer_its_distance_alone() {
     let (fields, chip) = spec("fillet").unwrap();
-    assert_eq!((fields[0].field, fields[0].label), ("radius", Label::Letter("R")));
+    assert_eq!((fields[0].field, fields[0].label), ("radius", Label::Key("field.radius")));
     assert_eq!(chip, Some(ChipSpec::Profile));
     assert_eq!(more_chips("fillet"), [ChipSpec::Continuity]);
     let (fields, chip) = spec("chamfer").unwrap();
-    assert_eq!((fields[0].field, fields[0].label, chip), ("distance", Label::Letter("D"), None));
+    assert_eq!((fields[0].field, fields[0].label, chip), ("distance", Label::Key("field.distance"), None));
     assert!(more_chips("chamfer").is_empty());
 }
 

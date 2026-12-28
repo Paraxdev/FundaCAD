@@ -16,7 +16,7 @@ use crate::i18n::t as t_;
 use crate::motion::{hover_wash, Wash};
 use crate::theme::{Rgb, Theme, R_SM, S_1};
 use crate::ui::tokens::{Fc1Colors as _, BORDER, DISABLED, FIELD_RING, FS_11};
-use crate::ui::{field, tooltip};
+use crate::ui::tooltip;
 use crate::viewport::shader_curve::{self, Points};
 use crate::viewport::shader_graph::{self, layout, Node};
 use crate::viewport::Viewport;
@@ -315,7 +315,7 @@ pub fn plot(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, 
         .rounded(px(R_SM * z))
         .squircle()
         .border(px(BORDER))
-        .border_color(field::look(t, field::Kind::Param, field::Check::Fine, crate::ui::look::Status::REST).edge)
+        .border_color(t.line)
         .tooltip(tooltip::text(tip))
         .on_mouse_down_out({
             let (at, id) = (at.clone(), id.to_string());

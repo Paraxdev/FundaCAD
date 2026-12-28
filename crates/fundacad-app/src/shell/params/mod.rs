@@ -18,6 +18,7 @@ use crate::theme::{
     inner_radius, ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_LG, S_0, S_1, S_2, S_3, S_4,
     T_FAST, W_SEMIBOLD,
 };
+use crate::ui::field::{self, Check};
 use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use rows::{value_text, Row, Rows};
@@ -254,10 +255,10 @@ impl ParamsPanel {
         window: &Window,
         cx: &App,
     ) -> crate::motion::Transition<Stateful<Div>> {
-        let field = self.fields.get(key);
-        let focused = field.is_some_and(|f| f.input.focus_handle(cx).is_focused(window));
+        let typed = self.fields.get(key);
+        let focused = typed.is_some_and(|f| f.input.focus_handle(cx).is_focused(window));
         let problem = self.notes.problems.contains_key(key);
-        let (rest, lit) = if problem { (t.error, t.error) } else { (t.control_edge, t.accent) };
+        let check = if problem { Check::Error } else { Check::Fine };
         let colour = if stale { t.warn } else { t.text };
         let id = SharedString::from(format!("param-field:{key:?}"));
         let el = div()
@@ -270,9 +271,8 @@ impl ParamsPanel {
             .items_center()
             .rounded(px(R_LG))
             .squircle()
-            .bg(t.field_bg)
             .border_1()
-            .when_some(field, |d, f| {
+            .when_some(typed, |d, f| {
                 let d = match key {
                     Key::NewExpr => super::numpad::bind(d, &f.input, super::numpad::kind(self.unit)),
                     Key::Row(name, Col::Expr) => super::numpad::bind(
@@ -292,7 +292,7 @@ impl ParamsPanel {
                         .p_0(),
                 )
             });
-        crate::motion::toggle(id, focused, el, move |d, m| d.border_color(crate::motion::mix(rest, lit, m.on)))
+        crate::motion::toggle(id, focused, el, field::paint(t, check))
     }
 
     /// The value cell: what a typed expression comes to, else the stored value.

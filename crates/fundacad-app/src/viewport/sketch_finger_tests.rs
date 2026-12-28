@@ -459,7 +459,7 @@ fn with_a_mouse_the_cross_offers_the_shape_and_esc_does_not(app: &mut TestAppCon
         half_circle(&mut Hand::new(), &v, cx);
         if cross {
             let at = part(cx, "sketch:size:circle:cancel".into());
-            assert_eq!(at.size, size(px(24.), px(24.)));
+            assert_eq!(at.size, size(px(28.), px(28.)));
             super::polish_tests::click(cx, at.center());
         } else {
             keys(cx, "escape");

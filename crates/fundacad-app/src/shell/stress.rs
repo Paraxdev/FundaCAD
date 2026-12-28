@@ -37,6 +37,7 @@ use crate::motion::glass_in;
 use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind};
 use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_4, W_SEMIBOLD};
+use crate::ui::field::{self, Check};
 use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
@@ -589,6 +590,7 @@ impl StressPanel {
         }
         let input = self.fields[&key].input.clone();
         let bad = self.key_text(&key).is_empty() && key != Key::Size && !input.read(cx).value().trim().is_empty();
+        let (fill, edge) = field::well(t, if bad { Check::Error } else { Check::Fine }, 0.);
         div()
             .flex()
             .items_center()
@@ -602,9 +604,9 @@ impl StressPanel {
                     .items_center()
                     .rounded(px(R_LG))
                     .squircle()
-                    .bg(t.field_bg)
+                    .bg(fill)
                     .border_1()
-                    .border_color(if bad { t.error } else { t.control_edge })
+                    .border_color(edge)
                     .child(
                         Input::new(&input)
                             .appearance(false)

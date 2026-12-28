@@ -1262,7 +1262,7 @@ impl Shell {
                 .squircle()
                 .bg(t.field_bg)
                 .border_1()
-                .border_color(t.control_edge)
+                .border_color(t.field_edge)
                 .child(segment(Workspace::Model, "box", t_("shell.main")))
                 .child(segment(Workspace::Render, "material", t_("render.dock.label"))),
         )

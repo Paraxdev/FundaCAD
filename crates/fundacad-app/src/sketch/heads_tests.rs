@@ -129,8 +129,12 @@ fn angle(text: &str, active: bool, held: bool) -> Row {
 #[test]
 fn a_slanted_line_shows_its_live_length_and_angle_muted_with_l_active() {
     let e = drawing(Tool::Line, DVec2::new(12.5, -3.75), LINE_END);
-    let want =
-        sizes("line", LINE_END, vec![size("L", None, "mm", "35|", true, false), angle("36.87", false, false)], None);
+    let want = sizes(
+        "line",
+        LINE_END,
+        vec![size("Length", None, "mm", "35|", true, false), angle("36.87", false, false)],
+        None,
+    );
     assert_eq!(heads(&e, Unit::Mm, '.'), want);
 }
 
@@ -138,12 +142,20 @@ fn a_slanted_line_shows_its_live_length_and_angle_muted_with_l_active() {
 fn a_typed_length_is_held_and_tab_moves_the_outline_to_the_angle() {
     let mut e = drawing(Tool::Line, DVec2::new(12.5, -3.75), LINE_END);
     dims(&mut e, "30");
-    let want =
-        sizes("line", LINE_END, vec![size("L", None, "mm", "30|", true, true), angle("36.87", false, false)], None);
+    let want = sizes(
+        "line",
+        LINE_END,
+        vec![size("Length", None, "mm", "30|", true, true), angle("36.87", false, false)],
+        None,
+    );
     assert_eq!(heads(&e, Unit::Mm, '.'), want);
     dims(&mut e, "\t");
-    let want =
-        sizes("line", LINE_END, vec![size("L", None, "mm", "30", false, true), angle("36.87|", true, false)], None);
+    let want = sizes(
+        "line",
+        LINE_END,
+        vec![size("Length", None, "mm", "30", false, true), angle("36.87|", true, false)],
+        None,
+    );
     assert_eq!(heads(&e, Unit::Mm, '.'), want);
 }
 
@@ -151,9 +163,9 @@ fn a_typed_length_is_held_and_tab_moves_the_outline_to_the_angle() {
 fn a_rectangle_off_the_origin_shows_its_width_and_height_in_the_chosen_unit() {
     let to = DVec2::new(21.5, 26.25);
     let e = drawing(Tool::Rectangle, DVec2::new(-8.5, 6.25), to);
-    let rows = vec![size("W", None, "mm", "30|", true, false), size("H", None, "mm", "20", false, false)];
+    let rows = vec![size("Width", None, "mm", "30|", true, false), size("Height", None, "mm", "20", false, false)];
     assert_eq!(heads(&e, Unit::Mm, '.'), sizes("rectangle", to, rows, None));
-    let rows = vec![size("W", None, "in", "1,18|", true, false), size("H", None, "in", "0,787", false, false)];
+    let rows = vec![size("Width", None, "in", "1,18|", true, false), size("Height", None, "in", "0,787", false, false)];
     assert_eq!(heads(&e, Unit::In, ','), sizes("rectangle", to, rows, None));
 }
 

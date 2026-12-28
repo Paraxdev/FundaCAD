@@ -711,7 +711,7 @@ fn field(t: &Theme) -> Div {
         .squircle()
         .bg(t.field_bg)
         .border_1()
-        .border_color(t.control_edge)
+        .border_color(t.field_edge)
 }
 
 /// Behind Home: the theme's paper, the 3D view dimmed, or the stored picture under a veil of the paper. A picture

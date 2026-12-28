@@ -229,9 +229,9 @@ pub fn angle_arc(
     lines
 }
 
-/// A label pill's size in screen px: 11px tabular figures in 2px by 7px padding and a 1px border.
+/// A label pill's size in screen px, for medium 12 px figures.
 pub fn pill_size(text: &str) -> DVec2 {
-    DVec2::new(text.chars().count() as f64 * 6.5 + 16., 19.)
+    DVec2::new(text.chars().count() as f64 * 7. + 14., 22.)
 }
 
 /// A screen box by its centre and half size.

@@ -25,14 +25,23 @@ impl Name {
         }
     }
 
-    pub fn glyph(self) -> &'static str {
+    /// A key of the catalog.
+    pub fn key(self) -> &'static str {
         match self {
-            Name::Length => "L",
-            Name::Angle => "∠",
-            Name::Width => "W",
-            Name::Height => "H",
-            Name::Diameter => "⌀",
-            Name::Radius => "R",
+            Name::Length => "field.length",
+            Name::Angle => "sketch.dim.angle",
+            Name::Width => "field.width",
+            Name::Height => "field.height",
+            Name::Diameter => "field.diameter",
+            Name::Radius => "field.radius",
+        }
+    }
+
+    pub fn icon(self) -> Option<&'static str> {
+        match self {
+            Name::Angle => Some("angle"),
+            Name::Diameter => Some("diameter"),
+            _ => None,
         }
     }
 }
