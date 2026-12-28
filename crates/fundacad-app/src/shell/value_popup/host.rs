@@ -639,7 +639,14 @@ impl Shell {
         }
         if self.runs_a_form(cx) {
             window.focus(&self.focus, cx);
-        } else if let Some((popup, keys)) = self.popup_parts(cx) {
+            return;
+        }
+        // History shows other steps' rows, their Enter ends there.
+        let run = self.viewport.read(cx).running().map(|r| r.feature.clone());
+        if !run.is_some_and(|id| ["f", "text"].iter().any(|k| key.starts_with(&format!("{k}:{id}:")))) {
+            return;
+        }
+        if let Some((popup, keys)) = self.popup_parts(cx) {
             // From the settings card back to the value, whose Enter keeps the step.
             if !keys.iter().any(|k| k == key) {
                 popup.focus_first(window, cx);

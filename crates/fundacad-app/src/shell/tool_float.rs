@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::tool_place::{choose, Ask};
+use super::tool_place::{choose, Ask, Steady, MODEL_COST};
 use super::value_popup::room::{self, Side};
 use super::Shell;
 use crate::settings;
@@ -19,6 +19,10 @@ const SHOWN: &str = "tool.cardShown";
 const READOUT: f32 = 24.;
 /// Covering the value being typed or another card is worse than covering a part of a large face.
 const CARD_COST: f32 = 20.;
+/// Without room for all, a part of the view cube goes under before the value box does,
+const CUBE_COST: f32 = 1.;
+/// and a line of help before the picked face does.
+const HELP_COST: f32 = 0.25;
 
 #[derive(Default)]
 pub(super) struct Float {
@@ -37,9 +41,10 @@ pub(super) struct Float {
     pressed: Cell<bool>,
     bounds: Cell<Bounds<Pixels>>,
     displayed: Cell<Point<Pixels>>,
-    /// What the last place was chosen around.
-    focus: RefCell<Vec<Bounds<Pixels>>>,
+    steady: Steady,
     from: Cell<Option<Point<Pixels>>>,
+    /// The held title really moved, a plain click on it leaves the saved place alone.
+    moved: Cell<bool>,
 }
 
 /// The place the user dragged it to, held in the view.
@@ -105,6 +110,7 @@ impl Float {
             self.tile.set(tile());
             self.auto.set(None);
             self.measured.set(false);
+            self.steady.reset();
         }
     }
 
@@ -114,8 +120,12 @@ impl Float {
         }
         let Some(grab) = self.from.get() else { return };
         if ev.pressed_button == Some(MouseButton::Left) {
-            self.preferred.set(Some(ev.position - grab));
-            w.refresh();
+            let at = ev.position - grab;
+            if self.moved.get() || at != self.displayed.get() {
+                self.moved.set(true);
+                self.preferred.set(Some(at));
+                w.refresh();
+            }
         } else {
             self.drop_held();
         }
@@ -123,7 +133,8 @@ impl Float {
 
     fn drop_held(&self) -> bool {
         let held = self.from.take().is_some();
-        if let Some(key) = self.class.get().filter(|_| held && self.preferred.get().is_some()) {
+        let moved = self.moved.take();
+        if let Some(key) = self.class.get().filter(|_| held && moved) {
             // What it was held to, a drag past the edge does not come back from there.
             save_place(key, Some(self.displayed.get()));
         }
@@ -204,6 +215,7 @@ impl Shell {
                     state.reset();
                 } else {
                     state.from.set(Some(ev.position - state.displayed.get()));
+                    state.moved.set(false);
                 }
                 w.refresh();
             })
@@ -221,6 +233,7 @@ impl Shell {
         }
         let mut size = state.bounds.get().size;
         size.width = px(super::items::WIDTH);
+        let mut rest = true;
         let at = match (state.preferred.get(), state.auto.get()) {
             (Some(p), _) => place(view.size, size, rail, p),
             (None, Some(p)) if state.pressed.get() => p,
@@ -228,15 +241,24 @@ impl Shell {
                 let right = room::rail_left().map_or(view.size.width, |x| px(x) - view.left());
                 let (from, to) = stage(view.size, size, rail, right);
                 let local = |b: Bounds<Pixels>| Bounds::new(b.origin - view.origin, b.size);
-                state.focus.replace(v.tool_focus());
-                let mut avoid: Vec<_> = state.focus.borrow().iter().map(|b| (local(*b), 1.)).collect();
+                let (focus, model) = (v.tool_focus(), v.tool_model());
+                let mut avoid: Vec<_> = focus.iter().map(|b| (local(*b), 1.)).collect();
+                avoid.extend(model.map(|b| (local(b), MODEL_COST)));
                 avoid.extend(room::cards().into_iter().map(|b| (local(b), CARD_COST)));
+                avoid.extend(room::cube().map(|b| (local(b), CUBE_COST)));
+                avoid.extend(room::boxes(Side::Middle).into_iter().map(|b| (local(b), HELP_COST)));
+                rest = state.steady.rest(focus.into_iter().chain(model).collect(), cx.background_executor().now());
                 let y = state.tile.get().map_or(view.size.height * 0.19, |y| y - view.top());
-                let at = choose(&Ask { panel: size, from, to, home: point(from.x, y), avoid: &avoid, now });
-                if state.measured.get() {
-                    state.auto.set(Some(at));
+                match now.filter(|_| !rest) {
+                    Some(p) => place(view.size, size, rail, p),
+                    None => {
+                        let at = choose(&Ask { panel: size, from, to, home: point(from.x, y), avoid: &avoid, now });
+                        if state.measured.get() {
+                            state.auto.set(Some(at));
+                        }
+                        at
+                    }
                 }
-                at
             }
         };
         // The drag offset is relative to the stage position we actually rendered.
@@ -244,16 +266,13 @@ impl Shell {
         state.displayed.set(at);
         let measure = Rc::clone(state);
         let events = Rc::clone(state);
-        let viewport = self.viewport.clone();
         let footprint = canvas(
-            move |b, w, cx| {
+            move |b, w, _| {
                 let side = if b.center().x < view.center().x { Side::Left } else { Side::Right };
                 let changed = !measure.measured.replace(true) | (measure.bounds.replace(b) != b);
-                // The view learns its new size after the card was placed.
-                let free = measure.preferred.get().is_none() && !measure.pressed.get();
-                let stale = free && *measure.focus.borrow() != viewport.read(cx).tool_focus();
-                if room::set_box("tool-float", side, Some(b)) || changed || stale {
-                    w.refresh();
+                // A refresh asked for while drawing is dropped.
+                if room::set_box("tool-float", side, Some(b)) || changed || !rest {
+                    w.on_next_frame(|w, _| w.refresh());
                 }
             },
             move |_, _, w, _| {

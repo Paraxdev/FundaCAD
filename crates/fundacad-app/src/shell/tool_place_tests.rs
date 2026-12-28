@@ -1,6 +1,8 @@
+use std::time::Instant;
+
 use gpui::{bounds, point, px, size, Bounds, Pixels, Point};
 
-use super::{choose, Ask};
+use super::{choose, Ask, Steady, MODEL_COST, REST};
 
 const PANEL: (f32, f32) = (264., 300.);
 
@@ -79,4 +81,43 @@ fn a_stage_smaller_than_the_card_keeps_its_top_left_corner_in_view() {
         now: None,
     });
     assert_eq!(p, at(12., 12.));
+}
+
+#[test]
+fn a_little_more_or_less_cover_does_not_make_it_jump() {
+    let whole = |x: f32| [part(x, 0., 1500., 900.)];
+    let now = Some(at(900., 300.));
+    for x in [320., 330., 345., 360.] {
+        assert_eq!(placed(&whole(x), now), now.unwrap(), "{x}");
+    }
+}
+
+#[test]
+fn a_thin_edge_under_it_is_reason_enough_to_move() {
+    let edge = part(460., 210., 0., 280.);
+    assert!(!covers(placed(&[edge], None), edge.0));
+    assert!(!covers(placed(&[edge], Some(at(340., 200.))), edge.0));
+}
+
+#[test]
+fn it_leaves_the_part_in_sight_when_there_is_room_but_never_for_a_picked_face() {
+    let mut body = part(340., 100., 700., 700.);
+    body.1 = MODEL_COST;
+    assert!(!covers(placed(&[body], None), body.0));
+    let picked = part(1052., 0., 500., 900.);
+    assert!(!covers(placed(&[body, picked], None), picked.0));
+    body.0 = bounds(at(0., 0.), size(px(1600.), px(900.)));
+    assert_eq!(placed(&[body], None), at(340., 200.), "nowhere is free, so it stays by the pressed tool");
+}
+
+#[test]
+fn a_moving_view_holds_it_until_the_view_rests() {
+    let s = Steady::default();
+    let t = Instant::now();
+    let seen = |x: f32| vec![part(x, 0., 10., 10.).0];
+    assert!(s.rest(seen(0.), t) && s.rest(seen(1.), t + REST / 2), "a tool that just started may place its card");
+    assert!(!s.rest(seen(2.), t + REST * 2));
+    assert!(!s.rest(seen(3.), t + REST * 3));
+    assert!(!s.rest(seen(3.), t + REST * 7 / 2));
+    assert!(s.rest(seen(3.), t + REST * 4));
 }

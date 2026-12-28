@@ -9,6 +9,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::params::place::{LEFT_CLEAR, RIGHT_CLEAR};
+use super::value_popup::room;
 use crate::theme::{line_normal, Theme, FLOAT_GAP, MONO_FONT, R_PILL, S_0, S_2, S_3, S_4, S_5};
 use crate::ui::{chip, frost, text};
 
@@ -77,6 +78,9 @@ pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
     let width = super::stage_w(window);
     let (left, right) = span(width);
     PROMPTING.set(r.prompt.is_some());
+    if r.prompt.is_none() {
+        room::set_box("prompt", room::Side::Middle, None);
+    }
     SELECTED.set(r.selection.is_some());
     if crate::ui::compact::on() {
         return compact_readouts(t, r, left, right);
@@ -158,6 +162,8 @@ fn prompt(t: &Theme, line: String) -> Div {
         .shadow(t.float_shadow.clone())
         .occlude()
         .child(frost(R_PILL, 1.))
+        .child(room::measure_box("prompt", room::Side::Middle))
+        .relative()
         .flex()
         .items_center()
         .gap(px(S_3))

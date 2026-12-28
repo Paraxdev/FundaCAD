@@ -76,6 +76,11 @@ impl Viewport {
         out
     }
 
+    /// The box on screen around the bodies in view, in window space.
+    pub fn tool_model(&self) -> Option<Bounds<Pixels>> {
+        around(corners(self.scene.aabb()?).filter_map(self.projector()), self.win.bounds)
+    }
+
     fn spans(&self, entries: Vec<Value>) -> Vec<Span> {
         let mut kept = self.focus.0.borrow_mut();
         if let Some((_, _, spans)) = kept.as_ref().filter(|(r, e, _)| *r == self.scene.revision && *e == entries) {

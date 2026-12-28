@@ -23,6 +23,8 @@ thread_local! {
     /// The width the popup takes on one row, kept from the last frame it laid out uncapped.
     static NATURAL: Cell<f32> = const { Cell::new(0.) };
     static POPUP: Cell<Option<Bounds<Pixels>>> = const { Cell::new(None) };
+    /// A popup was laid out since the last `sweep_popup`.
+    static POPUP_SEEN: Cell<bool> = const { Cell::new(false) };
     static BOXES: RefCell<Vec<(&'static str, Side, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -33,6 +35,8 @@ pub enum Side {
     Right,
     /// At the bottom, the popup goes over it.
     Below,
+    /// A line of help at the bottom middle, only a tool's settings card keeps off it.
+    Middle,
 }
 
 /// Records the floating box `key` as last laid out, or drops it once it closed. True when it changed.
@@ -63,17 +67,29 @@ pub fn boxes(side: Side) -> Vec<Bounds<Pixels>> {
     BOXES.with_borrow(|boxes| boxes.iter().filter(|(_, s, _)| *s == side).map(|(_, _, b)| *b).collect())
 }
 
-/// Records where the popup stands, None once it is gone. True when it moved under a tool's settings card.
-pub fn set_popup(b: Option<Bounds<Pixels>>) -> bool {
-    POPUP.replace(b) != b && BOXES.with_borrow(|boxes| boxes.iter().any(|(k, _, _)| *k == "tool-float"))
+/// Drops the popup once a whole frame laid none out. The viewport draws some of them itself, after the shell.
+pub fn sweep_popup() {
+    if !POPUP_SEEN.replace(false) {
+        POPUP.set(None);
+    }
+}
+
+/// Records where the popup stands. True when it moved under a tool's settings card.
+pub fn set_popup(b: Bounds<Pixels>) -> bool {
+    POPUP_SEEN.set(true);
+    POPUP.replace(Some(b)) != Some(b) && BOXES.with_borrow(|boxes| boxes.iter().any(|(k, _, _)| *k == "tool-float"))
 }
 
 /// The popup and the boxes over the view that a tool's settings card keeps off.
 pub fn cards() -> Vec<Bounds<Pixels>> {
     let over = BOXES.with_borrow(|boxes| {
-        boxes.iter().filter(|(k, _, _)| ["cube", "card", "foot"].contains(k)).map(|(_, _, b)| *b).collect::<Vec<_>>()
+        boxes.iter().filter(|(k, _, _)| ["card", "foot"].contains(k)).map(|(_, _, b)| *b).collect::<Vec<_>>()
     });
     over.into_iter().chain(POPUP.get()).collect()
+}
+
+pub fn cube() -> Option<Bounds<Pixels>> {
+    BOXES.with_borrow(|boxes| boxes.iter().find(|(k, _, _)| *k == "cube").map(|(_, _, b)| *b))
 }
 
 pub fn rail_left() -> Option<f32> {
@@ -85,7 +101,7 @@ pub fn measure_box(key: &'static str, side: Side) -> Canvas<()> {
     canvas(
         move |b, window, _| {
             if set_box(key, side, Some(b)) {
-                window.refresh();
+                window.on_next_frame(|window, _| window.refresh());
             }
         },
         |_, _, _, _| {},

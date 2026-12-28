@@ -1535,7 +1535,10 @@ impl Viewport {
 
     /// Returns true when a new renderer was made, so views showing the backend can update.
     fn paint(&mut self, bounds: Bounds<Pixels>, [accent, error, pick_line]: [u32; 3], window: &mut Window) -> bool {
-        self.win.bounds = bounds;
+        if std::mem::replace(&mut self.win.bounds, bounds) != bounds && self.tool.is_some() {
+            // The settings card was placed for the old size.
+            window.on_next_frame(|window, _| window.refresh());
+        }
         clip::set_view_height(bounds.size.height.as_f32());
         let had_backend = self.win.backend.clone();
         let mut overlay = self.overlay(accent);

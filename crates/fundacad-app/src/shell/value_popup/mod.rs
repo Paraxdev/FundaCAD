@@ -454,8 +454,8 @@ impl ValuePopup {
                     state.update(cx, |p, _| p.popup = bounds);
                 }
                 let sized = room::set_size(bounds.size.width.as_f32(), bounds.size.height.as_f32(), cap.is_some());
-                if room::set_popup(Some(bounds)) | sized {
-                    window.refresh();
+                if room::set_popup(bounds) | sized {
+                    window.on_next_frame(|window, _| window.refresh());
                 }
             },
             |_, _, _, _| {},

@@ -570,12 +570,15 @@ impl Render for Shell {
                         .into_any_element(),
                 })]),
             };
-            let focus = match self.sheet() {
-                Some(sheets::Sheet::Tool) => self.viewport.read(cx).tool_focus(),
-                _ => Vec::new(),
+            let v = self.viewport.read(cx);
+            let (focus, model) = match self.sheet() {
+                Some(sheets::Sheet::Tool) => (v.tool_focus(), v.tool_model()),
+                _ => Default::default(),
             };
             let parts = sheets::Parts {
                 focus,
+                model,
+                clock: cx.background_executor().now(),
                 rail,
                 sheet: shown,
                 column: self.view_controls(t, cx),
@@ -705,9 +708,7 @@ impl Render for Shell {
         let popup = self
             .popup_card(t, window, cx)
             .map(|p| div().absolute().size_full().key_context(regions::context(Region::Model)).child(p));
-        if popup.is_none() {
-            value_popup::room::set_popup(None);
-        }
+        value_popup::room::sweep_popup();
         // A phone has no room for the hints beside a value box.
         let hints = !(crate::ui::compact::now().tight || compact && popup.is_some());
         // Hide the stale viewport readout while the keypad owns the draft.
@@ -717,6 +718,7 @@ impl Render for Shell {
             .map(|c| tool_chrome::pill::pill(t, &c, stage_w(window)));
         if prompt.is_none() {
             tool_chrome::pill::set_top(None);
+            value_popup::room::set_box("pill", Side::Middle, None);
         }
         let status = {
             let v = self.viewport.read(cx);

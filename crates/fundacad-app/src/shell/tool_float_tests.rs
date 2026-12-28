@@ -88,7 +88,9 @@ fn the_settings_of_a_tool_with_a_value_box_leave_the_picked_face_and_the_box_in_
             assert!(area(&card.intersect(b)) <= area(b) * most, "{w}x{h} {card:?} covers {b:?}");
         }
         let field = cx.read(|cx| format!("tool:{}:field:0", v.read(cx).running().unwrap().feature));
-        assert!(!card.intersects(&cx.debug_bounds(field.leak()).unwrap()));
+        for part in [field.leak(), "icon-settings"] {
+            assert!(!card.intersects(&cx.debug_bounds(part).unwrap()), "{w}x{h} {card:?} covers {part}");
+        }
         assert!(cx.debug_bounds("tool-card-ok").is_none(), "the value box already ends the tool");
     }
 }
@@ -133,4 +135,36 @@ fn each_window_width_keeps_its_own_dragged_place() {
     assert_eq!(super::saved_place(key(2000.)), None);
     super::save_place(key(1200.), None);
     assert_eq!(super::saved_place(key(1200.)), None);
+}
+
+#[test]
+fn a_click_on_the_title_keeps_the_place_it_was_dragged_to() {
+    let mut app = TestAppContext::single();
+    let Some((_, _, cx)) = with_bodies(&mut app, crate::files::new_document(), vec![]) else { return };
+    let title = |cx: &mut VisualTestContext| cx.debug_bounds("tool-settings-handle").unwrap().center();
+    cx.simulate_resize(size(px(1300.), px(900.)));
+    cx.update(|w, cx| crate::commands::run("primitive-box", w, cx));
+    settle(cx);
+    let start = title(cx);
+    let to = start + point(px(100.), px(400.));
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    let saved = super::saved_place(super::class(px(1300.)));
+    let low = cx.debug_bounds("tool-settings").unwrap().origin;
+    assert!(saved.is_some());
+    // A shorter window holds the card higher up.
+    cx.simulate_resize(size(px(1300.), px(660.)));
+    settle(cx);
+    assert!(cx.debug_bounds("tool-settings").unwrap().origin.y < low.y);
+    let at = title(cx);
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert_eq!(super::saved_place(super::class(px(1300.))), saved);
+    cx.simulate_resize(size(px(1300.), px(900.)));
+    settle(cx);
+    assert_eq!(cx.debug_bounds("tool-settings").unwrap().origin, low);
 }

@@ -697,8 +697,9 @@ gets the compact shell on every system. The window's size alone decides, never t
 On the desktop the running tool's settings float over the view (`shell/tool_float.rs`).
 
 - It starts beside the rail at the height of the tool's tile and goes to the nearest spot that leaves the picked faces,
-  edges and areas, the handle and the value box in sight (`shell/tool_place.rs`). It stays there until something comes
-  under it, and never moves while a button is down.
+  edges and areas, the handle, the value box and the help line in sight, and the rest of the part where there is room
+  (`shell/tool_place.rs`). It stays there until something clearly comes under it, and never moves while a button is down
+  or the view still turns or zooms.
 - A dragged card keeps its place, one per window width class, also in the next session. A double click on its title lets
   it choose again.
 - The caret at the end of the title folds it to the title and the buttons.

@@ -9,13 +9,14 @@ pub(super) mod tests;
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::regions::Panel;
 use super::tool_float::{save_place, saved_place};
-use super::tool_place::{choose, Ask};
+use super::tool_place::{choose, Ask, Steady, MODEL_COST};
 use super::value_popup::room::{self, Side};
 use super::{view_cube, Shell};
 use crate::i18n::t as t_;
@@ -60,9 +61,19 @@ struct ToolPosition {
     landscape: Cell<Option<Point<Pixels>>>,
     /// Where it went by itself to leave the picked geometry in sight.
     auto: Cell<Option<Point<Pixels>>>,
+    steady: Steady,
+    /// Where it stood and how high it might get in this layout, held while the view moves.
+    held: Cell<Option<(Layout, Spot)>>,
     loaded: Cell<bool>,
     grab: Cell<Option<Point<Pixels>>>,
+    /// The held handle really moved, a plain tap on it leaves the saved place alone.
+    moved: Cell<bool>,
 }
+
+/// The window's size, whether it is upright or tight and whether a keyboard is up.
+type Layout = (f32, f32, bool, bool, bool);
+/// The sheet's corner, None at the usual place, and the most height it gets.
+type Spot = (Option<Point<Pixels>>, Option<f32>);
 
 const UPRIGHT_PLACE: &str = "tool.sheetPlace.portrait";
 const SIDEWAYS_PLACE: &str = "tool.sheetPlace.landscape";
@@ -88,7 +99,7 @@ impl ToolPosition {
     }
 
     fn let_go(&self) {
-        if self.grab.take().is_some() && self.preferred().get().is_some() {
+        if self.grab.take().is_some() && self.moved.take() {
             self.save();
         }
     }
@@ -117,8 +128,24 @@ impl ToolPosition {
         })
     }
 
+    /// Where the sheet goes by itself, and whether it still waits for the view to come to rest.
+    fn choose(&self, focus: &[Bounds<Pixels>], model: Option<Bounds<Pixels>>, clock: Instant) -> (Spot, bool) {
+        let now = compact::now();
+        let layout = (now.w, now.h, now.upright, now.tight, now.typing);
+        let rest = self.steady.rest(focus.iter().copied().chain(model).collect(), clock);
+        if let Some((_, spot)) = self.held.get().filter(|(l, _)| !rest && *l == layout) {
+            return (spot, true);
+        }
+        let spot = match self.strip(focus) {
+            Some((at, h)) => (at, Some(h)),
+            None => (self.dodge(focus, model), None),
+        };
+        self.held.set(Some((layout, spot)));
+        (spot, !rest)
+    }
+
     /// A spot that leaves `focus` in sight, None while the usual one does. `focus` is in window space.
-    fn dodge(&self, focus: &[Bounds<Pixels>]) -> Option<Point<Pixels>> {
+    fn dodge(&self, focus: &[Bounds<Pixels>], model: Option<Bounds<Pixels>>) -> Option<Point<Pixels>> {
         let now = compact::now();
         let panel = size(px(compact::card_w(0.)), self.bounds.get()?.size.height.min(px(stand_h().max(0.))));
         let (width, height) = (now.w - now.safe.left - now.safe.right, stage_h() - actions_h());
@@ -127,7 +154,10 @@ impl ToolPosition {
             clamp_sheet(point(px(x), px(y)), h, panel.width.as_f32(), width, height, now.upright, now.tight)
         };
         let stage = point(px(now.safe.left), px(now.safe.top + title_h()));
-        let avoid: Vec<_> = focus.iter().map(|b| (Bounds::new(b.origin - stage, b.size), 1.)).collect();
+        // An upright sheet takes most of the width, so only what was picked is worth moving it for.
+        let model = model.filter(|_| !now.upright).map(|b| (b, MODEL_COST));
+        let avoid = focus.iter().map(|b| (*b, 1.)).chain(model);
+        let avoid: Vec<_> = avoid.map(|(b, cost)| (Bounds::new(b.origin - stage, b.size), cost)).collect();
         let home = hold(width, if now.upright { height } else { 0. });
         let to = hold(width, height) + point(panel.width, panel.height);
         let at = choose(&Ask { panel, from: hold(0., 0.), to, home, avoid: &avoid, now: self.auto.get() });
@@ -193,8 +223,12 @@ fn handle(t: &Theme, position: Rc<ToolPosition>) -> Div {
                 }
                 let Some(offset) = moved.grab.get() else { return };
                 if e.pressed_button == Some(MouseButton::Left) {
-                    moved.preferred().set(Some(e.position - offset));
-                    window.refresh();
+                    let at = e.position - offset;
+                    if moved.moved.get() || moved.bounds.get().is_none_or(|b| b.origin != at) {
+                        moved.moved.set(true);
+                        moved.preferred().set(Some(at));
+                        window.refresh();
+                    }
                     cx.stop_propagation();
                 } else {
                     moved.let_go();
@@ -236,6 +270,7 @@ fn handle(t: &Theme, position: Rc<ToolPosition>) -> Div {
                 window.refresh();
             } else if let Some(bounds) = grip.bounds.get() {
                 grip.grab.set(Some(e.position - bounds.origin));
+                grip.moved.set(false);
             }
         });
     div().flex_none().flex().justify_center().child(thumb)
@@ -346,6 +381,8 @@ pub(super) struct Parts {
     pub cube: AnyElement,
     /// What the running tool works on, in window space.
     pub focus: Vec<Bounds<Pixels>>,
+    pub model: Option<Bounds<Pixels>>,
+    pub clock: Instant,
 }
 
 type Act = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -431,17 +468,15 @@ impl Shell {
         let tool = open && self.sheet() == Some(Sheet::Tool);
         let motion = self.view_ctl.sheets.position.clone();
         let movable = tool && stand_h() >= 2. * TARGET + GAP;
-        let (at, cap) = match movable.then(|| motion.placed()) {
-            None => (None, None),
-            Some(Some(p)) => (Some(p), None),
-            Some(None) => match motion.strip(&parts.focus) {
-                Some((at, h)) => (at, Some(h)),
-                None => (motion.dodge(&parts.focus), None),
-            },
+        let ((at, cap), waits) = match movable.then(|| motion.placed()) {
+            None => ((None, None), false),
+            Some(Some(p)) => ((Some(p), None), false),
+            Some(None) => motion.choose(&parts.focus, parts.model, parts.clock),
         };
         let cap = cap.unwrap_or(f32::MAX).min(stand_h()).max(0.);
         if !movable {
             motion.let_go();
+            motion.steady.reset();
         }
         MOVED.set(at);
         let above = match at {
@@ -496,7 +531,6 @@ impl Shell {
             room::set_rail_left(now.w - now.safe.right);
         }
         if let Some(cards) = parts.sheet {
-            let (viewport, focus) = (self.viewport.clone(), parts.focus);
             let sheet = div()
                 .id("sheet")
                 .debug_selector(|| "sheet".into())
@@ -533,10 +567,11 @@ impl Shell {
                 })
                 .child(
                     canvas(
-                        move |b, window, cx| {
+                        move |b, window, _| {
                             let now = compact::now();
-                            if tool && viewport.read(cx).tool_focus() != focus {
-                                window.refresh();
+                            let again = |window: &mut Window| window.on_next_frame(|window, _| window.refresh());
+                            if waits {
+                                again(window);
                             }
                             if tool {
                                 let stage = point(px(now.safe.left), px(now.safe.top + title_h()));
@@ -545,7 +580,7 @@ impl Shell {
                                     && (motion.preferred().get().is_none() || at != motion.placed())
                                     && movable
                                 {
-                                    window.refresh();
+                                    again(window);
                                 }
                             }
                             let side = if now.upright {
@@ -558,7 +593,7 @@ impl Shell {
                                 Side::Right
                             };
                             if room::set_box("sheet", side, Some(b)) {
-                                window.refresh();
+                                again(window);
                             }
                         },
                         |_, _, _, _| {},
