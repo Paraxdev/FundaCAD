@@ -487,6 +487,7 @@ fn the_draft_pad_blocks_the_old_tool_confirmation_until_cancel() {
     assert!(cx.read(|cx| v.read(cx).running().is_some()), "Cancel on the pad ended the tool");
     cx.update(|w, cx| numpad::keyed("2", "mm", point(px(100.), px(320.)), w, cx));
     settle(cx);
+    assert!(numpad::editing_draft());
     cx.simulate_keystrokes("escape");
     settle(cx);
     assert!(!numpad::editing_draft());

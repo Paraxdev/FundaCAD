@@ -762,7 +762,9 @@ impl Render for Shell {
             }))
             .capture_key_up(cx.listener(|this, ev: &KeyUpEvent, _, _| this.step_released(Some(&ev.keystroke.key))))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                if numpad::keyboard(&ev.keystroke, window, cx)
+                // A key an interceptor used up still comes by here.
+                if panel_keys::escape_kept()
+                    || numpad::keyboard(&ev.keystroke, window, cx)
                     || this.step_spent()
                     || render_dock::value_field::key(&ev.keystroke, cx)
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)

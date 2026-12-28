@@ -4,7 +4,7 @@
 use crate::inspector::{self, Kind};
 use crate::theme::Theme;
 use crate::ui::compact::TARGET as KEY_SIZE;
-use crate::ui::tokens::{FS_11, FS_14, FS_18, R_SM, S_1_5, S_2, W_SEMIBOLD};
+use crate::ui::tokens::{FS_11, FS_14, FS_18, R_MARK, R_SM, S_1_5, S_2, W_SEMIBOLD};
 use crate::ui::{compact, solid_card, text};
 
 use gpui::prelude::FluentBuilder as _;
@@ -532,7 +532,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         .justify_center()
         .pt(px(3.))
         .cursor_grab()
-        .child(div().w(px(32.)).h(px(4.)).rounded(px(2.)).bg(t.text_mute.fade(0.5)))
+        .child(div().w(px(32.)).h(px(4.)).rounded(px(R_MARK)).squircle().bg(t.text_mute.fade(0.5)))
         .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
