@@ -32,14 +32,8 @@ const PORT_TRIES: usize = 5;
 /// so this only keeps a lost reply from wedging the agent.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(600);
 
-const PREFIX: &str = "FUNDACAD_";
-/// The retired spellings still answer, for a shell profile no rename can reach.
-const LEGACY_PREFIXES: &[&str] = &["SINDRI_", "SINDRICAD_"];
-
 pub fn appenv(suffix: &str) -> Option<String> {
-    std::iter::once(PREFIX)
-        .chain(LEGACY_PREFIXES.iter().copied())
-        .find_map(|p| std::env::var(format!("{p}{suffix}")).ok())
+    std::env::var(format!("FUNDACAD_{suffix}")).ok()
 }
 
 /// `FUNDACAD_ENGINE_<suffix>`, else the retired `FUNDACAD_SIDECAR_<suffix>` of the Python engine.
@@ -453,18 +447,8 @@ impl EngineLink {
         let argv = engine_command();
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).arg("--ws");
-        // Current names only and the retired ones cleared, since a child handed two disagreeing
-        // auth tokens would pick one by its own lookup order.
-        for prefix in std::iter::once(PREFIX).chain(LEGACY_PREFIXES.iter().copied()) {
-            for retired in ["SIDECAR_PORT", "SIDECAR_TOKEN"] {
-                cmd.env_remove(format!("{prefix}{retired}"));
-            }
-        }
-        for legacy in LEGACY_PREFIXES {
-            cmd.env_remove(format!("{legacy}ENGINE_PORT"));
-            cmd.env_remove(format!("{legacy}ENGINE_TOKEN"));
-            cmd.env_remove(format!("{legacy}BLOB_DIR"));
-        }
+        // A child handed two disagreeing auth tokens would pick one by its own lookup order.
+        cmd.env_remove("FUNDACAD_SIDECAR_PORT").env_remove("FUNDACAD_SIDECAR_TOKEN");
         cmd.env("FUNDACAD_ENGINE_PORT", self.port().to_string());
         cmd.env("FUNDACAD_ENGINE_TOKEN", &self.token);
         // The durable blob store, which the app's shell normally sets. An `import`'s `geom` is a hash INTO it,

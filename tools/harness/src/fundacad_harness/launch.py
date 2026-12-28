@@ -20,7 +20,7 @@ from pathlib import Path
 from .errors import LaunchError
 
 EXE = "fundacad-engine.exe" if os.name == "nt" else "fundacad-engine"
-STRIP_PREFIXES = ("FUNDACAD_", "SINDRI_", "SINDRICAD_")
+STRIP_PREFIXES = ("FUNDACAD_",)
 EXIT_PORT_IN_USE = 3
 
 

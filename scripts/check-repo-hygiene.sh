@@ -100,14 +100,8 @@ if [ -n "$homes" ]; then
 fi
 
 # --- former product names -----------------------------------------------------
-# Product NAMES only, not the lowercase identifiers. Several of those are kept on
-# purpose and are not drift: the `.sindri` and `.neocad` extensions are still
-# opened (src/io/documentExt.ts), the pre-rename localStorage keys are still read
-# (src/ui/storedSetting.ts), the retired `SINDRI_*` / `SINDRICAD_*` environment
-# variables still answer alongside the `FUNDACAD_*` ones (crates/fundacad-engine
-# src/ws.rs, crates/fundacad-mcp/src/link.rs, src-tauri/src/webkit.rs). Those are compatibility
-# with things outside this repository — a user's shell profile, their saved
-# settings, their cache — not leftovers.
+# Product NAMES only, not the lowercase identifiers: files saved as `.sindri` and
+# `.neocad` still open (crates/fundacad-client/src/transfer/files.rs).
 #
 # `Neocad` joins the list with the second rename. It is a real brand held by
 # someone else, which is why the app is not called it any more, so a stray one

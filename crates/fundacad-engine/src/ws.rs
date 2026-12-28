@@ -47,10 +47,9 @@ const CANCEL_GRACE: Duration = Duration::from_secs(2);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// `FUNDACAD_<suffix>` or a retired spelling. An empty value is a value, not a
-/// miss.
+/// `FUNDACAD_<suffix>`. An empty value is a value, not a miss.
 pub fn appenv(suffix: &str) -> Option<String> {
-    ["FUNDACAD_", "SINDRI_", "SINDRICAD_"].iter().find_map(|p| std::env::var(format!("{p}{suffix}")).ok())
+    std::env::var(format!("FUNDACAD_{suffix}")).ok()
 }
 
 /// `FUNDACAD_ENGINE_<suffix>`, else the retired `FUNDACAD_SIDECAR_<suffix>`

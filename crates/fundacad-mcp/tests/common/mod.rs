@@ -344,8 +344,6 @@ impl RealEngine {
                 .env("FUNDACAD_ENGINE_PORT", port.to_string())
                 .env("FUNDACAD_ENGINE_TOKEN", &token)
                 .env("FUNDACAD_ENGINE_START_GRACE_S", grace.to_string())
-                .env_remove("SINDRI_ENGINE_PORT")
-                .env_remove("SINDRI_ENGINE_TOKEN")
                 // The engine of a test binary that is killed, or never drops this, goes with it.
                 .env(fundacad_protocol::OWNER_ENV, fundacad_protocol::OWNER_STDIN)
                 .stdin(Stdio::piped())

@@ -231,9 +231,8 @@ private copy and every `build` reply say so, naming both commits. In
 An explicit `FUNDACAD_ENGINE_TOKEN` (with `FUNDACAD_ENGINE_PORT`) in the
 environment is preferred over all three: someone who sets it is pointing this at a specific
 engine on purpose, and it is how the probe scripts in this repository drive a
-session they can watch. (The retired `FUNDACAD_SIDECAR_` names and the `SINDRI_`
-and `SINDRICAD_` spellings still answer, for a shell profile no rename in here
-can reach.)
+session they can watch. (The retired `FUNDACAD_SIDECAR_` names still
+answer, for a shell profile no rename in here can reach.)
 
 ### How it finds a running window
 

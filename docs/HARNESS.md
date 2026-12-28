@@ -89,8 +89,8 @@ The engine is found in this order: `engine=`, `FUNDACAD_ENGINE_CMD`,
 The harness never builds one. When the binary is older than the newest Rust source it prints a
 warning, since testing a stale engine is an easy mistake.
 
-The engine gets a clean environment: every inherited `FUNDACAD_*`, `SINDRI_*` and `SINDRICAD_*`
-variable is removed, and its blob store and cache go to the session's work folder.
+The engine gets a clean environment: every inherited `FUNDACAD_*` variable
+is removed, and its blob store and cache go to the session's work folder.
 
 ## Readouts
 

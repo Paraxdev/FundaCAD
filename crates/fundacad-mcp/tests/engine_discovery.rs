@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use fundacad_mcp::link::{engine_command, is_rust_engine_app, split_command, target_dir_engine};
 
-const VARS: &[&str] = &["FUNDACAD_ENGINE_CMD", "SINDRI_ENGINE_CMD", "SINDRICAD_ENGINE_CMD"];
+const VARS: &[&str] = &["FUNDACAD_ENGINE_CMD"];
 
 /// One test for all three cases, since the environment is the process's and parallel tests would read
 /// each other's setting.
