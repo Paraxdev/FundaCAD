@@ -36,6 +36,10 @@ impl Rgb {
         Self { a: self.a * a, ..self }
     }
 
+    pub fn opaque(self) -> Self {
+        Self { a: 1., ..self }
+    }
+
     /// `color-mix(in srgb, self p, other)`. CSS mixes premultiplied, so a transparent side only lowers the alpha.
     pub fn mix(self, p: f32, other: Rgb) -> Self {
         let (a1, a2) = (self.a * p, other.a * (1. - p));

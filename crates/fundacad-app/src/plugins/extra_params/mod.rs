@@ -579,6 +579,7 @@ impl Render for Tune {
             .child(
                 solid_card(t)
                     .debug_selector(|| "tune-panel".into())
+                    .bg(t.float_bg_solid.opaque())
                     .max_h_full()
                     .min_h_0()
                     .p(px(S_4))

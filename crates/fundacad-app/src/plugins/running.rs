@@ -992,8 +992,8 @@ fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
             .flex()
             .flex_col(),
     };
-    // A page is white under a dark card, so the wash the card has over the view would not hide it.
-    let card = crate::ui::solid_card(&t).when(sheet::host::is_open(cx), |d| d.bg(t.panel));
+    // The rail's labels on a phone and a white page would show through the wash other cards have.
+    let card = crate::ui::solid_card(&t).bg(t.float_bg_solid.opaque());
     Some(place.child(card.max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll)).into_any_element())
 }
 

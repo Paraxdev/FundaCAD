@@ -28,6 +28,8 @@ struct State {
     input: Entity<InputState>,
     /// The value the plugin holds, told apart from what is being typed.
     held: String,
+    /// The placeholder shown, which follows the language.
+    hint: String,
     say: Say,
     _sub: Subscription,
 }
@@ -64,10 +66,9 @@ impl State {
     ) -> Self {
         let first = value.to_owned();
         let live = search.is_some();
-        let input = cx.new(|cx| {
-            let hint = search.unwrap_or_default();
-            InputState::new(window, cx).masked(secret).default_value(first).placeholder(hint)
-        });
+        let hint = search.unwrap_or_default();
+        let shown = hint.clone();
+        let input = cx.new(|cx| InputState::new(window, cx).masked(secret).default_value(first).placeholder(shown));
         let _sub = cx.subscribe_in(&input, window, move |this: &mut Self, _, e: &InputEvent, window, cx| {
             if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur)
                 || (live && matches!(e, InputEvent::Change))
@@ -75,7 +76,7 @@ impl State {
                 this.commit(window, cx);
             }
         });
-        Self { input, held: value.to_owned(), say, _sub }
+        Self { input, held: value.to_owned(), hint, say, _sub }
     }
 
     fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -93,6 +94,7 @@ impl RenderOnce for TextEntry {
         use crate::ui::look::Control as _;
         let Self { id, value, secret, search, enabled, say } = self;
         let icon = search.is_some();
+        let hint = search.clone().unwrap_or_default();
         let state = {
             let (value, say) = (value.clone(), say.clone());
             window
@@ -103,6 +105,10 @@ impl RenderOnce for TextEntry {
             if s.held != value {
                 s.held = value.clone();
                 s.input.update(cx, |i, cx| i.set_value(value, window, cx));
+            }
+            if s.hint != hint {
+                s.hint = hint.clone();
+                s.input.update(cx, |i, cx| i.set_placeholder(hint, window, cx));
             }
         });
         let input = state.read(cx).input.clone();

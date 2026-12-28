@@ -393,9 +393,8 @@ impl SheetHost {
         let height = self.bar_h.clone();
         let measure = canvas(move |b, _, _| height.set(b.size.height.as_f32()), |_, _, _, _| {});
         // The buttons' own fill is a wash, through which a page under them would show.
-        let t = cx.theme();
-        let (paper, shadow) = (t.panel, t.float_shadow.clone());
-        let solid = |b: Button| div().rounded(px(R_LG)).squircle().bg(paper).shadow(shadow.clone()).child(b);
+        let paper = cx.theme().panel;
+        let solid = |b: Button| div().rounded(px(R_LG)).squircle().bg(paper).child(b);
         div()
             .absolute()
             .top(px(FLOAT_GAP))
