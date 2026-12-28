@@ -467,7 +467,18 @@ def printer():
 
 def others():
     return {"texture/texture": knurl(), "organic/nodeBody": blob(), "printing/print": printer(),
-            "drawings/drawing": drawing()}
+            "drawings/drawing": drawing(), "extraParams/sliders": sliders()}
+
+
+def sliders():
+    """Three standing rails with a round knob on each at its own value."""
+    n, r = 22.0, 3.0
+    s = Scene()
+    for i, (x, z) in enumerate(zip((7.4, 15.4, 7.4), (0.0, 9.0, 18.0))):
+        s.solid(frags_of(box(0, 0, z - 1.1, n, 2.2, 2.2), 2 * i), "body")
+        turned = lambda y: [(x + r * math.cos(a), y, z + r * math.sin(a)) for a in (math.tau * k / 40 for k in range(40))]
+        s.solid(frags_of(loft(turned(2.2), turned(4.0)), 2 * i + 1), "changed", gap=0.6)
+    return s
 
 
 def drawing():

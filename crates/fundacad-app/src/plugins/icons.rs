@@ -32,7 +32,7 @@ static MARKS: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
 /// The marks of the plugins published with the app, whose icons the app ships.
 const BUNDLED: &[(&str, &str)] = &[
     ("FundaCAD.Drawings", "drawings/drawing"),
-    ("FundaCAD.ExtraParameters", "parameters"),
+    ("FundaCAD.ExtraParameters", "extraParams/sliders"),
     ("FundaCAD.Gamepad", "move"),
     ("FundaCAD.Gears", "gears/gear"),
     ("FundaCAD.Navigation", "views"),
