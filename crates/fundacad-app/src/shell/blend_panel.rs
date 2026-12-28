@@ -9,7 +9,7 @@ use super::Shell;
 use crate::i18n::{self, tr};
 use crate::inspector::Row;
 use crate::motion::{hover_bg, hover_wash, Wash};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, R_LG, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, R_LG, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, icon, text};
 use crate::viewport::blend_tool::Members;
 
@@ -79,10 +79,7 @@ impl Shell {
             .flex()
             .items_baseline()
             .gap(px(S_2))
-            .px(px(S_3))
-            .pt(px(S_3))
-            .pb(px(S_1))
-            .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).child(title))
+            .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(title))
             .child(text(t, FS_MICRO).text_color(t.text_dim).child(tr!("rail.count.edge", n = resolved)))
             .when(unresolved > 0, |d| {
                 d.child(
@@ -138,8 +135,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .px(px(S_2))
-            .py(px(2.))
+            .mx(px(-S_1))
             .max_h(px(280.))
             .overflow_y_scroll()
             .children(rows);
@@ -166,19 +162,18 @@ impl Shell {
                 }),
             );
         let add = hover_bg("blend-add-bg", add, t.raised, crate::motion::layer(t.hover_wash, t.raised));
-        let options = (!options.is_empty())
-            .then(|| div().flex().flex_col().gap(px(S_2)).px(px(S_3)).pt(px(S_1)).pb(px(S_3)).children(options));
+        let options = (!options.is_empty()).then(|| div().flex().flex_col().gap(px(S_2)).children(options));
         let card = chip(t)
             .id("blend-card")
             .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
             .flex_none()
+            .p(px(S_3))
             .flex()
             .flex_col()
+            .gap(px(S_2))
             .occlude()
             .child(self.tool_header(t, head))
-            .when(!folded, |d| {
-                d.child(list).child(div().px(px(S_2)).pt(px(6.)).pb(px(S_2)).child(add)).children(options)
-            });
+            .when(!folded, |d| d.child(list).child(add).children(options));
         crate::motion::pop_in("blend-card-in", card).into_any_element()
     }
 }
