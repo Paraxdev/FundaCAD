@@ -68,6 +68,7 @@ mod gizmo_revolve;
 #[cfg(test)]
 #[path = "glass_look_tests.rs"]
 mod glass_look_tests;
+mod guest;
 #[cfg(test)]
 #[path = "leave_hover_tests.rs"]
 mod leave_hover_tests;
@@ -2004,6 +2005,7 @@ impl Render for Viewport {
                     }
                     if this.key_aim_press(e.position, cx)
                         || this.point_pick_press(e.position)
+                        || this.arm_press(e.position, cx)
                         || this.mechanism_press(e.position)
                         || this.section_press(e.position, cx)
                     {
@@ -2051,6 +2053,7 @@ impl Render for Viewport {
                     }
                     if this.key_aim_release(e.position, cx)
                         || this.point_pick_release(e.position, cx)
+                        || this.arm_release(e.position, w, cx)
                         || this.mechanism_release(e.position, cx)
                         || this.section_release(cx)
                         || this.arrow_release(cx)
@@ -2162,6 +2165,7 @@ impl Render for Viewport {
                     || this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.key_aim_move(e, cx)
                     || this.point_pick_move(e, cx)
+                    || this.arm_move(e, cx)
                     || this.mechanism_move(e, cx)
                     || this.section_move(e, cx)
                     || this.arrow_move(e, cx)
@@ -2194,6 +2198,7 @@ impl Render for Viewport {
                     this.stress_left(cx);
                     this.blend_left(cx);
                     this.point_pick_left(cx);
+                    this.arm_show(None, cx);
                     this.mechanism_left(cx);
                     this.section_left(cx);
                 }
@@ -2207,15 +2212,18 @@ impl Render for Viewport {
             .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
             .when_some(self.section_cursor(), |d, c| d.cursor(c))
-            .when(self.point_picking() || self.mechanism_picking(), |d| d.cursor(CursorStyle::Crosshair))
+            .when(self.point_picking() || self.mechanism_picking() || self.placing(), |d| {
+                d.cursor(CursorStyle::Crosshair)
+            })
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
                 cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)),
             )
             .on_drop(cx.listener(|this, c: &placing::Carried, w, cx| this.land(c, w, cx)))
-            .on_drag_move(
-                cx.listener(|this, e: &DragMoveEvent<placing::Carried>, _, cx| this.drag_over(e.event.position, cx)),
-            )
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<placing::Carried>, _, cx| {
+                let carried = e.drag(cx).clone();
+                this.drag_over(e.event.position, &carried, cx)
+            }))
             .on_drop(cx.listener(|this, c: &material_drop::MaterialCarried, _, cx| this.material_drop(c, cx)))
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<material_drop::MaterialCarried>, _, cx| {
                 this.material_over(e.event.position, &e.event.modifiers, cx)
@@ -2278,6 +2286,7 @@ impl Render for Viewport {
                             this.paint_stress(bounds, window);
                             this.paint_stress_rims(bounds, window);
                             this.paint_blend(bounds, [picked, hover, Hsla::from(t_error), bg], window);
+                            this.paint_guest(dragging, window, cx);
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
                             this.paint_point_pick([picked, hover, bg], window);

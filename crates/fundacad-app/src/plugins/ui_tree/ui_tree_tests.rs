@@ -1,11 +1,13 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use serde_json::{json, Map, Value};
 
 use super::draw::{dropped, format_number, number_of, stepped};
 use super::{
     flatten, parse, ButtonStyle, ChoiceStyle, Kind, Node, NumKind, Strings, SummaryRow, Tone, MAX_DEPTH,
-    MAX_DRAG_LABEL, MAX_NODES, MAX_TREE_BYTES,
+    MAX_DRAG_LABEL, MAX_NODES, MAX_THREADS, MAX_TREE_BYTES,
 };
 
 fn values(v: Value) -> Map<String, Value> {
@@ -30,10 +32,14 @@ fn every_node_of_the_table_reads() {
         {"type": "list", "id": "li", "items": [{"id": "1", "label": "One", "detail": "d"}], "selected": "1", "reorder": true},
         {"type": "grid", "id": "g", "items": []},
         {"type": "image", "id": "im", "asset": "a.png"},
-        {"type": "progress", "id": "p", "value": 2.0, "label": "t.p"}
+        {"type": "progress", "id": "p", "value": 2.0, "label": "t.p"},
+        {"type": "text", "id": "find", "label": "t.find", "field": "find", "search": true},
+        {"type": "column", "id": "sc", "scroll": true, "children": [{"type": "label", "id": "l2", "text": "t.l"}]},
+        {"type": "shape", "id": "sh", "label": "M4x12", "generator": "bolt", "params": {"d": 4}, "drag": true,
+         "threads": [{"diameter": 4, "pitch": 0.7, "from": -12, "to": 0, "left": true}]}
     ]});
     let root = parse(&tree.to_string()).unwrap();
-    assert_eq!(root.children().len(), 14);
+    assert_eq!(root.children().len(), 17);
     let Kind::Section { collapsed: true, children, .. } = &root.children()[0].kind else { panic!() };
     let Kind::Label { tone: Tone::Warn, .. } = &children[0].children()[0].kind else { panic!() };
     let Kind::Number { kind: NumKind::Length, step: Some(s), bindable: true, .. } = root.children()[2].kind else {
@@ -43,6 +49,73 @@ fn every_node_of_the_table_reads() {
     let Kind::List { grid: true, .. } = root.children()[11].kind else { panic!() };
     let Kind::Progress { value } = root.children()[13].kind else { panic!() };
     assert_eq!(value, 1.0, "progress is clamped");
+    let Kind::Text { search: true, secret: false, .. } = root.children()[14].kind else { panic!() };
+    let Kind::Scroll(c) = &root.children()[15].kind else { panic!() };
+    assert_eq!(c.len(), 1);
+    let ask = root.shape().unwrap();
+    assert_eq!((ask.generator.as_str(), &ask.params), ("bolt", &json!({"d": 4})));
+    let thread = ask.threads[0];
+    assert_eq!((thread.diameter, thread.pitch, thread.from, thread.to, thread.left), (4.0, 0.7, -12.0, 0.0, true));
+}
+
+#[test]
+fn a_shape_says_what_is_wrong_with_it_and_a_hidden_one_is_not_shown() {
+    let shape = |with: Value| {
+        let mut o = json!({"type": "shape", "id": "s", "label": "l", "generator": "g"});
+        o.as_object_mut().unwrap().extend(values(with));
+        parse(&o.to_string())
+    };
+    assert_eq!(shape(json!({})).unwrap().shape().unwrap().params, json!({}));
+    let thread = json!({"diameter": 4, "pitch": 0.7, "from": 0, "to": 1});
+    let with = |k: &str, v: Value| {
+        let mut t = thread.clone();
+        t[k] = v;
+        json!({"threads": [t]})
+    };
+    for (bad, says) in [
+        (json!({"generator": 3}), "generator"),
+        (json!({"threads": {}}), "threads"),
+        (json!({"threads": vec![thread.clone(); MAX_THREADS + 1]}), "at most"),
+        (json!({"threads": [{"diameter": 4}]}), "pitch"),
+        (with("pitch", json!(0)), "above zero"),
+        (with("turns", json!(3)), "turns"),
+        (json!({"label": null}), "label"),
+    ] {
+        let e = shape(bad.clone()).unwrap_err();
+        assert!(e.contains(says), "{bad}: {e}");
+    }
+    let hidden = json!({"type": "column", "id": "r", "children": [
+        {"type": "shape", "id": "s", "label": "l", "generator": "g", "visible": false}]});
+    assert!(parse(&hidden.to_string()).unwrap().shape().is_none());
+    let row = json!({"type": "row", "id": "r", "scroll": true, "children": []});
+    assert!(parse(&row.to_string()).unwrap_err().contains("scroll"), "only a column scrolls");
+}
+
+/// `tree` drawn in a window of its own, and every action it sent.
+fn drawn(app: &mut gpui::TestAppContext, tree: Value) -> (&mut gpui::VisualTestContext, Rc<RefCell<Vec<Value>>>) {
+    app.update(|cx| crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx));
+    let node = parse(&tree.to_string()).unwrap();
+    let picked = Rc::new(RefCell::new(Vec::new()));
+    let log = picked.clone();
+    let (view, cx) = app.add_window_view(|_, cx| Chips { focus: cx.focus_handle(), node, picked: log });
+    let root = cx.read(|cx| view.read(cx).focus.clone());
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&root, cx);
+    });
+    (cx, picked)
+}
+
+#[test]
+fn a_placing_button_stays_a_plain_press_without_a_document() {
+    let mut app = gpui::TestAppContext::single();
+    let tree = json!({"type": "button", "id": "go", "label": "k.go", "place": true, "drag": true});
+    let (cx, picked) = drawn(&mut app, tree);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_click(gpui::point(gpui::px(12.0), gpui::px(12.0)), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(*picked.borrow(), [Value::Null]);
 }
 
 #[test]
@@ -421,7 +494,13 @@ impl gpui::Render for Chips {
         use gpui::{InteractiveElement as _, ParentElement as _};
         let (strings, picked) = (Strings::default(), self.picked.clone());
         let emit: super::draw::Emit = std::rc::Rc::new(move |a, _, _| picked.borrow_mut().push(a.value));
-        let surface = super::draw::Surface { key: "t", strings: &strings, values: &Map::new(), emit };
+        let surface = super::draw::Surface {
+            key: "t",
+            strings: &strings,
+            values: &Map::new(),
+            emit,
+            placing: Default::default(),
+        };
         let drawn = super::draw::draw(cx.theme(), &self.node, &surface);
         crate::ui::reach::dialog(&self.focus, gpui::div().track_focus(&self.focus).child(drawn))
     }

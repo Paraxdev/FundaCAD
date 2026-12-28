@@ -91,6 +91,7 @@ impl Viewport {
             || self.sketching()
             || self.sketch_ui.picking
             || self.point_pick.is_some()
+            || self.placing()
             || self.mechanism_picking()
             || self.key_aim.is_some()
             || self.cube_pick.is_some()

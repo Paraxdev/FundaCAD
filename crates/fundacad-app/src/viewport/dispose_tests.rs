@@ -117,6 +117,12 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.before_model = Some(Vec::new());
     v.blend_hot = true;
     v.carry.landing = Some((old.clone(), old));
+    v.carry.armed = Some(super::placing::Carried {
+        key: "panel".into(),
+        label: "M4x12".into(),
+        land: std::rc::Rc::new(|_, _, _| {}),
+        part: None,
+    });
     v.carry_on = Some(carry_on::CarryOn { tool: "extrude", land: carry_on::Land::Command });
     let (point, normal) = (Vec3::new(-6.5, 3.0, 2.0), Vec3::X);
     v.hover = Some((pick::Hit { body: 0, face: 1, point, normal }, Err("no depth".into())));
@@ -313,7 +319,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("blend", blend.is_some()),
         ("blend_hot", *blend_hot),
         ("blend_ask", blend_ask.is_some()),
-        ("carry", carry.landing.is_some()),
+        ("carry", carry.landing.is_some() || carry.armed.is_some()),
         ("carry_on", carry_on.is_some()),
         ("touched", touched.is_some()),
         ("demo", _demo.is_some()),

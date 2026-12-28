@@ -243,5 +243,8 @@ pub(crate) mod tests;
 
 /// A plugin's side panel, where the Fasteners library floats.
 pub const PLUGIN_PANEL_W: f32 = 400.;
+/// The still of a plugin's shape in its panel, less on a phone, where the panel has half the height.
+pub const SHAPE_H: f32 = 176.;
+pub const SHAPE_H_COMPACT: f32 = 112.;
 /// The caption column of a label and value readout, a fastener's spec.
 pub const READOUT_LABEL_W: f32 = 96.;

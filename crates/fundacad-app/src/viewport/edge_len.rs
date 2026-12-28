@@ -181,6 +181,7 @@ impl Viewport {
             && !self.sketch_ui.picking
             && self.blend.as_ref().is_none_or(|b| b.is_released())
             && self.point_pick.is_none()
+            && !self.placing()
             && self.key_aim.is_none()
             && self.cube_pick.is_none()
             && !self.mechanism_picking()

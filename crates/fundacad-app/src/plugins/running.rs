@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{Map, Value};
 
@@ -127,6 +128,10 @@ pub struct Running {
     strings: Strings,
     name: String,
     values: RefCell<BTreeMap<String, Map<String, Value>>>,
+    /// The generators its manifest names, the only ones a `shape` of its trees may show.
+    generators: BTreeSet<String>,
+    /// The shape its panel shows now, which a drag that began before a choice changed still finds.
+    shape: RefCell<Option<super::shapes::Ask>>,
     /// The tree of each surface last rendered, a surface missing has to be rendered again.
     trees: RefCell<BTreeMap<String, Tree>>,
     /// The body menu rows already offered, by id.
@@ -147,6 +152,8 @@ impl Running {
             logic: RefCell::new(Some(logic)),
             strings,
             values: RefCell::default(),
+            generators: BTreeSet::new(),
+            shape: RefCell::default(),
             trees: RefCell::default(),
             menus: RefCell::default(),
             mover: Cell::new(false),
@@ -294,6 +301,7 @@ fn start_one(f: &Found) -> Result<Running, String> {
     let lang = crate::i18n::language();
     logic.activate(&lang)?;
     let mut r = Running::new(id, logic, Strings::read(dir, &lang), doc);
+    r.generators = f.manifest.shape_generators.iter().cloned().collect();
     r.name = f.manifest.name_in(&lang).to_owned();
     r.feature_types = f.manifest.feature_types.clone();
     Ok(r)
@@ -475,7 +483,11 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
     let panel_moved = out.panel.is_some();
     if let Some(panel) = out.panel {
         let open = &mut cx.default_global::<OpenPanel>().0;
-        *open = next_panel(open.take(), &r.id, panel);
+        let was = open.take();
+        *open = next_panel(was.clone(), &r.id, panel);
+        if *open != was {
+            let_go(cx);
+        }
     }
     if !out.invalidated.is_empty() || panel_moved {
         cx.refresh_windows();
@@ -815,7 +827,8 @@ pub struct PanelHost;
 
 impl Render for PanelHost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        panel(crate::shell::stage_w(window), cx).unwrap_or_else(|| div().into_any_element())
+        panel(crate::shell::stage_w(window), window.viewport_size().height / px(1.), cx)
+            .unwrap_or_else(|| div().into_any_element())
     }
 }
 
@@ -834,9 +847,36 @@ pub fn panel_place(stage_w: f32, sheet: bool) -> (f32, f32, f32) {
     (MARGIN + SIZE + FLOAT_GAP, right, width)
 }
 
+/// A press of a button that places: on the picked face at once, or else in the hand until the next click in the view.
+/// Without a document it stays a `press`, which the plugin answers.
+pub(super) fn place(
+    carried: &crate::viewport::placing::Carried,
+    press: &dyn Fn(&mut Window, &mut App),
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(v) = viewport(cx).filter(|v| v.read(cx).doc().is_some()) else { return press(window, cx) };
+    if v.read(cx).armed() == Some(&carried.key) {
+        v.update(cx, |v, cx| v.disarm_part(cx));
+    } else if let Some(at) = v.read(cx).selected_placement() {
+        return (carried.land)(Some(at), window, cx);
+    } else if let Err(why) = v.update(cx, |v, cx| v.arm_part(carried.clone(), cx)) {
+        v.update(cx, |v, cx| v.say(why, cx));
+    }
+    cx.refresh_windows();
+}
+
+/// Ends what a panel put in the hand, since its button to end it is gone.
+fn let_go(cx: &mut App) {
+    if let Some(v) = viewport(cx).filter(|v| v.read(cx).placing()) {
+        v.update(cx, |v, cx| v.disarm_part(cx));
+    }
+}
+
 /// The panel's X: takes it off the screen and tells its plugin.
 pub(super) fn dismiss_panel(cx: &mut App) {
     let Some((id, surface)) = cx.default_global::<OpenPanel>().0.take() else { return };
+    let_go(cx);
     if let Some(r) = running(cx, &id) {
         let e = UiEvent { surface, node: String::new(), action: "close".into(), value: "null".into() };
         send(&r, Event::Ui(e), cx);
@@ -844,7 +884,10 @@ pub(super) fn dismiss_panel(cx: &mut App) {
     cx.refresh_windows();
 }
 
-fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
+/// A panel this tall keeps its head and scrolls only the part of its tree that says so.
+const PIN_H: f32 = 600.;
+
+fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
     use crate::theme::{ActiveTheme as _, FLOAT_GAP, FS_BODY, S_2, S_4, W_SEMIBOLD};
     let (id, surface) = cx.try_global::<OpenPanel>()?.0.clone()?;
     let r = running(cx, &id).filter(|r| !r.stopped() && super::ready(cx, interned(r.id.clone())))?;
@@ -852,7 +895,9 @@ fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
     let tree = r.tree(&surface)?;
     let (top, right, width) = panel_place(stage_w, sheet::host::is_open(cx));
     let title = tree.label.as_deref().map_or_else(|| r.name.clone(), |k| r.strings.t(k).to_owned());
-    let body = surface_element(&r, &surface, &tree, &t);
+    let foot = crate::shell::status::reach() / px(1.);
+    let tall = !crate::ui::compact::on() && window_h - top - foot >= PIN_H && scrolls(&tree);
+    let body = surface_element(&r, &surface, &tree, tall, &t, cx);
     let close = crate::ui::icon_button(
         &t,
         ElementId::Name(format!("plugin-panel:{id}:close").into()),
@@ -873,7 +918,7 @@ fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
         .flex()
         .flex_col()
         .min_h_0()
-        .overflow_y_scroll()
+        .when(!tall, |d| d.overflow_y_scroll())
         .child(body);
     let place = match crate::ui::compact::on() {
         true => crate::shell::sheets::stand(div()),
@@ -953,11 +998,18 @@ pub fn has_settings(cx: &App, id: &str) -> bool {
 pub fn settings(cx: &mut App, id: &str, t: &crate::theme::Theme) -> Option<AnyElement> {
     let r = running(cx, id)?;
     let tree = r.settings_tree()?;
-    Some(surface_element(&r, SETTINGS_SURFACE, &tree, t))
+    Some(surface_element(&r, SETTINGS_SURFACE, &tree, false, t, cx))
 }
 
 /// A surface's tree drawn over the host's copy of its values, every change sent to the plugin.
-fn surface_element(r: &Rc<Running>, surface: &str, tree: &ui_tree::Node, t: &crate::theme::Theme) -> AnyElement {
+fn surface_element(
+    r: &Rc<Running>,
+    surface: &str,
+    tree: &ui_tree::Node,
+    tall: bool,
+    t: &crate::theme::Theme,
+    cx: &App,
+) -> AnyElement {
     let mut values = r.values.borrow().get(surface).cloned().unwrap_or_default();
     tree.defaults(&mut values);
     tree.held(&mut values);
@@ -975,8 +1027,22 @@ fn surface_element(r: &Rc<Running>, surface: &str, tree: &ui_tree::Node, t: &cra
         cx.refresh_windows();
     });
     let key = format!("{}:{surface}", r.id);
-    let surface = draw::Surface { key: &key, strings: &r.strings, values: &values, emit };
+    let shown = tree.shape().filter(|a| r.generators.contains(&a.generator)).cloned();
+    let part = shown.is_some().then(|| {
+        let weak = Rc::downgrade(r);
+        Rc::new(move |cx: &App| super::shapes::made(live(&weak)?.shape.borrow().as_ref()?, cx)) as super::shapes::Part
+    });
+    if shown.is_some() {
+        *r.shape.borrow_mut() = shown;
+    }
+    let armed = viewport(cx).and_then(|v| v.read(cx).armed().cloned());
+    let placing = draw::Placing { part, armed, tall };
+    let surface = draw::Surface { key: &key, strings: &r.strings, values: &values, emit, placing };
     draw::draw(t, tree, &surface)
+}
+
+fn scrolls(tree: &ui_tree::Node) -> bool {
+    tree.children().iter().any(|c| matches!(c.kind, ui_tree::Kind::Scroll(_)))
 }
 
 fn collect_fields(n: &ui_tree::Node) -> Vec<(&str, &str)> {

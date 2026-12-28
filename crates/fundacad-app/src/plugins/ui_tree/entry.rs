@@ -1,12 +1,15 @@
 //! A one line text a plugin asks for. It holds what is typed until Enter, a press elsewhere or until the focus leaves,
-//! then says it once.
+//! then says it once. A search says it as it is typed.
 
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
 
+use crate::theme::ActiveTheme as _;
 use crate::ui::field::Field;
+use crate::ui::tokens::{S_2, S_4};
 
 type Say = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
@@ -15,6 +18,8 @@ pub struct TextEntry {
     id: ElementId,
     value: String,
     secret: bool,
+    /// The placeholder of a search field.
+    search: Option<String>,
     enabled: bool,
     say: Say,
 }
@@ -29,11 +34,16 @@ struct State {
 
 impl TextEntry {
     pub fn new(id: ElementId, value: String, say: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {
-        Self { id, value, secret: false, enabled: true, say: Rc::new(say) }
+        Self { id, value, secret: false, search: None, enabled: true, say: Rc::new(say) }
     }
 
     pub fn secret(mut self, on: bool) -> Self {
         self.secret = on;
+        self
+    }
+
+    pub fn search(mut self, placeholder: Option<String>) -> Self {
+        self.search = placeholder;
         self
     }
 
@@ -44,11 +54,24 @@ impl TextEntry {
 }
 
 impl State {
-    fn new(value: &str, secret: bool, say: Say, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        value: &str,
+        secret: bool,
+        search: Option<String>,
+        say: Say,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let first = value.to_owned();
-        let input = cx.new(|cx| InputState::new(window, cx).masked(secret).default_value(first));
-        let _sub = cx.subscribe_in(&input, window, |this: &mut Self, _, e: &InputEvent, window, cx| {
-            if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+        let live = search.is_some();
+        let input = cx.new(|cx| {
+            let hint = search.unwrap_or_default();
+            InputState::new(window, cx).masked(secret).default_value(first).placeholder(hint)
+        });
+        let _sub = cx.subscribe_in(&input, window, move |this: &mut Self, _, e: &InputEvent, window, cx| {
+            if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur)
+                || (live && matches!(e, InputEvent::Change))
+            {
                 this.commit(window, cx);
             }
         });
@@ -68,10 +91,12 @@ impl State {
 impl RenderOnce for TextEntry {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use crate::ui::look::Control as _;
-        let Self { id, value, secret, enabled, say } = self;
+        let Self { id, value, secret, search, enabled, say } = self;
+        let icon = search.is_some();
         let state = {
             let (value, say) = (value.clone(), say.clone());
-            window.use_keyed_state(id.clone(), cx, move |window, cx| State::new(&value, secret, say, window, cx))
+            window
+                .use_keyed_state(id.clone(), cx, move |window, cx| State::new(&value, secret, search, say, window, cx))
         };
         state.update(cx, |s, cx| {
             s.say = say;
@@ -81,9 +106,15 @@ impl RenderOnce for TextEntry {
             }
         });
         let input = state.read(cx).input.clone();
+        let field = Field::new(crate::ui::look::child_id(&id, 0)).input(input).disabled(!enabled);
+        let ink = cx.theme().text_mute;
         // A press on another control of the panel leaves the focus here, and may take this field off the screen.
         div()
             .on_mouse_down_out(move |_, window, cx| state.update(cx, |s, cx| s.commit(window, cx)))
-            .child(Field::new(crate::ui::look::child_id(&id, 0)).input(input).disabled(!enabled))
+            .flex()
+            .items_center()
+            .gap(px(S_2))
+            .when(icon, |d| d.child(crate::ui::icon("search", S_4, ink)))
+            .child(field)
     }
 }

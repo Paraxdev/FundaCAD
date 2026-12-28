@@ -30,7 +30,7 @@ pub struct SceneBody {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     /// The box around every vertex as built, so the scene box folds one box per body instead of every vertex.
-    extent: Option<(Vec3, Vec3)>,
+    pub(super) extent: Option<(Vec3, Vec3)>,
     /// The padded box around every vertex, the cheap cull before the tree.
     pub(super) reach: Option<(Vec3, Vec3)>,
     /// Built off the UI thread by `Scene::warm_trees`, a pick before then tests every triangle.

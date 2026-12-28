@@ -29,6 +29,7 @@ mod running;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 #[cfg(test)]
 mod screws;
+pub mod shapes;
 pub mod sheet;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod spacemouse;

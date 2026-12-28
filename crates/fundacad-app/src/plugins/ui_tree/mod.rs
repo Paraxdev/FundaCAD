@@ -96,6 +96,8 @@ impl Cond {
 pub enum Kind {
     Column(Vec<Node>),
     Row(Vec<Node>),
+    /// A column of a panel that scrolls on its own while what stands above it stays.
+    Scroll(Vec<Node>),
     Section {
         title: Option<String>,
         collapsed: bool,
@@ -138,9 +140,11 @@ pub enum Kind {
     Toggle {
         field: String,
     },
+    /// `search`: said as it is typed, drawn as a search field.
     Text {
         field: String,
         secret: bool,
+        search: bool,
     },
     /// `empty`: what an empty pick means, "the whole body". `hint`: what to pick, said while it is empty.
     Target {
@@ -158,9 +162,17 @@ pub enum Kind {
         filter_name: Option<String>,
     },
     /// `drag`: it can be dragged onto the view, a `drop` event telling where it landed. `drag_label` is the text
-    /// that follows the pointer, data shown as given, the label's text without one.
+    /// that follows the pointer, data shown as given, the label's text without one. `place`: a press puts it on the
+    /// picked face, or else on the next click in the view, telling the same `drop`.
     Button {
         style: ButtonStyle,
+        drag: bool,
+        place: bool,
+        drag_label: Option<String>,
+    },
+    /// The still of what one of the plugin's own generators makes. A drag from the same surface carries it.
+    Shape {
+        ask: super::shapes::Ask,
         drag: bool,
         drag_label: Option<String>,
     },
@@ -228,7 +240,7 @@ impl Node {
 
     pub fn children(&self) -> &[Node] {
         match &self.kind {
-            Kind::Column(c) | Kind::Row(c) | Kind::Section { children: c, .. } => c,
+            Kind::Column(c) | Kind::Row(c) | Kind::Scroll(c) | Kind::Section { children: c, .. } => c,
             _ => &[],
         }
     }
@@ -240,6 +252,14 @@ impl Node {
         }
         for c in self.children() {
             c.repeats(out);
+        }
+    }
+
+    /// The shape the surface shows, which a drag from it carries.
+    pub fn shape(&self) -> Option<&super::shapes::Ask> {
+        match &self.kind {
+            Kind::Shape { ask, .. } => Some(ask),
+            _ => self.children().iter().filter(|c| c.visible).find_map(Node::shape),
         }
     }
 
@@ -281,16 +301,18 @@ const COMMON: &[&str] = &["type", "id", "visible", "enabled", "label", "visibleW
 
 fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
     Some(match ty {
-        "column" | "row" => &["children"],
+        "column" => &["children", "scroll"],
+        "row" => &["children"],
         "section" => &["children", "title", "collapsed"],
         "label" | "help" => &["text", "tone"],
         "number" | "slider" => &["field", "kind", "min", "max", "step", "bindable", "positive", "default"],
         "choice" => &["field", "options", "style", "default", "value", "caption"],
         "toggle" => &["field", "default", "value"],
-        "text" => &["field", "secret", "default", "value"],
+        "text" => &["field", "secret", "search", "default", "value"],
         "target" => &["field", "pick", "min", "max", "empty", "hint"],
         "file" => &["field", "filter", "filterName"],
-        "button" => &["style", "drag", "dragLabel"],
+        "button" => &["style", "drag", "place", "dragLabel"],
+        "shape" => &["generator", "params", "threads", "drag", "dragLabel"],
         "list" | "grid" => &["items", "selected", "reorder", "drag", "remove"],
         "image" => &["asset"],
         "progress" => &["value"],
@@ -302,7 +324,40 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
 }
 
 /// Types whose node must carry an accessible label.
-const LABELLED: &[&str] = &["number", "slider", "choice", "toggle", "text", "target", "file", "button"];
+const LABELLED: &[&str] = &["number", "slider", "choice", "toggle", "text", "target", "file", "button", "shape"];
+
+pub const MAX_THREADS: usize = 8;
+
+fn drag_label(o: &Map<String, Value>, at: &str) -> Result<Option<String>, String> {
+    match str_of(o, "dragLabel", at)? {
+        Some(l) if l.len() > MAX_DRAG_LABEL => Err(format!("{at}.dragLabel is longer than {MAX_DRAG_LABEL} bytes")),
+        l => Ok(l),
+    }
+}
+
+/// The `threads` of a shape, in millimeters along its own Z.
+fn threads(o: &Map<String, Value>, at: &str) -> Result<Vec<super::shapes::Thread>, String> {
+    let list = match o.get("threads") {
+        None => return Ok(vec![]),
+        Some(Value::Array(a)) if a.len() <= MAX_THREADS => a,
+        Some(_) => return Err(format!("{at}.threads is not a list of at most {MAX_THREADS}")),
+    };
+    let read = |(i, t): (usize, &Value)| {
+        let at = format!("{at}.threads[{i}]");
+        let t = t.as_object().ok_or_else(|| format!("{at} is not an object"))?;
+        if let Some(k) = t.keys().find(|k| !matches!(k.as_str(), "diameter" | "pitch" | "from" | "to" | "left")) {
+            return Err(format!("{at} has an unknown key `{k}`"));
+        }
+        let num = |k: &str| num_of(t, k, &at)?.map(|n| n as f32).ok_or_else(|| format!("{at} needs `{k}`"));
+        let (diameter, pitch) = (num("diameter")?, num("pitch")?);
+        if diameter <= 0.0 || pitch <= 0.0 {
+            return Err(format!("{at}: diameter and pitch are above zero"));
+        }
+        let left = bool_of(t, "left", false, &at)?;
+        Ok(super::shapes::Thread { diameter, pitch, from: num("from")?, to: num("to")?, left })
+    };
+    list.iter().enumerate().map(read).collect()
+}
 
 struct Reader {
     nodes: usize,
@@ -461,6 +516,7 @@ impl Reader {
         };
         let field = || need_str(o, "field", &at);
         let kind = match ty.as_str() {
+            "column" if bool_of(o, "scroll", false, &at)? => Kind::Scroll(children(self)?),
             "column" => Kind::Column(children(self)?),
             "row" => Kind::Row(children(self)?),
             "section" => Kind::Section {
@@ -523,7 +579,11 @@ impl Reader {
                 Kind::Choice { field: field()?, options, style, caption: bool_of(o, "caption", true, &at)? }
             }
             "toggle" => Kind::Toggle { field: field()? },
-            "text" => Kind::Text { field: field()?, secret: bool_of(o, "secret", false, &at)? },
+            "text" => Kind::Text {
+                field: field()?,
+                secret: bool_of(o, "secret", false, &at)?,
+                search: bool_of(o, "search", false, &at)?,
+            },
             "target" => {
                 let pick = str_of(o, "pick", &at)?.unwrap_or_else(|| "faces".into());
                 if !matches!(pick.as_str(), "faces" | "edges" | "bodies") {
@@ -561,12 +621,17 @@ impl Reader {
                     ],
                 )?,
                 drag: bool_of(o, "drag", false, &at)?,
-                drag_label: match str_of(o, "dragLabel", &at)? {
-                    Some(l) if l.len() > MAX_DRAG_LABEL => {
-                        return Err(format!("{at}.dragLabel is longer than {MAX_DRAG_LABEL} bytes"))
-                    }
-                    l => l,
+                place: bool_of(o, "place", false, &at)?,
+                drag_label: drag_label(o, &at)?,
+            },
+            "shape" => Kind::Shape {
+                ask: super::shapes::Ask {
+                    generator: need_str(o, "generator", &at)?,
+                    params: o.get("params").cloned().unwrap_or_else(|| Value::Object(Map::new())),
+                    threads: threads(o, &at)?,
                 },
+                drag: bool_of(o, "drag", false, &at)?,
+                drag_label: drag_label(o, &at)?,
             },
             "list" | "grid" => {
                 let raw = match o.get("items") {

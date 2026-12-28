@@ -59,6 +59,7 @@ impl Viewport {
     /// Drops a running point pick or mechanism, as another tool starts.
     pub(super) fn end_pick_run(&mut self) {
         self.point_pick = None;
+        self.lay_down();
         if self.mechanism.take().is_some() {
             self.picking.lit_edge = None;
             self.picking.revision += 1;

@@ -158,16 +158,17 @@ The host draws every node with the app's own components, theme tokens, keyboard 
 
 | Node | Fields | Covers |
 | --- | --- | --- |
-| `column`, `row`, `section` | children, `title`, `collapsed` | layout |
+| `column`, `row`, `section` | children, `title`, `collapsed`, `scroll` on a column | layout |
 | `label`, `help` | text key, `tone` (normal, dim, warn, error), `labelArgs` filling `{name}` with data | captions, warnings |
 | `number` | `field`, `kind` (length, angle, count), `min`, `max`, `step`, `bindable` | today's `inspector::Kind` rows, parameter binding |
 | `slider` | as `number` | ExtraParameters style controls |
 | `choice` | `field`, `options`, `style` (dropdown, segmented, chips) | `ChoiceField`, catalog chip rows |
 | `toggle` | `field` | `ToggleField` |
-| `text` | `field`, `secret` | API keys, names |
+| `text` | `field`, `secret`, `search` | API keys, names, a catalog's search |
 | `target` | `field`, `pick` (faces, edges, bodies), `min`, `max` | `TargetField`, `pick-faces` |
 | `file` | `field`, `filter` | `FileField` (host dialog, plugin gets a handle, never a path) |
-| `button` | `id`, `label`, `style` (primary, secondary, danger), `drag`, `dragLabel` (dragged onto the view, a `drop` event with the placement) | actions |
+| `button` | `id`, `label`, `style` (primary, secondary, danger), `drag`, `dragLabel` (dragged onto the view, a `drop` event with the placement), `place` (put on the picked face or the next click) | actions |
+| `shape` | `generator`, `params`, `threads`, `drag`, `dragLabel` | the still of a generated part, which a drag carries over the view |
 | `list` | `items` (id, label, detail, icon, `labelArgs` for its label and detail), `selected`, `reorder`, `drag`, `remove` (an X on each row, action `remove`) | node list, printers, catalog |
 | `grid` | as `list` with thumbnails | fastener families |
 | `image` | asset name or bytes handle | camera snapshot, previews |
@@ -233,7 +234,7 @@ Kept from today: document.read, document.write, document.history, geometry.build
 | --- | --- | --- |
 | Texture | yes | feature form with conditions, `file` row for the heightmap |
 | PrintToolbox | yes, ported | 8 feature forms with `visibleWhen`, a `form` object for the rail icon, adding at once and the Overhang card's build direction, an optional bodies target taking every body picked, a `hint` per faces target; its eight commands keep the rail tool ids; the app carries no native toolbox any more |
-| Screws | yes, ported | chips and a summary in a side panel, a `drag` button with face snap, `menu.register` for Fastener Specs, `mover.register` and `shape.replace` to re-place on drag; the app carries no native Fasteners any more |
+| Screws | yes, ported | a `shape` preview, a search and a list of sizes in a side panel, `drag` and `place` with face snap, `menu.register` for Fastener Specs, `mover.register` and `shape.replace` to re-place on drag; the app carries no native Fasteners any more |
 | Onshape | mostly | `http.request` with headers (HMAC signing in wasm), `secret.*`, `doc.import` of STEP bytes with the link as source, modal surface |
 | Printing | mostly | `network.local`, `image` refreshed by bytes, `process.spawn` for the slicer, status pill, exporter stays in `geometry.wasm` |
 | Gamepad | not yet | `frame` events at display rate, `device.gamepads`, `view.fly`, `command.run`; the host keeps `gilrs` |
