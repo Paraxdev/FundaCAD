@@ -50,14 +50,17 @@
     { os: "linux", test: /\.deb$/i, label: "Debian and Ubuntu (.deb)" },
     { os: "linux", test: /\.rpm$/i, label: "Fedora and openSUSE (.rpm)" },
     { os: "linux", test: /linux.*\.tar\.gz$/i, label: "Archive, unpack and run (.tar.gz)" },
+    { os: "android", test: /android.*\.apk$/i, label: "Android 10 or later, 64 bit ARM (.apk)" },
   ];
-  const OS_NAMES = { windows: "Windows", macos: "macOS", linux: "Linux" };
+  const OS_NAMES = { windows: "Windows", macos: "macOS", linux: "Linux", android: "Android" };
+  const ONE_CPU = ["macos", "android"];
   const ARM = /arm64|aarch64/i;
 
   function visitorOs() {
     const ua = navigator.userAgent;
     const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
-    if (/android|iphone|ipad|ipod/i.test(ua) || (navigator.userAgentData && navigator.userAgentData.mobile)) return null;
+    if (/android/i.test(ua)) return "android";
+    if (/iphone|ipad|ipod/i.test(ua) || (navigator.userAgentData && navigator.userAgentData.mobile)) return null;
     if (/win/i.test(platform) || /windows/i.test(ua)) return "windows";
     if (/mac/i.test(platform) || /mac os x/i.test(ua)) return navigator.maxTouchPoints > 1 ? null : "macos";
     if (/linux/i.test(platform) || /linux/i.test(ua)) return "linux";
@@ -72,7 +75,7 @@
     for (const asset of release.assets || []) {
       const kind = KINDS.find((k) => k.test.test(asset.name));
       if (!kind) continue;
-      const arm = ARM.test(asset.name) && kind.os !== "macos";
+      const arm = ARM.test(asset.name) && !ONE_CPU.includes(kind.os);
       const label = arm ? `${kind.label}, for ARM` : kind.label;
       const rank = KINDS.indexOf(kind) + (arm ? KINDS.length : 0);
       files.push({ ...kind, label, arm, rank, name: asset.name, url: asset.browser_download_url, size: asset.size });

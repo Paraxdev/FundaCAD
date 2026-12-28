@@ -301,7 +301,7 @@ def download_page() -> str:
 <summary>Show development builds</summary>
 <div class="fc-release fc-card fc-glass fc-marks" aria-live="polite" data-fc-tag="{FC2_TAG}" data-fc-early>
 <h2>FundaCAD 2, development build</h2>
-<p class="fc-release-note">Rebuilt as changes land, for trying them early. Some things may be broken, so keep backups of your parts.</p>
+<p class="fc-release-note">Rebuilt as changes land, for trying them early. Some things may be broken, so keep backups of your parts. It also comes as an Android app.</p>
 <p class="fc-release-status">The files are on the <a href="{fc2}">v2-experimental release</a>.</p>
 </div>
 </details>
