@@ -1,4 +1,5 @@
-//! A one line text a plugin asks for. It holds what is typed until Enter or until the focus leaves, then says it once.
+//! A one line text a plugin asks for. It holds what is typed until Enter, a press elsewhere or until the focus leaves,
+//! then says it once.
 
 use std::rc::Rc;
 
@@ -46,17 +47,21 @@ impl State {
     fn new(value: &str, secret: bool, say: Say, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let first = value.to_owned();
         let input = cx.new(|cx| InputState::new(window, cx).masked(secret).default_value(first));
-        let _sub = cx.subscribe_in(&input, window, |this: &mut Self, input, e: &InputEvent, window, cx| {
+        let _sub = cx.subscribe_in(&input, window, |this: &mut Self, _, e: &InputEvent, window, cx| {
             if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                let now = input.read(cx).value().to_string();
-                if now != this.held {
-                    this.held = now.clone();
-                    let say = this.say.clone();
-                    window.defer(cx, move |window, cx| say(now, window, cx));
-                }
+                this.commit(window, cx);
             }
         });
         Self { input, held: value.to_owned(), say, _sub }
+    }
+
+    fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.input.read(cx).value().to_string();
+        if now != self.held {
+            self.held = now.clone();
+            let say = self.say.clone();
+            window.defer(cx, move |window, cx| say(now, window, cx));
+        }
     }
 }
 
@@ -76,6 +81,9 @@ impl RenderOnce for TextEntry {
             }
         });
         let input = state.read(cx).input.clone();
-        Field::new(crate::ui::look::child_id(&id, 0)).input(input).disabled(!enabled)
+        // A press on another control of the panel leaves the focus here, and may take this field off the screen.
+        div()
+            .on_mouse_down_out(move |_, window, cx| state.update(cx, |s, cx| s.commit(window, cx)))
+            .child(Field::new(crate::ui::look::child_id(&id, 0)).input(input).disabled(!enabled))
     }
 }

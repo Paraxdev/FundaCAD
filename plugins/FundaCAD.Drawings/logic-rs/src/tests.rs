@@ -322,6 +322,72 @@ fn an_older_answer_and_an_engine_error_leave_the_page_alone() {
 }
 
 #[test]
+fn a_file_waits_for_the_page_to_show_the_model_as_it_is() {
+    let mut desk = opened(Standard::Iso);
+    assert_eq!(desk.unready(), None);
+    let asks = desk.panel("view-back", "change", &json!(true));
+    assert!(asks.iter().any(|a| matches!(a, Ask::Outline(_))));
+    desk.asked(2);
+    assert_eq!(desk.unready(), Some("hint.drawing"));
+    assert!(desk.answered(2, false, "it broke"));
+    assert_eq!(desk.unready(), Some("hint.trouble"));
+}
+
+#[test]
+fn a_document_opened_again_never_shows_the_views_of_the_last_one() {
+    let mut desk = opened(Standard::Iso);
+    let kept = desk.stored().unwrap();
+    assert_eq!(desk.open(Some(&kept)), Ok(true));
+    assert_eq!((desk.shown, desk.seen.flats.len(), desk.unready()), (None, 0, Some("hint.drawing")));
+    assert_eq!(desk.open(None), Ok(false));
+}
+
+#[test]
+fn a_title_becomes_a_file_name_every_system_takes() {
+    let named = |title: &str| {
+        let mut desk = opened(Standard::Iso);
+        desk.panel("title", "change", &json!(title));
+        desk.export(Kind::Dxf, FONT, "en", &say).unwrap().0
+    };
+    assert_eq!(named("CON"), "_CON.dxf");
+    assert_eq!(named("lpt1.old"), "_lpt1.old.dxf");
+    assert_eq!(named("Bracket. ."), "Bracket.dxf");
+    assert_eq!(named(".hidden"), "_.hidden.dxf");
+    assert_eq!(named("Console"), "Console.dxf");
+    let long = named(&"鋼".repeat(200));
+    assert!(long.len() <= 200 && long.starts_with('鋼') && long.ends_with("鋼.dxf"), "{long}");
+}
+
+#[test]
+fn a_plate_of_thousands_of_holes_stays_a_small_page() {
+    let mut desk = asking(Drawing::new(Standard::Iso));
+    desk.panel("create", "press", &Value::Null);
+    desk.asked(1);
+    let sides = desk.waiting.clone().unwrap().1;
+    let big = Plate { size: [1000.0, 600.0, 20.0], hole: None };
+    let views: Vec<Value> = sides
+        .iter()
+        .map(|s| {
+            let mut v = big.view(*s);
+            if *s == Side::Top {
+                let holes =
+                    (0..3000).map(|i| json!([10.0 + (i % 75) as f64 * 13.0, 10.0 + (i / 75) as f64 * 14.0, 4.0]));
+                v["centers"] = holes.clone().chain(holes).collect();
+            }
+            v
+        })
+        .collect();
+    assert!(desk.answered(1, true, &json!({ "views": views }).to_string()));
+    let sheet = tree::sheet(&desk, &say).unwrap();
+    let ends: usize =
+        sheet["marks"].as_array().unwrap().iter().filter_map(|m| Some(m["segments"].as_array()?.len())).sum();
+    assert!(ends >= 3000 * 4 * 4, "{ends}");
+    assert!(ends < 3001 * 4 * 4 + 200, "a hole through two walls gets one cross, {ends}");
+    assert!(sheet["marks"].as_array().unwrap().len() < 400);
+    assert!(sheet.to_string().len() < 1_000_000, "{}", sheet.to_string().len());
+}
+
+#[test]
 fn a_new_view_asks_the_engine_and_the_last_view_stays() {
     let mut desk = opened(Standard::Iso);
     let asks = desk.panel("view-back", "change", &json!(true));

@@ -18,6 +18,8 @@ pub const MAX_MARKS: usize = 20_000;
 pub const MAX_SIDE: f64 = 5000.0;
 const MAX_NUMBERS: usize = 20_000;
 const MAX_DASHES: usize = 8;
+/// The shortest dash or gap in millimetres.
+const MIN_DASH: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -53,6 +55,11 @@ pub enum Mark {
     Line {
         points: Vec<[f32; 2]>,
         close: bool,
+        pen: Pen,
+    },
+    /// Lines that each join two points.
+    Segments {
+        ends: Vec<[f32; 2]>,
         pen: Pen,
     },
     /// Centre, radius, start angle and sweep in degrees, clockwise as the page is seen.
@@ -167,8 +174,8 @@ impl Row<'_> {
 
     fn pen(&self) -> Result<Pen, String> {
         let dash = if self.o.contains_key("dash") { self.list("dash", MAX_DASHES)? } else { Vec::new() };
-        if dash.iter().any(|d| *d <= 0.0) {
-            return Err(format!("{}.dash holds a length that is not above zero", self.at));
+        if dash.iter().any(|d| *d < MIN_DASH) {
+            return Err(format!("{}.dash holds a length below {MIN_DASH} mm", self.at));
         }
         Ok(Pen { width: self.above_zero("width", Some(0.25))?, dash, tone: self.tone()? })
     }
@@ -183,7 +190,7 @@ impl Row<'_> {
     }
 }
 
-/// The kind of a mark is the key that names it: `line`, `arc`, `fill`, `text`, `outline` or `area`.
+/// The kind of a mark is the key that names it: `line`, `segments`, `arc`, `fill`, `text`, `outline` or `area`.
 fn mark(v: &Value, at: String) -> Result<Mark, String> {
     let o = v.as_object().ok_or_else(|| format!("{at} is not an object"))?;
     let r = Row { o, at };
@@ -191,6 +198,14 @@ fn mark(v: &Value, at: String) -> Result<Mark, String> {
     if has("line") {
         r.only(&["line", "close", "width", "dash", "tone"])?;
         return Ok(Mark::Line { points: r.points("line", 2)?, close: r.flag("close")?, pen: r.pen()? });
+    }
+    if has("segments") {
+        r.only(&["segments", "width", "dash", "tone"])?;
+        let ends = r.points("segments", 2)?;
+        if ends.len() % 2 != 0 {
+            return Err(format!("{}.segments holds a line with one end", r.at));
+        }
+        return Ok(Mark::Segments { ends, pen: r.pen()? });
     }
     if has("arc") {
         r.only(&["arc", "width", "dash", "tone"])?;

@@ -42,8 +42,9 @@ pub struct OpenSheet(pub Option<(String, String)>);
 
 impl Global for OpenSheet {}
 
+/// Whether a page covers the model. False too for a sheet whose plugin stopped or whose page is refused.
 pub fn is_open(cx: &App) -> bool {
-    cx.try_global::<OpenSheet>().is_some_and(|o| o.0.is_some())
+    shown(cx).is_some()
 }
 
 /// What a plugin asked with sheet.open or sheet.close.
@@ -184,15 +185,13 @@ impl SheetHost {
             ((v.opened(), v.changes()), v.doc().is_none() || v.running().is_some())
         };
         let was = std::mem::replace(&mut self.heard, now);
-        if !is_open(cx) {
-            return;
-        }
+        let Some((id, _)) = cx.try_global::<OpenSheet>().and_then(|o| o.0.clone()) else { return };
         if working || was.0 != now.0 {
             return cx.defer(dismiss);
         }
         if was != now {
-            cx.defer(|cx| {
-                if let Some((r, ..)) = shown(cx) {
+            cx.defer(move |cx| {
+                if let Some(r) = running::running(cx, &id) {
                     running::send(&r, Event::DocumentChanged, cx);
                     cx.refresh_windows();
                 }

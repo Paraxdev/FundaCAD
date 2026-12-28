@@ -6,7 +6,7 @@ use crate::compose::{scale_text, Words};
 use crate::desk::{scale_value, Desk, Mode};
 use crate::flat::P;
 use crate::model::{Drawing, Projection, Side, Standard, Unit};
-use crate::page::{Anchor, Layer, Mark, Part};
+use crate::page::{Anchor, Layer, Mark, Part, Pen};
 use crate::paper;
 
 fn choice(id: &str, options: Vec<(Value, String)>, value: Value, style: &str) -> Value {
@@ -206,11 +206,46 @@ fn mark(m: &Mark, shown: Option<u64>, tone: Option<&str>) -> Option<Value> {
     Some(v)
 }
 
+/// The host takes 20,000 numbers in one mark.
+const MOST_SEGMENTS: usize = 5000;
+
+/// The pen of a line that stands alone between two points.
+fn segment(m: &Mark) -> Option<Pen> {
+    match m {
+        Mark::Line { points, close: false, pen } if points.len() == 2 => Some(*pen),
+        _ => None,
+    }
+}
+
+/// Lines of one pen as one mark, as a plate full of holes has thousands of centre lines.
+fn segments(lines: &[Mark]) -> Value {
+    let mut v = mark(&lines[0], None, None).unwrap_or_default();
+    let ends = lines.iter().flat_map(|m| match m {
+        Mark::Line { points, .. } => flat(points),
+        _ => Vec::new(),
+    });
+    v["segments"] = ends.collect();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("line");
+        o.remove("close");
+    }
+    v
+}
+
 /// The page, empty text when no drawing is open.
 pub fn sheet(desk: &Desk, words: Words) -> Option<Value> {
     let c = desk.composed(words)?;
     let mut marks: Vec<Value> = Vec::new();
-    for m in &c.marks {
+    let mut left = c.marks.as_slice();
+    while let Some(m) = left.first() {
+        let n =
+            left.iter().take(MOST_SEGMENTS).take_while(|o| segment(o).is_some() && segment(o) == segment(m)).count();
+        if n > 1 {
+            marks.push(segments(&left[..n]));
+            left = &left[n..];
+            continue;
+        }
+        left = &left[1..];
         let Some(mut v) = mark(m, desk.shown, None) else { continue };
         if let Mark::Outline { placed, .. } = m {
             let origin = placed.to_page(&desk.seen.flats[placed.view], [0.0; 2]);

@@ -159,13 +159,14 @@ A `sheet` has `width` and `height` in millimeters (at most 5000), `track` and `m
 | Mark | Other keys | What it draws |
 |---|---|---|
 | `"line": [x, y, ...]` | `close`, `width`, `dash`, `tone` | a line through the points |
+| `"segments": [x1, y1, x2, y2, ...]` | `width`, `dash`, `tone` | a line for each four numbers, one mark for many lines of one look |
 | `"arc": [cx, cy, r, start, sweep]` | `width`, `dash`, `tone` | an arc, degrees, clockwise as seen |
 | `"fill": [x, y, ...]` | `tone` | a filled shape |
 | `"text": "..."` | `at`, `size`, `turn`, `anchor`, `tone` | data, never a key. `at` is on its baseline, `size` the height of a capital, `turn` degrees counterclockwise, `anchor` `start`, `middle` or `end` |
 | `"outline": request` | `view`, `part`, `at`, `scale`, `width`, `dash`, `tone` | view number `view` of a `body.outline` reply, its `visible`, `smooth` or `hidden` part, the model's origin at `at` |
 | `"area": "<id>"` | `at`, `size`, `picked` | a rectangle the pointer finds, framed while it is hovered or picked |
 
-`width` is 0.25 without one, `tone` is `ink`, `dim` or `accent`, and `dash` holds at most 8 lengths. The paper is white and its ink dark in every theme.
+`width` is 0.25 without one, `tone` is `ink`, `dim` or `accent`, and `dash` holds at most 8 lengths of 0.1 or more. The paper is white and its ink dark in every theme.
 
 The sheet sends `ui` events on its surface: `press` with `{ "area": id or null, "at": [x, y], "reach", "clicks" }`, `drag` and `drop` with `{ "area", "at", "by": [dx, dy] }` for a press that began on an area, `key` with `"escape"` or `"delete"`, `close` when the person leaves it, and, with `track`, `move` with `{ "at", "reach" }` while no button is held, at most every 16 ms. `reach` is how far from the pointer, in millimeters of the page, a point may be and still be meant. An edit of the document while the sheet is open reaches the plugin as `document-changed`.
 

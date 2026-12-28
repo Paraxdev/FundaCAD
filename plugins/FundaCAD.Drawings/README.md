@@ -9,8 +9,9 @@ block. Sheets are saved as PDF, SVG or DXF.
   not drawn. The panel counts those and offers to remove them.
 - Sheets are ISO (A4 to A0) or ANSI (A to E). The scale is the largest standard
   one that fits, unless you pick one.
-- PDF text is real text in an embedded font. The DXF is R12 in millimeters or
-  inches, with a layer for each kind of line.
+- PDF text is real text in an embedded font. The DXF is R12 in millimeters of
+  the page, also when the dimensions are in inches, with a layer for each kind
+  of line.
 
 Everything is drawn by `logic-rs`. The engine projects the bodies through the
 host's `body.outline` call, see `docs/fc2/plugin-api.md`.

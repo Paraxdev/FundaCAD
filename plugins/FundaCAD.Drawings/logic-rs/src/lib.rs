@@ -125,6 +125,7 @@ mod guest {
                 },
                 Ask::Export(kind) => export(d, kind),
                 Ask::Close => {
+                    d.forget();
                     sheet(false);
                     panel(false);
                 }
@@ -135,8 +136,8 @@ mod guest {
     }
 
     fn export(d: &Desk, kind: Kind) {
-        if d.shown.is_none() || d.waiting.is_some() {
-            return host::notify_with("hint.drawing", &[], host::NoteTone::Info);
+        if let Some(why) = d.unready() {
+            return host::notify_with(why, &[], host::NoteTone::Info);
         }
         let made = FONT_BYTES.with_borrow(|f| LOCALE.with_borrow(|l| d.export(kind, f, l, &word)));
         match made {
@@ -160,8 +161,7 @@ mod guest {
             Ok(v) => v,
             Err(_) => return host::notify_with("error.noDocument", &[], host::NoteTone::Error),
         };
-        d.new = None;
-        match d.load(data.as_deref()) {
+        match d.open(data.as_deref()) {
             Ok(true) => {
                 sheet(true);
                 panel(true);
@@ -236,6 +236,7 @@ mod guest {
                 }
                 Event::Ui(u) if u.surface == SHEET && u.action == "close" => {
                     SHEET_OPEN.set(false);
+                    d.forget();
                     panel(false);
                 }
                 Event::Ui(u) if u.surface == PANEL => {

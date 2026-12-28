@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui::*;
 
 use super::glyphs::{self, Setter, CAPITAL};
-use super::{Anchor, Curve, Flat, Mark, Part, Pen, Sheet, Tone};
+use super::{Anchor, Curve, Flat, Mark, Pen, Sheet, Tone};
 
 /// Paper stays white and its ink dark in every theme, as it prints.
 const PAPER: u32 = 0xffffff;
@@ -18,6 +18,8 @@ const HAIRLINE: f32 = 0.75;
 const LEGIBLE: f32 = 2.0;
 /// How far a drawn chord may stand off its arc, in pixels.
 const CHORD: f32 = 0.1;
+/// Dashes drawn on one page. Lines past it are drawn whole, as each dash costs a shape.
+const MOST_DASHES: f32 = 200_000.0;
 
 pub type Outlines = BTreeMap<u64, Rc<Vec<Flat>>>;
 
@@ -51,9 +53,27 @@ fn hue(t: Tone, c: &Colors) -> Hsla {
     }
 }
 
-fn pen(p: &Pen, zoom: f32) -> PathBuilder {
+/// Whether a line `long` millimetres is still drawn in dashes, which it then takes off `left`.
+pub fn dashed(p: &Pen, long: f32, left: &mut f32) -> bool {
+    let turn: f32 = p.dash.iter().sum();
+    if turn <= 0.0 {
+        return false;
+    }
+    let takes = long / turn * p.dash.len() as f32;
+    let fits = takes <= *left;
+    if fits {
+        *left -= takes;
+    }
+    fits
+}
+
+fn length(points: &[[f32; 2]]) -> f32 {
+    points.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum()
+}
+
+fn pen(p: &Pen, zoom: f32, long: f32, left: &mut f32) -> PathBuilder {
     let path = PathBuilder::stroke(px((p.width * zoom).max(HAIRLINE)));
-    if p.dash.is_empty() {
+    if !dashed(p, long, left) {
         return path;
     }
     path.dash_array(&p.dash.iter().map(|d| px((d * zoom).max(HAIRLINE))).collect::<Vec<_>>())
@@ -129,11 +149,25 @@ fn text(m: (&str, [f32; 2], f32, f32, Anchor), color: Hsla, place: Place, window
     put(path, color, window);
 }
 
-fn outline(flat: &Flat, part: Part, at: [f32; 2], scale: f32, p: &Pen, c: &Colors, place: Place, w: &mut Window) {
+fn outline(
+    curves: &[Curve],
+    at: [f32; 2],
+    scale: f32,
+    p: &Pen,
+    c: &Colors,
+    left: &mut f32,
+    place: Place,
+    w: &mut Window,
+) {
     let on = |q: [f32; 2]| place.on([at[0] + q[0] * scale, at[1] - q[1] * scale]);
-    let mut path = pen(p, place.zoom);
+    let long = |curve: &Curve| match curve {
+        Curve::Poly(points) => length(points),
+        Curve::Arc([.., r, _, sweep]) => r * sweep.abs(),
+    };
+    let long = if p.dash.is_empty() { 0.0 } else { curves.iter().map(long).sum::<f32>() * scale };
+    let mut path = pen(p, place.zoom, long, left);
     let mut any = false;
-    for curve in flat.part(part) {
+    for curve in curves {
         any = true;
         match curve {
             Curve::Poly(points) => lines(&mut path, points.iter().map(|q| on(*q))),
@@ -156,19 +190,28 @@ pub fn page(
 ) {
     let paper = Bounds::new(place.origin, size(px(s.width * place.zoom), px(s.height * place.zoom)));
     w.paint_quad(fill(paper, rgb(PAPER)));
+    let mut left = MOST_DASHES;
     w.with_content_mask(Some(ContentMask { bounds: paper }), |w| {
         for m in &s.marks {
             match m {
                 Mark::Line { points, close, pen: p } => {
-                    let mut path = pen(p, place.zoom);
+                    let mut path = pen(p, place.zoom, length(points), &mut left);
                     lines(&mut path, points.iter().map(|q| place.on(*q)));
                     if *close {
                         path.close();
                     }
                     put(path, hue(p.tone, c), w);
                 }
+                Mark::Segments { ends, pen: p } => {
+                    let long = ends.chunks_exact(2).map(length).sum();
+                    let mut path = pen(p, place.zoom, long, &mut left);
+                    for pair in ends.chunks_exact(2) {
+                        lines(&mut path, pair.iter().map(|q| place.on(*q)));
+                    }
+                    put(path, hue(p.tone, c), w);
+                }
                 Mark::Arc { arc: [cx0, cy0, r, a0, sweep], pen: p } => {
-                    let mut path = pen(p, place.zoom);
+                    let mut path = pen(p, place.zoom, r * sweep.to_radians().abs(), &mut left);
                     let a = [*cx0, *cy0, *r, a0.to_radians(), sweep.to_radians()];
                     arc(&mut path, r * place.zoom, a, |q| place.on(q));
                     put(path, hue(p.tone, c), w);
@@ -184,7 +227,7 @@ pub fn page(
                 }
                 Mark::Outline { request, view, part, at, scale, pen: p } => {
                     if let Some(flat) = outlines.get(request).and_then(|v| v.get(*view)) {
-                        outline(flat, *part, *at, *scale, p, c, place, w);
+                        outline(flat.part(*part), *at, *scale, p, c, &mut left, place, w);
                     }
                 }
                 Mark::Area { id, at, size: [aw, ah], picked } => {

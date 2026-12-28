@@ -381,6 +381,10 @@ pub(super) fn applied(r: &Rc<Running>, result: Result<(), String>, out: Outbox, 
         crate::overlay::toast(cx, crate::overlay::Toast::info(crate::i18n::tr!("plugins.logicStopped", why = why)));
     }
     apply(r, out, cx);
+    if r.stopped() {
+        sheet::host::drop_of(&r.id, cx);
+        cx.refresh_windows();
+    }
 }
 
 fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {

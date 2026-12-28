@@ -1,8 +1,8 @@
 use serde_json::{json, Value};
 
 use super::host::Look;
-use super::paint::chords;
-use super::{flats, glyphs, parse, Anchor, Curve, Mark, Part, Sheet, Tone};
+use super::paint::{chords, dashed};
+use super::{flats, glyphs, parse, Anchor, Curve, Mark, Part, Pen, Sheet, Tone};
 
 fn read(v: Value) -> Result<Sheet, String> {
     parse(v.as_object().unwrap(), "sheet")
@@ -25,9 +25,10 @@ fn every_kind_of_mark_reads_with_its_defaults() {
         {"text": "Ø16", "at": [4, 6], "size": 2.5, "turn": 90, "anchor": "middle"},
         {"outline": 7, "view": 1, "part": "hidden", "at": [50, 60], "scale": 2},
         {"area": "v:front", "at": [1, 2], "size": [3, 4], "picked": true},
+        {"segments": [0, 0, 1, 0, 5, 5, 6, 5], "width": 0.3},
     ]))
     .unwrap();
-    assert_eq!((s.width, s.height, s.track, s.marks.len()), (297., 210., false, 6));
+    assert_eq!((s.width, s.height, s.track, s.marks.len()), (297., 210., false, 7));
     let Mark::Line { points, close: true, pen } = &s.marks[0] else { panic!("{:?}", s.marks[0]) };
     assert_eq!(points[2], [10., 5.]);
     assert_eq!((pen.width, pen.dash.as_slice(), pen.tone), (0.5, &[3., 1.][..], Tone::Dim));
@@ -35,6 +36,18 @@ fn every_kind_of_mark_reads_with_its_defaults() {
     assert_eq!((pen.width, pen.dash.len(), pen.tone), (0.25, 0, Tone::Ink));
     assert!(matches!(&s.marks[3], Mark::Text { anchor: Anchor::Middle, turn, .. } if *turn == 90.));
     assert!(matches!(&s.marks[4], Mark::Outline { request: 7, view: 1, part: Part::Hidden, .. }));
+    assert!(matches!(&s.marks[6], Mark::Segments { ends, .. } if ends.len() == 4 && ends[2] == [5., 5.]));
+}
+
+#[test]
+fn a_page_of_too_many_dashes_goes_on_in_whole_lines() {
+    let pen = |dash: &[f32]| Pen { width: 0.25, dash: dash.to_vec(), tone: Tone::Ink };
+    let mut left = 100.0;
+    assert!(!dashed(&pen(&[]), 1e9, &mut left));
+    assert!(dashed(&pen(&[3., 1.]), 100.0, &mut left));
+    assert_eq!(left, 50.0);
+    assert!(!dashed(&pen(&[0.1, 0.1]), 100.0, &mut left), "it would take 1000");
+    assert!(dashed(&pen(&[3., 1.]), 100.0, &mut left), "a short one still fits");
 }
 
 #[test]
@@ -46,6 +59,9 @@ fn a_mark_that_does_not_read_refuses_the_page_and_says_where() {
         json!({"line": [0, 0, 1, "x"]}),
         json!({"line": [0, 0, 1, 1], "width": 0}),
         json!({"line": [0, 0, 1, 1], "dash": [1, 0]}),
+        json!({"line": [0, 0, 1, 1], "dash": [1, 0.01]}),
+        json!({"segments": [0, 0, 1, 1, 2, 2]}),
+        json!({"segments": [0, 0, 1, 1], "close": true}),
         json!({"line": [0, 0, 1, 1], "tone": "red"}),
         json!({"line": [0, 0, 1, 1], "colour": "red"}),
         json!({"arc": [0, 0, 1]}),

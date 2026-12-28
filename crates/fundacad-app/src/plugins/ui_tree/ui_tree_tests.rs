@@ -465,6 +465,57 @@ fn chip_choices_are_tab_stops_in_a_dialog_unless_disabled() {
 }
 
 #[test]
+fn a_text_is_said_before_the_button_that_is_pressed_next() {
+    use gpui::AppContext as _;
+    let mut app = gpui::TestAppContext::single();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        crate::theme::kit::bind(cx);
+    });
+    let node = parse(
+        r#"{"type":"column","id":"r","children":[
+            {"type":"text","id":"c","label":"x","field":"name"},
+            {"type":"button","id":"go","label":"y"}]}"#,
+    )
+    .unwrap();
+    let said = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = said.clone();
+    let (_, cx) = app.add_window_view(|window, cx| {
+        let chips = cx.new(|cx| Chips { focus: cx.focus_handle(), node, picked: log });
+        gpui_kit::base::Root::new(chips, window, cx)
+    });
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let press = |cx: &mut gpui::VisualTestContext, y: f32| {
+        cx.simulate_click(gpui::point(gpui::px(30.), gpui::px(y)), gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    let field = (4..80).step_by(4).find(|y| {
+        press(cx, *y as f32);
+        cx.simulate_input("a");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let hit = !said.borrow().is_empty();
+        said.borrow_mut().clear();
+        hit
+    });
+    let field = field.expect("the field takes text") as f32;
+    press(cx, field);
+    cx.simulate_input("b");
+    for y in (field as i32 + 24..200).step_by(4) {
+        press(cx, y as f32);
+        if said.borrow().len() > 1 {
+            break;
+        }
+    }
+    let said = said.borrow();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].as_str().is_some_and(|s| s.contains('b')) && said[1].is_null(), "{said:?}");
+}
+
+#[test]
 fn a_toggle_and_a_text_may_hold_the_plugins_value() {
     let t = parse(
         r#"{"type":"column","id":"r","children":[

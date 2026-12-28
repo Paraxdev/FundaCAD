@@ -174,6 +174,7 @@ The host draws every node with the app's own components, theme tokens, keyboard 
 | `progress` | `value`, `label` | print progress, long imports |
 | `summary` | `rows` (label key, value text) | a fastener's spec |
 | `repeat` | `field` (a list), `key`, `children` (number or slider rows, `labelArgs`) | a feature form's rows per item, `nodes.n3.sx` |
+| `sheet` | `width`, `height`, `track`, `marks` (line, segments, arc, fill, text, outline, area) | a page in place of the model view, only as the root |
 
 Every node has `id`, `visible`, `enabled` and an accessible label. Static forms (feature types, settings) can be plain JSON in `ui/` with conditions (`visibleWhen`, `labelWhen`, `requires`, defaults), so the host can show a document's feature values in the plugin's words even while the plugin is disabled, as `FeatureKind` does now.
 
@@ -203,11 +204,11 @@ The vocabulary stays the MCP server's (`crates/fundacad-mcp/src/server.rs`), as 
 
 | Call | Grant |
 | --- | --- |
-| `doc.read`, `param.get`, `inspect`, `selection.get`, `selection.placement`, `menu.register` (a body menu row on its own shapes) | document.read |
-| `feature.add/update/remove/move`, `param.set`, `doc.import` (bytes plus a source label), `shape.insert` (a manifest generator's solid as one import feature), `shape.replace` and `mover.register` (its own generated shapes only) | document.write |
-| `build`, `generate-shape` preview | geometry.build (plus document.read) |
-| `export` with an own exporter | files.write (through the save dialog) |
-| `tool.start(feature-type)`, `command.register`, `command.run`, `panel.open/close(surface)` | none |
+| `doc.read`, `doc.data.get`, `param.get`, `inspect`, `selection.get`, `selection.placement`, `menu.register` (a body menu row on its own shapes) | document.read |
+| `feature.add/update/remove/move`, `param.set`, `doc.data.set`, `doc.import` (bytes plus a source label), `shape.insert` (a manifest generator's solid as one import feature), `shape.replace` and `mover.register` (its own generated shapes only) | document.write |
+| `build`, `generate-shape` preview, `body.outline` (the bodies as flat curves) | geometry.build (plus document.read) |
+| `export` with an own exporter, `file.save` | files.write (through the save dialog) |
+| `tool.start(feature-type)`, `command.register`, `command.run`, `panel.open/close(surface)`, `sheet.open/close(surface)` | none |
 | `settings.get/set` (plugin-scoped) | none |
 | `assets.read(name)` | none |
 | `dialog.open-file`, `dialog.save-file` | files.read, files.write |

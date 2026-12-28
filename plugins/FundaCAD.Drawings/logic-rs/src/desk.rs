@@ -93,7 +93,14 @@ impl Desk {
         self.book.sheets.get_mut(self.at)
     }
 
-    /// Takes what the document holds, None when it has no drawings.
+    /// Starts on a document, which may be another one than the last time. False when it has no drawings.
+    pub fn open(&mut self, data: Option<&str>) -> Result<bool, String> {
+        self.new = None;
+        self.forget();
+        self.load(data)
+    }
+
+    /// Takes what the document holds, false when it has no drawings.
     pub fn load(&mut self, data: Option<&str>) -> Result<bool, String> {
         let book = read(data)?.unwrap_or_default();
         self.at = self.at.min(book.sheets.len().saturating_sub(1));
@@ -452,8 +459,16 @@ impl Desk {
         asks
     }
 
+    /// Why no file can be written yet, a key: the page has to show the model as it is now.
+    pub fn unready(&self) -> Option<&'static str> {
+        if self.trouble.is_some() {
+            return Some("hint.trouble");
+        }
+        (self.shown.is_none() || self.waiting.is_some()).then_some("hint.drawing")
+    }
+
     /// Drops what belongs to the sheet shown before.
-    fn forget(&mut self) {
+    pub fn forget(&mut self) {
         (self.first, self.hover, self.picked, self.grab, self.mode) = (None, None, None, None, Mode::Arrange);
         (self.seen, self.shown, self.waiting, self.trouble) = (Seen::default(), None, None, None);
         self.settle();
@@ -504,9 +519,7 @@ impl Desk {
             Kind::Svg => svg::write(c.size, &marks, font, &name),
             Kind::Dxf => dxf::write(c.size, &marks),
         };
-        let safe: String =
-            name.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect();
-        Ok((format!("{}.{}", safe.trim_end_matches('.'), kind.ending()), bytes))
+        Ok((format!("{}.{}", file_stem(&name), kind.ending()), bytes))
     }
 
     pub fn live(&self) -> &[Dim] {
@@ -521,6 +534,24 @@ impl Desk {
             let p = placed.iter().find(|p| p.side == *side)?;
             Some(p.to_page(&self.seen.flats[p.view], a.at))
         })
+    }
+}
+
+/// `title` as the host takes it for a file name: short, nothing a system reads as a path, a hidden file or a device.
+fn file_stem(title: &str) -> String {
+    const MOST: usize = 120;
+    let mut s: String =
+        title.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect();
+    s.truncate((0..=MOST).rev().find(|i| s.is_char_boundary(*i)).unwrap_or(0));
+    let s = s.trim_end_matches(['.', ' ']);
+    let first = s.split('.').next().unwrap_or_default().trim().to_ascii_lowercase();
+    let numbered = first.strip_prefix("com").or(first.strip_prefix("lpt"));
+    let device = matches!(first.as_str(), "" | "con" | "prn" | "aux" | "nul" | "conin$" | "conout$")
+        || numbered.is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit());
+    if device {
+        format!("_{s}")
+    } else {
+        s.to_owned()
     }
 }
 

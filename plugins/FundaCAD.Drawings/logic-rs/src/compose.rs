@@ -1,5 +1,7 @@
 //! The whole sheet as marks: frame, zones, title block, views, centre lines and dimensions.
 
+use std::collections::HashMap;
+
 use crate::dims::{self, Drawn};
 use crate::flat::{Flat, P};
 use crate::layout::{layout, Layout, Seen};
@@ -70,10 +72,17 @@ fn center_lines(p: &crate::layout::Placed, flat: &Flat) -> Vec<Mark> {
     let pen = Pen::of(Layer::Center);
     let near = (flat.size()[0].hypot(flat.size()[1])).max(1e-6) * 1e-4;
     let mut largest: Vec<[f64; 3]> = Vec::new();
+    let mut cells: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
     for c in &flat.centers {
-        match largest.iter_mut().find(|o| (o[0] - c[0]).hypot(o[1] - c[1]) < near) {
-            Some(o) => o[2] = o[2].max(c[2]),
-            None => largest.push(*c),
+        let [x, y] = [c[0], c[1]].map(|v| (v / near).floor() as i64);
+        let around = (-1..=1).flat_map(|i| (-1..=1).map(move |j| [x + i, y + j]));
+        let same = |o: &usize| (largest[*o][0] - c[0]).hypot(largest[*o][1] - c[1]) < near;
+        match around.filter_map(|k| cells.get(&k)).flatten().copied().find(|o| same(o)) {
+            Some(o) => largest[o][2] = largest[o][2].max(c[2]),
+            None => {
+                cells.entry([x, y]).or_default().push(largest.len());
+                largest.push(*c);
+            }
         }
     }
     let mut out = Vec::new();
