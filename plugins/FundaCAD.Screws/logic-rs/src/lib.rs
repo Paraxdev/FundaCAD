@@ -6,6 +6,8 @@ wit_bindgen::generate!({ world: "app", path: "../../../crates/fundacad-app/wit" 
 
 pub mod catalogue;
 pub mod library;
+pub mod search;
+pub mod words;
 
 pub const COMMAND: &str = "fasteners";
 pub const STANDARD: &str = "standard-thread";
@@ -17,7 +19,6 @@ pub const CATALOGUE: [&str; 3] = ["catalogue/metric.json", "catalogue/inch.json"
 const NO_DOCUMENT: &str = "no document is open";
 const CANCELLED: &str = "cancelled";
 
-/// What the person is told when an insert's reply comes back: the key, its {name} values, and whether it failed.
 /// What the person is told when an insert's or a move's reply comes back: the key, its {name} values, and whether
 /// it failed.
 pub fn said(name: &str, ok: bool, body: &str, moved: bool) -> Option<(&'static str, Vec<(String, String)>, bool)> {
@@ -32,7 +33,7 @@ pub fn said(name: &str, ok: bool, body: &str, moved: bool) -> Option<(&'static s
     }
 }
 
-/// Where a drop landed, from its event value, None off a face.
+/// Where a drop landed, from its event value, None when it landed nowhere.
 pub fn landed(value: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(value).ok()?;
     v.get("placement").filter(|p| p.is_object()).map(|p| p.to_string())
@@ -50,7 +51,7 @@ mod guest {
     use std::cell::{Cell, RefCell};
 
     use super::fundacad::app::host;
-    use super::library::{Library, SURFACE};
+    use super::library::{Library, SIZES, SURFACE};
     use super::*;
 
     thread_local! {
@@ -105,10 +106,10 @@ mod guest {
     struct Screws;
 
     impl Guest for Screws {
-        fn activate(_locale: String) -> Result<(), String> {
+        fn activate(locale: String) -> Result<(), String> {
             let [m, i, t] = CATALOGUE;
             let cat = super::catalogue::Catalogue::read(&read(m)?, &read(i)?, &read(t)?)?;
-            LIB.set(Some(Library::new(cat)));
+            LIB.set(Some(Library::new(cat, &locale)));
             if let Err(e) = host::mover_register() {
                 host::log(&format!("placed fasteners do not move: {e:?}"));
             }
@@ -165,17 +166,21 @@ mod guest {
                     }
                     LIB.with_borrow_mut(|l| {
                         let Some(l) = l else { return };
+                        let v: serde_json::Value = serde_json::from_str(&u.value).unwrap_or_default();
                         match (u.node.as_str(), u.action.as_str()) {
                             ("catalogue", "press") => l.document = None,
                             ("insert", "press") if !l.busy => insert(l, None),
-                            ("insert", "drop") if !l.busy => match landed(&u.value) {
-                                Some(at) => insert(l, Some(at)),
-                                None => host::notify_with("place.dropHint", &[], host::NoteTone::Info),
-                            },
-                            (node, "change") => {
-                                let v: serde_json::Value = serde_json::from_str(&u.value).unwrap_or_default();
-                                l.pick(node, v.as_str().unwrap_or_default());
+                            (_, "drop") if !l.busy => {
+                                if let Some(row) = v.get("item").and_then(serde_json::Value::as_str) {
+                                    l.pick_row(row);
+                                }
+                                match landed(&u.value) {
+                                    Some(at) => insert(l, Some(at)),
+                                    None => host::notify_with("place.dropHint", &[], host::NoteTone::Info),
+                                }
                             }
+                            (node, "select") if node.starts_with(SIZES) => l.pick_row(v.as_str().unwrap_or_default()),
+                            (node, "change") => l.pick(node, v.as_str().unwrap_or_default()),
                             _ => {}
                         }
                     });
