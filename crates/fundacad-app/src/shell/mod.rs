@@ -174,6 +174,11 @@ impl Shell {
             if window.window_handle() != home || k.key != "escape" || k.modifiers.modified() {
                 return;
             }
+            if numpad::editing_draft() && numpad::keyboard(k, window, cx) {
+                panel_keys::keep_escape(cx);
+                cx.stop_propagation();
+                return;
+            }
             let stack = window.context_stack();
             let typing = tool_card::typed_elsewhere(&stack);
             let kept = me.update(cx, |s, cx| {

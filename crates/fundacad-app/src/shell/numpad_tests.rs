@@ -26,6 +26,45 @@ fn a_saved_position_cannot_hide_a_value_or_push_the_pad_out_on_a_turn() {
 }
 
 #[test]
+fn a_phone_keeps_its_title_bar_clear_of_the_pad_when_there_is_room() {
+    let at = point(px(560.), px(40.));
+    let top = |w: f32, h: f32, tight: bool| {
+        let area = compact::Layout { on: true, tight, w, h, ..Default::default() };
+        let f = footprint(area);
+        assert!(f.w <= w && f.h <= h);
+        (f.side, place(area, at, Some(point(px(0.), px(0.)))).y.as_f32())
+    };
+    assert_eq!(top(891., 412., false), (false, 50.));
+    assert_eq!(top(780., 330., false), (true, 50.));
+    assert_eq!(top(568., 270., false).0, true);
+    assert!(top(568., 270., false).1 < 50.);
+    assert_eq!(top(780., 330., true), (false, 5.));
+}
+
+#[test]
+fn one_bracket_key_opens_and_closes() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    cx.update(|w, cx| {
+        set_mode(1, cx);
+        keyed("77|", "mm", point(px(100.), px(100.)), w, cx);
+        let target = TARGET.with_borrow(Clone::clone).unwrap();
+        let field = target.input.upgrade().unwrap();
+        let mut enter = |keys: &[&str], expected: &str| {
+            for k in keys {
+                apply(k, &target, 0.5, w, cx);
+            }
+            assert_eq!(field.read(cx).value().to_string(), expected);
+        };
+        enter(&["()", "2", "+", "()", "3", "()", "()"], "(2+(3))");
+        enter(&["×", "()"], "(2+(3))*(");
+        enter(&["C", "sin", "3", "0", "()", "+", "1"], "sin(30)+1");
+        close();
+        set_mode(0, cx);
+    });
+}
+
+#[test]
 fn functions_leave_the_caret_inside_and_step_keys_evaluate_the_result() {
     let mut app = TestAppContext::single();
     let (_, _, cx) = bare(&mut app);
@@ -48,6 +87,7 @@ fn functions_leave_the_caret_inside_and_step_keys_evaluate_the_result() {
         enter(&["±", "±"], "5.8");
         enter(&["C", "1", "≤", "2"], "1<=2");
         enter(&["C", "@C", "+", "@fx"], "C+fx");
+        enter(&["C", "max", "2"], "max(2)");
         close();
         set_mode(0, cx);
         assert!(!virtual_keyboard_held());

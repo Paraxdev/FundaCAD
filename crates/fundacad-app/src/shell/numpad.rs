@@ -26,15 +26,18 @@ const fn span(n: usize) -> f32 {
     n as f32 * (KEY_SIZE + GAP) - GAP
 }
 const W: f32 = span(6) + 2. * INSET;
-const H: f32 = span(7) + 2. * INSET;
+const H: f32 = span(6) + 2. * INSET;
+/// With the tabs in a column beside the digits.
+const SIDE: (f32, f32) = (span(7) + 2. * INSET, span(5) + 2. * INSET);
+/// A press on the value sets the caret until it moves this far, then it drags the pad.
+const SLOP: f32 = 8.;
 const LENGTHS: [&str; 7] = ["mm", "cm", "in", "m", "ft", "thou", "µm"];
-const DIGITS: [&str; 24] = [
-    "7", "8", "9", "÷", "(", ")", "4", "5", "6", "×", "±", "C", "1", "2", "3", "−", "−Δ", "+Δ", "0", ".", "/", "+",
-    "⇤", "↹",
-];
-const FUNCTIONS: [&str; 24] = [
+// OK takes the last two places of the fourth row on every page.
+const DIGITS: [&str; 22] =
+    ["7", "8", "9", "÷", "()", "↹", "4", "5", "6", "×", "±", "C", "1", "2", "3", "−", "−Δ", "+Δ", "0", ".", "/", "+"];
+const FUNCTIONS: [&str; 22] = [
     "sin", "cos", "tan", "asin", "acos", "atan", "abs", "sqrt", "floor", "ceil", "round", "PI", "min", "max", "if",
-    ",", ";", "±", "<", "≤", "=", "≠", "≥", ">",
+    ",", "<", "≤", "=", "≠", "≥", ">",
 ];
 
 const FRACTIONS: usize = 4;
@@ -116,7 +119,14 @@ thread_local! {
  static POSITION: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
  static REPEAT: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
  static WALK: Cell<bool> = const { Cell::new(false) };
- static DRAG: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+ static DRAG: Cell<Option<Drag>> = const { Cell::new(None) };
+}
+
+#[derive(Clone, Copy)]
+struct Drag {
+    from: Point<Pixels>,
+    offset: Point<Pixels>,
+    live: bool,
 }
 
 /// The first digit accepted from the pad replaces any previous typing in a viewport value box.
@@ -213,7 +223,7 @@ pub(crate) fn bind<E: InteractiveElement>(el: E, input: &Entity<InputState>, kin
 
 pub(super) fn release() {
     REPEAT.take();
-    if DRAG.take().is_some() {
+    if DRAG.take().is_some_and(|d| d.live) {
         if let Some(pos) = POSITION.get() {
             crate::settings::write("numberPadPosition", &[pos.x.as_f32(), pos.y.as_f32()]);
         }
@@ -279,19 +289,31 @@ pub(super) fn editing_draft() -> bool {
     TARGET.with_borrow(|target| target.as_ref().is_some_and(|t| t.scratch.is_some()))
 }
 
-// Short landscape screens have space beside the digits for the six mode and unit keys.
-fn footprint(area: compact::Layout) -> (bool, f32, f32) {
-    let available = (area.h - area.safe.top - area.safe.bottom - 10.).max(96.);
-    let side = available < H && area.w - area.safe.left - area.safe.right >= H + 10.;
-    let (width, height) = if side { (H, W) } else { (W, H) };
-    (side, width, height.min(available))
+struct Footprint {
+    side: bool,
+    /// Where the pad may start, under the compact title bar when it still fits there.
+    top: f32,
+    w: f32,
+    h: f32,
+}
+
+fn footprint(area: compact::Layout) -> Footprint {
+    let free = (area.h - area.safe.top - area.safe.bottom - 10.).max(96.);
+    let wide = area.w - area.safe.left - area.safe.right >= SIDE.0 + 10.;
+    let bar = if area.on && !area.tight { compact::TARGET + 1. } else { 0. };
+    let (side, bar) = match free {
+        f if f - bar >= H => (false, bar),
+        f if wide && f - bar >= SIDE.1 => (true, bar),
+        f => (wide && f < H, 0.),
+    };
+    let (w, h) = if side { SIDE } else { (W, H) };
+    Footprint { side, top: area.safe.top + bar + 5., w, h: h.min(free) }
 }
 
 fn place(area: compact::Layout, at: Point<Pixels>, saved: Option<Point<Pixels>>) -> Point<Pixels> {
-    let (_, width, height) = footprint(area);
+    let Footprint { top, w: width, h: height, .. } = footprint(area);
     let left = area.safe.left + 5.;
     let right = (area.w - area.safe.right - width - 5.).max(left);
-    let top = area.safe.top + 5.;
     let bottom = (area.h - area.safe.bottom - height - 5.).max(top);
     let x = at.x.as_f32();
     let y = at.y.as_f32();
@@ -337,13 +359,20 @@ fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut Ap
                 dim.finish(key, &field, window, cx);
                 return;
             }
+            // Only the typed value is given up, the tool's own Cancel drops the operation.
+            if key == "✕" && target.scratch.is_some() {
+                close();
+                super::render_dock::value_field::cancel(cx);
+                window.refresh();
+                return;
+            }
             let action = match key {
                 "✓" => "enter",
                 "✕" => "escape",
                 "⇤" => "shift-tab",
                 _ => "tab",
             };
-            let typed = if target.scratch.is_some() && key != "✕" {
+            let typed = if target.scratch.is_some() {
                 let raw = field.read(cx).value().to_string();
                 let Ok(n) = inspector::parse_in(target.kind, &raw, target.bare) else { return };
                 Some((n / target.bare).to_string())
@@ -420,6 +449,19 @@ fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut Ap
                     )
                     .to_string()
                 }
+                "()" => {
+                    let left = &raw[..range.start];
+                    let open = left.matches('(').count() > left.matches(')').count();
+                    let ended =
+                        left.trim_end().ends_with(|c: char| c.is_alphanumeric() || matches!(c, ')' | '.' | ','));
+                    if range.is_empty() && open && ended {
+                        // A function brings its own closing bracket, step over it.
+                        range.end += usize::from(raw[range.end..].starts_with(')'));
+                        ")".into()
+                    } else {
+                        "(".into()
+                    }
+                }
                 "÷" => "/".into(),
                 "×" => "*".into(),
                 "−" => "-".into(),
@@ -427,7 +469,7 @@ fn apply(key: &str, target: &Target, step: f64, window: &mut Window, cx: &mut Ap
                 "≥" => ">=".into(),
                 "=" => "==".into(),
                 "≠" => "!=".into(),
-                name if FUNCTIONS[..13].contains(&name) && name != "PI" => {
+                name if FUNCTIONS[..15].contains(&name) && name != "PI" => {
                     inside = true;
                     format!("{name}()")
                 }
@@ -472,7 +514,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
     let saved = POSITION
         .get()
         .or_else(|| crate::settings::read::<[f32; 2]>("numberPadPosition").map(|[x, y]| point(px(x), px(y))));
-    let (side, pad_width, pad_height) = footprint(compact::now());
+    let Footprint { side, w: pad_width, h: pad_height, .. } = footprint(compact::now());
     let pos = place(compact::now(), at, saved);
     let mut display = raw.clone();
     if display.is_char_boundary(caret) {
@@ -480,17 +522,21 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
     }
     let drag = div()
         .id("number-pad-grip")
-        .w(px(KEY_SIZE))
-        .h(px(KEY_SIZE))
+        .debug_selector(|| "number-pad-grip".into())
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(INSET + S_1_5))
         .flex()
-        .items_center()
         .justify_center()
-        .text_color(t.text_mute)
-        .child(crate::ui::icon("move", FS_18, t.text_mute))
+        .pt(px(3.))
+        .cursor_grab()
+        .child(div().w(px(32.)).h(px(4.)).rounded(px(2.)).bg(t.text_mute.fade(0.5)))
         .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
-            DRAG.set(Some(ev.position - pos));
+            DRAG.set(Some(Drag { from: ev.position, offset: ev.position - pos, live: true }));
         });
     let run = TextRun {
         len: raw.len(),
@@ -518,6 +564,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
+            DRAG.set(Some(Drag { from: ev.position, offset: ev.position - pos, live: false }));
             let p = shaped.closest_index_for_x(ev.position.x - start + scroll);
             if PAGE.get() == FRACTIONS {
                 PAGE.set(0);
@@ -550,7 +597,6 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         let glyph = match s {
             "✕" => Some("close"),
             "✓" => Some("check"),
-            "⇤" => Some("caretLeft"),
             "↹" => Some("caretRight"),
             "…" => Some("more"),
             _ => None,
@@ -579,7 +625,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
             .gap(px(S_1_5))
             .when(selected || digit || operator || s == "✓", |d| d.font_weight(W_SEMIBOLD))
             .children(glyph.map(|g| crate::ui::icon(g, FS_18, ink)))
-            .when(glyph.is_none() || matches!(s, "✓" | "✕"), |d| d.child(div().truncate().child(label)))
+            .when(glyph.is_none() || s == "✓", |d| d.child(div().truncate().child(label)))
             .on_mouse_down(MouseButton::Left, move |_, w, cx| {
                 w.prevent_default();
                 cx.stop_propagation();
@@ -611,7 +657,8 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         crate::motion::hover_bg(("pad-hover", id), button, fill, if s == "✓" { fill } else { hot })
     };
     let line = || div().flex().flex_none().gap(px(GAP));
-    let header = line().child(drag).child(field).child(key("⌫", 37, "⌫".into(), KEY_SIZE));
+    let header =
+        line().child(key("✕", 38, String::new(), KEY_SIZE)).child(field).child(key("⌫", 37, "⌫".into(), KEY_SIZE));
     let shortcuts: &[&str] = match target.kind {
         Kind::Length => &["mm", "in", "…"],
         Kind::Angle => &["deg", "rad"],
@@ -637,7 +684,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         .h(px(pad_height))
         .px(px(S_2))
         // Preserve the last row of keys when the gesture bar takes a few extra pixels.
-        .py(px(S_2.min(((pad_height - span(if side { 6 } else { 7 })) - 2.) / 2.).max(0.)))
+        .py(px(S_2.min(((pad_height - span(if side { 5 } else { 6 })) - 2.) / 2.).max(0.)))
         .gap(px(GAP))
         .bg(t.float_bg_solid.mix(0.92, t.raised))
         .on_mouse_down(MouseButton::Left, |_, w, cx| {
@@ -652,6 +699,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
     }
     let mut body =
         div().id(("number-pad-body", PAGE.get())).flex().flex_col().gap(px(GAP)).flex_1().min_h_0().overflow_y_scroll();
+    let mut last = line();
     if PAGE.get() == FRACTIONS {
         let part = PART.get();
         let number = text(t, FS_18)
@@ -675,16 +723,10 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
             controls = controls.child(key("/custom", 43, format!("{}/…", part.numerator), span(2)));
         }
         body = body.child(controls);
-        for (row, group) in DENOMINATORS.chunks(3).enumerate() {
-            body = body.child(
-                line().children(
-                    group
-                        .iter()
-                        .enumerate()
-                        .map(|(i, &den)| key(&format!("/{den}"), 44 + row * 3 + i, part.value(den), span(2))),
-                ),
-            );
-        }
+        let width = (span(6) - 3. * GAP) / 4.;
+        let den = |i: usize| key(&format!("/{}", DENOMINATORS[i]), 44 + i, part.value(DENOMINATORS[i]), width);
+        body = body.child(line().children((0..4).map(den))).child(line().children((4..8).map(den)));
+        last = last.child(den(8));
     } else if PAGE.get() == 3 {
         for (row, group) in LENGTHS.chunks(3).enumerate() {
             body = body.child(
@@ -715,18 +757,20 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
         if PAGE.get() == 0 && crate::i18n::decimal_mark() == ',' {
             keys[19] = ",";
         }
+        if PAGE.get() == 1 && crate::i18n::decimal_mark() == ',' {
+            keys[15] = ";";
+        }
         for (r, chunk) in keys.chunks(6).enumerate() {
-            body = body.child(
-                line().children(chunk.iter().enumerate().map(|(c, k)| key(k, 6 + r * 6 + c, k.to_string(), 44.))),
-            );
+            let row = chunk.iter().enumerate().map(|(c, k)| key(k, 6 + r * 6 + c, k.to_string(), KEY_SIZE));
+            if r < 3 {
+                body = body.child(line().children(row));
+            } else {
+                last = last.children(row);
+            }
         }
     }
-    main = main.child(body).child(line().child(key("✕", 38, crate::i18n::t("common.cancel"), span(3))).child(key(
-        "✓",
-        39,
-        crate::i18n::t("common.ok"),
-        span(3),
-    )));
+    let ok = key("✓", 39, crate::i18n::t("common.ok"), span(2));
+    main = main.child(body).child(last.child(div().ml_auto().child(ok)));
     // A scratch value is only copied to the tool on confirmation. Block presses behind
     // the pad so tapping the model cannot commit the previous value.
     let layer = div()
@@ -738,7 +782,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
                 cx.stop_propagation();
             })
         })
-        .child(pad.child(main))
+        .child(pad.child(main).child(drag))
         .child(
             canvas(
                 |_, _, _| (),
@@ -757,13 +801,16 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
 }
 
 pub(super) fn moved(ev: &MouseMoveEvent, w: &mut Window) {
-    if let Some(offset) = DRAG.get() {
-        if ev.pressed_button == Some(MouseButton::Left) {
-            POSITION.set(Some(ev.position - offset));
-            w.refresh();
-        } else {
-            DRAG.set(None);
-        }
+    let Some(mut drag) = DRAG.get() else { return };
+    if ev.pressed_button != Some(MouseButton::Left) {
+        DRAG.set(None);
+        return;
+    }
+    drag.live |= (ev.position - drag.from).magnitude() > f64::from(SLOP);
+    DRAG.set(Some(drag));
+    if drag.live {
+        POSITION.set(Some(ev.position - drag.offset));
+        w.refresh();
     }
 }
 

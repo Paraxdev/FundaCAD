@@ -206,7 +206,7 @@ pub fn field(t: &Theme, z: f32, id: &str, shown: String, (w, h): (f32, f32), cx:
     let l = look(t, false, typing.is_some());
     let wash = match typing {
         Some(_) => Wash::default(),
-        None => Wash { edge: Some(look(t, true, false).edge), ..Wash::default() },
+        None => Wash::bg(look(t, true, false).bg),
     };
     let el = hover_wash(
         SharedString::from(format!("{id}-wash")),

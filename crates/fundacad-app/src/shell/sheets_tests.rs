@@ -414,7 +414,9 @@ fn the_pad_edits_the_extrude_field_without_the_system_keyboard() {
     assert!(gpui::virtual_keyboard_held());
     let ok = cx.debug_bounds("pad-key-39").unwrap();
     let cancel = cx.debug_bounds("pad-key-38").unwrap();
-    assert!(cancel.right() < ok.left() && ok.size.height >= px(44.));
+    assert!(cancel.bottom() < ok.top() && cancel.right() < ok.left() && ok.size.height >= px(44.));
+    let bar = cx.debug_bounds("bar-undo").unwrap();
+    assert!(card.top() >= bar.bottom(), "{card:?} covers the title bar {bar:?}");
     for page in ["pad-key-1", "pad-key-2", "pad-key-5", "pad-key-0"] {
         press(cx, page);
         assert_eq!(cx.debug_bounds("pad-key-39"), Some(ok));
@@ -432,7 +434,7 @@ fn the_pad_edits_the_extrude_field_without_the_system_keyboard() {
 }
 
 #[test]
-fn the_short_phone_pad_keeps_zero_and_decimal_above_its_actions() {
+fn the_short_phone_pad_keeps_zero_and_decimal_clear_of_its_actions() {
     let mut app = TestAppContext::single();
     let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
     let size = (568., 320.);
@@ -444,10 +446,12 @@ fn the_short_phone_pad_keeps_zero_and_decimal_above_its_actions() {
     assert!(inside(card, size, bars(size)));
     assert!(cx.debug_bounds("act-ok").is_none());
     assert!(cx.debug_bounds("act-cancel").is_none());
-    let cancel = cx.debug_bounds("pad-key-38").unwrap();
-    for key in ["pad-key-24", "pad-key-25"] {
-        let digit = cx.debug_bounds(key).unwrap();
-        assert!(digit.bottom() <= cancel.top() && digit.size.height >= px(TARGET), "{digit:?} {cancel:?}");
+    let ok = cx.debug_bounds("pad-key-39").unwrap();
+    assert!(inside(ok, size, bars(size)) && ok.bottom() <= card.bottom() && ok.right() <= card.right());
+    for key in ["pad-key-38", "pad-key-24", "pad-key-25", "pad-key-27"] {
+        let b = cx.debug_bounds(key).unwrap();
+        assert!(b.top() >= card.top() && b.bottom() <= card.bottom() && b.size.height >= px(TARGET), "{key} {b:?}");
+        assert!(!b.intersects(&ok), "{key} {b:?} {ok:?}");
     }
     for key in ["pad-key-17", "pad-key-24", "pad-key-25", "pad-key-20", "pad-key-39"] {
         press(cx, key);
@@ -480,6 +484,13 @@ fn the_draft_pad_blocks_the_old_tool_confirmation_until_cancel() {
     assert!(cx.read(|cx| v.read(cx).running().is_some()));
     press(cx, "pad-key-38");
     assert!(!numpad::editing_draft() && !gpui::virtual_keyboard_held());
+    assert!(cx.read(|cx| v.read(cx).running().is_some()), "Cancel on the pad ended the tool");
+    cx.update(|w, cx| numpad::keyed("2", "mm", point(px(100.), px(320.)), w, cx));
+    settle(cx);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!numpad::editing_draft());
+    assert!(cx.read(|cx| v.read(cx).running().is_some()), "Escape on the pad ended the tool");
     cx.update(|_, cx| numpad::set_mode(0, cx));
 }
 
