@@ -142,8 +142,40 @@ impl Shell {
                 popup = popup.chip_icon(name);
             }
         }
+        if !crate::ui::compact::on() && self.beside_popup(cx).is_some() {
+            let on = crate::shell::tool_float::shown();
+            popup = popup
+                .chip(i18n::t("tool.settings"), on, |window, _| {
+                    crate::shell::tool_float::toggle_shown();
+                    window.refresh();
+                })
+                .chip_icon("settings");
+        }
         let problem = keys.iter().find_map(|k| self.inspector_problem(k));
         Some((popup.problem(problem.map(SharedString::from)), keys))
+    }
+
+    pub(in crate::shell) fn runs_a_popup(&self, cx: &App) -> bool {
+        let v = self.viewport.read(cx);
+        let f = v.running().zip(v.doc()).and_then(|(r, d)| crate::tools::feature(d, &r.feature));
+        f.and_then(popup_type).is_some()
+    }
+
+    /// The rows of the running tool that its value popup leaves out, for the settings card. None without one to change,
+    /// while the tool waits for its first pick, and for a tool without a popup.
+    pub(in crate::shell) fn beside_popup(&self, cx: &App) -> Option<Vec<Row>> {
+        let v = self.viewport.read(cx);
+        let (run, doc) = (v.running()?, v.doc()?);
+        let ty = popup_type(crate::tools::feature(doc, &run.feature)?)?;
+        if run.missing(doc).is_some() && run.arm != Some(crate::tools::build::UP_TO) {
+            return None;
+        }
+        let blend = v.blend_members();
+        let mut rows = self.source.as_ref().map(|d| self.tool_rows(d, &run.feature, cx)).unwrap_or_default();
+        // A blend's card lists its edges one by one.
+        rows.retain(|r| spec::beside(ty, r) && !(blend.is_some() && matches!(r, Row::Target { .. })));
+        let edges = blend.is_some_and(|m| !m.resolved.is_empty());
+        (edges || spec::changes(&rows)).then_some(rows)
     }
 
     fn popup_chip(&mut self, chip: ChipSpec, cx: &mut Context<Self>) {
@@ -600,10 +632,18 @@ impl Shell {
         keep
     }
 
-    /// Gives the keys back once a form's row took its value, so the next Enter keeps the step.
+    /// Gives the keys back once a form's or the settings card's row took its value, so the next Enter keeps the step.
     pub(in crate::shell) fn form_entered(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.runs_a_form(cx) && self.inspector_problem(key).is_none() {
+        if self.inspector_problem(key).is_some() {
+            return;
+        }
+        if self.runs_a_form(cx) {
             window.focus(&self.focus, cx);
+        } else if let Some((popup, keys)) = self.popup_parts(cx) {
+            // From the settings card back to the value, whose Enter keeps the step.
+            if !keys.iter().any(|k| k == key) {
+                popup.focus_first(window, cx);
+            }
         }
     }
 }

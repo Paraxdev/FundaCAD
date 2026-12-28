@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::Shell;
+use super::{tool_float, Shell};
 use crate::commands::{register, Group};
 use crate::i18n::{self, tr, Label};
 use crate::inspector as model;
@@ -469,17 +469,18 @@ impl Shell {
             return Some(self.mechanism_panel(t, m, cx));
         }
         if let Some(m) = v.blend_members() {
-            return (!m.resolved.is_empty()).then(|| self.blend_panel(t, m, cx));
+            let rows = self.beside_popup(cx).filter(|_| tool_float::shown() && !m.resolved.is_empty())?;
+            return Some(self.blend_panel(t, m, &rows, window, cx));
         }
         let s = v.running()?;
-        // FundaCAD 1 runs these as a gesture with the value popup at the model, no docked card.
-        if v.doc().and_then(|d| tools::feature(d, &s.feature)).and_then(super::value_popup::popup_type).is_some() {
-            return None;
-        }
+        let popup = self.runs_a_popup(cx);
+        let beside = if popup { Some(self.beside_popup(cx).filter(|_| tool_float::shown())?) } else { None };
+        let folded = tool_float::folded();
         let (title, feature, arm) = (s.title.clone(), s.feature.clone(), s.arm);
         let missing = v.doc().and_then(|d| s.missing(d));
         let (listed, has) = (v.target_rows(), v.holds_targets());
-        let rows = self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
+        let all = || self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
+        let rows = beside.unwrap_or_else(all);
         let centre = rows.iter().position(super::hole_offset::ends);
         let mut rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
         let button = |label: &'static str, glyph: Option<&'static str>, primary: bool| {
@@ -519,7 +520,7 @@ impl Shell {
             .justify_between()
             .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(title.clone()))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("mirror.escCancel")));
-        let picking = arm.as_ref().map(|a| {
+        let picking = arm.as_ref().filter(|_| !popup || listed.is_some()).map(|a| {
             // The pick's line is in the prompt pill, the card keeps what acts on the picks.
             let key = SharedString::from(format!("tool-prompt:{}", prompt(a)));
             let head = div().flex().items_center().justify_end().gap(px(S_2)).child(
@@ -533,7 +534,7 @@ impl Shell {
                 ),
             );
             // Note: capped and scrolled on its own, a face set on an imported mesh runs to dozens.
-            let list = listed.map(|rows| {
+            let list = listed.filter(|_| !folded).map(|rows| {
                 div().id("tool-pick-scroll").max_h(px(160.)).overflow_y_scroll().child(self.target_list(t, rows, cx))
             });
             prompt_in(key, div().flex().flex_col().gap(px(S_2)).child(head).children(list))
@@ -556,7 +557,7 @@ impl Shell {
         // Keep the title and confirmation buttons in reach while long lists scroll.
         let cap = (window.viewport_size().height * 0.46).min(px(360.));
         // The padding keeps the target rows' outset borders inside the scroll clip, the margin cancels it.
-        let rows = (!rows.is_empty()).then(|| {
+        let rows = (!rows.is_empty() && !folded).then(|| {
             div()
                 .id("tool-rows")
                 .flex()
@@ -582,7 +583,8 @@ impl Shell {
             .child(self.tool_header(t, head))
             .children(picking)
             .children(rows)
-            .when(!compact, |d| d.child(foot));
+            // With a value popup up its tick and cross end the tool.
+            .when(!compact && !popup, |d| d.child(foot));
         Some(pop_in(SharedString::from(format!("tool-card-in:{title}")), card).into_any_element())
     }
 }

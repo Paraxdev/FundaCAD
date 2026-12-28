@@ -113,9 +113,7 @@ impl Shell {
             .gap(px(S_2))
             .occlude()
             .child(self.tool_header(t, head))
-            .children(ground)
-            .children(list)
-            .children(choices)
+            .when(!super::tool_float::folded(), |d| d.children(ground).children(list).children(choices))
             .when(!crate::ui::compact::on(), |d| d.child(div().flex().justify_end().child(cancel)));
         pop_in("mechanism-card-in", card).into_any_element()
     }

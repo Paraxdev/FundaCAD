@@ -218,6 +218,14 @@ impl Viewport {
     }
 
     fn popup_anchor(&self) -> Option<(Point<Pixels>, [f32; 2])> {
+        self.popup_root().or_else(|| {
+            let f = tools::feature(self.doc()?, &self.running()?.feature)?;
+            Some((self.to_screen(body_centre(f, &self.shown_bodies())?)?, [CURSOR, CURSOR]))
+        })
+    }
+
+    /// The window point of what the running tool drags or measures from, and how far off it the popup starts.
+    pub(super) fn popup_root(&self) -> Option<(Point<Pixels>, [f32; 2])> {
         let run = self.running()?;
         let f = tools::feature(self.doc()?, &run.feature)?;
         // dimInput.ts position: the blend's popup stands by its handle's root.
@@ -233,8 +241,7 @@ impl Viewport {
         if let Some(j) = self.joint_frame() {
             return Some((self.to_screen(j.at.as_vec3())?, [72. + CURSOR, CURSOR]));
         }
-        let shown = self.shown_bodies();
-        let (at, offset) = model_point(f, &shown).or_else(|| body_centre(f, &shown).map(|c| (c, [CURSOR, CURSOR])))?;
+        let (at, offset) = model_point(f, &self.shown_bodies())?;
         Some((self.to_screen(at)?, offset))
     }
 }

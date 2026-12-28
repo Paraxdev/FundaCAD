@@ -1,6 +1,7 @@
 use serde_json::json;
 
-use super::{chip_face, chip_press, pick_prompt, spec, value_prompt, ChipSpec};
+use super::{beside, changes, chip_face, chip_press, pick_prompt, spec, value_prompt, ChipSpec};
+use crate::inspector::Row;
 use crate::selection::PickKind;
 use crate::tools::Target;
 
@@ -67,4 +68,33 @@ fn a_ribs_switches_walk_its_sides_and_flip_it() {
         f[key] = v;
         assert_eq!(chip_face(ChipSpec::Flip, &f).1, on);
     }
+}
+
+#[test]
+fn the_settings_card_shows_what_the_popup_leaves_out() {
+    let left = |f: serde_json::Value| {
+        let ty = f["type"].as_str().unwrap().to_string();
+        let mut doc = crate::files::new_document();
+        doc.insert("features".into(), json!([f]));
+        let mut rows = crate::inspector::rows(&doc, "f1", &[]);
+        rows.retain(|r| beside(&ty, r));
+        rows
+    };
+    let has = |rows: &[Row], field: &str| {
+        rows.iter().any(|r| match r {
+            Row::Number(n) => n.field == field,
+            Row::Toggle { field: f, .. } | Row::Text { field: f, .. } => *f == field,
+            Row::Choice(c) => c.field == field,
+            _ => false,
+        })
+    };
+    let extrude = left(json!({"id": "f1", "type": "extrude", "distance": 5.0, "operation": "new"}));
+    assert!(has(&extrude, "operation") && changes(&extrude), "{extrude:?}");
+    assert!(!has(&extrude, "distance") && !has(&extrude, "taper") && !has(&extrude, "symmetric"), "{extrude:?}");
+    let fillet = left(json!({"id": "f1", "type": "fillet", "radius": 2.0}));
+    assert!(has(&fillet, "sizeType") && has(&fillet, "tangentEdges"), "{fillet:?}");
+    assert!(!has(&fillet, "radius") && !has(&fillet, "continuity") && !has(&fillet, "profile"), "{fillet:?}");
+    let rib = left(json!({"id": "f1", "type": "rib", "thickness": 2.0}));
+    assert!(!has(&rib, "flip") && !has(&rib, "thickness"), "{rib:?}");
+    assert!(!changes(&[Row::Readout("12 mm".into()), Row::Repeats { names: "Box".into() }]));
 }

@@ -56,6 +56,8 @@ pub(super) struct RailState {
     fly: Spot,
     /// The nested family whose second column is up.
     sub: Option<SharedString>,
+    /// The height of the tile last pressed for a tool, and when.
+    pressed_at: Cell<Option<(Pixels, Instant)>>,
     /// None until the first interaction with the new document.
     over: Option<bool>,
     /// A notice or a panel needs the space beside the phone's icons.
@@ -66,6 +68,19 @@ pub(super) struct RailState {
 impl RailState {
     pub(super) fn right_edge(&self) -> Option<Pixels> {
         self.rail.get().map(|b| b.right())
+    }
+
+    /// The height of the tile whose press just started a tool, None for one started by key.
+    pub(super) fn take_pressed(&self) -> Option<Pixels> {
+        self.pressed_at.take().filter(|(_, at)| at.elapsed().as_secs() < 2).map(|(y, _)| y)
+    }
+
+    /// A tool in a flyout starts at the tile the flyout hangs off, one picked by a hold at its family's.
+    fn note_pressed(&self, action: &str, group: Option<&str>) {
+        let tiles = self.tiles.borrow();
+        let ids = [Some(action), group, self.anchor.as_deref().filter(|_| self.open.is_some())];
+        let tile = ids.into_iter().flatten().find_map(|id| tiles.iter().find(|(k, _)| k == id));
+        self.pressed_at.set(tile.map(|(_, b)| (b.top(), Instant::now())));
     }
 
     fn unhover(&mut self) {
@@ -251,6 +266,13 @@ impl Shell {
     }
 
     fn rail_act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        if let Act::Run(a) = &act {
+            self.rail.note_pressed(a, None);
+        }
+        self.run_act(act, window, cx);
+    }
+
+    fn run_act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         self.close_flyout(cx);
         match act {
             Act::Run(a) if a == "sketch-on-face" => self.viewport.update(cx, |v, cx| v.sketch_on_selection(cx)),
@@ -322,13 +344,15 @@ impl Shell {
                     .and_then(|f| model::face_of(f, chosen, |a| !self.muted(a)))
                     .map(|f| f.action.clone());
                 if let Some(face) = face {
-                    self.rail_act(Act::Run(face), window, cx);
+                    self.rail.note_pressed(&face, Some(&id));
+                    self.run_act(Act::Run(face), window, cx);
                 }
             }
             Effect::Pick { action, .. } if self.muted(&action) => self.close_flyout(cx),
             Effect::Pick { group, action } => {
+                self.rail.note_pressed(&action, Some(&group));
                 self.rail.chosen.insert(group, action.clone());
-                self.rail_act(Act::Run(action), window, cx);
+                self.run_act(Act::Run(action), window, cx);
             }
         }
     }

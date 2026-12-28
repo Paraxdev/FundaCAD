@@ -180,7 +180,7 @@ fn typing(cx: &mut VisualTestContext) -> bool {
 
 #[test]
 fn f6_leaves_a_value_box_from_the_model_it_floats_over_and_keeps_what_was_typed() {
-    for (key, to) in [("f6", Region::History), ("shift-f6", Region::Items)] {
+    for (key, to) in [("f6", Region::Panel(Panel::Tool)), ("shift-f6", Region::Items)] {
         let mut app = TestAppContext::single();
         let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
         assert_eq!(at(cx), Some(Region::Model), "the box counts as the model");

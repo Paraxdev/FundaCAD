@@ -1,6 +1,7 @@
 //! The compact shell: the view keeps the window, and one card at a time stands over it as a sheet, at the right of a
-//! window held sideways and at the bottom of an upright one. A bar switches between them, and the running tool's
-//! buttons stay at the bottom corner under the thumb.
+//! window held sideways and at the bottom of an upright one. A tool's sheet that would hide what was picked goes to
+//! the nearest free side. A bar switches between them, and the running tool's buttons stay at the bottom corner under
+//! the thumb.
 
 #[cfg(test)]
 #[path = "sheets_tests.rs"]
@@ -13,6 +14,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::regions::Panel;
+use super::tool_float::{save_place, saved_place};
+use super::tool_place::{choose, Ask};
 use super::value_popup::room::{self, Side};
 use super::{view_cube, Shell};
 use crate::i18n::t as t_;
@@ -23,6 +26,8 @@ use crate::ui::{float_group, icon, icon_button, text, Button, Control as _};
 use crate::viewport::studio::Workspace;
 
 const GAP: f32 = S_2;
+/// The least height a tool's sheet is still of use at, its handle and two rows.
+const STRIP: f32 = 3. * TARGET;
 const RAIL_W: f32 = crate::theme::RAIL_TILE;
 /// The bar under an upright view, and the title bar with its hairline.
 const BAR: f32 = TARGET + 1.;
@@ -53,8 +58,14 @@ struct ToolPosition {
     bounds: Cell<Option<Bounds<Pixels>>>,
     portrait: Cell<Option<Point<Pixels>>>,
     landscape: Cell<Option<Point<Pixels>>>,
+    /// Where it went by itself to leave the picked geometry in sight.
+    auto: Cell<Option<Point<Pixels>>>,
+    loaded: Cell<bool>,
     grab: Cell<Option<Point<Pixels>>>,
 }
+
+const UPRIGHT_PLACE: &str = "tool.sheetPlace.portrait";
+const SIDEWAYS_PLACE: &str = "tool.sheetPlace.landscape";
 
 impl ToolPosition {
     fn preferred(&self) -> &Cell<Option<Point<Pixels>>> {
@@ -63,6 +74,65 @@ impl ToolPosition {
         } else {
             &self.landscape
         }
+    }
+
+    fn load(&self) {
+        if !self.loaded.replace(true) {
+            self.portrait.set(saved_place(UPRIGHT_PLACE));
+            self.landscape.set(saved_place(SIDEWAYS_PLACE));
+        }
+    }
+
+    fn save(&self) {
+        save_place(if compact::now().upright { UPRIGHT_PLACE } else { SIDEWAYS_PLACE }, self.placed());
+    }
+
+    fn let_go(&self) {
+        if self.grab.take().is_some() && self.preferred().get().is_some() {
+            self.save();
+        }
+    }
+
+    /// An upright sheet as wide as the window has only the strips over and under `focus`, so it takes one and scrolls.
+    /// The inner point is None at the usual place.
+    fn strip(&self, focus: &[Bounds<Pixels>]) -> Option<(Option<Point<Pixels>>, f32)> {
+        let now = compact::now();
+        let (w, width) = (compact::card_w(0.), now.w - now.safe.left - now.safe.right);
+        if !now.upright || w + 2. * GAP < width - GAP {
+            return None;
+        }
+        let bottom = stage_h() - actions_h();
+        let high = clamp_sheet(Point::default(), 0., w, width, bottom, true, now.tight);
+        let y = |y: Pixels| y.as_f32() - now.safe.top - title_h();
+        let first = focus.iter().map(|b| y(b.top())).reduce(f32::min)?;
+        let last = focus.iter().map(|b| y(b.bottom())).reduce(f32::max)?;
+        let (over, under) = (first - GAP - high.y.as_f32(), bottom - GAP - last - GAP);
+        if under >= STRIP && (self.auto.get() != Some(high) || over < STRIP) {
+            self.auto.set(None);
+            return Some((None, under));
+        }
+        (over >= STRIP).then(|| {
+            self.auto.set(Some(high));
+            (Some(high), over)
+        })
+    }
+
+    /// A spot that leaves `focus` in sight, None while the usual one does. `focus` is in window space.
+    fn dodge(&self, focus: &[Bounds<Pixels>]) -> Option<Point<Pixels>> {
+        let now = compact::now();
+        let panel = size(px(compact::card_w(0.)), self.bounds.get()?.size.height.min(px(stand_h().max(0.))));
+        let (width, height) = (now.w - now.safe.left - now.safe.right, stage_h() - actions_h());
+        let hold = |x: f32, y: f32| {
+            let h = panel.height.as_f32();
+            clamp_sheet(point(px(x), px(y)), h, panel.width.as_f32(), width, height, now.upright, now.tight)
+        };
+        let stage = point(px(now.safe.left), px(now.safe.top + title_h()));
+        let avoid: Vec<_> = focus.iter().map(|b| (Bounds::new(b.origin - stage, b.size), 1.)).collect();
+        let home = hold(width, if now.upright { height } else { 0. });
+        let to = hold(width, height) + point(panel.width, panel.height);
+        let at = choose(&Ask { panel, from: hold(0., 0.), to, home, avoid: &avoid, now: self.auto.get() });
+        self.auto.set(Some(at));
+        (at != home).then_some(at)
     }
 
     fn placed(&self) -> Option<Point<Pixels>> {
@@ -112,7 +182,7 @@ fn handle(t: &Theme, position: Rc<ToolPosition>) -> Div {
                 match e.phase {
                     // Android asks before sending a left drag. A swipe elsewhere belongs to the scroll view.
                     TouchPhase::Started if hit.is_hovered_at(e.start_position, window) => window.prevent_default(),
-                    TouchPhase::Cancelled | TouchPhase::Ended => touch.grab.set(None),
+                    TouchPhase::Cancelled | TouchPhase::Ended => touch.let_go(),
                     _ => {}
                 }
             });
@@ -127,17 +197,17 @@ fn handle(t: &Theme, position: Rc<ToolPosition>) -> Div {
                     window.refresh();
                     cx.stop_propagation();
                 } else {
-                    moved.grab.set(None);
+                    moved.let_go();
                 }
             });
             let up = position.clone();
             window.on_mouse_event(move |e: &MouseUpEvent, phase, _, _| {
                 if phase == DispatchPhase::Capture && e.button == MouseButton::Left {
-                    up.grab.set(None);
+                    up.let_go();
                 }
             });
             let exit = position.clone();
-            window.on_mouse_event(move |_: &MouseExitEvent, _, _, _| exit.grab.set(None));
+            window.on_mouse_event(move |_: &MouseExitEvent, _, _, _| exit.let_go());
         },
     )
     .absolute()
@@ -161,6 +231,8 @@ fn handle(t: &Theme, position: Rc<ToolPosition>) -> Div {
             if e.click_count >= 2 {
                 grip.preferred().set(None);
                 grip.grab.set(None);
+                grip.auto.set(None);
+                grip.save();
                 window.refresh();
             } else if let Some(bounds) = grip.bounds.get() {
                 grip.grab.set(Some(e.position - bounds.origin));
@@ -272,6 +344,8 @@ pub(super) struct Parts {
     pub sheet: Option<Vec<AnyElement>>,
     pub column: Div,
     pub cube: AnyElement,
+    /// What the running tool works on, in window space.
+    pub focus: Vec<Bounds<Pixels>>,
 }
 
 type Act = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -313,8 +387,10 @@ impl Shell {
         }
         s.rendering = rendering;
         if s.open != Some(Sheet::Tool) || came_changed {
-            s.position.grab.set(None);
+            s.position.let_go();
+            s.position.auto.set(None);
         }
+        s.position.load();
         SHEET.set(s.open.is_some());
     }
 
@@ -355,9 +431,17 @@ impl Shell {
         let tool = open && self.sheet() == Some(Sheet::Tool);
         let motion = self.view_ctl.sheets.position.clone();
         let movable = tool && stand_h() >= 2. * TARGET + GAP;
-        let at = movable.then(|| motion.placed()).flatten();
+        let (at, cap) = match movable.then(|| motion.placed()) {
+            None => (None, None),
+            Some(Some(p)) => (Some(p), None),
+            Some(None) => match motion.strip(&parts.focus) {
+                Some((at, h)) => (at, Some(h)),
+                None => (motion.dodge(&parts.focus), None),
+            },
+        };
+        let cap = cap.unwrap_or(f32::MAX).min(stand_h()).max(0.);
         if !movable {
-            motion.grab.set(None);
+            motion.let_go();
         }
         MOVED.set(at);
         let above = match at {
@@ -412,6 +496,7 @@ impl Shell {
             room::set_rail_left(now.w - now.safe.right);
         }
         if let Some(cards) = parts.sheet {
+            let (viewport, focus) = (self.viewport.clone(), parts.focus);
             let sheet = div()
                 .id("sheet")
                 .debug_selector(|| "sheet".into())
@@ -432,7 +517,7 @@ impl Shell {
                             .overflow_y_scroll()
                             .children(cards);
                         return d
-                            .max_h(px(stand_h().max(0.)))
+                            .max_h(px(cap))
                             .map(|d| match at {
                                 Some(p) => d.left(p.x).top(p.y),
                                 None if now.upright => d.right(px(GAP)).bottom(px(base)),
@@ -448,13 +533,16 @@ impl Shell {
                 })
                 .child(
                     canvas(
-                        move |b, window, _| {
+                        move |b, window, cx| {
                             let now = compact::now();
+                            if tool && viewport.read(cx).tool_focus() != focus {
+                                window.refresh();
+                            }
                             if tool {
                                 let stage = point(px(now.safe.left), px(now.safe.top + title_h()));
                                 let bounds = Bounds::new(b.origin - stage, b.size);
                                 if motion.bounds.replace(Some(bounds)) != Some(bounds)
-                                    && at != motion.placed()
+                                    && (motion.preferred().get().is_none() || at != motion.placed())
                                     && movable
                                 {
                                     window.refresh();

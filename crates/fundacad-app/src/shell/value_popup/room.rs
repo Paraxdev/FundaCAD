@@ -22,6 +22,7 @@ thread_local! {
     static SIZE: Cell<(f32, f32)> = const { Cell::new((0., 0.)) };
     /// The width the popup takes on one row, kept from the last frame it laid out uncapped.
     static NATURAL: Cell<f32> = const { Cell::new(0.) };
+    static POPUP: Cell<Option<Bounds<Pixels>>> = const { Cell::new(None) };
     static BOXES: RefCell<Vec<(&'static str, Side, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -60,6 +61,23 @@ pub fn set_box(key: &'static str, side: Side, b: Option<Bounds<Pixels>>) -> bool
 /// The floating boxes on `side`, as FundaCAD 1's SketchDimLayer read its cards.
 pub fn boxes(side: Side) -> Vec<Bounds<Pixels>> {
     BOXES.with_borrow(|boxes| boxes.iter().filter(|(_, s, _)| *s == side).map(|(_, _, b)| *b).collect())
+}
+
+/// Records where the popup stands, None once it is gone. True when it moved under a tool's settings card.
+pub fn set_popup(b: Option<Bounds<Pixels>>) -> bool {
+    POPUP.replace(b) != b && BOXES.with_borrow(|boxes| boxes.iter().any(|(k, _, _)| *k == "tool-float"))
+}
+
+/// The popup and the boxes over the view that a tool's settings card keeps off.
+pub fn cards() -> Vec<Bounds<Pixels>> {
+    let over = BOXES.with_borrow(|boxes| {
+        boxes.iter().filter(|(k, _, _)| ["cube", "card", "foot"].contains(k)).map(|(_, _, b)| *b).collect::<Vec<_>>()
+    });
+    over.into_iter().chain(POPUP.get()).collect()
+}
+
+pub fn rail_left() -> Option<f32> {
+    RAIL_LEFT.get()
 }
 
 /// A cover over its parent that records it as the floating box `key` each frame.
@@ -247,9 +265,13 @@ pub fn fit(at: Point<Pixels>, beside: Option<(f32, f32, f32)>, margin: f32) -> (
 fn over(s: Spot, (w, h): (f32, f32), bottom: f32, below: &[Bounds<Pixels>], margin: f32) -> f32 {
     let mut below: Vec<_> = below.iter().filter(|b| s.x < b.right().as_f32() && s.x + w > b.left().as_f32()).collect();
     below.sort_by(|a, b| b.top().as_f32().total_cmp(&a.top().as_f32()));
-    below.iter().fold(s.y.min(bottom - h), |y, b| match y + h > b.top().as_f32() - margin {
-        true => b.top().as_f32() - margin - h,
-        false => y,
+    below.iter().fold(s.y.min(bottom - h), |y, b| {
+        let (above, under) = (b.top().as_f32() - margin - h, b.bottom().as_f32() + margin);
+        match y > above && y < under {
+            true if above < 0. => under.min(bottom - h),
+            true => above,
+            false => y,
+        }
     })
 }
 

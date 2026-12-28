@@ -1,11 +1,13 @@
 //! FundaCAD 1's FilletMembers.vue, docked in place of the tool card while Fillet / Chamfer runs: the treatment and its
-//! edge count, an "Edge 1" row per saved edge with its remove button, and Add edge. Hidden with no edges, as FC1's.
+//! edge count, an "Edge 1" row per saved edge with its remove button, Add edge, and the options the value popup leaves
+//! out. Hidden with no edges, as FC1's.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::Shell;
 use crate::i18n::{self, tr};
+use crate::inspector::Row;
 use crate::motion::{hover_bg, hover_wash, Wash};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, R_LG, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, icon, text};
@@ -59,7 +61,17 @@ pub(super) fn install(cx: &mut Context<Shell>) {
 }
 
 impl Shell {
-    pub(super) fn blend_panel(&self, t: &Theme, m: Members, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn blend_panel(
+        &self,
+        t: &Theme,
+        m: Members,
+        options: &[Row],
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let folded = super::tool_float::folded();
+        let id = self.tool_feature(cx).unwrap_or_default();
+        let options: Vec<AnyElement> = options.iter().map(|r| self.row(t, &id, r, window, cx)).collect();
         let resolved = m.resolved.iter().filter(|r| **r).count();
         let unresolved = m.resolved.len() - resolved;
         let title = i18n::t(if m.kind == "chamfer" { "tool.chamfer" } else { "tool.fillet" });
@@ -154,6 +166,8 @@ impl Shell {
                 }),
             );
         let add = hover_bg("blend-add-bg", add, t.raised, crate::motion::layer(t.hover_wash, t.raised));
+        let options = (!options.is_empty())
+            .then(|| div().flex().flex_col().gap(px(S_2)).px(px(S_3)).pt(px(S_1)).pb(px(S_3)).children(options));
         let card = chip(t)
             .id("blend-card")
             .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
@@ -162,8 +176,9 @@ impl Shell {
             .flex_col()
             .occlude()
             .child(self.tool_header(t, head))
-            .child(list)
-            .child(div().px(px(S_2)).pt(px(6.)).pb(px(S_2)).child(add));
+            .when(!folded, |d| {
+                d.child(list).child(div().px(px(S_2)).pt(px(6.)).pb(px(S_2)).child(add)).children(options)
+            });
         crate::motion::pop_in("blend-card-in", card).into_any_element()
     }
 }

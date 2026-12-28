@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::blend;
 use crate::i18n::{self, tr};
+use crate::inspector::Row;
 use crate::selection::PickKind;
 use crate::tools::Target;
 
@@ -162,6 +163,32 @@ pub fn more_chips(ty: &str) -> &'static [ChipSpec] {
         "textOnFace" => &[ChipSpec::Align, ChipSpec::Style],
         _ => &[],
     }
+}
+
+/// Whether the settings card shows a row of a tool whose value popup is up. What the popup sets already is left out.
+pub fn beside(ty: &str, row: &Row) -> bool {
+    let Some((fields, chip)) = spec(ty) else { return true };
+    let valued = |field: &str| fields.iter().any(|f| f.field == field);
+    let chipped = |field: &str| {
+        chip.iter().chain(more_chips(ty)).any(|c| match c {
+            ChipSpec::Profile => field == "profile",
+            ChipSpec::Continuity => field == "continuity",
+            c => chip_press(*c, &json!({ "type": ty })).is_some_and(|(set, _)| set == field),
+        })
+    };
+    match row {
+        Row::Number(n) => !valued(&n.field) && !chipped(&n.field),
+        Row::Text { field, .. } => !valued(field),
+        Row::Toggle { field, .. } => !chipped(field),
+        // A chip walks more than two choices one press at a time, the card shows them all.
+        Row::Choice(c) => c.options.len() > 2 && c.field != "continuity" || !chipped(c.field),
+        _ => true,
+    }
+}
+
+/// Whether any of the rows can be changed. Notes and names alone do not make a card.
+pub fn changes(rows: &[Row]) -> bool {
+    rows.iter().any(|r| !matches!(r, Row::Readout(_) | Row::Note { .. } | Row::Repeats { .. }))
 }
 
 fn ty(f: &Value) -> &str {

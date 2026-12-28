@@ -249,6 +249,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         pictures_from: _,
         carry,
         carry_on,
+        focus: _,
         right: _,
         touched,
         _wake: _,

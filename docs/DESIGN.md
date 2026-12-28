@@ -684,12 +684,26 @@ gets the compact shell on every system. The window's size alone decides, never t
 
 - One card at a time stands over the view as a sheet, from the right in a window held sideways and from the bottom in an
   upright one. A press on the view, the sheet's own button or Esc puts it away. A card the running tool needs opens by
-  itself.
+  itself, one beside a value box waits for its button. A tool's sheet goes to the nearest side that leaves the picked
+  geometry in sight, until it is dragged.
 - The running tool's Cancel and OK, and Finish of a sketch, stay at the bottom right corner, over the keyboard and clear
   of the system bars (`Window::insets`). The cards leave their own copies out.
 - Under 280 high, a phone sideways with its keyboard up, only the view, the field and those buttons are left.
 - Menus and popovers go through `compact::fit` and `compact::margin`, dialogs through `modal`, so they scroll instead of
   leaving the window.
+
+#### Tool settings card
+
+On the desktop the running tool's settings float over the view (`shell/tool_float.rs`).
+
+- It starts beside the rail at the height of the tool's tile and goes to the nearest spot that leaves the picked faces,
+  edges and areas, the handle and the value box in sight (`shell/tool_place.rs`). It stays there until something comes
+  under it, and never moves while a button is down.
+- A dragged card keeps its place, one per window width class, also in the next session. A double click on its title lets
+  it choose again.
+- The caret at the end of the title folds it to the title and the buttons.
+- A tool with a value box shows only what the box leaves out, without Cancel and OK, as the box ends the tool. The gear
+  on the box puts the card away and back, and the choice holds for every such tool.
 
 ## 7. Component recipes
 

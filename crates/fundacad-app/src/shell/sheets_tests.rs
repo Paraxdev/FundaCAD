@@ -623,3 +623,23 @@ fn the_tool_sheet_moves_by_its_handle_and_resets_without_ending_the_tool() {
     assert!(cx.read(|cx| v.read(cx).running().is_none()));
     assert!(cx.debug_bounds("tool-sheet-handle").is_none());
 }
+
+#[test]
+fn the_settings_of_a_value_box_wait_for_the_switch_and_leave_the_picked_face_in_sight() {
+    for at in [(891., 412.), (412., 891.), (960., 600.)] {
+        let mut app = TestAppContext::single();
+        let Some((v, shell, cx)) = in_a_value_box(&mut app) else { return };
+        fit(cx, at, bars(at), 0.);
+        assert_eq!(open(&shell, cx), None, "{at:?} the value box asks by itself");
+        press(cx, "sheet-tool");
+        assert_eq!(open(&shell, cx), Some(Sheet::Tool), "{at:?}");
+        let sheet = cx.debug_bounds("sheet").unwrap();
+        assert!(inside(sheet, at, bars(at)), "{at:?} {sheet:?}");
+        assert!(cx.debug_bounds("icon-settings").is_none(), "{at:?} the bar has the switch");
+        let focus = cx.update(|_, cx| v.read(cx).tool_focus());
+        assert!(!focus.is_empty());
+        for b in focus {
+            assert!(!sheet.intersects(&b), "{at:?} {sheet:?} covers {b:?}");
+        }
+    }
+}

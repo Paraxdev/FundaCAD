@@ -216,6 +216,7 @@ pub mod thumbnail;
 #[cfg(test)]
 #[path = "tinted_tests.rs"]
 mod tinted_tests;
+mod tool_focus;
 mod touch;
 pub mod trace;
 mod undo;
@@ -499,6 +500,7 @@ pub struct Viewport {
     env_state: environment::EnvState,
     stress: stress_overlay::StressView,
     picking: select::Picking,
+    focus: tool_focus::Cache,
     dwell: dwell::Dwell,
     dwell_timer: Option<Task<()>>,
     tool: Option<ToolRun>,
@@ -620,6 +622,7 @@ impl Viewport {
             env_state: Default::default(),
             stress: Default::default(),
             picking: Default::default(),
+            focus: Default::default(),
             dwell: Default::default(),
             dwell_timer: None,
             tool: None,

@@ -156,4 +156,6 @@ fn a_popup_goes_over_the_buttons_and_the_sheet_under_it() {
     assert_eq!(over(spot, (222., 50.), 863., &[sheet, buttons], 12.), 358.);
     assert_eq!(over(spot, (90., 50.), 863., &[buttons], 12.), 740., "beside the buttons");
     assert_eq!(over(Spot { y: 300., ..spot }, (222., 50.), 863., &[sheet], 12.), 300.);
+    let high = at(0., 40., 412., 200.);
+    assert_eq!(over(Spot { y: 90., ..spot }, (222., 50.), 863., &[high], 12.), 252., "under a sheet at the top");
 }

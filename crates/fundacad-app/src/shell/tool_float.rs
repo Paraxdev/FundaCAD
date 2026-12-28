@@ -1,50 +1,139 @@
 //! Floating settings for the running tool. Positions are local to the model area, pointer events are in window space.
 
-use std::{cell::Cell, rc::Rc};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::tool_place::{choose, Ask};
 use super::value_popup::room::{self, Side};
 use super::Shell;
+use crate::settings;
 use crate::theme::{Theme, FLOAT_GAP, R_XS, S_1, S_2};
-use crate::ui::{compact, icon, tooltip};
+use crate::ui::{compact, icon, icon_button, tooltip};
+
+const FOLDED: &str = "tool.cardFolded";
+const SHOWN: &str = "tool.cardShown";
+/// The readout line at the bottom of the view.
+const READOUT: f32 = 24.;
+/// Covering the value being typed or another card is worse than covering a part of a large face.
+const CARD_COST: f32 = 20.;
 
 #[derive(Default)]
 pub(super) struct Float {
     // Keep the preferred position through a resize, or when a taller tool needs to move up.
     preferred: Cell<Option<Point<Pixels>>>,
+    /// The window width class `preferred` was read for.
+    class: Cell<Option<&'static str>>,
+    /// Where it stands without the user's say.
+    auto: Cell<Option<Point<Pixels>>>,
+    /// The running feature, and the height of the rail tile that started it.
+    run: RefCell<Option<String>>,
+    tile: Cell<Option<Pixels>>,
+    /// The card on screen laid out, so `bounds` is its own and not the last tool's.
+    measured: Cell<bool>,
+    /// A button is down somewhere in the window, the card does not walk off under a drag.
+    pressed: Cell<bool>,
     bounds: Cell<Bounds<Pixels>>,
     displayed: Cell<Point<Pixels>>,
+    /// What the last place was chosen around.
+    focus: RefCell<Vec<Bounds<Pixels>>>,
     from: Cell<Option<Point<Pixels>>>,
 }
 
-fn place(view: Size<Pixels>, panel: Size<Pixels>, rail: Pixels, saved: Option<Point<Pixels>>) -> Point<Pixels> {
+/// The place the user dragged it to, held in the view.
+fn place(view: Size<Pixels>, panel: Size<Pixels>, rail: Pixels, saved: Point<Pixels>) -> Point<Pixels> {
+    let (from, to) = stage(view, panel, rail, view.width);
+    let (right, bottom) = ((to.x - panel.width).max(from.x), (to.y - panel.height).max(from.y));
+    point(saved.x.clamp(from.x, right), saved.y.clamp(from.y, bottom))
+}
+
+/// The corners of the free part between the tool rail and `right`, over the bottom readout. A narrow stage still keeps
+/// the grip reachable.
+fn stage(view: Size<Pixels>, panel: Size<Pixels>, rail: Pixels, right: Pixels) -> (Point<Pixels>, Point<Pixels>) {
     let gap = px(FLOAT_GAP);
-    // Leave room for the tool rail and the bottom readout. A narrow stage still keeps the grip reachable.
-    let right = (view.width - panel.width - gap).max(gap);
-    let left = (rail + gap).min(right).max(gap);
-    let bottom = (view.height - panel.height - gap - px(24.)).max(gap);
-    let start = saved.unwrap_or_else(|| {
-        let x = ((view.width - panel.width) * 0.21).max(left + px(36.));
-        point(x, view.height * 0.19)
-    });
-    point(start.x.clamp(left, right), start.y.clamp(gap, bottom))
+    let to = point(right - gap, view.height - gap - px(READOUT));
+    (point((rail + gap).min(to.x - panel.width).max(gap), gap), to)
+}
+
+/// A place kept for a laptop's window is not where the card belongs on a wide screen.
+fn class(width: Pixels) -> &'static str {
+    match width.as_f32() {
+        w if w < 1000. => "tool.cardPlace.small",
+        w if w < 1600. => "tool.cardPlace.medium",
+        _ => "tool.cardPlace.large",
+    }
+}
+
+pub(super) fn saved_place(key: &str) -> Option<Point<Pixels>> {
+    let [x, y] = settings::read::<[f32; 2]>(key)?;
+    Some(point(px(x), px(y)))
+}
+
+pub(super) fn save_place(key: &str, at: Option<Point<Pixels>>) {
+    settings::write(key, &at.map(|p| [p.x.as_f32(), p.y.as_f32()]));
+}
+
+/// Only the title of the card shows, and its buttons. The compact shell puts a whole sheet away instead.
+pub(super) fn folded() -> bool {
+    !compact::on() && settings::read(FOLDED).unwrap_or(false)
+}
+
+/// Whether a tool with a value popup has its card up too. In the compact shell the bar's switch decides.
+pub(super) fn shown() -> bool {
+    compact::on() || settings::read(SHOWN).unwrap_or(true)
+}
+
+pub(super) fn toggle_shown() {
+    settings::write(SHOWN, &!shown());
 }
 
 impl Float {
     pub(super) fn hide(&self) {
         self.from.set(None);
+        self.auto.set(None);
+        self.measured.set(false);
+        self.pressed.set(false);
         room::set_box("tool-float", Side::Left, None);
     }
 
+    /// `tile` is asked for once per run, as the tool starts.
+    pub(super) fn follow(&self, run: Option<&str>, tile: impl FnOnce() -> Option<Pixels>) {
+        if self.run.borrow().as_deref() != run {
+            self.run.replace(run.map(str::to_string));
+            self.tile.set(tile());
+            self.auto.set(None);
+            self.measured.set(false);
+        }
+    }
+
     fn listen(&self, ev: &MouseMoveEvent, w: &mut Window) {
+        if ev.pressed_button.is_none() && self.pressed.replace(false) {
+            w.refresh();
+        }
         let Some(grab) = self.from.get() else { return };
         if ev.pressed_button == Some(MouseButton::Left) {
             self.preferred.set(Some(ev.position - grab));
             w.refresh();
         } else {
-            self.from.set(None);
+            self.drop_held();
+        }
+    }
+
+    fn drop_held(&self) -> bool {
+        let held = self.from.take().is_some();
+        if let Some(key) = self.class.get().filter(|_| held && self.preferred.get().is_some()) {
+            // What it was held to, a drag past the edge does not come back from there.
+            save_place(key, Some(self.displayed.get()));
+        }
+        held
+    }
+
+    fn reset(&self) {
+        (self.from.set(None), self.auto.set(None), self.preferred.set(None));
+        if let Some(key) = self.class.get() {
+            save_place(key, None);
         }
     }
 }
@@ -56,6 +145,16 @@ impl Shell {
         }
         let state = self.tool_float.clone();
         let dragging = state.from.get().is_some();
+        let folded = folded();
+        let (glyph, tip) = if folded { ("caretRight", "tool.unfoldPanel") } else { ("caretDown", "tool.foldPanel") };
+        let fold = icon_button(t, "tool-settings-fold", glyph, 24., 12., t.text_dim)
+            .debug_selector(|| "tool-settings-fold".into())
+            .tooltip(tooltip::text(crate::i18n::t(tip)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(move |_, w, _| {
+                settings::write(FOLDED, &!folded);
+                w.refresh();
+            });
         let grip = div()
             .size(px(24.))
             .flex_none()
@@ -75,13 +174,12 @@ impl Shell {
             .items_center()
             .gap(px(S_2))
             .min_h(px(32.))
-            .pb(px(S_1))
-            .border_b_1()
-            .border_color(t.line)
+            .when(!folded, |d| d.pb(px(S_1)).border_b_1().border_color(t.line))
             .cursor(if dragging { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
             .tooltip(tooltip::text(crate::i18n::t("tool.movePanel")))
             .child(grip)
             .child(title.flex_1().min_w_0())
+            .child(fold)
             .child(
                 canvas(
                     |b, w, _| w.insert_hitbox(b, HitboxBehavior::Normal),
@@ -103,8 +201,7 @@ impl Shell {
                 w.prevent_default();
                 cx.stop_propagation();
                 if ev.click_count >= 2 {
-                    state.preferred.set(None);
-                    state.from.set(None);
+                    state.reset();
                 } else {
                     state.from.set(Some(ev.position - state.displayed.get()));
                 }
@@ -114,36 +211,71 @@ impl Shell {
     }
 
     pub(super) fn floating_tool(&self, card: Div, cx: &App) -> AnyElement {
-        let view = self.viewport.read(cx).win.bounds;
+        let v = self.viewport.read(cx);
+        let view = v.win.bounds;
         let rail = self.rail.right_edge().unwrap_or(view.left() + px(50.)) - view.left();
         let state = &self.tool_float;
+        let key = class(view.size.width);
+        if state.from.get().is_none() && state.class.replace(Some(key)) != Some(key) {
+            state.preferred.set(saved_place(key));
+        }
         let mut size = state.bounds.get().size;
         size.width = px(super::items::WIDTH);
-        let at = place(view.size, size, rail, state.preferred.get());
+        let at = match (state.preferred.get(), state.auto.get()) {
+            (Some(p), _) => place(view.size, size, rail, p),
+            (None, Some(p)) if state.pressed.get() => p,
+            (None, now) => {
+                let right = room::rail_left().map_or(view.size.width, |x| px(x) - view.left());
+                let (from, to) = stage(view.size, size, rail, right);
+                let local = |b: Bounds<Pixels>| Bounds::new(b.origin - view.origin, b.size);
+                state.focus.replace(v.tool_focus());
+                let mut avoid: Vec<_> = state.focus.borrow().iter().map(|b| (local(*b), 1.)).collect();
+                avoid.extend(room::cards().into_iter().map(|b| (local(b), CARD_COST)));
+                let y = state.tile.get().map_or(view.size.height * 0.19, |y| y - view.top());
+                let at = choose(&Ask { panel: size, from, to, home: point(from.x, y), avoid: &avoid, now });
+                if state.measured.get() {
+                    state.auto.set(Some(at));
+                }
+                at
+            }
+        };
         // The drag offset is relative to the stage position we actually rendered.
         // Measuring a child after the rows would also count their height.
         state.displayed.set(at);
         let measure = Rc::clone(state);
         let events = Rc::clone(state);
+        let viewport = self.viewport.clone();
         let footprint = canvas(
-            move |b, w, _| {
+            move |b, w, cx| {
                 let side = if b.center().x < view.center().x { Side::Left } else { Side::Right };
-                let changed = measure.bounds.replace(b) != b;
-                if room::set_box("tool-float", side, Some(b)) || changed {
+                let changed = !measure.measured.replace(true) | (measure.bounds.replace(b) != b);
+                // The view learns its new size after the card was placed.
+                let free = measure.preferred.get().is_none() && !measure.pressed.get();
+                let stale = free && *measure.focus.borrow() != viewport.read(cx).tool_focus();
+                if room::set_box("tool-float", side, Some(b)) || changed || stale {
                     w.refresh();
                 }
             },
             move |_, _, w, _| {
                 let exited = events.clone();
                 w.on_mouse_event(move |_: &MouseExitEvent, _, w, _| {
-                    if exited.from.take().is_some() {
+                    if exited.drop_held() | exited.pressed.replace(false) {
                         w.refresh();
+                    }
+                });
+                let down = events.clone();
+                w.on_mouse_event(move |_: &MouseDownEvent, phase, _, _| {
+                    if phase == DispatchPhase::Capture {
+                        down.pressed.set(true);
                     }
                 });
                 let up = events.clone();
                 w.on_mouse_event(move |e: &MouseUpEvent, phase, w, _| {
-                    if phase == DispatchPhase::Capture && e.button == MouseButton::Left && up.from.take().is_some() {
-                        w.refresh();
+                    if phase == DispatchPhase::Capture {
+                        let dropped = e.button == MouseButton::Left && up.drop_held();
+                        if dropped | up.pressed.replace(false) {
+                            w.refresh();
+                        }
                     }
                 });
                 w.on_mouse_event(move |e: &MouseMoveEvent, phase, w, _| {

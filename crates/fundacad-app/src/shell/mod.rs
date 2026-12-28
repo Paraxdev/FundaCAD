@@ -54,6 +54,7 @@ mod timeline;
 mod titlebar;
 mod tool_card;
 mod tool_float;
+mod tool_place;
 #[cfg(test)]
 pub(crate) use tool_card::done_at_once as tool_card_done_at_once;
 pub(crate) use tool_card::{start as start_tool, start_at_once as start_tool_at_once};
@@ -498,6 +499,8 @@ impl Render for Shell {
         if self.workspace(cx) == crate::viewport::studio::Workspace::Render {
             render_dock::ensure_search(&self.viewport.clone(), window, cx);
         }
+        let run = self.viewport.read(cx).running().map(|r| r.feature.clone());
+        self.tool_float.follow(run.as_deref(), || self.rail.take_pressed());
         let cards = [
             (Panel::Tool, self.tool_card(t, window, cx)),
             (Panel::SketchMirror, self.mirror_card(t, cx)),
@@ -509,9 +512,10 @@ impl Render for Shell {
         let mut up: Vec<(Panel, bool)> = Vec::new();
         {
             let v = self.viewport.read(cx);
+            // A tool with a value box asks there, its sheet waits for the switch.
             let asks = v.mirror_view().is_some()
                 || v.mechanism_view().is_some()
-                || v.running().is_some_and(|run| run.arm.is_none());
+                || v.running().is_some_and(|run| run.arm.is_none()) && !self.runs_a_popup(cx);
             up.extend(cards.iter().filter(|(_, c)| c.is_some()).map(|(p, _)| (*p, *p != Panel::Tool || asks)));
             up.extend(card.as_ref().map(|_| (Panel::Inspect, v.inspecting().card.is_some())));
         }
@@ -566,7 +570,12 @@ impl Render for Shell {
                         .into_any_element(),
                 })]),
             };
+            let focus = match self.sheet() {
+                Some(sheets::Sheet::Tool) => self.viewport.read(cx).tool_focus(),
+                _ => Vec::new(),
+            };
             let parts = sheets::Parts {
+                focus,
                 rail,
                 sheet: shown,
                 column: self.view_controls(t, cx),
@@ -696,6 +705,9 @@ impl Render for Shell {
         let popup = self
             .popup_card(t, window, cx)
             .map(|p| div().absolute().size_full().key_context(regions::context(Region::Model)).child(p));
+        if popup.is_none() {
+            value_popup::room::set_popup(None);
+        }
         // A phone has no room for the hints beside a value box.
         let hints = !(crate::ui::compact::now().tight || compact && popup.is_some());
         // Hide the stale viewport readout while the keypad owns the draft.
