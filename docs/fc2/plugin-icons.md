@@ -39,7 +39,7 @@ python tools/icons/check.py my-plugin/icons
 - One idea, at most three objects and five repeats of one thing.
 - The part that carries the meaning takes at least 40 percent of the picture. A base plate under it stays thin.
 - Gray is what was there before. Accent is what the tool makes, changes or picks. An accent on anything else is wrong.
-- A tool that is a motion has an arrow. Removing has a cross, adding has a plus. No letters or numbers.
+- A tool that is a motion has an arrow. Removing has a cross, adding has a plus. Letters and numbers only where they are the subject, such as a text tool.
 - When the point is inside, cut the front of the block away.
 - At 20 px the outline alone tells it from the plugin's other icons.
 
@@ -48,8 +48,10 @@ python tools/icons/check.py my-plugin/icons
 - The view is isometric: x runs right and down, y left and down, z up. You see the top, the left front face and the right front face of a box. A point (x, y, z) lands on screen at `(0.866 * (x - y), 0.5 * (x + y) - z)`, scaled and centered to fit.
 - The longest side is 20 to 22 of the 24 units, centered.
 - Parts that do not touch, or lie over one another, have a clear gap of about 1 unit between them. The gap is empty, not a dark line.
-- Nothing is thinner than 1.5 units. Openings are at least 3 wide.
-- Straight arrows: shaft 2 wide, head 5 to 6 wide and 4.5 long, 9 or longer in all. Turning arrows go 240 to 270 degrees around the body.
+- Circles are true ones in space. On a level face they show as ellipses 0.577 as tall as wide, never flatter.
+- Lines that carry the meaning are 1.1 to 1.7 units wide. The outline of something that is not there any more is about 0.8 wide, and complete or dashed evenly.
+- What repeats has even distances on screen, and what turns or stands around a middle is centered on it.
+- Arrows are thin round rods with a cone for a head, in the same view as the body: shaft 1.2 to 1.6 wide, head 3 to 4 wide. A straight one stands on the middle of the face it belongs to and points along its normal. A turning one lies in the plane it turns in, passes behind the body and comes back in front of it. No flat arrows next to solids.
 - Outer corners are rounded by about 0.4.
 
 **Light**
@@ -100,9 +102,12 @@ def build():
 | `frags_of(solid, src)` | Its faces. Give solids that are not one body different `src` numbers |
 | `union_frags([solids], src)` | Several solids as one body |
 | `subtract(solid, [cutters])` | The body left over, and the walls the cut made |
-| `Scene().solid(faces, kind)` | Draws them: `"body"` gray, `"changed"` accent, `"tool"` light gray, `"ghost"` faint |
-| `.line(points, w, accent=True)`, `.arrow(a, b, w, head, accent=True)` | Lines and arrows through points in space |
-| `kit.py` | Curved arrows, bent tubes, hexagons |
+| `Scene().solid(faces, kind)` | Draws them: `"body"` gray, `"changed"` accent, `"full"` light gray, `"ghost"` see through with an outline |
+| `.solid(..., group="a")` | Solids of one group touch without a gap |
+| `.solid(..., gap=0.4, soft=0.2)` | A narrower gap, and less rounding for small parts |
+| `arrow3(a, b, r)`, `pipe(points, r, head=(radius, length))` from `kit` | The faces of a straight or a bent round arrow |
+| `.line(points, w, accent=True)` | A line through points in space |
+| `kit.py` | Also arcs for `pipe`, hexagons and rounded blocks |
 
 `features.py`, `parts.py`, `arrange.py` and `views.py` hold every icon of the app and are the best examples to copy from.
 
@@ -152,7 +157,8 @@ After each version, render the sheet and look at it at 20 and 40 px, on dark and
 - With the name hidden, would someone name this tool within a second?
 - Is the accent only on what the tool makes, changes or picks?
 - Does the outline alone tell it from the other icons in the set?
-- Is anything thinner than 1.5 units, crowded or cut off?
+- Is any line thinner than 0.8 units, anything crowded, uneven, off center or cut off?
+- Are circles true circles in space, and does every arrow stand on its face along the normal?
 If an answer is bad, change the idea before the details. Plan on three rounds or more. If you can start a second agent,
 show it only the picture without names and ask what each icon does.
 
