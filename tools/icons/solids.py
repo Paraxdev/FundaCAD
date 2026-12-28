@@ -37,19 +37,33 @@ def torus(R, r, n=28, m=14):
 
 
 def puzzle():
-    """A plugin without a mark of its own."""
-    h, r = 4, 2.5
-    rim = lambda x, y, z: [(x + r * math.cos(t), y, z + r * math.sin(t)) for t in (math.tau * i / 32 for i in range(32))]
-    disc = lambda x, z, y0, y1: loft(rim(x, y0, z), rim(x, y1, z))
-    solids = [box(0, 0, 0, 12, h, 12), disc(13.3, 6, 0, h), disc(6, 13.3, 0, h)]
-    bores = [disc(1.5, 6, -1, h + 1), disc(6, 1.5, -1, h + 1)]
-    out = []
-    for i, s in enumerate(solids):
-        others = [(o, -1e-6 if j < i else 1e-6) for j, o in enumerate(solids) if j != i]
-        out += frags_of(s, 0, keep_out=others + bores)
-    for b in bores:
-        out += frags_of(b, 0, keep_in=[solids[0]], flip=True)
-    return Scene().solid(out, "changed")
+    """A plugin without a mark of its own, turned to the eye."""
+    h, r = 3.4, 2.5
+    rim = lambda x, z, y: [(x + r * math.cos(t), y, z + r * math.sin(t)) for t in (math.tau * i / 32 for i in range(32))]
+    disc = lambda x, z, y0, y1: loft(rim(x, z, y0), rim(x, z, y1))
+    # right, toward the eye and up, leaning back a little and turned to the left
+    a, b = math.radians(26), math.radians(26)
+
+    def face(p):
+        x, y, z = p[0] - 6, p[1], p[2] - 6
+        x, y = x * math.cos(a) + y * math.sin(a), y * math.cos(a) - x * math.sin(a)
+        y, z = y * math.cos(b) - z * math.sin(b), z * math.cos(b) + y * math.sin(b)
+        s2, s3, s6 = math.sqrt(2), math.sqrt(3), math.sqrt(6)
+        return (x / s2 - z / s6 + y / s3, -x / s2 - z / s6 + y / s3, 2 * z / s6 + y / s3)
+
+    def piece(y0, y1, src):
+        body = [box(0, y0, 0, 12, y1 - y0, 12), disc(13.3, 6, y0, y1), disc(6, 13.3, y0, y1)]
+        body = [s.moved(face) for s in body]
+        bores = [disc(x, z, y0 - 1, y1 + 1).moved(face) for x, z in ((1.5, 6), (6, 1.5))]
+        out = []
+        for i, s in enumerate(body):
+            others = [(o, -1e-6 if j < i else 1e-6) for j, o in enumerate(body) if j != i]
+            out += frags_of(s, src, keep_out=others + bores)
+        for b in bores:
+            out += frags_of(b, src, keep_in=[body[0]], flip=True)
+        return out
+
+    return Scene().solid(piece(0, h, 0), "body", group="piece").solid(piece(h, h + 0.6, 1), "changed", group="piece")
 
 
 def build():

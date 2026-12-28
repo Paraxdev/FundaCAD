@@ -1,13 +1,10 @@
-"""Parts the tool icons share: curved arrows, tubes and rounded blocks."""
+"""Parts the tool icons share: round 3D arrows, pipes and rounded blocks."""
 
 import math
 
 import numpy as np
-from shapely import affinity
-from shapely.geometry import LineString, Polygon
-from shapely.ops import unary_union
 
-from engine import W, iso
+from engine import loft, union_frags
 
 
 def hexagon(cx, cy, r, a0=0.0):
@@ -19,54 +16,52 @@ def turn(cx, cy, z, r, a0, a1, n=32):
     return [(cx + r * math.cos(t), cy + r * math.sin(t), z) for t in (math.radians(a0 + (a1 - a0) * k / n) for k in range(n + 1))]
 
 
-def curved_arrow(scene, pts, w=W, head=3.0, accent=True, both=False):
-    """An arrow along a 3D polyline, its head on the last point (and one on the first with `both`)."""
-    def tail(p, h):
-        # Leaves room for the head, so the line does not poke out of its tip.
-        d = 0.0
-        while len(p) > 2 and d < h * 0.55:
-            d += float(np.linalg.norm(np.subtract(p[-1], p[-2])))
-            p = p[:-1]
-        return p
-
-    body = tail(list(pts), head)
-    if both:
-        body = tail(body[::-1], head)[::-1]
-    scene.line(body, w, accent=accent, cap="flat")
-    scene.arrow(body[-1], pts[-1], w, head, accent)
-    if both:
-        scene.arrow(body[0], pts[0], w, head, accent)
-    return scene
-
-
-def tube(path, r, ends=(False, True)):
-    """A round tube along a 3D polyline as a shaded part for Scene.part, plus its two end discs as 3D rings.
-
-    Drawn from its centre line, since a tube bent toward the eye is not a stack of convex pieces."""
-    pts = [iso(p) for p in path]
-    line = LineString(pts)
-    k = r * math.sqrt(1.5)
-    sil = [line.buffer(k, quad_segs=12, cap_style="flat", join_style="round")]
-    path = [np.array(p, float) for p in path]
-    discs = []
-    for at, d in ((path[0], path[0] - path[1]), (path[-1], path[-1] - path[-2])):
-        d = d / np.linalg.norm(d)
-        u = np.cross(d, (0, 0, 1) if abs(d[2]) < 0.9 else (1, 0, 0))
-        u /= np.linalg.norm(u)
-        v = np.cross(d, u)
-        disc = [tuple(at + r * (math.cos(t) * u + math.sin(t) * v)) for t in (2 * math.pi * i / 36 for i in range(36))]
-        discs.append(disc)
-        sil.append(Polygon([iso(p) for p in disc]).buffer(0))
-    sil = unary_union(sil)
-    light = affinity.translate(line.buffer(k * 0.55, quad_segs=12), -k * 0.45, -k * 0.45).intersection(sil)
-    top = [Polygon([iso(p) for p in disc]) for disc, on in zip(discs, ends) if on]
-    top = unary_union(top) if top else Polygon()
-    return dict(sil=sil, top=top, left=light.difference(top)), discs
-
-
 def rounded(x0, y0, dx, dy, r, n=8):
     """The outline of a rounded rectangle, counterclockwise, for prism()."""
     out = []
     for cx, cy, a in ((x0 + dx - r, y0 + dy - r, 0), (x0 + r, y0 + dy - r, 90), (x0 + r, y0 + r, 180), (x0 + dx - r, y0 + r, 270)):
         out += [(cx + r * math.cos(t), cy + r * math.sin(t)) for t in (math.radians(a + 90 * k / n) for k in range(n + 1))]
     return out
+
+
+def hoop(at, along, r, n=20, u=None):
+    """A circle of radius r around the direction `along`, its first point on the side of u."""
+    d = np.array(along, float)
+    d /= np.linalg.norm(d)
+    u = np.cross(d, (0, 0, 1) if abs(d[2]) < 0.9 else (1, 0, 0)) if u is None else u - (u @ d) * d
+    u /= np.linalg.norm(u)
+    v = np.cross(d, u)
+    return [tuple(np.array(at, float) + r * (math.cos(t) * u + math.sin(t) * v)) for t in (math.tau * i / n for i in range(n))], u
+
+
+def pipe(path, r, src=0, n=20, head=None):
+    """Faces of a round tube along a 3D polyline. head = (radius, length) puts a cone on its end, the tip on the last point."""
+    path = [np.array(p, float) for p in path]
+    tip = path[-1]
+    if head:
+        while len(path) > 2 and np.linalg.norm(path[-2] - tip) < head[1]:
+            path.pop(-2)
+        d = tip - path[-2]
+        path[-1] = tip - d / np.linalg.norm(d) * head[1]
+    rings, u = [], None
+    for i, at in enumerate(path):
+        before = path[i - 1] if i else at - (path[1] - at)
+        after = path[i + 1] if i + 1 < len(path) else at + (at - before)
+        ring, u = hoop(at, after - before, r, n, u)
+        rings.append(ring)
+    solids = [loft(a, b) for a, b in zip(rings, rings[1:])]
+    if head:
+        solids.append(loft(hoop(path[-1], tip - path[-1], head[0], n, u)[0], hoop(tip, tip - path[-1], 0.03, n, u)[0]))
+    out = union_frags(solids, src, lambda i, j: abs(i - j) == 1)
+    for f in out:
+        f.thin = r < 1.2
+    return out
+
+
+def arrow3(a, b, r=0.6, head=None, src=0, both=False):
+    """A round 3D arrow from a to b, a cone for its head."""
+    head = head or (r * 2.7, r * 5.6)
+    if not both:
+        return pipe([a, b], r, src, head=head)
+    m = tuple((p + q) / 2 for p, q in zip(a, b))
+    return pipe([m, a], r, src, head=head) + pipe([m, b], r, src, head=head)

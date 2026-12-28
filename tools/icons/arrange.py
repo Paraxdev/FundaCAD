@@ -7,8 +7,8 @@ from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
-from engine import BODY, FULL, Frag, Scene, arrow2d, box, cyl, frags_of, iso, loft, rot_z, stroke, tinted, union_frags
-from kit import curved_arrow, turn
+from engine import BODY, FULL, Frag, Scene, box, cyl, frags_of, iso, loft, rot_z, stroke, tinted, union_frags
+from kit import arrow3, pipe, turn
 from solids import inter, subtract
 
 
@@ -28,32 +28,28 @@ def edges(x, y, z, dx, dy, dz):
 
 
 def move():
-    n, r, reach, cy = 10, 5.6, 12.4, 14
-    s = Scene(box=(12 - r * 0.866, cy - r, 12 + r * 0.866, cy + r))
-    s.solid(frags_of(box(0, 0, 0, n, n, n)), "body")
-    for dx, dy in ((0, -1), (0.866, 0.5), (-0.866, 0.5)):
-        s.geom(arrow2d((12 + dx * (r - 0.6), cy + dy * (r - 0.6)), (12 + dx * reach, cy + dy * reach), 2.1, 4.2),
-               accent=True)
-    return s
+    n, reach = 7, 12.5
+    s = Scene()
+    for tip in ((0, 0, 1), (1, 0, 0), (0, 1, 0)):
+        a, b = (tuple(n / 2 + t * d for t in tip) for d in (n / 2 + 1.4, reach))
+        s.solid(arrow3(a, b, 0.7, (1.8, 3.6), src=2), "changed")
+    return s.solid(frags_of(box(0, 0, 0, n, n, n)), "body")
 
 
 def rotate():
     s = Scene()
-    c, z, r = 4, 3.5, 8.6
-    s.line(turn(c, c, z, r, 130, 330), 2.2, accent=True, cap="flat")
+    around = lambda a0, a1, head=None: pipe(turn(4, 4, 4, 9.2, a0, a1, 48), 0.75, 3, 12, head)
+    s.solid(around(135, 315), "changed", group="turn")
     s.solid(frags_of(box(0, 0, 0, 8, 8, 9)), "body")
-    curved_arrow(s, turn(c, c, z, r, -45, 108), w=2.2, head=4.4)
-    # fills the notch the front half's gap leaves where the two halves meet
-    s.line(turn(c, c, z, r, -66, -30), 2.2, accent=True, gap=False, cap="flat")
-    return s
+    # the front half, its tail tucked into the end of the back half
+    return s.solid(around(-46, 104, (2.2, 4.6)), "changed", group="turn")
 
 
 def scale():
     s = Scene()
     s.solid(frags_of(box(*uv(-9, 3, 0), 5, 5, 5)), "body")
     s.solid(frags_of(box(0, -5, 0, 10, 10, 10), 1), "changed")
-    s.arrow(uv(-9, 4, 9.5), uv(-2.5, 4, 17), w=2.0, head=4.2)
-    return s
+    return s.solid(arrow3(uv(-8.5, 4, 9), uv(-2.0, 4, 16.5), 0.7, src=2), "full")
 
 
 def mirror():
@@ -85,36 +81,28 @@ def pattern_linear():
     c, p = 6.4, 8.6
     for i in range(3):
         s.solid(frags_of(box(i * p, 0, 0, c, c, c), i), "body" if i == 0 else "changed")
-    s.arrow((1, c + 2.8, 0), (2 * p + c, c + 2.8, 0), w=1.6, head=3.8)
-    return s
+    return s.solid(arrow3((1, c + 3, 0), (2 * p + c, c + 3, 0), 0.65, src=9), "full")
 
 
 def pattern_rect():
     c, px, pz = 6, 8.4, 9.8
     s = standing(c, px, pz)
     u0, z0 = -c * 0.707 - 2.6, -c * 0.5 - 2.8
-    s.arrow(uv(u0, 0.7 * c, 0), uv(u0, 0.7 * c, pz + c * 0.6), w=1.6, head=3.8)
-    s.arrow(uv(0, 0.7 * c, z0), uv(1.414 * px + 1, 0.7 * c, z0), w=1.6, head=3.8)
+    s.solid(arrow3(uv(u0, 0.7 * c, 0), uv(u0, 0.7 * c, pz + c * 0.6), 0.6, src=8), "full")
+    s.solid(arrow3(uv(0, 0.7 * c, z0), uv(1.414 * px + 1, 0.7 * c, z0), 0.6, src=9), "full")
     return s
 
 
 def pattern_circular():
-    """Copies round a turning arrow, upright, since a ring on the ground squashes to nothing at 20 px."""
-    ring, half, turning = 7.9, 2.6, 3.6
-    at = [(12 + ring * math.cos(a), 12 + ring * math.sin(a)) for a in (math.radians(90 * k - 90) for k in range(4))]
-    n = half / 0.866
-    s = Scene(box=(12 - ring - half, 12 - ring - n, 12 + ring + half, 12 + ring + n))
-    for k, (x, y) in enumerate(at):
-        cx, cy, _ = uv((x - 12) / 1.2247, 0, 0)
-        cube = box(cx - n / 2, cy - n / 2, 12 - y - n / 2, n, n, n)
-        s.solid(frags_of(cube, k), "body" if k == 0 else "changed")
-    on = lambda d: (12 + turning * math.cos(math.radians(d)), 12 + turning * math.sin(math.radians(d)))
-    s.geom(LineString([on(-25 + 225 * i / 40) for i in range(41)]).buffer(0.9, quad_segs=8), accent=True)
-    (x, y), lean = on(196), math.radians(218)
-    ax, ay = -math.sin(lean), math.cos(lean)
-    head = Polygon([(x + 3.8 * ax, y + 3.8 * ay), (x - 2.2 * ay, y + 2.2 * ax), (x + 2.2 * ay, y - 2.2 * ax)])
-    s.geom(head.buffer(0.3, quad_segs=4).buffer(-0.1), accent=True, gap=False)
-    return s
+    """Copies round an axis, the first of them gray, with the way they turn."""
+    n, h, ring = 4.2, 3.4, 10
+    s = Scene()
+    for k in range(6):
+        a = math.radians(225 + 60 * k)
+        x, y = ring * math.cos(a), ring * math.sin(a)
+        s.solid(frags_of(box(x - n / 2, y - n / 2, 0, n, n, h), k), "changed" if k else "body", gap=0.5)
+    s.solid(frags_of(cyl(0, 0, 0, 2.2, 1.4), 20), "full")
+    return s.solid(pipe(turn(0, 0, 0.6, 4.7, 122, 326, 48), 0.45, 21, 10, (1.35, 2.8)), "full", gap=0.5)
 
 
 def split_body():
@@ -146,42 +134,34 @@ def section():
     return s
 
 
-# the same cube and taller round post in all three booleans
-CUBE, POST = 7.5, (9.5, 3.5, 11.5, 4.6)
-
-
-def pair():
-    x, y, h, r = POST
-    return box(0, 0, 0, 9, 9, CUBE), cyl(x, y, 0, h, r)
-
-
-def post_outline(s):
-    x, y, h, r = POST
-    lines = [turn(x, y, h, r, 0, 360, 48), turn(x, y, 0, r, -45, 135)]
-    lines += [[turn(x, y, z, r, t, t, 1)[0] for z in (0, h)] for t in (-45, 135)]
-    for pts in lines:
-        s.line(pts, 1.3, alpha=0.8, gap=False)
+def ghost_edges(s, runs):
+    """Thin outlines of a body that is not there any more."""
+    for pts in runs:
+        s.line(pts, 0.8, alpha=0.75, gap=False)
     return s
 
 
 def union():
-    a, b = pair()
+    a, b = box(0, 0, 0, 9, 9, 7.5), cyl(9.5, 3.5, 0, 11.5, 4.6)
     return Scene().solid(frags_of(a, 0, keep_out=[(b, 1e-6)]) + frags_of(b, 0, keep_out=[a]), "changed")
 
 
 def bite():
-    a, _ = pair()
-    x, y, h, r = POST
-    rest, cut = subtract(a, [cyl(x, y, -1, h + 1, r)])
-    return post_outline(Scene()).solid(rest, "body").solid(cut, "changed")
+    """A block with a round post taken out of its near corner."""
+    n, r, h = 11, 5.4, 8
+    rest, cut = subtract(box(0, 0, 0, n, n, h), [cyl(n, n, -1, h + 1, r, 64)])
+    s = Scene().solid(rest, "body", group="block").solid(cut, "changed", group="block")
+    up = 4.5
+    runs = [turn(n, n, h + up, r, 0, 360, 64), turn(n, n, 0, r, -45, 135)]
+    runs += [[turn(n, n, z, r, t, t, 1)[0] for z in (0, h + up)] for t in (-45, 135)]
+    return ghost_edges(s, runs)
 
 
 def common():
-    a, b = pair()
-    s = post_outline(Scene())
-    for pts in edges(0, 0, 0, 9, 9, CUBE):
-        s.line(list(pts), 1.3, alpha=0.8, gap=False)
-    return s.solid(inter(a, b), "xray")
+    """Two glass discs that overlap, only what both hold is solid."""
+    a, b = (cyl(-d, d, 0, 8, 6.6, 72) for d in (2.4, -2.4))
+    s = Scene().solid(frags_of(a), "ghost").solid(frags_of(b), "ghost")
+    return s.solid(inter(a, b), "changed", gap=0.4)
 
 
 def warning(s, cx, cy, r):
@@ -298,27 +278,14 @@ def clean_up():
     return s
 
 
-POINTER = [(0, 0), (0, 12.2), (2.9, 9.6), (4.9, 13.8), (7.5, 12.6), (5.5, 8.5), (9.2, 8.2)]
-
-
-def picking(x, y, mark):
-    """A cube with one of its parts picked by the pointer."""
-    s = Scene(box=(1.5, 1.5, 19, 20.5))
-    s.solid(frags_of(box(0, 0, 0, 10, 10, 10)), "body")
-    mark(s)
-    pointer = Polygon([(x + a * 0.75, y + b * 0.75) for a, b in POINTER])
-    s.cut(pointer.buffer(0.9))
-    s.geom(pointer)
-    return s
-
-
 def face():
-    quad = [(10, 0.8, 0.8), (10, 9.2, 0.8), (10, 9.2, 9.2), (10, 0.8, 9.2)]
-    return picking(14.8, 12.2, lambda s: s.poly(quad, accent=True))
+    s = Scene().solid(frags_of(box(0, 0, 0, 10, 10, 10)), "body")
+    return s.poly([(0.9, 10, 0.9), (9.1, 10, 0.9), (9.1, 10, 9.1), (0.9, 10, 9.1)], accent=True, gap=0.5)
 
 
 def edge():
-    return picking(12.6, 12, lambda s: s.line([(10, 10, 0.2), (10, 10, 9.8)], 2.8, accent=True))
+    s = Scene().solid(frags_of(box(0, 0, 0, 10, 10, 10)), "body")
+    return s.line([(10, 10, 0.3), (10, 10, 9.7)], 1.5, accent=True, gap=0.55)
 
 
 def body():

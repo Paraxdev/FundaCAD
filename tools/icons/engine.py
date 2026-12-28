@@ -139,6 +139,11 @@ def inside(poly, solid, grow):
 class Frag:
     """A visible face region, kept in 2D coordinates of its plane."""
 
+    # Rounding the corners of a thin part would eat all of it.
+    thin = False
+    # How far the tones of a round body lie apart, a wider step makes a smaller file.
+    step = STEP
+
     def __init__(self, n, d, region, src, face):
         self.n, self.d, self.region, self.src, self.face = n, d, region, src, face
         self.k = int(np.argmax(np.abs(n)))
@@ -163,7 +168,7 @@ class Frag:
     def tone(self):
         """0 for a face along x, MID along y, 1 for one that looks up."""
         v = self.n[1] ** 2 * MID + self.n[2] ** 2 if self.n[2] > -1e-9 else self.n[1] ** 2 * MID
-        return round(round(float(v) / STEP) * STEP, 3) if v < 0.97 else 1.0
+        return round(round(float(v) / self.step) * self.step, 3) if v < 0.97 else 1.0
 
 
 def frags_of(solid, src=0, keep_out=(), keep_in=(), flip=False, only=None):
@@ -441,8 +446,11 @@ class Scene:
         self.els = []
 
     # 3D content
-    def solid(self, frags, kind="body", concave=False):
-        self.els.append(dict(t="csg", kind=kind, frags=frags, concave=concave))
+    def solid(self, frags, kind="body", concave=False, group=None, gap=True, soft=None):
+        """Solids of one group touch without a gap. gap may also be a width, soft is how far corners are rounded."""
+        if soft is None:
+            soft = 0.12 if group or any(f.thin for f in frags) else SOFT
+        self.els.append(dict(t="csg", kind=kind, frags=frags, concave=concave, group=group, gap=gap, soft=soft))
         return self
 
     def part(self, part, kind="body"):
@@ -460,6 +468,11 @@ class Scene:
 
     def arrow(self, a, b, w=W, head=3.0, accent=True, alpha=1.0):
         self.els.append(dict(t="arrow", a=a, b=b, w=w, head=head, accent=accent, alpha=alpha))
+        return self
+
+    def shadow(self, pts, alpha):
+        """Dims what lies behind an outline, for a part that is hidden there."""
+        self.els.append(dict(t="shadow", pts=pts, alpha=alpha))
         return self
 
     def knock(self, pts, w=1.0, closed=False):
@@ -498,24 +511,32 @@ class Scene:
                 tones = p.get("tones") or {MID: p["left"], 1.0: p["top"]}
                 p = dict(sil=T(p["sil"]), srcs=[T(g) for g in p.get("srcs", [])], tones={t: T(g) for t, g in tones.items()})
                 kind = e["kind"]
-                sil = soft(p["sil"])
+                sil = soft(p["sil"], e.get("soft", SOFT))
                 if kind == "fused" and len(p["srcs"]) > 1:
                     a, b = p["srcs"][0], unary_union(p["srcs"][1:])
                     sil = sil.difference(a.buffer(SEAM / 2).intersection(b.buffer(SEAM / 2)))
-                items.append(dict(kind=kind, sil=sil, tones=p["tones"], gap=kind != "ghost"))
+                items.append(dict(kind=kind, sil=sil, tones=p["tones"], gap=e.get("gap", True) and kind != "ghost",
+                                  group=e.get("group")))
             elif t in ("line", "arrow", "poly"):
                 g = self._stroke_geom(e, T)
                 items.append(dict(kind="flat", sil=g, accent=e["accent"], alpha=e["alpha"], gap=e.get("gap", True)))
             elif t == "geom":
                 items.append(dict(kind="flat", sil=e["g"], accent=e["accent"], alpha=e["alpha"], gap=e["gap"]))
+            elif t == "shadow":
+                g = Polygon(self._pts(e["pts"])).intersection(unary_union([it["sil"] for it in items if it["kind"] == "body"]))
+                for it in items:
+                    if it["kind"] == "body":
+                        it["sil"] = it["sil"].difference(g)
+                items.append(dict(kind="flat", sil=g, accent=False, alpha=e["alpha"], gap=False))
             elif t in ("knock", "cut"):
                 g = e["g"] if t == "cut" else self._line_geom(e["pts"], e["w"], e["closed"], T)
                 for it in items:
                     it["sil"] = it["sil"].difference(g)
         for i in range(len(items)):
             for j in range(i + 1, len(items)):
-                if items[j]["gap"]:
-                    hole = items[j]["sil"].buffer(GAP, quad_segs=6)
+                gap = items[j]["gap"]
+                if gap and (items[j].get("group") is None or items[i].get("group") != items[j]["group"]):
+                    hole = items[j]["sil"].buffer(GAP if gap is True else gap, quad_segs=6)
                     items[i]["sil"] = items[i]["sil"].difference(hole)
         base, acc = [], []
         for it in items:

@@ -7,7 +7,7 @@ from shapely.geometry import MultiPoint, Point, Polygon
 from shapely.ops import unary_union
 
 from engine import Scene, arrow2d, box, cyl, frags_of, iso, loft, prism, rot_z, sphere, stroke, union_frags
-from kit import curved_arrow
+from kit import arrow3, pipe
 
 
 def pane(s, pts, accent=True, fill=0.42, w=1.5, alpha=1.0):
@@ -53,9 +53,9 @@ def planes():
     I["datumPlane"] = s
 
     side = lambda x: [(x, 0, 0), (x, 10, 0), (x, 10, 13), (x, 0, 13)]
-    s = pane(Scene(), side(0), accent=False, fill=0.4, w=1.7)
-    s.arrow((1.5, 5, 6.5), (16.5, 5, 6.5), w=2.4, head=5.4)
-    pane(s, side(22), fill=0.5, w=1.8)
+    s = pane(Scene(), side(0), accent=False, fill=0.4, w=1.1)
+    s.solid(arrow3((1.5, 5, 6.5), (17.5, 5, 6.5), 0.8), "changed")
+    pane(s, side(22), fill=0.5, w=1.1)
     I["offsetPlane"] = s
 
     wall = lambda y, src: frags_of(box(0, y, 0, 8.5, 1.4, 11), src)
@@ -64,9 +64,9 @@ def planes():
     s.solid(wall(16, 1), "body")
     I["midplane"] = s
 
-    s = pane(Scene(), upright(0, 0, 0, 16, 14), w=1.6, fill=0.45)
-    for x, z in ((2.8, 2.8), (13.4, 4.4), (5.6, 11.4)):
-        s.line([(x, 0, z)], 3.2)
+    s = pane(Scene(), upright(0, 0, 0, 14, 13), w=0.9, fill=0.4)
+    for i, (x, z) in enumerate(((0, 0), (14, 0), (0, 13))):
+        s.solid(frags_of(sphere(x, 0.5, z, 1.7), i), "full")
     I["planePoints"] = s
     return I
 
@@ -75,22 +75,21 @@ def datums():
     I = {}
     at = lambda x, r: [(x, r * math.cos(t), r * math.sin(t)) for t in (2 * math.pi * i / 40 for i in range(40))]
     s = Scene().solid(frags_of(loft(at(0, 4.8), at(11, 4.8))), "body")
-    for a, b in ((-8, -1.5), (1.5, 6.5), (8.6, 9.6), (11, 19)):
-        s.line([(a, 0, 0), (b, 0, 0)], 2.3, accent=True, gap=False, cap="flat")
+    for k in range(5):
+        a = -8 + 5.75 * k
+        s.line([(a, 0, 0), (a + 4, 0, 0)], 1.3, accent=True, gap=0.5, cap="flat")
     I["datumAxis"] = s
 
-    s = Scene().solid(frags_of(sphere(0, 0, 0, 3.9)), "changed")
-    r = math.sqrt(0.5)
-    for k in (-1, 1):
-        s.line([(k * 6.2 * r, -k * 6.2 * r, 0), (k * 11 * r, -k * 11 * r, 0)], 2.2, gap=False)
-        s.line([(0, 0, k * 6.2), (0, 0, k * 11)], 2.2, gap=False)
+    s = Scene().solid(frags_of(sphere(0, 0, 0, 3.4)), "changed")
+    for u, v in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        s.line([(6.4 * u, 6.4 * v), (11 * u, 11 * v)], 1.5, gap=False)
     I["datumPoint"] = s
 
     s = Scene()
-    for tip in ((0, 0, 17), (17, 0, 0), (0, 17, 0)):
-        s.arrow((0, 0, 0), tip, w=2.4, head=4.4)
-    s.line([(0, 0, 0)], 4.2, gap=False)
-    I["origin"] = s
+    for i, tip in enumerate(((0, 0, 16), (16, 0, 0), (0, 16, 0))):
+        s.solid(arrow3(tuple(t / 8 for t in tip), tip, 0.75, src=i), "changed")
+    # pulled toward the eye, so it covers where the axes meet
+    I["origin"] = s.solid(frags_of(sphere(6, 6, 6, 2.1), 5), "full")
     return I
 
 
@@ -117,7 +116,7 @@ def views():
     c = box(0, 0, 0, 10, 10, 10)
     s = Scene().solid(frags_of(c), "body")
     for end in ((0, 10, 10), (10, 0, 10), (10, 10, 0)):
-        s.line([(10, 10, 10), end], 2.5, accent=True, gap=False)
+        s.line([(10, 10, 10), end], 1.3, accent=True, gap=0.45)
     I["view-iso"] = s
     return I
 
@@ -156,75 +155,57 @@ def render_modes():
 
     s = ball("body", 5.5, 8.8, 18.5, 21.8)
     s.geom(affinity.scale(disc(12, 21.6, 8), 1, 0.16).difference(disc(12, 15.3, 7.4)), alpha=0.4, gap=False)
-    s.geom(stroke("M3 3.2L8.7 9L14.2 5.8", 2.2), accent=True)
-    s.geom(arrow2d((13.4, 6.3), (20.4, 2.8), 2.2, 4.6), accent=True, gap=False)
+    s.geom(stroke("M3 3.2L8.7 9L14.2 5.8", 1.7), accent=True)
+    s.geom(arrow2d((13.4, 6.3), (20.4, 2.8), 1.7, 3.8), accent=True, gap=False)
     I["view-pathtraced"] = s
     return I
 
 
 def zebra():
-    height = lambda x: 2.7 * math.sin(2 * math.pi * x / 17)
-    xs = [i * 0.5 for i in range(35)]
-    segs = []
-    for a, b in zip(xs, xs[1:]):
-        sec = lambda y: [(a, y, height(a) - 2.4), (b, y, height(b) - 2.4), (b, y, height(b)), (a, y, height(a))]
-        segs.append(loft(sec(0), sec(16)))
-    s = Scene().solid(union_frags(segs, 0, lambda i, j: abs(i - j) == 1), "full")
-    for y in (1.2, 6.6, 12.0):
-        s.poly([(x, y, height(x)) for x in xs] + [(x, y + 2.8, height(x)) for x in xs[::-1]], accent=True, gap=False)
-    return s
+    """Reflected stripes bending over a ball."""
+    x0, y0, r = 12, 12, 9.4
+    lean, tip = math.radians(-32), math.radians(38)
+
+    def at(f, t):
+        x, y, z = math.sin(f) * math.cos(t), math.cos(f), math.sin(f) * math.sin(t)
+        y, z = y * math.cos(tip) - z * math.sin(tip), y * math.sin(tip) + z * math.cos(tip)
+        return x * math.cos(lean) - y * math.sin(lean), x * math.sin(lean) + y * math.cos(lean), z
+
+    ball, bands = disc(x0, y0, r), []
+    for k in range(0, 10, 2):
+        for i in range(4):
+            f0, f1 = (math.pi * (k + 0.5 + q / 4) / 10 for q in (i, i + 1))
+            for j in range(72):
+                t0, t1 = math.tau * j / 72, math.tau * (j + 1) / 72
+                q = [at(*c) for c in ((f0, t0), (f0, t1), (f1, t1), (f1, t0))]
+                if sum(p[2] for p in q) > 0:
+                    bands.append(Polygon([(x0 + r * p[0], y0 - r * p[1]) for p in q]).buffer(0.02))
+    bands = unary_union(bands).intersection(ball)
+    lit = disc(x0 - r * 0.22, y0 - r * 0.28, r)
+    s = Scene(flat=True).geom(ball, alpha=0.2, gap=False)
+    s.geom(ball.difference(bands), alpha=0.5, gap=False)
+    return s.geom(ball.difference(bands).intersection(lit), alpha=0.55, gap=False)
 
 
 def overhang():
     part = [slab(rect(0, 5.5, -1, 17), 0, 5), slab([(5.5, 6), (16.5, 14), (16.5, 17), (5.5, 17)], 0, 5)]
     s = Scene().solid(union_frags(part, 0), "body")
     s.poly([turned(a, 5, z) for a, z in ((5.5, 6), (16.5, 14), (16.5, 17), (5.5, 9.4))], accent=True)
-    s.arrow(turned(11.8, 5, 7.6), turned(11.8, 5, -1), w=2.4, head=4.8)
-    return s
-
-
-def curvature():
-    ctrl = ((0, 0), (7, 1.5), (12, -0.5), (12.6, -10))
-
-    def bez(t):
-        a, b = (1 - t) ** 3, 3 * (1 - t) ** 2 * t
-        c, d = 3 * (1 - t) * t * t, t ** 3
-        return tuple(a * ctrl[0][k] + b * ctrl[1][k] + c * ctrl[2][k] + d * ctrl[3][k] for k in (0, 1))
-
-    def off(t, h):
-        p, q = bez(max(0.0, t - 1e-3)), bez(min(1.0, t + 1e-3))
-        L = math.dist(p, q)
-        return (bez(t)[0] - (q[1] - p[1]) / L * h, bez(t)[1] + (q[0] - p[0]) / L * h)
-
-    comb = lambda t: off(t, 0.3 + 9.2 * math.exp(-((t - 0.62) / 0.27) ** 2))
-    face = lambda p: turned(p[0], 3, p[1])
-    ts = [i / 40 for i in range(41)]
-    segs = [slab([bez(a), bez(b), off(b, -2.8), off(a, -2.8)], 0, 3) for a, b in zip(ts, ts[1:])]
-    s = Scene().solid(union_frags(segs, 0, lambda i, j: abs(i - j) == 1), "body")
-    for t in (0.14, 0.31, 0.47, 0.62, 0.77, 0.9):
-        s.line([face(bez(t)), face(comb(t))], 1.15, accent=True, gap=False)
-    s.line([face(comb(t)) for t in ts], 1.3, accent=True, gap=False)
-    return s
+    ray = lambda k: turned(11 + 8 * k / 13.6, 2.5, 10 - 11 * k / 13.6)
+    return s.solid(arrow3(ray(1.2), ray(11), 0.65, src=5), "full")
 
 
 def analysis():
-    I = {"zebra": zebra(), "draftAnalysis": overhang(), "curvature": curvature()}
+    I = {"zebra": zebra(), "draftAnalysis": overhang()}
 
-    s = Scene().solid(frags_of(box(0, 0, 0, 7, 7, 8.5)), "body").solid(frags_of(box(0, 0, 8.55, 7, 7, 8.5), 1), "changed")
-    for z in (0, 17):
-        s.line([turned(5.8, 4.9, z), turned(13, 4.9, z)], 1.4, accent=True, gap=False)
-    a, b = turned(10, 4.9, 0.6), turned(10, 4.9, 16.4)
-    s.arrow(turned(10, 4.9, 8.5), a, w=2.0, head=4.0)
-    s.arrow(turned(10, 4.9, 8.5), b, w=2.0, head=4.0)
-    I["thicknessTotal"] = s
-
-    s = Scene().solid(frags_of(box(1.5, 2, 0, 8, 15, 4)), "body")
-    ruler = box(3, -1, 6, 5.6, 21, 1.4)
-    s.solid(frags_of(ruler, 1), "changed")
+    n = 15
+    s = Scene().solid(frags_of(box(0, 0, 0, 7.5, n, 2.2)), "body")
     for i in range(1, 8):
-        y = -1 + i * 2.625
-        s.knock([(8.6, y, 7.4), (8.6 - (3.0 if i % 2 == 0 else 1.9), y, 7.4)], 0.85)
-    I["measure"] = s
+        y = i * n / 8
+        s.knock([(8.2, y, 2.2), (7.5 - (3.8 if i % 2 == 0 else 2.2), y, 2.2)], 0.7)
+    for y in (0.3, n - 0.3):
+        s.line([(9.8, y, 0), (15.4, y, 0)], 0.9, accent=True, gap=False)
+    I["measure"] = s.solid(arrow3((12.8, 0.8, 0), (12.8, n - 0.8, 0), 0.45, (1.25, 3.0), src=3, both=True), "changed", gap=False)
 
     n, L = 16, 17.0
     bend = lambda a: -7.5 * (a / L) ** 2
@@ -238,13 +219,13 @@ def analysis():
         for d0, h0, h1 in ((5, 0, 5), (1, 5, 5)):
             s.poly([turned(a, d0, bend(a) + h0) for a in xs] + [turned(a, 5, bend(a) + h1) for a in xs[::-1]],
                    accent=True, alpha=alpha if h0 == 0 else alpha * 0.8, gap=False)
-    s.arrow(turned(L - 2, 3, 12), turned(L - 2, 3, bend(L - 2) + 5.8), w=2.4, head=4.6, accent=False)
+    s.solid(arrow3(turned(L - 2, 3, 12), turned(L - 2, 3, bend(L - 2) + 5.4), 0.8, src=4), "full")
     I["stress"] = s
     return I
 
 
 def checker_ball(cx, cy, r):
-    """A material preview: a checkered ball on a puck, drawn flat so that the cells meet without gaps."""
+    """A material preview: a checkered ball, drawn flat so that the cells meet without gaps."""
     a, b = math.radians(-24), math.radians(28)
 
     def tilt(u, v):
@@ -262,10 +243,7 @@ def checker_ball(cx, cy, r):
     ball = disc(cx, cy, r)
     checks = unary_union(cells).intersection(ball)
     lit = disc(cx - r * 0.25, cy - r * 0.3, r)
-    puck = affinity.scale(disc(cx, 0, 6.2), 1, 0.34, origin=(cx, 0))
-    low = affinity.translate(puck, 0, 20.4).union(affinity.translate(puck, 0, 19.2))
-    s = Scene(flat=True).geom(low.difference(ball.buffer(0.8)), alpha=0.4, gap=False)
-    s.geom(affinity.translate(puck, 0, 19.2).difference(ball.buffer(0.8)), alpha=0.35, gap=False)
+    s = Scene(flat=True)
     s.geom(ball, alpha=0.4, gap=False).geom(ball.intersection(lit).difference(checks), alpha=0.4, gap=False)
     s.geom(checks.difference(lit), accent=True, alpha=0.6, gap=False)
     return s.geom(checks.intersection(lit), accent=True, gap=False)
@@ -291,13 +269,11 @@ def things():
     s.solid(frags_of(pin(2.0, 6, 8), 2), "full")
     s.knock([turned(14, 3, 0)], 2.2)
     s.knock([turned(0, 6, 14)], 2.2)
-    arc = [turned(8.0 * math.cos(t), 4, 8.0 * math.sin(t)) for t in (math.radians(118 + 204 * k / 30) for k in range(31))]
-    curved_arrow(s, arc, w=2.0, head=4.6)
-    # without this the head clears a gap in its own shaft
-    s.els[-1]["gap"] = False
+    arc = [turned(10.4 * math.cos(t), 3, 10.4 * math.sin(t)) for t in (math.radians(72 - 43 * k / 30) for k in range(31))]
+    s.solid(pipe(arc, 0.6, 7, head=(1.6, 3.4)), "full")
     I["mechanism"] = s
 
-    I["material"] = checker_ball(12, 10.2, 8.6)
+    I["material"] = checker_ball(12, 12, 9.6)
 
     board = affinity.rotate(affinity.scale(disc(12, 11, 1), 10.4, 8.6), -20, origin=(12, 11))
     board = board.difference(disc(20.4, 18.2, 4.4)).difference(disc(15.6, 14.4, 2.0))
@@ -307,7 +283,33 @@ def things():
                                 (9.8, 16.4, False, 1.0)):
         s.geom(disc(x, y, 2.1), accent=accent, alpha=alpha)
     I["componentColors"] = s
+    I["filament"], I["magnet"] = spool(), magnet()
     return I
+
+
+def spool():
+    wheel = lambda x0, x1, r: loft(*[[(x, r * math.cos(t), r * math.sin(t)) for t in (math.tau * i / 48 for i in range(48))]
+                                     for x in (x0, x1)])
+    hub = wheel(-3, 14, 2.3)
+    s = Scene()
+    s.solid(frags_of(wheel(0, 1.5, 7.6), 0), "body").solid(frags_of(wheel(1.5, 9, 5.9), 1), "changed")
+    front = wheel(9, 10.5, 7.6)
+    return s.solid(frags_of(front, 2, keep_out=[hub]) + frags_of(hub, 3, keep_in=[front], flip=True), "body")
+
+
+def magnet():
+    """A horseshoe standing on its bend, its poles up."""
+    r0, r1, leg, deep = 3.4, 7.8, 6.5, 4.6
+    face = lambda pts, x0=0, x1=deep: loft(*[[(x, -u, z) for u, z in pts] for x in (x0, x1)])
+    at = lambda r, t: (r * math.cos(t), r * math.sin(t))
+    turns = [math.pi + math.pi * k / 24 for k in range(25)]
+    bend = [face([at(r0, a), at(r1, a), at(r1, b), at(r0, b)]) for a, b in zip(turns, turns[1:])]
+    s = Scene()
+    legs = [face([(u, 0), (u + r1 - r0, 0), (u + r1 - r0, leg - 3.6), (u, leg - 3.6)]) for u in (-r1, r0)]
+    s.solid(union_frags(bend + legs, 0), "body", group="magnet")
+    for i, u in enumerate((-r1, r0)):
+        s.solid(frags_of(face([(u, leg - 3.6), (u + r1 - r0, leg - 3.6), (u + r1 - r0, leg), (u, leg)]), 1 + i), "changed", group="poles", gap=0.5)
+    return s
 
 
 def build():

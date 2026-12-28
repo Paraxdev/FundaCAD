@@ -3,10 +3,9 @@
 import math
 
 from shapely.geometry import Point, Polygon
-from shapely.geometry import box as rect
 
 from engine import Scene, Solid, box, cyl, frags_of, loft, prism, ring, stroke, union_frags
-from kit import curved_arrow, rounded, tube, turn
+from kit import arrow3, pipe, rounded, turn
 from solids import split, subtract
 
 GREY, MADE, LIGHT = "body", "changed", "full"
@@ -21,12 +20,6 @@ def at(u, v, z=0.0):
 
 def chain(i, j):
     return abs(i - j) == 1
-
-
-def arc_arrow(scene, pts, base, end, w, head):
-    """curved_arrow for short arcs, where the head's gap would otherwise eat the whole shaft."""
-    scene.arrow(pts[-1 - base], pts[-1], w, head)
-    return scene.line(pts[:-end], w, accent=True, gap=False)
 
 
 def ball(u, v, r):
@@ -49,34 +42,29 @@ def dashed(scene, a, b, n, w=1.2, accent=False, duty=0.55, cap="round"):
 
 
 def extrude():
-    s = Scene().solid(frags_of(box(0, 0, 0, 12, 12, 1.4)), GREY)
-    s.solid(frags_of(box(2, 2, 1.4, 8, 8, 10), 1), MADE)
-    x, y = at(12.6, 7)
-    return s.arrow((x, y, -1), (x, y, 15), w=2.4, head=5.2)
+    s = Scene().solid(frags_of(box(-7, -7, 0, 14, 14, 1.2)), GREY)
+    s.solid(frags_of(box(-4.6, -4.6, 1.2, 9.2, 9.2, 7.5), 1), MADE)
+    return s.solid(arrow3((0, 0, 9.6), (0, 0, 19.5), 0.75, src=2), LIGHT)
 
 
 def revolve():
-    flange, boss = cyl(0, 0, 0, 4.4, 8.6), cyl(0, 0, 4.4, 11, 4.6)
-    s = Scene().solid(union_frags([flange, boss], 0, chain), MADE)
-    s.line([(0, 0, 11.5), (0, 0, 25)], 1.8, gap=False)
-    return curved_arrow(s, turn(0, 0, 18.6, 6.2, 195, -60, 48), w=1.9, head=3.8, accent=False)
+    flange, boss = cyl(0, 0, 0, 4, 8.4), cyl(0, 0, 4, 8, 4.4)
+    s = Scene()
+    around = lambda a0, a1, head=None: pipe(turn(0, 0, 14.5, 7.4, a0, a1, 40), 0.7, 3, 12, head)
+    s.solid(around(135, 225), LIGHT, group="turn")
+    s.solid(union_frags([flange, boss], 0, chain), MADE)
+    s.solid(pipe([(0, 0, 8), (0, 0, 22)], 0.6, 1), LIGHT)
+    return s.solid(around(135, -95, (2.1, 4.4)), LIGHT, group="turn")
 
 
 def sweep():
-    # The path plane is turned so that the start profile faces the eye and the S does not foreshorten.
-    hx, hy = math.cos(math.radians(290)), math.sin(math.radians(290))
-    R, rise, lead = 4.5, 5, 2
-    bend = [math.pi / 2 * i / 14 for i in range(15)]
-    pts = [(0, 0)] + [(lead + R * math.sin(t), R - R * math.cos(t)) for t in bend]
-    pts += [(lead + 2 * R - R * math.cos(t), rise + R * math.sin(t)) for t in bend]
-    pts += [(2 * lead + 2 * R, rise + R)]
-    path = [(h * hx, h * hy, z) for h, z in pts]
-    part, _ = tube([p for i, p in enumerate(path) if i == 0 or math.dist(p, path[i - 1]) > 1e-6], 3.0)
-    s = Scene().part(part, MADE)
-    x, y, z = path[-1]
-    s.arrow((x, y, z), (x + 7 * hx, y + 7 * hy, z), w=2.2, head=4.2, accent=False)
-    return s.poly([(-hy * 5.2 * math.cos(t), hx * 5.2 * math.cos(t), 5.2 * math.sin(t))
-                   for t in (math.tau * i / 48 for i in range(48))])
+    """A round section run along a path that rises and bends over."""
+    R, lead, r = 6.5, 3.5, 2.7
+    path = [(0, 0, 0)] + [(R - R * math.cos(t), 0, lead + R * math.sin(t)) for t in (math.pi / 2 * i / 14 for i in range(15))]
+    path.append((R + 2.5, 0, lead + R))
+    s = Scene().solid(frags_of(box(-5, -5, -1.2, 10, 10, 1.2), 0), GREY)
+    s.solid(pipe(path, r, 1, 28), MADE)
+    return s.solid(arrow3((R + 2.6, 0, lead + R), (R + 11, 0, lead + R), 0.65, src=2), LIGHT)
 
 
 def lofted():
@@ -113,51 +101,40 @@ def edge(kind, size=10, r=4.8):
 
 
 def shell():
-    rest, cavity = subtract(box(0, 0, 0, 13, 13, 9.5), [box(1.25, 1.25, 1.6, 10.5, 10.5, 12)])
-    return Scene().solid(cavity, MADE).solid(rest, GREY)
+    """The whole block, hollowed out from the top."""
+    rest, cavity = subtract(box(0, 0, 0, 12, 12, 12), [box(1.7, 1.7, 1.7, 8.6, 8.6, 12)])
+    return Scene().solid(cavity, MADE, group="shell").solid(rest, GREY, group="shell", gap=0.5)
 
 
 def draft():
-    wedge = along_y([(0, 0), (12, 0), (3.5, 12), (0, 12)], 0, 10)
+    """A side leaned away from the upright it had, which is drawn dashed."""
+    wedge = along_y([(0, 0), (13, 0), (5, 12), (0, 12)], 0, 10)
     rest, face = split(wedge, lambda i, n: n[0] > 0.01 and n[2] > 0.01)
     s = Scene().solid(rest, GREY).solid(face, MADE)
-    dashed(s, (12, 0, 0), (12, 0, 19), 4, 1.7, duty=0.6, cap="flat")
-    pts = [(12 - 16 * math.sin(t), 0, 16 * math.cos(t)) for t in (math.radians(a) for a in range(-14, 41))]
-    return arc_arrow(s, pts, 14, 9, 1.9, 3.8)
+    for a, b, n in (((13, 0, 1.5), (13, 0, 12), 4), ((13, 0, 12), (6, 0, 12), 3)):
+        dashed(s, a, b, n, 1.0, duty=0.55, cap="flat")
+    pts = [(13 - 17.4 * math.sin(t), 0, 17.4 * math.cos(t)) for t in (math.radians(a) for a in range(-5, 33))]
+    return s.solid(pipe(pts, 0.6, 3, 12, (1.7, 3.6)), LIGHT)
 
 
 def thicken():
-    def sheet(t, y0, y1, src):
-        prof = [(15 * math.sin(a), 15 * math.cos(a)) for a in (math.radians(-48 + 96 * k / 20) for k in range(21))]
-        segs = [along_y([(a, za), (b, zb), (b, zb + t), (a, za + t)], y0, y1) for (a, za), (b, zb) in zip(prof, prof[1:])]
-        return union_frags(segs, src, chain)
+    """A thin skin given thickness along its normal."""
+    def sheet(r0, r1, src):
+        ring = lambda a, r: (r * math.sin(a), r * math.cos(a) - 16)
+        angles = [math.radians(-30 + 60 * k / 16) for k in range(17)]
+        return union_frags([along_y([ring(a, r0), ring(b, r0), ring(b, r1), ring(a, r1)], 0, 14)
+                            for a, b in zip(angles, angles[1:])], src, chain)
 
-    s = Scene().solid(sheet(1.0, 10, 19, 0), GREY).solid(sheet(5.6, 0, 10, 1), MADE)
-    return s.arrow((0, 5, 19), (0, 5, 32), w=2.4, head=4.6)
-
-
-def wrap(radius, lift, shape, src):
-    """A raised patch on a cylinder lying along y, shape given in (degrees from the top, y)."""
-    lo, y0, hi, y1 = shape.bounds
-    n = math.ceil((hi - lo) / 7)
-    out = []
-    for i in range(n):
-        part = shape.intersection(rect(lo + (hi - lo) * i / n, y0 - 1, lo + (hi - lo) * (i + 1) / n, y1 + 1))
-        for p in getattr(part, "geoms", [part]):
-            if p.area < 0.01:
-                continue
-            ring = list(p.convex_hull.exterior.coords)[:-1]
-            inner, outer = ([(r * math.sin(math.radians(a)), y, r * math.cos(math.radians(a))) for a, y in ring]
-                            for r in (radius - 0.3, radius + lift))
-            out.append(loft(inner, outer))
-    return union_frags(out, src)
+    s = Scene().solid(sheet(14.2, 16, 0), GREY, soft=0.2)
+    s.solid(sheet(16.7, 20.5, 1), MADE, gap=0.5, soft=0.3)
+    return s.solid(arrow3((0, 7, 4.5), (0, 7, 14.5), 0.75, src=2), LIGHT, gap=0.6)
 
 
 def emboss():
-    frame = rect(-34, 3, 34, 12).difference(rect(-13, 6, 13, 9))
-    profile = [(9 * math.sin(a), 9 * math.cos(a)) for a in (math.radians(-65 + 6.5 * i) for i in range(21))]
-    bar = along_y([(profile[0][0], 0)] + profile + [(profile[-1][0], 0)], 0, 15)
-    return Scene().solid(frags_of(bar), GREY).solid(wrap(9, 2.2, frame, 1), MADE)
+    """A letter standing out of a plate."""
+    letter = [box(-4.6, 0, -6, 3.2, 1.8, 12), box(-1.4, 0, 2.9, 6.2, 1.8, 3.1), box(-1.4, 0, -1.9, 4.6, 1.8, 2.9)]
+    s = Scene().solid(frags_of(box(-7.5, -2.4, -8.5, 15, 2.4, 17)), GREY)
+    return s.solid(union_frags(letter, 1), MADE)
 
 
 def fill_surface():
@@ -169,18 +146,17 @@ def fill_surface():
 
 
 def presspull():
-    s = Scene().solid(frags_of(box(0, 0, 0, 12, 12, 6)), GREY)
-    s.solid(frags_of(box(1.5, 1.5, 6, 9, 9, 4.5), 1), MADE)
-    x, y = at(14, 6)
-    s.arrow((x, y, 8), (x, y, 17.5), w=2.4, head=4.8)
-    return s.arrow((x, y, 8), (x, y, -1.5), w=2.4, head=4.8)
+    """One face of a block pulled out along its normal."""
+    s = Scene().solid(frags_of(box(0, 0, 0, 7.5, 12, 11)), GREY)
+    s.solid(frags_of(box(7.5, 0, 0, 5, 12, 11), 1), MADE, gap=0.55)
+    return s.solid(arrow3((12.6, 6, 5.5), (23, 6, 5.5), 0.75, src=2), LIGHT)
 
 
 def offset_face():
-    s = Scene().solid(frags_of(box(0, 0, 0, 11, 11, 7)), GREY)
-    s.solid(frags_of(box(0, 0, 13, 11, 11, 2), 1), MADE)
-    for x, y in ((0.8, 11), (11, 0.8)):
-        s.arrow((x, y, 7), (x, y, 13.2), w=1.8, head=3.2)
+    s = Scene().solid(frags_of(box(0, 0, 0, 11, 11, 6)), GREY)
+    s.solid(frags_of(box(0, 0, 14, 11, 11, 1.6), 1), MADE)
+    for x, y in ((1.0, 10.0), (10.0, 1.0)):
+        s.solid(arrow3((x, y, 6), (x, y, 13.4), 0.6, (1.45, 3.0), src=3), LIGHT, gap=0.5)
     return s
 
 
@@ -199,12 +175,14 @@ def imprint():
 
 
 def project():
-    s = Scene().solid(frags_of(box(-8.5, -8.5, 0, 17, 17, 1.4)), GREY)
-    s.poly(ring(0, 0, 1.4, 5.6), accent=True)
-    s.solid(frags_of(cyl(0, 0, 14.5, 19.5, 5.6), 1), GREY)
-    k = 5.6 * math.sqrt(0.5)
+    """The top of a post cast down on a plate."""
+    s = Scene().solid(frags_of(box(-8, -8, 0, 16, 16, 1.2)), GREY)
+    s.poly(ring(0, 0, 1.2, 5.2), accent=True, gap=0.5)
+    s.solid(frags_of(cyl(0, 0, 12.5, 16, 5.2), 1), GREY)
+    s.poly(ring(0, 0, 16, 5.2), accent=True, gap=0.5)
+    k = 5.2 * math.sqrt(0.5)
     for x, y in ((-k, k), (k, -k)):
-        dashed(s, (x, y, 13), (x, y, 3.4), 3, 1.6, duty=0.55, cap="flat")
+        dashed(s, (x, y, 11.6), (x, y, 2.2), 5, 1.0, duty=0.55, cap="flat")
     return s
 
 
@@ -226,7 +204,7 @@ def sketch():
     s.line(corners, 1.5, accent=True, closed=True)
     for p in corners:
         s.line([p], 3.0, accent=True, gap=False)
-    pencil(s, (11.3, 14.8), 50, 14, 2.9)
+    pencil(s, (11.6, 14.6), 52, 13, 1.75)
     return s
 
 

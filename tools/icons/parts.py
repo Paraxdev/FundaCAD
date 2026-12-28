@@ -84,12 +84,6 @@ def ellipse(cx, cy, a, b, n=48, a0=0.0, a1=2 * math.pi):
     return [(cx + a * math.cos(a0 + (a1 - a0) * i / n), cy + b * math.sin(a0 + (a1 - a0) * i / n)) for i in range(n)]
 
 
-def turn_line(cx, r, y, drop, n=24):
-    """The near half of one turn round an upright rod, falling by drop."""
-    return [(cx - r * math.cos(t), y + r * 0.34 * math.sin(t) - drop * t / math.pi)
-            for t in (math.pi * i / n for i in range(n + 1))]
-
-
 def paint(s, g, a, accent=False, gap=False):
     for q in getattr(g, "geoms", [g]):
         if q.geom_type != "Polygon" or q.area <= 0.05:
@@ -120,86 +114,100 @@ def flush(s, body, changed):
     return s
 
 
-def thread(s, y0, y1, R, r, pitch, chamfer):
-    lit, dim = [], []
-    for k in range(-1, int((y1 - y0) / pitch) + 3):
-        y = y0 + pitch * k
-        crest = turn_line(0, R, y, pitch / 2)
-        lit.append(Polygon(turn_line(0, r, y - pitch / 2, pitch / 2) + crest[::-1]).buffer(0))
-        dim.append(Polygon(crest + turn_line(0, r, y + pitch / 2, pitch / 2)[::-1]).buffer(0))
-    end = turn_line(0, R - chamfer, y1, 0)[::-1]
-    keep = Polygon([*turn_line(0, R, y0, 0), (R, y1 - chamfer), *end, (-R, y1 - chamfer)]).buffer(0)
-    sil = unary_union(lit + dim).intersection(keep).buffer(0.03).buffer(-0.03)
-    paint(s, sil, 0.45, True)
-    return paint(s, unary_union(lit).intersection(sil), over(0.45, 1.0), True)
+def threaded(z0, z1, R, r, pitch, src=0, x=0, y=0):
+    """A screw shank as a stack of ridges, each leaning as a helix does, and the lines of its valleys."""
+    k = pitch * 0.12
+    lean = lambda p: (p[0], p[1], p[2] + (p[0] - x - p[1] + y) * k)
+    ridges, valleys, z = [], [], z0
+    while z < z1 - 1e-6:
+        ridges += [cone(x, y, z, z + pitch * 0.3, r, R).moved(lean), cyl(x, y, z + pitch * 0.3, z + pitch * 0.55, R).moved(lean),
+                   cone(x, y, z + pitch * 0.55, z + pitch, R, r).moved(lean)]
+        if z > z0:
+            valleys.append([lean((x + r * math.cos(t), y + r * math.sin(t), z + 0.1)) for t in
+                            (math.radians(a) for a in range(-52, 143, 6))])
+        z += pitch
+    ridges.append(cone(x, y, z0 - 1.2, z0 + 0.2, r * 0.8, r))
+    ridges.append(cyl(x, y, z0, z1 + pitch, r - 0.05))
+    return union_frags(ridges, src), valleys
 
 
-def drillbit(s, y0, y1, r, tip, pitch):
-    body = Polygon([*ellipse(0, y0, r, r * 0.34, 25, math.pi, 2 * math.pi + math.pi / 25),
-                    (r, y1), (0, y1 + tip), (-r, y1)]).buffer(0)
-
-    def edge(y):
-        return [(-r - 0.1 + (2 * r + 0.2) * i / 16, y - pitch * 0.5 * i / 16 + 1.3 * math.sin(math.pi * i / 16))
-                for i in range(17)]
-
-    flutes = [Polygon(edge(y) + edge(y + pitch * 0.5)[::-1]).buffer(0) for y in (y0 + pitch * k for k in range(-2, 5))]
-    paint(s, body, 0.45, gap=True)
-    paint(s, unary_union(flutes).intersection(body), over(0.45, 1.0))
-    return paint(s, Polygon(ellipse(0, y0, r, r * 0.34)), 0.6)
+def helix(s, r, z0, z1, pitch, a0=0.0, w=0.8):
+    """Cuts the near side of a groove that winds round an upright rod."""
+    run, n = [], int((z1 - z0) / pitch * 48)
+    for i in range(n + 1):
+        t, z = a0 + math.tau * i / 48, z0 + pitch * i / 48
+        if math.cos(t) + math.sin(t) > 0.12:
+            run.append((r * math.cos(t), r * math.sin(t), z))
+        elif run:
+            s, run = (s.knock(run, w) if len(run) > 1 else s), []
+    return s.knock(run, w) if len(run) > 1 else s
 
 
-def insert(s, y0, R, h=3.8, g=1.2, ribs=4):
-    """A heat-set insert: two collars with coarse straight ribs, a groove between them and a dark bore."""
-    e = 0.34
+def cut_block(holes, h=10.0):
+    """A block with its near quarter cut out along the axis of the hole, the wall of the hole in accent."""
+    a = 7.6
+    blk, front = box(-a, -a, 0, 2 * a, 2 * a, h), box(0, 0, -1, a + 1, a + 1, h + 2)
+    rest = frags_of(blk, 0, keep_out=[front] + holes) + frags_of(front, 1, keep_in=[blk], keep_out=holes, flip=True)
+    wall = []
+    for i, c in enumerate(holes):
+        wall += frags_of(c, 2 + i, keep_in=[blk], keep_out=[front] + [o for o in holes if o is not c], flip=True)
+    return Scene().solid(rest, "body", group="cut").solid(wall, "changed", group="cut")
 
-    def can(ya, yb, q):
-        far = ellipse(0, ya, q, q * e, 25, math.pi, 2 * math.pi + math.pi / 24)
-        near = ellipse(0, yb, q, q * e, 25, 0, math.pi + math.pi / 24)
-        return Polygon(far + near).buffer(0)
 
-    cans = [can(y0, y0 + h, R), can(y0 + h + g, y0 + 2 * h + g, R)]
-    paint(s, unary_union(cans + [can(y0 + h, y0 + h + g, R * 0.75)]), 0.5, gap=True)
-    step = 2 * R / ribs
-    bars = [Polygon([(x, y0 - 3), (x + step * 0.55, y0 - 3), (x + step * 0.55, y0 + 3 * h), (x, y0 + 3 * h)])
-            for x in (-R + step * (k + 0.25) for k in range(ribs))]
-    paint(s, unary_union(bars).intersection(unary_union(cans)), 0.8)
-    paint(s, Polygon(ellipse(0, y0, R, R * e)), 0.95)
-    for k in (0.36, 0.14):
-        s.knock([P(*c) for c in ellipse(0, y0, R * k, R * k * e, 36)], R * e * 0.66, closed=True)
+def insert(s, z0, R, h):
+    """A heat-set insert: two ribbed collars, a groove between them and a bore."""
+    bore = cyl(0, 0, z0 - 1, z0 + h + 1, R * 0.52)
+
+    def collar(z, dz):
+        n = 18
+        pts = [(q * math.cos(t), q * math.sin(t)) for i in range(n)
+               for q, t in ((R, math.tau * (i - 0.27) / n), (R, math.tau * (i + 0.27) / n))]
+        return prism(pts, z, z + dz)
+
+    body = [collar(z0, h * 0.4), collar(z0 + h * 0.6, h * 0.4), cyl(0, 0, z0 + h * 0.4, z0 + h * 0.6, R * 0.8)]
+    s.solid(bored(body, bore, 20) + frags_of(bore, 21, keep_in=[body[1]], flip=True), "full")
+    for z in (z0, z0 + h * 0.6):
+        for i in range(18):
+            t = math.tau * (i + 0.5) / 18
+            if math.cos(t) + math.sin(t) > 0.1:
+                s.knock([(R * math.cos(t), R * math.sin(t), z + 0.15), (R * math.cos(t), R * math.sin(t), z + h * 0.4 - 0.25)], 0.4)
     return s
 
 
-def section(cutters):
-    """The deep block the hole icons share, cut in half through the hole's axis."""
-    blk = oslab([(-8, 0), (8, 0), (8, 10.5), (-8, 10.5)], -10, 0, DEEP)
-    return subtract(blk, cutters)
-
-
-def cut_block(cutters):
-    rest, cut = section(cutters)
-    return Scene().solid(rest, "body").solid(cut, "changed")
+def drilling():
+    """A bit going through a plate. The length inside the plate shows as a darker shape."""
+    a, h, r = 6.4, 4.2, 2.5
+    rest, cut = subtract(box(-a, -a, 0, 2 * a, 2 * a, h), [cyl(0, 0, -1, h + 1, r + 1.7)])
+    s = Scene().solid(rest, "body", group="plate").solid(cut, "changed", group="plate")
+    low = -7.2
+    bit = [cyl(0, 0, low, 15, r), cone(0, 0, low - 1.8, low, 0.05, r)]
+    s.solid(union_frags(bit, 5), "full", soft=0.2, gap=0.45)
+    for a0 in (0, math.pi):
+        helix(s, r, h + 1.2, 13, 7.5, a0 + 0.6, 0.8)
+    k = r * math.sqrt(1.5)
+    top = r * math.sqrt(0.5) - h + 0.6
+    side = [(-k, -low), (-k, top), (k, top), (k, -low)]
+    return s.shadow(side, 0.2)
 
 
 def holes():
     I = {}
-    I["app/holeSimple"] = cut_block([turned(-1, 12, 3.4)])
-    I["app/holeCounterbore"] = cut_block([turned(6.4, 14, 5.0), turned(-1, 12, 2.2)])
-    I["app/holeCountersink"] = cut_block([turned(7.1, 10.52, 2.2, 5.6), turned(-1, 12, 2.2)])
-    I["app/holeInsert"] = insert(cut_block([turned(4.0, 14, 4.4), turned(-1, 5, 2.6)]), -17.0, 4.6)
-
-    rest, cut = subtract(box(-7, -7, 0, 14, 14, 5), [cyl(0, 0, -1, 9, 4.8)])
-    I["app/hole"] = drillbit(Scene().solid(rest, "body").solid(cut, "changed"), -18.5, -8.5, 3.2, 2.8, 6.5)
-
-    R = 5.0
-    s = Scene()
-    shank = Polygon([(-R, 0), *turn_line(0, R, 6.6, 0), (R, 0)]).buffer(0)
-    cap = Polygon(ellipse(0, 0, R, R * 0.34))
-    side = shank.difference(cap)
-    paint(s, side, 0.36)
-    paint(s, side.intersection(Polygon([(-R, -9), (R * 0.35, -9), (R * 0.35, 29), (-R, 29)])), over(0.36, 0.52))
-    paint(s, cap, 0.75)
-    I["app/thread"] = thread(s, 6.6, 21.6, R, 3.3, 3.0, 1.4)
+    I["app/holeSimple"] = cut_block([cyl(0, 0, -1, 12, 3.6)])
+    I["app/holeCounterbore"] = cut_block([cyl(0, 0, 6.2, 12, 5.2), cyl(0, 0, -1, 11, 2.5)])
+    I["app/holeCountersink"] = cut_block([cone(0, 0, 6.6, 10.02, 2.4, 5.6), cyl(0, 0, -1, 11, 2.4)])
+    I["app/holeInsert"] = insert(cut_block([cyl(0, 0, 3.4, 12, 3.6), cyl(0, 0, -1, 11, 2.0)], 9), 12.6, 3.5, 5.4)
+    I["app/hole"] = drilling()
+    I["app/thread"] = cap_screw()
     return I
+
+
+def cap_screw():
+    frags, valleys = threaded(0, 12, 4.1, 3.2, 2.4)
+    s = Scene().solid(frags, "changed", soft=0.15)
+    for v in valleys:
+        s.knock(v, 0.5)
+    head, key = cyl(0, 0, 12, 17.4, 5.9, 48), prism(hexagon(0, 0, 3.3, 15), 14.4, 19)
+    return s.solid(frags_of(head, 5, keep_out=[key]) + frags_of(key, 6, keep_in=[head], flip=True), "body")
 
 
 def bored(solids, hole, src):
@@ -212,17 +220,17 @@ def bored(solids, hole, src):
 
 
 def fasteners():
-    def hexa(x, y, r, h):
-        px = P(x, 0)
-        return prism(hexagon(px[0], px[1], r, 15), -y, h - y)
-
-    R = 3.6
-    s = Scene().solid(frags_of(hexa(0, 0, 6.2, 4.2)), "changed")
-    paint(s, Polygon([(-R, 2.4), *turn_line(0, R, 6.4, 0), (R, 2.4)]), 0.56, True, gap=True)
-    thread(s, 6.4, 19, R, R - 1.0, 2.9, 0.9)
-    x, y = P(11.0, 0)[:2]
-    rest, cut = subtract(hexa(11.0, 15.0, 5.6, 3.8), [cyl(x, y, -17, -9, 2.8)])
-    return s.solid(rest, "body").solid(cut, "body")
+    """A hex bolt and its nut."""
+    hexa = lambda x, y, z, r, h: prism(hexagon(x, y, r, 15), z, z + h)
+    frags, valleys = threaded(0, 12, 3.6, 2.8, 2.4)
+    s = Scene().solid(frags, "changed", soft=0.15)
+    for v in valleys:
+        s.knock(v, 0.5)
+    s.solid(frags_of(hexa(0, 0, 12, 6.2, 4.4), 5), "changed")
+    x, y = 8.6, -8.6
+    x, y = x + 2.0, y + 2.0
+    rest, cut = subtract(hexa(x, y, 0, 5.4, 4.2), [cyl(x, y, -1, 6, 3.0)])
+    return s.solid(rest, "body", group="nut").solid(cut, "body", group="nut")
 
 
 def gear():
@@ -239,14 +247,16 @@ def gear():
 
 def bearing():
     def ring(r0, r1, src):
-        outer, hole = tilt(cyl(0, 0, 0, 3, r1, 32), 25), tilt(cyl(0, 0, -2, 6, r0, 32), 25)
+        outer, hole = cyl(0, 0, 0, 3.6, r1, 64), cyl(0, 0, -2, 6, r0, 64)
         return frags_of(outer, src, keep_out=[hole]) + frags_of(hole, src + 1, keep_in=[outer], flip=True)
 
-    s = Scene().solid(ring(7.4, 9.3, 0), "body").solid(ring(1.7, 4.4, 10), "body")
-    for i in range(5):
-        t = 2 * math.pi * i / 5 + math.radians(45)
-        ball = sphere(5.9 * math.cos(t), 5.9 * math.sin(t), 2.4, 2.2, 18, 10)
-        s.solid(frags_of(tilt(ball, 25), 20 + i), "changed")
+    s = Scene().solid(ring(7.7, 9.6, 0), "body").solid(ring(1.7, 3.7, 10), "body")
+    for i in range(8):
+        t = math.tau * (i + 0.5) / 8
+        ball = frags_of(sphere(5.7 * math.cos(t), 5.7 * math.sin(t), 2.5, 1.65, 28, 14), 20 + i)
+        for f in ball:
+            f.step = 0.15
+        s.solid(ball, "changed", gap=0.45, soft=0.2)
     return s
 
 
@@ -428,7 +438,7 @@ def knurl():
 
 def blob():
     """Three joined balls under one skin, with the node skeleton that shapes them."""
-    balls = [(F(0, 0, 0), 6.0), (F(10, 0, 3), 4.2), (F(3, 0, 12.5), 4.0)]
+    balls = [(F(0, 0, 0), 5.4), (F(13.5, 0, 2.5), 4.0), (F(3.5, 0, 15), 3.8)]
     solids = [sphere(*p, r, 36, 18) for p, r in balls]
     c, R = balls[0]
     for p, r in balls[1:]:
@@ -456,25 +466,24 @@ def blob():
     part["srcs"] = []
     s = Scene().part(part, "changed")
     for p, _ in balls[1:]:
-        s.line([c, p], 0.9)
+        L = math.dist(c, p)
+        s.line([tuple(a + (b - a) * k for a, b in zip(c, p)) for k in (3.2 / L, 1 - 3.2 / L)], 0.8)
     for p, _ in balls:
-        s.line([p], 2.6)
+        s.line([p], 2.1)
     return s
 
 
 def printer():
-    hw, lh, zt = 4.4, 3.0, 13.5
-    s = Scene().solid(frags_of(fprism([(-9, -4.5), (9, -4.5), (9, 4.5), (-9, 4.5)], -2.0, 0)), "body")
-    frame = [slab([(-9, 0), (-7, 0), (-7, zt + 2.2), (-9, zt + 2.2)], -3.6, -1.6),
-             slab([(7, 0), (9, 0), (9, zt + 2.2), (7, zt + 2.2)], -3.6, -1.6),
-             slab([(-9, zt), (9, zt), (9, zt + 2.2), (-9, zt + 2.2)], -3.6, -1.6)]
-    s.solid(union_frags(frame, 1), "body")
-    s.solid(frags_of(fprism([(-hw, -1.5), (hw, -1.5), (hw, 3), (-hw, 3)], 0, 2 * lh), 5), "changed")
-    s.knock([F(-hw, 3, lh), F(hw, 3, lh), F(hw, -1.5, lh)], 0.6)
-    cx, cy, _ = F(0, 0.8, 0)
-    head = [slab([(-3.2, zt - 1.2), (3.2, zt - 1.2), (3.2, zt + 3.4), (-3.2, zt + 3.4)], -1.6, 2.4),
-            cone(cx, cy, 2 * lh + 1.6, zt - 1.2, 0.35, 2.6)]
-    return s.solid(union_frags(head, 8), "full")
+    """Base, bed, a portal of two posts and a beam, and the head on its rail over the print."""
+    n, d, z = 20, 15, 18
+    s = Scene().solid(frags_of(box(0, 0, 0, n, d, 2.0)), "body")
+    s.solid(frags_of(box(3.4, 4.2, 2.6, n - 6.8, d - 5.4, 0.9), 1), "body", gap=0.35, soft=0.2)
+    posts = [box(0, 0.6, 2.0, 1.8, 2.0, z - 2.0), box(n - 1.8, 0.6, 2.0, 1.8, 2.0, z - 2.0), box(0, 0.6, z, n, 2.0, 1.8)]
+    s.solid(union_frags(posts, 2), "body", soft=0.2, gap=0.4)
+    s.solid(frags_of(box(1.8, 1.0, 11.8, n - 3.6, 1.0, 1.4), 5), "body", soft=0.2, gap=0.3)
+    s.solid(frags_of(box(6.6, 5.6, 3.5, 5.6, 5.6, 4.0), 6), "changed", gap=0.45)
+    head = [box(7.6, 2.0, 10.8, 3.6, 4.0, 3.8), cone(9.4, 4.8, 8.8, 10.8, 0.4, 1.3)]
+    return s.solid(union_frags(head, 8), "full", soft=0.2, gap=0.45)
 
 
 def others():
@@ -483,20 +492,17 @@ def others():
 
 
 def drawing():
-    def on(pts):
-        return [(u * S, -u * S, z) for u, z in pts]
+    """A sheet standing on edge, with the outline of a part and a title block."""
+    w, h = 17.0, 18.5
+    on = lambda pts: [(0, -u, z) for u, z in pts]
+    sheet = loft([(-1.0, -u, z) for u, z in rect_uz(0, w, 0, h)], on(rect_uz(0, w, 0, h)))
+    s = Scene().solid(frags_of(sheet), "body", soft=0.3)
+    s.line(on([(3, 3.6), (3, 15), (14, 15), (14, 10), (8.2, 10), (8.2, 3.6)]), 1.15, accent=True, closed=True, gap=0.45)
+    return s.poly(on(rect_uz(10.4, w - 1.4, 1.6, 5.6)), gap=0.3)
 
-    U, Z, fold = 8.0, 19.0, 5.0
-    pts = [(-U, 0), (U, 0), (U, Z - fold), (U - fold, Z), (-U, Z)]
-    sheet = loft([((u - 1) * S, (-u - 1) * S, z) for u, z in pts], on(pts))
-    s = Scene().solid(frags_of(sheet), "body")
-    s.poly(on([(U - fold, Z), (U - fold, Z - fold), (U, Z - fold)]))
-    s.line(on([(-5.0, 7.8), (3.6, 7.8), (3.6, 10.8), (-1.4, 10.8), (-1.4, 14.6), (-5.0, 14.6)]), 1.8,
-           accent=True, closed=True)
-    s.line(on([(-5.0, 4.6), (3.6, 4.6)]), 1.1, gap=False)
-    for u in (-5.0, 3.6):
-        s.line(on([(u, 3.6), (u, 5.6)]), 1.2, gap=False)
-    return s.poly(on([(0.4, 0.9), (U - 1.0, 0.9), (U - 1.0, 2.6), (0.4, 2.6)]), gap=False)
+
+def rect_uz(u0, u1, z0, z1):
+    return [(u0, z0), (u1, z0), (u1, z1), (u0, z1)]
 
 
 def build():
