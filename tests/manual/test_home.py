@@ -113,6 +113,14 @@ class Build(unittest.TestCase):
         self.assertNotIn(bh.FC2_TAG, page[:page.index("<details")])
         self.assertNotIn(bh.FC1_TAG, fold)
 
+    def test_the_android_app_is_offered_with_the_development_build(self):
+        page = bh.download_page()
+        fold = page[page.index("<details"):page.index("</details>")]
+        self.assertIn("Android", fold)
+        self.assertNotIn("Android", page.replace(fold, ""))
+        script = (bh.HOME / "home.js").read_text(encoding="utf-8")
+        self.assertIn('os: "android"', script)
+
     def test_the_root_holds_the_landing_in_place_of_the_redirect(self):
         out = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (out / "beta").mkdir()

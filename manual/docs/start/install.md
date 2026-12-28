@@ -12,7 +12,7 @@ Want something settled? [FundaCAD 1](#fundacad-1) stays the stable choice, and b
 2. **Release Candidate**: the next finished version, out early for testing. Each one gets its own release, such as `v2.0.0-rc.1`, on the same page, and the [download page](https://fundacad.dev/download/) offers the newest one until that version is finished.
 3. **Develop**: the [v2-experimental release](https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental), rebuilt as changes land, for trying them early. Some things in it may not work yet.
 
-The file names below are the same in all three.
+The file names below are the same in all three, except the Android app, which only Develop has.
 
 ## Windows
 
@@ -56,6 +56,15 @@ The other files:
 For an ARM computer, take the files with `arm64` or `aarch64` in the name.
 
 To remove it, run `flatpak uninstall dev.fundacad.Experimental`, `sudo apt remove fundacad-2-experimental` or `sudo dnf remove fundacad-2-experimental`, or delete the AppImage.
+
+## Android
+
+The Android app comes with the Develop builds. It needs Android 10 or later on a 64 bit ARM phone or tablet.
+
+1. On the device, open the [download page](https://fundacad.dev/download/), choose Show development builds and download `fundacad-2-experimental-android-arm64.apk`.
+2. Open the file, and allow the install when Android asks.
+
+The app does not update itself. Install the newer APK over the old one, your files stay.
 
 ## Plugins
 
