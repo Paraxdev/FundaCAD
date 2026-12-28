@@ -605,9 +605,9 @@ alike choices differ at a glance and risky ones look risky. Plain Cancel or Clos
 Use `<Icon name="…" :size="N" />` (`components/shell/Icon.vue`), default 16, or
 `IconButton.vue` (20 at `lg`, 14 at `md` and `sm`). The app has one icon
 set and no choice of another: SVG files in `crates/fundacad-app/assets/icons/app/`,
-written by `tools/icons/build.py`: 24 by 24 viewBox, about 20 by 20 live area,
-`stroke-width` 1.4, round caps and joins, no fill, no hard colors
-(`tests/ui/iconFiles.test.ts`). Color comes from `currentColor`: idle
+written by `tools/icons/build.py`. A tool is a small solid in isometric view, gray for what is
+there and accent for what the tool makes, changes or picks, and it shows what people already
+picture for that tool. [plugin-icons.md](fc2/plugin-icons.md) has the full rules, for plugins and for the app. Color comes from `currentColor`: idle
 `--text-dim` or `--text-mute`, hover `--text`, active `--accent-hot`. Never use
 a Unicode glyph or emoji as an icon.
 

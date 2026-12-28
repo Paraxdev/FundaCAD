@@ -56,8 +56,7 @@ logic.wasm             optional, app-side component, world fundacad:app@1
 geometry.wasm          optional, engine-side component, world fundacad:plugin@1
 ui/                    optional, declarative forms and panels (*.json)
 locales/<lang>.json    UI strings, en required
-icons/icon.svg         list and consent dialog
-icons/glyph.svg        rail tool and feature glyph, single color, the host tints it
+icons/*.svg            icon in lists and consent, glyph on its tools, the host tints them, see plugin-icons.md
 assets/                read-only data the plugin reads by name (catalogs, presets, images)
 README.md, LICENSE     shown from the plugin's row
 signature.json         optional, see below
