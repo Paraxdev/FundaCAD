@@ -435,7 +435,7 @@ pub fn set_enabled(cx: &mut App, id: &str, on: bool) {
     cx.refresh_windows();
 }
 
-/// Rebuilds a document with a step of plugin `id`. The engine looks at the switches only when it builds.
+/// Rebuilds a document with a step of plugin `id`. The engine looks at the plugins and switches only when it builds.
 fn rebuild_steps(id: &str, cx: &mut App) {
     let found = found(cx);
     let Some(f) = found.iter().find(|f| manifest::same_id(&f.manifest.id, id)) else { return };

@@ -24,7 +24,7 @@ fn every_generated_icon_passes_the_check_a_package_is_held_to() {
     for pack in packs {
         for e in std::fs::read_dir(root.join(pack)).unwrap().flatten() {
             let svg = std::fs::read_to_string(e.path()).unwrap();
-            assert_eq!(check(&svg), Ok(()), "{}", e.path().display());
+            assert!(check(&svg).is_ok(), "{}: {:?}", e.path().display(), check(&svg));
             seen += 1;
         }
     }
@@ -33,29 +33,42 @@ fn every_generated_icon_passes_the_check_a_package_is_held_to() {
 
 #[test]
 fn only_paths_in_one_color_get_through() {
-    assert_eq!(check(PLAIN), Ok(()));
-    assert_eq!(check(&PLAIN.replace("/>", "></path>")), Ok(()));
-    for bad in [
-        String::new(),
-        "<svg".into(),
-        PLAIN.replace("</svg>", ""),
-        PLAIN.replace("24 24\"", "48 48\""),
-        PLAIN.replace("currentColor", "#fff"),
-        PLAIN.replace("<path", "<image"),
-        PLAIN.replace("<path ", "<path fill=\"red\" "),
-        PLAIN.replace("<path ", "<path style=\"fill:url(#a)\" "),
-        PLAIN.replace("<path ", "<path onclick=\"x\" "),
-        PLAIN.replace("M4 4", "&#77;4 4"),
-        PLAIN.replace("<svg ", "<svg onload=\"x\" "),
-        PLAIN.replace("0.5", "1.5"),
-        PLAIN.replace("<path", "<!-- a --><path"),
-        PLAIN.replace("<path", "<script>x</script><path"),
-        PLAIN.replace("</svg>", "text</svg>"),
-        format!("<!DOCTYPE svg>{PLAIN}"),
-        format!("{PLAIN}{PLAIN}"),
-    ] {
+    let all: serde_json::Value = serde_json::from_str(include_str!("../../../../tools/icons/samples.json")).unwrap();
+    let text = |v: &serde_json::Value| v.as_str().unwrap().to_owned();
+    let list = |k: &str| -> Vec<String> {
+        let fill = |v| text(v).replace("{}", &text(&all["root"])).replace("[]", &text(&all["path"]));
+        all[k].as_array().unwrap().iter().map(fill).collect()
+    };
+    for good in list("good") {
+        assert!(check(&good).is_ok(), "{good}: {:?}", check(&good));
+    }
+    for bad in list("bad") {
         assert!(check(&bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn an_icon_that_draws_nothing_is_none_and_64_files_are_looked_at() {
+    let empty = PLAIN.replace(&PLAIN[PLAIN.find("<path").unwrap()..PLAIN.find("</svg>").unwrap()], "");
+    let dir = package(
+        "blank",
+        &[
+            ("blank.svg", &empty),
+            ("half.svg", &empty),
+            ("half.accent.svg", "<svg/>"),
+            ("lit.svg", &empty),
+            ("lit.accent.svg", PLAIN),
+        ],
+    );
+    let own = Own::read(&dir);
+    assert_eq!((own.icon("blank"), own.icon("half")), (None, None));
+    assert!(own.icon("lit").is_some());
+
+    let names: Vec<_> = (0..64).map(|i| format!("a{i:02}.svg")).collect();
+    let mut files: Vec<_> = names.iter().map(|n| (n.as_str(), "<svg/>")).collect();
+    files.push(("b.svg", PLAIN));
+    assert_eq!(Own::read(&package("blank", &files)).icon("b"), None);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

@@ -21,9 +21,10 @@ A plugin without icons shows a puzzle piece. A form may also name an icon the ap
 
 A file that breaks one is left out, and the log says why.
 
-- The root is `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">`. Only `width` and `height` may be added.
+- The root is `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">`. `width="24"` and `height="24"` may be added, nothing else, and no `<?xml?>` line before it.
 - Inside are only `<path>` elements with `d`, `fill-opacity` and `fill-rule`. No strokes, groups, transforms, gradients, styles, text, images, comments or doctype. Turn strokes into outlines.
-- At most 24 KB a file and 64 files a package. Names are letters, digits, `-` and `_`.
+- Every path draws something, and no number in `d` is over 1000.
+- At most 24 KB a file and 64 files a package, none in a subfolder. Names are up to 64 letters, digits, `-` and `_`.
 
 `tools/icons/check.py` in this repo checks the same rules, and that nothing comes closer than 1 unit to the edge:
 

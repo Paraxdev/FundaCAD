@@ -12,6 +12,7 @@ on:
       - "third_party/gpui/**"
       - "packaging/fc2/**"
       - "plugins/**"
+      - "tools/icons/**"
       - ".github/workflows/fc2-app.yml"
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - "third_party/gpui/**"
       - "packaging/fc2/**"
       - "plugins/**"
+      - "tools/icons/**"
       - ".github/workflows/fc2-app.yml"
   # By hand it runs the tests, or makes a FundaCAD 2 release candidate or finished release from main, docs/PACKAGING.md.
   workflow_dispatch:
@@ -101,7 +103,9 @@ jobs:
 
       - name: Plugin packer tests
         if: runner.os == 'Linux'
-        run: python3 scripts/test_pack_fplugins.py
+        run: |
+          python3 scripts/test_pack_fplugins.py
+          python3 tools/icons/test_check.py
 
       - name: Update feed and release guard tests
         if: runner.os == 'Linux'

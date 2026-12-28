@@ -334,7 +334,10 @@ pub fn inspect(file: &Path, root: &Path, natives: &[String]) -> Result<Candidate
         return Err(e);
     }
     Ok(Candidate {
-        mark: super::icons::Own::read(&staging).icon("icon"),
+        mark: super::icons::Own::read(&staging).icon("icon").or_else(|| {
+            let vouched = matches!(trust, Trust::Official | Trust::Known { .. });
+            vouched.then(|| super::icons::bundled(&manifest.id)).flatten().map(str::to_owned)
+        }),
         replaces,
         manifest,
         root: root.to_owned(),

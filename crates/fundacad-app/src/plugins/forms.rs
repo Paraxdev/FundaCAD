@@ -8,6 +8,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde_json::{json, Map, Value};
@@ -19,6 +20,7 @@ use crate::selection::{Pick, PickKind, Selection};
 use crate::tools::{Start, Target, Tool};
 
 static FORMS: Mutex<Vec<&'static FeatureKind>> = Mutex::new(Vec::new());
+static CHANGES: AtomicU64 = AtomicU64::new(0);
 /// The language and text each form was read from, so finding the package again reads only what changed.
 static SOURCES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
@@ -600,6 +602,12 @@ pub fn register(kind: FeatureKind) {
     let mut forms = FORMS.lock().unwrap_or_else(|e| e.into_inner());
     forms.retain(|k| k.ty != kind.ty);
     forms.push(Box::leak(Box::new(kind)));
+    CHANGES.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Goes up with every form held, since a step keeps the name and icon it was read with.
+pub fn changes() -> u64 {
+    CHANGES.load(Ordering::Relaxed)
 }
 
 pub fn kind(ty: &str) -> Option<&'static FeatureKind> {

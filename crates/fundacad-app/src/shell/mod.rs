@@ -92,6 +92,8 @@ pub struct Shell {
     source: Option<Doc>,
     /// Bumped on every write of `source`, the Items row cache keys on it instead of comparing documents.
     source_gen: u64,
+    /// `forms::changes` when `source` was read.
+    source_forms: u64,
     /// The viewport's count of documents opened when `doc` was read, so a new one starts with the marker at its end.
     opened: u64,
     /// The viewport's move_based the move fields last showed.
@@ -289,6 +291,7 @@ impl Shell {
             doc,
             source: None,
             source_gen: 0,
+            source_forms: 0,
             opened: 0,
             based: 0,
             move_ticks: 0,
@@ -334,13 +337,15 @@ impl Shell {
         // An STL has no steps, so History empties instead of keeping the last document's.
         let empty = Doc::new();
         let doc = viewport.doc().unwrap_or(&empty);
-        if self.source.as_ref() == Some(doc) {
+        let forms = crate::plugins::forms::changes();
+        if self.source.as_ref() == Some(doc) && self.source_forms == forms {
             return self.sync_move_typed(window, cx);
         }
         let params_were = self.param_texts(cx);
         self.doc = Document::from_funda(self.doc.name.clone(), doc);
         self.source = Some(doc.clone());
         self.source_gen += 1;
+        self.source_forms = forms;
         self.based = viewport.move_based();
         self.timeline_synced(doc, same_document);
         let mut texts: HashMap<String, String> = self.texts();

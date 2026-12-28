@@ -112,6 +112,7 @@ fn accept(cx: &mut App) {
     match package::install(&c) {
         Ok(_) => {
             super::rescan(cx, None);
+            super::rebuild_steps(&c.manifest.id, cx);
             let key = if c.replaces.is_some() { "plugins.toast.updated" } else { "plugins.toast.installed" };
             overlay::toast(cx, Toast::info(tr!(key, name = name)));
         }

@@ -19,6 +19,8 @@ use crate::theme::Theme;
 
 const MAX_BYTES: u64 = 24 * 1024;
 const MAX_FILES: usize = 64;
+/// Drawing a curve takes memory that grows with its numbers, so they stay near the 24 grid.
+const MAX_NUMBER: f64 = 1000.;
 /// Asset folders of packages start with this. The rest hashes what is in them, since GPUI caches an icon by its path.
 const FOLDER: &str = "pkg-";
 /// What a plugin without an icon of its own shows.
@@ -65,21 +67,24 @@ impl Own {
         let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
         paths.sort();
         let mut files = Vec::new();
+        let mut seen = 0;
         for path in paths {
             let Some(name) = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".svg")) else {
                 continue;
             };
             let refuse = |why: &str| log::warn!("{}: icon refused: {why}", path.display());
-            if !name_ok(name.strip_suffix(".accent").unwrap_or(name)) {
-                refuse("the name is not plain");
-            } else if files.len() == MAX_FILES {
+            seen += 1;
+            if seen > MAX_FILES {
                 refuse("a package may hold 64 icon files");
                 break;
+            }
+            if !name_ok(name.strip_suffix(".accent").unwrap_or(name)) {
+                refuse("the name is not plain");
             } else if std::fs::metadata(&path).map_or(true, |m| m.len() > MAX_BYTES) {
                 refuse("it is over 24 KB");
             } else {
-                match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| check(&s).map(|()| s)) {
-                    Ok(svg) => files.push((name.to_owned(), svg)),
+                match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| Ok((check(&s)?, s))) {
+                    Ok((paths, svg)) => files.push((name.to_owned(), svg, paths > 0)),
                     Err(why) => refuse(&why),
                 }
             }
@@ -88,16 +93,18 @@ impl Own {
             return Self::default();
         }
         let mut hash = Sha256::new();
-        for (name, svg) in &files {
+        for (name, svg, _) in &files {
             hash.update(name.as_bytes());
             hash.update([0]);
             hash.update(svg.as_bytes());
             hash.update([0]);
         }
         let folder = hash.finalize().iter().take(8).fold(FOLDER.to_owned(), |s, b| format!("{s}{b:02x}"));
-        let names = files.iter().map(|(n, _)| n.clone()).filter(|n| !n.ends_with(".accent")).collect();
+        let draws: BTreeSet<&str> = files.iter().filter(|f| f.2).map(|f| f.0.as_str()).collect();
+        let shown = |n: &str| draws.contains(n) || draws.contains(format!("{n}.accent").as_str());
+        let names = files.iter().map(|f| &f.0).filter(|n| !n.ends_with(".accent") && shown(n)).cloned().collect();
         let mut shipped = SHIPPED.write().unwrap_or_else(|e| e.into_inner());
-        for (name, svg) in files {
+        for (name, svg, _) in files {
             shipped.insert(format!("icons/{folder}/{name}.svg"), svg.into_bytes().into());
         }
         Self { folder, names }
@@ -135,7 +142,11 @@ pub fn mark(id: &str) -> String {
     if let Some(own) = MARKS.read().unwrap_or_else(|e| e.into_inner()).get(&id.to_lowercase()) {
         return own.clone();
     }
-    BUNDLED.iter().find(|(b, _)| manifest::same_id(b, id)).map_or(GENERIC, |(_, icon)| icon).to_owned()
+    bundled(id).unwrap_or(GENERIC).to_owned()
+}
+
+pub fn bundled(id: &str) -> Option<&'static str> {
+    BUNDLED.iter().find(|(b, _)| manifest::same_id(b, id)).map(|(_, icon)| *icon)
 }
 
 /// A plugin's mark on its tile, before its name in a list.
@@ -155,8 +166,10 @@ pub fn tile(t: &Theme, icon: &str, faded: bool) -> impl IntoElement {
 }
 
 /// Only `<svg>` and filled `<path>`s in one color on the 24 grid. No links, images, styles or scripts get through.
-pub fn check(svg: &str) -> Result<(), String> {
+/// Gives the number of paths. tools/icons/check.py holds authors to the same, samples.json there keeps the two alike.
+pub fn check(svg: &str) -> Result<usize, String> {
     let mut depth = 0;
+    let mut paths = 0;
     let mut rest = svg.trim_start_matches('\u{feff}').trim();
     let mut closed = false;
     while !rest.is_empty() {
@@ -170,7 +183,8 @@ pub fn check(svg: &str) -> Result<(), String> {
             (1, "/svg") => (depth, closed) = (0, true),
             (2, "/path") => depth = 1,
             (0, _) => {
-                let a = attributes(tag.strip_prefix("svg").ok_or("the root is not an svg element")?)?;
+                let single = tag.strip_suffix('/');
+                let a = attributes(single.unwrap_or(tag).strip_prefix("svg").ok_or("the root is not an svg element")?)?;
                 let one = |k: &str| a.iter().find(|(n, _)| *n == k).map(|(_, v)| *v);
                 if one("xmlns") != Some("http://www.w3.org/2000/svg") {
                     return Err("xmlns is not http://www.w3.org/2000/svg".into());
@@ -186,16 +200,27 @@ pub fn check(svg: &str) -> Result<(), String> {
                 {
                     return Err(format!("{k} on the svg element"));
                 }
-                depth = 1;
+                // The size decides how far a drawing reaches past the room an icon has.
+                if ["width", "height"].iter().any(|k| one(k).is_some_and(|v| v != "24")) {
+                    return Err("width and height are 24 or left out".into());
+                }
+                if single.is_some() {
+                    closed = true;
+                } else {
+                    depth = 1;
+                }
             }
             (1, _) => {
                 let single = tag.strip_suffix('/');
                 let a = attributes(
                     single.unwrap_or(tag).strip_prefix("path").ok_or("only path elements draw in an icon")?,
                 )?;
+                if !a.iter().any(|(k, _)| *k == "d") {
+                    return Err("a path without d".into());
+                }
                 for (k, v) in a {
                     let ok = match k {
-                        "d" => v.chars().all(|c| "MmLlHhVvCcSsQqTtAaZzeE0123456789+-., \n\r\t".contains(c)),
+                        "d" => outline(v).map(|()| true)?,
                         "fill-opacity" => v.parse::<f32>().is_ok_and(|o| o > 0. && o <= 1.),
                         "fill-rule" => v == "evenodd" || v == "nonzero",
                         _ => false,
@@ -204,6 +229,7 @@ pub fn check(svg: &str) -> Result<(), String> {
                         return Err(format!("{k} on a path"));
                     }
                 }
+                paths += 1;
                 if single.is_none() {
                     depth = 2;
                 }
@@ -212,10 +238,86 @@ pub fn check(svg: &str) -> Result<(), String> {
         }
     }
     if closed {
-        Ok(())
+        Ok(paths)
     } else {
         Err("the svg element is not closed".into())
     }
+}
+
+fn outline(d: &str) -> Result<(), String> {
+    let mut rest = blank(d);
+    let mut drawn = false;
+    if !rest.starts_with(['M', 'm']) {
+        return Err("a path starts with M".into());
+    }
+    while let Some(c) = rest.chars().next() {
+        let takes = match c.to_ascii_uppercase() {
+            'M' | 'L' | 'T' => 2,
+            'H' | 'V' => 1,
+            'C' => 6,
+            'S' | 'Q' => 4,
+            'A' => 7,
+            'Z' => 0,
+            _ => return Err(format!("{c:?} in a path")),
+        };
+        rest = blank(&rest[1..]);
+        let mut sets = 0;
+        while takes > 0 {
+            for k in 0..takes {
+                if sets + k > 0 {
+                    rest = blank(rest);
+                    rest = blank(rest.strip_prefix(',').unwrap_or(rest));
+                }
+                let flag = takes == 7 && (k == 3 || k == 4);
+                let len = if flag { usize::from(rest.starts_with(['0', '1'])) } else { number(rest) };
+                let value = rest[..len].parse::<f64>().map_err(|_| format!("{c} lacks numbers"))?;
+                if value.abs() > MAX_NUMBER {
+                    return Err(format!("a number over {MAX_NUMBER} in a path"));
+                }
+                rest = &rest[len..];
+            }
+            sets += 1;
+            if !blank(rest).starts_with(|c: char| c.is_ascii_digit() || "+-.,".contains(c)) {
+                break;
+            }
+        }
+        drawn |= sets > usize::from(c.eq_ignore_ascii_case(&'m'));
+        rest = blank(rest);
+    }
+    if drawn {
+        Ok(())
+    } else {
+        Err("a path that draws nothing".into())
+    }
+}
+
+fn blank(s: &str) -> &str {
+    s.trim_start_matches([' ', '\t', '\r', '\n'])
+}
+
+/// The length of the number `s` starts with, 0 without one.
+fn number(s: &str) -> usize {
+    let digits = |s: &str| s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let sign = |s: &str| usize::from(s.starts_with(['+', '-']));
+    let start = sign(s);
+    let whole = digits(&s[start..]);
+    let mut end = start + whole;
+    let mut fraction = 0;
+    if s[end..].starts_with('.') {
+        fraction = digits(&s[end + 1..]);
+        end += 1 + fraction;
+    }
+    if whole + fraction == 0 {
+        return 0;
+    }
+    if let Some(power) = s[end..].strip_prefix(['e', 'E']) {
+        let sign = sign(power);
+        let digits = digits(&power[sign..]);
+        if digits > 0 {
+            end += 1 + sign + digits;
+        }
+    }
+    end
 }
 
 fn attributes(mut s: &str) -> Result<Vec<(&str, &str)>, String> {

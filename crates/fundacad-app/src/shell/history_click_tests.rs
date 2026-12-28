@@ -199,3 +199,29 @@ fn folders_keep_their_steps_editable_and_search_reveals_matches(app: &mut TestAp
     assert!(r.cx.debug_bounds("history-folder-f2").is_none());
     r.open("step-f3", "f3");
 }
+
+#[gpui::test]
+fn a_step_takes_the_icon_an_updated_plugin_brings(cx: &mut TestAppContext) {
+    const TY: &str = "historyicontest";
+    let dir = std::env::temp_dir().join(format!("funda-history-icon-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("ui")).unwrap();
+    let bring = |icon: &str| {
+        let json =
+            format!(r#"{{"type": "column", "id": "n", "label": "n", "form": {{"glyph": "{icon}"}}, "children": []}}"#);
+        std::fs::write(dir.join(format!("ui/{TY}.json")), json).unwrap();
+        crate::plugins::forms::register(crate::plugins::forms::read(&dir, &[TY.to_owned()], "en").remove(0).unwrap());
+    };
+    let Some(mut r) = rig(cx) else { return };
+    bring("toolbox/teardrop");
+    let mut doc = crate::files::new_document();
+    doc.insert("features".into(), json!([{"id": "f1", "type": TY}]));
+    r.cx.update(|_, cx| r.v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    r.redraw();
+    let glyph = |r: &mut Rig| r.cx.update(|_, cx| r.s.read(cx).doc.features[0].glyph);
+    assert_eq!(glyph(&mut r), "toolbox/teardrop");
+    bring("gears/gear");
+    r.cx.update(|_, cx| r.v.update(cx, |_, cx| cx.notify()));
+    r.redraw();
+    assert_eq!(glyph(&mut r), "gears/gear");
+    let _ = std::fs::remove_dir_all(dir);
+}

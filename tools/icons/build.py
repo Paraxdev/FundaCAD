@@ -30,15 +30,15 @@ def icons(only=None, script=None):
             if twice:
                 sys.exit(f"{module.__name__}.py draws again: {', '.join(sorted(twice))}")
             defs.update(more)
-    out = {}
+    out, failed = {}, []
     for name in sorted(defs):
         if only and name not in only and name.removeprefix("app/") not in only:
             continue
         try:
             out[name] = defs[name].render()
         except Exception as e:
-            print("failed:", name, repr(e))
-    return out
+            failed.append(f"{name}: {e!r}")
+    return out, failed
 
 
 def write(rendered, folder, prune=True):
@@ -93,12 +93,13 @@ def main():
     a = ap.parse_args()
     if a.script and a.out == OUT:
         ap.error("--script needs --out, the plugin's icons folder")
-    rendered = icons(set(a.names) or None, a.script)
+    rendered, failed = icons(set(a.names) or None, a.script)
     write(rendered, a.out, prune=not a.names)
     if a.sheet:
         sheet(rendered, a.sheet)
     print(f"{len(rendered)} icons, {sum(1 for b, x in rendered.values() if x)} with an accent layer")
-    bad = [f"{n}: {why}" for n, (b, x) in rendered.items() for svg in (b, x) if svg for why in check.faults(svg, svg is b and bool(x))]
+    bad = [f"failed: {why}" for why in failed]
+    bad += [f"{n}: {why}" for n, (b, x) in rendered.items() for svg in (b, x) if svg for why in check.faults(svg, svg is b and bool(x))]
     if bad:
         sys.exit("\n".join(bad))
 
