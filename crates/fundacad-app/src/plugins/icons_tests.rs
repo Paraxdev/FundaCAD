@@ -19,7 +19,7 @@ fn package(name: &str, files: &[(&str, &str)]) -> PathBuf {
 #[test]
 fn every_generated_icon_passes_the_check_a_package_is_held_to() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/icons");
-    let packs = ["gears", "organic", "printing", "screws", "texture", "toolbox"];
+    let packs = ["app", "drawings", "gears", "organic", "printing", "screws", "texture", "toolbox"];
     let mut seen = 0;
     for pack in packs {
         for e in std::fs::read_dir(root.join(pack)).unwrap().flatten() {
@@ -28,7 +28,7 @@ fn every_generated_icon_passes_the_check_a_package_is_held_to() {
             seen += 1;
         }
     }
-    assert!(seen > 20, "{seen}");
+    assert!(seen > 250, "{seen}");
 }
 
 #[test]
