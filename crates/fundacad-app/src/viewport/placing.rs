@@ -9,6 +9,7 @@ mod tests;
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use fundacad_client::Doc;
 use glam::{DVec3, Quat, Vec2, Vec3};
@@ -21,6 +22,11 @@ use super::scene::{Body, SceneBody};
 use super::Viewport;
 use crate::i18n;
 use crate::plugins::shapes::Part;
+
+/// How often, and how many times, a part let go before its shape is made looks for it. One that is not made by then
+/// lands with its origin on the floor.
+const SHAPE_POLL: Duration = Duration::from_millis(50);
+const SHAPE_WAITS: usize = 100;
 
 /// Where a part's local origin lands and which way its local Z points, the `placement` of the engine's generateShape.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -424,10 +430,36 @@ impl Viewport {
         if !self.win.bounds.contains(&at) {
             return true;
         }
-        let spot = self.spot_at(at, None, self.part_low(&carried, cx));
         self.disarm_part(cx);
-        window.defer(cx, move |w, cx| (carried.land)(Some(spot.place), w, cx));
+        self.put_down(&carried, at, window, cx);
         true
+    }
+
+    /// Lands `carried` at `position`. How high a part stands on the floor is only known once its shape is made, so
+    /// one let go before that waits for it.
+    fn put_down(&self, carried: &Carried, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let made = carried.part.as_ref().map(|p| p(cx));
+        let low = made.iter().flatten().next().map_or(0.0, |s| s.mesh.low());
+        let Spot { mut place, free, .. } = self.spot_at(position, None, low);
+        let land = carried.land.clone();
+        let Some(part) = carried.part.clone().filter(|_| free && matches!(made, Some(None))) else {
+            return window.defer(cx, move |w, cx| land(Some(place), w, cx));
+        };
+        let opened = self.win.opened;
+        cx.spawn_in(window, async move |this, cx| {
+            for _ in 0..SHAPE_WAITS {
+                cx.background_executor().timer(SHAPE_POLL).await;
+                if let Some(s) = cx.update(|_, cx| part(cx)).ok().flatten() {
+                    place.origin.z -= s.mesh.low().min(0.0);
+                    break;
+                }
+            }
+            let same = this.read_with(cx, |v, _| v.win.opened == opened).unwrap_or(false);
+            if same {
+                let _ = cx.update(|w, cx| land(Some(place), w, cx));
+            }
+        })
+        .detach();
     }
 
     fn show_spot(&mut self, spot: Option<Spot>, cx: &mut Context<Self>) {
@@ -494,12 +526,10 @@ impl Viewport {
     }
 
     pub(super) fn land(&mut self, carried: &Carried, window: &mut Window, cx: &mut Context<Self>) {
-        let spot = self.spot_at(window.mouse_position(), None, self.part_low(carried, cx));
         self.disarm_part(cx);
         self.carry.shown = None;
         self.carry.guest.borrow_mut().clear(cx);
-        let land = carried.land.clone();
-        window.defer(cx, move |w, cx| land(Some(spot.place), w, cx));
+        self.put_down(carried, window.mouse_position(), window, cx);
     }
 
     /// Starts dragging a placed part once a press on it moves far enough. True while a drag is on.

@@ -327,6 +327,7 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
         if found.iter().any(|f| wanted(f) && manifest::same_id(&f.manifest.id, &r.id)) {
             keep.push(r);
         } else {
+            let_go_of(&r.id, cx);
             let open = &mut cx.default_global::<OpenPanel>().0;
             *open = open.take().filter(|(id, _)| !manifest::same_id(id, &r.id));
             sheet::host::drop_of(&r.id, cx);
@@ -387,6 +388,9 @@ pub fn send(r: &Rc<Running>, event: Event, cx: &mut App) {
 pub(super) fn applied(r: &Rc<Running>, result: Result<(), String>, out: Outbox, cx: &mut App) {
     if let Err(why) = result {
         crate::overlay::toast(cx, crate::overlay::Toast::info(crate::i18n::tr!("plugins.logicStopped", why = why)));
+    }
+    if r.stopped() {
+        let_go_of(&r.id, cx);
     }
     apply(r, out, cx);
     if r.stopped() {
@@ -483,11 +487,9 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
     let panel_moved = out.panel.is_some();
     if let Some(panel) = out.panel {
         let open = &mut cx.default_global::<OpenPanel>().0;
-        let was = open.take();
-        *open = next_panel(was.clone(), &r.id, panel);
-        if *open != was {
-            let_go(cx);
-        }
+        *open = next_panel(open.take(), &r.id, panel);
+        // Also when the same panel is asked for again, since it then shows another part than the one in the hand.
+        let_go(cx);
     }
     if !out.invalidated.is_empty() || panel_moved {
         cx.refresh_windows();
@@ -870,6 +872,13 @@ pub(super) fn place(
 fn let_go(cx: &mut App) {
     if let Some(v) = viewport(cx).filter(|v| v.read(cx).placing()) {
         v.update(cx, |v, cx| v.disarm_part(cx));
+    }
+}
+
+fn let_go_of(id: &str, cx: &mut App) {
+    let open = cx.try_global::<OpenPanel>().and_then(|o| o.0.as_ref());
+    if open.is_some_and(|(of, _)| manifest::same_id(of, id)) {
+        let_go(cx);
     }
 }
 

@@ -443,6 +443,13 @@ fn a_fastener_dragged_onto_the_view_stands_where_it_landed_and_off_a_face_says_s
     assert_eq!(out.inserts.len(), 1, "a row dragged from the list lands as itself");
     assert_eq!((out.inserts[0].label.as_str(), &out.inserts[0].placement), (named(&mut l).as_str(), &Some(at.clone())));
     assert_eq!(out.inserts[0].params["thread"]["designation"], "M10");
+    l.on_event(&Event::Reply(Reply { request: out.inserts[0].request, ok: true, body: "f3".into() })).unwrap();
+    pick(&mut l, "search", "iso4762 M4x20");
+    select(&mut l, "iso4762|M4");
+    pick(&mut l, "length", "30");
+    l.take_outbox();
+    told(&mut l, "sizes:iso4762", "drop", json!({"placement": at.clone(), "item": "iso4762|M4"}));
+    assert_eq!(l.take_outbox().inserts[0].label, "ISO 4762 M4x30", "the length it was given stands over the search");
     let mut l = load(&["document.read"], None);
     drop_at(&mut l, json!({"placement": at}));
     let notes = l.take_outbox().notes;

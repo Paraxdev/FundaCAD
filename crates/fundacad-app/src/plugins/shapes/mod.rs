@@ -112,26 +112,36 @@ pub fn look(ask: &Ask, cx: &mut App) -> Look {
             fields.insert("generator".into(), Value::from(asked.generator.as_str()));
             fields.insert("params".into(), asked.params);
             fields.insert("output".into(), Value::from("mesh"));
-            let reply = client.request("generateShape", fields).map_err(|e| e.message)?;
-            let mesh = Mesh::read(&reply).ok_or("the generator's mesh does not read")?;
-            Ok::<_, String>(Arc::new(Shape::new(mesh, asked.threads)))
+            let reply = client.request("generateShape", fields).map_err(|e| (e.message, e.cancelled))?;
+            let mesh = Mesh::read(&reply).ok_or(("the generator's mesh does not read".to_owned(), false))?;
+            Ok::<_, (String, bool)>(Arc::new(Shape::new(mesh, asked.threads)))
         });
         let ask = ask.clone();
         cx.spawn(async move |cx| {
             let made = made.await;
             cx.update(|cx| {
                 cx.default_global::<Shapes>().busy = false;
-                let state = made.map(State::Made).unwrap_or_else(|why| {
-                    log::warn!("{} made no preview: {why}", ask.generator);
-                    State::Failed(Instant::now())
-                });
-                put(ask, state, cx);
+                settle(ask, made, cx);
                 cx.refresh_windows();
             });
         })
         .detach();
     }
     Look::Making
+}
+
+/// Keeps what came of `ask`. One that was cancelled along with an export or a stress run is forgotten, so the panel
+/// asks for it again.
+fn settle(ask: Ask, made: Result<Arc<Shape>, (String, bool)>, cx: &mut App) {
+    let state = match made {
+        Ok(s) => State::Made(s),
+        Err((_, true)) => return cx.default_global::<Shapes>().kept.retain(|k| k.0 != ask),
+        Err((why, false)) => {
+            log::warn!("{} made no preview: {why}", ask.generator);
+            State::Failed(Instant::now())
+        }
+    };
+    put(ask, state, cx);
 }
 
 fn put(ask: Ask, state: State, cx: &mut App) {

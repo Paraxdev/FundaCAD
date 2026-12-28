@@ -1,10 +1,11 @@
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use glam::Vec3;
 use gpui::TestAppContext;
 use serde_json::{json, Map, Value};
 
-use super::{keep, look, made, picture, Ask, Look, Mesh, Shape, Shapes, Thread, KEPT};
+use super::{keep, look, made, picture, put, settle, Ask, Look, Mesh, Shape, Shapes, State, Thread, KEPT};
 
 fn reply(positions: &[Vec3], normals: &[Vec3], indices: &[u32]) -> Map<String, Value> {
     let flat = |v: &[Vec3]| v.iter().flat_map(|p| p.to_array()).collect::<Vec<f32>>();
@@ -124,6 +125,36 @@ fn ask(n: usize) -> Ask {
 
 fn small() -> Shape {
     Shape::new(boxed(Vec3::ZERO, Vec3::ONE), vec![])
+}
+
+#[test]
+fn a_crease_far_off_the_picture_costs_nothing_and_one_across_it_still_shows() {
+    let (w, h) = (60, 40);
+    let mesh = |creases: Vec<[Vec3; 2]>| Mesh { creases, ..boxed(Vec3::ZERO, Vec3::ONE) };
+    let place = |p: Vec3| Vec3::new(p.x * 60.0, p.y * 40.0, p.z);
+    let draw = |c| picture::render(&mesh(c), &[], (w, h), 1, glam::Mat3::IDENTITY, place, false);
+    let bare = draw(vec![]);
+    let far = Vec3::new(1e9, 0.5, 2.0);
+    let before = std::time::Instant::now();
+    assert_eq!(draw(vec![[Vec3::new(5.0, 0.5, 2.0), far]; 50]), bare);
+    let across = draw(vec![[Vec3::new(-1e9, 0.5, 2.0), far]; 50]);
+    assert!(before.elapsed().as_secs() < 5);
+    let row = |rgba: &[u8], y: usize| rgba[y * w * 4..(y + 1) * w * 4].to_vec();
+    assert_ne!(row(&across, 20), row(&bare, 20));
+    assert_eq!(row(&across, 10), row(&bare, 10));
+}
+
+#[test]
+fn a_cancelled_shape_is_asked_for_again_and_a_failed_one_is_not() {
+    let app = TestAppContext::single();
+    app.update(|cx| {
+        let no = |cancelled| Err::<Arc<Shape>, _>(("stopped".to_owned(), cancelled));
+        put(ask(0), State::Making, cx);
+        settle(ask(0), no(true), cx);
+        assert!(cx.global::<Shapes>().kept.is_empty());
+        settle(ask(0), no(false), cx);
+        assert!(matches!(look(&ask(0), cx), Look::Failed));
+    });
 }
 
 #[test]

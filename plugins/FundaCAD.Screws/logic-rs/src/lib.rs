@@ -172,7 +172,7 @@ mod guest {
                             ("insert", "press") if !l.busy => insert(l, None),
                             (_, "drop") if !l.busy => {
                                 if let Some(row) = v.get("item").and_then(serde_json::Value::as_str) {
-                                    l.pick_row(row);
+                                    l.drop_row(row);
                                 }
                                 match landed(&u.value) {
                                     Some(at) => insert(l, Some(at)),

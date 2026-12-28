@@ -203,6 +203,13 @@ impl Library {
         }
     }
 
+    /// A dragged row lands as the panel shows it, so one that is chosen already keeps its length and pitch.
+    pub fn drop_row(&mut self, row: &str) {
+        if row.split_once('|') != Some((self.choice.family.as_str(), self.choice.size.as_str())) {
+            self.pick_row(row);
+        }
+    }
+
     /// A row of the list, `family|size`, at the length a search such as M4x20 asks for.
     pub fn pick_row(&mut self, row: &str) {
         let Some((family, size)) = row.split_once('|') else { return };

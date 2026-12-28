@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::{
     circle, hold_landing, hole, moved, nearest, on_floor, placement, rim, snaps, step, Carried, Hit, Placement,
-    SceneBody, Snap,
+    SceneBody, Snap, SHAPE_POLL,
 };
 use crate::viewport::scene::tests::block;
 use crate::viewport::scene::Body;
@@ -277,6 +277,40 @@ fn an_armed_part_follows_the_pointer_and_a_click_puts_it_there(app: &mut TestApp
     let floor = cx.update(|_, cx| v.read(cx).scene.bodies[0].extent.unwrap().0.z);
     assert_eq!(at.z, Vec3::Z);
     assert!((at.origin.z - (floor + 8.0)).abs() < 1e-3, "it stands on the floor, {at:?} over {floor}");
+}
+
+#[gpui::test]
+fn a_part_let_go_before_its_shape_is_made_waits_to_stand_on_the_floor(app: &mut TestAppContext) {
+    let (v, cx) = mounted(app);
+    let (mut c, landed) = part();
+    let (on, off) = places(&v, cx);
+    let (made, ready) = (c.part.take().unwrap(), Rc::new(std::cell::Cell::new(false)));
+    let now = ready.clone();
+    c.part = Some(Rc::new(move |cx| made(cx).filter(|_| now.get())));
+    let put = |cx: &mut VisualTestContext, at| {
+        arm(&v, cx, &c).unwrap();
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        press(cx, at);
+    };
+    put(cx, on);
+    assert_eq!(landed.borrow().len(), 1, "on a face its height does not matter");
+
+    put(cx, off);
+    assert_eq!(landed.borrow().len(), 1);
+    ready.set(true);
+    cx.executor().advance_clock(SHAPE_POLL * 2);
+    cx.run_until_parked();
+    let floor = cx.update(|_, cx| v.read(cx).scene.bodies[0].extent.unwrap().0.z);
+    let at = landed.borrow()[1].unwrap();
+    assert!((at.origin.z - (floor + 8.0)).abs() < 1e-3, "{at:?} over {floor}");
+
+    ready.set(false);
+    put(cx, off);
+    cx.update(|_, cx| v.update(cx, |v, _| v.win.opened += 1));
+    ready.set(true);
+    cx.executor().advance_clock(SHAPE_POLL * 2);
+    cx.run_until_parked();
+    assert_eq!(landed.borrow().len(), 2, "it does not land in another document");
 }
 
 #[gpui::test]

@@ -103,6 +103,26 @@ fn shade(n: Vec3) -> Vec3 {
     STEEL * (0.36 + 0.16 * sky + 0.62 * key + 0.30 * fill) + Vec3::splat(0.30 * shine)
 }
 
+/// The stretch of `a` to `b` between the corners `lo` and `hi`, None when all of it is outside. Counted in f64, as an
+/// end near the eye lies so far off that the picture is less than one step of an f32 along the line.
+fn clipped(a: Vec3, b: Vec3, lo: Vec2, hi: Vec2) -> Option<(Vec3, Vec3)> {
+    let (start, d) = (a.as_dvec3(), b.as_dvec3() - a.as_dvec3());
+    let (mut from, mut to) = (0.0f64, 1.0f64);
+    for (at, d, lo, hi) in [(start.x, d.x, lo.x, hi.x), (start.y, d.y, lo.y, hi.y)] {
+        let (lo, hi) = (f64::from(lo), f64::from(hi));
+        if d == 0.0 {
+            if at < lo || at > hi {
+                return None;
+            }
+            continue;
+        }
+        let (t, u) = ((lo - at) / d, (hi - at) / d);
+        (from, to) = (from.max(t.min(u)), to.min(t.max(u)));
+    }
+    let end = |t: f64| (start + d * t).as_vec3().clamp(lo.extend(f32::NEG_INFINITY), hi.extend(f32::INFINITY));
+    (from <= to).then(|| (if from > 0.0 { end(from) } else { a }, if to < 1.0 { end(to) } else { b }))
+}
+
 impl Canvas {
     fn triangle(&mut self, p: [Vec3; 3], look: impl Fn(Vec3) -> (Vec3, f32)) {
         let area = (p[1] - p[0]).truncate().perp_dot((p[2] - p[0]).truncate());
@@ -134,8 +154,9 @@ impl Canvas {
 
     /// Inks a crease `width` samples wide where nothing stands before it.
     fn line(&mut self, a: Vec3, b: Vec3, width: f32, bias: f32) {
-        let steps = (b - a).truncate().length().ceil().max(1.0);
         let r = width / 2.0;
+        let Some((a, b)) = clipped(a, b, Vec2::splat(-r), Vec2::new(self.w as f32, self.h as f32) + r) else { return };
+        let steps = (b - a).truncate().length().ceil().max(1.0);
         for s in 0..=steps as usize {
             let p = a.lerp(b, s as f32 / steps);
             let (x0, y0) = ((p.x - r).max(0.0) as usize, (p.y - r).max(0.0) as usize);
