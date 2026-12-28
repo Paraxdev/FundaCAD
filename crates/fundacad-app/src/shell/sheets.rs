@@ -373,6 +373,14 @@ pub(crate) fn stand(panel: Div) -> Div {
     panel.when(compact::now().upright, |d| d.justify_end())
 }
 
+/// The width at the right and the height at the bottom that [`stand`] takes off the view.
+pub(crate) fn stand_clear() -> (f32, f32) {
+    match compact::now().upright {
+        true => (0., GAP + actions_h() + stand_h()),
+        false => (GAP + compact::card_w(0.), 0.),
+    }
+}
+
 /// The parts of a compact stage, each already built.
 pub(super) struct Parts {
     pub rail: Div,

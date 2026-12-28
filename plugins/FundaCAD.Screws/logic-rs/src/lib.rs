@@ -149,6 +149,10 @@ mod guest {
                         host::panel_close(SURFACE);
                     }
                 }
+                Event::LocaleChanged(l) => {
+                    LIB.with_borrow_mut(|lib| lib.iter_mut().for_each(|lib| lib.speak(&l)));
+                    host::invalidate(SURFACE);
+                }
                 Event::Ui(u) if u.surface.is_empty() && u.action == "menu" && u.node == SPECS_MENU => {
                     let id: String = serde_json::from_str(&u.value).unwrap_or_default();
                     let Some(spec) = host::doc_read().ok().and_then(|d| spec_of(&d, &id)) else { return };

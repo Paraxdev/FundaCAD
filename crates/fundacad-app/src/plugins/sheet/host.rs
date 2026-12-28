@@ -15,6 +15,7 @@ use super::super::{manifest, ready};
 use super::paint::{self, Colors, Place};
 use super::Sheet;
 use crate::theme::{ActiveTheme as _, FLOAT_GAP, S_2};
+use crate::ui::tokens::R_LG;
 use crate::ui::{Button, Control as _, Variant};
 use crate::viewport::motion::{pinch_log, zoom_log, WHEEL_LINE_PX};
 use crate::viewport::Viewport;
@@ -107,11 +108,12 @@ pub struct Look {
 }
 
 impl Look {
-    /// The whole page in `stage`, clear of what stands `right` pixels wide at its right.
-    pub fn fit(page: [f32; 2], stage: [f32; 2], right: f32) -> Look {
-        let room = [(stage[0] - right - 2. * MARGIN).max(40.), (stage[1] - 2. * MARGIN).max(40.)];
+    /// The whole page in the part of `stage` that `clear` leaves free at its edges.
+    pub fn fit(page: [f32; 2], stage: [f32; 2], clear: Edges<f32>) -> Look {
+        let room = [(stage[0] - clear.left - clear.right).max(40.), (stage[1] - clear.top - clear.bottom).max(40.)];
         let zoom = (room[0] / page[0]).min(room[1] / page[1]).min(MOST_ZOOM);
-        Look { zoom, from: [-page[0] * zoom / 2. - right / 2., -page[1] * zoom / 2.] }
+        let from = [clear.left - clear.right - page[0] * zoom, clear.top - clear.bottom - page[1] * zoom];
+        Look { zoom, from: from.map(|v| v / 2.) }
     }
 
     pub fn panned(self, by: [f32; 2]) -> Look {
@@ -154,6 +156,7 @@ pub struct SheetHost {
     /// The sheet `look` and `over` belong to.
     of: Option<(String, String)>,
     stage: Rc<Cell<Bounds<Pixels>>>,
+    bar_h: Rc<Cell<f32>>,
     over: Option<String>,
     held: Option<Held>,
     tracked: Option<Instant>,
@@ -177,6 +180,7 @@ impl SheetHost {
             look: None,
             of: None,
             stage: Rc::default(),
+            bar_h: Rc::default(),
             over: None,
             held: None,
             tracked: None,
@@ -215,9 +219,20 @@ impl SheetHost {
 
     fn fitted(&self, page: &Sheet, cx: &App) -> Look {
         let (p, stage) = self.sizes(page);
-        let beside = running::panel_shown(cx) && !crate::ui::compact::on();
-        let right = if beside { running::panel_place(stage[0], true).2 + 2. * FLOAT_GAP } else { 0. };
-        Look::fit(p, stage, right)
+        let compact = crate::ui::compact::on();
+        let margin = if compact { FLOAT_GAP } else { MARGIN };
+        let (right, bottom) = match (running::panel_shown(cx), compact) {
+            (false, _) => (0., 0.),
+            (true, true) => crate::shell::sheets::stand_clear(),
+            (true, false) => (running::panel_place(stage[0], true).2 + 2. * FLOAT_GAP, 0.),
+        };
+        let clear = Edges {
+            top: FLOAT_GAP + self.bar_h.get() + FLOAT_GAP,
+            right: right + margin,
+            bottom: bottom + margin,
+            left: margin,
+        };
+        Look::fit(p, stage, clear)
     }
 
     fn looking(&self, page: &Sheet, cx: &App) -> Look {
@@ -361,6 +376,12 @@ impl SheetHost {
             .icon("view-fit")
             .disabled(self.look.is_none())
             .on_click(fit);
+        let height = self.bar_h.clone();
+        let measure = canvas(move |b, _, _| height.set(b.size.height.as_f32()), |_, _, _, _| {});
+        // The buttons' own fill is a wash, through which a page under them would show.
+        let t = cx.theme();
+        let (paper, shadow) = (t.panel, t.float_shadow.clone());
+        let solid = |b: Button| div().rounded(px(R_LG)).squircle().bg(paper).shadow(shadow.clone()).child(b);
         div()
             .absolute()
             .top(px(FLOAT_GAP))
@@ -369,8 +390,9 @@ impl SheetHost {
             .gap(px(S_2))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(back)
-            .child(fit)
+            .child(measure.absolute().size_full())
+            .child(solid(back))
+            .child(solid(fit))
     }
 
     /// The page itself, and the claim on a finger that starts on an area, which would pan the page otherwise.

@@ -399,6 +399,7 @@ pub fn init(cx: &mut App) {
 pub fn choose(cx: &mut App, setting: &str) -> Option<DropInStatus> {
     crate::settings::set(cx, SETTING, &setting);
     let status = set_language(setting);
+    crate::plugins::language_changed(cx);
     if cfg!(target_os = "macos") {
         crate::shell::mac_menu::relabel(cx);
     }

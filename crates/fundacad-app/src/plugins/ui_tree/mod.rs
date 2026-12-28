@@ -100,7 +100,8 @@ pub enum Kind {
     Scroll(Vec<Node>),
     Section {
         title: Option<String>,
-        collapsed: bool,
+        /// Whether it starts closed, None for one that does not fold.
+        collapsed: Option<bool>,
         children: Vec<Node>,
     },
     Label {
@@ -521,7 +522,7 @@ impl Reader {
             "row" => Kind::Row(children(self)?),
             "section" => Kind::Section {
                 title: str_of(o, "title", &at)?,
-                collapsed: bool_of(o, "collapsed", false, &at)?,
+                collapsed: o.contains_key("collapsed").then(|| bool_of(o, "collapsed", false, &at)).transpose()?,
                 children: children(self)?,
             },
             "label" => Kind::Label { text: need_str(o, "text", &at)?, tone: tone()? },

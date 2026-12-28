@@ -152,3 +152,47 @@ fn insert_over_a_page_shows_the_model_and_keeps_the_part_in_the_hand(app: &mut T
     assert!(cx.read(|cx| cx.global::<OpenSheet>().0.is_none()));
     wait("the part", cx, |cx| vp.read(cx).body_count() == 2);
 }
+
+#[gpui::test]
+fn a_closed_section_opens_under_its_title(app: &mut TestAppContext) {
+    let Some((_, cx)) = drawn(app) else { return };
+    let (sheet, title) =
+        ("plugin-ui:FundaCAD.Drawings:panel:s-sheet:fold", "plugin-ui:FundaCAD.Drawings:panel:s-title:fold");
+    let below = |cx: &mut VisualTestContext| {
+        let of = |id: &'static str, cx: &mut VisualTestContext| cx.debug_bounds(id).expect(id).origin.y;
+        of(title, cx) - of(sheet, cx)
+    };
+    let closed = below(cx);
+    click(sheet, cx);
+    let open = below(cx);
+    assert!(open > closed + gpui::px(150.), "paper, scale and units show: {closed} then {open}");
+    click(sheet, cx);
+    assert_eq!(below(cx), closed);
+}
+
+#[gpui::test]
+fn plugins_follow_the_language_while_they_run(app: &mut TestAppContext) {
+    let Some((_, cx)) = drawn(app) else { return };
+    let texts = |cx: &VisualTestContext| {
+        cx.read(|cx| {
+            let panel = running::running(cx, DRAWINGS).unwrap().text("panel.title");
+            let commands = crate::commands::available(cx);
+            let command = commands.iter().find(|c| c.id == "fasteners").unwrap().label.to_string();
+            (panel, command)
+        })
+    };
+    let english = texts(cx);
+    let speak = |code: &str, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            crate::i18n::set_language(code);
+            crate::plugins::language_changed(cx);
+        });
+        cx.run_until_parked();
+    };
+    speak("de", cx);
+    let german = texts(cx);
+    speak("en", cx);
+    assert_eq!(german.0, "Zeichnung");
+    assert_ne!(german.1, english.1);
+    assert_eq!(texts(cx), english);
+}

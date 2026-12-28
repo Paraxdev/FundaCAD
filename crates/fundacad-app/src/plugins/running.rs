@@ -7,6 +7,7 @@ mod tests;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -125,8 +126,11 @@ pub struct Running {
     doc: Arc<Mutex<Snapshot>>,
     /// None once the plugin is stopped, which frees its instance even while a command or timer still holds this.
     logic: RefCell<Option<Logic>>,
-    strings: Strings,
-    name: String,
+    dir: PathBuf,
+    strings: RefCell<Strings>,
+    name: RefCell<String>,
+    /// The commands it registered, with the key of each one's label.
+    labels: RefCell<Vec<(&'static str, String)>>,
     values: RefCell<BTreeMap<String, Map<String, Value>>>,
     /// The generators its manifest names, the only ones a `shape` of its trees may show.
     generators: BTreeSet<String>,
@@ -143,14 +147,16 @@ pub struct Running {
 }
 
 impl Running {
-    fn new(id: String, logic: Logic, strings: Strings, doc: Arc<Mutex<Snapshot>>) -> Running {
+    fn new(id: String, logic: Logic, dir: PathBuf, strings: Strings, doc: Arc<Mutex<Snapshot>>) -> Running {
         Running {
-            name: id_name(&id),
+            name: RefCell::new(id_name(&id)),
+            labels: RefCell::default(),
+            dir,
             id,
             feature_types: Vec::new(),
             doc,
             logic: RefCell::new(Some(logic)),
-            strings,
+            strings: RefCell::new(strings),
             values: RefCell::default(),
             generators: BTreeSet::new(),
             shape: RefCell::default(),
@@ -203,11 +209,11 @@ impl Running {
     }
 
     pub(super) fn text(&self, key: &str) -> String {
-        self.strings.t(key).to_owned()
+        self.strings.borrow().t(key).to_owned()
     }
 
     pub(super) fn filled(&self, key: &str, args: &[(String, String)]) -> String {
-        self.strings.fill(key, args)
+        self.strings.borrow().fill(key, args)
     }
 
     pub(super) fn stopped(&self) -> bool {
@@ -300,19 +306,15 @@ fn start_one(f: &Found) -> Result<Running, String> {
     let mut logic = Logic::load(&bytes, setup)?;
     let lang = crate::i18n::language();
     logic.activate(&lang)?;
-    let mut r = Running::new(id, logic, Strings::read(dir, &lang), doc);
+    let mut r = Running::new(id, logic, dir.clone(), Strings::read(dir, &lang), doc);
     r.generators = f.manifest.shape_generators.iter().cloned().collect();
-    r.name = f.manifest.name_in(&lang).to_owned();
+    r.name = RefCell::new(f.manifest.name_in(&lang).to_owned());
     r.feature_types = f.manifest.feature_types.clone();
     Ok(r)
 }
 
-/// Starts the packages that are on and not running, stops the ones switched off or gone. A package whose logic does
-/// not start says why on its row.
-pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
-    let safe = crate::safe_mode::active().is_some();
+fn read_forms(found: &[Found]) {
     let lang = crate::i18n::language();
-    super::icons::mark_all(found);
     for f in found.iter().filter(|f| !f.native) {
         let Some(dir) = &f.dir else { continue };
         for k in super::forms::read(dir, &f.manifest.feature_types, &lang) {
@@ -322,6 +324,31 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
             }
         }
     }
+}
+
+/// Reads the packages' own texts in the language now in use, and tells each running one.
+pub fn language_changed(found: &[Found], cx: &mut App) {
+    read_forms(found);
+    let lang = crate::i18n::language();
+    let all = cx.try_global::<Packages>().map(|p| p.0.clone()).unwrap_or_default();
+    for r in all.iter().filter(|r| !r.stopped()) {
+        r.strings.replace(Strings::read(&r.dir, &lang));
+        if let Some(f) = found.iter().find(|f| manifest::same_id(&f.manifest.id, &r.id)) {
+            r.name.replace(f.manifest.name_in(&lang).to_owned());
+        }
+        for (id, key) in r.labels.borrow().iter() {
+            crate::commands::relabel(cx, id, Label::Text(r.text(key).into()));
+        }
+        send(r, Event::LocaleChanged(lang.clone()), cx);
+    }
+}
+
+/// Starts the packages that are on and not running, stops the ones switched off or gone. A package whose logic does
+/// not start says why on its row.
+pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
+    let safe = crate::safe_mode::active().is_some();
+    super::icons::mark_all(found);
+    read_forms(found);
     let wanted = |f: &Found| runs(f, off, safe);
     let mut keep = Vec::new();
     for r in std::mem::take(&mut cx.default_global::<Packages>().0) {
@@ -411,7 +438,8 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
             continue;
         }
         cx.default_global::<Claimed>().0.insert(full, r.id.clone());
-        let text: SharedString = r.strings.t(&label).to_owned().into();
+        let text: SharedString = r.text(&label).into();
+        r.labels.borrow_mut().push((full, label));
         let weak = Rc::downgrade(r);
         crate::commands::register(cx, full, Label::Text(text), Group::Tools, move |_, cx| {
             if let Some(r) = live(&weak).filter(|_| super::ready(cx, plugin)) {
@@ -422,7 +450,7 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
         crate::commands::set_enabled(cx, full, move |cx| super::ready(cx, plugin) && live(&weak).is_some());
     }
     for note in out.notes {
-        let text = r.strings.fill(&note.key, &note.args);
+        let text = r.filled(&note.key, &note.args);
         let toast = if note.error { crate::overlay::Toast::error(text) } else { crate::overlay::Toast::info(text) };
         crate::overlay::toast(cx, toast);
     }
@@ -642,7 +670,7 @@ fn add_menu(r: &Rc<Running>, menu: String, label: String, cx: &mut App) {
             send(&r, Event::Ui(e), cx);
             cx.refresh_windows();
         };
-        vec![super::MenuRow { label: r.strings.t(&label).to_owned().into(), run: Rc::new(run) }]
+        vec![super::MenuRow { label: r.text(&label).into(), run: Rc::new(run) }]
     });
 }
 
@@ -774,7 +802,7 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
         };
         send(&r, Event::Reply(Reply { request, ok, body }), cx);
     };
-    let name = if ins.label.is_empty() { ins.generator.clone() } else { r.strings.t(&ins.label).to_owned() };
+    let name = if ins.label.is_empty() { ins.generator.clone() } else { r.text(&ins.label) };
     let link = viewport(cx).and_then(|v| Some((v.read(cx).session_link(None)?, v)));
     let Some((link, v)) = link else {
         return reply(ins.request, Err(NO_DOCUMENT.into()), cx);
@@ -788,7 +816,7 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
                 return reply(ins.request, Err(format!("{id} is not a shape this plugin made")), cx);
             }
             let fname = doc.and_then(|d| feature_name(d, id)).unwrap_or_else(|| id.clone());
-            Some(r.strings.fill(&ins.label, &[("name".to_owned(), fname)]))
+            Some(r.filled(&ins.label, &[("name".to_owned(), fname)]))
         }
     };
     let fields = generate_request(&ins);
@@ -925,7 +953,7 @@ fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
     let t = cx.theme().clone();
     let tree = r.tree(&surface)?;
     let (top, right, width) = panel_place(stage_w, sheet::host::is_open(cx));
-    let title = tree.label.as_deref().map_or_else(|| r.name.clone(), |k| r.strings.t(k).to_owned());
+    let title = tree.label.as_deref().map_or_else(|| r.name.borrow().clone(), |k| r.text(k));
     let foot = crate::shell::status::reach() / px(1.);
     let tall = !crate::ui::compact::on() && window_h - top - foot >= PIN_H && scrolls(&tree);
     let body = surface_element(&r, &surface, &tree, tall, &t, cx);
@@ -962,11 +990,9 @@ fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
             .flex()
             .flex_col(),
     };
-    Some(
-        place
-            .child(crate::ui::solid_card(&t).max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll))
-            .into_any_element(),
-    )
+    // A page is white under a dark card, so the wash the card has over the view would not hide it.
+    let card = crate::ui::solid_card(&t).when(sheet::host::is_open(cx), |d| d.bg(t.panel));
+    Some(place.child(card.max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll)).into_any_element())
 }
 
 /// The open panel's surface and tree, for tests.
@@ -1068,7 +1094,8 @@ fn surface_element(
     }
     let armed = viewport(cx).and_then(|v| v.read(cx).armed().cloned());
     let placing = draw::Placing { part, armed, tall };
-    let surface = draw::Surface { key: &key, strings: &r.strings, values: &values, emit, placing };
+    let strings = r.strings.borrow();
+    let surface = draw::Surface { key: &key, strings: &strings, values: &values, emit, placing };
     draw::draw(t, tree, &surface)
 }
 

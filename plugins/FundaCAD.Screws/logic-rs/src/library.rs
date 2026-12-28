@@ -154,6 +154,11 @@ impl Library {
         l
     }
 
+    pub fn speak(&mut self, locale: &str) {
+        self.words = Words::new(locale);
+        self.finder = Search::new(&self.cat, &self.words);
+    }
+
     pub fn pick_category(&mut self, category: &str) {
         self.category = category.to_owned();
         self.before = None;

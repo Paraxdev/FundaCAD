@@ -14,9 +14,9 @@ use crate::plugins::shapes::{Part, Preview};
 use crate::theme::Theme;
 use crate::ui::button::{Button, Variant};
 use crate::ui::choice_list::Choice;
-use crate::ui::controls::{Segmented, Slider, SLIDER_TRACK};
+use crate::ui::controls::{Segmented, Slider, SEG_INSET, SLIDER_TRACK};
 use crate::ui::look::Control as _;
-use crate::ui::section::SectionHeader;
+use crate::ui::section::{FoldHeader, SectionHeader};
 use crate::ui::select::Select;
 use crate::ui::toggle::Toggle;
 use crate::ui::tokens::*;
@@ -86,6 +86,40 @@ fn eid(s: &Surface, node: &Node, part: &str) -> ElementId {
     ElementId::Name(format!("plugin-ui:{}:{}:{part}", s.key, node.id).into())
 }
 
+/// A section that opens and closes under its title, which stays as the person left it while the surface is up.
+#[derive(IntoElement)]
+struct Folding {
+    id: ElementId,
+    title: SharedString,
+    closed: bool,
+    kids: Vec<AnyElement>,
+}
+
+impl RenderOnce for Folding {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Folding { id, title, closed, kids } = self;
+        let open = window.use_keyed_state(id.clone(), cx, |_, _| !closed);
+        let now = *open.read(cx);
+        let head = FoldHeader::new(id, title, now).on_click(move |_, _, cx| {
+            open.update(cx, |v, cx| {
+                *v = !*v;
+                cx.notify();
+            })
+        });
+        div().flex().flex_col().gap(px(S_2)).child(head).when(now, |d| d.children(kids))
+    }
+}
+
+/// Whether the options stand side by side in `room` pixels, by a rough width of their labels.
+fn abreast(options: &[(Value, String)], most: usize, room: f32, strings: &Strings) -> bool {
+    let wide = |s: &str| s.chars().map(|c| if c as u32 >= 0x2e80 { FS_13 } else { FS_13 * 0.56 }).sum::<f32>();
+    let taken: f32 = options.iter().map(|(_, l)| wide(strings.t(l)) + 2. * S_3).sum();
+    options.len() <= most && taken <= room
+}
+
+/// The width inside a plugin's panel.
+const ROOM: f32 = PLUGIN_PANEL_W - 2. * (S_4 + SEG_INSET + BORDER);
+
 pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
     if !node.shown(s.values) {
         return div().into_any_element();
@@ -115,8 +149,12 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
         Kind::Column(_) | Kind::Scroll(_) => kids(div().flex().flex_col().gap(px(S_2))).into_any_element(),
         // Fields side by side share the width, and what does not fit abreast in a part of it opens as a list.
         Kind::Row(c) => {
+            let fields = c.iter().filter(|c| c.shown(s.values) && c.field().is_some()).count().max(1);
+            let room = ROOM / fields as f32 - S_2;
             let part = |c: &Node| match &c.kind {
-                Kind::Choice { options, style: ChoiceStyle::Dropdown, .. } if options.len() > ABREAST_IN_ROW => {
+                Kind::Choice { options, style: ChoiceStyle::Dropdown, .. }
+                    if !abreast(options, ABREAST_IN_ROW, room, s.strings) =>
+                {
                     div().flex_1().min_w_0().child(dropdown(t, c, s))
                 }
                 _ if c.field().is_some() => div().flex_1().min_w_0().child(draw(t, c, s)),
@@ -127,13 +165,16 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
         }
         Kind::Section { title, collapsed, .. } => {
             let head = title.as_deref().map(|k| SectionHeader::new(s.strings.t(k).to_owned()));
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(S_2))
-                .when_some(head, |d, h| d.child(h))
-                .when(!collapsed, kids)
-                .into_any_element()
+            if let (Some(title), Some(closed)) = (title, collapsed) {
+                return Folding {
+                    id: eid(s, node, "fold"),
+                    title: s.strings.t(title).to_owned().into(),
+                    closed: *closed,
+                    kids: node.children().iter().map(|c| draw(t, c, s)).collect(),
+                }
+                .into_any_element();
+            }
+            div().flex().flex_col().gap(px(S_2)).when_some(head, |d, h| d.child(h)).map(kids).into_any_element()
         }
         Kind::Label { text, tone } => caption(t, &s.strings.fill(text, &node.label_args), *tone).into_any_element(),
         Kind::Help { text, tone } => {
@@ -169,7 +210,9 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                 .child(row)
                 .into_any_element()
         }
-        Kind::Choice { options, style: ChoiceStyle::Dropdown, .. } if options.len() > ABREAST => dropdown(t, node, s),
+        Kind::Choice { options, style: ChoiceStyle::Dropdown, .. } if !abreast(options, ABREAST, ROOM, s.strings) => {
+            dropdown(t, node, s)
+        }
         Kind::Choice { field, options, caption: shown, .. } => {
             let now = s.values.get(field).or(node.default.as_ref()).cloned().unwrap_or(Value::Null);
             let key = |v: &Value| SharedString::from(v.to_string());

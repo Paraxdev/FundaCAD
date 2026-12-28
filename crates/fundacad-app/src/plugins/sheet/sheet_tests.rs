@@ -116,18 +116,27 @@ fn the_engines_answer_reads_and_skips_what_it_does_not_know() {
 }
 
 #[test]
-fn the_whole_page_fits_the_stage_beside_the_panel() {
-    let (page, stage) = ([420., 297.], [1200., 800.]);
-    let l = Look::fit(page, stage, 300.);
-    let (left, right) = (l.from[0] + 600., l.from[0] + 600. + page[0] * l.zoom);
-    assert!(left >= 23.9 && right <= 900. - 23.9, "{left} to {right}");
-    let (top, bottom) = (l.from[1] + 400., l.from[1] + 400. + page[1] * l.zoom);
-    assert!(top >= 23.9 && bottom <= 776.1, "{top} to {bottom}");
+fn the_whole_page_fits_what_stands_clear_of_the_stage() {
+    let page = [420., 297.];
+    let sides = [
+        ([1200., 800.], [66., 324., 24., 24.]),
+        ([1200., 400.], [66., 324., 12., 12.]),
+        ([412., 846.], [66., 12., 440., 12.]),
+    ];
+    for (stage, [top, right, bottom, left]) in sides {
+        let l = Look::fit(page, stage, gpui::Edges { top, right, bottom, left });
+        let from = [l.from[0] + stage[0] / 2., l.from[1] + stage[1] / 2.];
+        let to = [from[0] + page[0] * l.zoom, from[1] + page[1] * l.zoom];
+        assert!(from[0] >= left - 0.1 && to[0] <= stage[0] - right + 0.1, "{stage:?}: {from:?} to {to:?}");
+        assert!(from[1] >= top - 0.1 && to[1] <= stage[1] - bottom + 0.1, "{stage:?}: {from:?} to {to:?}");
+        let gap = [stage[0] - right - left - page[0] * l.zoom, stage[1] - top - bottom - page[1] * l.zoom];
+        assert!(gap[0].min(gap[1]).abs() < 0.1, "{stage:?} leaves {gap:?} on both sides");
+    }
 }
 
 #[test]
 fn a_zoom_keeps_the_point_under_the_pointer_and_has_two_ends() {
-    let l = Look::fit([420., 297.], [1200., 800.], 0.);
+    let l = Look::fit([420., 297.], [1200., 800.], gpui::Edges::all(24.));
     let at = [130., -70.];
     let under = |l: Look| [(at[0] - l.from[0]) / l.zoom, (at[1] - l.from[1]) / l.zoom];
     let near_in = l.zoomed(0.7, at, 0.1);
@@ -141,7 +150,7 @@ fn a_zoom_keeps_the_point_under_the_pointer_and_has_two_ends() {
 #[test]
 fn a_page_pushed_away_keeps_a_corner_on_the_stage() {
     let (page, stage) = ([420., 297.], [1200., 800.]);
-    let l = Look::fit(page, stage, 0.);
+    let l = Look::fit(page, stage, gpui::Edges::all(24.));
     for by in [[9000., 0.], [-9000., 0.], [0., 9000.], [0., -9000.]] {
         let h = l.panned(by).held(page, stage);
         for k in 0..2 {

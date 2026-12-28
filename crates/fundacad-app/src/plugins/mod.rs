@@ -435,6 +435,12 @@ pub fn set_enabled(cx: &mut App, id: &str, on: bool) {
     cx.refresh_windows();
 }
 
+/// The packages' panels, forms and commands follow the app's language.
+pub fn language_changed(cx: &mut App) {
+    let found = found(cx);
+    running::language_changed(&found, cx);
+}
+
 /// Rebuilds a document with a step of plugin `id`. The engine looks at the plugins and switches only when it builds.
 fn rebuild_steps(id: &str, cx: &mut App) {
     let found = found(cx);

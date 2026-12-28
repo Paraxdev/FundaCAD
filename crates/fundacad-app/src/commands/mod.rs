@@ -134,6 +134,13 @@ pub fn register_in(
     }
 }
 
+/// Gives a command another label, as when a plugin's own texts change language.
+pub fn relabel(cx: &mut App, id: &str, label: Label) {
+    if let Some(c) = registry(cx).commands.iter_mut().find(|c| c.id == id) {
+        (c.label, c.source) = (label.text(), label);
+    }
+}
+
 /// Greys the command in menus and leaves it out of the palette while `check` says no.
 pub fn set_enabled(cx: &mut App, id: &str, check: impl Fn(&App) -> bool + 'static) {
     if let Some(c) = registry(cx).commands.iter_mut().find(|c| c.id == id) {

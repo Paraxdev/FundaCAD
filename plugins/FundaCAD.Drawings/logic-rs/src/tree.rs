@@ -138,7 +138,7 @@ fn settings(desk: &Desk, d: &Drawing) -> Vec<Value> {
     scales.extend(paper::scales(d.standard).iter().map(|s| (json!(scale_text(*s)), scale_text(*s))));
     let mut sheet = vec![papers(d), upright(d), choice("scale", scales, scale_value(d), "dropdown")];
     if !fits {
-        sheet.push(help("fits", "hint.tooLarge", "warn"));
+        out.push(help("fits", "hint.tooLarge", "warn"));
     }
     let unit = json!(if d.unit == Unit::In { "in" } else { "mm" });
     sheet.push(choice("unit", keyed(&[("mm", "mm"), ("in", "in")]), unit, "segmented"));

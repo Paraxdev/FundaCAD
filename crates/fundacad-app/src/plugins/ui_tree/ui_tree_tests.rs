@@ -40,7 +40,7 @@ fn every_node_of_the_table_reads() {
     ]});
     let root = parse(&tree.to_string()).unwrap();
     assert_eq!(root.children().len(), 17);
-    let Kind::Section { collapsed: true, children, .. } = &root.children()[0].kind else { panic!() };
+    let Kind::Section { collapsed: Some(true), children, .. } = &root.children()[0].kind else { panic!() };
     let Kind::Label { tone: Tone::Warn, .. } = &children[0].children()[0].kind else { panic!() };
     let Kind::Number { kind: NumKind::Length, step: Some(s), bindable: true, .. } = root.children()[2].kind else {
         panic!()
