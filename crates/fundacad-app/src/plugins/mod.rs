@@ -13,6 +13,7 @@ pub mod forms;
 pub mod gamepad;
 #[cfg(test)]
 mod gears;
+pub mod icons;
 pub mod logic;
 pub mod manager;
 pub mod manifest;

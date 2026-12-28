@@ -312,6 +312,7 @@ fn start_one(f: &Found) -> Result<Running, String> {
 pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
     let safe = crate::safe_mode::active().is_some();
     let lang = crate::i18n::language();
+    super::icons::mark_all(found);
     for f in found.iter().filter(|f| !f.native) {
         let Some(dir) = &f.dir else { continue };
         for k in super::forms::read(dir, &f.manifest.feature_types, &lang) {

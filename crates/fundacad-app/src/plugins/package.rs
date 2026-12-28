@@ -60,6 +60,8 @@ pub struct Candidate {
     pub size: u64,
     /// The version installed now, when this replaces it.
     pub replaces: Option<String>,
+    /// The package's own icon, shown before it is agreed to.
+    pub mark: Option<String>,
 }
 
 fn hex(b: &[u8]) -> String {
@@ -332,6 +334,7 @@ pub fn inspect(file: &Path, root: &Path, natives: &[String]) -> Result<Candidate
         return Err(e);
     }
     Ok(Candidate {
+        mark: super::icons::Own::read(&staging).icon("icon"),
         replaces,
         manifest,
         root: root.to_owned(),

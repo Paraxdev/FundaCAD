@@ -8,7 +8,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::package::{self, Candidate, Trust};
-use super::{Found, Manifest};
+use super::{icons, Found, Manifest};
 use crate::commands::Group;
 use crate::files::dialog::file_dialog;
 use crate::i18n::{self, t, tr, Label};
@@ -300,6 +300,7 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
     let fingers = |d: Div| d.when(compact::on(), |d| d.min_h(px(TARGET)).items_center());
     let head = fingers(div().flex().items_start())
         .gap(px(S_3))
+        .child(icons::tile(t_, &icons::mark(&id), !on))
         .child(
             div()
                 .flex()
@@ -414,11 +415,20 @@ pub fn add(t_: &Theme, cx: &mut App) -> AnyElement {
         .child(
             div()
                 .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(text(t_, FS_SMALL).font_weight(W_SEMIBOLD).child(name.clone()))
-                .child(text(t_, FS_MICRO).text_color(t_.text_dim).child(summary(m)))
-                .child(caption(t_, about.join(" \u{b7} "))),
+                .items_start()
+                .gap(px(S_3))
+                .child(icons::tile(t_, c.mark.as_deref().unwrap_or(icons::GENERIC), false))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .child(text(t_, FS_SMALL).font_weight(W_SEMIBOLD).child(name.clone()))
+                        .child(text(t_, FS_MICRO).text_color(t_.text_dim).child(summary(m)))
+                        .child(caption(t_, about.join(" \u{b7} "))),
+                ),
         )
         .child(text(t_, FS_SMALL).text_color(if warn { t_.warn } else { t_.text_dim }).child(trust))
         .child(uses(t_, m, tr!("plugins.willCan", name = name), false))

@@ -7,6 +7,7 @@ use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::catalog::{self, Entry, Fail, Index, State};
+use super::icons;
 use crate::i18n::{t, tr};
 use crate::overlay::{self, Toast};
 use crate::theme::{Theme, FS_MICRO, FS_SMALL, S_0, S_2, S_3, W_SEMIBOLD};
@@ -234,6 +235,7 @@ fn card(t_: &Theme, e: &Entry, state: State, busy: bool, last: bool) -> AnyEleme
                 .flex()
                 .items_start()
                 .gap(px(S_3))
+                .child(icons::tile(t_, &icons::mark(&e.id), false))
                 .child(
                     div()
                         .flex()

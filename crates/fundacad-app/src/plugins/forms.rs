@@ -556,6 +556,7 @@ pub fn build(ty: &str, tree: ui_tree::Node, meta: Meta, strings: Strings) -> Res
 /// Reads `ui/<type>.json` beside a package for each feature type it declares and has a form for.
 pub fn read(dir: &Path, feature_types: &[String], lang: &str) -> Vec<Result<FeatureKind, String>> {
     let mut out = Vec::new();
+    let icons = super::icons::Own::read(dir);
     for ty in feature_types {
         if !type_ok(ty) {
             continue;
@@ -573,12 +574,19 @@ pub fn read(dir: &Path, feature_types: &[String], lang: &str) -> Vec<Result<Feat
                 continue;
             }
         };
-        let source = format!("{lang}\n{json}");
+        let source = format!("{lang}\n{}\n{json}", icons.folder());
         if kind(ty).is_some() && SOURCES.lock().unwrap_or_else(|e| e.into_inner()).get(ty) == Some(&source) {
             continue;
         }
         let tree = parse(&json).map_err(|e| format!("ui/{ty}.json: {e}"));
-        let built = tree.and_then(|(tree, meta)| build(ty, tree, meta, Strings::read(dir, lang)));
+        let built = tree.and_then(|(tree, mut meta)| {
+            let ships = |name: &str| crate::assets::ships(&crate::ui::icon_path(name));
+            meta.glyph = icons
+                .glyph(meta.glyph.as_deref(), ty)
+                .or(meta.glyph.filter(|g| ships(g)))
+                .or_else(|| (!ships(&format!("{ty}/{ty}"))).then(|| super::icons::GENERIC.to_owned()));
+            build(ty, tree, meta, Strings::read(dir, lang))
+        });
         if built.is_ok() {
             SOURCES.lock().unwrap_or_else(|e| e.into_inner()).insert(ty.clone(), source);
         }
