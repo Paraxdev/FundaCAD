@@ -1069,16 +1069,17 @@ fn containing_face(cells: &[Cell], p: [f64; 3]) -> Option<Shape> {
     best.map(|b| b.face.clone())
 }
 
-/// A missing sweep profile must not switch to a neighboring area.
+/// A missing sweep profile must not switch to a neighboring area. The point is where the area was when it was picked,
+/// so it moves onto a plane that has moved since, and the only area of a sketch needs no point at all.
 pub(super) fn sweep_region(ctx: &Ctx, entry: &SketchEntry, p: [f64; 3]) -> Option<Shape> {
-    // The view rounds each world coordinate to 0.0001 mm.
+    let cells = region_cells(ctx, entry);
+    if let [only] = &cells[..] {
+        return Some(only.face.clone());
+    }
     let point = glam::DVec3::from(p);
     let normal = glam::DVec3::from(entry.plane.z);
     let height = (point - glam::DVec3::from(entry.plane.origin)).dot(normal);
-    if height.abs() > 1e-4 {
-        return None;
-    }
-    containing_face(&region_cells(ctx, entry), (point - normal * height).to_array())
+    containing_face(&cells, (point - normal * height).to_array())
 }
 
 /// `_region_face_at`: the smallest cell containing the point, else the nearest.
