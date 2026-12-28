@@ -18,6 +18,7 @@ use crate::theme::{ActiveTheme as _, FLOAT_GAP, S_2};
 use crate::ui::tokens::R_LG;
 use crate::ui::{Button, Control as _, Variant};
 use crate::viewport::motion::{pinch_log, zoom_log, WHEEL_LINE_PX};
+use crate::viewport::placing::Carried;
 use crate::viewport::Viewport;
 
 const CONTEXT: &str = "PluginSheet";
@@ -217,22 +218,35 @@ impl SheetHost {
         ([page.width, page.height], [s.width.as_f32(), s.height.as_f32()])
     }
 
-    fn fitted(&self, page: &Sheet, cx: &App) -> Look {
-        let (p, stage) = self.sizes(page);
+    /// What the buttons and the panel take off the stage, and the margin beside them.
+    fn clear(&self, cx: &App) -> Edges<f32> {
         let compact = crate::ui::compact::on();
         let margin = if compact { FLOAT_GAP } else { MARGIN };
         let (right, bottom) = match (running::panel_shown(cx), compact) {
             (false, _) => (0., 0.),
             (true, true) => crate::shell::sheets::stand_clear(),
-            (true, false) => (running::panel_place(stage[0], true).2 + 2. * FLOAT_GAP, 0.),
+            (true, false) => (running::panel_place(self.stage.get().size.width.as_f32(), true).2 + 2. * FLOAT_GAP, 0.),
         };
-        let clear = Edges {
+        Edges {
             top: FLOAT_GAP + self.bar_h.get() + FLOAT_GAP,
             right: right + margin,
             bottom: bottom + margin,
             left: margin,
-        };
-        Look::fit(p, stage, clear)
+        }
+    }
+
+    fn fitted(&self, page: &Sheet, cx: &App) -> Look {
+        let (p, stage) = self.sizes(page);
+        Look::fit(p, stage, self.clear(cx))
+    }
+
+    /// A part dragged off the panel is on its way to the model, so the page makes room.
+    fn part_over(&self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let (stage, clear) = (self.stage.get(), self.clear(cx));
+        let end = stage.bottom_right() - point(px(clear.right), px(clear.bottom));
+        if stage.contains(&at) && at.x < end.x && at.y < end.y {
+            cx.defer(dismiss);
+        }
     }
 
     fn looking(&self, page: &Sheet, cx: &App) -> Look {
@@ -463,6 +477,7 @@ impl Render for SheetHost {
             .on_any_mouse_down(cx.listener(|this, e, w, cx| this.pressed(e, w, cx)))
             .on_mouse_move(cx.listener(|this, e, _, cx| this.moved(e, cx)))
             .capture_any_mouse_up(cx.listener(|this, e, _, cx| this.released(e, cx)))
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<Carried>, _, cx| this.part_over(e.event.position, cx)))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.scrolled(e, cx)))
             .on_pinch(cx.listener(|this, e: &PinchEvent, _, cx| this.zoom(pinch_log(e.delta), e.position, cx)))
             .child(self.canvas(tree, r.outlines(), cx))

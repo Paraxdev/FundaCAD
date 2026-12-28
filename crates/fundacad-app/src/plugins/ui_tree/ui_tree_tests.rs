@@ -482,6 +482,18 @@ fn a_repeat_holds_plain_number_rows_that_alone_may_carry_label_args() {
         .contains("unknown key"));
 }
 
+#[test]
+fn options_stand_abreast_only_where_the_card_has_room() {
+    let options = |labels: &[&str]| labels.iter().map(|l| (json!(l), l.to_string())).collect::<Vec<_>>();
+    let fits = |labels: &[&str], room: f32| super::draw::abreast(&options(labels), 4, room, &Strings::default());
+    let titled = ["Front view", "Side view", "Base plate"];
+    assert!(fits(&titled, 360.));
+    assert!(!fits(&titled, 260.), "a phone's card is narrower");
+    assert!(fits(&["1", "2", "3"], 124.));
+    assert!(!fits(&["1", "2", "3"], 123.), "short options keep their least width and the gaps");
+    assert!(!fits(&["1", "2", "3", "4", "5"], 360.));
+}
+
 struct Chips {
     focus: gpui::FocusHandle,
     node: Node,
@@ -500,6 +512,7 @@ impl gpui::Render for Chips {
             values: &Map::new(),
             emit,
             placing: Default::default(),
+            width: crate::ui::tokens::PLUGIN_PANEL_W,
         };
         let drawn = super::draw::draw(cx.theme(), &self.node, &surface);
         crate::ui::reach::dialog(&self.focus, gpui::div().track_focus(&self.focus).child(drawn))

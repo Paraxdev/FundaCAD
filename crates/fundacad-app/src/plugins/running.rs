@@ -912,11 +912,13 @@ pub(super) fn place(
         v.update(cx, |v, cx| v.disarm_part(cx));
         return cx.refresh_windows();
     }
-    sheet::host::dismiss(cx);
     if let Some(at) = v.read(cx).selected_placement() {
+        sheet::host::dismiss(cx);
         return (carried.land)(Some(at), window, cx);
-    } else if let Err(why) = v.update(cx, |v, cx| v.arm_part(carried.clone(), cx)) {
-        v.update(cx, |v, cx| v.say(why, cx));
+    }
+    match v.update(cx, |v, cx| v.arm_part(carried.clone(), cx)) {
+        Ok(()) => sheet::host::dismiss(cx),
+        Err(why) => v.update(cx, |v, cx| v.say(why, cx)),
     }
     cx.refresh_windows();
 }
@@ -956,7 +958,7 @@ fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
     let title = tree.label.as_deref().map_or_else(|| r.name.borrow().clone(), |k| r.text(k));
     let foot = crate::shell::status::reach() / px(1.);
     let tall = !crate::ui::compact::on() && window_h - top - foot >= PIN_H && scrolls(&tree);
-    let body = surface_element(&r, &surface, &tree, tall, &t, cx);
+    let body = surface_element(&r, &surface, &tree, (tall, crate::ui::compact::card_w(width)), &t, cx);
     let close = crate::ui::icon_button(
         &t,
         ElementId::Name(format!("plugin-panel:{id}:close").into()),
@@ -1055,15 +1057,17 @@ pub fn has_settings(cx: &App, id: &str) -> bool {
 pub fn settings(cx: &mut App, id: &str, t: &crate::theme::Theme) -> Option<AnyElement> {
     let r = running(cx, id)?;
     let tree = r.settings_tree()?;
-    Some(surface_element(&r, SETTINGS_SURFACE, &tree, false, t, cx))
+    let width = crate::ui::compact::card_w(crate::ui::tokens::PLUGIN_PANEL_W);
+    Some(surface_element(&r, SETTINGS_SURFACE, &tree, (false, width), t, cx))
 }
 
-/// A surface's tree drawn over the host's copy of its values, every change sent to the plugin.
+/// A surface's tree drawn over the host's copy of its values, every change sent to the plugin. `tall` as in
+/// `draw::Placing`, `width` as in `draw::Surface`.
 fn surface_element(
     r: &Rc<Running>,
     surface: &str,
     tree: &ui_tree::Node,
-    tall: bool,
+    (tall, width): (bool, f32),
     t: &crate::theme::Theme,
     cx: &App,
 ) -> AnyElement {
@@ -1095,7 +1099,7 @@ fn surface_element(
     let armed = viewport(cx).and_then(|v| v.read(cx).armed().cloned());
     let placing = draw::Placing { part, armed, tall };
     let strings = r.strings.borrow();
-    let surface = draw::Surface { key: &key, strings: &strings, values: &values, emit, placing };
+    let surface = draw::Surface { key: &key, strings: &strings, values: &values, emit, placing, width };
     draw::draw(t, tree, &surface)
 }
 

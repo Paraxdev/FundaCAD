@@ -14,7 +14,7 @@ use crate::plugins::shapes::{Part, Preview};
 use crate::theme::Theme;
 use crate::ui::button::{Button, Variant};
 use crate::ui::choice_list::Choice;
-use crate::ui::controls::{Segmented, Slider, SEG_INSET, SLIDER_TRACK};
+use crate::ui::controls::{Segmented, Slider, SEG_INSET, SEG_MIN_W, SLIDER_TRACK};
 use crate::ui::look::Control as _;
 use crate::ui::section::{FoldHeader, SectionHeader};
 use crate::ui::select::Select;
@@ -54,6 +54,15 @@ pub struct Surface<'a> {
     pub values: &'a Map<String, Value>,
     pub emit: Emit,
     pub placing: Placing,
+    /// The width of the card it stands in.
+    pub width: f32,
+}
+
+impl Surface<'_> {
+    /// The width its options have side by side.
+    fn room(&self) -> f32 {
+        self.width - 2. * (S_4 + SEG_INSET + BORDER)
+    }
 }
 
 /// The number a field holds, its default, its min or zero.
@@ -111,14 +120,12 @@ impl RenderOnce for Folding {
 }
 
 /// Whether the options stand side by side in `room` pixels, by a rough width of their labels.
-fn abreast(options: &[(Value, String)], most: usize, room: f32, strings: &Strings) -> bool {
+pub(super) fn abreast(options: &[(Value, String)], most: usize, room: f32, strings: &Strings) -> bool {
     let wide = |s: &str| s.chars().map(|c| if c as u32 >= 0x2e80 { FS_13 } else { FS_13 * 0.56 }).sum::<f32>();
-    let taken: f32 = options.iter().map(|(_, l)| wide(strings.t(l)) + 2. * S_3).sum();
-    options.len() <= most && taken <= room
+    let least = crate::ui::compact::press(SEG_MIN_W);
+    let taken: f32 = options.iter().map(|(_, l)| (wide(strings.t(l)) + 2. * S_3).max(least) + SEG_INSET).sum();
+    options.len() <= most && taken - SEG_INSET <= room
 }
-
-/// The width inside a plugin's panel.
-const ROOM: f32 = PLUGIN_PANEL_W - 2. * (S_4 + SEG_INSET + BORDER);
 
 pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
     if !node.shown(s.values) {
@@ -150,7 +157,7 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
         // Fields side by side share the width, and what does not fit abreast in a part of it opens as a list.
         Kind::Row(c) => {
             let fields = c.iter().filter(|c| c.shown(s.values) && c.field().is_some()).count().max(1);
-            let room = ROOM / fields as f32 - S_2;
+            let room = s.room() / fields as f32 - S_2;
             let part = |c: &Node| match &c.kind {
                 Kind::Choice { options, style: ChoiceStyle::Dropdown, .. }
                     if !abreast(options, ABREAST_IN_ROW, room, s.strings) =>
@@ -210,7 +217,9 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                 .child(row)
                 .into_any_element()
         }
-        Kind::Choice { options, style: ChoiceStyle::Dropdown, .. } if !abreast(options, ABREAST, ROOM, s.strings) => {
+        Kind::Choice { options, style: ChoiceStyle::Dropdown, .. }
+            if !abreast(options, ABREAST, s.room(), s.strings) =>
+        {
             dropdown(t, node, s)
         }
         Kind::Choice { field, options, caption: shown, .. } => {

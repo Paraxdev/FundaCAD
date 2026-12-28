@@ -29,8 +29,12 @@ impl Viewport {
         self.blend_before_step(cx);
         self.finish_key_aim(cx);
         self.cancel_cube_pick(cx);
+        self.len_close();
         self.end_section_aim();
         self.end_plane_pick();
+        if self.mechanism_picking() {
+            self.light(None, cx);
+        }
         self.end_pick_run();
         self.keep_section(cx);
         if self.inspect.card == Some(Card::Measure) {

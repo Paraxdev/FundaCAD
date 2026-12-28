@@ -154,6 +154,49 @@ fn insert_over_a_page_shows_the_model_and_keeps_the_part_in_the_hand(app: &mut T
 }
 
 #[gpui::test]
+fn a_part_dragged_off_the_panel_shows_the_model(app: &mut TestAppContext) {
+    let Some((vp, cx)) = drawn(app) else { return };
+    run("fasteners", cx);
+    let id = "plugin-ui:FundaCAD.Screws:library:insert:button";
+    let from = cx.debug_bounds(id).expect("the button").center();
+    let none = Modifiers::none();
+    cx.simulate_mouse_down(from, gpui::MouseButton::Left, none);
+    let near = from + gpui::point(gpui::px(0.), gpui::px(-12.));
+    cx.simulate_mouse_move(near, gpui::MouseButton::Left, none);
+    cx.simulate_mouse_move(near, gpui::MouseButton::Left, none);
+    cx.run_until_parked();
+    assert!(open(cx), "still over its panel");
+    let view = gpui::point(gpui::px(700.), gpui::px(700.));
+    for _ in 0..3 {
+        cx.simulate_mouse_move(view, gpui::MouseButton::Left, none);
+        cx.run_until_parked();
+    }
+    assert!(!open(cx), "the page covers where the part would land");
+    cx.simulate_mouse_up(view, gpui::MouseButton::Left, none);
+    wait("the part", cx, |cx| vp.read(cx).body_count() == 2);
+}
+
+#[gpui::test]
+fn a_page_ends_a_typed_edge_length(app: &mut TestAppContext) {
+    let Some((vp, cx)) = drawn(app) else { return };
+    cx.update(|_, cx| host::dismiss(cx));
+    let edge = Pick::Edge { body: "body1".into(), edge: 0, mid: [-30., -27., 0.], dir: None };
+    cx.update(|window, cx| {
+        let canvas = vp.update(cx, |v, cx| {
+            v.set_selection(vec![edge], cx);
+            v.canvas_focus(cx)
+        });
+        window.focus(&canvas, cx);
+    });
+    cx.simulate_keystrokes("4");
+    cx.run_until_parked();
+    assert!(cx.read(|cx| vp.read(cx).len_open()));
+    run("drawing", cx);
+    wait("the page", cx, host::is_open);
+    assert!(!cx.read(|cx| vp.read(cx).len_open()));
+}
+
+#[gpui::test]
 fn a_closed_section_opens_under_its_title(app: &mut TestAppContext) {
     let Some((_, cx)) = drawn(app) else { return };
     let (sheet, title) =
@@ -181,14 +224,12 @@ fn plugins_follow_the_language_while_they_run(app: &mut TestAppContext) {
             (panel, command)
         })
     };
-    let english = texts(cx);
     let speak = |code: &str, cx: &mut VisualTestContext| {
-        cx.update(|_, cx| {
-            crate::i18n::set_language(code);
-            crate::plugins::language_changed(cx);
-        });
+        cx.update(|_, cx| crate::i18n::choose(cx, code));
         cx.run_until_parked();
     };
+    speak("en", cx);
+    let english = texts(cx);
     speak("de", cx);
     let german = texts(cx);
     speak("en", cx);

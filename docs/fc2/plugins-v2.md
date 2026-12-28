@@ -157,7 +157,7 @@ The host draws every node with the app's own components, theme tokens, keyboard 
 
 | Node | Fields | Covers |
 | --- | --- | --- |
-| `column`, `row`, `section` | children, `title`, `collapsed` (a section with it opens and closes under its title, starting as given), `scroll` on a column | layout |
+| `column`, `row`, `section` | children, `title`, `collapsed` (a section with it and a title opens and closes under that title, starting as given), `scroll` on a column | layout |
 | `label`, `help` | text key, `tone` (normal, dim, warn, error), `labelArgs` filling `{name}` with data | captions, warnings |
 | `number` | `field`, `kind` (length, angle, count), `min`, `max`, `step`, `bindable` | today's `inspector::Kind` rows, parameter binding |
 | `slider` | as `number` | ExtraParameters style controls |
