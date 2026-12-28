@@ -376,7 +376,7 @@ def build():
                         [stroke("M3.5 19C7.5 5 16.5 5 20.5 19")])
     I["point"] = tool([stroke("M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3")], [dot(12, 12, 3)])
     I["offset"] = tool([stroke(rr(8, 8, 8, 8, 1))], [dash(rr(3.5, 3.5, 17, 17, 3.5), 2.4, 1.9)])
-    I["trim"] = tool([scissors(12, 11.6, 0, 1.0), stroke("M3 4.2H8.6")], [dash("M13.6 4.2H21", 1.6, 1.9)])
+    I["trim"] = tool([scissors(9.6, 12, 90, 0.92), stroke("M20 13.4V21")], [dash("M20 3V10.6", 2.4, 2.8)])
     I["extend"] = tool([stroke("M20 4v16"), stroke("M3.5 12h7")], [stroke("M12.5 12h3.5"), arrow2d((12.5, 12), (17.8, 12), W, 3.2)])
     I["break"] = tool([stroke("M3 12h4.2M16.8 12H21")], [stroke("M10 6.6v10.8M14 6.6v10.8")])
 
