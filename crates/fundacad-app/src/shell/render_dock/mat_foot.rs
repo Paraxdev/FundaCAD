@@ -127,6 +127,6 @@ fn menu(vp: &Entity<crate::viewport::Viewport>, ids: &[String]) -> Vec<MenuRow> 
                 .icon("export"),
         ),
         MenuRow::Separator,
-        MenuRow::Item(delete.icon("removeBody").danger().disabled(ids.is_empty())),
+        MenuRow::Item(delete.icon("trash").danger().disabled(ids.is_empty())),
     ]
 }
