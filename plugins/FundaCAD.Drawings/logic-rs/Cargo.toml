@@ -1,0 +1,25 @@
+[package]
+name = "drawings-logic"
+description = "Drawings' logic.wasm: sheets with views, dimensions and a title block, written as PDF, SVG and DXF"
+version = "1.0.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+# Its own workspace: built for wasm32-wasip2, never with the app.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wit-bindgen = "0.46"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+miniz_oxide = { version = "0.8", features = ["with-alloc"] }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"
