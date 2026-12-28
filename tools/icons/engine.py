@@ -470,11 +470,6 @@ class Scene:
         self.els.append(dict(t="arrow", a=a, b=b, w=w, head=head, accent=accent, alpha=alpha))
         return self
 
-    def shadow(self, pts, alpha):
-        """Dims what lies behind an outline, for a part that is hidden there."""
-        self.els.append(dict(t="shadow", pts=pts, alpha=alpha))
-        return self
-
     def knock(self, pts, w=1.0, closed=False):
         self.els.append(dict(t="knock", pts=pts, w=w, closed=closed))
         return self
@@ -522,12 +517,6 @@ class Scene:
                 items.append(dict(kind="flat", sil=g, accent=e["accent"], alpha=e["alpha"], gap=e.get("gap", True)))
             elif t == "geom":
                 items.append(dict(kind="flat", sil=e["g"], accent=e["accent"], alpha=e["alpha"], gap=e["gap"]))
-            elif t == "shadow":
-                g = Polygon(self._pts(e["pts"])).intersection(unary_union([it["sil"] for it in items if it["kind"] == "body"]))
-                for it in items:
-                    if it["kind"] == "body":
-                        it["sil"] = it["sil"].difference(g)
-                items.append(dict(kind="flat", sil=g, accent=False, alpha=e["alpha"], gap=False))
             elif t in ("knock", "cut"):
                 g = e["g"] if t == "cut" else self._line_geom(e["pts"], e["w"], e["closed"], T)
                 for it in items:

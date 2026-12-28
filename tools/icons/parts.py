@@ -131,18 +131,6 @@ def threaded(z0, z1, R, r, pitch, src=0, x=0, y=0):
     return union_frags(ridges, src), valleys
 
 
-def helix(s, r, z0, z1, pitch, a0=0.0, w=0.8):
-    """Cuts the near side of a groove that winds round an upright rod."""
-    run, n = [], int((z1 - z0) / pitch * 48)
-    for i in range(n + 1):
-        t, z = a0 + math.tau * i / 48, z0 + pitch * i / 48
-        if math.cos(t) + math.sin(t) > 0.12:
-            run.append((r * math.cos(t), r * math.sin(t), z))
-        elif run:
-            s, run = (s.knock(run, w) if len(run) > 1 else s), []
-    return s.knock(run, w) if len(run) > 1 else s
-
-
 def cut_block(holes, h=10.0):
     """A block with its near quarter cut out along the axis of the hole, the wall of the hole in accent."""
     a = 7.6
@@ -174,20 +162,11 @@ def insert(s, z0, R, h):
     return s
 
 
-def drilling():
-    """A bit going through a plate. The length inside the plate shows as a darker shape."""
-    a, h, r = 6.4, 4.2, 2.5
-    rest, cut = subtract(box(-a, -a, 0, 2 * a, 2 * a, h), [cyl(0, 0, -1, h + 1, r + 1.7)])
-    s = Scene().solid(rest, "body", group="plate").solid(cut, "changed", group="plate")
-    low = -7.2
-    bit = [cyl(0, 0, low, 15, r), cone(0, 0, low - 1.8, low, 0.05, r)]
-    s.solid(union_frags(bit, 5), "full", soft=0.2, gap=0.45)
-    for a0 in (0, math.pi):
-        helix(s, r, h + 1.2, 13, 7.5, a0 + 0.6, 0.8)
-    k = r * math.sqrt(1.5)
-    top = r * math.sqrt(0.5) - h + 0.6
-    side = [(-k, -low), (-k, top), (k, top), (k, -low)]
-    return s.shadow(side, 0.2)
+def bored_plate():
+    """A plate with one wide hole, the wall of the hole in accent."""
+    a, h = 8.4, 5.6
+    rest, cut = subtract(box(-a, -a, 0, 2 * a, 2 * a, h), [cyl(0, 0, -1, h + 1, 4.9)])
+    return Scene().solid(rest, "body", group="plate").solid(cut, "changed", group="plate")
 
 
 def holes():
@@ -196,7 +175,7 @@ def holes():
     I["app/holeCounterbore"] = cut_block([cyl(0, 0, 6.2, 12, 5.2), cyl(0, 0, -1, 11, 2.5)])
     I["app/holeCountersink"] = cut_block([cone(0, 0, 6.6, 10.02, 2.4, 5.6), cyl(0, 0, -1, 11, 2.4)])
     I["app/holeInsert"] = insert(cut_block([cyl(0, 0, 3.4, 12, 3.6), cyl(0, 0, -1, 11, 2.0)], 9), 12.6, 3.5, 5.4)
-    I["app/hole"] = drilling()
+    I["app/hole"] = bored_plate()
     I["app/thread"] = cap_screw()
     return I
 

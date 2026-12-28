@@ -35,7 +35,7 @@ python tools/icons/check.py my-plugin/icons
 
 **Meaning first**
 
-- Show what a person already pictures when they hear the tool's name: a bolt with a head and a thread for fasteners, a block with a drill for a hole. Cover the name and ask someone what the icon does. If they have to think, change the idea, not the details.
+- Show what a person already pictures when they hear the tool's name: a bolt with a head and a thread for fasteners, a plate with a round opening for a hole. Cover the name and ask someone what the icon does. If they have to think, change the idea, not the details.
 - One idea, at most three objects and five repeats of one thing.
 - The part that carries the meaning takes at least 40 percent of the picture. A base plate under it stays thin.
 - Gray is what was there before. Accent is what the tool makes, changes or picks. An accent on anything else is wrong.
