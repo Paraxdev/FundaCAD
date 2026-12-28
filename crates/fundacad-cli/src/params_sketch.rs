@@ -1,11 +1,14 @@
 //! Solve a variant's changed sketch before the solid rebuild reads its coordinates.
 
 use fundacad_core::schema::sketch::SketchEntity;
-use fundacad_sketch::{dimensions::size_turned, resolve_entities, solve_keeping_axes, write_back, Constraint, Entity};
+use fundacad_sketch::{
+    dimensions::size_turned, resolve_entities, soft, solve_keeping_axes, write_back, Constraint, Entity,
+};
 use serde_json::Value;
 
 pub(super) fn solve(feature: &mut Value, params: &Value) -> Result<(), String> {
     let Some(raw_constraints) = feature.get("constraints") else { return Ok(()) };
+    let relations = raw_constraints.as_array().cloned().unwrap_or_default();
     let constraints: Vec<Constraint> = serde_json::from_value(raw_constraints.clone()).map_err(|e| e.to_string())?;
     if constraints.is_empty() {
         return Ok(());
@@ -19,7 +22,9 @@ pub(super) fn solve(feature: &mut Value, params: &Value) -> Result<(), String> {
     let initial = resolve_entities(&docs, &|name| params.get(name)?.as_f64());
     let mut prepared = initial.clone();
     size_turned(&mut prepared, raw, &constraints);
-    let pass = solve_keeping_axes(&prepared, &constraints, None).map_err(|e| e.to_string())?;
+    let run = |mask: &[usize]| solve_keeping_axes(&prepared, &soft::without(&constraints, mask), None);
+    let pass = run(&[]).map_err(|e| e.to_string())?;
+    let (pass, released) = soft::let_go(pass, &relations, &run);
     if !pass.ok || !pass.conflicts.is_empty() {
         return Err(format!("cannot satisfy the sketch constraints {:?}", pass.conflicts));
     }
@@ -46,6 +51,10 @@ pub(super) fn solve(feature: &mut Value, params: &Value) -> Result<(), String> {
         }
         let numbers = |e| serde_json::to_value(write_back(doc, e)).map_err(|e| e.to_string());
         patch_coordinates(raw, &numbers(before)?, &numbers(after)?)?;
+    }
+    if let Some(list) = feature.get_mut("constraints").and_then(Value::as_array_mut) {
+        let mut at = 0..;
+        list.retain(|_| !at.next().is_some_and(|i| released.contains(&i)));
     }
     Ok(())
 }

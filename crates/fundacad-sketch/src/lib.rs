@@ -9,6 +9,7 @@ pub mod dimensions;
 pub mod freedom;
 pub mod geom;
 pub mod model;
+pub mod soft;
 pub mod solver;
 
 pub use compile::{compile_and_solve, solve_keeping_axes, DragRefused, DragReq, SolveOpts, SolvePass};

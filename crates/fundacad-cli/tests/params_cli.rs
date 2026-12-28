@@ -131,6 +131,26 @@ fn sketch_variants_solve_the_final_dimensions_and_preserve_the_original() {
     assert_eq!(entity["annotation"], json!({"label":"keep"}));
     assert_eq!(fs::read_to_string(dir.join("part.funda")).unwrap(), original);
 
+    // A relation a snap implied gives way to the new number, as in the app.
+    let mut snapped = source.clone();
+    snapped["features"][0]["entities"].as_array_mut().unwrap().extend([
+        json!({"id":"a","type":"point","x":0,"y":0}),
+        json!({"id":"l","type":"line","x1":0,"y1":0,"x2":5,"y2":0}),
+        json!({"id":"b","type":"point","x":5,"y":0}),
+    ]);
+    snapped["features"][0]["constraints"] = json!([
+        {"id":"d1","type":"fix","e":"a","p":0}, {"id":"d2","type":"fix","e":"b","p":0},
+        {"id":"r1","type":"coincident","e1":"l","p1":0,"e2":"a","p2":0},
+        {"id":"r2","type":"coincident","e1":"l","p1":1,"e2":"b","p2":0,"soft":true},
+        {"id":"c3","type":"distance","line":"l","value":5}
+    ]);
+    fs::write(dir.join("snapped.funda"), snapped.to_string()).unwrap();
+    run(dir, &["snapped.funda", "--set", "width=26", "-o", "loose.funda"], 0);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("loose.funda")).unwrap()).unwrap();
+    let left: Vec<_> =
+        saved["features"][0]["constraints"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+    assert_eq!(left, ["d1", "d2", "r1", "c3"]);
+
     let mut fixed = source;
     let constraints = fixed["features"][0]["constraints"].as_array_mut().unwrap();
     constraints.extend([json!({"type":"fix","e":"r3","p":0}), json!({"type":"fix","e":"r3","p":1})]);

@@ -7,6 +7,8 @@ use fundacad_sketch::compile::constraint_index_of;
 pub(super) use fundacad_sketch::dimensions::pinned_at;
 use fundacad_sketch::dimensions::size_turned;
 use fundacad_sketch::geom::v;
+pub use fundacad_sketch::soft::is_soft;
+use fundacad_sketch::soft::{self, first_holding, holds};
 use fundacad_sketch::solver::SolveError;
 use fundacad_sketch::{
     compile_and_solve, resolve_entities, shape_freedom, solve_keeping_axes, write_back, Constraint, DragRefused,
@@ -28,11 +30,6 @@ pub struct Solved {
     pub released: Vec<usize>,
     /// Why the grabbed point of a drag cannot move.
     pub refused: Option<DragRefused>,
-}
-
-/// A relation a snap implied while drawing: kept while it holds, let go when an edit or a drag would break it.
-pub fn is_soft(c: &Value) -> bool {
-    c.get("soft").and_then(Value::as_bool) == Some(true)
 }
 
 pub fn params(doc: &Map<String, Value>) -> HashMap<String, f64> {
@@ -83,9 +80,7 @@ pub fn solve(
         size_turned(&mut resolved, entities, &constraints);
     }
     let run = |mask: &[usize]| {
-        let cs: Vec<Constraint> = (constraints.iter().enumerate())
-            .map(|(i, c)| if mask.contains(&i) { Constraint::Unknown } else { c.clone() })
-            .collect();
+        let cs = soft::without(&constraints, mask);
         match how {
             How::Plain => compile_and_solve(&resolved, &cs, None, &SolveOpts::default()),
             How::Drag(a, b, _) => {
@@ -149,31 +144,6 @@ pub fn solve(
 /// A drag tries this many soft relations one at a time before all of them, it solves again on every frame.
 const MAX_SINGLE_TRIES: usize = 4;
 
-fn holds(p: &SolvePass) -> bool {
-    p.ok && p.conflicts.is_empty()
-}
-
-/// The first mask whose solve holds, with that solve, so a soft relation never blocks an edit.
-fn first_holding(
-    masks: Vec<Vec<usize>>,
-    run: &dyn Fn(&[usize]) -> Result<SolvePass, SolveError>,
-    reaches: &dyn Fn(&SolvePass) -> bool,
-) -> Option<(SolvePass, Vec<usize>)> {
-    let mut tried: Vec<Vec<usize>> = Vec::new();
-    for m in masks.into_iter().filter(|m| !m.is_empty()) {
-        if tried.contains(&m) {
-            continue;
-        }
-        if let Ok(p) = run(&m) {
-            if holds(&p) && reaches(&p) {
-                return Some((p, m));
-            }
-        }
-        tried.push(m);
-    }
-    None
-}
-
 /// Lets go of the soft relations a failing solve blames, else all of them, and on a drag of the ones that keep the
 /// grabbed point off the cursor: those touching a shape at the grabbed point, one at a time before all together.
 fn let_go(
@@ -187,13 +157,8 @@ fn let_go(
     if soft.is_empty() {
         return Ok((pass, Vec::new()));
     }
-    let touches = |i: usize, ids: &[String]| super::glyphs::shapes_of(&cs[i]).iter().any(|s| ids.contains(s));
     if !holds(&pass) {
-        let blamed: HashSet<usize> = keys(&pass.conflicts).union(&keys(&pass.over_defined)).copied().collect();
-        let first: Vec<usize> = soft.iter().copied().filter(|i| blamed.contains(i)).collect();
-        let shapes: Vec<String> = blamed.iter().filter_map(|&i| cs.get(i)).flat_map(super::glyphs::shapes_of).collect();
-        let near: Vec<usize> = soft.iter().copied().filter(|&i| touches(i, &shapes)).collect();
-        return Ok(first_holding(vec![first, near, soft], run, &|_| true).unwrap_or((pass, Vec::new())));
+        return Ok(soft::let_go(pass, cs, run));
     }
     let How::Drag(from, to, reach) = how else { return Ok((pass, Vec::new())) };
     let grabbed: Vec<(String, i64)> = (resolved.iter())
@@ -202,7 +167,8 @@ fn let_go(
         .map(|(id, k, _)| (id, k))
         .collect();
     let ids: Vec<String> = grabbed.iter().map(|(id, _)| id.clone()).collect();
-    let near: Vec<usize> = soft.iter().copied().filter(|&i| touches(i, &ids)).collect();
+    let near: Vec<usize> =
+        soft.iter().copied().filter(|&i| super::glyphs::shapes_of(&cs[i]).iter().any(|s| ids.contains(s))).collect();
     if near.is_empty() {
         return Ok((pass, Vec::new()));
     }
