@@ -7,13 +7,16 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Map, Value};
 
+use super::entry::TextEntry;
 use super::{ButtonStyle, ChoiceStyle, Kind, Node, Strings, Tone};
 use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::ui::button::{Button, Variant};
+use crate::ui::choice_list::Choice;
 use crate::ui::controls::{Segmented, Slider, SLIDER_TRACK};
 use crate::ui::look::Control as _;
 use crate::ui::section::SectionHeader;
+use crate::ui::select::Select;
 use crate::ui::toggle::Toggle;
 use crate::ui::tokens::*;
 use crate::viewport::placing::{Carried, Land, Placement};
@@ -25,6 +28,9 @@ pub struct Action {
     pub action: &'static str,
     pub value: Value,
 }
+
+/// Options a dropdown still shows side by side.
+const ABREAST: usize = 4;
 
 pub type Emit = Rc<dyn Fn(Action, &mut Window, &mut App)>;
 
@@ -123,6 +129,26 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                 .gap(px(S_1_5))
                 .when(*shown && !label.is_empty(), |d| d.child(caption(t, &label, Tone::Dim)))
                 .child(row)
+                .into_any_element()
+        }
+        Kind::Choice { field, options, style: ChoiceStyle::Dropdown, caption: shown } if options.len() > ABREAST => {
+            let now = s.values.get(field).or(node.default.as_ref()).cloned().unwrap_or(Value::Null);
+            let key = |v: &Value| SharedString::from(v.to_string());
+            let rows = options.iter().map(|(v, l)| Choice::new(key(v), s.strings.t(l).to_owned())).collect();
+            let (emit, id, opts) = (s.emit.clone(), node.id.clone(), options.clone());
+            let select = Select::new(eid(s, node, "select"), rows, key(&now)).disabled(!node.enabled).on_change(
+                move |picked, w, cx| {
+                    if let Some((v, _)) = opts.iter().find(|(v, _)| key(v) == *picked) {
+                        emit(Action { node: id.clone(), action: "change", value: v.clone() }, w, cx);
+                    }
+                },
+            );
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(S_1_5))
+                .when(*shown, |d| d.child(caption(t, &label, Tone::Dim)))
+                .child(select)
                 .into_any_element()
         }
         Kind::Choice { field, options, caption: shown, .. } => {
@@ -255,8 +281,23 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                     .child(caption(t, &r.value, Tone::Normal))
             }))
             .into_any_element(),
-        // Text entry, picks, files and images reach the person in later slices; until then the row says what it is.
-        Kind::Text { .. } | Kind::Target { .. } | Kind::File { .. } | Kind::Image { .. } | Kind::Repeat { .. } => {
+        Kind::Text { field, secret } => {
+            let now = s.values.get(field).or(node.default.as_ref()).and_then(Value::as_str).unwrap_or_default();
+            let (emit, id) = (s.emit.clone(), node.id.clone());
+            let entry = TextEntry::new(eid(s, node, "text"), now.to_owned(), move |typed, w, cx| {
+                emit(Action { node: id.clone(), action: "change", value: json!(typed) }, w, cx)
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(S_1_5))
+                .child(caption(t, &label, Tone::Dim))
+                .child(entry.secret(*secret).enabled(node.enabled))
+                .into_any_element()
+        }
+        Kind::Sheet(_) => div().into_any_element(),
+        // Picks, files and images reach the person in later slices; until then the row says what it is.
+        Kind::Target { .. } | Kind::File { .. } | Kind::Image { .. } | Kind::Repeat { .. } => {
             caption(t, &label, Tone::Dim).into_any_element()
         }
     };

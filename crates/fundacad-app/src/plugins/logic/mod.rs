@@ -56,6 +56,10 @@ const MAX_LABEL: usize = 256;
 /// Shapes one call may ask for, each a round trip to the engine.
 pub const MAX_INSERTS: usize = 8;
 pub const MAX_MENUS: usize = 8;
+/// Outlines, writes to the document and files one call may ask for.
+pub const MAX_ASKED: usize = 4;
+pub const MAX_DOC_DATA: usize = 1 << 20;
+pub const MAX_FILE: usize = 64 << 20;
 
 /// What the plugin may read of the open document. The app's side answers from the document as it stands.
 pub trait Broker: Send {
@@ -63,6 +67,10 @@ pub trait Broker: Send {
     fn param_get(&mut self, name: &str) -> Result<String, String>;
     fn selection_get(&mut self) -> Result<String, String>;
     fn selection_placement(&mut self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    /// The JSON plugin `id` keeps in the document.
+    fn doc_data(&mut self, _id: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
     /// The feature type of the tool running in the view, None inside when none runs, None when this broker cannot
@@ -114,6 +122,30 @@ pub struct Outbox {
     pub tool_edit: Option<serde_json::Map<String, serde_json::Value>>,
     /// The value popup asked for, None inside to close it.
     pub popup: Option<Option<crate::plugins::view_hook::Popup>>,
+    /// bodyOutline requests, by the id their reply carries.
+    pub outlines: Vec<(u64, serde_json::Map<String, serde_json::Value>)>,
+    /// What the document keeps for the plugin from now on, and the undo step's label key.
+    pub data: Option<(Option<serde_json::Value>, String)>,
+    /// The last sheet.open or sheet.close of the call that counts, as `panel`.
+    pub sheet: Option<(String, bool)>,
+    pub saves: Vec<Save>,
+}
+
+/// A file.save the app asks the person about once the call returns.
+#[derive(Debug, PartialEq)]
+pub struct Save {
+    pub request: u64,
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// A file name to offer in the save dialog: one segment with an extension, nothing the system reads as a path.
+pub fn file_name_ok(name: &str) -> bool {
+    name.len() <= 200
+        && !name.starts_with('.')
+        && !name.ends_with(['.', ' '])
+        && name.split_once('.').is_some_and(|(stem, _)| !stem.trim().is_empty() && !device_name(name))
+        && !name.chars().any(|c| c.is_control() || r#"/\:*?"<>|"#.contains(c))
 }
 
 /// A notify: the message key, the values its {name} places take, and whether it reports a failure.
@@ -552,6 +584,73 @@ impl wit::fundacad::app::host::Host for State {
         Ok(())
     }
 
+    fn body_outline(&mut self, request: String) -> Result<u64, Failure> {
+        for grant in ["document.read", "geometry.build"] {
+            if !self.has(grant) {
+                return Err(refused(grant));
+            }
+        }
+        if request.len() > MAX_SHAPE_PARAMS || self.out.outlines.len() >= MAX_ASKED {
+            return Err(Failure::Failed("too many or too long outline requests in one call".into()));
+        }
+        let Ok(serde_json::Value::Object(mut fields)) = serde_json::from_str(&request) else {
+            return Err(Failure::Failed("the outline request is not a JSON object".into()));
+        };
+        fields.retain(|k, _| matches!(k.as_str(), "views" | "bodies" | "hidden"));
+        let id = self.next_id();
+        self.out.outlines.push((id, fields));
+        Ok(id)
+    }
+
+    fn doc_data_get(&mut self) -> Result<Option<String>, Failure> {
+        if !self.has("document.read") {
+            return Err(refused("document.read"));
+        }
+        self.setup.broker.doc_data(&self.setup.id).map_err(Failure::Failed)
+    }
+
+    fn doc_data_set(&mut self, value: Option<String>, label: String) -> Result<(), Failure> {
+        if !self.has("document.write") {
+            return Err(refused("document.write"));
+        }
+        if value.as_ref().is_some_and(|v| v.len() > MAX_DOC_DATA) || label.len() > MAX_LABEL {
+            return Err(Failure::Failed("a plugin keeps at most 1 MB in a document".into()));
+        }
+        let value = value.map(|v| serde_json::from_str(&v)).transpose();
+        let value = value.map_err(|e| Failure::Failed(format!("what the document keeps is JSON: {e}")))?;
+        self.out.data = Some((value, label));
+        Ok(())
+    }
+
+    fn sheet_open(&mut self, surface: String) -> Result<(), Failure> {
+        if !surface_ok(&surface) {
+            return Err(Failure::Failed(format!("`{}` is not a sheet surface", clip(surface))));
+        }
+        self.out.sheet = Some((surface, true));
+        Ok(())
+    }
+
+    fn sheet_close(&mut self, surface: String) {
+        if self.out.sheet.as_ref().is_none_or(|(s, open)| !open || *s == surface) {
+            self.out.sheet = Some((surface, false));
+        }
+    }
+
+    fn file_save(&mut self, name: String, bytes: Vec<u8>) -> Result<u64, Failure> {
+        if !self.has("files.write") {
+            return Err(refused("files.write"));
+        }
+        if !file_name_ok(&name) {
+            return Err(Failure::Failed(format!("`{}` is not a file name", clip(name))));
+        }
+        if bytes.len() > MAX_FILE || self.out.saves.len() >= MAX_ASKED {
+            return Err(Failure::Failed("too many or too large files in one call".into()));
+        }
+        let request = self.next_id();
+        self.out.saves.push(Save { request, name, bytes });
+        Ok(request)
+    }
+
     fn mover_register(&mut self) -> Result<(), Failure> {
         if !self.has("document.write") {
             return Err(refused("document.write"));
@@ -850,6 +949,11 @@ impl State {
         self.clock.ran()
     }
 
+    fn next_id(&mut self) -> u64 {
+        self.next_request += 1;
+        self.next_request
+    }
+
     /// The checks shape.insert and shape.replace share, then the request queued for the app.
     fn queue(
         &mut self,
@@ -890,8 +994,7 @@ impl State {
         if self.out.inserts.len() >= MAX_INSERTS {
             return failed(format!("a call inserts at most {MAX_INSERTS} shapes"));
         }
-        self.next_request += 1;
-        let request = self.next_request;
+        let request = self.next_id();
         self.out.inserts.push(Insert { request, generator, params, placement, label, replaces });
         Ok(request)
     }

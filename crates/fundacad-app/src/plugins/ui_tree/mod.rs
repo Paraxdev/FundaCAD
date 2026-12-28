@@ -7,6 +7,7 @@
 mod tests;
 
 pub mod draw;
+mod entry;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -189,6 +190,8 @@ pub enum Kind {
         key: String,
         children: Vec<Node>,
     },
+    /// The page of a surface sheet.open shows, alone at the root of its tree.
+    Sheet(super::sheet::Sheet),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -200,7 +203,8 @@ pub struct Node {
     /// The accessible label's key, also the caption of a field.
     pub label: Option<String>,
     pub default: Option<Value>,
-    /// The value the logic holds for a choice, which wins over the host's copy so the logic can move it.
+    /// The value the logic holds for a choice, a toggle or a text, which wins over the host's copy so the logic can
+    /// move it.
     pub value: Option<Value>,
     pub visible_when: Option<Cond>,
     pub label_when: Vec<(Cond, String)>,
@@ -259,7 +263,10 @@ impl Node {
     }
 
     pub fn held(&self, into: &mut Map<String, Value>) {
-        if let (Kind::Choice { field, .. }, Some(v)) = (&self.kind, &self.value) {
+        let (Kind::Choice { field, .. } | Kind::Toggle { field } | Kind::Text { field, .. }) = &self.kind else {
+            return self.children().iter().for_each(|c| c.held(into));
+        };
+        if let Some(v) = &self.value {
             into.insert(field.clone(), v.clone());
         }
         for c in self.children() {
@@ -279,8 +286,8 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
         "label" | "help" => &["text", "tone"],
         "number" | "slider" => &["field", "kind", "min", "max", "step", "bindable", "positive", "default"],
         "choice" => &["field", "options", "style", "default", "value", "caption"],
-        "toggle" => &["field", "default"],
-        "text" => &["field", "secret", "default"],
+        "toggle" => &["field", "default", "value"],
+        "text" => &["field", "secret", "default", "value"],
         "target" => &["field", "pick", "min", "max", "empty", "hint"],
         "file" => &["field", "filter", "filterName"],
         "button" => &["style", "drag", "dragLabel"],
@@ -289,6 +296,7 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
         "progress" => &["value"],
         "summary" => &["rows"],
         "repeat" => &["field", "key", "children", "default"],
+        "sheet" => &["width", "height", "marks", "track"],
         _ => return None,
     })
 }
@@ -596,6 +604,8 @@ impl Reader {
                 }
             }
             "image" => Kind::Image { asset: need_str(o, "asset", &at)? },
+            "sheet" if depth > 0 => return Err(format!("{at}: a sheet stands alone at the root")),
+            "sheet" => Kind::Sheet(super::sheet::parse(o, &at)?),
             "progress" => {
                 let value = num_of(o, "value", &at)?.unwrap_or(0.0);
                 Kind::Progress { value: value.clamp(0.0, 1.0) }

@@ -57,6 +57,23 @@ fn run(c: &str) {
             }
             _ => says(host::menu_register(arg, "probe.menu"), |_| String::new()),
         },
+        "outline" => says(host::body_outline(arg), |id| id.to_string()),
+        "keeps" => says(host::doc_data_get(), |d| d.unwrap_or_else(|| "none".into())),
+        "keep" => {
+            let big = format!("\"{}\"", "x".repeat(1 << 20));
+            let value = match arg {
+                "drop" => None,
+                "big" => Some(big.as_str()),
+                _ => Some(arg),
+            };
+            says(host::doc_data_set(value, "probe.keep"), |_| String::new())
+        }
+        "sheet" => says(host::sheet_open(arg), |_| String::new()),
+        "sheet-close" => {
+            host::sheet_close(arg);
+            "closed".into()
+        }
+        "save" => says(host::file_save(arg, b"page"), |id| id.to_string()),
         "mover" => says(host::mover_register(), |_| String::new()),
         "view" => says(host::view_register(arg, arg == "hovers"), |_| String::new()),
         "overlay" => says(host::view_overlay(arg), |_| String::new()),

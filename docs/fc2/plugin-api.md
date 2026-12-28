@@ -75,7 +75,7 @@ Rules the installer enforces, any failure refuses the whole file:
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `format` | yes | Package format, `1`. A higher number is refused. |
-| `hostApi` | yes | `major.minor` the plugin was built against. Refused when the major differs or the minor is newer than the host's (`1.5` now: 1.5 added the form's `standsAlone`, the view's `values` event, `first` and `new` on its `start` and its `decimalMark`; 1.4 added `labelArgs` on a list item and an overlay label and `{place}` in a `repeat` row's label; 1.3 added the view's `key` event and `issue`, `labelArgs` on a `label` or `help` and the `error` tone; 1.2 added `view.popup`, the view's `start`, `end`, `typed` and `dismiss` events and its `params`, `tool.edit` outside a view event, an overlay line's `width`, a point's `shape` and the axis tones, and the form's `waitsForHint`; 1.1 added `panel.open`, `panel.close`, `shape.insert`, `selection.placement`, the `chips` choice, a choice's `value`, the `summary` node, a choice's `caption`, `notify.with`, a node's `drag`, `menu.register`, `mover.register`, `shape.replace`, the `repeat` node, `view.register`, `view.claim`, `view.overlay` and `tool.edit`). |
+| `hostApi` | yes | `major.minor` the plugin was built against. Refused when the major differs or the minor is newer than the host's (`1.6` now: 1.6 added the `sheet` node, `sheet.open`, `sheet.close`, `body.outline`, `doc.data.get`, `doc.data.set`, `file.save`, a `text` node that takes typing and `value` on a `toggle` and a `text`; 1.5 added the form's `standsAlone`, the view's `values` event, `first` and `new` on its `start` and its `decimalMark`; 1.4 added `labelArgs` on a list item and an overlay label and `{place}` in a `repeat` row's label; 1.3 added the view's `key` event and `issue`, `labelArgs` on a `label` or `help` and the `error` tone; 1.2 added `view.popup`, the view's `start`, `end`, `typed` and `dismiss` events and its `params`, `tool.edit` outside a view event, an overlay line's `width`, a point's `shape` and the axis tones, and the form's `waitsForHint`; 1.1 added `panel.open`, `panel.close`, `shape.insert`, `selection.placement`, the `chips` choice, a choice's `value`, the `summary` node, a choice's `caption`, `notify.with`, a node's `drag`, `menu.register`, `mover.register`, `shape.replace`, the `repeat` node, `view.register`, `view.claim`, `view.overlay` and `tool.edit`). |
 | `id` | yes | `Publisher.Name`. Each part starts with a letter, holds letters, digits and `-`, at most 31 characters. It is the install folder name, compared case blind. |
 | `name` | yes | One line. |
 | `version` | yes | Semver. |
@@ -128,7 +128,7 @@ A feature of a type the plugin declares is stored in the document as `{ "type": 
 
 ## Logic component
 
-`logic.wasm`, world `fundacad:app@1`, one instance while the plugin is on. Exports `activate(locale)`, `render(surface-id) -> node`, `on-event(event)`, `deactivate()`. It never draws: it returns a tree of nodes (`column`, `row`, `section`, `label`, `number`, `slider`, `choice`, `toggle`, `text`, `target`, `file`, `button`, `list`, `grid`, `image`, `progress`, `summary`) and the host draws them with the app's own components. Calls into the host are checked against the grants, a call without its grant returns a refusal naming the grant. The full node, handle, call and event tables are in [plugins-v2.md, section 4](plugins-v2.md#4-host-api-for-wasm-plugins).
+`logic.wasm`, world `fundacad:app@1`, one instance while the plugin is on. Exports `activate(locale)`, `render(surface-id) -> node`, `on-event(event)`, `deactivate()`. It never draws: it returns a tree of nodes (`column`, `row`, `section`, `label`, `number`, `slider`, `choice`, `toggle`, `text`, `target`, `file`, `button`, `list`, `grid`, `image`, `progress`, `summary`, `sheet`) and the host draws them with the app's own components. Calls into the host are checked against the grants, a call without its grant returns a refusal naming the grant. The full node, handle, call and event tables are in [plugins-v2.md, section 4](plugins-v2.md#4-host-api-for-wasm-plugins).
 
 Each call runs under a 50 ms budget: past it the log warns, three overruns in a row unload the plugin, and a call ten budgets long is stopped. Budgets count the time the thread ran, not the time it waited for a core, and a call is stopped after 2 s in any case. Memory is capped at 256 MB across all its memories, WASI has no files, network or environment, a plugin may not wait (`poll` and `pollable.block` trap, so a sleep unloads it), and a trap unloads the plugin. A plugin keeps at most 64 commands and 16 timers over its life, one call leaves at most 64 entries of each kind for the app with texts cut at 4 KB, and what it asks while rendering is dropped. `notify(key)` shows a note, `notify.with(key, args, tone)` fills each `{name}` in the key's text with that argument's value (data, never looked up, at most 8 arguments) and shows it as `info` or `error`. Settings are capped at 1 MB, written whole through a temporary file at most every 5 s and when the plugin stops, and a file that does not read is kept as `settings.json.bad`. The install record keeps SHA-256 digests of manifest.json and the logic file (a plain relative `.wasm` path), and the app refuses to run a package whose files no longer match. A compiled check runs before the consent dialog, so a component that does not load or imports what the host does not offer is refused.
 
@@ -149,6 +149,35 @@ The tree `render` returns is JSON, the same schema as `ui/*.json`. Every node ha
 ### Body menu rows
 
 `menu.register(id, label)` needs `document.read`. It offers a row, the `label` key, in the context menu of every body one of the plugin's `shape.insert` calls made (its `import` feature's `generatedBy.plugin` is the plugin). Choosing it sends a `ui` event with surface `""`, node `id`, action `menu` and value the feature's id as JSON; the logic reads the rest with `doc.read`. `id` is lowercase letters, digits, `.` and `-`, at most 64 bytes, and a call registers at most 8 rows.
+
+### Sheets
+
+`sheet.open("<surface>")` shows a page in place of the model view, drawn from `render("<surface>")`, whose root is a `sheet` node. One sheet is open at a time and a panel may stand beside it. The host pans and zooms it, and draws a Back button that closes it. Starting a tool or opening another document closes it too. `sheet.close("<surface>")` closes only that surface.
+
+A `sheet` has `width` and `height` in millimeters (at most 5000), `track` and `marks` (at most 20000). Lengths are millimeters of the page, y down from its top left corner. The key that names a mark is its kind:
+
+| Mark | Other keys | What it draws |
+|---|---|---|
+| `"line": [x, y, ...]` | `close`, `width`, `dash`, `tone` | a line through the points |
+| `"arc": [cx, cy, r, start, sweep]` | `width`, `dash`, `tone` | an arc, degrees, clockwise as seen |
+| `"fill": [x, y, ...]` | `tone` | a filled shape |
+| `"text": "..."` | `at`, `size`, `turn`, `anchor`, `tone` | data, never a key. `at` is on its baseline, `size` the height of a capital, `turn` degrees counterclockwise, `anchor` `start`, `middle` or `end` |
+| `"outline": request` | `view`, `part`, `at`, `scale`, `width`, `dash`, `tone` | view number `view` of a `body.outline` reply, its `visible`, `smooth` or `hidden` part, the model's origin at `at` |
+| `"area": "<id>"` | `at`, `size`, `picked` | a rectangle the pointer finds, framed while it is hovered or picked |
+
+`width` is 0.25 without one, `tone` is `ink`, `dim` or `accent`, and `dash` holds at most 8 lengths. The paper is white and its ink dark in every theme.
+
+The sheet sends `ui` events on its surface: `press` with `{ "area": id or null, "at": [x, y], "reach", "clicks" }`, `drag` and `drop` with `{ "area", "at", "by": [dx, dy] }` for a press that began on an area, `key` with `"escape"` or `"delete"`, `close` when the person leaves it, and, with `track`, `move` with `{ "at", "reach" }` while no button is held, at most every 16 ms. `reach` is how far from the pointer, in millimeters of the page, a point may be and still be meant. An edit of the document while the sheet is open reaches the plugin as `document-changed`.
+
+`body.outline(request)` (document.read, geometry.build) has the engine draw the document's bodies flat: `{ "views": [{ "from": [x, y, z], "up": [x, y, z] }], "bodies": [ids], "hidden": true }`, at most 24 views, all bodies without a list. The `reply` event carries `{ "views": [{ "visible", "smooth", "hidden", "centers": [[x, y, r]], "axes": [[x1, y1, x2, y2]], "bounds": [x0, y0, x1, y1] or null, "exact" }] }`, curves being `["line", x1, y1, x2, y2]`, `["circle", cx, cy, r]`, `["arc", cx, cy, r, start, sweep]` in radians or `["poly", x, y, ...]`, in the model's millimeters with y up. The host keeps the last 16 replies for `outline` marks.
+
+### What a plugin keeps in a document
+
+`doc.data.get()` (document.read) reads the JSON this plugin keeps in the open document, `doc.data.set(value, label)` (document.write) replaces it as one undo step named by the `label` key, or drops it with none. At most 1 MB. It is saved with the document under `pluginData.<Id>`, and stays there while the plugin is off or missing.
+
+### Saving a file
+
+`file.save(name, bytes)` (files.write) asks the person where to save a file of at most 64 MB, `name` the plain file name offered. The `reply` event carries the name it was saved under, or why it was not, `cancelled` when the person closed the dialog.
 
 ### Feature forms
 

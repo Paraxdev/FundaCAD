@@ -29,6 +29,7 @@ mod running;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 #[cfg(test)]
 mod screws;
+pub mod sheet;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod spacemouse;
 #[cfg(test)]
@@ -108,11 +109,12 @@ const NATIVES: &[Native] = &[
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
 pub const RAIL_TOOLS: &[&str] =
-    &["texture", "node-body", "fasteners", "standard-thread", "gear", "belt-pulley", "printed-bearing"];
+    &["texture", "node-body", "fasteners", "standard-thread", "gear", "belt-pulley", "printed-bearing", "drawing"];
 
 /// A package command that keeps the id a rail tool or a native command had, so the rail, palette and shortcuts
 /// find it: (plugin id, its command, that id).
 pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[
+    ("FundaCAD.Drawings", "drawing", "drawing"),
     ("FundaCAD.Texture", "texture", "texture"),
     ("FundaCAD.Screws", "fasteners", "fasteners"),
     ("FundaCAD.Screws", "standard-thread", "standard-thread"),
@@ -549,6 +551,7 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     for n in NATIVES {
         views.push((n.install)(viewport, window, cx));
     }
+    views.push(cx.new(|cx| sheet::host::SheetHost::new(viewport, cx)).into());
     views.push(cx.new(|_| running::PanelHost).into());
     // After the natives, so no package command takes an id one of them registered.
     let mut found = found;

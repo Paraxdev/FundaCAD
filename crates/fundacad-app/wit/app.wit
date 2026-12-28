@@ -98,6 +98,23 @@ interface host {
     // "focus": index or null, "problem": key or null}, none to close it. A value typed in and taken comes back as a
     // view event, action typed, value {"field", "number", ...}; closing it with Esc or Cancel as action dismiss.
     view-popup: func(popup: option<string>) -> result<_, failure>;
+    // document.read and geometry.build. The outlines of the document's bodies drawn flat, JSON {"views": [{"from":
+    // [x, y, z], "up": [x, y, z]}], "bodies": [ids], "hidden": bool}, all bodies without a list. The reply event
+    // carries the engine's answer as JSON, or why there is none, and a sheet's `outline` marks name it by the returned
+    // request id while the app runs.
+    body-outline: func(request: string) -> result<u64, failure>;
+    // document.read. The JSON this plugin keeps in the open document, none without any.
+    doc-data-get: func() -> result<option<string>, failure>;
+    // document.write. Keeps `value`, JSON of at most 1 MB, in the open document, none to drop it, as one undo step
+    // named by the `label` key.
+    doc-data-set: func(value: option<string>, label: string) -> result<_, failure>;
+    // Shows render(surface), whose root is a `sheet` node, in place of the model view. One sheet is open at a time,
+    // beside a panel.
+    sheet-open: func(surface: string) -> result<_, failure>;
+    sheet-close: func(surface: string);
+    // files.write. Asks the person where to save `bytes`, `name` the file name offered. The reply event says ok with
+    // the name it was saved under, or why not, "cancelled" when the person thought better of it.
+    file-save: func(name: string, bytes: list<u8>) -> result<u64, failure>;
 }
 
 world app {

@@ -203,6 +203,7 @@ pub const MODEL: &[Group] = &[
             one("component-colors", "tool.bodyColors", "componentColors"),
             Item::Gap,
             one("materials", "tool.materials", "material"),
+            one("drawing", "drawings.tool.drawing", "drawings/drawing"),
         ],
     },
     Group {

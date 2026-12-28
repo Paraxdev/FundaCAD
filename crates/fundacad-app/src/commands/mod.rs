@@ -261,10 +261,13 @@ pub fn set_mode(cx: &mut App, mode: Mode) {
 pub fn key_context(cx: &App) -> KeyContext {
     let mut context = KeyContext::default();
     context.add("Workspace");
-    context.add(match mode(cx) {
-        Mode::Model => "Model",
-        Mode::Sketch => "Sketch",
-    });
+    // A plugin's sheet covers the model, so the keys that work on it wait.
+    if !crate::plugins::sheet::host::is_open(cx) {
+        context.add(match mode(cx) {
+            Mode::Model => "Model",
+            Mode::Sketch => "Sketch",
+        });
+    }
     if crate::shell::render_dock::shader_editor::wants_keys(cx) {
         context.add("Input");
     }

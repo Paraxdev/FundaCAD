@@ -463,3 +463,27 @@ fn chip_choices_are_tab_stops_in_a_dialog_unless_disabled() {
     assert_eq!(picks(true), [json!("s"), json!("m")]);
     assert!(picks(false).is_empty());
 }
+
+#[test]
+fn a_toggle_and_a_text_may_hold_the_plugins_value() {
+    let t = parse(
+        r#"{"type":"column","id":"r","children":[
+            {"type":"toggle","id":"a","label":"x","field":"on","value":true},
+            {"type":"row","id":"b","children":[{"type":"text","id":"c","label":"x","field":"name","value":"Plate"}]},
+            {"type":"toggle","id":"d","label":"x","field":"free"}]}"#,
+    )
+    .unwrap();
+    let mut held = Default::default();
+    t.held(&mut held);
+    assert_eq!(json!(held), json!({"name": "Plate", "on": true}));
+}
+
+#[test]
+fn a_sheet_stands_alone_at_the_root() {
+    let sheet = r#"{"type":"sheet","id":"s","width":297,"height":210,"marks":[{"line":[0,0,1,1]}]}"#;
+    assert!(matches!(parse(sheet).unwrap().kind, Kind::Sheet(_)));
+    let inside = format!(r#"{{"type":"column","id":"r","children":[{sheet}]}}"#);
+    assert!(parse(&inside).unwrap_err().contains("alone"));
+    let bad = r#"{"type":"sheet","id":"s","width":297,"height":210,"marks":[{"star":1}]}"#;
+    assert!(parse(bad).unwrap_err().contains("marks[0]"));
+}

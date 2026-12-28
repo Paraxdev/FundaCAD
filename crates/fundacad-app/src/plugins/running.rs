@@ -15,7 +15,8 @@ use serde_json::{Map, Value};
 
 use std::sync::{Arc, Mutex};
 
-use super::logic::{Broker, Event, Insert, Logic, Outbox, Reply, Setup, UiEvent};
+use super::logic::{Broker, Event, Insert, Logic, Outbox, Reply, Save, Setup, UiEvent};
+use super::sheet;
 use super::ui_tree::{self, draw, Strings};
 use super::{manifest, Found};
 use crate::commands::Group;
@@ -53,8 +54,12 @@ pub struct Snapshot {
 pub struct OpenDocument(pub Arc<Mutex<Snapshot>>);
 
 const NO_DOCUMENT: &str = "no document is open";
-/// The reply body of a shape.insert the person cancelled, which the logic leaves unsaid.
+/// The reply body of a shape.insert or file.save the person cancelled, which the logic leaves unsaid.
 const CANCELLED: &str = "cancelled";
+/// Outlines kept for a plugin's sheet, the oldest dropped first.
+const OUTLINES: usize = 16;
+/// Where the document keeps what plugins store in it, by plugin id.
+const PLUGIN_DATA: &str = "pluginData";
 
 impl Broker for OpenDocument {
     fn doc_read(&mut self) -> Result<String, String> {
@@ -80,6 +85,25 @@ impl Broker for OpenDocument {
         let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         Ok(s.placement.as_ref().map(Value::to_string))
     }
+    fn doc_data(&mut self, id: &str) -> Result<Option<String>, String> {
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let doc = s.doc.as_ref().ok_or(NO_DOCUMENT)?;
+        Ok(doc.get(PLUGIN_DATA).and_then(|d| d.get(id)).map(Value::to_string))
+    }
+}
+
+/// Puts what plugin `id` keeps into `doc`, None to drop it.
+pub fn set_doc_data(doc: &mut Map<String, Value>, id: &str, value: Option<Value>) -> Result<(), String> {
+    let all = doc.entry(PLUGIN_DATA).or_insert_with(|| Value::Object(Map::new()));
+    let all = all.as_object_mut().ok_or("the document's plugin data is not an object")?;
+    match value {
+        Some(v) => all.insert(id.to_owned(), v),
+        None => all.remove(id),
+    };
+    if all.is_empty() {
+        doc.remove(PLUGIN_DATA);
+    }
+    Ok(())
 }
 
 /// `param.set` as the person's own edit: the expression must read and the parameter must be there.
@@ -110,6 +134,7 @@ pub struct Running {
     mover: Cell<bool>,
     /// What the plugin last asked the view to draw while its tool runs.
     overlay: RefCell<Option<Rc<super::view_hook::Overlay>>>,
+    outlines: RefCell<sheet::Outlines>,
 }
 
 impl Running {
@@ -126,6 +151,7 @@ impl Running {
             menus: RefCell::default(),
             mover: Cell::new(false),
             overlay: RefCell::default(),
+            outlines: RefCell::default(),
         }
     }
 
@@ -163,6 +189,10 @@ impl Running {
 
     pub(super) fn set_overlay(&self, o: super::view_hook::Overlay) {
         *self.overlay.borrow_mut() = Some(Rc::new(o));
+    }
+
+    pub(super) fn outlines(&self) -> sheet::Outlines {
+        self.outlines.borrow().clone()
     }
 
     pub(super) fn text(&self, key: &str) -> String {
@@ -204,7 +234,7 @@ impl Running {
     }
 
     /// The tree the plugin renders for `surface`, None when it renders nothing or something the host refuses.
-    fn tree(&self, surface: &str) -> Tree {
+    pub(super) fn tree(&self, surface: &str) -> Tree {
         if let Some(tree) = self.trees.borrow().get(surface) {
             return tree.clone();
         }
@@ -291,6 +321,7 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
         } else {
             let open = &mut cx.default_global::<OpenPanel>().0;
             *open = open.take().filter(|(id, _)| !manifest::same_id(id, &r.id));
+            sheet::host::drop_of(&r.id, cx);
             r.stop();
         }
     }
@@ -333,7 +364,7 @@ pub fn may_claim(registered: bool, owner: Option<&str>, plugin: &str) -> bool {
     !registered || owner.is_some_and(|o| manifest::same_id(o, plugin))
 }
 
-fn running(cx: &App, id: &str) -> Option<Rc<Running>> {
+pub(super) fn running(cx: &App, id: &str) -> Option<Rc<Running>> {
     cx.try_global::<Packages>()?.0.iter().find(|r| manifest::same_id(&r.id, id)).cloned()
 }
 
@@ -422,6 +453,18 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
     for ins in out.inserts {
         insert_shape(r, ins, cx);
     }
+    if let Some((value, label)) = out.data {
+        keep_data(r, value, &label, cx);
+    }
+    for (request, fields) in out.outlines {
+        draw_outline(r, request, fields, cx);
+    }
+    for save in out.saves {
+        save_file(r, save, cx);
+    }
+    if let Some(sheet) = out.sheet {
+        sheet::host::asked(&r.id, sheet, cx);
+    }
     for surface in &out.invalidated {
         r.trees.borrow_mut().remove(surface);
     }
@@ -433,6 +476,90 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
     if !out.invalidated.is_empty() || panel_moved {
         cx.refresh_windows();
     }
+}
+
+fn keep_data(r: &Running, value: Option<Value>, label: &str, cx: &mut App) {
+    let Some(v) = viewport(cx) else { return };
+    let (id, label) = (r.id.clone(), r.text(label));
+    let kept = v.update(cx, |v, cx| v.edit_step(None, Some(label), move |d| set_doc_data(d, &id, value.clone()), cx));
+    if let Err(why) = kept {
+        crate::overlay::toast(cx, crate::overlay::Toast::error(why));
+    }
+}
+
+fn answer(weak: &Weak<Running>, request: u64, result: Result<String, String>, cx: &mut App) {
+    let Some(r) = live(weak) else { return };
+    let (ok, body) = match result {
+        Ok(body) => (true, body),
+        Err(why) => (false, why),
+    };
+    send(&r, Event::Reply(Reply { request, ok, body }), cx);
+    cx.refresh_windows();
+}
+
+/// Has the engine draw the bodies flat, keeps the curves for the sheet and hands the plugin the same answer.
+fn draw_outline(r: &Rc<Running>, request: u64, fields: Map<String, Value>, cx: &mut App) {
+    let weak = Rc::downgrade(r);
+    let link = viewport(cx).and_then(|v| Some((v.read(cx).session_link(None)?, v)));
+    let Some((link, v)) = link else {
+        return answer(&weak, request, Err(NO_DOCUMENT.into()), cx);
+    };
+    let opened = v.read(cx).opened();
+    cx.spawn(async move |cx| {
+        let drawn = cx.background_spawn(async move {
+            let reply = link.client.request_built("bodyOutline", fields).map_err(|e| match e.cancelled {
+                true => CANCELLED.into(),
+                false => e.message,
+            })?;
+            let body = serde_json::to_string(&reply).map_err(|e| e.to_string())?;
+            Ok((sheet::flats(&reply), body))
+        });
+        let drawn: Result<_, String> = drawn.await;
+        cx.update(|cx| {
+            if v.read(cx).opened() != opened {
+                return answer(&weak, request, Err(NO_DOCUMENT.into()), cx);
+            }
+            let body = drawn.map(|(flats, body)| {
+                if let Some(r) = live(&weak) {
+                    let mut kept = r.outlines.borrow_mut();
+                    kept.insert(request, Rc::new(flats));
+                    while kept.len() > OUTLINES {
+                        kept.pop_first();
+                    }
+                }
+                body
+            });
+            answer(&weak, request, body, cx);
+        });
+    })
+    .detach();
+}
+
+/// Asks where to save the file, writes it there and tells the plugin the name it got.
+fn save_file(r: &Rc<Running>, save: Save, cx: &mut App) {
+    let weak = Rc::downgrade(r);
+    let window = cx.active_window().or_else(|| cx.windows().first().copied());
+    let Save { request, name, bytes } = save;
+    // The window is held by the click that led here, so the dialog waits for the next turn.
+    cx.spawn(async move |cx| {
+        let ext = name.rsplit('.').next().unwrap_or_default().to_owned();
+        let dialog = window.and_then(|w| w.update(cx, |_, window, _| crate::files::dialog::file_dialog(window)).ok());
+        let picked = match dialog {
+            Some(d) => d.set_file_name(&name).add_filter(ext.to_uppercase(), &[ext]).save_file().await,
+            None => None,
+        };
+        let result = match picked {
+            None => Err(CANCELLED.to_owned()),
+            Some(file) => {
+                let path = file.path().to_path_buf();
+                let saved = path.file_name().map_or(name, |n| n.to_string_lossy().into_owned());
+                let write = cx.background_spawn(async move { std::fs::write(&path, bytes) });
+                write.await.map(|()| saved).map_err(|e| e.to_string())
+            }
+        };
+        cx.update(|cx| answer(&weak, request, result, cx));
+    })
+    .detach();
 }
 
 /// The panel open after plugin `id` asked to open or close `surface`: it closes only its own surface.
@@ -675,6 +802,10 @@ pub struct OpenPanel(pub Option<(String, String)>);
 
 impl Global for OpenPanel {}
 
+pub(super) fn panel_shown(cx: &App) -> bool {
+    cx.try_global::<OpenPanel>().is_some_and(|o| o.0.is_some())
+}
+
 /// Draws the open plugin panel over the workspace, beside the inspector.
 pub struct PanelHost;
 
@@ -685,12 +816,16 @@ impl Render for PanelHost {
 }
 
 /// The open panel's top, right and width in a stage `stage_w` wide: under the view cube and left of the History
-/// card, where the stress panel stands, nearer the edge when the window is too narrow for both.
-pub fn panel_place(stage_w: f32) -> (f32, f32, f32) {
+/// card, where the stress panel stands, nearer the edge when the window is too narrow for both. In the corner over a
+/// `sheet`, which covers those.
+pub fn panel_place(stage_w: f32, sheet: bool) -> (f32, f32, f32) {
     use crate::shell::params::place::RIGHT_CLEAR;
     use crate::shell::view_cube::{MARGIN, SIZE};
     use crate::theme::FLOAT_GAP;
     let width = crate::ui::tokens::PLUGIN_PANEL_W.min(stage_w - 2. * FLOAT_GAP).max(200.);
+    if sheet {
+        return (FLOAT_GAP, FLOAT_GAP, width);
+    }
     let right = if stage_w - RIGHT_CLEAR - width >= FLOAT_GAP { RIGHT_CLEAR } else { FLOAT_GAP };
     (MARGIN + SIZE + FLOAT_GAP, right, width)
 }
@@ -711,7 +846,7 @@ fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
     let r = running(cx, &id).filter(|r| !r.stopped() && super::ready(cx, interned(r.id.clone())))?;
     let t = cx.theme().clone();
     let tree = r.tree(&surface)?;
-    let (top, right, width) = panel_place(stage_w);
+    let (top, right, width) = panel_place(stage_w, sheet::host::is_open(cx));
     let title = tree.label.as_deref().map_or_else(|| r.name.clone(), |k| r.strings.t(k).to_owned());
     let body = surface_element(&r, &surface, &tree, &t);
     let close = crate::ui::icon_button(

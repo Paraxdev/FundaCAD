@@ -22,6 +22,8 @@ gpui = { package = "gpui-pre", version = "=0.3.14" }
 gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.14" }
 bytemuck = { version = "1", features = ["derive", "extern_crate_alloc"] }
 earcutr = "0.5"
+# Glyph outlines of the drawing sheet, whose text turns with its dimensions.
+ttf-parser = "0.25.1"
 glam = "0.30"
 log = "0.4"
 async-channel = "2"

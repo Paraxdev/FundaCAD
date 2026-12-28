@@ -852,7 +852,7 @@ impl Render for Shell {
                     )
                     .children(dock),
             )
-            .children(foot)
+            .children(foot.filter(|_| !crate::plugins::sheet::host::is_open(cx)))
             .children(self.history_menu(t, cx))
             .children(self.transfer_modal(t, window, cx))
             .children(self.description_dialog(t, cx))
