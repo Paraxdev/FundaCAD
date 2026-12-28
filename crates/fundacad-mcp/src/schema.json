@@ -523,6 +523,47 @@
     },
     "note": "An end of the face with no material beyond it lets the thread run out past it; an end against a shoulder or a blind bottom stops it at the face. A 60 degree external groove is 17H/24 deep (H = 0.866 pitch) with a pitch/8 crest, an internal one cut from the tap drill is 5H/8 deep; trapezoidal Tr is pitch/2 + ac deep with 15 degree flanks."
   },
+  "emboss": {
+   "summary": "Wrap closed sketch areas onto a flat, cylindrical or conical face. Raise the design with join or engrave it with cut.",
+   "fields": {
+    "sketch": "Id of an earlier sketch with closed areas.",
+    "face": "Selector for one face on the solid. For a nearest selector, pick a point inside the face.",
+    "depth": "Positive Num in mm measured along the surface normal.",
+    "operation": "Use \"join\" to raise the design (default) or \"cut\" to recess it.",
+    "regions": "Optional list of [x,y,z] points in world mm, one inside each sketch area to use. Omit both region fields to use the whole profile.",
+    "region": "Single [x,y,z] sketch area pick. A nonempty regions list takes precedence.",
+    "body": "Optional target body id. Otherwise name the body in the face selector.",
+    "point": "Optional [x,y,z] anchor on the target face in world mm. The selected profile is centered here.",
+    "at": "Optional [fu,fv] anchor as fractions of the face's parameter range. Overrides point. With neither anchor, the middle of the range is used.",
+    "angle": "Rotation in degrees about the anchor, default 0.",
+    "scale": "Positive scale factor, default 1. Fractional values are allowed.",
+    "flip": "Set true to mirror the profile along the sketch's local X axis before rotation."
+   },
+   "example": {
+    "id": "mark",
+    "type": "emboss",
+    "sketch": "sk",
+    "face": {
+     "kind": "face",
+     "by": "nearest",
+     "point": [
+      20,
+      0,
+      0
+     ],
+     "body": "body1"
+    },
+    "point": [
+     20,
+     0,
+     0
+    ],
+    "depth": 1,
+    "operation": "join",
+    "scale": 1.25
+   },
+   "notes": "The example uses a cylinder of radius 20 mm and height 40 mm centered at the origin and a sketch sk with a small closed outline. The design must fit around the face without wrapping a full turn."
+  },
   "textOnFace": {
    "summary": "Text laid directly on a face of a body, embossed (join) or engraved (cut). On a cylinder or a cone the letters wrap around the surface at their true size instead of being projected onto it. The face is found again at every build, so the text follows it through upstream edits.",
    "fields": {
@@ -563,6 +604,59 @@
     "operation": "join"
    },
    "notes": "Text reads left to right seen from outside the body, upright along +Z (along +Y on a face that looks up or down). A sphere or a free-form face is refused. Text longer than the way round a cylinder is refused, so is an engraving deeper than the radius. Text that runs past the face's edges still builds, with a warning."
+  },
+  "fillSurface": {
+   "summary": "Planar Patch creates a separate surface from one closed, planar edge loop. The original body stays unchanged.",
+   "fields": {
+    "edges": "One edge selector or a list of edge selectors on one body. Pick each edge exactly once. A single closed circular edge also works."
+   },
+   "example": {
+    "id": "patch",
+    "type": "fillSurface",
+    "edges": [
+     {
+      "kind": "edge",
+      "by": "nearest",
+      "body": "body1",
+      "point": [
+       0,
+       5,
+       5
+      ]
+     },
+     {
+      "kind": "edge",
+      "by": "nearest",
+      "body": "body1",
+      "point": [
+       5,
+       0,
+       5
+      ]
+     },
+     {
+      "kind": "edge",
+      "by": "nearest",
+      "body": "body1",
+      "point": [
+       0,
+       -5,
+       5
+      ]
+     },
+     {
+      "kind": "edge",
+      "by": "nearest",
+      "body": "body1",
+      "point": [
+       -5,
+       0,
+       5
+      ]
+     }
+    ]
+   },
+   "notes": "The example uses the top perimeter of a 10 mm cube centered at the origin. Edge order is unrestricted. Gaps, branches, crossings and multiple loops are rejected. The result is a face with no thickness."
   },
   "thicken": {
    "summary": "Give a surface (or a set of faces) a thickness.",
