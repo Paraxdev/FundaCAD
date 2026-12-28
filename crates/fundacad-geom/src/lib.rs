@@ -15,6 +15,7 @@ pub mod jobs;
 pub mod kernel;
 pub mod measure;
 pub mod mesh;
+pub mod outline;
 pub mod par;
 #[cfg(feature = "plugins")]
 pub mod plugins;

@@ -83,7 +83,7 @@ impl Seg {
         }
     }
 
-    fn grow(&self, b: &mut [f64; 4]) {
+    pub fn grow(&self, b: &mut [f64; 4]) {
         let mut add = |p: [f64; 2]| {
             b[0] = b[0].min(p[0]);
             b[1] = b[1].min(p[1]);

@@ -303,6 +303,7 @@ impl Jobs for GeomJobs {
             "faceAnchor" => crate::features::text_on_face::face_anchor_result(req, &EngineWatch(ctx)),
             "profileCuts" => crate::features::sketch::profile_cuts_result(req),
             "sketchOutline" => crate::features::sketch::sketch_outline_result(req, &EngineWatch(ctx)),
+            "bodyOutline" => crate::outline::body_outline_result(req, &EngineWatch(ctx)),
             "patternAxis" => crate::features::pattern::pattern_axis_result(req, &EngineWatch(ctx)),
             "projectGeometry" => crate::projection::project_geometry_result(req, &EngineWatch(ctx)),
             #[cfg(feature = "plugins")]

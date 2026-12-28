@@ -408,6 +408,29 @@ Reply:
   stale when the document changes. A `faces` that is not a list of whole numbers, a missing
   `body` or an unknown one is an `error`, and so is an empty document, which has no body.
 
+### `bodyOutline`
+
+The bodies drawn flat, hidden lines apart, for a technical drawing.
+
+```jsonc
+{ "op": "bodyOutline", "id": "...", "document": { /* CadDocument */ },
+  "views": [{ "from": [0, -1, 0], "up": [0, 0, 1] }],  // 1 to 24, the side looked from and what is up
+  "bodies": ["body1"],      // optional, default every body
+  "hidden": true,           // optional
+  "tolerance": 0.05 }       // optional, for curves that are no line, circle or arc
+
+{ "id": "...", "ok": true, "views": [{
+    "visible": [["line", 0, 0, 40, 0], ["circle", 10, 10, 4]],
+    "smooth": [["arc", 0, 0, 5, 0, 1.5708]],  // center, radius, start and sweep in radians, counterclockwise
+    "hidden": [["poly", 0, 0, 1, 2, 2, 3]],
+    "centers": [[10, 10, 4]], "axes": [[10, -1, 10, 21]],
+    "bounds": [0, 0, 40, 20], "exact": true }],
+  "bodies": ["body1"], "errors": [] }
+```
+
+Coordinates are model millimeters, y up, the model's origin at 0, 0. `exact` is false when a body has too many faces
+for the exact projection.
+
 ### `interference`
 
 Pairwise interference (clash) check among the document's live bodies. Display
