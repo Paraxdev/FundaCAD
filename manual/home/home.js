@@ -78,10 +78,12 @@
       const arm = ARM.test(asset.name) && !ONE_CPU.includes(kind.os);
       const label = arm ? `${kind.label}, for ARM` : kind.label;
       const rank = KINDS.indexOf(kind) + (arm ? KINDS.length : 0);
-      files.push({ ...kind, label, arm, rank, name: asset.name, url: asset.browser_download_url, size: asset.size });
+      files.push({ ...kind, label, arm, rank, name: asset.name, url: asset.browser_download_url, size: asset.size, updated: asset.updated_at });
     }
     files.sort((a, b) => a.rank - b.rank);
-    const when = new Date(release.published_at).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" });
+    // The development release is published once and its files are replaced by every build.
+    const built = files.map((f) => f.updated).sort().pop();
+    const when = new Date((early && built) || release.published_at).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" });
     const meta = document.createElement("p");
     meta.className = "fc-release-meta";
     meta.innerHTML = `${early ? "Built" : "Released"} ${esc(when)}. <a href="${esc(release.html_url)}">Release notes</a>`;
