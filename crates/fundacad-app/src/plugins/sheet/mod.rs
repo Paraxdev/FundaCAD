@@ -4,6 +4,8 @@
 #[cfg(test)]
 #[path = "sheet_tests.rs"]
 mod tests;
+#[cfg(test)]
+mod window_tests;
 
 pub mod glyphs;
 pub mod host;

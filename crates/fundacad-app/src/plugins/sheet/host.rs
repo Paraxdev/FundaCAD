@@ -47,10 +47,21 @@ pub fn is_open(cx: &App) -> bool {
     shown(cx).is_some()
 }
 
-/// What a plugin asked with sheet.open or sheet.close.
+/// What a plugin asked with sheet.open or sheet.close. A tool or sketch that is still open refuses the page.
 pub fn asked(id: &str, surface: (String, bool), cx: &mut App) {
+    if let Some(v) = running::viewport(cx).filter(|_| surface.1) {
+        if let Err(why) = v.update(cx, |v, cx| v.leave_model(cx)) {
+            v.update(cx, |v, cx| v.say(why, cx));
+            let id = id.to_owned();
+            return cx.defer(move |cx| running::tell_closed(&id, surface.0, cx));
+        }
+    }
     let open = &mut cx.default_global::<OpenSheet>().0;
-    *open = running::next_panel(open.take(), id, surface);
+    let was = open.take();
+    *open = running::next_panel(was.clone(), id, surface);
+    if let Some((of, gone)) = running::displaced(was, open.as_ref()) {
+        cx.defer(move |cx| running::tell_closed(&of, gone, cx));
+    }
     cx.refresh_windows();
 }
 
@@ -63,9 +74,7 @@ pub fn drop_of(id: &str, cx: &mut App) {
 /// Takes the sheet off the screen and tells its plugin.
 pub fn dismiss(cx: &mut App) {
     let Some((id, surface)) = cx.default_global::<OpenSheet>().0.take() else { return };
-    if let Some(r) = running::running(cx, &id) {
-        tell(&r, &surface, "close", Value::Null, cx);
-    }
+    running::tell_closed(&id, surface, cx);
     cx.refresh_windows();
 }
 
@@ -176,13 +185,13 @@ impl SheetHost {
         }
     }
 
-    /// A tool works on the model and another document has other drawings, so both close the sheet. An edit is told to
-    /// the plugin.
+    /// What works on the model and another document, which has other drawings, close the sheet. An edit is told to the
+    /// plugin.
     fn follow(&mut self, cx: &mut Context<Self>) {
         let Some(v) = self.viewport.upgrade() else { return };
         let (now, working) = {
             let v = v.read(cx);
-            ((v.opened(), v.changes()), v.doc().is_none() || v.running().is_some())
+            ((v.opened(), v.changes()), v.doc().is_none() || v.uses_model())
         };
         let was = std::mem::replace(&mut self.heard, now);
         let Some((id, _)) = cx.try_global::<OpenSheet>().and_then(|o| o.0.clone()) else { return };

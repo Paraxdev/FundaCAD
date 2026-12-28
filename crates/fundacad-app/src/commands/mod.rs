@@ -257,12 +257,17 @@ pub fn set_mode(cx: &mut App, mode: Mode) {
     cx.refresh_windows();
 }
 
+/// In the workspace's key context while a plugin's sheet covers the model.
+pub const COVERED: &str = "Covered";
+
 /// The key context of the workspace root, which the table's predicates read.
 pub fn key_context(cx: &App) -> KeyContext {
     let mut context = KeyContext::default();
     context.add("Workspace");
     // A plugin's sheet covers the model, so the keys that work on it wait.
-    if !crate::plugins::sheet::host::is_open(cx) {
+    if crate::plugins::sheet::host::is_open(cx) {
+        context.add(COVERED);
+    } else {
         context.add(match mode(cx) {
             Mode::Model => "Model",
             Mode::Sketch => "Sketch",

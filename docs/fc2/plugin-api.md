@@ -156,7 +156,7 @@ A `shape` shows a still of what one of the manifest's `shapeGenerators` makes: `
 
 ### Sheets
 
-`sheet.open("<surface>")` shows a page in place of the model view, drawn from `render("<surface>")`, whose root is a `sheet` node. One sheet is open at a time and a panel may stand beside it. The host pans and zooms it, and draws a Back button that closes it. Starting a tool or opening another document closes it too. `sheet.close("<surface>")` closes only that surface.
+`sheet.open("<surface>")` shows a page in place of the model view, drawn from `render("<surface>")`, whose root is a `sheet` node. One sheet is open at a time and a panel may stand beside it. The host pans and zooms it, and draws a Back button that closes it. Starting a tool, a sketch or anything else that is picked on the model closes it too, as does opening another document. While a tool or a sketch is open the sheet is refused. A plugin whose sheet or panel is closed for it, or gives its place to another plugin's, gets `close` on that surface. `sheet.close("<surface>")` closes only that surface.
 
 A `sheet` has `width` and `height` in millimeters (at most 5000), `track` and `marks` (at most 20000). Lengths are millimeters of the page, y down from its top left corner. The key that names a mark is its kind:
 

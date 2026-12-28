@@ -189,7 +189,7 @@ impl Shell {
                 return;
             }
             let stack = window.context_stack();
-            let typing = tool_card::typed_elsewhere(&stack);
+            let typing = tool_card::typing(&stack);
             let kept = me.update(cx, |s, cx| {
                 s.escape_menu(&stack, typing, cx) || s.rail_escape(typing, cx) || s.sheet_escape(typing, cx)
             });

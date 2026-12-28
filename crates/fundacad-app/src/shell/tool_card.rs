@@ -104,9 +104,13 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
     });
 }
 
-/// A field or the number pad being typed in, or Home, a dialog, menu or palette on top, keeps its keys from the running
-/// tool.
+/// Whether keys are kept from the running tool and the boxes on the model: `typing`, or a page covers the model.
 pub(super) fn typed_elsewhere(stack: &[KeyContext]) -> bool {
+    typing(stack) || stack.iter().any(|c| c.contains(crate::commands::COVERED))
+}
+
+/// A field or the number pad is typed in, or Home, a dialog, menu or palette is on top.
+pub(super) fn typing(stack: &[KeyContext]) -> bool {
     super::numpad::editing_draft()
         || super::panel_keys::key_kept()
         || stack.iter().any(|c| ["Input", crate::commands::MODAL, crate::home::CONTEXT].iter().any(|k| c.contains(k)))

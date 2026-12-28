@@ -27,6 +27,7 @@ mod choice;
 mod clip;
 mod combs;
 mod context;
+mod cover;
 mod crease;
 mod datums;
 mod demo;

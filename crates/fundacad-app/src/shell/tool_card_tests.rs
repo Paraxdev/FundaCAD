@@ -1,6 +1,6 @@
 use gpui::KeyContext;
 
-use super::{item_picks, plane_picks, typed_elsewhere};
+use super::{item_picks, plane_picks, typed_elsewhere, typing};
 use crate::selection::{Pick, Selection};
 
 #[test]
@@ -10,6 +10,13 @@ fn a_dialog_or_a_field_keeps_enter_and_tab_from_the_running_tool() {
     assert!(typed_elsewhere(&[ctx("Workspace"), ctx("Modal")]));
     assert!(typed_elsewhere(&[ctx("Palette"), ctx("Input")]));
     assert!(typed_elsewhere(&[ctx("Workspace"), ctx("Home")]));
+}
+
+#[test]
+fn a_page_over_the_model_keeps_its_keys_and_leaves_escape_to_the_menus() {
+    let covered = [KeyContext::parse("Workspace Covered").unwrap()];
+    assert!(typed_elsewhere(&covered));
+    assert!(!typing(&covered));
 }
 
 #[test]

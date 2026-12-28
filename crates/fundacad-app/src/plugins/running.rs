@@ -487,10 +487,18 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
     }
     let panel_moved = out.panel.is_some();
     if let Some(panel) = out.panel {
+        let opens = panel.1;
         let open = &mut cx.default_global::<OpenPanel>().0;
-        *open = next_panel(open.take(), &r.id, panel);
+        let was = open.take();
+        *open = next_panel(was.clone(), &r.id, panel);
         // Also when the same panel is asked for again, since it then shows another part than the one in the hand.
-        let_go(cx);
+        let changed = opens || was != *open;
+        if let Some((of, gone)) = displaced(was, open.as_ref()) {
+            cx.defer(move |cx| tell_closed(&of, gone, cx));
+        }
+        if changed {
+            let_go(cx);
+        }
     }
     if !out.invalidated.is_empty() || panel_moved {
         cx.refresh_windows();
@@ -591,6 +599,19 @@ pub fn next_panel(
         return Some((id.to_owned(), surface));
     }
     open.filter(|(owner, s)| !(manifest::same_id(owner, id) && *s == surface))
+}
+
+/// The panel or sheet that gave its place to another plugin's, while its own still takes it for open.
+pub(super) fn displaced(was: Option<(String, String)>, now: Option<&(String, String)>) -> Option<(String, String)> {
+    was.filter(|was| now.is_some_and(|now| !manifest::same_id(&now.0, &was.0)))
+}
+
+/// Tells a plugin that its panel or sheet went off the screen without it asking.
+pub(super) fn tell_closed(id: &str, surface: String, cx: &mut App) {
+    let Some(r) = running(cx, id) else { return };
+    let e = UiEvent { surface, node: String::new(), action: "close".into(), value: "null".into() };
+    send(&r, Event::Ui(e), cx);
+    cx.refresh_windows();
 }
 
 /// The feature `plugin`'s shape inserts made that a body is, by the features that own its faces.
@@ -861,7 +882,10 @@ pub(super) fn place(
     let Some(v) = viewport(cx).filter(|v| v.read(cx).doc().is_some()) else { return press(window, cx) };
     if v.read(cx).armed() == Some(&carried.key) {
         v.update(cx, |v, cx| v.disarm_part(cx));
-    } else if let Some(at) = v.read(cx).selected_placement() {
+        return cx.refresh_windows();
+    }
+    sheet::host::dismiss(cx);
+    if let Some(at) = v.read(cx).selected_placement() {
         return (carried.land)(Some(at), window, cx);
     } else if let Err(why) = v.update(cx, |v, cx| v.arm_part(carried.clone(), cx)) {
         v.update(cx, |v, cx| v.say(why, cx));
@@ -887,10 +911,7 @@ fn let_go_of(id: &str, cx: &mut App) {
 pub(super) fn dismiss_panel(cx: &mut App) {
     let Some((id, surface)) = cx.default_global::<OpenPanel>().0.take() else { return };
     let_go(cx);
-    if let Some(r) = running(cx, &id) {
-        let e = UiEvent { surface, node: String::new(), action: "close".into(), value: "null".into() };
-        send(&r, Event::Ui(e), cx);
-    }
+    tell_closed(&id, surface, cx);
     cx.refresh_windows();
 }
 
