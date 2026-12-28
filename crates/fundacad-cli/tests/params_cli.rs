@@ -136,12 +136,13 @@ fn sketch_variants_solve_the_final_dimensions_and_preserve_the_original() {
     snapped["features"][0]["entities"].as_array_mut().unwrap().extend([
         json!({"id":"a","type":"point","x":0,"y":0}),
         json!({"id":"l","type":"line","x1":0,"y1":0,"x2":5,"y2":0}),
-        json!({"id":"b","type":"point","x":5,"y":0}),
+        json!({"id":"w","type":"line","x1":5,"y1":-3,"x2":5,"y2":3}),
     ]);
     snapped["features"][0]["constraints"] = json!([
-        {"id":"d1","type":"fix","e":"a","p":0}, {"id":"d2","type":"fix","e":"b","p":0},
+        {"id":"d1","type":"fix","e":"a","p":0}, {"id":"d2","type":"fix","e":"w","p":0},
+        {"id":"d3","type":"fix","e":"w","p":1}, {"id":"h1","type":"horizontal","line":"l"},
         {"id":"r1","type":"coincident","e1":"l","p1":0,"e2":"a","p2":0},
-        {"id":"r2","type":"coincident","e1":"l","p1":1,"e2":"b","p2":0,"soft":true},
+        {"id":"r2","type":"pointOnCurve","e":"l","p":1,"curve":"w","soft":true},
         {"id":"c3","type":"distance","line":"l","value":5}
     ]);
     fs::write(dir.join("snapped.funda"), snapped.to_string()).unwrap();
@@ -149,7 +150,17 @@ fn sketch_variants_solve_the_final_dimensions_and_preserve_the_original() {
     let saved: Value = serde_json::from_slice(&fs::read(dir.join("loose.funda")).unwrap()).unwrap();
     let left: Vec<_> =
         saved["features"][0]["constraints"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
-    assert_eq!(left, ["d1", "d2", "r1", "c3"]);
+    assert_eq!(left, ["d1", "d2", "d3", "h1", "r1", "c3"]);
+
+    // Points at one position are one point to the solver, so a snapped corner refuses instead of opening the outline.
+    let mut corner = snapped;
+    corner["features"][0]["entities"][3] = json!({"id":"w","type":"line","x1":5,"y1":0,"x2":5,"y2":3});
+    corner["features"][0]["constraints"][5] =
+        json!({"id":"r2","type":"coincident","e1":"l","p1":1,"e2":"w","p2":0,"soft":true});
+    fs::write(dir.join("corner.funda"), corner.to_string()).unwrap();
+    let error = run(dir, &["corner.funda", "--set", "width=26", "-o", "torn.funda"], 1);
+    assert!(error.contains("sketch s4"), "{error}");
+    assert!(!dir.join("torn.funda").exists());
 
     let mut fixed = source;
     let constraints = fixed["features"][0]["constraints"].as_array_mut().unwrap();
