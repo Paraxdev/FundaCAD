@@ -1,4 +1,4 @@
-//! The app's own assets, served ahead of the kit's: the forge and anvil icon packs and the brand mark.
+//! The app's own assets, served ahead of the kit's: the icons and the brand mark.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -51,11 +51,11 @@ mod tests {
 
     #[test]
     fn serves_our_icons_and_the_kits() {
-        assert!(Assets.load("icons/forge/extrude.svg").unwrap().is_some());
+        assert!(Assets.load("icons/app/extrude.svg").unwrap().is_some());
         assert!(Assets.load("brand/fundacad-mark.svg").unwrap().is_some());
-        assert!(!Assets.list("icons/forge/").unwrap().is_empty());
-        assert!(ships("icons/anvil/visible.svg"));
-        assert!(!ships("icons/anvil/extrude.svg"));
+        assert!(!Assets.list("icons/app/").unwrap().is_empty());
+        assert!(ships("icons/app/visible.svg"));
+        assert!(!ships("icons/app/no-such-icon.svg"));
     }
 
     #[test]

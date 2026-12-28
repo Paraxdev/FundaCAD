@@ -2,7 +2,6 @@
 //! store under FundaCAD 1's names and applied the moment it changes.
 
 pub mod direct_edit;
-pub mod icons;
 pub mod mcp;
 pub mod navigation;
 pub mod radial;
@@ -256,7 +255,6 @@ pub fn install(cx: &mut App) {
     navigation::apply();
     direct_edit::apply();
     crate::viewport::dwell::apply_stored();
-    icons::apply_stored();
     tangent().set();
     register(cx, "preferences", Label::Command("command.preferences"), Group::Edit, view::open);
     register(

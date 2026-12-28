@@ -7,6 +7,7 @@ use glam::Vec3;
 use gpui::{AnyElement, Context, Keystroke, Pixels, Point, Window};
 
 use super::Viewport;
+use crate::theme::{ActiveTheme as _, Theme};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pointer {
@@ -20,7 +21,7 @@ pub trait ViewHook {
     fn pointer(&self, e: Pointer, at: Point<Pixels>, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool;
     fn paint(&self, v: &Viewport, window: &mut Window);
     /// Elements over the view, placed in the view's own pixels.
-    fn layer(&self, v: &Viewport) -> Option<AnyElement>;
+    fn layer(&self, v: &Viewport, t: &Theme) -> Option<AnyElement>;
     /// Reopens the History step `id` in the hook's tool, true when the step was the hook's to open.
     fn open_step(&self, _id: &str, _v: &mut Viewport, _cx: &mut Context<Viewport>) -> bool {
         false
@@ -94,8 +95,8 @@ impl Viewport {
         }
     }
 
-    pub(super) fn hook_layers(&self, _cx: &Context<Self>) -> Vec<AnyElement> {
-        self.win.hooks.iter().filter_map(|h| h.layer(self)).collect()
+    pub(super) fn hook_layers(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        self.win.hooks.iter().filter_map(|h| h.layer(self, cx.theme())).collect()
     }
 
     pub fn ray_through(&self, at: Point<Pixels>) -> (Vec3, Vec3) {

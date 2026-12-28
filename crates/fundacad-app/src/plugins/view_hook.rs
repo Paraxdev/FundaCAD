@@ -22,7 +22,7 @@ use super::running::{self, Running};
 use super::throttle::{Flush, Throttle};
 use crate::inspector::{Kind, Rule};
 use crate::shell::value_popup::{self, Field, ValuePopup};
-use crate::theme::ActiveTheme as _;
+use crate::theme::{ActiveTheme as _, Theme};
 use crate::viewport::plugin_view::{Pointer, ViewHook};
 use crate::viewport::Viewport;
 
@@ -420,8 +420,8 @@ impl ViewHook for Views {
         }
     }
 
-    fn layer(&self, v: &Viewport) -> Option<AnyElement> {
-        let layers: Vec<AnyElement> = views().iter().filter_map(|p| p.layer(v)).collect();
+    fn layer(&self, v: &Viewport, t: &Theme) -> Option<AnyElement> {
+        let layers: Vec<AnyElement> = views().iter().filter_map(|p| p.layer(v, t)).collect();
         (!layers.is_empty()).then(|| div().absolute().size_full().children(layers).into_any_element())
     }
 
@@ -902,7 +902,7 @@ impl ViewHook for PackageView {
         true
     }
 
-    fn layer(&self, v: &Viewport) -> Option<AnyElement> {
+    fn layer(&self, v: &Viewport, t: &Theme) -> Option<AnyElement> {
         let (r, ..) = self.live(v)?;
         let o = r.overlay()?;
         if o.labels.is_empty() {
@@ -919,9 +919,9 @@ impl ViewHook for PackageView {
                     .px_1()
                     .rounded(px(crate::theme::R_SM))
                     .squircle()
-                    .bg(rgba(0x15131cd9))
+                    .bg(t.float_bg_solid.fade(0.85))
                     .text_size(px(12.))
-                    .text_color(rgb(0xf2f0f7))
+                    .text_color(t.text)
                     .whitespace_nowrap()
                     .child(r.filled(&l.text, &l.args)),
             )

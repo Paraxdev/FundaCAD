@@ -1,4 +1,4 @@
-"""Geometry and SVG output for the forge icons.
+"""Geometry and SVG output for the app icons.
 
 Solids are convex polyhedra projected isometrically. A scene lists elements back to front, each later element clears a
 small gap in the ones before it, and every element lands in one of two layers: the base svg, tinted with the ink, and

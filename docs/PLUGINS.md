@@ -379,9 +379,8 @@ what a double-click on it does. One point rather than five, because they are all
 the same sentence and five would be five things to remember, four of which fail
 silently.
 
-`icons` is a mark for a verb the app does not have. It is resolved AFTER both
-icon packs, so a pack the user chose keeps the last word: a plugin fills a name
-no pack has, and nothing else. This markup reaches the DOM through `Icon.vue`,
+`icons` is a mark for a verb the app does not have. It is resolved AFTER the
+app's own icons: a plugin fills a name the app has not, and nothing else. This markup reaches the DOM through `Icon.vue`,
 which is the one sanctioned `v-html` in the app, and it is safe on the same terms
 core markup is, every value is a compile-time constant in a bundle whose code
 already runs with the whole of the app's reach.

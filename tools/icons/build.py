@@ -1,4 +1,4 @@
-"""Writes the forge icons, and optionally a contact sheet. See README.md."""
+"""Writes the app icons, and optionally a contact sheet. See README.md."""
 
 import argparse
 import os
@@ -10,7 +10,7 @@ sys.path.insert(0, HERE)
 import glyphs  # noqa: E402
 import solids  # noqa: E402
 
-FORGE = os.path.normpath(os.path.join(HERE, "..", "..", "crates", "fundacad-app", "assets", "icons", "forge"))
+OUT = os.path.normpath(os.path.join(HERE, "..", "..", "crates", "fundacad-app", "assets", "icons", "app"))
 THEMES = (("Dark", "#1b1826", "#c4bcd0", "#4bf9bc"), ("Light", "#f4f2f7", "#1b1826", "#4a4fb5"))
 
 
@@ -63,7 +63,7 @@ def sheet(rendered, path, sizes=(20, 40), cols=18):
                 row = "".join(f'<td>{cell(*rendered[n], size, ink, acc)}<div class="n">{n}</div></td>' for n in names[k:k + cols])
                 rows.append(f"<tr>{row}</tr>")
             parts.append(f'<section style="background:{bg};color:{ink}"><h2>{label}, {size}px</h2><table>{"".join(rows)}</table></section>')
-    html = f"""<!doctype html><html><head><meta charset="utf-8"><title>Forge icons</title><style>
+    html = f"""<!doctype html><html><head><meta charset="utf-8"><title>App icons</title><style>
 body{{margin:0;font:9px/1.2 system-ui,sans-serif}} section{{padding:10px 12px}} h2{{font-size:12px;margin:0 0 6px;font-weight:600}}
 table{{border-collapse:collapse}} td{{width:72px;padding:6px 2px;text-align:center;vertical-align:top}}
 .i{{display:inline-block;position:relative}} .n{{opacity:.55;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:72px}}
@@ -74,7 +74,7 @@ table{{border-collapse:collapse}} td{{width:72px;padding:6px 2px;text-align:cent
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", default=FORGE, help="folder to write the svgs to, the app's forge pack by default")
+    ap.add_argument("--out", default=OUT, help="folder to write the svgs to, the app's icon folder by default")
     ap.add_argument("--sheet", help="also write a contact sheet html to this path")
     ap.add_argument("names", nargs="*", help="only these icons")
     a = ap.parse_args()

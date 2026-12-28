@@ -308,8 +308,6 @@ impl PrefsWindow {
             .hint(format!("{} {}", t("prefs.theme.hint"), t("prefs.theme.uploadHint")))
             .child(div().flex().gap(px(S_2)).children(actions))
             .children(self.theme_error.clone().map(|e| prefs_card::error(t_, e)));
-        let packs = super::icons::Pack::ALL.into_iter().map(|p| (p, t(&format!("prefs.icons.{}", p.id())))).collect();
-        let icons = select("prefs-iconpack", packs, &super::icons::current(), |p, _, cx| super::icons::set(p, cx));
         let units = seg("prefs-unit", Unit::ALL.map(|u| (u, u.id().to_string())), units::current(), |u, _, cx| {
             units::set(u, cx)
         });
@@ -339,7 +337,6 @@ impl PrefsWindow {
             .children(self.home_image_error.clone().map(|e| prefs_card::error(t_, e)));
         let mut cards = vec![
             wide(theme_card),
-            cell(PrefsCard::new("pc-icons", t("prefs.icons.title")).control(icons)),
             wide(home_card),
             cell(PrefsCard::new("pc-units", t("prefs.units.title")).control(units).hint(t("prefs.units.hint"))),
             cell(
