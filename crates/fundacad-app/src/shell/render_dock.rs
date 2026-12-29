@@ -7,9 +7,12 @@ pub(in crate::shell) mod custom_env;
 mod dock_corners_tests;
 mod material_parts;
 mod materials;
+mod node_frames;
+mod node_names;
 #[cfg(test)]
 mod node_perf_tests;
 mod node_previews;
+mod node_selection;
 #[cfg(test)]
 mod panel_tests;
 pub(crate) mod picture_node;

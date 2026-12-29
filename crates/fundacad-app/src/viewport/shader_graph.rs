@@ -1,5 +1,5 @@
 //! A material's node graph, the `surfaceGraph` key of its library entry: `{nodes: [{id, type, params, in, x, y,
-//! muted}], output}`. `in` maps an input to the node that feeds it, `id:output` past its first output
+//! muted, label}], output, frames}`. `in` maps an input to the node that feeds it, `id:output` past its first output
 //! (shader_outputs.rs). The Material node holds no params, its unlinked inputs are the material's own fields. Without
 //! a graph a material reads as that node wired to the Material Output, and a graph edited back to that shape leaves
 //! the entry.
@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::{json, Map, Value};
 
 use super::material::{Colour, Field, Finish, Flag};
+use super::shader_frames::{Frame, FRAMES_KEY};
 
 pub const GRAPH_KEY: &str = "surfaceGraph";
 pub const PRINCIPLED: &str = "principled";
@@ -21,6 +22,8 @@ pub const OUTPUT: &str = "output";
 pub const MIX_MATERIALS: &str = "mixmaterials";
 /// Another material of the library as a whole, `last` its look when it was deleted from there.
 pub const LIBRARY: &str = "librarymaterial";
+/// A point a wire passes through, see shader_reroute.rs.
+pub const REROUTE: &str = "reroute";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Socket {
@@ -283,7 +286,7 @@ const MAPPING: &[(&str, Param)] = &[
 ];
 const STOPS: &str = "0:#000000;1:#ffffff";
 
-const SPECS: [Spec; 34] = [
+const SPECS: [Spec; 35] = [
     Spec {
         kind: PRINCIPLED,
         group: "surface",
@@ -555,6 +558,22 @@ const SPECS: [Spec; 34] = [
         params: &SWITCH,
     },
     Spec {
+        kind: REROUTE,
+        group: "maths",
+        outputs: &[
+            ("value", Socket::Float),
+            ("color", Socket::Color),
+            ("vector", Socket::Vector),
+            ("normal", Socket::Normal),
+            ("shader", Socket::Shader),
+        ],
+        inputs: &[float("in", 0.0, 1.0, 0.0)],
+        params: &[
+            ("carries", Param::Choice(&super::shader_reroute::CARRIES)),
+            ("wires", Param::Choice(&["asWire", "asName"])),
+        ],
+    },
+    Spec {
         kind: "bump",
         group: "surface",
         outputs: &[("normal", Socket::Normal)],
@@ -788,12 +807,12 @@ pub fn colour_key(key: &str) -> String {
 }
 
 /// The kinds the panel offers to plug into an input of `socket`, sources whose output converts into it. A vector's
-/// length is left to the editor, where the wire shows it.
+/// length is left to the editor, where the wire shows it, and a reroute gives nothing of its own.
 pub fn pluggable(socket: Socket) -> Vec<&'static str> {
     let fits = |k: &&str| {
         spec(k).and_then(Spec::output).is_some_and(|o| conversion(o, socket).is_some_and(|c| c != Convert::Length))
     };
-    addable().filter(fits).collect()
+    addable().filter(|k| *k != REROUTE).filter(fits).collect()
 }
 
 /// The output node's inputs from before the Material node, shown only while something feeds them.
@@ -857,6 +876,9 @@ pub struct Node {
     pub no_preview: bool,
 }
 
+/// The key of the name a node was given.
+pub const LABEL_KEY: &str = "label";
+
 impl Node {
     fn new(id: &str, kind: &str, pos: (f32, f32)) -> Self {
         Node {
@@ -874,6 +896,19 @@ impl Node {
 
     pub fn spec(&self) -> Option<&'static Spec> {
         spec(&self.kind)
+    }
+
+    /// The name the node was given, None while it goes by its type's.
+    pub fn label(&self) -> Option<String> {
+        let name = super::shader_frames::clean(self.extra.get(LABEL_KEY)?.as_str()?);
+        (!name.is_empty()).then_some(name)
+    }
+
+    pub fn set_label(&mut self, name: &str) {
+        match super::shader_frames::clean(name) {
+            name if name.is_empty() => self.extra.remove(LABEL_KEY),
+            name => self.extra.insert(LABEL_KEY.into(), json!(name)),
+        };
     }
 
     pub fn output(&self) -> Option<Socket> {
@@ -929,6 +964,7 @@ impl Node {
     /// Whether the card shows param `key`, a noise's offset and gain only for the kinds that use them.
     pub fn shows(&self, key: &str) -> bool {
         match (self.kind.as_str(), key) {
+            (REROUTE, _) => false,
             ("remap", "steps") => self.choice("kind") == "stepped",
             ("remap", "clamp") => self.choice("kind") == "linear",
             ("noise", "gain") => matches!(self.choice("kind"), "ridged" | "hybrid"),
@@ -975,7 +1011,7 @@ impl Node {
         self.kind == PRINCIPLED || self.kind == OUTPUT
     }
 
-    fn to_json(&self) -> Value {
+    pub(super) fn to_json(&self) -> Value {
         let mut m = self.extra.clone();
         m.insert("id".into(), json!(self.id));
         m.insert("type".into(), json!(self.kind));
@@ -993,7 +1029,7 @@ impl Node {
         Value::Object(m)
     }
 
-    fn of_json(v: &Value) -> Option<Node> {
+    pub(super) fn of_json(v: &Value) -> Option<Node> {
         let o = v.as_object()?;
         let id = o.get("id")?.as_str()?;
         let kind = o.get("type")?.as_str()?;
@@ -1030,6 +1066,7 @@ impl Node {
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub output: String,
+    pub frames: Vec<Frame>,
     /// Top level keys this app does not read, written back as they came.
     pub extra: Map<String, Value>,
 }
@@ -1053,7 +1090,8 @@ impl Graph {
     pub fn implicit() -> Graph {
         let mut out = Node::new("out", OUTPUT, OUTPUT_AT);
         out.links.insert("surface".into(), "bsdf".into());
-        Graph { nodes: vec![Node::new("bsdf", PRINCIPLED, BSDF_AT), out], output: "out".into(), extra: Map::new() }
+        let nodes = vec![Node::new("bsdf", PRINCIPLED, BSDF_AT), out];
+        Graph { nodes, output: "out".into(), frames: vec![], extra: Map::new() }
     }
 
     pub fn of_material(m: &Value) -> Graph {
@@ -1078,9 +1116,13 @@ impl Graph {
             let out = nodes.iter_mut().find(|n| n.id == output).expect("just ensured");
             out.links.entry("surface".into()).or_insert(id);
         }
-        let extra = v.as_object()?.iter().filter(|(k, _)| *k != "nodes" && *k != "output");
+        let frames = v.get(FRAMES_KEY).and_then(Value::as_array).into_iter().flatten();
+        let frames = frames.filter_map(Frame::of_json).collect();
+        let extra = v.as_object()?.iter().filter(|(k, _)| !["nodes", "output", FRAMES_KEY].contains(&k.as_str()));
         let extra = extra.map(|(k, v)| (k.clone(), v.clone())).collect();
-        let mut g = Graph { nodes, output, extra };
+        let mut g = Graph { nodes, output, frames, extra };
+        g.tidy_frames();
+        g.carry();
         g.place_unplaced();
         if g.principled().is_some_and(|p| p.pos == BSDF_AT) {
             g.nodes.iter_mut().filter(|n| n.kind == OUTPUT && n.pos == OUTPUT_WAS).for_each(|n| n.pos = OUTPUT_AT);
@@ -1173,7 +1215,8 @@ impl Graph {
 
     /// Whether any two cards cover each other, at the sizes they are drawn.
     pub fn overlapping(&self) -> bool {
-        let r: Vec<_> = self.nodes.iter().map(layout::rect).collect();
+        let folded = self.frames.iter().filter(|f| f.folded).map(|f| self.frame_rect(f));
+        let r: Vec<_> = self.shown().map(layout::rect).chain(folded).collect();
         (0..r.len()).any(|i| {
             (i + 1..r.len()).any(|j| {
                 let (a, b) = (r[i], r[j]);
@@ -1186,6 +1229,9 @@ impl Graph {
         let mut m = self.extra.clone();
         m.insert("nodes".into(), self.nodes.iter().map(Node::to_json).collect());
         m.insert("output".into(), json!(self.output));
+        if !self.frames.is_empty() {
+            m.insert(FRAMES_KEY.into(), self.frames.iter().map(Frame::to_json).collect());
+        }
         Value::Object(m)
     }
 
@@ -1221,13 +1267,13 @@ impl Graph {
 
     /// The node feeding a Material node input, for the panel's sub panels.
     pub fn source_of(&self, principled_input: &str) -> Option<&Node> {
-        let from = self.principled()?.links.get(principled_input)?;
+        let from = self.through(self.principled()?.links.get(principled_input)?)?;
         self.source_node(from).filter(|n| !n.muted)
     }
 
     /// Whether `target` is `from` or feeds it, so a link from `from` into `target` would close a loop. Wires into
     /// inputs a node does not show count only with `hidden`.
-    fn upstream(&self, from: &str, target: &str, hidden: bool) -> bool {
+    pub(super) fn upstream(&self, from: &str, target: &str, hidden: bool) -> bool {
         let mut seen = HashSet::new();
         let mut stack = vec![from.to_string()];
         while let Some(from) = stack.pop() {
@@ -1245,6 +1291,15 @@ impl Graph {
         false
     }
 
+    /// Whether what `from` gives now goes into an input of `to` that takes `want`.
+    fn takes(&self, from: &str, to: &Node, want: Socket) -> bool {
+        let gives = self.gives(from);
+        if to.is_reroute() {
+            return gives.is_some_and(|o| self.carries_well(&to.id, o));
+        }
+        gives.and_then(|o| conversion(o, want)).is_some()
+    }
+
     /// Whether `from`'s output may feed `to`'s `input`, the reason when not.
     pub fn can_link(&self, from: &str, to: &str, input: &str) -> Result<(), LinkError> {
         let (Some(a), Some(b)) = (self.source_node(from), self.node(to)) else { return Err(LinkError::Missing) };
@@ -1252,7 +1307,7 @@ impl Graph {
             return Err(LinkError::SameNode);
         }
         let Some(want) = b.input(input).map(|i| i.socket) else { return Err(LinkError::NoInput) };
-        if self.gives(from).and_then(|o| conversion(o, want)).is_none() {
+        if !self.takes(from, b, want) && !self.adopts(from, want) {
             return Err(LinkError::Mismatch);
         }
         if self.upstream(from, to, false) {
@@ -1275,7 +1330,13 @@ impl Graph {
     /// Links `from` into `to`'s `input`, replacing what fed it. A wire not shown that would now close a loop goes.
     pub fn link(&mut self, from: &str, to: &str, input: &str) -> Result<(), LinkError> {
         self.can_link(from, to, input)?;
+        let b = self.node(to).expect("checked");
+        let want = b.input(input).expect("checked").socket;
+        if !self.takes(from, b, want) {
+            self.adopt(from, want);
+        }
         self.node_mut(to).expect("checked").links.insert(input.into(), from.into());
+        self.carry();
         while let Some((to, input)) = self.hidden_loop() {
             self.unlink(&to, &input);
         }
@@ -1322,6 +1383,7 @@ impl Graph {
         for n in &mut self.nodes {
             n.links.retain(|_, from| !cut.contains(from));
         }
+        self.tidy_frames();
         gone.len()
     }
 
@@ -1417,6 +1479,8 @@ pub mod layout {
     /// Room for the longest label of any language beside a slider and its value, or beside a list of choices.
     pub const MATERIAL_W: f32 = 304.0;
     pub const NODE_W: f32 = 224.0;
+    /// A reroute is its header alone, the sockets at its ends.
+    pub const REROUTE_W: f32 = 132.0;
     pub const SOCKET_R: f32 = 5.0;
     /// How far a press beside a socket still takes it, into the card and out of it.
     const GRAB_IN: f32 = 8.0;
@@ -1447,10 +1511,10 @@ pub mod layout {
     pub const PLOT_ROWS: u8 = 6;
 
     pub fn width(n: &Node) -> f32 {
-        if n.kind == PRINCIPLED {
-            MATERIAL_W
-        } else {
-            NODE_W
+        match n.kind.as_str() {
+            PRINCIPLED => MATERIAL_W,
+            REROUTE => REROUTE_W,
+            _ => NODE_W,
         }
     }
 
@@ -1479,6 +1543,9 @@ pub mod layout {
 
     pub fn rows(n: &Node) -> Vec<Row> {
         let mut out = vec![];
+        if n.is_reroute() {
+            return out;
+        }
         out.extend(n.outputs().into_iter().map(|o| Row::Output(o.0)));
         if let Some(s) = n.spec() {
             for p in s.params.iter().filter(|p| n.shows(p.0)) {
@@ -1500,7 +1567,8 @@ pub mod layout {
     /// Whether `n` outputs a value, color or vector, the nodes a preview can show. A plain colour's swatch already shows it.
     pub fn previewable(n: &Node) -> bool {
         let mixes = n.kind == MIX_MATERIALS || n.kind == LIBRARY;
-        mixes || matches!(n.output(), Some(Socket::Float | Socket::Color | Socket::Vector)) && n.kind != "rgb"
+        let plain = n.kind == "rgb" || n.is_reroute();
+        mixes || matches!(n.output(), Some(Socket::Float | Socket::Color | Socket::Vector)) && !plain
     }
 
     /// Whether the preview of `n` is shown, the editor's view state turning it off.
@@ -1518,6 +1586,9 @@ pub mod layout {
     }
 
     pub fn height(n: &Node) -> f32 {
+        if n.is_reroute() {
+            return HEADER;
+        }
         top(n) + HEADER + rows(n).len() as f32 * ROW + PAD
     }
 
@@ -1565,6 +1636,9 @@ pub mod layout {
 
     /// Where the wire of output `key` leaves the card.
     pub fn output_at(n: &Node, key: &str) -> Option<(f32, f32)> {
+        if n.is_reroute() {
+            return Some((n.pos.0 + REROUTE_W, n.pos.1 + HEADER / 2.0));
+        }
         let k = rows(n).iter().position(|r| matches!(r, Row::Output(k) if *k == key))?;
         Some((n.pos.0 + width(n), row_y(n, k) + ROW / 2.0))
     }
@@ -1572,10 +1646,34 @@ pub mod layout {
     /// Where the wire from `from`, a link's source as an input stores it, starts.
     pub fn wire_start(g: &Graph, from: &str) -> Option<(f32, f32)> {
         let (n, key, _) = g.feed(from)?;
-        output_at(n, key)
+        match g.folded_in(&n.id) {
+            Some(f) => g.card(f).out_at(&n.reference(key)),
+            None => output_at(n, key),
+        }
+    }
+
+    /// Where the wire into `to`'s `input` ends, on the card of the folded frame around it too. None for one that
+    /// runs within such a frame.
+    pub fn wire_end(g: &Graph, to: &str, input: &str) -> Option<(f32, f32)> {
+        match g.folded_in(to) {
+            Some(f) => g.card(f).in_at(to, input),
+            None => input_socket(g.node(to)?, input),
+        }
+    }
+
+    /// Both ends of a drawn wire, None for one that is not drawn.
+    pub fn wire(g: &Graph, from: &str, to: &str, input: &str) -> Option<((f32, f32), (f32, f32))> {
+        if g.source_node(from).is_some_and(Node::by_name) {
+            return None;
+        }
+        let end = wire_end(g, to, input)?;
+        Some((wire_start(g, from)?, end))
     }
 
     pub fn input_socket(n: &Node, key: &str) -> Option<(f32, f32)> {
+        if n.is_reroute() {
+            return Some((n.pos.0, n.pos.1 + HEADER / 2.0));
+        }
         let k = rows(n).iter().position(|r| matches!(r, Row::Input(k) if *k == key))?;
         Some((n.pos.0, row_y(n, k) + ROW / 2.0))
     }
@@ -1587,9 +1685,36 @@ pub mod layout {
         Input(String, String),
         Row(String, Row),
         Header(String),
-        /// The header's preview toggle.
+        /// The header's preview toggle, on a reroute the one between a wire and a name.
         Eye(String),
+        /// The header of a frame, or anywhere on the card of a folded one.
+        Frame(String),
+        /// The button that folds a frame.
+        Fold(String),
         None,
+    }
+
+    /// How far the header's toggle reaches in, a reroute's standing clear of its socket.
+    pub fn eye_room(n: &Node) -> f32 {
+        if n.is_reroute() {
+            EYE + GRAB_IN
+        } else {
+            EYE
+        }
+    }
+
+    pub fn within((x, y, w, h): (f32, f32, f32, f32), p: (f32, f32)) -> bool {
+        (x..=x + w).contains(&p.0) && (y..=y + h).contains(&p.1)
+    }
+
+    /// The box around `rects`, all of them (x, y, w, h).
+    pub fn around(mut rects: impl Iterator<Item = (f32, f32, f32, f32)>) -> Option<(f32, f32, f32, f32)> {
+        let first = rects.next()?;
+        let (mut x0, mut y0, mut x1, mut y1) = (first.0, first.1, first.0 + first.2, first.1 + first.3);
+        for (x, y, w, h) in rects {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + w), y1.max(y + h));
+        }
+        Some((x0, y0, x1 - x0, y1 - y0))
     }
 
     /// What lies under `p`, the topmost node (the last drawn) first. Sockets reach a little past the box edge.
@@ -1599,7 +1724,26 @@ pub mod layout {
             let dx = (p.0 - s.0) * out;
             (p.1 - s.1).abs() <= ROW / 2.0 && (-GRAB_IN..=GRAB_OUT).contains(&dx)
         };
-        for n in g.nodes.iter().rev() {
+        let frame = |f: &Frame, (x, y, ..): (f32, f32, f32, f32)| {
+            if p.0 <= x + super::super::shader_frames::FOLD && p.1 <= y + HEADER {
+                Hit::Fold(f.id.clone())
+            } else {
+                Hit::Frame(f.id.clone())
+            }
+        };
+        for f in g.frames.iter().rev().filter(|f| f.folded) {
+            let card = g.card(f);
+            if let Some(o) = card.outs.iter().find(|o| card.out_at(o).is_some_and(|s| near(s, 1.0))) {
+                return Hit::Output(o.clone());
+            }
+            if let Some(i) = card.ins.iter().find(|i| card.in_at(&i.0, &i.1).is_some_and(|s| near(s, -1.0))) {
+                return Hit::Input(i.0.clone(), i.1.clone());
+            }
+            if within(card.rect(), p) {
+                return frame(f, card.rect());
+            }
+        }
+        for n in g.shown().rev() {
             if let Some(o) = n.outputs().into_iter().find(|o| output_at(n, o.0).is_some_and(|s| near(s, 1.0))) {
                 return Hit::Output(n.reference(o.0));
             }
@@ -1607,8 +1751,8 @@ pub mod layout {
             if let Some(i) = wired.into_iter().find(|i| input_socket(n, i.key).is_some_and(|s| near(s, -1.0))) {
                 return Hit::Input(n.id.clone(), i.key.into());
             }
-            let (x, y, w, h) = rect(n);
-            if p.0 < x || p.0 > x + w || p.1 < y || p.1 > y + h {
+            let (x, y, w, _) = rect(n);
+            if !within(rect(n), p) {
                 continue;
             }
             let head = y + top(n);
@@ -1616,7 +1760,7 @@ pub mod layout {
                 return Hit::Header(n.id.clone());
             }
             if p.1 < head + HEADER {
-                if previewable(n) && p.0 > x + w - EYE {
+                if (previewable(n) || n.is_reroute()) && p.0 > x + w - eye_room(n) {
                     return Hit::Eye(n.id.clone());
                 }
                 return Hit::Header(n.id.clone());
@@ -1626,6 +1770,12 @@ pub mod layout {
                 Some(r) => Hit::Row(n.id.clone(), r),
                 None => Hit::Header(n.id.clone()),
             };
+        }
+        for f in g.frames.iter().rev().filter(|f| !f.folded) {
+            let (x, y, w, h) = g.frame_rect(f);
+            if within((x, y, w, h.min(HEADER)), p) {
+                return frame(f, (x, y, w, h));
+            }
         }
         Hit::None
     }
@@ -1663,9 +1813,7 @@ pub mod layout {
     pub fn crossing(g: &Graph, stroke: &[(f32, f32)]) -> Vec<(String, String)> {
         let mut out = vec![];
         for (from, to, input) in g.links() {
-            let (Some(a), Some(b)) = (wire_start(g, &from), g.node(&to).and_then(|n| input_socket(n, &input))) else {
-                continue;
-            };
+            let Some((a, b)) = wire(g, &from, &to, &input) else { continue };
             let line = curve(a, b, 24);
             let hit = stroke.windows(2).any(|s| line.windows(2).any(|l| crosses(s[0], s[1], l[0], l[1])));
             if hit {
@@ -1675,15 +1823,9 @@ pub mod layout {
         out
     }
 
-    /// The box around every node, (x, y, w, h).
+    /// The box around every node and frame, (x, y, w, h).
     pub fn bounds(g: &Graph) -> Option<(f32, f32, f32, f32)> {
-        let mut it = g.nodes.iter().map(rect);
-        let first = it.next()?;
-        let (mut x0, mut y0, mut x1, mut y1) = (first.0, first.1, first.0 + first.2, first.1 + first.3);
-        for (x, y, w, h) in it {
-            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + w), y1.max(y + h));
-        }
-        Some((x0, y0, x1 - x0, y1 - y0))
+        around(g.shown().map(rect).chain(g.frames.iter().map(|f| g.frame_rect(f))))
     }
 }
 
@@ -1766,6 +1908,37 @@ pub enum Edit {
         end: super::shader_source::End,
         at: (f32, f32),
     },
+    /// Nodes put in with their middle at `at`.
+    Paste {
+        clip: super::shader_clip::Clip,
+        at: (f32, f32),
+    },
+    Group(Vec<String>),
+    Ungroup(Vec<String>),
+    Fold {
+        frame: String,
+        folded: bool,
+    },
+    /// Names a node, or gives it its type's name back.
+    Rename {
+        id: String,
+        name: String,
+    },
+    RenameFrame {
+        frame: String,
+        name: String,
+    },
+    /// `edit`, then `nodes` and those it added moved into the frame.
+    Framed {
+        frame: String,
+        nodes: Vec<String>,
+        edit: Box<Edit>,
+    },
+    /// `edit` on the graph with its nodes placed as [`Edit::Place`] does.
+    Placed {
+        at: Vec<(String, (f32, f32))>,
+        edit: Box<Edit>,
+    },
 }
 
 impl Graph {
@@ -1806,7 +1979,31 @@ impl Graph {
             Edit::Plug { kind, to, input } => super::shader_source::plug(self, kind, to, input)?,
             Edit::RemoveSource { to, input } => super::shader_source::remove(self, to, input)?,
             Edit::AddOn { kind, end, at } => super::shader_source::add_on(self, kind, end, *at)?,
+            Edit::Paste { clip, at } => {
+                self.paste(clip, *at);
+            }
+            Edit::Group(ids) => {
+                self.group(ids).ok_or("nothing to group")?;
+            }
+            Edit::Ungroup(ids) => self.ungroup(ids),
+            Edit::Fold { frame, folded } => self.frame_mut(frame).ok_or("no such group")?.folded = *folded,
+            Edit::Rename { id, name } => self.node_mut(id).ok_or("no such node")?.set_label(name),
+            Edit::RenameFrame { frame, name } => {
+                self.frame_mut(frame).ok_or("no such group")?.name = super::shader_frames::clean(name);
+            }
+            Edit::Framed { frame, nodes, edit } => {
+                let had: Vec<String> = self.nodes.iter().map(|n| n.id.clone()).collect();
+                self.apply(edit)?;
+                let new = self.nodes.iter().map(|n| &n.id).filter(|id| nodes.contains(id) || !had.contains(id));
+                let join: Vec<String> = new.cloned().collect();
+                self.join(&join, frame);
+            }
+            Edit::Placed { at, edit } => {
+                self.place(at);
+                self.apply(edit)?;
+            }
         }
+        self.carry();
         Ok(())
     }
 }
@@ -1827,6 +2024,17 @@ pub fn apply(doc: &mut super::material::Doc, material: &str, edit: &Edit) -> Res
     if let Edit::Param { key, value: Value::String(other), .. } = edit {
         if key == "material" && loops(doc, material, other) {
             return Err(format!("{other} brings in {material}"));
+        }
+    }
+    let pasted = match edit {
+        Edit::Placed { edit, .. } => edit,
+        _ => edit,
+    };
+    if let Edit::Paste { .. } = pasted {
+        for n in g.nodes.iter_mut().filter(|n| n.kind == LIBRARY) {
+            if n.text("material").is_some_and(|other| loops(doc, material, other)) {
+                n.params.remove("material");
+            }
         }
     }
     super::material::set_graph(doc, material, g.stored())

@@ -177,13 +177,16 @@ mod screw;
 pub mod section_tool;
 mod select;
 mod session;
+pub mod shader_clip;
 pub mod shader_curve;
+pub mod shader_frames;
 pub mod shader_graph;
 pub mod shader_guide;
 pub mod shader_mean;
 pub mod shader_outputs;
 pub mod shader_program;
 pub mod shader_ramp;
+pub mod shader_reroute;
 pub mod shader_source;
 mod shadow;
 #[cfg(test)]

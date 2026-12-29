@@ -168,6 +168,7 @@ fn drives(g: &Graph, surface: &str) -> Option<String> {
 impl Whole {
     /// The material `id` with the graph `g` over the fields `own`.
     pub fn new(id: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Whole {
+        let g = &*g.straight();
         let mut w = Whole { graph: g.clone(), fields: HashMap::new(), roots: HashMap::new(), older: HashMap::new() };
         let surface = g.node(&g.output).and_then(|o| o.links.get("surface"));
         if let Some(over) = surface.and_then(|s| drives(g, s)) {
@@ -194,7 +195,7 @@ impl Whole {
         let m = brought(n, lib)?;
         let id = material::id_of(&m)?.to_string();
         let own = material::own_finish(&m)?;
-        let g = Graph::of_material(&m);
+        let g = Graph::of_material(&m).straight().into_owned();
         if chain.contains(&id) || self.graph.nodes.len() + g.nodes.len() > MOST_NODES {
             return None;
         }

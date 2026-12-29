@@ -211,6 +211,7 @@ pub struct Report {
 }
 
 pub fn report(g: &Graph) -> Report {
+    let g = &*g.straight();
     let c = Compiler::new(g);
     let mut skipped = vec![];
     let sinks = c.sinks(&mut skipped);
@@ -220,6 +221,7 @@ pub fn report(g: &Graph) -> Report {
 /// The program that ends at `node`'s output, written to the base colour sink, what its preview shows. None for a
 /// node with no value, color or vector output, or one whose chain does not fit the program.
 pub fn preview(g: &Graph, node: &str) -> Option<Program> {
+    let g = &*g.straight();
     let n = g.node(node)?;
     let gives = n.output().filter(|s| matches!(s, Socket::Float | Socket::Color | Socket::Vector))?;
     let mut c = Compiler::new(g);

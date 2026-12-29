@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::viewport::material::{Doc, LIBRARY_KEY};
-use crate::viewport::shader_graph::{apply, of_doc, pluggable, spec, Edit, LIBRARY, MIX_MATERIALS};
+use crate::viewport::shader_graph::{apply, of_doc, pluggable, spec, Edit, LIBRARY, MIX_MATERIALS, REROUTE};
 
 const M: &str = "m-a";
 
@@ -151,7 +151,7 @@ fn a_loose_wire_lists_only_kinds_that_take_it_and_each_one_lands_on_it() {
     let value = takes(&g, &End::From("v".into()));
     assert!(!value.contains(&"value") && !value.contains(&"rgb"), "they take no wire");
     let into = takes(&g, &End::Into("bsdf".into(), "ior".into()));
-    assert_eq!(into, pluggable(Socket::Float));
+    assert_eq!(into, [pluggable(Socket::Float), vec![REROUTE]].concat());
 }
 
 #[test]

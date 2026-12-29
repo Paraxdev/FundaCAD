@@ -334,6 +334,11 @@ def build():
     I["node-combine"] = ui(stroke("M20.5 12H15M15 12L9 5.5H3.5M15 12H3.5M15 12l-6 6.5H3.5"))
     I["node-vectormath"] = ui(stroke("M4 20L13 11M8.5 11H13v4.5"), stroke("M17.5 3.5v7M14 7h7"))
     I["node-switch"] = ui(dot(5, 12, 1.9), dot(19, 5.5, 1.9), dot(19, 12, 1.9), dot(19, 18.5, 1.9), stroke("M5 12L19 5.5"))
+    I["node-reroute"] = ui(stroke("M3 12h5.6M15.4 12H21"), dot(12, 12, 3.4))
+    I["group"] = ui(stroke("M3.5 8V5a1.5 1.5 0 0 1 1.5-1.5h3M16 3.5h3A1.5 1.5 0 0 1 20.5 5v3M20.5 16v3a1.5 1.5 0 0 1-1.5 1.5h-3M8 20.5H5A1.5 1.5 0 0 1 3.5 19v-3"),
+                    stroke(rr(7.5, 7.5, 9, 9, 1.5)))
+    I["ungroup"] = ui(stroke(rr(3.5, 3.5, 8.5, 8.5, 1.5)), stroke(rr(12, 12, 8.5, 8.5, 1.5)))
+    I["mute"] = ui(circle(12, 12, 8.5), stroke("M6 18L18 6"))
     I["node-output"] = ui(circle(12, 12, 8), dot(12, 12, 3.5))
     I["node-ramp"] = ui(stroke(rr(4, 4, 16, 16, 2)), fill("M6 4h6v16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"))
     I["node-scratches"] = ui(scratch(3, 17.4, 15.6, 3.4, 1.7, 0.5), scratch(8.6, 20.8, 20.8, 7.4, 2.0, -0.6),

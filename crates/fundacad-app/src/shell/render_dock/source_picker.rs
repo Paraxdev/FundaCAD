@@ -316,7 +316,17 @@ fn pick(vp: &Entity<Viewport>, tile: &Tile, window: &mut Window, cx: &mut App) {
     let Some((g, ..)) = listed(vp, cx) else { return };
     let Some(what) = now(cx).map(|p| p.what.clone()) else { return };
     match edit_of(&g, &what, tile) {
-        Some(e) => apply(vp, e, window, cx),
+        Some(e) => {
+            let at = match &what {
+                For::Add(at) | For::Loose(_, at) => g.frame_at(*at, |_| true),
+                For::Input { .. } => None,
+            };
+            let e = match at.map(|f| f.id.clone()) {
+                Some(frame) => Edit::Framed { frame, nodes: vec![], edit: Box::new(e) },
+                None => e,
+            };
+            apply(vp, e, window, cx)
+        }
         None => close(window, cx),
     }
 }

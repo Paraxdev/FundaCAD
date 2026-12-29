@@ -201,7 +201,7 @@ impl Shell {
             });
         }
         for (k, from) in src.shown_links() {
-            let Some(from) = e.graph.source_node(from) else { continue };
+            let Some(from) = e.graph.through(from).and_then(|from| e.graph.source_node(from)) else { continue };
             let line = format!(
                 "{}: {}",
                 shader_editor::input_label(k),

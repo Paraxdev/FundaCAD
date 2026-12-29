@@ -16,7 +16,7 @@ use crate::motion::Transition;
 use crate::overlay::{self, MenuItem, MenuRow, Toast};
 use crate::theme::*;
 use crate::viewport::material::{self, Finish};
-use crate::viewport::shader_graph::{self, Graph, Node, LIBRARY, MIX_MATERIALS, PRINCIPLED};
+use crate::viewport::shader_graph::{self, layout, Graph, Node, LIBRARY, MIX_MATERIALS, PRINCIPLED};
 use crate::viewport::shader_program::blend::{self, Whole};
 use crate::viewport::Viewport;
 
@@ -115,7 +115,14 @@ pub fn mix_in(g: &mut Graph, other: &str) -> Result<(), String> {
     }
     g.link(&library, &mix, "b").map_err(fail)?;
     g.link(&mix, &out, "surface").map_err(fail)?;
-    let at = g.arranged();
+    let at = if g.frames.is_empty() {
+        g.arranged()
+    } else {
+        // Laid out anew, a group's nodes would end up far apart.
+        let step = layout::NODE_W + layout::COL_GAP;
+        let low = g.nodes.iter().map(layout::rect).map(|r| r.1 + r.3).fold(y, f32::max);
+        vec![(out, (x + step, y)), (mix, (x, y)), (library, (x - step, low + layout::ROW_GAP))]
+    };
     g.place(&at);
     Ok(())
 }
@@ -154,7 +161,7 @@ pub(super) fn mix_chip(t: &Theme, vp: &Entity<Viewport>, id: &str) -> impl IntoE
 
 /// The node that gives the material's surface when it is a mix or another material, not the Material node itself.
 pub fn made_of(g: &Graph) -> Option<&Node> {
-    let n = g.source_node(g.node(&g.output)?.links.get("surface")?)?;
+    let n = g.source_node(g.through(g.node(&g.output)?.links.get("surface")?)?)?;
     (!n.muted && (n.kind == MIX_MATERIALS || n.kind == LIBRARY)).then_some(n)
 }
 
@@ -163,7 +170,9 @@ pub fn uses_own(g: &Graph) -> bool {
     let mut seen = vec![];
     let mut next: Vec<String> = g.node(&g.output).and_then(|o| o.links.get("surface")).into_iter().cloned().collect();
     while let Some(from) = next.pop() {
-        let Some(n) = g.source_node(&from).filter(|n| !seen.contains(&n.id)) else { continue };
+        let Some(n) = g.through(&from).and_then(|from| g.source_node(from)).filter(|n| !seen.contains(&n.id)) else {
+            continue;
+        };
         if n.kind == PRINCIPLED {
             return true;
         }
@@ -191,7 +200,7 @@ pub fn sides(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Vec<Side
     if top.kind == LIBRARY {
         return side("surface", &top.id).into_iter().collect();
     }
-    ["a", "b"].iter().filter_map(|k| side(k, top.links.get(*k)?)).collect()
+    ["a", "b"].iter().filter_map(|k| side(k, g.through(top.links.get(*k)?)?)).collect()
 }
 
 /// The name the previews keep a side's picture under.

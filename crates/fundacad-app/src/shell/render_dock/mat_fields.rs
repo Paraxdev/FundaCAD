@@ -266,7 +266,8 @@ impl Shell {
         let input = mix.spec()?.inputs.iter().find(|i| i.key == "t")?;
         let label = shader_editor::input_label(input.key);
         let at = Edited { id: e.id.clone(), bsdf: mix.id.clone(), graph: e.graph.clone(), m: e.m, f: e.f };
-        let fed = mix.links.get(input.key).and_then(|from| e.graph.source_node(from)).filter(|n| !n.muted);
+        let from = mix.links.get(input.key).and_then(|from| e.graph.through(from));
+        let fed = from.and_then(|from| e.graph.source_node(from)).filter(|n| !n.muted);
         if let Some(src) = fed {
             return Some(self.linked_input(t, &at, input, label, src, cx));
         }

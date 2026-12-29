@@ -430,7 +430,7 @@ fn a_preview_band_sits_over_the_header_and_moves_the_rows_down() {
     assert_eq!(layout::height(&n), layout::height(&hidden) + layout::PREVIEW);
     assert_eq!(layout::row_y(&n, 0), 20.0 + layout::PREVIEW + layout::HEADER);
     assert_eq!(layout::output_socket(&n).unwrap().1, layout::output_socket(&hidden).unwrap().1 + layout::PREVIEW);
-    let g = Graph { nodes: vec![n.clone()], output: String::new(), extra: Default::default() };
+    let g = Graph { nodes: vec![n.clone()], output: String::new(), frames: vec![], extra: Default::default() };
     assert_eq!(layout::hit(&g, (60.0, 30.0)), Hit::Header("n".into()), "the band drags the card");
     let head = 20.0 + layout::PREVIEW + 5.0;
     assert_eq!(layout::hit(&g, (60.0, head)), Hit::Header("n".into()));

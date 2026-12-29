@@ -7,7 +7,7 @@ mod tests;
 
 use serde_json::Value;
 
-use super::shader_graph::{Graph, Input, Node, Param, Socket, SWITCH_INPUTS};
+use super::shader_graph::{Graph, Input, Node, Param, Socket, REROUTE, SWITCH_INPUTS};
 
 impl Node {
     /// What the node gives as it is set now, a further output some settings bring among them.
@@ -22,6 +22,10 @@ impl Node {
             ("switch", _, "asColor") => out.retain(|o| o.0 == "color"),
             ("switch", _, "asVector") => out.retain(|o| o.0 == "vector"),
             ("switch", ..) => out.retain(|o| o.0 == "value"),
+            (REROUTE, ..) => {
+                let carried = super::shader_reroute::carried(self.choice("carries"));
+                out.retain(|o| o.1 == carried);
+            }
             _ => {}
         }
         out
@@ -51,6 +55,9 @@ impl Node {
                 "angle" => op == "turnabout",
                 _ => true,
             });
+        }
+        if self.is_reroute() {
+            out[0].socket = super::shader_reroute::carried(self.choice("carries"));
         }
         if self.kind == "switch" {
             let count = self.switch_count();

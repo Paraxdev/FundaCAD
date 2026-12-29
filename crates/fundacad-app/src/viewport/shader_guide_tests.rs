@@ -116,3 +116,24 @@ fn a_value_let_go_over_a_color_tool_is_the_color_it_changes() {
     let mix = g.add(MIX_MATERIALS, (0.0, 0.0)).unwrap();
     assert_eq!(best_input(&g, &mix, Socket::Float), Some("t"), "a value is no material");
 }
+
+#[test]
+fn a_folded_group_of_one_goes_by_its_card() {
+    let mut g = Graph::implicit();
+    let noise = g.add("noise", (-900.0, 0.0)).unwrap();
+    let m = g.principled().unwrap().id.clone();
+    g.link(&noise, &m, "roughness").unwrap();
+    let node = g.add("math", (0.0, 0.0)).unwrap();
+    let id = g.group(std::slice::from_ref(&node)).unwrap();
+    g.frame_mut(&id).unwrap().folded = true;
+    let (a, b) = layout::wire(&g, &noise, &m, "roughness").unwrap();
+    let card = g.frame_rect(g.frame(&id).unwrap());
+    let own = layout::rect(g.node(&node).unwrap());
+    assert!(own.3 > card.3 + 8.0, "the node's own card is the longer one: {own:?} {card:?}");
+    let x = (a.0 + b.0) / 2.0 - card.2 / 2.0;
+    let y = (a.1 + b.1) / 2.0;
+    g.place(&[(node.clone(), (x, y - card.3 / 2.0))]);
+    assert!(wire_under(&g, &node).is_some());
+    g.place(&[(node.clone(), (x, y - (card.3 + own.3) / 2.0))]);
+    assert_eq!(wire_under(&g, &node), None, "under the hidden card only");
+}

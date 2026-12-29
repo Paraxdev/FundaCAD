@@ -17,6 +17,9 @@ pub fn goes_unasked(from: Socket, key: &str) -> bool {
 /// that converts it, and a blend's first value or a color tool's color before its amounts.
 pub fn best_input(g: &Graph, node: &str, from: Socket) -> Option<&'static str> {
     let n = g.node(node)?;
+    if n.is_reroute() {
+        return Some("in");
+    }
     let first = match n.kind.as_str() {
         "mix" | "blend" | MIX_MATERIALS => "a",
         "invert" | "huesat" | "brightness" | "gamma" => "color",
@@ -51,12 +54,14 @@ pub fn splice(g: &mut Graph, node: &str, to: &str, input: &str) -> Result<(), St
 /// The (to, input) wire a dropped `node` goes into: of those running under its card and accepting it, the one nearest
 /// the card's middle.
 pub fn wire_under(g: &Graph, node: &str) -> Option<(String, String)> {
-    let (x, y, w, h) = layout::rect(g.node(node)?);
+    let (x, y, w, h) = match g.folded_in(node) {
+        Some(f) => g.frame_rect(f),
+        None => layout::rect(g.node(node)?),
+    };
     let mid = (x + w / 2.0, y + h / 2.0);
     let mut best: Option<(f32, (String, String))> = None;
     for (from, to, input) in g.links() {
-        let ends = (layout::wire_start(g, &from), g.node(&to).and_then(|n| layout::input_socket(n, &input)));
-        let (Some(a), Some(b)) = ends else { continue };
+        let Some((a, b)) = layout::wire(g, &from, &to, &input) else { continue };
         let near = layout::curve(a, b, 48)
             .into_iter()
             .filter(|p| p.0 >= x && p.0 <= x + w && p.1 >= y && p.1 <= y + h)
@@ -80,13 +85,15 @@ pub fn fits(g: &Graph, from: Option<&str>, to: Option<(&str, &str)>, node: &str,
     }
 }
 
-/// Each node's name in the graph's stored order: its type's name, numbered from the second of a type on.
+/// Each node's name in the graph's stored order: the one it was given, or its type's, numbered from the second of a
+/// type on.
 pub fn names(g: &Graph, of_kind: impl Fn(&str) -> String) -> Vec<(String, String)> {
     let nth = |k: usize| g.nodes[..k].iter().filter(|n| n.kind == g.nodes[k].kind).count() + 1;
-    let name = |k: usize| match nth(k) {
+    let own = |k: usize| match nth(k) {
         1 => of_kind(&g.nodes[k].kind),
         n => format!("{} {n}", of_kind(&g.nodes[k].kind)),
     };
+    let name = |k: usize| g.nodes[k].label().unwrap_or_else(|| own(k));
     (0..g.nodes.len()).map(|k| (g.nodes[k].id.clone(), name(k))).collect()
 }
 

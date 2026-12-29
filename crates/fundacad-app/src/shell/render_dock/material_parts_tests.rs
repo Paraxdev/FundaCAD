@@ -250,3 +250,16 @@ fn a_sides_name_has_the_row_above_its_buttons_to_itself() {
     assert!(name.bottom() <= change.top() && name.bottom() <= open.top(), "{name:?} {change:?} {open:?}");
     assert!(name.size.width > change.size.width + open.size.width, "{name:?}");
 }
+
+#[test]
+fn a_mix_leaves_the_groups_where_they_are() {
+    let mut g = crate::viewport::shader_graph::Graph::implicit();
+    let noise = g.add("noise", (-700.0, 40.0)).unwrap();
+    g.group(std::slice::from_ref(&noise));
+    let before = g.clone();
+    super::mix_in(&mut g, "steel").unwrap();
+    let moved = |id: &str| before.node(id).unwrap().pos != g.node(id).unwrap().pos;
+    let ids: Vec<&str> = before.nodes.iter().map(|n| n.id.as_str()).filter(|id| moved(id)).collect();
+    assert_eq!(ids, [g.output.as_str()], "only the output makes room");
+    assert!(!g.overlapping());
+}

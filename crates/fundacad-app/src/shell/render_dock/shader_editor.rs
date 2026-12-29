@@ -1,6 +1,7 @@
 //! The Shader Editor: the picked material as a node graph over the lower part of the stage, the same material the
-//! Material tab shows as fields. Middle drag pans, the wheel zooms, Home frames all, Shift+A adds, X or Delete deletes, M mutes, a click
-//! on a socket asks what to plug in, a drag from it links, a drag off a linked input unlinks and Ctrl+right drag cuts.
+//! Material tab shows as fields. Middle drag pans, the wheel zooms, Home frames all, Shift+A adds, a click on a socket asks what to plug in,
+//! a drag from it links, a drag off a linked input unlinks and Ctrl+right drag cuts. What acts on the selection is in
+//! node_selection.rs.
 
 #[cfg(test)]
 #[path = "shader_editor_tests.rs"]
@@ -16,7 +17,10 @@ use serde_json::{json, Value};
 
 use super::curve_editor;
 use super::material_parts;
+use super::node_frames;
+use super::node_names::{self, Named};
 use super::node_previews;
+use super::node_selection::{self, Act};
 use super::picture_node;
 use super::ramp_editor;
 use super::source_picker::{self, For};
@@ -49,7 +53,7 @@ const WHEEL_LINE: f32 = 20.0;
 const CUT_W: f32 = 1.5;
 const DASH: (f32, f32) = (5.0, 4.0);
 /// Clears the socket on the card edge with the same gap on both sides.
-const ROW_PAD: f32 = layout::SOCKET_R + S_2;
+pub(super) const ROW_PAD: f32 = layout::SOCKET_R + S_2;
 /// The fold caret's slot at the front of a group's lead row, also its press target.
 const CARET: f32 = 14.0;
 const FIELD_H: f32 = layout::ROW - 2.0 * S_0;
@@ -91,6 +95,13 @@ pub enum Drag {
         at: (f32, f32),
     },
     Cut(Vec<(f32, f32)>),
+    /// Picks the cards the box touches beside `keep`. `before` is the selection Esc brings back.
+    Box {
+        start: (f32, f32),
+        at: (f32, f32),
+        keep: Vec<String>,
+        before: Vec<String>,
+    },
     Value {
         node: String,
         key: String,
@@ -140,6 +151,8 @@ pub struct Editor {
     pub live: Vec<(String, (f32, f32))>,
     /// The (to, input) wire the dragged node goes into when let go.
     pub into: Option<(String, String)>,
+    /// The frame the dragged nodes join when let go.
+    pub over: Option<String>,
     /// The top bar's switch that hides every node's preview.
     pub hide_previews: bool,
     /// The (material, node) pairs whose preview the user hid, view state that is never saved.
@@ -166,6 +179,7 @@ impl Default for Editor {
             placed: vec![],
             live: vec![],
             into: None,
+            over: None,
             hide_previews: false,
             hidden: vec![],
             press: None,
@@ -230,6 +244,7 @@ impl Editor {
         self.drag = Drag::None;
         self.live.clear();
         self.into = None;
+        self.over = None;
         self.press = None;
     }
 
@@ -264,6 +279,7 @@ fn hide(cx: &mut App) {
     e.hovered = false;
     e.choice = None;
     e.stop_drag();
+    node_names::forget(cx);
     value_field::cancel_under(FIELD, cx);
 }
 
@@ -272,6 +288,7 @@ pub fn close(cx: &mut App) {
     e.material = None;
     e.choice = None;
     e.stop_drag();
+    node_names::forget(cx);
     value_field::cancel_under(FIELD, cx);
     cx.refresh_windows();
 }
@@ -279,6 +296,7 @@ pub fn close(cx: &mut App) {
 /// Closes the source picker and the choice list, whichever is open.
 pub fn close_menus(cx: &mut App) {
     source_picker::forget(cx);
+    node_names::forget(cx);
     if menu_open(cx) {
         cx.global_mut::<Editor>().choice = None;
         cx.refresh_windows();
@@ -289,6 +307,7 @@ pub fn close_menus(cx: &mut App) {
 pub fn forget_document(cx: &mut App) {
     drop_pending();
     source_picker::forget(cx);
+    node_names::forget(cx);
     if let Some(e) = cx.try_global::<Editor>() {
         let hide_previews = e.hide_previews;
         cx.set_global(Editor { hide_previews, ..Default::default() });
@@ -301,6 +320,10 @@ pub fn prune(e: &mut Editor, material: &str, g: &Graph) -> bool {
     let gone = |m: &str, id: &str| m == material && g.node(id).is_none();
     let before = (e.hidden.len(), e.open.len());
     e.selected.retain(|id| g.node(id).is_some());
+    // The card of a folded group shows only that all of it is picked.
+    let part = |id: &String| g.folded_in(id).is_some_and(|f| !f.nodes.iter().all(|n| e.selected.contains(n)));
+    let hidden: Vec<String> = e.selected.iter().filter(|id| part(id)).cloned().collect();
+    e.selected.retain(|id| !hidden.contains(id));
     e.hidden.retain(|(m, id)| !gone(m, id));
     e.open.retain(|(m, id, _)| !gone(m, id));
     if e.choice.as_ref().is_some_and(|c| g.node(&c.node).and_then(|n| choice_options(n, &c.key)).is_none()) {
@@ -623,7 +646,16 @@ fn write_soon(vp: &Entity<Viewport>, material: &str, n: &Node, key: &str, v: f32
     coalesce(window, cx, move |cx| write_value(&vp, &material, &n, &key, v, cx));
 }
 
-fn select(e: &mut Editor, id: &str, add: bool) {
+/// Picks the nodes and gives the editor the keys, as the pointer over it would.
+#[cfg(feature = "shot")]
+pub fn pick_for_shot(ids: &str, cx: &mut App) {
+    let e = cx.global_mut::<Editor>();
+    e.selected = ids.split(',').map(String::from).collect();
+    e.hovered = true;
+    cx.refresh_windows();
+}
+
+pub(super) fn select(e: &mut Editor, id: &str, add: bool) {
     if add {
         if let Some(k) = e.selected.iter().position(|s| s == id) {
             e.selected.remove(k);
@@ -651,6 +683,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
         close_step(vp, cx);
     }
     let mut pick = None;
+    let mut name = None;
     match ev.button {
         MouseButton::Middle => next.drag = Drag::Pan(ev.position),
         MouseButton::Right if ev.modifiers.control => next.drag = Drag::Cut(vec![p]),
@@ -709,15 +742,35 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
                     next.drag = node_drag(&g, &next.selected, p);
                 }
             }
-            Hit::Eye(id) => next.toggle_preview(&material, &id),
+            Hit::Eye(id) => match g.node(&id).filter(|n| n.is_reroute()) {
+                Some(n) => {
+                    let wires = json!(if n.by_name() { "asWire" } else { "asName" });
+                    edit(vp, &material, Edit::Param { id, key: "wires".into(), value: wires }, None, cx);
+                }
+                None => next.toggle_preview(&material, &id),
+            },
+            Hit::Header(id) if ev.click_count == 2 => name = Some(Named::Node(id)),
+            Hit::Frame(id) if ev.click_count == 2 => name = Some(Named::Frame(id)),
             Hit::Header(id) => {
                 select(&mut next, &id, ev.modifiers.shift);
                 next.drag = node_drag(&g, &next.selected, p);
             }
+            Hit::Frame(id) => {
+                let nodes = g.frame(&id).map(|f| f.nodes.clone()).unwrap_or_default();
+                node_selection::pick_all(&mut next.selected, &nodes, ev.modifiers.shift);
+                next.drag = node_drag(&g, &next.selected, p);
+            }
+            Hit::Fold(id) => {
+                let folded = g.frame(&id).is_some_and(|f| !f.folded);
+                edit(vp, &material, Edit::Fold { frame: id, folded }, None, cx);
+            }
             Hit::None => {
+                let before = next.selected.clone();
                 if !ev.modifiers.shift {
                     next.selected.clear();
                 }
+                let keep = next.selected.clone();
+                next.drag = Drag::Box { start: p, at: p, keep, before };
             }
         },
         _ => {}
@@ -727,10 +780,13 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
     if let Some(node) = pick {
         picture_node::choose(vp, &material, &node, window, cx);
     }
+    if let Some(what) = name {
+        node_names::start(vp, &material, what, window, cx);
+    }
 }
 
 fn node_drag(g: &Graph, selected: &[String], start: (f32, f32)) -> Drag {
-    let from = selected.iter().filter_map(|id| g.node(id).map(|n| (id.clone(), n.pos))).collect();
+    let from = g.whole_cards(selected).iter().filter_map(|id| g.node(id).map(|n| (id.clone(), n.pos))).collect();
     Drag::Nodes { start, from }
 }
 
@@ -770,11 +826,12 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
                 at.extend(still.cloned());
                 next.live = at;
                 let one = from.first().filter(|_| from.len() == 1);
-                next.into = one.and_then(|(id, _)| {
-                    let (mut g, _) = graph_of(vp, &material, cx)?;
+                (next.into, next.over) = (None, None);
+                if let Some((mut g, _)) = graph_of(vp, &material, cx) {
                     g.place(&next.live);
-                    shader_guide::wire_under(&g, id)
-                });
+                    next.into = one.and_then(|(id, _)| shader_guide::wire_under(&g, id));
+                    next.over = node_selection::joins(&g, from, p);
+                }
             }
         }
         Drag::Link { from, to, .. } => {
@@ -785,6 +842,15 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
             let mut points = points.clone();
             points.push(p);
             next.drag = Drag::Cut(points);
+        }
+        Drag::Box { start, keep, before, .. } => {
+            if let Some((g, _)) = graph_of(vp, &material, cx) {
+                next.selected = keep.clone();
+                if !e.still(*start, p) {
+                    next.selected.extend(g.in_box(*start, p).into_iter().filter(|id| !keep.contains(id)));
+                }
+            }
+            next.drag = Drag::Box { start: *start, at: p, keep: keep.clone(), before: before.clone() };
         }
         Drag::Value { node, key, lo, hi } => {
             if let Some((g, _)) = graph_of(vp, &material, cx) {
@@ -831,7 +897,11 @@ fn cancel_drag(vp: &Entity<Viewport>, cx: &mut App) {
         vp.update(cx, |v, cx| v.revert_step("graph:", cx) || v.revert_step("material:", cx));
     }
     close_step(vp, cx);
-    cx.global_mut::<Editor>().stop_drag();
+    let e = cx.global_mut::<Editor>();
+    if let Drag::Box { before, .. } = &e.drag {
+        e.selected = before.clone();
+    }
+    e.stop_drag();
     cx.refresh_windows();
 }
 
@@ -844,7 +914,8 @@ fn lost_up(vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
         Drag::None => {}
         Drag::Link { .. } | Drag::Cut(_) | Drag::Field { moved: false, .. } => cancel_drag(vp, cx),
         _ => {
-            cx.global_mut::<Editor>().into = None;
+            let e = cx.global_mut::<Editor>();
+            (e.into, e.over) = (None, None);
             let_go(last, vp, window, cx);
         }
     }
@@ -883,6 +954,15 @@ fn let_go(p: (f32, f32), vp: &Entity<Viewport>, window: &mut Window, cx: &mut Ap
                     Edit::Splice { at, node: node.clone(), to: to.clone(), input: input.clone() }
                 }
                 _ => Edit::Place(at),
+            };
+            let put = match e.over.clone() {
+                Some(frame) => {
+                    let g = graph_of(vp, &material, cx).map(|(g, _)| g);
+                    let loose = |id: &String| g.as_ref().is_some_and(|g| g.frame_of(id).is_none());
+                    let nodes = from.iter().map(|f| f.0.clone()).filter(loose).collect();
+                    Edit::Framed { frame, nodes, edit: Box::new(put) }
+                }
+                None => put,
             };
             edit(vp, &material, put, None, cx);
             cx.global_mut::<Editor>().placed.clear();
@@ -1020,6 +1100,9 @@ pub fn key(ks: &Keystroke, vp: &Entity<Viewport>, window: &mut Window, cx: &mut 
         cx.refresh_windows();
         return true;
     }
+    if m.secondary(cx) && !m.alt && e.drag == Drag::None && e.hovered {
+        return node_selection::shortcut(&ks.key, m.shift, vp, &material, window, cx);
+    }
     if m.control || m.alt || m.platform {
         return false;
     }
@@ -1032,22 +1115,16 @@ pub fn key(ks: &Keystroke, vp: &Entity<Viewport>, window: &mut Window, cx: &mut 
     }
     match (ks.key.as_str(), m.shift) {
         // The graph waits for an open colour picker.
-        ("a", true) | ("x" | "delete" | "m" | "home", false) if crate::ui::colour_picker::any_open(cx) => {}
+        ("a" | "d", true) | ("x" | "delete" | "m" | "f2" | "home", false) if crate::ui::colour_picker::any_open(cx) => {
+        }
         ("a", true) => {
             let at = e.to_graph(e.mouse);
             pick_source(vp, &material, For::Add(at), at, Anchor::TopLeft, window, cx);
         }
-        ("x" | "delete", false) => {
-            if !e.selected.is_empty() {
-                edit(vp, &material, Edit::Delete(e.selected.clone()), None, cx);
-                cx.global_mut::<Editor>().selected.clear();
-            }
-        }
-        ("m", false) => {
-            if !e.selected.is_empty() {
-                edit(vp, &material, Edit::Mute(e.selected.clone()), None, cx);
-            }
-        }
+        ("x" | "delete", false) => node_selection::act(Act::Delete, vp, &material, window, cx),
+        ("m", false) => node_selection::act(Act::Mute, vp, &material, window, cx),
+        ("d", true) => node_selection::act(Act::Duplicate, vp, &material, window, cx),
+        ("f2", false) => node_selection::act(Act::Rename, vp, &material, window, cx),
         ("home", false) => {
             if let Some((g, _)) = graph_of(vp, &material, cx) {
                 let size = (e.area.size.width.as_f32(), e.area.size.height.as_f32());
@@ -1072,7 +1149,7 @@ pub fn socket_colour(t: &Theme, s: Socket) -> Rgb {
 }
 
 /// The corners of a vector's socket, a soft square where every other one is a dot.
-const VECTOR_ROUND: f32 = 0.3;
+pub(super) const VECTOR_ROUND: f32 = 0.3;
 
 /// The dot before a node's title: the accent on the material and its output, else the colour of what it gives.
 pub fn mark_colour(t: &Theme, n: &Node) -> Rgb {
@@ -1134,7 +1211,7 @@ pub fn field_look(t: &Theme, hover: bool) -> Look {
 }
 
 /// A look drawn at the editor's zoom. Edges and shadows stay at one pixel so a far node still reads.
-fn zoomed<E: Styled>(l: &Look, z: f32, e: E) -> E {
+pub(super) fn zoomed<E: Styled>(l: &Look, z: f32, e: E) -> E {
     let e = e
         .bg(l.bg)
         .text_color(l.fg)
@@ -1155,7 +1232,7 @@ fn socket_of(n: &Node, output: &str) -> Socket {
     n.outputs().iter().find(|o| o.0 == output).map_or(Socket::Float, |o| o.1)
 }
 
-fn output_label(key: &str, s: Socket) -> String {
+pub(super) fn output_label(key: &str, s: Socket) -> String {
     t_(match s {
         _ if matches!(key, "alpha" | "random" | "joint" | "world" | "body" | "facing" | "view" | "x" | "y" | "z") => {
             return t_(&format!("shader.out.{key}"));
@@ -1262,7 +1339,7 @@ fn paint_back(t: &Theme, g: &Graph, e: &Editor, bounds: Bounds<Pixels>, window: 
     }
     for (from, to, input) in g.links() {
         let (Some(a), Some(b)) = (g.source_node(&from), g.node(&to)) else { continue };
-        let (Some(pa), Some(pb)) = (layout::wire_start(g, &from), layout::input_socket(b, &input)) else { continue };
+        let Some((pa, pb)) = layout::wire(g, &from, &to, &input) else { continue };
         let colour = socket_colour(t, g.gives(&from).unwrap_or(Socket::Float));
         let fade = |c: Rgb| if a.muted { c.alpha(0.35) } else { c };
         let into = b.input(&input).map(|i| socket_colour(t, i.socket));
@@ -1282,19 +1359,23 @@ fn paint_front(t: &Theme, g: &Graph, e: &Editor, origin: Point<Pixels>, window: 
             }
         }
         Drag::Link { to: Some((to, input)), at: p, .. } => {
-            if let Some(b) = g.node(to).and_then(|n| layout::input_socket(n, input)) {
+            if let Some(b) = layout::wire_end(g, to, input) {
                 noodle(e, origin, *p, b, t.accent, window);
             }
         }
         Drag::Nodes { .. } => {
-            let wire = e.into.as_ref().and_then(|(to, input)| {
-                let b = g.node(to)?;
-                Some((layout::wire_start(g, b.links.get(input)?)?, layout::input_socket(b, input)?))
-            });
+            let wire =
+                e.into.as_ref().and_then(|(to, input)| layout::wire(g, g.node(to)?.links.get(input)?, to, input));
             if let Some(ends) = wire {
                 stroke(e, origin, ends, 8.0, t.accent.alpha(0.25), window);
                 stroke(e, origin, ends, 3.0, t.accent, window);
             }
+        }
+        Drag::Box { start, at, .. } if !e.still(*start, *at) => {
+            let (a, b) = (to_window(e, origin, *start), to_window(e, origin, *at));
+            let span = Bounds::from_corners(point(a.x.min(b.x), a.y.min(b.y)), point(a.x.max(b.x), a.y.max(b.y)));
+            let tint = Hsla::from(t.accent_tint);
+            window.paint_quad(quad(span, px(0.), tint, px(BORDER), Hsla::from(t.accent), BorderStyle::Solid));
         }
         Drag::Cut(points) if points.len() > 1 => {
             let mut path = PathBuilder::stroke(px(CUT_W)).dash_array(&[px(DASH.0), px(DASH.1)]);
@@ -1432,9 +1513,14 @@ fn preview_band(t: &Theme, z: f32, n: &Node, pic: Option<std::sync::Arc<RenderIm
         .child(frame)
 }
 
-/// The header's preview switch, open eye while the picture shows.
+/// The header's preview switch, open eye while the picture shows. A reroute's is for its wires.
 fn eye(t: &Theme, z: f32, n: &Node, shown: bool) -> motion::Transition<Stateful<Div>> {
-    let tip = t_(if shown { "shader.preview.hide" } else { "shader.preview.show" });
+    let tip = t_(match (n.is_reroute(), shown) {
+        (true, true) => "shader.wires.hide",
+        (true, false) => "shader.wires.show",
+        (_, true) => "shader.preview.hide",
+        (_, false) => "shader.preview.show",
+    });
     let id = SharedString::from(format!("sh-eye-{}", n.id));
     motion::hover_wash(id.clone(), div().id(id), motion::Wash::bg(t.float_line()))
         .flex_none()
@@ -1478,6 +1564,8 @@ fn node_box(
     // own place. That place is inside the card's edge.
     let slot = |k: usize| {
         let y = layout::top(n) + layout::HEADER + k as f32 * layout::ROW;
+        // A reroute's sockets sit at the middle of its header.
+        let y = if n.is_reroute() { (layout::HEADER - layout::ROW) / 2.0 } else { y };
         div().absolute().top(px(y * z - edge)).h(px(layout::ROW * z)).flex().items_center()
     };
     let rows = layout::rows(n).into_iter().enumerate().map(|(k, row)| {
@@ -1772,6 +1860,11 @@ fn node_box(
             Row::Param(_) | Row::Stop | Row::Plot(_) | Row::Point => {}
         }
     }
+    if n.is_reroute() {
+        let kept = n.output().unwrap_or(Socket::Float);
+        sockets.push(dot(kept, None, 0, &n.id));
+        sockets.push(dot(kept, Some("in"), 1, &n.id));
+    }
     let title = title_look(t);
     let head = div()
         .h(px(layout::HEADER * z))
@@ -1779,8 +1872,7 @@ fn node_box(
         .flex()
         .items_center()
         .gap(px(S_1_5 * z))
-        .border_b(px(BORDER))
-        .border_color(t.float_line())
+        .when(!n.is_reroute(), |d| d.border_b(px(BORDER)).border_color(t.float_line()))
         .child(div().flex_none().size(px(S_1_5 * z)).rounded_full().bg(mark_colour(t, n)))
         .child(
             div()
@@ -1792,6 +1884,7 @@ fn node_box(
                 .child(name),
         )
         .when(n.muted, |d| d.child(div().flex_none().text_color(t.text_mute).child(t_("shader.muted"))))
+        .when(n.is_reroute(), |d| d.child(eye(t, z, n, !n.by_name())))
         .when(layout::previewable(n), |d| d.child(eye(t, z, n, layout::preview_shown(n))));
     let band = layout::preview_shown(n).then(|| preview_band(t, z, n, pic));
     zoomed(&look, z, div().id(SharedString::from(format!("sh-node-{}", n.id))))
@@ -1852,7 +1945,14 @@ fn choice_box(t: &Theme, e: &Editor, g: &Graph, vp: &Entity<Viewport>, material:
 }
 
 /// The card head, laid out as the kit's `.float-card-head`: title, material, a key hint, then Add and close.
-fn head(t: &Theme, vp: &Entity<Viewport>, name: String, undrawn: Option<String>, hide_previews: bool) -> Div {
+fn head(
+    t: &Theme,
+    vp: &Entity<Viewport>,
+    name: String,
+    undrawn: Option<String>,
+    hide_previews: bool,
+    selection: Option<Div>,
+) -> Div {
     let vp = vp.clone();
     let tip = t_(if hide_previews { "shader.previews.show" } else { "shader.previews.hide" });
     let previews = IconButton::new("sh-previews", if hide_previews { "hidden" } else { "visible" })
@@ -1880,6 +1980,7 @@ fn head(t: &Theme, vp: &Entity<Viewport>, name: String, undrawn: Option<String>,
             d.child(div().min_w_0().truncate().text_size(px(FS_11_5)).text_color(t.warn).child(line))
         })
         .child(div().flex_1())
+        .children(selection)
         .child(
             Button::new("sh-add", t_("shader.add"))
                 .variant(Variant::Secondary)
@@ -1929,7 +2030,9 @@ impl Shell {
         }
         .unwrap_or_default();
         let vp = self.viewport.clone();
-        let bar = head(t, &vp, name, not_drawn(&material, &g, &f, &library), e.hide_previews);
+        node_names::prune(&material, &g, cx);
+        let selection = node_selection::bar(t, &vp, &material, &e, &g);
+        let bar = head(t, &vp, name, not_drawn(&material, &g, &f, &library), e.hide_previews, selection);
         let (gl, el, tl) = (g.clone(), e.clone(), t.clone());
         let back = canvas(
             move |bounds, window, cx| {
@@ -1939,7 +2042,8 @@ impl Shell {
                 if ed.frame_next && bounds.size.width > Pixels::ZERO {
                     ed.frame_next = false;
                     let mut fit = gl.clone();
-                    if fit.overlapping() {
+                    // Laid out anew, a group's nodes would end up far apart.
+                    if fit.frames.is_empty() && fit.overlapping() {
                         ed.placed = fit.arranged();
                         fit.place(&ed.placed);
                     }
@@ -1985,11 +2089,18 @@ impl Shell {
             .size_full();
         let vp = self.viewport.clone();
         let (vd, vk) = (vp.clone(), vp.clone());
-        let pics = node_previews::pictures("editor", &material, (&g, &f, &library), |n| e.on_screen(n), cx);
+        let pics = node_previews::pictures(
+            "editor",
+            &material,
+            (&g, &f, &library),
+            |n| e.on_screen(n) && g.folded_in(&n.id).is_none(),
+            cx,
+        );
         let nodes: Vec<_> = g
             .nodes
             .iter()
             .zip(pics)
+            .filter(|(n, _)| g.folded_in(&n.id).is_none())
             .map(|(n, pic)| node_box(t, &e, &g, n, name_of(&n.id), &f, &vp, &material, pic, cx))
             .collect();
         let well = inner_radius(FLOAT_RADIUS, S_2 + BORDER);
@@ -2021,10 +2132,15 @@ impl Shell {
                 e.zoom_at(e.local(ev.position), 1.0 + ev.delta);
                 cx.refresh_windows();
             })
+            .children(node_frames::areas(t, &e, &g))
             .child(back)
+            .children(node_frames::headers(t, &e, &g))
             .children(nodes)
+            .children(node_frames::cards(t, &e, &g))
+            .children(node_frames::tags(t, &e, &g))
             .child(front)
             .children(choice_box(t, &e, &g, &vd, &material))
+            .children(node_names::view(t, &vd, &e, &g, cx))
             // The well's outline goes on last, so no node or wire is drawn over its edge.
             .child(
                 div().absolute().inset_0().rounded(px(well)).squircle().border(px(BORDER)).border_color(t.float_line()),
