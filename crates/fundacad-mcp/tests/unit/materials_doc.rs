@@ -740,11 +740,14 @@ fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
         ("direction", "reflection", "baseColor"),
         ("camera", "depth", "roughness"),
         ("camera", "direction", "baseColor"),
+        ("near", "distance", "roughness"),
+        ("near", "toward", "baseColor"),
     ] {
         made(json!({"id": "v", "type": kind}), input, &format!("v:{output}")).unwrap_or_else(|e| panic!("{kind}: {e}"));
     }
     made(json!({"id": "v", "type": "bodyrandom"}), "roughness", "v").unwrap();
     made(json!({"id": "v", "type": "camera"}), "roughness", "v").unwrap();
+    made(json!({"id": "v", "type": "near", "params": {"reach": 5}}), "roughness", "v").unwrap();
     made(json!({"id": "v", "type": "projection", "params": {"projection": "fromView"}}), "baseColor", "v").unwrap();
     for (bad, input, output, word) in [
         (json!({"id": "v", "type": "tiles", "params": {"shape": "octagon"}}), "baseColor", "v", "takes shape as"),

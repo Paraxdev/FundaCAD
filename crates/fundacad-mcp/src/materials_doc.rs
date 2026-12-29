@@ -313,6 +313,8 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
         "direction" => return named("facing", &["view", "reflection"]).then_some("vector"),
         "camera" if output == Some("direction") => return Some("vector"),
         "camera" => return named("distance", &["depth"]).then_some("number"),
+        "near" if output == Some("toward") => return Some("vector"),
+        "near" => return named("close", &["distance"]).then_some("number"),
         "projection" => return named("vector", &[]).then_some("vector"),
         "bodyrandom" if matches!(output, Some("center" | "size")) => return Some("vector"),
         "bodyrandom" => return named("random", &[]).then_some("number"),
