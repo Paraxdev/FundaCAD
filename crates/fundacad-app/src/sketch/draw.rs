@@ -213,11 +213,7 @@ impl Editor {
             Tool::Circle2 => Some(circle(circle2(a, end))),
             Tool::Circle3 if n == 1 => Some(line(a, end)),
             Tool::Circle3 => circle3(a, self.clicks[1].p, end).map(circle),
-            Tool::Slot if n == 1 => Some(line(a, end)),
-            Tool::Slot => {
-                let b = self.clicks[1].p;
-                Some(json!({"type": "slot", "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y, "width": slot_half(a, b, end) * 2.0}))
-            }
+            Tool::Slot => Some(self.slot_to(a, end)),
             Tool::Spline => {
                 let mut ps: Vec<DVec2> = self.clicks.iter().map(|c| c.p).collect();
                 ps.push(end);
@@ -299,7 +295,9 @@ impl Editor {
                 let id = self.add_entity("rect", e);
                 self.finish(&id)
             }
-            Tool::Rectangle3 | Tool::Circle3 | Tool::Slot if n == 1 => {
+            Tool::Rectangle3 | Tool::Circle3 | Tool::Slot
+                if n == 1 && (self.tool != Tool::Slot || self.slot_width().is_none()) =>
+            {
                 if self.clicks[0].p.distance(p) < SMALLEST {
                     self.too_small();
                     return Some(None);
@@ -340,15 +338,35 @@ impl Editor {
                 self.add_circle(c)
             }
             Tool::Slot => {
-                let (a, b) = (self.clicks[0].p, self.clicks[1].p);
+                let (a, b) = (self.clicks[0].p, self.clicks.get(1).map_or(p, |c| c.p));
+                let w = self.slot_width().unwrap_or_else(|| 2.0 * slot_half(a, b, p));
+                if a.distance(b) < SMALLEST || w < SMALLEST {
+                    self.too_small();
+                    return Some(None);
+                }
                 self.clicks.clear();
-                let w = slot_half(a, b, p);
-                let e = json!({"type": "slot", "x1": r3(a.x), "y1": r3(a.y), "x2": r3(b.x), "y2": r3(b.y), "width": r3(w * 2.0)});
+                let e =
+                    json!({"type": "slot", "x1": r3(a.x), "y1": r3(a.y), "x2": r3(b.x), "y2": r3(b.y), "width": r3(w)});
                 let id = self.add_entity("slot", e);
                 self.finish(&id)
             }
             _ => return None,
         })
+    }
+
+    fn slot_width(&self) -> Option<f64> {
+        self.dims_in.as_ref()?.held(super::dim_fields::Name::Width)
+    }
+
+    /// The slot in flight, a line along its axis until its width is known.
+    pub fn slot_to(&self, a: DVec2, end: DVec2) -> Value {
+        let b = self.clicks.get(1).map_or(end, |c| c.p);
+        let half = (self.clicks.len() > 1).then(|| 2.0 * slot_half(a, b, end));
+        let mut e = json!({"type": "line", "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y});
+        if let Some(w) = self.slot_width().or(half) {
+            (e["type"], e["width"]) = (json!("slot"), json!(w));
+        }
+        e
     }
 
     fn add_circle(&mut self, (c, r): (DVec2, f64)) -> Option<String> {

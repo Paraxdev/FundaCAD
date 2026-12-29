@@ -3324,7 +3324,7 @@
   "sketch.hint.rotate": "选择图元，单击中心，输入角度 · Esc",
   "sketch.hint.scale": "选择图元，单击基点，输入比例因子 · Esc",
   "sketch.hint.select": "直线 (L) · 矩形 (R) · 圆 (C) · 圆弧 (A) · 修剪 (T)",
-  "sketch.hint.slot": "单击两个圆弧中心，再确定宽度 · Esc",
+  "sketch.hint.slot": "单击两个圆弧中心，再确定宽度 · 长度 Tab 宽度 · Enter · Esc",
   "sketch.hint.spline": "单击拟合点 · Enter 完成 · Esc",
   "sketch.hint.symmetric": "单击两个端点，再单击对称轴 · Esc",
   "sketch.hint.tangent": "单击两条曲线 · Esc",

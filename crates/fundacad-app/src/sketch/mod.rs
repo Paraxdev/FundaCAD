@@ -942,6 +942,7 @@ impl Editor {
                     json!({"type": "arc", "x1": a.x, "y1": a.y, "x2": e.x, "y2": e.y, "mx": b.x, "my": b.y})
                 }
                 Tool::Polygon => self.polygon_to(a, b),
+                Tool::Slot => self.slot_to(a, b),
                 _ => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(b)}),
             });
         }

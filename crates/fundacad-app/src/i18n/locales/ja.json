@@ -3324,7 +3324,7 @@
   "sketch.hint.rotate": "要素を選択し、中心をクリックして角度を入力 · Esc",
   "sketch.hint.scale": "要素を選択し、基点をクリックして倍率を入力 · Esc",
   "sketch.hint.select": "線 (L) · 長方形 (R) · 円 (C) · 円弧 (A) · トリム (T)",
-  "sketch.hint.slot": "2つの円弧の中心をクリックしてから幅をクリック · Esc",
+  "sketch.hint.slot": "2つの円弧の中心をクリックしてから幅をクリック · 長さ Tab 幅 · Enter · Esc",
   "sketch.hint.spline": "通過点をクリック · Enter で終了 · Esc",
   "sketch.hint.symmetric": "2つの端点をクリックしてから軸をクリック · Esc",
   "sketch.hint.tangent": "2本の曲線をクリック · Esc",

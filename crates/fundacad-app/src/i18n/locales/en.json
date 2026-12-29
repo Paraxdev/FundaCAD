@@ -3324,7 +3324,7 @@
   "sketch.hint.rotate": "Select entities, click a center, type an angle · Esc",
   "sketch.hint.scale": "Select entities, click a base point, type a factor · Esc",
   "sketch.hint.select": "Line (L) · Rectangle (R) · Circle (C) · Arc (A) · Trim (T)",
-  "sketch.hint.slot": "Click the two arc centers, then the width · Esc",
+  "sketch.hint.slot": "Click the two arc centers, then the width · length Tab width · Enter · Esc",
   "sketch.hint.spline": "Click fit points · Enter to finish · Esc",
   "sketch.hint.symmetric": "Click two endpoints, then the axis · Esc",
   "sketch.hint.tangent": "Click two curves · Esc",

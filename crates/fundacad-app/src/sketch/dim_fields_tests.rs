@@ -117,6 +117,19 @@ fn tab_locks_the_focused_live_value_and_moves_on_shift_tab_back() {
 }
 
 #[test]
+fn a_slot_takes_its_length_then_its_width_and_a_tab_does_not_make_up_a_width() {
+    let b = A + DVec2::new(6., -8.);
+    assert!(near(end(Tool::Slot, &[A], b, |n| (n == Name::Length).then_some(25.)), A + DVec2::new(15., -20.)));
+    let side = b + DVec2::new(-8., -6.);
+    assert_eq!(live(Tool::Slot, &[A, b], side), [20.]);
+    let to = end(Tool::Slot, &[A, b], side, |_| Some(0.4));
+    assert!(near(to, A + DVec2::new(-0.16, -0.12)), "{to}");
+    let mut d = fields(Tool::Slot, b);
+    type_in(&mut d, "\t\t");
+    assert_eq!((d.held(Name::Length), d.held(Name::Width), d.focus), (Some(10.), None, 0));
+}
+
+#[test]
 fn a_polygon_takes_a_typed_radius_and_only_a_whole_count_of_sides() {
     let c = A + DVec2::new(-6., 8.);
     assert!(near(end(Tool::Polygon, &[A], c, |n| (n == Name::Radius).then_some(25.)), A + DVec2::new(-15., 20.)));

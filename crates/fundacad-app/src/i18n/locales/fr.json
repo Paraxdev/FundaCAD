@@ -3324,7 +3324,7 @@
   "sketch.hint.rotate": "Sélectionnez des éléments, cliquez sur un centre, saisissez un angle · Esc",
   "sketch.hint.scale": "Sélectionnez des éléments, cliquez sur un point de base, saisissez un facteur · Esc",
   "sketch.hint.select": "Ligne (L) · Rectangle (R) · Cercle (C) · Arc (A) · Ajuster (T)",
-  "sketch.hint.slot": "Cliquez sur les deux centres d'arc, puis sur la largeur · Esc",
+  "sketch.hint.slot": "Cliquez sur les deux centres d'arc, puis sur la largeur · longueur Tab largeur · Entrée · Esc",
   "sketch.hint.spline": "Cliquez sur des points de passage · Entrée pour terminer · Esc",
   "sketch.hint.symmetric": "Cliquez sur deux extrémités, puis sur l'axe · Esc",
   "sketch.hint.tangent": "Cliquez sur deux courbes · Esc",

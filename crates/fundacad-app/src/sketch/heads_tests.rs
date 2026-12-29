@@ -212,6 +212,34 @@ fn a_polygon_shows_its_radius_and_its_sides_without_a_unit() {
 }
 
 #[test]
+fn a_slot_is_typed_in_one_go_or_its_width_after_the_second_center() {
+    let (from, to) = (DVec2::new(12.5, -3.75), DVec2::new(20.5, 2.25));
+    let slot = |e: &super::Editor| {
+        let s = e.entities[0].clone();
+        assert_eq!((e.entities.len(), &s["type"]), (1, &"slot".into()));
+        ["x1", "y1", "x2", "y2", "width"].map(|k| s[k].as_f64().unwrap())
+    };
+    let mut e = drawing(Tool::Slot, from, to);
+    dims(&mut e, "50\t");
+    let rows = vec![size("Length", None, "mm", "50", false, true), size("Width", None, "mm", "|", true, false)];
+    assert_eq!(heads(&e, Unit::Mm, '.'), sizes("slot", to, rows, None));
+    assert_eq!(e.preview().unwrap()["type"], "line");
+    dims(&mut e, "0.4");
+    let p = e.preview().unwrap();
+    assert_eq!((&p["type"], &p["width"]), (&"slot".into(), &0.4.into()));
+    dims(&mut e, "\n");
+    assert_eq!(slot(&e), [12.5, -3.75, 52.5, 26.25, 0.4]);
+
+    let mut e = drawing(Tool::Slot, from, to);
+    dims(&mut e, "50\n");
+    e.hover(DVec2::new(12.5, 30.), 10.);
+    let row = |text| vec![size("Width", None, "mm", text, true, false)];
+    assert_eq!(heads(&e, Unit::Mm, '.'), sizes("slot-width", DVec2::new(12.5, 30.), row("54|"), None));
+    dims(&mut e, "8\n");
+    assert_eq!(slot(&e), [12.5, -3.75, 52.5, 26.25, 8.]);
+}
+
+#[test]
 fn arc_and_select_show_no_size_rows() {
     let e = drawing(Tool::Arc, DVec2::new(12.5, -3.5), DVec2::new(32.5, 11.5));
     assert_eq!(e.clicks.len(), 1);

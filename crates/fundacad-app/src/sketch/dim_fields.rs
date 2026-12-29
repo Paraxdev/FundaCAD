@@ -60,6 +60,8 @@ pub fn names(tool: Tool, pts: &[DVec2]) -> &'static [Name] {
         (Tool::Circle, _) => &[Name::Diameter],
         (Tool::Arc, 2) => &[Name::Radius],
         (Tool::Polygon, _) => &[Name::Radius, Name::Sides],
+        (Tool::Slot, 1) => &[Name::Length, Name::Width],
+        (Tool::Slot, _) => &[Name::Width],
         _ => &[],
     }
 }
@@ -73,7 +75,7 @@ pub fn radius_floor(tool: Tool, pts: &[DVec2]) -> f64 {
 }
 
 /// What the cursor alone makes of each field, mm or degrees in the order of `names`. The cursor says nothing about a
-/// polygon's sides, the editor fills those in.
+/// polygon's sides, the editor fills those in, nor about a slot's width before both centers are placed, that one is NaN.
 pub fn live(tool: Tool, pts: &[DVec2], cursor: DVec2) -> Vec<f64> {
     let Some(&a) = pts.first() else { return Vec::new() };
     let d = cursor - a;
@@ -82,6 +84,8 @@ pub fn live(tool: Tool, pts: &[DVec2], cursor: DVec2) -> Vec<f64> {
         (Tool::Rectangle, _) => vec![d.x.abs(), d.y.abs()],
         (Tool::Circle, _) => vec![2. * d.length()],
         (Tool::Polygon, _) => vec![d.length(), 0.],
+        (Tool::Slot, [a, b]) => vec![2. * super::draw::slot_half(*a, *b, cursor)],
+        (Tool::Slot, _) => vec![d.length(), f64::NAN],
         // A cursor in line with both ends draws no arc, the half chord stands in.
         (Tool::Arc, [a, b]) => vec![super::draw::circle3(*a, *b, cursor).map_or(a.distance(*b) / 2., |(_, r)| r)],
         _ => Vec::new(),
@@ -120,6 +124,14 @@ pub fn end(tool: Tool, pts: &[DVec2], cursor: DVec2, held: impl Fn(Name) -> Opti
         }
         Tool::Circle => held(Name::Diameter).map_or(cursor, |dia| a + dir * dia / 2.),
         Tool::Polygon => held(Name::Radius).map_or(cursor, |r| a + dir * r),
+        Tool::Slot => match (pts, held(Name::Length), held(Name::Width)) {
+            (&[_], Some(len), _) => a + dir * len,
+            (&[a, b], _, Some(w)) => {
+                let side = (b - a).normalize_or(DVec2::X).perp();
+                a + side * w / 2. * if d.dot(side) < 0. { -1. } else { 1. }
+            }
+            _ => cursor,
+        },
         Tool::Arc => match (pts, held(Name::Radius)) {
             ([a, b], Some(r)) => arc_through(*a, *b, cursor, r),
             _ => cursor,
@@ -242,7 +254,7 @@ impl DimFields {
                 return Step::Commit;
             }
             "tab" => {
-                f.locked = true;
+                f.locked |= f.text.is_some() || !f.live.is_nan();
                 self.problem = Self::read(f, length_unit, floor).err();
                 self.focus = (self.focus + if back { n - 1 } else { 1 }) % n;
                 return Step::Kept;

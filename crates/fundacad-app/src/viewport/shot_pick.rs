@@ -1,7 +1,8 @@
 //! The shot run's `select:` and `light:` steps, which pick by scene index with no pointer: `b<body>`, `f<body>.<face>`
 //! and `e<body>.<edge>`, `k<sketch id>` for a finished sketch, comma separated, `s<shape id>` for a sketch shape while
 //! sketching, `p<shape id>:<pole>` for a control point of a selected one, or `t<x>:<y>:<text>` to place text while
-//! Text is armed. `o<step id>` opens a joint or a mechanism as a double click on it in History does.
+//! Text is armed, `@<x>:<y>` for a point given to a sketch tool. `o<step id>` opens a joint or a mechanism as a double
+//! click on it in History does.
 
 use gpui::{App, Context, Entity, WeakEntity};
 
@@ -129,6 +130,19 @@ impl Viewport {
                 let target = if kind == "f" { Target::Face { body, point } } else { Target::Edge { body, point } };
                 self.project_request(target, cx);
             }
+            return;
+        }
+        // While sketching, `select:@<x>:<y>` gives the armed tool a click at sketch point x, y, `light:` a cursor there.
+        if let Some((x, y)) = spec.strip_prefix('@').and_then(|r| r.split_once(':')) {
+            let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse()) else { return };
+            let (p, ppm) = (glam::DVec2::new(x, y), self.px_per_mm());
+            self.sketch_do(cx, |e| match light {
+                true => {
+                    e.hover(p, ppm);
+                    None
+                }
+                false => e.click_with(p, ppm, false),
+            });
             return;
         }
         let lit_model = light && self.projecting();

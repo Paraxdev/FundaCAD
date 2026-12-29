@@ -3324,7 +3324,7 @@
   "sketch.hint.rotate": "Seleccione entidades, haga clic en un centro, escriba un ángulo · Esc",
   "sketch.hint.scale": "Seleccione entidades, haga clic en un punto base, escriba un factor · Esc",
   "sketch.hint.select": "Línea (L) · Rectángulo (R) · Círculo (C) · Arco (A) · Recortar (T)",
-  "sketch.hint.slot": "Haga clic en los dos centros de arco y luego en la anchura · Esc",
+  "sketch.hint.slot": "Haga clic en los dos centros de arco y luego en la anchura · longitud Tab anchura · Intro · Esc",
   "sketch.hint.spline": "Haga clic en puntos de paso · Intro para terminar · Esc",
   "sketch.hint.symmetric": "Haga clic en dos extremos y luego en el eje · Esc",
   "sketch.hint.tangent": "Haga clic en dos curvas · Esc",

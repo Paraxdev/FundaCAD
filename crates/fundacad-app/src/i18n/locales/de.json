@@ -3324,7 +3324,7 @@
   "sketch.hint.rotate": "Elemente auswählen, einen Mittelpunkt anklicken, einen Winkel eingeben · Esc",
   "sketch.hint.scale": "Elemente auswählen, einen Basispunkt anklicken, einen Faktor eingeben · Esc",
   "sketch.hint.select": "Linie (L) · Rechteck (R) · Kreis (C) · Bogen (A) · Stutzen (T)",
-  "sketch.hint.slot": "Die beiden Bogenmittelpunkte, dann die Breite anklicken · Esc",
+  "sketch.hint.slot": "Die beiden Bogenmittelpunkte, dann die Breite anklicken · Länge Tab Breite · Enter · Esc",
   "sketch.hint.spline": "Durchgangspunkte anklicken · Enter zum Beenden · Esc",
   "sketch.hint.symmetric": "Zwei Endpunkte, dann die Achse anklicken · Esc",
   "sketch.hint.tangent": "Zwei Kurven anklicken · Esc",

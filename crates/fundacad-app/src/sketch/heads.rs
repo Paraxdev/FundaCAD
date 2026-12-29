@@ -55,6 +55,9 @@ fn sizes(e: &Editor, unit: Unit, mark: char) -> Option<Heads> {
     let row = |(i, f): (usize, &DimField)| {
         let kind = f.name.kind();
         let text = f.text.clone().unwrap_or_else(|| {
+            if f.live.is_nan() {
+                return String::new();
+            }
             let v = if kind == Kind::Length { unit.length(f.live) } else { f.live };
             crate::i18n::show_stored(&(display_round(v) + 0.).to_string(), mark)
         });
@@ -69,7 +72,10 @@ fn sizes(e: &Editor, unit: Unit, mark: char) -> Option<Heads> {
         }
     };
     Some(Heads {
-        id: format!("sketch:size:{}", e.tool.action().unwrap_or("select")),
+        id: match (e.tool, e.clicks.len()) {
+            (super::Tool::Slot, 2) => "sketch:size:slot-width".into(),
+            _ => format!("sketch:size:{}", e.tool.action().unwrap_or("select")),
+        },
         at,
         rows: d.fields.iter().enumerate().map(row).collect(),
         problem: d.problem.clone(),
