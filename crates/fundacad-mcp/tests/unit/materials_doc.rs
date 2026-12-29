@@ -769,6 +769,61 @@ fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
 }
 
 #[test]
+fn a_script_node_is_wired_by_the_names_in_its_script() {
+    const CODE: &str = "shader S(float width = 1, int on = 1 [[ string widget = \"checkBox\" ]], color tint = 1,
+        point at = 0, output color c = 0, output float h = 0, output vector way = 0) { c = tint * width; h = P[0]; }";
+    let made = |node: Value, input: &str, from: &str| {
+        let graph = json!({"nodes": [
+            {"id": "n", "type": "noise"},
+            {"id": "c", "type": "rgb"},
+            {"id": "at", "type": "position"},
+            node,
+            {"id": "m", "type": "principled", "in": {input: from}},
+            {"id": "o", "type": "output", "in": {"surface": "m"}}
+        ], "output": "o"});
+        let got = set(&mut new_document(), &args(json!({"name": "Written", "surfaceGraph": graph})));
+        got.map(|s| s.notes.join(" ")).map_err(|e| e.to_string())
+    };
+    let node = |params: Value, wires: Value| {
+        let mut p = params;
+        p["code"] = json!(CODE);
+        json!({"id": "s", "type": "script", "params": p, "in": wires})
+    };
+    let bare = json!({"id": "s", "type": "script"});
+    assert_eq!(made(bare.clone(), "baseColor", "s").unwrap(), "");
+    assert_eq!(made(bare, "roughness", "s:value").unwrap(), "");
+    let set_all = json!({"width": 2, "on": 0, "tintColor": "#a51321", "unit": 5});
+    let wired = json!({"width": "n", "tint": "c", "at": "at:body"});
+    assert_eq!(made(node(set_all, wired), "baseColor", "s:c").unwrap(), "");
+    made(node(json!({}), json!({})), "roughness", "s:h").unwrap();
+    made(node(json!({}), json!({})), "normal", "s:way").unwrap();
+    let note = made(node(json!({"wide": 2}), json!({})), "baseColor", "s").unwrap();
+    assert!(note.contains("no wide to set") && note.contains("width, on, tintColor"), "{note}");
+    let rounds = |n: i32, wires: Value| {
+        let code = "shader S(int n = 2, output color c = 0) { for (int i = 0; i < n; i++) c += 0.1 * P[0]; }";
+        json!({"id": "s", "type": "script", "params": {"code": code, "n": n}, "in": wires})
+    };
+    assert_eq!(made(rounds(4, json!({})), "baseColor", "s").unwrap(), "");
+    let note = made(rounds(4, json!({"n": "n"})), "baseColor", "s").unwrap();
+    assert!(note.contains("The script of s is not drawn as it is wired, line 1"), "{note}");
+    for (params, wires, from, word) in [
+        (json!({"width": "wide"}), json!({}), "s", "takes width as a number"),
+        (json!({"tintColor": 3.5}), json!({}), "s", "needs tintColor as a color"),
+        (json!({"unit": 0}), json!({}), "s", "takes unit as"),
+        (json!({}), json!({"wide": "n"}), "s", "no input wide"),
+        (json!({}), json!({"on": "n"}), "s", "no input on"),
+        (json!({}), json!({"at": "s"}), "s", "loop"),
+        (json!({}), json!({}), "s:d", "does not give"),
+    ] {
+        let why = made(node(params, wires), "baseColor", from).unwrap_err();
+        assert!(why.contains(word), "{word}: {why}");
+    }
+    let bad = json!({"id": "s", "type": "script", "params": {"code": "shader S(output color c = 0)\n{ c = no; }"}});
+    let why = made(bad, "baseColor", "s").unwrap_err();
+    assert!(why.contains("line 2: no is not declared"), "{why}");
+}
+
+#[test]
 fn a_displacement_goes_into_the_material_alone() {
     let made = |nodes: Value| {
         let mut list = nodes.as_array().unwrap().clone();

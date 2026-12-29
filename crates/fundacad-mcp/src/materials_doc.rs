@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use fundacad_core::material_library as built_in;
+use fundacad_osl::{Given, Kind, Script, STARTER};
 use serde_json::{json, Map, Value};
 
 use crate::materials::{self, Field, FIELDS, KNOWN_KEYS, NODE_TYPES, SURFACE_KINDS};
@@ -242,7 +243,11 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
         ("surfaceGraph", _) => match materials::normalize_graph(v) {
             Some(g) => match graph_fault(&g) {
                 Some(why) => err(format!("`surfaceGraph` is refused: {why}.")),
-                None => Ok(dropped_nodes(v, &g)),
+                None => {
+                    let notes: Vec<String> =
+                        dropped_nodes(v, &g).into_iter().chain(unused_params(&g)).chain(undrawn_scripts(&g)).collect();
+                    Ok((!notes.is_empty()).then(|| notes.join(" ")))
+                }
             },
             None => err(format!(
                 "`surfaceGraph` needs `nodes` and an `output` naming one of them. Node types: {}.",
@@ -296,6 +301,111 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
     })
 }
 
+fn script_of(node: &Value) -> Result<Script, fundacad_osl::Error> {
+    Script::read(node["params"]["code"].as_str().unwrap_or(STARTER))
+}
+
+fn script_gives(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Color => "color",
+        Kind::Point | Kind::Vector => "vector",
+        Kind::Float | Kind::Int | Kind::Bool => "number",
+    }
+}
+
+/// The inputs of a script by the names the app gives them, each with what it takes.
+fn script_inputs(s: &Script) -> impl Iterator<Item = (String, Kind)> + '_ {
+    s.keys(&["code", "unit"], &["Color"]).into_iter().zip(s.inputs.iter().map(|i| i.kind))
+}
+
+/// Why a Script node cannot be drawn as it is written.
+fn script_fault(id: &str, node: &Value) -> Option<String> {
+    let params = &node["params"];
+    if params.get("code").is_some_and(|c| !c.is_string()) {
+        return Some(format!("{id} needs code, the text of a script"));
+    }
+    if params.get("unit").is_some_and(|u| !u.as_f64().is_some_and(|u| (0.1..=1000.0).contains(&u))) {
+        return Some(format!("{id} takes unit as a number of mm from 0.1 to 1000"));
+    }
+    let s = match script_of(node) {
+        Ok(s) => s,
+        Err(e) => return Some(format!("the script of {id} does not read, {e}")),
+    };
+    let inputs: Vec<_> = script_inputs(&s).collect();
+    inputs.iter().find_map(|(k, kind)| {
+        let key = param_name(k, *kind)?;
+        let v = params.get(&key)?;
+        match kind {
+            Kind::Color if materials::as_hex(v).is_none() => {
+                Some(format!("{id} needs {key} as a color like \"#a51321\""))
+            }
+            Kind::Float | Kind::Int | Kind::Bool if !v.is_number() => {
+                Some(format!("{id} takes {key} as a number, 1 or 0 for a check box"))
+            }
+            _ => None,
+        }
+    })
+}
+
+/// The params of Script nodes their scripts have no input for, which may be left from an earlier script.
+fn unused_params(graph: &Value) -> Option<String> {
+    let nodes = graph["nodes"].as_array().into_iter().flatten().filter(|n| n["type"] == "script");
+    let said = nodes.filter_map(|n| {
+        let s = script_of(n).ok()?;
+        let takes: Vec<String> = script_inputs(&s).filter_map(|(k, kind)| param_name(&k, kind)).collect();
+        let params = n["params"].as_object()?;
+        let left = params.keys().filter(|k| !["code", "unit"].contains(&k.as_str()) && !takes.contains(k));
+        let left: Vec<&str> = left.map(String::as_str).collect();
+        let id = n["id"].as_str().unwrap_or_default();
+        (!left.is_empty())
+            .then(|| format!("The script of {id} has no {} to set, it has: {}.", left.join(", "), takes.join(", ")))
+    });
+    let said: Vec<String> = said.collect();
+    (!said.is_empty()).then(|| said.join(" "))
+}
+
+/// The Script nodes that read but are not drawn with what goes into them, as a loop that runs for a varying number.
+fn undrawn_scripts(graph: &Value) -> Option<String> {
+    let nodes = graph["nodes"].as_array().into_iter().flatten().filter(|n| n["type"] == "script");
+    let said = nodes.filter_map(|n| {
+        let s = script_of(n).ok()?;
+        let given: Vec<Given> = script_inputs(&s).map(|(k, kind)| given(n, &k, kind)).collect();
+        let of = |name: &str| s.inputs.iter().position(|i| i.name == name).map_or(Given::Default, |i| given[i]);
+        let e = s.flat(&of).err()?;
+        Some(format!("The script of {} is not drawn as it is wired, {e}.", n["id"].as_str().unwrap_or_default()))
+    });
+    let said: Vec<String> = said.collect();
+    (!said.is_empty()).then(|| said.join(" "))
+}
+
+fn given(node: &Value, key: &str, kind: Kind) -> Given {
+    if node["in"].get(key).is_some() {
+        return Given::Wired;
+    }
+    let held = param_name(key, kind).and_then(|p| node["params"].get(&p));
+    match held.and_then(Value::as_f64) {
+        Some(v) if matches!(kind, Kind::Int | Kind::Bool) => Given::Known([v.round() as f32; 3]),
+        Some(v) if kind == Kind::Float => Given::Known([v as f32; 3]),
+        _ => Given::Default,
+    }
+}
+
+/// The param an unwired input is set by, None for one only a wire sets.
+fn param_name(key: &str, kind: Kind) -> Option<String> {
+    match kind {
+        Kind::Color => Some(format!("{key}Color")),
+        Kind::Point | Kind::Vector => None,
+        Kind::Float | Kind::Int | Kind::Bool => Some(key.into()),
+    }
+}
+
+/// What the input `port` of a Script node takes, None for a check box, which no wire goes into.
+fn script_takes(node: &Value, port: &str) -> Option<&'static str> {
+    let s = script_of(node).ok()?;
+    let kind = script_inputs(&s).find(|(k, _)| k == port)?.1;
+    (kind != Kind::Bool).then(|| script_gives(kind))
+}
+
 /// What the output a wire names gives, `output` None for the first. None when the node has no such output.
 fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
     let kind = node["type"].as_str().unwrap_or_default();
@@ -306,6 +416,11 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
             Some("normal") if node["params"]["use"] == "asNormal" => Some("vector"),
             Some(_) => None,
         };
+    }
+    if kind == "script" {
+        let s = script_of(node).ok()?;
+        let of = output.map_or(s.outputs.first(), |name| s.outputs.iter().find(|o| o.name == name));
+        return of.map(|o| script_gives(o.kind));
     }
     let named = |first: &str, outputs: &[&str]| output.is_none_or(|o| o == first || outputs.contains(&o));
     match kind {
@@ -580,8 +695,12 @@ fn graph_fault(graph: &Value) -> Option<String> {
         if let Some(why) = choice_fault(&id, kind, params) {
             return Some(why);
         }
+        if let Some(why) = (kind == "script").then(|| script_fault(&id, n)).flatten() {
+            return Some(why);
+        }
         for (port, src) in n["in"].as_object().into_iter().flatten() {
-            let Some(wants) = port_takes(kind, port) else {
+            let wants = if kind == "script" { script_takes(n, port) } else { port_takes(kind, port) };
+            let Some(wants) = wants else {
                 return Some(format!("a {kind} node has no input {port}"));
             };
             let Some((source, output)) = src.as_str().and_then(|s| wire(&by_id, s)) else {
