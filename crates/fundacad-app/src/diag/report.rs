@@ -4,6 +4,8 @@
 #[path = "report_tests.rs"]
 mod tests;
 
+use std::sync::OnceLock;
+
 pub const REPO_URL: &str = "https://github.com/Paraxdev/fundacad";
 /// GitHub refuses an issue body over 65,536 characters, and the body also holds the form's other boxes.
 pub const REPORT_CAP: usize = 55_000;
@@ -66,9 +68,19 @@ pub fn redact_home(text: &str, home: &str) -> String {
 
 /// Everything a report shows passes here: the user's home folder and any user name in a path.
 pub fn redact(text: &str) -> String {
-    let home = dirs::home_dir().map(|h| h.display().to_string()).unwrap_or_default();
+    static HOME: OnceLock<String> = OnceLock::new();
+    let home = HOME.get_or_init(|| dirs::home_dir().map(|h| h.display().to_string()).unwrap_or_default());
     let escaped = home.replace('\\', r"\\");
-    redact_user_paths(&redact_home(&redact_home(text, &escaped), &home))
+    redact_user_paths(&redact_home(&redact_home(text, &escaped), home))
+}
+
+/// `text` within `max` bytes, with a mark where the rest was.
+pub fn cut(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_owned();
+    }
+    let end = (0..=max).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
+    format!("{}\n\u{2026} (cut)", &text[..end])
 }
 
 #[derive(Clone, Debug, Default)]

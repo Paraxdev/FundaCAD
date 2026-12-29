@@ -16,6 +16,8 @@ pub struct Notice {
     /// Errors since the notice last went away, this one included.
     pub count: u32,
     pub action: Option<ToastAction>,
+    /// The console's entry of it.
+    pub entry: Option<u64>,
     /// Changes on every error, so the timer of an earlier one lets it be.
     pub seq: u64,
     /// No timer runs, so it has a button to close it.
@@ -33,10 +35,10 @@ pub struct Slot {
 }
 
 impl Slot {
-    pub fn show(&mut self, message: SharedString, action: Option<ToastAction>) -> u64 {
+    pub fn show(&mut self, message: SharedString, action: Option<ToastAction>, entry: Option<u64>) -> u64 {
         self.seq += 1;
         let (count, first) = self.current.as_ref().map_or((1, self.seq), |n| (n.count + 1, n.first));
-        self.current = Some(Notice { message, count, action, seq: self.seq, stays: false, first });
+        self.current = Some(Notice { message, count, action, entry, seq: self.seq, stays: false, first });
         self.seq
     }
 
@@ -58,9 +60,10 @@ impl super::Overlay {
         &mut self,
         message: SharedString,
         action: Option<ToastAction>,
+        entry: Option<u64>,
         cx: &mut gpui::Context<Self>,
     ) {
-        let seq = self.notice.show(message, action);
+        let seq = self.notice.show(message, action, entry);
         self.time_notice(seq, cx);
         cx.notify();
     }
@@ -93,6 +96,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
     let Some(overlay) = super::handle(cx) else { return slot };
     let Some(n) = overlay.read(cx).notice.current.clone() else { return slot };
     let (hover, click, act) = (overlay.downgrade(), overlay.downgrade(), overlay.downgrade());
+    let entry = n.entry;
     let chip = div()
         .id("error-notice")
         .debug_selector(|| "error-notice".into())
@@ -139,11 +143,17 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
                 o.notice.dismiss();
                 cx.notify();
             });
-            window.defer(cx, |_, cx| crate::diag::open_console(cx));
+            window.defer(cx, move |_, cx| crate::diag::console::open(entry, cx));
         });
-    let action = n.action.clone().map(|a| {
+    let show = || ToastAction {
+        label: crate::i18n::t("console.show").into(),
+        icon: "code",
+        run: std::rc::Rc::new(move |_, cx| crate::diag::console::open(entry, cx)),
+    };
+    let action = n.action.clone().or_else(|| entry.is_some().then(show)).map(|a| {
         div()
             .id("error-notice-action")
+            .debug_selector(|| "error-notice-action".into())
             .flex_none()
             .px(px(S_2))
             .h(px(compact::press(26.)))

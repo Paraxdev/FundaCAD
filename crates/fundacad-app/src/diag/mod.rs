@@ -1,7 +1,9 @@
 //! Diagnostics, FundaCAD 1's BugReportDialog.vue, ConsolePanel.vue and updates.ts: the log file and its console, the
 //! crash report a panic leaves, the problem report that opens a filled GitHub issue, and the update check.
 
+pub mod console;
 pub mod crash;
+pub mod entries;
 #[cfg(any(windows, test))]
 pub mod file_types;
 pub mod logfile;
@@ -21,9 +23,9 @@ use crate::commands::{register, Group, Run};
 use crate::i18n::{self, Label};
 use crate::overlay::{self, Toast};
 use crate::shell::modal::{action, button, modal_wide, note};
-use crate::theme::{ActiveTheme as _, Theme, FS_BODY, FS_MICRO, FS_SMALL, MONO_FONT, R_MD, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, MONO_FONT, R_MD, S_2};
 use crate::ui::controls::CHECK_R;
-use crate::ui::{icon_button, solid_card, text};
+use crate::ui::text;
 
 /// FundaCAD 1's LOG_TAIL.
 const LOG_TAIL: u64 = 16 << 10;
@@ -50,11 +52,9 @@ struct Form {
 
 pub struct Diag {
     form: Option<Form>,
-    console: bool,
+    console: console::Console,
     crash: Option<String>,
     focus: FocusHandle,
-    console_scroll: ScrollHandle,
-    _poll: Option<Task<()>>,
 }
 
 struct Handle(Entity<Diag>);
@@ -65,11 +65,9 @@ pub fn init(cx: &mut App) {
     let crash = logfile::log_dir().and_then(|d| crash::take_pending(&d));
     let diag = cx.new(|cx| Diag {
         form: None,
-        console: false,
+        console: console::Console::default(),
         crash: crash.clone(),
         focus: cx.focus_handle(),
-        console_scroll: ScrollHandle::new(),
-        _poll: None,
     });
     cx.set_global(Handle(diag.clone()));
     let d = diag.clone();
@@ -134,26 +132,10 @@ pub fn init(cx: &mut App) {
     }
 }
 
-/// Opens the console, leaving it open when it is.
-pub fn open_console(cx: &mut App) {
-    if let Some(d) = view(cx) {
-        d.update(cx, |d, cx| {
-            if !d.console {
-                d.toggle_console(cx);
-            }
-        });
-    }
-}
-
 // Only Windows measures real letters in a test, the stand-in ones elsewhere are too wide.
 #[cfg(all(test, windows))]
 #[path = "report_layout_tests.rs"]
 mod report_layout_tests;
-
-#[cfg(test)]
-pub fn console_open(cx: &App) -> bool {
-    view(cx).is_some_and(|d| d.read(cx).console)
-}
 
 /// Drawn by the shell over everything but the toasts.
 pub fn view(cx: &App) -> Option<Entity<Diag>> {
@@ -179,47 +161,10 @@ impl Diag {
         cx.notify();
     }
 
-    fn toggle_console(&mut self, cx: &mut Context<Self>) {
-        self.console = !self.console;
-        self._poll = self.console.then(|| {
-            cx.spawn(async move |this, cx| {
-                let mut seen = usize::MAX;
-                loop {
-                    let now = logfile::written();
-                    if now != seen {
-                        seen = now;
-                        if this
-                            .update(cx, |d, cx| {
-                                d.console_scroll.scroll_to_bottom();
-                                cx.notify();
-                            })
-                            .is_err()
-                        {
-                            return;
-                        }
-                    }
-                    cx.background_executor().timer(Duration::from_millis(400)).await;
-                }
-            })
-        });
-        cx.notify();
-    }
-
     fn input(&self, cx: &App) -> Option<report::Input> {
         let f = self.form.as_ref()?;
         let description = f.input.read(cx).value().to_string();
-        let crash = self.crash.as_ref().filter(|_| f.include_crash).map(|c| {
-            let c = report::redact(c);
-            if c.len() <= CRASH_CAP {
-                c
-            } else {
-                let mut end = CRASH_CAP;
-                while !c.is_char_boundary(end) {
-                    end -= 1;
-                }
-                format!("{}\n\u{2026} (cut)", &c[..end])
-            }
-        });
+        let crash = self.crash.as_ref().filter(|_| f.include_crash).map(|c| report::cut(&report::redact(c), CRASH_CAP));
         let log = if f.include_log {
             Some(f.log.clone().unwrap_or_else(|| "No log file for this run.".into()))
         } else {
@@ -341,67 +286,13 @@ impl Diag {
             }),
         )
     }
-
-    fn console_view(&self, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
-        if !self.console {
-            return None;
-        }
-        let lines = logfile::lines().into_iter().map(|l| {
-            let color = match l.level {
-                log::Level::Error => t.error,
-                log::Level::Warn => t.warn,
-                _ => t.text_dim,
-            };
-            div().text_color(color).child(report::redact(&l.text))
-        });
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(px(S_2))
-            .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).flex_1().child(i18n::t("console.title")))
-            .child(action(t, "console-folder", "open", i18n::t("diag.openLogFolder"), false, true).on_click(
-                |_, _, cx| {
-                    if let Some(dir) = logfile::log_dir() {
-                        cx.reveal_path(&logfile::generation(&dir, 0));
-                    }
-                },
-            ))
-            .child(
-                icon_button(t, "console-close", "close", 24., 14., t.text_dim)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_console(cx))),
-            );
-        Some(
-            div().absolute().left(px(S_3)).right(px(S_3)).bottom(px(S_3)).flex().justify_center().child(
-                solid_card(t)
-                    .w(px(760.))
-                    .max_w_full()
-                    .h(px(300.))
-                    .p(px(S_3))
-                    .gap(px(S_1))
-                    .bg(t.float_bg_solid)
-                    .occlude()
-                    .child(header)
-                    .child(
-                        div()
-                            .id("console-lines")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.console_scroll)
-                            .font_family(MONO_FONT)
-                            .text_size(px(FS_MICRO))
-                            .children(lines),
-                    ),
-            ),
-        )
-    }
 }
 
 impl Render for Diag {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
         let t = &t;
-        if !self.console && self.form.is_none() {
+        if !self.console.open && self.form.is_none() {
             return div();
         }
         div().absolute().inset_0().children(self.console_view(t, cx)).children(self.report_view(t, cx))

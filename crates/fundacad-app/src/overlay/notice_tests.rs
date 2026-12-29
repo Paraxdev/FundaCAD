@@ -12,21 +12,21 @@ use crate::theme::ActiveTheme as _;
 #[test]
 fn a_burst_of_errors_is_one_notice_counting_them() {
     let mut s = Slot::default();
-    let first = s.show("a".into(), None);
-    let second = s.show("b".into(), None);
+    let first = s.show("a".into(), None, None);
+    let second = s.show("b".into(), None, None);
     let n = s.current.as_ref().unwrap();
     assert_eq!((n.message.as_ref(), n.count, n.first), ("b", 2, first));
     assert!(!s.expire(first), "the earlier error's timer lets the newer one be");
     assert!(s.expire(second));
     assert!(s.current.is_none());
-    s.show("c".into(), None);
+    s.show("c".into(), None, None);
     assert_eq!(s.current.as_ref().unwrap().count, 1, "the count starts again once the notice went away");
 }
 
 #[test]
 fn a_notice_under_the_pointer_stays() {
     let mut s = Slot::default();
-    let seq = s.show("a".into(), None);
+    let seq = s.show("a".into(), None, None);
     s.held = true;
     assert!(!s.expire(seq));
     s.held = false;
@@ -108,7 +108,7 @@ fn a_notice_without_a_timer_has_a_button_that_only_closes_it() {
         cx.run_until_parked();
         cx.update(|window, cx| {
             window.refresh();
-            (notice(cx).is_some(), crate::diag::console_open(cx))
+            (notice(cx).is_some(), crate::diag::console::is_open(cx))
         })
     };
 

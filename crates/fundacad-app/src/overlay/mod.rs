@@ -59,8 +59,8 @@ pub struct Overlay {
     /// Asked while a held question was open, each shown once the one before it is answered.
     waiting: VecDeque<confirm::Confirm>,
     toasts: toast::Stack,
-    /// The newest message, without its button, for Show Last Message.
-    last: Option<Toast>,
+    /// The newest message, without its button, and its console entry, for Show Last Message.
+    last: Option<(Toast, Option<u64>)>,
     notice: notice::Slot,
     focus: FocusHandle,
     /// Where the keyboard was before the first overlay opened, given back when the last one closes.
@@ -110,15 +110,16 @@ fn handle(cx: &App) -> Option<Entity<Overlay>> {
 
 /// Shows a toast. Before the shell is up it is only logged.
 pub fn toast(cx: &mut App, toast: Toast) {
-    if toast.kind == toast::Kind::Error {
-        log::error!("toast: {}", toast.message);
-    } else {
-        log::info!("toast: {}", toast.message);
-    }
+    let level = match toast.kind {
+        toast::Kind::Error => log::Level::Error,
+        toast::Kind::Warning => log::Level::Warn,
+        toast::Kind::Info => log::Level::Info,
+    };
+    let entry = crate::diag::entries::notice(level, &toast.message);
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| {
-        o.last = Some(Toast { action: None, ..toast.clone() });
-        o.push_toast(toast, cx)
+        o.last = Some((Toast { action: None, ..toast.clone() }, entry));
+        o.push_toast(toast, entry, cx)
     });
 }
 
@@ -126,8 +127,8 @@ pub fn toast(cx: &mut App, toast: Toast) {
 fn show_last(cx: &mut App) {
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| {
-        let last = o.last.clone().unwrap_or_else(|| Toast::info(crate::i18n::t("toast.noMessages")));
-        o.push_toast(last, cx)
+        let (last, entry) = o.last.clone().unwrap_or_else(|| (Toast::info(crate::i18n::t("toast.noMessages")), None));
+        o.push_toast(last, entry, cx)
     });
 }
 
@@ -339,9 +340,10 @@ impl Overlay {
         cx.notify();
     }
 
-    fn push_toast(&mut self, toast: Toast, cx: &mut Context<Self>) {
+    /// `entry` is the console's, which an error leads to.
+    fn push_toast(&mut self, toast: Toast, entry: Option<u64>, cx: &mut Context<Self>) {
         if toast.kind == toast::Kind::Error {
-            self.show_notice(toast.message, toast.action, cx);
+            self.show_notice(toast.message, toast.action, entry, cx);
             return;
         }
         let hold = toast.hold();
