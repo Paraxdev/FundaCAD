@@ -438,9 +438,16 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
   }
   let paint = painted(in.face, in.selected);
   if (u.light.y > 0.5) {
-    // overlays.ts makeZebraMaterial: bands of the reflected view ray's height.
+    // overlays.ts makeZebraMaterial: bands of the reflected view ray along an axis, `Stripes::uniform` in light.y.
     let r = reflect(-view_dir, n);
-    let band = step(0.5, fract(r.z * 7.0));
+    let direction = floor(u.light.y / 10.0);
+    let width = u.light.y - 10.0 * direction;
+    var axis = vec3<f32>(0.0, 0.0, 1.0);
+    if (direction > 0.5) {
+      let right = normalize(cross(u.view_up.xyz, view_dir));
+      axis = select(right, normalize(axis + right), direction > 1.5);
+    }
+    let band = step(0.5, fract(dot(r, axis) * 21.0 / width));
     let zebra = mix(vec3<f32>(0.06), vec3<f32>(0.93), band);
     return vec4<f32>(encode(mix(pow(zebra, vec3<f32>(2.2)), paint.rgb, paint.a)), alpha);
   }

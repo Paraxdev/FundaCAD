@@ -4618,6 +4618,7 @@
   "viewControls.zebra.direction": "Dirección de las franjas",
   "viewControls.zebra.horizontal": "Horizontal",
   "viewControls.zebra.vertical": "Vertical",
+  "viewControls.zebra.diagonal": "Diagonal",
   "viewControls.zebra.width": "Ancho de las franjas",
   "viewMode.blocked.again": "Haga clic de nuevo para usar el trazado de trayectorias de todos modos hasta que FundaCAD se reinicie.",
   "viewMode.blocked.auto": "Este equipo se ha detectado como de baja potencia, así que desactivar el modo de rendimiento puede no levantar el bloqueo.",

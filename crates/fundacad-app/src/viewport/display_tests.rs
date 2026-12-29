@@ -55,12 +55,14 @@ fn display_round_trips_through_the_settings_store() {
     d.projection = Projection::Auto;
     d.sketch.snap = false;
     d.xray = true;
+    d.stripes = Stripes { direction: StripeDirection::Diagonal, width: 5 };
     d.save();
     let back = Display::load();
     assert_eq!(back.view_mode, ViewMode::Matcap);
     assert_eq!(back.matcap, Matcap::Wax);
     assert_eq!(back.projection, Projection::Auto);
     assert!(!back.sketch.snap);
+    assert_eq!(back.stripes, d.stripes);
     assert!(!back.xray, "X-ray lasts only for the run");
 }
 

@@ -85,7 +85,7 @@ impl Viewport {
         let cam = camera(self.scene.aabb()?)?;
         // Home cards and versions show the model, not the analysis on screen when it was saved.
         let mut look =
-            super::look::Look { zebra: false, body_colors: false, ..super::look::Look::of(&self.win.display) };
+            super::look::Look { zebra: None, body_colors: false, ..super::look::Look::of(&self.win.display) };
         let background = self.win.background;
         self.renderer()?;
         let renderer = self.win.renderer.as_mut()?;

@@ -4618,6 +4618,7 @@
   "viewControls.zebra.direction": "Streifenrichtung",
   "viewControls.zebra.horizontal": "Horizontal",
   "viewControls.zebra.vertical": "Vertikal",
+  "viewControls.zebra.diagonal": "Diagonal",
   "viewControls.zebra.width": "Streifenbreite",
   "viewMode.blocked.again": "Klicken Sie erneut, um bis zum Neustart von FundaCAD trotzdem die Pfadverfolgung zu nutzen.",
   "viewMode.blocked.auto": "Dieser Computer wurde als leistungsschwach erkannt, daher hebt das Ausschalten des Leistungsmodus die Sperre womöglich nicht auf.",

@@ -14,11 +14,13 @@ mod tests;
 pub mod units;
 pub(super) mod widgets;
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::render_dock::{slider, slider_frac, slider_value};
 use super::sheets::{Sheet, Sheets};
 use super::Shell;
 use crate::commands::{self, register, Group};
@@ -26,12 +28,14 @@ use crate::i18n::{tr, Label};
 use crate::motion::{self, mix};
 use crate::selection::Filter;
 use crate::theme::{
-    inner_radius, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, MONO_FONT, S_1, S_2, W_SEMIBOLD,
+    inner_radius, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, FS_SMALL, MONO_FONT, S_1, S_2,
+    W_SEMIBOLD,
 };
+use crate::ui::controls::Segmented;
 use crate::ui::tokens::{BORDER, GROUP_PAD};
-use crate::ui::{compact, float_group, icon};
+use crate::ui::{compact, float_group, icon, text};
 use crate::viewport::inspecting::Card;
-use crate::viewport::{Display, Matcap, OverlayKind, Projection, ViewMode, Viewport};
+use crate::viewport::{Display, Matcap, OverlayKind, Projection, StripeDirection, Stripes, ViewMode, Viewport};
 use units::Unit;
 use widgets::{choice, note, popover, rule, section, swatch, toggle, wide};
 
@@ -582,20 +586,51 @@ impl Shell {
         rows.push(rule(t));
         rows.push(section(t, &tr!("viewControls.analysis")));
         let overhang = self.viewport.read(cx).inspecting().card == Some(Card::Overhang);
-        rows.extend(
-            [
-                ("zebra", d.zebra, "zebra"),
-                ("curvature", d.combs, "curvature"),
-                ("overhang", overhang, "draft-analysis"),
-                ("colors", d.body_colors, "component-colors"),
-            ]
-            .map(|(id, on, command)| {
-                toggle(t, id, tr!(&format!("viewControls.analysis.{id}")), on, true)
-                    .on_click(move |_, window, cx| commands::run(command, window, cx))
-                    .into_any_element()
-            }),
-        );
+        let analysis = |id: &'static str, on: bool, command: &'static str| {
+            toggle(t, id, tr!(&format!("viewControls.analysis.{id}")), on, true)
+                .on_click(move |_, window, cx| commands::run(command, window, cx))
+                .into_any_element()
+        };
+        rows.push(analysis("zebra", d.zebra, "zebra"));
+        if d.zebra {
+            rows.push(self.stripe_options(t, d.stripes));
+        }
+        rows.push(analysis("curvature", d.combs, "curvature"));
+        rows.push(analysis("overhang", overhang, "draft-analysis"));
+        rows.push(analysis("colors", d.body_colors, "component-colors"));
         rows
+    }
+
+    fn stripe_options(&self, t: &Theme, stripes: Stripes) -> AnyElement {
+        let vp = self.viewport.clone();
+        let direction = StripeDirection::ALL
+            .iter()
+            .fold(Segmented::new("zebra-direction", stripes.direction.id()), |s, d| s.option(d.id(), d.label()))
+            .full_width()
+            .on_change(move |id, _, cx| {
+                let Some(to) = StripeDirection::ALL.into_iter().find(|d| d.id() == id.as_ref()) else { return };
+                vp.update(cx, |v, cx| edit_display(v, |d| d.stripes.direction = to, cx));
+            });
+        let (min, max) = (f32::from(Stripes::MIN_WIDTH), f32::from(Stripes::MAX_WIDTH));
+        let vp = self.viewport.clone();
+        let set = Rc::new(move |f: f32, cx: &mut App| {
+            let width = slider_value(min, max, 1., f) as u8;
+            vp.update(cx, |v, cx| edit_display(v, |d| d.stripes.width = width, cx));
+        });
+        let words = || text(t, FS_SMALL).text_color(t.text_dim).flex().justify_between();
+        let width = words().child(tr!("viewControls.zebra.width")).child(stripes.width.to_string());
+        let frac = slider_frac(min, max, f32::from(stripes.width));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(S_1))
+            .px(px(S_2))
+            .py(px(S_1))
+            .child(words().child(tr!("viewControls.zebra.direction")))
+            .child(direction)
+            .child(width)
+            .child(slider(t, "zebra-width", frac, Some(set)))
+            .into_any_element()
     }
 }
 

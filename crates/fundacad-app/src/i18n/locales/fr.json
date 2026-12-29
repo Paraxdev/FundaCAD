@@ -4618,6 +4618,7 @@
   "viewControls.zebra.direction": "Direction des bandes",
   "viewControls.zebra.horizontal": "Horizontal",
   "viewControls.zebra.vertical": "Vertical",
+  "viewControls.zebra.diagonal": "Diagonale",
   "viewControls.zebra.width": "Largeur des bandes",
   "viewMode.blocked.again": "Cliquez à nouveau pour utiliser le tracé de chemins malgré tout jusqu'au redémarrage de FundaCAD.",
   "viewMode.blocked.auto": "Cet ordinateur a été détecté comme peu puissant, désactiver le mode performance ne suffira donc peut-être pas à lever ce blocage.",

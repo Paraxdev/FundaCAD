@@ -256,7 +256,7 @@ pub use carry_on::CarryOn;
 pub use choice::EdgeChoice;
 pub use combs::COMB_COLOR;
 pub use context::{CanvasClick, CanvasTarget, SketchMenu};
-pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
+pub use display::{Display, Matcap, OverlayKind, Projection, StripeDirection, Stripes, ViewMode};
 pub use profiles::ProfileExtrude;
 pub use push_drag::FreeChoice;
 pub use radial_drag::RoundSize;

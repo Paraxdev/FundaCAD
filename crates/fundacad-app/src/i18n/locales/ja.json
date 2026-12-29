@@ -4618,6 +4618,7 @@
   "viewControls.zebra.direction": "縞の方向",
   "viewControls.zebra.horizontal": "水平",
   "viewControls.zebra.vertical": "垂直",
+  "viewControls.zebra.diagonal": "斜め",
   "viewControls.zebra.width": "縞の幅",
   "viewMode.blocked.again": "もう一度クリックすると、FundaCAD を再起動するまでパストレースを使えます。",
   "viewMode.blocked.auto": "このコンピューターは低性能と判定されたため、パフォーマンスモードをオフにしても解除されない場合があります。",

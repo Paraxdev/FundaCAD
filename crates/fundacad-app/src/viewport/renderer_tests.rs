@@ -491,7 +491,7 @@ fn only_the_camera_a_move_drag_and_the_overlays_over_the_history_count_as_motion
         ("grid in the scene", Camera::default(), overlay(&|o| o.grid = grid), true, false),
         ("camera with the grid in the scene", turned.clone(), base.clone(), true, true),
         ("clip", Camera::default(), overlay(&|o| o.clip = Some([0.0, 0.0, 1.0, 0.5])), false, false),
-        ("look", Camera::default(), overlay(&|o| o.look.zebra = true), false, false),
+        ("look", Camera::default(), overlay(&|o| o.look.zebra = Some(Default::default())), false, false),
         (
             "lights",
             Camera::default(),

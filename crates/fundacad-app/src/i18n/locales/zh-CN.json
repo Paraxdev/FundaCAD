@@ -4618,6 +4618,7 @@
   "viewControls.zebra.direction": "条纹方向",
   "viewControls.zebra.horizontal": "水平",
   "viewControls.zebra.vertical": "竖直",
+  "viewControls.zebra.diagonal": "对角",
   "viewControls.zebra.width": "条纹宽度",
   "viewMode.blocked.again": "再次点击可强制使用路径追踪，直到 FundaCAD 重新启动。",
   "viewMode.blocked.auto": "此计算机被检测为低性能设备，因此关闭性能模式可能也无法解除。",

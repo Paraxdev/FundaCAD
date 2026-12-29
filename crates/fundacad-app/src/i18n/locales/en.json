@@ -4618,6 +4618,7 @@
   "viewControls.zebra.direction": "Stripe direction",
   "viewControls.zebra.horizontal": "Horizontal",
   "viewControls.zebra.vertical": "Vertical",
+  "viewControls.zebra.diagonal": "Diagonal",
   "viewControls.zebra.width": "Stripe width",
   "viewMode.blocked.again": "Click again to path trace anyway until FundaCAD restarts.",
   "viewMode.blocked.auto": "This computer was detected as low powered, so turning off performance mode may not lift it.",
