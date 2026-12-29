@@ -126,6 +126,7 @@
           { "kind": "edge", "by": "nearest", "body": "body1", "point": [0, -5, 5] },
           { "kind": "edge", "by": "nearest", "body": "body1", "point": [-5, 0, 5] }
         ] },
+        { "id": "f48", "type": "freeform", "origin": [0, 0, 5], "points": [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [5, 5, 8]], "faces": [[3, 2, 1, 0], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]], "creases": [[0, 1]], "symmetry": ["x"], "result": "surface", "operation": "new", "targets": ["body1"] },
         { "id": "f36", "type": "cleanUp", "body": "body1", "tolerance": 0.01 },
         { "id": "f37", "type": "removeBody", "bodies": ["body4"] },
         { "id": "f38", "type": "texture", "kind": "knurl", "faces": { "by": "all" }, "depth": 0.4, "activeWhen": 1 },

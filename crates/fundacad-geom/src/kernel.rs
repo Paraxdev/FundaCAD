@@ -777,6 +777,13 @@ pub fn edge_bspline(poles: &[[f64; 2]], degree: Option<f64>, closed: bool, knots
     )
 }
 
+/// `spans + 3` poles each way, the first direction runs fastest.
+pub fn face_bicubic(poles: &[[f64; 3]], spans: usize) -> KResult<Shape> {
+    let flat: Vec<f64> = poles.iter().flatten().copied().collect();
+    let n = i32::try_from(spans).unwrap_or(0);
+    run("Geom_BSplineSurface", || format!("{} poles, {spans} spans", poles.len()), || ffi::bo_face_bicubic(&flat, n))
+}
+
 /// The point at parameter `t` on an edge's curve, with the curve's parameter range.
 pub fn edge_eval(e: &Shape, t: f64) -> Option<([f64; 3], [f64; 2])> {
     let mut o = [0.0; 5];

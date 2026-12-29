@@ -77,7 +77,7 @@ fn clamp_planar(part: &Shape, face: &Shape, d: f64) -> f64 {
     }
 }
 
-fn solid_from_shell(shell: &Shape) -> Option<Shape> {
+pub(super) fn solid_from_shell(shell: &Shape) -> Option<Shape> {
     let mut make = ffi::b_rep_builder_api::BRepBuilderAPI_MakeSolid_new(ffi::topo_ds::Shell(shell.raw()));
     make.IsDone().then(|| Shape::from_raw_ref(make.pin_mut().Shape()))
 }

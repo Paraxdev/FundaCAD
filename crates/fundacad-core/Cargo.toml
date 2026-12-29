@@ -8,6 +8,7 @@ authors.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+fundacad-freeform = { path = "../fundacad-freeform" }
 serde = { version = "1", features = ["derive"] }
 # preserve_order keeps parameter tables and side maps in file order, float_roundtrip
 # keeps every float bit-exact through a load and save.

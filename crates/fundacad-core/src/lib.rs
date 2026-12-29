@@ -6,6 +6,7 @@ pub mod app_folder;
 pub mod body_ids;
 pub mod face_colors;
 pub mod face_prints;
+pub mod freeform;
 pub mod hole_standards;
 pub mod material_library;
 pub mod migrate;

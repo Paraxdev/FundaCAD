@@ -12,6 +12,7 @@ mod duplicate_ids;
 mod error_detail;
 mod face_owner_after_move;
 mod fill_surface;
+mod freeform;
 mod hidden_targets;
 mod lenient_document;
 mod mirror_targets;

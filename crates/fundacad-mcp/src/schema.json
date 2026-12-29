@@ -606,6 +606,105 @@
    },
    "notes": "Text reads left to right seen from outside the body, upright along +Z (along +Y on a face that looks up or down). A sphere or a free-form face is refused. Text longer than the way round a cylinder is refused, so is an engraving deeper than the radius. Text that runs past the face's edges still builds, with a warning."
   },
+  "freeform": {
+   "summary": "A freeform body: a cage of points and faces, and the body is the smooth surface that cage settles on (Catmull-Clark). For shapes no sketch gives, such as a grip, a mouse or a bottle.",
+   "fields": {
+    "points": "list of [x, y, z] in mm, measured from `origin`",
+    "faces": "list of faces, each a list of point numbers from 0, counterclockwise seen from outside. Four sided faces give the best surface, three and more work. Two neighbors must run their shared edge in opposite directions. At most 4000 faces",
+    "origin": "optional [x, y, z], where the cage sits, default [0, 0, 0]",
+    "creases": "optional list of [point, point] pairs, edges of the cage that stay sharp. The edges of an opening are sharp on their own",
+    "symmetry": "optional list of \"x\", \"y\", \"z\": the directions the app mirrors while a person edits it, about planes through `origin`. The cage you write is always the whole one",
+    "result": "optional \"solid\" or \"surface\". Absent, a closed cage becomes a solid and an open one a surface body",
+    "operation": "new | join | cut | intersect, default new. An open cage can only be new",
+    "targets": "optional list of body ids for join, cut and intersect"
+   },
+   "example": {
+    "id": "ff1",
+    "type": "freeform",
+    "points": [
+     [
+      -10,
+      -10,
+      -10
+     ],
+     [
+      10,
+      -10,
+      -10
+     ],
+     [
+      10,
+      10,
+      -10
+     ],
+     [
+      -10,
+      10,
+      -10
+     ],
+     [
+      -10,
+      -10,
+      10
+     ],
+     [
+      10,
+      -10,
+      10
+     ],
+     [
+      10,
+      10,
+      10
+     ],
+     [
+      -10,
+      10,
+      10
+     ]
+    ],
+    "faces": [
+     [
+      3,
+      2,
+      1,
+      0
+     ],
+     [
+      4,
+      5,
+      6,
+      7
+     ],
+     [
+      0,
+      1,
+      5,
+      4
+     ],
+     [
+      1,
+      2,
+      6,
+      5
+     ],
+     [
+      2,
+      3,
+      7,
+      6
+     ],
+     [
+      3,
+      0,
+      4,
+      7
+     ]
+    ],
+    "operation": "new"
+   },
+   "notes": "The surface lies INSIDE the cage: the cube of the example gives a ball about 17 mm across, not 20. Check the size with `inspect` and scale the points. A closer pair of rings of points makes a tighter bend, a crease makes a sharp edge. To round a long shape evenly, cut it into rings of four sided faces. It is refused when a face names a missing point, when more than two faces share an edge, and when two parts touch in a single point. The built faces lie within 0.01 mm of the smooth surface."
+  },
   "fillSurface": {
    "summary": "Planar Patch creates a separate surface from one closed, planar edge loop. The original body stays unchanged.",
    "fields": {

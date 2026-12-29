@@ -571,7 +571,7 @@ fn unsoundness(s: &Soundness) -> usize {
 }
 
 /// These features can intentionally create, import or copy a surface.
-const KEEPS_SURFACES: [&str; 3] = ["import", "duplicate", "fillSurface"];
+const KEEPS_SURFACES: [&str; 4] = ["import", "duplicate", "fillSurface", "freeform"];
 
 fn is_sound_solid(shape: &Shape) -> bool {
     let s = crate::soundness::of(shape);

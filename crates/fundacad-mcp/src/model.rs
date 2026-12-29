@@ -186,6 +186,7 @@ const PREFIXES: &[(&str, &str)] = &[
     ("loft", "lo"),
     ("sweep", "sw"),
     ("rib", "rib"),
+    ("freeform", "ff"),
     ("datumPlane", "pl"),
     ("move", "mv"),
     ("duplicate", "dup"),

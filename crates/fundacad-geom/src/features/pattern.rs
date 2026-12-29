@@ -469,7 +469,7 @@ impl Place {
     }
 }
 
-const PATTERNABLE: &str = "Only a feature that cuts or joins material can be patterned: a hole, or an extrude, revolve, sweep or loft set to cut or join, or a rib. To repeat a whole body, pattern the body instead.";
+const PATTERNABLE: &str = "Only a feature that cuts or joins material can be patterned: a hole, or an extrude, revolve, sweep, loft or freeform body set to cut or join, or a rib. To repeat a whole body, pattern the body instead.";
 
 /// The cuts and joins `src` recorded, or why it has none to repeat.
 fn recorded(ctx: &Ctx, own: &str, src: &str) -> FResult<Vec<ToolRecord>> {
@@ -485,8 +485,8 @@ fn recorded(ctx: &Ctx, own: &str, src: &str) -> FResult<Vec<ToolRecord>> {
     };
     let step = &ctx.timeline[k];
     let why = match step.kind.as_str() {
-        "hole" | "extrude" | "revolve" | "sweep" | "loft" | "rib" | "press-pull" | "patternRect" | "patternLinear"
-        | "patternCircular" => format!(
+        "hole" | "extrude" | "revolve" | "sweep" | "loft" | "rib" | "freeform" | "press-pull" | "patternRect"
+        | "patternLinear" | "patternCircular" => format!(
             "Pattern: {} has no cut or join to repeat, it made a new body, is switched off, or did not build.",
             step.label
         ),

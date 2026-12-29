@@ -182,6 +182,25 @@ feature_struct!(
 );
 
 feature_struct!(
+    /// The smooth surface a cage of points and faces settles on.
+    Freeform {
+        /// What `points` are measured from. The planes of `symmetry` run through it.
+        #[serde(default, skip_serializing_if = "Option::is_none")] origin: Option<Vec3>,
+        points: Vec<Vec3>,
+        /// Point numbers, counterclockwise seen from outside.
+        faces: Vec<Vec<u32>>,
+        /// Edges that stay sharp, as pairs of point numbers.
+        #[serde(default, skip_serializing_if = "Option::is_none")] creases: Option<Vec<[u32; 2]>>,
+        /// `x`, `y`, `z`: the directions the editor mirrors. The cage itself is always whole.
+        #[serde(default, skip_serializing_if = "Option::is_none")] symmetry: Option<Vec<String>>,
+        /// Absent makes a solid of a closed cage, `surface` leaves it a skin.
+        #[serde(default, skip_serializing_if = "Option::is_none")] result: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] operation: Option<Operation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
+    }
+);
+
+feature_struct!(
     /// `profile`: -1 chamfer, 0 circular, +1 sharp corner.
     Fillet {
         edges: OneOrMany<Selector>,
@@ -761,6 +780,7 @@ tagged_enum! {
         Sketch(SketchFeature) = "sketch",
         Extrude(Extrude) = "extrude",
         FillSurface(FillSurface) = "fillSurface",
+        Freeform(Freeform) = "freeform",
         Fillet(Fillet) = "fillet",
         Chamfer(Chamfer) = "chamfer",
         PressPull(PressPull) = "press-pull",
@@ -811,6 +831,7 @@ macro_rules! each_known {
             Feature::Sketch($f) => $e,
             Feature::Extrude($f) => $e,
             Feature::FillSurface($f) => $e,
+            Feature::Freeform($f) => $e,
             Feature::Fillet($f) => $e,
             Feature::Chamfer($f) => $e,
             Feature::PressPull($f) => $e,

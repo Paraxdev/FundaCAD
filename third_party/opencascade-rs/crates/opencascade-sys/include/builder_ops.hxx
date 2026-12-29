@@ -73,9 +73,11 @@
 #include <GeomAPI_Interpolate.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_BSplineSurface.hxx>
 #include <TColStd_Array1OfInteger.hxx>
 #include <TColStd_Array1OfReal.hxx>
 #include <TColgp_Array1OfPnt.hxx>
+#include <TColgp_Array2OfPnt.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomLib_IsPlanarSurface.hxx>
@@ -1521,6 +1523,29 @@ inline TopoDS_Edge bo_bspline_edge_(rust::Slice<const double> xy, rust::Slice<co
 inline BoShape bo_edge_bspline(rust::Slice<const double> xy, rust::Slice<const double> knots,
                                rust::Slice<const int32_t> mults, int32_t degree, bool periodic) {
   BO_GUARD(return bo_own(bo_bspline_edge_(xy, knots, mults, degree, periodic));)
+}
+
+// A bicubic face over `spans` by `spans` even pieces, clamped at its ends. `spans + 3` poles each way, the
+// first direction runs fastest.
+inline BoShape bo_face_bicubic(rust::Slice<const double> xyz, int32_t spans) {
+  BO_GUARD(
+      const int n = spans + 3;
+      if (spans < 1 || (int)xyz.size() != 3 * n * n) throw std::runtime_error("a bicubic face needs its poles");
+      TColgp_Array2OfPnt poles(1, n, 1, n);
+      for (int v = 0; v < n; ++v)
+        for (int u = 0; u < n; ++u) {
+          const int i = 3 * (v * n + u);
+          poles.SetValue(u + 1, v + 1, gp_Pnt(xyz[i], xyz[i + 1], xyz[i + 2]));
+        }
+      TColStd_Array1OfReal knots(1, spans + 1);
+      TColStd_Array1OfInteger mults(1, spans + 1);
+      for (int i = 0; i <= spans; ++i) {
+        knots.SetValue(i + 1, (double)i / spans);
+        mults.SetValue(i + 1, i == 0 || i == spans ? 4 : 1);
+      }
+      Handle(Geom_BSplineSurface) s = new Geom_BSplineSurface(poles, knots, knots, mults, mults, 3, 3);
+      BRepBuilderAPI_MakeFace mk(s, Precision::Confusion());
+      return bo_own(mk.Face());)
 }
 
 // The point at parameter `t` of an edge's curve, and its parameter range.

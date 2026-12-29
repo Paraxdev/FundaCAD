@@ -12,6 +12,7 @@ mod extent;
 mod extrude;
 mod face_anchor;
 mod fill_surface;
+mod freeform;
 mod hole;
 mod hollow;
 pub mod import;
@@ -73,6 +74,7 @@ fn handle(ctx: &mut Ctx, f: &Feature) -> FResult {
         Feature::TextOnFace(t) => text_on_face::handle(ctx, t),
         Feature::Emboss(e) => text_on_face::emboss(ctx, e),
         Feature::FillSurface(f) => fill_surface::handle(ctx, f),
+        Feature::Freeform(f) => freeform::handle(ctx, f),
         Feature::Fillet(b) => blend::fillet(ctx, b),
         Feature::Chamfer(b) => blend::chamfer(ctx, b),
         Feature::Loft(l) => loft_sweep::loft(ctx, l),

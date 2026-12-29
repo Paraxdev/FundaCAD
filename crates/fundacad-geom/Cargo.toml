@@ -18,6 +18,7 @@ blake2 = "0.10"
 cxx = "1"
 fundacad-core = { path = "../fundacad-core" }
 fundacad-engine = { path = "../fundacad-engine" }
+fundacad-freeform = { path = "../fundacad-freeform" }
 indexmap = { version = "2", features = ["serde"] }
 fundacad-protocol = { path = "../fundacad-protocol" }
 glam = { version = "0.24", features = ["serde"] }
