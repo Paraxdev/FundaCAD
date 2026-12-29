@@ -183,6 +183,35 @@ fn a_circle_shows_its_diameter_and_a_refused_one_hangs_the_reason() {
 }
 
 #[test]
+fn a_polygon_shows_its_radius_and_its_sides_without_a_unit() {
+    let to = DVec2::new(12.5 + 25.4, -3.75);
+    let mut e = drawing(Tool::Polygon, DVec2::new(12.5, -3.75), to);
+    let rows = |sides: &str, held| {
+        vec![size("Radius", None, "in", "1|", true, false), size("Sides", None, "", sides, false, held)]
+    };
+    assert_eq!(heads(&e, Unit::In, '.'), sizes("polygon", to, rows("6", false), None));
+    assert!(e.step_sides(Some("-")));
+    assert_eq!(heads(&e, Unit::In, '.'), sizes("polygon", to, rows("5", false), None));
+    dims(&mut e, "8+");
+    assert!(!e.step_sides(Some("+")), "the plus belongs to 8 + something");
+    dims(&mut e, "2\t9");
+    e.hover(DVec2::new(12.5, 40.), 10.);
+    assert_eq!(e.preview().unwrap()["sides"], 9);
+    dims(&mut e, "\n");
+    let p = &e.entities[0];
+    assert_eq!(
+        (&p["type"], &p["radius"], &p["sides"], &p["angle"]),
+        (&"polygon".into(), &10.0.into(), &9.into(), &90.0.into())
+    );
+    for _ in 0..80 {
+        e.click(DVec2::new(-31.5, 18.25), 10.);
+        e.hover(DVec2::new(-20., 18.25), 10.);
+        e.step_sides(Some("-"));
+    }
+    assert_eq!(e.polygon_sides, 3);
+}
+
+#[test]
 fn arc_and_select_show_no_size_rows() {
     let e = drawing(Tool::Arc, DVec2::new(12.5, -3.5), DVec2::new(32.5, 11.5));
     assert_eq!(e.clicks.len(), 1);

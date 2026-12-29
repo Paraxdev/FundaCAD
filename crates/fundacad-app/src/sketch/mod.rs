@@ -852,6 +852,45 @@ impl Editor {
             Some(d) if d.pts == pts => d.track(self.tool, c),
             _ => self.dims_in = dim_fields::DimFields::new(self.tool, &pts, c),
         }
+        self.show_sides();
+    }
+
+    fn show_sides(&mut self) {
+        let sides = f64::from(self.polygon_sides);
+        if let Some(f) = self.sides_field() {
+            f.live = sides;
+        }
+    }
+
+    fn sides_field(&mut self) -> Option<&mut dim_fields::DimField> {
+        self.dims_in.as_mut()?.fields.iter_mut().find(|f| f.name == dim_fields::Name::Sides)
+    }
+
+    /// Plus and minus step a polygon's sides, false when the character belongs to a radius being typed.
+    pub fn step_sides(&mut self, ch: Option<&str>) -> bool {
+        let by = match ch {
+            Some("+") => 1,
+            Some("-") => -1,
+            _ => return false,
+        };
+        let Some(d) = &self.dims_in else { return false };
+        if d.fields[d.focus].name == dim_fields::Name::Radius && d.fields[d.focus].text.is_some() {
+            return false;
+        }
+        let Some(f) = self.sides_field() else { return false };
+        (f.text, f.value) = (None, None);
+        let sides = self.polygon_sides.saturating_add_signed(by);
+        self.polygon_sides = sides.clamp(*dim_fields::SIDES.start(), *dim_fields::SIDES.end());
+        self.show_sides();
+        if let Some(d) = &mut self.dims_in {
+            d.problem = None;
+        }
+        true
+    }
+
+    fn polygon_to(&self, a: DVec2, b: DVec2) -> Value {
+        let d = b - a;
+        json!({"type": "polygon", "x": a.x, "y": a.y, "radius": d.length(), "sides": self.polygon_sides, "angle": d.y.atan2(d.x).to_degrees()})
     }
 
     /// Where the shape in flight ends once its locked size fields are taken, None while none is locked.
@@ -902,6 +941,7 @@ impl Editor {
                     let e = self.clicks.get(1)?.p;
                     json!({"type": "arc", "x1": a.x, "y1": a.y, "x2": e.x, "y2": e.y, "mx": b.x, "my": b.y})
                 }
+                Tool::Polygon => self.polygon_to(a, b),
                 _ => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(b)}),
             });
         }
@@ -919,10 +959,7 @@ impl Editor {
                 json!({"type": "rectangle", "x": c.x, "y": c.y, "width": s.x, "height": s.y})
             }
             (Tool::Circle, _) => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(end)}),
-            (Tool::Polygon, _) => {
-                let d = end - a;
-                json!({"type": "polygon", "x": a.x, "y": a.y, "radius": d.length(), "sides": self.polygon_sides, "angle": d.y.atan2(d.x).to_degrees()})
-            }
+            (Tool::Polygon, _) => self.polygon_to(a, end),
             (Tool::Arc, 1) => json!({"type": "line", "x1": a.x, "y1": a.y, "x2": end.x, "y2": end.y}),
             (Tool::Arc, _) => {
                 let b = self.clicks[1].p;

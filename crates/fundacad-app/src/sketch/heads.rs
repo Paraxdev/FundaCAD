@@ -53,16 +53,16 @@ fn sizes(e: &Editor, unit: Unit, mark: char) -> Option<Heads> {
     let d = e.dims_in.as_ref().filter(|_| !e.clicks.is_empty())?;
     let at = e.cursor.as_ref()?.p;
     let row = |(i, f): (usize, &DimField)| {
-        let angle = f.name.kind() == Kind::Angle;
+        let kind = f.name.kind();
         let text = f.text.clone().unwrap_or_else(|| {
-            let v = if angle { f.live } else { unit.length(f.live) };
+            let v = if kind == Kind::Length { unit.length(f.live) } else { f.live };
             crate::i18n::show_stored(&(display_round(v) + 0.).to_string(), mark)
         });
         let active = d.focus == i;
         Row {
             label: crate::i18n::t(f.name.key()),
             icon: f.name.icon(),
-            unit: if angle { Kind::Angle.unit() } else { unit.id() },
+            unit: if kind == Kind::Length { unit.id() } else { kind.unit() },
             text: if active { format!("{text}|") } else { text },
             active,
             held: f.locked,

@@ -15,6 +15,7 @@ use crate::shell::numpad;
 use crate::shell::tool_chrome::{self, ToolChrome};
 use crate::shell::value_popup;
 use crate::sketch::annot::{self, Rect};
+use crate::sketch::dim_fields::SIDES;
 use crate::sketch::dim_flow::DimStep;
 use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
@@ -953,6 +954,12 @@ impl Viewport {
             // AltGr arrives as Ctrl+Alt, and is how @ is typed on many layouts.
             let plain = !m.platform && (!(m.control || m.alt) || (m.control && m.alt && ch == Some("@")));
             let single = crate::commands::single_keys(cx);
+            if plain && !numpad::replacing() && e.point_box.is_none() && e.step_sides(ch) {
+                self.keep_sides(cx);
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
             if numpad::replacing() {
                 if let Some(b) = e.point_box.as_mut() {
                     match b.field {
@@ -1000,6 +1007,7 @@ impl Viewport {
             } else {
                 return;
             };
+            self.keep_sides(cx);
             self.sketch_notice(cx);
             if let Some(label) = label {
                 self.commit_sketch(label, cx);
@@ -1031,6 +1039,14 @@ impl Viewport {
         }
         cx.stop_propagation();
         cx.notify();
+    }
+
+    /// The next polygon, in this sketch or another, starts with the sides set last.
+    fn keep_sides(&mut self, cx: &mut Context<Self>) {
+        let Some(sides) = self.sketch.as_ref().map(|e| e.polygon_sides) else { return };
+        let mut d = self.win.display.clone();
+        d.sketch.polygon_sides = sides;
+        self.set_display(d, cx);
     }
 
     /// The constraint glyphs the palette shows, each with its place in the window.
@@ -1489,6 +1505,7 @@ impl Viewport {
         let p = self.win.display.sketch;
         if let Some(e) = &mut self.sketch {
             (e.snap_grid, e.reference) = (p.snap, p.reference);
+            e.polygon_sides = p.polygon_sides.clamp(*SIDES.start(), *SIDES.end());
         }
     }
 

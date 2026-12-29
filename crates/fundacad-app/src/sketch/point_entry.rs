@@ -326,8 +326,12 @@ impl super::Editor {
         if !self.dims_in.as_ref().is_some_and(|d| d.pts.iter().copied().eq(self.clicks.iter().map(|c| c.p))) {
             self.dims_in = None;
         }
+        let step = self.dims_in.as_mut()?.key(key, ch, back, length_unit);
+        if let Some(n) = self.sides_field().and_then(|f| f.value) {
+            self.polygon_sides = n as u32;
+        }
         let d = self.dims_in.as_mut()?;
-        match d.key(key, ch, back, length_unit) {
+        match step {
             super::dim_fields::Step::Pass => None,
             super::dim_fields::Step::Kept => {
                 if key == "enter" {
