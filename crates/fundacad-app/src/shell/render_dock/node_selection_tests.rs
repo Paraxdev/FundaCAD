@@ -365,6 +365,8 @@ fn grouping_a_whole_group_again_keeps_it(app: &mut TestAppContext) {
 #[gpui::test]
 fn the_first_group_keeps_a_layout_only_shown_so_far(app: &mut TestAppContext) {
     let Some(mut r) = rig(app) else { return };
+    let head = r.header("colorramp");
+    r.click(head);
     let ids = r.ids(&["noise", "math"]);
     let shown: Vec<_> = r.graph().nodes.iter().map(|n| (n.id.clone(), (n.pos.0 + 7., n.pos.1 - 9.))).collect();
     let (placed, picked) = (shown.clone(), ids.clone());
