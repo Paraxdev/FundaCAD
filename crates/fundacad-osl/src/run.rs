@@ -63,6 +63,8 @@ pub struct Run<'a> {
     scopes: Vec<Vec<(Arc<str>, usize)>>,
     /// The first scope of the function that runs now.
     frame: usize,
+    /// The scopes around a function that was declared inside another.
+    outer: std::ops::Range<usize>,
     exits: Vec<Exit>,
     /// 1 where the script runs on here.
     path: V,
@@ -92,6 +94,7 @@ fn kind_of(p: &Param) -> Option<Kind> {
         Ty::Int => Kind::Int,
         Ty::Float => Kind::Float,
         Ty::Triple(Triple::Color) => Kind::Color,
+        Ty::Triple(Triple::Point) => Kind::Point,
         Ty::Triple(_) => Kind::Vector,
         _ => return None,
     })
@@ -180,7 +183,7 @@ pub fn flat(file: &File, given: &dyn Fn(&str) -> Given) -> Result<Flat> {
             }
             Some((k, Given::Wired)) => {
                 run.wired.push(p.local.name.clone());
-                let v = run.b.input(next, !matches!(k, Kind::Color | Kind::Vector));
+                let v = run.b.input(next, !matches!(k, Kind::Color | Kind::Point | Kind::Vector));
                 Val::Num(ty, if ty == Ty::Int { run.b.one(One::Round, v) } else { v })
             }
             _ if p.closure => Val::None,
@@ -214,6 +217,7 @@ impl<'a> Run<'a> {
             slots: vec![],
             scopes: vec![vec![], vec![]],
             frame: 1,
+            outer: 0..0,
             exits: vec![],
             path,
             gives: (0, Ty::Void),
@@ -316,6 +320,7 @@ impl<'a> Run<'a> {
 
     fn find(&self, name: &str) -> Option<usize> {
         let own = self.scopes[self.frame..].iter().rev();
+        let own = own.chain(self.scopes[self.outer.clone()].iter().rev());
         own.chain(self.scopes.first()).find_map(|s| s.iter().rev().find(|(n, _)| &**n == name)).map(|s| s.1)
     }
 
@@ -882,8 +887,31 @@ impl<'a> Run<'a> {
                 if ty != Ty::Int {
                     return self.fail(Why::Kind(sign(op).into()));
                 }
-                if self.b.is_truth(a) && self.b.is_truth(b) && matches!(op, Op::BitAnd | Op::BitOr) {
-                    return truth(if op == Op::BitAnd { self.b.and(a, b) } else { self.b.or(a, b) });
+                if self.b.is_truth(a) && self.b.is_truth(b) {
+                    match op {
+                        Op::BitAnd => return truth(self.b.and(a, b)),
+                        Op::BitOr => return truth(self.b.or(a, b)),
+                        Op::BitXor => {
+                            let v = self.same(ty, a, b);
+                            return truth(self.b.not(v));
+                        }
+                        _ => {}
+                    }
+                }
+                if let (Op::Left | Op::Right, true, Some([by, ..])) = (op, self.unknown(a), self.b.known(b)) {
+                    if (0.0..=20.0).contains(&by) {
+                        let f = by.trunc().exp2();
+                        let v = self.b.scale(a, if op == Op::Left { f } else { 1.0 / f }, [0.0; 3]);
+                        return truth(if op == Op::Left { v } else { self.b.one(One::Floor, v) });
+                    }
+                }
+                if op == Op::BitAnd {
+                    let (v, bits) = if self.unknown(a) { (a, b) } else { (b, a) };
+                    if let (true, Some([bits, ..])) = (self.unknown(v), self.b.known(bits)) {
+                        if let Some(v) = self.masked(v, bits) {
+                            return truth(v);
+                        }
+                    }
                 }
                 let (Some([x, ..]), Some([y, ..])) = (self.b.known(a), self.b.known(b)) else {
                     return self.fail(Why::Constant(sign(op).into()));
@@ -899,6 +927,23 @@ impl<'a> Run<'a> {
                 truth(self.b.num(v as f32))
             }
         }
+    }
+
+    /// `v & bits` for one bit or for all below one, None for others.
+    fn masked(&mut self, v: V, bits: f32) -> Option<V> {
+        let bits = (bits >= 1.0 && bits < 1e6).then_some(bits as u32)?;
+        let all = (bits + 1).is_power_of_two();
+        if !all && !bits.is_power_of_two() {
+            return None;
+        }
+        let over = self.b.num(if all { bits + 1 } else { bits * 2 } as f32);
+        let rest = self.b.two(Two::Mod, v, over);
+        if all {
+            return Some(rest);
+        }
+        let least = self.b.num(bits as f32);
+        let under = self.b.two(Two::Less, rest, least);
+        Some(self.b.scale(under, -(bits as f32), [bits as f32; 3]))
     }
 
     /// How often one int goes into another.
@@ -1203,6 +1248,12 @@ impl<'a> Run<'a> {
     fn enter(&mut self, f: &Function, args: Vec<Val>, back: Vec<(usize, Option<Place>)>) -> Result<Val> {
         let line = self.line;
         let first = self.slots.len();
+        let around = match (f.inside, self.outer.is_empty()) {
+            (false, _) => 0..0,
+            (true, true) => self.frame..self.scopes.len(),
+            (true, false) => self.outer.clone(),
+        };
+        let outer = std::mem::replace(&mut self.outer, around);
         let frame = std::mem::replace(&mut self.frame, self.scopes.len());
         self.scopes.push(vec![]);
         for (p, v) in f.params.iter().zip(args) {
@@ -1217,6 +1268,7 @@ impl<'a> Run<'a> {
         self.gives = gives;
         self.scopes.pop();
         self.frame = frame;
+        self.outer = outer;
         self.slots.truncate(first);
         self.line = line;
         for (p, v) in given {

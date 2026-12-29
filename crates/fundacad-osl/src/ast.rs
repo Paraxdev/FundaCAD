@@ -130,6 +130,8 @@ pub struct Function {
     pub gives: Shape,
     pub params: Vec<Param>,
     pub body: Vec<Stmt>,
+    /// Declared inside another, whose variables it sees.
+    pub inside: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

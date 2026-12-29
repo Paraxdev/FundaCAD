@@ -245,7 +245,7 @@ fn inputs_and_outputs_carry_their_labels_and_ranges() {
             ("rows", "Rows up", Kind::Int),
             ("round_off", "Round off", Kind::Bool),
             ("tint", "Tint", Kind::Color),
-            ("at", "At", Kind::Vector),
+            ("at", "At", Kind::Point),
         ]
     );
     let first = &s.inputs[0];
@@ -310,6 +310,7 @@ fn what_cannot_be_drawn_is_told_with_its_line() {
         (s("while (1) o += P[0];"), (3, "long", "")),
         (s("float x = P[0]; while (x < 9) x += P[1];"), (3, "endless", "")),
         (s("int i = P[0]; o = i ^ 3;"), (3, "constant", "^")),
+        (s("int i = P[0]; o = i & 5;"), (3, "constant", "&")),
         ("shader s(output closure color c = 0) { }".into(), (1, "noOutputs", "")),
         ("float f() { return 1; }".into(), (1, "noShader", "")),
     ] {
@@ -324,6 +325,40 @@ fn what_cannot_be_drawn_is_told_with_its_line() {
     assert_eq!(why(calls).1, "long");
     let deep = format!("shader s(output float o = 0) {{ o = {}1{}; }}", "(".repeat(5000), ")".repeat(5000));
     assert!(Script::read(&deep).is_err());
+}
+
+#[test]
+fn bits_of_a_number_that_differs_over_the_place_are_told_apart() {
+    for x in [-3, -1, 0, 1, 2, 5, 6, 7] {
+        for (e, want) in [
+            ("i & 1", x & 1),
+            ("2 & i", x & 2),
+            ("i & 3", x & 3),
+            ("i >> 1", x >> 1),
+            ("i << 2", x << 2),
+            ("(i > 0) ^ (i > 5)", i32::from(x > 0 && x <= 5)),
+        ] {
+            close(
+                at_p(&format!("int i = P[0]; o = {e};"), [x as f32, 0.0, 0.0]),
+                [want as f32; 3],
+                &format!("{e} of {x}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_function_may_stand_inside_another() {
+    let s = "color twice(color c) { float two() { return 2; } return c * two(); }
+        shader s(output color o = 0) { void more(output color c, float by) { c += by; } o = twice(P); more(o, 1); }";
+    let f = Script::read(s).unwrap().flat(&|_| Given::Default).unwrap();
+    close(draw(&f, &at([1.0, 2.0, 3.0]))[0], [3.0, 5.0, 7.0], "both");
+    // It sees and writes what is around where it stands, not what is around the call.
+    let s = "float k = 1;
+        float add(float x) { o += x * k; return o; }
+        float twice(float x) { float k = 100; return add(x) + add(x); }
+        k = P[1]; o = twice(3) + o;";
+    close(at_p(s, [0.0, 2.0, 0.0]), [6.0 + 12.0 + 12.0; 3], "around it");
 }
 
 #[test]

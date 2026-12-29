@@ -105,7 +105,9 @@ pub enum Kind {
     /// An int whose widget is a check box.
     Bool,
     Color,
-    /// A point, a vector or a normal.
+    /// A place, counted in the units the script counts in.
+    Point,
+    /// A vector or a normal.
     Vector,
 }
 

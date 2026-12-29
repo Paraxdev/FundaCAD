@@ -14,6 +14,7 @@ struct Parser {
     at: usize,
     deep: usize,
     structs: Vec<Struct>,
+    functions: Vec<Arc<Function>>,
 }
 
 const OPS: [&[(&str, Op)]; 10] = [
@@ -59,12 +60,12 @@ fn builtin(name: &str) -> Option<Ty> {
 }
 
 pub fn file(tokens: Vec<Token>) -> Result<File> {
-    Parser { tokens, at: 0, deep: 0, structs: vec![] }.file()
+    Parser { tokens, at: 0, deep: 0, structs: vec![], functions: vec![] }.file()
 }
 
 /// The value of an `#if`.
 pub fn whole_number(tokens: Vec<Token>) -> Result<i64> {
-    let mut p = Parser { tokens, at: 0, deep: 0, structs: vec![] };
+    let mut p = Parser { tokens, at: 0, deep: 0, structs: vec![], functions: vec![] };
     let e = p.pick()?;
     match p.peek() {
         T::End => value(&e).ok_or(Error { line: e.line, why: Why::Constant("#if".into()) }),
@@ -182,7 +183,6 @@ impl Parser {
     }
 
     fn file(mut self) -> Result<File> {
-        let mut functions = vec![];
         let mut shader = None;
         loop {
             match self.peek().clone() {
@@ -199,7 +199,7 @@ impl Parser {
                     let (params, body) = (self.params()?, self.body()?);
                     let gives = Shape { ty: Ty::Void, len: None, array: false };
                     // Of several shaders in one file the first is the one to draw.
-                    shader.get_or_insert(Arc::new(Function { line, name, gives, params, body }));
+                    shader.get_or_insert(Arc::new(Function { line, name, gives, params, body, inside: false }));
                 }
                 _ => {
                     let line = self.line();
@@ -210,18 +210,23 @@ impl Parser {
                     let Some(ty) = self.ty_at(0) else {
                         return self.fail(Why::Expected("a shader or a function".into(), self.peek().shown()));
                     };
-                    self.at += 1;
-                    let name = self.name()?.to_string();
-                    let gives = Shape { ty, len: None, array: false };
-                    let (params, body) = (self.params()?, self.body()?);
-                    functions.push(Arc::new(Function { line, name, gives, params, body }));
+                    self.function(line, ty, false)?;
                 }
             }
         }
         match shader {
-            Some(shader) => Ok(File { structs: self.structs, functions, shader }),
+            Some(shader) => Ok(File { structs: self.structs, functions: self.functions, shader }),
             None => self.fail(Why::NoShader),
         }
+    }
+
+    fn function(&mut self, line: u32, ty: Ty, inside: bool) -> Result<()> {
+        self.at += 1;
+        let name = self.name()?.to_string();
+        let gives = Shape { ty, len: None, array: false };
+        let (params, body) = (self.params()?, self.body()?);
+        self.functions.push(Arc::new(Function { line, name, gives, params, body, inside }));
+        Ok(())
     }
 
     fn strukt(&mut self) -> Result<()> {
@@ -424,6 +429,10 @@ impl Parser {
             _ => {}
         }
         let out = match self.ty_at(0) {
+            Some(ty) if matches!(self.ahead(1), T::Name(_)) && *self.ahead(2) == T::Mark("(") => {
+                self.function(line, ty, true)?;
+                return s(S::Block(vec![]));
+            }
             Some(ty) if matches!(self.ahead(1), T::Name(_)) => {
                 self.at += 1;
                 S::Local(self.locals(ty)?)
