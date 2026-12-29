@@ -457,7 +457,8 @@ impl Shell {
     }
 
     fn empty_menu(&mut self, cx: &mut Context<Self>) -> Vec<MenuRow> {
-        let look = ["iso", "top", "front", "right"].into_iter().map(|id| command(cx, id, None)).collect();
+        let look = ["iso", "top", "bottom", "front", "back", "left", "right"];
+        let look = look.into_iter().map(|id| command(cx, id, None)).collect();
         let step = |undo| self.viewport.read(cx).step_text(undo);
         let (undo, redo) = (step(true), step(false));
         vec![
