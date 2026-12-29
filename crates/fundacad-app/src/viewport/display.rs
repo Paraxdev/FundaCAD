@@ -393,6 +393,26 @@ impl Viewport {
         cx.notify();
     }
 
+    /// Why the chosen Path traced view stands still, FundaCAD 1's paused states in its order.
+    pub fn trace_paused(&self) -> Option<String> {
+        let d = self.display();
+        if d.view_mode != ViewMode::Pathtraced || ViewMode::Pathtraced.block().is_some() {
+            return None;
+        }
+        let why = if self.clip_plane().is_some() {
+            "section"
+        } else if d.xray {
+            "xray"
+        } else if d.wireframe {
+            "wireframe"
+        } else if self.sketch.is_some() {
+            "sketch"
+        } else {
+            return None;
+        };
+        Some(crate::i18n::tr!("viewControls.mode.paused", why = why))
+    }
+
     pub fn filter(&self) -> Filter {
         self.picking.filter
     }

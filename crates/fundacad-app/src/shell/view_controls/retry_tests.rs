@@ -82,4 +82,21 @@ fn choosing_path_traced_again_starts_a_tracer_that_stopped() {
     let now = crate::viewport::trace::worker::pref();
     crate::viewport::trace::worker::set_pref(now);
     assert_eq!(avail::get(), Avail::Probing, "the same tracer chosen again");
+
+    // It never traces here: x-ray or wireframe holds it for as long as it is ready.
+    let set = |cx: &mut VisualTestContext, f: fn(&mut crate::viewport::Display)| {
+        cx.update(|_, cx| vp.update(cx, |v, cx| super::edit_display(v, f, cx)));
+        cx.run_until_parked();
+    };
+    let paused = |cx: &mut VisualTestContext| cx.read(|cx| vp.read(cx).trace_paused());
+    set(cx, |d| (d.view_mode, d.xray, d.wireframe) = (ViewMode::Pathtraced, true, true));
+    assert_eq!(paused(cx), None, "a tracer still being asked is not paused");
+    avail::set(Avail::Ready);
+    assert_eq!(paused(cx).as_deref(), Some("paused: x-ray"));
+    set(cx, |d| d.xray = false);
+    assert_eq!(paused(cx).as_deref(), Some("paused: wireframe"));
+    assert_eq!(super::mode_tip(ViewMode::Pathtraced, paused(cx).as_deref()), "Path traced (Z), paused: wireframe");
+    assert_eq!(super::mode_tip(ViewMode::Matcap, paused(cx).as_deref()), "Matcap");
+    realtime(cx);
+    assert_eq!(paused(cx), None);
 }

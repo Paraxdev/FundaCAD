@@ -189,6 +189,17 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     });
 }
 
+#[cfg(feature = "shot")]
+/// A shot run's `display-popover` step opens the Display popover, the shot steps have no click.
+pub(super) fn install_shot(shell: WeakEntity<Shell>, cx: &mut App) {
+    register(cx, "display-popover", Label::Key("viewControls.display.title"), Group::View, move |_, cx| {
+        let _ = shell.update(cx, |s, cx| {
+            s.view_ctl.toggle(Pop::Display, Instant::now());
+            cx.notify();
+        });
+    });
+}
+
 fn edit_display(v: &mut Viewport, f: impl FnOnce(&mut Display), cx: &mut Context<Viewport>) {
     let mut d = v.display().clone();
     f(&mut d);
@@ -323,11 +334,12 @@ impl Shell {
         let reset = column_button(t, "view-reset", format!("{} (Shift+Home)", tr!("viewControls.resetCamera")), false)
             .on_click(|_, window, cx| commands::run("reset-camera", window, cx));
 
+        let paused = self.viewport.read(cx).trace_paused();
         let modes = ViewMode::ALL.map(|m| match m.block() {
             Some(why) if m.can_retry() => column_button(t, m.icon(), why, false)
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_mode(m, cx))),
             Some(why) => blocked_button(t, m.icon(), SharedString::from(why)),
-            None => column_button(t, m.icon(), m.label(), mode == m)
+            None => column_button(t, m.icon(), mode_tip(m, paused.as_deref()), mode == m)
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_mode(m, cx))),
         });
         let sketching = self.viewport.read(cx).sketching();
@@ -484,12 +496,14 @@ impl Shell {
 
     fn display_rows(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let d = self.viewport.read(cx).display().clone();
+        let paused = self.viewport.read(cx).trace_paused();
         let mut rows = vec![section(t, &tr!("viewControls.display.shading"))];
         rows.extend(ViewMode::ALL.map(|m| {
             let block = m.block();
             let (glyph, on) = (Some(m.icon()), m == d.view_mode);
             let free = block.is_none() || m.can_retry();
-            let el = choice(t, m.icon(), glyph, &m.label(), block.as_deref(), on, free);
+            let hint = block.as_deref().or(paused.as_deref().filter(|_| m == ViewMode::Pathtraced));
+            let el = choice(t, m.icon(), glyph, &m.label(), hint, on, free);
             #[cfg(test)]
             let el = el.debug_selector(|| format!("mode-{}-{}", m.icon(), if free { "free" } else { "blocked" }));
             if free {
@@ -582,6 +596,16 @@ impl Shell {
             }),
         );
         rows
+    }
+}
+
+/// FundaCAD 1's tooltip of a view mode, with why Path traced stands still.
+fn mode_tip(m: ViewMode, paused: Option<&str>) -> String {
+    match paused {
+        Some(paused) if m == ViewMode::Pathtraced => {
+            tr!("viewControls.mode.tipPaused", mode = m.label(), paused = paused)
+        }
+        _ => m.label(),
     }
 }
 

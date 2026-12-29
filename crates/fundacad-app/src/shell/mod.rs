@@ -253,6 +253,8 @@ impl Shell {
                 },
             );
         }
+        #[cfg(feature = "shot")]
+        view_controls::install_shot(cx.weak_entity(), cx);
         let suppressible = std::rc::Rc::new(std::cell::Cell::new(false));
         let on = suppressible.clone();
         crate::commands::set_enabled(cx, "suppress", move |_| on.get());
