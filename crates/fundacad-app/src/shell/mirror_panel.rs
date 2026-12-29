@@ -75,19 +75,33 @@ impl Shell {
                 },
             )));
         let hint = text(t, 10.).text_color(t.text_mute).child(i18n::t("mirror.panelHint"));
+        let keyed = !crate::ui::for_fingers(cx);
+        let rows = div()
+            .id("mirror3d-rows")
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .min_h_0()
+            .mx(px(-S_2))
+            .px(px(S_2))
+            .overflow_y_scroll()
+            .child(objects)
+            .child(plane)
+            .child(planes);
         let card = chip(t)
             .id("mirror3d-card")
+            .debug_selector(|| "mirror-card".into())
             .w(px(compact::card_w(super::items::WIDTH)))
-            .flex_none()
+            .map(super::sheets::squeezed)
             .p(px(S_3))
             .flex()
             .flex_col()
             .gap(px(S_2))
             .occlude()
             .child(self.tool_header(t, head))
-            .when(!folded, |d| d.child(objects).child(plane).child(planes))
+            .when(!folded, |d| d.child(rows))
             .when(!compact::on(), |d| d.child(actions))
-            .when(!folded, |d| d.child(hint));
+            .when(!folded && keyed, |d| d.child(hint));
         pop_in("mirror3d-card-in", card).into_any_element()
     }
 

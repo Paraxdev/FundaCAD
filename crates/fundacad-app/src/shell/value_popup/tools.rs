@@ -483,7 +483,10 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
             tr!("tool.textOnFace.typePrompt", mode = if engraved(f) { "engrave" } else { "emboss" }, text = text)
         }
         "datumPlane" => i18n::t("tool.datumPose.prompt"),
-        "draft" => tr!("tool.draft.prompt", many = many, n = faces, max = 60, axis = axis_name(f), cycle = "yes"),
+        "draft" => {
+            let cycle = if crate::ui::fingers() { "no" } else { "yes" };
+            tr!("tool.draft.prompt", many = many, n = faces, max = 60, axis = axis_name(f), cycle = cycle)
+        }
         "patternLinear" => {
             let n = f.get("count").and_then(Value::as_f64).unwrap_or(1.0).round() as i64;
             let value = format!("{} mm", number(f, "spacing", 0.0));

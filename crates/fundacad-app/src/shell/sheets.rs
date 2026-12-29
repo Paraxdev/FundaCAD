@@ -30,6 +30,11 @@ const GAP: f32 = S_2;
 /// The least height a tool's sheet is still of use at, its handle and two rows.
 const STRIP: f32 = 3. * TARGET;
 const RAIL_W: f32 = crate::theme::RAIL_TILE;
+const SHADOW: f32 = 16.;
+/// How far a tool's sheet stands below the top of its handle, whose touch area reaches over the card's empty middle.
+const LIFT: f32 = 20.;
+/// Clear of the wide window's rebuild and prompt lines.
+const OVER_READOUTS: f32 = 112.;
 /// The bar under an upright view, and the title bar with its hairline.
 const BAR: f32 = TARGET + 1.;
 
@@ -198,6 +203,14 @@ fn clamp_sheet(
     point(px(at.x.as_f32().clamp(left.min(right), right)), px(at.y.as_f32().clamp(top.min(bottom), bottom)))
 }
 
+/// Lets a phone's sheet squeeze a tool's card, whose rows then scroll inside it. The least is under a card of one row.
+pub(super) fn squeezed<E: Styled>(card: E) -> E {
+    match compact::on() {
+        true => card.flex_initial().min_h(px(2. * TARGET)),
+        false => card.flex_none(),
+    }
+}
+
 /// A handle outside the scroll clip, so the list can still take an ordinary vertical swipe.
 fn handle(t: &Theme, position: Rc<ToolPosition>) -> Div {
     let grip = position.clone();
@@ -246,7 +259,8 @@ fn handle(t: &Theme, position: Rc<ToolPosition>) -> Div {
     )
     .absolute()
     .size_full();
-    let thumb = crate::ui::chip(t)
+    let pill = crate::ui::chip(t).w(px(56.)).h(px(16.)).flex().justify_center().items_center();
+    let thumb = div()
         .id("tool-sheet-handle")
         .debug_selector(|| "tool-sheet-handle".into())
         .relative()
@@ -254,10 +268,7 @@ fn handle(t: &Theme, position: Rc<ToolPosition>) -> Div {
         .h(px(TARGET))
         .flex()
         .justify_center()
-        .items_center()
-        .gap(px(S_1))
-        .child(icon("move", 16., t.text_dim))
-        .child(div().w(px(28.)).h(px(4.)).rounded_full().bg(t.text_mute))
+        .child(pill.child(div().w(px(28.)).h(px(4.)).rounded_full().bg(t.text_mute)))
         .child(listen)
         .on_mouse_down(MouseButton::Left, move |e, window, cx| {
             window.prevent_default();
@@ -273,7 +284,7 @@ fn handle(t: &Theme, position: Rc<ToolPosition>) -> Div {
                 grip.moved.set(false);
             }
         });
-    div().flex_none().flex().justify_center().child(thumb)
+    div().absolute().top_0().left_0().right_0().flex().justify_center().child(thumb)
 }
 
 thread_local! {
@@ -504,13 +515,10 @@ impl Shell {
                 .right(px(GAP))
                 .bottom(px(above))
                 .child(
-                    div()
-                        .id("view-column")
+                    float_group(t)
+                        .debug_selector(|| "view-controls".into())
                         .max_h_full()
-                        .overflow_y_scroll()
-                        .rounded(px(crate::theme::FLOAT_RADIUS))
-                        .squircle()
-                        .child(parts.column),
+                        .child(div().id("view-column").min_h_0().overflow_y_scroll().child(parts.column)),
                 )
                 .child(
                     canvas(
@@ -536,7 +544,18 @@ impl Shell {
         } else {
             room::clear_cube();
             room::set_box("controls", Side::Right, None);
-            room::set_rail_left(now.w - now.safe.right);
+            // The value box is placed in this same pass, before the sheet could measure itself.
+            let (left, w) = (now.safe.left, compact::card_w(0.));
+            let right = now.w - now.safe.right;
+            let sheet = at.map_or(right - GAP - w, |p| left + p.x.as_f32());
+            match open && !now.upright {
+                true if at.is_some() && sheet + w * 0.5 < now.w * 0.5 => {
+                    room::set_panel_right(sheet + w);
+                    room::set_rail_left(right);
+                }
+                true => room::set_rail_left(sheet),
+                false => room::set_rail_left(right),
+            }
         }
         if let Some(cards) = parts.sheet {
             let sheet = div()
@@ -557,6 +576,11 @@ impl Shell {
                             .min_h_0()
                             .gap(px(GAP))
                             .overflow_y_scroll()
+                            // Room for the cards' shadows inside the clip.
+                            .px(px(SHADOW))
+                            .mx(px(-SHADOW))
+                            .pb(px(GAP))
+                            .mb(px(-GAP))
                             .children(cards);
                         return d
                             .max_h(px(cap))
@@ -565,8 +589,10 @@ impl Shell {
                                 None if now.upright => d.right(px(GAP)).bottom(px(base)),
                                 None => d.right(px(GAP)).top(px(GAP)),
                             })
-                            .when(movable, |d| d.child(handle(t, motion.clone())))
-                            .child(body);
+                            .gap_0()
+                            .when(movable, |d| d.child(div().flex_none().h(px(LIFT))))
+                            .child(body)
+                            .when(movable, |d| d.child(handle(t, motion.clone())));
                     }
                     d.right(px(GAP))
                         .bottom(px(base))
@@ -629,6 +655,12 @@ impl Shell {
         let cancel = |act| button("act-cancel", "common.cancel", "close", false, true, act);
         let v = self.viewport.read(cx);
         let mut all = Vec::new();
+        let end_pick = act(|s, _, cx| s.viewport.update(cx, |v, cx| v.end_pick(cx)));
+        if !compact::on() {
+            // Wide cards and boxes have their own ends, a tablet only has no Esc.
+            all.extend((crate::ui::fingers() && v.pick_waits()).then(|| cancel(end_pick)));
+            return all;
+        }
         if let Some((ok, no)) = super::value_popup::take_ends() {
             // The cut has one end, it is kept.
             let word = if no.is_some() { "common.ok" } else { "common.done" };
@@ -660,6 +692,8 @@ impl Shell {
             })));
             let ok = act(|s, _, cx| s.viewport.update(cx, |v, cx| v.sketch_mirror_do(cx, |e| e.mirror_key("enter"))));
             all.push(button("act-ok", "mirror.apply", "mirror", true, m.ready(), ok));
+        } else if v.pick_waits() {
+            all.push(cancel(end_pick));
         }
         if v.sketching() {
             let main = all.is_empty();
@@ -702,7 +736,8 @@ impl Shell {
         .absolute()
         .size_full();
         let row = float_group(t).flex_row().relative().gap(px(S_1)).children(buttons).child(measure);
-        Some(div().absolute().right(px(GAP)).bottom(px(GAP)).child(row).into_any_element())
+        let bottom = if compact::on() { GAP } else { OVER_READOUTS };
+        Some(div().absolute().right(px(GAP)).bottom(px(bottom)).child(row).into_any_element())
     }
 
     fn tool_label(&self, cx: &App) -> String {

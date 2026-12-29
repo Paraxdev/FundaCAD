@@ -284,3 +284,39 @@ fn a_finger_after_a_pen_turns_the_view_without_pulling_the_face(app: &mut TestAp
     assert_eq!(steps(&v, cx).len(), 2);
     gpui::note_pointer(gpui::PointerKind::Mouse);
 }
+
+#[gpui::test]
+fn a_tapped_button_does_not_stay_hovered(app: &mut TestAppContext) {
+    let Some((_files, _, cx)) = open(app, None) else { return };
+    let at = cx.debug_bounds("rail:search").expect("search").center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    assert_eq!(cx.update(|window, _| window.mouse_position()), at);
+    Hand::new().tap(cx, at);
+    let left = cx.update(|window, _| window.mouse_position());
+    assert!(left.x < px(0.) && left.y < px(0.), "{left:?}");
+}
+
+#[gpui::test]
+fn no_gesture_leaves_the_pointer_behind_and_a_long_press_keeps_its_menu(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let gone = |cx: &mut VisualTestContext, what: &str| {
+        let left = cx.update(|window, _| window.mouse_position());
+        assert!(left.x < px(0.) && left.y < px(0.), "{what} {left:?}");
+    };
+    let at = cx.read(|cx| v.read(cx).win.bounds.center());
+    let mut hand = Hand::new();
+    hand.drag(cx, at, point(px(60.), px(0.)));
+    gone(cx, "drag");
+    let list = cx.debug_bounds("rail:search").expect("search").center();
+    hand.drag(cx, list, point(px(0.), px(60.)));
+    gone(cx, "swipe on the rail");
+    hand.rest(cx, at);
+    gone(cx, "long press");
+    assert!(cx.read(crate::overlay::menu_open), "the menu stays after the finger is up");
+    // A platform may report the last place inside the window with the exit.
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.simulate_event(gpui::MouseExitEvent { position: at, pressed_button: None, modifiers: Modifiers::none() });
+    gone(cx, "exit");
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    gone(cx, "resize");
+}

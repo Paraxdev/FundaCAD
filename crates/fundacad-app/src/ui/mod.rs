@@ -49,29 +49,49 @@ pub mod tokens;
 #[allow(dead_code)]
 pub mod tooltip;
 
-/// Lays a test's window out for fingers, as Android's is.
 #[cfg(test)]
-pub(crate) struct ForFingers;
+thread_local!(static FINGERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 
+/// Lays out and words this test's thread for fingers, as Android is.
 #[cfg(test)]
-impl gpui::Global for ForFingers {}
+pub(crate) fn use_fingers() {
+    FINGERS.set(true);
+}
 
 /// Whether a tool should describe taps and drags.
 pub fn touch_prompt() -> bool {
     cfg!(target_os = "android") || matches!(gpui::last_pointer(), gpui::PointerKind::Touch | gpui::PointerKind::Pen)
 }
 
+/// Where a menu or box asked for at the pointer opens. After a tap there is no pointer, so the middle.
+pub fn pointer_or_middle(window: &gpui::Window) -> gpui::Point<gpui::Pixels> {
+    let all = gpui::Bounds::new(gpui::Point::default(), window.viewport_size());
+    let at = window.mouse_position();
+    if all.contains(&at) {
+        at
+    } else {
+        all.center()
+    }
+}
+
 /// Whether what is pressed must be big enough for a finger.
-pub fn for_fingers(cx: &gpui::App) -> bool {
+pub fn for_fingers(_: &gpui::App) -> bool {
+    fingers()
+}
+
+/// `for_fingers` where there is no app at hand, as in the text of a line.
+pub fn fingers() -> bool {
     #[cfg(test)]
-    if cx.has_global::<ForFingers>() {
+    if FINGERS.get() {
         return true;
     }
     #[cfg(feature = "shot")]
-    if crate::shot::insets().is_some() {
-        return true;
+    {
+        static SHOT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| crate::shot::insets().is_some());
+        if *SHOT {
+            return true;
+        }
     }
-    let _ = cx;
     cfg!(target_os = "android")
 }
 
@@ -132,7 +152,9 @@ pub fn frost(radius: f32, outset: f32) -> Canvas<()> {
     canvas(
         move |bounds, window, _| {
             let alpha = window.element_opacity();
-            if alpha > 0. {
+            // A list draws only part of a card it cuts off, so only that part is blurred.
+            let bounds = bounds.intersect(&window.content_mask().bounds);
+            if alpha > 0. && !bounds.is_empty() {
                 FROSTS.with_borrow_mut(|f| f.push(Frost { bounds, radius, alpha }));
             }
         },

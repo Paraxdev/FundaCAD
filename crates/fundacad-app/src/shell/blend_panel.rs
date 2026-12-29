@@ -10,7 +10,7 @@ use crate::i18n::{self, tr};
 use crate::inspector::Row;
 use crate::motion::{hover_bg, hover_wash, Wash};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, R_LG, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
-use crate::ui::{chip, icon, text};
+use crate::ui::{chip, compact, icon, text};
 use crate::viewport::blend_tool::Members;
 
 /// FilletMembers.vue's rows: "Edge n" numbered over the resolved edges, "Unresolved edge" for the rest.
@@ -99,7 +99,7 @@ impl Shell {
                     remove,
                     Wash::bg(t.error_tint),
                 )
-                .size(px(22.))
+                .size(px(compact::press(22.)))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -130,14 +130,14 @@ impl Shell {
                     .child(div().flex_1().min_w_0().truncate().when(!ok, |d| d.text_color(t.warn)).child(label))
                     .child(remove)
             });
+        let phone = compact::on();
         let list = div()
             .id("blend-edges")
             .flex()
             .flex_col()
             .gap(px(2.))
             .mx(px(-S_1))
-            .max_h(px(280.))
-            .overflow_y_scroll()
+            .when(!phone, |d| d.max_h(px(280.)).overflow_y_scroll())
             .children(rows);
         let add = text(t, 12.)
             .id("blend-add")
@@ -146,6 +146,7 @@ impl Shell {
             .justify_center()
             .gap(px(6.))
             .p(px(6.))
+            .when(phone, |d| d.min_h(px(compact::TARGET)))
             .rounded(px(R_LG))
             .squircle()
             .border_1()
@@ -163,17 +164,29 @@ impl Shell {
             );
         let add = hover_bg("blend-add-bg", add, t.raised, crate::motion::layer(t.hover_wash, t.raised));
         let options = (!options.is_empty()).then(|| div().flex().flex_col().gap(px(S_2)).children(options));
+        let body = div()
+            .id("blend-rows")
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .min_h_0()
+            .mx(px(-S_2))
+            .px(px(S_2))
+            .when(phone, |d| d.overflow_y_scroll())
+            .child(list)
+            .child(add)
+            .children(options);
         let card = chip(t)
             .id("blend-card")
-            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
-            .flex_none()
+            .w(px(compact::card_w(super::items::WIDTH)))
+            .map(super::sheets::squeezed)
             .p(px(S_3))
             .flex()
             .flex_col()
             .gap(px(S_2))
             .occlude()
             .child(self.tool_header(t, head))
-            .when(!folded, |d| d.child(list).child(add).children(options));
+            .when(!folded, |d| d.child(body));
         crate::motion::pop_in("blend-card-in", card).into_any_element()
     }
 }

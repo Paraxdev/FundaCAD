@@ -21,7 +21,7 @@ pub(crate) fn dimension(
     finish: impl Fn(&mut Viewport, Option<String>, &mut Context<Viewport>) -> bool + 'static,
 ) -> bool {
     let dim = Dimension { view: cx.weak_entity(), finish: Rc::new(finish) };
-    scratch(value, unit, window.mouse_position(), Some(dim), window, cx)
+    scratch(value, unit, crate::ui::pointer_or_middle(window), Some(dim), window, cx)
 }
 
 impl Dimension {

@@ -6,7 +6,7 @@ pub mod chip;
 pub mod pill;
 mod prompt;
 
-use gpui::{App, Global, SharedString};
+use gpui::{App, Div, Global, ParentElement as _, SharedString, Styled as _};
 use serde_json::Value;
 
 pub use prompt::Prompt;
@@ -14,6 +14,8 @@ pub use prompt::Prompt;
 #[allow(unused_imports)]
 pub use prompt::Segment;
 
+use crate::theme::{Theme, FS_SMALL};
+use crate::ui::{for_fingers, text};
 use crate::viewport::Viewport;
 
 /// What the chip and the pill show for the tool that holds the view.
@@ -101,9 +103,38 @@ pub fn of_run(v: &Viewport, cx: &App) -> Option<ToolChrome> {
     Some(ToolChrome::new(run.title.clone()).key(start_key(kind, cx)).prompt(prompt))
 }
 
-/// The chrome on screen: one a tool put up, else the running feature tool's.
+/// The chrome on screen: one a tool put up, else the running feature tool's. Without keys on a phone or tablet.
 pub fn current(v: &Viewport, cx: &App) -> Option<ToolChrome> {
-    shown(cx).cloned().or_else(|| of_run(v, cx))
+    let c = shown(cx).cloned().or_else(|| of_run(v, cx))?;
+    Some(if for_fingers(cx) { ToolChrome { key: None, prompt: c.prompt.without_keys(), ..c } } else { c })
+}
+
+/// A line of help as `current` words its prompt, None when it was about keys alone.
+fn for_reader(line: String) -> Option<String> {
+    if !crate::ui::fingers() {
+        return Some(line);
+    }
+    let kept = Prompt::parse(&line).without_keys();
+    (!kept.is_empty()).then(|| kept.line().to_string())
+}
+
+/// The status line. Beside the pill it is the sketch's alone, on a phone the news alone, over whatever is open.
+pub(super) fn said_line(v: &Viewport, compact: bool, hints: bool, pill: bool) -> Option<String> {
+    let news = || match v.news_is_hint() {
+        true => v.news().and_then(for_reader),
+        false => v.news(),
+    };
+    if compact {
+        return news().or_else(|| v.asks().filter(|_| hints && !pill).and_then(for_reader));
+    }
+    let shown = hints && (!pill || v.sketch_rail().is_some());
+    let parts: Vec<_> = v.asks().and_then(for_reader).into_iter().chain(news()).filter(|_| shown).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// "Esc to cancel" at the head of a tool's card, where there is a key for it.
+pub(super) fn esc_note(t: &Theme, cx: &App) -> Option<Div> {
+    (!for_fingers(cx)).then(|| text(t, FS_SMALL).text_color(t.text_mute).child(crate::i18n::t("mirror.escCancel")))
 }
 
 #[cfg(test)]

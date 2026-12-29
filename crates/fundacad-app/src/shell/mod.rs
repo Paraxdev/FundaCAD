@@ -542,6 +542,8 @@ impl Render for Shell {
                 if p == Panel::Tool && !compact {
                     tool = Some(frame);
                     None
+                } else if p == Panel::Tool {
+                    Some(sheets::squeezed(frame.flex().flex_col()))
                 } else {
                     Some(frame)
                 }
@@ -714,12 +716,22 @@ impl Render for Shell {
             .popup_card(t, window, cx)
             .map(|p| div().absolute().size_full().key_context(regions::context(Region::Model)).child(p));
         value_popup::room::sweep_popup();
-        // A phone has no room for the hints beside a value box.
-        let hints = !(crate::ui::compact::now().tight || compact && popup.is_some());
+        let pad = numpad::view(
+            t,
+            self.viewport.read(cx).extrude_depth_step(false).unwrap_or_else(|| self.viewport.read(cx).grid_step_mm()),
+            window,
+            cx,
+        );
+        // A phone has no room for the hints beside a value box or the number pad.
+        let hints = !(crate::ui::compact::now().tight || compact && (popup.is_some() || pad.is_some()));
         // Hide the stale viewport readout while the keypad owns the draft.
         let popup = popup.filter(|_| !numpad::editing_draft());
-        let prompt = tool_chrome::current(self.viewport.read(cx), cx)
-            .filter(|_| hints)
+        let chrome = tool_chrome::current(self.viewport.read(cx), cx);
+        // A phone's rail names the tool already, so a pill with nothing to add stays away. It has the height for one
+        // line, and the news goes first.
+        let news = compact && self.viewport.read(cx).news().is_some();
+        let prompt = chrome
+            .filter(|c| hints && !(compact && c.prompt.is_empty()) && !news)
             .map(|c| tool_chrome::pill::pill(t, &c, stage_w(window)));
         if prompt.is_none() {
             tool_chrome::pill::set_top(None);
@@ -736,19 +748,12 @@ impl Render for Shell {
                 }
                 .into(),
                 selection: v.selection_readout(),
-                // The sketch's line leaves the armed tool's prompt to the pill, so it stays beside it.
-                prompt: v.prompt().filter(|_| hints && (prompt.is_none() || v.sketch_rail().is_some())),
+                prompt: tool_chrome::said_line(v, compact, hints, prompt.is_some()),
             };
             status::readouts(t, readouts, window)
         };
 
-        let pad = numpad::view(
-            t,
-            self.viewport.read(cx).extrude_depth_step(false).unwrap_or_else(|| self.viewport.read(cx).grid_step_mm()),
-            window,
-            cx,
-        );
-        let actions = if compact { self.action_row(t, pad.is_some(), cx) } else { None };
+        let actions = self.action_row(t, pad.is_some(), cx);
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() || render_dock::focus_lost(&self.viewport, window, cx) {

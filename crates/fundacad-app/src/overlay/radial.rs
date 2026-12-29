@@ -250,7 +250,7 @@ impl Overlay {
 
     pub(super) fn radial_key_up(&mut self, e: &KeyUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.to_lowercase();
-        self.radial_up(Trigger::Key(key), window.mouse_position(), window, cx);
+        self.radial_up(Trigger::Key(key), crate::ui::pointer_or_middle(window), window, cx);
     }
 
     pub(super) fn render_radial(&mut self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {

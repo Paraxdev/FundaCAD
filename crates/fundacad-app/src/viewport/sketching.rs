@@ -1200,6 +1200,22 @@ impl Viewport {
             || self.sketch_escape(crate::ui::for_fingers(cx), cx)
     }
 
+    /// Whether something waits for a press on the model and has no card or box to end it from.
+    pub fn pick_waits(&self) -> bool {
+        self.sketch_ui.picking
+            || self.section_aiming()
+            || self.key_aiming()
+            || self.cube_pick.is_some()
+            || self.point_picking()
+            || self.placing()
+            || self.ref_calibrating().is_some()
+    }
+
+    /// The Cancel button for `pick_waits`. Esc gives up the points taken one by one, this all of them.
+    pub fn end_pick(&mut self, cx: &mut Context<Self>) {
+        while self.escape_local(cx) && self.point_picking() {}
+    }
+
     fn aim_escape(&mut self, cx: &mut Context<Self>) -> bool {
         let aiming = self.key_aiming();
         self.cancel_key_aim(cx);

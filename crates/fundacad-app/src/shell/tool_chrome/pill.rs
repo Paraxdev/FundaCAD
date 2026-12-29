@@ -52,6 +52,7 @@ pub fn pill(t: &Theme, c: &ToolChrome, stage_w: f32) -> Div {
         .children(c.key.clone().map(|k| key_cap(t, k)));
     let body = text(t, FS_SMALL)
         .id("tool-prompt")
+        .debug_selector(|| "tool-prompt".into())
         .relative()
         .min_w_0()
         .max_w(px(MAX_W))

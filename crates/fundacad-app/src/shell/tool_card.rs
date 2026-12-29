@@ -523,7 +523,7 @@ impl Shell {
             .items_center()
             .justify_between()
             .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(title.clone()))
-            .child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("mirror.escCancel")));
+            .children(super::tool_chrome::esc_note(t, cx));
         let picking = arm.as_ref().filter(|_| !popup || listed.is_some()).map(|a| {
             // The pick's line is in the prompt pill, the card keeps what acts on the picks.
             let key = SharedString::from(format!("tool-prompt:{}", prompt(a)));
@@ -539,7 +539,13 @@ impl Shell {
             );
             // Note: capped and scrolled on its own, a face set on an imported mesh runs to dozens.
             let list = listed.filter(|_| !folded).map(|rows| {
-                div().id("tool-pick-scroll").max_h(px(160.)).overflow_y_scroll().child(self.target_list(t, rows, cx))
+                let list = div().id("tool-pick-scroll").child(self.target_list(t, rows, cx));
+                // On a phone it is part of the one list that scrolls.
+                if compact::on() {
+                    list
+                } else {
+                    list.max_h(px(160.)).overflow_y_scroll()
+                }
             });
             prompt_in(key, div().flex().flex_col().gap(px(S_2)).child(head).children(list))
         });
@@ -561,7 +567,9 @@ impl Shell {
         // Keep the title and confirmation buttons in reach while long lists scroll.
         let cap = (window.viewport_size().height * 0.46).min(px(360.));
         // The padding keeps the target rows' outset borders inside the scroll clip, the margin cancels it.
-        let rows = (!rows.is_empty() && !folded).then(|| {
+        let phone = compact::on();
+        let (picking, picked) = if phone && !folded { (None, picking) } else { (picking, None) };
+        let rows = ((!rows.is_empty() || picked.is_some()) && !folded).then(|| {
             div()
                 .id("tool-rows")
                 .flex()
@@ -571,14 +579,15 @@ impl Shell {
                 .overflow_y_scroll()
                 .mx(px(-S_2))
                 .px(px(S_2))
+                .children(picked)
                 .children(rows)
         });
-        let compact = crate::ui::compact::on();
         let card = chip(t)
             .id("tool-card")
+            .debug_selector(|| "tool-card".into())
             .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
-            .flex_none()
-            .when(!compact, |d| d.max_h(cap))
+            .map(super::sheets::squeezed)
+            .when(!phone, |d| d.max_h(cap))
             .p(px(S_3))
             .flex()
             .flex_col()
@@ -588,7 +597,7 @@ impl Shell {
             .children(picking)
             .children(rows)
             // With a value popup up its tick and cross end the tool.
-            .when(!compact && !popup, |d| d.child(foot));
+            .when(!phone && !popup, |d| d.child(foot));
         Some(pop_in(SharedString::from(format!("tool-card-in:{title}")), card).into_any_element())
     }
 }

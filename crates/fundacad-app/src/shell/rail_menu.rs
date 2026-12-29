@@ -15,7 +15,7 @@ use super::rail::model::{self, Effect, Entry, Family, Hold, HoldEvent, Mode, Sty
 use super::rail::{self, Button, COMPACT_GAP, COMPACT_TILE, GAP, SEP, SHADOW_ROOM};
 use super::Shell;
 use crate::i18n::t;
-use crate::theme::{Theme, FLOAT_GAP, RAIL_TILE};
+use crate::theme::{Theme, FLOAT_GAP, RAIL_TILE, S_2};
 use crate::ui::{Control as _, Menu, MenuItem};
 
 type Spots = Rc<RefCell<Vec<(SharedString, Bounds<Pixels>)>>>;
@@ -624,8 +624,14 @@ impl Shell {
 
     pub(super) fn tool_rail(&mut self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mode = self.rail_mode(cx);
+        let v = self.viewport.read(cx);
+        // The hint of what to pick goes where the names would be.
+        let picks = v.picking_plane() || v.section_aiming();
         self.rail.covered = crate::ui::compact::on()
-            && (self.params.read(cx).open || self.bench.overlay.read(cx).has_notice() || self.sheet().is_some());
+            && (picks
+                || self.params.read(cx).open
+                || self.bench.overlay.read(cx).has_notice()
+                || self.sheet().is_some());
         if self.rail.mode.replace(mode).is_some_and(|m| m != mode) {
             // A mode swap replaces every button, so a flyout would be hanging off nothing.
             self.close_flyout(cx);
@@ -761,6 +767,8 @@ impl Shell {
                             .m(px(-SHADOW_ROOM))
                             // FundaCAD 1's .scrolls rule: without the bottom overhang the clip ends a gap above the foot.
                             .when(scrolls, |d| d.mb_0())
+                            // A phone's has no foot, it runs on over the gap under it.
+                            .when(phone, |d| d.pb(px(S_2)).mb(px(-S_2)))
                             .flex()
                             .flex_col()
                             // The head's label would make every tile under it as wide, over the view.

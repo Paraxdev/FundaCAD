@@ -114,7 +114,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
         }
         let typed = TYPED.with_borrow(Clone::clone);
         let held = typed.filter(|k| Some(k) == bound_key(cx).as_ref());
-        let (items, at) = (items(&v, cx), window.mouse_position());
+        let (items, at) = (items(&v, cx), crate::ui::pointer_or_middle(window));
         radial::open_radial(window, cx, at, items, held.map(Trigger::Key));
     });
     commands::set_enabled(cx, ACTION, |_| prefs::on());

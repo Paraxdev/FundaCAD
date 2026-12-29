@@ -422,7 +422,11 @@ impl Viewport {
         }
         let edit = self.inspect.cutting.edit.as_ref()?;
         let ghost = self.inspect.section?.ghost_label();
-        Some(tr!("tool.section.edit", keys = if edit.keys { "yes" } else { "other" }, ghost = ghost))
+        Some(tr!(
+            "tool.section.edit",
+            keys = if edit.keys && !crate::ui::fingers() { "yes" } else { "other" },
+            ghost = ghost
+        ))
     }
 
     pub fn section_readout(&self) -> Option<Readout> {

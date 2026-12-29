@@ -72,6 +72,25 @@ fn shipped_table(code: &str) -> Option<&'static Table> {
     (i > 0).then(|| TABLES[i].get_or_init(|| parse_table(LOCALES[i].1)))
 }
 
+/// Every line of help `wanted` names, in the six languages, as a finger reads it: language, key, line.
+#[cfg(test)]
+pub fn lines_for_fingers(wanted: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str, String)> {
+    let read = |code| {
+        let said = Catalog::new(code, None);
+        let keys = english_table().keys().filter(|k| !k.ends_with(".touch") && wanted(k));
+        keys.map(move |k| (code, k.as_str(), said.text(k, &[]))).collect::<Vec<_>>()
+    };
+    LOCALES.iter().flat_map(|(code, _)| read(*code)).collect()
+}
+
+/// The key of the wording without keyboard keys that `key` has for a finger.
+fn touch_key(key: &str) -> Option<&'static str> {
+    static KEYS: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
+        english_table().keys().filter_map(|k| Some((k.strip_suffix(".touch")?, k.as_str()))).collect()
+    });
+    KEYS.get(key).copied()
+}
+
 type Parsed = Option<Arc<Vec<Node>>>;
 
 fn compiled(src: &str) -> Parsed {
@@ -175,8 +194,14 @@ impl Catalog {
         self.status.as_ref()
     }
 
-    /// The line of `key` with `args` filled in, the key itself when no source has it.
+    /// The line of `key` with `args` filled in, the key itself when no source has it. A phone or tablet reads the
+    /// line's `.touch` wording, where it has one.
     pub fn text(&self, key: &str, args: &[(&str, Arg)]) -> String {
+        let key = Some(key)
+            .filter(|_| crate::ui::fingers())
+            .and_then(touch_key)
+            .filter(|touch| self.drop_in.contains_key(*touch) || !self.drop_in.contains_key(key))
+            .unwrap_or(key);
         if self.code == PSEUDO {
             return pseudo_compiled(key).map_or_else(|| key.to_owned(), |n| format::format(&n, args, "en", "en"));
         }

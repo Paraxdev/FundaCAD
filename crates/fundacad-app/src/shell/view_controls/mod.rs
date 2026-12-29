@@ -333,14 +333,20 @@ impl Shell {
         let sketching = self.viewport.read(cx).sketching();
         let history_on = !self.view_ctl.history_hidden;
         let history_tip = tr!(if sketching { "viewControls.sketchOptions" } else { "viewControls.history" });
+        // The compact shell scrolls them all in one card.
+        let phone = compact::on();
+        let group = || if phone { div().flex().flex_col().gap(px(2.)) } else { float_group(t) };
+        let line = || phone.then(|| div().flex_none().mx(px(S_2)).h(px(1.)).bg(t.line));
         div()
             .flex()
             .flex_col()
-            .gap(px(if compact::on() { S_2 } else { FLOAT_GAP }))
-            .child(float_group(t).child(snap).child(grid).child(views).child(reset))
-            .child(float_group(t).children(modes))
+            .gap(px(if phone { S_1 } else { FLOAT_GAP }))
+            .child(group().child(snap).child(grid).child(views).child(reset))
+            .children(line())
+            .child(group().children(modes))
+            .children(line())
             .child(
-                float_group(t)
+                group()
                     .child(display)
                     .child(
                         column_button(t, "camera", tr!("viewControls.screenshot"), self.view_ctl.saving.get())
@@ -352,7 +358,7 @@ impl Shell {
                         column_button(t, "versions", tr!("viewControls.versions"), false)
                             .on_click(|_, _, cx| capture::versions(cx)),
                     )
-                    .when(!compact::on(), |d| {
+                    .when(!phone, |d| {
                         d.child(column_button(t, "history", history_tip, history_on).on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.view_ctl.toggle_history();
@@ -361,8 +367,9 @@ impl Shell {
                         )))
                     }),
             )
+            .children(line())
             .child(
-                float_group(t).child(
+                group().child(
                     column_button(t, "bug", tr!("viewControls.report"), false)
                         .on_click(|_, window, cx| commands::run("report-problem", window, cx)),
                 ),

@@ -7,8 +7,10 @@ use std::prelude::v1::test;
 
 use super::Sheet;
 use crate::commands::run;
+use crate::selection::{Pick, PickKind};
 use crate::shell::regions::tests::{bare, in_a_value_box, with_bodies};
 use crate::shell::Shell;
+use crate::tools::Target;
 use crate::ui::compact::{self, INSETS, TARGET};
 
 /// A phone sideways and upright, a smaller one, and a small tablet both ways.
@@ -434,6 +436,41 @@ fn the_pad_edits_the_extrude_field_without_the_system_keyboard() {
 }
 
 #[test]
+fn a_short_sheet_squeezes_the_mirror_card_and_leaves_out_an_empty_hint() {
+    let mut app = TestAppContext::single();
+    let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
+    crate::ui::use_fingers();
+    let at = (780., 360.);
+    fit(cx, at, bars(at), 0.);
+    press(cx, "act-cancel");
+    cx.update(|window, cx| run("mirror", window, cx));
+    settle(cx);
+    assert!(cx.read(|cx| v.read(cx).mirror_view().is_some()));
+    let [sheet, card] = ["sheet", "mirror-card"].map(|id| cx.debug_bounds(id).unwrap_or_else(|| panic!("{id}")));
+    assert!(card.bottom() <= sheet.bottom() + px(0.6), "{card:?} {sheet:?}");
+    assert!(cx.debug_bounds("tool-prompt").is_none(), "the rail names the tool");
+}
+
+#[test]
+fn picking_a_plane_offers_a_cancel_button() {
+    let mut app = TestAppContext::single();
+    let (v, _, cx) = bare(&mut app);
+    let at = (891., 412.);
+    fit(cx, at, bars(at), 0.);
+    assert!(cx.debug_bounds("act-cancel").is_none());
+    let picks: [fn(&mut crate::viewport::Viewport, &mut gpui::Context<crate::viewport::Viewport>); 2] =
+        [|v, cx| v.begin_sketch(cx), |v, cx| v.aim_section(cx)];
+    for pick in picks {
+        cx.update(|_, cx| v.update(cx, pick));
+        settle(cx);
+        assert!(inside(cx.debug_bounds("act-cancel").unwrap(), at, bars(at)));
+        press(cx, "act-cancel");
+        assert!(cx.read(|cx| !v.read(cx).picking_plane() && !v.read(cx).section_aiming()));
+        assert!(cx.debug_bounds("act-cancel").is_none());
+    }
+}
+
+#[test]
 fn the_short_phone_pad_keeps_zero_and_decimal_clear_of_its_actions() {
     let mut app = TestAppContext::single();
     let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
@@ -641,5 +678,116 @@ fn the_settings_of_a_value_box_wait_for_the_switch_and_leave_the_picked_face_in_
         for b in focus {
             assert!(!sheet.intersects(&b), "{at:?} {sheet:?} covers {b:?}");
         }
+    }
+}
+
+#[test]
+fn a_value_box_keeps_clear_of_its_open_tool_sheet() {
+    for at in [(891., 412.), (780., 360.)] {
+        let mut app = TestAppContext::single();
+        let Some((_, _, cx)) = in_a_value_box(&mut app) else { return };
+        fit(cx, at, bars(at), 0.);
+        press(cx, "sheet-tool");
+        let [sheet, popup] = ["sheet", "value-popup"].map(|id| cx.debug_bounds(id).unwrap_or_else(|| panic!("{id}")));
+        let both = sheet.intersect(&popup);
+        assert!(both.is_empty(), "{at:?} {sheet:?} {popup:?}");
+        let card = cx.debug_bounds("tool-card").expect("tool card");
+        assert!(inside(card, at, bars(at)) && card.bottom() <= sheet.bottom() + px(0.6), "{at:?} {card:?} {sheet:?}");
+        let handle = cx.debug_bounds("tool-sheet-handle").unwrap();
+        assert!(card.top() - handle.top() < px(TARGET), "{at:?} the handle touches its card");
+    }
+}
+
+#[test]
+fn the_view_controls_scroll_inside_one_whole_card() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    let at = (780., 360.);
+    fit(cx, at, bars(at), 0.);
+    let card = cx.debug_bounds("view-controls").expect("view controls");
+    assert!(inside(card, at, bars(at)), "{card:?}");
+}
+
+#[test]
+fn every_pick_without_a_card_has_a_cancel_button_on_a_phone_and_a_tablet() {
+    type Start = fn(&mut crate::viewport::Viewport, &mut gpui::Context<crate::viewport::Viewport>);
+    let picks: [(&str, Start); 5] = [
+        ("plane", |v, cx| v.begin_sketch(cx)),
+        ("section", |v, cx| v.aim_section(cx)),
+        ("cube", |v, cx| v.begin_cube_pick("top", cx)),
+        ("light", |v, cx| v.start_key_aim(cx)),
+        ("points", |v, cx| v.start_point_pick("measure", 2, cx).unwrap()),
+    ];
+    let mut app = TestAppContext::single();
+    let (v, _, cx) = bare(&mut app);
+    for fingers in [false, true] {
+        if fingers {
+            crate::ui::use_fingers();
+        }
+        for at in [(891., 412.), (1280., 800.)] {
+            fit(cx, at, Edges::default(), 0.);
+            for (name, pick) in picks {
+                let space = if name == "light" { "render-tab-environment" } else { "workspace-model" };
+                cx.update(|window, cx| run(space, window, cx));
+                settle(cx);
+                cx.update(|_, cx| v.update(cx, pick));
+                settle(cx);
+                assert!(cx.read(|cx| v.read(cx).pick_waits()), "{name}");
+                let offered = cx.debug_bounds("act-cancel");
+                assert_eq!(offered.is_some(), fingers || at.0 < 1000., "{name} {at:?} fingers {fingers}");
+                match offered {
+                    Some(b) => {
+                        assert!(inside(b, at, Edges::default()), "{name} {at:?}");
+                        press(cx, "act-cancel");
+                    }
+                    None => cx.update(|_, cx| v.update(cx, |v, cx| v.end_pick(cx))),
+                }
+                assert!(!cx.read(|cx| v.read(cx).pick_waits()), "{name}");
+                settle(cx);
+                assert!(cx.debug_bounds("act-cancel").is_none(), "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn many_picks_scroll_inside_the_tool_sheet_of_a_short_phone() {
+    let mut app = TestAppContext::single();
+    let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
+    let at = (780., 360.);
+    fit(cx, at, bars(at), 0.);
+    press(cx, "act-cancel");
+    let faces = (0..6).map(|face| {
+        let normal = [[0., 0., 1.], [0., 0., -1.], [1., 0., 0.], [-1., 0., 0.], [0., 1., 0.], [0., -1., 0.]][face];
+        Pick::Face { body: "a".into(), face: face as _, point: [3.5, -7., 2.5], normal }
+    });
+    let faces: Vec<_> = faces.collect();
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(faces, cx)));
+    cx.update(|window, cx| run("shell", window, cx));
+    let arm = Target { field: "faces", kind: PickKind::Face, many: true };
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_arm(Some(arm), cx)));
+    settle(cx);
+    let rows = cx.read(|cx| v.read(cx).target_rows().map_or(0, |r| r.len()));
+    assert!(rows > 3, "{rows}");
+    if cx.debug_bounds("tool-card").is_none() {
+        press(cx, "sheet-tool");
+    }
+    let [sheet, card] = ["sheet", "tool-card"].map(|id| cx.debug_bounds(id).unwrap_or_else(|| panic!("{id}")));
+    assert!(card.bottom() <= sheet.bottom() + px(0.6), "{card:?} {sheet:?}");
+}
+
+#[test]
+fn a_phone_reads_what_was_refused_while_a_tool_runs() {
+    use crate::shell::tool_chrome::said_line;
+    let mut app = TestAppContext::single();
+    let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
+    crate::ui::use_fingers();
+    let at = (891., 412.);
+    fit(cx, at, bars(at), 0.);
+    let why = "Enter a sketch first";
+    cx.update(|_, cx| v.update(cx, |v, cx| v.say(why.into(), cx)));
+    for hints in [true, false] {
+        let said = cx.read(|cx| said_line(v.read(cx), true, hints, true));
+        assert!(said.as_ref().is_some_and(|l| l.ends_with(why)), "{said:?}");
     }
 }

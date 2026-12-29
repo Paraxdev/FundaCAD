@@ -6,7 +6,7 @@ use crate::viewport::finger_tests::Hand;
 
 /// The app on a phone held sideways, 3120 by 1440 pixels at the scale it runs in.
 pub(crate) fn phone(app: &mut TestAppContext) -> Option<(View, &mut VisualTestContext)> {
-    app.update(|cx| cx.set_global(crate::ui::ForFingers));
+    crate::ui::use_fingers();
     let (_, v, cx) = open(app, None)?;
     high(cx, 640.);
     Some((v, cx))

@@ -1043,11 +1043,27 @@ impl Viewport {
         self.sketch_typing() || self.blend_typing() || self.text_form_open()
     }
 
-    /// FundaCAD 1's prompt banner: what the armed tool or the face under the pointer wants next.
+    /// FundaCAD 1's prompt banner: what the armed tool or the face under the pointer wants next, then the news.
     pub fn prompt(&self) -> Option<String> {
+        let parts: Vec<_> = self.asks().into_iter().chain(self.news()).collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+
+    /// What was refused, done or missed just now.
+    pub fn news(&self) -> Option<String> {
+        let parts: Vec<_> = self.message.iter().chain(&self.said).cloned().collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+
+    /// The news is a tool's own line, with the keys it takes.
+    pub fn news_is_hint(&self) -> bool {
+        self.hinted && self.message.is_none()
+    }
+
+    /// `prompt` without the news.
+    pub fn asks(&self) -> Option<String> {
         if let Some(section) = self.section_prompt() {
-            let said = self.message.iter().chain(&self.said).cloned();
-            return Some([section].into_iter().chain(said).collect::<Vec<_>>().join(" · "));
+            return Some(section);
         }
         let mut parts = Vec::new();
         match (&self.push, &self.hover) {
@@ -1072,8 +1088,6 @@ impl Viewport {
         parts.extend(self.key_aim_prompt());
         parts.extend(self.point_pick_prompt());
         parts.extend(self.mechanism_prompt());
-        parts.extend(self.message.clone());
-        parts.extend(self.said.clone());
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
 
