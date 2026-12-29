@@ -249,9 +249,10 @@ impl Worker {
 
     // Traced in short slices with rests between, and given up when the newest list no longer wants it.
     fn trace(&mut self, k: &str, m: PageMaterial) -> Rendered {
-        let started = Instant::now();
+        let mut started = Instant::now();
         let (w, h) = key::size(k);
         let t = self.tracer.as_mut().expect("made in render");
+        t.take_build_time();
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             studio_ball::stage(t, m, (w, h));
             t.set_bloom(None);
@@ -270,6 +271,8 @@ impl Worker {
                 Ok(done) => done,
                 Err(_) => return Rendered::Fault("the tracer panicked".into()),
             };
+            // Building a kernel takes a phone many seconds, once, and says nothing about the next preview.
+            started += t.take_build_time();
             if let Some(f) = t.fault() {
                 return Rendered::Fault(f);
             }
