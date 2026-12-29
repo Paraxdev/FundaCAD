@@ -300,6 +300,7 @@
     "patternRect": [["countX", "count"], ["countY", "count"], ["spacingX", "length"], ["spacingY", "length"]],
     "patternLinear": [["count", "count"], ["spacing", "length"]],
     "patternCircular": [["count", "count"], ["angle", "angle"]],
+    "patternPath": [["count", "count"], ["spacing", "length"], ["startOffset", "length"], ["endOffset", "length"]],
     "simplifyMesh": [["tolerance", "angle"]],
     "cleanUp": [["tolerance", "length"]],
     "scale": [["factor", "count"], ["sx", "count"], ["sy", "count"], ["sz", "count"]],

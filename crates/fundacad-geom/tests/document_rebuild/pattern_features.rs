@@ -10,34 +10,34 @@ use fundacad_geom::kernel::{self, Kind};
 use fundacad_isolated_test::isolated_test as test;
 use serde_json::{json, Value};
 
-const BOX: f64 = 80.0 * 80.0 * 10.0;
+pub(super) const BOX: f64 = 80.0 * 80.0 * 10.0;
 
-fn build(raw: &Value) -> Rebuild {
+pub(super) fn build(raw: &Value) -> Rebuild {
     let doc: CadDocument = serde_json::from_value(raw.clone()).expect("a document");
     builder::rebuild(&doc, raw, &NoWatch).expect("not cancelled")
 }
 
-fn errors(r: &Rebuild) -> Vec<String> {
+pub(super) fn errors(r: &Rebuild) -> Vec<String> {
     r.errors.iter().map(|e| e.message.clone()).collect()
 }
 
-fn only_body(r: &Rebuild) -> &builder::BuiltBody {
+pub(super) fn only_body(r: &Rebuild) -> &builder::BuiltBody {
     assert!(r.errors.is_empty(), "errors: {:?}", errors(r));
     assert_eq!(r.bodies.len(), 1, "one body");
     &r.bodies[0]
 }
 
-fn volume_of(raw: &Value) -> f64 {
+pub(super) fn volume_of(raw: &Value) -> f64 {
     let r = build(raw);
     kernel::volume(&only_body(&r).shape)
 }
 
-fn close(got: f64, want: f64) {
+pub(super) fn close(got: f64, want: f64) {
     assert!((got - want).abs() < 1e-6 * want, "volume {got}, want {want}");
 }
 
 /// An 80 x 80 x 10 box (z -5..5) with one 6 mm through hole at `at` on top.
-fn holed(at: [f64; 2], pattern: Option<Value>) -> Value {
+pub(super) fn holed(at: [f64; 2], pattern: Option<Value>) -> Value {
     let mut features = vec![
         json!({"id": "b", "type": "box", "length": 80, "width": 80, "height": 10}),
         json!({"id": "h", "type": "hole", "diameter": 6, "extent": "through",
@@ -48,7 +48,7 @@ fn holed(at: [f64; 2], pattern: Option<Value>) -> Value {
     json!({"parameters": {"n": 6}, "features": features})
 }
 
-fn hole_vol() -> f64 {
+pub(super) fn hole_vol() -> f64 {
     PI * 9.0 * 10.0
 }
 

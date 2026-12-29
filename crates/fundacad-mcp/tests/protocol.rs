@@ -320,6 +320,35 @@ fn a_hole_patterned_by_feature_builds_six_holes() {
     assert!(rs[4].text.contains(&format!("vol {want:.1} mm3")), "{}", rs[4].text);
 }
 
+#[test]
+fn a_hole_repeats_along_a_path_sketch() {
+    let hole = json!({"id": "hole1", "type": "hole", "diameter": 6, "extent": "through",
+                      "face": {"kind": "face", "by": "nearest", "point": [-30, 0, 5], "body": "body1"},
+                      "points": [[-30, 0, 5]]});
+    let path = json!({"id": "sk1", "type": "sketch", "plane": "XY",
+                      "entities": [{"type": "line", "id": "l", "x1": -30, "y1": 0, "x2": 30, "y2": 0}]});
+    let along = |more: Value| {
+        let mut f = json!({"id": "pp1", "type": "patternPath", "path": "sk1", "count": "n", "features": ["hole1"]});
+        f.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({"feature": f})
+    };
+    let rs = drive(&[
+        ("feature_add", json!({"feature": {"id": "bx1", "type": "box", "length": 80, "width": 80, "height": 10}})),
+        ("feature_add", json!({"feature": hole})),
+        ("feature_add", json!({"feature": path})),
+        ("param_set", json!({"name": "n", "expr": 4})),
+        ("feature_add", along(json!({}))),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "pp1", "patch": {"spacing": 25}})),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "pp1", "patch": {"path": "nope"}})),
+    ]);
+    // 80 * 80 * 10 less four 6 mm through holes.
+    assert!(rs[5].text.contains("vol 62869 mm3"), "{}", rs[5].text);
+    assert!(rs[7].text.contains("room for 3"), "{}", rs[7].text);
+    assert!(rs[8].text.contains("nope"), "{}", rs[8].text);
+}
+
 /// The build writes the tracked face's extent in, and the hole then rides the
 /// top of the box up when its height parameter grows.
 #[test]

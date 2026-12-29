@@ -192,6 +192,7 @@ const PREFIXES: &[(&str, &str)] = &[
     ("duplicate", "dup"),
     ("patternCircular", "pc"),
     ("patternLinear", "pln"),
+    ("patternPath", "pp"),
     ("split", "spl"),
     ("separate", "sep"),
     ("textOnFace", "txt"),
@@ -961,6 +962,7 @@ const REFERENCE_FIELDS: &[(&str, &[(&str, &str)])] = &[
     ("loft", &[("sketches", "sketch")]),
     ("patternLinear", &[("features", "")]),
     ("patternCircular", &[("features", "")]),
+    ("patternPath", &[("path", "sketch"), ("features", "")]),
     ("patternRect", &[("features", "")]),
 ];
 

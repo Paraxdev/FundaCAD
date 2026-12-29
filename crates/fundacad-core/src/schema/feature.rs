@@ -84,6 +84,14 @@ open_enum! {
     pub enum FillRule { EvenOdd = "evenodd" }
 }
 open_enum! {
+    /// A path pattern's copies over the whole length, or `spacing` apart. Absent means `distance` once `spacing` is set.
+    pub enum PathSpread { Even = "even", Distance = "distance" }
+}
+open_enum! {
+    /// Whether each copy of a path pattern turns with the path.
+    pub enum PathOrientation { Follow = "follow", Keep = "keep" }
+}
+open_enum! {
     pub enum SplitKeep { Top = "top", Bottom = "bottom", Both = "both" }
 }
 
@@ -693,6 +701,25 @@ feature_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")] features: Option<Vec<String>>,
     }
 );
+feature_struct!(
+    /// Along a sketch's curves (`path`) or a chain of model edges (`edges`). The source is copy one and stays, `spread`
+    /// picks between the whole length and `spacing` apart.
+    PatternPath {
+        count: Num,
+        #[serde(default, skip_serializing_if = "Option::is_none")] path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] edges: Option<OneOrMany<Selector>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] spread: Option<PathSpread>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] spacing: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] start_offset: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] end_offset: Option<Num>,
+        /// Absent means `follow`.
+        #[serde(default, skip_serializing_if = "Option::is_none")] orientation: Option<PathOrientation>,
+        /// Runs from the path's other end, or round a closed path the other way.
+        #[serde(default, skip_serializing_if = "Option::is_none")] reverse: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] bodies: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] features: Option<Vec<String>>,
+    }
+);
 feature_struct!(SimplifyMesh { tolerance: Num });
 feature_struct!(
     /// `sx`/`sy`/`sz` override `factor` per axis; `about` is held still.
@@ -814,6 +841,7 @@ tagged_enum! {
         PatternRect(PatternRect) = "patternRect",
         PatternLinear(PatternLinear) = "patternLinear",
         PatternCircular(PatternCircular) = "patternCircular",
+        PatternPath(PatternPath) = "patternPath",
         SimplifyMesh(SimplifyMesh) = "simplifyMesh",
         Scale(Scale) = "scale",
         Move(Move) = "move",
@@ -865,6 +893,7 @@ macro_rules! each_known {
             Feature::PatternRect($f) => $e,
             Feature::PatternLinear($f) => $e,
             Feature::PatternCircular($f) => $e,
+            Feature::PatternPath($f) => $e,
             Feature::SimplifyMesh($f) => $e,
             Feature::Scale($f) => $e,
             Feature::Move($f) => $e,
