@@ -25,6 +25,7 @@ use super::node_selection::{self, Act};
 use super::picture_node;
 use super::previews::{self, Shown, Slot};
 use super::ramp_editor;
+use super::script_node;
 use super::source_picker::{self, For};
 use super::value_field;
 use super::Shell;
@@ -47,6 +48,7 @@ use crate::viewport::shader_graph::layout::{self, Hit, Row};
 use crate::viewport::shader_graph::{self, Convert, Edit, Graph, Node, Param, Socket, OUTPUT, PRINCIPLED};
 use crate::viewport::shader_guide;
 use crate::viewport::shader_program::blend::Whole;
+use crate::viewport::shader_program::script::{self, SCRIPT};
 use crate::viewport::shader_source::End;
 use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
@@ -314,6 +316,7 @@ pub fn forget_document(cx: &mut App) {
     drop_pending();
     source_picker::forget(cx);
     material_picker::forget(cx);
+    script_node::forget(cx);
     node_names::forget(cx);
     if let Some(e) = cx.try_global::<Editor>() {
         let hide_previews = e.hide_previews;
@@ -401,17 +404,15 @@ pub fn toggle_group(e: &mut Editor, material: &str, node: &str, lead: &str) {
     }
 }
 
-/// One graph edit as an undo step; a `fold` key folds a drag's writes into one step.
-pub fn edit(vp: &Entity<Viewport>, material: &str, e: Edit, fold: Option<String>, cx: &mut App) {
+/// One graph edit as an undo step; a `fold` key folds a drag's writes into one step. Whether it was made.
+pub fn edit(vp: &Entity<Viewport>, material: &str, e: Edit, fold: Option<String>, cx: &mut App) -> bool {
     let id = material.to_string();
     vp.update(cx, |v, cx| {
         let key = fold.map(|k| format!("graph:{id}:{k}"));
         let label = Some(t_("shader.title"));
         let edited = v.edit_step(key, label, move |d| shader_graph::apply(d, &id, &e), cx);
-        if let Err(err) = edited {
-            log::warn!("shader graph: not edited: {err}");
-        }
-    });
+        edited.inspect_err(|err| log::warn!("shader graph: not edited: {err}")).is_ok()
+    })
 }
 
 type Pending = Box<dyn FnOnce(&mut App)>;
@@ -740,7 +741,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
                     let choice = n.spec().and_then(|s| s.params.iter().find(|q| q.0 == key)).map(|q| q.1);
                     if matches!(choice, Some(Param::Choice(_))) {
                         next.choice = open_choice(n, key);
-                    } else if matches!(choice, Some(Param::Picture)) {
+                    } else if matches!(choice, Some(Param::Picture | Param::Code)) {
                         pick = Some(id.clone());
                     } else if !matches!(choice, Some(Param::Colour(_) | Param::Stops | Param::Material)) {
                         next.drag = node_drag(&g, &next.selected, p);
@@ -787,7 +788,11 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
     *cx.global_mut::<Editor>() = next;
     cx.refresh_windows();
     if let Some(node) = pick {
-        picture_node::choose(vp, &material, &node, window, cx);
+        if g.node(&node).is_some_and(|n| n.kind == SCRIPT) {
+            script_node::open(vp, &material, &node, window, cx);
+        } else {
+            picture_node::choose(vp, &material, &node, window, cx);
+        }
     }
     if let Some(what) = name {
         node_names::start(vp, &material, what, window, cx);
@@ -1272,7 +1277,10 @@ const NAMED_OUTPUTS: [&str; 21] = [
     "z",
 ];
 
-pub(super) fn output_label(key: &str, s: Socket) -> String {
+pub(super) fn output_label(n: &Node, key: &str, s: Socket) -> String {
+    if let Some(own) = script::label(n, key, true) {
+        return own;
+    }
     t_(match s {
         _ if NAMED_OUTPUTS.contains(&key) => return t_(&format!("shader.out.{key}")),
         Socket::Vector if key != "normal" => "shader.out.vector",
@@ -1286,6 +1294,11 @@ pub(super) fn output_label(key: &str, s: Socket) -> String {
 
 pub fn input_label(key: &str) -> String {
     t_(&format!("shader.in.{key}"))
+}
+
+/// [`input_label`] with what the script of a Script node calls it.
+pub fn label_on(n: &Node, key: &str) -> String {
+    script::label(n, key, false).unwrap_or_else(|| input_label(key))
 }
 
 /// The line naming the inputs the renderers leave undrawn and why, None when they draw all of the graph.
@@ -1650,7 +1663,7 @@ fn node_box(
                     .flex()
                     .justify_end()
                     .text_color(t.text_dim)
-                    .child(output_label(key, s))
+                    .child(output_label(n, key, s))
                     .into_any_element()
             }
             Row::Param(key) => {
@@ -1701,8 +1714,11 @@ fn node_box(
                             .child(value_box(t, z, id, value).when(open, |d| d.border_color(t.accent)))
                             .into_any_element()
                     }
-                    Some(Param::Picture) => {
-                        let row = picture_node::file_row(n);
+                    Some(kind @ (Param::Picture | Param::Code)) => {
+                        let (row, glyph) = match kind {
+                            Param::Code => (script_node::row(g, n), "code"),
+                            _ => (picture_node::file_row(n), "refImage"),
+                        };
                         let ink = if row.warns { t.warn } else { t.text_dim };
                         let value = div()
                             .flex_1()
@@ -1710,7 +1726,7 @@ fn node_box(
                             .flex()
                             .items_center()
                             .gap(px(S_1 * z))
-                            .child(crate::ui::icon(if row.warns { "warning" } else { "refImage" }, FS_10 * z, ink))
+                            .child(crate::ui::icon(if row.warns { "warning" } else { glyph }, FS_10 * z, ink))
                             .child(
                                 div().min_w_0().truncate().when(row.warns, |d| d.text_color(t.warn)).child(row.text),
                             );
@@ -1781,7 +1797,7 @@ fn node_box(
             }
             Row::Input(key) => {
                 let input = n.input(key).expect("row of an input");
-                let label = input_label(key);
+                let label = label_on(n, key);
                 let linked = n.links.contains_key(*key);
                 match input.socket {
                     Socket::Float | Socket::Whole if !linked => {
@@ -1789,7 +1805,7 @@ fn node_box(
                     }
                     Socket::Color if !linked && n.kind != PRINCIPLED && n.kind != OUTPUT => {
                         let own = shader_graph::colour_key(key);
-                        let now = shader_graph::colour_param(n, &own, shader_graph::UNPLUGGED);
+                        let now = shader_graph::colour_param(n, &own, script::default_colour(n, key));
                         let (vp, mid, nid) = (vp.clone(), material.to_string(), n.id.clone());
                         let id = SharedString::from(field_id(&n.id, key));
                         let picker = swatch(t, z, ColourPicker::new(id, now)).on_change(move |rgb, done, cx| {

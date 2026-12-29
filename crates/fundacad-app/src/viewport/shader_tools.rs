@@ -17,12 +17,15 @@ pub(super) const COLOR: f32 = 52.0;
 /// A curve's segment from the x in the header's w, folded into its dst like SEGMENT.
 pub(super) const CURVE: f32 = 53.0;
 pub(super) const REMAP_T: f32 = 54.0;
+/// Times k.x, plus the rest of k.
+pub(super) const LINEAR: f32 = 55.0;
 #[cfg(test)]
-pub const CODES: [f32; 5] = [SHADE, BLEND, COLOR, CURVE, REMAP_T];
+pub const CODES: [f32; 6] = [SHADE, BLEND, COLOR, CURVE, REMAP_T, LINEAR];
 
 /// What MATH counts, in graph.wgsl's g_math order.
 const PLAIN: [&str; 6] = ["add", "subtract", "multiply", "min", "max", "pow"];
-/// What SHADE counts, in tools.wgsl's g_calc order; past the list come a blend of two values and a hold to 0 to 1.
+/// What SHADE counts, in tools.wgsl's g_calc order; past the list come a blend of two values, a hold to 0 to 1 and what
+/// only scripts take.
 const FURTHER: [&str; 21] = [
     "divide",
     "log",
@@ -46,8 +49,10 @@ const FURTHER: [&str; 21] = [
     "cosine",
     "tangent",
 ];
-const LERP: f32 = 21.0;
-const CLAMP: f32 = 22.0;
+pub(super) const LERP: f32 = 21.0;
+pub(super) const CLAMP: f32 = 22.0;
+pub(super) const ATAN2: f32 = 23.0;
+pub(super) const TRUNC: f32 = 24.0;
 
 const INVERT: f32 = 0.0;
 const HUE: f32 = 1.0;
@@ -90,7 +95,7 @@ pub fn fit_math(op: &str, inputs: &mut Vec<Input>) {
 
 impl<'a> Compiler<'a> {
     /// A step of tools.wgsl, or its value when all it reads is known.
-    fn tool(&mut self, code: f32, a: V, b: Option<V>, t: Option<V>, k: [f32; 4]) -> Option<V> {
+    pub(super) fn tool(&mut self, code: f32, a: V, b: Option<V>, t: Option<V>, k: [f32; 4]) -> Option<V> {
         let known = |v: Option<V>| v.map_or(Some([0.0; 4]), |v| self.value(v));
         if let (Some(x), Some(y), Some(z)) = (self.value(a), known(b), known(t)) {
             return self.konst(eval(code, x, y, z[0], k));
@@ -98,7 +103,7 @@ impl<'a> Compiler<'a> {
         self.step(Op { code, dst: None, a: Some(a), b, t, at: None, w: 0.0, k })
     }
 
-    fn shade(&mut self, op: f32, a: V, b: Option<V>, t: Option<V>) -> Option<V> {
+    pub(super) fn shade(&mut self, op: f32, a: V, b: Option<V>, t: Option<V>) -> Option<V> {
         self.tool(SHADE, a, b, t, [0.0, op, 0.0, 0.0])
     }
 
@@ -257,6 +262,9 @@ fn calc(op: u32, a: f32, b: f32, t: f32) -> f32 {
         }
         21 => a + (b - a) * t,
         22 => a.clamp(0.0, 1.0),
+        23 if a == 0.0 && b == 0.0 => 0.0,
+        23 => a.atan2(b),
+        24 => a.trunc(),
         _ => a,
     }
 }
@@ -358,6 +366,7 @@ pub fn eval(code: f32, a: V4, b: V4, t: f32, k: V4) -> V4 {
         }
         COLOR => colored(color(k[1] as u32, three(a), b, t)),
         REMAP_T => each(a, b, |a, b| remap(a, b, t, k)),
+        LINEAR => [a[0] * k[0] + k[1], a[1] * k[0] + k[2], a[2] * k[0] + k[3], a[3]],
         _ => a,
     })
 }

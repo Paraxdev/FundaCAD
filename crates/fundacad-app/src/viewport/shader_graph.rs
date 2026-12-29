@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 
 use super::material::{Colour, Field, Finish, Flag};
 use super::shader_frames::{Frame, FRAMES_KEY};
+use super::shader_program::{coords, patterns, script};
 
 pub const GRAPH_KEY: &str = "surfaceGraph";
 pub const PRINCIPLED: &str = "principled";
@@ -103,6 +104,8 @@ pub enum Param {
     Picture,
     /// Another material of the library, by its id.
     Material,
+    /// The source of a Script node, see shader_script.rs.
+    Code,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -843,7 +846,7 @@ const LEGACY_OUTPUT: [Input; 3] =
 
 /// Every node, those of the built patterns after the others.
 pub fn specs() -> impl Iterator<Item = &'static Spec> {
-    SPECS.iter().chain(&super::shader_program::coords::SPECS).chain(&super::shader_program::patterns::SPECS)
+    SPECS.iter().chain(&coords::SPECS).chain(&patterns::SPECS).chain(&script::SPECS)
 }
 
 pub fn spec(kind: &str) -> Option<&'static Spec> {
@@ -939,6 +942,9 @@ impl Node {
 
     /// The inputs drawn, the output node's older ones only while linked.
     pub fn inputs(&self) -> Vec<Input> {
+        if let Some(r) = script::of(self) {
+            return r.inputs.clone();
+        }
         let mut out: Vec<Input> = self.spec().map(|s| s.inputs.to_vec()).unwrap_or_default();
         if self.kind == "noise" && self.choice("dims") != "4d" {
             out.retain(|i| i.key != "w");

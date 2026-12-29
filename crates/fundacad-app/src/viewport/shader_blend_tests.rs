@@ -251,10 +251,10 @@ fn heights_blend_about_their_middle_and_a_normal_map_against_the_plain_surface()
 fn a_mix_too_big_for_the_renderers_names_what_it_leaves_out() {
     let noisy = |id: &str| {
         let mut nodes = vec![json!({"id": "v0", "type": "noise"}), json!({"id": "w", "type": "wave"})];
-        for i in 1..90 {
+        for i in 1..180 {
             nodes.push(json!({"id": format!("v{i}"), "type": "math", "in": {"a": format!("v{}", i - 1)}, "params": {"b": i, "op": "add"}}));
         }
-        nodes.push(json!({"id": "p", "type": "principled", "in": {"baseColor": "w", "roughness": "v89"}}));
+        nodes.push(json!({"id": "p", "type": "principled", "in": {"baseColor": "w", "roughness": "v179"}}));
         made(id, nodes, "p")
     };
     let m = mix_of("m", "big", "red", json!({"t": "n"}), 0.5);

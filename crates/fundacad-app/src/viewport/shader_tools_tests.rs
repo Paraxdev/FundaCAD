@@ -249,11 +249,12 @@ fn case(name: String, want: f32, period: f32, wild: bool) -> Case {
 fn the_interpreter_agrees_with_the_cpu_and_stays_finite_on_awkward_values() {
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
     let (mut programs, mut cases) = (Vec::new(), Vec::new());
-    let steps = (0..23)
+    let steps = (0..25)
         .map(|op| (SHADE, op))
         .chain((0..BLEND_MODES.len()).map(|m| (BLEND, m)))
         .chain((0..4).map(|m| (COLOR, m)))
-        .chain((0..REMAP_KINDS.len()).map(|k| (REMAP_T, k)));
+        .chain((0..REMAP_KINDS.len()).map(|k| (REMAP_T, k)))
+        .chain([(LINEAR, 1)]);
     for (code, op) in steps {
         for round in 0..48 {
             let wild = round % 2 == 1;

@@ -5,7 +5,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::shader_editor::{
-    input_label, node_look, node_name, outline_look, output_label, socket_colour, title_look, zoomed, Drag, Editor,
+    label_on, node_look, node_name, outline_look, output_label, socket_colour, title_look, zoomed, Drag, Editor,
     ROW_PAD, VECTOR_ROUND,
 };
 use crate::i18n::t as t_;
@@ -163,14 +163,14 @@ pub fn cards(t: &Theme, e: &Editor, g: &Graph) -> Vec<AnyElement> {
         for (k, from) in card.outs.iter().enumerate() {
             let Some((n, key, socket)) = g.feed(from) else { continue };
             let on = lit(from, None);
-            body.push(line(k, false, &n.id, output_label(key, socket)));
+            body.push(line(k, false, &n.id, output_label(n, key, socket)));
             body.push(slot(k).right(-px(r(on))).child(dot(t, z, socket, on)));
         }
         for (k, (node, key)) in card.ins.iter().enumerate() {
             let k = k + card.outs.len();
-            let Some(i) = g.node(node).and_then(|n| n.input(key)) else { continue };
+            let Some((n, i)) = g.node(node).and_then(|n| Some((n, n.input(key)?))) else { continue };
             let on = lit(node, Some(key));
-            body.push(line(k, true, node, input_label(key)));
+            body.push(line(k, true, node, label_on(n, key)));
             body.push(slot(k).left(-px(r(on))).child(dot(t, z, i.socket, on)));
         }
         let head = header(t, z, f, name.clone()).border_b(px(BORDER)).border_color(t.float_line());

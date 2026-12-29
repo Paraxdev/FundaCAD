@@ -147,7 +147,8 @@ fn hand_on(g: &mut Graph, old: &Node, id: &str) {
             (Param::Whole { lo, hi, .. }, Some(Param::Whole { .. })) => within(v, lo, hi),
             (Param::Colour(_), Some(Param::Colour(_)))
             | (Param::Stops, Some(Param::Stops))
-            | (Param::Curve, Some(Param::Curve)) => Some(v.clone()),
+            | (Param::Curve, Some(Param::Curve))
+            | (Param::Code, Some(Param::Code)) => Some(v.clone()),
             _ => None,
         };
         new.params.extend(kept.map(|v| (key.to_string(), v)));

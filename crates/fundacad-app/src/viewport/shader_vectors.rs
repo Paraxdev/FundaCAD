@@ -13,11 +13,11 @@ use crate::viewport::shader_graph::{SWITCH_INPUTS, VECTOR_OPS};
 /// Moves the place the patterns after it are drawn at, or back to the surface point.
 pub(in crate::viewport) const AT: f32 = 30.0;
 /// The surface point in mm, k.x 1 from the middle of the body's box.
-const PLACE: f32 = 31.0;
-const VIEW: f32 = 32.0;
-const VECTOR: f32 = 33.0;
+pub(super) const PLACE: f32 = 31.0;
+pub(super) const VIEW: f32 = 32.0;
+pub(super) const VECTOR: f32 = 33.0;
 const ROTATE: f32 = 34.0;
-const CHOOSE: f32 = 35.0;
+pub(super) const CHOOSE: f32 = 35.0;
 const COMBINE: f32 = 36.0;
 /// A vector as a normal, kept on the side the surface faces.
 const NORMAL: f32 = 37.0;
@@ -26,9 +26,9 @@ pub const CODES: [f32; 8] = [AT, PLACE, VIEW, VECTOR, ROTATE, CHOOSE, COMBINE, N
 
 /// VECTOR's kinds, as graph.wgsl's g_vector counts them.
 const DOT: f32 = 0.0;
-const CROSS: f32 = 1.0;
+pub(super) const CROSS: f32 = 1.0;
 const LENGTH: f32 = 2.0;
-const NORMALIZE: f32 = 3.0;
+pub(super) const NORMALIZE: f32 = 3.0;
 const REFLECT: f32 = 4.0;
 const TURN: f32 = 5.0;
 
@@ -39,9 +39,14 @@ const MULTIPLY: f32 = 2.0;
 const ONES: [f32; 4] = [1.0; 4];
 
 /// The ops that sample a pattern or a picture at the place AT sets.
-fn placed(code: f32) -> bool {
+fn placed(op: &Op) -> bool {
+    let code = op.code;
+    // A script's random numbers take their cell from a value instead.
+    let cell_given = code == patterns::RANDOM && op.k[1] > 0.5;
     [NOISE, VORONOI, WAVE, SCRATCHES, BRUSHED, NOISE_KIND, CELLS, PICTURE].contains(&code)
-        || [patterns::TILES, patterns::CELL_MORE, patterns::RANDOM, patterns::FLAKES, patterns::GROWN].contains(&code)
+        || !cell_given
+            && [patterns::TILES, patterns::CELL_MORE, patterns::RANDOM, patterns::FLAKES, patterns::GROWN]
+                .contains(&code)
 }
 
 fn three(n: &Node, base: &str) -> [f32; 3] {
@@ -60,7 +65,7 @@ pub(super) fn place_steps(steps: Vec<&Op>, laid: &HashMap<V, Laid>) -> Vec<Op> {
     let mut out = Vec::with_capacity(steps.len());
     for op in steps {
         let mut op = op.clone();
-        if placed(op.code) && op.at != now {
+        if placed(&op) && op.at != now {
             now = op.at;
             let Laid { turn: [x, y, z], face } = now.and_then(|v| laid.get(&v)).copied().unwrap_or_default();
             let k = [f32::from(u8::from(now.is_some()) + u8::from(face.is_some())), x, y, z];
@@ -198,6 +203,7 @@ impl<'a> Compiler<'a> {
             "mapping" => self.mapping(n),
             "vectormath" => self.vector_math(n),
             "switch" => self.switch(n),
+            script::SCRIPT => self.script(n, key),
             _ => self.built(n, key),
         }
     }
@@ -209,7 +215,7 @@ impl<'a> Compiler<'a> {
         self.three_way(COMBINE, x, y, z, 0.0)
     }
 
-    fn three_way(&mut self, code: f32, a: V, b: V, t: V, k: f32) -> Option<V> {
+    pub(super) fn three_way(&mut self, code: f32, a: V, b: V, t: V, k: f32) -> Option<V> {
         let k = [0.0, k, 0.0, 0.0];
         self.step(Op { code, dst: None, a: Some(a), b: Some(b), t: Some(t), at: None, w: 0.0, k })
     }
@@ -289,6 +295,7 @@ impl<'a> Compiler<'a> {
             "combine" => return Some(v),
             "direction" | "flakes" => 0.5,
             "vectormath" if n.choice("op") == "normalize" => 0.5,
+            script::SCRIPT if !script::gives_place(n) => 0.5,
             _ => 0.05,
         };
         let (half, middle) = (self.konst([half; 4])?, self.konst([0.5; 4])?);

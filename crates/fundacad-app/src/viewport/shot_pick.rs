@@ -22,10 +22,12 @@ pub fn run(spec: &str, light: bool, cx: &mut App) {
     v.update(cx, |v, cx| v.shot_picks(spec, light, cx));
 }
 
-/// Opens the source picker of `<material>:<input>` at `<x>,<y>`, or the material picker of its Library material node.
+/// Opens the source picker of `<material>:<input>` at `<x>,<y>`, the material picker of its Library material node
+/// or the text of its Script node.
 pub fn source(spec: &str, window: &mut gpui::Window, cx: &mut App) {
     use super::shader_graph::LIBRARY;
-    use crate::shell::render_dock::{material_parts, shader_editor, source_picker};
+    use super::shader_program::script::SCRIPT;
+    use crate::shell::render_dock::{material_parts, script_node, shader_editor, source_picker};
     let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
     let mut parts = spec.split([':', ',']).map(str::trim);
     let (Some(material), Some(input)) = (parts.next(), parts.next()) else { return };
@@ -35,6 +37,11 @@ pub fn source(spec: &str, window: &mut gpui::Window, cx: &mut App) {
         let node = shader_editor::graph_of(&v, material, cx)
             .and_then(|(g, _)| g.nodes.into_iter().find(|n| n.kind == LIBRARY));
         return node.into_iter().for_each(|n| material_parts::choose(&v, material, &n.id, at, window, cx));
+    }
+    if input == SCRIPT {
+        let node =
+            shader_editor::graph_of(&v, material, cx).and_then(|(g, _)| g.nodes.into_iter().find(|n| n.kind == SCRIPT));
+        return node.into_iter().for_each(|n| script_node::open(&v, material, &n.id, window, cx));
     }
     let to = shader_editor::graph_of(&v, material, cx).and_then(|(g, _)| g.principled().map(|n| n.id.clone()));
     let Some(to) = to else { return };

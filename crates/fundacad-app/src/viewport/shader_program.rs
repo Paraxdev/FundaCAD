@@ -14,6 +14,8 @@ pub mod blend;
 pub mod coords;
 #[path = "shader_patterns.rs"]
 pub mod patterns;
+#[path = "shader_script.rs"]
+pub mod script;
 #[path = "shader_tools.rs"]
 pub mod tools;
 #[path = "shader_vectors.rs"]
@@ -32,7 +34,7 @@ use super::shader_graph::{
 use super::shader_mean::{self, Driven};
 
 /// The steps a graph may have and the values it may hold at once, as graph.wgsl's G_REGS.
-pub const MAX_OPS: usize = 128;
+pub const MAX_OPS: usize = 256;
 pub const REGS: usize = 24;
 /// The steps [`super::wear`] takes past those, G_MAX being both.
 pub const WEAR_OPS: usize = 10;
@@ -577,7 +579,19 @@ impl<'a> Compiler<'a> {
         if let Some(r) = self.done.get(&name) {
             return Some(*r);
         }
-        let r = match key {
+        if !self.visiting.insert(name.clone()) {
+            return None;
+        }
+        let r = self.further(n, key);
+        self.visiting.remove(&name);
+        let r = r?;
+        self.done.insert(name, r);
+        Some(r)
+    }
+
+    /// An output of `n` past its first.
+    fn further(&mut self, n: &'a Node, key: &'static str) -> Option<V> {
+        Some(match key {
             "random" if n.kind == "voronoi" => {
                 let metric = CELL_METRICS.iter().position(|o| *o == n.choice("metric")).unwrap_or(0) as f32;
                 self.cell_more(n, metric, false)?
@@ -592,9 +606,7 @@ impl<'a> Compiler<'a> {
                 let p = self.node(n)?;
                 self.out(LUMINANCE, Some(p), None, [0.0; 4])?
             }
-        };
-        self.done.insert(name, r);
-        Some(r)
+        })
     }
 
     fn picture(&mut self, n: &Node, bends: bool) -> Option<V> {
@@ -872,55 +884,96 @@ impl<'a> Compiler<'a> {
         if ops.len() > MAX_OPS {
             return None;
         }
-        let mut last = HashMap::new();
-        for (i, op) in ops.iter().enumerate() {
-            for v in op.reads().chain(op.dst) {
-                last.insert(v, i);
-            }
-        }
-        let mut free: Vec<usize> = (0..SCRATCH).rev().collect();
-        let mut held: HashMap<V, usize> = HashMap::new();
-        let mut p = vec![[0.0f32; 4]; 1 + 2 * ops.len()];
-        p[0][0] = ops.len() as f32;
-        for (i, op) in ops.iter().enumerate() {
-            let reg = |v: Option<V>| v.and_then(|v| held.get(&v)).map_or(0.0, |r| *r as f32);
-            let (a, b, t) = (reg(op.a), reg(op.b), reg(op.t));
-            // The interpreter reads every operand before it writes, so what dies here frees its register for dst.
-            let dying: Vec<V> = op.reads().filter(|v| last[v] == i && Some(*v) != op.dst).collect();
-            for v in dying {
-                if let Some(r) = held.remove(&v) {
-                    free.push(r);
-                }
-            }
-            let dst = match op.dst {
-                None => SCRATCH,
-                Some(v) => match held.get(&v) {
-                    Some(r) => *r,
-                    None => {
-                        let r = free.pop()?;
-                        held.insert(v, r);
-                        r
-                    }
-                },
-            };
-            if let Some(v) = op.dst.filter(|v| last[v] == i) {
-                free.extend(held.remove(&v));
-            }
-            let mut k = op.k;
-            if op.t.is_some() {
-                k[0] = t;
-            }
-            p[1 + 2 * i] = [op.code, dst as f32, a, b];
-            if [SEGMENT, PICTURE, tools::CURVE].contains(&op.code) {
-                p[1 + 2 * i][3] = op.w;
-            }
-            p[2 + 2 * i] = k;
-        }
-        ops.iter().any(|op| (OUT_BASE..=OUT_PARAM).contains(&op.code)).then(|| {
-            let driven = shader_mean::driven(&p);
-            Program(p.into(), driven, None)
+        given_registers(&ops).or_else(|| {
+            let ops = constants_apart(ops, self.vregs);
+            (ops.len() <= MAX_OPS).then(|| given_registers(&ops)).flatten()
         })
     }
+}
+
+/// The steps with a constant of its own right before each one that reads any, so none is held in between.
+fn constants_apart(ops: Vec<Op>, mut next: V) -> Vec<Op> {
+    let mut writes: HashMap<V, usize> = HashMap::new();
+    ops.iter().filter_map(|op| op.dst).for_each(|v| *writes.entry(v).or_default() += 1);
+    // One a ramp's segments fold into is no constant.
+    let known: HashMap<V, [f32; 4]> = ops
+        .iter()
+        .filter(|op| op.code == CONST)
+        .filter_map(|op| Some((op.dst?, op.k)))
+        .filter(|c| writes[&c.0] == 1)
+        .collect();
+    let mut out = Vec::with_capacity(ops.len());
+    for mut op in ops {
+        if op.dst.is_some_and(|v| known.contains_key(&v)) {
+            continue;
+        }
+        let mut own: Vec<(V, V)> = vec![];
+        for v in [&mut op.a, &mut op.b, &mut op.t].into_iter().filter_map(Option::as_mut) {
+            let Some(k) = known.get(v) else { continue };
+            let new = own.iter().find(|o| o.0 == *v).map(|o| o.1).unwrap_or_else(|| {
+                next += 1;
+                own.push((*v, next));
+                let dst = Some(next);
+                out.push(Op { code: CONST, dst, a: None, b: None, t: None, at: None, w: 0.0, k: *k });
+                next
+            });
+            *v = new;
+        }
+        out.push(op);
+    }
+    out
+}
+
+/// The program of `ops`, None when more values are live at once than there are registers.
+fn given_registers(ops: &[Op]) -> Option<Program> {
+    let mut last = HashMap::new();
+    for (i, op) in ops.iter().enumerate() {
+        for v in op.reads().chain(op.dst) {
+            last.insert(v, i);
+        }
+    }
+    let mut free: Vec<usize> = (0..SCRATCH).rev().collect();
+    let mut held: HashMap<V, usize> = HashMap::new();
+    let mut p = vec![[0.0f32; 4]; 1 + 2 * ops.len()];
+    p[0][0] = ops.len() as f32;
+    for (i, op) in ops.iter().enumerate() {
+        let reg = |v: Option<V>| v.and_then(|v| held.get(&v)).map_or(0.0, |r| *r as f32);
+        let (a, b, t) = (reg(op.a), reg(op.b), reg(op.t));
+        // The interpreter reads every operand before it writes, so what dies here frees its register for dst.
+        let dying: Vec<V> = op.reads().filter(|v| last[v] == i && Some(*v) != op.dst).collect();
+        for v in dying {
+            if let Some(r) = held.remove(&v) {
+                free.push(r);
+            }
+        }
+        let dst = match op.dst {
+            None => SCRATCH,
+            Some(v) => match held.get(&v) {
+                Some(r) => *r,
+                None => {
+                    let r = free.pop()?;
+                    held.insert(v, r);
+                    r
+                }
+            },
+        };
+        if let Some(v) = op.dst.filter(|v| last[v] == i) {
+            free.extend(held.remove(&v));
+        }
+        let mut k = op.k;
+        if op.t.is_some() {
+            k[0] = t;
+        }
+        p[1 + 2 * i] = [op.code, dst as f32, a, b];
+        if [SEGMENT, PICTURE, tools::CURVE].contains(&op.code) {
+            p[1 + 2 * i][3] = op.w;
+        }
+        p[2 + 2 * i] = k;
+    }
+    ops.iter().any(|op| (OUT_BASE..=OUT_PARAM).contains(&op.code)).then(|| {
+        let driven = shader_mean::driven(&p);
+        Program(p.into(), driven, None)
+    })
 }
 
 #[derive(Clone, Copy)]

@@ -107,7 +107,7 @@ pub fn driven(program: &[[f32; 4]]) -> Driven {
                 35 if (reg(k[0])[0] + 0.5).floor() >= k[1] => reg(b),
                 35 => reg(a),
                 36 => [reg(a)[0], reg(b)[0], reg(k[0])[0], 1.0],
-                50..=52 | 54 => tools::eval(code, reg(a), reg(b), reg(k[0])[0], k),
+                50..=52 | 54 | 55 => tools::eval(code, reg(a), reg(b), reg(k[0])[0], k),
                 53 => tools::curve_step(reg(dst), reg(a), b, k),
                 25 => {
                     let i = (k[0] as usize).min(SLOTS - 1);

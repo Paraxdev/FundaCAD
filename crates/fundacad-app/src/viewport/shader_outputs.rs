@@ -7,11 +7,15 @@ mod tests;
 
 use serde_json::Value;
 
-use super::shader_graph::{Graph, Input, Node, Param, Socket, REROUTE, SWITCH_INPUTS};
+use super::shader_graph::{conversion, Graph, Input, Node, Param, Socket, REROUTE, SWITCH_INPUTS};
+use super::shader_program::script;
 
 impl Node {
     /// What the node gives as it is set now, a further output some settings bring among them.
     pub fn outputs(&self) -> Vec<(&'static str, Socket)> {
+        if let Some(r) = script::of(self) {
+            return r.outputs.clone();
+        }
         let mut out = self.spec().map(|s| s.outputs.to_vec()).unwrap_or_default();
         if self.kind == "picture" && self.choice("use") != "asNormal" {
             out.retain(|o| o.0 != "normal");
@@ -109,6 +113,9 @@ impl Graph {
 
     /// Sets a param and takes off the wires from an output the node no longer gives, which would be linked unseen.
     pub(super) fn set_and_unplug(&mut self, id: &str, key: &str, value: Value) {
+        if key == script::CODE && self.node(id).is_some_and(|n| n.kind == script::SCRIPT) {
+            return self.rewrite(id, value);
+        }
         let given = |g: &Graph| g.node(id).map(Node::outputs).unwrap_or_default();
         let before = given(self);
         self.set_param(id, key, value);
@@ -117,6 +124,56 @@ impl Graph {
             let from = format!("{id}:{gone}");
             if self.node(&from).is_none() {
                 self.nodes.iter_mut().for_each(|n| n.links.retain(|_, f| *f != from));
+            }
+        }
+    }
+
+    /// Gives a Script node another script. Its wires stay with the names they had, a link to the first output among
+    /// them, as long as the new script has a socket of that name they go into or come from.
+    fn rewrite(&mut self, id: &str, code: Value) {
+        let first = self.node(id).and_then(|n| n.outputs().first().map(|o| o.0));
+        let mut from_it = vec![];
+        for n in &self.nodes {
+            for (input, from) in &n.links {
+                let (source, output) = self.split(from);
+                if let Some(output) = output.or(first).filter(|_| source == id) {
+                    from_it.push((n.id.clone(), input.clone(), output.to_string()));
+                }
+            }
+        }
+        self.set_param(id, script::CODE, code);
+        let Some(n) = self.node(id) else { return };
+        // Text that does not read has no sockets to go by.
+        if script::of(n).is_none_or(|r| r.script.is_err()) {
+            return;
+        }
+        let given = n.outputs();
+        for (to, input, output) in from_it {
+            let now =
+                given.iter().any(|o| o.0 == output).then(|| self.node(id).map(|n| n.reference(&output))).flatten();
+            let Some(n) = self.node_mut(&to) else { continue };
+            match now {
+                Some(from) => n.links.insert(input, from),
+                None => n.links.remove(&input),
+            };
+        }
+        let fits = |to: &Node, input: &str, from: &str| match (self.gives(from), to.input(input)) {
+            (_, None) => to.id != id,
+            (_, Some(i)) if i.socket == Socket::Switch => false,
+            (Some(from), Some(i)) => conversion(from, i.socket).is_some(),
+            (None, Some(_)) => true,
+        };
+        let mut gone = vec![];
+        for n in &self.nodes {
+            for (input, from) in &n.links {
+                if (n.id == id || self.split(from).0 == id) && !fits(n, input, from) {
+                    gone.push((n.id.clone(), input.clone()));
+                }
+            }
+        }
+        for (to, input) in gone {
+            if let Some(n) = self.node_mut(&to) {
+                n.links.remove(&input);
             }
         }
     }

@@ -1,6 +1,8 @@
 //! The Funda theme carried onto gpui-kit, so its inputs, popups, lists, tabs and scrollbars paint in the palette
 //! in use and not in the kit's own light or dark.
 
+use std::sync::Arc;
+
 use gpui::{App, Hsla};
 use gpui_kit::component::{Theme as Kit, ThemeColor, ThemeMode};
 
@@ -25,6 +27,11 @@ pub fn sync(cx: &mut App) {
     let want = colors(&theme, Kit::global(cx).colors);
     if Kit::global(cx).colors != want {
         Kit::update(cx, |kit| kit.colors = want);
+    }
+    // The code editor lies on `raised`, and so does the strip its line numbers stand on.
+    let strip = Some(h(theme.raised));
+    if Kit::global(cx).highlight_theme.style.editor_gutter_background != strip {
+        Kit::update(cx, |kit| Arc::make_mut(&mut kit.highlight_theme).style.editor_gutter_background = strip);
     }
 }
 

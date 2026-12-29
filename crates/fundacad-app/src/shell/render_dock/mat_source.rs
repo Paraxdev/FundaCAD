@@ -13,7 +13,9 @@ use super::mat_state;
 use crate::i18n::t as t_;
 use crate::motion::{self, Paint};
 use crate::shell::render_dock::source_picker::{self, For};
-use crate::shell::render_dock::{curve_editor, hint, ramp_editor, shader_editor, slider_frac, Shell, CONTROL_R};
+use crate::shell::render_dock::{
+    curve_editor, hint, picture_node, ramp_editor, script_node, shader_editor, slider_frac, Shell, CONTROL_R,
+};
 use crate::theme::{Theme, DOCK_LABEL_W, FS_SMALL, S_1, S_2};
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::{compact, icon, text, tooltip};
@@ -163,14 +165,21 @@ impl Shell {
                         });
                     line(word_paint(t, &id, el), None)
                 }
-                Param::Picture => {
-                    let file = super::super::picture_node::file_row(src);
-                    let (glyph, ink) = if file.warns { ("warning", t.warn) } else { ("refImage", t.text_mute) };
+                Param::Picture | Param::Code => {
+                    let code = matches!(param, Param::Code);
+                    let (file, own) = match code {
+                        true => (script_node::row(&e.graph, src), "code"),
+                        false => (picture_node::file_row(src), "refImage"),
+                    };
+                    let (glyph, ink) = if file.warns { ("warning", t.warn) } else { (own, t.text_mute) };
                     let words = div().flex_1().min_w_0().truncate().when(file.warns, |d| d.text_color(t.warn));
                     let el = word_button(t, &id, file.note)
                         .child(icon(glyph, 12., ink))
                         .child(words.child(file.text))
-                        .on_click(move |_, window, cx| super::super::picture_node::choose(&vp, &mid, &nid, window, cx));
+                        .on_click(move |_, window, cx| match code {
+                            true => script_node::open(&vp, &mid, &nid, window, cx),
+                            false => picture_node::choose(&vp, &mid, &nid, window, cx),
+                        });
                     line(word_paint(t, &id, el), None)
                 }
                 // No Library material node gives what an input here takes.
@@ -204,7 +213,7 @@ impl Shell {
             let Some(from) = e.graph.through(from).and_then(|from| e.graph.source_node(from)) else { continue };
             let line = format!(
                 "{}: {}",
-                shader_editor::input_label(k),
+                shader_editor::label_on(src, k),
                 shader_guide::name_of(&e.graph, &from.id, shader_editor::node_name)
             );
             body = body.child(hint(t, line));

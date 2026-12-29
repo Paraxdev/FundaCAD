@@ -260,7 +260,11 @@ fn g_pattern(op: u32, p: vec3f, n: vec3f, c: vec3f, k: vec4f, a: vec4f) -> vec4f
       let size = max(k.x, 0.01);
       return vec4f(g_cell_more(g_at / size, u32(k.y), k.z > 0.5, g_shown(size)));
     }
-    case 62u: { return vec4f(mix(vec3f(0.5), g_rand(floor(g_at / max(k.x, 0.01) + 0.37)), g_shown(k.x)), 1.0); }
+    // k.y 1 takes the cell from a, which is no place on the surface, so nothing fades it.
+    case 62u: {
+      if (k.y > 0.5) { return vec4f(g_rand(floor(clamp(a.xyz, vec3f(-1e9), vec3f(1e9)) + 0.001)), 1.0); }
+      return vec4f(mix(vec3f(0.5), g_rand(floor(g_at / max(k.x, 0.01) + 0.37)), g_shown(k.x)), 1.0);
+    }
     case 63u: {
       let f = g_flakes(g_at, way, k);
       return select(f, vec4f(g_unturned(f.xyz), 1.0), k.w > 1.5);

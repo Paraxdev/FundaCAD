@@ -61,6 +61,8 @@ fn g_calc(op: u32, a: vec4f, b: vec4f, t: f32) -> vec4f {
     }
     case 21u: { return a + (b - a) * t; }
     case 22u: { return clamp(a, zero, one); }
+    case 23u: { return select(atan2(a, select(b, one, (a == zero) & (b == zero))), zero, (a == zero) & (b == zero)); }
+    case 24u: { return trunc(a); }
     default: { return a; }
   }
 }
@@ -165,6 +167,8 @@ fn g_tools(op: u32, a0: vec4f, b0: vec4f, k: vec4f, t0: f32) -> vec4f {
     }
     case 52u: { return g_safe(vec4f(max(g_color(u32(k.y), a.rgb, b.rgb, t), vec3f(0.0)), a.w)); }
     case 54u: { return g_safe(g_remap(a, b, t, k)); }
+    // Times k.x, plus the rest of k.
+    case 55u: { return g_safe(vec4f(a.rgb * k.x + k.yzw, a.w)); }
     default: { return a0; }
   }
 }

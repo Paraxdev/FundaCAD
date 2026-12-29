@@ -20,6 +20,7 @@ pub(crate) mod picture_node;
 pub(super) mod previews;
 mod printed;
 pub(crate) mod ramp_editor;
+pub(crate) mod script_node;
 pub(crate) mod shader_editor;
 pub(crate) mod source_picker;
 #[cfg(test)]

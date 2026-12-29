@@ -272,6 +272,7 @@ def build():
     I["link"] = ui(stroke("M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"), stroke("M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"))
     I["trash"] = ui(stroke("M4.5 7h15M9 7l.8-3h4.4L15 7M6.5 7l.9 13h9.2l.9-13M10.2 11v5M13.8 11v5"))
     I["copy"] = ui(stroke(rr(9, 9, 11, 11, 1.5)), stroke("M5 15V5.5A1.5 1.5 0 0 1 6.5 4H15"))
+    I["code"] = ui(stroke("M8 6.5L2.8 12L8 17.5M16 6.5L21.2 12L16 17.5M13.8 4.5L10.2 19.5"))
     I["error"] = ui(fill("M12 2.5a9.5 9.5 0 1 0 0 19a9.5 9.5 0 1 0 0-19zM10.9 6.5h2.2l-.3 8h-1.6zM12 15.9a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6z"))
     I["warning"] = ui(stroke("M12 3.5L21.5 20H2.5z"), stroke("M12 9.5v4.5"), dot(12, 17, 1.15))
     I["bug"] = ui(stroke(rr(8.2, 8.4, 7.6, 11.4, 3.8), 1.4), stroke("M9.4 8.6a2.7 2.7 0 0 1 5.2 0M12 12v7.6", 1.4),
@@ -367,6 +368,7 @@ def build():
     I["node-marble"] = ui(stroke(rr(4, 4, 16, 16, 2)), stroke("M4 9c5 0 5 5 9 5s4-3 7-3M9 4c0 4 5 4 6 8s-1 5 1 8"))
     I["node-whitenoise"] = noise()
     I["node-flakes"] = ui(stroke("M4 8l4-4 3 4-4 3zM14 6l5-1 1 4-5 1zM5 16l3-2 3 4-4 2zM14 15l3-2 4 3-3 4z"))
+    I["node-script"] = ui(stroke(rr(3.5, 4, 17, 16, 2)), stroke("M7.5 9l3 3-3 3M12.5 15.5h4"))
     I["node-bodyrandom"] = ui(stroke(rr(4, 4, 16, 16, 3)), dot(8.5, 8.5, 1.6), dot(15.5, 8.5, 1.6), dot(12, 12, 1.6), dot(8.5, 15.5, 1.6), dot(15.5, 15.5, 1.6))
 
     # sketch entities: the drawn entity in the accent, its defining points in the ink

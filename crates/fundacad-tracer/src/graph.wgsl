@@ -3,7 +3,7 @@
 // shader_program.rs compiles it: a header, the instruction count and the body's box centre, then two vec4s per
 // instruction, (op, dst, a, b) and its constants, then half the box's size. Positions are in mm, a pattern's scale is its feature size.
 
-const G_MAX: u32 = 138u;
+const G_MAX: u32 = 266u;
 // The tracer sets it off while no material wears, the edge code alone slows its kernel.
 const G_EDGES: bool = true;
 const G_TAU: f32 = 6.283185307;

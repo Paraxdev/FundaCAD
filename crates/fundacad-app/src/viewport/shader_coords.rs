@@ -9,7 +9,7 @@ use super::*;
 use crate::viewport::shader_graph::{along, Socket::Float, Socket::Vector, Spec, PLACE_PROJECTIONS};
 
 const FROM: f32 = 67.0;
-const PROJECT: f32 = 68.0;
+pub(super) const PROJECT: f32 = 68.0;
 const NEARBY: f32 = near::OP_NEAR;
 #[cfg(test)]
 pub const CODES: [f32; 3] = [FROM, PROJECT, NEARBY];
