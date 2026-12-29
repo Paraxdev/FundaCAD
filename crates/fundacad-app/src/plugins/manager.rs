@@ -147,7 +147,7 @@ pub(super) fn remove(dir: PathBuf, id: String, name: String, window: &mut Window
                 Ok(()) => {
                     super::rescan(cx, Some(&id));
                     if picked == 1 {
-                        if let Err(e) = super::running::forget_settings(&id) {
+                        if let Err(e) = super::reset_settings(cx, &id) {
                             overlay::toast(
                                 cx,
                                 Toast::error(tr!("plugins.reset.failed", name = name.clone(), detail = e)),
