@@ -1,6 +1,6 @@
-# Linear, circular and rect pattern
+# Linear, circular, path and rect pattern
 
-Linear Pattern repeats a body along a line, Circular Pattern repeats it around an axis, and Rect Pattern repeats it in a grid. All three are under Modify on the rail.
+Linear Pattern repeats a body along a line, Circular Pattern repeats it around an axis, Path Pattern repeats it along a curve, and Rect Pattern repeats it in a grid. All four are under Modify on the rail.
 
 ![A plate with a row of five holes](../img/pattern-holes.png)
 
@@ -24,6 +24,22 @@ The pattern starts with 4 copies over a full turn about Z, through the origin.
 3. Press C to switch the axis between the origin and the middle of the part. Once you type in the value box, C is a letter there instead.
 
 A full 360 degrees spreads the copies evenly. The value box has Angle and Copies, and a click off the part applies.
+
+## Path
+
+The pattern starts with 4 copies spread evenly along the path. The path is a sketch curve or a chain of edges, open or closed.
+
+1. If only one sketch is in view, the pattern follows it at once. Otherwise click a sketch curve or an edge.
+2. To follow several edges that meet end to end, Ctrl+click each one and press Enter. The Edges row in the History card adds more later.
+3. Press [ or ] to change the count.
+
+The original stays where it is, and each copy makes the same move from the start of the path as the path itself does. An open path starts at the end nearest the original, a closed one at its nearest point. The step's rows in the History card change the rest:
+
+1. **Path**: another sketch.
+2. **Distribution**: Evenly fits the count into the length, By spacing sets the Spacing from one copy to the next. Copies that do not fit are refused, and the message says how many the path has room for.
+3. **Orientation**: Along path turns each copy with the curve, Keep as is only moves it.
+4. **Start offset** and **End offset**: length left free at the two ends.
+5. **Flip direction**: starts at the other end.
 
 ## Rect
 
