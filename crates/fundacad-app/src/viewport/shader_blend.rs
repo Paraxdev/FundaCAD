@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::viewport::material::{self, Finish};
+use crate::viewport::material_library;
 use crate::viewport::shader_graph::{principled_value, LIBRARY, MIX_MATERIALS};
 
 /// The most steps a mix takes to its materials and the deepest one chain goes, and the most nodes with theirs in it.
@@ -53,13 +54,22 @@ struct Walk<'a> {
 
 /// The entry a Library material node brings in: the library's own, the look kept when that was deleted, or the
 /// built in one.
-pub fn brought<'a>(n: &'a Node, lib: &'a [Value]) -> Option<std::borrow::Cow<'a, Value>> {
-    use std::borrow::Cow;
+pub fn brought<'a>(n: &'a Node, lib: &'a [Value]) -> Option<&'a Value> {
     let id = n.text("material").filter(|id| !id.is_empty())?;
     let held = lib.iter().find(|m| material::id_of(m) == Some(id));
     let kept = || n.params.get("last").filter(|m| m.is_object());
-    let built_in = || material::STARTER.iter().find(|p| p.id == id).map(|p| Cow::Owned(p.to_json()));
-    held.or_else(kept).map(Cow::Borrowed).or_else(built_in)
+    held.or_else(kept).or_else(|| material_library::built_in(id))
+}
+
+/// Has the entry's Library material nodes name what `moved` gives a new id by that id.
+pub fn follow(m: &mut Value, moved: &HashMap<String, String>) {
+    let nodes = m.get_mut(shader_graph::GRAPH_KEY).and_then(|g| g.get_mut("nodes")).and_then(Value::as_array_mut);
+    for n in nodes.into_iter().flatten().filter(|n| n["type"] == LIBRARY) {
+        let new = n["params"]["material"].as_str().and_then(|id| moved.get(id)).cloned();
+        if let Some(new) = new {
+            n["params"]["material"] = new.into();
+        }
+    }
 }
 
 /// Whether the material `from` is `target` or brings it in, itself or through another.
@@ -193,9 +203,9 @@ impl Whole {
 
     fn bring(&mut self, n: &Node, lib: &[Value], chain: &mut Vec<String>) -> Option<String> {
         let m = brought(n, lib)?;
-        let id = material::id_of(&m)?.to_string();
-        let own = material::own_finish(&m)?;
-        let g = Graph::of_material(&m).straight().into_owned();
+        let id = material::id_of(m)?.to_string();
+        let own = material::own_finish(m)?;
+        let g = Graph::of_material(m).straight().into_owned();
         if chain.contains(&id) || self.graph.nodes.len() + g.nodes.len() > MOST_NODES {
             return None;
         }

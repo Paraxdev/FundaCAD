@@ -27,11 +27,12 @@ use crate::viewport::shader_graph::{self, Edit, Graph, Node, Socket};
 use crate::viewport::shader_source::{self, End};
 use crate::viewport::{shader_guide, Viewport};
 
+// The material picker takes the same keys.
 actions!(source_picker, [Up, Down, Left, Right, Pick, Close]);
 
-const CONTEXT: &str = "SourcePicker";
-const COLS: usize = 3;
-const TILE_W: f32 = 118.;
+pub(super) const CONTEXT: &str = "SourcePicker";
+pub(super) const COLS: usize = 3;
+pub(super) const TILE_W: f32 = 118.;
 const THUMB_H: f32 = 44.;
 const MARK: f32 = 12.;
 const NAME_W: f32 = TILE_W - 2.0 * (S_1 + BORDER) - MARK - S_1;
@@ -300,7 +301,7 @@ fn walk(vp: &Entity<Viewport>, way: Way, cx: &mut App) {
 }
 
 /// The line of the list tile `active` is drawn in, a caption is part of the first row under it.
-fn line_of(sizes: &[usize], active: usize) -> usize {
+pub(super) fn line_of(sizes: &[usize], active: usize) -> usize {
     let (mut line, mut first) = (0, 0);
     for n in sizes {
         if active < first + n {
@@ -578,7 +579,7 @@ struct Look {
 }
 
 /// Nested in a tile's own corner.
-const PIC_R: f32 = inner_radius(R_MD, S_1 + BORDER);
+pub(super) const PIC_R: f32 = inner_radius(R_MD, S_1 + BORDER);
 
 fn tile(t: &Theme, l: Look, tile: &Tile, k: usize, vp: &Entity<Viewport>) -> AnyElement {
     let id = format!("sp-tile-{}", tile.key());

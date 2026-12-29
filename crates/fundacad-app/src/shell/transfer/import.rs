@@ -133,7 +133,7 @@ impl Shell {
             self.import_paths(paths, ImportInto::New { light: None }, window, cx).detach();
         } else {
             let imports = paths.into_iter().map(PathBuf::from).collect();
-            let plan = Plan { open: None, imports, environments: vec![], skipped: vec![], rejected: vec![] };
+            let plan = Plan { imports, ..crate::files::drop::plan(&[]) };
             self.take_drop(plan, None, window, cx);
         }
     }

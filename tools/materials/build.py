@@ -1,0 +1,548 @@
+"""Writes crates/fundacad-core/assets/materials/shipped.fmat, the materials a new document offers.
+
+    python tools/materials/build.py
+
+An id stays what it is once released, documents store it. Sizes are in mm, made for parts of 10 to 200 mm.
+"""
+
+import json
+from pathlib import Path
+
+from looks import *
+
+OUT = Path(__file__).resolve().parents[2] / "crates/fundacad-core/assets/materials/shipped.fmat"
+MATERIALS = []
+# What a field is without its key. Documents leave it out, so a value kept here would read as an edit.
+DEFAULTS = {"metalness": 0.1, "roughness": 0.55, "ior": 1.5, "sheenRoughness": 0.8, "iridescenceIor": 1.33, "wearWidth": 1}
+
+
+def add(group, id, name, color, g=None, **fields):
+    m = {"id": id, "name": name, "color": color, "group": group}
+    m.update((k, v) for k, v in fields.items() if DEFAULTS.get(k) != v)
+    if g:
+        m["surfaceGraph"] = g
+    MATERIALS.append(m)
+
+
+G = "metal"
+add(G, "aluminum", "Aluminum, machined", "#a2a6aa", worked(14, 0.38, 0.5, "#9da1a5", "#a6aaae"), metalness=0.9, roughness=0.42)
+add(G, "aluminum-brushed", "Aluminum, brushed", "#9b9fa3", brushed("#8c9094", "#a6aaae", 0.38, 0.52), metalness=0.9, roughness=0.42, anisotropy=0.5)
+add(G, "aluminum-polished", "Aluminum, polished", "#a9acaf", drift(16, 0.08, 0.15), metalness=1, roughness=0.12)
+add(G, "aluminum-blasted", "Aluminum, blasted", "#a5a8ab", grained(0.35, 0.35, 0.02, 0.56, 0.66), metalness=0.9, roughness=0.6)
+add(G, "aluminum-cast", "Aluminum, die cast", "#8f9296", grained(0.9, 0.45, 0.04, 0.5, 0.64), metalness=0.85, roughness=0.56)
+add(G, "aluminum-knurled", "Aluminum, knurled", "#a0a4a8", knurled(1.4, 0.4), metalness=0.95, roughness=0.32)
+add(G, "aluminum-black", "Anodized, black", "#1b1c1f", grained(0.35, 0.25, 0.015, 0.4, 0.5), metalness=0.75, roughness=0.45)
+for id, name, color in [("aluminum-gray", "gray", "#5a5e63"), ("aluminum-blue", "blue", "#1f4f9e"), ("aluminum-red", "red", "#a01f2a"),
+                        ("aluminum-orange", "orange", "#c4581a"), ("aluminum-gold", "gold", "#b08a3a"),
+                        ("aluminum-green", "green", "#2f7d4a"), ("aluminum-purple", "purple", "#5b3a94")]:
+    add(G, id, f"Anodized, {name}", color, grained(0.35, 0.25, 0.015, 0.34, 0.44), metalness=0.85, roughness=0.38)
+add(G, "steel", "Steel, machined", "#8f959b", graph([
+    noise("noise", 12),
+    mix("drift", "noise", 0.22, 0.33),
+    node("scratches", "scratches", {"scale": 30, "angle": 0.6}),
+    node("rough", "mix", {"b": 0.42}, t="scratches", a="drift"),
+    ramp("tone", "noise", "#8a9096", "#949aa0"),
+], roughness="rough", baseColor="tone"), metalness=0.95, roughness=0.28)
+add(G, "steel-stainless", "Stainless, brushed", "#97999a", brushed("#8b8d8e", "#a2a4a4", 0.3, 0.42), metalness=0.95, roughness=0.34, anisotropy=0.6)
+add(G, "steel-polished", "Stainless, polished", "#b3b6b8", drift(16, 0.05, 0.11), metalness=1, roughness=0.08)
+add(G, "steel-tool", "Tool steel, ground", "#7d8287", graph([
+    node("ground", "scratches", {"scale": 12}),
+    noise("noise", 18, 2, 0.5),
+    blend("marks", 0.4, "ground", "noise"),
+    ramp("tone", "marks", "#757a80", "#8b9095"),
+    mix("rough", "marks", 0.24, 0.38),
+    bump("bump", "ground", 0.25, 0.015),
+], baseColor="tone", roughness="rough", normal="bump"), metalness=0.95, roughness=0.3, anisotropy=0.4)
+add(G, "steel-black", "Steel, black oxide", "#25272b", worked(10, 0.34, 0.5, "#212327", "#2c2f34"), metalness=0.8, roughness=0.42)
+add(G, "steel-zinc", "Steel, zinc plated", "#a9adb0", worked(7, 0.24, 0.4, "#a0a6ad", "#b3b2a6"), metalness=0.95, roughness=0.32)
+add(G, "steel-galvanized", "Steel, galvanized", "#9ea3a7", plated(4, "#747a80", "#bcc0c3", 0.26, 0.54), metalness=0.85, roughness=0.4)
+add(G, "steel-plate", "Steel, tread plate", "#8b9095", raised("tiles", {"shape": "herringbone", "width": 8, "height": 2, "joint": 3, "rounded": 1}, 1, 1.4, 0.3, 0.44), metalness=0.9, roughness=0.36)
+add(G, "steel-perforated", "Steel, perforated", "#94999e", graph([
+    node("holes", "dots", {"spacing": 4, "diameter": 2.4, "shift": 0.5}),
+    ramp("tone", "holes", "#94999e", "#08080a"),
+    mix("metal", "holes", 0.9, 0),
+    mix("rough", "holes", 0.34, 1),
+], baseColor="tone", metallic="metal", roughness="rough"), metalness=0.9, roughness=0.34)
+add(G, "steel-damascus", "Steel, damascus", "#6a6e73", graph([
+    node("layers", "wave", {"scale": 4, "angle": 0.4, "distortion": 6}),
+    stops("tone", "layers", (0.2, "#3e4145"), (0.45, "#6f7479"), (0.8, "#a0a4a8")),
+    mix("rough", "layers", 0.46, 0.26),
+    bump("bump", "layers", 0.3, 0.03),
+], baseColor="tone", roughness="rough", normal="bump"), metalness=0.9, roughness=0.36)
+add(G, "iron-cast", "Cast iron", "#4b4d50", graph([
+    noise("sand", 0.6, 3, 0.6),
+    bump("bump", "sand", 0.6, 0.05),
+    noise("noise", 16),
+    mix("rough", "noise", 0.55, 0.75),
+    ramp("tone", "noise", "#45474a", "#56585b"),
+], normal="bump", roughness="rough", baseColor="tone"), metalness=0.75, roughness=0.65)
+add(G, "titanium", "Titanium, machined", "#9a9ea3", worked(12, 0.36, 0.5, "#94989e", "#a0a3a6"), metalness=0.9, roughness=0.42)
+add(G, "titanium-brushed", "Titanium, brushed", "#8f9196", brushed("#828489", "#9b9da1", 0.34, 0.48), metalness=0.9, roughness=0.4, anisotropy=0.5)
+add(G, "magnesium", "Magnesium, cast", "#83868a", grained(1.1, 0.45, 0.04, 0.6, 0.74), metalness=0.75, roughness=0.66)
+add(G, "zinc", "Zinc, die cast", "#8b9096", worked(9, 0.38, 0.54, "#81878d", "#979b9f"), metalness=0.85, roughness=0.45)
+add(G, "lead", "Lead", "#5d6167", tarnished(0.46, 0.66, "#6d7278", "#4c5056"), metalness=0.8, roughness=0.55)
+add(G, "tungsten", "Tungsten carbide", "#5f6266", drift(10, 0.22, 0.32), metalness=0.95, roughness=0.26)
+add(G, "nickel", "Nickel", "#aba496", drift(16, 0.14, 0.24), metalness=1, roughness=0.18)
+add(G, "chrome", "Chrome", "#e8ecf0", metalness=1, roughness=0.03)
+add(G, "brass", "Brass", "#c9a227", tarnished(0.24, 0.4, "#cca52a", "#b08d32"), metalness=0.9, roughness=0.3)
+add(G, "brass-brushed", "Brass, brushed", "#b8963a", brushed("#a5842f", "#c9a648", 0.3, 0.44), metalness=0.95, roughness=0.36, anisotropy=0.6)
+add(G, "brass-aged", "Brass, aged", "#7d6430", tarnished(0.34, 0.6, "#a88437", "#4d3f26"), metalness=0.8, roughness=0.46)
+add(G, "bronze", "Bronze", "#8c6239", tarnished(0.28, 0.46, "#96683c", "#6d4c2e"), metalness=0.9, roughness=0.36)
+add(G, "copper", "Copper", "#b06a3b", tarnished(0.2, 0.38, "#b56d3d", "#99593a"), metalness=0.95, roughness=0.25)
+add(G, "copper-brushed", "Copper, brushed", "#ac6a45", brushed("#9a5b38", "#bd7a52", 0.3, 0.44), metalness=0.95, roughness=0.36, anisotropy=0.6)
+add(G, "silver", "Silver", "#c9c8c4", drift(18, 0.1, 0.19), metalness=1, roughness=0.14)
+add(G, "gold", "Gold", "#d4af37", drift(18, 0.16, 0.25), metalness=1, roughness=0.2)
+add(G, "gold-rose", "Gold, rose", "#c98a6c", drift(18, 0.14, 0.23), metalness=1, roughness=0.18)
+add(G, "gold-white", "Gold, white", "#c2bba9", drift(18, 0.1, 0.19), metalness=1, roughness=0.14)
+
+G = "print"
+for id, name, color in [("pla-white", "PLA, white", "#e4e3df"), ("pla-gray", "PLA, gray", "#7d8186"),
+                        ("pla-black", "PLA, black", "#1e1f22"), ("pla-orange", "PLA, orange", "#e0661a"),
+                        ("pla-red", "PLA, red", "#b92a2c"), ("pla-yellow", "PLA, yellow", "#e2b21c"),
+                        ("pla-green", "PLA, green", "#3f9a4f"), ("pla-blue", "PLA, blue", "#2560b8")]:
+    add(G, id, name, color, layers(0.4, 0.05, 0.46, 0.56), metalness=0, roughness=0.5)
+add(G, "pla-silk-gold", "PLA silk, gold", "#c79a3a", layers(0.4, 0.05, 0.26, 0.34), metalness=0.45, roughness=0.3, anisotropy=0.6, anisotropyRotation=90)
+add(G, "pla-silk-silver", "PLA silk, silver", "#a6a9ae", layers(0.4, 0.05, 0.26, 0.34), metalness=0.5, roughness=0.3, anisotropy=0.6, anisotropyRotation=90)
+add(G, "pla-silk-copper", "PLA silk, copper", "#b0643f", layers(0.4, 0.05, 0.26, 0.34), metalness=0.45, roughness=0.3, anisotropy=0.6, anisotropyRotation=90)
+add(G, "pla-matte-black", "PLA matte, black", "#2a2b2e", layers(0.4, 0.04, 0.78, 0.88), metalness=0, roughness=0.84)
+add(G, "pla-marble", "PLA, marble", "#d6d4cf", printed([
+    noise("specks", 0.9, 3, 0.7),
+    stops("tone", "specks", (0.36, "#4b4c4e"), (0.42, "#a9a8a5"), (0.48, "#dddbd6")),
+], 0.4, 0.05, 0.5, 0.6), metalness=0)
+add(G, "pla-wood", "PLA, wood filled", "#a9804f", printed([
+    noise("fibers", 0.8, 3, 0.7),
+    ramp("tone", "fibers", "#8d6539", "#c39a66"),
+], 0.4, 0.06, 0.8, 0.92), metalness=0, roughness=0.86)
+add(G, "pla-glow", "PLA, glowing", "#c9eeb0", layers(0.4, 0.05, 0.48, 0.58), metalness=0, roughness=0.53, emissive=0.12, subsurfaceWeight=0.4, subsurfaceRadius=[0.6, 1, 0.5])
+add(G, "petg-black", "PETG, black", "#17181a", layers(0.4, 0.05, 0.2, 0.3), metalness=0, roughness=0.25)
+add(G, "petg-orange", "PETG, orange", "#e8742a", layers(0.4, 0.06, 0.16, 0.26), metalness=0, roughness=0.2, transmissionWeight=0.6, ior=1.57)
+add(G, "petg-clear", "PETG, translucent", "#dfe9ee", layers(0.4, 0.06, 0.16, 0.26), metalness=0, roughness=0.2, transmissionWeight=0.85, ior=1.57)
+add(G, "abs-white", "ABS print, white", "#dedacd", layers(0.4, 0.05, 0.56, 0.66), metalness=0, roughness=0.6)
+add(G, "abs-black", "ABS print, black", "#1d1e20", layers(0.4, 0.05, 0.56, 0.66), metalness=0, roughness=0.6)
+add(G, "asa-gray", "ASA, gray", "#6c7075", layers(0.4, 0.05, 0.68, 0.8), metalness=0, roughness=0.74)
+add(G, "nylon-carbon", "Nylon, carbon filled", "#2b2c2f", printed([
+    noise("fibers", 0.5, 4, 0.75),
+    ramp("tone", "fibers", "#1f2022", "#3f4145"),
+], 0.4, 0.06, 0.76, 0.9), metalness=0.05, roughness=0.84)
+add(G, "tpu-black", "TPU, black", "#222326", layers(0.4, 0.05, 0.66, 0.78), metalness=0, roughness=0.72, sheen=0.2)
+add(G, "tpu-white", "TPU, white", "#dcdcd7", layers(0.4, 0.05, 0.5, 0.62), metalness=0, subsurfaceWeight=0.3, subsurfaceRadius=[1, 1, 0.95])
+add(G, "nylon-sintered", "Nylon, sintered", "#dcdad4", grained(0.4, 0.6, 0.05, 0.84, 0.95), metalness=0, roughness=0.9)
+add(G, "nylon-sintered-black", "Nylon, dyed black", "#232427", grained(0.4, 0.55, 0.05, 0.8, 0.92), metalness=0, roughness=0.86)
+add(G, "steel-sintered", "Stainless, sintered", "#82837f", grained(0.5, 0.6, 0.05, 0.54, 0.7), metalness=0.8, roughness=0.62)
+
+G = "resin"
+add(G, "resin-gray", "Resin, gray", "#8b8f93", drift(12, 0.34, 0.42), metalness=0, roughness=0.38, subsurfaceWeight=0.25, subsurfaceRadius=[0.8, 0.8, 0.8], subsurfaceScale=0.6)
+add(G, "resin-white", "Resin, white", "#e6e5e0", drift(12, 0.32, 0.4), metalness=0, roughness=0.36, subsurfaceWeight=0.4, subsurfaceRadius=[1, 0.96, 0.9], subsurfaceScale=0.8)
+add(G, "resin-black", "Resin, black", "#1c1d1f", drift(12, 0.28, 0.36), metalness=0, roughness=0.32)
+add(G, "resin-tough", "Resin, tough blue", "#4f7f97", drift(12, 0.38, 0.46), metalness=0, roughness=0.42, subsurfaceWeight=0.45, subsurfaceRadius=[0.4, 0.8, 1], subsurfaceScale=0.8)
+add(G, "resin-castable", "Resin, castable", "#2f8a63", drift(12, 0.34, 0.44), metalness=0, roughness=0.39, subsurfaceWeight=0.6, subsurfaceRadius=[0.3, 1, 0.6])
+add(G, "resin-dental", "Resin, dental", "#ddc79c", drift(12, 0.3, 0.4), metalness=0, roughness=0.35, subsurfaceWeight=0.6, subsurfaceRadius=[1, 0.8, 0.5])
+add(G, "resin-clear", "Resin, clear", "#f3f0dc", metalness=0, roughness=0.12, transmissionWeight=1, attenuationColor="#e6dfa8", attenuationDistance=40)
+add(G, "resin-amber", "Resin, amber", "#ffffff", metalness=0, roughness=0.08, transmissionWeight=1, attenuationColor="#d0691a", attenuationDistance=10)
+add(G, "epoxy", "Epoxy, cast", "#ffffff", metalness=0, roughness=0.02, transmissionWeight=1, ior=1.55, attenuationColor="#f0e2b0", attenuationDistance=60)
+add(G, "epoxy-blue", "Epoxy, blue swirl", "#1f6f9c", graph([
+    noise("swirl", 14, 4, 0.5, distortion=2),
+    stops("tone", "swirl", (0.3, "#0d3f6b"), (0.5, "#1f7fae"), (0.7, "#8fd0de")),
+], baseColor="tone"), metalness=0.2, roughness=0.3, clearcoat=1, subsurfaceWeight=0.3, subsurfaceRadius=[0.3, 0.7, 1])
+
+G = "plastic"
+for id, name, color in [("plastic-white", "white", "#e8e8e8"), ("plastic-gray", "gray", "#83878c"), ("plastic-black", "black", "#1f2022"),
+                        ("plastic-red", "red", "#b8262a"), ("plastic-orange", "orange", "#dc6418"),
+                        ("plastic-yellow", "yellow", "#e3ac12"), ("plastic-green", "green", "#2f8b4d"), ("plastic-blue", "blue", "#1f58ac")]:
+    add(G, id, f"Plastic, {name}", color, drift(25, 0.3, 0.37), metalness=0, roughness=0.34)
+add(G, "plastic-textured-black", "Textured, black", "#2a2b2d", grained(0.3, 0.5, 0.02, 0.62, 0.78), metalness=0, roughness=0.7)
+add(G, "plastic-textured-gray", "Textured, gray", "#9a9da1", grained(0.3, 0.5, 0.02, 0.62, 0.78), metalness=0, roughness=0.7)
+add(G, "soft-touch", "Soft touch, black", "#26272a", drift(20, 0.7, 0.78), metalness=0, roughness=0.74, sheen=0.35, sheenRoughness=0.4)
+add(G, "acrylic-opal", "Acrylic, opal white", "#f2f2ef", metalness=0, roughness=0.12, subsurfaceWeight=0.9, subsurfaceRadius=[1, 0.95, 0.9], subsurfaceScale=2.5)
+add(G, "abs-natural", "ABS, natural", "#ddd3b4", drift(20, 0.36, 0.46), metalness=0, roughness=0.41, subsurfaceWeight=0.2, subsurfaceRadius=[1, 0.9, 0.7])
+add(G, "polycarbonate", "Polycarbonate, clear", "#fafcfd", metalness=0, roughness=0.04, transmissionWeight=1, ior=1.585, attenuationColor="#cfe0ea", attenuationDistance=150)
+add(G, "polycarbonate-smoked", "Polycarbonate, gray", "#ffffff", metalness=0, roughness=0.05, transmissionWeight=1, ior=1.585, attenuationColor="#7a756f", attenuationDistance=45)
+add(G, "nylon-natural", "Nylon, natural", "#e3dcc6", drift(18, 0.44, 0.54), metalness=0, roughness=0.49, subsurfaceWeight=0.7, subsurfaceRadius=[1, 0.92, 0.75], subsurfaceScale=1.4)
+add(G, "nylon-glass-filled", "Nylon, glass filled", "#2b2d2f", graph([
+    node("fibers", "scratches", {"scale": 4, "angle": 0.3}),
+    noise("noise", 1.2, 3, 0.6),
+    blend("skin", 0.6, "fibers", "noise"),
+    ramp("tone", "skin", "#232527", "#3b3d40"),
+    mix("rough", "skin", 0.5, 0.68),
+    bump("bump", "noise", 0.3, 0.02),
+], baseColor="tone", roughness="rough", normal="bump"), metalness=0, roughness=0.6)
+add(G, "acetal-white", "Acetal (POM), white", "#ecebe6", drift(18, 0.3, 0.4), metalness=0, roughness=0.35, subsurfaceWeight=0.45, subsurfaceRadius=[1, 1, 0.95])
+add(G, "acetal-black", "Acetal (POM), black", "#1a1b1d", worked(12, 0.32, 0.44, "#18191b", "#212225"), metalness=0, roughness=0.38)
+add(G, "ptfe", "PTFE", "#f0f0ed", drift(16, 0.5, 0.6), metalness=0, ior=1.35, subsurfaceWeight=0.7, subsurfaceRadius=[1, 1, 1], subsurfaceScale=1.2)
+add(G, "peek", "PEEK", "#a98d64", worked(14, 0.38, 0.5, "#a08459", "#b3976e"), metalness=0, roughness=0.44)
+add(G, "pvc-gray", "PVC, gray", "#737a80", drift(20, 0.38, 0.48), metalness=0, roughness=0.43)
+add(G, "hdpe", "HDPE, natural", "#e4e7e6", drift(14, 0.42, 0.54), metalness=0, roughness=0.48, subsurfaceWeight=1, subsurfaceRadius=[1, 1, 1], subsurfaceScale=3)
+add(G, "polypropylene", "Polypropylene", "#e6ebec", drift(14, 0.26, 0.36), metalness=0, roughness=0.31, ior=1.49, transmissionWeight=0.55, subsurfaceWeight=0.6, subsurfaceRadius=[1, 1, 1], subsurfaceScale=3)
+add(G, "polyurethane", "Polyurethane, amber", "#d99a3a", drift(14, 0.24, 0.32), metalness=0, roughness=0.28, transmissionWeight=0.5, subsurfaceWeight=0.6, subsurfaceRadius=[1, 0.6, 0.2], subsurfaceScale=3)
+add(G, "phenolic", "Phenolic, brown", "#43241a", graph([
+    noise("flow", 12, 4, 0.6, distortion=1.2),
+    stops("tone", "flow", (0.35, "#331a12"), (0.65, "#5b3222")),
+], baseColor="tone"), metalness=0, roughness=0.24)
+
+G = "composite"
+add(G, "carbon", "Carbon fiber, gloss", "#1c1d20", twill(2, "#0e0f11", "#33363b", 0.32, 0.5), metalness=0.35, roughness=0.4, clearcoat=1)
+add(G, "carbon-satin", "Carbon fiber, satin", "#232427", twill(2, "#131416", "#3b3e43", 0.42, 0.6), metalness=0.3, roughness=0.5)
+add(G, "carbon-forged", "Carbon fiber, forged", "#26272a", chopped(1.7, [(0.2, "#0e0f11"), (0.5, "#222427"), (0.8, "#44474c")], 0.3, 0.55, long=(2.6, 1, 1)), metalness=0.4, roughness=0.42, clearcoat=1)
+add(G, "aramid", "Aramid fiber", "#a88a2c", twill(2, "#7d6216", "#c9a93c", 0.4, 0.6), metalness=0.1, roughness=0.5, clearcoat=0.7)
+add(G, "fiberglass", "Fiberglass", "#c4cdb6", graph([
+    noise("strands", 5, 4, 0.7, kind="ridged", distortion=1.5),
+    ramp("tone", "strands", "#b3bfa3", "#dbe0ce"),
+    bump("bump", "strands", 0.3, 0.05),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.36, subsurfaceWeight=0.4, subsurfaceRadius=[0.9, 1, 0.8])
+add(G, "glass-laminate", "Glass laminate", "#b9b571", woven(0.8, "#a9a55f", "#c6c283", 0.03, 0.34, 0.5), metalness=0, roughness=0.42, subsurfaceWeight=0.3, subsurfaceRadius=[0.9, 1, 0.5])
+add(G, "circuit-board", "Circuit board", "#17593a", woven(0.7, "#134d32", "#1d6845", 0.015, 0.24, 0.34), metalness=0, roughness=0.3, clearcoat=0.5)
+
+G = "paint"
+add(G, "powder-black", "Powder coat, black", "#202124", grained(0.8, 0.45, 0.04, 0.5, 0.6), metalness=0, roughness=0.55)
+add(G, "powder-white", "Powder coat, white", "#e2e2de", grained(0.8, 0.45, 0.04, 0.5, 0.6), metalness=0, roughness=0.55)
+add(G, "powder-gray", "Powder coat, gray", "#6f747a", grained(0.8, 0.45, 0.04, 0.5, 0.6), metalness=0)
+add(G, "powder-red", "Powder coat, red", "#9c2024", grained(0.8, 0.45, 0.04, 0.5, 0.6), metalness=0)
+add(G, "powder-blue", "Powder coat, blue", "#1f4a86", grained(0.8, 0.45, 0.04, 0.5, 0.6), metalness=0)
+add(G, "paint-gloss-red", "Gloss paint, red", "#a51321", metalness=0, roughness=0.42, clearcoat=1)
+add(G, "paint-gloss-white", "Gloss paint, white", "#e9e9e6", metalness=0, roughness=0.42, clearcoat=1)
+add(G, "paint-gloss-black", "Gloss paint, black", "#111214", metalness=0, roughness=0.42, clearcoat=1)
+add(G, "paint-gloss-blue", "Gloss paint, blue", "#12448f", metalness=0, roughness=0.42, clearcoat=1)
+add(G, "paint-gloss-yellow", "Gloss paint, yellow", "#e0a800", metalness=0, roughness=0.42, clearcoat=1)
+add(G, "paint-safety-orange", "Safety orange", "#ef5a10", drift(20, 0.36, 0.44), metalness=0, roughness=0.4)
+add(G, "paint-satin-gray", "Satin paint, gray", "#6b7076", drift(20, 0.42, 0.5), metalness=0, roughness=0.46)
+add(G, "paint-matte-olive", "Matte paint, olive", "#565b3c", drift(18, 0.82, 0.92), metalness=0, roughness=0.88)
+add(G, "paint-primer", "Primer, gray", "#8a8d8e", grained(0.5, 0.3, 0.02, 0.86, 0.95), metalness=0, roughness=0.9)
+add(G, "paint-wrinkle", "Wrinkle paint", "#222326", graph([
+    noise("folds", 1.6, 3, 0.5, kind="ridged", distortion=1),
+    bump("bump", "folds", 0.8, 0.2),
+], normal="bump"), metalness=0, roughness=0.5)
+add(G, "paint-hammered", "Hammered paint", "#3d6152", graph([
+    node("dents", "voronoi", {"feature": "smooth", "scale": 2.2}),
+    bump("bump", "dents", 0.7, 0.35),
+], normal="bump"), metalness=0.45, roughness=0.32, clearcoat=0.6)
+add(G, "carpaint-blue", "Car paint, blue", "#1c3f7c", metallic(0.16, "#17356b", "#3566b4"), metalness=0.7, roughness=0.32, clearcoat=1)
+add(G, "carpaint-red", "Car paint, red", "#8e1420", metallic(0.16, "#7a0f1a", "#c02a38"), metalness=0.65, roughness=0.32, clearcoat=1)
+add(G, "carpaint-black", "Car paint, black", "#15161a", metallic(0.14, "#0d0e11", "#2a2d35"), metalness=0.6, roughness=0.32, clearcoat=1)
+add(G, "carpaint-silver", "Car paint, silver", "#a9adb2", metallic(0.14, "#8f9398", "#c9ccd0"), metalness=0.8, roughness=0.34, clearcoat=1)
+add(G, "carpaint-matte", "Car paint, matte", "#4d5156", metallic(0.14, "#43474c", "#62676d"), metalness=0.6, roughness=0.52)
+
+G = "glass"
+add(G, "glass", "Glass, clear", "#ffffff", metalness=0, roughness=0, transmissionWeight=1)
+add(G, "glass-thin", "Glass, thin sheet", "#ffffff", metalness=0, roughness=0, transmissionWeight=1, thinWalled=True)
+add(G, "glass-frosted", "Glass, frosted", "#f4f7f9", metalness=0, roughness=0.32, transmissionWeight=1)
+add(G, "glass-fluted", "Glass, fluted", "#fbfdfd", graph([
+    node("flutes", "wave", {"scale": 5}),
+    bump("bump", "flutes", 0.8, 0.8),
+], normal="bump"), metalness=0, roughness=0.03, transmissionWeight=1)
+add(G, "glass-hammered", "Glass, hammered", "#fbfdfd", graph([
+    node("dents", "voronoi", {"feature": "smooth", "scale": 5}),
+    bump("bump", "dents", 0.7, 0.6),
+], normal="bump"), metalness=0, roughness=0.02, transmissionWeight=1)
+add(G, "glass-smoked", "Glass, smoked", "#ffffff", metalness=0, roughness=0.01, transmissionWeight=1, attenuationColor="#7c8088", attenuationDistance=45)
+add(G, "glass-green", "Glass, green", "#ffffff", metalness=0, roughness=0.01, transmissionWeight=1, attenuationColor="#2a8f6a", attenuationDistance=30)
+add(G, "glass-blue", "Glass, cobalt blue", "#ffffff", metalness=0, roughness=0.01, transmissionWeight=1, attenuationColor="#2450c8", attenuationDistance=28)
+add(G, "glass-amber", "Glass, amber", "#ffffff", metalness=0, roughness=0.01, transmissionWeight=1, attenuationColor="#c87018", attenuationDistance=28)
+add(G, "mirror", "Mirror", "#d9dedd", metalness=1, roughness=0)
+add(G, "acrylic-clear", "Acrylic, clear", "#fbfdfe", metalness=0, roughness=0.03, transmissionWeight=1, ior=1.49)
+add(G, "acrylic-black", "Acrylic, black", "#0c0d0e", metalness=0, roughness=0.03, ior=1.49)
+add(G, "acrylic-red", "Acrylic, red", "#ffffff", metalness=0, roughness=0.03, transmissionWeight=1, ior=1.49, attenuationColor="#e02030", attenuationDistance=20)
+add(G, "acrylic-blue", "Acrylic, blue", "#ffffff", metalness=0, roughness=0.03, transmissionWeight=1, ior=1.49, attenuationColor="#1e70dc", attenuationDistance=20)
+add(G, "acrylic-orange", "Acrylic, orange", "#ff9a4a", metalness=0, roughness=0.03, transmissionWeight=0.9, ior=1.49, attenuationColor="#ff6a10", attenuationDistance=8, emissive=0.08)
+add(G, "water", "Water", "#ffffff", metalness=0, roughness=0, transmissionWeight=1, ior=1.33, attenuationColor="#9fd3dc", attenuationDistance=120)
+add(G, "oil", "Oil", "#ffffff", metalness=0, roughness=0, transmissionWeight=1, ior=1.47, attenuationColor="#d8a020", attenuationDistance=25)
+add(G, "ice", "Ice", "#f4fafc", graph([
+    noise("frost", 9, 4, 0.6, distortion=0.8),
+    stops("rough", "frost", (0.45, "#080808"), (0.7, "#5a5a5a")),
+    bump("bump", "frost", 0.4, 0.4),
+], roughness="rough", normal="bump"), metalness=0, roughness=0.12, transmissionWeight=1, ior=1.31, attenuationColor="#b5dbe8", attenuationDistance=60)
+
+G = "wood"
+add(G, "oak", "Oak", "#c49a6c", wood(6, 0.8, [(0, "#8a6038"), (0.18, "#b3875a"), (0.42, "#c99f70"), (1, "#d8b283")], 0.5, 0.66), metalness=0, roughness=0.58)
+add(G, "walnut", "Walnut", "#5b3a26", wood(4.5, 1, [(0, "#3a2214"), (0.2, "#4a2c1b"), (0.45, "#573623"), (1, "#64412b")], 0.42, 0.58), metalness=0, roughness=0.5)
+add(G, "ash", "Ash", "#cfb68e", wood(5.5, 0.7, [(0, "#a68657"), (0.2, "#c3a679"), (0.45, "#d3ba92"), (1, "#dfcaa6")], 0.5, 0.66), metalness=0, roughness=0.58)
+add(G, "maple", "Maple", "#d8b98c", fine_wood(5, 1, "#dfc399", "#c9a672", 0.36, 0.5), metalness=0, roughness=0.43)
+add(G, "birch", "Birch", "#dcc49b", fine_wood(4, 1.4, "#e3cda6", "#cfb283", 0.46, 0.6), metalness=0, roughness=0.53)
+add(G, "beech", "Beech", "#cb9d70", fine_wood(1.4, 0.5, "#d3a87b", "#b98755", 0.44, 0.58), metalness=0, roughness=0.51)
+add(G, "cherry", "Cherry", "#9c5a34", fine_wood(3, 1.1, "#a9653c", "#824526", 0.34, 0.48), metalness=0, roughness=0.41)
+add(G, "pine", "Pine", "#cda066", fine_wood(3.5, 0.7, "#dcb67c", "#b07b41", 0.45, 0.62), metalness=0, roughness=0.5)
+add(G, "fir", "Douglas fir", "#bd8250", fine_wood(2.4, 0.4, "#d2985f", "#93532b", 0.5, 0.66), metalness=0, roughness=0.58)
+add(G, "teak", "Teak", "#94693a", wood(3.5, 0.6, [(0, "#5f3e1e"), (0.2, "#80572e"), (0.5, "#986c3d"), (1, "#a87b49")], 0.46, 0.62), metalness=0, roughness=0.54)
+add(G, "mahogany", "Mahogany", "#6b2f1c", fine_wood(1.6, 1.2, "#7f3b23", "#4a1d10", 0.3, 0.42), metalness=0, roughness=0.38, clearcoat=0.4)
+add(G, "ebony", "Ebony", "#231b18", fine_wood(2, 0.9, "#2b211d", "#130f0e", 0.26, 0.38), metalness=0, roughness=0.32, clearcoat=0.3)
+add(G, "bamboo", "Bamboo", "#d0ab69", graph([
+    node("strips", "tiles", {"width": 60, "height": 5, "joint": 0.1, "colorA": "#d9b676", "colorB": "#c49a56", "jointColor": "#8f6c38"}),
+    node("fibers", "brushed", {"scale": 25}),
+    node("strands", "ramp", {"colorA": "#e2d6c0", "colorB": "#ffffff"}, t="fibers"),
+    node("tone", "blend", {"mode": "multiply", "t": 1}, a="strips.color", b="strands"),
+], baseColor="tone"), metalness=0, roughness=0.42)
+add(G, "wood-stained", "Wood, stained gray", "#77726a", wood(5, 0.9, [(0, "#45413c"), (0.2, "#69645d"), (0.5, "#7e7870"), (1, "#918b82")], 0.56, 0.72), metalness=0, roughness=0.64)
+add(G, "wood-painted", "Wood, painted white", "#dedcd5", graph([
+    node("rings", "wave", {"profile": "rings", "scale": 5, "distortion": 0.8}),
+    node("fibers", "brushed", {"scale": 30}),
+    blend("grain", 0.4, "rings", "fibers"),
+    ramp("tone", "grain", "#d3d0c8", "#e4e2dc"),
+    bump("bump", "grain", 0.45, 0.06),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.5)
+add(G, "plywood", "Birch plywood", "#d9bd8f", graph([
+    node("place", "position"),
+    node("along", "split", None, vector="place.body"),
+    node("ply", "math", {"op": "pingpong", "b": 1}, a="step"),
+    node("step", "remap", {"fromMin": 0, "fromMax": 1.5, "toMin": 0, "toMax": 1}, value="along.z"),
+    stops("bands", "ply", (0.46, "#e0c596"), (0.54, "#b98f5c")),
+    node("wood", "wood", {"ring": 4, "wander": 1.4, "colorA": "#f4ead6", "colorB": "#d8c09a", "axis": "alongX"}),
+    node("face", "direction"),
+    node("up", "split", None, vector="face.facing"),
+    node("flat", "math", {"op": "absolute"}, a="up.z"),
+    stops("side", "flat", (0.6, "#ffffff"), (0.8, "#000000")),
+    node("ends", "blend", {"a": "#e0c596"}, b="bands", t="side"),
+    node("tone", "blend", {"mode": "multiply", "t": 1}, a="ends", b="wood"),
+], baseColor="tone"), metalness=0, roughness=0.6)
+add(G, "mdf", "MDF", "#a98660", graph([
+    noise("chips", 0.35, 3, 0.65),
+    ramp("tone", "chips", "#9a7750", "#b8956d"),
+    bump("bump", "chips", 0.3, 0.02),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.85)
+add(G, "osb", "OSB", "#c49a5f", chopped(2, [(0.15, "#8f6530"), (0.4, "#bb8f52"), (0.65, "#d1aa70"), (0.9, "#e3c592")], 0.6, 0.8, 0.5, 0.2, long=(3.2, 1, 1)), metalness=0, roughness=0.7)
+add(G, "particleboard", "Particle board", "#b8935f", chopped(1.8, [(0.15, "#8c6637"), (0.5, "#b8925c"), (0.85, "#d8b985")], 0.8, 0.92, 0.35, 0.06), metalness=0, roughness=0.86)
+add(G, "cork", "Cork", "#a87b4f", graph([
+    node("cells", "voronoi", {"feature": "edge", "scale": 2.5}),
+    noise("noise", 0.5, 2, 0.6),
+    blend("granules", 0.4, "cells", "noise"),
+    stops("tone", "granules", (0, "#5a3b22"), (0.12, "#8b6038"), (0.4, "#ad7f50"), (0.8, "#c69a68")),
+    bump("bump", "granules", 0.6, 0.08),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.95)
+
+G = "stone"
+def concrete(tones, size, holes, finish=(), relief="skin", tone="color", rough=(0.94, 0.8)):
+    """Soft clouds under a fine sandy skin, with a few air holes of uneven size."""
+    return graph([
+        noise("clouds", 22, 4, 0.5, distortion=0.5),
+        noise("stains", 6, 5, 0.65),
+        blend("surface", 0.38, "clouds", "stains"),
+        noise("sand", 0.35, 2, 0.6),
+        blend("skin", 0.22, "surface", "sand"),
+        stops("tone", "skin", *tones),
+        node("air", "voronoi", {"scale": size}),
+        node("chance", "remap", {"fromMin": 1 - holes, "fromMax": 1, "toMin": 0, "toMax": 0.36}, value="air.random"),
+        node("rim", "math", {"op": "subtract"}, a="air", b="chance"),
+        stops("solid", "rim", (0, "#000000"), (0.035, "#ffffff")),
+        node("shade", "rgb", {"color": "#3a3835"}),
+        node("color", "blend", None, a="shade", b="tone", t="solid"),
+        *finish,
+        node("depth", "math", {"op": "multiply"}, a=relief, b="solid"),
+        bump("bump", "depth", 0.55, 0.12),
+        mix("rough", "skin", *rough),
+    ], baseColor=tone, roughness="rough", normal="bump")
+
+
+CONCRETE = [(0.34, "#55534f"), (0.45, "#6c6a65"), (0.54, "#7c7974"), (0.66, "#918e87")]
+add(G, "concrete", "Concrete", "#75726d", concrete(CONCRETE, 1.3, 0.16), metalness=0, roughness=0.9)
+add(G, "concrete-boards", "Concrete, board marked", "#75726d", concrete(CONCRETE, 1.4, 0.1, [
+    node("boards", "brick", {"width": 90, "height": 11, "joint": 0.12, "rounded": 0.35}),
+    node("grain", "wood", {"ring": 1.6, "wander": 1.2, "axis": "alongX"}),
+    blend("print", 0.3, "boards.value", "grain.value"),
+    stops("each", "boards.random", (0, "#d0d0d0"), (1, "#ffffff")),
+    stops("seam", "print", (0.1, "#6a6a6a"), (0.7, "#d8d8d8"), (0.9, "#ffffff")),
+    node("marked", "math", {"op": "multiply"}, a="each", b="seam"),
+    node("cast", "blend", {"mode": "multiply", "t": 1}, a="color", b="marked"),
+], relief="print", tone="cast"), metalness=0, roughness=0.9)
+add(G, "concrete-polished", "Concrete, polished", "#716f6b", graph([
+    noise("clouds", 26, 4, 0.5, distortion=0.4),
+    node("stones", "voronoi", {"feature": "rounded", "scale": 2.2}),
+    stops("cover", "stones", (0.16, "#000000"), (0.2, "#ffffff")),
+    stops("stone", "stones.random", (0, "#3d3a36"), (0.35, "#5f5a52"), (0.7, "#85796a"), (1, "#a39d92")),
+    stops("cement", "clouds", (0.3, "#605e5a"), (0.55, "#71706b"), (0.75, "#827f7a")),
+    noise("ground", 12, 2, 0.5),
+    stops("deep", "ground", (0.4, "#202020"), (0.6, "#e0e0e0")),
+    node("shows", "math", {"op": "multiply"}, a="cover", b="deep"),
+    node("tone", "blend", None, a="cement", b="stone", t="shows"),
+    mix("rough", "clouds", 0.14, 0.3),
+], baseColor="tone", roughness="rough"), metalness=0, roughness=0.22)
+add(G, "asphalt", "Asphalt", "#3a3a3b", graph([
+    node("stones", "voronoi", {"feature": "rounded", "scale": 1.3}),
+    stops("cover", "stones", (0.1, "#000000"), (0.24, "#ffffff")),
+    stops("stone", "stones.random", (0, "#2c2c2e"), (0.7, "#414143"), (1, "#6b6965")),
+    node("tar", "rgb", {"color": "#1d1d1f"}),
+    node("tone", "blend", None, a="tar", b="stone", t="cover"),
+    bump("bump", "stones", 0.7, 0.4),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.92)
+add(G, "plaster", "Plaster", "#dedad1", speckled(2.5, "#d5d1c7", "#e6e3db", 0.35, 0.08, 4), metalness=0, roughness=0.95)
+add(G, "brick", "Brick wall", "#96523d", tiled("brick", {"width": 21, "height": 6.5, "joint": 1, "colorA": "#7e3f2e", "colorB": "#ab644a", "jointColor": "#a9a49a"}, 0.5, 0.95, 0.85), metalness=0, roughness=0.88)
+add(G, "sandstone", "Sandstone", "#c0a077", graph([
+    node("beds", "wave", {"scale": 14, "angle": 1.45, "distortion": 2}),
+    noise("sand", 0.6, 3, 0.7),
+    blend("stone", 0.4, "beds", "sand"),
+    stops("tone", "stone", (0.2, "#a98560"), (0.5, "#c2a27a"), (0.8, "#d6bd97")),
+    bump("bump", "sand", 0.5, 0.06),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.94)
+add(G, "slate", "Slate", "#40464c", graph([
+    noise("cleft", 9, 6, 0.6, distortion=0.6),
+    stops("tone", "cleft", (0.3, "#333a41"), (0.6, "#464c52"), (0.75, "#575b5d")),
+    mix("rough", "cleft", 0.55, 0.75),
+    bump("bump", "cleft", 0.7, 0.5),
+], baseColor="tone", roughness="rough", normal="bump"), metalness=0, roughness=0.66)
+add(G, "granite", "Granite", "#8a837d", graph([
+    noise("grains", 1.1, 2, 0.7),
+    noise("clouds", 6, 2, 0.5),
+    blend("stone", 0.2, "grains", "clouds"),
+    stops("tone", "stone", (0.34, "#1e1e20"), (0.38, "#4a4846"), (0.41, "#8f8984"), (0.53, "#a39c96"), (0.59, "#c2bab2"), (0.63, "#e4ddd5")),
+    mix("rough", "grains", 0.12, 0.22),
+], baseColor="tone", roughness="rough"), metalness=0, roughness=0.17)
+add(G, "marble-white", "Marble, white", "#dcdad5", graph([
+    node("place", "position"),
+    noise("swirl", 16, 5),
+    node("middle", "vectormath", {"op": "subtract", "bX": 0.5, "bY": 0.5, "bZ": 0.5}, a="swirl"),
+    node("push", "vectormath", {"op": "scale", "t": 55}, a="middle"),
+    node("bent", "vectormath", {"op": "add"}, a="place", b="push"),
+    node("veins", "wave", {"scale": 22, "angle": 0.6}, position="bent"),
+    stops("tone", "veins", (0, "#6d7278"), (0.03, "#92959a"), (0.12, "#c3c3c1"), (0.35, "#dedcd7"), (1, "#eeece7")),
+], baseColor="tone"), metalness=0, roughness=0.12)
+add(G, "marble-black", "Marble, black", "#17181b", graph([
+    node("marble", "marble", {"scale": 24, "vein": 0.05, "colorA": "#141518", "colorB": "#c9bfae"}),
+], baseColor="marble"), metalness=0, roughness=0.1)
+add(G, "marble-green", "Marble, green", "#1f4a39", marbled(20, 2.2, 0.12, "#1b4333", "#8fb3a0"), metalness=0, roughness=0.12)
+add(G, "travertine", "Travertine", "#cdb795", graph([
+    node("beds", "wave", {"scale": 9, "angle": 1.5, "distortion": 3}),
+    noise("holes", 2, 3, 0.7),
+    stops("pits", "holes", (0.32, "#000000"), (0.38, "#ffffff")),
+    stops("bed", "beds", (0.1, "#b99e78"), (0.5, "#cfb997"), (0.9, "#dfcfb3")),
+    node("dark", "rgb", {"color": "#8d7350"}),
+    node("tone", "blend", None, a="dark", b="bed", t="pits"),
+    bump("bump", "pits", 0.6, 0.2),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.45)
+add(G, "terrazzo", "Terrazzo", "#cfcac0", graph([
+    node("chips", "voronoi", {"feature": "rounded", "scale": 3}),
+    stops("cover", "chips", (0.16, "#000000"), (0.2, "#ffffff")),
+    stops("stone", "chips.random", (0, "#8d8478"), (0.3, "#c4a98c"), (0.55, "#5c5a58"), (0.8, "#a65f47"), (1, "#e8e3d8")),
+    node("ground", "rgb", {"color": "#dbd6cc"}),
+    node("tone", "blend", None, a="ground", b="stone", t="cover"),
+], baseColor="tone"), metalness=0, roughness=0.25)
+add(G, "porcelain", "Porcelain, glazed", "#eceae4", metalness=0, roughness=0.45, clearcoat=1, subsurfaceWeight=0.2, subsurfaceRadius=[1, 0.9, 0.8], subsurfaceScale=0.8)
+add(G, "tile-white", "Ceramic tile, white", "#e2e1dc", tiled("tiles", {"width": 15, "joint": 0.6, "rounded": 0.4, "colorA": "#e6e5e0", "colorB": "#dddbd5", "jointColor": "#96938c"}, 0.3, 0.9, 0.1), metalness=0, roughness=0.15)
+add(G, "tile-hexagon", "Hexagon tile", "#3f6d74", tiled("tiles", {"shape": "hexagon", "width": 9, "joint": 0.5, "rounded": 0.4, "colorA": "#2f5a62", "colorB": "#558690", "jointColor": "#cfccc4"}, 0.3, 0.9, 0.14), metalness=0, roughness=0.2)
+add(G, "alumina", "Alumina ceramic", "#e9e4d6", drift(14, 0.5, 0.62), metalness=0, roughness=0.56, subsurfaceWeight=0.25, subsurfaceRadius=[1, 0.92, 0.8])
+add(G, "zirconia-black", "Zirconia, black", "#161719", metalness=0, roughness=0.09, ior=2.1)
+add(G, "terracotta", "Terracotta", "#b0633f", graph([
+    noise("clay", 7, 4, 0.6),
+    ramp("tone", "clay", "#a05633", "#c0744d"),
+    noise("grit", 0.5, 3, 0.6),
+    bump("bump", "grit", 0.5, 0.05),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.92, diffuseRoughness=0.5)
+
+G = "soft"
+add(G, "rubber", "Rubber, black", "#1d1f22", grained(0.35, 0.5, 0.03, 0.8, 0.92), metalness=0, roughness=0.86)
+add(G, "rubber-red", "Rubber, red", "#8f2a22", grained(0.35, 0.45, 0.03, 0.74, 0.86), metalness=0, roughness=0.8)
+add(G, "rubber-ribbed", "Rubber, ribbed mat", "#232426", graph([
+    node("ribs", "wave", {"scale": 3}),
+    bump("bump", "ribs", 0.9, 0.7),
+], normal="bump"), metalness=0, roughness=0.84)
+add(G, "neoprene", "Neoprene, black", "#1f2023", woven(0.5, "#1a1b1d", "#292a2d", 0.02), metalness=0, roughness=0.9, sheen=0.25, sheenRoughness=0.5)
+add(G, "silicone", "Silicone, translucent", "#dfe3e2", drift(14, 0.36, 0.44), metalness=0, roughness=0.4, subsurfaceWeight=0.8, subsurfaceRadius=[1, 1, 0.95], subsurfaceScale=2)
+add(G, "silicone-blue", "Silicone, blue", "#3f74b5", drift(14, 0.4, 0.48), metalness=0, roughness=0.44, subsurfaceWeight=0.6, subsurfaceRadius=[0.4, 0.7, 1], subsurfaceScale=1.2)
+for id, name, color, a, b in [("leather", "brown", "#64402a", "#4e2e1b", "#7a4b2e"), ("leather-black", "black", "#242322", "#191817", "#31302e"),
+                              ("leather-tan", "tan", "#a8713f", "#8f5a2e", "#bd8450")]:
+    add(G, id, f"Leather, {name}", color, graph([
+        node("creases", "voronoi", {"feature": "edge", "scale": 1.2}),
+        noise("noise", 10),
+        blend("hide", 0.35, "noise", "creases"),
+        ramp("tone", "hide", a, b),
+        mix("rough", "creases", 0.72, 0.5),
+        bump("bump", "creases", 0.6, 0.06),
+    ], baseColor="tone", roughness="rough", normal="bump"), metalness=0, roughness=0.6)
+add(G, "felt", "Felt, gray", "#6f7378", graph([
+    noise("fibres", 0.25, 4, 0.7),
+    noise("noise", 6),
+    blend("fuzz", 0.3, "noise", "fibres"),
+    ramp("tone", "fuzz", "#62666b", "#7c8085"),
+    bump("bump", "fibres", 0.5, 0.03),
+], baseColor="tone", normal="bump"), metalness=0, roughness=1, sheen=0.4, sheenRoughness=0.6)
+add(G, "velvet", "Velvet, red", "#6d1220", metalness=0, roughness=1, sheen=1, sheenRoughness=0.35, sheenColor="#d8576a")
+add(G, "canvas", "Canvas, natural", "#c5b797", woven(1.2, "#a99a78", "#d3c6a8", 0.12), metalness=0, roughness=0.92, diffuseRoughness=0.4)
+add(G, "denim", "Denim, blue", "#35507a", graph([
+    node("twill", "wave", {"scale": 0.6, "angle": 0.7854}),
+    noise("wear", 11, 4),
+    noise("yarn", 0.4, 3, 0.7),
+    blend("cloth", 0.55, "twill", "yarn"),
+    blend("dye", 0.35, "cloth", "wear"),
+    stops("tone", "dye", (0.25, "#22375c"), (0.55, "#3f5d8b"), (0.85, "#8ba3c4")),
+    bump("bump", "cloth", 0.5, 0.06),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.93, sheen=0.2, sheenRoughness=0.6)
+add(G, "ballistic-nylon", "Ballistic nylon", "#1c1d20", woven(1.6, "#121315", "#33353a", 0.14, 0.5, 0.74), metalness=0, roughness=0.62)
+add(G, "rattan", "Rattan", "#b98a4f", woven(5, "#6f4a22", "#cfa267", 0.9, 0.5, 0.7), metalness=0, roughness=0.6)
+add(G, "cardboard", "Cardboard", "#b08a5b", graph([
+    node("flutes", "wave", {"scale": 6}),
+    noise("pulp", 0.7, 4, 0.7),
+    blend("board", 0.7, "flutes", "pulp"),
+    ramp("tone", "board", "#a07a4c", "#bf9a6b"),
+    bump("bump", "flutes", 0.25, 0.08),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.95)
+add(G, "paper", "Paper, white", "#ecebe5", speckled(0.6, "#e7e5de", "#f1f0eb", 0.2, 0.015), metalness=0, roughness=0.96, subsurfaceWeight=0.2, subsurfaceRadius=[1, 1, 0.95], subsurfaceScale=0.4)
+add(G, "foam", "Foam, dark gray", "#3a3c40", graph([
+    node("cells", "voronoi", {"feature": "smooth", "scale": 0.9}),
+    stops("tone", "cells", (0, "#1f2023"), (0.5, "#46494d")),
+    bump("bump", "cells", 0.8, 0.2),
+], baseColor="tone", normal="bump"), metalness=0, roughness=1)
+add(G, "foam-yellow", "Foam, yellow sponge", "#dcb447", graph([
+    node("cells", "voronoi", {"feature": "rounded", "scale": 1.4}),
+    stops("tone", "cells", (0, "#a37a1c"), (0.4, "#e0b94d")),
+    bump("bump", "cells", 0.8, 0.35),
+], baseColor="tone", normal="bump"), metalness=0, roughness=1)
+add(G, "polystyrene-foam", "Polystyrene foam", "#eceeed", graph([
+    node("beads", "voronoi", {"feature": "rounded", "scale": 3}),
+    stops("tone", "beads", (0, "#cfd3d3"), (0.25, "#eef0ef")),
+    bump("bump", "beads", 0.5, 0.25),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.88, subsurfaceWeight=0.4, subsurfaceRadius=[1, 1, 1])
+
+G = "effect"
+add(G, "light-white", "Light, white", "#fff4e2", metalness=0, roughness=0.4, emissive=0.9)
+add(G, "light-green", "Indicator, green", "#42e07a", metalness=0, roughness=0.4, emissive=0.8)
+add(G, "light-red", "Indicator, red", "#ff3b30", metalness=0, roughness=0.4, emissive=0.8)
+add(G, "light-amber", "Indicator, amber", "#ffab1f", metalness=0, roughness=0.4, emissive=0.8)
+add(G, "light-blue", "Indicator, blue", "#3f8cff", metalness=0, roughness=0.4, emissive=0.8)
+add(G, "steel-rusty", "Steel, rusty", "#7a4a30", graph([
+    noise("patches", 18, 5, 0.6, distortion=0.6),
+    noise("flakes", 1.5, 3, 0.6),
+    blend("rust", 0.25, "patches", "flakes"),
+    stops("tone", "rust", (0, "#5c6166"), (0.47, "#686d72"), (0.53, "#4e2a17"), (1, "#94522a")),
+    stops("mask", "rust", (0.46, "#000000"), (0.54, "#ffffff")),
+    mix("rough", "mask", 0.45, 0.92),
+    mix("metal", "mask", 0.9, 0.15),
+    bump("bump", "flakes", 0.5, 0.05),
+], baseColor="tone", roughness="rough", metallic="metal", normal="bump"), metalness=0.5, roughness=0.7)
+add(G, "steel-heated", "Steel, heat tinted", "#9a8a78", graph([
+    noise("drift", 8, 2, 0.5),
+    node("fade", "fade", {"axis": "alongX", "start": -20, "length": 40}),
+    blend("heat", 0.12, "fade", "drift"),
+    stops("tone", "heat", (0.1, "#a7a9ab"), (0.35, "#c9a869"), (0.5, "#a8643f"), (0.6, "#6d3f7d"), (0.72, "#34559c"), (0.88, "#7f9fb4")),
+], baseColor="tone"), metalness=0.9, roughness=0.28)
+add(G, "copper-patina", "Copper, patina", "#5d9a86", graph([
+    noise("patches", 14, 5, 0.6, distortion=0.5),
+    stops("tone", "patches", (0.4, "#8a5436"), (0.5, "#5b7f6c"), (0.7, "#6fae99")),
+    stops("mask", "patches", (0.42, "#000000"), (0.52, "#ffffff")),
+    mix("rough", "mask", 0.34, 0.9),
+    mix("metal", "mask", 0.95, 0.05),
+], baseColor="tone", roughness="rough", metallic="metal"), metalness=0.5, roughness=0.6)
+add(G, "paint-chipped", "Paint, chipped", "#1f5fa8", over([
+    noise("chips", 12, 4, 0.6),
+    stops("bare", "chips", (0.55, "#000000"), (0.57, "#ffffff")),
+    stops("coat", "chips", (0.54, "#ffffff"), (0.56, "#000000")),
+    bump("rim", "coat", 0.6, 0.1),
+    node("bsdf", "principled", None, normal="rim"),
+    node("steel", "librarymaterial", {"material": "steel"}),
+], "bsdf", "steel", "bare"), metalness=0, roughness=0.35)
+add(G, "steel-worn", "Paint, worn edges", "#3f6b52", metalness=0, roughness=0.42, wearAmount=0.55, wearWidth=1.2, wearColor="#8f959b", dirtAmount=0.4)
+add(G, "iridescent", "Iridescent coating", "#2a2b33", metalness=0.9, roughness=0.16, iridescenceThickness=420, iridescenceIor=1.7)
+add(G, "diamond", "Diamond", "#ffffff", metalness=0, roughness=0, transmissionWeight=1, ior=2.42, dispersion=5)
+add(G, "ruby", "Ruby", "#ffffff", metalness=0, roughness=0, transmissionWeight=1, ior=1.77, attenuationColor="#e0183c", attenuationDistance=16)
+add(G, "sapphire", "Sapphire", "#ffffff", metalness=0, roughness=0, transmissionWeight=1, ior=1.77, attenuationColor="#2450e0", attenuationDistance=18)
+add(G, "emerald", "Emerald", "#ffffff", metalness=0, roughness=0, transmissionWeight=1, ior=1.58, attenuationColor="#12b060", attenuationDistance=20)
+add(G, "amethyst", "Amethyst", "#ffffff", metalness=0, roughness=0, transmissionWeight=1, ior=1.55, attenuationColor="#9a50dc", attenuationDistance=24)
+add(G, "jade", "Jade", "#6fb58a", graph([
+    noise("clouds", 14, 4, 0.5, distortion=0.3),
+    stops("tone", "clouds", (0.3, "#5ea57a"), (0.7, "#86c39c")),
+    mix("rough", "clouds", 0.1, 0.16),
+], baseColor="tone", roughness="rough"), metalness=0, roughness=0.12, subsurfaceWeight=1, subsurfaceRadius=[0.45, 1, 0.6], subsurfaceScale=2)
+add(G, "wax", "Wax", "#f1e4c6", drift(10, 0.36, 0.46), metalness=0, roughness=0.4, subsurfaceWeight=1, subsurfaceRadius=[1, 0.7, 0.4], subsurfaceScale=1.5)
+
+if __name__ == "__main__":
+    ids = [m["id"] for m in MATERIALS]
+    assert len(set(ids)) == len(ids), "an id is there twice"
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    rows = ",\n".join(json.dumps(m, ensure_ascii=False, separators=(",", ":")) for m in MATERIALS)
+    OUT.write_text(f'{{"version":1,"materials":[\n{rows}\n]}}\n', encoding="utf-8", newline="\n")
+    print(len(ids), "materials,", OUT.stat().st_size, "bytes")

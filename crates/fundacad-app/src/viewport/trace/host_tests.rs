@@ -9,14 +9,15 @@ use super::worker::{worker, Frame};
 use super::{avail, limits, Host, TracePrefs, View};
 use crate::viewport::camera::Camera;
 use crate::viewport::display::{Display, ViewMode};
-use crate::viewport::material::{finish_of, Finish, STARTER};
+use crate::viewport::material::{finish_of, Finish};
+use crate::viewport::material_library::built_in;
 use crate::viewport::scene::Scene;
 use crate::viewport::Viewport;
 
 const CAP: u32 = 300;
 
 fn finish(id: &str) -> Finish {
-    STARTER.iter().find(|p| p.id == id).and_then(|p| finish_of(&p.to_json())).unwrap()
+    built_in(id).and_then(finish_of).unwrap()
 }
 
 /// Steps the host with one body's `worn` finish, Realtime while moving on, so only a wait for a kernel holds a picture.
@@ -70,10 +71,10 @@ fn plain() -> Host {
     built(&[0]);
     show(0, 0);
     let mut host = Host::new(0);
-    update(&mut host, "m-steel");
-    update(&mut host, "m-steel");
+    update(&mut host, "steel");
+    update(&mut host, "steel");
     show(host.mark, 40);
-    update(&mut host, "m-steel");
+    update(&mut host, "steel");
     assert_eq!((host.kernel, host.shown.on, host.progress()), (0, true, at(40, false)));
     host
 }
@@ -98,22 +99,22 @@ fn the_picture_stays_up_while_the_kernel_of_a_new_material_is_built() {
     let mut host = plain();
     let old = host.mark;
     // The count is read before the new scene is sent, so it follows one step later.
-    update(&mut host, "m-glass-frosted");
+    update(&mut host, "glass-frosted");
     assert!(host.shown.on);
-    update(&mut host, "m-glass-frosted");
+    update(&mut host, "glass-frosted");
     assert!(host.kernel != 0 && host.mark > old, "another kernel, a new picture");
     assert_eq!((host.shown.on, host.progress()), (true, at(0, true)));
     built(&[0, host.kernel]);
-    update(&mut host, "m-glass-frosted");
+    update(&mut host, "glass-frosted");
     assert_eq!((host.shown.on, host.progress()), (true, at(0, true)), "built, but not a sample yet");
     show(host.mark, 3);
-    update(&mut host, "m-glass-frosted");
+    update(&mut host, "glass-frosted");
     assert_eq!((host.shown.on, host.progress()), (true, at(3, false)));
 
     let mut host = plain();
     built(&[0, 1, 2, 3]);
-    update(&mut host, "m-glass-frosted");
-    update(&mut host, "m-glass-frosted");
+    update(&mut host, "glass-frosted");
+    update(&mut host, "glass-frosted");
     assert_eq!((host.shown.on, host.progress()), (false, at(0, false)), "a built kernel is not waited for");
 }
 

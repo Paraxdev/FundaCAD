@@ -10,7 +10,7 @@ use crate::shell::render_dock::materials::mat_library;
 use crate::viewport::finger_tests::Hand;
 use crate::viewport::material::{Doc, LIBRARY_KEY};
 use crate::viewport::shader_curve;
-use crate::viewport::shader_graph::{self, layout, Edit, Graph};
+use crate::viewport::shader_graph::{self, layout, Edit, Graph, LIBRARY};
 use crate::viewport::shader_ramp::Stops;
 use crate::viewport::Viewport;
 
@@ -791,4 +791,73 @@ fn two_fingers_pan_and_pinch_the_nodes(app: &mut TestAppContext) {
     let wide = point(px(25.), px(0.));
     hand.moved(r.cx, &[(1, a + by - wide), (2, b + by + wide)]);
     assert!((r.ed().zoom / e.zoom - 1.5).abs() < 1e-3);
+}
+
+#[gpui::test]
+fn a_library_material_picked_on_its_node_draws_once_wired_to_the_output(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let mut d = r.doc();
+    d.insert(
+        LIBRARY_KEY.into(),
+        json!([{"id": MATERIAL, "name": "A", "color": "#808080"}, {"id": "paint", "name": "Paint", "color": "#ff0000"}]),
+    );
+    shader_graph::apply(&mut d, MATERIAL, &Edit::Add { kind: LIBRARY.into(), pos: (0., -260.) }).unwrap();
+    r.open(d);
+    r.show_editor();
+    let row = r.id(LIBRARY);
+    let at = {
+        let g = r.graph();
+        let n = g.node(&row).unwrap();
+        let k = layout::rows(n).iter().position(|r| *r == layout::Row::Param("material")).unwrap();
+        r.at((n.pos.0 + layout::width(n) * 0.7, layout::row_y(n, k) + layout::ROW / 2.))
+    };
+    r.click(at);
+    let paint = r.cx.debug_bounds("mp-paint").expect("the other material is offered").center();
+    r.click(paint);
+    assert_eq!(r.graph().node(&row).unwrap().text("material"), Some("paint"));
+    let from = r.output(LIBRARY);
+    let out = r.graph().output.clone();
+    let to = layout::input_socket(r.graph().node(&out).unwrap(), "surface").unwrap();
+    let to = r.at(to);
+    r.drag(from, to);
+    assert_eq!(r.graph().node(&out).unwrap().links.get("surface"), Some(&row));
+    let lib = crate::viewport::material::library(Some(&r.doc()));
+    let made = crate::viewport::material::finish_in(&lib[0], &lib).unwrap();
+    assert_eq!(made.base_color, 0xff0000);
+}
+
+#[gpui::test]
+fn a_shipped_material_is_searched_for_and_let_go_on_the_materials_own_output(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let mut d = crate::files::new_document();
+    shader_graph::apply(&mut d, "steel", &Edit::Add { kind: LIBRARY.into(), pos: (0., -260.) }).unwrap();
+    r.open(d);
+    r.run("workspace-render");
+    r.cx.update(|_, cx| super::open("steel".into(), cx));
+    r.redraw();
+    r.redraw();
+    let vp = r.vp.clone();
+    let graph = |r: &mut Rig| r.cx.update(|_, cx| graph_of(&vp, "steel", cx).unwrap().0);
+    let g = graph(&mut r);
+    let n = g.nodes.iter().find(|n| n.kind == LIBRARY).unwrap();
+    let node = n.id.clone();
+    let k = layout::rows(n).iter().position(|r| *r == layout::Row::Param("material")).unwrap();
+    let row = r.at((n.pos.0 + layout::width(n) * 0.7, layout::row_y(n, k) + layout::ROW / 2.));
+    r.click(row);
+    assert!(r.cx.read(super::material_picker::is_open));
+    r.cx.simulate_input("jade");
+    r.redraw();
+    let jade = r.cx.debug_bounds("mp-jade").expect("found by its name").center();
+    r.click(jade);
+    assert!(!r.cx.read(super::material_picker::is_open));
+    let g = graph(&mut r);
+    assert_eq!(g.node(&node).unwrap().text("material"), Some("jade"));
+
+    let from = r.at(layout::output_socket(g.node(&node).unwrap()).unwrap());
+    let own = r.at(layout::output_socket(g.principled().unwrap()).unwrap());
+    r.drag(from, own);
+    let surface = |g: &Graph| g.node(&g.output).unwrap().links.get("surface").cloned();
+    assert_eq!(surface(&graph(&mut r)), Some(node));
+    r.undo();
+    assert_eq!(surface(&graph(&mut r)), surface(&g), "one step");
 }

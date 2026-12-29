@@ -5,7 +5,8 @@ pub(crate) mod curve_editor;
 pub(in crate::shell) mod custom_env;
 #[cfg(test)]
 mod dock_corners_tests;
-mod material_parts;
+pub(crate) mod material_parts;
+pub(crate) mod material_picker;
 mod materials;
 mod node_frames;
 mod node_names;
@@ -26,6 +27,8 @@ pub(crate) mod source_picker;
 mod tests;
 pub(super) mod tracer_panel;
 pub(crate) mod value_field;
+
+pub(super) use materials::mat_library::import_file as import_materials;
 
 use crate::viewport::trace::limits::{self, Side};
 use crate::viewport::trace::picture::{self as traced, Phase};

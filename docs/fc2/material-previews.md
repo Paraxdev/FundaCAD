@@ -30,10 +30,10 @@ Z up, model units are mm.
 | Rim lamp    | area 40 x 15 at (10, 60, 50), power 0.1, white                                                         |
 | Sun         | none, an empty `Lights` list                                                                           |
 | Environment | Studio room at intensity 0.03, 12 bounces                                                              |
-| Picture     | 128 x 128 px, 256 samples, `Quality::Standard` denoise (OIDN when installed, else the a trous filter)  |
+| Picture     | 160 x 160 px, 256 samples, exposure 0.65, `Quality::Standard` denoise                                  |
 
-All lamps aim at the ball center. The ball's radius is 0.36 of the frame side. 128 px covers the 56 px picked preview at
-2x scale and the 36 px tile at 3x. At 128 samples the filter leaves blotches on chrome, 256 is clean. No bloom, it only
+All lamps aim at the ball center. The ball's radius is 0.36 of the frame side. 160 px covers the 56 px picked preview at
+2x scale and the 36 px tile at 4x. At 128 samples the filter leaves blotches on chrome, 256 is clean. No bloom, it only
 smears at this size.
 
 ## Load
@@ -48,8 +48,8 @@ preview over 10 s, leaves the flat dot for the session with no retry.
 
 128 x 128, 256 spp, a trous filter (OIDN not installed), RTX 4060 Ti, Vulkan, ray query path. PNG is the `image`
 crate at `CompressionType::Best` with adaptive filters, RGB. JPEG is the `image` crate `JpegEncoder`. PSNR is JPEG q85
-against the PNG. Times are full speed GPU time per picture. Measured on the first probe rig, before the lamps were
-scaled down to the final values above.
+against the PNG. Times are full speed GPU time per picture. Measured on the first probe rig at 128 px, before the lamps
+were scaled down and the picture grew to the final values above.
 
 | Material           | ms  | PNG   | JPEG q80 | JPEG q85 | JPEG q90 | PSNR q85 |
 | ------------------ | --- | ----- | -------- | -------- | -------- | -------- |
@@ -87,7 +87,7 @@ decode is deleted and rendered again.
 
 The folder is pruned when it passes 8 MiB, down to 6 MiB: first files of another render version, then temporary files
 older than an hour, then the oldest by modified time. A disk hit touches the file's modified time, so the order is
-least recently used. In memory the last 96 decoded images are kept (64 KB each).
+least recently used. In memory the last 320 decoded images are kept (100 KB each).
 
 ## When to bump RENDER_VERSION
 

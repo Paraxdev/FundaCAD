@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::mat_foot::counts;
 use super::previews::{self, Shown};
-use super::{apply_picks, finish_words, mat_library, mat_state, matches, material, query, Search, Tab};
+use super::{apply_picks, finish_words, mat_groups, mat_library, mat_state, matches, material, query, Search, Tab};
 use crate::i18n::{t as t_, t_with};
 use crate::motion;
 use crate::shell::render_dock::{faded, hint, pane, tile_frame, tile_wash, Shell, CONTROL_R, FADE_H, PICTURE_R};
@@ -21,14 +21,15 @@ use crate::ui::{
     compact, icon, text,
 };
 use crate::viewport::material_drop::{self, MaterialCarried};
+use crate::viewport::material_groups;
 use gpui_kit::component::input::Input;
 
 pub(super) const BALL_BACKDROP: u32 = 0x24272b;
 pub(super) const TILE_H: f32 = 142.;
-pub(super) const TILE_PICTURE: f32 = 94.;
+pub(in crate::shell::render_dock) const TILE_PICTURE: f32 = 94.;
 pub(super) const TILE_GAP: f32 = S_2;
 const SEARCH_H: f32 = 32.;
-const HEAD_H: f32 = 28.;
+pub(super) const HEAD_H: f32 = 28.;
 const USED_H: f32 = 40.;
 const USED_PICTURE: f32 = USED_H - 2. * (S_1 + BORDER);
 /// Shorter than the peek of the next row, which would vanish in it.
@@ -82,7 +83,13 @@ impl Shell {
         let ids = |of: &[&Value]| -> Rc<Vec<String>> {
             Rc::new(of.iter().filter_map(|m| material::id_of(m)).map(str::to_string).collect())
         };
-        let (shown_ids, used_ids) = (ids(&shown), ids(&used));
+        let used_ids = ids(&used);
+        let searched = !q.trim().is_empty();
+        let sections = material_groups::grouped(&shown);
+        let open = |g: Option<&str>| searched || mat_groups::is_open(g, cx);
+        // A run picked with Shift goes over the tiles in sight.
+        let in_sight: Vec<&Value> = sections.iter().filter(|(g, _)| open(*g)).flat_map(|(_, of)| of).copied().collect();
+        let order = ids(&in_sight);
 
         let search = div()
             .debug_selector(|| "rd-mat-search".into())
@@ -136,17 +143,21 @@ impl Shell {
                     .children(none),
             );
         let mut list = div().flex().flex_col();
-        list = list.child(part_head(t, format!("{} {}", t_("render.mat.library"), tab.library.len())));
-        list = if shown.is_empty() {
-            let empty = if q.trim().is_empty() { "render.mat.none" } else { "render.mat.noMatch" };
-            list.child(hint(t, t_(empty)))
-        } else {
+        if shown.is_empty() {
+            let empty = if searched { "render.mat.noMatch" } else { "render.mat.none" };
+            list = list.child(hint(t, t_(empty)));
+        }
+        for (group, of) in &sections {
+            list = list.child(mat_groups::header(t, &self.viewport, *group, ids(of).to_vec(), !searched, cx));
+            if !open(*group) {
+                continue;
+            }
             let words =
-                |i: usize| shown.get(i).and_then(|m| material::finish_in(m, tab.library)).map(|f| finish_words(&f));
-            let tile = |(i, m): (usize, &&Value)| self.tile_of(t, tab, m, words(i ^ 1), &shown_ids, cx);
-            let tiles: Vec<AnyElement> = shown.iter().enumerate().filter_map(tile).collect();
-            list.child(div().grid().grid_cols(2).gap(px(TILE_GAP)).children(tiles))
-        };
+                |i: usize| of.get(i).and_then(|m| material::finish_in(m, tab.library)).map(|f| finish_words(&f));
+            let tile = |(i, m): (usize, &&Value)| self.tile_of(t, tab, m, words(i ^ 1), &order, cx);
+            let tiles: Vec<AnyElement> = of.iter().enumerate().filter_map(tile).collect();
+            list = list.child(div().grid().grid_cols(2).gap(px(TILE_GAP)).pb(px(TILE_GAP)).children(tiles));
+        }
         let pane_state = cx.try_global::<mat_library::Pane>();
         div()
             .debug_selector(|| "rd-mat-library".into())
@@ -155,7 +166,12 @@ impl Shell {
             .flex()
             .flex_col()
             .when(!compact::on(), |d| {
-                d.h(px(mat_state::library_height(cx))).bg(t.panel).border_b_1().border_color(t.line)
+                let d = d.bg(t.panel).border_b_1().border_color(t.line);
+                // With no material under it the library has the panel to itself.
+                match tab.fields() {
+                    true => d.h(px(mat_state::library_height(cx))),
+                    false => d.flex_1().min_h_0(),
+                }
             })
             .child(mat_state::library_top())
             .child(
@@ -265,6 +281,8 @@ impl Shell {
             })
             .on_click(move |e, _, cx| {
                 if e.click_count() >= 2 {
+                    // The first press made room for the fields, so another tile may be under the second one.
+                    let id = mat_library::picks(cx).sole().unwrap_or(&id).to_string();
                     mat_library::set_picks(mat_library::only(&id), cx);
                     apply_picks(&vp, faces.clone(), bodies.clone(), Some(id.clone()), cx);
                 } else {

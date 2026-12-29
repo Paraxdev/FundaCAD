@@ -66,7 +66,8 @@ fn reach(v: &Viewport, target: &Targets, id: &str) -> Option<(usize, usize)> {
     let on: HashSet<&str> = target.bodies.iter().map(String::as_str).collect();
     let picked: HashSet<(&str, u32)> = target.faces.iter().map(|(b, f)| (b.as_str(), *f)).collect();
     let ids = v.bodies().iter().map(|b| b.id.as_str());
-    let bodies: Vec<&str> = ids.filter(|b| material::body_material(doc, b).as_deref() == Some(id)).collect();
+    let worn = material::Worn::new(doc);
+    let bodies: Vec<&str> = ids.filter(|b| worn.body(b) == Some(id)).collect();
     let own = doc.get(material::FACE_KEY).and_then(Value::as_object).into_iter().flatten();
     let faces: Vec<(&str, u32)> = own
         .filter(|(_, worn)| worn.as_str() == Some(id))

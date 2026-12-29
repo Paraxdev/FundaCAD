@@ -2,7 +2,6 @@ use super::{
     export_name, import_said, next_picks, only, problem_text, step_label, with_library_ext, worn_among, Problem, Rows,
 };
 use std::collections::HashMap;
-use std::path::Path;
 use std::path::PathBuf;
 
 fn order() -> Vec<String> {
@@ -36,9 +35,9 @@ fn only_the_worn_ones_are_asked_about_and_taken_off() {
 }
 
 #[test]
-fn the_file_is_offered_under_the_documents_name() {
-    assert_eq!(export_name(Some(Path::new("C:/parts/Bracket.funda")), "Material library"), "Bracket.fcmat.json");
-    assert_eq!(export_name(None, "Material library"), "Material library.fcmat.json");
+fn the_file_is_offered_under_a_name_the_disk_takes() {
+    assert_eq!(export_name("Car paint"), "Car paint.fmat");
+    assert_eq!(export_name("Oak / walnut: \"dark\""), "Oak walnut dark.fmat");
 }
 
 #[test]
@@ -58,9 +57,10 @@ fn an_import_says_what_it_added_and_why_it_skipped() {
 #[test]
 fn a_chosen_file_name_takes_the_library_suffix_once() {
     let p = |s: &str| with_library_ext(PathBuf::from(s));
-    assert_eq!(p("C:/x/Shop.fcmat.json"), PathBuf::from("C:/x/Shop.fcmat.json"));
-    assert_eq!(p("C:/x/Shop.json"), PathBuf::from("C:/x/Shop.fcmat.json"));
-    assert_eq!(p("C:/x/Shop"), PathBuf::from("C:/x/Shop.fcmat.json"));
+    assert_eq!(p("C:/x/Shop.fcmat.json"), PathBuf::from("C:/x/Shop.fmat"));
+    assert_eq!(p("C:/x/Shop.json"), PathBuf::from("C:/x/Shop.fmat"));
+    assert_eq!(p("C:/x/Shop.fmat"), PathBuf::from("C:/x/Shop.fmat"));
+    assert_eq!(p("C:/x/Shop"), PathBuf::from("C:/x/Shop.fmat"));
 }
 
 #[test]

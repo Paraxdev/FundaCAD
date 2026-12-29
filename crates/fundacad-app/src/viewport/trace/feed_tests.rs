@@ -145,21 +145,23 @@ fn realtime_bloom_runs_at_any_amount_but_only_with_a_glowing_face() {
 
 #[test]
 fn a_material_reaches_the_tracer_as_three_would_copy_it() {
-    use crate::viewport::material::{finish_of, STARTER};
-    let lit = finish_of(&STARTER[18].to_json()).unwrap();
+    use crate::viewport::material::finish_of;
+    use crate::viewport::material_library::built_in;
+    let finish = |id: &str| finish_of(built_in(id).unwrap()).unwrap();
+    let lit = finish("light-green");
     let m = page_material(Some(&lit));
     assert_eq!(m.emissive, m.color);
     assert!((m.emissive_intensity.unwrap() - 0.8 * 4.0).abs() < 1e-6);
     assert!(!m.no_light);
-    let paint = finish_of(&STARTER[7].to_json()).unwrap();
+    let paint = finish("carpaint-blue");
     let m = page_material(Some(&paint));
-    assert_eq!((m.metalness, m.roughness, m.clearcoat), (Some(0.55), Some(0.38), Some(1.0)));
+    assert_eq!((m.metalness, m.roughness, m.clearcoat), (Some(0.7), Some(0.32), Some(1.0)));
     assert_eq!((m.emissive, m.opacity), (None, None));
-    let glass = page_material(finish_of(&STARTER[15].to_json()).as_ref());
-    assert_eq!((glass.opacity, glass.transmission, glass.attenuation_distance), (None, Some(1.0), Some(20.0)));
-    let wax = page_material(STARTER.iter().find(|p| p.id == "m-wax").and_then(|p| finish_of(&p.to_json())).as_ref());
+    let glass = page_material(Some(&finish("glass-green")));
+    assert_eq!((glass.opacity, glass.transmission, glass.attenuation_distance), (None, Some(1.0), Some(30.0)));
+    let wax = page_material(Some(&finish("wax")));
     assert_eq!((wax.subsurface, wax.subsurface_scale, wax.transmission), (Some(1.0), Some(1.5), None));
-    let diamond = STARTER.iter().find(|p| p.id == "m-diamond").and_then(|p| finish_of(&p.to_json())).unwrap();
+    let diamond = finish("diamond");
     assert_eq!(page_material(Some(&diamond)).dispersion, Some(5.0), "dispersion reaches the tracer");
     assert_eq!(page_material(Some(&lit)).dispersion, None);
 }

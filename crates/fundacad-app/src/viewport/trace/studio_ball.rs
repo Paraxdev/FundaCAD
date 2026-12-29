@@ -8,7 +8,7 @@ use fundacad_tracer::{
 use std::f32::consts::FRAC_PI_2;
 
 /// Bump on any change here or in the tracer that alters the pixels, so cached previews are rendered again.
-pub const RENDER_VERSION: u32 = 4;
+pub const RENDER_VERSION: u32 = 5;
 pub const SIDE: u32 = 160;
 /// The wide picture at the head of the material's fields, the same ball with more floor beside it.
 pub const WIDE: (u32, u32) = (384, 168);
@@ -33,6 +33,8 @@ pub const DISTANCE: f32 = 56.0;
 pub const ELEVATION_DEG: f32 = 14.0;
 
 pub const ENV_INTENSITY: f32 = 0.03;
+/// Low enough that a white ball still shows its shading.
+pub const EXPOSURE: f32 = 0.65;
 pub const BOUNCES: u32 = 12;
 
 const BALL_KEY: &str = "studio-ball";
@@ -159,7 +161,7 @@ pub fn look() -> Look {
         sky_top: bg,
         sky_bottom: bg,
         env_intensity: ENV_INTENSITY,
-        exposure: 1.0,
+        exposure: EXPOSURE,
         bounces: BOUNCES,
         // An empty list, not None, or the look's default sun would light the ball too.
         lights: Some(Lights::new(&[])),

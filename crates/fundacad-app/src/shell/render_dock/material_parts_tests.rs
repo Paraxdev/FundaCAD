@@ -4,6 +4,7 @@ use gpui::{point, px, AppContext as _, Entity, Modifiers, MouseButton, TestAppCo
 use serde_json::{json, Value};
 
 use super::*;
+use crate::overlay;
 use crate::viewport::material::{own_finish, LIBRARY_KEY};
 
 fn entry(id: &str, name: &str, color: &str) -> Value {
@@ -152,8 +153,8 @@ fn a_material_is_mixed_from_the_panel_in_one_undo_step_and_its_parts_open() {
     r.pick("steel");
     assert!(!r.shows("rd-part-open-a"));
     r.click("rd-mat-mix");
-    assert!(r.cx.read(overlay::menu_open));
-    r.click("menu-Paint");
+    assert!(r.cx.read(material_picker::is_open));
+    r.click("mp-paint");
     let g = r.graph("steel");
     let library = g.nodes.iter().find(|n| n.kind == LIBRARY).expect("the picked material came in");
     assert_eq!(library.text("material"), Some("paint"), "the only other one is offered");
@@ -162,7 +163,7 @@ fn a_material_is_mixed_from_the_panel_in_one_undo_step_and_its_parts_open() {
     assert_eq!(r.cx.read(|cx| mat_library::picks(cx).keys.clone()), ["paint"]);
     // Steel is made with paint now, so paint cannot take it.
     r.click("rd-mat-mix");
-    r.click("menu-Steel");
+    r.click("mp-steel");
     assert!(made_of(&r.graph("paint")).is_none());
     assert!(r.cx.read(overlay::notice).is_some(), "told why");
     let vp = r.vp.clone();
@@ -172,32 +173,14 @@ fn a_material_is_mixed_from_the_panel_in_one_undo_step_and_its_parts_open() {
 }
 
 #[test]
-fn a_library_longer_than_the_menu_is_offered_in_parts() {
-    let mut app = TestAppContext::single();
-    let lib: Vec<Value> = (0..30).map(|i| entry(&format!("m{i:02}"), &format!("Paint {i:02}"), "#123456")).collect();
-    let Some(mut r) = rig(&mut app, json!(lib)) else { return };
-    r.pick("m04");
-    let vp = r.vp.clone();
-    let got = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
-    let put = got.clone();
-    r.cx.update(|window, cx| {
-        menu(&vp, "m04", point(px(700.), px(90.)), move |id, _| *put.borrow_mut() = id.into(), window, cx)
-    });
-    r.redraw();
-    r.keys(&["down", "down", "right", "down", "enter"]);
-    let got = got.borrow().clone();
-    assert!(["m13", "m14"].contains(&got.as_str()), "the second part starts past the first twelve: {got}");
-}
-
-#[test]
-fn the_keys_pick_from_the_menu_the_mix_chip_opens() {
+fn the_keys_pick_from_what_the_mix_chip_opens() {
     let mut app = TestAppContext::single();
     let lib = json!([entry("steel", "Steel", "#8f959b"), entry("paint", "Paint", "#e0b020")]);
     let Some(mut r) = rig(&mut app, lib) else { return };
     r.pick("steel");
     r.click("rd-mat-mix");
-    r.keys(&["down", "enter"]);
-    assert!(!r.cx.read(overlay::menu_open));
+    r.keys(&["enter"]);
+    assert!(!r.cx.read(material_picker::is_open));
     assert!(made_of(&r.graph("steel")).is_some());
 }
 
@@ -208,7 +191,7 @@ fn two_drags_of_the_amount_undo_one_at_a_time() {
     let Some(mut r) = rig(&mut app, lib) else { return };
     r.pick("steel");
     r.click("rd-mat-mix");
-    r.click("menu-Paint");
+    r.click("mp-paint");
     let amount = |r: &mut Rig| {
         r.graph("steel").nodes.iter().find(|n| n.kind == MIX_MATERIALS).map(|n| n.number("t", 0.5)).unwrap()
     };
@@ -244,7 +227,7 @@ fn a_sides_name_has_the_row_above_its_buttons_to_itself() {
     let Some(mut r) = rig(&mut app, lib) else { return };
     r.pick("steel");
     r.click("rd-mat-mix");
-    r.click("menu-Chipped paint on steel");
+    r.click("mp-paint");
     let mut at = |name| r.cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} drawn"));
     let (name, change, open) = (at("rd-part-name-b"), at("rd-part-change-b"), at("rd-part-open-b"));
     assert!(name.bottom() <= change.top() && name.bottom() <= open.top(), "{name:?} {change:?} {open:?}");

@@ -7,7 +7,7 @@ use gpui::*;
 use serde_json::Value;
 
 use super::material::{self, Colour, Field, Finish, TINT_DEPTH_RANGE};
-use super::{mat_state, mat_wear, set_colour};
+use super::{mat_library, mat_state, mat_wear, set_colour};
 use crate::i18n::t as t_;
 use crate::motion::{self, Paint, Transition};
 use crate::shell::render_dock::custom_env::own_step;
@@ -16,12 +16,14 @@ use crate::shell::render_dock::{
     CONTROL_R,
 };
 use crate::theme::{Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
+use crate::ui::choice_list::Choice;
 use crate::ui::colour_picker::ColourPicker;
+use crate::ui::select::Select;
 use crate::ui::toggle::{Switch, SwitchKind};
 use crate::ui::tokens::focus_inset;
 use crate::ui::{compact, icon, text, tooltip, Control as _};
 use crate::viewport::shader_graph::{self, Graph, Section, Socket, Store};
-use crate::viewport::{shader_guide, Viewport};
+use crate::viewport::{material_kinds, shader_guide, Viewport};
 
 /// The height of every small control in a row, and the width of the square ones.
 pub(super) const BOX: f32 = 26.;
@@ -248,6 +250,7 @@ impl Shell {
         };
         let amount = self.mix_amount(t, &e, cx);
         let own = material_parts::uses_own(&e.graph);
+        let kind = own.then(|| self.kind_row(t, &e));
         let sections = shader_graph::SECTIONS.iter().filter(|_| own).map(|s| self.section_of(t, s, &e, cx));
         div()
             .debug_selector(|| "rd-fields".into())
@@ -255,9 +258,25 @@ impl Shell {
             .flex_col()
             .children(parts)
             .children(amount)
+            .children(kind)
             .children(sections)
             .children(mat_wear::section(t, &self.viewport, m, cx))
             .children(shader_editor::not_drawn(&e.id, &e.graph, f, library).map(|line| hint(t, line).mt(px(S_2))))
+    }
+
+    /// The kind of surface it is, a pick of which sets the inputs that make one.
+    fn kind_row(&self, t: &Theme, e: &Edited) -> AnyElement {
+        let options = material_kinds::KINDS.iter().map(|k| Choice::new(k.key, t_(&format!("render.kind.{}", k.key))));
+        let (vp, id) = (self.viewport.clone(), e.id.clone());
+        let pick = Select::new("rd-mat-kind", options.collect(), material_kinds::kind_of(e.f).key).on_change(
+            move |key, _, cx| {
+                let (Some(kind), id) = (material_kinds::by_key(key), id.clone()) else { return };
+                let set = move |d: &mut material::Doc| material_kinds::set_kind(d, &id, kind);
+                mat_library::edit(&vp, None, "render.mat.kind", set, cx);
+            },
+        );
+        grid(t, "kind", t_("render.mat.kind"), 0., None, div().flex().child(pick).into_any_element(), None)
+            .into_any_element()
     }
 
     /// How much of a mix's second material shows.

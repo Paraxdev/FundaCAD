@@ -7,6 +7,7 @@ pub mod body_ids;
 pub mod face_colors;
 pub mod face_prints;
 pub mod hole_standards;
+pub mod material_library;
 pub mod migrate;
 pub mod params;
 pub mod qos;

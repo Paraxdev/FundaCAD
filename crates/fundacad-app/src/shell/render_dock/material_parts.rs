@@ -10,10 +10,9 @@ use super::materials::mat_fields::icon_button;
 use super::materials::mat_library;
 use super::materials::mat_tiles::picture;
 use super::previews::Shown;
-use super::{chip, shader_editor, CONTROL_R};
+use super::{chip, material_picker, shader_editor, CONTROL_R};
 use crate::i18n::{t as t_, tr};
 use crate::motion::Transition;
-use crate::overlay::{self, MenuItem, MenuRow, Toast};
 use crate::theme::*;
 use crate::viewport::material::{self, Finish};
 use crate::viewport::shader_graph::{self, layout, Graph, Node, LIBRARY, MIX_MATERIALS, PRINCIPLED};
@@ -24,8 +23,6 @@ use crate::viewport::Viewport;
 #[path = "material_parts_tests.rs"]
 mod tests;
 
-/// The most rows of a menu that has no scrolling.
-const ROWS: usize = 12;
 /// The side of a part's picture.
 const PICTURE: f32 = 2. * S_6;
 
@@ -44,7 +41,7 @@ pub fn name_row(n: &Node, lib: &[Value]) -> NameRow {
     let held = lib.iter().any(|m| material::id_of(m) == Some(id));
     match blend::brought(n, lib) {
         Some(m) => {
-            let name = material::name_of(&m).to_string();
+            let name = material::name_of(m).to_string();
             let gone = !held && n.params.get("last").is_some_and(Value::is_object);
             NameRow { note: gone.then(|| tr!("shader.material.gone", name = name.clone())), text: name, warns: gone }
         }
@@ -52,53 +49,16 @@ pub fn name_row(n: &Node, lib: &[Value]) -> NameRow {
     }
 }
 
-/// A menu of the library's materials other than `material`, `choose` run with the one picked. One that is made with
-/// `material` is refused with the reason.
-pub fn menu(
-    vp: &Entity<Viewport>,
-    material: &str,
-    at: Point<Pixels>,
-    choose: impl Fn(&str, &mut App) + 'static,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let choose = std::rc::Rc::new(choose);
-    let library = material::library(vp.read(cx).doc());
-    let mut others: Vec<(String, String)> = library
-        .iter()
-        .filter_map(|m| Some((material::name_of(m).to_string(), material::id_of(m)?.to_string())))
-        .filter(|(_, id)| id != material)
-        .collect();
-    others.sort_by_key(|(name, _)| name.to_lowercase());
-    let row = |(name, id): &(String, String)| {
-        let (vp, own, id, choose, shown) = (vp.clone(), material.to_string(), id.clone(), choose.clone(), name.clone());
-        MenuRow::Item(MenuItem::call(name.clone(), move |_, cx| {
-            if vp.read(cx).doc().is_some_and(|d| shader_graph::loops(d, &own, &id)) {
-                return overlay::toast(cx, Toast::error(tr!("shader.material.loop", name = shown.clone())));
-            }
-            choose(&id, cx);
-        }))
-    };
-    let rows = if others.len() <= ROWS {
-        others.iter().map(row).collect()
-    } else {
-        let part = |c: &[(String, String)]| MenuRow::Submenu {
-            label: format!("{} … {}", c[0].0, c[c.len() - 1].0).into(),
-            rows: c.iter().map(row).collect(),
-        };
-        others.chunks(ROWS).map(part).collect()
-    };
-    overlay::open_menu(window, cx, at, rows);
-}
-
 /// Asks which material the node brings in.
 pub fn choose(vp: &Entity<Viewport>, material: &str, node: &str, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
-    let (v, own, node) = (vp.clone(), material.to_string(), node.to_string());
+    let (v, own, node, id) = (vp.clone(), material.to_string(), node.to_string(), node.to_string());
     let put = move |id: &str, cx: &mut App| {
         shader_editor::set_param(&v, &own, &node, "material", json!(id), cx);
         v.update(cx, |v, _| v.close_step());
     };
-    menu(vp, material, at, put, window, cx);
+    let graph = shader_editor::graph_of(vp, material, cx);
+    let now = graph.and_then(|(g, _)| g.node(&id)?.text("material").map(str::to_string));
+    material_picker::open(vp, material, now.as_deref(), at, put, window, cx);
 }
 
 /// Mixes `other` over what the graph shows now, half of each.
@@ -136,7 +96,7 @@ fn action(t: &Theme, id: String, icon: &'static str, label: String) -> Transitio
     })
 }
 
-/// The panel's way to a mix: a menu of the library's materials.
+/// The panel's way to a mix with another of the library's materials.
 pub(super) fn mix_chip(t: &Theme, vp: &Entity<Viewport>, id: &str) -> impl IntoElement {
     let (vp, id) = (vp.clone(), id.to_string());
     icon_button(t, "rd-mat-mix", "node-mix", false, t_("render.mat.mixWith")).on_click(move |e, window, cx| {
@@ -155,7 +115,7 @@ pub(super) fn mix_chip(t: &Theme, vp: &Entity<Viewport>, id: &str) -> impl IntoE
                 log::warn!("materials: not mixed: {e}");
             }
         };
-        menu(&vp, &id, e.position(), mix, window, cx);
+        material_picker::open(&vp, &id, None, e.position(), mix, window, cx);
     })
 }
 

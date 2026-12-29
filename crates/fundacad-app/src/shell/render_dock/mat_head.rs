@@ -8,6 +8,7 @@ use gpui::*;
 use serde_json::Value;
 
 use super::mat_foot::counts;
+use super::mat_groups;
 use super::mat_library;
 use super::mat_tiles::{picture, BALL_BACKDROP};
 use super::previews::{self, key::wide, Shown};
@@ -154,6 +155,10 @@ impl Shell {
             .icon("trash")
             .variant(Variant::Danger)
             .on_click(move |_, window, cx| mat_library::delete(&vp, all.clone(), window, cx));
+        let (vp, all) = (self.viewport.clone(), ids.to_vec());
+        let group = Button::new("rd-mat-group", t_("render.mat.group.newAsk"))
+            .icon("group")
+            .on_click(move |_, window, cx| mat_groups::make(&vp, all.clone(), window, cx));
         let deselect = Button::new("rd-mat-deselect", t_("render.mat.deselect"))
             .icon("close")
             .on_click(|_, _, cx| mat_library::set_picks(Rows::default(), cx));
@@ -161,7 +166,7 @@ impl Shell {
             .flex()
             .flex_col()
             .child(head(t, t_with("render.mat.picked", &[("n", ids.len().into())])))
-            .child(div().flex().flex_wrap().gap(px(S_1)).child(off).child(delete).child(deselect))
+            .child(div().flex().flex_wrap().gap(px(S_1)).child(group).child(off).child(delete).child(deselect))
     }
 }
 

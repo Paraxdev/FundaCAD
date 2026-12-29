@@ -872,6 +872,7 @@ impl Render for Shell {
             .child(crate::files::drop::hint(t, self.drop_says(cx)))
             .children(crate::diag::view(cx))
             .children(render_dock::source_picker::view(t, &self.viewport, window, cx))
+            .children(render_dock::material_picker::view(t, &self.viewport, window, cx))
             .child(self.bench.overlay.clone())
             .children(pad)
     }

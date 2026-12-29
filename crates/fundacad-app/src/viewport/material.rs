@@ -5,19 +5,20 @@
 #[path = "material_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "material_library_tests.rs"]
+mod library_tests;
+
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Map, Value};
 
-use super::look;
+use super::{look, material_library};
 
 pub type Doc = Map<String, Value>;
 
 pub const LIBRARY_KEY: &str = "materials";
-/// Which starter set the stored library has had the chance to hold, so a starter deleted from it stays deleted.
-const SET_KEY: &str = "materialsSet";
-const STARTER_SET: u32 = 4;
 pub const ASSIGN_KEY: &str = "bodyMaterial";
 pub const FACE_KEY: &str = "faceMaterials";
 /// Where FundaCAD 1 last found each dressed face, kept by key beside [`FACE_KEY`].
@@ -368,244 +369,12 @@ impl Flag {
     }
 }
 
-/// One row of materials.ts STARTER_LIBRARY, in its normal form: a field at its default is left out.
-pub struct Preset {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub color: &'static str,
-    pub fields: &'static [(&'static str, f64)],
-    pub extra: &'static [(&'static str, &'static str)],
-}
-
-const fn p(
-    id: &'static str,
-    name: &'static str,
-    color: &'static str,
-    fields: &'static [(&'static str, f64)],
-) -> Preset {
-    Preset { id, name, color, fields, extra: &[] }
-}
-
-pub const STARTER: [Preset; 60] = [
-    p("m-aluminium", "Aluminum", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
-    p("m-steel", "Steel", "#8f959b", &[("metalness", 0.95), ("roughness", 0.28)]),
-    p("m-brass", "Brass", "#c9a227", &[("metalness", 0.9), ("roughness", 0.3)]),
-    p("m-copper", "Copper", "#b06a3b", &[("metalness", 0.95), ("roughness", 0.25)]),
-    p("m-gold", "Gold", "#d4af37", &[("metalness", 1.0), ("roughness", 0.22)]),
-    p("m-chrome", "Chrome", "#e8ecf0", &[("metalness", 1.0), ("roughness", 0.03)]),
-    p("m-titanium", "Titanium", "#9a9ea3", &[("metalness", 0.9), ("roughness", 0.42)]),
-    p("m-carpaint", "Car paint, red", "#a51321", &[("metalness", 0.55), ("roughness", 0.38), ("clearcoat", 1.0)]),
-    p("m-ceramic", "Ceramic, glazed", "#eceae4", &[("metalness", 0.0), ("roughness", 0.32), ("clearcoat", 1.0)]),
-    p("m-plastic-white", "Plastic, white", "#e8e8e8", &[("metalness", 0.02), ("roughness", 0.6)]),
-    p("m-plastic-black", "Plastic, black", "#232323", &[("metalness", 0.02), ("roughness", 0.5)]),
-    p("m-rubber", "Rubber", "#1d1f22", &[("metalness", 0.0), ("roughness", 0.95)]),
-    p("m-wood", "Wood", "#9a6b3f", &[("metalness", 0.0), ("roughness", 0.8)]),
-    Preset {
-        id: "m-glass",
-        name: "Glass, clear",
-        color: "#ffffff",
-        fields: &[("metalness", 0.0), ("roughness", 0.0), ("transmissionWeight", 1.0)],
-        extra: &[],
-    },
-    Preset {
-        id: "m-glass-frosted",
-        name: "Glass, frosted",
-        color: "#f4f7f9",
-        fields: &[("metalness", 0.0), ("roughness", 0.3), ("transmissionWeight", 1.0)],
-        extra: &[],
-    },
-    Preset {
-        id: "m-glass-tinted",
-        name: "Glass, tinted",
-        color: "#ffffff",
-        fields: &[("metalness", 0.0), ("roughness", 0.02), ("transmissionWeight", 1.0)],
-        extra: &[("attenuationColor", "#2a8f6a"), ("attenuationDistance", "20")],
-    },
-    p(
-        "m-diamond",
-        "Diamond",
-        "#ffffff",
-        &[("metalness", 0.0), ("roughness", 0.0), ("transmissionWeight", 1.0), ("ior", 2.42), ("dispersion", 5.0)],
-    ),
-    p(
-        "m-acrylic",
-        "Acrylic, clear",
-        "#fbfdfe",
-        &[("metalness", 0.0), ("roughness", 0.04), ("transmissionWeight", 1.0), ("ior", 1.49)],
-    ),
-    p("m-emitter", "Indicator, lit", "#42e07a", &[("metalness", 0.0), ("roughness", 0.4), ("emissive", 0.8)]),
-    Preset {
-        id: "m-wax",
-        name: "Wax",
-        color: "#f1e4c6",
-        fields: &[("metalness", 0.0), ("roughness", 0.4), ("subsurfaceWeight", 1.0)],
-        extra: &[("subsurfaceRadius", "[1, 0.7, 0.4]"), ("subsurfaceScale", "1.5")],
-    },
-    Preset {
-        id: "m-soft-plastic",
-        name: "Soft plastic, skin",
-        color: "#e9b8a0",
-        fields: &[("metalness", 0.0), ("roughness", 0.5), ("subsurfaceWeight", 1.0)],
-        extra: &[("subsurfaceRadius", "[1, 0.35, 0.2]"), ("subsurfaceScale", "1.2")],
-    },
-    Preset {
-        id: "m-jade",
-        name: "Jade",
-        color: "#6fb58a",
-        fields: &[("metalness", 0.0), ("roughness", 0.12), ("subsurfaceWeight", 1.0)],
-        extra: &[("subsurfaceRadius", "[0.45, 1, 0.6]"), ("subsurfaceScale", "2")],
-    },
-    p("m-oak", "Oak", "#c49a6c", &[("metalness", 0.0), ("roughness", 0.58)]),
-    p("m-walnut", "Walnut", "#5b3a26", &[("metalness", 0.0), ("roughness", 0.5)]),
-    p("m-concrete", "Concrete", "#a3a09a", &[("metalness", 0.0), ("roughness", 0.9)]),
-    p("m-aluminium-brushed", "Aluminum, brushed", "#b4b8bc", &[("metalness", 0.9), ("roughness", 0.3)]),
-    p("m-steel-rusty", "Steel, rusty", "#7a4a30", &[("metalness", 0.5), ("roughness", 0.7)]),
-    p("m-cast-iron", "Cast iron", "#4b4d50", &[("metalness", 0.75), ("roughness", 0.65)]),
-    p("m-granite", "Granite", "#8a837d", &[("metalness", 0.0), ("roughness", 0.17)]),
-    p("m-felt", "Felt, gray", "#6f7378", &[("metalness", 0.0), ("roughness", 1.0)]),
-    p("m-cork", "Cork", "#a87b4f", &[("metalness", 0.0), ("roughness", 0.95)]),
-    p("m-leather", "Leather, brown", "#64402a", &[("metalness", 0.0), ("roughness", 0.6)]),
-    p("m-plastic-textured", "Plastic, textured", "#2a2b2d", &[("metalness", 0.02), ("roughness", 0.7)]),
-    Preset {
-        id: "m-steel-painted-worn",
-        name: "Painted steel, worn",
-        color: "#3f6b52",
-        fields: &[("metalness", 0.0), ("roughness", 0.42), ("wearAmount", 0.55), ("wearWidth", 1.2)],
-        extra: &[("wearColor", "#8f959b"), ("dirtAmount", "0.4")],
-    },
-    Preset {
-        id: "m-brass-used",
-        name: "Brass, used",
-        color: "#8a6a2c",
-        fields: &[("metalness", 0.9), ("roughness", 0.48), ("wearAmount", 0.7), ("wearWidth", 1.5)],
-        extra: &[
-            ("wearBreakup", "0.3"),
-            ("wearColor", "#e0bb4a"),
-            ("wearMetalness", "0.9"),
-            ("wearRoughness", "0.18"),
-            ("dirtAmount", "0.7"),
-        ],
-    },
-    Preset {
-        id: "m-plastic-old",
-        name: "Plastic, old",
-        color: "#d8cdaa",
-        fields: &[("metalness", 0.02), ("roughness", 0.6), ("wearAmount", 0.5), ("wearWidth", 2.0)],
-        extra: &[
-            ("wearBreakup", "0.2"),
-            ("wearColor", "#e8e2cc"),
-            ("wearMetalness", "0"),
-            ("wearRoughness", "0.25"),
-            ("dirtAmount", "0.6"),
-            ("dirtColor", "#6b5a3c"),
-        ],
-    },
-    p("m-paint-chipped", "Chipped paint on steel", "#1f5fa8", &[("metalness", 0.0), ("roughness", 0.35)]),
-    p("m-plastic-dusty", "Dusty plastic", "#26384a", &[("metalness", 0.02), ("roughness", 0.32)]),
-    p("m-marble", "Marble", "#dcdad5", &[("metalness", 0.0), ("roughness", 0.12)]),
-    p("m-brick-red", "Brick, red", "#a2553f", &[("metalness", 0.0), ("roughness", 0.85)]),
-    p("m-brick-white", "Brick, painted white", "#dedbd3", &[("metalness", 0.0), ("roughness", 0.6)]),
-    p("m-tiles-white", "Tiles, white square", "#e6e4de", &[("metalness", 0.0), ("roughness", 0.15)]),
-    p("m-tiles-hexagon", "Tiles, green hexagon", "#4f7f72", &[("metalness", 0.0), ("roughness", 0.2)]),
-    p("m-parquet", "Parquet, herringbone", "#a8713f", &[("metalness", 0.0), ("roughness", 0.45)]),
-    p("m-checker-floor", "Checker floor, black and white", "#85837f", &[("metalness", 0.0), ("roughness", 0.18)]),
-    p("m-checker-soft", "Checker, light gray", "#b4b6b8", &[("metalness", 0.0), ("roughness", 0.6)]),
-    p("m-rubber-studded", "Rubber, studded", "#1d1f22", &[("metalness", 0.0), ("roughness", 0.9)]),
-    p("m-enamel-dotted", "Enamel, dotted", "#b3262d", &[("metalness", 0.0), ("roughness", 0.25)]),
-    p("m-anodized-fade", "Anodized, blue to violet", "#3f55b0", &[("metalness", 0.85), ("roughness", 0.35)]),
-    p("m-steel-heated", "Steel, heat tinted", "#9a8a78", &[("metalness", 0.9), ("roughness", 0.28)]),
-    p("m-pine", "Pine", "#cda066", &[("metalness", 0.0), ("roughness", 0.5)]),
-    p("m-mahogany", "Mahogany", "#6b2f1c", &[("metalness", 0.0), ("roughness", 0.38)]),
-    p("m-marble-black", "Marble, black", "#17181b", &[("metalness", 0.0), ("roughness", 0.1)]),
-    p("m-marble-green", "Marble, green", "#28493c", &[("metalness", 0.0), ("roughness", 0.12)]),
-    p("m-sandpaper", "Sandpaper", "#8a5a38", &[("metalness", 0.0), ("roughness", 1.0)]),
-    p("m-terrazzo", "Terrazzo", "#cfcac0", &[("metalness", 0.0), ("roughness", 0.25)]),
-    p(
-        "m-paint-metallic-blue",
-        "Car paint, metallic blue",
-        "#1c3f7c",
-        &[("metalness", 0.7), ("roughness", 0.32), ("clearcoat", 1.0)],
-    ),
-    p(
-        "m-paint-metallic-silver",
-        "Car paint, metallic silver",
-        "#a9adb2",
-        &[("metalness", 0.8), ("roughness", 0.34), ("clearcoat", 1.0)],
-    ),
-    p("m-plastic-mixed", "Plastic, a color per body", "#d0463c", &[("metalness", 0.02), ("roughness", 0.45)]),
-    p("m-wood-mixed", "Wood, a tone per body", "#a6764a", &[("metalness", 0.0), ("roughness", 0.5)]),
-];
-
 pub(super) fn number(v: f64) -> Value {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         json!(v as i64)
     } else {
         json!(v)
     }
-}
-
-impl Preset {
-    /// The entry with its starter node graph, if it has one.
-    pub fn to_json(&self) -> Value {
-        let mut m = self.plain_json();
-        if let (Some(g), Some(o)) = (super::material_graphs::starter_graph(self.id), m.as_object_mut()) {
-            o.insert(super::shader_graph::GRAPH_KEY.into(), g);
-        }
-        m
-    }
-
-    /// The entry as it was before the starter set had node graphs.
-    fn plain_json(&self) -> Value {
-        let mut m = Map::new();
-        m.insert("id".into(), json!(self.id));
-        m.insert("name".into(), json!(self.name));
-        m.insert("color".into(), json!(self.color));
-        for (k, v) in self.fields {
-            m.insert((*k).into(), number(*v));
-        }
-        for (k, v) in self.extra {
-            let v = match serde_json::from_str::<Value>(v) {
-                Ok(Value::Number(n)) => n.as_f64().map_or_else(|| json!(v), number),
-                Ok(a @ Value::Array(_)) => a,
-                _ => json!(v),
-            };
-            m.insert((*k).into(), v);
-        }
-        Value::Object(m)
-    }
-}
-
-pub fn starter_json() -> Vec<Value> {
-    static SET: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
-    SET.get_or_init(|| STARTER.iter().map(Preset::to_json).collect()).clone()
-}
-
-/// How many starter rows the set had before each time it grew: node graphs and patterned materials, worn ones, then
-/// mixed ones, bricks, tiles and grain.
-const STARTER_LENS: [usize; 3] = [22, 33, 36];
-
-/// The starter set as documents saved before it had node graphs hold it, still read as the starter set.
-fn plain_starter_json() -> Vec<Value> {
-    STARTER[..STARTER_LENS[0]].iter().map(Preset::plain_json).collect()
-}
-
-/// The starter set the stored library was written with, 1 for one from before the mark.
-fn set_of(doc: &Doc) -> usize {
-    doc.get(SET_KEY).and_then(Value::as_u64).map_or(1, |n| (n as usize).max(1))
-}
-
-/// A library written with starter set `set`, holding every starter id of then and none of a later set, gains the
-/// later ones after its own entries, which stay as stored.
-fn with_new_starters(mut list: Vec<Value>, set: usize) -> Vec<Value> {
-    for (i, len) in STARTER_LENS.iter().enumerate().skip(set - 1) {
-        let holds = |id: &str| list.iter().any(|m| id_of(m) == Some(id));
-        let until = STARTER_LENS.get(i + 1).copied().unwrap_or(STARTER.len());
-        let new = *len..until;
-        if STARTER[..*len].iter().all(|p| holds(p.id)) && !STARTER[new.clone()].iter().any(|p| holds(p.id)) {
-            list.extend_from_slice(&starter_json()[new]);
-        }
-    }
-    list
 }
 
 /// materials.ts asHex: `#rgb`, `rgb` and `#rrggbb` in any case, as a library file typed by hand has them.
@@ -786,26 +555,51 @@ pub fn name_of(m: &Value) -> &str {
 
 /// The document's library, the starter set while the document holds none, as store.ts reads an empty list.
 pub fn library(doc: Option<&Doc>) -> Vec<Value> {
-    let held = doc.and_then(|d| d.get(LIBRARY_KEY)).and_then(Value::as_array);
-    let list: Vec<Value> = held.into_iter().flatten().filter(|m| id_of(m).is_some()).cloned().collect();
-    if list.is_empty() {
-        starter_json()
-    } else {
-        with_new_starters(list, doc.map_or(1, set_of))
-    }
+    material_library::of(doc)
 }
 
 /// One material of the library, read without copying the others.
 pub fn entry(doc: Option<&Doc>, id: &str) -> Option<Value> {
     let held = doc.and_then(|d| d.get(LIBRARY_KEY)).and_then(Value::as_array);
     let found = held.into_iter().flatten().find(|m| id_of(m) == Some(id)).cloned();
-    found.or_else(|| library(doc).into_iter().find(|m| id_of(m) == Some(id)))
+    found.or_else(|| material_library::rows_of(doc).into_iter().find(|m| id_of(m) == Some(id)).cloned())
+}
+
+pub fn holds(doc: &Doc, id: &str) -> bool {
+    material_library::rows_of(Some(doc)).iter().any(|m| id_of(m) == Some(id))
+}
+
+/// What the bodies and faces of a document wear, for asking about many of them.
+pub struct Worn<'a> {
+    doc: &'a Doc,
+    held: HashSet<&'a str>,
+}
+
+impl<'a> Worn<'a> {
+    pub fn new(doc: &'a Doc) -> Self {
+        Self { doc, held: material_library::rows_of(Some(doc)).into_iter().filter_map(id_of).collect() }
+    }
+
+    pub fn body(&self, body: &str) -> Option<&'a str> {
+        assigned(self.doc, body).filter(|id| self.held.contains(id))
+    }
+
+    pub fn face(&self, body: &str, face: u32) -> Option<&'a str> {
+        assigned_face(self.doc, body, face).filter(|id| self.held.contains(id))
+    }
+}
+
+fn assigned<'a>(doc: &'a Doc, body: &str) -> Option<&'a str> {
+    doc.get(ASSIGN_KEY)?.get(body)?.as_str()
+}
+
+fn assigned_face<'a>(doc: &'a Doc, body: &str, face: u32) -> Option<&'a str> {
+    doc.get(FACE_KEY)?.get(face_key(body, face))?.as_str()
 }
 
 /// store.ts bodyMaterialOf: an assignment naming a material that is gone is the same as none.
 pub fn body_material(doc: &Doc, body: &str) -> Option<String> {
-    let id = doc.get(ASSIGN_KEY)?.get(body)?.as_str()?;
-    library(Some(doc)).iter().any(|m| id_of(m) == Some(id)).then(|| id.to_string())
+    assigned(doc, body).filter(|id| holds(doc, id)).map(str::to_string)
 }
 
 /// Every body that wears a material with a usable colour, by body id.
@@ -816,23 +610,6 @@ pub fn finishes(doc: &Doc) -> HashMap<String, Finish> {
     assigned.iter().filter_map(|(body, id)| Some((body.clone(), by_id.get(id.as_str()?)?.clone()))).collect()
 }
 
-/// The starter names of before FundaCAD wrote American English, which stored libraries hold.
-const OLD_NAMES: [(&str, &str); 3] =
-    [("m-aluminium", "Aluminium"), ("m-aluminium-brushed", "Aluminium, brushed"), ("m-felt", "Felt, grey")];
-
-/// The stored library is `set`, under today's names or the old ones.
-fn is_set(stored: &[Value], set: &[Value]) -> bool {
-    let renamed = |s: &Value, t: &Value| {
-        let old = OLD_NAMES.iter().any(|(id, name)| id_of(s) == Some(id) && s.get("name") == Some(&json!(name)));
-        old && {
-            let mut s = s.clone();
-            s["name"] = t["name"].clone();
-            s == *t
-        }
-    };
-    stored.len() == set.len() && stored.iter().zip(set).all(|(s, t)| s == t || renamed(s, t))
-}
-
 /// store.ts toJSON: the library is written while a body or face wears one or it differs from the starter set.
 fn settle_library(doc: &mut Doc) {
     for k in [ASSIGN_KEY, FACE_KEY, PRINTS_KEY] {
@@ -841,36 +618,35 @@ fn settle_library(doc: &mut Doc) {
         }
     }
     let worn = |k: &str| doc.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
-    let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| {
-        let l = with_new_starters(l.clone(), set_of(doc));
-        is_set(&l, &starter_json()) || is_set(&l, &with_new_starters(plain_starter_json(), 1))
-    });
+    let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| l == material_library::shipped());
     if default && !(worn(ASSIGN_KEY) || worn(FACE_KEY)) {
         doc.remove(LIBRARY_KEY);
     }
     if !doc.contains_key(LIBRARY_KEY) {
-        doc.remove(SET_KEY);
+        doc.remove(material_library::SET_KEY);
     }
 }
 
+/// Note: call it before a use is dropped too. A retired material is only offered while something wears it, until the
+/// library is written.
 fn library_mut(doc: &mut Doc) -> &mut Vec<Value> {
-    let held = doc.get(LIBRARY_KEY).and_then(Value::as_array);
-    if !held.is_some_and(|l| l.iter().any(|m| id_of(m).is_some())) {
-        doc.insert(LIBRARY_KEY.into(), Value::Array(starter_json()));
-    } else if let Some(list) = held.cloned() {
-        let grown = with_new_starters(list, set_of(doc));
-        doc.insert(LIBRARY_KEY.into(), Value::Array(grown));
-    }
-    doc.insert(SET_KEY.into(), json!(STARTER_SET));
+    let list = library(Some(doc));
+    doc.insert(LIBRARY_KEY.into(), Value::Array(list));
+    doc.insert(material_library::SET_KEY.into(), json!(material_library::SET));
     doc.get_mut(LIBRARY_KEY).and_then(Value::as_array_mut).expect("just written")
+}
+
+/// Changes the entries `ids` in one go.
+pub(super) fn edit_rows(doc: &mut Doc, ids: &[String], f: impl Fn(&mut Map<String, Value>)) {
+    let picked = |m: &Value| id_of(m).is_some_and(|id| ids.iter().any(|x| x == id));
+    library_mut(doc).iter_mut().filter(|m| picked(m)).filter_map(Value::as_object_mut).for_each(f);
+    settle_library(doc);
 }
 
 /// store.ts setBodiesMaterial: `material` None, or one not in the library, takes the bodies' material off.
 pub fn assign(doc: &mut Doc, bodies: &[String], material: Option<&str>) {
-    let target = material.filter(|id| library(Some(doc)).iter().any(|m| id_of(m) == Some(id)));
-    if target.is_some() {
-        library_mut(doc);
-    }
+    let target = material.filter(|id| holds(doc, id));
+    library_mut(doc);
     if !doc.get(ASSIGN_KEY).is_some_and(Value::is_object) {
         doc.insert(ASSIGN_KEY.into(), Value::Object(Map::new()));
     }
@@ -899,17 +675,14 @@ pub fn parse_face_key(key: &str) -> Option<(&str, u32)> {
 
 /// store.ts faceMaterialId: the material a face wears of its own, None for one gone from the library.
 pub fn face_material(doc: &Doc, body: &str, face: u32) -> Option<String> {
-    let id = doc.get(FACE_KEY)?.get(face_key(body, face))?.as_str()?;
-    library(Some(doc)).iter().any(|m| id_of(m) == Some(id)).then(|| id.to_string())
+    assigned_face(doc, body, face).filter(|id| holds(doc, id)).map(str::to_string)
 }
 
 /// store.ts setFacesMaterial: `material` None, or one not in the library, takes the faces' own material off so they
 /// wear their body's again. A face given a new material drops the print FundaCAD 1 found its old one at.
 pub fn assign_faces(doc: &mut Doc, faces: &[(String, u32)], material: Option<&str>) {
-    let target = material.filter(|id| library(Some(doc)).iter().any(|m| id_of(m) == Some(id)));
-    if target.is_some() {
-        library_mut(doc);
-    }
+    let target = material.filter(|id| holds(doc, id));
+    library_mut(doc);
     if !doc.get(FACE_KEY).is_some_and(Value::is_object) {
         doc.insert(FACE_KEY.into(), Value::Object(Map::new()));
     }
@@ -944,7 +717,9 @@ pub fn clear_faces(doc: &mut Doc, bodies: &[String]) {
         .filter(|(b, _)| bodies.iter().any(|x| x == b))
         .map(|(b, f)| (b.to_string(), f))
         .collect();
-    assign_faces(doc, &faces, None);
+    if !faces.is_empty() {
+        assign_faces(doc, &faces, None);
+    }
 }
 
 /// materials.ts normalizeMaterial's omit when default: a field set back to its default leaves the entry.
@@ -965,8 +740,8 @@ pub fn set_field(doc: &mut Doc, material: &str, field: Field, value: f32) -> Res
 /// The colour store.ts addMaterial gives a blank material.
 pub const NEW_COLOUR: &str = "#9aa7b4";
 
-/// The file suffix FundaCAD 1 writes a material library under.
-pub const LIBRARY_FILE_EXT: &str = "fcmat.json";
+/// The file suffix of a material library. FundaCAD 1 wrote the same under `fcmat.json`.
+pub const LIBRARY_FILE_EXT: &str = fundacad_client::transfer::files::MATERIAL_EXT;
 
 /// materials.ts slugId.
 pub fn slug_id(name: &str) -> String {
@@ -983,11 +758,11 @@ pub fn slug_id(name: &str) -> String {
 }
 
 /// materials.ts uniqueId.
-pub fn unique_id(id: &str, taken: &[&str]) -> String {
-    if !taken.contains(&id) {
+pub fn unique_id(id: &str, taken: &HashSet<String>) -> String {
+    if !taken.contains(id) {
         return id.to_string();
     }
-    (2..).map(|n| format!("{id}-{n}")).find(|next| !taken.contains(&next.as_str())).expect("unbounded")
+    (2..).map(|n| format!("{id}-{n}")).find(|next| !taken.contains(next)).expect("unbounded")
 }
 
 /// materials.ts freshMaterialName: `base`, or `base 2` and on when a material is already named so, in any case.
@@ -1008,8 +783,8 @@ pub fn new_entry(doc: Option<&Doc>, seed: Option<&Value>, name: &str) -> Value {
     if !["color", "colour", "hex"].iter().any(|k| m.get(*k).and_then(as_hex).is_some()) {
         m.insert("color".into(), json!(NEW_COLOUR));
     }
-    let lib = library(doc);
-    let taken: Vec<&str> = lib.iter().filter_map(id_of).collect();
+    let lib = material_library::rows_of(doc);
+    let taken: HashSet<String> = lib.into_iter().filter_map(id_of).map(str::to_string).collect();
     let mut out = Map::new();
     out.insert("id".into(), json!(unique_id(&slug_id(name), &taken)));
     out.extend(m);
@@ -1069,39 +844,64 @@ pub fn remove(doc: &mut Doc, ids: &[String]) {
 
 /// store.ts unassignMaterials: the materials stay in the library.
 pub fn unassign(doc: &mut Doc, ids: &[String]) {
+    library_mut(doc);
     drop_uses(doc, ids);
     settle_library(doc);
 }
 
-/// How many of `incoming` [`import`] adds and how many it writes over, by id.
-pub fn import_counts(library: &[Value], incoming: &[Value]) -> (usize, usize) {
-    let updated =
-        incoming.iter().filter(|m| library.iter().any(|x| id_of(x).is_some() && id_of(x) == id_of(m))).count();
-    (incoming.len() - updated, updated)
+/// `incoming` as [`import`] takes it into `library`, and how many of them write over the material they came from. That
+/// one has the id and the name, an id alone is no proof, since it is made of the name a material was first given: any
+/// other gets an id of its own, also in the graphs of the file that bring it in.
+pub fn placed(library: &[Value], incoming: &[Value]) -> (Vec<Value>, usize) {
+    let held: HashMap<&str, &Value> = library.iter().filter_map(|m| Some((id_of(m)?, m))).collect();
+    let mut taken: HashSet<String> = library.iter().chain(incoming).filter_map(id_of).map(str::to_string).collect();
+    let mut moved: HashMap<String, String> = HashMap::new();
+    let mut updated = 0;
+    for m in incoming {
+        let Some((id, old)) = id_of(m).and_then(|id| Some((id, held.get(id)?))) else { continue };
+        if name_of(m) == name_of(old) || name_of(m) == id {
+            updated += 1;
+            continue;
+        }
+        let new = unique_id(id, &taken);
+        taken.insert(new.clone());
+        moved.insert(id.to_string(), new);
+    }
+    let mut rows = incoming.to_vec();
+    if !moved.is_empty() {
+        for m in &mut rows {
+            if let Some(new) = id_of(m).and_then(|id| moved.get(id)) {
+                m["id"] = json!(new);
+            }
+            super::shader_program::blend::follow(m, &moved);
+        }
+    }
+    (rows, updated)
 }
 
-/// store.ts importMaterials: merged by id, not replaced, so no body loses a material the file lacks. A material
-/// written over keeps its node graph when the file's entry has none.
+/// store.ts importMaterials: merged, not replaced, so no body loses a material the file lacks.
 pub fn import(doc: &mut Doc, incoming: &[Value]) {
     if incoming.is_empty() {
         return;
     }
-    let graph = super::shader_graph::GRAPH_KEY;
     let lib = library_mut(doc);
-    for m in incoming {
-        match lib.iter_mut().find(|x| id_of(x).is_some() && id_of(x) == id_of(m)) {
-            Some(at) => {
-                let kept = at.get(graph).filter(|_| m.get(graph).is_none()).cloned();
-                *at = m.clone();
-                if let (Some(g), Some(o)) = (kept, at.as_object_mut()) {
-                    o.insert(graph.into(), g);
-                }
+    let (rows, _) = placed(lib, incoming);
+    let mut at: HashMap<String, usize> =
+        lib.iter().enumerate().filter_map(|(i, m)| Some((id_of(m)?.to_string(), i))).collect();
+    for m in rows {
+        match id_of(&m).and_then(|id| at.get(id)) {
+            Some(&i) => lib[i] = m,
+            None => {
+                at.extend(id_of(&m).map(|id| (id.to_string(), lib.len())));
+                lib.push(m);
             }
-            None => lib.push(m.clone()),
         }
     }
     settle_library(doc);
 }
+
+/// The most materials a library file may bring.
+pub const MAX_IMPORT: usize = 2000;
 
 /// Why a library file read short, worded by the panel.
 #[derive(Clone, Debug, PartialEq)]
@@ -1109,6 +909,7 @@ pub enum Problem {
     NotJson,
     NoList,
     Skipped { dropped: usize, total: usize },
+    TooMany { total: usize },
 }
 
 /// materials.ts normalizeMaterial's checks: an object with a usable colour, which is written as `color`, an id and a
@@ -1146,15 +947,18 @@ pub fn parse_library(text: &str, library: &[Value]) -> (Vec<Value>, Option<Probl
         },
         _ => return (Vec::new(), Some(Problem::NoList)),
     };
+    if rows.len() > MAX_IMPORT {
+        return (Vec::new(), Some(Problem::TooMany { total: rows.len() }));
+    }
+    let mut own: HashSet<String> = HashSet::new();
+    let mut all: HashSet<String> = library.iter().filter_map(id_of).map(str::to_string).collect();
     let mut out: Vec<Value> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         let Some((mut m, made)) = normalize(row, i) else { continue };
-        let mut taken: Vec<&str> = out.iter().filter_map(id_of).collect();
-        if made {
-            taken.extend(library.iter().filter_map(id_of));
-        }
-        let id = unique_id(id_of(&m).unwrap_or_default(), &taken);
+        let id = unique_id(id_of(&m).unwrap_or_default(), if made { &all } else { &own });
         m["id"] = json!(id);
+        own.insert(id.clone());
+        all.insert(id);
         out.push(m);
     }
     let dropped = rows.len() - out.len();

@@ -1,6 +1,6 @@
 //! Files dropped on the window, FundaCAD 1's src/io/dropRouting.ts, desktopDrop.ts and DropHint.vue. The first
 //! document dropped opens through the unsaved changes guard, mesh and CAD files are imported into what is open after it,
-//! and the last .hdr or .exr lights the view.
+//! the last .hdr or .exr lights the view, and .fmat files add their materials to its library.
 
 #[cfg(test)]
 #[path = "drop_tests.rs"]
@@ -29,6 +29,7 @@ pub fn plan(paths: &[PathBuf]) -> Plan {
         open: plan.open.map(|(p, _)| p),
         imports: keep(plan.imports),
         environments: keep(plan.environments),
+        materials: keep(plan.materials),
         skipped: keep(plan.skipped),
         rejected: keep(plan.rejected),
     }
@@ -36,7 +37,7 @@ pub fn plan(paths: &[PathBuf]) -> Plan {
 
 /// Whether the plan does anything beyond saying what it left out.
 pub fn takes_any(plan: &Plan) -> bool {
-    plan.open.is_some() || !plan.imports.is_empty() || !plan.environments.is_empty()
+    plan.open.is_some() || !plan.imports.is_empty() || !plan.environments.is_empty() || !plan.materials.is_empty()
 }
 
 fn file_name(p: &Path) -> String {
@@ -124,7 +125,12 @@ pub fn says(paths: &[PathBuf], waits: bool, document: bool, goes: impl FnOnce(&P
     if let Some(Light::With(p)) = &light {
         lines.push(("lightSun", tr!("files.drop.lights", name = file_name(p))));
     }
-    let unlit = light == Some(Light::NeedsDocument);
+    let has_document = document || waits || plan.open.is_some() || !plan.imports.is_empty();
+    let (n, names) = (plan.materials.len(), self::names(&plan.materials));
+    if n > 0 && has_document {
+        lines.push(("material", tr!("files.drop.materials", n = n, names = names)));
+    }
+    let homeless = light == Some(Light::NeedsDocument) || (n > 0 && !has_document);
     let left: Vec<PathBuf> = plan
         .environments
         .iter()
@@ -138,7 +144,7 @@ pub fn says(paths: &[PathBuf], waits: bool, document: bool, goes: impl FnOnce(&P
         .collect();
     let (n, names) = (left.len(), self::names(&left));
     let takes = !lines.is_empty();
-    if !takes && !unlit {
+    if !takes && !homeless {
         return Says { title: tr!("files.drop.unknown", n = n, names = names), lines, takes };
     }
     if n > 0 {
@@ -147,7 +153,7 @@ pub fn says(paths: &[PathBuf], waits: bool, document: bool, goes: impl FnOnce(&P
     if !takes {
         return Says { title: i18n::t("files.openDocumentFirst"), lines, takes };
     }
-    if unlit {
+    if homeless {
         lines.push(("warning", i18n::t("files.openDocumentFirst")));
     }
     if waits && takes_any(&plan) {

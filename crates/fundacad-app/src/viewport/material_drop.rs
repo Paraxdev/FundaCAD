@@ -76,7 +76,7 @@ pub fn face_band(fields: &serde_json::Map<String, serde_json::Value>, face: u32)
 }
 
 pub fn knows(doc: &Doc, id: &str) -> bool {
-    material::library(Some(doc)).iter().any(|m| material::id_of(m) == Some(id))
+    material::holds(doc, id)
 }
 
 /// Writes `id` on every face of `bodies`, their faces' own materials cleared.
@@ -91,12 +91,13 @@ pub fn whole_body(doc: &mut Doc, bodies: &[String], id: &str) {
 /// Note: a rebuild can leave materials on face numbers the body no longer has.
 pub fn keeps_own(doc: &Doc, bodies: &[String], id: &str, exists: impl Fn(&str, u32) -> bool) -> bool {
     let faces = doc.get(material::FACE_KEY).and_then(serde_json::Value::as_object);
+    let worn = material::Worn::new(doc);
     faces
         .into_iter()
         .flatten()
         .filter_map(|(k, _)| material::parse_face_key(k))
         .filter(|&(b, f)| bodies.iter().any(|x| x == b) && exists(b, f))
-        .any(|(b, f)| material::face_material(doc, b, f).is_some_and(|own| own != id))
+        .any(|(b, f)| worn.face(b, f).is_some_and(|own| own != id))
 }
 
 /// How often the ghost looks at Shift and Alt, a key alone redraws nothing while a drag runs.

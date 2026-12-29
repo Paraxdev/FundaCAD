@@ -153,6 +153,18 @@ async fn land_drop(this: &WeakEntity<Shell>, plan: Plan, note: Option<String>, c
     for task in landing.unwrap_or_default() {
         task.await;
     }
+    for path in plan.materials {
+        let read = this.update(cx, |s, cx| {
+            if s.has_document(cx) {
+                crate::home::set(cx, false);
+                return Some(super::super::render_dock::import_materials(&s.viewport, path, cx));
+            }
+            overlay::toast(cx, Toast::error(t("files.openDocumentFirst")));
+            None
+        });
+        let Ok(Some(read)) = read else { return };
+        read.await;
+    }
 }
 
 /// FundaCAD 1's importFromHome question, None when the imports may not go ahead.

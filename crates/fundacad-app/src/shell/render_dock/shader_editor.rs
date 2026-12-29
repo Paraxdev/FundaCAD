@@ -17,11 +17,13 @@ use serde_json::{json, Value};
 
 use super::curve_editor;
 use super::material_parts;
+use super::material_picker;
 use super::node_frames;
 use super::node_names::{self, Named};
 use super::node_previews;
 use super::node_selection::{self, Act};
 use super::picture_node;
+use super::previews::{self, Shown, Slot};
 use super::ramp_editor;
 use super::source_picker::{self, For};
 use super::value_field;
@@ -44,7 +46,9 @@ use crate::viewport::material::{self, Colour, Finish};
 use crate::viewport::shader_graph::layout::{self, Hit, Row};
 use crate::viewport::shader_graph::{self, Convert, Edit, Graph, Node, Param, Socket, OUTPUT, PRINCIPLED};
 use crate::viewport::shader_guide;
+use crate::viewport::shader_program::blend::Whole;
 use crate::viewport::shader_source::End;
+use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
 
 pub const MIN_ZOOM: f32 = 0.3;
@@ -281,6 +285,7 @@ fn hide(cx: &mut App) {
     e.stop_drag();
     node_names::forget(cx);
     value_field::cancel_under(FIELD, cx);
+    previews::want(Slot::Nodes, vec![], cx);
 }
 
 pub fn close(cx: &mut App) {
@@ -296,6 +301,7 @@ pub fn close(cx: &mut App) {
 /// Closes the source picker and the choice list, whichever is open.
 pub fn close_menus(cx: &mut App) {
     source_picker::forget(cx);
+    material_picker::forget(cx);
     node_names::forget(cx);
     if menu_open(cx) {
         cx.global_mut::<Editor>().choice = None;
@@ -307,6 +313,7 @@ pub fn close_menus(cx: &mut App) {
 pub fn forget_document(cx: &mut App) {
     drop_pending();
     source_picker::forget(cx);
+    material_picker::forget(cx);
     node_names::forget(cx);
     if let Some(e) = cx.try_global::<Editor>() {
         let hide_previews = e.hide_previews;
@@ -336,6 +343,7 @@ pub fn prune(e: &mut Editor, material: &str, g: &Graph) -> bool {
 pub fn wants_keys(cx: &App) -> bool {
     value_field::active(cx).is_some()
         || source_picker::is_open(cx)
+        || material_picker::is_open(cx)
         || ramp_editor::wants_keys(cx)
         || curve_editor::wants_keys(cx)
         || cx
@@ -347,6 +355,7 @@ pub fn wants_keys(cx: &App) -> bool {
 /// Whether the source picker or a choice list is open, which then takes every key.
 pub fn menu_open(cx: &App) -> bool {
     source_picker::is_open(cx)
+        || material_picker::is_open(cx)
         || cx.try_global::<Editor>().is_some_and(|e| e.shown && e.material.is_some() && e.choice.is_some())
 }
 
@@ -980,6 +989,11 @@ fn let_go(p: (f32, f32), vp: &Entity<Viewport>, window: &mut Window, cx: &mut Ap
                     }
                     _ => None,
                 };
+                if let (Some(from), Hit::Output(of)) = (from, layout::hit(&stacked(&g, &e.selected), p)) {
+                    if shader_guide::fits(&g, Some(from), None, &of, None) {
+                        edit(vp, &material, Edit::TakeOver { from: from.clone(), of }, None, cx);
+                    }
+                }
                 if let Some((from, to, input)) = link.filter(|(f, t, i)| g.can_link(f, t, i).is_ok()) {
                     edit(vp, &material, Edit::Link { from, to, input }, Some("relink".into()), cx);
                 }
@@ -1064,7 +1078,7 @@ pub fn typed_elsewhere(stack: &[KeyContext]) -> bool {
 pub fn key(ks: &Keystroke, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
     let Some(e) = cx.try_global::<Editor>().cloned() else { return false };
     let Some(material) = e.material.clone().filter(|_| e.shown) else { return false };
-    if source_picker::is_open(cx) || typed_elsewhere(&window.context_stack()) {
+    if source_picker::is_open(cx) || material_picker::is_open(cx) || typed_elsewhere(&window.context_stack()) {
         return false;
     }
     let m = &ks.modifiers;
@@ -1251,7 +1265,7 @@ pub fn input_label(key: &str) -> String {
 
 /// The line naming the inputs the renderers leave undrawn and why, None when they draw all of the graph.
 pub fn not_drawn(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Option<String> {
-    use crate::viewport::shader_program::{blend::Whole, report};
+    use crate::viewport::shader_program::report;
     let mixed = material_parts::made_of(g).and_then(|_| Whole::new(material, g, own, lib).draw());
     let r = mixed.map_or_else(|| report(g), |d| d.1);
     let line = |key: &str, inputs: &[&str]| {
@@ -1494,6 +1508,40 @@ fn float_row(t: &Theme, z: f32, n: &Node, key: &str, label: String, v: f32, (lo,
         .child(value_field::field(t, z, &id, shown(n, key, v), (value_field::W, FIELD_H), cx))
 }
 
+/// Whether the node gives a whole material, which a lit ball shows and a flat square cannot.
+fn makes_material(n: &Node) -> bool {
+    n.output() == Some(Socket::Shader)
+}
+
+impl Shell {
+    /// The balls over the cards of the nodes that give a material.
+    fn balls(
+        &self,
+        material: &str,
+        (g, own, library): (&Graph, &Finish, &[Value]),
+        seen: impl Fn(&Node) -> bool,
+        cx: &App,
+    ) -> Vec<Option<std::sync::Arc<RenderImage>>> {
+        let scope = (self.viewport.entity_id().as_u64(), self.viewport.read(cx).opened());
+        let whole = Whole::new(material, g, own, library);
+        let mut wanted = vec![];
+        let ball = |n: &Node| {
+            let look = whole.look(&n.id).filter(|_| makes_material(n) && layout::preview_shown(n) && seen(n))?;
+            let page = page_material(Some(&look));
+            let key = previews::key::appearance_key(&page);
+            let shown = previews::shown(scope, &material_parts::side_id(material, &n.id), &key, cx);
+            wanted.push((key, page));
+            match shown {
+                Shown::Image(i) | Shown::Held(i) => Some(i),
+                Shown::Dot => None,
+            }
+        };
+        let out = g.nodes.iter().map(ball).collect();
+        previews::want(Slot::Nodes, wanted, cx);
+        out
+    }
+}
+
 /// The band over a card's header with the node's output picture, an empty well until the GPU has made it.
 fn preview_band(t: &Theme, z: f32, n: &Node, pic: Option<std::sync::Arc<RenderImage>>) -> Stateful<Div> {
     let well = field_look(t, false);
@@ -1657,7 +1705,8 @@ fn node_box(
                             .into_any_element()
                     }
                     Some(Param::Material) => {
-                        let row = material_parts::name_row(n, &material::library(vp.read(cx).doc()));
+                        let own = n.text("material").and_then(|id| material::entry(vp.read(cx).doc(), id));
+                        let row = material_parts::name_row(n, own.as_slice());
                         let ink = if row.warns { t.warn } else { t.text_dim };
                         let value = div()
                             .flex_1()
@@ -2089,17 +2138,14 @@ impl Shell {
             .size_full();
         let vp = self.viewport.clone();
         let (vd, vk) = (vp.clone(), vp.clone());
-        let pics = node_previews::pictures(
-            "editor",
-            &material,
-            (&g, &f, &library),
-            |n| e.on_screen(n) && g.folded_in(&n.id).is_none(),
-            cx,
-        );
+        let seen = |n: &Node| e.on_screen(n) && g.folded_in(&n.id).is_none();
+        let pics =
+            node_previews::pictures("editor", &material, (&g, &f, &library), |n| !makes_material(n) && seen(n), cx);
+        let balls = self.balls(&material, (&g, &f, &library), seen, cx);
         let nodes: Vec<_> = g
             .nodes
             .iter()
-            .zip(pics)
+            .zip(pics.into_iter().zip(balls).map(|(pic, ball)| ball.or(pic)))
             .filter(|(n, _)| g.folded_in(&n.id).is_none())
             .map(|(n, pic)| node_box(t, &e, &g, n, name_of(&n.id), &f, &vp, &material, pic, cx))
             .collect();
