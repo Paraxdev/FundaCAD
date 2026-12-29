@@ -10,7 +10,7 @@ use super::languages::MAX_BYTES;
 
 pub const MAX_LINE_CHARS: usize = 2000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SkipReason {
     UnknownKey,
     NotText,
@@ -19,7 +19,8 @@ pub enum SkipReason {
     ControlCharacter,
     Empty,
     Syntax,
-    BadArgument,
+    /// The name the English line does not have.
+    BadArgument(String),
     /// A line that tells the person about their own file, which that file cannot rewrite.
     Locked,
 }
@@ -53,6 +54,12 @@ fn locked(key: &str) -> bool {
             | "skip"
             | "more"
             | "remove"
+            | "removeTitle"
+            | "removeBody"
+            | "removed"
+            | "replace"
+            | "replaceTitle"
+            | "replaceBody"
             | "safeMode"
     ) || rest.strip_prefix("error.").is_some_and(|e| !e.is_empty())
 }
@@ -135,7 +142,7 @@ pub fn check_line(value: &str, english: Option<&str>) -> Option<SkipReason> {
     let english = english?;
     let Ok(base) = parse(english) else { return Some(SkipReason::Syntax) };
     let allowed = names(&base);
-    names(&nodes).iter().any(|n| !allowed.contains(n)).then_some(SkipReason::BadArgument)
+    names(&nodes).into_iter().find(|n| !allowed.contains(n)).map(SkipReason::BadArgument)
 }
 
 pub fn parse_overrides(text: &str, english: &HashMap<String, String>) -> Overrides {

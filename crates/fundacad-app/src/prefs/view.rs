@@ -17,7 +17,7 @@ use crate::commands::{self, MODAL};
 use crate::diag::logfile::{self, Level as LogLevel};
 use crate::files::dialog::file_dialog;
 use crate::home::background::{self as home_bg, Background as HomeBg};
-use crate::i18n::{self, t, tr};
+use crate::i18n::{t, tr};
 use crate::motion::{self, mix, Transition};
 use crate::overlay::{self, Choice, NoticeTime, Toast, NOTICE_TIME_KEY};
 use crate::shell::render_dock::{slider, slider_frac, slider_value};
@@ -110,6 +110,8 @@ pub struct PrefsWindow {
     theme_error: Option<String>,
     /// Why the last Home picture was refused.
     home_image_error: Option<String>,
+    /// Why the last language file was refused.
+    pub(super) language_error: Option<String>,
     host: Host,
     scroll: ScrollHandle,
     nav_scroll: ScrollHandle,
@@ -153,6 +155,7 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
         restore,
         theme_error: None,
         home_image_error: None,
+        language_error: None,
         host: Host::ClaudeCode,
         scroll: ScrollHandle::new(),
         nav_scroll: ScrollHandle::new(),
@@ -289,12 +292,6 @@ impl PrefsWindow {
     }
 
     fn appearance(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let lang = i18n::setting();
-        let mut langs = vec![(i18n::SYSTEM.to_string(), t("prefs.theme.system"))];
-        langs.extend(i18n::choices().into_iter().map(|c| (c.code, c.native)));
-        let language = select("prefs-language", langs, &lang, |code, _, cx| {
-            let _ = i18n::choose(cx, &code);
-        });
         let state = theme::state(cx);
         let choice = state.settings().choice.clone();
         let active_custom = state.custom().iter().any(|c| c.id == choice);
@@ -359,15 +356,11 @@ impl PrefsWindow {
             wide(home_card),
             cell(PrefsCard::new("pc-units", t("prefs.units.title")).control(units).hint(t("prefs.units.hint"))),
             cell(
-                PrefsCard::new("pc-language", t("prefs.language.title"))
-                    .control(language)
-                    .hint(t("prefs.language.hint")),
-            ),
-            cell(
                 PrefsCard::new("pc-size", t("prefs.size.title"))
                     .control(size)
                     .hint(tr!("prefs.size.hint", keys = t("prefs.size.keys"))),
             ),
+            self.language_card(t_, cx),
         ];
         let pad = seg(
             "prefs-number-pad",
@@ -985,7 +978,7 @@ fn icon_seg<T: Copy + PartialEq + 'static, const N: usize>(
 }
 
 /// A `.pref-card .sm-select` over `items`, `now` shown.
-fn select<T: Clone + PartialEq + 'static>(
+pub(super) fn select<T: Clone + PartialEq + 'static>(
     id: &'static str,
     items: Vec<(T, String)>,
     now: &T,
@@ -1033,7 +1026,7 @@ fn switch_card(
 }
 
 /// `.pref-card .btn`.
-fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+pub(super) fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
     Button::new(id, label).variant(Variant::Secondary).size(Size::Pref)
 }
 
@@ -1053,7 +1046,7 @@ fn cell(el: impl IntoElement) -> AnyElement {
 }
 
 /// `.pref-card.wide`: the whole row.
-fn wide(el: impl IntoElement) -> AnyElement {
+pub(super) fn wide(el: impl IntoElement) -> AnyElement {
     div().w_full().flex_basis(relative(1.)).child(el).into_any_element()
 }
 

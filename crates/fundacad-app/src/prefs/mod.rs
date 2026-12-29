@@ -2,6 +2,7 @@
 //! store under FundaCAD 1's names and applied the moment it changes.
 
 pub mod direct_edit;
+mod language;
 pub mod mcp;
 pub mod navigation;
 pub mod radial;
