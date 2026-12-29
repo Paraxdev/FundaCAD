@@ -7,7 +7,7 @@ mod tests;
 use std::time::Duration;
 
 use gpui::{
-    Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point,
+    Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point,
     ScrollDelta, ScrollEvent, point,
 };
 
@@ -103,8 +103,8 @@ impl Mouse {
         })
     }
 
-    pub(crate) fn left(&self, at: Point<Pixels>, modifiers: Modifiers) -> PlatformInput {
-        PlatformInput::MouseExited(MouseExitEvent { position: at, pressed_button: None, modifiers })
+    pub(crate) fn left(&self, modifiers: Modifiers) -> PlatformInput {
+        crate::touch::exit(modifiers)
     }
 
     pub(crate) fn held(&self) -> bool {

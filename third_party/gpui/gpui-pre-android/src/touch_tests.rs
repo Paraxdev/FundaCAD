@@ -109,7 +109,7 @@ fn a_finger_on_a_list_scrolls_it_and_sideways_it_drags() {
     let start = s.moved(&[(1, at(51., 80.))], 16);
     assert_eq!(start, ["take Started", "scroll Started 0 -1", "scroll Ended 0 0", "raw Started", "raw Moved"]);
     assert_eq!(s.moved(&[(1, at(51., 60.))], 32), ["raw Moved"]);
-    assert_eq!(s.up(1, at(51., 60.), 48), ["raw Moved", "raw Ended"]);
+    assert_eq!(s.up(1, at(51., 60.), 48), ["raw Moved", "raw Ended", "gone"]);
 
     let mut s = Screen::new(Under::List);
     s.down(1, at(50., 100.), 0);
@@ -124,7 +124,7 @@ fn a_finger_on_a_gliding_list_stops_it_without_a_click() {
     s.moved(&[(1, at(50., 60.))], 16);
     s.up(1, at(50., 40.), 32);
     assert_eq!(s.down(1, at(50., 100.), 300), ["raw Started"]);
-    assert_eq!(s.up(1, at(50., 100.), 350), ["raw Ended"]);
+    assert_eq!(s.up(1, at(50., 100.), 350), ["raw Ended", "gone"]);
     assert!(s.down(1, at(50., 100.), 600).is_empty());
 }
 
@@ -135,7 +135,7 @@ fn a_still_finger_is_the_right_button_once() {
     assert_eq!(s.fingers.due(ms(100)), Some(ms(350)));
     assert!(s.act(|f, send| f.tick(ms(200), send)).is_empty());
     let long = s.act(|f, send| f.tick(ms(450), send));
-    assert_eq!(long, ["long Started", "hover 30 30", "down Right 1", "up Right"]);
+    assert_eq!(long, ["long Started", "hover 30 30", "down Right 1", "up Right", "gone"]);
     assert_eq!(s.fingers.due(ms(460)), None);
     assert!(s.moved(&[(1, at(90., 30.))], 500).is_empty());
     assert!(s.up(1, at(90., 30.), 520).is_empty());
@@ -152,7 +152,7 @@ fn two_fingers_pan_and_pinch_and_never_click() {
     assert_eq!(pan, ["scroll Started 0 0", "scroll Moved 0 20"]);
     let zoom = s.moved(&[(1, at(75., 120.)), (2, at(225., 120.))], 62);
     assert_eq!(zoom, ["pinch Started 0.00", "pinch Moved 0.50"]);
-    assert_eq!(s.up(2, at(225., 120.), 80), ["scroll Ended 0 0", "pinch Ended 0.00"]);
+    assert_eq!(s.up(2, at(225., 120.), 80), ["scroll Ended 0 0", "pinch Ended 0.00", "gone"]);
     assert!(s.moved(&[(1, at(10., 10.))], 96).is_empty());
     assert!(s.up(1, at(10., 10.), 110).is_empty());
 }
@@ -163,11 +163,11 @@ fn three_fingers_turn_the_view_and_a_fourth_stops_it() {
     s.down(1, at(100., 100.), 0);
     s.down(2, at(200., 100.), 20);
     s.moved(&[(1, at(100., 120.)), (2, at(200., 120.))], 30);
-    assert_eq!(s.down(3, at(300., 150.), 40), ["scroll Ended 0 0"]);
+    assert_eq!(s.down(3, at(300., 150.), 40), ["scroll Ended 0 0", "gone"]);
     assert!(s.moved(&[(3, at(312., 150.))], 50).is_empty(), "a wobble turns nothing");
     let turn = s.moved(&[(1, at(118., 126.)), (2, at(218., 126.)), (3, at(318., 150.))], 60);
     assert_eq!(turn, ["turn Started 0 0", "turn Moved 18 4"]);
-    assert_eq!(s.down(4, at(400., 150.), 70), ["turn Ended 0 0"]);
+    assert_eq!(s.down(4, at(400., 150.), 70), ["turn Ended 0 0", "gone"]);
     assert!(s.moved(&[(1, at(10., 10.))], 80).is_empty());
     for id in 1..=4 {
         assert!(s.up(id, at(10., 10.), 90).is_empty());

@@ -253,7 +253,7 @@ impl WindowShared {
                 }
                 // A press leaves the hover too, and its own report follows.
                 MotionAction::HoverExit if event.button_state().0 != 0 => return,
-                MotionAction::HoverExit => vec![mouse.left(at, modifiers)],
+                MotionAction::HoverExit => vec![mouse.left(modifiers)],
                 MotionAction::Up | MotionAction::Cancel => mouse.at(at, 0, modifiers, self.now()),
                 // Some touchpads report a tap as a press with no button.
                 MotionAction::Down => mouse.at(at, event.button_state().0.max(1), modifiers, self.now()),

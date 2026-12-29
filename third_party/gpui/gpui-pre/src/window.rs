@@ -5,6 +5,7 @@
 // Modified by FundaCAD: Window::reveal_focus scrolls the focused field into view.
 // Modified by FundaCAD: keystroke interceptors are told when the key repeats.
 // Modified by FundaCAD: Window::paint_shaped_quad and the shadow painters take a CornerShape.
+// Modified by FundaCAD: a pointer that leaves the window hovers nothing in the next frame.
 // Modified by FundaCAD: Window::with_element_opacity and element_opacity are public, so an external texture can fade
 // and a glass surface can report how faded it is.
 #[cfg(feature = "profiler")]
@@ -1409,6 +1410,9 @@ pub(crate) struct InputRateTracker {
     sustain_until: Instant,
     sustain_duration: Duration,
 }
+
+/// Where the mouse position is while no pointer is over the window.
+const OUTSIDE: Point<Pixels> = Point { x: px(-1e4), y: px(-1e4) };
 
 const FRAME_INTERVAL_TOLERANCE: Duration = Duration::from_millis(1);
 
@@ -3689,7 +3693,9 @@ impl Window {
         let zoom = self.ui_zoom;
         self.scale_factor = self.platform_window.scale_factor() * zoom;
         self.viewport_size = self.platform_window.content_size().map(|v| v / zoom);
-        self.mouse_position = self.platform_window.mouse_position().map(|v| v / zoom);
+        if self.mouse_position != OUTSIDE {
+            self.mouse_position = self.platform_window.mouse_position().map(|v| v / zoom);
+        }
     }
 
     /// The size of an em for the base font of the application. Adjusting this value allows the
@@ -6425,7 +6431,10 @@ impl Window {
                 PlatformInput::MousePressure(mouse_pressure)
             }
             PlatformInput::MouseExited(mouse_exited) => {
+                // Some platforms report the exit with the last place inside the window.
+                self.mouse_position = OUTSIDE;
                 self.modifiers = mouse_exited.modifiers;
+                self.refresh();
                 PlatformInput::MouseExited(mouse_exited)
             }
             PlatformInput::ModifiersChanged(modifiers_changed) => {
@@ -6646,6 +6655,8 @@ impl Window {
                 self.mouse_position = scroll_wheel.position;
                 cx.propagate_event = true;
                 self.dispatch_mouse_event(&scroll_wheel, cx);
+                // The glide goes on after the finger left, what comes by under its place is not hovered.
+                self.mouse_position = OUTSIDE;
             }
             RecognizedTouchGesture::Tap { down, up } => {
                 self.mouse_position = up.position;

@@ -127,8 +127,13 @@ fn release(button: MouseButton, position: Point<Pixels>, click_count: usize) -> 
     PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers: Modifiers::default(), click_count })
 }
 
-fn gone(position: Point<Pixels>) -> PlatformInput {
-    PlatformInput::MouseExited(MouseExitEvent { position, pressed_button: None, modifiers: Modifiers::default() })
+/// The pointer goes far off the window, or the next frame would light what the finger was on again.
+pub(crate) fn exit(modifiers: Modifiers) -> PlatformInput {
+    PlatformInput::MouseExited(MouseExitEvent { position: point(px(-1e4), px(-1e4)), pressed_button: None, modifiers })
+}
+
+fn gone() -> PlatformInput {
+    exit(Modifiers::default())
 }
 
 fn drag(phase: TouchPhase, start_position: Point<Pixels>, position: Point<Pixels>) -> PlatformInput {
@@ -299,6 +304,7 @@ impl Fingers {
             State::Waiting { id: own, start, since, glide } if own == id => {
                 if glide {
                     send(raw(id, TouchPhase::Ended, at));
+                    send(gone());
                 } else if now.saturating_sub(since) >= LONG_PRESS {
                     self.long_press(id, start, send);
                     self.finish(true, now, send);
@@ -310,7 +316,7 @@ impl Fingers {
                     send(hover(start, None));
                     send(press(MouseButton::Left, start, count));
                     send(release(MouseButton::Left, start, count));
-                    send(gone(start));
+                    send(gone());
                 }
             }
             State::Drag { id: own, .. } if own != id => {
@@ -358,6 +364,7 @@ impl Fingers {
         send(hover(start, None));
         send(press(MouseButton::Right, start, 1));
         send(release(MouseButton::Right, start, 1));
+        send(gone());
         self.state = State::Done;
     }
 
@@ -431,6 +438,7 @@ impl Fingers {
     fn finish(&mut self, lifted: bool, now: Duration, send: &mut dyn FnMut(PlatformInput) -> Answer) {
         let phase = if lifted { TouchPhase::Ended } else { TouchPhase::Cancelled };
         let place = |id: u64| self.down.iter().find(|(i, _)| *i == id).map(|(_, p)| *p).unwrap_or_default();
+        let ran = !matches!(self.state, State::Idle | State::Waiting { .. } | State::Done);
         match self.state {
             State::Waiting { id, start, glide: true, .. } => {
                 send(raw(id, TouchPhase::Cancelled, start));
@@ -441,7 +449,6 @@ impl Fingers {
                 if claimed {
                     send(drag(phase, start, at));
                 }
-                send(gone(at));
             }
             State::Scroll { id } => {
                 send(raw(id, phase, place(id)));
@@ -462,6 +469,9 @@ impl Fingers {
                 send(turn(TouchPhase::Ended, about, Point::default()));
             }
             _ => {}
+        }
+        if ran {
+            send(gone());
         }
         self.state = State::Done;
     }
