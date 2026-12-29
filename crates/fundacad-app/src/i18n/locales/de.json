@@ -4815,6 +4815,12 @@
   "freeform.form.rod": "Stab",
   "freeform.form.ring": "Ring",
   "freeform.form.sheet": "Blatt",
+  "freeform.form.extrusion": "Extrusion",
+  "freeform.form.revolution": "Rotation",
+  "freeform.form.pipe": "Rohr",
+  "freeform.outline": "Punkte am Umriss",
+  "freeform.area": "Bereich",
+  "freeform.line": "Linie",
   "freeform.faces": "Flächen je Seite",
   "freeform.facesAlong": "Flächen entlang {axis}",
   "freeform.around": "Flächen rundum",
@@ -4875,5 +4881,9 @@
   "freeform.refused.pinchedPoint": "Teile des Körpers würden sich nur in einem Punkt berühren",
   "freeform.refused.size": "Der Wert passt nicht zu dieser Form",
   "freeform.refused.tooLarge": "Dieser Körper hat zu viele Flächen, um ihn hier zu formen",
+  "freeform.refused.tooFew": "Mit so wenigen Punkten würde der Umriss sich selbst oder ein Loch kreuzen, nehmen Sie mehr",
+  "freeform.refused.noArea": "Zeichnen Sie zuerst eine geschlossene Form in einer Skizze, daraus entsteht der Körper",
+  "freeform.refused.noLine": "Zeichnen Sie zuerst eine Linie in einer Skizze, das Rohr folgt ihr",
+  "freeform.refused.noAxis": "Jede Achse dieser Skizze läuft durch den Bereich. Zeichnen Sie daneben eine Konstruktionslinie als Drehachse",
   "freeform.refused.ring": "Der Ring braucht ein Loch, sein Durchmesser muss mehr als das Doppelte der Dicke sein"
 }

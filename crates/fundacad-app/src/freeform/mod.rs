@@ -1,6 +1,7 @@
 //! A freeform body while it is shaped: its cage, what is picked on it and what a pull makes of it, without the view.
 
 pub mod command;
+pub mod drawn;
 pub mod live;
 pub mod start;
 #[cfg(test)]
@@ -149,6 +150,7 @@ impl Sculpt {
         &self.cage
     }
 
+    #[cfg(test)]
     pub fn mirror(&self) -> &Mirror {
         &self.mirror
     }

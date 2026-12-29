@@ -4815,6 +4815,12 @@
   "freeform.form.rod": "ロッド",
   "freeform.form.ring": "リング",
   "freeform.form.sheet": "シート",
+  "freeform.form.extrusion": "押し出し",
+  "freeform.form.revolution": "回転",
+  "freeform.form.pipe": "パイプ",
+  "freeform.outline": "輪郭の点数",
+  "freeform.area": "領域",
+  "freeform.line": "線",
   "freeform.faces": "一辺の面数",
   "freeform.facesAlong": "{axis} 方向の面数",
   "freeform.around": "周方向の面数",
@@ -4875,5 +4881,9 @@
   "freeform.refused.pinchedPoint": "ボディの一部が 1 点だけで接してしまいます",
   "freeform.refused.size": "この形状に合わない値です",
   "freeform.refused.tooLarge": "このボディは面が多すぎるため、ここでは形を変えられません",
+  "freeform.refused.tooFew": "点が少なすぎて輪郭が自分自身または穴と交差します。点を増やしてください",
+  "freeform.refused.noArea": "先にスケッチで閉じた形を描いてください。ボディはその形から作られます",
+  "freeform.refused.noLine": "先にスケッチで線を描いてください。パイプはその線に沿います",
+  "freeform.refused.noAxis": "このスケッチの軸はどれも領域を横切っています。領域の横に回転軸となる補助線を描いてください",
   "freeform.refused.ring": "リングには穴が必要なので、直径は厚さの 2 倍より大きくしてください"
 }

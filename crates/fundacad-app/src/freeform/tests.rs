@@ -83,8 +83,8 @@ fn extruded_faces_stay_picked() {
 
 #[test]
 fn every_ready_command_leaves_a_sound_cage() {
-    for start in Form::ALL.map(Start::new) {
-        let s = Sculpt::new(start.cage(), &[]).unwrap();
+    for start in Form::ALL.into_iter().filter(|f| !f.drawn()).map(Start::new) {
+        let s = Sculpt::new(start.cage(&[]).unwrap().0, &[]).unwrap();
         let (points, edges) = (s.cage().points.len() as u32, s.edges.clone());
         let open: Vec<_> = edges
             .iter()
@@ -101,7 +101,7 @@ fn every_ready_command_leaves_a_sound_cage() {
             vec![Part::Point(0), Part::Point(points - 1)],
         ];
         for picks in sets {
-            let mut s = Sculpt::new(start.cage(), &[]).unwrap();
+            let mut s = Sculpt::new(start.cage(&[]).unwrap().0, &[]).unwrap();
             s.picks = picks;
             for c in Command::ALL.into_iter().filter(|c| s.ready(*c)) {
                 if let Ok((cage, picks)) = s.run(c, s.usual_distance()) {
@@ -147,7 +147,13 @@ fn a_rod_only_takes_an_even_number_around() {
         assert!(s.set_count(0, typed));
         assert_eq!(s.counts[0], got, "{typed}");
         assert_eq!(
-            s.cage().points.iter().filter(|p| p[2] > 24.0 && vec3::length([p[0], p[1], 0.0]) > 14.0).count(),
+            s.cage(&[])
+                .unwrap()
+                .0
+                .points
+                .iter()
+                .filter(|p| p[2] > 24.0 && vec3::length([p[0], p[1], 0.0]) > 14.0)
+                .count(),
             got
         );
     }

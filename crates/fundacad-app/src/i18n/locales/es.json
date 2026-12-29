@@ -4815,6 +4815,12 @@
   "freeform.form.rod": "Barra",
   "freeform.form.ring": "Anillo",
   "freeform.form.sheet": "Lámina",
+  "freeform.form.extrusion": "Extrusión",
+  "freeform.form.revolution": "Revolución",
+  "freeform.form.pipe": "Tubo",
+  "freeform.outline": "Puntos del contorno",
+  "freeform.area": "Área",
+  "freeform.line": "Línea",
   "freeform.faces": "Caras por lado",
   "freeform.facesAlong": "Caras a lo largo de {axis}",
   "freeform.around": "Caras alrededor",
@@ -4875,5 +4881,9 @@
   "freeform.refused.pinchedPoint": "Partes del cuerpo se tocarían en un solo punto",
   "freeform.refused.size": "El valor no encaja con esta forma",
   "freeform.refused.tooLarge": "Este cuerpo tiene demasiadas caras para darle forma aquí",
+  "freeform.refused.tooFew": "Con tan pocos puntos el contorno se cruzaría consigo mismo o con un hueco, use más",
+  "freeform.refused.noArea": "Dibuje primero una forma cerrada en un boceto, el cuerpo se hace con ella",
+  "freeform.refused.noLine": "Dibuje primero una línea en un boceto, el tubo la sigue",
+  "freeform.refused.noAxis": "Todos los ejes de este boceto cruzan el área. Dibuje al lado una línea de construcción como eje de giro",
   "freeform.refused.ring": "El anillo necesita un hueco, su diámetro debe ser más del doble de su grosor"
 }

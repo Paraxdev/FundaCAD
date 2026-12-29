@@ -6,6 +6,8 @@
 use gpui::{App, Context, Entity, WeakEntity};
 
 use super::Viewport;
+use crate::freeform::drawn::From;
+use crate::freeform::start::Form;
 use crate::selection::Pick;
 
 thread_local! {
@@ -65,6 +67,14 @@ impl Viewport {
         // On a freeform body `select:` picks points as `p<n>`, edges as `e<n>` in the drawn order and faces as `f<n>`.
         if self.freeform_step().is_some() {
             for token in spec.split(',').map(str::trim) {
+                // `from:<shape>.<sketch>.<piece>.<axis>` starts over.
+                if let Some(spec) = token.strip_prefix("from:") {
+                    let mut parts = spec.split('.');
+                    self.freeform_start_form(Form::from_id(parts.next().unwrap_or_default()), cx);
+                    let mut n = || parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                    self.freeform_start_from(From { sketch: n(), piece: n(), axis: n() }, cx);
+                    continue;
+                }
                 self.freeform_pick_named(token, cx);
             }
             return;

@@ -4815,6 +4815,12 @@
   "freeform.form.rod": "圆棒",
   "freeform.form.ring": "圆环",
   "freeform.form.sheet": "薄片",
+  "freeform.form.extrusion": "拉伸",
+  "freeform.form.revolution": "旋转",
+  "freeform.form.pipe": "管",
+  "freeform.outline": "轮廓点数",
+  "freeform.area": "区域",
+  "freeform.line": "线",
   "freeform.faces": "每边面数",
   "freeform.facesAlong": "沿 {axis} 的面数",
   "freeform.around": "环绕面数",
@@ -4875,5 +4881,9 @@
   "freeform.refused.pinchedPoint": "实体的各部分只会在一个点相接",
   "freeform.refused.size": "该值不适合此形状",
   "freeform.refused.tooLarge": "此实体的面太多，无法在此处塑形",
+  "freeform.refused.tooFew": "点太少，轮廓会与自身或孔相交，请增加点数",
+  "freeform.refused.noArea": "请先在草图中画一个封闭形状，实体由它生成",
+  "freeform.refused.noLine": "请先在草图中画一条线，管会沿着它走",
+  "freeform.refused.noAxis": "此草图的所有轴都穿过该区域。请在旁边画一条构造线作为旋转轴",
   "freeform.refused.ring": "圆环需要有孔，直径必须大于厚度的两倍"
 }

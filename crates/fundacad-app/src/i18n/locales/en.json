@@ -4815,6 +4815,12 @@
   "freeform.form.rod": "Rod",
   "freeform.form.ring": "Ring",
   "freeform.form.sheet": "Sheet",
+  "freeform.form.extrusion": "Extrusion",
+  "freeform.form.revolution": "Revolution",
+  "freeform.form.pipe": "Pipe",
+  "freeform.outline": "Points on the outline",
+  "freeform.area": "Area",
+  "freeform.line": "Line",
   "freeform.faces": "Faces per side",
   "freeform.facesAlong": "Faces along {axis}",
   "freeform.around": "Faces around",
@@ -4875,5 +4881,9 @@
   "freeform.refused.pinchedPoint": "Parts of the body would touch in a single point",
   "freeform.refused.size": "The value does not fit this shape",
   "freeform.refused.tooLarge": "This body has too many faces to be shaped here",
+  "freeform.refused.tooFew": "With so few points the outline would cross itself or a hole, use more of them",
+  "freeform.refused.noArea": "Draw a closed shape in a sketch first, this is made from it",
+  "freeform.refused.noLine": "Draw a line in a sketch first, the pipe follows it",
+  "freeform.refused.noAxis": "Every axis of this sketch runs through the area. Draw a construction line beside it to turn it about",
   "freeform.refused.ring": "The ring needs a hole, so its diameter has to be more than twice its thickness"
 }

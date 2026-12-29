@@ -4,11 +4,14 @@ use serde_json::{json, Value};
 use std::prelude::v1::test;
 
 use super::super::test_app::{open_shell, wait};
-use super::{commands, key_of, rows};
+use super::{commands, key_of, rows, sources};
 use crate::document::Target;
 use crate::freeform::command::Command;
+use crate::freeform::drawn::{self, From};
+use crate::freeform::start::Form;
 use crate::i18n;
 use crate::inspector::Row;
+use crate::selection::Pick;
 use crate::viewport::finger_tests::Hand;
 use crate::viewport::{FreeformView, Viewport};
 
@@ -64,7 +67,7 @@ impl Rig<'_> {
         self.read(|v| v.doc().unwrap()["features"].clone())
     }
     fn made(&mut self) -> Value {
-        self.steps()[2].clone()
+        self.steps().as_array().unwrap().last().unwrap().clone()
     }
     fn undo(&mut self) {
         self.cx.update(|_, cx| self.v.update(cx, |v, cx| v.undo(cx)));
@@ -388,6 +391,148 @@ fn another_tool_waits_while_a_body_is_shaped(app: &mut TestAppContext) {
     assert_eq!((r.steps(), r.card()), (steps, true));
 }
 
+/// A plate with a hole at 20 to 50 along X and a disc beside it, a bent line on another plane and a box.
+fn drawings() -> Value {
+    json!([
+        {"id": "f1", "type": "sketch", "plane": "XY", "entities": [
+            {"type": "rectangle", "id": "r1", "x": 35, "y": 20, "width": 30, "height": 20},
+            {"type": "circle", "id": "c1", "x": 35, "y": 20, "radius": 5},
+            {"type": "circle", "id": "c2", "x": -30, "y": 0, "radius": 4}]},
+        {"id": "f2", "type": "sketch", "plane": "XZ", "entities": [
+            {"type": "line", "id": "a", "x1": 0, "y1": 0, "x2": 40, "y2": 0},
+            {"type": "line", "id": "b", "x1": 40, "y1": 0, "x2": 40, "y2": 30}]},
+        {"id": "f3", "type": "box", "length": 8.0, "width": 8.0, "height": 8.0}
+    ])
+}
+
+/// The low and high corner of the cage points along `axis`, where the step stands.
+fn reach(step: &Value, axis: usize) -> (f64, f64) {
+    let at = step["origin"][axis].as_f64().unwrap();
+    let all = step["points"].as_array().unwrap().iter().map(|p| p[axis].as_f64().unwrap() + at);
+    all.fold((f64::MAX, f64::MIN), |(l, h), x| (l.min(x), h.max(x)))
+}
+
+impl Rig<'_> {
+    fn select(&mut self, picks: Vec<Pick>) {
+        self.cx.update(|_, cx| self.v.update(cx, |v, cx| v.set_selection(picks, cx)));
+        self.redraw();
+    }
+    fn change(&mut self, f: impl FnOnce(&mut Viewport, &mut gpui::Context<Viewport>)) {
+        self.cx.update(|_, cx| self.v.update(cx, f));
+        self.settle();
+    }
+}
+
+#[gpui::test]
+fn a_selected_area_rises_into_a_body_and_its_sketch_stays(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, drawings()) else { return };
+    let areas = r.read(|v| drawn::all(v.doc().unwrap())[0].areas.iter().map(|a| a.point).collect::<Vec<_>>());
+    assert_eq!(areas.len(), 2);
+    r.select(vec![Pick::Area { sketch: "f1".into(), point: areas[0] }]);
+    r.start();
+    let v = r.view();
+    assert_eq!(v.start.map(|s| (s.form, s.from.sketch, s.from.piece)), Some((Form::Extrusion, 0, 0)));
+    assert_eq!(v.offer.pieces, 2);
+    r.typed("inspector-field:freeform.size0", "-12");
+    let (low, high) = reach(&r.made(), 2);
+    assert!((low + 12.0).abs() < 1e-6 && high.abs() < 1e-6, "{low} {high}");
+    r.typed("inspector-field:freeform.size0", "0");
+    assert_eq!(reach(&r.made(), 2), (low, high), "a body without height is refused");
+
+    let before = r.made();
+    let at = r.spot("p0");
+    r.drag(at, point(px(-40.), px(-30.)));
+    assert_eq!((moved(&before, &r.made()), r.view().start), (1, None));
+    r.press("freeform-done");
+    assert_eq!(r.read(|v| (v.bodies().len(), v.feature_issues().len())), (2, 0));
+    assert_eq!(r.steps()[0], drawings()[0]);
+    r.undo();
+    assert_eq!(r.made(), before, "the pull");
+    r.undo();
+    assert_eq!(r.steps(), drawings(), "the body with its sizes");
+}
+
+#[gpui::test]
+fn a_body_starts_over_from_another_sketch_area_or_axis(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, drawings()) else { return };
+    r.start();
+    assert_eq!(r.view().start.map(|s| s.form), Some(Form::Block));
+    r.change(|v, cx| v.freeform_start_form(Form::Revolution, cx));
+    let v = r.view();
+    assert_eq!((v.offer.sketches.len(), v.offer.axes[0].0), (1, "y"), "the bent line holds no area");
+    assert_eq!(
+        sources(&v).iter().map(|s| s.0).collect::<Vec<_>>(),
+        ["freeform-sketch", "freeform-piece", "freeform-axis"]
+    );
+    assert!(r.cx.update(|_, cx| r.v.update(cx, |v, _| v.freeform_all_shown())), "a wide body is brought into view");
+    let round_y = r.made();
+    let from = v.start.unwrap().from;
+    r.change(|v, cx| v.freeform_start_from(From { axis: 1, ..from }, cx));
+    assert!(r.view().issue.is_none() && r.made() != round_y);
+    r.typed("inspector-field:freeform.size0", "90");
+    assert_eq!(r.view().start.unwrap().sizes[0], 90.0);
+
+    r.change(|v, cx| v.freeform_start_form(Form::Pipe, cx));
+    let v = r.view();
+    assert_eq!((v.start.unwrap().form, v.offer.sketches.len()), (Form::Pipe, 2));
+    r.change(|v, cx| v.freeform_start_from(From { sketch: 1, ..From::default() }, cx));
+    let (low, high) = reach(&r.made(), 2);
+    assert!(low < -1.0 && high > 29.0, "{low} {high}");
+    r.change(|v, cx| v.freeform_start_form(Form::Ball, cx));
+    assert_eq!(sources(&r.view()).len(), 0);
+    assert_eq!(r.made()["origin"], json!([0, 0, 0]));
+    r.press("freeform-done");
+    assert_eq!(r.read(|v| (v.bodies().len(), v.feature_issues().len())), (2, 0));
+}
+
+#[gpui::test]
+fn a_line_sketch_starts_a_pipe_and_without_a_sketch_the_card_says_what_is_missing(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, drawings()) else { return };
+    r.select(vec![Pick::Sketch { feature: "f2".into() }]);
+    r.start();
+    assert_eq!(r.view().start.map(|s| (s.form, s.from.sketch)), Some((Form::Pipe, 1)));
+    r.press("freeform-cancel");
+    assert_eq!(r.steps(), drawings());
+    r.change(|v, cx| {
+        let mut doc = crate::files::new_document();
+        doc.insert("features".into(), slanted());
+        v.open_doc(doc, cx).unwrap()
+    });
+    r.start();
+    let block = r.made();
+    for (form, why) in [
+        (Form::Extrusion, "freeform.refused.noArea"),
+        (Form::Revolution, "freeform.refused.noArea"),
+        (Form::Pipe, "freeform.refused.noLine"),
+    ] {
+        r.change(|v, cx| v.freeform_start_form(form, cx));
+        let said = r.read(|v| format!("{:?}", v.news()));
+        assert!(said.contains(&i18n::t(why)), "{said}");
+        assert_eq!(r.view().start.map(|s| s.form), Some(Form::Block));
+        assert_eq!(r.made(), block);
+    }
+}
+
+#[gpui::test]
+fn an_area_that_cannot_be_used_leaves_a_block_and_says_why(app: &mut TestAppContext) {
+    let mut all = drawings();
+    let mut sieve = vec![json!({"type": "rectangle", "id": "r", "x": 50, "y": 50, "width": 120, "height": 120})];
+    sieve.extend((0..324).map(|i| {
+        let (x, y) = (i % 18 * 6, i / 18 * 6);
+        json!({"type": "circle", "id": format!("c{i}"), "x": x, "y": y, "radius": 2})
+    }));
+    all[0]["entities"] = Value::Array(sieve);
+    let Some(mut r) = rig(app, all) else { return };
+    let point = r.read(|v| drawn::all(v.doc().unwrap())[0].areas[0].point);
+    r.select(vec![Pick::Area { sketch: "f1".into(), point }]);
+    r.start();
+    assert_eq!(r.view().start.map(|s| s.form), Some(Form::Block));
+    let said = r.read(|v| format!("{:?}", v.news()));
+    assert!(said.contains(&i18n::t("freeform.refused.tooLarge")), "{said}");
+    r.press("freeform-done");
+    assert_eq!(r.read(|v| (v.bodies().len(), v.feature_issues().len())), (2, 0));
+}
+
 fn seen(points: usize, edges: usize, faces: usize) -> FreeformView {
     FreeformView {
         id: "ff1".into(),
@@ -406,6 +551,7 @@ fn seen(points: usize, edges: usize, faces: usize) -> FreeformView {
         operation: "new".into(),
         distance: 5.0,
         issue: None,
+        offer: Default::default(),
     }
 }
 
@@ -421,8 +567,8 @@ fn the_card_offers_what_fits_the_picked_kinds() {
 
 #[test]
 fn every_number_on_the_card_is_one_the_card_sets() {
-    let start = Some(crate::freeform::start::Start::new(Default::default()));
-    for v in [seen(0, 0, 1), FreeformView { start, ..seen(1, 0, 0) }] {
+    let as_form = |form| FreeformView { start: Some(crate::freeform::start::Start::new(form)), ..seen(1, 0, 0) };
+    for v in std::iter::once(seen(0, 0, 1)).chain(Form::ALL.map(as_form)) {
         let all = rows(&v);
         assert!(all.len() >= 4);
         for r in all {

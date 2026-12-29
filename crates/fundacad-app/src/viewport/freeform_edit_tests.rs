@@ -38,7 +38,7 @@ impl Viewport {
             };
             for p in &line {
                 let Some(on) = self.to_screen(self.freeform_world(*p)) else { continue };
-                if !(450.0..1100.0).contains(&on.x.as_f32()) || !(220.0..900.0).contains(&on.y.as_f32()) {
+                if !(620.0..1100.0).contains(&on.x.as_f32()) || !(220.0..900.0).contains(&on.y.as_f32()) {
                     continue;
                 }
                 let found = self.freeform_part_at(on, 1.0).map(|(p, _)| p);
@@ -59,6 +59,16 @@ impl Viewport {
             "e" => Part::Edge(s.edges[n]),
             _ => Part::Face(n as u32),
         }
+    }
+
+    /// Whether the whole body is in view once the camera has come to rest.
+    pub(crate) fn freeform_all_shown(&mut self) -> bool {
+        if let Some(to) = self.win.motion.heading().cloned() {
+            self.win.camera = to;
+        }
+        let cage = self.freeform.as_ref().unwrap().sculpt.cage();
+        let mut on = cage.points.iter().map(|p| self.to_screen(self.freeform_world(*p)));
+        on.all(|at| at.is_some_and(|at| self.win.bounds.contains(&at)))
     }
 
     /// Where the point or part stands on the screen now.
@@ -104,7 +114,7 @@ fn only_what_the_editor_owns_is_written_to_the_step() {
         "creases": [[0, 1, 1.0]], "result": "surface", "symmetry": ["x"]});
     let mut stored: Freeform =
         serde_json::from_value(json!({"id": "ff1", "origin": [1, 2, 3], "points": [], "faces": []})).unwrap();
-    stored.set_cage(&Start::new(Form::Block).cage());
+    stored.set_cage(&Start::new(Form::Block).cage(&[]).unwrap().0);
     store(&mut f, &stored);
     assert_eq!((f["name"].as_str(), &f["origin"]), (Some("Grip"), &json!([1, 2, 3])));
     assert_eq!(f["points"].as_array().unwrap().len(), 26);
@@ -113,7 +123,7 @@ fn only_what_the_editor_owns_is_written_to_the_step() {
 
 #[test]
 fn a_box_takes_points_or_the_kind_that_is_asked_for() {
-    let mut s = Sculpt::new(Start::new(Form::Sheet).cage(), &[]).unwrap();
+    let mut s = Sculpt::new(Start::new(Form::Sheet).cage(&[]).unwrap().0, &[]).unwrap();
     let flat = |line: Vec<P3>| Some(line.into_iter().map(|p| Vec2::new(p[0] as f32, p[1] as f32)).collect());
     let (half, _) = drag_box(Vec2::new(-1.0, -100.0), Vec2::new(100.0, 100.0));
     assert_eq!(boxed(&s, &half, Mode::Window, flat).len(), 15);

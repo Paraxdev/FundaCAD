@@ -6,7 +6,8 @@ use gpui::*;
 use super::Shell;
 use crate::document::Target;
 use crate::freeform::command::Command;
-use crate::freeform::start::{Form, Start};
+use crate::freeform::drawn::From;
+use crate::freeform::start::Form;
 use crate::freeform::Filter;
 use crate::i18n::{self, tr};
 use crate::inspector::{Kind, NumRow, Row, Rule};
@@ -49,16 +50,21 @@ pub fn rows(v: &FreeformView) -> Vec<Row> {
     let mut out = Vec::new();
     if let Some(s) = &v.start {
         let (sizes, counts) = s.fields();
-        let size = Rule { positive: true, ..Rule::default() };
-        out.extend(
-            sizes.iter().enumerate().map(|(k, l)| row(&v.id, SIZES[k], i18n::t(l), Kind::Length, size, s.sizes[k])),
-        );
+        let (kind, size) = match s.form {
+            // A sketch rises to either side of its plane.
+            Form::Extrusion => (Kind::Length, Rule::default()),
+            Form::Revolution => {
+                (Kind::Angle, Rule { positive: true, at_least: Some(1.0), at_most: Some(360.0), ..Rule::default() })
+            }
+            _ => (Kind::Length, Rule { positive: true, ..Rule::default() }),
+        };
+        out.extend(sizes.iter().enumerate().map(|(k, l)| row(&v.id, SIZES[k], i18n::t(l), kind, size, s.sizes[k])));
         out.extend(counts.iter().enumerate().map(|(k, l)| {
             let label = if AXES.contains(l) { tr!("freeform.facesAlong", axis = *l) } else { i18n::t(l) };
             let rule = Rule {
                 integer: true,
                 at_least: Some(s.least(k) as f64),
-                at_most: Some(Start::MOST as f64),
+                at_most: Some(s.most(k) as f64),
                 ..Rule::default()
             };
             row(&v.id, COUNTS[k], label, Kind::Count, rule, s.counts[k] as f64)
@@ -160,7 +166,32 @@ fn form_name(f: Form) -> String {
         Form::Rod => "freeform.form.rod",
         Form::Ring => "freeform.form.ring",
         Form::Sheet => "freeform.form.sheet",
+        Form::Extrusion => "freeform.form.extrusion",
+        Form::Revolution => "freeform.form.revolution",
+        Form::Pipe => "freeform.form.pipe",
     })
+}
+
+/// What the shape is made from: the sketch, which of its areas or lines and the axis it turns about.
+fn sources(v: &FreeformView) -> Vec<(&'static str, String, Vec<Choice>, usize)> {
+    let (Some(s), o) = (v.start.filter(|s| s.form.drawn()), &v.offer) else { return Vec::new() };
+    let sketches = o.sketches.iter().map(|(i, name)| Choice::new(i.to_string(), name.clone())).collect();
+    let mut out = vec![("freeform-sketch", i18n::t("tool.sketch"), sketches, s.from.sketch)];
+    if o.pieces > 1 {
+        let label = i18n::t(if s.form == Form::Pipe { "freeform.line" } else { "freeform.area" });
+        let all = (0..o.pieces).map(|i| Choice::new(i.to_string(), (i + 1).to_string())).collect();
+        out.push(("freeform-piece", label, all, s.from.piece));
+    }
+    if s.form == Form::Revolution {
+        let named = |(i, (kind, n)): (usize, &(&'static str, usize))| {
+            let lone = o.axes.iter().filter(|a| a.0 == *kind).count() < 2;
+            let name = tr!("sketch.mirror.axis", kind = *kind);
+            Choice::new(i.to_string(), if lone { name } else { format!("{name} {n}") })
+        };
+        let all = o.axes.iter().enumerate().map(named).collect();
+        out.push(("freeform-axis", i18n::t("field.axis"), all, s.from.axis));
+    }
+    out
 }
 
 /// "1 point", "2 edges, 1 face".
@@ -219,11 +250,27 @@ impl Shell {
         let start = v.start.map(|s| {
             let forms = Form::ALL.map(|f| Choice::new(f.id(), form_name(f))).to_vec();
             let pick = cx.listener(|this, id: &SharedString, _, cx| {
-                let start = Start::new(Form::from_id(id));
-                this.viewport.update(cx, |v, cx| v.freeform_start_as(start, cx));
+                let form = Form::from_id(id);
+                this.viewport.update(cx, |v, cx| v.freeform_start_form(form, cx));
             });
             let shape =
                 Select::new("freeform-shape", forms, s.form.id()).on_change(move |id, window, cx| pick(id, window, cx));
+            let sources: Vec<Div> = sources(&v)
+                .into_iter()
+                .map(|(id, label, all, at)| {
+                    let pick = cx.listener(move |this, to: &SharedString, _, cx| {
+                        let Ok(to) = to.parse() else { return };
+                        let from = match id {
+                            "freeform-sketch" => From { sketch: to, ..From::default() },
+                            "freeform-piece" => From { piece: to, axis: 0, ..s.from },
+                            _ => From { axis: to, ..s.from },
+                        };
+                        this.viewport.update(cx, |v, cx| v.freeform_start_from(from, cx));
+                    });
+                    let select = Select::new(id, all, at.to_string()).on_change(move |to, w, cx| pick(to, w, cx));
+                    pair(t, label, div().w(px(PICK)).flex_none().child(select))
+                })
+                .collect();
             let sizes = drawn(&SIZES, cx);
             let counts = drawn(&COUNTS, cx);
             div()
@@ -231,6 +278,7 @@ impl Shell {
                 .flex_col()
                 .gap(px(S_2))
                 .child(pair(t, i18n::t("freeform.shape"), div().w(px(PICK)).flex_none().child(shape)))
+                .children(sources)
                 .children(sizes)
                 .children(counts)
         });

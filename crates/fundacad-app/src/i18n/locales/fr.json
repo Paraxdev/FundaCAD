@@ -4815,6 +4815,12 @@
   "freeform.form.rod": "Barre",
   "freeform.form.ring": "Anneau",
   "freeform.form.sheet": "Feuille",
+  "freeform.form.extrusion": "Extrusion",
+  "freeform.form.revolution": "Révolution",
+  "freeform.form.pipe": "Tube",
+  "freeform.outline": "Points du contour",
+  "freeform.area": "Zone",
+  "freeform.line": "Ligne",
   "freeform.faces": "Faces par côté",
   "freeform.facesAlong": "Faces le long de {axis}",
   "freeform.around": "Faces autour",
@@ -4875,5 +4881,9 @@
   "freeform.refused.pinchedPoint": "Des parties du corps ne se toucheraient qu’en un point",
   "freeform.refused.size": "La valeur ne convient pas à cette forme",
   "freeform.refused.tooLarge": "Ce corps a trop de faces pour être modelé ici",
+  "freeform.refused.tooFew": "Avec si peu de points, le contour se croiserait ou couperait un trou, utilisez-en plus",
+  "freeform.refused.noArea": "Dessinez d'abord une forme fermée dans une esquisse, le corps en est tiré",
+  "freeform.refused.noLine": "Dessinez d'abord une ligne dans une esquisse, le tube la suit",
+  "freeform.refused.noAxis": "Tous les axes de cette esquisse traversent la zone. Dessinez à côté une ligne de construction comme axe de rotation",
   "freeform.refused.ring": "L'anneau doit avoir un trou, son diamètre doit dépasser le double de son épaisseur"
 }

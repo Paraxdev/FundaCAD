@@ -18,9 +18,11 @@ use super::gizmo::{to_segment, Handle};
 use super::scene::Body;
 use super::Viewport;
 use crate::freeform::command::Command;
+use crate::freeform::drawn::{self, Drawn, From, Offer};
 use crate::freeform::start::{Form, Start};
 use crate::freeform::{edge, Filter, Part, Pose, Sculpt};
 use crate::i18n::{self, tr};
+use crate::selection::Pick;
 use crate::tools;
 
 /// The step a new body was added as, for the shell to select in History.
@@ -53,6 +55,9 @@ pub(super) struct FreeformEdit {
     before: Doc,
     /// The shape a new body still is, until anything else is done to it.
     start: Option<Start>,
+    /// The sketches it can start from, read once one is asked for.
+    drawn: Option<Vec<Drawn>>,
+    offer: Offer,
     /// `Viewport::win.changes` as last read.
     changes: u64,
     writing: bool,
@@ -106,6 +111,7 @@ impl FreeformEdit {
 pub struct FreeformView {
     pub id: String,
     pub start: Option<Start>,
+    pub offer: Offer,
     pub filter: Filter,
     pub on_cage: bool,
     pub points: usize,
@@ -183,10 +189,11 @@ fn store(f: &mut Value, stored: &Freeform) {
     }
 }
 
-fn seed(start: &Start) -> Value {
+fn seed(start: &Start, cage: &Cage, center: P3) -> Value {
     let mut f = json!({"type": "freeform", "origin": [0, 0, 0], "points": [], "faces": []});
     if let Ok(mut stored) = serde_json::from_value::<Freeform>(json!({"id": "", "points": [], "faces": []})) {
-        stored.set_cage(&start.cage());
+        stored.set_cage(cage);
+        stored.set_center(center);
         stored.result = start.open().then(|| "surface".to_string());
         store(&mut f, &stored);
     }
@@ -208,10 +215,26 @@ impl Viewport {
     }
 
     pub fn start_freeform(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        self.freeform_clear(cx)?;
         let doc = self.doc().ok_or_else(|| i18n::t("files.openDocumentFirst"))?.clone();
-        let start = Start::new(Form::default());
-        let (id, made) = tools::stamped(&doc, tools::Start { feature: seed(&start), need: Vec::new() });
+        let (picked, drawn) = self.freeform_picked(&doc).unzip();
+        self.freeform_clear(cx)?;
+        let sketches = drawn.as_deref().unwrap_or_default();
+        let refused = picked.and_then(Result::err);
+        let made = picked.and_then(Result::ok).map(|s| (s, s.cage(sketches)));
+        let (refused, made) = match made {
+            Some((_, Err(why))) => (Some(why), None),
+            Some((s, Ok(made))) => (None, Some((s, made))),
+            None => (refused, None),
+        };
+        let (start, (cage, center)) = match made {
+            Some(made) => made,
+            None => {
+                let start = Start::new(Form::default());
+                (start, start.cage(&[]).map_err(i18n::t)?)
+            }
+        };
+        let offer = drawn::offer(&start, sketches);
+        let (id, made) = tools::stamped(&doc, tools::Start { feature: seed(&start, &cage, center), need: Vec::new() });
         let mut shown = doc.clone();
         tools::insert(&mut shown, made.feature.clone())?;
         let label = tr!("step.label.add", step = crate::timeline::labels::name_of(&shown, &id));
@@ -222,10 +245,38 @@ impl Viewport {
             self.undo.release();
             return Err(e);
         }
+        if let Some(e) = self.freeform.as_mut() {
+            (e.drawn, e.offer) = (drawn, offer);
+        }
+        if start.form.drawn() {
+            self.freeform_bring_in(cx);
+        }
+        if let Some(why) = refused {
+            self.say(i18n::t(why), cx);
+        }
         self.show_built();
         cx.emit(FreeformMade(id));
         cx.notify();
         Ok(())
+    }
+
+    /// What a new body starts as when an area or a sketch is selected, with every sketch of the document.
+    fn freeform_picked(&self, doc: &Doc) -> Option<(Result<Start, &'static str>, Vec<Drawn>)> {
+        let picks = &self.picking.selection.picks;
+        picks.iter().find(|p| matches!(p, Pick::Area { .. } | Pick::Sketch { .. }))?;
+        let all = drawn::all(doc);
+        let from = picks.iter().find_map(|p| {
+            let (id, point) = match p {
+                Pick::Area { sketch, point } => (sketch, Some(*point)),
+                Pick::Sketch { feature } => (feature, None),
+                _ => return None,
+            };
+            let sketch = all.iter().position(|d| &d.id == id)?;
+            let piece = point.and_then(|p| all[sketch].areas.iter().position(|a| a.holds(id, p)));
+            Some(From { sketch, piece: piece.unwrap_or(0), axis: 0 })
+        })?;
+        let form = if all[from.sketch].areas.is_empty() { Form::Pipe } else { Form::Extrusion };
+        Some((drawn::start(form, Some(from), &all), all))
     }
 
     /// Opens the step `id` for shaping, false when it is no freeform body.
@@ -284,6 +335,8 @@ impl Viewport {
             carry: DVec3::ZERO,
             before,
             start,
+            drawn: None,
+            offer: Offer::default(),
             changes: self.win.changes,
             writing: false,
             foreign: false,
@@ -379,6 +432,7 @@ impl Viewport {
         Some(FreeformView {
             id: e.id.clone(),
             start: e.start,
+            offer: e.offer.clone(),
             filter: s.filter,
             on_cage: s.on_cage,
             points: s.picked_points().len(),
@@ -426,6 +480,9 @@ impl Viewport {
         let Some(e) = self.freeform.as_mut() else { return Ok(()) };
         let Some(mut stored) = self.session.as_ref().and_then(|s| read(&s.doc, &e.id)) else { return Ok(()) };
         stored.set_cage(cage);
+        if starting {
+            stored.set_center(e.origin.to_array());
+        }
         let cage = stored.cage();
         let (was, is) = (e.sculpt.cage().is_closed(), cage.is_closed());
         if was != is {
@@ -502,14 +559,67 @@ impl Viewport {
         cx.notify();
     }
 
+    /// Starts over as another shape, one from a sketch keeps to the sketch and the area it was on.
+    pub fn freeform_start_form(&mut self, form: Form, cx: &mut Context<Self>) {
+        let Some(was) = self.freeform.as_ref().and_then(|e| e.start) else { return };
+        if !form.drawn() {
+            return self.freeform_start_as(Start::new(form), cx);
+        }
+        let sketches = self.doc().map(drawn::all).unwrap_or_default();
+        let wish = was.form.drawn().then_some(From { axis: 0, ..was.from });
+        match drawn::start(form, wish, &sketches) {
+            Ok(start) => {
+                if let Some(e) = self.freeform.as_mut() {
+                    e.drawn = Some(sketches);
+                }
+                self.freeform_start_as(start, cx);
+                self.freeform_bring_in(cx);
+            }
+            Err(why) => self.freeform_try(Err(i18n::t(why)), cx),
+        }
+    }
+
+    /// Frames the body when a part of it is out of the view.
+    fn freeform_bring_in(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = &self.freeform else { return };
+        let all: Vec<_> = e.sculpt.cage().points.iter().map(|p| self.freeform_world(*p)).collect();
+        let on_screen = self.projector();
+        if all.iter().all(|p| on_screen(*p).is_some_and(|at| self.win.bounds.contains(&at))) {
+            return;
+        }
+        let none = (glam::Vec3::MAX, glam::Vec3::MIN);
+        let around = all.iter().fold(none, |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let to = self.framing(self.win.camera.clone(), around);
+        self.fly_to(to, cx);
+    }
+
+    /// The same shape from another sketch, area or axis.
+    pub fn freeform_start_from(&mut self, mut from: From, cx: &mut Context<Self>) {
+        let Some((start, e)) = self.freeform.as_ref().and_then(|e| Some((e.start?, e))) else { return };
+        if from.sketch != start.from.sketch {
+            let sketch = e.drawn.as_deref().and_then(|d| d.get(from.sketch));
+            from.piece = sketch.map_or(0, |d| drawn::piece(start.form, d));
+        }
+        self.freeform_start_as(Start { from, counts: [0, start.counts[1], start.counts[2]], ..start }, cx);
+        self.freeform_bring_in(cx);
+    }
+
     pub fn freeform_start_as(&mut self, start: Start, cx: &mut Context<Self>) {
         let Some(e) = self.freeform.as_mut().filter(|e| e.start.is_some()) else { return };
-        let was = e.start.replace(start);
+        let sketches = e.drawn.as_deref().unwrap_or_default();
+        let start = if start.form.drawn() { drawn::with(start, start.from, sketches) } else { Ok(start) };
+        let made = start.and_then(|s| Ok((s, s.cage(sketches)?, drawn::offer(&s, sketches))));
+        let (start, (cage, center), offer) = match made {
+            Ok(m) => m,
+            Err(why) => return self.freeform_try(Err(i18n::t(why)), cx),
+        };
+        let was = (e.start.replace(start), e.origin, std::mem::replace(&mut e.offer, offer));
+        e.origin = DVec3::from(center);
         e.sculpt.picks.clear();
-        let done = self.freeform_write(&start.cage(), &[], None, START, cx);
+        let done = self.freeform_write(&cage, &[], None, START, cx);
         if done.is_err() {
             if let Some(e) = self.freeform.as_mut() {
-                e.start = was;
+                (e.start, e.origin, e.offer) = was;
             }
         }
         self.freeform_try(done, cx);
