@@ -1,11 +1,7 @@
-//! Thread local keys without Android's limit.
+//! Any number of thread local keys on one real key: Rust's std takes one of Android's 128 for every `thread_local!`
+//! and aborts at the next. `link.rs` has the linker send the pthread calls here.
 //!
-//! Rust's std has no native thread locals on Android: each `thread_local!` takes a pthread key at its first use, a
-//! process has 128 of them, and std aborts with "out of TLS keys" at the next one. The app and its crates hold far more
-//! `thread_local!`s than that. Here any number of keys share one real key, whose value is the thread's table. `link.rs`
-//! has the linker send the pthread calls here.
-//!
-//! Note: nothing here may use a `thread_local!`, or std types that might, since every one of them ends up in these calls.
+//! Note: nothing here may use a `thread_local!`, or std types that might, they all end up in these calls.
 
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
