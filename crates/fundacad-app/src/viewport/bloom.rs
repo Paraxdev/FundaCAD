@@ -117,7 +117,6 @@ fn texture(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::T
         .create_view(&Default::default())
 }
 
-const POSITION: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
 const MASK: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![3 => Float32];
 const SELECTED: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![4 => Float32x2];
 
@@ -143,7 +142,7 @@ impl BloomGpu {
             Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes })
         };
         let buffers = [
-            buffer(std::mem::size_of::<Vertex>() as u64, &POSITION[..]),
+            buffer(std::mem::size_of::<Vertex>() as u64, &Vertex::ATTRIBUTES[..]),
             buffer(4, &MASK[..]),
             buffer(8, &SELECTED[..]),
         ];

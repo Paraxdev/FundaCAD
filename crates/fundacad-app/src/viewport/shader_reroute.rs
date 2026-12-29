@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::shader_graph::{conversion, Graph, Node, Socket, REROUTE};
 
-pub const CARRIES: [&str; 5] = ["asValue", "asColor", "asVector", "asNormal", "asShader"];
+pub const CARRIES: [&str; 6] = ["asValue", "asColor", "asVector", "asNormal", "asHeight", "asShader"];
 
 /// What a reroute's `carries` stands for.
 pub fn carried(choice: &str) -> Socket {
@@ -19,6 +19,7 @@ pub fn carried(choice: &str) -> Socket {
         "asColor" => Socket::Color,
         "asVector" => Socket::Vector,
         "asNormal" => Socket::Normal,
+        "asHeight" => Socket::Height,
         "asShader" => Socket::Shader,
         _ => Socket::Float,
     }
@@ -29,6 +30,7 @@ fn carries(socket: Socket) -> &'static str {
         Socket::Color => "asColor",
         Socket::Vector => "asVector",
         Socket::Normal => "asNormal",
+        Socket::Height => "asHeight",
         Socket::Shader => "asShader",
         Socket::Float | Socket::Whole | Socket::Switch => "asValue",
     }

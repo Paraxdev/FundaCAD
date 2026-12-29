@@ -17,9 +17,24 @@ pub struct Mesh {
     pub colors: Option<Vec<[f32; 3]>>,
     /// The B-rep face of each triangle, empty when the mesh has none; the denoise stops at a change of face.
     pub faces: Vec<u32>,
+    pub relief: Option<Relief>,
+}
+
+/// What a material's Displacement moved a mesh from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Relief {
+    /// How far each vertex went along its normal, in mm.
+    pub lifts: Vec<f32>,
+    /// The body's own mesh, whose box and edges its patterns go by.
+    pub base: std::sync::Arc<Mesh>,
 }
 
 impl Mesh {
+    /// The mesh the body has without its relief.
+    pub fn base(&self) -> &Mesh {
+        self.relief.as_ref().map_or(self, |r| &r.base)
+    }
+
     pub fn tri_count(&self) -> usize {
         self.indices.len() / 3
     }

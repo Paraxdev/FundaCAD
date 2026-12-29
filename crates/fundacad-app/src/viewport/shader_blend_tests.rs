@@ -381,3 +381,88 @@ fn a_mask_drives_the_finer_lobes() {
         }
     }
 }
+
+/// The mm the displacement of `nodes`, wired to a Material node's `displacement` from `from`, gives at a pattern of
+/// `mask`, None when the surface stays.
+fn moved_by(nodes: Value, from: &str, mask: f32) -> Option<f32> {
+    let mut nodes = nodes.as_array().unwrap().clone();
+    nodes.push(json!({"id": "bsdf", "type": "principled", "in": {"displacement": from}}));
+    let m = made("m", nodes, "bsdf");
+    let f = finish_in(&m, std::slice::from_ref(&m)).unwrap();
+    let relief = f.graph.2.as_ref()?;
+    // A renderer that has no moved mesh yet shows the same height as a bump.
+    assert_eq!(run(&f.graph, mask)[&23], run(relief, mask)[&23]);
+    assert_eq!(run(relief, mask).len(), 1);
+    Some(run(relief, mask)[&23][0])
+}
+
+fn displaced(params: Value, wires: Value) -> Value {
+    json!([
+        {"id": "n", "type": "noise"},
+        {"id": "d", "type": "displacement", "params": params, "in": wires},
+    ])
+}
+
+#[test]
+fn a_displacement_moves_the_surface_by_its_height_about_the_middle() {
+    let wires = json!({"height": "n"});
+    let of = |params: Value, mask: f32| moved_by(displaced(params, wires.clone()), "d", mask).unwrap();
+    assert!(near(of(json!({"strength": 2.0}), 1.0), 1.0));
+    assert!(near(of(json!({"strength": 2.0}), 0.0), -1.0));
+    assert!(near(of(json!({"strength": 2.0, "middle": 0.0}), 1.0), 2.0));
+    assert!(near(of(json!({"strength": -3.0, "middle": 1.0}), 0.0), 3.0));
+    // A pattern as the amount.
+    let driven = displaced(json!({"height": 1.0, "middle": 0.0}), json!({"strength": "n"}));
+    assert!(near(moved_by(driven, "d", 0.25).unwrap(), 0.25));
+}
+
+#[test]
+fn a_height_the_same_everywhere_moves_by_it_and_none_leaves_the_mesh_alone() {
+    let flat = displaced(json!({"height": 1.0, "strength": 4.0}), json!({}));
+    assert!(near(moved_by(flat, "d", 0.0).unwrap(), 2.0));
+    assert_eq!(moved_by(displaced(json!({"strength": 0.0}), json!({"height": "n"})), "d", 1.0), None);
+    assert_eq!(moved_by(displaced(json!({}), json!({})), "d", 1.0), None);
+    let plain = made("m", vec![json!({"id": "bsdf", "type": "principled"})], "bsdf");
+    assert_eq!(finish_in(&plain, std::slice::from_ref(&plain)).unwrap().graph.2, None);
+}
+
+#[test]
+fn a_plain_value_wired_to_the_displacement_counts_as_a_millimeter_about_its_middle() {
+    let noise = || json!([{"id": "n", "type": "noise"}]);
+    assert!(near(moved_by(noise(), "n", 1.0).unwrap(), 0.5));
+    assert!(near(moved_by(noise(), "n", 0.5).unwrap(), 0.0));
+}
+
+#[test]
+fn a_mix_moves_as_its_sides_do_where_each_shows() {
+    let up = |id: &str, strength: f32| {
+        let mut nodes = displaced(json!({"strength": strength, "middle": 0.0, "height": 1.0}), json!({}));
+        let all = nodes.as_array_mut().unwrap();
+        all.push(json!({"id": "bsdf", "type": "principled", "in": {"displacement": "d"}}));
+        made(id, all.clone(), "bsdf")
+    };
+    let height = |lib: &[Value], a: &str, b: &str, mask: f32| {
+        let f = finish_in(&mix_of("m", a, b, json!({"t": "n"}), 0.5), lib).unwrap();
+        f.graph.2.as_ref().map(|p| run(p, mask)[&23][0])
+    };
+    let lib = [up("high", 3.0), up("low", -1.0), red()];
+    for (mask, want) in [(0.0, 3.0), (0.25, 2.0), (1.0, -1.0)] {
+        assert!(near(height(&lib, "high", "low", mask).unwrap(), want), "{mask}");
+    }
+    // A side without one stays where it is.
+    assert!(near(height(&lib, "high", "red", 1.0).unwrap(), 0.0));
+    assert!(near(height(&lib, "high", "red", 0.5).unwrap(), 1.5));
+    assert_eq!(height(&lib, "red", "red", 0.5), None);
+}
+
+#[test]
+fn a_reroute_and_a_library_material_keep_the_displacement() {
+    let mut nodes = displaced(json!({"strength": 2.0}), json!({"height": "n"}));
+    nodes.as_array_mut().unwrap().push(json!({"id": "r", "type": "reroute", "in": {"in": "d"}}));
+    assert!(near(moved_by(nodes.clone(), "r", 1.0).unwrap(), 1.0));
+    let all = nodes.as_array_mut().unwrap();
+    all.push(json!({"id": "bsdf", "type": "principled", "in": {"displacement": "r"}}));
+    let lib = [made("bumpy", all.clone(), "bsdf"), made("m", vec![library_node("l", "bumpy")], "l")];
+    let f = finish_in(&lib[1], &lib).unwrap();
+    assert!(near(run(f.graph.2.as_ref().unwrap(), 1.0)[&23][0], 1.0));
+}

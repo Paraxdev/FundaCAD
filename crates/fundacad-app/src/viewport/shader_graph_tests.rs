@@ -313,7 +313,11 @@ fn every_material_field_is_a_principled_input_with_the_fields_range() {
     let depth = principled_inputs().iter().find(|i| i.key == "tintDepth").unwrap();
     assert_eq!((depth.lo, depth.hi), material::TINT_DEPTH_RANGE);
     for i in principled_inputs() {
-        assert!(principled_store(i.key).is_some() || i.socket == Socket::Normal, "{} keeps no value", i.key);
+        assert!(
+            principled_store(i.key).is_some() || matches!(i.socket, Socket::Normal | Socket::Height),
+            "{} keeps no value",
+            i.key
+        );
     }
 }
 

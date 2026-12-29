@@ -63,12 +63,14 @@ pub fn other_uses(g: &Graph, to: &str, input: &str) -> usize {
     wires(g).iter().filter(|(from, t, i)| Some(from) == src && !(t == to && i == input)).count()
 }
 
-/// Whether the node plugged into `to`'s `input` bumps the surface somewhere. Such an input has no plain value.
+/// Whether the node plugged into `to`'s `input` bumps or moves the surface somewhere. Such an input has no plain value.
 pub fn bumps(g: &Graph, to: &str, input: &str) -> bool {
     let src = direct(g, to, input).map(|n| &n.id);
-    let normal =
-        |to: &str, input: &str| g.node(to).and_then(|n| n.input(input)).is_some_and(|i| i.socket == Socket::Normal);
-    wires(g).iter().any(|(from, to, input)| Some(from) == src && normal(to, input))
+    let shapes = |to: &str, input: &str| {
+        let i = g.node(to).and_then(|n| n.input(input));
+        i.is_some_and(|i| matches!(i.socket, Socket::Normal | Socket::Height))
+    };
+    wires(g).iter().any(|(from, to, input)| Some(from) == src && shapes(to, input))
 }
 
 /// Every link with the id of the node it comes from, whichever output it names.

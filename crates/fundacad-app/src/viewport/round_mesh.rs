@@ -569,7 +569,12 @@ impl Base {
             let n = self.faces[&id].plane.n;
             for p in done {
                 self.indices.push(self.vertices.len() as u32);
-                self.vertices.push(Vertex { position: p.as_vec3().into(), normal: n.as_vec3().into(), face: id });
+                self.vertices.push(Vertex {
+                    position: p.as_vec3().into(),
+                    normal: n.as_vec3().into(),
+                    face: id,
+                    lift: 0.0,
+                });
             }
             self.gaps.insert(id, gaps);
         }
@@ -1035,7 +1040,7 @@ impl Mesh {
     }
 
     fn point(&mut self, p: DVec3, n: DVec3, face: u32) -> u32 {
-        self.vertices.push(Vertex { position: p.as_vec3().into(), normal: n.as_vec3().into(), face });
+        self.vertices.push(Vertex { position: p.as_vec3().into(), normal: n.as_vec3().into(), face, lift: 0.0 });
         self.vertices.len() as u32 - 1
     }
 

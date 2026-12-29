@@ -275,7 +275,7 @@ fn a_carried_box_holds_every_carried_corner() {
 }
 
 fn vertex(face: u32) -> crate::viewport::scene::Vertex {
-    crate::viewport::scene::Vertex { position: [4.5, -1.25, 7.0], normal: [0.0, 0.6, 0.8], face }
+    crate::viewport::scene::Vertex { position: [4.5, -1.25, 7.0], normal: [0.0, 0.6, 0.8], face, lift: 0.0 }
 }
 
 #[test]
@@ -312,7 +312,8 @@ fn an_orthographic_view_shades_every_pixel_along_its_axis() {
     assert_eq!(super::view_axis(&cam, glam::Mat4::perspective_rh(0.8, 1.5, 1.0, 1000.0))[3], 0.0);
     // Aiming at the eye point instead turns the chords near an orthographic silhouette into back faces.
     let lit = crate::viewport::renderer::studio_source();
-    assert_eq!(lit.matches("u.eye.xyz").count(), 1, "only to_eye aims at the eye point");
+    assert_eq!(lit.matches("normalize(u.eye.xyz").count(), 1, "only to_eye aims at the eye point");
+    assert_eq!(lit.matches("u.eye.xyz").count(), 2, "graph_camera hands the eye point and the axis on");
 }
 
 #[test]

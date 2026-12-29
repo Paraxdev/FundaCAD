@@ -492,6 +492,30 @@ fn graph_foot(world: vec3<f32>) -> f32 {
   return max(length(dpdx(world)), length(dpdy(world)));
 }
 
+// How far a Displacement moved the point, which the graph reads where the surface was.
+var<private> g_lift: vec3<f32>;
+
+// Readies the graph for the point, first in each entry point. A moved surface can turn a side to the eye that its own
+// normal turns away, so there the normal leans until both agree.
+fn drawn(given: Varying) -> Varying {
+  g_foot = graph_foot(given.world);
+  g_lift = given.lift;
+  let g = cross(dpdx(given.world), dpdy(given.world));
+  if (body.fade.w < 0.5) {
+    return given;
+  }
+  var in = given;
+  let n = normalize(given.normal);
+  let v = to_eye(given.world);
+  let front = dot(n, g) * dot(g, v) >= 0.0;
+  let seen = dot(n, v);
+  let least = select(-0.02, 0.02, front);
+  if (select(seen > least, seen < least, front)) {
+    in.normal = normalize(n + v * (least - seen));
+  }
+  return in;
+}
+
 // Every body's graph program one after the other.
 @group(1) @binding(2) var<storage, read> graph_rows: array<vec4<f32>>;
 
@@ -515,7 +539,8 @@ struct GraphAt {
   back: mat3x3<f32>,
 }
 
-fn graph_at(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, edges: bool) -> GraphAt {
+fn graph_at(place: vec3<f32>, n: vec3<f32>, v: vec3<f32>, edges: bool) -> GraphAt {
+  let world = place - g_lift;
   var at = GraphAt(world, n, v, mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0));
   // None near, also while the body's edges are still read.
   g_outer_a.w = -1.0;
@@ -533,6 +558,29 @@ fn graph_at(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, edges: bool) -> GraphA
     }
   }
   return at;
+}
+
+// The view for coords.wgsl, in the space graph_at gives the surface in.
+fn graph_camera() -> GCam {
+  let m = transpose(u.view_proj);
+  let ortho = u.view_axis.w;
+  let size = 1.0 / vec2<f32>(length(m[0].xyz), length(m[1].xyz));
+  var cam = GCam(u.eye.xyz, ortho, m[0].xyz * size.x, m[1].xyz * size.y, -u.view_axis.xyz, size);
+  if (ortho < 0.5) {
+    cam.fwd = normalize(m[3].xyz);
+  }
+  if (body.wear.y + body.wear.z > 0.0) {
+    let a = body.place[0];
+    let b = body.place[1];
+    let c = body.place[2];
+    let turn = mat3x3<f32>(a.xyz, b.xyz, c.xyz);
+    let back = mat3x3<f32>(cross(b.xyz, c.xyz), cross(c.xyz, a.xyz), cross(a.xyz, b.xyz)) * (1.0 / dot(a.xyz, cross(b.xyz, c.xyz)));
+    cam.eye = back * (cam.eye - vec3<f32>(a.w, b.w, c.w));
+    cam.right = turn * cam.right;
+    cam.up = turn * cam.up;
+    cam.fwd = turn * cam.fwd;
+  }
+  return cam;
 }
 
 // The material as studio_light last drew it, with what its graph drives, for the glass passes round it.
@@ -771,9 +819,9 @@ fn under_floor(world: vec3<f32>) -> bool {
 
 // reflect.rs: the floor's mirror.
 @fragment
-fn fs_mirror(in: Varying) -> @location(0) vec4<f32> {
+fn fs_mirror(given: Varying) -> @location(0) vec4<f32> {
+  let in = drawn(given);
   let foot = print_foot(in.world);
-  g_foot = graph_foot(in.world);
   if (under_floor(in.world) || (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world))) {
     discard;
   }
@@ -781,9 +829,9 @@ fn fs_mirror(in: Varying) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
+fn fs_studio(given: Varying) -> @location(0) vec4<f32> {
+  let in = drawn(given);
   let foot = print_foot(in.world);
-  g_foot = graph_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -808,7 +856,8 @@ struct Capture {
 // room's own share in `room`, which probes.wgsl darkens by how much of the room the probe sees. w 1 for a front face
 // and 2 for the back of one, which marks a probe inside a body.
 @fragment
-fn fs_bounce_capture(in: Varying) -> Capture {
+fn fs_bounce_capture(given: Varying) -> Capture {
+  let in = drawn(given);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -818,7 +867,6 @@ fn fs_bounce_capture(in: Varying) -> Capture {
   let back = dot(in.normal, to_eye(in.world)) < 0.0;
   let gain = max(u.light.x, 1e-3);
   let foot = print_foot(in.world);
-  g_foot = graph_foot(in.world);
   let open = capture_cap(studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) / gain);
   let shut = min(capture_cap(studio_light(in, foot, 0.0, vec4<f32>(0.0), vec3<f32>(0.0)) / gain), open);
   return Capture(vec4<f32>(shut, select(1.0, 2.0, back)), vec4<f32>(open - shut, 1.0));
@@ -835,8 +883,8 @@ struct AoPrepass {
 override REFLECT_ROUGH: bool = true;
 
 @fragment
-fn fs_ao_prepass(in: Varying) -> AoPrepass {
-  g_foot = graph_foot(in.world);
+fn fs_ao_prepass(given: Varying) -> AoPrepass {
+  let in = drawn(given);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -866,7 +914,8 @@ fn glass_normal(in: Varying) -> vec3<f32> {
 }
 
 @fragment
-fn fs_studio_glass_tint(in: Varying) -> @location(0) vec4<f32> {
+fn fs_studio_glass_tint(given: Varying) -> @location(0) vec4<f32> {
+  let in = drawn(given);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -876,7 +925,6 @@ fn fs_studio_glass_tint(in: Varying) -> @location(0) vec4<f32> {
   let n = glass_normal(in);
   show_own();
   if (body.graph.x > 0.0) {
-    g_foot = graph_foot(in.world);
     let at = graph_at(in.world, n, to_eye(in.world), true);
     let go = graph_run(at.p, at.n, at.v);
     shown.paint = mix(shown.paint, go.base.rgb, go.base.w);
@@ -897,9 +945,9 @@ fn fs_studio_glass_tint(in: Varying) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
+fn fs_studio_glass_light(given: Varying) -> @location(0) vec4<f32> {
+  let in = drawn(given);
   let foot = print_foot(in.world);
-  g_foot = graph_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -945,7 +993,6 @@ fn unoct(e: vec2<f32>) -> vec3<f32> {
 // scene, blurred by roughness. Performance mode, open bodies and section cuts take it, the rest glass_walk.wgsl.
 fn bent_glass(in: Varying) -> vec4<f32> {
   let foot = print_foot(in.world);
-  g_foot = graph_foot(in.world);
   let clipping = dot(u.clip.xyz, u.clip.xyz) > 0.0;
   if (clipping && cut(in.world)) {
     discard;
@@ -1006,15 +1053,15 @@ fn bent_glass(in: Varying) -> vec4<f32> {
 
 @fragment
 fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
-  return bent_glass(in);
+  return bent_glass(drawn(in));
 }
 
 // The bloom's source (bloom.rs): the same light before the tone map, through UnrealBloomPass's high pass at the
 // threshold in catcher.z, masked to the glowing bodies.
 @fragment
-fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
+fn fs_studio_bright(given: Varying) -> @location(0) vec4<f32> {
+  let in = drawn(given);
   let foot = print_foot(in.world);
-  g_foot = graph_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }

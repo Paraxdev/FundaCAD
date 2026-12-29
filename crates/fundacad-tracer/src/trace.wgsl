@@ -321,7 +321,8 @@ fn tri_albedo(m: Mat, it: Inst, ib: u32, bary: vec2f) -> vec3f {
     + bary.y * vcol(it.base.x + idx[ib + 2u]);
   return m.base.rgb * paint;
 }
-struct Surf { p: vec3f, ng: vec3f, ns: vec3f, front: bool }
+// low: from the point to where it lay before a relief moved it.
+struct Surf { p: vec3f, ng: vec3f, ns: vec3f, front: bool, low: vec3f }
 // The hit's point and its geometric and shading normals, both turned to face against d.
 fn surf(h: Hit, o: vec3f, d: vec3f) -> Surf {
   let it = insts[h.inst];
@@ -330,9 +331,11 @@ fn surf(h: Hit, o: vec3f, d: vec3f) -> Surf {
   let w0 = 1.0 - h.bary.x - h.bary.y;
   let a = pos[i0].xyz;
   let gl = cross(pos[i1].xyz - a, pos[i2].xyz - a);
-  let sl = w0 * nrm[i0].xyz + h.bary.x * nrm[i1].xyz + h.bary.y * nrm[i2].xyz;
+  let nl = w0 * nrm[i0] + h.bary.x * nrm[i1] + h.bary.y * nrm[i2];
+  let sl = nl.xyz;
   var s: Surf;
   s.p = o + d * h.t;
+  s.low = select(vec3f(0.0), normalize(sl) * -nl.w, nl.w != 0.0);
   s.ng = normalize(gl.x * it.w2o0.xyz + gl.y * it.w2o1.xyz + gl.z * it.w2o2.xyz);
   var ns = sl.x * it.w2o0.xyz + sl.y * it.w2o1.xyz + sl.z * it.w2o2.xyz;
   s.ns = select(s.ng, normalize(ns), dot(ns, ns) > 1e-12);
@@ -840,6 +843,8 @@ fn w2o(it: Inst, p: vec3f) -> vec3f {
 }
 // The material whose graph program graph.wgsl reads, its rows packed twelve to a Mat after the materials.
 var<private> g_base: u32;
+// The body the graph runs on, for camera_foot.wgsl.
+var<private> g_it: Inst;
 fn graph_op(i: u32) -> vec4f {
   let k = g_base + i / 12u;
   switch i % 12u {
@@ -1274,7 +1279,8 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     graph_went(h.t);
     if (m.graph.y > 0.0) {
       g_base = bitcast<u32>(m.graph.x);
-      let q = w2o(it, p);
+      g_it = it;
+      let q = w2o(it, p) + sf.low;
       let qn = normalize(ns.x * it.o2w0.xyz + ns.y * it.o2w1.xyz + ns.z * it.o2w2.xyz);
       let qv = -normalize(vec3f(dot(it.w2o0.xyz, d), dot(it.w2o1.xyz, d), dot(it.w2o2.xyz, d)));
       if (G_EDGES && m.graph.z + m.graph.w > 0.0) { graph_wear(q, qn, u32(m.graph.y) - 1u, m.graph.zw); }

@@ -22,7 +22,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 ";
 
-fn color_of(nodes: Value, from: &str) -> Program {
+pub(in crate::viewport) fn color_of(nodes: Value, from: &str) -> Program {
     let mut all = nodes.as_array().unwrap().clone();
     all.push(json!({"id": "bsdf", "type": "principled", "in": {"baseColor": from}}));
     all.push(json!({"id": "out", "type": "output", "in": {"surface": "bsdf"}}));
@@ -32,19 +32,19 @@ fn color_of(nodes: Value, from: &str) -> Program {
     r.program
 }
 
-fn one(kind: &str, params: Value, output: &str) -> Program {
+pub(in crate::viewport) fn one(kind: &str, params: Value, output: &str) -> Program {
     color_of(json!([{"id": "k", "type": kind, "params": params}]), &format!("k{output}"))
 }
 
 /// Where a program is read: the point, the way the surface faces and how many mm the sample covers.
-type At = (Vec3, Vec3, f32);
+pub(in crate::viewport) type At = (Vec3, Vec3, f32);
 
-const LO: Vec3 = vec3(90.0, -7.0, 21.0);
-const HI: Vec3 = vec3(130.0, 25.0, 43.0);
+pub(in crate::viewport) const LO: Vec3 = vec3(90.0, -7.0, 21.0);
+pub(in crate::viewport) const HI: Vec3 = vec3(130.0, 25.0, 43.0);
 const NUMBER: f32 = 0.37;
 
 /// The colors of each program at each place, for a body off the origin. None without a GPU.
-fn colors(programs: &[Program], places: &[At]) -> Option<Vec<Vec<Vec3>>> {
+pub(in crate::viewport) fn colors(programs: &[Program], places: &[At]) -> Option<Vec<Vec<Vec3>>> {
     let mut data = vec![];
     for p in programs {
         for (at, n, foot) in places {

@@ -13,6 +13,7 @@ use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
 use super::ways::{self, Bad, Card, Failed, Verdict, Ways};
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
+use crate::viewport::relief::Raised;
 use crate::viewport::scene::Body;
 use fundacad_core::qos;
 use fundacad_tracer::{
@@ -77,8 +78,24 @@ impl Denoising {
     }
 }
 
+#[derive(Clone, Default)]
+pub struct Dressed {
+    pub body: Arc<Body>,
+    /// What its material's Displacement made of it, traced in its place.
+    pub raised: Option<Arc<Raised>>,
+    pub finish: Option<Finish>,
+    pub flags: Flags,
+    pub faces: feed::Faces,
+}
+
+impl Dressed {
+    fn traced(&self) -> &Body {
+        self.raised.as_ref().map_or(&self.body, |r| &r.body.source)
+    }
+}
+
 pub enum Cmd {
-    Bodies(Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>),
+    Bodies(Vec<Dressed>),
     Camera(Camera),
     Look(Look),
     Room(feed::Lighting),
@@ -299,7 +316,7 @@ fn self_check(t: &mut Tracer) -> Result<(), Bad> {
 }
 
 struct Wanted {
-    bodies: Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>,
+    bodies: Vec<Dressed>,
     camera: Option<Camera>,
     look: Option<Look>,
     room: feed::Lighting,
@@ -1064,20 +1081,20 @@ impl Loop {
     }
 }
 
-fn send_bodies(t: &mut Tracer, bodies: &[(Arc<Body>, Option<Finish>, Flags, feed::Faces)]) {
-    let own = bodies.iter().filter_map(|b| b.1.as_ref());
-    let programs = own.chain(bodies.iter().flat_map(|b| b.3.iter().map(|f| &f.1))).map(|f| f.graph.used());
+fn send_bodies(t: &mut Tracer, bodies: &[Dressed]) {
+    let own = bodies.iter().filter_map(|b| b.finish.as_ref());
+    let programs = own.chain(bodies.iter().flat_map(|b| b.faces.iter().map(|f| &f.1))).map(|f| f.graph.used());
     t.set_pictures(&crate::viewport::pictures::atlas(programs));
-    let missing =
-        t.set_bodies(bodies.iter().map(|(b, f, r, faces)| feed::body_desc(b, f.as_ref(), *r, faces)).collect());
+    let desc = |b: &Dressed| feed::body_desc(b.traced(), b.finish.as_ref(), b.flags, &b.faces);
+    let missing = t.set_bodies(bodies.iter().map(desc).collect());
     if missing.is_empty() {
         return;
     }
-    let by_key: HashMap<String, (&Arc<Body>, &feed::Faces)> =
-        bodies.iter().map(|(b, _, _, faces)| (feed::mesh_key(b, faces), (b, faces))).collect();
+    let by_key: HashMap<String, &Dressed> = bodies.iter().map(|b| (feed::mesh_key(b.traced(), &b.faces), b)).collect();
     for key in missing {
-        if let Some((b, faces)) = by_key.get(&key) {
-            t.add_mesh(&key, feed::mesh_of(b, faces));
+        if let Some(b) = by_key.get(&key) {
+            let relief = b.raised.as_ref().map(|r| r.relief());
+            t.add_mesh(&key, fundacad_tracer::Mesh { relief, ..feed::mesh_of(b.traced(), &b.faces) });
         }
     }
 }

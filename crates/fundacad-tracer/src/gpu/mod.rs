@@ -96,6 +96,9 @@ impl Default for Camera {
 #[serde(rename_all = "camelCase")]
 pub struct Ortho {
     pub half_height: f32,
+    /// How far behind the view's own eye the rays start, which a graph's depth is measured from.
+    #[serde(default)]
+    pub back: f32,
 }
 
 /// A thin lens: sharp at `focus_distance` along the view direction, rays from

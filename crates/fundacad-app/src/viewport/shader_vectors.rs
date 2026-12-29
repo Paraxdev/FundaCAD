@@ -55,16 +55,16 @@ fn turned_back(n: &Node) -> Quat {
 }
 
 /// The steps with an AT before each one drawn at another place than the step before it.
-pub(super) fn place_steps(steps: Vec<&Op>, turns: &HashMap<V, [f32; 3]>) -> Vec<Op> {
+pub(super) fn place_steps(steps: Vec<&Op>, laid: &HashMap<V, Laid>) -> Vec<Op> {
     let mut now = None;
     let mut out = Vec::with_capacity(steps.len());
     for op in steps {
         let mut op = op.clone();
         if placed(op.code) && op.at != now {
             now = op.at;
-            let [x, y, z] = now.and_then(|v| turns.get(&v)).copied().unwrap_or_default();
-            let k = [f32::from(u8::from(now.is_some())), x, y, z];
-            out.push(Op { code: AT, dst: None, a: now, b: None, t: None, at: None, w: 0.0, k });
+            let Laid { turn: [x, y, z], face } = now.and_then(|v| laid.get(&v)).copied().unwrap_or_default();
+            let k = [f32::from(u8::from(now.is_some()) + u8::from(face.is_some())), x, y, z];
+            out.push(Op { code: AT, dst: None, a: now, b: face, t: None, at: None, w: 0.0, k });
         }
         op.at = None;
         out.push(op);
@@ -89,8 +89,23 @@ impl<'a> Compiler<'a> {
         }
         let turn = self.turn_behind(n, "position", 0);
         let turn = if turn.w < 0.0 { -turn } else { turn };
-        self.turns.insert(v, turn.xyz().to_array());
+        let face = match self.projection_behind(n, "position", &mut HashSet::new()) {
+            Some(p) => Some(self.projected(p, true)?),
+            None => None,
+        };
+        self.laid.insert(v, Laid { turn: turn.xyz().to_array(), face });
         Some(Some(v))
+    }
+
+    /// The Projection node a pattern's place comes from, through the nodes that move it or take it apart on the way.
+    fn projection_behind(&self, n: &Node, key: &str, seen: &mut HashSet<&'a str>) -> Option<&'a Node> {
+        let src = self.source(n, key).filter(|s| seen.insert(&s.id))?;
+        let through = matches!(src.kind.as_str(), "mapping" | "vectormath" | "split" | "combine" | "math" | "switch");
+        if src.kind == "projection" {
+            return Some(src);
+        }
+        let mut inputs = src.inputs().into_iter().filter(|_| through);
+        inputs.find_map(|i| self.projection_behind(src, i.key, seen))
     }
 
     /// The turn the Mapping nodes behind `key` give a pattern's place, through what is added to it on the way.
@@ -163,8 +178,13 @@ impl<'a> Compiler<'a> {
     /// Output `key` of a node of this file, None for another kind.
     pub(super) fn vector_output(&mut self, n: &'a Node, key: &str) -> Option<V> {
         match n.kind.as_str() {
-            "position" => self.surface_point(key == "body"),
+            "position" if matches!(key, "world" | "body") => self.surface_point(key == "body"),
             "direction" if key == "view" => self.out(VIEW, None, None, [0.0; 4]),
+            "direction" if key == "reflection" => {
+                let (v, n) = (self.out(VIEW, None, None, [0.0; 4])?, self.out(FACING, None, None, [0.0; 4])?);
+                let away = self.vector(REFLECT, v, Some(n))?;
+                self.scaled(away, -1.0)
+            }
             "direction" => self.out(FACING, None, None, [0.0; 4]),
             "split" => {
                 let v = self.input(n, "vector")?;
@@ -271,10 +291,14 @@ impl<'a> Compiler<'a> {
             "vectormath" if n.choice("op") == "normalize" => 0.5,
             _ => 0.05,
         };
-        let half = self.konst([half; 4])?;
-        let middle = self.konst([0.5; 4])?;
+        let (half, middle) = (self.konst([half; 4])?, self.konst([0.5; 4])?);
         let v = self.math(MULTIPLY, v, half)?;
         self.math(ADD, v, middle)
+    }
+
+    pub(super) fn scaled(&mut self, v: V, by: f32) -> Option<V> {
+        let by = self.konst([by; 4])?;
+        self.math(MULTIPLY, v, by)
     }
 }
 

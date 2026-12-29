@@ -152,6 +152,7 @@ mod reach;
 pub mod refimages;
 mod reflect;
 mod refract;
+mod relief;
 mod renderer;
 mod resolve;
 #[cfg(test)]
@@ -390,6 +391,7 @@ pub(crate) struct ViewWindow {
     stream_token: u64,
     display: Display,
     trace: trace::Host,
+    reliefs: relief::Reliefs,
     /// The window's scale factor at the last paint, which sizes the traced picture.
     trace_scale: f32,
     /// The on screen keyboard was asked for, and a tap on a value just now asked for it.
@@ -420,6 +422,7 @@ impl ViewWindow {
             stream_token: 0,
             display,
             trace: trace::Host::new(MAIN_TEXTURE + 1),
+            reliefs: Default::default(),
             trace_scale: 1.0,
             keyboard: false,
             value_tap: false,
@@ -1355,7 +1358,13 @@ impl Viewport {
             Some(p) => (!p.lost).then(|| (p.mask_body, p.axis * (p.target_plane() - p.mesh_plane))),
             None => self.reach.as_ref().and_then(reach::Reach::stretch),
         };
+        let (finishes, faces) = (self.body_finishes(), self.face_finishes());
+        let mut reliefs = self.reliefs(&finishes, &faces);
+        if let Some((b, _)) = stretch {
+            reliefs.clear(b);
+        }
         Overlay {
+            reliefs,
             hover,
             stretch,
             moved: self.moved_bodies(),
@@ -1382,26 +1391,37 @@ impl Viewport {
             ref_images: self.ref_quads(accent),
             stress: self.stress_draw(),
             accent,
-            materials: self.body_finishes().iter().map(|f| material::gpu(f.as_ref())).collect(),
-            face_materials: self
-                .face_finishes()
+            materials: finishes.iter().map(|f| material::gpu(f.as_ref())).collect(),
+            face_materials: faces
                 .iter()
                 .map(|faces| faces.iter().map(|(face, f)| (*face, material::gpu(Some(f)))).collect())
                 .collect(),
             body_numbers: self.scene.bodies.iter().map(|b| fundacad_tracer::body_number(&b.source.id)).collect(),
-            graphs: self
-                .body_finishes()
-                .iter()
-                .map(|f| f.as_ref().map(|f| f.graph.clone()).unwrap_or_default())
-                .collect(),
-            face_graphs: self
-                .face_finishes()
-                .iter()
-                .map(|faces| faces.iter().map(|(_, f)| f.graph.clone()).collect())
-                .collect(),
+            graphs: finishes.iter().map(|f| f.as_ref().map(|f| f.graph.clone()).unwrap_or_default()).collect(),
+            face_graphs: faces.iter().map(|faces| faces.iter().map(|(_, f)| f.graph.clone()).collect()).collect(),
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lights: lights::lights(self.doc()).into_iter().filter(|l| l.visible).collect(),
         }
+    }
+
+    /// Whether the view draws what a material's Displacement moves.
+    fn shows_relief(&self) -> bool {
+        let d = &self.win.display;
+        d.view_mode == ViewMode::Pathtraced || look::Look::of(d).studio.is_some()
+    }
+
+    fn reliefs(&self, finishes: &[Option<material::Finish>], faces: &[Vec<(u32, material::Finish)>]) -> relief::Shown {
+        if !self.shows_relief() {
+            return Default::default();
+        }
+        self.win.reliefs.shown(&self.scene, finishes, faces)
+    }
+
+    /// True while a body is still being moved.
+    fn relief_update(&mut self) -> bool {
+        let on = self.shows_relief();
+        let (finishes, faces) = if on { (self.body_finishes(), self.face_finishes()) } else { Default::default() };
+        self.win.reliefs.step(&self.scene, on, &finishes, &faces)
     }
 
     /// Lowers the frame's look for the rendering mode; captures go through `overlay` alone and keep full quality.
@@ -1489,16 +1509,18 @@ impl Viewport {
         }
         self.hover_fade.set(self.hover_key(), reduce);
         let selecting = self.select_fade.step(self.picking.revision, reduce, now);
+        let raising = self.relief_update();
         let tracing = self.trace_update();
         let lowers = power::of(crate::prefs::render_mode::current()).lowers_moving();
         let still_moving = self.win.motion.moving() || self.nav.is_some();
         let returning = self.win.lowered.step(still_moving, lowers && !reduce, now);
-        self.hover_fade.step(now) | moving | selecting | self.stress.playing() | tracing | returning
+        self.hover_fade.step(now) | moving | selecting | self.stress.playing() | raising | tracing | returning
     }
 
     fn trace_update(&mut self) -> bool {
         let b = self.win.bounds;
         let scale = self.win.trace_scale;
+        let (materials, faces) = (self.body_finishes(), self.face_finishes());
         let view = trace::View {
             pathtraced: self.win.display.view_mode == ViewMode::Pathtraced,
             scene: &self.scene,
@@ -1523,8 +1545,9 @@ impl Viewport {
                 DevicePixels((b.size.height.as_f32() * scale).round() as i32),
             ),
             scale,
-            materials: self.body_finishes(),
-            faces: self.face_finishes(),
+            reliefs: self.reliefs(&materials, &faces),
+            materials,
+            faces,
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lamps: lights::lamps(self.doc()),
             limits: trace::limits::current(trace::limits::Side::View),

@@ -96,7 +96,7 @@ fn g_tiles_side(p: vec3f, n: vec3f, i: u32, weight: f32, k: vec4f, s: vec4f) -> 
   if (weight <= 0.0) {
     return vec3f(0.0);
   }
-  var at = vec2f(p.x, p.y / G_SQUARE.x);
+  var at = vec2f(p.x, p.y / g_tilt());
   if (!g_flat) {
     at = g_side(p, i, dot(n, g_unit(i)) < 0.0).at;
   }
@@ -248,7 +248,11 @@ fn g_fade(p: vec3f, k: vec4f) -> f32 {
   let long = max(abs(k.y), 1e-3);
   return clamp((d - k.z) / long, 0.0, 1.0);
 }
-fn g_pattern(op: u32, n: vec3f, k: vec4f, a: vec4f) -> vec4f {
+// Half the body's size and its own number, past the steps.
+fn g_body() -> vec4f {
+  return graph_op(1u + 2u * u32(graph_op(0u).x));
+}
+fn g_pattern(op: u32, p: vec3f, n: vec3f, c: vec3f, k: vec4f, a: vec4f) -> vec4f {
   let way = g_turned(n);
   switch op {
     case 60u: { return g_tiles(g_at, way, k, a); }
@@ -261,10 +265,16 @@ fn g_pattern(op: u32, n: vec3f, k: vec4f, a: vec4f) -> vec4f {
       let f = g_flakes(g_at, way, k);
       return select(f, vec4f(g_unturned(f.xyz), 1.0), k.w > 1.5);
     }
-    // The body's own number, after its size past the steps.
-    case 64u: { return vec4f(graph_op(1u + 2u * u32(graph_op(0u).x)).w); }
+    // The body's own number, its middle and its size.
+    case 64u: {
+      let own = g_body();
+      if (k.x < 0.5) { return vec4f(own.w); }
+      return vec4f(select(2.0 * own.xyz, c, k.x < 1.5), 1.0);
+    }
     case 65u: { return vec4f(g_grown(g_at, k)); }
     case 66u: { return vec4f(g_fade(a.xyz, k)); }
+    case 67u: { return g_from(p, c, g_body().xyz, u32(k.x)); }
+    case 68u: { return g_projected(p, n, c, g_body().xyz, k); }
     default: { return a; }
   }
 }

@@ -7,6 +7,8 @@ const G_MAX: u32 = 138u;
 // The tracer sets it off while no material wears, the edge code alone slows its kernel.
 const G_EDGES: bool = true;
 const G_TAU: f32 = 6.283185307;
+// The way the node previews' tilted square goes up, in y and z.
+const G_SQUARE: vec2f = vec2f(0.8253356, 0.5646425);
 
 // Each sink's value and how much of it replaces the material's own: base colour, roughness, metallic, and the bump's
 // height with its strength; and a normal map's normal with 1 in w.
@@ -418,8 +420,8 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 2u: { x = vec4f(g_fbm(q, k.y, k.z, k.w)); }
       case 3u: { x = vec4f(g_voronoi(q)); }
       case 4u: { x = vec4f(g_wave(q, k.y, k.z, k.w > 0.5)); }
-      case 5u: { x = vec4f(g_triplanar(q, n, k.y, false)); }
-      case 6u: { x = vec4f(g_triplanar(q, n, k.y, true)); }
+      case 5u: { x = vec4f(g_triplanar(q, g_turned(n), k.y, false)); }
+      case 6u: { x = vec4f(g_triplanar(q, g_turned(n), k.y, true)); }
       case 7u: { x = vec4f(pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), max(k.x, 0.01))); }
       case 8u: { x = mix(a, b, clamp(r[g_reg(k.x)].x, 0.0, 1.0)); }
       // A colour ramp's segment: toward stop k.rgb at k.w from the one at h.w, held past either end.

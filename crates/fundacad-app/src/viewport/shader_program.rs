@@ -10,6 +10,8 @@ mod tests;
 
 #[path = "shader_blend.rs"]
 pub mod blend;
+#[path = "shader_coords.rs"]
+pub mod coords;
 #[path = "shader_patterns.rs"]
 pub mod patterns;
 #[path = "shader_tools.rs"]
@@ -100,14 +102,15 @@ const OUT_PARAM: f32 = 25.0;
 /// A picture into the base color: its transparent parts keep the material's own.
 const SEE_THROUGH: f32 = 2.0;
 
-/// The header, then two rows per instruction, and what the program drives beyond the picture's color.
+/// The header, then two rows per instruction, what the program drives beyond the picture's color, and the program
+/// that gives how many mm the drawn surface moves out at a point, None where it stays.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Program(pub Arc<[[f32; 4]]>, pub Driven);
+pub struct Program(pub Arc<[[f32; 4]]>, pub Driven, pub Option<Arc<Program>>);
 
 impl Default for Program {
     fn default() -> Self {
         static EMPTY: std::sync::OnceLock<Arc<[[f32; 4]]>> = std::sync::OnceLock::new();
-        Program(EMPTY.get_or_init(|| Arc::new([[0.0; 4]])).clone(), Driven::default())
+        Program(EMPTY.get_or_init(|| Arc::new([[0.0; 4]])).clone(), Driven::default(), None)
     }
 }
 
@@ -167,8 +170,9 @@ pub fn take_pictures(program: &mut [[f32; 4]]) -> Vec<u32> {
     numbers
 }
 
-/// The settings of a Picture node as picture.wgsl unpacks them, `bends` for its normal map output.
-fn picture_settings(n: &Node, bends: bool) -> f32 {
+/// The settings of a Picture node as picture.wgsl unpacks them, `bends` for its normal map output. On a projection's
+/// face it is flat, whatever its own projection.
+fn picture_settings(n: &Node, bends: bool, on_face: bool) -> f32 {
     let at = |key: &str, options: &[&str]| options.iter().position(|o| *o == n.choice(key)).unwrap_or(0);
     let axis = [2, 0, 1][at("axis", &AXES)];
     // A decal uses the flat projection and a single copy. Bits 9 and 10 pick its facing side.
@@ -179,6 +183,7 @@ fn picture_settings(n: &Node, bends: bool) -> f32 {
     };
     let (projection, repeat) =
         if side == 0 { (at("projection", &PROJECTIONS), at("repeat", &REPEATS)) } else { (1, 2) };
+    let (projection, axis, side) = if on_face { (1, 2, 0) } else { (projection, axis, side) };
     let bits = projection
         | axis << 2
         | repeat << 4
@@ -215,7 +220,9 @@ pub fn report(g: &Graph) -> Report {
     let c = Compiler::new(g);
     let mut skipped = vec![];
     let sinks = c.sinks(&mut skipped);
-    c.report(sinks, skipped)
+    let mut r = c.report(sinks, skipped);
+    r.program.2 = Compiler::new(g).surface().and_then(|p| Compiler::new(g).relief(|c| c.moved(p)));
+    r
 }
 
 /// The program that ends at `node`'s output, written to the base colour sink, what its preview shows. None for a
@@ -228,6 +235,8 @@ pub fn preview(g: &Graph, node: &str) -> Option<Program> {
     let mut r = c.node(n)?;
     if gives == Socket::Vector {
         r = c.seen(n, r)?;
+    } else if n.kind == "camera" {
+        r = c.scaled(r, 0.05)?;
     }
     let k = [1.0, if n.kind == "picture" { SEE_THROUGH } else { 0.0 }, 0.0, 0.0];
     c.emit(Op { code: OUT_BASE, dst: None, a: Some(r), b: None, t: None, at: None, w: 0.0, k })?;
@@ -260,6 +269,15 @@ impl Op {
     }
 }
 
+/// How the patterns drawn at a place lie on the surface.
+#[derive(Clone, Copy, Default)]
+struct Laid {
+    /// A mapping's turn, the imaginary parts of a quaternion whose real one is not negative.
+    turn: [f32; 3],
+    /// How a projection's face lies there.
+    face: Option<V>,
+}
+
 struct Compiler<'a> {
     g: &'a Graph,
     ops: Vec<Op>,
@@ -271,9 +289,7 @@ struct Compiler<'a> {
     /// The values known already, which later steps fold into.
     known: HashMap<V, [f32; 4]>,
     visiting: HashSet<String>,
-    /// How a mapping turns the patterns drawn at a place, the imaginary parts of a quaternion whose real one is not
-    /// negative.
-    turns: HashMap<V, [f32; 3]>,
+    laid: HashMap<V, Laid>,
     /// Places count from the middle of the body, as behind a picture's Position.
     from_body: bool,
     /// The last sink failed for want of room.
@@ -306,6 +322,12 @@ fn param_default(kind: &str, key: &str) -> f32 {
         Some(Param::Float { default, .. }) => default,
         _ => 0.0,
     }
+}
+
+/// A float input's default in the `kind` node's spec.
+fn input_default(kind: &str, key: &str) -> f32 {
+    let spec = shader_graph::spec(kind).and_then(|s| s.inputs.iter().find(|i| i.key == key));
+    spec.map_or(0.0, |i| i.default)
 }
 
 fn colour(n: &Node, key: &str) -> [f32; 4] {
@@ -355,7 +377,9 @@ fn older_amount(o: &Node, key: &str) -> f32 {
 
 /// Whether the renderers draw what a link into the Material node's `key` input, or a mix's amount, carries.
 pub fn drawn(key: &str) -> bool {
-    key == "normal" || key == "t" || DRAWN.iter().any(|d| d.0 == key) || PARAMS.iter().any(|p| p.key == key)
+    matches!(key, "normal" | "displacement" | "t")
+        || DRAWN.iter().any(|d| d.0 == key)
+        || PARAMS.iter().any(|p| p.key == key)
 }
 
 /// The Material Output's older inputs: each with its amount, its op and the input of the material it goes over.
@@ -416,7 +440,7 @@ impl<'a> Compiler<'a> {
             ramps: HashMap::new(),
             known: HashMap::new(),
             visiting: HashSet::new(),
-            turns: HashMap::new(),
+            laid: HashMap::new(),
             from_body: false,
             full: false,
         }
@@ -557,7 +581,9 @@ impl<'a> Compiler<'a> {
         let at = self.place_of(n)?;
         let how = if n.choice("use") == "asColor" { Use::Color } else { Use::Data };
         let id = n.text("image").map_or(0, |hash| pictures::number(hash, how));
-        let a = self.konst([picture_settings(n, bends), param(n, "blend"), param(n, "strength"), 0.0])?;
+        let on_face = at.is_some_and(|v| self.laid.get(&v).is_some_and(|l| l.face.is_some()));
+        let settings = picture_settings(n, bends, on_face);
+        let a = self.konst([settings, param(n, "blend"), param(n, "strength"), 0.0])?;
         let k = [param(n, "width").max(0.01), param(n, "turn"), param(n, "offsetX"), param(n, "offsetY")];
         self.step(Op { code: PICTURE, dst: None, a: Some(a), b: None, t: None, at, w: id as f32, k })
     }
@@ -696,6 +722,16 @@ impl<'a> Compiler<'a> {
         let r = match from {
             Sink::Input(n, key) => self.input(n, key)?,
             Sink::Normal(p) => self.normal(p)?,
+            Sink::Moved(p) => {
+                let moved = self.moved(p)?;
+                match self.source(p, "normal").filter(|_| !self.bends(p)) {
+                    Some(src) => {
+                        let bump = self.height(p, src)?;
+                        self.plus(moved, bump)?
+                    }
+                    None => moved,
+                }
+            }
             Sink::Color(n, key) => {
                 let (output, _) = self.fed(n, key)?;
                 self.given(self.source(n, key)?, output)?
@@ -706,8 +742,18 @@ impl<'a> Compiler<'a> {
 
     fn sink_value(&mut self, op: f32, r: V, k: [f32; 4]) -> Option<()> {
         self.emit(Op { code: op, dst: None, a: Some(r), b: None, t: None, at: None, w: 0.0, k })?;
-        self.full |= vectors::place_steps(self.live(), &self.turns).len() > MAX_OPS;
+        self.full |= vectors::place_steps(self.live(), &self.laid).len() > MAX_OPS;
         (!self.full).then_some(())
+    }
+
+    /// The program of a height in mm alone, None when it is 0 everywhere or does not fit.
+    fn relief(mut self, height: impl FnOnce(&mut Self) -> Option<V>) -> Option<Arc<Program>> {
+        let v = height(&mut self)?;
+        if self.value(v).is_some_and(|v| v[0] == 0.0) {
+            return None;
+        }
+        self.sink_value(OUT_HEIGHT, v, [1.0, 1.0, 0.0, 0.0])?;
+        self.allocate().map(Arc::new)
     }
 
     /// The steps something reads, in order: folded values leave their parts behind.
@@ -717,6 +763,7 @@ impl<'a> Compiler<'a> {
         for op in self.ops.iter().rev() {
             if op.dst.is_none_or(|v| read.contains(&v)) {
                 read.extend(op.reads());
+                read.extend(op.at.and_then(|v| self.laid.get(&v)?.face));
                 out.push(op);
             }
         }
@@ -728,12 +775,21 @@ impl<'a> Compiler<'a> {
     /// input it stands for; the linked inputs no sink takes go to `skipped`.
     fn sinks(&self, skipped: &mut Vec<&'static str>) -> Vec<Wanted<'a>> {
         let mut out = vec![];
-        let Some(o) = self.g.node(&self.g.output).filter(|n| n.kind == OUTPUT) else { return out };
-        if let Some(p) = self.source(o, "surface").filter(|p| p.kind == PRINCIPLED) {
+        let Some(o) = self.output() else { return out };
+        if let Some(p) = self.surface() {
             out = self.material_sinks(p, skipped);
         }
         out.extend(self.older_sinks([Some(o); 3]));
         out
+    }
+
+    fn output(&self) -> Option<&'a Node> {
+        self.g.node(&self.g.output).filter(|n| n.kind == OUTPUT)
+    }
+
+    /// The Material node on the output.
+    fn surface(&self) -> Option<&'a Node> {
+        self.source(self.output()?, "surface").filter(|p| p.kind == PRINCIPLED)
     }
 
     fn older_sinks(&self, older: Older<'a>) -> Vec<Wanted<'a>> {
@@ -769,6 +825,9 @@ impl<'a> Compiler<'a> {
             Some(_) => skipped.push("normal"),
             None => {}
         }
+        if self.source(p, "displacement").is_some() {
+            out.push(("displacement", OUT_HEIGHT, Sink::Moved(p), [1.0, 1.0, 0.0, 0.0]));
+        }
         let inputs = p.spec().map(|s| s.inputs).unwrap_or_default();
         skipped.extend(inputs.iter().map(|i| i.key).filter(|k| !drawn(k) && self.source(p, k).is_some()));
         for s in PARAMS {
@@ -788,7 +847,7 @@ impl<'a> Compiler<'a> {
 
     /// The ops with registers given out, each freed after its last read; None when more are live at once than fit.
     fn allocate(&self) -> Option<Program> {
-        let ops = vectors::place_steps(self.live(), &self.turns);
+        let ops = vectors::place_steps(self.live(), &self.laid);
         if ops.len() > MAX_OPS {
             return None;
         }
@@ -838,7 +897,7 @@ impl<'a> Compiler<'a> {
         }
         ops.iter().any(|op| (OUT_BASE..=OUT_PARAM).contains(&op.code)).then(|| {
             let driven = shader_mean::driven(&p);
-            Program(p.into(), driven)
+            Program(p.into(), driven, None)
         })
     }
 }
@@ -848,6 +907,8 @@ enum Sink<'a> {
     Input(&'a Node, &'static str),
     /// What bends the Material node's surface, see [`Compiler::normal`].
     Normal(&'a Node),
+    /// How far its surface moves out with what bumps it, so it also shows where no moved mesh is drawn.
+    Moved(&'a Node),
     /// A color source as it is, into an input that reads a value as well.
     Color(&'a Node, &'static str),
 }

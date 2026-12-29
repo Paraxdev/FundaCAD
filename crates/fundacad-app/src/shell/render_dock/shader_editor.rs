@@ -1158,6 +1158,7 @@ pub fn socket_colour(t: &Theme, s: Socket) -> Rgb {
         Socket::Color => t.warn,
         Socket::Vector => t.axis_y,
         Socket::Normal => t.axis_z,
+        Socket::Height => t.text,
         Socket::Shader => t.accent,
     }
 }
@@ -1246,15 +1247,37 @@ fn socket_of(n: &Node, output: &str) -> Socket {
     n.outputs().iter().find(|o| o.0 == output).map_or(Socket::Float, |o| o.1)
 }
 
+/// The outputs named for what they give rather than for their kind.
+const NAMED_OUTPUTS: [&str; 19] = [
+    "alpha",
+    "random",
+    "joint",
+    "world",
+    "body",
+    "box",
+    "camera",
+    "window",
+    "facing",
+    "view",
+    "reflection",
+    "distance",
+    "depth",
+    "direction",
+    "center",
+    "size",
+    "x",
+    "y",
+    "z",
+];
+
 pub(super) fn output_label(key: &str, s: Socket) -> String {
     t_(match s {
-        _ if matches!(key, "alpha" | "random" | "joint" | "world" | "body" | "facing" | "view" | "x" | "y" | "z") => {
-            return t_(&format!("shader.out.{key}"));
-        }
+        _ if NAMED_OUTPUTS.contains(&key) => return t_(&format!("shader.out.{key}")),
         Socket::Vector if key != "normal" => "shader.out.vector",
         Socket::Float | Socket::Whole | Socket::Switch => "shader.out.fac",
         Socket::Color => "shader.out.color",
         Socket::Vector | Socket::Normal => "shader.out.normal",
+        Socket::Height => "shader.out.displacement",
         Socket::Shader => "shader.out.bsdf",
     })
 }

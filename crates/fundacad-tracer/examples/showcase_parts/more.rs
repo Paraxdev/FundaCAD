@@ -475,7 +475,7 @@ pub fn materials() -> Scene {
         target,
         up: [0.0, 0.0, 1.0],
         fov: 30.0,
-        ortho: Some(fundacad_tracer::Ortho { half_height: 158.0 }),
+        ortho: Some(fundacad_tracer::Ortho { half_height: 158.0, back: 0.0 }),
         lens: None,
     };
     let lamps = [

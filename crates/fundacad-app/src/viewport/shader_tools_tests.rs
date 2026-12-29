@@ -68,7 +68,12 @@ fn a_node_of_one_input_shows_no_second_and_the_curve_holds_rows_for_its_plot() {
     assert_eq!(rows.iter().filter(|r| matches!(r, layout::Row::Point)).count(), 1);
 }
 
-const NO_EDGES: &str = "fn graph_edge(i: u32) -> vec4f { return vec4f(0.0); }";
+/// No edges, and a camera 100 mm before the middle of shader_patterns_tests.rs' body, z up.
+const HOST: &str = "
+fn graph_edge(i: u32) -> vec4f { return vec4f(0.0); }
+fn graph_camera() -> GCam {
+  return GCam(vec3f(110.0, -91.0, 32.0), 0.0, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0), vec2f(0.5, 0.4));
+}";
 const STRIDE: usize = 32;
 const MAIN: &str = r#"
 @group(0) @binding(1) var<storage, read> program: array<vec4f>;
@@ -112,7 +117,7 @@ fn build(main: &str) -> Option<Built> {
     let (device, queue) = now(adapter.request_device(&Default::default())).ok()?;
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
-        source: wgpu::ShaderSource::Wgsl(format!("{}\n{NO_EDGES}\n{main}", fundacad_tracer::GRAPH_WGSL).into()),
+        source: wgpu::ShaderSource::Wgsl(format!("{}\n{HOST}\n{main}", fundacad_tracer::GRAPH_WGSL).into()),
     });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: None,

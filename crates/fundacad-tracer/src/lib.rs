@@ -11,6 +11,8 @@ pub mod denoise;
 pub mod env;
 pub mod funda;
 mod gpu;
+mod graph_gpu;
+pub mod graph_heights;
 pub mod graph_preview;
 pub mod lamps;
 pub mod lobes;
@@ -18,13 +20,15 @@ pub mod material;
 pub mod oidn;
 pub use gpu::pictures_entry;
 pub mod pictures;
+pub mod relief;
 pub mod scene;
 pub mod selfcheck;
 pub mod wear;
 pub mod wire;
 
 /// The material graph interpreter, which the viewport's studio shader shares.
-/// The host declares `graph_pictures`, a `texture_2d_array<f32>` of [`pictures::upload`].
+/// The host declares `graph_pictures`, a `texture_2d_array<f32>` of [`pictures::upload`], and `graph_camera()`, the view
+/// as coords.wgsl's `GCam`.
 pub const GRAPH_WGSL: &str = concat!(
     include_str!("graph.wgsl"),
     "\n",
@@ -33,6 +37,8 @@ pub const GRAPH_WGSL: &str = concat!(
     include_str!("tools.wgsl"),
     "\n",
     include_str!("patterns.wgsl"),
+    "\n",
+    include_str!("coords.wgsl"),
     "\n",
     include_str!("picture.wgsl")
 );

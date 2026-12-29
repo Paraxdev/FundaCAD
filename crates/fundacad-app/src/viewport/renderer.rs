@@ -357,6 +357,8 @@ fn pack_body_uniform(bytes: &mut [u8], stride: usize, index: usize, uniform: &Bo
 /// What one frame shows beyond the scene.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Overlay {
+    /// What is drawn in place of the scene's bodies.
+    pub reliefs: super::relief::Shown,
     /// The hovered face and the one it left, by body, face, whether it can be pushed and how strongly it shows.
     pub hover: [Option<(usize, u32, bool, f32)>; 2],
     /// The body whose masked vertices move, and by how much.
@@ -540,6 +542,9 @@ struct Targets {
 
 struct GpuBody {
     source: Arc<Body>,
+    /// The engine's body and its box, `source` and `bounds` unless a Displacement moved it.
+    origin: Arc<Body>,
+    own: (Vec3, Vec3),
     vertices: wgpu::Buffer,
     mask: wgpu::Buffer,
     /// Per vertex, how selected it showed when the fade began and how selected it is now.
@@ -675,7 +680,7 @@ impl Pipelines {
             Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<Vertex>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32],
+                attributes: &Vertex::ATTRIBUTES,
             }),
             Some(wgpu::VertexBufferLayout {
                 array_stride: 4,
@@ -993,6 +998,8 @@ pub struct Renderer {
     pub(super) edge_rows: super::edge_rows::EdgeRows,
     bodies: Vec<GpuBody>,
     scene_revision: u64,
+    reliefs: super::relief::Shown,
+    relief_revision: u64,
     /// Uploaded bodies the scene no longer leads with while a budgeted upload is part way.
     spare: Vec<GpuBody>,
     /// The scene holds bodies the budget left for a later frame.
@@ -1122,6 +1129,8 @@ impl Renderer {
             edge_rows,
             bodies: Vec::new(),
             scene_revision: u64::MAX,
+            reliefs: Default::default(),
+            relief_revision: 0,
             spare: Vec::new(),
             behind: false,
             upload_tally: Default::default(),
@@ -1210,9 +1219,14 @@ impl Renderer {
 
     /// Uploads new bodies in scene order until `UPLOAD_BUDGET` is spent, the rest on later frames, so a large import
     /// never stalls one frame (a 7.1M triangle upload took 2.7 s in one frame).
-    fn sync(&mut self, scene: &Scene) {
-        if self.scene_revision == scene.revision && !self.behind {
+    fn sync(&mut self, scene: &Scene, reliefs: &super::relief::Shown) {
+        let raised = self.reliefs != *reliefs;
+        if self.scene_revision == scene.revision && !raised && !self.behind {
             return;
+        }
+        if raised {
+            self.reliefs = reliefs.clone();
+            self.relief_revision += 1;
         }
         let began = std::time::Instant::now();
         if self.scene_revision != scene.revision {
@@ -1226,7 +1240,8 @@ impl Renderer {
         let before: Vec<*const Body> = old.iter().flatten().map(|g| Arc::as_ptr(&g.source)).collect();
         let mut uploaded = 0;
         let mut whole = true;
-        for body in &scene.bodies {
+        for (i, own) in scene.bodies.iter().enumerate() {
+            let body = reliefs.drawn(i, own);
             let kept = old.iter_mut().find(|o| o.as_ref().is_some_and(|o| Arc::ptr_eq(&o.source, &body.source)));
             let gpu = match kept.and_then(Option::take) {
                 Some(gpu) => gpu,
@@ -1243,7 +1258,9 @@ impl Renderer {
                             gpu.edge_count
                         );
                     }
-                    gpu.bounds = body.extent().unwrap_or((Vec3::INFINITY, Vec3::NEG_INFINITY));
+                    let nowhere = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+                    gpu.bounds = body.extent().unwrap_or(nowhere);
+                    (gpu.origin, gpu.own) = (own.source.clone(), own.extent().unwrap_or(nowhere));
                     self.upload_tally.1 += 1;
                     self.upload_tally.2 += std::mem::size_of_val(&body.vertices[..])
                         + std::mem::size_of_val(&body.indices[..])
@@ -1359,6 +1376,8 @@ impl Renderer {
         let edges = if body.segments.is_empty() { &none[..] } else { &body.segments[..] };
         GpuBody {
             source: body.source.clone(),
+            origin: body.source.clone(),
+            own: (Vec3::INFINITY, Vec3::NEG_INFINITY),
             vertices: init("body vertices", bytemuck::cast_slice(&body.vertices), wgpu::BufferUsages::VERTEX),
             mask: zeroed("body mask", 4 * body.vertices.len().max(1) as u64),
             selected: zeroed("body selection", 8 * body.vertices.len().max(1) as u64),
@@ -1396,6 +1415,7 @@ impl Renderer {
         if !changed && !self.selected_stale {
             for i in std::mem::take(&mut self.fresh) {
                 let (Some(gpu), Some(body)) = (self.bodies.get_mut(i), scene.bodies.get(i)) else { continue };
+                let body = self.reliefs.drawn(i, body);
                 write_selected(&self.queue, &self.selection, i, gpu, body);
             }
             return;
@@ -1414,6 +1434,7 @@ impl Renderer {
         self.selected_stale = false;
         for (i, gpu) in self.bodies.iter_mut().enumerate() {
             let Some(body) = scene.bodies.get(i) else { continue };
+            let body = self.reliefs.drawn(i, body);
             write_selected(&self.queue, &self.selection, i, gpu, body);
         }
     }
@@ -1631,7 +1652,8 @@ impl Renderer {
         let overlay = plain.as_ref().unwrap_or(overlay);
         self.set_samples(overlay.aliased && !self.traced);
         self.ensure_targets(size);
-        self.sync(scene);
+        self.sync(scene, &overlay.reliefs);
+        let revision = scene.revision.wrapping_add(self.relief_revision << 40);
         self.set_selected(scene, selected, overlay.selection_revision);
         if let (Some((body, _)), Some(mask)) = (overlay.stretch, mask) {
             self.set_mask(body, mask, overlay.mask_revision);
@@ -1753,7 +1775,7 @@ impl Renderer {
             let atlas = super::pictures::atlas(programs.map(|p| p.used()));
             let repictured = studio.set_pictures(&self.device, &self.queue, &atlas);
             let emitters = if studio.area_lit() {
-                self.emitters = emitters_of(&self.bodies, overlay, scene.revision, std::mem::take(&mut self.emitters));
+                self.emitters = emitters_of(&self.bodies, overlay, revision, std::mem::take(&mut self.emitters));
                 let stretch = overlay.stretch.map(|(b, _)| b);
                 super::area_lights::placed(&self.emitters.1, stretch, overlay.moved.as_ref())
             } else {
@@ -1766,7 +1788,7 @@ impl Renderer {
                 emitters: &emitters,
             };
             studio_changed =
-                studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);
+                studio.prepare(&self.device, &self.queue, look, bounds, revision, &casters, threshold, &extras);
             studio_changed |= repictured;
             self.env_pending = studio.env_pending();
         }
@@ -1814,7 +1836,7 @@ impl Renderer {
         };
         let wearing: Vec<_> = (0..self.bodies.len())
             .filter(|_| studio)
-            .map(|i| (self.bodies[i].source.clone(), reaches(i)))
+            .map(|i| (self.bodies[i].origin.clone(), reaches(i)))
             .filter(|(_, r)| *r != [0.0; 2])
             .collect();
         if self.edge_rows.prepare(&self.device, &self.queue, &wearing, self.still) {
@@ -1827,6 +1849,7 @@ impl Renderer {
             self.body_uniform_bytes.resize(stride * slots.max(self.bodies.len()), 0);
             for (i, gpu) in self.bodies.iter().enumerate() {
                 let (mut hover, mut fade) = ([-1, 0, -1, 0], [0.0, 0.0, overlay.selection_fade, 0.0]);
+                fade[3] = f32::from(u8::from(!Arc::ptr_eq(&gpu.source, &gpu.origin)));
                 for (slot, h) in overlay.hover.iter().enumerate() {
                     if let Some((_, face, pushable, a)) = h.filter(|h| h.0 == i) {
                         let face = if face == WHOLE { -2 } else { face as i32 };
@@ -1865,20 +1888,21 @@ impl Renderer {
                 let glow = [lit.fill * dim, lit.rim * dim, solid(&material), gpu.thickness];
                 let [paint, finish, optics, scatter, absorb, film, sheen, gloss, dye, lobes] = material;
                 let offset = moved.extend(i as f32).into();
-                let edge_base = self.edge_rows.base(&gpu.source).filter(|_| studio);
-                let revision = self.edge_rows.revision;
+                let edge_base = self.edge_rows.base(&gpu.origin).filter(|_| studio);
+                let edge_revision = self.edge_rows.revision;
                 let wear = |p: &super::shader_program::Program, slot: usize| match edge_base
                     .map(|b| (b, fundacad_tracer::wear::reach(p.used())))
                 {
                     Some((b, [outer, inner])) if outer + inner > 0.0 => {
                         // The wear map keeps only the look, so a graph that drives more runs in the scene itself.
-                        let number = if p.drives() { 0.0 } else { super::wear_map::number(revision, slot) };
+                        let number = if p.drives() { 0.0 } else { super::wear_map::number(edge_revision, slot) };
                         [b as f32, outer, inner, number]
                     }
                     _ => [0.0; 4],
                 };
                 // A wearing body's graph is read in the body's own place, studio.wgsl's graph_at.
-                let picture_box = |w: [f32; 4]| stretched(if w[1] + w[2] > 0.0 { gpu.bounds } else { bounds }, moved);
+                let carried = carry.map_or(gpu.own, |m| placed(gpu.own, m));
+                let picture_box = |w: [f32; 4]| stretched(if w[1] + w[2] > 0.0 { gpu.own } else { carried }, moved);
                 let graph = overlay.graphs.get(i);
                 let worn_edges = graph.map_or([0.0; 4], |g| wear(g, i));
                 let number = overlay.body_numbers.get(i).copied().unwrap_or(0.0);
@@ -2044,7 +2068,7 @@ impl Renderer {
                 if super::reflect::enabled() {
                     extra.extend(rough_key(&self.body_uniform_bytes, self.body_stride as usize, &uniforms));
                 }
-                let key = super::ao::Key::new(view_proj, device_size, scene.revision, extra);
+                let key = super::ao::Key::new(view_proj, device_size, revision, extra);
                 let accum = &mut studio.ao_mut().expect("checked above").accum;
                 accum.spin = spin;
                 // A picture is one frame, so it blends every frame of the history at once.
@@ -2070,7 +2094,7 @@ impl Renderer {
             }
             let grid = super::bounce::Grid::around(lo, hi);
             let mut extra = scene_extra.clone();
-            extra.extend([scene.revision as u32, (scene.revision >> 32) as u32, self.bounce_epoch as u32]);
+            extra.extend([revision as u32, (revision >> 32) as u32, self.bounce_epoch as u32]);
             extra.extend([grid.lo, grid.step].iter().flat_map(|v| v.to_array()).map(f32::to_bits));
             let key = bounce_key(&self.body_uniform_bytes, self.body_stride as usize, &uniforms, &extra);
             let triangles: u64 = (self.bodies.iter().enumerate())

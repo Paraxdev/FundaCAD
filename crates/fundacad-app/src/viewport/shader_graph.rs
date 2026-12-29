@@ -22,6 +22,8 @@ pub const OUTPUT: &str = "output";
 pub const MIX_MATERIALS: &str = "mixmaterials";
 /// Another material of the library as a whole, `last` its look when it was deleted from there.
 pub const LIBRARY: &str = "librarymaterial";
+/// Moves the drawn surface, the model stays as it is.
+pub const DISPLACEMENT: &str = "displacement";
 /// A point a wire passes through, see shader_reroute.rs.
 pub const REROUTE: &str = "reroute";
 
@@ -35,6 +37,8 @@ pub enum Socket {
     Vector,
     /// How the surface is tilted, what a Bump gives and the Material node takes.
     Normal,
+    /// How far the surface moves out, what a Displacement gives and the Material node takes.
+    Height,
     Shader,
     /// On or off, which no output gives, so the row has no socket.
     Switch,
@@ -48,7 +52,8 @@ pub enum Convert {
     Gray,
     /// A colour read as its luminance.
     Luminance,
-    /// A value or a colour read as a height that bumps the surface, as a Bump node at its defaults would.
+    /// A value or a colour read as a height that bumps or moves the surface, as a Bump or a Displacement node at its
+    /// defaults would.
     Height,
     /// A value read as a vector with that number along each axis.
     Fill,
@@ -67,7 +72,7 @@ pub fn conversion(from: Socket, to: Socket) -> Option<Convert> {
         (a, b) if a == b => Convert::Same,
         (Float | Whole, Color) => Convert::Gray,
         (Color, Float | Whole) => Convert::Luminance,
-        (Float | Whole | Color, Normal) => Convert::Height,
+        (Float | Whole | Color, Normal | Height) => Convert::Height,
         (Float | Whole, Vector) => Convert::Fill,
         (Vector, Float | Whole) => Convert::Length,
         (Color, Vector) | (Vector, Color | Normal) | (Whole, Float) => Convert::AsIs,
@@ -220,6 +225,8 @@ const WAVE: &[(&str, Param)] = &[
 ];
 pub const PICTURE_USES: [&str; 3] = ["asColor", "asData", "asNormal"];
 pub const PROJECTIONS: [&str; 6] = ["box", "flat", "cylinder", "sphere", "decalPlus", "decalMinus"];
+/// The Projection node's, "fromView" laid on as a projector at the camera would.
+pub const PLACE_PROJECTIONS: [&str; 5] = ["box", "flat", "cylinder", "sphere", "fromView"];
 /// The way a flat picture is thrown, or the line a cylinder and a sphere turn around.
 pub const AXES: [&str; 3] = ["alongZ", "alongX", "alongY"];
 pub const REPEATS: [&str; 3] = ["tile", "mirror", "once"];
@@ -245,7 +252,7 @@ pub const SWITCH_KINDS: [&str; 3] = ["asValue", "asColor", "asVector"];
 pub const SWITCH_INPUTS: [&str; 6] = ["i1", "i2", "i3", "i4", "i5", "i6"];
 /// The color of a color input of any node but the Material before one is set.
 pub const UNPLUGGED: u32 = 0x808080;
-const fn along(key: &'static str) -> (&'static str, Param) {
+pub(super) const fn along(key: &'static str) -> (&'static str, Param) {
     (key, Param::Float { lo: -250.0, hi: 250.0, default: 0.0 })
 }
 /// The three numbers of each vector input of the Switch.
@@ -286,7 +293,7 @@ const MAPPING: &[(&str, Param)] = &[
 ];
 const STOPS: &str = "0:#000000;1:#ffffff";
 
-const SPECS: [Spec; 35] = [
+const SPECS: [Spec; 36] = [
     Spec {
         kind: PRINCIPLED,
         group: "surface",
@@ -490,14 +497,20 @@ const SPECS: [Spec; 35] = [
     Spec {
         kind: "position",
         group: "vectors",
-        outputs: &[("world", Socket::Vector), ("body", Socket::Vector)],
+        outputs: &[
+            ("world", Socket::Vector),
+            ("body", Socket::Vector),
+            ("box", Socket::Vector),
+            ("camera", Socket::Vector),
+            ("window", Socket::Vector),
+        ],
         inputs: &[],
         params: &[],
     },
     Spec {
         kind: "direction",
         group: "vectors",
-        outputs: &[("facing", Socket::Vector), ("view", Socket::Vector)],
+        outputs: &[("facing", Socket::Vector), ("view", Socket::Vector), ("reflection", Socket::Vector)],
         inputs: &[],
         params: &[],
     },
@@ -565,6 +578,7 @@ const SPECS: [Spec; 35] = [
             ("color", Socket::Color),
             ("vector", Socket::Vector),
             ("normal", Socket::Normal),
+            ("height", Socket::Height),
             ("shader", Socket::Shader),
         ],
         inputs: &[float("in", 0.0, 1.0, 0.0)],
@@ -582,6 +596,13 @@ const SPECS: [Spec; 35] = [
             ("strength", Param::Float { lo: 0.0, hi: 1.0, default: 1.0 }),
             ("distance", Param::Float { lo: 0.0, hi: 10.0, default: 1.0 }),
         ],
+    },
+    Spec {
+        kind: DISPLACEMENT,
+        group: "surface",
+        outputs: &[("displacement", Socket::Height)],
+        inputs: &[float("height", 0.0, 1.0, 0.5), float("strength", -20.0, 20.0, 1.0), float("middle", 0.0, 1.0, 0.5)],
+        params: &[],
     },
     Spec {
         kind: MIX_MATERIALS,
@@ -635,6 +656,7 @@ pub const SECTIONS: &[Section] = {
                 float("roughness", 0.0, 1.0, ROUGHNESS),
                 float("diffuseRoughness", 0.0, 1.0, 0.0),
                 typed("normal", Socket::Normal),
+                typed("displacement", Socket::Height),
             ],
         },
         Section {
@@ -821,7 +843,7 @@ const LEGACY_OUTPUT: [Input; 3] =
 
 /// Every node, those of the built patterns after the others.
 pub fn specs() -> impl Iterator<Item = &'static Spec> {
-    SPECS.iter().chain(&super::shader_program::patterns::SPECS)
+    SPECS.iter().chain(&super::shader_program::coords::SPECS).chain(&super::shader_program::patterns::SPECS)
 }
 
 pub fn spec(kind: &str) -> Option<&'static Spec> {
@@ -977,6 +999,7 @@ impl Node {
             ("tiles", "height") => self.choice("shape") == "herringbone",
             ("fade", "axis") => self.choice("way") != "ball",
             ("picture", "repeat") => !matches!(self.choice("projection"), "decalPlus" | "decalMinus"),
+            ("projection", "axis") => !matches!(self.choice("projection"), "box" | "fromView"),
             ("picture", "axis") => self.choice("projection") != "box",
             ("picture", "blend") => matches!(self.choice("projection"), "box" | "cylinder"),
             ("picture", "strength") => self.choice("use") == "asNormal",

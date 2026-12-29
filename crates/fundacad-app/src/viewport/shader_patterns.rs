@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 #[path = "shader_patterns_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 use super::*;
 use crate::viewport::shader_graph::{Socket::Color, Socket::Float, Spec, FADE_WAYS, POSITION, TILE_SHAPES};
@@ -147,7 +147,13 @@ pub const SPECS: [Spec; 10] = [
             mm("uneven", 0.0, 1.0, 0.6),
         ],
     },
-    Spec { kind: "bodyrandom", group: "patterns", outputs: &[("value", Float)], inputs: &[], params: &[] },
+    Spec {
+        kind: "bodyrandom",
+        group: "vectors",
+        outputs: &[("random", Float), ("center", Socket::Vector), ("size", Socket::Vector)],
+        inputs: &[],
+        params: &[],
+    },
 ];
 
 impl<'a> Compiler<'a> {
@@ -233,8 +239,11 @@ impl<'a> Compiler<'a> {
                 let way = FADE_WAYS.iter().position(|w| *w == n.choice("way")).unwrap_or(0) as f32;
                 self.out(FADE, Some(p), None, [axis + 4.0 * way, param(n, "length"), param(n, "start"), 0.0])
             }
-            "bodyrandom" => self.out(BODY, None, None, [0.0; 4]),
-            _ => None,
+            "bodyrandom" => {
+                let what = ["random", "center", "size"].iter().position(|k| *k == key).unwrap_or(0) as f32;
+                self.out(BODY, None, None, [what, 0.0, 0.0, 0.0])
+            }
+            _ => self.coords(n, key),
         }
     }
 

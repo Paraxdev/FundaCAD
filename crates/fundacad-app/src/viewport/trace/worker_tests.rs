@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use super::start::{Fail, Limits as StartLimits, Made, Step};
 use super::ways::Bad;
 use super::{
-    avail, cpu_failed, create, feed, not_warm, self_check, serve, Avail, Cmd, Denoising, Finish, Frame, Loop, Refusal,
-    Run, Shared, Tracer, CREATE_LIMIT, SLICE_GAP,
+    avail, cpu_failed, create, feed, not_warm, self_check, serve, Avail, Cmd, Denoising, Dressed, Finish, Frame, Loop,
+    Refusal, Run, Shared, Tracer, CREATE_LIMIT, SLICE_GAP,
 };
 use crate::viewport::trace::limits::{Limits, Side};
 use crate::viewport::trace::prefs::{Denoise, TracerPref};
@@ -146,7 +146,7 @@ fn a_kernel_being_built_uses_up_no_time() {
     let ready = |l: &Loop| l.shared.status.lock().unwrap().kernels[need];
     assert!(!ready(&l));
     l.take(Cmd::All(vec![
-        Cmd::Bodies(vec![(Arc::new(body), Some(frosted), Default::default(), vec![])]),
+        Cmd::Bodies(vec![Dressed { body: Arc::new(body), finish: Some(frosted), ..Default::default() }]),
         Cmd::Mark(2),
     ]));
     let started = Instant::now();

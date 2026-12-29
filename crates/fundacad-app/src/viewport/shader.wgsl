@@ -25,6 +25,7 @@ struct Uniforms {
 struct Body {
   offset: vec4<f32>,
   hover: vec4<i32>,
+  // w: 1 for a body its material's Displacement moved, relief.rs
   fade: vec4<f32>,
   cap: vec4<f32>,
   // x and y: whole body selected before and now, z: 1 when it receives no shadow, w: 1 for a holdout
@@ -67,6 +68,8 @@ struct Varying {
   @location(1) normal: vec3<f32>,
   @location(2) @interpolate(flat) face: u32,
   @location(3) selected: f32,
+  // how far a Displacement moved the surface here
+  @location(4) lift: vec3<f32>,
 }
 
 fn placed(p: vec3<f32>) -> vec3<f32> {
@@ -81,6 +84,7 @@ fn vs(
   @location(2) face: u32,
   @location(3) mask: f32,
   @location(4) selected: vec2<f32>,
+  @location(5) lift: f32,
 ) -> Varying {
   var out: Varying;
   let world = placed(position + body.offset.xyz * mask);
@@ -89,6 +93,7 @@ fn vs(
   out.normal = vec3<f32>(dot(body.place[0].xyz, normal), dot(body.place[1].xyz, normal), dot(body.place[2].xyz, normal));
   out.face = face;
   out.selected = mix(selected.x, selected.y, body.fade.z);
+  out.lift = out.normal * lift;
   return out;
 }
 

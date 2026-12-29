@@ -28,9 +28,11 @@ fn graph_mat(m: ptr<function, Mat>, albedo: vec3f) {
 fn graph_light(m: Mat, it: Inst, q: vec3f, n: vec3f, v: vec3f, ib: u32, bary: vec2f) -> vec3f {
   if (m.film.w < 0.5) { return m.emission.rgb; }
   g_base = bitcast<u32>(m.graph.x);
+  g_it = it;
   g_driven = 0u;
-  let p = w2o(it, q);
   let qn = normalize(n.x * it.o2w0.xyz + n.y * it.o2w1.xyz + n.z * it.o2w2.xyz);
+  let i = it.base.x + vec3u(idx[ib], idx[ib + 1u], idx[ib + 2u]);
+  let p = w2o(it, q) - qn * dot(vec3f(1.0 - bary.x - bary.y, bary), vec3f(nrm[i.x].w, nrm[i.y].w, nrm[i.z].w));
   let qv = normalize(vec3f(dot(it.w2o0.xyz, v), dot(it.w2o1.xyz, v), dot(it.w2o2.xyz, v)));
   if (G_EDGES && m.graph.z + m.graph.w > 0.0) { graph_wear(p, qn, u32(m.graph.y) - 1u, m.graph.zw); }
   let o = graph_run(p, qn, qv);

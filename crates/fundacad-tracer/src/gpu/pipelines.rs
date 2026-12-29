@@ -88,7 +88,7 @@ pub(super) fn trace_source(path: Path, cpu: bool, extras: Extras) -> String {
             Draws::Plain => edges(crate::GRAPH_PLAIN_WGSL.to_string(), extras.wear),
             Draws::Pictures => edges(format!("{}\n{FOOT}", crate::GRAPH_PICTURE_WGSL), extras.wear),
             Draws::Vectors => edges(format!("{}\n{FOOT}", crate::GRAPH_VECTOR_WGSL), extras.wear),
-            Draws::Patterns => edges(format!("{}\n{FOOT}", crate::GRAPH_WGSL), extras.wear),
+            Draws::Patterns => edges(format!("{}\n{FOOT}\n{CAMERA}", crate::GRAPH_WGSL), extras.wear),
         },
         crate::FILM_WGSL,
         crate::LOBES_WGSL
@@ -96,6 +96,7 @@ pub(super) fn trace_source(path: Path, cpu: bool, extras: Extras) -> String {
 }
 
 const FOOT: &str = include_str!("../picture_foot.wgsl");
+const CAMERA: &str = include_str!("../camera_foot.wgsl");
 
 fn edges(graph: String, on: bool) -> String {
     if on {

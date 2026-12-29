@@ -9,8 +9,6 @@ var<private> g_flat: bool = false;
 
 const G_REGS: u32 = 24u;
 
-const G_SQUARE: vec2f = vec2f(0.8253356, 0.5646425);
-
 struct GPic { base: vec2i, size: vec2i, tail: vec2i, layer: vec2i, levels: i32 }
 struct GFace { u: vec3f, v: vec3f, at: vec2f }
 
@@ -177,7 +175,7 @@ fn g_picture(p0: vec3f, n: vec3f, k: vec4f, id: i32, s: vec4f, center: vec3f, ha
     }
     var f: GFace;
     if (g_flat) {
-      f = GFace(vec3f(1.0, 0.0, 0.0), vec3f(0.0, G_SQUARE), vec2f(p.x, p.y / G_SQUARE.x));
+      f = GFace(vec3f(1.0, 0.0, 0.0), vec3f(0.0, G_SQUARE), vec2f(p.x, p.y / g_tilt()));
     } else if (way >= 2u && j == 0u) {
       f = g_round(p, axis, half, width, repeat, way == 3u);
     } else {

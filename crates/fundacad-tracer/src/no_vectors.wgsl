@@ -10,6 +10,9 @@ fn g_turned(a: vec3f) -> vec3f {
 fn g_unturned(a: vec3f) -> vec3f {
   return a;
 }
+fn g_tilt() -> f32 {
+  return G_SQUARE.x;
+}
 fn g_middle(c: vec3f) -> vec3f {
   return c;
 }

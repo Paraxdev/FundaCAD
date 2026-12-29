@@ -88,7 +88,7 @@ fn an_ortho_front_view_keeps_near_and_far_widths_equal() {
         eye: [0.0, -10.0, 0.0],
         target: [0.0; 3],
         up: [0.0, 0.0, 1.0],
-        ortho: Some(Ortho { half_height: 3.0 }),
+        ortho: Some(Ortho { half_height: 3.0, back: 0.0 }),
         ..Default::default()
     };
     for mut t in tracers() {
@@ -166,7 +166,7 @@ fn a_camera_payload_without_ortho_or_lens_still_parses() {
         r#"{"eye":[1,2,3],"target":[0,0,0],"up":[0,0,1],"fov":40,"ortho":{"halfHeight":2.5},"lens":{"focusDistance":120,"apertureRadius":1.5}}"#,
     )
     .unwrap();
-    assert_eq!(new.ortho, Some(Ortho { half_height: 2.5 }));
+    assert_eq!(new.ortho, Some(Ortho { half_height: 2.5, back: 0.0 }));
     assert_eq!(new.lens, Some(Lens { focus_distance: 120.0, aperture_radius: 1.5 }));
     let nulls: Camera =
         serde_json::from_str(r#"{"eye":[1,2,3],"target":[0,0,0],"up":[0,0,1],"fov":40,"ortho":null,"lens":null}"#)

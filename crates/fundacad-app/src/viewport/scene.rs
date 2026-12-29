@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::Vec3;
+use gpui_wgpu::wgpu;
 
 pub use fundacad_client::Body;
 
@@ -12,9 +13,14 @@ pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub face: u32,
+    /// How far a material's Displacement moved it along its normal, in mm.
+    pub lift: f32,
 }
 
 impl Vertex {
+    pub const ATTRIBUTES: [wgpu::VertexAttribute; 4] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32, 5 => Float32];
+
     pub fn position(&self) -> Vec3 {
         Vec3::from(self.position)
     }
@@ -22,6 +28,36 @@ impl Vertex {
     pub fn normal(&self) -> Vec3 {
         Vec3::from(self.normal)
     }
+}
+
+/// The body's triangles with no vertex shared between two faces.
+fn split(b: &Body, lifts: &[f32]) -> (Vec<Vertex>, Vec<u32>) {
+    let at = |v: u32| {
+        let i = v as usize * 3;
+        Vec3::new(b.positions[i], b.positions[i + 1], b.positions[i + 2])
+    };
+    let given = |v: u32| {
+        b.normals.as_ref().map(|n| {
+            let i = v as usize * 3;
+            Vec3::new(n[i], n[i + 1], n[i + 2])
+        })
+    };
+    let mut split: HashMap<(u32, u32), u32> = HashMap::new();
+    let mut vertices = Vec::with_capacity(b.positions.len() / 3);
+    let mut indices = Vec::with_capacity(b.indices.len());
+    for (t, tri) in b.indices.chunks_exact(3).enumerate() {
+        let face = b.face_ids.get(t).copied().unwrap_or(t as u32);
+        let flat = (at(tri[1]) - at(tri[0])).cross(at(tri[2]) - at(tri[0])).normalize_or_zero();
+        for &v in tri {
+            let index = *split.entry((v, face)).or_insert_with(|| {
+                let lift = lifts.get(v as usize).copied().unwrap_or(0.0);
+                vertices.push(Vertex { position: at(v).into(), normal: given(v).unwrap_or(flat).into(), face, lift });
+                vertices.len() as u32 - 1
+            });
+            indices.push(index);
+        }
+    }
+    (vertices, indices)
 }
 
 /// A body as the viewport draws and picks it: no vertex is shared between two faces, so each vertex knows its face.
@@ -47,35 +83,17 @@ pub struct SceneBody {
 
 impl SceneBody {
     pub fn new(source: Arc<Body>) -> Self {
-        let b = &*source;
-        let at = |v: u32| {
-            let i = v as usize * 3;
-            Vec3::new(b.positions[i], b.positions[i + 1], b.positions[i + 2])
-        };
-        let given = |v: u32| {
-            b.normals.as_ref().map(|n| {
-                let i = v as usize * 3;
-                Vec3::new(n[i], n[i + 1], n[i + 2])
-            })
-        };
-        let mut split: HashMap<(u32, u32), u32> = HashMap::new();
-        let mut vertices = Vec::with_capacity(b.positions.len() / 3);
-        let mut indices = Vec::with_capacity(b.indices.len());
-        for (t, tri) in b.indices.chunks_exact(3).enumerate() {
-            let face = b.face_ids.get(t).copied().unwrap_or(t as u32);
-            let flat = (at(tri[1]) - at(tri[0])).cross(at(tri[2]) - at(tri[0])).normalize_or_zero();
-            for &v in tri {
-                let index = *split.entry((v, face)).or_insert_with(|| {
-                    vertices.push(Vertex { position: at(v).into(), normal: given(v).unwrap_or(flat).into(), face });
-                    vertices.len() as u32 - 1
-                });
-                indices.push(index);
-            }
-        }
-        let segments = super::wire::segments(b);
-        let closed = closed(b);
-        let lines = super::edges::polylines(b);
+        let (vertices, indices) = split(&source, &[]);
+        let segments = super::wire::segments(&source);
+        let closed = closed(&source);
+        let lines = super::edges::polylines(&source);
         Self::made(source, vertices, indices, segments, lines, closed)
+    }
+
+    /// What a material's Displacement made of a body, `lifts` by the vertices of `source`. It has no edges.
+    pub(super) fn raised(source: Arc<Body>, lifts: &[f32], closed: bool) -> Self {
+        let (vertices, indices) = split(&source, lifts);
+        Self::made(source, vertices, indices, vec![], vec![], closed)
     }
 
     /// From parts that already match `source`.

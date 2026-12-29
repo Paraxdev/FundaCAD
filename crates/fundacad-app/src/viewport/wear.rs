@@ -149,7 +149,7 @@ impl Wear {
             op([EDGE, mask, chips, 0.0], [width * (1.0 + dirt), 1.0, 1.0, 0.5 * breakup]);
             op([OVER, 0.0, mask, 0.0], [r, g, b, dirt]);
         }
-        Program(rows.into(), p.1)
+        Program(rows.into(), p.1, p.2)
     }
 }
 

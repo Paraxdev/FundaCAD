@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::*;
 use crate::viewport::material::{self, Finish};
 use crate::viewport::material_library;
-use crate::viewport::shader_graph::{principled_value, LIBRARY, MIX_MATERIALS};
+use crate::viewport::shader_graph::{principled_value, DISPLACEMENT, LIBRARY, MIX_MATERIALS};
 
 /// The most steps a mix takes to its materials and the deepest one chain goes, and the most nodes with theirs in it.
 const MOST_STEPS: usize = 256;
@@ -346,14 +346,18 @@ impl Whole {
             let mut skipped = vec![];
             let mut sinks = c.material_sinks(m.node, &mut skipped);
             sinks.extend(c.older_sinks(m.older));
-            return (m.fields.clone(), c.report(sinks, skipped));
+            let mut r = c.report(sinks, skipped);
+            r.program.2 = Compiler::new(&self.graph).relief(|c| c.moved(m.node));
+            return (m.fields.clone(), r);
         }
-        c.mixed(tree)
+        let (f, mut r) = c.mixed(tree);
+        r.program.2 = Compiler::new(&self.graph).relief(|c| c.blend(tree, "displacement", &mut vec![])?);
+        (f, r)
     }
 }
 
 /// The blend's inputs with a field in the material, then the ones without.
-const KEYS: [&str; 18] = [
+const KEYS: [&str; 19] = [
     "baseColor",
     "roughness",
     "metallic",
@@ -371,6 +375,7 @@ const KEYS: [&str; 18] = [
     "anisotropyRotation",
     "diffuseRoughness",
     "height",
+    "displacement",
     "normal",
 ];
 
@@ -472,6 +477,12 @@ impl<'a> Compiler<'a> {
             match self.blend(tree, key, &mut skipped) {
                 Some(None) => {}
                 Some(Some(v)) => {
+                    let v = if key == "displacement" { self.over_bump(tree, v) } else { Some(v) };
+                    let Some(v) = v else {
+                        self.back_to(mark);
+                        too_big.push(name);
+                        continue;
+                    };
                     if self.value(v).is_some_and(|v| set_field(&mut f, key, v)) {
                         continue;
                     }
@@ -529,12 +540,13 @@ impl<'a> Compiler<'a> {
             "anisotropyRotation" => fed("anisotropy") || f.anisotropy > 0.0,
             "height" => self.older(m, key).is_some() || fed("normal") && !self.bends(p),
             "normal" => self.bends(p),
+            "displacement" => fed("displacement"),
             _ => true,
         }
     }
 
     /// Whether a normal map feeds the Material node, not a height.
-    fn bends(&self, p: &Node) -> bool {
+    pub(super) fn bends(&self, p: &Node) -> bool {
         self.source(p, "normal").is_some_and(|s| s.kind != "bump")
             && self.fed(p, "normal").is_some_and(|f| f.1 == Socket::Vector)
     }
@@ -543,7 +555,7 @@ impl<'a> Compiler<'a> {
     fn blend(&mut self, tree: &Tree<'a>, key: &'static str, skipped: &mut Vec<&'static str>) -> Option<Option<V>> {
         match key {
             "tint" if !self.any(tree, "tintDepth") => return Some(None),
-            "normal" | "height" if !self.any(tree, key) => return Some(None),
+            "normal" | "height" | "displacement" if !self.any(tree, key) => return Some(None),
             "subsurfaceRadius" => {
                 let reach = self.reach(tree);
                 return self.sides(tree, key, reach.max(1e-6), skipped);
@@ -585,9 +597,24 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    pub(super) fn plus(&mut self, a: V, b: V) -> Option<V> {
+        self.out(MATH, Some(a), Some(b), [0.0; 4])
+    }
+
+    /// `moved` with the bumps of the tree, as [`Sink::Moved`] has it for one material.
+    fn over_bump(&mut self, tree: &Tree<'a>, moved: V) -> Option<V> {
+        match self.blend(tree, "height", &mut vec![])? {
+            Some(bump) => self.plus(moved, bump),
+            None => Some(moved),
+        }
+    }
+
     fn times(&mut self, v: V, by: V) -> Option<V> {
         if self.value(by).is_some_and(|by| by == [1.0; 4]) {
             return Some(v);
+        }
+        if self.value(by).is_some_and(|by| by == [0.0; 4]) {
+            return Some(by);
         }
         self.out(MATH, Some(v), Some(by), [2.0, 0.0, 0.0, 0.0])
     }
@@ -616,7 +643,7 @@ impl<'a> Compiler<'a> {
         if !has {
             return Some(match key {
                 "tint" => Some(self.konst([1.0; 4])?),
-                "height" => Some(self.konst([0.0; 4])?),
+                "height" | "displacement" => Some(self.konst([0.0; 4])?),
                 "normal" => Some(self.out(FACING, None, None, [0.0; 4])?),
                 _ => None,
             });
@@ -628,7 +655,7 @@ impl<'a> Compiler<'a> {
                 let [r, g, b] = f.subsurface_radius;
                 [r, g, b, 1.0]
             }
-            "height" | "normal" => [0.0; 4],
+            "height" | "normal" | "displacement" => [0.0; 4],
             _ => [principled_value(key, f); 4],
         };
         // An older input goes over the material's own value, not over what its node drives, as the plain compile has it.
@@ -650,6 +677,7 @@ impl<'a> Compiler<'a> {
                 let v = match key {
                     "height" => self.height(p, src),
                     "normal" => self.normal(p),
+                    "displacement" => self.moved(p),
                     _ if glow => self.fed(p, key).and_then(|f| self.given(src, f.0)),
                     _ => self.input(p, key),
                 };
@@ -697,13 +725,26 @@ impl<'a> Compiler<'a> {
     }
 
     /// The height in mm about its middle, so two sides meet level where the mask runs from one to the other.
-    fn height(&mut self, p: &'a Node, src: &'a Node) -> Option<V> {
+    pub(super) fn height(&mut self, p: &'a Node, src: &'a Node) -> Option<V> {
         let (h, mm) = if src.kind == "bump" {
             (self.input(src, "height")?, param(src, "strength") * param(src, "distance"))
         } else {
             (self.input(p, "normal")?, param_default("bump", "strength") * param_default("bump", "distance"))
         };
         self.about_middle(h, mm)
+    }
+
+    /// How many mm the surface of the Material node `p` moves out.
+    pub(super) fn moved(&mut self, p: &'a Node) -> Option<V> {
+        let src = self.source(p, "displacement")?;
+        if src.kind != DISPLACEMENT {
+            let h = self.input(p, "displacement")?;
+            return self.about_middle(h, input_default(DISPLACEMENT, "strength"));
+        }
+        let (h, middle) = (self.input(src, "height")?, self.input(src, "middle")?);
+        let strength = self.input(src, "strength")?;
+        let h = self.out(MATH, Some(h), Some(middle), [1.0, 0.0, 0.0, 0.0])?;
+        self.times(h, strength)
     }
 
     fn about_middle(&mut self, h: V, mm: f32) -> Option<V> {
@@ -723,7 +764,7 @@ fn sink_of(key: &str) -> (f32, [f32; 4]) {
         return (OUT_PARAM, [slot as f32, s.range.0, s.range.1, s.times]);
     }
     match key {
-        "height" => (OUT_HEIGHT, [1.0, 1.0, 0.0, 0.0]),
+        "height" | "displacement" => (OUT_HEIGHT, [1.0, 1.0, 0.0, 0.0]),
         _ => (OUT_NORMAL, [1.0, 0.0, 0.0, 0.0]),
     }
 }
@@ -748,7 +789,7 @@ fn set_field(f: &mut Finish, key: &str, v: [f32; 4]) -> bool {
         "anisotropy" => f.anisotropy = x.clamp(0.0, 1.0),
         "anisotropyRotation" => f.anisotropy_rotation = x.clamp(0.0, 180.0),
         "diffuseRoughness" => f.diffuse_roughness = x.clamp(0.0, 1.0),
-        "height" => {}
+        "height" | "displacement" => {}
         _ => return false,
     }
     true

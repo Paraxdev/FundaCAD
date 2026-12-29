@@ -60,7 +60,7 @@ fn the_longest_graph_still_leaves_room_for_wear_and_dirt() {
     let mut rows = vec![[0.0; 4]; 1 + 2 * MAX_OPS];
     rows[0][0] = MAX_OPS as f32;
     rows[1][0] = AT;
-    let full = Program(rows.into(), Default::default());
+    let full = Program(rows.into(), Default::default(), None);
     let p = wear(json!({"wearAmount": 1, "dirtAmount": 1})).over(full);
     assert_eq!((p.ops(), p.0.len()), (MAX_OPS + WEAR_OPS, 1 + 2 * (MAX_OPS + WEAR_OPS)));
     assert_eq!(codes(&p)[p.ops() - 1], OVER);

@@ -48,6 +48,7 @@ struct LayerIn {
   @location(0) world: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) @interpolate(flat) medium: u32,
+  @location(3) lift: vec3<f32>,
 }
 
 @vertex
@@ -55,11 +56,12 @@ fn vs_glass_layer(
   @location(0) position: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(3) mask: f32,
+  @location(5) lift: f32,
   @builtin(instance_index) medium: u32,
 ) -> LayerIn {
   let world = placed(position + body.offset.xyz * mask);
   let n = vec3<f32>(dot(body.place[0].xyz, normal), dot(body.place[1].xyz, normal), dot(body.place[2].xyz, normal));
-  return LayerIn(u.view_proj * vec4<f32>(world, 1.0), world, n, medium);
+  return LayerIn(u.view_proj * vec4<f32>(world, 1.0), world, n, medium, n * lift);
 }
 
 struct LayerOut {
@@ -104,6 +106,7 @@ struct SkinOut {
 fn fs_glass_skin(in: LayerIn, @builtin(front_facing) front: bool) -> SkinOut {
   let foot = print_foot(in.world);
   g_foot = graph_foot(in.world);
+  g_lift = in.lift;
   let l = glass_layer(in, front);
   let s = surface_at(in.world, normalize(in.normal), to_eye(in.world), foot);
   let c = vec3<u32>(round(sqrt(clamp(s.base * s.cavity, vec3<f32>(0.0), vec3<f32>(1.0))) * 255.0));
@@ -680,9 +683,9 @@ fn fs_glass_ray(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_glass_walk(in: Varying) -> @location(0) vec4<f32> {
-  let foot = print_foot(in.world);
-  g_foot = graph_foot(in.world);
+fn fs_glass_walk(given: Varying) -> @location(0) vec4<f32> {
+  let foot = print_foot(given.world);
+  let in = drawn(given);
   let at = vec2<i32>(in.clip.xy);
   var w = textureLoad(walked, at, 0);
   // A triangle's rim covers samples of a pixel whose middle it misses.

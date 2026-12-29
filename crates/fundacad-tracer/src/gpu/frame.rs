@@ -145,7 +145,7 @@ impl Tracer {
         let v4 = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w];
         for v in [
             v4(c.eye, aperture),
-            v4(fwd, focus),
+            v4(fwd, c.ortho.map_or(focus, |o| o.back)),
             v4(right.map(|x| x * th * aspect), 0.0),
             v4(up.map(|x| x * th), if ortho > 0.0 { (c.fov.to_radians() * 0.5).tan() / th.max(1e-9) } else { 0.0 }),
             v4(l.sky_top, l.env_intensity),

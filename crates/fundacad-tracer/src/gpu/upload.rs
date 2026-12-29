@@ -229,7 +229,7 @@ impl Tracer {
         let mut worn = BTreeMap::new();
         for key in self.wearing() {
             let Some(m) = self.scene.mesh(&key) else { continue };
-            let rows = wear::field(m);
+            let rows = wear::field(m.base());
             worn.insert(key, (pos.len() / 4) as u32);
             pos.extend(rows.into_iter().flatten());
             nrm.resize(pos.len(), 0.0);
@@ -244,7 +244,8 @@ impl Tracer {
             pos.extend(m.positions.iter().flat_map(|p| [p[0], p[1], p[2], 0.0f32]));
             for i in 0..m.positions.len() {
                 let n = m.normals.get(i).copied().unwrap_or([0.0; 3]);
-                nrm.extend([n[0], n[1], n[2], 0.0f32]);
+                let lift = m.relief.as_ref().and_then(|r| r.lifts.get(i)).copied().unwrap_or(0.0);
+                nrm.extend([n[0], n[1], n[2], lift]);
             }
             idx.extend_from_slice(&m.indices);
             // The face rides above the slot for the denoise's surface ids, trace.wgsl surface_id.
@@ -340,7 +341,7 @@ impl Tracer {
             let edges = self.shading.worn.get(&inst.body.key).copied();
             // In the mesh's own space, where the graph is evaluated.
             let own = inst.body.materials.iter().any(|m| !m.graph.is_empty()).then(|| self.scene.mesh(&inst.body.key));
-            let own = own.flatten().map_or([[0.0; 3]; 2], |m| own_box(&m.positions));
+            let own = own.flatten().map_or([[0.0; 3]; 2], |m| own_box(&m.base().positions));
             graphs.extend(
                 inst.body
                     .materials

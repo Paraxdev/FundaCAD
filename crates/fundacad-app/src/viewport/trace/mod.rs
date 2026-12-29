@@ -87,6 +87,8 @@ pub struct View<'a> {
     pub materials: Vec<Option<crate::viewport::material::Finish>>,
     /// Each scene body's dressed faces and their finishes, in scene order.
     pub faces: Vec<feed::Faces>,
+    /// What is traced in place of the scene's bodies.
+    pub reliefs: super::relief::Shown,
     /// Each scene body's render flags, in scene order.
     pub flags: Vec<crate::viewport::lights::Flags>,
     pub lamps: fundacad_tracer::Lamps,
@@ -106,6 +108,7 @@ struct Sent {
     revision: Option<u64>,
     materials: Option<Vec<Option<crate::viewport::material::Finish>>>,
     faces: Option<Vec<feed::Faces>>,
+    reliefs: Option<super::relief::Shown>,
     flags: Option<Vec<crate::viewport::lights::Flags>>,
     camera: Option<fundacad_tracer::Camera>,
     look: Option<fundacad_tracer::Look>,
@@ -349,11 +352,13 @@ impl Host {
         if self.sent.revision != Some(v.scene.revision)
             || self.sent.materials.as_ref() != Some(&v.materials)
             || self.sent.faces.as_ref() != Some(&v.faces)
+            || self.sent.reliefs.as_ref() != Some(&v.reliefs)
             || self.sent.flags.as_ref() != Some(&v.flags)
         {
             self.sent.revision = Some(v.scene.revision);
             self.sent.materials = Some(v.materials.clone());
             self.sent.faces = Some(v.faces.clone());
+            self.sent.reliefs = Some(v.reliefs.clone());
             self.sent.flags = Some(v.flags.clone());
             let finish = |i: usize| v.materials.get(i).cloned().flatten();
             let flags = |i: usize| v.flags.get(i).copied().unwrap_or_default();
@@ -366,7 +371,13 @@ impl Host {
                     .bodies
                     .iter()
                     .enumerate()
-                    .map(|(i, b)| (b.source.clone(), finish(i), flags(i), v.faces.get(i).cloned().unwrap_or_default()))
+                    .map(|(i, b)| worker::Dressed {
+                        body: b.source.clone(),
+                        raised: v.reliefs.of(i, b).cloned(),
+                        finish: finish(i),
+                        flags: flags(i),
+                        faces: v.faces.get(i).cloned().unwrap_or_default(),
+                    })
                     .collect(),
             ));
             changed = true;
@@ -382,7 +393,8 @@ impl Host {
             changed = true;
         }
         let background = feed::background_of(v.background);
-        let floor = v.scene.aabb().filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
+        let floor =
+            v.reliefs.aabb(v.scene).filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
         let look = feed::traced_look(
             feed::look_of(v.brightness, v.key, background, floor, v.lamps, feed::Env::of(&v.prefs)),
             &v.limits,

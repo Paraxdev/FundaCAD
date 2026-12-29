@@ -89,7 +89,12 @@ fn every_graph_of_a_built_in_material_is_drawn_whole() {
             assert!(known, "{id} emits {code}");
             assert!(wgsl.contains(&format!("case {}u", code as u32)), "{id} op {code} is not interpreted");
         }
-        assert!(!g.overlapping(), "{id} lays its cards over each other");
+        let mut laid = g.clone();
+        if set != shipped() {
+            // The editor lays an old graph out anew where cards that have since grown meet.
+            laid.place(&g.arranged());
+        }
+        assert!(!laid.overlapping(), "{id} lays its cards over each other");
     }
     assert!(with_graph >= 80, "{with_graph}");
 }

@@ -151,6 +151,7 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
             groups: group,
             colors: None,
             faces,
+            relief: None,
         };
     }
     let mut positions = Vec::with_capacity(tris * 3);
@@ -163,7 +164,8 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
         positions.extend([a, p, q]);
         normals.extend([n; 3]);
     }
-    Mesh { indices: (0..positions.len() as u32).collect(), positions, normals, groups: group, colors: None, faces }
+    let indices = (0..positions.len() as u32).collect();
+    Mesh { indices, positions, normals, groups: group, colors: None, faces, relief: None }
 }
 
 /// The view as the tracer frames it. An orthographic view starts its rays as far behind the eye as the viewport
@@ -174,8 +176,9 @@ pub fn camera_of(cam: &ViewCamera, aspect: f32) -> Camera {
     let fwd = -view.row(2).truncate();
     let mut eye = cam.eye();
     let ortho = cam.ortho_now().then(|| {
-        eye -= fwd * crate::viewport::clip::ortho_ray_back(cam, aspect);
-        Ortho { half_height: cam.half_height() }
+        let back = crate::viewport::clip::ortho_ray_back(cam, aspect);
+        eye -= fwd * back;
+        Ortho { half_height: cam.half_height(), back }
     });
     Camera {
         eye: eye.into(),

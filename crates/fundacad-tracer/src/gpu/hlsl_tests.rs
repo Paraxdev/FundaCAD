@@ -110,3 +110,8 @@ fn the_half_float_denoise_writes_hlsl() {
 fn the_node_preview_compiles_for_dx12_fxc() {
     fxc_compiles(&to_hlsl(&crate::graph_preview::shader_source(), hlsl::ShaderModel::V5_1), "main", "preview");
 }
+
+#[test]
+fn the_displacement_compiles_for_dx12_fxc() {
+    fxc_compiles(&to_hlsl(&crate::graph_heights::shader_source(), hlsl::ShaderModel::V5_1), "main", "displacement");
+}
