@@ -140,7 +140,12 @@ pub const SPECS: [Spec; 10] = [
         group: "patterns",
         outputs: &[("value", Float), ("normal", Socket::Vector)],
         inputs: &[POSITION],
-        params: &[mm("scale", 0.01, 10.0, 0.3), mm("cover", 0.0, 1.0, 0.6), mm("tilt", 0.0, 1.0, 0.25)],
+        params: &[
+            mm("scale", 0.01, 10.0, 0.3),
+            mm("cover", 0.0, 1.0, 0.6),
+            mm("tilt", 0.0, 1.0, 0.25),
+            mm("uneven", 0.0, 1.0, 0.6),
+        ],
     },
     Spec { kind: "bodyrandom", group: "patterns", outputs: &[("value", Float)], inputs: &[], params: &[] },
 ];
@@ -219,7 +224,8 @@ impl<'a> Compiler<'a> {
             }
             "flakes" => {
                 let at = self.place_of(n)?;
-                let k = [param(n, "scale"), param(n, "cover"), param(n, "tilt"), f32::from(u8::from(key == "normal"))];
+                let facing = if key == "normal" { 2.0 } else { 0.0 };
+                let k = [param(n, "scale"), param(n, "cover"), param(n, "tilt"), facing + param(n, "uneven")];
                 self.pattern(at, FLAKES, None, None, k)
             }
             "fade" => {

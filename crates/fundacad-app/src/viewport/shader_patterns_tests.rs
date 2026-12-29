@@ -272,6 +272,19 @@ fn a_turned_normal_turns_with_its_pattern() {
 }
 
 #[test]
+fn a_turned_pattern_keeps_the_number_of_its_chips() {
+    let flakes = |uneven: f32| {
+        let k = json!({"id": "k", "type": "flakes", "in": {"position": "m"}, "params": {"scale": 4, "uneven": uneven}});
+        let turn = json!({"id": "m", "type": "mapping", "params": {"turnX": 0.8, "turnY": -0.3, "turnZ": 2.6}});
+        color_of(json!([k, turn]), "k")
+    };
+    let Some(got) = colors(&[flakes(1.0)], &spread(100, 30.0, 0.01)) else { return };
+    for c in &got[0] {
+        assert!((c.x - c.y).abs() < 1e-6 && (c.x - c.z).abs() < 1e-6, "{c}");
+    }
+}
+
+#[test]
 fn every_setting_to_its_ends_gives_a_number() {
     let mut all = vec![];
     for s in &SPECS {

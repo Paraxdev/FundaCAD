@@ -149,29 +149,42 @@ fn g_cell_more(p: vec3f, metric: u32, round: bool, shown: f32) -> f32 {
   }
   return mix(0.5, g_rand(own + 57.0).x, shown);
 }
-// Flat chips each turned its own way. `k` is (size, share of the ground they cover, how far they turn, what to give):
-// 0 the chip's own number, 0 between them, and 1 the direction the surface faces there.
+// Flat chips of uneven size lying over each other, each turned its own way. `k` is (size, share of the ground they
+// cover, how far they turn, how uneven the sizes are + 2 to get a direction): the uppermost chip's own number, 0 between
+// them, or the direction the surface faces there. Every layer is its own grid, turned against the others.
 fn g_flakes(p: vec3f, n: vec3f, k: vec4f) -> vec4f {
-  let q = p / max(k.x, 0.01);
-  let i = floor(q);
-  var d1 = 8.0;
-  var own = vec3f(0.0);
-  for (var c = 0u; c < 27u; c++) {
-    let cell = i + vec3f(f32(c % 3u), f32((c / 3u) % 3u), f32(c / 9u)) - 1.0;
-    let to = cell + g_rand(cell) - q;
-    let d = dot(to, to);
-    if (d < d1) {
-      d1 = d;
-      own = cell;
-    }
+  let size = max(k.x, 0.01);
+  let facing = k.w > 1.5;
+  let uneven = clamp(k.w - select(0.0, 2.0, facing), 0.0, 1.0);
+  let cover = clamp(k.y, 0.0, 1.0);
+  let there = min((1.0 - pow(1.0 - min(cover, 0.995), 0.125)) / 0.4, 1.0);
+  let foot = max(g_foot / size, 1e-3);
+  var open = 1.0;
+  var number = 0.0;
+  var tip = vec3f(0.0);
+  for (var l = 0u; l < 8u && open > 0.01; l++) {
+    let f = f32(l);
+    let turn = vec4f(sin(f * 2.4) * 0.6, cos(f * 1.7) * 0.5, sin(f * 0.9 + 1.0) * 0.4, 1.0);
+    let small = mix(1.0, 1.0 - f / 11.0, uneven);
+    let q = g_spun(normalize(turn), p / size) / (1.6 * small) + f * 17.3;
+    let cell = floor(q);
+    let r = g_rand(cell + 91.0 + 7.0 * f);
+    let s = g_rand(cell + 23.0 + 5.0 * f);
+    let half = 0.5 * mix(1.0, 0.62 + 0.38 * s.z, uneven);
+    let e = q - cell - 0.5 - (r - 0.5) * (1.0 - 2.0 * half);
+    let across = normalize(s * 2.0 - 1.0 + 1e-3);
+    let along = normalize(cross(across, vec3f(0.36, 0.48, 0.8)) + 1e-4);
+    let edge = half - max(length(e), max(1.5 * abs(dot(e, across)), 1.2 * abs(dot(e, along))));
+    let on = clamp(0.5 + edge * 1.6 * small / foot, 0.0, 1.0) * step(fract(r.x * 61.7), there);
+    number += open * on * (0.05 + 0.95 * r.y);
+    tip += open * on * (g_rand(cell + 41.0 + 3.0 * f) * 2.0 - 1.0);
+    open *= 1.0 - on;
   }
-  let r = g_rand(own + 91.0);
-  let there = r.x < clamp(k.y, 0.0, 1.0);
-  let shown = g_shown(k.x);
-  if (k.w < 0.5) {
-    return vec4f(mix(0.5 * clamp(k.y, 0.0, 1.0), select(0.0, r.y, there), shown));
+  let shown = g_shown(size);
+  if (!facing) {
+    return vec4f(mix(0.5 * cover, number, shown));
   }
-  let tip = (g_rand(own + 23.0) * 2.0 - 1.0) * select(0.0, k.z, there) * shown;
+  tip *= k.z * shown;
   return vec4f(normalize(n + tip - n * min(dot(n, tip), 0.0)), 1.0);
 }
 // Wood rings around a line beside the part, `k` being (ring width, how far the rings wander, the fibers' strength,
@@ -246,7 +259,7 @@ fn g_pattern(op: u32, n: vec3f, k: vec4f, a: vec4f) -> vec4f {
     case 62u: { return vec4f(mix(vec3f(0.5), g_rand(floor(g_at / max(k.x, 0.01) + 0.37)), g_shown(k.x)), 1.0); }
     case 63u: {
       let f = g_flakes(g_at, way, k);
-      return select(f, vec4f(g_unturned(f.xyz), 1.0), k.w > 0.5);
+      return select(f, vec4f(g_unturned(f.xyz), 1.0), k.w > 1.5);
     }
     // The body's own number, after its size past the steps.
     case 64u: { return vec4f(graph_op(1u + 2u * u32(graph_op(0u).x)).w); }
