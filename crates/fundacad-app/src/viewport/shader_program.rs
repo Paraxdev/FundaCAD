@@ -309,6 +309,8 @@ struct Compiler<'a> {
     laid: HashMap<V, Laid>,
     /// Places count from the middle of the body, as behind a picture's Position.
     from_body: bool,
+    /// Gives a height the surface itself moves by, which stays put while the eye moves: the eye sits on every point.
+    moves: bool,
     /// The last sink failed for want of room.
     full: bool,
 }
@@ -459,6 +461,7 @@ impl<'a> Compiler<'a> {
             visiting: HashSet::new(),
             laid: HashMap::new(),
             from_body: false,
+            moves: false,
             full: false,
         }
     }
@@ -765,6 +768,7 @@ impl<'a> Compiler<'a> {
 
     /// The program of a height in mm alone, None when it is 0 everywhere or does not fit.
     fn relief(mut self, height: impl FnOnce(&mut Self) -> Option<V>) -> Option<Arc<Program>> {
+        self.moves = true;
         let v = height(&mut self)?;
         if self.value(v).is_some_and(|v| v[0] == 0.0) {
             return None;

@@ -2,7 +2,7 @@
 //! thread works them out, and both renderers read the same grid. Bodies count as the model has them, without what a
 //! Displacement adds.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -87,15 +87,19 @@ impl PartialEq for Wanted {
     }
 }
 
-/// What the scene's materials ask for, by the body's place in it.
-fn wanted(scene: &Scene, finishes: &[Option<Finish>], faces: &[Vec<(u32, Finish)>]) -> Vec<(usize, Wanted)> {
+/// The bodies whose materials look for others, by their place in the scene, and how far, then the rows each may have.
+fn looking(scene: &Scene, finishes: &[Option<Finish>], faces: &[Vec<(u32, Finish)>]) -> (Vec<(usize, f32)>, usize) {
     let mut readers = 0;
     let mut far = |i: usize| {
         let worn = finishes.get(i).into_iter().flatten().chain(faces.get(i).into_iter().flatten().map(|(_, f)| f));
         worn.map(|f| reach(&f.graph)).filter(|r| *r > 0.0).inspect(|_| readers += 1).fold(0.0, f32::max)
     };
-    let looking: Vec<(usize, f32)> = (0..scene.bodies.len()).map(|i| (i, far(i))).filter(|(_, r)| *r > 0.0).collect();
-    let most = PER_BODY.min(IN_ALL / readers.max(1));
+    let looking = (0..scene.bodies.len()).map(|i| (i, far(i))).filter(|(_, r)| *r > 0.0).collect();
+    (looking, PER_BODY.min(IN_ALL / readers.max(1)))
+}
+
+/// What those bodies ask for.
+fn wanted(scene: &Scene, looking: &[(usize, f32)], most: usize) -> Vec<Arc<Wanted>> {
     let of = |&(i, reach): &(usize, f32)| {
         let (lo, hi) = scene.bodies[i].extent()?;
         let close = |b: &SceneBody| {
@@ -103,13 +107,29 @@ fn wanted(scene: &Scene, finishes: &[Option<Finish>], faces: &[Vec<(u32, Finish)
         };
         let others = scene.bodies.iter().enumerate().filter(|(j, b)| *j != i && close(b));
         let others = others.map(|(_, b)| b.source.clone()).collect();
-        Some((i, Wanted { own: scene.bodies[i].source.clone(), others, reach, most }))
+        Some(Arc::new(Wanted { own: scene.bodies[i].source.clone(), others, reach, most }))
     };
     looking.iter().filter_map(of).collect()
 }
 
+/// What was asked for last, and of which scene, so a frame that changes neither works nothing out.
+struct Last {
+    bodies: Vec<Arc<Body>>,
+    looking: (Vec<(usize, f32)>, usize),
+    wanted: Vec<Arc<Wanted>>,
+}
+
+impl Last {
+    fn is_of(&self, scene: &Scene, looking: &(Vec<(usize, f32)>, usize)) -> bool {
+        let same = |(a, b): (&Arc<Body>, &SceneBody)| Arc::ptr_eq(a, &b.source);
+        self.looking == *looking
+            && self.bodies.len() == scene.bodies.len()
+            && self.bodies.iter().zip(&scene.bodies).all(same)
+    }
+}
+
 struct Held {
-    of: Wanted,
+    of: Arc<Wanted>,
     grid: Option<Arc<Grid>>,
 }
 
@@ -122,7 +142,7 @@ impl Drop for Asked {
 }
 
 struct Job {
-    of: Wanted,
+    of: Arc<Wanted>,
     stop: Arc<AtomicBool>,
     out: Sender<Held>,
 }
@@ -131,12 +151,13 @@ struct Job {
 pub struct Nears {
     held: HashMap<String, Held>,
     asked: HashMap<String, Asked>,
+    last: Option<Last>,
     done: (Sender<Held>, Receiver<Held>),
 }
 
 impl Default for Nears {
     fn default() -> Self {
-        Nears { held: HashMap::new(), asked: HashMap::new(), done: channel() }
+        Nears { held: HashMap::new(), asked: HashMap::new(), last: None, done: channel() }
     }
 }
 
@@ -150,25 +171,37 @@ impl Nears {
         }
         if !on {
             self.asked.clear();
+            self.last = None;
             return false;
         }
-        let wanted = wanted(scene, finishes, faces);
-        self.held.retain(|k, _| wanted.iter().any(|(_, w)| w.own.id == *k));
-        self.asked.retain(|k, _| wanted.iter().any(|(_, w)| w.own.id == *k));
-        for (_, of) in wanted {
-            let id = of.own.id.clone();
+        let looking = looking(scene, finishes, faces);
+        if looking.0.is_empty() {
+            (self.held, self.asked, self.last) = Default::default();
+            return false;
+        }
+        if !self.last.as_ref().is_some_and(|l| l.is_of(scene, &looking)) {
+            let wanted = wanted(scene, &looking.0, looking.1);
+            let ids: HashSet<&String> = wanted.iter().map(|w| &w.own.id).collect();
+            self.held.retain(|k, _| ids.contains(k));
+            self.asked.retain(|k, _| ids.contains(k));
+            let bodies = scene.bodies.iter().map(|b| b.source.clone()).collect();
+            self.last = Some(Last { bodies, looking, wanted });
+        }
+        for of in self.last.iter().flat_map(|l| &l.wanted) {
+            let id = &of.own.id;
             // One at a time, so a drag shows each grid as it lands and does not start over with every step.
-            if self.held.get(&id).is_some_and(|h| h.of == of) || self.asked.contains_key(&id) {
+            let same = |h: &Held| Arc::ptr_eq(&h.of, of) || h.of == *of;
+            if self.held.get(id).is_some_and(same) || self.asked.contains_key(id) {
                 continue;
             }
             // Nothing to work out, so a body alone does not wait for the thread.
             if of.others.is_empty() {
-                self.held.insert(id, Held { of, grid: None });
+                self.held.insert(id.clone(), Held { of: of.clone(), grid: None });
                 continue;
             }
             let stop = Arc::new(AtomicBool::new(false));
-            if send(Job { of, stop: stop.clone(), out: self.done.0.clone() }) {
-                self.asked.insert(id, Asked(stop));
+            if send(Job { of: of.clone(), stop: stop.clone(), out: self.done.0.clone() }) {
+                self.asked.insert(id.clone(), Asked(stop));
             }
         }
         !self.asked.is_empty()

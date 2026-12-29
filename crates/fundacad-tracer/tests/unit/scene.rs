@@ -121,6 +121,19 @@ fn a_render_flag_toggle_uploads_the_instances_and_the_tlas() {
 }
 
 #[test]
+fn a_grid_that_comes_later_uploads_the_instances() {
+    let mut s = Scene::new(Count::default());
+    deltas(&mut s, |s| fill(s, vec![body("A", "a1")]));
+    let near = |x: f32| Some(std::sync::Arc::new(vec![[x; 4]]));
+    for grid in [near(1.0), near(2.0), None] {
+        let (b, t, c) = deltas(&mut s, |s| fill(s, vec![BodyDesc { near: grid.clone(), ..body("A", "a1") }]));
+        assert_eq!((b, t, c.instances, c.reset), (0, 0, true, true));
+        let (_, _, c) = deltas(&mut s, |s| fill(s, vec![BodyDesc { near: grid.clone(), ..body("A", "a1") }]));
+        assert_eq!((c.instances, c.reset), (false, false));
+    }
+}
+
+#[test]
 fn missing_keys_are_asked_once() {
     let mut s = Scene::new(Count::default());
     let missing = s.set_bodies(vec![body("A", "k"), body("B", "k")]);

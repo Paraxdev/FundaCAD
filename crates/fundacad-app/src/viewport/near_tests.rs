@@ -47,18 +47,23 @@ fn done(n: &mut Nears, s: &Scene, worn: &[Option<Finish>]) -> Shown {
     n.shown(s)
 }
 
+fn asks(s: &Scene, finishes: &[Option<Finish>], faces: &[Vec<(u32, Finish)>]) -> Vec<Arc<Wanted>> {
+    let (looking, most) = super::looking(s, finishes, faces);
+    wanted(s, &looking, most)
+}
+
 #[test]
 fn a_body_looks_as_far_as_its_materials_do() {
     let s = scene(&bodies());
-    assert!(wanted(&s, &[Some(Finish::plain(0)), None, None], &[]).is_empty());
+    assert!(asks(&s, &[Some(Finish::plain(0)), None, None], &[]).is_empty());
     let ids = |w: &Wanted| w.others.iter().map(|b| b.id.clone()).collect::<Vec<_>>();
-    let w = wanted(&s, &[Some(looking(5.0, false)), None, None], &[]);
-    assert_eq!((w.len(), w[0].0, w[0].1.reach, ids(&w[0].1)), (1, 0, 5.0, vec!["pin".to_string()]));
+    let w = asks(&s, &[Some(looking(5.0, false)), None, None], &[]);
+    assert_eq!((w.len(), &*w[0].own.id, w[0].reach, ids(&w[0])), (1, "plate", 5.0, vec!["pin".to_string()]));
     // A face of its own and a height count as well, the farthest one is what the grid holds.
     let faces = [vec![(3, looking(45.0, true))]];
-    let w = wanted(&s, &[Some(looking(5.0, false)), None, None], &faces);
-    assert_eq!((w[0].1.reach, ids(&w[0].1)), (45.0, vec!["pin".to_string(), "block".to_string()]));
-    assert_eq!(w[0].1.most, PER_BODY.min(IN_ALL / 2));
+    let w = asks(&s, &[Some(looking(5.0, false)), None, None], &faces);
+    assert_eq!((w[0].reach, ids(&w[0])), (45.0, vec!["pin".to_string(), "block".to_string()]));
+    assert_eq!(w[0].most, PER_BODY.min(IN_ALL / 2));
 }
 
 #[test]

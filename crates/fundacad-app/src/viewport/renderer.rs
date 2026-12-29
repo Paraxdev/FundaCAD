@@ -1910,7 +1910,9 @@ impl Renderer {
                         let middle = (gpu.own.0 + gpu.own.1) * 0.5;
                         m.transform_point3(middle) - middle
                     });
-                    overlay.nears.get(i).map(|g| (&**g, by))
+                    // The grid lies along the axes, so a body on its turn shows without it until it is let go.
+                    let turned = carry.is_some_and(|m| m.x_axis.y.abs() + m.x_axis.z.abs() + m.y_axis.z.abs() > 1e-4);
+                    overlay.nears.get(i).filter(|_| !turned || w[1] + w[2] > 0.0).map(|g| (&**g, by))
                 };
                 let graph = overlay.graphs.get(i);
                 let worn_edges = graph.map_or([0.0; 4], |g| wear(g, i));

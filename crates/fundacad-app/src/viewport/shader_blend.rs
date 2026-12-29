@@ -347,11 +347,15 @@ impl Whole {
             let mut sinks = c.material_sinks(m.node, &mut skipped);
             sinks.extend(c.older_sinks(m.older));
             let mut r = c.report(sinks, skipped);
-            r.program.2 = Compiler::new(&self.graph).relief(|c| c.moved(m.node));
+            if !r.too_big.contains(&"displacement") {
+                r.program.2 = Compiler::new(&self.graph).relief(|c| c.moved(m.node));
+            }
             return (m.fields.clone(), r);
         }
         let (f, mut r) = c.mixed(tree);
-        r.program.2 = Compiler::new(&self.graph).relief(|c| c.blend(tree, "displacement", &mut vec![])?);
+        if !r.too_big.contains(&"displacement") {
+            r.program.2 = Compiler::new(&self.graph).relief(|c| c.blend(tree, "displacement", &mut vec![])?);
+        }
         (f, r)
     }
 }

@@ -299,7 +299,9 @@ impl<A: Accel> Scene<A> {
         let mats = |b: &[BodyDesc]| -> Vec<(String, Vec<PageMaterial>)> {
             b.iter().map(|b| (b.id.clone(), b.materials.clone())).collect()
         };
-        if mats(&self.bodies) != mats(&bodies) {
+        // What is near a body lies behind its materials' programs, and comes later than they do.
+        let nears = |b: &[BodyDesc]| -> Vec<_> { b.iter().map(|b| b.near.clone()).collect() };
+        if mats(&self.bodies) != mats(&bodies) || nears(&self.bodies) != nears(&bodies) {
             self.pending.instances = true;
         }
         if self.bodies != bodies {

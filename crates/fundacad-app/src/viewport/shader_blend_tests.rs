@@ -427,6 +427,38 @@ fn a_height_the_same_everywhere_moves_by_it_and_none_leaves_the_mesh_alone() {
 }
 
 #[test]
+fn a_height_takes_no_distance_from_the_eye() {
+    for wire in ["c", "c:depth", "p:camera"] {
+        let nodes = vec![
+            json!({"id": "c", "type": "camera"}),
+            json!({"id": "p", "type": "position"}),
+            json!({"id": "d", "type": "displacement", "params": {"middle": 0.0, "strength": 1.0}, "in": {"height": wire}}),
+            json!({"id": "bsdf", "type": "principled", "in": {"displacement": "d"}}),
+        ];
+        let m = made("m", nodes, "bsdf");
+        let f = finish_in(&m, std::slice::from_ref(&m)).unwrap();
+        assert!(!f.graph.is_empty() && f.graph.2.is_none(), "{wire}");
+    }
+}
+
+#[test]
+fn a_displacement_too_big_for_the_renderers_leaves_the_mesh_alone() {
+    let relief = |n: usize| {
+        let mut nodes = vec![json!({"id": "s0", "type": "noise"})];
+        for i in 1..n {
+            let from = format!("s{}", i - 1);
+            nodes.push(
+                json!({"id": format!("s{i}"), "type": "math", "in": {"a": from}, "params": {"b": i, "op": "add"}}),
+            );
+        }
+        nodes.push(json!({"id": "bsdf", "type": "principled", "in": {"displacement": format!("s{}", n - 1)}}));
+        let m = made("m", nodes, "bsdf");
+        finish_in(&m, std::slice::from_ref(&m)).unwrap().graph.2.is_some()
+    };
+    assert_eq!([relief(3), relief(200)], [true, false]);
+}
+
+#[test]
 fn a_plain_value_wired_to_the_displacement_counts_as_a_millimeter_about_its_middle() {
     let noise = || json!([{"id": "n", "type": "noise"}]);
     assert!(near(moved_by(noise(), "n", 1.0).unwrap(), 0.5));

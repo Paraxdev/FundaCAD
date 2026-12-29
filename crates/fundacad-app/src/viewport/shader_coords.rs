@@ -14,6 +14,9 @@ const NEARBY: f32 = near::OP_NEAR;
 #[cfg(test)]
 pub const CODES: [f32; 3] = [FROM, PROJECT, NEARBY];
 
+/// Of those the ones in mm from the eye.
+const FAR: [(&str, &str); 3] = [("position", "camera"), ("camera", "distance"), ("camera", "depth")];
+
 /// FROM's kinds, as g_from counts them.
 const KINDS: [(&str, &str); 6] = [
     ("position", "box"),
@@ -71,6 +74,9 @@ impl Compiler<'_> {
             return self.out(NEARBY, None, None, [param(n, "reach"), gives, 0.0, 0.0]);
         }
         let kind = KINDS.iter().position(|k| *k == (n.kind.as_str(), key))?;
+        if self.moves && FAR.contains(&KINDS[kind]) {
+            return self.konst([0.0; 4]);
+        }
         self.out(FROM, None, None, [kind as f32, 0.0, 0.0, 0.0])
     }
 

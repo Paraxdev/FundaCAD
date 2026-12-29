@@ -145,3 +145,29 @@ fn a_height_that_looks_for_other_bodies_is_made_anew_with_their_grid() {
     let plain = finish(1.0, true);
     assert_eq!(of(&plain, None), of(&plain, Some(&grid)));
 }
+
+#[test]
+fn a_job_the_gpu_is_too_busy_for_waits_behind_the_others() {
+    let job = |id: &str| {
+        let origin = Arc::new(Body { id: id.into(), ..block(LO, HI, "f1") });
+        let moves = moves(Some(finish(1.0, true)), &[], 1);
+        Job { origin, moves, stop: Default::default(), out: channel().0 }
+    };
+    let name = |q: &mut Queue| q.next().map(|(j, tries)| (j.origin.id.clone(), tries));
+    let mut q = Queue::default();
+    ["a", "b"].into_iter().for_each(|id| q.put(job(id)));
+    let (busy, tries) = q.next().unwrap();
+    let stop = busy.stop.clone();
+    assert!(q.later(busy, tries));
+    assert_eq!(name(&mut q), Some(("b".into(), 0)));
+    assert_eq!(name(&mut q), None, "its time has not come");
+    assert!(q.wait().is_some_and(|w| w > Duration::ZERO && w <= BUSY_WAIT));
+    q.0[0].2 = Some(Instant::now());
+    let (busy, tries) = q.next().unwrap();
+    assert_eq!((&*busy.origin.id, tries), ("a", 1));
+    assert!(q.later(busy, 9) && q.wait().unwrap() > BUSY_WAIT && q.wait().unwrap() <= BUSY_MOST);
+    stop.store(true, Ordering::Relaxed);
+    assert_eq!(name(&mut q), None);
+    assert!(q.wait().is_none(), "nothing waits for a job that is not wanted anymore");
+    assert!(!q.later(job("a"), BUSY_TRIES));
+}

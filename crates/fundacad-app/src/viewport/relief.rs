@@ -2,12 +2,12 @@
 //! corners moved on a thread, and both renderers draw that in its place. What is picked, measured, saved and exported
 //! stays the body's own mesh. Until the moved mesh is there the same height shows as a bump.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fundacad_tracer::graph_heights::GraphHeights;
 use fundacad_tracer::graph_preview::Failure;
@@ -34,9 +34,13 @@ const IN_ALL: usize = 2_000_000;
 const PER_BODY: usize = 100_000;
 #[cfg(target_os = "android")]
 const IN_ALL: usize = 400_000;
-/// How often a body the GPU was too busy for is tried again, and the wait before the first time, doubled each time.
-const BUSY_TRIES: u32 = 4;
+/// How often a body the GPU was too busy for is tried again, and the wait before the first time, doubled each time up
+/// to the longest.
+const BUSY_TRIES: u32 = 12;
 const BUSY_WAIT: Duration = Duration::from_millis(500);
+const BUSY_MOST: Duration = Duration::from_secs(8);
+/// How long a device that could not be made is left alone.
+const NO_DEVICE: Duration = Duration::from_secs(10);
 
 /// A body as its Displacement moved it.
 pub struct Raised {
@@ -190,10 +194,10 @@ impl Reliefs {
         let wanted: Vec<(usize, Moves)> =
             (0..scene.bodies.len()).filter_map(|i| Some((i, of(i)?.beside(nears.get(i))))).collect();
         let budget = PER_BODY.min(IN_ALL / wanted.len().max(1));
-        let id = |i: usize| &scene.bodies[i].source.id;
-        self.held.retain(|k, _| wanted.iter().any(|(i, _)| id(*i) == k));
-        self.asked
-            .retain(|k, a| wanted.iter().any(|(i, _)| id(*i) == k && Arc::ptr_eq(&scene.bodies[*i].source, &a.origin)));
+        let bodies = wanted.iter().map(|(i, _)| &scene.bodies[*i].source);
+        let ids: HashMap<&String, &Arc<Body>> = bodies.map(|b| (&b.id, b)).collect();
+        self.held.retain(|k, _| ids.contains_key(k));
+        self.asked.retain(|k, a| ids.get(k).is_some_and(|b| Arc::ptr_eq(b, &a.origin)));
         for (i, mut moves) in wanted {
             let origin = &scene.bodies[i].source;
             moves.budget = budget;
@@ -245,55 +249,123 @@ fn send(job: Job) -> bool {
     tx.lock().unwrap_or_else(|e| e.into_inner()).send(job).is_ok()
 }
 
-fn work(jobs: Receiver<Job>) {
-    let mut gpu: Option<Result<GraphHeights, String>> = None;
-    for job in jobs {
-        let raised = make(&job, &mut gpu);
-        if job.stop.load(Ordering::Relaxed) {
-            continue;
+/// The jobs there are, those the GPU was too busy for at the end until their time comes.
+#[derive(Default)]
+struct Queue(VecDeque<(Job, u32, Option<Instant>)>);
+
+impl Queue {
+    fn put(&mut self, job: Job) {
+        self.0.push_back((job, 0, None));
+    }
+
+    /// Puts a job back that found no room, false once it did so often enough.
+    fn later(&mut self, job: Job, tries: u32) -> bool {
+        let due = Instant::now() + (BUSY_WAIT * 2u32.pow(tries.min(8))).min(BUSY_MOST);
+        let again = tries < BUSY_TRIES;
+        if again {
+            self.0.push_back((job, tries + 1, Some(due)));
         }
-        let _ = job.out.send(Held { origin: job.origin, moves: job.moves, raised: raised.map(Arc::new) });
+        again
+    }
+
+    fn next(&mut self) -> Option<(Job, u32)> {
+        self.0.retain(|(j, ..)| !j.stop.load(Ordering::Relaxed));
+        let now = Instant::now();
+        let at = self.0.iter().position(|(.., due)| due.is_none_or(|d| d <= now))?;
+        self.0.remove(at).map(|(job, tries, _)| (job, tries))
+    }
+
+    /// How long until the next one's time comes, None while there is none.
+    fn wait(&self) -> Option<Duration> {
+        self.0.iter().filter_map(|(.., due)| *due).min().map(|d| d.saturating_duration_since(Instant::now()))
     }
 }
 
-fn make(job: &Job, gpu: &mut Option<Result<GraphHeights, String>>) -> Option<Raised> {
-    for tries in 0..=BUSY_TRIES {
-        if job.stop.load(Ordering::Relaxed) {
-            return None;
+fn work(jobs: Receiver<Job>) {
+    let mut gpu = Gpu::default();
+    let mut queue = Queue::default();
+    loop {
+        jobs.try_iter().for_each(|j| queue.put(j));
+        let Some((job, tries)) = queue.next() else {
+            let found = match queue.wait() {
+                Some(t) => jobs.recv_timeout(t),
+                None => jobs.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match found {
+                Ok(j) => queue.put(j),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            continue;
+        };
+        let raised = match make(&job, &mut gpu) {
+            Ok(raised) => raised,
+            Err(Busy) => {
+                let (origin, moves, out) = (job.origin.clone(), job.moves.clone(), job.out.clone());
+                if !queue.later(job, tries) {
+                    let _ = out.send(Held { origin, moves, raised: None });
+                }
+                continue;
+            }
+        };
+        if !job.stop.load(Ordering::Relaxed) {
+            let _ = job.out.send(Held { origin: job.origin, moves: job.moves, raised: raised.map(Arc::new) });
         }
-        let device = gpu.get_or_insert_with(|| {
+    }
+}
+
+#[derive(Default)]
+struct Gpu {
+    device: Option<GraphHeights>,
+    failed: Option<Instant>,
+}
+
+impl Gpu {
+    fn get(&mut self) -> Option<&GraphHeights> {
+        if self.device.is_none() && self.failed.is_none_or(|t| t.elapsed() > NO_DEVICE) {
             // Note: a second device made while the tracer makes its own can deadlock it in the driver.
             while avail::get().starting() {
                 std::thread::sleep(Duration::from_millis(100));
             }
             let made = panic::catch_unwind(|| GraphHeights::new(avail::adapter().as_deref()));
             let made = made.unwrap_or_else(|_| Err("the driver failed".into()));
-            made.inspect_err(|e| log::warn!("displacement: no device, {e}"))
-        });
-        let Ok(device) = device else { return None };
-        let stop = || job.stop.load(Ordering::Relaxed);
+            self.device = made.inspect_err(|e| log::warn!("displacement: no device, {e}")).ok();
+            self.failed = self.device.is_none().then(Instant::now);
+        }
+        self.device.as_ref()
+    }
+}
+
+/// The GPU has no time for it now.
+struct Busy;
+
+fn make(job: &Job, gpu: &mut Gpu) -> Result<Option<Raised>, Busy> {
+    let stop = || job.stop.load(Ordering::Relaxed);
+    // A device that is gone is made anew once.
+    for _ in 0..2 {
+        let Some(device) = gpu.get().filter(|_| !stop()) else { return Ok(None) };
         match panic::catch_unwind(AssertUnwindSafe(|| raise(&job.origin, &job.moves, device, &stop))) {
-            Ok(Ok(raised)) => return raised,
+            Ok(Ok(raised)) => return Ok(raised),
             Ok(Err(Failure::Busy)) => {
                 log::info!("displacement: the GPU is busy");
-                std::thread::sleep(BUSY_WAIT * 2u32.pow(tries));
+                return Err(Busy);
             }
             Ok(Err(Failure::Failed(e))) => {
                 log::warn!("displacement: {e}");
-                return None;
+                return Ok(None);
             }
             Ok(Err(Failure::Lost(e))) => {
                 log::warn!("displacement: the device is gone, {e}");
-                *gpu = None;
+                gpu.device = None;
             }
             Err(_) => {
                 log::warn!("displacement: the device failed");
-                *gpu = None;
-                return None;
+                gpu.device = None;
+                return Ok(None);
             }
         }
     }
-    None
+    Ok(None)
 }
 
 fn raise(
