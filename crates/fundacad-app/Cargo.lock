@@ -2608,6 +2608,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fundacad-android-keys"
+version = "0.2.0"
+
+[[package]]
 name = "fundacad-app"
 version = "0.0.0"
 dependencies = [
@@ -2620,6 +2624,7 @@ dependencies = [
  "ed25519-dalek",
  "embed-resource",
  "flate2",
+ "fundacad-android-keys",
  "fundacad-client",
  "fundacad-core",
  "fundacad-engine",

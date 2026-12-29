@@ -1,7 +1,9 @@
+include!("../fundacad-android-keys/link.rs");
 include!("../fundacad-engine/build_identity.rs");
 
 fn main() {
     emit_engine_build();
+    wrap_android_keys();
     embed_segment_heap_manifest();
 }
 

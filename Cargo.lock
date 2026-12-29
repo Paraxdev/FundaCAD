@@ -1086,11 +1086,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fundacad-android-keys"
+version = "0.2.0"
+
+[[package]]
 name = "fundacad-cli"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
+ "fundacad-android-keys",
  "fundacad-core",
  "fundacad-engine",
  "fundacad-format",

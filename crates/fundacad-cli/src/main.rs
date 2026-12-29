@@ -7,6 +7,9 @@ mod golden;
 mod params;
 mod script;
 
+// Linked for the calls it takes over.
+#[cfg(target_os = "android")]
+use fundacad_android_keys as _;
 use fundacad_engine::{sandbox, Engine, Outbox};
 use fundacad_geom::jobs::GeomJobs;
 use fundacad_protocol::Message;
