@@ -56,6 +56,12 @@ fn g_project(p: vec3f, n: vec3f, c: vec3f, half: vec3f, k: vec4f) -> GFace {
   }
   return g_side(q, axis, facing < 0.0);
 }
+// Note: FXC gives up with an internal error on a row's part picked by a number from the loop below.
+fn g_near_part(row: u32, i: u32) -> f32 {
+  let v = graph_op(row + (i >> 2u));
+  let two = select(v.xy, v.zw, (i & 2u) != 0u);
+  return select(two.x, two.y, (i & 1u) != 0u);
+}
 // The grid near.rs lays over the body, which stands behind the body's own row: the way the distance to the closest other
 // body grows and the distance itself, `far` where none is near.
 fn g_near_at(p: vec3f, far: f32) -> vec4f {
@@ -66,7 +72,7 @@ fn g_near_at(p: vec3f, far: f32) -> vec4f {
   let q = clamp((p - at.xyz) / at.w, vec3f(0.0), 4.0 * vec3f(cells) - 1e-3);
   let c = min(vec3u(q * 0.25), cells - 1u);
   let i = c.x + cells.x * (c.y + cells.y * c.z);
-  let held = graph_op(base + 2u + i / 4u)[i % 4u];
+  let held = g_near_part(base + 2u, i);
   if (held < 0.0) { return vec4f(0.0, 0.0, 0.0, far); }
   let f = q - 4.0 * vec3f(c);
   let o = min(vec3u(f), vec3u(3u));
@@ -76,7 +82,7 @@ fn g_near_at(p: vec3f, far: f32) -> vec4f {
     let by = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u);
     let e = o + by;
     let j = e.x + 5u * (e.y + 5u * e.z);
-    let d = graph_op(base + u32(held) + j / 4u)[j % 4u];
+    let d = g_near_part(base + u32(held), j);
     let w = select(1.0 - t, t, by == vec3u(1u));
     let s = select(vec3f(-1.0), vec3f(1.0), by == vec3u(1u));
     sum += d * vec4f(s * vec3f(w.y * w.z, w.x * w.z, w.x * w.y), w.x * w.y * w.z);
