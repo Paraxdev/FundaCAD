@@ -82,7 +82,8 @@ portable = ["dep:fundacad-engine", "dep:fundacad-geom", "dep:fundacad-mcp"]
 
 # Android has none of these, src/files/dialog.rs and the plugins' own files stand in.
 [target.'cfg(not(target_os = "android"))'.dependencies]
-rfd = "0.17"
+# common-controls-v6 gives a message box buttons with words of its own on Windows, build.rs embeds the manifest it needs.
+rfd = { version = "0.17", features = ["common-controls-v6"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 # The 3D mouse, read off the UI thread. The native backends need no C toolchain or libudev headers.
 hidapi = { version = "2.6", default-features = false, features = ["windows-native", "linux-native-basic-udev"] }

@@ -542,7 +542,7 @@ fn a_reset_asks_first_then_applies_the_defaults_and_says_where_the_old_settings_
     let ask = |cx: &mut VisualTestContext, keys: &[&str]| {
         cx.update(|window, cx| view(cx).expect("open").update(cx, |p, cx| p.ask_reset(window, cx)));
         cx.run_until_parked();
-        cx.update(|window, cx| keys.iter().for_each(|k| drop(crate::overlay::press(window, cx, k))));
+        cx.update(|window, cx| keys.iter().for_each(|k| crate::overlay::press(window, cx, k)));
         cx.run_until_parked();
     };
     ask(cx, &["enter"]);

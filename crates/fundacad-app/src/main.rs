@@ -157,7 +157,7 @@ fn app() {
         }
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             prefs::apply_size(window, cx);
-            window.on_next_frame(|_, _| safe_mode::mounted());
+            window.on_next_frame(|_, cx| safe_mode::mounted(cx));
             let viewport = cx.new(|_| viewport::Viewport::new());
             cx.new(|cx| shell::Shell::new(viewport, doc, window, cx))
         });

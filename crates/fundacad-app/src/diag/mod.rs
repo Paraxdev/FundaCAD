@@ -93,6 +93,9 @@ pub fn init(cx: &mut App) {
     }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_secs(2)).await;
+        if let Some(done) = crate::safe_mode::take_reset() {
+            cx.update(|cx| overlay::toast(cx, crate::prefs::reset_toast(done)));
+        }
         if crate::viewport::trace_boot_fallback() {
             let _ = cx.update(|cx| overlay::toast(cx, Toast::warning(i18n::t("render.trace.bootFallback"))));
         }

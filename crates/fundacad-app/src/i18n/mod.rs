@@ -147,6 +147,11 @@ impl Catalog {
         Self::with_file(code, own_file.map(|t| Ok(t.to_owned())))
     }
 
+    /// The words of a question asked before `init`, in the language of `setting`.
+    pub fn before_start(setting: &str) -> Self {
+        Self::new(&resolve(setting, &[]), None)
+    }
+
     fn with_file(code: &str, own_file: Option<Result<String, ReadError>>) -> Self {
         let bcp47 = match code {
             PSEUDO => languages::PSEUDO_LANGUAGE.bcp47.to_owned(),
