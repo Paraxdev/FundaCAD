@@ -13,8 +13,8 @@ pub const REPORT_CAP: usize = 55_000;
 pub const URL_CAP: usize = 2_000;
 const TITLE_CHARS: usize = 70;
 const URL_CUT_MARKER: &str = " \u{2026} (cut, the full text is in the pasted report)";
-const LOG_HEADING: &str = "app log (the end, user names hidden):";
-const LOG_CUT_HEADING: &str = "app log (the end, user names hidden, cut to fit):";
+const LOG_HEADING: &str = "app log (the end, names and paths hidden):";
+const LOG_CUT_HEADING: &str = "app log (the end, names and paths hidden, cut to fit):";
 const REDACTED: &str = "[REDACTED]";
 
 fn redact_after(text: &str, needle: &str, ends: impl Fn(char) -> bool) -> String {
@@ -90,7 +90,10 @@ pub struct Input {
     /// Why this session is safe, None when it is not.
     pub safe_mode: Option<String>,
     pub description: String,
-    pub document: Option<String>,
+    /// Heading and value, one line each.
+    pub facts: Vec<(&'static str, String)>,
+    /// The newest errors, warnings and messages, oldest first.
+    pub recent: Vec<String>,
     pub crash: Option<String>,
     pub log: Option<String>,
 }
@@ -108,11 +111,13 @@ fn assemble(r: &Input, log: Option<(&str, &str)>) -> String {
         format!("system: {}", r.system),
         format!("safe mode: {}", r.safe_mode.as_deref().map_or("off".to_string(), |why| format!("on, {why}"))),
     ];
-    if let Some(doc) = &r.document {
-        lines.push(format!("document: {doc}"));
-    }
+    lines.extend(r.facts.iter().map(|(heading, value)| format!("{heading}: {value}")));
     lines.push(String::new());
     lines.push(r.description.trim_end().to_string());
+    if !r.recent.is_empty() {
+        lines.extend([String::new(), "recent errors and messages:".into()]);
+        lines.extend(r.recent.iter().cloned());
+    }
     if let Some(crash) = &r.crash {
         lines.extend([String::new(), "crash on the last run:".into(), crash.trim_end().to_string()]);
     }

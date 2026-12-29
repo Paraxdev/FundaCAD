@@ -199,7 +199,7 @@
   "describeModel.label": "Description",
   "diag.crashKept": "FundaCAD s'est fermé de façon inattendue la dernière fois, un rapport de plantage a été conservé",
   "diag.includeCrash": "Inclure le rapport de plantage de la dernière exécution",
-  "diag.includeLog": "Inclure le journal de l'application, noms d'utilisateur et dossiers personnels masqués",
+  "diag.includeLog": "Inclure le journal et les erreurs récentes, noms et chemins masqués",
   "diag.logCut": "Le journal a été tronqué depuis son début pour respecter la limite de GitHub.",
   "diag.nothingSent": "Rien n'est envoyé depuis l'application, le navigateur ouvre le formulaire et vous le soumettez.",
   "diag.openIssue": "Ouvrir un ticket GitHub",

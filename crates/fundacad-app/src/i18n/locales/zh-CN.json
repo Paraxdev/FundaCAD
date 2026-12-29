@@ -199,7 +199,7 @@
   "describeModel.label": "描述",
   "diag.crashKept": "FundaCAD 上次意外关闭，已保留崩溃报告",
   "diag.includeCrash": "包含上次运行的崩溃报告",
-  "diag.includeLog": "包含应用日志，已隐藏用户名和主文件夹",
+  "diag.includeLog": "包含应用日志和最近的错误，名称和文件路径已隐藏",
   "diag.logCut": "为符合 GitHub 的长度限制，日志已从开头截断。",
   "diag.nothingSent": "应用不会发送任何内容，浏览器会打开表单，由您自行提交。",
   "diag.openIssue": "打开 GitHub 问题",

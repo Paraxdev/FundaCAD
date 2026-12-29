@@ -27,6 +27,11 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// The person was told it.
+    pub fn is_notice(&self) -> bool {
+        self.source == NOTICE
+    }
+
     /// As the log file has it.
     pub fn line(&self) -> String {
         line(self.at, self.level, &self.source, &self.text)

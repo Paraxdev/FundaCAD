@@ -284,6 +284,7 @@ use scene::Scene;
 
 /// A UI thread step over this is logged, the stream's frame target.
 const SLOW_MS: u128 = 50;
+const KEPT_REBUILDS: usize = 5;
 /// How long the status keeps a line that nothing later would clear.
 const STATUS_HOLD: std::time::Duration = std::time::Duration::from_secs(6);
 pub use session::ToolRun;
@@ -481,6 +482,8 @@ pub struct Viewport {
     /// `said` tells what the running tool waits for, so it holds until the tool changes or ends.
     hinted: bool,
     rebuild_ms: Option<f64>,
+    /// What the log says of the newest full rebuilds, oldest first.
+    rebuilds: std::collections::VecDeque<String>,
     build_seen: build_wait::BuildSeen,
     /// The revision Compute All builds again, which takes no new revision, until its result or its stop is in.
     computing: Option<u64>,
@@ -612,6 +615,7 @@ impl Viewport {
             blend_fit: None,
             hinted: false,
             rebuild_ms: None,
+            rebuilds: Default::default(),
             build_seen: Default::default(),
             computing: None,
             stop_asked: None,
@@ -801,6 +805,20 @@ impl Viewport {
     }
 
     /// The open document as the app sees it, edits included before the engine has built them.
+    pub fn rebuilds(&self) -> impl Iterator<Item = &str> {
+        self.rebuilds.iter().map(String::as_str)
+    }
+
+    /// Bodies and triangles in the view.
+    pub fn scene_size(&self) -> (usize, usize) {
+        (self.scene.bodies.len(), self.drawn_triangles())
+    }
+
+    /// The graphics API and the card it draws with.
+    pub fn backend(&self) -> Option<&str> {
+        self.win.backend.as_deref()
+    }
+
     pub fn doc(&self) -> Option<&Doc> {
         self.session.as_ref().map(|s| &s.doc)
     }
@@ -1234,6 +1252,8 @@ impl Viewport {
         for i in &self.issues {
             log::warn!("{}: {}", i.feature_id, i.message);
         }
+        self.rebuilds.push_back(mesh.to_string());
+        self.rebuilds.drain(..self.rebuilds.len().saturating_sub(KEPT_REBUILDS));
         self.rebuild_ms = Some(mesh.timing.total.as_secs_f64() * 1000.0);
         let drafted = |m: &EngineMesh| m.result.contains_key("draft");
         // The full mesh of a draft comes unasked, so it keeps what was said, measured and checked since.

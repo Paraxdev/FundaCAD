@@ -4,10 +4,12 @@
 pub mod console;
 pub mod crash;
 pub mod entries;
+mod facts;
 #[cfg(any(windows, test))]
 pub mod file_types;
 pub mod logfile;
 pub mod report;
+mod scrub;
 pub mod update;
 pub mod update_install;
 pub mod update_sig;
@@ -45,8 +47,11 @@ struct Form {
     input: Entity<TextareaState>,
     include_log: bool,
     include_crash: bool,
-    /// Read when the dialog opened, so typing does not move it.
+    /// These are read when the dialog opened, so typing does not move them.
     log: Option<String>,
+    crash: Option<String>,
+    facts: Vec<(&'static str, String)>,
+    recent: Vec<String>,
     _changed: Subscription,
 }
 
@@ -147,8 +152,18 @@ impl Diag {
         if self.form.is_none() {
             let input = cx.new(|cx| TextareaState::new(window, cx).placeholder(i18n::t("bugReport.placeholder")));
             let changed = cx.observe(&input, |_, _, cx| cx.notify());
+            let names = facts::names(cx);
             let log = logfile::log_dir().and_then(|d| logfile::tail(&d, LOG_TAIL));
-            self.form = Some(Form { input, include_log: true, include_crash: true, log, _changed: changed });
+            self.form = Some(Form {
+                input,
+                include_log: true,
+                include_crash: true,
+                log: log.map(|l| scrub::scrub(&l, &names)),
+                crash: self.crash.as_ref().map(|c| report::cut(&scrub::scrub(c, &names), CRASH_CAP)),
+                facts: facts::lines(cx).into_iter().map(|(k, v)| (k, scrub::scrub(&v, &names))).collect(),
+                recent: facts::recent(&names),
+                _changed: changed,
+            });
         }
         if let Some(f) = &self.form {
             window.focus(&f.input.focus_handle(cx), cx);
@@ -164,7 +179,6 @@ impl Diag {
     fn input(&self, cx: &App) -> Option<report::Input> {
         let f = self.form.as_ref()?;
         let description = f.input.read(cx).value().to_string();
-        let crash = self.crash.as_ref().filter(|_| f.include_crash).map(|c| report::cut(&report::redact(c), CRASH_CAP));
         let log = if f.include_log {
             Some(f.log.clone().unwrap_or_else(|| "No log file for this run.".into()))
         } else {
@@ -175,8 +189,9 @@ impl Diag {
             system: report::system_line(),
             safe_mode: crate::safe_mode::active().map(|r| r.describe()),
             description: report::redact(&description),
-            document: None,
-            crash,
+            facts: f.facts.clone(),
+            recent: if f.include_log { f.recent.clone() } else { Vec::new() },
+            crash: f.crash.clone().filter(|_| f.include_crash),
             log,
         })
     }
@@ -190,17 +205,16 @@ impl Diag {
             system: &input.system,
             report: &built.text,
         });
-        cx.write_to_clipboard(ClipboardItem::new_string(built.text));
+        cx.write_to_clipboard(ClipboardItem::new_string(built.text.clone()));
         cx.open_url(&link.url);
         let message = if link.report_in { i18n::t("diag.reportOpened") } else { i18n::t("diag.reportTooLong") };
-        overlay::toast(cx, Toast::info(message).lasting(std::time::Duration::from_secs(15)));
+        overlay::toast(cx, copied(message, built.text.into()).lasting(Duration::from_secs(15)));
         self.close_report(cx);
     }
 
     fn copy(&mut self, cx: &mut Context<Self>) {
         let Some(input) = self.input(cx) else { return };
-        cx.write_to_clipboard(ClipboardItem::new_string(report::build(&input, report::REPORT_CAP).text));
-        overlay::toast(cx, Toast::info(i18n::t("bugReport.copied")));
+        copy_text(report::build(&input, report::REPORT_CAP).text.into(), cx);
     }
 
     fn report_view(&self, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
@@ -286,6 +300,16 @@ impl Diag {
             }),
         )
     }
+}
+
+fn copy_text(text: SharedString, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+    overlay::toast(cx, copied(i18n::t("bugReport.copied"), text));
+}
+
+/// Offers the same report again, for when something else went to the clipboard before it was pasted.
+fn copied(message: String, report: SharedString) -> Toast {
+    Toast::info(message).with_action("copy", i18n::t("bugReport.copyAgain"), move |_, cx| copy_text(report.clone(), cx))
 }
 
 impl Render for Diag {
