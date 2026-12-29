@@ -8,3 +8,4 @@ authors = ["Paraxdev"]
 rust-version = "1.89"
 
 [dependencies]
+earcutr = "0.5"

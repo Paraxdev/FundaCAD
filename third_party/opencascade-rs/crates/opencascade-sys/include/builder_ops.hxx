@@ -1077,9 +1077,11 @@ inline TopoDS_Shape bo_drop_internal_edges(const TopoDS_Shape &s, const TopTools
   }
 }
 
-inline TopoDS_Shape bo_unify(const TopoDS_Shape &s) {
+inline TopoDS_Shape bo_unify(const TopoDS_Shape &s, double linear = 0, double angular = 0) {
   ShapeUpgrade_UnifySameDomain up(s, true, true, true);
   up.AllowInternalEdges(false);
+  if (linear > 0) up.SetLinearTolerance(linear);
+  if (angular > 0) up.SetAngularTolerance(angular);
   try {
     fc_range();
     up.Build();
@@ -1448,6 +1450,10 @@ inline BoShape bo_unify_body_known(const TopoDS_Shape &shape, double known) {
   } catch (...) {
     return bo_own(shape);
   }
+}
+
+inline BoShape bo_merge_faces(const TopoDS_Shape &shape, double linear, double angular) {
+  return bo_own(bo_unify(shape, linear, angular));
 }
 
 inline BoShape bo_unify_body(const TopoDS_Shape &shape) { return bo_unify_body_known(shape, std::nan("")); }

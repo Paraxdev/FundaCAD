@@ -1,7 +1,10 @@
 //! Freeform bodies built from their cage.
 
+use std::f64::consts::{PI, TAU};
+
 use fundacad_core::schema::{CadDocument, Freeform};
-use fundacad_freeform::{cuboid, cylinder, plane, sphere, torus, Cage, Mirror};
+use fundacad_freeform::profile::{extrude, lathe, trace, walk, P2};
+use fundacad_freeform::{cuboid, cylinder, plane, sphere, torus, tube, Cage, Mirror};
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
 use fundacad_geom::kernel::{self, Kind};
 use serde_json::{json, Value};
@@ -91,6 +94,63 @@ fn every_closed_cage_builds_one_sound_solid() {
     }
 }
 
+/// Straight sided outlines hold exactly what was drawn, so the volumes are known, and so are the flat sides.
+#[test]
+fn a_cage_made_from_an_outline_or_a_path_builds_one_sound_solid() {
+    let round = |x: f64, y: f64, r: f64| -> Vec<P2> {
+        (0..=64).map(|i| i as f64 / 64.0 * TAU).map(|a| [x + r * a.cos(), y + r * a.sin()]).collect()
+    };
+    let rect = |x: f64, y: f64, w: f64, h: f64| -> Vec<P2> { vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]] };
+    let ell = vec![[0.0, 0.0], [40.0, 0.0], [40.0, 10.0], [10.0, 10.0], [10.0, 30.0], [0.0, 30.0]];
+    let on_axis = |a: P2, b: P2| a[0] == 0.0 && b[0] == 0.0;
+    let loops = |all: &[Vec<P2>], n| all.iter().map(|o| trace(o, n, &on_axis).unwrap()).collect::<Vec<_>>();
+    let holes = [rect(-20.0, -20.0, 40.0, 40.0), round(0.0, 0.0, 5.0), rect(10.0, 10.0, 4.0, 4.0)];
+    let bent: Vec<_> =
+        walk(&[[0.0, 0.0], [50.0, 0.0], [50.0, 30.0]], 6, false).iter().map(|p| [p[0], p[1], 0.0]).collect();
+    let cases = [
+        ("ell", extrude(&loops(&[ell], 6), 12.0, 2), 7200.0, 1e-3, 8),
+        ("plate", extrude(&loops(&holes, 12), -5.0, 1), (1584.0 - PI * 25.0) * 5.0, 0.01, 10),
+        ("washer", extrude(&loops(&[round(0.0, 0.0, 10.0), round(0.0, 0.0, 4.0)], 8), 6.0, 1), PI * 504.0, 0.01, 2),
+        ("rod", lathe(&loops(&[rect(0.0, 0.0, 10.0, 20.0)], 6), TAU, 8), PI * 2000.0, 0.01, 2),
+        ("quarter", lathe(&loops(&[rect(0.0, 0.0, 10.0, 20.0)], 6), PI / 2.0, 3), PI * 500.0, 0.01, 4),
+        ("tire", lathe(&loops(&[round(20.0, 0.0, 4.0), round(20.0, 0.0, 2.0)], 8), TAU, 10), PI * PI * 480.0, 0.02, 0),
+        ("pipe", Some(tube(&bent, 2.0, 8, true)), PI * 320.0, 0.06, 2),
+    ];
+    for (name, cage, drawn, part, flat) in cases {
+        let cage = cage.unwrap();
+        let r = rebuild(vec![freeform(&cage, json!({}))]);
+        clean(&r);
+        assert_eq!(r.bodies.len(), 1, "{name}");
+        let (got, want) = (solid(&r, 0), skin_volume(&cage));
+        println!("{name}: {got:.2} built, {want:.2} shown, {drawn:.2} drawn");
+        assert!((got - want).abs() < want * 4e-3, "{name}: {got} against {want}");
+        assert!((got - drawn).abs() < drawn * part, "{name}: {got} against {drawn} drawn");
+        let faces = kernel::subshapes(&r.bodies[0].shape, Kind::Face);
+        let planes = faces.iter().filter(|f| kernel::face_is_planar(f)).count();
+        assert_eq!(planes, flat, "{name}: each flat side is one face, of {}", faces.len());
+    }
+}
+
+/// Round points in a step that stands at an angle are off their plane by as much as they are rounded.
+#[test]
+fn flat_sides_at_an_angle_are_one_face_each() {
+    let hexagon: Vec<P2> =
+        (0..6).map(|i| i as f64 / 6.0 * TAU + 0.2).map(|a| [30.0 * a.cos(), 30.0 * a.sin()]).collect();
+    let mut cage = extrude(&[trace(&hexagon, 12, &|_, _| false).unwrap()], 15.0, 2).unwrap();
+    let drawn = 1.5 * 3f64.sqrt() * 900.0 * 15.0;
+    for turn in [0.0f64, 0.37] {
+        let ((s, c), (t, d)) = (turn.sin_cos(), (turn * 2.3).sin_cos());
+        cage.map_points(|[x, y, z]| {
+            let (y, z) = (y * c - z * s, y * s + z * c);
+            [x * d - z * t + 40.0, y, x * t + z * d]
+        });
+        let r = rebuild(vec![freeform(&cage, json!({}))]);
+        clean(&r);
+        assert!((solid(&r, 0) - drawn).abs() < drawn * 1e-4, "{turn}: {} against {drawn}", solid(&r, 0));
+        assert_eq!(kernel::count(&r.bodies[0].shape, Kind::Face), 8, "{turn}");
+    }
+}
+
 #[test]
 fn the_origin_moves_it_and_a_large_cage_still_builds() {
     let cage = cuboid([40.0, 40.0, 40.0], [12, 12, 12]);
@@ -109,7 +169,7 @@ fn open_cages_stay_a_skin() {
     let r = rebuild(vec![freeform(&sheet, json!({}))]);
     clean(&r);
     assert_eq!(kernel::count(&r.bodies[0].shape, Kind::Solid), 0);
-    assert!(kernel::count(&r.bodies[0].shape, Kind::Face) >= 6);
+    assert_eq!(kernel::count(&r.bodies[0].shape, Kind::Face), 1);
     assert!((r.bodies[0].shape.surface_area() - 800.0).abs() < 40.0);
     let ball = sphere(10.0, 1);
     let r = rebuild(vec![freeform(&ball, json!({"result":"surface"}))]);

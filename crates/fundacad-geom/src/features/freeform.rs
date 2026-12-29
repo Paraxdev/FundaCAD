@@ -34,6 +34,9 @@ pub fn handle(ctx: &mut Ctx, f: &Freeform) -> FResult {
             ));
         }
         let skin = sewn(&cage, &mut off)?;
+        let merged = merged(&skin);
+        let kept = merged.is_valid().unwrap_or(false) && close(merged.surface_area(), skin.surface_area());
+        let skin = if kept { merged } else { skin };
         note(ctx, &f.id, off);
         ctx.new_body(skin, Some("Freeform".into()), None);
         return Ok(());
@@ -83,14 +86,26 @@ fn closed(cage: &Cage, off: &mut f64) -> FResult<Shape> {
     let [shell] = shells.as_slice() else {
         return Err(Fail::msg(OPEN));
     };
-    let mut solid = solid_from_shell(shell).ok_or_else(|| Fail::msg(OPEN))?;
-    if kernel::inward_solids(&solid) > 0 {
-        solid = kernel::turned_outward(&solid)?;
-    }
-    if kernel::open_edge_count(&solid) > 0 || !solid.is_valid().unwrap_or(false) {
-        return Err(Fail::msg(OPEN));
-    }
-    Ok(solid)
+    let sound = |shell: &Shape| {
+        let mut solid = solid_from_shell(shell)?;
+        if kernel::inward_solids(&solid) > 0 {
+            solid = kernel::turned_outward(&solid).ok()?;
+        }
+        (kernel::open_edge_count(&solid) == 0 && solid.is_valid().unwrap_or(false)).then_some(solid)
+    };
+    let plain = sound(shell).ok_or_else(|| Fail::msg(OPEN))?;
+    let volume = kernel::volume(&plain);
+    Ok(sound(&merged(shell)).filter(|s| close(kernel::volume(s), volume)).unwrap_or(plain))
+}
+
+/// Flat pieces side by side as one face. Their points are stored to a millionth of a millimeter, so on a slope they
+/// are that far off one plane.
+fn merged(skin: &Shape) -> Shape {
+    kernel::merge_faces(skin, 5e-6, 1e-5)
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= b.abs() * 1e-4
 }
 
 /// `off` keeps the furthest a face lies off the smooth surface, where that is more than it should.

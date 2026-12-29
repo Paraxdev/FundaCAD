@@ -27,6 +27,12 @@ impl Cage {
         Ok(())
     }
 
+    /// Moves every point so the surface passes through where the points are now.
+    pub(crate) fn settle(&mut self) {
+        let wanted: Vec<(u32, P3)> = (0..).zip(self.points.iter().copied()).collect();
+        let _ = self.pass_through(&wanted);
+    }
+
     /// Stretches the cage along the three axes until the surface, not the cage, fills the box.
     pub(crate) fn fill(&mut self, low: P3, high: P3) -> Result<(), Problem> {
         let spots = Smooth::new(self, 3)?.shape(&self.points).spots;

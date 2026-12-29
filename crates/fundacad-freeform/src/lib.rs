@@ -8,6 +8,7 @@ mod fit;
 mod make;
 mod net;
 mod patch;
+pub mod profile;
 mod surface;
 mod symmetry;
 pub mod vec3;

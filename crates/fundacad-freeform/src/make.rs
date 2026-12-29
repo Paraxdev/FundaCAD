@@ -1,4 +1,4 @@
-use crate::cage::Cage;
+use crate::cage::{key, Cage};
 use crate::vec3::*;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
@@ -50,8 +50,7 @@ pub fn sphere(radius: f64, spans: usize) -> Cage {
         let q = p.map(|x| (x * std::f64::consts::FRAC_PI_4).tan());
         scale(unit(q), radius)
     });
-    let wanted: Vec<(u32, P3)> = (0..).zip(cage.points.iter().copied()).collect();
-    let _ = cage.pass_through(&wanted);
+    cage.settle();
     cage
 }
 
@@ -85,8 +84,7 @@ pub fn torus(major: f64, minor: f64, round: usize, across: usize) -> Cage {
         })
         .collect();
     let mut cage = revolve(&profile, true, [0.0; 3], [0.0, 0.0, 1.0], TAU, round);
-    let wanted: Vec<(u32, P3)> = (0..).zip(cage.points.iter().copied()).collect();
-    let _ = cage.pass_through(&wanted);
+    cage.settle();
     cage
 }
 
@@ -165,7 +163,7 @@ fn turn(p: P3, axis: P3, a: f64) -> P3 {
     add(add(scale(p, a.cos()), scale(cross(axis, p), a.sin())), scale(axis, dot(axis, p) * (1.0 - a.cos())))
 }
 
-/// A round pipe along a path. A path that ends where it starts makes a ring.
+/// A round pipe along a path, `closed` gives it flat ends. A path that ends where it starts makes a ring.
 pub fn tube(path: &[P3], radius: f64, sides: usize, closed: bool) -> Cage {
     let sides = sides.max(3);
     let mut path = path.to_vec();
@@ -215,9 +213,10 @@ pub fn tube(path: &[P3], radius: f64, sides: usize, closed: bool) -> Cage {
         })
         .collect();
     let mut cage = sweep(&rings, around, closed);
-    if n > 2 || around {
-        let wanted: Vec<(u32, P3)> = (0..).zip(cage.points.iter().copied()).collect();
-        let _ = cage.pass_through(&wanted);
+    if closed && !around {
+        let rim = |row: usize| (0..sides).map(move |i| [row * sides + i, row * sides + (i + 1) % sides]);
+        cage.creases = rim(0).chain(rim(n - 1)).map(|[a, b]| key(a as u32, b as u32)).collect();
     }
+    cage.settle();
     cage
 }

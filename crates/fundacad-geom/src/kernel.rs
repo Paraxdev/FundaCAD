@@ -703,6 +703,11 @@ pub fn drop_debris(s: &Shape) -> Shape {
     own(ffi::bo_drop_debris(s.raw()))
 }
 
+/// Faces that share a surface become one, and the edges between them that run on do too.
+pub fn merge_faces(s: &Shape, linear: f64, angular: f64) -> Shape {
+    own(ffi::bo_merge_faces(s.raw(), linear, angular))
+}
+
 pub fn unify_body(s: &Shape) -> Shape {
     own(ffi::bo_unify_body(s.raw()))
 }

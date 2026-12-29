@@ -2719,6 +2719,9 @@ dependencies = [
 [[package]]
 name = "fundacad-freeform"
 version = "0.2.0"
+dependencies = [
+ "earcutr",
+]
 
 [[package]]
 name = "fundacad-geom"
