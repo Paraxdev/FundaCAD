@@ -87,7 +87,7 @@ pub fn say(doc: &Doc, cx: &mut App) {
         (!plugins::ready(cx, id)).then(|| f.runs() && !plugins::enabled(cx, id))
     };
     let Some(text) = text(doc, &plugins::found(cx), &off) else { return };
-    let toast = Toast::warning(text).with_action("gear", t("plugins.command"), |window, cx| {
+    let toast = Toast::warning(text).with_action("plugin", t("plugins.command"), |window, cx| {
         crate::prefs::open_at(crate::prefs::Page::Plugins, window, cx);
     });
     overlay::toast(cx, toast);
