@@ -93,6 +93,8 @@ struct Regions {
     ringed: Option<Region>,
     /// Whether a key or command moved the focus last, not a press.
     by_key: bool,
+    /// What had the focus before the menu bar took it.
+    before_bar: Option<WeakFocusHandle>,
 }
 
 impl Global for Regions {}
@@ -207,7 +209,11 @@ fn next(shown: &[Region], from: Option<Region>, back: bool) -> Option<Region> {
 
 fn focus(region: Region, window: &mut Window, cx: &mut App) {
     let handle = own_handle(region, cx);
+    let before = window.focused(cx).filter(|f| region == Region::Menubar && *f != handle);
     let r = cx.default_global::<Regions>();
+    if let Some(f) = before {
+        r.before_bar = Some(f.downgrade());
+    }
     r.handles.insert(region, handle.clone());
     r.ringed = Some(region);
     r.by_key = true;
@@ -216,6 +222,22 @@ fn focus(region: Region, window: &mut Window, cx: &mut App) {
     super::render_dock::value_field::commit(cx);
     crate::ui::select::close_open(cx);
     window.focus(&handle, cx);
+    window.refresh();
+}
+
+/// Gives the focus back to what had it before the menu bar.
+pub fn leave_menubar(window: &mut Window, cx: &mut App) {
+    if !on(Region::Menubar, window, cx) {
+        return;
+    }
+    let r = cx.default_global::<Regions>();
+    let back = r.before_bar.take().and_then(|f| f.upgrade());
+    let part = r.shown.iter().copied().find(|p| back.is_some() && r.handles.get(p) == back.as_ref());
+    match (part, back) {
+        (Some(part), _) => return focus(part, window, cx),
+        (None, Some(f)) => window.focus(&f, cx),
+        (None, None) => window.blur(cx),
+    }
     window.refresh();
 }
 
@@ -258,7 +280,10 @@ pub(super) fn install(shell: WeakEntity<Shell>, cx: &mut App) {
         ("go-panels", "command.goPanels", Region::Panel(Panel::Tool)),
     ];
     for (id, label, region) in plain {
-        register(cx, id, Label::Command(label), Group::Go, move |w, cx| go(region, w, cx));
+        register(cx, id, Label::Command(label), Group::Go, move |w, cx| match region {
+            Region::Menubar if on(region, w, cx) => leave_menubar(w, cx),
+            _ => go(region, w, cx),
+        });
     }
     for (id, label, region) in
         [("go-items", "command.goItems", Region::Items), ("go-history", "command.goHistory", Region::History)]

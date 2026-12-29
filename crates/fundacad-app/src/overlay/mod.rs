@@ -363,7 +363,12 @@ impl Overlay {
         if self.confirm.is_some() {
             self.confirm_key(if tab == Some(true) { "left" } else { key }, window, cx);
         } else if self.menu.is_some() {
-            self.menu_key(key, window, cx);
+            let typed = &event.keystroke;
+            let letter = typed.key_char.as_deref().unwrap_or(key);
+            match letter.chars().next().filter(|c| c.is_alphanumeric() && letter.chars().count() == 1) {
+                Some(c) if !(typed.modifiers.control || typed.modifiers.platform) => self.menu_letter(c, cx),
+                _ => self.menu_key(key, window, cx),
+            }
         } else if self.radial.is_some() {
             self.radial_key(key, window, cx);
         }
