@@ -17,6 +17,7 @@ use serde_json::json;
 
 use super::transfer::logic::face_source;
 
+use super::body_rows;
 use super::items::Act;
 use super::render_dock::selected_bodies;
 use super::Shell;
@@ -155,16 +156,21 @@ fn hide(category: Category, id: &str) -> Act {
     Act::Vis(vec![(category, vec![(id.to_string(), false)], HashMap::new())])
 }
 
+/// The selected bodies when `body` is one of them, else `body` alone.
+fn with_picked(v: &Entity<Viewport>, body: &str, cx: &App) -> Vec<String> {
+    let picks = v.read(cx).selection().picks.iter();
+    let picked: Vec<String> =
+        picks.filter_map(|p| if let Pick::Body { body } = p { Some(body.clone()) } else { None }).collect();
+    if picked.iter().any(|b| b == body) {
+        picked
+    } else {
+        vec![body.to_string()]
+    }
+}
+
 /// The render flag toggles for the selected bodies, or for `body` alone when it is not selected.
 fn flag_rows(v: &Entity<Viewport>, body: &str, cx: &App) -> Vec<MenuRow> {
-    let picked: Vec<String> = v
-        .read(cx)
-        .selection()
-        .picks
-        .iter()
-        .filter_map(|p| if let Pick::Body { body } = p { Some(body.clone()) } else { None })
-        .collect();
-    let bodies = if picked.iter().any(|b| b == body) { picked } else { vec![body.to_string()] };
+    let bodies = with_picked(v, body, cx);
     Flag::ALL
         .into_iter()
         .map(|flag| {
@@ -384,6 +390,8 @@ impl Shell {
         rows.push(command_on(cx, &v, "properties", i18n::t("tool.properties"), None));
         rows.push(MenuRow::Separator);
         rows.extend(flag_rows(&v, body, cx));
+        rows.push(MenuRow::Separator);
+        rows.extend(body_rows::import_colors(&v, &with_picked(&v, body, cx), cx));
         rows.push(MenuRow::Separator);
         rows.push(act(&shell, i18n::t("ctx.hideBody"), hide(Category::Bodies, body)));
         rows.push(act(&shell, i18n::t("ctx.isolateBody"), Act::ShowOnly(Category::Bodies, vec![body.to_string()])));

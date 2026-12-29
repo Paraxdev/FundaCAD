@@ -324,7 +324,7 @@ impl Shell {
                 s.end_busy(token, w, cx);
                 if cancelled_build {
                     link.client.cancel_build();
-                    let toast = match import_cancel(added, changes_after, s.viewport.read(cx).changes()) {
+                    let toast = match import_cancel(added, changes_after, s.viewport.read(cx).own_changes()) {
                         // The document it took the place of is gone, so the import stays rather than an empty one.
                         _ if into_new => tr!("import.rebuildCancelled"),
                         ImportCancel::Undo(n) => {
@@ -358,7 +358,7 @@ impl Shell {
         match self.add_imported(&file.reply, file.format, &file.path, cx) {
             Ok(r) => {
                 landed.added += 1;
-                landed.changes_after = self.viewport.read(cx).changes();
+                landed.changes_after = self.viewport.read(cx).own_changes();
                 landed.revision = r.or(landed.revision);
             }
             Err(e) => landed.failed.push(import_failed(&file.path, e)),
@@ -379,7 +379,7 @@ impl Shell {
         if features.is_empty() {
             return Err(tr!("import.noGeometry"));
         }
-        self.viewport.update(cx, |v, cx| v.edit(move |d| append_features(d, &features), cx))
+        self.viewport.update(cx, |v, cx| v.add_imported(features, cx))
     }
 
     pub(super) fn start_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {

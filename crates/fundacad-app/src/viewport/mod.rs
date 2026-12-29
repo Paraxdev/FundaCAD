@@ -113,6 +113,7 @@ pub(crate) mod fingers;
 mod ground;
 mod highlight;
 mod hole_spots;
+pub mod import_colors;
 pub mod inertia;
 pub mod inspecting;
 mod issues;
@@ -533,6 +534,7 @@ pub struct Viewport {
     drive: Option<mechanism_drive::Drive>,
     radial: radial_drag::Radial,
     carry: placing::Carry,
+    import_colors: import_colors::ImportColors,
     carry_on: Option<carry_on::CarryOn>,
     right: context::RightPress,
     /// Where a finger went down that drags in the view now.
@@ -655,6 +657,7 @@ impl Viewport {
             drive: None,
             radial: Default::default(),
             carry: Default::default(),
+            import_colors: Default::default(),
             carry_on: None,
             right: Default::default(),
             touched: None,
@@ -1253,6 +1256,7 @@ impl Viewport {
         if lost > 0 && !self.doc().is_some_and(|d| d.contains_key("rollback")) {
             crate::overlay::toast(cx, crate::overlay::Toast::warning(tr!("rebuild.faceMaterialsLost", n = lost)));
         }
+        self.adopt_import_colors();
         self.carry.landing = None;
         self.freeform_built(mesh.revision);
         self.datums.mesh = Some(mesh.clone());

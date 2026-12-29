@@ -24,3 +24,45 @@ fn an_import_leaves_the_id_of_a_deleted_step_that_a_parameter_still_names() {
     assert_eq!(ids.len(), 3);
     assert!(!ids.contains(&"f3".to_owned()), "{ids:?}");
 }
+
+#[test]
+fn imported_colors_come_on_with_the_import_and_go_with_it() {
+    use crate::shell::test_app::{open_shell, wait};
+    use crate::viewport::import_colors::Source;
+    use crate::viewport::material::{ASSIGN_KEY, FACE_KEY};
+    use crate::viewport::Viewport;
+
+    let mut app = TestAppContext::single();
+    let Some((_, v, shell, cx)) = open_shell(&mut app, None) else { return };
+    wait("a new document", cx, |cx| v.read(cx).doc().is_some());
+    let count = |v: &Viewport, key: &str| v.doc().and_then(|d| d.get(key)?.as_object()).map_or(0, |m| m.len());
+    let worn = |v: &Viewport| (count(v, ASSIGN_KEY), count(v, FACE_KEY));
+    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/asm_face_colors.step");
+    cx.update(|window, cx| {
+        shell.update(cx, |s, cx| {
+            s.import_paths(vec![fixture.into()], crate::shell::transfer::import::ImportInto::Open, window, cx).detach()
+        })
+    });
+    wait("the colors", cx, |cx| worn(v.read(cx)).0 > 0);
+    let dressed = cx.update(|_, cx| worn(v.read(cx)));
+
+    cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+    cx.update(|_, cx| {
+        let v = v.read(cx);
+        assert_eq!((worn(v), v.can_undo()), ((0, 0), false), "one step for the import and its colors");
+        assert!(crate::tools::features(v.doc().unwrap()).is_empty());
+    });
+    cx.update(|_, cx| v.update(cx, |v, cx| v.redo(cx)));
+    assert_eq!(cx.update(|_, cx| worn(v.read(cx))), dressed);
+    wait("the bodies again", cx, |cx| !v.read(cx).bodies().is_empty());
+
+    let ids: Vec<String> = cx.update(|_, cx| v.read(cx).bodies().iter().map(|b| b.id.clone()).collect());
+    let set = |source: Option<Source>, cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| v.update(cx, |v, cx| v.set_import_colors(&ids, source, cx)));
+        cx.update(|_, cx| (worn(v.read(cx)), v.read(cx).import_colors_of(&ids).unwrap().worn))
+    };
+    assert_eq!(set(None, cx), ((0, 0), false));
+    assert_eq!(set(Some(Source::Bodies), cx), (dressed, true));
+    let ((_, faces), _) = set(Some(Source::Faces), cx);
+    assert!(faces > 0, "the two tone box has faces of another color");
+}

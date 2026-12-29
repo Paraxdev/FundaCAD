@@ -8,6 +8,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
+use super::body_rows;
 use super::canvas_menu::{act, command_on, tidy};
 use super::geometry::GeoState;
 use super::Shell;
@@ -805,6 +806,7 @@ impl Shell {
         if let (Some(_), Some(doc)) = (node.k.strip_prefix("b:"), self.source.as_ref()) {
             let bodies: Vec<String> = picked.iter().filter_map(|k| k.strip_prefix("b:")).map(str::to_string).collect();
             rows.push(move_bodies_rows(&shell, &els, &bodies, |to| items::all_filed_in(doc, &bodies, to)));
+            rows.extend(body_rows::import_colors(&self.viewport, &bodies, cx));
             rows.push(MenuRow::Separator);
         }
         let plane = node.k.strip_prefix("o:").or_else(|| node.k.strip_prefix("p:"));

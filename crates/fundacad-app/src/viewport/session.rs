@@ -508,6 +508,7 @@ impl Viewport {
         self.picking.ghosts = Default::default();
         self.hover = None;
         self.drop_held(cx);
+        self.adopt_import_colors();
         self.show_built();
         if !lent.is_empty() && self.picking.selection.picks.is_empty() {
             self.set_selection(lent, cx);

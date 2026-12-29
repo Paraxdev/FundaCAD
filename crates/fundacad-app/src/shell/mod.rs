@@ -1,6 +1,7 @@
 //! The workspace: a 36px title bar over the stage, where the 3D view runs full bleed and every panel floats over it.
 
 mod blend_panel;
+mod body_rows;
 mod build_chip;
 mod canvas_menu;
 mod describe;
@@ -77,6 +78,7 @@ use crate::ui::frost_flush;
 use crate::viewport::Viewport;
 pub use params::OpenParameters;
 use regions::{Panel, Region};
+pub(crate) use transfer::logic::append_features;
 pub use transfer::{import_as_new, take_drop};
 use value_popup::room::Side;
 

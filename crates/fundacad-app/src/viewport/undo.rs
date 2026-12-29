@@ -104,7 +104,7 @@ impl UndoStack {
     /// then changed nothing.
     pub fn amend(&mut self, key: &str, gone: bool, f: impl Fn(&mut Doc)) {
         let Some(at) = self.done.iter().rposition(|s| s.key.as_deref() == Some(key)) else { return };
-        self.done[at + 1..].iter_mut().for_each(|s| f(&mut s.doc));
+        self.done[at + 1..].iter_mut().chain(&mut self.undone).for_each(|s| f(&mut s.doc));
         if !gone {
             return;
         }
