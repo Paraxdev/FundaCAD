@@ -76,11 +76,12 @@ pub fn wire_under(g: &Graph, node: &str) -> Option<(String, String)> {
 }
 
 /// Whether the wire dragged off the output `from` names, or off the `to` input, may end at `node`'s socket, `node`
-/// naming one of its outputs when `input` is None.
+/// naming one of its outputs when `input` is None. An output's wire on another output takes over what that feeds.
 pub fn fits(g: &Graph, from: Option<&str>, to: Option<(&str, &str)>, node: &str, input: Option<&str>) -> bool {
     match (from, to, input) {
         (Some(from), _, Some(input)) => g.can_link(from, node, input).is_ok(),
         (None, Some((to, key)), None) => g.can_link(node, to, key).is_ok(),
+        (Some(from), None, None) => super::shader_source::takes_over(g, from, node),
         _ => false,
     }
 }

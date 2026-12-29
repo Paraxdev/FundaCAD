@@ -215,3 +215,28 @@ fn a_link_that_names_an_output_is_the_same_source() {
         "a shared one goes everywhere"
     );
 }
+
+#[test]
+fn an_output_takes_over_what_another_feeds_but_never_what_feeds_it() {
+    let mut g = graph();
+    let library = g.add(LIBRARY, (0., 0.)).unwrap();
+    assert!(takes_over(&g, &library, "bsdf"));
+    take_over(&mut g, &library, "bsdf").unwrap();
+    assert_eq!(g.node("out").unwrap().links.get("surface"), Some(&library));
+    assert!(!takes_over(&g, &library, "bsdf"), "it feeds nothing now");
+    assert!(take_over(&mut g, &library, "bsdf").is_err());
+
+    let mut g = graph();
+    assert!(!takes_over(&g, "n", "bsdf"), "a number is no material");
+    assert!(!takes_over(&g, "n", "n"));
+    take_over(&mut g, "v", "n").unwrap();
+    let bsdf = &g.node("bsdf").unwrap().links;
+    assert_eq!((bsdf.get("roughness"), bsdf.get("coat")), (Some(&"v".to_string()), Some(&"v".to_string())));
+
+    let mut g = graph();
+    assert!(!takes_over(&g, "n", "w"), "the wave feeds only the noise itself");
+    g.link("w", "bsdf", "metallic").unwrap();
+    take_over(&mut g, "n", "w").unwrap();
+    assert_eq!(g.node("bsdf").unwrap().links.get("metallic").map(String::as_str), Some("n"));
+    assert_eq!(g.node("n").unwrap().links.get("w").map(String::as_str), Some("w"), "that one would close a loop");
+}

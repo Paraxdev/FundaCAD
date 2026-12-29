@@ -79,7 +79,8 @@ fn a_dragged_wire_fits_only_where_it_may_link() {
     g.link("noise", "mix", "a").unwrap();
     assert!(fits(&g, Some("noise"), None, "bsdf", Some("metallic")));
     assert!(!fits(&g, Some("noise"), None, "out", Some("surface")));
-    assert!(!fits(&g, Some("noise"), None, "noise", None), "an output never ends an output's wire");
+    assert!(!fits(&g, Some("noise"), None, "noise", None), "it is its own output");
+    assert!(!fits(&g, Some("noise"), None, "bsdf", None), "a number is no material");
     assert!(!fits(&g, Some("mix"), None, "mix", Some("b")), "its own input");
     assert!(fits(&g, None, Some(("mix", "b")), "noise", None));
     g.add("math", (0.0, 0.0)).unwrap();

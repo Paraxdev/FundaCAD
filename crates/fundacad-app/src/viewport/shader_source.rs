@@ -229,6 +229,26 @@ pub fn add_on(g: &mut Graph, kind: &str, end: &End, at: (f32, f32)) -> Result<()
     Ok(())
 }
 
+/// The inputs the output `of` feeds that `from` can feed in its place.
+fn over(g: &Graph, from: &str, of: &str) -> Vec<(String, String)> {
+    let fed = g.links().into_iter().filter(|(f, ..)| f == of && from != of);
+    fed.map(|(_, to, input)| (to, input)).filter(|(to, input)| g.can_link(from, to, input).is_ok()).collect()
+}
+
+/// Whether a wire off `from` let go on the output `of` changes anything.
+pub fn takes_over(g: &Graph, from: &str, of: &str) -> bool {
+    !over(g, from, of).is_empty()
+}
+
+/// Feeds what the output `of` fed from `from`, but for what `from` is itself made of.
+pub fn take_over(g: &mut Graph, from: &str, of: &str) -> Result<(), String> {
+    let to = over(g, from, of);
+    if to.is_empty() {
+        return Err("nothing to take over".into());
+    }
+    to.iter().try_for_each(|(to, input)| g.link(from, to, input).map(|_| ()).map_err(|e| format!("{e:?}")))
+}
+
 /// Deletes the source of `to`'s `input` with all that fed only it.
 pub fn remove(g: &mut Graph, to: &str, input: &str) -> Result<(), String> {
     let gone = chain(g, to, input);

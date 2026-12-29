@@ -1897,6 +1897,11 @@ pub enum Edit {
         to: String,
         input: String,
     },
+    /// Feeds what the output `of` fed from `from`, see [`super::shader_source::take_over`].
+    TakeOver {
+        from: String,
+        of: String,
+    },
     /// Deletes the source of `to`'s `input` with all that fed only it.
     RemoveSource {
         to: String,
@@ -1977,6 +1982,7 @@ impl Graph {
                 }
             }
             Edit::Plug { kind, to, input } => super::shader_source::plug(self, kind, to, input)?,
+            Edit::TakeOver { from, of } => super::shader_source::take_over(self, from, of)?,
             Edit::RemoveSource { to, input } => super::shader_source::remove(self, to, input)?,
             Edit::AddOn { kind, end, at } => super::shader_source::add_on(self, kind, end, *at)?,
             Edit::Paste { clip, at } => {
