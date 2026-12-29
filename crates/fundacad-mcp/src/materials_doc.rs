@@ -253,13 +253,15 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
     }
 }
 
-/// What each port takes: a number, a color, a vector, a normal (from bump) or a shader (from principled or another material).
+/// What each port takes: a number, a color, a vector, a normal (from bump), a displacement or a shader
+/// (from principled or another material).
 fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
     Some(match (kind, port) {
         ("reroute", "in") => "all",
         ("output", "color") | ("principled", "baseColor" | "tint" | "subsurfaceRadius") => "color",
         ("output", "surface") | ("mixmaterials", "a" | "b") => "shader",
         ("principled", "normal") => "normal",
+        ("principled", "displacement") => "displacement",
         (
             "noise" | "voronoi" | "wave" | "scratches" | "brushed" | "picture" | "mapping" | "brick" | "tiles"
             | "checker" | "dots" | "fade" | "wood" | "marble" | "whitenoise" | "flakes",
@@ -282,6 +284,7 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
         | ("brightness", "brightness" | "contrast")
         | ("gamma", "gamma")
         | ("bump", "height")
+        | ("displacement", "height" | "strength" | "middle")
         | ("edge", "breakup")
         | (
             "principled",
@@ -306,8 +309,13 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
     }
     let named = |first: &str, outputs: &[&str]| output.is_none_or(|o| o == first || outputs.contains(&o));
     match kind {
-        "position" => return named("world", &["body"]).then_some("vector"),
-        "direction" => return named("facing", &["view"]).then_some("vector"),
+        "position" => return named("world", &["body", "box", "camera", "window"]).then_some("vector"),
+        "direction" => return named("facing", &["view", "reflection"]).then_some("vector"),
+        "camera" if output == Some("direction") => return Some("vector"),
+        "camera" => return named("distance", &["depth"]).then_some("number"),
+        "projection" => return named("vector", &[]).then_some("vector"),
+        "bodyrandom" if matches!(output, Some("center" | "size")) => return Some("vector"),
+        "bodyrandom" => return named("random", &[]).then_some("number"),
         "split" => return named("x", &["y", "z"]).then_some("number"),
         "brick" | "tiles" if matches!(output, Some("value" | "random" | "joint")) => return Some("number"),
         "checker" | "wood" | "marble" if output == Some("value") => return Some("number"),
@@ -322,6 +330,7 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
         | "tiles" | "checker" | "wood" | "marble" => "color",
         "principled" | "mixmaterials" | "librarymaterial" => "shader",
         "bump" => "normal",
+        "displacement" => "displacement",
         "vectormath" if ["dot", "length", "distance"].contains(&set("op")) => "number",
         "mapping" | "combine" | "vectormath" => "vector",
         "switch" => match set("kind") {
@@ -343,6 +352,7 @@ fn reroute_gives(node: &Value, by_id: &BTreeMap<&str, &Value>) -> Option<&'stati
                 Some("asColor") => "color",
                 Some("asVector") => "vector",
                 Some("asNormal") => "normal",
+                Some("asHeight") => "displacement",
                 Some("asShader") => "shader",
                 _ => "number",
             });
@@ -379,8 +389,8 @@ const CLAMPS: &[&str] = &["unclamped", "clamped"];
 const AXES: &[&str] = &["alongZ", "alongX", "alongY"];
 
 /// The choices of the nodes that have them, the Picture's apart.
-const NODE_CHOICES: [(&str, &str, &[&str]); 13] = [
-    ("reroute", "carries", &["asValue", "asColor", "asVector", "asNormal", "asShader"]),
+const NODE_CHOICES: [(&str, &str, &[&str]); 15] = [
+    ("reroute", "carries", &["asValue", "asColor", "asVector", "asNormal", "asHeight", "asShader"]),
     ("reroute", "wires", &["asWire", "asName"]),
     (
         "math",
@@ -460,6 +470,8 @@ const NODE_CHOICES: [(&str, &str, &[&str]); 13] = [
     ("fade", "way", &["linear", "ball", "tube"]),
     ("fade", "axis", AXES),
     ("wood", "axis", AXES),
+    ("projection", "projection", &["box", "flat", "cylinder", "sphere", "fromView"]),
+    ("projection", "axis", AXES),
 ];
 
 fn choice_fault(id: &str, kind: &str, params: &Value) -> Option<String> {
@@ -482,7 +494,7 @@ fn fits(gives: &str, wants: &str) -> bool {
         "all" => true,
         "any" => ["number", "color", "vector"].contains(&gives),
         _ if gives == wants => true,
-        "vector" => gives == "number" || gives == "color",
+        "vector" | "displacement" => gives == "number" || gives == "color",
         _ => gives == "vector" && ["number", "color", "normal"].contains(&wants),
     }
 }

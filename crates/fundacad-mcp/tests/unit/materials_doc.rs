@@ -735,18 +735,63 @@ fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
         ("marble", "value", "roughness"),
         ("whitenoise", "color", "baseColor"),
         ("flakes", "normal", "normal"),
+        ("bodyrandom", "size", "baseColor"),
+        ("position", "window", "baseColor"),
+        ("direction", "reflection", "baseColor"),
+        ("camera", "depth", "roughness"),
+        ("camera", "direction", "baseColor"),
     ] {
         made(json!({"id": "v", "type": kind}), input, &format!("v:{output}")).unwrap_or_else(|e| panic!("{kind}: {e}"));
     }
     made(json!({"id": "v", "type": "bodyrandom"}), "roughness", "v").unwrap();
+    made(json!({"id": "v", "type": "camera"}), "roughness", "v").unwrap();
+    made(json!({"id": "v", "type": "projection", "params": {"projection": "fromView"}}), "baseColor", "v").unwrap();
     for (bad, input, output, word) in [
         (json!({"id": "v", "type": "tiles", "params": {"shape": "octagon"}}), "baseColor", "v", "takes shape as"),
         (json!({"id": "v", "type": "wood", "params": {"axis": "alongW"}}), "baseColor", "v", "takes axis as"),
         (json!({"id": "v", "type": "bodyrandom", "in": {"position": "at"}}), "roughness", "v", "no input position"),
         (json!({"id": "v", "type": "wood"}), "roughness", "v:joint", "does not give"),
+        (json!({"id": "v", "type": "camera"}), "roughness", "v:window", "does not give"),
+        (
+            json!({"id": "v", "type": "projection", "params": {"projection": "camera"}}),
+            "baseColor",
+            "v",
+            "takes projection as",
+        ),
         (json!({"id": "v", "type": "tiles", "in": {"position": "b"}}), "baseColor", "v", "takes a vector"),
     ] {
         let why = made(bad.clone(), input, output).unwrap_err();
+        assert!(why.contains(word), "{bad}: {why}");
+    }
+}
+
+#[test]
+fn a_displacement_goes_into_the_material_alone() {
+    let made = |nodes: Value| {
+        let mut list = nodes.as_array().unwrap().clone();
+        list.push(json!({"id": "n", "type": "noise"}));
+        list.push(json!({"id": "c", "type": "rgb"}));
+        list.push(json!({"id": "at", "type": "position"}));
+        list.push(json!({"id": "o", "type": "output", "in": {"surface": "m"}}));
+        let graph = json!({"nodes": list, "output": "o"});
+        let got = set(&mut new_document(), &args(json!({"name": "Raised", "surfaceGraph": graph})));
+        got.map(|_| ()).map_err(|e| e.to_string())
+    };
+    let moved = |from: &str| json!({"id": "m", "type": "principled", "in": {"displacement": from}});
+    let node =
+        json!({"id": "d", "type": "displacement", "in": {"height": "n", "middle": "n"}, "params": {"strength": 2}});
+    made(json!([node, moved("d")])).unwrap();
+    made(json!([moved("n")])).unwrap();
+    made(json!([moved("c")])).unwrap();
+    made(json!([node, {"id": "r", "type": "reroute", "in": {"in": "d"}}, moved("r")])).unwrap();
+    made(json!([{"id": "r", "type": "reroute", "params": {"carries": "asHeight"}}, moved("r")])).unwrap();
+    for (bad, word) in [
+        (json!([node, {"id": "m", "type": "principled", "in": {"normal": "d"}}]), "takes a normal"),
+        (json!([node, {"id": "m", "type": "principled", "in": {"roughness": "d"}}]), "takes a number"),
+        (json!([moved("at")]), "takes a displacement"),
+        (json!([{"id": "d", "type": "displacement", "in": {"scale": "n"}}, moved("d")]), "no input scale"),
+    ] {
+        let why = made(bad.clone()).unwrap_err();
         assert!(why.contains(word), "{bad}: {why}");
     }
 }
