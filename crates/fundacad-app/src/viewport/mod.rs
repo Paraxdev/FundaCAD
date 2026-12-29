@@ -130,6 +130,7 @@ pub mod mesh;
 pub mod mirror;
 pub mod motion;
 pub mod navigate;
+mod near;
 mod origin_tiles;
 mod over_trace;
 pub mod paint;
@@ -392,6 +393,7 @@ pub(crate) struct ViewWindow {
     display: Display,
     trace: trace::Host,
     reliefs: relief::Reliefs,
+    nears: near::Nears,
     /// The window's scale factor at the last paint, which sizes the traced picture.
     trace_scale: f32,
     /// The on screen keyboard was asked for, and a tap on a value just now asked for it.
@@ -423,6 +425,7 @@ impl ViewWindow {
             display,
             trace: trace::Host::new(MAIN_TEXTURE + 1),
             reliefs: Default::default(),
+            nears: Default::default(),
             trace_scale: 1.0,
             keyboard: false,
             value_tap: false,
@@ -1365,6 +1368,7 @@ impl Viewport {
         }
         Overlay {
             reliefs,
+            nears: self.nears(),
             hover,
             stretch,
             moved: self.moved_bodies(),
@@ -1417,11 +1421,21 @@ impl Viewport {
         self.win.reliefs.shown(&self.scene, finishes, faces)
     }
 
-    /// True while a body is still being moved.
+    fn nears(&self) -> near::Shown {
+        if self.shows_relief() {
+            self.win.nears.shown(&self.scene)
+        } else {
+            Default::default()
+        }
+    }
+
+    /// True while a body is still being moved or what is near one worked out.
     fn relief_update(&mut self) -> bool {
         let on = self.shows_relief();
         let (finishes, faces) = if on { (self.body_finishes(), self.face_finishes()) } else { Default::default() };
-        self.win.reliefs.step(&self.scene, on, &finishes, &faces)
+        let looking = self.win.nears.step(&self.scene, on, &finishes, &faces);
+        let nears = self.nears();
+        self.win.reliefs.step(&self.scene, on, &finishes, &faces, &nears) | looking
     }
 
     /// Lowers the frame's look for the rendering mode; captures go through `overlay` alone and keep full quality.
@@ -1546,6 +1560,7 @@ impl Viewport {
             ),
             scale,
             reliefs: self.reliefs(&materials, &faces),
+            nears: self.nears(),
             materials,
             faces,
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),

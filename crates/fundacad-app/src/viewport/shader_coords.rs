@@ -1,4 +1,4 @@
-//! The Camera and Projection nodes and the places the Position node gives to the body's box and the view, which
+//! The Camera, Projection and Near nodes and the places the Position node gives to the body's box and the view, which
 //! coords.wgsl works out.
 
 #[cfg(test)]
@@ -10,8 +10,9 @@ use crate::viewport::shader_graph::{along, Socket::Float, Socket::Vector, Spec, 
 
 const FROM: f32 = 67.0;
 const PROJECT: f32 = 68.0;
+const NEARBY: f32 = near::OP_NEAR;
 #[cfg(test)]
-pub const CODES: [f32; 2] = [FROM, PROJECT];
+pub const CODES: [f32; 3] = [FROM, PROJECT, NEARBY];
 
 /// FROM's kinds, as g_from counts them.
 const KINDS: [(&str, &str); 6] = [
@@ -23,10 +24,13 @@ const KINDS: [(&str, &str); 6] = [
     ("camera", "direction"),
 ];
 
+/// NEARBY's, as g_close counts them.
+const GIVES: [&str; 3] = ["close", "distance", "toward"];
+
 /// Added to PROJECT's first number for how the face lies instead of the place on it.
 const FACE: f32 = 32.0;
 
-pub const SPECS: [Spec; 2] = [
+pub const SPECS: [Spec; 3] = [
     Spec {
         kind: "camera",
         group: "vectors",
@@ -47,6 +51,13 @@ pub const SPECS: [Spec; 2] = [
             along("centerZ"),
         ],
     },
+    Spec {
+        kind: "near",
+        group: "vectors",
+        outputs: &[("close", Float), ("distance", Float), ("toward", Vector)],
+        inputs: &[],
+        params: &[("reach", Param::Float { lo: 0.1, hi: 500.0, default: 10.0 })],
+    },
 ];
 
 impl Compiler<'_> {
@@ -54,6 +65,10 @@ impl Compiler<'_> {
     pub(super) fn coords(&mut self, n: &Node, key: &str) -> Option<V> {
         if n.kind == "projection" {
             return self.projected(n, false);
+        }
+        if n.kind == "near" {
+            let gives = GIVES.iter().position(|k| *k == key)? as f32;
+            return self.out(NEARBY, None, None, [param(n, "reach"), gives, 0.0, 0.0]);
         }
         let kind = KINDS.iter().position(|k| *k == (n.kind.as_str(), key))?;
         self.out(FROM, None, None, [kind as f32, 0.0, 0.0, 0.0])

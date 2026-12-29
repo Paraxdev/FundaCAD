@@ -275,6 +275,7 @@ fn g_pattern(op: u32, p: vec3f, n: vec3f, c: vec3f, k: vec4f, a: vec4f) -> vec4f
     case 66u: { return vec4f(g_fade(a.xyz, k)); }
     case 67u: { return g_from(p, c, g_body().xyz, u32(k.x)); }
     case 68u: { return g_projected(p, n, c, g_body().xyz, k); }
+    case 69u: { return g_close(p, c, k); }
     default: { return a; }
   }
 }

@@ -72,6 +72,7 @@ pub fn body_desc(b: &Body, finish: Option<&Finish>, flags: Flags, faces: &[(u32,
         receive_shadow: flags.receive_shadow,
         camera: flags.camera,
         holdout: flags.holdout,
+        near: None,
     }
 }
 

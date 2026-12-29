@@ -56,6 +56,49 @@ fn g_project(p: vec3f, n: vec3f, c: vec3f, half: vec3f, k: vec4f) -> GFace {
   }
   return g_side(q, axis, facing < 0.0);
 }
+// The grid near.rs lays over the body, which stands behind the body's own row: the way the distance to the closest other
+// body grows and the distance itself, `far` where none is near.
+fn g_near_at(p: vec3f, far: f32) -> vec4f {
+  let base = 2u + 2u * u32(graph_op(0u).x);
+  let at = graph_op(base);
+  let cells = vec3u(graph_op(base + 1u).xyz);
+  if (cells.x == 0u) { return vec4f(0.0, 0.0, 0.0, far); }
+  let q = clamp((p - at.xyz) / at.w, vec3f(0.0), 4.0 * vec3f(cells) - 1e-3);
+  let c = min(vec3u(q * 0.25), cells - 1u);
+  let i = c.x + cells.x * (c.y + cells.y * c.z);
+  let held = graph_op(base + 2u + i / 4u)[i % 4u];
+  if (held < 0.0) { return vec4f(0.0, 0.0, 0.0, far); }
+  let f = q - 4.0 * vec3f(c);
+  let o = min(vec3u(f), vec3u(3u));
+  let t = f - vec3f(o);
+  var sum = vec4f(0.0);
+  for (var k = 0u; k < 8u; k++) {
+    let by = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u);
+    let e = o + by;
+    let j = e.x + 5u * (e.y + 5u * e.z);
+    let d = graph_op(base + u32(held) + j / 4u)[j % 4u];
+    let w = select(1.0 - t, t, by == vec3u(1u));
+    let s = select(vec3f(-1.0), vec3f(1.0), by == vec3u(1u));
+    sum += d * vec4f(s * vec3f(w.y * w.z, w.x * w.z, w.x * w.y), w.x * w.y * w.z);
+  }
+  return sum;
+}
+// The Near node. `k` is (how far it looks in mm, what to give): 0 for 1 where the bodies touch down to 0 that far off,
+// 1 the distance and 2 the way to the closest one. A preview shows a round body in the middle.
+fn g_close(p: vec3f, c: vec3f, k: vec4f) -> vec4f {
+  let far = max(k.x, 1e-3);
+  var d = vec4f(0.0, 0.0, 0.0, far);
+  if (g_flat) {
+    d = vec4f(p - c, max(length(p - c) - 0.25 * far, 0.0));
+  } else {
+    d = g_near_at(p, far);
+  }
+  if (k.y > 1.5) {
+    let long = length(d.xyz);
+    return vec4f(select(vec3f(0.0), -d.xyz / max(long, 1e-9), long > 1e-6 && d.w < far), 1.0);
+  }
+  return vec4f(select(1.0 - clamp(d.w / far, 0.0, 1.0), min(d.w, far), k.y > 0.5));
+}
 // A direction square to the unit vector `u`, the same one whenever asked.
 fn g_beside(u: vec3f) -> vec3f {
   return normalize(cross(u, select(vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0), abs(u.z) > 0.9)));

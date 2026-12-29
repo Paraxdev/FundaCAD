@@ -89,6 +89,7 @@ pub struct View<'a> {
     pub faces: Vec<feed::Faces>,
     /// What is traced in place of the scene's bodies.
     pub reliefs: super::relief::Shown,
+    pub nears: super::near::Shown,
     /// Each scene body's render flags, in scene order.
     pub flags: Vec<crate::viewport::lights::Flags>,
     pub lamps: fundacad_tracer::Lamps,
@@ -109,6 +110,7 @@ struct Sent {
     materials: Option<Vec<Option<crate::viewport::material::Finish>>>,
     faces: Option<Vec<feed::Faces>>,
     reliefs: Option<super::relief::Shown>,
+    nears: Option<super::near::Shown>,
     flags: Option<Vec<crate::viewport::lights::Flags>>,
     camera: Option<fundacad_tracer::Camera>,
     look: Option<fundacad_tracer::Look>,
@@ -353,12 +355,14 @@ impl Host {
             || self.sent.materials.as_ref() != Some(&v.materials)
             || self.sent.faces.as_ref() != Some(&v.faces)
             || self.sent.reliefs.as_ref() != Some(&v.reliefs)
+            || self.sent.nears.as_ref() != Some(&v.nears)
             || self.sent.flags.as_ref() != Some(&v.flags)
         {
             self.sent.revision = Some(v.scene.revision);
             self.sent.materials = Some(v.materials.clone());
             self.sent.faces = Some(v.faces.clone());
             self.sent.reliefs = Some(v.reliefs.clone());
+            self.sent.nears = Some(v.nears.clone());
             self.sent.flags = Some(v.flags.clone());
             let finish = |i: usize| v.materials.get(i).cloned().flatten();
             let flags = |i: usize| v.flags.get(i).copied().unwrap_or_default();
@@ -374,6 +378,7 @@ impl Host {
                     .map(|(i, b)| worker::Dressed {
                         body: b.source.clone(),
                         raised: v.reliefs.of(i, b).cloned(),
+                        near: v.nears.get(i).cloned(),
                         finish: finish(i),
                         flags: flags(i),
                         faces: v.faces.get(i).cloned().unwrap_or_default(),

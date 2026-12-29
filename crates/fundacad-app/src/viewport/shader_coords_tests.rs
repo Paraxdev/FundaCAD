@@ -2,7 +2,7 @@ use glam::{vec3, Vec3};
 use serde_json::{json, Value};
 
 use super::*;
-use crate::viewport::shader_program::patterns::tests::{color_of, colors, At, HI, LO};
+use crate::viewport::shader_program::patterns::tests::{color_of, colors, colors_near, At, HI, LO};
 
 fn middle() -> Vec3 {
     (LO + HI) * 0.5
@@ -156,4 +156,42 @@ fn the_places_are_ops_of_the_built_kernel() {
         [PROJECT, PROJECT, super::super::vectors::AT, NOISE, OUT_BASE],
         "the place, its face, then both held"
     );
+}
+
+#[test]
+fn a_surface_reads_how_near_the_closest_body_is_and_where() {
+    let node = json!([{"id": "k", "type": "near", "params": {"reach": 8.0}}]);
+    let programs = [
+        color_of(node.clone(), "k"),
+        shown(node.clone(), "k:distance", 0.05),
+        shown(node, "k:toward", 0.5),
+        // Another material of the body that looks less far.
+        color_of(json!([{"id": "k", "type": "near", "params": {"reach": 4.0}}]), "k"),
+    ];
+    let mesh = |lo: Vec3, hi: Vec3| {
+        let b = crate::viewport::scene::tests::block(lo, hi, "f1");
+        let m = crate::viewport::trace::feed::mesh_of(&b, &[]);
+        near::Surface::new(&m.positions, &m.indices).unwrap()
+    };
+    // A block 2 mm above the top.
+    let (own, above) = (mesh(LO, HI), mesh(vec3(90.0, -7.0, 45.0), vec3(110.0, 25.0, 60.0)));
+    let grid = Grid::new(near::field(&own, &[&above], 8.0, 600, &|| false).unwrap());
+    let by = vec3(3.0, -5.0, 1.0);
+    let at = [vec3(100.0, 9.0, 43.0), vec3(113.0, 9.0, 43.0), vec3(128.0, 9.0, 43.0), vec3(100.0, 9.0, 21.0)];
+    let places: Vec<At> = at.map(|p| (p + by, Vec3::Z, 0.01)).into();
+    let Some(got) = colors_near(&programs, &places, Some((&grid, by))) else { return };
+    let close = |got: Vec3, want: Vec3, what: &str| assert!((got - want).abs().max_element() < 0.04, "{what}: {got}");
+    let side = vec3(-3.0, 0.0, 2.0);
+    for (i, (d, way)) in [(2.0, Vec3::Z), (side.length(), side.normalize()), (8.0, Vec3::ZERO), (8.0, Vec3::ZERO)]
+        .into_iter()
+        .enumerate()
+    {
+        close(got[0][i], Vec3::splat(1.0 - d / 8.0), "closeness");
+        close(got[1][i], Vec3::splat(d * 0.05 + 0.5), "distance");
+        close(got[2][i], way * 0.5 + 0.5, "the way there");
+        close(got[3][i], Vec3::splat((1.0 - d / 4.0).max(0.0)), "closeness of the shorter look");
+    }
+    let alone = colors(&programs, &places).unwrap();
+    assert!(alone[0].iter().all(|c| *c == Vec3::ZERO), "nothing is near without a grid");
+    near(alone[1][0], Vec3::splat(0.9), "the farthest it looks");
 }

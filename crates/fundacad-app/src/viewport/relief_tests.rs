@@ -125,7 +125,23 @@ fn a_view_that_draws_no_material_asks_for_nothing_and_stops_what_runs() {
     let mut r = Reliefs::default();
     let stop = Arc::new(AtomicBool::new(false));
     r.asked.insert(origin.id.clone(), Asked { origin: origin.clone(), stop: stop.clone() });
-    assert!(!r.step(&s, false, &[Some(finish(1.0, true))], &[]));
+    assert!(!r.step(&s, false, &[Some(finish(1.0, true))], &[], &Default::default()));
     assert!(stop.load(Ordering::Relaxed) && r.asked.is_empty());
-    assert!(!r.step(&s, true, &[Some(Finish::plain(0))], &[]));
+    assert!(!r.step(&s, true, &[Some(Finish::plain(0))], &[], &Default::default()));
+}
+
+#[test]
+fn a_height_that_looks_for_other_bodies_is_made_anew_with_their_grid() {
+    let near = json!({"output": "out", "nodes": [
+        {"id": "n", "type": "near"},
+        {"id": "bsdf", "type": "principled", "in": {"displacement": "n"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}},
+    ]});
+    let program = super::super::shader_program::report(&Graph::of_json(&near).unwrap()).program;
+    let looks = Finish { graph: program, ..Finish::plain(0xffffff) };
+    let grid = Grid::new(fundacad_tracer::near::NONE.to_vec());
+    let of = |f: &Finish, g: Option<&Arc<Grid>>| Moves::of(Some(f), &[]).unwrap().beside(g);
+    assert_ne!(of(&looks, None), of(&looks, Some(&grid)));
+    let plain = finish(1.0, true);
+    assert_eq!(of(&plain, None), of(&plain, Some(&grid)));
 }

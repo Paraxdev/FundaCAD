@@ -27,6 +27,7 @@ pub fn span(program: &[[f32; 4]], least: f32) -> f32 {
             TILES => Some(k[0] * 4.0),
             GROWN => Some(k[0] * if k[3] > 3.5 { 2.5 } else { 10.0 }),
             FADE => Some(k[1]),
+            crate::near::OP_NEAR => Some(k[0] * 2.0),
             op => PATTERNS.contains(&op).then_some(k[0] * 10.0),
         })
         .chain(crate::wear::reach(program).map(|r| r * 2.0))
@@ -41,6 +42,7 @@ pub fn features(program: &[[f32; 4]]) -> impl Iterator<Item = f32> + '_ {
             TILES => Some(k[0] * 0.25),
             GROWN => Some(k[0]),
             FADE => Some(k[1]),
+            crate::near::OP_NEAR => Some(k[0]),
             op => PATTERNS.contains(&op).then_some(k[0]),
         })
         .chain(crate::wear::reach(program))

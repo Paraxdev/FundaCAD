@@ -359,6 +359,8 @@ fn pack_body_uniform(bytes: &mut [u8], stride: usize, index: usize, uniform: &Bo
 pub struct Overlay {
     /// What is drawn in place of the scene's bodies.
     pub reliefs: super::relief::Shown,
+    /// How far the scene's bodies are from each other, for the graphs that ask.
+    pub nears: super::near::Shown,
     /// The hovered face and the one it left, by body, face, whether it can be pushed and how strongly it shows.
     pub hover: [Option<(usize, u32, bool, f32)>; 2],
     /// The body whose masked vertices move, and by how much.
@@ -1903,6 +1905,13 @@ impl Renderer {
                 // A wearing body's graph is read in the body's own place, studio.wgsl's graph_at.
                 let carried = carry.map_or(gpu.own, |m| placed(gpu.own, m));
                 let picture_box = |w: [f32; 4]| stretched(if w[1] + w[2] > 0.0 { gpu.own } else { carried }, moved);
+                let near = |w: [f32; 4]| {
+                    let by = carry.filter(|_| w[1] + w[2] == 0.0).map_or(Vec3::ZERO, |m| {
+                        let middle = (gpu.own.0 + gpu.own.1) * 0.5;
+                        m.transform_point3(middle) - middle
+                    });
+                    overlay.nears.get(i).map(|g| (&**g, by))
+                };
                 let graph = overlay.graphs.get(i);
                 let worn_edges = graph.map_or([0.0; 4], |g| wear(g, i));
                 let number = overlay.body_numbers.get(i).copied().unwrap_or(0.0);
@@ -1924,7 +1933,8 @@ impl Renderer {
                     dye,
                     lobes,
                     place,
-                    graph: graph.map_or([0.0; 4], |g| g.place(picture_box(worn_edges), number, &mut rows)),
+                    graph: graph
+                        .map_or([0.0; 4], |g| g.place(picture_box(worn_edges), number, near(worn_edges), &mut rows)),
                     wear: worn_edges,
                 };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
@@ -1935,7 +1945,9 @@ impl Renderer {
                     let graph = graphs.get(k);
                     let worn_edges = graph.map_or([0.0; 4], |g| wear(g, *slot));
                     let u = BodyUniforms {
-                        graph: graph.map_or([0.0; 4], |g| g.place(picture_box(worn_edges), number, &mut rows)),
+                        graph: graph.map_or([0.0; 4], |g| {
+                            g.place(picture_box(worn_edges), number, near(worn_edges), &mut rows)
+                        }),
                         wear: worn_edges,
                         glow: [glow[0], glow[1], solid(material), glow[3]],
                         paint,

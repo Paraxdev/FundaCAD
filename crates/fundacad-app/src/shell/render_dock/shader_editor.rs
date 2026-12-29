@@ -1248,7 +1248,7 @@ fn socket_of(n: &Node, output: &str) -> Socket {
 }
 
 /// The outputs named for what they give rather than for their kind.
-const NAMED_OUTPUTS: [&str; 19] = [
+const NAMED_OUTPUTS: [&str; 21] = [
     "alpha",
     "random",
     "joint",
@@ -1263,6 +1263,8 @@ const NAMED_OUTPUTS: [&str; 19] = [
     "distance",
     "depth",
     "direction",
+    "close",
+    "toward",
     "center",
     "size",
     "x",

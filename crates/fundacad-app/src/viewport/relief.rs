@@ -12,10 +12,11 @@ use std::time::Duration;
 use fundacad_tracer::graph_heights::GraphHeights;
 use fundacad_tracer::graph_preview::Failure;
 use fundacad_tracer::scene::Relief;
-use fundacad_tracer::{relief as split, wear, Mesh};
+use fundacad_tracer::{near, relief as split, wear, Mesh};
 use glam::Vec3;
 
 use super::material::Finish;
+use super::near::Grid;
 use super::scene::{Body, Scene, SceneBody};
 use super::shader_program::Program;
 use super::trace::{avail, feed};
@@ -106,6 +107,8 @@ impl std::fmt::Debug for Shown {
 struct Moves {
     body: Option<Arc<Program>>,
     faces: Vec<(u32, Option<Arc<Program>>)>,
+    /// What is near the body, where a height asks for it.
+    near: Option<Arc<Grid>>,
     budget: usize,
 }
 
@@ -115,7 +118,14 @@ impl Moves {
         let body = finish.and_then(height);
         let faces: Vec<_> = faces.iter().map(|(f, m)| (*f, height(m))).collect();
         let any = body.is_some() || faces.iter().any(|(_, p)| p.is_some());
-        any.then_some(Moves { body, faces, budget: 0 })
+        any.then_some(Moves { body, faces, near: None, budget: 0 })
+    }
+
+    /// With the body's grid when one of the heights reads it.
+    fn beside(self, near: Option<&Arc<Grid>>) -> Moves {
+        let looks = |p: &Option<Arc<Program>>| p.as_ref().is_some_and(|p| near::reach(p.used()) > 0.0);
+        let looks = looks(&self.body) || self.faces.iter().any(|(_, p)| looks(p));
+        Moves { near: near.filter(|_| looks).cloned(), ..self }
     }
 
     fn on(&self, face: u32) -> Option<&Arc<Program>> {
@@ -163,14 +173,22 @@ impl Default for Reliefs {
 
 impl Reliefs {
     /// Asks for what the scene's materials move now, `on` while a view draws it. True while a thread still works.
-    pub fn step(&mut self, scene: &Scene, on: bool, finishes: &[Option<Finish>], faces: &[Vec<(u32, Finish)>]) -> bool {
+    pub fn step(
+        &mut self,
+        scene: &Scene,
+        on: bool,
+        finishes: &[Option<Finish>],
+        faces: &[Vec<(u32, Finish)>],
+        nears: &super::near::Shown,
+    ) -> bool {
         self.land();
         if !on {
             self.asked.clear();
             return false;
         }
         let of = |i: usize| Moves::of(finishes.get(i)?.as_ref(), faces.get(i).map_or(&[][..], |f| f));
-        let wanted: Vec<(usize, Moves)> = (0..scene.bodies.len()).filter_map(|i| Some((i, of(i)?))).collect();
+        let wanted: Vec<(usize, Moves)> =
+            (0..scene.bodies.len()).filter_map(|i| Some((i, of(i)?.beside(nears.get(i))))).collect();
         let budget = PER_BODY.min(IN_ALL / wanted.len().max(1));
         let id = |i: usize| &scene.bodies[i].source.id;
         self.held.retain(|k, _| wanted.iter().any(|(i, _)| id(*i) == k));
@@ -318,7 +336,8 @@ fn raise(
     for program in &programs {
         let places = fine.touched(|t| moves.on(face(t)) == Some(program));
         let mut rows = vec![];
-        program.place((lo, hi), fundacad_tracer::body_number(&origin.id), &mut rows);
+        let near = moves.near.as_ref().map(|g| (&**g, Vec3::ZERO));
+        program.place((lo, hi), fundacad_tracer::body_number(&origin.id), near, &mut rows);
         let point = |&p: &u32| (spots[p as usize].into(), ways[p as usize].normalize_or_zero().into());
         let points: Vec<([f32; 3], [f32; 3])> = places.iter().map(point).collect();
         let found = gpu.heights(&rows, &edges, &points, edge, stop)?;

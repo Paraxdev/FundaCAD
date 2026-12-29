@@ -19,7 +19,11 @@ pub mod tools;
 #[path = "shader_vectors.rs"]
 pub mod vectors;
 
+use fundacad_tracer::near;
+use glam::Vec3;
+
 use super::look;
+use super::near::Grid;
 use super::pictures::{self, Use};
 use super::shader_graph::{
     self, Convert, Graph, Node, Param, Socket, AXES, CELL_FEATURES, CELL_METRICS, EDGE_SIDES, NOISE_DIMS, NOISE_KINDS,
@@ -129,9 +133,15 @@ impl Program {
     }
 
     /// Puts the program after `rows` for a body whose box is `lo` to `hi`, which its pictures are projected from, and
-    /// whose own number is `number`. The body's own row: its steps, 0 for none, its first row, then what it draws as
-    /// numbers to compare.
-    pub fn place(&self, (lo, hi): (glam::Vec3, glam::Vec3), number: f32, rows: &mut Vec<[f32; 4]>) -> [f32; 4] {
+    /// whose own number is `number`, with what is `near` it and how far the body has been moved since. The body's own
+    /// row: its steps, 0 for none, its first row, then what it draws as numbers to compare.
+    pub fn place(
+        &self,
+        (lo, hi): (Vec3, Vec3),
+        number: f32,
+        near: Option<(&Grid, Vec3)>,
+        rows: &mut Vec<[f32; 4]>,
+    ) -> [f32; 4] {
         use std::hash::{Hash, Hasher};
         if self.is_empty() {
             return [0.0; 4];
@@ -143,6 +153,13 @@ impl Program {
         rows.push(half.extend(number).to_array());
         let mut h = std::hash::DefaultHasher::new();
         rows[first..].as_flattened().iter().for_each(|v| v.to_bits().hash(&mut h));
+        if near::reach(self.used()) > 0.0 {
+            let start = rows.len();
+            rows.extend_from_slice(near.map_or(&near::NONE, |(g, _)| &g.rows));
+            let by = near.map_or(Vec3::ZERO, |n| n.1).to_array();
+            rows[start].iter_mut().zip(by).for_each(|(v, by)| *v += by);
+            (near.map(|(g, _)| g.number), by.map(f32::to_bits)).hash(&mut h);
+        }
         let h = h.finish();
         // Below 2^24, so an f32 holds them whole.
         [self.0[0][0], first as f32, (h & 0xff_ffff) as f32, (h >> 40) as f32]

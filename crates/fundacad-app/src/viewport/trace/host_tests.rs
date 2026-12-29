@@ -42,6 +42,7 @@ fn update(host: &mut Host, worn: &str) {
         materials: vec![Some(finish(worn))],
         faces: Vec::new(),
         reliefs: Default::default(),
+        nears: Default::default(),
         flags: Vec::new(),
         lamps: Default::default(),
         limits: limits::Limits { sample_cap: CAP, trace_scale: 1.0, ..limits::Side::View.defaults() },

@@ -18,20 +18,24 @@ pub(super) struct Emitters {
     pub(super) total: f32,
 }
 
-/// A material's place, its program, the box its pictures are projected from, where its body's edges start and the
-/// body's own number.
-type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2], Option<u32>, f32);
+/// A material's place, its program, the box its pictures are projected from, where its body's edges start, the body's
+/// own number and what is near it.
+type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2], Option<u32>, f32, &'a [[f32; 4]]);
 
 /// The graph programs after the materials, a material's twelve rows at a time, each material told where its own starts.
 /// A program is stored per body, with the box its pictures are projected from.
 fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
-    for (at, program, [lo, hi], edges, number) in graphs {
+    for (at, program, [lo, hi], edges, number, near) in graphs {
         let [outer, inner] = edges.map_or([0.0; 2], |_| wear::reach(program));
+        let looks = crate::near::reach(program) > 0.0;
         let mut program = program.to_vec();
         for k in 0..3 {
             program[0][k + 1] = 0.5 * (lo[k] + hi[k]);
         }
         program.push([0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1]), 0.5 * (hi[2] - lo[2]), *number]);
+        if looks {
+            program.extend_from_slice(near);
+        }
         let first = mats.len() as u32;
         for chunk in program.chunks(12) {
             let mut r = [[0.0f32; 4]; 12];
@@ -342,13 +346,15 @@ impl Tracer {
             // In the mesh's own space, where the graph is evaluated.
             let own = inst.body.materials.iter().any(|m| !m.graph.is_empty()).then(|| self.scene.mesh(&inst.body.key));
             let own = own.flatten().map_or([[0.0; 3]; 2], |m| own_box(&m.base().positions));
+            let near = inst.body.near.as_ref().map_or(&crate::near::NONE[..], |n| n);
+            let number = crate::body_number(&inst.body.id);
             graphs.extend(
                 inst.body
                     .materials
                     .iter()
                     .enumerate()
                     .filter(|m| !m.1.graph.is_empty())
-                    .map(|(k, m)| (at + k, m.graph.as_slice(), own, edges, crate::body_number(&inst.body.id))),
+                    .map(|(k, m)| (at + k, m.graph.as_slice(), own, edges, number, near)),
             );
             mats.extend(body);
         }

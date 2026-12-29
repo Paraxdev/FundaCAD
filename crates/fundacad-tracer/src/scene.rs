@@ -104,6 +104,9 @@ pub struct BodyDesc {
     /// Camera rays show the background where it is.
     #[serde(default)]
     pub holdout: bool,
+    /// [`crate::near::field`] of it in its own space, for a material that looks for what is near it.
+    #[serde(skip)]
+    pub near: Option<std::sync::Arc<Vec<[f32; 4]>>>,
 }
 
 impl Default for BodyDesc {
@@ -118,6 +121,7 @@ impl Default for BodyDesc {
             receive_shadow: true,
             camera: true,
             holdout: false,
+            near: None,
         }
     }
 }

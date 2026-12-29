@@ -17,6 +17,7 @@ pub mod graph_preview;
 pub mod lamps;
 pub mod lobes;
 pub mod material;
+pub mod near;
 pub mod oidn;
 pub use gpu::pictures_entry;
 pub mod pictures;

@@ -4,17 +4,16 @@ use serde_json::{json, Value};
 use super::*;
 use crate::viewport::shader_program::tools::tests::on_gpu;
 
-/// Rows a case takes: what it is read at, then its program.
-const ROWS: usize = 40;
+/// A row with how many each case has, then the cases: what one is read at and its program.
 const MAIN: &str = "
 @group(0) @binding(1) var<storage, read> rows: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> results: array<f32>;
 @group(0) @binding(3) var graph_pictures: texture_2d_array<f32>;
 var<private> first: u32;
-fn graph_op(i: u32) -> vec4f { return rows[first + 2u + min(i, 37u)]; }
+fn graph_op(i: u32) -> vec4f { return rows[first + 2u + min(i, u32(rows[0].x) - 3u)]; }
 @compute @workgroup_size(1)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  first = id.x / 3u * 40u;
+  first = 1u + id.x / 3u * u32(rows[0].x);
   let p = rows[first];
   g_foot = p.w;
   let n = rows[first + 1u].xyz;
@@ -45,19 +44,28 @@ const NUMBER: f32 = 0.37;
 
 /// The colors of each program at each place, for a body off the origin. None without a GPU.
 pub(in crate::viewport) fn colors(programs: &[Program], places: &[At]) -> Option<Vec<Vec<Vec3>>> {
-    let mut data = vec![];
+    colors_near(programs, places, None)
+}
+
+/// The same beside what `near` holds, moved by its vector.
+pub(in crate::viewport) fn colors_near(
+    programs: &[Program],
+    places: &[At],
+    near: Option<(&Grid, Vec3)>,
+) -> Option<Vec<Vec<Vec3>>> {
+    let mut cases = vec![];
     for p in programs {
         for (at, n, foot) in places {
             let mut rows = vec![at.extend(*foot).to_array(), n.extend(0.0).to_array()];
-            p.place((LO, HI), NUMBER, &mut rows);
-            assert!(rows.len() <= ROWS, "{}", rows.len());
-            // The number reads as the last row's w wherever the program ends.
-            rows.resize(ROWS, [0.0; 4]);
-            data.extend(rows);
+            p.place((LO, HI), NUMBER, near, &mut rows);
+            cases.push(rows);
         }
     }
-    let cases = 3 * programs.len() * places.len();
-    let Some(got) = on_gpu(MAIN, data.as_flattened(), cases) else {
+    let rows = cases.iter().map(Vec::len).max().unwrap_or(0);
+    cases.iter_mut().for_each(|c| c.resize(rows, [0.0; 4]));
+    let count = 3 * cases.len();
+    cases.insert(0, vec![[rows as f32, 0.0, 0.0, 0.0]]);
+    let Some(got) = on_gpu(MAIN, cases.concat().as_flattened(), count) else {
         eprintln!("no GPU, the patterns are not checked");
         return None;
     };

@@ -79,7 +79,7 @@ fn g_vectors(op: u32, p: vec3f, n: vec3f, v: vec3f, c: vec3f, k: vec4f, a: vec4f
     case 36u: { return vec4f(a.x, b.x, t, 1.0); }
     case 37u: { return vec4f(g_normal(a.xyz, n), 1.0); }
     // The built patterns, in patterns.wgsl, and the places of coords.wgsl.
-    case 60u, 61u, 62u, 63u, 64u, 65u, 66u, 67u, 68u: { return g_pattern(op, p, n, c, k, a); }
+    case 60u, 61u, 62u, 63u, 64u, 65u, 66u, 67u, 68u, 69u: { return g_pattern(op, p, n, c, k, a); }
     default: { return g_tools(op, a, b, k, t); }
   }
 }

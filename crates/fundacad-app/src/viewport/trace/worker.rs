@@ -13,6 +13,7 @@ use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
 use super::ways::{self, Bad, Card, Failed, Verdict, Ways};
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
+use crate::viewport::near::Grid;
 use crate::viewport::relief::Raised;
 use crate::viewport::scene::Body;
 use fundacad_core::qos;
@@ -83,6 +84,7 @@ pub struct Dressed {
     pub body: Arc<Body>,
     /// What its material's Displacement made of it, traced in its place.
     pub raised: Option<Arc<Raised>>,
+    pub near: Option<Arc<Grid>>,
     pub finish: Option<Finish>,
     pub flags: Flags,
     pub faces: feed::Faces,
@@ -1085,7 +1087,10 @@ fn send_bodies(t: &mut Tracer, bodies: &[Dressed]) {
     let own = bodies.iter().filter_map(|b| b.finish.as_ref());
     let programs = own.chain(bodies.iter().flat_map(|b| b.faces.iter().map(|f| &f.1))).map(|f| f.graph.used());
     t.set_pictures(&crate::viewport::pictures::atlas(programs));
-    let desc = |b: &Dressed| feed::body_desc(b.traced(), b.finish.as_ref(), b.flags, &b.faces);
+    let desc = |b: &Dressed| fundacad_tracer::BodyDesc {
+        near: b.near.as_ref().map(|g| g.rows.clone()),
+        ..feed::body_desc(b.traced(), b.finish.as_ref(), b.flags, &b.faces)
+    };
     let missing = t.set_bodies(bodies.iter().map(desc).collect());
     if missing.is_empty() {
         return;

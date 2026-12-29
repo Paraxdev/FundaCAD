@@ -331,6 +331,7 @@ def build():
     I["node-edge"] = ui(stroke("M4 20.5V11a7 7 0 0 1 7-7h9.5", 2.4), stroke("M9.4 20.5V13a3.6 3.6 0 0 1 3.6-3.6h7.5", 1.3))
     I["node-camera"] = ui(stroke(rr(3, 7, 12.5, 10, 2)), stroke("M15.5 11l5-3v8l-5-3"))
     I["node-projection"] = ui(circle(4.6, 12, 1.6), stroke("M6.4 11L13 6.5M6.4 13L13 17.5"), stroke("M13 6.5l7-2v15l-7-2z"))
+    I["node-near"] = ui(stroke(rr(2.5, 6.5, 6.5, 11, 1.5)), stroke(rr(15, 6.5, 6.5, 11, 1.5)), stroke("M10.7 12h2.6"))
     I["node-direction"] = ui(stroke("M3.5 20h17M12 15.6V4M8 8l4-4 4 4"))
     I["node-mapping"] = ui(stroke(rr(3.5, 11, 9.5, 9.5, 1.5)), stroke("M11 5.5h7.5V13M18.5 5.5L13 11"))
     I["node-split"] = ui(stroke("M3.5 12H9M9 12l6-6.5h5.5M9 12h11.5M9 12l6 6.5h5.5"))
