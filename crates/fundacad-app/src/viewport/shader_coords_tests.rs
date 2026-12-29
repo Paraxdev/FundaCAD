@@ -35,14 +35,19 @@ fn a_place_reads_in_the_body_and_from_the_camera() {
         shown(node("bodyrandom"), "k:center", 0.004),
         shown(node("bodyrandom"), "k:size", 0.01),
     ];
-    // The test's camera looks along y from 100 mm before the body's middle.
+    // The test's camera looks along y from 100 mm before the body's middle, the last point is behind it.
     let up = vec3(0.6, 0.0, 0.8);
-    let places: Vec<At> = [LO, middle(), HI, vec3(101.0, 3.0, 41.0)].map(|p| (p, up, 0.01)).into();
+    let places: Vec<At> =
+        [LO, middle(), HI, vec3(101.0, 3.0, 41.0), vec3(101.0, -150.0, 41.0)].map(|p| (p, up, 0.01)).into();
     let Some(got) = colors(&programs, &places) else { return };
     for (i, (p, n, _)) in places.iter().enumerate() {
         let d = vec3(p.x - 110.0, p.z - 32.0, p.y + 91.0);
-        near(got[0][i], (p - LO) / (HI - LO), "in the box");
-        near(got[1][i], vec3(0.5 + 0.5 * d.x / (0.5 * d.z), 0.5 + 0.5 * d.y / (0.4 * d.z), 0.0), "in the view");
+        near(got[0][i], ((p - LO) / (HI - LO)).max(Vec3::ZERO), "in the box");
+        near(
+            got[1][i],
+            vec3(0.5 + 0.5 * d.x / (0.5 * d.z.abs()), 0.5 + 0.5 * d.y / (0.4 * d.z.abs()), 0.0),
+            "in the view",
+        );
         near(got[2][i], d * 0.004 + 0.5, "from the camera");
         near(got[3][i], Vec3::splat(d.length() * 0.004 + 0.5), "the distance");
         near(got[4][i], Vec3::splat(d.z * 0.004 + 0.5), "the depth");

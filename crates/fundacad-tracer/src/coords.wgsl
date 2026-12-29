@@ -10,6 +10,10 @@ fn g_ahead(cam: GCam, p: vec3f) -> vec3f {
   let d = p - cam.eye;
   return vec3f(dot(d, cam.right), dot(d, cam.up), dot(d, cam.fwd));
 }
+// The depth to divide by. Reflections show points behind the camera, which lie as far off as those ahead of it.
+fn g_deep(cam: GCam, z: f32) -> f32 {
+  return select(max(abs(z), 1e-3), 1.0, cam.ortho > 0.5);
+}
 // `k` is what to give: 0 the place in the body's box and 1 in the view, both from 0 to 1, 2 from the camera in mm,
 // 3 the distance to it, 4 the depth, 5 the way it looks at the point.
 fn g_from(p: vec3f, c: vec3f, half: vec3f, k: u32) -> vec4f {
@@ -20,8 +24,7 @@ fn g_from(p: vec3f, c: vec3f, half: vec3f, k: u32) -> vec4f {
   let d = g_ahead(cam, p);
   switch k {
     case 1u: {
-      let deep = select(max(d.z, 1e-4), 1.0, cam.ortho > 0.5);
-      return vec4f(0.5 + 0.5 * d.xy / (cam.tan * deep), 0.0, 1.0);
+      return vec4f(0.5 + 0.5 * d.xy / (cam.tan * g_deep(cam, d.z)), 0.0, 1.0);
     }
     case 2u: { return vec4f(d, 1.0); }
     case 3u: { return vec4f(length(d)); }
@@ -43,7 +46,7 @@ fn g_project(p: vec3f, n: vec3f, c: vec3f, half: vec3f, k: vec4f) -> GFace {
     let cam = graph_camera();
     let d = g_ahead(cam, p);
     let m = g_ahead(cam, p - q);
-    let scale = select(m.z / max(d.z, 1e-4), 1.0, cam.ortho > 0.5);
+    let scale = g_deep(cam, m.z) / g_deep(cam, d.z);
     return GFace(cam.right, cam.up, d.xy * scale - m.xy);
   }
   if (way == 0u) {
