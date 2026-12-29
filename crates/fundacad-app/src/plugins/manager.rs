@@ -128,27 +128,57 @@ fn cancel(cx: &mut App) {
     cx.refresh_windows();
 }
 
-fn remove(dir: PathBuf, id: String, name: String, window: &mut Window, cx: &mut App) {
-    let rx = overlay::confirm(
-        window,
-        cx,
-        tr!("plugins.remove.title", name = name.clone()),
+pub(super) fn remove(dir: PathBuf, id: String, name: String, window: &mut Window, cx: &mut App) {
+    let mut choices = if super::running::keeps_settings(&id) {
         vec![
-            Choice::danger(t("plugins.remove")).icon("trash").hint(t("plugins.remove.body")),
-            Choice::plain(t("plugins.cancel")),
-        ],
-    );
+            Choice::danger(t("plugins.remove")).icon("trash").hint(t("plugins.remove.bodyKeep")),
+            Choice::danger(t("plugins.remove.forget")).icon("trash").hint(t("plugins.remove.bodyForget")),
+        ]
+    } else {
+        vec![Choice::danger(t("plugins.remove")).icon("trash").hint(t("plugins.remove.body"))]
+    };
+    let cancel = choices.len();
+    choices.push(Choice::plain(t("plugins.cancel")));
+    let rx = overlay::confirm(window, cx, tr!("plugins.remove.title", name = name.clone()), choices);
+    window
+        .spawn(cx, async move |cx| {
+            let Some(picked) = rx.recv().await.ok().flatten().filter(|&i| i < cancel) else { return };
+            let _ = cx.update(|_, cx| match package::uninstall(&dir) {
+                Ok(()) => {
+                    super::rescan(cx, Some(&id));
+                    if picked == 1 {
+                        if let Err(e) = super::running::forget_settings(&id) {
+                            overlay::toast(
+                                cx,
+                                Toast::error(tr!("plugins.reset.failed", name = name.clone(), detail = e)),
+                            );
+                        }
+                    }
+                    overlay::toast(cx, Toast::info(tr!("plugins.toast.removed", name = name)));
+                }
+                Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.removeFailed", name = name, detail = e))),
+            });
+        })
+        .detach();
+}
+
+fn ask_reset(id: String, name: String, window: &mut Window, cx: &mut App) {
+    let choices = vec![
+        Choice::danger(t("plugins.reset.action")).icon("history").hint(t("plugins.reset.body")),
+        Choice::plain(t("plugins.cancel")),
+    ];
+    let rx = overlay::confirm(window, cx, tr!("plugins.reset.title", name = name.clone()), choices);
     window
         .spawn(cx, async move |cx| {
             if rx.recv().await.ok().flatten() != Some(0) {
                 return;
             }
-            let _ = cx.update(|_, cx| match package::uninstall(&dir) {
-                Ok(()) => {
-                    super::rescan(cx, Some(&id));
-                    overlay::toast(cx, Toast::info(tr!("plugins.toast.removed", name = name)));
-                }
-                Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.removeFailed", name = name, detail = e))),
+            let _ = cx.update(|_, cx| {
+                let toast = match super::reset_settings(cx, &id) {
+                    Ok(()) => Toast::info(tr!("plugins.reset.done", name = name)),
+                    Err(e) => Toast::error(tr!("plugins.reset.failed", name = name, detail = e)),
+                };
+                overlay::toast(cx, toast);
             });
         })
         .detach();
@@ -269,6 +299,16 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
         None
     };
     let rid = |s: &str| SharedString::from(format!("plugin-{s}-{id}"));
+    let reset = (settings.is_some() && super::resets(&id)).then(|| {
+        let (id, name) = (id.clone(), name.clone());
+        div().flex().child(
+            Button::new(rid("reset"), t("plugins.reset"))
+                .icon("history")
+                .size(Size::Pref)
+                .variant(Variant::Secondary)
+                .on_click(move |_, w, cx| ask_reset(id.clone(), name.clone(), w, cx)),
+        )
+    });
     let mut controls = div().flex().items_center().gap(px(S_2)).flex_none();
     if has_settings {
         let id = id.clone();
@@ -339,6 +379,7 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
             d.child(uses(t_, m, t("plugins.itCan"), f.native).children(f.engine_part().map(|p| caption(t_, p))))
         })
         .children(settings)
+        .children(reset)
         .into_any_element()
 }
 

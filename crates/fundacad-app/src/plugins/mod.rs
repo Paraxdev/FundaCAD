@@ -26,6 +26,9 @@ pub mod package;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod printing;
 pub(crate) use printing::project;
+#[cfg(test)]
+#[path = "reset_tests.rs"]
+mod reset_tests;
 mod running;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 #[cfg(test)]
@@ -93,6 +96,8 @@ pub struct Native {
     pub install: fn(&Entity<Viewport>, &mut Window, &mut App) -> AnyView,
     /// Drawn under its row in Preferences, Plugins, while it is on.
     pub settings: Option<fn(&crate::theme::Theme, &App) -> AnyElement>,
+    /// Sets them back to their defaults.
+    pub reset: Option<fn(&mut App)>,
 }
 
 /// Extra Parameters is core and the only one a release build carries. The rest wait for the package host to run their
@@ -142,12 +147,34 @@ pub fn command_id(plugin: &str, cmd: &str) -> String {
         .map_or_else(|| format!("{plugin}.{cmd}"), |(_, _, rail)| (*rail).to_owned())
 }
 
+fn native(id: &str) -> Option<&'static Native> {
+    NATIVES.iter().find(|n| Manifest::parse(n.manifest).is_ok_and(|m| manifest::same_id(&m.id, id)))
+}
+
 /// The settings a native plugin draws under its row.
 pub fn settings_of(id: &str) -> Option<fn(&crate::theme::Theme, &App) -> AnyElement> {
-    NATIVES
-        .iter()
-        .find(|n| Manifest::parse(n.manifest).is_ok_and(|m| manifest::same_id(&m.id, id)))
-        .and_then(|n| n.settings)
+    native(id).and_then(|n| n.settings)
+}
+
+/// Whether [`reset_settings`] has something to do for `id`.
+pub fn resets(id: &str) -> bool {
+    native(id).is_none_or(|n| n.reset.is_some())
+}
+
+/// Sets a plugin's settings back to its defaults. A package starts again without them, as it did after its install.
+pub fn reset_settings(cx: &mut App, id: &str) -> Result<(), String> {
+    if let Some(reset) = native(id).and_then(|n| n.reset) {
+        reset(cx);
+        return Ok(());
+    }
+    running::stop(id, cx);
+    let gone = running::forget_settings(id);
+    let host = cx.default_global::<Host>();
+    let (off, mut found) = (host.off.clone(), std::mem::take(&mut host.found));
+    running::sync(&mut found, &off, cx);
+    cx.default_global::<Host>().found = found;
+    cx.refresh_windows();
+    gone
 }
 
 #[derive(Clone, Debug, PartialEq)]

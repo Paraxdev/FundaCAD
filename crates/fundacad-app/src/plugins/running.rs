@@ -147,6 +147,11 @@ pub struct Running {
 }
 
 impl Running {
+    #[cfg(test)]
+    pub(super) fn logic(&self) -> std::cell::RefMut<'_, Option<Logic>> {
+        self.logic.borrow_mut()
+    }
+
     fn new(id: String, logic: Logic, dir: PathBuf, strings: Strings, doc: Arc<Mutex<Snapshot>>) -> Running {
         Running {
             name: RefCell::new(id_name(&id)),
@@ -233,7 +238,7 @@ impl Running {
     }
 
     /// Sends an event and takes what it asked of the app, None once the plugin is stopped.
-    fn event(&self, event: &Event) -> Option<(Result<(), String>, Outbox)> {
+    pub(super) fn event(&self, event: &Event) -> Option<(Result<(), String>, Outbox)> {
         let mut logic = self.logic.borrow_mut();
         let l = logic.as_mut()?;
         let result = l.on_event(event);
@@ -290,6 +295,29 @@ fn logic_bytes(f: &Found) -> Result<Vec<u8>, String> {
     std::fs::read(dir.join(path)).map_err(|e| format!("{path}: {e}"))
 }
 
+/// Where a package keeps its settings, outside its own folder, so they last through an update.
+fn settings_file(id: &str) -> Option<PathBuf> {
+    crate::settings::config_dir().map(|c| c.join("plugin-data").join(id).join("settings.json"))
+}
+
+pub fn keeps_settings(id: &str) -> bool {
+    settings_file(id).is_some_and(|f| f.is_file())
+}
+
+/// Deletes what package `id` keeps. It has to be stopped, a running one would write it again.
+pub fn forget_settings(id: &str) -> Result<(), String> {
+    let Some(file) = settings_file(id).filter(|_| manifest::id_ok(id)) else { return Ok(()) };
+    match std::fs::remove_file(&file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+        _ => {}
+    }
+    if let Some(dir) = file.parent() {
+        // Only when nothing else is in it.
+        let _ = std::fs::remove_dir(dir);
+    }
+    Ok(())
+}
+
 fn start_one(f: &Found) -> Result<Running, String> {
     let doc = Arc::new(Mutex::new(Snapshot::default()));
     let bytes = logic_bytes(f)?;
@@ -299,7 +327,7 @@ fn start_one(f: &Found) -> Result<Running, String> {
         id: id.clone(),
         grants: f.manifest.grants.iter().cloned().collect(),
         assets: Some(dir.join("assets")).filter(|d| d.is_dir()),
-        settings: crate::settings::config_dir().map(|c| c.join("plugin-data").join(&id).join("settings.json")),
+        settings: settings_file(&id),
         broker: Box::new(OpenDocument(doc.clone())),
         generators: f.manifest.shape_generators.iter().cloned().collect(),
     };
@@ -355,11 +383,7 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
         if found.iter().any(|f| wanted(f) && manifest::same_id(&f.manifest.id, &r.id)) {
             keep.push(r);
         } else {
-            let_go_of(&r.id, cx);
-            let open = &mut cx.default_global::<OpenPanel>().0;
-            *open = open.take().filter(|(id, _)| !manifest::same_id(id, &r.id));
-            sheet::host::drop_of(&r.id, cx);
-            r.stop();
+            end(&r, cx);
         }
     }
     let mut started = Vec::new();
@@ -381,6 +405,21 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
         let out = r.take_outbox();
         apply(&r, out, cx);
     }
+}
+
+fn end(r: &Running, cx: &mut App) {
+    let_go_of(&r.id, cx);
+    let open = &mut cx.default_global::<OpenPanel>().0;
+    *open = open.take().filter(|(id, _)| !manifest::same_id(id, &r.id));
+    sheet::host::drop_of(&r.id, cx);
+    r.stop();
+}
+
+/// Ends one running package, the next `sync` starts it anew.
+pub fn stop(id: &str, cx: &mut App) {
+    let packages = &mut cx.default_global::<Packages>().0;
+    let ended: Vec<_> = packages.extract_if(.., |r| manifest::same_id(&r.id, id)).collect();
+    ended.iter().for_each(|r| end(r, cx));
 }
 
 /// Whether a found plugin's logic runs. A package whose id a native plugin carries lends that native its engine part

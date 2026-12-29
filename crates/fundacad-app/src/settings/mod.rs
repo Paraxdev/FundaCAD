@@ -58,7 +58,18 @@ fn os_config_dir() -> Option<PathBuf> {
 // Tests never reach the real config folder, so file side effects like Remove theme find nothing.
 #[cfg(test)]
 fn os_config_dir() -> Option<PathBuf> {
-    None
+    TEST_CONFIG.with_borrow(Clone::clone)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CONFIG: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Gives this test thread a config folder under `dir`.
+#[cfg(test)]
+pub fn use_config_in(dir: &Path) {
+    TEST_CONFIG.set(Some(dir.to_path_buf()));
 }
 
 fn dir_from(env: Option<OsString>, shot_run: bool, portable: Option<PathBuf>, os: Option<PathBuf>) -> Option<PathBuf> {

@@ -40,7 +40,7 @@ use client::{Client, Error, Keys, Transport, WebRequest, WebResponse};
 pub const ID: &str = "FundaCAD.Onshape";
 const MANIFEST: &str = include_str!("../../../../../plugins/FundaCAD.Onshape/manifest.json");
 
-pub const NATIVE: Native = Native { manifest: MANIFEST, install, settings: None };
+pub const NATIVE: Native = Native { manifest: MANIFEST, install, settings: None, reset: None };
 
 struct Ask {
     /// No keys are stored, or the person chose other ones.

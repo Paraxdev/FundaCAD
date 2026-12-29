@@ -48,6 +48,7 @@ pub const NATIVE: Native = Native {
     manifest: include_str!("../../../../../plugins/FundaCAD.Printing/manifest.json"),
     install,
     settings: None,
+    reset: None,
 };
 
 /// FundaCAD 1's `fundacad.activePrinter`.

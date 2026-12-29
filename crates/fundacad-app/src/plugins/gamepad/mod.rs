@@ -29,6 +29,7 @@ pub const NATIVE: Native = Native {
     manifest: include_str!("../../../../../plugins/FundaCAD.Gamepad/manifest.json"),
     install,
     settings: Some(section),
+    reset: Some(|cx| set_config(cx, |c| *c = Config::default())),
 };
 
 struct State {

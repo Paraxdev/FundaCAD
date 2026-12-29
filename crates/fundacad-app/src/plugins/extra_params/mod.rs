@@ -28,6 +28,7 @@ pub const NATIVE: Native = Native {
     manifest: include_str!("../../../../../plugins/FundaCAD.ExtraParameters/manifest.json"),
     install,
     settings: None,
+    reset: None,
 };
 
 pub struct Tune {
