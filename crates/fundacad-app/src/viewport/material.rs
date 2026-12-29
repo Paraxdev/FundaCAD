@@ -54,8 +54,25 @@ pub struct Finish {
     /// Per channel, times `subsurface_scale`, in model units.
     pub subsurface_radius: [f32; 3],
     pub subsurface_scale: f32,
+    /// Which way light goes on under the surface, 1 forward and -1 back.
+    pub subsurface_direction: f32,
     pub coat_weight: f32,
     pub coat_roughness: f32,
+    pub coat_ior: f32,
+    /// What the coat leaves of light that goes straight in and out of it, sRGB.
+    pub coat_color: u32,
+    /// The highlight of a surface that is no metal, its strength and its color.
+    pub specular_weight: f32,
+    pub specular_color: u32,
+    /// How far the highlight is stretched, and the turn of the stretch in degrees.
+    pub anisotropy: f32,
+    pub anisotropy_rotation: f32,
+    pub sheen_weight: f32,
+    pub sheen_roughness: f32,
+    /// None follows the base color, see [`sheen_color`].
+    pub sheen_color: Option<u32>,
+    /// How chalky the color is lit.
+    pub diffuse_roughness: f32,
     /// Times the base colour, 0 to [`MAX_EMISSIVE_INTENSITY`].
     pub emission_strength: f32,
     /// A thin film under the coat, in nm, 0 for none, and its index of refraction.
@@ -72,6 +89,7 @@ pub use fundacad_tracer::material::FILM_IOR;
 /// The default scatter radius per channel, red reaching furthest.
 pub const SUBSURFACE_RADIUS: [f32; 3] = [1.0, 0.2, 0.1];
 pub const SUBSURFACE_SCALE: f32 = 0.05;
+pub use fundacad_tracer::lobes::{COAT_IOR, SHEEN_ROUGHNESS};
 
 impl Finish {
     /// The finish with the mean of what its graph drives, by which a body counts as glass, as an emitter and by how
@@ -101,6 +119,16 @@ impl Finish {
             let [r, g, b, _] = look::linear(f.base_color, 1.0);
             f.emission_strength = lum(glow) / lum([r, g, b]).max(0.02);
         }
+        for (slot, to) in [
+            (mean::COAT, &mut f.coat_weight),
+            (mean::SHEEN, &mut f.sheen_weight),
+            (mean::ANISOTROPY, &mut f.anisotropy),
+            (mean::CHALK, &mut f.diffuse_roughness),
+        ] {
+            if let Some([v, ..]) = driven.mean(slot) {
+                *to = v;
+            }
+        }
         Cow::Owned(f)
     }
 
@@ -118,8 +146,19 @@ impl Finish {
             subsurface_weight: 0.0,
             subsurface_radius: SUBSURFACE_RADIUS,
             subsurface_scale: SUBSURFACE_SCALE,
+            subsurface_direction: 0.0,
             coat_weight: 0.0,
             coat_roughness: 0.0,
+            coat_ior: COAT_IOR,
+            coat_color: 0xffffff,
+            specular_weight: 1.0,
+            specular_color: 0xffffff,
+            anisotropy: 0.0,
+            anisotropy_rotation: 0.0,
+            sheen_weight: 0.0,
+            sheen_roughness: SHEEN_ROUGHNESS,
+            sheen_color: None,
+            diffuse_roughness: 0.0,
             film_thickness: 0.0,
             film_ior: FILM_IOR,
             emission_strength: 0.0,
@@ -145,11 +184,20 @@ pub enum Field {
     Film,
     FilmIor,
     Dispersion,
+    DiffuseRoughness,
+    SubsurfaceScale,
+    SubsurfaceDirection,
+    Specular,
+    Anisotropy,
+    AnisotropyRotation,
+    Sheen,
+    SheenRoughness,
+    CoatIor,
 }
 
 impl Field {
     #[cfg(test)]
-    pub const ALL: [Field; 11] = [
+    pub const ALL: [Field; 20] = [
         Field::Metallic,
         Field::Roughness,
         Field::Transmission,
@@ -161,6 +209,15 @@ impl Field {
         Field::Film,
         Field::FilmIor,
         Field::Dispersion,
+        Field::DiffuseRoughness,
+        Field::SubsurfaceScale,
+        Field::SubsurfaceDirection,
+        Field::Specular,
+        Field::Anisotropy,
+        Field::AnisotropyRotation,
+        Field::Sheen,
+        Field::SheenRoughness,
+        Field::CoatIor,
     ];
 
     /// The document key.
@@ -177,6 +234,15 @@ impl Field {
             Field::Film => "iridescenceThickness",
             Field::FilmIor => "iridescenceIor",
             Field::Dispersion => "dispersion",
+            Field::DiffuseRoughness => "diffuseRoughness",
+            Field::SubsurfaceScale => "subsurfaceScale",
+            Field::SubsurfaceDirection => "subsurfaceDirection",
+            Field::Specular => "specularIntensity",
+            Field::Anisotropy => "anisotropy",
+            Field::AnisotropyRotation => "anisotropyRotation",
+            Field::Sheen => "sheen",
+            Field::SheenRoughness => "sheenRoughness",
+            Field::CoatIor => "clearcoatIor",
         }
     }
 
@@ -194,6 +260,15 @@ impl Field {
             Field::Film => "Thin Film Thickness",
             Field::FilmIor => "Thin Film IOR",
             Field::Dispersion => "Dispersion",
+            Field::DiffuseRoughness => "Diffuse Roughness",
+            Field::SubsurfaceScale => "Subsurface Scale",
+            Field::SubsurfaceDirection => "Subsurface Anisotropy",
+            Field::Specular => "Specular Weight",
+            Field::Anisotropy => "Anisotropic",
+            Field::AnisotropyRotation => "Anisotropic Rotation",
+            Field::Sheen => "Sheen Weight",
+            Field::SheenRoughness => "Sheen Roughness",
+            Field::CoatIor => "Coat IOR",
         }
     }
 
@@ -203,20 +278,32 @@ impl Field {
             Field::Roughness => ROUGHNESS,
             Field::Ior => IOR,
             Field::FilmIor => FILM_IOR,
+            Field::CoatIor => COAT_IOR,
+            Field::SubsurfaceScale => SUBSURFACE_SCALE,
+            Field::SheenRoughness => SHEEN_ROUGHNESS,
+            Field::Specular => 1.0,
             Field::Transmission
             | Field::Subsurface
             | Field::Emission
             | Field::Coat
             | Field::CoatRoughness
             | Field::Film
-            | Field::Dispersion => 0.0,
+            | Field::Dispersion
+            | Field::DiffuseRoughness
+            | Field::SubsurfaceDirection
+            | Field::Anisotropy
+            | Field::AnisotropyRotation
+            | Field::Sheen => 0.0,
         }
     }
 
     /// What the document holds, the Emission slider's 0 to 1 included.
     pub fn range(self) -> (f32, f32) {
         match self {
-            Field::Ior | Field::FilmIor => (1.0, 2.5),
+            Field::Ior | Field::FilmIor | Field::CoatIor => (1.0, 2.5),
+            Field::SubsurfaceScale => (0.01, 20.0),
+            Field::SubsurfaceDirection => (-1.0, 1.0),
+            Field::AnisotropyRotation => (0.0, 180.0),
             Field::Film => (0.0, 1000.0),
             Field::Dispersion => (0.0, 10.0),
             _ => (0.0, 1.0),
@@ -236,7 +323,48 @@ impl Field {
             Field::Film => f.film_thickness,
             Field::FilmIor => f.film_ior,
             Field::Dispersion => f.dispersion,
+            Field::DiffuseRoughness => f.diffuse_roughness,
+            Field::SubsurfaceScale => f.subsurface_scale,
+            Field::SubsurfaceDirection => f.subsurface_direction,
+            Field::Specular => f.specular_weight,
+            Field::Anisotropy => f.anisotropy,
+            Field::AnisotropyRotation => f.anisotropy_rotation,
+            Field::Sheen => f.sheen_weight,
+            Field::SheenRoughness => f.sheen_roughness,
+            Field::CoatIor => f.coat_ior,
         }
+    }
+}
+
+/// The switches of the Material tab, on or off in the document under [`Flag::key`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flag {
+    /// The glass is a sheet with no inside.
+    ThinWall,
+    CastsLight,
+}
+
+impl Flag {
+    pub fn key(self) -> &'static str {
+        match self {
+            Flag::ThinWall => "thinWalled",
+            Flag::CastsLight => "castsLight",
+        }
+    }
+
+    pub fn default(self) -> bool {
+        self == Flag::CastsLight
+    }
+
+    pub fn of(self, f: &Finish) -> bool {
+        match self {
+            Flag::ThinWall => f.thin_walled,
+            Flag::CastsLight => f.casts_light,
+        }
+    }
+
+    fn read(self, m: &Map<String, Value>) -> bool {
+        m.get(self.key()).and_then(Value::as_bool).unwrap_or(self.default())
     }
 }
 
@@ -601,6 +729,8 @@ pub fn own_finish(m: &Value) -> Option<Finish> {
         transmission = 1.0;
         alpha = 1.0;
     }
+    let own = |f: Field| ranged(m, f.key(), f.default(), f.range());
+    let held = |c: Colour| m.get(c.key()).and_then(as_hex);
     Some(Finish {
         base_color: color,
         metallic: unit(m, Field::Metallic.key(), METALNESS),
@@ -609,17 +739,28 @@ pub fn own_finish(m: &Value) -> Option<Finish> {
         transmission_weight: transmission,
         absorption_color: m.get("attenuationColor").and_then(as_hex).unwrap_or(0xffffff),
         absorption_distance: ranged(m, "attenuationDistance", 0.0, (0.0, f32::MAX)),
-        thin_walled: m.get("thinWalled").and_then(Value::as_bool).unwrap_or(false),
+        thin_walled: Flag::ThinWall.read(m),
         subsurface_weight: unit(m, Field::Subsurface.key(), 0.0),
         subsurface_radius: radius(m),
         subsurface_scale: ranged(m, "subsurfaceScale", SUBSURFACE_SCALE, (0.0, f32::MAX)),
         coat_weight: unit(m, Field::Coat.key(), 0.0),
+        subsurface_direction: own(Field::SubsurfaceDirection),
         coat_roughness: unit(m, Field::CoatRoughness.key(), 0.0),
+        coat_ior: own(Field::CoatIor),
+        coat_color: held(Colour::Coat).unwrap_or(0xffffff),
+        specular_weight: own(Field::Specular),
+        specular_color: held(Colour::Highlight).unwrap_or(0xffffff),
+        anisotropy: own(Field::Anisotropy),
+        anisotropy_rotation: own(Field::AnisotropyRotation),
+        sheen_weight: own(Field::Sheen),
+        sheen_roughness: own(Field::SheenRoughness),
+        sheen_color: held(Colour::Sheen),
+        diffuse_roughness: own(Field::DiffuseRoughness),
         film_thickness: ranged(m, Field::Film.key(), 0.0, Field::Film.range()),
         film_ior: ranged(m, Field::FilmIor.key(), FILM_IOR, Field::FilmIor.range()),
         emission_strength: unit(m, Field::Emission.key(), 0.0) * MAX_EMISSIVE_INTENSITY,
         alpha,
-        casts_light: m.get("castsLight").and_then(Value::as_bool).unwrap_or(true),
+        casts_light: Flag::CastsLight.read(m),
         dispersion: ranged(m, Field::Dispersion.key(), 0.0, Field::Dispersion.range()),
         graph: Default::default(),
     })
@@ -1038,15 +1179,20 @@ pub fn set_graph(doc: &mut Doc, material: &str, graph: Option<Value>) -> Result<
 }
 
 /// The body uniform's material rows, see [`gpu`].
-pub type Rows = [[f32; 4]; 6];
+pub type Rows = [[f32; 4]; 10];
+
+/// The rows of a body without a material.
+pub const NO_ROWS: Rows = [[0.0; 4]; 10];
 
 /// The body uniform's material rows: linear colour with w 1 when it wears one, then metallic, roughness, emission
 /// strength and coat, then transmission, IOR, subsurface and alpha, then the scatter tint with w 1 when a glow lights
-/// nothing else, then the glass's linear absorption colour and its distance, 0 for none, then the thin film's thickness in
-/// nm and IOR and the coat's roughness. Zero rows draw the plain body.
+/// nothing else and 2 more for a sheet with no inside, then the glass's linear absorption colour and its distance, 0 for
+/// none, then the thin film's thickness in nm and IOR, the coat's roughness and the diffuse one. Then linear colors with
+/// a number each: the sheen's and its roughness, the highlight's and its strength, the coat's and its IOR. Last the
+/// sheen's weight, the highlight's stretch, its turn in radians and how far light reaches under the surface in mm.
 pub fn gpu(f: Option<&Finish>) -> Rows {
     match f {
-        None => [[0.0; 4]; 6],
+        None => NO_ROWS,
         Some(f) => {
             let f = &*f.averaged();
             let [r, g, b, _] = look::linear(f.base_color, 1.0);
@@ -1055,12 +1201,59 @@ pub fn gpu(f: Option<&Finish>) -> Rows {
                 [r, g, b, 1.0],
                 [f.metallic, f.roughness, f.emission_strength, f.coat_weight],
                 [f.transmission_weight * (1.0 - f.metallic), f.ior, f.subsurface_weight, f.alpha],
-                [sr, sg, sb, if f.casts_light { 0.0 } else { 1.0 }],
+                [sr, sg, sb, f32::from(row_bits(f))],
                 absorb_row(f),
-                [f.film_thickness, f.film_ior, f.coat_roughness, 0.0],
+                [f.film_thickness, f.film_ior, f.coat_roughness, f.diffuse_roughness],
+                with(sheen_color(f), f.sheen_roughness),
+                with(linear(f.specular_color), f.specular_weight),
+                with(linear(f.coat_color), f.coat_ior),
+                [f.sheen_weight, f.anisotropy, f.anisotropy_rotation.to_radians(), reach(f)],
             ]
         }
     }
+}
+
+fn linear(rgb: u32) -> [f32; 3] {
+    let [r, g, b, _] = look::linear(rgb, 1.0);
+    [r, g, b]
+}
+
+fn with([r, g, b]: [f32; 3], w: f32) -> [f32; 4] {
+    [r, g, b, w]
+}
+
+const DARK_BIT: u8 = 1;
+const THIN_BIT: u8 = 2;
+/// The sheen takes its color from the base color as drawn, studio.wgsl's SHEEN_OF_BASE.
+const SHEEN_BIT: u8 = 4;
+
+fn row_bits(f: &Finish) -> u8 {
+    let bits = [
+        (!f.casts_light, DARK_BIT),
+        (f.thin_walled, THIN_BIT),
+        (f.sheen_weight > 0.0 && f.sheen_color.is_none(), SHEEN_BIT),
+    ];
+    bits.into_iter().filter(|(on, _)| *on).map(|(_, bit)| bit).sum()
+}
+
+fn has_bit(rows: &Rows, bit: u8) -> bool {
+    rows[3][3] as u8 & bit != 0
+}
+
+/// The sheen's linear color, half way from the base color to white unless it has its own.
+pub fn sheen_color(f: &Finish) -> [f32; 3] {
+    f.sheen_color.map_or_else(|| linear(f.base_color).map(|c| 0.5 * (c + 1.0)), linear)
+}
+
+/// How far light goes under the surface in mm, further the more it leans forward.
+fn reach(f: &Finish) -> f32 {
+    let lean = f.subsurface_direction.clamp(-fundacad_tracer::material::MAX_LEAN, fundacad_tracer::material::MAX_LEAN);
+    f.subsurface_radius.into_iter().fold(0.0, f32::max) * f.subsurface_scale / (1.0 - lean)
+}
+
+/// A sheet with no inside, which glass neither bends nor absorbs light in.
+pub fn thin(rows: &Rows) -> bool {
+    has_bit(rows, THIN_BIT)
 }
 
 fn absorb_row(f: &Finish) -> [f32; 4] {
@@ -1116,6 +1309,10 @@ pub enum Colour {
     Tint,
     /// The subsurface scatter radius, `subsurfaceRadius`, shown as a colour.
     Scatter,
+    /// Cleared, the sheen follows the base color.
+    Sheen,
+    Highlight,
+    Coat,
 }
 
 impl Colour {
@@ -1124,6 +1321,31 @@ impl Colour {
             Colour::Base => "color",
             Colour::Tint => "attenuationColor",
             Colour::Scatter => "subsurfaceRadius",
+            Colour::Sheen => "sheenColor",
+            Colour::Highlight => "specularColor",
+            Colour::Coat => "clearcoatColor",
+        }
+    }
+
+    /// Whether the entry may go without it.
+    pub fn clears(self) -> bool {
+        matches!(self, Colour::Tint | Colour::Sheen)
+    }
+
+    /// Whether the entry `m` holds one that can be cleared.
+    pub fn held(self, m: &Value) -> bool {
+        self.clears() && m.get(self.key()).and_then(as_hex).is_some()
+    }
+
+    /// The color its row shows.
+    pub fn shown(self, m: &Value, f: &Finish) -> u32 {
+        match self {
+            Colour::Base => f.base_color,
+            Colour::Tint => shown_tint(m),
+            Colour::Scatter => scatter_colour(f),
+            Colour::Sheen => f.sheen_color.unwrap_or_else(|| look::srgb(sheen_color(f))),
+            Colour::Highlight => f.specular_color,
+            Colour::Coat => f.coat_color,
         }
     }
 }
@@ -1131,11 +1353,6 @@ impl Colour {
 /// The tint a glass takes when one is added back after a clear, the tinted glass starter's. A white seed would leave
 /// the picker's hue strip doing nothing, as white has no saturation for a hue to show in.
 pub const TINT_COLOUR: u32 = 0x2a8f6a;
-
-/// Whether the entry holds a tint of its own, for FC1's `v-if="selected.attenuationColor"`.
-pub fn has_tint(m: &Value) -> bool {
-    m.get(Colour::Tint.key()).and_then(as_hex).is_some()
-}
 
 /// The colour the tint picker shows, [`TINT_COLOUR`] while the entry has no tint so untinted never reads as tinted.
 pub fn shown_tint(m: &Value) -> u32 {
@@ -1167,9 +1384,9 @@ pub(super) fn set_key(doc: &mut Doc, material: &str, key: &str, v: Option<Value>
 }
 
 /// RenderMaterials.vue set('color' | 'attenuationColor'): a first tint brings [`TINT_DEPTH`] when the entry has no
-/// depth, None clears the tint and keeps its depth. The base colour cannot be cleared.
+/// depth, None clears the tint and keeps its depth. A white highlight or coat leaves the entry.
 pub fn set_colour(doc: &mut Doc, material: &str, which: Colour, rgb: Option<u32>) -> Result<(), String> {
-    if which != Colour::Tint && rgb.is_none() {
+    if !which.clears() && rgb.is_none() {
         return Err("a material keeps its color".into());
     }
     if which == Colour::Scatter {
@@ -1177,12 +1394,15 @@ pub fn set_colour(doc: &mut Doc, material: &str, which: Colour, rgb: Option<u32>
     }
     let m = entry_mut(doc, material)?;
     match rgb {
+        Some(0xffffff) if matches!(which, Colour::Highlight | Colour::Coat) => {
+            m.remove(which.key());
+        }
         Some(c) => {
             m.insert(which.key().into(), json!(format!("#{:06x}", c & 0xff_ffff)));
             if which == Colour::Base {
                 m.remove("colour");
                 m.remove("hex");
-            } else if ranged(m, "attenuationDistance", 0.0, (0.0, f32::MAX)) <= 0.0 {
+            } else if which == Colour::Tint && ranged(m, "attenuationDistance", 0.0, (0.0, f32::MAX)) <= 0.0 {
                 m.insert("attenuationDistance".into(), number(TINT_DEPTH));
             }
         }
@@ -1192,6 +1412,58 @@ pub fn set_colour(doc: &mut Doc, material: &str, which: Colour, rgb: Option<u32>
     }
     settle_library(doc);
     Ok(())
+}
+
+/// A switch at its default leaves the entry.
+pub fn set_flag(doc: &mut Doc, material: &str, flag: Flag, on: bool) -> Result<(), String> {
+    set_key(doc, material, flag.key(), (on != flag.default()).then(|| json!(on)))
+}
+
+pub const REACH_RANGE: (f32, f32) = (0.01, 1.0);
+
+/// Sets how far one of red, green and blue goes under the surface, as a share of `subsurfaceScale`.
+pub fn set_reach(doc: &mut Doc, material: &str, channel: usize, v: f32) -> Result<(), String> {
+    let mut r = radius(entry_mut(doc, material)?).map(f64::from);
+    r[channel] = f64::from(v.clamp(REACH_RANGE.0, REACH_RANGE.1));
+    let r = r.map(|c| (c * 100.0).round() / 100.0);
+    let default = r.iter().zip(SUBSURFACE_RADIUS).all(|(a, b)| (a - f64::from(b)).abs() < 1e-6);
+    let v = (!default).then(|| Value::Array(r.map(number).to_vec()));
+    set_key(doc, material, Colour::Scatter.key(), v)
+}
+
+/// A well known soft material the subsurface section offers.
+pub struct Soft {
+    pub key: &'static str,
+    pub color: u32,
+    pub radius: [f64; 3],
+    pub mm: f32,
+}
+
+impl Soft {
+    /// Whether `f` is this one.
+    pub fn is(&self, f: &Finish) -> bool {
+        let radius = self.radius.iter().zip(f.subsurface_radius).all(|(a, b)| (*a as f32 - b).abs() < 1e-3);
+        f.base_color == self.color && f.subsurface_weight > 0.0 && radius && (f.subsurface_scale - self.mm).abs() < 1e-3
+    }
+}
+
+pub const SOFT: [Soft; 5] = [
+    Soft { key: "skin", color: 0xd0b19e, radius: [1.0, 0.35, 0.23], mm: 4.8 },
+    Soft { key: "wax", color: 0xf1e4c6, radius: [1.0, 0.7, 0.4], mm: 1.5 },
+    Soft { key: "milk", color: 0xf5f1e2, radius: [0.79, 1.0, 0.55], mm: 3.2 },
+    Soft { key: "marble", color: 0xd4cfc6, radius: [1.0, 0.65, 0.46], mm: 8.5 },
+    Soft { key: "jade", color: 0x6fb58a, radius: [0.45, 1.0, 0.6], mm: 2.0 },
+];
+
+/// Turns the material into `soft` and leaves its surface as it is. Neither metal nor glass shows it, so it stops being one.
+pub fn set_soft(doc: &mut Doc, material: &str, soft: &Soft) -> Result<(), String> {
+    set_colour(doc, material, Colour::Base, Some(soft.color))?;
+    set_field(doc, material, Field::Metallic, 0.0)?;
+    set_field(doc, material, Field::Transmission, 0.0)?;
+    set_field(doc, material, Field::Subsurface, 1.0)?;
+    set_field(doc, material, Field::SubsurfaceScale, soft.mm)?;
+    set_field(doc, material, Field::SubsurfaceDirection, 0.0)?;
+    set_key(doc, material, Colour::Scatter.key(), Some(Value::Array(soft.radius.map(number).to_vec())))
 }
 
 /// The tint depth slider: whole mm in [`TINT_DEPTH_RANGE`].
@@ -1215,7 +1487,7 @@ pub fn glows(rows: &Rows) -> bool {
 
 /// A glow that lights the scene around it, as the tracer's `no_light` leaves out the rest.
 pub fn lights_others(rows: &Rows) -> bool {
-    glows(rows) && rows[3][3] < 0.5
+    glows(rows) && !has_bit(rows, DARK_BIT)
 }
 
 /// The mean light a face sends on the scene around it, None when it sends none. A graph that drives the emission as a

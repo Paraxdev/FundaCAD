@@ -358,3 +358,26 @@ fn an_older_input_shows_in_the_look_and_the_preview_of_its_node() {
     let c = run(&w.preview("p").unwrap(), 1.0)[&(OUT_BASE as u32)];
     assert!(near(c[0], 1.0) && near(c[1], 0.5), "{c:?}");
 }
+
+#[test]
+fn the_side_that_has_a_lobe_gives_its_detail() {
+    let velvet = json!({"id": "v", "color": "#808080", "sheen": 0.8, "sheenRoughness": 0.3, "sheenColor": "#ff0000",
+        "anisotropy": 0.6, "anisotropyRotation": 120, "clearcoat": 1, "clearcoatIor": 2, "clearcoatColor": "#00ff00"});
+    let f = finish_in(&mix_of("m", "v", "blue", json!({}), 0.5), &[velvet, blue()]).unwrap();
+    assert!(near(f.sheen_weight, 0.4) && near(f.anisotropy, 0.3) && near(f.coat_weight, 0.5));
+    assert!(near(f.sheen_roughness, 0.3) && near(f.anisotropy_rotation, 120.0) && near(f.coat_ior, 2.0));
+    assert_eq!((f.sheen_color, f.coat_color), (Some(0xff0000), 0x00ff00));
+}
+
+#[test]
+fn a_mask_drives_the_finer_lobes() {
+    let velvet = json!({"id": "v", "color": "#808080", "sheen": 0.8, "anisotropy": 0.6, "anisotropyRotation": 90,
+        "diffuseRoughness": 0.5});
+    let f = finish_in(&mix_of("m", "v", "blue", json!({"t": "n"}), 0.5), &[velvet, blue()]).unwrap();
+    for (mask, share) in [(0.0, 1.0), (0.25, 0.75), (1.0, 0.0)] {
+        let got = run(&f.graph, mask);
+        for (slot, full) in [(shader_mean::SHEEN, 0.8), (shader_mean::ANISOTROPY, 0.6), (shader_mean::CHALK, 0.5)] {
+            assert!(near(got[&(100 + slot)][0], full * share), "{slot} at {mask}");
+        }
+    }
+}

@@ -6,18 +6,20 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::Value;
 
-use super::material::{self, Colour, Finish, TINT_DEPTH_RANGE};
+use super::material::{self, Colour, Field, Finish, TINT_DEPTH_RANGE};
 use super::{mat_state, mat_wear, set_colour};
 use crate::i18n::t as t_;
 use crate::motion::{self, Paint, Transition};
 use crate::shell::render_dock::custom_env::own_step;
 use crate::shell::render_dock::{
-    hint, material_parts, shader_editor, slider, slider_frac, slider_value, value_field, Shell, CONTROL_R,
+    chips, glyph_chip, hint, material_parts, shader_editor, slider, slider_frac, slider_value, value_field, Shell,
+    CONTROL_R,
 };
 use crate::theme::{Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::colour_picker::ColourPicker;
+use crate::ui::toggle::{Switch, SwitchKind};
 use crate::ui::tokens::focus_inset;
-use crate::ui::{compact, icon, text, tooltip};
+use crate::ui::{compact, icon, text, tooltip, Control as _};
 use crate::viewport::shader_graph::{self, Graph, Section, Socket, Store};
 use crate::viewport::{shader_guide, Viewport};
 
@@ -29,6 +31,8 @@ const ROW_H: f32 = 30.;
 const HEAD_H: f32 = 32.;
 /// Half the slider's knob, so at either end it stays inside its cell.
 const KNOB: f32 = 6.;
+/// The color a quick pick shows beside its name.
+const DOT: f32 = 10.;
 
 /// Sets a value from a slider's fraction.
 pub(super) type Setter = Rc<dyn Fn(f32, &mut App)>;
@@ -91,7 +95,7 @@ pub(in crate::shell::render_dock) fn icon_button(
 pub(super) fn grid(
     t: &Theme,
     key: &str,
-    label: String,
+    label: impl IntoElement,
     indent: f32,
     socket: Option<AnyElement>,
     control: AnyElement,
@@ -188,7 +192,7 @@ impl Fold {
 
 /// What a folded section says about itself.
 fn summary(s: &Section, e: &Edited) -> String {
-    let Some(lead) = s.lead() else { return format!("#{:06x}", e.f.base_color) };
+    let Some(lead) = s.head() else { return format!("#{:06x}", e.f.base_color) };
     if let Some(src) = e.graph.source_of(lead) {
         return shader_guide::name_of(&e.graph, &src.id, shader_editor::node_name);
     }
@@ -199,15 +203,25 @@ fn summary(s: &Section, e: &Edited) -> String {
     }
 }
 
-/// Whether a section does anything: its amount is up, or something is plugged into one of its inputs.
+/// Whether a section does anything: its amount is up or, without one, a value is not as it starts, or something is
+/// plugged into one of its inputs.
 fn live(s: &Section, e: &Edited) -> bool {
-    s.lead().is_none_or(|k| shader_graph::principled_value(k, e.f) > 0.)
-        || s.inputs.iter().any(|i| e.graph.source_of(i.key).is_some())
+    let moved = |i: &shader_graph::Input| match shader_graph::principled_store(i.key) {
+        Some(Store::Colour(which)) => which.shown(e.m, e.f) != 0xffffff,
+        Some(_) => (shader_graph::principled_value(i.key, e.f) - i.default).abs() > 1e-4,
+        None => false,
+    };
+    let acts = match (s.lead(), s.head()) {
+        (Some(k), _) => shader_graph::principled_value(k, e.f) > 0.,
+        (None, Some(_)) => s.inputs.iter().any(moved),
+        (None, None) => true,
+    };
+    acts || s.inputs.iter().any(|i| e.graph.source_of(i.key).is_some())
 }
 
 /// What the head of a section says.
 pub(in crate::shell::render_dock) fn title_of(s: &Section) -> String {
-    match s.lead() {
+    match s.head() {
         Some("film") => t_("render.mat.thinFilm"),
         Some(lead) => shader_editor::input_label(lead),
         None => t_(&format!("shader.group.{}", s.key)),
@@ -270,7 +284,39 @@ impl Shell {
 
     fn section_of(&self, t: &Theme, s: &'static Section, e: &Edited, cx: &App) -> AnyElement {
         let fold = Fold { key: s.key, title: title_of(s), summary: summary(s, e), live: live(s, e) };
-        fold.draw(t, cx, || s.inputs.iter().map(|i| self.input_row(t, s, i, e, cx)).collect())
+        fold.draw(t, cx, || {
+            let mut rows = vec![];
+            if s.key == "subsurface" && e.graph.source_of("subsurface").is_none() {
+                rows.push(self.soft_picks(t, e));
+            }
+            for i in s.inputs {
+                rows.push(self.input_row(t, s, i, e, cx));
+                if i.key == Colour::Scatter.key() && e.graph.source_of(i.key).is_none() && reach_open(cx) {
+                    rows.extend(shader_graph::REACH_INPUTS.iter().map(|i| {
+                        let (control, value) = self.input_control(t, s, i, e, cx);
+                        let label = div().pl(px(S_2)).child(shader_editor::input_label(i.key));
+                        grid(t, i.key, label, 0., None, control, value).into_any_element()
+                    }));
+                }
+            }
+            rows
+        })
+    }
+
+    /// Well known soft materials, each one undo step.
+    fn soft_picks(&self, t: &Theme, e: &Edited) -> AnyElement {
+        let pick = |soft: &'static material::Soft| {
+            let (vp, id) = (self.viewport.clone(), e.id.clone());
+            let fill = crate::theme::Rgb::hex(soft.color);
+            let dot = div().size(px(DOT)).flex_none().rounded_full().border_1().border_color(t.line_strong).bg(fill);
+            let name = SharedString::from(format!("rd-soft-{}", soft.key));
+            let label = t_(&format!("render.soft.{}", soft.key));
+            glyph_chip(t, name, Some(dot.into_any_element()), label, soft.is(e.f), true).on_click(move |_, _, cx| {
+                mat_state::hold_open("subsurface", cx);
+                apply_soft(&vp, id.clone(), soft, cx)
+            })
+        };
+        chips(material::SOFT.iter().map(pick)).py(px(S_1)).into_any_element()
     }
 
     fn input_row(
@@ -282,7 +328,7 @@ impl Shell {
         cx: &App,
     ) -> AnyElement {
         // A thickness keeps its name and unit, only a share from 0 to 1 is an amount.
-        let label = if s.lead() == Some(input.key) && input.hi <= 1. {
+        let label = if s.head() == Some(input.key) && input.hi <= 1. {
             t_("shader.in.t")
         } else {
             shader_editor::input_label(input.key)
@@ -330,6 +376,9 @@ impl Shell {
                 });
                 let readout = match store {
                     Store::TintDepth => format!("{now:.0} mm"),
+                    Store::Field(Field::SubsurfaceScale) if now < 10. => format!("{now:.2} mm"),
+                    Store::Field(Field::SubsurfaceScale) => format!("{now:.1} mm"),
+                    Store::Field(Field::AnisotropyRotation) => format!("{now:.0}°"),
                     _ if hi > 100. => format!("{now:.0}"),
                     _ => format!("{now:.2}"),
                 };
@@ -340,22 +389,37 @@ impl Shell {
                 )
             }
             (Socket::Color, Some(Store::Colour(which))) => {
-                let now = match which {
-                    Colour::Base => e.f.base_color,
-                    Colour::Scatter => material::scatter_colour(e.f),
-                    _ => material::shown_tint(e.m),
-                };
+                let now = which.shown(e.m, e.f);
                 let (vp, id) = (self.viewport.clone(), e.id.clone());
                 let picker = ColourPicker::new(SharedString::from(format!("rd-mat-{}-{id}", which.key())), now)
                     .swatch(VALUE_W, BOX, CONTROL_R)
                     .on_change(move |rgb, done, cx| set_colour(&vp, id.clone(), which, Some(rgb), done, cx));
-                let clear = (which == Colour::Tint && material::has_tint(e.m)).then(|| {
+                let aside = if which.held(e.m) {
                     let (vp, mid) = (self.viewport.clone(), e.id.clone());
-                    icon_button(t, "rd-mat-tint-clear", "close", false, t_("render.mat.clearColour"))
-                        .on_click(move |_, _, cx| set_colour(&vp, mid.clone(), Colour::Tint, None, true, cx))
-                        .into_any_element()
-                });
-                (swatch(t, picker, now).into_any_element(), clear)
+                    let name = format!("rd-mat-{key}-clear");
+                    let clear = icon_button(t, &name, "close", false, t_("render.mat.clearColour"));
+                    Some(clear.on_click(move |_, _, cx| set_colour(&vp, mid.clone(), which, None, true, cx)))
+                } else if which == Colour::Scatter {
+                    let open = reach_open(cx);
+                    let glyph = if open { "caretDown" } else { "caretRight" };
+                    let fold = icon_button(t, "rd-mat-reach", glyph, open, t_("render.mat.reach"));
+                    Some(fold.on_click(move |_, _, cx| mat_state::set_open(REACH, !open, cx)))
+                } else {
+                    None
+                };
+                (swatch(t, picker, now).into_any_element(), aside.map(IntoElement::into_any_element))
+            }
+            (Socket::Switch, Some(_)) => {
+                let on = shader_graph::principled_value(key, e.f) > 0.5;
+                let (vp, mid) = (self.viewport.clone(), e.id.clone());
+                let flip = Switch::new(SharedString::from(format!("rd-mat-{key}")), on)
+                    .kind(SwitchKind::Param)
+                    .on_click(move |_, _, cx| {
+                        shader_editor::close_step(&vp, cx);
+                        shader_editor::set_principled(&vp, &mid, key, if on { 0. } else { 1. }, cx);
+                        shader_editor::close_step(&vp, cx);
+                    });
+                (div().flex().child(flip).into_any_element(), None)
             }
             _ => {
                 let empty = text(t, FS_MICRO).pl(px(KNOB)).text_color(t.text_mute).child(t_("shader.plug"));
@@ -385,6 +449,24 @@ impl Shell {
         });
         value_box(t, format!("rd-val-{node}-{key}"), format!("rd-val-{key}"), range, now, shown, commit, cx)
     }
+}
+
+/// What the fold of the three numbers behind the scatter color is kept under.
+const REACH: &str = "reach";
+
+fn reach_open(cx: &App) -> bool {
+    mat_state::is_open(REACH, false, cx)
+}
+
+fn apply_soft(vp: &Entity<Viewport>, id: String, soft: &'static material::Soft, cx: &mut App) {
+    vp.update(cx, |v, cx| {
+        v.close_step();
+        let edited = v.edit_step(None, Some(t_("render.tab.material")), move |d| material::set_soft(d, &id, soft), cx);
+        if let Err(e) = edited {
+            log::warn!("material: {} not set: {e}", soft.key);
+        }
+        v.close_step();
+    });
 }
 
 type Commit = Rc<dyn Fn(f32, &mut App)>;

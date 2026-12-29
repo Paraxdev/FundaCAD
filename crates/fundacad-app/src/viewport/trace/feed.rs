@@ -3,7 +3,7 @@
 use super::rooms::{self, linear};
 use crate::viewport::camera::Camera as ViewCamera;
 use crate::viewport::lights::Flags;
-use crate::viewport::material::Finish;
+use crate::viewport::material::{sheen_color, Finish};
 use crate::viewport::scene::Body;
 use fundacad_tracer::{Bloom, BodyDesc, Camera, Group, Lens, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial};
 
@@ -92,6 +92,7 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
     let transmissive = f.transmission_weight > 0.0;
     let absorbs = transmissive && f.absorption_distance > 0.0;
     let subsurface = f.subsurface_weight > 0.0;
+    let sheen = f.sheen_weight > 0.0;
     PageMaterial {
         color: Some(color),
         metalness: Some(f.metallic),
@@ -103,6 +104,17 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
         attenuation_distance: absorbs.then_some(f.absorption_distance),
         clearcoat: (f.coat_weight > 0.0).then_some(f.coat_weight),
         clearcoat_roughness: (f.coat_weight > 0.0).then_some(f.coat_roughness),
+        clearcoat_ior: (f.coat_weight > 0.0).then_some(f.coat_ior),
+        clearcoat_color: (f.coat_weight > 0.0).then(|| linear(f.coat_color)),
+        specular_intensity: (f.specular_weight < 1.0).then_some(f.specular_weight),
+        specular_color: (f.specular_color != 0xffffff).then(|| linear(f.specular_color)),
+        anisotropy: (f.anisotropy > 0.0).then_some(f.anisotropy),
+        anisotropy_rotation: (f.anisotropy > 0.0).then_some(f.anisotropy_rotation.to_radians()),
+        sheen: sheen.then_some(f.sheen_weight),
+        sheen_color: sheen.then(|| sheen_color(f)),
+        sheen_of_base: sheen && f.sheen_color.is_none(),
+        sheen_roughness: sheen.then_some(f.sheen_roughness),
+        diffuse_roughness: (f.diffuse_roughness > 0.0).then_some(f.diffuse_roughness),
         iridescence_thickness: (f.film_thickness > 0.0).then_some(f.film_thickness),
         iridescence_ior: (f.film_thickness > 0.0).then_some(f.film_ior),
         opacity: (f.alpha < 1.0).then_some(f.alpha),
@@ -111,6 +123,7 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
         subsurface: subsurface.then_some(f.subsurface_weight),
         subsurface_radius: subsurface.then_some(f.subsurface_radius),
         subsurface_scale: subsurface.then_some(f.subsurface_scale),
+        subsurface_direction: subsurface.then_some(f.subsurface_direction),
         thin_walled: f.thin_walled,
         no_light: glow && !f.casts_light,
         graph: f.graph.used().to_vec(),

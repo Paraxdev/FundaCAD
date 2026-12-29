@@ -99,6 +99,10 @@ fn bounce_key(bytes: &[u8], stride: usize, u: &Uniforms, extra: &[u32]) -> u64 {
             b.scatter,
             b.absorb,
             b.film,
+            b.sheen,
+            b.gloss,
+            b.dye,
+            b.lobes,
             [0.0, 0.0, b.selected[2], b.selected[3]],
         ];
         parts.as_flattened().iter().chain(b.place.as_flattened()).for_each(|v| v.to_bits().hash(&mut h));
@@ -301,6 +305,7 @@ pub(crate) fn studio_source_with(area_lights: bool) -> String {
         include_str!("hdr.wgsl"),
         fundacad_tracer::GRAPH_WGSL,
         fundacad_tracer::FILM_WGSL,
+        fundacad_tracer::LOBES_WGSL,
     ];
     parts.join("\n")
 }
@@ -321,7 +326,7 @@ struct BodyUniforms {
     /// x and y: whether the whole body was selected before and is now, 1 or 0.
     selected: [f32; 4],
     /// x and y: the glow's fill and rim, faded by the body's screen coverage. No glow when both are zero. z: 1 when
-    /// the mesh is closed, [`super::scene::closed`].
+    /// the mesh is closed, [`super::scene::closed`], and its glass is no sheet.
     glow: [f32; 4],
     /// The body's material, [`super::material::gpu`].
     paint: [f32; 4],
@@ -330,6 +335,10 @@ struct BodyUniforms {
     scatter: [f32; 4],
     absorb: [f32; 4],
     film: [f32; 4],
+    sheen: [f32; 4],
+    gloss: [f32; 4],
+    dye: [f32; 4],
+    lobes: [f32; 4],
     /// The rows of the affine that carries the body during a Move drag, identity otherwise.
     place: [[f32; 4]; 3],
     /// The material graph's steps and first row in the shared rows, see [`super::shader_program::Program::place`].
@@ -1851,9 +1860,10 @@ impl Renderer {
                     0.0
                 };
                 glowing[i] = dim > 0.0 && gpu.index_count > 0;
-                let glow = [lit.fill * dim, lit.rim * dim, f32::from(u8::from(gpu.closed)), gpu.thickness];
-                let [paint, finish, optics, scatter, absorb, film] =
-                    overlay.materials.get(i).copied().unwrap_or([[0.0; 4]; 6]);
+                let material = overlay.materials.get(i).copied().unwrap_or(super::material::NO_ROWS);
+                let solid = |rows| f32::from(u8::from(gpu.closed && !super::material::thin(rows)));
+                let glow = [lit.fill * dim, lit.rim * dim, solid(&material), gpu.thickness];
+                let [paint, finish, optics, scatter, absorb, film, sheen, gloss, dye, lobes] = material;
                 let offset = moved.extend(i as f32).into();
                 let edge_base = self.edge_rows.base(&gpu.source).filter(|_| studio);
                 let revision = self.edge_rows.revision;
@@ -1885,6 +1895,10 @@ impl Renderer {
                     scatter,
                     absorb,
                     film,
+                    sheen,
+                    gloss,
+                    dye,
+                    lobes,
                     place,
                     graph: graph.map_or([0.0; 4], |g| g.place(picture_box(worn_edges), number, &mut rows)),
                     wear: worn_edges,
@@ -1892,20 +1906,24 @@ impl Renderer {
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();
                 let graphs = overlay.face_graphs.get(i).map_or(&[][..], Vec::as_slice);
-                for (k, ((_, [paint, finish, optics, scatter, absorb, film]), (_, slot))) in
-                    worn.zip(&face_slots[i]).enumerate()
-                {
+                for (k, ((_, material), (_, slot))) in worn.zip(&face_slots[i]).enumerate() {
+                    let [paint, finish, optics, scatter, absorb, film, sheen, gloss, dye, lobes] = *material;
                     let graph = graphs.get(k);
                     let worn_edges = graph.map_or([0.0; 4], |g| wear(g, *slot));
                     let u = BodyUniforms {
                         graph: graph.map_or([0.0; 4], |g| g.place(picture_box(worn_edges), number, &mut rows)),
                         wear: worn_edges,
-                        paint: *paint,
-                        finish: *finish,
-                        optics: *optics,
-                        scatter: *scatter,
-                        absorb: *absorb,
-                        film: *film,
+                        glow: [glow[0], glow[1], solid(material), glow[3]],
+                        paint,
+                        finish,
+                        optics,
+                        scatter,
+                        absorb,
+                        film,
+                        sheen,
+                        gloss,
+                        dye,
+                        lobes,
                         ..u
                     };
                     pack_body_uniform(&mut self.body_uniform_bytes, stride, *slot, &u);
@@ -2777,14 +2795,20 @@ impl Renderer {
         })
     }
 
+    /// The uniforms in a packed slot.
+    fn packed(&self, slot: usize) -> BodyUniforms {
+        let at = self.body_stride as usize * slot;
+        bytemuck::pod_read_unaligned(&self.body_uniform_bytes[at..at + std::mem::size_of::<BodyUniforms>()])
+    }
+
     /// The glass bodies for the layers the walk crosses, each draw's instance its medium.
     fn record_glass(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared) {
         let Some((_, group, _)) = &self.body_uniforms else { return };
         pass.set_bind_group(0, &self.bind_group, &[]);
         for (k, (i, slot, range)) in self.glass_draws(overlay, f).enumerate() {
             let body = &self.bodies[i];
-            // An open sheet has no inside to cross, it keeps the one bend.
-            if !body.closed {
+            // A sheet has no inside to cross, it keeps the one bend.
+            if self.packed(slot).glow[2] < 0.5 {
                 continue;
             }
             pass.set_vertex_buffer(0, body.vertices.slice(..));
@@ -2804,14 +2828,11 @@ impl Renderer {
             let b = carry.map_or(self.bodies[i].bounds, |m| placed(self.bodies[i].bounds, m));
             stretched(b, overlay.stretch.filter(|(b, _)| *b == i).map_or(Vec3::ZERO, |(_, o)| o))
         };
-        let stride = self.body_stride as usize;
         let mut walk = super::refract::Walk::new();
         let analysis = overlay.look.light()[2] > 0.5 || overlay.shade.is_some();
         let varied = analysis || overlay.look.print(self.floor())[0] > 0.0;
         for (i, slot, _) in self.glass_draws(overlay, f) {
-            let at = stride * slot;
-            let u: BodyUniforms =
-                bytemuck::pod_read_unaligned(&self.body_uniform_bytes[at..at + std::mem::size_of::<BodyUniforms>()]);
+            let u = self.packed(slot);
             walk.glass(bounds(i), [u.paint, u.optics, u.absorb, u.finish]);
             if varied || u.graph[0] > 0.0 {
                 walk.skins();

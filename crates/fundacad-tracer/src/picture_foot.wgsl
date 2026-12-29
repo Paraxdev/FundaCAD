@@ -19,6 +19,10 @@ fn graph_mat(m: ptr<function, Mat>, albedo: vec3f) {
   (*m).sss = vec4f(graph_or(5u, (*m).sss.x), max(reach * (*m).film.z, vec3f(1e-4)));
   (*m).emission = vec4f(graph_glow(albedo, (*m).emission.rgb), (*m).emission.w);
   (*m).coat.x = graph_or(8u, (*m).coat.x);
+  if (LOBES) {
+    (*m).specular.w = graph_or(10u, (*m).specular.w);
+    (*m).lobes = vec4f(graph_or(11u, (*m).lobes.x), graph_or(12u, (*m).lobes.y), graph_or(13u, (*m).lobes.z), (*m).lobes.w);
+  }
 }
 // The light a point of an emitter sends along `v`. Its place in the light table goes by the material's mean.
 fn graph_light(m: Mat, it: Inst, q: vec3f, n: vec3f, v: vec3f, ib: u32, bary: vec2f) -> vec3f {

@@ -638,13 +638,13 @@ fn action_chip(
     label: String,
     enabled: bool,
 ) -> Transition<Stateful<Div>> {
-    glyph_chip(t, id, Some(glyph), label, false, enabled)
+    glyph_chip(t, id, Some(icon(glyph.0, 12., glyph.1).into_any_element()), label, false, enabled)
 }
 
 fn glyph_chip(
     t: &Theme,
     id: impl Into<ElementId>,
-    glyph: Option<(&str, Rgb)>,
+    mark: Option<AnyElement>,
     label: String,
     on: bool,
     enabled: bool,
@@ -663,7 +663,7 @@ fn glyph_chip(
         .rounded(px(CONTROL_R))
         .squircle()
         .gap(px(S_1))
-        .children(glyph.map(|(g, ink)| icon(g, 12., ink)))
+        .children(mark)
         .child(label);
     let el = if enabled { el.when(!on, |d| d.cursor_pointer()) } else { el.opacity(DISABLED) };
     let rest = Paint::new(t.panel_2, t.text_dim, t.line);
@@ -1007,11 +1007,18 @@ impl Shell {
                 });
         let aiming = self.viewport.read(cx).key_aiming();
         let v = self.viewport.clone();
-        let aim = glyph_chip(t, "rd-key-aim", Some(("light", t.text_dim)), t_("render.keyLight.aim"), aiming, true)
-            .debug_selector(|| "rd-key-aim".into())
-            .on_click(move |_, _, cx| {
-                v.update(cx, |v, cx| if v.key_aiming() { v.finish_key_aim(cx) } else { v.start_key_aim(cx) })
-            });
+        let aim = glyph_chip(
+            t,
+            "rd-key-aim",
+            Some(icon("light", 12., t.text_dim).into_any_element()),
+            t_("render.keyLight.aim"),
+            aiming,
+            true,
+        )
+        .debug_selector(|| "rd-key-aim".into())
+        .on_click(move |_, _, cx| {
+            v.update(cx, |v, cx| if v.key_aiming() { v.finish_key_aim(cx) } else { v.start_key_aim(cx) })
+        });
         let (azimuth, elevation) = key_angles_text(studio.key_azimuth, studio.key_elevation);
         let angles = crate::i18n::t_with(
             "render.keyLight.angles",

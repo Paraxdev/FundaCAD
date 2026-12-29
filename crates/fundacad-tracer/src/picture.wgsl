@@ -242,10 +242,10 @@ fn graph_surface(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
 
 // What the last graph_surface gave the Material node's other inputs, a bit of g_driven for each slot set, the slots
 // as shader_program.rs PARAMS lists them.
-var<private> g_drive: array<vec4f, 10>;
+var<private> g_drive: array<vec4f, 14>;
 var<private> g_driven: u32;
 fn graph_param(slot: u32, value: vec4f) {
-  let i = min(slot, 9u);
+  let i = min(slot, 13u);
   g_drive[i] = value;
   g_driven |= 1u << i;
 }

@@ -162,6 +162,53 @@ fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -> v
   return d * g * f / max(4.0 * nl * nv, 1e-4);
 }
 
+const SHEEN_OF_BASE = 4u;
+// The lobes of the surface being lit beyond ggx and Lambert, which studio_lit sets: the highlight's way and its
+// roughness along and across it, 0 for round, its strength, the sheen's color and exponent, and the chalk with the
+// color it is of.
+struct Lobes { way: vec3<f32>, ab: vec2<f32>, gloss: f32, sheen: vec3<f32>, se: f32, color: vec3<f32>, chalk: f32 }
+var<private> lobes: Lobes;
+
+fn highlight(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
+  if (lobes.ab.x <= 0.0) {
+    return ggx(n, v, l, f0, rough) * lobes.gloss;
+  }
+  let nl = dot(n, l);
+  if (nl <= 0.0) {
+    return vec3<f32>(0.0);
+  }
+  let nv = max(dot(n, v), 1e-3);
+  let h = normalize(l + v);
+  let side = cross(n, lobes.way);
+  let ab = lobes.ab;
+  let q = vec2<f32>(dot(h, lobes.way), dot(h, side)) / ab;
+  let nh = dot(n, h);
+  let k = dot(q, q) + nh * nh;
+  let gv = vec2<f32>(dot(v, lobes.way), dot(v, side)) * ab;
+  let gl = vec2<f32>(dot(l, lobes.way), dot(l, side)) * ab;
+  let g = 1.0 / ((nv + sqrt(nv * nv + dot(gv, gv))) * (nl + sqrt(nl * nl + dot(gl, gl))));
+  let f = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - max(dot(v, h), 0.0), 5.0);
+  return f * (g * lobes.gloss / (PI * ab.x * ab.y * k * k));
+}
+
+// `diffuse` as light from l finds it, the sheen over it.
+fn soft(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, diffuse: vec3<f32>) -> vec3<f32> {
+  var c = diffuse;
+  if (lobes.chalk <= 0.0 && lobes.se <= 0.0) {
+    return c;
+  }
+  let nl = max(dot(n, l), 0.0);
+  let nv = max(dot(n, v), 1e-3);
+  if (lobes.chalk > 0.0) {
+    c *= chalk(lobes.color, lobes.chalk, nl, nv, dot(l, v));
+  }
+  if (lobes.se > 0.0) {
+    let s = cross(n, normalize(l + v));
+    c += PI * lobes.sheen * sheen_lobe(dot(s, s), nl, nv, lobes.se);
+  }
+  return c;
+}
+
 // What a face adds of its own, the material's colour times its Emission as bodyFinish.ts sets three's emissive.
 fn emission() -> vec3<f32> {
   if (!worn()) {
@@ -329,9 +376,12 @@ fn lamp_light(
 ) -> vec3<f32> {
   var c = vec3<f32>(0.0);
   let shaded = body.selected.z < 0.5;
-  let lt = ltc_setup(n, v, rough, f0);
+  var lt = ltc_setup(n, v, rough, f0);
+  lt.f *= lobes.gloss;
   for (var i = 0; i < i32(studio.lamp_count.x); i++) {
-    let sized = area_lamp(i, world, lt, diffuse);
+    let li = lamp_in(i, world);
+    let under = soft(n, v, li.l, diffuse);
+    let sized = area_lamp(i, world, lt, under);
     if (sized.w > 0.5) {
       if (shaded && max(sized.r, max(sized.g, sized.b)) > 0.0) {
         c += sized.rgb * lamp_lit(i, world, geo, 1.5, spin);
@@ -340,7 +390,6 @@ fn lamp_light(
       }
       continue;
     }
-    let li = lamp_in(i, world);
     let nl = max(dot(n, li.l), 0.0);
     if (nl <= 0.0 || max(li.e.r, max(li.e.g, li.e.b)) <= 0.0) {
       continue;
@@ -349,9 +398,9 @@ fn lamp_light(
     if (shaded) {
       lit = lamp_lit(i, world, geo, 1.5, spin);
     }
-    c += (ggx(n, v, li.l, f0, rough) + diffuse / PI) * li.e * nl * lit;
+    c += (highlight(n, v, li.l, f0, rough) + under / PI) * li.e * nl * lit;
   }
-  return c + emitters_light(world, lt, diffuse);
+  return c + emitters_light(world, lt, soft(n, v, n, diffuse));
 }
 
 // ao.rs: how open the solid surface at this pixel is to the room, converged over the still frames.
@@ -487,11 +536,12 @@ fn graph_at(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, edges: bool) -> GraphA
 }
 
 // The material as studio_light last drew it, with what its graph drives, for the glass passes round it.
-struct Shown { paint: vec3<f32>, rough: f32, trans: f32, ior: f32, sss: f32, absorb: vec4<f32>, scatter: vec3<f32>, glow: vec3<f32> }
+struct Shown { paint: vec3<f32>, rough: f32, trans: f32, ior: f32, sss: f32, absorb: vec4<f32>, scatter: vec3<f32>, glow: vec3<f32>, sheen: f32, stretch: vec2<f32>, chalk: f32 }
 var<private> shown: Shown;
 
 fn show_own() {
-  let own = Shown(body.paint.rgb, body.finish.y, body.optics.x, body.optics.y, body.optics.z, body.absorb, body.scatter.rgb, emission());
+  let own = Shown(body.paint.rgb, body.finish.y, body.optics.x, body.optics.y, body.optics.z, body.absorb, body.scatter.rgb, emission(),
+    body.lobes.x, body.lobes.yz, body.film.w);
   shown = own;
 }
 
@@ -510,6 +560,9 @@ fn show_driven(metal: f32) {
     shown.scatter = c / max(max(c.r, max(c.g, c.b)), 1e-4);
   }
   shown.glow = graph_glow(shown.paint, shown.glow);
+  shown.sheen = graph_or(10u, shown.sheen);
+  shown.stretch = vec2<f32>(graph_or(11u, shown.stretch.x), graph_or(12u, shown.stretch.y));
+  shown.chalk = graph_or(13u, shown.chalk);
 }
 
 // What a point of a body is made of: its material with the graph's changes, an analysis color or the Printed look.
@@ -591,7 +644,7 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
   let s = surface_at(in.world, raw, v, foot);
   let n = s.n;
   let metal = s.metal;
-  let coat = s.coat;
+  var coat = s.coat;
   // three's roughness floor, so a mirror finish keeps a highlight of a pixel or more.
   let rough = max(s.rough, 0.0525);
   let albedo = mix(s.base * s.cavity, paint.rgb, paint.a);
@@ -607,9 +660,38 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
     let k = (max(shown.ior, 1.0) - 1.0) / (max(shown.ior, 1.0) + 1.0);
     spec = k * k;
   }
-  var f0 = mix(vec3<f32>(spec), albedo, metal);
+  var gloss = vec3<f32>(spec);
+  let nv = max(dot(n, v), 0.0);
+  lobes = Lobes(vec3<f32>(0.0), vec2<f32>(0.0), 1.0, vec3<f32>(0.0), 0.0, albedo, shown.chalk);
+  var fuzz = vec3<f32>(0.0);
   if (worn()) {
-    f0 = filmed(f0, max(dot(n, v), 0.0));
+    // Glass keeps its own reflection, as the tracer's does.
+    gloss = min(spec * mix(body.gloss.rgb, vec3<f32>(1.0), shown.trans), vec3<f32>(1.0));
+    lobes.gloss = mix(body.gloss.w, 1.0, max(metal, shown.trans));
+    // The tracer's glass keeps a round highlight.
+    shown.stretch.x *= 1.0 - shown.trans;
+    if (shown.stretch.x > 0.0) {
+      let up = normalize(vec3<f32>(body.place[0].z, body.place[1].z, body.place[2].z));
+      let side = normalize(vec3<f32>(body.place[0].x, body.place[1].x, body.place[2].x));
+      lobes.way = stretch_way(n, up, side, shown.stretch.y);
+      lobes.ab = stretch_ab(rough * rough, shown.stretch.x);
+    }
+    if (shown.sheen > 0.0) {
+      let e = sheen_albedo(nv, body.sheen.w);
+      let dyed = select(body.sheen.rgb, 0.5 * (s.base + 1.0), (u32(body.scatter.w) & SHEEN_OF_BASE) != 0u);
+      let c = shown.sheen * (1.0 - shown.trans) * dyed;
+      lobes.sheen = c / max(e, 1.0);
+      lobes.se = sheen_exp(body.sheen.w);
+      fuzz = c * min(e, 1.0);
+      let keep = 1.0 - max(fuzz.r, max(fuzz.g, fuzz.b));
+      diffuse *= keep;
+      lobes.gloss *= keep;
+      coat *= keep;
+    }
+  }
+  var f0 = mix(gloss, albedo, metal);
+  if (worn()) {
+    f0 = filmed(f0, nv);
   }
   // bounce.rs `ambient`: the room through the closer of the occlusion and the probes, the gather and the probes'
   // light in the share they hide.
@@ -626,7 +708,7 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
   let key_in = max(dot(n, key), 0.0) * studio.key.w * lit;
   // The fill stands in for the room's soft light, so the room's occlusion dims it too.
   let fill_in = max(dot(n, fill), 0.0) * studio.fill.w * ao;
-  var c = ggx(n, v, key, f0, rough) * key_in + ggx(n, v, fill, f0, rough) * fill_in;
+  var c = highlight(n, v, key, f0, rough) * key_in + highlight(n, v, fill, f0, rough) * fill_in;
   if (print || sss > 0.0) {
     // Light travels a little way under the surface: wrapped diffuse, tinted past the terminator by the scatter colour.
     let wrap = max(select(0.0, 0.35, print), 0.7 * sss);
@@ -635,26 +717,42 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
     let deep = select(diffuse * diffuse, diffuse * shown.scatter, sss > 0.0);
     let carried = diffuse + deep * 0.5 * (1.0 - wk);
     c += carried / PI * (wk * studio.key.w * mix(1.0, lit, wk) + wf * studio.fill.w);
+    let over = vec3<f32>(0.0);
+    c += (soft(n, v, key, over) * key_in + soft(n, v, fill, over) * fill_in) / PI;
+    if (!print && body.glow.z > 0.5 && body.lobes.w > 0.0) {
+      // Light that comes in at the far side of a thin body.
+      let deepest = exp(-body.glow.w / max(body.lobes.w * shown.scatter, vec3<f32>(1e-4)));
+      let behind_in = max(-dot(n, key), 0.0) * studio.key.w + max(-dot(n, fill), 0.0) * studio.fill.w * ao;
+      c += diffuse * sss * deepest / PI * behind_in;
+    }
   } else {
-    c += diffuse / PI * (key_in + fill_in);
+    c += (soft(n, v, key, diffuse) * key_in + soft(n, v, fill, diffuse) * fill_in) / PI;
   }
   // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
   var lamps = lamp_light(n, v, in.world, geo, diffuse, f0, rough, lamp_spin(in.clip.xy));
-  c += diffuse * sh_light(n) * ao;
-  c += diffuse * near;
-  let nv = max(dot(n, v), 0.0);
+  c += (diffuse + fuzz) * sh_light(n) * ao;
+  c += (diffuse + fuzz) * near;
   let r = reflect(-v, n);
-  let room = env_light(r, rough) * spec_occlusion(nv, ao, rough);
-  c += mix(room, ssr.rgb, select(ssr.a, 0.0, print_on())) * env_brdf(f0, nv, rough);
+  var far_r = r;
+  if (lobes.ab.x > 0.0) {
+    // A stretched highlight reads the room about the normal its stretch leaves (McAllister et al. 2002).
+    let across = cross(n, lobes.way);
+    let bent = cross(cross(across, v), across);
+    far_r = reflect(-v, normalize(mix(n, bent, shown.stretch.x * clamp(5.0 * rough, 0.0, 1.0))));
+  }
+  let room = env_light(far_r, rough) * spec_occlusion(nv, ao, rough);
+  c += mix(room, ssr.rgb, select(ssr.a, 0.0, print_on())) * env_brdf(f0, nv, rough) * lobes.gloss;
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a dielectric layer over the base.
     let cr = max(body.film.z, 0.0525);
-    let cc = vec3<f32>(0.04);
-    let fc = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+    let cc = vec3<f32>(coat_f0(body.dye.w));
+    let fc = cc.x + (1.0 - cc.x) * pow(1.0 - nv, 5.0);
+    // On its way in light crosses the coat about 1.12 times as long as straight, whichever way it comes from.
+    let dye = mix(vec3<f32>(1.0), coat_dye(body.dye.rgb, coat_long(nv, body.dye.w) + 1.12), coat);
     let top = ggx(n, v, key, cc, cr) * key_in + ggx(n, v, fill, cc, cr) * fill_in
       + env_light(r, cr) * env_brdf(cc, nv, cr);
-    c = c * (1.0 - coat * fc) + top * coat;
-    lamps *= 1.0 - coat * fc;
+    c = c * (1.0 - coat * fc) * dye + top * coat;
+    lamps *= (1.0 - coat * fc) * dye;
   }
   return Lit(c * u.light.x, lamps + shown.glow);
 }

@@ -30,6 +30,7 @@ use crate::ui::choice_list::{Choice, ChoiceList};
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::look::{child_id, Look, Status};
 use crate::ui::popover::{self, Popover};
+use crate::ui::toggle::{switch_look, SwitchKind};
 use crate::ui::tokens::{
     css_shadow, Fc1Colors, BORDER, CARD_HEAD_PAD_L, DISABLED, FIELD_RING, FS_10, FS_11, FS_11_5, FS_12, R_MD, S_1_5,
     S_2_5, W_600, Z_MODAL,
@@ -593,6 +594,12 @@ pub fn slider_range(n: &Node, row: &Row) -> Option<(f32, f32)> {
     }
 }
 
+/// The switch a row is, its whole row flips it.
+fn switch_of(n: &Node, row: &Row) -> Option<&'static str> {
+    let Row::Input(key) = row else { return None };
+    (n.input(key)?.socket == Socket::Switch).then_some(*key)
+}
+
 /// A number row's text, a whole number without a fraction.
 pub fn shown(n: &Node, key: &str, v: f32) -> String {
     if n.whole(key) {
@@ -684,6 +691,9 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
                         RowPress::Field => {}
                         RowPress::Card => next.drag = node_drag(&g, &next.selected, p),
                     }
+                } else if let Some(key) = switch_of(n, &row) {
+                    write_value(vp, &material, n, key, if n.value(key, &f) > 0.5 { 0. } else { 1. }, cx);
+                    close_step(vp, cx);
                 } else if let Row::Param(key) = row {
                     let choice = n.spec().and_then(|s| s.params.iter().find(|q| q.0 == key)).map(|q| q.1);
                     if matches!(choice, Some(Param::Choice(_))) {
@@ -1052,7 +1062,7 @@ pub fn key(ks: &Keystroke, vp: &Entity<Viewport>, window: &mut Window, cx: &mut 
 
 pub fn socket_colour(t: &Theme, s: Socket) -> Rgb {
     match s {
-        Socket::Float => t.text_dim,
+        Socket::Float | Socket::Switch => t.text_dim,
         Socket::Whole => t.axis_x,
         Socket::Color => t.warn,
         Socket::Vector => t.axis_y,
@@ -1151,7 +1161,7 @@ fn output_label(key: &str, s: Socket) -> String {
             return t_(&format!("shader.out.{key}"));
         }
         Socket::Vector if key != "normal" => "shader.out.vector",
-        Socket::Float | Socket::Whole => "shader.out.fac",
+        Socket::Float | Socket::Whole | Socket::Switch => "shader.out.fac",
         Socket::Color => "shader.out.color",
         Socket::Vector | Socket::Normal => "shader.out.normal",
         Socket::Shader => "shader.out.bsdf",
@@ -1442,7 +1452,7 @@ fn eye(t: &Theme, z: f32, n: &Node, shown: bool) -> motion::Transition<Stateful<
 pub fn principled_color(key: &str, f: &Finish) -> (Colour, u32) {
     match shader_graph::principled_store(key) {
         Some(shader_graph::Store::Colour(Colour::Tint)) => (Colour::Tint, f.absorption_color),
-        Some(shader_graph::Store::Colour(Colour::Scatter)) => (Colour::Scatter, material::scatter_colour(f)),
+        Some(shader_graph::Store::Colour(which)) => (which, which.shown(&Value::Null, f)),
         _ => (Colour::Base, f.base_color),
     }
 }
@@ -1651,6 +1661,29 @@ fn node_box(
                             .child(picker)
                             .into_any_element()
                     }
+                    Socket::Switch => {
+                        let on = n.value(key, f) > 0.5;
+                        let (track, knob, x) =
+                            switch_look(t, SwitchKind::Param, if on { Status::ON } else { Status::REST });
+                        let (w, h) = (track.w.unwrap_or_default(), track.h.unwrap_or_default());
+                        let side = knob.w.unwrap_or_default();
+                        let knob = zoomed(&knob, z, div()).absolute().size(px(side * z)).left(px(x * z));
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_2 * z))
+                            .child(row_label(t, label))
+                            .child(
+                                zoomed(&track, z, div())
+                                    .relative()
+                                    .flex_none()
+                                    .w(px(w * z))
+                                    .h(px(h * z))
+                                    .child(knob.top(px((h * z - 2. * track.edge_w - side * z) / 2.))),
+                            )
+                            .into_any_element()
+                    }
                     _ => row_label(t, label).into_any_element(),
                 }
             }
@@ -1732,7 +1765,7 @@ fn node_box(
         match row {
             Row::Output(key) => sockets.push(dot(socket_of(n, key), None, k, &n.reference(key))),
             Row::Input(key) => {
-                if let Some(i) = n.input(key) {
+                if let Some(i) = n.input(key).filter(|i| i.socket != Socket::Switch) {
                     sockets.push(dot(i.socket, Some(*key), k, &n.id));
                 }
             }

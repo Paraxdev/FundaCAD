@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::material::{pack_material, tri_slots, GpuMaterial, PageMaterial, FLAG_DRIVEN_GLASS, FLAG_SOLID};
+use crate::material::{pack_material, tri_slots, GpuMaterial, PageMaterial, FLAG_DRIVEN_GLASS, FLAG_SOLID, LOBE_SLOT};
 use crate::scene::{pack_inst, BodyDesc, GpuInst, Mesh, INST_EMITTERS};
 use crate::wear;
 
@@ -22,7 +22,7 @@ pub(super) struct Emitters {
 /// body's own number.
 type Graph<'a> = (usize, &'a [[f32; 4]], [[f32; 3]; 2], Option<u32>, f32);
 
-/// The graph programs after the materials, a material's ten rows at a time, each material told where its own starts.
+/// The graph programs after the materials, a material's twelve rows at a time, each material told where its own starts.
 /// A program is stored per body, with the box its pictures are projected from.
 fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
     for (at, program, [lo, hi], edges, number) in graphs {
@@ -33,8 +33,8 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
         }
         program.push([0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1]), 0.5 * (hi[2] - lo[2]), *number]);
         let first = mats.len() as u32;
-        for chunk in program.chunks(10) {
-            let mut r = [[0.0f32; 4]; 10];
+        for chunk in program.chunks(12) {
+            let mut r = [[0.0f32; 4]; 12];
             r[..chunk.len()].copy_from_slice(chunk);
             mats.push(GpuMaterial {
                 base: r[0],
@@ -47,6 +47,8 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
                 subsurface: r[7],
                 film: r[8],
                 graph: r[9],
+                lobes: r[10],
+                dye: r[11],
             });
         }
         let m = &mut mats[*at];
@@ -96,6 +98,7 @@ fn extras_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> Extras {
         packed.graph[1] = if m.graph.is_empty() { 0.0 } else { 1.0 };
         // Slot 0 is the transmission, which may make glass of a material that has none.
         e.rich |= packed.rich() || driven(&m.graph).any(|slot| slot == 0);
+        e.lobes |= packed.lobed() || driven(&m.graph).any(|slot| slot >= LOBE_SLOT);
         e.draws = e.draws.max(draws(&m.graph));
         e.wear |= wears(m);
     }

@@ -342,7 +342,7 @@ impl Whole {
 }
 
 /// The blend's inputs with a field in the material, then the ones without.
-const KEYS: [&str; 14] = [
+const KEYS: [&str; 18] = [
     "baseColor",
     "roughness",
     "metallic",
@@ -355,6 +355,10 @@ const KEYS: [&str; 14] = [
     "subsurfaceRadius",
     "emission",
     "coat",
+    "sheen",
+    "anisotropy",
+    "anisotropyRotation",
+    "diffuseRoughness",
     "height",
     "normal",
 ];
@@ -363,13 +367,8 @@ fn linear(rgb: u32) -> [f32; 4] {
     look::linear(rgb, 1.0)
 }
 
-fn srgb(c: [f32; 4]) -> u32 {
-    let byte = |c: f32| {
-        let c = c.clamp(0.0, 1.0);
-        let c = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-        (c * 255.0).round() as u32
-    };
-    byte(c[0]) << 16 | byte(c[1]) << 8 | byte(c[2])
+fn srgb([r, g, b, _]: [f32; 4]) -> u32 {
+    look::srgb([r, g, b])
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
@@ -378,21 +377,32 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 
 /// `a` and `b` blended at `t` as far as one number each goes, for what no program drives and for the estimates.
 fn blended(a: &Finish, b: &Finish, t: f32) -> Finish {
-    let color = |a: u32, b: u32| {
+    let color = |a: u32, b: u32, t: f32| {
         let (a, b) = (linear(a), linear(b));
         srgb(std::array::from_fn(|i| lerp(a[i], b[i], t)))
     };
-    let coat = (a.coat_weight * (1.0 - t), b.coat_weight * t);
+    // How far to go from a to b for what only shows as much as a weight of each side has it.
+    let share = |of: fn(&Finish) -> f32| {
+        let (a, b) = (of(a) * (1.0 - t), of(b) * t);
+        if a + b > 0.0 {
+            b / (a + b)
+        } else {
+            t
+        }
+    };
+    let coat = share(|f| f.coat_weight);
+    let sheen = share(|f| f.sheen_weight);
+    let stretch = share(|f| f.anisotropy);
     let (absorption_color, absorption_distance) = match (a.absorption_distance > 0.0, b.absorption_distance > 0.0) {
         (true, true) => {
-            (color(a.absorption_color, b.absorption_color), lerp(a.absorption_distance, b.absorption_distance, t))
+            (color(a.absorption_color, b.absorption_color, t), lerp(a.absorption_distance, b.absorption_distance, t))
         }
-        (true, false) => (color(a.absorption_color, 0xffffff), a.absorption_distance),
-        _ => (color(0xffffff, b.absorption_color), b.absorption_distance),
+        (true, false) => (color(a.absorption_color, 0xffffff, t), a.absorption_distance),
+        _ => (color(0xffffff, b.absorption_color, t), b.absorption_distance),
     };
     let scatters = if a.subsurface_weight > 0.0 { a } else { b };
     Finish {
-        base_color: color(a.base_color, b.base_color),
+        base_color: color(a.base_color, b.base_color, t),
         metallic: lerp(a.metallic, b.metallic, t),
         roughness: lerp(a.roughness, b.roughness, t),
         ior: lerp(a.ior, b.ior, t),
@@ -404,12 +414,25 @@ fn blended(a: &Finish, b: &Finish, t: f32) -> Finish {
         subsurface_weight: lerp(a.subsurface_weight, b.subsurface_weight, t),
         subsurface_radius: scatters.subsurface_radius,
         subsurface_scale: scatters.subsurface_scale,
-        coat_weight: coat.0 + coat.1,
-        coat_roughness: if coat.0 + coat.1 > 0.0 {
-            (coat.0 * a.coat_roughness + coat.1 * b.coat_roughness) / (coat.0 + coat.1)
-        } else {
-            0.0
-        },
+        subsurface_direction: scatters.subsurface_direction,
+        coat_weight: lerp(a.coat_weight, b.coat_weight, t),
+        coat_roughness: lerp(a.coat_roughness, b.coat_roughness, coat),
+        coat_ior: lerp(a.coat_ior, b.coat_ior, coat),
+        coat_color: color(a.coat_color, b.coat_color, coat),
+        specular_weight: lerp(a.specular_weight, b.specular_weight, t),
+        specular_color: color(a.specular_color, b.specular_color, t),
+        anisotropy: lerp(a.anisotropy, b.anisotropy, t),
+        anisotropy_rotation: lerp(a.anisotropy_rotation, b.anisotropy_rotation, stretch),
+        sheen_weight: lerp(a.sheen_weight, b.sheen_weight, t),
+        sheen_roughness: lerp(a.sheen_roughness, b.sheen_roughness, sheen),
+        sheen_color: (a.sheen_color.is_some() || b.sheen_color.is_some()).then(|| {
+            let [r, g, b] = {
+                let (a, b) = (material::sheen_color(a), material::sheen_color(b));
+                std::array::from_fn(|i| lerp(a[i], b[i], sheen))
+            };
+            srgb([r, g, b, 1.0])
+        }),
+        diffuse_roughness: lerp(a.diffuse_roughness, b.diffuse_roughness, t),
         film_thickness: lerp(a.film_thickness, b.film_thickness, t),
         film_ior: match (a.film_thickness > 0.0, b.film_thickness > 0.0) {
             (true, false) => a.film_ior,
@@ -492,6 +515,7 @@ impl<'a> Compiler<'a> {
             "dispersion" => glass,
             "tintDepth" => glass && (fed("tint") || fed("tintDepth") || f.absorption_distance > 0.0),
             "subsurfaceRadius" => fed("subsurface") || f.subsurface_weight > 0.0,
+            "anisotropyRotation" => fed("anisotropy") || f.anisotropy > 0.0,
             "height" => self.older(m, key).is_some() || fed("normal") && !self.bends(p),
             "normal" => self.bends(p),
             _ => true,
@@ -709,6 +733,10 @@ fn set_field(f: &mut Finish, key: &str, v: [f32; 4]) -> bool {
         "subsurfaceRadius" => f.subsurface_radius = [v[0], v[1], v[2]],
         "emission" if v[..3] == [0.0; 3] => f.emission_strength = 0.0,
         "coat" => f.coat_weight = x.clamp(0.0, 1.0),
+        "sheen" => f.sheen_weight = x.clamp(0.0, 1.0),
+        "anisotropy" => f.anisotropy = x.clamp(0.0, 1.0),
+        "anisotropyRotation" => f.anisotropy_rotation = x.clamp(0.0, 180.0),
+        "diffuseRoughness" => f.diffuse_roughness = x.clamp(0.0, 1.0),
         "height" => {}
         _ => return false,
     }

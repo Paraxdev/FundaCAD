@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{json, Map, Value};
 
-use super::material::{Colour, Field, Finish};
+use super::material::{Colour, Field, Finish, Flag};
 
 pub const GRAPH_KEY: &str = "surfaceGraph";
 pub const PRINCIPLED: &str = "principled";
@@ -33,6 +33,8 @@ pub enum Socket {
     /// How the surface is tilted, what a Bump gives and the Material node takes.
     Normal,
     Shader,
+    /// On or off, which no output gives, so the row has no socket.
+    Switch,
 }
 
 /// How a link turns its source's value into what the input takes, when the two sockets differ.
@@ -107,6 +109,10 @@ pub struct Input {
 
 const fn float(key: &'static str, lo: f32, hi: f32, default: f32) -> Input {
     Input { key, socket: Socket::Float, lo, hi, default }
+}
+
+const fn switch(key: &'static str, on: bool) -> Input {
+    Input { key, socket: Socket::Switch, lo: 0.0, hi: 1.0, default: if on { 1.0 } else { 0.0 } }
 }
 
 /// Where a pattern is drawn, the surface point without a wire.
@@ -586,13 +592,20 @@ impl Section {
     pub fn lead(&self) -> Option<&'static str> {
         self.amount.then(|| self.inputs[0].key)
     }
+
+    /// The input the node folds the rest under, None for the surface, which stays open.
+    pub fn head(&self) -> Option<&'static str> {
+        (self.key != "surface").then(|| self.inputs[0].key)
+    }
 }
 
 /// The material's public inputs in the order the node and the Material tab both show them, a new part of the
 /// material is one entry here. Each unlinked input is a field of the material, see [`principled_store`], and its
 /// range is the field's.
 pub const SECTIONS: &[Section] = {
-    use super::material::{FILM_IOR, IOR, METALNESS, ROUGHNESS, TINT_DEPTH, TINT_DEPTH_RANGE};
+    use super::material::{
+        COAT_IOR, FILM_IOR, IOR, METALNESS, ROUGHNESS, SHEEN_ROUGHNESS, SUBSURFACE_SCALE, TINT_DEPTH, TINT_DEPTH_RANGE,
+    };
     &[
         Section {
             key: "surface",
@@ -601,6 +614,7 @@ pub const SECTIONS: &[Section] = {
                 typed("baseColor", Socket::Color),
                 float("metallic", 0.0, 1.0, METALNESS),
                 float("roughness", 0.0, 1.0, ROUGHNESS),
+                float("diffuseRoughness", 0.0, 1.0, 0.0),
                 typed("normal", Socket::Normal),
             ],
         },
@@ -613,24 +627,54 @@ pub const SECTIONS: &[Section] = {
                 float("dispersion", 0.0, 10.0, 0.0),
                 typed("tint", Socket::Color),
                 float("tintDepth", TINT_DEPTH_RANGE.0, TINT_DEPTH_RANGE.1, TINT_DEPTH as f32),
+                switch("thinWall", false),
             ],
         },
         Section {
             key: "subsurface",
             amount: true,
-            inputs: &[float("subsurface", 0.0, 1.0, 0.0), typed("subsurfaceRadius", Socket::Color)],
+            inputs: &[
+                float("subsurface", 0.0, 1.0, 0.0),
+                typed("subsurfaceRadius", Socket::Color),
+                float("subsurfaceScale", 0.01, 20.0, SUBSURFACE_SCALE),
+                float("subsurfaceDirection", -1.0, 1.0, 0.0),
+            ],
+        },
+        Section {
+            key: "highlight",
+            amount: false,
+            inputs: &[
+                float("specular", 0.0, 1.0, 1.0),
+                typed("specularColor", Socket::Color),
+                float("anisotropy", 0.0, 1.0, 0.0),
+                float("anisotropyRotation", 0.0, 180.0, 0.0),
+            ],
+        },
+        Section {
+            key: "sheen",
+            amount: true,
+            inputs: &[
+                float("sheen", 0.0, 1.0, 0.0),
+                float("sheenRoughness", 0.0, 1.0, SHEEN_ROUGHNESS),
+                typed("sheenColor", Socket::Color),
+            ],
         },
         Section {
             key: "coat",
             amount: true,
-            inputs: &[float("coat", 0.0, 1.0, 0.0), float("coatRoughness", 0.0, 1.0, 0.0)],
+            inputs: &[
+                float("coat", 0.0, 1.0, 0.0),
+                float("coatRoughness", 0.0, 1.0, 0.0),
+                float("coatIor", 1.0, 2.5, COAT_IOR),
+                typed("coatColor", Socket::Color),
+            ],
         },
         Section {
             key: "film",
             amount: true,
             inputs: &[float("film", 0.0, 1000.0, 0.0), float("filmIor", 1.0, 2.5, FILM_IOR)],
         },
-        Section { key: "glow", amount: true, inputs: &[float("emission", 0.0, 1.0, 0.0)] },
+        Section { key: "glow", amount: true, inputs: &[float("emission", 0.0, 1.0, 0.0), switch("castsLight", true)] },
     ]
 };
 
@@ -664,7 +708,22 @@ pub enum Store {
     Field(Field),
     Colour(Colour),
     TintDepth,
+    Flag(Flag),
+    /// How far one of red, green and blue goes under the surface, rows the panel folds out of the scatter color.
+    Reach(usize),
 }
+
+/// The panel's rows for [`Store::Reach`].
+pub const REACH_KEYS: [&str; 3] = ["subsurfaceRadiusR", "subsurfaceRadiusG", "subsurfaceRadiusB"];
+
+/// The rows themselves, [`REACH_KEYS`] by their range and default.
+pub const REACH_INPUTS: [Input; 3] = {
+    use super::material::{REACH_RANGE, SUBSURFACE_RADIUS};
+    const fn row(i: usize) -> Input {
+        float(REACH_KEYS[i], REACH_RANGE.0, REACH_RANGE.1, SUBSURFACE_RADIUS[i])
+    }
+    [row(0), row(1), row(2)]
+};
 
 pub fn principled_store(key: &str) -> Option<Store> {
     Some(match key {
@@ -672,6 +731,12 @@ pub fn principled_store(key: &str) -> Option<Store> {
         "tint" => Store::Colour(Colour::Tint),
         "tintDepth" => Store::TintDepth,
         "subsurfaceRadius" => Store::Colour(Colour::Scatter),
+        "sheenColor" => Store::Colour(Colour::Sheen),
+        "specularColor" => Store::Colour(Colour::Highlight),
+        "coatColor" => Store::Colour(Colour::Coat),
+        "thinWall" => Store::Flag(Flag::ThinWall),
+        "castsLight" => Store::Flag(Flag::CastsLight),
+        _ if REACH_KEYS.contains(&key) => Store::Reach(REACH_KEYS.iter().position(|k| *k == key)?),
         _ => Store::Field(principled_field(key)?),
     })
 }
@@ -680,6 +745,8 @@ pub fn principled_store(key: &str) -> Option<Store> {
 pub fn principled_value(key: &str, f: &Finish) -> f32 {
     match principled_store(key) {
         Some(Store::Field(field)) => field.of(f),
+        Some(Store::Flag(flag)) => f32::from(u8::from(flag.of(f))),
+        Some(Store::Reach(i)) => f.subsurface_radius[i],
         Some(Store::TintDepth) => {
             let (lo, hi) = super::material::TINT_DEPTH_RANGE;
             if f.absorption_distance > 0.0 {
@@ -698,6 +765,8 @@ pub fn principled_doc_key(key: &str) -> Option<&'static str> {
         Store::Field(field) => field.key(),
         Store::Colour(c) => c.key(),
         Store::TintDepth => "attenuationDistance",
+        Store::Flag(flag) => flag.key(),
+        Store::Reach(_) => Colour::Scatter.key(),
     })
 }
 
@@ -707,6 +776,8 @@ pub fn set_principled(doc: &mut super::material::Doc, material: &str, key: &str,
     match principled_store(key).ok_or_else(|| format!("no material field behind {key}"))? {
         Store::Field(field) => m::set_field(doc, material, field, v),
         Store::TintDepth => m::set_tint_depth(doc, material, v),
+        Store::Flag(flag) => m::set_flag(doc, material, flag, v > 0.5),
+        Store::Reach(i) => m::set_reach(doc, material, i, v),
         Store::Colour(_) => Err(format!("{key} is a color")),
     }
 }
@@ -757,6 +828,15 @@ pub fn principled_field(key: &str) -> Option<Field> {
         "film" => Field::Film,
         "filmIor" => Field::FilmIor,
         "dispersion" => Field::Dispersion,
+        "diffuseRoughness" => Field::DiffuseRoughness,
+        "subsurfaceScale" => Field::SubsurfaceScale,
+        "subsurfaceDirection" => Field::SubsurfaceDirection,
+        "specular" => Field::Specular,
+        "anisotropy" => Field::Anisotropy,
+        "anisotropyRotation" => Field::AnisotropyRotation,
+        "sheen" => Field::Sheen,
+        "sheenRoughness" => Field::SheenRoughness,
+        "coatIor" => Field::CoatIor,
         _ => return None,
     })
 }
@@ -1376,7 +1456,7 @@ pub mod layout {
 
     /// The input groups that fold under their lead row: the lead stays, the rest show only when open.
     pub fn groups() -> impl Iterator<Item = (&'static str, &'static [Input])> {
-        SECTIONS.iter().filter(|s| s.inputs.len() > 1).filter_map(|s| Some((s.lead()?, &s.inputs[1..])))
+        SECTIONS.iter().filter(|s| s.inputs.len() > 1).filter_map(|s| Some((s.head()?, &s.inputs[1..])))
     }
 
     /// The group `key` leads, if it leads one this node has.
@@ -1523,7 +1603,8 @@ pub mod layout {
             if let Some(o) = n.outputs().into_iter().find(|o| output_at(n, o.0).is_some_and(|s| near(s, 1.0))) {
                 return Hit::Output(n.reference(o.0));
             }
-            if let Some(i) = n.inputs().into_iter().find(|i| input_socket(n, i.key).is_some_and(|s| near(s, -1.0))) {
+            let wired = n.inputs().into_iter().filter(|i| i.socket != Socket::Switch);
+            if let Some(i) = wired.into_iter().find(|i| input_socket(n, i.key).is_some_and(|s| near(s, -1.0))) {
                 return Hit::Input(n.id.clone(), i.key.into());
             }
             let (x, y, w, h) = rect(n);

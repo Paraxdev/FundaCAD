@@ -21,24 +21,26 @@ pub(super) struct Extras {
     pub draws: Draws,
     /// Worn edges or dirty corners.
     pub wear: bool,
+    /// Sheen and the rest of lobes.wgsl, `GpuMaterial::lobed`.
+    pub lobes: bool,
 }
 
 /// How many trace kernels there are, one per `Extras`.
-pub const KERNELS: usize = 16;
+pub const KERNELS: usize = 32;
 
 impl Extras {
     pub(super) fn index(self) -> usize {
-        self.rich as usize | (self.wear as usize) << 1 | (self.draws as usize) << 2
+        self.rich as usize | (self.wear as usize) << 1 | (self.draws as usize) << 2 | (self.lobes as usize) << 4
     }
 
     fn at(index: usize) -> Extras {
         let draws = [Draws::Plain, Draws::Pictures, Draws::Vectors, Draws::Patterns][index >> 2 & 3];
-        Extras { rich: index & 1 != 0, wear: index & 2 != 0, draws }
+        Extras { rich: index & 1 != 0, wear: index & 2 != 0, draws, lobes: index & 16 != 0 }
     }
 }
 
 #[cfg(test)]
-const RICH_ONLY: Extras = Extras { rich: true, draws: Draws::Plain, wear: false };
+const RICH_ONLY: Extras = Extras { rich: true, draws: Draws::Plain, wear: false, lobes: false };
 
 pub(super) struct Pipelines {
     trace: wgpu::ComputePipeline,
@@ -72,8 +74,11 @@ pub(super) fn trace_source(path: Path, cpu: bool, extras: Extras) -> String {
     if !extras.rich {
         body = body.replace(RICH, "const RICH = false;");
     }
+    if !extras.lobes {
+        body = body.replace(LOBES, "const LOBES = false;");
+    }
     format!(
-        "{walk}\nconst PHOTON_BUCKETS: u32 = {}u;\nconst PHOTON_SLOTS: u32 = {}u;\nconst PHOTON_REGIONS: u32 = {}u;\n{}\n{}\n{}\n{}",
+        "{walk}\nconst PHOTON_BUCKETS: u32 = {}u;\nconst PHOTON_SLOTS: u32 = {}u;\nconst PHOTON_REGIONS: u32 = {}u;\n{}\n{}\n{}\n{}\n{}",
         crate::caustics::BUCKETS,
         crate::caustics::SLOTS,
         crate::caustics::REGIONS,
@@ -85,7 +90,8 @@ pub(super) fn trace_source(path: Path, cpu: bool, extras: Extras) -> String {
             Draws::Vectors => edges(format!("{}\n{FOOT}", crate::GRAPH_VECTOR_WGSL), extras.wear),
             Draws::Patterns => edges(format!("{}\n{FOOT}", crate::GRAPH_WGSL), extras.wear),
         },
-        crate::FILM_WGSL
+        crate::FILM_WGSL,
+        crate::LOBES_WGSL
     )
 }
 
@@ -104,6 +110,7 @@ const BLUE_DIMS: &str = "const BLUE_DIMS = 12u;";
 const EDGES_ON: &str = "const G_EDGES: bool = true;";
 const EDGES_OFF: &str = "const G_EDGES: bool = false;";
 const RICH: &str = "const RICH = true;";
+const LOBES: &str = "const LOBES = true;";
 
 impl Pipelines {
     pub(super) fn new(device: &wgpu::Device, path: Path, cpu: bool) -> Pipelines {
@@ -213,9 +220,17 @@ fn the_plain_kernel_leaves_the_rough_glass_samples_out() {
 
 #[cfg(test)]
 #[test]
+fn only_a_scene_with_the_further_lobes_has_their_code() {
+    let of = |lobes| trace_source(Path::RayQuery, false, Extras { lobes, ..Extras::default() });
+    assert!(of(true).contains(LOBES));
+    assert!(of(false).contains("const LOBES = false;") && !of(false).contains(LOBES));
+}
+
+#[cfg(test)]
+#[test]
 fn only_the_wearing_kernel_holds_the_edge_code() {
     for draws in [Draws::Plain, Draws::Pictures, Draws::Vectors, Draws::Patterns] {
-        let of = |wear| trace_source(Path::RayQuery, false, Extras { draws, wear, rich: false });
+        let of = |wear| trace_source(Path::RayQuery, false, Extras { draws, wear, ..Extras::default() });
         let (off, on) = (of(false), of(true));
         assert!(off.contains(EDGES_OFF) && !off.contains(EDGES_ON));
         assert!(on.contains(EDGES_ON) && !on.contains(EDGES_OFF));
@@ -228,7 +243,7 @@ fn every_kernel_has_a_place_of_its_own() {
     for i in 0..KERNELS {
         assert_eq!(Extras::at(i).index(), i);
     }
-    let all = Extras { rich: true, draws: Draws::Patterns, wear: true };
+    let all = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true };
     assert_eq!(Extras::at(KERNELS - 1), all);
 }
 

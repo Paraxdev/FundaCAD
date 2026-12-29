@@ -155,7 +155,7 @@ mod tests {
     use super::*;
     use crate::gpu::pipelines::{trace_source, Draws, Extras};
 
-    const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true };
+    const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true };
 
     /// What the assembled kernel declares: slot, name and kind per global.
     fn declared(path: Path) -> Vec<(u32, String, Kind)> {
@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn the_kernel_reads_the_packed_strides() {
         for path in [Path::Software, Path::RayQuery] {
-            assert_eq!(span(path, "Mat"), 160, "{path:?}");
+            assert_eq!(span(path, "Mat"), 192, "{path:?}");
             assert_eq!(span(path, "Inst"), 160, "{path:?}");
             assert_eq!(span(path, "Mat") as usize, std::mem::size_of::<crate::material::GpuMaterial>());
             assert_eq!(span(path, "Inst") as usize, std::mem::size_of::<crate::scene::GpuInst>());

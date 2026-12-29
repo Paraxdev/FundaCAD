@@ -119,7 +119,7 @@ fn a_fundacad_1_file_dresses_its_bodies() {
 #[test]
 fn only_an_emissive_material_glows() {
     let plain = gpu(None);
-    assert_eq!(plain, [[0.0; 4]; 6]);
+    assert_eq!(plain, NO_ROWS);
     assert!(!glows(&plain));
     let chrome = finish_of(&STARTER[5].to_json()).unwrap();
     assert!(!glows(&gpu(Some(&chrome))), "a mirror reaches a glow's brightness but is not one");
@@ -246,7 +246,14 @@ fn an_old_glass_can_be_turned_off_and_stays_off() {
 #[test]
 fn a_worn_body_is_see_through_from_any_transmission_or_alpha_below_one() {
     let rows = |worn: f32, t: f32, alpha: f32| {
-        [[0.3, 0.6, 0.2, worn], [0.1, 0.4, 0.0, 0.0], [t, 1.5, 0.0, alpha], [1.0, 0.2, 0.1, 0.0], [0.0; 4], [0.0; 4]]
+        let mut rows = NO_ROWS;
+        rows[..4].copy_from_slice(&[
+            [0.3, 0.6, 0.2, worn],
+            [0.1, 0.4, 0.0, 0.0],
+            [t, 1.5, 0.0, alpha],
+            [1.0, 0.2, 0.1, 0.0],
+        ]);
+        rows
     };
     assert!(!see_through(&rows(1.0, 0.0, 1.0)));
     assert!(see_through(&rows(1.0, 0.01, 1.0)));
@@ -306,7 +313,7 @@ fn the_scatter_row_is_the_radius_over_its_largest_channel() {
     assert_eq!(gpu(Some(&with([2.0, 0.5, 0.25])))[3], [1.0, 0.25, 0.125, 0.0]);
     assert_eq!(scatter_tint(&with([0.5, 4.0, 1.5])), [0.125, 1.0, 0.375]);
     assert_eq!(gpu(Some(&starter("m-plastic-white")))[3], [1.0, 0.2, 0.1, 0.0], "no radius takes the default tint");
-    assert_eq!(gpu(None), [[0.0; 4]; 6]);
+    assert_eq!(gpu(None), NO_ROWS);
 }
 
 fn lib_doc(entries: Value) -> Doc {
@@ -350,7 +357,7 @@ fn a_first_tint_brings_a_depth_only_when_there_is_none() {
         {"id": "m-b", "name": "B", "color": "#ffffff", "transmissionWeight": 1, "attenuationDistance": 35},
         {"id": "m-c", "name": "C", "color": "#ffffff", "transmissionWeight": 1, "attenuationDistance": -4}
     ]));
-    assert!(!has_tint(&starter_in(&d, "m-a")));
+    assert!(!Colour::Tint.held(&starter_in(&d, "m-a")));
     set_colour(&mut d, "m-a", Colour::Tint, Some(0x2a8f6a)).unwrap();
     set_colour(&mut d, "m-b", Colour::Tint, Some(0x8f2a6a)).unwrap();
     set_colour(&mut d, "m-c", Colour::Tint, Some(0x6a2a8f)).unwrap();
@@ -360,7 +367,7 @@ fn a_first_tint_brings_a_depth_only_when_there_is_none() {
         json!({"id": "m-a", "name": "A", "color": "#ffffff", "transmissionWeight": 1, "attenuationColor": "#2a8f6a",
             "attenuationDistance": 20})
     );
-    assert!(has_tint(&a));
+    assert!(Colour::Tint.held(&a));
     let f = finish_of(&a).unwrap();
     assert_eq!((f.absorption_color, f.absorption_distance), (0x2a8f6a, 20.0));
     assert_eq!(starter_in(&d, "m-b")["attenuationDistance"], json!(35));
@@ -500,11 +507,11 @@ fn a_cleared_tint_comes_back_with_its_depth() {
     set_tint_depth(&mut d, "m-a", 60.0).unwrap();
     set_colour(&mut d, "m-a", Colour::Tint, None).unwrap();
     let g = starter_in(&d, "m-a");
-    assert!(!has_tint(&g));
+    assert!(!Colour::Tint.held(&g));
     assert_eq!(finish_of(&g).unwrap().absorption_color, 0xffffff);
     set_colour(&mut d, "m-a", Colour::Tint, Some(TINT_COLOUR)).unwrap();
     let g = starter_in(&d, "m-a");
-    assert!(has_tint(&g), "the tint can be turned back on");
+    assert!(Colour::Tint.held(&g), "the tint can be turned back on");
     let f = finish_of(&g).unwrap();
     assert_eq!((f.absorption_color, f.absorption_distance), (TINT_COLOUR, 60.0), "the depth set before is kept");
     let (_, s, _) = rgb_to_hsv_parts(TINT_COLOUR);
@@ -946,4 +953,102 @@ fn chipped_paint_shows_the_steel_of_the_library_and_keeps_it_when_that_goes() {
     assert!(edited.graph != before.graph, "the chips follow an edit of the steel");
     remove(&mut d, &["m-steel".into()]);
     assert_eq!(finishes(&d)["b7"], edited);
+}
+
+#[test]
+fn a_switch_and_a_white_filter_at_their_defaults_leave_the_entry() {
+    let mut d = lib_doc(json!([{"id": "m-a", "color": "#336699"}]));
+    let start = library(Some(&d));
+    set_flag(&mut d, "m-a", Flag::ThinWall, true).unwrap();
+    set_flag(&mut d, "m-a", Flag::CastsLight, false).unwrap();
+    set_colour(&mut d, "m-a", Colour::Highlight, Some(0xff0000)).unwrap();
+    set_colour(&mut d, "m-a", Colour::Coat, Some(0x00ff00)).unwrap();
+    set_colour(&mut d, "m-a", Colour::Sheen, Some(0xffffff)).unwrap();
+    let m = library(Some(&d))[0].clone();
+    assert_eq!(
+        m,
+        json!({"id": "m-a", "color": "#336699", "thinWalled": true, "castsLight": false, "specularColor": "#ff0000",
+               "clearcoatColor": "#00ff00", "sheenColor": "#ffffff"})
+    );
+    let f = own_finish(&m).unwrap();
+    assert!(f.thin_walled && !f.casts_light);
+    assert_eq!((f.specular_color, f.coat_color, f.sheen_color), (0xff0000, 0x00ff00, Some(0xffffff)));
+    assert!(Colour::Sheen.held(&m) && !Colour::Coat.held(&m), "only a sheen can follow the base color again");
+
+    set_flag(&mut d, "m-a", Flag::ThinWall, false).unwrap();
+    set_flag(&mut d, "m-a", Flag::CastsLight, true).unwrap();
+    set_colour(&mut d, "m-a", Colour::Highlight, Some(0xffffff)).unwrap();
+    set_colour(&mut d, "m-a", Colour::Coat, Some(0xffffff)).unwrap();
+    set_colour(&mut d, "m-a", Colour::Sheen, None).unwrap();
+    assert_eq!(library(Some(&d)), start);
+    assert!(set_colour(&mut d, "m-a", Colour::Coat, None).is_err());
+}
+
+#[test]
+fn each_channels_reach_is_set_alone_and_stays_in_its_range() {
+    let mut d = lib_doc(json!([{"id": "m-a", "color": "#336699"}]));
+    let radius = |d: &Doc| library(Some(d))[0].get("subsurfaceRadius").cloned();
+    set_reach(&mut d, "m-a", 1, 0.5).unwrap();
+    assert_eq!(radius(&d), Some(json!([1, 0.5, 0.1])));
+    set_reach(&mut d, "m-a", 2, 0.0).unwrap();
+    assert_eq!(radius(&d), Some(json!([1, 0.5, 0.01])));
+    set_reach(&mut d, "m-a", 1, 0.2).unwrap();
+    set_reach(&mut d, "m-a", 2, 0.1).unwrap();
+    assert_eq!(radius(&d), None, "back at the default the key goes");
+}
+
+#[test]
+fn a_soft_pick_turns_a_metal_into_that_material_and_keeps_its_surface() {
+    for soft in &SOFT {
+        let mut d = lib_doc(json!([{"id": "m-a", "color": "#336699", "metalness": 1, "roughness": 0.2,
+            "transmissionWeight": 1}]));
+        assert!(!soft.is(&own_finish(&library(Some(&d))[0]).unwrap()));
+        set_soft(&mut d, "m-a", soft).unwrap();
+        let f = own_finish(&library(Some(&d))[0]).unwrap();
+        assert!(soft.is(&f), "{}", soft.key);
+        assert_eq!((f.metallic, f.roughness, f.subsurface_weight), (0.0, 0.2, 1.0));
+        assert_eq!(f.transmission_weight, 0.0, "glass hides it");
+        assert_eq!(SOFT.iter().filter(|s| s.is(&f)).count(), 1);
+    }
+}
+
+#[test]
+fn a_material_from_before_the_finer_lobes_packs_them_at_rest() {
+    let old = json!({"id": "m-a", "color": "#336699", "metalness": 0, "roughness": 0.3, "clearcoat": 1});
+    let rows = gpu(own_finish(&old).as_ref());
+    assert_eq!(rows[3][3], 0.0);
+    assert_eq!(rows[5][3], 0.0, "no chalk");
+    assert_eq!(rows[7], [1.0; 4], "a white highlight at full strength");
+    assert_eq!(rows[8], [1.0, 1.0, 1.0, COAT_IOR]);
+    assert_eq!(rows[9][..3], [0.0; 3]);
+    assert!(!thin(&rows));
+}
+
+#[test]
+fn the_finer_lobes_go_from_the_file_to_both_renderers() {
+    let m = json!({"id": "m-a", "color": "#000000", "metalness": 0, "transmissionWeight": 1, "thinWalled": true,
+        "castsLight": false, "emissive": 0.5, "diffuseRoughness": 0.4, "sheen": 0.7, "sheenRoughness": 0.6,
+        "specularIntensity": 0.3, "specularColor": "#ff0000", "anisotropy": 0.8, "anisotropyRotation": 90,
+        "clearcoat": 1, "clearcoatIor": 1.8, "clearcoatColor": "#0000ff", "subsurfaceWeight": 1,
+        "subsurfaceRadius": [0.5, 1, 0.2], "subsurfaceScale": 3, "subsurfaceDirection": 0.5});
+    let f = own_finish(&m).unwrap();
+    let rows = gpu(Some(&f));
+    assert!(thin(&rows) && !lights_others(&rows) && glows(&rows));
+    assert_eq!(rows[5][3], 0.4);
+    assert_eq!(rows[6], [0.5, 0.5, 0.5, 0.6], "the sheen follows the base color half way to white");
+    assert_eq!(rows[7], [1.0, 0.0, 0.0, 0.3]);
+    assert_eq!(rows[8], [0.0, 0.0, 1.0, 1.8]);
+    assert_eq!(rows[9], [0.7, 0.8, std::f32::consts::FRAC_PI_2, 6.0], "leaning forward light goes further");
+
+    let p = crate::viewport::trace::feed::page_material(Some(&f));
+    assert!(p.thin_walled && p.no_light);
+    assert_eq!((p.sheen, p.sheen_color, p.sheen_roughness), (Some(0.7), Some([0.5; 3]), Some(0.6)));
+    assert!(p.sheen_of_base);
+    let own = own_finish(&json!({"id": "m-a", "color": "#000000", "sheen": 1, "sheenColor": "#ff0000"})).unwrap();
+    assert!(!crate::viewport::trace::feed::page_material(Some(&own)).sheen_of_base);
+    assert_eq!((gpu(Some(&own))[3][3], rows[3][3]), (0.0, 7.0), "the shader reads the same");
+    assert_eq!((p.specular_intensity, p.specular_color), (Some(0.3), Some([1.0, 0.0, 0.0])));
+    assert_eq!((p.anisotropy, p.anisotropy_rotation), (Some(0.8), Some(std::f32::consts::FRAC_PI_2)));
+    assert_eq!((p.clearcoat_ior, p.clearcoat_color), (Some(1.8), Some([0.0, 0.0, 1.0])));
+    assert_eq!((p.diffuse_roughness, p.subsurface_direction), (Some(0.4), Some(0.5)));
 }

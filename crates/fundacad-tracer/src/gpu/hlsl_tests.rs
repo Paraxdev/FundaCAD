@@ -54,7 +54,7 @@ fn fxc_compiles(hlsl: &str, entry: &str, name: &str) {
     );
 }
 
-const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true };
+const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true };
 
 fn with(draws: Draws) -> Extras {
     Extras { draws, ..Extras::default() }
@@ -68,27 +68,16 @@ fn the_software_kernels_compile_for_dx12_fxc() {
     for (name, src, entry) in [
         ("trace", trace_source(Path::Software, false, Extras::default()), "main"),
         ("trace-rich", trace_source(Path::Software, false, RICH_ONLY), "main"),
-        (
-            "trace-pictures",
-            trace_source(Path::Software, false, Extras { rich: false, draws: Draws::Pictures, wear: false }),
-            "main",
-        ),
-        (
-            "trace-both",
-            trace_source(Path::Software, false, Extras { rich: true, draws: Draws::Pictures, wear: false }),
-            "main",
-        ),
+        ("trace-pictures", trace_source(Path::Software, false, with(Draws::Pictures)), "main"),
+        ("trace-both", trace_source(Path::Software, false, Extras { rich: true, ..with(Draws::Pictures) }), "main"),
         ("trace-vectors", trace_source(Path::Software, false, with(Draws::Vectors)), "main"),
         ("trace-patterns", trace_source(Path::Software, false, with(Draws::Patterns)), "main"),
         ("trace-worn", trace_source(Path::Software, false, Extras { wear: true, ..Extras::default() }), "main"),
+        ("trace-lobes", trace_source(Path::Software, false, Extras { lobes: true, ..Extras::default() }), "main"),
         ("trace-all", trace_source(Path::Software, false, ALL), "main"),
         ("photons", trace_source(Path::Software, false, Extras::default()), "photons"),
         ("cpu-trace", trace_source(Path::Software, true, RICH_ONLY), "main"),
-        (
-            "cpu-pictures",
-            trace_source(Path::Software, true, Extras { rich: true, draws: Draws::Pictures, wear: false }),
-            "main",
-        ),
+        ("cpu-pictures", trace_source(Path::Software, true, Extras { rich: true, ..with(Draws::Pictures) }), "main"),
         ("cpu-all", trace_source(Path::Software, true, ALL), "main"),
         ("cpu-photons", trace_source(Path::Software, true, RICH_ONLY), "photons"),
         ("resolve", resolve.to_string(), "main"),

@@ -43,6 +43,17 @@ fn a_noise_that_drives_glass_makes_the_body_glass_and_a_known_zero_does_not() {
 }
 
 #[test]
+fn a_coat_that_only_a_graph_brings_keeps_its_color_and_index() {
+    let paint = json!({"id": "mean-e", "color": "#8f959b", "clearcoatIor": 2.0, "clearcoatColor": "#ff0000",
+        "clearcoatRoughness": 0.3});
+    let f = finish_of(&dressed(paint, json!([{"id": "n", "type": "noise"}]), json!({"coat": "n"}))).unwrap();
+    let m = page_material(Some(&f));
+    assert!(m.clearcoat.is_some_and(|c| (c - 0.5).abs() < 0.05), "{:?}", m.clearcoat);
+    assert_eq!((m.clearcoat_ior, m.clearcoat_color), (Some(2.0), Some([1.0, 0.0, 0.0])));
+    assert_eq!(m.clearcoat_roughness, Some(0.3));
+}
+
+#[test]
 fn a_value_lights_in_the_base_color_and_a_color_in_its_own() {
     let red = json!({"id": "mean-c", "color": "#ff0000"});
     let nodes = json!([

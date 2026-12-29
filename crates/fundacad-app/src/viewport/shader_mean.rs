@@ -15,14 +15,19 @@ pub const TINT: u32 = 3;
 pub const TINT_DEPTH: u32 = 4;
 pub const SUBSURFACE: u32 = 5;
 pub const EMISSION: u32 = 7;
+pub const COAT: u32 = 8;
 /// The emission as a color, in the slot past the inputs' own.
 pub const GLOW: u32 = 9;
+pub const SHEEN: u32 = fundacad_tracer::material::LOBE_SLOT;
+pub const ANISOTROPY: u32 = SHEEN + 1;
+pub const CHALK: u32 = SHEEN + 3;
+const SLOTS: usize = SHEEN as usize + 4;
 
 /// The inputs a program drives, a bit for each slot, and the mean of each one's three channels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Driven {
     slots: u32,
-    means: [[f32; 3]; 10],
+    means: [[f32; 3]; SLOTS],
 }
 
 impl Driven {
@@ -89,7 +94,7 @@ pub fn driven(program: &[[f32; 4]]) -> Driven {
     if !rows.chunks_exact(2).any(|r| r[0][0] == GRAPH_PARAM_OP) {
         return out;
     }
-    let mut most = [[0.0f32; 3]; 10];
+    let mut most = [[0.0f32; 3]; SLOTS];
     for s in 0..SAMPLES {
         let mut regs = [[0.0f32; 4]; REGS];
         for (i, r) in rows.chunks_exact(2).enumerate() {
@@ -105,7 +110,7 @@ pub fn driven(program: &[[f32; 4]]) -> Driven {
                 50..=52 | 54 => tools::eval(code, reg(a), reg(b), reg(k[0])[0], k),
                 53 => tools::curve_step(reg(dst), reg(a), b, k),
                 25 => {
-                    let i = (k[0] as usize).min(9);
+                    let i = (k[0] as usize).min(SLOTS - 1);
                     out.slots |= 1 << i;
                     for (c, most) in most[i].iter_mut().enumerate() {
                         let v = reg(a)[c].clamp(k[1], k[2]) * k[3];

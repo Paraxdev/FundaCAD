@@ -13,6 +13,7 @@ pub mod funda;
 mod gpu;
 pub mod graph_preview;
 pub mod lamps;
+pub mod lobes;
 pub mod material;
 pub mod oidn;
 pub use gpu::pictures_entry;
@@ -57,6 +58,8 @@ pub(crate) const GRAPH_PLAIN_WGSL: &str =
 pub const GRAPH_PICTURE_OP: f32 = 14.0;
 /// The color of a thin film, for the tracer and the studio view alike.
 pub const FILM_WGSL: &str = include_str!("film.wgsl");
+/// Sheen, stretched highlights, coats and chalk, for both as well.
+pub const LOBES_WGSL: &str = include_str!("lobes.wgsl");
 /// The first op of vectors.wgsl's own.
 pub(crate) const GRAPH_VECTOR_OP: f32 = 30.0;
 /// The first op of patterns.wgsl.

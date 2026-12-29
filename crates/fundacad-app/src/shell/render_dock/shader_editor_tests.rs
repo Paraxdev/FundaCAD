@@ -172,7 +172,7 @@ fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_ro
     let detail: Vec<&str> = layout::groups().next().unwrap().1.iter().map(|i| i.key).collect();
     assert_eq!(shown.len(), shut.len() + detail.len());
     let at = shown.iter().position(|k| *k == "transmission").unwrap();
-    assert_eq!(shown[at + 1..at + 5], detail, "the detail sits right under its lead");
+    assert_eq!(shown[at + 1..=at + detail.len()], detail, "the detail sits right under its lead");
     assert!(layout::height(open) > layout::height(&n));
     toggle_group(&mut e, "m", "bsdf", "transmission");
     assert!(e.open.is_empty());
@@ -574,4 +574,19 @@ fn an_open_choice_list_whose_node_or_param_is_gone_is_closed() {
     e.choice = Some(ChoiceMenu { node: "bsdf".into(), key: "kind".into(), active: 0 });
     prune(&mut e, "m", &g);
     assert!(e.choice.is_none(), "the node has no such list");
+}
+
+#[test]
+fn a_switch_row_of_the_node_is_pressed_whole_and_takes_no_wire() {
+    let mut g = Graph::implicit();
+    g.nodes.iter_mut().find(|n| n.id == "bsdf").unwrap().open = vec!["transmission".into()];
+    let n = g.node("bsdf").unwrap();
+    let row = Row::Input("thinWall");
+    assert_eq!(super::switch_of(n, &row), Some("thinWall"));
+    assert_eq!(super::switch_of(n, &Row::Input("ior")), None);
+    assert_eq!(slider_range(n, &row), None);
+    let edge = layout::input_socket(n, "thinWall").unwrap();
+    assert!(!matches!(layout::hit(&g, edge), layout::Hit::Input(..)), "no socket to pull a wire from");
+    let y = layout::row_y(n, layout::rows(n).iter().position(|r| *r == row).unwrap()) + 4.0;
+    assert_eq!(layout::hit(&g, (n.pos.0 + 40.0, y)), layout::Hit::Row("bsdf".into(), row));
 }

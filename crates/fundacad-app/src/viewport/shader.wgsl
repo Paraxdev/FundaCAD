@@ -35,12 +35,20 @@ struct Body {
   finish: vec4<f32>,
   // transmission, ior, subsurface, alpha
   optics: vec4<f32>,
-  // subsurface radius over its largest channel, the tint light takes past the terminator
+  // subsurface radius over its largest channel, the tint light takes past the terminator, w bits as material.rs `row_bits`
   scatter: vec4<f32>,
   // the glass's linear absorption colour, w the distance it takes, 0 for none
   absorb: vec4<f32>,
-  // the thin film's thickness in nm, 0 for none, and its index, the coat's roughness
+  // the thin film's thickness in nm, 0 for none, and its index, the coat's roughness and the diffuse one
   film: vec4<f32>,
+  // the sheen's color and roughness
+  sheen: vec4<f32>,
+  // the highlight's color and strength
+  gloss: vec4<f32>,
+  // the coat's color and its index
+  dye: vec4<f32>,
+  // the sheen's weight, the highlight's stretch and its turn, how far light reaches under the surface in mm
+  lobes: vec4<f32>,
   // rows of the affine a Move drag carries the body by, identity otherwise
   place: array<vec4<f32>, 3>,
   // the material graph's steps, 0 for none, and its first row in studio.wgsl's graph_rows

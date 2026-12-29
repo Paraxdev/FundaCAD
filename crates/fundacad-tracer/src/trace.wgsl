@@ -77,6 +77,10 @@ struct Mat {
   film: vec4f,
   // the graph program's first row in mats as bits, y 1 when it has one
   graph: vec4f,
+  // how far the highlight is stretched and which way, the diffuse roughness, which way the subsurface scatters
+  lobes: vec4f,
+  // the coat's color and its index
+  dye: vec4f,
 }
 struct Hit { ok: bool, t: f32, inst: u32, prim: u32, bary: vec2f }
 
@@ -101,6 +105,7 @@ const VERTEX_COLORS = 2u;
 const NO_LIGHT = 4u;
 const THIN = 8u;
 const DRIVEN_GLASS = 16u;
+const SHEEN_OF_BASE = 32u;
 // As bsdf.rs: the walk's shortest mean free path as a share of the scene's diagonal and in ray offsets at its entry.
 const WALK_MIN_SHARE = 1e-4;
 const WALK_EPS_PATHS = 4.0;
@@ -344,19 +349,27 @@ struct Walk { ok: bool, capped: bool, s: Surf, thr: vec3f }
 // path reaches its surface again, the distance drawn from one channel and weighted over all three. Each step traces
 // only as far as its drawn distance, which keeps it cheap. The free path is held to the scene's scale and to a few
 // ray offsets `eps`, so the entry's offset is not many free paths deep.
-fn walk(o0: vec3f, d0: vec3f, albedo: vec3f, radius: vec3f, eps: f32) -> Walk {
+fn walk(o0: vec3f, d0: vec3f, albedo: vec3f, radius: vec3f, eps: f32, lean: f32) -> Walk {
   var w: Walk;
   w.ok = false;
   w.capped = false;
   w.thr = vec3f(1.0);
   let a = clamp(albedo, vec3f(0.0), vec3f(0.999));
-  let alb = vec3f(1.0) - exp(a * (vec3f(-5.09406) + a * (vec3f(2.61188) - a * 4.31805)));
+  var alb = vec3f(1.0) - exp(a * (vec3f(-5.09406) + a * (vec3f(2.61188) - a * 4.31805)));
   let sc = vec3f(1.9) - a + 3.5 * (a - 0.8) * (a - 0.8);
   let diag = scene_diag();
   let st = 1.0 / max(radius * sc, vec3f(max(diag * WALK_MIN_SHARE, max(WALK_EPS_PATHS * eps, 1e-6))));
+  var steps = walk_steps();
+  let leans = LOBES && abs(lean) > 1e-3;
+  if (leans) {
+    // The albedo that gives the same color back at a lean (similarity). The free path stays, so light that leans on
+    // gets deeper.
+    alb = alb / (1.0 - lean + alb * lean);
+    steps = u32(f32(steps) * clamp(1.0 / (1.0 - lean), 1.0, 4.0));
+  }
   var o = o0;
   var d = d0;
-  for (var k = 0u; k < walk_steps(); k++) {
+  for (var k = 0u; k < steps; k++) {
     // A miss scatters in free space, so on an open mesh, through a leak or a wall under eps the walk is outside.
     // Past the scene's diagonal from the entry it surely is, and an unbounded probe that misses proves it, as no
     // closed surface is around it. Such a walk ends with no light, as a miss always did.
@@ -378,10 +391,16 @@ fn walk(o0: vec3f, d0: vec3f, albedo: vec3f, radius: vec3f, eps: f32) -> Walk {
     let tr = exp(-st * t);
     w.thr *= alb * st * tr / max(dot(st * tr, vec3f(1.0 / 3.0)), 1e-12);
     o += d * t;
-    let z = 1.0 - 2.0 * rnd();
+    var z = 1.0 - 2.0 * rnd();
+    if (leans) {
+      // Henyey and Greenstein's cosine to the way it came.
+      let q = (1.0 - lean * lean) / (1.0 + lean * z);
+      z = clamp((1.0 + lean * lean - q * q) / (2.0 * lean), -1.0, 1.0);
+    }
     let ph = 2.0 * PI * rnd();
     let r = sqrt(max(0.0, 1.0 - z * z));
-    d = vec3f(r * cos(ph), r * sin(ph), z);
+    let turn = vec3f(r * cos(ph), r * sin(ph), z);
+    d = select(turn, onb(d, turn), leans);
     if (k >= 16u) {
       let q = clamp(max(w.thr.x, max(w.thr.y, w.thr.z)), 0.05, 0.98);
       if (rnd() > q) { return w; }
@@ -435,6 +454,39 @@ struct Bsdf {
   coat: f32, ca: f32,
   // the chance a bounce samples the coat, and what the coat lets through
   pc: f32, base: f32,
+  // Under LOBES only. The coat's reflectance; the way the highlight is stretched and its roughness along and across
+  // it, 0 for round; the sheen's color and exponent.
+  cf: f32,
+  way: vec3f, ab: vec2f,
+  sheen: vec3f, se: f32,
+  // the diffuse color and roughness; the coat's color, one over its index squared for its weight, and what it took on
+  // the way in
+  color: vec3f, chalk: f32,
+  dye: vec4f, dyed: vec3f, cw: f32,
+}
+// A stretched highlight's distribution, masking and sampled normal.
+fn d_ggx2(n: vec3f, t: vec3f, h: vec3f, ab: vec2f) -> f32 {
+  let q = vec2f(dot(h, t), dot(h, cross(n, t))) / ab;
+  let nh = dot(n, h);
+  let k = dot(q, q) + nh * nh;
+  return 1.0 / (PI * ab.x * ab.y * k * k);
+}
+fn g12(n: vec3f, t: vec3f, w: vec3f, c: f32, ab: vec2f) -> f32 {
+  let q = vec2f(dot(w, t), dot(w, cross(n, t))) * ab;
+  return 2.0 * c / (c + sqrt(c * c + dot(q, q)));
+}
+fn vndf2(n: vec3f, t: vec3f, v: vec3f, ab: vec2f) -> vec3f {
+  let b = cross(n, t);
+  let vs = normalize(vec3f(ab.x * dot(v, t), ab.y * dot(v, b), max(dot(v, n), 1e-4)));
+  let phi = 2.0 * PI * rnd();
+  let z = (1.0 - rnd()) * (1.0 + vs.z) - vs.z;
+  let st = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
+  let hs = vec3f(st * cos(phi), st * sin(phi), z) + vs;
+  return normalize(t * ab.x * hs.x + b * ab.y * hs.y + n * max(hs.z, 1e-6));
+}
+// What a dyed coat leaves of light that comes in under it along the cosine c.
+fn dyed_out(s: Bsdf, c: f32) -> vec3f {
+  return mix(vec3f(1.0), s.dyed * coat_dye(s.dye.rgb, coat_long(c, s.dye.w)), s.cw);
 }
 // rgb f times n.l towards l, w the pdf a bounce picks l with.
 fn bsdf_eval(s: Bsdf, n: vec3f, v: vec3f, l: vec3f, nv: f32) -> vec4f {
@@ -442,13 +494,32 @@ fn bsdf_eval(s: Bsdf, n: vec3f, v: vec3f, l: vec3f, nv: f32) -> vec4f {
   if (nl <= 0.0) { return vec4f(0.0); }
   let h = normalize(v + l);
   let vh = max(dot(v, h), 1e-4);
-  let d = d_ggx(n, h, s.a);
-  let spec = schlick(s.f0, s.f90, vh) * d * g1(nv, s.a) * g1(nl, s.a) / (4.0 * nv * nl);
-  var f = s.base * (spec + s.diffuse / PI);
-  var pdf = s.ps * g1(nv, s.a) * d / (4.0 * nv) + (1.0 - s.ps) * nl / PI;
+  var d = d_ggx(n, h, s.a);
+  var gv = g1(nv, s.a);
+  var gl = g1(nl, s.a);
+  var diffuse = s.diffuse / PI;
+  if (LOBES) {
+    if (s.ab.x > 0.0) {
+      d = d_ggx2(n, s.way, h, s.ab);
+      gv = g12(n, s.way, v, nv, s.ab);
+      gl = g12(n, s.way, l, nl, s.ab);
+    }
+    if (s.chalk > 0.0) { diffuse *= chalk(s.color, s.chalk, nl, nv, dot(l, v)); }
+  }
+  let spec = schlick(s.f0, s.f90, vh) * d * gv * gl / (4.0 * nv * nl);
+  var f = s.base * (spec + diffuse);
+  var pdf = s.ps * gv * d / (4.0 * nv) + (1.0 - s.ps) * nl / PI;
+  if (LOBES) {
+    if (s.cw > 0.0) { f *= dyed_out(s, nl); }
+    if (s.se > 0.0) {
+      let c = cross(n, h);
+      f += s.sheen * sheen_lobe(dot(c, c), nl, nv, s.se);
+    }
+  }
   if (s.coat > 0.0) {
     let dc = d_ggx(n, h, s.ca);
-    f += vec3f(s.coat * schlick(vec3f(0.04), 1.0, vh).x * dc * g1(nv, s.ca) * g1(nl, s.ca) / (4.0 * nv * nl));
+    let cf = select(0.04, s.cf, LOBES);
+    f += vec3f(s.coat * schlick(vec3f(cf), 1.0, vh).x * dc * g1(nv, s.ca) * g1(nl, s.ca) / (4.0 * nv * nl));
     pdf = s.pc * g1(nv, s.ca) * dc / (4.0 * nv) + (1.0 - s.pc) * pdf;
   }
   return vec4f(f * nl, pdf);
@@ -638,7 +709,10 @@ fn shadow(o: vec3f, d: vec3f, tmax: f32, solid_stops: bool, opaque: bool) -> vec
     let ci = abs(dot(s.ns, d));
     var t = vec3f(trans * (1.0 - fresnel(ci, 1.0 / m.pbr.w)));
     if (RICH && m.film.x > 0.0) { t *= film_share(m.film.xy, 0.0, ci, 1.0 / m.pbr.w, true); }
-    if (thin || s.front) { t *= m.base.rgb; }
+    if (thin || s.front) {
+      t *= m.base.rgb;
+      if (LOBES) { t *= mix(vec3f(1.0), coat_dye(m.dye.rgb, 2.0 * coat_long(ci, m.dye.w)), m.coat.x); }
+    }
     if (!thin) {
       kind = 2.0;
       if (!s.front && (flags & SOLID) != 0u) {
@@ -764,11 +838,11 @@ fn o2w(it: Inst, p: vec3f) -> vec3f {
 fn w2o(it: Inst, p: vec3f) -> vec3f {
   return vec3f(dot(it.w2o0, vec4f(p, 1.0)), dot(it.w2o1, vec4f(p, 1.0)), dot(it.w2o2, vec4f(p, 1.0)));
 }
-// The material whose graph program graph.wgsl reads, its rows packed ten to a Mat after the materials.
+// The material whose graph program graph.wgsl reads, its rows packed twelve to a Mat after the materials.
 var<private> g_base: u32;
 fn graph_op(i: u32) -> vec4f {
-  let k = g_base + i / 10u;
-  switch i % 10u {
+  let k = g_base + i / 12u;
+  switch i % 12u {
     case 0u: { return mats[k].base; }
     case 1u: { return mats[k].emission; }
     case 2u: { return mats[k].pbr; }
@@ -778,7 +852,9 @@ fn graph_op(i: u32) -> vec4f {
     case 6u: { return mats[k].sheen; }
     case 7u: { return mats[k].sss; }
     case 8u: { return mats[k].film; }
-    default: { return mats[k].graph; }
+    case 9u: { return mats[k].graph; }
+    case 10u: { return mats[k].lobes; }
+    default: { return mats[k].dye; }
   }
 }
 fn graph_edge(i: u32) -> vec4f { return pos[i]; }
@@ -950,6 +1026,8 @@ fn through_glass(chain: u32, unshadowed: bool, soft: bool, gathered: bool, via_d
 // Light samples at rough glass, and thin films. A scene without either runs a kernel that has none of their code,
 // whose registers slow every ray by a tenth and more.
 const RICH = true;
+// Sheen, stretched highlights, chalk, dyed coats and scattering that leans one way, left out for the same reason.
+const LOBES = true;
 // The lobe a path takes at glass: its coat's reflection, else the interface's two ways. eta is the index on the
 // path's side over the far one's for each of the path's hues, share the chance the path had by each hue over the sum:
 // a rough interface sends every hue every way, so one path carries them all (Wilkie et al. 2014). It goes by the first.
@@ -1242,6 +1320,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     let alpha = max(roughness * roughness, 1e-4);
     let trans = m.pbr.z * (1.0 - metal);
     let glass = rnd() < trans;
+    let cf = select(0.04, coat_f0(m.dye.w), LOBES);
     var s: Bsdf;
     var gl: Glass;
     if (glass) {
@@ -1251,9 +1330,10 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       chain |= select(0u, CH_S, (flags & SOLID) != 0u) | select(0u, CH_X, rough_glass(m));
       gl.front = front;
       gl.thin = (flags & THIN) != 0u;
-      gl.coated = m.coat.x > 0.0 && rnd() < m.coat.x * schlick(vec3f(0.04), 1.0, nv).x;
+      gl.coated = m.coat.x > 0.0 && rnd() < m.coat.x * schlick(vec3f(cf), 1.0, nv).x;
       gl.a = select(alpha, max(m.coat.y * m.coat.y, 1e-4), gl.coated);
       gl.tint = albedo;
+      if (LOBES) { gl.tint *= mix(vec3f(1.0), coat_dye(m.dye.rgb, 2.0 * coat_long(nv, m.dye.w)), m.coat.x); }
       var ior = vec4f(m.pbr.w);
       if (m.coat.z > 0.0 && !gl.coated) {
         if (hues.x < 0.0) {
@@ -1281,8 +1361,39 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       s.ps = mix(clamp(lum(fv), 0.05, 0.95), 1.0, metal);
       s.coat = m.coat.x;
       s.ca = max(m.coat.y * m.coat.y, 1e-4);
-      s.pc = m.coat.x * schlick(vec3f(0.04), 1.0, nv).x;
+      s.pc = m.coat.x * schlick(vec3f(cf), 1.0, nv).x;
       s.base = 1.0 - s.pc;
+      // The sheen's own reflectance, and what it and the coat's color leave of light that goes under the surface.
+      var fuzz = 0.0;
+      var under = vec3f(1.0);
+      if (LOBES) {
+        s.cf = cf;
+        if (m.lobes.x > 0.0) {
+          let up = normalize(vec3f(it.o2w0.z, it.o2w1.z, it.o2w2.z));
+          let side = normalize(vec3f(it.o2w0.x, it.o2w1.x, it.o2w2.x));
+          s.way = stretch_way(ns, up, side, m.lobes.y);
+          s.ab = stretch_ab(alpha, m.lobes.x);
+        }
+        s.color = albedo;
+        s.chalk = m.lobes.z;
+        if (m.coat.x > 0.0 && any(m.dye.rgb != vec3f(1.0))) {
+          s.dye = m.dye;
+          s.cw = m.coat.x;
+          s.dyed = coat_dye(m.dye.rgb, coat_long(nv, m.dye.w));
+          under = dyed_out(s, 1.0);
+        }
+        let fuzzy = m.specular.w * select(m.sheen.rgb, 0.5 * (albedo + 1.0), (flags & SHEEN_OF_BASE) != 0u);
+        if (any(fuzzy > vec3f(0.0))) {
+          let e = sheen_albedo(nv, m.sheen.w);
+          s.sheen = fuzzy / max(e, 1.0);
+          s.se = sheen_exp(m.sheen.w);
+          fuzz = lum(fuzzy) * min(e, 1.0);
+          let keep = 1.0 - max(fuzzy.x, max(fuzzy.y, fuzzy.z)) * min(e, 1.0);
+          s.base *= keep;
+          s.coat *= keep;
+          under *= keep;
+        }
+      }
       seen = false;
       frosted = false;
       chain = 0u;
@@ -1293,7 +1404,8 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
           let r1 = rnd(); let r2 = 2.0 * PI * rnd();
           let sr = sqrt(r1);
           let into = onb(-ns, vec3f(sr * cos(r2), sr * sin(r2), sqrt(1.0 - r1)));
-          let w = walk(p - ng * eps, into, albedo, m.sss.yzw, eps);
+          let w = walk(p - ng * eps, into, albedo, m.sss.yzw, eps, m.lobes.w);
+          if (LOBES) { thr *= under; }
           if (w.capped) {
             // The walk's own throughput keeps the fallback from adding light, bounded by the walk's albedo cap.
             thr *= clamp(albedo, vec3f(0.0), vec3f(0.999)) * min(w.thr, vec3f(1.0)) * sss * (vec3f(1.0) - fv) / p_sss;
@@ -1314,10 +1426,22 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
           s.coat = 0.0;
           s.pc = 0.0;
           s.base = 1.0;
+          s.ab = vec2f(0.0);
+          s.chalk = 0.0;
+          s.cw = 0.0;
+          s.sheen = vec3f(0.0);
+          s.se = 0.0;
+          fuzz = 0.0;
         } else {
           thr /= 1.0 - p_sss;
           s.ps = mix(clamp(lum(fv) / max(lum(fv) + lum(s.diffuse), 1e-4), 0.05, 0.95), 1.0, metal);
         }
+      }
+      if (LOBES && fuzz > 0.0) {
+        // The cosine lobe finds the sheen, so it gets the sheen's share of the bounces.
+        let share = fuzz / (fuzz + s.base * lum(s.diffuse + fv) + s.pc);
+        s.ps *= 1.0 - share;
+        s.pc *= 1.0 - share;
       }
       // Only the first diffuse scatter gathers: deeper ones add little to the caustic and cost as much.
       unshadowed = (it.extra.z & INST_NO_RECEIVE) != 0u;
@@ -1428,7 +1552,8 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       if (hues.x >= 0.0) { tone = hue_mix(hues, share); }
     } else {
       if (gathered) {
-        let lc = thr * s.base * s.diffuse / PI * caustic_gather(p, ng);
+        var lc = thr * s.base * s.diffuse / PI * caustic_gather(p, ng);
+        if (LOBES && s.cw > 0.0) { lc *= dyed_out(s, 1.0); }
         col += add(lc, b >= 1u || lone, clamp_on, tone);
       }
       var l: vec3f;
@@ -1436,7 +1561,11 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       if (rnd() < s.pc) {
         l = reflect(d, vndf(ns, v, s.ca));
       } else if (rnd() < s.ps) {
-        l = reflect(d, vndf(ns, v, s.a));
+        if (LOBES && s.ab.x > 0.0) {
+          l = reflect(d, vndf2(ns, s.way, v, s.ab));
+        } else {
+          l = reflect(d, vndf(ns, v, s.a));
+        }
       } else {
         diffuse = true;
         let r1 = rnd(); let r2 = 2.0 * PI * rnd();

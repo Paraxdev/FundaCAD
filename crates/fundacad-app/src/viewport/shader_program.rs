@@ -331,7 +331,7 @@ const fn slot(key: &'static str, slot: u32, range: (f32, f32), times: f32) -> Sl
     Slot { key, slot, range, times }
 }
 
-const PARAMS: [Slot; 9] = [
+const PARAMS: [Slot; 13] = [
     slot("transmission", shader_mean::TRANSMISSION, (0.0, 1.0), 1.0),
     slot("ior", 1, (1.0, 2.5), 1.0),
     slot("dispersion", 2, (0.0, 10.0), 1.0),
@@ -341,6 +341,10 @@ const PARAMS: [Slot; 9] = [
     slot("subsurfaceRadius", 6, (0.0, 1.0), 1.0),
     slot("emission", shader_mean::EMISSION, (0.0, 1.0), super::material::MAX_EMISSIVE_INTENSITY),
     slot("coat", 8, (0.0, 1.0), 1.0),
+    slot("sheen", shader_mean::SHEEN, (0.0, 1.0), 1.0),
+    slot("anisotropy", shader_mean::ANISOTROPY, (0.0, 1.0), 1.0),
+    slot("anisotropyRotation", shader_mean::ANISOTROPY + 1, (0.0, 180.0), std::f32::consts::PI / 180.0),
+    slot("diffuseRoughness", shader_mean::CHALK, (0.0, 1.0), 1.0),
 ];
 
 fn older_amount(o: &Node, key: &str) -> f32 {

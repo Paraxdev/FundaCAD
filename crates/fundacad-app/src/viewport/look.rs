@@ -163,6 +163,16 @@ impl Look {
     }
 }
 
+/// A linear colour as sRGB.
+pub fn srgb(c: [f32; 3]) -> u32 {
+    let byte = |c: f32| {
+        let c = c.clamp(0.0, 1.0);
+        let c = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+        (c * 255.0).round() as u32
+    };
+    byte(c[0]) << 16 | byte(c[1]) << 8 | byte(c[2])
+}
+
 /// An sRGB colour as linear RGBA.
 pub fn linear(rgb: u32, alpha: f32) -> [f32; 4] {
     let c = |shift: u32| {
