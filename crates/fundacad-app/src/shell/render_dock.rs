@@ -58,7 +58,7 @@ use crate::viewport::studio::{
     Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
 use crate::viewport::{Display, Viewport, FOV_MAX, FOV_MIN};
-pub(super) use materials::selected_bodies;
+pub(super) use materials::{apply as apply_material, selected_bodies, worn_by};
 
 /// _renderdock.scss `#renderdock` width.
 pub const DOCK_W: f32 = 300.;

@@ -304,7 +304,7 @@ pub fn finish_words(f: &Finish) -> String {
     }
 }
 
-fn apply(viewport: &Entity<Viewport>, bodies: Vec<String>, id: Option<String>, cx: &mut App) {
+pub fn apply(viewport: &Entity<Viewport>, bodies: Vec<String>, id: Option<String>, cx: &mut App) {
     if bodies.is_empty() {
         return;
     }

@@ -5,7 +5,7 @@
 
 use gpui::{App, Context, Entity, WeakEntity};
 
-use super::Viewport;
+use super::{CanvasClick, CanvasTarget, Viewport};
 use crate::freeform::drawn::From;
 use crate::freeform::start::Form;
 use crate::selection::Pick;
@@ -22,6 +22,20 @@ pub fn hold(viewport: &Entity<Viewport>) {
 pub fn run(spec: &str, light: bool, cx: &mut App) {
     let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
     v.update(cx, |v, cx| v.shot_picks(spec, light, cx));
+}
+
+/// The menu a right click opens, at `<x>,<y>` for a body by its scene index, `b<body>`, or for empty space, `empty`.
+pub fn menu(spec: &str, cx: &mut App) {
+    let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
+    let mut parts = spec.split(',').map(str::trim);
+    let on = parts.next().and_then(|p| p.strip_prefix('b')).and_then(|n| n.parse::<usize>().ok());
+    let mut side = || parts.next().and_then(|n| n.parse().ok()).map(gpui::px).unwrap_or_default();
+    let at = gpui::point(side(), side());
+    v.update(cx, |v, cx| {
+        let body = on.and_then(|i| v.bodies().get(i)).map(|b| b.id.clone());
+        let target = body.map_or(CanvasTarget::Empty, CanvasTarget::Body);
+        cx.emit(CanvasClick { at, target });
+    });
 }
 
 /// Opens the source picker of `<material>:<input>` at `<x>,<y>`, the material picker of its Library material node

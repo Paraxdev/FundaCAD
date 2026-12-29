@@ -144,7 +144,7 @@ fn drop_on(key: &str) -> Option<DropOn> {
 }
 
 /// The Move to submenu for bodies: a new element, the top level and every element, the one they are in greyed.
-fn move_bodies_rows(
+pub(super) fn move_bodies_rows(
     shell: &WeakEntity<Shell>,
     elements: &[ElementDef],
     bodies: &[String],
@@ -553,7 +553,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn elements(&self) -> Vec<ElementDef> {
+    pub(super) fn elements(&self) -> Vec<ElementDef> {
         self.source.as_ref().map(|d| items::elements_of(d)).unwrap_or_default()
     }
 
@@ -806,6 +806,7 @@ impl Shell {
         if let (Some(_), Some(doc)) = (node.k.strip_prefix("b:"), self.source.as_ref()) {
             let bodies: Vec<String> = picked.iter().filter_map(|k| k.strip_prefix("b:")).map(str::to_string).collect();
             rows.push(move_bodies_rows(&shell, &els, &bodies, |to| items::all_filed_in(doc, &bodies, to)));
+            rows.push(body_rows::materials(&self.viewport, &bodies, pos, cx));
             rows.extend(body_rows::import_colors(&self.viewport, &bodies, cx));
             rows.push(MenuRow::Separator);
         }

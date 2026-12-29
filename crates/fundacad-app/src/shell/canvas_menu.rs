@@ -18,7 +18,7 @@ use serde_json::json;
 use super::transfer::logic::face_source;
 
 use super::body_rows;
-use super::items::Act;
+use super::items::{move_bodies_rows, Act};
 use super::render_dock::selected_bodies;
 use super::Shell;
 use crate::commands::{self, register, Group};
@@ -233,7 +233,7 @@ impl Shell {
     fn canvas_menu(&mut self, e: &CanvasClick, window: &mut Window, cx: &mut Context<Self>) {
         let rows = match &e.target {
             CanvasTarget::Plane(id) => self.plane_menu(id, cx),
-            CanvasTarget::Body(body) => self.body_menu(body, cx),
+            CanvasTarget::Body(body) => self.body_menu(body, e.at, cx),
             CanvasTarget::Face(pick) => self.face_menu(pick, e.at, cx),
             CanvasTarget::Edge(pick) => self.edge_menu(pick, e.at, cx),
             CanvasTarget::Empty => self.empty_menu(cx),
@@ -366,7 +366,7 @@ impl Shell {
         rows
     }
 
-    fn body_menu(&mut self, body: &str, cx: &mut Context<Self>) -> Vec<MenuRow> {
+    fn body_menu(&mut self, body: &str, at: Point<Pixels>, cx: &mut Context<Self>) -> Vec<MenuRow> {
         let v = self.viewport.clone();
         let pick = Pick::Body { body: body.to_string() };
         if !v.read(cx).selection().has(&pick) {
@@ -391,7 +391,13 @@ impl Shell {
         rows.push(MenuRow::Separator);
         rows.extend(flag_rows(&v, body, cx));
         rows.push(MenuRow::Separator);
-        rows.extend(body_rows::import_colors(&v, &with_picked(&v, body, cx), cx));
+        let bodies = with_picked(&v, body, cx);
+        if let Some(doc) = &self.source {
+            let filed = |to: Option<&str>| crate::items::all_filed_in(doc, &bodies, to);
+            rows.push(move_bodies_rows(&shell, &self.elements(), &bodies, filed));
+        }
+        rows.push(body_rows::materials(&v, &bodies, at, cx));
+        rows.extend(body_rows::import_colors(&v, &bodies, cx));
         rows.push(MenuRow::Separator);
         rows.push(act(&shell, i18n::t("ctx.hideBody"), hide(Category::Bodies, body)));
         rows.push(act(&shell, i18n::t("ctx.isolateBody"), Act::ShowOnly(Category::Bodies, vec![body.to_string()])));
@@ -408,15 +414,6 @@ impl Shell {
                 s.act(Act::Rename(format!("b:{id}")), w, cx)
             });
         })));
-        let dressed = v.read(cx).face_material_count(body);
-        if dressed > 0 {
-            let (cleared, viewport) = (body.to_string(), v.clone());
-            let label = i18n::t_with("items.material.clearFaces", &[("n", dressed.into())]);
-            rows.push(MenuRow::Item(MenuItem::call(label, move |_, cx| {
-                let cleared = cleared.clone();
-                viewport.update(cx, |v, cx| v.clear_face_materials(cleared, cx));
-            })));
-        }
         if let Some(doc) = self.source.clone() {
             let owners: Vec<String> = {
                 let mut owners: Vec<String> = Vec::new();

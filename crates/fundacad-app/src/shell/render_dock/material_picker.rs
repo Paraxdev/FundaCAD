@@ -175,6 +175,9 @@ fn pick(vp: &Entity<Viewport>, id: &str, name: &str, window: &mut Window, cx: &m
 /// Whether the material it is open for is still there and on screen.
 fn lives(vp: &Entity<Viewport>, cx: &App) -> bool {
     let Some(p) = now(cx) else { return false };
+    if p.own.is_empty() {
+        return true;
+    }
     let there = material::entry(vp.read(cx).doc(), &p.own).is_some();
     there && (super::library_shown(vp, cx) || shader_editor::shows(&p.own, cx))
 }

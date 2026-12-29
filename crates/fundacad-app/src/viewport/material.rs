@@ -1364,17 +1364,13 @@ pub fn finish_label(f: &Finish) -> (&'static str, Option<&'static str>) {
 }
 
 impl super::Viewport {
-    pub fn face_material_count(&self, body: &str) -> usize {
-        self.doc().map_or(0, |d| face_material_count(d, &[body.to_string()]))
-    }
-
-    pub fn clear_face_materials(&mut self, body: String, cx: &mut gpui::Context<Self>) {
+    pub fn clear_face_materials(&mut self, bodies: Vec<String>, cx: &mut gpui::Context<Self>) {
         let label = crate::i18n::t("render.tab.material");
         let edited = self.edit_step(
             None,
             Some(label),
             move |d| {
-                clear_faces(d, std::slice::from_ref(&body));
+                clear_faces(d, &bodies);
                 Ok(())
             },
             cx,
