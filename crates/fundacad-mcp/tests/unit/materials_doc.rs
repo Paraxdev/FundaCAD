@@ -117,6 +117,47 @@ fn out_of_range_numbers_are_clamped_and_said() {
 }
 
 #[test]
+fn the_finer_lobes_are_stored_and_what_is_at_its_default_leaves_the_entry() {
+    let mut doc = new_document();
+    let out = set(
+        &mut doc,
+        &args(json!({
+            "id": "m-velvet", "name": "Velvet", "color": "#802040", "metalness": 0, "sheen": 0.7, "sheenRoughness": 0.8,
+            "sheenColor": "#ffd0e0", "anisotropyRotation": 200, "clearcoatIor": 1.5, "transmissionWeight": 0,
+            "thinWalled": true, "castsLight": true, "subsurfaceRadius": [1, 0.5, 0.001]
+        })),
+    )
+    .unwrap();
+    assert_eq!(
+        Value::Object(out.material),
+        json!({
+            "id": "m-velvet", "name": "Velvet", "color": "#802040", "metalness": 0, "sheen": 0.7,
+            "sheenColor": "#ffd0e0", "anisotropyRotation": 180, "transmissionWeight": 0, "thinWalled": true,
+            "subsurfaceRadius": [1, 0.5, 0.01]
+        })
+    );
+    for key in ["anisotropyRotation", "subsurfaceRadius"] {
+        assert!(out.notes.iter().any(|n| n.contains(key)), "{key}: {:?}", out.notes);
+    }
+}
+
+#[test]
+fn an_older_reach_past_the_panel_survives_an_edit_of_something_else() {
+    let mut doc = new_document();
+    let reach = json!([2.0, 0.5, 0.3]);
+    let first = set(
+        &mut doc,
+        &args(json!({"id": "a", "name": "A", "color": "#fff", "subsurfaceRadius": reach,
+            "subsurfaceScale": 50})),
+    )
+    .unwrap();
+    assert!(first.notes.is_empty(), "{:?}", first.notes);
+    let out = set(&mut doc, &args(json!({"id": "a", "roughness": 0.2}))).unwrap();
+    assert_eq!(out.material["subsurfaceRadius"], json!([2, 0.5, 0.3]));
+    assert_eq!(out.material["subsurfaceScale"], json!(50));
+}
+
+#[test]
 fn typos_and_wrong_kinds_are_refused_before_anything_is_written() {
     let mut doc = new_document();
     let cases = [
@@ -124,6 +165,8 @@ fn typos_and_wrong_kinds_are_refused_before_anything_is_written() {
         (json!({"name": "A", "color": "red"}), "color"),
         (json!({"name": "A", "metalness": "high"}), "metalness"),
         (json!({"name": "A", "castsLight": "no"}), "castsLight"),
+        (json!({"name": "A", "thinWalled": 1}), "thinWalled"),
+        (json!({"name": "A", "subsurfaceRadius": [1, 0.5]}), "subsurfaceRadius"),
         (json!({"name": "A", "specularColor": 12}), "specularColor"),
         (json!({"name": "  "}), "name"),
         (json!({"id": "m-steel", "color": null}), "color"),

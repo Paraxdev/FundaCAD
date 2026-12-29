@@ -71,7 +71,7 @@ would lose an import's geometry.
 Each entry of the document's material library needs `id`, `name` and `color`
 (`"#rrggbb"`). Every other field is optional and left out when it holds its
 default. A reader clamps a number that is out of range and drops a field of the
-wrong type. These finish fields came with the filament materials:
+wrong type. These finish fields came after the first materials:
 
 | Field | Range | Default | What it is |
 |---|---|---|---|
@@ -80,6 +80,17 @@ wrong type. These finish fields came with the filament materials:
 | `flakes` | 0..1 | 0 | how many tiny mirror facets the surface has |
 | `flakeSize` | 0.01..5 mm | 0.1 | the size of one flake |
 | `scatterDistance` | 0..100 mm | 0 | light scattering inside a see-through finish |
+| `sheenRoughness` | 0..1 | 0.8 | how wide the sheen's rim is |
+| `sheenColor` | `"#rrggbb"` | the color halfway to white | the sheen's color |
+| `anisotropyRotation` | 0..180 degrees | 0 | turns the stretch about the surface |
+| `specularIntensity` | 0..1 | 1 | strength of the highlight, a metal keeps its own |
+| `clearcoatIor` | 1..2.5 | 1.5 | the clearcoat's index of refraction |
+| `clearcoatColor` | `"#rrggbb"` | white | what the clearcoat leaves of light that crosses it |
+| `diffuseRoughness` | 0..1 | 0 | evens out the shading, as on clay or chalk |
+| `subsurfaceScale` | 0..1000 mm | 0.05 | how far light travels under the surface |
+| `subsurfaceRadius` | three of 0.01..1 | 1, 0.2, 0.1 | the share of that red, green and blue reach |
+| `subsurfaceDirection` | -1..1 | 0 | the way light goes on inside, 1 forward |
+| `thinWalled` | boolean | false | a sheet, light passes it unbent, written only when true |
 | `castsLight` | boolean | true | false keeps a glow off the other parts, written only when false |
 
 A field a reader does not know is kept as it is and written back on save, so a

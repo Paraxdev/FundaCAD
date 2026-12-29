@@ -75,14 +75,27 @@ Fields:
   attenuationColor: "#rrggbb" that light turns into inside see-through material, for tinted glass
   attenuationDistance: mm until light has fully taken that color, 0 is never
   dispersion: 0 to 10, the rainbow fire of a cut gem, needs some thickness
+  transmissionWeight: 0 to 1, how much light a clear material lets through and bends, 1 for glass
+  thinWalled: true for a sheet, such as a window pane or a bubble, light passes it unbent
   scatterDistance: mm until light inside has scattered, for frosted or milky material, 0 is clear
   clearcoatRoughness: 0 to 1, how matte the clearcoat is, 0 is a gloss
+  clearcoatIor: 1 to 2.5, how strongly the clearcoat mirrors, 1.5 when left out
+  clearcoatColor: "#rrggbb" the clearcoat tints what lies under it, white when left out
   iridescenceThickness: 0 to 1000, nm of a thin film whose colors shift with the angle, 0 is none. About 300 to 500 for a soap film or an oil slick, 20 to 60 with iridescenceIor 2.4 for heat tinted steel
   iridescenceIor: 1 to 2.5, how much that film bends light, 1.33 when left out
   iridescence: 0 to 1, the film's strength in FundaCAD 1, not drawn by this version
+  subsurfaceWeight: 0 to 1, light goes in, scatters and comes out elsewhere, as in skin, wax or milk
+  subsurfaceScale: 0 to 1000, mm that light travels under the surface, 0.05 when left out. About 5 for skin, 1.5 for wax
+  subsurfaceRadius: [red, green, blue], each 0.01 to 1, the share of that distance each color reaches, [1, 0.2, 0.1] when left out
+  subsurfaceDirection: -1 to 1, which way light goes on inside, 1 forward, 0 every way
+  specularIntensity: 0 to 1, strength of a non-metal's highlight, 1 when left out
   specularColor: "#rrggbb" tint of a non-metal's highlight, white when left out
   sheen: 0 to 1, soft rim at grazing angles, velvet or cloth
+  sheenRoughness: 0 to 1, how wide that rim is, 0.8 when left out
+  sheenColor: "#rrggbb" of that rim, a pale tone of the base color when left out
   anisotropy: 0 to 1, highlights stretched one way, brushed metal or print layer lines
+  anisotropyRotation: 0 to 180 degrees, turns that way about the surface, 0 is upright
+  diffuseRoughness: 0 to 1, evens out the shading as on clay, chalk or plaster
   flakes: 0 to 1, glitter or metal flake density, as in metallic car paint
   flakeSize: mm per flake
   wearAmount: 0 to 1, how far the finish is worn off along outer edges and small fillets, 0 is none. Works with and without a graph
@@ -118,7 +131,7 @@ Node types:
   split (input vector) gives numbers, "id" X or red, "id:y" Y or green, "id:z" Z or blue. combine (inputs or params x, y, z) gives a vector, "id:color" the same as a color.
   switch (param kind: asValue, asColor or asVector; count: 2 to 6; inputs i1 to i6; input or param pick, a whole number from 1; params i1 to i6 numbers, i1Color colors, i1X, i1Y, i1Z vectors where nothing is wired) passes on the input pick names.
   A number wired into a vector fills all three axes, a vector wired into a number gives its length, and a vector and a color read as each other. To bend a pattern, add a noise scaled by a few mm to position and wire the sum into the pattern's position.
-  principled is the Material node: its unlinked inputs are the material's own fields, a link replaces one (baseColor, tint and subsurfaceRadius take a color; metallic, roughness, ior, transmission, dispersion, tintDepth in mm, subsurface, coat, coatRoughness, film and filmIor take numbers; emission takes a number, the strength of the base color's glow, or a color, the light itself; normal takes bump or a picture's normal, or a vector as the direction itself).
+  principled is the Material node: its unlinked inputs are the material's own fields, a link replaces one (baseColor, tint and subsurfaceRadius take a color; metallic, roughness, ior, transmission, dispersion, tintDepth in mm, subsurface, coat, coatRoughness, film, filmIor, sheen, anisotropy, anisotropyRotation in degrees and diffuseRoughness take numbers; emission takes a number, the strength of the base color's glow, or a color, the light itself; normal takes bump or a picture's normal, or a vector as the direction itself).
   mixmaterials (inputs a, b, each a principled, a librarymaterial or another mixmaterials; input t, or param t without one, 0 gives a and 1 gives b) blends two whole materials.
   librarymaterial (param material: the id of another material of this document) gives that material and follows its edits. One made with this material itself is refused.
   output (input surface from principled, mixmaterials or librarymaterial; older graphs also roughness, bump, color with params roughAmount, bumpAmount, colorAmount, 0 to 1) is the one sink, shown as Surface out.

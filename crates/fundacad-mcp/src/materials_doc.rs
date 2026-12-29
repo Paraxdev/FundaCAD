@@ -172,9 +172,16 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
             Some(_) => Ok(None),
             None => err(format!("`{key}` takes a number from {} to {}.", materials::num(lo), materials::num(hi))),
         },
-        ("castsLight", _) => match v.is_boolean() {
+        _ if materials::FLAGS.iter().any(|f| f.0 == key) => match v.is_boolean() {
             true => Ok(None),
-            false => err("`castsLight` is true or false."),
+            false => err(format!("`{key}` is true or false.")),
+        },
+        (materials::REACH_KEY, _) => match materials::normalize_reach(v) {
+            Some(r) => {
+                let far = |v: &Value| v.as_array().map(|l| l.iter().map(Value::as_f64).collect::<Vec<_>>());
+                Ok((far(&r) != far(v)).then(|| format!("{key} was held to {r}.")))
+            }
+            None => err(format!("`{key}` takes three numbers above 0, red, green and blue.")),
         },
         ("surface", _) => match materials::normalize_surface(v) {
             Some(s) if &s == v => Ok(None),
@@ -230,7 +237,8 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
         | (
             "principled",
             "metallic" | "roughness" | "ior" | "transmission" | "dispersion" | "tintDepth" | "subsurface" | "emission"
-            | "coat" | "coatRoughness" | "film" | "filmIor",
+            | "coat" | "coatRoughness" | "film" | "filmIor" | "sheen" | "anisotropy" | "anisotropyRotation"
+            | "diffuseRoughness",
         ) => "number",
         _ => return None,
     })

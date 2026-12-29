@@ -61,7 +61,7 @@ const fn num_field(key: &'static str, lo: f64, hi: f64, default: f64) -> Field {
     Field::Num { key, lo, hi, default: Some(default) }
 }
 
-pub const FIELDS: [Field; 28] = [
+pub const FIELDS: [Field; 39] = [
     num_field("metalness", 0.0, 1.0, 0.1),
     num_field("roughness", 0.0, 1.0, 0.55),
     num_field("opacity", 0.0, 1.0, 1.0),
@@ -76,9 +76,21 @@ pub const FIELDS: [Field; 28] = [
     num_field("iridescence", 0.0, 1.0, 0.0),
     num_field("iridescenceThickness", 0.0, 1000.0, 0.0),
     num_field("iridescenceIor", 1.0, 2.5, 1.33),
+    num_field("specularIntensity", 0.0, 1.0, 1.0),
     Field::Hex("specularColor"),
     num_field("sheen", 0.0, 1.0, 0.0),
+    num_field("sheenRoughness", 0.0, 1.0, 0.8),
+    Field::Hex("sheenColor"),
     num_field("anisotropy", 0.0, 1.0, 0.0),
+    num_field("anisotropyRotation", 0.0, 180.0, 0.0),
+    num_field("clearcoatIor", 1.0, 2.5, 1.5),
+    Field::Hex("clearcoatColor"),
+    num_field("diffuseRoughness", 0.0, 1.0, 0.0),
+    // A see-through starter from FundaCAD 1 reads as glass without it, so its 0 is kept.
+    Field::Num { key: "transmissionWeight", lo: 0.0, hi: 1.0, default: None },
+    num_field("subsurfaceWeight", 0.0, 1.0, 0.0),
+    num_field("subsurfaceScale", 0.0, 1000.0, 0.05),
+    num_field("subsurfaceDirection", -1.0, 1.0, 0.0),
     num_field("flakes", 0.0, 1.0, 0.0),
     num_field("flakeSize", 0.01, 5.0, 0.1),
     num_field("scatterDistance", 0.0, 100.0, 0.0),
@@ -92,8 +104,33 @@ pub const FIELDS: [Field; 28] = [
     Field::Hex("dirtColor"),
 ];
 
+/// The switches and what each is without its key.
+pub const FLAGS: [(&str, bool); 2] = [("castsLight", true), ("thinWalled", false)];
+
+/// How far red, green and blue go under the surface. Older files hold some above 1, which stay.
+pub const REACH_KEY: &str = "subsurfaceRadius";
+
+pub fn normalize_reach(v: &Value) -> Option<Value> {
+    let list = v.as_array().filter(|l| l.len() == 3)?;
+    let reach: Option<Vec<Value>> = list.iter().map(|c| clamp(Some(c), 0.01, 100.0).map(num)).collect();
+    reach.map(Value::Array)
+}
+
 /// Every key normalizeMaterial reads; any other key in a stored material rides through untouched.
-pub const KNOWN_KEYS: [&str; 36] = [
+pub const KNOWN_KEYS: [&str; 49] = [
+    "transmissionWeight",
+    "subsurfaceWeight",
+    "subsurfaceScale",
+    "subsurfaceDirection",
+    "subsurfaceRadius",
+    "specularIntensity",
+    "sheenRoughness",
+    "sheenColor",
+    "anisotropyRotation",
+    "clearcoatIor",
+    "clearcoatColor",
+    "diffuseRoughness",
+    "thinWalled",
     "wearAmount",
     "wearWidth",
     "wearBreakup",
@@ -249,8 +286,13 @@ pub fn normalize_material(raw: &Value, index: usize) -> Option<Map<String, Value
             }
         }
     }
-    if r.get("castsLight") == Some(&Value::Bool(false)) {
-        out.insert("castsLight".into(), Value::Bool(false));
+    for (key, default) in FLAGS {
+        if r.get(key) == Some(&Value::Bool(!default)) {
+            out.insert(key.into(), Value::Bool(!default));
+        }
+    }
+    if let Some(reach) = r.get(REACH_KEY).and_then(normalize_reach) {
+        out.insert(REACH_KEY.into(), reach);
     }
     if let Some(surface) = r.get("surface").and_then(normalize_surface) {
         out.insert("surface".into(), surface);

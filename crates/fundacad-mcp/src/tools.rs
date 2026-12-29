@@ -4,6 +4,7 @@
 use rmcp::model::JsonObject;
 use serde_json::{json, Value};
 
+use crate::materials::{Field, FIELDS, FLAGS};
 use crate::upload::IMPORT_FORMATS;
 
 pub const EXPORT_FORMATS: &[&str] = &["step", "stl", "3mf", "dxf", "svg"];
@@ -427,49 +428,36 @@ pub fn material_list() -> JsonObject {
 
 pub fn material_set() -> JsonObject {
     let number = |what: &str| json!({"type": ["number", "null"], "description": what});
-    let bare_number = json!({"type": ["number", "null"]});
-    let bare_colour = json!({"type": ["string", "null"]});
-    object(
-        json!({
-            "id": {"type": "string",
-                   "description": "edits this material when the document has it, other fields stay. A new id creates it; left out, one is made from the name"},
-            "from": {"type": "string", "description": "start from a copy of this document or starter material's look"},
-            "name": {"type": "string", "description": "shown in Render"},
-            "color": {"type": "string", "description": "base color, \"#rrggbb\""},
-            "metalness": number("0 to 1, 0 is plastic or paint, 1 is bare metal"),
-            "roughness": number("0 to 1, 0 is a mirror, 1 is chalk"),
-            "opacity": number("0 to 1, 1 is solid, glass about 0.25"),
-            "emissive": number("0 to 1, glow in the material's own color"),
-            "castsLight": {"type": ["boolean", "null"]},
-            "clearcoat": number("0 to 1, a gloss coat, as on car paint"),
-            "ior": number("1 to 2.5: water 1.33, glass 1.5"),
-            "thickness": bare_number,
-            "attenuationColor": bare_colour,
-            "attenuationDistance": bare_number,
-            "dispersion": bare_number,
-            "scatterDistance": bare_number,
-            "clearcoatRoughness": bare_number,
-            "iridescence": bare_number,
-            "iridescenceThickness": bare_number,
-            "iridescenceIor": bare_number,
-            "specularColor": bare_colour,
-            "sheen": bare_number,
-            "anisotropy": bare_number,
-            "flakes": bare_number,
-            "flakeSize": bare_number,
-            "wearAmount": bare_number,
-            "wearWidth": bare_number,
-            "wearBreakup": bare_number,
-            "wearColor": bare_colour,
-            "wearMetalness": bare_number,
-            "wearRoughness": bare_number,
-            "dirtAmount": bare_number,
-            "dirtColor": bare_colour,
-            "surface": {"type": ["object", "null"]},
-            "surfaceGraph": {"type": ["object", "null"]}
-        }),
-        &[],
-    )
+    let mut fields = json!({
+        "id": {"type": "string",
+               "description": "edits this material when the document has it, other fields stay. A new id creates it; left out, one is made from the name"},
+        "from": {"type": "string", "description": "start from a copy of this document or starter material's look"},
+        "name": {"type": "string", "description": "shown in Render"},
+        "color": {"type": "string", "description": "base color, \"#rrggbb\""},
+        "metalness": number("0 to 1, 0 is plastic or paint, 1 is bare metal"),
+        "roughness": number("0 to 1, 0 is a mirror, 1 is chalk"),
+        "opacity": number("0 to 1, 1 is solid, glass about 0.25"),
+        "emissive": number("0 to 1, glow in the material's own color"),
+        "clearcoat": number("0 to 1, a gloss coat, as on car paint"),
+        "ior": number("1 to 2.5: water 1.33, glass 1.5"),
+        "subsurfaceRadius": {"type": ["array", "null"], "items": {"type": "number"}},
+        "surface": {"type": ["object", "null"]},
+        "surfaceGraph": {"type": ["object", "null"]}
+    });
+    // `schema` with the type "material" says what the rest mean.
+    for f in FIELDS {
+        let (key, kind) = match f {
+            Field::Num { key, .. } => (key, "number"),
+            Field::Hex(key) => (key, "string"),
+        };
+        if fields.get(key).is_none() {
+            fields[key] = json!({"type": [kind, "null"]});
+        }
+    }
+    for (key, _) in FLAGS {
+        fields[key] = json!({"type": ["boolean", "null"]});
+    }
+    object(fields, &[])
 }
 
 pub fn material_remove() -> JsonObject {
