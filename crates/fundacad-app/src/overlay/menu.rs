@@ -1,5 +1,6 @@
 //! One menu piece for the menu bar and every right click menu, FundaCAD 1's ui/Menu.vue and _menu.scss.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -125,6 +126,10 @@ pub struct OpenMenu {
     /// menu, so a timer left by a closed menu never matches a new one.
     pub close_gen: u64,
     pub pointer_in: bool,
+    /// Where the open submenu's card was drawn. It stands beside the menu's own card, so a press on it counts as one
+    /// outside that.
+    sub_at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    sub_scroll: ScrollHandle,
     /// The rows a submenu took the place of, the compact shell has no room for one beside its menu.
     trail: Vec<Vec<MenuRow>>,
 }
@@ -144,6 +149,8 @@ impl OpenMenu {
             on_active: None,
             close_gen: next_gen(),
             pointer_in: false,
+            sub_at: Rc::default(),
+            sub_scroll: ScrollHandle::new(),
             trail: Vec::new(),
         }
     }
@@ -284,7 +291,11 @@ impl Overlay {
             }
             ("escape", None) => return self.close_menu(window, cx),
             ("down" | "up", Some((row, active, rows))) => {
-                m.sub = Some((row, step(&rows, active, if key == "down" { 1 } else { -1 })));
+                let next = step(&rows, active, if key == "down" { 1 } else { -1 });
+                m.sub = Some((row, next));
+                if let Some(i) = next {
+                    m.sub_scroll.scroll_to_item(i);
+                }
             }
             ("down" | "up", None) => {
                 m.active = step(&m.rows, m.active, if key == "down" { 1 } else { -1 });
@@ -319,9 +330,10 @@ impl Overlay {
     pub(super) fn render_point_menu(
         &mut self,
         t: &Theme,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let room = window.viewport_size().height - px(S_1) * 2.;
         let m = self.menu.as_ref()?;
         let position = match m.at {
             At::Point(p) => p,
@@ -331,7 +343,7 @@ impl Overlay {
             At::Point(p) => format!("menu-pop:{}:{}", f32::from(p.x) as i32, f32::from(p.y) as i32).into(),
             At::Bar(i) => format!("menu-pop:bar{i}").into(),
         };
-        let popup = motion::pop_in(key, div().child(self.popup(t, cx)));
+        let popup = motion::pop_in(key, div().child(self.popup(t, room, cx)));
         Some(
             deferred(anchored().position(position).snap_to_window_with_margin(compact::margin(S_1)).child(popup))
                 .with_priority(Z_MENU)
@@ -339,8 +351,8 @@ impl Overlay {
         )
     }
 
-    /// The open menu's card, its submenu beside it.
-    pub(super) fn popup(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    /// The open menu's card, its submenu beside it no taller than `room`.
+    pub(super) fn popup(&self, t: &Theme, room: Pixels, cx: &mut Context<Self>) -> AnyElement {
         let Some(m) = &self.menu else { return div().into_any_element() };
         let sub = m.sub;
         let bar = matches!(m.at, At::Bar(_));
@@ -357,6 +369,10 @@ impl Overlay {
                 }
             }))
             .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                let on_sub = |m: &OpenMenu| m.sub.is_some() && m.sub_at.get().is_some_and(|b| b.contains(&e.position));
+                if this.menu.as_ref().is_some_and(on_sub) {
+                    return;
+                }
                 if let Some(At::Bar(i)) = this.menu.as_ref().map(|m| m.at) {
                     this.closed_by = Some((i, e.position));
                 }
@@ -418,13 +434,13 @@ impl Overlay {
                     );
                     if open {
                         let active_sub = sub.and_then(|(_, a)| a);
-                        el = el.child(
-                            div().absolute().top(px(-5.)).left_full().child(
-                                anchored()
-                                    .snap_to_window_with_margin(px(S_1))
-                                    .child(motion::pop_in(("sub-pop", i), self.sub_card(t, i, rows, active_sub, cx))),
-                            ),
-                        );
+                        el =
+                            el.child(div().absolute().top(px(-5.)).left_full().child(
+                                anchored().snap_to_window_with_margin(px(S_1)).child(motion::pop_in(
+                                    ("sub-pop", i),
+                                    self.sub_card(t, i, rows, active_sub, room, cx),
+                                )),
+                            ));
                     }
                     lit(t, ("row-lit", i), (active || open) && row.usable(), false, el).into_any_element()
                 }
@@ -439,11 +455,19 @@ impl Overlay {
         parent: usize,
         rows: &[MenuRow],
         active: Option<usize>,
+        room: Pixels,
         cx: &mut Context<Self>,
     ) -> Div {
         let bar = self.menu.as_ref().is_some_and(|m| matches!(m.at, At::Bar(_)));
-        let mut card =
-            bar_card(card(t), bar).ml(px(4.)).on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, _| {
+        let at = self.menu.as_ref().map(|m| m.sub_at.clone()).unwrap_or_default();
+        let scroll = self.menu.as_ref().map(|m| m.sub_scroll.clone()).unwrap_or_default();
+        let mut card = bar_card(card(t), bar)
+            .id("menu-sub")
+            .debug_selector(|| "menu-sub".into())
+            .max_h(room)
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, _| {
                 if let Some(m) = &mut this.menu {
                     m.hold_off();
                 }
@@ -455,6 +479,7 @@ impl Overlay {
                     let el = row_element(t, ("sub", j), &item.label, item.look());
                     let el =
                         bar_row(el, bar)
+                            .debug_selector(|| format!("menu-{}", item.label))
                             .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                                 this.hover_row(parent, Some(Some(j)), cx)
                             }))
@@ -464,7 +489,11 @@ impl Overlay {
                 _ => separator(t).into_any_element(),
             });
         }
-        card
+        div()
+            .relative()
+            .ml(px(S_1))
+            .child(card)
+            .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
     }
 
     /// The pointer left the menu card: the row it lit stops being lit, unless a submenu it opened is where it went.

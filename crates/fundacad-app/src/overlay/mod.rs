@@ -17,6 +17,7 @@ mod menubar;
 #[cfg(test)]
 #[path = "modal_layer_tests.rs"]
 mod modal_layer_tests;
+
 mod notice;
 #[cfg(test)]
 #[path = "notice_tests.rs"]
@@ -24,6 +25,9 @@ mod notice_tests;
 mod palette;
 pub mod radial;
 mod score;
+#[cfg(test)]
+#[path = "submenu_tests.rs"]
+mod submenu_tests;
 #[cfg(test)]
 #[path = "palette_toasts_menus_tests.rs"]
 mod tests;
