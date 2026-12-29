@@ -95,6 +95,7 @@ impl Viewport {
         self.blend_editing()
             .or_else(|| self.tool.as_ref().map(|t| t.feature.as_str()))
             .or_else(|| self.sketch.as_ref().map(|e| e.feature.as_str()))
+            .or_else(|| self.freeform_step())
     }
 
     /// Ends the running edit as Enter would, so History can open another step: the blend's box and a tool commit,
@@ -120,6 +121,7 @@ impl Viewport {
         if self.sketch.is_some() {
             self.finish_sketch(cx);
         }
+        self.freeform_finish(cx);
         self.editing_step().is_none()
     }
 
@@ -196,6 +198,9 @@ impl Viewport {
         }
         if self.sketching() {
             return Err(i18n::t("geometry.browser.finishSketch"));
+        }
+        if self.freeform.is_some() {
+            return Err(i18n::t("freeform.busy"));
         }
         self.blend_before_step(cx);
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;

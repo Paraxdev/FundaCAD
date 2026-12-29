@@ -62,6 +62,7 @@ mod fps_tests;
 #[cfg(test)]
 #[path = "frame_cost_tests.rs"]
 mod frame_cost_tests;
+pub mod freeform_edit;
 mod gesture;
 mod gizmo;
 mod gizmo_joint;
@@ -267,6 +268,7 @@ pub fn trace_boot_fallback() -> bool {
 pub use ambient::GizmoGrab;
 #[allow(unused_imports, reason = "the shell and the tools read it")]
 pub use blend::EdgeReadout;
+pub use freeform_edit::{FreeformMade, FreeformView};
 pub use gesture::CanvasGesture;
 #[allow(unused_imports, reason = "fc2/shell reads it for History")]
 pub use issues::FeatureIssue;
@@ -491,6 +493,8 @@ pub struct Viewport {
     key_aim: Option<key_aim::KeyAim>,
     point_pick: Option<point_pick::PointPick>,
     mechanism: Option<mechanism_pick::MechanismPick>,
+    freeform: Option<freeform_edit::FreeformEdit>,
+    freeform_landing: Option<freeform_edit::Landing>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
     /// The bodies as they stood before the running tool's feature, which its picks name.
@@ -617,6 +621,8 @@ impl Viewport {
             key_aim: None,
             point_pick: None,
             mechanism: None,
+            freeform: None,
+            freeform_landing: None,
             built: Vec::new(),
             before_model: None,
             faces: Default::default(),
@@ -872,6 +878,7 @@ impl Viewport {
             self.gizmo_settle_copy(cx);
             self.blend_handle_settle(cx);
             self.follow_edited_faces();
+            self.freeform_edited();
         }
         self.hover = None;
         self.show_built();
@@ -991,6 +998,9 @@ impl Viewport {
             }
             return;
         }
+        if self.freeform_held(cx) {
+            return;
+        }
         // Undo during a tool cancels it, redo has nothing to bring back yet.
         if self.tool.is_some() {
             if undo {
@@ -1098,6 +1108,7 @@ impl Viewport {
         parts.extend(self.key_aim_prompt());
         parts.extend(self.point_pick_prompt());
         parts.extend(self.mechanism_prompt());
+        parts.extend(self.freeform_prompt());
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
 
@@ -1170,6 +1181,7 @@ impl Viewport {
                     self.move_preview = self.move_preview.take().and_then(|p| p.failed(revision));
                     self.reach = self.reach.take().and_then(|mut r| r.failed(revision).then_some(r));
                     self.carry.landing = None;
+                    self.freeform_built(revision);
                     self.blend_reply(revision, None, cx);
                     self.len_failed(revision, &message, cx);
                     if feature_id.is_none() || feature_id != self.depth_pending(revision) {
@@ -1242,6 +1254,7 @@ impl Viewport {
             crate::overlay::toast(cx, crate::overlay::Toast::warning(tr!("rebuild.faceMaterialsLost", n = lost)));
         }
         self.carry.landing = None;
+        self.freeform_built(mesh.revision);
         self.datums.mesh = Some(mesh.clone());
         if !refined {
             self.inspect.rebuilt();
@@ -1276,6 +1289,9 @@ impl Viewport {
         }
         let busy = self.nav.is_some() || self.push.is_some() || self.picking.pressed.is_some();
         if busy || self.picking.area.is_some() || self.blend_held() {
+            return;
+        }
+        if self.freeform.is_some() {
             return;
         }
         if self.section_aiming() {
@@ -2064,6 +2080,7 @@ impl Render for Viewport {
                         || this.point_pick_press(e.position)
                         || this.arm_press(e.position, cx)
                         || this.mechanism_press(e.position)
+                        || this.freeform_press(e.position, &e.modifiers, cx)
                         || this.section_press(e.position, cx)
                     {
                         return;
@@ -2112,6 +2129,7 @@ impl Render for Viewport {
                         || this.point_pick_release(e.position, cx)
                         || this.arm_release(e.position, w, cx)
                         || this.mechanism_release(e.position, cx)
+                        || this.freeform_release(cx)
                         || this.section_release(cx)
                         || this.arrow_release(cx)
                         || this.rim_release(cx)
@@ -2190,6 +2208,7 @@ impl Render for Viewport {
                     this.key_aim_release(e.position, cx);
                     this.point_pick_up_out();
                     this.mechanism_up_out();
+                    this.freeform_release(cx);
                     this.section_release(cx);
                     this.arrow_release(cx);
                     this.rim_release(cx);
@@ -2224,6 +2243,7 @@ impl Render for Viewport {
                     || this.point_pick_move(e, cx)
                     || this.arm_move(e, cx)
                     || this.mechanism_move(e, cx)
+                    || this.freeform_move(e, cx)
                     || this.section_move(e, cx)
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
@@ -2257,6 +2277,7 @@ impl Render for Viewport {
                     this.point_pick_left(cx);
                     this.arm_show(None, cx);
                     this.mechanism_left(cx);
+                    this.freeform_left(cx);
                     this.section_left(cx);
                 }
             }))
@@ -2347,6 +2368,7 @@ impl Render for Viewport {
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
                             this.paint_point_pick([picked, hover, bg], window);
+                            this.paint_freeform([picked, hover, bg], window);
                             this.paint_section([picked, hover, bg], window);
                             this.paint_len([picked, hover, bg], window);
                             this.paint_hooks(window);
@@ -2390,6 +2412,7 @@ impl Render for Viewport {
             .children(self.chip_layer(window, cx))
             .children(self.gizmo_layer(cx))
             .children(self.sketch_gizmo_layer(cx))
+            .children(self.freeform_gizmo_layer(cx))
             .children(self.stress_layer(crate::theme::ActiveTheme::theme(&**cx)))
             .children(self.stress_rim_layer(crate::theme::ActiveTheme::theme(&**cx)))
             .children(self.stress_arrow_layer(crate::theme::ActiveTheme::theme(&**cx)))

@@ -29,6 +29,7 @@ log = "0.4"
 async-channel = "2"
 fundacad-client = { path = "../fundacad-client" }
 fundacad-core = { path = "../fundacad-core" }
+fundacad-freeform = { path = "../fundacad-freeform" }
 fundacad-format = { path = "../fundacad-format" }
 fundacad-osl = { path = "../fundacad-osl" }
 fundacad-tracer = { path = "../fundacad-tracer" }

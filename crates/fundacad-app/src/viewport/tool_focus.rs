@@ -48,9 +48,20 @@ fn around(points: impl Iterator<Item = Point<Pixels>>, view: Bounds<Pixels>) -> 
     (lo.x <= hi.x && lo.y <= hi.y).then(|| Bounds::from_corners(lo, hi))
 }
 
+fn handle_box(at: Point<Pixels>, r: f32, view: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+    let r = px(r);
+    around([point(at.x - r, at.y - r), point(at.x + r, at.y + r)].into_iter(), view)
+}
+
 impl Viewport {
     /// The boxes on screen, in window space, of the running tool's faces, edges and areas and of its handle.
     pub fn tool_focus(&self) -> Vec<Bounds<Pixels>> {
+        if let Some(at) = self.freeform_focus() {
+            return self.projector()(at)
+                .and_then(|at| handle_box(at, 2. * HANDLE, self.win.bounds))
+                .into_iter()
+                .collect();
+        }
         let (Some(run), Some(doc)) = (self.running(), self.doc()) else { return Vec::new() };
         let view = self.win.bounds;
         let project = self.projector();
@@ -69,9 +80,7 @@ impl Viewport {
             out.extend(around(ring.filter_map(&project), view));
         }
         if let Some((at, _)) = self.popup_root() {
-            let r = px(HANDLE);
-            let ends = [point(at.x - r, at.y - r), point(at.x + r, at.y + r)];
-            out.extend(around(ends.into_iter(), view));
+            out.extend(handle_box(at, HANDLE, view));
         }
         out
     }

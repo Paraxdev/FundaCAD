@@ -216,3 +216,18 @@ fn a_step_amended_under_later_ones_leaves_no_trace_of_what_it_did() {
     u.amend("b", true, |_| panic!("no such step"));
     assert_eq!(u.undo(doc(5)), Some(doc(9)));
 }
+
+#[test]
+fn a_canceled_session_leaves_the_steps_from_before_it() {
+    let mut u = UndoStack::default();
+    u.record(doc(0), None, None);
+    u.hold();
+    u.record(doc(1), Some("a".into()), None);
+    u.record(doc(2), None, None);
+    assert_eq!(u.undo(doc(3)), Some(doc(2)));
+    u.rewind();
+    u.release();
+    assert!(!u.can_redo());
+    assert_eq!(u.undo(doc(1)), Some(doc(0)));
+    assert!(!u.can_undo());
+}

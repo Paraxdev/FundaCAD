@@ -4,6 +4,7 @@ mod blend_panel;
 mod build_chip;
 mod canvas_menu;
 mod describe;
+mod freeform_panel;
 mod geometry;
 mod history;
 mod history_menu;
@@ -504,7 +505,7 @@ impl Render for Shell {
         if self.workspace(cx) == crate::viewport::studio::Workspace::Render {
             render_dock::ensure_search(&self.viewport.clone(), window, cx);
         }
-        let run = self.viewport.read(cx).running().map(|r| r.feature.clone());
+        let run = self.tool_feature(cx);
         self.tool_float.follow(run.as_deref(), || self.rail.take_pressed());
         let cards = [
             (Panel::Tool, self.tool_card(t, window, cx)),
@@ -520,6 +521,7 @@ impl Render for Shell {
             // A tool with a value box asks there, its sheet waits for the switch.
             let asks = v.mirror_view().is_some()
                 || v.mechanism_view().is_some()
+                || v.freeform_view().is_some()
                 || v.running().is_some_and(|run| run.arm.is_none()) && !self.runs_a_popup(cx);
             up.extend(cards.iter().filter(|(_, c)| c.is_some()).map(|(p, _)| (*p, *p != Panel::Tool || asks)));
             up.extend(card.as_ref().map(|_| (Panel::Inspect, v.inspecting().card.is_some())));

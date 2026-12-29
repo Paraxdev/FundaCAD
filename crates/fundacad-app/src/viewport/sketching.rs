@@ -148,9 +148,10 @@ impl Viewport {
         if self.tool.as_ref().is_some_and(|t| t.ambient) {
             self.finish(true, cx);
         }
-        let blocked = self.tool.is_some();
+        let blocked = self.tool.is_some() || self.freeform.is_some();
         if blocked {
-            self.say(i18n::t("ctx.busy"), cx);
+            let why = if self.freeform.is_some() { "freeform.busy" } else { "ctx.busy" };
+            self.say(i18n::t(why), cx);
         }
         blocked
     }
@@ -243,6 +244,7 @@ impl Viewport {
             || self.open_blend_step(id, window, cx)
             || self.open_joint_step(id, cx)
             || self.open_mechanism_step(id, cx)
+            || self.open_freeform_step(id, cx)
             || self.open_hook_step(id, cx)
             || self.open_tool_step(id, cx)
     }
@@ -1188,6 +1190,7 @@ impl Viewport {
             || self.cancel_cube_pick(cx)
             || self.point_pick_escape(cx)
             || self.mechanism_cancel(cx)
+            || self.freeform_escape(cx)
             || self.gizmo_escape(cx)
             || self.len_escape(cx)
             || self.push_escape(cx)
@@ -1329,6 +1332,9 @@ impl Viewport {
 
     /// Delete in an open sketch or on what a plugin's view holds, false when neither takes it.
     pub(crate) fn delete_in_editor(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.freeform.is_some() {
+            return self.freeform_delete(cx);
+        }
         if self.sketch.is_none() {
             return self.hook_delete(cx);
         }

@@ -58,8 +58,12 @@ pub const MODEL: &[Group] = &[
             one("revolve", "tool.revolve", "revolve"),
             one("sweep", "tool.sweep", "sweep"),
             one("loft", "tool.loft", "loft"),
-            one("rib", "tool.rib", "rib"),
-            one("web", "tool.web", "web"),
+            Item::Family {
+                id: "rib-web",
+                label: "tool.family.ribWeb",
+                glyph: "rib",
+                children: &[tool("rib", "tool.rib", "rib"), tool("web", "tool.web", "web")],
+            },
             Item::Gap,
             Item::Family {
                 id: "primitive",
@@ -74,6 +78,7 @@ pub const MODEL: &[Group] = &[
                 ],
             },
             one("node-body", "organic.tool.nodeBody", "organic/nodeBody"),
+            one("freeform", "tool.freeform", "freeform"),
             Item::Gap,
             Item::Family {
                 id: "plane",

@@ -4,7 +4,7 @@ import math
 
 from shapely.geometry import Point, Polygon
 
-from engine import Scene, Solid, box, cyl, frags_of, loft, prism, ring, stroke, union_frags
+from engine import Scene, Solid, box, cyl, frags_of, iso, loft, prism, ring, shade, stroke, union_frags, visible
 from kit import arrow3, pipe, rounded, turn
 from solids import split, subtract
 
@@ -222,6 +222,98 @@ def new_body():
     return s.geom(stroke("M17.6 3.2v7.6M13.8 7h7.6", 3.0))
 
 
+def smoothed(points, faces, rounds):
+    """Catmull-Clark subdivision of a closed cage, its quads split so that every face is flat."""
+    for _ in range(rounds):
+        mid = lambda ids: [sum(points[i][k] for i in ids) / len(ids) for k in range(3)]
+        centers = [mid(f) for f in faces]
+        beside = {}
+        for n, f in enumerate(faces):
+            for i, a in enumerate(f):
+                beside.setdefault(tuple(sorted((a, f[(i + 1) % len(f)]))), []).append(n)
+        out = []
+        for v, p in enumerate(points):
+            own = [centers[n] for n, f in enumerate(faces) if v in f]
+            ends = [mid(e) for e in beside if v in e]
+            m, avg = len(own), lambda l, k: sum(q[k] for q in l) / len(l)
+            out.append([(avg(own, k) + 2 * avg(ends, k) + (m - 3) * p[k]) / m for k in range(3)])
+        at_face = len(out)
+        out += centers
+        at_edge = {}
+        for e, ns in beside.items():
+            at_edge[e] = len(out)
+            out.append([(points[e[0]][k] + points[e[1]][k] + sum(centers[n][k] for n in ns)) / 4 for k in range(3)])
+        quads = []
+        for n, f in enumerate(faces):
+            for i, a in enumerate(f):
+                on, back = at_edge[tuple(sorted((a, f[(i + 1) % len(f)])))], at_edge[tuple(sorted((a, f[i - 1])))]
+                quads.append([a, on, at_face + n, back])
+        points, faces = out, quads
+    return points, faces
+
+
+def freeform():
+    """A smooth body with one point pulled out of it."""
+    n, h = 21, 9
+    ids, points, faces = {}, [], []
+
+    def put(i, j, k):
+        if (i, j, k) not in ids:
+            ids[i, j, k] = len(points)
+            points.append([i * n / 2, j * n / 2, k * h / 2])
+        return ids[i, j, k]
+
+    for a in range(2):
+        for b in range(2):
+            q = [(a, b), (a + 1, b), (a + 1, b + 1), (a, b + 1)]
+            faces.append([put(i, j, 2) for i, j in q])
+            faces.append([put(i, j, 0) for i, j in q[::-1]])
+            faces.append([put(i, 0, k) for i, k in q])
+            faces.append([put(i, 2, k) for i, k in q[::-1]])
+            faces.append([put(0, i, k) for i, k in q[::-1]])
+            faces.append([put(2, i, k) for i, k in q])
+    points[ids[1, 1, 2]] = [n / 2 + 3, n / 2 - 3, h + 13]
+    curves = [[(1, 1, 2), (2, 1, 2), (2, 1, 1), (2, 1, 0)], [(1, 1, 2), (1, 2, 2), (1, 2, 1), (1, 2, 0)]]
+    curves = [[ids[p] for p in c] for c in curves]
+    pulled = ids[1, 1, 2]
+    fine, quads = smoothed(points, faces, 3)
+    beside = {}
+    for a, b, c, d in quads:
+        for p, q in ((a, b), (b, c), (c, d), (d, a)):
+            beside.setdefault(p, set()).add(q)
+
+    def along(a, b):
+        """The refined edge from a to b: from every point on, the one nearest to straight ahead."""
+        old, now, way = None, a, [a]
+        while now != b and len(way) < 9:
+            ahead = min((q for q in beside[now] if q not in way), key=lambda q: math.dist(points[b], fine[q]) if old is None
+                        else -sum((fine[q][k] - fine[now][k]) * (fine[now][k] - fine[old][k]) for k in range(3))
+                        / math.dist(fine[q], fine[now]))
+            old, now = now, ahead
+            way.append(now)
+        return way
+
+    solid = Solid([t for a, b, c, d in quads for t in ([fine[a], fine[b], fine[c]], [fine[a], fine[c], fine[d]])])
+    frags = frags_of(solid)
+    part = shade(frags, [g.buffer(0) for g in visible(frags)])
+
+    def close(g):
+        return g.buffer(1.0, quad_segs=10).buffer(-1.0, quad_segs=10)
+
+    part["sil"] = close(part["sil"])
+    part["tones"] = {t: close(g) for t, g in part["tones"].items()}
+    part["srcs"] = []
+    s = Scene().part(part, MADE)
+    for c in curves:
+        way = [c[0]]
+        for a, b in zip(c, c[1:]):
+            way += along(a, b)[1:]
+        s.knock([fine[p] for p in way], 0.55)
+    tip = fine[pulled]
+    s.solid(arrow3(tip, (*tip[:2], tip[2] + 13), 1.15, (2.8, 5.2), src=2), LIGHT)
+    return s.part(ball(*iso(tip), 2.5), LIGHT)
+
+
 def build():
     return {
         "app/extrude": extrude(),
@@ -244,4 +336,5 @@ def build():
         "app/sketch": sketch(),
         "app/primitive": primitive(),
         "app/newBody": new_body(),
+        "app/freeform": freeform(),
     }

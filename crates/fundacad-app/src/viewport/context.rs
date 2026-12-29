@@ -129,6 +129,7 @@ impl Viewport {
         // FundaCAD 1's toolOwnsScreen: a running tool, a sketch or a drag keeps the right click to itself.
         let busy = self.tool.is_some()
             || self.sketch.is_some()
+            || self.freeform.is_some()
             || self.sketch_ui.picking
             || self.section_aiming()
             || self.cube_pick.is_some()

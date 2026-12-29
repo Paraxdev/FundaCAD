@@ -59,6 +59,16 @@ impl UndoStack {
         self.dropped = None;
     }
 
+    /// Drops every step since `hold`, for a session given up.
+    pub fn rewind(&mut self) {
+        if let Some(m) = &self.mark {
+            self.done.truncate(m.done);
+            self.undone.truncate(m.undone);
+        }
+        self.dropped = None;
+        self.open = None;
+    }
+
     /// The key the last step still folds changes into.
     pub fn open_key(&self) -> Option<&str> {
         self.open.as_deref()

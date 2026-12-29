@@ -93,6 +93,7 @@ impl Viewport {
             || self.point_pick.is_some()
             || self.placing()
             || self.mechanism_picking()
+            || self.freeform.is_some()
             || self.key_aim.is_some()
             || self.cube_pick.is_some()
             || self.blend.is_some()

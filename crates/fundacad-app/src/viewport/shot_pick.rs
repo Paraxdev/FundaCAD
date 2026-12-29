@@ -59,7 +59,14 @@ pub fn focus(window: &mut gpui::Window, cx: &mut App) {
 impl Viewport {
     fn shot_picks(&mut self, spec: &str, light: bool, cx: &mut Context<Self>) {
         if let Some(id) = spec.strip_prefix('o') {
-            let _ = self.open_joint_step(id, cx) || self.open_mechanism_step(id, cx);
+            let _ = self.open_joint_step(id, cx) || self.open_mechanism_step(id, cx) || self.open_freeform_step(id, cx);
+            return;
+        }
+        // On a freeform body `select:` picks points as `p<n>`, edges as `e<n>` in the drawn order and faces as `f<n>`.
+        if self.freeform_step().is_some() {
+            for token in spec.split(',').map(str::trim) {
+                self.freeform_pick_named(token, cx);
+            }
             return;
         }
         // While a mechanism is made, `select:` clicks edges as `e<body>.<edge>` and takes choices as `c<number>`.

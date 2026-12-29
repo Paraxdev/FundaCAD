@@ -62,6 +62,7 @@ impl Viewport {
             && !self.point_picking()
             && !self.placing()
             && !self.mechanism_picking()
+            && self.freeform.is_none()
             && self.push.is_none()
             && self.inspect.card.is_none()
             && !self.section_aiming()

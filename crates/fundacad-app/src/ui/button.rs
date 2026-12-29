@@ -242,9 +242,12 @@ impl RenderOnce for Button {
                         .child(div().truncate().text_size(px(FS_11)).font_weight(W_REGULAR).child(sub.clone())),
                 ),
                 None if label.is_empty() => d,
-                None if trail.is_some() => d
-                    .child(div().flex_1().min_w_0().truncate().child(label.clone()))
-                    .children(trail.clone().map(|w| div().flex_none().text_size(px(FS_11)).opacity(0.72).child(w))),
+                None if trail.is_some() => d.child(div().flex_1().min_w_0().truncate().child(label.clone())).children(
+                    trail
+                        .clone()
+                        .filter(|w| !w.is_empty())
+                        .map(|w| div().flex_none().text_size(px(FS_11)).opacity(0.72).child(w)),
+                ),
                 None => d.child(label.clone()),
             })
         })

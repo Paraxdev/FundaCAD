@@ -207,6 +207,7 @@ pub(crate) fn built_in(f: &Map<String, Value>) -> Option<(&'static str, &'static
         "duplicate" => ("copy", "Duplicate"),
         "joint" => ("assembly", "Joint"),
         "mechanism" => ("mechanism", "Mechanism"),
+        "freeform" => ("freeform", "Freeform"),
         "removeBody" => ("removeBody", "Remove Body"),
         _ => return None,
     })

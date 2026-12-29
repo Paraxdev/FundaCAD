@@ -20,7 +20,7 @@ use crate::selection::{Filter, Pick, PickKind, Selection};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
 use crate::ui::{chip, compact, text};
-use crate::viewport::{GizmoGrab, MechanismMade, PointsPicked, Viewport};
+use crate::viewport::{FreeformMade, GizmoGrab, MechanismMade, PointsPicked, Viewport};
 
 pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx: &mut App) {
     for tool in tools::TOOLS.iter().filter(|t| !tools::HELD.contains(&t.id)) {
@@ -52,6 +52,11 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
         let m = k.modifiers;
         // Shift = types + on most layouts.
         let key = if m.shift && (k.key == "=" || k.key_char.as_deref() == Some("+")) { "+" } else { k.key.as_str() };
+        if m.secondary(cx) && k.key == "a" && !typed_elsewhere(&window.context_stack()) {
+            if v.update(cx, |v, cx| v.freeform_pick_all(cx)) {
+                return cx.stop_propagation();
+            }
+        }
         let held = m.control || m.alt || m.platform || m.function || (m.shift && key != "+");
         let typing = typed_elsewhere(&window.context_stack());
         let taken = !held && !typing && v.update(cx, |v, cx| tool_key(v, key, cx));
@@ -67,6 +72,11 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
     .detach();
     cx.subscribe(viewport, |v, done: &PointsPicked, cx| points_picked(&v, done, cx)).detach();
     cx.subscribe(viewport, |v, made: &MechanismMade, cx| {
+        COMMITTING.set(Some(made.0.clone()));
+        v.update(cx, |_, cx| cx.notify());
+    })
+    .detach();
+    cx.subscribe(viewport, |v, made: &FreeformMade, cx| {
         COMMITTING.set(Some(made.0.clone()));
         v.update(cx, |_, cx| cx.notify());
     })
@@ -124,6 +134,9 @@ pub(super) fn tool_key(v: &mut Viewport, key: &str, cx: &mut Context<Viewport>) 
     }
     if v.mechanism_picking() {
         return v.mechanism_key(key, cx);
+    }
+    if v.freeform_step().is_some() {
+        return v.freeform_key(key, cx);
     }
     let Some(id) = v.running().map(|r| r.feature.clone()) else { return false };
     let Some(f) = v.doc().and_then(|d| tools::feature(d, &id)).cloned() else { return false };
@@ -271,6 +284,12 @@ fn begin_with(
         }
         return;
     }
+    if tool.id == "freeform" {
+        if let Err(why) = viewport.update(cx, |v, cx| v.start_freeform(cx)) {
+            toast(cx, why);
+        }
+        return;
+    }
     if let Some(why) = tools::whole::refusal(tool.id, v.body_count()) {
         return toast(cx, i18n::t(why));
     }
@@ -379,7 +398,7 @@ impl Shell {
     pub(super) fn select_committed(&mut self, cx: &App) {
         let Some(id) = COMMITTING.with_borrow(Clone::clone) else { return };
         let v = self.viewport.read(cx);
-        if v.running().is_some_and(|r| r.feature == id) {
+        if v.running().is_some_and(|r| r.feature == id) || v.freeform_step() == Some(id.as_str()) {
             return;
         }
         COMMITTING.set(None);
@@ -389,7 +408,8 @@ impl Shell {
     }
 
     pub(super) fn tool_feature(&self, cx: &App) -> Option<String> {
-        self.viewport.read(cx).running().map(|s| s.feature.clone())
+        let v = self.viewport.read(cx);
+        v.running().map(|s| s.feature.clone()).or_else(|| v.freeform_step().map(str::to_string))
     }
 
     /// A click on a Target row: arms it in the running tool, or starts picking it again for the feature.
@@ -418,6 +438,9 @@ impl Shell {
     /// The items browser's bodies, sketches and planes as the view's selection.
     pub(super) fn picks_from_items(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.source.as_ref() else { return };
+        if self.viewport.read(cx).freeform_step().is_some() {
+            return;
+        }
         let picks = item_picks(doc, &self.items.selection.keys);
         if self.viewport.update(cx, |v, cx| v.section_take_row(picks.last(), cx)) {
             return;
@@ -472,6 +495,9 @@ impl Shell {
         if let Some(m) = v.mechanism_view() {
             return Some(self.mechanism_panel(t, m, cx));
         }
+        if let Some(f) = v.freeform_view() {
+            return Some(self.freeform_panel(t, f, window, cx));
+        }
         if let Some(m) = v.blend_members() {
             let rows = self.beside_popup(cx).filter(|_| tool_float::shown() && !m.resolved.is_empty())?;
             return Some(self.blend_panel(t, m, &rows, window, cx));
@@ -522,6 +548,7 @@ impl Shell {
             .flex()
             .items_center()
             .justify_between()
+            .gap(px(S_2))
             .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(title.clone()))
             .children(super::tool_chrome::esc_note(t, cx));
         let picking = arm.as_ref().filter(|_| !popup || listed.is_some()).map(|a| {

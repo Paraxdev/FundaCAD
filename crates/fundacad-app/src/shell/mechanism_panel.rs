@@ -39,6 +39,7 @@ impl Shell {
             .flex()
             .items_center()
             .justify_between()
+            .gap(px(S_2))
             .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(i18n::t("tool.mechanism")))
             .children(super::tool_chrome::esc_note(t, cx));
         let ground = m.ground.map(|g| line(t, "fix", i18n::t("selectionTarget.ground"), g));

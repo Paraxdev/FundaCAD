@@ -3,7 +3,7 @@
 //! geometry is in sketch millimetres, its hits and drawing on screen as the model gizmo's.
 
 use glam::{DVec2, Vec2};
-use gpui::{AnyElement, App, Context, MouseButton, MouseMoveEvent, Pixels, Point, Window};
+use gpui::{AnyElement, App, Context, Hsla, MouseButton, MouseMoveEvent, Pixels, Point, Window};
 
 use super::{feel, paint, parts, Handle, TURN_STEP};
 use crate::prefs::units::Unit;
@@ -117,7 +117,7 @@ pub fn reading(h: Handle, s: &Similarity, unit: Unit) -> String {
     }
 }
 
-fn flat(p: Point<Pixels>) -> Vec2 {
+pub(super) fn flat(p: Point<Pixels>) -> Vec2 {
     Vec2::new(p.x.as_f32(), p.y.as_f32())
 }
 
@@ -220,35 +220,7 @@ impl Viewport {
         let Some(shapes) = self.sketch_gizmo_shapes() else { return };
         let grabbed = self.sketch_ui.gizmo.as_ref().map(|d| d.handle);
         let hover = self.sketch_ui.gizmo_hover;
-        let lit = grabbed.or(hover);
-        let look = feel::arrow(super::Kind::Move);
-        for (h, line) in &shapes {
-            let on = lit == Some(*h);
-            let color = if on { feel::hot() } else { feel::axis(axis_of(*h)) };
-            match (*h, line.as_slice()) {
-                (Handle::Ring(k), _) => {
-                    let r = feel::ring_look(*h, hover, grabbed);
-                    let color = if r.held { feel::hot() } else { feel::axis(k) };
-                    paint::shape(window, line, Some((r.width, 0.0)), color.opacity(r.opacity));
-                }
-                (Handle::Arrow(_), &[root, tip]) => {
-                    let dir = (tip - root).try_normalize().unwrap_or(Vec2::X);
-                    let base = tip - dir * look.head.min(tip.distance(root));
-                    paint::shape(window, &[root, base], Some((look.shaft, 0.0)), color);
-                    let side = dir.perp() * look.head_r;
-                    paint::shape(window, &[tip, base + side, base - side], None, color);
-                }
-                (Handle::Cube(_), quad) if quad.len() >= 4 => paint::shape(window, &quad[..4], None, color),
-                (Handle::Plane(n), quad) if quad.len() >= 4 => {
-                    let c = quad[..4].iter().copied().sum::<Vec2>() / 4.0;
-                    let k = feel::PLANE_SIZE / feel::PLANE_HIT;
-                    let small: Vec<Vec2> = quad[..4].iter().map(|p| c + (*p - c) * k).collect();
-                    let opacity = if on { feel::PLANE_HOT_OPACITY } else { feel::PLANE_OPACITY };
-                    paint::shape(window, &small, None, feel::axis(n).opacity(opacity));
-                }
-                _ => {}
-            }
-        }
+        paint_handles(&shapes, hover, grabbed, window);
     }
 
     /// The held handle's value beside the gizmo.
@@ -258,6 +230,48 @@ impl Viewport {
         let out = f64::from(feel::RING + feel::DIAL_LABEL_OUT) * d.mm_per_px;
         let p = self.to_screen(self.sketch.as_ref()?.plane.to_3d(d.pivot + s.t + DVec2::new(out, -out)).as_vec3())?;
         Some(paint::readout(p - self.win.bounds.origin, reading(d.handle, &s, crate::prefs::units::current()), cx))
+    }
+}
+
+/// Draws a gizmo from its handles on screen, the held or hovered one lit.
+pub(super) fn paint_handles(
+    shapes: &[(Handle, Vec<Vec2>)],
+    hover: Option<Handle>,
+    grabbed: Option<Handle>,
+    window: &mut Window,
+) {
+    let lit = grabbed.or(hover);
+    let look = feel::arrow(super::Kind::Move);
+    let origin = Hsla::from(gpui::rgb(feel::ORIGIN_IDLE));
+    for (h, line) in shapes {
+        let on = lit == Some(*h);
+        let color = if on { feel::hot() } else { feel::axis(axis_of(*h)) };
+        match (*h, line.as_slice()) {
+            (Handle::Ring(k), _) => {
+                let r = feel::ring_look(*h, hover, grabbed);
+                let color = if r.held { feel::hot() } else { feel::axis(k) };
+                paint::shape(window, line, Some((r.width, 0.0)), color.opacity(r.opacity));
+            }
+            (Handle::Arrow(_), &[root, tip]) => {
+                let dir = (tip - root).try_normalize().unwrap_or(Vec2::X);
+                let base = tip - dir * look.head.min(tip.distance(root));
+                paint::shape(window, &[root, base], Some((look.shaft, 0.0)), color);
+                let side = dir.perp() * look.head_r;
+                paint::shape(window, &[tip, base + side, base - side], None, color);
+            }
+            (Handle::Cube(_), quad) if quad.len() >= 4 => paint::shape(window, quad, None, color),
+            (Handle::Origin, &[at]) => {
+                paint::shape(window, &paint::disc(at, feel::ORIGIN_R), None, if on { color } else { origin });
+            }
+            (Handle::Plane(n), quad) if quad.len() >= 4 => {
+                let c = quad[..4].iter().copied().sum::<Vec2>() / 4.0;
+                let k = feel::PLANE_SIZE / feel::PLANE_HIT;
+                let small: Vec<Vec2> = quad[..4].iter().map(|p| c + (*p - c) * k).collect();
+                let opacity = if on { feel::PLANE_HOT_OPACITY } else { feel::PLANE_OPACITY };
+                paint::shape(window, &small, None, feel::axis(n).opacity(opacity));
+            }
+            _ => {}
+        }
     }
 }
 

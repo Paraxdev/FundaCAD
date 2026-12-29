@@ -29,6 +29,7 @@ impl Viewport {
         let mut bodies = shown(self.doc(), &self.built);
         bodies.retain(|b| self.stress_body() != Some(b.id.as_str()));
         super::placing::hold_landing(&mut bodies, self.carry.landing.as_ref());
+        self.freeform_show(&mut bodies);
         if bodies.len() != self.scene.bodies.len()
             || bodies.iter().zip(&self.scene.bodies).any(|(a, b)| !Arc::ptr_eq(a, &b.source))
         {

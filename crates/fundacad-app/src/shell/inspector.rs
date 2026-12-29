@@ -310,7 +310,9 @@ impl Shell {
         let let_go = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let noted = let_go.clone();
         let hole = super::hole_offset::axis_of(&target);
-        if formula.is_some() && (adjusted != target || move_typed.is_some() || axis.is_some() || hole.is_some()) {
+        let freeform = super::freeform_panel::key_of(&target);
+        let own = move_typed.is_some() || axis.is_some() || hole.is_some() || freeform.is_some();
+        if formula.is_some() && (adjusted != target || own) {
             self.inspector.problems.insert(key.to_string(), i18n::t("field.problem.noExpressionHere"));
             cx.notify();
             return true;
@@ -318,6 +320,7 @@ impl Shell {
         let binding = formula.is_some();
         let kind = n.kind;
         let edited = self.viewport.update(cx, |v, cx| match (move_typed, axis) {
+            _ if freeform.is_some() => super::freeform_panel::set(v, freeform.unwrap_or_default(), value, cx),
             _ if hole.is_some() => v.set_hole_offset(hole.unwrap_or_default(), value, cx),
             (Some(which), _) => v.set_move_typed(which, value, cx),
             (_, Some(k)) => v.set_move_factor(k, value, cx),

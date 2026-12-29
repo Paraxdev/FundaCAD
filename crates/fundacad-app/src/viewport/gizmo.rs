@@ -28,6 +28,8 @@ mod outline;
 #[path = "gizmo_paint.rs"]
 mod paint;
 pub(super) use paint::{drag_handle, shape, taper_arc as paint_taper_arc};
+#[path = "gizmo_freeform.rs"]
+pub mod freeform;
 #[path = "gizmo_parts.rs"]
 pub mod parts;
 #[path = "gizmo_sketch.rs"]

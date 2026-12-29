@@ -368,6 +368,9 @@ impl Viewport {
 
     /// Puts `carried` in the hand: it follows the cursor over the view and the next click there puts it down.
     pub fn arm_part(&mut self, carried: Carried, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.freeform.is_some() {
+            return Err(i18n::t("freeform.busy"));
+        }
         if self.tool.is_some() || self.sketching() || self.point_picking() || self.mechanism_picking() {
             return Err(i18n::t("ctx.busy"));
         }

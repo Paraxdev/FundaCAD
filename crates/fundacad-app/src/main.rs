@@ -11,6 +11,7 @@ mod document;
 mod edgedrag;
 mod engine;
 mod files;
+mod freeform;
 mod home;
 mod i18n;
 mod inspect;

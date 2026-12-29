@@ -35,6 +35,7 @@ impl Viewport {
         if self.mechanism_picking() {
             self.light(None, cx);
         }
+        self.freeform_finish(cx);
         self.end_pick_run();
         self.keep_section(cx);
         if self.inspect.card == Some(Card::Measure) {

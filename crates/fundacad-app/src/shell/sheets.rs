@@ -672,6 +672,18 @@ impl Shell {
                     v.mechanism_cancel(cx);
                 })
             })));
+        } else if v.freeform_step().is_some() {
+            all.push(cancel(act(|s, _, cx| {
+                s.viewport.update(cx, |v, cx| {
+                    v.freeform_cancel(cx);
+                })
+            })));
+            let done = act(|s, _, cx| {
+                s.viewport.update(cx, |v, cx| {
+                    v.freeform_finish(cx);
+                })
+            });
+            all.push(button("act-ok", "common.done", "check", true, true, done));
         } else if let Some(m) = v.mirror_view() {
             all.push(cancel(act(|s, _, cx| s.viewport.update(cx, |v, cx| v.finish(false, cx)))));
             let ok = act(|s, _, cx| s.viewport.update(cx, |v, cx| v.finish(true, cx)));

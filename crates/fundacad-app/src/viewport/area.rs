@@ -458,13 +458,16 @@ impl Viewport {
     /// The rubber band, solid for a window and dashed for a crossing, one pixel at any zoom.
     pub(super) fn paint_area(&self, bounds: Bounds<Pixels>, color: Hsla, window: &mut Window) {
         let Some(d) = &self.picking.area else { return };
-        let (r, mode) = d.rect();
-        let (fill, style) = match mode {
-            Mode::Window => (0.1, BorderStyle::Solid),
-            Mode::Crossing => (0.06, BorderStyle::Dashed),
-        };
-        let origin = bounds.origin + point(px(r.min.x), px(r.min.y));
-        let size = size(px(r.max.x - r.min.x), px(r.max.y - r.min.y));
-        window.paint_quad(quad(Bounds { origin, size }, px(0.), color.opacity(fill), px(1.), color, style));
+        paint_box(d.rect(), bounds.origin, color, window);
     }
+}
+
+pub(super) fn paint_box((r, mode): (Rect, Mode), at: Point<Pixels>, color: Hsla, window: &mut Window) {
+    let (fill, style) = match mode {
+        Mode::Window => (0.1, BorderStyle::Solid),
+        Mode::Crossing => (0.06, BorderStyle::Dashed),
+    };
+    let origin = at + point(px(r.min.x), px(r.min.y));
+    let size = size(px(r.max.x - r.min.x), px(r.max.y - r.min.y));
+    window.paint_quad(quad(Bounds { origin, size }, px(0.), color.opacity(fill), px(1.), color, style));
 }

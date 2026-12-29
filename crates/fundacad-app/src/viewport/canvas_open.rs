@@ -131,6 +131,7 @@ impl Viewport {
     /// menu or an Inspect or stress pick owns the click.
     pub(super) fn canvas_open_free(&self) -> bool {
         !self.sketching()
+            && self.freeform.is_none()
             && self.running().is_none_or(|r| r.ambient)
             && self.carry_on.is_none()
             && self.blend.is_none()

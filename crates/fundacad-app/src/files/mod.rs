@@ -628,7 +628,8 @@ pub async fn may_start_new(files: &Entity<Files>, cx: &mut AsyncWindowContext) -
 async fn reach(files: &Entity<Files>, path: &Path, copy: bool, cx: &mut AsyncWindowContext) -> bool {
     let Ok((here, busy)) = cx.update(|_, cx| {
         let f = files.read(cx);
-        (f.is_at(path), f.viewport.read(cx).busy())
+        let v = f.viewport.read(cx);
+        (f.is_at(path), v.busy() || v.freeform_step().is_some())
     }) else {
         return false;
     };

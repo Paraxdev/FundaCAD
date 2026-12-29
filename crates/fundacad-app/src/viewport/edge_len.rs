@@ -185,6 +185,7 @@ impl Viewport {
             && self.key_aim.is_none()
             && self.cube_pick.is_none()
             && !self.mechanism_picking()
+            && self.freeform.is_none()
             && !self.section_editing()
             && !self.section_aiming()
             && !self.typing()
