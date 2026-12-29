@@ -16,6 +16,7 @@ members = [
     "crates/fundacad-mcp",
     "crates/fundacad-engine",
     "crates/fundacad-format",
+    "crates/fundacad-osl",
     "crates/fundacad-protocol",
     "crates/fundacad-sketch",
     "crates/fundacad-spnav",

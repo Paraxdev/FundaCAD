@@ -1230,6 +1230,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fundacad-osl"
+version = "0.2.0"
+
+[[package]]
 name = "fundacad-protocol"
 version = "0.2.0"
 dependencies = [
