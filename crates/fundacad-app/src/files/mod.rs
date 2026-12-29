@@ -26,7 +26,7 @@ mod waiting_question_tests;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use fundacad_client::transfer::files::{route_dropped_name, DropAction, IMPORT_EXTS};
+use fundacad_client::transfer::files::{route_dropped_name, DropAction, IMPORT_EXTS, LEGACY_DOC_EXTS};
 use fundacad_client::Doc;
 use gpui::*;
 use serde_json::{json, Value};
@@ -40,7 +40,8 @@ const DOC_EXT: &str = "funda";
 /// The readable document under its long name, read and saved in place as a .funda is.
 const LONG_DOC_EXT: &str = "fundacad";
 /// What the Open dialog, a drop, Home's folders and the system's file associations take as a document.
-pub const DOC_EXTS: [&str; 3] = [DOC_EXT, LONG_DOC_EXT, fundacad_format::json_doc::BINARY_DOC_EXT];
+pub const DOC_EXTS: [&str; 5] =
+    [DOC_EXT, LONG_DOC_EXT, fundacad_format::json_doc::BINARY_DOC_EXT, LEGACY_DOC_EXTS[0], LEGACY_DOC_EXTS[1]];
 const NOT_SAVABLE: &str = "files.notSavable";
 
 /// The empty document New makes and the app starts with.
@@ -136,13 +137,18 @@ pub fn with_doc_ext(path: PathBuf) -> PathBuf {
     }
 }
 
-/// The path on the command line, opened when the window is up.
-struct Startup(Option<PathBuf>);
+/// The paths on the command line, opened when the window is up.
+struct Startup(Vec<PathBuf>);
 
 impl Global for Startup {}
 
-pub fn set_startup(cx: &mut App, path: Option<PathBuf>) {
-    cx.set_global(Startup(path));
+pub fn set_startup(cx: &mut App, paths: Vec<PathBuf>) {
+    cx.set_global(Startup(paths));
+}
+
+/// The files a launch with `args` (argv[0] first) names, its switches left out.
+pub fn startup_paths(args: Vec<std::ffi::OsString>) -> Vec<PathBuf> {
+    args.into_iter().skip(1).filter(|a| !a.to_string_lossy().starts_with('-')).map(PathBuf::from).collect()
 }
 
 /// The window's Files, for rows built away from it, as the recent files menu.
@@ -468,17 +474,24 @@ fn imports(path: &Path) -> bool {
     route_dropped_name(&path.to_string_lossy()) == DropAction::Import
 }
 
-/// Opens the command line's file, or an empty untitled document, which a mesh or CAD file is imported into.
+/// Opens the command line's document, or an empty untitled one, which mesh and CAD files are imported into. More files
+/// go where a drop would put them.
 pub fn start(files: &Entity<Files>, window: &mut Window, cx: &mut App) {
-    let path = cx.try_global::<Startup>().and_then(|s| s.0.clone());
-    files.update(cx, |f, cx| {
-        let opened = path.as_ref().is_some_and(|p| !imports(p) && f.open_now(p, window, cx));
-        if !opened {
+    let paths = cx.try_global::<Startup>().map(|s| s.0.clone()).unwrap_or_default();
+    let mut plan = drop::plan(&paths);
+    let open = plan.open.take();
+    // Alone, a file of any other name is tried as a document, which says why it is none.
+    let open = open.or_else(|| paths.first().filter(|p| paths.len() == 1 && !imports(p)).cloned());
+    let read = files.update(cx, |f, cx| {
+        let read = open.as_ref().map(|p| f.open_now(p, window, cx));
+        if read != Some(true) {
             f.new_now(None, window, cx);
         }
+        read
     });
-    if let Some(p) = path.filter(|p| imports(p)) {
-        drop::open_paths(vec![p], window, cx);
+    // What came with a document that did not open was meant for it.
+    if read != Some(false) && (paths.len() > 1 || !plan.imports.is_empty()) {
+        drop::land(plan, window, cx);
     }
 }
 

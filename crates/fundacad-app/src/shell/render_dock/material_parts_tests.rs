@@ -90,7 +90,7 @@ fn rig(app: &mut TestAppContext, library: Value) -> Option<Rig<'_>> {
         crate::commands::bind(cx);
         crate::diag::init(cx);
         crate::home::init(cx, false);
-        crate::files::set_startup(cx, None);
+        crate::files::set_startup(cx, Vec::new());
         cx.set_global(shader_editor::Editor { hide_previews: true, ..Default::default() });
     });
     let vp = app.new(|_| Viewport::new());

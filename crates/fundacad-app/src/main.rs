@@ -83,9 +83,8 @@ fn app() {
     diag::file_types::check_in_background();
     // Safe mode keeps to itself, so its Restart normally and later launches start a normal app of their own.
     let server = server.filter(|_| safe_mode::active().is_none()).map(|s| s.serve(instance::WAITS.ack));
-    let mut path =
-        safe_mode::restart_args(std::env::args_os().collect()).into_iter().nth(1).map(std::path::PathBuf::from);
-    if let Some(p) = path.take_if(|p| plugins::package::is_package(p)) {
+    let (packages, paths) = files::drop::split_packages(files::startup_paths(std::env::args_os().collect()));
+    if let Some(p) = packages.into_iter().next() {
         plugins::manager::open_at_start(p);
     }
 
@@ -106,7 +105,7 @@ fn app() {
         cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
         settings::init(cx);
         i18n::init(cx);
-        let doc = document::Document::named(files::shown_name(path.as_deref()));
+        let doc = document::Document::named(files::shown_name(paths.first().map(std::path::PathBuf::as_path)));
         let title: SharedString = files::window_title(&doc.name, false).into();
         let mut settings = prefs::theme_settings();
         // FUNDA_THEME=<palette id> overrides the stored theme, for the light capture.
@@ -123,8 +122,8 @@ fn app() {
             shell::mac_menu::install(cx);
         }
         diag::init(cx);
-        home::init(cx, home::welcome::shows_at_launch(path.is_some(), home::welcome::on_startup()));
-        files::set_startup(cx, path);
+        home::init(cx, home::welcome::shows_at_launch(!paths.is_empty(), home::welcome::on_startup()));
+        files::set_startup(cx, paths);
         live::install(cx);
         cx.bind_keys([KeyBinding::new(
             crate::primary!("alt-p"),
