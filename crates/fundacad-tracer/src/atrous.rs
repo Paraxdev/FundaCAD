@@ -16,11 +16,7 @@ fn luma(c: [f32; 3]) -> f32 {
 }
 
 fn albedo_at(a: &[f32], i: usize) -> [f32; 3] {
-    let c = [a[i * 3], a[i * 3 + 1], a[i * 3 + 2]];
-    if (c[0] + c[1] + c[2]) / 3.0 <= MIN_ALBEDO {
-        return [1.0; 3];
-    }
-    c.map(|v| v.max(MIN_ALBEDO))
+    [a[i * 3], a[i * 3 + 1], a[i * 3 + 2]].map(|v| v.max(MIN_ALBEDO))
 }
 
 fn trust(w: usize, h: usize, depth: &[f32]) -> Vec<bool> {

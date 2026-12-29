@@ -36,9 +36,8 @@ fn plain(id: f32) -> bool { return !is_surface(id) || id_bits(id) != 0u; }
 // What the colour is divided by: the albedo on an opaque surface, 1 on glass, an emitter and the backdrop.
 fn demod(i: u32) -> vec3f {
   let id = g2[i].x;
-  let a = g0[i].rgb;
-  if (plain(id) || (a.r + a.g + a.b) / 3.0 <= MIN_ALBEDO) { return vec3f(1.0); }
-  return max(a, vec3f(MIN_ALBEDO));
+  if (plain(id)) { return vec3f(1.0); }
+  return max(g0[i].rgb, vec3f(MIN_ALBEDO));
 }
 
 fn unit(n: vec3f) -> vec3f {
