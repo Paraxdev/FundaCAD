@@ -13,7 +13,7 @@ fn paths_go_whatever_they_look_like() {
         (r"D:\Kunden\Meier GmbH\part one.funda is gone", "[PATH] is gone"),
         (r#"open "\\nas\share\a b" failed"#, r#"open "[PATH]" failed"#),
         (r"\\?\C:\x\y.step: access denied", "[PATH]: access denied"),
-        ("rewrote /home/ann/a.3mf for the open /opt/slicer/bin", "rewrote [PATH] for the open [PATH]"),
+        ("rewrote /data/ann/a.3mf for the open /opt/slicer/bin", "rewrote [PATH] for the open [PATH]"),
         (r#""C:\\Users\\ann\\a.funda""#, r#""[PATH]""#),
         ("could not read ~/parts/a.funda", "could not read [PATH]"),
         ("engine: D:/apps/fundacad-engine.exe --engine", "engine: [PATH] --engine"),
