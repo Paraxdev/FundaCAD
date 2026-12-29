@@ -11,6 +11,7 @@ mod import_as_new_tests;
 #[cfg(test)]
 #[path = "open_again_tests.rs"]
 mod open_again_tests;
+mod open_notice;
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -337,6 +338,7 @@ impl Files {
                 recent::note(cx, path);
                 self.mark_saved(Some(path.to_path_buf()), window, cx);
                 self.unpictured = Some((path.to_path_buf(), crate::home::thumbs::stamp(path)));
+                self.say_missing(cx);
                 true
             }
             Err(e) => {
@@ -344,6 +346,12 @@ impl Files {
                 overlay::toast(cx, Toast::error(tr!("files.openFailed", name = name, error = e)));
                 false
             }
+        }
+    }
+
+    fn say_missing(&self, cx: &mut Context<Self>) {
+        if let Some(doc) = self.viewport.read(cx).doc().cloned() {
+            open_notice::say(&doc, cx);
         }
     }
 
@@ -357,6 +365,7 @@ impl Files {
                 self.save_folder = None;
                 self.copy_name = None;
                 self.refresh(window, cx);
+                self.say_missing(cx);
                 true
             }
             Err(e) => {
