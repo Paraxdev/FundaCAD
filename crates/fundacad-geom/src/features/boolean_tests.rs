@@ -177,15 +177,21 @@ fn a_lone_slicing_beside_one_the_kernel_refused_is_doubtful_until_another_agrees
 
 /// A slanted slab off the origin and a rod that goes through it askew.
 fn slab_and_rod() -> (Shape, Shape) {
+    let (slab, rod) = turned_slab_and_rod([21.0, -34.0, 12.0], [-15.0, 25.0, 30.0], 2.5);
+    let away = [41.0, -13.0, 27.0];
+    (kernel::translated(&slab, away).unwrap(), kernel::translated(&rod, away).unwrap())
+}
+
+fn turned_slab_and_rod(slab: [f64; 3], rod: [f64; 3], radius: f64) -> (Shape, Shape) {
     let centred = |s: Shape| {
         let b = kernel::bbox(&s).unwrap();
         kernel::translated(&s, [0, 1, 2].map(|k| -(b[k] + b[k + 3]) / 2.0)).unwrap()
     };
     let turned = |s: &Shape, by| kernel::rotated(s, by).unwrap();
-    let slab = turned(&centred(kernel::make_box(30.0, 22.0, 6.0).unwrap()), [21.0, -34.0, 12.0]);
-    let rod = turned(&centred(kernel::make_cylinder(2.5, 40.0).unwrap()), [-15.0, 25.0, 30.0]);
-    let away = [41.0, -13.0, 27.0];
-    (kernel::translated(&slab, away).unwrap(), kernel::translated(&rod, away).unwrap())
+    (
+        turned(&centred(kernel::make_box(30.0, 22.0, 6.0).unwrap()), slab),
+        turned(&centred(kernel::make_cylinder(radius, 40.0).unwrap()), rod),
+    )
 }
 
 #[test]
@@ -220,4 +226,27 @@ fn a_cancel_stops_the_slicings() {
     };
     let (first, _) = slicings_beside(&slab, &rod, &slicing);
     assert!(first.unwrap().cut.is_err());
+}
+
+// The kernel's face merging walked these hole walls without end: they lie on two turns of the cylinder.
+#[test]
+fn a_slanted_slab_cut_in_slices_comes_back() {
+    let cases = [
+        ([-7.0, 1.0, 13.0], [-11.0, 27.0, 0.0], 3.2157414443790913, 2),
+        ([-35.0, -16.0, 21.0], [-14.0, 11.0, -11.0], 3.0143415313214064, 1),
+        ([27.0, -32.0, 29.0], [-17.0, -5.0, -22.0], 2.8129416164010763, 1),
+        ([-29.0, 24.0, 44.0], [-24.0, -37.0, -43.0], 2.4101417884230614, 1),
+    ];
+    for (turned, rod_turned, radius, rank) in cases {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (slab, rod) = turned_slab_and_rod(turned, rod_turned, radius);
+            let boolean = |a: &Shape, b: &Shape| kernel::serial_bool(a, &[b], BoolKind::Cut);
+            let direct = vol(&boolean(&slab, &rod).unwrap());
+            let got = Slicing::made(&slab, &in_slices(&rod, 2, rank), &boolean, &vol).unwrap();
+            let _ = tx.send((got.cut.map(|(_, left)| left).map_err(|e| e.0), direct));
+        });
+        let (left, direct) = rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the cut never came back");
+        assert!((left.unwrap() - direct).abs() < 0.01);
+    }
 }
