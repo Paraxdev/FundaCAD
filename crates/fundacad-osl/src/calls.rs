@@ -119,6 +119,19 @@ impl Run<'_> {
             vals.push(self.eval(a, None)?);
         }
         self.line = line;
+        let known: Vec<_> = vals.iter().map_while(|v| self.whole(v)).collect();
+        let whole = match (name, &known[..]) {
+            _ if known.len() < vals.len() => None,
+            ("abs" | "fabs", [x]) => Some(x.wrapping_abs()),
+            ("mod" | "fmod", [_, 0]) => Some(0),
+            ("mod", [x, y]) => Some(x.wrapping_sub(y.wrapping_mul((f64::from(*x) / f64::from(*y)).floor() as i32))),
+            ("fmod", [x, y]) => Some(x.wrapping_rem(*y)),
+            _ => None,
+        };
+        if let Some(i) = whole {
+            return Ok(self.int_val(i));
+        }
+        let vals = vals.into_iter().map(|v| self.plain(v)).collect();
         let mut a = Args { name, exprs: args, vals };
         if let Some(v) = self.each(&a)? {
             return Ok(v);
@@ -311,7 +324,7 @@ impl Run<'_> {
         self.b.two(Two::Pow, base, x)
     }
 
-    /// `x` to the power `y`, a small whole one by multiplying, which keeps what is below 0.
+    /// `x` to the power `y`. A known whole one keeps what is below 0, a small one by multiplying.
     fn raise(&mut self, x: V, y: V) -> V {
         let whole = self.b.known(y).filter(|k| k[0] == k[1] && k[1] == k[2]).map(|k| k[0]);
         match whole {
@@ -327,6 +340,21 @@ impl Run<'_> {
                     }
                 }
                 out.unwrap_or(x)
+            }
+            Some(1.0) => x,
+            Some(n) if n.fract() == 0.0 && n < 0.0 => {
+                let up = self.b.num(-n);
+                let (one, under) = (self.b.num(1.0), self.raise(x, up));
+                self.b.two(Two::Div, one, under)
+            }
+            Some(n) if n.fract() == 0.0 && n > 8.0 => {
+                let size = self.b.one(One::Abs, x);
+                let v = self.b.two(Two::Pow, size, y);
+                if n % 2.0 == 0.0 {
+                    return v;
+                }
+                let sign = self.b.one(One::Sign, x);
+                self.b.two(Two::Mul, v, sign)
             }
             _ => self.b.two(Two::Pow, x, y),
         }
@@ -593,6 +621,9 @@ impl Run<'_> {
                 let mut out = String::new();
                 for i in 0..n {
                     out += &self.text(&a, i)?;
+                    if out.len() > crate::parse::MAX_TEXT {
+                        return self.fail(Why::Long);
+                    }
                 }
                 Ok(Val::Str(out.into()))
             }

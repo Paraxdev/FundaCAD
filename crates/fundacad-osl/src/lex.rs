@@ -42,13 +42,15 @@ const MARKS: [&str; 45] = [
     "[", "]", "{", "}",
 ];
 const MAX_TOKENS: usize = 200_000;
-/// How deep one macro may lie in another.
-const DEEP: usize = 32;
+/// How deep one macro may lie in another or in what another is given.
+const DEEP: usize = 48;
+/// How many tokens are gone through in all, as macros that give nothing can double in number at every level.
+const WORK: usize = 4_000_000;
 
 #[derive(Clone)]
 struct Macro {
-    params: Option<Vec<Arc<str>>>,
-    body: Vec<Token>,
+    params: Option<Arc<[Arc<str>]>>,
+    body: Arc<[Token]>,
 }
 
 fn fail<R>(line: u32, why: Why) -> Result<R> {
@@ -89,10 +91,13 @@ fn bare(source: &str) -> Vec<(u32, String)> {
                 let mut last = ' ';
                 for c in it.by_ref() {
                     if c == '\n' {
-                        // Its own line ends here, so what follows the comment counts from where it stands.
                         at += 1;
-                        lines.push((first, std::mem::take(&mut line)));
-                        first = at;
+                        // Its own line ends here, so what follows the comment counts from where it stands. A
+                        // directive goes on behind it.
+                        if !line.trim_start().starts_with('#') {
+                            lines.push((first, std::mem::take(&mut line)));
+                            first = at;
+                        }
                     }
                     if last == '*' && c == '/' {
                         break;
@@ -194,90 +199,114 @@ fn of_line(s: &str, line: u32) -> Result<Vec<Token>> {
     Ok(out)
 }
 
-/// Puts the macros' bodies in place of their names, `busy` being the ones it is inside of.
-fn expand(
-    from: Vec<Token>,
-    macros: &HashMap<Arc<str>, Macro>,
-    busy: &mut Vec<Arc<str>>,
-    out: &mut Vec<Token>,
-) -> Result<()> {
-    let mut i = 0;
-    while i < from.len() {
-        let tok = &from[i];
-        i += 1;
-        let (name, m) = match &tok.t {
-            T::Name(n) if !busy.contains(n) => match macros.get(n) {
-                Some(m) => (n.clone(), m),
-                None => {
+#[derive(Default)]
+struct Macros {
+    all: HashMap<Arc<str>, Macro>,
+    /// The ones it is inside of.
+    busy: Vec<Arc<str>>,
+    deep: usize,
+    work: usize,
+}
+
+impl Macros {
+    fn spend(&mut self, tokens: usize, line: u32) -> Result<()> {
+        self.work += tokens;
+        if self.work > WORK {
+            return fail(line, Why::Long);
+        }
+        Ok(())
+    }
+
+    /// Puts the macros' bodies in place of their names.
+    fn expand(&mut self, from: Vec<Token>, out: &mut Vec<Token>) -> Result<()> {
+        let line = from.first().map_or(1, |t| t.line);
+        if self.deep > DEEP {
+            return fail(line, Why::Long);
+        }
+        self.spend(from.len(), line)?;
+        self.deep += 1;
+        self.expand_in(from, out)?;
+        self.deep -= 1;
+        Ok(())
+    }
+
+    fn expand_in(&mut self, from: Vec<Token>, out: &mut Vec<Token>) -> Result<()> {
+        let mut i = 0;
+        while i < from.len() {
+            let tok = &from[i];
+            i += 1;
+            let known = match &tok.t {
+                T::Name(n) if !self.busy.contains(n) => self.all.get(n).map(|m| (n.clone(), m.clone())),
+                _ => None,
+            };
+            let Some((name, m)) = known else {
+                out.push(tok.clone());
+                continue;
+            };
+            if out.len() > MAX_TOKENS {
+                return fail(tok.line, Why::Long);
+            }
+            let mut args: HashMap<Arc<str>, Vec<Token>> = HashMap::new();
+            if let Some(params) = &m.params {
+                if from.get(i).map(|t| &t.t) != Some(&T::Mark("(")) {
                     out.push(tok.clone());
                     continue;
                 }
-            },
-            _ => {
-                out.push(tok.clone());
-                continue;
-            }
-        };
-        if out.len() > MAX_TOKENS || busy.len() > DEEP {
-            return fail(tok.line, Why::Long);
-        }
-        let mut args: HashMap<Arc<str>, Vec<Token>> = HashMap::new();
-        if let Some(params) = &m.params {
-            if from.get(i).map(|t| &t.t) != Some(&T::Mark("(")) {
-                out.push(tok.clone());
-                continue;
-            }
-            let mut deep = 0;
-            let mut list: Vec<Vec<Token>> = vec![vec![]];
-            loop {
-                let Some(t) = from.get(i) else { return fail(tok.line, Why::Expected(")".into(), T::End.shown())) };
-                i += 1;
-                match t.t {
-                    T::Mark("(" | "[" | "{") => deep += 1,
-                    T::Mark(")" | "]" | "}") => deep -= 1,
-                    _ => {}
+                let mut deep = 0;
+                let mut list: Vec<Vec<Token>> = vec![vec![]];
+                loop {
+                    let Some(t) = from.get(i) else {
+                        return fail(tok.line, Why::Expected(")".into(), T::End.shown()));
+                    };
+                    i += 1;
+                    match t.t {
+                        T::Mark("(" | "[" | "{") => deep += 1,
+                        T::Mark(")" | "]" | "}") => deep -= 1,
+                        _ => {}
+                    }
+                    match t.t {
+                        T::Mark("(") if deep == 1 => {}
+                        T::Mark(")") if deep == 0 => break,
+                        T::Mark(",") if deep == 1 => list.push(vec![]),
+                        _ => list.last_mut().expect("starts with one").push(t.clone()),
+                    }
                 }
-                match t.t {
-                    T::Mark("(") if deep == 1 => {}
-                    T::Mark(")") if deep == 0 => break,
-                    T::Mark(",") if deep == 1 => list.push(vec![]),
-                    _ => list.last_mut().expect("starts with one").push(t.clone()),
+                if params.is_empty() && list.len() == 1 && list[0].is_empty() {
+                    list.clear();
+                }
+                if list.len() != params.len() {
+                    return fail(tok.line, Why::Arguments(name.to_string()));
+                }
+                for (p, a) in params.iter().zip(list) {
+                    let mut whole = vec![];
+                    self.expand(a, &mut whole)?;
+                    args.insert(p.clone(), whole);
                 }
             }
-            if params.is_empty() && list.len() == 1 && list[0].is_empty() {
-                list.clear();
-            }
-            if list.len() != params.len() {
-                return fail(tok.line, Why::Arguments(name.to_string()));
-            }
-            for (p, a) in params.iter().zip(list) {
-                let mut whole = vec![];
-                expand(a, macros, busy, &mut whole)?;
-                args.insert(p.clone(), whole);
-            }
-        }
-        let mut body = vec![];
-        for t in &m.body {
-            match &t.t {
-                T::Name(n) if args.contains_key(n) => {
-                    body.extend(args[n].iter().map(|t| Token { line: tok.line, ..t.clone() }))
+            let mut body = vec![];
+            for t in m.body.iter() {
+                match &t.t {
+                    T::Name(n) if args.contains_key(n) => {
+                        body.extend(args[n].iter().map(|t| Token { line: tok.line, ..t.clone() }))
+                    }
+                    T::Mark("##") => return fail(tok.line, Why::Unsupported("##".into())),
+                    _ => body.push(Token { line: tok.line, t: t.t.clone() }),
                 }
-                T::Mark("##") => return fail(tok.line, Why::Unsupported("##".into())),
-                _ => body.push(Token { line: tok.line, t: t.t.clone() }),
+                if body.len() > MAX_TOKENS {
+                    return fail(tok.line, Why::Long);
+                }
             }
-            if body.len() > MAX_TOKENS {
-                return fail(tok.line, Why::Long);
-            }
+            self.spend(1, tok.line)?;
+            self.busy.push(name);
+            self.expand(body, out)?;
+            self.busy.pop();
         }
-        busy.push(name);
-        expand(body, macros, busy, out)?;
-        busy.pop();
+        Ok(())
     }
-    Ok(())
 }
 
 /// The number an `#if` asks for, names nothing defines being 0.
-fn asked(line: u32, tokens: Vec<Token>, macros: &HashMap<Arc<str>, Macro>) -> Result<bool> {
+fn asked(line: u32, tokens: Vec<Token>, macros: &mut Macros) -> Result<bool> {
     let mut plain = vec![];
     let mut it = tokens.into_iter().peekable();
     while let Some(t) = it.next() {
@@ -293,10 +322,10 @@ fn asked(line: u32, tokens: Vec<Token>, macros: &HashMap<Arc<str>, Macro>) -> Re
         if brackets {
             it.next();
         }
-        plain.push(Token { t: T::Int(macros.contains_key(&n).into()), line });
+        plain.push(Token { t: T::Int(macros.all.contains_key(&n).into()), line });
     }
     let mut out = vec![];
-    expand(plain, macros, &mut vec![], &mut out)?;
+    macros.expand(plain, &mut out)?;
     for t in &mut out {
         if matches!(t.t, T::Name(_)) {
             t.t = T::Int(0);
@@ -307,10 +336,16 @@ fn asked(line: u32, tokens: Vec<Token>, macros: &HashMap<Arc<str>, Macro>) -> Re
 }
 
 pub fn tokens(source: &str) -> Result<Vec<Token>> {
-    let mut macros: HashMap<Arc<str>, Macro> = HashMap::new();
+    if source.len() > crate::MAX_SOURCE {
+        return fail(1, Why::Long);
+    }
+    let mut macros = Macros::default();
     // Each open #if: whether its lines are read now, whether one of its parts was, and whether it stands in one that is.
     let mut open: Vec<(bool, bool, bool)> = vec![];
+    // What stands under the macros there are now, which goes to what is done before one of them changes, as what is
+    // done must not be read again.
     let mut held = vec![];
+    let mut done = vec![];
     let mut last = 1;
     for (line, text) in bare(source.trim_start_matches('\u{feff}')) {
         last = line;
@@ -320,7 +355,7 @@ pub fn tokens(source: &str) -> Result<Vec<Token>> {
             if on {
                 held.extend(of_line(&text, line)?);
             }
-            if held.len() > MAX_TOKENS {
+            if done.len() + held.len() > MAX_TOKENS {
                 return fail(line, Why::Long);
             }
             continue;
@@ -329,14 +364,14 @@ pub fn tokens(source: &str) -> Result<Vec<Token>> {
         let n = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
         let (word, rest) = rest.split_at(n);
         let named = || rest.split_whitespace().next().unwrap_or_default();
-        let test = |macros: &HashMap<Arc<str>, Macro>| asked(line, of_line(rest, line)?, macros);
+        let test = |macros: &mut Macros| asked(line, of_line(rest, line)?, macros);
         match word {
             "ifdef" | "ifndef" | "if" => {
                 let yes = on
                     && match word {
-                        "ifdef" => macros.contains_key(named()),
-                        "ifndef" => !macros.contains_key(named()),
-                        _ => test(&macros)?,
+                        "ifdef" => macros.all.contains_key(named()),
+                        "ifndef" => !macros.all.contains_key(named()),
+                        _ => test(&mut macros)?,
                     };
                 open.push((yes, yes, on));
             }
@@ -344,7 +379,7 @@ pub fn tokens(source: &str) -> Result<Vec<Token>> {
                 let Some(&(_, had, outer)) = open.last() else {
                     return fail(line, Why::Unexpected(format!("#{word}")));
                 };
-                let yes = outer && !had && (word == "else" || test(&macros)?);
+                let yes = outer && !had && (word == "else" || test(&mut macros)?);
                 *open.last_mut().expect("just read") = (yes, had || yes, outer);
             }
             "endif" => {
@@ -354,11 +389,11 @@ pub fn tokens(source: &str) -> Result<Vec<Token>> {
             }
             _ if !on => {}
             "undef" => {
-                expand_now(&mut held, &macros)?;
-                macros.remove(named());
+                macros.expand(std::mem::take(&mut held), &mut done)?;
+                macros.all.remove(named());
             }
             "define" => {
-                expand_now(&mut held, &macros)?;
+                macros.expand(std::mem::take(&mut held), &mut done)?;
                 let rest = rest.trim_start();
                 let n = rest.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
                 let name: Arc<str> = rest[..n].into();
@@ -375,7 +410,7 @@ pub fn tokens(source: &str) -> Result<Vec<Token>> {
                     params = Some(list.map(Arc::from).collect());
                     body = &body[end + 1..];
                 }
-                macros.insert(name, Macro { params, body: of_line(body, line)? });
+                macros.all.insert(name, Macro { params, body: of_line(body, line)?.into() });
             }
             _ => {}
         }
@@ -383,19 +418,7 @@ pub fn tokens(source: &str) -> Result<Vec<Token>> {
     if !open.is_empty() {
         return fail(last, Why::Expected("#endif".into(), T::End.shown()));
     }
-    expand_now(&mut held, &macros)?;
-    held.push(Token { t: T::End, line: last });
-    Ok(held)
-}
-
-/// Expands what was read under the macros there are now, before one of them changes. What is done already holds no
-/// name they know, but one defined since could match, so it is marked by going into the list as it is.
-fn expand_now(held: &mut Vec<Token>, macros: &HashMap<Arc<str>, Macro>) -> Result<()> {
-    if macros.is_empty() {
-        return Ok(());
-    }
-    let mut out = vec![];
-    expand(std::mem::take(held), macros, &mut vec![], &mut out)?;
-    *held = out;
-    Ok(())
+    macros.expand(std::mem::take(&mut held), &mut done)?;
+    done.push(Token { t: T::End, line: last });
+    Ok(done)
 }

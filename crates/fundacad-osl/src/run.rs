@@ -6,20 +6,25 @@ use std::sync::Arc;
 
 use crate::ast::*;
 use crate::flat::{Builder, Flat, Global, One, Step, Two, V};
+use crate::parse::MAX_TEXT;
 use crate::{Error, Given, Input, Kind, Output, Result, Why};
 
 /// How much of a script is run before it counts as one with no end.
 const FUEL: usize = 1_500_000;
 /// How deep calls and expressions may go into each other.
-const DEEP: usize = 180;
+const DEEP: usize = 400;
 /// How often a loop goes round whose end depends on the place.
 const ROUNDS: usize = 512;
 const MAX_LENGTH: usize = 4096;
+/// Past this a whole number is no longer told from the next in what is drawn.
+const EXACT: i32 = 1 << 24;
 
 #[derive(Clone, Debug)]
 pub enum Val {
     /// An int, a float or a triple.
     Num(Ty, V),
+    /// A known int too large to be drawn exactly, which scripts mix numbers up with.
+    Whole(i32),
     Str(Arc<str>),
     /// By rows.
     Mat(Rc<[V; 16]>),
@@ -56,6 +61,8 @@ enum At {
     Field(usize),
 }
 
+type Around = Rc<Vec<std::ops::Range<usize>>>;
+
 pub struct Run<'a> {
     file: &'a File,
     pub b: Builder,
@@ -64,7 +71,9 @@ pub struct Run<'a> {
     /// The first scope of the function that runs now.
     frame: usize,
     /// The scopes around a function that was declared inside another.
-    outer: std::ops::Range<usize>,
+    outer: Around,
+    /// The functions declared inside others that are open, each with the scope it stands in.
+    inner: Vec<(usize, Arc<Function>)>,
     exits: Vec<Exit>,
     /// 1 where the script runs on here.
     path: V,
@@ -133,6 +142,9 @@ pub fn sockets(file: &File) -> Result<(Vec<Input>, Vec<Output>)> {
     let mut run = Run::new(file)?;
     let (mut inputs, mut outputs) = (vec![], vec![]);
     for p in &file.shader.params {
+        let v = if p.closure { Val::None } else { run.initial(&p.local)? };
+        let default = run.known(&v);
+        run.declare(&p.local.name, v);
         let Some(kind) = kind_of(p) else { continue };
         let name = p.local.name.to_string();
         let text = |key: &str| {
@@ -152,9 +164,6 @@ pub fn sockets(file: &File) -> Result<(Vec<Input>, Vec<Output>)> {
             Some(run.known(&v)?[0])
         };
         let (min, max) = (number("min"), number("max"));
-        let v = run.initial(&p.local)?;
-        let default = run.known(&v);
-        run.declare(&p.local.name, v);
         inputs.push(Input { name, label, kind, default, min, max });
     }
     if outputs.is_empty() {
@@ -163,7 +172,8 @@ pub fn sockets(file: &File) -> Result<(Vec<Input>, Vec<Output>)> {
     Ok((inputs, outputs))
 }
 
-pub fn flat(file: &File, given: &dyn Fn(&str) -> Given) -> Result<Flat> {
+/// `given` in the order of the inputs [`sockets`] tells.
+pub fn flat(file: &File, given: &[Given]) -> Result<Flat> {
     let mut run = Run::new(file)?;
     let mut held = vec![];
     let mut next = 0;
@@ -171,7 +181,7 @@ pub fn flat(file: &File, given: &dyn Fn(&str) -> Given) -> Result<Flat> {
         run.line = p.local.line;
         let ty = p.local.shape.ty;
         let kind = kind_of(p).filter(|_| !p.output);
-        let value = match kind.map(|k| (k, given(&p.local.name))) {
+        let value = match kind.map(|k| (k, given.get(next).copied().unwrap_or(Given::Default))) {
             Some((k, Given::Known(x))) => {
                 let x = match k {
                     Kind::Int => [x[0].round(); 3],
@@ -200,7 +210,8 @@ pub fn flat(file: &File, given: &dyn Fn(&str) -> Given) -> Result<Flat> {
     run.body(&file.shader.body)?;
     let mut outputs = vec![];
     for slot in held {
-        let Val::Num(_, v) = run.slots[slot] else { return run.fail(Why::NoOutputs) };
+        let v = run.slots[slot].clone();
+        let Val::Num(_, v) = run.plain(v) else { return run.fail(Why::NoOutputs) };
         outputs.push(v);
     }
     Ok(run.b.done(outputs))
@@ -217,7 +228,8 @@ impl<'a> Run<'a> {
             slots: vec![],
             scopes: vec![vec![], vec![]],
             frame: 1,
-            outer: 0..0,
+            outer: Rc::default(),
+            inner: vec![],
             exits: vec![],
             path,
             gives: (0, Ty::Void),
@@ -282,11 +294,22 @@ impl<'a> Run<'a> {
     }
 
     fn burn(&mut self) -> Result<()> {
-        if self.fuel == 0 || self.b.full() {
+        self.spend(1)
+    }
+
+    fn spend(&mut self, much: usize) -> Result<()> {
+        if self.fuel < much || self.b.full() {
+            self.fuel = 0;
             return self.fail(Why::Long);
         }
-        self.fuel -= 1;
+        self.fuel -= much;
         Ok(())
+    }
+
+    /// What the variables hold now, to go back to.
+    fn held(&mut self) -> Result<Vec<Val>> {
+        self.spend(self.slots.len() / 32)?;
+        Ok(self.slots.clone())
     }
 
     fn deeper<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
@@ -303,7 +326,33 @@ impl<'a> Run<'a> {
     pub fn known(&self, v: &Val) -> Option<[f32; 3]> {
         match v {
             Val::Num(_, v) => self.b.known(*v),
+            Val::Whole(i) => Some([*i as f32; 3]),
             _ => None,
+        }
+    }
+
+    /// The int `v` is known to be.
+    pub fn whole(&self, v: &Val) -> Option<i32> {
+        match v {
+            Val::Whole(i) => Some(*i),
+            Val::Num(Ty::Int, v) => self.b.known(*v).map(|k| k[0] as i32),
+            _ => None,
+        }
+    }
+
+    pub fn int_val(&mut self, i: i32) -> Val {
+        if (-EXACT..=EXACT).contains(&i) {
+            Val::Num(Ty::Int, self.b.num(i as f32))
+        } else {
+            Val::Whole(i)
+        }
+    }
+
+    /// `v` as it is drawn, where being off by a little does not matter.
+    pub fn plain(&mut self, v: Val) -> Val {
+        match v {
+            Val::Whole(i) => Val::Num(Ty::Int, self.b.num(i as f32)),
+            v => v,
         }
     }
 
@@ -320,7 +369,7 @@ impl<'a> Run<'a> {
 
     fn find(&self, name: &str) -> Option<usize> {
         let own = self.scopes[self.frame..].iter().rev();
-        let own = own.chain(self.scopes[self.outer.clone()].iter().rev());
+        let own = own.chain(self.outer.iter().rev().flat_map(|r| self.scopes[r.clone()].iter().rev()));
         own.chain(self.scopes.first()).find_map(|s| s.iter().rev().find(|(n, _)| &**n == name)).map(|s| s.1)
     }
 
@@ -333,8 +382,8 @@ impl<'a> Run<'a> {
             Ty::Str => Val::Str("".into()),
             Ty::Matrix => Val::Mat(Rc::new([self.b.num(0.0); 16])),
             Ty::Struct(i) => {
-                let file = self.file;
-                let fields = file.structs[i].fields.iter().map(|f| self.initial(f)).collect::<Result<Vec<_>>>()?;
+                let fields = &self.file.structs[i].fields;
+                let fields = self.deeper(|r| fields.iter().map(|f| r.initial(f)).collect::<Result<Vec<_>>>())?;
                 Val::Struct(i, Rc::new(fields))
             }
             _ => Val::Num(ty, self.b.num(0.0)),
@@ -343,12 +392,18 @@ impl<'a> Run<'a> {
 
     /// `v` as a `ty`.
     pub fn cast(&mut self, v: Val, ty: Ty) -> Result<Val> {
-        Ok(match (v, ty) {
+        if matches!((&v, ty), (Val::Whole(_), Ty::Int)) {
+            return Ok(v);
+        }
+        Ok(match (self.plain(v), ty) {
             (Val::Num(from, v), Ty::Int) if from != Ty::Int => {
                 if from != FLOAT {
                     return self.fail(Why::Kind("color".into()));
                 }
-                Val::Num(ty, self.b.one(One::Trunc, v))
+                match self.b.known(v) {
+                    Some([x, ..]) => self.int_val(x as i32),
+                    None => Val::Num(ty, self.b.one(One::Trunc, v)),
+                }
             }
             (Val::Num(Ty::Triple(_), v), Ty::Float) if !self.b.is_even(v) => {
                 return self.fail(Why::Kind("color".into()));
@@ -459,7 +514,7 @@ impl<'a> Run<'a> {
 
     /// 1 where `v` counts as true, else 0.
     pub fn truth(&mut self, v: Val) -> Result<V> {
-        let Val::Num(ty, v) = v else { return self.fail(Why::Kind("int".into())) };
+        let Val::Num(ty, v) = self.plain(v) else { return self.fail(Why::Kind("int".into())) };
         if self.b.is_truth(v) && self.b.is_even(v) {
             return Ok(v);
         }
@@ -484,7 +539,16 @@ impl<'a> Run<'a> {
         if let Some([k, ..]) = self.b.known(c) {
             return Ok(if k == 0.0 { a.clone() } else { b.clone() });
         }
+        self.burn()?;
         Ok(match (a, b) {
+            (Val::Whole(x), Val::Whole(y)) if x == y => a.clone(),
+            (Val::Whole(x), Val::Num(Ty::Int, _) | Val::Whole(_)) | (Val::Num(Ty::Int, _), Val::Whole(x)) => {
+                return self.too_large(*x)
+            }
+            (Val::Whole(_), Val::Num(..)) | (Val::Num(..), Val::Whole(_)) => {
+                let (a, b) = (self.plain(a.clone()), self.plain(b.clone()));
+                self.pick(&a, &b, c)?
+            }
             (Val::Num(ta, a), Val::Num(tb, b)) => {
                 let ty = wider(*ta, *tb);
                 Val::Num(ty, self.b.pick(*a, *b, c))
@@ -501,6 +565,10 @@ impl<'a> Run<'a> {
             (Val::None, v) | (v, Val::None) => v.clone(),
             _ => return self.fail(Why::Kind("?".into())),
         })
+    }
+
+    fn too_large<R>(&self, i: i32) -> Result<R> {
+        self.fail(Why::Unsupported(i.to_string()))
     }
 
     fn pick_all(&mut self, a: &[Val], b: &[Val], c: V) -> Result<Rc<Vec<Val>>> {
@@ -524,11 +592,12 @@ impl<'a> Run<'a> {
     // Statements, each telling whether anything runs on behind it.
 
     fn scoped(&mut self, f: impl FnOnce(&mut Self) -> Result<bool>) -> Result<bool> {
-        let held = self.slots.len();
+        let (held, inner) = (self.slots.len(), self.inner.len());
         self.scopes.push(vec![]);
         let go = f(self)?;
         self.scopes.pop();
         self.slots.truncate(held);
+        self.inner.truncate(inner);
         Ok(go)
     }
 
@@ -611,11 +680,16 @@ impl<'a> Run<'a> {
                 }
                 self.exit(Leave::Return)
             }
+            S::Function(f) => {
+                self.inner.push((self.scopes.len() - 1, f.clone()));
+                Ok(true)
+            }
         }
     }
 
     fn exit(&mut self, how: Leave) -> Result<bool> {
-        self.exits.push(Exit { how, path: self.path, slots: self.slots.clone() });
+        let slots = self.held()?;
+        self.exits.push(Exit { how, path: self.path, slots });
         Ok(false)
     }
 
@@ -631,7 +705,7 @@ impl<'a> Run<'a> {
         }
         let not = self.b.not(c);
         let start = self.path;
-        let before = self.slots.clone();
+        let before = self.held()?;
         let into = self.b.and(start, c);
         self.path = into;
         let go_yes = self.scoped(|r| r.stmt(yes))?;
@@ -676,12 +750,11 @@ impl<'a> Run<'a> {
                         unsure += 1;
                         let not = self.b.not(c);
                         let path = self.b.and(self.path, not);
-                        self.exits.push(Exit { how: Leave::Break, path, slots: self.slots.clone() });
+                        let slots = self.held()?;
+                        self.exits.push(Exit { how: Leave::Break, path, slots });
                         self.path = self.b.and(self.path, c);
                     }
                 }
-            } else if test.is_none() && round >= ROUNDS {
-                unsure = round;
             }
             if unsure > ROUNDS {
                 self.line = line;
@@ -694,6 +767,8 @@ impl<'a> Run<'a> {
             }
             if self.exits.len() == inner {
                 self.path = before;
+            } else if test.is_none() {
+                unsure += 1;
             }
             if let Some(step) = step {
                 self.eval(step, None)?;
@@ -715,7 +790,7 @@ impl<'a> Run<'a> {
         self.burn()?;
         self.line = e.line;
         self.deeper(|r| match &e.e {
-            E::Int(i) => Ok(Val::Num(Ty::Int, r.b.num(*i as f32))),
+            E::Int(i) => Ok(r.int_val(*i)),
             E::Float(f) => Ok(Val::Num(FLOAT, r.b.num(*f))),
             E::Str(s) => Ok(Val::Str(s.clone())),
             E::Name(n) => match r.find(n) {
@@ -731,6 +806,7 @@ impl<'a> Run<'a> {
             }
             E::Assign(to, op, v, before) => r.assign(to, *op, v, *before),
             E::Neg(a) => match r.eval(a, want)? {
+                Val::Whole(i) => Ok(r.int_val(i.wrapping_neg())),
                 Val::Num(ty, v) => Ok(Val::Num(ty, r.b.scale(v, -1.0, [0.0; 3]))),
                 Val::Mat(m) => Ok(Val::Mat(Rc::new(std::array::from_fn(|i| r.b.scale(m[i], -1.0, [0.0; 3]))))),
                 _ => r.fail(Why::Kind("-".into())),
@@ -742,14 +818,15 @@ impl<'a> Run<'a> {
             }
             E::BitNot(a) => {
                 let v = r.eval(a, None)?;
-                match r.known(&v) {
-                    Some([x, ..]) => Ok(Val::Num(Ty::Int, r.b.num(!(x as i32) as f32))),
+                match r.whole(&v) {
+                    Some(x) => Ok(r.int_val(!x)),
                     None => r.fail(Why::Constant("~".into())),
                 }
             }
             E::Two(op @ (Op::And | Op::Or), a, b) => r.both(*op, a, b),
             E::Two(op, a, b) => {
-                let (a, b) = (r.eval(a, None)?, r.eval(b, None)?);
+                let want = want.filter(|_| matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div));
+                let (a, b) = (r.eval(a, want)?, r.eval(b, want)?);
                 r.binary(*op, a, b)
             }
             E::Pick(c, a, b) => {
@@ -758,7 +835,9 @@ impl<'a> Run<'a> {
                 match r.b.known(c) {
                     Some([k, ..]) => r.eval(if k != 0.0 { a } else { b }, want),
                     None => {
-                        let (a, b) = (r.eval(a, want)?, r.eval(b, want)?);
+                        let not = r.b.not(c);
+                        let a = r.under(c, |r| r.eval(a, want))?;
+                        let b = r.under(not, |r| r.eval(b, want))?;
                         r.pick(&b, &a, c)
                     }
                 }
@@ -788,9 +867,27 @@ impl<'a> Run<'a> {
                 return Ok(Val::Num(Ty::Int, a));
             }
         }
-        let b = self.eval(b, None)?;
-        let b = self.truth(b)?;
+        let on = if op == Op::And { a } else { self.b.not(a) };
+        let b = self.under(on, |r| {
+            let b = r.eval(b, None)?;
+            r.truth(b)
+        })?;
         Ok(Val::Num(Ty::Int, if op == Op::And { self.b.and(a, b) } else { self.b.or(a, b) }))
+    }
+
+    /// Runs a part of an expression that is only come to where `c` is 1, so what it writes is written there alone.
+    fn under<R>(&mut self, c: V, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
+        if self.b.known(c).is_some() {
+            return f(self);
+        }
+        let start = self.path;
+        let before = self.held()?;
+        self.path = self.b.and(start, c);
+        let out = f(self)?;
+        self.path = start;
+        let after = std::mem::replace(&mut self.slots, before);
+        self.merge(after, c)?;
+        Ok(out)
     }
 
     /// A type made of `args`.
@@ -842,10 +939,19 @@ impl<'a> Run<'a> {
 
     pub fn binary(&mut self, op: Op, a: Val, b: Val) -> Result<Val> {
         let truth = |v| Ok(Val::Num(Ty::Int, v));
-        let (ta, a, tb, b) = match (a, b) {
+        if let (Some(x), Some(y)) = (self.whole(&a), self.whole(&b)) {
+            return self.wholes_known(op, x, y);
+        }
+        if matches!(op, Op::Add | Op::Sub | Op::Mul) {
+            if let (Val::Whole(i), Val::Num(Ty::Int, _)) | (Val::Num(Ty::Int, _), Val::Whole(i)) = (&a, &b) {
+                return self.too_large(*i);
+            }
+        }
+        let (ta, a, tb, b) = match (self.plain(a), self.plain(b)) {
             (Val::Num(ta, a), Val::Num(tb, b)) => (ta, a, tb, b),
             (Val::Str(a), Val::Str(b)) => {
                 let v = match op {
+                    Op::Add if a.len() + b.len() > MAX_TEXT => return self.fail(Why::Long),
                     Op::Add => return Ok(Val::Str(format!("{a}{b}").into())),
                     Op::Equal => a == b,
                     Op::Differ => a != b,
@@ -913,20 +1019,34 @@ impl<'a> Run<'a> {
                         }
                     }
                 }
-                let (Some([x, ..]), Some([y, ..])) = (self.b.known(a), self.b.known(b)) else {
-                    return self.fail(Why::Constant(sign(op).into()));
-                };
-                let (x, y) = (x as i32, y as i32);
-                let v = match op {
-                    Op::BitAnd => x & y,
-                    Op::BitOr => x | y,
-                    Op::BitXor => x ^ y,
-                    Op::Left => x.wrapping_shl(y as u32),
-                    _ => x.wrapping_shr(y as u32),
-                };
-                truth(self.b.num(v as f32))
+                self.fail(Why::Constant(sign(op).into()))
             }
         }
+    }
+
+    fn wholes_known(&mut self, op: Op, x: i32, y: i32) -> Result<Val> {
+        let v = match op {
+            Op::Add => x.wrapping_add(y),
+            Op::Sub => x.wrapping_sub(y),
+            Op::Mul => x.wrapping_mul(y),
+            Op::Div | Op::Rem if y == 0 => 0,
+            Op::Div => x.wrapping_div(y),
+            Op::Rem => x.wrapping_rem(y),
+            Op::Less => (x < y).into(),
+            Op::More => (x > y).into(),
+            Op::AtMost => (x <= y).into(),
+            Op::AtLeast => (x >= y).into(),
+            Op::Equal => (x == y).into(),
+            Op::Differ => (x != y).into(),
+            Op::And => (x != 0 && y != 0).into(),
+            Op::Or => (x != 0 || y != 0).into(),
+            Op::BitAnd => x & y,
+            Op::BitOr => x | y,
+            Op::BitXor => x ^ y,
+            Op::Left => x.wrapping_shl(y as u32),
+            Op::Right => x.wrapping_shr(y as u32),
+        };
+        Ok(self.int_val(v))
     }
 
     /// `v & bits` for one bit or for all below one, None for others.
@@ -1056,8 +1176,13 @@ impl<'a> Run<'a> {
                 None => {
                     let Some(mut out) = parts.first().cloned() else { return self.fail(Why::Kind("[ ]".into())) };
                     for (k, p) in parts.iter().enumerate().skip(1) {
-                        let k = self.b.num(k as f32);
-                        let here = self.b.two(Two::Same, i, k);
+                        let here = if k + 1 == parts.len() {
+                            let k = self.b.num(k as f32 - 0.5);
+                            self.b.two(Two::Less, k, i)
+                        } else {
+                            let k = self.b.num(k as f32);
+                            self.b.two(Two::Same, i, k)
+                        };
                         out = self.pick(&out, p, here)?;
                     }
                     Ok(out)
@@ -1071,6 +1196,7 @@ impl<'a> Run<'a> {
         let Some((at, rest)) = path.split_first() else {
             return match v {
                 Val::Num(ty, _) => self.cast(new, *ty),
+                Val::Whole(_) => self.cast(new, Ty::Int),
                 Val::List(ty, l) => {
                     let Val::List(_, n) = new else { return self.fail(Why::Kind("[ ]".into())) };
                     let mut out = vec![];
@@ -1089,6 +1215,7 @@ impl<'a> Run<'a> {
             };
         };
         let mut parts = self.parts(v)?.to_vec();
+        self.spend(parts.len() / 32)?;
         match *at {
             At::Field(i) => parts[i] = self.put(&parts[i], rest, new)?,
             At::Index(i) => match self.b.known(i) {
@@ -1170,6 +1297,7 @@ impl<'a> Run<'a> {
         let own = self.read(&p)?;
         let want = match &own {
             Val::Num(ty, _) | Val::List(ty, _) => Some(*ty),
+            Val::Whole(_) => Some(Ty::Int),
             Val::Struct(i, _) => Some(Ty::Struct(*i)),
             _ => None,
         };
@@ -1188,18 +1316,47 @@ impl<'a> Run<'a> {
 
     // Calls.
 
+    /// The scopes seen from scope `at`, as far as it goes itself, None where it is not seen from here.
+    fn around(&self, at: usize) -> Option<Around> {
+        let own = self.frame..self.scopes.len();
+        let mut seen: Vec<_> = self.outer.iter().cloned().chain([own]).filter(|r| r.start <= at).collect();
+        let last = seen.last_mut().filter(|r| r.contains(&at))?;
+        last.end = at + 1;
+        Some(Rc::new(seen))
+    }
+
+    /// The functions called `name` that take `count` arguments, from the innermost scope that has any.
+    fn named(&self, name: &str, count: usize) -> Vec<(Arc<Function>, Around)> {
+        let fits = |f: &Function| f.name == name && f.params.len() == count;
+        let mut found: Vec<(Arc<Function>, Around)> = vec![];
+        let mut scope = None;
+        for (at, f) in self.inner.iter().rev().filter(|(_, f)| fits(f)) {
+            if scope.is_some_and(|s| s != *at) {
+                break;
+            }
+            if let Some(seen) = self.around(*at) {
+                scope = Some(*at);
+                found.push((f.clone(), seen));
+            }
+        }
+        if found.is_empty() {
+            found.extend(self.file.functions.iter().filter(|f| fits(f)).map(|f| (f.clone(), Rc::default())));
+        }
+        found
+    }
+
     fn call(&mut self, name: &str, args: &[Expr], want: Option<Ty>) -> Result<Val> {
         let file = self.file;
         let line = self.line;
-        let mut fits: Vec<&Arc<Function>> =
-            file.functions.iter().filter(|f| f.name == name && f.params.len() == args.len()).collect();
+        let mut fits = self.named(name, args.len());
         if fits.is_empty() {
             if let Some(i) = file.structs.iter().position(|s| &*s.name == name) {
-                let list = Expr { line, e: E::List(args.to_vec()) };
+                let list = Expr::new(line, E::List(args.to_vec()));
                 let v = self.eval(&list, None)?;
                 return self.cast(v, Ty::Struct(i));
             }
-            if file.functions.iter().any(|f| f.name == name) && !crate::calls::is_known(name) {
+            let declared = file.functions.iter().chain(self.inner.iter().map(|i| &i.1)).any(|f| f.name == name);
+            if declared && !crate::calls::is_known(name) {
                 return self.fail(Why::Arguments(name.into()));
             }
             return self.builtin(name, args, want);
@@ -1211,9 +1368,9 @@ impl<'a> Run<'a> {
             }
             // The one that has to turn the fewest values into another type.
             let cost = |f: &Function| f.params.iter().zip(&vals).map(|(p, v)| turn(v, &p.local.shape)).sum::<u32>();
-            fits.sort_by_key(|f| (cost(f), want.is_some_and(|w| w != f.gives.ty)));
+            fits.sort_by_key(|(f, _)| (cost(f), want.is_some_and(|w| w != f.gives.ty)));
         }
-        let f = fits[0].clone();
+        let (f, around) = fits.swap_remove(0);
         let mut back = vec![];
         for (i, (p, a)) in f.params.iter().zip(args).enumerate() {
             let v = if p.output {
@@ -1242,17 +1399,18 @@ impl<'a> Run<'a> {
             }
         }
         self.line = line;
-        self.deeper(|r| r.enter(&f, vals, back))
+        self.deeper(|r| r.enter(&f, around, vals, back))
     }
 
-    fn enter(&mut self, f: &Function, args: Vec<Val>, back: Vec<(usize, Option<Place>)>) -> Result<Val> {
+    fn enter(
+        &mut self,
+        f: &Function,
+        around: Around,
+        args: Vec<Val>,
+        back: Vec<(usize, Option<Place>)>,
+    ) -> Result<Val> {
         let line = self.line;
         let first = self.slots.len();
-        let around = match (f.inside, self.outer.is_empty()) {
-            (false, _) => 0..0,
-            (true, true) => self.frame..self.scopes.len(),
-            (true, false) => self.outer.clone(),
-        };
         let outer = std::mem::replace(&mut self.outer, around);
         let frame = std::mem::replace(&mut self.frame, self.scopes.len());
         self.scopes.push(vec![]);
@@ -1292,6 +1450,9 @@ fn turn(v: &Val, to: &Shape) -> u32 {
         (Val::List(..), _) => 100,
         _ if to.array => 100,
         (Val::Num(a, _), b) if *a == b => 0,
+        (Val::Whole(_), Ty::Int) => 0,
+        (Val::Whole(_), Ty::Float) => 1,
+        (Val::Whole(_), Ty::Triple(_)) => 4,
         (Val::Num(Ty::Triple(_), _), Ty::Triple(_)) => 1,
         (Val::Num(Ty::Int, _), Ty::Float) => 1,
         (Val::Num(Ty::Int | Ty::Float, _), Ty::Triple(_)) => 4,

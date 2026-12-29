@@ -33,7 +33,23 @@ pub struct Shape {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Expr {
     pub line: u32,
+    /// How many levels the tree under it has, itself among them.
+    pub high: u32,
     pub e: E,
+}
+
+impl Expr {
+    pub fn new(line: u32, e: E) -> Self {
+        let most = |list: &[Expr]| list.iter().map(|e| e.high).max().unwrap_or(0);
+        let under = match &e {
+            E::Int(_) | E::Float(_) | E::Str(_) | E::Name(_) => 0,
+            E::Field(a, _) | E::Neg(a) | E::Not(a) | E::BitNot(a) => a.high,
+            E::Index(a, b) | E::Assign(a, _, b, _) | E::Two(_, a, b) | E::Both(a, b) => a.high.max(b.high),
+            E::Pick(a, b, c) => a.high.max(b.high).max(c.high),
+            E::Call(_, list) | E::Make(_, list) | E::List(list) => most(list),
+        };
+        Expr { line, high: under + 1, e }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +122,8 @@ pub enum S {
     Break,
     Continue,
     Return(Option<Expr>),
+    /// One declared inside another, whose variables it sees.
+    Function(Arc<Function>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -130,8 +148,6 @@ pub struct Function {
     pub gives: Shape,
     pub params: Vec<Param>,
     pub body: Vec<Stmt>,
-    /// Declared inside another, whose variables it sees.
-    pub inside: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

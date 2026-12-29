@@ -362,8 +362,237 @@ fn a_function_may_stand_inside_another() {
 }
 
 #[test]
+fn the_names_of_inputs_stay_clear_of_the_hosts() {
+    let s = Script::read(
+        "shader s(float code = 0, float a = 0, float aColor = 0, float code_ = 0, output color o = 0) { o = a; }",
+    );
+    assert_eq!(s.unwrap().keys(&["code", "unit"], &["Color"]), ["code_", "a", "aColor_", "code__"]);
+}
+
+#[test]
 fn a_script_can_be_read_on_another_thread() {
     fn sent<T: Send + Sync + 'static>() {}
     sent::<Script>();
     sent::<Flat>();
+}
+
+#[test]
+fn a_file_made_to_run_out_of_room_is_refused_quickly() {
+    let started = std::time::Instant::now();
+    let shader = |body: &str| format!("shader s(output float o = 0) {{ {body} }}");
+    let doubled: String = (1..40).map(|i| format!("#define a{i} a{k} a{k} a{k} a{k}\n", k = i - 1)).collect();
+    let structs: String = (1..1000).map(|i| format!("struct s{i} {{ s{k} a; }};\n", k = i - 1)).collect();
+    let wide: String = (1..30).map(|i| format!("struct s{i} {{ s{k} a, b; }};\n", k = i - 1)).collect();
+    let fields: String = (1..6).map(|i| format!("struct s{i} {{ s{k} a[4096]; }};\n", k = i - 1)).collect();
+    let mut chains = "1".to_string();
+    for _ in 0..16 {
+        chains = format!("({chains}{})", "+1".repeat(119));
+    }
+    let nested = |n: usize| format!("{}{}", "{".repeat(n), "}".repeat(n));
+    for (what, source) in [
+        ("commas", shader(&format!("o = 1{};", ", 1".repeat(20_000)))),
+        (
+            "macro arguments",
+            format!("#define f(x) x\n{}", shader(&format!("o = {}1{};", "f(".repeat(2000), ")".repeat(2000)))),
+        ),
+        ("empty macros", format!("#define a0\n{doubled}{}", shader("a39 o = 1;"))),
+        ("nested structs", format!("struct s0 {{ float x; }};\n{structs}{}", shader("s999 a;"))),
+        ("doubled structs", format!("struct s0 {{ float x; }};\n{wide}{}", shader("s29 a;"))),
+        (
+            "long arrays",
+            format!(
+                "struct s0 {{ float x; }};\n{fields}{}",
+                shader("s5 a, b; if (P[0] > 0) a = b; o = a.a[1].a[1].a[1].a[1].a[1].x;")
+            ),
+        ),
+        ("sums in brackets", shader(&format!("o = {chains};"))),
+        ("a growing text", shader("string s = \"ab\"; for (int i = 0; i < 100; i++) s = concat(s, s); o = 1;")),
+        ("a text added to", shader("string s = \"ab\"; for (int i = 0; i < 100; i++) s = s + s; o = 1;")),
+        ("texts side by side", shader(&format!("string s = {};", "\"abcdefgh\" ".repeat(9000)))),
+        ("blocks", shader(&nested(5000))),
+        ("minus signs", shader(&format!("o = {}1;", "- ".repeat(5000)))),
+        ("calls", shader(&format!("o = {}1{};", "sin(".repeat(5000), ")".repeat(5000)))),
+        ("casts", shader(&format!("o = {}1;", "(float) ".repeat(5000)))),
+        (
+            "writes to a long array",
+            shader("float a[4096]; for (int i = 0; i < 1000000; i++) a[i % 4096] = i; o = a[0];"),
+        ),
+        ("a whole book", " ".repeat(MAX_SOURCE + 1)),
+        ("an #if past the end", format!("#if -(-9223372036854775807 - 1)\n#endif\n{}", shader("o = nothing;"))),
+    ] {
+        assert!(Script::read(&source).is_err(), "{what} is read");
+    }
+    assert!(started.elapsed().as_secs() < 60, "took {:?}", started.elapsed());
+    // What people write by hand is far from any of that.
+    for body in [
+        nested(110),
+        format!("{} o = 1;", (0..110).map(|i| format!("if (P[0] < {i}) o = {i}; else ")).collect::<String>()),
+        format!("o = {}1{};", "(".repeat(100), ")".repeat(100)),
+        format!("o = 1{};", " + P[0]".repeat(200)),
+    ] {
+        Script::read(&shader(&body)).unwrap_or_else(|e| panic!("{body}: {e}"));
+    }
+}
+
+#[test]
+fn a_script_is_read_where_next_to_no_room_is_left() {
+    let body = format!("o = {}P[0]{};", "(".repeat(120), ")".repeat(120));
+    let source = format!("shader s(output float o = 0) {{ {body} }}");
+    let small = std::thread::Builder::new().stack_size(128 << 10);
+    let read = small.spawn(move || Script::read(&source).map(|s| s.flat(&|_| Given::Default).is_ok()));
+    assert_eq!(read.unwrap().join().unwrap(), Ok(true));
+}
+
+#[test]
+fn only_the_side_that_is_come_to_writes() {
+    let p = |x| [x, 0.0, 0.0];
+    let and = "int n = 0; int hit = P[0] > 1 && ++n > 0; o = color(n, hit, 0);";
+    close(at_p(and, p(2.0)), [1.0, 1.0, 0.0], "and, come to");
+    close(at_p(and, p(0.0)), [0.0; 3], "and, not come to");
+    let or = "int n = 0; int hit = P[0] > 1 || ++n > 0; o = color(n, hit, 0);";
+    close(at_p(or, p(2.0)), [0.0, 1.0, 0.0], "or, not come to");
+    close(at_p(or, p(0.0)), [1.0, 1.0, 0.0], "or, come to");
+    let pick = "int n = 0; int k = P[0] > 1 ? (n += 1) : (n += 10); o = color(n, k, 0);";
+    close(at_p(pick, p(2.0)), [1.0, 1.0, 0.0], "the first");
+    close(at_p(pick, p(0.0)), [10.0, 10.0, 0.0], "the second");
+    let call = "int n = 0; float f(float x) { n += 3; if (x > 5) return 7; n += 1; return 2; }
+        float k = P[0] > 1 ? f(P[0]) : 0; o = color(n, k, 0);";
+    close(at_p(call, p(9.0)), [3.0, 7.0, 0.0], "a call that ends early");
+    close(at_p(call, p(2.0)), [4.0, 2.0, 0.0], "a call");
+    close(at_p(call, p(0.0)), [0.0; 3], "no call");
+}
+
+#[test]
+fn whole_numbers_are_as_exact_as_in_any_program() {
+    let whole = |e: &str| num(e) as f64;
+    for (e, want) in [
+        ("(1 * 1103515245 + 12345) & 255", ((1103515245i64 + 12345) & 255) as f64),
+        (
+            "(12345 * 1103515245 + 12345) / 65536 % 32768",
+            f64::from(12345i32.wrapping_mul(1103515245).wrapping_add(12345) / 65536 % 32768),
+        ),
+        ("16777217 - 16777216", 1.0),
+        ("2147483647 + 1 < 0", 1.0),
+        ("16777217 == 16777216", 0.0),
+        ("-(16777217) + 16777218", 1.0),
+        ("~0x7ffffffe & 15", 1.0),
+        ("(0x7fffffff >> 20) + (1 << 30 >> 28)", 2047.0 + 4.0),
+        ("0xffffffff", -1.0),
+        ("abs(-16777217) % 10", 7.0),
+        ("fmod(16777217, 10)", 7.0),
+        ("mod(-16777217, 10)", 3.0),
+        ("16777217 / 2147483647.0 > 0.0078", 1.0),
+        ("(int) 3e9 == 2147483647", 1.0),
+        ("5 / 0 + 5 % 0", 0.0),
+        ("!16777217", 0.0),
+        ("16777217 > 2 && 1", 1.0),
+    ] {
+        assert_eq!(whole(e), want, "{e}");
+    }
+    let held = "int seed = 7; for (int i = 0; i < 9; i++) seed = seed * 1103515245 + 12345; int a[2]; a[1] = seed;
+        o = (a[1] >> 16) & 0x7fff;";
+    let want = (0..9).fold(7i32, |s, _| s.wrapping_mul(1103515245).wrapping_add(12345)) >> 16 & 0x7fff;
+    close(at_p(held, [0.0; 3]), [want as f32; 3], "a row of them");
+    // What the place decides cannot be that exact, so it is not drawn as something else.
+    let s = |body: &str| format!("shader s(output color o = 0)\n{{\nint i = P[0];\n{body}\n}}");
+    let refused = (4, "unsupported", "1103515245".to_string());
+    assert_eq!(why(&s("o = i * 1103515245;")), refused);
+    assert_eq!(why(&s("int k = i > 2 ? 1103515245 : 1; o = k;")), refused);
+    assert!(Script::read(&s("o = i < 2147483647; float f = 1103515245; o = f * P[0];")).is_ok());
+}
+
+#[test]
+fn powers_keep_the_sign_a_whole_exponent_gives() {
+    for (e, want) in [
+        ("pow(-2, 1)", -2.0f32),
+        ("pow(-3, 9)", -19683.0),
+        ("pow(-1.5, 10)", 57.665),
+        ("pow(-2, -1)", -0.5),
+        ("pow(-2, -2)", 0.25),
+        ("pow(-2, 0)", 1.0),
+        ("pow(0, 9)", 0.0),
+        ("pow(0, -1)", 0.0),
+        ("pow(3, -2)", 1.0 / 9.0),
+    ] {
+        let (base, by) = e[4..e.len() - 1].split_once(", ").unwrap();
+        for got in [num(e), at_p(&format!("o = pow(P[0], {by});"), [base.parse().unwrap(), 0.0, 0.0])[0]] {
+            assert!((got - want).abs() <= want.abs() * 1e-4, "{e} is {got}, not {want}");
+        }
+    }
+}
+
+#[test]
+fn functions_of_one_name_stay_in_their_own_scope() {
+    let s = "float h() { return 1; }
+        float a() { float h() { return 2; } return h(); }
+        float b() { float h() { return 3; } { float h() { return 4; } } return h(); }
+        shader s(output color o = 0) { o = color(a(), b(), h()); }";
+    let f = Script::read(s).unwrap().flat(&|_| Given::Default).unwrap();
+    close(draw(&f, &at([0.0; 3]))[0], [2.0, 3.0, 1.0], "each its own");
+    let deep = "float f(float x) {
+            float y = x * 10;
+            float g(float z) { float k = z + y; float h() { return k + y + x; } return h(); }
+            return g(1);
+        }
+        o = f(P[0]);";
+    close(at_p(deep, [2.0, 0.0, 0.0]), [21.0 + 20.0 + 2.0; 3], "all that is around it");
+    let gone = "{ float h() { return 4; } } o = h();";
+    assert_eq!(why(&format!("shader s(output color o = 0) {{ {gone} }}")).2, "h");
+}
+
+#[test]
+fn an_index_past_the_end_takes_the_nearest() {
+    let body = "float a[3] = {5, 6, 7}; int i = P[0]; o = a[i];";
+    for (i, want) in [(-4.0, 5.0), (0.0, 5.0), (1.0, 6.0), (2.0, 7.0), (3.0, 7.0), (90.0, 7.0)] {
+        close(at_p(body, [i, 0.0, 0.0]), [want; 3], &format!("item {i}"));
+    }
+}
+
+#[test]
+fn what_is_wanted_reaches_into_a_sum() {
+    let p = [0.4, 0.7, 1.9];
+    let three = at_p("vector v = noise(P); o = v;", p);
+    let sum = at_p("vector v = 2 * noise(P) - 1; o = v;", p);
+    close(sum, three.map(|x| 2.0 * x - 1.0), "each of three");
+    let one = at_p("float v = 2 * noise(P) - 1; o = v;", p);
+    close(one, [2.0 * three[0] - 1.0; 3], "one");
+}
+
+#[test]
+fn every_parameter_is_known_to_the_ones_behind_it() {
+    let s = "struct Pair { float a; float b; };
+        shader s(string mode = \"x\", float list[2] = {3, 4}, Pair two = {5, 6},
+            float a = (mode == \"x\") + list[1] + two.b, output float o = 0) { o = a; }";
+    let s = Script::read(s).unwrap();
+    assert_eq!((s.inputs.len(), s.inputs[0].default), (1, Some([11.0; 3])));
+}
+
+#[test]
+fn a_macro_is_read_as_it_is_where_it_stands() {
+    let s = "#define A 1
+        shader s(output color o = 0) {
+            float a = A, b = 5;
+            #define b 9
+            #undef A
+            float A = 2;
+            #define A 7 /* over
+                two lines */ + 1
+            o = color(a, b, A);
+        }";
+    let f = Script::read(s).unwrap().flat(&|_| Given::Default).unwrap();
+    close(draw(&f, &at([0.0; 3]))[0], [1.0, 9.0, 8.0], "each as it was");
+    let many: String = (0..3000).map(|i| format!("#define m{i} {i}\no += m{i};\n")).collect();
+    let started = std::time::Instant::now();
+    Script::read(&format!("shader s(output color o = 0) {{\n{many}}}")).unwrap();
+    assert!(started.elapsed().as_secs() < 5, "took {:?}", started.elapsed());
+}
+
+#[test]
+fn a_loop_without_a_test_ends_where_the_script_ends_it() {
+    let far = "int i = 0; for (;;) { i++; if (i >= 600) break; } o = i;";
+    close(at_p(far, [0.0; 3]), [600.0; 3], "past 512");
+    let place = "int i = 0; for (;;) { if (i >= 4) break; if (P[0] < i) break; i++; } o = i;";
+    close(at_p(place, [1.5, 0.0, 0.0]), [2.0; 3], "by the place");
+    let never = "shader s(output float o = 0) { for (;;) { o += 1; if (P[0] > o) break; } }";
+    assert_eq!(why(never).1, "endless");
 }

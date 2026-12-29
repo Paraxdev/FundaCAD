@@ -97,6 +97,24 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// The most bytes of a script that are read, more than any pattern takes.
+pub const MAX_SOURCE: usize = 256 << 10;
+
+/// What reading and working out take at the deepest a script may nest, in a debug build too.
+const STACK: usize = 64 << 20;
+
+/// Runs `f` with room for the deepest script, as a caller's own thread may have next to none left.
+fn with_room<R: Send>(line: u32, f: impl FnOnce() -> Result<R> + Send) -> Result<R> {
+    std::thread::scope(|s| {
+        let long = Error { line, why: Why::Long };
+        let worker = std::thread::Builder::new().name("osl".into()).stack_size(STACK).spawn_scoped(s, f);
+        worker.ok().and_then(|w| w.join().ok()).unwrap_or(Err(long))
+    })
+}
+
+/// A short pattern to start from.
+pub const STARTER: &str = include_str!("starter.osl");
+
 /// What an input takes or an output gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -154,15 +172,36 @@ pub struct Script {
 impl Script {
     /// Reads `source` and works it out once with its defaults, so what it cannot draw is known at once.
     pub fn read(source: &str) -> Result<Script> {
-        let file = parse::file(lex::tokens(source)?)?;
-        let (inputs, outputs) = run::sockets(&file)?;
-        let s = Script { name: file.shader.name.clone(), file, inputs, outputs };
-        s.flat(&|_| Given::Default)?;
-        Ok(s)
+        with_room(1, || {
+            let file = parse::file(lex::tokens(source)?)?;
+            let (inputs, outputs) = run::sockets(&file)?;
+            run::flat(&file, &vec![Given::Default; inputs.len()])?;
+            Ok(Script { name: file.shader.name.clone(), file, inputs, outputs })
+        })
+    }
+
+    /// A name for each input that none of `taken` has, nor any that ends in one of `also` behind another's name:
+    /// where a host keeps its own settings beside them.
+    pub fn keys(&self, taken: &[&str], also: &[&str]) -> Vec<String> {
+        let mut held: Vec<String> = taken.iter().map(|t| t.to_string()).collect();
+        let mut keys = vec![];
+        for i in &self.inputs {
+            let mut name = i.name.clone();
+            let all = |name: &str| -> Vec<String> {
+                std::iter::once(name.to_string()).chain(also.iter().map(|a| format!("{name}{a}"))).collect()
+            };
+            while all(&name).iter().any(|n| held.contains(n)) {
+                name.push('_');
+            }
+            held.extend(all(&name));
+            keys.push(name);
+        }
+        keys
     }
 
     /// The steps with each input as `given` tells.
     pub fn flat(&self, given: &dyn Fn(&str) -> Given) -> Result<Flat> {
-        run::flat(&self.file, given)
+        let given: Vec<Given> = self.inputs.iter().map(|i| given(&i.name)).collect();
+        with_room(self.file.shader.line, || run::flat(&self.file, &given))
     }
 }

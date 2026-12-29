@@ -6,8 +6,13 @@ use crate::ast::*;
 use crate::lex::{Token, T};
 use crate::{Error, Result, Why};
 
-/// How deep an expression or a statement may nest, so no file can run the stack out.
-const DEEP: usize = 120;
+/// How deep an expression or a statement may nest, so no file can run the stack out that [`crate::Script::read`] gives.
+/// Each pair of brackets takes three.
+const DEEP: usize = 400;
+/// The most levels of a tree, which a long sum fills without a bracket.
+const HIGH: u32 = 250;
+/// The longest text strings side by side come to.
+pub const MAX_TEXT: usize = 4096;
 
 struct Parser {
     tokens: Vec<Token>,
@@ -76,7 +81,7 @@ pub fn whole_number(tokens: Vec<Token>) -> Result<i64> {
 fn value(e: &Expr) -> Option<i64> {
     Some(match &e.e {
         E::Int(i) => i64::from(*i),
-        E::Neg(a) => -value(a)?,
+        E::Neg(a) => value(a)?.wrapping_neg(),
         E::Not(a) => i64::from(value(a)? == 0),
         E::Pick(c, a, b) => value(if value(c)? != 0 { a } else { b })?,
         E::Two(op, a, b) => {
@@ -177,6 +182,14 @@ impl Parser {
         r
     }
 
+    fn tree(&self, line: u32, e: E) -> Result<Expr> {
+        let e = Expr::new(line, e);
+        if e.high > HIGH {
+            return Err(Error { line, why: Why::Long });
+        }
+        Ok(e)
+    }
+
     fn ty_at(&self, n: usize) -> Option<Ty> {
         let T::Name(name) = self.ahead(n) else { return None };
         builtin(name).or_else(|| self.structs.iter().position(|s| s.name == *name).map(Ty::Struct))
@@ -199,7 +212,7 @@ impl Parser {
                     let (params, body) = (self.params()?, self.body()?);
                     let gives = Shape { ty: Ty::Void, len: None, array: false };
                     // Of several shaders in one file the first is the one to draw.
-                    shader.get_or_insert(Arc::new(Function { line, name, gives, params, body, inside: false }));
+                    shader.get_or_insert(Arc::new(Function { line, name, gives, params, body }));
                 }
                 _ => {
                     let line = self.line();
@@ -210,7 +223,8 @@ impl Parser {
                     let Some(ty) = self.ty_at(0) else {
                         return self.fail(Why::Expected("a shader or a function".into(), self.peek().shown()));
                     };
-                    self.function(line, ty, false)?;
+                    let f = self.function(line, ty)?;
+                    self.functions.push(f);
                 }
             }
         }
@@ -220,13 +234,12 @@ impl Parser {
         }
     }
 
-    fn function(&mut self, line: u32, ty: Ty, inside: bool) -> Result<()> {
+    fn function(&mut self, line: u32, ty: Ty) -> Result<Arc<Function>> {
         self.at += 1;
         let name = self.name()?.to_string();
         let gives = Shape { ty, len: None, array: false };
         let (params, body) = (self.params()?, self.body()?);
-        self.functions.push(Arc::new(Function { line, name, gives, params, body, inside }));
-        Ok(())
+        Ok(Arc::new(Function { line, name, gives, params, body }))
     }
 
     fn strukt(&mut self) -> Result<()> {
@@ -354,7 +367,7 @@ impl Parser {
                 }
             }
             p.need("}")?;
-            Ok(Expr { line, e: E::List(list) })
+            p.tree(line, E::List(list))
         })
     }
 
@@ -430,8 +443,7 @@ impl Parser {
         }
         let out = match self.ty_at(0) {
             Some(ty) if matches!(self.ahead(1), T::Name(_)) && *self.ahead(2) == T::Mark("(") => {
-                self.function(line, ty, true)?;
-                return s(S::Block(vec![]));
+                return s(S::Function(self.function(line, ty)?));
             }
             Some(ty) if matches!(self.ahead(1), T::Name(_)) => {
                 self.at += 1;
@@ -449,7 +461,7 @@ impl Parser {
             let line = self.line();
             self.at += 1;
             let b = self.assign()?;
-            e = Expr { line, e: E::Both(Box::new(e), Box::new(b)) };
+            e = self.tree(line, E::Both(Box::new(e), Box::new(b)))?;
         }
         Ok(e)
     }
@@ -462,7 +474,7 @@ impl Parser {
             let Some((_, op)) = ASSIGNS.iter().find(|a| a.0 == m) else { return Ok(to) };
             p.at += 1;
             let v = p.initial()?;
-            Ok(Expr { line, e: E::Assign(Box::new(to), *op, Box::new(v), false) })
+            p.tree(line, E::Assign(Box::new(to), *op, Box::new(v), false))
         })
     }
 
@@ -476,14 +488,13 @@ impl Parser {
             let a = p.assign()?;
             p.need(":")?;
             let b = p.assign()?;
-            Ok(Expr { line, e: E::Pick(Box::new(c), Box::new(a), Box::new(b)) })
+            p.tree(line, E::Pick(Box::new(c), Box::new(a), Box::new(b)))
         })
     }
 
     fn two(&mut self, level: usize) -> Result<Expr> {
         let Some(ops) = OPS.get(level) else { return self.unary() };
         let mut a = self.two(level + 1)?;
-        let mut long = 0;
         loop {
             let m = match self.peek() {
                 T::Mark(m) => *m,
@@ -495,42 +506,43 @@ impl Parser {
             let line = self.line();
             self.at += 1;
             let b = self.two(level + 1)?;
-            a = Expr { line, e: E::Two(*op, Box::new(a), Box::new(b)) };
-            long += 1;
-            if long > DEEP {
-                return self.fail(Why::Long);
-            }
+            a = self.tree(line, E::Two(*op, Box::new(a), Box::new(b)))?;
         }
     }
 
     fn unary(&mut self) -> Result<Expr> {
         self.deeper(|p| {
             let line = p.line();
-            let e = |e| Ok(Expr { line, e });
-            let one = Box::new(Expr { line, e: E::Int(1) });
+            let one = Box::new(Expr::new(line, E::Int(1)));
             if p.eat("-") {
-                return e(E::Neg(Box::new(p.unary()?)));
+                let e = E::Neg(Box::new(p.unary()?));
+                return p.tree(line, e);
             }
             if p.eat("+") {
                 return p.unary();
             }
             if p.eat("!") || p.eat_word("not") {
-                return e(E::Not(Box::new(p.unary()?)));
+                let e = E::Not(Box::new(p.unary()?));
+                return p.tree(line, e);
             }
             if p.eat("~") {
-                return e(E::BitNot(Box::new(p.unary()?)));
+                let e = E::BitNot(Box::new(p.unary()?));
+                return p.tree(line, e);
             }
             if p.eat("++") {
-                return e(E::Assign(Box::new(p.unary()?), Some(Op::Add), one, false));
+                let e = E::Assign(Box::new(p.unary()?), Some(Op::Add), one, false);
+                return p.tree(line, e);
             }
             if p.eat("--") {
-                return e(E::Assign(Box::new(p.unary()?), Some(Op::Sub), one, false));
+                let e = E::Assign(Box::new(p.unary()?), Some(Op::Sub), one, false);
+                return p.tree(line, e);
             }
             if p.is("(") && *p.ahead(2) == T::Mark(")") {
                 if let Some(ty) = p.ty_at(1) {
                     p.at += 3;
                     let v = p.unary()?;
-                    return e(E::Make(ty, vec![v]));
+                    let e = E::Make(ty, vec![v]);
+                    return p.tree(line, e);
                 }
             }
             p.postfix()
@@ -539,10 +551,9 @@ impl Parser {
 
     fn postfix(&mut self) -> Result<Expr> {
         let mut a = self.primary()?;
-        let mut long = 0;
         loop {
             let line = self.line();
-            let one = Box::new(Expr { line, e: E::Int(1) });
+            let one = Box::new(Expr::new(line, E::Int(1)));
             // `[[` opens metadata, no index starts with a bracket.
             let e = if self.is("[") && *self.ahead(1) != T::Mark("[") {
                 self.at += 1;
@@ -558,11 +569,7 @@ impl Parser {
             } else {
                 return Ok(a);
             };
-            a = Expr { line, e };
-            long += 1;
-            if long > DEEP {
-                return self.fail(Why::Long);
-            }
+            a = self.tree(line, e)?;
         }
     }
 
@@ -585,13 +592,19 @@ impl Parser {
             T::Int(i) => E::Int(i),
             T::Float(f) => E::Float(f),
             T::Str(s) => {
-                let mut s = s;
+                if !matches!(self.peek(), T::Str(_)) {
+                    return self.tree(line, E::Str(s));
+                }
                 // Strings side by side are one.
+                let mut s = s.to_string();
                 while let T::Str(more) = self.peek().clone() {
                     self.at += 1;
-                    s = format!("{s}{more}").into();
+                    s += &more;
+                    if s.len() > MAX_TEXT {
+                        return self.fail(Why::Long);
+                    }
                 }
-                E::Str(s)
+                E::Str(s.into())
             }
             T::Mark("(") => {
                 let e = self.expr()?;
@@ -612,6 +625,6 @@ impl Parser {
                 return self.unexpected();
             }
         };
-        Ok(Expr { line, e })
+        self.tree(line, e)
     }
 }
