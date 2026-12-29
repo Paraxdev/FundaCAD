@@ -1,7 +1,7 @@
 use gpui::App;
 use serde_json::{Map, Value};
 
-use crate::i18n::t;
+use crate::i18n::{t, tr};
 use crate::plugins::Found;
 
 /// A build problem of one feature, for History to mark its step.
@@ -28,7 +28,8 @@ pub fn of_result(result: &Map<String, Value>) -> Vec<FeatureIssue> {
     };
     let errors =
         list("featureErrors").filter_map(|e| issue(e, e.get("code").and_then(Value::as_str) == Some("mesh-pass")));
-    let skipped = list("skippedFeatures").filter_map(|e| issue(e, true));
+    let skipped = list("skippedFeatures")
+        .filter_map(|e| Some(FeatureIssue { message: t("feature.note.unknownType"), ..issue(e, true)? }));
     let mut out: Vec<FeatureIssue> = errors.chain(skipped).collect();
     out.extend(advisories(result, &out));
     out
@@ -55,6 +56,7 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
             "wallLeavesLineOut" => t("tool.rib.leavesLineOut"),
             "wallLineInside" => t("tool.rib.lineInside"),
             "wallStopsShort" => t("tool.rib.stopsShort"),
+            "blendOverrun" => blend_overrun(reason),
             _ => reason.to_owned(),
         };
         let issue = FeatureIssue { feature_id: id.to_owned(), message, warning: true, note: true };
@@ -70,6 +72,13 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
     out.into_iter().map(|(i, _)| i).collect()
 }
 
+/// The engine names the blend and the size that fits only in its reason.
+fn blend_overrun(reason: &str) -> String {
+    let kind = if reason.contains("mm the chamfer runs past") { "chamfer" } else { "fillet" };
+    let (fits, size, size2) = crate::edgedrag::fits_args(reason);
+    tr!("feature.note.blendOverrun", kind = kind, fits = fits, size = size, size2 = size2)
+}
+
 /// A step the engine skipped says which plugin it needs, when one found here owns its type and does not run.
 pub fn name_missing(issues: &mut [FeatureIssue], type_of: impl Fn(&str) -> Option<String>, found: &[Found], cx: &App) {
     for i in issues.iter_mut().filter(|i| i.warning && !i.note) {
@@ -77,7 +86,7 @@ pub fn name_missing(issues: &mut [FeatureIssue], type_of: impl Fn(&str) -> Optio
         let owner = found.iter().find(|f| f.manifest.feature_types.contains(&ty));
         if let Some(f) = owner.filter(|f| !crate::plugins::ready(cx, &f.manifest.id)) {
             let plugin = f.manifest.name_in(&crate::i18n::language()).to_owned();
-            i.message = crate::i18n::tr!("feature.note.needsPlugin", plugin = plugin);
+            i.message = tr!("feature.note.needsPlugin", plugin = plugin);
         }
     }
 }
