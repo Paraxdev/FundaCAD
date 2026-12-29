@@ -28,7 +28,7 @@ use crate::viewport::{View, Viewport};
 use config::{Action, Axis, Binding, Config, Mode, Press};
 
 pub const ID: &str = "FundaCAD.SpaceMouse";
-const SETTINGS_KEY: &str = "spacemouse";
+pub const SETTINGS_KEY: &str = "spacemouse";
 
 pub const NATIVE: Native = Native {
     manifest: include_str!("../../../../../plugins/FundaCAD.SpaceMouse/manifest.json"),

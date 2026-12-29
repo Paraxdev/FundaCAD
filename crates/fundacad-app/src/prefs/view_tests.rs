@@ -522,3 +522,42 @@ fn a_check_running_across_a_channel_change_asks_the_new_channel() {
     std::env::remove_var(update::FEED_ENV);
     let _ = std::fs::remove_file(feed);
 }
+
+#[test]
+fn a_reset_asks_first_then_applies_the_defaults_and_says_where_the_old_settings_are() {
+    use crate::settings::{read, use_dir, write};
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-prefs-reset", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    use_dir(&dir);
+    write("recentFiles", &["D:/slanted part.funda"]);
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    cx.update(|window, cx| {
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        super::super::set_theme(cx, |s| (s.large_targets, s.contrast) = (true, crate::theme::Contrast::Maximum));
+        super::super::set_size(150, window, cx);
+        open_at(Page::Appearance, window, cx);
+    });
+    let ask = |cx: &mut VisualTestContext, keys: &[&str]| {
+        cx.update(|window, cx| view(cx).expect("open").update(cx, |p, cx| p.ask_reset(window, cx)));
+        cx.run_until_parked();
+        cx.update(|window, cx| keys.iter().for_each(|k| drop(crate::overlay::press(window, cx, k))));
+        cx.run_until_parked();
+    };
+    ask(cx, &["enter"]);
+    assert_eq!(super::super::size(), 150, "Enter on a destructive question is Cancel");
+
+    ask(cx, &["left", "enter"]);
+    assert_eq!(super::super::size(), 100);
+    cx.update(|_, cx| {
+        let s = crate::theme::state(cx).settings();
+        assert_eq!((s.large_targets, s.contrast), (false, crate::theme::Contrast::Standard));
+    });
+    assert_eq!(read::<Vec<String>>("recentFiles"), Some(vec!["D:/slanted part.funda".into()]));
+    let backups = dir.join("settings-backups");
+    let kept = std::fs::read_dir(&backups).expect("a backup").flatten().next().expect("one").path();
+    assert!(std::fs::read_to_string(&kept).expect("readable").contains("\"interfaceSize\": 150"));
+    let said = cx.update(|_, cx| crate::overlay::toasts(cx));
+    assert!(said.iter().any(|m| m.contains(&kept.display().to_string())), "{said:?}");
+}

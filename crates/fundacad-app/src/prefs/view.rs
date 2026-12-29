@@ -269,6 +269,25 @@ impl PrefsWindow {
         .detach();
     }
 
+    fn ask_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let choices = vec![
+            Choice::danger(t("prefs.resetAll.confirm"))
+                .icon("history")
+                .hint(tr!("prefs.resetAll.body", n = crate::settings::KEEP as i64)),
+            Choice::plain(t("common.cancel")),
+        ];
+        let answer = overlay::confirm(window, cx, t("prefs.resetAll.ask"), choices);
+        cx.spawn_in(window, async move |_, cx| {
+            if answer.recv().await.ok().flatten() == Some(0) {
+                let _ = cx.update(|window, cx| {
+                    let done = super::reset_all(window, cx);
+                    overlay::toast(cx, super::reset_toast(done));
+                });
+            }
+        })
+        .detach();
+    }
+
     fn appearance(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let lang = i18n::setting();
         let mut langs = vec![(i18n::SYSTEM.to_string(), t("prefs.theme.system"))];
@@ -372,6 +391,13 @@ impl PrefsWindow {
         if crate::ui::for_fingers(cx) {
             cards.insert(0, wide(rotation_card()));
         }
+        let reset = button("prefs-reset-all", t("prefs.resetAll.action"))
+            .icon("history")
+            .variant(Variant::Danger)
+            .on_click(cx.listener(|this, _, w, cx| this.ask_reset(w, cx)));
+        cards.push(wide(
+            PrefsCard::new("pc-reset-all", t("prefs.resetAll.title")).control(reset).hint(t("prefs.resetAll.hint")),
+        ));
         cards
     }
 

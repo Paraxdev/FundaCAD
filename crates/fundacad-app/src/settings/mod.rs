@@ -1,9 +1,12 @@
 //! The app's own settings, one JSON object in `settings.json` under FundaCAD 2's config folder. Each owner reads and
 //! writes its key, so a key this build does not know is kept as it was.
 
+mod reset;
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
+
+pub use reset::{reset_in, KEEP};
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -167,11 +170,29 @@ fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
     STORE.with_borrow_mut(f)
 }
 
+/// Lets this test's thread keep its settings in `dir`.
+#[cfg(test)]
+pub fn use_dir(dir: &Path) {
+    with_store(|s| *s = Store::load(Some(dir)));
+}
+
 pub fn init(_cx: &mut App) {
     let dir = config_dir();
     let loaded =
         if crate::safe_mode::active().is_some() { Store::safe(dir.as_deref()) } else { Store::load(dir.as_deref()) };
     with_store(|s| *s = loaded);
+}
+
+/// Sets the file back to its defaults and reads it again, and returns where the old one was copied to.
+pub fn reset() -> Result<PathBuf, String> {
+    let dir = with_store(|s| s.path.as_deref().and_then(Path::parent).map(Path::to_path_buf))
+        .or_else(config_dir)
+        .ok_or_else(|| "there is no settings folder".to_string())?;
+    let backup = reset_in(&dir)?;
+    if crate::safe_mode::active().is_none() {
+        with_store(|s| *s = Store::load(Some(&dir)));
+    }
+    Ok(backup)
 }
 
 pub fn get<T: DeserializeOwned>(_cx: &App, key: &str) -> Option<T> {

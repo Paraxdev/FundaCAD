@@ -393,6 +393,12 @@ impl Viewport {
         cx.notify();
     }
 
+    /// Takes the display settings as they are stored now, in the workspace that is open.
+    pub fn reload_display(&mut self, cx: &mut Context<Self>) {
+        let workspace = self.win.display.workspace;
+        self.set_display(Display { workspace, ..Display::load() }, cx);
+    }
+
     pub fn filter(&self) -> Filter {
         self.picking.filter
     }
