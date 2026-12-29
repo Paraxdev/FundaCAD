@@ -6,12 +6,21 @@ use crate::schema::{Freeform, Real};
 
 pub const MAX_FACES: usize = 4000;
 
+/// Whether one body may have these faces. Sides count too, a face of many becomes many.
+pub fn within_limit(faces: &[Vec<u32>]) -> bool {
+    faces.len() <= MAX_FACES && faces.iter().map(Vec::len).sum::<usize>() <= 4 * MAX_FACES
+}
+
 /// How far the built faces may lie off the smooth surface, in millimeters.
 pub const TOLERANCE: f64 = 0.01;
 
 impl Freeform {
     pub fn center(&self) -> P3 {
         self.origin.as_ref().map_or([0.0; 3], |o| [o[0].get(), o[1].get(), o[2].get()])
+    }
+
+    pub fn set_center(&mut self, p: P3) {
+        self.origin = Some(p.map(stored));
     }
 
     /// The cage measured from `center`.

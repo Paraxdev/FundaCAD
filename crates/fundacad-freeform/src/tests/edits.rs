@@ -115,24 +115,24 @@ fn an_inset_face_keeps_the_cage() {
 #[test]
 fn deleting_opens_merges_or_smooths_over() {
     let mut cage = cube();
-    cage.delete_faces(&[1], &PLAIN).unwrap();
+    cage.delete(&[], &[], &[1], &PLAIN).unwrap();
     assert_eq!(cage.open_edges().len(), 4);
     let rim = cage.open_edges()[0];
-    cage.fill_hole(rim).unwrap();
+    cage.fill_hole(rim, &PLAIN).unwrap();
     assert!(cage.is_closed());
     assert!((cage.volume() - 1000.0).abs() < 1e-9);
 
     let mut cut = cube();
     let lines = cut.insert_loop([0, 1], 0.5, &PLAIN).unwrap();
-    cut.delete_edges(&lines, &PLAIN).unwrap();
+    cut.delete(&[], &lines, &[], &PLAIN).unwrap();
     assert_eq!((cut.points.len(), cut.faces.len()), (8, 6));
 
     let mut less = cube();
-    less.delete_points(&[7], &PLAIN).unwrap();
+    less.delete(&[7], &[], &[], &PLAIN).unwrap();
     assert_eq!((less.points.len(), less.faces.len()), (7, 4));
 
     let all: Vec<usize> = (0..6).collect();
-    assert_eq!(cube().delete_faces(&all, &PLAIN), Err(Refusal::NothingLeft));
+    assert_eq!(cube().delete(&[], &[], &all, &PLAIN), Err(Refusal::NothingLeft));
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn a_bridge_makes_a_hole_through_the_body() {
     let (top, bottom) = (middle(1.0), middle(-1.0));
     let (v, e, f) = (cage.points.len(), cage.edges().len(), cage.faces.len());
     assert_eq!(v + f, e + 2);
-    cage.bridge(top, bottom).unwrap();
+    cage.bridge(top, bottom, &PLAIN).unwrap();
     assert!(cage.is_closed());
     assert!(cage.volume() > 0.0);
     assert_eq!(cage.points.len() + cage.faces.len(), cage.edges().len());
@@ -169,7 +169,7 @@ fn seams_open_and_close() {
         let f = [twin(&cage, a).unwrap_or(a), twin(&cage, b).unwrap_or(b)];
         (f != [a, b]).then_some(([a, b], f))
     }) {
-        cage.weld_edges(e, f).unwrap();
+        cage.weld_edges(e, f, &PLAIN).unwrap();
     }
     assert!(cage.is_closed());
     assert_eq!(cage.points.len(), 24);
@@ -183,6 +183,96 @@ fn welding_two_points_takes_their_edge_away() {
     cage.weld(&[a, b], &PLAIN).unwrap();
     assert_eq!(cage.points.len(), n - 1);
     assert!(cage.is_closed());
+}
+
+fn spot_at(cage: &Cage, p: P3) -> u32 {
+    let far = |v: &u32| distance(cage.points[*v as usize], p);
+    (0..cage.points.len() as u32).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap()
+}
+
+#[test]
+fn a_weld_stays_within_its_quarter() {
+    let mut cage = cuboid([40.0; 3], [4; 3]);
+    let mirror = Mirror::new(&cage, &[0, 1]).unwrap();
+    let (a, b) = (spot_at(&cage, [12.0, 12.0, 30.0]), spot_at(&cage, [12.0, 30.0, 30.0]));
+    let n = cage.points.len();
+    cage.weld(&[a, b], &mirror).unwrap();
+    assert_eq!(cage.points.len(), n - 4);
+    assert!(Mirror::new(&cage, &[0, 1]).is_some());
+
+    let mut cage = cuboid([40.0; 3], [4; 3]);
+    let mirror = Mirror::new(&cage, &[0]).unwrap();
+    let (on, off) = (spot_at(&cage, [0.0, 12.0, 30.0]), spot_at(&cage, [12.0, 12.0, 30.0]));
+    cage.weld(&[on, off], &mirror).unwrap();
+    assert_eq!(cage.points.len(), n - 2, "the point on the plane takes both sides in");
+    assert!(Mirror::new(&cage, &[0]).is_some());
+}
+
+#[test]
+fn holes_and_seams_close_on_both_sides() {
+    let whole = cuboid([40.0; 3], [2; 3]);
+    let mirror = Mirror::new(&whole, &[0]).unwrap();
+    let side =
+        |cage: &Cage| cage.faces.iter().position(|f| f.iter().all(|&v| cage.points[v as usize][0] > 10.0)).unwrap();
+    let mut cage = whole.clone();
+    cage.delete(&[], &[], &[side(&whole)], &mirror).unwrap();
+    assert_eq!(cage.open_edges().len(), 8);
+    let mirror = Mirror::new(&cage, &[0]).unwrap();
+    let rim = cage.open_edges()[0];
+    assert_eq!(cage.fill_hole(rim, &mirror).unwrap().len(), 2);
+    assert!(cage.is_closed() && Mirror::new(&cage, &[0]).is_some());
+
+    // One hole across the plane, its rim has six edges with the plane through the middle of two.
+    let mut cage = cuboid([60.0, 40.0, 20.0], [3, 2, 1]);
+    let mirror = Mirror::new(&cage, &[0]).unwrap();
+    let top =
+        |c: &Cage, f: &Vec<u32>| f.iter().all(|&v| c.points[v as usize][2] > 0.0 && c.points[v as usize][1] >= -1e-9);
+    let gone: Vec<usize> = (0..cage.faces.len()).filter(|&f| top(&cage, &cage.faces[f])).collect();
+    assert_eq!(gone.len(), 3);
+    cage.delete(&[], &[], &gone, &mirror).unwrap();
+    let mirror = Mirror::new(&cage, &[0]).unwrap();
+    let rim = cage.open_edges()[0];
+    cage.fill_hole(rim, &mirror).unwrap();
+    assert!(cage.is_closed() && Mirror::new(&cage, &[0]).is_some());
+}
+
+#[test]
+fn a_bridge_is_built_on_both_sides() {
+    let mut cage = cuboid([50.0, 30.0, 10.0], [5, 3, 1]);
+    let mirror = Mirror::new(&cage, &[0]).unwrap();
+    let at = |cage: &Cage, up: f64| {
+        let middle = |f: &Vec<u32>| centroid(f.iter().map(|&v| cage.points[v as usize]));
+        cage.faces.iter().position(|f| middle(f)[0] > 5.0 && middle(f)[1].abs() < 1e-6 && middle(f)[2] * up > 4.0)
+    };
+    let (top, bottom) = (at(&cage, 1.0).unwrap(), at(&cage, -1.0).unwrap());
+    cage.bridge(top, bottom, &mirror).unwrap();
+    assert!(cage.is_closed() && Mirror::new(&cage, &[0]).is_some());
+    // Two tunnels.
+    assert_eq!(cage.points.len() + cage.faces.len() + 2, cage.edges().len());
+}
+
+#[test]
+fn an_open_rim_can_be_deleted() {
+    let sheet = plane([30.0, 30.0], [3, 3]);
+    let edge = sheet.open_edges()[0];
+    let mut cage = sheet.clone();
+    cage.delete(&[], &[edge], &[], &PLAIN).unwrap();
+    assert_eq!(cage.faces.len(), 8);
+    let corner = spot_at(&sheet, [15.0, 15.0, 0.0]);
+    let mut cage = sheet.clone();
+    cage.delete(&[corner], &[], &[], &PLAIN).unwrap();
+    assert_eq!((cage.faces.len(), cage.points.len()), (8, 15));
+    let mut one = plane([10.0, 10.0], [1, 1]);
+    assert_eq!(one.delete(&[0], &[], &[], &PLAIN), Err(Refusal::NothingLeft));
+    // Picks of every kind go together.
+    let mut mixed = cuboid([30.0; 3], [3; 3]);
+    let (face, n) = (mixed.faces[0].clone(), mixed.faces.len());
+    let far = mixed.edges().into_iter().find(|e| {
+        mixed.faces.iter().filter(|f| f.iter().any(|v| e.contains(v))).all(|f| f.iter().all(|v| !face.contains(v)))
+    });
+    mixed.delete(&[], &[far.unwrap()], &[0], &PLAIN).unwrap();
+    assert_eq!(mixed.faces.len(), n - 2);
+    assert_eq!(mixed.open_edges().len(), 4);
 }
 
 #[test]

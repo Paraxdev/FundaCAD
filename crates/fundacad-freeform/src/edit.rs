@@ -150,6 +150,8 @@ impl Cage {
         }
         let (mut next, new) = self.with_cuts(&cuts)?;
         let mut wanted = next.1;
+        // The first round puts a point in the middle of each face right after the old points.
+        let middles = if faces.is_empty() { Vec::new() } else { Smooth::new(self, 1)?.shape(&self.points).spots };
         for &f in &faces {
             let middle = next.0.points.len() as u32;
             next.0.points.push(self.face_center(f));
@@ -160,23 +162,19 @@ impl Cage {
                 (0..n / 2).map(|i| (0..3).map(|j| ring[(first + 2 * i + n - 1 + j) % n]).chain([middle]).collect());
             next.0.faces[f] = quads.next().unwrap_or_default();
             next.0.faces.extend(quads);
-            wanted.push((middle, self.middle_spot(f)?));
+            wanted.push((middle, middles[self.points.len() + f]));
         }
         next.0.pass_through(&wanted)?;
         self.accept(next.0)?;
         Ok(new)
     }
 
-    fn middle_spot(&self, face: usize) -> Done<P3> {
-        let smooth = Smooth::new(self, 1)?;
-        // The first round puts a point in the middle of each face right after the old points.
-        Ok(smooth.shape(&self.points).spots[self.points.len() + face])
-    }
-
     /// The cage with points on the cut edges, where the surface has to pass, and the new points.
     #[allow(clippy::type_complexity)]
     fn with_cuts(&self, cuts: &HashMap<[u32; 2], f64>) -> Done<((Cage, Vec<(u32, P3)>), Vec<u32>)> {
-        let smooth = Smooth::new(self, 4)?;
+        // A place halfway or a quarter along is met by one or two rounds already.
+        let met = |r: &usize| cuts.values().all(|t| (t * (1 << r) as f64).fract() == 0.0);
+        let smooth = Smooth::new(self, (1..4).find(met).unwrap_or(4))?;
         let shape = smooth.shape(&self.points);
         let mut wanted: Vec<(u32, P3)> = (0..self.points.len()).map(|i| (i as u32, shape.spots[i])).collect();
         let mut next = self.clone();
@@ -325,34 +323,53 @@ impl Cage {
         Ok(mirror.faces(self, faces))
     }
 
-    /// Takes faces away and leaves the body open there.
-    pub fn delete_faces(&mut self, faces: &[usize], mirror: &Mirror) -> Done<()> {
-        let gone: HashSet<usize> = self.known(faces, mirror)?.into_iter().collect();
+    /// Takes parts away. Faces leave the body open there, the faces beside an inner edge or round a point become one.
+    /// On an open rim there is nothing to join, so the face at it goes.
+    pub fn delete(&mut self, points: &[u32], edges: &[[u32; 2]], faces: &[usize], mirror: &Mirror) -> Done<()> {
+        if faces.iter().any(|&f| f >= self.faces.len()) {
+            return Err(Refusal::Unfit);
+        }
+        let mut gone: HashSet<usize> = mirror.faces(self, faces).into_iter().collect();
+        let points: HashSet<u32> = mirror.points(points).into_iter().collect();
+        let directed = self.directed();
+        let beside = |[a, b]: [u32; 2]| [directed.get(&(a, b)), directed.get(&(b, a))];
+        let mut inner = Vec::new();
+        let mut spare = points.clone();
+        for e in mirror.edges(edges) {
+            match beside(e) {
+                [Some(_), Some(_)] => {
+                    inner.push(e);
+                    spare.extend(e);
+                }
+                sides => gone.extend(sides.into_iter().flatten()),
+            }
+        }
+        let mut rim = points.clone();
+        for e in self.edges().into_iter().filter(|e| e.iter().any(|v| points.contains(v))) {
+            if beside(e).iter().all(Option::is_some) {
+                inner.push(e);
+                rim.retain(|v| !e.contains(v));
+            }
+        }
+        gone.extend((0..self.faces.len()).filter(|f| self.faces[*f].iter().any(|v| rim.contains(v))));
+        inner.retain(|e| beside(*e).into_iter().flatten().all(|f| !gone.contains(f)));
+        if gone.is_empty() && inner.is_empty() {
+            return Err(Refusal::Unfit);
+        }
         let mut next = self.clone();
         let mut i = 0;
         next.faces.retain(|_| {
             i += 1;
             !gone.contains(&(i - 1))
         });
+        if !inner.is_empty() {
+            next = next.dissolved(&inner, &spare)?;
+        }
         self.accept(next).map(drop)
     }
 
-    /// Takes edges away and makes one face of those they parted.
-    pub fn delete_edges(&mut self, edges: &[[u32; 2]], mirror: &Mirror) -> Done<()> {
-        let edges = mirror.edges(edges);
-        let ends = edges.iter().flatten().copied().collect();
-        self.dissolve(&edges, &ends)
-    }
-
-    /// Takes points away with the edges that meet there.
-    pub fn delete_points(&mut self, points: &[u32], mirror: &Mirror) -> Done<()> {
-        let gone: HashSet<u32> = mirror.points(points).into_iter().collect();
-        let edges: Vec<[u32; 2]> = self.edges().into_iter().filter(|e| e.iter().any(|v| gone.contains(v))).collect();
-        self.dissolve(&edges, &gone)
-    }
-
     /// `spare` are the points that go when only two of their edges are left, a mere kink in one line.
-    fn dissolve(&mut self, edges: &[[u32; 2]], spare: &HashSet<u32>) -> Done<()> {
+    fn dissolved(&self, edges: &[[u32; 2]], spare: &HashSet<u32>) -> Done<Cage> {
         let directed = self.directed();
         let mut group: Vec<usize> = (0..self.faces.len()).collect();
         fn root(group: &mut [usize], mut i: usize) -> usize {
@@ -362,16 +379,11 @@ impl Cage {
             }
             i
         }
-        let mut merged = false;
         for &[a, b] in edges {
             if let (Some(&f), Some(&g)) = (directed.get(&(a, b)), directed.get(&(b, a))) {
                 let (f, g) = (root(&mut group, f), root(&mut group, g));
                 group[f.max(g)] = f.min(g);
-                merged = true;
             }
-        }
-        if !merged {
-            return Err(Refusal::Unfit);
         }
         let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
         for f in 0..self.faces.len() {
@@ -416,31 +428,46 @@ impl Cage {
                 }
             }
         }
-        self.accept(next).map(drop)
+        Ok(next)
     }
 
-    /// Closes the opening an open edge belongs to.
-    pub fn fill_hole(&mut self, edge: [u32; 2]) -> Done<()> {
+    /// Closes the opening an open edge belongs to. Says which faces are new.
+    pub fn fill_hole(&mut self, edge: [u32; 2], mirror: &Mirror) -> Done<Vec<usize>> {
         let directed = self.directed();
         let onward: HashMap<u32, u32> =
             directed.keys().filter(|(a, b)| !directed.contains_key(&(*b, *a))).map(|&(a, b)| (b, a)).collect();
-        let [a, b] = edge;
-        let start = if onward.get(&a) == Some(&b) {
-            a
-        } else if onward.get(&b) == Some(&a) {
-            b
-        } else {
-            return Err(Refusal::Unfit);
-        };
-        let mut ring = vec![start];
-        let mut at = onward[&start];
-        while at != start {
-            ring.push(at);
-            at = *onward.get(&at).ok_or(Refusal::Unfit)?;
+        let mut rings: Vec<Vec<u32>> = Vec::new();
+        for [a, b] in mirror.edges(&[edge]) {
+            let start = if onward.get(&a) == Some(&b) {
+                a
+            } else if onward.get(&b) == Some(&a) {
+                b
+            } else {
+                return Err(Refusal::Unfit);
+            };
+            if rings.iter().any(|r| r.contains(&start)) {
+                continue;
+            }
+            let mut ring = vec![start];
+            let mut at = onward[&start];
+            while at != start {
+                ring.push(at);
+                at = *onward.get(&at).ok_or(Refusal::Unfit)?;
+            }
+            rings.push(ring);
         }
         let mut next = self.clone();
-        next.close_ring(&ring);
-        self.accept(next).map(drop)
+        for ring in &rings {
+            next.close_ring(ring);
+        }
+        if !mirror.fits(&next) {
+            // Across a plane the four sided faces may sit lopsided, one large face never does.
+            next.clone_from(self);
+            next.faces.extend(rings);
+        }
+        let new = self.faces.len()..next.faces.len();
+        self.accept(next)?;
+        Ok(new.collect())
     }
 
     /// Faces over a ring, seen counterclockwise from outside: four sided ones round a middle point where that works out.
@@ -458,59 +485,50 @@ impl Cage {
     }
 
     /// Opens a tunnel, or builds an arm, between two faces with the same number of sides.
-    pub fn bridge(&mut self, one: usize, two: usize) -> Done<()> {
-        let (Some(a), Some(b)) = (self.faces.get(one), self.faces.get(two)) else {
-            return Err(Refusal::Unfit);
-        };
-        if one == two || a.iter().any(|v| b.contains(v)) {
+    pub fn bridge(&mut self, one: usize, two: usize, mirror: &Mirror) -> Done<()> {
+        if one.max(two) >= self.faces.len() {
             return Err(Refusal::Unfit);
         }
-        let n = a.len();
-        if n != b.len() {
-            return Err(Refusal::UnlikeFaces);
-        }
-        let facing = |s: usize, i: usize| b[(s + n - i) % n];
-        let reach = |s: usize| {
-            (0..n).map(|i| distance(self.points[a[i] as usize], self.points[facing(s, i) as usize])).sum::<f64>()
-        };
-        let s = (0..n).min_by(|x, y| reach(*x).total_cmp(&reach(*y))).unwrap_or(0);
         let mut next = self.clone();
-        for i in 0..n {
-            let j = (i + 1) % n;
-            next.faces.push(vec![a[i], a[j], facing(s, j), facing(s, i)]);
+        let mut gone = HashSet::new();
+        for [one, two] in mirror.face_pairs(self, [one, two]) {
+            if !gone.insert(one) || !gone.insert(two) {
+                return Err(Refusal::Unfit);
+            }
+            let (a, b) = (&self.faces[one], &self.faces[two]);
+            if a.iter().any(|v| b.contains(v)) {
+                return Err(Refusal::Unfit);
+            }
+            let n = a.len();
+            if n != b.len() {
+                return Err(Refusal::UnlikeFaces);
+            }
+            let facing = |s: usize, i: usize| b[(s + n - i) % n];
+            let reach = |s: usize| {
+                (0..n).map(|i| distance(self.points[a[i] as usize], self.points[facing(s, i) as usize])).sum::<f64>()
+            };
+            let s = (0..n).min_by(|x, y| reach(*x).total_cmp(&reach(*y))).unwrap_or(0);
+            next.faces.extend((0..n).map(|i| {
+                let j = (i + 1) % n;
+                vec![a[i], a[j], facing(s, j), facing(s, i)]
+            }));
         }
         let mut i = 0;
         next.faces.retain(|_| {
             i += 1;
-            i - 1 != one && i - 1 != two
+            !gone.contains(&(i - 1))
         });
         self.accept(next).map(drop)
     }
 
     /// Makes one point of several, faces that lose too many points for it go.
     pub fn weld(&mut self, points: &[u32], mirror: &Mirror) -> Done<()> {
-        let mut groups = vec![points.to_vec()];
-        if !mirror.is_none() {
-            let all = mirror.points(points);
-            if all.len() != points.len() {
-                let near: HashSet<u32> = points.iter().copied().collect();
-                groups.push(all.into_iter().filter(|v| !near.contains(v)).collect());
-            }
-        }
-        let mut next = self.clone();
-        for group in groups.iter().filter(|g| g.len() > 1) {
-            next.points[group[0] as usize] = centroid(group.iter().map(|&v| self.points[v as usize]));
-            let others: HashSet<u32> = group[1..].iter().copied().collect();
-            next.rename(|v| if others.contains(&v) { group[0] } else { v });
-        }
-        if next == *self {
-            return Err(Refusal::Unfit);
-        }
+        let next = self.merged(mirror.groups(points), mirror)?;
         self.accept(next).map(drop)
     }
 
     /// Closes the seam between two open edges.
-    pub fn weld_edges(&mut self, one: [u32; 2], two: [u32; 2]) -> Done<()> {
+    pub fn weld_edges(&mut self, one: [u32; 2], two: [u32; 2], mirror: &Mirror) -> Done<()> {
         let directed = self.directed();
         let open = |[a, b]: [u32; 2]| match (directed.contains_key(&(a, b)), directed.contains_key(&(b, a))) {
             (true, false) => Some([a, b]),
@@ -518,16 +536,39 @@ impl Cage {
             _ => None,
         };
         let ([a, b], [c, d]) = (open(one).ok_or(Refusal::Unfit)?, open(two).ok_or(Refusal::Unfit)?);
-        let mut next = self.clone();
-        for (x, y) in [(a, d), (b, c)] {
-            next.points[x as usize] = mix(self.points[x as usize], self.points[y as usize], 0.5);
-        }
-        next.rename(|v| match v {
-            v if v == d => a,
-            v if v == c => b,
-            v => v,
-        });
+        let groups = [mirror.groups(&[a, d]), mirror.groups(&[b, c])].concat();
+        let next = self.merged(groups, mirror)?;
         self.accept(next).map(drop)
+    }
+
+    /// Each group becomes one point in its middle, groups that share a point count as one.
+    fn merged(&self, groups: Vec<Vec<u32>>, mirror: &Mirror) -> Done<Cage> {
+        let mut whole: Vec<HashSet<u32>> = Vec::new();
+        for g in groups {
+            let mut g: HashSet<u32> = g.into_iter().collect();
+            whole.retain(|w| {
+                let apart = w.is_disjoint(&g);
+                if !apart {
+                    g.extend(w);
+                }
+                apart
+            });
+            whole.push(g);
+        }
+        let mut next = self.clone();
+        let mut to: HashMap<u32, u32> = HashMap::new();
+        for g in whole.iter().filter(|g| g.len() > 1) {
+            let mut all: Vec<u32> = g.iter().copied().collect();
+            all.sort_unstable();
+            let middle = centroid(all.iter().map(|&v| self.points[v as usize]));
+            next.points[all[0] as usize] = mirror.centered(g, middle);
+            to.extend(all.iter().map(|v| (*v, all[0])));
+        }
+        if to.is_empty() {
+            return Err(Refusal::Unfit);
+        }
+        next.rename(|v| to.get(&v).copied().unwrap_or(v));
+        Ok(next)
     }
 
     fn rename(&mut self, to: impl Fn(u32) -> u32) {

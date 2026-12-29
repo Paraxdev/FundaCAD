@@ -1,7 +1,8 @@
-use crate::cage::{Cage, Problem};
+use crate::cage::{key, sides, Cage, Problem};
 use crate::net::{Fan, Net};
 use crate::surface::chain;
 use crate::vec3::*;
+use std::collections::HashSet;
 use std::f64::consts::PI;
 
 /// One face of the smooth surface as a bicubic spline over `spans` by `spans` even pieces, clamped at its ends.
@@ -23,11 +24,15 @@ pub struct Patches {
 
 const COARSE: usize = 3;
 const FINE: usize = 5;
+/// More grid places than this in faces that hang together are not worth a closer fit.
+const PLACES: usize = 1 << 19;
+/// Faces worked on together, so the finest nets of a large cage never all exist at once.
+const BATCH: usize = 64;
 
 /// A face whose points all have four edges is one bicubic piece already and comes out exact. Any other is run through
-/// a grid of places on the surface, finer until it lies within `tolerance`.
-pub fn patches(cage: &Cage, tolerance: f64) -> Result<Patches, Problem> {
-    let mut nets = chain(cage, 0)?;
+/// a grid of places on the surface, finer until it lies within `tolerance`. None once `stop` says so.
+pub fn patches(cage: &Cage, tolerance: f64, stop: &dyn Fn() -> bool) -> Result<Option<Patches>, Problem> {
+    let nets = chain(cage, 0)?;
     let base = nets.len() - 1;
     let mut points = vec![cage.points.clone()];
     for i in 0..base {
@@ -45,32 +50,114 @@ pub fn patches(cage: &Cage, tolerance: f64) -> Result<Patches, Problem> {
     for f in (0..coarse.faces()).filter(|&f| plain[f]) {
         faces[f] = Some(patch(coarse, &points[base], &spots, f, 0, owner[f]));
     }
-    let mut deviation = 0.0;
+    let mut deviation: f64 = 0.0;
     if !rest.is_empty() {
-        let mut level = 0;
-        loop {
-            while nets.len() < base + level.max(COARSE) + 2 {
-                let last = nets.len() - 1;
-                points.push(nets[last].refine_points(&points[last]));
-                let next = nets[last].refine();
-                nets.push(next);
+        let around = Around::new(coarse, &points[base]);
+        for together in around.groups(&rest) {
+            let finest = (COARSE..=FINE).rev().find(|l| together.len() << (2 * l) <= PLACES).unwrap_or(COARSE);
+            for level in COARSE..=finest {
+                let mut off: f64 = 0.0;
+                for batch in together.chunks(BATCH) {
+                    if stop() {
+                        return Ok(None);
+                    }
+                    for (made, d) in around.fit(batch, level, &owner) {
+                        faces[made.0] = Some(made.1);
+                        off = off.max(d);
+                    }
+                }
+                if off <= tolerance || level == finest {
+                    deviation = deviation.max(off);
+                    break;
+                }
             }
-            level = level.max(COARSE);
-            let (net, at) = (&nets[base + level], &points[base + level]);
-            let finer = nets[base + level + 1].settle(&points[base + level + 1]);
-            deviation = 0.0;
-            for &f in &rest {
-                let made = patch(net, at, &finer, f, level, owner[f]);
-                deviation = made.off(&nets[base + level + 1], &finer, f, level + 1).max(deviation);
-                faces[f] = Some(made);
-            }
-            if deviation <= tolerance || level == FINE {
-                break;
-            }
-            level += 1;
         }
     }
-    Ok(Patches { faces: faces.into_iter().flatten().collect(), deviation })
+    Ok(Some(Patches { faces: faces.into_iter().flatten().collect(), deviation }))
+}
+
+/// Cuts parts out of a net. The surface over a face is settled by the faces that touch it, so a part with those
+/// around it has exactly the surface of the whole.
+struct Around {
+    cage: Cage,
+    creases: HashSet<[u32; 2]>,
+    at: Vec<Vec<usize>>,
+}
+
+impl Around {
+    fn new(net: &Net, points: &[P3]) -> Around {
+        let faces: Vec<Vec<u32>> = net.vert.chunks(4).map(<[u32]>::to_vec).collect();
+        let mut at = vec![Vec::new(); points.len()];
+        for (f, ring) in faces.iter().enumerate() {
+            for &v in ring {
+                at[v as usize].push(f);
+            }
+        }
+        let creases = net.edges.iter().zip(&net.sharp).filter(|(_, s)| **s).map(|(e, _)| key(e[0], e[1])).collect();
+        Around { cage: Cage { points: points.to_vec(), faces, creases: Vec::new() }, creases, at }
+    }
+
+    /// Faces that touch have to be equally fine, or their shared edges would not match.
+    fn groups(&self, of: &[usize]) -> Vec<Vec<usize>> {
+        let mut open: HashSet<usize> = of.iter().copied().collect();
+        let mut out = Vec::new();
+        for &first in of {
+            if !open.remove(&first) {
+                continue;
+            }
+            let mut group = vec![first];
+            let mut i = 0;
+            while i < group.len() {
+                for &v in &self.cage.faces[group[i]] {
+                    group.extend(self.at[v as usize].iter().filter(|f| open.remove(f)));
+                }
+                i += 1;
+            }
+            out.push(group);
+        }
+        out
+    }
+
+    fn part(&self, of: &[usize]) -> Cage {
+        let mut seen: HashSet<usize> = of.iter().copied().collect();
+        let mut faces = of.to_vec();
+        for &f in of {
+            for &v in &self.cage.faces[f] {
+                faces.extend(self.at[v as usize].iter().filter(|f| seen.insert(**f)));
+            }
+        }
+        let mut ids: Vec<u32> = faces.iter().flat_map(|f| self.cage.faces[*f].iter().copied()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let own = |v: u32| ids.binary_search(&v).unwrap_or(0) as u32;
+        let rings: Vec<Vec<u32>> =
+            faces.iter().map(|f| self.cage.faces[*f].iter().map(|v| own(*v)).collect()).collect();
+        let sharp = |&(a, b): &(u32, u32)| self.creases.contains(&key(ids[a as usize], ids[b as usize]));
+        let creases = rings.iter().flat_map(|r| sides(r)).filter(sharp).map(|(a, b)| key(a, b)).collect();
+        Cage { points: ids.iter().map(|v| self.cage.points[*v as usize]).collect(), faces: rings, creases }
+    }
+
+    /// The patch of each face and how far it is off.
+    fn fit(&self, of: &[usize], level: usize, owner: &[usize]) -> Vec<((usize, Patch), f64)> {
+        let part = self.part(of);
+        let mut nets = vec![Net::unchecked(&part)];
+        let mut points = part.points;
+        for _ in 0..level {
+            let last = &nets[nets.len() - 1];
+            points = last.refine_points(&points);
+            let next = last.refine();
+            nets.push(next);
+        }
+        let net = &nets[level];
+        let finer = net.refine();
+        let spots = finer.settle(&net.refine_points(&points));
+        let made = of.iter().enumerate().map(|(i, &f)| {
+            let made = patch(net, &points, &spots, i, level, owner[f]);
+            let off = made.off(&finer, &spots, i, level + 1);
+            ((f, made), off)
+        });
+        made.collect()
+    }
 }
 
 type Step = [i32; 2];

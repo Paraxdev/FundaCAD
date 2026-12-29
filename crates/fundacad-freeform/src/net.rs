@@ -36,6 +36,11 @@ pub(crate) struct Fan {
 impl Net {
     pub fn new(cage: &Cage) -> Result<Net, Problem> {
         cage.check()?;
+        Ok(Net::unchecked(cage))
+    }
+
+    /// For a part cut out of a sound cage, whose rim may touch itself in a point.
+    pub fn unchecked(cage: &Cage) -> Net {
         let corners: usize = cage.faces.iter().map(Vec::len).sum();
         let mut net = Net {
             points: cage.points.len(),
@@ -86,7 +91,7 @@ impl Net {
         for v in 0..net.points {
             net.fixed[v] = sharp[v] >= 3 || (open[v] && faces[v] == 1);
         }
-        Ok(net)
+        net
     }
 
     pub fn faces(&self) -> usize {

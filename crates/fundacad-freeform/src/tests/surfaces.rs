@@ -1,9 +1,13 @@
 use super::*;
 use crate::vec3::*;
 
+fn fitted(cage: &Cage, tolerance: f64) -> Patches {
+    patches(cage, tolerance, &|| false).unwrap().unwrap()
+}
+
 /// Both ways round every shared side, each patch must run through the same places with the same normal.
 fn seams(cage: &Cage) -> (f64, f64) {
-    let made = patches(cage, 1e-9).unwrap();
+    let made = fitted(cage, 1e-9);
     let mut sides = Vec::new();
     for p in &made.faces {
         for s in 0..4 {
@@ -54,8 +58,18 @@ fn neighbors_meet_without_a_gap_or_a_kink() {
 }
 
 #[test]
+fn only_the_uneven_corners_of_a_large_cage_are_made_finer() {
+    let cage = cuboid([40.0; 3], [24; 3]);
+    let made = fitted(&cage, 1e-9);
+    assert_eq!(made.faces.iter().filter(|p| p.spans > 1).count(), 24);
+    let calls = std::cell::Cell::new(0);
+    let stop = || calls.replace(calls.get() + 1) == 2;
+    assert!(patches(&cage, 1e-9, &stop).unwrap().is_none());
+}
+
+#[test]
 fn a_ring_is_made_of_single_exact_pieces() {
-    let made = patches(&torus(20.0, 5.0, 8, 8), 0.0).unwrap();
+    let made = fitted(&torus(20.0, 5.0, 8, 8), 0.0);
     assert!(made.faces.iter().all(|p| p.spans == 1));
     assert_eq!(made.deviation, 0.0);
 }
@@ -64,7 +78,7 @@ fn a_ring_is_made_of_single_exact_pieces() {
 fn the_single_piece_is_where_endless_subdivision_ends() {
     let mut cage = torus(20.0, 5.0, 8, 8);
     cage.points[3] = [30.0, 4.0, 9.0];
-    let made = patches(&cage, 0.0).unwrap();
+    let made = fitted(&cage, 0.0);
     let smooth = Smooth::new(&cage, 2).unwrap();
     let shape = smooth.shape(&cage.points);
     for p in shape.spots {
@@ -80,7 +94,7 @@ fn the_single_piece_is_where_endless_subdivision_ends() {
 
 #[test]
 fn uneven_corners_stay_within_the_asked_tolerance() {
-    let made = patches(&cuboid([40.0; 3], [2; 3]), 0.01).unwrap();
+    let made = fitted(&cuboid([40.0; 3], [2; 3]), 0.01);
     println!("{} spans, {}", made.faces[0].spans, made.deviation);
     assert!(made.deviation <= 0.01);
 }
@@ -89,7 +103,7 @@ fn uneven_corners_stay_within_the_asked_tolerance() {
 fn a_fully_sharp_cube_stays_a_cube() {
     let mut cage = cube();
     cage.creases = cage.edges();
-    let made = patches(&cage, 1e-6).unwrap();
+    let made = fitted(&cage, 1e-6);
     assert!(made.faces.iter().all(|p| p.spans == 1));
     for p in &made.faces {
         let c = p.at(0.3, 0.7);
@@ -104,7 +118,7 @@ fn a_sharp_rim_leaves_a_flat_lid() {
     cage.creases = vec![[4, 5], [5, 7], [7, 6], [6, 4]];
     let (gap, _) = seams(&cage);
     assert!(gap < 1e-9);
-    let made = patches(&cage, 1e-3).unwrap();
+    let made = fitted(&cage, 1e-3);
     let lid = made.faces.iter().find(|p| p.face == 1).unwrap();
     for i in 0..25 {
         let z = lid.at((i % 5) as f64 / 4.0, (i / 5) as f64 / 4.0)[2];
@@ -117,7 +131,7 @@ fn a_sheet_keeps_its_corners() {
     let cage = plane([20.0, 10.0], [3, 2]);
     let spots = cage.spots().unwrap();
     close(spots[0], [-10.0, -5.0, 0.0], 1e-12);
-    let made = patches(&cage, 0.0).unwrap();
+    let made = fitted(&cage, 0.0);
     assert!(made.faces.iter().all(|p| p.spans == 1));
     assert!(seams(&cage).0 < 1e-9);
 }
@@ -125,7 +139,7 @@ fn a_sheet_keeps_its_corners() {
 #[test]
 fn faces_with_any_number_of_sides_work() {
     let mut cage = cube();
-    cage.delete_edges(&[[4, 5]], &Mirror::default()).unwrap();
+    cage.delete(&[], &[[4, 5]], &[], &Mirror::default()).unwrap();
     assert!(cage.faces.iter().any(|f| f.len() != 4));
     let (gap, turn) = seams(&cage);
     println!("kink {turn}");

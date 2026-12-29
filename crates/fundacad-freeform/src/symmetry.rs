@@ -21,11 +21,7 @@ impl Mirror {
         for (i, p) in cage.points.iter().enumerate() {
             at.entry(place(*p)).or_default().push(i as u32);
         }
-        let same = |mut f: Vec<u32>| {
-            f.sort_unstable();
-            f
-        };
-        let faces: HashSet<Vec<u32>> = cage.faces.iter().map(|f| same(f.clone())).collect();
+        let faces: HashSet<Vec<u32>> = cage.faces.iter().map(|f| sorted(f.clone())).collect();
         let mut planes = Vec::new();
         for &axis in axes {
             let mut map = Vec::with_capacity(cage.points.len());
@@ -45,7 +41,7 @@ impl Mirror {
                 map.push(best?.0);
             }
             let matches =
-                cage.faces.iter().all(|f| faces.contains(&same(f.iter().map(|&v| map[v as usize]).collect())));
+                cage.faces.iter().all(|f| faces.contains(&sorted(f.iter().map(|&v| map[v as usize]).collect())));
             if !matches || (0..map.len()).any(|i| map[map[i] as usize] as usize != i) {
                 return None;
             }
@@ -69,24 +65,62 @@ impl Mirror {
     }
 
     pub fn faces(&self, cage: &Cage, of: &[usize]) -> Vec<usize> {
-        let mut out = of.to_vec();
+        let mut seen = HashSet::new();
+        let mut out: Vec<usize> = of.iter().copied().filter(|f| seen.insert(*f)).collect();
+        if self.is_none() {
+            return out;
+        }
+        let known = by_points(cage);
         for (_, map) in &self.planes {
             for i in 0..out.len() {
-                let mut wanted: Vec<u32> = cage.faces[out[i]].iter().map(|&v| map[v as usize]).collect();
-                wanted.sort_unstable();
-                let found = cage.faces.iter().position(|f| {
-                    f.len() == wanted.len() && {
-                        let mut f = f.clone();
-                        f.sort_unstable();
-                        f == wanted
-                    }
-                });
-                if let Some(f) = found.filter(|f| !out.contains(f)) {
+                if let Some(f) = image(cage, &known, map, out[i]).filter(|f| seen.insert(*f)) {
                     out.push(f);
                 }
             }
         }
         out
+    }
+
+    /// Two faces and the pairs of their images, a pair that is its own image only once.
+    pub(crate) fn face_pairs(&self, cage: &Cage, of: [usize; 2]) -> Vec<[usize; 2]> {
+        let mut out = vec![of];
+        let known = by_points(cage);
+        for (_, map) in &self.planes {
+            for i in 0..out.len() {
+                let [Some(a), Some(b)] = out[i].map(|f| image(cage, &known, map, f)) else { continue };
+                if !out.contains(&[a, b]) && !out.contains(&[b, a]) {
+                    out.push([a, b]);
+                }
+            }
+        }
+        out
+    }
+
+    /// The points together, and each image of all of them.
+    pub(crate) fn groups(&self, of: &[u32]) -> Vec<Vec<u32>> {
+        let mut out = vec![of.to_vec()];
+        for (_, map) in &self.planes {
+            for i in 0..out.len() {
+                out.push(out[i].iter().map(|v| map[*v as usize]).collect());
+            }
+        }
+        out
+    }
+
+    /// `p`, on every plane that `group` lies evenly across.
+    pub(crate) fn centered(&self, group: &HashSet<u32>, mut p: P3) -> P3 {
+        for (axis, map) in &self.planes {
+            if group.iter().all(|v| group.contains(&map[*v as usize])) {
+                p[*axis] = 0.0;
+            }
+        }
+        p
+    }
+
+    /// Whether `cage` is symmetric about the same planes.
+    pub(crate) fn fits(&self, cage: &Cage) -> bool {
+        let axes: Vec<usize> = self.planes.iter().map(|(a, _)| *a).collect();
+        Mirror::new(cage, &axes).is_some()
     }
 
     fn images<const N: usize>(&self, of: Vec<[u32; N]>) -> Vec<[u32; N]> {
@@ -120,6 +154,19 @@ impl Mirror {
         }
         out
     }
+}
+
+fn sorted(mut f: Vec<u32>) -> Vec<u32> {
+    f.sort_unstable();
+    f
+}
+
+fn by_points(cage: &Cage) -> HashMap<Vec<u32>, usize> {
+    cage.faces.iter().enumerate().map(|(i, f)| (sorted(f.clone()), i)).collect()
+}
+
+fn image(cage: &Cage, known: &HashMap<Vec<u32>, usize>, map: &[u32], face: usize) -> Option<usize> {
+    known.get(&sorted(cage.faces[face].iter().map(|&v| map[v as usize]).collect())).copied()
 }
 
 fn turned(mut p: P3, axis: usize) -> P3 {

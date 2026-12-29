@@ -25,7 +25,11 @@ fn freeform(cage: &Cage, more: Value) -> Value {
 
 fn clean(r: &Rebuild) {
     assert!(r.errors.is_empty(), "{:?}", r.errors.iter().map(|e| &e.message).collect::<Vec<_>>());
-    assert!(!r.diagnostics.iter().any(|d| d["code"] == "notSolid"), "{:?}", r.diagnostics);
+    assert!(
+        !r.diagnostics.iter().any(|d| d["code"] == "notSolid" || d["code"] == "freeformCoarse"),
+        "{:?}",
+        r.diagnostics
+    );
 }
 
 fn refused(r: &Rebuild, text: &str) {
@@ -141,6 +145,22 @@ fn pieces_apart_make_one_body_and_an_inner_one_a_hollow() {
     let want = skin_volume(&cage);
     let got = solid(&r, 0);
     assert!((got - want).abs() < want * 0.01, "{got} against {want}");
+}
+
+#[test]
+fn a_body_of_many_meters_is_as_close_as_its_size_asks() {
+    let ball = sphere(20_000.0, 1);
+    let r = rebuild(vec![freeform(&ball, json!({}))]);
+    clean(&r);
+    let want = skin_volume(&ball);
+    assert!((solid(&r, 0) - want).abs() < want * 0.02);
+}
+
+#[test]
+fn faces_of_many_sides_count_toward_the_limit() {
+    let mut cage = sphere(20.0, 1);
+    cage.faces = vec![(0..8).cycle().take(17_000).collect()];
+    refused(&rebuild(vec![freeform(&cage, json!({}))]), "too many");
 }
 
 #[test]
