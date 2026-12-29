@@ -5,45 +5,6 @@ use std::collections::HashSet;
 
 use serde_json::{json, Map, Number, Value};
 
-/// src/document/materials.ts STARTER_LIBRARY, in normal form: what a document without a library offers.
-pub const STARTER: &str = r##"[
-{"id":"m-aluminium","name":"Aluminum","color":"#b8bcc0","metalness":0.9,"roughness":0.35},
-{"id":"m-steel","name":"Steel","color":"#8f959b","metalness":0.95,"roughness":0.28},
-{"id":"m-brass","name":"Brass","color":"#c9a227","metalness":0.9,"roughness":0.3},
-{"id":"m-copper","name":"Copper","color":"#b06a3b","metalness":0.95,"roughness":0.25},
-{"id":"m-gold","name":"Gold","color":"#d4af37","metalness":1,"roughness":0.22},
-{"id":"m-chrome","name":"Chrome","color":"#e8ecf0","metalness":1,"roughness":0.03},
-{"id":"m-titanium","name":"Titanium","color":"#9a9ea3","metalness":0.9,"roughness":0.42},
-{"id":"m-carpaint","name":"Car paint, red","color":"#a51321","metalness":0.55,"roughness":0.38,"clearcoat":1},
-{"id":"m-ceramic","name":"Ceramic, glazed","color":"#eceae4","metalness":0,"roughness":0.32,"clearcoat":1},
-{"id":"m-plastic-white","name":"Plastic, white","color":"#e8e8e8","metalness":0.02,"roughness":0.6},
-{"id":"m-plastic-black","name":"Plastic, black","color":"#232323","metalness":0.02,"roughness":0.5},
-{"id":"m-rubber","name":"Rubber","color":"#1d1f22","metalness":0,"roughness":0.95},
-{"id":"m-wood","name":"Wood","color":"#9a6b3f","metalness":0,"roughness":0.8},
-{"id":"m-glass","name":"Glass","color":"#cfe4ee","metalness":0,"roughness":0.05,"opacity":0.25},
-{"id":"m-glass-frosted","name":"Glass, frosted","color":"#e6eef2","metalness":0,"roughness":0.5,"opacity":0.3},
-{"id":"m-glass-tinted","name":"Glass, tinted","color":"#d8efe6","metalness":0,"roughness":0.05,"opacity":0.2,
- "attenuationColor":"#2a8f6a","attenuationDistance":20},
-{"id":"m-diamond","name":"Diamond","color":"#f4f8fb","metalness":0,"roughness":0,"opacity":0.1,"ior":2.42,"dispersion":5},
-{"id":"m-acrylic","name":"Acrylic, clear","color":"#dfeaf0","metalness":0,"roughness":0.15,"opacity":0.45},
-{"id":"m-emitter","name":"Indicator, lit","color":"#42e07a","metalness":0,"roughness":0.4,"emissive":0.8}
-]"##;
-
-pub fn starter() -> Vec<Value> {
-    serde_json::from_str(STARTER).unwrap_or_default()
-}
-
-/// The rows are the starter library, also when a document stored it with the British name of aluminum.
-pub fn is_starter(rows: &[Value]) -> bool {
-    let mut rows = rows.to_vec();
-    for m in &mut rows {
-        if m["id"] == "m-aluminium" && m["name"] == "Aluminium" {
-            m["name"] = json!("Aluminum");
-        }
-    }
-    rows == starter()
-}
-
 /// A finish field as normalizeMaterial reads it, in the order it writes them.
 #[derive(Clone, Copy, Debug)]
 pub enum Field {
@@ -117,7 +78,7 @@ pub fn normalize_reach(v: &Value) -> Option<Value> {
 }
 
 /// Every key normalizeMaterial reads; any other key in a stored material rides through untouched.
-pub const KNOWN_KEYS: [&str; 49] = [
+pub const KNOWN_KEYS: [&str; 50] = [
     "transmissionWeight",
     "subsurfaceWeight",
     "subsurfaceScale",
@@ -141,6 +102,7 @@ pub const KNOWN_KEYS: [&str; 49] = [
     "dirtColor",
     "id",
     "name",
+    "group",
     "color",
     "colour",
     "hex",
@@ -273,6 +235,9 @@ pub fn normalize_material(raw: &Value, index: usize) -> Option<Map<String, Value
     out.insert("id".into(), Value::from(id.as_str()));
     out.insert("name".into(), Value::from(if name.is_empty() { id.as_str() } else { name }));
     out.insert("color".into(), Value::from(color));
+    if let Some(group) = r.get("group").and_then(short_name) {
+        out.insert("group".into(), group);
+    }
     for field in FIELDS {
         match field {
             Field::Num { key, lo, hi, default } => {

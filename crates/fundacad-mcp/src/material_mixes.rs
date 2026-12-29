@@ -4,7 +4,6 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use crate::materials;
 use crate::materials_doc::Material;
 
 fn library_nodes(m: &Material) -> impl Iterator<Item = &Value> {
@@ -19,13 +18,12 @@ fn named(m: &Material) -> impl Iterator<Item = &str> {
 /// Why the material cannot be brought in as it says, `lib` holding it already.
 pub fn fault(m: &Material, lib: &[Material]) -> Option<String> {
     let own = m.get("id").and_then(Value::as_str).unwrap_or_default();
-    let starter = materials::starter();
     for n in library_nodes(m) {
         let node = n["id"].as_str().unwrap_or_default();
         let Some(id) = n["params"]["material"].as_str().filter(|id| !id.is_empty()) else {
             return Some(format!("{node} needs material, the id of the material it brings in"));
         };
-        let held = lib.iter().any(|m| m["id"] == id) || starter.iter().any(|m| m["id"] == id);
+        let held = lib.iter().any(|m| m["id"] == id) || fundacad_core::material_library::built_in(id).is_some();
         if !held && !n["params"]["last"].is_object() {
             return Some(format!("{node} brings in {id}, which is not in this document, material_list shows the ids"));
         }

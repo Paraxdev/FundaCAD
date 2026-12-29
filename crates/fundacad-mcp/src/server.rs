@@ -1216,13 +1216,18 @@ note: left out of the file, because this build cannot read them and a .funda has
 
     #[tool(
         name = "material_list",
-        description = "The document's render materials (the Render workspace's look of a part: color, metal, glass, glow, paint, patterns) with every set field and which bodies and faces wear each, plus the starter materials to copy from. To dress a part: material_list, material_set, material_assign.",
+        description = "The document's render materials (the Render workspace's look of a part: color, metal, glass, glow) with every set field and what wears each, then the ids of the shipped ones, ready to assign. To dress a part: material_list, material_set, material_assign.",
         input_schema = crate::tools::material_list(),
         annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
-    pub async fn t_material_list(&self, _args: JsonObject) -> Result<CallToolResult, McpError> {
+    pub async fn t_material_list(&self, args: JsonObject) -> Result<CallToolResult, McpError> {
+        let ids = args.get("ids").and_then(Value::as_array).into_iter().flatten();
+        let ids: Vec<String> = ids.filter_map(|v| v.as_str().map(str::to_string)).collect();
         let st = self.state.lock().await;
-        let mut out = materials_doc::list(&st.doc);
+        let mut out = match materials_doc::list(&st.doc, &ids) {
+            Ok(out) => out,
+            Err(e) => return Ok(doc_error(e)),
+        };
         // The mesh of an older build, or of none, says nothing about where the saved faces are now. A live window
         // keeps its own numbers, and no MCP build moves them.
         let built = st.built_for.as_deref() == Some(&signature(&st.doc));

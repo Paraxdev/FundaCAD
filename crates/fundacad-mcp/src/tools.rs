@@ -423,7 +423,7 @@ pub fn stress() -> JsonObject {
 }
 
 pub fn material_list() -> JsonObject {
-    object(json!({}), &[])
+    object(json!({"ids": {"type": "array", "items": {"type": "string"}, "description": "only these, in full"}}), &[])
 }
 
 pub fn material_set() -> JsonObject {
@@ -431,8 +431,9 @@ pub fn material_set() -> JsonObject {
     let mut fields = json!({
         "id": {"type": "string",
                "description": "edits this material when the document has it, other fields stay. A new id creates it; left out, one is made from the name"},
-        "from": {"type": "string", "description": "start from a copy of this document or starter material's look"},
+        "from": {"type": "string", "description": "start from a copy of this material's look"},
         "name": {"type": "string", "description": "shown in Render"},
+        "group": {"type": ["string", "null"]},
         "color": {"type": "string", "description": "base color, \"#rrggbb\""},
         "metalness": number("0 to 1, 0 is plastic or paint, 1 is bare metal"),
         "roughness": number("0 to 1, 0 is a mirror, 1 is chalk"),

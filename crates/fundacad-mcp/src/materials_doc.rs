@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use serde_json::{Map, Value};
+use fundacad_core::material_library as built_in;
+use serde_json::{json, Map, Value};
 
 use crate::materials::{self, Field, FIELDS, KNOWN_KEYS, NODE_TYPES, SURFACE_KINDS};
 use crate::mesh::MeshBody;
@@ -24,32 +25,36 @@ fn own(doc: &Doc) -> Vec<Material> {
     rows.into_iter().flatten().enumerate().filter_map(|(i, m)| materials::normalize_material(m, i)).collect()
 }
 
-fn starter_rows() -> Vec<Material> {
-    materials::starter().into_iter().filter_map(|m| m.as_object().cloned()).collect()
+fn shipped() -> Vec<Material> {
+    built_in::shipped().iter().filter_map(|m| m.as_object().cloned()).collect()
 }
 
-/// As readProjectState reads it: a missing or empty library is the starter library.
+/// As the app reads it: a missing or empty library is the shipped one, and the set of an earlier release gives way to it.
 pub fn library(doc: &Doc) -> Vec<Material> {
-    let rows = own(doc);
-    if rows.is_empty() {
-        starter_rows()
-    } else {
-        rows
+    let mut seen = Doc::new();
+    for key in [built_in::SET_KEY, "bodyMaterial", "faceMaterials"] {
+        if let Some(v) = doc.get(key) {
+            seen.insert(key.into(), v.clone());
+        }
     }
+    seen.insert("materials".into(), own(doc).into_iter().map(Value::Object).collect());
+    built_in::of(Some(&seen)).into_iter().filter_map(|m| m.as_object().cloned()).collect()
 }
 
 fn texts<'a>(doc: &'a Doc, key: &str) -> impl Iterator<Item = (&'a String, &'a str)> {
     doc.get(key).and_then(Value::as_object).into_iter().flatten().filter_map(|(k, v)| Some((k, v.as_str()?)))
 }
 
-/// Like toObject: the library is saved once it differs from the starter or anything wears a material.
+/// The library is saved once it differs from the shipped one or anything wears a material.
 fn write_library(doc: &mut Doc, lib: Vec<Material>) {
     let rows: Vec<Value> = lib.into_iter().map(Value::Object).collect();
     let worn = texts(doc, "bodyMaterial").next().is_some() || texts(doc, "faceMaterials").next().is_some();
-    if worn || !materials::is_starter(&rows) {
+    if worn || rows != built_in::shipped() {
         doc.insert("materials".into(), Value::Array(rows));
+        doc.insert(built_in::SET_KEY.into(), json!(built_in::SET));
     } else {
         doc.remove("materials");
+        doc.remove(built_in::SET_KEY);
     }
 }
 
@@ -109,34 +114,73 @@ fn wearers(u: &Uses) -> String {
     bits.join("; ")
 }
 
-pub fn list(doc: &Doc) -> String {
+fn text_of<'a>(m: &'a Material, key: &str) -> &'a str {
+    m.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+/// The ids of `rows`, one line per group.
+fn by_group<'a>(rows: impl Iterator<Item = &'a Material>) -> Vec<String> {
+    let mut groups: Vec<(&str, Vec<&str>)> = vec![];
+    for m in rows {
+        let (group, id) = (text_of(m, "group"), text_of(m, "id"));
+        match groups.iter_mut().find(|g| g.0 == group) {
+            Some(g) => g.1.push(id),
+            None => groups.push((group, vec![id])),
+        }
+    }
+    groups.into_iter().map(|(g, ids)| format!("{g}: {}", ids.join(", "))).collect()
+}
+
+/// What the document holds in full. A shipped material nothing wears is named only, unless `ids` asks for it.
+pub fn list(doc: &Doc, ids: &[String]) -> Result<String, DocumentError> {
     let lib = library(doc);
     let worn = uses(doc);
-    let mut lines = vec![if own(doc).is_empty() {
-        format!("This document has no materials of its own yet, so it offers the {} starter materials:", lib.len())
-    } else {
-        format!("{} render materials in this document:", lib.len())
-    }];
-    for m in &lib {
+    let set = shipped();
+    let line = |m: &Material| {
         let mut line = serde_json::to_string(m).unwrap_or_default();
-        if let Some(u) = m.get("id").and_then(Value::as_str).and_then(|id| worn.get(id)) {
+        if let Some(u) = worn.get(text_of(m, "id")) {
             line.push_str(&format!(" worn by {}", wearers(u)));
         }
-        lines.push(line);
+        line
+    };
+    if !ids.is_empty() {
+        let mut lines = vec![];
+        for id in ids {
+            let held = lib.iter().chain(&set).find(|m| m["id"] == id.as_str());
+            let Some(m) = held else {
+                return err(format!("No material `{id}`. material_list without ids shows them."));
+            };
+            lines.push(line(m));
+        }
+        lines.push("A field that is not shown is at its default.".into());
+        return Ok(lines.join("\n"));
     }
-    let known: HashSet<&str> = lib.iter().filter_map(|m| m.get("id").and_then(Value::as_str)).collect();
+    let named = |m: &&Material| !worn.contains_key(text_of(m, "id")) && set.contains(m);
+    let full: Vec<&Material> = lib.iter().filter(|m| !named(m)).collect();
+    let mut lines = vec![];
+    if own(doc).is_empty() {
+        lines.push("This document has no materials of its own yet.".to_string());
+    }
+    if !full.is_empty() {
+        lines.push(format!("{} render materials worn or made in this document:", full.len()));
+        lines.extend(full.into_iter().map(line));
+        lines.push("A field that is not shown is at its default.".into());
+    }
+    let known: HashSet<&str> = lib.iter().map(|m| text_of(m, "id")).collect();
     for (id, u) in worn.iter().filter(|(id, _)| !known.contains(id.as_str())) {
         lines.push(format!("{id} is not in the library, so {} show the default gray.", wearers(u)));
     }
-    lines.push("A field that is not shown is at its default.".into());
-    if !own(doc).is_empty() {
-        let names: Vec<String> = starter_rows()
-            .iter()
-            .map(|m| format!("{} ({})", m["id"].as_str().unwrap_or_default(), m["name"].as_str().unwrap_or_default()))
-            .collect();
-        lines.push(format!("Starter materials to copy with `from`: {}.", names.join(", ")));
+    let ready: Vec<&Material> = lib.iter().filter(named).collect();
+    if !ready.is_empty() {
+        lines.push(format!("{} shipped materials, ready to assign, by group (`ids` shows their fields):", ready.len()));
+        lines.extend(by_group(ready.into_iter()));
     }
-    lines.join("\n")
+    let gone: Vec<&Material> = set.iter().filter(|m| !known.contains(text_of(m, "id"))).collect();
+    if !gone.is_empty() {
+        lines.push("Shipped materials not in this document, to copy with `from`:".into());
+        lines.extend(by_group(gone.into_iter()));
+    }
+    Ok(lines.join("\n"))
 }
 
 fn field_of(key: &str) -> Option<Field> {
@@ -154,6 +198,10 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
         };
     }
     match (key, field_of(key)) {
+        ("group", _) => match v.as_str().map(str::trim) {
+            Some(s) if !s.is_empty() => Ok(None),
+            _ => err("`group` must be some text, or null for none."),
+        },
         ("name", _) => match v.as_str().map(str::trim) {
             Some(s) if !s.is_empty() => Ok(None),
             _ => err("`name` must be some text."),
@@ -581,12 +629,12 @@ fn arg_text<'a>(args: &'a Map<String, Value>, key: &str) -> Result<Option<&'a st
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) if !s.trim().is_empty() => Ok(Some(s.trim())),
-        Some(_) => err(format!("`{key}` must be a material id like \"m-steel\".")),
+        Some(_) => err(format!("`{key}` must be a material id like \"steel\".")),
     }
 }
 
 /// Creates or edits one material. `id` edits it when the library has it and creates it otherwise; `from` starts
-/// from a document or starter material; a field sent as null goes back to its default.
+/// from a document or shipped material; a field sent as null goes back to its default.
 pub fn set(doc: &mut Doc, args: &Map<String, Value>) -> Result<SetOutcome, DocumentError> {
     let mut notes = vec![];
     for (key, v) in args {
@@ -605,7 +653,7 @@ pub fn set(doc: &mut Doc, args: &Map<String, Value>) -> Result<SetOutcome, Docum
     let at = id.and_then(|id| lib.iter().position(|m| m["id"] == id));
     let from = match arg_text(args, "from")? {
         None => None,
-        Some(f) => match lib.iter().chain(starter_rows().iter()).find(|m| m["id"] == f) {
+        Some(f) => match lib.iter().find(|m| m["id"] == f).or_else(|| built_in::built_in(f)?.as_object()) {
             Some(m) => Some(m.clone()),
             None => return err(format!("No material `{f}` to copy from. material_list shows the ids.")),
         },

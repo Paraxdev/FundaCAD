@@ -1,6 +1,6 @@
 //! Material edits on the document map, checked against what the Render workspace would write for the same edit.
 
-use fundacad_mcp::materials::starter;
+use fundacad_core::material_library::{retired, shipped};
 use fundacad_mcp::materials_doc::*;
 use fundacad_mcp::mesh::MeshBody;
 use fundacad_mcp::model::{new_document, Doc};
@@ -38,12 +38,12 @@ fn flat_faces(id: &str, count: u32, z: f32) -> MeshBody {
 }
 
 #[test]
-fn a_missing_or_empty_library_reads_as_the_starter_and_rows_are_repaired() {
+fn a_missing_or_empty_library_reads_as_the_shipped_one_and_rows_are_repaired() {
     let mut doc = new_document();
-    let starter_ids: Vec<String> = starter().iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
-    assert_eq!(ids(&doc), starter_ids);
+    let shipped_ids: Vec<String> = shipped().iter().map(|m| m["id"].as_str().unwrap().to_string()).collect();
+    assert_eq!(ids(&doc), shipped_ids);
     doc.insert("materials".into(), json!([]));
-    assert_eq!(ids(&doc), starter_ids);
+    assert_eq!(ids(&doc), shipped_ids);
     doc.insert("materials".into(), json!([{"color": "#f00", "roughness": 3}, {"name": "no colour"}]));
     assert_eq!(
         Value::Object(library(&doc)[0].clone()),
@@ -63,7 +63,7 @@ fn creating_appends_to_the_library_like_add_material() {
         json!({"id": "m-blue-anodised", "name": "Blue anodised", "color": "#9aa7b4", "metalness": 0.8})
     );
     let lib = doc["materials"].as_array().unwrap();
-    assert_eq!(lib.len(), starter().len() + 1, "the starter rows are kept in front of it");
+    assert_eq!(lib.len(), shipped().len() + 1, "the shipped rows are kept in front of it");
     let again = set(&mut doc, &args(json!({"name": "Blue anodised", "color": "#2050c0"}))).unwrap();
     assert_eq!(again.id, "m-blue-anodised-2");
     let unnamed = set(&mut doc, &args(json!({"id": "m-mine"}))).unwrap();
@@ -71,12 +71,12 @@ fn creating_appends_to_the_library_like_add_material() {
 }
 
 #[test]
-fn from_copies_a_starter_or_document_material_under_a_fresh_name() {
+fn from_copies_a_shipped_or_document_material_under_a_fresh_name() {
     let mut doc = new_document();
-    let out = set(&mut doc, &args(json!({"from": "m-glass", "attenuationColor": "#2a8f6a"}))).unwrap();
-    assert_eq!(out.id, "m-glass-2");
-    assert_eq!(out.material["name"], "Glass 2");
-    assert_eq!(out.material["opacity"], json!(0.25));
+    let out = set(&mut doc, &args(json!({"from": "glass", "attenuationColor": "#2a8f6a"}))).unwrap();
+    assert_eq!(out.id, "m-glass-clear-2");
+    assert_eq!(out.material["name"], "Glass, clear 2");
+    assert_eq!((&out.material["transmissionWeight"], &out.material["group"]), (&json!(1), &json!("glass")));
     assert_eq!(out.material["attenuationColor"], "#2a8f6a");
     assert!(set(&mut doc, &args(json!({"from": "m-nothing"}))).unwrap_err().0.contains("m-nothing"));
 }
@@ -84,25 +84,27 @@ fn from_copies_a_starter_or_document_material_under_a_fresh_name() {
 #[test]
 fn an_edit_keeps_the_other_fields_and_null_goes_back_to_the_default() {
     let mut doc = new_document();
-    let edit = json!({"id": "m-carpaint", "roughness": 0.2, "clearcoat": null, "flakes": 0.6});
+    let before = ids(&doc);
+    let edit = json!({"id": "paint-gloss-red", "roughness": 0.2, "clearcoat": null, "flakes": 0.6});
     let out = set(&mut doc, &args(edit)).unwrap();
     assert!(!out.created);
     assert_eq!(
-        find(&doc, "m-carpaint"),
-        json!({"id": "m-carpaint", "name": "Car paint, red", "color": "#a51321", "metalness": 0.55, "roughness": 0.2, "flakes": 0.6})
+        find(&doc, "paint-gloss-red"),
+        json!({"id": "paint-gloss-red", "name": "Gloss paint, red", "color": "#a51321", "group": "paint", "metalness": 0,
+            "roughness": 0.2, "flakes": 0.6})
     );
-    let renamed = set(&mut doc, &args(json!({"id": "m-carpaint", "name": "Paint"}))).unwrap();
+    let renamed = set(&mut doc, &args(json!({"id": "paint-gloss-red", "name": "Paint"}))).unwrap();
     assert_eq!(renamed.material["name"], "Paint");
-    assert_eq!(ids(&doc)[7], "m-carpaint", "an edit stays where it was");
+    assert_eq!(ids(&doc), before, "an edit stays where it was");
 }
 
 #[test]
 fn from_on_an_existing_material_resets_its_look_but_keeps_its_id_and_name() {
     let mut doc = new_document();
-    let out = set(&mut doc, &args(json!({"id": "m-wood", "from": "m-chrome"}))).unwrap();
+    let out = set(&mut doc, &args(json!({"id": "oak", "from": "chrome"}))).unwrap();
     assert_eq!(
         Value::Object(out.material),
-        json!({"id": "m-wood", "name": "Wood", "color": "#e8ecf0", "metalness": 1, "roughness": 0.03})
+        json!({"id": "oak", "name": "Oak", "color": "#e8ecf0", "group": "metal", "metalness": 1, "roughness": 0.03})
     );
 }
 
@@ -169,7 +171,7 @@ fn typos_and_wrong_kinds_are_refused_before_anything_is_written() {
         (json!({"name": "A", "subsurfaceRadius": [1, 0.5]}), "subsurfaceRadius"),
         (json!({"name": "A", "specularColor": 12}), "specularColor"),
         (json!({"name": "  "}), "name"),
-        (json!({"id": "m-steel", "color": null}), "color"),
+        (json!({"id": "steel", "color": null}), "color"),
         (json!({"name": "A", "surface": {"kind": "plaid", "scale": 1, "amount": 0.5}}), "surface"),
         (json!({"name": "A", "surfaceGraph": {"nodes": [], "output": "out"}}), "surfaceGraph"),
     ];
@@ -203,30 +205,50 @@ fn a_surface_and_a_graph_are_stored_in_the_node_editor_form_and_repairs_are_said
 fn assigning_writes_the_overlays_and_the_library_and_clearing_takes_them_back_out() {
     let mut doc = new_document();
     doc.insert("facePrints".into(), json!({"body1#2": {"area": 1}, "body2#0": {"area": 2}}));
-    assign(&mut doc, Some("m-steel"), &["body1".into()], &[("body1".into(), 2), ("body1".into(), 5)]).unwrap();
-    assert_eq!(doc["bodyMaterial"], json!({"body1": "m-steel"}));
-    assert_eq!(doc["faceMaterials"], json!({"body1#2": "m-steel", "body1#5": "m-steel"}));
+    assign(&mut doc, Some("steel"), &["body1".into()], &[("body1".into(), 2), ("body1".into(), 5)]).unwrap();
+    assert_eq!(doc["bodyMaterial"], json!({"body1": "steel"}));
+    assert_eq!(doc["faceMaterials"], json!({"body1#2": "steel", "body1#5": "steel"}));
     assert_eq!(doc["facePrints"], json!({"body2#0": {"area": 2}}), "a rewritten face resolves by its index");
-    assert_eq!(doc["materials"].as_array().unwrap().len(), starter().len(), "worn, so the library is saved");
+    assert_eq!(doc["materials"].as_array().unwrap().len(), shipped().len(), "worn, so the library is saved");
     let worn = uses(&doc);
-    assert_eq!(worn["m-steel"].bodies, vec!["body1".to_string()]);
-    assert_eq!(worn["m-steel"].faces, vec![("body1".to_string(), 2), ("body1".to_string(), 5)]);
+    assert_eq!(worn["steel"].bodies, vec!["body1".to_string()]);
+    assert_eq!(worn["steel"].faces, vec![("body1".to_string(), 2), ("body1".to_string(), 5)]);
     assert!(assign(&mut doc, Some("m-none"), &["body1".into()], &[]).unwrap_err().0.contains("m-none"));
     assign(&mut doc, None, &["body1".into()], &[("body1".into(), 2), ("body1".into(), 5)]).unwrap();
     for key in ["bodyMaterial", "faceMaterials", "materials"] {
-        assert!(!doc.contains_key(key), "{key} is gone once nothing wears the starter library");
+        assert!(!doc.contains_key(key), "{key} is gone once nothing wears the shipped library");
     }
 }
 
 #[test]
-fn a_starter_library_stored_under_the_british_name_is_still_the_starter_library() {
+fn the_set_of_an_earlier_release_gives_way_to_the_shipped_one_as_in_the_app() {
     let mut doc = new_document();
-    let mut old = starter();
+    let mut old = retired()[..22].to_vec();
     old[0]["name"] = json!("Aluminium");
     doc.insert("materials".into(), Value::Array(old));
-    assign(&mut doc, Some("m-aluminium"), &["body1".into()], &[]).unwrap();
-    assign(&mut doc, None, &["body1".into()], &[]).unwrap();
-    assert!(!doc.contains_key("materials"), "{doc:?}");
+    doc.insert("bodyMaterial".into(), json!({"body1": "m-wood"}));
+    let got = ids(&doc);
+    assert_eq!((got[0].as_str(), got.len()), ("m-wood", shipped().len() + 1), "what is worn stays");
+    assign(&mut doc, Some("oak"), &["body1".into()], &[]).unwrap();
+    assert_eq!(doc["materialsSet"], json!(5));
+    assert!(ids(&doc).contains(&"m-wood".to_string()), "it was in the library that was written");
+}
+
+#[test]
+fn the_built_in_materials_are_in_the_form_an_edit_writes() {
+    for m in shipped().iter().chain(retired()) {
+        assert_eq!(fundacad_mcp::materials::normalize_material(m, 0).map(Value::Object).as_ref(), Some(m));
+    }
+}
+
+#[test]
+fn a_material_goes_to_a_group_and_leaves_it() {
+    let mut doc = new_document();
+    set(&mut doc, &args(json!({"id": "m-a", "name": "A", "group": " Handles "}))).unwrap();
+    assert_eq!(find(&doc, "m-a")["group"], "Handles");
+    assert!(set(&mut doc, &args(json!({"id": "m-a", "group": 4}))).unwrap_err().0.contains("group"));
+    set(&mut doc, &args(json!({"id": "m-a", "group": null}))).unwrap();
+    assert!(find(&doc, "m-a").get("group").is_none());
 }
 
 #[test]
@@ -234,12 +256,12 @@ fn removing_drops_every_use_and_its_prints() {
     let mut doc = new_document();
     set(&mut doc, &args(json!({"id": "m-mine", "color": "#123456"}))).unwrap();
     assign(&mut doc, Some("m-mine"), &["body1".into(), "body2".into()], &[("body3".into(), 1)]).unwrap();
-    assign(&mut doc, Some("m-steel"), &["body4".into()], &[]).unwrap();
+    assign(&mut doc, Some("steel"), &["body4".into()], &[]).unwrap();
     doc.insert("facePrints".into(), json!({"body3#1": {"area": 1}}));
     let gone = remove(&mut doc, &["m-mine".into()]).unwrap();
     assert_eq!(gone.bodies, vec!["body1".to_string(), "body2".to_string()]);
     assert_eq!(gone.faces, vec![("body3".to_string(), 1)]);
-    assert_eq!(doc["bodyMaterial"], json!({"body4": "m-steel"}));
+    assert_eq!(doc["bodyMaterial"], json!({"body4": "steel"}));
     assert!(!doc.contains_key("faceMaterials") && !doc.contains_key("facePrints"));
     assert!(!ids(&doc).contains(&"m-mine".to_string()));
     assert!(remove(&mut doc, &["m-mine".into()]).unwrap_err().0.contains("m-mine"));
@@ -339,9 +361,12 @@ fn a_node_editor_graph_with_the_principled_bsdf_is_kept_whole() {
 }
 
 #[test]
-fn the_list_names_each_material_its_wearers_and_the_starter_to_copy_from() {
+fn the_list_shows_what_is_made_or_worn_and_names_the_shipped_rest() {
     let mut doc = new_document();
+    let list = |doc: &Doc| fundacad_mcp::materials_doc::list(doc, &[]).unwrap();
     let text = list(&doc);
+    assert!(text.len() < 4000, "{} bytes", text.len());
+    assert!(text.contains("metal: aluminum, aluminum-brushed, "), "{text}");
     assert!(text.contains("no materials of its own"), "{text}");
     set(&mut doc, &args(json!({"id": "m-mine", "color": "#123456", "emissive": 0.5}))).unwrap();
     assign(&mut doc, Some("m-mine"), &["body1".into()], &[("body2".into(), 3)]).unwrap();
@@ -350,7 +375,14 @@ fn the_list_names_each_material_its_wearers_and_the_starter_to_copy_from() {
     assert!(text.contains(r##""id":"m-mine","name":"Material","color":"#123456","emissive":0.5"##), "{text}");
     assert!(text.contains("body1") && text.contains("body2 F3"), "{text}");
     assert!(text.contains("m-lost"), "a body wearing a missing material is pointed out: {text}");
-    assert!(text.contains("m-aluminium (Aluminum)"), "{text}");
+    assign(&mut doc, Some("chrome"), &["body3".into()], &[]).unwrap();
+    remove(&mut doc, &["gold".into()]).unwrap();
+    let text = list(&doc);
+    assert!(text.contains(r##""metalness":1,"roughness":0.03} worn by bodies body3"##), "{text}");
+    assert!(text.ends_with("to copy with `from`:\nmetal: gold"), "{text}");
+    let one = fundacad_mcp::materials_doc::list(&doc, &["gold".into()]).unwrap();
+    assert!(one.starts_with(r##"{"id":"gold","##) && one.contains("surfaceGraph"), "{one}");
+    assert!(fundacad_mcp::materials_doc::list(&doc, &["nope".into()]).unwrap_err().0.contains("nope"));
 }
 
 #[test]
@@ -459,7 +491,7 @@ fn the_live_edit_says_what_a_material_edit_changed_and_nothing_else() {
     assert_eq!(edit["library"], Value::Array(library(&edited).into_iter().map(Value::Object).collect()));
     assert!(edit.get("bodies").is_none() && edit.get("faces").is_none(), "{edit}");
 
-    // The starter library stands in for a missing one, so writing it down is no change.
+    // The shipped library stands in for a missing one, so writing it down is no change.
     let mut bare = new_document();
     let plain = bare.clone();
     assign(&mut bare, None, &["body1".to_string()], &[]).unwrap();
@@ -596,8 +628,8 @@ fn mixed_of(id: &str, a: &str, b: &str) -> serde_json::Map<String, Value> {
 #[test]
 fn a_mix_brings_in_materials_of_the_document_but_never_itself() {
     let mut doc = new_document();
-    set(&mut doc, &mixed_of("m-worn", "m-steel", "m-rubber")).unwrap();
-    set(&mut doc, &mixed_of("m-outer", "m-worn", "m-gold")).unwrap();
+    set(&mut doc, &mixed_of("m-worn", "steel", "rubber")).unwrap();
+    set(&mut doc, &mixed_of("m-outer", "m-worn", "gold")).unwrap();
     for (id, a, word) in [
         ("m-worn", "m-worn", "itself"),
         ("m-worn", "m-outer", "itself"),
@@ -605,7 +637,7 @@ fn a_mix_brings_in_materials_of_the_document_but_never_itself() {
         ("m-new", "", "needs material"),
     ] {
         let before = doc.clone();
-        let why = set(&mut doc, &mixed_of(id, a, "m-steel")).unwrap_err().0;
+        let why = set(&mut doc, &mixed_of(id, a, "steel")).unwrap_err().0;
         assert!(why.contains(word), "{why}");
         assert_eq!(doc, before);
     }
@@ -621,14 +653,14 @@ fn a_mix_brings_in_materials_of_the_document_but_never_itself() {
 #[test]
 fn a_removed_material_stays_as_the_last_look_where_it_was_brought_in() {
     let mut doc = new_document();
-    set(&mut doc, &mixed_of("m-worn", "m-steel", "m-rubber")).unwrap();
-    set(&mut doc, &mixed_of("m-outer", "m-worn", "m-gold")).unwrap();
-    remove(&mut doc, &["m-worn".into(), "m-steel".into()]).unwrap();
+    set(&mut doc, &mixed_of("m-worn", "steel", "rubber")).unwrap();
+    set(&mut doc, &mixed_of("m-outer", "m-worn", "gold")).unwrap();
+    remove(&mut doc, &["m-worn".into(), "steel".into()]).unwrap();
     let outer = find(&doc, "m-outer");
     let kept = &outer["surfaceGraph"]["nodes"][0]["params"]["last"];
     assert_eq!((&kept["id"], &kept["color"]), (&json!("m-worn"), &json!("#9aa7b4")));
     let inner = &kept["surfaceGraph"]["nodes"];
-    assert_eq!(inner[0]["params"]["last"]["id"], "m-steel");
+    assert_eq!(inner[0]["params"]["last"]["id"], "steel");
     assert_eq!(inner[1]["params"].get("last"), None, "rubber is still there");
     assert_eq!(outer["surfaceGraph"]["nodes"][1]["params"].get("last"), None);
     set(&mut doc, &args(json!({"id": "m-outer", "roughness": 0.2}))).unwrap();
@@ -725,7 +757,7 @@ fn a_reroute_passes_any_wire_on_and_the_editors_groups_and_names_are_kept() {
         let mut list = nodes.as_array().unwrap().clone();
         list.push(json!({"id": "out", "type": "output", "in": {"surface": "r"}}));
         list.push(json!({"id": "r", "type": "reroute", "in": {"in": "m"}}));
-        args(json!({"id": "m-steel", "surfaceGraph": {"nodes": list, "output": "out", "frames": frames}}))
+        args(json!({"id": "steel", "surfaceGraph": {"nodes": list, "output": "out", "frames": frames}}))
     };
     let nodes = json!([
         {"id": "m", "type": "principled", "in": {"baseColor": "b", "roughness": "b"}},
@@ -737,7 +769,7 @@ fn a_reroute_passes_any_wire_on_and_the_editors_groups_and_names_are_kept() {
         {"id": "f", "nodes": ["a", "b"]}, {"nodes": ["n"]}, 4]);
     let mut doc = new_document();
     set(&mut doc, &graph(nodes, frames)).unwrap();
-    let kept = &find(&doc, "m-steel")["surfaceGraph"];
+    let kept = &find(&doc, "steel")["surfaceGraph"];
     let want = json!([
         {"id": "f", "name": "Pattern", "nodes": ["n", "a"], "folded": true}, {"id": "frame1", "nodes": ["b"]}]);
     assert_eq!(kept["frames"], want);
@@ -755,5 +787,5 @@ fn a_reroute_passes_any_wire_on_and_the_editors_groups_and_names_are_kept() {
     }
     let bare = json!([{"id": "m", "type": "principled"}]);
     set(&mut doc, &graph(bare, json!([]))).unwrap();
-    assert!(find(&doc, "m-steel")["surfaceGraph"].get("frames").is_none());
+    assert!(find(&doc, "steel")["surfaceGraph"].get("frames").is_none());
 }

@@ -16,149 +16,82 @@
   },
   "materials": [
     {
-      "id": "m-aluminium",
-      "name": "Aluminum",
-      "color": "#b8bcc0",
-      "metalness": 0.9,
-      "roughness": 0.35
-    },
-    {
-      "id": "m-steel",
-      "name": "Steel",
+      "id": "steel",
+      "name": "Steel, machined",
       "color": "#8f959b",
+      "group": "metal",
       "metalness": 0.95,
-      "roughness": 0.28
-    },
-    {
-      "id": "m-brass",
-      "name": "Brass",
-      "color": "#c9a227",
-      "metalness": 0.9,
-      "roughness": 0.3
-    },
-    {
-      "id": "m-copper",
-      "name": "Copper",
-      "color": "#b06a3b",
-      "metalness": 0.95,
-      "roughness": 0.25
-    },
-    {
-      "id": "m-gold",
-      "name": "Gold",
-      "color": "#d4af37",
-      "metalness": 1,
-      "roughness": 0.22
-    },
-    {
-      "id": "m-chrome",
-      "name": "Chrome",
-      "color": "#e8ecf0",
-      "metalness": 1,
-      "roughness": 0.03
-    },
-    {
-      "id": "m-titanium",
-      "name": "Titanium",
-      "color": "#9a9ea3",
-      "metalness": 0.9,
-      "roughness": 0.42
-    },
-    {
-      "id": "m-carpaint",
-      "name": "Car paint, red",
-      "color": "#a51321",
-      "metalness": 0.55,
-      "roughness": 0.38,
-      "clearcoat": 1
-    },
-    {
-      "id": "m-ceramic",
-      "name": "Ceramic, glazed",
-      "color": "#eceae4",
-      "metalness": 0,
-      "roughness": 0.32,
-      "clearcoat": 1
-    },
-    {
-      "id": "m-plastic-white",
-      "name": "Plastic, white",
-      "color": "#e8e8e8",
-      "metalness": 0.02,
-      "roughness": 0.6
-    },
-    {
-      "id": "m-plastic-black",
-      "name": "Plastic, black",
-      "color": "#232323",
-      "metalness": 0.02,
-      "roughness": 0.5
-    },
-    {
-      "id": "m-rubber",
-      "name": "Rubber",
-      "color": "#1d1f22",
-      "metalness": 0,
-      "roughness": 0.95
-    },
-    {
-      "id": "m-wood",
-      "name": "Wood",
-      "color": "#9a6b3f",
-      "metalness": 0,
-      "roughness": 0.8
-    },
-    {
-      "id": "m-glass",
-      "name": "Glass",
-      "color": "#cfe4ee",
-      "metalness": 0,
-      "roughness": 0.05,
-      "opacity": 0.25
-    },
-    {
-      "id": "m-glass-frosted",
-      "name": "Glass, frosted",
-      "color": "#e6eef2",
-      "metalness": 0,
-      "roughness": 0.5,
-      "opacity": 0.3
-    },
-    {
-      "id": "m-glass-tinted",
-      "name": "Glass, tinted",
-      "color": "#d8efe6",
-      "metalness": 0,
-      "roughness": 0.05,
-      "opacity": 0.2,
-      "attenuationColor": "#2a8f6a",
-      "attenuationDistance": 20
-    },
-    {
-      "id": "m-diamond",
-      "name": "Diamond",
-      "color": "#f4f8fb",
-      "metalness": 0,
-      "roughness": 0,
-      "opacity": 0.1,
-      "ior": 2.42,
-      "dispersion": 5
-    },
-    {
-      "id": "m-acrylic",
-      "name": "Acrylic, clear",
-      "color": "#dfeaf0",
-      "metalness": 0,
-      "roughness": 0.15,
-      "opacity": 0.45
-    },
-    {
-      "id": "m-emitter",
-      "name": "Indicator, lit",
-      "color": "#42e07a",
-      "metalness": 0,
-      "roughness": 0.4,
-      "emissive": 0.8
+      "roughness": 0.28,
+      "surfaceGraph": {
+        "nodes": [
+          {
+            "id": "noise",
+            "type": "noise",
+            "params": {
+              "scale": 12,
+              "detail": 3,
+              "roughness": 0.55
+            }
+          },
+          {
+            "id": "drift",
+            "type": "mix",
+            "params": {
+              "a": 0.22,
+              "b": 0.33
+            },
+            "in": {
+              "t": "noise"
+            }
+          },
+          {
+            "id": "scratches",
+            "type": "scratches",
+            "params": {
+              "scale": 30,
+              "angle": 0.6
+            }
+          },
+          {
+            "id": "rough",
+            "type": "mix",
+            "params": {
+              "b": 0.42
+            },
+            "in": {
+              "t": "scratches",
+              "a": "drift"
+            }
+          },
+          {
+            "id": "tone",
+            "type": "ramp",
+            "params": {
+              "colorA": "#8a9096",
+              "colorB": "#949aa0"
+            },
+            "in": {
+              "t": "noise"
+            }
+          },
+          {
+            "id": "bsdf",
+            "type": "principled",
+            "in": {
+              "roughness": "rough",
+              "baseColor": "tone"
+            }
+          },
+          {
+            "id": "out",
+            "type": "output",
+            "in": {
+              "surface": "bsdf"
+            }
+          }
+        ],
+        "output": "out"
+      }
     },
     {
       "id": "m-teal-paint",
@@ -214,19 +147,21 @@
     {
       "id": "m-green-glass",
       "name": "Green glass",
-      "color": "#cfe4ee",
+      "color": "#ffffff",
+      "group": "glass",
       "metalness": 0,
-      "roughness": 0.05,
-      "opacity": 0.25,
-      "attenuationColor": "#2a8f6a"
+      "roughness": 0,
+      "attenuationColor": "#2a8f6a",
+      "transmissionWeight": 1
     }
   ],
+  "materialsSet": 5,
   "bodyMaterial": {
     "body1": "m-teal-paint"
   },
   "faceMaterials": {
     "body1#5": "m-green-glass",
-    "body1#4": "m-steel"
+    "body1#4": "steel"
   },
   "facePrints": {
     "body1#5": {

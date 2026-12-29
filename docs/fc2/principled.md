@@ -6,8 +6,13 @@ node editor planned later can compile a graph to WGSL that feeds them by socket 
 ## Where materials live
 
 - Document: the `materials` library (a list of entries with an `id`) and `bodyMaterial` (body id to material id).
-  `crates/fundacad-app/src/viewport/material.rs` reads an entry into `Finish`, holds the starter presets (`STARTER`)
-  and writes edits (`set_field`). Paint slots override the color only (`viewport/paint.rs`).
+  `crates/fundacad-app/src/viewport/material.rs` reads an entry into `Finish` and writes edits (`set_field`). Paint slots
+  override the color only (`viewport/paint.rs`).
+- Shipped set: `crates/fundacad-core/assets/materials/shipped.fmat`, written by `tools/materials/build.py`. The app and
+  the MCP server read it through `fundacad_core::material_library`. A document that stored the set of an earlier
+  release (`retired.json`, `materialsSet` says which) takes up the new one and keeps what it wears or changed.
+- Groups: `group` on an entry, one of the shipped names or the user's own text (`viewport/material_groups.rs`).
+- Files: a `.fmat` is `{"version": 1, "materials": [...]}` with entries as the document holds them.
 - Editor: the Render dock's Material tab, `shell/render_dock/materials.rs`, one slider per `Field`.
 - Raster: `material::gpu` packs ten rows into the body uniform (`paint` to `lobes` in `viewport/shader.wgsl`),
   lit by `viewport/studio.wgsl` in the Realtime look.

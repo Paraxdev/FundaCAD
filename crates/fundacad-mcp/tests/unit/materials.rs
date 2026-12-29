@@ -17,15 +17,6 @@ fn cases<'a>(v: &'a Value, key: &str) -> &'a Vec<Value> {
 }
 
 #[test]
-fn starter_matches_the_app() {
-    let v = vectors();
-    assert_eq!(serde_json::to_string(&starter()).unwrap(), serde_json::to_string(&v["starter"]).unwrap());
-    for (i, m) in starter().iter().enumerate() {
-        assert_eq!(normalize_material(m, i).map(Value::Object).as_ref(), Some(m), "starter {i} is in normal form");
-    }
-}
-
-#[test]
 fn normalizes_like_the_app_in_the_same_key_order() {
     let v = vectors();
     for c in cases(&v, "normalize") {

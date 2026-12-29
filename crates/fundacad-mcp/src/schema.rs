@@ -70,6 +70,7 @@ const MATERIAL: &str = r##"## material
 The finer fields of `material_set` and its surface patterns. Each takes null to go back to its default.
 
 Fields:
+  group: the heading it stands under in Render's library, a shipped group's id or any text
   castsLight: false when a glowing part should not light its neighbors
   thickness: mm light travels through see-through material, left out is measured from the body
   attenuationColor: "#rrggbb" that light turns into inside see-through material, for tinted glass
@@ -116,7 +117,7 @@ Node types:
   checker (params width in mm, turn, blend, colorA, colorB) gives a color, "id:value" 0 or 1. dots (params spacing, diameter, rounded in mm, shift, turn, blend) gives 1 on a dot, "id:random" a number for each dot.
   fade (params way: linear along axis, ball out from the middle of the body or tube out from the line of axis; axis: alongZ, alongX or alongY; start and length in mm) gives a number from 0 to 1 over that length. A position wired in replaces the place counted from the middle of the body.
   wood (params axis, the way the trunk runs; ring: mm; wander: 0 to 4; fiber: 0 to 1; colorA, colorB) and marble (params scale: mm; wander: 0 to 4; vein: 0.02 to 1; colorA the stone, colorB the veins) run through the body in 3D and give a color, "id:value" the number behind it.
-  whitenoise (param scale: mm) gives a number for each small cube, "id:color" a color. flakes (params scale: mm; cover: 0 to 1, the share they take; tilt: 0 to 1) gives a number for each flake and 0 between them, "id:normal" the way it faces, for the Material node's normal. bodyrandom gives one number for each body, its copies too.
+  whitenoise (param scale: mm) gives a number for each small cube, "id:color" a color. flakes (params scale: mm; cover: 0 to 1, the share they take; tilt, uneven: 0 to 1) gives a number for each flake and 0 between them, "id:normal" the way it faces, for the Material node's normal. bodyrandom gives one number for each body, its copies too.
   Patterns smaller than a pixel fade into their average.
   ramp (params colorA, colorB, input t), colorramp (param stops "0:#000000;1:#ffffff", input t) turn a number into a color.
   mix (inputs a, b, t), math (inputs a, b) combine numbers. math's param op: add, subtract, multiply, divide, pow, log (of a to base b), sqrt, absolute, sign, min, max, smoothmin and smoothmax (input soft), greater, less, compare (1 when a and b are within input tolerance), round, floor, ceil, fraction, modulo, wrap (from input low up to b), pingpong, snap (to steps of b), sine, cosine, tangent (radians). sqrt, absolute, sign, the roundings, fraction and the three angle ones read a alone. A result with no value, such as a division by 0, is 0. param clamp: clamped holds it to 0 to 1.
