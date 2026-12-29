@@ -171,7 +171,8 @@ pub const KNOWN_KEYS: [&str; 49] = [
 
 pub const SURFACE_KINDS: [&str; 5] = ["noise", "scratches", "brushed", "voronoi", "wave"];
 
-pub const NODE_TYPES: [&str; 44] = [
+pub const NODE_TYPES: [&str; 45] = [
+    "reroute",
     "noise",
     "scratches",
     "brushed",
@@ -359,12 +360,54 @@ pub fn normalize_graph(raw: &Value) -> Option<Value> {
         if o.get("muted").and_then(Value::as_bool) == Some(true) {
             node.insert("muted".into(), Value::Bool(true));
         }
+        if let Some(name) = o.get("label").and_then(short_name) {
+            node.insert("label".into(), name);
+        }
         nodes.push(Value::Object(node));
     }
     if !nodes.iter().any(|n| n["id"] == output) {
         return None;
     }
-    Some(json!({ "nodes": nodes, "output": output }))
+    let frames = normalize_frames(r.get("frames"), &nodes);
+    let mut graph = json!({ "nodes": nodes, "output": output });
+    if !frames.is_empty() {
+        graph["frames"] = Value::Array(frames);
+    }
+    Some(graph)
+}
+
+fn short_name(v: &Value) -> Option<Value> {
+    let line: String = v.as_str()?.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let name: String = line.trim().chars().take(80).collect();
+    (!name.is_empty()).then(|| Value::from(name.trim_end()))
+}
+
+/// The groups of the node editor, each kept to nodes there are and each node in one of them.
+fn normalize_frames(raw: Option<&Value>, nodes: &[Value]) -> Vec<Value> {
+    let mut taken: HashSet<&str> = HashSet::new();
+    let mut out: Vec<Value> = vec![];
+    for f in raw.and_then(Value::as_array).into_iter().flatten() {
+        let ids = f["nodes"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        let own = |id: &&str| {
+            nodes.iter().any(|n| n["id"] == **id && !["output", "principled"].iter().any(|kind| n["type"] == *kind))
+        };
+        let members: Vec<&str> = ids.filter(own).filter(|id| taken.insert(id)).collect();
+        if members.is_empty() {
+            continue;
+        }
+        let asked = f["id"].as_str().filter(|id| !id.is_empty() && out.iter().all(|o| o["id"] != **id));
+        let fresh = || (1..).map(|n| format!("frame{n}")).find(|id| out.iter().all(|o| o["id"] != **id));
+        let id = asked.map(String::from).or_else(fresh).unwrap_or_default();
+        let mut frame = json!({ "id": id, "nodes": members });
+        if let Some(name) = short_name(&f["name"]) {
+            frame["name"] = name;
+        }
+        if f["folded"] == true {
+            frame["folded"] = Value::Bool(true);
+        }
+        out.push(frame);
+    }
+    out
 }
 
 /// Safe in a file name, a URL and a JSON key.

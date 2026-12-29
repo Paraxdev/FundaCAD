@@ -718,3 +718,42 @@ fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
         assert!(why.contains(word), "{bad}: {why}");
     }
 }
+
+#[test]
+fn a_reroute_passes_any_wire_on_and_the_editors_groups_and_names_are_kept() {
+    let graph = |nodes: Value, frames: Value| {
+        let mut list = nodes.as_array().unwrap().clone();
+        list.push(json!({"id": "out", "type": "output", "in": {"surface": "r"}}));
+        list.push(json!({"id": "r", "type": "reroute", "in": {"in": "m"}}));
+        args(json!({"id": "m-steel", "surfaceGraph": {"nodes": list, "output": "out", "frames": frames}}))
+    };
+    let nodes = json!([
+        {"id": "m", "type": "principled", "in": {"baseColor": "b", "roughness": "b"}},
+        {"id": "a", "type": "reroute", "in": {"in": "n"}, "label": "  Grain\n"},
+        {"id": "b", "type": "reroute", "in": {"in": "a"}, "params": {"wires": "asName"}},
+        {"id": "n", "type": "position"}]);
+    let frames = json!([
+        {"id": "f", "name": "Pattern", "nodes": ["n", "a", "m", "gone"], "folded": true},
+        {"id": "f", "nodes": ["a", "b"]}, {"nodes": ["n"]}, 4]);
+    let mut doc = new_document();
+    set(&mut doc, &graph(nodes, frames)).unwrap();
+    let kept = &find(&doc, "m-steel")["surfaceGraph"];
+    let want = json!([
+        {"id": "f", "name": "Pattern", "nodes": ["n", "a"], "folded": true}, {"id": "frame1", "nodes": ["b"]}]);
+    assert_eq!(kept["frames"], want);
+    let named: Vec<&Value> = kept["nodes"].as_array().unwrap().iter().filter(|n| n["label"] == "Grain").collect();
+    assert_eq!(named.len(), 1);
+
+    let refused = [
+        (json!([{"id": "m", "type": "noise"}]), "takes a shader"),
+        (json!([{"id": "m", "type": "reroute", "params": {"carries": "asShade"}}]), "takes carries as"),
+        (json!([{"id": "m", "type": "reroute", "in": {"in": "r"}}]), "loop"),
+    ];
+    for (nodes, why) in refused {
+        let e = set(&mut doc, &graph(nodes, json!([]))).unwrap_err().to_string();
+        assert!(e.contains(why), "{e} for {why}");
+    }
+    let bare = json!([{"id": "m", "type": "principled"}]);
+    set(&mut doc, &graph(bare, json!([]))).unwrap();
+    assert!(find(&doc, "m-steel")["surfaceGraph"].get("frames").is_none());
+}

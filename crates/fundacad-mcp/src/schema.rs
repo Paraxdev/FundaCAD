@@ -107,7 +107,7 @@ Fields:
   dirtAmount: 0 to 1, dirt in inner corners
   dirtColor: "#rrggbb" of the dirt, dark brown when left out
   surface: a simple pattern, {kind: noise, scratches, brushed, voronoi or wave; scale: feature size in mm, above 0; amount: 0 to 1, how much it pushes roughness; angle: radians, the direction of scratches, brushed and wave; bump: 0 to 1, relief; color: "#rrggbb" tint; colorAmount: 0 to 1}
-  surfaceGraph: a node graph as the node editor saves it, wins over `surface`, {nodes: [{id, type, params, in}], output: the output node's id}. `in` maps an input to the id of the node feeding it.
+  surfaceGraph: a node graph as the node editor saves it, wins over `surface`, {nodes: [{id, type, params, in}], output: the output node's id, frames}. `in` maps an input to the id of the node feeding it.
 
 Node types:
   noise (params dims: 3d, 2d or 4d; kind: fractal, multifractal, ridged, hybrid or hetero; scale, detail, roughness, lacunarity, distortion; offset for ridged, hybrid and hetero; gain for ridged and hybrid; input w, the fourth coordinate, in 4d), voronoi (params metric: straight, block or axis; feature: nearest, second, edge, smooth or rounded, an edge distance with round corners; scale; "id:random" is a number of its own for each cell), scratches, brushed, wave (params scale, angle), fresnel (param power, rises at grazing angles) give a number.
@@ -135,7 +135,8 @@ Node types:
   mixmaterials (inputs a, b, each a principled, a librarymaterial or another mixmaterials; input t, or param t without one, 0 gives a and 1 gives b) blends two whole materials.
   librarymaterial (param material: the id of another material of this document) gives that material and follows its edits. One made with this material itself is refused.
   output (input surface from principled, mixmaterials or librarymaterial; older graphs also roughness, bump, color with params roughAmount, bumpAmount, colorAmount, 0 to 1) is the one sink, shown as Surface out.
-  A node may carry x, y (its place in the node editor) and muted: true.
+  reroute (input in, any wire, which it passes on as it is; param wires: asWire or asName, which shows its name at the inputs it feeds in place of the wires) keeps a large graph readable.
+  A node may carry x, y (its place in the node editor), muted: true and label, a name of its own. The graph may carry frames, [{id, name, nodes: ids, folded}], which group nodes in the editor and change nothing drawn; the Material node and the output stay outside them.
 
 Example:
 {"id": "m-worn", "name": "Worn", "color": "#808890", "surfaceGraph": {"nodes": [{"id": "n", "type": "noise", "params": {"scale": 2}}, {"id": "o", "type": "output", "params": {"roughAmount": 0.5}, "in": {"roughness": "n"}}], "output": "o"}}"##;

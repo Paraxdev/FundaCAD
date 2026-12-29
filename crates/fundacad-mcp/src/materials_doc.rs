@@ -208,6 +208,7 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
 /// What each port takes: a number, a color, a vector, a normal (from bump) or a shader (from principled or another material).
 fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
     Some(match (kind, port) {
+        ("reroute", "in") => "all",
         ("output", "color") | ("principled", "baseColor" | "tint" | "subsurfaceRadius") => "color",
         ("output", "surface") | ("mixmaterials", "a" | "b") => "shader",
         ("principled", "normal") => "normal",
@@ -285,6 +286,28 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
     output.is_none().then_some(first)
 }
 
+/// What comes out of a line of reroutes, `carries` where nothing goes in.
+fn reroute_gives(node: &Value, by_id: &BTreeMap<&str, &Value>) -> Option<&'static str> {
+    let mut node = node;
+    for _ in 0..=by_id.len() {
+        let Some(from) = node["in"]["in"].as_str() else {
+            return Some(match node["params"]["carries"].as_str() {
+                Some("asColor") => "color",
+                Some("asVector") => "vector",
+                Some("asNormal") => "normal",
+                Some("asShader") => "shader",
+                _ => "number",
+            });
+        };
+        let (source, output) = wire(by_id, from)?;
+        if source["type"] != "reroute" {
+            return node_gives(source, output);
+        }
+        node = source;
+    }
+    None
+}
+
 /// The node a wire comes from and the output it names, `id` or `id:output`. An id that holds a colon wins.
 fn wire<'a>(by_id: &BTreeMap<&str, &'a Value>, from: &'a str) -> Option<(&'a Value, Option<&'a str>)> {
     if let Some(n) = by_id.get(from) {
@@ -308,7 +331,9 @@ const CLAMPS: &[&str] = &["unclamped", "clamped"];
 const AXES: &[&str] = &["alongZ", "alongX", "alongY"];
 
 /// The choices of the nodes that have them, the Picture's apart.
-const NODE_CHOICES: [(&str, &str, &[&str]); 11] = [
+const NODE_CHOICES: [(&str, &str, &[&str]); 13] = [
+    ("reroute", "carries", &["asValue", "asColor", "asVector", "asNormal", "asShader"]),
+    ("reroute", "wires", &["asWire", "asName"]),
     (
         "math",
         "op",
@@ -406,6 +431,7 @@ fn points_read(raw: &str) -> bool {
 /// Whether a wire that gives `gives` may go into a port that takes `wants`.
 fn fits(gives: &str, wants: &str) -> bool {
     match wants {
+        "all" => true,
         "any" => ["number", "color", "vector"].contains(&gives),
         _ if gives == wants => true,
         "vector" => gives == "number" || gives == "color",
@@ -503,7 +529,16 @@ fn graph_fault(graph: &Value) -> Option<String> {
             if source_kind == "output" {
                 return Some(format!("{id}.{port} is wired to the output node, which gives nothing"));
             }
-            let Some(gives) = node_gives(source, output) else {
+            let gives = match source_kind {
+                "reroute" if output.is_none() => match reroute_gives(source, &by_id) {
+                    Some(gives) => Some(gives),
+                    // A line of them that ends nowhere or in itself is told where it does.
+                    None => continue,
+                },
+                "reroute" => None,
+                _ => node_gives(source, output),
+            };
+            let Some(gives) = gives else {
                 return Some(format!("{id}.{port} is wired to {src}, an output that node does not give"));
             };
             let light = kind == "principled" && port == "emission" && gives == "color";
