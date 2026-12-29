@@ -400,6 +400,12 @@ impl Viewport {
         if let Some(arm) = self.arm().filter(tools::places) {
             return self.place_target(arm, pick, cx);
         }
+        if let (Pick::Sketch { feature }, true) = (&pick, self.picks_path()) {
+            if let Some(Err(why)) = self.run_edit(|r, d| tools::along::follow(r, d, feature), cx) {
+                self.say(why, cx);
+            }
+            return;
+        }
         let (Some(tool), Some(value)) = (self.tool.as_ref(), tools::entry(&pick)) else { return };
         let Some(arm) = tool.arm else { return };
         // The pushed face is clicked anywhere on it, not only at the point its selector holds.
@@ -469,6 +475,17 @@ impl Viewport {
             }
             None => {}
         }
+    }
+
+    /// Whether a click names what a Path Pattern follows.
+    pub(super) fn picks_path(&self) -> bool {
+        let (Some(run), Some(doc)) = (self.running(), self.doc()) else { return false };
+        run.arm == Some(tools::along::ALONG) && tools::feature(doc, &run.feature).is_some_and(tools::along::is)
+    }
+
+    /// The sketch whose curve is under the cursor while a pattern's path is picked.
+    pub(super) fn path_curve(&self, position: gpui::Point<gpui::Pixels>) -> Option<Pick> {
+        self.picks_path().then(|| self.sketch_curve_pick(position)).flatten()
     }
 
     pub fn clear_target(&mut self, cx: &mut Context<Self>) {

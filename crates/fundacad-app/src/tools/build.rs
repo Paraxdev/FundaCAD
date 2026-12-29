@@ -217,14 +217,15 @@ pub fn loft(_: &Doc, s: &Selection) -> Result<Start, String> {
 pub const PROFILE: Target = Target { field: "profile", kind: PickKind::Area, many: false };
 pub const PATH: Target = Target { field: "path", kind: PickKind::Sketch, many: false };
 
-/// The sketches a sweep of `profile` could follow, as FC1 sweepFrom: every sketch before the marker but the profile's.
-pub fn path_candidates(doc: &Doc, profile: &str) -> Vec<String> {
-    crate::sketch::areas::shown_editors(doc, true, Some(profile)).map(|e| e.feature).collect()
+/// The sketches a feature could follow, as FC1 sweepFrom: every one before the marker but `profile`, the hidden ones
+/// too when `all`.
+pub fn path_candidates(doc: &Doc, all: bool, profile: Option<&str>) -> Vec<String> {
+    crate::sketch::areas::shown_editors(doc, all, profile).map(|e| e.feature).collect()
 }
 
 /// FC1 sweepFrom: no other sketch refuses the profile, a lone one is the path, several leave the path to pick.
 fn sweep_path(doc: &Doc, profile: &str) -> Result<Option<String>, String> {
-    match path_candidates(doc, profile).as_slice() {
+    match path_candidates(doc, true, Some(profile)).as_slice() {
         [] => Err(t("tool.sweep.needPath")),
         [only] => Ok(Some(only.clone())),
         _ => Ok(None),
@@ -515,6 +516,11 @@ pub fn after_pick(doc: &mut Doc, id: &str, field: &str, pick: &Pick) {
                 f.remove("taper");
             }
         }
+        (_, "patternPath", "edges") => {
+            if let Ok(f) = super::feature_mut(doc, id) {
+                f.remove("path");
+            }
+        }
         _ => {}
     }
 }
@@ -538,6 +544,7 @@ pub fn short(doc: &Doc, id: &str) -> Option<String> {
         "loft" if entries(doc, id, "profiles").len() < 2 => Some(t("tool.build.twoProfiles")),
         "sweep" if super::empty(feature(doc, id)?, "path") => Some(t("tool.build.needPath")),
         "thread" => super::thread::short(feature(doc, id)?),
+        "patternPath" if super::along::unset(feature(doc, id)?) => Some(t("tool.pattern.needPath")),
         _ => None,
     }
 }

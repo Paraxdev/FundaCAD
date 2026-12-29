@@ -11,7 +11,7 @@ pub(crate) mod options;
 pub(crate) mod parse;
 mod targets;
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 pub use binding::{check_bound_angles, parse_edit, store_formula, Formula};
 pub use fields::{num_fields, value_problem, Kind, Rule};
@@ -185,7 +185,7 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
             ("mechanism", "drive") => options::mechanism_drive_choice(f),
             ("split", "plane") => options::modify::split_plane_choice(f, &all),
             ("revolve", "axis") => build_rows::revolve_axis_choice(doc, f, &all),
-            ("sweep", "path") => build_rows::sweep_path_choice(f, &all),
+            ("sweep" | "patternPath", "path") => build_rows::path_choice(f, &all),
             _ => options::datum_choice_row(ty, f, c.field, &all).unwrap_or_else(|| {
                 (
                     c.options.iter().map(|&(v, l)| Choice { value: v.into(), label: crate::i18n::t(l) }).collect(),
@@ -303,8 +303,14 @@ pub fn option_patch(doc: &Map<String, Value>, id: &str, field: &str, value: &Val
     if ty == "revolve" && field == "axis" {
         patch = build_rows::revolve_axis_patch(doc, f, &features(doc), s)?;
     }
-    if ty == "sweep" && field == "path" && s.is_empty() {
+    if matches!(ty, "sweep" | "patternPath") && field == "path" && s.is_empty() {
         return None;
+    }
+    if ty == "patternPath" && field == "path" {
+        patch.push(("edges".into(), None));
+    }
+    if ty == "patternPath" && field == "spread" && s == "distance" && f.get("spacing").is_none_or(Value::is_null) {
+        patch.push(("spacing".into(), Some(json!(10))));
     }
     if ty == "mechanism" && field == "drive" {
         patch = options::mechanism_drive_patch(s);

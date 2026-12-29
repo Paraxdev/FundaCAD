@@ -200,6 +200,7 @@ pub(crate) fn built_in(f: &Map<String, Value>) -> Option<(&'static str, &'static
         "patternRect" => ("patternRect", "Rect Pattern"),
         "patternLinear" => ("patternLinear", "Linear Pattern"),
         "patternCircular" => ("patternCircular", "Circular Pattern"),
+        "patternPath" => ("patternPath", "Path Pattern"),
         "simplifyMesh" => ("simplifyMesh", "Simplify Mesh"),
         "cleanUp" => ("cleanUp", "Clean Up"),
         "scale" => ("scale", "Scale"),

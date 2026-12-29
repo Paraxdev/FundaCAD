@@ -166,6 +166,7 @@ pub const MODEL: &[Group] = &[
                 children: &[
                     tool("pattern-linear", "tool.linearPattern", "patternLinear"),
                     tool("pattern-circular", "tool.circularPattern", "patternCircular"),
+                    tool("pattern-path", "tool.pathPattern", "patternPath"),
                     tool("pattern-rect", "tool.rectPattern", "patternRect"),
                 ],
             },

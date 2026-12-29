@@ -470,6 +470,7 @@ const CAPS: &[(&str, &[Kind], usize)] = &[
     ("move", &[Kind::Body, Kind::Area], 1),
     ("pattern-linear", &[Kind::Body, Kind::Face], 1),
     ("pattern-circular", &[Kind::Body, Kind::Face], 1),
+    ("pattern-path", &[Kind::Body, Kind::Face], 1),
     ("mirror", &[Kind::Body], 1),
     ("boolean-union", &[Kind::Body], 2),
     ("boolean-subtract", &[Kind::Body], 2),

@@ -84,6 +84,7 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
         "move" | "duplicate" | "mirror" | "patternRect" | "patternLinear" | "patternCircular" => {
             const { &[BODIES_OR_ACTIVE] }
         }
+        "patternPath" => const { &[BODIES_OR_ACTIVE, empty(EDGES, "selectionTarget.empty.none")] },
         "removeBody" => const { &[BODIES] },
         "mechanism" => const { &[row("ground", "selectionTarget.ground", TargetKind::Body)] },
         "split" | "separate" => const { &[SPLIT_BODIES] },

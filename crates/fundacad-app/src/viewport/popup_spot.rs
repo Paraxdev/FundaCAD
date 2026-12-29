@@ -53,6 +53,10 @@ pub fn model_point(f: &Value, shown: &[Arc<Body>]) -> Option<(Vec3, [f32; 2])> {
             let at = gizmo::anchor(kind, f, gizmo::pivot_of(kind, f, centre));
             Some((at, [24. + CURSOR, 84. + CURSOR]))
         }
+        "patternPath" => {
+            let (lo, hi) = tools::sources_extent(f, shown)?;
+            Some(((Vec3::from(lo) + Vec3::from(hi)) * 0.5, [28., 28.]))
+        }
         // moveTool.ts FIELDS_OFFSET_PX, right of the scale cubes so the fields never cover a handle.
         "move" | "duplicate" => {
             let kind = gizmo::kind(f)?;
@@ -129,7 +133,7 @@ pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
 
 /// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply", and the clean
 /// click off the handles that ends moveTool.ts, planeOffsetTool.ts and datumPoseTool.ts.
-const CLICK_COMMITS: [&str; 16] = [
+const CLICK_COMMITS: [&str; 17] = [
     "extrude",
     "rib",
     "thread",
@@ -140,6 +144,7 @@ const CLICK_COMMITS: [&str; 16] = [
     "thicken",
     "patternLinear",
     "patternCircular",
+    "patternPath",
     "split",
     "move",
     "duplicate",

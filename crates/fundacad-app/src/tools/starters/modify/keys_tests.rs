@@ -31,6 +31,9 @@ fn brackets_drop_and_add_a_copy_between_one_and_a_hundred() {
     assert_eq!(press(&rect, "]", &[]), Some(json!({"type": "patternRect", "countX": 4, "countY": 3})));
     let circ = json!({"type": "patternCircular", "count": 6, "angle": 360, "axis": "Z"});
     assert_eq!(press(&circ, "[", &[]), Some(json!({"type": "patternCircular", "count": 5, "angle": 360, "axis": "Z"})));
+    let along = |count: i64| json!({"type": "patternPath", "count": count, "path": "s1"});
+    assert_eq!(press(&along(4), "+", &[]), Some(along(5)));
+    assert_eq!(press(&along(1), "-", &[]), None);
 }
 
 #[test]

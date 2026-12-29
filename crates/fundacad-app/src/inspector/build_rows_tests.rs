@@ -89,14 +89,18 @@ fn the_sweep_path_row_lists_the_other_sketches_above() {
         sketch("f1"), {"id": "f2", "type": "sketch", "name": " Rail "}, {"id": "f3", "type": "box"},
         {"id": "f4", "type": "sweep", "profile": "f1", "path": "f2"}, sketch("f5"),
     ]}));
-    let (options, current) = sweep_path_choice(all(&d)[3], &all(&d));
+    let (options, current) = path_choice(all(&d)[3], &all(&d));
     assert_eq!((values(&options), current.as_str()), (vec![("f2", "Rail")], "f2"));
     let none = doc(json!({"features": [sketch("f1"), {"id": "f2", "type": "sweep", "profile": "f1"}]}));
-    let (options, current) = sweep_path_choice(all(&none)[1], &all(&none));
+    let (options, current) = path_choice(all(&none)[1], &all(&none));
     assert_eq!((values(&options), current.as_str()), (vec![("", "None")], ""));
     let gone = doc(
         json!({"features": [sketch("f1"), sketch("f2"), sketch("f3"), {"id": "f4", "type": "sweep", "profile": "f2", "path": "f9"}]}),
     );
-    let (options, current) = sweep_path_choice(all(&gone)[3], &all(&gone));
+    let (options, current) = path_choice(all(&gone)[3], &all(&gone));
     assert_eq!((values(&options), current.as_str()), (vec![("f1", "f1"), ("f3", "f3"), ("f9", "f9 (missing)")], "f9"));
+    let edges =
+        doc(json!({"features": [sketch("f1"), {"id": "f2", "type": "patternPath", "edges": {"kind": "edge"}}]}));
+    let (options, current) = path_choice(all(&edges)[1], &all(&edges));
+    assert_eq!((values(&options), current.as_str()), (vec![("", "Edges"), ("f1", "f1")], ""));
 }

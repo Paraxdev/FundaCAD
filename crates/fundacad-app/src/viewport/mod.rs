@@ -137,6 +137,9 @@ mod over_trace;
 pub mod paint;
 pub mod panorama;
 mod pass_time;
+#[cfg(test)]
+#[path = "path_pattern_tests.rs"]
+mod path_pattern_tests;
 mod pick;
 mod pick_color;
 mod pick_scope;
