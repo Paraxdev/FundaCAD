@@ -61,6 +61,11 @@ done
 for lib in "$built" "$work/out/libfundacad_engine.so"; do
   if "$llvm/llvm-nm" -D "$lib" | grep -E ' U __(real|wrap)_pthread'; then echo "$lib lacks half of its key calls" >&2; exit 1; fi
 done
+engine=$work/target-app-armv8-a/$triple/release/fundacad-engine
+if [ -f "$engine" ] && ! "$llvm/llvm-nm" "$engine" | grep ' __wrap_pthread_key_create$' > /dev/null; then
+  echo "the engine lacks the wrapped keys, delete $work/out/libfundacad_engine.so and build again" >&2
+  exit 1
+fi
 for symbol in ANativeActivity_onCreate Java_dev_fundacad_gpui_GpuiActivity_ __wrap_pthread_key_create; do
   "$llvm/llvm-nm" -D --defined-only "$built" | grep "$symbol" > /dev/null || { echo "the library lacks $symbol" >&2; exit 1; }
 done

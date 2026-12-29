@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::{Destructor, Keys, Table};
 
 const EAGAIN: c_int = 11;
-const ENOMEM: c_int = 12;
 const EINVAL: c_int = 22;
 
 extern "C" {
@@ -13,6 +12,8 @@ extern "C" {
     fn __real_pthread_key_delete(key: c_int) -> c_int;
     fn __real_pthread_getspecific(key: c_int) -> *mut c_void;
     fn __real_pthread_setspecific(key: c_int, value: *const c_void) -> c_int;
+    // Not std's, which may use thread locals of its own.
+    fn abort() -> !;
 }
 
 static ALL: Keys = Keys::new();
@@ -51,7 +52,7 @@ unsafe extern "C" fn thread_end(table: *mut c_void) {
 
 #[no_mangle]
 unsafe extern "C" fn __wrap_pthread_key_create(key: *mut c_int, destructor: Option<Destructor>) -> c_int {
-    match ALL.create(destructor) {
+    match real().and_then(|_| ALL.create(destructor)) {
         Some(k) => {
             *key = k as c_int;
             0
@@ -78,28 +79,28 @@ unsafe extern "C" fn __wrap_pthread_getspecific(key: c_int) -> *mut c_void {
     }
 }
 
+// Note: a value that cannot be kept ends the program. std ignores the error, and its thread locals would start anew at
+// every access.
 #[no_mangle]
 unsafe extern "C" fn __wrap_pthread_setspecific(key: c_int, value: *const c_void) -> c_int {
     let key = key as usize;
     if ALL.age(key).is_none() {
         return EINVAL;
     }
-    let Some(real) = real() else { return ENOMEM };
+    let Some(real) = real() else { return EINVAL };
     let table = match NonNull::new(__real_pthread_getspecific(real).cast::<Table>()) {
         Some(t) => t,
         None if value.is_null() => return 0,
         None => {
-            let Some(t) = Table::alloc() else { return ENOMEM };
+            let Some(t) = Table::alloc() else { abort() };
             if __real_pthread_setspecific(real, t.as_ptr().cast()) != 0 {
-                Table::release(t);
-                return ENOMEM;
+                abort();
             }
             t
         }
     };
-    if (*table.as_ptr()).set(&ALL, key, value.cast_mut()) {
-        0
-    } else {
-        ENOMEM
+    if !(*table.as_ptr()).set(&ALL, key, value.cast_mut()) {
+        abort();
     }
+    0
 }

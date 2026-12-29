@@ -151,7 +151,10 @@ impl Table {
             let mut key = 1;
             while key < (*t).len {
                 let value = (*t).get(keys, key);
-                if let Some(run) = (!value.is_null()).then(|| keys.destructor(key)).flatten() {
+                let run = keys.destructor(key);
+                // Read again after the destructor, which could be the one of a newer key.
+                let same = !value.is_null() && (*t).get(keys, key) == value;
+                if let Some(run) = run.filter(|_| same) {
                     (*(*t).entries.add(key)).value = null_mut();
                     run(value);
                     ran = true;
