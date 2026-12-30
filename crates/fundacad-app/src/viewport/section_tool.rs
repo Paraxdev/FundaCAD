@@ -8,7 +8,6 @@ pub(crate) mod tests;
 use glam::{Vec2, Vec3};
 use gpui::{point, px, Context, CursorStyle, Hsla, MouseButton, MouseMoveEvent, Pixels, Point, Window};
 
-use super::display::OverlayKind;
 use super::gizmo::{drag_handle, feel, parts, HandleKind};
 use super::inspecting::Card;
 use super::sketch_start::Target;
@@ -251,7 +250,7 @@ impl Viewport {
     }
 
     fn section_handle(&self) -> Option<Handle> {
-        if !self.section_editing() || !self.win.display.shows(OverlayKind::Section) {
+        if !self.section_editing() {
             return None;
         }
         let s = self.inspect.section?;

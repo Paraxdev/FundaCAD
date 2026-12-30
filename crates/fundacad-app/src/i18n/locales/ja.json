@@ -4731,7 +4731,7 @@
   "viewControls.mode.tipPaused": "{mode} (Z)、{paused}",
   "viewControls.moreAbove": "上にさらにビューコントロールがあります",
   "viewControls.moreBelow": "下にさらにビューコントロールがあります",
-  "viewControls.overlay": "{kind, select, edges {エッジの輪郭} highlight {選択とホバー} grid {グリッド} origin {原点と平面} sketches {スケッチ} sketchLabels {スケッチ寸法} handles {ギズモとハンドル} stress {応力記号} section {断面平面} other {参照画像}}",
+  "viewControls.overlay": "{kind, select, edges {エッジの輪郭} highlight {選択とホバー} grid {グリッド} origin {原点と平面} sketches {スケッチ} sketchLabels {スケッチ寸法} handles {ギズモとハンドル} stress {応力記号} other {参照画像}}",
   "viewControls.overlays": "オーバーレイ",
   "viewControls.overlays.back": "オーバーレイを元に戻す",
   "viewControls.overlays.clean": "ビューをすっきり表示",

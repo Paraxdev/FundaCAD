@@ -4731,7 +4731,7 @@
   "viewControls.mode.tipPaused": "{mode} (Z), {paused}",
   "viewControls.moreAbove": "Más controles de la vista arriba",
   "viewControls.moreBelow": "Más controles de la vista abajo",
-  "viewControls.overlay": "{kind, select, edges {Contornos de aristas} highlight {Selección y paso del cursor} grid {Cuadrícula} origin {Origen y planos} sketches {Bocetos} sketchLabels {Cotas de boceto} handles {Manipuladores y tiradores} stress {Símbolos de tensión} section {Plano de sección} other {Imágenes de referencia}}",
+  "viewControls.overlay": "{kind, select, edges {Contornos de aristas} highlight {Selección y paso del cursor} grid {Cuadrícula} origin {Origen y planos} sketches {Bocetos} sketchLabels {Cotas de boceto} handles {Manipuladores y tiradores} stress {Símbolos de tensión} other {Imágenes de referencia}}",
   "viewControls.overlays": "Superposiciones",
   "viewControls.overlays.back": "Recuperar las superposiciones",
   "viewControls.overlays.clean": "Vista limpia",

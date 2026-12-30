@@ -4731,7 +4731,7 @@
   "viewControls.mode.tipPaused": "{mode} (Z), {paused}",
   "viewControls.moreAbove": "Weitere Ansichtssteuerungen oben",
   "viewControls.moreBelow": "Weitere Ansichtssteuerungen unten",
-  "viewControls.overlay": "{kind, select, edges {Kantenumrisse} highlight {Auswahl und Überfahren} grid {Raster} origin {Ursprung und Ebenen} sketches {Skizzen} sketchLabels {Skizzenbemaßungen} handles {Gizmos und Griffe} stress {Spannungssymbole} section {Schnittebene} other {Referenzbilder}}",
+  "viewControls.overlay": "{kind, select, edges {Kantenumrisse} highlight {Auswahl und Überfahren} grid {Raster} origin {Ursprung und Ebenen} sketches {Skizzen} sketchLabels {Skizzenbemaßungen} handles {Gizmos und Griffe} stress {Spannungssymbole} other {Referenzbilder}}",
   "viewControls.overlays": "Einblendungen",
   "viewControls.overlays.back": "Einblendungen zurückholen",
   "viewControls.overlays.clean": "Ansicht aufräumen",

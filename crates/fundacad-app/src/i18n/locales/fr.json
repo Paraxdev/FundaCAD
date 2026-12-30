@@ -4731,7 +4731,7 @@
   "viewControls.mode.tipPaused": "{mode} (Z), {paused}",
   "viewControls.moreAbove": "Plus de commandes de la vue au-dessus",
   "viewControls.moreBelow": "Plus de commandes de la vue en dessous",
-  "viewControls.overlay": "{kind, select, edges {Contours des arêtes} highlight {Sélection et survol} grid {Grille} origin {Origine et plans} sketches {Esquisses} sketchLabels {Cotes d'esquisse} handles {Manipulateurs et poignées} stress {Symboles de contrainte} section {Plan de coupe} other {Images de référence}}",
+  "viewControls.overlay": "{kind, select, edges {Contours des arêtes} highlight {Sélection et survol} grid {Grille} origin {Origine et plans} sketches {Esquisses} sketchLabels {Cotes d'esquisse} handles {Manipulateurs et poignées} stress {Symboles de contrainte} other {Images de référence}}",
   "viewControls.overlays": "Surcouches",
   "viewControls.overlays.back": "Rétablir les surcouches",
   "viewControls.overlays.clean": "Vue épurée",

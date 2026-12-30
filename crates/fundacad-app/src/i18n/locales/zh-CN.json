@@ -4731,7 +4731,7 @@
   "viewControls.mode.tipPaused": "{mode} (Z)，{paused}",
   "viewControls.moreAbove": "上方还有更多视图控件",
   "viewControls.moreBelow": "下方还有更多视图控件",
-  "viewControls.overlay": "{kind, select, edges {边轮廓} highlight {选择和悬停} grid {网格} origin {原点和平面} sketches {草图} sketchLabels {草图尺寸} handles {操纵器和手柄} stress {应力符号} section {截面平面} other {参考图像}}",
+  "viewControls.overlay": "{kind, select, edges {边轮廓} highlight {选择和悬停} grid {网格} origin {原点和平面} sketches {草图} sketchLabels {草图尺寸} handles {操纵器和手柄} stress {应力符号} other {参考图像}}",
   "viewControls.overlays": "叠加层",
   "viewControls.overlays.back": "恢复叠加层",
   "viewControls.overlays.clean": "清爽视图",

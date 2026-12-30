@@ -191,12 +191,11 @@ pub enum OverlayKind {
     SketchLabels,
     Handles,
     Stress,
-    Section,
     References,
 }
 
 impl OverlayKind {
-    pub const ALL: [OverlayKind; 10] = [
+    pub const ALL: [OverlayKind; 9] = [
         OverlayKind::Edges,
         OverlayKind::Highlight,
         OverlayKind::Grid,
@@ -205,7 +204,6 @@ impl OverlayKind {
         OverlayKind::SketchLabels,
         OverlayKind::Handles,
         OverlayKind::Stress,
-        OverlayKind::Section,
         OverlayKind::References,
     ];
 
@@ -220,7 +218,6 @@ impl OverlayKind {
             OverlayKind::SketchLabels => "sketchLabels",
             OverlayKind::Handles => "handles",
             OverlayKind::Stress => "stress",
-            OverlayKind::Section => "section",
             OverlayKind::References => "references",
         }
     }

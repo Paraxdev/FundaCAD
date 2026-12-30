@@ -4,7 +4,7 @@ use glam::Vec3;
 use gpui::{point, px, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 use serde_json::json;
 
-use super::{typable, OverlayKind};
+use super::typable;
 use crate::inspect::section::Section;
 use crate::selection::Pick;
 use crate::viewport::inspecting::Card;
@@ -361,7 +361,7 @@ fn a_plane_row_arms_the_cut_and_other_rows_say_what_is_needed(app: &mut TestAppC
 }
 
 #[gpui::test]
-fn the_arrow_hides_with_the_section_overlay_and_comes_to_a_far_saved_cut(app: &mut TestAppContext) {
+fn the_arrow_stays_in_clean_view_and_comes_to_a_far_saved_cut(app: &mut TestAppContext) {
     let (v, cx) = mounted(app);
     let n = Vec3::new(0.6, 0.0, 0.8);
     act(&v, cx, |v, cx| {
@@ -371,8 +371,8 @@ fn the_arrow_hides_with_the_section_overlay_and_comes_to_a_far_saved_cut(app: &m
     });
     on(&v, cx, |v| {
         assert!((v.section_handle().unwrap().at - (MID + n * 1.5)).length() < 1e-3);
-        v.win.display.overlays.set(OverlayKind::Section, false);
-        assert!(v.section_handle().is_none() && v.section_editing());
+        v.win.display.overlays.on = false;
+        assert!(v.section_handle().is_some() && v.section_readout().is_some());
     });
 }
 

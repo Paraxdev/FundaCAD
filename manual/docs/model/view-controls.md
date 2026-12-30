@@ -17,7 +17,7 @@ Z steps through the [view modes](../render/view-modes.md).
 
 ## Overlays and Clean view
 
-Overlays, in Display, turns each extra the view draws on and off: Edge outlines, Selection and hover, Grid, Origin and planes, Sketches, Sketch dimensions, Gizmos and handles, Stress glyphs, Section plane and Reference images.
+Overlays, in Display, turns each extra the view draws on and off: Edge outlines, Selection and hover, Grid, Origin and planes, Sketches, Sketch dimensions, Gizmos and handles, Stress glyphs and Reference images.
 
 Shift+V is Clean view. It hides every overlay at once, and pressing it again brings them back. A running tool still shows its gizmo.
 

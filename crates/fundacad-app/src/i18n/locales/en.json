@@ -4731,7 +4731,7 @@
   "viewControls.mode.tipPaused": "{mode} (Z), {paused}",
   "viewControls.moreAbove": "More view controls above",
   "viewControls.moreBelow": "More view controls below",
-  "viewControls.overlay": "{kind, select, edges {Edge outlines} highlight {Selection and hover} grid {Grid} origin {Origin and planes} sketches {Sketches} sketchLabels {Sketch dimensions} handles {Gizmos and handles} stress {Stress glyphs} section {Section plane} other {Reference images}}",
+  "viewControls.overlay": "{kind, select, edges {Edge outlines} highlight {Selection and hover} grid {Grid} origin {Origin and planes} sketches {Sketches} sketchLabels {Sketch dimensions} handles {Gizmos and handles} stress {Stress glyphs} other {Reference images}}",
   "viewControls.overlays": "Overlays",
   "viewControls.overlays.back": "Bring overlays back",
   "viewControls.overlays.clean": "Clean view",
