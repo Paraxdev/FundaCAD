@@ -287,6 +287,7 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<Viewport>) -> AnyElem
     let row = div()
         .id(ElementId::Name(format!("rel:{i}").into()))
         .group(group.clone())
+        .flex_none()
         .flex()
         .items_center()
         .gap(px(S_2))
