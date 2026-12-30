@@ -177,14 +177,18 @@ fn keep(name: &str, px: &[u8]) {
     image::save_buffer(dir.join(name), px, W, H, image::ColorType::Rgba8).unwrap();
 }
 
-/// The mean gap of the shown light once each view's own display curve is undone: a plain 2.2 power in Realtime, sRGB
-/// in the tracer, which part visibly in the dark tones.
+fn srgb(v: f32) -> f32 {
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// The mean gap of the shown light once the display curve is undone.
 fn light_apart(real: &[u8], path: &[u8]) -> f32 {
-    let srgb = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-    let shown = |px: &[u8], f: &dyn Fn(f32) -> f32| -> Vec<u8> {
-        px.iter().map(|b| (f(*b as f32 / 255.0) * 255.0).round() as u8).collect()
-    };
-    apart(&shown(real, &|v| v.powf(2.2)), &shown(path, &srgb))
+    let shown = |px: &[u8]| -> Vec<u8> { px.iter().map(|b| (srgb(*b as f32 / 255.0) * 255.0).round() as u8).collect() };
+    apart(&shown(real), &shown(path))
 }
 
 /// The middle of the picture, all of it on the ball.
@@ -251,7 +255,7 @@ fn the_backdrop_builds_everywhere_and_draws_the_turned_panorama() {
                 let want = radiance(&held.full, at, ray(&u, ndc));
                 let got = &px[((y * W + x) * 4) as usize..][..3];
                 // Undo the display curve and the tone map, which is a plain offset under its shoulder.
-                let lin: Vec<f32> = got.iter().map(|b| (*b as f32 / 255.0).powf(2.2)).collect();
+                let lin: Vec<f32> = got.iter().map(|b| srgb(*b as f32 / 255.0)).collect();
                 let back = feed::inverse_neutral([lin[0], lin[1], lin[2]]);
                 (0..3).for_each(|i| assert!((back[i] - want[i]).abs() < 0.03, "{name} {x} {y}: {back:?} {want:?}"));
             }

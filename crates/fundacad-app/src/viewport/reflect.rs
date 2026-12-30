@@ -363,7 +363,9 @@ impl ReflectGpu {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("realtime reflections"),
-            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("reflect.wgsl"), include_str!("hdr.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("reflect.wgsl"), include_str!("srgb.wgsl"), include_str!("hdr.wgsl")).into(),
+            ),
         });
         let trace_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("realtime reflections"),

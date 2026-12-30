@@ -440,7 +440,7 @@ fn backdrop_light(d: vec3<f32>, rough: f32) -> vec3<f32> {
   if (studio.lamp_count.w < 0.5) {
     return unneutral(studio.back.rgb);
   }
-  return env_light(normalize(d + fan), rough) * u.light.x;
+  return shown_room(normalize(d + fan), rough) * u.light.x;
 }
 
 // What a ray that left the glass for good comes to.
@@ -470,7 +470,7 @@ fn open_light(p: vec3<f32>, d: vec3<f32>, rough: f32, gone: f32) -> vec3<f32> {
       let bare = behind_pixel(q);
       lit = min(dot(s.rgb + (1.0 - s.a) * bare, l) / max(dot(bare, l), 1e-4), 1.0);
     } else {
-      lit = 1.0 - floor_shade(q, floor_missing(q).x);
+      lit = 1.0 - floor_shade(q, floor_missing(q, lamp_spin(vec2<f32>(at))).x);
     }
   }
   return unneutral(neutral(sky) * lit);

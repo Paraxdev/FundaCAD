@@ -58,7 +58,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
   let light = 0.4 + 0.4 * max(dot(n, view_dir), 0.0) + 0.25 * max(dot(n, key), 0.0) + 0.1 * max(dot(n, fill), 0.0);
   var rgb = in.color * min(light, 1.0);
   if (u.encode_srgb.x > 0.5) {
-    rgb = pow(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+    rgb = to_srgb(rgb);
   }
   return vec4<f32>(rgb, s.deform.y);
 }
@@ -98,7 +98,7 @@ fn fs_cap(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
   let stripe = 1.0 - smoothstep(half_width - 0.8, half_width + 0.8, t);
   var rgb = mix(colour * 0.42, mix(colour, vec3<f32>(1.0), 0.25), stripe);
   if (u.encode_srgb.x > 0.5) {
-    rgb = pow(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+    rgb = to_srgb(rgb);
   }
   return vec4<f32>(rgb, 1.0);
 }

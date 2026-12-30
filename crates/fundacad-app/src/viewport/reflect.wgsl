@@ -202,7 +202,7 @@ fn fs_reflect(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
   let hs = vec2<i32>(textureDimensions(history));
   var col = textureLoad(history, clamp(vec2<i32>(uv * vec2<f32>(hs)), vec2<i32>(0), hs - 1), 0).rgb;
   if (r.params.w > 0.5) {
-    col = pow(max(col, vec3<f32>(0.0)), vec3<f32>(2.2));
+    col = from_srgb(col);
   }
   col = unneutral(col) / max(r.params.z, 1e-3);
   return vec4<f32>(col, hit.w * weight * edge_fade(uv));

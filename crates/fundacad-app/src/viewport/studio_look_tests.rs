@@ -230,6 +230,9 @@ fn a_room_turns_by_its_setting_and_the_shader_is_told() {
         refraction: Default::default(),
     };
     let u = uniforms(look, None);
-    assert_eq!(&u.lamp_count[2..], &[0.25, 1.0]);
+    assert_eq!(&u.lamp_count[2..], &[0.25, 2.0]);
+    let pano = super::super::panorama::PanoLook { id: 1, turn: 90.0, exposure: 0.0 };
+    assert_eq!(uniforms(StudioLook { pano: Some(pano), ..look }, None).lamp_count[3], 1.0);
+    assert_eq!(uniforms(StudioLook { behind: false, ..look }, None).lamp_count[3], 0.0);
     assert_ne!(u.sh, uniforms(StudioLook { turn: 0.0, ..look }, None).sh);
 }

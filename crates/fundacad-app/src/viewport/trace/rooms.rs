@@ -197,18 +197,30 @@ pub fn hemi_at(dir: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|i| (ground[i] + (sky[i] - ground[i]) * w) * k)
 }
 
+/// What Realtime's surfaces mirror: the hemisphere only lights them, as FundaCAD 1's does, or every colour wears a pale
+/// sheen. The Flat room is nothing but the hemisphere, so it keeps it.
+pub fn mirrored(room: Room, dir: [f32; 3]) -> [f32; 3] {
+    match room {
+        Room::None => hemi_at(dir),
+        _ => panels(room, dir),
+    }
+}
+
 /// The room's radiance along a world direction, the hemisphere included.
 pub fn radiance(room: Room, dir: [f32; 3]) -> [f32; 3] {
-    let base = match room {
+    let (base, h) = (panels(room, dir), hemi_at(dir));
+    [base[0] + h[0], base[1] + h[1], base[2] + h[2]]
+}
+
+fn panels(room: Room, dir: [f32; 3]) -> [f32; 3] {
+    match room {
         Room::None => [0.0; 3],
         Room::Studio => studio(dir),
         _ => {
             let (wall, k, panels) = spec(room).expect("a built room");
             built(dir, wall, k, panels)
         }
-    };
-    let h = hemi_at(dir);
-    [base[0] + h[0], base[1] + h[1], base[2] + h[2]]
+    }
 }
 
 pub fn environment(room: Room) -> Environment {

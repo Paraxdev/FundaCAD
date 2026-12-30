@@ -108,7 +108,9 @@ impl RefGpu {
     ) -> wgpu::RenderPipeline {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("reference images"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../refimage.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("../refimage.wgsl"), include_str!("../srgb.wgsl")).into(),
+            ),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("reference images"),

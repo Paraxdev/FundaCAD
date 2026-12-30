@@ -99,7 +99,7 @@ fn vs(
 
 fn encode(c: vec3<f32>) -> vec3<f32> {
   if (u.encode_srgb.x > 0.5) {
-    return pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+    return to_srgb(c);
   }
   return c;
 }
@@ -150,7 +150,7 @@ fn body_hue() -> vec3<f32> {
   let l = 0.55;
   let c = (1.0 - abs(2.0 * l - 1.0)) * 0.45;
   let srgb = (hue(fract(body.offset.w * 0.137 + 0.05)) - 0.5) * c + l;
-  return pow(srgb, vec3<f32>(2.2));
+  return from_srgb(srgb);
 }
 
 // The body wears its paint (paint.rs), unless an analysis colours it.
@@ -449,7 +449,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     }
     let band = step(0.5, fract(dot(r, axis) * 21.0 / width));
     let zebra = mix(vec3<f32>(0.06), vec3<f32>(0.93), band);
-    return vec4<f32>(encode(mix(pow(zebra, vec3<f32>(2.2)), paint.rgb, paint.a)), alpha);
+    return vec4<f32>(encode(mix(from_srgb(zebra), paint.rgb, paint.a)), alpha);
   }
   let base = mix(tone(raw), paint.rgb, paint.a);
   if (u.look.x > 0.5) {

@@ -1,4 +1,4 @@
-//! The room's reflections for the Realtime view: an equirect map of `rooms::radiance` with one mip per roughness step,
+//! The room's reflections for the Realtime view: an equirect map of `rooms::mirrored` with one mip per roughness step,
 //! each prefiltered with GGX on the CPU, as three's PMREM does for FundaCAD 1. Z up, u = atan2(y, x) / 2pi + 0.5,
 //! v = acos(z) / pi, matching studio.wgsl's env_uv.
 
@@ -109,7 +109,7 @@ fn shrink(level: &[[f32; 4]], (w, h): (u32, u32)) -> Vec<[f32; 4]> {
 }
 
 fn bake(room: Room) -> Vec<Vec<[f32; 4]>> {
-    bake_with(|d| rooms::radiance(room, d.into()))
+    bake_with(|d| rooms::mirrored(room, d.into()))
 }
 
 /// Mip 0 of `radiance` then the GGX blurred mips below it.

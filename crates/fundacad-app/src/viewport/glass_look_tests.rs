@@ -724,8 +724,9 @@ fn glass_shows_through_a_half_opaque_body_and_the_body_through_glass() {
                 .filter(|&i| (0..3).any(|k| alone[i * 4 + k].abs_diff(empty[k]) > 12))
                 .filter(|&i| (0..3).any(|k| bare[i * 4 + k].abs_diff(empty[k]) > 40))
                 .collect();
+            let lit = |v: u8| crate::viewport::look::linear(u32::from(v), 1.0)[2];
             let mean = |px: &[u8]| {
-                let light = |k: usize| under.iter().map(|&i| (f32::from(px[i * 4 + k]) / 255.0).powf(2.2)).sum::<f32>();
+                let light = |k: usize| under.iter().map(|&i| lit(px[i * 4 + k])).sum::<f32>();
                 Vec3::new(light(0), light(1), light(2)) / under.len() as f32
             };
             let (with, pane_only, ball_only) = (mean(&both), mean(&alone), mean(&bare));
@@ -735,7 +736,7 @@ fn glass_shows_through_a_half_opaque_body_and_the_body_through_glass() {
             );
             assert!(under.len() > 500);
             if side == "front" {
-                let void = Vec3::from([0, 1, 2].map(|k| (f32::from(empty[k]) / 255.0).powf(2.2)));
+                let void = Vec3::from([0, 1, 2].map(|k| lit(empty[k])));
                 let want = pane_only + 0.7 * (ball_only - void);
                 assert!((with - want).abs().max_element() < 0.03, "{first} first: {with} for {want}");
             } else {

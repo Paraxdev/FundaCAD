@@ -180,7 +180,7 @@ impl BloomGpu {
 
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bloom"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("bloom.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("bloom.wgsl"), include_str!("srgb.wgsl")).into()),
         });
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,

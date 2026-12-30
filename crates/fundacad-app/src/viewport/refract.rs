@@ -381,7 +381,7 @@ impl RefractGpu {
         });
         let chain_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("refract chain"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("refract.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("refract.wgsl"), include_str!("srgb.wgsl")).into()),
         });
         let chain_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("refract chain"),
