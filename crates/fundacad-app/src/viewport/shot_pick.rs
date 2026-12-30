@@ -25,6 +25,23 @@ pub fn run(spec: &str, light: bool, cx: &mut App) {
     v.update(cx, |v, cx| v.shot_picks(spec, light, cx));
 }
 
+/// Stands the camera at the eye, looking at the target, with a field of view in degrees when a seventh number follows.
+pub fn camera(spec: &str, cx: &mut App) {
+    let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
+    let n: Vec<f32> = spec.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+    let [ex, ey, ez, tx, ty, tz, ref fov @ ..] = n[..] else {
+        return log::error!("shot: camera:{spec} wants an eye and a target");
+    };
+    if let [fov] = *fov {
+        super::camera::set_fov(fov);
+    }
+    let target = glam::Vec3::new(tx, ty, tz);
+    let away = glam::Vec3::new(ex, ey, ez) - target;
+    let distance = away.length().max(1e-3);
+    let to = super::camera::Camera { target, yaw: away.y.atan2(away.x), pitch: (away.z / distance).asin(), distance };
+    v.update(cx, |v, cx| v.fly_to(to, cx));
+}
+
 /// The menu a right click opens, at `<x>,<y>` for a body by its scene index, `b<body>`, or for empty space, `empty`.
 pub fn menu(spec: &str, cx: &mut App) {
     let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
