@@ -4,7 +4,7 @@ use crate::inspector::options::{choice_fields, ChoiceField};
 
 /// Options whose word is the whole of it: sizes, alignment, and a drive or path the document names.
 fn plain(ty: &str, c: &ChoiceField) -> bool {
-    matches!((ty, c.field), ("hole", "size") | ("textOnFace", "align")) || c.options.len() < 2
+    matches!((ty, c.field), ("hole", "size") | ("textOnFace", "align" | "style")) || c.options.len() < 2
 }
 
 #[test]

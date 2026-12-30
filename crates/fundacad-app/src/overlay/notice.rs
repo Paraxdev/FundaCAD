@@ -170,7 +170,9 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
             let (message, ways) = (whole.0.clone(), whole.1.clone());
             window.defer(cx, move |window, cx| say_whole(message, ways, window, cx));
         });
+    let bare = compact::on() && n.action.is_none();
     let action = ways.into_iter().next().map(|a| {
+        let label = a.label.clone();
         div()
             .id("error-notice-action")
             .debug_selector(|| "error-notice-action".into())
@@ -189,7 +191,8 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
             .gap(px(S_1 + 2.))
             .whitespace_nowrap()
             .child(crate::ui::icon(a.icon, 14., t.text))
-            .child(a.label.clone())
+            .when(!bare, |d| d.child(a.label.clone()))
+            .when(bare, |d| d.min_w(px(compact::TARGET)).justify_center().tooltip(crate::ui::tooltip::text(label)))
             .on_click(move |_, window, cx| {
                 let _ = act.update(cx, |o, cx| {
                     o.notice.held = false;
