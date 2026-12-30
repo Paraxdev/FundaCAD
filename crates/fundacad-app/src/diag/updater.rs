@@ -57,6 +57,12 @@ pub fn state(cx: &App) -> Option<&State> {
     cx.try_global::<State>()
 }
 
+/// What a check found and said, once another channel is picked.
+pub fn forget(cx: &mut App) {
+    let state = cx.default_global::<State>();
+    (state.found, state.said) = (None, None);
+}
+
 fn set_phase(cx: &mut App, phase: Phase) {
     cx.default_global::<State>().phase = phase;
     cx.refresh_windows();

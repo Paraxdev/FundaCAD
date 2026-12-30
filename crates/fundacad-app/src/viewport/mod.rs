@@ -249,7 +249,9 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 pub use blur::Frost;
-pub use camera::{store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
+#[cfg(test)]
+pub use camera::fov_y;
+pub use camera::{apply_stored_fov, store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
 pub use canvas_open::CanvasOpen;
 pub use carry_on::CarryOn;
 pub use choice::EdgeChoice;
@@ -575,7 +577,7 @@ impl Viewport {
     }
 
     pub fn new() -> Self {
-        camera::set_fov(stored_fov());
+        camera::apply_stored_fov();
         Self::showing(ViewWindow::new(Self::load_display()))
     }
 
@@ -804,7 +806,6 @@ impl Viewport {
         self.win.opened
     }
 
-    /// The open document as the app sees it, edits included before the engine has built them.
     pub fn rebuilds(&self) -> impl Iterator<Item = &str> {
         self.rebuilds.iter().map(String::as_str)
     }
@@ -819,6 +820,7 @@ impl Viewport {
         self.win.backend.as_deref()
     }
 
+    /// The open document as the app sees it, edits included before the engine has built them.
     pub fn doc(&self) -> Option<&Doc> {
         self.session.as_ref().map(|s| &s.doc)
     }

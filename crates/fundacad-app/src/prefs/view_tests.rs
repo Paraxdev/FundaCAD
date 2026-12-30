@@ -525,6 +525,8 @@ fn a_check_running_across_a_channel_change_asks_the_new_channel() {
 
 #[test]
 fn a_reset_asks_first_then_applies_the_defaults_and_says_where_the_old_settings_are() {
+    use crate::diag::update::{Channel, Release};
+    use crate::diag::updater;
     use crate::settings::{read, use_dir, write};
     let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-prefs-reset", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -548,11 +550,19 @@ fn a_reset_asks_first_then_applies_the_defaults_and_says_where_the_old_settings_
     ask(cx, &["enter"]);
     assert_eq!(super::super::size(), 150, "Enter on a destructive question is Cancel");
 
+    let lens = crate::viewport::fov_y();
+    cx.update(|_, cx| {
+        crate::viewport::store_fov(70.);
+        let found = Release { version: "9.0.0".into(), channel: Channel::Develop, downgrade: false, asset: None };
+        cx.default_global::<updater::State>().found = Some(found);
+    });
     ask(cx, &["left", "enter"]);
     assert_eq!(super::super::size(), 100);
+    assert_eq!(crate::viewport::fov_y(), lens);
     cx.update(|_, cx| {
         let s = crate::theme::state(cx).settings();
         assert_eq!((s.large_targets, s.contrast), (false, crate::theme::Contrast::Standard));
+        assert!(updater::state(cx).expect("a check").found.is_none(), "an update of the other channel stays on offer");
     });
     assert_eq!(read::<Vec<String>>("recentFiles"), Some(vec!["D:/slanted part.funda".into()]));
     let backups = dir.join("settings-backups");

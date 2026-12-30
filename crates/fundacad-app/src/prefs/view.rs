@@ -678,9 +678,7 @@ impl PrefsWindow {
         let icons = Channel::ALL.map(|c| Some(c.icon()));
         let channel = icon_seg("prefs-updates-channel", channels, icons, updater::channel(cx), |c, _, cx| {
             crate::settings::set(cx, update::CHANNEL_KEY, &c.id());
-            let state = cx.default_global::<updater::State>();
-            state.found = None;
-            state.said = None;
+            updater::forget(cx);
             cx.refresh_windows();
         });
         let channel_card = PrefsCard::new("pc-updates-channel", t("prefs.updates.channel"))
