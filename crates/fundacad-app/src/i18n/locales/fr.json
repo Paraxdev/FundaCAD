@@ -2423,6 +2423,7 @@
   "shader.title": "Nœuds de matériau",
   "shader.keys": "Maj+A ajouter, X supprimer, M rendre muet, Maj+D dupliquer, Ctrl+G grouper, F2 renommer, Ctrl+glisser droit couper, Début tout cadrer",
   "shader.notDrawn": "Pas encore dessiné par les rendus : {inputs}",
+  "shader.placeAsNormal": "{node} donne une position et Normale attend une direction, il est donc ignoré. Branchez-le plutôt sur la Position d'un motif",
   "shader.tooBig": "Trop grand pour être dessiné, retirez quelques nœuds : {inputs}",
   "shader.add": "Ajouter",
   "shader.close": "Fermer",

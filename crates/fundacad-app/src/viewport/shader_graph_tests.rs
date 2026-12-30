@@ -347,6 +347,8 @@ fn the_panel_plugs_a_source_into_an_input_through_the_graph() {
     assert!(pluggable(Socket::Normal).contains(&"noise") && pluggable(Socket::Normal).contains(&"bump"));
     assert!(pluggable(Socket::Float).contains(&"rgb") && !pluggable(Socket::Float).contains(&"bump"));
     assert!(pluggable(Socket::Color).contains(&"noise"));
+    let normal = pluggable(Socket::Normal);
+    assert!(["position", "projection", "mapping"].iter().all(|k| !normal.contains(k)) && normal.contains(&"direction"));
     let mut d = doc();
     let plug = Edit::Plug { kind: "noise".into(), to: "bsdf".into(), input: "roughness".into() };
     apply(&mut d, "m-a", &plug).unwrap();

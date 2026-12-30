@@ -848,6 +848,7 @@ impl<'a> Compiler<'a> {
                 let k = [param(b, "strength"), param(b, "distance"), 0.0, 0.0];
                 out.push(("normal", OUT_HEIGHT, Sink::Input(b, "height"), k));
             }
+            Some(b) if self.fed(p, "normal").is_some_and(|f| shader_graph::gives_place(b, f.0)) => {}
             Some(_) if self.fed(p, "normal").is_some_and(|f| f.1 == Socket::Vector) => {
                 out.push(("normal", OUT_NORMAL, Sink::Normal(p), [1.0, 0.0, 0.0, 0.0]));
             }

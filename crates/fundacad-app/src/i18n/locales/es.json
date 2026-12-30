@@ -2423,6 +2423,7 @@
   "shader.title": "Nodos de material",
   "shader.keys": "Mayús+A añadir, X borrar, M silenciar, Mayús+D duplicar, Ctrl+G agrupar, F2 renombrar, Ctrl+arrastre derecho cortar, Inicio encuadrar todo",
   "shader.notDrawn": "Los renderizadores aún no dibujan: {inputs}",
+  "shader.placeAsNormal": "{node} da una posición y Normal necesita una dirección, por eso no se usa. Conéctelo a la Posición de un patrón",
   "shader.tooBig": "Demasiado grande para dibujar, quita algunos nodos: {inputs}",
   "shader.add": "Añadir",
   "shader.close": "Cerrar",

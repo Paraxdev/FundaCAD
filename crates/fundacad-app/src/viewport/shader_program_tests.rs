@@ -126,6 +126,16 @@ fn a_stored_loop_compiles_without_overflowing() {
 }
 
 #[test]
+fn a_place_plugged_into_the_normal_bends_nothing_and_a_direction_does() {
+    let with = |kind: &str| compile_report(&principled(vec![json!({"id": "n", "type": kind})], json!({"normal": "n"})));
+    for kind in ["projection", "position", "mapping"] {
+        let (p, skipped) = with(kind);
+        assert!(p.is_empty() && skipped.is_empty(), "{kind}");
+    }
+    assert!(!with("direction").0.is_empty() && !with("noise").0.is_empty());
+}
+
+#[test]
 fn registers_are_reused_so_many_default_inputs_fit() {
     let mut nodes = vec![json!({"id": "m0", "type": "math", "params": {"b": 0.0}})];
     for i in 1..10 {

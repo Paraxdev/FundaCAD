@@ -1315,8 +1315,16 @@ pub fn not_drawn(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Opti
         }
         (!names.is_empty()).then(|| crate::i18n::t_with(key, &[("inputs", names.join(", ").into())]))
     };
-    let lines: Vec<String> =
-        [line("shader.tooBig", &r.too_big), line("shader.notDrawn", &r.undrawn)].into_iter().flatten().collect();
+    let placed = || {
+        let (n, output, _) = g.feed(g.through(g.principled()?.links.get("normal")?)?)?;
+        shader_graph::gives_place(n, output).then(|| {
+            crate::i18n::t_with("shader.placeAsNormal", &[("node", shader_guide::name_of(g, &n.id, node_name).into())])
+        })
+    };
+    let lines: Vec<String> = [line("shader.tooBig", &r.too_big), line("shader.notDrawn", &r.undrawn), placed()]
+        .into_iter()
+        .flatten()
+        .collect();
     (!lines.is_empty()).then(|| lines.join(". "))
 }
 

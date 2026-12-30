@@ -831,13 +831,24 @@ pub fn colour_key(key: &str) -> String {
     format!("{key}Color")
 }
 
+/// Whether the `output` of `n` is a place, which no surface can face along, so the normal takes none.
+pub fn gives_place(n: &Node, output: &str) -> bool {
+    match n.kind.as_str() {
+        "position" | "projection" | "bodyrandom" => true,
+        "mapping" => n.links.is_empty(),
+        script::SCRIPT => script::gives_place(n) && n.outputs().first().is_some_and(|o| o.0 == output),
+        _ => false,
+    }
+}
+
 /// The kinds the panel offers to plug into an input of `socket`, sources whose output converts into it. A vector's
 /// length is left to the editor, where the wire shows it, and a reroute gives nothing of its own.
 pub fn pluggable(socket: Socket) -> Vec<&'static str> {
     let fits = |k: &&str| {
         spec(k).and_then(Spec::output).is_some_and(|o| conversion(o, socket).is_some_and(|c| c != Convert::Length))
     };
-    addable().filter(|k| *k != REROUTE).filter(fits).collect()
+    let place = |k: &&str| socket == Socket::Normal && ["position", "projection", "mapping"].contains(k);
+    addable().filter(|k| *k != REROUTE && !place(k)).filter(fits).collect()
 }
 
 /// The output node's inputs from before the Material node, shown only while something feeds them.

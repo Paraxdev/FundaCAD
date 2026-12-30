@@ -2423,6 +2423,7 @@
   "shader.title": "マテリアルノード",
   "shader.keys": "Shift+A 追加、X 削除、M ミュート、Shift+D 複製、Ctrl+G グループ化、F2 名前変更、Ctrl+右ドラッグ 切断、Home 全体表示",
   "shader.notDrawn": "レンダラーでまだ描画されない入力: {inputs}",
+  "shader.placeAsNormal": "{node} が出力するのは位置ですが、法線には方向が必要なため使用されません。代わりにパターンの位置へ接続してください",
   "shader.tooBig": "大きすぎて描画できません。ノードを減らしてください: {inputs}",
   "shader.add": "追加",
   "shader.close": "閉じる",

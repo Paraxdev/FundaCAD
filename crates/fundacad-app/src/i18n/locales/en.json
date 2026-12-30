@@ -2423,6 +2423,7 @@
   "shader.title": "Material nodes",
   "shader.keys": "Shift+A add, X delete, M mute, Shift+D duplicate, Ctrl+G group, F2 rename, Ctrl+right drag cut, Home frame all",
   "shader.notDrawn": "Not drawn by the renderers yet: {inputs}",
+  "shader.placeAsNormal": "{node} gives a position and Normal needs a direction, so it is left out. Plug it into the Position of a pattern instead",
   "shader.tooBig": "Too big to draw, take some nodes out: {inputs}",
   "shader.add": "Add",
   "shader.close": "Close",
