@@ -107,6 +107,8 @@ pub struct Shell {
     fields: HashMap<String, Field>,
     inspector: inspector::Ui,
     items_tab: usize,
+    /// The last row click started a sketch.
+    sketch_from_row: bool,
     items: items::ItemsState,
     timeline: timeline::Timeline,
     lists: sketch_lists::Lists,
@@ -305,6 +307,7 @@ impl Shell {
             fields: HashMap::new(),
             inspector: Default::default(),
             items_tab: 0,
+            sketch_from_row: false,
             items: items::ItemsState::new(cx),
             timeline: timeline::Timeline::restored(),
             lists: Default::default(),

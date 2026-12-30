@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::session::StepOpen;
 use super::sketch_start::{Route, Target};
-use super::{drag, pick, Viewport};
+use super::{drag, Viewport};
 use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
 use crate::shell::numpad;
@@ -430,7 +430,7 @@ impl Viewport {
 
     pub(super) fn face_plane_at(&self, position: Point<Pixels>) -> Option<(Plane, Value)> {
         let (o, d) = self.ray_at(position);
-        let hit = pick::pick(&self.scene, o, d)?;
+        let hit = self.pick_ray(o, d)?;
         let body = &self.scene.bodies[hit.body];
         if !drag::flat(body, hit.face, hit.normal) {
             return None;
@@ -1318,6 +1318,7 @@ impl Viewport {
     fn sketch_peel(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
             self.end_plane_pick();
+            self.light(None, cx);
             cx.notify();
             return true;
         }
@@ -1672,9 +1673,13 @@ impl Viewport {
 
     /// The plane of the one selected face when it is flat, as a click on it would start a sketch.
     pub(super) fn selected_face_plane(&self) -> Option<Value> {
-        let [crate::selection::Pick::Face { body, face, point, normal }] = self.selection().picks.as_slice() else {
-            return None;
-        };
+        let [pick] = self.selection().picks.as_slice() else { return None };
+        self.face_spec(pick)
+    }
+
+    /// What a sketch on the flat face `pick` stores.
+    pub(super) fn face_spec(&self, pick: &crate::selection::Pick) -> Option<Value> {
+        let crate::selection::Pick::Face { body, face, point, normal } = pick else { return None };
         let (point, normal) = (Vec3::from(*point), Vec3::from(*normal));
         let scene = self.scene.bodies.iter().find(|b| b.source.id == *body)?;
         if !drag::flat(scene, *face, normal) {

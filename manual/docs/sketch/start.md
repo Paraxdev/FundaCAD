@@ -7,6 +7,8 @@ A sketch is a flat drawing on a plane or on a face. Most parts begin as one.
 1. Press S.
 2. Click one of the three origin planes, the small tiles beside the origin, a datum plane or a flat face of a body.
 
+While the sketch waits for its plane, a row works as well as the view: a plane in Items, a datum plane step in History, or a flat face in [the Geometry tab](../model/items.md#the-geometry-tab). A datum plane whose eye is off can be picked this way too.
+
 If a flat face is already selected, the sketch opens on it straight away. A round face gives the plane that touches it where you click.
 
 XY is the floor, so a sketch there is a view from above.

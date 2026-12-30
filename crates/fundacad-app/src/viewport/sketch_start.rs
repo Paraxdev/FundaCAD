@@ -15,6 +15,7 @@ use super::origin_tiles::{self as tiles, PlaneOnScreen, TileState};
 use super::renderer::DatumVertex;
 use super::round_face::{self as rf, Round};
 use super::Viewport;
+use crate::selection::Pick;
 use crate::sketch::Plane;
 
 /// Where a press during the plane pick lands.
@@ -104,16 +105,17 @@ impl Viewport {
         [ghost, solid]
     }
 
+    pub(super) fn on_screen(&self, p: DVec3) -> Option<DVec2> {
+        let s = self.to_screen(p.as_vec3())?;
+        Some(DVec2::new(s.x.as_f32() as f64, s.y.as_f32() as f64))
+    }
+
     fn tiles_on_screen(&self) -> Option<(Vec<PlaneOnScreen>, [Option<DVec2>; 3])> {
         let unit = self.tile_unit()? as f64;
         let parallel = self.win.camera.ortho_now();
         let eye = self.win.camera.eye().as_dvec3();
         let eye = if parallel { eye - self.win.camera.target.as_dvec3() } else { eye };
-        let project = |p: DVec3| {
-            let s = self.to_screen(p.as_vec3())?;
-            Some(DVec2::new(s.x.as_f32() as f64, s.y.as_f32() as f64))
-        };
-        let on = tiles::tiles_on_screen(unit, eye, parallel, project)?;
+        let on = tiles::tiles_on_screen(unit, eye, parallel, |p| self.on_screen(p))?;
         let labels = tiles::place_labels(&on, tiles::LABEL_BOX_PX);
         Some((on, labels))
     }
@@ -136,7 +138,7 @@ impl Viewport {
             return Some(Target::Datum(id, p, v));
         }
         let (o, d) = self.ray_at(position);
-        let hit = super::pick::pick(&self.scene, o, d)?;
+        let hit = self.pick_ray(o, d)?;
         if let Some((p, v)) = self.face_plane_at(position) {
             return Some(Target::Face(p, v));
         }
@@ -150,6 +152,49 @@ impl Viewport {
         let tangent = rf::fit(&points, &normals)
             .and_then(|f| tangent_plane(f.round, hit.point.as_dvec3(), hit.normal.as_dvec3()));
         Some(tangent.map_or(Target::Refused, |p| Target::Face(p, p.spec())))
+    }
+
+    /// What a sketch on `pick` stores, None where it implies no plane.
+    pub(super) fn pick_spec(&self, pick: &Pick) -> Option<Value> {
+        match pick {
+            Pick::Plane { id } if Plane::named(id).is_some() => Some(json!(id)),
+            Pick::Plane { id } => self.plane_of(id).map(|p| p.spec()),
+            Pick::Face { .. } => self.face_spec(pick),
+            _ => None,
+        }
+    }
+
+    /// What a press on the History row of step `id` picks.
+    pub fn step_pick(&self, id: &str) -> Option<Pick> {
+        match crate::tools::feature(self.doc()?, id)?.get("type")?.as_str()? {
+            "datumPlane" => Some(Pick::Plane { id: id.into() }),
+            "sketch" => Some(Pick::Sketch { feature: id.into() }),
+            _ => None,
+        }
+    }
+
+    /// A row of Items, Geometry or History while a sketch waits for its plane, true when it took the click.
+    pub fn sketch_take_row(&mut self, pick: Option<&Pick>, cx: &mut Context<Self>) -> bool {
+        if !self.sketch_ui.picking {
+            return false;
+        }
+        match pick.and_then(|p| self.pick_spec(p)) {
+            Some(spec) => {
+                self.light(None, cx);
+                self.clear_selection(cx);
+                self.new_sketch(spec, cx);
+            }
+            None => self.refuse_row(pick, cx),
+        }
+        true
+    }
+
+    /// Lights plane `id` while the pointer is on its row and a sketch waits for its plane.
+    pub fn sketch_row_hover(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+        let lights = on && self.sketch_ui.picking && self.plane_of(id).is_some();
+        if lights || self.picking.lit_plane.as_deref() == Some(id) {
+            self.light(lights.then(|| Pick::Plane { id: id.into() }), cx);
+        }
     }
 
     pub(super) fn sketch_route(&self) -> Route {

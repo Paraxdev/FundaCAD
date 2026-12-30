@@ -282,8 +282,9 @@ impl Shell {
         let bar = if picked { Some(t.accent_hot) } else { lit.then_some(t.accent) };
         let fc = self.source.is_some();
         let renaming = self.timeline.field.as_ref().filter(|x| x.id == id && x.kind == FieldKind::Rename);
-        let tip: SharedString =
-            steps::features(&self.timeline.doc).get(i).map(|g| chips::tooltip(g, i, &marks)).unwrap_or_default().into();
+        let step = steps::features(&self.timeline.doc).get(i).copied();
+        let tip: SharedString = step.map(|g| chips::tooltip(g, i, &marks)).unwrap_or_default().into();
+        let plane = step.and_then(|g| g.get("type")?.as_str()) == Some("datumPlane");
         let (key, menu_key, drop_key, over_key) = (id.to_owned(), id.to_owned(), id.to_owned(), id.to_owned());
         let doc = self.timeline.doc.clone();
         let (wash, refuse) = (t.accent_wash, t.error_tint);
@@ -324,6 +325,7 @@ impl Shell {
                 d.child(div().absolute().left_0().top(px(8.)).bottom(px(8.)).w(px(3.)).rounded(px(R_PILL)).bg(bar))
             })
             .on_click(cx.listener(move |this, ev, window, cx| this.click_row(&key, ev, window, cx)))
+            .when(plane, |d| d.on_hover(super::tool_card::row_light(&self.viewport, id)))
             .when(fc && grouping.is_none(), |d| {
                 d.on_mouse_down(
                     MouseButton::Right,

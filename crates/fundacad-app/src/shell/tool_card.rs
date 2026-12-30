@@ -439,6 +439,20 @@ impl Shell {
         });
     }
 
+    /// A row clicked while a sketch waits for its plane, true when it took the click. The second click of a double
+    /// click goes with the first, which started the sketch.
+    pub(super) fn sketch_takes(&mut self, pick: Option<&Pick>, clicks: usize, cx: &mut Context<Self>) -> bool {
+        if clicks >= 2 && std::mem::take(&mut self.sketch_from_row) {
+            return true;
+        }
+        let took = self.viewport.update(cx, |v, cx| v.sketch_take_row(pick, cx));
+        self.sketch_from_row = took && !self.viewport.read(cx).picking_plane();
+        if self.sketch_from_row {
+            self.view_pressed(cx);
+        }
+        took
+    }
+
     /// The items browser's bodies, sketches and planes as the view's selection.
     pub(super) fn picks_from_items(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.source.as_ref() else { return };
@@ -634,6 +648,12 @@ impl Shell {
 }
 
 /// `b:` and `o:` keys map by prefix alone, the rest look their feature's type up.
+/// Lights plane `id` under the pointer on its row while a sketch waits for its plane.
+pub(super) fn row_light(viewport: &Entity<Viewport>, id: &str) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+    let (viewport, id) = (viewport.clone(), id.to_string());
+    move |on, _, cx| viewport.update(cx, |v, cx| v.sketch_row_hover(&id, *on, cx))
+}
+
 pub(super) fn item_picks(doc: &fundacad_client::Doc, keys: &[String]) -> Vec<Pick> {
     let ty = |id: &str| {
         doc.get("features")

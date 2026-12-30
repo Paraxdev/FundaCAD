@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::items;
 use crate::sketch::Plane;
+use crate::viewport::origin_tiles::polygon_distance;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mark {
@@ -43,6 +44,24 @@ fn own_plane(f: &Value) -> Option<Plane> {
     Some(p)
 }
 
+fn datum_plane(f: &Value, result: &Map<String, Value>, id: &str) -> Option<Plane> {
+    built_plane(result, id).or_else(|| own_plane(f))
+}
+
+/// The steps before the rollback marker.
+fn reached(doc: &Map<String, Value>) -> &[Value] {
+    let features = doc.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let end = doc.get("rollback").and_then(Value::as_u64).map_or(features.len(), |r| (r as usize).min(features.len()));
+    &features[..end]
+}
+
+/// The datum plane `id`, also one whose eye is off.
+pub fn plane_named(doc: &Map<String, Value>, result: &Map<String, Value>, id: &str) -> Option<Plane> {
+    let f = reached(doc).iter().find(|f| f.get("id").and_then(Value::as_str) == Some(id))?;
+    let plane = f.get("type").and_then(Value::as_str) == Some("datumPlane") && !items::suppressed(doc, id);
+    plane.then(|| datum_plane(f, result, id))?
+}
+
 /// The visible Origin planes, then each visible datum before the rollback marker and not suppressed.
 pub fn marks(doc: &Map<String, Value>, result: &Map<String, Value>) -> Vec<Mark> {
     let mut out: Vec<Mark> = ["XY", "XZ", "YZ"]
@@ -50,18 +69,14 @@ pub fn marks(doc: &Map<String, Value>, result: &Map<String, Value>) -> Vec<Mark>
         .filter(|id| items::plane_visible(doc, id))
         .filter_map(|id| Some(Mark::Plane { id: id.into(), plane: Plane::named(id)? }))
         .collect();
-    let features = doc.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    let end = doc.get("rollback").and_then(Value::as_u64).map_or(features.len(), |r| (r as usize).min(features.len()));
-    for f in &features[..end] {
+    for f in reached(doc) {
         let Some(id) = f.get("id").and_then(Value::as_str) else { continue };
         if items::suppressed(doc, id) || !items::plane_visible(doc, id) {
             continue;
         }
         let mark = result.get("datumMarks").and_then(|m| m.get(id));
         let found = match f.get("type").and_then(Value::as_str) {
-            Some("datumPlane") => {
-                built_plane(result, id).or_else(|| own_plane(f)).map(|plane| Mark::Plane { id: id.into(), plane })
-            }
+            Some("datumPlane") => datum_plane(f, result, id).map(|plane| Mark::Plane { id: id.into(), plane }),
             Some("datumAxis") => {
                 let origin = vec3(mark.and_then(|m| m.get("origin"))).or_else(|| vec3(f.get("origin")));
                 let dir = vec3(mark.and_then(|m| m.get("dir"))).or_else(|| vec3(f.get("dir")));
@@ -84,6 +99,31 @@ pub fn marks(doc: &Map<String, Value>, result: &Map<String, Value>) -> Vec<Mark>
 /// A plane's square, `half` from its origin each way, as sketch coordinates.
 pub fn square(half: f64) -> [DVec2; 4] {
     [DVec2::new(-half, -half), DVec2::new(half, -half), DVec2::new(half, half), DVec2::new(-half, half)]
+}
+
+/// How close to a plane square seen edge on a press takes it, in pixels.
+const EDGE_ON_PX: f64 = 10.0;
+
+/// The nearest plane square seen nearly edge on within reach of `p` on screen, where a ray all but misses it.
+/// `project` gives None behind the eye.
+pub fn edge_on_under(
+    marks: &[Mark],
+    half: f64,
+    p: DVec2,
+    project: impl Fn(DVec3) -> Option<DVec2>,
+) -> Option<(&str, f64)> {
+    marks
+        .iter()
+        .filter_map(|m| {
+            let Mark::Plane { id, plane } = m else { return None };
+            let c: Vec<DVec2> = square(half).iter().map(|q| project(plane.to_3d(*q))).collect::<Option<_>>()?;
+            let (d1, d2) = (c[2] - c[0], c[3] - c[1]);
+            let long = d1.length().max(d2.length()).max(1e-9);
+            let reach = EDGE_ON_PX - d1.perp_dot(d2).abs() / 2.0 / long / 2.0;
+            let d = polygon_distance(p, &c);
+            (reach > 0.0 && d <= reach).then_some((id.as_str(), d))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// The plane square a ray meets first, and how far along it.

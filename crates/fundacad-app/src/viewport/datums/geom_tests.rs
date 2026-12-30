@@ -82,3 +82,22 @@ fn a_ray_takes_the_nearest_plane_square_it_lands_inside() {
     assert_eq!(at(30.0, 0.0), None);
     assert!(plane_under(&[], 10.0, Vec3::ZERO, down).is_none());
 }
+
+#[test]
+fn a_plane_seen_edge_on_is_taken_near_its_line_and_a_tilted_one_is_left_to_the_ray() {
+    let raised = |id: &str, z: f64| {
+        let origin = DVec3::new(0.0, 0.0, z);
+        Mark::Plane { id: id.into(), plane: Plane { origin, ..Plane::named("XY").unwrap() } }
+    };
+    let marks = [raised("low", 0.0), raised("high", 15.0)];
+    // Four pixels a millimetre from the front, `tilt` the share of the depth that shows.
+    let at = |x: f64, y: f64, tilt: f64| {
+        let project = |p: DVec3| Some(DVec2::new(p.x * 4.0, (p.y * tilt - p.z) * 4.0));
+        edge_on_under(&marks, 30.0, DVec2::new(x, y), project).map(|(id, _)| id.to_string())
+    };
+    assert_eq!(at(20.0, 8.0, 0.0).as_deref(), Some("low"));
+    assert_eq!(at(-118.0, -53.0, 0.0).as_deref(), Some("high"));
+    assert_eq!((at(20.0, -30.0, 0.0), at(140.0, 0.0, 0.0)), (None, None));
+    assert_eq!(at(20.0, 0.0, 0.5), None);
+    assert!(edge_on_under(&marks, 30.0, DVec2::ZERO, |_| None).is_none());
+}
