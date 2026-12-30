@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use fundacad_sketch::Freedom;
 use serde_json::{json, Value};
 
-use super::dims::{self, Dim};
+use super::dims::{self, Dim, Look};
 use super::place::PlaceAt;
 use super::relations::{self, State};
 use super::Editor;
@@ -154,6 +154,13 @@ impl Editor {
         let dim = self.dims(0.).into_iter().find(|d| d.constraint == Some(i))?;
         let c = self.constraints.get_mut(i)?.as_object_mut()?;
         if dim.driven {
+            // Without rays the wedge runs counterclockwise from l1, and lines dragged past each other swap sides.
+            if let Look::Angle { s1, s2, rays: None } = dim.look {
+                if (s1[1] - s1[0]).perp_dot(s2[1] - s2[0]) < 0. {
+                    let (l1, l2) = (c["l1"].take(), c["l2"].take());
+                    (c["l1"], c["l2"]) = (l2, l1);
+                }
+            }
             c.remove("driven");
             c.insert("value".into(), json!((dim.value * 1e6).round() / 1e6));
         } else {

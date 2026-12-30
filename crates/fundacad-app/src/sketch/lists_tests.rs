@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::super::{add_sketch, Editor};
+use super::super::{add_sketch, dims, Editor};
 use super::DimRow;
 
 fn editor(entities: Value, constraints: Value) -> Editor {
@@ -74,6 +74,28 @@ fn a_dimension_between_shapes_can_measure_only_and_drive_again_with_the_live_val
     e.toggle_driven(0).unwrap();
     assert!(!of(&e).dim.driven);
     assert!((e.constraints[0]["value"].as_f64().unwrap() - 26.).abs() < 1e-6);
+}
+
+#[test]
+fn a_measured_angle_drives_again_on_the_side_its_lines_were_dragged_to() {
+    let mut e = editor(
+        json!([
+            {"id": "a", "type": "line", "x1": 0, "y1": 0, "x2": 30, "y2": 0},
+            {"id": "b", "type": "line", "x1": 0, "y1": 0, "x2": 20, "y2": 20}
+        ]),
+        json!([{"type": "angle", "id": "d1", "l1": "a", "l2": "b", "value": 45}]),
+    );
+    e.toggle_driven(0).unwrap();
+    (e.entities[1]["x2"], e.entities[1]["y2"]) = (json!(20), json!(-20));
+    e.resolve(false);
+    let lines = |e: &Editor| ["a", "b"].map(|id| dims::span_of(&e.solved.entities, id).unwrap());
+    let was = lines(&e);
+    e.toggle_driven(0).unwrap();
+    assert!(e.solved.ok && e.solved.conflicts.is_empty());
+    assert_eq!(e.constraints[0]["value"], 45.0);
+    for (now, was) in lines(&e).into_iter().zip(was) {
+        assert!(now.0.distance(was.0) < 1e-6 && now.1.distance(was.1) < 1e-6, "{now:?}");
+    }
 }
 
 #[test]
