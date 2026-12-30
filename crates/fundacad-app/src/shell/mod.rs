@@ -594,7 +594,7 @@ impl Render for Shell {
                 clock: cx.background_executor().now(),
                 rail,
                 sheet: shown,
-                column: self.view_controls(t, cx),
+                column: self.view_controls(t, window, cx),
                 cube: self.view_cube(t, cx).into_any_element(),
             };
             self.compact_stage(parts, t)
@@ -654,7 +654,7 @@ impl Render for Shell {
                 .child(
                     div()
                         .relative()
-                        .child(self.view_controls(t, cx))
+                        .child(self.view_controls(t, window, cx))
                         .child(
                             canvas(
                                 |b, window, _| {

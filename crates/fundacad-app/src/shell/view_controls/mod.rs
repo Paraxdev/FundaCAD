@@ -280,7 +280,8 @@ impl Shell {
         )
     }
 
-    pub(super) fn view_controls(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    pub(super) fn view_controls(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let room = window.viewport_size().height - px(S_2) * 2.;
         let vp = self.viewport.read(cx);
         let unit = units::unit();
         let grid_label = units::fmt_length(vp.grid_step_mm(), unit);
@@ -316,7 +317,7 @@ impl Shell {
             div()
                 .relative()
                 .child(button)
-                .children(body.map(|rows| popover(t, pop.key(), Self::close_pop(me.clone()), rows)))
+                .children(body.map(|rows| popover(t, pop.key(), room, Self::close_pop(me.clone()), rows)))
         };
         let open = |p: Pop| self.view_ctl.is_open(p);
         let snap = anchored(

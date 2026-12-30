@@ -10,12 +10,13 @@ use crate::theme::{
 };
 use crate::ui::{icon, solid_card, text};
 
-pub const POP_W: f32 = 236.;
+pub const POP_W: f32 = 264.;
 
 /// A card opening to the left of the button it belongs to, kept inside the window.
 pub fn popover(
     t: &Theme,
     key: &'static str,
+    room: Pixels,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     rows: Vec<AnyElement>,
 ) -> Div {
@@ -23,15 +24,17 @@ pub fn popover(
         .id(key)
         .bg(t.float_bg_solid)
         .w(px(POP_W))
+        .max_h(room)
+        .overflow_y_scroll()
         .p(px(S_2))
+        .debug_selector(move || format!("vc-pop-{key}"))
         .flex()
         .flex_col()
-        .gap(px(2.))
         .text_color(t.text)
         .on_mouse_down_out(close)
         .occlude()
         .map(crate::ui::compact::fit)
-        .children(rows);
+        .child(div().flex_none().flex().flex_col().gap(px(2.)).children(rows));
     // The anchor is the column's left edge, the group's padding and the float gap out from the button.
     div().absolute().top_0().left(px(-(FLOAT_GAP + 3.))).child(
         deferred(
