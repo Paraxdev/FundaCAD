@@ -131,7 +131,7 @@ pub fn arm(window: AnyWindowHandle, cx: &mut App) {
 /// `refimage:<path>` to insert a reference image on the selected plane or face without the file dialog,
 /// `select:<picks>` or `light:<picks>` as viewport::shot_pick reads them, `shader:<material id>` to open the node
 /// editor on a material, `source:<material id>:<input>,<x>,<y>` for the source picker there, `focus-viewport`,
-/// `camera:<eye x>,<y>,<z>,<target x>,<y>,<z>` (`,<field of view>`), `canvas:b<body>,<x>,<y>` or `canvas:empty,<x>,<y>` for the view's menu with no click, or `wait:<ms>`.
+/// `camera:<eye x>,<y>,<z>,<target x>,<y>,<z>` (`,<field of view>`), `picture:<scale>,<file.png>` for what Save picture writes, `canvas:b<body>,<x>,<y>` or `canvas:empty,<x>,<y>` for the view's menu with no click, or `wait:<ms>`.
 /// The timed ones (click, sweeps, wait) run in the shot loop, the rest here.
 fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
     if let Some(code) = step.strip_prefix("lang:") {
@@ -181,6 +181,8 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
         crate::viewport::shot_pick::focus(window, cx);
     } else if let Some(at) = step.strip_prefix("camera:") {
         crate::viewport::shot_pick::camera(at, cx);
+    } else if let Some(at) = step.strip_prefix("picture:") {
+        crate::viewport::shot_pick::picture(at, cx);
     } else if let Some(spec) = step.strip_prefix("select:") {
         crate::viewport::shot_pick::run(spec, false, cx);
     } else if let Some(spec) = step.strip_prefix("canvas:") {

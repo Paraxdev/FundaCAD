@@ -42,6 +42,15 @@ pub fn camera(spec: &str, cx: &mut App) {
     v.update(cx, |v, cx| v.fly_to(to, cx));
 }
 
+/// Writes the picture of the view to `<scale>,<path>`.
+pub fn picture(spec: &str, cx: &mut App) {
+    let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
+    let Some((scale, path)) = spec.split_once(',').and_then(|(s, p)| Some((s.parse().ok()?, p.into()))) else {
+        return log::error!("shot: picture:{spec} wants a scale and a path");
+    };
+    crate::shell::render_dock::picture_for_shot(&v, path, scale, cx);
+}
+
 /// The menu a right click opens, at `<x>,<y>` for a body by its scene index, `b<body>`, or for empty space, `empty`.
 pub fn menu(spec: &str, cx: &mut App) {
     let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };

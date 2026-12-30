@@ -498,6 +498,24 @@ fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) 
     super::view_controls::capture::save_png(picture, Some("render"), window, cx, saved);
 }
 
+/// Save picture at `scale` without its dialog.
+#[cfg(feature = "shot")]
+pub fn picture_for_shot(viewport: &Entity<Viewport>, path: std::path::PathBuf, scale: f32, cx: &mut App) {
+    if path_traced(viewport, cx) {
+        return match viewport.read(cx).traced_size(scale) {
+            Some(size) => start_traced(size, path, cx),
+            None => log::error!("shot: the tracer is not ready"),
+        };
+    }
+    let accent = cx.theme().accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
+    let Some(picture) = viewport.update(cx, |v, _| v.render_still(scale, accent, false, false)) else {
+        return log::error!("shot: nothing drawn yet");
+    };
+    let size = (picture.width, picture.height);
+    let read = move || picture.read().ok_or_else(|| "the GPU did not return the picture".to_string());
+    super::view_controls::capture::write_png(path, read, size, cx, |written, cx| saved(Some(written), cx));
+}
+
 fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display)) {
     viewport.update(cx, |v, cx| {
         let mut d = v.display().clone();
