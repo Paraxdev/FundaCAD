@@ -181,8 +181,8 @@ fn hit_picks_the_nearest_handle_within_reach() {
     assert_eq!(hit(&shapes, Vec2::new(150.0, 104.0), 1.0), Some(Handle::Arrow(0)));
     assert_eq!(hit(&shapes, Vec2::new(133.0, 70.0), 1.0), Some(Handle::Ring(2)));
     assert_eq!(hit(&shapes, Vec2::new(131.0, 101.0), 1.0), Some(Handle::Arrow(0)));
-    assert_eq!(hit(&shapes, Vec2::new(150.0, 109.0), 1.0), None);
-    assert_eq!(hit(&shapes, Vec2::new(178.0, 100.0), 1.0), None);
+    assert_eq!(hit(&shapes, Vec2::new(150.0, 114.0), 1.0), None);
+    assert_eq!(hit(&shapes, Vec2::new(182.0, 100.0), 1.0), None);
 }
 
 #[test]
@@ -190,11 +190,11 @@ fn outline_sizes_handles_in_pixels() {
     let at = Vec3::new(5.0, -2.0, 1.0);
     let lines = outline(Kind::Move, at, 0.5);
     assert_eq!(lines.len(), 13);
-    assert_eq!(lines[1], (Handle::Arrow(1), vec![at, at + Vec3::Y * 34.0]));
+    assert_eq!(lines[1], (Handle::Arrow(1), vec![at, at + Vec3::Y * 47.5]));
     let (h, ring) = &lines[5];
     assert_eq!(*h, Handle::Ring(2));
     assert_eq!(ring.len(), RING_STEPS + 1);
-    assert!(ring.iter().all(|p| (p.distance(at) - 23.0).abs() < 1e-3 && (p.z - at.z).abs() < 1e-5));
+    assert!(ring.iter().all(|p| (p.distance(at) - 32.0).abs() < 1e-3 && (p.z - at.z).abs() < 1e-5));
     let rect = outline(Kind::Rect, at, 1.0);
     assert!(rect.iter().all(|(h, l)| matches!(h, Handle::Arrow(0 | 1)) && l.len() == 2 && l[0].distance(l[1]) == 45.0));
 }
@@ -331,14 +331,14 @@ fn a_push_handle_shrinks_over_a_small_model_down_to_its_floor() {
 }
 
 #[test]
-fn move_squares_and_cubes_sit_where_fundacad_1_put_them() {
+fn move_squares_and_cubes_keep_clear_of_the_arrows() {
     let lines = outline(Kind::Move, Vec3::ZERO, 1.0);
     let (_, square) = lines.iter().find(|(h, _)| *h == Handle::Plane(2)).unwrap();
     let c = square[..4].iter().copied().sum::<Vec3>() / 4.0;
-    assert!(c.abs_diff_eq(Vec3::new(25.0, 25.0, 0.0), 1e-4));
+    assert!(c.abs_diff_eq(Vec3::new(35.0, 35.0, 0.0), 1e-4));
     let (_, cube) = lines.iter().find(|(h, _)| *h == Handle::Cube(0)).unwrap();
     let c = cube.iter().copied().sum::<Vec3>() / 8.0;
-    assert!(c.abs_diff_eq(Vec3::new(79.0, 0.0, 0.0), 1e-4));
+    assert!(c.abs_diff_eq(Vec3::new(110.4, 0.0, 0.0), 1e-4));
 }
 
 #[test]

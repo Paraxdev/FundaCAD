@@ -1,6 +1,6 @@
 //! FundaCAD 1's gizmo feel: the move tool's handle sizes and colours (moveTool.ts, slimRing.ts), the pattern tool's
 //! shorter arrows (patternTool.ts), and the step a drag snaps to (gizmoStep.ts, dragStep.ts). Sizes are in screen
-//! pixels.
+//! pixels, the move handles 1.4 times FundaCAD 1's.
 
 use gpui::{rgb, Hsla};
 
@@ -16,42 +16,42 @@ pub const HOT: u32 = 0xffe9a8;
 pub const AXIS: [u32; 3] = [0xff5a5a, 0x5ad15a, 0x5a9bff];
 
 /// Root to tip, head included.
-pub const MOVE_ARROW: f32 = 68.0;
-const MOVE_HEAD: f32 = 16.0;
-const MOVE_HEAD_R: f32 = 4.6;
-const MOVE_SHAFT_R: f32 = 1.6;
+pub const MOVE_ARROW: f32 = 95.0;
+const MOVE_HEAD: f32 = 22.4;
+const MOVE_HEAD_R: f32 = 6.4;
+const MOVE_SHAFT_R: f32 = 2.2;
 /// A pattern's arrows and the push handle of Split, Draft and Offset Face (manipulator.ts HANDLE_LENGTH).
 pub const SHORT_ARROW: f32 = 45.0;
 const SHORT_HEAD: f32 = 11.0;
 const SHORT_HEAD_R: f32 = 3.6;
 const SHORT_SHAFT_R: f32 = 1.1;
-pub const RING: f32 = 46.0;
-pub const ARROW_GRAB: f32 = 6.5;
-pub const RING_GRAB: f32 = 8.0;
-const RING_THIN: f32 = 1.1;
-const RING_THICK: f32 = 2.4;
+pub const RING: f32 = 64.0;
+pub const ARROW_GRAB: f32 = 9.0;
+pub const RING_GRAB: f32 = 11.0;
+const RING_THIN: f32 = 1.5;
+const RING_THICK: f32 = 3.4;
 const RING_IDLE_OPACITY: f32 = 0.75;
 const RING_BACK_OPACITY: f32 = 0.22;
 const RING_DRAG_BACK_OPACITY: f32 = 0.1;
 
 /// The planar move square: its centre this far along both axes it spans, drawn this size, grabbed over the larger.
-pub const PLANE_AT: f32 = 25.0;
-pub const PLANE_SIZE: f32 = 14.0;
-pub const PLANE_HIT: f32 = 21.0;
+pub const PLANE_AT: f32 = 35.0;
+pub const PLANE_SIZE: f32 = 19.6;
+pub const PLANE_HIT: f32 = 29.4;
 pub const PLANE_OPACITY: f32 = 0.5;
 pub const PLANE_HOT_OPACITY: f32 = 0.85;
 /// The resize cube, past the arrowhead so the two never share a pixel.
-pub const SCALE_BOX: f32 = 9.0;
-pub const SCALE_AT: f32 = MOVE_ARROW + 11.0;
-pub const ORIGIN_R: f32 = 5.5;
+pub const SCALE_BOX: f32 = 12.6;
+pub const SCALE_AT: f32 = MOVE_ARROW + 15.4;
+pub const ORIGIN_R: f32 = 7.7;
 /// The origin dot while it sits on a corner, an edge middle or a face centre the model has.
 pub const SNAPPED: u32 = 0x64d2ff;
 pub const ORIGIN_IDLE: u32 = 0xdfe6ee;
 /// rotateDial.ts: the dial's radius, its tick lengths, and where the readout sits past the sweep's leading edge.
-pub const DIAL_RADIUS: f32 = 62.0;
-pub const DIAL_TICK: f32 = 3.0;
-pub const DIAL_MAJOR_TICK: f32 = 7.0;
-pub const DIAL_LABEL_OUT: f32 = 16.0;
+pub const DIAL_RADIUS: f32 = 87.0;
+pub const DIAL_TICK: f32 = 4.2;
+pub const DIAL_MAJOR_TICK: f32 = 9.8;
+pub const DIAL_LABEL_OUT: f32 = 18.0;
 pub const DIAL_WEDGE_OPACITY: f32 = 0.22;
 pub const DIAL_CIRCLE_OPACITY: f32 = 0.7;
 pub const DIAL_ARM_OPACITY: f32 = 0.85;

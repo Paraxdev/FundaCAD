@@ -35,25 +35,25 @@ fn other_handles_snap_to_a_niced_pixel() {
 }
 
 #[test]
-fn arrows_are_fundacad_1s_sizes() {
-    assert_eq!(arrow(Kind::Move), Arrow { length: 68.0, head: 16.0, head_r: 4.6, shaft: 3.2 });
+fn move_arrows_are_larger_than_pattern_arrows() {
+    assert_eq!(arrow(Kind::Move), Arrow { length: 95.0, head: 22.4, head_r: 6.4, shaft: 4.4 });
     for k in [Kind::Linear, Kind::Rect, Kind::Circular, Kind::Split, Kind::Draft, Kind::OffsetFace] {
         assert_eq!(arrow(k), Arrow { length: 45.0, head: 11.0, head_r: 3.6, shaft: 2.2 });
     }
-    assert_eq!(grab(Handle::Arrow(0)), 6.5);
-    assert_eq!(grab(Handle::Ring(1)), 8.0);
+    assert_eq!(grab(Handle::Arrow(0)), 9.0);
+    assert_eq!(grab(Handle::Ring(1)), 11.0);
 }
 
 #[test]
 fn the_ring_under_the_hand_thickens_and_the_held_one_lights() {
     let (r0, r1) = (Handle::Ring(0), Handle::Ring(1));
-    let idle = RingLook { width: 2.2, opacity: 0.75, held: false };
+    let idle = RingLook { width: 3.0, opacity: 0.75, held: false };
     assert_eq!(ring_look(r0, None, None), idle);
     assert_eq!(ring_look(r0, Some(Handle::Arrow(0)), None), idle);
-    assert_eq!(ring_look(r0, Some(r0), None), RingLook { width: 4.8, opacity: 1.0, held: false });
-    assert_eq!(ring_look(r1, Some(r0), None), RingLook { width: 2.2, opacity: 0.22, held: false });
-    assert_eq!(ring_look(r0, Some(r1), Some(r0)), RingLook { width: 4.8, opacity: 1.0, held: true });
-    assert_eq!(ring_look(r1, None, Some(r0)), RingLook { width: 2.2, opacity: 0.1, held: false });
+    assert_eq!(ring_look(r0, Some(r0), None), RingLook { width: 6.8, opacity: 1.0, held: false });
+    assert_eq!(ring_look(r1, Some(r0), None), RingLook { width: 3.0, opacity: 0.22, held: false });
+    assert_eq!(ring_look(r0, Some(r1), Some(r0)), RingLook { width: 6.8, opacity: 1.0, held: true });
+    assert_eq!(ring_look(r1, None, Some(r0)), RingLook { width: 3.0, opacity: 0.1, held: false });
     assert_eq!(ring_look(r0, Some(r0), Some(Handle::Arrow(2))), idle);
 }
 
@@ -68,7 +68,7 @@ fn hot_and_axis_colours_are_fundacad_1s() {
 fn squares_and_cubes_are_taken_from_inside_the_origin_and_push_by_reach() {
     assert_eq!(grab(Handle::Plane(0)), 0.0);
     assert_eq!(grab(Handle::Cube(2)), 0.0);
-    assert_eq!(grab(Handle::Origin), 5.5);
+    assert_eq!(grab(Handle::Origin), 7.7);
     assert_eq!(grab(Handle::Push(1)), 11.0);
     assert_eq!(SNAPPED, 0x64d2ff);
 }
