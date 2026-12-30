@@ -328,6 +328,8 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
     let behind = match (look.behind, look.pano) {
         (false, _) => 0.0,
         (true, Some(_)) => 1.0,
+        // The flat room is the hemisphere itself, already baked.
+        (true, None) if look.room == Room::None => 1.0,
         (true, None) => 2.0,
     };
     StudioUniforms {

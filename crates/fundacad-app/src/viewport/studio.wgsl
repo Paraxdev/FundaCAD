@@ -135,12 +135,15 @@ fn key_lit(world: vec3<f32>, n: vec3<f32>, need: f32) -> f32 {
 // floating.
 // Its edge softens with the height of what casts it, as under a soft box, so a tall part leaves no second outline.
 fn floor_key_lit(world: vec3<f32>, spin: f32) -> f32 {
-  if (studio.params.x < 0.5) {
+  if (studio.params.x < 0.5 || studio.key.w <= 0.0 || studio.key.z <= 0.0) {
     return 1.0;
   }
   let m = studio.key_view_proj;
   let p = m * vec4<f32>(world + vec3<f32>(0.0, 0.0, studio.params.y * 1.5), 1.0);
   let uv = p.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+  if (p.z <= 0.0006 || p.z > 1.0) {
+    return 1.0;
+  }
   let per_mm = 0.5 * vec2<f32>(length(vec3<f32>(m[0].x, m[1].x, m[2].x)), length(vec3<f32>(m[0].y, m[1].y, m[2].y)));
   let depth = length(vec3<f32>(m[0].z, m[1].z, m[2].z));
   let size = vec2<f32>(textureDimensions(key_map));
@@ -148,10 +151,21 @@ fn floor_key_lit(world: vec3<f32>, spin: f32) -> f32 {
   var above = 0.0;
   var found = 0.0;
   for (var i = 0; i < KEY_BLOCKERS; i++) {
-    let at = clamp(uv + lamp_tap(i, KEY_BLOCKERS, spin) * search, vec2<f32>(0.0), vec2<f32>(0.9999));
-    let z = min(textureLoad(key_map, vec2<i32>(at * size), 0), textureLoad(glass_map, vec2<i32>(at * size), 0));
-    if (z < p.z - 0.0006) {
-      above += p.z - z;
+    let t = clamp(uv + select(lamp_tap(i, KEY_BLOCKERS, spin), vec2<f32>(0.0), i == 0) * search, vec2<f32>(0.0), vec2<f32>(0.9999));
+    let at = (floor(t * size) + 0.5) / size;
+    if (key_open(at, p.z - 0.0006) < 0.5) {
+      // Bisected as lamp_lit does it, by the logarithm so the shadow stays sharp where the model touches the floor.
+      var lo = log2(0.0006);
+      var hi = log2(p.z);
+      for (var b = 0; b < KEY_BISECT; b++) {
+        let mid = 0.5 * (lo + hi);
+        if (key_open(at, p.z - exp2(mid)) < 0.5) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      above += exp2(0.5 * (lo + hi));
       found += 1.0;
     }
   }
@@ -165,18 +179,22 @@ fn floor_key_lit(world: vec3<f32>, spin: f32) -> f32 {
     if (any(at < vec2<f32>(0.0)) || any(at > vec2<f32>(1.0))) {
       lit += 1.0;
     } else {
-      lit += textureSampleCompareLevel(key_map, key_cmp, at, p.z - 0.0006)
-        * textureSampleCompareLevel(glass_map, key_cmp, at, p.z - 0.0006);
+      lit += key_open(at, p.z - 0.0006);
     }
   }
   return lit / f32(KEY_TAPS);
 }
 
 // The key's soft box: how much its shadow widens over a distance, how far it is looked for in floor half sides.
-const KEY_SPREAD: f32 = 0.45;
-const KEY_SEARCH: f32 = 0.25;
-const KEY_BLOCKERS: i32 = 16;
-const KEY_TAPS: i32 = 24;
+const KEY_SPREAD: f32 = 0.2;
+const KEY_SEARCH: f32 = 0.12;
+const KEY_BLOCKERS: i32 = 12;
+const KEY_BISECT: i32 = 4;
+const KEY_TAPS: i32 = 20;
+
+fn key_open(at: vec2<f32>, z: f32) -> f32 {
+  return textureSampleCompareLevel(key_map, key_cmp, at, z) * textureSampleCompareLevel(glass_map, key_cmp, at, z);
+}
 
 fn key_past(world: vec3<f32>, n: vec3<f32>, need: f32, glass: f32) -> f32 {
   if (studio.params.x < need) {
@@ -832,7 +850,7 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
   }
   // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
   var lamps = lamp_light(n, v, in.world, geo, diffuse, f0, rough, lamp_spin(in.clip.xy));
-  c += (diffuse * (vec3<f32>(1.0) - env_brdf(gloss, nv, rough)) + fuzz) * sh_light(n) * ao;
+  c += (diffuse * (vec3<f32>(1.0) - env_brdf(gloss, nv, rough) * lobes.gloss) + fuzz) * sh_light(n) * ao;
   c += (diffuse + fuzz) * near;
   let r = reflect(-v, n);
   var far_r = r;
@@ -1122,6 +1140,11 @@ fn fs_studio_bright(given: Varying) -> @location(0) vec4<f32> {
   if (body.selected.w > 0.5) {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
+  // Glass in front of a glow lets it through.
+  let clear = body.optics.x > 0.0 || body.optics.w < 1.0;
+  if (clear && worn() && body.finish.z <= 0.0) {
+    discard;
+  }
   // Through a cut the inside faces sit under the section cap, which is not lit, so they hold depth but do not glow.
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && dot(in.normal, to_eye(in.world)) < 0.0) {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
@@ -1129,14 +1152,10 @@ fn fs_studio_bright(given: Varying) -> @location(0) vec4<f32> {
   // realtimePipeline.ts GlowMask: only a face with Emission reaches the high pass, a lit white face as bright as
   // a glowing one stays out.
   if (body.finish.z <= 0.0 || !worn()) {
-    if (worn() && (body.optics.x > 0.0 || body.optics.w < 1.0)) {
-      discard;
-    }
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
   let c = studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
   if (all(shown.glow <= vec3<f32>(0.0))) {
-    // Glass in front of a glow lets it through.
     if (shown.trans > 0.0 || body.optics.w < 1.0) {
       discard;
     }
@@ -1239,7 +1258,7 @@ fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
     m += textureSampleLevel(mirror_map, contact_smp, in.clip.xy / u.line.zw + o, 0.0);
   }
   m = m / f32(FLOOR_TAPS);
-  let fr = select((FLOOR_F0 + (1.0 - FLOOR_F0) * pow(1.0 - max(to_eye(in.world).z, 0.0), 5.0)) * keep * smoothstep(0.03, 0.3, contact), 0.0, print_on());
+  let fr = select((FLOOR_F0 + (1.0 - FLOOR_F0) * pow(1.0 - max(to_eye(in.world).z, 0.0), 5.0)) * keep, 0.0, print_on());
   let cover = 1.0 - (1.0 - a) * (1.0 - fr * m.a);
   if (cover <= 0.002) {
     discard;
