@@ -40,7 +40,7 @@ pub fn takes_any(plan: &Plan) -> bool {
     plan.open.is_some() || !plan.imports.is_empty() || !plan.environments.is_empty() || !plan.materials.is_empty()
 }
 
-fn file_name(p: &Path) -> String {
+pub(crate) fn file_name(p: &Path) -> String {
     p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
@@ -162,7 +162,7 @@ pub fn says(paths: &[PathBuf], waits: bool, document: bool, goes: impl FnOnce(&P
     Says { title: i18n::t("files.drop.title"), lines, takes: true }
 }
 
-fn split_packages(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+pub fn split_packages(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
     paths.into_iter().partition(|p| crate::plugins::package::is_package(p))
 }
 
@@ -194,7 +194,11 @@ pub fn open_paths(paths: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
     if rest.is_empty() {
         return;
     }
-    let plan = plan(&rest);
+    land(plan(&rest), window, cx);
+}
+
+/// Carries `plan` out, with a word on what it leaves out.
+pub fn land(plan: Plan, window: &mut Window, cx: &mut App) {
     let note = leftovers(&plan);
     if takes_any(&plan) {
         crate::shell::take_drop(plan, note, window, cx);

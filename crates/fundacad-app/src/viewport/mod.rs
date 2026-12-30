@@ -51,6 +51,7 @@ mod edges;
 pub mod env_library;
 mod environment;
 mod face_follow;
+mod face_runs;
 mod face_sets;
 #[cfg(test)]
 #[path = "floor_clip_tests.rs"]
@@ -113,6 +114,7 @@ pub(crate) mod fingers;
 mod ground;
 mod highlight;
 mod hole_spots;
+pub mod import_colors;
 pub mod inertia;
 pub mod inspecting;
 mod issues;
@@ -260,7 +262,7 @@ pub use carry_on::CarryOn;
 pub use choice::EdgeChoice;
 pub use combs::COMB_COLOR;
 pub use context::{CanvasClick, CanvasTarget, SketchMenu};
-pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
+pub use display::{Display, Matcap, OverlayKind, Projection, StripeDirection, Stripes, ViewMode};
 pub use profiles::ProfileExtrude;
 pub use push_drag::FreeChoice;
 pub use radial_drag::RoundSize;
@@ -541,6 +543,7 @@ pub struct Viewport {
     drive: Option<mechanism_drive::Drive>,
     radial: radial_drag::Radial,
     carry: placing::Carry,
+    import_colors: import_colors::ImportColors,
     carry_on: Option<carry_on::CarryOn>,
     right: context::RightPress,
     /// Where a finger went down that drags in the view now.
@@ -664,6 +667,7 @@ impl Viewport {
             drive: None,
             radial: Default::default(),
             carry: Default::default(),
+            import_colors: Default::default(),
             carry_on: None,
             right: Default::default(),
             touched: None,
@@ -1145,6 +1149,7 @@ impl Viewport {
     }
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
+        self.scene.divides = self.doc().map(face_runs::divides).unwrap_or_default();
         self.scene.set(bodies);
         self.scene.warm_trees();
         self.win.scene_revision += 1;
@@ -1278,6 +1283,7 @@ impl Viewport {
         if lost > 0 && !self.doc().is_some_and(|d| d.contains_key("rollback")) {
             crate::overlay::toast(cx, crate::overlay::Toast::warning(tr!("rebuild.faceMaterialsLost", n = lost)));
         }
+        self.adopt_import_colors();
         self.carry.landing = None;
         self.freeform_built(mesh.revision);
         self.datums.mesh = Some(mesh.clone());
@@ -1492,14 +1498,13 @@ impl Viewport {
     }
 
     fn hover_key(&self) -> Option<(usize, u32, bool)> {
-        if let Some((body, face)) = self.material_aim {
-            return Some((body, face, false));
-        }
-        match (&self.push, &self.hover) {
-            (Some(_), _) => None,
-            (None, Some((hit, grip))) => self.lit_under(hit, grip.is_ok()),
-            (None, None) => self.highlighted(),
-        }
+        let lit = match (self.material_aim, &self.push, &self.hover) {
+            (Some((body, face)), ..) => Some((body, face, false)),
+            (None, Some(_), _) => None,
+            (None, None, Some((hit, grip))) => self.lit_under(hit, grip.is_ok()),
+            (None, None, None) => self.highlighted(),
+        };
+        lit.map(|(body, face, pushable)| (body, self.scene.lead(body, face), pushable))
     }
 
     /// What the cursor lights over `hit`. Under the default filter that is what a plain click would take: the whole

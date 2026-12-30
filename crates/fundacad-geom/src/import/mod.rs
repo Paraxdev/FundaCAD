@@ -453,7 +453,7 @@ pub fn import_geometry_in(
                     }
                 }
             } else {
-                outward(Imported { shape: mesh::read_3mf(p)?, fields: Map::new() })
+                outward(mesh::read_3mf(p)?)
             }
         }
         "glb" => {

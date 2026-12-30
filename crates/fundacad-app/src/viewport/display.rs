@@ -255,6 +255,61 @@ impl Overlays {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StripeDirection {
+    #[default]
+    Horizontal,
+    Vertical,
+    Diagonal,
+}
+
+impl StripeDirection {
+    pub const ALL: [StripeDirection; 3] =
+        [StripeDirection::Horizontal, StripeDirection::Vertical, StripeDirection::Diagonal];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            StripeDirection::Horizontal => "horizontal",
+            StripeDirection::Vertical => "vertical",
+            StripeDirection::Diagonal => "diagonal",
+        }
+    }
+
+    pub fn label(self) -> String {
+        crate::i18n::t(match self {
+            StripeDirection::Horizontal => "viewControls.zebra.horizontal",
+            StripeDirection::Vertical => "viewControls.zebra.vertical",
+            StripeDirection::Diagonal => "viewControls.zebra.diagonal",
+        })
+    }
+}
+
+/// How the zebra stripes run, FundaCAD 1's zebraStripes.ts.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stripes {
+    pub direction: StripeDirection,
+    pub width: u8,
+}
+
+impl Stripes {
+    pub const MIN_WIDTH: u8 = 1;
+    pub const MAX_WIDTH: u8 = 5;
+
+    /// The shader's `light.y`, 0 being no stripes: tens the direction, ones the width.
+    pub fn uniform(self) -> f32 {
+        let width = self.width.clamp(Self::MIN_WIDTH, Self::MAX_WIDTH);
+        f32::from(self.direction as u8 * 10 + width)
+    }
+}
+
+impl Default for Stripes {
+    fn default() -> Self {
+        Self { direction: StripeDirection::default(), width: 3 }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Display {
     pub view_mode: ViewMode,
@@ -273,6 +328,8 @@ pub struct Display {
     pub trace: super::trace::TracePrefs,
     /// FundaCAD 1's surface analysis, not saved: zebra stripes, a colour per body and curvature combs on the edges.
     pub zebra: bool,
+    /// Saved, unlike the switch.
+    pub stripes: Stripes,
     pub body_colors: bool,
     pub combs: bool,
 }
@@ -283,6 +340,7 @@ const TINT_KEY: &str = "matcapTint";
 const OVERLAYS_KEY: &str = "overlaysModel";
 const PROJECTION_KEY: &str = "projection";
 const SKETCH_KEY: &str = "sketchPalette";
+const STRIPES_KEY: &str = "zebraStripes";
 
 impl Display {
     pub fn load() -> Self {
@@ -300,6 +358,7 @@ impl Display {
             studio: Studio::load(),
             trace: super::trace::TracePrefs::load(),
             zebra: false,
+            stripes: settings::read(STRIPES_KEY).unwrap_or_default(),
             body_colors: false,
             combs: false,
         }
@@ -312,6 +371,7 @@ impl Display {
         settings::write(OVERLAYS_KEY, &self.overlays);
         settings::write(PROJECTION_KEY, &self.projection);
         settings::write(SKETCH_KEY, &self.sketch);
+        settings::write(STRIPES_KEY, &self.stripes);
         self.studio.save();
         self.trace.save();
     }
@@ -397,6 +457,26 @@ impl Viewport {
     pub fn reload_display(&mut self, cx: &mut Context<Self>) {
         let workspace = self.win.display.workspace;
         self.set_display(Display { workspace, ..Display::load() }, cx);
+    }
+
+    /// Why the chosen Path traced view stands still, FundaCAD 1's paused states in its order.
+    pub fn trace_paused(&self) -> Option<String> {
+        let d = self.display();
+        if d.view_mode != ViewMode::Pathtraced || ViewMode::Pathtraced.block().is_some() {
+            return None;
+        }
+        let why = if self.clip_plane().is_some() {
+            "section"
+        } else if d.xray {
+            "xray"
+        } else if d.wireframe {
+            "wireframe"
+        } else if self.sketch.is_some() {
+            "sketch"
+        } else {
+            return None;
+        };
+        Some(crate::i18n::tr!("viewControls.mode.paused", why = why))
     }
 
     pub fn filter(&self) -> Filter {

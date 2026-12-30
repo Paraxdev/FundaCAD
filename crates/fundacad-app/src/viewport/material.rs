@@ -611,7 +611,7 @@ pub fn finishes(doc: &Doc) -> HashMap<String, Finish> {
 }
 
 /// store.ts toJSON: the library is written while a body or face wears one or it differs from the starter set.
-fn settle_library(doc: &mut Doc) {
+pub(super) fn settle_library(doc: &mut Doc) {
     for k in [ASSIGN_KEY, FACE_KEY, PRINTS_KEY] {
         if doc.get(k).and_then(Value::as_object).is_some_and(Map::is_empty) {
             doc.remove(k);
@@ -629,7 +629,7 @@ fn settle_library(doc: &mut Doc) {
 
 /// Note: call it before a use is dropped too. A retired material is only offered while something wears it, until the
 /// library is written.
-fn library_mut(doc: &mut Doc) -> &mut Vec<Value> {
+pub(super) fn library_mut(doc: &mut Doc) -> &mut Vec<Value> {
     let list = library(Some(doc));
     doc.insert(LIBRARY_KEY.into(), Value::Array(list));
     doc.insert(material_library::SET_KEY.into(), json!(material_library::SET));
@@ -1364,17 +1364,13 @@ pub fn finish_label(f: &Finish) -> (&'static str, Option<&'static str>) {
 }
 
 impl super::Viewport {
-    pub fn face_material_count(&self, body: &str) -> usize {
-        self.doc().map_or(0, |d| face_material_count(d, &[body.to_string()]))
-    }
-
-    pub fn clear_face_materials(&mut self, body: String, cx: &mut gpui::Context<Self>) {
+    pub fn clear_face_materials(&mut self, bodies: Vec<String>, cx: &mut gpui::Context<Self>) {
         let label = crate::i18n::t("render.tab.material");
         let edited = self.edit_step(
             None,
             Some(label),
             move |d| {
-                clear_faces(d, std::slice::from_ref(&body));
+                clear_faces(d, &bodies);
                 Ok(())
             },
             cx,

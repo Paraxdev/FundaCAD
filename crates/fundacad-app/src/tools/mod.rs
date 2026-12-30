@@ -135,17 +135,8 @@ pub fn insert(doc: &mut Doc, feature: Value) -> Result<(), String> {
     Ok(())
 }
 
-/// FundaCAD 1's deleteSelectedFace: the face comes off and the engine heals the solid around it.
-pub fn delete_face(doc: &mut Doc, pick: &Pick) -> Result<String, String> {
-    let (Pick::Face { body, .. }, Some(face)) = (pick, pick.selector()) else {
-        return Err(crate::i18n::t("tool.deleteFace.needFace"));
-    };
-    let id = next_id(doc);
-    insert(doc, json!({"id": id, "type": "deleteFace", "face": face, "body": body}))?;
-    Ok(id)
-}
-
-/// Every face in `picks`, a step for each body, as a step's faces are all looked up on its one body.
+/// FundaCAD 1's deleteSelectedFace for every face in `picks`, a step for each body, as a step's faces are all looked up on
+/// its one body.
 pub fn delete_faces(doc: &mut Doc, picks: &[Pick]) -> Result<(), String> {
     let mut bodies: Vec<(&str, Vec<Value>)> = Vec::new();
     for pick in picks {

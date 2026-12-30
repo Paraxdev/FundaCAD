@@ -207,7 +207,7 @@ fn a_shell_refuses_its_inner_walls_and_drops_an_opened_face_by_its_rim(app: &mut
     let f = json!({"type": "shell", "thickness": 2, "faces": [top.selector(), front.selector()]});
     let Pick::Face { point, normal, .. } = &top else { unreachable!() };
     let rim = Pick::Face { body: "body1".into(), face: 40, point: *point, normal: *normal };
-    let left = super::push_faces::tap_face(&f, &before, Some(&rim));
+    let left = super::push_faces::tap_face(&f, &before, Some(&rim), &Default::default());
     let mut one = f.clone();
     one["faces"] = json!([front.selector()]);
     assert_eq!(left, Some(super::push_faces::Tap::Set(one)));

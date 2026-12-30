@@ -107,7 +107,7 @@ fn a_moved_face_is_known_at_its_new_place_and_one_level_with_it_is_another() {
     let (first, wall) = (picked(on(3.0, 4.0, 0.0), N), picked(on(5.0, 0.0, -4.0), [0.0, -1.0, 0.0]));
     for (ty, key) in [("offsetFace", "distance"), ("thicken", "thickness")] {
         let f = |faces: Value| json!({"id": "t1", "type": ty, "faces": faces, key: 2.5, "body": "b2"});
-        let tap = |f: &Value, at, n| tap_face(f, &steps(), Some(&face("b2", 7, at, n)));
+        let tap = |f: &Value, at, n| tap_face(f, &steps(), Some(&face("b2", 7, at, n)), &HashSet::new());
         let one = f(json!([first]));
         let two = f(json!([first, wall]));
         assert_eq!(tap(&one, on(5.0, 0.0, -4.0), [0.0, -1.0, 0.0]), Some(Tap::Set(two.clone())), "{ty}");
@@ -121,18 +121,18 @@ fn a_moved_face_is_known_at_its_new_place_and_one_level_with_it_is_another() {
 #[test]
 fn a_face_tool_takes_every_ctrl_click_and_press_pull_is_not_one() {
     let shell = json!({"type": "shell", "thickness": 2, "faces": [picked(on(3.0, 4.0, 0.0), N)]});
-    assert_eq!(tap_face(&shell, &steps(), None), Some(Tap::Nothing));
+    assert_eq!(tap_face(&shell, &steps(), None, &HashSet::new()), Some(Tap::Nothing));
     let wall = face("b2", 9, on(5.0, 2.0, -4.0), [0.0, -1.0, 0.0]);
-    assert_eq!(tap_face(&shell, &steps(), Some(&wall)), Some(Tap::Say("tool.offsetFace.inside")));
+    assert_eq!(tap_face(&shell, &steps(), Some(&wall), &HashSet::new()), Some(Tap::Say("tool.offsetFace.inside")));
     let draft = json!({"type": "draft", "angle": 3, "axis": "Y", "faces": [picked(on(3.0, 4.0, 0.0), N)]});
     let other = face("b5", 0, on(5.0, 0.0, -4.0), [0.0, -1.0, 0.0]);
     let mut bodies = steps();
     bodies.push(Arc::new(Body { id: "b5".into(), ..(*bodies[0]).clone() }));
-    assert_eq!(tap_face(&draft, &bodies, Some(&other)), Some(Tap::Say("tool.offsetFace.oneBody")));
+    assert_eq!(tap_face(&draft, &bodies, Some(&other), &HashSet::new()), Some(Tap::Say("tool.offsetFace.oneBody")));
     let mut both = shell.clone();
     both["faces"].as_array_mut().unwrap().extend(other.selector());
-    assert_eq!(tap_face(&shell, &bodies, Some(&other)), Some(Tap::Set(both)));
-    assert_eq!(tap_face(&push(sel([12.4, -3.1, 7.2], "b2")), &steps(), Some(&wall)), None);
+    assert_eq!(tap_face(&shell, &bodies, Some(&other), &HashSet::new()), Some(Tap::Set(both)));
+    assert_eq!(tap_face(&push(sel([12.4, -3.1, 7.2], "b2")), &steps(), Some(&wall), &HashSet::new()), None);
 }
 
 #[test]

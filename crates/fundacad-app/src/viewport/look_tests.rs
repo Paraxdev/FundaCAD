@@ -14,7 +14,7 @@ fn realtime_and_path_traced_draw_lit_and_solid() {
             shading: Shading::Lit,
             faces: Faces::Solid,
             brightness: 1.0,
-            zebra: false,
+            zebra: None,
             body_colors: false,
             studio: None,
             printed: 0.0
@@ -142,6 +142,21 @@ fn printed_look_carries_the_layer_height_only_when_lit_and_solid() {
         .printed,
         0.0
     );
+}
+
+#[test]
+fn zebra_stripes_reach_the_shader_with_their_direction_and_width() {
+    use crate::viewport::{StripeDirection, Stripes};
+    let at = |direction, width| {
+        display(|d| {
+            d.zebra = true;
+            d.stripes = Stripes { direction, width };
+        })
+        .light()[1]
+    };
+    assert_eq!(display(|d| d.stripes.width = 5).light()[1], 0.0, "off whatever the stripes are set to");
+    assert_eq!(StripeDirection::ALL.map(|d| at(d, 3)), [3.0, 13.0, 23.0]);
+    assert_eq!([0, 1, 5, 200].map(|w| at(StripeDirection::Vertical, w)), [11.0, 11.0, 15.0, 15.0]);
 }
 
 #[test]

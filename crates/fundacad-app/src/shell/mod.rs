@@ -1,6 +1,7 @@
 //! The workspace: a 36px title bar over the stage, where the 3D view runs full bleed and every panel floats over it.
 
 mod blend_panel;
+mod body_rows;
 mod build_chip;
 mod canvas_menu;
 mod describe;
@@ -77,6 +78,7 @@ use crate::ui::frost_flush;
 use crate::viewport::Viewport;
 pub use params::OpenParameters;
 use regions::{Panel, Region};
+pub(crate) use transfer::logic::append_features;
 pub use transfer::{import_as_new, take_drop};
 use value_popup::room::Side;
 
@@ -251,6 +253,8 @@ impl Shell {
                 },
             );
         }
+        #[cfg(feature = "shot")]
+        view_controls::install_shot(cx.weak_entity(), cx);
         let suppressible = std::rc::Rc::new(std::cell::Cell::new(false));
         let on = suppressible.clone();
         crate::commands::set_enabled(cx, "suppress", move |_| on.get());
@@ -590,7 +594,7 @@ impl Render for Shell {
                 clock: cx.background_executor().now(),
                 rail,
                 sheet: shown,
-                column: self.view_controls(t, cx),
+                column: self.view_controls(t, window, cx),
                 cube: self.view_cube(t, cx).into_any_element(),
             };
             self.compact_stage(parts, t)
@@ -650,7 +654,7 @@ impl Render for Shell {
                 .child(
                     div()
                         .relative()
-                        .child(self.view_controls(t, cx))
+                        .child(self.view_controls(t, window, cx))
                         .child(
                             canvas(
                                 |b, window, _| {

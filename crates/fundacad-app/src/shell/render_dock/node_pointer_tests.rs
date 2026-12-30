@@ -56,7 +56,7 @@ pub fn rig(app: &mut TestAppContext) -> Option<Rig<'_>> {
         crate::commands::bind(cx);
         crate::diag::init(cx);
         crate::home::init(cx, false);
-        crate::files::set_startup(cx, None);
+        crate::files::set_startup(cx, Vec::new());
         // No pictures over the cards, so no test asks for a GPU device.
         cx.set_global(Editor { hide_previews: true, ..Editor::default() });
     });

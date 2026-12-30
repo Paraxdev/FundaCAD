@@ -258,8 +258,40 @@ impl<R: Read> Read for ModelPart<R> {
     }
 }
 
-/// Every mesh object of every model part, root part first.
-fn threemf_meshes(path: &Path) -> Result<Vec<Triangles>, String> {
+/// The colors of one model part by resource id and index, and the ones the object being read counts.
+#[derive(Default)]
+struct ThreemfColors {
+    groups: HashMap<String, Vec<Option<[u8; 3]>>>,
+    group: String,
+    object: Option<[u8; 3]>,
+    counted: IndexMap<[u8; 3], usize>,
+}
+
+impl ThreemfColors {
+    fn open(&mut self, id: Option<String>) {
+        self.group = id.unwrap_or_default();
+        self.groups.insert(self.group.clone(), Vec::new());
+    }
+
+    fn add(&mut self, color: Option<String>) {
+        let rgb = color.and_then(|c| u32::from_str_radix(c.trim().strip_prefix('#')?.get(..6)?, 16).ok());
+        let rgb = rgb.map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+        self.groups.entry(self.group.clone()).or_default().push(rgb);
+    }
+
+    fn at(&self, group: Option<String>, index: Option<String>) -> Option<[u8; 3]> {
+        *self.groups.get(&group?)?.get(index.map_or(Some(0), |i| i.trim().parse().ok())?)?
+    }
+
+    /// The color most triangles have, ties to the first.
+    fn dominant(&mut self) -> Option<[u8; 3]> {
+        let counted = std::mem::take(&mut self.counted);
+        counted.into_iter().rev().max_by_key(|(_, n)| *n).map(|(c, _)| c)
+    }
+}
+
+/// Every mesh object of every model part, root part first, in the color most of its triangles have.
+fn threemf_meshes(path: &Path) -> Result<Vec<MeshObject>, String> {
     use quick_xml::events::Event;
     let bad = |e: &dyn std::fmt::Display| format!("could not read the 3MF file: {e}");
     let mut z = zip::ZipArchive::new(std::fs::File::open(path).map_err(|e| bad(&e))?).map_err(|e| bad(&e))?;
@@ -272,7 +304,9 @@ fn threemf_meshes(path: &Path) -> Result<Vec<Triangles>, String> {
         let part = ModelPart { inner: part.take(budget + 1), read: 0, run: 0 };
         let mut reader = quick_xml::Reader::from_reader(std::io::BufReader::new(part));
         let mut buf = Vec::new();
-        let mut current: Option<Triangles> = None;
+        let mut current: Option<MeshObject> = None;
+        let mut colors = ThreemfColors::default();
+        let mut object = None;
         loop {
             buf.clear();
             let event = reader.read_event_into(&mut buf);
@@ -293,9 +327,16 @@ fn threemf_meshes(path: &Path) -> Result<Vec<Triangles>, String> {
                             .and_then(|a| std::str::from_utf8(&a.value).ok().map(str::to_string))
                     };
                     match local.as_ref() {
-                        b"mesh" => current = Some((Vec::new(), Vec::new())),
+                        b"basematerials" | b"colorgroup" => colors.open(attr(b"id")),
+                        b"base" => colors.add(attr(b"displaycolor")),
+                        b"color" => colors.add(attr(b"color")),
+                        b"object" => {
+                            object = attr(b"name");
+                            colors.object = colors.at(attr(b"pid"), attr(b"pindex"));
+                        }
+                        b"mesh" => current = Some(MeshObject { name: object.take(), ..Default::default() }),
                         b"vertex" => {
-                            if let Some((pos, _)) = current.as_mut() {
+                            if let Some(MeshObject { pos, .. }) = current.as_mut() {
                                 for k in [b"x", b"y", b"z"] {
                                     let v = attr(k).and_then(|s| s.trim().parse::<f64>().ok());
                                     pos.push(v.ok_or_else(|| bad(&"a vertex without coordinates"))?);
@@ -303,10 +344,16 @@ fn threemf_meshes(path: &Path) -> Result<Vec<Triangles>, String> {
                             }
                         }
                         b"triangle" => {
-                            if let Some((_, idx)) = current.as_mut() {
+                            if let Some(MeshObject { idx, .. }) = current.as_mut() {
                                 for k in [b"v1", b"v2", b"v3"] {
                                     let v = attr(k).and_then(|s| s.trim().parse::<u32>().ok());
                                     idx.push(v.ok_or_else(|| bad(&"a triangle without vertices"))?);
+                                }
+                                if !colors.groups.is_empty() {
+                                    let own = attr(b"p1").and_then(|p| colors.at(attr(b"pid"), Some(p)));
+                                    if let Some(c) = own.or(colors.object) {
+                                        *colors.counted.entry(c).or_insert(0) += 1;
+                                    }
                                 }
                             }
                         }
@@ -315,7 +362,7 @@ fn threemf_meshes(path: &Path) -> Result<Vec<Triangles>, String> {
                 }
                 Event::End(e) if e.local_name().as_ref() == b"mesh" => {
                     if let Some(m) = current.take() {
-                        out.push(m);
+                        out.push(MeshObject { color: colors.dominant(), ..m });
                     }
                 }
                 Event::Eof => break,
@@ -444,7 +491,11 @@ fn finish_mesh(shapes: Vec<Shape>) -> Result<Shape, String> {
     };
     let shape = occ::unify(&shape).map_err(occt)?;
     let shape = refacet_clean(&shape, REFACET_TOL).unwrap_or(shape);
-    let bodies = occ::explode_solids(&shape).map_err(occt)?;
+    face_budget(&occ::explode_solids(&shape).map_err(occt)?)?;
+    Ok(shape)
+}
+
+fn face_budget(bodies: &[Shape]) -> Result<(), String> {
     let per_body: Vec<usize> = bodies.iter().map(|b| kernel::count(b, Kind::Face)).collect();
     let total: usize = per_body.iter().sum();
     if total > MAX_IMPORT_TOTAL_FACES {
@@ -457,7 +508,7 @@ fn finish_mesh(shapes: Vec<Shape>) -> Result<Shape, String> {
             thousands(MAX_IMPORT_TOTAL_FACES)
         ));
     }
-    Ok(shape)
+    Ok(())
 }
 
 /// The soup at single precision, as a binary STL would carry it.
@@ -634,12 +685,43 @@ fn dense_part(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
     super::scan::scan_imported(pos, idx)
 }
 
-pub fn read_3mf(path: &Path) -> Result<Shape, String> {
+/// Objects of several colors answer with `nodes` and `parts`, one color or none leaves the file one shape.
+pub fn read_3mf(path: &Path) -> Result<super::Imported, String> {
+    let objs = threemf_meshes(path)?;
     let mut shapes = Vec::new();
-    for (pos, idx) in threemf_meshes(path)? {
-        shapes.push(occ::sew_triangles(&pos, &idx).map_err(occt)?);
+    for o in &objs {
+        shapes.push(occ::sew_triangles(&o.pos, &o.idx).map_err(occt)?);
     }
-    finish_mesh(shapes)
+    let mut fields = serde_json::Map::new();
+    let color = objs.first().and_then(|o| o.color);
+    if objs.iter().all(|o| o.color == color) {
+        if let Some(c) = color {
+            fields.insert("color".into(), serde_json::json!(super::hex(c)));
+        }
+        return Ok(super::Imported { shape: finish_mesh(shapes)?, fields });
+    }
+    let (mut solids, mut nodes, mut parts) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, (o, shape)) in objs.iter().zip(shapes).enumerate() {
+        let name = o.name.as_deref().map(super::clean).filter(|n| !n.is_empty());
+        nodes.push(serde_json::json!({"name": name.unwrap_or_else(|| format!("Object {}", i + 1)), "parent": null}));
+        let shape = finish_mesh(vec![shape])?;
+        let mut own = occ::explode_solids(&shape).map_err(occt)?;
+        if own.is_empty() {
+            own.push(shape);
+        }
+        for s in own {
+            let mut part = serde_json::json!({"node": i, "faces": kernel::count(&s, Kind::Face)});
+            if let Some(c) = o.color {
+                part["color"] = serde_json::json!(super::hex(c));
+            }
+            parts.push(part);
+            solids.push(s);
+        }
+    }
+    face_budget(&solids)?;
+    fields.insert("nodes".into(), nodes.into());
+    fields.insert("parts".into(), parts.into());
+    Ok(super::Imported { shape: kernel::compound(solids.iter()), fields })
 }
 
 /// An editable OBJ when possible, otherwise a reference scan for dense meshes.
@@ -657,10 +739,10 @@ pub fn read_triangles(path: &Path, fmt: &str) -> Result<Triangles, String> {
         "stl" => stl_triangles(&std::fs::read(path).map_err(|e| e.to_string())?),
         "3mf" => {
             let (mut pos, mut idx) = (Vec::new(), Vec::new());
-            for (p, i) in threemf_meshes(path)? {
+            for o in threemf_meshes(path)? {
                 let base = (pos.len() / 3) as u32;
-                idx.extend(i.iter().map(|&v| base + v));
-                pos.extend(p);
+                idx.extend(o.idx.iter().map(|&v| base + v));
+                pos.extend(o.pos);
             }
             Ok((pos, idx))
         }

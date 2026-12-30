@@ -10,7 +10,7 @@ use gpui::*;
 use super::Overlay;
 use crate::commands;
 use crate::motion::{self, mix};
-use crate::theme::{Rgb, Theme, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, S_1, S_2, S_3, S_4};
+use crate::theme::{Rgb, Theme, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, R_PILL, S_1, S_2, S_3, S_4};
 use crate::ui::tokens::{FLOAT_LIST_PAD, MENU_ITEM_RADIUS, Z_MENU};
 use crate::ui::{compact, icon, text};
 
@@ -27,6 +27,8 @@ pub struct MenuItem {
     pub disabled: bool,
     pub checked: Option<bool>,
     pub icon: Option<&'static str>,
+    /// A color dot before the label, 0xRRGGBB.
+    pub swatch: Option<u32>,
     pub danger: bool,
     pub run: Run,
 }
@@ -40,6 +42,7 @@ impl MenuItem {
             disabled: !commands::enabled(cx, id),
             checked: None,
             icon: None,
+            swatch: None,
             danger: false,
             run: Run::Command(SharedString::from(id.to_string())),
         }
@@ -47,7 +50,16 @@ impl MenuItem {
 
     pub fn call(label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         let run = Run::Call(Rc::new(run));
-        Self { label: label.into(), hint: None, disabled: false, checked: None, icon: None, danger: false, run }
+        Self {
+            label: label.into(),
+            hint: None,
+            disabled: false,
+            checked: None,
+            icon: None,
+            swatch: None,
+            danger: false,
+            run,
+        }
     }
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -66,6 +78,7 @@ impl MenuItem {
             checked: self.checked,
             disabled: self.disabled,
             icon: self.icon,
+            swatch: self.swatch,
             danger: self.danger,
         }
     }
@@ -620,12 +633,13 @@ struct RowLook {
     checked: Option<bool>,
     disabled: bool,
     icon: Option<&'static str>,
+    swatch: Option<u32>,
     danger: bool,
 }
 
 /// `.ui-menu-item`: the check column, the icon, the label and the key.
 fn row_element(t: &Theme, id: impl Into<ElementId>, label: &SharedString, look: RowLook) -> Stateful<Div> {
-    let RowLook { hint, checked, disabled, icon: glyph, danger } = look;
+    let RowLook { hint, checked, disabled, icon: glyph, swatch, danger } = look;
     text(t, FS_BODY)
         .id(id)
         .flex()
@@ -645,8 +659,13 @@ fn row_element(t: &Theme, id: impl Into<ElementId>, label: &SharedString, look: 
         })
         .when(danger, |d| d.text_color(t.error))
         .when_some(glyph, |d, i| d.child(icon(i, 14., if danger { t.error } else { t.text_dim })))
+        .when_some(swatch, |d, rgb| d.child(dot(t, rgb)))
         .child(div().flex_1().when(compact::on(), |d| d.min_w_0().truncate()).child(label.clone()))
         .when_some(hint, |d, h| d.child(text(t, FS_MICRO).flex_none().pl(px(S_4)).text_color(t.text_dim).child(h)))
+}
+
+fn dot(t: &Theme, rgb: u32) -> Div {
+    div().flex_none().size(px(S_3)).rounded(px(R_PILL)).border_1().border_color(t.line_strong).bg(Rgb::hex(rgb))
 }
 
 /// The hovered or keyboard active row, its wash and accent eased in over --t-fast.

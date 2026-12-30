@@ -280,19 +280,6 @@ fn an_axis_on_edge_follows_a_straight_edge_and_refuses_a_curved_one() {
 }
 
 #[test]
-fn delete_face_adds_a_heal_feature_for_the_picked_face_at_the_marker() {
-    let mut d = doc(json!({"features": [{"id": "f1"}, {"id": "f2"}], "rollback": 1}));
-    assert_eq!(delete_face(&mut d, &face("body2", 7, [12.5, -3.25, 8.0])).unwrap(), "f3");
-    let sel = json!({"kind": "face", "by": "nearest", "point": [12.5, -3.25, 8.0], "body": "body2"});
-    let made = json!({"id": "f3", "type": "deleteFace", "face": sel, "body": "body2"});
-    assert_eq!(d["features"], json!([{"id": "f1"}, made, {"id": "f2"}]));
-    assert_eq!(d["rollback"], json!(2));
-    assert_eq!(delete_face(&mut d, &face("body1", 2, [-4.0, 9.5, 1.75])).unwrap(), "f4");
-    assert_eq!(d["features"].as_array().unwrap().len(), 4);
-    assert_eq!(d["features"][2]["face"]["point"], json!([-4.0, 9.5, 1.75]));
-}
-
-#[test]
 fn delete_faces_adds_one_step_for_each_body_and_skips_other_picks() {
     let before = doc(json!({"features": [{"id": "f1"}, {"id": "f2"}], "rollback": 1}));
     let mut d = before.clone();
@@ -311,17 +298,8 @@ fn delete_faces_adds_one_step_for_each_body_and_skips_other_picks() {
     assert_eq!(d["rollback"], json!(3));
     let mut d = before.clone();
     assert!(delete_faces(&mut d, &picks[1..2]).is_err());
+    assert!(delete_faces(&mut d, &[Pick::Body { body: "body1".into() }]).is_err());
     assert_eq!(d, before);
-}
-
-#[test]
-fn delete_face_refuses_a_pick_that_is_not_a_face() {
-    let before = doc(json!({"features": [{"id": "f1"}]}));
-    for pick in [edge("body1", 3, [2.5, 1.0, -6.0]), Pick::Body { body: "body1".into() }] {
-        let mut d = before.clone();
-        assert!(delete_face(&mut d, &pick).is_err());
-        assert_eq!(d, before);
-    }
 }
 
 #[test]

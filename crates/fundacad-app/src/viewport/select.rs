@@ -144,7 +144,11 @@ impl Picking {
             });
             match (p, &mut out[slot].1) {
                 (Pick::Body { .. }, faces) => *faces = None,
-                (Pick::Face { face, .. }, Some(faces)) => faces.push(*face),
+                (Pick::Face { face, .. }, Some(faces)) => match scene.run(i, *face) {
+                    Some(run) if faces.contains(&run[0]) => {}
+                    Some(run) => faces.extend(run),
+                    None => faces.push(*face),
+                },
                 _ => {}
             }
         }
@@ -473,7 +477,9 @@ impl Viewport {
         if let Some(edge) = &pick {
             self.len_spot(edge, position);
         }
-        self.picking.selection.click(pick, mods);
+        let mut held = std::mem::take(&mut self.picking.selection);
+        held.click_by(pick, mods, |a, b| self.same_face(a, b));
+        self.picking.selection = held;
         if cleared || before != self.picking.selection {
             self.picking.revision += 1;
             cx.notify();

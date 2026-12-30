@@ -31,7 +31,7 @@ pub(in crate::shell) fn bare(app: &mut TestAppContext) -> Opened<'_> {
         commands::bind(cx);
         crate::diag::init(cx);
         crate::home::init(cx, false);
-        crate::files::set_startup(cx, None);
+        crate::files::set_startup(cx, Vec::new());
     });
     let vp = app.new(|_| Viewport::new());
     let mut made = None;

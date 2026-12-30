@@ -5,7 +5,7 @@
 #[path = "look_tests.rs"]
 mod tests;
 
-use super::display::{Display, Matcap, ViewMode};
+use super::display::{Display, Matcap, Stripes, ViewMode};
 
 /// bodyFinish.ts XRAY_OPACITY.
 pub const XRAY_OPACITY: f32 = 0.35;
@@ -46,7 +46,7 @@ pub struct Look {
     /// renderPrefs.ts brightness, what the shading is scaled by.
     pub brightness: f32,
     /// overlays.ts makeZebraMaterial in place of the shading.
-    pub zebra: bool,
+    pub zebra: Option<Stripes>,
     /// viewport.ts applyAnalysis "component": each body in its own hue.
     pub body_colors: bool,
     /// The Render workspace's room light, cast shadows and floor, on solid lit bodies only.
@@ -61,7 +61,7 @@ impl Default for Look {
             shading: Shading::default(),
             faces: Faces::default(),
             brightness: 1.0,
-            zebra: false,
+            zebra: None,
             body_colors: false,
             studio: None,
             printed: 0.0,
@@ -107,7 +107,7 @@ impl Look {
             shading,
             faces,
             brightness: d.studio.brightness,
-            zebra: d.zebra,
+            zebra: d.zebra.then_some(d.stripes),
             body_colors: d.body_colors,
             studio,
             printed,
@@ -141,11 +141,11 @@ impl Look {
     }
 
     /// The shader's `light`: x the gain on the shading, lit or matcap, as matcap.ts scales its tint by brightness too,
-    /// y 1 for zebra stripes, z 1 to colour each body. Outside the studio look the gain stops at MODEL_FLOOR, as a
+    /// y `Stripes::uniform` for zebra stripes, z 1 to colour each body. Outside the studio look the gain stops at MODEL_FLOOR, as a
     /// black modelling view would read as a fault.
     pub fn light(self) -> [f32; 4] {
         let gain = if self.studio.is_some() { self.brightness } else { self.brightness.max(MODEL_FLOOR) };
-        [gain, f32::from(u8::from(self.zebra)), f32::from(u8::from(self.body_colors)), 0.0]
+        [gain, self.zebra.map_or(0.0, Stripes::uniform), f32::from(u8::from(self.body_colors)), 0.0]
     }
 }
 

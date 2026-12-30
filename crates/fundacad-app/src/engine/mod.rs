@@ -90,6 +90,11 @@ impl Session {
     }
 }
 
+/// What a file this version is too old to read is refused with.
+pub fn too_new(path: &Path) -> String {
+    crate::i18n::tr!("files.newerFormat", name = crate::files::drop::file_name(path))
+}
+
 /// `wake` runs on the engine thread after every event.
 pub fn open(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Result<Opened, String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -101,7 +106,7 @@ pub fn open(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Result<Open
     let read =
         fundacad_format::read_document(path, &blob_dir).and_then(|text| match serde_json::from_str::<Value>(&text) {
             Ok(Value::Object(mut doc)) => {
-                fundacad_core::migrate::migrate(&mut doc).map(|_| doc).map_err(|e| e.to_string())
+                fundacad_core::migrate::migrate(&mut doc).map(|_| doc).map_err(|_| too_new(path))
             }
             _ => Err(format!("{} is not a document", path.display())),
         });
