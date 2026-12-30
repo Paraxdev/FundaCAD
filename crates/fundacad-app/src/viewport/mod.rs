@@ -51,6 +51,7 @@ mod edges;
 pub mod env_library;
 mod environment;
 mod face_follow;
+mod face_runs;
 mod face_sets;
 #[cfg(test)]
 #[path = "floor_clip_tests.rs"]
@@ -1125,6 +1126,7 @@ impl Viewport {
     }
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
+        self.scene.divides = self.doc().map(face_runs::divides).unwrap_or_default();
         self.scene.set(bodies);
         self.scene.warm_trees();
         self.win.scene_revision += 1;
@@ -1471,14 +1473,13 @@ impl Viewport {
     }
 
     fn hover_key(&self) -> Option<(usize, u32, bool)> {
-        if let Some((body, face)) = self.material_aim {
-            return Some((body, face, false));
-        }
-        match (&self.push, &self.hover) {
-            (Some(_), _) => None,
-            (None, Some((hit, grip))) => self.lit_under(hit, grip.is_ok()),
-            (None, None) => self.highlighted(),
-        }
+        let lit = match (self.material_aim, &self.push, &self.hover) {
+            (Some((body, face)), ..) => Some((body, face, false)),
+            (None, Some(_), _) => None,
+            (None, None, Some((hit, grip))) => self.lit_under(hit, grip.is_ok()),
+            (None, None, None) => self.highlighted(),
+        };
+        lit.map(|(body, face, pushable)| (body, self.scene.lead(body, face), pushable))
     }
 
     /// What the cursor lights over `hit`. Under the default filter that is what a plain click would take: the whole

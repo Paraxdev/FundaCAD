@@ -294,7 +294,10 @@ fn begin_with(
         return toast(cx, i18n::t(why));
     }
     let at_once = at_once || tools::whole::adds_at_once(tool.id);
-    let sel = plane_picks(tool.id, v.selection(), |p| v.flat_face(p));
+    let mut sel = plane_picks(tool.id, v.selection(), |p| v.flat_face(p));
+    if tool.id == "thicken" {
+        sel.picks = v.whole_faces(&sel.picks);
+    }
     if let Some(need) = ready.is_none().then(|| tools::points_needed(tool.id, &sel)).flatten() {
         if let Err(why) = viewport.update(cx, |v, cx| v.start_point_pick(tool.id, need, cx)) {
             toast(cx, why);

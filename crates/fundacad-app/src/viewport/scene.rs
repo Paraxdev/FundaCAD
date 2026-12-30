@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -79,6 +79,7 @@ pub struct SceneBody {
     pub(super) line_groups: Arc<Vec<super::edges::Group>>,
     pub(super) closed: bool,
     sharp: Arc<OnceLock<super::edge_sharp::Sharpness>>,
+    runs: OnceLock<super::face_runs::Runs>,
 }
 
 impl SceneBody {
@@ -127,6 +128,7 @@ impl SceneBody {
             line_groups,
             closed,
             sharp: Arc::default(),
+            runs: OnceLock::new(),
         }
     }
 
@@ -156,6 +158,10 @@ impl SceneBody {
 
     pub(super) fn warm_sharpness(&self) {
         self.sharp.get_or_init(|| super::edge_sharp::of_body(&self.source, &self.lines));
+    }
+
+    pub(super) fn runs(&self) -> &super::face_runs::Runs {
+        self.runs.get_or_init(|| super::face_runs::runs_of(&self.source))
     }
 
     pub fn owner(&self, face: u32) -> Option<&str> {
@@ -203,6 +209,8 @@ pub struct Scene {
     spare: Vec<SceneBody>,
     /// The engine's bodies that a stand in covers, by index.
     under: Vec<(usize, SceneBody)>,
+    /// The Divide Face steps of the document, whose pieces stay apart.
+    pub(super) divides: HashSet<String>,
 }
 
 impl Scene {

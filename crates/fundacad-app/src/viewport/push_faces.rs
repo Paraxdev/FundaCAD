@@ -4,6 +4,7 @@
 #[path = "push_faces_tests.rs"]
 mod tests;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use fundacad_client::Body;
@@ -11,6 +12,7 @@ use glam::Vec3;
 use gpui::Context;
 use serde_json::{json, Value};
 
+use super::face_runs::run_in;
 use super::gizmo::{draft_delta, draft_lever, push_key};
 use super::resolve::closest_on_triangle;
 use super::Viewport;
@@ -107,6 +109,13 @@ fn nearest(b: &Body, p: Vec3) -> Option<(Tri, f32)> {
     triangles(b).map(|t| (off(&t), t)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(d, t)| (t, d))
 }
 
+/// The middle of the largest triangle of `face`.
+fn centre(b: &Body, face: u32) -> Option<Vec3> {
+    let area = |t: &Tri| (t.corners[1] - t.corners[0]).cross(t.corners[2] - t.corners[0]).length();
+    let largest = triangles(b).filter(|t| t.face == face).max_by(|x, y| area(x).total_cmp(&area(y)))?;
+    Some(largest.corners.iter().sum::<Vec3>() / 3.0)
+}
+
 fn point_of(s: &Value) -> Option<Vec3> {
     let a: Vec<f32> = s.get("point")?.as_array()?.iter().filter_map(Value::as_f64).map(|c| c as f32).collect();
     (a.len() == 3).then(|| Vec3::from_slice(&a))
@@ -181,7 +190,7 @@ pub enum Tap {
 
 /// A Ctrl-click on `face` of the preview of `f`, `before` the bodies without it: the face joins or, when picked
 /// already, leaves, never the last one. None when `f` is no Shell, Draft, Offset Face or Thicken.
-pub fn tap_face(f: &Value, before: &[Arc<Body>], face: Option<&Pick>) -> Option<Tap> {
+pub fn tap_face(f: &Value, before: &[Arc<Body>], face: Option<&Pick>, divides: &HashSet<String>) -> Option<Tap> {
     let ty = face_tool(f)?;
     let Some(Pick::Face { body, point, normal, face: shown }) = face else { return Some(Tap::Nothing) };
     let stored: Vec<Value> = match f.get("faces") {
@@ -210,13 +219,19 @@ pub fn tap_face(f: &Value, before: &[Arc<Body>], face: Option<&Pick>) -> Option<
         return Some(Tap::Say("tool.offsetFace.inside"));
     };
     let mut faces = stored;
-    if held.contains(&hit) {
-        faces.retain(|s| on(s) != Some(hit));
+    let run = run_in(b, hit, divides);
+    if held.iter().any(|h| run.contains(h)) {
+        faces.retain(|s| on(s).is_none_or(|f| !run.contains(&f)));
         if faces.is_empty() {
             return Some(Tap::Nothing);
         }
     } else {
-        faces.extend(Pick::Face { body: id.clone(), face: *shown, point: at.to_array(), normal: *normal }.selector());
+        let entry =
+            |at: Vec3| Pick::Face { body: id.clone(), face: *shown, point: at.to_array(), normal: *normal }.selector();
+        faces.extend(entry(at));
+        if ty == "thicken" {
+            faces.extend(run.iter().filter(|&&f| f != hit).filter_map(|&f| entry(centre(b, f)?)));
+        }
     }
     let mut out = f.clone();
     out["faces"] = Value::Array(faces);
@@ -236,7 +251,7 @@ impl Viewport {
         if self.takes_faces() {
             cx.emit(super::PopupPicked);
         }
-        let next = match tap_face(f, self.before_model.as_deref().unwrap_or(&self.built), face) {
+        let next = match tap_face(f, self.before_model.as_deref().unwrap_or(&self.built), face, &self.scene.divides) {
             Some(Tap::Set(next)) => Some(next),
             Some(Tap::Say(key)) => {
                 self.say(i18n::t(key), cx);

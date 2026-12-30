@@ -1250,7 +1250,7 @@ impl Renderer {
                 None if upload_more(uploaded, began.elapsed(), UPLOAD_BUDGET) => {
                     uploaded += 1;
                     let one = std::time::Instant::now();
-                    let mut gpu = self.upload(body);
+                    let mut gpu = self.upload(body, &scene.led(i, body));
                     if one.elapsed().as_millis() >= super::SLOW_MS {
                         log::info!(
                             "slow body upload {:.0} ms: {} vertices, {} triangles, {} edges",
@@ -1360,7 +1360,7 @@ impl Renderer {
         }
     }
 
-    fn upload(&self, body: &super::scene::SceneBody) -> GpuBody {
+    fn upload(&self, body: &super::scene::SceneBody, led: &[super::scene::Vertex]) -> GpuBody {
         let init = |label, contents: &[u8], usage| {
             self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
         };
@@ -1380,7 +1380,7 @@ impl Renderer {
             source: body.source.clone(),
             origin: body.source.clone(),
             own: (Vec3::INFINITY, Vec3::NEG_INFINITY),
-            vertices: init("body vertices", bytemuck::cast_slice(&body.vertices), wgpu::BufferUsages::VERTEX),
+            vertices: init("body vertices", bytemuck::cast_slice(led), wgpu::BufferUsages::VERTEX),
             mask: zeroed("body mask", 4 * body.vertices.len().max(1) as u64),
             selected: zeroed("body selection", 8 * body.vertices.len().max(1) as u64),
             whole: [0.0; 2],

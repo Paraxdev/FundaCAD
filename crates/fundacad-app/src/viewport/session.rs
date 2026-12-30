@@ -406,7 +406,9 @@ impl Viewport {
         let pushed = arm == tools::build::UP_TO
             && self.doc().is_some_and(|d| {
                 let faces = tools::entries(d, &tool.feature, "face");
-                faces.iter().any(|e| resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| p.same(&pick)))
+                faces
+                    .iter()
+                    .any(|e| resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| self.same_face(&p, &pick)))
             });
         if pushed {
             return self.say(i18n::t("tool.pressPull.stopSelf"), cx);
@@ -423,7 +425,7 @@ impl Viewport {
                 return tools::build::point_near(&held, *point, reach);
             }
             held.into_iter().find(|e| {
-                resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| p.same(&pick))
+                resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| self.same_face(&p, &pick))
                     || self.holds_area(&tool.feature, e, &pick)
             })
         });
@@ -433,6 +435,7 @@ impl Viewport {
         let threading = field == "face"
             && self.doc().and_then(|d| tools::feature(d, &tool.feature)).is_some_and(|f| f["type"] == "thread");
         let round = threading.then(|| self.round_face(&pick)).flatten();
+        let patches = self.patch_entries(&pick, had.as_ref());
         let edit = |r: &mut ToolRun, d: &mut tools::Doc| {
             let feature = r.feature.clone();
             if had.is_none() {
@@ -444,6 +447,9 @@ impl Viewport {
             let had_none = super::blend_tool::no_edges(r, d);
             let first_face = super::push_faces::awaits_first(r, d);
             r.pick(d, value.clone(), had.clone())?;
+            for p in &patches {
+                r.pick(d, p.clone(), had.is_some().then(|| p.clone()))?;
+            }
             if had.is_none() {
                 tools::build::after_pick(d, &feature, field, &picked);
                 if threading {
@@ -468,6 +474,25 @@ impl Viewport {
                 self.joint_picked(cx);
             }
             None => {}
+        }
+    }
+
+    /// What the armed list takes or gives back with `pick` besides its own entry, as its face may be stored in several
+    /// patches: every other entry on it when `had` leaves, and the other patches for a Thicken, which grows each alone.
+    fn patch_entries(&self, pick: &Pick, had: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
+        let run =
+            self.tool.as_ref().zip(self.doc()).and_then(|(t, d)| Some((t.arm?, tools::feature(d, &t.feature)?, d)));
+        let Some((arm, f, d)) = run.filter(|(a, ..)| a.many && a.kind == PickKind::Face) else { return Vec::new() };
+        match had {
+            None if f["type"] == "thicken" => self.other_patches(pick).iter().filter_map(Pick::selector).collect(),
+            None => Vec::new(),
+            Some(had) => {
+                let on = |e: &serde_json::Value| {
+                    resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| self.same_face(&p, pick))
+                };
+                let held = tools::entries(d, f["id"].as_str().unwrap_or_default(), arm.field);
+                held.into_iter().filter(|e| e != had && on(e)).collect()
+            }
         }
     }
 

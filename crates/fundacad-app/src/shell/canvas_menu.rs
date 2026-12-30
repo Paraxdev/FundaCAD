@@ -354,11 +354,11 @@ impl Shell {
         rows.push(act(&shell, i18n::t("ctx.isolateBody"), Act::ShowOnly(Category::Bodies, vec![body.clone()])));
         rows.push(self.delete_bodies_row(body, cx));
         rows.push(MenuRow::Separator);
-        let target = pick.clone();
+        let target = v.read(cx).whole_faces(std::slice::from_ref(pick));
         rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.face.delete"), move |_, cx| {
             let target = target.clone();
             v.update(cx, |v, cx| {
-                if v.edit(move |d| crate::tools::delete_face(d, &target).map(drop), cx).is_ok() {
+                if v.edit(move |d| crate::tools::delete_faces(d, &target), cx).is_ok() {
                     v.clear_selection(cx);
                 }
             })

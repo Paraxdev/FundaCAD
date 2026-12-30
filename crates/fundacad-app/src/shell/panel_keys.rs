@@ -89,7 +89,8 @@ impl Shell {
 
     /// The faces picked in the view go before any History step, as in FundaCAD 1. True when a face is picked.
     fn delete_faces_picked(&mut self, cx: &mut Context<Self>) -> bool {
-        let picks = self.viewport.read(cx).selection().picks.clone();
+        let v = self.viewport.read(cx);
+        let picks = v.whole_faces(&v.selection().picks);
         if !picks.iter().any(|p| matches!(p, Pick::Face { .. })) || self.delete_waits(cx) {
             return false;
         }

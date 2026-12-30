@@ -167,20 +167,23 @@ impl Selection {
     /// a body. A click on nothing clears unless a modifier is held. Whole bodies and faces or edges never share a
     /// selection, taking one kind drops the other as FundaCAD 1's setSelectionMode does.
     pub fn click(&mut self, pick: Option<Pick>, mods: Mods) {
+        self.click_by(pick, mods, Pick::same);
+    }
+
+    /// `click` with what counts as the same thing told by `same`.
+    pub fn click_by(&mut self, pick: Option<Pick>, mods: Mods, same: impl Fn(&Pick, &Pick) -> bool) {
         let Some(pick) = pick else {
             if !mods.ctrl && !mods.shift {
                 self.picks.clear();
             }
             return;
         };
-        let at = self.picks.iter().position(|q| q.same(&pick));
+        let held = self.picks.iter().any(|q| same(q, &pick));
         let drops = mods.ctrl || (mods.shift && pick.kind() == PickKind::Body);
-        match (mods.ctrl || mods.shift, at) {
-            (true, Some(i)) if drops => {
-                self.picks.remove(i);
-            }
-            (true, Some(_)) => {}
-            (true, None) => {
+        match (mods.ctrl || mods.shift, held) {
+            (true, true) if drops => self.picks.retain(|q| !same(q, &pick)),
+            (true, true) => {}
+            (true, false) => {
                 self.unmix(&pick);
                 self.picks.push(pick);
             }

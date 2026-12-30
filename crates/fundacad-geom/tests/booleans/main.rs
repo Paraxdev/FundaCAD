@@ -6,6 +6,7 @@ mod isolated;
 mod boolean_fallback_notes;
 mod cut_stays_inside;
 mod imprint_near_vertex;
+mod patched_bore;
 mod separate_colours;
 mod split_offset;
 mod tangent_union;

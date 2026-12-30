@@ -62,17 +62,21 @@ pub fn dress(doc: &mut Doc, body: &str, faces: Option<&[u32]>, id: &str) -> bool
 /// viewport.ts localFaceBand over faceBands.ts: the run of faces the engine found to be one surface that `face` is
 /// in, ascending, else `face` alone. A run reaching past the body's faces is ignored, as bandIndex drops it.
 pub fn face_band(fields: &serde_json::Map<String, serde_json::Value>, face: u32) -> Vec<u32> {
+    face_bands(fields).find(|ids| ids.contains(&face)).unwrap_or_else(|| vec![face])
+}
+
+/// Every such run of a body.
+pub(super) fn face_bands(fields: &serde_json::Map<String, serde_json::Value>) -> impl Iterator<Item = Vec<u32>> + '_ {
     let count = fields.get("faceCount").and_then(serde_json::Value::as_u64);
     let runs = fields.get("faceBands").and_then(serde_json::Value::as_array).into_iter().flatten();
-    for run in runs.filter_map(serde_json::Value::as_array) {
+    runs.filter_map(serde_json::Value::as_array).filter_map(move |run| {
         let ids: Option<Vec<u32>> =
             run.iter().map(|v| v.as_u64().filter(|&i| count.is_none_or(|c| i < c)).map(|i| i as u32)).collect();
-        let Some(mut ids) = ids.filter(|ids| ids.len() >= 2 && ids.contains(&face)) else { continue };
+        let mut ids = ids.filter(|ids| ids.len() >= 2)?;
         ids.sort_unstable();
         ids.dedup();
-        return ids;
-    }
-    vec![face]
+        Some(ids)
+    })
 }
 
 pub fn knows(doc: &Doc, id: &str) -> bool {
