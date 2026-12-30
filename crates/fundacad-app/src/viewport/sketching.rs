@@ -48,6 +48,8 @@ const PROJECT_HOVER: u32 = 0x33aaff;
 const OUTLINE_ALPHA: f32 = 0.85;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
 const GLYPH: (f32, f32) = (20., 16.);
+/// How far the parallel and perpendicular guide runs past the line's ends, in pixels.
+const GUIDE_PAST: f64 = 60.;
 /// FC1's infer tag sits this far left of and above the cursor, the size fields sit to its right.
 const INFER_TAG: (f32, f32) = (14., 34.);
 /// FC1's snap tag sits this far right of and above the cursor.
@@ -1738,7 +1740,10 @@ impl Viewport {
                     .when(badges_live, |d| d.cursor_pointer().tooltip(crate::ui::tooltip::text(tip))),
             );
         }
-        let hint = self.sketch.as_ref().and_then(|e| Some((e.line_axis_hint()?, e.cursor.as_ref()?.p, &e.plane)));
+        let hint = self.sketch.as_ref().and_then(|e| {
+            let kind = e.line_axis_hint().or_else(|| Some(e.along_hint()?.0.kind))?;
+            Some((kind, e.cursor.as_ref()?.p, &e.plane))
+        });
         if let Some(s) = hint.and_then(|(k, at, plane)| Some((k, self.to_screen(plane.to_3d(at).as_vec3())?))) {
             layer = layer.child(
                 div()
@@ -2021,6 +2026,13 @@ impl Viewport {
             if let Some(pts) = preview_points(pv, &e.params) {
                 line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
             }
+        }
+        if let Some((along, a, b)) = e.along_hint() {
+            let past = (b - a).normalize_or_zero() * (GUIDE_PAST / self.px_per_mm());
+            for (from, to) in [(a, a - past), (b, b + past)] {
+                line(&[from, to], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
+            }
+            line(&[along.span.0, along.span.1], &plane, 3.0, rgb(ACCENT).into(), false, window);
         }
         for pv in e.modify_preview() {
             if let Some(pts) = preview_points(pv, &e.params) {

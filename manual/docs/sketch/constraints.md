@@ -16,6 +16,8 @@ The names above are the dark default. The light themes use deeper shades so the 
 
 Some come for free as you draw a line. With both ends on the grid, a line whose ends share a grid row or column is made horizontal or vertical. With an end off the grid, as with Snap off or Ctrl held, a line within about 3 degrees of horizontal or vertical is made exact.
 
+A slanted line follows the lines near it the same way. When it runs about parallel or perpendicular to one, that line lights up, a dashed guide shows the direction, and the click keeps the rule. Hold Ctrl to draw without it.
+
 1. Open **Constrain** on the rail and pick one, or press its key.
 2. Click the shapes the hint line asks for.
 3. Keep clicking to add more, press Esc to stop.

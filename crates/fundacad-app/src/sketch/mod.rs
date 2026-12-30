@@ -20,6 +20,7 @@ pub mod graze;
 pub mod grid;
 pub mod half;
 pub mod heads;
+pub mod infer_along;
 pub mod infer_line;
 pub mod key_cursor;
 pub mod links;
@@ -301,6 +302,7 @@ pub struct Editor {
     pub free: bool,
     /// Where the pointer last was, before any snapping.
     raw: DVec2,
+    along: Option<infer_along::Along>,
     pub offset: Option<tools::OffsetPick>,
     /// FundaCAD 1's Chain Selection, on by default: Offset takes the whole connected chain of lines and arcs.
     pub offset_chain: bool,
@@ -528,6 +530,7 @@ impl Editor {
             exact: false,
             free: false,
             raw: DVec2::ZERO,
+            along: None,
             offset: None,
             offset_chain: true,
             dim_round: None,
@@ -805,6 +808,7 @@ impl Editor {
         if let Some(c) = self.pick_candidate(raw, snap::PIXEL_TOL / px_per_mm) {
             self.cursor = Some(c);
         }
+        self.follow_along(raw);
         if self.tool.modifies() {
             self.hot = (self.offset.is_none() && !self.tool.transforms())
                 .then(|| self.modify_hit(raw, snap::PIXEL_TOL / px_per_mm))
@@ -865,6 +869,47 @@ impl Editor {
         let (a, end) = (self.clicks.first()?.p, self.cursor.as_ref()?);
         let (k, b) = self.line_axis(a, end.p, self.infer_step())?;
         (!self.exact || b == end.p).then_some(k)
+    }
+
+    /// Moves the end of the line being drawn onto the parallel or perpendicular of a line near it. A real point or
+    /// curve under the pointer is kept, and only named when it lies on that direction already.
+    fn follow_along(&mut self, raw: DVec2) {
+        self.along = None;
+        let turned = self.dims_in.as_ref().is_some_and(|d| d.held(dim_fields::Name::Angle).is_some());
+        if self.tool != Tool::Line || self.free || turned {
+            return;
+        }
+        let (Some(a), Some(at)) = (self.clicks.first().map(|c| c.p), self.cursor.as_ref()) else { return };
+        let squared = |p| snap::axis_of(a, p, 0.0, infer_line::INFER_TOL_DEG).is_some();
+        if squared(raw) || self.line_axis(a, at.p, self.infer_step()).is_some() {
+            return;
+        }
+        let lines = self.solved.entities.iter().flat_map(|e| match e {
+            Entity::Rectangle { id, .. } => (0..4).map(|k| format!("{id}~{k}")).collect(),
+            _ => vec![e.id().to_string()],
+        });
+        let spans = lines.filter_map(|l| dims::span_of(&self.solved.entities, &l).map(|(p, q)| (l, p, q)));
+        let Some((along, end)) = infer_along::infer_along(a, raw, self.pick_tol, spans) else { return };
+        if !along.holds(a, at.p) {
+            let loose = match at.kind {
+                snap::Kind::Free => true,
+                snap::Kind::Grid | snap::Kind::Align => raw.distance(end) < raw.distance(at.p),
+                _ => false,
+            };
+            if !loose || squared(end) {
+                return;
+            }
+            self.cursor = Some(Snap { kind: snap::Kind::Align, ..Snap::free(end) });
+        }
+        self.along = Some(along);
+    }
+
+    /// The line the one being drawn runs along or square to as shown, and the ends it is shown with.
+    pub fn along_hint(&self) -> Option<(&infer_along::Along, DVec2, DVec2)> {
+        let along = self.along.as_ref().filter(|_| self.tool == Tool::Line)?;
+        let a = self.clicks.first()?.p;
+        let b = self.dims_end().or_else(|| Some(self.cursor.as_ref()?.p))?;
+        along.holds(a, b).then_some((along, a, b))
     }
 
     pub fn track_dims(&mut self) {
@@ -1069,6 +1114,7 @@ impl Editor {
                     self.too_small();
                     return None;
                 }
+                let along = self.along.take().filter(|w| axis.is_none() && w.holds(a.p, b));
                 let r = |v: f64| r3(v);
                 let id = self.add_entity(
                     "line",
@@ -1080,6 +1126,9 @@ impl Editor {
                 }
                 if let Some(k) = axis {
                     self.push_soft(json!({"type": k, "line": id}));
+                }
+                if let Some(w) = along {
+                    self.push_soft(json!({"type": w.kind, "l1": id, "l2": w.line}));
                 }
                 let closes = self.closes_chain(b);
                 self.clicks = if closes {
@@ -1609,6 +1658,8 @@ mod glyphs_tests;
 mod grid_tests;
 #[cfg(test)]
 mod heads_tests;
+#[cfg(test)]
+mod infer_along_tests;
 #[cfg(test)]
 mod infer_line_tests;
 #[cfg(test)]
