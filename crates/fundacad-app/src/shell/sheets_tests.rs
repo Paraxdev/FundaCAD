@@ -176,6 +176,8 @@ fn a_large_view_cube_leaves_a_phones_notice_and_targets_their_room() {
     fit(cx, (1400., 900.), Edges::default(), 0.);
     let cube = cx.debug_bounds("view-cube").expect("the cube is drawn");
     assert_eq!(cube.size.width, px(180.));
+    let kept = crate::shell::value_popup::room::cube().expect("the labels know the cube");
+    assert_eq!((kept.top(), kept.bottom()), (cube.top(), cube.bottom()), "the labels keep off the cube itself");
 }
 
 #[test]

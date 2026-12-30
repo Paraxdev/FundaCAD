@@ -531,6 +531,8 @@ impl Shell {
                         |_, _, _, _| {},
                     )
                     .absolute()
+                    .top_0()
+                    .left_0()
                     .size_full(),
                 );
             let cube = div()

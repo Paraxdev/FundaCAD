@@ -96,7 +96,8 @@ pub fn rail_left() -> Option<f32> {
     RAIL_LEFT.get()
 }
 
-/// A cover over its parent that records it as the floating box `key` each frame.
+/// A cover over its parent that records it as the floating box `key` each frame. Note: without a top and a left GPUI
+/// lays it out below what its parent holds.
 pub fn measure_box(key: &'static str, side: Side) -> Canvas<()> {
     canvas(
         move |b, window, _| {
@@ -107,6 +108,8 @@ pub fn measure_box(key: &'static str, side: Side) -> Canvas<()> {
         |_, _, _, _| {},
     )
     .absolute()
+    .top_0()
+    .left_0()
     .size_full()
 }
 
@@ -201,6 +204,8 @@ pub fn measure(set: fn(Bounds<Pixels>) -> bool) -> Canvas<()> {
         |_, _, _, _| {},
     )
     .absolute()
+    .top_0()
+    .left_0()
     .size_full()
 }
 
