@@ -152,7 +152,9 @@ impl Shell {
             }
             keys.insert(key);
         }
-        self.inspector.problems.retain(|k, _| keys.contains(k) || super::items_params::is_param(k));
+        self.inspector
+            .problems
+            .retain(|k, _| keys.contains(k) || super::items_params::is_param(k) || super::sketch_lists::is_dim(k));
     }
 
     /// Checks what was typed into an open step's number, false when the row is not the inspector's.

@@ -79,6 +79,8 @@ pub(super) struct Ui {
     ticked: bool,
     /// The shapes a hovered Relations row acts on.
     lit: Vec<String>,
+    /// The dimension whose row in the palette has the focus.
+    lit_dim: Option<String>,
     /// The open end the view last went to, its shape and point.
     shown_end: Option<(String, i64)>,
     /// The constraint whose glyph is under the pointer.
@@ -634,44 +636,45 @@ impl Viewport {
     }
 
     fn apply_dim(&mut self, key: String, text: String, cx: &mut Context<Self>) -> bool {
-        let Some(e) = &self.sketch else { return false };
+        let set = self.set_sketch_dim(key, text, cx);
+        match set {
+            Ok(()) => true,
+            Err(why) => {
+                if !why.is_empty() {
+                    self.say(why, cx);
+                }
+                false
+            }
+        }
+    }
+
+    /// Sets a dimension to a typed number or formula. The reason is empty when the dimension is gone.
+    pub fn set_sketch_dim(&mut self, key: String, text: String, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some(e) = &self.sketch else { return Err(String::new()) };
         let fresh = e.dim_fresh.as_ref().is_some_and(|f| f.key == key);
         let unit = crate::prefs::units::current();
-        let Some(dim) = e.dims(0.0).into_iter().find(|d| d.key == key) else { return false };
+        let Some(dim) = e.dims(0.0).into_iter().find(|d| d.key == key) else {
+            return Err(String::new());
+        };
         let sketch = e.feature.clone();
         if text.trim() == self.dim_text(&sketch, &dim, unit) {
-            return true;
+            return Ok(());
         }
         let bound = self.doc().and_then(|d| sketch::dim_expr::binding(d, &sketch, &key)).is_some();
         let plain =
             i18n::read_typed(text.trim(), i18n::decimal_mark()).is_ok_and(|s| crate::inspector::parse::literal(&s));
         if plain && !bound {
-            let set = annot::typed_value(&text, dim.angle, unit)
-                .and_then(|v| self.sketch.as_mut().expect("open above").set_dim(&key, v));
-            match set {
-                Ok(label) => {
-                    self.commit_sketch_as(fresh.then(|| DIM_STEP.into()), label, cx);
-                    return true;
-                }
-                Err(why) => {
-                    self.say(why, cx);
-                    return false;
-                }
-            }
+            let label = annot::typed_value(&text, dim.angle, unit)
+                .and_then(|v| self.sketch.as_mut().expect("open above").set_dim(&key, v))?;
+            self.commit_sketch_as(fresh.then(|| DIM_STEP.into()), label, cx);
+            return Ok(());
         }
         let label = tr!("sketch.step.set", what = dim.label);
         let step = fresh.then(|| DIM_STEP.into());
         let edit = move |doc: &mut _| sketch::dim_expr::set(doc, &sketch, &key, &text, unit);
-        match self.edit_step(step, Some(label), edit, cx) {
-            Ok(_) => {
-                self.sketch_sync(cx);
-                true
-            }
-            Err(why) => {
-                self.say(why, cx);
-                false
-            }
-        }
+        self.edit_step(step, Some(label), edit, cx)?;
+        self.sketch_sync(cx);
+        Ok(())
     }
 
     /// The field that holds a number typed by hand and not set yet, by its `Dim::key`.
@@ -1544,7 +1547,8 @@ impl Viewport {
         let conflict = !e.solved.conflicts.is_empty();
         let dof = if e.constraints.is_empty() { -1 } else { e.solved.dof };
         let mut rows = relations::constraint_rows(&e.entities, &e.constraints, &e.solved.conflicts, &e.solved.over);
-        let construction = |id: &str| e.is_construction(id);
+        let ids = e.construction_ids();
+        let construction = |id: &str| ids.contains(id);
         rows.extend(relations::implied_joins(&e.entities, &e.solved.entities, &construction, &e.constraints));
         Some((relations::summary(dof, conflict), conflict, rows))
     }
@@ -1604,6 +1608,56 @@ impl Viewport {
             e.selected = ids;
             None
         });
+    }
+
+    /// A click in the Shapes list, `add` with Ctrl or Shift held.
+    pub fn pick_sketch_shape(&mut self, id: &str, add: bool, cx: &mut Context<Self>) {
+        self.sketch_do(cx, |e| {
+            match add {
+                true => e.toggle_shape(id),
+                false => e.selected = vec![id.to_string()],
+            }
+            None
+        });
+    }
+
+    pub fn delete_sketch_shape(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.sketch_ui.lit.clear();
+        self.sketch_do(cx, |e| e.delete_shape(id));
+    }
+
+    pub fn toggle_sketch_driven(&mut self, constraint: usize, cx: &mut Context<Self>) {
+        self.sketch_do(cx, |e| e.toggle_driven(constraint));
+    }
+
+    /// The open sketch, for the palette's lists.
+    pub fn sketch_editor(&self) -> Option<&Editor> {
+        self.sketch.as_ref()
+    }
+
+    /// What a dimension's field shows, the formula where one drives it.
+    pub fn sketch_dim_text(&self, dim: &Dim) -> String {
+        let unit = crate::prefs::units::current();
+        self.sketch.as_ref().map_or_else(String::new, |e| self.dim_text(&e.feature, dim, unit))
+    }
+
+    pub fn sketch_dim_bound(&self, dim: &Dim) -> bool {
+        let (Some(e), Some(doc)) = (&self.sketch, self.doc()) else { return false };
+        sketch::dim_expr::binding(doc, &e.feature, &dim.key).is_some()
+    }
+
+    /// Outlines the number of the row that has the focus.
+    pub fn light_sketch_dim(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        if self.sketch_ui.lit_dim != key {
+            self.sketch_ui.lit_dim = key;
+            cx.notify();
+        }
+    }
+
+    pub fn set_sketch_list(&mut self, shapes: bool, open: bool, cx: &mut Context<Self>) {
+        let mut d = self.win.display.clone();
+        *(if shapes { &mut d.sketch.shapes_open } else { &mut d.sketch.dims_open }) = open;
+        self.set_display(d, cx);
     }
 
     pub fn keep_sketch_constraint(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -1699,6 +1753,7 @@ impl Viewport {
                     .squircle()
                     .bg(fill)
                     .shadow(t.float_shadow.clone())
+                    .when(self.sketch_ui.lit_dim.as_ref() == Some(&d.key), |d| d.border_1().border_color(t.accent))
                     .when(!d.driven, |d| d.cursor_pointer())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .text_size(px(crate::theme::FS_SMALL))
@@ -2143,6 +2198,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     on("sketch-xz", Label::With("sketch.command.on", &[("plane", "XZ")]), |v, cx| v.new_sketch(json!("XZ"), cx), cx);
     on("sketch-yz", Label::With("sketch.command.on", &[("plane", "YZ")]), |v, cx| v.new_sketch(json!("YZ"), cx), cx);
     on("edit-sketch", Label::Key("sketch.command.edit"), Viewport::edit_last_sketch, cx);
+    on("normal-to-sketch", Label::Key("sketchPalette.normalToSketch"), Viewport::sketch_look_at, cx);
     on("finish-sketch", Label::Key("command.finish"), Viewport::finish_sketch, cx);
     on("tie-loose-ends", Label::Key("tool.tieLooseEnds"), |v, cx| v.tie_loose_ends(None, cx), cx);
     on("next-open-end", Label::Key("sketch.openEnds.next"), Viewport::show_open_end, cx);

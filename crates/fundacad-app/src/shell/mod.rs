@@ -45,6 +45,7 @@ pub(crate) mod render_dock;
 mod safe_banner;
 pub(crate) mod sheets;
 mod sketch;
+mod sketch_lists;
 #[cfg(test)]
 mod sketch_tab_tests;
 pub(crate) mod status;
@@ -108,6 +109,7 @@ pub struct Shell {
     items_tab: usize,
     items: items::ItemsState,
     timeline: timeline::Timeline,
+    lists: sketch_lists::Lists,
     focus: FocusHandle,
     /// The Geometry tab's, so Delete and F2 leave the Items tree alone from there.
     geo_focus: FocusHandle,
@@ -305,6 +307,7 @@ impl Shell {
             items_tab: 0,
             items: items::ItemsState::new(cx),
             timeline: timeline::Timeline::restored(),
+            lists: Default::default(),
             focus: cx.focus_handle(),
             geo_focus: cx.focus_handle(),
             step: Default::default(),
@@ -363,8 +366,10 @@ impl Shell {
         for (key, text) in self.number_row_texts(cx) {
             texts.entry(key).or_insert(text);
         }
-        let stale: Vec<String> =
-            self.fields.keys().filter(|k| !texts.contains_key(*k) && !params.contains_key(*k)).cloned().collect();
+        let stale: Vec<String> = (self.fields.keys())
+            .filter(|k| !texts.contains_key(*k) && !params.contains_key(*k) && !sketch_lists::is_dim(k))
+            .cloned()
+            .collect();
         for key in stale {
             self.fields.remove(&key);
             self.forget_problem(&key);
@@ -455,6 +460,7 @@ impl Shell {
             || self.ref_commit(key, window, cx)
             || self.light_commit(key, window, cx)
             || self.param_commit(key, window, cx)
+            || self.dim_commit(key, cx)
         {
             return;
         }

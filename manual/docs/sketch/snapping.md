@@ -12,14 +12,14 @@ The palette holds the options of the sketch you are in.
 
 | Option | What it does |
 | --- | --- |
-| Look At | Turns the view square onto the sketch plane again. |
+| Look At | Turns the view square onto the sketch plane again, as the command Normal to Sketch does. |
 | Lock to Plane | Stops the view from turning off the plane. Off at first. |
 | Construction | What you draw next becomes construction geometry. |
 | Reference Dim | New dimensions only measure, see [Dimensions](dimensions.md). |
 | Sketch Grid | Shows the grid. |
 | Snap | Snaps to the grid and onto lines. Off, the cursor still catches points. |
 | Show Profile | Shades the closed regions of your other sketches. The sketch you are in stays shaded. |
-| Show Dimensions | Shows the dimensions. |
+| Show Dimensions | Shows the dimensions and the [Dimensions list](dimensions.md#the-dimensions-list). |
 | Show Constraints | Shows the constraint marks and the Relations list. |
 
 ## Construction geometry

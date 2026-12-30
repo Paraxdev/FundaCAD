@@ -25,6 +25,7 @@ pub mod infer_along;
 pub mod infer_line;
 pub mod key_cursor;
 pub mod links;
+pub mod lists;
 pub mod loose;
 pub mod menu;
 pub mod modify;
