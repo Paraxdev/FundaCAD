@@ -18,7 +18,7 @@ use crate::shell::render_dock::{
 };
 use crate::theme::{Theme, DOCK_LABEL_W, FS_SMALL, S_1, S_2};
 use crate::ui::colour_picker::ColourPicker;
-use crate::ui::{compact, icon, text, tooltip};
+use crate::ui::{compact, icon, text, tooltip, Choice, Select};
 use crate::viewport::material::Finish;
 use crate::viewport::shader_graph::{self, Edit, Node, Param};
 use crate::viewport::{shader_guide, shader_program};
@@ -155,15 +155,13 @@ impl Shell {
                     line(super::mat_fields::swatch(t, picker, now).into_any_element(), None)
                 }
                 Param::Choice(options) => {
-                    let now = src.text(key).and_then(|v| options.iter().position(|o| *o == v)).unwrap_or(0);
-                    let next = options[(now + 1) % options.len()];
-                    let el = word_button(t, &id, None)
-                        .child(div().min_w_0().truncate().child(t_(&format!("shader.op.{}", options[now]))))
-                        .on_click(move |_, _, cx| {
-                            shader_editor::set_param(&vp, &mid, &nid, key, Value::from(next), cx);
-                            vp.update(cx, |v, _| v.close_step());
-                        });
-                    line(word_paint(t, &id, el), None)
+                    let now = src.text(key).filter(|v| options.contains(v)).unwrap_or(options[0]).to_string();
+                    let rows = options.iter().map(|o| Choice::new(*o, t_(&format!("shader.op.{o}")))).collect();
+                    let pick = Select::new(SharedString::from(id), rows, now).on_change(move |to, _, cx| {
+                        shader_editor::set_param(&vp, &mid, &nid, key, Value::from(to.as_ref()), cx);
+                        vp.update(cx, |v, _| v.close_step());
+                    });
+                    line(div().flex().child(pick).into_any_element(), None)
                 }
                 Param::Picture | Param::Code => {
                     let code = matches!(param, Param::Code);

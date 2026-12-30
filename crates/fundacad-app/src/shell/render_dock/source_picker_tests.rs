@@ -552,6 +552,23 @@ fn the_sources_that_read_edges_go_in_and_out_like_the_others(app: &mut TestAppCo
     }
 }
 
+#[gpui::test]
+fn a_choice_of_a_plugged_source_is_picked_from_a_list(app: &mut TestAppContext) {
+    let Some(mut r) = panel(app) else { return };
+    press("rd-plug-roughness", r.cx);
+    r.cx.simulate_input(&super::node_name("math"));
+    r.redraw();
+    press("sp-tile-math", r.cx);
+    r.redraw();
+    press("rd-sub-roughness-op", r.cx);
+    r.redraw();
+    let list = crate::ui::look::child_id(&"rd-sub-roughness-op".into(), 1);
+    press(&crate::ui::look::child_id(&list, 2).to_string(), r.cx);
+    r.redraw();
+    let src = fed(&mut r, "roughness").unwrap();
+    assert_eq!(r.graph().source_node(&src).unwrap().choice("op"), "multiply");
+}
+
 #[test]
 fn no_word_of_a_tile_name_is_wider_than_its_tile() {
     // The test platform's own letters are all one width.
