@@ -266,9 +266,11 @@ impl Viewport {
                 (self.picking.lines().get(bi).and_then(|l| l.get(ei)).cloned().and_then(measure::edge_probe), None)
             }
             (None, Some(Pick::Face { body, face, .. })) => (
-                self.scene
-                    .body_index(&body)
-                    .and_then(|bi| measure::face_probe(measure::face_triangles(&self.scene.bodies[bi], face))),
+                self.scene.body_index(&body).and_then(|bi| {
+                    let faces = self.scene.run(bi, face).unwrap_or(std::slice::from_ref(&face));
+                    let tris = faces.iter().flat_map(|&f| measure::face_triangles(&self.scene.bodies[bi], f));
+                    measure::face_probe(tris.collect())
+                }),
                 Some((body, face)),
             ),
             _ => (None, None),
