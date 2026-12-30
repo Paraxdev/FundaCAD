@@ -184,13 +184,14 @@ impl Pace {
         if moved || self.seen.is_none() {
             self.seen = Some(camera.clone());
         }
-        if moved {
-            let began = self.moved.map_or(now, |(_, began)| began);
-            self.moved = Some((now, began));
-        }
+        // Ahead of the new move, as a view that was never lowered draws no frame at rest.
         if self.moved.is_some_and(|(last, _)| now.saturating_duration_since(last) >= REST) {
             self.moved = None;
             self.quality.settle(now);
+        }
+        if moved {
+            let began = self.moved.map_or(now, |(_, began)| began);
+            self.moved = Some((now, began));
         }
         let want = match self.moved {
             Some((_, began)) if bound && (self.reduced() || now.saturating_duration_since(began) >= FIRST) => {
@@ -207,6 +208,10 @@ impl Pace {
 
     /// Takes how long the frame just drawn took, where its size is the one the level asks for.
     pub fn took(&mut self, ms: f32, bound: bool, now: Instant) {
+        // The rest counts from the frame's end, or one longer than the rest would end the move.
+        if let Some((last, _)) = &mut self.moved {
+            *last = now;
+        }
         if bound && self.share() == self.quality.scale() {
             self.quality.sample(ms, now);
         }

@@ -82,3 +82,22 @@ fn a_load_that_ends_gives_the_full_size_back_while_orbiting_without_bouncing() {
     let shares = orbit(&mut p, &mut c, &mut now, 10_000, 1.0, 9.0);
     assert_eq!((shares.last(), changes(&shares)), (Some(&1.0), 2));
 }
+
+#[test]
+fn a_nudge_long_after_another_stays_sharp_too() {
+    let (mut p, mut c, mut now) = fresh();
+    orbit(&mut p, &mut c, &mut now, 40, 2.0, 100.0);
+    now += REST;
+    p.frame(&c, true, RenderMode::Normal, now);
+    for _ in 0..3 {
+        now += Duration::from_secs(60);
+        assert_eq!(orbit(&mut p, &mut c, &mut now, 1, 2.0, 100.0), [1.0]);
+    }
+}
+
+#[test]
+fn frames_longer_than_the_rest_are_still_one_move() {
+    let (mut p, mut c, mut now) = fresh();
+    let shares = orbit(&mut p, &mut c, &mut now, 40, 10.0, 600.0);
+    assert_eq!((shares.last(), changes(&shares)), (Some(&0.5), 1));
+}
