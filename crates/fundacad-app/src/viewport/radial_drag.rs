@@ -267,8 +267,7 @@ impl Viewport {
     /// The radial arrow, lit while hovered or held and in `cut` while the build refuses the resize.
     pub(super) fn paint_radial(&self, bounds: Bounds<Pixels>, [idle, hot, cut, bg]: [Hsla; 4], window: &mut Window) {
         let Some(f) = self.radial_frame() else { return };
-        let id = self.tool.as_ref().map(|t| t.feature.as_str()).unwrap_or_default();
-        let color = match (self.issues.iter().any(|i| i.feature_id == id && !i.warning), self.radial.hot) {
+        let color = match (self.tool_refused(), self.radial.hot) {
             (true, _) => cut,
             (false, true) => hot,
             (false, false) => idle,

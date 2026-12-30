@@ -212,7 +212,10 @@ impl Viewport {
         self.win.changes += 1;
         self.undo.close();
         self.before_model = tools::feature(&before, &feature).is_none().then(|| self.built.clone());
-        self.tool = Some(ToolRun::new(before, title, label, feature, need));
+        let broken = self.step_refusal(&feature).is_some();
+        let mut run = ToolRun::new(before, title, label, feature, need);
+        run.broken = broken;
+        self.tool = Some(run);
         self.win.runs += 1;
         self.end_pick_run();
         self.end_plane_pick();
@@ -527,19 +530,29 @@ impl Viewport {
             self.depth_let_go(cx);
             return;
         }
+        if ok && self.holds_refused(cx) {
+            return;
+        }
         self.hook_finishing(cx);
         self.move_preview_release(ok, cx);
         self.reach = None;
         let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
         let (ambient, added, still, companion) = self.unmoved_facts();
         let ok = finish_ok(ok, ambient, added, still, companion) && self.drive_unedited().is_none();
+        let mut unproved = None;
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),
-            Some(Ok(Some((before, label)))) => self.undo.record(before, None, Some(label)),
+            Some(Ok(Some((before, label)))) => {
+                unproved = self.unproved_key();
+                self.undo.record(before, unproved.clone(), Some(label));
+            }
             Some(Ok(None)) => {}
         }
-        let lent = self.tool.take().filter(|_| !ok).map(|t| t.lent).unwrap_or_default();
+        let run = self.tool.take();
+        let lent = run.as_ref().filter(|_| !ok).map(|t| t.lent.clone()).unwrap_or_default();
+        let revision = self.session.as_ref().map_or(0, |s| s.sent);
+        self.unproved = run.zip(unproved).map(|(run, key)| super::refusal::Unproved { run, revision, key });
         self.before_model = None;
         self.drive = None;
         if let Some(s) = self.session.as_mut() {

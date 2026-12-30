@@ -204,7 +204,6 @@ impl Viewport {
 
     /// Whether the build refuses the running tool's step.
     pub(super) fn tool_refused(&self) -> bool {
-        let id = self.tool.as_ref().map(|t| t.feature.as_str()).unwrap_or_default();
-        self.issues.iter().any(|i| i.feature_id == id && !i.warning)
+        self.tool.as_ref().is_some_and(|t| self.step_refusal(&t.feature).is_some())
     }
 }

@@ -30,6 +30,8 @@ pub struct Run {
     pub pinned: bool,
     /// Begun from the selection gizmo, so an OK that moved nothing writes nothing. Runtime only, never saved.
     pub ambient: bool,
+    /// The step did not build before this run, so an OK that leaves it broken is taken. Runtime only, never saved.
+    pub broken: bool,
     /// A plugin that holds the view was told of this run.
     pub told: std::cell::Cell<bool>,
     /// The selection the tool was started on, which Cancel puts back. Runtime only, never saved.
@@ -90,6 +92,7 @@ impl Run {
             aside: None,
             pinned: false,
             ambient: false,
+            broken: false,
             told: Default::default(),
             lent: Vec::new(),
             let_go: false,

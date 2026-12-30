@@ -67,6 +67,22 @@ fn shown(n: &NumRow) -> String {
     n.value.map(|v| crate::i18n::show_stored(&format_value(v), crate::i18n::decimal_mark())).unwrap_or_default()
 }
 
+/// What is wrong with a step, tinted and with its sign.
+pub(super) fn note_line(t: &Theme, words: String, warning: bool) -> Div {
+    let c = if warning { t.warn } else { t.error };
+    div()
+        .flex()
+        .items_start()
+        .gap(px(S_2))
+        .px(px(S_2))
+        .py(px(S_1 + S_0))
+        .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
+        .bg(c.fade(0.12))
+        .child(icon(if warning { "warning" } else { "error" }, 14., c).flex_none().mt(px(1.)))
+        .child(text(t, FS_SMALL).flex_1().min_w_0().text_color(t.text).child(words))
+}
+
 impl Shell {
     /// The open step's feature id and rows.
     fn open_rows(&self, cx: &App) -> Option<(String, Vec<Row>)> {
@@ -414,21 +430,7 @@ impl Shell {
     pub(super) fn row(&self, t: &Theme, id: &str, row: &Row, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         match row {
             Row::Readout(words) => text(t, FS_SMALL).text_color(t.text_mute).child(words.clone()).into_any_element(),
-            Row::Note { text: words, warning } => {
-                let c = if *warning { t.warn } else { t.error };
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(S_2))
-                    .px(px(S_2))
-                    .py(px(S_1 + S_0))
-                    .rounded(px(FLOAT_CHIP_RADIUS))
-                    .squircle()
-                    .bg(c.fade(0.12))
-                    .child(icon(if *warning { "warning" } else { "error" }, 14., c).flex_none().mt(px(1.)))
-                    .child(text(t, FS_SMALL).flex_1().min_w_0().text_color(t.text).child(words.clone()))
-                    .into_any_element()
-            }
+            Row::Note { text: words, warning } => note_line(t, words.clone(), *warning).into_any_element(),
             Row::Repeats { names } => line(t, &i18n::t("field.features"), value(t, names, false)).into_any_element(),
             Row::Target { label, text: words, empty } => {
                 self.target_row(t, id, label, line(t, &i18n::t(label), value(t, words, *empty)), cx)

@@ -159,6 +159,7 @@ mod reach;
 pub mod refimages;
 mod reflect;
 mod refract;
+mod refusal;
 mod relief;
 mod renderer;
 mod resolve;
@@ -509,6 +510,7 @@ pub struct Viewport {
     built: Vec<Arc<scene::Body>>,
     /// The bodies as they stood before the running tool's feature, which its picks name.
     before_model: Option<Vec<Arc<scene::Body>>>,
+    unproved: Option<refusal::Unproved>,
     faces: face_follow::FaceFollow,
     stream: Option<stream::Stream>,
     highlight: Option<(String, u32)>,
@@ -637,6 +639,7 @@ impl Viewport {
             freeform_landing: None,
             built: Vec::new(),
             before_model: None,
+            unproved: None,
             faces: Default::default(),
             stream: None,
             highlight: None,
@@ -1217,7 +1220,7 @@ impl Viewport {
                         if let Some(id) = &feature_id {
                             issues::failed(&mut self.issues, id, &message);
                         }
-                        self.message = Some(message.clone());
+                        self.message = Some(refusal::plain(&message));
                     } else {
                         self.depth_hush(revision, message.clone());
                     }
@@ -1251,6 +1254,7 @@ impl Viewport {
         if let Some(mesh) = latest.filter(|m| !self.stream_hold(m, cx)) {
             self.apply_mesh(mesh, cx);
         }
+        self.prove_commit(cx);
         self.next_pull_go(cx);
         self.len_tick(cx);
         self.round_sync();

@@ -260,7 +260,10 @@ fn an_extrude_with_no_depth_yet_shows_no_error(app: &mut TestAppContext) {
     cx.update(|_, cx| v.update(cx, |v, cx| v.run_edit(|_, d| set(d, "e1", 0.0), cx)));
     settled(&v, cx);
     let (message, wrong) = said(cx);
-    assert!(message.into_iter().chain(wrong).any(|m| m.contains("must not be 0")), "a step made before still says so");
+    assert!(
+        message.into_iter().chain(wrong).any(|m| m == crate::i18n::t("tool.refused.distanceZero")),
+        "a step made before still says so"
+    );
 }
 
 #[gpui::test]
@@ -324,7 +327,7 @@ fn an_extrude_let_go_with_no_depth_says_so_and_is_not_saved(app: &mut TestAppCon
             (v.message.clone(), v.issues.iter().any(|i| i.feature_id == id && !i.warning))
         });
         assert_eq!(message.is_some(), wrong, "{message:?}");
-        message.is_some_and(|m| m.contains("must not be 0"))
+        message.is_some_and(|m| m == crate::i18n::t("tool.refused.distanceZero"))
     };
     let saved = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
@@ -371,7 +374,7 @@ fn an_extrude_let_go_with_no_depth_says_so_and_is_not_saved(app: &mut TestAppCon
     cx.update(|_, cx| v.update(cx, |v, cx| v.finish(true, cx)));
     settled(&v, cx);
     let message = cx.update(|_, cx| v.read(cx).message.clone());
-    assert!(message.is_some_and(|m| m.contains("must not be 0")), "accepted with no depth");
+    assert!(message.is_some_and(|m| m == crate::i18n::t("tool.refused.distanceZero")), "accepted with no depth");
 }
 
 #[gpui::test]
@@ -685,7 +688,8 @@ fn emboss_picks_a_slanted_profile_then_a_face_and_reopens_as_one_undo_step(app: 
     let Some((_files, v, cx)) = open(app, None) else { return };
     load(&v, cx, doc(&[]));
     let was = features(&v, cx);
-    let (face, _) = spot(&v, cx, top_of("body1"));
+    // The middle of the top, since a profile past the edge is refused.
+    let face = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(7., -4., 13.)).unwrap());
     // The rectangle is centered at (12, 3), so (19, 7.5) would pick its corner.
     let area = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(25., -16., 33.)).unwrap());
     start(&v, cx, "emboss");

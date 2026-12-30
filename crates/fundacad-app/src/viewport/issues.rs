@@ -1,6 +1,7 @@
 use gpui::App;
 use serde_json::{Map, Value};
 
+use super::refusal::plain;
 use crate::i18n::{t, tr};
 use crate::plugins::Found;
 
@@ -21,7 +22,7 @@ pub fn of_result(result: &Map<String, Value>) -> Vec<FeatureIssue> {
     let issue = |e: &Value, warning: bool| {
         Some(FeatureIssue {
             feature_id: e.get("feature_id")?.as_str()?.to_owned(),
-            message: e.get("message").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            message: plain(e.get("message").and_then(Value::as_str).unwrap_or_default()),
             warning,
             note: false,
         })
@@ -57,7 +58,7 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
             "wallLineInside" => t("tool.rib.lineInside"),
             "wallStopsShort" => t("tool.rib.stopsShort"),
             "blendOverrun" => blend_overrun(reason),
-            _ => reason.to_owned(),
+            _ => plain(reason),
         };
         let issue = FeatureIssue { feature_id: id.to_owned(), message, warning: true, note: true };
         match out.iter_mut().find(|(i, _)| i.feature_id == id) {
@@ -104,7 +105,7 @@ pub fn failed(issues: &mut Vec<FeatureIssue>, feature_id: &str, message: &str) {
     issues.retain(|i| i.feature_id != feature_id);
     issues.push(FeatureIssue {
         feature_id: feature_id.to_owned(),
-        message: message.to_owned(),
+        message: plain(message),
         warning: false,
         note: false,
     });

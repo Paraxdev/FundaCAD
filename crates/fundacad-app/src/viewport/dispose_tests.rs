@@ -112,7 +112,9 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.picking.hover_edge = Some((0, 1));
     v.picking.hover_plane = Some("XZ".into());
     v.dwell_timer = Some(cx.spawn(async |_, _| {}));
-    v.tool = Some(ToolRun::new(Default::default(), "Move".into(), "Add Move 3".into(), "move3".into(), vec![]));
+    let run = || ToolRun::new(Default::default(), "Move".into(), "Add Move 3".into(), "move3".into(), vec![]);
+    v.tool = Some(run());
+    v.unproved = Some(refusal::Unproved { run: run(), revision: 7, key: "k".into() });
     v.inspect.card = Some(inspecting::Card::Measure);
     v.inspect.isolate = Some(vec!["old".into()]);
     v.before_model = Some(Vec::new());
@@ -212,6 +214,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         undo,
         message: _,
         said,
+        unproved,
         blend_fit,
         hinted,
         rebuild_ms,
@@ -294,6 +297,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("issues", !issues.is_empty()),
         ("undo", undo.open_key().is_some()),
         ("said", said.is_some()),
+        ("unproved", unproved.is_some()),
         ("blend_fit", blend_fit.is_some()),
         ("hinted", *hinted),
         ("rebuild_ms", rebuild_ms.is_some()),
