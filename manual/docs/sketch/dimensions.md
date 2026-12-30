@@ -7,7 +7,7 @@ Most shapes already show their own sizes, such as a rectangle's width and height
 ![The Dimension tool placing the distance from a hole to a rectangle's edge, with its value box](../img/sketch-dimension.png)
 
 1. Press D, or click Dimension on the rail.
-2. Click a line or circle. Click a second thing for the distance or angle between them.
+2. Click a line or circle, or a point such as a corner, a line end or the origin. Click a second one for the distance or angle between them.
 3. Click where the number goes, then type the value and press Enter.
 
 Double-click a number to change it later, right-click it to delete it. A dimension also takes a parameter name or an expression such as `width / 2`, which the [parameters page](../model/parameters.md) explains.

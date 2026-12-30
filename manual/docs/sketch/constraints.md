@@ -30,19 +30,21 @@ A point placed on the origin is fixed there, so the sketch starts out held. Remo
 
 With shapes already selected, a constraint that fits them applies at once. Right-click a selection to see only the constraints that fit it.
 
+A point is a line end, a corner, a center or the sketch origin. It lights up under the pointer, and with no tool running a click selects it. Shift+click a second one to select both, then press the key of the constraint.
+
 | Constraint | Key | Click |
 |---|---|---|
-| Horizontal | H | a line |
-| Vertical | V | a line |
+| Horizontal | H | a line, or two points |
+| Vertical | V | a line, or two points |
 | Parallel | Shift+P | two lines |
 | Perpendicular | N | two lines |
 | Equal | Shift+E | two lines, or two circles or arcs |
 | Tangent | G | two curves |
-| Coincident | I | two endpoints |
+| Coincident | I | two points, or a point and a line |
 | Concentric | Shift+C | two circles or arcs |
 | Midpoint | Shift+M | a point, then a line |
 | Collinear | Shift+L | two lines |
-| Symmetric | Shift+S | two endpoints, then the axis |
+| Symmetric | Shift+S | two points, then the axis |
 | Fix | Shift+F | a point or a circle center, to lock it |
 
 ## Remove a rule from the drawing
