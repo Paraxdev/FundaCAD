@@ -52,6 +52,38 @@ fn a_rectangle_fixed_at_its_center_grows_about_it() {
     assert!(!solve(&[r], &cs(c)).conflicts.is_empty());
 }
 
+#[test]
+fn a_corner_sent_past_the_far_side_takes_its_rectangle_along() {
+    let r = rect("r", 25.0, 17.0, 24.0, 14.0, 0.0);
+    let ents = [r.clone(), pt("o", -3.0, 2.0)];
+    let held = |more: Value| {
+        let mut c = fix("o", &[0]);
+        c.push(more);
+        cs(c)
+    };
+    let corner = |e: &Entity, k: i64| e.dim_ref_points().into_iter().find(|(i, _)| *i == k).unwrap().1;
+    for k in 0..4 {
+        let c = held(json!({ "type": "coincident", "e1": "r", "p1": k, "e2": "o", "p2": 0 }));
+        let s = solve(&ents, &c);
+        let q = corner(&s.entities[0], k);
+        assert!(s.ok && s.conflicts.is_empty(), "{k}");
+        assert!((q.x + 3.0).abs() < 1e-6 && (q.y - 2.0).abs() < 1e-6, "{k} {q:?}");
+        assert_eq!(s.dof, 2, "the size stays free");
+        if k == 1 {
+            let Entity::Rectangle { width, height, .. } = s.entities[0] else { panic!() };
+            assert!((width - 24.0).abs() < 1e-6 && (height - 14.0).abs() < 1e-6, "{width} {height}");
+        }
+    }
+    let near = held(json!({ "type": "p2pDistance", "e1": "o", "p1": 0, "e2": "r", "p2": 2, "value": 4.0 }));
+    for s in [solve(&ents, &near), solve_keeping_axes(&ents, &near, None).unwrap()] {
+        let q = corner(&s.entities[0], 2);
+        assert!(((q.x + 3.0).hypot(q.y - 2.0) - 4.0).abs() < 1e-6, "{q:?}");
+    }
+    let pulled = solve_drag(&[r], &[], drag((37.0, 10.0), (5.0, 12.0)));
+    let Entity::Rectangle { x, width, .. } = pulled.entities[0] else { panic!() };
+    assert!((x - 9.0).abs() < 1e-6 && (width - 8.0).abs() < 1e-6, "a drag still turns it inside out, {x} {width}");
+}
+
 // A radius solved through zero is refused, blaming every dimension on that round.
 
 fn c() -> Entity {

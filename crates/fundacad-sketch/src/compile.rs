@@ -630,6 +630,27 @@ impl Compiler {
         }
     }
 
+    fn hold_rect(&mut self, id: &str) {
+        let Some([a, b, c, _]) = self.rect_map.get(id).cloned().and_then(|cp| <[String; 4]>::try_from(cp).ok()) else {
+            return;
+        };
+        let at = |id: &String| self.points.iter().find(|p| p.id == *id).map_or((0.0, 0.0), |p| (p.x, p.y));
+        let (width, height) = (at(&b).0 - at(&a).0, at(&c).1 - at(&b).1);
+        self.push(format!("{id}~holdX"), SConstraint::AxisDistance { a, b: b.clone(), axis: Axis::X, value: width });
+        self.push(format!("{id}~holdY"), SConstraint::AxisDistance { a: b, b: c, axis: Axis::Y, value: height });
+    }
+
+    /// The axis aligned rectangles whose sides came out reversed or without length.
+    fn turned(&self, entities: &[Entity], r: &SolveResult) -> Vec<String> {
+        let inside_out = |e: &Entity| {
+            let Entity::Rectangle { id, width, height, angle, .. } = e else { return false };
+            let Some([a, b, c, _]) = self.rect_map.get(id).map(Vec::as_slice) else { return false };
+            let (Some(a), Some(b), Some(c)) = (r.points.get(a), r.points.get(b), r.points.get(c)) else { return false };
+            *angle == 0.0 && *width > RIM_EPS && *height > RIM_EPS && (b.0 - a.0 <= RIM_EPS || c.1 - b.1 <= RIM_EPS)
+        };
+        entities.iter().filter(|e| inside_out(e)).map(|e| e.id().to_string()).collect()
+    }
+
     /// Holds one shape's X, Y or radius where it is. planegcs counts DOF by rank, so a hold lowers the DOF only when
     /// the shape was free that way.
     fn probe(&mut self, probe: &Probe) {
@@ -676,12 +697,36 @@ enum Kind {
     Arc,
 }
 
+/// A corner pulled past the far side of its rectangle would come back under another corner's number, where its
+/// constraint no longer holds. Outside a drag such a rectangle moves as a whole where it can.
 pub fn compile_and_solve(
     entities: &[Entity],
     constraints: &[Constraint],
     drag: Option<DragReq>,
     opts: &SolveOpts,
 ) -> Result<SolvePass, SolveError> {
+    let (pass, turned) = solve_holding(entities, constraints, drag, opts, &[])?;
+    if turned.is_empty() || drag.is_some() || !pass.ok {
+        return Ok(pass);
+    }
+    let (held, again) = solve_holding(entities, constraints, None, opts, &turned)?;
+    if held.ok && held.conflicts.is_empty() && again.is_empty() {
+        let (settled, _) = solve_holding(&held.entities, constraints, None, opts, &[])?;
+        if settled.ok && settled.conflicts.is_empty() {
+            return Ok(settled);
+        }
+    }
+    Ok(pass)
+}
+
+/// One pass with the rectangles in `sized` kept at their size, and the ids of those that came out inside out.
+fn solve_holding(
+    entities: &[Entity],
+    constraints: &[Constraint],
+    drag: Option<DragReq>,
+    opts: &SolveOpts,
+    sized: &[String],
+) -> Result<(SolvePass, Vec<String>), SolveError> {
     let mut k = Compiler::default();
     for e in entities {
         k.entity(e, opts.hold_axes);
@@ -694,6 +739,9 @@ pub fn compile_and_solve(
     }
     if opts.hold_sizes {
         k.hold_sizes();
+    }
+    for id in sized {
+        k.hold_rect(id);
     }
     if let Some(pin) = opts.pin {
         if let Some(p) = k.by_key.get(&coinc_key(pin.x, pin.y)).cloned() {
@@ -756,6 +804,7 @@ pub fn compile_and_solve(
     }
 
     let out: Vec<Entity> = entities.iter().map(|e| write_entity(&k, &r, e)).collect();
+    let turned = k.turned(entities, &r);
 
     // planegcs reports success for a radius through zero or an inside out rim distance (p2c, c2l and nested
     // c2cdistance are unsigned). Blame the constraints and return the pre-solve geometry.
@@ -794,17 +843,12 @@ pub fn compile_and_solve(
                 conflicts.push(id);
             }
         }
-        return Ok(SolvePass {
-            entities: entities.to_vec(),
-            dof: r.dof,
-            ok: false,
-            conflicts,
-            over_defined,
-            drag_refused,
-        });
+        let entities = entities.to_vec();
+        let pass = SolvePass { entities, dof: r.dof, ok: false, conflicts, over_defined, drag_refused };
+        return Ok((pass, turned));
     }
     let ok = r.ok && conflicts.len() == r.conflicts.len();
-    Ok(SolvePass { entities: out, dof: r.dof, ok, conflicts, over_defined, drag_refused })
+    Ok((SolvePass { entities: out, dof: r.dof, ok, conflicts, over_defined, drag_refused }, turned))
 }
 
 fn write_entity(k: &Compiler, r: &SolveResult, e: &Entity) -> Entity {
