@@ -25,6 +25,12 @@ impl Hold {
             Hold::Dof(n) => tr!("sketch.status.dofLeft", n = *n),
         }
     }
+
+    /// Whether the summary of the constraints adds to this. They can be complete while a polygon still moves, and
+    /// "Fully defined" under a shape that can still move would deny it.
+    pub fn leaves_unsaid(&self, summary: &str) -> bool {
+        *self != Hold::Held && summary != self.words() && summary != Hold::Held.words()
+    }
 }
 
 fn moves(f: &Freedom) -> bool {
