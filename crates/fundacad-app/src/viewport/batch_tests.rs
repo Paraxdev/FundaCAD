@@ -66,6 +66,7 @@ fn drawn(r: &mut Renderer, scene: &mut Scene, bodies: &[Arc<Body>]) -> Vec<u8> {
 }
 
 #[test]
+#[ignore = "needs a GPU"]
 fn bodies_in_shared_buffers_drawn_from_a_bundle_look_as_drawn_one_by_one() {
     let at = |i: usize| Vec3::new((i % 10) as f32 * 9.0 - 20.0, (i / 10) as f32 * 9.0 - 50.0, (i % 7) as f32 * 2.0);
     let mut bodies: Vec<_> = (0..100).map(|i| cube(i, at(i), 2.0 + (i % 3) as f32 * 0.5)).collect();
