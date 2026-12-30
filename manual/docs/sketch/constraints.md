@@ -16,11 +16,13 @@ The names above are the dark default. The light themes use deeper shades so the 
 
 ## Add a constraint
 
-Some come for free as you draw a line. With both ends on the grid, a line whose ends share a grid row or column is made horizontal or vertical. With an end off the grid, as with Snap off or Ctrl held, a line within about 3 degrees of horizontal or vertical is made exact.
+Some come for free as you draw a line. With both ends on the grid, a line whose ends share a grid row or column is made horizontal or vertical. With an end off the grid, as with Snap off, a line within about 3 degrees of horizontal or vertical is made exact.
 
-A slanted line follows the lines near it the same way. When it runs about parallel or perpendicular to one, that line lights up, a dashed guide shows the direction, and the click keeps the rule. Hold Ctrl to draw without it.
+A slanted line follows the lines near it the same way. When it runs about parallel or perpendicular to one, that line lights up, a dashed guide shows the direction, and the click keeps the rule.
 
-A point placed on the origin is fixed there, so the sketch starts out held. Remove its Fix row to let it move.
+Hold Ctrl while you place a point to turn all of this off. The point lands exactly where the pointer is, with no snap and no rule.
+
+A point placed on the origin is fixed there, so the sketch starts out held. Remove its Fix row to let it move. Polygons, slots and a rectangle drawn from its center are not held this way, no rule reaches those points.
 
 1. Open **Constrain** on the rail and pick one, or press its key.
 2. Click the shapes the hint line asks for.
