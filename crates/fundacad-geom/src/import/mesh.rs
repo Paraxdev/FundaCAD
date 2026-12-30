@@ -264,6 +264,7 @@ struct ThreemfColors {
     groups: HashMap<String, Vec<Option<[u8; 3]>>>,
     group: String,
     object: Option<[u8; 3]>,
+    object_group: Option<String>,
     counted: IndexMap<[u8; 3], usize>,
 }
 
@@ -332,7 +333,8 @@ fn threemf_meshes(path: &Path) -> Result<Vec<MeshObject>, String> {
                         b"color" => colors.add(attr(b"color")),
                         b"object" => {
                             object = attr(b"name");
-                            colors.object = colors.at(attr(b"pid"), attr(b"pindex"));
+                            colors.object_group = attr(b"pid");
+                            colors.object = colors.at(colors.object_group.clone(), attr(b"pindex"));
                         }
                         b"mesh" => current = Some(MeshObject { name: object.take(), ..Default::default() }),
                         b"vertex" => {
@@ -350,7 +352,8 @@ fn threemf_meshes(path: &Path) -> Result<Vec<MeshObject>, String> {
                                     idx.push(v.ok_or_else(|| bad(&"a triangle without vertices"))?);
                                 }
                                 if !colors.groups.is_empty() {
-                                    let own = attr(b"p1").and_then(|p| colors.at(attr(b"pid"), Some(p)));
+                                    let group = || attr(b"pid").or_else(|| colors.object_group.clone());
+                                    let own = attr(b"p1").and_then(|p| colors.at(group(), Some(p)));
                                     if let Some(c) = own.or(colors.object) {
                                         *colors.counted.entry(c).or_insert(0) += 1;
                                     }
