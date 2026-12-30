@@ -8,6 +8,7 @@ pub mod custom;
 pub mod fonts;
 pub mod kit;
 pub mod palette;
+pub mod shortfall;
 pub mod tokens;
 
 use std::sync::Arc;

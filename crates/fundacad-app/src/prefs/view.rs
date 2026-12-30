@@ -311,7 +311,9 @@ impl PrefsWindow {
     fn appearance(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let state = theme::state(cx);
         let choice = state.settings().choice.clone();
-        let active_custom = state.custom().iter().any(|c| c.id == choice);
+        let uploaded = state.custom().iter().find(|c| c.id == choice);
+        let active_custom = uploaded.is_some();
+        let short = uploaded.and_then(|c| theme::shortfall::describe(&theme::shortfall::of(&c.palette)));
         let themes: Vec<(String, String)> = state
             .entries()
             .into_iter()
@@ -340,7 +342,8 @@ impl PrefsWindow {
             .control(theme_select)
             .hint(format!("{} {}", t("prefs.theme.hint"), t("prefs.theme.uploadHint")))
             .child(div().flex().gap(px(S_2)).children(actions))
-            .children(self.theme_error.clone().map(|e| prefs_card::error(t_, e)));
+            .children(self.theme_error.clone().map(|e| prefs_card::error(t_, e)))
+            .children(short.map(|s| prefs_card::warning(t_, s)));
         let units = seg("prefs-unit", Unit::ALL.map(|u| (u, u.id().to_string())), units::current(), |u, _, cx| {
             units::set(u, cx)
         });
