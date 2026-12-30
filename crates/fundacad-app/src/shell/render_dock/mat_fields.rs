@@ -311,6 +311,9 @@ impl Shell {
             }
             for i in s.inputs {
                 rows.push(self.input_row(t, s, i, e, cx));
+                if i.key == "ior" && e.graph.source_of(i.key).is_none() {
+                    rows.push(self.clear_picks(t, s, e));
+                }
                 if i.key == Colour::Scatter.key() && e.graph.source_of(i.key).is_none() && reach_open(cx) {
                     rows.extend(shader_graph::REACH_INPUTS.iter().map(|i| {
                         let (control, value) = self.input_control(t, s, i, e, cx);
@@ -337,6 +340,22 @@ impl Shell {
             })
         };
         chips(material::SOFT.iter().map(pick)).py(px(S_1)).into_any_element()
+    }
+
+    /// The index of refraction of well known clear materials, each one undo step.
+    fn clear_picks(&self, t: &Theme, s: &'static Section, e: &Edited) -> AnyElement {
+        let pick = |&(name, ior): &(&'static str, f32)| {
+            let (vp, id) = (self.viewport.clone(), e.id.clone());
+            let on = (e.f.ior - ior).abs() < 5e-3;
+            let chip = SharedString::from(format!("rd-ior-{name}"));
+            glyph_chip(t, chip, None, t_(&format!("render.mat.ior.{name}")), on, true).on_click(move |_, _, cx| {
+                mat_state::hold_open(s.key, cx);
+                shader_editor::close_step(&vp, cx);
+                shader_editor::set_principled(&vp, &id, "ior", ior, cx);
+                shader_editor::close_step(&vp, cx);
+            })
+        };
+        chips(material::CLEAR.iter().map(pick)).py(px(S_1)).into_any_element()
     }
 
     fn input_row(
