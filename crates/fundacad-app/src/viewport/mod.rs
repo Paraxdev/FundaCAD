@@ -84,6 +84,7 @@ mod lit_whole_tests;
 mod mechanism_drive;
 pub mod mechanism_pick;
 mod move_preview;
+pub use move_preview::placement;
 mod next_pull;
 mod pin;
 mod push_drag;
@@ -897,7 +898,14 @@ impl Viewport {
         }
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
-        let edited = session.edit(f)?;
+        let moved = self.tool.as_ref().and_then(|t| t.moved.clone());
+        let edited = session.edit(move |d| {
+            f(d)?;
+            if let Some(m) = &moved {
+                m.apply(d);
+            }
+            Ok(())
+        })?;
         if edited.is_some() {
             self.win.changes += 1;
             // A running tool's edits are one step, recorded when it finishes.

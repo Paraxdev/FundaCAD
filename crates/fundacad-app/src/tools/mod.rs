@@ -15,6 +15,7 @@ pub mod joint;
 pub mod mechanism;
 pub mod rib;
 pub mod run;
+pub mod sketch_move;
 mod starters;
 #[cfg(test)]
 #[path = "feature_starters_tests.rs"]

@@ -4446,6 +4446,7 @@
   "tool.sizeEdit.unreadable": "その数値は読み取れません · Esc",
   "tool.sketch": "スケッチ",
   "tool.sketchMove.detached": "スケッチを取り付け先の面または平面から移動したため、スケッチはその面や平面に追従しなくなりました",
+  "tool.sketchMove.prompt": "矢印で移動、四角で平面内を移動、リングで回転、スケッチから作られたものも一緒に動きます{leaves, select, yes {、元の面や平面には追従しなくなります} other {}} · Enter · Esc",
   "tool.slot": "長穴",
   "tool.spline": "スプライン",
   "tool.split.both": "両方",

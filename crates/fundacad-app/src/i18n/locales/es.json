@@ -4446,6 +4446,7 @@
   "tool.sizeEdit.unreadable": "No se puede leer ese número · Esc",
   "tool.sketch": "Boceto",
   "tool.sketchMove.detached": "Se movió fuera de la cara o del plano al que estaba unido, el boceto ya no lo sigue",
+  "tool.sketchMove.prompt": "Las flechas desplazan, los cuadrados desplazan en un plano, los anillos giran, lo construido sobre el boceto lo acompaña{leaves, select, yes {, deja de seguir su cara o plano} other {}} · Enter · Esc",
   "tool.slot": "Ranura",
   "tool.spline": "Spline",
   "tool.split.both": "Ambos",

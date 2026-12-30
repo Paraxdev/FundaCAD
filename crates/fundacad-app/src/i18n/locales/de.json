@@ -4446,6 +4446,7 @@
   "tool.sizeEdit.unreadable": "Diese Zahl kann nicht gelesen werden · Esc",
   "tool.sketch": "Skizze",
   "tool.sketchMove.detached": "Die Skizze wurde von der Fläche oder Ebene weg verschoben, an der sie befestigt war, und folgt ihr nicht mehr",
+  "tool.sketchMove.prompt": "Pfeile verschieben, Quadrate verschieben in einer Ebene, Ringe drehen, was auf der Skizze aufbaut, geht mit{leaves, select, yes {, sie folgt ihrer Fläche oder Ebene dann nicht mehr} other {}} · Enter · Esc",
   "tool.slot": "Langloch",
   "tool.spline": "Spline",
   "tool.split.both": "Beide",

@@ -13,7 +13,7 @@ pub fn uses(doc: &Map<String, Value>) -> Vec<Vec<String>> {
     let all = features(doc);
     let order: Vec<&str> = all.iter().map(|f| id_of(f)).collect();
     let known: HashSet<&str> = order.iter().copied().filter(|id| !id.is_empty()).collect();
-    let makers = body_makers(doc, &order);
+    let makers = body_makers(doc);
     let params: HashSet<&str> = ["parameters", "paramDefs"]
         .iter()
         .filter_map(|k| doc.get(*k).and_then(Value::as_object))
@@ -51,7 +51,8 @@ fn walk<'a>(v: &'a Value, f: &mut impl FnMut(&'a str)) {
 }
 
 /// Body id to the feature that made it: the first in document order of the features `bodyIds` names for it.
-fn body_makers<'a>(doc: &'a Map<String, Value>, order: &[&'a str]) -> HashMap<&'a str, &'a str> {
+pub fn body_makers(doc: &Map<String, Value>) -> HashMap<&str, &str> {
+    let order: Vec<&str> = features(doc).iter().map(|f| id_of(f)).collect();
     let mut makers: HashMap<&str, (usize, &str)> = HashMap::new();
     for (key, body) in doc.get("bodyIds").and_then(Value::as_object).into_iter().flatten() {
         let (Some(body), Some(feature)) = (body.as_str(), key.rsplit_once(':').map(|(f, _)| f)) else { continue };

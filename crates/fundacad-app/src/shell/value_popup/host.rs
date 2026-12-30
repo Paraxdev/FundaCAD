@@ -107,7 +107,13 @@ impl Shell {
         }
         let measured = v.offset_thickness().is_some();
         let chips = chip.into_iter().chain(spec::more_chips(ty).iter().copied());
-        for chip in chips.filter(|c| *c != ChipSpec::Total || measured) {
+        let sketches = crate::tools::sketch_move::carries(&f);
+        let fits = |c: &ChipSpec| match c {
+            ChipSpec::Total => measured,
+            ChipSpec::Copy => !sketches,
+            _ => true,
+        };
+        for chip in chips.filter(fits) {
             let (label, on) = spec::chip_face(chip, &f);
             let shell = cx.entity().downgrade();
             if chip == ChipSpec::Profile {

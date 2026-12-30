@@ -861,9 +861,13 @@ impl Viewport {
                 f.get("features").unwrap_or(&Value::Null)
             );
             if key != self.gizmo.key {
-                let shown = self.shown_bodies();
-                let (lo, hi) = tools::sources_extent(&f, &shown)?;
-                let centre = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
+                let centre = match &tool.moved {
+                    Some(m) => m.centre,
+                    None => {
+                        let (lo, hi) = tools::sources_extent(&f, &self.shown_bodies())?;
+                        (Vec3::from(lo) + Vec3::from(hi)) * 0.5
+                    }
+                };
                 self.gizmo.pivot = pivot_of(kind, &f, centre);
                 self.gizmo.key = key;
             }
@@ -959,8 +963,8 @@ impl Viewport {
             }
             false => outline(kind, at, wpp),
         };
-        // A copy cannot carry a resize, FundaCAD 1 hides its cubes too.
-        let copy = f.get("type").and_then(Value::as_str) == Some("duplicate");
+        // Neither a copy nor a sketch can carry a resize, FundaCAD 1 hides their cubes too.
+        let fixed = f.get("type").and_then(Value::as_str) == Some("duplicate") || tools::sketch_move::carries(f);
         let id = f.get("id").and_then(Value::as_str).unwrap_or_default();
         let driven = |h: Handle| {
             let field = handle_field(kind, h);
@@ -969,7 +973,7 @@ impl Viewport {
         lines
             .iter()
             .filter(|(h, _)| !driven(*h))
-            .filter(|(h, _)| !(copy && matches!(h, Handle::Cube(_))))
+            .filter(|(h, _)| !(fixed && matches!(h, Handle::Cube(_))))
             .map(|(h, line)| {
                 // A face press starts this tool mid-gesture. Its tip must still be under the pointer.
                 if matches!(h, Handle::Push(_)) && f.get("type").and_then(Value::as_str) == Some("press-pull") {
@@ -1315,7 +1319,9 @@ impl Viewport {
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
         let doc = self.doc()?;
         let f = tools::feature(doc, &tool.feature)?;
-        let ours = f.get("type").and_then(Value::as_str) == Some("move") && kind(f) == Some(Kind::Move);
+        let ours = f.get("type").and_then(Value::as_str) == Some("move")
+            && kind(f) == Some(Kind::Move)
+            && !tools::sketch_move::carries(f);
         ours.then(|| parts::factors(parts::companion(doc, &tool.before, &tool.feature)))
     }
 
@@ -1481,6 +1487,10 @@ impl Viewport {
         }
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
         let f = tools::feature(self.doc()?, &tool.feature)?;
+        if let Some(m) = &tool.moved {
+            let leaves = if m.detached.is_empty() { "no" } else { "yes" };
+            return Some(crate::i18n::tr!("tool.sketchMove.prompt", leaves = leaves));
+        }
         let copy = f.get("type").and_then(Value::as_str) == Some("duplicate");
         (kind(f)? == Kind::Move).then(|| crate::i18n::tr!("tool.move.bodyIdle", resize = !copy))
     }

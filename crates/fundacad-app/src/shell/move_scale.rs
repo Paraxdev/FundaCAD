@@ -125,6 +125,9 @@ impl Shell {
             return super::freeform_panel::rows(&f);
         }
         let mut out = crate::inspector::rows(doc, id, v.feature_issues());
+        if crate::tools::feature(doc, id).is_some_and(crate::tools::sketch_move::carries) {
+            out.retain(|r| !matches!(r, Row::Toggle { field: "copy", .. } | Row::Target { .. }));
+        }
         if let Some(s) = v.move_factors() {
             out.extend(rows(id, s));
         }

@@ -4446,6 +4446,7 @@
   "tool.sizeEdit.unreadable": "无法读取该数字 · Esc",
   "tool.sketch": "草图",
   "tool.sketchMove.detached": "草图已移离其所附着的面或平面，不再跟随它",
+  "tool.sketchMove.prompt": "箭头平移，方块在平面内平移，圆环旋转，基于草图创建的内容会一起移动{leaves, select, yes {，草图将不再跟随其面或平面} other {}} · Enter · Esc",
   "tool.slot": "槽",
   "tool.spline": "样条曲线",
   "tool.split.both": "两侧",

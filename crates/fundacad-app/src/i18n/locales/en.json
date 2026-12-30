@@ -4446,6 +4446,7 @@
   "tool.sizeEdit.unreadable": "That number can't be read · Esc",
   "tool.sketch": "Sketch",
   "tool.sketchMove.detached": "Moved off the face or plane it was attached to, the sketch no longer follows it",
+  "tool.sketchMove.prompt": "Arrows slide, squares slide in a plane, rings turn, what is built on the sketch goes along{leaves, select, yes {, it stops following its face or plane} other {}} · Enter · Esc",
   "tool.slot": "Slot",
   "tool.spline": "Spline",
   "tool.split.both": "Both",

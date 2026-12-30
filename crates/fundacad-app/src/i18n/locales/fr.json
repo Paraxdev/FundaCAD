@@ -4446,6 +4446,7 @@
   "tool.sizeEdit.unreadable": "Ce nombre est illisible · Échap",
   "tool.sketch": "Esquisse",
   "tool.sketchMove.detached": "Déplacée hors de la face ou du plan auquel elle était attachée, l'esquisse ne le suit plus",
+  "tool.sketchMove.prompt": "Les flèches déplacent, les carrés déplacent dans un plan, les anneaux tournent, ce qui est construit sur l'esquisse la suit{leaves, select, yes {, elle ne suit plus sa face ou son plan} other {}} · Entrée · Échap",
   "tool.slot": "Rainure",
   "tool.spline": "Spline",
   "tool.split.both": "Les deux",

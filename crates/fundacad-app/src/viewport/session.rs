@@ -1,5 +1,7 @@
 //! The viewport's side of a running tool, tools::run's edits applied to the open document and its targets lit.
 
+use std::sync::Arc;
+
 use gpui::*;
 
 use super::resolve::resolve;
@@ -215,6 +217,10 @@ impl Viewport {
         let broken = self.step_refusal(&feature).is_some();
         let mut run = ToolRun::new(before, title, label, feature, need);
         run.broken = broken;
+        run.moved = tools::feature(&opened, &run.feature).filter(|f| tools::sketch_move::carries(f)).and_then(|f| {
+            let bodies = (!tools::sketch_move::alone(f)).then(|| tools::sources_extent(f, &self.shown_bodies()));
+            tools::sketch_move::Moved::of(&run.before, f, bodies.flatten()).map(Arc::new)
+        });
         self.tool = Some(run);
         self.win.runs += 1;
         self.end_pick_run();
@@ -335,6 +341,9 @@ impl Viewport {
             self.before_model = Some(self.built.clone());
         }
         super::mirror::preview(tool, &mut doc);
+        if let Some(m) = &tool.moved {
+            m.apply(&mut doc);
+        }
         if doc != session.doc {
             match session.edit(move |d| {
                 d.clone_from(&doc);
@@ -540,11 +549,13 @@ impl Viewport {
         let (ambient, added, still, companion) = self.unmoved_facts();
         let ok = finish_ok(ok, ambient, added, still, companion) && self.drive_unedited().is_none();
         let mut unproved = None;
+        let mut detached = false;
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),
             Some(Ok(Some((before, label)))) => {
                 unproved = self.unproved_key();
+                detached = self.running().and_then(|t| t.moved.as_ref()).is_some_and(|m| !m.detached.is_empty());
                 self.undo.record(before, unproved.clone(), Some(label));
             }
             Some(Ok(None)) => {}
@@ -557,6 +568,9 @@ impl Viewport {
         self.drive = None;
         if let Some(s) = self.session.as_mut() {
             s.signed = None;
+        }
+        if detached {
+            self.say(i18n::t("tool.sketchMove.detached"), cx);
         }
         self.blend_handle_reset();
         self.move_forget_entered();

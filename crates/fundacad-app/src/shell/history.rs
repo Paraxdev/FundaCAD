@@ -86,10 +86,20 @@ impl Shell {
         let source = &*self.timeline.doc;
         let picked = self.selection_seeds(cx);
         let seeds = picked.all();
-        let related = if fc { self.related_rows(&seeds) } else { None };
+        // A running move of sketches alone leaves no step.
+        let passing = self
+            .tool_feature(cx)
+            .filter(|id| crate::tools::feature(source, id).is_some_and(crate::tools::sketch_move::alone));
+        let mut related = if fc { self.related_rows(&seeds) } else { None };
+        if let Some(r) = &mut related {
+            r.retain(|id| Some(id) != passing.as_ref());
+        }
         let mut layout = self.timeline.layout(&seeds, related.as_deref());
         if !fc {
             layout.shown.extend(ids.iter().cloned());
+        }
+        if let Some(id) = &passing {
+            layout.shown.remove(id);
         }
         let near: HashSet<&str> = picked.near.iter().map(String::as_str).collect();
         let own: HashSet<&str> = picked.own.iter().map(String::as_str).collect();

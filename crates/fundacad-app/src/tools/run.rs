@@ -6,8 +6,11 @@
 #[path = "tool_run_tests.rs"]
 mod tests;
 
+use std::sync::Arc;
+
 use serde_json::{json, Value};
 
+use super::sketch_move::{self, Moved};
 use super::{empty, feature, index_of, set_target, Doc, Target};
 use crate::i18n;
 use crate::selection::{Pick, PickKind};
@@ -32,6 +35,8 @@ pub struct Run {
     pub ambient: bool,
     /// The step did not build before this run, so an OK that leaves it broken is taken. Runtime only, never saved.
     pub broken: bool,
+    /// What a Move that carries sketches writes on them. Runtime only, never saved.
+    pub moved: Option<Arc<Moved>>,
     /// A plugin that holds the view was told of this run.
     pub told: std::cell::Cell<bool>,
     /// The selection the tool was started on, which Cancel puts back. Runtime only, never saved.
@@ -93,6 +98,7 @@ impl Run {
             pinned: false,
             ambient: false,
             broken: false,
+            moved: None,
             told: Default::default(),
             lent: Vec::new(),
             let_go: false,
@@ -157,13 +163,15 @@ impl Run {
         self.origin.is_some()
     }
 
-    /// `doc` with the user's rollback marker in place of the one arming or the origin put there, as a save writes it.
+    /// `doc` as a save writes it: the user's rollback marker in place of the one arming or the origin put there, and no
+    /// step of a move that carries sketches alone.
     pub fn for_save(&self, doc: &Doc) -> Option<Doc> {
-        if self.held.is_none() && self.origin.is_none() {
+        if self.held.is_none() && self.origin.is_none() && self.moved.is_none() {
             return None;
         }
         let mut d = doc.clone();
         restore(&mut d, self.user_marker(doc));
+        sketch_move::strip(&mut d, &self.before, &self.feature);
         Some(d)
     }
 
@@ -289,6 +297,7 @@ impl Run {
             doc.clone_from(&self.before);
             return Ok(None);
         }
+        sketch_move::strip(doc, &self.before, &self.feature);
         if *doc != self.before {
             super::joint::drop_zeros(doc, &self.feature);
         }
