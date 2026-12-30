@@ -189,7 +189,7 @@ fn state_row(t: &Theme, id: &'static str, mark: AnyElement, words: String) -> St
         .px(px(S_3))
         .py(px(S_2))
         .min_h(px(compact::press(0.)))
-        .mx(px(-S_3))
+        .mx(-px(S_3))
         .rounded(px(FLOAT_CHIP_RADIUS))
         .squircle()
         .child(div().size(px(S_3)).flex_none().flex().items_center().justify_center().child(mark))
