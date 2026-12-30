@@ -701,6 +701,7 @@ impl Editor {
             .filter(|(id, _)| !cons.contains(id))
             .map(|(_, p)| p)
             .collect();
+        let open = loose::unmet_ends(&self.solved.entities, &entities, &cons, &polygons);
         let mut out = regions::regions(&entities, &cons);
         out.extend(polygons.iter().cloned());
         let mut groups: Vec<arrange::Group> = regions::curves(&entities, &cons)
@@ -718,7 +719,7 @@ impl Editor {
                 out = cells;
             }
         }
-        regions::Arrangement { copies, groups, regions: out }
+        regions::Arrangement { copies, groups, regions: out, open }
     }
 
     /// A world point inside each area a whole sketch extrude fills, nested outlines left as holes.

@@ -237,7 +237,7 @@ pub mod wear;
 mod wear_map;
 mod wire;
 
-pub use sketching::{install as install_sketch, CURVE};
+pub use sketching::{install as install_sketch, CURVE, LOOSE_OPEN};
 pub use views::View;
 
 use std::path::Path;

@@ -93,6 +93,8 @@ pub struct Arrangement {
     pub copies: Copies,
     pub groups: Vec<super::arrange::Group>,
     pub regions: Vec<Vec<DVec2>>,
+    /// The curve ends that meet nothing, where an area cannot close.
+    pub open: Vec<super::loose::End>,
 }
 
 /// Every closed outline among `entities`, skipping the ids in `construction`.

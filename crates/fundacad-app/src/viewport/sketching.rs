@@ -36,7 +36,7 @@ const FILL: u32 = 0x3a7bd5;
 const PREVIEW: u32 = 0xffffff;
 const ACCENT: u32 = 0x4bf9bc;
 /// FundaCAD 1's loose end dots, overlay.ts LOOSE_OPEN_COLOR and LOOSE_UNTIED_COLOR, POINT_DOT_PX + 2 across.
-const LOOSE_OPEN: u32 = 0xe5484d;
+pub const LOOSE_OPEN: u32 = 0xe5484d;
 const LOOSE_UNTIED: u32 = 0xf5a524;
 const LOOSE_DOT: f32 = 11.;
 /// FundaCAD 1's linked projected geometry, overlay.ts PROJECTED_COLOR and PROJECTED_STALE_COLOR.
@@ -79,6 +79,8 @@ pub(super) struct Ui {
     ticked: bool,
     /// The shapes a hovered Relations row acts on.
     lit: Vec<String>,
+    /// The open end the view last went to, its shape and point.
+    shown_end: Option<(String, i64)>,
     /// The constraint whose glyph is under the pointer.
     glyph_hover: Option<usize>,
     pub(super) boxing: Option<super::sketch_box::SketchBox>,
@@ -1551,6 +1553,39 @@ impl Viewport {
         self.sketch.as_ref()?.hold()
     }
 
+    /// How many curve ends of the open sketch meet nothing, and which of them the view last went to.
+    pub fn sketch_open_ends(&self) -> (usize, Option<usize>) {
+        let Some(e) = &self.sketch else { return (0, None) };
+        let open = &e.arrangement().open;
+        (open.len(), open.iter().position(|o| self.sketch_ui.is_shown_end(o)))
+    }
+
+    /// Goes to the next open end, close enough to see the gap to its neighbor.
+    pub fn show_open_end(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = &self.sketch else {
+            self.say(i18n::t("sketch.openEnds.needSketch"), cx);
+            return;
+        };
+        let (arranged, plane) = (e.arrangement(), e.plane);
+        let open = &arranged.open;
+        let next = open.iter().position(|o| self.sketch_ui.is_shown_end(o)).map_or(0, |i| (i + 1) % open.len());
+        let Some(end) = open.get(next) else {
+            self.say(i18n::t("sketch.openEnds.none"), cx);
+            return;
+        };
+        let span = crate::sketch::loose::profile_span(&e.solved.entities, &|id| e.is_construction(id));
+        let gap = open.iter().filter(|o| *o != end).map(|o| o.at.distance(end.at)).fold(span, f64::min);
+        let half = (gap * 6.).min(span * 0.15).max(1e-2);
+        let corner = |dx: f64, dy: f64| plane.to_3d(end.at + DVec2::new(dx, dy) * half).as_vec3();
+        let corners = [corner(-1., -1.), corner(1., -1.), corner(1., 1.), corner(-1., 1.)];
+        let min = corners.iter().fold(Vec3::INFINITY, |m, c| m.min(*c));
+        let max = corners.iter().fold(Vec3::NEG_INFINITY, |m, c| m.max(*c));
+        self.sketch_ui.shown_end = Some((end.entity.clone(), end.p));
+        let to = self.framing(self.win.camera.clone(), (min, max));
+        self.fly_to(to, cx);
+        cx.notify();
+    }
+
     /// Lights the shapes a hovered Relations row acts on, and unlights them as the pointer leaves that row.
     pub fn light_sketch_shapes(&mut self, ids: Vec<String>, on: bool, cx: &mut Context<Self>) {
         if on && self.sketch_ui.lit != ids {
@@ -1990,11 +2025,20 @@ impl Viewport {
             line(&pts, &plane, 2.0, rgb(color_of(&id)).into(), e.is_construction(&id), window);
         }
         let loose = e.loose_now(crate::sketch::snap::PIXEL_TOL / self.px_per_mm());
-        let open = loose.open.iter().map(|o| (o.at, LOOSE_OPEN));
-        for (at, color) in open.chain(loose.untied.iter().map(|u| (u.end.at, LOOSE_UNTIED))) {
+        let arranged = e.arrangement();
+        let untied = loose.untied.iter().map(|u| &u.end).filter(|u| !arranged.open.contains(u));
+        let open = arranged.open.iter().map(|o| (o.at, LOOSE_OPEN));
+        for (at, color) in open.chain(untied.map(|u| (u.at, LOOSE_UNTIED))) {
             if let Some(c) = self.to_screen(plane.to_3d(at).as_vec3()) {
                 let dot = size(px(LOOSE_DOT), px(LOOSE_DOT));
                 window.paint_quad(gpui::fill(Bounds::centered_at(c, dot), rgb(color)).corner_radii(px(LOOSE_DOT / 2.)));
+            }
+        }
+        if let Some(end) = arranged.open.iter().find(|o| self.sketch_ui.is_shown_end(o)) {
+            if let Some(c) = self.to_screen(plane.to_3d(end.at).as_vec3()) {
+                let ring = Bounds::centered_at(c, size(px(LOOSE_DOT * 2.), px(LOOSE_DOT * 2.)));
+                let ring = outline(ring, rgb(LOOSE_OPEN), BorderStyle::default());
+                window.paint_quad(ring.border_widths(px(crate::theme::S_0)).corner_radii(px(LOOSE_DOT)));
             }
         }
         for p in self.placed_dims() {
@@ -2059,6 +2103,12 @@ impl Viewport {
     }
 }
 
+impl Ui {
+    fn is_shown_end(&self, end: &crate::sketch::loose::End) -> bool {
+        self.shown_end.as_ref().is_some_and(|(id, p)| *id == end.entity && *p == end.p)
+    }
+}
+
 /// Whether the held keys turn snapping off. AltGr reads as Ctrl with Alt.
 fn unsnapped(m: &Modifiers) -> bool {
     (m.control && !m.alt) || m.platform
@@ -2094,6 +2144,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     on("edit-sketch", Label::Key("sketch.command.edit"), Viewport::edit_last_sketch, cx);
     on("finish-sketch", Label::Key("command.finish"), Viewport::finish_sketch, cx);
     on("tie-loose-ends", Label::Key("tool.tieLooseEnds"), |v, cx| v.tie_loose_ends(None, cx), cx);
+    on("next-open-end", Label::Key("sketch.openEnds.next"), Viewport::show_open_end, cx);
     on("sketch-extrude", Label::Key("sketch.command.finishExtrude"), |v, cx| v.sketch_extrude(false, cx), cx);
     on("sketch-revolve", Label::Key("sketch.command.finishRevolve"), |v, cx| v.sketch_extrude(true, cx), cx);
     let tools = [

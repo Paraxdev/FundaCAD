@@ -14,7 +14,7 @@ use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_MARK, R_SM, 
 use crate::ui::compact;
 use crate::ui::controls::CHECK_R;
 use crate::ui::{float_card, icon, text};
-use crate::viewport::{Viewport, CURVE};
+use crate::viewport::{Viewport, CURVE, LOOSE_OPEN};
 
 impl Shell {
     /// The Sketch Palette, which takes History's place while sketching. None while not sketching.
@@ -24,6 +24,7 @@ impl Shell {
         let palette = v.sketch_palette();
         let (summary, conflict, rows) = v.sketch_relations()?;
         let hold = v.sketch_hold();
+        let (ends, shown) = v.sketch_open_ends();
         let viewport = self.viewport.clone();
 
         let title = div()
@@ -101,7 +102,8 @@ impl Shell {
         let card = float_card(t).id("sketch-palette").w(px(compact::card_w(240.)));
         let mut body: Vec<AnyElement> = vec![title.into_any_element()];
         body.extend(hold.as_ref().map(|h| held_row(t, h, &viewport)));
-        body.extend([section("sketchPalette.options", false).into_any_element(), look.into_any_element()]);
+        body.extend((ends > 0).then(|| open_row(t, ends, shown, &viewport)));
+        body.extend([section("sketchPalette.options", hold.is_some()).into_any_element(), look.into_any_element()]);
         body.extend(toggles.map(IntoElement::into_any_element));
         if palette.constraints {
             body.push(section("sketchPalette.relations", true).into_any_element());
@@ -216,6 +218,19 @@ fn held_row(t: &Theme, hold: &Hold, viewport: &Entity<Viewport>) -> AnyElement {
         })
         .on_click(move |_, _, cx| pick.update(cx, |v, cx| v.select_sketch_shapes(ids.clone(), cx)));
     hover_bg("palette-held-bg", row, Rgb::TRANSPARENT, t.raised).into_any_element()
+}
+
+fn open_row(t: &Theme, n: usize, shown: Option<usize>, viewport: &Entity<Viewport>) -> AnyElement {
+    let v = viewport.clone();
+    let row =
+        state_row(t, "palette-open-ends", state_dot(Rgb::hex(LOOSE_OPEN)), tr!("sketchPalette.status.open", n = n))
+            .when_some(shown, |d, i| {
+                d.child(text(t, FS_SMALL).flex_none().text_color(t.text_dim).child(format!("{}/{n}", i + 1)))
+            })
+            .cursor_pointer()
+            .tooltip(crate::ui::tooltip::text(crate::i18n::t("sketch.openEnds.next")))
+            .on_click(move |_, _, cx| v.update(cx, |v, cx| v.show_open_end(cx)));
+    hover_bg("palette-open-ends-bg", row, Rgb::TRANSPARENT, t.raised).into_any_element()
 }
 
 fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<Viewport>) -> AnyElement {
