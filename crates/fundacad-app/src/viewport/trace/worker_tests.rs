@@ -17,6 +17,13 @@ use fundacad_tracer::Path as TracePath;
 const CAP: u32 = 1_000_000;
 const LIMIT: u32 = 30;
 
+#[test]
+fn only_a_view_at_rest_goes_without_a_gap() {
+    use super::{gap_due, RESTED_RUN};
+    assert_eq!([gap_due(false, Duration::ZERO), gap_due(false, RESTED_RUN)], [true; 2]);
+    assert_eq!([gap_due(true, RESTED_RUN / 2), gap_due(true, RESTED_RUN)], [false, true]);
+}
+
 /// A still view traced up to a time limit no step here reaches by itself, a few samples in.
 fn tracing(denoise: Denoise) -> Option<Loop> {
     let tracer = match create(CREATE_LIMIT) {

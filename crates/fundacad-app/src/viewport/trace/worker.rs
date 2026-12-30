@@ -27,6 +27,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const TRACE_BUDGET: Duration = Duration::from_millis(12);
+/// Once a view has rested, this much tracing between two gaps, so the GPU idles less. The slices stay short, commands
+/// are only read between them.
+const RESTED_RUN: Duration = Duration::from_millis(40);
+const RESTED_AFTER: Duration = Duration::from_millis(400);
 /// While the view keeps changing each frame is one short slice, so the picture follows the camera a frame sooner.
 const MOVING_BUDGET: Duration = Duration::from_millis(4);
 /// A view change this recent counts as moving.
@@ -338,6 +342,8 @@ struct Loop {
     running: bool,
     /// The time this restart has traced for, against the time limit.
     spent: Duration,
+    /// Traced since the last gap.
+    run: Duration,
     /// A command came since the last slice, so a settled picture is resolved again.
     poked: bool,
     mark: u64,
@@ -388,6 +394,11 @@ struct Taking {
 /// Whether `spent` used up a limit of `seconds`, 0 for none.
 pub fn out_of_time(spent: Duration, seconds: u32) -> bool {
     seconds > 0 && spent >= Duration::from_secs(seconds.into())
+}
+
+/// Whether the GPU gets its gap after `run` of tracing without one.
+fn gap_due(resting: bool, run: Duration) -> bool {
+    !resting || run >= RESTED_RUN
 }
 
 /// A view out of time ends at the samples it has. Note: the tracer drops a finished picture once its cap goes above
@@ -493,6 +504,7 @@ impl Loop {
                 size: (0, 0),
             },
             spent: Duration::ZERO,
+            run: Duration::ZERO,
             running: false,
             poked: false,
             mark: 0,
@@ -804,7 +816,10 @@ impl Loop {
             started += built;
             self.trace_since = Some(started);
         }
-        self.spent += took.saturating_sub(built) + SLICE_GAP;
+        self.run += took;
+        let resting = !moving && self.picture.is_none() && started.elapsed() >= RESTED_AFTER;
+        let gap = gap_due(resting, self.run);
+        self.spent += took.saturating_sub(built) + if gap { SLICE_GAP } else { Duration::ZERO };
         if let Some(p) = self.prof.as_mut() {
             p.advanced(took);
             p.tick((w, h));
@@ -844,7 +859,8 @@ impl Loop {
             s.denoising = denoising;
             s.kernels = kernels;
         });
-        if self.busy() {
+        if gap && self.busy() {
+            self.run = Duration::ZERO;
             std::thread::sleep(SLICE_GAP);
         }
     }
