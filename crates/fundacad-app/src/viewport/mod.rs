@@ -881,6 +881,26 @@ impl Viewport {
         self.edit_step(None, None, f, cx)
     }
 
+    /// Rewrites the document into another form of itself, which is no edit of the user: no undo step, no change and
+    /// no rebuild of its own. False when a tool or a sketch is open, which may put the document back.
+    pub fn rewrite_unseen(&mut self, f: impl Fn(&mut Doc) + Send + Sync + 'static) -> bool {
+        if self.busy() || self.freeform.is_some() {
+            return false;
+        }
+        let Some(session) = self.session.as_mut() else { return false };
+        let put = move |d: &mut Doc| {
+            f(d);
+            Ok(())
+        };
+        match session.edit_as(put, true) {
+            Ok(_) => true,
+            Err(e) => {
+                log::warn!("the document was not rewritten: {e}");
+                false
+            }
+        }
+    }
+
     /// `edit` as an undo step that folds into the last one of the same `key`, worded `label` when a diff would not.
     pub fn edit_step(
         &mut self,

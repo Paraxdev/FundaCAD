@@ -11,6 +11,7 @@ mod drop_window_tests;
 #[cfg(test)]
 #[path = "import_as_new_tests.rs"]
 mod import_as_new_tests;
+mod inline_geometry;
 #[cfg(test)]
 #[path = "open_again_tests.rs"]
 mod open_again_tests;
@@ -364,6 +365,7 @@ impl Files {
                 self.unpictured = Some((path.to_path_buf(), crate::home::thumbs::stamp(path)));
                 self.say_missing(cx);
                 self.say_damage(path, cx);
+                self.store_inline_geometry(cx);
                 true
             }
             Err(e) => {
@@ -417,6 +419,7 @@ impl Files {
                 self.left_out = false;
                 self.refresh(window, cx);
                 self.say_missing(cx);
+                self.store_inline_geometry(cx);
                 true
             }
             Err(e) => {
