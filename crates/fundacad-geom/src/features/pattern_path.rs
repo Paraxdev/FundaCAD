@@ -210,7 +210,8 @@ impl Path {
 }
 
 fn path_of(ctx: &mut Ctx, f: &PatternPath) -> FResult<Path> {
-    match (f.path.as_deref().filter(|p| !p.is_empty()), &f.edges) {
+    let edges = f.edges.as_ref().filter(|e| !e.as_slice().is_empty());
+    match (f.path.as_deref().filter(|p| !p.is_empty()), edges) {
         (Some(_), Some(_)) => {
             Err(Fail::msg("Pattern: give the path as a sketch (path) or as model edges (edges), not both."))
         }

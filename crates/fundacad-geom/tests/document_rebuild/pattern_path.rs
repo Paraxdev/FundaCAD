@@ -91,7 +91,7 @@ fn copies_on_a_line_spread_over_it_or_a_distance_apart() {
 /// Exactly as many as fit is a pattern, one more is refused and names the number.
 #[test]
 fn a_copy_past_the_end_is_refused() {
-    assert_eq!(on_line_at(json!({"count": 4, "spacing": 30})).last(), Some(&90.0));
+    assert_eq!(on_line_at(json!({"count": 4, "spacing": 30, "edges": []})).last(), Some(&90.0));
     let said = refused(&on_line(json!({"count": 5, "spacing": 30})));
     assert!(said.contains("room for 4 over 90 mm"), "{said}");
     let said = refused(&on_line(json!({"count": 4, "spacing": 30, "endOffset": 1})));
@@ -102,6 +102,7 @@ fn a_copy_past_the_end_is_refused() {
         (json!({"count": 3, "startOffset": 60, "endOffset": 40}), "90 mm long"),
         (json!({"count": 3, "spread": "distance"}), "distance between"),
         (json!({"count": 3, "path": ""}), "pick a path"),
+        (json!({"count": 3, "path": "", "edges": []}), "pick a path"),
     ] {
         let said = refused(&on_line(more));
         assert!(said.contains(word), "{said}");
