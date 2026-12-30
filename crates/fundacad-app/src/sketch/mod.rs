@@ -889,11 +889,13 @@ impl Editor {
         if squared(raw) || self.line_axis(a, at.p, self.infer_step()).is_some() {
             return;
         }
-        let lines = self.solved.entities.iter().flat_map(|e| match e {
-            Entity::Rectangle { id, .. } => (0..4).map(|k| format!("{id}~{k}")).collect(),
-            _ => vec![e.id().to_string()],
+        let spans = self.solved.entities.iter().flat_map(|e| {
+            let lines = match e {
+                Entity::Rectangle { id, .. } => (0..4).map(|k| format!("{id}~{k}")).collect(),
+                _ => vec![e.id().to_string()],
+            };
+            lines.into_iter().filter_map(|l| dims::span_of(std::slice::from_ref(e), &l).map(|(p, q)| (l, p, q)))
         });
-        let spans = lines.filter_map(|l| dims::span_of(&self.solved.entities, &l).map(|(p, q)| (l, p, q)));
         let Some((along, end)) = infer_along::infer_along(a, raw, self.pick_tol, spans) else { return };
         if !along.holds(a, at.p) {
             let loose = match at.kind {
