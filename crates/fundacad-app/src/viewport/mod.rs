@@ -1592,14 +1592,7 @@ impl Viewport {
         let lowers = power::of(crate::prefs::render_mode::current()).lowers_moving();
         let still_moving = self.win.motion.moving() || self.nav.is_some();
         let returning = self.win.lowered.step(still_moving, lowers && !reduce, now);
-        self.hover_fade.step(now)
-            | moving
-            | selecting
-            | self.stress.playing()
-            | raising
-            | tracing
-            | returning
-            | self.win.pace.reduced()
+        self.hover_fade.step(now) | moving | selecting | self.stress.playing() | raising | tracing | returning
     }
 
     fn trace_update(&mut self) -> bool {
@@ -2448,11 +2441,13 @@ impl Render for Viewport {
                             if this.win.renderer.is_none() {
                                 crate::prefs::lighter::at_start(cx);
                             }
-                            if this.tick(reduce) {
+                            let ticking = this.tick(reduce);
+                            let share = this.pace_frame(window, cx);
+                            // Asked after the pace, as the last frame of a move can be the one that lowers the size.
+                            if ticking || this.win.pace.reduced() {
                                 let id = cx.entity_id();
                                 window.on_next_frame(move |_, cx| cx.notify(id));
                             }
-                            let share = this.pace_frame(window, cx);
                             if this.paint(bounds, [accent, error, pick_line, ink], share, window) {
                                 cx.notify();
                             }
