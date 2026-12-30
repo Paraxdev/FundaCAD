@@ -46,8 +46,8 @@ fn root(before: Option<char>, rest: &str) -> Option<usize> {
     }
     // A slash in a sentence or a URL starts no path.
     let starts = !before.is_some_and(|c| matches!(c, '/' | ':' | '.' | ')' | ']' | '\\' | '~' | '*' | '-'));
-    let names = rest[1..].chars().next().is_some_and(|c| c.is_alphanumeric() || matches!(c, '.' | '_'));
-    (rest.starts_with('/') && starts && names).then_some(1)
+    let first = rest.strip_prefix('/')?.chars().next()?;
+    (starts && (first.is_alphanumeric() || matches!(first, '.' | '_'))).then_some(1)
 }
 
 /// Where the path at the start of `rest` ends. A folder name can hold spaces, so without quotes or an extension at

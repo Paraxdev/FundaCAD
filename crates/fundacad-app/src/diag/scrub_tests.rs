@@ -17,6 +17,7 @@ fn paths_go_whatever_they_look_like() {
         (r#""C:\\Users\\ann\\a.funda""#, r#""[PATH]""#),
         ("could not read ~/parts/a.funda", "could not read [PATH]"),
         ("engine: D:/apps/fundacad-engine.exe --engine", "engine: [PATH] --engine"),
+        ("Öffnen von \u{201e}/data/müller/ä.3mf\u{201c} schlug fehl", "Öffnen von \u{201e}[PATH]\u{201c} schlug fehl"),
     ] {
         assert_eq!(plain(text), want, "{text}");
     }
@@ -30,6 +31,7 @@ fn what_is_no_path_stays() {
         "viewport on Vulkan on NVIDIA GeForce RTX 3060/PCIe",
         "on / off, 3 / 4 and settings.json",
         r"thread 'main' panicked at src\viewport\mod.rs:12:5:",
+        "Überlauf \u{201e}x\u{201c} \u{2026} 日本語 (é)",
     ] {
         assert_eq!(plain(text), text);
     }
