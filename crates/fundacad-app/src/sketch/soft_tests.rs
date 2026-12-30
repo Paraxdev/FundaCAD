@@ -75,7 +75,9 @@ fn a_snap_while_drawing_records_a_soft_relation() {
     assert!(kinds.contains(&("pointOnCurve", true)), "{kinds:?}");
     assert!(kinds.contains(&("horizontal", true)), "{kinds:?}");
     assert!(kinds.contains(&("vertical", true)), "{kinds:?}");
-    assert!(kinds.iter().all(|(_, soft)| *soft), "{kinds:?}");
+    // The end on the origin is the one thing held for good.
+    assert!(kinds.iter().all(|(k, soft)| *soft != (*k == "fix")), "{kinds:?}");
+    e.constraints.retain(is_soft);
     let ids: Vec<&str> = e.constraints.iter().filter_map(|c| c["id"].as_str()).collect();
     assert_eq!(ids.len(), e.constraints.len(), "{:?}", e.constraints);
     assert!(ids.iter().enumerate().all(|(i, id)| !ids[..i].contains(id)), "{ids:?}");

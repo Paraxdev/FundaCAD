@@ -18,6 +18,8 @@ Some come for free as you draw a line. With both ends on the grid, a line whose 
 
 A slanted line follows the lines near it the same way. When it runs about parallel or perpendicular to one, that line lights up, a dashed guide shows the direction, and the click keeps the rule. Hold Ctrl to draw without it.
 
+A point placed on the origin is fixed there, so the sketch starts out held. Remove its Fix row to let it move.
+
 1. Open **Constrain** on the rail and pick one, or press its key.
 2. Click the shapes the hint line asks for.
 3. Keep clicking to add more, press Esc to stop.

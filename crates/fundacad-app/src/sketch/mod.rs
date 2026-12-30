@@ -303,6 +303,8 @@ pub struct Editor {
     /// Where the pointer last was, before any snapping.
     raw: DVec2,
     along: Option<infer_along::Along>,
+    /// The origin, once a click of the shape in flight snapped to it.
+    pin: Option<DVec2>,
     pub offset: Option<tools::OffsetPick>,
     /// FundaCAD 1's Chain Selection, on by default: Offset takes the whole connected chain of lines and arcs.
     pub offset_chain: bool,
@@ -531,6 +533,7 @@ impl Editor {
             free: false,
             raw: DVec2::ZERO,
             along: None,
+            pin: None,
             offset: None,
             offset_chain: true,
             dim_round: None,
@@ -1064,6 +1067,12 @@ impl Editor {
         if point_entry::opens(self.tool) {
             self.last_point = Some(at.p);
         }
+        if self.clicks.is_empty() {
+            self.pin = None;
+        }
+        if self.tool.draws() && at.label == Some(snap::Name::Origin) {
+            self.pin = Some(at.p);
+        }
         if let Some(r) = self.draw_click(at.clone()) {
             return r;
         }
@@ -1253,7 +1262,19 @@ impl Editor {
         }
     }
 
+    /// FC1 pinOriginPoint: the point of `id` drawn on the origin snap stays there.
+    fn pin_origin(&mut self, id: &str) {
+        let Some(o) = self.pin.take() else { return };
+        let Some(e) = self.entities.iter().find(|e| e["id"] == id) else { return };
+        let points = solve::resolve(std::slice::from_ref(e), &self.params).first().map(Entity::dim_ref_points);
+        let at = points.into_iter().flatten().find(|(_, q)| DVec2::new(q.x, q.y).distance(o) < 1e-3);
+        if let Some((p, _)) = at {
+            self.constraints.push(json!({"type": "fix", "e": id, "p": p}));
+        }
+    }
+
     fn finish(&mut self, id: &str) -> Option<String> {
+        self.pin_origin(id);
         self.resolve(true);
         Some(tr!("step.label.add", step = dims::shape_name(&self.entities, id)))
     }
