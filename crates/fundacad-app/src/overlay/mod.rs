@@ -118,7 +118,7 @@ pub fn toast(cx: &mut App, toast: Toast) {
     let entry = crate::diag::entries::notice(level, &toast.message);
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| {
-        o.last = Some((Toast { action: None, ..toast.clone() }, entry));
+        o.last = Some((Toast { action: None, never: None, ..toast.clone() }, entry));
         o.push_toast(toast, entry, cx)
     });
 }
@@ -237,6 +237,13 @@ pub fn toasts(cx: &App) -> Vec<SharedString> {
 pub fn press_toast(window: &mut Window, cx: &mut App) {
     let item = handle(cx).and_then(|o| o.update(cx, |o, _| o.toasts.items.pop())).expect("a toast is up");
     (item.toast.action.expect("it has a button").run)(window, cx);
+}
+
+/// Presses Do not show again on the newest toast, for tests.
+#[cfg(test)]
+pub fn refuse_toast(cx: &mut App) {
+    let item = handle(cx).and_then(|o| o.update(cx, |o, _| o.toasts.items.pop())).expect("a toast is up");
+    (item.toast.never.expect("it can be told never to come again"))(cx);
 }
 
 /// Presses a key on the question asked now, as GPUI names it ("enter", "escape", "right"), for tests.

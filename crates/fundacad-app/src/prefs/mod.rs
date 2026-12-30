@@ -3,6 +3,7 @@
 
 pub mod direct_edit;
 mod language;
+pub mod lighter;
 pub mod mcp;
 pub mod navigation;
 pub mod radial;

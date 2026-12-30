@@ -149,7 +149,7 @@ impl MotionQuality {
     }
 }
 
-fn median(ms: &[f32]) -> f32 {
+pub(super) fn median(ms: &[f32]) -> f32 {
     let mut s = ms.to_vec();
     s.sort_by(f32::total_cmp);
     let mid = s.len() / 2;

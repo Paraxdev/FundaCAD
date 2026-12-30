@@ -229,6 +229,7 @@ pub mod studio;
 mod studio_env;
 pub mod studio_lamps;
 pub mod studio_look;
+mod stutter;
 mod sweep_outline;
 mod taa;
 mod thickness;
@@ -307,6 +308,7 @@ pub use view_step::StepDir;
 use crate::engine::{self, Opened, Session};
 use crate::i18n::{self, tr};
 use crate::plastic::{self, Grip};
+use crate::prefs::render_mode::RenderMode;
 
 /// Index GPUI samples the main 3D view from.
 const MAIN_TEXTURE: u32 = gpui_wgpu::EXTERNAL_TEXTURE_BASE;
@@ -388,6 +390,11 @@ pub(crate) struct ViewWindow {
     motion: motion::Motion,
     lowered: power::Lowered,
     pace: motion_quality::Pace,
+    stutter: stutter::Stutter,
+    /// The view's size and rendering mode at the last frame, a change of them is not the machine being slow.
+    paced: Option<(Size<Pixels>, RenderMode)>,
+    /// The rendering modes the view was called slow in, each said once.
+    slow_told: Vec<RenderMode>,
     renderer: Option<Renderer>,
     pub(crate) bounds: Bounds<Pixels>,
     backend: Option<String>,
@@ -426,6 +433,9 @@ impl ViewWindow {
             motion: Default::default(),
             lowered: Default::default(),
             pace: Default::default(),
+            stutter: Default::default(),
+            paced: None,
+            slow_told: Vec::new(),
             renderer: None,
             bounds: Bounds::default(),
             backend: None,
@@ -1665,23 +1675,33 @@ impl Viewport {
         let now = std::time::Instant::now();
         let mode = crate::prefs::render_mode::current();
         // Matcap waits for geometry, not pixels, and a traced picture on top hides this one.
-        let bound = mode == crate::prefs::render_mode::RenderMode::Potato
-            || (self.win.display.view_mode != ViewMode::Matcap && !self.win.trace.shown());
+        let bound =
+            mode == RenderMode::Potato || (self.win.display.view_mode != ViewMode::Matcap && !self.win.trace.shown());
         let (share, moved) = self.win.pace.frame(&self.win.camera, bound, mode, now);
-        if moved && window.is_window_active() && !self.frames_busy() {
+        let now_drawn = Some((self.win.bounds.size, mode));
+        let changed = std::mem::replace(&mut self.win.paced, now_drawn) != now_drawn;
+        let apart = changed || !window.is_window_active() || self.frames_busy();
+        self.win.stutter.drawn(apart, now);
+        if moved && !apart {
             let (view, began) = (cx.weak_entity(), self.win.pace.began.unwrap_or(now));
             window.on_next_frame(move |_, cx| {
                 let now = std::time::Instant::now();
                 let ms = now.saturating_duration_since(began).as_secs_f32() * 1000.0;
-                view.update(cx, |v, cx| v.frame_took(ms, bound, now, cx)).ok();
+                view.update(cx, |v, cx| v.frame_took(ms, bound, mode, now, cx)).ok();
             });
         }
         share
     }
 
-    fn frame_took(&mut self, ms: f32, bound: bool, now: std::time::Instant, _cx: &mut Context<Self>) {
-        if !self.frames_busy() {
-            self.win.pace.took(ms, bound, now);
+    fn frame_took(&mut self, ms: f32, bound: bool, mode: RenderMode, now: std::time::Instant, cx: &mut Context<Self>) {
+        if self.frames_busy() {
+            return;
+        }
+        self.win.pace.took(ms, bound, now);
+        if self.win.stutter.sample(ms, now) && !self.win.slow_told.contains(&mode) {
+            self.win.stutter.reset();
+            self.win.slow_told.push(mode);
+            crate::prefs::lighter::offer(mode, cx);
         }
     }
 
@@ -2423,6 +2443,9 @@ impl Render for Viewport {
                                 this.material_aim_clear(cx);
                             } else {
                                 this.material_reaim(window.mouse_position(), &window.modifiers(), cx);
+                            }
+                            if this.win.renderer.is_none() {
+                                crate::prefs::lighter::at_start(cx);
                             }
                             if this.tick(reduce) {
                                 let id = cx.entity_id();
