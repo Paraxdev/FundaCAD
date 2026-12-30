@@ -297,6 +297,10 @@ pub struct Editor {
     pub key_walk: key_cursor::KeyWalk,
     // A typed point is placed where it reads, a line from it is not squared to an axis.
     exact: bool,
+    /// Ctrl is held, points land where the pointer is.
+    pub free: bool,
+    /// Where the pointer last was, before any snapping.
+    raw: DVec2,
     pub offset: Option<tools::OffsetPick>,
     /// FundaCAD 1's Chain Selection, on by default: Offset takes the whole connected chain of lines and arcs.
     pub offset_chain: bool,
@@ -522,6 +526,8 @@ impl Editor {
             last_point: None,
             key_walk: Default::default(),
             exact: false,
+            free: false,
+            raw: DVec2::ZERO,
             offset: None,
             offset_chain: true,
             dim_round: None,
@@ -782,9 +788,11 @@ impl Editor {
 
     pub fn hover(&mut self, raw: DVec2, px_per_mm: f64) {
         self.key_walk = Default::default();
+        self.raw = raw;
         self.pick_tol = snap::PIXEL_TOL / px_per_mm;
         self.cursor = Some(
-            if matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_))
+            if self.free
+                || matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_))
                 || (self.tool.modifies() && !self.tool.transforms())
             {
                 Snap::free(raw)
@@ -812,6 +820,20 @@ impl Editor {
         self.track_dims();
     }
 
+    /// Ctrl went down or up with the pointer at rest, false when nothing on screen follows from it.
+    pub fn set_free(&mut self, free: bool, px_per_mm: f64) -> bool {
+        if std::mem::replace(&mut self.free, free) == free
+            || self.cursor.is_none()
+            || self.drag.is_some()
+            || self.key_walk.engaged
+            || self.point_box.is_some()
+        {
+            return false;
+        }
+        self.hover(self.raw, px_per_mm);
+        true
+    }
+
     /// The snap lattice at the last hover, 0 with grid snap off.
     fn infer_step(&self) -> f64 {
         if self.snap_grid {
@@ -824,6 +846,9 @@ impl Editor {
     /// The axis a line from `a` to `end` is drawn along, and its end squared to it. As in FundaCAD 1 the side that
     /// closes a chain takes only an axis it already runs on, squaring it would pull it off the start.
     fn line_axis(&self, a: DVec2, end: DVec2, step: f64) -> Option<(&'static str, DVec2)> {
+        if self.free && !self.exact {
+            return None;
+        }
         let tol = if self.closes_chain(end) { 0.0 } else { infer_line::INFER_TOL_DEG };
         snap::axis_of(a, end, step, tol)
     }

@@ -3533,6 +3533,7 @@
   "sketchPalette.toggle.profile": "Profil anzeigen",
   "sketchPalette.toggle.reference": "Referenzmaß",
   "sketchPalette.toggle.snap": "Einrasten",
+  "sketchPalette.toggle.snapTip": "Rastet am Raster ein. Halten Sie Strg gedrückt, um einen Punkt ganz ohne Einrasten zu setzen.",
   "soundness.crowded": "{body} ist kein sauberer einzelner Volumenkörper und hat daher kein eindeutiges Inneres: {n, plural, one {# Kante wird} other {# Kanten werden}} von mehr als zwei Flächen geteilt",
   "soundness.flipped": "{body} hat Flächen, die in die falsche Richtung zeigen: An {n, plural, one {# Kante} other {# Kanten}} sind sich die beiden Flächen uneinig, welche Seite innen ist",
   "soundness.insideOut": "{body} ist umgestülpt: Die Flächen zeigen ins Material",

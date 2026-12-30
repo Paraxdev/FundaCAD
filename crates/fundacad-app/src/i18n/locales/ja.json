@@ -3533,6 +3533,7 @@
   "sketchPalette.toggle.profile": "プロファイルを表示",
   "sketchPalette.toggle.reference": "参照寸法",
   "sketchPalette.toggle.snap": "スナップ",
+  "sketchPalette.toggle.snapTip": "グリッドにスナップします。Ctrl を押している間は、スナップせずに点を配置できます。",
   "soundness.crowded": "{body} は 1 つのきれいなソリッドではありません。{n, plural, other {# 本のエッジ}}を 3 つ以上の面が共有しているため、内側が 1 つに定まりません",
   "soundness.flipped": "{body} には向きが逆の面があります。{n, plural, other {# 本のエッジ}}で、2 つの面のどちら側が内側かが食い違っています",
   "soundness.insideOut": "{body} は裏返しです。面が材料の内側を向いています",

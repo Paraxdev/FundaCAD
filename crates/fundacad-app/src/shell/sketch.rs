@@ -7,7 +7,7 @@ use gpui::*;
 use super::Shell;
 use crate::i18n::tr;
 use crate::motion::{self, hover_bg, mix};
-use crate::sketch::palette::TOGGLES;
+use crate::sketch::palette::{Toggle, TOGGLES};
 use crate::sketch::relations::{Row, State};
 use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_MARK, R_SM, S_1, S_2, S_3, S_4, W_SEMIBOLD};
 use crate::ui::compact;
@@ -88,6 +88,9 @@ impl Shell {
                 .text_color(t.text)
                 .child(crate::i18n::t(key))
                 .child(check(t, (id.clone(), "mark"), on))
+                .when(toggle == Toggle::Snap, |d| {
+                    d.tooltip(crate::ui::tooltip::text(crate::i18n::t("sketchPalette.toggle.snapTip")))
+                })
                 .on_click(move |_, _, cx| v.update(cx, |v, cx| v.set_sketch_toggle(toggle, !on, cx)));
             hover_bg((id, "bg"), row, Rgb::TRANSPARENT, t.raised)
         });

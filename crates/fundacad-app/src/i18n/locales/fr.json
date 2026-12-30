@@ -3533,6 +3533,7 @@
   "sketchPalette.toggle.profile": "Afficher le profil",
   "sketchPalette.toggle.reference": "Cote de référence",
   "sketchPalette.toggle.snap": "Accrochage",
+  "sketchPalette.toggle.snapTip": "Accroche à la grille. Maintenez Ctrl enfoncé pour placer un point sans aucun accrochage.",
   "soundness.crowded": "{body} n'est pas un solide unique et propre et n'a donc pas d'intérieur unique : {n, plural, one {# arête est partagée} other {# arêtes sont partagées}} par plus de deux faces",
   "soundness.flipped": "{body} a des faces orientées dans le mauvais sens : sur {n, plural, one {# arête} other {# arêtes}}, les deux faces ne s'accordent pas sur le côté intérieur",
   "soundness.insideOut": "{body} est à l'envers : ses faces pointent vers la matière",

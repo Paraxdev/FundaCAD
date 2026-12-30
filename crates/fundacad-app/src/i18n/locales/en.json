@@ -3533,6 +3533,7 @@
   "sketchPalette.toggle.profile": "Show Profile",
   "sketchPalette.toggle.reference": "Reference Dim",
   "sketchPalette.toggle.snap": "Snap",
+  "sketchPalette.toggle.snapTip": "Snaps to the grid. Hold Ctrl to place a point without any snapping.",
   "soundness.crowded": "{body} is not one clean solid, {n, plural, one {# of its edges is} other {# of its edges are}} shared by more than two faces, so it has no single inside",
   "soundness.flipped": "{body} has faces that point the wrong way, at {n, plural, one {# of its edges} other {# of its edges}} the two faces disagree about which side is inside",
   "soundness.insideOut": "{body} is inside out, its faces point into the material",

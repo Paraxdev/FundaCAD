@@ -559,17 +559,17 @@ impl Viewport {
                 return true;
             }
         }
+        e.free = unsnapped(&m);
         if self.finger_draws(position, p, cx) {
             return true;
         }
         if self.sketch.as_ref().is_some_and(|e| e.pick_at(p, tol).is_none()) && self.finger_turns(position) {
             return true;
         }
-        let mods = window.modifiers();
-        self.sketch_box_arm(position, p, &mods);
+        self.sketch_box_arm(position, p, &m);
         let e = self.sketch.as_mut().expect("checked above");
-        let label = e.click_with(p, ppm, mods.shift);
-        if !mods.shift {
+        let label = e.click_with(p, ppm, m.shift);
+        if !m.shift {
             e.body_start(p, tol);
         }
         if let Some(chain) = e.edge_ask.take() {
@@ -873,16 +873,24 @@ impl Viewport {
         let Some(e) = self.sketch.as_mut() else { return false };
         if e.drag.is_some() {
             if event.pressed_button == Some(MouseButton::Left) {
-                e.drag_snapped(p, ppm, event.modifiers.control);
+                e.drag_snapped(p, ppm, unsnapped(&event.modifiers));
                 self.sketch_notice(cx);
             } else if let Some(label) = e.drag_end() {
                 self.commit_sketch(label, cx);
             }
         } else {
+            e.free = unsnapped(&event.modifiers);
             e.hover(p, ppm);
         }
         cx.notify();
         true
+    }
+
+    pub(super) fn sketch_modifiers(&mut self, m: &Modifiers, cx: &mut Context<Self>) {
+        let ppm = self.px_per_mm();
+        if self.sketch.as_mut().is_some_and(|e| e.set_free(unsnapped(m), ppm)) {
+            cx.notify();
+        }
     }
 
     /// Keeps the editor in step with the document after an undo or a panel edit.
@@ -2039,6 +2047,11 @@ impl Viewport {
     }
 }
 
+/// Whether the held keys turn snapping off. AltGr reads as Ctrl with Alt.
+fn unsnapped(m: &Modifiers) -> bool {
+    (m.control && !m.alt) || m.platform
+}
+
 fn preview_points(mut pv: Value, params: &std::collections::HashMap<String, f64>) -> Option<Vec<DVec2>> {
     if pv["type"] == "slot" {
         let mut pts = crate::sketch::polygon_points(&pv, params)?;
@@ -2172,6 +2185,10 @@ mod pattern_tests;
 #[cfg(test)]
 #[path = "sketch_typed_tests.rs"]
 mod typed_tests;
+
+#[cfg(test)]
+#[path = "sketch_infer_tests.rs"]
+mod infer_tests;
 
 #[cfg(test)]
 #[path = "sketch_pad_tests.rs"]

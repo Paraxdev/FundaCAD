@@ -2051,6 +2051,9 @@ impl Render for Viewport {
                     this.sketch_key(e, cx)
                 }
             }))
+            .on_modifiers_changed(
+                cx.listener(|this, e: &ModifiersChangedEvent, _, cx| this.sketch_modifiers(&e.modifiers, cx)),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, w, cx| {

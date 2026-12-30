@@ -3533,6 +3533,7 @@
   "sketchPalette.toggle.profile": "Mostrar perfil",
   "sketchPalette.toggle.reference": "Cota de referencia",
   "sketchPalette.toggle.snap": "Ajustar",
+  "sketchPalette.toggle.snapTip": "Ajusta a la cuadrícula. Mantenga pulsado Ctrl para colocar un punto sin ningún ajuste.",
   "soundness.crowded": "{body} no es un único sólido limpio, así que no tiene un único interior: {n, plural, one {# arista está compartida} other {# aristas están compartidas}} por más de dos caras",
   "soundness.flipped": "{body} tiene caras orientadas al revés: en {n, plural, one {# arista} other {# aristas}} las dos caras no coinciden en qué lado es el interior",
   "soundness.insideOut": "{body} está del revés: sus caras apuntan hacia el material",

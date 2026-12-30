@@ -3533,6 +3533,7 @@
   "sketchPalette.toggle.profile": "显示轮廓",
   "sketchPalette.toggle.reference": "参考尺寸",
   "sketchPalette.toggle.snap": "捕捉",
+  "sketchPalette.toggle.snapTip": "捕捉到网格。按住 Ctrl 可在不捕捉的情况下放置点。",
   "soundness.crowded": "{body} 不是单一干净的实体：{n, plural, other {# 条边}}被两个以上的面共用，因此没有唯一的内部",
   "soundness.flipped": "{body} 有朝向错误的面：在 {n, plural, other {# 条边}}上，两个面对哪一侧是内部的判断不一致",
   "soundness.insideOut": "{body} 内外颠倒：它的面朝向材料内部",
