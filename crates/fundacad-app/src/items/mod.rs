@@ -266,18 +266,21 @@ fn unnamed(ty: &str, place: usize) -> String {
 
 /// The Items name of `f`, a sketch or a datum among the document's steps `all`, for a list that offers it.
 pub fn listed_name(f: &Map<String, Value>, all: &[&Map<String, Value>]) -> String {
-    let get = |f: &Map<String, Value>, key: &str| f.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-    let name = get(f, "name").trim().to_string();
+    let name = get(f, "name").trim();
     if !name.is_empty() {
-        return name;
+        return name.to_string();
     }
-    let ty = get(f, "type");
-    let folder = |f: &Map<String, Value>| match &*get(f, "type") {
-        ty if POINTS_AND_AXES.contains(&ty) => POINTS_AND_AXES[0].to_string(),
-        ty => ty.to_string(),
+    let folder = |f| match get(f, "type") {
+        ty if POINTS_AND_AXES.contains(&ty) => POINTS_AND_AXES[0],
+        ty => ty,
     };
-    let mut alike = all.iter().filter(|x| folder(x) == folder(f));
-    alike.position(|x| get(x, "id") == get(f, "id")).map_or_else(|| get(f, "id"), |n| unnamed(&ty, n))
+    let (ty, id, own) = (get(f, "type"), get(f, "id"), folder(f));
+    let mut alike = all.iter().filter(|x| folder(x) == own);
+    alike.position(|x| get(x, "id") == id).map_or_else(|| id.to_string(), |n| unnamed(ty, n))
+}
+
+fn get<'a>(f: &'a Map<String, Value>, key: &str) -> &'a str {
+    f.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
 pub(crate) fn flag(doc: &Map<String, Value>, side: &str, id: &str, default: bool) -> bool {
