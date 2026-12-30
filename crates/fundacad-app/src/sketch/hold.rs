@@ -1,5 +1,7 @@
 //! What still moves in a sketch, from the solver's freedom probes, for the palette, the status line and the colors.
 
+use std::collections::HashSet;
+
 use fundacad_sketch::{Entity, Freedom};
 use serde_json::Value;
 
@@ -55,19 +57,22 @@ impl Editor {
             .filter_map(|e| e.get("id").and_then(Value::as_str))
             .peekable();
         drawn.peek()?;
-        let Some(freedom) = &self.solved.freedom else { return Some(Hold::Dof(self.solved.dof)) };
+        let Some(freedom) = &self.solved.freedom else {
+            return Some(match (self.solved.dof, self.solved.ok) {
+                (0, true) => Hold::Held,
+                (0, false) => Hold::Conflict,
+                (n, _) => Hold::Dof(n),
+            });
+        };
+        let seen: HashSet<&str> =
+            (self.solved.entities.iter()).filter(|e| !matches!(e, Entity::Other { .. })).map(Entity::id).collect();
         let mut loose = Vec::new();
         for id in drawn {
             match freedom.get(id) {
                 Some(f) if moves(f) => loose.push(id.to_string()),
                 Some(_) => {}
-                None => {
-                    let solved = self.solved.entities.iter().find(|e| e.id() == id);
-                    if solved.is_some_and(|e| !matches!(e, Entity::Other { .. })) {
-                        return Some(Hold::Dof(self.solved.dof));
-                    }
-                    loose.push(id.to_string());
-                }
+                None if seen.contains(id) => return Some(Hold::Dof(self.solved.dof)),
+                None => loose.push(id.to_string()),
             }
         }
         Some(match (loose.is_empty(), self.solved.dof) {
