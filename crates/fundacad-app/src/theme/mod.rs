@@ -24,10 +24,22 @@ pub const SYSTEM_ID: &str = "system";
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[allow(dead_code)]
 pub enum Contrast {
+    /// More while the OS asks for contrast, else Standard.
     #[default]
+    System,
     Standard,
     More,
     Maximum,
+}
+
+impl Contrast {
+    pub fn under(self, os: OsAppearance) -> Self {
+        match self {
+            Contrast::System if os.contrast => Contrast::More,
+            Contrast::System => Contrast::Standard,
+            set => set,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,11 +51,20 @@ pub struct Settings {
     pub large_targets: bool,
     /// The viewport blurs what lies under the glass panels, off in Potato.
     pub glass: bool,
+    /// Opaque panels instead of glass, which More and Maximum contrast imply.
+    pub solid: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { choice: SYSTEM_ID.into(), contrast: Contrast::Standard, motion: true, large_targets: false, glass: true }
+        Self {
+            choice: SYSTEM_ID.into(),
+            contrast: Contrast::System,
+            motion: true,
+            large_targets: false,
+            glass: true,
+            solid: false,
+        }
     }
 }
 
@@ -142,7 +163,7 @@ fn shadow(x: f32, y: f32, blur: f32, spread: f32, c: Rgb) -> BoxShadow {
 
 fn apply_contrast(p: &mut Palette, c: Contrast) {
     match c {
-        Contrast::Standard => {}
+        Contrast::System | Contrast::Standard => {}
         Contrast::More => {
             p.text_mute = p.text_dim;
             p.control_edge = Some(p.text_dim);
@@ -157,7 +178,8 @@ fn apply_contrast(p: &mut Palette, c: Contrast) {
 }
 
 impl Theme {
-    pub fn resolve(id: &str, mode: Mode, mut p: Palette, s: &Settings) -> Self {
+    /// `s` with its contrast already resolved by [`Contrast::under`].
+    fn resolve(id: &str, mode: Mode, mut p: Palette, s: &Settings) -> Self {
         apply_contrast(&mut p, s.contrast);
         let text_faint = p.text_faint.unwrap_or(p.text_mute.mix(0.7, p.panel));
         let accent_wash = p.accent.fade(0.2);
@@ -239,7 +261,7 @@ impl Theme {
     /// FundaCAD 1's `html.no-glass-blur`, on in Potato and with Solid panels, which More and Maximum contrast imply:
     /// with nothing blurred behind it a panel fills solid, and what is drawn from its fill follows.
     fn solid_without_blur(mut self, s: &Settings) -> Self {
-        if s.glass && s.contrast == Contrast::Standard {
+        if s.glass && !s.solid && s.contrast == Contrast::Standard {
             return self;
         }
         let p = self.palette;
@@ -307,6 +329,7 @@ impl ThemeState {
     }
 
     pub(crate) fn build(s: &Settings, os: OsAppearance, custom: &[Custom]) -> Theme {
+        let s = &Settings { contrast: s.contrast.under(os), ..s.clone() };
         let id = if s.choice == SYSTEM_ID { os.palette_id() } else { s.choice.as_str() };
         if let Some(sh) = palette::shipped(id) {
             return Theme::resolve(sh.id, sh.mode, sh.palette, s);
@@ -334,6 +357,16 @@ impl ThemeState {
 
     pub fn theme(&self) -> &Arc<Theme> {
         &self.theme
+    }
+
+    /// Whether the OS asks for more contrast right now.
+    pub fn os_contrast(&self) -> bool {
+        self.os.contrast
+    }
+
+    /// The contrast in use, System already resolved.
+    pub fn contrast(&self) -> Contrast {
+        self.settings.contrast.under(self.os)
     }
 
     #[allow(dead_code)]
@@ -400,7 +433,7 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings, &mut Vec<Custom>)) {
 
 fn set_os(os: OsAppearance, cx: &mut App) {
     let Some(next) = state(cx).with_os(os) else { return };
-    let follows = next.settings.choice == SYSTEM_ID;
+    let follows = next.settings.choice == SYSTEM_ID || next.settings.contrast == Contrast::System;
     cx.set_global(next);
     if follows {
         cx.refresh_windows();

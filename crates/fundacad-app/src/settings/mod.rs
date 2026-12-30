@@ -210,6 +210,22 @@ pub fn get<T: DeserializeOwned>(_cx: &App, key: &str) -> Option<T> {
     read(key)
 }
 
+/// Drops the values under `keys`, so each reads as never set.
+pub fn remove(keys: &[&str]) {
+    let done = with_store(|s| {
+        s.values.retain(|k, _| !keys.contains(&k.as_str()));
+        s.save()
+    });
+    if let Err(e) = done {
+        log::warn!("the settings were not saved: {e}");
+    }
+}
+
+/// Whether anything is stored under `key`.
+pub fn is_set(key: &str) -> bool {
+    with_store(|s| s.values.contains_key(key))
+}
+
 /// Logs a failed write: the value still holds for this run.
 pub fn set<T: Serialize>(_cx: &mut App, key: &str, value: &T) {
     write(key, value);

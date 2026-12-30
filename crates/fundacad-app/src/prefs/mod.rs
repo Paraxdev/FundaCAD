@@ -33,6 +33,17 @@ const THEME_KEY: &str = "theme";
 const CONTRAST_KEY: &str = "contrast";
 const ANIMATIONS_KEY: &str = "animations";
 const TARGETS_KEY: &str = "largeTargets";
+const SOLID_KEY: &str = "solidPanels";
+/// What Reset on the Accessibility page drops.
+const ACCESS_KEYS: [&str; 7] = [
+    CONTRAST_KEY,
+    SOLID_KEY,
+    ANIMATIONS_KEY,
+    TARGETS_KEY,
+    crate::viewport::dwell::DWELL_KEY,
+    commands::SINGLE_KEYS,
+    crate::overlay::NOTICE_TIME_KEY,
+];
 const BACKGROUND_KEY: &str = "background";
 const TANGENT_KEY: &str = "tangentEdges";
 
@@ -190,6 +201,7 @@ pub fn remove_theme(id: &str, cx: &mut App) {
 
 pub fn contrast_id(c: Contrast) -> &'static str {
     match c {
+        Contrast::System => "system",
         Contrast::Standard => "standard",
         Contrast::More => "more",
         Contrast::Maximum => "maximum",
@@ -203,12 +215,13 @@ pub fn theme_from(
     contrast: Option<&str>,
     animations: Option<&str>,
     targets: Option<bool>,
+    solid: Option<bool>,
     os_reduces_motion: bool,
 ) -> theme::Settings {
     let d = theme::Settings::default();
     theme::Settings {
         choice: choice.filter(|c| !c.is_empty()).unwrap_or(d.choice),
-        contrast: [Contrast::Standard, Contrast::More, Contrast::Maximum]
+        contrast: [Contrast::System, Contrast::Standard, Contrast::More, Contrast::Maximum]
             .into_iter()
             .find(|c| Some(contrast_id(*c)) == contrast)
             .unwrap_or(d.contrast),
@@ -219,6 +232,7 @@ pub fn theme_from(
         },
         large_targets: targets.unwrap_or(d.large_targets),
         glass: d.glass,
+        solid: solid.unwrap_or(d.solid),
     }
 }
 
@@ -233,23 +247,44 @@ pub fn theme_settings() -> theme::Settings {
             contrast.as_deref(),
             animations.as_deref(),
             settings::read(TARGETS_KEY),
+            settings::read(SOLID_KEY),
             theme::read_os_reduces_motion(),
         )
     }
 }
 
-/// Applies a theme change and stores it.
-/// Animations are stored only when they change, so an unset key keeps following the OS.
+/// Applies a theme change and stores what it changed, so animations and contrast left alone keep following the OS.
 pub fn set_theme(cx: &mut App, f: impl FnOnce(&mut theme::Settings)) {
-    let motion = theme::state(cx).settings().motion;
+    let old = theme::state(cx).settings().clone();
     theme::update(cx, |s, _| f(s));
     let s = theme::state(cx).settings().clone();
     settings::write(THEME_KEY, &s.choice);
-    settings::write(CONTRAST_KEY, &contrast_id(s.contrast));
-    if s.motion != motion {
+    if s.contrast != old.contrast {
+        settings::write(CONTRAST_KEY, &contrast_id(s.contrast));
+    }
+    if s.motion != old.motion {
         settings::write(ANIMATIONS_KEY, &if s.motion { "on" } else { "off" });
     }
-    settings::write(TARGETS_KEY, &s.large_targets);
+    if s.large_targets != old.large_targets {
+        settings::write(TARGETS_KEY, &s.large_targets);
+    }
+    if s.solid != old.solid {
+        settings::write(SOLID_KEY, &s.solid);
+    }
+}
+
+/// Whether the Accessibility page holds a choice Reset would drop.
+pub fn access_chosen() -> bool {
+    ACCESS_KEYS.into_iter().any(settings::is_set)
+}
+
+/// Every choice of the Accessibility page back to its default.
+pub fn reset_access(cx: &mut App) {
+    settings::remove(&ACCESS_KEYS);
+    theme::update(cx, |s, _| *s = theme::Settings { choice: s.choice.clone(), ..theme_settings() });
+    crate::viewport::dwell::apply_stored();
+    commands::bind(cx);
+    cx.refresh_windows();
 }
 
 /// Every setting back to its default, applied at once. Returns where the old settings were copied to.

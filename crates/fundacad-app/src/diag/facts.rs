@@ -69,11 +69,17 @@ fn tracing(avail: &Avail, adapter: Option<String>) -> String {
 
 fn accessibility(cx: &App) -> String {
     let on = |v: bool| if v { "on" } else { "off" };
-    let s = crate::theme::state(cx).settings();
+    let state = crate::theme::state(cx);
+    let s = state.settings();
+    let contrast = match s.contrast {
+        crate::theme::Contrast::System => format!("system, now {:?}", state.contrast()),
+        set => format!("{set:?}"),
+    };
     format!(
-        "interface size {} %, contrast {}, animations {}, larger targets {}, messages stay {}, language {}",
+        "interface size {} %, contrast {}, solid panels {}, animations {}, larger targets {}, messages stay {}, language {}",
         crate::prefs::size(),
-        format!("{:?}", s.contrast).to_lowercase(),
+        contrast.to_lowercase(),
+        on(s.solid),
         on(s.motion),
         on(s.large_targets),
         crate::overlay::NoticeTime::saved().id(),
