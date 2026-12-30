@@ -933,3 +933,39 @@ fn an_open_control_spline_joins_the_line_at_the_sampled_offset() {
     assert!((end["y"].as_f64().unwrap() - 8.).abs() < 1e-6);
     assert!(pieces[1].1["points"].as_array().unwrap().len() > 3);
 }
+
+#[test]
+fn a_slot_offsets_to_either_side_and_is_refused_only_when_nothing_is_left() {
+    let slot = json!({"id": "s1", "type": "slot", "x1": 12.0, "y1": -7.0, "x2": 32.0, "y2": 8.0, "width": "w"});
+    let start = || {
+        let mut e = editor(json!([slot]));
+        e.params.insert("w".into(), 6.0);
+        e.arm(Tool::Offset);
+        // On the slanted side, 3 mm off the axis.
+        e.click(p(20.2, 2.9), PPM);
+        assert!(e.offset.is_some());
+        e
+    };
+    // Past the far end, 7 mm out of the round.
+    let mut e = start();
+    e.hover(p(32.0 + 8.0, 8.0 + 6.0), PPM);
+    assert_eq!(e.click(p(40.0, 14.0), PPM).as_deref(), Some("Offset"));
+    let copy = &e.entities[1];
+    let n = |k: &str| copy[k].as_f64().unwrap();
+    assert_eq!((copy["type"].as_str(), n("x1"), n("y1"), n("x2"), n("y2")), (Some("slot"), 12.0, -7.0, 32.0, 8.0));
+    assert!((n("width") - 20.0).abs() < 1e-6, "{copy}");
+    assert_eq!(e.entities[0], slot);
+    assert!(e.constraints.is_empty());
+
+    for (typed, width) in [("-2", Some(2.0)), ("-3", None)] {
+        let mut e = start();
+        for c in typed.chars() {
+            e.entry_key(&c.to_string(), Some(&c.to_string()));
+        }
+        e.entry_key("enter", None);
+        assert_eq!(e.entities.get(1).and_then(|c| c["width"].as_f64()), width, "{typed}");
+        if width.is_none() {
+            assert_eq!(e.notice.as_deref(), Some("Offset: that distance would collapse the shape"));
+        }
+    }
+}
