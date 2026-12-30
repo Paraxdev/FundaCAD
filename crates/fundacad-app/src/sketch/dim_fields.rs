@@ -14,14 +14,18 @@ pub enum Name {
     Height,
     Diameter,
     Radius,
+    Sides,
 }
+
+/// How many sides a drawn polygon can have.
+pub const SIDES: std::ops::RangeInclusive<u32> = 3..=64;
 
 impl Name {
     pub fn kind(self) -> Kind {
-        if self == Name::Angle {
-            Kind::Angle
-        } else {
-            Kind::Length
+        match self {
+            Name::Angle => Kind::Angle,
+            Name::Sides => Kind::Count,
+            _ => Kind::Length,
         }
     }
 
@@ -34,6 +38,7 @@ impl Name {
             Name::Height => "field.height",
             Name::Diameter => "field.diameter",
             Name::Radius => "field.radius",
+            Name::Sides => "sketch.dim.sides",
         }
     }
 
@@ -54,6 +59,9 @@ pub fn names(tool: Tool, pts: &[DVec2]) -> &'static [Name] {
         (Tool::Rectangle, _) => &[Name::Width, Name::Height],
         (Tool::Circle, _) => &[Name::Diameter],
         (Tool::Arc, 2) => &[Name::Radius],
+        (Tool::Polygon, _) => &[Name::Radius, Name::Sides],
+        (Tool::Slot, 1) => &[Name::Length, Name::Width],
+        (Tool::Slot, _) => &[Name::Width],
         _ => &[],
     }
 }
@@ -66,7 +74,8 @@ pub fn radius_floor(tool: Tool, pts: &[DVec2]) -> f64 {
     }
 }
 
-/// What the cursor alone makes of each field, mm or degrees in the order of `names`.
+/// What the cursor alone makes of each field, mm or degrees in the order of `names`. The cursor says nothing about a
+/// polygon's sides, the editor fills those in, nor about a slot's width before both centers are placed, that one is NaN.
 pub fn live(tool: Tool, pts: &[DVec2], cursor: DVec2) -> Vec<f64> {
     let Some(&a) = pts.first() else { return Vec::new() };
     let d = cursor - a;
@@ -74,6 +83,9 @@ pub fn live(tool: Tool, pts: &[DVec2], cursor: DVec2) -> Vec<f64> {
         (Tool::Line, _) => vec![d.length(), d.y.atan2(d.x).to_degrees()],
         (Tool::Rectangle, _) => vec![d.x.abs(), d.y.abs()],
         (Tool::Circle, _) => vec![2. * d.length()],
+        (Tool::Polygon, _) => vec![d.length(), 0.],
+        (Tool::Slot, [a, b]) => vec![2. * super::draw::slot_half(*a, *b, cursor)],
+        (Tool::Slot, _) => vec![d.length(), f64::NAN],
         // A cursor in line with both ends draws no arc, the half chord stands in.
         (Tool::Arc, [a, b]) => vec![super::draw::circle3(*a, *b, cursor).map_or(a.distance(*b) / 2., |(_, r)| r)],
         _ => Vec::new(),
@@ -111,6 +123,15 @@ pub fn end(tool: Tool, pts: &[DVec2], cursor: DVec2, held: impl Fn(Name) -> Opti
             DVec2::new(x, y)
         }
         Tool::Circle => held(Name::Diameter).map_or(cursor, |dia| a + dir * dia / 2.),
+        Tool::Polygon => held(Name::Radius).map_or(cursor, |r| a + dir * r),
+        Tool::Slot => match (pts, held(Name::Length), held(Name::Width)) {
+            (&[_], Some(len), _) => a + dir * len,
+            (&[a, b], _, Some(w)) => {
+                let side = (b - a).normalize_or(DVec2::X).perp();
+                a + side * w / 2. * if d.dot(side) < 0. { -1. } else { 1. }
+            }
+            _ => cursor,
+        },
         Tool::Arc => match (pts, held(Name::Radius)) {
             ([a, b], Some(r)) => arc_through(*a, *b, cursor, r),
             _ => cursor,
@@ -122,12 +143,12 @@ pub fn end(tool: Tool, pts: &[DVec2], cursor: DVec2, held: impl Fn(Name) -> Opti
 #[derive(Clone, Debug, PartialEq)]
 pub struct DimField {
     pub name: Name,
-    /// mm or degrees, what the cursor made of it last, frozen once the field is locked.
+    /// mm, degrees or a count, what the cursor made of it last, frozen once the field is locked.
     pub live: f64,
     /// The text typed over the live value, None while it shows the live value.
     pub text: Option<String>,
     pub locked: bool,
-    /// The typed text read in mm or degrees, None when it reads as no usable value.
+    /// The typed text read the same way, None when it reads as no usable value.
     pub value: Option<f64>,
 }
 
@@ -186,15 +207,23 @@ impl DimFields {
 
     fn read(f: &mut DimField, length_unit: f64, floor: f64) -> Result<(), String> {
         let Some(text) = &f.text else { return Ok(()) };
-        let bare = if f.name == Name::Angle { 1. } else { length_unit };
+        let bare = if f.name.kind() == Kind::Length { length_unit } else { 1. };
         let v = crate::inspector::parse::parse_in(f.name.kind(), text, bare);
         f.value = v.as_ref().ok().copied().filter(|v| v.is_finite() && (f.name == Name::Angle || *v > 0.));
+        let count = |v: &f64| v.fract() == 0. && (f64::from(*SIDES.start())..=f64::from(*SIDES.end())).contains(v);
+        let sides = f.name == Name::Sides;
+        if sides {
+            f.value = f.value.filter(count);
+        }
         let short = f.name == Name::Radius && f.value.is_some_and(|v| v < floor - 1e-9);
         if short {
             f.value = None;
         }
         match &v {
             Err(e) => Err(e.clone()),
+            Ok(_) if sides && f.value.is_none() => {
+                Err(crate::i18n::tr!("sketch.dim.sidesRange", min = *SIDES.start(), max = *SIDES.end()))
+            }
             Ok(_) if short => {
                 let min = crate::prefs::units::display_round(floor / length_unit) + 0.;
                 let min = crate::i18n::show_stored(&min.to_string(), crate::i18n::decimal_mark());
@@ -225,7 +254,7 @@ impl DimFields {
                 return Step::Commit;
             }
             "tab" => {
-                f.locked = true;
+                f.locked |= f.text.is_some() || !f.live.is_nan();
                 self.problem = Self::read(f, length_unit, floor).err();
                 self.focus = (self.focus + if back { n - 1 } else { 1 }) % n;
                 return Step::Kept;

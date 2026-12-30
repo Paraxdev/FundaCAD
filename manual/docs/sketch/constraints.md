@@ -6,15 +6,23 @@ A constraint is a rule the sketch keeps true, such as "this line stays horizonta
 
 The color of the curves tells you how free the sketch still is:
 
-1. **Blue**: the sketch can still move.
-2. **White**: the sketch is fully defined, nothing can move.
+1. **Blue**: the curve can still move.
+2. **White**, or dark on a light theme: the curve is held, it cannot move.
 3. **Red**: two rules disagree.
+
+The top of the palette says the same in words, such as "3 shapes can still move" or "Fully defined". Hover the line to light up what is loose, click it to select those shapes. Polygons, slots and text always count as loose, no rule reaches them.
 
 The names above are the dark default. The light themes use deeper shades so the curves show on a pale ground, and Color-Blind Safe uses its own blue, yellow and off-white, chosen so the states stay apart for every kind of color blindness. Switching theme repaints every sketch, open or not.
 
 ## Add a constraint
 
-Some come for free as you draw a line. With both ends on the grid, a line whose ends share a grid row or column is made horizontal or vertical. With an end off the grid, as with Snap off or Ctrl held, a line within about 3 degrees of horizontal or vertical is made exact.
+Some come for free as you draw a line. With both ends on the grid, a line whose ends share a grid row or column is made horizontal or vertical. With an end off the grid, as with Snap off, a line within about 3 degrees of horizontal or vertical is made exact.
+
+A slanted line follows the lines near it the same way. When it runs about parallel or perpendicular to one, that line lights up, a dashed guide shows the direction, and the click keeps the rule.
+
+Hold Ctrl while you place a point to turn all of this off. The point lands exactly where the pointer is, with no snap and no rule.
+
+A point placed on the origin is fixed there, so the sketch starts out held. Remove its Fix row to let it move. Polygons, slots and a rectangle drawn from its center are not held this way, no rule reaches those points.
 
 1. Open **Constrain** on the rail and pick one, or press its key.
 2. Click the shapes the hint line asks for.
@@ -62,9 +70,9 @@ The palette lists every rule under **Relations**, one row each. It shows while *
 
 ## Loose ends
 
-A sketch that will not extrude usually has a gap. While you sketch, markers show the ends that keep it open:
+A sketch that will not extrude usually has a gap. The top of the palette counts the open ends, and each click on that line takes the view to the next one, close enough to see the gap. While you sketch, markers show the ends that keep it open:
 
-1. **Red ring**: an end that touches nothing.
+1. **Red dot**: an end that touches nothing. A ring marks the one the view went to.
 2. **Amber dot**: an end that meets another curve, but no rule holds it there.
 
 **Tie Loose Ends**, next to Constrain, ties every amber end in one step you can undo. When red ends sit close together, up to a tenth of the sketch's size and at most 10 mm, it offers **Close gap** to tie them across. Farther apart, draw a line to close them.

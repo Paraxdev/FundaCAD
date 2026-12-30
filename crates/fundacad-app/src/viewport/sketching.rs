@@ -15,17 +15,19 @@ use crate::shell::numpad;
 use crate::shell::tool_chrome::{self, ToolChrome};
 use crate::shell::value_popup;
 use crate::sketch::annot::{self, Rect};
+use crate::sketch::dim_fields::SIDES;
 use crate::sketch::dim_flow::DimStep;
 use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
+use crate::sketch::hold::Hold;
 use crate::sketch::palette::{Palette, Toggle};
 use crate::sketch::place::{self, LabelDrag};
 use crate::sketch::point_entry;
 use crate::sketch::relations::{self, Row};
 use crate::sketch::{self, Editor, Plane, Tool};
 
-/// FundaCAD 1 draws every shape in one blue whatever its freedom.
-const CURVE: u32 = 0x5b9bff;
+/// A shape that can still move, a held one takes the theme's text color.
+pub const CURVE: u32 = 0x5b9bff;
 const CONFLICT: u32 = 0xff5c5c;
 const CONSTRUCTION: u32 = 0xffa64d;
 const SNAP: u32 = 0xffaa33;
@@ -34,7 +36,7 @@ const FILL: u32 = 0x3a7bd5;
 const PREVIEW: u32 = 0xffffff;
 const ACCENT: u32 = 0x4bf9bc;
 /// FundaCAD 1's loose end dots, overlay.ts LOOSE_OPEN_COLOR and LOOSE_UNTIED_COLOR, POINT_DOT_PX + 2 across.
-const LOOSE_OPEN: u32 = 0xe5484d;
+pub const LOOSE_OPEN: u32 = 0xe5484d;
 const LOOSE_UNTIED: u32 = 0xf5a524;
 const LOOSE_DOT: f32 = 11.;
 /// FundaCAD 1's linked projected geometry, overlay.ts PROJECTED_COLOR and PROJECTED_STALE_COLOR.
@@ -47,6 +49,8 @@ const PROJECT_HOVER: u32 = 0x33aaff;
 const OUTLINE_ALPHA: f32 = 0.85;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
 const GLYPH: (f32, f32) = (20., 16.);
+/// How far the parallel and perpendicular guide runs past the line's ends, in pixels.
+const GUIDE_PAST: f64 = 60.;
 /// FC1's infer tag sits this far left of and above the cursor, the size fields sit to its right.
 const INFER_TAG: (f32, f32) = (14., 34.);
 /// FC1's snap tag sits this far right of and above the cursor.
@@ -75,6 +79,8 @@ pub(super) struct Ui {
     ticked: bool,
     /// The shapes a hovered Relations row acts on.
     lit: Vec<String>,
+    /// The open end the view last went to, its shape and point.
+    shown_end: Option<(String, i64)>,
     /// The constraint whose glyph is under the pointer.
     glyph_hover: Option<usize>,
     pub(super) boxing: Option<super::sketch_box::SketchBox>,
@@ -558,17 +564,17 @@ impl Viewport {
                 return true;
             }
         }
+        e.free = unsnapped(&m);
         if self.finger_draws(position, p, cx) {
             return true;
         }
         if self.sketch.as_ref().is_some_and(|e| e.pick_at(p, tol).is_none()) && self.finger_turns(position) {
             return true;
         }
-        let mods = window.modifiers();
-        self.sketch_box_arm(position, p, &mods);
+        self.sketch_box_arm(position, p, &m);
         let e = self.sketch.as_mut().expect("checked above");
-        let label = e.click_with(p, ppm, mods.shift);
-        if !mods.shift {
+        let label = e.click_with(p, ppm, m.shift);
+        if !m.shift {
             e.body_start(p, tol);
         }
         if let Some(chain) = e.edge_ask.take() {
@@ -872,16 +878,24 @@ impl Viewport {
         let Some(e) = self.sketch.as_mut() else { return false };
         if e.drag.is_some() {
             if event.pressed_button == Some(MouseButton::Left) {
-                e.drag_snapped(p, ppm, event.modifiers.control);
+                e.drag_snapped(p, ppm, unsnapped(&event.modifiers));
                 self.sketch_notice(cx);
             } else if let Some(label) = e.drag_end() {
                 self.commit_sketch(label, cx);
             }
         } else {
+            e.free = unsnapped(&event.modifiers);
             e.hover(p, ppm);
         }
         cx.notify();
         true
+    }
+
+    pub(super) fn sketch_modifiers(&mut self, m: &Modifiers, cx: &mut Context<Self>) {
+        let ppm = self.px_per_mm();
+        if self.sketch.as_mut().is_some_and(|e| e.set_free(unsnapped(m), ppm)) {
+            cx.notify();
+        }
     }
 
     /// Keeps the editor in step with the document after an undo or a panel edit.
@@ -953,6 +967,12 @@ impl Viewport {
             // AltGr arrives as Ctrl+Alt, and is how @ is typed on many layouts.
             let plain = !m.platform && (!(m.control || m.alt) || (m.control && m.alt && ch == Some("@")));
             let single = crate::commands::single_keys(cx);
+            if plain && !numpad::replacing() && e.point_box.is_none() && e.step_sides(ch) {
+                self.keep_sides(cx);
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
             if numpad::replacing() {
                 if let Some(b) = e.point_box.as_mut() {
                     match b.field {
@@ -1000,6 +1020,7 @@ impl Viewport {
             } else {
                 return;
             };
+            self.keep_sides(cx);
             self.sketch_notice(cx);
             if let Some(label) = label {
                 self.commit_sketch(label, cx);
@@ -1031,6 +1052,14 @@ impl Viewport {
         }
         cx.stop_propagation();
         cx.notify();
+    }
+
+    /// The next polygon, in this sketch or another, starts with the sides set last.
+    fn keep_sides(&mut self, cx: &mut Context<Self>) {
+        let Some(sides) = self.sketch.as_ref().map(|e| e.polygon_sides) else { return };
+        let mut d = self.win.display.clone();
+        d.sketch.polygon_sides = sides;
+        self.set_display(d, cx);
     }
 
     /// The constraint glyphs the palette shows, each with its place in the window.
@@ -1142,15 +1171,7 @@ impl Viewport {
             return Some(i18n::t("sketch.pickPlane") + &why.unwrap_or_default());
         }
         let e = self.sketch.as_ref()?;
-        let state = if !e.solved.conflicts.is_empty() {
-            i18n::t("sketch.relations.conflicting")
-        } else if e.constraints.is_empty() {
-            i18n::t("sketch.relations.notConstrained")
-        } else if e.solved.dof == 0 {
-            i18n::t("sketch.relations.fullyDefined")
-        } else {
-            tr!("sketch.status.dofLeft", n = e.solved.dof)
-        };
+        let state = e.hold().map_or_else(|| i18n::t("sketch.relations.notConstrained"), |h| h.words());
         let construction =
             if e.construction { format!(", {}", i18n::t("sketch.name.construction")) } else { String::new() };
         // An armed tool's name and prompt are in the pill, only Select's stay here.
@@ -1489,6 +1510,7 @@ impl Viewport {
         let p = self.win.display.sketch;
         if let Some(e) = &mut self.sketch {
             (e.snap_grid, e.reference) = (p.snap, p.reference);
+            e.polygon_sides = p.polygon_sides.clamp(*SIDES.start(), *SIDES.end());
         }
     }
 
@@ -1526,6 +1548,44 @@ impl Viewport {
         Some((relations::summary(dof, conflict), conflict, rows))
     }
 
+    /// Whether the open sketch is held, and what still moves.
+    pub fn sketch_hold(&self) -> Option<Hold> {
+        self.sketch.as_ref()?.hold()
+    }
+
+    /// How many curve ends of the open sketch meet nothing, and which of them the view last went to.
+    pub fn sketch_open_ends(&self) -> (usize, Option<usize>) {
+        let Some(e) = &self.sketch else { return (0, None) };
+        let open = &e.arrangement().open;
+        (open.len(), open.iter().position(|o| self.sketch_ui.is_shown_end(o)))
+    }
+
+    /// Goes to the next open end, close enough to see the gap to its neighbor.
+    pub fn show_open_end(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = &self.sketch else {
+            self.say(i18n::t("sketch.openEnds.needSketch"), cx);
+            return;
+        };
+        let (arranged, plane) = (e.arrangement(), e.plane);
+        let open = &arranged.open;
+        let next = open.iter().position(|o| self.sketch_ui.is_shown_end(o)).map_or(0, |i| (i + 1) % open.len());
+        let Some(end) = open.get(next) else {
+            self.say(i18n::t("sketch.openEnds.none"), cx);
+            return;
+        };
+        let span = crate::sketch::loose::profile_span(&e.solved.entities, &|id| e.is_construction(id));
+        let gap = open.iter().filter(|o| *o != end).map(|o| o.at.distance(end.at)).fold(span, f64::min);
+        let half = (gap * 6.).min(span * 0.15).max(1e-2);
+        let corner = |dx: f64, dy: f64| plane.to_3d(end.at + DVec2::new(dx, dy) * half).as_vec3();
+        let corners = [corner(-1., -1.), corner(1., -1.), corner(1., 1.), corner(-1., 1.)];
+        let min = corners.iter().fold(Vec3::INFINITY, |m, c| m.min(*c));
+        let max = corners.iter().fold(Vec3::NEG_INFINITY, |m, c| m.max(*c));
+        self.sketch_ui.shown_end = Some((end.entity.clone(), end.p));
+        let to = self.framing(self.win.camera.clone(), (min, max));
+        self.fly_to(to, cx);
+        cx.notify();
+    }
+
     /// Lights the shapes a hovered Relations row acts on, and unlights them as the pointer leaves that row.
     pub fn light_sketch_shapes(&mut self, ids: Vec<String>, on: bool, cx: &mut Context<Self>) {
         if on && self.sketch_ui.lit != ids {
@@ -1538,9 +1598,9 @@ impl Viewport {
         cx.notify();
     }
 
-    pub fn select_sketch_shape(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+    pub fn select_sketch_shapes(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
         self.sketch_do(cx, |e| {
-            e.selected = id.into_iter().collect();
+            e.selected = ids;
             None
         });
     }
@@ -1713,7 +1773,10 @@ impl Viewport {
                     .when(badges_live, |d| d.cursor_pointer().tooltip(crate::ui::tooltip::text(tip))),
             );
         }
-        let hint = self.sketch.as_ref().and_then(|e| Some((e.line_axis_hint()?, e.cursor.as_ref()?.p, &e.plane)));
+        let hint = self.sketch.as_ref().and_then(|e| {
+            let kind = e.line_axis_hint().or_else(|| Some(e.along_hint()?.0.kind))?;
+            Some((kind, e.cursor.as_ref()?.p, &e.plane))
+        });
         if let Some(s) = hint.and_then(|(k, at, plane)| Some((k, self.to_screen(plane.to_3d(at).as_vec3())?))) {
             layer = layer.child(
                 div()
@@ -1801,7 +1864,7 @@ impl Viewport {
     }
 
     /// Draws the sketch, the shape being drawn, the snap and the plane being picked, after the model.
-    pub(super) fn paint_sketch(&self, accent: u32, window: &mut Window) {
+    pub(super) fn paint_sketch(&self, accent: u32, ink: u32, window: &mut Window) {
         self.paint_sketch_box(rgb(ACCENT).into(), window);
         let line = |pts: &[DVec2], plane: &Plane, w: f32, color: Hsla, dash: bool, window: &mut Window| {
             let mut b = PathBuilder::stroke(px(w));
@@ -1900,6 +1963,8 @@ impl Viewport {
                 CONFLICT
             } else if e.is_construction(id) {
                 CONSTRUCTION
+            } else if e.solved.is_held(id) {
+                ink
             } else {
                 CURVE
             }
@@ -1909,7 +1974,7 @@ impl Viewport {
             let projected = matches!(x, fundacad_sketch::Entity::Projected { .. });
             if let Some(pts) = crate::sketch::loose::polyline(x).or_else(|| crate::sketch::curves::pick_path(x)) {
                 let c = match color_of(id) {
-                    CURVE | CONSTRUCTION if projected => {
+                    c if projected && [CURVE, CONSTRUCTION, ink].contains(&c) => {
                         if e.is_stale(id) {
                             PROJECTED_STALE
                         } else {
@@ -1960,11 +2025,20 @@ impl Viewport {
             line(&pts, &plane, 2.0, rgb(color_of(&id)).into(), e.is_construction(&id), window);
         }
         let loose = e.loose_now(crate::sketch::snap::PIXEL_TOL / self.px_per_mm());
-        let open = loose.open.iter().map(|o| (o.at, LOOSE_OPEN));
-        for (at, color) in open.chain(loose.untied.iter().map(|u| (u.end.at, LOOSE_UNTIED))) {
+        let arranged = e.arrangement();
+        let untied = loose.untied.iter().map(|u| &u.end).filter(|u| !arranged.open.contains(u));
+        let open = arranged.open.iter().map(|o| (o.at, LOOSE_OPEN));
+        for (at, color) in open.chain(untied.map(|u| (u.at, LOOSE_UNTIED))) {
             if let Some(c) = self.to_screen(plane.to_3d(at).as_vec3()) {
                 let dot = size(px(LOOSE_DOT), px(LOOSE_DOT));
                 window.paint_quad(gpui::fill(Bounds::centered_at(c, dot), rgb(color)).corner_radii(px(LOOSE_DOT / 2.)));
+            }
+        }
+        if let Some(end) = arranged.open.iter().find(|o| self.sketch_ui.is_shown_end(o)) {
+            if let Some(c) = self.to_screen(plane.to_3d(end.at).as_vec3()) {
+                let ring = Bounds::centered_at(c, size(px(LOOSE_DOT * 2.), px(LOOSE_DOT * 2.)));
+                let ring = outline(ring, rgb(LOOSE_OPEN), BorderStyle::default());
+                window.paint_quad(ring.border_widths(px(crate::theme::S_0)).corner_radii(px(LOOSE_DOT)));
             }
         }
         for p in self.placed_dims() {
@@ -1997,6 +2071,13 @@ impl Viewport {
                 line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
             }
         }
+        if let Some((along, a, b)) = e.along_hint() {
+            let past = (b - a).normalize_or_zero() * (GUIDE_PAST / self.px_per_mm());
+            for (from, to) in [(a, a - past), (b, b + past)] {
+                line(&[from, to], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
+            }
+            line(&[along.span.0, along.span.1], &plane, 3.0, rgb(ACCENT).into(), false, window);
+        }
         for pv in e.modify_preview() {
             if let Some(pts) = preview_points(pv, &e.params) {
                 line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
@@ -2020,6 +2101,17 @@ impl Viewport {
             }
         }
     }
+}
+
+impl Ui {
+    fn is_shown_end(&self, end: &crate::sketch::loose::End) -> bool {
+        self.shown_end.as_ref().is_some_and(|(id, p)| *id == end.entity && *p == end.p)
+    }
+}
+
+/// Whether the held keys turn snapping off. AltGr reads as Ctrl with Alt.
+fn unsnapped(m: &Modifiers) -> bool {
+    (m.control && !m.alt) || m.platform
 }
 
 fn preview_points(mut pv: Value, params: &std::collections::HashMap<String, f64>) -> Option<Vec<DVec2>> {
@@ -2052,6 +2144,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     on("edit-sketch", Label::Key("sketch.command.edit"), Viewport::edit_last_sketch, cx);
     on("finish-sketch", Label::Key("command.finish"), Viewport::finish_sketch, cx);
     on("tie-loose-ends", Label::Key("tool.tieLooseEnds"), |v, cx| v.tie_loose_ends(None, cx), cx);
+    on("next-open-end", Label::Key("sketch.openEnds.next"), Viewport::show_open_end, cx);
     on("sketch-extrude", Label::Key("sketch.command.finishExtrude"), |v, cx| v.sketch_extrude(false, cx), cx);
     on("sketch-revolve", Label::Key("sketch.command.finishRevolve"), |v, cx| v.sketch_extrude(true, cx), cx);
     let tools = [
@@ -2155,6 +2248,10 @@ mod pattern_tests;
 #[cfg(test)]
 #[path = "sketch_typed_tests.rs"]
 mod typed_tests;
+
+#[cfg(test)]
+#[path = "sketch_infer_tests.rs"]
+mod infer_tests;
 
 #[cfg(test)]
 #[path = "sketch_pad_tests.rs"]

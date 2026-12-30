@@ -218,7 +218,7 @@ fn an_edit_after_the_first_dimension_click_outlives_the_second(app: &mut TestApp
     assert_eq!(features(&v, cx), held, "the second click is a step of its own");
 
     click_on(&v, cx, 15.0, -3.5);
-    cx.update(|_, cx| v.update(cx, |v, cx| v.select_sketch_shape(Some(id.clone()), cx)));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.select_sketch_shapes(vec![id.clone()], cx)));
     toggle(&v, cx, crate::sketch::palette::Toggle::Construction, true);
     assert!(editor(&v, cx, |e| e.is_construction(&id)));
     click_on(&v, cx, -14.0, -1.5);

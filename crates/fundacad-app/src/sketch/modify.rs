@@ -423,6 +423,7 @@ pub fn signed_offset_at(e: &Value, p: DVec2) -> Option<f64> {
             let c = polygon_corners(e);
             (0..c.len()).map(|i| -left_of(c[i], c[(i + 1) % c.len()], p)).fold(f64::NEG_INFINITY, f64::max)
         }
+        "slot" => dist_to_seg(pt(e, "x1", "y1"), pt(e, "x2", "y2"), p) - num(e, "width") / 2.0,
         "spline" => {
             let line = pts(e, "points");
             line.windows(2)
@@ -470,6 +471,12 @@ pub fn offset(e: &Value, dist: f64) -> Option<(Value, bool)> {
             let r = num(e, "radius") + dist / (PI / n).cos();
             let c = json!({"type": "polygon", "x": num(e, "x"), "y": num(e, "y"), "radius": r, "sides": e["sides"], "angle": num(e, "angle")});
             (r > 1e-3).then_some((c, false))
+        }
+        "slot" => {
+            let mut c = e.clone();
+            let w = num(e, "width") + 2.0 * dist;
+            c["width"] = json!(w);
+            (w > 1e-3).then_some((c, false))
         }
         _ => None,
     }

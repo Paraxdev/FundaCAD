@@ -37,6 +37,8 @@ pub struct Palette {
     pub profile: bool,
     pub dimensions: bool,
     pub constraints: bool,
+    /// The Polygon tool's last count.
+    pub polygon_sides: u32,
 }
 
 impl Default for Palette {
@@ -50,6 +52,7 @@ impl Default for Palette {
             profile: true,
             dimensions: true,
             constraints: true,
+            polygon_sides: 6,
         }
     }
 }

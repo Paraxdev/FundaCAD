@@ -168,3 +168,42 @@ fn the_chamfer_chip_takes_a_size_from_the_pad(app: &mut TestAppContext) {
     assert_eq!(features(&v, cx), before);
     note_pointer(PointerKind::Mouse);
 }
+
+#[gpui::test]
+fn a_polygon_and_a_slot_take_their_sizes_from_the_pad(app: &mut TestAppContext) {
+    let Some((v, cx)) = phone(app) else { return };
+    sketch_on_xy(&v, cx);
+    let size = |v: &View, cx: &mut VisualTestContext, i: usize, key: &str| {
+        editor(v, cx, |e| e.entities[i][key].as_f64().unwrap())
+    };
+    let mut hand = Hand::new();
+    let mut draw = |id, x, y, cx: &mut VisualTestContext| {
+        run(cx, id);
+        let at = spot(&v, cx, x, y);
+        hand.tap(cx, at);
+        note_pointer(PointerKind::Touch);
+    };
+    draw("polygon", -23., 7., cx);
+    tap(cx, &["sketch:size:polygon:field:1", "pad-key-19", "pad-key-39"]);
+    assert_eq!(editor(&v, cx, |e| (e.entities.len(), e.polygon_sides)), (0, 6), "two sides are refused");
+    tap(
+        cx,
+        &[
+            "sketch:size:polygon:field:1",
+            "pad-key-6",
+            "pad-key-11",
+            "sketch:size:polygon:field:0",
+            "pad-key-12",
+            "pad-key-39",
+        ],
+    );
+    assert_eq!((size(&v, cx, 0, "radius"), size(&v, cx, 0, "sides")), (4., 7.));
+
+    draw("slot", 11., -8., cx);
+    tap(cx, &["sketch:size:slot:field:0", "pad-key-6", "pad-key-39"]);
+    tap(cx, &["sketch:size:slot-width:field:0", "pad-key-12", "pad-key-39"]);
+    let ends = ["x1", "y1", "x2", "y2"].map(|k| size(&v, cx, 1, k));
+    assert!(((ends[2] - ends[0]).hypot(ends[3] - ends[1]) - 7.).abs() < 2e-3, "{ends:?}");
+    assert_eq!(size(&v, cx, 1, "width"), 4.);
+    note_pointer(PointerKind::Mouse);
+}

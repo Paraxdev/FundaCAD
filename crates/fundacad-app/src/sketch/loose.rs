@@ -2,8 +2,9 @@
 //! meeting a curve only by position with no constraint holding them (untied, amber). The dots and Tie Loose Ends
 //! both read it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use fundacad_sketch::geom::coinc_key;
 use fundacad_sketch::{Curve, Entity};
 use glam::DVec2;
 use serde_json::{json, Value};
@@ -15,6 +16,8 @@ pub const CAP: usize = 20000;
 /// Open ends this close, relative to the profile and at most 10 mm, are a gap rather than a sketch meant to stay open.
 const GAP_FRACTION: f64 = 0.1;
 const GAP_MAX_MM: f64 = 10.0;
+/// Ends this close close an area, as `coinc_key` joins them.
+const CLOSES_MM: f64 = 1e-3;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct End {
@@ -144,6 +147,30 @@ fn curve_dist(c: &Path, p: DVec2) -> f64 {
     }
 }
 
+/// Whether `p` lies on the curve, a sampled one within the sag its chords leave as `arrange::Group::curved` has it.
+fn meets(c: &Path, p: DVec2) -> bool {
+    if p.cmplt(c.min - CLOSES_MM).any() || p.cmpgt(c.max + CLOSES_MM).any() {
+        return false;
+    }
+    if !matches!(c.e, Entity::Arc { .. } | Entity::Spline { .. } | Entity::Bspline { .. }) {
+        return curve_dist(c, p) <= CLOSES_MM;
+    }
+    let near = c.pts.windows(2).map(|w| (seg_dist(p, w[0], w[1]), w)).min_by(|a, b| a.0.total_cmp(&b.0));
+    let Some((d, w)) = near else { return false };
+    if d <= CLOSES_MM {
+        return true;
+    }
+    let past_end = c.pts.first().into_iter().chain(c.pts.last()).any(|q| q.distance(p) <= d + 1e-9);
+    !past_end
+        && match c.e {
+            Entity::Arc { x1, y1, x2, y2, mx, my, .. } => {
+                super::draw::circle3(DVec2::new(*x1, *y1), DVec2::new(*mx, *my), DVec2::new(*x2, *y2))
+                    .is_some_and(|(o, r)| (p.distance(o) - r).abs() <= CLOSES_MM)
+            }
+            _ => d <= 0.02 * w[0].distance(w[1]),
+        }
+}
+
 type Key = (String, i64);
 
 #[derive(Default)]
@@ -218,6 +245,49 @@ fn tied_ends(profile: &[&Entity], constraints: &[Value]) -> Vec<Key> {
     tied
 }
 
+fn paths<'a>(profile: &[&'a Entity]) -> Vec<Path<'a>> {
+    profile
+        .iter()
+        .map(|e| {
+            let pts = polyline(e).unwrap_or_default();
+            let min = pts.iter().fold(DVec2::INFINITY, |m, p| m.min(*p));
+            let max = pts.iter().fold(DVec2::NEG_INFINITY, |m, p| m.max(*p));
+            Path { e, pts, min, max }
+        })
+        .collect()
+}
+
+/// The ends of `own` curves that meet nothing among `all`, the pattern copies included, nor a polygon's or slot's
+/// outline, whatever the zoom and the constraints.
+pub fn unmet_ends(own: &[Entity], all: &[Entity], construction: &HashSet<String>, polygons: &[Vec<DVec2>]) -> Vec<End> {
+    let drawn = |id: &str| construction.contains(id);
+    let mut ends: Vec<End> = Vec::new();
+    for e in profile(own, &drawn) {
+        ends.extend(movable_ends(e).iter().filter_map(|&p| {
+            let q = e.ref_point(p)?;
+            Some(End { entity: e.id().to_string(), p, at: DVec2::new(q.x, q.y) })
+        }));
+    }
+    if ends.len() > CAP {
+        return Vec::new();
+    }
+    let all = profile(all, &drawn);
+    let mut at: HashMap<(i64, i64), usize> = HashMap::new();
+    for q in all.iter().flat_map(|e| target_ends(e).iter().filter_map(|&p| e.ref_point(p))) {
+        *at.entry(coinc_key(q.x, q.y)).or_default() += 1;
+    }
+    ends.retain(|e| at.get(&coinc_key(e.at.x, e.at.y)).is_none_or(|n| *n < 2));
+    if ends.is_empty() {
+        return ends;
+    }
+    let paths = paths(&all);
+    let on_outline = |p: DVec2, o: &[DVec2]| (0..o.len()).any(|i| seg_dist(p, o[i], o[(i + 1) % o.len()]) <= CLOSES_MM);
+    ends.retain(|e| {
+        !paths.iter().any(|c| c.e.id() != e.entity && meets(c, e.at)) && !polygons.iter().any(|o| on_outline(e.at, o))
+    });
+    ends
+}
+
 /// The loose ends of a sketch, `tol` the reach an end has to another curve: the sketcher passes its snap reach so
 /// the dots agree with what a snap would join.
 pub fn loose_ends(
@@ -250,15 +320,7 @@ pub fn loose_ends(
     for t in &targets {
         grid.entry(cell_of(t.at)).or_default().push(t);
     }
-    let paths: Vec<Path> = profile
-        .iter()
-        .map(|e| {
-            let pts = polyline(e).unwrap_or_default();
-            let min = pts.iter().fold(DVec2::INFINITY, |m, p| m.min(*p));
-            let max = pts.iter().fold(DVec2::NEG_INFINITY, |m, p| m.max(*p));
-            Path { e, pts, min, max }
-        })
-        .collect();
+    let paths = paths(&profile);
     let mut out = LooseEnds::default();
     for end in ends {
         if tied.iter().any(|(id, p)| *id == end.entity && *p == end.p) {
@@ -332,6 +394,11 @@ fn profile_diag(profile: &[&Entity]) -> f64 {
     min.distance(max)
 }
 
+/// How far across the drawn curves reach, corner to corner.
+pub fn profile_span(solved: &[Entity], construction: &dyn Fn(&str) -> bool) -> f64 {
+    profile_diag(&profile(solved, construction))
+}
+
 pub fn gap_report(
     solved: &[Entity],
     construction: &dyn Fn(&str) -> bool,
@@ -342,7 +409,7 @@ pub fn gap_report(
     let tieable = le.untied.iter().filter(|u| u.tieable).count();
     let open = le.open.len();
     if open > 0 {
-        let diag = profile_diag(&profile(solved, construction));
+        let diag = profile_span(solved, construction);
         let far = reach.max((GAP_FRACTION * diag).min(GAP_MAX_MM));
         if far > reach {
             let wide = loose_ends(solved, construction, constraints, far);

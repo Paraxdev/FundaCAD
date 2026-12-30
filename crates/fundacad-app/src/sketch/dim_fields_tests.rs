@@ -34,13 +34,13 @@ fn type_in(d: &mut DimFields, text: &str) -> String {
 }
 
 #[test]
-fn only_the_three_drag_tools_have_fields() {
+fn only_the_drag_tools_have_fields() {
     assert_eq!(DimFields::new(Tool::Arc, &[A], A + DVec2::ONE), None);
-    assert_eq!(DimFields::new(Tool::Polygon, &[A], A + DVec2::ONE), None);
     let names = |t| fields(t, A + DVec2::new(3., 1.)).fields.iter().map(|f| f.name).collect::<Vec<_>>();
     assert_eq!(names(Tool::Line), vec![Name::Length, Name::Angle]);
     assert_eq!(names(Tool::Rectangle), vec![Name::Width, Name::Height]);
     assert_eq!(names(Tool::Circle), vec![Name::Diameter]);
+    assert_eq!(names(Tool::Polygon), vec![Name::Radius, Name::Sides]);
 }
 
 #[test]
@@ -114,6 +114,39 @@ fn tab_locks_the_focused_live_value_and_moves_on_shift_tab_back() {
     let mut c = fields(Tool::Circle, A + DVec2::new(1., 1.));
     c.key("tab", None, true, 1.);
     assert_eq!(c.focus, 0);
+}
+
+#[test]
+fn a_slot_takes_its_length_then_its_width_and_a_tab_does_not_make_up_a_width() {
+    let b = A + DVec2::new(6., -8.);
+    assert!(near(end(Tool::Slot, &[A], b, |n| (n == Name::Length).then_some(25.)), A + DVec2::new(15., -20.)));
+    let side = b + DVec2::new(-8., -6.);
+    assert_eq!(live(Tool::Slot, &[A, b], side), [20.]);
+    let to = end(Tool::Slot, &[A, b], side, |_| Some(0.4));
+    assert!(near(to, A + DVec2::new(-0.16, -0.12)), "{to}");
+    let mut d = fields(Tool::Slot, b);
+    type_in(&mut d, "\t\t");
+    assert_eq!((d.held(Name::Length), d.held(Name::Width), d.focus), (Some(10.), None, 0));
+}
+
+#[test]
+fn a_polygon_takes_a_typed_radius_and_only_a_whole_count_of_sides() {
+    let c = A + DVec2::new(-6., 8.);
+    assert!(near(end(Tool::Polygon, &[A], c, |n| (n == Name::Radius).then_some(25.)), A + DVec2::new(-15., 20.)));
+    let mut d = fields(Tool::Polygon, c);
+    for c in "2\t12".chars() {
+        let key = if c == '\t' { "tab".to_string() } else { c.to_string() };
+        d.key(&key, (c != '\t').then(|| c.to_string()).as_deref(), false, 25.4);
+    }
+    assert_eq!((d.held(Name::Radius), d.held(Name::Sides)), (Some(50.8), Some(12.)));
+    let why = Some(crate::i18n::tr!("sketch.dim.sidesRange", min = 3, max = 64));
+    for bad in ["2", "65", "6.5", "-4", "0"] {
+        let mut d = fields(Tool::Polygon, c);
+        assert_eq!(type_in(&mut d, &format!("\t{bad}\n")), "k".repeat(bad.len() + 2), "{bad}");
+        assert_eq!((d.problem.clone(), d.held(Name::Sides)), (why.clone(), None), "{bad}");
+    }
+    let mut d = fields(Tool::Polygon, c);
+    assert!(type_in(&mut d, "\t5 mm\n").ends_with('k'), "a count has no unit");
 }
 
 #[test]

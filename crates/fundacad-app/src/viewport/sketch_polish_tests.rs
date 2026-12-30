@@ -316,6 +316,31 @@ fn a_zero_typed_for_the_shape_in_flight_says_why_and_keeps_the_click(app: &mut T
 }
 
 #[gpui::test]
+fn the_last_count_of_sides_stays_for_the_next_polygon_and_the_next_sketch(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let sides = |v: &View, cx: &mut VisualTestContext| {
+        editor(v, cx, |e| e.entities.iter().map(|e| e["sides"].as_u64().unwrap()).collect::<Vec<_>>())
+    };
+    sketch_on_xy(&v, cx);
+    run(cx, "polygon");
+    click_on(&v, cx, -13.0, 8.0);
+    keys(cx, "+ +");
+    click_on(&v, cx, -4.0, 11.0);
+    click_on(&v, cx, 17.0, 8.0);
+    let to = spot(&v, cx, 24.0, 11.0);
+    cx.simulate_mouse_move(to, None, Modifiers::none());
+    keys(cx, "9 enter");
+    assert_eq!(sides(&v, cx), [8, 8]);
+    run(cx, "finish-sketch");
+    sketch_on_xy(&v, cx);
+    run(cx, "polygon");
+    click_on(&v, cx, 13.0, -8.0);
+    keys(cx, "-");
+    click_on(&v, cx, 2.0, 3.0);
+    assert_eq!(sides(&v, cx), [7]);
+}
+
+#[gpui::test]
 fn three_clicks_in_a_slanted_row_draw_nothing_and_keep_two(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);

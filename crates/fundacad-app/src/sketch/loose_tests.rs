@@ -126,3 +126,30 @@ fn two_digits_reads_as_fundacad_1_to_precision() {
     assert_eq!(two_digits(0.1 + 0.2), "0.3");
     assert_eq!(two_digits(DVec2::ONE.length()), "1.4");
 }
+
+fn open(e: &Editor) -> Vec<(String, i64)> {
+    e.arrangement().open.iter().map(|o| (o.entity.clone(), o.p)).collect()
+}
+
+#[test]
+fn a_hair_of_a_gap_is_open_at_any_zoom_and_a_closed_square_is_not() {
+    let e = editor(square(0.02), json!([]));
+    assert_eq!(e.loose_now(0.5).open, []);
+    assert_eq!(open(&e), [("a".to_string(), 0), ("d".to_string(), 1)]);
+    assert!(open(&editor(square(0.0), json!([]))).is_empty());
+}
+
+#[test]
+fn an_end_on_a_slot_an_arc_or_a_copy_closes_an_area_there() {
+    let arc = json!({"id": "r", "type": "arc", "x1": -31.0, "y1": 8.0, "x2": -9.0, "y2": 8.0, "mx": -20.0, "my": 19.0});
+    let on_arc = DVec2::new(-20.0, 8.0) + DVec2::from_angle(1.1) * 11.0;
+    let slot = json!({"id": "s", "type": "slot", "x1": 0.0, "y1": -40.0, "x2": 30.0, "y2": -40.0, "width": 6.0});
+    let mut shapes = vec![arc, slot, line("a", (on_arc.x, on_arc.y), (17.0, -37.0))];
+    assert_eq!(open(&editor(json!(shapes), json!([]))), [("r".to_string(), 0), ("r".to_string(), 1)]);
+    shapes[2]["x1"] = json!(on_arc.x + 0.05);
+    shapes[2]["y2"] = json!(-36.9);
+    assert_eq!(open(&editor(json!(shapes), json!([]))).len(), 4);
+    shapes[1]["construction"] = json!(true);
+    shapes[2]["y2"] = json!(-37.0);
+    assert!(open(&editor(json!(shapes), json!([]))).contains(&("a".to_string(), 1)));
+}

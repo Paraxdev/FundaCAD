@@ -20,6 +20,8 @@ pub mod graze;
 pub mod grid;
 pub mod half;
 pub mod heads;
+pub mod hold;
+pub mod infer_along;
 pub mod infer_line;
 pub mod key_cursor;
 pub mod links;
@@ -297,6 +299,13 @@ pub struct Editor {
     pub key_walk: key_cursor::KeyWalk,
     // A typed point is placed where it reads, a line from it is not squared to an axis.
     exact: bool,
+    /// Ctrl is held, points land where the pointer is.
+    pub free: bool,
+    /// Where the pointer last was, before any snapping.
+    raw: DVec2,
+    along: Option<infer_along::Along>,
+    /// The origin, once a click of the shape in flight snapped to it.
+    pin: Option<DVec2>,
     pub offset: Option<tools::OffsetPick>,
     /// FundaCAD 1's Chain Selection, on by default: Offset takes the whole connected chain of lines and arcs.
     pub offset_chain: bool,
@@ -522,6 +531,10 @@ impl Editor {
             last_point: None,
             key_walk: Default::default(),
             exact: false,
+            free: false,
+            raw: DVec2::ZERO,
+            along: None,
+            pin: None,
             offset: None,
             offset_chain: true,
             dim_round: None,
@@ -688,6 +701,7 @@ impl Editor {
             .filter(|(id, _)| !cons.contains(id))
             .map(|(_, p)| p)
             .collect();
+        let open = loose::unmet_ends(&self.solved.entities, &entities, &cons, &polygons);
         let mut out = regions::regions(&entities, &cons);
         out.extend(polygons.iter().cloned());
         let mut groups: Vec<arrange::Group> = regions::curves(&entities, &cons)
@@ -705,7 +719,7 @@ impl Editor {
                 out = cells;
             }
         }
-        regions::Arrangement { copies, groups, regions: out }
+        regions::Arrangement { copies, groups, regions: out, open }
     }
 
     /// A world point inside each area a whole sketch extrude fills, nested outlines left as holes.
@@ -782,9 +796,11 @@ impl Editor {
 
     pub fn hover(&mut self, raw: DVec2, px_per_mm: f64) {
         self.key_walk = Default::default();
+        self.raw = raw;
         self.pick_tol = snap::PIXEL_TOL / px_per_mm;
         self.cursor = Some(
-            if matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_))
+            if self.free
+                || matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_))
                 || (self.tool.modifies() && !self.tool.transforms())
             {
                 Snap::free(raw)
@@ -797,6 +813,7 @@ impl Editor {
         if let Some(c) = self.pick_candidate(raw, snap::PIXEL_TOL / px_per_mm) {
             self.cursor = Some(c);
         }
+        self.follow_along(raw);
         if self.tool.modifies() {
             self.hot = (self.offset.is_none() && !self.tool.transforms())
                 .then(|| self.modify_hit(raw, snap::PIXEL_TOL / px_per_mm))
@@ -812,6 +829,20 @@ impl Editor {
         self.track_dims();
     }
 
+    /// Ctrl went down or up with the pointer at rest, false when nothing on screen follows from it.
+    pub fn set_free(&mut self, free: bool, px_per_mm: f64) -> bool {
+        if std::mem::replace(&mut self.free, free) == free
+            || self.cursor.is_none()
+            || self.drag.is_some()
+            || self.key_walk.engaged
+            || self.point_box.is_some()
+        {
+            return false;
+        }
+        self.hover(self.raw, px_per_mm);
+        true
+    }
+
     /// The snap lattice at the last hover, 0 with grid snap off.
     fn infer_step(&self) -> f64 {
         if self.snap_grid {
@@ -824,6 +855,9 @@ impl Editor {
     /// The axis a line from `a` to `end` is drawn along, and its end squared to it. As in FundaCAD 1 the side that
     /// closes a chain takes only an axis it already runs on, squaring it would pull it off the start.
     fn line_axis(&self, a: DVec2, end: DVec2, step: f64) -> Option<(&'static str, DVec2)> {
+        if self.free && !self.exact {
+            return None;
+        }
         let tol = if self.closes_chain(end) { 0.0 } else { infer_line::INFER_TOL_DEG };
         snap::axis_of(a, end, step, tol)
     }
@@ -842,6 +876,47 @@ impl Editor {
         (!self.exact || b == end.p).then_some(k)
     }
 
+    /// Moves the end of the line being drawn onto the parallel or perpendicular of a line near it. A real point or
+    /// curve under the pointer is kept, and only named when it lies on that direction already.
+    fn follow_along(&mut self, raw: DVec2) {
+        self.along = None;
+        let turned = self.dims_in.as_ref().is_some_and(|d| d.held(dim_fields::Name::Angle).is_some());
+        if self.tool != Tool::Line || self.free || turned {
+            return;
+        }
+        let (Some(a), Some(at)) = (self.clicks.first().map(|c| c.p), self.cursor.as_ref()) else { return };
+        let squared = |p| snap::axis_of(a, p, 0.0, infer_line::INFER_TOL_DEG).is_some();
+        if squared(raw) || self.line_axis(a, at.p, self.infer_step()).is_some() {
+            return;
+        }
+        let lines = self.solved.entities.iter().flat_map(|e| match e {
+            Entity::Rectangle { id, .. } => (0..4).map(|k| format!("{id}~{k}")).collect(),
+            _ => vec![e.id().to_string()],
+        });
+        let spans = lines.filter_map(|l| dims::span_of(&self.solved.entities, &l).map(|(p, q)| (l, p, q)));
+        let Some((along, end)) = infer_along::infer_along(a, raw, self.pick_tol, spans) else { return };
+        if !along.holds(a, at.p) {
+            let loose = match at.kind {
+                snap::Kind::Free => true,
+                snap::Kind::Grid | snap::Kind::Align => raw.distance(end) < raw.distance(at.p),
+                _ => false,
+            };
+            if !loose || squared(end) {
+                return;
+            }
+            self.cursor = Some(Snap { kind: snap::Kind::Align, ..Snap::free(end) });
+        }
+        self.along = Some(along);
+    }
+
+    /// The line the one being drawn runs along or square to as shown, and the ends it is shown with.
+    pub fn along_hint(&self) -> Option<(&infer_along::Along, DVec2, DVec2)> {
+        let along = self.along.as_ref().filter(|_| self.tool == Tool::Line)?;
+        let a = self.clicks.first()?.p;
+        let b = self.dims_end().or_else(|| Some(self.cursor.as_ref()?.p))?;
+        along.holds(a, b).then_some((along, a, b))
+    }
+
     pub fn track_dims(&mut self) {
         let pts: Vec<DVec2> = self.clicks.iter().map(|c| c.p).collect();
         let Some(c) = self.cursor.as_ref().map(|c| c.p).filter(|_| !pts.is_empty()) else {
@@ -852,6 +927,45 @@ impl Editor {
             Some(d) if d.pts == pts => d.track(self.tool, c),
             _ => self.dims_in = dim_fields::DimFields::new(self.tool, &pts, c),
         }
+        self.show_sides();
+    }
+
+    fn show_sides(&mut self) {
+        let sides = f64::from(self.polygon_sides);
+        if let Some(f) = self.sides_field() {
+            f.live = sides;
+        }
+    }
+
+    fn sides_field(&mut self) -> Option<&mut dim_fields::DimField> {
+        self.dims_in.as_mut()?.fields.iter_mut().find(|f| f.name == dim_fields::Name::Sides)
+    }
+
+    /// Plus and minus step a polygon's sides, false when the character belongs to a radius being typed.
+    pub fn step_sides(&mut self, ch: Option<&str>) -> bool {
+        let by = match ch {
+            Some("+") => 1,
+            Some("-") => -1,
+            _ => return false,
+        };
+        let Some(d) = &self.dims_in else { return false };
+        if d.fields[d.focus].name == dim_fields::Name::Radius && d.fields[d.focus].text.is_some() {
+            return false;
+        }
+        let Some(f) = self.sides_field() else { return false };
+        (f.text, f.value) = (None, None);
+        let sides = self.polygon_sides.saturating_add_signed(by);
+        self.polygon_sides = sides.clamp(*dim_fields::SIDES.start(), *dim_fields::SIDES.end());
+        self.show_sides();
+        if let Some(d) = &mut self.dims_in {
+            d.problem = None;
+        }
+        true
+    }
+
+    fn polygon_to(&self, a: DVec2, b: DVec2) -> Value {
+        let d = b - a;
+        json!({"type": "polygon", "x": a.x, "y": a.y, "radius": d.length(), "sides": self.polygon_sides, "angle": d.y.atan2(d.x).to_degrees()})
     }
 
     /// Where the shape in flight ends once its locked size fields are taken, None while none is locked.
@@ -902,6 +1016,8 @@ impl Editor {
                     let e = self.clicks.get(1)?.p;
                     json!({"type": "arc", "x1": a.x, "y1": a.y, "x2": e.x, "y2": e.y, "mx": b.x, "my": b.y})
                 }
+                Tool::Polygon => self.polygon_to(a, b),
+                Tool::Slot => self.slot_to(a, b),
                 _ => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(b)}),
             });
         }
@@ -919,10 +1035,7 @@ impl Editor {
                 json!({"type": "rectangle", "x": c.x, "y": c.y, "width": s.x, "height": s.y})
             }
             (Tool::Circle, _) => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(end)}),
-            (Tool::Polygon, _) => {
-                let d = end - a;
-                json!({"type": "polygon", "x": a.x, "y": a.y, "radius": d.length(), "sides": self.polygon_sides, "angle": d.y.atan2(d.x).to_degrees()})
-            }
+            (Tool::Polygon, _) => self.polygon_to(a, end),
             (Tool::Arc, 1) => json!({"type": "line", "x1": a.x, "y1": a.y, "x2": end.x, "y2": end.y}),
             (Tool::Arc, _) => {
                 let b = self.clicks[1].p;
@@ -955,6 +1068,12 @@ impl Editor {
         self.key_walk = Default::default();
         if point_entry::opens(self.tool) {
             self.last_point = Some(at.p);
+        }
+        if self.clicks.is_empty() {
+            self.pin = None;
+        }
+        if self.tool.draws() && at.label == Some(snap::Name::Origin) {
+            self.pin = Some(at.p);
         }
         if let Some(r) = self.draw_click(at.clone()) {
             return r;
@@ -1006,6 +1125,7 @@ impl Editor {
                     self.too_small();
                     return None;
                 }
+                let along = self.along.take().filter(|w| axis.is_none() && w.holds(a.p, b));
                 let r = |v: f64| r3(v);
                 let id = self.add_entity(
                     "line",
@@ -1017,6 +1137,9 @@ impl Editor {
                 }
                 if let Some(k) = axis {
                     self.push_soft(json!({"type": k, "line": id}));
+                }
+                if let Some(w) = along {
+                    self.push_soft(json!({"type": w.kind, "l1": id, "l2": w.line}));
                 }
                 let closes = self.closes_chain(b);
                 self.clicks = if closes {
@@ -1141,7 +1264,19 @@ impl Editor {
         }
     }
 
+    /// FC1 pinOriginPoint: the point of `id` drawn on the origin snap stays there.
+    fn pin_origin(&mut self, id: &str) {
+        let Some(o) = self.pin.take() else { return };
+        let Some(e) = self.entities.iter().find(|e| e["id"] == id) else { return };
+        let points = solve::resolve(std::slice::from_ref(e), &self.params).first().map(Entity::dim_ref_points);
+        let at = points.into_iter().flatten().find(|(_, q)| DVec2::new(q.x, q.y).distance(o) < 1e-3);
+        if let Some((p, _)) = at {
+            self.constraints.push(json!({"type": "fix", "e": id, "p": p}));
+        }
+    }
+
     fn finish(&mut self, id: &str) -> Option<String> {
+        self.pin_origin(id);
         self.resolve(true);
         Some(tr!("step.label.add", step = dims::shape_name(&self.entities, id)))
     }
@@ -1546,6 +1681,8 @@ mod glyphs_tests;
 mod grid_tests;
 #[cfg(test)]
 mod heads_tests;
+#[cfg(test)]
+mod infer_along_tests;
 #[cfg(test)]
 mod infer_line_tests;
 #[cfg(test)]
