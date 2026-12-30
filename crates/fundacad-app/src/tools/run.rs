@@ -37,6 +37,8 @@ pub struct Run {
     pub broken: bool,
     /// What a Move that carries sketches writes on them. Runtime only, never saved.
     pub moved: Option<Arc<Moved>>,
+    /// The reference the next click replaces. Runtime only, never saved.
+    pub repick: Option<crate::viewport::repick::Lost>,
     /// A plugin that holds the view was told of this run.
     pub told: std::cell::Cell<bool>,
     /// The selection the tool was started on, which Cancel puts back. Runtime only, never saved.
@@ -99,6 +101,7 @@ impl Run {
             ambient: false,
             broken: false,
             moved: None,
+            repick: None,
             told: Default::default(),
             lent: Vec::new(),
             let_go: false,

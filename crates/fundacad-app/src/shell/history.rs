@@ -165,7 +165,7 @@ impl Shell {
             };
             list = list.child(self.step(t, row, cx));
             drawn += 1;
-            if let Some(field) = self.timeline.field.as_ref().filter(|x| x.id == *id && x.kind == FieldKind::Note) {
+            if let Some(field) = self.timeline.field.as_ref().filter(|x| x.id == *id && x.kind != FieldKind::Rename) {
                 list = list.child(row_field(t, &field.input, cx).ml(px(S_3 + 18.)).mb(px(S_1)));
                 drawn += 1;
             }
@@ -287,7 +287,7 @@ impl Shell {
         let hover = t.raised;
         // `color-mix(in srgb, var(--accent) 16%, transparent)` in _glass.scss, no token carries it.
         let selected = t.accent.fade(0.16);
-        let suppressed = marks.suppressed || f.suppressed;
+        let suppressed = marks.suppressed || marks.off || f.suppressed;
         let fade = step_opacity(i >= self.doc.marker, suppressed);
         let bar = if picked { Some(t.accent_hot) } else { lit.then_some(t.accent) };
         let fc = self.source.is_some();

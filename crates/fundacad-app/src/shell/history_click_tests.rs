@@ -169,6 +169,36 @@ fn a_click_on_the_edited_row_closes_it_once_its_typed_value_is_answered(app: &mu
 }
 
 #[gpui::test]
+fn a_condition_is_typed_in_the_row_and_a_wrong_one_stays_there(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let condition = |r: &mut Rig| {
+        r.cx.update(|_, cx| {
+            let doc = r.v.read(cx).doc().unwrap();
+            crate::tools::feature(doc, "f2").unwrap().get("activeWhen").cloned()
+        })
+    };
+    let act = |r: &mut Rig, entry: &'static str| {
+        r.cx.update(|_, cx| r.s.update(cx, |s, cx| s.open_menu("f2", gpui::point(px(900.), px(200.)), cx)));
+        r.redraw();
+        r.press(entry, 1);
+    };
+    act(&mut r, "history-menu:Add condition");
+    r.cx.simulate_keystrokes("n o p e enter");
+    r.redraw();
+    assert_eq!(condition(&mut r), None);
+    assert_eq!(r.status(), crate::i18n::t("field.problem.notMeasurement"));
+    r.cx.simulate_keystrokes("ctrl-a 0 enter");
+    r.settle();
+    assert_eq!(condition(&mut r), Some(json!(0)));
+    act(&mut r, "history-menu:Edit condition");
+    r.cx.simulate_keystrokes("ctrl-a 1 enter");
+    r.settle();
+    assert_eq!(condition(&mut r), Some(json!(1)));
+    act(&mut r, "history-menu:Remove condition");
+    assert_eq!(condition(&mut r), None);
+}
+
+#[gpui::test]
 fn folders_keep_their_steps_editable_and_search_reveals_matches(app: &mut TestAppContext) {
     let Some(mut r) = rig(app) else { return };
     r.press("history-group", 1);

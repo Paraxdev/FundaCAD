@@ -161,3 +161,42 @@ fn a_length_in_the_display_unit_scales_only_the_bare_length() {
     edit::set_param_expr(&mut doc, "span", "42").unwrap();
     assert_eq!(doc["features"][0]["length"], json!(109.4));
 }
+
+#[test]
+fn a_condition_takes_a_number_or_a_formula_and_goes_with_its_parameter() {
+    let mut doc = box_doc();
+    let bare = doc.clone();
+    let set = |doc: &mut Doc, text: &str| {
+        expr::know(Some(doc));
+        let edit = parse_condition(text)?;
+        set_condition(doc, "pad", edit.as_ref())
+    };
+    set(&mut doc, "span > 35").unwrap();
+    assert_eq!(doc["features"][0]["activeWhen"], json!(0));
+    assert_eq!(condition(&doc, "pad").as_deref(), Some("span > 35"));
+    edit::set_param_expr(&mut doc, "span", "36").unwrap();
+    assert_eq!(doc["features"][0]["activeWhen"], json!(1), "the condition follows its formula");
+    let held = doc.clone();
+    for wrong in ["missing", "span - 35", "span +"] {
+        assert!(set(&mut doc, wrong).is_err(), "{wrong}");
+        assert_eq!(doc, held);
+    }
+    set(&mut doc, "0").unwrap();
+    assert_eq!((condition(&doc, "pad").as_deref(), &doc["parameters"]), (Some("0"), &json!({"span": 36})));
+    edit::set_param_expr(&mut doc, "span", "35").unwrap();
+    set(&mut doc, "").unwrap();
+    assert_eq!((condition(&doc, "pad"), doc["features"].clone()), (None, bare["features"].clone()));
+}
+
+#[test]
+fn a_condition_another_formula_reads_leaves_its_parameter() {
+    let mut doc = box_doc();
+    expr::know(Some(&doc));
+    set_condition(&mut doc, "pad", parse_condition("big = span > 30").unwrap().as_ref()).unwrap();
+    edit::add_param(&mut doc, "next", "big * 2", "count").unwrap();
+    set_condition(&mut doc, "pad", None).unwrap();
+    assert!(doc["features"][0].get("activeWhen").is_none());
+    assert_eq!(doc["parameters"], json!({"span": 35, "big": 1, "next": 2}));
+    edit::set_param_expr(&mut doc, "span", "31").unwrap();
+    assert!(doc["features"][0].get("activeWhen").is_none(), "it no longer writes into the step");
+}

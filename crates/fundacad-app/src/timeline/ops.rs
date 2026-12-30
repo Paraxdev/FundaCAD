@@ -6,6 +6,7 @@ use super::{deps, id_of, ids};
 
 /// Where the notes people write on steps live, beside the features so the worker never rebuilds for one.
 pub const NOTES: &str = "featureNotes";
+pub const CONDITION: &str = "activeWhen";
 
 fn feature_mut<'a>(doc: &'a mut Map<String, Value>, id: &str) -> Result<&'a mut Map<String, Value>, String> {
     doc.get_mut("features")
@@ -111,6 +112,15 @@ pub fn move_to(doc: &mut Map<String, Value>, id: &str, to: usize) -> Result<(), 
     let to = to.min(fs.len());
     fs.insert(to, f);
     Ok(())
+}
+
+/// Whether the step's condition is 0 now, so the build leaves it out.
+pub fn switched_off(doc: &Map<String, Value>, f: &Map<String, Value>) -> bool {
+    let value = match f.get(CONDITION) {
+        Some(Value::String(name)) => doc.get("parameters").and_then(|p| p.get(name)),
+        value => value,
+    };
+    value.and_then(Value::as_f64) == Some(0.0)
 }
 
 /// A blank note removes it.

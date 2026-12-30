@@ -163,6 +163,7 @@ mod refract;
 mod refusal;
 mod relief;
 mod renderer;
+pub mod repick;
 mod resolve;
 #[cfg(test)]
 #[path = "rib_tool_tests.rs"]
@@ -483,6 +484,7 @@ pub struct Viewport {
     edge_len: edge_len::EdgeLen,
     ambient: ambient::Ambient,
     issues: Vec<FeatureIssue>,
+    lost: Vec<repick::Lost>,
     undo: UndoStack,
     message: Option<String>,
     /// What the last undo, redo or panel edit said, kept past the rebuild it starts.
@@ -621,6 +623,7 @@ impl Viewport {
             edge_len: Default::default(),
             ambient: Default::default(),
             issues: Vec::new(),
+            lost: Vec::new(),
             undo: UndoStack::default(),
             message: None,
             said: None,
@@ -1205,6 +1208,7 @@ impl Viewport {
                     self.build_seen.built = self.build_seen.built.max(Some(mesh.revision));
                     self.build_settled(mesh.revision, mesh.computed_all);
                     self.issues = issues::of_result(&mesh.result);
+                    self.lost = repick::lost(&mesh.result);
                     self.name_missing_plugins(cx);
                     if let Some(id) = self.depth_pending(mesh.revision) {
                         if let Some(i) = self.issues.iter().find(|i| i.feature_id == id && !i.warning) {

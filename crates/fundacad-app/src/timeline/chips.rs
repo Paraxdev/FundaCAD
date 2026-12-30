@@ -15,6 +15,8 @@ pub struct Marks {
     /// The warning is an advisory, worded as a note.
     pub advisory: bool,
     pub suppressed: bool,
+    /// Its condition is 0, so the build left it out.
+    pub off: bool,
     /// The file an import read.
     pub file: Option<String>,
     /// The note someone wrote on the step.
@@ -39,6 +41,7 @@ pub fn marks(doc: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Marks> {
                 warning: warned.map(|i| i.message.clone()),
                 advisory: warned.is_some_and(|i| i.note),
                 suppressed: suppressed.contains(&id),
+                off: ops::switched_off(doc, f),
                 file: file_of(f),
                 note: ops::note(doc, id),
                 unbuilt: false,
@@ -77,6 +80,9 @@ pub fn tooltip(f: &Map<String, Value>, i: usize, m: &Marks) -> String {
     }
     if m.suppressed {
         lines.push(t("history.chip.suppressed"));
+    }
+    if m.off {
+        lines.push(t("history.chip.off"));
     }
     if let Some(note) = &m.note {
         lines.push(tr!("history.chip.yourNote", note = note));

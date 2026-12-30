@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use super::{expr::Known, fields, parse, Kind, NumRow};
 use crate::document::Target;
+use crate::timeline::ops::CONDITION;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Formula {
@@ -61,6 +62,51 @@ pub(super) fn bind_field(doc: &mut Doc, target: &Target, kind: Kind, formula: &F
         };
     }
     store_formula(doc, &field, unit, &formula)
+}
+
+/// The condition of the step `id` as someone would type it, None without one.
+pub fn condition(doc: &Doc, id: &str) -> Option<String> {
+    let mark = crate::i18n::decimal_mark();
+    let expr = super::binding(doc, id, CONDITION).and_then(|(_, d)| d.get("expr")).and_then(Value::as_str);
+    let text = match (expr, crate::tools::feature(doc, id)?.get(CONDITION)?) {
+        (Some(expr), _) => expr.to_owned(),
+        (None, Value::String(name)) => name.clone(),
+        (None, value) => value.to_string(),
+    };
+    Some(crate::i18n::show_stored(&text, mark))
+}
+
+/// A typed condition, None for a blank one.
+pub fn parse_condition(typed: &str) -> Result<Option<(f64, Option<Formula>)>, String> {
+    let typed = typed.trim();
+    (!typed.is_empty()).then(|| parse_edit(Kind::Count, typed, 1., &super::expr::known())).transpose()
+}
+
+/// Writes the number or formula that skips the step while it is 0. None removes it, with the parameter behind it
+/// unless something else reads that.
+pub fn set_condition(doc: &mut Doc, id: &str, edit: Option<&(f64, Option<Formula>)>) -> Result<(), String> {
+    let mut trial = doc.clone();
+    if let Some((value, Some(formula))) = edit {
+        super::feature_mut(&mut trial, id)?.insert(CONDITION.into(), crate::document::number(*value));
+        let target = Target::Field { feature: id.into(), key: CONDITION.into() };
+        bind_field(&mut trial, &target, Kind::Count, formula)?;
+    } else {
+        if let Some(name) = super::binding(&trial, id, CONDITION).map(|(name, _)| name.clone()) {
+            if let Some(def) = trial["paramDefs"][&name].as_object_mut() {
+                def.remove("target");
+            }
+            if edit::delete_blockers(&trial, &name).is_none() {
+                edit::delete_param(&mut trial, &name)?;
+            }
+        }
+        let f = super::feature_mut(&mut trial, id)?;
+        match edit {
+            Some((value, _)) => f.insert(CONDITION.into(), crate::document::number(*value)),
+            None => f.remove(CONDITION),
+        };
+    }
+    *doc = trial;
+    Ok(())
 }
 
 impl NumRow {

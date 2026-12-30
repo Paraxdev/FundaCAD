@@ -409,6 +409,9 @@ impl Viewport {
     /// the edge's tangent chain along.
     pub(super) fn pick_target(&mut self, pick: Pick, single: bool, cx: &mut Context<Self>) {
         self.drop_held(cx);
+        if let Some(lost) = self.tool.as_ref().and_then(super::repick::waits).cloned() {
+            return self.repick_with(&lost, &pick, cx);
+        }
         if let Some(arm) = self.arm().filter(tools::places) {
             return self.place_target(arm, pick, cx);
         }

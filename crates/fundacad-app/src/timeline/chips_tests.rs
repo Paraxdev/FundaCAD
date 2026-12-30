@@ -54,6 +54,20 @@ fn an_import_shows_its_file_and_a_step_its_note() {
 }
 
 #[test]
+fn a_condition_of_0_marks_the_step_off() {
+    let mut d = doc();
+    d["features"][1]["activeWhen"] = json!(0);
+    d["features"][3]["activeWhen"] = json!("h");
+    d["features"][4]["activeWhen"] = json!(1);
+    let off = |d: &serde_json::Map<String, serde_json::Value>| -> Vec<bool> {
+        marks(d, &[]).into_iter().map(|m| m.off).collect()
+    };
+    assert_eq!(off(&d), [false, true, false, false, false, false, false]);
+    d["parameters"]["h"] = json!(0.0);
+    assert_eq!(off(&d), [false, true, false, true, false, false, false]);
+}
+
+#[test]
 fn the_tooltip_reads_place_and_type_then_each_mark() {
     let d = doc();
     let all = features(&d);
@@ -66,13 +80,14 @@ fn the_tooltip_reads_place_and_type_then_each_mark() {
         warning: Some("ignored".into()),
         advisory: false,
         suppressed: true,
+        off: true,
         file: Some("clip.step".into()),
         note: Some("ask Ana".into()),
         unbuilt: true,
     };
     assert_eq!(
         tip(0, &full).as_deref(),
-        Some("1 · Sketch\nFile: clip.step\nFailed: no profile\nSuppressed\nYour note: ask Ana")
+        Some("1 · Sketch\nFile: clip.step\nFailed: no profile\nSuppressed\nSwitched off: its Active when condition is 0\nYour note: ask Ana")
     );
     let advisory = Marks { warning: Some("sealed a void".into()), advisory: true, ..Marks::default() };
     assert_eq!(tip(3, &advisory).as_deref(), Some("4 · Extrude\nNote: sealed a void"));
