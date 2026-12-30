@@ -303,8 +303,15 @@ impl Diag {
                     .gap(px(S_2))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.expand(id, cx)))
-                    .child(mono().flex_none().text_color(t_.text_mute).child(clock(e.at)))
-                    .child(icon(severity.icon(), 14., color))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(S_2))
+                            .child(mono().text_color(t_.text_mute).child(clock(e.at)))
+                            .child(icon(severity.icon(), 14., color)),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -314,9 +321,11 @@ impl Diag {
                     ),
             )
             .child(
-                Button::new(part("console-more"), t(if whole { "console.less" } else { "console.more" }))
-                    .variant(Variant::Link)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.expand(id, cx))),
+                div().py(px(S_1)).child(
+                    Button::new(part("console-more"), t(if whole { "console.less" } else { "console.more" }))
+                        .variant(Variant::Link)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.expand(id, cx))),
+                ),
             )
             .child(
                 IconButton::new(part("console-copy-one"), if copied { "check" } else { "copy" })
