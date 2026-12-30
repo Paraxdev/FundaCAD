@@ -83,10 +83,11 @@ fn a_turn_reads_in_whole_degrees_or_one_decimal() {
 
 #[test]
 fn the_push_outline_stands_off_the_profile_and_past_both_points() {
-    let o = outset(&PUSH_PROFILE, PUSH_OUTLINE);
-    assert_eq!(o.len(), PUSH_PROFILE.len());
-    assert!(o[0].1 < PUSH_PROFILE[0].1);
-    assert!(o[5].1 > PUSH_PROFILE[5].1);
-    assert!(o[3].0 > PUSH_PROFILE[3].0);
+    let profile = [(0.0, 5.0), (4.5, 14.0), (1.5, 14.0), (1.5, 31.0), (4.5, 31.0), (0.0, 45.0)];
+    let o = outset(&profile, PUSH_OUTLINE);
+    assert_eq!(o.len(), profile.len());
+    assert!(o[0].1 < profile[0].1);
+    assert!(o[5].1 > profile[5].1);
+    assert!(o[3].0 > profile[3].0);
     assert!(o.iter().all(|(r, _)| *r >= 0.0));
 }

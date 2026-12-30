@@ -57,8 +57,6 @@ pub const DIAL_CIRCLE_OPACITY: f32 = 0.7;
 pub const DIAL_ARM_OPACITY: f32 = 0.85;
 /// Every pattern arrow but the chosen one, still drawn: an axis you cannot see is one you cannot switch to.
 pub const UNCHOSEN_OPACITY: f32 = 0.45;
-/// manipulator.ts PROFILE, (radius, height) in pixels: double ended, its lower point stood off the face.
-pub const PUSH_PROFILE: [(f32, f32); 6] = [(0.0, 5.0), (4.5, 14.0), (1.5, 14.0), (1.5, 31.0), (4.5, 31.0), (0.0, 45.0)];
 pub const PUSH_OUTLINE: f32 = 0.9;
 /// The push handle's grab around its stem, MIN_HANDLE_SCALE the least it shrinks to over a model small on screen.
 pub const PUSH_GRAB: f32 = 11.0;
@@ -75,6 +73,8 @@ pub const TAPER_GRAB: f32 = 9.0;
 pub const TAPER_GUIDE_OPACITY: f32 = 0.8;
 pub const TAPER_GUIDE_DASH: f32 = 5.0;
 pub const PUSH_GRAB_HEAD: f32 = 17.0;
+/// A finger covers what it aims at, so its end of the handle is wider.
+pub const FINGER_GRAB: f32 = 8.0;
 pub const MIN_PUSH_SCALE: f32 = 0.45;
 
 /// Move steps per minor grid cell, the grid cell is 64 pixels: a 5 mm grid slides in 0.5 mm.

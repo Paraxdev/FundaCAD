@@ -17,7 +17,7 @@ use super::drag_chip::DragChip;
 use super::edge_ends::{self, Circle, Found, Why};
 use super::edge_follow::Drift;
 use super::edge_plan::{self, Stop};
-use super::gizmo::{drag_handle, feel};
+use super::gizmo::{drag_handle, feel, HandleKind};
 use super::push_drag::FreeChoice;
 use super::section_tool::Readout;
 use super::{edges, Viewport};
@@ -827,7 +827,7 @@ impl Viewport {
             return;
         }
         for (root, tip) in self.len_arrows() {
-            drag_handle(window, root, tip, 1.0, color, bg);
+            drag_handle(window, HandleKind::End, [root, tip], 1.0, [color, bg]);
         }
     }
 }

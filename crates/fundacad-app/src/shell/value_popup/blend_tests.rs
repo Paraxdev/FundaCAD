@@ -61,7 +61,7 @@ fn touch_prompt_for_both_blends_guides_picking_then_sizing() {
     gpui::note_pointer(gpui::PointerKind::Mouse);
     for (pick, size) in prompts {
         assert_eq!(pick.as_deref(), Some("Tap an edge"));
-        assert_eq!(size.as_deref(), Some("Drag the arrow · Tap the value to edit"));
+        assert_eq!(size.as_deref(), Some("Drag the handle · Tap the value to edit"));
     }
 }
 

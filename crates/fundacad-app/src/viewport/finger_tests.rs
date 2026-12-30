@@ -286,6 +286,43 @@ fn a_finger_after_a_pen_turns_the_view_without_pulling_the_face(app: &mut TestAp
 }
 
 #[gpui::test]
+fn a_finger_pulls_the_handle_of_a_picked_edge_into_a_fillet_and_the_view_stays(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    show_box(&v, cx);
+    gpui::note_pointer(gpui::PointerKind::Touch);
+    let mut hand = Hand::new();
+    let edge = cx.update(|_, cx| {
+        let v = v.read(cx);
+        let b = v.win.bounds;
+        let spots = (0..40_000).map(|k| {
+            b.origin + point(b.size.width * ((k % 200) as f32 / 200.), b.size.height * ((k / 200) as f32 / 200.))
+        });
+        let on: Vec<_> = spots.filter(|at| v.picks_ranked(*at, v.edge_reach()).1.is_some()).collect();
+        on.get(on.len() / 2).copied()
+    });
+    hand.tap(cx, edge.expect("an edge"));
+    let (root, tip) = cx.update(|_, cx| {
+        let v = v.read(cx);
+        let t = v.blend_target().expect("the picked edge has a handle");
+        let axis = v.handle_way(t.anchor, t.tangent).axis(crate::edgedrag::Treatment::Fillet);
+        let (root, tip) = v.handle_px(t.anchor, axis).unwrap();
+        let at = |p: glam::Vec2| v.win.bounds.origin + point(px(p.x), px(p.y));
+        (at(root), at(tip))
+    });
+    let before = camera(&v, cx);
+    let knob = root + (tip - root) * 0.8;
+    hand.pull(cx, knob, tip - root);
+    assert!(!orbiting(&v, cx));
+    assert!(cx.update(|_, cx| v.read(cx).blend_held()));
+    hand.up(cx, 1, knob + (tip - root));
+    settled(&v, cx);
+    assert_eq!(camera(&v, cx), before);
+    let made = steps(&v, cx);
+    assert_eq!((made.len(), made[2]["type"].as_str()), (3, Some("fillet")));
+    gpui::note_pointer(gpui::PointerKind::Mouse);
+}
+
+#[gpui::test]
 fn a_tapped_button_does_not_stay_hovered(app: &mut TestAppContext) {
     let Some((_files, _, cx)) = open(app, None) else { return };
     let at = cx.debug_bounds("rail:search").expect("search").center();

@@ -11,6 +11,7 @@ use gpui::*;
 use serde_json::{json, Map, Value};
 
 use super::crease::Way;
+use super::gizmo::HandleKind;
 use super::Viewport;
 use crate::edgedrag::{self as ed, BlendRange, Commit, Gate, Outcomes, Reply, Treatment, Verdict};
 use crate::i18n::tr;
@@ -1208,7 +1209,7 @@ impl Viewport {
                 let Some((a, k, scale)) = self.area_arrow() else { return };
                 let o = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
                 let color = if self.blend_hot { hot } else { idle };
-                return super::gizmo::drag_handle(window, a + o, k + o, scale, color, bg);
+                return super::gizmo::drag_handle(window, HandleKind::Pull, [a + o, k + o], scale, [color, bg]);
             }
         };
         if let Some(e) = self.blend.as_ref().and_then(|b| b.edit.as_ref()) {
@@ -1228,7 +1229,14 @@ impl Viewport {
             (false, false) => idle,
         };
         let o = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
-        super::gizmo::drag_handle(window, a + o, k + o, self.handle_scale(anchor), color, bg);
+        let kind = self.blend.as_ref().map_or(Some(Treatment::Fillet), |b| (!b.neutral()).then_some(b.kind));
+        super::gizmo::drag_handle(
+            window,
+            HandleKind::Blend(kind),
+            [a + o, k + o],
+            self.handle_scale(anchor),
+            [color, bg],
+        );
     }
 
     /// The sharp edges a blend opened from History rounds, as FundaCAD 1's BlendEditGhost guide.

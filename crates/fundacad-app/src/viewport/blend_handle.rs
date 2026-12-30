@@ -280,6 +280,7 @@ impl Viewport {
             self.paint_band(lines, f.value, bounds, band, window);
         }
         let o = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
-        super::gizmo::drag_handle(window, a + o, k + o, self.handle_scale(f.anchor), color, bg);
+        let grip = super::gizmo::HandleKind::Blend((!self.blend_handle_at_origin()).then_some(f.kind));
+        super::gizmo::drag_handle(window, grip, [a + o, k + o], self.handle_scale(f.anchor), [color, bg]);
     }
 }

@@ -23,11 +23,14 @@ pub mod feel;
 pub mod follow;
 #[path = "gizmo_free.rs"]
 pub mod free;
+#[path = "gizmo_grip.rs"]
+mod grip;
+pub(super) use grip::{drag_handle, HandleKind};
 #[path = "gizmo_outline.rs"]
 mod outline;
 #[path = "gizmo_paint.rs"]
 mod paint;
-pub(super) use paint::{drag_handle, shape, taper_arc as paint_taper_arc};
+pub(super) use paint::{shape, taper_arc as paint_taper_arc};
 #[path = "gizmo_freeform.rs"]
 pub mod freeform;
 #[path = "gizmo_parts.rs"]

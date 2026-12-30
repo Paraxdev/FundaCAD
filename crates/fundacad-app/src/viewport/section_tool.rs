@@ -9,7 +9,7 @@ use glam::{Vec2, Vec3};
 use gpui::{point, px, Context, CursorStyle, Hsla, MouseButton, MouseMoveEvent, Pixels, Point, Window};
 
 use super::display::OverlayKind;
-use super::gizmo::{drag_handle, feel, to_segment};
+use super::gizmo::{drag_handle, feel, parts, HandleKind};
 use super::inspecting::Card;
 use super::sketch_start::Target;
 use super::{drag, Viewport};
@@ -271,7 +271,7 @@ impl Viewport {
     }
 
     fn on_section_handle(&self, position: Point<Pixels>) -> bool {
-        self.section_handle().is_some_and(|h| to_segment(vec2(position), h.root, h.tip) <= feel::PUSH_GRAB)
+        self.section_handle().is_some_and(|h| parts::push_reach(h.root, h.tip, vec2(position), 1.0) <= 0.0)
     }
 
     fn section_travel(&self, at: Vec3, position: Point<Pixels>) -> Option<f32> {
@@ -458,6 +458,6 @@ impl Viewport {
     pub(super) fn paint_section(&self, [idle, hot, bg]: [Hsla; 3], window: &mut Window) {
         let (Some(h), Some(edit)) = (self.section_handle(), self.inspect.cutting.edit.as_ref()) else { return };
         let lit = edit.hover || edit.drag.is_some();
-        drag_handle(window, h.root, h.tip, 1.0, if lit { hot } else { idle }, bg);
+        drag_handle(window, HandleKind::Slide, [h.root, h.tip], 1.0, [if lit { hot } else { idle }, bg]);
     }
 }

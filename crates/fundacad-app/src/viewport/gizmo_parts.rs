@@ -70,7 +70,8 @@ pub fn hull(pts: &[Vec2]) -> Vec<Vec2> {
 pub fn push_reach(root: Vec2, tip: Vec2, p: Vec2, scale: f32) -> f32 {
     let at = |y: f32| root + (tip - root) * (y / feel::SHORT_ARROW);
     let stem = super::to_segment(p, at(4.0), at(34.0)) - feel::PUSH_GRAB * scale;
-    let head = p.distance(at(38.0)) - feel::PUSH_GRAB_HEAD * scale;
+    let finger = if gpui::last_pointer() == gpui::PointerKind::Touch { feel::FINGER_GRAB } else { 0.0 };
+    let head = p.distance(at(38.0)) - feel::PUSH_GRAB_HEAD * scale - finger;
     stem.min(head)
 }
 

@@ -276,7 +276,13 @@ impl Viewport {
         let at = f.anchor.as_vec3();
         let Some((a, k)) = self.face_handle_px(at, f.out.as_vec3()) else { return };
         let o = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
-        super::gizmo::drag_handle(window, a + o, k + o, self.handle_scale(at), color, bg);
+        super::gizmo::drag_handle(
+            window,
+            super::gizmo::HandleKind::Round,
+            [a + o, k + o],
+            self.handle_scale(at),
+            [color, bg],
+        );
     }
 }
 

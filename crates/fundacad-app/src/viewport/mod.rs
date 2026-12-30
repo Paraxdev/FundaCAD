@@ -1964,7 +1964,8 @@ impl Viewport {
             if !self.edge_drag_move(at, event.position, mods, event.modifiers.shift, cx) && drag {
                 self.picking.pressed = None;
                 let orbits = self.touched == Some(at) && !self.sketch_locked();
-                if orbits && self.area_allowed() && !crate::prefs::direct_edit::face_drag() {
+                let on_blend = self.blend_on_knob(at);
+                if orbits && self.area_allowed() && !on_blend && !crate::prefs::direct_edit::face_drag() {
                     self.touch_orbit(at, event, cx);
                     return;
                 }

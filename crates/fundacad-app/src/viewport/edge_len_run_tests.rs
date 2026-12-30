@@ -131,7 +131,7 @@ fn five_and_enter_makes_an_edge_of_a_box_five_long(app: &mut TestAppContext) {
     gpui::note_pointer(gpui::PointerKind::Touch);
     let touch_prompt = b.act(|v, _| (v.len_status(), v.blend_status()));
     gpui::note_pointer(gpui::PointerKind::Mouse);
-    assert_eq!(touch_prompt, (None, Some("Tap or drag the arrow".into())));
+    assert_eq!(touch_prompt, (None, Some("Tap or drag the handle".into())));
     b.keys("5");
     let r = b.act(|v, _| v.len_readout()).expect("a box");
     assert_eq!((r.text.as_str(), r.held), ("5|", true));

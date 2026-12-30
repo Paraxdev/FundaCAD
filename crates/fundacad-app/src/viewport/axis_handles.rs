@@ -199,7 +199,8 @@ impl Viewport {
         let Some((root, dir)) = arrow else { return };
         let Some((a, k)) = self.handle_px(root, dir) else { return };
         let o = flat(bounds.origin);
-        super::gizmo::drag_handle(window, a + o, k + o, self.handle_scale(root), ink.of(Part::Arrow), ink.bg);
+        let ink = [ink.of(Part::Arrow), ink.bg];
+        super::gizmo::drag_handle(window, super::gizmo::HandleKind::Pull, [a + o, k + o], self.handle_scale(root), ink);
     }
 
     /// Whether the build refuses the running tool's step.
