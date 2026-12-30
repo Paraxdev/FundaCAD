@@ -232,3 +232,18 @@ fn without_the_blur_raised_panels_fill_solid_with_the_panel() {
         }
     }
 }
+
+#[test]
+fn contrast_follows_the_os_until_one_is_chosen_and_solid_panels_drop_the_glass() {
+    let os = OsAppearance { dark: true, contrast: true };
+    let pinned = |contrast, solid| Settings { choice: palette::NOIR_ID.into(), contrast, solid, ..Default::default() };
+    let follows = state(pinned(Contrast::System, false), OsAppearance::default(), vec![]);
+    assert_eq!((follows.contrast(), follows.theme().focus_ring_width), (Contrast::Standard, 2.));
+    let asked = follows.with_os(os).unwrap();
+    assert_eq!((asked.contrast(), asked.theme().focus_ring_width), (Contrast::More, 3.));
+    assert_eq!(asked.theme().float_bg.a, 1.);
+    let chosen = state(pinned(Contrast::Standard, false), os, vec![]);
+    assert_eq!((chosen.contrast(), chosen.theme().focus_ring_width), (Contrast::Standard, 2.));
+    assert!(chosen.theme().float_bg.a < 1.);
+    assert_eq!(state(pinned(Contrast::Standard, true), os, vec![]).theme().float_bg.a, 1.);
+}

@@ -5,16 +5,19 @@
 mod tests;
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use fundacad_client::Doc;
 use fundacad_core::schema::Feature;
-use gpui::App;
+use gpui::*;
 use serde_json::{json, Value};
 
 use crate::i18n::{self, t, tr};
-use crate::overlay::{self, Toast};
+use crate::overlay::{self, Toast, ToastAction};
 use crate::plugins::{self, Found};
+use crate::theme::{ActiveTheme, FLOAT_CHIP_RADIUS};
 use crate::tools::features;
+use crate::ui::chip::{Chip, Tone};
 
 const MOST_NAMES: usize = 3;
 
@@ -50,8 +53,8 @@ fn names_of(names: &[String]) -> String {
     }
 }
 
-/// One sentence for every step of `doc` that is not built here, None when all are.
-pub fn text(doc: &Doc, found: &[Found], off: Off) -> Option<String> {
+/// How many steps of `doc` are not built here and one sentence for all of them, None when all are.
+fn missing(doc: &Doc, found: &[Found], off: Off) -> Option<(usize, String)> {
     let mut lacks: HashMap<&str, Lack> = HashMap::new();
     let (mut n, mut names, mut only) = (0, Vec::new(), Vec::new());
     for f in features(doc) {
@@ -73,22 +76,68 @@ pub fn text(doc: &Doc, found: &[Found], off: Off) -> Option<String> {
             only.push(lack.clone());
         }
     }
-    match &only[..] {
-        [] => None,
-        [Lack::Plugin(name, true)] => Some(tr!("missingPlugins.turnOn", n = n, name = name.as_str())),
-        _ => Some(tr!("openNotice.needsPlugin", n = n, names = names_of(&names))),
-    }
+    let text = match &only[..] {
+        [] => return None,
+        [Lack::Plugin(name, true)] => tr!("missingPlugins.turnOn", n = n, name = name.as_str()),
+        _ => tr!("openNotice.needsPlugin", n = n, names = names_of(&names)),
+    };
+    Some((n, text))
 }
 
-/// Says it once, with the way to the plugins.
-pub fn say(doc: &Doc, cx: &mut App) {
+fn missing_now(doc: &Doc, cx: &App) -> Option<(usize, String)> {
     let off = |f: &Found| {
         let id = &f.manifest.id;
         (!plugins::ready(cx, id)).then(|| f.runs() && !plugins::enabled(cx, id))
     };
-    let Some(text) = text(doc, &plugins::found(cx), &off) else { return };
-    let toast = Toast::warning(text).with_action("plugin", t("plugins.command"), |window, cx| {
-        crate::prefs::open_at(crate::prefs::Page::Plugins, window, cx);
-    });
-    overlay::toast(cx, toast);
+    missing(doc, &plugins::found(cx), &off)
+}
+
+fn to_plugins() -> ToastAction {
+    let run = |window: &mut Window, cx: &mut App| crate::prefs::open_at(crate::prefs::Page::Plugins, window, cx);
+    ToastAction { label: t("plugins.command").into(), icon: "plugin", run: Rc::new(run) }
+}
+
+/// Says it once, with the way to the plugins.
+pub fn say(doc: &Doc, cx: &mut App) {
+    if let Some((_, text)) = missing_now(doc, cx) {
+        overlay::toast(cx, Toast { action: Some(to_plugins()), ..Toast::warning(text) });
+    }
+}
+
+impl super::Files {
+    /// Works out what the title bar's chip counts, as the document or the plugins changed.
+    pub(super) fn count_missing(&mut self, cx: &mut Context<Self>) {
+        let missing = self.viewport.read(cx).doc().and_then(|d| missing_now(d, cx)).map_or(0, |(n, _)| n);
+        if missing != self.missing {
+            self.missing = missing;
+            cx.notify();
+        }
+    }
+}
+
+/// While steps of the open document are not built: how many. Clicking it says the whole sentence again.
+pub fn chip(cx: &App) -> Option<Stateful<Div>> {
+    let n = super::current(cx)?.read(cx).missing;
+    if n == 0 {
+        return None;
+    }
+    let chip = Chip::badge(tr!("openNotice.chip", n = n)).icon("plugin").tone(Tone::Warn);
+    let ring = crate::ui::tokens::focus_outline(cx.theme());
+    let el = div()
+        .id("not-built-chip")
+        .debug_selector(|| "not-built-chip".into())
+        .flex_none()
+        .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
+        .tab_index(0)
+        .focus_visible(|s| s.shadow(ring))
+        .cursor_pointer()
+        .child(chip)
+        .on_click(|_, window, cx| {
+            let doc = super::current(cx).and_then(|f| f.read(cx).viewport.read(cx).doc().cloned());
+            if let Some((_, text)) = doc.and_then(|d| missing_now(&d, cx)) {
+                overlay::say_whole(text, vec![to_plugins()], window, cx);
+            }
+        });
+    Some(el)
 }

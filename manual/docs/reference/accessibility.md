@@ -39,11 +39,13 @@ Edit, Preferences… (Ctrl+,), Accessibility holds these.
 
 | Setting | What it does |
 | --- | --- |
-| Contrast | Standard, More or Maximum. More brightens muted text and edges, Maximum draws everything in the full text color |
+| Contrast | Follow system, Standard, More or Maximum. Follow system is the default and uses the high contrast setting of Windows, and the page says what the system asks for now. More brightens muted text and edges, Maximum draws everything in the full text color |
+| Solid panels | Panels and menus are opaque instead of glass. More and Maximum contrast turn it on |
 | Animations | Off makes menus, panels and camera moves jump at once |
 | Hover delay | How long the pointer rests before one face lights up instead of the whole part |
 | Larger click targets | Buttons and handles react over about 32 pixels, with nothing changing size on screen |
 | Single key shortcuts | Turn off when voice control or a screen reader types letters |
+| Reset to defaults | Puts every choice of this page back, after asking |
 
 Interface size, 80 to 200 percent, is under Appearance, also with Ctrl+Plus, Ctrl+Minus and Ctrl+0. Theme there has High Contrast Dark, High Contrast Light and Color-Blind Safe among the others. See [Preferences](preferences.md) for the rest.
 

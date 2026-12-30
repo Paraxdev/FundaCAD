@@ -37,6 +37,6 @@ Click Settings on the plugin's row.
 ## Install one
 
 1. On the Get plugins tab, search the list and press Install.
-2. Under Add a plugin, paste a web address and press Read it, or press Choose a file.
+2. Under Add a plugin, paste a web address and press Read it, or press Choose a file. Dropping `.fplugin` files on the window works too, several at once are asked about one after the other.
 
 Either way FundaCAD first shows what the plugin can and cannot do, and installs it only when you press Install.

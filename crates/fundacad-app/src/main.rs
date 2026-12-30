@@ -87,9 +87,7 @@ fn app() {
     // Safe mode keeps to itself, so its Restart normally and later launches start a normal app of their own.
     let server = server.filter(|_| safe_mode::active().is_none()).map(|s| s.serve(instance::WAITS.ack));
     let (packages, paths) = files::drop::split_packages(files::startup_paths(std::env::args_os().collect()));
-    if let Some(p) = packages.into_iter().next() {
-        plugins::manager::open_at_start(p);
-    }
+    plugins::manager::open_at_start(packages);
 
     // macOS hands Finder's documents to a running app as URLs, not on the command line.
     let (opened_tx, opened_rx) = async_channel::unbounded::<Vec<std::path::PathBuf>>();

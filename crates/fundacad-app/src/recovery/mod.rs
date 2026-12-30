@@ -143,11 +143,13 @@ impl Autosave {
             return;
         };
         let blob_dir = viewport.blob_dir().map(PathBuf::from);
+        let carried = viewport.read_beside().map(|r| r.carried.clone()).unwrap_or_default();
         let (dir, id) = (own.dir().to_path_buf(), own.id().to_owned());
         let envelope = Envelope { source, saved_at: store::now_ms() };
         let stop = self.stop.clone();
-        let task = cx
-            .background_spawn(async move { store::write_slot(&dir, &id, &doc, blob_dir.as_deref(), &envelope, &stop) });
+        let task = cx.background_spawn(async move {
+            store::write_slot(&dir, &id, &doc, blob_dir.as_deref(), &carried, &envelope, &stop)
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |a, cx| a.wrote(changes, result, cx));

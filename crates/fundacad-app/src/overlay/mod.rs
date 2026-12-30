@@ -41,8 +41,8 @@ use gpui::*;
 pub use confirm::Choice;
 pub use menu::{MenuItem, MenuRow};
 pub use menubar::{menubar, menus_in_one};
-pub use notice::notice_slot;
-pub use toast::{NoticeTime, Toast, NOTICE_TIME_KEY};
+pub use notice::{notice_slot, say_whole};
+pub use toast::{NoticeTime, Toast, ToastAction, NOTICE_TIME_KEY};
 
 use crate::commands::MODAL;
 use crate::theme::ActiveTheme as _;
@@ -350,7 +350,7 @@ impl Overlay {
     /// `entry` is the console's, which an error leads to.
     fn push_toast(&mut self, toast: Toast, entry: Option<u64>, cx: &mut Context<Self>) {
         if toast.kind == toast::Kind::Error {
-            self.show_notice(toast.message, toast.action, entry, cx);
+            self.show_notice(toast, entry, cx);
             return;
         }
         let hold = toast.hold();

@@ -292,10 +292,29 @@ impl PrefsWindow {
         .detach();
     }
 
+    fn ask_reset_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let choices = vec![
+            Choice::danger(t("prefs.access.resetAction")).icon("history").hint(t("prefs.access.resetBody")),
+            Choice::plain(t("common.cancel")),
+        ];
+        let answer = overlay::confirm(window, cx, t("prefs.access.resetTitle"), choices);
+        cx.spawn_in(window, async move |_, cx| {
+            if answer.recv().await.ok().flatten() == Some(0) {
+                let _ = cx.update(|_, cx| {
+                    super::reset_access(cx);
+                    overlay::toast(cx, Toast::info(t("prefs.access.resetDone")));
+                });
+            }
+        })
+        .detach();
+    }
+
     fn appearance(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let state = theme::state(cx);
         let choice = state.settings().choice.clone();
-        let active_custom = state.custom().iter().any(|c| c.id == choice);
+        let uploaded = state.custom().iter().find(|c| c.id == choice);
+        let active_custom = uploaded.is_some();
+        let short = uploaded.and_then(|c| theme::shortfall::describe(&theme::shortfall::of(&c.palette)));
         let themes: Vec<(String, String)> = state
             .entries()
             .into_iter()
@@ -324,7 +343,8 @@ impl PrefsWindow {
             .control(theme_select)
             .hint(format!("{} {}", t("prefs.theme.hint"), t("prefs.theme.uploadHint")))
             .child(div().flex().gap(px(S_2)).children(actions))
-            .children(self.theme_error.clone().map(|e| prefs_card::error(t_, e)));
+            .children(self.theme_error.clone().map(|e| prefs_card::error(t_, e)))
+            .children(short.map(|s| prefs_card::warning(t_, s)));
         let units = seg("prefs-unit", Unit::ALL.map(|u| (u, u.id().to_string())), units::current(), |u, _, cx| {
             units::set(u, cx)
         });
@@ -482,7 +502,7 @@ impl PrefsWindow {
         ]
     }
 
-    fn navigation(&self, t_: &Theme) -> Vec<AnyElement> {
+    fn navigation(&self, t_: &Theme, cx: &App) -> Vec<AnyElement> {
         let nav = navigation::current();
         let edit = direct_edit::current();
         let smooths = Smoothing::ALL.map(|m| (m, t(&format!("prefs.smoothing.{}", m.id()))));
@@ -520,7 +540,7 @@ impl PrefsWindow {
             cell(
                 PrefsCard::new("pc-scrolling", t("prefs.scrolling.title"))
                     .control(wheels)
-                    .hint(tr!("prefs.scrolling.hint", seen = "other")),
+                    .hint(tr!("prefs.scrolling.hint", seen = nav.seen(cx))),
             ),
             cell(
                 PrefsCard::new("pc-two-finger", t("prefs.twoFinger.title"))
@@ -533,11 +553,29 @@ impl PrefsWindow {
 
     fn access(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let s = theme::state(cx).settings().clone();
-        let contrasts = [Contrast::Standard, Contrast::More, Contrast::Maximum]
+        let contrasts = [Contrast::System, Contrast::Standard, Contrast::More, Contrast::Maximum]
             .map(|c| (c, t(&format!("prefs.contrast.{}", super::contrast_id(c)))));
         let contrast =
             seg("prefs-contrast", contrasts, s.contrast, |c, _, cx| super::set_theme(cx, |s| s.contrast = c));
-        let (motion, targets) = (s.motion, s.large_targets);
+        let mut contrast_hint = t("prefs.contrast.hint");
+        if s.contrast == Contrast::System {
+            let level = if theme::state(cx).os_contrast() { "more" } else { "standard" };
+            contrast_hint = format!("{contrast_hint} {}", tr!("prefs.contrast.systemNow", level = level));
+        }
+        let (motion, targets, solid) = (s.motion, s.large_targets, s.solid);
+        let solid_card = if theme::state(cx).contrast() == Contrast::Standard {
+            switch_card("solid", t("prefs.solid.title"), t("prefs.solid.hint"), solid, move |cx| {
+                super::set_theme(cx, |s| s.solid = !solid)
+            })
+        } else {
+            PrefsCard::new("pc-solid", t("prefs.solid.title"))
+                .control(Switch::new("solid", true).kind(SwitchKind::Param).disabled(true))
+                .hint(t("prefs.solid.hint"))
+        };
+        let reset = button("prefs-access-reset", t("prefs.access.resetAction"))
+            .icon("history")
+            .disabled(!super::access_chosen())
+            .on_click(cx.listener(|this, _, w, cx| this.ask_reset_access(w, cx)));
         let times = NoticeTime::ALL.map(|n| {
             let key = match n {
                 NoticeTime::Normal => "prefs.notice.normal",
@@ -567,7 +605,8 @@ impl PrefsWindow {
             }
         });
         vec![
-            cell(PrefsCard::new("pc-contrast", t("prefs.contrast.title")).control(contrast)),
+            wide(PrefsCard::new("pc-contrast", t("prefs.contrast.title")).control(contrast).hint(contrast_hint)),
+            cell(solid_card),
             cell(switch_card("motion", t("prefs.animations.title"), None::<String>, motion, move |cx| {
                 super::set_theme(cx, |s| s.motion = !motion)
             })),
@@ -594,6 +633,11 @@ impl PrefsWindow {
             ),
             wide(
                 PrefsCard::new("pc-notice-time", t("prefs.notice.title")).control(notice).hint(t("prefs.notice.hint")),
+            ),
+            wide(
+                PrefsCard::new("pc-access-reset", t("prefs.access.reset"))
+                    .control(reset)
+                    .hint(t("prefs.access.resetBody")),
             ),
         ]
     }
@@ -804,7 +848,7 @@ impl Render for PrefsWindow {
         let cards = match self.page {
             Page::Appearance => self.appearance(t_, cx),
             Page::Viewport => self.viewport(t_, cx),
-            Page::Navigation => self.navigation(t_),
+            Page::Navigation => self.navigation(t_, cx),
             Page::Access => self.access(t_, cx),
             Page::Mcp => self.mcp(t_, cx),
             Page::Plugins => self.plugins(t_, window, cx),

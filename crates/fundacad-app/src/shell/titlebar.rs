@@ -82,6 +82,7 @@ impl Shell {
                     .child(div().min_w_0().truncate().child(doc.name.clone()))
                     .when(doc.dirty, |d| d.child(div().flex_none().text_color(t.accent).child("*"))),
             )
+            .children(crate::files::open_notice::chip(cx))
             .children(assistant_chip(cx))
             .child(crate::overlay::notice_slot(t, cx))
             .children(self.workspace_segments(t, cx))

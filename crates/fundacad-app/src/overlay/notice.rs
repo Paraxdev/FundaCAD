@@ -4,9 +4,10 @@
 use crate::ui::compact;
 use std::time::Duration;
 
-use gpui::SharedString;
+use gpui::{App, SharedString, Window};
 
-use super::toast::ToastAction;
+use super::confirm::Choice;
+use super::toast::{Toast, ToastAction};
 
 pub const HOLD: Duration = Duration::from_millis(9000);
 
@@ -16,6 +17,8 @@ pub struct Notice {
     /// Errors since the notice last went away, this one included.
     pub count: u32,
     pub action: Option<ToastAction>,
+    /// A time of its own, which only ever lengthens [`HOLD`].
+    pub own: Option<Duration>,
     /// The console's entry of it.
     pub entry: Option<u64>,
     /// Changes on every error, so the timer of an earlier one lets it be.
@@ -35,10 +38,11 @@ pub struct Slot {
 }
 
 impl Slot {
-    pub fn show(&mut self, message: SharedString, action: Option<ToastAction>, entry: Option<u64>) -> u64 {
+    pub fn show(&mut self, toast: Toast, entry: Option<u64>) -> u64 {
+        let Toast { message, action, own, .. } = toast;
         self.seq += 1;
         let (count, first) = self.current.as_ref().map_or((1, self.seq), |n| (n.count + 1, n.first));
-        self.current = Some(Notice { message, count, action, entry, seq: self.seq, stays: false, first });
+        self.current = Some(Notice { message, count, action, own, entry, seq: self.seq, stays: false, first });
         self.seq
     }
 
@@ -56,20 +60,15 @@ impl Slot {
 }
 
 impl super::Overlay {
-    pub(super) fn show_notice(
-        &mut self,
-        message: SharedString,
-        action: Option<ToastAction>,
-        entry: Option<u64>,
-        cx: &mut gpui::Context<Self>,
-    ) {
-        let seq = self.notice.show(message, action, entry);
+    pub(super) fn show_notice(&mut self, toast: Toast, entry: Option<u64>, cx: &mut gpui::Context<Self>) {
+        let seq = self.notice.show(toast, entry);
         self.time_notice(seq, cx);
         cx.notify();
     }
 
     fn time_notice(&mut self, seq: u64, cx: &mut gpui::Context<Self>) {
-        let hold = super::toast::NoticeTime::saved().stretch(HOLD);
+        let own = self.notice.current.as_ref().and_then(|n| n.own).unwrap_or_default();
+        let hold = super::toast::NoticeTime::saved().stretch(HOLD.max(own));
         if let Some(n) = &mut self.notice.current {
             n.stays = hold.is_none();
         }
@@ -86,6 +85,21 @@ impl super::Overlay {
     }
 }
 
+/// Asks nothing, shows `message` in full with a button for each of `ways` and one that closes it.
+pub fn say_whole(message: impl Into<SharedString>, ways: Vec<ToastAction>, window: &mut Window, cx: &mut App) {
+    let choices = ways.iter().map(|w| Choice::plain(w.label.clone()).icon(w.icon));
+    let choices = choices.chain([Choice::plain(crate::i18n::t("common.close"))]).collect();
+    let answer = super::confirm(window, cx, message, choices);
+    window
+        .spawn(cx, async move |cx| {
+            let picked = answer.recv().await.ok().flatten();
+            if let Some(way) = picked.and_then(|i| ways.get(i)) {
+                let _ = cx.update(|window, cx| (way.run)(window, cx));
+            }
+        })
+        .detach();
+}
+
 /// `.notice-slot`: the title bar's free middle, `flex: 1; min-width: 0`, the notice centred in it when there is one.
 pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
     use crate::theme::{FLOAT_CHIP_RADIUS, FS_SMALL, R_PILL, S_1, S_2, S_3, W_MEDIUM};
@@ -97,6 +111,14 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
     let Some(n) = overlay.read(cx).notice.current.clone() else { return slot };
     let (hover, click, act) = (overlay.downgrade(), overlay.downgrade(), overlay.downgrade());
     let entry = n.entry;
+    let console = entry.is_some().then(|| ToastAction {
+        label: crate::i18n::t("console.title").into(),
+        icon: "code",
+        run: std::rc::Rc::new(move |_, cx| crate::diag::console::open(entry, cx)),
+    });
+    let ways: Vec<ToastAction> = n.action.clone().into_iter().chain(console).collect();
+    let whole = (n.message.clone(), ways.clone());
+    let ring = focus_outline(t);
     let chip = div()
         .id("error-notice")
         .debug_selector(|| "error-notice".into())
@@ -115,6 +137,8 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
         .font_weight(W_MEDIUM)
         .text_color(t.error)
         .cursor_pointer()
+        .tab_index(0)
+        .focus_visible(|s| s.shadow(ring))
         .on_hover(move |over: &bool, _, cx| {
             let over = *over;
             let _ = hover.update(cx, |o, cx| {
@@ -143,14 +167,10 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
                 o.notice.dismiss();
                 cx.notify();
             });
-            window.defer(cx, move |_, cx| crate::diag::console::open(entry, cx));
+            let (message, ways) = (whole.0.clone(), whole.1.clone());
+            window.defer(cx, move |window, cx| say_whole(message, ways, window, cx));
         });
-    let show = || ToastAction {
-        label: crate::i18n::t("console.show").into(),
-        icon: "code",
-        run: std::rc::Rc::new(move |_, cx| crate::diag::console::open(entry, cx)),
-    };
-    let action = n.action.clone().or_else(|| entry.is_some().then(show)).map(|a| {
+    let action = ways.into_iter().next().map(|a| {
         div()
             .id("error-notice-action")
             .debug_selector(|| "error-notice-action".into())

@@ -41,13 +41,13 @@ fn screens_build_tooltips_through_the_shared_helper() {
     assert_eq!(hits, Vec::<(String, usize)>::new(), "use crate::ui::tooltip::text, it fades the tip in");
 }
 
-#[test]
-fn a_hint_opens_clear_of_the_pointer() {
+/// The box of `hint` over a target the pointer rests on, and the pointer.
+fn hover(hint: &'static str) -> (gpui::Bounds<gpui::Pixels>, gpui::Point<gpui::Pixels>) {
     use gpui::*;
-    struct Hinted;
+    struct Hinted(&'static str);
     impl Render for Hinted {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(div().id("hinted").size(px(100.)).tooltip(super::text("Hide")))
+            div().size_full().child(div().id("hinted").size(px(100.)).tooltip(super::text(self.0)))
         }
     }
     let mut app = TestAppContext::single();
@@ -55,12 +55,24 @@ fn a_hint_opens_clear_of_the_pointer() {
         gpui_kit::init(cx);
         crate::theme::init(crate::theme::Settings::default(), vec![], cx);
     });
-    let (_, cx) = app.add_window_view(|_, _| Hinted);
+    let (_, cx) = app.add_window_view(|_, _| Hinted(hint));
     let at = point(px(40.), px(40.));
     cx.simulate_mouse_move(at, None, Modifiers::default());
     cx.executor().advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    let tip = cx.debug_bounds("tooltip-box").expect("the hint is drawn");
-    assert!(tip.left() >= at.x + px(12.) && tip.top() >= at.y + px(12.), "{tip:?}");
+    (cx.debug_bounds("tooltip-box").expect("the hint is drawn"), at)
+}
+
+#[test]
+fn a_hint_opens_clear_of_the_pointer() {
+    let (tip, at) = hover("Hide");
+    assert!(tip.left() >= at.x + gpui::px(12.) && tip.top() >= at.y + gpui::px(12.), "{tip:?}");
+}
+
+#[test]
+fn a_long_hint_wraps() {
+    let (short, _) = hover("Hide");
+    let (long, _) = hover("Inside is the enclosed side, or the side a line bends toward. Two sides puts Thickness inside and Thickness 2 outside");
+    assert!(long.size.width <= gpui::px(super::MAX_W) && long.size.height > short.size.height * 1.5, "{long:?}");
 }

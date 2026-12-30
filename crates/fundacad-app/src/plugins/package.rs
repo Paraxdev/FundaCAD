@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 #[path = "package_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 use std::collections::BTreeMap;
 use std::io::Read;

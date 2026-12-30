@@ -1,6 +1,7 @@
 //! Preferences, Plugins, FundaCAD 1's PluginsSection on the kit: each plugin with its switch, Remove and what it uses,
 //! then Add a plugin, where an opened or dropped `.fplugin` waits for consent. The `plugins` command opens the page.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -19,16 +20,22 @@ use crate::ui::button::Size;
 use crate::ui::compact::{self, TARGET};
 use crate::ui::{text, Button, Checkbox, Control as _, Variant};
 
-/// A `.fplugin` the app was started with, opened once the window is up.
-static AT_START: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// The `.fplugin` files the app was started with, opened once the window is up.
+static AT_START: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-pub fn open_at_start(path: PathBuf) {
-    *AT_START.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(path);
+pub fn open_at_start(paths: Vec<PathBuf>) {
+    *AT_START.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = paths;
 }
+
+#[cfg(test)]
+#[path = "manager_tests.rs"]
+mod tests;
 
 #[derive(Default)]
 struct Page {
     candidate: Option<Candidate>,
+    /// Packages to be read and asked about after `candidate`.
+    waiting: VecDeque<PathBuf>,
     /// A package is being read off the UI thread.
     checking: bool,
     /// The id whose list of what it uses is open.
@@ -52,23 +59,39 @@ pub fn install(window: &mut Window, cx: &mut App) {
         super::browse::show(panel == "plugins-browse", cx);
         window.defer(cx, |w, cx| crate::prefs::open_at(crate::prefs::Page::Plugins, w, cx));
     }
-    let start = AT_START.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-    if let Some(path) = start {
-        window.defer(cx, move |w, cx| open_package(&path, w, cx));
+    let start = std::mem::take(&mut *AT_START.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    if !start.is_empty() {
+        window.defer(cx, move |w, cx| open_packages(start, w, cx));
     }
 }
 
-/// Reads a package off the UI thread and shows its consent on Preferences, Plugins. Nothing is installed or run.
 pub fn open_package(path: &Path, window: &mut Window, cx: &mut App) {
+    open_packages(vec![path.to_owned()], window, cx);
+}
+
+/// Shows the consent of each package on Preferences, Plugins, one after the other. Nothing is installed or run.
+pub fn open_packages(paths: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
+    let page = cx.default_global::<Page>();
+    for path in paths {
+        if !page.waiting.contains(&path) {
+            page.waiting.push_back(path);
+        }
+    }
+    crate::prefs::open_at(crate::prefs::Page::Plugins, window, cx);
+    read_next(cx);
+}
+
+/// Reads the next package off the UI thread once the one before is answered.
+fn read_next(cx: &mut App) {
+    cx.refresh_windows();
     let Some(root) = super::user_root() else { return };
     let page = cx.default_global::<Page>();
-    if page.checking {
+    if page.checking || page.candidate.is_some() {
         return;
     }
+    let Some(path) = page.waiting.pop_front() else { return };
     page.checking = true;
-    crate::prefs::open_at(crate::prefs::Page::Plugins, window, cx);
-    cx.refresh_windows();
-    let path = path.to_owned();
+    let name = crate::files::drop::file_name(&path);
     let natives = super::native_ids();
     cx.spawn(async move |cx| {
         let read = cx
@@ -82,14 +105,13 @@ pub fn open_package(path: &Path, window: &mut Window, cx: &mut App) {
             let page = cx.default_global::<Page>();
             page.checking = false;
             match read {
-                Ok(c) => {
-                    if let Some(old) = page.candidate.replace(c) {
-                        package::discard(&old);
-                    }
+                Ok(c) => page.candidate = Some(c),
+                Err(e) => {
+                    let detail = format!("{name}: {e}");
+                    overlay::toast(cx, Toast::error(tr!("plugins.toast.readFailed", detail = detail)));
                 }
-                Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.readFailed", detail = e))),
             }
-            cx.refresh_windows();
+            read_next(cx);
         });
     })
     .detach();
@@ -118,14 +140,14 @@ fn accept(cx: &mut App) {
         }
         Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.installFailed", name = name, detail = e))),
     }
-    cx.refresh_windows();
+    read_next(cx);
 }
 
 fn cancel(cx: &mut App) {
     if let Some(c) = cx.default_global::<Page>().candidate.take() {
         package::discard(&c);
     }
-    cx.refresh_windows();
+    read_next(cx);
 }
 
 pub(super) fn remove(dir: PathBuf, id: String, name: String, window: &mut Window, cx: &mut App) {
@@ -412,6 +434,9 @@ pub fn add(t_: &Theme, cx: &mut App) -> AnyElement {
         .on_click(|_, w, cx| choose_file(w, cx));
     let page = cx.default_global::<Page>();
     let checking = page.checking;
+    let waiting: Vec<PathBuf> = page.waiting.iter().cloned().collect();
+    let more =
+        (!waiting.is_empty()).then(|| tr!("plugins.candidate.more", names = crate::files::drop::names(&waiting)));
     let Some(c) = page.candidate.clone() else {
         return div()
             .flex()
@@ -475,6 +500,7 @@ pub fn add(t_: &Theme, cx: &mut App) -> AnyElement {
         .child(text(t_, FS_SMALL).text_color(if warn { t_.warn } else { t_.text_dim }).child(trust))
         .child(uses(t_, m, tr!("plugins.willCan", name = name), false))
         .child(caption(t_, file))
+        .children(more.map(|m| caption(t_, m).debug_selector(|| "plugins-more".into())))
         .child(buttons);
     div().flex().flex_col().gap(px(S_3)).child(div().flex().child(pick)).child(block).into_any_element()
 }

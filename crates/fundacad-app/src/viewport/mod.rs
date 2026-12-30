@@ -831,6 +831,11 @@ impl Viewport {
         self.session.as_ref().map(|s| s.blob_dir.as_path())
     }
 
+    /// What reading the open document's file found beside it, None for one started in the app.
+    pub fn read_beside(&self) -> Option<&engine::Read> {
+        self.session.as_ref().map(|s| &s.read)
+    }
+
     pub fn changes(&self) -> u64 {
         self.win.changes
     }
@@ -900,6 +905,26 @@ impl Viewport {
         cx: &mut Context<Self>,
     ) -> Result<Option<u64>, String> {
         self.edit_step(None, None, f, cx)
+    }
+
+    /// Rewrites the document into another form of itself, which is no edit of the user: no undo step, no change and
+    /// no rebuild of its own. False when a tool or a sketch is open, which may put the document back.
+    pub fn rewrite_unseen(&mut self, f: impl Fn(&mut Doc) + Send + Sync + 'static) -> bool {
+        if self.busy() || self.freeform.is_some() {
+            return false;
+        }
+        let Some(session) = self.session.as_mut() else { return false };
+        let put = move |d: &mut Doc| {
+            f(d);
+            Ok(())
+        };
+        match session.edit_as(put, true) {
+            Ok(_) => true,
+            Err(e) => {
+                log::warn!("the document was not rewritten: {e}");
+                false
+            }
+        }
     }
 
     /// `edit` as an undo step that folds into the last one of the same `key`, worded `label` when a diff would not.
@@ -2095,7 +2120,8 @@ impl Viewport {
         let nav = crate::prefs::navigation::current();
         // Two fingers on the screen pan and three orbit, whatever the wheel and the touchpad are set to.
         let fingers = event.source == ScrollSource::Touch;
-        let touchpad = fingers || nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control);
+        let precise = matches!(event.delta, ScrollDelta::Pixels(_));
+        let touchpad = fingers || nav.read_scroll(precise, event.modifiers.control, cx);
         let line = if touchpad { px(20.) } else { px(motion::WHEEL_LINE_PX) };
         let delta = event.delta.pixel_delta(line);
         if touchpad {
