@@ -16,6 +16,7 @@ use crate::viewport::mirror::{MirrorView, BASE_PLANES};
 impl Shell {
     pub(super) fn mirror_panel(&self, t: &Theme, m: MirrorView, cx: &mut Context<Self>) -> AnyElement {
         let folded = super::tool_float::folded();
+        let refused = self.viewport.read(cx).tool_refusal().map(|why| super::inspector::note_line(t, why, false));
         let count = tr!("mirror.count", n = m.objects.len(), what = "body");
         let head = div()
             .flex()
@@ -100,6 +101,7 @@ impl Shell {
             .occlude()
             .child(self.tool_header(t, head))
             .when(!folded, |d| d.child(rows))
+            .children(refused)
             .when(!compact::on(), |d| d.child(actions))
             .when(!folded && keyed, |d| d.child(hint));
         pop_in("mirror3d-card-in", card).into_any_element()

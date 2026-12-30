@@ -86,10 +86,20 @@ impl Shell {
         let source = &*self.timeline.doc;
         let picked = self.selection_seeds(cx);
         let seeds = picked.all();
-        let related = if fc { self.related_rows(&seeds) } else { None };
+        // A running move of sketches alone leaves no step.
+        let passing = self
+            .tool_feature(cx)
+            .filter(|id| crate::tools::feature(source, id).is_some_and(crate::tools::sketch_move::alone));
+        let mut related = if fc { self.related_rows(&seeds) } else { None };
+        if let Some(r) = &mut related {
+            r.retain(|id| Some(id) != passing.as_ref());
+        }
         let mut layout = self.timeline.layout(&seeds, related.as_deref());
         if !fc {
             layout.shown.extend(ids.iter().cloned());
+        }
+        if let Some(id) = &passing {
+            layout.shown.remove(id);
         }
         let near: HashSet<&str> = picked.near.iter().map(String::as_str).collect();
         let own: HashSet<&str> = picked.own.iter().map(String::as_str).collect();
@@ -155,7 +165,7 @@ impl Shell {
             };
             list = list.child(self.step(t, row, cx));
             drawn += 1;
-            if let Some(field) = self.timeline.field.as_ref().filter(|x| x.id == *id && x.kind == FieldKind::Note) {
+            if let Some(field) = self.timeline.field.as_ref().filter(|x| x.id == *id && x.kind != FieldKind::Rename) {
                 list = list.child(row_field(t, &field.input, cx).ml(px(S_3 + 18.)).mb(px(S_1)));
                 drawn += 1;
             }
@@ -277,7 +287,7 @@ impl Shell {
         let hover = t.raised;
         // `color-mix(in srgb, var(--accent) 16%, transparent)` in _glass.scss, no token carries it.
         let selected = t.accent.fade(0.16);
-        let suppressed = marks.suppressed || f.suppressed;
+        let suppressed = marks.suppressed || marks.off || f.suppressed;
         let fade = step_opacity(i >= self.doc.marker, suppressed);
         let bar = if picked { Some(t.accent_hot) } else { lit.then_some(t.accent) };
         let fc = self.source.is_some();

@@ -83,7 +83,7 @@ pub fn of_run(v: &Viewport, cx: &App) -> Option<ToolChrome> {
     // One command starts both treatments in FundaCAD 1, its key stays F across a Tab to chamfer.
     let kind = if kind == "chamfer" { "fillet" } else { kind };
     let missing = v.doc().and_then(|d| run.missing(d)).is_some();
-    let own = f.filter(|f| super::value_popup::popup_type(f).is_some()).and_then(|f| match run.arm.as_ref() {
+    let edited = f.filter(|f| super::value_popup::popup_type(f).is_some()).and_then(|f| match run.arm.as_ref() {
         Some(arm) if missing => super::value_popup::tools::pick_prompt(f, arm),
         _ if v.gizmo_prompt().is_some() => None,
         _ => match v.radial_size() {
@@ -91,6 +91,7 @@ pub fn of_run(v: &Viewport, cx: &App) -> Option<ToolChrome> {
             None => super::value_popup::tools::carry_prompt(f, run.pinned, v.carries_on()),
         },
     });
+    let own = crate::viewport::repick::prompt(run).or(edited);
     let prompt = match (own, run.arm.as_ref(), v.gizmo_prompt()) {
         (Some(line), _, _) => Prompt::parse(&line),
         (None, Some(arm), _) => {

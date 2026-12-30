@@ -98,9 +98,12 @@ fn the_sweep_path_row_lists_the_other_sketches_above() {
         json!({"features": [sketch("f1"), sketch("f2"), sketch("f3"), {"id": "f4", "type": "sweep", "profile": "f2", "path": "f9"}]}),
     );
     let (options, current) = path_choice(all(&gone)[3], &all(&gone));
-    assert_eq!((values(&options), current.as_str()), (vec![("f1", "f1"), ("f3", "f3"), ("f9", "f9 (missing)")], "f9"));
+    assert_eq!(
+        (values(&options), current.as_str()),
+        (vec![("f1", "Sketch1"), ("f3", "Sketch3"), ("f9", "f9 (missing)")], "f9")
+    );
     let edges =
         doc(json!({"features": [sketch("f1"), {"id": "f2", "type": "patternPath", "edges": {"kind": "edge"}}]}));
     let (options, current) = path_choice(all(&edges)[1], &all(&edges));
-    assert_eq!((values(&options), current.as_str()), (vec![("", "Edges"), ("f1", "f1")], ""));
+    assert_eq!((values(&options), current.as_str()), (vec![("", "Edges"), ("f1", "Sketch1")], ""));
 }

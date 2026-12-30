@@ -5,6 +5,7 @@ use glam::DVec3;
 use opencascade::heal::FixOptions;
 use opencascade::modify::{OffsetJoin, OffsetOptions};
 use opencascade::primitives::{Shape, ShapeType, SurfaceType};
+use serde_json::json;
 
 use super::boolean::combine;
 use crate::builder::{py_g, Ctx, FResult, Fail};
@@ -137,6 +138,21 @@ fn shell_shape(shape: &Shape, thickness: f64, openings: &[Shape]) -> FResult<Sha
     })
 }
 
+/// The kernel answers a wall with no room for a hollow with the body as it was.
+fn note_solid(ctx: &mut Ctx, id: &str, was: &Shape, now: &Shape) {
+    if now.volume() < was.volume() * (1.0 - 1e-9) {
+        return;
+    }
+    ctx.diagnostics.push(json!({
+        "feature_id": id,
+        "kind": "shell",
+        "resolved": 0,
+        "confidence": 0.0,
+        "lossy": false,
+        "reason": "the wall is thicker than the body, nothing was hollowed",
+    }));
+}
+
 pub fn shell(ctx: &mut Ctx, f: &Shell) -> FResult {
     let t = ctx.val(&f.thickness)?;
     if t == 0.0 {
@@ -144,7 +160,9 @@ pub fn shell(ctx: &mut Ctx, f: &Shell) -> FResult {
     }
     let Some(sels) = f.faces.as_ref().filter(|s| !s.as_slice().is_empty()) else {
         let act = ctx.require_active("Shell")?;
-        let hollow = shell_shape(ctx.bodies[act].shape(), t, &[])?;
+        let part = ctx.bodies[act].shape().clone();
+        let hollow = shell_shape(&part, t, &[])?;
+        note_solid(ctx, &f.id, &part, &hollow);
         ctx.set_shape(act, hollow);
         return Ok(());
     };
@@ -152,7 +170,9 @@ pub fn shell(ctx: &mut Ctx, f: &Shell) -> FResult {
     for (body, group) in group_by_body(ctx, sels, "Shell")? {
         let part = ctx.bodies[body].shape().clone();
         let openings = resolve(ctx, &f.id, &part, &group)?;
-        staged.push((body, shell_shape(&part, t, &openings)?));
+        let hollow = shell_shape(&part, t, &openings)?;
+        note_solid(ctx, &f.id, &part, &hollow);
+        staged.push((body, hollow));
     }
     for (body, shape) in staged {
         ctx.set_shape(body, shape);

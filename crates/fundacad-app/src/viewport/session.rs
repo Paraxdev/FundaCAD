@@ -1,5 +1,7 @@
 //! The viewport's side of a running tool, tools::run's edits applied to the open document and its targets lit.
 
+use std::sync::Arc;
+
 use gpui::*;
 
 use super::resolve::resolve;
@@ -212,7 +214,14 @@ impl Viewport {
         self.win.changes += 1;
         self.undo.close();
         self.before_model = tools::feature(&before, &feature).is_none().then(|| self.built.clone());
-        self.tool = Some(ToolRun::new(before, title, label, feature, need));
+        let broken = self.step_refusal(&feature).is_some();
+        let mut run = ToolRun::new(before, title, label, feature, need);
+        run.broken = broken;
+        run.moved = tools::feature(&opened, &run.feature).filter(|f| tools::sketch_move::carries(f)).and_then(|f| {
+            let bodies = (!tools::sketch_move::alone(f)).then(|| tools::sources_extent(f, &self.shown_bodies()));
+            tools::sketch_move::Moved::of(&run.before, f, bodies.flatten()).map(Arc::new)
+        });
+        self.tool = Some(run);
         self.win.runs += 1;
         self.end_pick_run();
         self.end_plane_pick();
@@ -332,6 +341,9 @@ impl Viewport {
             self.before_model = Some(self.built.clone());
         }
         super::mirror::preview(tool, &mut doc);
+        if let Some(m) = &tool.moved {
+            m.apply(&mut doc);
+        }
         if doc != session.doc {
             match session.edit(move |d| {
                 d.clone_from(&doc);
@@ -397,6 +409,9 @@ impl Viewport {
     /// the edge's tangent chain along.
     pub(super) fn pick_target(&mut self, pick: Pick, single: bool, cx: &mut Context<Self>) {
         self.drop_held(cx);
+        if let Some(lost) = self.tool.as_ref().and_then(super::repick::waits).cloned() {
+            return self.repick_with(&lost, &pick, cx);
+        }
         if let Some(arm) = self.arm().filter(tools::places) {
             return self.place_target(arm, pick, cx);
         }
@@ -527,23 +542,38 @@ impl Viewport {
             self.depth_let_go(cx);
             return;
         }
+        if ok && self.holds_refused(cx) {
+            return;
+        }
         self.hook_finishing(cx);
         self.move_preview_release(ok, cx);
         self.reach = None;
         let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
         let (ambient, added, still, companion) = self.unmoved_facts();
         let ok = finish_ok(ok, ambient, added, still, companion) && self.drive_unedited().is_none();
+        let mut unproved = None;
+        let mut detached = false;
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),
-            Some(Ok(Some((before, label)))) => self.undo.record(before, None, Some(label)),
+            Some(Ok(Some((before, label)))) => {
+                unproved = self.unproved_key();
+                detached = self.running().and_then(|t| t.moved.as_ref()).is_some_and(|m| !m.detached.is_empty());
+                self.undo.record(before, unproved.clone(), Some(label));
+            }
             Some(Ok(None)) => {}
         }
-        let lent = self.tool.take().filter(|_| !ok).map(|t| t.lent).unwrap_or_default();
+        let run = self.tool.take();
+        let lent = run.as_ref().filter(|_| !ok).map(|t| t.lent.clone()).unwrap_or_default();
+        let revision = self.session.as_ref().map_or(0, |s| s.sent);
+        self.unproved = run.zip(unproved).map(|(run, key)| super::refusal::Unproved { run, revision, key });
         self.before_model = None;
         self.drive = None;
         if let Some(s) = self.session.as_mut() {
             s.signed = None;
+        }
+        if detached {
+            self.say(i18n::t("tool.sketchMove.detached"), cx);
         }
         self.blend_handle_reset();
         self.move_forget_entered();

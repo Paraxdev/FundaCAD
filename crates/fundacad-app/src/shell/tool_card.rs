@@ -317,14 +317,26 @@ fn begin_with(
         let round = sel.of(PickKind::Face).first().and_then(|p| v.round_face(p));
         tools::thread::seat_or_drop(&mut start.feature, round.as_ref());
     }
-    let mut shown = doc.clone();
-    let _ = tools::insert(&mut shown, start.feature.clone());
-    let label = tr!("step.label.add", step = crate::timeline::labels::name_of(&shown, &id));
+    let sketches = tools::sketch_move::ids(&start.feature);
+    if tool.id == "move" && v.body_count() == 0 && sketches.is_empty() {
+        return toast(cx, i18n::t("tool.move.needBodyOrSketch"));
+    }
+    let alone = tools::sketch_move::alone(&start.feature);
+    let label = match sketches.as_slice() {
+        [one] if alone => tr!("step.label.move", step = crate::timeline::labels::name_of(doc, one)),
+        many if alone => tr!("step.label.moveMany", n = many.len()),
+        _ => {
+            let mut shown = doc.clone();
+            let _ = tools::insert(&mut shown, start.feature.clone());
+            tr!("step.label.add", step = crate::timeline::labels::name_of(&shown, &id))
+        }
+    };
     let feature = start.feature.clone();
     let pushes = feature["type"] == "press-pull";
     let offered = tools::offer(tool.id, &sel);
     let begun = viewport.update(cx, |v, cx| {
         let need = start.need.clone();
+        let step = id.clone();
         v.begin_tool(
             i18n::t(tools::treatment::title(tool.id).unwrap_or(tool.label)),
             label,
@@ -332,7 +344,12 @@ fn begin_with(
             need,
             move |d| {
                 before.iter().try_for_each(|b| tools::insert(d, b.clone()))?;
-                tools::insert(d, feature.clone())
+                tools::insert(d, feature.clone())?;
+                // The engine would move the active body for a move that names none.
+                match alone {
+                    true => crate::timeline::ops::set_suppressed(d, std::slice::from_ref(&step), true),
+                    false => Ok(()),
+                }
             },
             cx,
         )?;

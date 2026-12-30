@@ -9,6 +9,7 @@ use gpui_kit::component::input::Input;
 use serde_json::Value;
 
 use super::history::format_value;
+use super::text_fonts;
 use super::Shell;
 use crate::document::Param;
 use crate::files::dialog::file_dialog;
@@ -17,8 +18,8 @@ use crate::inspector::{self as model, ChoiceRow, Kind, NumRow, Row, Rule};
 use crate::motion::{self, mix, Transition};
 use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3};
 use crate::ui::field::Check;
-use crate::ui::tokens::BORDER;
-use crate::ui::{compact, icon, text};
+use crate::ui::tokens::{BORDER, PARAM_VALUE_W};
+use crate::ui::{self, compact, icon, text, Select};
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -67,6 +68,22 @@ fn shown(n: &NumRow) -> String {
     n.value.map(|v| crate::i18n::show_stored(&format_value(v), crate::i18n::decimal_mark())).unwrap_or_default()
 }
 
+/// What is wrong with a step, tinted and with its sign.
+pub(super) fn note_line(t: &Theme, words: String, warning: bool) -> Div {
+    let c = if warning { t.warn } else { t.error };
+    div()
+        .flex()
+        .items_start()
+        .gap(px(S_2))
+        .px(px(S_2))
+        .py(px(S_1 + S_0))
+        .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
+        .bg(c.fade(0.12))
+        .child(icon(if warning { "warning" } else { "error" }, 14., c).flex_none().mt(px(1.)))
+        .child(text(t, FS_SMALL).flex_1().min_w_0().text_color(t.text).child(words))
+}
+
 impl Shell {
     /// The open step's feature id and rows.
     fn open_rows(&self, cx: &App) -> Option<(String, Vec<Row>)> {
@@ -75,10 +92,12 @@ impl Shell {
             return Some((id, rows));
         }
         let f = &self.doc.features[self.open_step()?];
-        let rows = match &self.source {
-            Some(doc) => model::rows(doc, &f.id, self.viewport.read(cx).feature_issues()),
+        let v = self.viewport.read(cx);
+        let mut rows = match &self.source {
+            Some(doc) => model::rows(doc, &f.id, v.feature_issues()),
             None => f.params.iter().map(param_row).collect(),
         };
+        super::text_fonts::rows(&mut rows, v.fonts());
         Some((f.id.clone(), rows))
     }
 
@@ -116,9 +135,10 @@ impl Shell {
         {
             // FUNDA_OPEN_STEP=<index> opens a History step for a screenshot, once the document is read.
             static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-            if self.source.is_some() && !OPENED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            if self.source.is_some() && !OPENED.load(std::sync::atomic::Ordering::Relaxed) {
                 if let Some(i) = std::env::var("FUNDA_OPEN_STEP").ok().and_then(|s| s.parse::<usize>().ok()) {
                     if let Some(id) = self.row_ids().get(i).cloned() {
+                        OPENED.store(true, std::sync::atomic::Ordering::Relaxed);
                         self.timeline.rows = crate::timeline::rows::Rows { keys: vec![id.clone()], anchor: Some(id) };
                     }
                 }
@@ -128,6 +148,9 @@ impl Shell {
             self.field(&key, &value, window, cx);
         }
         let rows = self.open_rows(cx).map(|(_, rows)| rows).unwrap_or_default();
+        if rows.iter().any(|r| matches!(r, Row::Choice(c) if c.field == text_fonts::FONT)) {
+            self.viewport.update(cx, |v, cx| v.text_fonts(cx));
+        }
         let mark = crate::i18n::decimal_mark();
         let remark = self.inspector.mark.replace(mark).is_some_and(|m| m != mark);
         if remark {
@@ -414,21 +437,7 @@ impl Shell {
     pub(super) fn row(&self, t: &Theme, id: &str, row: &Row, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         match row {
             Row::Readout(words) => text(t, FS_SMALL).text_color(t.text_mute).child(words.clone()).into_any_element(),
-            Row::Note { text: words, warning } => {
-                let c = if *warning { t.warn } else { t.error };
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(S_2))
-                    .px(px(S_2))
-                    .py(px(S_1 + S_0))
-                    .rounded(px(FLOAT_CHIP_RADIUS))
-                    .squircle()
-                    .bg(c.fade(0.12))
-                    .child(icon(if *warning { "warning" } else { "error" }, 14., c).flex_none().mt(px(1.)))
-                    .child(text(t, FS_SMALL).flex_1().min_w_0().text_color(t.text).child(words.clone()))
-                    .into_any_element()
-            }
+            Row::Note { text: words, warning } => note_line(t, words.clone(), *warning).into_any_element(),
             Row::Repeats { names } => line(t, &i18n::t("field.features"), value(t, names, false)).into_any_element(),
             Row::Target { label, text: words, empty } => {
                 self.target_row(t, id, label, line(t, &i18n::t(label), value(t, words, *empty)), cx)
@@ -542,6 +551,16 @@ impl Shell {
 
     fn choice(&self, t: &Theme, id: &str, c: &ChoiceRow, cx: &mut Context<Self>) -> Div {
         let key = format!("{id}:{}", c.field);
+        if c.field == text_fonts::FONT {
+            let options = c.options.iter().map(|o| ui::Choice::new(o.value.clone(), o.label.clone())).collect();
+            let (shell, id, field) = (cx.entity().downgrade(), id.to_string(), c.field);
+            let select = Select::new(ElementId::Name(format!("choice:{key}").into()), options, c.current.clone())
+                .on_change(move |to, _, cx| {
+                    let (id, to) = (id.clone(), Value::String(to.to_string()));
+                    let _ = shell.update(cx, |s, cx| s.apply_option(id, field, to, cx));
+                });
+            return line(t, &i18n::t(c.label), div().w(px(PARAM_VALUE_W)).flex_none().child(select));
+        }
         let open = self.inspector.open_choice.as_deref() == Some(key.as_str());
         let current = c.options.iter().find(|o| o.value == c.current).map_or(c.current.as_str(), |o| o.label.as_str());
         let flip = key.clone();

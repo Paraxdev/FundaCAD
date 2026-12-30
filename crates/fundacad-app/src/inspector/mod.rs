@@ -13,7 +13,7 @@ mod targets;
 
 use serde_json::{json, Map, Value};
 
-pub use binding::{check_bound_angles, parse_edit, store_formula, Formula};
+pub use binding::{check_bound_angles, condition, parse_condition, parse_edit, set_condition, store_formula, Formula};
 pub use fields::{num_fields, value_problem, Kind, Rule};
 pub use hole::diameter as hole_diameter;
 pub use options::{Choice, ChoiceField, Opt, ToggleField};
@@ -186,6 +186,7 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
             ("split", "plane") => options::modify::split_plane_choice(f, &all),
             ("revolve", "axis") => build_rows::revolve_axis_choice(doc, f, &all),
             ("sweep" | "patternPath", "path") => build_rows::path_choice(f, &all),
+            ("textOnFace", "font") => options::font_choice(f),
             _ => options::datum_choice_row(ty, f, c.field, &all).unwrap_or_else(|| {
                 (
                     c.options.iter().map(|&(v, l)| Choice { value: v.into(), label: crate::i18n::t(l) }).collect(),
@@ -302,6 +303,9 @@ pub fn option_patch(doc: &Map<String, Value>, id: &str, field: &str, value: &Val
     }
     if ty == "revolve" && field == "axis" {
         patch = build_rows::revolve_axis_patch(doc, f, &features(doc), s)?;
+    }
+    if ty == "textOnFace" && field == "font" && s.is_empty() {
+        patch = vec![(field.to_string(), None)];
     }
     if matches!(ty, "sweep" | "patternPath") && field == "path" && s.is_empty() {
         return None;

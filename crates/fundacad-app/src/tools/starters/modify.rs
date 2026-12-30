@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::{plane_def, round, selectors, spot};
 use crate::selection::{Pick, PickKind, Selection};
-use crate::tools::{bodies, Doc, Start, Target};
+use crate::tools::{bodies, sketch_move, Doc, Start, Target};
 
 const FACES: Target = Target { field: "faces", kind: PickKind::Face, many: true };
 const WORLD: [&str; 3] = ["XY", "XZ", "YZ"];
@@ -153,8 +153,21 @@ pub fn mirror(_: &Doc, s: &Selection) -> Result<Start, String> {
     start(with_bodies(json!({"type": "mirror", "plane": plane}), ids), vec![place::MIRROR_BODIES])
 }
 
-pub fn move_bodies(_: &Doc, s: &Selection) -> Result<Start, String> {
-    start(with_bodies(json!({"type": "move"}), bodies(s)), Vec::new())
+/// The selected sketches move whole, with what is built on them.
+pub fn move_bodies(doc: &Doc, s: &Selection) -> Result<Start, String> {
+    let mut sketches: Vec<String> = Vec::new();
+    for p in &s.picks {
+        if let Pick::Sketch { feature: id } | Pick::Area { sketch: id, .. } = p {
+            if !sketches.contains(id) {
+                sketches.push(id.clone());
+            }
+        }
+    }
+    let mut f = with_bodies(json!({"type": "move"}), sketch_move::not_built_on(doc, &sketches, bodies(s)));
+    if !sketches.is_empty() {
+        f[sketch_move::SKETCHES] = json!(sketches);
+    }
+    start(f, Vec::new())
 }
 
 /// The selected bodies, or the only one there is (`fit`), else a click picks them.

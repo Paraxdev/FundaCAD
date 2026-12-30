@@ -613,7 +613,7 @@ pub fn tessellate(glyphs: &[Glyph]) -> Value {
 }
 
 pub fn list_fonts() -> Value {
-    json!({ "families": fonts::library().families() })
+    json!({ "families": fonts::library().families(), "styles": fonts::library().styles() })
 }
 
 fn as_map(v: Value) -> serde_json::Map<String, Value> {

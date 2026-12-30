@@ -11,6 +11,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::Shell;
 use crate::i18n::{t, tr};
+use crate::inspector::{condition, parse_condition, set_condition};
 use crate::selection::Pick;
 use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels, ops};
@@ -132,6 +133,7 @@ pub(super) struct Menu {
 pub(super) enum FieldKind {
     Rename,
     Note,
+    Condition,
 }
 
 pub(super) struct RowField {
@@ -143,10 +145,13 @@ pub(super) struct RowField {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Act {
+    Repick,
     Edit,
     Rename,
     ResetName,
     Suppress(bool),
+    Condition,
+    RemoveCondition,
     RollBefore,
     RollHere,
     Note,
@@ -175,8 +180,9 @@ fn off(label: &str) -> Entry {
 }
 
 /// The right click menu over `targets`, as openMenu and openMultiMenu in TimelineBar.vue. `edits` says
-/// whether a plugin's step type can be edited. Repick is still to come.
-pub(super) fn menu(doc: &Doc, targets: &[String], edits: impl Fn(&str) -> bool) -> Vec<Entry> {
+/// whether a plugin's step type can be edited, `lost` that the last build could not place a face of the step, or an
+/// edge when true.
+pub(super) fn menu(doc: &Doc, targets: &[String], edits: impl Fn(&str) -> bool, lost: Option<bool>) -> Vec<Entry> {
     let suppressed = |id: &String| {
         doc.get("suppressed").and_then(|s| s.as_array()).is_some_and(|s| s.iter().any(|v| v.as_str() == Some(id)))
     };
@@ -188,6 +194,9 @@ pub(super) fn menu(doc: &Doc, targets: &[String], edits: impl Fn(&str) -> bool) 
             let named = step.and_then(labels::own_name);
             let note = ops::note(doc, id);
             let mut out = Vec::new();
+            if let Some(edge) = lost {
+                out.push(item(Act::Repick, t(if edge { "history.menu.repickEdge" } else { "history.menu.repick" })));
+            }
             let editable = |f: &crate::timeline::Feature| {
                 crate::document::built_in(f).is_some() || f.get("type").and_then(|t| t.as_str()).is_some_and(&edits)
             };
@@ -205,6 +214,13 @@ pub(super) fn menu(doc: &Doc, targets: &[String], edits: impl Fn(&str) -> bool) 
             }
             let on = suppressed(id);
             out.push(item(Act::Suppress(!on), t(if on { "history.menu.unsuppress" } else { "history.menu.suppress" })));
+            // A sketch builds nothing to switch off, so it is not offered one.
+            if step.is_some_and(|f| f.contains_key(ops::CONDITION)) {
+                out.push(item(Act::Condition, t("history.menu.editCondition")));
+                out.push(item(Act::RemoveCondition, t("history.menu.removeCondition")));
+            } else if step.is_some_and(|f| f.get("type").and_then(|t| t.as_str()) != Some("sketch")) {
+                out.push(item(Act::Condition, t("history.menu.addCondition")));
+            }
             out.push(item(Act::RollBefore, t("history.menu.rollBefore")));
             out.push(item(Act::RollHere, t("history.menu.rollHere")));
             out.push(item(Act::Note, t(if note.is_some() { "history.menu.editNote" } else { "history.menu.addNote" })));
@@ -400,6 +416,7 @@ pub(super) fn field_text(doc: &Doc, kind: FieldKind, id: &str) -> String {
             .find(|f| steps::id_of(f) == id)
             .map_or_else(|| id.to_owned(), labels::row_name),
         FieldKind::Note => ops::note(doc, id).unwrap_or_default(),
+        FieldKind::Condition => condition(doc, id).unwrap_or_default(),
     }
 }
 
@@ -732,12 +749,23 @@ impl Shell {
         let Some(first) = targets.first().cloned() else { return };
         let at = steps::ids(&doc).iter().position(|id| *id == first).unwrap_or(0);
         match act {
+            Act::Repick => {
+                if self.end_edit_for(&targets, cx) {
+                    window.focus(&self.focus, cx);
+                    self.viewport.update(cx, |v, cx| v.repick(&first, cx));
+                }
+            }
+            Act::RemoveCondition => {
+                let id = first.clone();
+                self.timeline_edit_touching(&targets, None, move |d| set_condition(d, &id, None), cx);
+            }
             Act::Edit => {
                 window.focus(&self.focus, cx);
                 self.canvas_open(&first, window, cx);
             }
             Act::Rename => self.open_field(first, FieldKind::Rename, window, cx),
             Act::Note => self.open_field(first, FieldKind::Note, window, cx),
+            Act::Condition => self.open_field(first, FieldKind::Condition, window, cx),
             Act::ResetName => {
                 self.timeline_edit(None, move |d| ops::rename(d, &first, ""), cx);
             }
@@ -816,7 +844,11 @@ impl Shell {
 
     fn open_field(&mut self, id: String, kind: FieldKind, window: &mut Window, cx: &mut Context<Self>) {
         let text = field_text(&self.timeline.doc, kind, &id);
-        let placeholder = t(if kind == FieldKind::Note { "history.field.note" } else { "history.field.name" });
+        let placeholder = t(match kind {
+            FieldKind::Rename => "history.field.name",
+            FieldKind::Note => "history.field.note",
+            FieldKind::Condition => "history.field.condition",
+        });
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(text));
         let events = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::PressEnter { .. } | InputEvent::Blur => this.close_field(true, window, cx),
@@ -842,6 +874,16 @@ impl Shell {
             let done = match field.kind {
                 FieldKind::Rename => self.timeline_edit(None, move |d| ops::rename(d, &id, &text), cx),
                 FieldKind::Note => self.timeline_edit(None, move |d| ops::set_note(d, &id, &text), cx),
+                FieldKind::Condition => match parse_condition(&text) {
+                    Ok(edit) => {
+                        let touched = [id.clone()];
+                        self.timeline_edit_touching(&touched, None, move |d| set_condition(d, &id, edit.as_ref()), cx)
+                    }
+                    Err(why) => {
+                        self.viewport.update(cx, |v, cx| v.say(why, cx));
+                        false
+                    }
+                },
             };
             // Refused, as while the running edit stays: the field keeps what was typed for another try.
             if !done {

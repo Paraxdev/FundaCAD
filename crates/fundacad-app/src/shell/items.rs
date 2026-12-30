@@ -841,6 +841,8 @@ impl Shell {
         if let Some(id) = node.k.strip_prefix("s:") {
             if picked.len() <= 1 {
                 rows.push(row(i18n::t("items.row.edit"), Act::Edit(id.to_string())));
+                let pick = Pick::Sketch { feature: id.to_string() };
+                rows.push(command_on(cx, &self.viewport, "move", i18n::t("tool.move"), Some(pick)));
             }
             for (key, format) in
                 [("items.sketch.exportDxf", ExportFormat::Dxf), ("items.sketch.exportSvg", ExportFormat::Svg)]

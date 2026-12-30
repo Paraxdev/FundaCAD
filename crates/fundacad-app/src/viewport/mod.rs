@@ -84,6 +84,7 @@ mod lit_whole_tests;
 mod mechanism_drive;
 pub mod mechanism_pick;
 mod move_preview;
+pub use move_preview::placement;
 mod next_pull;
 mod pin;
 mod push_drag;
@@ -159,8 +160,10 @@ mod reach;
 pub mod refimages;
 mod reflect;
 mod refract;
+mod refusal;
 mod relief;
 mod renderer;
+pub mod repick;
 mod resolve;
 #[cfg(test)]
 #[path = "rib_tool_tests.rs"]
@@ -209,6 +212,7 @@ mod sketch_pattern_gizmo;
 mod sketch_project;
 mod sketch_start;
 mod sketch_text;
+pub use sketch_text::Fonts;
 mod sketching;
 #[cfg(test)]
 #[path = "status_tests.rs"]
@@ -480,6 +484,7 @@ pub struct Viewport {
     edge_len: edge_len::EdgeLen,
     ambient: ambient::Ambient,
     issues: Vec<FeatureIssue>,
+    lost: Vec<repick::Lost>,
     undo: UndoStack,
     message: Option<String>,
     /// What the last undo, redo or panel edit said, kept past the rebuild it starts.
@@ -509,6 +514,7 @@ pub struct Viewport {
     built: Vec<Arc<scene::Body>>,
     /// The bodies as they stood before the running tool's feature, which its picks name.
     before_model: Option<Vec<Arc<scene::Body>>>,
+    unproved: Option<refusal::Unproved>,
     faces: face_follow::FaceFollow,
     stream: Option<stream::Stream>,
     highlight: Option<(String, u32)>,
@@ -617,6 +623,7 @@ impl Viewport {
             edge_len: Default::default(),
             ambient: Default::default(),
             issues: Vec::new(),
+            lost: Vec::new(),
             undo: UndoStack::default(),
             message: None,
             said: None,
@@ -637,6 +644,7 @@ impl Viewport {
             freeform_landing: None,
             built: Vec::new(),
             before_model: None,
+            unproved: None,
             faces: Default::default(),
             stream: None,
             highlight: None,
@@ -894,7 +902,14 @@ impl Viewport {
         }
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
-        let edited = session.edit(f)?;
+        let moved = self.tool.as_ref().and_then(|t| t.moved.clone());
+        let edited = session.edit(move |d| {
+            f(d)?;
+            if let Some(m) = &moved {
+                m.apply(d);
+            }
+            Ok(())
+        })?;
         if edited.is_some() {
             self.win.changes += 1;
             // A running tool's edits are one step, recorded when it finishes.
@@ -1193,6 +1208,7 @@ impl Viewport {
                     self.build_seen.built = self.build_seen.built.max(Some(mesh.revision));
                     self.build_settled(mesh.revision, mesh.computed_all);
                     self.issues = issues::of_result(&mesh.result);
+                    self.lost = repick::lost(&mesh.result);
                     self.name_missing_plugins(cx);
                     if let Some(id) = self.depth_pending(mesh.revision) {
                         if let Some(i) = self.issues.iter().find(|i| i.feature_id == id && !i.warning) {
@@ -1217,7 +1233,7 @@ impl Viewport {
                         if let Some(id) = &feature_id {
                             issues::failed(&mut self.issues, id, &message);
                         }
-                        self.message = Some(message.clone());
+                        self.message = Some(refusal::plain(&message));
                     } else {
                         self.depth_hush(revision, message.clone());
                     }
@@ -1251,6 +1267,7 @@ impl Viewport {
         if let Some(mesh) = latest.filter(|m| !self.stream_hold(m, cx)) {
             self.apply_mesh(mesh, cx);
         }
+        self.prove_commit(cx);
         self.next_pull_go(cx);
         self.len_tick(cx);
         self.round_sync();

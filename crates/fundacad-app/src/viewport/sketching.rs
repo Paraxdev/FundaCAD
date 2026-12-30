@@ -294,8 +294,15 @@ impl Viewport {
                 self.offer_half(half, cx);
             }
         }
+        let divides = self.divides_on_finish();
         let was_open = self.sketch.take().is_some();
         self.undo.release();
+        if let Some(id) = divides {
+            let label = tr!("step.label.add", step = i18n::t("feature.divideFace"));
+            if let Err(why) = self.edit_step(None, Some(label), move |d| sketch::divide::add(d, &id), cx) {
+                self.say(why, cx);
+            }
+        }
         self.adopt_import_colors();
         self.flat_pending = false;
         self.win.motion.unlock();
@@ -306,6 +313,13 @@ impl Viewport {
         self.sketch_ui = Ui { focus: self.sketch_ui.focus.take(), ..Default::default() };
         commands::set_mode(cx, Mode::Model);
         cx.notify();
+    }
+
+    /// The open sketch when it was changed and its curves now divide the face it lies on.
+    fn divides_on_finish(&self) -> Option<String> {
+        let (e, doc) = (self.sketch.as_ref()?, self.doc()?);
+        let may = self.undo.can_undo() && sketch::divide::is_last(doc, &e.feature);
+        (may && e.divides_face(doc)).then(|| e.feature.clone())
     }
 
     /// Finishing drops a shape still being drawn, which on a phone is easily the only one.

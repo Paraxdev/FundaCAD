@@ -107,7 +107,15 @@ impl Shell {
         }
         let measured = v.offset_thickness().is_some();
         let chips = chip.into_iter().chain(spec::more_chips(ty).iter().copied());
-        for chip in chips.filter(|c| *c != ChipSpec::Total || measured) {
+        let sketches = crate::tools::sketch_move::carries(&f);
+        let styled = crate::shell::text_fonts::next_style(&f, v.fonts()).is_some();
+        let fits = |c: &ChipSpec| match c {
+            ChipSpec::Total => measured,
+            ChipSpec::Copy => !sketches,
+            ChipSpec::Style => styled,
+            _ => true,
+        };
+        for chip in chips.filter(fits) {
             let (label, on) = spec::chip_face(chip, &f);
             let shell = cx.entity().downgrade();
             if chip == ChipSpec::Profile {
@@ -151,7 +159,8 @@ impl Shell {
                 })
                 .chip_icon("settings");
         }
-        let problem = keys.iter().find_map(|k| self.inspector_problem(k));
+        let v = self.viewport.read(cx);
+        let problem = keys.iter().find_map(|k| self.inspector_problem(k)).or_else(|| v.tool_refusal());
         Some((popup.problem(problem.map(SharedString::from)), keys))
     }
 
@@ -174,6 +183,9 @@ impl Shell {
         let mut rows = self.source.as_ref().map(|d| self.tool_rows(d, &run.feature, cx)).unwrap_or_default();
         // A blend's card lists its edges one by one.
         rows.retain(|r| spec::beside(ty, r) && !(blend.is_some() && matches!(r, Row::Target { .. })));
+        // The popup says why the step does not build.
+        let refused = v.tool_refusal().is_some();
+        rows.retain(|r| !(refused && matches!(r, Row::Note { .. })));
         let edges = blend.is_some_and(|m| !m.resolved.is_empty());
         (edges || spec::changes(&rows)).then_some(rows)
     }
@@ -189,7 +201,11 @@ impl Shell {
         let Some(f) = self.viewport.read(cx).doc().and_then(|d| crate::tools::feature(d, &id)).cloned() else {
             return;
         };
-        let Some((field, value)) = spec::chip_press(chip, &f) else { return };
+        let Some((field, mut value)) = spec::chip_press(chip, &f) else { return };
+        if chip == ChipSpec::Style {
+            let next = crate::shell::text_fonts::next_style(&f, self.viewport.read(cx).fonts());
+            value = next.map_or(value, Value::from);
+        }
         self.apply_option(id, field, value, cx);
     }
 
@@ -211,7 +227,7 @@ impl Shell {
     ) -> Option<AnyElement> {
         let Some((mut popup, keys)) = self.popup_parts(cx) else {
             if let Some((_, keys, _)) = SHOWN.take() {
-                cx.defer_in(window, move |this, window, cx| this.popup_release(&keys, window, cx));
+                self.popup_release(&keys, window, cx);
             }
             return self.edge_popup_card(t, window, cx);
         };
@@ -469,8 +485,9 @@ impl Shell {
     }
 
     /// Gives focus back to the shell from a field of a popup that went, its text first set to what the field now
-    /// means, so the blur that follows enters nothing: not a value Esc threw away, nor one undo took back since.
-    fn popup_release(&mut self, keys: &[String], window: &mut Window, cx: &mut Context<Self>) {
+    /// means, so the blur that follows enters nothing: not a value Esc threw away, nor one undo took back since. Done
+    /// while the frame without the popup is built, the blur is sent before anything deferred to after it.
+    fn popup_release(&self, keys: &[String], window: &mut Window, cx: &mut Context<Self>) {
         let held: Vec<&String> = keys
             .iter()
             .filter(|k| self.fields.get(*k).is_some_and(|f| f.input.focus_handle(cx).is_focused(window)))
@@ -478,7 +495,6 @@ impl Shell {
         if held.is_empty() {
             return;
         }
-        self.sync(window, cx);
         for key in held {
             self.popup_reset(key, window, cx);
         }
@@ -486,8 +502,8 @@ impl Shell {
     }
 
     /// Puts what the field `key` means back in it, for a field focus kept from the sync.
-    fn popup_reset(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.inspector_text(key, cx);
+    fn popup_reset(&self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.inspector_text(key, cx).or_else(|| self.texts().remove(key));
         if let (Some(field), Some(text)) = (self.fields.get(key), text) {
             if field.input.read(cx).value() != text {
                 field.input.update(cx, |i, cx| i.set_value(text, window, cx));

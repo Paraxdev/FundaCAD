@@ -15,6 +15,7 @@ pub mod joint;
 pub mod mechanism;
 pub mod rib;
 pub mod run;
+pub mod sketch_move;
 mod starters;
 #[cfg(test)]
 #[path = "feature_starters_tests.rs"]
@@ -174,7 +175,7 @@ pub fn put_entry(doc: &mut Doc, id: &str, field: &str, index: usize, value: Valu
     Ok(())
 }
 
-fn feature_mut<'a>(doc: &'a mut Doc, id: &str) -> Result<&'a mut Map<String, Value>, String> {
+pub(crate) fn feature_mut<'a>(doc: &'a mut Doc, id: &str) -> Result<&'a mut Map<String, Value>, String> {
     doc.get_mut("features")
         .and_then(Value::as_array_mut)
         .and_then(|fs| fs.iter_mut().find(|f| f.get("id").and_then(Value::as_str) == Some(id)))

@@ -18,7 +18,9 @@ const MENU_PAD: f32 = 5.;
 impl Shell {
     pub(super) fn history_menu(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.timeline.menu.as_ref()?;
-        let entries = super::timeline::menu(&self.timeline.doc, &menu.targets, |ty| crate::plugins::edits(cx, ty));
+        let lost = menu.targets.first().and_then(|id| self.viewport.read(cx).lost_reference(id)).map(|l| l.edge);
+        let entries =
+            super::timeline::menu(&self.timeline.doc, &menu.targets, |ty| crate::plugins::edits(cx, ty), lost);
         let key = SharedString::from(format!(
             "history-menu-in:{}:{}",
             f32::from(menu.at.x) as i32,

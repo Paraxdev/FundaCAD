@@ -246,6 +246,11 @@ impl Viewport {
         if let Some(j) = self.joint_frame() {
             return Some((self.to_screen(j.at.as_vec3())?, [72. + CURSOR, CURSOR]));
         }
+        if let Some(m) = &run.moved {
+            let kind = gizmo::Kind::Move;
+            let at = gizmo::anchor(kind, f, gizmo::pivot_of(kind, f, m.centre));
+            return Some((self.to_screen(at)?, [97. + CURSOR, CURSOR]));
+        }
         let (at, offset) = model_point(f, &self.shown_bodies())?;
         Some((self.to_screen(at)?, offset))
     }

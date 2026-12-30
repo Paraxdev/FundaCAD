@@ -1,7 +1,7 @@
 //! System font discovery and family lookup over fontdb, each face registered under the kernel scan's and
 //! build123d's names. A lookup tries the lowercase name, a few aliases, Arial, then any sans serif.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
 use indexmap::IndexMap;
@@ -141,6 +141,20 @@ impl Library {
         self.fonts.is_empty()
     }
 
+    /// The styles each family has a face for, by the name `families` gives it.
+    pub fn styles(&self) -> BTreeMap<&str, Vec<&'static str>> {
+        let mut out: BTreeMap<&str, Vec<&'static str>> = BTreeMap::new();
+        for f in self.fonts.values() {
+            let of = out.entry(&f.name).or_default();
+            for (style, face) in ["regular", "bold", "italic", "bolditalic"].into_iter().zip(&f.aspects) {
+                if face.is_some() && !of.contains(&style) {
+                    of.push(style);
+                }
+            }
+        }
+        out
+    }
+
     /// Sorted and deduplicated.
     pub fn families(&self) -> Vec<String> {
         let mut names: Vec<String> = self.fonts.values().map(|f| f.name.clone()).collect();
@@ -188,6 +202,12 @@ impl Library {
     /// rather than a fallback standing in for it.
     pub fn is_installed(&self, name: &str) -> bool {
         self.reach(&name.to_lowercase()).is_some()
+    }
+
+    /// The first of `names` that is not installed here, as an advisory code and its line.
+    pub fn missing<'a>(&self, names: impl IntoIterator<Item = &'a str>) -> Option<(&'static str, String)> {
+        let name = names.into_iter().find(|n| !n.is_empty() && !self.is_installed(n))?;
+        Some(("fontMissing", format!("the font \"{name}\" is not installed here, another one stands in for it")))
     }
 
     /// The aspect asked for, else regular with italic made up where asked, else any aspect there is.

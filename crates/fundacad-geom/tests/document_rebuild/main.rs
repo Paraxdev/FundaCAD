@@ -21,6 +21,7 @@ mod pattern_path;
 mod progress_phases;
 mod scale_nonuniform;
 mod separate_bodies;
+mod shell_wall;
 mod timing_line;
 mod trimmed_face_box;
 mod unread_fields;
