@@ -51,11 +51,11 @@ pub(super) fn field_key(row: &DimRow) -> String {
 pub(super) fn bounded(list: UniformList, handle: &UniformListScrollHandle) -> UniformList {
     let state = handle.0.clone();
     list.with_sizing_behavior(ListSizingBehavior::Infer)
-        .on_scroll_wheel(move |ev, window, cx| {
+        .on_scroll(move |ev, window, cx| {
             let state = state.borrow();
             let (now, room) = (state.base_handle.offset().y, state.base_handle.max_offset().y);
             let was = now - ev.delta.pixel_delta(window.line_height()).y;
-            if now.clamp(-room, px(0.)) != was {
+            if now.clamp(-room, Pixels::ZERO) != was {
                 cx.stop_propagation();
             }
         })

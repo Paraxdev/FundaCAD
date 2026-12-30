@@ -180,7 +180,7 @@ fn the_wheel_moves_the_list_first_and_the_card_once_the_list_is_at_its_end(app: 
         (head(&mut r), r.cx.debug_bounds("palette-shapes").unwrap().center() + gpui::point(px(0.), px(40.)));
     let wheel = |r: &mut Rig| {
         let delta = gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-90.)));
-        r.cx.simulate_event(gpui::ScrollWheelEvent { position: over, delta, ..Default::default() });
+        r.cx.simulate_event(gpui::ScrollEvent { position: over, delta, ..Default::default() });
         r.redraw();
     };
     wheel(&mut r);
