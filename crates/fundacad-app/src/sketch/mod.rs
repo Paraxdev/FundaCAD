@@ -12,6 +12,7 @@ pub mod dim_fields;
 pub mod dim_flow;
 pub mod dim_seed;
 pub mod dims;
+pub mod divide;
 pub mod draw;
 pub mod escape;
 pub mod fill;

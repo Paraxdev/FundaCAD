@@ -11,6 +11,8 @@ use crate::viewport::finger_tests::Hand;
 use crate::viewport::gizmo::Handle;
 use crate::viewport::Viewport;
 
+#[path = "divide_flow_tests.rs"]
+mod divide;
 #[path = "hole_flow_tests.rs"]
 mod hole;
 

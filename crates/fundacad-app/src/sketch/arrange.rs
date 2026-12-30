@@ -268,6 +268,18 @@ pub fn split_by_footprint(groups: &[Group], loops: &[Vec<DVec2>], cuts: &[Vec<DV
     }
     let all: Vec<Group> = groups.iter().cloned().chain(cut_groups).collect();
     let cells = trace(&planarize(&all));
+    let kept: Vec<Vec<DVec2>> = materials(&cells)
+        .into_iter()
+        .zip(&cells)
+        .filter(|(p, _)| p.is_some_and(|p| loops.iter().any(|l| contains(l, p))))
+        .map(|(_, c)| c.clone())
+        .collect();
+    // Fewer cells than the sketch had alone lost material, which is worse than not splitting.
+    (kept.len() >= loops.len()).then_some(kept)
+}
+
+/// A point of each cell's own material, outside the cells that lie in it.
+fn materials(cells: &[Vec<DVec2>]) -> Vec<Option<DVec2>> {
     let areas: Vec<f64> = cells.iter().map(|c| area(c)).collect();
     // A cell's holes are the cells whose smallest container it is.
     let parent: Vec<Option<usize>> = cells
@@ -280,16 +292,18 @@ pub fn split_by_footprint(groups: &[Group], loops: &[Vec<DVec2>], cuts: &[Vec<DV
                 .min_by(|&a, &b| areas[a].total_cmp(&areas[b]))
         })
         .collect();
-    let kept: Vec<Vec<DVec2>> = cells
-        .iter()
-        .enumerate()
-        .filter(|&(i, c)| {
-            let holes: Vec<&Vec<DVec2>> =
-                (0..cells.len()).filter(|&j| parent[j] == Some(i)).map(|j| &cells[j]).collect();
-            material_point(c, &holes).is_some_and(|p| loops.iter().any(|l| contains(l, p)))
-        })
-        .map(|(_, c)| c.clone())
-        .collect();
-    // Fewer cells than the sketch had alone lost material, which is worse than not splitting.
-    (kept.len() >= loops.len()).then_some(kept)
+    let point = |(i, c): (usize, &Vec<DVec2>)| {
+        let holes: Vec<&Vec<DVec2>> = (0..cells.len()).filter(|&j| parent[j] == Some(i)).map(|j| &cells[j]).collect();
+        material_point(c, &holes)
+    };
+    cells.iter().enumerate().map(point).collect()
+}
+
+/// Whether `curves` cut a face between the lines of `outline` in two. A curve that only crosses a hole does not.
+pub fn divides(curves: &[Group], outline: &[Group]) -> bool {
+    let faces = trace(&planarize(outline));
+    let inside = |p: &DVec2| faces.iter().filter(|f| contains(f, *p)).count() % 2 == 1;
+    let parts = |cells: &[Vec<DVec2>]| materials(cells).iter().flatten().filter(|p| inside(p)).count();
+    let all: Vec<Group> = outline.iter().chain(curves).cloned().collect();
+    parts(&trace(&planarize(&all))) > parts(&faces)
 }
