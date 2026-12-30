@@ -397,6 +397,22 @@ fn a_center_or_a_slot_end_drawn_on_the_origin_snap_is_held_there_until_its_fix_g
 }
 
 #[test]
+fn a_slot_keeps_its_fixed_end_when_its_length_is_typed() {
+    for (clicks, ends) in
+        [([p(0.3, -0.2), p(20.0, 0.0)], [0.0, 0.0, 34.0, 0.0]), ([p(20.0, 0.0), p(0.3, -0.2)], [34.0, 0.0, 0.0, 0.0])]
+    {
+        let mut e = drawn(Tool::Slot, &[]);
+        for q in clicks.into_iter().chain([p(10.0, 5.0)]) {
+            e.click(q, PPM);
+        }
+        let id = e.entities[0]["id"].as_str().unwrap().to_string();
+        e.set_dim(&format!("entities.{id}.length"), 34.0).unwrap();
+        let at = ["x1", "y1", "x2", "y2"].map(|k| e.entities[0][k].as_f64().unwrap());
+        assert!(at.iter().zip(ends).all(|(a, b)| (a - b).abs() < 1e-9), "{at:?}");
+    }
+}
+
+#[test]
 fn a_point_drawn_on_the_origin_snap_is_held_there() {
     // The world origin lies at (-3, 4) of this sketch.
     let plane = json!({"origin": [3.0, 0.0, -4.0], "normal": [0.0, -1.0, 0.0], "xdir": [1.0, 0.0, 0.0]});

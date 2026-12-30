@@ -1438,8 +1438,11 @@ impl Editor {
                     .flatten();
                 let (a, b) =
                     slot.or_else(|| dims::span_of(&self.solved.entities, id)).ok_or_else(|| format!("no line {id}"))?;
-                let to = a + (b - a).try_normalize().unwrap_or(DVec2::X) * value;
-                (item["x1"], item["y1"], item["x2"], item["y2"]) = (json!(a.x), json!(a.y), json!(to.x), json!(to.y));
+                let along = (b - a).try_normalize().unwrap_or(DVec2::X) * value;
+                // The solver leaves a slot alone, so its fixed second end has to stay here.
+                let fixed = |p: i64| self.constraints.iter().any(|c| c["type"] == "fix" && c["e"] == id && c["p"] == p);
+                let (a, b) = if slot.is_some() && fixed(1) && !fixed(0) { (b - along, b) } else { (a, a + along) };
+                (item["x1"], item["y1"], item["x2"], item["y2"]) = (json!(a.x), json!(a.y), json!(b.x), json!(b.y));
             }
             _ => item[field] = json!(value),
         }
