@@ -76,3 +76,23 @@ fn a_list_with_room_claims_a_finger_going_its_way(app: &mut TestAppContext) {
     assert!(!claims(app, 900., scroll(pad, 0., -1., started)));
     assert!(!claims(app, 900., scroll(touch, 0., -9., TouchPhase::Moved)));
 }
+
+#[gpui::test]
+fn automatic_says_what_the_last_scroll_looked_like(app: &mut TestAppContext) {
+    use crate::prefs::navigation::{current, set, Wheel};
+    let (_, cx) = mounted(app);
+    let seen = |cx: &mut VisualTestContext| cx.update(|_, cx| current().seen(cx));
+    let wheel = ScrollEvent {
+        delta: ScrollDelta::Lines(point(0., 1.)),
+        ..scroll(ScrollSource::Pointer, 0., 0., TouchPhase::Moved)
+    };
+    cx.simulate_event(scroll(ScrollSource::Touch, 0., 9., TouchPhase::Moved));
+    cx.simulate_event(ScrollEvent { modifiers: Modifiers::control(), ..wheel.clone() });
+    assert_eq!(seen(cx), "unseen", "a finger on the screen and Ctrl tell nothing about the device");
+    cx.simulate_event(wheel);
+    assert_eq!(seen(cx), "mouse");
+    cx.simulate_event(scroll(ScrollSource::Pointer, 0., 9., TouchPhase::Moved));
+    assert_eq!(seen(cx), if cfg!(target_os = "macos") { "touchpad" } else { "mouse" });
+    cx.update(|_, cx| set(cx, |n| n.wheel = Wheel::Touchpad));
+    assert_eq!(seen(cx), "none");
+}

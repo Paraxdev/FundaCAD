@@ -1,7 +1,7 @@
 //! FundaCAD 1's navigation preferences (ui/interactionPrefs.ts), one object under its key. FundaCAD 2 honours the
 //! camera smoothing, the orbit pivot, what a scroll does and release inertia.
 
-use gpui::App;
+use gpui::{App, Global};
 use serde_json::{Map, Value};
 
 use crate::settings;
@@ -158,11 +158,36 @@ impl Nav {
         }
     }
 
+    /// [`touchpad`](Self::touchpad) for a scroll over the model, remembered for the Automatic readout. Ctrl decides
+    /// without a look at the device, so it says nothing about one.
+    pub fn read_scroll(&self, precise: bool, ctrl: bool, cx: &mut App) -> bool {
+        let touchpad = self.touchpad(precise, ctrl);
+        if self.wheel == Wheel::Auto && !ctrl {
+            cx.set_global(Seen(touchpad));
+        }
+        touchpad
+    }
+
+    /// The readout's `seen` in the Scrolling hint.
+    pub fn seen(&self, cx: &App) -> &'static str {
+        match (self.wheel, cx.try_global::<Seen>()) {
+            (Wheel::Auto, Some(Seen(true))) => "touchpad",
+            (Wheel::Auto, Some(Seen(false))) => "mouse",
+            (Wheel::Auto, None) => "unseen",
+            _ => "none",
+        }
+    }
+
     /// Whether a two-finger scroll pans, Shift doing the other.
     pub fn pans(&self, shift: bool) -> bool {
         (self.two_finger == TwoFinger::Pan) != shift
     }
 }
+
+/// Whether Automatic read the last scroll over the model as a touchpad's.
+struct Seen(bool);
+
+impl Global for Seen {}
 
 pub fn current() -> Nav {
     Nav::parse(settings::read::<Value>(KEY).as_ref())

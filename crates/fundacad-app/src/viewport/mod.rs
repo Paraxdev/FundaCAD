@@ -2039,7 +2039,8 @@ impl Viewport {
         let nav = crate::prefs::navigation::current();
         // Two fingers on the screen pan and three orbit, whatever the wheel and the touchpad are set to.
         let fingers = event.source == ScrollSource::Touch;
-        let touchpad = fingers || nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control);
+        let precise = matches!(event.delta, ScrollDelta::Pixels(_));
+        let touchpad = fingers || nav.read_scroll(precise, event.modifiers.control, cx);
         let line = if touchpad { px(20.) } else { px(motion::WHEEL_LINE_PX) };
         let delta = event.delta.pixel_delta(line);
         if touchpad {

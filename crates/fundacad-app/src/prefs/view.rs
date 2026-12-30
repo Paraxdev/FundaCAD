@@ -501,7 +501,7 @@ impl PrefsWindow {
         ]
     }
 
-    fn navigation(&self, t_: &Theme) -> Vec<AnyElement> {
+    fn navigation(&self, t_: &Theme, cx: &App) -> Vec<AnyElement> {
         let nav = navigation::current();
         let edit = direct_edit::current();
         let smooths = Smoothing::ALL.map(|m| (m, t(&format!("prefs.smoothing.{}", m.id()))));
@@ -539,7 +539,7 @@ impl PrefsWindow {
             cell(
                 PrefsCard::new("pc-scrolling", t("prefs.scrolling.title"))
                     .control(wheels)
-                    .hint(tr!("prefs.scrolling.hint", seen = "other")),
+                    .hint(tr!("prefs.scrolling.hint", seen = nav.seen(cx))),
             ),
             cell(
                 PrefsCard::new("pc-two-finger", t("prefs.twoFinger.title"))
@@ -837,7 +837,7 @@ impl Render for PrefsWindow {
         let cards = match self.page {
             Page::Appearance => self.appearance(t_, cx),
             Page::Viewport => self.viewport(t_, cx),
-            Page::Navigation => self.navigation(t_),
+            Page::Navigation => self.navigation(t_, cx),
             Page::Access => self.access(t_, cx),
             Page::Mcp => self.mcp(t_, cx),
             Page::Plugins => self.plugins(t_, window, cx),
