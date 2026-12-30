@@ -764,6 +764,35 @@ h3 {
   display: block;
 }
 
+.fc-prose table {
+  width: 100%;
+  margin: 1.4em 0 2em;
+  border-collapse: collapse;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fc-prose th,
+.fc-prose td {
+  padding: 10px 14px 10px 0;
+  border-bottom: 1px solid var(--fc-line);
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.fc-prose th {
+  color: var(--fc-text-dim);
+  font: 700 14px var(--fc-display);
+}
+
+.fc-prose th:not(:first-child),
+.fc-prose td:not(:first-child) {
+  padding-right: 0;
+  padding-left: 14px;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .fc-compare {
   display: grid;
   gap: 10px;
