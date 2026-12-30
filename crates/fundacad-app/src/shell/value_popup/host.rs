@@ -108,9 +108,11 @@ impl Shell {
         let measured = v.offset_thickness().is_some();
         let chips = chip.into_iter().chain(spec::more_chips(ty).iter().copied());
         let sketches = crate::tools::sketch_move::carries(&f);
+        let styled = crate::shell::text_fonts::next_style(&f, v.fonts()).is_some();
         let fits = |c: &ChipSpec| match c {
             ChipSpec::Total => measured,
             ChipSpec::Copy => !sketches,
+            ChipSpec::Style => styled,
             _ => true,
         };
         for chip in chips.filter(fits) {
@@ -199,7 +201,11 @@ impl Shell {
         let Some(f) = self.viewport.read(cx).doc().and_then(|d| crate::tools::feature(d, &id)).cloned() else {
             return;
         };
-        let Some((field, value)) = spec::chip_press(chip, &f) else { return };
+        let Some((field, mut value)) = spec::chip_press(chip, &f) else { return };
+        if chip == ChipSpec::Style {
+            let next = crate::shell::text_fonts::next_style(&f, self.viewport.read(cx).fonts());
+            value = next.map_or(value, Value::from);
+        }
         self.apply_option(id, field, value, cx);
     }
 

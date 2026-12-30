@@ -201,7 +201,6 @@ fn ty(f: &Value) -> &str {
 /// pressPullTool.ts MODES, the order a press of the switch walks.
 const MODES: [&str; 5] = ["auto", "join", "cut", "new", "intersect"];
 const ALIGNS: [&str; 3] = ["left", "center", "right"];
-const STYLES: [&str; 4] = ["regular", "bold", "italic", "bolditalic"];
 const KEEPS: [&str; 3] = ["both", "top", "bottom"];
 
 fn after(f: &Value, key: &str, all: &[&'static str], absent: &str) -> &'static str {
@@ -262,7 +261,7 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             let word = match style {
                 "bold" => i18n::t("textTool.bold"),
                 "italic" => i18n::t("textTool.italic"),
-                "bolditalic" => format!("{} {}", i18n::t("textTool.bold"), i18n::t("textTool.italic")),
+                "bolditalic" => i18n::t("textTool.boldItalic"),
                 _ => i18n::t("textTool.regular"),
             };
             (word, style != "regular")
@@ -363,7 +362,7 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
         ChipSpec::Flip => ("flip", json!(!flipped(f))),
         ChipSpec::Engrave => ("operation", json!(if engraved(f) { "join" } else { "cut" })),
         ChipSpec::Align => ("align", json!(after(f, "align", &ALIGNS, "center"))),
-        ChipSpec::Style => ("style", json!(after(f, "style", &STYLES, "regular"))),
+        ChipSpec::Style => ("style", json!(after(f, "style", &crate::shell::text_fonts::STYLES, "regular"))),
         ChipSpec::Keep => ("keep", json!(after(f, "keep", &KEEPS, "both"))),
     })
 }

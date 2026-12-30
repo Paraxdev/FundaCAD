@@ -311,3 +311,33 @@ fn the_face_anchor_op_gives_what_a_round_face_text_stores() {
     let bb = kernel::bbox(&wide.bodies[0].shape).unwrap();
     assert!(bb[4] > 25.9 && bb[4] <= 26.0 + 1e-3, "the letters stay at the picked quarter turn, y max {:.4}", bb[4]);
 }
+
+#[test]
+fn a_font_missing_here_still_builds_and_is_named() {
+    let Some(a) = glyph_area() else { return };
+    let with = |font: Value| {
+        let mut t = text_at([4.0, -3.0, 10.0], "join");
+        t["font"] = font;
+        let mut on = square("s2");
+        on["entities"] =
+            json!([{"id": "t", "type": "text", "text": TEXT, "x": 50, "y": 3, "height": 8, "font": t["font"]}]);
+        let plate = json!({"id": "ex", "type": "extrude", "sketch": "sk", "distance": 10, "operation": "new"});
+        build(json!({}), vec![square("sk"), plate, t, on])
+    };
+    let r = with(json!("No Such Face 7"));
+    near(volume(&r) - volume(&plate(None)), a, 0.2, "the stand in");
+    let named = |id: &str| {
+        r.diagnostics.iter().any(|d| {
+            d["feature_id"] == id
+                && d["code"] == "fontMissing"
+                && d["reason"].as_str().unwrap().contains("\"No Such Face 7\"")
+        })
+    };
+    assert!(named("t1") && named("s2"), "{:?}", r.diagnostics);
+
+    let have = text::fonts::library().families();
+    for font in [Value::Null, json!(have[0])] {
+        let r = with(font);
+        assert!(!r.diagnostics.iter().any(|d| d["code"] == "fontMissing"), "{:?}", r.diagnostics);
+    }
+}

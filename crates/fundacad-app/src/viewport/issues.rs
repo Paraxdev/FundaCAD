@@ -58,6 +58,10 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
             "wallLineInside" => t("tool.rib.lineInside"),
             "wallStopsShort" => t("tool.rib.stopsShort"),
             "blendOverrun" => blend_overrun(reason),
+            "fontMissing" => match reason.split('"').nth(1) {
+                Some(font) => tr!("feature.note.fontMissing", font = font),
+                None => plain(reason),
+            },
             _ => plain(reason),
         };
         let issue = FeatureIssue { feature_id: id.to_owned(), message, warning: true, note: true };

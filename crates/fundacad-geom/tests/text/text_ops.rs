@@ -52,7 +52,9 @@ fn list_fonts_answers_a_sorted_family_list() {
     let c = Client::new();
     let r = c.call(json!({"id": 1, "op": "listFonts"}));
     let families = r["families"].as_array().cloned().unwrap_or_default();
-    assert_eq!(r.as_object().map(|m| m.len()), Some(1), "only families");
+    let styles = r["styles"].as_object().expect("the styles by family");
+    assert_eq!(styles.len(), families.len());
+    assert!(styles.values().all(|s| s.as_array().is_some_and(|s| !s.is_empty())), "a family has a face");
     let names: Vec<&str> = families.iter().filter_map(Value::as_str).collect();
     assert!(names.windows(2).all(|w| w[0] <= w[1]), "sorted");
     assert_eq!(names.len(), names.iter().collect::<std::collections::HashSet<_>>().len(), "deduplicated");

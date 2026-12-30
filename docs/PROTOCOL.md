@@ -1044,9 +1044,10 @@ No request fields beyond the envelope.
 { "op": "listFonts", "id": "..." }
 ```
 
-Reply: `{ "families": [...] }`, a sorted, deduplicated list of font family names, never
-file paths or style variants. Never errors to the caller: an unreadable font, or a
-machine with nothing usable, just answers `{ "families": [] }`. The engine reads it from
+Reply: `{ "families": [...], "styles": { "<family>": ["regular", "bold", "italic", "bolditalic"] } }`,
+a sorted, deduplicated list of font family names, never file paths, and for each the styles
+it has a face of its own for. Never errors to the caller: an unreadable font, or a
+machine with nothing usable, just answers no families. The engine reads it from
 `fontdb`'s own system font discovery, not OCCT's `Font_FontMgr` (`docs/ENGINE.md`
 section 2.3).
 

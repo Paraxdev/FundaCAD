@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
-use fundacad_core::schema::{FillRule, Num, ProjectedCurve, SketchEntity, SketchFeature, SketchPattern};
+use fundacad_core::schema::{FillRule, Num, ProjectedCurve, SketchEntity, SketchFeature, SketchPattern, Text};
 use opencascade::primitives::Shape;
 
 use super::face_anchor::{face_anchor_plane, Placement};
@@ -27,7 +27,7 @@ enum Ent {
     Polygon { x: f64, y: f64, r: f64, sides: f64, angle: f64 },
     Slot { a: [f64; 2], b: [f64; 2], w: f64 },
     Projected(ProjectedCurve),
-    Text(Box<fundacad_core::schema::Text>),
+    Text(Box<Text>),
     Other,
 }
 
@@ -890,10 +890,19 @@ pub(super) fn path_chains(edges: &[Shape]) -> FResult<Vec<Shape>> {
     Ok(wires.into_iter().map(|(_, w)| w).collect())
 }
 
+fn drawn_texts(f: &SketchFeature) -> impl Iterator<Item = &Text> {
+    f.entities.iter().filter_map(|e| match e {
+        SketchEntity::Text(t) if t.construction != Some(true) && !t.text.trim().is_empty() => Some(t),
+        _ => None,
+    })
+}
+
 fn draws_text(f: &SketchFeature) -> bool {
-    f.entities
-        .iter()
-        .any(|e| matches!(e, SketchEntity::Text(t) if t.construction != Some(true) && !t.text.trim().is_empty()))
+    drawn_texts(f).next().is_some()
+}
+
+fn fonts_of(f: &SketchFeature) -> impl Iterator<Item = &str> {
+    drawn_texts(f).filter_map(|t| t.font.as_deref())
 }
 
 pub fn handle(ctx: &mut Ctx, f: &SketchFeature) -> FResult {
@@ -908,6 +917,8 @@ pub fn handle(ctx: &mut Ctx, f: &SketchFeature) -> FResult {
             return Err(Fail::msg(NO_FONT));
         }
         ctx.advise(&f.id, "textNoFont", NO_FONT.to_string());
+    } else if let Some((code, line)) = crate::text::fonts::library().missing(fonts_of(f)) {
+        ctx.advise(&f.id, code, line);
     }
     ctx.sketches.insert(f.id.clone(), entry);
     Ok(())

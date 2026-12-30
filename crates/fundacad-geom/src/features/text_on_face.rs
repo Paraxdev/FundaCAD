@@ -258,7 +258,11 @@ enum Source<'a> {
 }
 
 pub fn handle(ctx: &mut Ctx, f: &TextOnFace) -> FResult {
-    apply(ctx, Source::Text(f))
+    apply(ctx, Source::Text(f))?;
+    if let Some((code, line)) = text::fonts::library().missing(f.font.as_deref()) {
+        ctx.advise(&f.id, code, line);
+    }
+    Ok(())
 }
 
 pub fn emboss(ctx: &mut Ctx, f: &Emboss) -> FResult {

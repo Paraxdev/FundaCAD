@@ -145,6 +145,18 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
         "textOnFace" => {
             const {
                 &[
+                    choice("font", "textTool.font", &[], ""),
+                    choice(
+                        "style",
+                        "textTool.style",
+                        &[
+                            ("regular", "textTool.regular"),
+                            ("bold", "textTool.bold"),
+                            ("italic", "textTool.italic"),
+                            ("bolditalic", "textTool.boldItalic"),
+                        ],
+                        "regular",
+                    ),
                     RELIEF,
                     choice(
                         "align",
@@ -426,6 +438,13 @@ pub fn mirror_plane_name(plane: Option<&Value>) -> Option<&str> {
         Value::String(s) => Some(s),
         other => other.get("name").and_then(Value::as_str),
     }
+}
+
+/// The default font and the text's own. The fonts of this machine come from the engine, which the shell asks.
+pub fn font_choice(f: &Map<String, Value>) -> (Vec<Choice>, String) {
+    let now = text(f, "font").unwrap_or_default();
+    let own = (!now.is_empty()).then(|| Choice::new(now, now));
+    (std::iter::once(Choice::new("", t("textTool.defaultFont"))).chain(own).collect(), now.to_string())
 }
 
 /// The builder's default when the feature does not carry the field or carries one the row cannot offer.

@@ -137,6 +137,7 @@ impl Shell {
         super::offset_total::rows(&mut out, id, v.offset_thickness());
         super::radial_size::rows(&mut out, id, v.radial_size());
         super::hole_offset::rows(&mut out, id, v.hole_offset());
+        super::text_fonts::rows(&mut out, v.fonts());
         out
     }
 }

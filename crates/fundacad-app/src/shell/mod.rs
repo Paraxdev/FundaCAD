@@ -52,6 +52,7 @@ mod step;
 mod stress;
 #[cfg(test)]
 pub(crate) mod test_app;
+mod text_fonts;
 mod timeline;
 mod titlebar;
 mod tool_card;

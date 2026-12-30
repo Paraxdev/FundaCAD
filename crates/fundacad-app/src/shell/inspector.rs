@@ -9,6 +9,7 @@ use gpui_kit::component::input::Input;
 use serde_json::Value;
 
 use super::history::format_value;
+use super::text_fonts;
 use super::Shell;
 use crate::document::Param;
 use crate::files::dialog::file_dialog;
@@ -18,7 +19,7 @@ use crate::motion::{self, mix, Transition};
 use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3};
 use crate::ui::field::Check;
 use crate::ui::tokens::BORDER;
-use crate::ui::{compact, icon, text};
+use crate::ui::{self, compact, icon, text, Select};
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -91,10 +92,12 @@ impl Shell {
             return Some((id, rows));
         }
         let f = &self.doc.features[self.open_step()?];
-        let rows = match &self.source {
-            Some(doc) => model::rows(doc, &f.id, self.viewport.read(cx).feature_issues()),
+        let v = self.viewport.read(cx);
+        let mut rows = match &self.source {
+            Some(doc) => model::rows(doc, &f.id, v.feature_issues()),
             None => f.params.iter().map(param_row).collect(),
         };
+        super::text_fonts::rows(&mut rows, v.fonts());
         Some((f.id.clone(), rows))
     }
 
@@ -144,6 +147,9 @@ impl Shell {
             self.field(&key, &value, window, cx);
         }
         let rows = self.open_rows(cx).map(|(_, rows)| rows).unwrap_or_default();
+        if rows.iter().any(|r| matches!(r, Row::Choice(c) if c.field == text_fonts::FONT)) {
+            self.viewport.update(cx, |v, cx| v.text_fonts(cx));
+        }
         let mark = crate::i18n::decimal_mark();
         let remark = self.inspector.mark.replace(mark).is_some_and(|m| m != mark);
         if remark {
@@ -544,6 +550,16 @@ impl Shell {
 
     fn choice(&self, t: &Theme, id: &str, c: &ChoiceRow, cx: &mut Context<Self>) -> Div {
         let key = format!("{id}:{}", c.field);
+        if c.field == text_fonts::FONT {
+            let options = c.options.iter().map(|o| ui::Choice::new(o.value.clone(), o.label.clone())).collect();
+            let (shell, id, field) = (cx.entity().downgrade(), id.to_string(), c.field);
+            let select = Select::new(ElementId::Name(format!("choice:{key}").into()), options, c.current.clone())
+                .on_change(move |to, _, cx| {
+                    let (id, to) = (id.clone(), Value::String(to.to_string()));
+                    let _ = shell.update(cx, |s, cx| s.apply_option(id, field, to, cx));
+                });
+            return line(t, &i18n::t(c.label), div().w(px(120.)).flex_none().child(select));
+        }
         let open = self.inspector.open_choice.as_deref() == Some(key.as_str());
         let current = c.options.iter().find(|o| o.value == c.current).map_or(c.current.as_str(), |o| o.label.as_str());
         let flip = key.clone();

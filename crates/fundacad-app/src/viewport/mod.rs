@@ -211,6 +211,7 @@ mod sketch_pattern_gizmo;
 mod sketch_project;
 mod sketch_start;
 mod sketch_text;
+pub use sketch_text::Fonts;
 mod sketching;
 #[cfg(test)]
 #[path = "status_tests.rs"]
