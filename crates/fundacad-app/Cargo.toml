@@ -88,6 +88,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 hidapi = { version = "2.6", default-features = false, features = ["windows-native", "linux-native-basic-udev"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+fundacad-android-keys = { path = "../fundacad-android-keys" }
 gpui_android = { package = "gpui-pre-android", path = "../../third_party/gpui/gpui-pre-android" }
 
 [target.'cfg(target_os = "linux")'.dependencies]

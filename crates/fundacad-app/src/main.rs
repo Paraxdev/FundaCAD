@@ -4,6 +4,9 @@
 
 #[cfg(target_os = "android")]
 mod android;
+// Linked for the calls it takes over.
+#[cfg(target_os = "android")]
+use fundacad_android_keys as _;
 mod assets;
 mod commands;
 mod diag;

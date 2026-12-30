@@ -57,7 +57,16 @@ for lib in "$built" "$work/out/libfundacad_engine.so"; do
   other=$("$llvm/llvm-readelf" -d "$lib" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | grep -vxE 'lib(android|c|dl|log|m|vulkan|mediandk|EGL|GLESv2|jnigraphics)\.so' || true)
   [ -z "$other" ] || { echo "$lib needs $other, which Android does not have" >&2; exit 1; }
 done
-for symbol in ANativeActivity_onCreate Java_dev_fundacad_gpui_GpuiActivity_; do
+# Without the wrapped keys the app stops for good once 128 thread locals were used, see crates/fundacad-android-keys.
+for lib in "$built" "$work/out/libfundacad_engine.so"; do
+  if "$llvm/llvm-nm" -D "$lib" | grep -E ' U __(real|wrap)_pthread'; then echo "$lib lacks half of its key calls" >&2; exit 1; fi
+done
+engine=$work/target-app-armv8-a/$triple/release/fundacad-engine
+if [ -f "$engine" ] && ! "$llvm/llvm-nm" "$engine" | grep ' __wrap_pthread_key_create$' > /dev/null; then
+  echo "the engine lacks the wrapped keys, delete $work/out/libfundacad_engine.so and build again" >&2
+  exit 1
+fi
+for symbol in ANativeActivity_onCreate Java_dev_fundacad_gpui_GpuiActivity_ __wrap_pthread_key_create; do
   "$llvm/llvm-nm" -D --defined-only "$built" | grep "$symbol" > /dev/null || { echo "the library lacks $symbol" >&2; exit 1; }
 done
 

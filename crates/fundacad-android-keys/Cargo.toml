@@ -1,0 +1,8 @@
+[package]
+name = "fundacad-android-keys"
+description = "Thread local keys without Android's limit of 128 for the whole process"
+version = "0.2.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+authors = ["Paraxdev"]
+rust-version = "1.89"

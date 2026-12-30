@@ -26,5 +26,8 @@ fundacad-protocol = { path = "../fundacad-protocol" }
 fundacad-sketch = { path = "../fundacad-sketch" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+fundacad-android-keys = { path = "../fundacad-android-keys" }
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 libc = "0.2"
