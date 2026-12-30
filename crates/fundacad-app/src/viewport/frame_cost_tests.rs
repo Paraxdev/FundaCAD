@@ -125,6 +125,7 @@ fn overlay(c: &Case) -> Overlay {
         floor: true,
         bloom: 0.0,
         refraction: super::refract::Refraction::Full,
+        rich: std::env::var_os("FUNDA_COST_MODEL").is_none(),
     };
     Overlay {
         look: Look { studio: Some(studio), brightness: 1.65, ..Default::default() },
@@ -165,7 +166,7 @@ fn settle(r: &mut Renderer, gpu: &Gpu, c: &Case, over: &Overlay, px: (u32, u32))
 }
 
 #[test]
-#[ignore = "needs a GPU, set FUNDA_COST_MESH for the reported model"]
+#[ignore = "needs a GPU, set FUNDA_COST_MESH for the reported model, FUNDA_COST_MODEL for the Model workspace"]
 fn the_frame_cost() {
     super::display::set_sketch_flat(true);
     let (mut r, gpu) = renderer(true);

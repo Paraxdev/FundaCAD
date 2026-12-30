@@ -279,6 +279,7 @@ fn studio(c: &Case, refraction: Refraction) -> StudioLook {
         floor: true,
         bloom: 0.0,
         refraction,
+        rich: true,
     }
 }
 

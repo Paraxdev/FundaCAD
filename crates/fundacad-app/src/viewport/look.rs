@@ -49,7 +49,7 @@ pub struct Look {
     pub zebra: Option<Stripes>,
     /// viewport.ts applyAnalysis "component": each body in its own hue.
     pub body_colors: bool,
-    /// The Render workspace's room light, cast shadows and floor, on solid lit bodies only.
+    /// The room light, materials, cast shadows and floor, on solid lit bodies only.
     pub studio: Option<super::studio_look::StudioLook>,
     /// The Printed look's layer height in millimetres on solid lit bodies, 0 while it is off.
     pub printed: f32,
@@ -83,20 +83,20 @@ impl Look {
         } else {
             Faces::Solid
         };
-        let studio = (d.workspace == super::studio::Workspace::Render
-            && shading == Shading::Lit
-            && faces == Faces::Solid
-            && !d.zebra)
-            .then(|| super::studio_look::StudioLook {
+        let rich = d.workspace == super::studio::Workspace::Render;
+        let studio =
+            (shading == Shading::Lit && faces == Faces::Solid && !d.zebra).then(|| super::studio_look::StudioLook {
                 room: d.trace.room,
-                pano: d.trace.pano,
+                // A panorama can be a night sky, which would leave a part too dark to work on.
+                pano: d.trace.pano.filter(|_| rich),
                 turn: d.trace.turn,
-                behind: d.trace.behind,
+                behind: d.trace.behind && rich,
                 key: d.studio.key(),
                 shadows: d.studio.shadows,
-                floor: d.studio.ground == super::studio::Ground::Shadow,
+                floor: rich && d.studio.ground == super::studio::Ground::Shadow,
                 bloom: d.trace.bloom,
                 refraction: super::refract::Refraction::Full,
+                rich,
             });
         let printed = if d.studio.printed && shading == Shading::Lit && faces == Faces::Solid && !d.zebra {
             d.studio.layer_height
@@ -112,6 +112,11 @@ impl Look {
             studio,
             printed,
         }
+    }
+
+    /// Whether bodies draw with all the Render workspace adds.
+    pub fn rich(self) -> bool {
+        self.studio.is_some_and(|s| s.rich)
     }
 
     /// Whether the faces blend over what is behind them instead of hiding it.
@@ -141,10 +146,10 @@ impl Look {
     }
 
     /// The shader's `light`: x the gain on the shading, lit or matcap, as matcap.ts scales its tint by brightness too,
-    /// y `Stripes::uniform` for zebra stripes, z 1 to colour each body. Outside the studio look the gain stops at MODEL_FLOOR, as a
-    /// black modelling view would read as a fault.
+    /// y `Stripes::uniform` for zebra stripes, z 1 to colour each body. Outside the Render workspace's look the gain stops at MODEL_FLOOR,
+    /// as a black modelling view would read as a fault.
     pub fn light(self) -> [f32; 4] {
-        let gain = if self.studio.is_some() { self.brightness } else { self.brightness.max(MODEL_FLOOR) };
+        let gain = if self.rich() { self.brightness } else { self.brightness.max(MODEL_FLOOR) };
         [gain, self.zebra.map_or(0.0, Stripes::uniform), f32::from(u8::from(self.body_colors)), 0.0]
     }
 }

@@ -109,6 +109,7 @@ fn the_uniform_carries_the_switches_and_lights() {
         floor: true,
         bloom: 0.4,
         refraction: Default::default(),
+        rich: true,
     };
     let u = uniforms(look, Some((Vec3::ZERO, Vec3::splat(10.0))));
     assert_eq!(u.key, [0.0, 0.0, 1.0, KEY_INTENSITY]);
@@ -139,6 +140,7 @@ fn an_imported_panorama_lights_alone_with_its_own_diffuse_light() {
         floor: true,
         bloom: 0.0,
         refraction: Default::default(),
+        rich: true,
     };
     let u = uniforms(look, None);
     assert_eq!((u.key[3], u.fill[3]), (0.0, 0.0));
@@ -228,6 +230,7 @@ fn a_room_turns_by_its_setting_and_the_shader_is_told() {
         floor: false,
         bloom: 0.0,
         refraction: Default::default(),
+        rich: true,
     };
     let u = uniforms(look, None);
     assert_eq!(&u.lamp_count[2..], &[0.25, 2.0]);

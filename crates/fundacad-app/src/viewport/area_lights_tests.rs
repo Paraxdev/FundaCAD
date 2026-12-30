@@ -413,6 +413,7 @@ fn the_area_lights_build_on_every_backend() {
             floor: true,
             bloom: 0.0,
             refraction: Default::default(),
+            rich: true,
         };
         let bounds = Some((Vec3::splat(-10.0), Vec3::splat(10.0)));
         studio.prepare(&device, &queue, look, bounds, 1, &[], f32::MAX, &scene);

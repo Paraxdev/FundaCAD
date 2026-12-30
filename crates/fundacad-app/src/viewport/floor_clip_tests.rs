@@ -90,6 +90,7 @@ fn overlay(c: &Case, floor: bool) -> Overlay {
         floor,
         bloom: 0.0,
         refraction: Default::default(),
+        rich: true,
     };
     Overlay { look: Look { studio: Some(look), ..Default::default() }, moved: c.moved.clone(), ..Default::default() }
 }

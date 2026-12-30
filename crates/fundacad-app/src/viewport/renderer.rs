@@ -2081,7 +2081,11 @@ impl Renderer {
             studio.refract_mut().release();
         }
         let device_size = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
-        let scene_extra = if overlay.look.studio.is_some() && !self.traced {
+        let rich = overlay.look.rich() && !self.traced;
+        if let Some(studio) = self.studio.as_mut() {
+            studio.show_ao(&self.device, rich);
+        }
+        let scene_extra = if rich {
             let mut extra: Vec<u32> = overlay.clip.into_iter().flatten().map(f32::to_bits).collect();
             if let Some((body, offset)) = overlay.stretch {
                 extra.extend([body as u32, offset.x.to_bits(), offset.y.to_bits(), offset.z.to_bits()]);
@@ -2098,8 +2102,8 @@ impl Renderer {
             Vec::new()
         };
         let spin = self.taa.on() && !self.still;
-        let ao_step = match (overlay.look.studio.filter(|_| !self.traced), self.studio.as_mut()) {
-            (Some(_), Some(studio)) if studio.ao().is_some() => {
+        let ao_step = match (rich, self.studio.as_mut()) {
+            (true, Some(studio)) if studio.ao().is_some() => {
                 studio.ao_resize(&self.device, device_size);
                 let mut extra = scene_extra.clone();
                 if super::reflect::enabled() {
@@ -2120,8 +2124,7 @@ impl Renderer {
             }
             _ => Vec::new(),
         };
-        let bounce_on = overlay.look.studio.is_some()
-            && !self.traced
+        let bounce_on = rich
             && !print_on(&uniforms)
             && self.studio().is_some_and(|s| s.bounce().is_some())
             && self.bodies.iter().any(|b| b.index_count > 0);
@@ -2171,8 +2174,7 @@ impl Renderer {
         } else {
             self.bounce_settle = Default::default();
         }
-        let accumulate = overlay.look.studio.is_some()
-            && !self.traced
+        let accumulate = rich
             && self.studio().is_some()
             && self.float_targets
             && super::jitter::enabled()
@@ -2192,7 +2194,7 @@ impl Renderer {
             if self.accum.is_none() {
                 self.accum = Some(super::jitter::AccumGpu::new(&self.device, self.format, DEPTH, SAMPLES));
             }
-        } else if overlay.look.studio.is_none() {
+        } else if !overlay.look.rich() {
             self.targets.as_mut().expect("targets were just ensured").history = None;
         }
         let prepass_size = self.studio().and_then(|s| s.ao()).and_then(|a| a.prepass()).map(|(p, _)| {
@@ -2231,8 +2233,7 @@ impl Renderer {
             }
             _ => None,
         };
-        let reflect_on = overlay.look.studio.is_some()
-            && !self.traced
+        let reflect_on = rich
             && !print_on(&uniforms)
             && self.studio().is_some_and(|s| s.reflect().is_some())
             && self.bodies.iter().any(|b| b.index_count > 0);

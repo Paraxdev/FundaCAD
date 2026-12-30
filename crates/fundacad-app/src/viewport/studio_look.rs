@@ -27,7 +27,7 @@ pub const DARKNESS: f32 = 0.65;
 /// How far the floor's contact taps reach, in contact texels.
 const CONTACT_BLUR_TEXELS: f32 = 8.0;
 
-/// What the Render workspace's lit look adds to a frame.
+/// What the Realtime look adds to a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StudioLook {
     pub room: Room,
@@ -44,6 +44,9 @@ pub struct StudioLook {
     /// renderPrefs.ts bloom, the slider's 0 to 1.
     pub bloom: f32,
     pub refraction: super::refract::Refraction,
+    /// The Render workspace's occlusion, bounced light, reflections and settling frames, which the Model workspace
+    /// leaves out so an edit stays quick.
+    pub rich: bool,
 }
 
 impl StudioLook {

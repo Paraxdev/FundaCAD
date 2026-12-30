@@ -76,6 +76,7 @@ fn overlay(colors: &[u32], realtime: bool) -> Overlay {
         floor: true,
         bloom: 0.0,
         refraction: Default::default(),
+        rich: true,
     });
     let finish = |c: &u32| material::gpu(Some(&Finish { metallic: 0.0, roughness: 0.6, ..Finish::plain(*c) }));
     Overlay {

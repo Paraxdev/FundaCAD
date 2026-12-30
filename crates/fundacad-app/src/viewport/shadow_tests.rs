@@ -207,6 +207,7 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
             floor: true,
             bloom: 0.0,
             refraction: Default::default(),
+            rich: true,
         };
         let bounds = Some((glam::Vec3::new(-10.0, -10.0, 0.0), glam::Vec3::new(10.0, 10.0, 12.0)));
         let scene = Scene { lights: &lights, background: [0.0; 4], casters: 1, emitters: &[] };

@@ -1473,6 +1473,13 @@ impl Viewport {
         if let Some((b, _)) = stretch {
             reliefs.clear(b);
         }
+        let mut look = look::Look::of(&self.win.display);
+        // FundaCAD 1 lets nothing glow while a sketch is open, whose lines read worse over it.
+        if let Some(s) = look.studio.as_mut().filter(|_| self.sketch.is_some()) {
+            s.bloom = 0.0;
+        }
+        // The document's lamps and what they and the camera leave out belong to the picture, not to modelling.
+        let picture = self.win.display.workspace == studio::Workspace::Render;
         Overlay {
             reliefs,
             nears: self.nears(),
@@ -1488,7 +1495,7 @@ impl Viewport {
             datums,
             datum_planes,
             datums_on_top,
-            look: look::Look::of(&self.win.display),
+            look,
             edges: self.win.display.shows(OverlayKind::Edges),
             edges_pickable: self.arm().is_some_and(|a| a.kind == crate::selection::PickKind::Edge),
             thin_edges: 0.0,
@@ -1510,15 +1517,17 @@ impl Viewport {
             body_numbers: self.scene.bodies.iter().map(|b| fundacad_tracer::body_number(&b.source.id)).collect(),
             graphs: finishes.iter().map(|f| f.as_ref().map(|f| f.graph.clone()).unwrap_or_default()).collect(),
             face_graphs: faces.iter().map(|faces| faces.iter().map(|(_, f)| f.graph.clone()).collect()).collect(),
-            flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
-            lights: lights::lights(self.doc()).into_iter().filter(|l| l.visible).collect(),
+            flags: (self.scene.bodies.iter().filter(|_| picture))
+                .map(|b| lights::flags_of(self.doc(), &b.source.id))
+                .collect(),
+            lights: lights::lights(self.doc()).into_iter().filter(|l| picture && l.visible).collect(),
         }
     }
 
     /// Whether the view draws what a material's Displacement moves.
     fn shows_relief(&self) -> bool {
         let d = &self.win.display;
-        d.view_mode == ViewMode::Pathtraced || look::Look::of(d).studio.is_some()
+        d.view_mode == ViewMode::Pathtraced || look::Look::of(d).rich()
     }
 
     fn reliefs(&self, finishes: &[Option<material::Finish>], faces: &[Vec<(u32, material::Finish)>]) -> relief::Shown {

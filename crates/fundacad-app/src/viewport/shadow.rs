@@ -137,6 +137,7 @@ pub struct StudioGpu {
     /// None when FUNDACAD_REALTIME_AO=0, so a GPU that cannot draw its float buffers never builds them.
     ao: Option<super::ao::AoGpu>,
     ao_open: wgpu::TextureView,
+    ao_shown: bool,
     no_map: wgpu::TextureView,
     /// The 2048 key map, made only once shadows are first asked for.
     key_map: Option<wgpu::TextureView>,
@@ -850,6 +851,7 @@ impl StudioGpu {
             wear_map,
             ao,
             ao_open,
+            ao_shown: true,
             no_map,
             key_map: None,
             glass_map: None,
@@ -1195,7 +1197,8 @@ impl StudioGpu {
         let reflections =
             (r.and_then(|r| r.ssr_view()).unwrap_or(none), r.and_then(|r| r.mirror_view()).unwrap_or(none));
         let screen = b.and_then(|b| b.screen_view()).unwrap_or(none);
-        self.bind_group = group(self.ao.as_ref().and_then(|a| a.view()).unwrap_or(&self.ao_open), reflections, screen);
+        let ao = self.ao.as_ref().filter(|_| self.ao_shown).and_then(|a| a.view()).unwrap_or(&self.ao_open);
+        self.bind_group = group(ao, reflections, screen);
         self.mirror_group = group(&self.ao_open, (none, none), none);
     }
 
@@ -1292,6 +1295,13 @@ impl StudioGpu {
 
     pub fn area_lit(&self) -> bool {
         self.area_lit
+    }
+
+    /// Whether the bodies read the occlusion, whose last frame would stay on them while nothing draws it anew.
+    pub fn show_ao(&mut self, device: &wgpu::Device, on: bool) {
+        if std::mem::replace(&mut self.ao_shown, on) != on {
+            self.regroup(device);
+        }
     }
 
     /// Sizes the occlusion buffers to a frame of `size` device pixels.

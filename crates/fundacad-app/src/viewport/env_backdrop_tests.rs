@@ -38,6 +38,7 @@ fn look(pano: Option<PanoLook>, turn: f32) -> StudioLook {
         floor: false,
         bloom: 0.0,
         refraction: Default::default(),
+        rich: true,
     }
 }
 
