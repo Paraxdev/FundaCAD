@@ -11,6 +11,8 @@ use glam::{Mat4, Vec2, Vec3};
 use gpui_wgpu::wgpu;
 use std::f32::consts::PI;
 
+use super::batch::Target;
+
 /// Frames blended before the view counts as converged and stops asking for more.
 pub const FRAMES: u32 = 32;
 /// Search slices and steps per side a frame.
@@ -484,7 +486,7 @@ impl AoGpu {
         }
     }
 
-    /// Records the prepass, `draw` drawing the solid bodies with group 1 bound per draw, then the search blended into
+    /// Records the prepass, `draw` drawing the solid bodies with the pipeline and group 2 it is given, then the search blended into
     /// the history at `weight`.
     pub fn encode(
         &self,
@@ -492,7 +494,7 @@ impl AoGpu {
         encoder: &mut wgpu::CommandEncoder,
         view: &View,
         (weight, frame): (f32, u32),
-        draw: impl Fn(&mut wgpu::RenderPass<'_>),
+        draw: impl Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline, &wgpu::BindGroup, Target<'_>),
     ) {
         let Some(b) = &self.buffers else { return };
         let u = Uniforms {
@@ -526,9 +528,8 @@ impl AoGpu {
                 }),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.prepass);
-            pass.set_bind_group(2, &self.pictures, &[]);
-            draw(&mut pass);
+            let target = Target { colour: &[Some(POSITION), Some(NORMAL)], depth: DEPTH, samples: 1 };
+            draw(&mut pass, &self.prepass, &self.pictures, target);
         }
         super::pass_time::mark(encoder, "prepass");
         {

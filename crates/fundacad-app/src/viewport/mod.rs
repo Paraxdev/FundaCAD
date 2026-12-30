@@ -7,6 +7,10 @@ mod area;
 mod area_escape_tests;
 mod area_lights;
 mod axis_handles;
+mod batch;
+#[cfg(test)]
+#[path = "batch_tests.rs"]
+mod batch_tests;
 mod blend;
 mod blend_chain;
 mod blend_faces;
@@ -14,6 +18,7 @@ mod blend_handle;
 pub mod blend_tool;
 mod bloom;
 mod blur;
+mod body_buffers;
 mod build_log;
 mod build_stop;
 pub mod build_wait;
@@ -133,6 +138,7 @@ pub use fundacad_core::material_library;
 pub mod mesh;
 pub mod mirror;
 pub mod motion;
+mod motion_quality;
 pub mod navigate;
 mod near;
 mod origin_tiles;
@@ -227,6 +233,7 @@ pub mod studio;
 mod studio_env;
 pub mod studio_lamps;
 pub mod studio_look;
+mod stutter;
 mod sweep_outline;
 mod taa;
 mod thickness;
@@ -246,7 +253,7 @@ pub mod wear;
 mod wear_map;
 mod wire;
 
-pub use sketching::{install as install_sketch, CURVE, LOOSE_OPEN};
+pub use sketching::{install as install_sketch, LitBy, CURVE, LOOSE_OPEN};
 pub use views::View;
 
 use std::path::Path;
@@ -305,6 +312,7 @@ pub use view_step::StepDir;
 use crate::engine::{self, Opened, Session};
 use crate::i18n::{self, tr};
 use crate::plastic::{self, Grip};
+use crate::prefs::render_mode::RenderMode;
 
 /// Index GPUI samples the main 3D view from.
 const MAIN_TEXTURE: u32 = gpui_wgpu::EXTERNAL_TEXTURE_BASE;
@@ -385,6 +393,12 @@ pub(crate) struct ViewWindow {
     hooks: Vec<std::rc::Rc<dyn plugin_view::ViewHook>>,
     motion: motion::Motion,
     lowered: power::Lowered,
+    pace: motion_quality::Pace,
+    stutter: stutter::Stutter,
+    /// The view's size and rendering mode at the last frame, a change of them is not the machine being slow.
+    paced: Option<(Size<Pixels>, RenderMode)>,
+    /// The rendering modes the view was called slow in, each said once.
+    slow_told: Vec<RenderMode>,
     renderer: Option<Renderer>,
     pub(crate) bounds: Bounds<Pixels>,
     backend: Option<String>,
@@ -422,6 +436,10 @@ impl ViewWindow {
             hooks: Vec::new(),
             motion: Default::default(),
             lowered: Default::default(),
+            pace: Default::default(),
+            stutter: Default::default(),
+            paced: None,
+            slow_told: Vec::new(),
             renderer: None,
             bounds: Bounds::default(),
             backend: None,
@@ -780,7 +798,7 @@ impl Viewport {
         w.motion.smooth = smooth;
         w.trace.forget();
         // FundaCAD 1's documentSwap.ts: the workspace belongs to the sitting with a document, the next starts in Model.
-        w.display.workspace = studio::Workspace::Model;
+        w.display.enter(studio::Workspace::Model);
         w.display.trace.pano = None;
         display::set_sketch_flat(false);
         display::set_orbiting(false);
@@ -1654,11 +1672,55 @@ impl Viewport {
         self.win.renderer.as_mut()
     }
 
+    /// Whether the picture is made anew for something else than the camera, so its frames tell nothing of the machine.
+    fn frames_busy(&self) -> bool {
+        self.building()
+            || self.stream.is_some()
+            || self.win.renderer.as_ref().is_none_or(|r| r.env_pending() || r.uploading())
+    }
+
+    /// The share of the full size this frame draws at, and has the time the frame takes measured where the camera
+    /// moved.
+    fn pace_frame(&mut self, window: &Window, cx: &mut Context<Self>) -> f32 {
+        let now = std::time::Instant::now();
+        let mode = crate::prefs::render_mode::current();
+        // Matcap waits for geometry, not pixels, and a traced picture on top hides this one.
+        let bound =
+            mode == RenderMode::Potato || (self.win.display.view_mode != ViewMode::Matcap && !self.win.trace.shown());
+        let (share, moved) = self.win.pace.frame(&self.win.camera, bound, mode, now);
+        let now_drawn = Some((self.win.bounds.size, mode));
+        let changed = std::mem::replace(&mut self.win.paced, now_drawn) != now_drawn;
+        let apart = changed || !window.is_window_active() || self.frames_busy();
+        self.win.stutter.drawn(apart, now);
+        if moved && !apart {
+            let (view, began) = (cx.weak_entity(), self.win.pace.began.unwrap_or(now));
+            window.on_next_frame(move |_, cx| {
+                let now = std::time::Instant::now();
+                let ms = now.saturating_duration_since(began).as_secs_f32() * 1000.0;
+                view.update(cx, |v, cx| v.frame_took(ms, bound, mode, now, cx)).ok();
+            });
+        }
+        share
+    }
+
+    fn frame_took(&mut self, ms: f32, bound: bool, mode: RenderMode, now: std::time::Instant, cx: &mut Context<Self>) {
+        if self.frames_busy() {
+            return;
+        }
+        self.win.pace.took(ms, bound, now);
+        if self.win.stutter.sample(ms, now) && !self.win.slow_told.contains(&mode) {
+            self.win.stutter.reset();
+            self.win.slow_told.push(mode);
+            crate::prefs::lighter::offer(mode, cx);
+        }
+    }
+
     /// Returns true when a new renderer was made, so views showing the backend can update.
     fn paint(
         &mut self,
         bounds: Bounds<Pixels>,
         [accent, error, pick_line, ink]: [u32; 4],
+        share: f32,
         window: &mut Window,
     ) -> bool {
         if std::mem::replace(&mut self.win.bounds, bounds) != bounds && self.tool.is_some() {
@@ -1670,9 +1732,10 @@ impl Viewport {
         let mut overlay = self.overlay(accent);
         let power = self.power_overlay(&mut overlay);
         let scale = power.ratio(window.scale_factor());
+        let drawn = scale * share;
         let size = size(
-            DevicePixels((bounds.size.width.as_f32() * scale).round() as i32),
-            DevicePixels((bounds.size.height.as_f32() * scale).round() as i32),
+            DevicePixels((bounds.size.width.as_f32() * drawn).round() as i32),
+            DevicePixels((bounds.size.height.as_f32() * drawn).round() as i32),
         );
         overlay.sketches = self.profile_triangles(accent);
         overlay.sketches.extend(self.outline_triangles(accent, error));
@@ -1690,10 +1753,10 @@ impl Viewport {
         let renderer = self.win.renderer.as_mut().expect("made above");
         renderer.set_background(self.win.background);
         let panels = match power.frost {
-            true => self.win.frosted.iter().map(|f| blur::Panel::new(f, bounds.origin, scale)).collect(),
+            true => self.win.frosted.iter().map(|f| blur::Panel::new(f, bounds.origin, drawn)).collect(),
             false => Vec::new(),
         };
-        renderer.set_frost(panels, scale);
+        renderer.set_frost(panels, drawn);
         renderer.set_traced(self.win.trace.shown());
         let index = renderer.render(&self.scene, camera, &overlay, mask, &tint, size);
         let over_trace = renderer.over_trace_index();
@@ -2073,7 +2136,9 @@ impl Viewport {
 impl Render for Viewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
+        self.win.pace.began = Some(std::time::Instant::now());
         self.sync_sketch_chrome(cx);
+        self.settle_lit();
         self.sync_touch_keyboard(window);
         if self.section_watch() {
             let id = cx.entity_id();
@@ -2391,11 +2456,17 @@ impl Render for Viewport {
                             } else {
                                 this.material_reaim(window.mouse_position(), &window.modifiers(), cx);
                             }
-                            if this.tick(reduce) {
+                            if this.win.renderer.is_none() {
+                                crate::prefs::lighter::at_start(cx);
+                            }
+                            let ticking = this.tick(reduce);
+                            let share = this.pace_frame(window, cx);
+                            // Asked after the pace, as the last frame of a move can be the one that lowers the size.
+                            if ticking || this.win.pace.reduced() {
                                 let id = cx.entity_id();
                                 window.on_next_frame(move |_, cx| cx.notify(id));
                             }
-                            if this.paint(bounds, [accent, error, pick_line, ink], window) {
+                            if this.paint(bounds, [accent, error, pick_line, ink], share, window) {
                                 cx.notify();
                             }
                             if this

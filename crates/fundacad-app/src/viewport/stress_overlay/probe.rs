@@ -111,7 +111,7 @@ pub(super) fn pill(t: &Theme, text: String) -> Div {
         .rounded(px(crate::theme::R_SM))
         .squircle()
         .bg(t.float_bg_solid.fade(0.85))
-        .text_size(px(12.))
+        .text_size(crate::prefs::label_size::font(crate::theme::FS_SMALL))
         .text_color(t.text)
         .whitespace_nowrap()
         .child(text)

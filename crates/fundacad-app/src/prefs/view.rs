@@ -7,6 +7,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::direct_edit;
+use super::label_size::{self, LabelSize};
 use super::mcp::{self, Host};
 use super::navigation::{self, PivotPref, Smoothing, TwoFinger, Wheel};
 use super::render_mode::{self, RenderMode};
@@ -549,6 +550,11 @@ impl PrefsWindow {
             crate::settings::set(cx, NOTICE_TIME_KEY, &id);
             cx.refresh_windows();
         });
+        let sizes = LabelSize::ALL.map(|s| (s, t(s.name())));
+        let labels = seg("prefs-viewport-labels", sizes, label_size::current(), |s: LabelSize, _, cx| {
+            crate::settings::set(cx, label_size::KEY, &s.id());
+            cx.refresh_windows();
+        });
         let single = commands::single_keys(cx);
         let wait = dwell::hover_dwell().as_millis() as u64;
         let last = (DWELLS.len() - 1) as f32;
@@ -581,6 +587,11 @@ impl PrefsWindow {
                 single,
                 move |cx| commands::set_single_keys(cx, !single),
             )),
+            wide(
+                PrefsCard::new("pc-viewport-labels", t("prefs.viewportLabels.title"))
+                    .control(labels)
+                    .hint(t("prefs.viewportLabels.hint")),
+            ),
             wide(
                 PrefsCard::new("pc-notice-time", t("prefs.notice.title")).control(notice).hint(t("prefs.notice.hint")),
             ),

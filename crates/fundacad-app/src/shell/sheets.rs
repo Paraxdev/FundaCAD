@@ -199,7 +199,7 @@ fn clamp_sheet(
     let right = (width - w - GAP).max(GAP);
     let bottom = (height - h - GAP).max(GAP);
     let left = if upright || tight { GAP } else { 2. * GAP + RAIL_W };
-    let top = if upright && !tight { view_cube::MARGIN + view_cube::SIZE + GAP } else { GAP };
+    let top = if upright && !tight { view_cube::MARGIN + view_cube::size() + GAP } else { GAP };
     point(px(at.x.as_f32().clamp(left.min(right), right)), px(at.y.as_f32().clamp(top.min(bottom), bottom)))
 }
 
@@ -355,7 +355,7 @@ pub(super) fn notice_span() -> (f32, f32) {
     if now.tight || (SHEET.get() && !now.upright) {
         return (left, right);
     }
-    (left, right.max(3. * GAP + TARGET + 8. + view_cube::SIZE))
+    (left, right.max(3. * GAP + TARGET + 8. + view_cube::size()))
 }
 
 /// How far up from the window's bottom that stretch starts: over the running tool's buttons and an upright sheet.
@@ -531,6 +531,8 @@ impl Shell {
                         |_, _, _, _| {},
                     )
                     .absolute()
+                    .top_0()
+                    .left_0()
                     .size_full(),
                 );
             let cube = div()

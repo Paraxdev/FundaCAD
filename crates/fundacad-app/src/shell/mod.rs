@@ -676,6 +676,8 @@ impl Render for Shell {
                                 |_, _, _, _| {},
                             )
                             .absolute()
+                            .top_0()
+                            .left_0()
                             .size_full(),
                         )
                         .child(
@@ -690,7 +692,7 @@ impl Render for Shell {
                         .children(card.map(|c| {
                             let w = params::place::card_w(stage_w(window));
                             // Under the view cube, as FundaCAD 1's floating panels sit.
-                            let top = view_cube::MARGIN + view_cube::SIZE + FLOAT_GAP;
+                            let top = view_cube::MARGIN + view_cube::size() + FLOAT_GAP;
                             div()
                                 .absolute()
                                 .top(px(top))
@@ -711,6 +713,8 @@ impl Render for Shell {
                                         |_, _, _, _| {},
                                     )
                                     .absolute()
+                                    .top_0()
+                                    .left_0()
                                     .size_full(),
                                 )
                         })),

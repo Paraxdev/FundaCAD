@@ -70,21 +70,23 @@ pub struct Toast {
     pub message: SharedString,
     pub kind: Kind,
     pub action: Option<ToastAction>,
+    /// A second button that keeps this toast away from now on.
+    pub never: Option<Rc<dyn Fn(&mut App)>>,
     /// A time of its own, which only ever lengthens the kind's.
     pub own: Option<Duration>,
 }
 
 impl Toast {
     pub fn info(message: impl Into<SharedString>) -> Self {
-        Self { message: message.into(), kind: Kind::Info, action: None, own: None }
+        Self { message: message.into(), kind: Kind::Info, action: None, never: None, own: None }
     }
 
     pub fn warning(message: impl Into<SharedString>) -> Self {
-        Self { message: message.into(), kind: Kind::Warning, action: None, own: None }
+        Self { message: message.into(), kind: Kind::Warning, action: None, never: None, own: None }
     }
 
     pub fn error(message: impl Into<SharedString>) -> Self {
-        Self { message: message.into(), kind: Kind::Error, action: None, own: None }
+        Self { message: message.into(), kind: Kind::Error, action: None, never: None, own: None }
     }
 
     /// A button, such as Undo, that runs `run` and closes the toast.
@@ -95,6 +97,12 @@ impl Toast {
         run: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
         self.action = Some(ToastAction { label: label.into(), icon, run: Rc::new(run) });
+        self
+    }
+
+    /// A Do not show again button, `run` remembers the answer.
+    pub fn or_never(mut self, run: impl Fn(&mut App) + 'static) -> Self {
+        self.never = Some(Rc::new(run));
         self
     }
 
@@ -331,7 +339,7 @@ fn toast_card(
     live: bool,
     cx: &mut gpui::Context<super::Overlay>,
 ) -> gpui::Stateful<gpui::Div> {
-    use crate::theme::{FS_BODY, R_LG, R_MD, S_2, S_3, S_4};
+    use crate::theme::{FS_BODY, R_LG, S_2, S_3, S_4};
     use crate::ui::tokens::focus_outline;
     use gpui::prelude::FluentBuilder as _;
     use gpui::*;
@@ -342,6 +350,13 @@ fn toast_card(
         Kind::Error => t.error.into(),
     };
     let bg: Hsla = if item.toast.kind == Kind::Error { t.error_tint.into() } else { t.panel_2.into() };
+    let text = div().debug_selector(|| "toast-text".into()).child(item.toast.message.clone());
+    let action = item.toast.action.clone().map(|a| toast_link(t, ("toast-action", id), a, id, live, cx));
+    let never = item.toast.never.clone().map(|run| {
+        let label = crate::i18n::t("toast.never").into();
+        let a = ToastAction { label, icon: "mute", run: Rc::new(move |_, cx| run(cx)) };
+        toast_link(t, ("toast-never", id), a, id, live, cx)
+    });
     crate::ui::text(t, FS_BODY)
         .id(("toast", id))
         .when(live, |d| d.occlude())
@@ -357,33 +372,15 @@ fn toast_card(
         .border_1()
         .border_color(border)
         .shadow(t.shadow_3.clone())
-        .child(div().flex_1().min_w_0().child(item.toast.message.clone()))
-        .when_some(item.toast.action.clone(), |d, a| {
-            let wash = t.accent_wash;
-            let link = div()
-                .id(("toast-action", id))
-                .debug_selector(|| "toast-action".into())
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(crate::ui::tokens::S_1_5))
-                .px(px(S_2))
-                .rounded(px(R_MD))
-                .squircle()
-                .text_color(t.accent)
-                .child(crate::ui::icon(a.icon, crate::ui::tokens::S_4, t.accent))
-                .child(a.label.clone());
-            let link = link.when(live, |l| {
-                l.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
-                    this.toasts.dismiss_fading(id, Some(&**cx));
-                    let arms = this.toasts.resume_due();
-                    this.arm_toasts(arms, cx);
-                    cx.notify();
-                    let run = a.run.clone();
-                    window.defer(cx, move |window, cx| run(window, cx));
-                }))
-            });
-            d.child(crate::motion::hover_bg(("toast-action-bg", id), link, crate::theme::Rgb::TRANSPARENT, wash))
+        .map(|d| match never {
+            None => d.child(text.flex_1().min_w_0()).children(action),
+            // Two buttons beside the text leave a phone no room for it.
+            Some(never) => {
+                let links = div().flex().flex_wrap().gap(px(S_2)).children(action).child(never);
+                let lines = div().flex_1().min_w_0().flex().flex_col().gap(px(S_2)).child(text).child(links);
+                // A card sized by its content takes the buttons for one line and runs out of the window.
+                d.when(crate::ui::compact::on(), |d| d.w_full()).child(lines)
+            }
         })
         .when(item.toast.hold().is_none(), |d| {
             let ring = focus_outline(t);
@@ -401,4 +398,43 @@ fn toast_card(
             }))
         })
         .when(live, |d| d.on_click(cx.listener(move |this, _, _, cx| this.dismiss_toast(id, cx))))
+}
+
+/// A button of toast `id`, which closes it and runs `a`.
+fn toast_link(
+    t: &crate::theme::Theme,
+    key: (&'static str, u64),
+    a: ToastAction,
+    id: u64,
+    live: bool,
+    cx: &mut gpui::Context<super::Overlay>,
+) -> gpui::AnyElement {
+    use crate::theme::{Rgb, R_MD, S_2};
+    use gpui::prelude::FluentBuilder as _;
+    use gpui::*;
+    let link = div()
+        .id(key)
+        .debug_selector(|| key.0.into())
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(crate::ui::tokens::S_1_5))
+        .px(px(S_2))
+        .rounded(px(R_MD))
+        .squircle()
+        .text_color(t.accent)
+        .child(crate::ui::icon(a.icon, crate::ui::tokens::S_4, t.accent))
+        .child(a.label.clone());
+    let link = link.when(live, |l| {
+        l.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
+            this.toasts.dismiss_fading(id, Some(&**cx));
+            let arms = this.toasts.resume_due();
+            this.arm_toasts(arms, cx);
+            cx.notify();
+            let run = a.run.clone();
+            window.defer(cx, move |window, cx| run(window, cx));
+        }))
+    });
+    let bg = ("toast-link-bg", id * 2 + u64::from(key.0 == "toast-never"));
+    crate::motion::hover_bg(bg, link, Rgb::TRANSPARENT, t.accent_wash).into_any_element()
 }

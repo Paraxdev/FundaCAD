@@ -169,6 +169,16 @@ fn the_finer_settings_write_the_material_each_as_one_undo_step(app: &mut TestApp
     cx.run_until_parked();
     assert_eq!(entry(&vp, cx), start, "a pick is one step");
 
+    click("rd-ior-diamond", cx);
+    assert_eq!(entry(&vp, cx)["ior"], json!(2.42));
+    click("rd-ior-water", cx);
+    assert_eq!(entry(&vp, cx)["ior"], json!(1.33));
+    for want in [json!(2.42), Value::Null] {
+        cx.simulate_keystrokes(undo);
+        cx.run_until_parked();
+        assert_eq!(entry(&vp, cx)["ior"], want, "each pick is a step of its own");
+    }
+
     typed("rd-val-specular", "0.4", cx);
     typed("rd-val-anisotropyRotation", "45", cx);
     typed("rd-val-sheen", "0.5", cx);

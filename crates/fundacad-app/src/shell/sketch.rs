@@ -18,7 +18,7 @@ use crate::ui::compact;
 use crate::ui::controls::CHECK_R;
 use crate::ui::tokens::ROW_ICON;
 use crate::ui::{float_card, icon, text};
-use crate::viewport::{Viewport, CURVE, LOOSE_OPEN};
+use crate::viewport::{LitBy, Viewport, CURVE, LOOSE_OPEN};
 
 impl Shell {
     /// The Sketch Palette, which takes History's place while sketching. None while not sketching.
@@ -229,8 +229,8 @@ fn held_row(t: &Theme, hold: &Hold, viewport: &Entity<Viewport>) -> AnyElement {
         .cursor_pointer()
         .tooltip(crate::ui::tooltip::text(crate::i18n::t("sketchPalette.status.select")))
         .on_hover(move |on, _, cx| {
-            let ids = if *on { lit.clone() } else { Vec::new() };
-            light.update(cx, |v, cx| v.light_sketch_shapes(ids, true, cx));
+            let ids = on.then(|| lit.clone());
+            light.update(cx, |v, cx| v.light_sketch_shapes(LitBy::Loose, ids, cx));
         })
         .on_click(move |_, _, cx| pick.update(cx, |v, cx| v.select_sketch_shapes(ids.clone(), cx)));
     hover_bg("palette-held-bg", row, Rgb::TRANSPARENT, t.raised).into_any_element()
@@ -302,6 +302,7 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<Viewport>) -> AnyElem
     let first = r.entities.first().cloned();
     let row = div()
         .id(ElementId::Name(format!("rel:{i}").into()))
+        .debug_selector(move || format!("rel-{i}"))
         .group(group.clone())
         .flex_none()
         .flex()
@@ -353,8 +354,8 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<Viewport>) -> AnyElem
             )
         })
         .on_hover(move |on, _, cx| {
-            let ids = lit.clone();
-            v1.update(cx, |v, cx| v.light_sketch_shapes(ids, *on, cx));
+            let ids = on.then(|| lit.clone());
+            v1.update(cx, |v, cx| v.light_sketch_shapes(LitBy::Relation(i), ids, cx));
         })
         .on_click(move |_, _, cx| {
             let id = first.clone();

@@ -17,7 +17,7 @@ use crate::theme::{
 };
 use crate::ui::field::Check;
 use crate::ui::{compact, icon, text, tooltip};
-use crate::viewport::Viewport;
+use crate::viewport::{LitBy, Viewport};
 
 const FIELD: &str = "dim:";
 const SHAPE_H: f32 = 28.;
@@ -183,7 +183,7 @@ impl Shell {
             cx.defer(move |cx| {
                 v.update(cx, |v, cx| {
                     v.light_sketch_dim(lit, cx);
-                    v.light_sketch_shapes(shapes.unwrap_or_default(), true, cx);
+                    v.light_sketch_shapes(LitBy::Field, shapes, cx);
                 })
             });
         }
@@ -261,6 +261,7 @@ impl Shell {
             .on_mouse_down_out(cx.listener(|this, _, window, cx| this.commit_typed_dim(window, cx)));
         let group = id("dim-row");
         let actions = r.dim.constraint.map(|c| self.dim_actions(t, r, c, &group, cx));
+        let slot = r.slot.clone();
         let (light, pick, lit, shapes) =
             (self.viewport.clone(), self.viewport.clone(), r.shapes.clone(), r.shapes.clone());
         let row = div()
@@ -278,8 +279,8 @@ impl Shell {
             .child(div().relative().flex_1().min_w_0().flex().items_center().child(name).children(actions))
             .child(boxed.child(field))
             .on_hover(move |on, _, cx| {
-                let ids = lit.clone();
-                light.update(cx, |v, cx| v.light_sketch_shapes(ids, *on, cx));
+                let ids = on.then(|| lit.clone());
+                light.update(cx, |v, cx| v.light_sketch_shapes(LitBy::Dimension(slot.clone()), ids, cx));
             })
             .on_click(move |_, _, cx| pick.update(cx, |v, cx| v.select_sketch_shapes(shapes.clone(), cx)));
         hover_bg(id("dim-bg"), row, Rgb::TRANSPARENT, t.raised).into_any_element()
@@ -370,6 +371,7 @@ fn row_button(t: &Theme, id: SharedString, sign: &'static str) -> Stateful<Div> 
 
 fn shape_row(t: &Theme, r: &ShapeRow, viewport: &Entity<Viewport>) -> AnyElement {
     let (light, pick, remove) = (viewport.clone(), viewport.clone(), viewport.clone());
+    let row_id = r.id.clone();
     let (lit, id, gone) = (vec![r.id.clone()], r.id.clone(), r.id.clone());
     let part = |p: &str| SharedString::from(format!("{p}:{}", r.id));
     let (group, name) = (part("shape-row"), r.name());
@@ -403,8 +405,8 @@ fn shape_row(t: &Theme, r: &ShapeRow, viewport: &Entity<Viewport>) -> AnyElement
                 }),
         )
         .on_hover(move |on, _, cx| {
-            let ids = lit.clone();
-            light.update(cx, |v, cx| v.light_sketch_shapes(ids, *on, cx));
+            let ids = on.then(|| lit.clone());
+            light.update(cx, |v, cx| v.light_sketch_shapes(LitBy::Shape(row_id.clone()), ids, cx));
         })
         .on_click(move |ev, _, cx| {
             let m = ev.modifiers();

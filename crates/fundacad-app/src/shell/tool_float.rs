@@ -19,9 +19,9 @@ const SHOWN: &str = "tool.cardShown";
 const READOUT: f32 = 24.;
 /// Covering the value being typed or another card is worse than covering a part of a large face.
 const CARD_COST: f32 = 20.;
-/// Without room for all, a part of the view cube goes under before the value box does,
-const CUBE_COST: f32 = 1.;
-/// and a line of help before the picked face does.
+/// Without room for all, the view cube goes under before the value box and the picked face do,
+const CUBE_COST: f32 = 0.15;
+/// and so does a line of help.
 const HELP_COST: f32 = 0.25;
 
 #[derive(Default)]

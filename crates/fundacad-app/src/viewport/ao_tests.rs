@@ -206,7 +206,7 @@ fn the_occlusion_builds_and_blends_on_every_backend() {
             studio.ao_resize(&device, (64, 48));
             let view = Scene::new(true).view;
             let mut encoder = device.create_command_encoder(&Default::default());
-            studio.ao().expect("built").encode(&queue, &mut encoder, &view, (1.0, 0), |_| {});
+            studio.ao().expect("built").encode(&queue, &mut encoder, &view, (1.0, 0), |_, _, _, _| {});
             queue.submit(Some(encoder.finish()));
             device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
         }

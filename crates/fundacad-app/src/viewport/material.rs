@@ -1251,6 +1251,9 @@ impl Soft {
     }
 }
 
+/// Clear materials by how strongly they bend light, the key of their name and their index of refraction.
+pub const CLEAR: [(&str, f32); 4] = [("water", 1.33), ("glass", 1.5), ("crystal", 2.0), ("diamond", 2.42)];
+
 pub const SOFT: [Soft; 5] = [
     Soft { key: "skin", color: 0xd0b19e, radius: [1.0, 0.35, 0.23], mm: 4.8 },
     Soft { key: "wax", color: 0xf1e4c6, radius: [1.0, 0.7, 0.4], mm: 1.5 },

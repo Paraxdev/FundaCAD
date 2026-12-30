@@ -1,5 +1,7 @@
 use gpui_wgpu::wgpu::naga;
 
+use crate::viewport::body_buffers::Piece;
+
 fn validated(source: &str) -> naga::Module {
     let module = naga::front::wgsl::parse_str(source).expect("parses");
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
@@ -183,7 +185,9 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
         let n = vertices.len();
         let mask = init(&vec![0u8; n * 4], wgpu::BufferUsages::VERTEX);
         let selected = init(&vec![0u8; n * 8], wgpu::BufferUsages::VERTEX);
-        let casters = [Caster { vertices: &vb, indices: &ib, first: 0, count: indices.len() as u32, glass: false }];
+        let (shape, order) = (Piece::whole(vb.clone()), Piece::whole(ib.clone()));
+        let casters =
+            [Caster { vertices: &shape, indices: &order, first: 0, count: indices.len() as u32, glass: false }];
         let mut inside = Light::new(Kind::Point, "p", "p");
         inside.position = [0.0, 0.0, 6.0];
         inside.radius = 1.0;
@@ -257,8 +261,8 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
             });
             pass.set_bind_group(0, &main_group, &[]);
             pass.set_bind_group(1, &body_group, &[0]);
-            let pipeline = studio.bodies(&mut pass);
-            pass.set_pipeline(pipeline);
+            pass.set_bind_group(2, studio.light(), &[]);
+            pass.set_pipeline(studio.bodies());
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.set_vertex_buffer(1, mask.slice(..));
             pass.set_vertex_buffer(2, selected.slice(..));

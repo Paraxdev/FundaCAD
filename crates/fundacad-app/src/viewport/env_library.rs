@@ -26,6 +26,9 @@ pub struct Saved {
     pub exposure: f32,
     /// The tile's colours.
     pub tint: (u32, u32),
+    /// The names it had before, which documents lit with it still hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub was: Vec<String>,
 }
 
 impl Saved {
@@ -44,6 +47,15 @@ impl Saved {
     pub fn is(&self, env: &DocEnv) -> bool {
         env.saved.as_deref() == Some(self.name.as_str()) && env.hash == self.hash
     }
+
+    fn was(&self, env: &DocEnv) -> bool {
+        env.hash == self.hash && env.saved.as_ref().is_some_and(|n| self.was.contains(n))
+    }
+}
+
+/// The saved look `env` came from, also when it was renamed since.
+pub fn of<'a>(list: &'a [Saved], env: &DocEnv) -> Option<&'a Saved> {
+    list.iter().find(|s| s.is(env)).or_else(|| list.iter().find(|s| s.was(env)))
 }
 
 pub fn dir() -> Option<PathBuf> {
@@ -132,6 +144,7 @@ pub fn save(dir: &Path, env: &DocEnv, rgbe: &[u8], tint: (u32, u32)) -> std::io:
         turn: env.turn,
         exposure: env.exposure,
         tint,
+        was: Vec::new(),
     };
     let file = file_of(dir, &env.hash);
     if !file.is_file() {
@@ -141,6 +154,21 @@ pub fn save(dir: &Path, env: &DocEnv, rgbe: &[u8], tint: (u32, u32)) -> std::io:
     list.push(saved.clone());
     write(dir, &list)?;
     Ok(saved)
+}
+
+/// Calls the saved look `name` by `to`, numbered when another look has that name. Returns the name it got.
+pub fn rename(dir: &Path, name: &str, to: &str) -> std::io::Result<String> {
+    let mut list = for_write(dir)?;
+    let at = list.iter().position(|s| s.name == name).ok_or(std::io::ErrorKind::NotFound)?;
+    let mut look = list.remove(at);
+    let to = unique_name(&list, to);
+    if to != look.name {
+        look.was.retain(|n| *n != to);
+        look.was.push(std::mem::replace(&mut look.name, to.clone()));
+        list.insert(at, look);
+        write(dir, &list)?;
+    }
+    Ok(to)
 }
 
 /// Deletes the saved look `name`, and its panorama once no other look uses it.

@@ -328,3 +328,59 @@ fn a_saved_look_still_being_read_or_written_stays_off_the_next_document() {
     assert_eq!(lib.names().len(), 2, "the look itself is kept");
     assert_eq!(cx.read(|cx| vp.read(cx).doc_env()), None);
 }
+
+#[test]
+fn f2_and_delete_on_a_saved_environments_tile_rename_and_remove_it() {
+    if no_engine() {
+        return;
+    }
+    let lib = Library::new("5a11000000000206");
+    let mut app = TestAppContext::single();
+    let (vp, cx) = environment_tab(&mut app);
+    light_with_a_panorama(&vp, "5a11000000000206", cx);
+    let env = cx.read(|cx| vp.read(cx).doc_env()).unwrap();
+    let rgbe = panorama::encode(&Pano { width: 16, height: 8, rgb: vec![[0.5, 0.25, 1.0]; 128] }).unwrap();
+    let env = DocEnv { hash: crate::refimage::store_blob(&lib.0, &rgbe).unwrap(), ..env };
+    for _ in 0..2 {
+        env_library::save(&lib.0, &env, &rgbe, (1, 2)).unwrap();
+    }
+    cx.update(|window, cx| crate::commands::run("render-tab-environment", window, cx));
+    press_chip("rd-env-saved-0", cx);
+    cx.run_until_parked();
+    let lit = |cx: &VisualTestContext| cx.read(|cx| vp.read(cx).doc_env().and_then(|e| e.saved));
+    assert_eq!(lit(cx).as_deref(), Some("sky"));
+
+    let type_name = |name: &str, end: &str, cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes("f2");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("rd-env-name").is_some(), "F2 opens the field");
+        cx.simulate_keystrokes("ctrl-a backspace");
+        cx.simulate_input(name);
+        cx.simulate_keystrokes(end);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("rd-env-name").is_none());
+    };
+    type_name("Dawn", "escape", cx);
+    type_name("  ", "enter", cx);
+    assert_eq!(lib.names(), ["sky", "sky 2"], "Escape and an empty name change nothing");
+    type_name("Dawn", "enter", cx);
+    assert_eq!(lib.names(), ["Dawn", "sky 2"]);
+    assert_eq!(lit(cx).as_deref(), Some("sky"), "the document is not changed");
+    assert!(cx.debug_bounds("rd-env-delete").is_some(), "the renamed look is still the one that lights it");
+
+    let delete = |cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes("delete");
+        cx.run_until_parked();
+        let asked = cx.read(crate::overlay::asking).map(|(question, _)| question);
+        cx.update(|window, cx| {
+            crate::overlay::press(window, cx, "left");
+            crate::overlay::press(window, cx, "enter");
+        });
+        cx.run_until_parked();
+        asked.unwrap_or_default()
+    };
+    assert!(delete(cx).contains("Dawn"));
+    assert_eq!((lib.names(), lit(cx)), (vec!["sky 2".to_string()], None));
+    assert!(delete(cx).contains("sky 2"), "the keys go on to the tile beside it");
+    assert_eq!(lib.names(), Vec::<String>::new());
+}

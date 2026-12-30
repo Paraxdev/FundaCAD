@@ -5,6 +5,7 @@ pub(crate) mod curve_editor;
 pub(in crate::shell) mod custom_env;
 #[cfg(test)]
 mod dock_corners_tests;
+mod env_names;
 pub(crate) mod material_parts;
 pub(crate) mod material_picker;
 mod materials;
@@ -319,7 +320,8 @@ pub(super) fn focus_lost(viewport: &Entity<Viewport>, window: &Window, cx: &App)
 
 /// The delete command's first taker, true while the material library has the keys.
 pub(crate) fn delete_picked(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
-    library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx)
+    env_names::delete_focused(viewport, window, cx)
+        || (library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx))
 }
 
 fn dock_state(cx: &mut App) -> &mut DockState {
@@ -529,7 +531,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             if let Some(tab) = tab {
                 cx.default_global::<DockState>().tab = tab;
             }
-            edit(&v, cx, |d| d.workspace = workspace);
+            edit(&v, cx, |d| d.enter(workspace));
             tracer_panel::set_asked(id == TRACER, cx);
             if id == TRACER {
                 tracer_panel::reveal(cx);
@@ -851,7 +853,7 @@ impl Shell {
             tracer_panel::to_top(cx);
         }
         if sketching && workspace == Workspace::Render {
-            edit(&self.viewport, cx, |d| d.workspace = Workspace::Model);
+            edit(&self.viewport, cx, |d| d.enter(Workspace::Model));
             return None;
         }
         if !dock_open(workspace, crate::home::is_shown(cx), sketching) {
@@ -906,7 +908,10 @@ impl Shell {
         });
         let body = match now {
             Tab::Material => self.material_tab(t, cx),
-            Tab::Environment => vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()],
+            Tab::Environment => {
+                env_names::prepare(cx);
+                vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()]
+            }
             Tab::Camera => {
                 let body = pane("rd-scroll").children(self.camera_tab(t, cx));
                 vec![tracer_panel::scrolled(body, cx).into_any_element()]

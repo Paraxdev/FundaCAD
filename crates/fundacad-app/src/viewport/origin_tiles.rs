@@ -49,6 +49,11 @@ pub struct Look {
     pub label: f32,
 }
 
+/// A name's box as the viewport label size has it.
+pub fn label_box() -> DVec2 {
+    LABEL_BOX_PX * f64::from(crate::prefs::label_size::scale())
+}
+
 impl TileState {
     pub fn look(self) -> Look {
         match self {
