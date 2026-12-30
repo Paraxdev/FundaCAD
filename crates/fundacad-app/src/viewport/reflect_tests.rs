@@ -235,7 +235,7 @@ fn the_reflections_build_and_draw_on_every_backend() {
             };
             let mut encoder = device.create_command_encoder(&Default::default());
             let ao = studio.ao().expect("built");
-            ao.encode(&queue, &mut encoder, &ao_view, (1.0, 0), |_| {});
+            ao.encode(&queue, &mut encoder, &ao_view, (1.0, 0), |_, _, _, _| {});
             let (position, normal) = ao.prepass().expect("sized");
             let r = studio.reflect().expect("built");
             for frame in [0, 3] {
@@ -251,7 +251,7 @@ fn the_reflections_build_and_draw_on_every_backend() {
                 };
                 r.trace(&device, &queue, &mut encoder, &trace);
             }
-            studio.mirror(&queue, &mut encoder, &[0u8; 384], |_, _| {}, |_, _| {});
+            studio.mirror(&queue, &mut encoder, &[0u8; 384], |_, _| {}, |_, _, _, _| {});
             r.clear(&mut encoder, true, true);
             queue.submit(Some(encoder.finish()));
             device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");

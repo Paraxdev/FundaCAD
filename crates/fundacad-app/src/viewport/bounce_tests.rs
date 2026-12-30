@@ -449,7 +449,7 @@ fn the_bounce_builds_and_draws_on_every_backend() {
             let view = View { size: Vec2::new(64.0, 48.0), ..room.view };
             let mut encoder = device.create_command_encoder(&Default::default());
             let ao = studio.ao().expect("built");
-            ao.encode(&queue, &mut encoder, &view, (1.0, 0), |_| {});
+            ao.encode(&queue, &mut encoder, &view, (1.0, 0), |_, _, _, _| {});
             let (position, normal) = ao.prepass().expect("sized");
             let b = studio.bounce().expect("built");
             for frame in [0, 3] {

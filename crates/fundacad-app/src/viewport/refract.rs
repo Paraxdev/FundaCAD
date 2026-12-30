@@ -780,10 +780,9 @@ impl RefractGpu {
         pass.draw(0..3, 0..1);
     }
 
-    /// The refracting glass pipeline, with the copy and the walk bound at group 3.
-    pub fn glass<'a>(&'a self, pass: &mut wgpu::RenderPass<'_>) -> Option<&'a wgpu::RenderPipeline> {
+    /// The refracting glass pipeline, and the copy and the walk for group 3.
+    pub fn glass(&self) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)> {
         let s = self.sized.as_ref()?;
-        pass.set_bind_group(3, &s.group, &[]);
-        Some(&self.glass[usize::from(s.peel.is_none())])
+        Some((&self.glass[usize::from(s.peel.is_none())], &s.group))
     }
 }

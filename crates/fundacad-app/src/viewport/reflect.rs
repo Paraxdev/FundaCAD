@@ -12,6 +12,8 @@ use gpui_wgpu::wgpu;
 use std::f32::consts::PI;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::batch::Target;
+
 /// Steps along a ray, then halvings round the step that met a surface.
 pub const STEPS: u32 = 24;
 pub const REFINE: u32 = 5;
@@ -547,7 +549,7 @@ impl ReflectGpu {
     }
 
     /// Draws the model seen through the floor with `main` as its camera's uniforms and `studio` as its light,
-    /// `draw` drawing the solid bodies with group 1 bound per draw.
+    /// `draw` drawing the solid bodies with the pipeline and the groups 0 and 2 it is given.
     pub fn mirror(
         &self,
         queue: &wgpu::Queue,
@@ -555,7 +557,7 @@ impl ReflectGpu {
         main: &[u8],
         studio: &wgpu::BindGroup,
         ahead: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::BindGroup),
-        draw: impl Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline),
+        draw: impl Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline, [(u32, &wgpu::BindGroup); 2], Target<'_>),
     ) {
         let (Some(m), Some((buffer, group))) = (&self.mirror_target, &self.mirror_main) else { return };
         if buffer.size() != main.len() as u64 {
@@ -581,10 +583,8 @@ impl ReflectGpu {
             }),
             ..Default::default()
         });
-        pass.set_pipeline(&self.mirror);
-        pass.set_bind_group(0, group, &[]);
-        pass.set_bind_group(2, studio, &[]);
-        draw(&mut pass, &self.mirror);
+        let target = Target { colour: &[Some(self.format)], depth: MIRROR_DEPTH, samples: 1 };
+        draw(&mut pass, &self.mirror, [(0, group), (2, studio)], target);
         self.mirror_live.store(true, Ordering::Relaxed);
     }
 

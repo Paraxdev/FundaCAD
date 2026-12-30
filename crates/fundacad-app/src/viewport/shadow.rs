@@ -6,6 +6,7 @@ use glam::Vec3;
 use gpui_wgpu::wgpu;
 
 use super::area_lights::{self, AreaUniforms, Emitter};
+use super::body_buffers::Piece;
 use super::lamp_shadows::{self, LampShadowUniforms};
 use super::lights::Light;
 use super::panorama::PanoLook;
@@ -68,8 +69,8 @@ const MAX: wgpu::BlendComponent = wgpu::BlendComponent {
 
 /// A body the bakes draw.
 pub struct Caster<'a> {
-    pub vertices: &'a wgpu::Buffer,
-    pub indices: &'a wgpu::Buffer,
+    pub vertices: &'a Piece,
+    pub indices: &'a Piece,
     pub first: u32,
     pub count: u32,
     /// Glass lets most of the key through and none of it goes into the floor's contact and sky.
@@ -218,8 +219,8 @@ impl LampMaps {
 
 fn draw_casters(pass: &mut wgpu::RenderPass<'_>, casters: &[Caster<'_>], glass: bool) {
     for c in casters.iter().filter(|c| c.count > 0 && c.glass == glass) {
-        pass.set_vertex_buffer(0, c.vertices.slice(..));
-        pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.set_vertex_buffer(0, c.vertices.slice());
+        pass.set_index_buffer(c.indices.slice(), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(c.first..c.first + c.count, 0, 0..1);
     }
 }
@@ -1270,14 +1271,19 @@ impl StudioGpu {
     }
 
     /// The floor's mirror, drawn with `main` as the mirrored camera's group 0 bytes. `ahead` encodes what it reads, that
-    /// group 0 given, `draw` is given the bodies' pipeline.
+    /// group 0 given, `draw` is as [`super::reflect::ReflectGpu::mirror`] takes it.
     pub fn mirror(
         &self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         main: &[u8],
         ahead: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::BindGroup),
-        draw: impl Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline),
+        draw: impl Fn(
+            &mut wgpu::RenderPass<'_>,
+            &wgpu::RenderPipeline,
+            [(u32, &wgpu::BindGroup); 2],
+            super::batch::Target<'_>,
+        ),
     ) {
         if let Some(r) = &self.reflect {
             r.mirror(queue, encoder, main, &self.mirror_group, ahead, draw);
@@ -1337,7 +1343,7 @@ impl StudioGpu {
         self.env_room = Some(key);
     }
 
-    /// A see through body's first pass, drawn after [`Self::bodies`] bound the light.
+    /// A see through body's first pass, which reads [`Self::light`].
     pub fn glass_tint(&self) -> &wgpu::RenderPipeline {
         &self.glass_tint
     }
@@ -1362,10 +1368,14 @@ impl StudioGpu {
         &mut self.refract
     }
 
-    /// The lit bodies' pipeline, with the light bound at group 2.
-    pub fn bodies<'a>(&'a self, pass: &mut wgpu::RenderPass<'_>) -> &'a wgpu::RenderPipeline {
-        pass.set_bind_group(2, &self.bind_group, &[]);
+    /// The lit bodies' pipeline, which reads [`Self::light`].
+    pub fn bodies(&self) -> &wgpu::RenderPipeline {
         &self.body
+    }
+
+    /// The light the bodies and see through ones read at group 2.
+    pub fn light(&self) -> &wgpu::BindGroup {
+        &self.bind_group
     }
 
     pub fn layout(&self) -> &wgpu::BindGroupLayout {

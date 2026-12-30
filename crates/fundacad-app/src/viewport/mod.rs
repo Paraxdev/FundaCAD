@@ -7,6 +7,10 @@ mod area;
 mod area_escape_tests;
 mod area_lights;
 mod axis_handles;
+mod batch;
+#[cfg(test)]
+#[path = "batch_tests.rs"]
+mod batch_tests;
 mod blend;
 mod blend_chain;
 mod blend_faces;
@@ -14,6 +18,7 @@ mod blend_handle;
 pub mod blend_tool;
 mod bloom;
 mod blur;
+mod body_buffers;
 mod build_log;
 mod build_stop;
 pub mod build_wait;
@@ -132,6 +137,7 @@ pub use fundacad_core::material_library;
 pub mod mesh;
 pub mod mirror;
 pub mod motion;
+mod motion_quality;
 pub mod navigate;
 mod near;
 mod origin_tiles;
@@ -381,6 +387,7 @@ pub(crate) struct ViewWindow {
     hooks: Vec<std::rc::Rc<dyn plugin_view::ViewHook>>,
     motion: motion::Motion,
     lowered: power::Lowered,
+    pace: motion_quality::Pace,
     renderer: Option<Renderer>,
     pub(crate) bounds: Bounds<Pixels>,
     backend: Option<String>,
@@ -418,6 +425,7 @@ impl ViewWindow {
             hooks: Vec::new(),
             motion: Default::default(),
             lowered: Default::default(),
+            pace: Default::default(),
             renderer: None,
             bounds: Bounds::default(),
             backend: None,
@@ -1574,7 +1582,14 @@ impl Viewport {
         let lowers = power::of(crate::prefs::render_mode::current()).lowers_moving();
         let still_moving = self.win.motion.moving() || self.nav.is_some();
         let returning = self.win.lowered.step(still_moving, lowers && !reduce, now);
-        self.hover_fade.step(now) | moving | selecting | self.stress.playing() | raising | tracing | returning
+        self.hover_fade.step(now)
+            | moving
+            | selecting
+            | self.stress.playing()
+            | raising
+            | tracing
+            | returning
+            | self.win.pace.reduced()
     }
 
     fn trace_update(&mut self) -> bool {
@@ -1637,11 +1652,45 @@ impl Viewport {
         self.win.renderer.as_mut()
     }
 
+    /// Whether the picture is made anew for something else than the camera, so its frames tell nothing of the machine.
+    fn frames_busy(&self) -> bool {
+        self.building()
+            || self.stream.is_some()
+            || self.win.renderer.as_ref().is_none_or(|r| r.env_pending() || r.uploading())
+    }
+
+    /// The share of the full size this frame draws at, and has the time the frame takes measured where the camera
+    /// moved.
+    fn pace_frame(&mut self, window: &Window, cx: &mut Context<Self>) -> f32 {
+        let now = std::time::Instant::now();
+        let mode = crate::prefs::render_mode::current();
+        // Matcap waits for geometry, not pixels, and a traced picture on top hides this one.
+        let bound = mode == crate::prefs::render_mode::RenderMode::Potato
+            || (self.win.display.view_mode != ViewMode::Matcap && !self.win.trace.shown());
+        let (share, moved) = self.win.pace.frame(&self.win.camera, bound, mode, now);
+        if moved && window.is_window_active() && !self.frames_busy() {
+            let (view, began) = (cx.weak_entity(), self.win.pace.began.unwrap_or(now));
+            window.on_next_frame(move |_, cx| {
+                let now = std::time::Instant::now();
+                let ms = now.saturating_duration_since(began).as_secs_f32() * 1000.0;
+                view.update(cx, |v, cx| v.frame_took(ms, bound, now, cx)).ok();
+            });
+        }
+        share
+    }
+
+    fn frame_took(&mut self, ms: f32, bound: bool, now: std::time::Instant, _cx: &mut Context<Self>) {
+        if !self.frames_busy() {
+            self.win.pace.took(ms, bound, now);
+        }
+    }
+
     /// Returns true when a new renderer was made, so views showing the backend can update.
     fn paint(
         &mut self,
         bounds: Bounds<Pixels>,
         [accent, error, pick_line, ink]: [u32; 4],
+        share: f32,
         window: &mut Window,
     ) -> bool {
         if std::mem::replace(&mut self.win.bounds, bounds) != bounds && self.tool.is_some() {
@@ -1653,9 +1702,10 @@ impl Viewport {
         let mut overlay = self.overlay(accent);
         let power = self.power_overlay(&mut overlay);
         let scale = power.ratio(window.scale_factor());
+        let drawn = scale * share;
         let size = size(
-            DevicePixels((bounds.size.width.as_f32() * scale).round() as i32),
-            DevicePixels((bounds.size.height.as_f32() * scale).round() as i32),
+            DevicePixels((bounds.size.width.as_f32() * drawn).round() as i32),
+            DevicePixels((bounds.size.height.as_f32() * drawn).round() as i32),
         );
         overlay.sketches = self.profile_triangles(accent);
         overlay.sketches.extend(self.outline_triangles(accent, error));
@@ -1673,10 +1723,10 @@ impl Viewport {
         let renderer = self.win.renderer.as_mut().expect("made above");
         renderer.set_background(self.win.background);
         let panels = match power.frost {
-            true => self.win.frosted.iter().map(|f| blur::Panel::new(f, bounds.origin, scale)).collect(),
+            true => self.win.frosted.iter().map(|f| blur::Panel::new(f, bounds.origin, drawn)).collect(),
             false => Vec::new(),
         };
-        renderer.set_frost(panels, scale);
+        renderer.set_frost(panels, drawn);
         renderer.set_traced(self.win.trace.shown());
         let index = renderer.render(&self.scene, camera, &overlay, mask, &tint, size);
         let over_trace = renderer.over_trace_index();
@@ -2055,6 +2105,7 @@ impl Viewport {
 impl Render for Viewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
+        self.win.pace.began = Some(std::time::Instant::now());
         self.sync_sketch_chrome(cx);
         self.sync_touch_keyboard(window);
         if self.section_watch() {
@@ -2377,7 +2428,8 @@ impl Render for Viewport {
                                 let id = cx.entity_id();
                                 window.on_next_frame(move |_, cx| cx.notify(id));
                             }
-                            if this.paint(bounds, [accent, error, pick_line, ink], window) {
+                            let share = this.pace_frame(window, cx);
+                            if this.paint(bounds, [accent, error, pick_line, ink], share, window) {
                                 cx.notify();
                             }
                             if this
