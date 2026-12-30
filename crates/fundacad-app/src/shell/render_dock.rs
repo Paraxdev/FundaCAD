@@ -5,6 +5,7 @@ pub(crate) mod curve_editor;
 pub(in crate::shell) mod custom_env;
 #[cfg(test)]
 mod dock_corners_tests;
+mod env_names;
 pub(crate) mod material_parts;
 pub(crate) mod material_picker;
 mod materials;
@@ -319,7 +320,8 @@ pub(super) fn focus_lost(viewport: &Entity<Viewport>, window: &Window, cx: &App)
 
 /// The delete command's first taker, true while the material library has the keys.
 pub(crate) fn delete_picked(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
-    library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx)
+    env_names::delete_focused(viewport, window, cx)
+        || (library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx))
 }
 
 fn dock_state(cx: &mut App) -> &mut DockState {
@@ -906,7 +908,10 @@ impl Shell {
         });
         let body = match now {
             Tab::Material => self.material_tab(t, cx),
-            Tab::Environment => vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()],
+            Tab::Environment => {
+                env_names::prepare(cx);
+                vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()]
+            }
             Tab::Camera => {
                 let body = pane("rd-scroll").children(self.camera_tab(t, cx));
                 vec![tracer_panel::scrolled(body, cx).into_any_element()]
