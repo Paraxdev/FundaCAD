@@ -109,7 +109,7 @@ impl Render for DragRow {
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
             .opacity(0.9)
-            .child(icon(self.glyph, 18., t.text))
+            .child(icon(self.glyph, crate::ui::tokens::STEP_ICON, t.text))
             .child(self.name.clone())
     }
 }

@@ -118,7 +118,7 @@ impl Render for ItemDrag {
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
             .opacity(0.9)
-            .child(icon(self.icon, 14., t.text))
+            .child(icon(self.icon, crate::ui::tokens::ROW_ICON, t.text))
             .child(self.label.clone())
     }
 }
@@ -1149,7 +1149,11 @@ impl Shell {
                 }),
             )
             .children(caret)
-            .child(icon(node.icon, 14., if node.error { t.error.into() } else { Hsla::from(t.text_dim) }))
+            .child(icon(
+                node.icon,
+                crate::ui::tokens::ROW_ICON,
+                if node.error { t.error.into() } else { Hsla::from(t.text_dim) },
+            ))
             .child(label)
             .children(badge)
             .children(eye);

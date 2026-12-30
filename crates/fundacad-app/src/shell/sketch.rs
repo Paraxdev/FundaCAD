@@ -13,6 +13,7 @@ use crate::sketch::relations::{Row, State};
 use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_MARK, R_SM, S_1, S_2, S_3, S_4, W_SEMIBOLD};
 use crate::ui::compact;
 use crate::ui::controls::CHECK_R;
+use crate::ui::tokens::ROW_ICON;
 use crate::ui::{float_card, icon, text};
 use crate::viewport::{Viewport, CURVE, LOOSE_OPEN};
 
@@ -247,7 +248,7 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<Viewport>) -> AnyElem
         None => ring.into(),
     };
     let sym = div()
-        .size(px(16.))
+        .size(px(ROW_ICON))
         .flex_none()
         .flex()
         .items_center()
@@ -257,7 +258,7 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<Viewport>) -> AnyElem
         .when(implied || r.soft, |d| d.border_dashed())
         .rounded(px(R_SM))
         .squircle()
-        .child(icon(r.icon, 12., glyph));
+        .child(icon(r.icon, 16., glyph));
     let detail = if implied {
         tr!("sketchPalette.rel.impliedDetail", detail = r.detail.clone())
     } else if r.soft {
@@ -287,6 +288,7 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<Viewport>) -> AnyElem
     let row = div()
         .id(ElementId::Name(format!("rel:{i}").into()))
         .group(group.clone())
+        .flex_none()
         .flex()
         .items_center()
         .gap(px(S_2))

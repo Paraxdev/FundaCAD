@@ -124,7 +124,7 @@ impl RenderOnce for MenuItem {
                 div().flex_none().text_size(px(size)).line_height(line_normal(size)).text_color(t.text_dim).child(text)
             };
             l.apply(d)
-                .when_some(icon.clone(), |d, i| d.child(super::icon(&i, S_4, l.fg)))
+                .when_some(icon.clone(), |d, i| d.child(super::icon(&i, ROW_ICON, l.fg)))
                 .child(div().flex_1().whitespace_nowrap().child(label.clone()))
                 .when_some(keys.clone(), |d, k| d.child(small(FS_11, k).pl(px(S_4))))
                 .when(submenu, |d| d.child(super::icon("caretRight", FS_10, t.text_dim)))

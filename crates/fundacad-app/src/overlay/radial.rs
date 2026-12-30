@@ -326,7 +326,7 @@ fn pill(t: &Theme, it: &RadialItem, hot: bool) -> impl IntoElement {
         .border_1()
         .shadow(t.float_shadow.clone())
         .when(it.item.disabled, |d| d.opacity(0.45))
-        .when_some(it.icon, |d, name| d.child(icon(name, 16., t.text)))
+        .when_some(it.icon, |d, name| d.child(icon(name, crate::ui::tokens::ROW_ICON, t.text)))
         .child(it.item.label.clone())
         .when(!it.children.is_empty(), |d| d.child(icon("caretRight", 10., t.text)));
     let accent = t.accent;

@@ -71,8 +71,12 @@ pub const RAIL_PILL_PAD: (f32, f32) = (3., 9.);
 pub const RAIL_PILL_MIN_H: f32 = 28.;
 /// `.float-card-head`, `padding: 10px 10px 6px 14px`, the one side off the scale.
 pub const CARD_HEAD_PAD_L: f32 = 14.;
-/// `.rail-btn .icon`, RailButton.vue's `:size="22"`.
-pub const RAIL_ICON: f32 = 22.;
+/// The icon of a rail tile, and of a tile in the tighter column a low window gets.
+pub const RAIL_ICON: f32 = 30.;
+pub const RAIL_ICON_COMPACT: f32 = 26.;
+/// The icon of a step in the History, and of a tool or a body in a menu or a list.
+pub const STEP_ICON: f32 = 22.;
+pub const ROW_ICON: f32 = 20.;
 
 /// `.rail-pill`, `.opt-row`, `.float-toggle`, `.pref-seg` corners.
 pub const R_ROW: f32 = 12.;

@@ -3,6 +3,7 @@ use gpui::*;
 
 use crate::motion::{self, mix};
 use crate::theme::{Rgb, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, R_MD, W_SEMIBOLD};
+use crate::ui::tokens::{RAIL_ICON, RAIL_ICON_COMPACT};
 use crate::ui::{chip, icon, text, tile};
 
 pub(crate) mod model;
@@ -138,28 +139,31 @@ pub(super) fn button(t: &Theme, b: Button, compact: bool, labels: bool) -> Div {
         (false, true) => t.text_mute,
         _ => t.text,
     };
-    let tile = tile(t, size).relative().child(icon(&b.glyph, 22., ink)).when(b.menu, |d| {
-        d.child(
-            canvas(
-                |_, _, _| {},
-                move |b, _, window, _| {
-                    let (x, y) = (b.origin.x + b.size.width, b.origin.y + b.size.height);
-                    let mut path = PathBuilder::fill();
-                    path.move_to(point(x, y - px(5.)));
-                    path.line_to(point(x, y));
-                    path.line_to(point(x - px(5.), y));
-                    path.close();
-                    if let Ok(path) = path.build() {
-                        window.paint_path(path, Hsla::from(corner));
-                    }
-                },
+    let tile = tile(t, size)
+        .relative()
+        .child(icon(&b.glyph, if compact { RAIL_ICON_COMPACT } else { RAIL_ICON }, ink))
+        .when(b.menu, |d| {
+            d.child(
+                canvas(
+                    |_, _, _| {},
+                    move |b, _, window, _| {
+                        let (x, y) = (b.origin.x + b.size.width, b.origin.y + b.size.height);
+                        let mut path = PathBuilder::fill();
+                        path.move_to(point(x, y - px(5.)));
+                        path.line_to(point(x, y));
+                        path.line_to(point(x - px(5.), y));
+                        path.close();
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, Hsla::from(corner));
+                        }
+                    },
+                )
+                .absolute()
+                .right(px(3.))
+                .bottom(px(3.))
+                .size(px(5.)),
             )
-            .absolute()
-            .right(px(5.))
-            .bottom(px(5.))
-            .size(px(5.)),
-        )
-    });
+        });
     let label_color = ink;
     // A fixed height keeps the column still while the hover labels come and go.
     let row = div().flex().items_center().gap(px(6.)).when(!b.keep_sub, |d| d.h(px(size))).child(rail_tile(

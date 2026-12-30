@@ -14,16 +14,16 @@ from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
-GAP, SEAM, SOFT = 0.75, 0.4, 0.6
+GAP, SEAM, SOFT = 0.95, 0.5, 0.6
 W = 1.7
-FIT = 19.6
+FIT = 21.6
 C30 = math.cos(math.radians(30))
 # Opacity of a face that looks along x, y and up. Faces between them get a tone between, so round bodies shade softly.
-BODY = (0.34, 0.50, 0.72)
-FULL = (0.56, 0.78, 1.0)
+BODY = (0.27, 0.49, 0.82)
+FULL = (0.40, 0.67, 1.0)
 MID, STEP = 0.45, 0.075
 GHOST = (0.09, 0.13, 0.18)
-GHOST_LINE = (0.9, 0.5)
+GHOST_LINE = (1.1, 0.7)
 EPS = 1e-6
 VIEW = np.array([1.0, 1.0, 1.0])
 EMPTY = Polygon()

@@ -1,7 +1,7 @@
 //! The shot run's `select:` and `light:` steps, which pick by scene index with no pointer: `b<body>`, `f<body>.<face>`
 //! and `e<body>.<edge>`, `k<sketch id>` for a finished sketch, comma separated, `s<shape id>` for a sketch shape while
 //! sketching, `p<shape id>:<pole>` for a control point of a selected one, or `t<x>:<y>:<text>` to place text while
-//! Text is armed, `@<x>:<y>` for a point given to a sketch tool. `o<step id>` opens a joint or a mechanism as a double
+//! Text is armed, `@<x>:<y>` for a point given to a sketch tool. `o<step id>` opens a joint, a mechanism or a sketch as a double
 //! click on it in History does.
 
 use gpui::{App, Context, Entity, WeakEntity};
@@ -76,7 +76,10 @@ pub fn focus(window: &mut gpui::Window, cx: &mut App) {
 impl Viewport {
     fn shot_picks(&mut self, spec: &str, light: bool, cx: &mut Context<Self>) {
         if let Some(id) = spec.strip_prefix('o') {
-            let _ = self.open_joint_step(id, cx) || self.open_mechanism_step(id, cx) || self.open_freeform_step(id, cx);
+            let _ = self.open_joint_step(id, cx)
+                || self.open_mechanism_step(id, cx)
+                || self.open_freeform_step(id, cx)
+                || self.open_sketch_step(id, cx);
             return;
         }
         // On a freeform body `select:` picks points as `p<n>`, edges as `e<n>` in the drawn order and faces as `f<n>`.

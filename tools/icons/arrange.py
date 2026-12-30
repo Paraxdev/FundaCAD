@@ -149,34 +149,28 @@ def section():
     return s
 
 
-def ghost_edges(s, runs):
-    """Thin outlines of a body that is not there any more."""
-    for pts in runs:
-        s.line(pts, 0.8, alpha=0.75, gap=False)
-    return s
+def pair(at):
+    """Two cubes that overlap, the second one off to the right and up."""
+    n, k = 10, at
+    return box(0, 0, 0, n, n, n), box(k, -k, k, n, n, n)
 
 
 def union():
-    a, b = box(0, 0, 0, 9, 9, 7.5), cyl(9.5, 3.5, 0, 11.5, 4.6)
-    return Scene().solid(frags_of(a, 0, keep_out=[(b, 1e-6)]) + frags_of(b, 0, keep_out=[a]), "changed")
+    a, b = pair(4)
+    return Scene().solid(frags_of(a, 0, keep_out=[(b, -1e-6)]) + frags_of(b, 0, keep_out=[a]), "changed")
 
 
 def bite():
-    """A block with a round post taken out of its near corner."""
-    n, r, h = 11, 5.4, 8
-    rest, cut = subtract(box(0, 0, 0, n, n, h), [cyl(n, n, -1, h + 1, r, 64)])
-    s = Scene().solid(rest, "body", group="block").solid(cut, "changed", group="block")
-    up = 4.5
-    runs = [turn(n, n, h + up, r, 0, 360, 64), turn(n, n, 0, r, -45, 135)]
-    runs += [[turn(n, n, z, r, t, t, 1)[0] for z in (0, h + up)] for t in (-45, 135)]
-    return ghost_edges(s, runs)
+    """A cube that has lost the corner nearest the eye to another one."""
+    rest, cut = subtract(box(0, 0, 0, 11, 11, 10), [box(5, 5, 4.5, 11, 11, 10)])
+    return Scene().solid(rest, "body", group="block").solid(cut, "changed", group="block")
 
 
 def common():
-    """Two glass discs that overlap, only what both hold is solid."""
-    a, b = (cyl(-d, d, 0, 8, 6.6, 72) for d in (2.4, -2.4))
+    """Two glass cubes that overlap, only what both hold is solid."""
+    a, b = pair(3.6)
     s = Scene().solid(frags_of(a), "ghost").solid(frags_of(b), "ghost")
-    return s.solid(inter(a, b), "changed", gap=0.4)
+    return s.solid(inter(a, b), "changed", gap=0.6)
 
 
 def warning(s, cx, cy, r):

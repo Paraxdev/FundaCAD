@@ -289,7 +289,7 @@ def build():
     I["refImage"] = ui(stroke(rr(3.5, 5, 17, 14, 1.5)), circle(9, 10, 1.6), stroke("M4 17.5l5-4.5 3.5 3 3-2.5 4.5 4"))
     I["insertDocument"] = ui(stroke("M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"), stroke("M14 3v5h5"), stroke("M12 11v6M9 14h6"))
     I["select-all"] = ui(dash(rr(3, 3, 18, 18, 2), 2.6, 2.2), stroke("M12 7.6l4.2 2.4v4.8L12 17.2l-4.2-2.4V10z"))
-    I["text"] = tool([stroke("M3.2 19H20.8", 1.3)], [text("ABC", 2.75, 5.6, 0.85, 1.65, 2.5)])
+    I["text"] = tool(acc=[stroke("M5 5.2H19M12 5.2V19.4", 2.9), stroke("M5 5.2V8.4M19 5.2V8.4M9 19.4H15", 2.3)])
     I["light"] = ui(stroke("M9.4 16.6C9.4 14.4 7 13.4 7 10.4a5 5 0 0 1 10 0C17 13.4 14.6 14.4 14.6 16.6Z", 1.5),
                     stroke("M9.8 19h4.4M10.8 21.2h2.4", 1.5), stroke("M12 1.9V2.8M3.6 6L4.4 6.5M20.4 6L19.6 6.5", 1.5))
     I["lightArea"] = ui(stroke(rr(4, 4, 16, 6, 1.4)), stroke("M8 14l-1 6M12 14v6M16 14l1 6"))

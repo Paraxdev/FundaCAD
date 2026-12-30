@@ -47,8 +47,10 @@ const HOT: u32 = 0xff5555;
 const PROJECT_HOVER: u32 = 0x33aaff;
 /// sketchFaceMarker.ts's outline opacity.
 const OUTLINE_ALPHA: f32 = 0.85;
-/// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
-const GLYPH: (f32, f32) = (20., 16.);
+/// `.sketch-glyph`'s badge, a 17px icon, 20px tall, centred on its spot.
+const GLYPH: (f32, f32) = (24., 20.);
+/// How far a badge that marks a point stands off it, up and to the right, clear of the point's own grab.
+const BESIDE: (f32, f32) = (20., -18.);
 /// How far the parallel and perpendicular guide runs past the line's ends, in pixels.
 const GUIDE_PAST: f64 = 60.;
 /// FC1's infer tag sits this far left of and above the cursor, the size fields sit to its right.
@@ -1068,7 +1070,11 @@ impl Viewport {
         let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.constraints) else { return Vec::new() };
         glyphs::constraint_glyphs(&e.solved.entities, &e.constraints, &e.solved.conflicts, &e.solved.over)
             .into_iter()
-            .filter_map(|g| self.to_screen(e.plane.to_3d(g.pos).as_vec3()).map(|s| (g, s)))
+            .filter_map(|g| {
+                let s = self.to_screen(e.plane.to_3d(g.pos).as_vec3())?;
+                let off = if g.beside { point(px(BESIDE.0), px(BESIDE.1)) } else { Point::default() };
+                Some((g, s + off))
+            })
             .collect()
     }
 
@@ -1770,7 +1776,7 @@ impl Viewport {
                     .when(soft, |d| d.border_1().border_dashed().border_color(accent.mix(0.45, text)))
                     .shadow(shadow.clone())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .child(crate::ui::icon(g.icon, 12., ink))
+                    .child(crate::ui::icon(g.icon, 17., ink))
                     .when(badges_live, |d| d.cursor_pointer().tooltip(crate::ui::tooltip::text(tip))),
             );
         }
@@ -1841,7 +1847,7 @@ impl Viewport {
                     .shadow(shadow.clone())
                     .cursor_pointer()
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .child(crate::ui::icon(icon, 12., hot))
+                    .child(crate::ui::icon(icon, 17., hot))
                     .tooltip(crate::ui::tooltip::text(tip)),
             );
         }

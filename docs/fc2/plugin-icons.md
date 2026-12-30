@@ -42,7 +42,7 @@ python tools/icons/check.py my-plugin/icons
 - Gray is what was there before. Accent is what the tool makes, changes or picks. An accent on anything else is wrong.
 - A tool that is a motion has an arrow. Removing has a cross, adding has a plus. Letters and numbers only where they are the subject, such as a text tool.
 - When the point is inside, cut the front of the block away.
-- At 20 px the outline alone tells it from the plugin's other icons.
+- At 20 px the outline alone tells it from the plugin's other icons. Look at it blurred too, as on a phone or from across the desk: two bodies that run into one blob need a step or a gap between them.
 
 **Shape**
 
@@ -57,13 +57,13 @@ python tools/icons/check.py my-plugin/icons
 
 **Light**
 
-There is no color in the file, a tone is a `fill-opacity`. The app's own files stack the faces so no seam shows between them: the whole outline at the right front tone, over it the left front and top at the opacity that brings them to theirs, over that the top. A path of opacity `a` over one of `b` gives `1 - (1 - a) * (1 - b)`, so 0.24 over 0.34 makes 0.50 and 0.44 over that makes 0.72.
+There is no color in the file, a tone is a `fill-opacity`. The app's own files stack the faces so no seam shows between them: the whole outline at the right front tone, over it the left front and top at the opacity that brings them to theirs, over that the top. A path of opacity `a` over one of `b` gives `1 - (1 - a) * (1 - b)`, so 0.3 over 0.27 makes 0.49 and 0.65 over that makes 0.82.
 
 | Face | Gray part, in `name.svg` | Accent part, in `name.accent.svg` |
 | --- | --- | --- |
-| Top | 0.72 | 1 |
-| Left front | 0.50 | 0.78 |
-| Right front | 0.34 | 0.56 |
+| Top | 0.82 | 1 |
+| Left front | 0.49 | 0.67 |
+| Right front | 0.27 | 0.40 |
 
 Round bodies go through the steps between in four or more bands. An arrow, a plus or a line in gray is flat at 1.
 
@@ -120,9 +120,9 @@ Copy this pair and change it. It is a gray block with an accent block on top.
 
 ```svg
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-  <path fill-opacity="0.34" d="M5.4 11.19L5.4 13.61L12 17.42L18.6 13.61L18.6 11.19L21.37 12.78Q21.8 13.03 21.8 13.53L21.8 14.93Q21.8 15.43 21.37 15.68L12.43 20.84Q12 21.09 11.57 20.84L2.63 15.68Q2.2 15.43 2.2 14.93L2.2 13.53Q2.2 13.03 2.63 12.78z"/>
-  <path fill-opacity="0.24" d="M5.4 11.19L5.4 13.61L12 17.42L18.6 13.61L18.6 11.19L21.37 12.78Q21.8 13.03 21.37 13.28L12 18.69L12 21.09L2.63 15.68Q2.2 15.43 2.2 14.93L2.2 13.53Q2.2 13.03 2.63 12.78z"/>
-  <path fill-opacity="0.44" d="M5.4 11.19L5.4 13.61L12 17.42L18.6 13.61L18.6 11.19L21.37 12.78Q21.8 13.03 21.37 13.28L12 18.69L2.63 13.28Q2.2 13.03 2.63 12.78z"/>
+  <path fill-opacity="0.27" d="M5.4 11.19L5.4 13.61L12 17.42L18.6 13.61L18.6 11.19L21.37 12.78Q21.8 13.03 21.8 13.53L21.8 14.93Q21.8 15.43 21.37 15.68L12.43 20.84Q12 21.09 11.57 20.84L2.63 15.68Q2.2 15.43 2.2 14.93L2.2 13.53Q2.2 13.03 2.63 12.78z"/>
+  <path fill-opacity="0.3" d="M5.4 11.19L5.4 13.61L12 17.42L18.6 13.61L18.6 11.19L21.37 12.78Q21.8 13.03 21.37 13.28L12 18.69L12 21.09L2.63 15.68Q2.2 15.43 2.2 14.93L2.2 13.53Q2.2 13.03 2.63 12.78z"/>
+  <path fill-opacity="0.65" d="M5.4 11.19L5.4 13.61L12 17.42L18.6 13.61L18.6 11.19L21.37 12.78Q21.8 13.03 21.37 13.28L12 18.69L2.63 13.28Q2.2 13.03 2.63 12.78z"/>
 </svg>
 ```
 
@@ -130,8 +130,8 @@ Copy this pair and change it. It is a gray block with an accent block on top.
 
 ```svg
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
-  <path fill-opacity="0.56" d="M11.57 2.65Q12 2.4 12.43 2.65L17.17 5.38Q17.6 5.63 17.6 6.13L17.6 12.53Q17.6 13.03 17.17 13.28L12.43 16.02Q12 16.27 11.57 16.02L6.83 13.28Q6.4 13.03 6.4 12.53L6.4 6.13Q6.4 5.63 6.83 5.38z"/>
-  <path fill-opacity="0.5" d="M11.57 2.65Q12 2.4 12.43 2.65L17.17 5.38Q17.6 5.63 17.17 5.88L12 8.87L12 16.27L6.83 13.28Q6.4 13.03 6.4 12.53L6.4 6.13Q6.4 5.63 6.83 5.38z"/>
+  <path fill-opacity="0.4" d="M11.57 2.65Q12 2.4 12.43 2.65L17.17 5.38Q17.6 5.63 17.6 6.13L17.6 12.53Q17.6 13.03 17.17 13.28L12.43 16.02Q12 16.27 11.57 16.02L6.83 13.28Q6.4 13.03 6.4 12.53L6.4 6.13Q6.4 5.63 6.83 5.38z"/>
+  <path fill-opacity="0.45" d="M11.57 2.65Q12 2.4 12.43 2.65L17.17 5.38Q17.6 5.63 17.17 5.88L12 8.87L12 16.27L6.83 13.28Q6.4 13.03 6.4 12.53L6.4 6.13Q6.4 5.63 6.83 5.38z"/>
   <path d="M11.57 2.65Q12 2.4 12.43 2.65L17.17 5.38Q17.6 5.63 17.17 5.88L12 8.87L6.83 5.88Q6.4 5.63 6.83 5.38z"/>
 </svg>
 ```

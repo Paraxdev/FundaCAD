@@ -817,7 +817,7 @@ impl Shell {
             );
             motion::hover(id, el, move |d, m| {
                 let p = rest.toward(lift, m.hover * (1. - m.on)).toward(lit, m.on);
-                d.bg(p.bg).text_color(p.fg).child(icon(glyph, 16., p.fg)).child(label.clone())
+                d.bg(p.bg).text_color(p.fg).child(icon(glyph, crate::ui::tokens::ROW_ICON, p.fg)).child(label.clone())
             })
             .on(on)
             .into_any_element()

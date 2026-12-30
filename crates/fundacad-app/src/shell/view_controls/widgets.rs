@@ -124,7 +124,7 @@ pub fn choice(
         .flex_col()
         .child(div().text_color(colour).when(chosen, |d| d.font_weight(W_SEMIBOLD)).child(label.to_string()))
         .children(hint.map(|h| text(t, FS_MICRO).w_full().text_color(t.text_mute).child(h.to_string())));
-    let mark = glyph.map(|g| div().flex_none().child(icon(g, 14., colour)));
+    let mark = glyph.map(|g| div().flex_none().child(icon(g, crate::ui::tokens::ROW_ICON, colour)));
     let el = row(t, id).py(px(S_1)).child(tick).children(mark).child(words);
     if enabled {
         el
@@ -149,7 +149,7 @@ pub fn wide(t: &Theme, id: &'static str, glyph: Option<&str>, label: &str, ghost
         .font_weight(W_MEDIUM)
         .cursor_pointer()
         .when(ghost, |d| d.border_1().border_color(t.control_edge))
-        .children(glyph.map(|g| icon(g, 16., t.text_dim)))
+        .children(glyph.map(|g| icon(g, crate::ui::tokens::ROW_ICON, t.text_dim)))
         .child(label.to_string());
     hover_bg(id, el, bg, hover)
 }

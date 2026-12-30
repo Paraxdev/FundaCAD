@@ -68,17 +68,15 @@ fn dragging_a_fixed_corner_says_it_is_fixed(app: &mut TestAppContext) {
     let end = |i: usize, x: &str, y: &str| (drawn[i][x].as_f64().unwrap(), drawn[i][y].as_f64().unwrap());
     let (x, y) = end(0, "x1", "y1");
     let (at, to) = (spot(&v, cx, x, y), spot(&v, cx, -20.0, 4.0));
-    // The Fix badge takes a press right on the point.
-    let from = at + point(px(0.), px(9.));
     let fixed = Some(i18n::t("sketch.mode.pointFixed"));
-    left(cx, from, to);
+    left(cx, at, to);
     assert_eq!(read(&v, cx, |v| v.said.clone()), fixed);
     keys(cx, "escape");
     assert_eq!(read(&v, cx, |v| v.said.clone()), None);
     assert_eq!(editor(&v, cx, |e| (e.drag.is_none(), e.entities.clone())), (true, drawn.clone()));
     cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
 
-    left(cx, from, to);
+    left(cx, at, to);
     cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
     assert_eq!(read(&v, cx, |v| v.said.clone()), fixed, "the line outlives the release");

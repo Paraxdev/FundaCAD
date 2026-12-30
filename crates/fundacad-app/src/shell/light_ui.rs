@@ -268,7 +268,7 @@ impl Shell {
                 .squircle()
                 .cursor_pointer()
                 .when(on, |d| d.bg(t.accent_wash))
-                .child(icon(glyph, 16., if on { t.accent } else { t.text_dim }))
+                .child(icon(glyph, crate::ui::tokens::ROW_ICON, if on { t.accent } else { t.text_dim }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if on {
                         return;

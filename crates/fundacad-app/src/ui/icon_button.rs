@@ -8,8 +8,9 @@ use super::look::*;
 use super::tokens::*;
 use crate::theme::{ActiveTheme, Rgb, Theme};
 
-/// The icon size IconButton.vue passes to Icon when no `size` prop is given.
-pub const ICON: f32 = 20.;
+/// The icon sizes when none is given, in the 40px button and in the 28px one of a card.
+pub const ICON: f32 = 26.;
+pub const CARD_ICON: f32 = 20.;
 
 pub fn look(t: &Theme, card: bool, s: Status) -> Look {
     let hot = s.hot();
@@ -64,21 +65,21 @@ pub struct IconButton {
     ctl: Ctl,
     icon: SharedString,
     title: Option<SharedString>,
-    size: f32,
+    size: Option<f32>,
     badge: Option<SharedString>,
     card: bool,
 }
 
 impl IconButton {
     pub fn new(id: impl Into<ElementId>, icon: impl Into<SharedString>) -> Self {
-        IconButton { ctl: Ctl::new(id), icon: icon.into(), title: None, size: ICON, badge: None, card: false }
+        IconButton { ctl: Ctl::new(id), icon: icon.into(), title: None, size: None, badge: None, card: false }
     }
     pub fn title(mut self, t: impl Into<SharedString>) -> Self {
         self.title = Some(t.into());
         self
     }
     pub fn size(mut self, s: f32) -> Self {
-        self.size = s;
+        self.size = Some(s);
         self
     }
     pub fn badge(mut self, b: impl Into<SharedString>) -> Self {
@@ -122,6 +123,7 @@ impl RenderOnce for IconButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
         let IconButton { mut ctl, icon, title, size, badge: count, card } = self;
+        let size = size.unwrap_or(if card { CARD_ICON } else { ICON });
         let mut el = ctl.stop(window, cx).relative().flex().items_center().justify_center();
         if let Some(tip) = title {
             el = el.tooltip(super::tooltip::text(tip));

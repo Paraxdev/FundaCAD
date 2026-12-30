@@ -658,7 +658,9 @@ fn row_element(t: &Theme, id: impl Into<ElementId>, label: &SharedString, look: 
             d.child(div().w(px(12.)).flex_none().when(on, |d| d.child(icon("check", 12., t.text))))
         })
         .when(danger, |d| d.text_color(t.error))
-        .when_some(glyph, |d, i| d.child(icon(i, 14., if danger { t.error } else { t.text_dim })))
+        .when_some(glyph, |d, i| {
+            d.child(icon(i, crate::ui::tokens::ROW_ICON, if danger { t.error } else { t.text_dim }))
+        })
         .when_some(swatch, |d, rgb| d.child(dot(t, rgb)))
         .child(div().flex_1().when(compact::on(), |d| d.min_w_0().truncate()).child(label.clone()))
         .when_some(hint, |d, h| d.child(text(t, FS_MICRO).flex_none().pl(px(S_4)).text_color(t.text_dim).child(h)))

@@ -18,6 +18,8 @@ pub struct Glyph {
     pub icon: &'static str,
     /// In sketch mm.
     pub pos: DVec2,
+    /// It marks a point, so it stands beside it and leaves the point to be dragged.
+    pub beside: bool,
     pub state: Option<State>,
     /// A snap's soft relation, a click keeps it for good instead of deleting it.
     pub soft: bool,
@@ -87,7 +89,8 @@ pub fn constraint_glyphs(
                 _ => None,
             }?;
             let soft = super::solve::is_soft(c);
-            Some(Glyph { index: i, icon: face(kind).0, pos, state: state_of(i, conflicts, over), soft })
+            let beside = matches!(kind, "coincident" | "pointOnCurve" | "fix");
+            Some(Glyph { index: i, icon: face(kind).0, pos, beside, state: state_of(i, conflicts, over), soft })
         })
         .collect()
 }

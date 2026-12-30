@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use glam::DVec2;
 
-use super::Viewport;
+use super::{Viewport, BESIDE};
 use crate::commands;
 use crate::i18n;
 use crate::shell::test_app::{open, wait};
@@ -127,7 +127,7 @@ fn a_badge_takes_the_click_only_in_select(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);
     corner(&v, cx);
-    let at = spot(&v, cx, 3.0, 9.0);
+    let at = spot(&v, cx, 3.0, 9.0) + point(px(BESIDE.0), px(BESIDE.1));
     let constraints = editor(&v, cx, |e| e.constraints.clone());
     assert_eq!(editor(&v, cx, |e| e.tool), Tool::Line);
     assert_eq!(read(&v, cx, |v| v.glyph_at(at)), None);
@@ -137,7 +137,7 @@ fn a_badge_takes_the_click_only_in_select(app: &mut TestAppContext) {
     keys(cx, "escape escape");
     assert_eq!(editor(&v, cx, |e| e.tool), Tool::Select);
     let badge = read(&v, cx, |v| v.glyph_at(at));
-    assert!(badge.is_some(), "a badge sits on the corner");
+    assert!(badge.is_some(), "a badge sits beside the corner");
     click(cx, at);
     assert_ne!(editor(&v, cx, |e| e.constraints.clone()), constraints);
     keys(cx, "ctrl-z");
@@ -454,7 +454,7 @@ fn a_lit_badge_goes_dark_as_a_tool_is_armed(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);
     corner(&v, cx);
-    let at = spot(&v, cx, 3.0, 9.0);
+    let at = spot(&v, cx, 3.0, 9.0) + point(px(BESIDE.0), px(BESIDE.1));
     for key in ["l", "r"] {
         keys(cx, "escape");
         assert_eq!(editor(&v, cx, |e| e.tool), Tool::Select);

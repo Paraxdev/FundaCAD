@@ -661,7 +661,7 @@ fn column_button(t: &Theme, glyph: &'static str, tip: impl Into<SharedString>, o
         let lift = m.hover * (1. - m.on);
         d.bg(mix(mix(Rgb::TRANSPARENT, hover, lift), wash, m.on)).child(icon(
             glyph,
-            18.,
+            crate::ui::icon_button::ICON,
             mix(mix(dim, text_hover, lift), hot, m.on),
         ))
     })
@@ -678,7 +678,7 @@ fn blocked_button(t: &Theme, glyph: &'static str, why: SharedString) -> Stateful
         .items_center()
         .justify_center()
         .opacity(0.45)
-        .child(icon(glyph, 18., t.text_dim))
+        .child(icon(glyph, crate::ui::icon_button::ICON, t.text_dim))
         .tooltip(crate::ui::tooltip::text(why))
 }
 
@@ -693,7 +693,7 @@ fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) ->
         .rounded(px(FLOAT_CHIP_RADIUS))
         .squircle()
         .cursor_pointer()
-        .child(icon(glyph, 18., t.text_dim))
+        .child(icon(glyph, crate::ui::tokens::ROW_ICON, t.text_dim))
         .child(label.to_string());
     motion::hover_bg(id, el, Rgb::TRANSPARENT, t.hover_wash)
 }
