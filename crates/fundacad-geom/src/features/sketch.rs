@@ -872,22 +872,22 @@ fn hole_points(items: &[Item], plane: &Frame) -> Vec<[f64; 3]> {
 
 /// Stitches fragments parted by less than a printed layer so the whole path
 /// is followed, keeping the longest when the paths are genuinely separate.
-const PATH_STITCH_TOL: f64 = 1e-3;
+pub(super) const PATH_STITCH_TOL: f64 = 1e-3;
 
 /// `_path_wire`: the free edges as one located wire, for a sweep path.
 fn path_wire(edges: &[Shape], plane: &Frame) -> Option<Shape> {
+    plane.locate(&path_chains(edges).ok()?.into_iter().next()?).ok()
+}
+
+/// Edges joined end to end into wires, the longest first.
+pub(super) fn path_chains(edges: &[Shape]) -> FResult<Vec<Shape>> {
     if edges.is_empty() {
-        return None;
+        return Ok(Vec::new());
     }
-    let wires = kernel::wires_from_edges(edges, PATH_STITCH_TOL).ok()?;
-    let mut best: Option<(f64, &Shape)> = None;
-    for w in &wires {
-        let len = kernel::length(w);
-        if best.map_or(true, |(b, _)| len > b) {
-            best = Some((len, w));
-        }
-    }
-    plane.locate(best?.1).ok()
+    let mut wires: Vec<(f64, Shape)> =
+        kernel::wires_from_edges(edges, PATH_STITCH_TOL)?.into_iter().map(|w| (kernel::length(&w), w)).collect();
+    wires.sort_by(|a, b| b.0.total_cmp(&a.0));
+    Ok(wires.into_iter().map(|(_, w)| w).collect())
 }
 
 fn draws_text(f: &SketchFeature) -> bool {

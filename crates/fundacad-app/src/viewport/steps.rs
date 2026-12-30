@@ -111,7 +111,11 @@ impl Viewport {
                 let words = self.prompt().unwrap_or_else(|| t("geometry.commands.pickWaiting"));
                 return overlay::toast(cx, Toast::info(words));
             };
+            let path = !add && self.picks_path();
             self.pick_target(pick, true, cx);
+            if path && self.holds_targets() {
+                self.set_arm(None, cx);
+            }
             if arm == crate::tools::build::UP_TO && self.arm().is_none() {
                 cx.emit(PopupCommit);
             }

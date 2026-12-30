@@ -1474,6 +1474,32 @@
    },
    "notes": "Two modes. With `bodies` (or neither field) whole bodies are copied and fused, so patterning a plate with one hole gives overlapping plates. To repeat the HOLE, list the hole feature in `features`: each copy of its tool is cut from the body the hole was cut from, in one boolean, and a copy that misses the body is skipped. A fillet, chamfer, sketch, move or an extrude that made a new body cannot be patterned this way and is an error naming it. `bodies` and `features` together are an error. With a bare \"X\", \"Y\" or \"Z\" copies turn about the WORLD axis through the origin, so a bolt circle around a centered box needs no offset. A part drawn from a corner is not centered: give `axis` as a line through its center, or `axisRef` a face or edge of it with that line as `axis`, or most copies land off the part. A build says how many copies missed the body as a warning."
   },
+  "patternPath": {
+   "summary": "Repeat bodies along a path: a sketch's curves or a chain of model edges.",
+   "fields": {
+    "count": "Num, the original counts as one",
+    "path": "id of a sketch above this pattern whose lines, arcs and splines join into one path, open or closed (a circle counts). Give `path` or `edges`, not both",
+    "edges": "list of edge Selectors whose edges join into one path, open or closed, in any order",
+    "spread": "optional \"even\" (the copies fill the path between the offsets) or \"distance\" (they stand `spacing` apart, measured along the path). Default \"distance\" when `spacing` is set, else \"even\"",
+    "spacing": "Num, mm along the path from one copy to the next, read with spread \"distance\"",
+    "startOffset": "optional Num, mm along the path from its start to the original, 0 or more. On a closed path it moves the original's place round the loop",
+    "endOffset": "optional Num, mm left free at the end of the path, 0 or more. A closed path keeps that much of the loop empty",
+    "orientation": "optional \"follow\" (default, copies turn with the path) or \"keep\" (copies stay turned as the original)",
+    "reverse": "optional Bool, run the other way: from the far end of an open path, the other way round a closed one",
+    "bodies": "optional list of body ids",
+    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
+   },
+   "example": {
+    "id": "pp1",
+    "type": "patternPath",
+    "path": "sk2",
+    "count": 8,
+    "features": [
+     "hole1"
+    ]
+   },
+   "notes": "The original stays where it is and is copy one; every other copy takes the motion the path makes from the original's place to its own, so an original beside the path keeps its distance from it. An open path starts at its end nearest the original, a closed one at its point nearest the original, whatever way it was drawn. On a closed path \"even\" leaves the same gap between the last copy and the first. More copies than the path has room for at a fixed `spacing` is an error that says how many fit. At a corner a copy looks along the side that follows. With `bodies` (or neither field) whole bodies are copied and fused, and to repeat a HOLE list the hole feature in `features`: a copy that misses the body is skipped and a warning counts them. A fillet, chamfer, sketch, move or an extrude that made a new body cannot be patterned this way and is an error naming it. `bodies` and `features` together are an error. A path sketch with several separate lines follows the longest and says so."
+  },
   "patternRect": {
    "summary": "Repeat bodies on a 2D grid.",
    "fields": {

@@ -106,6 +106,12 @@ fn table(ty: &str) -> Option<Fields> {
         ],
         "patternLinear" => &[("count", "field.count", C), ("spacing", "field.spacing", L)],
         "patternCircular" => &[("count", "field.count", C), ("angle", "field.angle", A)],
+        "patternPath" => &[
+            ("count", "field.count", C),
+            ("spacing", "field.spacing", L),
+            ("startOffset", "field.startOffset", L),
+            ("endOffset", "field.endOffset", L),
+        ],
         "simplifyMesh" => &[("tolerance", "field.angleTol", A)],
         "cleanUp" => &[("tolerance", "field.tolerance", L)],
         "scale" => &[
@@ -265,7 +271,8 @@ pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
     }
     let pose = ty == "datumPlane" && matches!(field, "offset" | "tiltX" | "tiltY" | "spin" | "shiftX" | "shiftY");
     let absent =
-        matches!((ty, field), ("emboss", "angle") | ("fillet", "profile") | ("split", "offset") | ("rib", "depth"));
+        matches!((ty, field), ("emboss", "angle") | ("fillet", "profile") | ("split", "offset") | ("rib", "depth"))
+            || matches!((ty, field), ("patternPath", "startOffset" | "endOffset"));
     (absent || pose).then_some(0.)
 }
 
@@ -328,8 +335,9 @@ pub fn value_rule(ty: &str, field: &str) -> Rule {
             | ("emboss", "scale" | "depth")
             | ("scale", "factor" | "sx" | "sy" | "sz")
             | ("rib", "thickness")
+            | ("patternPath", "spacing")
     );
-    if (ty, field) == ("rib", "depth") {
+    if matches!((ty, field), ("rib", "depth") | ("patternPath", "startOffset" | "endOffset")) {
         return Rule { at_least: Some(0.), ..Rule::default() };
     }
     if (ty, field) == ("fillet", "profile") {

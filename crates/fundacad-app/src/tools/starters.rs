@@ -134,6 +134,7 @@ pub const TOOLS: &[Tool] = &[
     t("separate", "tool.separate", modify::separate),
     t("pattern-linear", "tool.linearPattern", modify::pattern_linear),
     t("pattern-circular", "tool.circularPattern", modify::pattern_circular),
+    t("pattern-path", "tool.pathPattern", crate::tools::along::start),
     t("pattern-rect", "tool.rectPattern", modify::pattern_rect),
     t("mirror", "tool.mirror", modify::mirror),
     t("move", "tool.move", modify::move_bodies),

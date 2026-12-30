@@ -76,8 +76,9 @@ pub fn revolve_axis_patch(doc: &Feature, f: &Feature, all: &[&Feature], value: &
     Some(vec![("axis".into(), Some(axis)), ("axisEdge".into(), None)])
 }
 
-/// The sketches above the sweep other than its profile.
-pub fn sweep_path_choice(f: &Feature, all: &[&Feature]) -> (Vec<Choice>, String) {
+/// The sketches above a sweep or a Path Pattern it could follow, a sweep's profile left out. While a pattern follows
+/// edges the row says so.
+pub fn path_choice(f: &Feature, all: &[&Feature]) -> (Vec<Choice>, String) {
     let profile = text(f, "profile");
     let mut options: Vec<Choice> = above(all, f)
         .iter()
@@ -86,7 +87,9 @@ pub fn sweep_path_choice(f: &Feature, all: &[&Feature]) -> (Vec<Choice>, String)
         .collect();
     let current = text(f, "path").unwrap_or_default().to_string();
     if current.is_empty() {
-        options.insert(0, choice("", crate::i18n::t("field.option.none")));
+        let edges = f.get("edges").is_some_and(|e| e.as_array().map_or(!e.is_null(), |a| !a.is_empty()));
+        let none = if edges { "selectionTarget.edges" } else { "field.option.none" };
+        options.insert(0, choice("", crate::i18n::t(none)));
     } else if !options.iter().any(|o| o.value == current) {
         options.push(choice(current.clone(), crate::i18n::tr!("field.option.missing", name = &current)));
     }

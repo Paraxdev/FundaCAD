@@ -30,6 +30,7 @@ fn each_tool_shows_fc1s_fields() {
     assert_eq!(names("shell"), Some(vec!["thickness"]));
     assert_eq!(names("patternLinear"), Some(vec!["spacing", "count"]));
     assert_eq!(names("patternCircular"), Some(vec!["angle", "count"]));
+    assert_eq!(names("patternPath"), Some(vec!["spacing", "count"]));
     assert_eq!(names("mirror"), None);
     let (shell, _) = spec("shell").unwrap();
     assert_eq!(shell[0].label, Label::Key("field.thickness"));
@@ -100,6 +101,10 @@ fn the_prompts_are_fc1s_lines() {
     assert_eq!(value_prompt(&shells, false).unwrap(), "2 faces, drag or type a thickness · click to commit · Esc");
     let circ = json!({"type": "patternCircular", "count": 4, "angle": 360, "axis": "Z"});
     assert!(value_prompt(&circ, false).unwrap().starts_with("4 copies over 360° about Z, origin · click an edge"));
+    let along = json!({"type": "patternPath", "count": 5, "path": "s1"});
+    assert!(value_prompt(&along, false).unwrap().starts_with("5 copies, evenly along the path · "));
+    let along = json!({"type": "patternPath", "count": 5, "path": "s1", "spacing": 12.5});
+    assert!(value_prompt(&along, false).unwrap().starts_with("5 copies, 12.5 mm apart along the path · "));
 }
 
 #[test]

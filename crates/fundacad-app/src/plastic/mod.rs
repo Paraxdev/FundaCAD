@@ -411,12 +411,13 @@ fn trims(features: &[Value], index: usize, normal: Vec3) -> bool {
 /// The latest feature of `body` before `index` whose own face lies on the plane of the picked one. A feature that
 /// moves, copies or reshapes bodies in between ends the search, the faces before it sat elsewhere.
 fn earlier(doc: &Doc, features: &[Value], index: usize, body: Faces, normal: Vec3, at: Vec3) -> Option<Grip> {
-    const ENDS: [&str; 13] = [
+    const ENDS: [&str; 14] = [
         "scale",
         "mirror",
         "patternRect",
         "patternLinear",
         "patternCircular",
+        "patternPath",
         "shell",
         "split",
         "separate",

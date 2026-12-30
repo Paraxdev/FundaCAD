@@ -119,6 +119,9 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         "patternCircular" => {
             (const { &[f("angle", Key("field.angle"), None), f("count", Key("tool.pattern.copies"), None)] }, None)
         }
+        "patternPath" => {
+            (const { &[f("spacing", Key("field.spacing"), None), f("count", Key("tool.pattern.copies"), None)] }, None)
+        }
         "fillet" => (const { &[f("radius", Key("field.radius"), None)] }, Some(ChipSpec::Profile)),
         "chamfer" => (const { &[f("distance", Key("field.distance"), None)] }, None),
         // moveTool.ts: Move, Angle and Scale along the handle last grabbed, the Copy switch. Scale opens the same.
@@ -405,6 +408,9 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
         }
         ("datumPlane", _) => i18n::t("tool.datum.planeFrom"),
         ("split", _) => i18n::t("tool.split.cutBy"),
+        ("patternPath", PickKind::Edge) => {
+            tr!("tool.pattern.pickPath", touch = if crate::ui::touch_prompt() { "yes" } else { "no" })
+        }
         ("joint", _) if arm.field == "to" => i18n::t("tool.joint.pickTo"),
         ("joint", _) => i18n::t("tool.joint.pickMoving"),
         _ => return None,
@@ -515,6 +521,11 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
                 ("keys", "single".into()),
             ];
             i18n::t_with("tool.pattern.promptCircular", &args)
+        }
+        "patternPath" => {
+            let n = f.get("count").and_then(Value::as_f64).unwrap_or(1.0).round() as i64;
+            let spread = if f.as_object().is_some_and(crate::tools::along::stepped) { "distance" } else { "even" };
+            tr!("tool.pattern.promptPath", n = n, spread = spread, value = format!("{} mm", number(f, "spacing", 0.0)))
         }
         "fillet" | "chamfer" if crate::ui::touch_prompt() => i18n::t("tool.fillet.tapValue"),
         kind @ ("fillet" | "chamfer") => {

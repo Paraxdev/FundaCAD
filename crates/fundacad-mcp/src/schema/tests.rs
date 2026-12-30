@@ -111,7 +111,7 @@ fn one_type_returns_its_own_detail() {
 
 #[test]
 fn every_pattern_says_it_can_repeat_features() {
-    for kind in ["patternLinear", "patternCircular", "patternRect"] {
+    for kind in ["patternLinear", "patternCircular", "patternPath", "patternRect"] {
         let body = s::schema_text(Some(kind));
         assert!(body.contains("  features: optional list of feature ids"), "{kind}: {body}");
         assert!(body.contains("hole") && body.contains("cannot be patterned"), "{kind}: {body}");
@@ -120,7 +120,7 @@ fn every_pattern_says_it_can_repeat_features() {
 
 #[test]
 fn every_pattern_lists_the_bodies_it_can_repeat() {
-    for kind in ["patternLinear", "patternCircular", "patternRect"] {
+    for kind in ["patternLinear", "patternCircular", "patternPath", "patternRect"] {
         let body = s::schema_text(Some(kind));
         assert!(body.contains("  bodies: optional list of body ids"), "{kind}: {body}");
     }

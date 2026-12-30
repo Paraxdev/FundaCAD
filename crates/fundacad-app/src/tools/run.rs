@@ -188,6 +188,9 @@ impl Run {
 
     /// Ends an offered pick once the feature changed some other way, as a row or a key setting the plane.
     pub fn settle(&mut self, doc: &mut Doc) {
+        if super::along::answered(self, doc) {
+            return self.set_arm(doc, None);
+        }
         let Some(was) = &self.offered else { return };
         if feature(doc, &self.feature) != Some(was) {
             let next = self.next_empty(doc);

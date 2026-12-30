@@ -343,6 +343,7 @@ fn begin_with(
             // A boolean with its bodies picked is done at once, as in FundaCAD 1.
             _ if done_at_once(boolean, at_once, &start) => v.finish(true, cx),
             // A preselection may be part of a loop. Keep the existing picks editable until Apply.
+            None if tools::along::unset(&start.feature) => v.set_arm(Some(tools::along::ALONG), cx),
             None if tool.id == "fill-surface" => v.set_arm(Some(tools::build::EDGES), cx),
             None => match offered {
                 Some(t) => v.offer_arm(t, cx),

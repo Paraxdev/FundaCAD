@@ -108,6 +108,8 @@
         { "id": "f28", "type": "patternRect", "countX": 2, "countY": 3, "spacingX": 10, "spacingY": 12 },
         { "id": "f29", "type": "patternLinear", "count": 4, "spacing": 5, "axis": "X", "bodies": ["body1"] },
         { "id": "f30", "type": "patternCircular", "count": 6, "angle": 360, "axis": "Z" },
+        { "id": "f49", "type": "patternPath", "count": 5, "path": "f1", "features": ["f27"], "startOffset": 1, "endOffset": 2 },
+        { "id": "f50", "type": "patternPath", "count": 3, "bodies": ["body1"], "edges": [{ "kind": "edge", "by": "nearest", "point": [1, 0, 0], "body": "body1" }], "spread": "distance", "spacing": 12, "orientation": "keep", "reverse": true },
         { "id": "f31", "type": "simplifyMesh", "tolerance": 1 },
         { "id": "f32", "type": "scale", "factor": 2, "sx": 1, "sy": 1.5, "sz": 2, "about": [0, 0, 0], "bodies": ["body1"] },
         { "id": "f33", "type": "move", "dx": 1, "dy": 2, "dz": 3, "rx": 0, "ry": 0, "rz": 45, "bodies": ["body1"] },

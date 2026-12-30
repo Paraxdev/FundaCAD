@@ -245,6 +245,29 @@ fn a_projecting_sketch_is_never_resumed_past() {
     assert!(replayed.is_empty(), "a quiet prefix still replayed {replayed:?}");
 }
 
+/// A pattern along a path follows its sketch: moving the path builds the copies again, turning them only the pattern.
+#[test]
+fn a_changed_path_moves_the_copies_on_a_warm_rebuild() {
+    let raw = json!({"parameters": {}, "features": [
+        {"id": "b", "type": "box", "length": 2, "width": 2, "height": 2},
+        {"id": "s", "type": "sketch", "plane": "XY",
+         "entities": [{"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 30, "y2": 0}]},
+        {"id": "pp", "type": "patternPath", "path": "s", "count": 4, "bodies": ["body1"]},
+    ]});
+    let mut cache = RebuildCache::new(None);
+    let (first, _) = warm(&mut cache, &raw);
+    let mut moved = raw.clone();
+    moved["features"][1]["entities"][0]["x2"] = json!(60);
+    let (longer, replayed) = warm(&mut cache, &moved);
+    assert_eq!(replayed, [1, 2]);
+    assert_eq!(longer, cold(&moved));
+    assert_ne!(longer["bbox"], first["bbox"]);
+    let kept = edit(&moved, 2, "count", json!(3));
+    let (three, replayed) = warm(&mut cache, &kept);
+    assert_eq!(replayed, [2]);
+    assert_eq!(three, cold(&kept));
+}
+
 #[test]
 fn a_mid_timeline_edit_resumes_at_it() {
     let mut cache = RebuildCache::new(None);

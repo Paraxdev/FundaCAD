@@ -17,6 +17,7 @@ mod hidden_targets;
 mod lenient_document;
 mod mirror_targets;
 mod pattern_features;
+mod pattern_path;
 mod progress_phases;
 mod scale_nonuniform;
 mod separate_bodies;

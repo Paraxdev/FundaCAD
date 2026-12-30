@@ -105,6 +105,21 @@ def pattern_circular():
     return s.solid(pipe(turn(0, 0, 0.6, 4.7, 122, 326, 48), 0.45, 21, 10, (1.35, 2.8)), "full", gap=0.5)
 
 
+def pattern_path():
+    """Copies standing along a bend and turned with it, the first of them gray, the bend drawn in front as an arrow."""
+    c, reach, sway = 6.6, 9.6, 12.0
+    v = lambda u: -sway * math.sin(math.pi / 2 * u / reach)
+    s = Scene()
+    for i, u in enumerate((-reach, 0, reach)):
+        x, y, _ = uv(u, v(u), 0)
+        slope = -sway * math.pi / 2 / reach * math.cos(math.pi / 2 * u / reach)
+        cube = rot_z(box(x - c / 2, y - c / 2, 0, c, c, c), math.degrees(math.atan(slope)), x, y)
+        s.solid(frags_of(cube, i), "changed" if i else "body")
+    bend = [uv(u + 4.2, v(u) + 8.4, 0.9) for u in (reach * (-1 + k / 12) for k in range(25))]
+    s.solid(pipe(bend, 0.9, 20, head=(2.1, 3.8)), "full")
+    return s
+
+
 def split_body():
     s = Scene()
     d = 5.5
@@ -336,7 +351,7 @@ def build():
     makers = {
         "move": move, "rotate": rotate, "scale": scale, "mirror": mirror,
         "pattern": pattern, "patternLinear": pattern_linear, "patternRect": pattern_rect,
-        "patternCircular": pattern_circular, "split": split_body, "section": section,
+        "patternCircular": pattern_circular, "patternPath": pattern_path, "split": split_body, "section": section,
         "booleanUnion": union, "booleanSubtract": bite, "booleanIntersect": common,
         "interference": interference, "assembly": assembly, "simplifyMesh": simplify_mesh, "scan": scan,
         "cleanUp": clean_up, "face": face, "edge": edge, "body": body, "views": views,

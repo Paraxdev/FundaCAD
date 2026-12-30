@@ -68,6 +68,7 @@ pub const FEATURE_NUM_FIELDS: &[(&str, &[(&str, FieldKind)])] = &[
     ("patternRect", &[("countX", Count), ("countY", Count), ("spacingX", Length), ("spacingY", Length)]),
     ("patternLinear", &[("count", Count), ("spacing", Length)]),
     ("patternCircular", &[("count", Count), ("angle", Angle)]),
+    ("patternPath", &[("count", Count), ("spacing", Length), ("startOffset", Length), ("endOffset", Length)]),
     ("simplifyMesh", &[("tolerance", Angle)]),
     ("cleanUp", &[("tolerance", Length)]),
     ("scale", &[("factor", Count), ("sx", Count), ("sy", Count), ("sz", Count)]),

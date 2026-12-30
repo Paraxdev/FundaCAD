@@ -21,6 +21,7 @@ mod keep_blends;
 mod loft_sweep;
 mod mechanism;
 pub mod pattern;
+mod pattern_path;
 mod press_pull;
 mod primitives;
 pub mod regrow;
@@ -82,6 +83,7 @@ fn handle(ctx: &mut Ctx, f: &Feature) -> FResult {
         Feature::PatternRect(p) => pattern::pattern_rect(ctx, p),
         Feature::PatternLinear(p) => pattern::pattern_linear(ctx, p),
         Feature::PatternCircular(p) => pattern::pattern_circular(ctx, p),
+        Feature::PatternPath(p) => pattern_path::pattern_path(ctx, p),
         Feature::Shell(s) => solid_ops::shell(ctx, s),
         Feature::Thicken(t) => solid_ops::thicken(ctx, t),
         Feature::Draft(d) => solid_ops::draft(ctx, d),

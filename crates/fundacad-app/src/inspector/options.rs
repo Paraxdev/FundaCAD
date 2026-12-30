@@ -197,6 +197,25 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
         "draft" => const { &[choice("axis", "field.pullAxis", AXES, "Z")] },
         "patternLinear" => const { &[choice("axis", "field.direction", AXES, "X")] },
         "patternCircular" => const { &[choice("axis", "field.axis", AXES, "Z")] },
+        "patternPath" => {
+            const {
+                &[
+                    choice("path", "field.path", &[], ""),
+                    choice(
+                        "spread",
+                        "field.spread",
+                        &[("even", "field.option.evenly"), ("distance", "field.option.fixedDistance")],
+                        "even",
+                    ),
+                    choice(
+                        "orientation",
+                        "field.orientation",
+                        &[("follow", "field.option.followPath"), ("keep", "field.option.keepOrientation")],
+                        "follow",
+                    ),
+                ]
+            }
+        }
         "mechanism" => const { &[choice("drive", "field.drive", &[(NO_DRIVE, "field.option.none")], NO_DRIVE)] },
         // The builder reads press-pull's operation off the sign of `distance`, `mode` is the explicit choice.
         "press-pull" => {
@@ -310,6 +329,7 @@ pub fn toggle_fields(ty: &str) -> &'static [ToggleField] {
         "thicken" => const { &[toggle("symmetric", "field.symmetric", false)] },
         "emboss" => const { &[toggle("flip", "shell.section.flip", false)] },
         "rib" => const { &[toggle("flip", "field.flipDirection", false)] },
+        "patternPath" => const { &[toggle("reverse", "field.flipDirection", false)] },
         "move" | "duplicate" => modify::COPY,
         "fillet" | "chamfer" => const { &[toggle("tangentEdges", "field.includeTangentEdges", true)] },
         "press-pull" | "offsetFace" => const { &[toggle("followTangent", "field.tangentFacesFollow", true)] },
@@ -378,6 +398,7 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
     match (ty, field) {
         ("chamfer", "distance2") => text(v, "chamferType") == Some("twoDistance"),
         ("hole", _) => hole::field_applies(field, v),
+        ("patternPath", "spacing") => crate::tools::along::stepped(v),
         ("extrude", _) => extrude_field_applies(field, v),
         ("press-pull", "upToOffset") => present(v, "upTo") || present(v, "upToPlane") || present(v, "upToPoint"),
         ("mechanism", "offset" | "angle") => drive_field(v) == Some(field),
@@ -409,6 +430,9 @@ pub fn mirror_plane_name(plane: Option<&Value>) -> Option<&str> {
 
 /// The builder's default when the feature does not carry the field or carries one the row cannot offer.
 pub fn choice_value(ty: &str, f: &Map<String, Value>, c: &ChoiceField) -> String {
+    if (ty, c.field) == ("patternPath", "spread") && crate::tools::along::stepped(f) {
+        return "distance".into();
+    }
     let v = if ty == "mirror" && c.field == "plane" { mirror_plane_name(f.get("plane")) } else { text(f, c.field) };
     match v {
         Some(v) if c.options.iter().any(|(o, _)| *o == v) => v.to_string(),

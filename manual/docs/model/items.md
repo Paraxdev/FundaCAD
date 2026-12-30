@@ -75,7 +75,7 @@ Delete and Backspace do nothing here, so a key press in the list never removes a
 4. Extrude and Press/Pull, once the value is set: a face or an edge, which finishes the step and starts Press/Pull or Fillet on it.
 5. Press/Pull, Draft, Offset Face, Thicken, Shell and Text: a face. After T, Press/Pull takes the face to stop at.
 6. Hole: a flat face. Thread and Axis from cylinder: a round face.
-7. Revolve: a straight edge, for the axis. A circular pattern: a face or an edge, for the axis.
+7. Revolve: a straight edge, for the axis. A circular pattern: a face or an edge, for the axis. A path pattern: edges, for the path.
 8. Measure and a mechanism joint: faces and edges.
 9. Stress, Click faces: faces.
 10. Editing a feature's faces, edges or bodies: rows from the lists, a second row of the same takes it out.

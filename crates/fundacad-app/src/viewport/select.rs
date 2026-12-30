@@ -393,7 +393,7 @@ impl Viewport {
             let on_model = face.is_some() || edge.is_some();
             let pick = match arm.kind {
                 PickKind::Edge if arm.field == "axisRef" => edge.or_else(|| face.clone()),
-                PickKind::Edge => edge,
+                PickKind::Edge => edge.or_else(|| self.path_curve(position)),
                 PickKind::Face if self.arm_takes_plane() => self.plane_pick(position).or_else(|| face.clone()),
                 PickKind::Face | PickKind::Point => face.clone(),
                 PickKind::Body => body,
@@ -410,6 +410,8 @@ impl Viewport {
                 Some(pick) => {
                     let to_depth = arm.kind == PickKind::Area && !(mods.ctrl || mods.shift);
                     let to_depth = to_depth && self.extrude_regions() == Some(arm);
+                    // Likewise one edge of a pattern's path is the path, Ctrl-click joins more to it.
+                    let to_depth = to_depth || (self.picks_path() && !(mods.ctrl || mods.shift));
                     self.pick_target(pick, mods.shift, cx);
                     // As pressPullTool.ts commitUpTo, the stop face commits at once.
                     if arm == crate::tools::build::UP_TO && self.arm().is_none() {

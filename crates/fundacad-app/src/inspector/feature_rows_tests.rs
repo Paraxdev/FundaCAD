@@ -224,6 +224,33 @@ fn a_pattern_axis_datum_is_written_wrapped_and_drops_the_placed_axis() {
 }
 
 #[test]
+fn a_path_pattern_shows_its_spacing_only_at_a_fixed_distance_and_a_sketch_replaces_its_edges() {
+    let mut d = doc(json!([
+        { "id": "s1", "type": "sketch" },
+        { "id": "p", "type": "patternPath", "count": 4, "edges": [{ "kind": "edge" }] },
+    ]));
+    let r = rows(&d, "p", &[]);
+    assert!(number(&r, "spacing").is_none());
+    assert_eq!((choice(&r, "spread").current.as_str(), choice(&r, "orientation").current.as_str()), ("even", "follow"));
+    let offset = number(&r, "startOffset").unwrap();
+    assert_eq!(offset.value, Some(0.));
+    assert!(value_problem("p", offset.rule, -1.).is_some());
+
+    set_option(&mut d, "p", "spread", &json!("distance")).unwrap();
+    assert_eq!(number(&rows(&d, "p", &[]), "spacing").unwrap().value, Some(10.));
+    let spacing = number(&rows(&d, "p", &[]), "spacing").unwrap().target.clone().unwrap();
+    set_number(&mut d, &spacing, 7.5).unwrap();
+    set_option(&mut d, "p", "spread", &json!("even")).unwrap();
+    assert!(number(&rows(&d, "p", &[]), "spacing").is_none());
+    set_option(&mut d, "p", "spread", &json!("distance")).unwrap();
+    assert_eq!(feature(&d, "p")["spacing"], json!(7.5), "the distance typed before comes back");
+
+    assert_eq!(option_patch(&d, "p", "path", &json!("")), None);
+    set_option(&mut d, "p", "path", &json!("s1")).unwrap();
+    assert_eq!((&feature(&d, "p")["path"], feature(&d, "p").get("edges")), (&json!("s1"), None));
+}
+
+#[test]
 fn choose_one_and_a_picked_point_write_nothing() {
     let d = doc(json!([{ "id": "e", "type": "extrude", "startType": "plane", "startPlane": "XZ" }]));
     assert_eq!(option_patch(&d, "e", "startPlane", &json!("")), None);

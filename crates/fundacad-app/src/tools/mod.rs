@@ -1,6 +1,7 @@
 //! The feature tools, featureStarters.ts: each makes its feature from what is selected and names the target field a
 //! click picks into when the selection did not fill it. The viewport runs the session, the shell shows the card.
 
+pub mod along;
 #[cfg(test)]
 #[path = "bodies_tests.rs"]
 mod bodies_tests;

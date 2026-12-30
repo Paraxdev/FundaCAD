@@ -31,7 +31,7 @@ pub fn fit(tool: &str, mut start: Start, doc: &Doc, s: &Selection, shown: &[Arc<
     let mut before = Vec::new();
     let f = &mut start.feature;
     match tool {
-        "pattern-linear" | "pattern-circular" | "pattern-rect" => pattern(f, doc, s, shown),
+        "pattern-linear" | "pattern-circular" | "pattern-path" | "pattern-rect" => pattern(f, doc, s, shown),
         "split" if f.get("planeId").is_some() && f.get("bodies").is_none() => {
             f["bodies"] = json!(shown.iter().map(|b| b.id.clone()).collect::<Vec<_>>());
         }
@@ -54,7 +54,7 @@ fn patternable(f: &Value) -> bool {
     match f.get("type").and_then(Value::as_str) {
         Some("hole" | "rib") => true,
         Some("extrude" | "revolve" | "sweep" | "loft" | "press-pull") => matches!(op, Some("cut" | "join")),
-        Some("patternRect" | "patternLinear" | "patternCircular") => !tools::empty(f, "features"),
+        Some("patternRect" | "patternLinear" | "patternCircular" | "patternPath") => !tools::empty(f, "features"),
         _ => false,
     }
 }

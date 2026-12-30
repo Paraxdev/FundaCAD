@@ -2,7 +2,7 @@
 //! rewrites its target in place, minting no ids, and with `features` repeats those features' cuts and joins instead.
 
 use fundacad_core::schema::{
-    Axis3, AxisLine, Feature, OneOrMany, PatternAxis, PatternCircular, PatternLinear, PatternRect, Real, Selector,
+    Axis3, AxisLine, Feature, Num, OneOrMany, PatternAxis, PatternCircular, PatternLinear, PatternRect, Real, Selector,
 };
 use glam::DVec3;
 use opencascade::primitives::Shape;
@@ -18,7 +18,7 @@ use crate::select::Resolver;
 const MAX_PATTERN_COUNT: usize = 10_000;
 
 /// Python `max(1, int(round(n)))`.
-fn copies(n: f64) -> usize {
+pub(super) fn copies(n: f64) -> usize {
     let r = n.round_ties_even();
     if r.is_finite() && r >= 1.0 {
         (r as usize).min(MAX_PATTERN_COUNT)
@@ -27,9 +27,18 @@ fn copies(n: f64) -> usize {
     }
 }
 
+pub(super) fn checked_count(ctx: &Ctx, name: &str, count: &Num) -> FResult<f64> {
+    let n = ctx.val(count)?;
+    require_positive("Pattern", &[(name, n)])?;
+    if n.round_ties_even() as usize > MAX_PATTERN_COUNT {
+        return Err(Fail::msg(format!("Pattern: {name} must be at most {MAX_PATTERN_COUNT} (got {n})")));
+    }
+    Ok(n)
+}
+
 /// Bbox-disjoint cells are already their union, so they compound without a
 /// boolean; touching counts as overlapping so shared faces still merge.
-fn fuse_cells(mut cells: Vec<Shape>) -> FResult<Shape> {
+pub(super) fn fuse_cells(mut cells: Vec<Shape>) -> FResult<Shape> {
     if cells.len() == 1 {
         return Ok(cells.remove(0));
     }
@@ -328,13 +337,7 @@ pub fn pattern_rect(ctx: &mut Ctx, f: &PatternRect) -> FResult {
     if listed(f.bodies.as_ref()).is_none() {
         ctx.require_active("Pattern")?;
     }
-    let (cx, cy) = (ctx.val(&f.count_x)?, ctx.val(&f.count_y)?);
-    require_positive("Pattern", &[("countX", cx), ("countY", cy)])?;
-    for (name, n) in [("countX", cx), ("countY", cy)] {
-        if n.round_ties_even() as usize > MAX_PATTERN_COUNT {
-            return Err(Fail::msg(format!("Pattern: {name} must be at most {MAX_PATTERN_COUNT} (got {n})")));
-        }
-    }
+    let (cx, cy) = (checked_count(ctx, "countX", &f.count_x)?, checked_count(ctx, "countY", &f.count_y)?);
     let (dx, dy) = (ctx.val(&f.spacing_x)?, ctx.val(&f.spacing_y)?);
     if let Some(sources) = listed(f.features.as_ref()) {
         exclusive(f.bodies.as_ref())?;
@@ -358,7 +361,7 @@ pub fn pattern_rect(ctx: &mut Ctx, f: &PatternRect) -> FResult {
 }
 
 /// `_pattern_targets`: a stale listed id is skipped with a diagnostic.
-fn targets(ctx: &mut Ctx, id: &str, kind: &str, ids: Option<&Vec<String>>) -> FResult<Vec<usize>> {
+pub(super) fn targets(ctx: &mut Ctx, id: &str, kind: &str, ids: Option<&Vec<String>>) -> FResult<Vec<usize>> {
     let Some(ids) = ids.filter(|v| !v.is_empty()) else {
         return Ok(vec![ctx.editable(ctx.require_active("Pattern")?, "Pattern")?]);
     };
@@ -373,11 +376,7 @@ fn targets(ctx: &mut Ctx, id: &str, kind: &str, ids: Option<&Vec<String>>) -> FR
 }
 
 pub fn pattern_linear(ctx: &mut Ctx, f: &PatternLinear) -> FResult {
-    let n = ctx.val(&f.count)?;
-    require_positive("Pattern", &[("count", n)])?;
-    if n.round_ties_even() as usize > MAX_PATTERN_COUNT {
-        return Err(Fail::msg(format!("Pattern: count must be at most {MAX_PATTERN_COUNT} (got {n})")));
-    }
+    let n = checked_count(ctx, "count", &f.count)?;
     let spacing = ctx.val(&f.spacing)?;
     if let Some(sources) = listed(f.features.as_ref()) {
         exclusive(f.bodies.as_ref())?;
@@ -402,11 +401,7 @@ pub fn pattern_linear(ctx: &mut Ctx, f: &PatternLinear) -> FResult {
 }
 
 pub fn pattern_circular(ctx: &mut Ctx, f: &PatternCircular) -> FResult {
-    let n = ctx.val(&f.count)?;
-    require_positive("Pattern", &[("count", n)])?;
-    if n.round_ties_even() as usize > MAX_PATTERN_COUNT {
-        return Err(Fail::msg(format!("Pattern: count must be at most {MAX_PATTERN_COUNT} (got {n})")));
-    }
+    let n = checked_count(ctx, "count", &f.count)?;
     let angle = ctx.val(&f.angle)?;
     if let Some(sources) = listed(f.features.as_ref()) {
         exclusive(f.bodies.as_ref())?;
@@ -436,15 +431,16 @@ pub fn pattern_sources(f: &Feature) -> Option<&Vec<String>> {
         Feature::PatternRect(p) => listed(p.features.as_ref()),
         Feature::PatternLinear(p) => listed(p.features.as_ref()),
         Feature::PatternCircular(p) => listed(p.features.as_ref()),
+        Feature::PatternPath(p) => listed(p.features.as_ref()),
         _ => None,
     }
 }
 
-fn listed(ids: Option<&Vec<String>>) -> Option<&Vec<String>> {
+pub(super) fn listed(ids: Option<&Vec<String>>) -> Option<&Vec<String>> {
     ids.filter(|v| !v.is_empty())
 }
 
-fn exclusive(bodies: Option<&Vec<String>>) -> FResult {
+pub(super) fn exclusive(bodies: Option<&Vec<String>>) -> FResult {
     if listed(bodies).is_some() {
         return Err(Fail::msg(
             "Pattern: list either bodies or features, not both. A pattern repeats whole bodies, or the cuts and joins of features.",
@@ -453,18 +449,25 @@ fn exclusive(bodies: Option<&Vec<String>>) -> FResult {
     Ok(())
 }
 
-enum Place {
+pub(super) enum Place {
     Shift([f64; 3]),
     Turn([f64; 3]),
     Spin([f64; 3], [f64; 3], f64),
+    /// Where the world x and z axes go, then the shift.
+    Rigid {
+        x: [f64; 3],
+        z: [f64; 3],
+        shift: [f64; 3],
+    },
 }
 
 impl Place {
-    fn apply(&self, s: &Shape) -> FResult<Shape> {
+    pub(super) fn apply(&self, s: &Shape) -> FResult<Shape> {
         Ok(match self {
             Place::Shift(d) => kernel::translated(s, *d)?,
             Place::Turn(r) => kernel::rotated(s, *r)?,
             Place::Spin(o, d, deg) => kernel::rotated_about(s, *o, *d, *deg)?,
+            Place::Rigid { x, z, shift } => kernel::rigid_moved(s, *x, *z, *shift)?,
         })
     }
 }
@@ -472,7 +475,7 @@ impl Place {
 const PATTERNABLE: &str = "Only a feature that cuts or joins material can be patterned: a hole, or an extrude, revolve, sweep, loft or freeform body set to cut or join, or a rib. To repeat a whole body, pattern the body instead.";
 
 /// The cuts and joins `src` recorded, or why it has none to repeat.
-fn recorded(ctx: &Ctx, own: &str, src: &str) -> FResult<Vec<ToolRecord>> {
+pub(super) fn recorded(ctx: &Ctx, own: &str, src: &str) -> FResult<Vec<ToolRecord>> {
     if let Some(records) = ctx.tools.get(src) {
         return Ok(records.clone());
     }
@@ -486,7 +489,7 @@ fn recorded(ctx: &Ctx, own: &str, src: &str) -> FResult<Vec<ToolRecord>> {
     let step = &ctx.timeline[k];
     let why = match step.kind.as_str() {
         "hole" | "extrude" | "revolve" | "sweep" | "loft" | "rib" | "freeform" | "press-pull" | "patternRect"
-        | "patternLinear" | "patternCircular" => format!(
+        | "patternLinear" | "patternCircular" | "patternPath" => format!(
             "Pattern: {} has no cut or join to repeat, it made a new body, is switched off, or did not build.",
             step.label
         ),
@@ -497,7 +500,7 @@ fn recorded(ctx: &Ctx, own: &str, src: &str) -> FResult<Vec<ToolRecord>> {
 
 /// Copies of each listed feature's tool at every place, applied to the body it changed in one boolean. A copy
 /// whose box misses that body is left out, and the returned note says how many were.
-fn pattern_features(
+pub(super) fn pattern_features(
     ctx: &mut Ctx,
     id: &str,
     kind: &str,

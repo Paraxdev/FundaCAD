@@ -24,7 +24,10 @@ pub fn press(f: &Value, key: &str, shown: &[Arc<Body>]) -> Option<Value> {
     let kind = f.get("type").and_then(Value::as_str)?;
     let mut out = f.clone();
     match (kind, key) {
-        ("patternLinear" | "patternCircular" | "patternRect", "[" | "]" | "-" | "+" | "=" | "down" | "up") => {
+        (
+            "patternLinear" | "patternCircular" | "patternPath" | "patternRect",
+            "[" | "]" | "-" | "+" | "=" | "down" | "up",
+        ) => {
             let field = if kind == "patternRect" { "countX" } else { "count" };
             let n = match f.get(field) {
                 None | Some(Value::Null) => 1,

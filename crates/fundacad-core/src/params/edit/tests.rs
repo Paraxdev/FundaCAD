@@ -168,6 +168,23 @@ fn references_to_finds_bare_names_in_feature_fields_and_entry_lists() {
 }
 
 #[test]
+fn a_parameter_named_like_a_path_pattern_choice_leaves_the_choice_alone() {
+    let pattern = json!({"id": "p", "type": "patternPath", "count": 3, "spread": "distance", "spacing": "distance",
+        "orientation": "keep"});
+    let mut d = obj(json!({
+        "paramDefs": {
+            "distance": {"expr": "5", "value": 5, "unit": "mm"},
+            "keep": {"expr": "1", "value": 1, "unit": ""}
+        },
+        "features": [pattern]
+    }));
+    rename_param(&mut d, "distance", "gap").unwrap();
+    let f = &d["features"][0];
+    assert_eq!((&f["spread"], &f["spacing"], &f["orientation"]), (&json!("distance"), &json!("gap"), &json!("keep")));
+    assert_eq!(delete_blockers(&d, "keep"), None);
+}
+
+#[test]
 fn add_param_appends_an_evaluated_row() {
     let mut d = doc();
     let r = add_param(&mut d, "lid", "h / 4 + 0.5", "mm").unwrap();
