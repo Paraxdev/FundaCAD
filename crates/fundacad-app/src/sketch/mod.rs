@@ -348,6 +348,7 @@ pub struct Editor {
     pub edges_key: Option<plane_edges::EdgesKey>,
     /// The areas with what they were found from, since the view asks for them every frame.
     arrangement: Mutex<Option<(RegionKey, Arc<regions::Arrangement>)>>,
+    loose: Mutex<Option<loose::Found>>,
 }
 
 /// What a sketch's areas follow from.
@@ -563,6 +564,7 @@ impl Editor {
             edge_wait: None,
             edges_key: None,
             arrangement: Mutex::new(None),
+            loose: Mutex::new(None),
         };
         e.resolve(false);
         Some(e)

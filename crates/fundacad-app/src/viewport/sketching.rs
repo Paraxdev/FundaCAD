@@ -2013,6 +2013,7 @@ impl Viewport {
             .flatten()
             .collect();
         let picked = e.picked();
+        let drawn = e.construction_ids();
         let color_of = |id: &str| {
             let sel = e.selected.iter().chain(&e.first).any(|s| s.split('~').next() == Some(id))
                 || picked.iter().any(|p| p == id);
@@ -2022,7 +2023,7 @@ impl Viewport {
                 ACCENT
             } else if conflicted.iter().any(|c| c == id) {
                 CONFLICT
-            } else if e.is_construction(id) {
+            } else if drawn.contains(id) {
                 CONSTRUCTION
             } else if e.solved.is_held(id) {
                 ink
@@ -2044,7 +2045,7 @@ impl Viewport {
                     }
                     c => c,
                 };
-                line(&pts, &plane, 2.0, rgb(c).into(), e.is_construction(id) && !projected, window);
+                line(&pts, &plane, 2.0, rgb(c).into(), drawn.contains(id) && !projected, window);
             }
             if let fundacad_sketch::Entity::Point { x, y, .. } = x {
                 if let Some(c) = self.to_screen(plane.to_3d(DVec2::new(*x, *y)).as_vec3()) {
@@ -2087,7 +2088,9 @@ impl Viewport {
         }
         let loose = e.loose_now(crate::sketch::snap::PIXEL_TOL / self.px_per_mm());
         let arranged = e.arrangement();
-        let untied = loose.untied.iter().map(|u| &u.end).filter(|u| !arranged.open.contains(u));
+        let red: std::collections::HashSet<(&str, i64)> =
+            arranged.open.iter().map(|o| (o.entity.as_str(), o.p)).collect();
+        let untied = loose.untied.iter().map(|u| &u.end).filter(|u| !red.contains(&(u.entity.as_str(), u.p)));
         let open = arranged.open.iter().map(|o| (o.at, LOOSE_OPEN));
         for (at, color) in open.chain(untied.map(|u| (u.at, LOOSE_UNTIED))) {
             if let Some(c) = self.to_screen(plane.to_3d(at).as_vec3()) {

@@ -3,6 +3,7 @@
 //! both read it.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use fundacad_sketch::geom::coinc_key;
 use fundacad_sketch::{Curve, Entity};
@@ -150,9 +151,6 @@ fn curve_dist(c: &Path, p: DVec2) -> f64 {
 
 /// Whether `p` lies on the curve, a sampled one within the sag its chords leave as `arrange::Group::curved` has it.
 fn meets(c: &Path, p: DVec2) -> bool {
-    if p.cmplt(c.min - CLOSES_MM).any() || p.cmpgt(c.max + CLOSES_MM).any() {
-        return false;
-    }
     if !matches!(c.e, Entity::Arc { .. } | Entity::Spline { .. } | Entity::Bspline { .. }) {
         return curve_dist(c, p) <= CLOSES_MM;
     }
@@ -211,7 +209,8 @@ fn key(e: &Value, p: &Value) -> Key {
 
 /// Coincidents join into classes, so a chain through a construction end still ties the ends on it. An end is tied
 /// when its class holds another profile end, or a pointOnCurve or midpoint puts it on a profile curve.
-fn tied_ends(profile: &[&Entity], constraints: &[Value]) -> Vec<Key> {
+fn tied_ends(profile: &[&Entity], constraints: &[Value]) -> HashSet<Key> {
+    let ids: HashSet<&str> = profile.iter().map(|e| e.id()).collect();
     let mut joins = Joins::of(constraints);
     let mut members: HashMap<Key, Vec<Key>> = HashMap::new();
     for e in profile {
@@ -227,11 +226,11 @@ fn tied_ends(profile: &[&Entity], constraints: &[Value]) -> Vec<Key> {
             Some("midpoint") => &c["line"],
             _ => continue,
         };
-        let Some(curve) = curve.as_str().filter(|id| profile.iter().any(|e| e.id() == *id)) else { continue };
+        let Some(curve) = curve.as_str().filter(|id| ids.contains(id)) else { continue };
         let r = joins.find(&key(&c["e"], &c["p"]));
         on_curve.entry(r).or_default().push(curve.to_string());
     }
-    let mut tied = Vec::new();
+    let mut tied = HashSet::new();
     for e in profile {
         for &p in movable_ends(e) {
             let r = joins.find(&(e.id().to_string(), p));
@@ -239,11 +238,15 @@ fn tied_ends(profile: &[&Entity], constraints: &[Value]) -> Vec<Key> {
             let held = mates.iter().any(|(id, q)| if id == e.id() { *q != p && self_closable(e) } else { true })
                 || on_curve.get(&r).is_some_and(|cs| cs.iter().any(|c| c != e.id()));
             if held {
-                tied.push((e.id().to_string(), p));
+                tied.insert((e.id().to_string(), p));
             }
         }
     }
     tied
+}
+
+fn bounds(pts: &[DVec2]) -> (DVec2, DVec2) {
+    pts.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(min, max), p| (min.min(*p), max.max(*p)))
 }
 
 fn paths<'a>(profile: &[&'a Entity]) -> Vec<Path<'a>> {
@@ -251,11 +254,35 @@ fn paths<'a>(profile: &[&'a Entity]) -> Vec<Path<'a>> {
         .iter()
         .map(|e| {
             let pts = polyline(e).unwrap_or_default();
-            let min = pts.iter().fold(DVec2::INFINITY, |m, p| m.min(*p));
-            let max = pts.iter().fold(DVec2::NEG_INFINITY, |m, p| m.max(*p));
+            let (min, max) = bounds(&pts);
             Path { e, pts, min, max }
         })
         .collect()
+}
+
+/// Ends in the order of the axis the curves run along least, so a curve looks only at the ends within its box.
+struct Sweep<'a> {
+    ends: &'a [End],
+    order: Vec<usize>,
+    axis: usize,
+}
+
+impl<'a> Sweep<'a> {
+    fn new(ends: &'a [End], paths: &[Path]) -> Self {
+        let run = paths.iter().filter(|c| !c.pts.is_empty()).fold(DVec2::ZERO, |s, c| s + (c.max - c.min));
+        let axis = usize::from(run.x > run.y);
+        let mut order: Vec<usize> = (0..ends.len()).collect();
+        order.sort_by(|&i, &j| ends[i].at[axis].total_cmp(&ends[j].at[axis]));
+        Sweep { ends, order, axis }
+    }
+
+    fn within(&self, min: DVec2, max: DVec2, by: f64) -> impl Iterator<Item = usize> + '_ {
+        let (min, max) = (min - by, max + by);
+        let from = self.order.partition_point(|&i| self.ends[i].at[self.axis] < min[self.axis]);
+        let along =
+            self.order[from..].iter().copied().take_while(move |&i| self.ends[i].at[self.axis] <= max[self.axis]);
+        along.filter(move |&i| self.ends[i].at.cmpge(min).all() && self.ends[i].at.cmple(max).all())
+    }
 }
 
 /// The ends of `own` curves that meet nothing among `all`, the pattern copies included, nor a polygon's or slot's
@@ -281,20 +308,19 @@ pub fn unmet_ends(own: &[Entity], all: &[Entity], construction: &HashSet<String>
     if ends.is_empty() {
         return ends;
     }
-    let mut by_x: Vec<usize> = (0..ends.len()).collect();
-    by_x.sort_by(|&i, &j| ends[i].at.x.total_cmp(&ends[j].at.x));
     let mut met = vec![false; ends.len()];
-    let mut meet = |min: f64, max: f64, on: &dyn Fn(&End) -> bool| {
-        let from = by_x.partition_point(|&i| ends[i].at.x < min - CLOSES_MM);
-        for &i in by_x[from..].iter().take_while(|&&i| ends[i].at.x <= max + CLOSES_MM) {
+    let paths = paths(&all);
+    let sweep = Sweep::new(&ends, &paths);
+    let mut meet = |min: DVec2, max: DVec2, on: &dyn Fn(&End) -> bool| {
+        for i in sweep.within(min, max, CLOSES_MM) {
             met[i] = met[i] || on(&ends[i]);
         }
     };
-    for c in paths(&all) {
-        meet(c.min.x, c.max.x, &|e| c.e.id() != e.entity && meets(&c, e.at));
+    for c in &paths {
+        meet(c.min, c.max, &|e| c.e.id() != e.entity && meets(c, e.at));
     }
     for o in polygons {
-        let (min, max) = o.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.x), b.max(p.x)));
+        let (min, max) = bounds(o);
         meet(min, max, &|e| (0..o.len()).any(|i| seg_dist(e.at, o[i], o[(i + 1) % o.len()]) <= CLOSES_MM));
     }
     let mut met = met.into_iter();
@@ -313,8 +339,12 @@ pub fn loose_ends(
     let profile = profile(solved, construction);
     let mut ends: Vec<End> = Vec::new();
     let mut targets: Vec<End> = Vec::new();
+    let mut self_closing: HashSet<&str> = HashSet::new();
     for e in &profile {
         let mov = movable_ends(e);
+        if self_closable(e) {
+            self_closing.insert(e.id());
+        }
         for &p in target_ends(e) {
             let Some(q) = e.ref_point(p) else { continue };
             let r = End { entity: e.id().to_string(), p, at: DVec2::new(q.x, q.y) };
@@ -328,6 +358,7 @@ pub fn loose_ends(
         return LooseEnds { capped: true, ..Default::default() };
     }
     let tied = tied_ends(&profile, constraints);
+    ends.retain(|e| !tied.contains(&(e.entity.clone(), e.p)));
     let cell = tol.max(1e-9);
     let cell_of = |p: DVec2| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64);
     let mut grid: HashMap<(i64, i64), Vec<&End>> = HashMap::new();
@@ -335,18 +366,25 @@ pub fn loose_ends(
         grid.entry(cell_of(t.at)).or_default().push(t);
     }
     let paths = paths(&profile);
-    let mut out = LooseEnds::default();
-    for end in ends {
-        if tied.iter().any(|(id, p)| *id == end.entity && *p == end.p) {
-            continue;
+    let mut near: Vec<Option<(&Path, f64)>> = vec![None; ends.len()];
+    let sweep = Sweep::new(&ends, &paths);
+    for c in paths.iter().filter(|c| !c.pts.is_empty()) {
+        for i in sweep.within(c.min, c.max, tol).filter(|&i| ends[i].entity != c.e.id()) {
+            let d = curve_dist(c, ends[i].at);
+            if d <= tol && near[i].is_none_or(|(_, b)| d < b) {
+                near[i] = Some((c, d));
+            }
         }
-        let own = profile.iter().find(|e| e.id() == end.entity).expect("an end of the profile");
+    }
+    let mut out = LooseEnds::default();
+    for (end, near) in ends.iter().zip(near) {
+        let end = end.clone();
         let (cx, cy) = cell_of(end.at);
         let mut best: Option<(&End, f64)> = None;
         for i in -1..=1 {
             for j in -1..=1 {
                 for t in grid.get(&(cx + i, cy + j)).into_iter().flatten() {
-                    if t.entity == end.entity && (t.p == end.p || !self_closable(own)) {
+                    if t.entity == end.entity && (t.p == end.p || !self_closing.contains(end.entity.as_str())) {
                         continue;
                     }
                     let d = t.at.distance(end.at);
@@ -361,13 +399,6 @@ pub fn loose_ends(
             out.untied.push(Untied { end, touches, gap, tieable: true });
             continue;
         }
-        let near = paths
-            .iter()
-            .filter(|c| c.e.id() != end.entity)
-            .filter(|c| !c.pts.is_empty() && end.at.cmpge(c.min - tol).all() && end.at.cmple(c.max + tol).all())
-            .map(|c| (c, curve_dist(c, end.at)))
-            .filter(|(_, d)| *d <= tol)
-            .min_by(|a, b| a.1.total_cmp(&b.1));
         match near {
             Some((c, gap)) => {
                 let touches = Touch::Curve { entity: c.e.id().to_string() };
@@ -403,8 +434,7 @@ fn profile_diag(profile: &[&Entity]) -> f64 {
     if pts.is_empty() {
         return 0.0;
     }
-    let min = pts.iter().fold(DVec2::INFINITY, |m, p| m.min(*p));
-    let max = pts.iter().fold(DVec2::NEG_INFINITY, |m, p| m.max(*p));
+    let (min, max) = bounds(&pts);
     min.distance(max)
 }
 
@@ -427,11 +457,9 @@ pub fn gap_report(
         let far = reach.max((GAP_FRACTION * diag).min(GAP_MAX_MM));
         if far > reach {
             let wide = loose_ends(solved, construction, constraints, far);
-            let across: Vec<&Untied> = wide
-                .untied
-                .iter()
-                .filter(|u| le.open.iter().any(|o| o.entity == u.end.entity && o.p == u.end.p))
-                .collect();
+            let ends: HashSet<(&str, i64)> = le.open.iter().map(|o| (o.entity.as_str(), o.p)).collect();
+            let across: Vec<&Untied> =
+                wide.untied.iter().filter(|u| ends.contains(&(u.end.entity.as_str(), u.end.p))).collect();
             if wide.open.is_empty() && across.len() == open && across.iter().all(|u| u.tieable) {
                 return GapReport {
                     kind: GapKind::Gap,
@@ -481,10 +509,29 @@ pub fn nothing_to_tie(le: &LooseEnds, gap: &GapReport) -> String {
     }
 }
 
+/// The loose ends with what they were found from, since the view asks for them every frame.
+pub(super) struct Found {
+    on: Arc<super::regions::Arrangement>,
+    constraints: Vec<Value>,
+    reach: f64,
+    ends: Arc<LooseEnds>,
+}
+
 impl super::Editor {
     /// The open and untied ends the dots show, at the snap's reach.
-    pub fn loose_now(&self, reach: f64) -> LooseEnds {
-        loose_ends(&self.solved.entities, &|id| self.is_construction(id), &self.constraints, reach)
+    pub fn loose_now(&self, reach: f64) -> Arc<LooseEnds> {
+        let on = self.arrangement();
+        let mut cache = self.loose.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) =
+            cache.as_ref().filter(|c| Arc::ptr_eq(&c.on, &on) && c.reach == reach && c.constraints == self.constraints)
+        {
+            return c.ends.clone();
+        }
+        let drawn = self.construction_ids();
+        let ends = loose_ends(&self.solved.entities, &|id| drawn.contains(id), &self.constraints, reach);
+        let ends = Arc::new(ends);
+        *cache = Some(Found { on, constraints: self.constraints.clone(), reach, ends: ends.clone() });
+        ends
     }
 
     /// Ties the untied ends within `snap`, or within `wide` once a person confirmed a gap, one undo step. A tie the
@@ -494,7 +541,8 @@ impl super::Editor {
         let le = self.loose_now(snap.max(wide.unwrap_or(0.0)));
         let mut ties = tie_constraints(&le, &self.constraints);
         if ties.is_empty() {
-            let gap = gap_report(&self.solved.entities, &|id| self.is_construction(id), &self.constraints, snap);
+            let drawn = self.construction_ids();
+            let gap = gap_report(&self.solved.entities, &|id| drawn.contains(id), &self.constraints, snap);
             self.notice = Some(nothing_to_tie(&le, &gap));
             return (None, (gap.kind == GapKind::Gap).then_some(gap));
         }
