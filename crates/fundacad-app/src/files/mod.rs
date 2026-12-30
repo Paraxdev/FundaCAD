@@ -1,5 +1,8 @@
 //! The document's file: New, Open, Save and Save As, the unsaved changes guard, the window title and recent files.
 
+#[cfg(test)]
+#[path = "binary_document_tests.rs"]
+mod binary_document_tests;
 pub mod dialog;
 pub mod drop;
 #[cfg(test)]
@@ -29,6 +32,9 @@ use std::path::{Path, PathBuf};
 
 use fundacad_client::transfer::files::{route_dropped_name, DropAction, IMPORT_EXTS, LEGACY_DOC_EXTS};
 use fundacad_client::Doc;
+use fundacad_format::container;
+use fundacad_format::fnda::Carried;
+use fundacad_format::json_doc::{self, is_binary_doc_path, BINARY_DOC_EXT};
 use gpui::*;
 use serde_json::{json, Value};
 
@@ -41,8 +47,7 @@ const DOC_EXT: &str = "funda";
 /// The readable document under its long name, read and saved in place as a .funda is.
 const LONG_DOC_EXT: &str = "fundacad";
 /// What the Open dialog, a drop, Home's folders and the system's file associations take as a document.
-pub const DOC_EXTS: [&str; 5] =
-    [DOC_EXT, LONG_DOC_EXT, fundacad_format::json_doc::BINARY_DOC_EXT, LEGACY_DOC_EXTS[0], LEGACY_DOC_EXTS[1]];
+pub const DOC_EXTS: [&str; 5] = [DOC_EXT, LONG_DOC_EXT, BINARY_DOC_EXT, LEGACY_DOC_EXTS[0], LEGACY_DOC_EXTS[1]];
 const NOT_SAVABLE: &str = "files.notSavable";
 
 /// The empty document New makes and the app starts with.
@@ -68,16 +73,32 @@ pub fn window_title(name: &str, dirty: bool) -> String {
 
 /// Writes `doc` as the file at `path` names, a binary .fundab or a readable .funda, with the imported geometry it uses
 /// that `blob_dir` holds.
+#[cfg(test)]
 pub fn write(path: &Path, doc: &Doc, blob_dir: Option<&Path>) -> Result<(), String> {
+    write_as(path, is_binary_doc_path(path), doc, blob_dir, &[])
+}
+
+/// As a binary document `carried` is written back too, a readable one has no place for it.
+pub fn write_as(
+    path: &Path,
+    binary: bool,
+    doc: &Doc,
+    blob_dir: Option<&Path>,
+    carried: &[(Carried, PathBuf)],
+) -> Result<(), String> {
     let mut doc = doc.clone();
-    doc.remove(fundacad_format::json_doc::EMBEDDED_GEOMETRY_KEY);
+    doc.remove(json_doc::EMBEDDED_GEOMETRY_KEY);
     let current = fundacad_core::schema::DOCUMENT_VERSION;
     if doc.get("version").and_then(Value::as_u64).is_some_and(|v| v > u64::from(current)) {
         doc.insert("version".into(), json!(current));
     }
     let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
     let blobs = blob_dir.map(|dir| geometry_in(&doc, dir)).unwrap_or_default();
-    fundacad_format::container::write_document(path, &text, &blobs, &BTreeMap::new(), &[], "FundaCAD 2")
+    if binary {
+        container::write_container(path, &text, &blobs, &BTreeMap::new(), carried, "FundaCAD 2").map(|_| ())
+    } else {
+        json_doc::write_json_document(path, &text, &blobs)
+    }
 }
 
 /// Every geometry hash the document names that has a blob in `dir`.
@@ -115,11 +136,10 @@ fn is_hash(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// A save goes to the file as it is only when it is a .funda: Save As writes a .fundab's sections this build cannot
-/// carry over, so a .fundab or an STL is saved as a new .funda.
+/// A save goes to the file as it is when it is a document of today, an older one or an STL is saved as a new .funda.
 pub fn saves_in_place(path: Option<&Path>) -> bool {
     path.and_then(Path::extension)
-        .is_some_and(|e| e.eq_ignore_ascii_case(DOC_EXT) || e.eq_ignore_ascii_case(LONG_DOC_EXT))
+        .is_some_and(|e| [DOC_EXT, LONG_DOC_EXT, BINARY_DOC_EXT].iter().any(|ours| e.eq_ignore_ascii_case(ours)))
 }
 
 /// Where Save As opens: the document's own folder, else the Home folder it was started from.
@@ -127,7 +147,7 @@ pub fn save_dir(path: Option<&Path>, folder: Option<&Path>) -> Option<PathBuf> {
     path.and_then(Path::parent).filter(|d| !d.as_os_str().is_empty()).or(folder).map(Path::to_path_buf)
 }
 
-/// `name` with the .funda extension, kept when it has it already.
+/// `path` with the .funda extension, kept when it has one a save writes already.
 pub fn with_doc_ext(path: PathBuf) -> PathBuf {
     if saves_in_place(Some(&path)) {
         path
@@ -220,6 +240,8 @@ pub struct Files {
     save_folder: Option<PathBuf>,
     /// The name a copy opened at a version goes by until it is saved.
     copy_name: Option<SharedString>,
+    /// The file at `path` was written without the sections only a binary one keeps, as the person was told.
+    left_out: bool,
 }
 
 impl Files {
@@ -241,6 +263,7 @@ impl Files {
             unpictured: None,
             save_folder: None,
             copy_name: None,
+            left_out: false,
         }
     }
 
@@ -329,6 +352,7 @@ impl Files {
         self.unpictured = None;
         self.save_folder = None;
         self.copy_name = None;
+        self.left_out = false;
         self.refresh(window, cx);
     }
 
@@ -339,6 +363,7 @@ impl Files {
                 self.mark_saved(Some(path.to_path_buf()), window, cx);
                 self.unpictured = Some((path.to_path_buf(), crate::home::thumbs::stamp(path)));
                 self.say_missing(cx);
+                self.say_damage(path, cx);
                 true
             }
             Err(e) => {
@@ -358,6 +383,28 @@ impl Files {
         }
     }
 
+    fn say_damage(&self, path: &Path, cx: &mut Context<Self>) {
+        let Some((repaired, dropped)) = self.viewport.read(cx).read_beside().map(|r| (r.repaired, r.dropped)) else {
+            return;
+        };
+        let name = drop::file_name(path);
+        if repaired {
+            overlay::toast(cx, Toast::warning(tr!("files.repaired", name = name.as_str())));
+        }
+        if dropped > 0 {
+            overlay::toast(cx, Toast::warning(tr!("files.droppedSections", name = name.as_str(), n = dropped)));
+        }
+    }
+
+    /// The names of the sections a save at `path` leaves out and the person was not told of yet.
+    fn leaves_out(&self, path: &Path, cx: &App) -> Vec<String> {
+        if is_binary_doc_path(path) || (self.left_out && self.is_at(path)) {
+            return Vec::new();
+        }
+        let read = self.viewport.read(cx).read_beside();
+        read.map(|r| r.carried.iter().map(|(c, _)| c.name.clone()).collect()).unwrap_or_default()
+    }
+
     /// Shows the document at `path` as untitled work that is not saved anywhere, as a recovered snapshot is.
     pub fn open_unsaved(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match self.viewport.update(cx, |v, cx| v.open(path, cx)) {
@@ -367,6 +414,7 @@ impl Files {
                 self.checked = None;
                 self.save_folder = None;
                 self.copy_name = None;
+                self.left_out = false;
                 self.refresh(window, cx);
                 self.say_missing(cx);
                 true
@@ -467,11 +515,15 @@ impl Files {
             overlay::toast(cx, Toast::warning(t(NOT_SAVABLE)));
             return false;
         };
-        match write(&path, &doc, viewport.blob_dir()) {
+        let binary = is_binary_doc_path(&path);
+        let carried = viewport.read_beside().map_or(&[][..], |r| &r.carried);
+        let left_out = !binary && !carried.is_empty();
+        match write_as(&path, binary, &doc, viewport.blob_dir(), carried) {
             Ok(()) => {
                 recent::note(cx, &path);
                 self.take_picture(path.clone(), crate::home::thumbs::stamp(&path), cx);
                 self.mark_saved(Some(path), window, cx);
+                self.left_out = left_out;
                 true
             }
             Err(e) => {
@@ -696,11 +748,67 @@ pub fn open_on_branch(files: Entity<Files>, path: PathBuf, name: String, window:
         .detach();
 }
 
-/// Saves, through Save As when the document has no .funda of its own yet. True once it is written.
+/// Where the person wants the document, the readable or the binary format offered first.
+async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowContext) -> Option<PathBuf> {
+    let (dialog, name, dir) = cx
+        .update(|window, cx| {
+            let f = files.read(cx);
+            (file_dialog(window), f.name(), save_dir(f.path.as_deref(), f.save_folder.as_deref()))
+        })
+        .ok()?;
+    let mut formats = [("files.filter.documentJson", DOC_EXT), ("files.filter.documentBinary", BINARY_DOC_EXT)];
+    if binary {
+        formats.reverse();
+    }
+    let mut dialog = dialog
+        .set_title(Label::Command("command.saveAs").text().to_string())
+        .set_file_name(format!("{name}.{}", formats[0].1));
+    for (label, ext) in formats {
+        dialog = dialog.add_filter(t(label), &[ext]);
+    }
+    if let Some(dir) = dir {
+        dialog = dialog.set_directory(dir);
+    }
+    Some(with_doc_ext(dialog.save_file().await?.path().to_path_buf()))
+}
+
+/// What to do about a save at `path` that would leave sections out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Leave {
+    Nothing,
+    AskBinary,
+    Stay,
+}
+
+/// Says which sections a save at `path` would leave out before anything is written.
+async fn ask_leaving(files: &Entity<Files>, path: &Path, cx: &mut AsyncWindowContext) -> Leave {
+    let names = cx.update(|_, cx| files.read(cx).leaves_out(path, cx)).unwrap_or_default();
+    if names.is_empty() {
+        return Leave::Nothing;
+    }
+    let n = names.len();
+    let question = tr!("files.leaveOut.ask", n = n, names = names.join(", "), ext = BINARY_DOC_EXT);
+    let choices = vec![
+        Choice::primary(tr!("files.leaveOut.keep", ext = BINARY_DOC_EXT)).icon("save"),
+        Choice::danger(tr!("files.leaveOut.drop", n = n)).icon("minus"),
+        Choice::plain(t("common.cancel")),
+    ];
+    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else {
+        return Leave::Stay;
+    };
+    match answer.recv().await.ok().flatten() {
+        Some(0) => Leave::AskBinary,
+        Some(1) => Leave::Nothing,
+        _ => Leave::Stay,
+    }
+}
+
+/// Saves, through Save As when the document has no file of its own yet that a save writes. True once it is written.
 pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut AsyncWindowContext) -> bool {
-    let Ok((path, name, savable)) = cx.update(|_, cx| {
+    let Ok((path, carries, savable)) = cx.update(|_, cx| {
         let f = files.read(cx);
-        (f.path.clone(), f.name(), f.viewport.read(cx).doc().is_some())
+        let v = f.viewport.read(cx);
+        (f.path.clone(), v.read_beside().is_some_and(|r| !r.carried.is_empty()), v.doc().is_some())
     }) else {
         return false;
     };
@@ -708,26 +816,20 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
         let _ = cx.update(|_, cx| overlay::toast(cx, Toast::warning(t(NOT_SAVABLE))));
         return false;
     }
-    let target = match path.filter(|p| !force_ask && saves_in_place(Some(p))) {
-        Some(p) => p,
-        None => {
-            let Ok(dialog) = cx.update(|window, _| file_dialog(window)) else { return false };
-            let mut dialog = dialog
-                .set_title(Label::Command("command.saveAs").text().to_string())
-                .add_filter(t("files.filter.document"), &[DOC_EXT])
-                .set_file_name(format!("{name}.{DOC_EXT}"));
-            if let Some(dir) = cx
-                .update(|_, cx| {
-                    let f = files.read(cx);
-                    save_dir(f.path.as_deref(), f.save_folder.as_deref())
-                })
-                .ok()
-                .flatten()
-            {
-                dialog = dialog.set_directory(dir);
-            }
-            let Some(picked) = dialog.save_file().await else { return false };
-            with_doc_ext(picked.path().to_path_buf())
+    let binary = carries || path.as_deref().is_some_and(is_binary_doc_path);
+    let mut target = path.filter(|p| !force_ask && saves_in_place(Some(p)));
+    let target = loop {
+        let picked = match target.take() {
+            Some(own) => own,
+            None => match ask_target(files, binary, cx).await {
+                Some(picked) => picked,
+                None => return false,
+            },
+        };
+        match ask_leaving(files, &picked, cx).await {
+            Leave::Nothing => break picked,
+            Leave::AskBinary => {}
+            Leave::Stay => return false,
         }
     };
     cx.update(|window, cx| files.update(cx, |f, cx| f.write_now(target, window, cx))).unwrap_or(false)

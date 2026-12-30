@@ -21,15 +21,17 @@ fn names_and_titles() {
 }
 
 #[test]
-fn only_a_readable_document_saves_in_place() {
+fn only_a_document_of_today_saves_in_place() {
     assert!(saves_in_place(Some(Path::new("a/b.funda"))));
     assert!(saves_in_place(Some(Path::new("a/b.FUNDA"))));
     assert!(saves_in_place(Some(Path::new("a/b.fundacad"))));
-    assert!(!saves_in_place(Some(Path::new("a/b.fundab"))));
+    assert!(saves_in_place(Some(Path::new("a/b.Fundab"))));
+    assert!(!saves_in_place(Some(Path::new("a/b.neocad"))));
     assert!(!saves_in_place(Some(Path::new("a/b.stl"))));
     assert!(!saves_in_place(None));
     assert_eq!(with_doc_ext(PathBuf::from("a/b.funda")), PathBuf::from("a/b.funda"));
     assert_eq!(with_doc_ext(PathBuf::from("a/b.fundacad")), PathBuf::from("a/b.fundacad"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.fundab")), PathBuf::from("a/b.fundab"));
     assert_eq!(with_doc_ext(PathBuf::from("a/b")), PathBuf::from("a/b.funda"));
     assert_eq!(with_doc_ext(PathBuf::from("a/b.v2")), PathBuf::from("a/b.v2.funda"));
 }

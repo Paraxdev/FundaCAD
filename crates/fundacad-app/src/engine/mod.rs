@@ -10,6 +10,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 
 use fundacad_client::{Client, Doc, Event, Options, WorkerCommand};
+use fundacad_format::fnda::Carried;
 use serde_json::Value;
 
 use crate::viewport::mesh;
@@ -26,10 +27,21 @@ pub struct Session {
     pub events: Receiver<Event>,
     pub doc: Doc,
     pub blob_dir: PathBuf,
+    pub read: Read,
     /// The revision of the latest edit handed to the engine, the opening load's at first.
     pub sent: u64,
     /// Follows every edit while a new extrude's operation goes by the sign of its depth.
     pub signed: Option<crate::tools::build::SignedOp>,
+}
+
+/// What reading a file found beside its document.
+#[derive(Default)]
+pub struct Read {
+    /// The sections of a binary file this build cannot read, each with its copy in the session's folder.
+    pub carried: Vec<(Carried, PathBuf)>,
+    /// Sections it could not even copy out.
+    pub dropped: u64,
+    pub repaired: bool,
 }
 
 /// What work beside the view needs of the open document: its engine link, its file and where its blobs unpack.
@@ -95,6 +107,18 @@ pub fn too_new(path: &Path) -> String {
     crate::i18n::tr!("files.newerFormat", name = crate::files::drop::file_name(path))
 }
 
+fn read_file(path: &Path, blob_dir: &Path) -> Result<(Doc, Read), String> {
+    let sections = blob_dir.join("sections");
+    let file = fundacad_format::container::open_document_full(path, blob_dir, Some(&sections))?;
+    let Ok(Value::Object(mut doc)) = serde_json::from_str::<Value>(&file.document) else {
+        return Err(format!("{} is not a document", path.display()));
+    };
+    fundacad_core::migrate::migrate(&mut doc).map_err(|_| too_new(path))?;
+    let carried = file.carried.into_iter().map(|c| (c.clone(), sections.join(format!("{}.bin", c.hash)))).collect();
+    let repaired = file.report.repaired_shards > 0 || file.report.used_backup_index;
+    Ok((doc, Read { carried, dropped: file.report.dropped_sections, repaired }))
+}
+
 /// `wake` runs on the engine thread after every event.
 pub fn open(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Result<Opened, String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -103,15 +127,11 @@ pub fn open(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Result<Open
         return mesh::load_stl(&bytes).map(Opened::Stl);
     }
     let blob_dir = session_blob_dir();
-    let read =
-        fundacad_format::read_document(path, &blob_dir).and_then(|text| match serde_json::from_str::<Value>(&text) {
-            Ok(Value::Object(mut doc)) => {
-                fundacad_core::migrate::migrate(&mut doc).map(|_| doc).map_err(|_| too_new(path))
-            }
-            _ => Err(format!("{} is not a document", path.display())),
-        });
-    match read.and_then(|doc| start_in(doc, blob_dir.clone(), wake)) {
-        Ok(session) => Ok(Opened::Doc(session)),
+    match read_file(path, &blob_dir).and_then(|(doc, read)| Ok((start_in(doc, blob_dir.clone(), wake)?, read))) {
+        Ok((mut session, read)) => {
+            session.read = read;
+            Ok(Opened::Doc(session))
+        }
         Err(e) => {
             let _ = std::fs::remove_dir_all(&blob_dir);
             Err(e)
@@ -166,5 +186,5 @@ fn start_in(doc: Doc, blob_dir: PathBuf, wake: impl Fn() + Send + Sync + 'static
     let options = Options { blob_dir: Some(blob_dir.clone()), notify: Some(Arc::new(wake)), ..Default::default() };
     let (client, events) = Client::spawn(command, options).map_err(|e| format!("the engine did not start: {e}"))?;
     let sent = client.load(doc.clone())?;
-    Ok(Session { client: Arc::new(client), events, doc, blob_dir, sent, signed: None })
+    Ok(Session { client: Arc::new(client), events, doc, blob_dir, read: Read::default(), sent, signed: None })
 }
