@@ -132,7 +132,7 @@ fn a_mirror_offers_the_datum_planes_above_it_and_keeps_a_missing_one() {
     let d = mirror_doc(json!({ "name": "dp9" }), json!(["b1"]));
     let rows = rows(&d, "m", &[]);
     let c = choice(&rows, "plane");
-    assert_eq!(labels(c), ["XY", "XZ", "YZ", "Shelf", "dp3", "dp9 (missing)"]);
+    assert_eq!(labels(c), ["XY", "XZ", "YZ", "Shelf", "Plane2", "dp9 (missing)"]);
     assert_eq!(c.current, "dp9");
 }
 

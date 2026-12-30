@@ -67,7 +67,14 @@ pub fn follow(run: &mut Run, doc: &mut Doc, sketch: &str) -> Result<(), String> 
     Ok(())
 }
 
-/// Whether a waiting pick is over, as the panel's Path row named a sketch meanwhile.
-pub fn answered(run: &Run, doc: &Doc) -> bool {
-    run.arm == Some(ALONG) && feature(doc, &run.feature).is_some_and(|f| is(f) && !empty(f, "path"))
+/// The sketch the running pattern follows.
+pub fn path(run: &Run, doc: &Doc) -> Option<Value> {
+    feature(doc, &run.feature).filter(|f| is(f) && !empty(f, "path")).map(|f| f["path"].clone())
+}
+
+/// Whether a waiting pick is over, as the panel's Path row named another sketch meanwhile.
+pub fn answered(run: &mut Run, doc: &Doc) -> bool {
+    let now = path(run, doc);
+    let was = std::mem::replace(&mut run.followed, now.clone());
+    run.arm == Some(ALONG) && now.is_some() && now != was
 }

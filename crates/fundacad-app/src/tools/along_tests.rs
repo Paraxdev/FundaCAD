@@ -58,10 +58,20 @@ fn a_path_named_meanwhile_ends_the_pick_and_an_edge_takes_its_place() {
     assert_eq!(run.arm, None);
 
     run.set_arm(&mut d, Some(ALONG));
+    feature_mut(&mut d, "p").unwrap().insert("count".into(), json!(7));
+    run.settle(&mut d);
+    assert_eq!(run.arm, Some(ALONG), "the count is not a path");
+    feature_mut(&mut d, "p").unwrap().insert("path".into(), json!("s2"));
+    run.settle(&mut d);
+    assert_eq!(run.arm, None, "another path is");
+
+    run.set_arm(&mut d, Some(ALONG));
     run.pick(&mut d, crate::tools::entry(&edge(3)).unwrap(), None).unwrap();
     build::after_pick(&mut d, "p", "edges", &edge(3));
     let f = feature(&d, "p").unwrap();
     assert_eq!((f.get("path"), f["edges"].as_array().map(Vec::len)), (None, Some(1)));
+    run.settle(&mut d);
+    assert_eq!(run.arm, Some(ALONG), "an edge may be joined by more");
     follow(&mut run, &mut d, "s2").unwrap();
     let f = feature(&d, "p").unwrap();
     assert_eq!((&f["path"], f.get("edges"), run.arm), (&json!("s2"), None, None));

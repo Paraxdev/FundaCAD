@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 
 use super::hole::{self, HOLE_SIZES};
 use crate::i18n::{t, tr};
+use crate::items::listed_name;
 
 pub mod modify;
 
@@ -470,17 +471,11 @@ fn is_datum_field(field: &str) -> bool {
     matches!(field, "startPlane" | "startPoint" | "upToPlane" | "upToPlane2" | "upToPoint" | "upToPoint2")
 }
 
-fn named(f: &Map<String, Value>, trim: bool) -> String {
-    let id = text(f, "id").unwrap_or_default();
-    let name = text(f, "name").map(|n| if trim { n.trim() } else { n }).unwrap_or_default();
-    if name.is_empty() { id } else { name }.to_string()
-}
-
 fn of_type<'a>(features: &'a [&'a Map<String, Value>], ty: &'a str) -> impl Iterator<Item = Choice> + 'a {
     features
         .iter()
         .filter(move |f| text(f, "type") == Some(ty))
-        .map(|f| Choice::new(text(f, "id").unwrap_or(""), named(f, false)))
+        .map(|f| Choice::new(text(f, "id").unwrap_or(""), listed_name(f, features)))
 }
 
 /// The features above `id`, all of them when it is not in the list.
@@ -543,12 +538,7 @@ fn pattern_axis_datum(axis: Option<&Value>) -> Option<&str> {
 pub fn pattern_axis_choice(f: &Map<String, Value>, features: &[&Map<String, Value>]) -> (Vec<Choice>, String) {
     let earlier = above(features, text(f, "id").unwrap_or_default());
     let mut options: Vec<Choice> = owned(AXES);
-    options.extend(
-        earlier
-            .iter()
-            .filter(|x| text(x, "type") == Some("datumAxis"))
-            .map(|x| Choice::new(text(x, "id").unwrap_or(""), named(x, true))),
-    );
+    options.extend(of_type(earlier, "datumAxis"));
     let axis = f.get("axis").filter(|a| !a.is_null());
     let datum = pattern_axis_datum(axis);
     let placed = present(f, "axisRef") || (axis.is_some_and(|a| !a.is_string()) && datum.is_none());

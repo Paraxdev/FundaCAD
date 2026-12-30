@@ -193,6 +193,23 @@ fn a_click_on_one_of_two_lines_follows_it_and_esc_leaves_the_document_alone(app:
 }
 
 #[gpui::test]
+fn picking_edges_in_place_of_a_set_path_outlives_a_new_count(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, 1) else { return };
+    b.start();
+    b.stands(4);
+    let v = b.v.clone();
+    b.cx.update(|_, cx| v.update(cx, |v, cx| v.set_arm(Some(ALONG), cx)));
+    b.cx.run_until_parked();
+    assert_eq!(b.read(|v| v.arm()), Some(ALONG));
+    b.keys("]");
+    assert_eq!((b.read(|v| v.arm()), &b.last()["count"]), (Some(ALONG), &json!(5)));
+    let [long, _] = b.corner();
+    b.click(long, Modifiers::none());
+    assert_eq!((b.read(|v| v.arm()), b.last().get("path")), (None, None));
+    b.stands(5);
+}
+
+#[gpui::test]
 fn edges_are_followed_one_at_a_click_and_joined_with_ctrl(app: &mut TestAppContext) {
     let Some(mut b) = Bench::new(app, 2) else { return };
     b.start();

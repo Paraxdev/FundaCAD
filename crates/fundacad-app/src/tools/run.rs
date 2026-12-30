@@ -51,6 +51,8 @@ pub struct Run {
     held: Option<Option<Value>>,
     /// The user's rollback marker while the blend handle sits on the origin and the build stops before the blend.
     origin: Option<Option<Value>>,
+    /// The path a Path Pattern had when its edges were armed or last looked at. Runtime only, never saved.
+    pub followed: Option<Value>,
     /// The feature as it stood when `offer` armed a pick it does not need, any other edit to it ends the pick.
     offered: Option<Value>,
 }
@@ -108,6 +110,7 @@ impl Run {
             hushed: None,
             held: None,
             origin: None,
+            followed: None,
             offered: None,
         }
     }
@@ -117,6 +120,7 @@ impl Run {
             return;
         }
         self.offered = None;
+        self.followed = super::along::path(self, doc);
         self.arm = arm;
         match (arm.is_some(), self.held.is_some()) {
             (true, false) => {

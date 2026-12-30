@@ -7,6 +7,7 @@ mod tests;
 use serde_json::{json, Map, Value};
 
 use super::options::{Choice, Patch};
+use crate::items::listed_name;
 
 type Feature = Map<String, Value>;
 
@@ -26,11 +27,6 @@ fn above<'a>(all: &'a [&'a Feature], f: &Feature) -> &'a [&'a Feature] {
     all.iter().position(|x| text(x, "id") == id).map_or(all, |at| &all[..at])
 }
 
-fn named(f: &Feature) -> String {
-    let name = text(f, "name").map(str::trim).filter(|n| !n.is_empty());
-    name.or(text(f, "id")).unwrap_or_default().to_string()
-}
-
 fn datum_axes<'a>(all: &'a [&'a Feature], f: &Feature) -> impl Iterator<Item = &'a Feature> {
     above(all, f).iter().copied().filter(|x| text(x, "type") == Some("datumAxis"))
 }
@@ -46,7 +42,7 @@ pub fn revolve_axis_choice(doc: &Feature, f: &Feature, all: &[&Feature]) -> (Vec
     if sketch.is_some() {
         options.push(choice(SKETCH, crate::i18n::t("tool.sketch")));
     }
-    options.extend(datum_axes(all, f).map(|d| choice(text(d, "id").unwrap_or_default(), named(d))));
+    options.extend(datum_axes(all, f).map(|d| choice(text(d, "id").unwrap_or_default(), listed_name(d, all))));
     let edge = f.get("axisEdge").is_some_and(|e| !e.is_null());
     let current = match f.get("axis") {
         _ if edge => None,
@@ -83,7 +79,7 @@ pub fn path_choice(f: &Feature, all: &[&Feature]) -> (Vec<Choice>, String) {
     let mut options: Vec<Choice> = above(all, f)
         .iter()
         .filter(|x| text(x, "type") == Some("sketch") && text(x, "id") != profile)
-        .map(|x| choice(text(x, "id").unwrap_or_default(), named(x)))
+        .map(|x| choice(text(x, "id").unwrap_or_default(), listed_name(x, all)))
         .collect();
     let current = text(f, "path").unwrap_or_default().to_string();
     if current.is_empty() {

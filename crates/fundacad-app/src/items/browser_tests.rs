@@ -512,6 +512,9 @@ fn folding_sketches_keeps_every_other_row_and_the_head_counts() {
     open.push(light_head.clone());
     open.extend(lights.clone());
     assert_eq!(list(&Collapse::default()), open);
+    let steps: Vec<_> = features(&d).filter_map(Value::as_object).collect();
+    let listed: Vec<_> = steps.iter().map(|f| listed_name(f, &steps)).collect();
+    assert_eq!(listed, ["Profile", "Plane1", "Sketch2", "Point1", "Axis2", "Sketch3"], "a panel's list says the same");
 
     let mut folded = Collapse::default();
     folded.toggle("f:Sketches");
