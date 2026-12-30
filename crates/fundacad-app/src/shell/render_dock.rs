@@ -529,7 +529,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             if let Some(tab) = tab {
                 cx.default_global::<DockState>().tab = tab;
             }
-            edit(&v, cx, |d| d.workspace = workspace);
+            edit(&v, cx, |d| d.enter(workspace));
             tracer_panel::set_asked(id == TRACER, cx);
             if id == TRACER {
                 tracer_panel::reveal(cx);
@@ -851,7 +851,7 @@ impl Shell {
             tracer_panel::to_top(cx);
         }
         if sketching && workspace == Workspace::Render {
-            edit(&self.viewport, cx, |d| d.workspace = Workspace::Model);
+            edit(&self.viewport, cx, |d| d.enter(Workspace::Model));
             return None;
         }
         if !dock_open(workspace, crate::home::is_shown(cx), sketching) {

@@ -310,6 +310,14 @@ impl Default for Stripes {
     }
 }
 
+/// What the workspace that is not open draws with, FundaCAD 1 keeps the two apart.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Away {
+    view_mode: ViewMode,
+    kept_mode: Option<ViewMode>,
+    overlays: Overlays,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Display {
     pub view_mode: ViewMode,
@@ -324,6 +332,7 @@ pub struct Display {
     /// The Sketch Palette's switches, which the Snapping popover shows too.
     pub sketch: Palette,
     pub workspace: Workspace,
+    away: Away,
     pub studio: Studio,
     pub trace: super::trace::TracePrefs,
     /// FundaCAD 1's surface analysis, not saved: zebra stripes, a colour per body and curvature combs on the edges.
@@ -334,27 +343,57 @@ pub struct Display {
     pub combs: bool,
 }
 
-const VIEW_MODE_KEY: &str = "viewMode";
+/// The one mode of both workspaces an earlier version kept.
+const OLD_VIEW_MODE_KEY: &str = "viewMode";
 const MATCAP_KEY: &str = "matcapStyle";
 const TINT_KEY: &str = "matcapTint";
-const OVERLAYS_KEY: &str = "overlaysModel";
 const PROJECTION_KEY: &str = "projection";
 const SKETCH_KEY: &str = "sketchPalette";
 const STRIPES_KEY: &str = "zebraStripes";
 
+fn view_mode_key(w: Workspace) -> &'static str {
+    match w {
+        Workspace::Model => "viewModeModel",
+        Workspace::Render => "viewModeRender",
+    }
+}
+
+fn overlays_key(w: Workspace) -> &'static str {
+    match w {
+        Workspace::Model => "overlaysModel",
+        Workspace::Render => "overlaysRender",
+    }
+}
+
+impl Away {
+    /// As saved for `w`. A workspace never saved apart takes the choice both shared.
+    fn load(w: Workspace) -> Self {
+        let mode = settings::read(view_mode_key(w)).or_else(|| settings::read(OLD_VIEW_MODE_KEY));
+        let overlays = settings::read(overlays_key(w)).or_else(|| settings::read(overlays_key(Workspace::Model)));
+        Self { view_mode: mode.unwrap_or_default(), kept_mode: None, overlays: overlays.unwrap_or_default() }
+    }
+
+    fn save(&self, w: Workspace) {
+        settings::write(view_mode_key(w), &self.kept_mode.unwrap_or(self.view_mode));
+        settings::write(overlays_key(w), &self.overlays);
+    }
+}
+
 impl Display {
     pub fn load() -> Self {
+        let Away { view_mode, kept_mode, overlays } = Away::load(Workspace::Model);
         Self {
-            view_mode: settings::read(VIEW_MODE_KEY).unwrap_or_default(),
-            kept_mode: None,
+            view_mode,
+            kept_mode,
             matcap: settings::read(MATCAP_KEY).unwrap_or_default(),
             matcap_tint: settings::read(TINT_KEY).unwrap_or(true),
-            overlays: settings::read(OVERLAYS_KEY).unwrap_or_default(),
+            overlays,
             xray: false,
             wireframe: false,
             projection: settings::read(PROJECTION_KEY).unwrap_or_default(),
             sketch: settings::read(SKETCH_KEY).unwrap_or_default(),
             workspace: Workspace::Model,
+            away: Away::load(Workspace::Render),
             studio: Studio::load(),
             trace: super::trace::TracePrefs::load(),
             zebra: false,
@@ -365,15 +404,27 @@ impl Display {
     }
 
     pub fn save(&self) {
-        settings::write(VIEW_MODE_KEY, &self.kept_mode.unwrap_or(self.view_mode));
+        let open = Away { view_mode: self.view_mode, kept_mode: self.kept_mode, overlays: self.overlays.clone() };
+        open.save(self.workspace);
+        self.away.save(self.workspace.other());
         settings::write(MATCAP_KEY, &self.matcap);
         settings::write(TINT_KEY, &self.matcap_tint);
-        settings::write(OVERLAYS_KEY, &self.overlays);
         settings::write(PROJECTION_KEY, &self.projection);
         settings::write(SKETCH_KEY, &self.sketch);
         settings::write(STRIPES_KEY, &self.stripes);
         self.studio.save();
         self.trace.save();
+    }
+
+    /// Opens workspace `w`, with the mode and the overlays it was left with.
+    pub fn enter(&mut self, w: Workspace) {
+        if w == self.workspace {
+            return;
+        }
+        self.workspace = w;
+        std::mem::swap(&mut self.view_mode, &mut self.away.view_mode);
+        std::mem::swap(&mut self.kept_mode, &mut self.away.kept_mode);
+        std::mem::swap(&mut self.overlays, &mut self.away.overlays);
     }
 
     /// The mode as someone chose it, which the settings then hold.
@@ -430,8 +481,12 @@ pub(super) fn set_sketch_flat(on: bool) {
 impl Viewport {
     pub(super) fn load_display() -> Display {
         let mut d = Display::load();
-        if d.view_mode == ViewMode::Pathtraced && super::trace::avail::died_starting() {
-            d.view_mode = ViewMode::Realtime;
+        if [d.view_mode, d.away.view_mode].contains(&ViewMode::Pathtraced) && super::trace::avail::died_starting() {
+            for mode in [&mut d.view_mode, &mut d.away.view_mode] {
+                if *mode == ViewMode::Pathtraced {
+                    *mode = ViewMode::Realtime;
+                }
+            }
             super::trace::avail::note_boot_fallback();
         }
         publish(d.projection);
@@ -455,8 +510,9 @@ impl Viewport {
 
     /// Takes the display settings as they are stored now, in the workspace that is open.
     pub fn reload_display(&mut self, cx: &mut Context<Self>) {
-        let workspace = self.win.display.workspace;
-        self.set_display(Display { workspace, ..Display::load() }, cx);
+        let mut d = Display::load();
+        d.enter(self.win.display.workspace);
+        self.set_display(d, cx);
     }
 
     /// Why the chosen Path traced view stands still, FundaCAD 1's paused states in its order.

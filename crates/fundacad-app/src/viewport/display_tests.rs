@@ -67,6 +67,25 @@ fn display_round_trips_through_the_settings_store() {
 }
 
 #[test]
+fn each_workspace_keeps_its_own_mode_and_overlays() {
+    settings::write("viewMode", &ViewMode::Matcap);
+    settings::write("overlaysModel", &Overlays { on: false, kinds: BTreeMap::new() });
+    let mut d = Display::load();
+    d.enter(Workspace::Render);
+    assert_eq!((d.view_mode, d.overlays.on), (ViewMode::Matcap, false), "the choice both shared before");
+
+    d.pick(ViewMode::Realtime);
+    d.overlays.on = true;
+    d.save();
+    for mut d in [d, Display::load()] {
+        d.enter(Workspace::Model);
+        assert_eq!((d.view_mode, d.overlays.on), (ViewMode::Matcap, false));
+        d.enter(Workspace::Render);
+        assert_eq!((d.view_mode, d.overlays.on), (ViewMode::Realtime, true));
+    }
+}
+
+#[test]
 fn an_orthographic_camera_keeps_the_target_scale() {
     let cam = Camera::default();
     let (p, o) = (cam.projection(1.5), cam.ortho(1.5));

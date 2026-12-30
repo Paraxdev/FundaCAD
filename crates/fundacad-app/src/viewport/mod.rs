@@ -790,7 +790,7 @@ impl Viewport {
         w.motion.smooth = smooth;
         w.trace.forget();
         // FundaCAD 1's documentSwap.ts: the workspace belongs to the sitting with a document, the next starts in Model.
-        w.display.workspace = studio::Workspace::Model;
+        w.display.enter(studio::Workspace::Model);
         w.display.trace.pano = None;
         display::set_sketch_flat(false);
         display::set_orbiting(false);
