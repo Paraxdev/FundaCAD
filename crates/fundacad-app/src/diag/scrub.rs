@@ -24,6 +24,20 @@ pub fn scrub(text: &str, names: &[String]) -> String {
     lines.join("\n")
 }
 
+/// `log` without the plain messages a person was shown: "Lid deleted" names what the document no longer holds.
+pub fn without_messages(log: &str) -> String {
+    let mut told = false;
+    log.split_inclusive('\n')
+        .filter(|line| {
+            let entry = line.split_once(" [").filter(|(at, _)| at.trim().parse::<f64>().is_ok());
+            if let Some((_, rest)) = entry {
+                told = rest.starts_with("INFO] toast: ");
+            }
+            !told
+        })
+        .collect()
+}
+
 fn word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }

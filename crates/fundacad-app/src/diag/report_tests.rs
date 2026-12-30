@@ -45,7 +45,7 @@ fn the_facts_come_first_and_what_went_wrong_before_the_log() {
     i.recent = vec!["   1.000 [ERROR] boom".into()];
     let text = build(&i, REPORT_CAP).text;
     assert!(text.contains("safe mode: off\nscene: 3 bodies, 40 triangles\nplugins: none\n\nThe fillet failed\n"));
-    assert!(text.contains("\n\nrecent errors and messages:\n   1.000 [ERROR] boom\n\napp log"), "{text}");
+    assert!(text.contains("\n\nrecent errors and warnings:\n   1.000 [ERROR] boom\n\napp log"), "{text}");
 }
 
 #[test]

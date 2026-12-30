@@ -9,7 +9,7 @@ use crate::plugins::Found;
 use crate::viewport::trace::avail::{self, Avail};
 use crate::viewport::Viewport;
 
-/// The newest errors, warnings and messages quoted.
+/// The newest errors and warnings quoted.
 const RECENT: usize = 20;
 /// Of one of them, the log has the rest.
 const RECENT_CAP: usize = 400;
@@ -101,11 +101,11 @@ fn plugins(found: &[Found], off: impl Fn(&str) -> bool) -> String {
     }
 }
 
-/// What the person was told and what went wrong, oldest first.
+/// What went wrong, oldest first.
 pub fn recent(names: &[String]) -> Vec<String> {
     let all = entries::all();
-    let told = all.iter().filter(|e| e.level <= log::Level::Warn || e.is_notice());
-    let mut newest: Vec<&Entry> = told.rev().take(RECENT).collect();
+    let wrong = all.iter().filter(|e| e.level <= log::Level::Warn);
+    let mut newest: Vec<&Entry> = wrong.rev().take(RECENT).collect();
     newest.reverse();
     newest.iter().map(|e| report::cut(&scrub::scrub(&e.line(), names), RECENT_CAP)).collect()
 }

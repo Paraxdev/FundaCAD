@@ -38,6 +38,18 @@ fn what_is_no_path_stays() {
 }
 
 #[test]
+fn a_message_that_can_name_a_deleted_step_stays_out() {
+    use crate::diag::{entries, facts};
+    let told = "Secret rib deleted\nand its sketch";
+    entries::notice(log::Level::Info, told);
+    entries::notice(log::Level::Error, "Open failed");
+    let log: String = entries::all().iter().map(|e| e.line() + "\n").collect();
+    assert!(log.contains(told), "{log}");
+    assert_eq!(without_messages(&log), "   0.000 [ERROR] toast: Open failed\n");
+    assert_eq!(facts::recent(&[]), ["   0.000 [ERROR] toast: Open failed"]);
+}
+
+#[test]
 fn a_crash_keeps_the_line_of_code_it_happened_at() {
     assert_eq!(
         plain(r"at C:\Users\ann\.cargo\registry\src\gpui-1\src\window.rs:40:2"),

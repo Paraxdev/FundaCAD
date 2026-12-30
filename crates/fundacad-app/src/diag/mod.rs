@@ -158,7 +158,7 @@ impl Diag {
                 input,
                 include_log: true,
                 include_crash: true,
-                log: log.map(|l| scrub::scrub(&l, &names)),
+                log: log.map(|l| scrub::scrub(&scrub::without_messages(&l), &names)),
                 crash: self.crash.as_ref().map(|c| report::cut(&scrub::scrub(c, &names), CRASH_CAP)),
                 facts: facts::lines(cx).into_iter().map(|(k, v)| (k, scrub::scrub(&v, &names))).collect(),
                 recent: facts::recent(&names),

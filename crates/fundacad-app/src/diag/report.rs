@@ -92,7 +92,7 @@ pub struct Input {
     pub description: String,
     /// Heading and value, one line each.
     pub facts: Vec<(&'static str, String)>,
-    /// The newest errors, warnings and messages, oldest first.
+    /// The newest errors and warnings, oldest first.
     pub recent: Vec<String>,
     pub crash: Option<String>,
     pub log: Option<String>,
@@ -115,7 +115,7 @@ fn assemble(r: &Input, log: Option<(&str, &str)>) -> String {
     lines.push(String::new());
     lines.push(r.description.trim_end().to_string());
     if !r.recent.is_empty() {
-        lines.extend([String::new(), "recent errors and messages:".into()]);
+        lines.extend([String::new(), "recent errors and warnings:".into()]);
         lines.extend(r.recent.iter().cloned());
     }
     if let Some(crash) = &r.crash {
