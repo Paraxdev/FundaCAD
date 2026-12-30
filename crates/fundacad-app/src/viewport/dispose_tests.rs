@@ -77,6 +77,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.said = Some("old said".into());
     v.hinted = true;
     v.rebuild_ms = Some(12.5);
+    v.rebuilds.push_back("4 ms".into());
     v.build_seen = build_wait::BuildSeen { built: Some(8), stopped: 3, ..Default::default() };
     v.computing = Some(8);
     v.stop_asked = Some(9);
@@ -214,6 +215,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         blend_fit,
         hinted,
         rebuild_ms,
+        rebuilds,
         build_seen,
         computing,
         stop_asked,
@@ -294,6 +296,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("blend_fit", blend_fit.is_some()),
         ("hinted", *hinted),
         ("rebuild_ms", rebuild_ms.is_some()),
+        ("rebuilds", !rebuilds.is_empty()),
         ("build_seen", *build_seen != seen),
         ("computing", computing.is_some()),
         ("stop_asked", stop_asked.is_some()),

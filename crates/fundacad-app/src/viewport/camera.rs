@@ -45,6 +45,10 @@ pub fn stored_fov() -> f32 {
     as_fov(crate::settings::read(FOV_KEY))
 }
 
+pub fn apply_stored_fov() {
+    set_fov(stored_fov());
+}
+
 pub fn store_fov(deg: f32) {
     set_fov(deg);
     crate::settings::write(FOV_KEY, &FOV_DEG.get());

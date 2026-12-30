@@ -132,7 +132,7 @@ fn without_txt(name: &str) -> Option<&str> {
 }
 
 /// The language a file in the folder is for: `pl` for `pl.json` and for `pl.json.txt`.
-fn code_of(name: &str) -> Option<&str> {
+pub fn code_of(name: &str) -> Option<&str> {
     let code = without_txt(name).unwrap_or(name).strip_suffix(".json")?;
     is_language_code(code).then_some(code)
 }
@@ -191,14 +191,19 @@ fn saved_as_txt(dir: &Path, code: &str) -> Option<String> {
 }
 
 fn read_file(dir: &Path, name: &str) -> Result<Option<String>, ReadError> {
-    let path = dir.join(name);
-    match std::fs::symlink_metadata(&path) {
+    read_plain(&dir.join(name))
+}
+
+/// The text of a file that is no link, None when there is none.
+pub fn read_plain(path: &Path) -> Result<Option<String>, ReadError> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    match std::fs::symlink_metadata(path) {
         Ok(meta) if !meta.is_file() => return Err(ReadError::Other(format!("{name} is not a plain file"))),
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(ReadError::Other(format!("{name}: {e}"))),
     }
-    let file = open_no_link(&path).map_err(|e| ReadError::Other(format!("{name}: {e}")))?;
+    let file = open_no_link(path).map_err(|e| ReadError::Other(format!("{name}: {e}")))?;
     let meta = file.metadata().map_err(|e| ReadError::Other(format!("{name}: {e}")))?;
     if !meta.is_file() {
         return Err(ReadError::Other(format!("{name} is not a plain file")));
@@ -212,6 +217,40 @@ fn read_file(dir: &Path, name: &str) -> Result<Option<String>, ReadError> {
         return Err(ReadError::TooLarge);
     }
     String::from_utf8(bytes).map(Some).map_err(|_| ReadError::NotUtf8)
+}
+
+/// Writes the file of `code`, in place of the one there is under either name.
+pub fn store(dir: &Path, code: &str, text: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    if !is_language_code(code) || !is_plain_dir(dir) {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let tmp = dir.join(format!(".{code}.{}.tmp", std::process::id()));
+    let done = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, dir.join(format!("{code}.json"))));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return done;
+    }
+    remove_txt(dir, code)
+}
+
+/// Removes the file of `code` under either name.
+pub fn remove(dir: &Path, code: &str) -> std::io::Result<()> {
+    if !is_language_code(code) || !is_plain_dir(dir) {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    match std::fs::remove_file(dir.join(format!("{code}.json"))) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => remove_txt(dir, code),
+    }
+}
+
+/// Else it would come back in place of the `.json` once that is gone.
+fn remove_txt(dir: &Path, code: &str) -> std::io::Result<()> {
+    while let Some(name) = saved_as_txt(dir, code) {
+        std::fs::remove_file(dir.join(name))?;
+    }
+    Ok(())
 }
 
 fn is_plain_dir(dir: &Path) -> bool {

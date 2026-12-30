@@ -184,7 +184,9 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
                 .children(choice.icon.map(|g| icon(g, S_4, fg)))
                 .child(div().min_w_0().child(choice.label.clone())),
         )
-        .when_some(choice.hint.clone(), |d, h| d.child(text(t, FS_MICRO).text_color(fg.opacity(0.8)).child(h)));
+        .when_some(choice.hint.clone(), |d, h| {
+            d.child(text(t, FS_MICRO).text_center().text_color(fg.opacity(0.8)).child(h))
+        });
     #[cfg(test)]
     let el = el.debug_selector(move || format!("confirm-choice-{i}"));
     hover_bg(("choice-bg", i), el, bg, hover)

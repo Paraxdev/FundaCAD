@@ -48,10 +48,11 @@ pub const NATIVE: Native = Native {
     manifest: include_str!("../../../../../plugins/FundaCAD.Printing/manifest.json"),
     install,
     settings: None,
+    reset: None,
 };
 
 /// FundaCAD 1's `fundacad.activePrinter`.
-const ACTIVE_KEY: &str = "activePrinter";
+pub const ACTIVE_KEY: &str = "activePrinter";
 const POLL: Duration = Duration::from_secs(2);
 const MAX_POLL_FAILS: u32 = 3;
 

@@ -103,6 +103,15 @@ impl MenuRow {
             MenuRow::Submenu { rows, .. } => rows.iter().any(MenuRow::usable),
         }
     }
+
+    fn starts_with(&self, letter: char) -> bool {
+        let label = match self {
+            MenuRow::Item(i) => &i.label,
+            MenuRow::Submenu { label, .. } => label,
+            MenuRow::Separator | MenuRow::Back => return false,
+        };
+        label.chars().next().is_some_and(|c| c.to_lowercase().eq(letter.to_lowercase()))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -201,6 +210,10 @@ impl OpenMenu {
 
 /// The next usable row from `from` in direction `step`, wrapping, None when there is none.
 pub fn step(rows: &[MenuRow], from: Option<usize>, step: isize) -> Option<usize> {
+    step_to(rows, from, step, MenuRow::usable)
+}
+
+fn step_to(rows: &[MenuRow], from: Option<usize>, step: isize, fits: impl Fn(&MenuRow) -> bool) -> Option<usize> {
     let n = rows.len() as isize;
     if n == 0 {
         return None;
@@ -212,7 +225,7 @@ pub fn step(rows: &[MenuRow], from: Option<usize>, step: isize) -> Option<usize>
     };
     for _ in 0..n {
         at = (at + step).rem_euclid(n);
-        if rows[at as usize].usable() {
+        if fits(&rows[at as usize]) {
             return Some(at as usize);
         }
     }
@@ -263,6 +276,26 @@ impl Overlay {
         self.tell_active(before, cx);
     }
 
+    /// Lights the next row that starts with `letter`, in the open submenu when there is one.
+    pub(super) fn menu_letter(&mut self, letter: char, cx: &mut Context<Self>) {
+        let Some(m) = &mut self.menu else { return };
+        let before = m.active;
+        let fits = |r: &MenuRow| r.usable() && r.starts_with(letter);
+        match m.sub.and_then(|(row, active)| Some((row, active, m.rows.get(row)?))) {
+            Some((row, active, MenuRow::Submenu { rows, .. })) => {
+                let Some(i) = step_to(rows, active, 1, fits) else { return };
+                m.sub = Some((row, Some(i)));
+                m.sub_scroll.scroll_to_item(i);
+            }
+            _ => {
+                let Some(i) = step_to(&m.rows, m.active, 1, fits) else { return };
+                m.active = Some(i);
+            }
+        }
+        cx.notify();
+        self.tell_active(before, cx);
+    }
+
     fn step_menu(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = &mut self.menu else { return };
         let in_sub = m.sub.and_then(|(row, active)| match &m.rows[row] {
@@ -290,6 +323,10 @@ impl Overlay {
                 m.active = Some(row);
             }
             ("escape", None) => return self.close_menu(window, cx),
+            ("f10", _) if matches!(m.at, At::Bar(_)) => {
+                self.close_menu(window, cx);
+                return window.defer(cx, crate::shell::regions::leave_menubar);
+            }
             ("down" | "up", Some((row, active, rows))) => {
                 let next = step(&rows, active, if key == "down" { 1 } else { -1 });
                 m.sub = Some((row, next));

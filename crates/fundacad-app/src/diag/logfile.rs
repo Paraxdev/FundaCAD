@@ -1,24 +1,24 @@
 //! The app log, FundaCAD 1's src-tauri/src/log_file.rs: `fundacad.log` in the app's log folder, started fresh once it
-//! passes 4 MB, with two older generations kept. Every record also goes to stderr and to the ring the console shows.
+//! passes 4 MB, with two older generations kept. Every record also goes to the console's entries, the shown ones to stderr.
 
 #[cfg(test)]
 #[path = "logfile_tests.rs"]
 mod tests;
 
-use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
+
+use super::entries;
 
 pub const NAME: &str = "fundacad.log";
 pub const CAP: u64 = 4 << 20;
 pub const KEEP: usize = 3;
 /// Tests and test runs point this at a temp folder, so they never write the real log.
 pub const DIR_ENV: &str = "FUNDA_LOG_DIR";
-const RING: usize = 500;
 pub const APP_DIR: &str = fundacad_core::app_folder::APP_DIR;
 
 /// Where FundaCAD 1 kept its log (Tauri's app_log_dir), under FundaCAD 2's own name.
@@ -194,7 +194,7 @@ pub fn level() -> Level {
     Level::ALL.get(usize::from(LEVEL.load(Ordering::Relaxed))).copied().unwrap_or_default()
 }
 
-/// Applies at once: the console and stderr follow it, the file at Info at least, and the engine reports its times
+/// Applies at once: stderr and what the console first shows follow it, the file at Info at least, and the engine reports its times
 /// only at Verbose.
 pub fn set_level(level: Level) {
     LEVEL.store(level as u8, Ordering::Relaxed);
@@ -209,20 +209,13 @@ fn stored_level() -> Option<String> {
     v.get(SETTING)?.as_str().map(str::to_owned)
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Line {
-    pub level: log::Level,
-    pub text: String,
-}
-
 struct Logger {
     start: Instant,
     file: Mutex<Option<LogFile>>,
-    ring: Mutex<VecDeque<Line>>,
 }
 
 /// A panic hook logs from the panicking thread, which may already hold the lock, so it never waits then.
-fn guard<T>(m: &Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
+pub(super) fn guard<T>(m: &Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
     if std::thread::panicking() {
         m.try_lock().ok()
     } else {
@@ -231,7 +224,6 @@ fn guard<T>(m: &Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
 }
 
 static LOGGER: OnceLock<Logger> = OnceLock::new();
-static WRITTEN: AtomicUsize = AtomicUsize::new(0);
 
 impl log::Log for Logger {
     fn enabled(&self, m: &log::Metadata) -> bool {
@@ -243,7 +235,8 @@ impl log::Log for Logger {
             return;
         }
         let shown = level().passes(r.level(), r.target());
-        let text = format!("{:>8.3} [{}] {}", self.start.elapsed().as_secs_f64(), r.level(), r.args());
+        let at = self.start.elapsed();
+        let text = entries::line(at, r.level(), r.target(), r.args());
         if shown {
             // Note: a windows_subsystem build has no stderr, writing to it then fails and that is fine.
             let _ = writeln!(io::stderr(), "{text}");
@@ -253,13 +246,7 @@ impl log::Log for Logger {
                 let _ = f.write_line(&text);
             }
         }
-        if let Some(mut ring) = guard(&self.ring).filter(|_| shown) {
-            if ring.len() == RING {
-                ring.pop_front();
-            }
-            ring.push_back(Line { level: r.level(), text });
-        }
-        WRITTEN.fetch_add(1, Ordering::Relaxed);
+        entries::push(r.level(), at, r.target(), &r.args().to_string());
     }
 
     fn flush(&self) {}
@@ -270,11 +257,7 @@ pub fn start() {
     let dir = log_dir();
     let file = dir.as_deref().and_then(|d| LogFile::open(d, CAP).ok());
     let opened = file.is_some();
-    let logger = LOGGER.get_or_init(|| Logger {
-        start: Instant::now(),
-        file: Mutex::new(file),
-        ring: Mutex::new(VecDeque::new()),
-    });
+    let logger = LOGGER.get_or_init(|| Logger { start: Instant::now(), file: Mutex::new(file) });
     let env = std::env::var(LEVEL_ENV).ok();
     let stored = stored_level();
     let chosen = Level::chosen(env.as_deref(), stored.as_deref());
@@ -292,18 +275,4 @@ pub fn start() {
         (Some(d), false) => log::warn!("the log file in {} could not be opened", d.display()),
         (None, _) => log::warn!("this system names no folder for the log file"),
     }
-}
-
-/// This run's lines at the current level, oldest first.
-pub fn lines() -> Vec<Line> {
-    let keep = level().filter();
-    LOGGER
-        .get()
-        .and_then(|l| l.ring.lock().ok().map(|r| r.iter().filter(|l| l.level <= keep).cloned().collect()))
-        .unwrap_or_default()
-}
-
-/// How many lines this run wrote, so a view can tell when to redraw.
-pub fn written() -> usize {
-    WRITTEN.load(Ordering::Relaxed)
 }

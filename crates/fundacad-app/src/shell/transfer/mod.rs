@@ -70,7 +70,7 @@ impl TransferPrefs {
         }
     }
 
-    fn load() -> Self {
+    pub fn load() -> Self {
         let export: Option<String> = settings::read(EXPORT_KEY);
         let unit: Option<String> = settings::read(IMPORT_UNIT_KEY);
         Self::from_stored(export.as_deref(), settings::read(EXPORT_DIR_KEY), unit.as_deref())

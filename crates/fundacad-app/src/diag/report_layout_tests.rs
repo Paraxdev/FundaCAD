@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Context, Entity, Render, ScrollHandle, Window};
+use gpui::{Context, Entity, Render, Window};
 
 use super::Diag;
 
@@ -20,14 +20,7 @@ fn the_report_buttons_share_one_line_in_any_language() {
         crate::commands::bind(cx);
     });
     let (_, cx) = app.add_window_view(|window, cx| {
-        let diag = cx.new(|cx| Diag {
-            form: None,
-            console: false,
-            crash: None,
-            focus: cx.focus_handle(),
-            console_scroll: ScrollHandle::new(),
-            _poll: None,
-        });
+        let diag = cx.new(|cx| Diag { form: None, console: Default::default(), crash: None, focus: cx.focus_handle() });
         diag.update(cx, |d, cx| d.open_report(window, cx));
         gpui_kit::base::Root::new(cx.new(|_| Bench(diag)), window, cx)
     });

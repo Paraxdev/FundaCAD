@@ -73,13 +73,13 @@ fn an_own_file_skips_lines_it_may_not_set() {
     let c = Catalog::new("pl", Some(own));
     let status = c.status().unwrap();
     assert_eq!(status.lines, 1);
-    let reasons: Vec<_> = status.skipped.iter().map(|(k, r)| (k.as_str(), *r)).collect();
+    let reasons: Vec<_> = status.skipped.iter().map(|(k, r)| (k.as_str(), r.clone())).collect();
     assert_eq!(
         reasons,
         [
             ("command.save", SkipReason::Markup),
             ("command.undo", SkipReason::NotText),
-            ("command.redo", SkipReason::BadArgument),
+            ("command.redo", SkipReason::BadArgument("who".into())),
             ("export.done", SkipReason::Syntax),
             ("prefs.language.yours", SkipReason::Locked),
             ("nobody.knows", SkipReason::UnknownKey),

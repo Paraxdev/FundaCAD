@@ -1,9 +1,12 @@
 //! The app's own settings, one JSON object in `settings.json` under FundaCAD 2's config folder. Each owner reads and
 //! writes its key, so a key this build does not know is kept as it was.
 
+mod reset;
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
+
+pub use reset::{reset_in, KEEP};
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -55,7 +58,18 @@ fn os_config_dir() -> Option<PathBuf> {
 // Tests never reach the real config folder, so file side effects like Remove theme find nothing.
 #[cfg(test)]
 fn os_config_dir() -> Option<PathBuf> {
-    None
+    TEST_CONFIG.with_borrow(Clone::clone)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CONFIG: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Gives this test thread a config folder under `dir`.
+#[cfg(test)]
+pub fn use_config_in(dir: &Path) {
+    TEST_CONFIG.set(Some(dir.to_path_buf()));
 }
 
 fn dir_from(env: Option<OsString>, shot_run: bool, portable: Option<PathBuf>, os: Option<PathBuf>) -> Option<PathBuf> {
@@ -167,11 +181,29 @@ fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
     STORE.with_borrow_mut(f)
 }
 
+/// Lets this test's thread keep its settings in `dir`.
+#[cfg(test)]
+pub fn use_dir(dir: &Path) {
+    with_store(|s| *s = Store::load(Some(dir)));
+}
+
 pub fn init(_cx: &mut App) {
     let dir = config_dir();
     let loaded =
         if crate::safe_mode::active().is_some() { Store::safe(dir.as_deref()) } else { Store::load(dir.as_deref()) };
     with_store(|s| *s = loaded);
+}
+
+/// Sets the file back to its defaults and reads it again, and returns where the old one was copied to.
+pub fn reset() -> Result<PathBuf, String> {
+    let dir = with_store(|s| s.path.as_deref().and_then(Path::parent).map(Path::to_path_buf))
+        .or_else(config_dir)
+        .ok_or_else(|| "there is no settings folder".to_string())?;
+    let backup = reset_in(&dir)?;
+    if crate::safe_mode::active().is_none() {
+        with_store(|s| *s = Store::load(Some(&dir)));
+    }
+    Ok(backup)
 }
 
 pub fn get<T: DeserializeOwned>(_cx: &App, key: &str) -> Option<T> {

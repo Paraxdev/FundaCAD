@@ -2,6 +2,7 @@
 //! store under FundaCAD 1's names and applied the moment it changes.
 
 pub mod direct_edit;
+mod language;
 pub mod mcp;
 pub mod navigation;
 pub mod radial;
@@ -17,7 +18,8 @@ mod view;
 use gpui::*;
 
 use crate::commands::{self, register, Group, Run};
-use crate::i18n::{self, Label};
+use crate::i18n::{self, tr, Label};
+use crate::overlay::Toast;
 use crate::settings;
 use crate::theme::{self, custom, Contrast, Theme};
 use crate::viewport::look::Tangent;
@@ -250,12 +252,51 @@ pub fn set_theme(cx: &mut App, f: impl FnOnce(&mut theme::Settings)) {
     settings::write(TARGETS_KEY, &s.large_targets);
 }
 
-/// The Preferences command and the interface size keys, which FundaCAD 1 held outside the key table.
-pub fn install(cx: &mut App) {
+/// Every setting back to its default, applied at once. Returns where the old settings were copied to.
+pub fn reset_all(window: &mut Window, cx: &mut App) -> Result<std::path::PathBuf, String> {
+    let backup = settings::reset()?;
+    if !crate::diag::logfile::overridden() {
+        crate::diag::logfile::set_level(Default::default());
+    }
+    theme::update(cx, |s, _| *s = theme_settings());
+    apply_size(window, cx);
+    apply_stored();
+    rotation::apply();
+    crate::viewport::trace::worker::set_pref(crate::viewport::trace::prefs::TracePrefs::load().tracer);
+    commands::bind(cx);
+    crate::diag::updater::forget(cx);
+    *crate::shell::transfer::prefs() = crate::shell::transfer::TransferPrefs::load();
+    if let Some(viewport) = crate::files::current(cx).map(|f| f.read(cx).viewport().clone()) {
+        viewport.update(cx, |v, cx| v.reload_display(cx));
+    }
+    cx.refresh_windows();
+    Ok(backup)
+}
+
+/// What a reset did, with the backup a click away.
+pub fn reset_toast(done: Result<std::path::PathBuf, String>) -> Toast {
+    match done {
+        Ok(backup) => Toast::info(tr!("startChoice.reset", backup = backup.display().to_string())).with_action(
+            "open",
+            i18n::t("files.showInFolder"),
+            move |_, cx| cx.reveal_path(&backup),
+        ),
+        Err(e) => Toast::error(tr!("prefs.resetAll.failed", error = e)),
+    }
+}
+
+/// The settings that hold a value of their own beside the store.
+fn apply_stored() {
     navigation::apply();
     direct_edit::apply();
     crate::viewport::dwell::apply_stored();
+    crate::viewport::apply_stored_fov();
     tangent().set();
+}
+
+/// The Preferences command and the interface size keys, which FundaCAD 1 held outside the key table.
+pub fn install(cx: &mut App) {
+    apply_stored();
     register(cx, "preferences", Label::Command("command.preferences"), Group::Edit, view::open);
     register(
         cx,

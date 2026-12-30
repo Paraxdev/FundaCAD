@@ -64,3 +64,36 @@ fn a_long_submenu_stays_in_the_window_and_scrolls_to_the_row_the_keys_are_on() {
     let last = last.expect("the last row is drawn");
     assert!(last.top() >= card.top() && last.bottom() <= card.bottom(), "{last:?} in {card:?}");
 }
+
+#[test]
+fn a_letter_goes_to_the_next_row_that_starts_with_it() {
+    let mut app = TestAppContext::single();
+    app.update(|cx| crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx));
+    let (bench, cx) = app.add_window_view(|_, cx| Bench(super::new(cx)));
+    cx.update(|window, cx| {
+        let row = |label: &'static str| MenuItem::call(label, |_, _| {});
+        let rows = vec![
+            MenuRow::Item(row("Save")),
+            MenuRow::Item(row("Suppress").disabled(true)),
+            MenuRow::Separator,
+            MenuRow::Item(row("save as")),
+            MenuRow::Submenu {
+                label: "Open".into(),
+                rows: ["One", "Two", "Three"].map(|l| MenuRow::Item(row(l))).into(),
+            },
+        ];
+        open_menu(window, cx, point(px(100.), px(100.)), rows);
+    });
+    let mut lit = |keys: &str| {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        cx.read(|cx| bench.read(cx).0.read(cx).menu.as_ref().map(|m| (m.active, m.sub)))
+    };
+    assert_eq!(lit("s"), Some((Some(0), None)));
+    assert_eq!(lit("s"), Some((Some(3), None)), "the greyed row is passed by");
+    assert_eq!(lit("s"), Some((Some(0), None)), "round the end");
+    assert_eq!(lit("x"), Some((Some(0), None)));
+    assert_eq!(lit("o right"), Some((Some(4), Some((4, None)))));
+    assert_eq!(lit("t"), Some((Some(4), Some((4, Some(1))))));
+    assert_eq!(lit("t"), Some((Some(4), Some((4, Some(2))))));
+}

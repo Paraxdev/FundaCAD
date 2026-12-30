@@ -16,16 +16,65 @@ fn os(args: &[&str]) -> Vec<OsString> {
 
 #[test]
 fn an_explicit_request_wins_over_the_count() {
-    assert_eq!(decide(5, true, Some("1")), Some(Reason::Flag));
-    assert_eq!(decide(5, false, Some("1")), Some(Reason::Env));
-    assert_eq!(decide(5, false, None), Some(Reason::FailedStarts(5)));
+    assert_eq!(decide(5, 5, true, Some("1")), Start::Safe(Reason::Flag));
+    assert_eq!(decide(5, 5, false, Some("1")), Start::Safe(Reason::Env));
+    assert_eq!(decide(5, 5, false, None), Start::Ask(Reason::Chosen(5)));
 }
 
 #[test]
-fn two_unfinished_starts_make_the_next_one_safe() {
-    assert_eq!(decide(0, false, None), None);
-    assert_eq!(decide(THRESHOLD - 1, false, None), None);
-    assert_eq!(decide(THRESHOLD, false, None), Some(Reason::FailedStarts(THRESHOLD)));
+fn starts_that_ended_badly_ask_and_ending_the_app_by_hand_does_not() {
+    assert_eq!(decide(0, 0, false, None), Start::Normal);
+    assert_eq!(decide(1, 0, false, None), Start::Normal);
+    assert_eq!(decide(0, 1, false, None), Start::Normal);
+    assert_eq!(decide(0, 2, false, None), Start::Normal);
+    assert_eq!(decide(2, 0, false, None), Start::Ask(Reason::Chosen(2)));
+    assert_eq!(decide(0, 3, false, None), Start::Ask(Reason::Crashes(3)));
+    assert_eq!(decide(1, 2, false, None), Start::Ask(Reason::Crashes(3)));
+}
+
+#[test]
+fn an_end_after_the_window_drew_counts_as_a_crash_until_a_start_goes_well() {
+    let dir = temp_dir("safe-crash");
+    for n in 1..=2 {
+        let (_, mut p) = begin(&dir).unwrap();
+        p.mount();
+        assert_eq!(crashes(&dir), n - 1, "a running start is no crash");
+        drop(p);
+        assert_eq!((misses(&dir), crashes(&dir)), (0, n));
+    }
+    let (_, mut well) = begin(&dir).unwrap();
+    well.mount();
+    well.finish();
+    cleared(&dir);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+}
+
+#[test]
+fn the_question_is_in_the_saved_language_and_its_answer_decides() {
+    let dir = temp_dir("safe-ask");
+    std::fs::write(dir.join("settings.json"), r#"{"language":"de"}"#).unwrap();
+    let mut shown = String::new();
+    let answer = ask::ask(&dir, Reason::Crashes(3), |body, labels| {
+        shown = format!("{body} {}", labels.join("|"));
+        Some(1)
+    });
+    assert!(shown.contains("3 Mal") && shown.contains("Normal starten|"), "{shown}");
+    assert_eq!(answer, Some(ask::Answer::Reset));
+    assert_eq!(ask::settle(Reason::Crashes(3), answer), (None, true));
+    let safe = Some(ask::Answer::Safe);
+    assert_eq!(ask::settle(Reason::Chosen(2), safe), (Some(Reason::Chosen(2)), false));
+    assert_eq!(ask::settle(Reason::Chosen(2), Some(ask::Answer::Normal)), (None, false));
+}
+
+#[test]
+fn no_answer_is_safe_after_failed_starts_and_a_question_that_ended_the_app_is_not_repeated() {
+    let dir = temp_dir("safe-unanswered");
+    assert_eq!(ask::ask(&dir, Reason::Chosen(2), |_, _| None), None);
+    assert_eq!(ask::settle(Reason::Chosen(2), None), (Some(Reason::FailedStarts(2)), false));
+    assert_eq!(ask::settle(Reason::Crashes(3), None), (None, false));
+    std::fs::write(dir.join("launch-asking"), "").unwrap();
+    assert_eq!(ask::ask(&dir, Reason::Chosen(2), |_, _| panic!("asked again")), None);
+    assert_eq!(ask::ask(&dir, Reason::Chosen(2), |_, _| Some(0)), Some(ask::Answer::Normal));
 }
 
 #[test]
@@ -106,7 +155,8 @@ fn begin_makes_the_folder() {
 #[test]
 fn no_session_means_not_safe_and_mounting_is_harmless() {
     assert_eq!(active(), None);
-    mounted();
+    went_well();
+    assert!(take_reset().is_none());
 }
 
 #[test]

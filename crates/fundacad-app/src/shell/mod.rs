@@ -60,7 +60,7 @@ mod tool_place;
 pub(crate) use tool_card::done_at_once as tool_card_done_at_once;
 pub(crate) use tool_card::{start as start_tool, start_at_once as start_tool_at_once};
 pub(crate) mod tool_chrome;
-mod transfer;
+pub mod transfer;
 pub(crate) mod value_popup;
 mod view_controls;
 pub(crate) mod view_cube;

@@ -224,6 +224,25 @@ fn the_menu_bar_opens_its_first_menu_by_key() {
 }
 
 #[test]
+fn f10_goes_to_the_menu_bar_and_back_to_where_the_focus_was() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    let open = |cx: &mut VisualTestContext| cx.read(crate::overlay::menu_open);
+    for from in ["go-items", "go-tools"] {
+        let was = go(cx, from);
+        assert_eq!(press(cx, "f10"), Some(Region::Menubar));
+        assert_eq!(press(cx, "f10"), was, "{from}");
+        press(cx, "f10");
+        press(cx, "down");
+        assert!(open(cx));
+        assert_eq!((press(cx, "f10"), open(cx)), (was, false), "{from}, with a menu open");
+    }
+    cx.update(|window, cx| window.blur(cx));
+    press(cx, "f10");
+    assert_eq!(press(cx, "f10"), None, "nothing had it");
+}
+
+#[test]
 fn a_focused_menu_bar_lets_f6_and_the_other_keys_through() {
     let mut app = TestAppContext::single();
     let (v, _, cx) = bare(&mut app);
