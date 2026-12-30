@@ -282,6 +282,7 @@ pub fn feature_target(def: &Value) -> Option<(&str, &str)> {
 pub const RIGID_ENTITY_NUM_FIELDS: &[(&str, &[(&str, FieldKind)])] = &[
     ("polygon", &[("x", Length), ("y", Length), ("radius", Length), ("sides", Count), ("angle", Angle)]),
     ("slot", &[("x1", Length), ("y1", Length), ("x2", Length), ("y2", Length), ("width", Length)]),
+    ("ellipse", &[("x", Length), ("y", Length), ("rx", Length), ("ry", Length), ("angle", Angle)]),
     (
         "text",
         &[

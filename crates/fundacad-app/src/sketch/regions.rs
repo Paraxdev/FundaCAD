@@ -48,6 +48,7 @@ pub fn path(e: &Entity) -> Option<Vec<DVec2>> {
 pub fn outline(e: &Entity) -> Option<Vec<DVec2>> {
     match e {
         Entity::Circle { x, y, radius, .. } => Some(circle(d2(*x, *y), *radius)),
+        Entity::Ellipse { .. } => super::oval::Oval::of(e).map(|o| o.outline()),
         Entity::Rectangle { x, y, width, height, angle, .. } => {
             Some(rect_corners(*x, *y, *width, *height, *angle).iter().map(|p| d2(p.x, p.y)).collect())
         }

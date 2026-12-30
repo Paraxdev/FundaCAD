@@ -267,6 +267,10 @@ impl Compiler {
                     .collect();
                 self.pole_map.insert(id.clone(), ids);
             }
+            Entity::Ellipse { id, x, y, .. } => {
+                let c = self.get_point(*x, *y, false);
+                self.point_map.insert(id.clone(), c);
+            }
             Entity::Point { id, x, y } => {
                 let p = self.get_point(*x, *y, true);
                 self.point_map.insert(id.clone(), p);
@@ -868,6 +872,10 @@ fn write_entity(k: &Compiler, r: &SolveResult, e: &Entity) -> Entity {
         }
         Entity::Point { id, .. } => match k.point_map.get(id).and_then(at) {
             Some(p) => Entity::Point { id: id.clone(), x: p.x, y: p.y },
+            None => e.clone(),
+        },
+        Entity::Ellipse { id, rx, ry, angle, .. } => match k.point_map.get(id).and_then(at) {
+            Some(p) => Entity::Ellipse { id: id.clone(), x: p.x, y: p.y, rx: *rx, ry: *ry, angle: *angle },
             None => e.clone(),
         },
         Entity::Projected { .. } | Entity::Other { .. } => e.clone(),

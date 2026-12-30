@@ -211,7 +211,7 @@ fn rotated(e: &Value, c: DVec2, deg: f64, id: &str, params: &HashMap<String, f64
             .collect();
     }
     let mut out = mapped(e, id, params, &f);
-    if matches!(e.get("type").and_then(Value::as_str), Some("polygon" | "text")) {
+    if matches!(e.get("type").and_then(Value::as_str), Some("polygon" | "text" | "ellipse")) {
         out["angle"] = json!(num(e.get("angle"), params).unwrap_or(0.) + deg);
     }
     vec![out]

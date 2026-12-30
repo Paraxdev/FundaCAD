@@ -124,10 +124,19 @@ fn a_point_on_a_curve_keeps_a_point_on_curve_relation() {
 #[test]
 fn a_drawing_tool_marks_every_snap_and_select_only_real_anchors_and_named_axis_lines() {
     let of = |kind| Snap { kind, ..Snap::free(p(0.0, 0.0)) };
-    let all = [Kind::Grid, Kind::Align, Kind::Endpoint, Kind::Midpoint, Kind::Center, Kind::Control, Kind::Curve];
+    let all = [
+        Kind::Grid,
+        Kind::Align,
+        Kind::Endpoint,
+        Kind::Midpoint,
+        Kind::Center,
+        Kind::Quadrant,
+        Kind::Control,
+        Kind::Curve,
+    ];
     assert!(all.iter().all(|k| shows_marker(false, &of(*k))));
     let sel: Vec<bool> = all.iter().map(|k| shows_marker(true, &of(*k))).collect();
-    assert_eq!(sel, [false, false, true, true, true, true, false]);
+    assert_eq!(sel, [false, false, true, true, true, true, true, false]);
     assert!(!shows_marker(false, &of(Kind::Free)) && !shows_marker(true, &of(Kind::Free)));
     let axis = Snap { label: Some(Name::Axis(Some('Y'))), ..of(Kind::Align) };
     assert!(shows_marker(true, &axis));
@@ -135,12 +144,24 @@ fn a_drawing_tool_marks_every_snap_and_select_only_real_anchors_and_named_axis_l
 
 #[test]
 fn the_tag_names_an_anchor_or_the_curve_and_nothing_on_the_grid() {
-    let tags: Vec<Option<String>> =
-        [Kind::Endpoint, Kind::Midpoint, Kind::Center, Kind::Control, Kind::Curve, Kind::Align, Kind::Grid, Kind::Free]
-            .map(|kind| tag(&Snap { kind, ..Snap::free(p(0.0, 0.0)) }))
-            .to_vec();
+    let tags: Vec<Option<String>> = [
+        Kind::Endpoint,
+        Kind::Midpoint,
+        Kind::Center,
+        Kind::Quadrant,
+        Kind::Control,
+        Kind::Curve,
+        Kind::Align,
+        Kind::Grid,
+        Kind::Free,
+    ]
+    .map(|kind| tag(&Snap { kind, ..Snap::free(p(0.0, 0.0)) }))
+    .to_vec();
     let s = |t: &str| Some(t.to_string());
-    assert_eq!(tags, [s("Endpoint"), s("Midpoint"), s("Center"), s("Control Point"), s("On Curve"), None, None, None]);
+    assert_eq!(
+        tags,
+        [s("Endpoint"), s("Midpoint"), s("Center"), s("Quadrant"), s("Control Point"), s("On Curve"), None, None, None]
+    );
     let named = |label, kind| tag(&Snap { kind, label: Some(label), ..Snap::free(p(0.0, 0.0)) });
     assert_eq!(named(Name::Origin, Kind::Center), s("Origin"));
     assert_eq!(named(Name::FaceCenter, Kind::Center), s("Face Center"));

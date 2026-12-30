@@ -15,6 +15,8 @@ pub enum Name {
     Diameter,
     Radius,
     Sides,
+    FirstRadius,
+    SecondRadius,
 }
 
 /// How many sides a drawn polygon can have.
@@ -39,6 +41,8 @@ impl Name {
             Name::Diameter => "field.diameter",
             Name::Radius => "field.radius",
             Name::Sides => "sketch.dim.sides",
+            Name::FirstRadius => "sketch.dim.firstRadius",
+            Name::SecondRadius => "sketch.dim.secondRadius",
         }
     }
 
@@ -62,6 +66,8 @@ pub fn names(tool: Tool, pts: &[DVec2]) -> &'static [Name] {
         (Tool::Polygon, _) => &[Name::Radius, Name::Sides],
         (Tool::Slot, 1) => &[Name::Length, Name::Width],
         (Tool::Slot, _) => &[Name::Width],
+        (Tool::Ellipse, 1) => &[Name::FirstRadius, Name::SecondRadius, Name::Angle],
+        (Tool::Ellipse, _) => &[Name::SecondRadius],
         _ => &[],
     }
 }
@@ -75,7 +81,8 @@ pub fn radius_floor(tool: Tool, pts: &[DVec2]) -> f64 {
 }
 
 /// What the cursor alone makes of each field, mm or degrees in the order of `names`. The cursor says nothing about a
-/// polygon's sides, the editor fills those in, nor about a slot's width before both centers are placed, that one is NaN.
+/// polygon's sides, the editor fills those in, nor about a slot's width before both centers are placed or an
+/// ellipse's second radius before the first, those are NaN.
 pub fn live(tool: Tool, pts: &[DVec2], cursor: DVec2) -> Vec<f64> {
     let Some(&a) = pts.first() else { return Vec::new() };
     let d = cursor - a;
@@ -86,6 +93,8 @@ pub fn live(tool: Tool, pts: &[DVec2], cursor: DVec2) -> Vec<f64> {
         (Tool::Polygon, _) => vec![d.length(), 0.],
         (Tool::Slot, [a, b]) => vec![2. * super::draw::slot_half(*a, *b, cursor)],
         (Tool::Slot, _) => vec![d.length(), f64::NAN],
+        (Tool::Ellipse, [a, b]) => vec![super::oval::second_radius(*a, *b, cursor)],
+        (Tool::Ellipse, _) => vec![d.length(), f64::NAN, d.y.atan2(d.x).to_degrees()],
         // A cursor in line with both ends draws no arc, the half chord stands in.
         (Tool::Arc, [a, b]) => vec![super::draw::circle3(*a, *b, cursor).map_or(a.distance(*b) / 2., |(_, r)| r)],
         _ => Vec::new(),
@@ -104,18 +113,23 @@ pub fn arc_through(a: DVec2, b: DVec2, cursor: DVec2, r: f64) -> DVec2 {
     m + n * if long { r + s } else { r - s }
 }
 
+/// The end of a line from `a` toward `cursor`, its length or angle taken from what is typed.
+fn aimed(a: DVec2, cursor: DVec2, length: Option<f64>, angle: Option<f64>) -> DVec2 {
+    if length.is_none() && angle.is_none() {
+        return cursor;
+    }
+    let d = cursor - a;
+    let ang = angle.map_or(d.y.atan2(d.x), f64::to_radians);
+    a + DVec2::new(ang.cos(), ang.sin()) * length.unwrap_or(d.length())
+}
+
 /// The point that ends the shape from the placed `pts`, each field `held` taken over what the cursor says.
 pub fn end(tool: Tool, pts: &[DVec2], cursor: DVec2, held: impl Fn(Name) -> Option<f64>) -> DVec2 {
     let Some(&a) = pts.first() else { return cursor };
     let d = cursor - a;
     let dir = if d.length_squared() < 1e-16 { DVec2::X } else { d.normalize() };
     match tool {
-        Tool::Line if held(Name::Length).is_none() && held(Name::Angle).is_none() => cursor,
-        Tool::Line => {
-            let len = held(Name::Length).unwrap_or(d.length());
-            let ang = held(Name::Angle).map_or(d.y.atan2(d.x), f64::to_radians);
-            a + DVec2::new(ang.cos(), ang.sin()) * len
-        }
+        Tool::Line => aimed(a, cursor, held(Name::Length), held(Name::Angle)),
         Tool::Rectangle => {
             let sign = |v: f64| if v < 0. { -1. } else { 1. };
             let x = held(Name::Width).map_or(cursor.x, |w| a.x + sign(d.x) * w);
@@ -131,6 +145,14 @@ pub fn end(tool: Tool, pts: &[DVec2], cursor: DVec2, held: impl Fn(Name) -> Opti
                 a + side * w / 2. * if d.dot(side) < 0. { -1. } else { 1. }
             }
             _ => cursor,
+        },
+        Tool::Ellipse => match (pts, held(Name::SecondRadius)) {
+            (&[a, b], Some(r)) => {
+                let side = (b - a).normalize_or(DVec2::X).perp();
+                a + side * r * if d.dot(side) < 0. { -1. } else { 1. }
+            }
+            (&[_, _], None) => cursor,
+            _ => aimed(a, cursor, held(Name::FirstRadius), held(Name::Angle)),
         },
         Tool::Arc => match (pts, held(Name::Radius)) {
             ([a, b], Some(r)) => arc_through(*a, *b, cursor, r),

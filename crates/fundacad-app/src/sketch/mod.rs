@@ -28,6 +28,7 @@ pub mod links;
 pub mod loose;
 pub mod menu;
 pub mod modify;
+pub mod oval;
 pub mod pairs;
 pub mod palette;
 pub mod pattern;
@@ -77,6 +78,7 @@ pub enum Tool {
     Rectangle3,
     Circle2,
     Circle3,
+    Ellipse,
     Dimension,
     /// A constraint pick tool, by its .funda type.
     Constrain(&'static str),
@@ -115,6 +117,7 @@ impl Tool {
             Tool::Rectangle3 => "rectangle3",
             Tool::Circle2 => "circle2",
             Tool::Circle3 => "circle3",
+            Tool::Ellipse => "ellipse",
             Tool::Dimension => "dimension",
             Tool::Constrain(kind) => kind,
             Tool::Trim => "trim",
@@ -165,6 +168,7 @@ impl Tool {
                 | Tool::Rectangle3
                 | Tool::Circle2
                 | Tool::Circle3
+                | Tool::Ellipse
         )
     }
 
@@ -212,6 +216,7 @@ impl Tool {
             Tool::Rectangle3 => "tool.rectangle3",
             Tool::Circle2 => "tool.circle2",
             Tool::Circle3 => "tool.circle3",
+            Tool::Ellipse => "tool.ellipse",
             Tool::Dimension => "tool.dimension",
             Tool::Constrain(kind) => return crate::i18n::t(&format!("tool.{kind}")),
             Tool::Pattern(kind) => pattern::label_key(kind),
@@ -251,6 +256,8 @@ pub struct Drag {
     pub anchors: Vec<snap::Cand>,
     /// The shape held by its body, None for a point.
     pub body: Option<body_drag::Body>,
+    /// The ellipse held by an end of an axis, and which end.
+    pub axis: Option<(String, usize)>,
 }
 
 pub struct Editor {
@@ -1020,6 +1027,7 @@ impl Editor {
                 }
                 Tool::Polygon => self.polygon_to(a, b),
                 Tool::Slot => self.slot_to(a, b),
+                Tool::Ellipse => self.ellipse_to(a, b),
                 _ => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(b)}),
             });
         }
@@ -1382,7 +1390,8 @@ impl Editor {
 
     /// Sets the number at `key` (a `Dim::key`) and solves with drawn axes held. Refused when the sketch cannot take it.
     pub fn set_dim(&mut self, key: &str, value: f64) -> Result<String, String> {
-        if !value.is_finite() || value <= 0.0 {
+        let turns = key.starts_with("entities.") && key.ends_with(".angle");
+        if !value.is_finite() || (value <= 0.0 && !turns) {
             return Err(tr!("sketch.problem.notSize", value = value));
         }
         let mut parts = key.splitn(3, '.');
@@ -1555,7 +1564,8 @@ impl Editor {
         let mut anchors = snap::candidates(&still, &self.plane);
         anchors.extend_from_slice(&self.face_anchors);
         let (entities, constraints) = (self.entities.clone(), self.constraints.clone());
-        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors, body: None });
+        let axis = self.axis_end_at(from);
+        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors, body: None, axis });
         true
     }
 
@@ -1585,6 +1595,9 @@ impl Editor {
     /// Solves the sketch with the grabbed point at `p`, live.
     pub fn drag_to(&mut self, p: DVec2) {
         let Some(d) = &mut self.drag else { return };
+        if let Some((id, k)) = d.axis.clone() {
+            return self.drag_axis(&id, k, p);
+        }
         d.moved = true;
         let how = How::Drag(d.from, p, self.pick_tol);
         let (out, mut solved) = solve::solve(&d.entities, &self.constraints, &self.params, how, false);
@@ -1616,6 +1629,10 @@ impl Editor {
 fn grab_points(e: &Entity) -> Vec<DVec2> {
     match e {
         Entity::Spline { points, .. } => points.iter().map(|q| DVec2::new(q.x, q.y)).collect(),
+        Entity::Ellipse { x, y, .. } => {
+            let ends = oval::Oval::of(e).map(|o| o.quadrants());
+            ends.into_iter().flatten().chain([DVec2::new(*x, *y)]).collect()
+        }
         _ => e.dim_ref_points().into_iter().map(|(_, q)| DVec2::new(q.x, q.y)).collect(),
     }
 }

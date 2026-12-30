@@ -2162,6 +2162,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("rectangle3", "tool.rectangle3", Tool::Rectangle3),
         ("circle2", "tool.circle2", Tool::Circle2),
         ("circle3", "tool.circle3", Tool::Circle3),
+        ("ellipse", "tool.ellipse", Tool::Ellipse),
         ("dimension", "tool.dimension", Tool::Dimension),
         ("trim", "tool.trim", Tool::Trim),
         ("offset", "tool.offset", Tool::Offset),

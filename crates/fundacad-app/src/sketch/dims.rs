@@ -303,6 +303,7 @@ pub fn dims(
             let key = format!("entities.{id}.{field}");
             let anchor = anchor_of(look, from, to, gap);
             let diameter = field == "diameter";
+            let angle = matches!(look, Look::Angle { .. });
             let driven = held.iter().any(|h| h == &format!("{id}.{field}"));
             let place_at = PlaceAt::Entity { id: id.into(), field };
             let place = place::read(entities, constraints, &place_at);
@@ -310,7 +311,7 @@ pub fn dims(
                 key,
                 label,
                 value,
-                angle: false,
+                angle,
                 diameter,
                 expr,
                 constraint: None,
@@ -361,6 +362,17 @@ pub fn dims(
                 let (a, b) = (d2(x - radius, *y), d2(x + radius, *y));
                 let label = of("sketch.dim.diameter", shape_name(entities, id));
                 push("diameter", label, radius * 2.0, a, b, Look::Diameter);
+            }
+            Entity::Ellipse { rx, ry, angle, .. } => {
+                let Some(o) = super::oval::Oval::of(r) else { continue };
+                let (name, [first, second, ..]) = (shape_name(entities, id), o.quadrants());
+                push("rx", of("sketch.dim.firstRadius", name.clone()), *rx, o.c, first, Look::Spoke);
+                push("ry", of("sketch.dim.secondRadius", name.clone()), *ry, o.c, second, Look::Spoke);
+                if *angle != 0. {
+                    let level = o.c + DVec2::X * *rx;
+                    let look = Look::Angle { s1: [o.c, level], s2: [o.c, first], rays: Some([1, 1]) };
+                    push("angle", of("sketch.dim.angle", name), *angle, level, first, look);
+                }
             }
             Entity::Line { x1, y1, x2, y2, .. } if !is_construction(e) => {
                 let (a, b) = (d2(*x1, *y1), d2(*x2, *y2));

@@ -64,9 +64,9 @@ fn centre(x: &Entity) -> Option<DVec2> {
         circumcenter(V { x: x1, y: y1 }, V { x: mx, y: my }, V { x: x2, y: y2 }).map(|c| DVec2::new(c.x, c.y))
     };
     match x {
-        Entity::Circle { x, y, .. } | Entity::Projected { curve: Curve::Circle { x, y, .. }, .. } => {
-            Some(DVec2::new(*x, *y))
-        }
+        Entity::Circle { x, y, .. }
+        | Entity::Ellipse { x, y, .. }
+        | Entity::Projected { curve: Curve::Circle { x, y, .. }, .. } => Some(DVec2::new(*x, *y)),
         Entity::Arc { x1, y1, x2, y2, mx, my, .. }
         | Entity::Projected { curve: Curve::Arc { x1, y1, x2, y2, mx, my }, .. } => arc(*x1, *y1, *x2, *y2, *mx, *my),
         _ => None,

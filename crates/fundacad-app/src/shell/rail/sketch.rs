@@ -62,6 +62,7 @@ pub const SLOTS: &[Slot] = &[
             v("circle", "tool.circle", "circle", "rail.variant.center"),
             v("circle2", "tool.circle2", "circle2", "rail.variant.twoPoint"),
             v("circle3", "tool.circle3", "circle3", "rail.variant.threePoint"),
+            t("ellipse", "tool.ellipse", "ellipse"),
         ],
     },
     one("polygon", "tool.polygon", "polygon"),

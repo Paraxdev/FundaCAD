@@ -67,7 +67,7 @@ fn tidy(v: f64) -> f64 {
 }
 
 pub fn opens(tool: Tool) -> bool {
-    matches!(tool, Tool::Line | Tool::Rectangle | Tool::Circle)
+    matches!(tool, Tool::Line | Tool::Rectangle | Tool::Circle | Tool::Ellipse)
 }
 
 /// Whether a key opens the box: Enter always, a digit, -, . or @ only while single key shortcuts are on.

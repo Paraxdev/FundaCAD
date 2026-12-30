@@ -131,6 +131,7 @@ impl Editor {
             told: false,
             anchors: Vec::new(),
             body: Some(Body { id, hold, free, started: false }),
+            axis: None,
         });
     }
 

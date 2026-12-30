@@ -143,6 +143,7 @@ fn curve_dist(c: &Path, p: DVec2) -> f64 {
         Entity::Circle { x, y, radius: r, .. } | Entity::Projected { curve: Curve::Circle { x, y, r }, .. } => {
             (p.distance(DVec2::new(*x, *y)) - r).abs()
         }
+        Entity::Ellipse { .. } => super::oval::Oval::of(c.e).map_or(f64::INFINITY, |o| o.gap(p)),
         _ => c.pts.windows(2).map(|w| seg_dist(p, w[0], w[1])).fold(f64::INFINITY, f64::min),
     }
 }

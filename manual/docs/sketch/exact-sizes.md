@@ -13,6 +13,7 @@ While a shape hangs on the cursor, a small value box shows its size. Type a numb
 | Line | L and Angle |
 | Rectangle, Center Rect, Rect 3-Pt | W and H |
 | Circle, Circle 2-Pt | Diameter |
+| Ellipse | First Radius, Second Radius and Angle |
 | Polygon | R and N, the number of sides |
 | Slot | L, then W |
 | Arc | R, after both ends |
@@ -20,6 +21,8 @@ While a shape hangs on the cursor, a small value box shows its size. Type a numb
 An arc keeps the side and the way round the cursor shows. Its radius cannot be less than half the distance between its ends, at exactly half it is a half circle.
 
 A typed width, height, diameter or arc radius stays on the shape as a dimension, so it holds when you drag the shape.
+
+The two radii and the angle of an ellipse show on it as dimensions, double-click one to change it. An angle of 0 is not shown.
 
 The first point of a line, rectangle or circle can be typed too, as X and Y, see [Draw with keys](keyboard.md).
 

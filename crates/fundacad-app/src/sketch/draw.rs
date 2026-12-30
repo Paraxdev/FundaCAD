@@ -214,6 +214,7 @@ impl Editor {
             Tool::Circle3 if n == 1 => Some(line(a, end)),
             Tool::Circle3 => circle3(a, self.clicks[1].p, end).map(circle),
             Tool::Slot => Some(self.slot_to(a, end)),
+            Tool::Ellipse => Some(self.ellipse_to(a, end)),
             Tool::Spline => {
                 let mut ps: Vec<DVec2> = self.clicks.iter().map(|c| c.p).collect();
                 ps.push(end);
@@ -276,13 +277,19 @@ impl Editor {
             _ if n == 0 => {
                 if matches!(
                     self.tool,
-                    Tool::CenterRectangle | Tool::Rectangle3 | Tool::Circle2 | Tool::Circle3 | Tool::Slot
+                    Tool::CenterRectangle
+                        | Tool::Rectangle3
+                        | Tool::Circle2
+                        | Tool::Circle3
+                        | Tool::Slot
+                        | Tool::Ellipse
                 ) {
                     self.clicks.push(at);
                     return Some(None);
                 }
                 return None;
             }
+            Tool::Ellipse => self.ellipse_click(at),
             Tool::CenterRectangle => {
                 let c = self.clicks[0].p;
                 let s = center_rect(c, p);

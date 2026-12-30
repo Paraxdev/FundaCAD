@@ -32,7 +32,10 @@ fn center(e: &Entity) -> Option<DVec2> {
     Some(match e {
         Entity::Line { x1, y1, x2, y2, .. } => mid(d(*x1, *y1), d(*x2, *y2)),
         Entity::Arc { mx, my, .. } => d(*mx, *my),
-        Entity::Circle { x, y, .. } | Entity::Rectangle { x, y, .. } | Entity::Point { x, y, .. } => d(*x, *y),
+        Entity::Circle { x, y, .. }
+        | Entity::Ellipse { x, y, .. }
+        | Entity::Rectangle { x, y, .. }
+        | Entity::Point { x, y, .. } => d(*x, *y),
         Entity::Spline { points, .. } => points.get(points.len() / 2).map(|p| d(p.x, p.y))?,
         Entity::Bspline { poles, .. } => poles.get(poles.len() / 2).map(|p| d(p.x, p.y))?,
         Entity::Projected { curve, .. } => match curve {
