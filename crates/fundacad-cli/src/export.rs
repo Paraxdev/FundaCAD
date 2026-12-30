@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use fundacad_core::CadDocument;
+use fundacad_core::{body_ids, CadDocument};
 use fundacad_geom::builder::{self, NoWatch};
 use fundacad_geom::export;
 use serde_json::{json, Map, Value};
@@ -135,6 +135,7 @@ fn export(args: &Args) -> Result<Vec<String>, String> {
     if let Some(inner) = raw.get("document").filter(|d| d.is_object()) {
         raw = inner.clone();
     }
+    raw.as_object_mut().into_iter().for_each(body_ids::settle_opened);
     let built = rebuild_saved(&raw)?;
     let mut warnings: Vec<String> =
         built.skipped.iter().map(|s| format!("{}: {}", s.feature_id, s.message())).collect();

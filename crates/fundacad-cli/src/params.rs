@@ -100,6 +100,7 @@ fn variant(args: &Args<'_>) -> Result<(), String> {
     let mut raw: Value = serde_json::from_str(&opened.document).map_err(|e| e.to_string())?;
     let model = if raw["document"].is_object() { &mut raw["document"] } else { &mut raw };
     let doc = model.as_object_mut().ok_or("expected a document object")?;
+    fundacad_core::body_ids::settle_opened(doc);
     let mut changed_sketches = BTreeSet::new();
     for &(name, expr) in &args.edits {
         let changes = edit::set_param_expr(doc, name, expr).map_err(|e| format!("{name}: {e}"))?;

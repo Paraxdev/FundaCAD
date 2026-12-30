@@ -139,6 +139,7 @@ fn rebuild(args: &[String]) -> ExitCode {
     if let Some(inner) = doc.get("document").filter(|d| d.is_object()) {
         doc = inner.clone();
     }
+    doc.as_object_mut().into_iter().for_each(fundacad_core::body_ids::settle_opened);
 
     let mut out = match fundacad_engine::stdio::take_stdout() {
         Ok(f) => io::BufWriter::new(f),
