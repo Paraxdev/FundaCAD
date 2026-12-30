@@ -339,7 +339,7 @@ fn toast_card(
     live: bool,
     cx: &mut gpui::Context<super::Overlay>,
 ) -> gpui::Stateful<gpui::Div> {
-    use crate::theme::{FS_BODY, R_LG, S_3, S_4};
+    use crate::theme::{FS_BODY, R_LG, S_2, S_3, S_4};
     use crate::ui::tokens::focus_outline;
     use gpui::prelude::FluentBuilder as _;
     use gpui::*;
@@ -350,6 +350,13 @@ fn toast_card(
         Kind::Error => t.error.into(),
     };
     let bg: Hsla = if item.toast.kind == Kind::Error { t.error_tint.into() } else { t.panel_2.into() };
+    let text = div().debug_selector(|| "toast-text".into()).child(item.toast.message.clone());
+    let action = item.toast.action.clone().map(|a| toast_link(t, ("toast-action", id), a, id, live, cx));
+    let never = item.toast.never.clone().map(|run| {
+        let label = crate::i18n::t("toast.never").into();
+        let a = ToastAction { label, icon: "mute", run: Rc::new(move |_, cx| run(cx)) };
+        toast_link(t, ("toast-never", id), a, id, live, cx)
+    });
     crate::ui::text(t, FS_BODY)
         .id(("toast", id))
         .when(live, |d| d.occlude())
@@ -365,13 +372,16 @@ fn toast_card(
         .border_1()
         .border_color(border)
         .shadow(t.shadow_3.clone())
-        .child(div().flex_1().min_w_0().child(item.toast.message.clone()))
-        .children(item.toast.action.clone().map(|a| toast_link(t, ("toast-action", id), a, id, live, cx)))
-        .children(item.toast.never.clone().map(|run| {
-            let label = crate::i18n::t("toast.never").into();
-            let a = ToastAction { label, icon: "mute", run: Rc::new(move |_, cx| run(cx)) };
-            toast_link(t, ("toast-never", id), a, id, live, cx)
-        }))
+        .map(|d| match never {
+            None => d.child(text.flex_1().min_w_0()).children(action),
+            // Two buttons beside the text leave a phone no room for it.
+            Some(never) => {
+                let links = div().flex().flex_wrap().gap(px(S_2)).children(action).child(never);
+                let lines = div().flex_1().min_w_0().flex().flex_col().gap(px(S_2)).child(text).child(links);
+                // A card sized by its content takes the buttons for one line and runs out of the window.
+                d.when(crate::ui::compact::on(), |d| d.w_full()).child(lines)
+            }
+        })
         .when(item.toast.hold().is_none(), |d| {
             let ring = focus_outline(t);
             let close = crate::ui::icon_button(t, ("toast-dismiss", id), "close", 24., 12., t.text_dim)

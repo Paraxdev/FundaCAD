@@ -157,6 +157,27 @@ fn a_long_error_leaves_the_cube_and_the_phone_menu_free() {
 }
 
 #[test]
+fn a_toast_with_two_buttons_keeps_its_text_readable_on_a_phone() {
+    for code in LANGUAGES {
+        let mut app = TestAppContext::single();
+        let (_, _, cx) = bare(&mut app);
+        crate::i18n::speak(code);
+        cx.update(|_, cx| crate::prefs::lighter::offer(crate::prefs::render_mode::RenderMode::Normal, cx));
+        for at in SIZES {
+            fit(cx, at, bars(at), 0.);
+            let [text, action, never] = ["toast-text", "toast-action", "toast-never"]
+                .map(|id| cx.debug_bounds(id).unwrap_or_else(|| panic!("{code} {at:?} {id} is not drawn")));
+            assert!(text.size.width >= px(140.), "{code} {at:?} {text:?}");
+            for b in [text, action, never] {
+                assert!(inside(b, at, bars(at)), "{code} {at:?} {b:?}");
+            }
+            assert!(!text.intersects(&action) && !action.intersects(&never), "{code} {at:?}");
+        }
+        crate::i18n::speak("en");
+    }
+}
+
+#[test]
 fn a_large_view_cube_leaves_a_phones_notice_and_targets_their_room() {
     let mut app = TestAppContext::single();
     let (_, _, cx) = bare(&mut app);
