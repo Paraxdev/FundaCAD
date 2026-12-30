@@ -647,13 +647,13 @@ impl Shell {
     }
 }
 
-/// `b:` and `o:` keys map by prefix alone, the rest look their feature's type up.
 /// Lights plane `id` under the pointer on its row while a sketch waits for its plane.
 pub(super) fn row_light(viewport: &Entity<Viewport>, id: &str) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
     let (viewport, id) = (viewport.clone(), id.to_string());
     move |on, _, cx| viewport.update(cx, |v, cx| v.sketch_row_hover(&id, *on, cx))
 }
 
+/// `b:` and `o:` keys map by prefix alone, the rest look their feature's type up.
 pub(super) fn item_picks(doc: &fundacad_client::Doc, keys: &[String]) -> Vec<Pick> {
     let ty = |id: &str| {
         doc.get("features")
