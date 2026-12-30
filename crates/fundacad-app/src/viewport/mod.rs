@@ -249,7 +249,7 @@ pub mod wear;
 mod wear_map;
 mod wire;
 
-pub use sketching::{install as install_sketch, CURVE, LOOSE_OPEN};
+pub use sketching::{install as install_sketch, LitBy, CURVE, LOOSE_OPEN};
 pub use views::View;
 
 use std::path::Path;
@@ -2127,6 +2127,7 @@ impl Render for Viewport {
         let entity = cx.entity();
         self.win.pace.began = Some(std::time::Instant::now());
         self.sync_sketch_chrome(cx);
+        self.settle_lit();
         self.sync_touch_keyboard(window);
         if self.section_watch() {
             let id = cx.entity_id();

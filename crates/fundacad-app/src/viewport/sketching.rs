@@ -65,6 +65,17 @@ fn glyph_size() -> (f32, f32) {
     (GLYPH.0 * k, GLYPH.1 * k)
 }
 
+/// What the pointer is on while the shapes it names are lit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LitBy {
+    /// The Sketch Palette's line that says what still moves.
+    Loose,
+    /// A row of its Relations list.
+    Relation(usize),
+    /// A constraint's glyph in the view.
+    Glyph,
+}
+
 #[derive(Default)]
 pub(super) struct Ui {
     /// Waiting for a click on a plane or a flat face to sketch on.
@@ -84,8 +95,8 @@ pub(super) struct Ui {
     pub(super) left_down: bool,
     /// A finger just took the size box's tick or cross.
     ticked: bool,
-    /// The shapes a hovered Relations row acts on.
-    lit: Vec<String>,
+    /// The shapes a hovered palette row or glyph acts on.
+    lit: Option<(LitBy, Vec<String>)>,
     /// The open end the view last went to, its shape and point.
     shown_end: Option<(String, i64)>,
     /// The constraint whose glyph is under the pointer.
@@ -1096,16 +1107,9 @@ impl Viewport {
         if now == self.sketch_ui.glyph_hover {
             return;
         }
-        let shapes = |i: Option<usize>| {
-            i.and_then(|i| self.sketch.as_ref()?.constraints.get(i)).map(glyphs::shapes_of).unwrap_or_default()
-        };
-        let (before, after) = (shapes(self.sketch_ui.glyph_hover), shapes(now));
+        let shapes = now.and_then(|i| self.sketch.as_ref()?.constraints.get(i)).map(glyphs::shapes_of);
         self.sketch_ui.glyph_hover = now;
-        if self.sketch_ui.glyph_hover.is_some() {
-            self.light_sketch_shapes(after, true, cx);
-        } else {
-            self.light_sketch_shapes(before, false, cx);
-        }
+        self.light_sketch_shapes(LitBy::Glyph, shapes, cx);
         cx.notify();
     }
 
@@ -1378,7 +1382,7 @@ impl Viewport {
         let Some(e) = &mut self.sketch else { return };
         let label = f(e);
         if e.tool != Tool::Select && self.sketch_ui.glyph_hover.take().is_some() {
-            self.sketch_ui.lit.clear();
+            self.sketch_ui.lit = None;
         }
         self.sketch_notice(cx);
         let label = self.dim_asked(label, cx);
@@ -1597,16 +1601,31 @@ impl Viewport {
         cx.notify();
     }
 
-    /// Lights the shapes a hovered Relations row acts on, and unlights them as the pointer leaves that row.
-    pub fn light_sketch_shapes(&mut self, ids: Vec<String>, on: bool, cx: &mut Context<Self>) {
-        if on && self.sketch_ui.lit != ids {
-            self.sketch_ui.lit = ids;
-        } else if !on && self.sketch_ui.lit == ids {
-            self.sketch_ui.lit.clear();
-        } else {
-            return;
+    /// Lights the shapes `by` names, and with None unlights them as the pointer leaves it.
+    pub fn light_sketch_shapes(&mut self, by: LitBy, ids: Option<Vec<String>>, cx: &mut Context<Self>) {
+        let held = self.sketch_ui.lit.as_ref().is_some_and(|(was, _)| *was == by);
+        let now = ids.map(|ids| (by, ids));
+        if (now.is_some() || held) && self.sketch_ui.lit != now {
+            self.sketch_ui.lit = now;
+            cx.notify();
         }
-        cx.notify();
+    }
+
+    /// Note: GPUI tells an element that is gone nothing, so a row that went away under the pointer never says it was
+    /// left. What is lit follows the rows there are now.
+    pub(super) fn settle_lit(&mut self) {
+        let ids = match self.sketch_ui.lit {
+            None | Some((LitBy::Glyph, _)) => return,
+            Some((LitBy::Loose, _)) => match self.sketch_hold() {
+                Some(Hold::Loose(ids)) => Some(ids),
+                _ => None,
+            },
+            Some((LitBy::Relation(i), _)) => self
+                .sketch_relations()
+                .filter(|_| self.win.display.sketch.constraints)
+                .and_then(|(.., rows)| Some(rows.into_iter().nth(i)?.entities)),
+        };
+        self.sketch_ui.lit = self.sketch_ui.lit.take().and_then(|(by, _)| Some((by, ids?)));
     }
 
     pub fn select_sketch_shapes(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
@@ -1621,7 +1640,7 @@ impl Viewport {
     }
 
     pub fn delete_sketch_constraint(&mut self, i: usize, cx: &mut Context<Self>) {
-        self.sketch_ui.lit.clear();
+        self.sketch_ui.lit = None;
         self.sketch_ui.glyph_hover = None;
         self.sketch_do(cx, |e| e.delete_constraint(i));
     }
@@ -1971,7 +1990,7 @@ impl Viewport {
                 || picked.iter().any(|p| p == id);
             if e.hot.as_deref().is_some_and(|h| h.split('~').next() == Some(id)) && !sel {
                 HOT
-            } else if sel || self.sketch_ui.lit.iter().any(|l| l == id) {
+            } else if sel || self.sketch_ui.lit.iter().any(|(_, ids)| ids.iter().any(|l| l == id)) {
                 ACCENT
             } else if conflicted.iter().any(|c| c == id) {
                 CONFLICT

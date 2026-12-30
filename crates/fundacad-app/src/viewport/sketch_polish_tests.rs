@@ -461,8 +461,30 @@ fn a_lit_badge_goes_dark_as_a_tool_is_armed(app: &mut TestAppContext) {
         cx.simulate_mouse_move(at + point(px(90.), px(70.)), None, Modifiers::none());
         cx.simulate_mouse_move(at, None, Modifiers::none());
         cx.run_until_parked();
-        assert!(read(&v, cx, |v| v.sketch_ui.glyph_hover.is_some() && !v.sketch_ui.lit.is_empty()));
+        assert!(read(&v, cx, |v| v.sketch_ui.glyph_hover.is_some() && v.sketch_ui.lit.is_some()));
         keys(cx, key);
-        assert!(read(&v, cx, |v| v.sketch_ui.glyph_hover.is_none() && v.sketch_ui.lit.is_empty()), "{key}");
+        assert!(read(&v, cx, |v| v.sketch_ui.glyph_hover.is_none() && v.sketch_ui.lit.is_none()), "{key}");
+    }
+}
+
+#[gpui::test]
+fn a_palette_row_that_goes_away_under_the_pointer_leaves_nothing_lit(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let lit = |cx: &mut VisualTestContext| read(&v, cx, |v| v.sketch_ui.lit.clone());
+    for row in ["rel-0", "palette-held"] {
+        let at = cx.debug_bounds(row).unwrap_or_else(|| panic!("no {row}")).center();
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        cx.run_until_parked();
+        assert!(lit(cx).is_some_and(|(_, ids)| !ids.is_empty()), "{row}");
+        for _ in 0..8 {
+            if shapes(&v, cx) > 0 {
+                keys(cx, "ctrl-z");
+            }
+        }
+        cx.run_until_parked();
+        assert_eq!(lit(cx), None, "{row}");
+        corner(&v, cx);
     }
 }
