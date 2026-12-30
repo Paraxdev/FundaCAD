@@ -1463,6 +1463,7 @@
   "onshape.link.notALink": "这不是链接。请复制 Onshape 文档或零件工作室的地址。",
   "onshape.link.notOnshape": "这不是 Onshape 链接。它应以 https://cad.onshape.com/documents/ 开头。",
   "openNotice.andMore": "{names} 及另外 {n, number} 项",
+  "openNotice.chip": "{n, plural, other {# 个特征未构建}}",
   "openNotice.needsPlugin": "{n, plural, other {# 个特征需要未运行的插件：{names}。特征会保留，后面的实体可能不同。}}",
   "openNotice.newerKnown": "已打开较新版本 FundaCAD 的文件。此版本无法识别的内容会被保留，并随文件一起保存。",
   "openNotice.newerUnknown": "此文件来自新版 FundaCAD。{n, plural, other {# 个特征未生成：{names}，请更新 FundaCAD。}}",

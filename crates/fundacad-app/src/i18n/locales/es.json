@@ -1463,6 +1463,7 @@
   "onshape.link.notALink": "Eso no es un enlace. Copie la dirección de un documento o Part Studio de Onshape.",
   "onshape.link.notOnshape": "Eso no es un enlace de Onshape. Debe empezar por https://cad.onshape.com/documents/",
   "openNotice.andMore": "{names} y {n, number} más",
+  "openNotice.chip": "{n, plural, one {# operación sin construir} other {# operaciones sin construir}}",
   "openNotice.needsPlugin": "{n, plural, one {# operación necesita un plugin inactivo: {names}. Se conserva, los cuerpos posteriores pueden cambiar.} other {# operaciones necesitan un plugin inactivo: {names}. Se conservan, los cuerpos posteriores pueden cambiar.}}",
   "openNotice.newerKnown": "Se abrió un archivo de una versión más reciente de FundaCAD. Todo lo que esta versión no conoce se conserva y se guarda con el archivo.",
   "openNotice.newerUnknown": "Este archivo es de un FundaCAD más nuevo. {n, plural, one {# operación no se construyó: {names}, actualice FundaCAD.} other {# operaciones no se construyeron: {names}, actualice FundaCAD.}}",

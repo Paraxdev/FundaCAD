@@ -398,7 +398,7 @@ type BodyMenu = Rc<dyn Fn(&Doc, &[String], &mut App) -> Vec<MenuRow>>;
 type Settings = Rc<dyn Fn(&crate::theme::Theme, &mut App) -> AnyElement>;
 
 #[derive(Default)]
-struct Host {
+pub(crate) struct Host {
     found: Vec<Found>,
     off: BTreeSet<String>,
     views: Vec<AnyView>,

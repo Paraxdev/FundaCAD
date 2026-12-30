@@ -1463,6 +1463,7 @@
   "onshape.link.notALink": "That is not a link. Copy the address of an Onshape document or part studio.",
   "onshape.link.notOnshape": "That is not an Onshape link. It should start with https://cad.onshape.com/documents/",
   "openNotice.andMore": "{names} and {n, number} more",
+  "openNotice.chip": "{n, plural, one {# feature not built} other {# features not built}}",
   "openNotice.needsPlugin": "{n, plural, one {# feature needs a plugin that is not running: {names}. It is kept, bodies after it may differ.} other {# features need a plugin that is not running: {names}. They are kept, bodies after them may differ.}}",
   "openNotice.newerKnown": "Opened a file from a newer version of FundaCAD. Anything this version does not know is kept and saved with the file.",
   "openNotice.newerUnknown": "This file is from a newer FundaCAD. {n, plural, one {# feature was not built: {names}, update FundaCAD to build it.} other {# features were not built: {names}, update FundaCAD to build them.}}",

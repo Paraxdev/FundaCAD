@@ -1463,6 +1463,7 @@
   "onshape.link.notALink": "リンクではありません。Onshape のドキュメントまたはパートスタジオのアドレスをコピーしてください。",
   "onshape.link.notOnshape": "Onshape のリンクではありません。https://cad.onshape.com/documents/ で始まる必要があります。",
   "openNotice.andMore": "{names} ほか {n, number} 件",
+  "openNotice.chip": "{n, plural, other {# 個のフィーチャーが未構築}}",
   "openNotice.needsPlugin": "{n, plural, other {# 個のフィーチャーに、動いていないプラグインが必要です: {names}。フィーチャーは保持されますが、後のボディが変わることがあります。}}",
   "openNotice.newerKnown": "新しいバージョンの FundaCAD のファイルを開きました。このバージョンが認識できないものは保持され、ファイルと一緒に保存されます。",
   "openNotice.newerUnknown": "このファイルは新しい FundaCAD のものです。{n, plural, other {# 個のフィーチャーを作成できませんでした: {names}。FundaCAD を更新してください。}}",

@@ -1,8 +1,11 @@
+use gpui::{Modifiers, TestAppContext};
 use serde_json::{json, Value};
 
-use super::text;
+use super::missing;
+use crate::overlay;
 use crate::plugins::manifest::Manifest;
 use crate::plugins::Found;
+use crate::shell::test_app::open;
 
 fn plugin(name: &str, ty: &str) -> Found {
     let manifest = json!({"id": format!("A.{name}"), "name": name, "version": "1.0.0", "kind": "compute",
@@ -13,7 +16,7 @@ fn plugin(name: &str, ty: &str) -> Found {
 
 fn said(features: Value, off: Option<bool>) -> Option<String> {
     let doc = json!({ "features": features }).as_object().unwrap().clone();
-    text(&doc, &[plugin("Knurls", "knurl"), plugin("Screws", "screw")], &|_| off)
+    missing(&doc, &[plugin("Knurls", "knurl"), plugin("Screws", "screw")], &|_| off).map(|(_, text)| text)
 }
 
 #[test]
@@ -39,4 +42,32 @@ fn everything_missing_shares_one_notice_that_stays_short() {
     ]);
     let all = "5 features need a plugin that is not running: Knurls, Screws, futureWidget and 1 more. They are kept, bodies after them may differ.";
     assert_eq!(said(steps, Some(true)).as_deref(), Some(all));
+}
+
+#[gpui::test]
+fn the_title_bar_says_it_again_until_the_steps_are_gone(app: &mut TestAppContext) {
+    let path = std::env::temp_dir().join(format!("fundacad-app-test-{}-not-built.funda", std::process::id()));
+    let steps = json!([{"id": "a", "type": "futureWidget"}, {"id": "b", "type": "futureWidget", "name": "Lattice"}]);
+    std::fs::write(&path, json!({"version": 5, "parameters": {}, "features": steps}).to_string()).unwrap();
+    let Some((_, viewport, cx)) = open(app, Some(path.clone())) else { return };
+    let said = cx.update(|_, cx| overlay::toasts(cx)).pop().expect("said on opening");
+    let chip = cx.debug_bounds("not-built-chip").expect("a chip");
+    cx.simulate_click(chip.center(), Modifiers::default());
+    cx.run_until_parked();
+    let (whole, choices) = cx.update(|_, cx| overlay::asking(cx)).expect("the whole sentence");
+    assert_eq!(whole, said);
+    assert_eq!(choices, ["Plugins", "Close"]);
+    cx.update(|window, cx| overlay::press(window, cx, "escape"));
+    cx.run_until_parked();
+
+    let cleared = |d: &mut fundacad_client::Doc| {
+        d.insert("features".into(), json!([]));
+        Ok(())
+    };
+    cx.update(|_, cx| viewport.update(cx, |v, cx| v.edit(cleared, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("not-built-chip").is_none());
+    let _ = std::fs::remove_file(&path);
 }

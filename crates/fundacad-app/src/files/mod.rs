@@ -15,7 +15,7 @@ mod inline_geometry;
 #[cfg(test)]
 #[path = "open_again_tests.rs"]
 mod open_again_tests;
-mod open_notice;
+pub(crate) mod open_notice;
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -30,6 +30,7 @@ mod waiting_question_tests;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use fundacad_client::transfer::files::{route_dropped_name, DropAction, IMPORT_EXTS, LEGACY_DOC_EXTS};
 use fundacad_client::Doc;
@@ -243,6 +244,8 @@ pub struct Files {
     copy_name: Option<SharedString>,
     /// The file at `path` was written without the sections only a binary one keeps, as the person was told.
     left_out: bool,
+    /// Steps of the document that are not built here, as the title bar counts them.
+    missing: usize,
 }
 
 impl Files {
@@ -252,6 +255,7 @@ impl Files {
 
     pub fn new(viewport: Entity<Viewport>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&viewport, window, |this, _, window, cx| this.refresh(window, cx)).detach();
+        cx.observe_global::<crate::plugins::Host>(|this, cx| this.count_missing(cx)).detach();
         Self {
             viewport,
             path: None,
@@ -265,6 +269,7 @@ impl Files {
             save_folder: None,
             copy_name: None,
             left_out: false,
+            missing: 0,
         }
     }
 
@@ -306,8 +311,11 @@ impl Files {
         } else {
             self.checked = Some(changes);
             let doc = viewport.doc_for_save();
-            is_dirty(doc.as_deref(), self.saved.as_ref())
-                && !self.saved.as_ref().zip(doc.as_deref()).is_some_and(|(s, d)| viewport.faces_moved_only(d, s))
+            let dirty = is_dirty(doc.as_deref(), self.saved.as_ref())
+                && !self.saved.as_ref().zip(doc.as_deref()).is_some_and(|(s, d)| viewport.faces_moved_only(d, s));
+            drop(doc);
+            self.count_missing(cx);
+            dirty
         };
         let title = window_title(&self.name(), dirty);
         if dirty != self.dirty || title != self.title {
@@ -369,11 +377,11 @@ impl Files {
                 true
             }
             Err(e) => {
-                let said = match e == crate::engine::too_new(path) {
-                    true => e,
-                    false => tr!("files.openFailed", name = drop::file_name(path), error = e),
+                let toast = match e == crate::engine::too_new(path) {
+                    true => Toast::error(e).lasting(Duration::from_secs(60)),
+                    false => Toast::error(tr!("files.openFailed", name = drop::file_name(path), error = e)),
                 };
-                overlay::toast(cx, Toast::error(said));
+                overlay::toast(cx, toast);
                 false
             }
         }
