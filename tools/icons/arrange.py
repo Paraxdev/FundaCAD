@@ -298,11 +298,7 @@ def edge():
 
 
 def body():
-    """A machined bracket with a hole, all of it one body."""
-    a, b = box(0, 0, 0, 11, 11, 4.5), box(0, 0, 4.5, 5, 11, 6)
-    hole = cyl(8, 5.5, 2, 6, 2)
-    faces = frags_of(a, 0, keep_out=[(b, -1e-6), hole]) + frags_of(b, 0, keep_out=[(a, 1e-6)])
-    return Scene().solid(faces + frags_of(hole, 1, keep_in=[a], flip=True), "changed")
+    return Scene().solid(frags_of(box(0, 0, 0, 10, 10, 10)), "changed")
 
 
 def views():
