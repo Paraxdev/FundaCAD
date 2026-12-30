@@ -306,6 +306,42 @@ fn a_renumbering_body_id_map_is_not_served_from_the_cache() {
     assert_eq!(got, cold(&renumbered));
 }
 
+/// Without a map the join takes body3, so `body3` and `body4` are other boxes than with one.
+fn a_move_after_a_join() -> Value {
+    json!({"parameters": {}, "features": [
+        {"id": "a", "type": "box", "length": 14, "width": 9, "height": 6, "operation": "new"},
+        {"id": "b", "type": "box", "length": 3, "width": 3, "height": 40, "operation": "new"},
+        {"id": "j", "type": "cylinder", "radius": 5, "height": 8, "operation": "join", "targets": ["body1"]},
+        {"id": "c", "type": "box", "length": 21, "width": 5, "height": 7, "operation": "new"},
+        {"id": "d", "type": "box", "length": 4, "width": 25, "height": 11, "operation": "new"},
+        {"id": "m", "type": "move", "bodies": ["body3", "body4"], "rz": 17, "dx": 60, "dy": -8.5, "dz": 3},
+        {"id": "s", "type": "scale", "bodies": ["body4"], "factor": 1.5},
+    ]})
+}
+
+#[test]
+fn the_same_features_under_another_body_id_map_take_no_shape_or_mesh_of_the_first_build() {
+    let root = scratch("other-map");
+    let plain = a_move_after_a_join();
+    let mut mapped = plain.clone();
+    mapped["bodyIds"] = json!({});
+    assert_ne!(cold(&plain)["bodies"], cold(&mapped)["bodies"]);
+    let eager = || {
+        let mut cache = eager_cache(&root);
+        cache.mesh_persist_after = Duration::ZERO;
+        cache
+    };
+    let mut cache = eager();
+    for raw in [&plain, &mapped, &plain, &mapped] {
+        assert_eq!(warm(&mut cache, raw).0, cold(raw));
+    }
+    assert!(cache.held(&plain).is_none() && cache.held(&mapped).is_some());
+    for raw in [&mapped, &plain] {
+        assert_eq!(warm(&mut eager(), raw).0, cold(raw));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[derive(Default)]
 struct CancelAtSave(CancelToken);
 
@@ -762,6 +798,23 @@ fn three_moved_bodies() -> Value {
     ]})
 }
 
+/// The blob key of a body after `index` of `three_moved_bodies`, whose boxes number in order.
+fn blob_at(keys: &[String], index: usize, body: &str) -> String {
+    use fundacad_geom::cache::keys::{blob_key, Numbering};
+    let made: &[(usize, &str)] = &[(0, "b1"), (1, "b2"), (4, "b3")];
+    let events: Vec<fundacad_core::body_ids::Event> = made
+        .iter()
+        .filter(|(at, _)| *at <= index)
+        .enumerate()
+        .map(|(n, (_, f))| fundacad_core::body_ids::Event {
+            key: format!("{f}:0"),
+            inherit: None,
+            id: format!("body{}", n + 1),
+        })
+        .collect();
+    blob_key(&keys[index], &Numbering::of(&events), body)
+}
+
 fn blob_names(root: &std::path::Path) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
     for shard in std::fs::read_dir(root.join("blobs")).into_iter().flatten().flatten() {
@@ -803,11 +856,10 @@ fn blobs_an_edit_writes(
 
 #[test]
 fn a_resume_then_a_checkpoint_writes_only_the_changed_bodies() {
-    use fundacad_geom::cache::keys::blob_key;
     let root = scratch("resume-blobs");
     let (_, keys, written) = blobs_an_edit_writes(&root, 4, "length", json!(6.5));
     let expected: std::collections::BTreeSet<String> =
-        [blob_key(&keys[4], "body3"), blob_key(&keys[5], "body3")].into_iter().collect();
+        [blob_at(&keys, 4, "body3"), blob_at(&keys, 5, "body3")].into_iter().collect();
     assert_eq!(written, expected);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -832,15 +884,14 @@ fn a_reopen_from_that_checkpoint_gives_the_same_document() {
 /// shape) must not name it: a reopen of the first three features would then fail its fingerprint and rebuild cold.
 #[test]
 fn a_body_the_edit_changes_gets_a_new_blob() {
-    use fundacad_geom::cache::keys::blob_key;
     let root = scratch("resume-changed");
     let (edited, keys, written) = blobs_an_edit_writes(&root, 1, "width", json!(4.75));
     let expected: std::collections::BTreeSet<String> = [
-        blob_key(&keys[1], "body2"),
-        blob_key(&keys[2], "body2"),
-        blob_key(&keys[3], "body1"),
-        blob_key(&keys[4], "body3"),
-        blob_key(&keys[5], "body3"),
+        blob_at(&keys, 1, "body2"),
+        blob_at(&keys, 2, "body2"),
+        blob_at(&keys, 3, "body1"),
+        blob_at(&keys, 4, "body3"),
+        blob_at(&keys, 5, "body3"),
     ]
     .into_iter()
     .collect();

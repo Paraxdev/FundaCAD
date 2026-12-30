@@ -290,7 +290,7 @@ pub struct Ctx {
     /// The bodies this feature moved rigidly, for face provenance to follow.
     /// Only a mechanism fills it; the rebuild clears it before each feature.
     pub rigid_moves: Vec<RigidMove>,
-    ids: BodyIds,
+    pub(crate) ids: BodyIds,
     face_fps: owners::FaceFps,
     volumes: HashMap<(u64, u64), f64>,
 }
