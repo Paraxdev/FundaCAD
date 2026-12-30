@@ -10,6 +10,7 @@ mod hole;
 pub(crate) mod options;
 pub(crate) mod parse;
 mod targets;
+pub(crate) mod tips;
 
 use serde_json::{json, Map, Value};
 

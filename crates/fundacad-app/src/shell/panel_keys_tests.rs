@@ -512,6 +512,31 @@ fn escape_closes_a_choice_list_first(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_option_explains_itself_on_hover_and_in_the_list_for_a_finger(app: &mut TestAppContext) {
+    let steps = json!([{"id": "f1", "type": "box", "length": 30.0, "width": 18.0, "height": 12.0},
+        {"id": "f2", "type": "textOnFace", "text": "Hi", "height": 8.0}]);
+    let Some(mut r) = rig(app, steps) else { return };
+    r.click("step-f2");
+    r.click("choice:f2:operation");
+    assert!(r.cx.debug_bounds("option-hint:f2:operation:1").is_none());
+    let at = r.at("option:f2:operation:1");
+    r.cx.simulate_mouse_move(at, None, Modifiers::none());
+    r.cx.executor().advance_clock(std::time::Duration::from_secs(2));
+    r.redraw();
+    assert!(r.cx.debug_bounds("tooltip-box").is_some(), "a mouse reads it in a tooltip");
+
+    gpui::note_pointer(gpui::PointerKind::Touch);
+    r.redraw();
+    let (row, words) = (r.cx.debug_bounds("option:f2:operation:1"), r.cx.debug_bounds("option-hint:f2:operation:1"));
+    gpui::note_pointer(gpui::PointerKind::Mouse);
+    let (row, words) = (row.expect("listed"), words.expect("spelled out"));
+    assert!(row.contains(&words.origin) && words.right() <= row.right() && words.bottom() <= row.bottom());
+    r.redraw();
+    r.click("option:f2:operation:1");
+    assert_eq!(r.doc()["features"][1]["operation"], "cut");
+}
+
+#[gpui::test]
 fn keys_with_the_history_menu_open_act_on_its_step(app: &mut TestAppContext) {
     let Some(mut r) = built(app) else { return };
     let menu = |r: &mut Rig| r.cx.update(|_, cx| r.s.read(cx).timeline.menu.is_some());

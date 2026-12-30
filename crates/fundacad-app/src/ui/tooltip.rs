@@ -7,6 +7,9 @@ use super::look::*;
 use super::tokens::*;
 use crate::theme::{ActiveTheme, Theme};
 
+/// A longer hint wraps.
+const MAX_W: f32 = 360.;
+
 pub fn look(t: &Theme) -> Look {
     let mut l = Look::new(t);
     l.bg = t.panel_2;
@@ -32,8 +35,9 @@ impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
         // The box sits in an outer div, GPUI ignores a margin on the root and would draw the hint under the pointer.
-        let tip =
-            div().child(look(&t).apply(div()).m_3().debug_selector(|| "tooltip-box".into()).child(self.0.clone()));
+        let tip = div().child(
+            look(&t).apply(div()).m_3().max_w(px(MAX_W)).debug_selector(|| "tooltip-box".into()).child(self.0.clone()),
+        );
         crate::motion::tip_in("tooltip-in", tip)
     }
 }

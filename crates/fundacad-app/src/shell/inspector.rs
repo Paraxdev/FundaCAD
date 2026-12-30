@@ -17,8 +17,8 @@ use crate::inspector::{self as model, ChoiceRow, Kind, NumRow, Row, Rule};
 use crate::motion::{self, mix, Transition};
 use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3};
 use crate::ui::field::Check;
-use crate::ui::tokens::BORDER;
-use crate::ui::{compact, icon, text};
+use crate::ui::tokens::{line_normal, BORDER, FS_11};
+use crate::ui::{compact, icon, text, tooltip};
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -540,6 +540,11 @@ impl Shell {
             .into_any_element()
     }
 
+    fn feature_type(&self, id: &str) -> &str {
+        let f = self.source.as_ref().and_then(|d| crate::tools::feature(d, id));
+        f.and_then(|f| f.get("type")).and_then(Value::as_str).unwrap_or_default()
+    }
+
     fn choice(&self, t: &Theme, id: &str, c: &ChoiceRow, cx: &mut Context<Self>) -> Div {
         let key = format!("{id}:{}", c.field);
         let open = self.inspector.open_choice.as_deref() == Some(key.as_str());
@@ -568,21 +573,39 @@ impl Shell {
                 ui.open_choice = if ui.open_choice.as_ref() == Some(&flip) { None } else { Some(flip.clone()) };
                 cx.notify();
             }));
-        let row = div().flex().flex_col().gap(px(S_1)).child(line(t, &i18n::t(c.label), button));
+        let ty = self.feature_type(id);
+        let about = model::tips::row(ty, c.field).map(i18n::t);
+        let meaning = |value: &str| model::tips::option(ty, c.field, value).map(i18n::t);
+        let head = line(t, &i18n::t(c.label), button)
+            .id(ElementId::Name(format!("choice-row:{key}").into()))
+            .when_some(about.clone().or_else(|| meaning(&c.current)), |d, tip| d.tooltip(tooltip::text(tip)));
+        let row = div().flex().flex_col().gap(px(S_1)).child(head);
         if !open {
             return row;
         }
+        // A finger does not hover, so the list spells the hints out for it.
+        let spelled = crate::ui::touch_prompt();
+        let hint = |words: String| {
+            text(t, FS_11).whitespace_normal().line_height(line_normal(FS_11)).text_color(t.text_dim).child(words)
+        };
         // Stands in for the popup menu fc2/commands brings, listed under the row until then.
         let options = c.options.iter().enumerate().map(|(n, o)| {
             let (id, field, value) = (id.to_string(), c.field, o.value.clone());
+            let meaning = meaning(&o.value);
             let el = text(t, FS_SMALL)
                 .id(ElementId::Name(format!("option:{key}:{n}").into()))
+                .debug_selector(|| format!("option:{key}:{n}"))
                 .px(px(S_2))
                 .py(px(S_1))
                 .rounded(px(inner_radius(FLOAT_CHIP_RADIUS, S_1 + BORDER)))
                 .squircle()
                 .text_color(t.text)
-                .child(o.label.clone());
+                .child(o.label.clone())
+                .map(|d| match meaning {
+                    Some(m) if spelled => d.child(hint(m).debug_selector(|| format!("option-hint:{key}:{n}"))),
+                    Some(m) => d.tooltip(tooltip::text(m)),
+                    None => d,
+                });
             let bg = ElementId::Name(format!("option-bg:{key}:{n}").into());
             motion::row_bg(bg, el, o.value == c.current, t.hover_wash, t.accent_wash).on_click(cx.listener(
                 move |this, _, _, cx| {
@@ -602,6 +625,7 @@ impl Shell {
             .bg(t.raised)
             .border_1()
             .border_color(t.line)
+            .when(spelled, |d| d.w_full().children(about.map(|a| hint(a).px(px(S_2)).py(px(S_1)))))
             .children(options);
         row.child(div().flex().justify_end().child(list))
     }
