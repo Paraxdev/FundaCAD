@@ -20,6 +20,7 @@ pub mod graze;
 pub mod grid;
 pub mod half;
 pub mod heads;
+pub mod hold;
 pub mod infer_along;
 pub mod infer_line;
 pub mod key_cursor;

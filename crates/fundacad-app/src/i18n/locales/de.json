@@ -3524,6 +3524,8 @@
   "sketchPalette.shapes": "Formen ({n, number})",
   "sketchPalette.shapesEmpty": "Noch nichts gezeichnet.",
   "sketchPalette.shapesTip": "Welche Formen sich noch bewegen können",
+  "sketchPalette.status.loose": "{n, plural, one {# Form ist noch beweglich} other {# Formen sind noch beweglich}}",
+  "sketchPalette.status.select": "Bewegliche Formen auswählen",
   "sketchPalette.title": "Skizzenpalette",
   "sketchPalette.toggle.constraints": "Abhängigkeiten anzeigen",
   "sketchPalette.toggle.construction": "Konstruktion",

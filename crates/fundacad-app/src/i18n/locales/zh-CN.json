@@ -3524,6 +3524,8 @@
   "sketchPalette.shapes": "图形 ({n, number})",
   "sketchPalette.shapesEmpty": "还没有绘制任何内容。",
   "sketchPalette.shapesTip": "显示哪些图形还可以移动",
+  "sketchPalette.status.loose": "{n, plural, one {# 个图形还可以移动} other {# 个图形还可以移动}}",
+  "sketchPalette.status.select": "选择还可以移动的图形",
   "sketchPalette.title": "草图面板",
   "sketchPalette.toggle.constraints": "显示约束",
   "sketchPalette.toggle.construction": "构造线",

@@ -237,7 +237,7 @@ pub mod wear;
 mod wear_map;
 mod wire;
 
-pub use sketching::install as install_sketch;
+pub use sketching::{install as install_sketch, CURVE};
 pub use views::View;
 
 use std::path::Path;
@@ -1608,7 +1608,12 @@ impl Viewport {
     }
 
     /// Returns true when a new renderer was made, so views showing the backend can update.
-    fn paint(&mut self, bounds: Bounds<Pixels>, [accent, error, pick_line]: [u32; 3], window: &mut Window) -> bool {
+    fn paint(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        [accent, error, pick_line, ink]: [u32; 4],
+        window: &mut Window,
+    ) -> bool {
         if std::mem::replace(&mut self.win.bounds, bounds) != bounds && self.tool.is_some() {
             // The settings card was placed for the old size.
             window.on_next_frame(|window, _| window.refresh());
@@ -1657,7 +1662,7 @@ impl Viewport {
             self.win.fps_drew = drew;
             self.win.fps.frame(std::time::Instant::now());
         }
-        self.paint_sketch(accent, window);
+        self.paint_sketch(accent, ink, window);
         self.paint_sketch_gizmo(window);
         self.paint_lights(accent, window);
         self.paint_key_aim(window);
@@ -2318,7 +2323,7 @@ impl Render for Viewport {
                         let bg = Hsla::from(t.bg);
                         let t_error = t.error;
                         let hex = |c: crate::theme::Rgb| c.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
-                        let (accent, error, pick_line) = (hex(t.accent), hex(t.error), hex(t.pick_line));
+                        let [accent, error, pick_line, ink] = [t.accent, t.error, t.pick_line, t.text].map(hex);
                         let dragging = cx.has_active_drag();
                         let reduce = cx.reduce_motion();
                         entity.update(cx, |this, cx| {
@@ -2342,7 +2347,7 @@ impl Render for Viewport {
                                 let id = cx.entity_id();
                                 window.on_next_frame(move |_, cx| cx.notify(id));
                             }
-                            if this.paint(bounds, [accent, error, pick_line], window) {
+                            if this.paint(bounds, [accent, error, pick_line, ink], window) {
                                 cx.notify();
                             }
                             if this

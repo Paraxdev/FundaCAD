@@ -19,14 +19,15 @@ use crate::sketch::dim_fields::SIDES;
 use crate::sketch::dim_flow::DimStep;
 use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
+use crate::sketch::hold::Hold;
 use crate::sketch::palette::{Palette, Toggle};
 use crate::sketch::place::{self, LabelDrag};
 use crate::sketch::point_entry;
 use crate::sketch::relations::{self, Row};
 use crate::sketch::{self, Editor, Plane, Tool};
 
-/// FundaCAD 1 draws every shape in one blue whatever its freedom.
-const CURVE: u32 = 0x5b9bff;
+/// A shape that can still move, a held one takes the theme's text color.
+pub const CURVE: u32 = 0x5b9bff;
 const CONFLICT: u32 = 0xff5c5c;
 const CONSTRUCTION: u32 = 0xffa64d;
 const SNAP: u32 = 0xffaa33;
@@ -1168,15 +1169,7 @@ impl Viewport {
             return Some(i18n::t("sketch.pickPlane") + &why.unwrap_or_default());
         }
         let e = self.sketch.as_ref()?;
-        let state = if !e.solved.conflicts.is_empty() {
-            i18n::t("sketch.relations.conflicting")
-        } else if e.constraints.is_empty() {
-            i18n::t("sketch.relations.notConstrained")
-        } else if e.solved.dof == 0 {
-            i18n::t("sketch.relations.fullyDefined")
-        } else {
-            tr!("sketch.status.dofLeft", n = e.solved.dof)
-        };
+        let state = e.hold().map_or_else(|| i18n::t("sketch.relations.notConstrained"), |h| h.words());
         let construction =
             if e.construction { format!(", {}", i18n::t("sketch.name.construction")) } else { String::new() };
         // An armed tool's name and prompt are in the pill, only Select's stay here.
@@ -1553,6 +1546,11 @@ impl Viewport {
         Some((relations::summary(dof, conflict), conflict, rows))
     }
 
+    /// Whether the open sketch is held, and what still moves.
+    pub fn sketch_hold(&self) -> Option<Hold> {
+        self.sketch.as_ref()?.hold()
+    }
+
     /// Lights the shapes a hovered Relations row acts on, and unlights them as the pointer leaves that row.
     pub fn light_sketch_shapes(&mut self, ids: Vec<String>, on: bool, cx: &mut Context<Self>) {
         if on && self.sketch_ui.lit != ids {
@@ -1565,9 +1563,9 @@ impl Viewport {
         cx.notify();
     }
 
-    pub fn select_sketch_shape(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+    pub fn select_sketch_shapes(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
         self.sketch_do(cx, |e| {
-            e.selected = id.into_iter().collect();
+            e.selected = ids;
             None
         });
     }
@@ -1831,7 +1829,7 @@ impl Viewport {
     }
 
     /// Draws the sketch, the shape being drawn, the snap and the plane being picked, after the model.
-    pub(super) fn paint_sketch(&self, accent: u32, window: &mut Window) {
+    pub(super) fn paint_sketch(&self, accent: u32, ink: u32, window: &mut Window) {
         self.paint_sketch_box(rgb(ACCENT).into(), window);
         let line = |pts: &[DVec2], plane: &Plane, w: f32, color: Hsla, dash: bool, window: &mut Window| {
             let mut b = PathBuilder::stroke(px(w));
@@ -1930,6 +1928,8 @@ impl Viewport {
                 CONFLICT
             } else if e.is_construction(id) {
                 CONSTRUCTION
+            } else if e.solved.is_held(id) {
+                ink
             } else {
                 CURVE
             }
@@ -1939,7 +1939,7 @@ impl Viewport {
             let projected = matches!(x, fundacad_sketch::Entity::Projected { .. });
             if let Some(pts) = crate::sketch::loose::polyline(x).or_else(|| crate::sketch::curves::pick_path(x)) {
                 let c = match color_of(id) {
-                    CURVE | CONSTRUCTION if projected => {
+                    c if projected && [CURVE, CONSTRUCTION, ink].contains(&c) => {
                         if e.is_stale(id) {
                             PROJECTED_STALE
                         } else {

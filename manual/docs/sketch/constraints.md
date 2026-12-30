@@ -6,9 +6,11 @@ A constraint is a rule the sketch keeps true, such as "this line stays horizonta
 
 The color of the curves tells you how free the sketch still is:
 
-1. **Blue**: the sketch can still move.
-2. **White**: the sketch is fully defined, nothing can move.
+1. **Blue**: the curve can still move.
+2. **White**, or dark on a light theme: the curve is held, it cannot move.
 3. **Red**: two rules disagree.
+
+The top of the palette says the same in words, such as "3 shapes can still move" or "Fully defined". Hover the line to light up what is loose, click it to select those shapes. Polygons, slots and text always count as loose, no rule reaches them.
 
 The names above are the dark default. The light themes use deeper shades so the curves show on a pale ground, and Color-Blind Safe uses its own blue, yellow and off-white, chosen so the states stay apart for every kind of color blindness. Switching theme repaints every sketch, open or not.
 

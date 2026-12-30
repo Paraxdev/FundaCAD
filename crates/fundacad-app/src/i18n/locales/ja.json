@@ -3524,6 +3524,8 @@
   "sketchPalette.shapes": "図形 ({n, number})",
   "sketchPalette.shapesEmpty": "まだ何も描かれていません。",
   "sketchPalette.shapesTip": "まだ動かせる図形を表示します",
+  "sketchPalette.status.loose": "{n, plural, other {まだ動かせる図形 # 個}}",
+  "sketchPalette.status.select": "まだ動かせる図形を選択",
   "sketchPalette.title": "スケッチパレット",
   "sketchPalette.toggle.constraints": "拘束を表示",
   "sketchPalette.toggle.construction": "補助線",

@@ -3524,6 +3524,8 @@
   "sketchPalette.shapes": "Shapes ({n, number})",
   "sketchPalette.shapesEmpty": "Nothing is drawn yet.",
   "sketchPalette.shapesTip": "Which shapes can still move",
+  "sketchPalette.status.loose": "{n, plural, one {# shape can still move} other {# shapes can still move}}",
+  "sketchPalette.status.select": "Select what can still move",
   "sketchPalette.title": "Sketch palette",
   "sketchPalette.toggle.constraints": "Show Constraints",
   "sketchPalette.toggle.construction": "Construction",

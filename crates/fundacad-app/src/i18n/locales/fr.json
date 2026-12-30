@@ -3524,6 +3524,8 @@
   "sketchPalette.shapes": "Formes ({n, number})",
   "sketchPalette.shapesEmpty": "Rien n'est encore dessiné.",
   "sketchPalette.shapesTip": "Quelles formes peuvent encore bouger",
+  "sketchPalette.status.loose": "{n, plural, one {# forme peut encore bouger} other {# formes peuvent encore bouger}}",
+  "sketchPalette.status.select": "Sélectionner ce qui peut encore bouger",
   "sketchPalette.title": "Palette d'esquisse",
   "sketchPalette.toggle.constraints": "Afficher les contraintes",
   "sketchPalette.toggle.construction": "Construction",
