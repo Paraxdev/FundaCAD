@@ -18,7 +18,7 @@ use crate::inspector::{self as model, ChoiceRow, Kind, NumRow, Row, Rule};
 use crate::motion::{self, mix, Transition};
 use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3};
 use crate::ui::field::Check;
-use crate::ui::tokens::BORDER;
+use crate::ui::tokens::{BORDER, PARAM_VALUE_W};
 use crate::ui::{self, compact, icon, text, Select};
 
 #[derive(Default)]
@@ -559,7 +559,7 @@ impl Shell {
                     let (id, to) = (id.clone(), Value::String(to.to_string()));
                     let _ = shell.update(cx, |s, cx| s.apply_option(id, field, to, cx));
                 });
-            return line(t, &i18n::t(c.label), div().w(px(120.)).flex_none().child(select));
+            return line(t, &i18n::t(c.label), div().w(px(PARAM_VALUE_W)).flex_none().child(select));
         }
         let open = self.inspector.open_choice.as_deref() == Some(key.as_str());
         let current = c.options.iter().find(|o| o.value == c.current).map_or(c.current.as_str(), |o| o.label.as_str());

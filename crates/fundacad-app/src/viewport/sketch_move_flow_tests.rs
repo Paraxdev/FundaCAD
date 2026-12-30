@@ -84,7 +84,7 @@ fn a_sketch_moved_off_its_face_says_so(app: &mut TestAppContext) {
     load(&v, cx, doc(&[on]));
     move_sketch(&v, cx, "s2");
     let line = cx.update(|_, cx| v.read(cx).gizmo_prompt().unwrap());
-    assert!(line.contains("stops following"), "{line}");
+    assert!(line.contains("leaves its face"), "{line}");
     let (from, to) = x_arrow(&v, cx);
     drag(&v, cx, from, to);
     cx.update(|_, cx| v.update(cx, |v, cx| v.finish(true, cx)));
