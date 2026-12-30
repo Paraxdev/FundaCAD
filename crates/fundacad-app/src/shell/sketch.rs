@@ -107,7 +107,7 @@ impl Shell {
         body.extend(toggles.map(IntoElement::into_any_element));
         if palette.constraints {
             body.push(section("sketchPalette.relations", true).into_any_element());
-            if hold.is_none_or(|h| h.words() != summary) {
+            if hold.is_none_or(|h| h.leaves_unsaid(&summary)) {
                 body.push(
                     div()
                         .mb(px(S_2))

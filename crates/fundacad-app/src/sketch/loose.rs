@@ -280,11 +280,24 @@ pub fn unmet_ends(own: &[Entity], all: &[Entity], construction: &HashSet<String>
     if ends.is_empty() {
         return ends;
     }
-    let paths = paths(&all);
-    let on_outline = |p: DVec2, o: &[DVec2]| (0..o.len()).any(|i| seg_dist(p, o[i], o[(i + 1) % o.len()]) <= CLOSES_MM);
-    ends.retain(|e| {
-        !paths.iter().any(|c| c.e.id() != e.entity && meets(c, e.at)) && !polygons.iter().any(|o| on_outline(e.at, o))
-    });
+    let mut by_x: Vec<usize> = (0..ends.len()).collect();
+    by_x.sort_by(|&i, &j| ends[i].at.x.total_cmp(&ends[j].at.x));
+    let mut met = vec![false; ends.len()];
+    let mut meet = |min: f64, max: f64, on: &dyn Fn(&End) -> bool| {
+        let from = by_x.partition_point(|&i| ends[i].at.x < min - CLOSES_MM);
+        for &i in by_x[from..].iter().take_while(|&&i| ends[i].at.x <= max + CLOSES_MM) {
+            met[i] = met[i] || on(&ends[i]);
+        }
+    };
+    for c in paths(&all) {
+        meet(c.min.x, c.max.x, &|e| c.e.id() != e.entity && meets(&c, e.at));
+    }
+    for o in polygons {
+        let (min, max) = o.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.x), b.max(p.x)));
+        meet(min, max, &|e| (0..o.len()).any(|i| seg_dist(e.at, o[i], o[(i + 1) % o.len()]) <= CLOSES_MM));
+    }
+    let mut met = met.into_iter();
+    ends.retain(|_| met.next() == Some(false));
     ends
 }
 

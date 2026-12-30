@@ -1,6 +1,6 @@
 use gpui::{px, Modifiers, MouseButton, TestAppContext};
 
-use super::polish_tests::{click, click_on, editor, features, keys, read, run, settle, shapes, sketch_on_xy, spot};
+use super::polish_tests::{click, click_on, editor, keys, read, run, settle, shapes, sketch_on_xy, spot};
 use crate::shell::test_app::open;
 use crate::sketch::hold::Hold;
 use crate::sketch::snap::Kind;

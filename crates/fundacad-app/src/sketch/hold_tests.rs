@@ -51,6 +51,24 @@ fn a_polygon_always_moves_and_an_empty_sketch_says_nothing() {
 }
 
 #[test]
+fn fully_defined_constraints_are_not_named_beside_a_shape_that_moves() {
+    let mut e = hung_line(&[json!({"type": "fix", "e": "a", "p": 1})]);
+    e.entities.push(json!({"id": "g", "type": "polygon", "x": 7.0, "y": -3.0, "radius": 9.0, "sides": 5}));
+    e.resolve(false);
+    let hold = e.hold().unwrap();
+    assert_eq!((&hold, e.solved.dof), (&Hold::Loose(vec!["g".into()]), 0));
+    assert!(!hold.leaves_unsaid(&crate::sketch::relations::summary(0, false)));
+    assert!(hold.leaves_unsaid(&crate::sketch::relations::summary(2, false)));
+}
+
+#[test]
+fn a_solve_that_failed_with_nothing_left_to_count_is_not_called_held() {
+    let mut e = hung_line(&[]);
+    e.solved = crate::sketch::Solved::default();
+    assert_eq!(e.hold(), Some(Hold::Conflict));
+}
+
+#[test]
 fn rules_that_cannot_all_hold_are_a_conflict() {
     let fixed = json!({"type": "fix", "e": "a", "p": 1});
     let short = json!({"type": "p2pDistance", "e1": "a", "p1": 0, "e2": "a", "p2": 1, "value": 5.0});
