@@ -942,7 +942,8 @@ impl Editor {
 
     fn show_sides(&mut self) {
         let sides = f64::from(self.polygon_sides);
-        if let Some(f) = self.sides_field() {
+        // While a count is typed the field keeps the one from before, which a refused count goes back to.
+        if let Some(f) = self.sides_field().filter(|f| f.text.is_none()) {
             f.live = sides;
         }
     }

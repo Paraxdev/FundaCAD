@@ -327,7 +327,7 @@ impl super::Editor {
             self.dims_in = None;
         }
         let step = self.dims_in.as_mut()?.key(key, ch, back, length_unit);
-        if let Some(n) = self.sides_field().and_then(|f| f.value) {
+        if let Some(n) = self.sides_field().filter(|f| f.text.is_some()).map(|f| f.value.unwrap_or(f.live)) {
             self.polygon_sides = n as u32;
         }
         let d = self.dims_in.as_mut()?;

@@ -302,8 +302,12 @@ impl DimFields {
             },
         }
         f.locked = true;
-        let _ = Self::read(f, length_unit, floor);
-        self.problem = None;
+        let read = Self::read(f, length_unit, floor);
+        // More digits can still make a small count fit, a count past the end never will.
+        let over = f.name == Name::Sides
+            && crate::inspector::parse::parse_in(Kind::Count, f.text.as_deref().unwrap_or_default(), 1.)
+                .is_ok_and(|v| v > f64::from(*SIDES.end()));
+        self.problem = read.err().filter(|_| over);
         Step::Kept
     }
 }
