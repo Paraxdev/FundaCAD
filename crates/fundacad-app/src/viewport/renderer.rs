@@ -1060,6 +1060,36 @@ pub struct Renderer {
     waiting: bool,
 }
 
+/// The bindings of one body, group 1 of the plain and the studio pipelines.
+pub(super) fn body_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("viewport body"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            super::edge_rows::EdgeRows::entry(),
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    })
+}
+
 impl Renderer {
     pub fn new(context: &WgpuContext, context_generation: u64, texture_index: u32) -> Self {
         let gpu = (context.device.clone(), context.queue.clone());
@@ -1095,23 +1125,7 @@ impl Renderer {
             label: Some("viewport"),
             entries: &[uniform_entry(false)],
         });
-        let body_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("viewport body"),
-            entries: &[
-                uniform_entry(true),
-                super::edge_rows::EdgeRows::entry(),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
-        });
+        let body_layout = body_layout(&device);
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("viewport"),
             layout: &layout,
@@ -3186,7 +3200,7 @@ fn face_runs(vertices: &[super::scene::Vertex], indices: &[u32]) -> Vec<(u32, st
 
 type Boxes = (u64, Vec<(usize, Vec<super::area_lights::Emitter>)>);
 
-fn graph_rows(device: &wgpu::Device, rows: usize) -> wgpu::Buffer {
+pub(super) fn graph_rows(device: &wgpu::Device, rows: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("viewport graph programs"),
         size: 16 * rows as u64,

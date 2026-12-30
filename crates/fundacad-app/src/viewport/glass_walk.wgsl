@@ -34,6 +34,7 @@ struct Walk {
 // The layer before, and the walk again beside it, for the peels.
 @group(3) @binding(30) var peeled: texture_depth_2d;
 @group(3) @binding(31) var<uniform> peel_walk: Walk;
+@group(3) @binding(32) var peel_cmp: sampler_comparison;
 
 const NO_LAYER: u32 = 65535u;
 const GLASS_EVENTS: i32 = 6;
@@ -80,8 +81,10 @@ fn glass_layer(in: LayerIn, front: bool) -> LayerOut {
   }
   let q = layer_depth(dot(peel_walk.plane, vec4<f32>(in.world, 1.0))) + select(1u, 0u, front);
   let z = f32(q + 1u) / 65536.0;
-  let before = textureDimensions(peeled).x;
-  if (before > 1u && z <= textureLoad(peeled, vec2<i32>(in.clip.xy), 0)) {
+  let size = textureDimensions(peeled);
+  // GLSL cannot load a depth texture, so it is compared, half a step early as the depths are whole steps.
+  let before = textureSampleCompareLevel(peeled, peel_cmp, in.clip.xy / vec2<f32>(size), z - 0.5 / 65536.0);
+  if (size.x > 1u && before > 0.5) {
     discard;
   }
   let e = vec2<u32>(round((oct(normalize(in.normal)) * 0.5 + 0.5) * 4095.0));

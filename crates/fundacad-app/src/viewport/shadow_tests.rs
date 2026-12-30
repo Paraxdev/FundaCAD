@@ -140,20 +140,19 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
         let Ok(adapter) = now(instance.request_adapter(&Default::default())) else { continue };
         let (device, queue) = now(adapter.request_device(&Default::default())).expect("device");
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let uniform = |dynamic| wgpu::BindGroupLayoutEntry {
+        let uniform = wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: dynamic,
+                has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         };
-        let main = device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(false)] });
-        let body = device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(true)] });
+        let main =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform] });
+        let body = crate::viewport::renderer::body_layout(&device);
         let format = wgpu::TextureFormat::Bgra8Unorm;
         let depth = wgpu::TextureFormat::Depth24PlusStencil8;
         let float = super::shadow::float_targets(&adapter);
@@ -219,10 +218,16 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
             layout: &main,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: main_buf.as_entire_binding() }],
         });
+        let edge_rows = crate::viewport::edge_rows::EdgeRows::new(&device);
+        let graph_rows = crate::viewport::renderer::graph_rows(&device, 1);
         let body_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &body,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: body_buf.as_entire_binding() }],
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: body_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(edge_rows.view()) },
+                wgpu::BindGroupEntry { binding: 2, resource: graph_rows.as_entire_binding() },
+            ],
         });
         let target = |format, samples| {
             device

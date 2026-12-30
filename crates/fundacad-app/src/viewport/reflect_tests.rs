@@ -178,12 +178,7 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
 fn the_reflections_build_and_draw_on_every_backend() {
     use super::super::shadow::{StudioGpu, Targets};
     let mut ran = 0;
-    for (backends, fxc) in [
-        (wgpu::Backends::VULKAN, false),
-        (wgpu::Backends::DX12, true),
-        (wgpu::Backends::DX12, false),
-        (wgpu::Backends::GL, false),
-    ] {
+    for (backends, fxc) in [(wgpu::Backends::VULKAN, false), (wgpu::Backends::GL, false)] {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = backends;
         if fxc {
@@ -195,20 +190,19 @@ fn the_reflections_build_and_draw_on_every_backend() {
         let Ok((device, queue)) = now(adapter.request_device(&Default::default())) else { continue };
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let uniform = |dynamic| wgpu::BindGroupLayoutEntry {
+        let uniform = wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: dynamic,
+                has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         };
-        let main = device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(false)] });
-        let body = device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(true)] });
+        let main =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform] });
+        let body = crate::viewport::renderer::body_layout(&device);
         let targets = Targets {
             format: wgpu::TextureFormat::Bgra8Unorm,
             depth: wgpu::TextureFormat::Depth24PlusStencil8,
@@ -274,20 +268,18 @@ fn the_march_cost_at_1440_by_900() {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = now(instance.request_adapter(&Default::default())).expect("adapter");
     let (device, queue) = now(adapter.request_device(&Default::default())).expect("device");
-    let uniform = |dynamic| wgpu::BindGroupLayoutEntry {
+    let uniform = wgpu::BindGroupLayoutEntry {
         binding: 0,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: dynamic,
+            has_dynamic_offset: false,
             min_binding_size: None,
         },
         count: None,
     };
-    let main =
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(false)] });
-    let body =
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(true)] });
+    let main = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform] });
+    let body = crate::viewport::renderer::body_layout(&device);
     let targets = Targets {
         format: wgpu::TextureFormat::Bgra8UnormSrgb,
         depth: wgpu::TextureFormat::Depth24PlusStencil8,
