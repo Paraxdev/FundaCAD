@@ -302,6 +302,18 @@ fn a_mesh_dropped_beside_one_opened_only_to_look_at_starts_a_document(app: &mut 
 }
 
 #[gpui::test]
+fn a_document_of_a_newer_version_is_refused_by_name_and_the_open_one_stays(app: &mut TestAppContext) {
+    let Some((files, v, cx)) = open(app, None) else { return };
+    let before = names(&v, cx);
+    let version = fundacad_core::schema::DOCUMENT_VERSION + 2;
+    let newer = temp("newer", "gear.funda", json!({"version": version, "features": []}).to_string().as_bytes());
+    assert!(!cx.update(|window, cx| files.update(cx, |f, cx| f.open_now(&newer, window, cx))));
+    let said = "gear.funda was saved by a newer FundaCAD that this version can't read. Update FundaCAD to open it.";
+    assert_eq!(cx.update(|_, cx| overlay::notice(cx)).map(|n| n.0.to_string()).as_deref(), Some(said));
+    assert_eq!(names(&v, cx), before);
+}
+
+#[gpui::test]
 fn a_later_panorama_waits_for_a_slow_one_that_came_with_a_new_document(app: &mut TestAppContext) {
     let Some((files, v, cx)) = open(app, None) else { return };
     let look = temp("slow", "look.stl", &stl());

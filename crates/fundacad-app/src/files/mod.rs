@@ -342,8 +342,11 @@ impl Files {
                 true
             }
             Err(e) => {
-                let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into());
-                overlay::toast(cx, Toast::error(tr!("files.openFailed", name = name, error = e)));
+                let said = match e == crate::engine::too_new(path) {
+                    true => e,
+                    false => tr!("files.openFailed", name = drop::file_name(path), error = e),
+                };
+                overlay::toast(cx, Toast::error(said));
                 false
             }
         }

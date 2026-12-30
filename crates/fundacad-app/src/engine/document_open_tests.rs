@@ -16,13 +16,7 @@ fn a_file_from_a_newer_build_is_refused_before_the_engine_starts() {
     let err = open_text("newer", &format!(r#"{{"version": {newer}, "parameters": {{}}, "features": []}}"#)).err();
     assert_eq!(
         err.as_deref(),
-        Some(
-            format!(
-                "it was saved by a newer FundaCAD (document version {newer}, this build reads up to {}), update FundaCAD to open it",
-                fundacad_core::schema::DOCUMENT_VERSION
-            )
-            .as_str()
-        )
+        Some("newer.funda was saved by a newer FundaCAD that this version can't read. Update FundaCAD to open it.")
     );
 }
 

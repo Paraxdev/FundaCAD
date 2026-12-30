@@ -40,7 +40,7 @@ pub fn takes_any(plan: &Plan) -> bool {
     plan.open.is_some() || !plan.imports.is_empty() || !plan.environments.is_empty() || !plan.materials.is_empty()
 }
 
-fn file_name(p: &Path) -> String {
+pub(crate) fn file_name(p: &Path) -> String {
     p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
