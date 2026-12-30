@@ -5,7 +5,7 @@ use fundacad_sketch::Entity;
 use glam::DVec2;
 use serde_json::{json, Value};
 
-use super::{dim_flow::start_of, dims, fresh_id, r3, Editor};
+use super::{dim_flow::start_of, dims, fresh_id, point_refs::Pick, r3, Editor};
 use crate::i18n::tr;
 
 /// Closer to parallel than sin(0.1 deg) gives a distance, not an angle, as FundaCAD 1's PARALLEL_EPS.
@@ -15,7 +15,7 @@ const EPS: f64 = 1e-6;
 
 pub(super) enum Op {
     Line(String, DVec2, DVec2),
-    Point(String, DVec2),
+    Point(String, i64, DVec2),
     Round(String, DVec2, f64),
 }
 
@@ -38,26 +38,34 @@ pub fn signed_angle(a: (DVec2, DVec2), b: (DVec2, DVec2)) -> f64 {
 }
 
 impl Editor {
-    pub(super) fn dim_op(&self, id: &str) -> Option<Op> {
+    pub(super) fn dim_op(&self, pick: &Pick) -> Option<Op> {
+        let id = match pick {
+            Pick::Shape(id) => id.as_str(),
+            Pick::Point(r) => return Some(Op::Point(r.0.clone(), r.1, self.ref_pos(r)?)),
+        };
         if let Some((a, b)) = dims::span_of(&self.solved.entities, id) {
             return Some(Op::Line(id.to_string(), a, b));
         }
         match self.solved.entities.iter().find(|e| e.id() == id)? {
-            Entity::Point { x, y, .. } => Some(Op::Point(id.to_string(), DVec2::new(*x, *y))),
+            Entity::Point { x, y, .. } => Some(Op::Point(id.to_string(), 0, DVec2::new(*x, *y))),
             e => e.as_round().map(|(c, r)| Op::Round(id.to_string(), DVec2::new(c.x, c.y), r)),
         }
     }
 
-    /// Dimensions the shapes `ids` that were selected as Dimension armed, the undo label when it added one.
-    pub fn seed_dimension(&mut self, ids: &[String]) -> Option<String> {
-        if ids.iter().any(|i| i.contains('~')) {
+    /// Dimensions the `picks` that were selected as Dimension armed, the undo label when it added one.
+    pub fn seed_dimension(&mut self, picks: &[Pick]) -> Option<String> {
+        let side = |p: &Pick| matches!(p, Pick::Shape(id) if id.contains('~'));
+        if picks.iter().any(side) && picks.iter().all(|p| matches!(p, Pick::Shape(_))) {
             return None;
         }
-        match ids {
+        match picks {
             [one] => self.dim_one(one),
             [a, b] => {
+                if let Some(side) = self.side_of(a, b) {
+                    return self.dim_one(&side);
+                }
                 let c = self.pair_dimension(self.dim_op(a)?, self.dim_op(b)?)?;
-                let label = self.push_dimension(c, &[a, b]);
+                let label = self.push_dimension(c, [a, b]);
                 self.ask_new();
                 label
             }
@@ -98,20 +106,21 @@ impl Editor {
                 let dim = json!({"type": "p2lDistance", "id": id, "e": e, "p": p, "line": ll, "value": r3(gap)});
                 (dim, (!held).then(|| json!({"type": "parallel", "l1": pl, "l2": ll})))
             }
-            (Op::Point(e, p), Op::Line(l, a, b)) | (Op::Line(l, a, b), Op::Point(e, p)) => {
+            (Op::Point(e, k, p), Op::Line(l, a, b)) | (Op::Line(l, a, b), Op::Point(e, k, p)) => {
                 let gap = perp(p, a, b);
                 (a.distance(b) >= EPS && gap >= EPS).then_some(())?;
-                (json!({"type": "p2lDistance", "id": id, "e": e, "p": 0, "line": l, "value": r3(gap)}), None)
+                (json!({"type": "p2lDistance", "id": id, "e": e, "p": k, "line": l, "value": r3(gap)}), None)
             }
-            (Op::Point(e1, p), Op::Point(e2, q)) => {
+            (Op::Point(e1, k1, p), Op::Point(e2, k2, q)) => {
                 let d = p.distance(q);
                 (d >= EPS).then_some(())?;
-                (json!({"type": "p2pDistance", "id": id, "e1": e1, "p1": 0, "e2": e2, "p2": 0, "value": r3(d)}), None)
+                (json!({"type": "p2pDistance", "id": id, "e1": e1, "p1": k1, "e2": e2, "p2": k2, "value": r3(d)}), None)
             }
-            (Op::Point(e, p), Op::Round(c, q, r)) | (Op::Round(c, q, r), Op::Point(e, p)) => {
+            (Op::Point(e, k, p), Op::Round(c, q, r)) | (Op::Round(c, q, r), Op::Point(e, k, p)) => {
+                (e != c).then_some(())?;
                 let gap = (p.distance(q) - r).abs();
                 (p.distance(q) >= EPS && gap >= EPS).then_some(())?;
-                (json!({"type": "p2cDistance", "id": id, "e": e, "p": 0, "circle": c, "value": r3(gap)}), None)
+                (json!({"type": "p2cDistance", "id": id, "e": e, "p": k, "circle": c, "value": r3(gap)}), None)
             }
             (Op::Round(c, q, r), Op::Line(l, a, b)) | (Op::Line(l, a, b), Op::Round(c, q, r)) => {
                 let d = perp(q, a, b);
@@ -178,8 +187,10 @@ impl Editor {
     pub(super) fn push_dimension(
         &mut self,
         (mut dim, implied): (Value, Option<Value>),
-        ids: &[&str],
+        picks: [&Pick; 2],
     ) -> Option<String> {
+        let [a, b] = picks.map(|p| self.pick_name(p));
+        self.settle_origin(&mut dim);
         if let Some(i) = self.constraints.iter().position(|k| same_target(&dim, k)) {
             let old = self.constraints.remove(i);
             if let Some(id) = old.get("id").filter(|v| v.is_string()) {
@@ -194,8 +205,7 @@ impl Editor {
         self.constraints.push(dim);
         // The measured value is rounded, held sizes keep a circle from taking up the difference.
         self.resolve_how(true, super::solve::How::Typed(None));
-        let names: Vec<String> = ids.iter().map(|i| dims::line_name(&self.entities, i)).collect();
-        let name = tr!("interference.pair", a = names[0].clone(), b = names[1].clone());
+        let name = tr!("interference.pair", a = a, b = b);
         Some(tr!("sketch.step.dimension", name = name))
     }
 }

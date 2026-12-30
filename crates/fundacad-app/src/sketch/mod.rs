@@ -39,6 +39,7 @@ pub mod place;
 pub mod plane;
 pub mod plane_edges;
 pub mod point_entry;
+pub mod point_refs;
 pub mod poles;
 pub mod project;
 pub mod regions;
@@ -260,7 +261,12 @@ pub struct Drag {
     pub body: Option<body_drag::Body>,
     /// The ellipse held by an end of an axis, and which end.
     pub axis: Option<(String, usize)>,
+    /// The press as a Select click, `(at, tolerance, Shift)`, until the pointer travels.
+    pub tap: Option<(DVec2, f64, bool)>,
 }
+
+/// How far in px a press on a point travels before it drags it.
+const DRAG_PX: f64 = 3.0;
 
 pub struct Editor {
     pub feature: String,
@@ -279,6 +285,10 @@ pub struct Editor {
     pub solved: Solved,
     /// The selected shapes, a rectangle side as `rect~k`.
     pub selected: Vec<String>,
+    /// The selected points of shapes, and the origin.
+    pub sel_points: Vec<point_refs::PointRef>,
+    /// How much further than a pointer's a pick of a point reaches.
+    pub reach: f64,
     pub drag: Option<Drag>,
     pub label_drag: Option<place::LabelDrag>,
     pub polygon_sides: u32,
@@ -295,8 +305,8 @@ pub struct Editor {
     /// The field the view is to open, taken by it.
     pub dim_ask: Option<dim_flow::DimAsk>,
     pub dim_fresh: Option<dim_flow::DimFresh>,
-    /// The point picks of Coincident, Midpoint and Symmetric so far, as (shape, point index).
-    pub points: Vec<(String, i64)>,
+    /// The point picks of the constraint tools and Dimension so far.
+    pub points: Vec<point_refs::PointRef>,
     /// The number a modify tool is waiting for, as typed so far.
     pub entry: Option<String>,
     /// The X and Y box of a draw tool, opened by keys.
@@ -525,6 +535,8 @@ impl Editor {
             cursor: None,
             solved: Solved::default(),
             selected: Vec::new(),
+            sel_points: Vec::new(),
+            reach: 1.0,
             drag: None,
             polygon_sides: 6,
             tangent_arc: false,
@@ -599,6 +611,7 @@ impl Editor {
             let ids: Vec<&str> = self.entities.iter().filter_map(|e| e.get("id").and_then(Value::as_str)).collect();
             self.selected.retain(|s| ids.contains(&selection::base(s)));
             self.resolve(false);
+            self.drop_lost_points();
             self.history_moved();
         }
         true
@@ -751,7 +764,7 @@ impl Editor {
         self.first = None;
         self.dim_fresh = None;
         self.points.clear();
-        self.selected.clear();
+        self.select_only(Vec::new());
         self.hot = None;
         self.edge_hot.clear();
         self.edge_wait = None;
@@ -771,7 +784,7 @@ impl Editor {
                 || self.point_box.is_some()
                 || self.pattern.is_some()
                 || self.mirror.as_ref().is_some_and(|m| !m.objects.is_empty() || m.line.is_some()),
-            selection: !self.selected.is_empty(),
+            selection: !self.selected.is_empty() || !self.sel_points.is_empty(),
             armed: self.tool != Tool::Select,
         }
     }
@@ -798,7 +811,7 @@ impl Editor {
                 self.cancel_modify();
                 self.dims_in = None;
             }
-            escape::Action::ClearSelection => self.selected.clear(),
+            escape::Action::ClearSelection => self.select_only(Vec::new()),
             escape::Action::ArmSelect => drop(self.set_tool(Tool::Select)),
             escape::Action::Close => return false,
         }
@@ -818,10 +831,13 @@ impl Editor {
             } else {
                 let es = &self.solved.entities;
                 let drawn = snap::candidates(es, &self.plane);
-                snap::snap(raw, drawn.iter().chain(&self.face_anchors), &snap::curves(es), px_per_mm, self.snap_grid)
+                let anchors = drawn.iter().chain(&self.face_anchors);
+                let mut s = snap::snap(raw, anchors, &snap::curves(es), px_per_mm, self.snap_grid);
+                self.snap_origin(&mut s);
+                s
             },
         );
-        if let Some(c) = self.pick_candidate(raw, snap::PIXEL_TOL / px_per_mm) {
+        if let Some(c) = self.pick_candidate(raw, self.pick_tol * self.reach) {
             self.cursor = Some(c);
         }
         self.follow_along(raw);
@@ -1095,20 +1111,16 @@ impl Editor {
         }
         match self.tool {
             Tool::Select => {
-                let hit = self.pick_at(raw, snap::PIXEL_TOL / px_per_mm);
-                self.select_click(hit, shift);
+                self.select_at(raw, snap::PIXEL_TOL / px_per_mm, shift);
                 None
             }
-            Tool::Dimension => self.dim_click(raw, snap::PIXEL_TOL / px_per_mm),
+            Tool::Dimension => self.dim_click(raw, snap::PIXEL_TOL / px_per_mm * self.reach),
             Tool::Pattern(_) => self.pattern_click(raw, at.p, snap::PIXEL_TOL / px_per_mm),
             Tool::Project | Tool::Text => None,
             Tool::Constrain(kind) if picks::KINDS.contains(&kind) => {
-                self.pick_click(kind, raw, snap::PIXEL_TOL / px_per_mm)
+                self.pick_click(kind, raw, snap::PIXEL_TOL / px_per_mm * self.reach)
             }
-            Tool::Constrain(kind) => {
-                let id = self.nearest(raw, snap::PIXEL_TOL / px_per_mm)?;
-                self.rule_pick(kind, id)
-            }
+            Tool::Constrain(kind) => self.rule_click(kind, raw, snap::PIXEL_TOL / px_per_mm * self.reach),
             Tool::Trim
             | Tool::Offset
             | Tool::Extend
@@ -1543,7 +1555,7 @@ impl Editor {
             return self.pattern_delete();
         }
         let ids = self.selected_bases();
-        self.selected.clear();
+        self.select_only(Vec::new());
         let label = match ids.as_slice() {
             [] => return None,
             [one] => tr!("step.label.delete", n = 1, step = dims::shape_name(&self.entities, one)),
@@ -1587,8 +1599,22 @@ impl Editor {
         anchors.extend_from_slice(&self.face_anchors);
         let (entities, constraints) = (self.entities.clone(), self.constraints.clone());
         let axis = self.axis_end_at(from);
-        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors, body: None, axis });
+        let (moved, told, body, tap) = (false, false, None, None);
+        self.drag = Some(Drag { entities, constraints, from, moved, told, anchors, body, axis, tap });
         true
+    }
+
+    /// The press at `p` that grabbed a point also selects, once it lifts without having moved. A selected spline stays
+    /// selected, its handles go with it.
+    pub fn drag_taps(&mut self, p: DVec2, tol: f64, shift: bool) {
+        let handle = self.pole.is_some()
+            || self.point_pick(p, tol).is_some_and(|(id, _)| {
+                self.is_selected(&id)
+                    && matches!(self.solved_entity_of(&id), Some(Entity::Spline { .. } | Entity::Bspline { .. }))
+            });
+        if let Some(d) = self.drag.as_mut().filter(|_| !handle) {
+            d.tap = Some((p, tol, shift));
+        }
     }
 
     /// The unselected spline whose inner fit point the drag just grabbed. Its handles show only once it is selected.
@@ -1604,7 +1630,11 @@ impl Editor {
 
     /// A Select drag to `raw`, pulled onto an anchor it is near unless `free` (Ctrl held).
     pub fn drag_snapped(&mut self, raw: DVec2, px_per_mm: f64, free: bool) {
-        let Some(d) = &self.drag else { return };
+        let Some(d) = &mut self.drag else { return };
+        if d.tap.is_some_and(|(p, ..)| p.distance(raw) * px_per_mm < DRAG_PX) {
+            return;
+        }
+        d.tap = None;
         if d.body.is_some() {
             return self.body_to(raw, px_per_mm);
         }
@@ -1640,7 +1670,13 @@ impl Editor {
 
     /// Ends a drag, the undo label when it moved anything.
     pub fn drag_end(&mut self) -> Option<String> {
-        let d = self.drag.take().filter(|d| d.moved)?;
+        let d = self.drag.take()?;
+        if !d.moved {
+            if let Some((p, tol, shift)) = d.tap {
+                self.select_at(p, tol, shift);
+            }
+            return None;
+        }
         self.resolve(false);
         let label = if d.body.is_some() { "tool.move" } else { "sketch.step.drag" };
         (d.entities != self.entities || d.constraints != self.constraints).then(|| t(label))

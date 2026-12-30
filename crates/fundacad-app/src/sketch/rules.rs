@@ -2,6 +2,7 @@
 //! Perpendicular and Collinear, and its shortcut rule: a key applies to a fitting selection, else arms the tool.
 
 use fundacad_sketch::Entity;
+use glam::DVec2;
 use serde_json::json;
 
 use super::{dims, relations, Editor, Tool};
@@ -29,6 +30,24 @@ impl Editor {
     /// A line, a projected line or a rectangle side, what FundaCAD 1's lineOperand takes.
     fn line_operand(&self, id: &str) -> bool {
         dims::span_of(&self.solved.entities, id).is_some()
+    }
+
+    /// A click at `p` with the `kind` tool armed. Horizontal and Vertical also line up two points.
+    pub fn rule_click(&mut self, kind: &'static str, p: DVec2, tol: f64) -> Option<String> {
+        if let Some(b) = self.point_pick(p, tol) {
+            let Some(a) = self.points.pop() else {
+                self.points.push(b);
+                self.notice = Some(t("sketch.constraint.pickSecond"));
+                return None;
+            };
+            let ty = format!("{kind}Points");
+            return Some(self.add_pick(json!({"type": ty, "e1": a.0, "p1": a.1, "e2": b.0, "p2": b.1})));
+        }
+        let id = self.nearest(p, tol)?;
+        if ONE_LINE.contains(&kind) {
+            self.points.clear();
+        }
+        self.rule_pick(kind, id)
     }
 
     /// A click on `id` with the `kind` tool armed, the undo label when it added a constraint.
@@ -61,13 +80,16 @@ impl Editor {
     /// FundaCAD 1's applySelectedConstraint, else the tool armed with a selected line as its first pick.
     pub fn rule_key(&mut self, kind: &'static str) -> Option<String> {
         if let Some(done) = self.apply_pair_key(kind) {
-            return Some(done);
+            return done;
         }
-        let sel = self.single();
+        let (sel, pts) = (self.single(), self.selected_points());
         if self.tool == Tool::Select && ONE_LINE.contains(&kind) && sel.as_deref().is_some_and(|s| self.plain_line(s)) {
             return self.constrain(kind);
         }
         let kept = self.set_tool(Tool::Constrain(kind));
+        if let Some(pts) = pts.filter(|p| ONE_LINE.contains(&kind) && p.len() == 1) {
+            self.points = pts;
+        }
         if TWO_LINES.contains(&kind) {
             self.first = sel.filter(|s| self.line_operand(s));
         }

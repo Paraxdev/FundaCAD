@@ -41,6 +41,10 @@ const ACCENT: u32 = 0x4bf9bc;
 pub const LOOSE_OPEN: u32 = 0xe5484d;
 const LOOSE_UNTIED: u32 = 0xf5a524;
 const LOOSE_DOT: f32 = 11.;
+const ORIGIN_DOT: f32 = 5.;
+const PICKED_DOT: f32 = 8.;
+/// How near in px a point has to be for the label over it to give way.
+const LABEL_YIELDS: f64 = 5.;
 /// FundaCAD 1's linked projected geometry, overlay.ts PROJECTED_COLOR and PROJECTED_STALE_COLOR.
 const PROJECTED: u32 = 0xb07fe8;
 const PROJECTED_STALE: u32 = 0xd9a24d;
@@ -509,6 +513,7 @@ impl Viewport {
             return true;
         }
         self.sketch_ui.left_down = true;
+        self.sketch_reach(position, cx);
         if let Some(f) = &self.sketch_ui.focus {
             window.focus(f, cx);
         }
@@ -559,7 +564,7 @@ impl Viewport {
             }
             return true;
         }
-        if let Some(key) = self.dim_at(position) {
+        if let Some(key) = self.dim_press(position) {
             let mm_per_px = 1. / ppm;
             // The open field's own label leaves the dimension fresh, its number still belongs to the same step.
             let own = self.sketch_ui.typing.as_ref().is_some_and(|(k, _)| *k == key);
@@ -603,6 +608,8 @@ impl Viewport {
             if e.drag_start(p, tol) || e.on_polygon(p, tol) {
                 if let Some(id) = e.grabbed_spline() {
                     e.select_click(Some(id), m.shift);
+                } else {
+                    e.drag_taps(p, tol, m.shift);
                 }
                 cx.notify();
                 return true;
@@ -612,7 +619,7 @@ impl Viewport {
         if self.finger_draws(position, p, cx) {
             return true;
         }
-        if self.sketch.as_ref().is_some_and(|e| e.pick_at(p, tol).is_none()) && self.finger_turns(position) {
+        if self.sketch.as_ref().is_some_and(|e| !e.takes(p, tol)) && self.finger_turns(position) {
             return true;
         }
         self.sketch_box_arm(position, p, &m);
@@ -727,20 +734,21 @@ impl Viewport {
     /// A press beside a field with a typed number sets it as Enter does, true when it took the press.
     fn typed_press(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(key) = self.typed_key() else { return false };
-        let label = self.dim_at(position);
+        let label = self.dim_press(position);
         if label.as_deref() == Some(key) {
             return false;
         }
         // Looked up first, the number can move the shape away from the pointer.
         let tol = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
         let shape = self.sketch_point(position).and_then(|p| {
-            self.sketch.as_ref().filter(|e| e.tool == Tool::Dimension && label.is_none())?.dim_hit(p, tol)
+            let e = self.sketch.as_ref().filter(|e| e.tool == Tool::Dimension && label.is_none())?;
+            e.dim_hit(p, tol * e.reach)
         });
         if self.set_typed(cx) {
             if let Some(label) = label {
                 self.tap_dim(label, window, cx);
-            } else if let Some(id) = shape {
-                self.sketch_do(cx, |e| e.dim_one(&id));
+            } else if let Some(pick) = shape {
+                self.sketch_do(cx, |e| e.dim_one(&pick));
             }
         }
         cx.notify();
@@ -920,6 +928,7 @@ impl Viewport {
         self.sync_plane_edges();
         let Some(p) = self.sketch_point(event.position) else { return self.sketch.is_some() };
         let ppm = self.px_per_mm();
+        self.sketch_reach(event.position, cx);
         let Some(e) = self.sketch.as_mut() else { return false };
         if e.drag.is_some() {
             if event.pressed_button == Some(MouseButton::Left) {
@@ -931,6 +940,13 @@ impl Viewport {
         } else {
             e.free = unsnapped(&event.modifiers);
             e.hover(p, ppm);
+            // A mark on a point whose press goes to the badge or label over it would promise too much.
+            if e.marks_point() && (self.glyph_at(event.position).is_some() || self.dim_press(event.position).is_some())
+            {
+                if let Some(e) = self.sketch.as_mut() {
+                    e.cursor = Some(sketch::snap::Snap::free(p));
+                }
+            }
         }
         cx.notify();
         true
@@ -1148,6 +1164,25 @@ impl Viewport {
     fn dim_at(&self, position: Point<Pixels>) -> Option<String> {
         let at = window_px(position);
         self.placed_dims().into_iter().rev().find(|p| p.pill.contains(at)).map(|p| p.dim.key)
+    }
+
+    /// The label a press at `position` takes. A tool that waits for a point gets one right under the pointer first, a
+    /// label over it would else hide the only way to pick it.
+    fn dim_press(&self, position: Point<Pixels>) -> Option<String> {
+        let key = self.dim_at(position)?;
+        let own = self.sketch_ui.typing.as_ref().is_some_and(|(k, _)| *k == key);
+        let point = || {
+            let e = self.sketch.as_ref().filter(|e| e.tool != Tool::Select)?;
+            e.point_pick(self.sketch_point(position)?, LABEL_YIELDS / self.px_per_mm())
+        };
+        (own || point().is_none()).then_some(key)
+    }
+
+    fn sketch_reach(&mut self, position: Point<Pixels>, cx: &App) {
+        let finger = self.touched == Some(position) || gpui_kit::base::GlobalState::is_touch_press(cx);
+        if let Some(e) = &mut self.sketch {
+            e.reach = if finger { sketch::point_refs::FINGER } else { 1.0 };
+        }
     }
 
     /// Where labels stay, in the window: the view clear of the floating cards beside it and the readouts below, the
@@ -1676,7 +1711,7 @@ impl Viewport {
 
     pub fn select_sketch_shapes(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
         self.sketch_do(cx, |e| {
-            e.selected = ids;
+            e.select_only(ids);
             None
         });
     }
@@ -1686,7 +1721,7 @@ impl Viewport {
         self.sketch_do(cx, |e| {
             match add {
                 true => e.toggle_shape(id),
-                false => e.selected = vec![id.to_string()],
+                false => e.select_only(vec![id.to_string()]),
             }
             None
         });
@@ -1931,7 +1966,9 @@ impl Viewport {
         }
         let snapped = self.sketch.as_ref().and_then(|e| {
             let c = e.cursor.as_ref()?;
-            let text = crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), c)
+            // Resting on a corner in Select, the mark says enough.
+            let plain = e.tool == Tool::Select && e.drag.is_none() && c.label.is_none();
+            let text = (!plain && crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), c))
                 .then(|| crate::sketch::snap::tag(c))??;
             Some((text, self.to_screen(e.plane.to_3d(c.p).as_vec3())?))
         });
@@ -2065,6 +2102,15 @@ impl Viewport {
                     window.paint_quad(gpui::fill(Bounds::centered_at(c, arm), rgb_a(accent, 0.6)));
                 }
             }
+        }
+        let dot = |at: DVec2, d: f32, color: Hsla, window: &mut Window| {
+            if let Some(c) = self.to_screen(plane.to_3d(at).as_vec3()) {
+                let b = Bounds::centered_at(c, size(px(d), px(d)));
+                window.paint_quad(gpui::fill(b, color).corner_radii(px(d / 2.)));
+            }
+        };
+        if let Some(o) = crate::sketch::snap::origin(&plane) {
+            dot(o.p, ORIGIN_DOT, rgb_a(AID, 0.9), window);
         }
         for x in e.edge_hot.iter().filter_map(|&k| e.plane_edges.get(k)) {
             line(&x.poly, &plane, 3.0, rgb(PROJECT_HOVER).into(), false, window);
@@ -2223,17 +2269,20 @@ impl Viewport {
         for pts in e.text_previews() {
             line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
         }
+        for at in e.picked_points() {
+            dot(at, PICKED_DOT, rgb(ACCENT).into(), window);
+        }
         if let Some(s) = &e.cursor {
             for g in &s.guides {
                 line(&[*g, s.p], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
             }
             if crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), s) {
                 if let Some(c) = self.to_screen(plane.to_3d(s.p).as_vec3()) {
-                    window.paint_quad(outline(
-                        Bounds::centered_at(c, size(px(10.), px(10.))),
-                        rgb(SNAP),
-                        BorderStyle::default(),
-                    ));
+                    let mark = Bounds::centered_at(c, size(px(10.), px(10.)));
+                    if e.marks_point() {
+                        window.paint_quad(gpui::fill(mark, rgb_a(SNAP, 0.45)));
+                    }
+                    window.paint_quad(outline(mark, rgb(SNAP), BorderStyle::default()));
                 }
             }
         }
@@ -2379,6 +2428,10 @@ mod polish_tests;
 #[cfg(test)]
 #[path = "sketch_finger_tests.rs"]
 pub(super) mod finger_tests;
+
+#[cfg(test)]
+#[path = "sketch_point_pick_tests.rs"]
+mod point_pick_tests;
 
 #[cfg(test)]
 #[path = "sketch_pattern_tests.rs"]

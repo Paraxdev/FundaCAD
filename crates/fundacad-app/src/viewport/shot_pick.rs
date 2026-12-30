@@ -191,7 +191,7 @@ impl Viewport {
         let lit_model = light && self.projecting();
         if let Some(e) = self.sketch.as_mut().filter(|_| !lit_model) {
             // `s<shape id>` picks a sketch shape while sketching, `p<shape id>:<pole>` one of its control points.
-            e.selected = spec.split(',').filter_map(|t| t.trim().strip_prefix('s')).map(String::from).collect();
+            e.select_only(spec.split(',').filter_map(|t| t.trim().strip_prefix('s')).map(String::from).collect());
             e.pole = spec.split(',').find_map(|t| {
                 let (id, k) = t.trim().strip_prefix('p')?.split_once(':')?;
                 Some((id.to_string(), k.parse().ok()?))

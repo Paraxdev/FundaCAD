@@ -399,7 +399,7 @@ impl Editor {
                 }
                 let id = self.add_entity("bspline", e);
                 let label = self.finish(&id);
-                self.selected = vec![id];
+                self.select_only(vec![id]);
                 label
             }
             _ => None,

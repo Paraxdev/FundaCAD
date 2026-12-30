@@ -6,6 +6,7 @@ use glam::DVec2;
 use serde_json::{json, Value};
 
 use super::modify::{self, Cutter};
+use super::point_refs::Pick;
 use super::selection::base;
 use super::{fresh_id, snap, Editor, Tool};
 use crate::i18n::{t, tr};
@@ -93,10 +94,15 @@ impl Editor {
     /// pending pattern.
     pub fn arm(&mut self, tool: Tool) -> Option<String> {
         let pre = self.selected.clone();
+        let points = self.sel_points.clone();
         let sel = self.selected_bases();
         let kept = self.set_tool(tool);
         match tool {
-            Tool::Dimension => return self.seed_dimension(&pre).or(kept),
+            Tool::Dimension => {
+                let picks: Vec<Pick> =
+                    pre.into_iter().map(Pick::Shape).chain(points.into_iter().map(Pick::Point)).collect();
+                return self.seed_dimension(&picks).or(kept);
+            }
             Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => self.selected = sel,
             Tool::Pattern(_) => {
                 let keep: Vec<String> = sel.into_iter().filter(|s| !self.guard(s)).collect();

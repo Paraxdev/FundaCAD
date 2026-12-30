@@ -18,6 +18,7 @@ pub(super) struct SketchBox {
     from: Vec2,
     to: Option<Vec2>,
     base: Vec<String>,
+    additive: bool,
 }
 
 fn v(p: Point<Pixels>) -> Vec2 {
@@ -46,7 +47,7 @@ impl Viewport {
         }
         let additive = mods.shift || mods.control || mods.platform;
         let base = if additive { e.selected.clone() } else { Vec::new() };
-        self.sketch_ui.boxing = Some(SketchBox { from: v(at), to: None, base });
+        self.sketch_ui.boxing = Some(SketchBox { from: v(at), to: None, base, additive });
     }
 
     /// The pointer moved with the button down, true while a box owns it.
@@ -56,6 +57,7 @@ impl Viewport {
         if b.to.is_none() && to.distance(b.from) < MIN_PX {
             return true;
         }
+        let (additive, begins) = (b.additive, b.to.is_none());
         b.to = Some(to);
         let (r, mode) = drag_box(b.from, to);
         let base = b.base.clone();
@@ -72,6 +74,9 @@ impl Viewport {
             .collect();
         let next = boxed(&shapes, &r, mode, &base);
         if let Some(e) = self.sketch.as_mut() {
+            if begins && !additive {
+                e.sel_points.clear();
+            }
             if e.selected != next {
                 e.selected = next;
                 cx.notify();

@@ -60,7 +60,7 @@ impl Editor {
 
     /// The pair constraints for the selection when it holds two or more shapes, `at` the point right clicked.
     pub fn pair_options(&self, at: Option<DVec2>, tol: f64) -> Vec<Pair> {
-        if self.selected.len() < 2 {
+        if self.selected.len() + self.sel_points.len() < 2 {
             return Vec::new();
         }
         let clicked = at.and_then(|p| self.point_at(p, tol, false));
@@ -71,11 +71,19 @@ impl Editor {
                 _ => return Vec::new(),
             }
         }
+        for (id, k) in &self.sel_points {
+            if ops.iter().any(|x| base(&x.id) == id) {
+                return Vec::new();
+            }
+            let point = Some(*k);
+            ops.push(Op { id: id.clone(), kind: None, line: false, round_centre: None, point, explicit: true });
+        }
         options(&ops)
     }
 
-    /// FundaCAD 1's applySelectedConstraint for a multi-selection, the undo label when `tool` fit it.
-    pub fn apply_pair_key(&mut self, tool: &str) -> Option<String> {
+    /// FundaCAD 1's applySelectedConstraint for a multi-selection, None when `tool` does not fit it, else the undo
+    /// label when it added something.
+    pub fn apply_pair_key(&mut self, tool: &str) -> Option<Option<String>> {
         if self.tool != Tool::Select {
             return None;
         }
@@ -83,10 +91,18 @@ impl Editor {
         Some(self.apply_pair(&opt))
     }
 
-    pub fn apply_pair(&mut self, opt: &Pair) -> String {
-        self.constraints.extend(opt.cs.iter().cloned());
+    pub fn apply_pair(&mut self, opt: &Pair) -> Option<String> {
+        let mut cs = opt.cs.clone();
+        cs.retain(|c| !self.already_fixed(c));
+        if cs.is_empty() {
+            return None;
+        }
+        for mut c in cs {
+            self.settle_origin(&mut c);
+            self.constraints.push(c);
+        }
         self.resolve(true);
-        tr!("step.label.add", step = t(&format!("sketch.constraint.{}", opt.label)))
+        Some(tr!("step.label.add", step = t(&format!("sketch.constraint.{}", opt.label))))
     }
 }
 

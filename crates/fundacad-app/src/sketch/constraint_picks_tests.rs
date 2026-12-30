@@ -116,8 +116,8 @@ fn coincident_joins_two_points_or_a_point_and_a_curve() {
 fn coincident_refuses_two_points_of_one_shape() {
     let mut e = editor();
     e.pick_key("coincident");
-    e.pick_click("coincident", p(0.0, 0.0), 1.0);
-    assert_eq!(e.pick_click("coincident", p(20.0, 0.0), 1.0), None);
+    e.pick_click("coincident", p(0.0, 10.0), 1.0);
+    assert_eq!(e.pick_click("coincident", p(20.0, 10.0), 1.0), None);
     assert!(e.constraints.is_empty());
 }
 
