@@ -29,11 +29,13 @@ fn only_a_document_of_today_saves_in_place() {
     assert!(!saves_in_place(Some(Path::new("a/b.neocad"))));
     assert!(!saves_in_place(Some(Path::new("a/b.stl"))));
     assert!(!saves_in_place(None));
-    assert_eq!(with_doc_ext(PathBuf::from("a/b.funda")), PathBuf::from("a/b.funda"));
-    assert_eq!(with_doc_ext(PathBuf::from("a/b.fundacad")), PathBuf::from("a/b.fundacad"));
-    assert_eq!(with_doc_ext(PathBuf::from("a/b.fundab")), PathBuf::from("a/b.fundab"));
-    assert_eq!(with_doc_ext(PathBuf::from("a/b")), PathBuf::from("a/b.funda"));
-    assert_eq!(with_doc_ext(PathBuf::from("a/b.v2")), PathBuf::from("a/b.v2.funda"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.funda"), "funda"), PathBuf::from("a/b.funda"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.fundacad"), "funda"), PathBuf::from("a/b.fundacad"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.fundab"), "funda"), PathBuf::from("a/b.fundab"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b"), "funda"), PathBuf::from("a/b.funda"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.v2"), "funda"), PathBuf::from("a/b.v2.funda"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b"), "fundab"), PathBuf::from("a/b.fundab"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.funda"), "fundab"), PathBuf::from("a/b.funda"));
 }
 
 #[test]

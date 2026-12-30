@@ -149,13 +149,13 @@ pub fn save_dir(path: Option<&Path>, folder: Option<&Path>) -> Option<PathBuf> {
     path.and_then(Path::parent).filter(|d| !d.as_os_str().is_empty()).or(folder).map(Path::to_path_buf)
 }
 
-/// `path` with the .funda extension, kept when it has one a save writes already.
-pub fn with_doc_ext(path: PathBuf) -> PathBuf {
+/// `path` with the extension `ext`, kept when it has one a save writes already.
+pub fn with_doc_ext(path: PathBuf, ext: &str) -> PathBuf {
     if saves_in_place(Some(&path)) {
         path
     } else {
         let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-        name.push(format!(".{DOC_EXT}"));
+        name.push(format!(".{ext}"));
         path.with_file_name(name)
     }
 }
@@ -780,7 +780,8 @@ async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowCon
     if let Some(dir) = dir {
         dialog = dialog.set_directory(dir);
     }
-    Some(with_doc_ext(dialog.save_file().await?.path().to_path_buf()))
+    // A Linux dialog hands a typed name back as it is.
+    Some(with_doc_ext(dialog.save_file().await?.path().to_path_buf(), formats[0].1))
 }
 
 /// What to do about a save at `path` that would leave sections out.
