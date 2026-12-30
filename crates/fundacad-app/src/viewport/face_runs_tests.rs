@@ -5,6 +5,7 @@ use gpui::{point, px, size, AppContext as _, Bounds, Pixels, Point, TestAppConte
 use serde_json::json;
 
 use super::*;
+use crate::inspect::measure::Probe;
 use crate::selection::{Filter, Mods, PickKind};
 use crate::viewport::push_faces::{tap_face, Tap};
 use crate::viewport::Camera;
@@ -112,6 +113,21 @@ fn both_patches_of_a_rod_light_and_are_picked_as_one() {
             assert_eq!(faces(&v.whole_faces(&v.selection().picks)), [1, 2, 0]);
             v.click(spot(v, 0), ctrl, cx);
             assert_eq!(faces(&v.selection().picks), [2], "a click on the other patch takes the face off");
+        })
+    });
+}
+
+#[test]
+fn measure_reads_every_patch_of_the_face_that_lights() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            above(v);
+            v.inspect_click(Some(on(1)), None, cx);
+            let [Probe::Face { area, .. }] = &v.inspect.probes[..] else { panic!("{:?}", v.inspect.probes) };
+            assert!((area - std::f32::consts::PI * 5.0 * 12.0).abs() < 1.0, "{area}");
         })
     });
 }
