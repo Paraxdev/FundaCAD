@@ -4,13 +4,16 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::sketch_lists::bounded;
 use super::Shell;
 use crate::i18n::tr;
 use crate::motion::{self, hover_bg, mix};
 use crate::sketch::hold::Hold;
 use crate::sketch::palette::{Toggle, TOGGLES};
 use crate::sketch::relations::{Row, State};
-use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_MARK, R_SM, S_1, S_2, S_3, S_4, W_SEMIBOLD};
+use crate::theme::{
+    ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_MARK, R_SM, S_1, S_2, S_3, S_4, W_SEMIBOLD,
+};
 use crate::ui::compact;
 use crate::ui::controls::CHECK_R;
 use crate::ui::tokens::ROW_ICON;
@@ -19,7 +22,13 @@ use crate::viewport::{Viewport, CURVE, LOOSE_OPEN};
 
 impl Shell {
     /// The Sketch Palette, which takes History's place while sketching. None while not sketching.
-    pub(super) fn sketch_palette(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn sketch_palette(
+        &mut self,
+        t: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let lists = self.sketch_lists(t, window, cx);
         let v = self.viewport.read(cx);
         let (_, _, construction) = v.sketch_rail()?;
         let palette = v.sketch_palette();
@@ -106,6 +115,7 @@ impl Shell {
         body.extend((ends > 0).then(|| open_row(t, ends, shown, &viewport)));
         body.extend([section("sketchPalette.options", hold.is_some()).into_any_element(), look.into_any_element()]);
         body.extend(toggles.map(IntoElement::into_any_element));
+        body.extend(lists);
         if palette.constraints {
             body.push(section("sketchPalette.relations", true).into_any_element());
             if hold.is_none_or(|h| h.leaves_unsaid(&summary)) {
@@ -126,14 +136,12 @@ impl Shell {
                     .child(crate::i18n::t("sketchPalette.rel.empty"))
                     .into_any_element()
             } else {
-                div()
-                    .id("palette-relations")
-                    .mx(px(-S_3))
-                    .when(!compact::on(), |d| d.max_h(px(216.)).overflow_y_scroll())
-                    .flex()
-                    .flex_col()
-                    .children(rows.into_iter().enumerate().map(|(i, r)| relation(t, i, r, &viewport)))
-                    .into_any_element()
+                let v = viewport.clone();
+                let list = uniform_list("palette-relations", rows.len(), move |range, _, cx| {
+                    let t = cx.theme().clone();
+                    range.map(|i| relation(&t, i, rows[i].clone(), &v)).collect()
+                });
+                bounded(list, &self.lists.relations).into_any_element()
             });
         }
         let card = if compact::on() {
@@ -147,12 +155,19 @@ impl Shell {
                     .child(div().children(body)),
             )
         } else {
-            card.max_h_full().p(px(S_4)).children(body)
+            card.min_h_0()
+                .flex()
+                .flex_col()
+                .child(div().id("sketch-options").min_h_0().overflow_y_scroll().p(px(S_4)).child(div().children(body)))
         };
         let card = motion::glass_in("sketch-palette-in", card);
         let measure = super::value_popup::room::measure_box("palette", super::value_popup::room::Side::Right);
         let card = super::regions::around(super::regions::Region::Palette, card.into_any_element(), window, cx);
-        Some(card.relative().map(|d| if compact::on() { d.size_full() } else { d.child(measure) }).into_any_element())
+        Some(
+            card.relative()
+                .map(|d| if compact::on() { d.size_full() } else { d.max_h_full().flex().flex_col().child(measure) })
+                .into_any_element(),
+        )
     }
 }
 

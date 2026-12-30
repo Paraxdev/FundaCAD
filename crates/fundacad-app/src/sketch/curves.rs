@@ -21,6 +21,7 @@ pub fn pick_path(e: &Entity) -> Option<Vec<DVec2>> {
             Some(super::draw::spline_polyline(&points.iter().map(|p| d2(p.x, p.y)).collect::<Vec<_>>()))
         }
         Entity::Bspline { .. } => Bspline::of(e).map(|b| bspline(&b)),
+        Entity::Ellipse { .. } => super::loose::polyline(e),
         Entity::Projected { curve, .. } => match curve {
             Curve::Circle { x, y, r } => {
                 let c = d2(*x, *y);

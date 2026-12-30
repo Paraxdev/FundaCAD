@@ -217,6 +217,8 @@ fn a_click_draws_no_polygon_with_another_count_than_the_one_typed() {
     for bad in ["2", "100"] {
         let mut e = drawing(Tool::Polygon, DVec2::new(12.5, -3.75), to);
         dims(&mut e, &format!("\t{bad}"));
+        let said = e.dims_in.as_ref().unwrap().problem.is_some();
+        assert_eq!((e.polygon_sides, said), (6, bad == "100"), "{bad}");
         assert_eq!(e.click(to, 10.), None);
         assert_eq!((e.entities.len(), e.notice.clone()), (0, Some(crate::sketch::dim_fields::sides_range())), "{bad}");
         for _ in bad.chars() {

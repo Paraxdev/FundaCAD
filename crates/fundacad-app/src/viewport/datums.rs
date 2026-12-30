@@ -7,6 +7,7 @@ pub mod geom;
 use std::sync::Arc;
 
 use fundacad_client::Mesh as EngineMesh;
+use glam::DVec2;
 use gpui::*;
 use serde_json::Map;
 
@@ -44,6 +45,12 @@ impl Viewport {
         marks
     }
 
+    pub(super) fn plane_of(&self, id: &str) -> Option<crate::sketch::Plane> {
+        let empty = Map::new();
+        let result = self.datums.mesh.as_ref().map_or(&empty, |m| &m.result);
+        crate::sketch::Plane::named(id).or_else(|| geom::plane_named(self.doc()?, result, id))
+    }
+
     /// Half the side of a plane's square, from the size of the model.
     pub(super) fn datum_half(&self) -> f64 {
         self.scene.bounds().map_or(30.0, |(_, r)| (r as f64 * 0.6).max(10.0))
@@ -54,7 +61,10 @@ impl Viewport {
     pub(super) fn datum_plane_under(&self, position: Point<Pixels>) -> Option<(String, crate::sketch::Plane)> {
         let (o, d) = self.ray_at(position);
         let marks = self.datum_marks();
-        let (id, _) = geom::plane_under(&marks, self.datum_half(), o, d)?;
+        let half = self.datum_half();
+        let cursor = DVec2::new(position.x.as_f32() as f64, position.y.as_f32() as f64);
+        let thin = geom::edge_on_under(&marks, half, cursor, |p| self.on_screen(p));
+        let (id, _) = thin.or_else(|| geom::plane_under(&marks, half, o, d))?;
         marks.iter().find_map(|m| match m {
             Mark::Plane { id: q, plane } if q == id => Some((id.to_string(), *plane)),
             _ => None,
@@ -65,7 +75,7 @@ impl Viewport {
         let (o, d) = self.ray_at(position);
         let marks = self.datum_marks();
         let (id, t) = geom::plane_under(&marks, self.datum_half(), o, d)?;
-        let model = super::pick::pick(&self.scene, o, d).map(|h| h.point.distance(o) as f64);
+        let model = self.pick_ray(o, d).map(|h| h.point.distance(o) as f64);
         model.is_none_or(|m| t < m).then(|| Pick::Plane { id: id.to_string() })
     }
 

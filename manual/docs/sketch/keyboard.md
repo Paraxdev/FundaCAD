@@ -1,6 +1,6 @@
 # Draw with keys
 
-Line, Rectangle and Circle can be drawn from start to finish with the keyboard, with no click. It is one way to draw among others, and the mouse works as it always did.
+Line, Rectangle, Circle and Ellipse can be drawn from start to finish with the keyboard, with no click. It is one way to draw among others, and the mouse works as it always did.
 
 Each point is spoken as you place it, such as "Point at 20, 10, snapped to the midpoint of Line 2", and a finished shape is spoken with its size.
 
@@ -8,7 +8,7 @@ Each point is spoken as you place it, such as "Point at 20, 10, snapped to the m
 
 1. Press F6 until focus is on the Items panel, then Tab to the Items tree.
 2. Arrow to XY plane, or another plane, and press Enter. The sketch opens.
-3. Press L, R or C for Line, Rectangle or Circle.
+3. Press L, R or C for Line, Rectangle or Circle. Ellipse is in the command palette (Ctrl+K).
 
 With Single key shortcuts turned off in Preferences, the letters and digits do nothing on their own. Pick the tool in the command palette (Ctrl+K), and use Enter or Shift+Enter to open the X and Y boxes.
 
@@ -50,7 +50,7 @@ A number can also be relative to the last point you placed.
 
 The comma splits a pair only while Y is empty. With Y typed, a lone comma is a decimal comma, as in every other box. In a language with a decimal comma, such as Deutsch, Français and Español, the comma is always a decimal comma, so `20,1` is the number 20.1 and a pair takes a semicolon. Write `1,5;2,5` with a semicolon for a pair with decimal commas, it works in every language.
 
-After the first point, the box of [exact sizes](exact-sizes.md) takes over: W and H, Diameter, or L and Angle. Type a number, Tab, a number and Enter, or press an arrow and Enter to place the end where the cursor is.
+After the first point, the box of [exact sizes](exact-sizes.md) takes over: W and H, Diameter, L and Angle, or the two radii and the angle of an ellipse. Type a number, Tab, a number and Enter, or press an arrow and Enter to place the end where the cursor is.
 
 Typing `@` as the first character of a size box turns it back into X and Y for that point. A line chain is then `@40,0` Enter, `@0,20` Enter, and so on. It closes when an end meets the start.
 

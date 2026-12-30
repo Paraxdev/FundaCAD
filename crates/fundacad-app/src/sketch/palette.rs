@@ -37,6 +37,9 @@ pub struct Palette {
     pub profile: bool,
     pub dimensions: bool,
     pub constraints: bool,
+    /// Whether the Shapes list is open.
+    pub shapes_open: bool,
+    pub dims_open: bool,
     /// The Polygon tool's last count.
     pub polygon_sides: u32,
 }
@@ -52,6 +55,8 @@ impl Default for Palette {
             profile: true,
             dimensions: true,
             constraints: true,
+            shapes_open: false,
+            dims_open: true,
             polygon_sides: 6,
         }
     }

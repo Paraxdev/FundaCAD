@@ -15,7 +15,7 @@ fn actions(rail: &[Entry], id: &str) -> Vec<String> {
 fn the_rail_keeps_every_tool_once_in_one_flat_column() {
     let actions: Vec<&str> = tools().map(|t| t.action).collect();
     assert_eq!(actions.len(), actions.iter().collect::<HashSet<_>>().len());
-    assert_eq!(actions.len(), 43);
+    assert_eq!(actions.len(), 44);
     let rail = rail();
     assert_eq!(rows(&rail), 17);
     assert_eq!(gaps(&rail), 3);
@@ -55,7 +55,7 @@ fn the_rail_reads_draw_then_modify_then_transform_then_constrain() {
 fn rectangle_and_circle_name_their_variants_short() {
     let rail = rail();
     assert_eq!(actions(&rail, "sketch:rectangle"), ["rectangle", "centerRectangle", "rectangle3"]);
-    assert_eq!(actions(&rail, "sketch:circle"), ["circle", "circle2", "circle3"]);
+    assert_eq!(actions(&rail, "sketch:circle"), ["circle", "circle2", "circle3", "ellipse"]);
     let short = |id: &str| -> Vec<String> {
         find(&rail, id)
             .unwrap()
@@ -65,7 +65,7 @@ fn rectangle_and_circle_name_their_variants_short() {
             .collect()
     };
     assert_eq!(short("sketch:rectangle"), ["Corner", "Center", "3 Point"]);
-    assert_eq!(short("sketch:circle"), ["Center", "2 Point", "3 Point"]);
+    assert_eq!(short("sketch:circle"), ["Center", "2 Point", "3 Point", "Ellipse"]);
     assert_eq!(
         short("sketch:spline"),
         ["Spline", "Control Point Spline"],

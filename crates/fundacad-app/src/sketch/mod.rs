@@ -26,9 +26,11 @@ pub mod infer_along;
 pub mod infer_line;
 pub mod key_cursor;
 pub mod links;
+pub mod lists;
 pub mod loose;
 pub mod menu;
 pub mod modify;
+pub mod oval;
 pub mod pairs;
 pub mod palette;
 pub mod pattern;
@@ -78,6 +80,7 @@ pub enum Tool {
     Rectangle3,
     Circle2,
     Circle3,
+    Ellipse,
     Dimension,
     /// A constraint pick tool, by its .funda type.
     Constrain(&'static str),
@@ -116,6 +119,7 @@ impl Tool {
             Tool::Rectangle3 => "rectangle3",
             Tool::Circle2 => "circle2",
             Tool::Circle3 => "circle3",
+            Tool::Ellipse => "ellipse",
             Tool::Dimension => "dimension",
             Tool::Constrain(kind) => kind,
             Tool::Trim => "trim",
@@ -166,6 +170,7 @@ impl Tool {
                 | Tool::Rectangle3
                 | Tool::Circle2
                 | Tool::Circle3
+                | Tool::Ellipse
         )
     }
 
@@ -213,6 +218,7 @@ impl Tool {
             Tool::Rectangle3 => "tool.rectangle3",
             Tool::Circle2 => "tool.circle2",
             Tool::Circle3 => "tool.circle3",
+            Tool::Ellipse => "tool.ellipse",
             Tool::Dimension => "tool.dimension",
             Tool::Constrain(kind) => return crate::i18n::t(&format!("tool.{kind}")),
             Tool::Pattern(kind) => pattern::label_key(kind),
@@ -252,6 +258,8 @@ pub struct Drag {
     pub anchors: Vec<snap::Cand>,
     /// The shape held by its body, None for a point.
     pub body: Option<body_drag::Body>,
+    /// The ellipse held by an end of an axis, and which end.
+    pub axis: Option<(String, usize)>,
 }
 
 pub struct Editor {
@@ -341,6 +349,7 @@ pub struct Editor {
     pub edges_key: Option<plane_edges::EdgesKey>,
     /// The areas with what they were found from, since the view asks for them every frame.
     arrangement: Mutex<Option<(RegionKey, Arc<regions::Arrangement>)>>,
+    loose: Mutex<Option<loose::Found>>,
 }
 
 /// What a sketch's areas follow from.
@@ -556,6 +565,7 @@ impl Editor {
             edge_wait: None,
             edges_key: None,
             arrangement: Mutex::new(None),
+            loose: Mutex::new(None),
         };
         e.resolve(false);
         Some(e)
@@ -935,7 +945,8 @@ impl Editor {
 
     fn show_sides(&mut self) {
         let sides = f64::from(self.polygon_sides);
-        if let Some(f) = self.sides_field() {
+        // While a count is typed the field keeps the one from before, which a refused count goes back to.
+        if let Some(f) = self.sides_field().filter(|f| f.text.is_none()) {
             f.live = sides;
         }
     }
@@ -1021,6 +1032,7 @@ impl Editor {
                 }
                 Tool::Polygon => self.polygon_to(a, b),
                 Tool::Slot => self.slot_to(a, b),
+                Tool::Ellipse => self.ellipse_to(a, b),
                 _ => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(b)}),
             });
         }
@@ -1275,12 +1287,26 @@ impl Editor {
     /// FC1 pinOriginPoint: the point of `id` drawn on the origin snap stays there.
     fn pin_origin(&mut self, id: &str) {
         let Some(o) = self.pin.take() else { return };
-        let Some(e) = self.entities.iter().find(|e| e["id"] == id) else { return };
-        let points = solve::resolve(std::slice::from_ref(e), &self.params).first().map(Entity::dim_ref_points);
-        let at = points.into_iter().flatten().find(|(_, q)| DVec2::new(q.x, q.y).distance(o) < 1e-3);
-        if let Some((p, _)) = at {
+        if let Some((p, _)) = self.fix_points(id).into_iter().find(|(_, q)| q.distance(o) < 1e-3) {
             self.constraints.push(json!({"type": "fix", "e": id, "p": p}));
         }
+    }
+
+    /// The points of `id` a Fix can hold, also the ones the solver does not know: a rectangle's and a polygon's center
+    /// and the ends of a slot.
+    pub fn fix_points(&self, id: &str) -> Vec<(i64, DVec2)> {
+        let Some(e) = self.entities.iter().find(|e| e["id"] == id) else { return Vec::new() };
+        let mut out: Vec<_> =
+            solve::resolve(std::slice::from_ref(e), &self.params).iter().flat_map(body_drag::refs).collect();
+        let more: &[(i64, &str, &str)] = match e["type"].as_str() {
+            Some("rectangle") => &[(fundacad_sketch::model::RECT_CENTER, "x", "y")],
+            Some("polygon") => &[(0, "x", "y")],
+            Some("slot") => &[(0, "x1", "y1"), (1, "x2", "y2")],
+            _ => &[],
+        };
+        let at = |x: &str, y: &str| Some(DVec2::new(field(e, x, &self.params)?, field(e, y, &self.params)?));
+        out.extend(more.iter().filter_map(|(p, x, y)| Some((*p, at(x, y)?))));
+        out
     }
 
     fn finish(&mut self, id: &str) -> Option<String> {
@@ -1383,7 +1409,8 @@ impl Editor {
 
     /// Sets the number at `key` (a `Dim::key`) and solves with drawn axes held. Refused when the sketch cannot take it.
     pub fn set_dim(&mut self, key: &str, value: f64) -> Result<String, String> {
-        if !value.is_finite() || value <= 0.0 {
+        let turns = key.starts_with("entities.") && key.ends_with(".angle");
+        if !value.is_finite() || (value <= 0.0 && !turns) {
             return Err(tr!("sketch.problem.notSize", value = value));
         }
         let mut parts = key.splitn(3, '.');
@@ -1412,8 +1439,11 @@ impl Editor {
                     .flatten();
                 let (a, b) =
                     slot.or_else(|| dims::span_of(&self.solved.entities, id)).ok_or_else(|| format!("no line {id}"))?;
-                let to = a + (b - a).try_normalize().unwrap_or(DVec2::X) * value;
-                (item["x1"], item["y1"], item["x2"], item["y2"]) = (json!(a.x), json!(a.y), json!(to.x), json!(to.y));
+                let along = (b - a).try_normalize().unwrap_or(DVec2::X) * value;
+                // The solver leaves a slot alone, so its fixed second end has to stay here.
+                let fixed = |p: i64| self.constraints.iter().any(|c| c["type"] == "fix" && c["e"] == id && c["p"] == p);
+                let (a, b) = if slot.is_some() && fixed(1) && !fixed(0) { (b - along, b) } else { (a, a + along) };
+                (item["x1"], item["y1"], item["x2"], item["y2"]) = (json!(a.x), json!(a.y), json!(b.x), json!(b.y));
             }
             _ => item[field] = json!(value),
         }
@@ -1556,7 +1586,8 @@ impl Editor {
         let mut anchors = snap::candidates(&still, &self.plane);
         anchors.extend_from_slice(&self.face_anchors);
         let (entities, constraints) = (self.entities.clone(), self.constraints.clone());
-        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors, body: None });
+        let axis = self.axis_end_at(from);
+        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors, body: None, axis });
         true
     }
 
@@ -1586,6 +1617,9 @@ impl Editor {
     /// Solves the sketch with the grabbed point at `p`, live.
     pub fn drag_to(&mut self, p: DVec2) {
         let Some(d) = &mut self.drag else { return };
+        if let Some((id, k)) = d.axis.clone() {
+            return self.drag_axis(&id, k, p);
+        }
         d.moved = true;
         let how = How::Drag(d.from, p, self.pick_tol);
         let (out, mut solved) = solve::solve(&d.entities, &self.constraints, &self.params, how, false);
@@ -1617,6 +1651,10 @@ impl Editor {
 fn grab_points(e: &Entity) -> Vec<DVec2> {
     match e {
         Entity::Spline { points, .. } => points.iter().map(|q| DVec2::new(q.x, q.y)).collect(),
+        Entity::Ellipse { x, y, .. } => {
+            let ends = oval::Oval::of(e).map(|o| o.quadrants());
+            ends.into_iter().flatten().chain([DVec2::new(*x, *y)]).collect()
+        }
         _ => e.dim_ref_points().into_iter().map(|(_, q)| DVec2::new(q.x, q.y)).collect(),
     }
 }

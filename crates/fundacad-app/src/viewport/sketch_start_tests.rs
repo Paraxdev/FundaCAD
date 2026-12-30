@@ -5,6 +5,7 @@ use gpui::{point, px, size, AppContext as _, Bounds, Pixels, Point, TestAppConte
 use serde_json::json;
 
 use super::{tangent_plane, Route, Target};
+use crate::inspect::section::Section;
 use crate::selection::Pick;
 use crate::shell::test_app::open;
 use crate::sketch::Plane;
@@ -108,6 +109,28 @@ fn hovering_a_flat_face_lights_that_face_and_a_tile_hover_clears_it() {
         assert!(v.hover.is_none(), "a lit tile leaves no face lit");
         assert_eq!(v.sketch_ui.plane_hover, Some((Plane::named("XY").unwrap(), json!("XY"))));
         assert_eq!(v.sketch_target(tile), Some(Target::Tile(Plane::named("XY").unwrap(), json!("XY"))));
+    });
+}
+
+#[test]
+fn a_click_takes_the_face_the_section_leaves_in_sight() {
+    with_view(|v, cx| {
+        slab(v, false);
+        v.sketch_ui.picking = true;
+        // Under the cut the pointer over the top looks through it at the inside of the bottom.
+        let far = at(v, Vec3::new(33.0, 28.0, 8.0));
+        let keep_low = Section { normal: Vec3::Z, at: Vec3::new(0.0, 0.0, -5.0), ..Section::along(2, Vec3::ZERO) };
+        for cut in [keep_low, keep_low.flipped()] {
+            v.inspect.section = Some(cut);
+            v.pick_hover(far, cx);
+            let lit = v.hover_key().map(|k| k.1);
+            let target = v.sketch_target(far);
+            let Some(Target::Face(plane, spec)) = target else { panic!("a flat face is taken, {target:?} {cut:?}") };
+            let (o, d) = v.ray_at(far);
+            let hit = v.pick_ray(o, d).unwrap();
+            assert_eq!(lit, Some(hit.face));
+            assert!(cut.keeps(plane.origin.as_vec3()), "{spec}");
+        }
     });
 }
 

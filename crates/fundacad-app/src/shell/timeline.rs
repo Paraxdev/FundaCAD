@@ -633,6 +633,10 @@ impl Shell {
             cx.notify();
             return;
         }
+        let step = self.viewport.read(cx).step_pick(id);
+        if self.sketch_takes(step.as_ref(), ev.click_count(), cx) {
+            return cx.notify();
+        }
         let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
         match self.timeline.clicks.up(ev.click_count(), toggle || range, id, editing.as_deref()) {
             RowClick::Ignore => return,
@@ -926,6 +930,9 @@ impl Shell {
 #[cfg(test)]
 #[path = "history_click_tests.rs"]
 mod click_tests;
+#[cfg(test)]
+#[path = "sketch_row_tests.rs"]
+mod sketch_row_tests;
 #[cfg(test)]
 #[path = "timeline_state_tests.rs"]
 mod tests;

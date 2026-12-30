@@ -33,6 +33,25 @@ fn solve_drag(ents: &[Entity], c: &[Constraint], d: Option<DragReq>) -> crate::c
     compile_and_solve(ents, c, d, &SolveOpts::default()).unwrap()
 }
 
+#[test]
+fn a_rectangle_fixed_at_its_center_grows_about_it() {
+    let r = rect("r", 3.0, -2.0, 20.0, 10.0, 0.0);
+    let mut c = fix("r", &[4]);
+    let near = |e: &Entity, want: (f64, f64, f64, f64)| {
+        let Entity::Rectangle { x, y, width, height, .. } = e else { panic!("{e:?}") };
+        let off = [x - want.0, y - want.1, width - want.2, height - want.3];
+        assert!(off.iter().all(|d| d.abs() < 1e-6), "{e:?}");
+    };
+    let pulled = solve_drag(std::slice::from_ref(&r), &cs(c.clone()), drag((13.0, 3.0), (16.0, 7.0)));
+    near(&pulled.entities[0], (3.0, -2.0, 26.0, 18.0));
+    assert_eq!((pulled.dof, pulled.ok), (2, true));
+    c.push(json!({ "type": "distance", "line": "r~0", "value": 30.0 }));
+    let wide = solve_keeping_axes(&[r.clone()], &cs(c.clone()), Some(v(-7.0, -7.0))).unwrap();
+    near(&wide.entities[0], (3.0, -2.0, 30.0, 10.0));
+    c.extend(fix("r", &[0]));
+    assert!(!solve(&[r], &cs(c)).conflicts.is_empty());
+}
+
 // A radius solved through zero is refused, blaming every dimension on that round.
 
 fn c() -> Entity {

@@ -30,6 +30,15 @@ pub enum Entity {
         y: f64,
         radius: f64,
     },
+    /// Semi axes and the angle of the first in degrees. Only the center is the solver's, the rest stays as stored.
+    Ellipse {
+        id: String,
+        x: f64,
+        y: f64,
+        rx: f64,
+        ry: f64,
+        angle: f64,
+    },
     /// `angle` in degrees about the centre, 0 when the document has none.
     Rectangle {
         id: String,
@@ -70,17 +79,21 @@ pub enum Entity {
         id: String,
         curve: Curve,
     },
-    /// Ellipses, polygons, slots and text never reach the solver.
+    /// Polygons, slots and text never reach the solver.
     Other {
         id: String,
     },
 }
+
+/// The point index a Fix names a rectangle's center by, after its four corners. No other constraint takes it.
+pub const RECT_CENTER: i64 = 4;
 
 impl Entity {
     pub fn id(&self) -> &str {
         match self {
             Entity::Line { id, .. }
             | Entity::Circle { id, .. }
+            | Entity::Ellipse { id, .. }
             | Entity::Rectangle { id, .. }
             | Entity::Arc { id, .. }
             | Entity::Spline { id, .. }
@@ -127,7 +140,9 @@ impl Entity {
                 }
                 out
             }
-            Entity::Circle { x, y, .. } | Entity::Point { x, y, .. } => vec![(0, v(*x, *y))],
+            Entity::Circle { x, y, .. } | Entity::Ellipse { x, y, .. } | Entity::Point { x, y, .. } => {
+                vec![(0, v(*x, *y))]
+            }
             Entity::Projected { curve: Curve::Circle { x, y, .. }, .. } => vec![(0, v(*x, *y))],
             Entity::Rectangle { x, y, width, height, angle, .. } => rect_corners(*x, *y, *width, *height, *angle)
                 .into_iter()
@@ -178,8 +193,8 @@ pub struct OffsetPair {
     pub flip: bool,
 }
 
-/// FundaCAD 1's constraint union. `p` indices are 0 and 1 for start and end, 0 to 3 for rectangle corners and 2 for an
-/// arc centre. A rectangle edge is named `<rect>~<k>`.
+/// FundaCAD 1's constraint union. `p` indices are 0 and 1 for start and end, 0 to 3 for rectangle corners, 2 for an
+/// arc centre and `RECT_CENTER`. A rectangle edge is named `<rect>~<k>`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Constraint {
@@ -458,6 +473,9 @@ pub fn resolve_entities(entities: &[SketchEntity], params: &dyn Fn(&str) -> Opti
             match e {
                 SketchEntity::Line(l) => Entity::Line { id, x1: r(&l.x1), y1: r(&l.y1), x2: r(&l.x2), y2: r(&l.y2) },
                 SketchEntity::Circle(c) => Entity::Circle { id, x: opt(&c.x), y: opt(&c.y), radius: r(&c.radius) },
+                SketchEntity::Ellipse(c) => {
+                    Entity::Ellipse { id, x: opt(&c.x), y: opt(&c.y), rx: r(&c.rx), ry: r(&c.ry), angle: opt(&c.angle) }
+                }
                 SketchEntity::Rectangle(c) => Entity::Rectangle {
                     id,
                     x: opt(&c.x),
@@ -525,6 +543,9 @@ pub fn write_back(doc: &SketchEntity, solved: &Entity) -> SketchEntity {
         }
         (SketchEntity::Circle(c), Entity::Circle { x, y, radius, .. }) => {
             (c.x, c.y, c.radius) = (Some(num(*x)), Some(num(*y)), num(*radius));
+        }
+        (SketchEntity::Ellipse(c), Entity::Ellipse { x, y, .. }) => {
+            (c.x, c.y) = (Some(num(*x)), Some(num(*y)));
         }
         (SketchEntity::Rectangle(c), Entity::Rectangle { x, y, width, height, angle, .. }) => {
             (c.x, c.y, c.width, c.height) = (Some(num(*x)), Some(num(*y)), num(*width), num(*height));

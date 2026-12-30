@@ -51,7 +51,7 @@ pub fn pair_type(kind: &str, a: Kind, b: Kind) -> Option<&'static str> {
 pub fn whole_fix_point(e: &Entity) -> Option<i64> {
     match e {
         Entity::Arc { .. } => Some(2),
-        Entity::Circle { .. } | Entity::Point { .. } => Some(0),
+        Entity::Circle { .. } | Entity::Ellipse { .. } | Entity::Point { .. } => Some(0),
         _ => None,
     }
 }
@@ -107,7 +107,8 @@ impl Editor {
         let (id, k) = self.point_at(p, tol, kind == "fix")?;
         let e = self.solved_entity(&id)?;
         let at = e.dim_ref_points().into_iter().find(|q| q.0 == k)?.1;
-        let centre = matches!(e, Entity::Circle { .. }) || (matches!(e, Entity::Arc { .. }) && k == 2);
+        let centre =
+            matches!(e, Entity::Circle { .. } | Entity::Ellipse { .. }) || (matches!(e, Entity::Arc { .. }) && k == 2);
         Some(snap::Snap {
             p: DVec2::new(at.x, at.y),
             kind: if centre { snap::Kind::Center } else { snap::Kind::Endpoint },

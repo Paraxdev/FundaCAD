@@ -379,6 +379,7 @@ def build():
     I["circle2"] = tool(acc=[circle(12, 12, 8)], points=[pt(4, 12), pt(20, 12)])
     tri = [(12 + 8 * math.cos(math.radians(a)), 12 + 8 * math.sin(math.radians(a))) for a in (-90, 30, 150)]
     I["circle3"] = tool(acc=[circle(12, 12, 8)], points=[pt(x, y) for x, y in tri])
+    I["ellipse"] = tool([pt(12, 12, 1.6)], [stroke("M4.2 16.5A9 5.2 -30 1 1 19.8 7.5A9 5.2 -30 1 1 4.2 16.5Z")], [pt(19.8, 7.5), pt(9.4, 7.5)])
     I["rectangle"] = tool(acc=[stroke("M4 6h16v12H4z")], points=[pt(4, 18), pt(20, 6)])
     I["rectangle3"] = tool(acc=[stroke("M3 13L12 4.5 21 11 12 19.5z")], points=[pt(3, 13), pt(12, 4.5), pt(21, 11)])
     I["centerRectangle"] = tool(acc=[stroke("M4 6h16v12H4z")], points=[pt(12, 12, 1.7), pt(20, 6)])

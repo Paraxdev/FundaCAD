@@ -90,7 +90,7 @@ fn stretch(e: &mut Value, moved: &HashMap<(i64, i64), DVec2>) {
     }
 }
 
-fn refs(e: &Entity) -> Vec<(i64, DVec2)> {
+pub(super) fn refs(e: &Entity) -> Vec<(i64, DVec2)> {
     e.dim_ref_points().into_iter().map(|(k, q)| (k, DVec2::new(q.x, q.y))).collect()
 }
 
@@ -111,6 +111,9 @@ impl Editor {
         let ends = shape.map(refs).unwrap_or_default();
         let held: Vec<Option<DragRefused>> =
             ends.iter().map(|(_, q)| pinned.get(&coinc_key(q.x, q.y)).copied()).collect();
+        // A center or a slot's end is fixed, points no other constraint reaches.
+        let inside = (self.constraints.iter())
+            .any(|c| c["type"] == "fix" && c["e"] == id && ends.iter().all(|(k, _)| c["p"].as_i64() != Some(*k)));
         let hold = match (shape, held.iter().flatten().next()) {
             (Some(Entity::Projected { .. }), _) => Hold::Fixed(t("sketch.projectedFixed")),
             (Some(Entity::Line { .. }), Some(_)) if held.iter().flatten().count() == 1 => {
@@ -118,6 +121,7 @@ impl Editor {
             }
             (_, Some(DragRefused::Projected)) => Hold::Fixed(t("sketch.projectedFixed")),
             (_, Some(DragRefused::Fix)) => Hold::Fixed(t("sketch.mode.pointFixed")),
+            _ if inside => Hold::Fixed(t("sketch.mode.pointFixed")),
             _ if free == DVec2::ZERO => {
                 Hold::Fixed(tr!("sketch.problem.boundParameter", name = name.unwrap_or_default()))
             }
@@ -131,6 +135,7 @@ impl Editor {
             told: false,
             anchors: Vec::new(),
             body: Some(Body { id, hold, free, started: false }),
+            axis: None,
         });
     }
 

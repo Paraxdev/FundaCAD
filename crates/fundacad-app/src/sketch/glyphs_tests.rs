@@ -20,6 +20,11 @@ fn solved() -> Vec<Entity> {
     ]
 }
 
+fn fixed(id: &str, p: i64) -> Option<DVec2> {
+    let q = solved().iter().find(|e| e.id() == id)?.ref_point(p)?;
+    Some(DVec2::new(q.x, q.y))
+}
+
 #[test]
 fn each_geometric_constraint_sits_where_glyphs_ts_puts_it() {
     let cs = vec![
@@ -30,7 +35,7 @@ fn each_geometric_constraint_sits_where_glyphs_ts_puts_it() {
         json!({"type": "fix", "e": "a", "p": 0}),
         json!({"type": "horizontalPoints", "e1": "a", "p1": 0, "e2": "b", "p2": 1}),
     ];
-    let g = constraint_glyphs(&solved(), &cs, &HashSet::new(), &HashSet::new());
+    let g = constraint_glyphs(&solved(), &cs, &HashSet::new(), &HashSet::new(), &fixed);
     let at: Vec<_> = g.iter().map(|g| (g.index, g.icon, g.pos)).collect();
     assert_eq!(at[0], (0, "horizontal", DVec2::new(5.0, 0.0)));
     assert_eq!(at[1], (1, "collinear", DVec2::new(5.0, 2.0)));
@@ -47,7 +52,7 @@ fn dimensions_and_missing_shapes_get_no_glyph() {
         json!({"type": "vertical", "line": "gone"}),
         json!({"type": "parallel", "l1": "b", "l2": "a"}),
     ];
-    let g = constraint_glyphs(&solved(), &cs, &HashSet::new(), &HashSet::new());
+    let g = constraint_glyphs(&solved(), &cs, &HashSet::new(), &HashSet::new(), &fixed);
     assert_eq!(g.len(), 1);
     assert_eq!((g[0].index, g[0].pos), (2, DVec2::new(5.0, 4.0)));
 }
@@ -55,7 +60,7 @@ fn dimensions_and_missing_shapes_get_no_glyph() {
 #[test]
 fn a_rectangle_edge_operand_sits_at_the_edge_middle() {
     let cs = vec![json!({"type": "vertical", "line": "r~1"})];
-    let g = constraint_glyphs(&solved(), &cs, &HashSet::new(), &HashSet::new());
+    let g = constraint_glyphs(&solved(), &cs, &HashSet::new(), &HashSet::new(), &fixed);
     assert_eq!(g.len(), 1);
     let edges = fundacad_sketch::geom::rect_corners(0.0, 10.0, 8.0, 4.0, 0.0);
     assert_eq!(g[0].pos, DVec2::new((edges[1].x + edges[2].x) / 2.0, (edges[1].y + edges[2].y) / 2.0));
@@ -64,7 +69,7 @@ fn a_rectangle_edge_operand_sits_at_the_edge_middle() {
 #[test]
 fn a_conflict_outranks_redundant_and_titles_follow() {
     let cs = vec![json!({"type": "horizontal", "line": "a"}), json!({"type": "horizontal", "line": "b"})];
-    let g = constraint_glyphs(&solved(), &cs, &HashSet::from([1]), &HashSet::from([0, 1]));
+    let g = constraint_glyphs(&solved(), &cs, &HashSet::from([1]), &HashSet::from([0, 1]), &fixed);
     assert_eq!(g[0].state, Some(State::Over));
     assert_eq!(g[1].state, Some(State::Conflict));
     assert_eq!(title(None, false), "Click to delete this constraint");

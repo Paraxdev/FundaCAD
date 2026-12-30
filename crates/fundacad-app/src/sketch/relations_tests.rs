@@ -3,7 +3,8 @@ use std::collections::HashSet;
 use fundacad_sketch::Entity;
 use serde_json::json;
 
-use super::relations::{constraint_rows, implied_joins, label, summary, State};
+use super::dims::Names;
+use super::relations::{constraint_rows, implied_joins, summary, State};
 
 fn line(id: &str, x1: f64, y1: f64, x2: f64, y2: f64) -> Entity {
     Entity::Line { id: id.into(), x1, y1, x2, y2 }
@@ -37,8 +38,8 @@ fn constraints_read_in_the_order_added_with_names_values_and_states() {
 #[test]
 fn a_rectangle_edge_operand_reads_as_its_edge() {
     let ents = vec![json!({"id": "r", "type": "rectangle"})];
-    assert_eq!(label(&ents, "r~2").as_deref(), Some("Rectangle 1 edge 3"));
-    assert_eq!(label(&ents, "nope"), None);
+    assert_eq!(Names::of(&ents).label("r~2").as_deref(), Some("Rectangle 1 edge 3"));
+    assert_eq!(Names::of(&ents).label("nope"), None);
 }
 
 #[test]

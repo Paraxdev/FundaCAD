@@ -22,7 +22,7 @@ A slanted line follows the lines near it the same way. When it runs about parall
 
 Hold Ctrl while you place a point to turn all of this off. The point lands exactly where the pointer is, with no snap and no rule.
 
-A point placed on the origin is fixed there, so the sketch starts out held. Remove its Fix row to let it move. Polygons, slots and a rectangle drawn from its center are not held this way, no rule reaches those points.
+A point placed on the origin is fixed there, so the sketch starts out held. Remove its Fix row to let it move. A polygon and a rectangle drawn from its center are held by the center, a slot by the end you placed there.
 
 1. Open **Constrain** on the rail and pick one, or press its key.
 2. Click the shapes the hint line asks for.

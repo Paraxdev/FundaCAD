@@ -215,23 +215,21 @@ impl Viewport {
             self.section_on(&plane, cx);
             return true;
         }
+        self.refuse_row(pick, cx);
+        true
+    }
+
+    /// Says what a clicked row is where a plane or a flat face is needed.
+    pub(super) fn refuse_row(&mut self, pick: Option<&Pick>, cx: &mut Context<Self>) {
         let row = match pick {
             Some(Pick::Plane { .. }) => "datumPlane",
             Some(Pick::Body { .. }) => "body",
             Some(Pick::Sketch { .. }) => "sketch",
+            Some(Pick::Face { .. }) => "face",
+            Some(Pick::Edge { .. }) => "edge",
             _ => "other",
         };
         self.say(tr!("pick.refused", row = row, wanted = "planeOrFlatFace"), cx);
-        true
-    }
-
-    fn plane_of(&self, id: &str) -> Option<Plane> {
-        Plane::named(id).or_else(|| {
-            self.datum_marks().into_iter().find_map(|m| match m {
-                super::datums::geom::Mark::Plane { id: q, plane } if q == id => Some(plane),
-                _ => None,
-            })
-        })
     }
 
     /// The plane a click at `position` cuts along, None on a curved face, which has only a tangent plane.

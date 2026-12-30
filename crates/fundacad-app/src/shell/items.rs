@@ -11,6 +11,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use super::body_rows;
 use super::canvas_menu::{act, command_on, tidy};
 use super::geometry::GeoState;
+use super::tool_card::row_light;
 use super::Shell;
 use crate::i18n::{self, tr};
 use crate::items::{
@@ -688,6 +689,12 @@ impl Shell {
         window.focus(&self.items.focus, cx);
         self.items.menu = None;
         let m = mods(&ev.modifiers());
+        if node.kind == Kind::Row && !node.k.starts_with("l:") {
+            let pick = self.row_pick(&node.k);
+            if self.sketch_takes(pick.as_ref(), ev.click_count(), cx) {
+                return;
+            }
+        }
         if ev.click_count() >= 2 && !m.toggle && !m.range {
             match items::double_click(node) {
                 DoubleClick::Open(id) => {
@@ -743,6 +750,10 @@ impl Shell {
             self.items.followed = view_picks(self.viewport.read(cx));
         }
         cx.notify();
+    }
+
+    fn row_pick(&self, key: &str) -> Option<Pick> {
+        super::tool_card::item_picks(self.source.as_ref()?, &[key.to_string()]).pop()
     }
 
     /// A plain click on a joint's row brings up its handles, or its value rows in History where it has none. False
@@ -1160,6 +1171,11 @@ impl Shell {
             .children(badge)
             .children(eye);
         let renaming = self.items.renaming.is_some();
+        let plane = node.k.strip_prefix("o:").or_else(|| node.k.strip_prefix("p:"));
+        let row = match plane {
+            Some(id) => row.on_hover(row_light(&self.viewport, id)),
+            None => row,
+        };
         let row = match drag_of(node, &self.items.selection).filter(|_| !renaming) {
             Some(dragged) => {
                 let carried = ItemDrag { dragged, icon: node.icon, label: node.label.clone().into() };

@@ -16,6 +16,7 @@ pub enum Kind {
     Midpoint,
     Center,
     Control,
+    Quadrant,
     Curve,
     Align,
 }
@@ -120,6 +121,11 @@ pub fn candidates(entities: &[Entity], plane: &Plane) -> Vec<Cand> {
                 add(*x, *y, Kind::Center, 90, None);
             }
             Entity::Circle { id, x, y, .. } => add(*x, *y, Kind::Center, 90, pt(id, 0)),
+            Entity::Ellipse { id, x, y, .. } => {
+                add(*x, *y, Kind::Center, 90, pt(id, 0));
+                let ends = super::oval::Oval::of(e).map(|o| o.quadrants());
+                ends.into_iter().flatten().for_each(|q| add(q.x, q.y, Kind::Quadrant, 80, None));
+            }
             Entity::Arc { id, x1, y1, x2, y2, mx, my } => {
                 add(*x1, *y1, Kind::Endpoint, 100, pt(id, 0));
                 add(*x2, *y2, Kind::Endpoint, 100, pt(id, 1));
@@ -228,7 +234,7 @@ pub fn shows_marker(select: bool, s: &Snap) -> bool {
         Kind::Free => false,
         _ if !select => true,
         Kind::Align => s.label.is_some(),
-        k => matches!(k, Kind::Endpoint | Kind::Midpoint | Kind::Center | Kind::Control),
+        k => matches!(k, Kind::Endpoint | Kind::Midpoint | Kind::Center | Kind::Control | Kind::Quadrant),
     }
 }
 
@@ -252,6 +258,7 @@ pub fn tag(s: &Snap) -> Option<String> {
         Kind::Midpoint => Some(named("midpoint")),
         Kind::Center => Some(named("center")),
         Kind::Control => Some(named("control")),
+        Kind::Quadrant => Some(named("quadrant")),
         Kind::Curve => Some(t("sketch.snap.onCurve")),
         Kind::Free | Kind::Grid | Kind::Align => None,
     }
@@ -357,7 +364,7 @@ pub fn drag_snap(raw: DVec2, cands: &[Cand], px_per_mm: f64) -> Option<Snap> {
     let s = snap(raw, cands, &[], px_per_mm, false);
     let keep = match s.kind {
         Kind::Align => s.label.is_some(),
-        k => matches!(k, Kind::Endpoint | Kind::Midpoint | Kind::Center | Kind::Control),
+        k => matches!(k, Kind::Endpoint | Kind::Midpoint | Kind::Center | Kind::Control | Kind::Quadrant),
     };
     keep.then_some(s)
 }

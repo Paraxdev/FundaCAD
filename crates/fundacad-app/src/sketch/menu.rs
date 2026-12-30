@@ -213,6 +213,10 @@ impl Editor {
                 }
                 return out;
             }
+            Entity::Ellipse { .. } => {
+                out.push(Entry::Fix { p: 0, label: "fixCentre" });
+                return out;
+            }
             _ => {}
         }
         let only = match e.dim_ref_points().as_slice() {

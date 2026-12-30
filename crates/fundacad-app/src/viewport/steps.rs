@@ -3,17 +3,13 @@
 
 use glam::Vec3;
 use gpui::{Context, FocusHandle};
-use serde_json::{json, Value};
 
-use super::datums::geom::Mark;
-use super::sketch_start::Route;
 use super::views::View;
 use super::{popup_spot, PopupCommit, Viewport};
 use crate::i18n::t;
 use crate::items::geometry::{GeomKind, GeomRow};
 use crate::overlay::{self, Toast};
 use crate::selection::{Mods, Pick, PickKind};
-use crate::sketch::Plane;
 
 /// Within about 2.5 degrees, as FundaCAD 1's standardViewOf.
 const STANDARD_COS: f32 = 0.999;
@@ -133,45 +129,17 @@ impl Viewport {
             return;
         }
         if self.picking_plane() {
-            let spec = match &pick {
-                Pick::Plane { id } => self.plane_spec(id),
-                _ => {
-                    self.set_selection(vec![pick], cx);
-                    match self.sketch_route() {
-                        Route::Selected(spec) => Some(spec),
-                        _ => None,
-                    }
-                }
-            };
-            let Some(spec) = spec else {
-                self.clear_selection(cx);
-                return overlay::toast(cx, Toast::info(t("geometry.commands.pickWaiting")));
-            };
-            self.clear_selection(cx);
-            return self.new_sketch(spec, cx);
+            self.sketch_take_row(Some(&pick), cx);
+            return;
         }
-        let plane = match &pick {
-            Pick::Plane { id } if !add => self.plane_spec(id),
-            _ => None,
-        };
-        if let Some(spec) = plane {
+        let plane = matches!(pick, Pick::Plane { .. }) && !add;
+        if let Some(spec) = plane.then(|| self.pick_spec(&pick)).flatten() {
             self.clear_selection(cx);
             return self.new_sketch(spec, cx);
         }
         let mut next = self.selection().clone();
         next.click(Some(pick), Mods { ctrl: add, ..Mods::default() });
         self.set_selection(next.picks, cx);
-    }
-
-    /// What a sketch on plane `id` stores, as a press on the plane does.
-    fn plane_spec(&self, id: &str) -> Option<Value> {
-        if Plane::named(id).is_some() {
-            return Some(json!(id));
-        }
-        self.datum_marks().iter().find_map(|m| match m {
-            Mark::Plane { id: q, plane } if q == id => Some(plane.spec()),
-            _ => None,
-        })
     }
 
     pub fn standard_view(&self) -> Option<&'static str> {

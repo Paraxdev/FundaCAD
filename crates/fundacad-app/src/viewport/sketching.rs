@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::session::StepOpen;
 use super::sketch_start::{Route, Target};
-use super::{drag, pick, Viewport};
+use super::{drag, Viewport};
 use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
 use crate::shell::numpad;
@@ -81,6 +81,8 @@ pub(super) struct Ui {
     ticked: bool,
     /// The shapes a hovered Relations row acts on.
     lit: Vec<String>,
+    /// The dimension whose row in the palette has the focus.
+    lit_dim: Option<String>,
     /// The open end the view last went to, its shape and point.
     shown_end: Option<(String, i64)>,
     /// The constraint whose glyph is under the pointer.
@@ -444,7 +446,7 @@ impl Viewport {
 
     pub(super) fn face_plane_at(&self, position: Point<Pixels>) -> Option<(Plane, Value)> {
         let (o, d) = self.ray_at(position);
-        let hit = pick::pick(&self.scene, o, d)?;
+        let hit = self.pick_ray(o, d)?;
         let body = &self.scene.bodies[hit.body];
         if !drag::flat(body, hit.face, hit.normal) {
             return None;
@@ -650,44 +652,45 @@ impl Viewport {
     }
 
     fn apply_dim(&mut self, key: String, text: String, cx: &mut Context<Self>) -> bool {
-        let Some(e) = &self.sketch else { return false };
+        let set = self.set_sketch_dim(key, text, cx);
+        match set {
+            Ok(()) => true,
+            Err(why) => {
+                if !why.is_empty() {
+                    self.say(why, cx);
+                }
+                false
+            }
+        }
+    }
+
+    /// Sets a dimension to a typed number or formula. The reason is empty when the dimension is gone.
+    pub fn set_sketch_dim(&mut self, key: String, text: String, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some(e) = &self.sketch else { return Err(String::new()) };
         let fresh = e.dim_fresh.as_ref().is_some_and(|f| f.key == key);
         let unit = crate::prefs::units::current();
-        let Some(dim) = e.dims(0.0).into_iter().find(|d| d.key == key) else { return false };
+        let Some(dim) = e.dims(0.0).into_iter().find(|d| d.key == key) else {
+            return Err(String::new());
+        };
         let sketch = e.feature.clone();
         if text.trim() == self.dim_text(&sketch, &dim, unit) {
-            return true;
+            return Ok(());
         }
         let bound = self.doc().and_then(|d| sketch::dim_expr::binding(d, &sketch, &key)).is_some();
         let plain =
             i18n::read_typed(text.trim(), i18n::decimal_mark()).is_ok_and(|s| crate::inspector::parse::literal(&s));
         if plain && !bound {
-            let set = annot::typed_value(&text, dim.angle, unit)
-                .and_then(|v| self.sketch.as_mut().expect("open above").set_dim(&key, v));
-            match set {
-                Ok(label) => {
-                    self.commit_sketch_as(fresh.then(|| DIM_STEP.into()), label, cx);
-                    return true;
-                }
-                Err(why) => {
-                    self.say(why, cx);
-                    return false;
-                }
-            }
+            let label = annot::typed_value(&text, dim.angle, unit)
+                .and_then(|v| self.sketch.as_mut().expect("open above").set_dim(&key, v))?;
+            self.commit_sketch_as(fresh.then(|| DIM_STEP.into()), label, cx);
+            return Ok(());
         }
         let label = tr!("sketch.step.set", what = dim.label);
         let step = fresh.then(|| DIM_STEP.into());
         let edit = move |doc: &mut _| sketch::dim_expr::set(doc, &sketch, &key, &text, unit);
-        match self.edit_step(step, Some(label), edit, cx) {
-            Ok(_) => {
-                self.sketch_sync(cx);
-                true
-            }
-            Err(why) => {
-                self.say(why, cx);
-                false
-            }
-        }
+        self.edit_step(step, Some(label), edit, cx)?;
+        self.sketch_sync(cx);
+        Ok(())
     }
 
     /// The field that holds a number typed by hand and not set yet, by its `Dim::key`.
@@ -1082,7 +1085,8 @@ impl Viewport {
     /// The constraint glyphs the palette shows, each with its place in the window.
     fn glyphs_on_screen(&self) -> Vec<(Glyph, Point<Pixels>)> {
         let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.constraints) else { return Vec::new() };
-        glyphs::constraint_glyphs(&e.solved.entities, &e.constraints, &e.solved.conflicts, &e.solved.over)
+        let at = |id: &str, p: i64| e.fix_points(id).into_iter().find(|(k, _)| *k == p).map(|(_, q)| q);
+        glyphs::constraint_glyphs(&e.solved.entities, &e.constraints, &e.solved.conflicts, &e.solved.over, &at)
             .into_iter()
             .filter_map(|g| {
                 let s = self.to_screen(e.plane.to_3d(g.pos).as_vec3())?;
@@ -1335,6 +1339,7 @@ impl Viewport {
     fn sketch_peel(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
             self.end_plane_pick();
+            self.light(None, cx);
             cx.notify();
             return true;
         }
@@ -1564,7 +1569,8 @@ impl Viewport {
         let conflict = !e.solved.conflicts.is_empty();
         let dof = if e.constraints.is_empty() { -1 } else { e.solved.dof };
         let mut rows = relations::constraint_rows(&e.entities, &e.constraints, &e.solved.conflicts, &e.solved.over);
-        let construction = |id: &str| e.is_construction(id);
+        let ids = e.construction_ids();
+        let construction = |id: &str| ids.contains(id);
         rows.extend(relations::implied_joins(&e.entities, &e.solved.entities, &construction, &e.constraints));
         Some((relations::summary(dof, conflict), conflict, rows))
     }
@@ -1626,6 +1632,56 @@ impl Viewport {
         });
     }
 
+    /// A click in the Shapes list, `add` with Ctrl or Shift held.
+    pub fn pick_sketch_shape(&mut self, id: &str, add: bool, cx: &mut Context<Self>) {
+        self.sketch_do(cx, |e| {
+            match add {
+                true => e.toggle_shape(id),
+                false => e.selected = vec![id.to_string()],
+            }
+            None
+        });
+    }
+
+    pub fn delete_sketch_shape(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.sketch_ui.lit.clear();
+        self.sketch_do(cx, |e| e.delete_shape(id));
+    }
+
+    pub fn toggle_sketch_driven(&mut self, constraint: usize, cx: &mut Context<Self>) {
+        self.sketch_do(cx, |e| e.toggle_driven(constraint));
+    }
+
+    /// The open sketch, for the palette's lists.
+    pub fn sketch_editor(&self) -> Option<&Editor> {
+        self.sketch.as_ref()
+    }
+
+    /// What a dimension's field shows, the formula where one drives it.
+    pub fn sketch_dim_text(&self, dim: &Dim) -> String {
+        let unit = crate::prefs::units::current();
+        self.sketch.as_ref().map_or_else(String::new, |e| self.dim_text(&e.feature, dim, unit))
+    }
+
+    pub fn sketch_dim_bound(&self, dim: &Dim) -> bool {
+        let (Some(e), Some(doc)) = (&self.sketch, self.doc()) else { return false };
+        sketch::dim_expr::binding(doc, &e.feature, &dim.key).is_some()
+    }
+
+    /// Outlines the number of the row that has the focus.
+    pub fn light_sketch_dim(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        if self.sketch_ui.lit_dim != key {
+            self.sketch_ui.lit_dim = key;
+            cx.notify();
+        }
+    }
+
+    pub fn set_sketch_list(&mut self, shapes: bool, open: bool, cx: &mut Context<Self>) {
+        let mut d = self.win.display.clone();
+        *(if shapes { &mut d.sketch.shapes_open } else { &mut d.sketch.dims_open }) = open;
+        self.set_display(d, cx);
+    }
+
     pub fn keep_sketch_constraint(&mut self, i: usize, cx: &mut Context<Self>) {
         self.sketch_do(cx, |e| e.promote(i));
     }
@@ -1638,9 +1694,13 @@ impl Viewport {
 
     /// The plane of the one selected face when it is flat, as a click on it would start a sketch.
     pub(super) fn selected_face_plane(&self) -> Option<Value> {
-        let [crate::selection::Pick::Face { body, face, point, normal }] = self.selection().picks.as_slice() else {
-            return None;
-        };
+        let [pick] = self.selection().picks.as_slice() else { return None };
+        self.face_spec(pick)
+    }
+
+    /// What a sketch on the flat face `pick` stores.
+    pub(super) fn face_spec(&self, pick: &crate::selection::Pick) -> Option<Value> {
+        let crate::selection::Pick::Face { body, face, point, normal } = pick else { return None };
         let (point, normal) = (Vec3::from(*point), Vec3::from(*normal));
         let scene = self.scene.bodies.iter().find(|b| b.source.id == *body)?;
         if !drag::flat(scene, *face, normal) {
@@ -1719,6 +1779,7 @@ impl Viewport {
                     .squircle()
                     .bg(fill)
                     .shadow(t.float_shadow.clone())
+                    .when(self.sketch_ui.lit_dim.as_ref() == Some(&d.key), |d| d.border_1().border_color(t.accent))
                     .when(!d.driven, |d| d.cursor_pointer())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .text_size(px(crate::theme::FS_SMALL))
@@ -1973,6 +2034,7 @@ impl Viewport {
             .flatten()
             .collect();
         let picked = e.picked();
+        let drawn = e.construction_ids();
         let color_of = |id: &str| {
             let sel = e.selected.iter().chain(&e.first).any(|s| s.split('~').next() == Some(id))
                 || picked.iter().any(|p| p == id);
@@ -1982,7 +2044,7 @@ impl Viewport {
                 ACCENT
             } else if conflicted.iter().any(|c| c == id) {
                 CONFLICT
-            } else if e.is_construction(id) {
+            } else if drawn.contains(id) {
                 CONSTRUCTION
             } else if e.solved.is_held(id) {
                 ink
@@ -2004,7 +2066,7 @@ impl Viewport {
                     }
                     c => c,
                 };
-                line(&pts, &plane, 2.0, rgb(c).into(), e.is_construction(id) && !projected, window);
+                line(&pts, &plane, 2.0, rgb(c).into(), drawn.contains(id) && !projected, window);
             }
             if let fundacad_sketch::Entity::Point { x, y, .. } = x {
                 if let Some(c) = self.to_screen(plane.to_3d(DVec2::new(*x, *y)).as_vec3()) {
@@ -2047,7 +2109,9 @@ impl Viewport {
         }
         let loose = e.loose_now(crate::sketch::snap::PIXEL_TOL / self.px_per_mm());
         let arranged = e.arrangement();
-        let untied = loose.untied.iter().map(|u| &u.end).filter(|u| !arranged.open.contains(u));
+        let red: std::collections::HashSet<(&str, i64)> =
+            arranged.open.iter().map(|o| (o.entity.as_str(), o.p)).collect();
+        let untied = loose.untied.iter().map(|u| &u.end).filter(|u| !red.contains(&(u.entity.as_str(), u.p)));
         let open = arranged.open.iter().map(|o| (o.at, LOOSE_OPEN));
         for (at, color) in open.chain(untied.map(|u| (u.at, LOOSE_UNTIED))) {
             if let Some(c) = self.to_screen(plane.to_3d(at).as_vec3()) {
@@ -2163,6 +2227,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     on("sketch-xz", Label::With("sketch.command.on", &[("plane", "XZ")]), |v, cx| v.new_sketch(json!("XZ"), cx), cx);
     on("sketch-yz", Label::With("sketch.command.on", &[("plane", "YZ")]), |v, cx| v.new_sketch(json!("YZ"), cx), cx);
     on("edit-sketch", Label::Key("sketch.command.edit"), Viewport::edit_last_sketch, cx);
+    on("normal-to-sketch", Label::Key("sketchPalette.normalToSketch"), Viewport::sketch_look_at, cx);
     on("finish-sketch", Label::Key("command.finish"), Viewport::finish_sketch, cx);
     on("tie-loose-ends", Label::Key("tool.tieLooseEnds"), |v, cx| v.tie_loose_ends(None, cx), cx);
     on("next-open-end", Label::Key("sketch.openEnds.next"), Viewport::show_open_end, cx);
@@ -2182,6 +2247,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("rectangle3", "tool.rectangle3", Tool::Rectangle3),
         ("circle2", "tool.circle2", Tool::Circle2),
         ("circle3", "tool.circle3", Tool::Circle3),
+        ("ellipse", "tool.ellipse", Tool::Ellipse),
         ("dimension", "tool.dimension", Tool::Dimension),
         ("trim", "tool.trim", Tool::Trim),
         ("offset", "tool.offset", Tool::Offset),

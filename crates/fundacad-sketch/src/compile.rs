@@ -9,7 +9,7 @@ use std::f64::consts::{PI, TAU};
 use crate::geom::{
     ccw_delta, circumcenter, coinc_key, pole_of_ref, rect_corners, rect_from_three_points, solver_angle_deg, v, V,
 };
-use crate::model::{proj_end_samples, Constraint, Curve, Entity};
+use crate::model::{proj_end_samples, Constraint, Curve, Entity, RECT_CENTER};
 use crate::solver::{
     self, solve_sketch, Axis, Drag, SArc, SCircle, SConstraint, SLine, SPoint, SolveError, SolveInput, SolveResult,
 };
@@ -267,6 +267,10 @@ impl Compiler {
                     .collect();
                 self.pole_map.insert(id.clone(), ids);
             }
+            Entity::Ellipse { id, x, y, .. } => {
+                let c = self.get_point(*x, *y, false);
+                self.point_map.insert(id.clone(), c);
+            }
             Entity::Point { id, x, y } => {
                 let p = self.get_point(*x, *y, true);
                 self.point_map.insert(id.clone(), p);
@@ -374,6 +378,22 @@ impl Compiler {
             return self.arc_map.get(ent).map(|a| a.center.clone());
         }
         self.endpoint_point(ent, p)
+    }
+
+    /// Holds the middle of a rectangle's diagonal, unless both its ends are fixed already.
+    fn fix_rect_center(&mut self, id: &str, rect: &str) {
+        let Some([a, _, b, _]) = self.rect_map.get(rect).map(Vec::as_slice) else { return };
+        if self.fixed_pts.contains(a) && self.fixed_pts.contains(b) {
+            return;
+        }
+        let (a, b, line) = (a.clone(), b.clone(), format!("{rect}~c"));
+        let at = |id: &String| self.points.iter().find(|p| p.id == *id).map(|p| (p.x, p.y));
+        let (Some(p), Some(q)) = (at(&a), at(&b)) else { return };
+        let mid = self.get_point((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0, false);
+        self.fixed_pts.insert(mid.clone());
+        self.lines.push(SLine { id: line.clone(), p1: a, p2: b });
+        self.push(format!("{id}a"), SConstraint::PointOnLine { p: mid.clone(), line: line.clone() });
+        self.push(format!("{id}b"), SConstraint::PointOnPerpBisector { p: mid, line });
     }
 
     fn user_constraint(&mut self, i: usize, c: &Constraint) {
@@ -515,6 +535,8 @@ impl Compiler {
             Constraint::Fix { e, p } => {
                 if let Some(p) = self.dim_point(e, *p) {
                     self.fixed_pts.insert(p);
+                } else if idx(*p) == RECT_CENTER {
+                    self.fix_rect_center(&id, e);
                 }
             }
             Constraint::Collinear { l1, l2 } => {
@@ -868,6 +890,10 @@ fn write_entity(k: &Compiler, r: &SolveResult, e: &Entity) -> Entity {
         }
         Entity::Point { id, .. } => match k.point_map.get(id).and_then(at) {
             Some(p) => Entity::Point { id: id.clone(), x: p.x, y: p.y },
+            None => e.clone(),
+        },
+        Entity::Ellipse { id, rx, ry, angle, .. } => match k.point_map.get(id).and_then(at) {
+            Some(p) => Entity::Ellipse { id: id.clone(), x: p.x, y: p.y, rx: *rx, ry: *ry, angle: *angle },
             None => e.clone(),
         },
         Entity::Projected { .. } | Entity::Other { .. } => e.clone(),

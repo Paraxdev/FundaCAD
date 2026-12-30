@@ -3,7 +3,7 @@
 
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch};
-use fundacad_geom::kernel;
+use fundacad_geom::kernel::{self, Kind};
 use fundacad_isolated_test::isolated_test as test;
 use serde_json::{json, Value};
 
@@ -147,6 +147,24 @@ fn a_circle_keeps_its_shape() {
 #[test]
 fn an_ellipse_keeps_its_shape() {
     keeps_its_shape(json!([{"type": "ellipse", "id": "c", "rx": 6, "ry": 2, "x": 4, "y": 1, "angle": 20}]), "ellipse");
+}
+
+#[test]
+fn a_drawn_ellipse_extrudes_to_three_faces_with_a_true_elliptic_rim() {
+    for (rx, ry, angle) in [(6.0, 2.0, 0.0), (2.0, 6.0, 30.0)] {
+        let shape = &build(json!([
+            {"id": "s", "type": "sketch", "plane": "XY",
+             "entities": [{"type": "ellipse", "id": "e", "x": 4, "y": 1, "rx": rx, "ry": ry, "angle": angle}]},
+            {"id": "x", "type": "extrude", "sketch": "s", "distance": 5, "operation": "new"},
+        ]))[0]
+            .shape;
+        assert_eq!((kernel::count(shape, Kind::Face), kernel::count(shape, Kind::Edge)), (3, 3), "{rx} {ry}");
+        assert!((kernel::volume(shape) - std::f64::consts::PI * 60.0).abs() < 1e-6, "{rx} {ry}");
+        let along = f64::to_radians(angle);
+        let half = f64::hypot(rx * along.cos(), ry * along.sin());
+        let b = kernel::bbox(shape).expect("a box");
+        assert!((b[0] - (4.0 - half)).abs() < 1e-4 && (b[3] - (4.0 + half)).abs() < 1e-4, "{b:?} {half}");
+    }
 }
 
 #[test]

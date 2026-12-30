@@ -18,6 +18,7 @@ fn d2(x: f64, y: f64) -> DVec2 {
 pub enum Cutter {
     Poly(Vec<DVec2>),
     Circle(DVec2, f64),
+    Ellipse(super::oval::Oval),
 }
 
 /// Every curve but `skip` as a cutter, polygons included.
@@ -27,6 +28,7 @@ pub fn cutters(ents: &[Entity], polygons: &[(String, Vec<DVec2>)], skip: &str) -
         .filter(|e| e.id() != skip)
         .filter_map(|e| match e {
             Entity::Circle { x, y, radius, .. } => Some(Cutter::Circle(d2(*x, *y), *radius)),
+            Entity::Ellipse { .. } => super::oval::Oval::of(e).map(Cutter::Ellipse),
             _ => super::regions::outline(e)
                 .map(|mut o| {
                     o.push(o[0]);
@@ -110,6 +112,7 @@ pub fn circle_circle_intersect(c1: DVec2, r1: f64, c2: DVec2, r2: f64) -> Vec<DV
 fn seg_hits(c: &Cutter, a: DVec2, b: DVec2) -> Vec<DVec2> {
     match c {
         Cutter::Circle(o, r) => seg_circle_intersect(a, b, *o, *r),
+        Cutter::Ellipse(e) => e.seg_hits(a, b),
         Cutter::Poly(p) => p.windows(2).filter_map(|w| seg_intersect(a, b, w[0], w[1])).collect(),
     }
 }
@@ -117,6 +120,7 @@ fn seg_hits(c: &Cutter, a: DVec2, b: DVec2) -> Vec<DVec2> {
 fn circle_hits(c: &Cutter, o: DVec2, r: f64) -> Vec<DVec2> {
     match c {
         Cutter::Circle(o2, r2) => circle_circle_intersect(o, r, *o2, *r2),
+        Cutter::Ellipse(e) => e.circle_hits(o, r),
         Cutter::Poly(p) => p.windows(2).flat_map(|w| seg_circle_intersect(w[0], w[1], o, r)).collect(),
     }
 }
@@ -746,7 +750,7 @@ pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<Cha
     (!pieces.is_empty() && (!has_spline || pieces.len() == path.len())).then_some(pieces)
 }
 
-/// Every point of a shape through `f`, the angle of a rectangle or polygon through `turn`.
+/// Every point of a shape through `f`, the angle of a rectangle, polygon or ellipse through `turn`.
 fn map_points(e: &Value, f: impl Fn(DVec2) -> DVec2, turn: impl Fn(f64) -> f64) -> Value {
     let mut out = e.clone();
     for (kx, ky) in [("x1", "y1"), ("x2", "y2"), ("mx", "my"), ("x", "y")] {
@@ -761,9 +765,9 @@ fn map_points(e: &Value, f: impl Fn(DVec2) -> DVec2, turn: impl Fn(f64) -> f64) 
             out[k] = Value::Array(pts(e, k).into_iter().map(&f).map(|q| json!({"x": q.x, "y": q.y})).collect());
         }
     }
-    if matches!(ty(e), "rectangle" | "polygon") {
+    if matches!(ty(e), "rectangle" | "polygon" | "ellipse") {
         let a = turn(num(e, "angle"));
-        if a == 0.0 && ty(e) == "rectangle" {
+        if a == 0.0 && ty(e) != "polygon" {
             if let Some(o) = out.as_object_mut() {
                 o.remove("angle");
             }
@@ -782,7 +786,7 @@ pub fn reflect_point(p: DVec2, a: DVec2, b: DVec2) -> DVec2 {
 /// The mirror image across the line through a and b.
 pub fn reflect(e: &Value, a: DVec2, b: DVec2) -> Value {
     let theta = (b.y - a.y).atan2(b.x - a.x).to_degrees();
-    let period = if ty(e) == "rectangle" { 180.0 } else { 360.0 };
+    let period = if matches!(ty(e), "rectangle" | "ellipse") { 180.0 } else { 360.0 };
     map_points(e, |p| reflect_point(p, a, b), |deg| (2.0 * theta - deg).rem_euclid(period))
 }
 
@@ -794,11 +798,12 @@ pub fn rotate_point(p: DVec2, c: DVec2, deg: f64) -> DVec2 {
     c + DVec2::from_angle(deg.to_radians()).rotate(p - c)
 }
 
-/// The shape turned `deg` degrees counterclockwise about c. A rectangle or polygon keeps an explicit angle so writing
-/// the result over the old one replaces it.
+/// The shape turned `deg` degrees counterclockwise about c. A rectangle, polygon or ellipse keeps an explicit angle so
+/// writing the result over the old one replaces it.
 pub fn rotate(e: &Value, c: DVec2, deg: f64) -> Value {
-    let mut out = map_points(e, |p| rotate_point(p, c, deg), |a| (a + deg).rem_euclid(360.0));
-    if matches!(ty(e), "rectangle" | "polygon") && out.get("angle").is_none() {
+    let period = if ty(e) == "ellipse" { 180.0 } else { 360.0 };
+    let mut out = map_points(e, |p| rotate_point(p, c, deg), |a| (a + deg).rem_euclid(period));
+    if matches!(ty(e), "rectangle" | "polygon" | "ellipse") && out.get("angle").is_none() {
         out["angle"] = json!(0.0);
     }
     if ty(e) == "text" {
@@ -808,7 +813,7 @@ pub fn rotate(e: &Value, c: DVec2, deg: f64) -> Value {
 }
 
 /// The lengths a scale changes.
-pub const SIZE_KEYS: [&str; 4] = ["radius", "width", "height", "boxWidth"];
+pub const SIZE_KEYS: [&str; 6] = ["radius", "width", "height", "boxWidth", "rx", "ry"];
 
 /// The shape scaled by f about c, its lengths with it.
 pub fn scale(e: &Value, c: DVec2, f: f64) -> Value {
