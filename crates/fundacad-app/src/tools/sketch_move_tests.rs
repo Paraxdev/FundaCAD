@@ -81,6 +81,20 @@ fn what_is_built_on_a_moved_sketch_goes_along() {
 }
 
 #[test]
+fn an_edit_of_a_step_that_goes_along_survives_the_move() {
+    let was = part();
+    let (moved, mut now) = moving(&was, "s", json!({"dx": 3.0}));
+    let list = now.get_mut("features").unwrap().as_array_mut().unwrap();
+    list[1]["distance"] = json!(20.0);
+    list[0]["name"] = json!("Base");
+    list.iter_mut().find(|f| f["id"] == "mv").unwrap()["dx"] = json!(5.0);
+    moved.apply(&mut now);
+    assert_eq!(feature(&now, "pad").unwrap()["distance"], 20.0);
+    assert_eq!(feature(&now, "s").unwrap()["name"], "Base");
+    near(&feature(&now, "pad").unwrap()["regions"][0], DVec3::new(29.0, 7.0, 5.0));
+}
+
+#[test]
 fn a_moved_sketch_leaves_the_face_it_followed() {
     let was = part();
     let (moved, now) = moving(&was, "t", json!({"dx": 5.0}));

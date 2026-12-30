@@ -54,8 +54,8 @@ pub struct Moved {
     pub centre: Vec3,
     /// The sketches that followed a face or a plane.
     pub detached: Vec<String>,
-    /// Every step a move of them can change.
-    touched: Vec<String>,
+    /// Every step a move of them can change, with the fields it writes. The rest stays free to be edited meanwhile.
+    touched: Vec<(String, Vec<String>)>,
 }
 
 impl Moved {
@@ -83,8 +83,15 @@ impl Moved {
         let centre = (lo + hi) * 0.5;
         let mut moved = Self { feature, before: before.clone(), planes, centre, detached, touched: Vec::new() };
         let any = DMat4::from_rotation_translation(glam::DQuat::from_rotation_y(1.0), DVec3::new(3.0, 5.0, 7.0));
-        moved.touched = moved.carried(any).iter().filter_map(|v| Some(v["id"].as_str()?.to_string())).collect();
+        moved.touched = moved.carried(any).iter().filter_map(|now| moved.written(now)).collect();
         Some(moved)
+    }
+
+    fn written(&self, now: &Value) -> Option<(String, Vec<String>)> {
+        let id = now["id"].as_str()?;
+        let was = feature(&self.before, id)?.as_object()?;
+        let fields = was.keys().filter(|k| was.get(*k) != now.get(k.as_str())).cloned().collect();
+        Some((id.to_string(), fields))
     }
 
     /// Writes the planes and picks where the move as `doc` holds it puts them, counted from the document before it.
@@ -103,9 +110,14 @@ impl Moved {
             steps.into_iter().filter_map(|v| Some((v["id"].as_str()?.to_string(), v))).collect();
         let Some(list) = doc.get_mut("features").and_then(Value::as_array_mut) else { return };
         for v in list {
-            let Some(id) = v["id"].as_str().filter(|id| self.touched.iter().any(|t| t == id)) else { continue };
-            if let Some(now) = at.remove(id).or_else(|| feature(&self.before, id).cloned()) {
-                *v = now;
+            let Some((id, fields)) = self.touched.iter().find(|(id, _)| v["id"] == **id) else { continue };
+            let now = at.remove(id).or_else(|| feature(&self.before, id).cloned());
+            let (Some(now), Some(o)) = (now, v.as_object_mut()) else { continue };
+            for k in fields {
+                match now.get(k) {
+                    Some(x) => o.insert(k.clone(), x.clone()),
+                    None => o.remove(k),
+                };
             }
         }
     }
