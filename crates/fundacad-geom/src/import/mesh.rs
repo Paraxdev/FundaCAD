@@ -325,7 +325,7 @@ fn threemf_meshes(path: &Path) -> Result<Vec<MeshObject>, String> {
                         e.attributes()
                             .flatten()
                             .find(|a| a.key.local_name().as_ref() == key)
-                            .and_then(|a| std::str::from_utf8(&a.value).ok().map(str::to_string))
+                            .and_then(|a| a.unescape_value().ok().map(|v| v.into_owned()))
                     };
                     match local.as_ref() {
                         b"basematerials" | b"colorgroup" => colors.open(attr(b"id")),

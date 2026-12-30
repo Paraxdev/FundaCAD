@@ -83,13 +83,14 @@ fn one_color_is_the_files_and_none_leaves_the_reply_as_it_was() {
 }
 
 #[test]
-fn a_triangle_without_a_group_takes_the_objects() {
+fn a_triangle_without_a_group_takes_the_objects_and_names_are_unescaped() {
     let blue_mostly = |i| if i < 9 { r#"p1="1""# } else { "" };
     let objects = [
-        cube(3, r#"name="Nut" pid="1" pindex="0""#, 0.0, blue_mostly),
+        cube(3, r#"name="Nut &amp; bolt" pid="1" pindex="0""#, 0.0, blue_mostly),
         cube(4, r#"pid="1" pindex="0""#, 20.0, |_| ""),
     ]
     .concat();
     let got = import("inherited", &objects);
+    assert_eq!(got["nodes"][0]["name"], json!("Nut & bolt"));
     assert_eq!((&got["parts"][0]["color"], &got["parts"][1]["color"]), (&json!("#3050c8"), &json!("#d23b30")));
 }
