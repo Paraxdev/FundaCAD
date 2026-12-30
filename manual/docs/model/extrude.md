@@ -27,7 +27,7 @@ While the depth still follows the pointer, a click sets it and finishes the extr
 The step's rows change where the solid starts and stops after it is made.
 
 1. Start: Sketch plane, Offset, Face, Plane or Point.
-2. End: Distance, Up to face, Up to plane, Up to point or Through all. An Up to end ignores the distance, and End offset runs past the target, or stops short when negative.
+2. End: Distance, Up to face, Up to plane, Up to point or Through all. An Up to end ignores the distance, and End offset runs past the target, or stops short when negative. Rest the pointer on a choice to read what it does, with a finger or a pen the open list says it under each one.
 3. Two sided: the second side gets its own distance, taper and end.
 4. Operation: New body, Join, Cut or Intersect.
 

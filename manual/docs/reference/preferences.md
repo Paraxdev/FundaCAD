@@ -11,7 +11,7 @@ Preferences holds the settings that belong to you, not to a document. Open it fr
 | Appearance | Theme, Icons, Home background, Units, Language, Interface size |
 | Viewport | Rendering mode, Reflections, Background, Environment brightness, Tangent edges, Bloom, Path tracer |
 | Navigation | Mouse and keys, Camera smoothing, Orbit pivot, Release inertia, Drag faces to push and pull, Drag edges to fillet, Scrolling, Two-finger scroll |
-| Accessibility | Contrast, Animations, Hover delay, Larger click targets, Single key shortcuts. See [Accessibility](accessibility.md) |
+| Accessibility | Contrast, Solid panels, Animations, Hover delay, Larger click targets, Single key shortcuts. See [Accessibility](accessibility.md) |
 | AI assistants | See [Connect an AI assistant](../ai/connect.md) |
 | Plugins | See [Plugins](../plugins/index.md) |
 | Updates | Check for updates automatically, Check, Channel and Check now, see [Updates](#updates) |
@@ -87,7 +87,7 @@ Theme colors the whole app. These ship with FundaCAD:
 
 System follows your computer's light, dark and contrast settings.
 
-Upload theme… adds your own from a JSON file of color tokens, such as `--bg` and `--accent`, with values in hex or rgb(). Remove asks first, then takes it away again.
+Upload theme… adds your own from a JSON file of color tokens, such as `--bg` and `--accent`, with values in hex or rgb(). Remove asks first, then takes it away again. A theme with too little contrast still works, and the page names the color pairs that fall short, the worst first.
 
 ## Size and text
 
