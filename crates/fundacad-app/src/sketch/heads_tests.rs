@@ -212,6 +212,23 @@ fn a_polygon_shows_its_radius_and_its_sides_without_a_unit() {
 }
 
 #[test]
+fn a_click_draws_no_polygon_with_another_count_than_the_one_typed() {
+    let to = DVec2::new(12.5 + 25.4, -3.75);
+    for bad in ["2", "100"] {
+        let mut e = drawing(Tool::Polygon, DVec2::new(12.5, -3.75), to);
+        dims(&mut e, &format!("\t{bad}"));
+        assert_eq!(e.click(to, 10.), None);
+        assert_eq!((e.entities.len(), e.notice.clone()), (0, Some(crate::sketch::dim_fields::sides_range())), "{bad}");
+        for _ in bad.chars() {
+            e.dims_key("backspace", None, false, 1.);
+        }
+        dims(&mut e, "7");
+        e.click(to, 10.).unwrap();
+        assert_eq!(e.entities[0]["sides"], 7);
+    }
+}
+
+#[test]
 fn a_slot_is_typed_in_one_go_or_its_width_after_the_second_center() {
     let (from, to) = (DVec2::new(12.5, -3.75), DVec2::new(20.5, 2.25));
     let slot = |e: &super::Editor| {

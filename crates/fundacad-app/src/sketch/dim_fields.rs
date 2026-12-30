@@ -170,6 +170,10 @@ pub enum Step {
     Commit,
 }
 
+pub fn sides_range() -> String {
+    crate::i18n::tr!("sketch.dim.sidesRange", min = *SIDES.start(), max = *SIDES.end())
+}
+
 impl DimFields {
     pub fn new(tool: Tool, pts: &[DVec2], cursor: DVec2) -> Option<Self> {
         let names = names(tool, pts);
@@ -201,6 +205,12 @@ impl DimFields {
         }
     }
 
+    /// Whether a count of sides is typed that no polygon can have.
+    pub fn sides_refused(&self) -> bool {
+        let typed = |f: &DimField| f.text.as_ref().is_some_and(|t| !t.trim().is_empty());
+        self.fields.iter().any(|f| f.name == Name::Sides && typed(f) && f.value.is_none())
+    }
+
     pub fn touched(&self) -> bool {
         self.fields.iter().any(|f| f.locked)
     }
@@ -221,9 +231,7 @@ impl DimFields {
         }
         match &v {
             Err(e) => Err(e.clone()),
-            Ok(_) if sides && f.value.is_none() => {
-                Err(crate::i18n::tr!("sketch.dim.sidesRange", min = *SIDES.start(), max = *SIDES.end()))
-            }
+            Ok(_) if sides && f.value.is_none() => Err(sides_range()),
             Ok(_) if short => {
                 let min = crate::prefs::units::display_round(floor / length_unit) + 0.;
                 let min = crate::i18n::show_stored(&min.to_string(), crate::i18n::decimal_mark());

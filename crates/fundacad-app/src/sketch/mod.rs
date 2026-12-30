@@ -1189,6 +1189,11 @@ impl Editor {
                     self.too_small();
                     return None;
                 }
+                if let Some(d) = self.dims_in.as_mut().filter(|d| d.sides_refused()) {
+                    d.problem = Some(dim_fields::sides_range());
+                    self.notice = d.problem.clone();
+                    return None;
+                }
                 self.clicks.clear();
                 let id = if self.tool == Tool::Circle {
                     let id = self.add_entity(
