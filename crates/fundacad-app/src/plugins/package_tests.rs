@@ -15,15 +15,15 @@ fn temp(name: &str) -> PathBuf {
     dir
 }
 
-const WASM: &[u8] = b"\0asm\x01\0\0\0";
+pub(in crate::plugins) const WASM: &[u8] = b"\0asm\x01\0\0\0";
 
-fn manifest(id: &str, version: &str) -> String {
+pub(in crate::plugins) fn manifest(id: &str, version: &str) -> String {
     json!({"format": 1, "hostApi": "1.0", "id": id, "name": "Knurl", "version": version, "summary": "Knurled faces",
            "grants": ["document.read", "geometry.build"], "featureTypes": ["knurl"], "geometryWasm": "geometry.wasm"})
     .to_string()
 }
 
-fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+pub(in crate::plugins) fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
     zip_with(files, zip::CompressionMethod::Stored)
 }
 

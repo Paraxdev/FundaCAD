@@ -4772,6 +4772,7 @@
   "plugins.candidate.author": "作者 {author}",
   "plugins.candidate.replaces": "バージョン {version} を置き換え",
   "plugins.candidate.file": "{file}、{size}、ダイジェスト {digest}",
+  "plugins.candidate.more": "この後: {names}",
   "plugins.sandbox.core": "FundaCAD の一部です。リストは使用するものです。",
   "plugins.sandbox.package": "サンドボックスで動作し、リストにあることだけができます。",
   "plugins.logicFailed": "ウィンドウ側が起動しませんでした: {why}",

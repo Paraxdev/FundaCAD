@@ -228,8 +228,11 @@ fn the_hint_names_a_file_it_cannot_read_and_says_when_a_drop_waits() {
         hint(&[("import", "Adds a.stl to Lid"), ("history", "The files open once the current task is done.")])
     );
     assert_eq!(
-        said(&["gears.fplugin", "b.fplugin"], true, Goes::New),
-        hint(&[("settings", "Shows the plugin gears.fplugin in Preferences"), ("warning", "Leaves out b.fplugin")])
+        said(&["gears.fplugin", "b.fplugin", "x.txt"], true, Goes::New),
+        hint(&[
+            ("settings", "Shows the plugins gears.fplugin, b.fplugin in Preferences"),
+            ("warning", "Leaves out x.txt")
+        ])
     );
 }
 
