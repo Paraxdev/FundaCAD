@@ -48,12 +48,14 @@ fn center(e: &Entity) -> Option<DVec2> {
     })
 }
 
-/// Where each geometric constraint's badge sits, as glyphs.ts's constraintGlyphs.
+/// Where each geometric constraint's badge sits, as glyphs.ts's constraintGlyphs, `fix_point` finding a point a Fix
+/// holds.
 pub fn constraint_glyphs(
     solved: &[Entity],
     constraints: &[Value],
     conflicts: &HashSet<usize>,
     over: &HashSet<usize>,
+    fix_point: &dyn Fn(&str, i64) -> Option<DVec2>,
 ) -> Vec<Glyph> {
     let by_id = |id: &str| solved.iter().find(|e| e.id() == id);
     let field = |c: &Value, k: &str| c.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -86,7 +88,7 @@ pub fn constraint_glyphs(
                 "midpoint" | "symmetric" => at(c, "line"),
                 "pointOnCurve" => point(c, "e", "p"),
                 "horizontalPoints" | "verticalPoints" => both(point(c, "e1", "p1"), point(c, "e2", "p2")),
-                "fix" => point(c, "e", "p"),
+                "fix" => fix_point(&field(c, "e"), c.get("p").and_then(Value::as_i64).unwrap_or(0)),
                 _ => None,
             }?;
             let soft = super::solve::is_soft(c);

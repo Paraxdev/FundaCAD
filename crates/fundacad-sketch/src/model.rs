@@ -85,6 +85,9 @@ pub enum Entity {
     },
 }
 
+/// The point index a Fix names a rectangle's center by, after its four corners. No other constraint takes it.
+pub const RECT_CENTER: i64 = 4;
+
 impl Entity {
     pub fn id(&self) -> &str {
         match self {
@@ -190,8 +193,8 @@ pub struct OffsetPair {
     pub flip: bool,
 }
 
-/// FundaCAD 1's constraint union. `p` indices are 0 and 1 for start and end, 0 to 3 for rectangle corners and 2 for an
-/// arc centre. A rectangle edge is named `<rect>~<k>`.
+/// FundaCAD 1's constraint union. `p` indices are 0 and 1 for start and end, 0 to 3 for rectangle corners, 2 for an
+/// arc centre and `RECT_CENTER`. A rectangle edge is named `<rect>~<k>`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Constraint {

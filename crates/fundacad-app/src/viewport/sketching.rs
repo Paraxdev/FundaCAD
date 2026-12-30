@@ -1069,7 +1069,8 @@ impl Viewport {
     /// The constraint glyphs the palette shows, each with its place in the window.
     fn glyphs_on_screen(&self) -> Vec<(Glyph, Point<Pixels>)> {
         let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.constraints) else { return Vec::new() };
-        glyphs::constraint_glyphs(&e.solved.entities, &e.constraints, &e.solved.conflicts, &e.solved.over)
+        let at = |id: &str, p: i64| e.fix_points(id).into_iter().find(|(k, _)| *k == p).map(|(_, q)| q);
+        glyphs::constraint_glyphs(&e.solved.entities, &e.constraints, &e.solved.conflicts, &e.solved.over, &at)
             .into_iter()
             .filter_map(|g| self.to_screen(e.plane.to_3d(g.pos).as_vec3()).map(|s| (g, s)))
             .collect()

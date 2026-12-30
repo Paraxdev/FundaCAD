@@ -1286,12 +1286,26 @@ impl Editor {
     /// FC1 pinOriginPoint: the point of `id` drawn on the origin snap stays there.
     fn pin_origin(&mut self, id: &str) {
         let Some(o) = self.pin.take() else { return };
-        let Some(e) = self.entities.iter().find(|e| e["id"] == id) else { return };
-        let points = solve::resolve(std::slice::from_ref(e), &self.params).first().map(Entity::dim_ref_points);
-        let at = points.into_iter().flatten().find(|(_, q)| DVec2::new(q.x, q.y).distance(o) < 1e-3);
-        if let Some((p, _)) = at {
+        if let Some((p, _)) = self.fix_points(id).into_iter().find(|(_, q)| q.distance(o) < 1e-3) {
             self.constraints.push(json!({"type": "fix", "e": id, "p": p}));
         }
+    }
+
+    /// The points of `id` a Fix can hold, also the ones the solver does not know: a rectangle's and a polygon's center
+    /// and the ends of a slot.
+    pub fn fix_points(&self, id: &str) -> Vec<(i64, DVec2)> {
+        let Some(e) = self.entities.iter().find(|e| e["id"] == id) else { return Vec::new() };
+        let mut out: Vec<_> =
+            solve::resolve(std::slice::from_ref(e), &self.params).iter().flat_map(body_drag::refs).collect();
+        let more: &[(i64, &str, &str)] = match e["type"].as_str() {
+            Some("rectangle") => &[(fundacad_sketch::model::RECT_CENTER, "x", "y")],
+            Some("polygon") => &[(0, "x", "y")],
+            Some("slot") => &[(0, "x1", "y1"), (1, "x2", "y2")],
+            _ => &[],
+        };
+        let at = |x: &str, y: &str| Some(DVec2::new(field(e, x, &self.params)?, field(e, y, &self.params)?));
+        out.extend(more.iter().filter_map(|(p, x, y)| Some((*p, at(x, y)?))));
+        out
     }
 
     fn finish(&mut self, id: &str) -> Option<String> {

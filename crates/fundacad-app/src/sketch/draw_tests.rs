@@ -365,6 +365,38 @@ fn a_tangent_arc_to_a_point_almost_straight_ahead_or_behind_is_none() {
 }
 
 #[test]
+fn a_center_or_a_slot_end_drawn_on_the_origin_snap_is_held_there_until_its_fix_goes() {
+    let (o, far) = (p(0.3, -0.2), p(18.3, 13.9));
+    for (tool, clicks, held, at) in [
+        (Tool::CenterRectangle, vec![o, far], 4, far),
+        (Tool::Polygon, vec![o, far], 0, far),
+        (Tool::Slot, vec![o, p(20.0, 0.0), p(10.0, 5.0)], 0, p(10.0, 5.0)),
+        (Tool::Slot, vec![p(20.0, 0.0), o, p(10.0, 5.0)], 1, p(10.0, 5.0)),
+    ] {
+        let mut e = drawn(tool, &[]);
+        for q in clicks {
+            e.click(q, PPM);
+        }
+        let id = e.entities[0]["id"].as_str().unwrap().to_string();
+        assert_eq!(e.constraints, [json!({"type": "fix", "e": id, "p": held})], "{tool:?}");
+        assert!(e.solved.ok && e.solved.conflicts.is_empty() && e.solved.over.is_empty());
+        assert_eq!(e.fix_points(&id).iter().find(|(k, _)| *k == held).unwrap().1, DVec2::ZERO);
+        let was = e.entities.clone();
+        let pull = |e: &mut Editor| {
+            e.arm(Tool::Select);
+            e.body_start(at, 1.0);
+            e.drag_snapped(at + p(9.0, 4.0), PPM, false);
+            e.drag_end()
+        };
+        assert_eq!((pull(&mut e), &e.entities), (None, &was), "{tool:?}");
+        assert_eq!(e.notice.take(), Some(crate::i18n::t("sketch.mode.pointFixed")));
+        e.constraints.clear();
+        e.resolve(false);
+        assert!(pull(&mut e).is_some() && e.entities != was, "{tool:?}");
+    }
+}
+
+#[test]
 fn a_point_drawn_on_the_origin_snap_is_held_there() {
     // The world origin lies at (-3, 4) of this sketch.
     let plane = json!({"origin": [3.0, 0.0, -4.0], "normal": [0.0, -1.0, 0.0], "xdir": [1.0, 0.0, 0.0]});
