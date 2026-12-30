@@ -110,12 +110,15 @@ fn a_label_moves_just_clear_of_a_badge_and_stays_put_when_clear() {
     assert_eq!(clear_shift(label, d(0., 0.), &[glyph]), 0.);
     let wall = Rect { c: d(150., 100.), half: d(200., 200.) };
     assert_eq!(clear_shift(label, d(1., 0.), &[wall]), 0., "nothing within reach leaves it where it was");
+    let beyond = Rect { c: d(190., 121.), half: d(60., 12.) };
+    let t = clear_shift(label, d(1., 0.), &[glyph, beyond]);
+    assert!(!Rect { c: label.c + d(t, 0.), ..label }.overlaps(&glyph), "it grazes the wide one, not the glyph, {t}");
 }
 
 #[test]
 fn a_pill_grows_with_its_text() {
-    assert!(pill_size("123 mm").x > pill_size("4 mm").x);
-    assert_eq!(pill_size("4 mm").y, pill_size("fx: 40.5 mm").y);
+    assert!(pill_size("123 mm", 1.).x > pill_size("4 mm", 1.).x);
+    assert_eq!(pill_size("4 mm", 1.).y, pill_size("fx: 40.5 mm", 1.).y);
     assert!(Rect { c: d(0., 0.), half: d(2., 2.) }.contains(d(2., -2.)));
 }
 

@@ -681,7 +681,7 @@ impl Render for StressPanel {
         let right = if stage_w - RIGHT_CLEAR - width >= FLOAT_GAP { RIGHT_CLEAR } else { FLOAT_GAP };
         let size = window.viewport_size();
         // Below the view cube, as FundaCAD 1's panel sits under its cube.
-        let top = super::view_cube::MARGIN + super::view_cube::SIZE + FLOAT_GAP;
+        let top = super::view_cube::MARGIN + super::view_cube::size() + FLOAT_GAP;
         let room = (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.) - top - FLOAT_GAP;
 
         let head = div()

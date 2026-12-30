@@ -15,6 +15,7 @@ use super::origin_tiles::{self as tiles, PlaneOnScreen, TileState};
 use super::renderer::DatumVertex;
 use super::round_face::{self as rf, Round};
 use super::Viewport;
+use crate::prefs::label_size;
 use crate::sketch::Plane;
 
 /// Where a press during the plane pick lands.
@@ -114,14 +115,14 @@ impl Viewport {
             Some(DVec2::new(s.x.as_f32() as f64, s.y.as_f32() as f64))
         };
         let on = tiles::tiles_on_screen(unit, eye, parallel, project)?;
-        let labels = tiles::place_labels(&on, tiles::LABEL_BOX_PX);
+        let labels = tiles::place_labels(&on, tiles::label_box());
         Some((on, labels))
     }
 
     fn origin_tile_at(&self, position: Point<Pixels>) -> Option<(Plane, Value)> {
         let (on, labels) = self.tiles_on_screen()?;
         let p = DVec2::new(position.x.as_f32() as f64, position.y.as_f32() as f64);
-        let hit = tiles::pick_plane_on_screen(&on, &labels, p, tiles::HIT_MIN_PX, tiles::LABEL_BOX_PX)?;
+        let hit = tiles::pick_plane_on_screen(&on, &labels, p, tiles::HIT_MIN_PX, tiles::label_box())?;
         let name = tiles::NAMES[hit.plane];
         Some((Plane::named(name)?, json!(name)))
     }
@@ -202,6 +203,7 @@ impl Viewport {
     pub(super) fn tile_labels(&self, ink: Hsla) -> Option<AnyElement> {
         let (on, labels) = self.tiles_on_screen()?;
         let states = tiles::tile_states(self.tile_hovered());
+        let label = tiles::label_box();
         let origin = self.win.bounds.origin;
         let tile_ink = self.sketch_ui.tile_ink.unwrap_or(tiles::NOIR_TEXT);
         let mut layer = div().absolute().top_0().left_0().size_full();
@@ -213,7 +215,7 @@ impl Viewport {
             let mut colour: Hsla =
                 if state == TileState::Hot { rgb(tiles::rim_colour(t.plane, tile_ink)).into() } else { ink };
             colour.a = state.look().label;
-            let (w, h) = (tiles::LABEL_BOX_PX.x as f32 * grow, tiles::LABEL_BOX_PX.y as f32 * grow);
+            let (w, h) = (label.x as f32 * grow, label.y as f32 * grow);
             layer = layer.child(
                 div()
                     .absolute()
@@ -224,7 +226,7 @@ impl Viewport {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(tiles::LABEL_FONT_PX * grow))
+                    .text_size(label_size::font(tiles::LABEL_FONT_PX) * grow)
                     .font_weight(FontWeight::BOLD)
                     .text_color(colour)
                     .child(tiles::NAMES[t.plane]),

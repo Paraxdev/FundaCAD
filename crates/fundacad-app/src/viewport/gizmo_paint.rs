@@ -264,9 +264,11 @@ impl Viewport {
 
 /// A gizmo drag's value in a pill centred on `at`, relative to the viewport.
 pub(super) fn readout(at: Point<Pixels>, text: String, cx: &App) -> AnyElement {
-    use crate::theme::ActiveTheme;
+    use crate::prefs::label_size;
+    use crate::theme::{ActiveTheme, FS_MICRO};
     let t = cx.theme();
-    let (w, h) = (96.0, 24.0);
+    let k = label_size::scale();
+    let (w, h) = (96.0 * k, 24.0 * k);
     div()
         .absolute()
         .left(at.x - px(w / 2.0))
@@ -284,7 +286,7 @@ pub(super) fn readout(at: Point<Pixels>, text: String, cx: &App) -> AnyElement {
                 .bg(Hsla::from(t.panel))
                 .border_1()
                 .border_color(Hsla::from(t.accent))
-                .text_size(px(11.))
+                .text_size(label_size::font(FS_MICRO))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(Hsla::from(t.text))
                 .child(text),

@@ -157,6 +157,28 @@ fn a_long_error_leaves_the_cube_and_the_phone_menu_free() {
 }
 
 #[test]
+fn a_large_view_cube_leaves_a_phones_notice_and_targets_their_room() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    crate::settings::write(crate::prefs::label_size::KEY, &"xl");
+    for at in SIZES {
+        fit(cx, at, bars(at), 0.);
+        let cube = cx.debug_bounds("view-cube").expect("the cube is drawn");
+        assert!(cube.size.width >= px(super::view_cube::SIZE) && inside(cube, at, bars(at)), "{at:?} {cube:?}");
+        cx.update(|_, cx| {
+            crate::overlay::toast(cx, crate::overlay::Toast::error("Failed to open the document. ".repeat(4)))
+        });
+        settle(cx);
+        let notice = cx.debug_bounds("error-notice").expect("error shown");
+        assert!(notice.size.width >= px(70.) && !notice.intersects(&cube), "{at:?} {notice:?} {cube:?}");
+        assert_eq!(faults(cx, at), Vec::<String>::new(), "{at:?}");
+    }
+    fit(cx, (1400., 900.), Edges::default(), 0.);
+    let cube = cx.debug_bounds("view-cube").expect("the cube is drawn");
+    assert_eq!(cube.size.width, px(180.));
+}
+
+#[test]
 fn every_target_is_a_fingers_and_stays_in_the_window() {
     let mut app = TestAppContext::single();
     let (_, shell, cx) = bare(&mut app);

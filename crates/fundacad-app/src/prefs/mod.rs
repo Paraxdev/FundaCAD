@@ -2,6 +2,7 @@
 //! store under FundaCAD 1's names and applied the moment it changes.
 
 pub mod direct_edit;
+pub mod label_size;
 mod language;
 pub mod lighter;
 pub mod mcp;

@@ -229,9 +229,9 @@ pub fn angle_arc(
     lines
 }
 
-/// A label pill's size in screen px, for medium 12 px figures.
-pub fn pill_size(text: &str) -> DVec2 {
-    DVec2::new(text.chars().count() as f64 * 7. + 14., 22.)
+/// A label pill's size in screen px, for medium 12 px figures drawn `scale` as large.
+pub fn pill_size(text: &str, scale: f64) -> DVec2 {
+    DVec2::new(text.chars().count() as f64 * 7. + 14., 22.) * scale
 }
 
 /// A screen box by its centre and half size.
@@ -244,6 +244,12 @@ pub struct Rect {
 impl Rect {
     pub fn overlaps(&self, o: &Rect) -> bool {
         (self.c.x - o.c.x).abs() < self.half.x + o.half.x && (self.c.y - o.c.y).abs() < self.half.y + o.half.y
+    }
+
+    /// The area it shares with `o`.
+    fn shared(&self, o: &Rect) -> f64 {
+        let over = (self.half + o.half - (self.c - o.c).abs()).max(DVec2::ZERO).min(2. * self.half.min(o.half));
+        over.x * over.y
     }
 
     pub fn contains(&self, p: DVec2) -> bool {
@@ -322,19 +328,23 @@ pub fn leader(c: DVec2, half: DVec2, p: DVec2) -> Option<(DVec2, DVec2)> {
 }
 
 /// How far in px `label` slides along the screen direction `dir` to clear every box in `taken`. Zero when it is clear
-/// where it is, or when no spot within reach is.
+/// where it is. When no spot within reach is clear, the nearest where the least is covered.
 pub fn clear_shift(label: Rect, dir: DVec2, taken: &[Rect]) -> f64 {
     let dir = dir.normalize_or_zero();
     if dir == DVec2::ZERO {
         return 0.;
     }
-    let mut t = 0.;
+    let (mut t, mut best) = (0., (f64::INFINITY, 0.));
     while t <= SLIDE_MAX_PX {
         let at = Rect { c: label.c + dir * t, ..label };
-        if !taken.iter().any(|o| at.overlaps(o)) {
-            return t;
+        let covered: f64 = taken.iter().map(|o| at.shared(o)).sum();
+        if covered < best.0 {
+            best = (covered, t);
+        }
+        if covered <= 0. {
+            break;
         }
         t += SLIDE_STEP_PX;
     }
-    0.
+    best.1
 }

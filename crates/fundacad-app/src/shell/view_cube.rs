@@ -15,10 +15,13 @@ use crate::commands;
 use crate::i18n::{t, t_with};
 use crate::overlay::{self, MenuItem, MenuRow};
 use crate::theme::{Rgb, Theme, W_SEMIBOLD};
+use crate::ui::compact;
 use crate::viewport::Viewport;
 
-/// The corner box, px.
+/// The corner box at Medium viewport labels, px.
 pub const SIZE: f32 = 120.;
+/// The most of a phone's width and height a large one takes, so a notice still fits beside it.
+const PHONE_SHARE: (f32, f32) = (0.32, 0.36);
 /// The gap to the stage's top and to the view controls.
 pub const MARGIN: f32 = 14.;
 const HALF: f32 = 0.5;
@@ -31,9 +34,19 @@ const CORNER_NUB: f32 = 0.18;
 const NUB_IDLE_OPACITY: f32 = 0.35;
 const NUB_HOVER_OPACITY: f32 = 0.95;
 const LABEL_W: f32 = 60.;
+const LABEL_H: f32 = 16.;
 /// FC1 paintLabel's dot under the label of a redefined side.
 const MARK: f32 = 4.;
 const MARK_DROP: f32 = 3.;
+
+/// The corner box as the viewport label size has it, px.
+pub fn size() -> f32 {
+    let size = (SIZE * crate::prefs::label_size::scale()).round();
+    match compact::now() {
+        now if now.on => size.min((now.w * PHONE_SHARE.0).min(now.h * PHONE_SHARE.1).max(SIZE)),
+        _ => size,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -250,6 +263,8 @@ impl Shell {
     pub(super) fn view_cube(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let cube = layout(rotation(self.viewport.read(cx).camera()));
         let hovered = self.cube.hovered;
+        let size = size();
+        let k = size / SIZE;
         let redefined: Vec<Side> = {
             let v = self.viewport.read(cx);
             Side::ALL.into_iter().filter(|s| v.view_override(s.command()).is_some()).collect()
@@ -262,7 +277,7 @@ impl Shell {
             |_, _, _| {},
             move |bounds, _, window, _| {
                 let o = bounds.origin;
-                let at = |v: Vec2| point(o.x + px(v.x), o.y + px(v.y));
+                let at = |v: Vec2| point(o.x + px(v.x * k), o.y + px(v.y * k));
                 let fill = |q: &[Vec2; 4], c: Rgb, window: &mut Window| {
                     let mut path = PathBuilder::fill();
                     path.move_to(at(q[0]));
@@ -305,14 +320,14 @@ impl Shell {
             let lit = hovered == Some(Part::Plate(*side));
             div()
                 .absolute()
-                .left(px(at.x - LABEL_W / 2.))
-                .top(px(at.y - 8.))
-                .w(px(LABEL_W))
-                .h(px(16.))
+                .left(px((at.x - LABEL_W / 2.) * k))
+                .top(px((at.y - LABEL_H / 2.) * k))
+                .w(px(LABEL_W * k))
+                .h(px(LABEL_H * k))
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(9. + 2. * facing))
+                .text_size(px((9. + 2. * facing) * k))
                 .font_weight(W_SEMIBOLD)
                 .text_color(if lit { hot_ink } else { ink })
                 .opacity(((facing - 0.3) / 0.4).clamp(0., 1.))
@@ -322,21 +337,22 @@ impl Shell {
                         div()
                             .absolute()
                             .bottom(-px(MARK_DROP))
-                            .left(px((LABEL_W - MARK) / 2.))
+                            .left(px((LABEL_W * k - MARK) / 2.))
                             .size(px(MARK))
                             .rounded_full()
                             .bg(if lit { hot_ink } else { hot }),
                     )
                 })
         });
-        let local = |this: &Shell, pos: Point<Pixels>, cx: &App| {
+        let local = move |this: &Shell, pos: Point<Pixels>, cx: &App| {
             let b = this.cube_bounds.get();
             let p = Vec2::new((pos.x - b.origin.x) / px(1.), (pos.y - b.origin.y) / px(1.));
-            hit(&layout(rotation(this.viewport.read(cx).camera())), p)
+            hit(&layout(rotation(this.viewport.read(cx).camera())), p / k)
         };
         div()
             .id("view-cube")
-            .size(px(SIZE))
+            .debug_selector(|| "view-cube".into())
+            .size(px(size))
             .relative()
             .when(hovered.is_some(), |d| d.cursor_pointer())
             .child(painted)

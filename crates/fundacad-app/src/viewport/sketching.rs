@@ -11,6 +11,7 @@ use super::sketch_start::{Route, Target};
 use super::{drag, pick, Viewport};
 use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
+use crate::prefs::label_size;
 use crate::shell::numpad;
 use crate::shell::tool_chrome::{self, ToolChrome};
 use crate::shell::value_popup;
@@ -49,6 +50,7 @@ const PROJECT_HOVER: u32 = 0x33aaff;
 const OUTLINE_ALPHA: f32 = 0.85;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
 const GLYPH: (f32, f32) = (20., 16.);
+const GLYPH_ICON: f32 = 12.;
 /// How far the parallel and perpendicular guide runs past the line's ends, in pixels.
 const GUIDE_PAST: f64 = 60.;
 /// FC1's infer tag sits this far left of and above the cursor, the size fields sit to its right.
@@ -57,6 +59,11 @@ const INFER_TAG: (f32, f32) = (14., 34.);
 const SNAP_TAG: (f32, f32) = (12., 26.);
 /// The undo step a new dimension keeps open until its value is typed.
 const DIM_STEP: &str = "sketch-dim";
+
+fn glyph_size() -> (f32, f32) {
+    let k = label_size::scale();
+    (GLYPH.0 * k, GLYPH.1 * k)
+}
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -1079,7 +1086,8 @@ impl Viewport {
         }
         let screen: Vec<_> =
             self.glyphs_on_screen().iter().map(|(g, s)| (g.index, f32::from(s.x), f32::from(s.y))).collect();
-        glyphs::hit(&screen, f32::from(position.x), f32::from(position.y), (GLYPH.0 / 2., GLYPH.1 / 2.))
+        let (w, h) = glyph_size();
+        glyphs::hit(&screen, f32::from(position.x), f32::from(position.y), (w / 2., h / 2.))
     }
 
     /// Lights what the hovered glyph's constraint acts on, as a hovered Relations row does.
@@ -1125,7 +1133,9 @@ impl Viewport {
         let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.dimensions) else { return Vec::new() };
         let mm_per_px = 1.0 / self.px_per_mm();
         let unit = crate::prefs::units::current();
-        let glyph = DVec2::new(GLYPH.0 as f64, GLYPH.1 as f64) / 2.;
+        let scale = f64::from(label_size::scale());
+        let (w, h) = glyph_size();
+        let glyph = DVec2::new(f64::from(w), f64::from(h)) / 2.;
         let mut taken: Vec<Rect> =
             self.glyphs_on_screen().into_iter().map(|(_, s)| Rect { c: window_px(s), half: glyph }).collect();
         let screen = |p: DVec2| self.to_screen(e.plane.to_3d(p).as_vec3()).map(window_px);
@@ -1144,7 +1154,7 @@ impl Viewport {
             else {
                 continue;
             };
-            let half = annot::pill_size(&text) / 2.;
+            let half = annot::pill_size(&text, scale) / 2.;
             let step = ahead - c;
             let shift = annot::clear_shift(Rect { c, half }, step, &taken);
             if shift > 0. && step.length() > 1e-9 && dim.place.is_none() {
@@ -1701,7 +1711,7 @@ impl Viewport {
                     .shadow(t.float_shadow.clone())
                     .when(!d.driven, |d| d.cursor_pointer())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .text_size(px(crate::theme::FS_SMALL))
+                    .text_size(label_size::font(crate::theme::FS_SMALL))
                     .font_weight(crate::theme::W_MEDIUM)
                     .text_color(ink)
                     .child(div().when(typing && self.sketch_ui.typing_all, |d| d.bg(t.accent_wash)).child(p.text)),
@@ -1737,6 +1747,8 @@ impl Viewport {
         }
         let (accent, hot, error, warn, text, bg) = (t.accent, t.accent_hot, t.error, t.warn, t.text, t.float_bg);
         let solid = t.float_bg_solid;
+        let (glyph_w, glyph_h) = glyph_size();
+        let mark = GLYPH_ICON * label_size::scale();
         let shadow = t.float_shadow.clone();
         let badges_live = self.sketch.as_ref().is_some_and(|e| e.tool == Tool::Select);
         let mut seen: Vec<usize> = Vec::new();
@@ -1757,10 +1769,10 @@ impl Viewport {
                 div()
                     .id(ElementId::Name(id.into()))
                     .absolute()
-                    .left(s.x - origin.x - px(GLYPH.0 / 2.))
-                    .top(s.y - origin.y - px(GLYPH.1 / 2.))
-                    .w(px(GLYPH.0))
-                    .h(px(GLYPH.1))
+                    .left(s.x - origin.x - px(glyph_w / 2.))
+                    .top(s.y - origin.y - px(glyph_h / 2.))
+                    .w(px(glyph_w))
+                    .h(px(glyph_h))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1770,7 +1782,7 @@ impl Viewport {
                     .when(soft, |d| d.border_1().border_dashed().border_color(accent.mix(0.45, text)))
                     .shadow(shadow.clone())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .child(crate::ui::icon(g.icon, 12., ink))
+                    .child(crate::ui::icon(g.icon, mark, ink))
                     .when(badges_live, |d| d.cursor_pointer().tooltip(crate::ui::tooltip::text(tip))),
             );
         }
@@ -1782,10 +1794,10 @@ impl Viewport {
             layer = layer.child(
                 div()
                     .absolute()
-                    .left(s.1.x - origin.x - px(INFER_TAG.0 + GLYPH.0))
+                    .left(s.1.x - origin.x - px(INFER_TAG.0 + glyph_w))
                     .top(s.1.y - origin.y - px(INFER_TAG.1))
-                    .w(px(GLYPH.0))
-                    .h(px(GLYPH.1))
+                    .w(px(glyph_w))
+                    .h(px(glyph_h))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1794,7 +1806,7 @@ impl Viewport {
                     .bg(bg)
                     .shadow(shadow.clone())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .child(crate::ui::icon(s.0, 12., hot)),
+                    .child(crate::ui::icon(s.0, mark, hot)),
             );
         }
         let snapped = self.sketch.as_ref().and_then(|e| {
@@ -1808,14 +1820,14 @@ impl Viewport {
                 div()
                     .absolute()
                     .left(s.x - origin.x + px(SNAP_TAG.0))
-                    .top(s.y - origin.y - px(SNAP_TAG.1))
+                    .top(s.y - origin.y - px(SNAP_TAG.1 * label_size::scale()))
                     .px(px(crate::theme::S_2))
                     .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                     .squircle()
                     .bg(bg)
                     .shadow(shadow.clone())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .text_size(px(crate::theme::FS_MICRO))
+                    .text_size(label_size::font(crate::theme::FS_MICRO))
                     .font_weight(crate::theme::W_MEDIUM)
                     .text_color(text)
                     .whitespace_nowrap()
@@ -1828,10 +1840,10 @@ impl Viewport {
                 div()
                     .id(("sketch-pattern", n))
                     .absolute()
-                    .left(s.x - origin.x - px(GLYPH.0 / 2.))
-                    .top(s.y - origin.y - px(GLYPH.1 / 2.))
-                    .w(px(GLYPH.0))
-                    .h(px(GLYPH.1))
+                    .left(s.x - origin.x - px(glyph_w / 2.))
+                    .top(s.y - origin.y - px(glyph_h / 2.))
+                    .w(px(glyph_w))
+                    .h(px(glyph_h))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1841,7 +1853,7 @@ impl Viewport {
                     .shadow(shadow.clone())
                     .cursor_pointer()
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .child(crate::ui::icon(icon, 12., hot))
+                    .child(crate::ui::icon(icon, mark, hot))
                     .tooltip(crate::ui::tooltip::text(tip)),
             );
         }
@@ -1859,8 +1871,9 @@ impl Viewport {
 
     fn pattern_badge_at(&self, position: Point<Pixels>) -> Option<String> {
         let (x, y) = (f32::from(position.x), f32::from(position.y));
+        let (w, h) = glyph_size();
         self.pattern_badges_on_screen().into_iter().find_map(|(id, s, _)| {
-            ((f32::from(s.x) - x).abs() <= GLYPH.0 / 2. && (f32::from(s.y) - y).abs() <= GLYPH.1 / 2.).then_some(id)
+            ((f32::from(s.x) - x).abs() <= w / 2. && (f32::from(s.y) - y).abs() <= h / 2.).then_some(id)
         })
     }
 
