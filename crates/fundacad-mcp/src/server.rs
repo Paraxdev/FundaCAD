@@ -326,6 +326,10 @@ struct State {
     live: Option<LiveLink>,
     /// True once a tool changed the PRIVATE document, which stops the re-probe pulling the rug out from under it.
     private_edits: bool,
+    /// Where the private document was saved, while nothing changed it since.
+    private_file: Option<PathBuf>,
+    /// Whether an app was sharing its document at the last probe made beside private edits.
+    sharing: bool,
     /// By id, only between the first piece of a file and its last.
     uploads: HashMap<String, Upload>,
     /// So a closed app costs one file stat per tool rather than one connect timeout.
@@ -412,6 +416,8 @@ impl FundaCad {
                 link: Arc::new(link),
                 live: None,
                 private_edits: false,
+                private_file: None,
+                sharing: false,
                 uploads: HashMap::new(),
                 probed_at: None,
                 mesh: Arc::default(),
@@ -599,27 +605,18 @@ impl FundaCad {
 
     /// Attach to an app that appeared after start-up: hosts start servers with the HOST, before anyone opened FundaCAD.
     /// Only while private, only when nothing built here would be discarded, and no more often than REPROBE.
-    async fn adopt_running_app(&self) {
+    /// Says so when that ends work on a private document that was saved.
+    async fn adopt_running_app(&self) -> Option<String> {
         {
             let st = self.state.lock().await;
             if st.live.is_some() || st.private_edits {
-                return;
+                return None;
             }
         }
-        if crate::link::mode_from_env() == Mode::Standalone {
-            return; // configured to stay private, so do not go looking
+        if !self.probe_due().await {
+            return None;
         }
-        {
-            let mut st = self.state.lock().await;
-            if st.probed_at.is_some_and(|at| at.elapsed() < REPROBE) {
-                return;
-            }
-            st.probed_at = Some(Instant::now());
-        }
-
-        let Some(app) = crate::app_session::find_running_app(None, crate::app_session::PROBE_TIMEOUT).await else {
-            return;
-        };
+        let app = crate::app_session::find_running_app(None, crate::app_session::PROBE_TIMEOUT).await?;
         self.state.lock().await.app_build = app.build.clone();
         let link = Arc::new(EngineLink::attach(app.port, app.token.clone()).with_export_dir(app.export_dir.clone()));
         let mut live = LiveLink::new();
@@ -629,7 +626,7 @@ impl FundaCad {
                 // Engine found, but the window is not sharing or went away. Staying private is honest,
                 // and saying why keeps the connector from looking broken.
                 log(&format!("[mcp] FundaCAD is open but not sharing a document: {e}"));
-                return;
+                return None;
             }
         };
         log(&format!(
@@ -639,7 +636,8 @@ impl FundaCad {
             app.port,
             live.title.clone().unwrap_or_else(|| "untitled".into())
         ));
-        let old = {
+        let title = live.title.clone().unwrap_or_else(|| "untitled".into());
+        let (old, saved) = {
             let mut st = self.state.lock().await;
             let old = std::mem::replace(&mut st.link, link);
             st.belongs_to(live.identity());
@@ -648,10 +646,50 @@ impl FundaCad {
             model::fill_defaults(&mut st.doc);
             st.invalidate();
             st.reported = None;
-            old
+            (old, st.private_file.take())
         };
         // Dropped after the swap, never before: a failure above must leave a working private session.
         old.stop().await;
+        saved.map(|file| {
+            format!(
+                "FundaCAD is open again, so the calls now go to the document it shows, {title}. The private work \
+                 before this is saved in {}.",
+                file.display()
+            )
+        })
+    }
+
+    /// Whether to look for the app now, true once per REPROBE and never when configured to stay private.
+    async fn probe_due(&self) -> bool {
+        if crate::link::mode_from_env() == Mode::Standalone {
+            return false;
+        }
+        let mut st = self.state.lock().await;
+        if st.probed_at.is_some_and(|at| at.elapsed() < REPROBE) {
+            return false;
+        }
+        st.probed_at = Some(Instant::now());
+        true
+    }
+
+    /// Whether an app shares its document while private edits keep the calls away from it.
+    async fn app_shares_beside(&self) -> bool {
+        if self.state.lock().await.link.attached {
+            return false; // the engine the environment names, which looks for no app
+        }
+        if self.probe_due().await {
+            let app = crate::app_session::find_running_app(None, crate::app_session::PROBE_TIMEOUT).await;
+            let mut sharing = false;
+            if let Some(app) = app {
+                let link = EngineLink::attach(app.port, app.token);
+                let mut live = LiveLink::new();
+                sharing = live.pull_now(&link).await.is_ok();
+                live.leave(&link).await;
+                link.stop().await;
+            }
+            self.state.lock().await.sharing = sharing;
+        }
+        self.state.lock().await.sharing
     }
 
     /// The app's engine went away under a live session and nothing reconnects a live link, so fall back
@@ -3591,15 +3629,39 @@ impl ServerHandler for FundaCad {
         }
         // Never fatal to a tool call: working privately is a worse answer than
         // working on the open document, but it is a working one.
-        self.adopt_running_app().await;
+        let back = self.adopt_running_app().await;
+        let writes = MUTATORS.contains(&name.as_str()) || matches!(name.as_str(), "doc_save" | "export");
+        if let Some(note) = back.as_ref().filter(|_| writes) {
+            return Ok(CallToolResponse::Complete(failure(format!(
+                "{note} This call was not made. Read that document with doc_get and call again only if it is meant \
+                 for it."
+            ))));
+        }
+        match (back, self.run_tool(&name, &args, request, context).await) {
+            (Some(note), Ok(CallToolResponse::Complete(result))) => {
+                Ok(CallToolResponse::Complete(append(result, &format!("\n({note})"))))
+            }
+            (_, out) => out,
+        }
+    }
+}
 
+impl FundaCad {
+    /// One tool, on the app's open document or on the private one.
+    async fn run_tool(
+        &self,
+        name: &str,
+        args: &JsonObject,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
         let mut lost = false;
         for attempt in 0..2 {
             let live = self.state.lock().await.live.is_some();
-            if live && !NO_DOCUMENT.contains(&name.as_str()) {
+            if live && !NO_DOCUMENT.contains(&name) {
                 let tcc = ToolCallContext::new(self, request.clone(), context.clone());
                 let run = self.router.call(tcc);
-                match self.call_live(&name, &args, run).await {
+                match self.call_live(name, args, run).await {
                     Ok(out) => return out,
                     Err(e) if attempt == 0 && e.is_lost() => {
                         self.drop_lost_app(e.message()).await;
@@ -3609,19 +3671,38 @@ impl ServerHandler for FundaCad {
                     Err(e) => return Ok(CallToolResponse::Complete(failure(e.message()))),
                 }
             }
-            let mutates = MUTATORS.contains(&name.as_str());
+            if !live
+                && !NO_DOCUMENT.contains(&name)
+                && crate::link::mode_from_env() == Mode::Attach
+                && !self.engine_link().await.attached
+            {
+                return Ok(CallToolResponse::Complete(failure(
+                    "no FundaCAD window is open, and FUNDACAD_MCP_MODE=attach keeps this server to the document open \
+                     in one, so nothing was done. Open FundaCAD, or use FUNDACAD_MCP_MODE=auto to work on a private \
+                     copy when it is closed.",
+                )));
+            }
+            let mutates = MUTATORS.contains(&name);
             if mutates {
                 self.state.lock().await.private_edits = true;
             }
             let tcc = ToolCallContext::new(self, request, context);
             let out = self.router.call(tcc).await;
-            // The agent was working on the open document a moment ago: say
+            if name == "doc_save" && matches!(&out, Ok(CallToolResponse::Complete(r)) if !is_error(r)) {
+                let mut st = self.state.lock().await;
+                if st.live.is_none() && std::mem::take(&mut st.private_edits) {
+                    st.private_file = st.path.clone();
+                }
+            }
+            // The agent was working on the open document a moment ago, or could be: say
             // that this change did not reach it.
-            if lost && mutates {
+            if mutates && (lost || self.app_shares_beside().await) {
                 if let Ok(CallToolResponse::Complete(result)) = out {
-                    let mut note = "\n(FundaCAD's engine went away, so this was done on a private copy, not in the \
-                         open document. doc_save it to keep it, or reopen FundaCAD and do it again there.)"
-                        .to_string();
+                    let why = if lost { "FundaCAD's engine went away" } else { "FundaCAD opened after private edits" };
+                    let mut note = format!(
+                        "\n({why}, so this was done on a private copy, not in the open document. doc_save it to keep \
+                         it, after that the calls go to the document open in FundaCAD again.)"
+                    );
                     if let Some(mismatch) = self.build_mismatch().await {
                         note.push_str(&format!("\n{mismatch}"));
                     }
