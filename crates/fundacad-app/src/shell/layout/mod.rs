@@ -3,6 +3,7 @@
 
 mod edge;
 mod host;
+mod saved;
 #[cfg(test)]
 #[path = "layout_tests.rs"]
 mod tests;
@@ -17,7 +18,9 @@ use serde_json::{Map, Value};
 pub(super) use edge::{cancel, listen};
 pub(crate) use edge::{edge, Edge};
 pub(super) use host::{column, floats, ghost, measure_stage, rail_grip, Shown};
-pub(crate) use host::{fitted, frame, handle, view_rows};
+pub(crate) use host::{fitted, frame, handle};
+pub(super) use saved::{install, Dialog};
+pub(crate) use saved::{menu_rows, KEY as SAVED_KEY};
 
 use crate::settings;
 use crate::theme::{FLOAT_GAP, RAIL_TILE};

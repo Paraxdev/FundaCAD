@@ -107,7 +107,7 @@ pub fn menus(cx: &App) -> [Vec<MenuRow>; 4] {
             .chain([item(cx, "reset-camera"), MenuRow::Separator])
             .chain(views.iter().map(|id| item(cx, id)))
             .chain(crate::plugins::spacemouse::view_rows(cx))
-            .chain(crate::shell::layout::view_rows())
+            .chain(crate::shell::layout::menu_rows(cx))
             .collect(),
         vec![
             item(cx, "shortcut-help"),

@@ -421,7 +421,7 @@ fn rail_rows() -> Vec<MenuRow> {
 }
 
 /// The moves of everything on screen, one submenu each. A phone has its own layout.
-pub(crate) fn view_rows() -> Vec<MenuRow> {
+pub(super) fn view_rows() -> Vec<MenuRow> {
     if compact::on() {
         return vec![];
     }

@@ -120,6 +120,7 @@ pub struct Shell {
     geo_focus: FocusHandle,
     step: step::Step,
     described: Option<describe::Dialog>,
+    naming_layout: Option<layout::Dialog>,
     bench: crate::workbench::Bench,
     params: Entity<params::ParamsPanel>,
     transfer: transfer::Transfer,
@@ -297,6 +298,7 @@ impl Shell {
         regions::install(cx.weak_entity(), cx);
         step::install(&cx.weak_entity(), cx);
         describe::install(&viewport, cx.weak_entity(), cx);
+        layout::install(cx.weak_entity(), cx);
         render_dock::install(&viewport, cx);
         canvas_menu::install(&viewport, window, cx);
         value_popup::install(&viewport, window, cx);
@@ -328,6 +330,7 @@ impl Shell {
             geo_focus: cx.focus_handle(),
             step: Default::default(),
             described: None,
+            naming_layout: None,
             bench,
             params,
             transfer: transfer::Transfer::new(cx),
@@ -950,6 +953,7 @@ impl Render for Shell {
             .children(self.history_menu(t, cx))
             .children(self.transfer_modal(t, window, cx))
             .children(self.description_dialog(t, cx))
+            .children(self.layout_dialog(t, cx))
             .children(crate::prefs::view(cx))
             .children(crate::prefs::shortcuts::view(cx))
             .child(frost_flush(self.viewport.clone()))

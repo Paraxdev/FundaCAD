@@ -122,6 +122,17 @@ impl State {
         crate::settings::write(HISTORY_KEY, &!self.history_hidden);
     }
 
+    /// Whether the Items and the History card are left open, on a phone too, where they are sheets.
+    pub(super) fn cards_shown(&self) -> (bool, bool) {
+        (!self.items_hidden, !self.history_hidden)
+    }
+
+    pub(super) fn show_cards(&mut self, items: bool, history: bool) {
+        (self.items_hidden, self.history_hidden) = (!items, !history);
+        crate::settings::write(ITEMS_KEY, &items);
+        crate::settings::write(HISTORY_KEY, &history);
+    }
+
     /// What a click on `pop`'s button does to the open popover.
     pub(super) fn toggle(&mut self, pop: Pop, now: Instant) {
         let just_closed = self.closed.take().is_some_and(|(p, at)| p == pop && now - at < Duration::from_millis(400));
