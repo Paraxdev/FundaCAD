@@ -217,6 +217,21 @@ fn the_render_settings_count_as_a_panel_while_they_are_open() {
     assert!((1.5..1.7).contains(&zoom), "its width leaves less for a larger size: {zoom}");
 }
 
+#[test]
+fn opening_the_render_settings_makes_a_middling_window_narrow_at_once() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    cx.simulate_resize(size(px(1250.), px(900.)));
+    settle(cx);
+    let shown = |cx: &mut VisualTestContext| ["docked-items", "docked-history"].map(|id| cx.debug_bounds(id).is_some());
+    assert_eq!(shown(cx), [true, true]);
+    cx.update(|w, cx| crate::commands::run("workspace-render", w, cx));
+    cx.run_until_parked();
+    let first = shown(cx);
+    settle(cx);
+    assert_eq!((first, shown(cx)), ([false, false], [false, false]));
+}
+
 /// Whatever is saved, every panel's header and every tool can be reached and no docked place is covered.
 #[test]
 fn no_arrangement_puts_anything_out_of_reach() {

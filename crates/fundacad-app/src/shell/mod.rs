@@ -575,7 +575,12 @@ impl Render for Shell {
             up.extend(card.as_ref().map(|_| (Panel::Inspect, v.inspecting().card.is_some())));
         }
         self.sheets_follow(&up, self.workspace(cx) == crate::viewport::studio::Workspace::Render);
+        let reserved = render_dock::reserved();
         let dock = self.render_dock(t, window, cx);
+        // What a narrow window folds was asked before the dock took or gave its room.
+        if render_dock::reserved() != reserved {
+            cx.defer(|cx| cx.refresh_windows());
+        }
 
         let items = self.view_ctl.items_shown().then(|| {
             let card = self.items_card(t, window, cx).key_context(regions::context(Region::Items));
