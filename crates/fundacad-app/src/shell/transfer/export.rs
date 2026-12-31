@@ -248,7 +248,7 @@ impl Shell {
                     if task.is_set() {
                         return Err(Refused { message: "cancelled".into(), cancelled: true });
                     }
-                    client.export(fields)
+                    client.of(task.1).export(fields)
                 })
                 .await;
             let _ = this.update_in(cx, |s, w, cx| {

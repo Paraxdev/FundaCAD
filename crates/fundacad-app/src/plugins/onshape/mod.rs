@@ -21,6 +21,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use fundacad_client::transfer::import::{import_features, import_fields};
+use fundacad_client::Requests;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::InputState;
@@ -65,6 +66,7 @@ struct Busy {
     /// The document it was started in, and that document's engine.
     opened: u64,
     engine: Weak<fundacad_client::Client>,
+    asked: Requests,
 }
 
 pub struct Onshape {
@@ -247,7 +249,7 @@ impl Onshape {
         let Some(busy) = self.busy.take_if(|b| b.opened != opened) else { return };
         busy.stop.store(true, Ordering::Relaxed);
         if let Some(engine) = busy.engine.upgrade() {
-            engine.cancel_requests();
+            engine.of(busy.asked).cancel();
         }
         overlay::toast(cx, Toast::info(t("import.stopped")));
         cx.notify();
@@ -274,11 +276,13 @@ impl Onshape {
             return;
         };
         let stop = Arc::new(AtomicBool::new(false));
+        let asked = Requests::default();
         self.busy = Some(Busy {
             label: t("onshape.busy.reading"),
             stop: stop.clone(),
             opened: vp.read(cx).opened(),
             engine: Arc::downgrade(&engine.client),
+            asked,
         });
         let engine = Arc::downgrade(&engine.client);
         cx.notify();
@@ -314,7 +318,7 @@ impl Onshape {
                         if s.load(Ordering::Relaxed) {
                             return None;
                         }
-                        Some(client.upgrade()?.request("import", import_fields(&file, "step", None)))
+                        Some(client.upgrade()?.of(asked).request("import", import_fields(&file, "step", None)))
                     })
                     .await;
                 web::remove_download(&downloads, &path);

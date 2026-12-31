@@ -248,7 +248,7 @@ impl Shell {
     fn close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(Modal::Busy { client, cancelling, stop, .. }) = &mut self.transfer.modal {
             stop.set();
-            client.cancel_requests();
+            client.of(stop.1).cancel();
             *cancelling = true;
         } else {
             self.transfer.modal = None;

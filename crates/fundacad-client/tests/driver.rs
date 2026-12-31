@@ -2,7 +2,7 @@
 //! set, so resyncs, stale stubs, cancels, crashes and bad frames are covered without an engine build. The script is
 //! one action per rebuild request, counted across restarts through the request log.
 
-use fundacad_client::{Client, Doc, Event, Mesh, Options, WorkerCommand};
+use fundacad_client::{Client, Doc, Event, Mesh, Options, Requests, WorkerCommand};
 use fundacad_protocol::{read_message, write_message, Message};
 use serde_json::{json, Map, Value};
 use std::io::Write;
@@ -33,6 +33,7 @@ fn main() {
             the_worker_builds_up_to_the_rollback_without_suppressed,
         ),
         ("one_shot_requests_answer_beside_rebuilds", one_shot_requests_answer_beside_rebuilds),
+        ("a_cancel_stops_the_requests_of_its_own_caller_only", a_cancel_stops_the_requests_of_its_own_caller_only),
         ("a_stream_shows_each_chunk_before_the_mesh", a_stream_shows_each_chunk_before_the_mesh),
         ("a_stream_for_a_replaced_document_shows_nothing", a_stream_for_a_replaced_document_shows_nothing),
         ("a_stopped_build_is_not_resent_until_an_edit", a_stopped_build_is_not_resent_until_an_edit),
@@ -72,16 +73,21 @@ fn fake_worker(script: &str, log: &PathBuf) {
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
     let mut held: Option<Value> = None;
+    let mut waiting: Vec<Value> = Vec::new();
     while let Ok(Some(Message::Text(t))) = read_message(&mut stdin) {
         let req: Value = serde_json::from_str(&t).unwrap();
         if req["op"] == "cancel" && req["id"].as_str().is_some_and(|i| i.starts_with("cx")) {
             let mut f = std::fs::OpenOptions::new().create(true).append(true).open(log.with_extension("cx")).unwrap();
             f.write_all(format!("{}\n", req["target"]).as_bytes()).unwrap();
-            if held.as_ref() == Some(&req["target"]) {
-                let id = held.take().unwrap();
+            let at = waiting.iter().position(|id| *id == req["target"]);
+            if let Some(id) = at.map(|i| waiting.remove(i)).or_else(|| held.take_if(|h| *h == req["target"])) {
                 let no = json!({"id": id, "ok": false, "cancelled": true, "error": {"message": "cancelled"}});
                 write_message(&mut stdout, &Message::Text(no.to_string())).unwrap();
             }
+            continue;
+        }
+        if req["op"] == "wait" {
+            waiting.push(req["id"].clone());
             continue;
         }
         if req["op"] == "blendFit" && req["document"]["name"] == "held" {
@@ -537,7 +543,7 @@ fn one_shot_requests_answer_beside_rebuilds() {
     flat.insert("sketch".into(), json!("f2"));
     let out = f.client.export(flat).unwrap();
     assert_eq!(out["features"], json!(2));
-    f.client.cancel_requests();
+    f.client.of(Requests::default()).cancel();
     let mut imp = Map::new();
     imp.insert("path".into(), json!("s.ply"));
     assert_eq!(f.client.request("import", imp).unwrap()["name"], json!("s.ply"));
@@ -547,6 +553,28 @@ fn one_shot_requests_answer_beside_rebuilds() {
     f.mesh();
     let died = f.client.request("die", Map::new()).unwrap_err();
     assert!(died.message.contains("stopped"), "{died:?}");
+}
+
+fn a_cancel_stops_the_requests_of_its_own_caller_only() {
+    let f = fake("");
+    let (run, export) = (Requests::default(), Requests::default());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        for (name, of) in [("run", run), ("export", export)] {
+            let (tx, client) = (tx.clone(), &f.client);
+            s.spawn(move || tx.send((name, client.of(of).request("wait", Map::new()))));
+        }
+        for (name, of) in [("export", export), ("run", run)] {
+            let (who, answer) = loop {
+                f.client.of(of).cancel();
+                if let Ok(a) = rx.recv_timeout(Duration::from_millis(100)) {
+                    break a;
+                }
+            };
+            assert_eq!(who, name);
+            assert!(answer.unwrap_err().cancelled);
+        }
+    });
 }
 
 fn ids(bodies: &[Arc<fundacad_client::Body>]) -> Vec<&str> {

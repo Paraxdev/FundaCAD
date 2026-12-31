@@ -23,7 +23,7 @@ mod view;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fundacad_client::{Answer, Body, Doc};
+use fundacad_client::{Answer, Body, Doc, Requests};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -101,6 +101,8 @@ pub struct StressPanel {
     details_open: bool,
     running: bool,
     ticket: u64,
+    /// The run's own requests at the engine, which Cancel stops.
+    asked: Requests,
     task: Option<Task<()>>,
     error: Option<String>,
     result: Option<ResultView>,
@@ -281,6 +283,7 @@ impl StressPanel {
             details_open: false,
             running: false,
             ticket: 0,
+            asked: Requests::default(),
             task: None,
             error: None,
             result: None,
@@ -446,11 +449,11 @@ impl StressPanel {
         let model = model_of(self.viewport.read(cx).doc());
         let kinds: Vec<_> = setup.supports.iter().map(|s| s.kind).collect();
         self.ticket += 1;
-        let ticket = self.ticket;
+        let (ticket, asked) = (self.ticket, self.asked);
         self.running = true;
         self.error = None;
         self.task = Some(cx.spawn(async move |this, cx| {
-            let answer = cx.background_spawn(async move { client.request_built("stress", fields) }).await;
+            let answer = cx.background_spawn(async move { client.of(asked).request_built("stress", fields) }).await;
             let _ = this.update(cx, |p, cx| {
                 if p.ticket == ticket {
                     p.answered(answer, Ran { setup, model }, &kinds, cx);
@@ -491,7 +494,7 @@ impl StressPanel {
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
         if let Some(link) = self.viewport.read(cx).session_link(None) {
-            link.client.cancel_requests();
+            link.client.of(self.asked).cancel();
         }
         self.ticket += 1;
         self.running = false;
