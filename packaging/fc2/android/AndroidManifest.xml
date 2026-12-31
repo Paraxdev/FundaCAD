@@ -18,7 +18,7 @@
         <!-- Every change is taken in place: a second activity in the same process would start the app again. -->
         <activity
             android:name="dev.fundacad.gpui.GpuiActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale|touchscreen|colorMode|mcc|mnc"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale|fontWeightAdjustment|grammaticalGender|touchscreen|colorMode|mcc|mnc"
             android:exported="true"
             android:launchMode="singleTask"
             android:resizeableActivity="true">
