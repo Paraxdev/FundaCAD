@@ -100,10 +100,11 @@ pub fn draw(d: &Dim, mm_per_px: f64, extra: f64) -> Drawn {
                     let s = p.dot(normal);
                     (if s < 0. { -normal } else { normal }, s.abs().max(LABEL_CLEAR_PX * mm_per_px))
                 }
-                None => (normal, STANDOFF_PX * mm_per_px),
+                None => (normal, STANDOFF_PX * mm_per_px + super::dims::rise(normal, a, b)),
             };
-            let off = off + extra;
-            let (da, db) = (a + n * off, b + n * off);
+            let mid = (a + b) / 2.;
+            let [da, db] = [a, b].map(|p| p + n * (off + extra - (p - mid).dot(n)));
+            let u = (db - da).normalize_or_zero();
             let size = arrow_size(da.distance(db), mm_per_px);
             lines.extend([(a, da), (b, db), (da, db)]);
             lines.extend(arrow(da, -u, size));

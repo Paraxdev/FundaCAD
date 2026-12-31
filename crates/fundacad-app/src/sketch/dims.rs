@@ -150,17 +150,23 @@ fn outward(a: DVec2, b: DVec2, centre: DVec2) -> DVec2 {
 /// The label's spot `gap` mm off what it measures, before `annot::place` moves it clear of the badges.
 pub fn anchor_of(look: Look, from: DVec2, to: DVec2, gap: f64) -> DVec2 {
     match look {
-        Look::Linear { normal } => (from + to) / 2.0 + normal * gap,
+        Look::Linear { normal } => (from + to) / 2.0 + normal * (gap + rise(normal, from, to)),
         Look::Diameter => (from + to) / 2.0 + DVec2::Y * gap,
         Look::Radius | Look::Spoke => from + (to - from) * 0.6,
         Look::Angle { s1, s2, .. } => ((s1[0] + s1[1]) / 2.0 + (s2[0] + s2[1]) / 2.0) / 2.0,
     }
 }
 
+/// How far the ends of a horizontal or vertical distance lie off the middle across it, 0 for one along its span.
+pub fn rise(normal: DVec2, from: DVec2, to: DVec2) -> f64 {
+    (to - from).dot(normal).abs() / 2.0
+}
+
 /// What the drawing measures now, for a reference dimension whose stored number nothing holds.
 fn measured(look: Look, from: DVec2, to: DVec2) -> f64 {
     match look {
         Look::Angle { s1, s2, rays } => super::annot::wedge_rays(s1, s2, rays).1.abs().to_degrees(),
+        Look::Linear { normal } => (from - to).dot(normal.perp()),
         _ => from.distance(to),
     }
 }
@@ -181,7 +187,7 @@ fn pair_span<'a>(solved: &[Entity], c: &'a Value) -> Option<(&'a str, &'a str, D
     };
     let toward = |a: DVec2, b: DVec2| (b - a).try_normalize().unwrap_or(DVec2::X);
     let (a, b, from, to) = match c.get("type").and_then(Value::as_str)? {
-        "p2pDistance" => ("e1", "e2", point("e1", "p1")?, point("e2", "p2")?),
+        "p2pDistance" | "hDistance" | "vDistance" => ("e1", "e2", point("e1", "p1")?, point("e2", "p2")?),
         "p2lDistance" => {
             let p = point("e", "p")?;
             ("e", "line", p, foot(p)?)
@@ -312,8 +318,13 @@ pub fn dims(
             _ => pair_span(solved, c).map(|(a, b, from, to)| {
                 place_at = Some(PlaceAt::Constraint { id: id.into() });
                 let subjects = tr!("interference.pair", a = names.line(a), b = names.line(b));
-                let label = tr!("sketch.name.between", label = t("sketch.dim.distance"), subjects = subjects);
-                (label, from, to, Look::Linear { normal: left_of(from, to) })
+                let (word, normal) = match ty.as_str() {
+                    "hDistance" => ("sketch.constraint.hDistance", DVec2::Y),
+                    "vDistance" => ("sketch.constraint.vDistance", DVec2::NEG_X),
+                    _ => ("sketch.dim.distance", left_of(from, to)),
+                };
+                let label = tr!("sketch.name.between", label = t(word), subjects = subjects);
+                (label, from, to, Look::Linear { normal })
             }),
         };
         if let Some((label, from, to, look)) = found {
