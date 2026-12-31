@@ -131,6 +131,8 @@ pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[
     ("FundaCAD.Gears", "gear", "gear"),
     ("FundaCAD.Gears", "belt-pulley", "belt-pulley"),
     ("FundaCAD.Gears", "printed-bearing", "printed-bearing"),
+    ("FundaCAD.Printing", "open-in-slicer", "open-in-slicer"),
+    ("FundaCAD.Printing", "update-in-slicer", "update-in-slicer"),
     ("FundaCAD.PrintToolbox", "print-teardrop", "print-teardrop"),
     ("FundaCAD.PrintToolbox", "print-roof-bridge", "print-roof-bridge"),
     ("FundaCAD.PrintToolbox", "print-counterbore-bridge", "print-counterbore-bridge"),

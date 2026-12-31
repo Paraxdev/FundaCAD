@@ -14,6 +14,9 @@ pub(super) mod slicer;
 #[path = "list_layout_tests.rs"]
 mod list_layout_tests;
 #[cfg(test)]
+#[path = "package_tests.rs"]
+mod package_tests;
+#[cfg(test)]
 #[path = "send_tests.rs"]
 mod send_tests;
 
