@@ -403,7 +403,7 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
   var r: array<vec4f, G_REGS>;
   let head = graph_op(0u);
   let count = min(u32(head.x), G_MAX);
-  g_begin(p);
+  g_begin(p, n, v);
   for (var i = 0u; i < count; i++) {
     let h = graph_op(1u + 2u * i);
     // The rest is wear, and no edge is near.

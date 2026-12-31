@@ -656,12 +656,12 @@ fn graph_camera() -> GCam {
 }
 
 // The material as studio_light last drew it, with what its graph drives, for the glass passes round it.
-struct Shown { paint: vec3<f32>, rough: f32, trans: f32, ior: f32, sss: f32, absorb: vec4<f32>, scatter: vec3<f32>, glow: vec3<f32>, sheen: f32, stretch: vec2<f32>, chalk: f32 }
+struct Shown { paint: vec3<f32>, rough: f32, trans: f32, ior: f32, sss: f32, absorb: vec4<f32>, scatter: vec3<f32>, glow: vec3<f32>, sheen: f32, stretch: vec2<f32>, chalk: f32, coat_rough: f32, dye: vec3<f32> }
 var<private> shown: Shown;
 
 fn show_own() {
   let own = Shown(body.paint.rgb, body.finish.y, body.optics.x, body.optics.y, body.optics.z, body.absorb, body.scatter.rgb, emission(),
-    body.lobes.x, body.lobes.yz, body.film.w);
+    body.lobes.x, body.lobes.yz, body.film.w, body.film.z, body.dye.rgb);
   shown = own;
 }
 
@@ -683,6 +683,8 @@ fn show_driven(metal: f32) {
   shown.sheen = graph_or(10u, shown.sheen);
   shown.stretch = vec2<f32>(graph_or(11u, shown.stretch.x), graph_or(12u, shown.stretch.y));
   shown.chalk = graph_or(13u, shown.chalk);
+  shown.coat_rough = graph_or(14u, shown.coat_rough);
+  shown.dye = graph_or3(15u, shown.dye);
 }
 
 // What a point of a body is made of: its material with the graph's changes, an analysis color or the Printed look.
@@ -693,8 +695,9 @@ struct Surface {
   coat: f32,
   // how much a print line's groove darkens the color
   cavity: f32,
-  // turned to the eye
+  // turned to the eye, the surface's own and its coat's
   n: vec3<f32>,
+  over: vec3<f32>,
 }
 
 // Every body's light reads this, also the glass layers glass_walk.wgsl bends rays through. `raw` points out.
@@ -702,7 +705,7 @@ fn surface_at(world: vec3<f32>, raw: vec3<f32>, v: vec3<f32>, foot: vec3<f32>) -
   let inside = dot(raw, v) < 0.0;
   let n = select(raw, -raw, inside);
   let gray = tone(raw, world) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564);
-  var s = Surface(gray, 0.1, 0.55, 0.0, 1.0, n);
+  var s = Surface(gray, 0.1, 0.55, 0.0, 1.0, n, n);
   show_own();
   if (worn()) {
     s.base = body.paint.rgb;
@@ -719,7 +722,10 @@ fn surface_at(world: vec3<f32>, raw: vec3<f32>, v: vec3<f32>, foot: vec3<f32>) -
       s.base = mix(s.base, go.base.rgb, go.base.w);
       s.rough = mix(s.rough, go.rough.x, go.rough.y);
       s.metal = mix(s.metal, go.metal.x, go.metal.y);
-      s.n = select(go.normal.xyz, normalize(go.normal.xyz * at.back), body.wear.y + body.wear.z > 0.0);
+      let turned = body.wear.y + body.wear.z > 0.0;
+      s.n = select(go.normal.xyz, normalize(go.normal.xyz * at.back), turned);
+      s.over = graph_coat(go.normal.xyz);
+      s.over = select(s.over, normalize(s.over * at.back), turned);
       shown.paint = s.base;
       shown.rough = s.rough;
       show_driven(s.metal);
@@ -730,6 +736,7 @@ fn surface_at(world: vec3<f32>, raw: vec3<f32>, v: vec3<f32>, foot: vec3<f32>) -
   if (print_on()) {
     let p = printed(world, raw, foot);
     s.n = select(p.n, -p.n, inside);
+    s.over = s.n;
     s.cavity = p.cavity;
     if (!worn()) {
       s.metal = 0.0;
@@ -793,7 +800,7 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
     if (shown.stretch.x > 0.0) {
       let up = normalize(vec3<f32>(body.place[0].z, body.place[1].z, body.place[2].z));
       let side = normalize(vec3<f32>(body.place[0].x, body.place[1].x, body.place[2].x));
-      lobes.way = stretch_way(n, up, side, shown.stretch.y);
+      lobes.way = stretch_way(geo, n, up, side, shown.stretch.y);
       lobes.ab = stretch_ab(rough * rough, shown.stretch.x);
     }
     if (shown.sheen > 0.0) {
@@ -864,13 +871,17 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
   c += mix(room, ssr.rgb, select(ssr.a, 0.0, print_on())) * env_brdf(f0, nv, rough) * lobes.gloss;
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a dielectric layer over the base.
-    let cr = max(body.film.z, 0.0525);
+    let cr = max(shown.coat_rough, 0.0525);
     let cc = vec3<f32>(coat_f0(body.dye.w));
-    let fc = cc.x + (1.0 - cc.x) * pow(1.0 - nv, 5.0);
+    let m = s.over;
+    let mv = max(dot(m, v), 0.0);
+    let fc = cc.x + (1.0 - cc.x) * pow(1.0 - mv, 5.0);
     // On its way in light crosses the coat about 1.12 times as long as straight, whichever way it comes from.
-    let dye = mix(vec3<f32>(1.0), coat_dye(body.dye.rgb, coat_long(nv, body.dye.w) + 1.12), coat);
-    let top = ggx(n, v, key, cc, cr) * key_in + ggx(n, v, fill, cc, cr) * fill_in
-      + env_light(r, cr) * env_brdf(cc, nv, cr);
+    let dye = mix(vec3<f32>(1.0), coat_dye(shown.dye, coat_long(mv, body.dye.w) + 1.12), coat);
+    let key_on = max(dot(m, key), 0.0) * studio.key.w * lit;
+    let fill_on = max(dot(m, fill), 0.0) * studio.fill.w * ao;
+    let top = ggx(m, v, key, cc, cr) * key_on + ggx(m, v, fill, cc, cr) * fill_on
+      + env_light(reflect(-v, m), cr) * env_brdf(cc, mv, cr);
     c = c * (1.0 - coat * fc) * dye + top * coat;
     lamps *= (1.0 - coat * fc) * dye;
   }

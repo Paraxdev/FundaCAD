@@ -1253,10 +1253,14 @@ fn socket_of(n: &Node, output: &str) -> Socket {
 }
 
 /// The outputs named for what they give rather than for their kind.
-const NAMED_OUTPUTS: [&str; 21] = [
+const NAMED_OUTPUTS: [&str; 25] = [
     "alpha",
     "random",
     "joint",
+    "turn",
+    "warp",
+    "cover",
+    "unseen",
     "world",
     "body",
     "box",
@@ -1304,8 +1308,8 @@ pub fn label_on(n: &Node, key: &str) -> String {
 /// The line naming the inputs the renderers leave undrawn and why, None when they draw all of the graph.
 pub fn not_drawn(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Option<String> {
     use crate::viewport::shader_program::report;
-    let mixed = material_parts::made_of(g).and_then(|_| Whole::new(material, g, own, lib).draw());
-    let r = mixed.map_or_else(|| report(g), |d| d.1);
+    let whole = material_parts::made_of(g).map(|_| Whole::new(material, g, own, lib));
+    let r = whole.as_ref().and_then(Whole::draw).map_or_else(|| report(g), |d| d.1);
     let line = |key: &str, inputs: &[&str]| {
         let mut names: Vec<String> = Vec::new();
         for label in inputs.iter().map(|k| input_label(k)) {
@@ -1321,10 +1325,15 @@ pub fn not_drawn(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Opti
             crate::i18n::t_with("shader.placeAsNormal", &[("node", shader_guide::name_of(g, &n.id, node_name).into())])
         })
     };
-    let lines: Vec<String> = [line("shader.tooBig", &r.too_big), line("shader.notDrawn", &r.undrawn), placed()]
-        .into_iter()
-        .flatten()
-        .collect();
+    let hides = || {
+        let n = whole.as_ref()?.hiding()?;
+        Some(crate::i18n::t_with("shader.layerHides", &[("node", shader_guide::name_of(g, &n.id, node_name).into())]))
+    };
+    let lines: Vec<String> =
+        [line("shader.tooBig", &r.too_big), line("shader.notDrawn", &r.undrawn), placed(), hides()]
+            .into_iter()
+            .flatten()
+            .collect();
     (!lines.is_empty()).then(|| lines.join(". "))
 }
 
@@ -1886,7 +1895,7 @@ fn node_box(
                 t.text_dim,
             ))
         });
-        let inner = layout::groups().any(|(_, rest)| rest.iter().any(|i| i.key == key));
+        let inner = layout::groups().any(|(lead, rest)| n.input(lead).is_some() && rest.iter().any(|i| i.key == key));
         slot(k)
             .debug_selector(|| format!("sh-row-{}-{k}", n.id))
             .left_0()

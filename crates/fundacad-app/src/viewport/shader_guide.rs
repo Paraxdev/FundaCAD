@@ -5,7 +5,7 @@
 #[path = "shader_guide_tests.rs"]
 mod tests;
 
-use super::shader_graph::{conversion, layout, Convert, Graph, Socket, MIX_MATERIALS};
+use super::shader_graph::{conversion, layout, Convert, Graph, Socket, LAYER, MIX_MATERIALS};
 
 /// Whether a wire may take the input `key` without being dropped on it. A value would bend a whole pattern to one
 /// place, so only a vector goes into its Position.
@@ -22,6 +22,7 @@ pub fn best_input(g: &Graph, node: &str, from: Socket) -> Option<&'static str> {
     }
     let first = match n.kind.as_str() {
         "mix" | "blend" | MIX_MATERIALS => "a",
+        LAYER => "base",
         "invert" | "huesat" | "brightness" | "gamma" => "color",
         _ => "",
     };

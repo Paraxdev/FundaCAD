@@ -218,32 +218,43 @@ fn graph_surface(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
   let e = 0.01;
   var o: GraphOut;
   var g = vec3f(0.0);
+  // The same for the height of the coat, in slot 17, which bends the coat's own normal in slot 16.
+  var coat = vec3f(0.0);
+  var raised = false;
+  var top = 0.0;
   var steps = 1u;
   g_driven = 0u;
   for (var i = 0u; i < steps; i++) {
     let s = graph_run(p + select(vec3f(0.0), select(t2, t1, i == 1u), i > 0u) * e, n, v);
     if (i > 0u) {
       g += (s.height.x - o.height.x) / e * select(t2, t1, i == 1u);
+      coat += (g_drive[17].x - top) / e * select(t2, t1, i == 1u);
       continue;
     }
     o = s;
     if (o.normal.w <= 0.0) {
       o.normal = vec4f(n, 1.0);
     }
-    steps = select(1u, 3u, o.height.y > 0.0);
+    raised = graph_drives(17u);
+    top = g_drive[17].x;
+    steps = select(1u, 3u, o.height.y > 0.0 || raised);
   }
-  if (steps > 1u) {
+  if (o.height.y > 0.0) {
     o.normal = vec4f(normalize(o.normal.xyz - o.height.y * g), 1.0);
+  }
+  if (raised) {
+    g_drive[16] = vec4f(normalize(select(n, g_drive[16].xyz, graph_drives(16u)) - coat), 1.0);
+    g_driven |= 1u << 16u;
   }
   return o;
 }
 
 // What the last graph_surface gave the Material node's other inputs, a bit of g_driven for each slot set, the slots
 // as shader_program.rs PARAMS lists them.
-var<private> g_drive: array<vec4f, 14>;
+var<private> g_drive: array<vec4f, 18>;
 var<private> g_driven: u32;
 fn graph_param(slot: u32, value: vec4f) {
-  let i = min(slot, 13u);
+  let i = min(slot, 17u);
   g_drive[i] = value;
   g_driven |= 1u << i;
 }
@@ -255,6 +266,10 @@ fn graph_or(slot: u32, own: f32) -> f32 {
 }
 fn graph_or3(slot: u32, own: vec3f) -> vec3f {
   return select(own, g_drive[slot].rgb, graph_drives(slot));
+}
+// The way the coat faces where the graph gives it its own, else `n`, the one of the surface under it.
+fn graph_coat(n: vec3f) -> vec3f {
+  return graph_or3(16u, n);
 }
 // The light a surface of color `base` gives off: a value drives its strength, a color the light itself.
 fn graph_glow(base: vec3f, own: vec3f) -> vec3f {

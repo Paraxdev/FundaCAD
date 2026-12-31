@@ -21,7 +21,9 @@ pub const GLOW: u32 = 9;
 pub const SHEEN: u32 = fundacad_tracer::material::LOBE_SLOT;
 pub const ANISOTROPY: u32 = SHEEN + 1;
 pub const CHALK: u32 = SHEEN + 3;
-const SLOTS: usize = SHEEN as usize + 4;
+/// The coat's roughness, then its color, normal and height.
+pub const COAT_ROUGH: u32 = CHALK + 1;
+const SLOTS: usize = COAT_ROUGH as usize + 4;
 
 /// The inputs a program drives, a bit for each slot, and the mean of each one's three channels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

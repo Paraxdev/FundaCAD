@@ -60,6 +60,8 @@ pub struct Finish {
     pub coat_weight: f32,
     pub coat_roughness: f32,
     pub coat_ior: f32,
+    /// How far under the coat's face the surface lies, in mm.
+    pub coat_thickness: f32,
     /// What the coat leaves of light that goes straight in and out of it, sRGB.
     pub coat_color: u32,
     /// The highlight of a surface that is no metal, its strength and its color.
@@ -125,6 +127,7 @@ impl Finish {
             (mean::SHEEN, &mut f.sheen_weight),
             (mean::ANISOTROPY, &mut f.anisotropy),
             (mean::CHALK, &mut f.diffuse_roughness),
+            (mean::COAT_ROUGH, &mut f.coat_roughness),
         ] {
             if let Some([v, ..]) = driven.mean(slot) {
                 *to = v;
@@ -151,6 +154,7 @@ impl Finish {
             coat_weight: 0.0,
             coat_roughness: 0.0,
             coat_ior: COAT_IOR,
+            coat_thickness: 0.0,
             coat_color: 0xffffff,
             specular_weight: 1.0,
             specular_color: 0xffffff,
@@ -194,11 +198,12 @@ pub enum Field {
     Sheen,
     SheenRoughness,
     CoatIor,
+    CoatThickness,
 }
 
 impl Field {
     #[cfg(test)]
-    pub const ALL: [Field; 20] = [
+    pub const ALL: [Field; 21] = [
         Field::Metallic,
         Field::Roughness,
         Field::Transmission,
@@ -219,6 +224,7 @@ impl Field {
         Field::Sheen,
         Field::SheenRoughness,
         Field::CoatIor,
+        Field::CoatThickness,
     ];
 
     /// The document key.
@@ -244,6 +250,7 @@ impl Field {
             Field::Sheen => "sheen",
             Field::SheenRoughness => "sheenRoughness",
             Field::CoatIor => "clearcoatIor",
+            Field::CoatThickness => "clearcoatThickness",
         }
     }
 
@@ -270,6 +277,7 @@ impl Field {
             Field::Sheen => "Sheen Weight",
             Field::SheenRoughness => "Sheen Roughness",
             Field::CoatIor => "Coat IOR",
+            Field::CoatThickness => "Coat Thickness",
         }
     }
 
@@ -288,6 +296,7 @@ impl Field {
             | Field::Emission
             | Field::Coat
             | Field::CoatRoughness
+            | Field::CoatThickness
             | Field::Film
             | Field::Dispersion
             | Field::DiffuseRoughness
@@ -306,7 +315,7 @@ impl Field {
             Field::SubsurfaceDirection => (-1.0, 1.0),
             Field::AnisotropyRotation => (0.0, 180.0),
             Field::Film => (0.0, 1000.0),
-            Field::Dispersion => (0.0, 10.0),
+            Field::Dispersion | Field::CoatThickness => (0.0, 10.0),
             _ => (0.0, 1.0),
         }
     }
@@ -333,6 +342,7 @@ impl Field {
             Field::Sheen => f.sheen_weight,
             Field::SheenRoughness => f.sheen_roughness,
             Field::CoatIor => f.coat_ior,
+            Field::CoatThickness => f.coat_thickness,
         }
     }
 }
@@ -516,6 +526,7 @@ pub fn own_finish(m: &Value) -> Option<Finish> {
         subsurface_direction: own(Field::SubsurfaceDirection),
         coat_roughness: unit(m, Field::CoatRoughness.key(), 0.0),
         coat_ior: own(Field::CoatIor),
+        coat_thickness: own(Field::CoatThickness),
         coat_color: held(Colour::Coat).unwrap_or(0xffffff),
         specular_weight: own(Field::Specular),
         specular_color: held(Colour::Highlight).unwrap_or(0xffffff),

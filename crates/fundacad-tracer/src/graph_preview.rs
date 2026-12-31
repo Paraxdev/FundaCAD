@@ -11,7 +11,7 @@ mod tests;
 const WORKGROUP: u32 = 8;
 
 /// The ops that sample a pattern, their k.x the feature scale in mm, as graph.wgsl reads them.
-const PATTERNS: [f32; 10] = [2.0, 3.0, 4.0, 5.0, 6.0, 12.0, 13.0, 61.0, 62.0, 63.0];
+const PATTERNS: [f32; 11] = [2.0, 3.0, 4.0, 5.0, 6.0, 12.0, 13.0, 61.0, 62.0, 63.0, WEAVE];
 
 /// Each instruction whose pattern has a size, by its two rows.
 fn sized(program: &[[f32; 4]]) -> impl Iterator<Item = (&[f32; 4], &[f32; 4])> {
@@ -26,6 +26,7 @@ pub fn span(program: &[[f32; 4]], least: f32) -> f32 {
             PICTURE => Some(k[0] * 1.1),
             TILES => Some(k[0] * 4.0),
             GROWN => Some(k[0] * if k[3] > 3.5 { 2.5 } else { 10.0 }),
+            CHIPS => Some(k[0] * 3.0),
             FADE => Some(k[1]),
             crate::near::OP_NEAR => Some(k[0] * 2.0),
             op => PATTERNS.contains(&op).then_some(k[0] * 10.0),
@@ -41,6 +42,7 @@ pub fn features(program: &[[f32; 4]]) -> impl Iterator<Item = f32> + '_ {
             PICTURE => Some(k[0] * 0.04),
             TILES => Some(k[0] * 0.25),
             GROWN => Some(k[0]),
+            CHIPS => Some(k[1]),
             FADE => Some(k[1]),
             crate::near::OP_NEAR => Some(k[0]),
             op => PATTERNS.contains(&op).then_some(k[0]),
@@ -49,12 +51,27 @@ pub fn features(program: &[[f32; 4]]) -> impl Iterator<Item = f32> + '_ {
         .filter(|f| *f > 0.0)
 }
 
+/// The side in mm of a part on which the woven cloth and the pressed chips in a program read as cloth and chips, 0
+/// for a program with neither.
+pub fn cloth(program: &[[f32; 4]]) -> f32 {
+    sized(program)
+        .map(|(h, k)| match h[0] {
+            WEAVE => k[0] * 28.0,
+            CHIPS => k[0] * 6.0,
+            _ => 0.0,
+        })
+        .fold(0.0, f32::max)
+}
+
 /// The Picture op, its k.x the picture's width in mm. The square shows it once.
 const PICTURE: f32 = 14.0;
 /// The tiles, wood and marble, and the gradient by position, whose length is in k.y.
 const TILES: f32 = 60.0;
 const GROWN: f32 = 65.0;
 const FADE: f32 = 66.0;
+/// Woven cloth, and the chips of thread, whose width is in k.y.
+const WEAVE: f32 = 70.0;
+const CHIPS: f32 = 71.0;
 
 const MAIN: &str = r#"
 struct Params { side: u32, span: f32, pad0: u32, pad1: u32 }

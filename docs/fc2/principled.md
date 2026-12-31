@@ -48,6 +48,7 @@ node editor planned later can compile a graph to WGSL that feeds them by socket 
 | Coat Roughness        | `coat_roughness`                                                     | `clearcoatRoughness`                      |
 | Coat IOR              | `coat_ior`                                                           | `clearcoatIor`                            |
 | Coat Tint             | `coat_color`                                                         | `clearcoatColor`                          |
+| (coat thickness)      | `coat_thickness` (mm, 0 for none)                                    | `clearcoatThickness`                      |
 | Thin Film Thickness   | `film_thickness` (nm, 0 for none)                                    | `iridescenceThickness`                    |
 | Thin Film IOR         | `film_ior`                                                           | `iridescenceIor`                          |
 | Emission Strength     | `emission_strength` (Emission Color is the base color)               | `emissive` (0 to 1, times 4)              |

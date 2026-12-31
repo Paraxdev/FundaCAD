@@ -22,6 +22,8 @@ fn graph_mat(m: ptr<function, Mat>, albedo: vec3f) {
   if (LOBES) {
     (*m).specular.w = graph_or(10u, (*m).specular.w);
     (*m).lobes = vec4f(graph_or(11u, (*m).lobes.x), graph_or(12u, (*m).lobes.y), graph_or(13u, (*m).lobes.z), (*m).lobes.w);
+    (*m).coat.y = graph_or(14u, (*m).coat.y);
+    (*m).dye = vec4f(graph_or3(15u, (*m).dye.rgb), (*m).dye.w);
   }
 }
 // The light a point of an emitter sends along `v`. Its place in the light table goes by the material's mean.

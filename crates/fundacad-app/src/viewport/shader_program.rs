@@ -20,6 +20,8 @@ pub mod script;
 pub mod tools;
 #[path = "shader_vectors.rs"]
 pub mod vectors;
+#[path = "shader_weave.rs"]
+pub mod weave;
 
 use fundacad_tracer::near;
 use glam::Vec3;
@@ -309,6 +311,11 @@ struct Compiler<'a> {
     known: HashMap<V, [f32; 4]>,
     visiting: HashSet<String>,
     laid: HashMap<V, Laid>,
+    /// How far under the top of the layers the steps taken now lie, in mm, and the steps that lie under one.
+    deep: Option<V>,
+    sunk: HashMap<V, V>,
+    /// The index of what the buried layers are seen through.
+    lens: f32,
     /// Places count from the middle of the body, as behind a picture's Position.
     from_body: bool,
     /// Gives a height the surface itself moves by, which stays put while the eye moves: the eye sits on every point.
@@ -317,8 +324,8 @@ struct Compiler<'a> {
     full: bool,
 }
 
-/// A step's op, what it reads and its constants, as bits.
-type Step = (u32, [Option<V>; 4], [u32; 5]);
+/// A step's op, what it reads with how deep it lies, and its constants, as bits.
+type Step = (u32, [Option<V>; 5], [u32; 5]);
 
 struct Mark {
     ops: usize,
@@ -376,7 +383,7 @@ const fn slot(key: &'static str, slot: u32, range: (f32, f32), times: f32) -> Sl
     Slot { key, slot, range, times }
 }
 
-const PARAMS: [Slot; 13] = [
+const PARAMS: [Slot; 16] = [
     slot("transmission", shader_mean::TRANSMISSION, (0.0, 1.0), 1.0),
     slot("ior", 1, (1.0, 2.5), 1.0),
     slot("dispersion", 2, (0.0, 10.0), 1.0),
@@ -390,7 +397,13 @@ const PARAMS: [Slot; 13] = [
     slot("anisotropy", shader_mean::ANISOTROPY, (0.0, 1.0), 1.0),
     slot("anisotropyRotation", shader_mean::ANISOTROPY + 1, (0.0, 180.0), std::f32::consts::PI / 180.0),
     slot("diffuseRoughness", shader_mean::CHALK, (0.0, 1.0), 1.0),
+    slot("coatRoughness", shader_mean::COAT_ROUGH, (0.0, 1.0), 1.0),
+    slot("coatColor", shader_mean::COAT_ROUGH + 1, (0.0, 1.0), 1.0),
+    slot("coatHeight", shader_mean::COAT_ROUGH + 3, (-1e3, 1e3), 1.0),
 ];
+
+/// The coat's normal has no range to hold to.
+const COAT_NORMAL: [f32; 4] = [shader_mean::COAT_ROUGH as f32 + 2.0, -1.0, 1.0, 1.0];
 
 fn older_amount(o: &Node, key: &str) -> f32 {
     o.number(key, 0.5).clamp(0.0, 1.0)
@@ -398,7 +411,7 @@ fn older_amount(o: &Node, key: &str) -> f32 {
 
 /// Whether the renderers draw what a link into the Material node's `key` input, or a mix's amount, carries.
 pub fn drawn(key: &str) -> bool {
-    matches!(key, "normal" | "displacement" | "t")
+    matches!(key, "normal" | "displacement" | "t" | "cover" | "depth" | "coatNormal" | "coatThickness")
         || DRAWN.iter().any(|d| d.0 == key)
         || PARAMS.iter().any(|p| p.key == key)
 }
@@ -462,6 +475,9 @@ impl<'a> Compiler<'a> {
             known: HashMap::new(),
             visiting: HashSet::new(),
             laid: HashMap::new(),
+            deep: None,
+            sunk: HashMap::new(),
+            lens: super::material::COAT_IOR,
             from_body: false,
             moves: false,
             full: false,
@@ -487,13 +503,15 @@ impl<'a> Compiler<'a> {
     /// The value `op` gives, from an equal step taken before when there is one.
     fn step(&mut self, mut op: Op) -> Option<V> {
         let [x, y, z, w] = op.k.map(f32::to_bits);
-        let step = (op.code.to_bits(), [op.a, op.b, op.t, op.at], [x, y, z, w, op.w.to_bits()]);
+        let deep = self.deep.filter(|_| vectors::sinks(&op) && !self.moves);
+        let step = (op.code.to_bits(), [op.a, op.b, op.t, op.at, deep], [x, y, z, w, op.w.to_bits()]);
         if let Some(v) = self.shared.get(&step) {
             return Some(*v);
         }
         let dst = self.fresh();
         op.dst = Some(dst);
         self.emit(op)?;
+        self.sunk.extend(deep.map(|d| (dst, d)));
         self.shared.insert(step, dst);
         Some(dst)
     }
@@ -559,12 +577,13 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// What a value is kept under, one node's place being another behind a picture.
+    /// What a value is kept under, one node's place being another behind a picture and in each layer.
     fn name(&self, reference: &str) -> String {
+        let deep = self.deep.map_or(String::new(), |d| format!("{d} deep "));
         if self.from_body {
-            format!("body {reference}")
+            format!("{deep}body {reference}")
         } else {
-            reference.to_string()
+            deep + reference
         }
     }
 
@@ -753,12 +772,12 @@ impl<'a> Compiler<'a> {
     fn sink(&mut self, op: f32, from: Sink<'a>, k: [f32; 4]) -> Option<()> {
         let r = match from {
             Sink::Input(n, key) => self.input(n, key)?,
-            Sink::Normal(p) => self.normal(p)?,
+            Sink::Normal(p) => self.normal(p, "normal")?,
             Sink::Moved(p) => {
                 let moved = self.moved(p)?;
                 match self.source(p, "normal").filter(|_| !self.bends(p)) {
                     Some(src) => {
-                        let bump = self.height(p, src)?;
+                        let bump = self.height(p, "normal", src)?;
                         self.plus(moved, bump)?
                     }
                     None => moved,
@@ -774,7 +793,7 @@ impl<'a> Compiler<'a> {
 
     fn sink_value(&mut self, op: f32, r: V, k: [f32; 4]) -> Option<()> {
         self.emit(Op { code: op, dst: None, a: Some(r), b: None, t: None, at: None, w: 0.0, k })?;
-        self.full |= vectors::place_steps(self.live(), &self.laid).len() > MAX_OPS;
+        self.full |= self.placed().len() > MAX_OPS;
         (!self.full).then_some(())
     }
 
@@ -797,11 +816,16 @@ impl<'a> Compiler<'a> {
             if op.dst.is_none_or(|v| read.contains(&v)) {
                 read.extend(op.reads());
                 read.extend(op.at.and_then(|v| self.laid.get(&v)?.face));
+                read.extend(op.dst.and_then(|v| self.sunk.get(&v)));
                 out.push(op);
             }
         }
         out.reverse();
         out
+    }
+
+    fn placed(&self) -> Vec<Op> {
+        vectors::place_steps(self.live(), &self.laid, &self.sunk, self.lens)
     }
 
     /// What the Material node's linked inputs and the output's older inputs take from the graph, each with the
@@ -881,7 +905,7 @@ impl<'a> Compiler<'a> {
 
     /// The ops with registers given out, each freed after its last read; None when more are live at once than fit.
     fn allocate(&self) -> Option<Program> {
-        let ops = vectors::place_steps(self.live(), &self.laid);
+        let ops = self.placed();
         if ops.len() > MAX_OPS {
             return None;
         }

@@ -323,6 +323,7 @@ def build():
     I["node-value"] = ui(stroke("M3.5 12h4M13.5 12h7"), circle(10.5, 12, 3))
     I["node-math"] = ui(stroke("M12 5v8M8 9h8M8 18h8"))
     I["node-mix"] = ui(circle(9, 12, 5.5), circle(15, 12, 5.5))
+    I["node-layer"] = ui(stroke("M12 3.6L20.5 8 12 12.4 3.5 8z"), stroke("M3.5 12L12 16.4 20.5 12"), stroke("M3.5 16L12 20.4 20.5 16"))
     I["node-noise"] = ui(stroke("M4 8c2.7-2 5.3 2 8 0s5.3-2 8 0M4 12c2.7-2 5.3 2 8 0s5.3-2 8 0M4 16c2.7-2 5.3 2 8 0s5.3-2 8 0"))
     I["node-position"] = ui(stroke("M12 3.5v17M3.5 12h17"), circle(12, 12, 4.5))
     I["unlink"] = broken_chain()
@@ -368,6 +369,8 @@ def build():
     I["node-marble"] = ui(stroke(rr(4, 4, 16, 16, 2)), stroke("M4 9c5 0 5 5 9 5s4-3 7-3M9 4c0 4 5 4 6 8s-1 5 1 8"))
     I["node-whitenoise"] = noise()
     I["node-flakes"] = ui(stroke("M4 8l4-4 3 4-4 3zM14 6l5-1 1 4-5 1zM5 16l3-2 3 4-4 2zM14 15l3-2 4 3-3 4z"))
+    I["node-weave"] = ui(stroke("M8 3.5v4M8 12.6v7.9M16 3.5v7.9M16 16.5v4M3.5 8.2h7.9M16.5 8.2h4M3.5 16h4M12.6 16h7.9", 2.6))
+    I["node-chips"] = ui(stroke("M3.6 9.4L12.4 4.6l1.7 3.1-8.8 4.8zM15.6 9.2l3.4-1 2.4 8.6-3.4 1zM4.2 15.6l9-1 .4 3.5-9 1z"))
     I["node-script"] = ui(stroke(rr(3.5, 4, 17, 16, 2)), stroke("M7.5 9l3 3-3 3M12.5 15.5h4"))
     I["node-bodyrandom"] = ui(stroke(rr(4, 4, 16, 16, 3)), dot(8.5, 8.5, 1.6), dot(15.5, 8.5, 1.6), dot(12, 12, 1.6), dot(8.5, 15.5, 1.6), dot(15.5, 15.5, 1.6))
 

@@ -73,7 +73,16 @@ impl Shell {
             .bg(rgb(BALL_BACKDROP))
             .child(shown)
             .child(used)
-            .child(div().absolute().top(px(S_1)).right(px(S_1)).child(material_parts::mix_chip(t, &self.viewport, id)));
+            .child(
+                div()
+                    .absolute()
+                    .top(px(S_1))
+                    .right(px(S_1))
+                    .flex()
+                    .gap(px(S_1))
+                    .child(material_parts::layer_chip(t, &self.viewport, id))
+                    .child(material_parts::mix_chip(t, &self.viewport, id)),
+            );
         let away = self.focus.clone();
         let leaving = self.viewport.clone();
         let name = mat_library::name_input(id, cx).map(|input| {

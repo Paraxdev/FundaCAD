@@ -138,7 +138,7 @@ pub const SPECS: [Spec; 10] = [
     Spec {
         kind: "flakes",
         group: "patterns",
-        outputs: &[("value", Float), ("normal", Socket::Vector)],
+        outputs: &[("value", Float), ("normal", Socket::Vector), ("unseen", Float)],
         inputs: &[POSITION],
         params: &[
             mm("scale", 0.01, 10.0, 0.3),
@@ -167,7 +167,7 @@ impl<'a> Compiler<'a> {
         self.pattern(at, TILES, Some(s), None, k)
     }
 
-    fn channel(&mut self, v: V, i: usize) -> Option<V> {
+    pub(super) fn channel(&mut self, v: V, i: usize) -> Option<V> {
         self.out(CHANNEL, Some(v), None, std::array::from_fn(|c| f32::from(u8::from(c == i))))
     }
 
@@ -230,8 +230,8 @@ impl<'a> Compiler<'a> {
             }
             "flakes" => {
                 let at = self.place_of(n)?;
-                let facing = if key == "normal" { 2.0 } else { 0.0 };
-                let k = [param(n, "scale"), param(n, "cover"), param(n, "tilt"), facing + param(n, "uneven")];
+                let what = ["value", "normal", "unseen"].iter().position(|k| *k == key).unwrap_or(0) as f32;
+                let k = [param(n, "scale"), param(n, "cover"), param(n, "tilt"), 2.0 * what + param(n, "uneven")];
                 self.pattern(at, FLAKES, None, None, k)
             }
             "fade" => {
@@ -243,7 +243,7 @@ impl<'a> Compiler<'a> {
                 let what = ["random", "center", "size"].iter().position(|k| *k == key).unwrap_or(0) as f32;
                 self.out(BODY, None, None, [what, 0.0, 0.0, 0.0])
             }
-            _ => self.coords(n, key),
+            _ => self.weave(n, key),
         }
     }
 

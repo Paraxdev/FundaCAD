@@ -718,10 +718,11 @@ fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
         let got = set(&mut new_document(), &args(json!({"name": "Laid", "surfaceGraph": graph})));
         got.map(|_| ()).map_err(|e| e.to_string())
     };
-    let kinds = ["brick", "tiles", "checker", "dots", "fade", "wood", "marble", "whitenoise", "flakes"];
+    let kinds =
+        ["brick", "tiles", "checker", "dots", "fade", "wood", "marble", "whitenoise", "flakes", "weave", "chips"];
     for kind in kinds {
         let node = json!({"id": "v", "type": kind, "in": {"position": "at:body"}});
-        let color = matches!(kind, "brick" | "tiles" | "checker" | "wood" | "marble");
+        let color = matches!(kind, "brick" | "tiles" | "checker" | "wood" | "marble" | "weave" | "chips");
         made(node, if color { "baseColor" } else { "roughness" }, "v").unwrap_or_else(|e| panic!("{kind}: {e}"));
     }
     for (kind, output, input) in [
@@ -735,6 +736,12 @@ fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
         ("marble", "value", "roughness"),
         ("whitenoise", "color", "baseColor"),
         ("flakes", "normal", "normal"),
+        ("flakes", "unseen", "roughness"),
+        ("weave", "turn", "anisotropyRotation"),
+        ("weave", "warp", "metallic"),
+        ("weave", "normal", "normal"),
+        ("chips", "cover", "metallic"),
+        ("chips", "value", "height"),
         ("bodyrandom", "size", "baseColor"),
         ("position", "window", "baseColor"),
         ("direction", "reflection", "baseColor"),
@@ -752,6 +759,8 @@ fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
     for (bad, input, output, word) in [
         (json!({"id": "v", "type": "tiles", "params": {"shape": "octagon"}}), "baseColor", "v", "takes shape as"),
         (json!({"id": "v", "type": "wood", "params": {"axis": "alongW"}}), "baseColor", "v", "takes axis as"),
+        (json!({"id": "v", "type": "weave", "params": {"weave": "knit"}}), "baseColor", "v", "takes weave as"),
+        (json!({"id": "v", "type": "chips"}), "roughness", "v:warp", "does not give"),
         (json!({"id": "v", "type": "bodyrandom", "in": {"position": "at"}}), "roughness", "v", "no input position"),
         (json!({"id": "v", "type": "wood"}), "roughness", "v:joint", "does not give"),
         (json!({"id": "v", "type": "camera"}), "roughness", "v:window", "does not give"),
@@ -766,6 +775,29 @@ fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
         let why = made(bad.clone(), input, output).unwrap_err();
         assert!(why.contains(word), "{bad}: {why}");
     }
+}
+
+#[test]
+fn layers_nest_and_take_surfaces_only() {
+    let made = |cover: Value, top: &str| {
+        let graph = json!({"nodes": [
+            {"id": "f", "type": "flakes"},
+            {"id": "c", "type": "rgb"},
+            {"id": "m", "type": "principled", "in": {"normal": "f:normal", "coatRoughness": "f", "coatThickness": "f"}},
+            {"id": "s", "type": "surface", "params": {"metallic": 1}, "in": {"baseColor": "c"}},
+            {"id": "u", "type": "surface"},
+            {"id": "in", "type": "layer", "in": {"top": "s", "base": "u", "cover": "f"}, "params": {"depth": 0.05}},
+            {"id": "l", "type": "layer", "in": {"top": top, "base": "in", "cover": cover}},
+            {"id": "o", "type": "output", "in": {"surface": "l"}}
+        ], "output": "o"});
+        let got = set(&mut new_document(), &args(json!({"name": "Paint", "surfaceGraph": graph})));
+        got.map(|_| ()).map_err(|e| e.to_string())
+    };
+    made(json!("f"), "m").unwrap();
+    let why = made(json!("f"), "c").unwrap_err();
+    assert!(why.contains("takes a shader"), "{why}");
+    let why = made(json!("c"), "m").unwrap_err();
+    assert!(why.contains("takes a number"), "{why}");
 }
 
 #[test]

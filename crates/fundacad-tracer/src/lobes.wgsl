@@ -20,11 +20,13 @@ fn sheen_lobe(s2: f32, nl: f32, nv: f32, e: f32) -> f32 {
   return (2.0 + e) * pow(max(s2, 1e-12), 0.5 * e) / (8.0 * 3.14159265 * max(nl + nv - nl * nv, 1e-4));
 }
 
-// Which way a stretched highlight runs on a surface of normal n: up the body where it has an up, turned by `turn`.
-fn stretch_way(n: vec3f, up: vec3f, side: vec3f, turn: f32) -> vec3f {
-  let a = select(up, side, abs(dot(n, up)) > 0.9999);
-  let t = normalize(a - n * dot(a, n));
-  return cos(turn) * t + sin(turn) * cross(n, t);
+// Which way a stretched highlight runs on a surface of normal n: up the body where it has an up, turned by `turn`. The
+// turn counts from n0, the normal without its bumps, which could lean either way where the surface faces up.
+fn stretch_way(n0: vec3f, n: vec3f, up: vec3f, side: vec3f, turn: f32) -> vec3f {
+  let a = select(up, side, abs(dot(n0, up)) > 0.9999);
+  let t = normalize(a - n0 * dot(a, n0));
+  let way = cos(turn) * t + sin(turn) * cross(n0, t);
+  return normalize(way - n * dot(way, n));
 }
 // The highlight's roughness along and across the stretch.
 fn stretch_ab(a: f32, amount: f32) -> vec2f {

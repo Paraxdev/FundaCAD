@@ -266,6 +266,7 @@ fn g_pattern(op: u32, p: vec3f, n: vec3f, c: vec3f, k: vec4f, a: vec4f) -> vec4f
       return vec4f(mix(vec3f(0.5), g_rand(floor(g_at / max(k.x, 0.01) + 0.37)), g_shown(k.x)), 1.0);
     }
     case 63u: {
+      if (k.w > 3.5) { return vec4f(1.0 - g_shown(max(k.x, 0.01))); }
       let f = g_flakes(g_at, way, k);
       return select(f, vec4f(g_unturned(f.xyz), 1.0), k.w > 1.5);
     }
@@ -277,8 +278,8 @@ fn g_pattern(op: u32, p: vec3f, n: vec3f, c: vec3f, k: vec4f, a: vec4f) -> vec4f
     }
     case 65u: { return vec4f(g_grown(g_at, k)); }
     case 66u: { return vec4f(g_fade(a.xyz, k)); }
-    case 67u: { return g_from(p, c, g_body().xyz, u32(k.x)); }
-    case 68u: { return g_projected(p, n, c, g_body().xyz, k); }
+    case 67u: { return g_from(p + g_below, c, g_body().xyz, u32(k.x)); }
+    case 68u: { return g_projected(p + g_below, n, c, g_body().xyz, k); }
     case 69u: { return g_close(p, c, k); }
     default: { return a; }
   }

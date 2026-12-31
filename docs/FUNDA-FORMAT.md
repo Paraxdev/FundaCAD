@@ -88,6 +88,7 @@ wrong type. These finish fields came after the first materials:
 | `specularIntensity` | 0..1 | 1 | strength of the highlight, a metal keeps its own |
 | `clearcoatIor` | 1..2.5 | 1.5 | the clearcoat's index of refraction |
 | `clearcoatColor` | `"#rrggbb"` | white | what the clearcoat leaves of light that crosses it |
+| `clearcoatThickness` | 0..10 mm | 0 | how deep the surface lies under the clearcoat |
 | `diffuseRoughness` | 0..1 | 0 | evens out the shading, as on clay or chalk |
 | `subsurfaceScale` | 0..1000 mm | 0.05 | how far light travels under the surface |
 | `subsurfaceRadius` | three of 0.01..1 | 1, 0.2, 0.1 | the share of that red, green and blue reach |

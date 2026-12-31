@@ -263,13 +263,15 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
 fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
     Some(match (kind, port) {
         ("reroute", "in") => "all",
-        ("output", "color") | ("principled", "baseColor" | "tint" | "subsurfaceRadius") => "color",
-        ("output", "surface") | ("mixmaterials", "a" | "b") => "shader",
-        ("principled", "normal") => "normal",
+        ("output", "color")
+        | ("principled", "baseColor" | "tint" | "subsurfaceRadius" | "coatColor")
+        | ("surface", "baseColor") => "color",
+        ("output", "surface") | ("mixmaterials", "a" | "b") | ("layer", "top" | "base") => "shader",
+        ("principled", "normal" | "coatNormal") | ("surface", "normal") => "normal",
         ("principled", "displacement") => "displacement",
         (
             "noise" | "voronoi" | "wave" | "scratches" | "brushed" | "picture" | "mapping" | "brick" | "tiles"
-            | "checker" | "dots" | "fade" | "wood" | "marble" | "whitenoise" | "flakes",
+            | "checker" | "dots" | "fade" | "wood" | "marble" | "whitenoise" | "flakes" | "weave" | "chips",
             "position",
         )
         | ("split", "vector")
@@ -282,6 +284,11 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
         | ("ramp" | "colorramp", "t")
         | ("mix", "a" | "b" | "t")
         | ("mixmaterials", "t")
+        | ("layer", "cover" | "depth")
+        | (
+            "surface",
+            "metallic" | "roughness" | "anisotropy" | "anisotropyRotation" | "transmission" | "ior" | "emission",
+        )
         | ("math", "a" | "b" | "tolerance" | "soft" | "low")
         | ("remap", "value" | "fromMin" | "fromMax" | "toMin" | "toMax")
         | ("blend" | "invert", "t")
@@ -294,8 +301,8 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
         | (
             "principled",
             "metallic" | "roughness" | "ior" | "transmission" | "dispersion" | "tintDepth" | "subsurface" | "emission"
-            | "coat" | "coatRoughness" | "film" | "filmIor" | "sheen" | "anisotropy" | "anisotropyRotation"
-            | "diffuseRoughness",
+            | "coat" | "coatRoughness" | "coatThickness" | "film" | "filmIor" | "sheen" | "anisotropy"
+            | "anisotropyRotation" | "diffuseRoughness",
         ) => "number",
         _ => return None,
     })
@@ -437,15 +444,19 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
         "brick" | "tiles" if matches!(output, Some("value" | "random" | "joint")) => return Some("number"),
         "checker" | "wood" | "marble" if output == Some("value") => return Some("number"),
         "voronoi" | "dots" if output == Some("random") => return Some("number"),
-        "flakes" if output == Some("normal") => return Some("vector"),
+        "flakes" | "weave" | "chips" if output == Some("normal") => return Some("vector"),
+        "flakes" if output == Some("unseen") => return Some("number"),
+        "weave" if output == Some("warp") => return Some("number"),
+        "chips" if output == Some("cover") => return Some("number"),
+        "weave" | "chips" if matches!(output, Some("value" | "turn" | "random" | "unseen")) => return Some("number"),
         "whitenoise" | "combine" if output == Some("color") => return Some("color"),
         _ => {}
     }
     let set = |key: &str| node["params"][key].as_str().unwrap_or_default();
     let first = match kind {
         "ramp" | "colorramp" | "rgb" | "blend" | "invert" | "huesat" | "brightness" | "gamma" | "curve" | "brick"
-        | "tiles" | "checker" | "wood" | "marble" => "color",
-        "principled" | "mixmaterials" | "librarymaterial" => "shader",
+        | "tiles" | "checker" | "wood" | "marble" | "weave" | "chips" => "color",
+        "principled" | "mixmaterials" | "librarymaterial" | "layer" | "surface" => "shader",
         "bump" => "normal",
         "displacement" => "displacement",
         "vectormath" if ["dot", "length", "distance"].contains(&set("op")) => "number",
@@ -506,7 +517,7 @@ const CLAMPS: &[&str] = &["unclamped", "clamped"];
 const AXES: &[&str] = &["alongZ", "alongX", "alongY"];
 
 /// The choices of the nodes that have them, the Picture's apart.
-const NODE_CHOICES: [(&str, &str, &[&str]); 15] = [
+const NODE_CHOICES: [(&str, &str, &[&str]); 16] = [
     ("reroute", "carries", &["asValue", "asColor", "asVector", "asNormal", "asHeight", "asShader"]),
     ("reroute", "wires", &["asWire", "asName"]),
     (
@@ -584,6 +595,7 @@ const NODE_CHOICES: [(&str, &str, &[&str]); 15] = [
     ),
     ("switch", "kind", &["asValue", "asColor", "asVector"]),
     ("tiles", "shape", &["square", "hexagon", "herringbone"]),
+    ("weave", "weave", &["twill", "plain", "satin", "oneWay"]),
     ("fade", "way", &["linear", "ball", "tube"]),
     ("fade", "axis", AXES),
     ("wood", "axis", AXES),

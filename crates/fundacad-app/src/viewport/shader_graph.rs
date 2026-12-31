@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 
 use super::material::{Colour, Field, Finish, Flag};
 use super::shader_frames::{Frame, FRAMES_KEY};
-use super::shader_program::{coords, patterns, script};
+use super::shader_program::{coords, patterns, script, weave};
 
 pub const GRAPH_KEY: &str = "surfaceGraph";
 pub const PRINCIPLED: &str = "principled";
@@ -23,6 +23,9 @@ pub const OUTPUT: &str = "output";
 pub const MIX_MATERIALS: &str = "mixmaterials";
 /// Another material of the library as a whole, `last` its look when it was deleted from there.
 pub const LIBRARY: &str = "librarymaterial";
+/// One material over another with a depth between them, and a material of the graph's own to use in one.
+pub const LAYER: &str = "layer";
+pub const SURFACE: &str = "surface";
 /// Moves the drawn surface, the model stays as it is.
 pub const DISPLACEMENT: &str = "displacement";
 /// A point a wire passes through, see shader_reroute.rs.
@@ -296,7 +299,7 @@ const MAPPING: &[(&str, Param)] = &[
 ];
 const STOPS: &str = "0:#000000;1:#ffffff";
 
-const SPECS: [Spec; 36] = [
+const SPECS: [Spec; 38] = [
     Spec {
         kind: PRINCIPLED,
         group: "surface",
@@ -615,6 +618,35 @@ const SPECS: [Spec; 36] = [
         params: &[],
     },
     Spec {
+        kind: LAYER,
+        group: "surface",
+        outputs: &[("surface", Socket::Shader)],
+        inputs: &[
+            typed("top", Socket::Shader),
+            typed("base", Socket::Shader),
+            float("cover", 0.0, 1.0, 1.0),
+            float("depth", 0.0, 10.0, 0.3),
+        ],
+        params: &[],
+    },
+    Spec {
+        kind: SURFACE,
+        group: "surface",
+        outputs: &[("surface", Socket::Shader)],
+        inputs: &[
+            typed("baseColor", Socket::Color),
+            float("metallic", 0.0, 1.0, 0.0),
+            float("roughness", 0.0, 1.0, 0.3),
+            typed("normal", Socket::Normal),
+            float("anisotropy", 0.0, 1.0, 0.0),
+            float("anisotropyRotation", 0.0, 180.0, 0.0),
+            float("transmission", 0.0, 1.0, 0.0),
+            float("ior", 1.0, 2.5, super::material::IOR),
+            float("emission", 0.0, 1.0, 0.0),
+        ],
+        params: &[],
+    },
+    Spec {
         kind: LIBRARY,
         group: "surface",
         outputs: &[("surface", Socket::Shader)],
@@ -711,6 +743,8 @@ pub const SECTIONS: &[Section] = {
                 float("coatRoughness", 0.0, 1.0, 0.0),
                 float("coatIor", 1.0, 2.5, COAT_IOR),
                 typed("coatColor", Socket::Color),
+                float("coatThickness", 0.0, 10.0, 0.0),
+                typed("coatNormal", Socket::Normal),
             ],
         },
         Section {
@@ -857,7 +891,7 @@ const LEGACY_OUTPUT: [Input; 3] =
 
 /// Every node, those of the built patterns after the others.
 pub fn specs() -> impl Iterator<Item = &'static Spec> {
-    SPECS.iter().chain(&coords::SPECS).chain(&patterns::SPECS).chain(&script::SPECS)
+    SPECS.iter().chain(&coords::SPECS).chain(&patterns::SPECS).chain(&weave::SPECS).chain(&script::SPECS)
 }
 
 pub fn spec(kind: &str) -> Option<&'static Spec> {
@@ -892,6 +926,7 @@ pub fn principled_field(key: &str) -> Option<Field> {
         "sheen" => Field::Sheen,
         "sheenRoughness" => Field::SheenRoughness,
         "coatIor" => Field::CoatIor,
+        "coatThickness" => Field::CoatThickness,
         _ => return None,
     })
 }
@@ -1578,7 +1613,7 @@ pub mod layout {
         if n.links.contains_key(key) {
             return false;
         }
-        groups().any(|(lead, rest)| rest.iter().any(|i| i.key == key) && !is_open(n, lead))
+        groups().any(|(lead, rest)| rest.iter().any(|i| i.key == key) && n.input(lead).is_some() && !is_open(n, lead))
     }
 
     pub fn rows(n: &Node) -> Vec<Row> {
@@ -1604,11 +1639,15 @@ pub mod layout {
         out
     }
 
+    /// Whether `n` is a surface other than the Material node, whose look the Material tab shows.
+    pub fn gives_surface(n: &Node) -> bool {
+        matches!(n.kind.as_str(), MIX_MATERIALS | super::LAYER | super::SURFACE | LIBRARY)
+    }
+
     /// Whether `n` outputs a value, color or vector, the nodes a preview can show. A plain colour's swatch already shows it.
     pub fn previewable(n: &Node) -> bool {
-        let mixes = n.kind == MIX_MATERIALS || n.kind == LIBRARY;
         let plain = n.kind == "rgb" || n.is_reroute();
-        mixes || matches!(n.output(), Some(Socket::Float | Socket::Color | Socket::Vector)) && !plain
+        gives_surface(n) || matches!(n.output(), Some(Socket::Float | Socket::Color | Socket::Vector)) && !plain
     }
 
     /// Whether the preview of `n` is shown, the editor's view state turning it off.

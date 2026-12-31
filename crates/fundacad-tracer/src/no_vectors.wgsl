@@ -1,6 +1,6 @@
 // Stands in for vectors.wgsl in the tracer's kernels while no material uses a vector node or the Switch, which cost the
 // other materials about a twentieth of the speed, even never run.
-fn g_begin(p: vec3f) {}
+fn g_begin(p: vec3f, n: vec3f, v: vec3f) {}
 fn g_place(p: vec3f) -> vec3f {
   return p;
 }

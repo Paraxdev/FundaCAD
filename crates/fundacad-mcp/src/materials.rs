@@ -22,7 +22,7 @@ const fn num_field(key: &'static str, lo: f64, hi: f64, default: f64) -> Field {
     Field::Num { key, lo, hi, default: Some(default) }
 }
 
-pub const FIELDS: [Field; 39] = [
+pub const FIELDS: [Field; 40] = [
     num_field("metalness", 0.0, 1.0, 0.1),
     num_field("roughness", 0.0, 1.0, 0.55),
     num_field("opacity", 0.0, 1.0, 1.0),
@@ -46,6 +46,7 @@ pub const FIELDS: [Field; 39] = [
     num_field("anisotropyRotation", 0.0, 180.0, 0.0),
     num_field("clearcoatIor", 1.0, 2.5, 1.5),
     Field::Hex("clearcoatColor"),
+    num_field("clearcoatThickness", 0.0, 10.0, 0.0),
     num_field("diffuseRoughness", 0.0, 1.0, 0.0),
     // A see-through starter from FundaCAD 1 reads as glass without it, so its 0 is kept.
     Field::Num { key: "transmissionWeight", lo: 0.0, hi: 1.0, default: None },
@@ -78,7 +79,7 @@ pub fn normalize_reach(v: &Value) -> Option<Value> {
 }
 
 /// Every key normalizeMaterial reads; any other key in a stored material rides through untouched.
-pub const KNOWN_KEYS: [&str; 50] = [
+pub const KNOWN_KEYS: [&str; 51] = [
     "transmissionWeight",
     "subsurfaceWeight",
     "subsurfaceScale",
@@ -90,6 +91,7 @@ pub const KNOWN_KEYS: [&str; 50] = [
     "anisotropyRotation",
     "clearcoatIor",
     "clearcoatColor",
+    "clearcoatThickness",
     "diffuseRoughness",
     "thinWalled",
     "wearAmount",
@@ -133,7 +135,7 @@ pub const KNOWN_KEYS: [&str; 50] = [
 
 pub const SURFACE_KINDS: [&str; 5] = ["noise", "scratches", "brushed", "voronoi", "wave"];
 
-pub const NODE_TYPES: [&str; 50] = [
+pub const NODE_TYPES: [&str; 54] = [
     "reroute",
     "noise",
     "scratches",
@@ -162,6 +164,8 @@ pub const NODE_TYPES: [&str; 50] = [
     "picture",
     "mixmaterials",
     "librarymaterial",
+    "layer",
+    "surface",
     "position",
     "direction",
     "mapping",
@@ -178,6 +182,8 @@ pub const NODE_TYPES: [&str; 50] = [
     "marble",
     "whitenoise",
     "flakes",
+    "weave",
+    "chips",
     "bodyrandom",
     "camera",
     "projection",

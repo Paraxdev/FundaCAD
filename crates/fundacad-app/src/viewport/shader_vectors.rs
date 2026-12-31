@@ -21,8 +21,10 @@ pub(super) const CHOOSE: f32 = 35.0;
 const COMBINE: f32 = 36.0;
 /// A vector as a normal, kept on the side the surface faces.
 const NORMAL: f32 = 37.0;
+/// Down to a layer under the surface, what is drawn at the surface point after it lies there.
+pub(in crate::viewport) const SINK: f32 = 38.0;
 #[cfg(test)]
-pub const CODES: [f32; 8] = [AT, PLACE, VIEW, VECTOR, ROTATE, CHOOSE, COMBINE, NORMAL];
+pub const CODES: [f32; 9] = [AT, PLACE, VIEW, VECTOR, ROTATE, CHOOSE, COMBINE, NORMAL, SINK];
 
 /// VECTOR's kinds, as graph.wgsl's g_vector counts them.
 const DOT: f32 = 0.0;
@@ -47,6 +49,12 @@ fn placed(op: &Op) -> bool {
         || !cell_given
             && [patterns::TILES, patterns::CELL_MORE, patterns::RANDOM, patterns::FLAKES, patterns::GROWN]
                 .contains(&code)
+        || [weave::WEAVE, weave::CHIPS].contains(&code)
+}
+
+/// Whether the step is drawn in the layer it is taken for. One at a place of its own has the depth in the place.
+pub(super) fn sinks(op: &Op) -> bool {
+    placed(op) && op.at.is_none() || [PLACE, coords::FROM, coords::PROJECT].contains(&op.code)
 }
 
 fn three(n: &Node, base: &str) -> [f32; 3] {
@@ -59,12 +67,20 @@ fn turned_back(n: &Node) -> Quat {
     Quat::from_euler(EulerRot::ZYX, z, y, x).conjugate()
 }
 
-/// The steps with an AT before each one drawn at another place than the step before it.
-pub(super) fn place_steps(steps: Vec<&Op>, laid: &HashMap<V, Laid>) -> Vec<Op> {
-    let mut now = None;
+/// The steps with an AT before each one drawn at another place than the step before it, and a SINK before each one in
+/// another layer, `lens` being the index of what lies over them.
+pub(super) fn place_steps(steps: Vec<&Op>, laid: &HashMap<V, Laid>, sunk: &HashMap<V, V>, lens: f32) -> Vec<Op> {
+    let (mut now, mut deep) = (None, None);
     let mut out = Vec::with_capacity(steps.len());
     for op in steps {
         let mut op = op.clone();
+        let to = op.dst.and_then(|v| sunk.get(&v)).copied();
+        if sinks(&op) && to != deep {
+            deep = to;
+            now = None;
+            let k = [f32::from(u8::from(to.is_some())), lens, 0.0, 0.0];
+            out.push(Op { code: SINK, dst: None, a: to, b: None, t: None, at: None, w: 0.0, k });
+        }
         if placed(&op) && op.at != now {
             now = op.at;
             let Laid { turn: [x, y, z], face } = now.and_then(|v| laid.get(&v)).copied().unwrap_or_default();
@@ -143,11 +159,11 @@ impl<'a> Compiler<'a> {
         self.out(VECTOR, Some(a), b, [0.0, op, 0.0, 0.0])
     }
 
-    /// The normal wired into the Material node `p`. A normal map is one already, and without a vector step it draws
-    /// in the tracer's faster kernel.
-    pub(super) fn normal(&mut self, p: &Node) -> Option<V> {
-        let v = self.input(p, "normal")?;
-        if self.source(p, "normal").is_some_and(|s| s.kind == "picture") {
+    /// The normal wired into input `key` of the Material node `p`. A normal map is one already, and without a
+    /// vector step it draws in the tracer's faster kernel.
+    pub(super) fn normal(&mut self, p: &Node, key: &str) -> Option<V> {
+        let v = self.input(p, key)?;
+        if self.source(p, key).is_some_and(|s| s.kind == "picture") {
             return Some(v);
         }
         self.out(NORMAL, Some(v), None, [0.0; 4])
@@ -293,7 +309,7 @@ impl<'a> Compiler<'a> {
     pub(super) fn seen(&mut self, n: &Node, v: V) -> Option<V> {
         let half = match n.kind.as_str() {
             "combine" => return Some(v),
-            "direction" | "flakes" => 0.5,
+            "direction" | "flakes" | "weave" | "chips" => 0.5,
             "vectormath" if n.choice("op") == "normalize" => 0.5,
             script::SCRIPT if !script::gives_place(n) => 0.5,
             _ => 0.05,

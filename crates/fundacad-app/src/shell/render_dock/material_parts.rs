@@ -1,4 +1,5 @@
-//! A material made of others: the Library material node's menu, and the panel rows of a mix's two sides.
+//! A material made of others: the Library material node's menu, and the panel rows of a mix's two sides or of what
+//! lies in a stack of layers.
 
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use crate::i18n::{t as t_, tr};
 use crate::motion::Transition;
 use crate::theme::*;
 use crate::viewport::material::{self, Finish};
-use crate::viewport::shader_graph::{self, layout, Graph, Node, LIBRARY, MIX_MATERIALS, PRINCIPLED};
+use crate::viewport::shader_graph::{self, layout, Graph, Node, LAYER, LIBRARY, MIX_MATERIALS, PRINCIPLED, SURFACE};
 use crate::viewport::shader_program::blend::{self, Whole};
 use crate::viewport::Viewport;
 
@@ -63,17 +64,27 @@ pub fn choose(vp: &Entity<Viewport>, material: &str, node: &str, at: Point<Pixel
 
 /// Mixes `other` over what the graph shows now, half of each.
 pub fn mix_in(g: &mut Graph, other: &str) -> Result<(), String> {
+    bring_in(g, other, MIX_MATERIALS, ("a", "b"))
+}
+
+/// Lays `other` over what the graph shows now.
+pub fn layer_in(g: &mut Graph, other: &str) -> Result<(), String> {
+    bring_in(g, other, LAYER, ("base", "top"))
+}
+
+/// Puts a node of `kind` before the output, what the graph shows now into its first input and `other` into its second.
+fn bring_in(g: &mut Graph, other: &str, kind: &str, (now, new): (&str, &str)) -> Result<(), String> {
     let out = g.output.clone();
     let (x, y) = g.node(&out).ok_or("no output")?.pos;
     let had = g.node(&out).and_then(|o| o.links.get("surface")).cloned();
-    let mix = g.add(MIX_MATERIALS, (x, y)).ok_or("no such node")?;
+    let mix = g.add(kind, (x, y)).ok_or("no such node")?;
     let library = g.add(LIBRARY, (x, y)).ok_or("no such node")?;
     g.set_param(&library, "material", json!(other));
     let fail = |e| format!("{e:?}");
     if let Some(had) = had {
-        g.link(&had, &mix, "a").map_err(fail)?;
+        g.link(&had, &mix, now).map_err(fail)?;
     }
-    g.link(&library, &mix, "b").map_err(fail)?;
+    g.link(&library, &mix, new).map_err(fail)?;
     g.link(&mix, &out, "surface").map_err(fail)?;
     let at = if g.frames.is_empty() {
         g.arranged()
@@ -98,31 +109,52 @@ fn action(t: &Theme, id: String, icon: &'static str, label: String) -> Transitio
 
 /// The panel's way to a mix with another of the library's materials.
 pub(super) fn mix_chip(t: &Theme, vp: &Entity<Viewport>, id: &str) -> impl IntoElement {
+    let button = icon_button(t, "rd-mat-mix", "node-mix", false, t_("render.mat.mixWith"));
+    with_other(button, vp, id, "shader.node.mixmaterials", mix_in)
+}
+
+/// The panel's way to a layer of another of the library's materials over this one.
+pub(super) fn layer_chip(t: &Theme, vp: &Entity<Viewport>, id: &str) -> impl IntoElement {
+    let button = icon_button(t, "rd-mat-layer", "node-layer", false, t_("render.mat.layerWith"));
+    with_other(button, vp, id, "shader.node.layer", layer_in)
+}
+
+type BringIn = fn(&mut Graph, &str) -> Result<(), String>;
+
+/// `button` asks for another material and brings it into this one as one undo step.
+fn with_other(
+    button: Transition<Stateful<Div>>,
+    vp: &Entity<Viewport>,
+    id: &str,
+    step: &'static str,
+    bring: BringIn,
+) -> impl IntoElement {
     let (vp, id) = (vp.clone(), id.to_string());
-    icon_button(t, "rd-mat-mix", "node-mix", false, t_("render.mat.mixWith")).on_click(move |e, window, cx| {
+    button.on_click(move |e, window, cx| {
         let (v, own) = (vp.clone(), id.clone());
         let mix = move |other: &str, cx: &mut App| {
             let (own, other) = (own.clone(), other.to_string());
             let edited = v.update(cx, |v, cx| {
                 let write = move |d: &mut material::Doc| {
                     let mut g = shader_graph::of_doc(Some(d), &own).ok_or("the material is gone")?;
-                    mix_in(&mut g, &other)?;
+                    bring(&mut g, &other)?;
                     material::set_graph(d, &own, g.stored())
                 };
-                v.edit_step(None, Some(t_("shader.node.mixmaterials")), write, cx)
+                v.edit_step(None, Some(t_(step)), write, cx)
             });
             if let Err(e) = edited {
-                log::warn!("materials: not mixed: {e}");
+                log::warn!("materials: {step} not added: {e}");
             }
         };
         material_picker::open(&vp, &id, None, e.position(), mix, window, cx);
     })
 }
 
-/// The node that gives the material's surface when it is a mix or another material, not the Material node itself.
+/// The node that gives the material's surface when it is a mix, a layer or another material, not the Material node
+/// itself.
 pub fn made_of(g: &Graph) -> Option<&Node> {
     let n = g.source_node(g.through(g.node(&g.output)?.links.get("surface")?)?)?;
-    (!n.muted && (n.kind == MIX_MATERIALS || n.kind == LIBRARY)).then_some(n)
+    (!n.muted && matches!(n.kind.as_str(), MIX_MATERIALS | LAYER | SURFACE | LIBRARY)).then_some(n)
 }
 
 /// Whether the surface takes the Material node, so its fields still draw.
@@ -137,28 +169,51 @@ pub fn uses_own(g: &Graph) -> bool {
             return true;
         }
         seen.push(n.id.clone());
-        if n.kind == MIX_MATERIALS {
-            next.extend(["a", "b"].iter().filter_map(|k| n.links.get(*k).cloned()));
-        }
+        let parts: &[&str] = match n.kind.as_str() {
+            MIX_MATERIALS => &["a", "b"],
+            LAYER => &["top", "base"],
+            _ => &[],
+        };
+        next.extend(parts.iter().filter_map(|k| n.links.get(*k).cloned()));
     }
     false
 }
 
-/// One side of a mix: the input's key, its node and how it looks.
+/// One side of a mix or one layer: the input's key, its node and how it looks.
 pub struct Side {
     pub key: &'static str,
     pub node: Node,
     pub look: Finish,
 }
 
-/// The sides the panel lists: A and B of a mix, or the one material the surface is.
+/// The layers between the top one and the base, from the outside in.
+const INNER: [&str; 3] = ["inner1", "inner2", "inner3"];
+
+/// The sides the panel lists: A and B of a mix, the layers of a stack from the outside in, or the one material the
+/// surface is.
 pub fn sides(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Vec<Side> {
     let Some(top) = made_of(g) else { return vec![] };
     let whole = Whole::new(material, g, own, lib);
     let side =
         |key: &'static str, from: &str| Some(Side { key, node: g.source_node(from)?.clone(), look: whole.look(from)? });
-    if top.kind == LIBRARY {
+    if top.kind == LIBRARY || top.kind == SURFACE {
         return side("surface", &top.id).into_iter().collect();
+    }
+    if top.kind == LAYER {
+        fn below<'g>(g: &'g Graph, n: &'g Node, key: &str) -> Option<&'g str> {
+            g.through(n.links.get(key)?)
+        }
+        let (mut out, mut at) = (vec![], top);
+        for key in std::iter::once("top").chain(INNER) {
+            out.extend(below(g, at, "top").and_then(|from| side(key, from)));
+            let next = below(g, at, "base").and_then(|from| g.source_node(from));
+            match next.filter(|n| n.kind == LAYER && !n.muted && key != INNER[2]) {
+                Some(n) => at = n,
+                None => break,
+            }
+        }
+        out.extend(below(g, at, "base").and_then(|from| side("base", from)));
+        return out;
     }
     ["a", "b"].iter().filter_map(|k| side(k, g.through(top.links.get(*k)?)?)).collect()
 }

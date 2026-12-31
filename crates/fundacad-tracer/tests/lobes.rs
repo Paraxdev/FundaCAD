@@ -106,6 +106,26 @@ fn shiny(metal: f32, rough: f32) -> PageMaterial {
     PageMaterial { metalness: Some(metal), roughness: Some(rough), ..matte([1.0; 3]) }
 }
 
+/// A coat facing the way `coat` over a surface facing the way `base`, both as a graph's normals.
+fn tipped(coat: [f32; 3], base: [f32; 3], m: PageMaterial) -> PageMaterial {
+    let row = |[x, y, z]: [f32; 3]| [x, y, z, 1.0];
+    let graph = vec![
+        [4.0, 0.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0, 0.0],
+        row(base),
+        [24.0, 0.0, 1.0, 0.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [1.0, 2.0, 0.0, 0.0],
+        row(coat),
+        [25.0, 0.0, 2.0, 0.0],
+        [16.0, -1.0, 1.0, 1.0],
+    ];
+    PageMaterial { graph, clearcoat: Some(1.0), clearcoat_roughness: Some(0.05), ..m }
+}
+
+const LEVEL: [f32; 3] = [0.0, 0.0, 1.0];
+const TIPPED: [f32; 3] = [0.2, -0.1, 0.97];
+
 /// White in, white out: no lobe on white makes light, and what it holds back from the surface it gives back itself.
 #[test]
 fn no_lobe_adds_or_loses_light_in_a_white_room() {
@@ -120,7 +140,9 @@ fn no_lobe_adds_or_loses_light_in_a_white_room() {
         ("turned", stretched(1.0, 1.0, metal.clone()), metal),
         ("chalk", PageMaterial { diffuse_roughness: Some(1.0), ..paint.clone() }, paint.clone()),
         ("dense coat", PageMaterial { clearcoat_ior: Some(2.2), ..coated(paint.clone()) }, coated(paint)),
-        ("all", coated(velvet(0.6, stretched(0.6, 0.0, half.clone()))), coated(half)),
+        ("all", coated(velvet(0.6, stretched(0.6, 0.0, half.clone()))), coated(half.clone())),
+        ("level coat over a bump", tipped(LEVEL, TIPPED, half.clone()), coated(half.clone())),
+        ("bent coat over a level base", tipped(TIPPED, LEVEL, half.clone()), coated(half)),
     ];
     for (name, m, plain) in &cases {
         for c in [0.95f32, 0.5, 0.15] {
@@ -146,7 +168,8 @@ fn the_lobes_agree_whichever_way_the_light_is_found() {
         ("sheen", velvet(0.5, matte([0.1; 3]))),
         ("stretched", PageMaterial { anisotropy: Some(0.9), anisotropy_rotation: Some(0.5), ..shiny(1.0, 0.4) }),
         ("chalk", PageMaterial { diffuse_roughness: Some(1.0), ..matte([0.6, 0.3, 0.1]) }),
-        ("dyed", coat),
+        ("dyed", coat.clone()),
+        ("two ways", tipped(LEVEL, TIPPED, PageMaterial { metalness: Some(0.6), ..coat })),
     ] {
         let mut by = |e| {
             t.set_estimator(e);
@@ -177,6 +200,24 @@ fn a_dyed_coat_colours_what_lies_under_it_and_more_at_a_slant() {
     assert!((0..3).all(|k| (bare[k] - ones[k]).abs() < 0.004), "{bare:?} {ones:?}");
     assert!((red[0] - bare[0]).abs() < 0.01 && red[1] < 0.65 * bare[1] && red[2] < 0.35 * bare[2], "{red:?}");
     assert!(slant[1] / slant[0] < red[1] / red[0], "{slant:?} {red:?}");
+}
+
+/// A smooth coat keeps its clear highlight over a surface that faces another way.
+#[test]
+fn a_coat_faces_its_own_way() {
+    let Some(mut t) = tracer() else { return };
+    // Seen straight down, a small lamp shows in what is level and not in what is tipped.
+    let lamp = Lights::new(&[fundacad_tracer::LightDesc {
+        direction: [0.0, 0.0, 1.0],
+        color: [1.0; 3],
+        angular_radius: 6.0,
+    }]);
+    let look = || Look { sky_top: [0.0; 3], sky_bottom: [0.0; 3], lights: Some(lamp.clone()), ..white() };
+    let black = PageMaterial { roughness: Some(0.05), metalness: Some(0.0), ..matte([0.0; 3]) };
+    let mut by = |coat, base| seen_in(&mut t, look(), &tipped(coat, base, black.clone()), 0.9999, 1e-4, 1024)[1];
+    let (level, bent) = (by(LEVEL, TIPPED), by(TIPPED, TIPPED));
+    println!("level {level:.4} bent {bent:.4}");
+    assert!(level > 20.0 * bent.max(1e-6), "{level} {bent}");
 }
 
 /// Light behind a wall a few free paths thick: scattering that goes on forward lets more of it through.

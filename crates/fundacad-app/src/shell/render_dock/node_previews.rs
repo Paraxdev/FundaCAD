@@ -15,7 +15,7 @@ use gpui::{App, Global, RenderImage};
 use serde_json::Value;
 
 use crate::viewport::material::Finish;
-use crate::viewport::shader_graph::{layout, Graph, Node, LIBRARY, MIX_MATERIALS};
+use crate::viewport::shader_graph::{layout, Graph, Node};
 use crate::viewport::shader_program::blend::Whole;
 use crate::viewport::shader_program::{self, Program};
 use crate::viewport::trace::avail;
@@ -373,7 +373,7 @@ fn work<R: Render>(
 
 /// The graph with the materials it brings in, None for one without any.
 fn whole(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Option<(Whole, u64)> {
-    g.nodes.iter().find(|n| n.kind == MIX_MATERIALS || n.kind == LIBRARY)?;
+    g.nodes.iter().find(|n| layout::gives_surface(n))?;
     let w = Whole::new(material, g, own, lib);
     let mut h = DefaultHasher::new();
     revision(w.graph()).hash(&mut h);

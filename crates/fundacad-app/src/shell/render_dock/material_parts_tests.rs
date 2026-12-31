@@ -53,6 +53,19 @@ fn mixing_in_puts_what_was_there_on_a_and_the_other_on_b() {
 }
 
 #[test]
+fn a_layer_lies_over_what_was_there_and_the_panel_lists_the_stack_from_the_outside_in() {
+    let own = own_finish(&entry("m", "M", "#ff0000")).unwrap();
+    let lib = [entry("lacquer", "Lacquer", "#0000ff"), entry("dust", "Dust", "#00ff00")];
+    let mut g = Graph::implicit();
+    layer_in(&mut g, "dust").unwrap();
+    layer_in(&mut g, "lacquer").unwrap();
+    let seen = sides("m", &g, &own, &lib);
+    let seen: Vec<_> = seen.iter().map(|s| (s.key, s.look.base_color)).collect();
+    assert_eq!(seen, [("top", 0x0000ff), ("inner1", 0x00ff00), ("base", 0xff0000)]);
+    assert!(uses_own(&g));
+}
+
+#[test]
 fn the_fields_go_when_the_surface_takes_only_other_materials() {
     let g = |links: Value| {
         let nodes = json!([

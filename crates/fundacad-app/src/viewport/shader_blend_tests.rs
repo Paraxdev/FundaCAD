@@ -7,14 +7,27 @@ use crate::viewport::material::{finish_in, own_finish};
 
 /// What the program writes with every pattern at `mask`, by the sink's code, an OUT_PARAM's by 100 and its slot.
 fn run(p: &Program, mask: f32) -> BTreeMap<u32, [f32; 4]> {
+    run_deep(p, mask).0
+}
+
+/// [`run`] and how many mm down each pattern is drawn.
+fn run_deep(p: &Program, mask: f32) -> (BTreeMap<u32, [f32; 4]>, Vec<f32>) {
     let mut regs = [[0.0f32; 4]; REGS];
     let mut out = BTreeMap::new();
+    let (mut deep, mut patterns) = (0.0, vec![]);
     for i in 0..p.ops() {
         let ([code, dst, a, b], k) = (p.0[1 + 2 * i], p.0[2 + 2 * i]);
         let (x, y) = (regs[a as usize], regs[b as usize]);
         let v = match code {
             CONST => k,
-            NOISE | VORONOI => [mask; 4],
+            NOISE | VORONOI => {
+                patterns.push(deep);
+                [mask; 4]
+            }
+            vectors::SINK => {
+                deep = x[0] * k[0];
+                continue;
+            }
             FACING => [0.0, 0.0, 1.0, 1.0],
             MIX => std::array::from_fn(|c| x[c] + (y[c] - x[c]) * regs[k[0] as usize][0].clamp(0.0, 1.0)),
             PICTURE => [0.5, 0.0, 0.5, 1.0],
@@ -28,7 +41,7 @@ fn run(p: &Program, mask: f32) -> BTreeMap<u32, [f32; 4]> {
         };
         regs[dst as usize] = v;
     }
-    out
+    (out, patterns)
 }
 
 fn near(a: f32, b: f32) -> bool {
@@ -497,4 +510,149 @@ fn a_reroute_and_a_library_material_keep_the_displacement() {
     let lib = [made("bumpy", all.clone(), "bsdf"), made("m", vec![library_node("l", "bumpy")], "l")];
     let f = finish_in(&lib[1], &lib).unwrap();
     assert!(near(run(f.graph.2.as_ref().unwrap(), 1.0)[&23][0], 1.0));
+}
+
+/// `top` over `base` of the library, `cover` a number or a node of it.
+fn layer_of(top: &str, base: &str, cover: Value, depth: f32) -> Value {
+    let mut wires = json!({"top": "lt", "base": "lb"});
+    let mut params = json!({"depth": depth});
+    if cover.is_string() {
+        wires["cover"] = cover;
+    } else {
+        params["cover"] = cover;
+    }
+    let l = json!({"id": "x", "type": LAYER, "in": wires, "params": params});
+    made("m", vec![library_node("lt", top), library_node("lb", base), json!({"id": "n", "type": "noise"}), l], "x")
+}
+
+/// A material whose roughness is a pattern.
+fn rough(id: &str, color: &str, extra: Value) -> Value {
+    let p = json!({"id": "p", "type": "principled", "in": {"roughness": "v"}});
+    let mut m = made(id, vec![json!({"id": "v", "type": "voronoi"}), p], "p");
+    m["color"] = json!(color);
+    m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    m
+}
+
+const COAT: u32 = 100 + shader_mean::COAT;
+const COAT_ROUGH: u32 = 100 + shader_mean::COAT_ROUGH;
+
+#[test]
+fn a_layer_shows_the_base_where_it_does_not_cover_and_the_base_is_drawn_deeper() {
+    let lib = [red(), rough("base", "#0000ff", json!({}))];
+    let f = finish_in(&layer_of("red", "base", json!("n"), 0.4), &lib).unwrap();
+    for mask in [0.0, 0.25, 1.0] {
+        let (got, deep) = run_deep(&f.graph, mask);
+        let c = got[&(OUT_BASE as u32)];
+        assert!(near(c[0], mask) && near(c[2], 1.0 - mask), "{mask}: {c:?}");
+        assert!(near(got[&(OUT_ROUGH as u32)][0], mask * (1.0 - mask) + 0.2 * mask), "{mask}");
+        assert_eq!(deep, [0.0, 0.4], "the cover lies on top, the pattern of the base under it");
+    }
+}
+
+#[test]
+fn layers_lie_as_deep_as_all_that_is_over_them() {
+    let lib = [
+        rough("top", "#ff0000", json!({"clearcoat": 1, "clearcoatThickness": 0.2})),
+        rough("base", "#0000ff", json!({})),
+    ];
+    let inner =
+        json!({"id": "y", "type": LAYER, "in": {"top": "s", "base": "lb", "cover": "n"}, "params": {"depth": 0.5}});
+    let outer =
+        json!({"id": "x", "type": LAYER, "in": {"top": "lt", "base": "y", "cover": "n"}, "params": {"depth": 0.1}});
+    let nodes = vec![
+        library_node("lt", "top"),
+        library_node("lb", "base"),
+        json!({"id": "s", "type": SURFACE}),
+        json!({"id": "n", "type": "noise"}),
+        inner,
+        outer,
+    ];
+    let f = finish_in(&made("m", nodes, "x"), &lib).unwrap();
+    let (got, mut deep) = run_deep(&f.graph, 0.5);
+    deep.sort_by(f32::total_cmp);
+    deep.dedup_by(|a, b| near(*a, *b));
+    let want = [0.2, 0.3, 0.8];
+    assert!(deep.len() == 3 && deep.iter().zip(want).all(|(a, b)| near(*a, b)), "{deep:?}");
+    assert!(!got.contains_key(&COAT) && f.coat_weight == 1.0, "the coat of the top covers all of it");
+}
+
+#[test]
+fn a_clear_layer_becomes_the_coat_and_dyes_by_its_thickness() {
+    let mut lacquer = green_glass();
+    lacquer["roughness"] = json!(0.1);
+    lacquer["attenuationDistance"] = json!(4);
+    lacquer["attenuationColor"] = json!("#808080");
+    let f = finish_in(&layer_of("glass", "blue", json!(1.0), 2.0), &[lacquer.clone(), blue()]).unwrap();
+    assert!(near(f.coat_weight, 1.0) && near(f.coat_roughness, 0.1) && near(f.coat_ior, 1.6), "{f:?}");
+    assert_eq!(f.base_color, 0x0000ff);
+    assert!(near(f.transmission_weight, 0.0));
+    // Two mm in and two out of a tint reached after four.
+    let grey = linear(f.coat_color);
+    assert!((grey[0] - linear(0x808080)[0]).abs() < 5e-3, "{grey:?}");
+    let f = finish_in(&layer_of("glass", "blue", json!("n"), 2.0), &[lacquer, blue()]).unwrap();
+    for mask in [0.0, 0.5, 1.0] {
+        assert!(near(run(&f.graph, mask)[&COAT][0], mask), "{mask}");
+    }
+}
+
+#[test]
+fn a_colored_coat_under_another_dyes_what_it_lies_on() {
+    let candy = json!({"id": "candy", "color": "#ffffff", "metalness": 1.0, "roughness": 0.3, "clearcoat": 1,
+        "clearcoatColor": "#ff0000"});
+    let glass = json!({"id": "glass", "color": "#ffffff", "metalness": 0, "transmissionWeight": 1.0, "roughness": 0.0});
+    let f = finish_in(&layer_of("glass", "candy", json!(1.0), 0.0), &[glass, candy]).unwrap();
+    assert_eq!((f.base_color, f.coat_color), (0xff0000, 0xffffff));
+}
+
+#[test]
+fn a_coat_with_a_thickness_buries_the_pattern_and_stays_smooth_over_bumps() {
+    let bumpy = |extra: Value| {
+        let nodes = vec![
+            json!({"id": "n", "type": "noise"}),
+            json!({"id": "b", "type": "bump", "in": {"height": "n"}}),
+            json!({"id": "p", "type": "principled", "in": {"normal": "b"}}),
+        ];
+        let mut m = made("m", nodes, "p");
+        m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        finish_in(&m, &[]).unwrap()
+    };
+    let slot = COAT_ROUGH + 2;
+    let (got, deep) = run_deep(&bumpy(json!({"clearcoat": 1, "clearcoatThickness": 0.5})).graph, 0.5);
+    assert_eq!((deep, got[&slot]), (vec![0.5], [0.0, 0.0, 1.0, 1.0]));
+    let (got, deep) = run_deep(&bumpy(json!({"clearcoat": 1})).graph, 0.5);
+    assert!(deep == [0.0] && !got.contains_key(&slot), "a coat without a thickness is as before");
+    let (_, deep) = run_deep(&bumpy(json!({"clearcoatThickness": 0.5})).graph, 0.5);
+    assert_eq!(deep, [0.0], "no coat, no thickness");
+}
+
+#[test]
+fn a_material_without_layers_goes_nowhere_down() {
+    for m in [mix_of("m", "base", "red", json!({"t": "n"}), 0.5), rough("m", "#ffffff", json!({"clearcoat": 1}))] {
+        let f = finish_in(&m, &[rough("base", "#0000ff", json!({})), red()]).unwrap();
+        assert!((0..f.graph.ops()).all(|i| f.graph.0[1 + 2 * i][0] != vectors::SINK));
+    }
+}
+
+#[test]
+fn one_side_of_a_layer_alone_draws_whole() {
+    let lib = [red(), blue()];
+    for (key, id) in [("top", "red"), ("base", "blue")] {
+        let x = json!({"id": "x", "type": LAYER, "in": {key: "l"}});
+        let got = finish_in(&made("m", vec![library_node("l", id), x], "x"), &lib).unwrap();
+        assert_eq!(got, own_finish(&lib[usize::from(id == "blue")]).unwrap(), "{key}");
+    }
+}
+
+#[test]
+fn a_solid_layer_that_covers_all_of_its_base_is_named() {
+    let hiding = |m: Value, lib: &[Value]| {
+        let w = Whole::new("m", &Graph::of_material(&m), &own_finish(&m).unwrap(), lib);
+        w.hiding().map(|n| n.id.clone())
+    };
+    let lib = [red(), blue(), green_glass()];
+    assert_eq!(hiding(layer_of("red", "blue", json!(1.0), 0.1), &lib).as_deref(), Some("x"));
+    assert_eq!(hiding(layer_of("red", "blue", json!(0.9), 0.1), &lib), None);
+    assert_eq!(hiding(layer_of("red", "blue", json!("n"), 0.1), &lib), None);
+    assert_eq!(hiding(layer_of("glass", "blue", json!(1.0), 0.1), &lib), None);
 }

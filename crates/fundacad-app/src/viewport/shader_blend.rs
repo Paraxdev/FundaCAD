@@ -1,5 +1,6 @@
-//! What a material made of others draws: the Mix materials node blends two of them input by input, and a Library
-//! material node brings another one in, its graph put in the node's place.
+//! What a material made of others draws: the Mix materials node blends two of them input by input, the Layer node lays
+//! one over another with a depth between them, and a Library material node brings another one in, its graph put in the
+//! node's place.
 
 use std::collections::HashMap;
 
@@ -12,7 +13,7 @@ use serde_json::Value;
 use super::*;
 use crate::viewport::material::{self, Finish};
 use crate::viewport::material_library;
-use crate::viewport::shader_graph::{principled_value, DISPLACEMENT, LIBRARY, MIX_MATERIALS};
+use crate::viewport::shader_graph::{principled_value, DISPLACEMENT, LAYER, LIBRARY, MIX_MATERIALS, SURFACE};
 
 /// The most steps a mix takes to its materials and the deepest one chain goes, and the most nodes with theirs in it.
 const MOST_STEPS: usize = 256;
@@ -41,6 +42,18 @@ struct Leaf<'a> {
 enum Tree<'a> {
     One(Leaf<'a>),
     Mix(&'a Node, Box<Tree<'a>>, Box<Tree<'a>>),
+    /// The first over the second.
+    Layer(&'a Node, Box<Tree<'a>>, Box<Tree<'a>>),
+}
+
+/// The coat over a material: its weight, roughness, color, the way it faces and its bumps in mm.
+#[derive(Clone, Copy)]
+struct Skin {
+    weight: V,
+    rough: V,
+    color: V,
+    normal: Option<V>,
+    height: Option<V>,
 }
 
 /// A walk down a mix.
@@ -99,7 +112,10 @@ fn named(m: &Value) -> impl Iterator<Item = String> + '_ {
 /// Whether the stored graph has a node only [`Whole`] can draw.
 pub fn mixes(m: &Value) -> bool {
     let nodes = m.get(shader_graph::GRAPH_KEY).and_then(|g| g.get("nodes")).and_then(Value::as_array);
-    nodes.into_iter().flatten().any(|n| n["type"] == LIBRARY || n["type"] == MIX_MATERIALS)
+    let made = |n: &Value| [LIBRARY, MIX_MATERIALS, LAYER, SURFACE].iter().any(|kind| n["type"] == *kind);
+    let coated = |n: &Value| n["type"] == PRINCIPLED && COAT_INPUTS.iter().any(|key| n["in"].get(*key).is_some());
+    let thick = m.get(material::Field::CoatThickness.key()).and_then(Value::as_f64).is_some_and(|mm| mm > 0.0);
+    nodes.into_iter().flatten().any(|n| thick || made(n) || coated(n))
 }
 
 /// Every entry of `lib` the material `m` draws with, to tell when one changed.
@@ -171,6 +187,10 @@ fn drives(g: &Graph, surface: &str) -> Option<String> {
             let sides: &[&str] = if n.muted { &["a"] } else { &["b", "a"] };
             next.extend(sides.iter().filter_map(|key| n.links.get(*key)).map(String::as_str));
         }
+        if n.kind == LAYER && seen.insert(&n.id) {
+            let sides: &[&str] = if n.muted { &["base"] } else { &["base", "top"] };
+            next.extend(sides.iter().filter_map(|key| n.links.get(*key)).map(String::as_str));
+        }
     }
     g.source_node(surface).map(|n| n.id.clone())
 }
@@ -187,6 +207,7 @@ impl Whole {
         for n in g.nodes.iter().filter(|n| n.kind == PRINCIPLED) {
             w.fields.insert(n.id.clone(), own.clone());
         }
+        w.fields.extend(g.nodes.iter().filter(|n| n.kind == SURFACE).map(|n| (n.id.clone(), look_of(n))));
         let mut chain = vec![id.to_string()];
         w.bring_in(0, lib, &mut chain);
         w
@@ -212,7 +233,9 @@ impl Whole {
         let under = |id: &str| format!("{}/{id}", n.id);
         let first = self.graph.nodes.len();
         let surface = g.node(&g.output).and_then(|o| o.links.get("surface")).cloned();
-        let surface = surface.filter(|s| g.source_node(s).is_some_and(|s| !s.muted || s.kind == MIX_MATERIALS));
+        let surface = surface.filter(|s| {
+            g.source_node(s).is_some_and(|s| !s.muted || [MIX_MATERIALS, LAYER].contains(&s.kind.as_str()))
+        });
         let over = surface.as_ref().and_then(|s| drives(&g, s)).map(|id| under(&id));
         let root = surface.map_or_else(|| under("own"), |s| under(&s));
         self.older.insert(over.unwrap_or_else(|| root.clone()), under(&g.output));
@@ -221,6 +244,8 @@ impl Whole {
             node.links.values_mut().for_each(|from| *from = under(from));
             if node.kind == PRINCIPLED {
                 self.fields.insert(node.id.clone(), own.clone());
+            } else if node.kind == SURFACE {
+                self.fields.insert(node.id.clone(), look_of(&node));
             }
             self.graph.nodes.push(node);
         }
@@ -264,7 +289,9 @@ impl Whole {
 
     fn stands<'a>(&'a self, n: &'a Node, walk: &mut Walk<'a>) -> Option<Tree<'a>> {
         match n.kind.as_str() {
-            PRINCIPLED => Some(Tree::One(Leaf { node: n, fields: self.fields.get(&n.id)?, older: walk.older })),
+            PRINCIPLED | SURFACE => {
+                Some(Tree::One(Leaf { node: n, fields: self.fields.get(&n.id)?, older: walk.older }))
+            }
             LIBRARY if !n.muted => self.at(self.roots.get(&n.id)?.as_ref()?, walk),
             MIX_MATERIALS => {
                 let mut side = |key: &str| n.links.get(key).and_then(|from| self.at(from, walk));
@@ -279,6 +306,19 @@ impl Whole {
                         _ => Tree::Mix(n, Box::new(a), Box::new(b)),
                     }),
                     (a, b) => a.or(b),
+                }
+            }
+            LAYER => {
+                let mut side = |key: &str| n.links.get(key).and_then(|from| self.at(from, walk));
+                if n.muted {
+                    return side("base");
+                }
+                let bare = self.graph.feed(n.links.get("cover").map_or("", String::as_str)).is_none()
+                    && n.number("cover", 1.0) <= 0.0;
+                match (side("top"), side("base")) {
+                    (Some(_), Some(base)) if bare => Some(base),
+                    (Some(top), Some(base)) => Some(Tree::Layer(n, Box::new(top), Box::new(base))),
+                    (top, base) => top.or(base),
                 }
             }
             _ => None,
@@ -303,6 +343,27 @@ impl Whole {
         Some((f, r))
     }
 
+    /// The Layer node whose top lets nothing below it be seen.
+    pub fn hiding(&self) -> Option<&Node> {
+        fn opaque(tree: &Tree) -> bool {
+            match tree {
+                Tree::One(m) => !m.node.links.contains_key("transmission") && m.fields.transmission_weight <= 0.0,
+                Tree::Mix(_, a, b) | Tree::Layer(_, a, b) => opaque(a) && opaque(b),
+            }
+        }
+        fn find<'a>(tree: &Tree<'a>) -> Option<&'a Node> {
+            match tree {
+                Tree::One(_) => None,
+                Tree::Mix(_, a, b) => find(a).or_else(|| find(b)),
+                Tree::Layer(n, top, base) => {
+                    let whole = !n.links.contains_key("cover") && n.number("cover", 1.0) >= 1.0;
+                    (whole && opaque(top)).then_some(*n).or_else(|| find(top)).or_else(|| find(base))
+                }
+            }
+        }
+        find(&self.tree(self.graph.node(&self.graph.output)?.links.get("surface")?).0?)
+    }
+
     /// The look of the material that `from`, a link's source, stands for.
     pub fn look(&self, from: &str) -> Option<Finish> {
         let (mut f, r) = self.finish(&self.tree(from).0?);
@@ -317,6 +378,7 @@ impl Whole {
         }
         let tree = self.tree(node).0?;
         let mut c = Compiler::new(&self.graph);
+        c.lens = c.lens(&tree);
         let r = c.blend(&tree, "baseColor", &mut vec![])??;
         c.emit(Op {
             code: OUT_BASE,
@@ -342,7 +404,7 @@ impl Whole {
 
     fn finish(&self, tree: &Tree) -> (Finish, Report) {
         let c = Compiler::new(&self.graph);
-        if let Tree::One(m) = tree {
+        if let (Tree::One(m), false) = (tree, c.layered(tree)) {
             let mut skipped = vec![];
             let mut sinks = c.material_sinks(m.node, &mut skipped);
             sinks.extend(c.older_sinks(m.older));
@@ -382,6 +444,25 @@ const KEYS: [&str; 19] = [
     "displacement",
     "normal",
 ];
+
+/// The inputs of the coat only a layered material drives, the coat's weight being any material's.
+const COAT_INPUTS: [&str; 4] = ["coatRoughness", "coatColor", "coatNormal", "coatThickness"];
+
+/// What a Surface node holds in its own inputs.
+fn look_of(n: &Node) -> Finish {
+    let value = |key: &str| n.input(key).map_or(0.0, |i| n.number(key, i.default).clamp(i.lo, i.hi));
+    let color = shader_graph::colour_param(n, &shader_graph::colour_key("baseColor"), shader_graph::UNPLUGGED);
+    Finish {
+        metallic: value("metallic"),
+        roughness: value("roughness"),
+        anisotropy: value("anisotropy"),
+        anisotropy_rotation: value("anisotropyRotation"),
+        transmission_weight: value("transmission"),
+        ior: value("ior"),
+        emission_strength: value("emission") * material::MAX_EMISSIVE_INTENSITY,
+        ..Finish::plain(color)
+    }
+}
 
 fn linear(rgb: u32) -> [f32; 4] {
     look::linear(rgb, 1.0)
@@ -439,6 +520,7 @@ fn blended(a: &Finish, b: &Finish, t: f32) -> Finish {
         coat_roughness: lerp(a.coat_roughness, b.coat_roughness, coat),
         coat_ior: lerp(a.coat_ior, b.coat_ior, coat),
         coat_color: color(a.coat_color, b.coat_color, coat),
+        coat_thickness: lerp(a.coat_thickness, b.coat_thickness, coat),
         specular_weight: lerp(a.specular_weight, b.specular_weight, t),
         specular_color: color(a.specular_color, b.specular_color, t),
         anisotropy: lerp(a.anisotropy, b.anisotropy, t),
@@ -469,16 +551,32 @@ fn blended(a: &Finish, b: &Finish, t: f32) -> Finish {
 impl<'a> Compiler<'a> {
     fn mixed(mut self, tree: &Tree<'a>) -> (Finish, Report) {
         let mut f = self.estimate(tree);
+        let layered = self.layered(tree);
+        if layered {
+            self.lens = self.lens(tree);
+            f.coat_ior = self.lens;
+        }
         let reach = self.reach(tree);
         if reach > 0.0 {
             f.subsurface_scale = reach;
         }
         let (mut skipped, mut too_big, mut sinks) = (vec![], vec![], vec![]);
-        for key in KEYS {
+        let coat_keys: &[&'static str] =
+            if layered { &["coatRoughness", "coatColor", "coatNormal", "coatHeight"] } else { &[] };
+        for key in KEYS.into_iter().chain(coat_keys.iter().copied()) {
             let mark = self.mark();
             self.full = false;
-            let name = if key == "height" { "normal" } else { key };
-            match self.blend(tree, key, &mut skipped) {
+            let name = match key {
+                "height" => "normal",
+                "coatHeight" => "coatNormal",
+                _ => key,
+            };
+            let v = if layered && key.starts_with("coat") {
+                self.skin(tree, &mut skipped).map(|s| self.of_skin(tree, s?, key))
+            } else {
+                self.blend(tree, key, &mut skipped)
+            };
+            match v {
                 Some(None) => {}
                 Some(Some(v)) => {
                     let v = if key == "displacement" { self.over_bump(tree, v) } else { Some(v) };
@@ -516,6 +614,220 @@ impl<'a> Compiler<'a> {
                 let t = if self.source(n, "t").is_some() { 0.5 } else { n.number("t", 0.5).clamp(0.0, 1.0) };
                 blended(&self.estimate(a), &self.estimate(b), t)
             }
+            Tree::Layer(n, top, base) => {
+                let cover =
+                    if self.source(n, "cover").is_some() { 0.5 } else { n.number("cover", 1.0).clamp(0.0, 1.0) };
+                let (top, base) = (self.estimate(top), self.estimate(base));
+                let clear = top.transmission_weight * (1.0 - top.metallic);
+                let f = blended(&base, &top, cover * (1.0 - clear));
+                let coat = if top.coat_weight > 0.0 { &top } else { &base };
+                Finish {
+                    transmission_weight: base.transmission_weight * (1.0 - cover * (1.0 - clear)),
+                    coat_weight: lerp(coat.coat_weight, 1.0, cover * clear),
+                    coat_roughness: coat.coat_roughness,
+                    coat_color: coat.coat_color,
+                    ..f
+                }
+            }
+        }
+    }
+
+    /// Whether anything of the tree lies under something else of it.
+    fn layered(&self, tree: &Tree<'a>) -> bool {
+        match tree {
+            Tree::One(m) => {
+                self.coated(m)
+                    && (m.fields.coat_thickness > 0.0 || COAT_INPUTS.iter().any(|k| self.source(m.node, k).is_some()))
+            }
+            Tree::Mix(_, a, b) => self.layered(a) || self.layered(b),
+            Tree::Layer(..) => true,
+        }
+    }
+
+    fn coated(&self, m: &Leaf<'a>) -> bool {
+        m.fields.coat_weight > 0.0 || self.source(m.node, "coat").is_some()
+    }
+
+    /// Whether the tree has a coat of its own, by its material's or by a clear layer.
+    fn covered(&self, tree: &Tree<'a>) -> bool {
+        match tree {
+            Tree::One(m) => self.coated(m),
+            Tree::Mix(_, a, b) => self.covered(a) || self.covered(b),
+            Tree::Layer(_, top, base) => self.covered(top) || self.clear(top) || self.covered(base),
+        }
+    }
+
+    /// Whether light may go through the tree as through glass.
+    fn clear(&self, tree: &Tree<'a>) -> bool {
+        match tree {
+            Tree::One(m) => m.fields.transmission_weight > 0.0 || self.source(m.node, "transmission").is_some(),
+            Tree::Mix(_, a, b) => self.clear(a) || self.clear(b),
+            Tree::Layer(_, top, base) => self.clear(top) && self.clear(base),
+        }
+    }
+
+    /// The index of the outermost clear layer.
+    fn lens(&self, tree: &Tree<'a>) -> f32 {
+        match tree {
+            Tree::One(m) if self.coated(m) => m.fields.coat_ior,
+            Tree::One(m) if self.clear(tree) => m.fields.ior,
+            Tree::One(..) => material::COAT_IOR,
+            Tree::Mix(_, a, b) | Tree::Layer(_, a, b) => {
+                self.lens(if self.covered(a) || self.clear(a) { a } else { b })
+            }
+        }
+    }
+
+    /// What `f` takes `by` mm further down.
+    fn under<T>(&mut self, by: Option<V>, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        let outer = self.deep;
+        let by = by.filter(|v| self.value(*v).is_none_or(|v| v[0] != 0.0));
+        self.deep = match (outer, by) {
+            (Some(a), Some(b)) => Some(self.plus(a, b)?),
+            (a, b) => b.or(a),
+        };
+        let r = f(self);
+        self.deep = outer;
+        r
+    }
+
+    /// How far under its own face a tree's outermost solid lies, None where it is that face.
+    fn sunk_in(&mut self, tree: &Tree<'a>) -> Option<Option<V>> {
+        Some(match tree {
+            Tree::One(m) if !self.coated(m) => None,
+            Tree::One(m) => match self.source(m.node, "coatThickness") {
+                Some(_) => Some(self.input(m.node, "coatThickness")?),
+                None if m.fields.coat_thickness > 0.0 => Some(self.konst([m.fields.coat_thickness; 4])?),
+                None => None,
+            },
+            Tree::Mix(..) => None,
+            Tree::Layer(_, top, _) => self.sunk_in(top)?,
+        })
+    }
+
+    /// How much of the base of a layer its top hides: as far as it reaches and no light goes through it.
+    fn hides(&mut self, n: &Node, top: &Tree<'a>) -> Option<V> {
+        let by = self.sunk_in(top)?;
+        let cover = self.under(by, |c| c.input(n, "cover"))?;
+        let through = self.through(top)?;
+        let one = self.konst([1.0; 4])?;
+        let solid = self.out(MATH, Some(one), Some(through), [1.0, 0.0, 0.0, 0.0])?;
+        self.times(cover, solid)
+    }
+
+    /// The light a tree lets through as glass.
+    fn through(&mut self, tree: &Tree<'a>) -> Option<V> {
+        let clear = self.blend(tree, "transmission", &mut vec![])??;
+        if self.value(clear).is_some_and(|v| v[0] == 0.0) {
+            return Some(clear);
+        }
+        let (metal, one) = (self.blend(tree, "metallic", &mut vec![])??, self.konst([1.0; 4])?);
+        let glass = self.out(MATH, Some(one), Some(metal), [1.0, 0.0, 0.0, 0.0])?;
+        self.times(clear, glass)
+    }
+
+    /// How deep the base of a layer lies under the tree's face.
+    fn depth(&mut self, n: &Node, top: &Tree<'a>) -> Option<V> {
+        let (by, depth) = (self.sunk_in(top)?, self.input(n, "depth")?);
+        match by {
+            Some(by) => self.plus(by, depth),
+            None => Some(depth),
+        }
+    }
+
+    /// The coat of the whole tree: None when it does not fit, Some(None) when it has none.
+    fn skin(&mut self, tree: &Tree<'a>, skipped: &mut Vec<&'static str>) -> Option<Option<Skin>> {
+        match tree {
+            Tree::One(m) if !self.coated(m) => Some(None),
+            Tree::One(m) => {
+                let mut of = |c: &mut Self, key| c.one(m, key, 1.0, skipped)?;
+                let (weight, rough) = (of(self, "coat")?, of(self, "coatRoughness")?);
+                let color = of(self, "coatColor")?;
+                let fed = self.fed(m.node, "coatNormal").map(|f| f.1);
+                let (normal, height) = match self.source(m.node, "coatNormal") {
+                    Some(b) if b.kind != "bump" && fed == Some(Socket::Vector) => {
+                        (Some(self.normal(m.node, "coatNormal")?), None)
+                    }
+                    Some(b) => (None, Some(self.height(m.node, "coatNormal", b)?)),
+                    None => (None, None),
+                };
+                Some(Some(Skin { weight, rough, color, normal, height }))
+            }
+            Tree::Mix(n, a, b) => {
+                let (a, b) = (self.skin(a, skipped)?, self.skin(b, skipped)?);
+                let t = self.input(n, "t")?;
+                self.skins(t, a, b)
+            }
+            Tree::Layer(n, top, base) => {
+                if let Some(own) = self.skin(top, skipped)? {
+                    return Some(Some(own));
+                }
+                let base = self.skin(base, skipped)?;
+                let cover = self.input(n, "cover")?;
+                let through = self.through(top)?;
+                if self.value(through).is_some_and(|v| v[0] == 0.0) {
+                    return self.skins(cover, base, None);
+                }
+                let depth = self.input(n, "depth")?;
+                let clear = Skin {
+                    weight: self.konst([1.0; 4])?,
+                    rough: self.blend(top, "roughness", skipped)??,
+                    color: self.dye(top, depth)?,
+                    normal: if self.any(top, "normal") { self.blend(top, "normal", skipped)? } else { None },
+                    height: if self.any(top, "height") { self.blend(top, "height", skipped)? } else { None },
+                };
+                let t = self.times(cover, through)?;
+                self.skins(t, base, Some(clear))
+            }
+        }
+    }
+
+    /// The coat `b` over the coat `a` by `t`.
+    fn skins(&mut self, t: V, a: Option<Skin>, b: Option<Skin>) -> Option<Option<Skin>> {
+        let Some(any) = a.or(b) else { return Some(None) };
+        let none = Skin { weight: self.konst([0.0; 4])?, ..any };
+        let (a, b) = (a.unwrap_or(none), b.unwrap_or(none));
+        let facing = self.out(FACING, None, None, [0.0; 4])?;
+        let level = self.konst([0.0; 4])?;
+        let mut either = |a: Option<V>, b: Option<V>, or: V| match (a, b) {
+            (None, None) => Some(None),
+            _ => self.mix(t, a.unwrap_or(or), b.unwrap_or(or)).map(Some),
+        };
+        let (normal, height) = (either(a.normal, b.normal, facing)?, either(a.height, b.height, level)?);
+        Some(Some(Skin {
+            weight: self.mix(t, a.weight, b.weight)?,
+            rough: self.mix(t, a.rough, b.rough)?,
+            color: self.mix(t, a.color, b.color)?,
+            normal,
+            height,
+        }))
+    }
+
+    /// What a clear layer `depth` mm thick leaves of light that goes straight in and out of it.
+    fn dye(&mut self, top: &Tree<'a>, depth: V) -> Option<V> {
+        let paint = self.blend(top, "baseColor", &mut vec![])??;
+        if !self.any(top, "tintDepth") {
+            return Some(paint);
+        }
+        let (tint, reach) = (self.blend(top, "tint", &mut vec![])??, self.blend(top, "tintDepth", &mut vec![])??);
+        let (less, twice) = (self.konst([-1.0; 4])?, self.konst([2.0; 4])?);
+        let per_mm = self.out(MATH, Some(reach), Some(less), [5.0, 0.0, 0.0, 0.0])?;
+        let long = self.times(depth, twice)?;
+        let long = self.times(long, per_mm)?;
+        let left = self.out(MATH, Some(tint), Some(long), [5.0, 0.0, 0.0, 0.0])?;
+        self.times(paint, left)
+    }
+
+    /// `key` of the coat `s`. A coat over bumps stays smooth, which takes no step where there are none.
+    fn of_skin(&mut self, tree: &Tree<'a>, s: Skin, key: &str) -> Option<V> {
+        match key {
+            "coat" => Some(s.weight),
+            "coatRoughness" => Some(s.rough),
+            "coatColor" => Some(s.color),
+            "coatHeight" => s.height,
+            _ if s.normal.is_some() => s.normal,
+            _ if s.height.is_none() && !self.any(tree, "normal") && !self.any(tree, "height") => None,
+            _ => self.out(FACING, None, None, [0.0; 4]),
         }
     }
 
@@ -528,7 +840,7 @@ impl<'a> Compiler<'a> {
                 f.subsurface_scale * f.subsurface_radius.into_iter().fold(1.0, f32::max)
             }
             Tree::One(..) => 0.0,
-            Tree::Mix(_, a, b) => self.reach(a).max(self.reach(b)),
+            Tree::Mix(_, a, b) | Tree::Layer(_, a, b) => self.reach(a).max(self.reach(b)),
         }
     }
 
@@ -572,7 +884,7 @@ impl<'a> Compiler<'a> {
     fn any(&self, tree: &Tree<'a>, key: &str) -> bool {
         match tree {
             Tree::One(m) => self.has(m, key),
-            Tree::Mix(_, a, b) => self.any(a, key) || self.any(b, key),
+            Tree::Mix(_, a, b) | Tree::Layer(_, a, b) => self.any(a, key) || self.any(b, key),
         }
     }
 
@@ -584,7 +896,10 @@ impl<'a> Compiler<'a> {
         skipped: &mut Vec<&'static str>,
     ) -> Option<Option<V>> {
         match tree {
-            Tree::One(m) => self.one(m, key, reach, skipped),
+            Tree::One(m) => {
+                let by = if key == "displacement" { None } else { self.sunk_in(tree)? };
+                self.under(by, |c| c.one(m, key, reach, skipped))
+            }
             Tree::Mix(n, a, b) => {
                 let (a, b) = (self.sides(a, key, reach, skipped)?, self.sides(b, key, reach, skipped)?);
                 let (Some(a), Some(b)) = (a, b) else { return Some(a.or(b)) };
@@ -598,7 +913,44 @@ impl<'a> Compiler<'a> {
                 };
                 self.mix(t, a, b).map(Some)
             }
+            Tree::Layer(_, top, base) if key == "displacement" => {
+                let side = if self.any(top, key) { top } else { base };
+                self.sides(side, key, reach, skipped)
+            }
+            Tree::Layer(n, top, base) => {
+                let hide = self.hides(n, top)?;
+                let solid = self.value(hide).map(|v| v[0]);
+                let depth = self.depth(n, top)?;
+                let mut under = match solid {
+                    Some(h) if h >= 1.0 && key != "transmission" => None,
+                    _ => self.under(Some(depth), |c| c.sides(base, key, reach, skipped))?,
+                };
+                if key == "transmission" {
+                    let (Some(clear), none) = (under, self.konst([0.0; 4])?) else { return Some(None) };
+                    return self.mix(hide, clear, none).map(Some);
+                }
+                if let (Some(v), "baseColor") = (under, key) {
+                    under = Some(self.dyed_under(top, base, v)?);
+                }
+                if solid.is_some_and(|h| h <= 0.0) {
+                    return Some(under);
+                }
+                let over = self.sides(top, key, reach, skipped)?;
+                let (Some(over), Some(under)) = (over, under) else { return Some(over.or(under)) };
+                self.mix(hide, under, over).map(Some)
+            }
         }
+    }
+
+    /// The color `v` of a layer's base with what its own colored coat takes, since the coat over it all is the top's.
+    fn dyed_under(&mut self, top: &Tree<'a>, base: &Tree<'a>, v: V) -> Option<V> {
+        if !self.covered(top) && !self.clear(top) {
+            return Some(v);
+        }
+        let Some(s) = self.skin(base, &mut vec![])? else { return Some(v) };
+        let one = self.konst([1.0; 4])?;
+        let left = self.mix(s.weight, one, s.color)?;
+        self.times(v, left)
     }
 
     pub(super) fn plus(&mut self, a: V, b: V) -> Option<V> {
@@ -655,6 +1007,7 @@ impl<'a> Compiler<'a> {
         let own = match key {
             "baseColor" => linear(f.base_color),
             "tint" => linear(f.absorption_color),
+            "coatColor" => linear(f.coat_color),
             "subsurfaceRadius" => {
                 let [r, g, b] = f.subsurface_radius;
                 [r, g, b, 1.0]
@@ -679,8 +1032,8 @@ impl<'a> Compiler<'a> {
             Some(src) => {
                 let glow = key == "emission" && self.fed(p, key).is_some_and(|f| f.1 == Socket::Color);
                 let v = match key {
-                    "height" => self.height(p, src),
-                    "normal" => self.normal(p),
+                    "height" => self.height(p, "normal", src),
+                    "normal" => self.normal(p, "normal"),
                     "displacement" => self.moved(p),
                     _ if glow => self.fed(p, key).and_then(|f| self.given(src, f.0)),
                     _ => self.input(p, key),
@@ -729,11 +1082,11 @@ impl<'a> Compiler<'a> {
     }
 
     /// The height in mm about its middle, so two sides meet level where the mask runs from one to the other.
-    pub(super) fn height(&mut self, p: &'a Node, src: &'a Node) -> Option<V> {
+    pub(super) fn height(&mut self, p: &'a Node, key: &str, src: &'a Node) -> Option<V> {
         let (h, mm) = if src.kind == "bump" {
             (self.input(src, "height")?, param(src, "strength") * param(src, "distance"))
         } else {
-            (self.input(p, "normal")?, param_default("bump", "strength") * param_default("bump", "distance"))
+            (self.input(p, key)?, param_default("bump", "strength") * param_default("bump", "distance"))
         };
         self.about_middle(h, mm)
     }
@@ -763,6 +1116,9 @@ fn sink_of(key: &str) -> (f32, [f32; 4]) {
     if let Some((_, op)) = DRAWN.iter().find(|d| d.0 == key) {
         return (*op, [1.0, 0.0, 0.0, 0.0]);
     }
+    if key == "coatNormal" {
+        return (OUT_PARAM, COAT_NORMAL);
+    }
     if let Some(s) = PARAMS.iter().find(|s| s.key == key) {
         let slot = if key == "emission" { shader_mean::GLOW } else { s.slot };
         return (OUT_PARAM, [slot as f32, s.range.0, s.range.1, s.times]);
@@ -789,11 +1145,13 @@ fn set_field(f: &mut Finish, key: &str, v: [f32; 4]) -> bool {
         "subsurfaceRadius" => f.subsurface_radius = [v[0], v[1], v[2]],
         "emission" if v[..3] == [0.0; 3] => f.emission_strength = 0.0,
         "coat" => f.coat_weight = x.clamp(0.0, 1.0),
+        "coatRoughness" => f.coat_roughness = x.clamp(0.0, 1.0),
+        "coatColor" => f.coat_color = srgb(v),
         "sheen" => f.sheen_weight = x.clamp(0.0, 1.0),
         "anisotropy" => f.anisotropy = x.clamp(0.0, 1.0),
         "anisotropyRotation" => f.anisotropy_rotation = x.clamp(0.0, 180.0),
         "diffuseRoughness" => f.diffuse_roughness = x.clamp(0.0, 1.0),
-        "height" | "displacement" => {}
+        "height" | "displacement" | "coatHeight" => {}
         _ => return false,
     }
     true

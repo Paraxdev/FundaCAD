@@ -8,7 +8,7 @@ mod tests;
 use super::*;
 use crate::viewport::shader_graph::{along, Socket::Float, Socket::Vector, Spec, PLACE_PROJECTIONS};
 
-const FROM: f32 = 67.0;
+pub(super) const FROM: f32 = 67.0;
 pub(super) const PROJECT: f32 = 68.0;
 const NEARBY: f32 = near::OP_NEAR;
 #[cfg(test)]

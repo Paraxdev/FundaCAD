@@ -22,7 +22,7 @@ use crate::ui::select::Select;
 use crate::ui::toggle::{Switch, SwitchKind};
 use crate::ui::tokens::focus_inset;
 use crate::ui::{compact, icon, text, tooltip, Control as _};
-use crate::viewport::shader_graph::{self, Graph, Section, Socket, Store};
+use crate::viewport::shader_graph::{self, Graph, Input, Node, Section, Socket, Store};
 use crate::viewport::{material_kinds, shader_guide, Viewport};
 
 /// The height of every small control in a row, and the width of the square ones.
@@ -248,7 +248,7 @@ impl Shell {
             m,
             f,
         };
-        let amount = self.mix_amount(t, &e, cx);
+        let amounts = self.amounts(t, &e, cx);
         let own = material_parts::uses_own(&e.graph);
         let kind = own.then(|| self.kind_row(t, &e));
         let sections = shader_graph::SECTIONS.iter().filter(|_| own).map(|s| self.section_of(t, s, &e, cx));
@@ -257,7 +257,7 @@ impl Shell {
             .flex()
             .flex_col()
             .children(parts)
-            .children(amount)
+            .children(amounts)
             .children(kind)
             .children(sections)
             .children(mat_wear::section(t, &self.viewport, m, cx))
@@ -279,27 +279,36 @@ impl Shell {
             .into_any_element()
     }
 
-    /// How much of a mix's second material shows.
-    fn mix_amount(&self, t: &Theme, e: &Edited, cx: &App) -> Option<AnyElement> {
-        let mix = material_parts::made_of(&e.graph).filter(|n| n.kind == shader_graph::MIX_MATERIALS)?;
-        let input = mix.spec()?.inputs.iter().find(|i| i.key == "t")?;
+    /// How much of a mix's second material shows, or how much a layer covers and how far above the rest it lies.
+    fn amounts(&self, t: &Theme, e: &Edited, cx: &App) -> Vec<AnyElement> {
+        let Some(node) = material_parts::made_of(&e.graph) else { return vec![] };
+        let inputs = node.spec().into_iter().flat_map(|s| s.inputs);
+        inputs.filter(|i| matches!(i.key, "t" | "cover" | "depth")).map(|i| self.amount(t, e, node, i, cx)).collect()
+    }
+
+    fn amount(&self, t: &Theme, e: &Edited, node: &Node, input: &'static Input, cx: &App) -> AnyElement {
         let label = shader_editor::input_label(input.key);
-        let at = Edited { id: e.id.clone(), bsdf: mix.id.clone(), graph: e.graph.clone(), m: e.m, f: e.f };
-        let from = mix.links.get(input.key).and_then(|from| e.graph.through(from));
+        let at = Edited { id: e.id.clone(), bsdf: node.id.clone(), graph: e.graph.clone(), m: e.m, f: e.f };
+        let from = node.links.get(input.key).and_then(|from| e.graph.through(from));
         let fed = from.and_then(|from| e.graph.source_node(from)).filter(|n| !n.muted);
         if let Some(src) = fed {
-            return Some(self.linked_input(t, &at, input, label, src, cx));
+            return self.linked_input(t, &at, input, label, src, cx);
         }
-        let now = mix.number(input.key, 0.5);
-        let (vp, mid, nid) = (self.viewport.clone(), e.id.clone(), mix.id.clone());
+        let now = node.number(input.key, input.default);
+        let (vp, mid, nid, key, hi) = (self.viewport.clone(), e.id.clone(), node.id.clone(), input.key, input.hi);
         let set: Setter = Rc::new(move |frac, cx| {
-            let v = (frac * 100.).round() / 100.;
-            shader_editor::set_param(&vp, &mid, &nid, "t", shader_graph::rounded(v), cx);
+            let v = (scaled_value(key, hi, frac) * 100.).round() / 100.;
+            shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
         });
-        let value = self.value_field(t, (&e.id, &mix.id, "t"), (0., 1.), now, format!("{now:.2}"), None, cx);
-        let bar = slide(t, &self.viewport, "rd-mat-mix-amount", now, set);
-        let row = grid(t, "mix-amount", label, 0., self.socket(t, &at, input, false), bar, Some(value));
-        Some(row.into_any_element())
+        let shown = if key == "depth" { format!("{now:.2} mm") } else { format!("{now:.2}") };
+        let value = self.value_field(t, (&e.id, &node.id, key), (0., hi), now, shown, None, cx);
+        let (id, row) = match key {
+            "cover" => ("rd-mat-cover", "layer-cover"),
+            "depth" => ("rd-mat-depth", "layer-depth"),
+            _ => ("rd-mat-mix-amount", "mix-amount"),
+        };
+        let bar = slide(t, &self.viewport, id, scaled_frac(key, hi, now), set);
+        grid(t, row, label, 0., self.socket(t, &at, input, false), bar, Some(value)).into_any_element()
     }
 
     fn section_of(&self, t: &Theme, s: &'static Section, e: &Edited, cx: &App) -> AnyElement {
@@ -403,6 +412,9 @@ impl Shell {
                 let set: Setter = Rc::new(move |frac, cx| {
                     let v = match store {
                         Store::TintDepth => depth_write(now, frac),
+                        Store::Field(Field::CoatThickness) => {
+                            Some((scaled_value(key, hi, frac) * 100.).round() / 100.).filter(|v| (v - now).abs() > 1e-4)
+                        }
                         _ => Some(slider_value(lo, hi, if hi > 100. { 1. } else { 0.01 }, frac))
                             .filter(|v| (v - now).abs() > 1e-4),
                     };
@@ -417,13 +429,14 @@ impl Shell {
                     Store::TintDepth => format!("{now:.0} mm"),
                     Store::Field(Field::SubsurfaceScale) if now < 10. => format!("{now:.2} mm"),
                     Store::Field(Field::SubsurfaceScale) => format!("{now:.1} mm"),
+                    Store::Field(Field::CoatThickness) => format!("{now:.2} mm"),
                     Store::Field(Field::AnisotropyRotation) => format!("{now:.0}°"),
                     _ if hi > 100. => format!("{now:.0}"),
                     _ => format!("{now:.2}"),
                 };
                 let value = self.value_field(t, (&e.id, &e.bsdf, key), (lo, hi), now, readout, held, cx);
                 (
-                    slide(t, &self.viewport, static_id(format!("rd-mat-{key}")), slider_frac(lo, hi, now), set),
+                    slide(t, &self.viewport, static_id(format!("rd-mat-{key}")), frac_of(key, (lo, hi), now), set),
                     Some(value),
                 )
             }
@@ -506,6 +519,32 @@ fn apply_soft(vp: &Entity<Viewport>, id: String, soft: &'static material::Soft, 
         }
         v.close_step();
     });
+}
+
+/// Layers are mostly under a millimeter thick, so their sliders give the low end the most room.
+fn is_depth(key: &str) -> bool {
+    matches!(key, "depth" | "coatThickness")
+}
+
+fn scaled_value(key: &str, hi: f32, frac: f32) -> f32 {
+    hi * if is_depth(key) { frac * frac * frac } else { frac }
+}
+
+fn scaled_frac(key: &str, hi: f32, now: f32) -> f32 {
+    let frac = (now / hi).clamp(0., 1.);
+    if is_depth(key) {
+        frac.cbrt()
+    } else {
+        frac
+    }
+}
+
+fn frac_of(key: &str, (lo, hi): (f32, f32), now: f32) -> f32 {
+    if is_depth(key) {
+        scaled_frac(key, hi, now)
+    } else {
+        slider_frac(lo, hi, now)
+    }
 }
 
 type Commit = Rc<dyn Fn(f32, &mut App)>;
