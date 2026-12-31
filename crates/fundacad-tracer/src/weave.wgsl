@@ -89,8 +89,30 @@ fn g_weave(p: vec3f, way: vec3f, n: vec3f, k: vec4f, a: vec4f) -> vec4f {
   t.lean = vec2f(round * 0.22 * c * abs(c) + 0.16 * hair + 0.03 * (own.x - 0.5), round * 0.32 * sign(s) * fall);
   return g_threaded(t, way, n, code / 4u, shown);
 }
-// Chips of straight threads lying over each other in four layers. `k` is (length, width, depth of the layers, what) and
-// `a` (strands in a chip, how far the chips lean, how uneven they are). look.z is 1 on a chip and 0 between them.
+// One bundle of fibers cut from a tow: how far along and across it a point lies, how it bends there and how close the
+// tuft of fibers at the point is to its own end. `end` is below 0 beside the bundle and past the end of the tuft.
+struct GChip { at: vec2f, slope: f32, end: f32 }
+fn g_chip(e: vec2f, half: vec2f, uneven: f32, q: vec3f, s: vec3f) -> GChip {
+  let x = e.x / half.x;
+  let bend = uneven * (q.z - 0.5) * 0.42 * half.x;
+  let kink = uneven * (s.y - 0.5) * 0.2 * half.x;
+  let y = e.y - bend * (x * x - 0.33) - kink * sin(2.6 * x + 20.0 * q.y);
+  let fan = 1.0 + uneven * (0.45 * (s.z - 0.5) * x + 0.14 * sin(3.1 * x + 40.0 * q.x));
+  let v = y / (half.y * fan) + uneven * 0.05 * sin(7.0 * x + 60.0 * s.x);
+  // Tufts end one before the other and thin out toward their tips.
+  let count = 13.0;
+  let tuft = floor((v * 0.5 + 0.5) * count);
+  let w = abs(2.0 * fract((v * 0.5 + 0.5) * count) - 1.0);
+  let r = g_rand(vec3f(tuft, floor(s.x * 4096.0), select(5.0, 9.0, x > 0.0)));
+  let ragged = uneven * select(0.75, 0.38, (x > 0.0) == (q.y > 0.5));
+  let far = 1.0 - ragged * (r.x * r.x + 0.55 * v * v * abs(v)) - 0.05 * r.y;
+  let left = (far - abs(x)) / 0.3;
+  let end = select(left - 0.5 * uneven * w * w * r.z, -1.0, abs(v) > 1.0 || abs(x) > 1.0);
+  return GChip(vec2f(x, v), (2.0 * bend * x + 2.6 * kink * cos(2.6 * x + 20.0 * q.y)) / half.x, end);
+}
+// Chopped bundles of fibers pressed over each other in five layers of their own sizes. `k` is (length, width, depth of
+// the layers, what) and `a` (strands in a bundle, how far they lean, how uneven they are). look.z is 1 on a bundle and
+// 0 between them.
 fn g_chips(p: vec3f, way: vec3f, n: vec3f, k: vec4f, a: vec4f) -> vec4f {
   let f = g_sheet(p, way);
   let long = max(k.x, 0.05);
@@ -98,46 +120,49 @@ fn g_chips(p: vec3f, way: vec3f, n: vec3f, k: vec4f, a: vec4f) -> vec4f {
   let what = u32(k.w);
   let uneven = clamp(a.z, 0.0, 1.0);
   let shown = g_shown(wide);
-  let fine = 0.7 * max(g_foot, 1e-4);
-  let step = 0.5 * long;
   var under = vec2f(0.0);
   if (!g_flat && !g_on_face) {
     let e = g_spun(g_spin, g_slant());
     under = vec2f(dot(e, f.u), dot(e, f.v)) * max(k.z, 0.0);
   }
-  // The chip that shows: where it lies, its layer, its half size, the place on it and its random numbers.
-  var on = vec3f(0.0, 0.0, -1.0);
-  var half = vec2f(1.0);
-  var e = vec2f(0.0);
-  var d = vec2f(1.0, 0.0);
-  var pick = 0.0;
-  // The threads bend a little where the resin flowed.
+  // Where the resin flowed it dragged the bundles along.
   let u = f.at / long;
-  let flow = 0.035 * long * vec2f(g_noise(vec3f(1.3 * u, 5.0)), g_noise(vec3f(1.3 * u, 57.0)));
-  for (var l = 0u; l < 4u && on.z < 0.0; l++) {
+  let drift = vec2f(g_noise(vec3f(0.55 * u, 5.0)), g_noise(vec3f(0.55 * u, 57.0)));
+  let stream = 2.6 * g_noise(vec3f(0.3 * u, 91.0)) + 0.5;
+  var on: GChip;
+  on.end = -1.0;
+  var layer = 0.0;
+  var d = vec2f(1.0, 0.0);
+  var pick = vec3f(0.0);
+  for (var l = 0u; l < 5u && on.end < 0.0; l++) {
     let f_l = f32(l);
-    let at = f.at + flow + under * f_l / 3.0 + vec2f(0.37, 0.71) * long * f_l;
+    // A few wisps on top, then long sweeps, then ever more bundles below.
+    let size = 1.0 - uneven * select(select(select(0.0, 0.3, l == 2u), 0.15, l == 3u), 0.55, l == 0u || l == 4u);
+    let share = mix(1.0, 0.4 + 0.15 * f_l, uneven);
+    let step = 0.52 * long * size;
+    let at = f.at + 0.12 * long * uneven * drift + under * f_l / 4.0 + vec2f(0.37, 0.71) * long * f_l;
     let cell = floor(at / step);
     var top = -1.0;
     for (var c = 0u; c < 9u; c++) {
       let here = cell + vec2f(f32(c % 3u), f32(c / 3u)) - 1.0;
       let r = g_rand(vec3f(here, 11.0 + f_l));
       let s = g_rand(vec3f(here, 61.0 + f_l));
-      let way_c = g_dir(3.1415927 * r.z);
+      let q = g_rand(vec3f(here, 131.0 + f_l));
+      if (q.x > share || s.x < top) {
+        continue;
+      }
+      let angle = select(3.1415927 * r.z, stream + 1.1 * (r.z - 0.5), q.y < 0.45 * uneven);
+      let way_c = g_dir(angle);
       let to = at - (here + r.xy) * step;
-      let e_c = vec2f(dot(to, way_c), to.y * way_c.x - to.x * way_c.y);
-      let half_c = 0.5 * vec2f(long * mix(1.0, 0.7 + 0.3 * s.y, uneven), wide * mix(1.0, 0.45 + 0.75 * s.z, uneven));
-      // The ends are cut at a slant and fray, strand by strand.
-      let hair = g_rand(vec3f(floor(e_c.y / half_c.y * 40.0), floor(s.x * 4096.0), 5.0)).x;
-      let end = abs(e_c.x + (s.y - 0.5) * uneven * e_c.y) + 0.1 * uneven * hair * hair * half_c.y;
-      let there = abs(e_c.y) < half_c.y && end < half_c.x;
-      if (there && s.x > top) {
+      let e = vec2f(dot(to, way_c), to.y * way_c.x - to.x * way_c.y);
+      let half = vec2f(step * 0.95, 0.5 * wide * size) * mix(vec2f(1.0), vec2f(0.5 + 0.5 * s.y, 0.2 + 1.0 * s.z * s.z), uneven);
+      let chip = g_chip(e, half, uneven, q, s);
+      if (chip.end > 0.0) {
         top = s.x;
-        on = vec3f(here, f_l);
-        half = half_c;
-        e = e_c;
-        d = way_c;
-        pick = s.x;
+        on = chip;
+        d = normalize(way_c + vec2f(-way_c.y, way_c.x) * chip.slope);
+        pick = vec3f(s.x, fract(s.x * 91.7), fract(s.x * 377.3));
+        layer = f_l;
       }
     }
   }
@@ -145,21 +170,26 @@ fn g_chips(p: vec3f, way: vec3f, n: vec3f, k: vec4f, a: vec4f) -> vec4f {
   t.look = vec4f(0.0);
   t.across = f.v * d.x - f.u * d.y;
   t.along = f.u * d.x + f.v * d.y;
-  if (on.z >= 0.0) {
-    let deep = on.z / 3.0;
-    let x = e.y / half.y;
+  if (on.end >= 0.0) {
+    let v = on.at.y;
+    let count = max(a.x, 0.0);
     var fiber = 0.0;
-    if (a.x > 0.0) {
-      fiber = g_noise(vec3f(0.5 * x * a.x, e.x / long * 1.3, 977.0 * pick + 13.0 * on.z)) * g_shown(wide / a.x);
+    if (count > 0.0) {
+      let own = 977.0 * pick.x + 13.0 * layer;
+      fiber = 0.6 * g_noise(vec3f(0.16 * v * count, 0.9 * on.at.x, own)) * g_shown(6.0 * wide / count)
+        + 0.6 * g_noise(vec3f(0.5 * v * count, 1.7 * on.at.x, own + 7.0)) * g_shown(wide / count);
     }
-    let rim = mix(0.55, 1.0, smoothstep(0.0, 0.1 * wide + fine, min(half.x - abs(e.x), half.y - abs(e.y))));
-    let own = fract(pick * 91.7);
-    let bright = rim * (1.0 - 0.3 * deep) * clamp(0.84 + 0.3 * fiber + 0.2 * (own - 0.5), 0.0, 1.0);
-    t.look = vec4f(1.0 - 0.8 * deep + 0.05 * fiber, own, 1.0, bright);
-    let tip = g_rand(vec3f(on.xy, 83.0 + on.z)).xy * 2.0 - 1.0;
-    t.lean = tip * clamp(a.y, 0.0, 1.0) + vec2f(0.11 * fiber + 0.06 * x * abs(x), 0.0);
+    // Few bundles catch the light, most stay near black.
+    let own = mix(1.0, 0.07 + 0.93 * pick.y * pick.y * pick.y, uneven);
+    let tip = mix(1.0, smoothstep(0.0, 0.9, on.end), 0.8 * uneven);
+    let bright = own * tip * (1.0 - 0.17 * layer * uneven) * clamp(mix(0.9, 0.56, uneven) + mix(0.3, 2.3, uneven) * fiber, 0.03, 1.0);
+    t.look = vec4f(1.0 - 0.2 * layer + 0.05 * fiber, pick.y, 1.0, bright);
+    let lean = 2.0 * pick.yz - 1.0;
+    // A bundle rises and sinks along its way, so a highlight slides over a part of it.
+    let roll = sin(2.4 * on.at.x + 40.0 * pick.z);
+    t.lean = clamp(a.y, 0.0, 1.0) * vec2f(lean.x + 0.5 * v, lean.y + 1.3 * uneven * roll) + vec2f(0.12 * fiber, 0.0);
   }
-  t.look = mix(vec4f(0.6, 0.5, 0.95, 0.68), t.look, shown);
+  t.look = mix(vec4f(0.6, 0.5, 0.95, mix(0.7, 0.3, uneven)), t.look, shown);
   return g_threaded(t, way, n, what, shown);
 }
 fn g_woven(op: u32, n: vec3f, k: vec4f, a: vec4f) -> vec4f {
