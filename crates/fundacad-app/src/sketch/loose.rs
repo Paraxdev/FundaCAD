@@ -494,6 +494,11 @@ pub fn two_digits(v: f64) -> String {
     }
 }
 
+pub fn gap_text(mm: f64) -> String {
+    let unit = crate::prefs::units::current();
+    format!("{} {}", two_digits(unit.length(mm)), unit.id())
+}
+
 /// What Tie Loose Ends says when nothing is in its reach, never "no loose ends" while red ends show.
 pub fn nothing_to_tie(le: &LooseEnds, gap: &GapReport) -> String {
     if !le.untied.is_empty() {
@@ -503,7 +508,7 @@ pub fn nothing_to_tie(le: &LooseEnds, gap: &GapReport) -> String {
     match (n, gap.kind) {
         (0, _) => t("sketch.looseEnds.none"),
         (_, GapKind::Gap) => {
-            tr!("sketch.looseEnds.tooFarGap", n = n, gap = format!("{} mm", two_digits(gap.gap_mm)))
+            tr!("sketch.looseEnds.tooFarGap", n = n, gap = gap_text(gap.gap_mm))
         }
         _ => tr!("sketch.looseEnds.tooFar", n = n),
     }

@@ -51,6 +51,9 @@ impl Viewport {
     /// What lies under `position` that a click could take now, by scene body, nearest first. On one spot an edge
     /// comes before the face it borders and that before the body.
     pub(super) fn all_under(&self, position: Point<Pixels>) -> Vec<(usize, Pick)> {
+        if self.exploded().is_some() {
+            return self.parts_under(position);
+        }
         let (origin, dir) = self.ray_at(position);
         let inv = dir.recip();
         let depth = |p: Vec3| (p - origin).dot(dir);
@@ -104,6 +107,23 @@ impl Viewport {
             }
         }
         out
+    }
+
+    /// Parts shown apart are taken whole, as a click on them does.
+    fn parts_under(&self, position: Point<Pixels>) -> Vec<(usize, Pick)> {
+        if self.inspect_takes_click() {
+            return Vec::new();
+        }
+        let (origin, dir) = self.ray_at(position);
+        let mut found: Vec<(f32, usize)> = Vec::new();
+        for bi in 0..self.scene.bodies.len() {
+            let at = self.apart_of(bi);
+            let hit = pick::pick_where(&self.scene, origin - at, dir, |i| i == bi, |p| !self.clipped(p + at));
+            found.extend(hit.map(|h| ((h.point + at - origin).dot(dir), bi)));
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let whole = |bi: usize| Pick::Body { body: self.scene.bodies[bi].source.id.clone() };
+        found.into_iter().map(|(_, bi)| (bi, whole(bi))).collect()
     }
 
     /// `pick` as what waits for a pick takes it, else as the selection filter does.
@@ -169,7 +189,8 @@ impl Viewport {
     pub(super) fn outline_of(&self, pick: &Pick) -> Vec<Vec<Vec3>> {
         let Some(bi) = pick.body().and_then(|b| self.scene.body_index(b)) else { return Vec::new() };
         let body = &self.scene.bodies[bi];
-        match pick {
+        let at = self.apart_of(bi);
+        let lines: Vec<Vec<Vec3>> = match pick {
             Pick::Face { face, .. } => {
                 let run = self.scene.run(bi, *face).map_or_else(|| vec![*face], |r| r.to_vec());
                 sides(body, &run).into_iter().map(|s| s.to_vec()).collect()
@@ -180,6 +201,7 @@ impl Viewport {
                 sharp.map(|(_, l)| l.clone()).collect()
             }
             _ => Vec::new(),
-        }
+        };
+        lines.into_iter().map(|l| l.into_iter().map(|p| p + at).collect()).collect()
     }
 }

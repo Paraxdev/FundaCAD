@@ -59,7 +59,7 @@ impl Shell {
         let hint = text(t, 10.).text_color(t.text_mute).child(i18n::t("mirror.panelHint"));
         let card = chip(t)
             .id("mirror-card")
-            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
+            .w(px(crate::ui::compact::card_w(super::layout::width(super::layout::Part::Items))))
             .flex_none()
             .p(px(S_3))
             .flex()

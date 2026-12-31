@@ -8,7 +8,7 @@ use std::cell::Cell;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::params::place::{LEFT_CLEAR, RIGHT_CLEAR};
+use super::layout::{edge_rail, left_clear, right_clear};
 use super::value_popup::room;
 use crate::motion::{hover_wash, layer, Wash};
 use crate::overlay::{toast, Toast};
@@ -48,7 +48,7 @@ pub fn span(width: f32) -> (f32, f32) {
     if crate::ui::compact::on() {
         return super::sheets::span();
     }
-    let (mut left, mut right) = (LEFT_CLEAR, RIGHT_CLEAR);
+    let (mut left, mut right) = (left_clear(), right_clear());
     let mut short = MAX_W.min(width - 2. * FLOAT_GAP) - (width - left - right);
     if short > 0. {
         let give = short.min(right - FLOAT_GAP);
@@ -129,7 +129,9 @@ pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
         .absolute()
         .inset_0()
         .child(div().absolute().left(px(left)).right(px(right)).bottom(px(S_4)).flex().justify_center().child(render))
-        .child(div().absolute().right(px(S_4)).bottom(px(S_4 + REBUILD_LIFT)).child(pill(t, dim, r.rebuild)))
+        .child(
+            div().absolute().right(px(S_4 + edge_rail())).bottom(px(S_4 + REBUILD_LIFT)).child(pill(t, dim, r.rebuild)),
+        )
         .when_some(selection_row(t, r.selection.map(|s| pill(t, t.text.into(), s)), r.measured), |d, row| {
             d.child(row.absolute().left(px(middle + SEL_OFFSET)).bottom(px(S_4)))
         })
@@ -223,7 +225,8 @@ mod measure_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{span, FLOAT_GAP, LEFT_CLEAR, MAX_W, RIGHT_CLEAR};
+    use super::{span, FLOAT_GAP, MAX_W};
+    use crate::shell::params::place::{LEFT_CLEAR, RIGHT_CLEAR};
 
     #[test]
     fn a_wide_stage_keeps_the_line_between_the_rail_and_the_right_column() {

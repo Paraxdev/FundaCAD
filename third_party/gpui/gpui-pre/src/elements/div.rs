@@ -1,3 +1,4 @@
+// Modified by FundaCAD: a drag, a tooltip and a debug selector inside a `zoomed` element use the window's pixels.
 // Modified by FundaCAD: a scroll container answers a finger's first scroll event with `prevent_default`.
 // Modified by FundaCAD: an element that acts on a press marks its hitbox for `Window::set_press_reach`, and a
 //               scroll container follows `Window::reveal_focus`.
@@ -2650,6 +2651,7 @@ impl Interactivity {
 
                 #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
                 if let Some(debug_selector) = &self.debug_selector {
+                    let bounds = window.from_area(bounds);
                     window
                         .next_frame
                         .record_debug_bounds(debug_selector.clone(), bounds);
@@ -3134,7 +3136,7 @@ impl Interactivity {
                             cx.active_drag = Some(AnyDrag {
                                 view: drag,
                                 value: listener.value,
-                                cursor_offset,
+                                cursor_offset: cursor_offset.map(|v| v * window.area_zoom()),
                                 cursor_style: drag_cursor_style,
                                 external_payload_source,
                             });
@@ -4064,7 +4066,7 @@ fn show_tooltip(
         ActiveTooltip::Visible {
             tooltip: AnyTooltip {
                 view,
-                mouse_position: window.mouse_position(),
+                mouse_position: window.mouse_position().map(|v| v * window.area_zoom()),
                 check_visible_and_update: Rc::new(move |tooltip_bounds, window, cx| {
                     if long_press_tooltip_active
                         .as_ref()

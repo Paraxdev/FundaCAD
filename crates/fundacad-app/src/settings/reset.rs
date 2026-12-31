@@ -15,7 +15,7 @@ pub const KEEP: usize = 10;
 
 /// What the settings file holds that is no setting: lists of the person's documents, what they have already seen, the
 /// language they can read, and everything of the plugins, since a reset turns none of them on or off.
-const KEPT: [&str; 13] = [
+const KEPT: [&str; 14] = [
     crate::files::recent::SETTING,
     crate::home::folders::KEY,
     crate::i18n::SETTING,
@@ -29,6 +29,7 @@ const KEPT: [&str; 13] = [
     crate::plugins::spacemouse::SETTINGS_KEY,
     crate::plugins::gamepad::SETTINGS_KEY,
     crate::plugins::printing::ACTIVE_KEY,
+    crate::shell::layout::SAVED_KEY,
 ];
 
 /// Resets the file in `dir` and returns where its copy is. A copy that cannot be written leaves every setting alone.

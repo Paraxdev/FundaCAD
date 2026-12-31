@@ -108,13 +108,13 @@ pub(super) fn handle(t: &Theme, state: &Entity<Placement>, size: f32, fingers: b
                 }
             });
             let moving = watch.clone();
-            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture || moving.read(cx).drag.is_none() {
                     return;
                 }
                 moving.update(cx, |p, cx| {
                     if ev.pressed_button == Some(MouseButton::Left) {
-                        p.moved(ev.position);
+                        p.moved(window.from_area_at(ev.position));
                     } else {
                         p.drag = None;
                     }
@@ -123,13 +123,13 @@ pub(super) fn handle(t: &Theme, state: &Entity<Placement>, size: f32, fingers: b
                 cx.stop_propagation();
             });
             let release = watch.clone();
-            window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
+            window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture || ev.button != MouseButton::Left || release.read(cx).drag.is_none()
                 {
                     return;
                 }
                 release.update(cx, |p, cx| {
-                    p.moved(ev.position);
+                    p.moved(window.from_area_at(ev.position));
                     p.drag = None;
                     cx.notify();
                 });
@@ -156,7 +156,7 @@ pub(super) fn handle(t: &Theme, state: &Entity<Placement>, size: f32, fingers: b
             window.prevent_default();
             cx.stop_propagation();
             press.update(cx, |p, cx| {
-                p.press(ev.position, ev.click_count == 2);
+                p.press(window.from_area_at(ev.position), ev.click_count == 2);
                 cx.notify();
             });
         })

@@ -67,6 +67,30 @@ fn parts_shown_apart_are_picked_where_they_are_drawn_and_only_as_a_whole(app: &m
 }
 
 #[gpui::test]
+fn select_other_and_the_step_to_a_face_follow_the_parts_apart(app: &mut TestAppContext) {
+    let (v, cx) = shown(app);
+    act(&v, cx, |v, cx| {
+        v.set_explode(along_x(None, 30.0), cx);
+        v.tick(true);
+        let at = v.to_screen(Vec3::new(50.0, 0.0, 3.0)).unwrap();
+        v.offer_other(at, cx);
+        let rows: Vec<Pick> = v.pick_choice().expect("a part is there").rows.iter().map(|r| r.1.clone()).collect();
+        assert_eq!(rows, [Pick::Body { body: "c".into() }]);
+        let line = v.outline_of(&Pick::Face { body: "c".into(), face: 0, point: [0.0; 3], normal: [0.0; 3] });
+        assert!(!line.is_empty() && line.iter().flatten().all(|p| p.x >= 46.0), "drawn round the part: {line:?}");
+        v.picking.choice = None;
+        let gone = v.to_screen(Vec3::new(20.0, 0.0, 3.0)).unwrap();
+        v.offer_other(gone, cx);
+        assert!(v.pick_choice().is_none(), "nothing is left where the part was");
+
+        v.fly_to(Camera { target: Vec3::X * 500.0, ..v.heading_camera() }, cx);
+        v.bring_into_view("c", 0, cx);
+        assert!(v.face_in_sight("c", 0));
+        assert!((v.heading_camera().target.x - 50.0).abs() < 10.0, "{:?}", v.heading_camera().target);
+    });
+}
+
+#[gpui::test]
 fn the_parts_come_back_together_with_the_view_and_the_model_never_moved(app: &mut TestAppContext) {
     let (v, cx) = shown(app);
     let before = on(&v, cx, |v| (v.win.changes, v.scene.aabb(), v.heading_camera()));

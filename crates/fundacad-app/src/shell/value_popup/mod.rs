@@ -26,6 +26,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
 
+use super::layout::{self, Area};
 use crate::motion::{hover_wash, Transition, Wash};
 use crate::theme::{
     inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_SM, S_0, S_1, S_2, S_3, W_MEDIUM,
@@ -408,11 +409,11 @@ impl ValuePopup {
                 .debug_selector(|| format!("{}:cancel", self.id))
                 .child(icon("close", end_icon, t.text_dim))
                 .map(|d| on_press(d, fingers, move |window, cx| cancel(window, cx)));
-        let (at, cap) = self
-            .placement
-            .as_ref()
-            .and_then(|state| state.read(cx).placed())
-            .unwrap_or_else(|| room::fit(self.at.unwrap_or(FALLBACK), self.beside, S_3));
+        let (at, cap) = self.placement.as_ref().and_then(|state| state.read(cx).placed()).unwrap_or_else(|| {
+            room::fit(self.at.unwrap_or(FALLBACK), self.beside, window.viewport_size().height.as_f32(), S_3)
+        });
+        // Placed in the window's pixels, drawn in its own.
+        let own_cap = cap.map(|c| c / layout::zoom(Area::Values));
         let row = div()
             .id(ElementId::Name(format!("value-popup:{}", self.id).into()))
             .debug_selector(|| "value-popup".into())
@@ -424,7 +425,7 @@ impl ValuePopup {
             .squircle()
             .bg(t.float_chip_bg)
             .shadow(t.float_shadow.clone())
-            .when_some(cap, |d, w| d.flex_wrap().max_w(px(w)))
+            .when_some(own_cap, |d, w| d.flex_wrap().max_w(px(w)))
             .map(|d| match (self.following, fingers) {
                 (true, _) => d,
                 (_, true) => d.block_mouse_except_scroll(),
@@ -436,7 +437,7 @@ impl ValuePopup {
             .when(!compact, |d| d.child(tick).child(cross));
         let problem = self.problem.clone().map(|why| {
             text(t, FS_MICRO)
-                .max_w(px(cap.map_or(PROBLEM_W, |c| c.min(PROBLEM_W))))
+                .max_w(px(own_cap.map_or(PROBLEM_W, |c| c.min(PROBLEM_W))))
                 .px(px(S_2))
                 .py(px(S_1))
                 .font_weight(W_SEMIBOLD)
@@ -462,8 +463,8 @@ impl ValuePopup {
         )
         .absolute()
         .size_full();
-        let row = div().relative().flex().flex_col().items_start().gap(px(S_1)).child(row).children(problem);
-        let row = row.child(measure);
+        let row = div().flex().flex_col().items_start().gap(px(S_1)).child(row).children(problem);
+        let row = div().relative().flex().flex_col().child(layout::scaled(Area::Values, row)).child(measure);
         let corner = if self.docked { Anchor::TopRight } else { Anchor::TopLeft };
         let popup = deferred(
             anchored()

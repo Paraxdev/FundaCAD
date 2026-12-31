@@ -396,7 +396,7 @@ impl Shell {
                 },
             )));
         // Keep the title and the ends in reach while the rows scroll.
-        let cap = window.viewport_size().height * 0.7;
+        let cap = super::layout::window_h(window) * 0.7;
         let list = div()
             .id("freeform-rows")
             .flex()

@@ -37,17 +37,15 @@ pub(super) fn fit(height: f32, rows: usize, gaps: usize, foot: usize) -> Fit {
     Fit { compact, scrolls: compact && need(COMPACT_TILE, COMPACT_GAP, COMPACT_RAIL_GAP) > height }
 }
 
-/// A group gap: a short centred hairline in a little room of its own.
-pub(super) fn gap(t: &Theme, compact: bool) -> Div {
+/// A group gap: a short centred hairline in a little room of its own, upright between the tiles of a `flat` rail.
+pub(super) fn gap(t: &Theme, compact: bool, flat: bool) -> Div {
     let (size, h) = if compact { (COMPACT_TILE, COMPACT_RAIL_GAP) } else { (RAIL_TILE, RAIL_GAP) };
-    div()
-        .flex_none()
-        .w(px(size))
-        .h(px(h))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(div().w(px(size * 0.4)).h(px(1.)).rounded_full().bg(t.line))
+    let turned = |d: Div, along: f32, across: f32| match flat {
+        true => d.w(px(across)).h(px(along)),
+        false => d.w(px(along)).h(px(across)),
+    };
+    let line = turned(div(), size * 0.4, 1.).rounded_full().bg(t.line);
+    turned(div(), size, h).flex_none().flex().items_center().justify_center().child(line)
 }
 
 /// Whether a press lands on the rail or on a flyout tile, the gap between tiles counted in. The flyout's box is not
@@ -128,6 +126,15 @@ pub(super) fn key_chips(t: &Theme, keys: &str) -> Div {
             .text_color(t.text_dim)
             .child(k)
     }))
+}
+
+impl Button {
+    /// Its name, sub label and keys in one line, for where no pill has room.
+    pub fn words(&self) -> String {
+        let sub = self.sub.iter().map(|s| format!(", {s}"));
+        let keys = self.keys.iter().map(|k| format!(" ({k})"));
+        std::iter::once(self.label.to_string()).chain(sub).chain(keys).collect()
+    }
 }
 
 /// `labels` shows the pill, a head button keeps it either way.

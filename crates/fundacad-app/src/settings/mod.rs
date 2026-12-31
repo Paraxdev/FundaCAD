@@ -10,6 +10,7 @@ pub use reset::{reset_in, KEEP};
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(test))]
 use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -136,6 +137,7 @@ impl Store {
     }
 
     fn save(&self) -> Result<(), String> {
+        VERSION.fetch_add(1, Ordering::Relaxed);
         let Some(path) = &self.path else { return Ok(()) };
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -185,6 +187,7 @@ fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
 #[cfg(test)]
 pub fn use_dir(dir: &Path) {
     with_store(|s| *s = Store::load(Some(dir)));
+    VERSION.fetch_add(1, Ordering::Relaxed);
 }
 
 pub fn init(_cx: &mut App) {
@@ -192,6 +195,14 @@ pub fn init(_cx: &mut App) {
     let loaded =
         if crate::safe_mode::active().is_some() { Store::safe(dir.as_deref()) } else { Store::load(dir.as_deref()) };
     with_store(|s| *s = loaded);
+    VERSION.fetch_add(1, Ordering::Relaxed);
+}
+
+static VERSION: AtomicU64 = AtomicU64::new(0);
+
+/// Another number after every change of any setting, for what keeps a read value between frames.
+pub fn version() -> u64 {
+    VERSION.load(Ordering::Relaxed)
 }
 
 /// Sets the file back to its defaults and reads it again, and returns where the old one was copied to.
@@ -202,6 +213,7 @@ pub fn reset() -> Result<PathBuf, String> {
     let backup = reset_in(&dir)?;
     if crate::safe_mode::active().is_none() {
         with_store(|s| *s = Store::load(Some(&dir)));
+        VERSION.fetch_add(1, Ordering::Relaxed);
     }
     Ok(backup)
 }

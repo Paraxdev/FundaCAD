@@ -11,12 +11,21 @@ use std::time::Instant;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::layout::{self, Area, RailAt};
 use super::rail::model::{self, Effect, Entry, Family, Hold, HoldEvent, Mode, Style, Tool};
 use super::rail::{self, Button, COMPACT_GAP, COMPACT_TILE, GAP, SEP, SHADOW_ROOM};
+use super::value_popup::room::{self, Side};
 use super::Shell;
 use crate::i18n::t;
 use crate::theme::{Theme, FLOAT_GAP, RAIL_TILE, S_2};
-use crate::ui::{Control as _, Menu, MenuItem};
+use crate::ui::{tooltip, Control as _, Menu, MenuItem};
+
+/// Between the rail and its flyout.
+const FLYOUT_GAP: f32 = 8.;
+/// What the name of the running tool or sketch takes beside its tile in a flat rail.
+const HEAD_ROOM: f32 = 180.;
+/// The widest a nested family's column gets.
+const SUB_ROOM: f32 = 280.;
 
 type Spots = Rc<RefCell<Vec<(SharedString, Bounds<Pixels>)>>>;
 type Spot = Rc<Cell<Option<Bounds<Pixels>>>>;
@@ -66,13 +75,14 @@ pub(super) struct RailState {
 }
 
 impl RailState {
+    /// Where the rail ends in the window, whose own spots all count in the pixels of its area.
     pub(super) fn right_edge(&self) -> Option<Pixels> {
-        self.rail.get().map(|b| b.right())
+        self.rail.get().map(|b| b.right() * layout::zoom(Area::Rail))
     }
 
     /// The height of the tile whose press just started a tool, None for one started by key.
     pub(super) fn take_pressed(&self) -> Option<Pixels> {
-        self.pressed_at.take().filter(|(_, at)| at.elapsed().as_secs() < 2).map(|(y, _)| y)
+        self.pressed_at.take().filter(|(_, at)| at.elapsed().as_secs() < 2).map(|(y, _)| y * layout::zoom(Area::Rail))
     }
 
     /// A tool in a flyout starts at the tile the flyout hangs off, one picked by a hold at its family's.
@@ -92,8 +102,9 @@ impl RailState {
         self.pen_hover = None;
     }
 
+    /// The names go over the view beside the rail, where the rail at the left has room for them.
     fn labels(&self) -> bool {
-        self.show_names(crate::ui::compact::on() || cfg!(target_os = "android"))
+        layout::rail() == RailAt::Left && self.show_names(crate::ui::compact::on() || cfg!(target_os = "android"))
     }
 
     fn show_names(&self, phone: bool) -> bool {
@@ -161,7 +172,7 @@ fn measure(spots: Spots, key: SharedString) -> impl IntoElement {
 fn measure_rail(cell: Spot) -> impl IntoElement {
     canvas(
         move |b, window, _| {
-            if cell.replace(Some(b)).is_none_or(|old| old.size.height != b.size.height) {
+            if cell.replace(Some(b)).is_none_or(|old| old.size != b.size) {
                 window.request_animation_frame();
             }
         },
@@ -430,7 +441,7 @@ impl Shell {
                 cx.background_executor().timer(model::HOVER_GRACE).await;
                 let _ = this.update_in(cx, |s, window, cx| {
                     let Some(at) = s.rail.left else { return };
-                    let inside = s.hover_inside(window.mouse_position());
+                    let inside = s.hover_inside(window.mouse_position().map(|v| v / layout::zoom(Area::Rail)));
                     let now = Instant::now().max(at + model::HOVER_GRACE);
                     if model::hover_step(s.rail.by_hover, inside, Some(at), now).1 {
                         s.rail_cancel(cx);
@@ -470,6 +481,7 @@ impl Shell {
         let id = SharedString::from(format!("rail:{}", b.id));
         // The tile and the pill occlude the view, which would hide the row's own hitbox, so a cover on top takes the click.
         let cover = div().id(id.clone()).debug_selector(move || id.to_string()).absolute().inset_0();
+        let cover = self.named(cover, &b);
         let cover = if b.muted {
             cover
         } else {
@@ -483,6 +495,15 @@ impl Shell {
             .child(cover)
             .child(measure(self.rail.tiles.clone(), key))
             .into_any_element()
+    }
+
+    /// `cover` with the tile's name in a tooltip where no label shows beside it.
+    fn named(&self, cover: Stateful<Div>, b: &Button) -> Stateful<Div> {
+        match layout::rail() {
+            RailAt::Top if b.keep_sub => cover,
+            RailAt::Right | RailAt::Top if self.rail.open.is_none() => cover.tooltip(tooltip::text(b.words())),
+            _ => cover,
+        }
     }
 
     fn family_button(&self, t: &Theme, f: &Family, compact: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -504,6 +525,7 @@ impl Shell {
         let size = if compact { COMPACT_TILE } else { RAIL_TILE };
         let cover =
             div().id(ElementId::Name(format!("rail-family:{}", f.id).into())).absolute().inset_0().cursor_pointer();
+        let cover = self.named(cover, &b);
         let group = f.id.clone();
         let variants = f.style == Style::Variants;
         let cover = cover.on_hover(cx.listener(move |this, over: &bool, window, cx| {
@@ -618,7 +640,7 @@ impl Shell {
                 self.rail_button(t, b, Act::Run(tool.action.clone()), compact, cx)
             }
             Entry::Family(f) => self.family_button(t, f, compact, cx),
-            Entry::Gap(_) => rail::gap(t, compact).into_any_element(),
+            Entry::Gap(_) => rail::gap(t, compact, layout::rail() == RailAt::Top).into_any_element(),
         }
     }
 
@@ -669,14 +691,19 @@ impl Shell {
             }
         };
 
-        let height = self.rail.rail.get().map_or(f32::MAX, |b| b.size.height / px(1.));
+        let (side, phone) = (layout::rail(), crate::ui::compact::on());
+        let flat = side == RailAt::Top;
+        let held = head.as_ref().filter(|_| flat).map_or(0., |_| HEAD_ROOM);
+        let along = |b: Bounds<Pixels>| if flat { b.size.width } else { b.size.height };
+        let length = self.rail.rail.get().map_or(f32::MAX, |b| along(b).as_f32()) - held;
         let rows = usize::from(mode != Mode::Sketch) + usize::from(head.is_some()) + model::rows(&entries);
-        let phone = crate::ui::compact::on();
         let rail::Fit { compact, scrolls } = match phone {
             // A finger's tiles never shrink, the list scrolls instead, its foot with it.
             true => rail::Fit { compact: false, scrolls: true },
-            false => rail::fit(height, rows, model::gaps(&entries), foot.len()),
+            false => rail::fit(length, rows, model::gaps(&entries), foot.len()),
         };
+        // How long the head's name is shows only once it is laid out.
+        let scrolls = scrolls || flat;
         let gap = if compact { COMPACT_GAP } else { GAP };
 
         let search = Button {
@@ -691,21 +718,36 @@ impl Shell {
             keep_sub: false,
         };
         let search = self.rail_button(t, search, Act::Run("find".into()), compact, cx);
-        let head = head.map(|h| self.rail_button(t, h.button, h.act, compact, cx));
+        let head = head.map(|mut h| {
+            h.button.keep_sub &= side != RailAt::Right;
+            self.rail_button(t, h.button, h.act, compact, cx)
+        });
         // Exit sketch heads the sketch rail on its own, Search keeps its key there to save a row.
         let mut list: Vec<AnyElement> = match mode {
             Mode::Sketch => head.into_iter().collect(),
             _ => [search].into_iter().chain(head).collect(),
         };
-        list.push(div().flex_none().h(px(SEP)).into_any_element());
+        let tile = if compact { COMPACT_TILE } else { RAIL_TILE };
+        let sep = div().relative().flex_none().map(|d| match flat {
+            true => d.w(px(SEP)).h(px(tile)),
+            false => d.h(px(SEP)),
+        });
+        list.push(sep.child(layout::rail_grip(t, tile, cx)).into_any_element());
         list.extend(entries.iter().map(|e| self.entry(t, e, compact, cx)));
         let mut foot: Vec<AnyElement> =
             foot.into_iter().map(|(b, act)| self.rail_button(t, b, act, compact, cx)).collect();
 
         if phone {
-            list.push(rail::gap(t, false).into_any_element());
+            list.push(rail::gap(t, false, false).into_any_element());
             list.append(&mut foot);
-            super::value_popup::room::clear_foot();
+        }
+        // Beside the rail at the left the foot's names keep a value box away, elsewhere there are none.
+        let bare = phone || side != RailAt::Left;
+        if bare {
+            room::clear_foot();
+        }
+        if flat {
+            room::set_box("rail", Side::Left, None);
         }
         let flyout = self.flyout(&entries, compact, window, cx);
         let e = cx.entity().downgrade();
@@ -741,16 +783,17 @@ impl Shell {
         .absolute()
         .size_full();
 
+        let turned = |d: Div| if flat { d.flex_row().items_center() } else { d.flex_col() };
         div()
             .relative()
-            .h_full()
+            .map(|d| if flat { d.w_full().h(px(tile)) } else { d.h_full() })
             .child(measure_rail(self.rail.rail.clone()))
             .child(listen)
             .child(
                 div()
-                    .h_full()
+                    .size_full()
                     .flex()
-                    .flex_col()
+                    .map(turned)
                     .justify_between()
                     .gap(px(FLOAT_GAP))
                     .child(
@@ -758,24 +801,28 @@ impl Shell {
                             .id("rail-list")
                             .flex_shrink_1()
                             .min_h_0()
+                            .min_w_0()
                             // Note: the list's own wheel handling would act on its whole box, the shadow room too,
                             // so over the Items card and the view it would scroll along with them, and an occluding
                             // tile would hide it. The wheel cover below scrolls it instead.
-                            .overflow_y_hidden()
+                            .map(|d| if flat { d.overflow_x_hidden() } else { d.overflow_y_hidden() })
                             .track_scroll(&self.rail.list)
                             .p(px(SHADOW_ROOM))
                             .m(px(-SHADOW_ROOM))
                             // FundaCAD 1's .scrolls rule: without the bottom overhang the clip ends a gap above the foot.
-                            .when(scrolls, |d| d.mb_0())
+                            .when(scrolls, |d| if flat { d.mr_0() } else { d.mb_0() })
                             // A phone's has no foot, it runs on over the gap under it.
                             .when(phone, |d| d.pb(px(S_2)).mb(px(-S_2)))
                             .flex()
-                            .flex_col()
+                            .map(|d| if flat { d.flex_row().items_center() } else { d.flex_col() })
                             // The head's label would make every tile under it as wide, over the view.
                             .when(phone, |d| d.items_start())
                             .gap(px(gap))
                             .children(list)
-                            .child(super::value_popup::room::measure_box("rail", super::value_popup::room::Side::Left)),
+                            .when(!flat, |d| {
+                                let at = if side == RailAt::Right { Side::Right } else { Side::Left };
+                                d.child(room::measure_box("rail", at))
+                            }),
                     )
                     .when(!phone, |d| {
                         d.child(
@@ -783,10 +830,10 @@ impl Shell {
                                 .relative()
                                 .flex_none()
                                 .flex()
-                                .flex_col()
+                                .map(turned)
                                 .gap(px(gap))
                                 .children(foot)
-                                .child(super::value_popup::room::measure(super::value_popup::room::set_foot)),
+                                .when(!bare, |d| d.child(room::measure(room::set_foot))),
                         )
                     }),
             )
@@ -796,6 +843,22 @@ impl Shell {
                         cx.notify();
                     }
                     let list = &this.rail.list;
+                    if flat {
+                        // A wheel turns up and down, and the bar runs sideways.
+                        let by = e.delta.pixel_delta(window.line_height());
+                        if e.starts_touch_along(true, list.max_offset().x > Pixels::ZERO) {
+                            window.prevent_default();
+                        }
+                        let mut at = list.offset();
+                        let by = if by.x.abs() > by.y.abs() { by.x } else { by.y };
+                        let x = (at.x + by).clamp(-list.max_offset().x, Pixels::ZERO);
+                        if x != at.x {
+                            at.x = x;
+                            list.set_offset(at);
+                            cx.notify();
+                        }
+                        return cx.stop_propagation();
+                    }
                     if !scrolls || e.position.y > list.bounds().bottom() {
                         return;
                     }
@@ -830,9 +893,19 @@ impl Shell {
             return None;
         }
         self.rail.anchor = Some(id.clone());
-        let anchor = self.rail.tiles.borrow().iter().find(|(k, _)| *k == id).map(|(_, b)| b.origin.y);
-        let rail = self.rail.rail.get();
-        let rail_h = rail.map_or(window.viewport_size().height / px(1.), |b| b.size.height / px(1.));
+        let anchor = self.rail.tiles.borrow().iter().find(|(k, _)| *k == id).map(|(_, b)| b.origin);
+        let side = layout::rail();
+        let size = if compact { COMPACT_TILE } else { RAIL_TILE };
+        let win = window.viewport_size().map(|v| v / layout::zoom(Area::Rail));
+        // Under a bar the flyout has what is left of the window.
+        let rail = self.rail.rail.get().map(|b| match side {
+            RailAt::Top => {
+                let top = b.top() + px(size + FLYOUT_GAP);
+                Bounds::new(point(b.left(), top), gpui::size(b.size.width, win.height - top - px(FLOAT_GAP)))
+            }
+            _ => b,
+        });
+        let rail_h = rail.map_or(win.height.as_f32(), |b| b.size.height.as_f32());
         let cards = model::cards(&family.items);
         let cols = model::pack(&cards.iter().map(|c| c.len()).collect::<Vec<_>>(), model::flyout_rows(rail_h));
         let col_h = |col: &Vec<(usize, usize, usize)>| {
@@ -840,7 +913,12 @@ impl Shell {
         };
         let tallest = cols.iter().map(col_h).fold(0f32, f32::max);
         let top = match (anchor, rail) {
-            (Some(a), Some(r)) => ((a - r.origin.y) / px(1.)).min(rail_h - tallest).max(0.),
+            (Some(a), Some(r)) => (a.y - r.origin.y).as_f32().min(rail_h - tallest).max(0.),
+            _ => 0.,
+        };
+        let across = self.rail.fly.get().map_or(0., |b| b.size.width.as_f32());
+        let left = match (anchor, rail) {
+            (Some(a), Some(r)) => (a.x - r.left()).as_f32().min(r.size.width.as_f32() - across).max(0.),
             _ => 0.,
         };
         self.rail.picks.borrow_mut().clear();
@@ -855,19 +933,28 @@ impl Shell {
                 div().flex().flex_col().gap(px(6.)).children(col_cards).into_any_element()
             })
             .collect();
-        let sub = self.sub_column(&family, rail, rail_h, cx);
+        let sub = self.sub_column(&family, rail, rail_h, win.width, cx);
         let fly = self.rail.fly.clone();
-        let size = if compact { COMPACT_TILE } else { RAIL_TILE };
+        let measure = move |b: Bounds<Pixels>, window: &mut Window, _: &mut App| {
+            let old = fly.replace(Some(b));
+            if side == RailAt::Top && old.is_none_or(|old| old.size != b.size) {
+                window.request_animation_frame();
+            }
+        };
         let flyout = div()
             .id(ElementId::Name(format!("rail-flyout:{id}").into()))
+            .debug_selector(|| "rail-flyout".into())
             .absolute()
-            .left(px(size + 8.))
-            .top(px(top))
+            .map(|d| match side {
+                RailAt::Left => d.left(px(size + FLYOUT_GAP)).top(px(top)),
+                RailAt::Right => d.right(px(size + FLYOUT_GAP)).top(px(top)),
+                RailAt::Top => d.top(px(size + FLYOUT_GAP)).left(px(left)),
+            })
             .flex()
             .items_start()
             .gap(px(6.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(canvas(move |b, _, _| fly.set(Some(b)), |_, _, _, _| {}).absolute().size_full())
+            .child(canvas(measure, |_, _, _, _| {}).absolute().size_full())
             .children(columns)
             .children(sub);
         Some(flyout.into_any_element())
@@ -961,6 +1048,7 @@ impl Shell {
         family: &Family,
         rail: Option<Bounds<Pixels>>,
         rail_h: f32,
+        window_w: Pixels,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let sub = self.rail.sub.as_ref()?;
@@ -986,9 +1074,15 @@ impl Shell {
             let rows = nest.items[from..to].iter().map(|e| self.flyout_row(&nest, e, cx)).collect();
             self.rail_card(format!("{}:sub:{from}", nest.id), rows)
         });
+        let back = match layout::rail() {
+            RailAt::Left => false,
+            RailAt::Right => true,
+            RailAt::Top => row.right() + px(SUB_ROOM) > window_w,
+        };
+        let right = (fly.right() - row.left()).as_f32() + edge + 6.;
         let column = div()
             .absolute()
-            .left(px(left))
+            .map(|d| if back { d.right(px(right)) } else { d.left(px(left)) })
             .top(px(at - fly.origin.y / px(1.)))
             .flex()
             .items_start()

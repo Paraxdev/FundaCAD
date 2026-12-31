@@ -397,7 +397,7 @@ impl Shell {
         let calibrate = self.ref_calibrate(t, &r, calibrating, cx);
         let card = chip(t)
             .id("ref-image-card")
-            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
+            .w(px(crate::ui::compact::card_w(super::layout::width(super::layout::Part::Items))))
             .flex_none()
             .p(px(S_3))
             .flex()

@@ -1190,7 +1190,10 @@ impl Viewport {
             (None, Some((_, Ok(g)))) if g.adds() && self.tool.is_none() => {
                 parts.push(i18n::t("viewport.status.pressPull"))
             }
-            (None, Some((_, Ok(g)))) => parts.push(tr!("viewport.status.push", grip = g.label(), mm = g.start)),
+            (None, Some((_, Ok(g)))) => {
+                let u = crate::prefs::units::current();
+                parts.push(tr!("viewport.status.push", grip = g.label(), size = u.length(g.start), unit = u.id()))
+            }
             (None, Some((_, Err(why)))) if !why.is_empty() => parts.push(why.clone()),
             (None, Some((_, Err(_)))) => {}
             (None, None) => {}

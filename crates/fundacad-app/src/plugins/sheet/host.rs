@@ -225,7 +225,11 @@ impl SheetHost {
         let (right, bottom) = match (running::panel_shown(cx), compact) {
             (false, _) => (0., 0.),
             (true, true) => crate::shell::sheets::stand_clear(),
-            (true, false) => (running::panel_place(self.stage.get().size.width.as_f32(), true).2 + 2. * FLOAT_GAP, 0.),
+            (true, false) => {
+                let z = crate::shell::layout::zoom(crate::shell::layout::Area::Panels);
+                let width = running::panel_place(self.stage.get().size.width.as_f32() / z, true).2;
+                ((width + 2. * FLOAT_GAP) * z, 0.)
+            }
         };
         Edges {
             top: FLOAT_GAP + self.bar_h.get() + FLOAT_GAP,

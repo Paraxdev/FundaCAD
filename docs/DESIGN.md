@@ -588,7 +588,7 @@ squircle.
 | `Switch` | 36 by 20, knob 14px |
 | `Checkbox` | 18 by 18 |
 | Fields, `Segmented` | `md` 32px, `sm` 24px |
-| Card widths | Items 264px, History 288px, sketch palette 240px, Render dock 300px |
+| Card widths | Items 264px, History 288px, sketch palette 240px, Render dock 300px, as long as nobody drags an edge |
 | Popovers | min width 220px, max height `calc(var(--win-h) - 16px)` |
 | Dialog | `min(720px, 0.92 * var(--win-w))` (`lg`, the default), `sm` 420px, `md` 560px, max height `0.88 * var(--win-h)`; Preferences `min(960px, 0.94 * var(--win-w))` |
 | Toast | max width 560px |
@@ -691,6 +691,36 @@ gets the compact shell on every system. The window's size alone decides, never t
 - Under 280 high, a phone sideways with its keyboard up, only the view, the field and those buttons are left.
 - Menus and popovers go through `compact::fit` and `compact::margin`, dialogs through `modal`, so they scroll instead of
   leaving the window.
+
+#### The arranged workspace
+
+`shell/layout` is the one model of what the person arranged, saved as `shell.layout` with the settings and never with a
+document. It holds only what differs from the default, and a field that does not read falls back alone.
+
+- Every panel asks `layout::width` for its width, and what floats between the panels asks `layout::left_clear` and
+  `layout::right_clear`. No card keeps a width of its own.
+- `layout::edge` is the grip on a panel's edge, in the gap beside the card: a resize cursor, an accent line on hover and
+  while held, Tab, the arrow keys, Shift for larger steps, Home, End, and Enter or a double click for the default.
+- A wide panel gives way in a narrower window, never under its default width, and has its width back in a wider one.
+- `layout::handle` makes a panel's header carry it: to the column at the left or right, above or below the panels there,
+  or over the view, where it floats. The accent wash shows the exact place it lands, Esc puts it back. The header's
+  right click menu and the View menu hold the same moves.
+- Items, History (the sketch palette takes its place) and the Render settings are docked by default. Parameters, Stress
+  and a plugin's panel find their own place until somebody docks or floats them.
+- Docked panels share a column and its width. Items fills what is left, the others are as tall as what they hold, up to
+  an equal share. A floating panel is sized at its edges and its corner.
+- A floating panel is held between the columns, the tool rail and the view controls each time it is drawn, while its
+  saved place stays. A value box and the running tool's card draw above it.
+- The tool rail stands left with its labels, right without them, or on top as a bar of its own height
+  (`tokens::RAIL_BAR`), which every panel starts below.
+- The tool rail, the panels and the value boxes each have a size of their own from 75 to 200 percent, on top of the
+  interface size. `layout::scaled` draws a part of the workspace at it: inside, everything counts in the pixels of that
+  area, what it takes off the stage counts in the window's, and `layout::zoom` turns one into the other.
+- The panels stay smaller than picked where they would leave no view between them.
+- A stage with less than 360 between Items and History opens them one at a time, both closed at first and again as a
+  sketch begins or ends. What was open in a wide one is kept and comes back with it.
+- `layout::saved`: Reset layout puts the default back, Save layout keeps the present one under a name. Both, and the
+  saved ones, are in the View menu and the command search.
 
 #### Tool settings card
 

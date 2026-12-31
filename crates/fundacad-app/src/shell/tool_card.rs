@@ -627,7 +627,7 @@ impl Shell {
                     })),
             );
         // Keep the title and confirmation buttons in reach while long lists scroll.
-        let cap = (window.viewport_size().height * 0.46).min(px(360.));
+        let cap = (super::layout::window_h(window) * 0.46).min(px(360.));
         // The padding keeps the target rows' outset borders inside the scroll clip, the margin cancels it.
         let phone = compact::on();
         let (picking, picked) = if phone && !folded { (None, picking) } else { (picking, None) };

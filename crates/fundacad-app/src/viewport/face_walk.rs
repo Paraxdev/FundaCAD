@@ -76,7 +76,8 @@ impl Viewport {
     pub fn face_in_sight(&self, body: &str, face: u32) -> bool {
         let Some(bi) = self.scene.body_index(body) else { return false };
         let cam = self.heading_camera();
-        spots(&self.scene.bodies[bi], face).iter().any(|(p, _)| self.shows(&cam, *p))
+        let apart = self.apart_of(bi);
+        spots(&self.scene.bodies[bi], face).iter().any(|(p, _)| self.shows(&cam, *p + apart))
     }
 
     /// Moves the camera to `face` when none of it is in sight, keeping its size, and turns only when something would
@@ -85,6 +86,7 @@ impl Viewport {
         let Some(bi) = self.scene.body_index(body) else { return };
         let spots = spots(&self.scene.bodies[bi], face);
         let Some(&(at, normal)) = spots.first() else { return };
+        let at = at + self.apart_of(bi);
         let now = self.heading_camera();
         if self.win.motion.locked() || self.face_in_sight(body, face) {
             return;

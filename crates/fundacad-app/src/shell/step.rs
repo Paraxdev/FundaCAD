@@ -269,7 +269,7 @@ impl Shell {
             v.say(words, cx);
         });
         let opened = self.viewport.read(cx).opened();
-        self.step.lit = Some(Lit { row, body, pointer: window.mouse_position(), opened });
+        self.step.lit = Some(Lit { row, body, pointer: window.from_area_at(window.mouse_position()), opened });
     }
 
     /// Lights the next face round the lit one, else round the one a tool took last, else round the selected one. It

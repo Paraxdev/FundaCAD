@@ -71,7 +71,7 @@ thread_local! {
 /// Runs before the tab is drawn. Another material than last time starts its fields at their top. True when there were
 /// no fields before, so the library gives up room to them now.
 pub(super) fn ensure(edited: Option<&str>, window: &Window, cx: &mut App) -> bool {
-    WINDOW_H.set(window.viewport_size().height.into());
+    WINDOW_H.set(crate::shell::layout::window_h(window).into());
     if !cx.has_global::<Kept>() {
         let kept = crate::settings::get::<Kept>(cx, SETTING).unwrap_or_default();
         cx.set_global(kept);

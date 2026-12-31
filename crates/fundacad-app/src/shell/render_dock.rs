@@ -42,6 +42,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::layout::{self, Edge, Part, Place};
 use super::view_controls::widgets;
 use super::Shell;
 use crate::i18n::{t as t_, Label};
@@ -717,7 +718,7 @@ pub(super) fn forget_document(cx: &mut App) {
     materials::forget_document(cx);
 }
 
-/// The width the open dock takes off the right of the window, 0 while it is put away.
+/// The width the open dock takes off the window, 0 while it is put away or over the view.
 pub fn reserved() -> f32 {
     RESERVED.get()
 }
@@ -884,7 +885,9 @@ impl Shell {
         if compact && self.sheet() != Some(super::sheets::Sheet::Render) {
             return None;
         }
-        RESERVED.set(if compact { 0. } else { DOCK_W + S_3 });
+        let (width, at) = (layout::width(Part::Render), layout::place(Part::Render));
+        let beside = (width + S_3) * layout::zoom(layout::Area::Panels);
+        RESERVED.set(if at.is_some_and(|at| at != Place::Float) { beside } else { 0. });
         let now = tab_now(cx);
         let tabs = Tab::ALL.map(|tab| {
             let on = tab == now;
@@ -940,34 +943,38 @@ impl Shell {
             // The id keeps one tab's scroll from the next.
             _ => vec![faded(t.float_bg_solid, FADE_H, body).id(now.id()).mb(px(FOOT_GAP)).into_any_element()],
         };
-        Some(
-            solid_card(t)
-                .id("renderdock")
-                .debug_selector(|| "renderdock".into())
-                .w(px(crate::ui::compact::card_w(DOCK_W)))
-                .map(|d| match compact {
-                    true => d.flex_1().min_h_0(),
-                    false => d.flex_none().m(px(S_3)).ml_0(),
-                })
-                .bg(t.float_bg_solid)
-                .border_color(t.line)
-                .text_color(t.text)
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .gap(px(S_0))
-                        .px(px(S_3))
-                        .py(px(S_1_5))
-                        .border_b_1()
-                        .border_color(t.line)
-                        .children(tabs),
-                )
-                .children(body)
-                .key_context(super::regions::context(super::regions::Region::Render))
-                .child(super::regions::mark(super::regions::Region::Render, window, cx))
-                .into_any_element(),
-        )
+        let card = solid_card(t)
+            .id("renderdock")
+            .debug_selector(|| "renderdock".into())
+            .w(px(crate::ui::compact::card_w(width)))
+            .flex_1()
+            .min_h_0()
+            .bg(t.float_bg_solid)
+            .border_color(t.line)
+            .text_color(t.text)
+            .child(layout::handle(
+                Part::Render,
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(S_0))
+                    .px(px(S_3))
+                    .py(px(S_1_5))
+                    .border_b_1()
+                    .border_color(t.line)
+                    .children(tabs),
+            ))
+            .children(body)
+            .key_context(super::regions::context(super::regions::Region::Render))
+            .child(super::regions::mark(super::regions::Region::Render, window, cx));
+        let beside = div().relative().flex().flex_col().flex_none().m(px(S_3));
+        let (edge, beside) = match at {
+            Some(Place::Left) => (Edge::Right, beside.mr_0()),
+            Some(Place::Right) => (Edge::Left, beside.ml_0()),
+            _ => return Some(card.into_any_element()),
+        };
+        let edge = layout::edge(Part::Render, edge, width, layout::most(Part::Render), cx);
+        Some(beside.child(card).child(edge).into_any_element())
     }
 
     fn environment_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {

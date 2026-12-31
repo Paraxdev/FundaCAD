@@ -27,7 +27,10 @@ fn number(v: f64) -> String {
 }
 
 pub(super) fn readout(p: &Push, doc: Option<&fundacad_client::Doc>) -> String {
-    let unit = if p.grip.motion == Motion::Turn { "°" } else { " mm" };
+    let shown = crate::prefs::units::current();
+    let turn = p.grip.motion == Motion::Turn;
+    let unit = if turn { "°".to_string() } else { format!(" {}", shown.id()) };
+    let number = |v: f64| number(if turn { v } else { shown.length(v) });
     let mut line = format!("{} {}{unit}", p.grip.label(), number(p.value));
     if let Driver::Free { name, target, .. } = &p.grip.driver {
         let now = doc.and_then(|d| d.get("paramDefs")?.get(name)?.get("value")?.as_f64());

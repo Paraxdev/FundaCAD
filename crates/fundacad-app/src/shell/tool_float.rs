@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::layout::{self, Area, RailAt};
 use super::tool_place::{choose, Ask, Steady, MODEL_COST};
 use super::value_popup::room::{self, Side};
 use super::Shell;
@@ -149,6 +150,25 @@ impl Float {
     }
 }
 
+/// A cover over its parent that keeps a finger's drag on it a drag, which would scroll otherwise.
+pub(super) fn touch_drag() -> impl IntoElement {
+    canvas(
+        |b, w, _| w.insert_hitbox(b, HitboxBehavior::Normal),
+        |_, hit, w, _| {
+            w.on_mouse_event(move |e: &TouchDragEvent, phase, w, _| {
+                if phase == DispatchPhase::Bubble
+                    && e.phase == TouchPhase::Started
+                    && hit.is_hovered_at(e.start_position, w)
+                {
+                    w.prevent_default();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
 impl Shell {
     pub(super) fn tool_header(&self, t: &Theme, title: Div) -> AnyElement {
         if compact::on() {
@@ -191,30 +211,14 @@ impl Shell {
             .child(grip)
             .child(title.flex_1().min_w_0())
             .child(fold)
-            .child(
-                canvas(
-                    |b, w, _| w.insert_hitbox(b, HitboxBehavior::Normal),
-                    |_, hit, w, _| {
-                        w.on_mouse_event(move |e: &TouchDragEvent, phase, w, _| {
-                            if phase == DispatchPhase::Bubble
-                                && e.phase == TouchPhase::Started
-                                && hit.is_hovered_at(e.start_position, w)
-                            {
-                                w.prevent_default();
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(touch_drag())
             .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
                 w.prevent_default();
                 cx.stop_propagation();
                 if ev.click_count >= 2 {
                     state.reset();
                 } else {
-                    state.from.set(Some(ev.position - state.displayed.get()));
+                    state.from.set(Some(w.from_area_at(ev.position) - state.displayed.get()));
                     state.moved.set(false);
                 }
                 w.refresh();
@@ -225,14 +229,17 @@ impl Shell {
     pub(super) fn floating_tool(&self, card: Div, cx: &App) -> AnyElement {
         let v = self.viewport.read(cx);
         let view = v.win.bounds;
-        let rail = self.rail.right_edge().unwrap_or(view.left() + px(50.)) - view.left();
+        let rail = match layout::rail() {
+            RailAt::Left => self.rail.right_edge().unwrap_or(view.left() + px(50.)),
+            _ => px(room::panel_right()),
+        } - view.left();
         let state = &self.tool_float;
         let key = class(view.size.width);
         if state.from.get().is_none() && state.class.replace(Some(key)) != Some(key) {
             state.preferred.set(saved_place(key));
         }
         let mut size = state.bounds.get().size;
-        size.width = px(super::items::WIDTH);
+        size.width = px(super::items::WIDTH * layout::zoom(Area::Panels));
         let mut rest = true;
         let at = match (state.preferred.get(), state.auto.get()) {
             (Some(p), _) => place(view.size, size, rail, p),
@@ -313,7 +320,7 @@ impl Shell {
             .w(size.width)
             .max_h((view.size.height - px(2. * FLOAT_GAP)).max(px(64.)))
             .when(size.height >= view.size.height - px(2. * FLOAT_GAP), |d| d.overflow_y_scroll())
-            .child(card)
+            .child(layout::scaled(Area::Panels, card))
             .child(footprint.absolute().inset_0())
             .into_any_element()
     }

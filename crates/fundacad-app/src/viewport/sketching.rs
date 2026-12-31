@@ -1478,7 +1478,7 @@ impl Viewport {
         let Some(gap) = offer else { return };
         let Some(raised) = self.sketch.as_ref().map(|e| e.feature.clone()) else { return };
         let me = cx.entity().downgrade();
-        let ask = tr!("sketch.mode.tieGap", n = gap.open, gap = crate::sketch::loose::two_digits(gap.gap_mm));
+        let ask = tr!("sketch.mode.tieGap", n = gap.open, gap = crate::sketch::loose::gap_text(gap.gap_mm));
         let toast = crate::overlay::Toast::info(ask).with_action(
             "coincident",
             i18n::t("sketch.mode.closeGap"),

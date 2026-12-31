@@ -56,6 +56,13 @@ pub fn note(cx: &mut App, path: &Path) {
     crate::settings::set(cx, SETTING, &list);
 }
 
+/// Lists `path` again as opened at `opened_at`, below what was opened since.
+pub fn put_back(cx: &mut App, path: &Path, opened_at: u64) {
+    let mut list = noted(list(cx), path, opened_at);
+    list.sort_by_key(|r| std::cmp::Reverse(r.opened_at));
+    crate::settings::set(cx, SETTING, &list);
+}
+
 pub fn forget(cx: &mut App, path: &Path) {
     let list = forgotten(list(cx), path);
     crate::settings::set(cx, SETTING, &list);

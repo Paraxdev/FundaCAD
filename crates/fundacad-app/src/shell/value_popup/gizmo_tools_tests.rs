@@ -30,6 +30,16 @@ fn copy_lights_on_a_duplicate_and_a_press_flips_it() {
 }
 
 #[test]
+fn a_pattern_says_how_far_apart_in_the_unit_picked() {
+    let f = json!({"type": "patternLinear", "count": 3, "spacing": 50.8, "axis": "X"});
+    let path = json!({"type": "patternPath", "count": 3, "spacing": 50.8, "spread": "distance"});
+    assert!(value_prompt(&f, false).unwrap().contains(" 50.8 mm apart"));
+    crate::settings::write("unit", &"in");
+    assert!(value_prompt(&f, false).unwrap().contains(" 2 in apart"));
+    assert!(!value_prompt(&path, false).unwrap().contains("mm"));
+}
+
+#[test]
 fn the_prompts_are_fc1s() {
     let arm = Target { field: "plane", kind: PickKind::Face, many: false };
     let datum = json!({"type": "datumPlane", "offset": 0});
