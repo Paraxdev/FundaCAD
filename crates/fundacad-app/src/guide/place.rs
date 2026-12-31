@@ -77,7 +77,7 @@ pub fn bubble(target: Box, view: Size<Pixels>, size: Size<Pixels>, keep: &Keep) 
         .or_else(|| clear(&last, &[&keep.menus]).then_some(last))
 }
 
-/// A bubble with nothing to point at, at the top centre or beside the open sketch.
+/// A bubble with nothing to point at, at the top center or beside the open sketch.
 pub fn caption(view: Size<Pixels>, size: Size<Pixels>, keep: &Keep) -> Option<Box> {
     let [xs, _] = span(view, size);
     let top = Bounds::new(point((view.width / 2. - size.width / 2.).clamp(xs.0, xs.1), px(CAPTION_TOP)), size);

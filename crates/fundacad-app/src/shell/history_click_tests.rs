@@ -302,7 +302,7 @@ fn a_linked_import_is_updated_or_unlinked_from_its_row_in_one_step_each(app: &mu
 
     std::fs::remove_dir_all(&dir).unwrap();
     act(&mut r, "history-menu:Update from linked file");
-    let said = |cx: &gpui::App| crate::overlay::toasts(cx).iter().any(|s| s.contains("lid.funda"));
+    let said = |cx: &gpui::App| crate::overlay::notice(cx).is_some_and(|n| n.0.contains("lid.funda"));
     wait("the reason", r.cx, said);
     r.cx.update(|_, cx| assert!(link(cx, "path").is_some() && !v.read(cx).can_undo()));
 }

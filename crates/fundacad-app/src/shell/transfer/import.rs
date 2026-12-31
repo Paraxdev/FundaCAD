@@ -511,6 +511,7 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let (mut done, mut failed) = (0, Vec::new());
             for (path, id) in targets {
+                let name = base_name(&path).to_owned();
                 let (client, blob_dir, read, task) =
                     (link.client.clone(), link.blob_dir.clone(), path.clone(), stop.clone());
                 let baked = cx.background_spawn(async move { read_and_bake(&client, &read, &blob_dir, &task) }).await;
@@ -519,7 +520,7 @@ impl Shell {
                     Ok(b) => b,
                     Err(e) if e.cancelled() => break,
                     Err(e) => {
-                        failed.push(insert_error_text(&e).unwrap_or_default());
+                        failed.push((name, insert_error_text(&e).unwrap_or_default()));
                         continue;
                     }
                 };
@@ -532,7 +533,7 @@ impl Shell {
                 });
                 match edited {
                     Ok(Some(Ok(_))) => done += 1,
-                    Ok(Some(Err(e))) => failed.push(e),
+                    Ok(Some(Err(e))) => failed.push((name, e)),
                     Ok(None) => {
                         stop.set();
                         break;
@@ -548,8 +549,8 @@ impl Shell {
                 if done > 0 {
                     overlay::toast(cx, Toast::info(tr!("insert.refreshed", n = done)));
                 }
-                for f in failed {
-                    overlay::toast(cx, Toast::error(f));
+                for (name, error) in failed {
+                    overlay::toast(cx, Toast::error(tr!("insert.updateFailed", name = name, error = error)));
                 }
             });
         })
