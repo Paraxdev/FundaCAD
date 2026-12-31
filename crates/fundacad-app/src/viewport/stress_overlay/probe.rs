@@ -228,6 +228,7 @@ impl Viewport {
                 window.paint_path(path, color);
             }
         };
+        self.paint_stress_lit(bounds, window);
         for s in &p.spots {
             stroke(
                 ring(v3(s.at), v3(s.normal), s.radius as f32).into_iter().filter_map(&at).collect(),

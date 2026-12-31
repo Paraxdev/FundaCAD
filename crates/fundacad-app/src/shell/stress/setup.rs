@@ -9,6 +9,7 @@ use super::model::{
 };
 use super::{caption, Key, StressPanel, Target};
 use crate::i18n::{t as tx, tr};
+use crate::motion::{hover_wash, Transition, Wash};
 use crate::overlay::{open_menu, MenuItem, MenuRow};
 use crate::shell::inspect::{action, swatch};
 use crate::shell::items::picker;
@@ -41,8 +42,20 @@ fn labelled(t: &Theme, label: &str) -> Div {
 }
 
 /// `.stress-item`: one support or load.
-fn item(t: &Theme) -> Div {
-    div().flex().flex_col().gap(px(S_1)).p(px(S_2)).rounded(px(R_MD)).squircle().border_1().border_color(t.control_edge)
+fn item(t: &Theme, id: String) -> Transition<Stateful<Div>> {
+    let selector = id.clone();
+    let row = div()
+        .id(id.clone())
+        .debug_selector(move || selector)
+        .flex()
+        .flex_col()
+        .gap(px(S_1))
+        .p(px(S_2))
+        .rounded(px(R_MD))
+        .squircle()
+        .border_1()
+        .border_color(t.control_edge);
+    hover_wash(SharedString::from(format!("{id}-wash")), row, Wash::default().edge(t.accent))
 }
 
 fn n(v: f64) -> String {
@@ -141,14 +154,20 @@ impl StressPanel {
                             .on_click(cx.listener(move |this, _, _, cx| this.edit(|s| s.remove_support(id), cx))),
                     )
                 });
-            col = col.child(item(t).child(head).child(self.faces_row(
-                t,
-                face_count_label(&x.faces, x.spots.len()),
-                Target::Support(id),
-                x.spots.len(),
-                window,
-                cx,
-            )));
+            let target = Target::Support(id);
+            col = col.child(
+                item(t, format!("stress-support-{id}"))
+                    .on_hover(cx.listener(move |this, on: &bool, _, cx| this.light_row(target, *on, cx)))
+                    .child(head)
+                    .child(self.faces_row(
+                        t,
+                        face_count_label(&x.faces, x.spots.len()),
+                        target,
+                        x.spots.len(),
+                        window,
+                        cx,
+                    )),
+            );
         }
         col = col
             .child(self.add_button(t, "stress-add-support", &tx("stress.setup.addSupport"), cx, |s| s.add_support()));
@@ -187,9 +206,6 @@ impl StressPanel {
                     cx,
                 )))
                 .child(text(t, FS_SMALL).text_color(t.text_mute).child(tx("stress.setup.meshSizeHint")));
-        }
-        if let Some(e) = &self.error {
-            col = col.child(text(t, FS_SMALL).text_color(t.error.mix(0.6, t.text)).child(e.clone()));
         }
         col
     }
@@ -290,8 +306,9 @@ impl StressPanel {
         l: &super::model::Load,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Transition<Stateful<Div>> {
         let id = l.id;
+        let target = Target::Load(id);
         let kind = self
             .select(
                 t,
@@ -314,14 +331,10 @@ impl StressPanel {
                 icon_button(t, format!("stress-remove-load-{id}"), "close", 22., 12., t.text_mute)
                     .on_click(cx.listener(move |this, _, _, cx| this.edit(|s| s.remove_load(id), cx))),
             );
-        let mut el = item(t).child(head).child(self.faces_row(
-            t,
-            face_count_label(&l.faces, l.spots.len()),
-            Target::Load(id),
-            l.spots.len(),
-            window,
-            cx,
-        ));
+        let mut el = item(t, format!("stress-load-{id}"))
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| this.light_row(target, *on, cx)))
+            .child(head)
+            .child(self.faces_row(t, face_count_label(&l.faces, l.spots.len()), target, l.spots.len(), window, cx));
         match l.kind {
             LoadKind::Force => {
                 let direction = self
@@ -471,7 +484,7 @@ impl StressPanel {
                 .w(px(KIND_W))
                 .tooltip(crate::ui::tooltip::text(tx("stress.setup.layersWay")));
             col = col.child(
-                div().flex().items_center().gap(px(S_2)).child(toggle.flex_1().ml(px(-S_2))).when(on, |d| d.child(way)),
+                div().flex().items_center().gap(px(S_2)).child(toggle.flex_1().ml(-px(S_2))).when(on, |d| d.child(way)),
             );
         }
         col
