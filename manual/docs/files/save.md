@@ -23,5 +23,5 @@ A file saved by a newer version of FundaCAD still opens. A notice lists the step
 
 1. The History shows those steps grayed, and saving writes them back unchanged.
 2. The bodies after them may differ until you open the file in the newer version.
-3. The file's saved versions are kept until you save a version here.
+3. The file's saved versions are kept.
 4. Parts of a `.fundab` file that this version does not read are kept only if you save it as `.fundab` again.
