@@ -20,12 +20,12 @@ A new material has one Material node wired into Surface out. Its inputs are the 
 
 | Kind | What it is for |
 | --- | --- |
-| Patterns | Noise, cells, waves, scratches, brick, tiles, checker, dots, wood, marble, flakes or a Picture |
+| Patterns | Noise, cells, waves, scratches, brick, tiles, checker, dots, wood, marble, flakes, a weave of threads, thread chips or a Picture |
 | Edges | Edge wear, Edge angle and Ambient occlusion find edges and corners |
 | Color | Turn a number into a color with Gradient, or blend and change colors |
 | Math | Calculate, Remap a range, a fixed Number, or Switch between inputs |
 | Vectors | Move, turn and bend a pattern |
-| Surface | Bump for relief, Mix materials and Library material |
+| Surface | Bump for relief, Layer, Mix materials, Library material, and Surface for a plain material in between |
 
 ## Put a picture on a part
 
@@ -62,6 +62,27 @@ To bend a wave into marble, add a scaled noise to the position with Vector math 
 2. In the editor, wire a pattern or a picture into Amount. 0 shows A and 1 shows B.
 
 A Library material node follows every edit of the material it names. Chipped paint on steel in the library is made this way, open it to see how.
+
+## Lay one material over another
+
+A layer lies over the material with depth between them, like lacquer over paint. Turn the view and the lower one slides under the upper one, as it does under real resin.
+
+![A ball of woven carbon fiber under clear resin beside one in a paint that goes from green to purple](../img/material-layers.jpg)
+
+1. On the Material tab, press Put a layer over it and pick the material for the top.
+2. In the node editor, set the Depth (mm) of the Layer node. That is how far the Base lies below the Top.
+3. Set Coverage, or wire a pattern into it. At 1 the Top is everywhere, at 0 only the Base shows.
+4. For more layers, wire another Layer node into Base.
+
+What the Top does to the Base:
+
+1. A Top that is clear, one with Glass at 1, becomes a coat. Its Color and Tint depth tint what lies below.
+2. A Top that lets no light through hides the Base where it lies. Use it for flakes that cover a part of the surface.
+3. Glass, Subsurface Scattering and Emission of the Base show wherever the Top does not hide them.
+
+For one clear coat you need no Layer node. Raise Clearcoat on the Material tab and set Clearcoat thickness, the pattern below then lies that deep. The coat stays smooth over a rough or woven pattern. Wire Clearcoat normal to give it a relief of its own.
+
+Carbon fiber and the car paints in the library are made this way, open one to see how.
 
 ## Drive glass and glow
 

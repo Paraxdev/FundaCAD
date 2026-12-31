@@ -19,7 +19,7 @@ A folded section shows Off, or its value.
 | Subsurface Scattering | Lets light travel under the surface, as in skin or wax |
 | Highlight | How strong and what color the reflections are, and how far they stretch |
 | Sheen | A soft shine at the edges, as on velvet |
-| Clearcoat | A shiny layer on top, like lacquer |
+| Clearcoat | A shiny layer on top, like lacquer. Its thickness in mm sets how deep the pattern lies below it |
 | Thin film | The colors of a soap bubble, set by its thickness in nm |
 | Emission | Makes the material glow |
 | Wear | Worn edges and dirt in the corners |
