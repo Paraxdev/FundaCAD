@@ -32,7 +32,7 @@ The window reads in the language you chose in Preferences. Key names stay as the
 | Ctrl+U, Ctrl+B, Ctrl+I | Union, Subtract, Intersect |
 | L, R, C, A, P | Start a sketch with Line, Rectangle, Circle, Arc or Project |
 | H, Shift+H | Hide selected bodies, show all bodies |
-| W | Radial menu, from the Mouse and keys plugin |
+| W | Radial menu, once it is on in Preferences under Navigation |
 | 1, 2, 3 | Select faces, bodies, or a body then its faces |
 | X, Shift+X | See through, wireframe |
 
@@ -134,4 +134,4 @@ An empty box steps from 0. A box that holds a parameter name or an expression is
 
 The wheel zooms toward what is under the pointer and stops just short of it. Over a gap or beside the model it zooms toward the nearest part. Right drag close to a face to turn past it and look inside.
 
-The Mouse and keys plugin can move orbit and pan to other buttons, see [Plugins](../plugins/index.md).
+To put orbit and pan on other buttons, pick a layout under Mouse buttons in [Preferences](preferences.md), Navigation.
