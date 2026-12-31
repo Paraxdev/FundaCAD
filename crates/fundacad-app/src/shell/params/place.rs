@@ -8,8 +8,10 @@ use crate::shell::layout::{self, left_clear, right_clear, Area, Part};
 use crate::theme::{FLOAT_GAP, S_2};
 
 /// Past the Items card and the rail with its labels, both as wide as they come.
+#[cfg(test)]
 pub(crate) const LEFT_CLEAR: f32 = 468.;
 /// Clear of the History card and the view controls, both as wide as they come.
+#[cfg(test)]
 pub(crate) const RIGHT_CLEAR: f32 = 372.;
 const MIN_W: f32 = 560.;
 pub(in crate::shell) const MAX_W: f32 = 720.;
