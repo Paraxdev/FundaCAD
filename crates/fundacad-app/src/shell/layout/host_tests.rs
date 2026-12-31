@@ -200,6 +200,23 @@ fn a_finger_drags_what_has_a_size_of_its_own_and_scrolls_beside_it() {
     }
 }
 
+#[test]
+fn the_render_settings_count_as_a_panel_while_they_are_open() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    arrange(cx, json!({"scale": {"panels": 2}}));
+    let offered = || {
+        let name = crate::i18n::t("layout.part.render");
+        super::view_rows().iter().any(|r| matches!(r, crate::overlay::MenuRow::Submenu { label, .. } if *label == name))
+    };
+    assert!(!offered());
+    cx.update(|w, cx| crate::commands::run("workspace-render", w, cx));
+    settle(cx);
+    assert!(offered(), "the View menu moves it as well");
+    let zoom = super::zoom(super::Area::Panels);
+    assert!((1.5..1.7).contains(&zoom), "its width leaves less for a larger size: {zoom}");
+}
+
 /// Whatever is saved, every panel's header and every tool can be reached and no docked place is covered.
 #[test]
 fn no_arrangement_puts_anything_out_of_reach() {

@@ -521,6 +521,7 @@ impl Shell {
             (Part::Items, self.view_ctl.items_shown()),
             (Part::History, self.view_ctl.history_shown() && !sketch),
             (Part::Sketch, sketch),
+            (Part::Render, render_dock::dock_open(self.workspace(cx), crate::home::is_shown(cx), v.sketching())),
             (Part::Parameters, self.params.read(cx).open),
             (Part::Stress, stress::is_open(cx)),
             (Part::Plugins, crate::plugins::panel(cx).is_some() && !crate::plugins::sheet::host::is_open(cx)),
