@@ -8,7 +8,7 @@ use gpui::*;
 use super::pick::{self, Reading, SurfacePoint};
 use crate::selection::Mods;
 use crate::theme::Theme;
-use crate::viewport::Viewport;
+use crate::viewport::{OverlayKind, Viewport};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Mode {
@@ -228,7 +228,8 @@ impl Viewport {
                 window.paint_path(path, color);
             }
         };
-        for s in &p.spots {
+        let glyphs = self.win.display.shows(OverlayKind::Stress);
+        for s in p.spots.iter().filter(|_| glyphs) {
             stroke(
                 ring(v3(s.at), v3(s.normal), s.radius as f32).into_iter().filter_map(&at).collect(),
                 hex(s.color),
@@ -242,8 +243,11 @@ impl Viewport {
                 window,
             );
         }
-        self.paint_stress_pins(bounds, window);
-        self.paint_stress_arrows(bounds, window);
+        if glyphs {
+            self.paint_stress_pins(bounds, window);
+            self.paint_stress_arrows(bounds, window);
+            self.paint_stress_rims(bounds, window);
+        }
         let Some((mesh, scale)) = self.stress_shown() else { return };
         let dot = |c: Point<Pixels>, r: f32, color: Hsla, window: &mut Window| {
             let mut path = PathBuilder::fill();

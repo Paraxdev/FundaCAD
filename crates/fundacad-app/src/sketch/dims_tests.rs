@@ -149,3 +149,47 @@ fn a_polygon_and_a_slot_on_parameters_show_their_resolved_dims() {
     assert_eq!((ds[0].expr.as_deref(), ds[2].expr.as_deref()), (Some("r"), Some("w")));
     assert!(dims(&es, &[], &resolve(&es, &Default::default()), &Default::default(), 0.).is_empty());
 }
+
+fn stepped() -> [Value; 2] {
+    [
+        json!([
+            {"type": "point", "id": "a", "x": 4, "y": 30},
+            {"type": "point", "id": "b", "x": -8, "y": 13}
+        ]),
+        json!([
+            {"type": "hDistance", "id": "h", "e1": "a", "p1": 0, "e2": "b", "p2": 0, "value": -12},
+            {"type": "vDistance", "id": "v", "e1": "a", "p1": 0, "e2": "b", "p2": 0, "value": 99, "driven": true}
+        ]),
+    ]
+}
+
+#[test]
+fn horizontal_and_vertical_distances_are_dimensions_along_their_axis() {
+    let [es, cs] = stepped();
+    let ds = all(es, cs);
+    assert_eq!(keys(&ds), ["constraints.h.value", "constraints.v.value"]);
+    assert_eq!((ds[0].value, ds[1].value), (-12., -17.));
+    assert!(ds[0].label.starts_with("Horizontal distance") && ds[1].label.starts_with("Vertical distance"));
+    let drawn = super::annot::draw(&ds[0], 0.1, 0.);
+    let (a, b) = drawn.lines[2];
+    assert!((a.y - b.y).abs() < 1e-9 && a.y > 30., "level and clear of the upper point: {a} {b}");
+    assert!((drawn.label.x + 2.).abs() < 1e-9);
+}
+
+#[test]
+fn a_typed_horizontal_distance_can_run_either_way() {
+    let [es, cs] = stepped();
+    let mut doc = json!({"features": [
+        {"type": "sketch", "id": "s", "plane": "XY", "entities": es, "constraints": [cs[0]]}
+    ]});
+    let mut e = super::Editor::open(doc.as_object_mut().unwrap(), "s").unwrap();
+    let gap = |e: &super::Editor| {
+        let at = |i: usize| e.solved.entities[i].ref_point(0).unwrap().x;
+        at(1) - at(0)
+    };
+    for value in [-20., 7.] {
+        e.set_dim("constraints.h.value", value).unwrap();
+        assert!((gap(&e) - value).abs() < 1e-6);
+    }
+    assert!(e.set_dim("constraints.h.value", f64::NAN).is_err());
+}

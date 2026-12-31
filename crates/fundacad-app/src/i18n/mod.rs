@@ -28,7 +28,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError, RwLock};
 
-use gpui::{App, SharedString};
+use gpui::{App, Global, SharedString};
 
 pub use decimal::{read_typed, show_stored};
 pub use format::Arg;
@@ -431,8 +431,14 @@ pub fn choose(cx: &mut App, setting: &str) -> Option<DropInStatus> {
     status
 }
 
+/// Set again whenever the language in use changed, for what keeps words between two draws.
+pub struct Switched;
+
+impl Global for Switched {}
+
 /// What keeps words of its own takes them again, and every window redraws.
 fn changed(cx: &mut App) {
+    cx.set_global(Switched);
     crate::plugins::language_changed(cx);
     if cfg!(target_os = "macos") {
         crate::shell::mac_menu::relabel(cx);

@@ -161,7 +161,12 @@ impl Shell {
             let was = self.lists.given.insert(key.clone(), now.clone());
             if was.as_ref() != Some(&now) && !(focused && was.is_some_and(|w| input.read(cx).value() != w)) {
                 self.forget_problem(&key);
-                input.update(cx, |i, cx| i.set_value(now, window, cx));
+                input.update(cx, |i, cx| {
+                    i.set_value(now, window, cx);
+                    if focused {
+                        i.select_all(window, cx);
+                    }
+                });
             }
             if focused {
                 focus = Some(key);

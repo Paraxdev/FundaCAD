@@ -39,6 +39,16 @@ fn the_master_switch_hides_every_overlay_and_keeps_their_own() {
 }
 
 #[test]
+fn sketch_labels_need_the_palettes_switch_and_the_overlays() {
+    let mut d = Display::default();
+    d.sketch.constraints = false;
+    assert_eq!((d.sketch_dimensions(), d.sketch_marks()), (true, false));
+    d.overlays.set(OverlayKind::SketchLabels, false);
+    d.sketch.constraints = true;
+    assert_eq!((d.sketch_dimensions(), d.sketch_marks()), (false, false));
+}
+
+#[test]
 fn overlays_read_fundacad_1s_saved_shape() {
     let o: Overlays = serde_json::from_str(r#"{"on":false,"kinds":{"edges":false,"sketchLabels":true}}"#).unwrap();
     assert!(!o.on);

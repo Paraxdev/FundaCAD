@@ -1,4 +1,4 @@
-use gpui::{Modifiers, TestAppContext};
+use gpui::{px, size, Modifiers, TestAppContext};
 use serde_json::{json, Value};
 
 use super::missing;
@@ -59,6 +59,16 @@ fn the_title_bar_says_it_again_until_the_steps_are_gone(app: &mut TestAppContext
     assert_eq!(choices, ["Plugins", "Close"]);
     cx.update(|window, cx| overlay::press(window, cx, "escape"));
     cx.run_until_parked();
+
+    cx.simulate_resize(size(px(412.), px(891.)));
+    for _ in 0..3 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    let chip = cx.debug_bounds("not-built-chip").expect("a phone's bar has it too");
+    let undo = cx.debug_bounds("bar-undo").expect("the phone's bar");
+    assert!(chip.right() <= px(412.) && chip.left() > undo.right() && chip.top() < undo.bottom());
+    cx.simulate_resize(size(px(1600.), px(900.)));
 
     let cleared = |d: &mut fundacad_client::Doc| {
         d.insert("features".into(), json!([]));

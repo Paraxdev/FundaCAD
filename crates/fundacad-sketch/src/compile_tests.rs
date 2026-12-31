@@ -1,11 +1,12 @@
 //! FundaCAD 1's sketchSolve.test.ts: projected geometry, offsets, rotated rectangles, coincident operands, a corner
 //! pinned to the origin and held axes.
 
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::compile::{
     compile_and_solve, constraint_index_of, solve_keeping_axes, DragRefused, DragReq, SolveOpts, SolvePass,
 };
+use crate::freedom::{shape_freedom, Freedom};
 use crate::geom::{rect_corners, v};
 use crate::model::{resolve_entities, write_back, Entity};
 use crate::test_fixtures::*;
@@ -834,4 +835,31 @@ fn a_closed_sketchs_rotated_rectangle_keeps_its_angle_through_the_headless_solve
     near(a, 30.0, digits(6));
     near(w, 10.0, digits(6));
     near(h, 4.0, digits(6));
+}
+
+#[test]
+fn two_thousand_apart_shapes_solve_at_once() {
+    let mut rules = Vec::new();
+    let ents: Vec<Entity> = (0..2000)
+        .map(|i| {
+            let id = format!("s{i}");
+            let (x, y) = ((i % 50) as f64 * 30.0 - 400.0, (i / 50) as f64 * 25.0 + 13.0);
+            if i % 2 == 0 {
+                rules.push(json!({ "type": "radius", "e": id, "value": 5.5 }));
+                return circle(&id, x, y, 5.0);
+            }
+            rules.push(json!({ "type": "distance", "line": format!("{id}~0"), "value": 12.0 }));
+            rect(&id, x, y, 10.0, 8.0, 0.0)
+        })
+        .collect();
+    let cs = cons(Value::Array(rules));
+    let start = std::time::Instant::now();
+    let r = solve(&ents, &cs);
+    let freedom = shape_freedom(&r.entities, &cs).unwrap();
+    // One system of all of them took 4 s for the solve alone, apart they take a tenth of a second.
+    assert!(start.elapsed().as_secs_f64() < 3.0, "{:?}", start.elapsed());
+    assert_eq!((r.ok, r.dof), (true, 5000));
+    assert_eq!(cir(find(&r.entities, "s1998")).2, 5.5);
+    assert_eq!(freedom["s1998"], Freedom { x: true, y: true, size: false });
+    assert_eq!(freedom["s1999"], Freedom { x: true, y: true, size: false });
 }

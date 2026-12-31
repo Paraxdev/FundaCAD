@@ -36,8 +36,8 @@ struct Page {
     candidate: Option<Candidate>,
     /// Packages to be read and asked about after `candidate`.
     waiting: VecDeque<PathBuf>,
-    /// A package is being read off the UI thread.
-    checking: bool,
+    /// The package being read off the UI thread, then the one asked about.
+    asking: Option<PathBuf>,
     /// The id whose list of what it uses is open.
     showing: Option<String>,
     /// The ids whose settings are open.
@@ -73,7 +73,7 @@ pub fn open_package(path: &Path, window: &mut Window, cx: &mut App) {
 pub fn open_packages(paths: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
     let page = cx.default_global::<Page>();
     for path in paths {
-        if !page.waiting.contains(&path) {
+        if page.asking.as_ref() != Some(&path) && !page.waiting.contains(&path) {
             page.waiting.push_back(path);
         }
     }
@@ -86,11 +86,11 @@ fn read_next(cx: &mut App) {
     cx.refresh_windows();
     let Some(root) = super::user_root() else { return };
     let page = cx.default_global::<Page>();
-    if page.checking || page.candidate.is_some() {
+    if page.asking.is_some() {
         return;
     }
     let Some(path) = page.waiting.pop_front() else { return };
-    page.checking = true;
+    page.asking = Some(path.clone());
     let name = crate::files::drop::file_name(&path);
     let natives = super::native_ids();
     cx.spawn(async move |cx| {
@@ -103,10 +103,10 @@ fn read_next(cx: &mut App) {
             .await;
         cx.update(|cx| {
             let page = cx.default_global::<Page>();
-            page.checking = false;
             match read {
                 Ok(c) => page.candidate = Some(c),
                 Err(e) => {
+                    page.asking = None;
                     let detail = format!("{name}: {e}");
                     overlay::toast(cx, Toast::error(tr!("plugins.toast.readFailed", detail = detail)));
                 }
@@ -128,8 +128,16 @@ fn choose_file(window: &mut Window, cx: &mut App) {
         .detach();
 }
 
+/// The package asked about, which makes room for the next.
+fn answered(cx: &mut App) -> Option<Candidate> {
+    let page = cx.default_global::<Page>();
+    let candidate = page.candidate.take()?;
+    page.asking = None;
+    Some(candidate)
+}
+
 fn accept(cx: &mut App) {
-    let Some(c) = cx.default_global::<Page>().candidate.take() else { return };
+    let Some(c) = answered(cx) else { return };
     let name = display_name(&c.manifest);
     match package::install(&c) {
         Ok(_) => {
@@ -144,7 +152,7 @@ fn accept(cx: &mut App) {
 }
 
 fn cancel(cx: &mut App) {
-    if let Some(c) = cx.default_global::<Page>().candidate.take() {
+    if let Some(c) = answered(cx) {
         package::discard(&c);
     }
     read_next(cx);
@@ -407,7 +415,7 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
 
 pub fn pending(cx: &mut App) -> bool {
     let page = cx.default_global::<Page>();
-    page.candidate.is_some() || page.checking
+    page.asking.is_some()
 }
 
 /// The installed plugins, core first, or the line saying there are none.
@@ -433,7 +441,7 @@ pub fn add(t_: &Theme, cx: &mut App) -> AnyElement {
         .variant(Variant::Secondary)
         .on_click(|_, w, cx| choose_file(w, cx));
     let page = cx.default_global::<Page>();
-    let checking = page.checking;
+    let checking = page.asking.is_some() && page.candidate.is_none();
     let waiting: Vec<PathBuf> = page.waiting.iter().cloned().collect();
     let more =
         (!waiting.is_empty()).then(|| tr!("plugins.candidate.more", names = crate::files::drop::names(&waiting)));

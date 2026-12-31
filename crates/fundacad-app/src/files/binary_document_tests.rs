@@ -170,3 +170,28 @@ fn widen_again(files: &gpui::Entity<Files>, cx: &mut VisualTestContext) {
     cx.run_until_parked();
     assert!(cx.update(|_, cx| files.read(cx).dirty()));
 }
+
+#[gpui::test]
+fn an_edit_made_while_a_save_writes_stays_unsaved_and_another_file_waits(app: &mut TestAppContext) {
+    let dir = scratch("meanwhile");
+    let path = from_the_future(&dir, "part.fundab");
+    let other = dir.join("other.funda");
+    super::write(&other, &super::new_document(), None).unwrap();
+    let Some((files, _, cx)) = open(app, Some(path.clone())) else { return };
+    widen(&files, cx);
+    let started = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(path.clone(), cx)));
+    let (write, ends) = started.unwrap();
+    widen_again(&files, cx);
+    cx.update(|window, cx| super::open_recent_path(other, window, cx));
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| overlay::asking(cx).is_none() && files.read(cx).is_at(&path)), "it waits for the save");
+
+    let wrote = write.run();
+    assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.end_write(write, wrote, window, cx))));
+    assert!(cx.update(|_, cx| files.read(cx).dirty()));
+    assert_eq!(whole(&path, &dir.join("again")).0["parameters"], json!({"width": 40.0}));
+    drop(ends);
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| overlay::asking(cx)).is_some(), "the edit after the save is asked about");
+    let _ = std::fs::remove_dir_all(&dir);
+}

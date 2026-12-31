@@ -178,32 +178,33 @@ fn sorted_params(mut ts: Vec<f64>) -> Vec<f64> {
     ts
 }
 
+/// Where a closed curve cut at the angles `angs` starts and how far it still runs once the span holding `tc` is gone.
+pub fn keep_round(mut angs: Vec<f64>, tc: f64) -> Option<(f64, f64)> {
+    angs.sort_by(f64::total_cmp);
+    angs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    if angs.len() < 2 {
+        return None;
+    }
+    let n = angs.len();
+    let (lo, hi) = (0..n)
+        .map(|k| (angs[k], angs[(k + 1) % n]))
+        .find(|(a, b)| ccw_delta(*a, tc) <= ccw_delta(*a, *b))
+        .unwrap_or((angs[n - 1], angs[0]));
+    let keep = ccw_delta(hi, lo);
+    (keep >= 1e-3).then_some((hi, keep))
+}
+
 /// The pieces left once the clicked span up to its nearest crossings is gone: a line or arc keeps its outer pieces, a
-/// circle becomes the complementary arc, a curve with no crossing or a rigid shape goes whole (an empty list).
+/// circle or ellipse becomes what is left of it, a curve with no crossing or a rigid shape goes whole (an empty list).
 pub fn trim(e: &Entity, cut: &[Cutter], click: DVec2) -> Vec<Value> {
     match e {
         Entity::Circle { x, y, radius, .. } => {
             let (c, r) = (d2(*x, *y), *radius);
-            let norm = |a: f64| a.rem_euclid(TAU);
-            let mut angs: Vec<f64> =
-                cut.iter().flat_map(|k| circle_hits(k, c, r)).map(|h| norm((h.y - c.y).atan2(h.x - c.x))).collect();
-            angs.sort_by(f64::total_cmp);
-            angs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-            if angs.len() < 2 {
-                return Vec::new();
-            }
-            let tc = norm((click.y - c.y).atan2(click.x - c.x));
-            let n = angs.len();
-            let (lo, hi) = (0..n)
-                .map(|k| (angs[k], angs[(k + 1) % n]))
-                .find(|(a, b)| ccw_delta(*a, tc) <= ccw_delta(*a, *b))
-                .unwrap_or((angs[n - 1], angs[0]));
-            let keep = ccw_delta(hi, lo);
-            if keep < 1e-3 {
-                return Vec::new();
-            }
-            vec![arc_json(c, r, hi, keep)]
+            let turn = |p: DVec2| (p - c).to_angle().rem_euclid(TAU);
+            let angs = cut.iter().flat_map(|k| circle_hits(k, c, r)).map(turn).collect();
+            keep_round(angs, turn(click)).map(|(from, sweep)| arc_json(c, r, from, sweep)).into_iter().collect()
         }
+        Entity::Ellipse { .. } => super::oval::Oval::of(e).map_or_else(Vec::new, |o| o.trim(cut, click)),
         Entity::Arc { x1, y1, x2, y2, mx, my, .. } => {
             let Some(g) = arc_geom(d2(*x1, *y1), d2(*x2, *y2), d2(*mx, *my)) else { return Vec::new() };
             let ts = cut
@@ -340,7 +341,8 @@ pub fn chamfer(a: (DVec2, DVec2), b: (DVec2, DVec2), d: f64) -> Option<((DVec2, 
     Some((cut(a_start, af, t1), cut(b_start, bf, t2), line_json(t1, t2)))
 }
 
-/// The line or arc split in two at the click, a circle opened there into one near full arc, FundaCAD 1's breakAt.
+/// The line or arc split in two at the click, a circle or ellipse opened there into one near full curve, FundaCAD 1's
+/// breakAt.
 pub fn break_at(e: &Entity, click: DVec2) -> Vec<Value> {
     match e {
         Entity::Line { x1, y1, x2, y2, .. } => {
@@ -353,6 +355,7 @@ pub fn break_at(e: &Entity, click: DVec2) -> Vec<Value> {
             let gap = 1e-3;
             vec![arc_json(c, *radius, (click.y - c.y).atan2(click.x - c.x) + gap, TAU - 2.0 * gap)]
         }
+        Entity::Ellipse { .. } => super::oval::Oval::of(e).map(|o| o.break_at(click)).into_iter().collect(),
         Entity::Arc { x1, y1, x2, y2, mx, my, .. } => {
             let Some(g) = arc_geom(d2(*x1, *y1), d2(*x2, *y2), d2(*mx, *my)) else { return Vec::new() };
             let s = ccw_delta(g.start, (click.y - g.c.y).atan2(click.x - g.c.x));
@@ -382,6 +385,11 @@ fn pts(e: &Value, k: &str) -> Vec<DVec2> {
 
 fn ty(e: &Value) -> &str {
     e.get("type").and_then(Value::as_str).unwrap_or_default()
+}
+
+fn oval(e: &Value) -> super::oval::Oval {
+    let u = DVec2::from_angle(num(e, "angle").to_radians());
+    super::oval::Oval { c: pt(e, "x", "y"), u, rx: num(e, "rx"), ry: num(e, "ry") }
 }
 
 fn polygon_corners(e: &Value) -> Vec<DVec2> {
@@ -414,6 +422,7 @@ pub fn signed_offset_at(e: &Value, p: DVec2) -> Option<f64> {
             let g = arc_geom(pt(e, "x1", "y1"), pt(e, "x2", "y2"), pt(e, "mx", "my"))?;
             g.c.distance(p) - g.r
         }
+        "ellipse" => oval(e).signed_gap(p),
         "rectangle" => {
             let dx = (p.x - num(e, "x")).abs() - num(e, "width") / 2.0;
             let dy = (p.y - num(e, "y")).abs() - num(e, "height") / 2.0;
@@ -456,6 +465,7 @@ pub fn offset(e: &Value, dist: f64) -> Option<(Value, bool)> {
             let r = num(e, "radius") + dist;
             (r > 1e-3).then(|| (json!({"type": "circle", "x": num(e, "x"), "y": num(e, "y"), "radius": r}), true))
         }
+        "ellipse" => oval(e).offset(dist).map(|c| (c, false)),
         "line" => {
             let (a, b) = (pt(e, "x1", "y1"), pt(e, "x2", "y2"));
             let d = (b - a).normalize_or_zero();
@@ -505,7 +515,7 @@ fn shift_spline(mut points: Vec<DVec2>, dist: f64) -> Option<Vec<DVec2>> {
     )
 }
 
-fn spline_json(points: &[DVec2]) -> Value {
+pub(super) fn spline_json(points: &[DVec2]) -> Value {
     let points: Vec<Value> = points.iter().map(|p| json!({"x":p.x,"y":p.y})).collect();
     json!({"type":"spline","points":points})
 }

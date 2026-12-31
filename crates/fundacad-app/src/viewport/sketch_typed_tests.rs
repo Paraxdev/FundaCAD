@@ -4,6 +4,7 @@ use super::polish_tests::{click_on, corner, editor, features, keys, read, run, s
 use crate::i18n;
 use crate::shell::test_app::open;
 use crate::sketch::Tool;
+use crate::viewport::OverlayKind;
 
 #[gpui::test]
 fn a_chamfer_typed_in_inches_is_set_in_inches(app: &mut TestAppContext) {
@@ -297,6 +298,22 @@ fn a_press_on_the_open_fields_own_label_keeps_the_dimension_and_its_number_one_s
         assert_eq!(values(&v, cx).last(), Some(&Some(45.0)));
         keys(cx, "ctrl-z");
         assert_eq!(features(&v, cx), drawn, "{before:?} {after:?}");
+    }
+}
+
+#[gpui::test]
+fn the_overlay_switch_takes_the_dimensions_off_the_sketch(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    keys(cx, "escape d");
+    click_on(&v, cx, -14.0, -1.5);
+    keys(cx, "4 5 enter");
+    let shown = read(&v, cx, |v| v.placed_dims().len());
+    assert!(shown > 0);
+    for (on, want) in [(false, 0), (true, shown)] {
+        cx.update(|_, cx| v.update(cx, |v, _| v.win.display.overlays.set(OverlayKind::SketchLabels, on)));
+        assert_eq!(read(&v, cx, |v| v.placed_dims().len()), want);
     }
 }
 

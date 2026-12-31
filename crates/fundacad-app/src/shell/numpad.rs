@@ -11,6 +11,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::InputState;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 
 #[cfg(test)]
 #[path = "numpad_tests.rs"]
@@ -115,6 +116,8 @@ struct Target {
 }
 thread_local! {
  static TARGET: RefCell<Option<Target>> = const { RefCell::new(None) };
+ /// Every number field drawn so far.
+ static BOUND: RefCell<HashMap<EntityId, WeakEntity<InputState>>> = RefCell::default();
  static PAGE: Cell<usize> = const { Cell::new(0) };
  static PART: Cell<Fraction> = const { Cell::new(Fraction {whole: None, numerator: 1, mixed: false}) };
  static REPLACING: Cell<bool> = const { Cell::new(false) };
@@ -201,9 +204,30 @@ pub(super) fn keyboard(key: &Keystroke, window: &mut Window, cx: &mut App) -> bo
     true
 }
 
+/// A Tab that moves on into a number field selects what is in it, so typing replaces it.
+pub(crate) fn select_on_tab(cx: &mut App) {
+    cx.intercept_keystrokes(|e, window, cx| {
+        let m = e.keystroke.modifiers;
+        if e.keystroke.key != "tab" || m.control || m.alt || m.platform {
+            return;
+        }
+        let from = window.focused(cx);
+        window.defer(cx, move |window, cx| {
+            let now = window.focused(cx).filter(|now| from.as_ref() != Some(now));
+            BOUND.with_borrow_mut(|b| b.retain(|_, i| i.upgrade().is_some()));
+            let inputs: Vec<_> = BOUND.with_borrow(|b| b.values().filter_map(|i| i.upgrade()).collect());
+            if let Some(input) = inputs.into_iter().find(|i| now.as_ref() == Some(&i.focus_handle(cx))) {
+                input.update(cx, |i, cx| i.select_all(window, cx));
+            }
+        });
+    })
+    .detach();
+}
+
 /// Wrap only numeric inputs. Search, names and other free text still get the system keyboard.
 pub(crate) fn bind<E: InteractiveElement>(el: E, input: &Entity<InputState>, kind: Kind) -> E {
     let input = input.downgrade();
+    BOUND.with_borrow_mut(|b| b.insert(input.entity_id(), input.clone()));
     el.capture_any_mouse_down(move |ev, window, _| {
         if ev.button != MouseButton::Left || !wanted(mode(), last_pointer()) {
             close();

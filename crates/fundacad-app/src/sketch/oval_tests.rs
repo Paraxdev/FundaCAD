@@ -170,19 +170,116 @@ fn a_line_trims_exactly_at_the_ellipse() {
     assert!((l["x2"].as_f64().unwrap() - 10.0).abs() < 1e-6, "{l}");
 }
 
+/// The curve the app draws for the only spline of `e`.
+fn drawn(e: &Editor) -> Vec<DVec2> {
+    let mut of = e.solved.entities.iter().filter(|x| matches!(x, fundacad_sketch::Entity::Spline { .. }));
+    let path = crate::sketch::curves::pick_path(of.next().expect("a spline"));
+    assert!(of.next().is_none());
+    path.unwrap()
+}
+
 #[test]
-fn trim_and_offset_say_why_an_ellipse_stays_whole() {
+fn trimming_an_ellipse_keeps_the_other_side_of_the_cut() {
+    let mut e = editor(json!([
+        {"type": "ellipse", "id": "e", "x": 5, "y": 2, "rx": 10, "ry": 4, "angle": 30},
+        {"type": "line", "id": "l", "x1": -30, "y1": 3, "x2": 30, "y2": 3}
+    ]));
+    let was = Oval::of(&e.solved.entities[0]).unwrap();
+    let below = was.outline().into_iter().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    e.set_tool(Tool::Trim);
+    assert!(e.click(below, PPM).is_some());
+    assert!(e.entities.iter().all(|x| x["type"] != "ellipse"));
+    let left = drawn(&e);
+    assert!(left.iter().all(|q| q.y >= 3.0 - 1e-3 && was.gap(*q) < 1e-3), "{left:?}");
+    for end in [left[0], left[left.len() - 1]] {
+        assert!((end.y - 3.0).abs() < 1e-9 && was.gap(end) < 1e-9, "{end}");
+    }
+}
+
+#[test]
+fn an_ellipse_is_trimmed_where_another_one_crosses_it() {
+    let mut e = editor(json!([
+        {"type": "ellipse", "id": "a", "x": 3, "y": -2, "rx": 12, "ry": 5},
+        {"type": "ellipse", "id": "b", "x": 3, "y": -2, "rx": 5, "ry": 12}
+    ]));
+    let [a, b] = [0, 1].map(|i| Oval::of(&e.solved.entities[i]).unwrap());
+    e.set_tool(Tool::Trim);
+    assert!(e.click(p(15.0, -2.0), PPM).is_some());
+    let left = drawn(&e);
+    for end in [left[0], left[left.len() - 1]] {
+        assert!(a.gap(end) < 1e-9 && b.gap(end) < 1e-9 && end.x > 3.0, "{end}");
+    }
+    assert!(left.iter().any(|q| q.x < -8.9), "the far side stays");
+}
+
+#[test]
+fn an_ellipse_nothing_crosses_twice_goes_whole() {
     let mut e = editor(json!([
         {"type": "ellipse", "id": "e", "x": 0, "y": 0, "rx": 10, "ry": 4},
-        {"type": "line", "id": "l", "x1": -30, "y1": 1, "x2": 30, "y2": 1}
+        {"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 30, "y2": 0}
     ]));
-    let before = e.entities.clone();
-    for (tool, key) in [(Tool::Trim, "sketch.trim.noEllipse"), (Tool::Offset, "sketch.offset.noEllipse")] {
-        e.set_tool(tool);
-        assert_eq!(e.click(p(0.0, -4.0), PPM), None);
-        assert_eq!(e.notice.take(), Some(crate::i18n::t(key)));
-        assert_eq!(e.entities, before);
+    e.set_tool(Tool::Trim);
+    assert!(e.click(p(0.0, -4.0), PPM).is_some());
+    assert_eq!(e.entities.len(), 1);
+}
+
+#[test]
+fn an_ellipse_lying_on_its_copy_goes_whole() {
+    for angle in [0, 17, 30, 45, 123] {
+        let mut e = editor(json!([
+            {"type": "ellipse", "id": "e", "x": 5.3, "y": 2.7, "rx": 10.1, "ry": 4.3, "angle": angle},
+            {"type": "ellipse", "id": "copy", "x": 5.3, "y": 2.7, "rx": 4.3, "ry": 10.1, "angle": angle + 90}
+        ]));
+        let ovals: Vec<Oval> = e.solved.entities.iter().filter_map(Oval::of).collect();
+        assert_eq!(ovals[0].hits(&Cutter::Ellipse(ovals[1])), Vec::<DVec2>::new(), "at {angle}");
+        let on = ovals[0].at(1.0);
+        e.set_tool(Tool::Trim);
+        e.click(on, PPM);
+        assert_eq!(e.entities.len(), 1);
+        assert_eq!(e.entities[0]["type"], "ellipse");
     }
+}
+
+#[test]
+fn breaking_an_ellipse_opens_it_at_the_click() {
+    let mut e = editor(tilted());
+    let was = Oval::of(&e.solved.entities[0]).unwrap();
+    let at = was.at(2.0);
+    e.set_tool(Tool::Break);
+    assert!(e.click(at, PPM).is_some());
+    let open = drawn(&e);
+    assert!(open.iter().all(|q| was.gap(*q) < 1e-3));
+    let ends = [open[0], open[open.len() - 1]];
+    assert!(ends.iter().all(|q| q.distance(at) < 0.02) && ends[0].distance(ends[1]) > 1e-3, "{ends:?}");
+}
+
+fn entered(e: &mut Editor, typed: &str) -> Option<String> {
+    for c in typed.chars().map(String::from) {
+        e.entry_key(&c, Some(&c));
+    }
+    e.entry_key("enter", None)
+}
+
+#[test]
+fn an_ellipse_offsets_evenly_either_way_and_not_past_its_sharpest_bend() {
+    let was = Oval::of(&editor(tilted()).solved.entities[0]).unwrap();
+    for (typed, dist) in [("3", 3.0), ("-1.2", -1.2)] {
+        let mut e = editor(tilted());
+        e.set_tool(Tool::Offset);
+        e.click(was.at(1.0), PPM);
+        assert!(entered(&mut e, typed).is_some(), "{typed}");
+        let copy = drawn(&e);
+        let off = copy.iter().map(|q| (was.signed_gap(*q) - dist).abs()).fold(0.0, f64::max);
+        assert!(off < 2e-3, "{typed} is off by {off}");
+        assert_eq!(copy.first(), copy.last());
+        assert_eq!(e.regions().len(), 2, "the ellipse and the ring beside it");
+        assert_eq!(e.notice.take(), Some(crate::i18n::t("sketch.offset.unlinked")));
+    }
+    let mut e = editor(tilted());
+    e.set_tool(Tool::Offset);
+    e.click(was.at(1.0), PPM);
+    assert!(entered(&mut e, "-2").is_none());
+    assert_eq!((e.entities.len(), e.notice.take()), (1, Some(crate::i18n::t("sketch.offset.collapse"))));
 }
 
 #[test]

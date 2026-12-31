@@ -889,6 +889,7 @@ impl Shell {
                 .child(glyph("undo", t.text_dim, can_undo))
                 .child(glyph("redo", t.text_dim, can_redo))
                 .child(name.mx(px(S_2)))
+                .children(crate::files::open_notice::chip(cx).map(|c| c.mr(px(S_1))))
                 .children(segments.map(|s| s.flex_none().mr(px(S_1))))
                 .children(switches),
         )

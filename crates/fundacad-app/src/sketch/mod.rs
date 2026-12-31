@@ -1422,7 +1422,12 @@ impl Editor {
     /// Sets the number at `key` (a `Dim::key`) and solves with drawn axes held. Refused when the sketch cannot take it.
     pub fn set_dim(&mut self, key: &str, value: f64) -> Result<String, String> {
         let turns = key.starts_with("entities.") && key.ends_with(".angle");
-        if !value.is_finite() || (value <= 0.0 && !turns) {
+        let id = key.strip_prefix("constraints.").and_then(|k| k.strip_suffix(".value"));
+        // These two run from the first point to the second, below zero is the other way.
+        let signed = id.is_some_and(|id| {
+            self.constraints.iter().any(|c| c["id"] == id && (c["type"] == "hDistance" || c["type"] == "vDistance"))
+        });
+        if !value.is_finite() || (value <= 0.0 && !turns && !signed) {
             return Err(tr!("sketch.problem.notSize", value = value));
         }
         let mut parts = key.splitn(3, '.');

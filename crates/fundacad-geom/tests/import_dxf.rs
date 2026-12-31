@@ -83,7 +83,12 @@ fn a_dxf_becomes_one_sketch_per_layer() {
     for kind in ["1 TEXT", "1 DIMENSION", "1 HATCH"] {
         assert!(skipped.contains(kind), "{skipped}");
     }
-    assert!(n.iter().any(|n| n == "2 ellipses became B-splines"), "{n:?}");
+    assert!(n.iter().any(|n| n == "1 elliptical arc became fit splines"), "{n:?}");
+    let oval = &sketch(&r, "Curves")["entities"][0];
+    assert_eq!(oval["type"], "ellipse");
+    for (k, want) in [("x", 150.0), ("y", 30.0), ("rx", 20.0), ("ry", 10.0), ("angle", 30.0)] {
+        near(oval[k].as_f64().unwrap(), want, 1e-9, k);
+    }
     assert!(!n.iter().any(|n| n.contains("open end")), "{n:?}");
     let plate = sketch(&r, "Plate")["entities"].as_array().unwrap();
     assert_eq!(plate.len(), 11, "8 outline segments, a circle and two block circles");

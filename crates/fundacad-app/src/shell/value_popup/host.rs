@@ -144,7 +144,7 @@ impl Shell {
             popup = popup.chip(label, on, move |_, cx| {
                 let _ = shell.update(cx, |s, cx| s.popup_chip(chip, cx));
             });
-            if let Some(tip) = spec::chip_tip(chip, ty) {
+            if let Some(tip) = spec::chip_tip(chip, &f) {
                 popup = popup.tip(tip);
             }
             if let Some(name) = spec::chip_icon(chip) {

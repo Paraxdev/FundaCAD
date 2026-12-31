@@ -71,7 +71,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
         ticks: 5,
     });
     v.ambient.computed = 4;
-    v.issues.push(FeatureIssue { feature_id: "f1".into(), message: "gone".into(), warning: false, note: false });
+    v.issue_failed("f1", "gone");
     v.lost.push(crate::viewport::repick::Lost { feature: "f1".into(), at: [7.0, -4.0, 3.0], edge: true });
     v.undo.record(sketched(), Some("k".into()), None);
     v.message = Some("old message".into());
@@ -212,6 +212,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         edge_len,
         ambient,
         issues,
+        reported,
         lost,
         undo,
         message: _,
@@ -298,6 +299,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("edge_len", edge_len.used()),
         ("ambient", ambient.computed != 0),
         ("issues", !issues.is_empty()),
+        ("reported", !reported.failed.is_empty()),
         ("lost", !lost.is_empty()),
         ("undo", undo.open_key().is_some()),
         ("said", said.is_some()),

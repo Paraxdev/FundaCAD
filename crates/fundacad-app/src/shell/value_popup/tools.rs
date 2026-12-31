@@ -301,19 +301,29 @@ fn engraved(f: &Value) -> bool {
     f.get("operation").and_then(Value::as_str) == Some("cut")
 }
 
-/// What hovering the switch says, faceOffsetTool.ts totalToggle's title for Total.
-pub fn chip_tip(chip: ChipSpec, ty: &str) -> Option<String> {
+/// What hovering the switch says, faceOffsetTool.ts totalToggle's title for Total. A switch that walks options explains
+/// the one it is at.
+pub fn chip_tip(chip: ChipSpec, f: &Value) -> Option<String> {
+    let ty = ty(f);
+    let at = |field: &str, unset: &str| {
+        let value = f.get(field).and_then(Value::as_str).unwrap_or(unset);
+        crate::inspector::tips::option(ty, field, value).map(i18n::t)
+    };
     match chip {
+        ChipSpec::Mode => at("mode", "auto"),
+        ChipSpec::Hand => at("hand", "right"),
+        ChipSpec::Copy => Some(i18n::t("tool.move.copyTip")),
+        ChipSpec::Symmetric if ty == "thicken" => Some(i18n::t("tool.thicken.symmetricTip")),
         ChipSpec::Total => Some(i18n::t("field.total.tip")),
         ChipSpec::Symmetric if ty == "extrude" => Some(i18n::t("tool.extrude.symmetricTip")),
         ChipSpec::Engrave if ty == "emboss" => Some(i18n::t("tool.emboss.engraveTip")),
         ChipSpec::Flip if ty == "emboss" => Some(i18n::t("tool.emboss.flipTip")),
         ChipSpec::Engrave => Some(i18n::t("tool.textOnFace.engraveTip")),
-        ChipSpec::WallSide => Some(i18n::t("field.wallSide")),
+        ChipSpec::WallSide => at("side", WALL_SIDES[0]),
         ChipSpec::Flip => Some(i18n::t("tool.rib.flipTip")),
         ChipSpec::Align => Some(i18n::t("textTool.alignment")),
         ChipSpec::Style => Some(i18n::t("textTool.style")),
-        ChipSpec::Keep => Some(i18n::t("field.keep")),
+        ChipSpec::Keep => at("keep", "both"),
         _ => None,
     }
 }

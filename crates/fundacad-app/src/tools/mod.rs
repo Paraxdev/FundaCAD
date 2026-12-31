@@ -18,6 +18,7 @@ pub mod pipe;
 pub mod rib;
 pub mod run;
 pub mod sketch_move;
+mod sketch_walls;
 mod starters;
 #[cfg(test)]
 #[path = "feature_starters_tests.rs"]
