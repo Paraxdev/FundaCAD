@@ -262,3 +262,21 @@ fn a_symmetric_pattern_builds_its_copies_on_both_sides() {
     );
     assert_close(half, (4.0 * one.0, union(&[one.1, turned(1), turned(2), turned(3)])), "half turn, ends met once");
 }
+
+#[test]
+fn a_pattern_of_too_many_copies_is_refused_before_it_is_made() {
+    for pattern in [
+        json!({"type": "patternCircular", "id": "p", "sources": ["r"], "cx": 0, "cy": -100, "count": 1_000_000,
+            "angle": 360}),
+        json!({"type": "patternRect", "id": "p", "sources": [], "countX": 1e12, "countY": 1e12, "spacingX": 1,
+            "spacingY": 1}),
+        json!({"type": "boltCircle", "id": "p", "cx": 0, "cy": 0, "bcd": 40, "count": 1e15, "diameter": 1}),
+        json!({"type": "hexHoles", "id": "p", "cx": 0, "cy": 0, "spacing": 3, "rings": 1e9, "diameter": 1}),
+    ] {
+        let doc = json!({"features": [{"id": "s", "type": "sketch", "plane": "XY", "patterns": [pattern], "entities":
+            [{"type": "rectangle", "id": "r", "x": 0, "y": 0, "width": 1, "height": 1, "angle": 0}]}]});
+        let typed: CadDocument = serde_json::from_value(doc.clone()).expect("parses");
+        let r = builder::rebuild(&typed, &doc, &NoWatch).expect("not cancelled");
+        assert!(r.errors.iter().any(|e| e.message.contains("at most 100000")), "{:?}", r.errors.len());
+    }
+}

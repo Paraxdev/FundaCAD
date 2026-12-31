@@ -231,7 +231,45 @@ fn hexagon_lines(cx: f64, cy: f64, r: f64, id: &str) -> Vec<Item> {
         .collect()
 }
 
+/// More copies than this are refused, a mistyped count would hold the build until the memory runs out.
+const MOST_COPIES: f64 = 100_000.0;
+
+fn refuse_too_many(copies: f64) -> FResult<()> {
+    if copies > MOST_COPIES {
+        return Err(Fail::msg(format!(
+            "the pattern would make {copies:.0} copies, it takes at most {MOST_COPIES:.0}: lower its count"
+        )));
+    }
+    Ok(())
+}
+
+/// The steps of a ring's copies, the other side after when `symmetric`, none on a turn already taken. The app's
+/// ring_steps matches.
+#[allow(clippy::cast_precision_loss, clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+fn ring_steps(count: i64, deg: f64, symmetric: bool) -> Vec<i64> {
+    let on = |d: i64| {
+        let d = (d as f64 * deg).rem_euclid(360.0);
+        d < 1e-6 || d > 360.0 - 1e-6
+    };
+    let turns: Vec<i64> = (1..2 * count).filter(|d| on(*d)).collect();
+    let mut kept = vec![false; 2 * count.max(0) as usize];
+    let mut steps: Vec<i64> = Vec::new();
+    for k in (1..count).chain(if symmetric { 1 - count..0 } else { 0..0 }.rev()) {
+        let taken = if turns.len() < steps.len() {
+            turns.iter().flat_map(|d| [k - d, k + d]).any(|j| j.abs() < count && kept[(j + count) as usize])
+        } else {
+            steps.iter().any(|&j| on(k - j))
+        };
+        if !on(k) && !taken {
+            kept[(k + count) as usize] = true;
+            steps.push(k);
+        }
+    }
+    steps
+}
+
 /// `_expand_pattern`: derived entities with ids `<pattern id>#<n>`.
+#[allow(clippy::cast_precision_loss)]
 fn expand_pattern(
     ctx: &Ctx,
     pat: &SketchPattern,
@@ -260,6 +298,8 @@ fn expand_pattern(
             let (co, si) = (ang.cos(), ang.sin());
             let srcs = sources(&p.sources);
             // Symmetric repeats the copies on the other side of the sources too.
+            let sides = if p.symmetric == Some(true) { 2.0 } else { 1.0 };
+            refuse_too_many(sides * cx as f64 * sides * cy as f64 * srcs.len().max(1) as f64)?;
             let back = |n: i64| if p.symmetric == Some(true) { 1 - n } else { 0 };
             for i in back(cx)..cx {
                 for j in back(cy)..cy {
@@ -286,21 +326,9 @@ fn expand_pattern(
             let step = if full { total / count as f64 } else { total / (count - 1).max(1) as f64 }.to_radians();
             let (cx, cy) = (v(&p.cx)?, v(&p.cy)?);
             let srcs = sources(&p.sources);
-            // Steps as the app's ring_steps: the other side after, none on a turn already taken.
             let symmetric = p.symmetric == Some(true) && !full;
-            let deg = step.to_degrees();
-            let mut steps: Vec<i64> = Vec::new();
-            for k in (1..count).chain(if symmetric { 1 - count..0 } else { 0..0 }.rev()) {
-                #[allow(clippy::cast_precision_loss)]
-                let on = |j: i64| {
-                    let d = ((k - j) as f64 * deg).rem_euclid(360.0);
-                    d < 1e-6 || d > 360.0 - 1e-6
-                };
-                if !on(0) && !steps.iter().any(|&j| on(j)) {
-                    steps.push(k);
-                }
-            }
-            for k in steps {
+            refuse_too_many(if symmetric { 2.0 } else { 1.0 } * count as f64 * srcs.len().max(1) as f64)?;
+            for k in ring_steps(count, step.to_degrees(), symmetric) {
                 for s in &srcs {
                     let id = did(&p.id);
                     #[allow(clippy::cast_precision_loss)]
@@ -310,6 +338,7 @@ fn expand_pattern(
         }
         SketchPattern::BoltCircle(p) => {
             let count = py_round(v(&p.count)?).max(1);
+            refuse_too_many(count as f64)?;
             let (r, rad) = (v(&p.bcd)? / 2.0, v(&p.diameter)? / 2.0);
             let (cx, cy) = (v(&p.cx)?, v(&p.cy)?);
             for k in 0..count {
@@ -325,6 +354,7 @@ fn expand_pattern(
         }
         SketchPattern::GridHoles(p) => {
             let (nx, ny) = (py_round(v(&p.count_x)?).max(1), py_round(v(&p.count_y)?).max(1));
+            refuse_too_many(nx as f64 * ny as f64)?;
             let (sx, sy, rad) = (v(&p.spacing_x)?, v(&p.spacing_y)?, v(&p.diameter)? / 2.0);
             let (cx, cy) = (v(&p.cx)?, v(&p.cy)?);
             for i in 0..nx {
@@ -340,6 +370,7 @@ fn expand_pattern(
         SketchPattern::HexHoles(p) | SketchPattern::Honeycomb(p) => {
             let honeycomb = matches!(pat, SketchPattern::Honeycomb(_));
             let rings = py_round(v(&p.rings)?).max(0);
+            refuse_too_many(3.0 * rings as f64 * (rings as f64 + 1.0) + 1.0)?;
             let (s, rad) = (v(&p.spacing)?, v(&p.diameter)? / 2.0);
             let (cx, cy) = (v(&p.cx)?, v(&p.cy)?);
             let h = s * 3f64.sqrt() / 2.0;

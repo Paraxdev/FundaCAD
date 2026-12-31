@@ -736,7 +736,7 @@ impl Editor {
             p.extend(p.first().copied());
             arrange::Group::of(&p)
         }));
-        if arrange::crossing(&groups) {
+        if !arrange::dense(&groups) && arrange::crossing(&groups) {
             let cells = arrange::trace(&arrange::planarize(&groups));
             // Fewer cells than closed outlines means the walk lost one, keep the outlines then.
             if cells.len() >= out.len() {

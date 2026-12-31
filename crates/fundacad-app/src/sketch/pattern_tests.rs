@@ -481,3 +481,50 @@ fn an_older_pattern_of_a_missing_shape_does_not_take_a_new_one() {
     assert_eq!(e.entities.len(), 1);
     assert_eq!(e.derived(), Vec::<Value>::new());
 }
+
+fn pending(pat: Value) -> Pending {
+    Pending {
+        pat,
+        centre: DVec2::ZERO,
+        original: None,
+        sweep: None,
+        typed: Vec::new(),
+        slot: None,
+        centre_drag: false,
+        grip: None,
+        keep_step: true,
+    }
+}
+
+#[test]
+fn a_count_beyond_any_sketch_stays_small_enough_to_draw() {
+    for (kind, name) in
+        [("boltCircle", "count"), ("gridHoles", "countX"), ("hexHoles", "rings"), ("honeycomb", "rings")]
+    {
+        let mut q = pending(defaults(kind, "p", DVec2::ZERO, &[]));
+        q.set(name, 1e6);
+        let n = expand(&q.pat, &[], &none()).len();
+        assert!((1..=30_000).contains(&n), "{kind} {n}");
+    }
+    let c = [json!({"type": "circle", "id": "c", "x": 10, "y": 0, "radius": 1})];
+    for (kind, name) in [("patternRect", "countX"), ("patternCircular", "count")] {
+        let mut q = pending(defaults(kind, "p", DVec2::ZERO, &["c".into()]));
+        q.set(name, 1e6);
+        let n = expand(&q.pat, &c, &none()).len();
+        assert!((1..=5_000).contains(&n), "{kind} {n}");
+    }
+}
+
+#[test]
+fn the_most_copies_a_count_makes_do_not_hold_the_sketch_up() {
+    for (kind, name) in [("boltCircle", "count"), ("honeycomb", "rings")] {
+        let mut e = editor();
+        let mut q = pending(defaults(kind, "p", DVec2::ZERO, &[]));
+        q.set(name, 1e6);
+        e.patterns = vec![q.pat];
+        e.resolve(false);
+        let started = std::time::Instant::now();
+        assert!(!crate::sketch::areas::of_outlines("s", e.plane, &e.regions()).is_empty());
+        assert!(started.elapsed().as_secs() < 30, "{kind} {:?}", started.elapsed());
+    }
+}

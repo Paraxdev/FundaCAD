@@ -81,18 +81,19 @@ fn area(o: &[DVec2]) -> f64 {
 pub fn of_outlines(sketch: &str, plane: Plane, outlines: &[Vec<DVec2>]) -> Vec<Area> {
     // From a point inside, not the vertices: cells of an arrangement share edges, whose points read either way.
     let inner: Vec<Option<DVec2>> = outlines.iter().map(|o| super::arrange::material_point(o, &[])).collect();
-    let at = |a: &[DVec2]| outlines.iter().position(|o| std::ptr::eq(o.as_slice(), a)).and_then(|i| inner[i]);
-    let within = |a: &[DVec2], b: &[DVec2]| {
-        !std::ptr::eq(a, b) && at(a).is_some_and(|p| regions::contains(b, p)) && area(a) < area(b)
-    };
-    let depth = |o: &[DVec2]| outlines.iter().filter(|b| within(o, b)).count();
+    let sizes: Vec<f64> = outlines.iter().map(|o| area(o)).collect();
+    let within =
+        |a: usize, b: usize| sizes[a] < sizes[b] && inner[a].is_some_and(|p| regions::contains(&outlines[b], p));
+    let all = 0..outlines.len();
+    let depths: Vec<usize> = all.clone().map(|a| all.clone().filter(|b| within(a, *b)).count()).collect();
     let mut out = Vec::new();
-    for o in outlines {
-        let d = depth(o);
+    for (i, o) in outlines.iter().enumerate() {
+        let d = depths[i];
         if d % 2 == 1 {
             continue;
         }
-        let holes: Vec<Vec<DVec2>> = outlines.iter().filter(|k| within(k, o) && depth(k) == d + 1).cloned().collect();
+        let holes: Vec<Vec<DVec2>> =
+            all.clone().filter(|k| depths[*k] == d + 1 && within(*k, i)).map(|k| outlines[k].clone()).collect();
         let refs: Vec<&Vec<DVec2>> = holes.iter().collect();
         let Some(inner) = regions::inside(o, &refs) else { continue };
         let w = plane.to_3d(inner);
