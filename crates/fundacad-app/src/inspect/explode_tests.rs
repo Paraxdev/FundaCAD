@@ -25,6 +25,14 @@ fn along_an_axis_the_parts_keep_their_order_in_even_steps() {
 }
 
 #[test]
+fn a_long_row_of_close_parts_spreads_along_its_axis() {
+    let row: Vec<_> = (0..3000).map(|i| cube([i as f32, 4., -7.], 0.5)).collect();
+    let out = offsets(&row, Way::Axis(0), 50.0);
+    assert_eq!((out[0], out[2999]), (Vec3::X * -50.0, Vec3::X * 50.0));
+    assert!(out.windows(2).all(|w| w[0].x <= w[1].x));
+}
+
+#[test]
 fn parts_around_one_middle_still_come_apart() {
     let nested = [cube([0.; 3], 10.), cube([0.; 3], 5.), cube([0.; 3], 2.)];
     for way in Way::ALL {

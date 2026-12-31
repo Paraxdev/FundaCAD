@@ -51,8 +51,14 @@ pub fn offsets(boxes: &[Option<(Vec3, Vec3)>], way: Way, distance: f32) -> Vec<V
     line.sort_by(|a, b| a.1.total_cmp(&b.1));
     let together = line[line.len() - 1].1 - line[0].1 <= level;
     let mut ranks = vec![0usize; line.len()];
+    // Measured from the first part of the level, a long row of close parts would else be one level.
+    let mut first = line[0].1;
     for k in 1..line.len() {
-        ranks[k] = ranks[k - 1] + usize::from(together || line[k].1 - line[k - 1].1 > level);
+        let next = together || line[k].1 - first > level;
+        if next {
+            first = line[k].1;
+        }
+        ranks[k] = ranks[k - 1] + usize::from(next);
     }
     let last = ranks[ranks.len() - 1] as f32;
     for ((i, _), rank) in line.into_iter().zip(ranks) {
