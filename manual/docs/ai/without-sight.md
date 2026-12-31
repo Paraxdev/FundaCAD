@@ -27,5 +27,3 @@ With Live document set to Share, and allow edits, it changes the document you ha
 Ask for real sizes and named parameters, for example "make a box 60 by 40 by 20 mm with 2 mm walls, and tell me its volume". Then ask it to check what you need, such as "is anything thinner than 1.2 mm" or "does it clash with the lid".
 
 FundaCAD does not speak what an assistant changed. Its reply says it, and a feature it adds shows in History.
-
-A guide from an assistant ([Let an assistant guide you](guide.md)) points at the screen with a ring. When the assistant gives a step's keys, they show in words after With keys under the caption, and a screen reader says the step and its keys when it arrives, so the step does not depend on seeing the ring. You can also ask the assistant to write each step in its reply.
