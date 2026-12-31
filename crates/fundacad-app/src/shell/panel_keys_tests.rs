@@ -287,6 +287,24 @@ fn delete_takes_the_items_rows_that_have_the_keys(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_delete_agreed_to_leaves_no_older_step_to_the_next_press(app: &mut TestAppContext) {
+    let mut all = features();
+    let plane = json!({"id": "p1", "type": "datumPlane", "plane": "XY", "offset": 17.0});
+    let on = json!({"id": "s1", "type": "sketch", "plane": "XY", "planeId": "p1", "entities": []});
+    all.as_array_mut().unwrap().extend([plane, on]);
+    let Some(mut r) = rig(app, all) else { return };
+    r.wait_built();
+    r.click("step-f2");
+    r.click("row-p:p1");
+    assert_eq!((r.rows(), r.items()), (vec!["f2".to_string()], vec!["p:p1".to_string()]));
+    r.keys("delete");
+    r.click("confirm-choice-0");
+    assert_eq!(r.steps(), ["f1", "f2", "f3", "f4", "s1"]);
+    r.keys("delete");
+    assert_eq!(r.steps(), ["f1", "f2", "f3", "f4", "s1"], "the step picked before stays");
+}
+
+#[gpui::test]
 fn delete_takes_the_light_picked_last_then_the_step(app: &mut TestAppContext) {
     let Some(mut r) = built(app) else { return };
     r.click("step-f4");

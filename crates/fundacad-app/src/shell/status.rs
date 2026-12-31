@@ -10,8 +10,10 @@ use gpui::*;
 
 use super::params::place::{LEFT_CLEAR, RIGHT_CLEAR};
 use super::value_popup::room;
-use crate::theme::{line_normal, Theme, FLOAT_GAP, MONO_FONT, R_PILL, S_0, S_2, S_3, S_4, S_5};
-use crate::ui::{chip, frost, text};
+use crate::motion::{hover_wash, layer, Wash};
+use crate::overlay::{toast, Toast};
+use crate::theme::{line_normal, Theme, FLOAT_GAP, MONO_FONT, R_PILL, S_0, S_1, S_2, S_3, S_4, S_5};
+use crate::ui::{chip, frost, icon, text};
 
 const MAX_W: f32 = 560.;
 const READOUT_FS: f32 = 11.;
@@ -64,6 +66,8 @@ pub struct Readouts {
     pub render_info: SharedString,
     pub rebuild: SharedString,
     pub selection: Option<String>,
+    /// What the selection measures, its name and its value.
+    pub measured: Option<(String, String)>,
     pub prompt: Option<String>,
 }
 
@@ -74,6 +78,38 @@ fn pill(t: &Theme, ink: Hsla, line: impl Into<SharedString>) -> Div {
         .child(text(t, READOUT_FS).font_family(MONO_FONT).whitespace_nowrap().text_color(ink).child(line.into()))
 }
 
+/// A click copies the value.
+fn measured(t: &Theme, (name, value): (String, String)) -> impl IntoElement {
+    let ink =
+        |c: Hsla, s: String| text(t, READOUT_FS).font_family(MONO_FONT).whitespace_nowrap().text_color(c).child(s);
+    let tip = crate::i18n::tr!("field.copyValue", value = value.clone());
+    let pill = chip(t)
+        .id("quick-measure")
+        .debug_selector(|| "quick-measure".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S_1))
+        .px(px(S_3))
+        .py(px(S_0))
+        .cursor_pointer()
+        .children((!name.is_empty()).then(|| ink(t.text_dim.into(), name)))
+        .child(ink(t.text.into(), value.clone()))
+        .child(icon("copy", READOUT_FS, t.text_dim))
+        .tooltip(crate::ui::tooltip::text(tip))
+        .on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+            toast(cx, Toast::info(crate::i18n::t("console.copied")));
+        });
+    hover_wash("quick-measure-wash", pill, Wash::bg(layer(t.hover_wash, t.float_chip_bg)))
+}
+
+/// The selection and what it measures.
+fn selection_row(t: &Theme, count: Option<Div>, size: Option<(String, String)>) -> Option<Div> {
+    (count.is_some() || size.is_some())
+        .then(|| div().flex().items_center().gap(px(S_1)).children(count).children(size.map(|s| measured(t, s))))
+}
+
 pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
     let width = super::stage_w(window);
     let (left, right) = span(width);
@@ -81,7 +117,7 @@ pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
     if r.prompt.is_none() {
         room::set_box("prompt", room::Side::Middle, None);
     }
-    SELECTED.set(r.selection.is_some());
+    SELECTED.set(r.selection.is_some() || r.measured.is_some());
     if crate::ui::compact::on() {
         return compact_readouts(t, r, left, right);
     }
@@ -94,8 +130,8 @@ pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
         .inset_0()
         .child(div().absolute().left(px(left)).right(px(right)).bottom(px(S_4)).flex().justify_center().child(render))
         .child(div().absolute().right(px(S_4)).bottom(px(S_4 + REBUILD_LIFT)).child(pill(t, dim, r.rebuild)))
-        .when_some(r.selection, |d, s| {
-            d.child(div().absolute().left(px(middle + SEL_OFFSET)).bottom(px(S_4)).child(pill(t, t.text.into(), s)))
+        .when_some(selection_row(t, r.selection.map(|s| pill(t, t.text.into(), s)), r.measured), |d, row| {
+            d.child(row.absolute().left(px(middle + SEL_OFFSET)).bottom(px(S_4)))
         })
         .when_some(r.prompt, |d, p| {
             d.child(
@@ -117,12 +153,15 @@ fn compact_readouts(t: &Theme, r: Readouts, left: f32, right: f32) -> Div {
         div().absolute().left(px(left)).right(px(right)).bottom(bottom).flex().justify_center().child(child)
     };
     let tight = crate::ui::compact::now().tight;
+    let floor = px(super::sheets::floor());
+    // With the count, or a name its unit already tells, the size would run under the rail's labels.
+    let size = r.measured.map(|(name, value)| (if value.contains(['×', '²']) { String::new() } else { name }, value));
+    let count = r.selection.filter(|_| !tight && size.is_none());
     div()
         .absolute()
         .inset_0()
-        .when_some(r.selection.filter(|_| !tight), |d, s| {
-            d.child(row(px(super::sheets::floor()), pill(t, t.text.into(), s).min_w_0().overflow_hidden()))
-        })
+        .when_some(count, |d, s| d.child(row(floor, pill(t, t.text.into(), s).min_w_0().overflow_hidden())))
+        .when_some(size, |d, s| d.child(row(floor, div().child(measured(t, s))).justify_end()))
         .when_some(r.prompt.filter(|_| !tight), |d, p| d.child(row(reach(), prompt(t, p))))
 }
 
@@ -177,6 +216,10 @@ fn prompt(t: &Theme, line: String) -> Div {
         .child(div().flex_none().size(px(6.)).rounded_full().bg(t.accent))
         .child(text(t, PROMPT_FS).min_w_0().text_color(t.text).child(line))
 }
+
+#[cfg(test)]
+#[path = "status_measure_tests.rs"]
+mod measure_tests;
 
 #[cfg(test)]
 mod tests {

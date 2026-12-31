@@ -943,6 +943,32 @@ fn inspect_of_a_body_that_does_not_exist_names_the_ones_that_do() {
 }
 
 #[test]
+fn removing_a_step_names_the_later_steps_that_needed_it() {
+    let sketch = json!({"id": "base", "type": "sketch", "plane": "XY", "entities": [
+        {"id": "c1", "type": "circle", "x": 7.0, "y": -3.0, "radius": 4.0}]});
+    let rs = drive(&[
+        ("feature_add", json!({"feature": sketch})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "pin", "type": "extrude", "sketch": "base", "distance": 6, "operation": "new"}}),
+        ),
+        (
+            "feature_add",
+            json!({"feature": {"id": "row", "type": "patternCircular", "features": ["pin"], "axis": "Z", "count": 5, "angle": 360}}),
+        ),
+        (
+            "feature_add",
+            json!({"feature": {"id": "lone", "type": "box", "length": 5, "width": 5, "height": 5, "operation": "new"}}),
+        ),
+        ("feature_remove", json!({"id": "lone"})),
+        ("feature_remove", json!({"id": "base"})),
+    ]);
+    assert!(rs.iter().all(|r| !r.is_error), "{:?}", rs.iter().map(|r| &r.text).collect::<Vec<_>>());
+    assert!(rs[4].text.contains("Removed lone") && !rs[4].text.contains("Later steps"), "{}", rs[4].text);
+    assert!(rs[5].text.contains("can now fail: pin, row."), "{}", rs[5].text);
+}
+
+#[test]
 fn a_missing_argument_is_named_in_plain_words() {
     let r = one("feature_remove", json!({}));
     assert!(r.is_error, "{}", r.text);

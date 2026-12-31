@@ -49,7 +49,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
             let _ = shell.update(cx, |s, cx| s.drop_history_picks(cx));
             return;
         }
-        let _ = shell.update(cx, |s, cx| s.delete_faces_picked(cx) || s.delete_history_picked(cx));
+        let _ = shell.update(cx, |s, cx| s.delete_faces_picked(cx) || s.delete_history_picked(window, cx));
     });
 }
 
@@ -65,6 +65,12 @@ impl Shell {
         cx.notify();
     }
 
+    fn drop_history_after_items(&mut self, cx: &mut Context<Self>) {
+        if self.items.selection.keys.is_empty() {
+            self.drop_history_picks(cx);
+        }
+    }
+
     /// True when the Items tree has the keys and a picked row, whether or not that row can be deleted.
     fn delete_items_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let keys = self.items.selection.keys.clone();
@@ -77,11 +83,13 @@ impl Shell {
             if !lights.is_empty() {
                 self.act(items::Act::DeleteLights(None), window, cx);
             }
+            self.drop_history_after_items(cx);
         } else {
-            self.delete_rows_of_items(keys, lights, cx);
-        }
-        if self.items.selection.keys.is_empty() {
-            self.drop_history_picks(cx);
+            let delete = move |s: &mut Self, cx: &mut Context<Self>| {
+                s.delete_rows_of_items(keys, lights, cx);
+                s.drop_history_after_items(cx);
+            };
+            self.ask_delete(&steps, delete, window, cx);
         }
         cx.notify();
         true
@@ -105,12 +113,12 @@ impl Shell {
         true
     }
 
-    fn delete_history_picked(&mut self, cx: &mut Context<Self>) -> bool {
+    fn delete_history_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let picked = self.picked_steps(cx);
         if picked.is_empty() || !self.view_ctl.history_shown() || self.source.is_none() || self.delete_waits(cx) {
             return false;
         }
-        self.delete_rows(picked, cx);
+        self.ask_delete_rows(picked, window, cx);
         cx.notify();
         true
     }

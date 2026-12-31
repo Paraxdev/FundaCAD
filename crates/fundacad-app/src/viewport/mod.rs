@@ -58,6 +58,7 @@ mod environment;
 mod face_follow;
 mod face_runs;
 mod face_sets;
+mod face_walk;
 #[cfg(test)]
 #[path = "floor_clip_tests.rs"]
 mod floor_clip_tests;
@@ -164,6 +165,7 @@ pub mod power;
 mod profile_walk;
 mod profiles;
 mod push_faces;
+mod quick_measure;
 mod radial_drag;
 mod reach;
 pub mod refimages;
@@ -197,6 +199,7 @@ mod scene_set_tests;
 mod screw;
 pub mod section_tool;
 mod select;
+mod select_other;
 mod session;
 pub mod shader_clip;
 pub mod shader_curve;
@@ -273,7 +276,7 @@ pub use camera::fov_y;
 pub use camera::{apply_stored_fov, store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
 pub use canvas_open::CanvasOpen;
 pub use carry_on::CarryOn;
-pub use choice::EdgeChoice;
+pub use choice::PickChoice;
 pub use combs::COMB_COLOR;
 pub use context::{CanvasClick, CanvasTarget, SketchMenu};
 pub use display::{Display, Matcap, OverlayKind, Projection, StripeDirection, Stripes, ViewMode};
@@ -559,6 +562,7 @@ pub struct Viewport {
     tool: Option<ToolRun>,
     gizmo: gizmo::Gizmo,
     inspect: inspecting::Inspecting,
+    quick: quick_measure::Quick,
     blend: Option<blend::Blend>,
     /// The cursor is over the edge drag's handle, which lights it.
     blend_hot: bool,
@@ -687,6 +691,7 @@ impl Viewport {
             tool: None,
             gizmo: Default::default(),
             inspect: Default::default(),
+            quick: Default::default(),
             blend: None,
             blend_hot: false,
             blend_ask: None,
@@ -2179,6 +2184,7 @@ impl Render for Viewport {
         self.win.pace.began = Some(std::time::Instant::now());
         self.sync_sketch_chrome(cx);
         self.settle_lit();
+        self.quick_watch(cx);
         self.sync_touch_keyboard(window);
         if self.section_watch() {
             let id = cx.entity_id();

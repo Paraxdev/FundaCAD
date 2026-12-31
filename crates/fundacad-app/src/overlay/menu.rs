@@ -152,6 +152,7 @@ pub struct OpenMenu {
     /// outside that.
     sub_at: Rc<Cell<Option<Bounds<Pixels>>>>,
     sub_scroll: ScrollHandle,
+    scroll: ScrollHandle,
     /// The rows a submenu took the place of, the compact shell has no room for one beside its menu.
     trail: Vec<Vec<MenuRow>>,
 }
@@ -173,6 +174,7 @@ impl OpenMenu {
             pointer_in: false,
             sub_at: Rc::default(),
             sub_scroll: ScrollHandle::new(),
+            scroll: ScrollHandle::new(),
             trail: Vec::new(),
         }
     }
@@ -303,6 +305,7 @@ impl Overlay {
             _ => {
                 let Some(i) = step_to(&m.rows, m.active, 1, fits) else { return };
                 m.active = Some(i);
+                m.scroll.scroll_to_item(i);
             }
         }
         cx.notify();
@@ -349,6 +352,9 @@ impl Overlay {
             }
             ("down" | "up", None) => {
                 m.active = step(&m.rows, m.active, if key == "down" { 1 } else { -1 });
+                if let Some(i) = m.active {
+                    m.scroll.scroll_to_item(i);
+                }
             }
             ("left" | "right", None) => {
                 let open = m.active.filter(|&a| matches!(m.rows[a], MenuRow::Submenu { .. }));
@@ -408,6 +414,11 @@ impl Overlay {
         let bar = matches!(m.at, At::Bar(_));
         let mut card = bar_card(card(t), bar)
             .id("menu-card")
+            .debug_selector(|| "menu-card".into())
+            // A card that scrolls would clip the submenu beside it.
+            .when(!m.rows.iter().any(|r| matches!(r, MenuRow::Submenu { .. })), |c| {
+                c.max_h(room).overflow_y_scroll().track_scroll(&m.scroll)
+            })
             .map(compact::fit)
             .on_hover(cx.listener(|this, over: &bool, window, cx| {
                 if let Some(m) = &mut this.menu {

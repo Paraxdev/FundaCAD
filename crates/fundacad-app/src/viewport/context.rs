@@ -136,6 +136,10 @@ impl Viewport {
             || self.blend.is_some()
             || self.placing()
             || self.push.as_ref().is_some_and(|p| !p.released);
+        if self.other_feeds_tool() {
+            self.offer_found(at, cx);
+            return;
+        }
         if busy || self.session.is_none() {
             return;
         }

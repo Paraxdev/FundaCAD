@@ -1,69 +1,11 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
+pub use fundacad_core::step_uses::{affected, body_makers, dependents, uses};
 use serde_json::{Map, Value};
 
+use super::ids;
 use super::labels::name_of;
-use super::{features, id_of, ids};
 use crate::i18n::tr;
-
-/// The features each feature uses, by index, each list in document order. Read generically, so a new feature type is
-/// covered: any string in it that is another feature's id, or a body id whose maker is that feature. A string that
-/// names a parameter is a value, not a reference.
-pub fn uses(doc: &Map<String, Value>) -> Vec<Vec<String>> {
-    let all = features(doc);
-    let order: Vec<&str> = all.iter().map(|f| id_of(f)).collect();
-    let known: HashSet<&str> = order.iter().copied().filter(|id| !id.is_empty()).collect();
-    let makers = body_makers(doc);
-    let params: HashSet<&str> = ["parameters", "paramDefs"]
-        .iter()
-        .filter_map(|k| doc.get(*k).and_then(Value::as_object))
-        .flat_map(|m| m.keys().map(String::as_str))
-        .collect();
-    all.iter()
-        .map(|f| {
-            let me = id_of(f);
-            let mut used = HashSet::new();
-            for v in f.iter().filter(|(k, _)| !matches!(k.as_str(), "id" | "name" | "type")).map(|(_, v)| v) {
-                walk(v, &mut |s| {
-                    if params.contains(s) {
-                        return;
-                    }
-                    if known.contains(s) {
-                        used.insert(s.to_owned());
-                    } else if let Some(m) = makers.get(s) {
-                        used.insert((*m).to_owned());
-                    }
-                });
-            }
-            used.remove(me);
-            order.iter().filter(|id| used.contains(**id)).map(|id| (*id).to_owned()).collect()
-        })
-        .collect()
-}
-
-fn walk<'a>(v: &'a Value, f: &mut impl FnMut(&'a str)) {
-    match v {
-        Value::String(s) => f(s),
-        Value::Array(a) => a.iter().for_each(|v| walk(v, f)),
-        Value::Object(m) => m.values().for_each(|v| walk(v, f)),
-        _ => {}
-    }
-}
-
-/// Body id to the feature that made it: the first in document order of the features `bodyIds` names for it.
-pub fn body_makers(doc: &Map<String, Value>) -> HashMap<&str, &str> {
-    let order: Vec<&str> = features(doc).iter().map(|f| id_of(f)).collect();
-    let mut makers: HashMap<&str, (usize, &str)> = HashMap::new();
-    for (key, body) in doc.get("bodyIds").and_then(Value::as_object).into_iter().flatten() {
-        let (Some(body), Some(feature)) = (body.as_str(), key.rsplit_once(':').map(|(f, _)| f)) else { continue };
-        let Some(at) = order.iter().position(|id| *id == feature) else { continue };
-        let slot = makers.entry(body).or_insert((at, order[at]));
-        if at < slot.0 {
-            *slot = (at, order[at]);
-        }
-    }
-    makers.into_iter().map(|(b, (_, f))| (b, f)).collect()
-}
 
 /// The features that use each feature, by index, each list in document order.
 pub fn users(doc: &Map<String, Value>) -> Vec<Vec<String>> {
@@ -109,18 +51,6 @@ pub fn can_move(doc: &Map<String, Value>, id: &str, to: usize) -> Result<(), Str
         }
     }
     Ok(())
-}
-
-/// The features left after deleting `gone` that use one of them, in document order.
-pub fn dependents(doc: &Map<String, Value>, gone: &[String]) -> Vec<String> {
-    let order = ids(doc);
-    let uses = uses(doc);
-    order
-        .iter()
-        .zip(&uses)
-        .filter(|(id, u)| !gone.contains(id) && u.iter().any(|g| gone.contains(g)))
-        .map(|(id, _)| id.clone())
-        .collect()
 }
 
 #[cfg(test)]

@@ -205,7 +205,7 @@ mod in_the_view {
 
     use super::*;
     use crate::selection::Mods;
-    use crate::viewport::choice::EdgeChoice;
+    use crate::viewport::choice::PickChoice;
     use crate::viewport::Viewport;
 
     #[test]
@@ -218,7 +218,7 @@ mod in_the_view {
                 v.win.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
                 let before = v.win.camera.clone();
                 v.picking.choice =
-                    Some(EdgeChoice { at: point(px(10.), px(10.)), rows: Vec::new(), mods: Mods::default() });
+                    Some(PickChoice { at: point(px(10.), px(10.)), rows: Vec::new(), mods: Mods::default() });
                 v.step_view(StepDir::Left, false, cx);
                 assert_eq!(v.win.camera, before, "the menu has the keys");
                 v.picking.choice = None;

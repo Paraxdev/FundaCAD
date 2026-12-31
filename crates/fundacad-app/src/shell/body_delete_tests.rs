@@ -125,6 +125,30 @@ fn the_menu_over_a_face_of_picked_bodies_deletes_them_all_at_once(app: &mut Test
 }
 
 #[gpui::test]
+fn select_other_in_the_menu_and_on_its_key_reaches_the_far_side(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let at = r.spot("body1");
+    r.press(at, MouseButton::Right);
+    r.click("menu-Select Other");
+    let body = r.cx.debug_bounds("menu-Body · Box").expect("the list is open").center();
+    let far = r.cx.debug_bounds("menu-card").unwrap();
+    assert!(far.bottom() - body.y > px(20.), "a face behind the body's row");
+    r.cx.simulate_keystrokes("up enter");
+    r.redraw();
+    let [Pick::Face { body, normal, .. }] = &r.picks()[..] else { panic!("{:?}", r.picks()) };
+    let look = r.cx.update(|_, cx| r.v.read(cx).camera().target - r.v.read(cx).camera().eye());
+    let away = look.dot(glam::Vec3::from_array(*normal));
+    assert!(body == "body1" && away > 0.0, "the last row is a face turned away, {away}");
+
+    r.cx.simulate_mouse_move(at, None, Modifiers::none());
+    r.cx.simulate_keystrokes("g");
+    r.redraw();
+    r.cx.simulate_keystrokes("down down enter");
+    r.redraw();
+    assert_eq!(r.picks(), [Pick::Body { body: "body1".into() }], "the second row is the body");
+}
+
+#[gpui::test]
 fn the_items_menu_names_the_bodies_it_deletes(app: &mut TestAppContext) {
     let Some(mut r) = rig(app) else { return };
     r.right_click("row-b:body2");

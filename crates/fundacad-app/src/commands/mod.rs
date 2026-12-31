@@ -208,6 +208,7 @@ pub(crate) const NOT_REPEATED: &[&str] = &[
     "hide-selected", "show-all-bodies", "show-console", "show-last-message", "describe-model", "describe-selection",
     "clean-view", "region-next", "region-prev", "go-menubar", "go-tools", "go-items", "go-model", "go-panels",
     "go-history", "next-face", "previous-face", "next-edge", "previous-edge", "browse-geometry",
+    "neighbor-face", "previous-neighbor-face", "select-other",
 ];
 
 fn repeated(c: &Command) -> bool {

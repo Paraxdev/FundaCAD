@@ -1173,13 +1173,18 @@ note: left out of the file, because this build cannot read them and a .funda has
             Err(e) => return Ok(e),
         };
         let mut st = self.state.lock().await;
+        let lost = fundacad_core::step_uses::affected(&st.doc, std::slice::from_ref(&id));
         let f = match model::remove_feature(&mut st.doc, &id) {
             Ok(f) => f,
             Err(e) => return Ok(doc_error(e)),
         };
         st.invalidate();
         let kind = f.get("type").and_then(Value::as_str).unwrap_or("None");
-        Ok(text(st.state_line(&format!("Removed {id} ({kind})."))))
+        let mut line = format!("Removed {id} ({kind}).");
+        if !lost.is_empty() {
+            line += &format!(" Later steps that need it can now fail: {}.", lost.join(", "));
+        }
+        Ok(text(st.state_line(&line)))
     }
 
     #[tool(

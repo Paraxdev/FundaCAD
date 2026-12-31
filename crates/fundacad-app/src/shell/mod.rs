@@ -1,5 +1,6 @@
 //! The workspace: a 36px title bar over the stage, where the 3D view runs full bleed and every panel floats over it.
 
+mod ask_delete;
 mod blend_panel;
 mod body_rows;
 mod build_chip;
@@ -158,7 +159,7 @@ impl Shell {
         cx.observe_in(&viewport, window, |this, _, window, cx| {
             this.sync(window, cx);
             this.watch_build(cx);
-            if this.viewport.read(cx).edge_choice().is_none() {
+            if this.viewport.read(cx).pick_choice().is_none() {
                 crate::overlay::close_menu_lit(window, cx);
             }
             cx.notify();
@@ -768,6 +769,7 @@ impl Render for Shell {
                 }
                 .into(),
                 selection: v.selection_readout(),
+                measured: v.quick_readout(),
                 prompt: tool_chrome::said_line(v, compact, hints, prompt.is_some()),
             };
             status::readouts(t, readouts, window)
