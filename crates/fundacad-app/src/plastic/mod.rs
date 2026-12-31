@@ -314,6 +314,7 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
 fn press_pull_curved(doc: &Doc, body: &str, at: Vec3, shape: Shape) -> Result<Grip, String> {
     let face = json!({"kind": "face", "by": "nearest", "point": rounded(at, 1e4), "body": body});
     let mut g = added(doc, body, face)?;
+        pp.feature["liftBlends"] = json!(true);
     g.motion = Motion::Radial;
     if let (Some(pp), Shape::Round { radius, convex, .. }) = (g.press_pull.as_mut(), shape) {
         pp.stop = Some(collapse(radius, convex));

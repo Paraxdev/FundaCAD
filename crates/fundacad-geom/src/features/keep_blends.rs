@@ -36,8 +36,12 @@ impl Owned {
         Owned(keys)
     }
 
-    fn of(&self, f: &Shape) -> Option<Made> {
+    pub fn made(&self, f: &Shape) -> Option<Made> {
         face_key(f).and_then(|k| self.0.get(&k).copied())
+    }
+
+    pub fn note(&mut self, key: String, made: Made) {
+        self.0.insert(key, made);
     }
 }
 
@@ -91,7 +95,7 @@ fn ring(part: &Shape, face: &Shape, owned: &Owned) -> Option<Vec<Blend>> {
             // dihedral_deg ignores face orientation, so a smooth edge reads 0 or 180.
             let smooth = || blend_ops::dihedral_deg(part, &edge).is_some_and(|a| a.min(180.0 - a) < SMOOTH_EDGE_DEG);
             // A chamfer trimming a fillet takes the fillet face over.
-            let made = match owned.of(&other) {
+            let made = match owned.made(&other) {
                 Some(Made::Bevel) if flat => Made::Bevel,
                 Some(_) if !flat && smooth() => Made::Round,
                 _ => continue,
@@ -254,7 +258,7 @@ pub fn push(
     let made = rounds.iter().map(|p| (*p, Made::Round)).chain(bevels.iter().map(|p| (*p, Made::Bevel)));
     for (p, m) in made {
         if let Some(k) = made_face(&out, p, m).and_then(|f| face_key(&f)) {
-            owned.0.insert(k, m);
+            owned.note(k, m);
         }
     }
     Some(out)

@@ -18,6 +18,7 @@ mod hollow;
 pub mod import;
 mod joint;
 mod keep_blends;
+mod lift_blends;
 mod loft_sweep;
 mod mechanism;
 mod path;
